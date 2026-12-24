@@ -24,8 +24,8 @@ export function savedPart(body: unknown): SavedPart {
   if (words(b.knockOffFailed)) missed.push(words(b.knockOffFailed));
   const codes = list(b.autoCreateFailed);
   if (codes.length) missed.push(`these item codes were not created: ${codes.join(", ")}`);
-  if (Number(b.moved) > 0 && Number(b.failed) > 0) missed.push(`${Number(b.failed)} stop${Number(b.failed) === 1 ? "" : "s"} could not be put in the new order`);
-  if (Number(b.moved) > 0 && words(b.crewSyncError)) missed.push(`the crew was not copied to the delivery orders (${words(b.crewSyncError)})`);
+  if (Number(b.moved) > 0 && Number(b.failed) > 0) missed.push(`${Number(b.failed)} of ${Number(b.moved) + Number(b.failed)} stop changes did not save, and the stop you moved may be one of them: look at both lorry runs`);
+  if (b.moved !== 0 && words(b.crewSyncError)) missed.push(`the crew was not copied to the delivery orders (${words(b.crewSyncError)})`);
   const written = Object.values(obj(b.written));
   return {
     missed,
@@ -35,6 +35,8 @@ export function savedPart(body: unknown): SavedPart {
 }
 
 export const PARTLY = "Partly done";
+
+export const PLEASE_CHECK = "Please check: ";
 
 /** Is this saved result a change that went through only in part? */
 export const isPartly = (text: string): boolean => text.startsWith(PARTLY);
@@ -62,3 +64,6 @@ export function repeatedAnswer(row: StoredConfirmation, clock: (iso: string) => 
   if (row.usedAt) return { text: `Already confirmed${at}, and no result is saved yet. Look at the record in the ERP before doing anything else; do not propose it again until you have.`, isError: true };
   return { text: `This confirmation expired at ${clock(row.expiresAt)} (Malaysia time). Nothing was changed. Propose it again if the person still wants it.`, isError: true };
 }
+
+/** The write itself, with a lost reply read as "not known" instead of thrown away. */
+export const noAnswerIsUnknown = (sent: Promise<{ status: number; body: unknown }>): Promise<{ status: number; body: unknown }> => sent.catch(() => ({ status: 500, body: null }));

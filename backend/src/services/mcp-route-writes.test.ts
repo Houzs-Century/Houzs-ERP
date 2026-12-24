@@ -507,3 +507,23 @@ describe("the five holes the pre-merge review of #6778 found", () => {
     expect(card.ok).toBe(false);
   });
 });
+
+describe("the same new record twice", () => {
+  const ask = (twin?: RouteWriteDeps["twin"], method = "POST") => {
+    const h = harness({ user: user(["*"]), docs: { "/api/assr/42": { case: { id: 42, status: "closed", priority: "low" } } } });
+    return proposeRouteChange({ ...h.deps, twin }, { method, path: method === "POST" ? "/api/assr/42/reopen" : "/api/assr/42", body: method === "POST" ? {} : { priority: "high" }, company: "HOUZS", beforePath: null, title: null });
+  };
+  it("warns on the card and still lets the person confirm: two identical records can be genuine", async () => {
+    const asked: unknown[] = [];
+    const out = await ask(async (p) => { asked.push(p); return "2026-12-25T02:00:00Z"; });
+    expect(out.isError).toBe(false);
+    expect(JSON.parse(out.text).summary).toMatch(/Warning: you already sent exactly this through the AI at .* Check the ERP first/);
+    expect(asked).toEqual([{ method: "POST", path: "/api/assr/42/reopen", company: "HOUZS", body: {} }]);
+  });
+  it("says nothing when there is none, when the look-up fails, or for an edit of an existing record", async () => {
+    for (const out of [await ask(async () => null), await ask(async () => { throw new Error("zz"); }), await ask(async () => "2026-12-25T02:00:00Z", "PATCH")]) {
+      expect(out.isError).toBe(false);
+      expect(out.text).not.toContain("Warning: you already sent");
+    }
+  });
+});

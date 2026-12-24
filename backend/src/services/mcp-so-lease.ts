@@ -37,8 +37,7 @@ export async function withSoLineLease(
   const header = `${SO_BASE}/${encodeURIComponent(a.docNo)}`;
   const patch = (actionId: string, body: unknown): Promise<Out> => deps.write(actionId, "PATCH", header, body, a.company, undefined, null);
   const taken = await patch(`${a.rowId}#lease`, { version: a.version, reserveLineWrites: true, lineWriteLeaseToken: lease });
-  if (taken.status === 409) return { problem: leaseProblem(taken.body), status: 409 };
-  if (taken.status < 200 || taken.status >= 300) return { problem: LEASE_REFUSED, status: taken.status };
+  if (taken.status < 200 || taken.status >= 300) return { problem: leaseProblem(taken.status, taken.body), status: taken.status };
   const held = Number((taken.body as { version?: unknown } | null)?.version ?? a.version);
   let out: Out | null = null;
   try {
@@ -57,7 +56,14 @@ const withStuckLock = (body: unknown): unknown => ({
   mcpNote: "The order stays locked for up to a minute; nobody needs to do anything.",
 });
 
-const leaseProblem = (body: unknown): string => (String((body as { error?: unknown } | null)?.error ?? "").includes("version") ? LEASE_MOVED : LEASE_HELD);
+const leaseProblem = (status: number, body: unknown): string => {
+  const b = (body ?? {}) as { error?: unknown; message?: unknown; reason?: unknown };
+  const code = String(b.error ?? "");
+  if (code === "so_edit_lease_conflict") return LEASE_HELD;
+  if (code.includes("version")) return LEASE_MOVED;
+  const said = [b.message, b.reason, b.error].find((x) => typeof x === "string" && x !== "");
+  return status < 500 && said ? `Not done: the ERP would not open this sales order for changes: ${String(said)}` : LEASE_REFUSED;
+};
 
 /** The one line about a lock that would not come back, or "". */
 export const stuckLockNote = (body: unknown): string => {

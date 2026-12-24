@@ -1,5 +1,5 @@
 import { gateWords } from "./mcp-gate-words";
-import { isUnknownOutcome, OUTCOME_UNKNOWN, PARTLY, savedPart, unknownStatus } from "./mcp-outcome";
+import { OUTCOME_UNKNOWN, PARTLY, PLEASE_CHECK, isUnknownOutcome, noAnswerIsUnknown, savedPart, unknownStatus } from "./mcp-outcome";
 import { stuckLockNote, writeHoldingTheLock } from "./mcp-so-lease";
 import { currentPath, identityKeys, readRecord } from "./mcp-current-value";
 import { listChanges, type ListRule } from "./mcp-list-diff";
@@ -724,7 +724,7 @@ export function routeOutcomeText(status: number, body: unknown): { ok: boolean; 
     const part = savedPart(body);
     if (part.savedNothing) return { ok: false, text: `Not done: ${part.missed.join("; ")}.` };
     if (part.missed.length) return { ok: true, partial: true, text: `${PARTLY}: the ERP saved the change under your name, but ${part.missed.join("; ")}. Finish that part in the ERP; do not send the whole change again.` };
-    if (b.ok !== false) return { ok: true, text: `Done: the ERP saved the change under your name. It shows in the record's history.${part.check.length ? ` Please check: ${part.check.join("; ")}` : ""}` };
+    if (b.ok !== false) return { ok: true, text: `Done: the ERP saved the change under your name. It shows in the record's history.${part.check.length ? ` ${PLEASE_CHECK}${part.check.join("; ")}` : ""}` };
   }
   if (status >= 200 && status < 300) return { ok: false, text: `Not done: the ERP refused (${detail || "no reason given"}).` };
   if (status === 404) return { ok: false, text: `Not done: the ERP could not find it, or it is not in your scope${detail ? ` (${detail})` : ""}.` };
@@ -858,7 +858,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     : await noAnswerIsUnknown(deps.write(row.id, method, path, body, company));
   if ("problem" in res) return refuse(res.problem, res.status, "order lock");
   const out = routeOutcomeText(res.status, res.body);
-  if (!out.ok) return refuse(out.text, res.status, `HTTP ${res.status}`);
+  if (!out.ok) return refuse(`${out.text}${stuckLockNote(res.body)}`, res.status, `HTTP ${res.status}`);
   await deps.finish(row.id, "done", out.partial ? out.text.slice(0, 300) : `HTTP ${res.status}`);
 
   let after: unknown = res.body;
@@ -891,8 +891,6 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   await deps.recorded?.(row, { route, tier: call.tier, company, before, after, body: stored });
   return { text: `${out.text}${stuckLockNote(res.body)}`, isError: false, status: res.status, note: "", target, ...(out.partial ? { partial: true } : {}), ...(creates(route, beforePath) ? { created: res.body } : {}) };
 }
-
-const noAnswerIsUnknown = (sent: Promise<{ status: number; body: unknown }>): Promise<{ status: number; body: unknown }> => sent.catch(() => ({ status: 500, body: null }));
 
 /** Is this pending row a route write? */
 export const isRouteRow = (row: PendingAction): boolean => row.kind === ROUTE_ACTION_KIND;

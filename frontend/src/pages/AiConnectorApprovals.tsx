@@ -162,7 +162,7 @@ export function summaryLine(it: ApprovalItem): string {
 /** The rows of a bulk change, or the steps of a job, that did not go through, or went through only in part, as lines. */
 export const rowProblems = (it: ApprovalItem): string[] => {
   const Part = partWord(it) === "step" ? "Step" : "Row";
-  return (it.bulk?.rows ?? []).filter((r) => !r.ok || r.text.startsWith("Partly done")).map((r) => `${Part} ${r.row}: ${plainText(r.text)}`);
+  return (it.bulk?.rows ?? []).filter((r) => !r.ok || r.text.startsWith("Partly done") || r.text.includes("Please check: ")).map((r) => `${Part} ${r.row}: ${plainText(r.text)}`);
 };
 
 /** The filter chips with their counts. */

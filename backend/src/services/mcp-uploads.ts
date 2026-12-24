@@ -4,6 +4,7 @@ import { attachmentFileError, safeFileName } from "./mcp-file-checks";
 import { stuckLockNote, writeHoldingTheLock } from "./mcp-so-lease";
 import { uploadTarget, uploadTargetOf, type UploadSpec, type UploadTarget } from "./mcp-upload-targets";
 import type { PendingAction } from "./mcp-store";
+import { isUnknownOutcome, noAnswerIsUnknown } from "./mcp-outcome";
 import { gatesPass, routeOutcomeText, type RouteOut, type RouteWriteDeps } from "./mcp-route-writes";
 import { WRITE_CATALOG } from "./mcp-route-catalog";
 
@@ -65,7 +66,7 @@ export async function confirmUpload(deps: RouteWriteDeps, row: PendingAction, cl
   const t = uploadTarget(String(u.target ?? ""));
   const refuse = async (text: string, status: number, note: string): Promise<RouteOut> => {
     await deps.finish(row.id, "failed", note);
-    await deps.audit({ action: "ai_connector.write_refused", entityType: t?.module ?? "ai_connector", entityId: path.slice(0, 200), summary: `Through the AI Connector, refused at confirm (${note}): ${row.summary}`.slice(0, 500), meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status }, actorId: deps.user.id, actorEmail: deps.user.email });
+    await deps.audit({ action: isUnknownOutcome(text) ? "ai_connector.write_unknown" : "ai_connector.write_refused", entityType: t?.module ?? "ai_connector", entityId: path.slice(0, 200), summary: `Through the AI Connector, refused at confirm (${note}): ${row.summary}`.slice(0, 500), meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status }, actorId: deps.user.id, actorEmail: deps.user.email });
     return fail(text, status, note, target);
   };
   const id = String(u.id ?? "");
@@ -78,7 +79,7 @@ export async function confirmUpload(deps: RouteWriteDeps, row: PendingAction, cl
   if (!approvedInErp) return refuse("Not done: attaching a file runs only from your Approve click on the approval list in the ERP.", 403, "high risk outside the ERP approval");
   const before = await deps.read(t.before(id), company);
   if (!before.ok) return refuse("Not done: the record could not be read as you any more.", before.status, `before-read ${before.status}`);
-  const held = t.soLease ? await writeHoldingTheLock(deps, { rowId: row.id, path, company, order: null }, (lease) => deps.write(row.id, method, path, null, company, { target: t, file }, lease)) : await deps.write(row.id, method, path, null, company, { target: t, file });
+  const held = t.soLease ? await writeHoldingTheLock(deps, { rowId: row.id, path, company, order: null }, (lease) => noAnswerIsUnknown(deps.write(row.id, method, path, null, company, { target: t, file }, lease))) : await noAnswerIsUnknown(deps.write(row.id, method, path, null, company, { target: t, file }));
   if ("problem" in held) return refuse(held.problem, held.status, "edit lock");
   const res = held;
   const out = routeOutcomeText(res.status, res.body);
