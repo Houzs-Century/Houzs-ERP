@@ -13,6 +13,9 @@
 --       END LOOP; END $$;
 --     ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
 --       GRANT ALL ON TABLES TO anon, authenticated;
+--     -- and part 4's policies, which go WITH part 1 and not before it:
+--     SELECT 'DROP POLICY houzs_connect_read ON public.'||quote_ident(tablename)||';'
+--       FROM pg_policies WHERE schemaname='public' AND policyname='houzs_connect_read';
 --   GRANTS: the record table is why this is reversible. Migration 0189 recreated
 --   a view, nobody had written its grants down, and that took the Sales Order
 --   list down for every user and needed 0190 and 0191 to repair. Every object
@@ -121,3 +124,72 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   REVOKE ALL ON TABLES FROM anon, authenticated;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 4. Give `houzs_connect` back the reads it already holds a GRANT for.
+--
+--    WITHOUT THIS PART, THIS MIGRATION BREAKS A LIVE INTEGRATION. Houzs
+--    Connect reads a small number of tables out of this database as the login
+--    role `houzs_connect`. That role does NOT carry BYPASSRLS, so part 1 --
+--    row level security ON with NO policy -- silently turns its reads into
+--    ZERO ROWS. Not an error: zero rows, which is the worst shape, because the
+--    integration keeps answering and starts answering wrongly.
+--
+--    MEASURED, not reasoned, on the staging project with a throwaway role of
+--    the same shape (login, NOBYPASSRLS, a SELECT grant on one table, dropped
+--    again in the same statement): the owner saw 6 rows, the role saw 0 after
+--    part 1, and 6 again with one explicit SELECT policy. Both directions.
+--
+--    WHY THE STAGING RUN DID NOT CATCH IT, which is the lesson worth keeping:
+--    the first verification asked "can privileged reads still work?" and
+--    answered yes -- against roles that BYPASS row level security, so the
+--    answer was true and about a different question. Staging has no
+--    non-bypassing login role at all (`hyperdrive_staging` bypasses), so
+--    staging cannot reproduce production's role set. A green staging run is
+--    not evidence about production for anything role-shaped.
+--
+--    This widens NOTHING. The role already holds SELECT on these tables by
+--    GRANT; the policy only stops RLS from nulling a grant that exists today.
+--    Revoke the grant later and the policy is inert. The GRANT stays the
+--    boundary. Driven off the grants rather than a hard-coded table list, so
+--    it stays correct if the grants change, and skipped entirely where the
+--    role does not exist -- a missing role would fail this migration, and a
+--    failed migration blocks every later one until somebody fixes it by hand.
+--
+--    REVERSAL for this part: DROP POLICY houzs_connect_read ON public.<table>
+--    for every table carrying it --
+--      SELECT 'DROP POLICY houzs_connect_read ON public.'||quote_ident(tablename)||';'
+--        FROM pg_policies WHERE schemaname='public' AND policyname='houzs_connect_read';
+--    Dropping them puts the integration back to zero rows, so only do it
+--    together with reversing part 1.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE r record; made int := 0;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'houzs_connect') THEN
+    RAISE NOTICE 'houzs_connect is not a role here; part 4 has nothing to do';
+    RETURN;
+  END IF;
+
+  FOR r IN
+    SELECT c.relname
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public'
+       AND c.relkind IN ('r', 'p')
+       AND has_table_privilege('houzs_connect', c.oid, 'SELECT')
+       AND NOT EXISTS (
+             SELECT 1 FROM pg_policies p
+              WHERE p.schemaname = 'public'
+                AND p.tablename = c.relname
+                AND p.policyname = 'houzs_connect_read')
+     ORDER BY c.relname
+  LOOP
+    EXECUTE format(
+      'CREATE POLICY houzs_connect_read ON public.%I FOR SELECT TO houzs_connect USING (true)',
+      r.relname);
+    made := made + 1;
+  END LOOP;
+
+  RAISE NOTICE 'part 4: % read policies created for houzs_connect', made;
+END $$;

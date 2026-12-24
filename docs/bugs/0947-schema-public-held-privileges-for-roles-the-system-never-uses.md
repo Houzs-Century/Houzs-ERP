@@ -68,3 +68,39 @@ own rule is *the running system is the fact* — and it had no instrument pointe
 running system. A scheduled, read-only advisor check belongs beside the other `audit:` gates.
 
 **Ref.** Security audit 2026-12-25.
+
+## The fix nearly broke a live integration, and the check that said it was safe asked the wrong question
+
+Added while the pull request was open, before merge.
+
+Another system reads a small number of tables out of this database as its own login role. That role
+does not carry `BYPASSRLS`. Turning row level security on with no policy therefore turns its reads
+into **zero rows** — not an error, zero rows, which is the worse shape, because the integration keeps
+answering and starts answering wrongly.
+
+**Why the verification missed it.** The staging run asked *"can privileged reads still work?"* and
+answered yes. That answer was true, and it was about a different question: every role it exercised
+**bypasses** row level security, so none of them could have been affected. The one role that could
+be was never in the test. This is the trap this repository already has a name for — the check that
+answers a different question, the one `UPDATE 1` and `res.count` both fell into — and it was walked
+into again on the very migration whose header cites the earlier casualty.
+
+**Staging cannot reproduce this class at all.** It has no non-bypassing login role; its Hyperdrive
+role bypasses. So a green staging run is not evidence about production for anything role-shaped, and
+saying "verified against staging" without that qualification overstates it.
+
+**How it was actually settled.** A throwaway role of the same shape (login, `NOBYPASSRLS`, one
+SELECT grant), created and dropped inside one statement on staging: the owner saw its rows, the role
+saw **none** after the lockdown, and its rows again with one explicit SELECT policy. Both
+directions, measured.
+
+**Fix.** Part 4 of the migration: an explicit `FOR SELECT` policy for that role on exactly the
+tables it already holds a `SELECT` grant for — driven off the grants, not a hard-coded list, and
+skipped where the role does not exist, since a missing role would fail the migration and block every
+later one. It widens nothing: the grant already exists, and the policy only stops RLS from nulling
+it. Revoke the grant and the policy is inert. The grant stays the boundary.
+
+**Worth keeping.** Enabling RLS with no policies is the right default and it is also a silent
+denial. Before shipping it anywhere, enumerate every role holding a grant on the affected tables and
+split them by `rolbypassrls` — the ones that do not bypass are the blast radius, and they are
+invisible to any test run as a role that does.
