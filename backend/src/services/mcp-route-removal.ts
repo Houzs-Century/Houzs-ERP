@@ -76,7 +76,7 @@ export function removalPath(route: CatalogRoute, params: Record<string, string>,
     return { ok: true, path: before };
   }
   if (page.includes("{parent}") && !parent) return { ok: false, why: "say which record it is on (parent), so the AI can read the row first and show it to you" };
-  const filled = page.replace("{parent}", encodeURIComponent(parent)).replace(/:([A-Za-z_][A-Za-z0-9_]*)/g, (_m, n: string) => encodeURIComponent(params[n] ?? ""));
+  const filled = page.replace("{parent}", encodeURIComponent(parent)).replace(/:([A-Za-z_][A-Za-z0-9_]*)(?:\{[^/}]*\})?/g, (_m, n: string) => encodeURIComponent(params[n] ?? ""));
   return { ok: true, path: find ? `${filled}${filled.includes("?") ? "&" : "?"}${find}` : filled };
 }
 
