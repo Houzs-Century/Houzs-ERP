@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { computeAttendanceDay, toAttendanceRules } from "../../scm/shared/hr-attendance";
 import { DEFAULT_PAY_RULES } from "../../scm/shared/hr-pay-rules";
-import { shiftRulesFor, shiftWindowProblem, type ShiftGroupShift } from "./hr-shift";
+import { rulesOnDate, shiftRulesFor, shiftWindowProblem, type ShiftGroupShift } from "./hr-shift";
 
 const base = toAttendanceRules({ ...DEFAULT_PAY_RULES, shiftStartMin: 9 * 60, shiftEndMin: 19 * 60, lateGraceMin: 10 });
 
@@ -54,5 +54,20 @@ describe("shiftWindowProblem", () => {
     expect(shiftWindowProblem(19 * 60, 9 * 60)).not.toBeNull();
     expect(shiftWindowProblem(-1, 19 * 60)).not.toBeNull();
     expect(shiftWindowProblem(9 * 60, 25 * 60)).not.toBeNull();
+  });
+});
+
+describe("rulesOnDate: lateness on a rest day (owner 2026-12-24)", () => {
+  const holidays = new Set(["2026-12-25"]);
+  const lateOn = (ymd: string) => computeAttendanceDay(11 * 60, 19 * 60, shiftRulesFor(rulesOnDate(base, ymd, holidays), local, false)).lateMin;
+
+  it("counts on a working day, Saturday included", () => {
+    expect(lateOn("2026-12-24")).toBe(120);
+    expect(lateOn("2026-12-26")).toBe(120);
+  });
+
+  it("does not count on a Sunday or a public holiday", () => {
+    expect(lateOn("2026-12-27")).toBe(0);
+    expect(lateOn("2026-12-25")).toBe(0);
   });
 });

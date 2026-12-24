@@ -4384,7 +4384,8 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
       updates[to] = isDateColumn(to) ? dateOrNull(body[from]) : body[from];
     }
   }
-  await fitAddressIfTouched(sb, c, docNo, updates);
+  const oldTownCleared = await fitAddressIfTouched(sb, c, docNo, updates);
+  for (const col of oldTownCleared) body[col] = updates[col];
   /* Mig 0175 (owner 2026-07-22) — canonicalize customer_state at write so a
      PATCH that sends 'PENANG' / 'Kl' / 'W.P. Kuala Lumpur' lands as the exact
      my_localities spelling. Foreign state names (China, SG) round-trip
@@ -4990,7 +4991,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
     const { data: soRow, error: soRowErr } = await sb.from('mfg_sales_orders')
       .select([...Object.keys(SO_AFTER_DO_CUSTOMER_COLS), 'customer_state'].join(', ')).eq('doc_no', docNo).maybeSingle();
     doCopyFailed = soRow && !soRowErr
-      ? await copyCustomerDetailsToDos(sb, { companyId: afterDo.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo }, soRow as Record<string, unknown>, afterDoCopyCols, beforeRecord, afterDo.targets, body.confirmAddress === true)
+      ? await copyCustomerDetailsToDos(sb, { companyId: afterDo.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo }, soRow as Record<string, unknown>, afterDoCopyCols, beforeRecord, afterDo.targets, body.confirmAddress === true, oldTownCleared)
       : afterDo.targets.map((t) => t.do_number ?? t.id);
   }
 
