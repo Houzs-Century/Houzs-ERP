@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useIsMobile } from '../../../mobile/useIsMobile';
-import { postageHeldText, type PostageHeld } from '../lib/postage-held';
+import { postageHeldText, waitingDoHref, type PostageHeld } from '../lib/postage-held';
 import css from './PostageHeldNotice.module.css';
 
 const FIRST = 2;
@@ -17,7 +17,7 @@ export const PostageHeldNotice = ({ held }: { held: PostageHeld }) => {
       {postageHeldText(held)}
       <span className={phone ? css.rows : css.links}>
         {shown.map((d) => (
-          <a key={d.id} className={phone ? css.row : css.link} href={`/scm/delivery-orders/${encodeURIComponent(d.id)}`} target="_blank" rel="noopener noreferrer">
+          <a key={d.id} className={phone ? css.row : css.link} href={waitingDoHref(d.id, held.companyId)} target="_blank" rel="noopener noreferrer">
             {d.doNumber}
             {phone && <span className={css.open}>Open</span>}
           </a>

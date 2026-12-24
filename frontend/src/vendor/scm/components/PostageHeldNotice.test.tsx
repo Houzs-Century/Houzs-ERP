@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AUTH_TOKEN_KEY } from '../../../lib/authToken';
 import { authedFetch } from '../lib/authed-fetch';
 import { registerDialogService } from '../lib/dialog-service';
+import { lineWriteFailure, lineWriteSaveMessage } from '../lib/line-write-failures';
 import { postageHeldTitle } from '../lib/postage-held';
 import { NotifyProvider, useNotify } from './NotifyDialog';
 
 const dos = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `id-${i}`, doNumber: `HC-DO-2612-10${i}` }));
-const refuse = (n: number, item = 'Pillow 10025') => vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(
-  JSON.stringify({ error: 'held_for_postage', message: 'server text', item, qty: n, waitingDos: dos(n) }), { status: 409 }));
+const refuse = (n: number, item = 'Pillow 10025') => vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response(
+  JSON.stringify({ error: 'held_for_postage', message: 'server text', companyId: 2, item, qty: n, waitingDos: dos(n) }), { status: 409 })));
 
 const Screen = () => {
   const notify = useNotify();
@@ -37,7 +38,7 @@ describe('goods set aside for postage', () => {
     refuse(5);
     await press();
     expect(screen.getByRole('dialog').textContent).toContain('5 Pillow 10025 set aside for postage');
-    expect(links()).toEqual(['/scm/delivery-orders/id-0', '/scm/delivery-orders/id-1']);
+    expect(links()).toEqual(['/scm/delivery-orders/id-0?company=2', '/scm/delivery-orders/id-1?company=2']);
     fireEvent.click(screen.getByText('Show 3 more'));
     expect(links()).toHaveLength(5);
     fireEvent.click(screen.getByText('Show less'));
@@ -58,8 +59,19 @@ describe('goods set aside for postage', () => {
     await press();
     expect(document.title).toBe('');
     fireEvent.click(screen.getByText('OK'));
-    await waitFor(() => expect(document.title).toContain('Nothing was saved'));
+    await waitFor(() => expect(document.title).toBe('The goods are set aside for postage.'));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('a save of several lines says that saving again will not help', async () => {
+    refuse(1);
+    await press();
+    const failed = authedFetch('/mfg-sales-orders/HC-SO-1/items/y', { method: 'PATCH', body: '{}' }).catch((e: unknown) => lineWriteSaveMessage([lineWriteFailure('PILLOW', e)]));
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain("Can't save this change"));
+    fireEvent.click(screen.getByText('OK'));
+    const said = await failed;
+    expect(said).toContain('Saving again will not help');
+    expect(said).not.toContain('Nothing was saved');
   });
 
   test.each([

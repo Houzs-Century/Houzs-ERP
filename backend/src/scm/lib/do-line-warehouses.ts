@@ -33,6 +33,20 @@ export async function resolveDoLineStock(
   return resolveCore(sb, items, () => ({ warehouseId: headerWarehouseId, companyId }), deliveryOrderId);
 }
 
+/** Units this DO can still take from ON LOAN for one SO line, once that line names `itemCode`. */
+export async function loanUnitsLeft(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see resolveDoLineWarehouses
+  sb: any, soItemId: string, itemCode: string, deliveryOrderId: string,
+): Promise<{ ok: true; units: number } | { ok: false; reason: string }> {
+  const loan = await loadLoanExits(sb, [soItemId], DO_SHIPPED_STATES, new Map([[soItemId, itemCode]]));
+  if (!loan.ok) return loan;
+  const exit = loan.exits.get(soItemId);
+  if (!exit) return { ok: true, units: 0 };
+  const taken = await loadLoanTakenByOtherDos(sb, [soItemId], [exit.warehouseId], deliveryOrderId);
+  if (!taken.ok) return taken;
+  return { ok: true, units: Math.max(0, exit.lentQty - (taken.taken.get(soItemId) ?? 0)) };
+}
+
 async function resolveCore<T extends LineIn>(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see resolveDoLineWarehouses
   sb: any,
@@ -55,7 +69,7 @@ async function resolveCore<T extends LineIn>(
       soWh.set(r.id, r.warehouse_id ?? null);
     }
   }
-  const loan = await loadLoanExits(sb, soItemIds, DO_SHIPPED_STATES);
+  const loan = await loadLoanExits(sb, soItemIds, DO_SHIPPED_STATES, new Map());
   if (!loan.ok) return loan;
   const lentSo = [...loan.exits.keys()];
   const taken = await loadLoanTakenByOtherDos(sb, lentSo, [...new Set([...loan.exits.values()].map((e) => e.warehouseId))], deliveryOrderId);

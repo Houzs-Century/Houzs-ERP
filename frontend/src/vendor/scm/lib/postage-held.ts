@@ -1,26 +1,30 @@
 export type WaitingDo = { id: string; doNumber: string };
 
 /** A 409 `held_for_postage`: goods a postage DO holds while the courier has not answered. */
-export type PostageHeld = { item: string; qty: number; waitingDos: WaitingDo[] };
+export type PostageHeld = { companyId: number | null; item: string; qty: number; waitingDos: WaitingDo[] };
 
 export const POSTAGE_HELD_ERROR = 'held_for_postage';
 
 /** What the caller gets once the dialog was read. A notify with only this text is not shown again. */
-export const POSTAGE_HELD_TOLD = 'Nothing was saved: the goods are set aside for postage.';
+export const POSTAGE_HELD_TOLD = 'The goods are set aside for postage.';
 
 const isWaitingDo = (d: unknown): d is WaitingDo =>
   typeof (d as WaitingDo | null)?.id === 'string' && typeof (d as WaitingDo).doNumber === 'string';
 
 export function parsePostageHeld(body: string): PostageHeld | null {
   try {
-    const j = JSON.parse(body) as { error?: unknown; item?: unknown; qty?: unknown; waitingDos?: unknown };
+    const j = JSON.parse(body) as { error?: unknown; companyId?: unknown; item?: unknown; qty?: unknown; waitingDos?: unknown };
     if (j.error !== POSTAGE_HELD_ERROR || typeof j.item !== 'string' || typeof j.qty !== 'number' || !Array.isArray(j.waitingDos)) return null;
     const waitingDos = j.waitingDos.filter(isWaitingDo);
-    return waitingDos.length > 0 ? { item: j.item, qty: j.qty, waitingDos } : null;
+    return waitingDos.length > 0 ? { companyId: typeof j.companyId === 'number' ? j.companyId : null, item: j.item, qty: j.qty, waitingDos } : null;
   } catch {
     return null;
   }
 }
+
+/** The DO opens in a new tab, which starts in the user's saved company, so the link names the DO's own. */
+export const waitingDoHref = (id: string, companyId: number | null): string =>
+  `/scm/delivery-orders/${encodeURIComponent(id)}${companyId === null ? '' : `?company=${companyId}`}`;
 
 export function postageHeldTitle(method: string, path: string): string {
   if (path.startsWith('/delivery-orders-mfg')) {

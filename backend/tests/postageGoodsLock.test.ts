@@ -13,7 +13,7 @@ const line = (doId: string, soItemId: string, qty: number, over: Row = {}): Row 
 const soLine = (id: string, doc: string, qty: number, over: Row = {}): Row => ({ id, doc_no: doc, company_id: 1, item_code: 'PILLOW', item_group: 'accessory', qty, cancelled: false, warehouse_id: 'W1', line_no: 1, ...over });
 const onHand = (qty: number) => { tables.inventory_balances = [{ company_id: 1, warehouse_id: 'W1', item_code: 'PILLOW', variant_key: '', qty }]; };
 const confirmLorry = () => savedDoLockRefusal(sb(), 1, 'LORRY-1');
-const HELD = { status: 409, body: { error: 'held_for_postage', message: "1 Pillow set aside for postage: POST-1 is waiting for the courier's answer. Try again when that DO is confirmed or cancelled.", item: 'Pillow', qty: 1, waitingDos: [{ id: 'POST-1', doNumber: 'POST-1' }] } };
+const HELD = { status: 409, body: { error: 'held_for_postage', message: "1 Pillow set aside for postage: POST-1 is waiting for the courier's answer. Try again when that DO is confirmed or cancelled.", companyId: 1, item: 'Pillow', qty: 1, waitingDos: [{ id: 'POST-1', doNumber: 'POST-1' }] } };
 
 beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k];
@@ -140,18 +140,39 @@ describe('goods of a postage DO that waits for the courier', () => {
       expect((await soLineEditLockRefusal(sb(), 1, 'LORRY-1', 'B', before, after))?.status ?? null).toBe(status);
     });
 
+    const onLoan = (itemCode: string, qty: number) => {
+      tables.warehouses = [{ id: 'LOAN', company_id: 1, code: 'LOAN', type: LOAN_WAREHOUSE_TYPE }];
+      tables.consignment_delivery_orders = [{ id: 'CN', status: 'DELIVERED', company_id: 1 }];
+      tables.consignment_delivery_order_items = [{ id: 'CNL', so_item_id: 'B', item_code: itemCode, qty, consignment_delivery_order_id: 'CN' }];
+      tables.inventory_movements = [{ id: 'M', source_doc_id: 'CN', warehouse_id: 'LOAN', movement_type: 'IN', item_code: itemCode, qty }];
+      tables.consignment_delivery_return_items = [];
+      tables.consignment_delivery_returns = [];
+    };
+
+    test.each<[string, number, number | null]>([
+      ['its shipped unit used the only one on loan: the extra one leaves the shelf', 1, 409],
+      ['one more is still on loan: nothing leaves the shelf', 2, null],
+    ])('one unit more on a DO line: %s', async (_name, lent, status) => {
+      Object.assign(tables.delivery_orders![1]!, { status: 'LOADED' });
+      Object.assign(tables.mfg_sales_order_items!.find((l) => l.id === 'B')!, { qty: 5 });
+      onLoan('PILLOW', lent);
+      expect((await shippedDoLockRefusal(sb(), 1, 'LORRY-1', [{ ...more[0]!, soItemId: 'B' }]))?.status ?? null).toBe(status);
+    });
+
+    test('an SO line changed to the item the customer already has on loan takes nothing', async () => {
+      Object.assign(tables.delivery_orders![1]!, { status: 'LOADED' });
+      Object.assign(tables.mfg_sales_order_items!.find((l) => l.id === 'B')!, { item_code: 'BOLSTER' });
+      onLoan('PILLOW', 1);
+      expect(await soLineEditLockRefusal(sb(), 1, 'LORRY-1', 'B', at('W1', 1, 'BOLSTER'), at('W1', 1))).toBeNull();
+    });
+
     test.each<[string, number, number | null]>([
       ['every unit is on loan to the customer: nothing leaves the new warehouse', 2, null],
       ['one of the two is on loan: the other one leaves the new warehouse', 1, 409],
     ])('an SO line edit to another warehouse: %s', async (_name, lent, status) => {
       Object.assign(tables.delivery_orders![1]!, { status: 'LOADED' });
       Object.assign(tables.mfg_sales_order_items!.find((l) => l.id === 'B')!, { qty: 2, warehouse_id: 'W2' });
-      tables.warehouses = [{ id: 'LOAN', company_id: 1, code: 'LOAN', type: LOAN_WAREHOUSE_TYPE }];
-      tables.consignment_delivery_orders = [{ id: 'CN', status: 'DELIVERED', company_id: 1 }];
-      tables.consignment_delivery_order_items = [{ id: 'CNL', so_item_id: 'B', item_code: 'PILLOW', qty: lent, consignment_delivery_order_id: 'CN' }];
-      tables.inventory_movements = [{ id: 'M', source_doc_id: 'CN', warehouse_id: 'LOAN', movement_type: 'IN', item_code: 'PILLOW', qty: lent }];
-      tables.consignment_delivery_return_items = [];
-      tables.consignment_delivery_returns = [];
+      onLoan('PILLOW', lent);
       expect((await soLineEditLockRefusal(sb(), 1, 'LORRY-1', 'B', at('W2', 2), at('W1', 2)))?.status ?? null).toBe(status);
     });
   });

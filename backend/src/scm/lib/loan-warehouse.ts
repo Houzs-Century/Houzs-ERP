@@ -317,9 +317,10 @@ export function pickLoanExits(
 export type LoanExitRead = { ok: true; exits: Map<string, LoanExit> } | { ok: false; reason: string };
 
 /** Reads for pickLoanExits. A failed read is returned, never read as "no loan":
- *  shipping the line from its own warehouse would deduct the lent units twice. */
+ *  shipping the line from its own warehouse would deduct the lent units twice.
+ *  `itemCodeAfter` holds the item of an SO line that is about to change (empty: as saved). */
 export async function loadLoanExits(
-  sb: Sb, soItemIds: readonly string[], shippedStates: readonly string[],
+  sb: Sb, soItemIds: readonly string[], shippedStates: readonly string[], itemCodeAfter: ReadonlyMap<string, string>,
 ): Promise<LoanExitRead> {
   const none: LoanExitRead = { ok: true, exits: new Map() };
   const soIds = [...new Set(soItemIds)];
@@ -336,7 +337,10 @@ export async function loadLoanExits(
     sb.from('mfg_sales_order_items').select('id, item_code').in('id', batch).order('id').range(from, to));
   if (soRows.error) return fail('sales order lines', soRows.error.message);
   const soItems = new Map<string, { item_code: string }>();
-  for (const r of soRows.data) if (r.item_code) soItems.set(r.id, { item_code: r.item_code });
+  for (const r of soRows.data) {
+    const code = itemCodeAfter.get(r.id) ?? r.item_code;
+    if (code) soItems.set(r.id, { item_code: code });
+  }
   const noteIds = [...new Set(cn.data.map((l) => l.consignment_delivery_order_id))];
   const heads = await chunkIn<{ id: string; status: string | null; company_id: number | null }>(noteIds, (batch, from, to) =>
     sb.from('consignment_delivery_orders').select('id, status, company_id').in('id', batch).order('id').range(from, to));

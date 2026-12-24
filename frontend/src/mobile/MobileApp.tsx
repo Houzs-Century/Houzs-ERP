@@ -213,7 +213,7 @@ function initialScreenFor(route: MobileRoute): Screen {
     case "ds-detail":
       return { t: "ds-detail", dsNo: route.dsNo };
     case "do-detail":
-      return { t: "module-detail", key: "delivery-orders-mfg", row: { id: route.id }, title: MODULE_CONFIGS["delivery-orders-mfg"]?.title ?? "Delivery Orders" };
+      return { t: "module-detail", key: "delivery-orders-mfg", row: { id: route.id }, title: MODULE_CONFIGS["delivery-orders-mfg"].title };
     case "locked":
       return { t: "locked", label: route.label };
     case "desktop-only":

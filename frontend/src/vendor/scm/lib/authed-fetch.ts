@@ -416,7 +416,7 @@ export async function authedFetch<T>(path: string, init?: RequestInit): Promise<
         body: createElement(PostageHeldNotice, { held }),
         tone: 'error',
       });
-      throw correlateError(new Error(POSTAGE_HELD_TOLD), requestIdFromResponse(res));
+      throw correlateError(Object.assign(new Error(POSTAGE_HELD_TOLD), { status: res.status, body: text }), requestIdFromResponse(res));
     }
     if (text.includes('"sofa_no_batch"')) {
       let msg = "This sofa set can't ship yet — no single production batch on hand covers the whole set. Wait until one complete batch is received.";

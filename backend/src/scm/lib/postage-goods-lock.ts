@@ -2,7 +2,7 @@ import type { getSupabaseService } from '../../db/supabase';
 import { isServiceLine } from '../shared';
 import { DO_SHIPPED_STATES } from '../shared/do-shipped-states';
 import { scopeToCompanyId } from './companyScope';
-import { resolveDoLineStock } from './do-line-warehouses';
+import { loanUnitsLeft, resolveDoLineStock } from './do-line-warehouses';
 import { chunkIn, paginateAll } from './paginate-all';
 import { soRemainingByItemId } from './so-remaining-by-item';
 import { unitsInStock } from './tms-postage-check';
@@ -15,7 +15,7 @@ export type TakenLine = { lineRef: string; soItemId: string | null; itemCode: st
 /** `doId` is the DO that takes them, null before it exists. */
 export type Taking = { doId: string | null; warehouseId: string | null; lines: readonly TakenLine[] };
 
-export type PostageLockRefusal = { status: 409 | 503; body: { error: string; message: string; item?: string; qty?: number; waitingDos?: { id: string; doNumber: string }[] } };
+export type PostageLockRefusal = { status: 409 | 503; body: { error: string; message: string; companyId?: number; item?: string; qty?: number; waitingDos?: { id: string; doNumber: string }[] } };
 
 type WaitingDo = { id: string; do_number: string; warehouse_id: string | null };
 type WaitingLine = { id: string; delivery_order_id: string; so_item_id: string | null; item_code: string; item_group: string | null; description: string | null; qty: number };
@@ -52,7 +52,7 @@ type Held = PostageLockRefusal['body'];
 const NAMED_DOS = 2;
 const NAME_LENGTH = 40;
 
-function refuse(held: readonly WaitingLine[], doOf: ReadonlyMap<string, WaitingDo>): Held {
+function refuse(companyId: number, held: readonly WaitingLine[], doOf: ReadonlyMap<string, WaitingDo>): Held {
   const waitingDos = [...new Set(held.map((w) => w.delivery_order_id))].map((id) => ({ id, doNumber: doOf.get(id)!.do_number }));
   const full = held[0]!.description?.trim() || held[0]!.item_code;
   const name = full.length > NAME_LENGTH ? `${full.slice(0, NAME_LENGTH - 3).trimEnd()}...` : full;
@@ -61,7 +61,7 @@ function refuse(held: readonly WaitingLine[], doOf: ReadonlyMap<string, WaitingD
   const rest = waitingDos.length === 1
     ? "is waiting for the courier's answer. Try again when that DO is confirmed or cancelled."
     : "are waiting for the courier's answer. Try again when they are confirmed or cancelled.";
-  return { error: 'held_for_postage', message: `${sum(held)} ${name} set aside for postage: ${numbers} ${rest}`, item: full, qty: sum(held), waitingDos };
+  return { error: 'held_for_postage', message: `${sum(held)} ${name} set aside for postage: ${numbers} ${rest}`, companyId, item: full, qty: sum(held), waitingDos };
 }
 
 async function judgeAll(sb: Sb, companyId: number, takings: readonly Taking[], place: (taking: Taking) => Promise<PlacedLine[]>): Promise<(Held | null)[]> {
@@ -85,13 +85,13 @@ async function judgeAll(sb: Sb, companyId: number, takings: readonly Taking[], p
     if (a === null) return null;
     for (const soItemId of a.heldSoItems) {
       const held = a.waiting.filter((w) => w.so_item_id === soItemId);
-      if (sum(a.goods.filter((l) => l.soItemId === soItemId)) > (remaining.get(soItemId) ?? 0) - sum(held)) return refuse(held, doOf);
+      if (sum(a.goods.filter((l) => l.soItemId === soItemId)) > (remaining.get(soItemId) ?? 0) - sum(held)) return refuse(companyId, held, doOf);
     }
     for (const { itemCode, warehouseId } of a.legs) {
       if (warehouseId === null) continue;
       const held = a.waiting.filter((w) => w.item_code === itemCode && doOf.get(w.delivery_order_id)!.warehouse_id === warehouseId);
       const taken = sum(a.legs.filter((leg) => leg.itemCode === itemCode && leg.warehouseId === warehouseId));
-      if (held.length > 0 && units(warehouseId, itemCode) - taken < sum(held)) return refuse(held, doOf);
+      if (held.length > 0 && units(warehouseId, itemCode) - taken < sum(held)) return refuse(companyId, held, doOf);
     }
     return null;
   });
@@ -120,10 +120,16 @@ async function refusals(sb: Sb, companyId: number, takings: readonly Taking[], p
  * wait do not stop each other: contract endpoint 9 decides which one gets the goods.
  */
 export async function postageLockRefusal(sb: Sb, companyId: number | null | undefined, taking: Taking): Promise<PostageLockRefusal | null> {
-  if (companyId == null) return null;
+  return companyId == null ? null : takeAfter(sb, companyId, taking, []);
+}
+
+type SavedLine = { id: string; so_item_id: string | null; qty: number | null };
+
+/** `saved` are the lines this DO already shipped: the units on loan go to them first. */
+async function takeAfter(sb: Sb, companyId: number, taking: Taking, saved: readonly SavedLine[]): Promise<PostageLockRefusal | null> {
   const [refusal] = await refusals(sb, companyId, [taking], async (t) => {
     const goods = goodsOf(t);
-    const stock = await resolveDoLineStock(sb, goods.map((l) => ({ id: l.lineRef, so_item_id: l.soItemId, qty: l.qty })), t.warehouseId, companyId, t.doId);
+    const stock = await resolveDoLineStock(sb, [...saved, ...goods.map((l) => ({ id: l.lineRef, so_item_id: l.soItemId, qty: l.qty }))], t.warehouseId, companyId, t.doId);
     if (!stock.ok) throw new Error(stock.reason);
     return goods.flatMap((l) => (stock.legs.get(l.lineRef) ?? []).map((leg) => ({ itemCode: l.itemCode, warehouseId: leg.warehouseId, qty: leg.qty })));
   });
@@ -157,7 +163,11 @@ export async function shippedDoLockRefusal(sb: Sb, companyId: number | null | un
   if (error) return DO_NOT_READ;
   const d = data as DoHead | null;
   if (!d || !movesStock(d)) return null;
-  return postageLockRefusal(sb, companyId, { doId, warehouseId: d.warehouse_id, lines });
+  const soItemIds = [...new Set(lines.flatMap((l) => l.soItemId ?? []))];
+  // company-scope: the DO above is read under the company, and an old line may carry no company_id of its own (do-confirm-preflight.ts).
+  const saved = soItemIds.length === 0 ? { data: [], error: null } : await sb.from('delivery_order_items').select('id, so_item_id, qty').eq('delivery_order_id', doId).in('so_item_id', soItemIds);
+  if (saved.error) return DO_NOT_READ;
+  return takeAfter(sb, companyId, { doId, warehouseId: d.warehouse_id, lines }, saved.data as SavedLine[]);
 }
 
 type LineState = { itemCode: string; itemGroup: string | null; warehouseId: string | null; qty: number };
@@ -178,16 +188,16 @@ export async function soLineEditLockRefusal(sb: Sb, companyId: number, doId: str
   const taking: Taking = { doId, warehouseId: d.warehouse_id, lines: [{ lineRef: 'edit', soItemId: null, itemCode: after.itemCode, itemGroup: after.itemGroup, qty: after.qty }] };
   const [refusal] = await refusals(sb, companyId, [taking], async () => {
     const sameItem = before.itemCode === after.itemCode;
-    const stock = await resolveDoLineStock(sb, [
-      { id: 'line', so_item_id: sameItem ? soItemId : null, qty: Math.max(before.qty, after.qty) },
-      { id: 'home', so_item_id: null, qty: 1 },
-    ], d.warehouse_id, companyId, doId);
+    const [stock, loan] = await Promise.all([
+      resolveDoLineStock(sb, [{ id: 'home', so_item_id: null, qty: 1 }], d.warehouse_id, companyId, doId),
+      loanUnitsLeft(sb, soItemId, after.itemCode, doId),
+    ]);
     if (!stock.ok) throw new Error(stock.reason);
+    if (!loan.ok) throw new Error(loan.reason);
     const home = stock.primary.get('home') ?? null;
-    const lent = sum((stock.legs.get('line') ?? []).filter((leg) => leg.fromLoan));
     const warehouseId = after.warehouseId ?? home;
-    const alreadyOut = sameItem && (before.warehouseId ?? home) === warehouseId ? Math.max(0, before.qty - lent) : 0;
-    const qty = Math.max(0, after.qty - lent) - alreadyOut;
+    const alreadyOut = sameItem && (before.warehouseId ?? home) === warehouseId ? Math.max(0, before.qty - loan.units) : 0;
+    const qty = Math.max(0, after.qty - loan.units) - alreadyOut;
     return qty > 0 ? [{ itemCode: after.itemCode, warehouseId, qty }] : [];
   });
   return refusal ?? null;
