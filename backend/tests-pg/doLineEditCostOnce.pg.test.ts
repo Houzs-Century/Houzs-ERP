@@ -112,7 +112,7 @@ async function createWorld(): Promise<void> {
       id uuid PRIMARY KEY, delivery_order_id uuid, company_id bigint, so_item_id uuid, item_code text, description text, qty integer,
       item_group text, variants jsonb, line_total_sen bigint DEFAULT 0, ship_cost_sen bigint, unit_cost_sen bigint, line_cost_sen bigint,
       line_margin_sen bigint, committed_po_batch_no text, committed_variant_key text, committed_batch_strict boolean,
-      shipped_from jsonb
+      shipped_from jsonb, created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE TABLE scm.warehouses (id uuid PRIMARY KEY, code text, name text, company_id bigint, is_default boolean);
     CREATE TABLE scm.mfg_products (code text, category text, company_id bigint);
