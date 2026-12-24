@@ -45,10 +45,10 @@ const calm: World = { user: staff(["*"]), stamp: "2026-12-16", missing: false, a
 function setup(r: CatalogRoute) {
   const w: World = { ...calm };
   const rows: PendingAction[] = [];
-  const log = { writes: 0, finished: [] as string[], audits: [] as string[] };
+  const log = { writes: 0, sent: [] as { method: string; path: string; body: unknown; company: string | null }[], readFor: new Set<string | null>(), finished: [] as string[], audits: [] as string[] };
   const deps = (): RouteWriteDeps => ({
     user: w.user,
-    read: async (): Promise<DocRead> => (w.missing ? { ok: false, status: 404, message: "not found", note: "404" } : { ok: true, status: 200, value: PAGES[keyOf(r)]?.page(w.stamp === calm.stamp ? 1 : 2) ?? (r.removes ? removalPage(r, w.stamp) : { id: 101, version: 1, updated_at: w.stamp }) }),
+    read: async (_path, company): Promise<DocRead> => (log.readFor.add(company), w.missing ? { ok: false, status: 404, message: "not found", note: "404" } : { ok: true, status: 200, value: PAGES[keyOf(r)]?.page(w.stamp === calm.stamp ? 1 : 2) ?? (r.removes ? removalPage(r, w.stamp) : { id: 101, version: 1, updated_at: w.stamp }) }),
     switches: async () => ({ master: w.on, modules: Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: w.on, high: w.on }])) }),
     twin: async () => ({ state: "none" }),
     createPending: async (payload, summary) => {
@@ -56,9 +56,10 @@ function setup(r: CatalogRoute) {
       return `zz${rows.length - 1}`;
     },
     finish: async (_id, outcome) => void log.finished.push(outcome),
-    write: async (id) => {
+    write: async (id, method, path, body, company) => {
       if (/#(lease|release)$/.test(id)) return { status: 200, body: { version: 2 } };
       log.writes++;
+      log.sent.push({ method, path, body, company });
       return w.answer();
     },
     audit: async (e) => void log.audits.push(e.action),
@@ -90,7 +91,7 @@ const FAULTS: Fault[] = [
 const tally: Record<string, number> = {};
 const count = (k: string) => (tally[k] = (tally[k] ?? 0) + 1);
 
-describe("every action the AI may propose, with everything that can go wrong", () => {
+describe("every action the AI may propose, once and with ten faults played back by a stand-in ERP", () => {
   it.each(OPEN.map((r) => [keyOf(r), r] as const))("%s", async (key, r) => {
     const first = setup(r);
     const card = await ask(first, r);
@@ -112,6 +113,13 @@ describe("every action the AI may propose, with everything that can go wrong", (
     await ask(good, r);
     const ran: RouteOut = await approve(good);
     expect([ran.isError, good.log.writes, good.log.finished, good.log.audits], ran.text).toEqual([false, 1, ["done"], ["ai_connector.write"]]);
+    const wanted = PAGES[key]?.body ?? bodyFor(r);
+    const [sent] = good.log.sent;
+    expect([sent.method, sent.path.split("?")[0], sent.company], "sent where the card said").toEqual([r.method, concrete(r.path), "HOUZS"]);
+    if (!r.removes) expect(sent.body, "sent what was asked, with nothing lost").toMatchObject(wanted);
+    expect([...good.log.readFor].filter((co) => co !== "HOUZS"), "read in the card's company only").toEqual([]);
+    const unseen = r.review && !r.reviewShows ? [] : Object.keys(wanted).filter((k) => !text.includes(k) && !text.includes(r.plainKeys?.[k] ?? k));
+    expect(unseen, "every field sent is on the card").toEqual([]);
     count("goes through");
     for (const f of FAULTS) {
       const h = setup(r);
@@ -201,7 +209,7 @@ const SITUATIONS: Situation[] = [
   { role: "Accounts", what: "posting a voucher", how: "one", steps: [{ method: "POST", path: "/api/scm/payment-vouchers/zzpv/post", body: {} }], shows: ["risk: high"] },
 ];
 
-describe("what each role really does", () => {
+describe("ten everyday jobs, with their real field names", () => {
   it.each(SITUATIONS.map((x) => [`${x.role}: ${x.what}`, x] as const))("%s", async (_k, x) => {
     const h = setup(OPEN[0]);
     const deps = h.deps();
