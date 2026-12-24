@@ -32,7 +32,8 @@
 //       movements imply.
 //
 //   (2) UNCOSTED OUT — buckets where Sum(OUT movement qty) does NOT equal
-//       Sum(qty_consumed) in inventory_lot_consumptions for those OUT movements.
+//       Sum(qty_consumed) in inventory_lot_consumptions for those OUT movements,
+//       after the units a lowered delivery order gave back are taken off.
 //       The unmatched units shipped with NO COGS behind them (the 2-OUT-vs-1-COGS
 //       case). RM exposure is ESTIMATED at the bucket's current open-lot weighted
 //       average cost (labelled ESTIMATE — the real cost only books when the units
@@ -51,6 +52,8 @@
 import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
+import { pgSslMode } from "./lib/pg-ssl-mode.mjs";
+import { doOutReturnedSql } from "./lib/do-out-returned-sql.mjs";
 
 // Same resolution order as pg-migrate.mjs / check-soak-gate.mjs: env wins so CI
 // needs no .dev.vars.
@@ -80,7 +83,7 @@ const ident = (s) => {
   return s;
 };
 
-const pg = postgres(url, { ssl: "require", prepare: false, max: 1 });
+const pg = postgres(url, { ssl: pgSslMode(url), prepare: false, max: 1 });
 
 const pad = (s, n) => String(s).padEnd(n);
 const rm = (sen) => (sen == null ? "-" : `RM${(Number(sen) / 100).toFixed(2)}`);
@@ -221,6 +224,7 @@ async function main() {
              MAX(m.product_name) AS product_name,
              SUM(m.qty) AS out_qty,
              SUM(COALESCE(c.costed_qty, 0)) AS costed_qty,
+             SUM(COALESCE(r.returned_qty, 0)) AS returned_qty,
              SUM(COALESCE(m.total_cost_sen, 0)) AS out_cost_sen
         FROM ${M} m
         LEFT JOIN (
@@ -228,6 +232,7 @@ async function main() {
             FROM ${C}
            GROUP BY movement_id
         ) c ON c.movement_id = m.id
+        LEFT JOIN (${doOutReturnedSql(M, C)}) r ON r.movement_id = m.id
        WHERE m.movement_type = 'OUT'
        GROUP BY m.warehouse_id, m.item_code, COALESCE(m.variant_key,'')${byCompany ? ", m.company_id" : ""}
     ),
@@ -250,32 +255,33 @@ async function main() {
            COALESCE(o.product_name,'') AS product_name,
            o.out_qty,
            o.costed_qty,
-           o.out_qty - o.costed_qty AS uncosted_qty,
+           o.returned_qty,
+           o.out_qty - o.returned_qty - o.costed_qty AS uncosted_qty,
            o.out_cost_sen,
            COALESCE(lc.avg_cost_sen, 0) AS avg_cost_sen,
-           (o.out_qty - o.costed_qty) * COALESCE(lc.avg_cost_sen, 0) AS est_exposure_sen
+           (o.out_qty - o.returned_qty - o.costed_qty) * COALESCE(lc.avg_cost_sen, 0) AS est_exposure_sen
       FROM out_mov o
       LEFT JOIN lotcost lc
         ON  o.warehouse_id = lc.warehouse_id
         AND o.item_code = lc.item_code
         AND o.variant_key  = lc.variant_key
         ${byCompany ? "AND o.company_id = lc.company_id" : ""}
-     WHERE o.out_qty <> o.costed_qty
-     ORDER BY (o.out_qty - o.costed_qty) DESC, item_code ASC`);
+     WHERE o.out_qty - o.returned_qty <> o.costed_qty
+     ORDER BY (o.out_qty - o.returned_qty - o.costed_qty) DESC, item_code ASC`);
 
   const totalUncostedUnits = uncostedRows.reduce((a, r) => a + Number(r.uncosted_qty), 0);
   const totalExposureSen = uncostedRows.reduce((a, r) => a + Number(r.est_exposure_sen), 0);
   notice("================ (2) UNCOSTED OUT — OUT movement qty vs consumed qty ================");
-  notice("  Sigma(OUT qty) should EQUAL Sigma(qty_consumed) in inventory_lot_consumptions for every bucket.");
+  notice("  Sigma(OUT qty less units given back) should EQUAL Sigma(qty_consumed) in inventory_lot_consumptions for every bucket.");
   notice(`  buckets with uncosted OUT units  : ${uncostedRows.length}`);
   notice(`  total uncosted OUT units         : ${totalUncostedUnits}`);
   notice(`  ESTIMATED RM exposure (open-lot avg cost): ${rm(totalExposureSen)}  (${totalExposureSen} sen) -- ESTIMATE only`);
   notice("");
   if (uncostedRows.length) {
     notice(`  sample (up to ${SAMPLE}, most uncosted units first):`);
-    notice(`    ${pad("product", 22)} ${pad("variant", 10)} ${pad("co", 3)} ${pad("outQty", 7)} ${pad("costed", 7)} ${pad("uncost", 7)} ${pad("est.RM", 12)} warehouse`);
+    notice(`    ${pad("product", 22)} ${pad("variant", 10)} ${pad("co", 3)} ${pad("outQty", 7)} ${pad("back", 7)} ${pad("costed", 7)} ${pad("uncost", 7)} ${pad("est.RM", 12)} warehouse`);
     for (const r of uncostedRows.slice(0, SAMPLE)) {
-      notice(`    ${pad(short(r.item_code, 22), 22)} ${pad(short(r.variant_key, 10), 10)} ${pad(r.company_id ?? "-", 3)} ${pad(r.out_qty, 7)} ${pad(r.costed_qty, 7)} ${pad(r.uncosted_qty, 7)} ${pad(rm(r.est_exposure_sen), 12)} ${short(r.warehouse_id, 40)}`);
+      notice(`    ${pad(short(r.item_code, 22), 22)} ${pad(short(r.variant_key, 10), 10)} ${pad(r.company_id ?? "-", 3)} ${pad(r.out_qty, 7)} ${pad(r.returned_qty, 7)} ${pad(r.costed_qty, 7)} ${pad(r.uncosted_qty, 7)} ${pad(rm(r.est_exposure_sen), 12)} ${short(r.warehouse_id, 40)}`);
     }
     if (uncostedRows.length > SAMPLE) notice(`    ... and ${uncostedRows.length - SAMPLE} more.`);
     notice("");

@@ -175,8 +175,11 @@ export function planSofaSetPoConflicts(modules: SofaSetModule[]): SofaSetPoConfl
 
 
 /** One OUT movement that carries an incoming-PO batch stamp, plus everything
- *  needed to decide whether the receipt-time reconcile can still claim it. */
+ *  needed to decide whether the receipt-time reconcile can still claim it.
+ *  `returnedQty` belongs to the DO, not to the row: every unit the DO gave back in
+ *  this (bucket, batch), repeated on each of its OUTs and counted once. */
 export type CommittedShipmentRow = {
+  doId: string;
   bucketKey: string;
   warehouseId: string | null;
   itemCode: string;
@@ -184,6 +187,7 @@ export type CommittedShipmentRow = {
   batchNo: string;
   outQty: number;
   consumedQty: number;
+  returnedQty: number;
   cancelled: boolean;
   headerDropship: boolean;
   lineCommitted: boolean;
@@ -215,19 +219,26 @@ export type OutstandingCommitment = {
  *  is not a commitment — it is a plain oversell, and deducting it here would
  *  take supply away from MRP that nothing will ever hand back.
  *
- *  The outstanding figure is `ABS(qty) - consumed`, recomputed from the ledger
- *  exactly like the reconcile: the moment the receipt nets a shipment the
+ *  The outstanding figure is per DO: `ABS(qty) - consumed` over its OUTs, less the
+ *  units it gave back (scm.fn_do_bucket_short: a lowered DO keeps its OUT at the
+ *  original qty). It is recomputed from the ledger exactly like the reconcile: the moment the receipt nets a shipment the
  *  consumptions land, the difference goes to 0, and the deduction disappears on
  *  its own. That is what makes double-deduction structurally impossible rather
  *  than merely avoided. */
 export function outstandingCommitments(
   rows: CommittedShipmentRow[],
 ): Map<string, OutstandingCommitment> {
-  const out = new Map<string, OutstandingCommitment>();
+  const perDo = new Map<string, { row: CommittedShipmentRow; short: number }>();
   for (const r of rows) {
     if (r.cancelled) continue;
     if (!r.headerDropship && !r.lineCommitted) continue;
-    const short = Math.max(0, Number(r.outQty ?? 0) - Number(r.consumedQty ?? 0));
+    const doKey = `${r.doId}|${commitmentKey(r.bucketKey, r.batchNo)}`;
+    const entry = perDo.get(doKey) ?? { row: r, short: -r.returnedQty };
+    entry.short += Math.max(0, Number(r.outQty ?? 0) - Number(r.consumedQty ?? 0));
+    perDo.set(doKey, entry);
+  }
+  const out = new Map<string, OutstandingCommitment>();
+  for (const { row: r, short } of perDo.values()) {
     if (short <= 0) continue;
     const k = commitmentKey(r.bucketKey, r.batchNo);
     const cur = out.get(k);

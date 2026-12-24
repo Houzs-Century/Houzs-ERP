@@ -11,12 +11,15 @@
    known.
 
    WHAT IT DOES, per DO stock-out (non-cancelled, not drop-ship) whose units no
-   lot consumption covers, on a DO line whose shipped_from names a PO with an
+   lot consumption covers (units the DO gave back are not uncovered: a lowered DO
+   keeps its OUT at the original qty), on a DO line whose shipped_from names a PO with an
    open lot of the same item at the same warehouse (oldest lot first):
      1. records the lot consumption (lot's unit cost, movement_id = the OUT),
      2. lowers that lot's qty_remaining by the units taken,
      3. re-keys the OUT movement to the lot's variant_key and adds the cost, so
-        the movement ledger and the lot ledger agree bucket by bucket.
+        the movement ledger and the lot ledger agree bucket by bucket. The
+        give-back rows of that OUT move with it, or the units would read short
+        again under the new key.
    Only a movement whose uncovered units are ALL matched to such a lot is
    repaired; anything else is printed and left alone.
 
@@ -24,7 +27,7 @@
    MODE=apply needs CONFIRM="I HAVE REVIEWED THE DRY-RUN". Each movement is one
    transaction, guarded on the movement still being uncovered and the lot still
    holding the units. A fresh connection then re-reads every repaired movement
-   and checks its shape: consumption = movement qty, movement variant_key = the
+   and checks its shape: consumption = movement qty less units given back, movement variant_key = the
    lot's, lot qty_remaining >= 0.
 
    Env: COMPANY_ID (optional), DO_NOS (optional comma list).
@@ -33,6 +36,8 @@
    movement is fully covered and is never selected again. */
 import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
+import { pgSslMode } from "./lib/pg-ssl-mode.mjs";
+import { doOutReturnedSql } from "./lib/do-out-returned-sql.mjs";
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error("need DATABASE_URL"); process.exit(2); }
@@ -49,18 +54,23 @@ async function plan(sql) {
   const outs = await sql`
     WITH c AS (SELECT movement_id, SUM(qty_consumed)::int AS consumed FROM scm.inventory_lot_consumptions GROUP BY movement_id)
     SELECT m.id::text AS id, m.company_id, m.warehouse_id::text AS warehouse_id, m.item_code, m.variant_key,
-           ABS(m.qty)::int AS qty, COALESCE(c.consumed, 0) AS consumed, m.source_doc_id::text AS do_id,
+           ABS(m.qty)::int AS qty, COALESCE(c.consumed, 0) AS consumed, COALESCE(r.returned_qty, 0) AS returned, m.source_doc_id::text AS do_id, m.batch_no,
            m.source_doc_no AS do_no, COALESCE(m.total_cost_sen, 0)::bigint AS total_cost_sen
       FROM scm.inventory_movements m
       JOIN scm.delivery_orders d ON d.id::text = m.source_doc_id::text
       LEFT JOIN c ON c.movement_id = m.id
+      LEFT JOIN (${sql.unsafe(doOutReturnedSql())}) r ON r.movement_id = m.id
      WHERE m.source_doc_type = 'DO' AND m.movement_type = 'OUT'
        AND d.status <> 'CANCELLED' AND d.status <> 'DRAFT' AND COALESCE(d.is_dropship, false) = false
-       AND ABS(m.qty) > COALESCE(c.consumed, 0)
+       AND ABS(m.qty) > COALESCE(c.consumed, 0) + COALESCE(r.returned_qty, 0)
        AND (${CO}::int IS NULL OR m.company_id = ${CO}::int)
        AND (${DO_NOS.length === 0} OR m.source_doc_no = ANY(${DO_NOS}::text[]))
      ORDER BY m.created_at, m.id`;
   if (outs.length === 0) return [];
+  const siblings = await sql`
+    SELECT id::text AS id, movement_type, qty::int AS qty, source_doc_id::text AS do_id, warehouse_id::text AS warehouse_id, item_code, variant_key, batch_no
+      FROM scm.inventory_movements
+     WHERE source_doc_type = 'DO' AND movement_type IN ('OUT', 'IN') AND source_doc_id::text IN ${sql([...new Set(outs.map((o) => o.do_id))])}`;
   const lines = await sql`
     SELECT delivery_order_id::text AS do_id, item_code, shipped_from FROM scm.delivery_order_items
      WHERE delivery_order_id::text IN ${sql([...new Set(outs.map((o) => o.do_id))])} AND shipped_from IS NOT NULL`;
@@ -75,7 +85,7 @@ async function plan(sql) {
   for (const o of outs) {
     const pos = new Set(lines.filter((l) => l.do_id === o.do_id && l.item_code === o.item_code)
       .flatMap((l) => (l.shipped_from?.pos ?? []).map((p) => String(p?.po ?? ""))).filter(Boolean));
-    const missing = o.qty - o.consumed;
+    const missing = o.qty - o.consumed - o.returned;
     const takes = [];
     let need = missing;
     for (const l of lots) {
@@ -88,24 +98,30 @@ async function plan(sql) {
       need -= t;
     }
     const oneVariant = new Set(takes.map((t) => t.lot.variant_key ?? "")).size <= 1;
-    const ok = takes.length > 0 && need === 0 && oneVariant && o.consumed === 0;
+    const bucket = siblings.filter((s) => s.do_id === o.do_id && s.warehouse_id === o.warehouse_id && s.item_code === o.item_code
+      && (s.variant_key ?? "") === (o.variant_key ?? "") && s.batch_no === o.batch_no);
+    const giveBacks = bucket.filter((s) => s.movement_type === "IN");
+    const rekeys = takes.some((t) => (t.lot.variant_key ?? "") !== (o.variant_key ?? ""));
+    const pairOk = !rekeys || giveBacks.length === 0
+      || (bucket.length === giveBacks.length + 1 && giveBacks.reduce((s, g) => s + g.qty, 0) === o.returned);
+    const ok = takes.length > 0 && need === 0 && oneVariant && o.consumed === 0 && pairOk;
     if (ok) for (const t of takes) used.set(t.lot.id, (used.get(t.lot.id) ?? 0) + t.qty);
     const why = pos.size === 0 ? "no PO on the DO line" : takes.length === 0 ? "no open lot of the stamped PO here"
       : need > 0 ? `only ${missing - need} of ${missing} units found` : !oneVariant ? "lots of different variants"
-      : o.consumed > 0 ? "partly consumed already" : "";
-    rows.push({ o, takes, ok, why });
+      : o.consumed > 0 ? "partly consumed already" : !pairOk ? "units given back cannot be moved to the lot's variant with this OUT" : "";
+    rows.push({ o, missing, takes, giveBacks: rekeys ? giveBacks.map((g) => g.id) : [], ok, why });
   }
   return rows;
 }
 
-const sql = postgres(DSN, { ssl: "require", prepare: false, max: 1 });
+const sql = postgres(DSN, { ssl: pgSslMode(DSN), prepare: false, max: 1 });
 try {
   console.log(`mode=${APPLY ? "APPLY" : "PLAN (writes nothing)"} company=${CO ?? "all"} do=${DO_NOS.join(",") || "all"}`);
   const rows = await plan(sql);
   const fix = rows.filter((r) => r.ok);
   for (const r of rows) {
     const t = r.takes.map((x) => `${x.lot.batch_no} ${x.lot.source_doc_no ?? ""} lot=${x.lot.id.slice(0, 8)} qty=${x.qty} vk=${x.lot.variant_key ?? ""}`).join("; ");
-    console.log(`${r.ok ? "REPAIR" : "LEAVE "} ${r.o.do_no} ${r.o.item_code} mov=${r.o.id.slice(0, 8)} out vk=${r.o.variant_key ?? ""} qty=${r.o.qty} consumed=${r.o.consumed}${t ? ` -> ${t}` : ""}${r.why ? ` (${r.why})` : ""}`);
+    console.log(`${r.ok ? "REPAIR" : "LEAVE "} ${r.o.do_no} ${r.o.item_code} mov=${r.o.id.slice(0, 8)} out vk=${r.o.variant_key ?? ""} qty=${r.o.qty} consumed=${r.o.consumed} returned=${r.o.returned}${t ? ` -> ${t}` : ""}${r.why ? ` (${r.why})` : ""}`);
   }
   console.log(`to repair: ${fix.length} movement(s), ${fix.reduce((s, r) => s + r.takes.reduce((a, t) => a + t.qty, 0), 0)} unit(s); left alone: ${rows.length - fix.length}`);
   if (!APPLY) {
@@ -116,7 +132,8 @@ try {
         const [still] = await tx`
           SELECT ABS(m.qty)::int - COALESCE((SELECT SUM(qty_consumed) FROM scm.inventory_lot_consumptions WHERE movement_id = m.id), 0)::int AS open
             FROM scm.inventory_movements m WHERE m.id = ${r.o.id} FOR UPDATE`;
-        if (!still || still.open !== r.o.qty) throw new Error(`${r.o.do_no} mov ${r.o.id}: no longer uncovered, nothing written`);
+        const [back] = await tx`SELECT returned_qty FROM (${tx.unsafe(doOutReturnedSql())}) r WHERE r.do_id = ${r.o.do_id} AND r.movement_id = ${r.o.id}`;
+        if (!still || still.open !== r.o.qty || still.open - (back?.returned_qty ?? 0) !== r.missing) throw new Error(`${r.o.do_no} mov ${r.o.id}: no longer uncovered, nothing written`);
         let cost = 0n;
         for (const t of r.takes) {
           const upd = await tx`UPDATE scm.inventory_lots SET qty_remaining = qty_remaining - ${t.qty}
@@ -136,21 +153,24 @@ try {
                     SET variant_key = ${vk}, total_cost_sen = ${totalCost.toString()},
                         unit_cost_sen = ${(totalCost / BigInt(r.o.qty)).toString()}
                   WHERE id = ${r.o.id}`;
+        if (r.giveBacks.length > 0) await tx`UPDATE scm.inventory_movements SET variant_key = ${vk} WHERE id::text IN ${tx(r.giveBacks)}`;
       });
       console.log(`OK ${r.o.do_no} ${r.o.item_code} mov=${r.o.id.slice(0, 8)}`);
     }
     await sql.end({ timeout: 5 });
-    const check = postgres(DSN, { ssl: "require", prepare: false, max: 1 });
+    const check = postgres(DSN, { ssl: pgSslMode(DSN), prepare: false, max: 1 });
     try {
       let bad = 0;
       for (const r of fix) {
         const [m] = await check`SELECT ABS(qty)::int AS qty, variant_key,
             (SELECT COALESCE(SUM(qty_consumed), 0)::int FROM scm.inventory_lot_consumptions WHERE movement_id = ${r.o.id}) AS consumed
             FROM scm.inventory_movements WHERE id = ${r.o.id}`;
+        const [back] = await check`SELECT returned_qty FROM (${check.unsafe(doOutReturnedSql())}) r WHERE r.do_id = ${r.o.do_id} AND r.movement_id = ${r.o.id}`;
+        const returned = back?.returned_qty ?? 0;
         const lotsLeft = await check`SELECT id::text AS id, qty_remaining::int AS left FROM scm.inventory_lots WHERE id::text IN ${check(r.takes.map((t) => t.lot.id))}`;
-        const shapeOk = m && m.consumed === m.qty && (m.variant_key ?? "") === (r.takes[0].lot.variant_key ?? "") && lotsLeft.every((l) => l.left >= 0);
+        const shapeOk = m && m.consumed === r.missing && m.consumed + returned === m.qty && (m.variant_key ?? "") === (r.takes[0].lot.variant_key ?? "") && lotsLeft.every((l) => l.left >= 0);
         if (!shapeOk) bad += 1;
-        console.log(`${shapeOk ? "VERIFIED" : "MISMATCH"} ${r.o.do_no} mov=${r.o.id.slice(0, 8)} consumed=${m?.consumed}/${m?.qty} vk=${m?.variant_key ?? ""} lots=${lotsLeft.map((l) => `${l.id.slice(0, 8)}:${l.left}`).join(",")}`);
+        console.log(`${shapeOk ? "VERIFIED" : "MISMATCH"} ${r.o.do_no} mov=${r.o.id.slice(0, 8)} consumed=${m?.consumed}/${m?.qty} returned=${returned} vk=${m?.variant_key ?? ""} lots=${lotsLeft.map((l) => `${l.id.slice(0, 8)}:${l.left}`).join(",")}`);
       }
       if (bad > 0) process.exitCode = 1;
     } finally {

@@ -21,18 +21,20 @@ export async function loadCommittedShipments(
   if (batches.length === 0) return new Map();
   try {
     type MovRow = {
-      id: string; warehouse_id: string | null; item_code: string;
+      id: string; movement_type: string; warehouse_id: string | null; item_code: string;
       variant_key: string | null; batch_no: string | null; qty: number; source_doc_id: string | null;
     };
-    const { data: movs, error: movErr } = await chunkIn<MovRow>(batches, (batch, from, to) =>
+    const { data: ledger, error: movErr } = await chunkIn<MovRow>(batches, (batch, from, to) =>
       scoped(sb.from('inventory_movements')
-        .select('id, warehouse_id, item_code, variant_key, batch_no, qty, source_doc_id')
-        .eq('movement_type', 'OUT')
+        .select('id, movement_type, warehouse_id, item_code, variant_key, batch_no, qty, source_doc_id')
+        .in('movement_type', ['OUT', 'IN'])
         .eq('source_doc_type', 'DO')
         .in('batch_no', batch))
         .order('id')
         .range(from, to));
     if (movErr) return new Map();
+    const movs = ledger.filter((m) => m.movement_type === 'OUT');
+    const giveBacks = ledger.filter((m) => m.movement_type === 'IN');
     if (movs.length === 0) return new Map();
 
     const doIds = [...new Set(movs.map((m) => m.source_doc_id).filter((x): x is string => !!x))];
@@ -75,12 +77,41 @@ export async function loadCommittedShipments(
       consumedByMovement.set(r.movement_id, (consumedByMovement.get(r.movement_id) ?? 0) + Number(r.qty_consumed ?? 0));
     }
 
+    type LotRow = { id: string; movement_id: string; qty_remaining: number };
+    const { data: lots, error: lotErr } = await chunkIn<LotRow>(giveBacks.map((m) => m.id), (batch, from, to) =>
+      scoped(sb.from('inventory_lots').select('id, movement_id, qty_remaining').in('movement_id', batch))
+        .order('id')
+        .range(from, to));
+    if (lotErr) return new Map();
+    type LotConsRow = { id: string; lot_id: string; qty_consumed: number };
+    const { data: lotCons, error: lotConsErr } = await chunkIn<LotConsRow>(lots.map((l) => l.id), (batch, from, to) =>
+      sb.from('inventory_lot_consumptions')
+        .select('id, lot_id, qty_consumed')
+        .in('lot_id', batch)
+        .order('id')
+        .range(from, to));
+    if (lotConsErr) return new Map();
+    const heldByReturn = new Map<string, number>();
+    const returnOfLot = new Map(lots.map((l) => [l.id, l.movement_id]));
+    const hold = (movementId: string, qty: number) =>
+      heldByReturn.set(movementId, (heldByReturn.get(movementId) ?? 0) + Number(qty));
+    for (const l of lots) hold(l.movement_id, l.qty_remaining);
+    for (const c of lotCons) hold(returnOfLot.get(c.lot_id)!, c.qty_consumed);
+    const doBucket = (m: MovRow) =>
+      `${m.source_doc_id}|${composite(m.warehouse_id, m.item_code, m.variant_key ?? '')}|${m.batch_no}`;
+    const returnedByDo = new Map<string, number>();
+    for (const m of giveBacks) {
+      const offTheOut = Math.max(0, Number(m.qty) - (heldByReturn.get(m.id) ?? 0));
+      returnedByDo.set(doBucket(m), (returnedByDo.get(doBucket(m)) ?? 0) + offTheOut);
+    }
+
     const rows: CommittedShipmentRow[] = [];
     for (const m of movs) {
       if (!m.batch_no || !m.source_doc_id) continue;
       const d = doById.get(m.source_doc_id);
       const variantKey = m.variant_key ?? '';
       rows.push({
+        doId: m.source_doc_id,
         bucketKey: composite(m.warehouse_id ?? null, m.item_code, variantKey),
         warehouseId: m.warehouse_id ?? null,
         itemCode: m.item_code,
@@ -88,6 +119,7 @@ export async function loadCommittedShipments(
         batchNo: m.batch_no,
         outQty: Math.abs(Number(m.qty ?? 0)),
         consumedQty: consumedByMovement.get(m.id) ?? 0,
+        returnedQty: returnedByDo.get(doBucket(m)) ?? 0,
         cancelled: !d || (d.status ?? '').toUpperCase() === 'CANCELLED',
         headerDropship: d?.is_dropship === true,
         lineCommitted: committedLines.has(`${m.source_doc_id}|${m.item_code}|${variantKey}|${m.batch_no}`),

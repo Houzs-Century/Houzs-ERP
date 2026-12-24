@@ -1,8 +1,11 @@
+import { execFile } from 'node:child_process';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { loadCommittedShipments } from '../src/scm/lib/committed-shipments';
+import { applyCommittedSupply } from '../src/scm/lib/ship-commitment';
 import { resyncInventoryForDo } from '../src/scm/routes/delivery-orders-mfg';
 import { autocommitClient } from './lib/autocommit-client';
 
@@ -89,7 +92,7 @@ async function createWorld(): Promise<void> {
     CREATE TABLE scm.inventory_lots (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id bigint, warehouse_id uuid, item_code text, variant_key text,
       product_name text, qty_received integer, qty_remaining integer, unit_cost_sen integer, received_at timestamptz,
-      source_doc_type text, source_doc_id uuid, source_doc_no text, movement_id uuid, created_by uuid, batch_no text
+      source_doc_type text, source_doc_id uuid, source_doc_no text, movement_id uuid, created_by uuid, batch_no text, notes text
     );
     CREATE TABLE scm.inventory_lot_consumptions (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id bigint, lot_id uuid, warehouse_id uuid, item_code text, variant_key text,
@@ -108,7 +111,8 @@ async function createWorld(): Promise<void> {
     CREATE TABLE scm.delivery_order_items (
       id uuid PRIMARY KEY, delivery_order_id uuid, company_id bigint, so_item_id uuid, item_code text, description text, qty integer,
       item_group text, variants jsonb, line_total_sen bigint DEFAULT 0, ship_cost_sen bigint, unit_cost_sen bigint, line_cost_sen bigint,
-      line_margin_sen bigint, committed_po_batch_no text, committed_variant_key text, committed_batch_strict boolean
+      line_margin_sen bigint, committed_po_batch_no text, committed_variant_key text, committed_batch_strict boolean,
+      shipped_from jsonb
     );
     CREATE TABLE scm.warehouses (id uuid PRIMARY KEY, code text, name text, company_id bigint, is_default boolean);
     CREATE TABLE scm.mfg_products (code text, category text, company_id bigint);
@@ -118,7 +122,8 @@ async function createWorld(): Promise<void> {
       item_code text, c2_order_bound boolean NOT NULL DEFAULT false, warehouse_id uuid, allocated_batch_no text
     );
     CREATE TABLE scm.purchase_orders (id uuid PRIMARY KEY, company_id bigint, po_number text);
-    CREATE TABLE scm.purchase_order_items (id uuid PRIMARY KEY, purchase_order_id uuid, so_item_id uuid, item_code text, received_qty integer);
+    CREATE TABLE scm.purchase_order_items (id uuid PRIMARY KEY, purchase_order_id uuid, so_item_id uuid, item_code text, received_qty integer,
+      unit_cost_sen integer, unit_price_sen integer, created_at timestamptz);
     CREATE TABLE scm.purchase_order_item_allocations (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), purchase_order_item_id uuid, so_item_id uuid, company_id bigint
     );
@@ -164,8 +169,8 @@ async function receiveBatch(company: number, qty: number): Promise<number> {
   return Number(r!.n);
 }
 
-async function returnUnits(qty: number, seq: number): Promise<void> {
-  await sql`SELECT * FROM scm.fn_return_do_units_at_cost(${DO_ID}::uuid, ${WH}::uuid, ${ITEM}, '', 'PO-1', ${qty}, ${seq}, ${USER}::uuid, 'test')`;
+async function returnUnits(qty: number, seq: number, batch: string | null = 'PO-1'): Promise<void> {
+  await sql`SELECT * FROM scm.fn_return_do_units_at_cost(${DO_ID}::uuid, ${WH}::uuid, ${ITEM}, '', ${batch}, ${qty}, ${seq}, ${USER}::uuid, 'test')`;
 }
 
 async function reconcile(): Promise<number> {
@@ -184,6 +189,41 @@ async function state(doId = DO_ID) {
               FROM scm.inventory_movements WHERE source_doc_id = ${doId} AND source_doc_type = 'DO')::int AS cost`;
   return { ledger: Number(r!.ledger), lots: Number(r!.lots), consumed: Number(r!.consumed), cost: Number(r!.cost) };
 }
+/** The three figures MRP nets: units a shipment still owes PO-1, stock on hand and stock still coming, given what the PO has left. */
+async function mrp(poLeft: number) {
+  const committed = await loadCommittedShipments(client(), (q) => q, ['PO-1']);
+  const bucketKey = `${WH}|${ITEM}|`;
+  const { entries, stockAddBack } = applyCommittedSupply(
+    [{ bucketKey, poNumber: 'PO-1', eta: null, qtyLeft: poLeft, supplierId: null }], committed);
+  return {
+    outstanding: [...committed.values()].reduce((a, c) => a + c.qty, 0),
+    onHand: (await state()).ledger + (stockAddBack.get(bucketKey) ?? 0),
+    incoming: entries.reduce((a, e) => a + e.qtyLeft, 0),
+  };
+}
+
+/** Runs the real script file, the way the runner does, on the disposable database. */
+function runScript(name: string, env: Record<string, string> = {}): Promise<{ code: number; out: string }> {
+  return new Promise((resolve) => {
+    execFile(process.execPath, [fileURLToPath(new URL(`../scripts/${name}`, import.meta.url))], {
+      env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, DATABASE_URL: url, ...env },
+    }, (err, stdout, stderr) => resolve({ code: err ? Number(err.code) : 0, out: stdout + stderr }));
+  });
+}
+const check = () => runScript('check-do-out-unconsumed-lot.mjs', { ALARM: '1' });
+const repair = () => runScript('repair-do-out-phantom-lot.mjs', { MODE: 'apply', CONFIRM: 'I HAVE REVIEWED THE DRY-RUN' });
+
+/** A PO-1 receipt whose lot nothing consumes yet, and the delivery order line stamped as shipped from PO-1. */
+async function openLot(company: number, qty: number, variant = ''): Promise<void> {
+  await sql`INSERT INTO scm.inventory_movements (company_id, movement_type, warehouse_id, item_code, variant_key, qty, unit_cost_sen, batch_no, source_doc_type, source_doc_id, source_doc_no)
+    VALUES (${company}, 'IN', ${WH}, ${ITEM}, ${variant}, ${qty}, 100000, 'PO-1', 'GRN', ${GRN}, 'GRN-1')`;
+}
+const stampPo = () => sql`UPDATE scm.delivery_order_items SET shipped_from = '{"pos":[{"po":"PO-1","qty":1}]}'::jsonb`;
+const buckets = () => sql`
+  SELECT b.variant_key AS vk, b.qty AS ledger,
+         (SELECT COALESCE(SUM(l.qty_remaining), 0)::int FROM scm.inventory_lots l WHERE l.variant_key = b.variant_key) AS lots
+    FROM scm.inventory_balances b ORDER BY 1`.then((r) => r.map((x) => ({ ...x })));
+
 const lineCost = async () => Number((await sql`SELECT line_cost_sen FROM scm.delivery_order_items WHERE id = ${LINE}`)[0]!.line_cost_sen);
 
 describePg('editing the qty of a shipped delivery order costs each unit once', () => {
@@ -276,6 +316,33 @@ describePg('editing the qty of a shipped delivery order costs each unit once', (
           expect(await state()).toEqual({ ledger: 1, lots: 1, consumed: 1, cost: 100000 });
         });
 
+        test(`${kind}, lowered before arrival: MRP owes it nothing once the unit still out is covered`, async () => {
+          await ship(company, 2, DO_ID, 'PO-1');
+          await mark();
+          expect(await mrp(5)).toEqual({ outstanding: 2, onHand: 0, incoming: 3 });
+          await returnUnits(1, 1);
+          expect(await mrp(5)).toEqual({ outstanding: 1, onHand: 0, incoming: 4 });
+          await receiveBatch(company, 2);
+          expect(await mrp(3)).toEqual({ outstanding: 0, onHand: 1, incoming: 3 });
+        });
+
+        test(`${kind}, never lowered: MRP owes it exactly what the receipt left short`, async () => {
+          await ship(company, 3, DO_ID, 'PO-1');
+          await mark();
+          await receiveBatch(company, 2);
+          expect(await mrp(3)).toEqual({ outstanding: 1, onHand: 0, incoming: 2 });
+        });
+
+        test(`${kind}, an old return that opened its own lot: MRP still owes the shipment`, async () => {
+          await ship(company, 2, DO_ID, 'PO-1');
+          await mark();
+          await sql`INSERT INTO scm.inventory_movements (company_id, movement_type, warehouse_id, item_code, qty, unit_cost_sen, batch_no, source_doc_type, source_doc_id, source_doc_no, correction_seq)
+            VALUES (${company}, 'IN', ${WH}, ${ITEM}, 1, 100000, 'PO-1', 'DO', ${DO_ID}, 'DO-3', 1)`;
+          const [r] = await sql`SELECT scm.fn_do_bucket_short(${DO_ID}, ${WH}, ${ITEM}, '', 'PO-1') AS n`;
+          expect(await mrp(5)).toMatchObject({ outstanding: Number(r!.n) });
+          expect(Number(r!.n)).toBe(2);
+        });
+
         test(`${kind}, not lowered: the receipt covers every unit`, async () => {
           await ship(company, 2, DO_ID, 'PO-1');
           await mark();
@@ -283,6 +350,113 @@ describePg('editing the qty of a shipped delivery order costs each unit once', (
           expect(await state()).toEqual({ ledger: 1, lots: 1, consumed: 2, cost: 200000 });
         });
       }
+
+      describe('the stock scripts', () => {
+        test('a lowered delivery order is not a finding, and the repair takes nothing', async () => {
+          await openLot(company, 5);
+          await ship(company, 2);
+          await stampPo();
+          await editQty(1);
+          const first = await check();
+          expect(first.out).toContain('DO OUTs with units no lot covers: 0');
+          expect(first.code).toBe(0);
+          await editQty(2);
+          await editQty(1);
+          expect(await state()).toMatchObject({ ledger: 4, lots: 4 });
+          expect(await check()).toMatchObject({ code: 0 });
+          const fixed = await repair();
+          expect(fixed.out).toContain('to repair: 0 movement(s), 0 unit(s); left alone: 0');
+          expect(fixed.code).toBe(0);
+          expect(await state()).toEqual({ ledger: 4, lots: 4, consumed: 1, cost: 100000 });
+        });
+
+        test('a lowered delivery order is not listed as uncosted', async () => {
+          await openLot(company, 5);
+          await ship(company, 2);
+          await editQty(1);
+          const [integrity, uncosted, backfill] = await Promise.all([
+            runScript('check-inventory-integrity.mjs'), runScript('check-uncosted-cogs.mjs'), runScript('backfill-fifo-divergence.mjs'),
+          ]);
+          expect(integrity.out).toMatch(/buckets with uncosted OUT units +: 0\n/);
+          expect(uncosted.out).toMatch(/total flagged OUT movements +: 0\n/);
+          expect(backfill.out).toMatch(/buckets with uncosted OUT units .*: 0\n/);
+        });
+
+        test('a line deleted before any lot covered it is not listed either', async () => {
+          await ship(company, 2);
+          await returnUnits(2, 1, null);
+          expect((await runScript('check-uncosted-cogs.mjs')).out).toMatch(/total flagged OUT movements +: 0\n/);
+        });
+
+        test('a genuinely short delivery order is still listed, by every script', async () => {
+          await ship(company, 2);
+          await stampPo();
+          await openLot(company, 5);
+          await age();
+          const [phantom, integrity, uncosted, backfill] = await Promise.all([
+            check(), runScript('check-inventory-integrity.mjs'), runScript('check-uncosted-cogs.mjs'), runScript('backfill-fifo-divergence.mjs'),
+          ]);
+          expect(phantom.out).toContain('PHANTOM 2/2');
+          expect(phantom.code).toBe(1);
+          expect(integrity.out).toMatch(/total uncosted OUT units +: 2\n/);
+          expect(uncosted.out).toContain('units with no lot consumed: 2');
+          expect(backfill.out).toMatch(/units retro-costed \(reconciled\) +: 2\n/);
+        });
+
+        test('a genuinely short delivery order is still repaired', async () => {
+          await ship(company, 2);
+          await stampPo();
+          await openLot(company, 5);
+          const fixed = await repair();
+          expect(fixed.out).toContain('VERIFIED');
+          expect(fixed.code).toBe(0);
+          expect(await state()).toEqual({ ledger: 3, lots: 3, consumed: 2, cost: 200000 });
+          expect(await check()).toMatchObject({ code: 0 });
+        });
+
+        for (const variant of ['', 'SPEC']) {
+          test(`short by 2 then lowered to 1, open lot variant "${variant}": only the unit still out is reported and repaired`, async () => {
+            await ship(company, 2);
+            await stampPo();
+            await returnUnits(1, 1, null);
+            await openLot(company, 5, variant);
+            expect((await check()).out).toContain('PHANTOM 1/1');
+            const fixed = await repair();
+            expect(fixed.out).toContain('to repair: 1 movement(s), 1 unit(s)');
+            expect(fixed.out).toContain('VERIFIED');
+            expect(fixed.code).toBe(0);
+            expect(await state()).toEqual({ ledger: 4, lots: 4, consumed: 1, cost: 100000 });
+            for (const b of await buckets()) expect(b.lots).toBe(b.ledger);
+            expect(await check()).toMatchObject({ code: 0 });
+            expect((await repair()).out).toContain('to repair: 0 movement(s)');
+            expect(await reconcile()).toBe(0);
+          });
+        }
+
+        test('returned units shared by two stock-outs, open lot under another variant: left for a person, nothing written', async () => {
+          await ship(company, 2);
+          await stampPo();
+          await returnUnits(1, 1, null);
+          await sql`INSERT INTO scm.inventory_movements (company_id, movement_type, warehouse_id, item_code, qty, source_doc_type, source_doc_id, source_doc_no, correction_seq)
+            VALUES (${company}, 'OUT', ${WH}, ${ITEM}, 1, 'DO', ${DO_ID}, 'DO-3', 2)`;
+          await openLot(company, 5, 'SPEC');
+          const before = await buckets();
+          const fixed = await repair();
+          expect(fixed.out).toContain('to repair: 0 movement(s)');
+          expect(fixed.out).toContain('units given back cannot be moved');
+          expect(await buckets()).toEqual(before);
+        });
+
+        test('a reference-cost lot is seeded for the unit still out only', async () => {
+          await receive(company, 1, 100000);
+          await ship(company, 1, OTHER_DO);
+          await ship(company, 2);
+          await returnUnits(1, 1, null);
+          const r = await runScript('backfill-fifo-divergence.mjs', { MODE: 'basis-cost', DOS: 'DO-3' });
+          expect(r.out).toContain('named shortfall 1 unit(s)');
+          expect(r.out).toContain('DRY-RUN VERIFIED');
+        });
+      });
 
       test('an old return that opened its own lot does not hide a real shortage', async () => {
         await receive(company, 2, 100000);

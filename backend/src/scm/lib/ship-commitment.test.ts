@@ -217,6 +217,7 @@ describe('planSofaSetPoConflicts — a sofa SET binds ONE PO, not one per module
 const K = 'wh-kl|TRION-(K)|';
 
 const mov = (over: Partial<CommittedShipmentRow> = {}): CommittedShipmentRow => ({
+  doId: 'do-1',
   bucketKey: K,
   warehouseId: 'wh-kl',
   itemCode: 'TRION-(K)',
@@ -224,6 +225,7 @@ const mov = (over: Partial<CommittedShipmentRow> = {}): CommittedShipmentRow => 
   batchNo: 'PO-A',
   outQty: 1,
   consumedQty: 0,
+  returnedQty: 0,
   cancelled: false,
   headerDropship: false,
   lineCommitted: true,
@@ -251,6 +253,20 @@ describe('outstandingCommitments — the same "still short" test the SQL reconci
     expect(outstandingCommitments([mov({ outQty: 2, consumedQty: 2 })]).size).toBe(0);
     expect(qtyMap(outstandingCommitments([mov({ outQty: 2, consumedQty: 1 })])))
       .toEqual(new Map([[commitmentKey(K, 'PO-A'), 1]]));
+  });
+
+  test('units the DO gave back are not owed, and the give-back is counted once however many OUTs the DO has', () => {
+    expect(outstandingCommitments([mov({ outQty: 2, consumedQty: 1, returnedQty: 1 })]).size).toBe(0);
+    expect(qtyMap(outstandingCommitments([mov({ outQty: 2, returnedQty: 1 })])))
+      .toEqual(new Map([[commitmentKey(K, 'PO-A'), 1]]));
+    expect(qtyMap(outstandingCommitments([mov({ outQty: 2, returnedQty: 2 }), mov({ outQty: 1, returnedQty: 2 })])))
+      .toEqual(new Map([[commitmentKey(K, 'PO-A'), 1]]));
+  });
+
+  test('one DO giving units back never hides what another DO is still owed', () => {
+    expect(qtyMap(outstandingCommitments([
+      mov({ outQty: 2, returnedQty: 2 }), mov({ doId: 'do-2', outQty: 3 }),
+    ]))).toEqual(new Map([[commitmentKey(K, 'PO-A'), 3]]));
   });
 
   test('two shipments against one batch add up', () => {
