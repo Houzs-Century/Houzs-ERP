@@ -14,6 +14,7 @@ import { salesJdDenial, salesJdWriteDenial } from "./salesJdAccess";
 import { moneyWriteDenial } from "./positionPolicy";
 import { ambiguousTier, beforePathFor, DELETE_REASON, fillRelay, isDeleteAction, matchRoute, openedRemoval, RELAY_STANDIN, relayToken, routeClosed, sendsFor, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
 import { relayLine, relayParam, relayRouteRefusal } from "./mcp-relay";
+import { isPersonKey, namePeople, type Names } from "./mcp-people";
 import { removalCard } from "./mcp-route-removal";
 import type { TwinRead, ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
@@ -477,6 +478,8 @@ export function typeFits(type: string, v: unknown): boolean {
 const snake = (k: string): string => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 const camel = (k: string): string => k.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 
+const spellings = (key: string): string[] => [key, snake(key), snake(key).replace(/([a-z])(\d)/g, "$1_$2"), camel(key)];
+
 const twinLine = (t: TwinRead): string | null =>
   t.state === "none" ? null
   : t.state === "unread" ? "It could not be checked whether you already sent exactly this through the AI in the last hour. Check the ERP first."
@@ -484,7 +487,7 @@ const twinLine = (t: TwinRead): string | null =>
 
 /** A field's current value in a document read: the key, its snake_case or camelCase twin, at the top or one level down. */
 export function fieldValue(doc: unknown, key: string): unknown {
-  const names = [key, snake(key), camel(key)];
+  const names = spellings(key);
   const top = obj(doc);
   for (const n of names) if (Object.prototype.hasOwnProperty.call(top, n)) return top[n];
   for (const v of Object.values(top)) {
@@ -530,6 +533,7 @@ export const creates = (route: CatalogRoute, beforePath: string | null): boolean
 const recordValue = (route: CatalogRoute | null, before: unknown, key: string, read: (doc: unknown, key: string) => unknown = fieldValue): unknown => {
   const check = route?.listKeys?.[key];
   const from = typeof check === "string" ? check : check?.from;
+  if (isPersonKey(key)) return deepFieldValue(before, key);
   return read(before, from && /^[A-Za-z_]+$/.test(from) ? from : key);
 };
 
@@ -539,15 +543,17 @@ export function listRule(route: CatalogRoute | null, key: string): ListRule {
   return { ...(check && typeof check !== "string" && !check.atLeast ? { match: check.match } : {}), addOnly: !!route?.newLists?.includes(key) || !!route?.inputLists?.includes(key) };
 }
 
+const named = (names: Names, v: unknown): string => (typeof v === "string" && Object.prototype.hasOwnProperty.call(names, v) ? show(names[v]) : show(v));
+
 /** Before and after of one field, opened up into its rows and cells when both sides are lists or tables. */
-export function fieldPairs(route: CatalogRoute | null, key: string, before: unknown, after: unknown): { field: string; before: string; after: string }[] {
+export function fieldPairs(route: CatalogRoute | null, key: string, before: unknown, after: unknown, names: Names): { field: string; before: string; after: string }[] {
   const inside = before === undefined ? null : listChanges(key, before, after, listRule(route, key));
-  return (inside ?? [{ field: key, before, after }]).map((c) => ({ field: c.field.replace(CONTROL_CHARS, " ").slice(0, 240), before: show(c.before), after: show(c.after) }));
+  return (inside ?? [{ field: key, before, after }]).map((c) => ({ field: c.field.replace(CONTROL_CHARS, " ").slice(0, 240), before: named(names, c.before), after: named(names, c.after) }));
 }
 
 /** One line per change: `field: before -> after`, a list opened up row by row. */
-export function changeLines(before: unknown, body: Obj, route: CatalogRoute | null = null): string[] {
-  return Object.keys(body).flatMap((k) => fieldPairs(route, k, before === null ? undefined : recordValue(route, before, k), body[k]).map((c) => `${c.field}: ${c.before} -> ${c.after}`));
+export function changeLines(before: unknown, body: Obj, route: CatalogRoute | null = null, names: Names = {}): string[] {
+  return Object.keys(body).flatMap((k) => fieldPairs(route, k, before === null ? undefined : recordValue(route, before, k), body[k], names).map((c) => `${c.field}: ${c.before} -> ${c.after}`));
 }
 
 /** The before / after of just the fields sent, for the audit row. */
@@ -559,7 +565,7 @@ const STAMP_KEYS = ["updated_at", "version", "row_version"];
 
 /** A field's value anywhere in a document read (breadth first through objects, the shallowest match wins). */
 export function deepFieldValue(doc: unknown, key: string): unknown {
-  const names = [key, snake(key), camel(key)];
+  const names = spellings(key);
   let level: Obj[] = [obj(doc)];
   for (let depth = 0; depth < MAX_BODY_DEPTH && level.length; depth++) {
     for (const o of level) for (const n of names) if (Object.prototype.hasOwnProperty.call(o, n)) return o[n];
@@ -708,6 +714,8 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (!who.ok) return fail(`Not proposed: ${who.why}. Do it in the ERP.`, 409, "recipient unread", target);
   const reviewed = await reviewRoute(deps, route, params, body, before, req.company);
   if (!reviewed.ok) return fail(`Not proposed: ${reviewed.why}. Do it in the ERP.`, 403, "review refused", target);
+  const people = path.startsWith("/api/scm/") ? await namePeople(deps.read, body, (k) => (before === null ? undefined : recordValue(route, before, k)), req.company) : { ok: true as const, names: {}, notes: [] };
+  if (!people.ok) return fail(`Not proposed: ${people.why}.`, 404, "unknown person", target);
   const big = route.review ? null : tooLargeToShow(hasParams || single ? before : null, body, route);
   if (big) return fail(`Not proposed: ${big} is longer than ${MAX_SHOWN_CHARS} characters, too long to show you in full before you confirm. Do it in the ERP.`, 413, "value too large to show", target);
   const known = before !== null;
@@ -722,15 +730,16 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
     ...(route.cardNotes ?? []),
-    ...Object.entries(route.plainKeys ?? {}).map(([k, label]) => `${label}: ${body[k] === undefined || body[k] === null || body[k] === "" ? "not sent (the ERP decides)" : show(String(body[k]))}`),
+    ...Object.entries(route.plainKeys ?? {}).map(([k, label]) => `${label}: ${body[k] === undefined || body[k] === null || body[k] === "" ? "not sent (the ERP decides)" : named(people.names, String(body[k]))}`),
+    ...people.notes,
     ...(route.attachPdf ? ["The document's PDF is made by the ERP when you click Approve, from the document as it is then, and attached. The AI supplies no file."] : []),
     ...(route.typed ? [`${route.typed.label}: you type it yourself on the approval card in the ERP. The AI never sees it and cannot send one.`] : []),
     ...(removal ? removal.lines : []),
-    ...(route.review ? reviewed.lines : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route).map((l) => `- ${l}`)] : removal ? [] : ["No fields: the action itself."]),
+    ...(route.review ? reviewed.lines : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route, people.names).map((l) => `- ${l}`)] : removal ? [] : ["No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${asked}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), ...(twin ? { twin } : {}), fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), ...(twin ? { twin } : {}), ...(Object.keys(people.names).length ? { names: people.names } : {}), fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }

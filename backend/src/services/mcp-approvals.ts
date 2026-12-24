@@ -255,16 +255,19 @@ const parsed = (raw: string): unknown => {
   }
 };
 
+const namesOf = (payload: Obj): Record<string, string> => Object.fromEntries(Object.entries(obj(payload.names)).map(([k, v]) => [k, s(v)]));
+
 /** Before -> after of the fields the change sends: before from the fingerprint stored at proposal ("(new record)" when it creates one); a list or table is opened up into the rows and cells that change. */
 export function approvalPairs(payload: Obj): ApprovalPair[] {
   const body = obj(payload.body);
   const fp = payload.fingerprint && typeof payload.fingerprint === "object" ? (payload.fingerprint as Record<string, unknown>) : null;
+  const names = namesOf(payload);
   const method = s(payload.method);
   const route = matchRoute(method, s(payload.path))?.route ?? null;
   return Object.keys(body).flatMap((field) =>
     fp
-      ? fieldPairs(route, field, typeof fp[field] === "string" ? parsed(fp[field] as string) : undefined, body[field])
-      : [{ field, before: relayBefore(payload) ?? (route && !creates(route, s(payload.beforePath) || null) ? "(not read: check it in the ERP)" : "(new record)"), after: show(body[field]) }],
+      ? fieldPairs(route, field, typeof fp[field] === "string" ? parsed(fp[field] as string) : undefined, body[field], names)
+      : [{ field, before: relayBefore(payload) ?? (route && !creates(route, s(payload.beforePath) || null) ? "(not read: check it in the ERP)" : "(new record)"), after: names[s(body[field])] ?? show(body[field]) }],
   );
 }
 
