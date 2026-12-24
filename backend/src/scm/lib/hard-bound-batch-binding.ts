@@ -775,17 +775,19 @@ async function loadLinkedPoRows(
   const want = new Set(soItemIds.filter(Boolean).map(String));
   if (want.size === 0) return { supply: { qty: new Map(), toArrive: new Map(), poNos: new Map() }, receivedDirect: [] };
   type PoRef = { qty: number | null; received_qty: number | null; item_group?: string | null; variants?: unknown; po: { status: string | null; po_number?: string | null } | null };
-  const { data: direct, error } = await chunkIn<PoRef & { id: string; so_item_id: string }>([...want], (batch, from, to) => sb
-    .from('purchase_order_items').select('id, so_item_id, qty, received_qty, item_group, variants, po:purchase_orders!inner(status, po_number)')
-    .eq('company_id', companyId)
-    .in('so_item_id', batch)
-    .order('id').range(from, to));
+  const [{ data: direct, error }, { data: slices, error: sliceErr }] = await Promise.all([
+    chunkIn<PoRef & { id: string; so_item_id: string }>([...want], (batch, from, to) => sb
+      .from('purchase_order_items').select('id, so_item_id, qty, received_qty, item_group, variants, po:purchase_orders!inner(status, po_number)')
+      .eq('company_id', companyId)
+      .in('so_item_id', batch)
+      .order('id').range(from, to)),
+    paginateAll<{ qty: number; so_item_id: string | null; purchase_order_item_id: string; poi: PoRef | null }>((from, to) => sb
+      .from('purchase_order_item_allocations')
+      .select('qty, so_item_id, purchase_order_item_id, poi:purchase_order_items!inner(qty, received_qty, item_group, variants, po:purchase_orders!inner(status, po_number))')
+      .eq('company_id', companyId)
+      .order('id').range(from, to)),
+  ]);
   if (error) throw new Error(`hard-bound linked PO load failed: ${error.message}`);
-  const { data: slices, error: sliceErr } = await paginateAll<{ qty: number; so_item_id: string | null; purchase_order_item_id: string; poi: PoRef | null }>((from, to) => sb
-    .from('purchase_order_item_allocations')
-    .select('qty, so_item_id, purchase_order_item_id, poi:purchase_order_items!inner(qty, received_qty, item_group, variants, po:purchase_orders!inner(status, po_number))')
-    .eq('company_id', companyId)
-    .order('id').range(from, to));
   if (sliceErr) throw new Error(`hard-bound PO slice load failed: ${sliceErr.message}`);
   const sliced = new Set((slices ?? []).map((r) => String(r.purchase_order_item_id)));
   const vkOf = (p: PoRef | null): string => computeVariantKey(p?.item_group ?? null, (p?.variants ?? null) as VariantAttrs | null);

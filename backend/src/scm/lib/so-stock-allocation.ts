@@ -386,7 +386,7 @@ async function runSoStockAllocation(
       .eq('cancelled', false)
       .order('id')
       .range(from, to));
-    const LINE_COLS = 'id, doc_no, item_code, item_group, variants, qty, warehouse_id, stock_status, stock_qty_ready, company_id, c2_order_bound';
+    const LINE_COLS = 'id, doc_no, item_code, item_group, variants, qty, warehouse_id, stock_status, stock_qty_ready, c2_order_bound';
     const missingBatchCol = (m: string | undefined) => /allocated_batch_no|column .* does not exist/i.test(m ?? '');
     let { data: lineRows, error: lineError } = await readLines(`${LINE_COLS}, allocated_batch_no`);
     if (lineError && missingBatchCol(lineError.message)) {
@@ -396,7 +396,7 @@ async function runSoStockAllocation(
     const lines = (lineRows ?? []) as Array<{
       id: string; doc_no: string; item_code: string; item_group: string | null;
       variants: VariantAttrs | null; qty: number; warehouse_id: string | null;
-      stock_status: string; stock_qty_ready: number | null; company_id: number;
+      stock_status: string; stock_qty_ready: number | null;
       allocated_batch_no?: string | null; c2_order_bound: boolean | null;
     }>;
     if (lines.length === 0) return { ok: true, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0 };
@@ -691,7 +691,7 @@ async function runSoStockAllocation(
     const c1Bound = boundNeeds.filter((n) => isC1(n.doc_no) && hardBound(n));
     const c1Sofa = sofaLineRecs.filter((s) => isC1(s.doc_no));
     const liveOwnersOf = (companyId: number): Map<string, BatchOwner> => new Map(lines
-      .filter((l) => l.company_id === companyId)
+      .filter((l) => companyByDoc.get(l.doc_no) === companyId)
       .map((l) => [l.id, {
         dead: false, ordered: Math.max(0, l.qty), stillOwed: Math.max(0, l.qty - (deliveredBySoItem.get(l.id) ?? 0)),
         variantKey: computeVariantKey(l.item_group, l.variants),
