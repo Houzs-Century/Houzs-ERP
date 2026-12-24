@@ -543,7 +543,7 @@ export function FleetDay() {
               {suggestionSummary && (
                 <div
                   data-testid="route-suggestions-banner"
-                  className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-synced/40 bg-synced-bg px-3 py-1 text-[12px] font-semibold text-synced"
+                  className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-synced/40 bg-synced-bg px-3 py-1 text-[12px] font-semibold text-primary-ink"
                 >
                   <Route size={13} strokeWidth={2} />
                   <span>

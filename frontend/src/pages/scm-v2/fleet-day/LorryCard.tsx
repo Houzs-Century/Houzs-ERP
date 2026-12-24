@@ -258,7 +258,7 @@ export function LorryCard({
           >
             <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-ink">
               <Route size={13} strokeWidth={2} className="shrink-0 text-synced" />
-              <span className="font-bold text-synced">Shorter route</span>
+              <span className="font-bold text-primary-ink">Shorter route</span>
               <span className="truncate text-ink-secondary">
                 {shorterKm.toFixed(1)} km less · est. {fmtSen(Math.round(fuelOf(shorterKm).rm * 100))} fuel
               </span>

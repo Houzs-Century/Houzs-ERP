@@ -43,7 +43,7 @@ describe('RouteSuggestModal', () => {
   test('hides the Driven column before any stop is reached and shows savings cards', () => {
     render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
     expect(screen.getByText('Distance saved')).toBeTruthy();
-    expect(screen.getByText('Driving time')).toBeTruthy();
+    expect(screen.getByText('Time saved')).toBeTruthy();
     expect(screen.getByText('Est. fuel saved')).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'Driven' })).toBeNull();
     expect(screen.getByText(/Not departed yet/)).toBeTruthy();
@@ -67,5 +67,29 @@ describe('RouteSuggestModal', () => {
     expect((screen.getByText('Decline').closest('button') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test('opening moves the keyboard into the window, Tab stays inside, closing gives it back', () => {
+    const visible = vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockReturnValue(document.body);
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    const { unmount } = render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
+    const closeButton = screen.getByRole('button', { name: 'Close' });
+    expect(document.activeElement).toBe(closeButton);
+    const approveButton = screen.getByRole('button', { name: 'Approve new order' });
+    fireEvent.keyDown(closeButton, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(approveButton);
+    fireEvent.keyDown(approveButton, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeButton);
+    unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+    visible.mockRestore();
+  });
+
+  test('a saving is shown as a plain number, not a minus', () => {
+    render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByText('Distance saved').nextElementSibling!.textContent).toMatch(/^\d/);
+    expect(screen.getByText('Time saved').nextElementSibling!.textContent).not.toMatch(/^-/);
   });
 });

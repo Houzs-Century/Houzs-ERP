@@ -49,14 +49,14 @@ function LorryRow({ run, color, gpsLeftAt, shorterKm, open, onToggle, onOpenDoc,
       </button>
       {shorterKm != null && (
         <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-synced/40 bg-synced-bg/60 px-2.5 py-1.5 text-[12px]">
-          <span className="flex min-w-0 items-center gap-1.5 text-synced font-semibold">
+          <span className="flex min-w-0 items-center gap-1.5 text-primary-ink font-semibold">
             <Route size={13} strokeWidth={2} className="shrink-0" />
             <span className="truncate">Shorter route: {shorterKm.toFixed(1)} km less</span>
           </span>
           <button
             type="button"
             onClick={onSuggest}
-            className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-[11.5px] font-semibold text-white"
+            className="min-h-11 shrink-0 rounded-md bg-primary px-4 text-[13px] font-semibold text-white"
           >
             Review
           </button>
