@@ -162,8 +162,10 @@ export function afterDoBlockedCols(changedLocked: ReadonlyArray<string>): string
 export function soDoAddress2(so: Record<string, unknown>): string | null {
   const col = (key: string) => (so[key] as string | null | undefined) ?? null;
   const town = { postcode: col('postcode'), city: col('city'), state: col('customer_state') };
-  const [l1, l2, l3, l4] = ['address1', 'address2', 'address3', 'address4'].map(col);
-  const stale = townLinesStale([l1, l2, l3, l4], town.postcode);
+  const l2 = col('address2');
+  const l3 = col('address3');
+  const l4 = col('address4');
+  const stale = townLinesStale([col('address1'), l2, l3, l4], town.postcode);
   return addressLineTwoView(l2, stale ? null : l3, stale ? null : l4, town).trim() || null;
 }
 
