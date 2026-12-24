@@ -1,5 +1,5 @@
 import type { PendingAction } from "./mcp-store";
-import { NOT_SENT, OUTCOME_UNKNOWN, PLEASE_CHECK, isPartly, rowsNote } from "./mcp-outcome";
+import { NOT_SENT, cutKeepingNumbers, OUTCOME_UNKNOWN, PLEASE_CHECK, isPartly, rowsNote } from "./mcp-outcome";
 import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { BULK_MAX, BULK_STALL_MS, bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
@@ -60,7 +60,7 @@ async function prepareRow(deps: RouteWriteDeps, one: unknown, at: number, compan
       return "captured";
     },
   };
-  const out = await proposeOne(dry, { method: str(one.method), path: str(one.path), body: one.body ?? {}, company: str(one.company) || company, beforePath: null, title: null, ...(relay ? { relay: { step: relay } } : {}) });
+  const out = await proposeOne(dry, { method: str(one.method), path: str(one.path), body: one.body ?? {}, company: (typeof one.company === "number" ? String(one.company) : str(one.company)).trim() || company, beforePath: null, title: null, ...(relay ? { relay: { step: relay } } : {}) });
   if (out.isError || caught.length === 0) return { at, out: refuse(`${Part} ${no}: ${out.isError ? out.text : "could not be prepared."}`, out.isError ? out.status : 400, out.note || "row refused") };
   /* A bulk change edits existing records only, so every row has a before value to show. A job may open with a
      create (owner 2026-12-24: a customer complaint starts by opening the service case). */
@@ -472,7 +472,7 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
     const wanted = relayKeyOf(stored, i + 1);
     const opened = wanted && !o.isError && o.created !== undefined ? createdId(wanted, o.created) : null;
     if (opened && "id" in opened) made.set(i + 1, opened.id);
-    await run.save(row.id, { row: i + 1, record: recordOf(payload), ok: !o.isError, status: o.status, text: firstLine(o.text).slice(0, 300), state: "ran", at: "", ...(opened && "id" in opened ? { made: opened.id } : {}) });
+    await run.save(row.id, { row: i + 1, record: recordOf(payload), ok: !o.isError, status: o.status, text: cutKeepingNumbers(firstLine(o.text), 300), state: "ran", at: "", ...(opened && "id" in opened ? { made: opened.id } : {}) });
     ranHere += 1;
     /* A job's steps are one piece of work in order, so a step that did not go through stops it: a later step
        usually hangs off the record an earlier step was meant to change, and running on would act on a record

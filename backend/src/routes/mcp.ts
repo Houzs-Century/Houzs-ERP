@@ -632,8 +632,8 @@ export async function readAs(k: InnerCaller, token: string, rawPath: string, que
   const res = await innerCallAs(k, token, target, company, null);
   const ctype = res.headers.get("content-type") ?? "";
   if (res.status === 401 || res.status === 403) {
-    const other = company && ctype.includes("json") && ((await res.json()) as { error?: unknown } | null)?.error === NO_SUCH_COMPANY;
-    return { ok: false, status: res.status, message: other ? `${NO_SUCH_COMPANY} (${company}). Nothing was read from another company instead.` : "Not available to your role: you do not have permission for this in the ERP.", note: other ? "no such company" : "no permission", target };
+    const other = ctype.includes("json") && ((await res.json()) as { error?: unknown } | null)?.error === NO_SUCH_COMPANY;
+    return { ok: false, status: res.status, message: other ? `${NO_SUCH_COMPANY}${company ? ` (${company})` : ""}. Nothing was read from another company instead.` : "Not available to your role: you do not have permission for this in the ERP.", note: other ? "no such company" : "no permission", target };
   }
   if (!ctype.includes("json")) {
     return { ok: false, status: res.status, message: `This endpoint returns a file (${ctype || "unknown type"}), not data. Open it in the ERP instead.`, note: "non-json", target };
@@ -755,6 +755,24 @@ export async function readAllPagesEndpoint(
 const PROPOSES = /^(propose_|approve$|reject$)/;
 const companyArg = (args: Record<string, unknown>): string | null =>
   typeof args.company === "string" && /^[A-Za-z0-9]{1,12}$/.test(args.company) ? args.company : null;
+
+/** Every company a call names: its own, and one named inside a step or row. */
+function namedCompanies(args: Record<string, unknown>): string[] {
+  const inside = [args.steps, args.changes].flatMap((v) => (Array.isArray(v) ? v : []));
+  const codes = [args, ...inside].flatMap((v: unknown) => {
+    const one = v && typeof v === "object" ? (v as { company?: unknown }).company : null;
+    return typeof one === "string" || typeof one === "number" ? [String(one).trim().slice(0, 12)] : [];
+  });
+  return [...new Set(codes.filter(Boolean))];
+}
+
+async function barredCompany(db: Env["DB"], userId: number, named: readonly string[]): Promise<string | null> {
+  for (const code of named) {
+    const got = await reporterCompany(db, userId, code, "");
+    if (got?.toLowerCase() !== code.toLowerCase()) return code.replace(/[^\w-]/g, "") || "unnamed";
+  }
+  return null;
+}
 
 type Outcome = { result: ToolResult; status: number; note: string; target: string };
 
@@ -1380,7 +1398,12 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
     const overLimit = await rateLimitRefusal(c.env.DB, personSubject(id.user.id), t0, 1);
     const cacheKey = CACHEABLE_TOOLS.has(name) ? answerCacheKey(id.user.id, company, name, args) : "";
     if (!overLimit && !company && PROPOSES.test(name)) company = await reporterCompany(c.env.DB, id.user.id, null, "");
-    if (overLimit) {
+    const barred = overLimit ? null : await barredCompany(c.env.DB, id.user.id, namedCompanies(args));
+    if (barred) {
+      result = text(`${NO_SUCH_COMPANY} (${barred}). Nothing was looked up or changed, and no other company was used instead.`, true);
+      status = 403;
+      note = "no such company";
+    } else if (overLimit) {
       result = text(overLimit, true);
       status = 429;
       note = RATE_LIMITED_NOTE;
