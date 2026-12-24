@@ -497,18 +497,38 @@ const rm = (sen: unknown): string => `RM ${(Number(sen) / 100).toLocaleString("e
 async function reviewLorryBack(deps: ReviewDeps, before: unknown, company: string | null): Promise<ReviewResult> {
   const w = obj(before);
   if (typeof w.lorry_id !== "string" || !w.unavailable_from || !w.unavailable_to) return refuse("the lorry's off-road period could not be read");
-  const r = await readAs(deps, `/api/record-reads/lorries/${encodeURIComponent(w.lorry_id)}`, company, "the lorry");
-  if (!r.ok) return r;
-  const row = obj(r.value);
-  const plate = row.plate ?? obj(row.record).plate;
+  const lorry = `/api/fleet-maintenance/vehicles/${encodeURIComponent(w.lorry_id)}`;
+  const [v, o] = await Promise.all([readAs(deps, lorry, company, "the lorry"), readAs(deps, `${lorry}/off-road`, company, "the lorry's off-road periods")]);
+  if (!v.ok) return v;
+  if (!o.ok) return o;
+  const plate = obj(obj(v.value).vehicle).plate;
   if (!plate) return refuse("the lorry's plate could not be read");
+  const today = String(obj(o.value).today ?? "");
+  const all = list(obj(o.value).windows).map(obj);
+  const mine = all.find((x) => sameId(x.id, w.id));
+  if (!mine || !today) return refuse("this off-road period is not in the lorry's list any more");
+  if (mine.source === "dp_job") return refuse("this period belongs to a lorry service job, so it ends when that job does");
+  if (mine.source === "repair_days") return refuse("this period was set with Repair Days on the dashboard, so it is changed there");
+  const from = String(w.unavailable_from).slice(0, 10);
   const until = String(w.unavailable_to).slice(0, 10);
-  return { ok: true, lines: [`Lorry: ${show(plate)}. Off the road from ${show(String(w.unavailable_from).slice(0, 10))} ${until >= "9999" ? "with no end date" : `to ${show(until)}`}. Reason: ${show(w.reason)}`], pin: pinOf([w.lorry_id, w.unavailable_from, w.unavailable_to, w.reason]) };
+  if (until < today) return refuse(`this period ended on ${until}: the lorry is already back`);
+  const started = from < today;
+  const still = all.filter((x) => x !== mine && String(x.from) <= today && (x.to === null || String(x.to) >= today));
+  return {
+    ok: true,
+    lines: [
+      `Lorry: ${show(plate)}. Off the road from ${show(from)} ${until >= "9999" ? "with no end date" : `to ${show(until)}`}. Reason: ${show(w.reason)}`,
+      started ? "This period ends yesterday, so from today it no longer blocks the lorry." : "This period starts today or later, so it is removed.",
+      still.length ? `The lorry STAYS off the road: another period still covers today (${still.map((x) => `${show(x.from)} to ${x.to === null ? "no end date" : show(x.to)}, ${show(x.reason)}`).join("; ")}).` : "No other off-road period covers today.",
+    ],
+    pin: pinOf([w.lorry_id, w.unavailable_from, w.unavailable_to, w.reason, started, still.map((x) => x.id)]),
+  };
 }
 
 async function reviewPosEvent(deps: ReviewDeps, body: Obj, before: unknown, company: string | null): Promise<ReviewResult> {
   const was = obj(before);
   if (!Array.isArray(was.items) || !Array.isArray(was.price_overrides) || !Array.isArray(was.item_ids)) return refuse("the event's POS setup could not be read to compare");
+  if (!Object.keys(body).length) return refuse("nothing to change was sent");
   const items = new Map(was.items.map(obj).map((i) => [Number(i.id), i]));
   const nameOf = (id: number): string => `${show(items.get(id)?.item_code)} ${show(items.get(id)?.name)}`;
   const lines = [`Event: ${show(was.event_name)} (${show(was.event_code)})`];
@@ -520,7 +540,8 @@ async function reviewPosEvent(deps: ReviewDeps, body: Obj, before: unknown, comp
   if (body.price_overrides !== undefined) {
     const now = new Map<number, number>();
     for (const row of list(body.price_overrides).map(obj)) {
-      const id = Number(row.pos_item_id);
+      const id = row.pos_item_id;
+      if (typeof id !== "number") return refuse(`item ${show(id)} must be sent as the item's number`);
       const sen = row.price_sen;
       if (!items.has(id)) return refuse(`item ${show(row.pos_item_id)} is not a POS item of this company`);
       if (now.has(id)) return refuse(`${nameOf(id)} is in the prices twice`);
@@ -537,7 +558,10 @@ async function reviewPosEvent(deps: ReviewDeps, body: Obj, before: unknown, comp
   }
 
   if (body.item_ids !== undefined) {
-    const now = [...new Set(list(body.item_ids).map(Number))];
+    const now = list(body.item_ids).filter((x): x is number => typeof x === "number");
+    if (now.length !== list(body.item_ids).length) return refuse("every item of the pick list must be sent as the item's number");
+    const twice = now.find((id, i) => now.indexOf(id) !== i);
+    if (twice !== undefined) return refuse(`${nameOf(twice)} is on the pick list twice`);
     const stray = now.find((id) => !items.has(id));
     if (stray !== undefined) return refuse(`item ${show(stray)} is not a POS item of this company`);
     const had = was.item_ids.map(Number);
@@ -562,7 +586,7 @@ async function reviewPosEvent(deps: ReviewDeps, body: Obj, before: unknown, comp
     if (!next) return refuse("that stock source is not a warehouse of this company");
     pairs.push({ field: "Stock source", before: label(was.stock_source_warehouse_id) ?? "a warehouse no longer listed", after: next });
   }
-  return { ok: true, lines, pairs, pin: pinOf({ prices: was.price_overrides, picks: was.item_ids, scope: was.catalog_scope, stock: was.stock_source_warehouse_id }) };
+  return { ok: true, lines, pairs, pin: pinOf({ prices: was.price_overrides, picks: was.item_ids, scope: was.catalog_scope, stock: was.stock_source_warehouse_id, shown: pairs }) };
 }
 
 /** Run a route's reviewed check: at propose for the summary and pin, and again at confirm with the person approving. */

@@ -298,7 +298,7 @@
    "body": [],
    "before": "/api/record-reads/lorry-off-road/:windowId",
    "cardNotes": [
-    "The lorry is back on the road from today, for both companies. If the period has not started yet, it is removed."
+    "The fleet is shared, so this counts for both companies."
    ],
    "reason": "it puts a lorry back into planning for both companies",
    "review": "lorry-back"
@@ -320,7 +320,7 @@
    },
    "before": "/api/record-reads/announcements/:id",
    "cardNotes": [
-    "Reminds only the people who have not confirmed they read it. Everyone's confirmations stay."
+    "The notice pops up again for everyone who can see it, including people who have already confirmed. Their confirmations stay on record."
    ],
    "requireBody": {
     "scope": "unacked"
@@ -2500,6 +2500,9 @@
     "active"
    ],
    "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "cardNotes": [
+    "Departments and Titles are shared, so this changes it for both companies."
+   ],
    "reason": "it changes the company's structure",
    "namedBy": [
     "name"
@@ -2530,6 +2533,9 @@
     "lead_user_id"
    ],
    "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "cardNotes": [
+    "Departments and Titles are shared, so this changes it for both companies."
+   ],
    "reason": "it changes the company's structure",
    "namedBy": [
     "name"
@@ -9702,6 +9708,10 @@
    },
    "mustHave": [
     "body"
+   ],
+   "namedBy": [
+    "code",
+    "title"
    ],
    "cardNotes": [
     "This is sent to IT as your reply. Pictures and files are not included: add them on the IT Support page."
