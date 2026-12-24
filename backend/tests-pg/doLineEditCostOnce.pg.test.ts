@@ -117,10 +117,11 @@ async function createWorld(): Promise<void> {
     );
     CREATE TABLE scm.warehouses (id uuid PRIMARY KEY, code text, name text, company_id bigint, is_default boolean);
     CREATE TABLE scm.mfg_products (code text, category text, company_id bigint);
-    CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, status text, company_id bigint);
+    CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, status text, company_id bigint, amended_delivery_date date, customer_delivery_date date);
+    CREATE TABLE scm.journal_entries (company_id bigint, source_type text, source_doc_no text, reversed boolean, posted boolean);
     CREATE TABLE scm.mfg_sales_order_items (
       id uuid PRIMARY KEY, doc_no text, company_id bigint, cancelled boolean DEFAULT false, qty integer, item_group text,
-      item_code text, line_no integer, stock_status text, stock_qty_ready integer, c2_order_bound boolean NOT NULL DEFAULT false, warehouse_id uuid, allocated_batch_no text
+      item_code text, variants jsonb, line_no integer, stock_status text, stock_qty_ready integer, c2_order_bound boolean NOT NULL DEFAULT false, warehouse_id uuid, allocated_batch_no text
     );
     CREATE TABLE scm.purchase_orders (id uuid PRIMARY KEY, company_id bigint, po_number text, status text);
     CREATE TABLE scm.purchase_order_items (id uuid PRIMARY KEY, purchase_order_id uuid, so_item_id uuid, item_code text, received_qty integer,
@@ -582,6 +583,31 @@ describePg('editing the qty of a shipped delivery order costs each unit once', (
           await sql`UPDATE scm.inventory_movements SET created_at = now()`;
           const r = await runScript('check-hard-bound-cost-vs-lot.mjs', { COMPANY_ID: String(company) });
           expect(r.out).toMatch(/uncosted DO OUT units: hard-bound (0, pooled 1|1, pooled 0)\n/);
+        });
+
+        test('the cutover no-spec repair costs the delivery order still short, not the one that gave a unit back', async () => {
+          const spec = 'fabriccode=a';
+          const move = (type: string, variant: string, qty: number, doc: string, id: string) => sql`
+            INSERT INTO scm.inventory_movements (company_id, movement_type, warehouse_id, item_code, variant_key, qty, unit_cost_sen, source_doc_type, source_doc_id, source_doc_no)
+            VALUES (${company}, ${type}, ${WH}, ${ITEM}, ${variant}, ${qty}, 100000, ${doc}, ${id}, ${doc})`;
+          await sql`UPDATE scm.warehouses SET company_id = ${company}`;
+          for (const id of [DO_ID, OTHER_DO]) {
+            await sql`INSERT INTO scm.delivery_orders (id, do_number, company_id, status, warehouse_id) VALUES (${id}, ${`DO-${id.slice(0, 1)}`}, ${company}, 'LOADED', ${WH})`;
+          }
+          await move('IN', '', 5, 'GRN', GRN);
+          await move('IN', spec, 2, 'GRN', GRN);
+          await move('OUT', spec, 2, 'DO', DO_ID);
+          await sql`SELECT * FROM scm.fn_return_do_units_at_cost(${DO_ID}::uuid, ${WH}::uuid, ${ITEM}, ${spec}, NULL, 1, 1, ${USER}::uuid, 'test')`;
+          await move('OUT', spec, 2, 'DO', OTHER_DO);
+          const run = () => runScript('repair-cutover-nospec-stock.mjs', {
+            COMPANY_ID: String(company), MODE: 'apply', CONFIRM: 'MOVE CUTOVER NO-SPEC STOCK TO THE SHIPPED SPEC',
+          });
+          const fixed = await run();
+          expect(fixed.out).toContain('DO OUT costed: DO-5 x1');
+          expect(fixed.out).toContain('committed: 1 of 1');
+          expect(await state()).toEqual({ ledger: 4, lots: 4, consumed: 1, cost: 100000 });
+          expect(await state(OTHER_DO)).toMatchObject({ consumed: 2, cost: 200000 });
+          expect((await run()).out).toContain('Nothing to repair');
         });
 
         test('a reference-cost lot is seeded for the unit still out only', async () => {
