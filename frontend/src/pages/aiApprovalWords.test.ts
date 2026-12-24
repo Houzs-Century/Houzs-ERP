@@ -36,6 +36,7 @@ describe("AI pages say it in plain words", () => {
 
   it("an outcome is a sentence, and a plain success says nothing twice", () => {
     expect(resultText("HTTP 200", true)).toBe("");
+    expect(resultText("Done: the ERP saved the change under your name. New in the ERP: ZZ-GRN-2612-0001.", true)).toContain("New in the ERP: ZZ-GRN-2612-0001.");
     expect(resultText("HTTP 403", false)).toBe("Your role does not allow this change.");
     expect(resultText("stale record", false)).toBe("The record had changed since the AI prepared this.");
     expect(resultText("2 of 3 rows changed", true)).toBe("2 of 3 rows changed");

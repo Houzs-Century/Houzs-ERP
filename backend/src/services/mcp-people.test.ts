@@ -108,6 +108,16 @@ describe("a crew card names the people and the lorry", () => {
   const leaver = { staff: [{ id: id(8), name: "ZZ Old Rep", staffCode: "S99", active: false }] };
   const change = (h: ReturnType<typeof harness>, method: string, path: string, body: Record<string, unknown>, beforePath: string | null) => proposeRouteChange(h.deps, { method, path, body, company: "HOUZS", beforePath, title: null });
 
+  it("a confirmed new record says its number, in the chat and on the approvals page", async () => {
+    const h = harness(docs());
+    const said: string[] = [];
+    const deps: RouteWriteDeps = { ...h.deps, write: async () => ({ status: 201, body: { docNo: "ZZ-SO-900001" } }), finish: async (_id, _state, note) => void said.push(note) };
+    await proposeRouteChange(h.deps, { method: "POST", path: "/api/scm/mfg-sales-orders", body: { asDraft: true, customerName: "ZZTEST", phone: "0120000000", items: [{ itemCode: "ZZ", itemGroup: "others", qty: 1 }] }, company: "HOUZS", beforePath: null, title: null });
+    const out = await confirmRouteAction(deps, h.rows[0], "zz", true);
+    expect(out.text).toContain("New in the ERP: ZZ-SO-900001.");
+    expect(said.at(-1)).toContain("New in the ERP: ZZ-SO-900001.");
+  });
+
   it("a leaver's orders can be handed over though the leaver is not on this company's list", async () => {
     const h = harness({ ...docs(), [`${wide}${id(8)}`]: leaver });
     const out = await change(h, "POST", "/api/scm/so-handover/apply", { fromStaffId: id(8), toStaffId: id(7), docNos: ["ZZ-SO-1"] }, null);

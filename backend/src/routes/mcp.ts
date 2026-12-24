@@ -113,7 +113,7 @@ import { ROUTE_KIND } from "../services/mcp-inner";
 import { clientVersionOf, errorClassOf, questionOf, reportWrongAnswer, WRONG_ANSWER_TOOL, type HubConfig } from "../services/mcp-wrong-answer";
 import { feedbackStore } from "../services/mcp-store";
 import { GLOSSARY } from "../services/mcp-howto-glossary";
-import { defaultCompanyCodeForHost } from "../middleware/companyContext";
+import { defaultCompanyCodeForHost, STRICT_COMPANY_HEADER, NO_SUCH_COMPANY } from "../middleware/companyContext";
 import { proposeUndo, recordAiChange, UNDO_TOKEN_ID, type UndoOutcome } from "../services/mcp-undo";
 
 type HonoEnv = { Bindings: Env };
@@ -588,6 +588,7 @@ async function innerCall(c: Context<HonoEnv>, token: string, pathWithQuery: stri
 async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown; upload?: { target: UploadTarget; file: UploadSpec }; lease?: string | null } | null): Promise<Response> {
   if (!appRef) throw new Error("MCP app not initialised");
   const headers: Record<string, string> = { authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret(), accept: "application/json" };
+  headers[STRICT_COMPANY_HEADER] = "1";
   if (company) headers["X-Company-Id"] = company;
   if (!write) return appRef.fetch(new Request(k.origin + pathWithQuery, { method: "GET", headers }), k.env, k.ctx);
   if (write.upload) {
@@ -631,7 +632,8 @@ export async function readAs(k: InnerCaller, token: string, rawPath: string, que
   const res = await innerCallAs(k, token, target, company, null);
   const ctype = res.headers.get("content-type") ?? "";
   if (res.status === 401 || res.status === 403) {
-    return { ok: false, status: res.status, message: "Not available to your role: you do not have permission for this in the ERP.", note: "no permission", target };
+    const other = company && ctype.includes("json") && ((await res.json()) as { error?: unknown } | null)?.error === NO_SUCH_COMPANY;
+    return { ok: false, status: res.status, message: other ? `${NO_SUCH_COMPANY} (${company}). Nothing was read from another company instead.` : "Not available to your role: you do not have permission for this in the ERP.", note: other ? "no such company" : "no permission", target };
   }
   if (!ctype.includes("json")) {
     return { ok: false, status: res.status, message: `This endpoint returns a file (${ctype || "unknown type"}), not data. Open it in the ERP instead.`, note: "non-json", target };
@@ -750,6 +752,7 @@ export async function readAllPagesEndpoint(
   return { result: text(note + out), status: 200, note: `all_pages: ${r.pagesRead} pages, ${r.rows.length} rows`, target: `${target} [all_pages]` };
 }
 
+const PROPOSES = /^(propose_|approve$|reject$)/;
 const companyArg = (args: Record<string, unknown>): string | null =>
   typeof args.company === "string" && /^[A-Za-z0-9]{1,12}$/.test(args.company) ? args.company : null;
 
@@ -1371,11 +1374,12 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   let attached: Attached = [];
   let question: string | null = null;
   let metricIds: string[] | null = null;
-  const company = companyArg(args);
+  let company = companyArg(args);
   const tag = company ? `[${company}] ` : "";
   try {
     const overLimit = await rateLimitRefusal(c.env.DB, personSubject(id.user.id), t0, 1);
     const cacheKey = CACHEABLE_TOOLS.has(name) ? answerCacheKey(id.user.id, company, name, args) : "";
+    if (!overLimit && !company && PROPOSES.test(name)) company = await reporterCompany(c.env.DB, id.user.id, null, "");
     if (overLimit) {
       result = text(overLimit, true);
       status = 429;

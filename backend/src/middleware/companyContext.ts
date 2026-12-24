@@ -68,6 +68,11 @@ declare module "hono" {
   }
 }
 
+/** Sent by the AI Connector: a company the caller may not use is refused, never swapped for their usual one. */
+export const STRICT_COMPANY_HEADER = "X-Company-Strict";
+/** What a strict caller reads when the company they named is not theirs. */
+export const NO_SUCH_COMPANY = "You have no access to that company in the ERP";
+
 export function defaultCompanyCodeForHost(host: string): string {
   const h = host.toLowerCase();
   if (h.includes("2990")) return "2990";
@@ -162,6 +167,7 @@ export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next
           (co.id === pickId || co.code.toLowerCase() === rawPick.toLowerCase()),
       );
     }
+    if (rawPick && !active && c.req.header(STRICT_COMPANY_HEADER) === "1") return c.json({ error: NO_SUCH_COMPANY }, 403);
     if (!active) {
       const code = defaultCompanyCodeForHost(c.req.header("host") ?? "");
       const pool = companies.filter((co) => allowed.includes(co.id));

@@ -102,3 +102,25 @@ export function repeatedAnswer(row: StoredConfirmation, clock: (iso: string) => 
 
 /** The write itself, with a lost reply read as "not known" instead of thrown away. */
 export const noAnswerIsUnknown = (sent: Promise<{ status: number; body: unknown }>): Promise<{ status: number; body: unknown }> => sent.catch(() => ({ status: 500, body: null }));
+
+const NUMBER_KEYS = ["docNo", "doc_no", "grnNumber", "pvNumber", "invoiceNumber", "returnNumber", "adjustmentNo", "requestNo", "transferNo", "takeNo", "assr_no", "penaltyNo", "doNumber", "poNumber", "po_no"];
+const DOC_NUMBER = /^(?=.*\d)[A-Z0-9]+(?:[-/][A-Z0-9]+)+$/i;
+
+/** The document numbers the ERP gave what a write opened: only these named fields, only a plain document number, never one the change itself sent. */
+export function newNumbers(answer: unknown, sent: unknown): string[] {
+  const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+  const b = obj(answer);
+  const given = JSON.stringify(sent ?? null);
+  const found = [b, obj(b.data), ...(Array.isArray(b.created) ? b.created.map(obj) : [])].flatMap((o) => {
+    const n = NUMBER_KEYS.map((k) => o[k]).find((v): v is string => typeof v === "string" && v.length <= 40 && DOC_NUMBER.test(v));
+    return n && !given.includes(JSON.stringify(n)) ? [n] : [];
+  });
+  return [...new Set(found)];
+}
+
+/** One sentence naming what was opened, or nothing. */
+export function newNumbersText(numbers: readonly string[]): string {
+  if (!numbers.length) return "";
+  const shown = numbers.slice(0, 5).join(", ");
+  return ` New in the ERP: ${shown}${numbers.length > 5 ? ` and ${numbers.length - 5} more` : ""}.`;
+}
