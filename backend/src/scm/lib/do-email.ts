@@ -31,7 +31,7 @@ import { getBrandingForCompany } from '../../services/branding';
 const DO_EMAIL_COLS =
   'id, company_id, do_number, email, debtor_name, do_email_sent_at, ' +
   'address1, address2, city, postcode, state, ' +
-  'customer_delivery_date, expected_delivery_at, driver_name, vehicle';
+  'customer_delivery_date, expected_delivery_at, driver_name, vehicle, delivery_type';
 
 export interface DoEmailRow {
   id: string;
@@ -49,7 +49,13 @@ export interface DoEmailRow {
   expected_delivery_at: string | null;
   driver_name: string | null;
   vehicle: string | null;
+  delivery_type: string | null;
+  courier_code?: string | null;
+  courier_tracking_no?: string | null;
 }
+
+const COURIER_NAMES: Record<string, string> = { SPX: 'SPX Express' };
+
 
 /** Build the customer-facing DO email from the DO's own snapshot. Returns null
  *  when the DO has no recipient — the caller treats null as "nothing to send",
@@ -72,10 +78,16 @@ export function buildDeliveryOrderEmail(
     { label: 'Delivery Order', value: docNo },
   ];
   if (addr) rows.push({ label: 'Delivery To', value: addr });
-  const scheduled = row.customer_delivery_date || row.expected_delivery_at;
-  rows.push({ label: 'Scheduled', value: scheduled || 'To be confirmed' });
-  if (row.driver_name) rows.push({ label: 'Driver', value: row.driver_name });
-  if (row.vehicle) rows.push({ label: 'Lorry', value: row.vehicle });
+  const isParcel = row.delivery_type === 'POSTAGE';
+  if (isParcel) {
+    if (row.courier_code) rows.push({ label: 'Courier', value: COURIER_NAMES[row.courier_code] ?? row.courier_code });
+    if (row.courier_tracking_no) rows.push({ label: 'Tracking Number', value: row.courier_tracking_no });
+  } else {
+    const scheduled = row.customer_delivery_date || row.expected_delivery_at;
+    rows.push({ label: 'Scheduled', value: scheduled || 'To be confirmed' });
+    if (row.driver_name) rows.push({ label: 'Driver', value: row.driver_name });
+    if (row.vehicle) rows.push({ label: 'Lorry', value: row.vehicle });
+  }
 
   return {
     to,
@@ -91,7 +103,9 @@ export function buildDeliveryOrderEmail(
       recipientName: row.debtor_name || 'Customer',
       rows,
       companyName,
-      note: 'Your order is on its way and will arrive as scheduled above.',
+      note: isParcel
+        ? 'The courier has collected your parcel and it is on its way to you.'
+        : 'Your order is on its way and will arrive as scheduled above.',
     }),
   };
 }
@@ -119,6 +133,10 @@ export async function maybeSendDeliveryOrderEmail(
       .maybeSingle();
     if (error || !data) return null;
     const row = data as unknown as DoEmailRow;
+    if (row.delivery_type === 'POSTAGE') {
+      const { data: courier } = await sb.from('delivery_orders').select('courier_code, courier_tracking_no').eq('id', deliveryOrderId).maybeSingle();
+      Object.assign(row, courier);
+    }
 
     if (row.do_email_sent_at) return null;
 
