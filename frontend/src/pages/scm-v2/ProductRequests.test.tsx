@@ -91,6 +91,7 @@ vi.mock('../../vendor/scm/components/NotifyDialog', () => ({ useNotify: () => vi
 
 import { useSearchParams } from 'react-router-dom';
 import { ProductRequests } from './ProductRequests';
+import { MobileProductRequests } from '../../mobile/MobileProductRequests';
 
 const PoNewProbe = () => <div>PO New opened from {useSearchParams()[0].get('fromProductRequest')}</div>;
 
@@ -401,5 +402,47 @@ describe('Product Requests — bulk approve (owner 2026-12-18)', () => {
       { id: 'r2', note: 'We have 5530 in that fabric' },
     ]);
     await waitFor(() => expect(screen.queryByRole('button', { name: /selected$/ })).toBeNull());
+  });
+});
+
+describe('Product Requests — search (2990-0091)', () => {
+  const NOS = ['2990-PDR-2612-001', '2990-PDR-2612-002', '2990-PDR-2612-003'];
+  const seed = () => {
+    requests = [
+      base({ id: 'r1', request_no: NOS[0] }),
+      base({ id: 'r2', request_no: NOS[1], status: 'PCO_ISSUED', pco_id: 'p1', pco: { id: 'p1', pcNumber: '2990-PCO-2612-007', status: 'SUBMITTED', expectedAt: null } }),
+      base({ id: 'r3', request_no: NOS[2], status: 'PO_ISSUED', po_id: 'o1', po: { id: 'o1', poNumber: '2990-PO-2612-019', status: 'SUBMITTED', expectedAt: null } }),
+    ];
+    approver = true;
+  };
+  const cases: Array<[string, string, string[]]> = [
+    ['PDR no.', 'pdr-2612-001', [NOS[0]]],
+    ['status', 'po raised', [NOS[2]]],
+    ['PCO no.', 'pco-2612-007', [NOS[1]]],
+    ['PO no.', ' PO-2612-019 ', [NOS[2]]],
+    ['nothing', 'zzz', []],
+  ];
+
+  test.each(cases)('desktop finds by %s', async (_what, term, want) => {
+    seed();
+    draw();
+    fireEvent.change(screen.getByPlaceholderText('Search PDR no., status, PCO or PO no.'), { target: { value: term } });
+    await waitFor(() => expect(NOS.filter((n) => screen.queryByRole('button', { name: n }))).toEqual(want));
+  });
+
+  test('a ticked request the search hides is not in the bulk approve', async () => {
+    seed();
+    draw();
+    fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(NOS[0]) }));
+    expect(screen.getByRole('button', { name: 'Approve 1 selected' })).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('Search PDR no., status, PCO or PO no.'), { target: { value: 'pco-2612' } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve 1 selected' })).toBeNull());
+  });
+
+  test.each(cases)('phone finds by %s', (_what, term, want) => {
+    seed();
+    render(<MemoryRouter><MobileProductRequests onBack={() => {}} /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText('Search product requests'), { target: { value: term } });
+    expect(NOS.filter((n) => screen.queryByText(n, { exact: false }))).toEqual(want);
   });
 });
