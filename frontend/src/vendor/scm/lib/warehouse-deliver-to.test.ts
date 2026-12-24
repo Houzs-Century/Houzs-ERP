@@ -20,6 +20,15 @@ describe('warehouse DELIVER TO address (2990-0090)', () => {
       .toBe('Jalan Kerinchi, 59200 Kuala Lumpur');
   });
 
+  it('keeps the city and state when only a road is named after them', () => {
+    expect(warehouseFullAddress({ location: '12, Jalan Puchong, Taman Maju', postcode: '47100', city: 'Puchong', state: 'Selangor' }))
+      .toBe('12, Jalan Puchong, Taman Maju, 47100 Puchong, Selangor');
+    expect(warehouseFullAddress({ location: '8 Jalan Selangor', postcode: '46000', city: 'Petaling Jaya', state: 'Selangor' }))
+      .toBe('8 Jalan Selangor, 46000 Petaling Jaya, Selangor');
+    expect(warehouseFullAddress({ location: '12 Jalan A\n43300 Seri Kembangan Selangor', postcode: '43300', city: 'Seri Kembangan', state: 'Selangor' }))
+      .toBe('12 Jalan A\n43300 Seri Kembangan Selangor');
+  });
+
   it('names a foreign country, and is null with nothing on file', () => {
     expect(warehouseFullAddress({ location: '', state: 'Guangdong', country: 'China' })).toBe('Guangdong, China');
     expect(warehouseFullAddress({ location: null, country: 'Malaysia' })).toBeNull();

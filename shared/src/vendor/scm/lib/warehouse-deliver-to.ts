@@ -8,11 +8,16 @@ type WarehouseAddress = {
 };
 
 const tidy = (v: string | null | undefined): string => (v ?? '').trim().replace(/[\s,]+$/, '');
-const names = (text: string, part: string): boolean =>
-  ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `
-    .includes(` ${part.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
+const words = (v: string): string => v.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-/** Street, postcode + city, state, and the country when it is not Malaysia. A part the street already names is not repeated. */
+/** True when `part` is a piece of the address on its own, or sits in the "<postcode> <town>" piece. A road named after a town ("Jalan Puchong") is not the town. */
+const names = (text: string, part: string): boolean => {
+  const want = words(part);
+  return text.split(/[,\n]/).map(words)
+    .some((piece) => piece === want || (/^\d{5,6} /.test(`${piece} `) && ` ${piece} `.includes(` ${want} `)));
+};
+
+/** Street, postcode + city, state, and the country when it is not Malaysia. A part the street already gives is not repeated. */
 export function warehouseFullAddress(wh: WarehouseAddress): string | null {
   const street = tidy(wh.location);
   const fresh = (v: string | null | undefined, before: string): string => {
@@ -20,7 +25,7 @@ export function warehouseFullAddress(wh: WarehouseAddress): string | null {
     return part && !names(before, part) ? part : '';
   };
   const town = [fresh(wh.postcode, street), fresh(wh.city, street)].filter(Boolean).join(' ');
-  const state = fresh(wh.state, `${street} ${town}`);
+  const state = fresh(wh.state, `${street}, ${town}`);
   const country = tidy(wh.country).toLowerCase() === 'malaysia' ? '' : fresh(wh.country, street);
   return [street, town, state, country].filter(Boolean).join(', ') || null;
 }
