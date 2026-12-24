@@ -78,6 +78,28 @@ describe('the customer details', () => {
     }
   });
 
+  test('an estate or street name the save split before a town word is not cut', () => {
+    const shahAlam = { postcode: '40170', city: 'Shah Alam', customer_state: 'Selangor' };
+    const estate = fitSoAddress(['No 12-3, Jalan Setia Perdana BF U13/BF', 'Seksyen U13, Pusat Perdagangan, Setia Alam', null, null]);
+    expect(estate.address3).toBe('Alam');
+    expect(soDoAddress2({ ...estate, ...shahAlam })).toBe('Seksyen U13, Pusat Perdagangan, Setia Alam');
+    expect(soDoAddress2({ ...shahAlam, address3: 'Jalan Setia Murni 1, Setia', address4: 'Alam' })).toBe('Jalan Setia Murni 1, Setia Alam');
+    expect(soDoAddress2({ postcode: '43500', city: 'Semenyih', customer_state: 'Selangor', address2: 'Jalan Tasik 12/3, Blok C, Taman Tasik', address3: 'Semenyih' }))
+      .toBe('Jalan Tasik 12/3, Blok C, Taman Tasik Semenyih');
+    for (const tail of [['40170 Shah Alam', 'Selangor'], ['Shah Alam', 'Selangor'], ['Shah Alam, Selangor', null]]) {
+      expect(soDoAddress2({ ...shahAlam, address2: 'Taman Setia', address3: tail[0], address4: tail[1] })).toBe('Taman Setia');
+    }
+    expect(soDoAddress2({ ...shahAlam, address2: 'Seksyen U13, Pusat Perdagangan, Blok C', address3: '40170 Shah Alam', address4: 'Selangor' }))
+      .toBe('Seksyen U13, Pusat Perdagangan, Blok C');
+  });
+
+  test('an old six-digit postcode is an old town on a Singapore order', () => {
+    const so = { address1: 'Blk 12', address2: '#05-12', address3: 'Singapore 123456', postcode: '569933', customer_state: 'Singapore' };
+    expect(soDoAddress2(so)).toBe('#05-12');
+    expect(soTownLines(so)[0]).toBe('569933');
+    expect(doHeaderPatchFromSo(so, ['postcode'], { ...so, postcode: '123456' })).toEqual({ postcode: '569933' });
+  });
+
   test('a Singapore order that names its own six-digit postcode is not an old town', () => {
     const so = { address1: 'Blk 10234 Ang Mo Kio Ave 3', address2: null, address3: '#05-12', address4: 'Singapore 569933', postcode: '569933' };
     expect(soDoAddress2(so)).toBe('#05-12, Singapore 569933');

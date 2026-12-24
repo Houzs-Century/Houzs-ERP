@@ -277,6 +277,27 @@ describe('changing the customer details after the DO', () => {
     expect(await townOnly(KL, JB, null, 'Taman B, call guard house')).toBe('Taman B, call guard house');
   });
 
+  test('a corrected town does not add the old city, or replace a line 2 typed on the DO', async () => {
+    Object.assign(tables.mfg_sales_orders[0], { address1: '1 Jalan A', address2: 'Taman B', address3: 'Petaling Jaya', address4: 'Selangor', customer_state: 'Selangor', postcode: '46000', city: 'Petaling Jaya' });
+    tables.delivery_orders[0].address2 = 'Taman B, call guard house';
+    expect((await call('PATCH', '', { postcode: '40170', city: 'Shah Alam', version: 4, afterDo: true })).status).toBe(200);
+    expect(tables.delivery_orders[0]).toMatchObject({ address2: 'Taman B, call guard house', postcode: '40170', city: 'Shah Alam' });
+  });
+
+  test('line 2 and the town changed together leave the old city off the DO', async () => {
+    Object.assign(tables.mfg_sales_orders[0], { address1: '1 Jalan A', address2: 'Taman B', address3: 'Petaling Jaya', address4: 'Selangor', customer_state: 'Selangor', postcode: '46000', city: 'Petaling Jaya' });
+    tables.delivery_orders[0].address2 = 'Taman B';
+    expect((await call('PATCH', '', { address2: 'Taman C', postcode: '40170', city: 'Shah Alam', version: 4, afterDo: true })).status).toBe(200);
+    expect(tables.delivery_orders[0].address2).toBe('Taman C');
+  });
+
+  test('a corrected town does not cut a street that ends in the old one', async () => {
+    Object.assign(tables.mfg_sales_orders[0], { address1: 'No 12', address2: 'Batu 5, Jalan Kuala', address3: 'Selangor', address4: null, customer_state: 'Selangor', postcode: '45000', city: 'Kuala Selangor' });
+    tables.delivery_orders[0].address2 = 'Batu 5, Jalan Kuala Selangor';
+    expect((await call('PATCH', '', { postcode: '45620', city: 'Ijok', version: 4, afterDo: true })).status).toBe(200);
+    expect(tables.delivery_orders[0].address2).toBe('Batu 5, Jalan Kuala Selangor');
+  });
+
   test('taking the old postcode out of line 1 brings the street back to DO line 2', async () => {
     Object.assign(tables.mfg_sales_orders[0], { address1: '1 Jalan A 51200', address2: 'Taman B', address3: 'JLN 9', address4: null, customer_state: 'Johor', ...JB });
     tables.delivery_orders[0].address2 = 'Taman B';

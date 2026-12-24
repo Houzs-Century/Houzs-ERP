@@ -11,7 +11,7 @@ import { resyncSiRevenue } from './post-si-revenue';
 import { recordEntityAudit, compactChanges, fieldChange, type AuditActor } from './entity-audit';
 import { normalizePhone } from '../shared/phone';
 import { isServiceCategory } from '../shared/service-sku';
-import { AFTER_DO_FORBIDDEN, AFTER_DO_NO_DO, doHeaderPatchFromSo, doKeepsOldAddress2, doLineDiscountShares, soDoAddress2, SO_AFTER_DO_CUSTOMER_COLS, type AfterDoTarget } from '../shared/so-after-do-edit';
+import { AFTER_DO_FORBIDDEN, AFTER_DO_NO_DO, doHeaderPatchFromSo, doKeepsOldAddress2, doLineDiscountShares, soDoAddress2AfterEdit, SO_AFTER_DO_CUSTOMER_COLS, type AfterDoTarget } from '../shared/so-after-do-edit';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout the SCM libs */
 type Db = any;
@@ -127,7 +127,7 @@ export async function copyCustomerDetailsToDos(
     if (beforeErr) { failed.push(t.do_number ?? t.id); continue; }
     const prev = (before ?? {}) as Record<string, unknown>;
     const write = doKeepsOldAddress2(prev.address2, soRow, changedCols, soBefore)
-      ? { ...patch, address2: soDoAddress2(soRow) } : patch;
+      ? { ...patch, address2: soDoAddress2AfterEdit(soRow, soBefore) } : patch;
     const cols = Object.keys(write);
     if (cols.length === 0) continue;
     const { error } = await scopeToCompanyId(

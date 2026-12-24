@@ -10,7 +10,7 @@
 // that decide whether it is doing its job.
 import { describe, expect, it } from 'vitest';
 
-import { DO_CARRY } from '../scripts/lib/do-carry.mjs';
+import { DO_CARRY, fillCustomerBlock } from '../scripts/lib/do-carry.mjs';
 import { cityFromBook, cityTextOf, postcodeOf, vacant } from '../scripts/lib/customer-block.mjs';
 
 /* scm.my_localities, as the scripts read it: postcode -> the cities it lists. */
@@ -113,6 +113,18 @@ describe('DO_CARRY', () => {
     const pick = Object.fromEntries(DO_CARRY);
     expect(pick.address2(so)).toBeNull();
     expect(pick.address2({ ...so, address3: '81200 Johor Bahru', address4: 'Johor' })).toBeNull();
+  });
+
+  it('takes an address line from the book only when the sales order has no address (PR 6796)', () => {
+    const blankDo = { address1: '1 Jalan A', address2: null, phone: null };
+    const parent = { address1: '1 Jalan A', address2: null, address3: '51200 Kuala Lumpur', address4: null, postcode: '81200', city: 'Johor Bahru', customer_state: 'Johor' };
+    const fromBook = { ...parent, address1: '5 Jalan Lama', address2: 'Taman Lama', phone: '0123456789' };
+    const corrected = fillCustomerBlock(blankDo, parent, fromBook);
+    expect(corrected.set.address2).toBeUndefined();
+    expect(corrected.set.phone).toBe('0123456789');
+    const noAddress = { ...parent, address1: null, address3: null };
+    expect(fillCustomerBlock({ address1: null, address2: null }, noAddress, fromBook).set)
+      .toMatchObject({ address1: '5 Jalan Lama', address2: 'Taman Lama' });
   });
 
   it('carries no line, quantity, price or payment field', () => {

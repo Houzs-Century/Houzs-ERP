@@ -92,7 +92,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { cityFromBook, clean, has, vacant } from "./lib/customer-block.mjs";
-import { DO_CARRY } from "./lib/do-carry.mjs";
+import { DO_CARRY, fillCustomerBlock } from "./lib/do-carry.mjs";
 import { soDoAddress2 } from "../src/scm/shared/so-after-do-edit.ts";
 
 const url = process.env.DATABASE_URL;
@@ -275,15 +275,7 @@ async function main() {
         }
         : null;
 
-      const set = {};
-      let usedParent = false, usedBook = false;
-      for (const [col, pick] of DO_CARRY) {
-        if (!vacant(d[col])) continue;
-        const pv = parent ? clean(pick(parent)) : null;
-        if (pv !== null) { set[col] = pv; usedParent = true; continue; }
-        const bv = fromBook ? clean(pick(fromBook)) : null;
-        if (bv !== null) { set[col] = bv; usedBook = true; }
-      }
+      const { set, usedParent, usedBook } = fillCustomerBlock(d, parent, fromBook);
       if (Object.keys(set).length === 0) {
         if (vacant(d.phone) && vacant(d.address1) && vacant(d.address2)) doNoSource++;
         continue;
