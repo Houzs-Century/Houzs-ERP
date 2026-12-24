@@ -32,6 +32,15 @@ test('a lorry DO keeps its words, and is sent on a database without the courier 
   expect(html()).not.toContain('Tracking Number');
 });
 
+test('a parcel whose courier cannot be read: the email still goes, without a tracking number, and the log says so', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await send(row({ courier_code: undefined, courier_tracking_no: undefined }), { delivery_orders: ['courier_code', 'courier_tracking_no'] });
+  expect(html()).toContain('The courier has collected your parcel');
+  expect(html()).not.toContain('Tracking Number');
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('DO-1: courier not read'), expect.anything());
+  log.mockRestore();
+});
+
 test.each<[string, object, number]>([
   ['the outbox retries it: asked again, no second copy', { status: 'error', reason: 'resend 500', outboxId: 'o-1', retrying: true }, 1],
   ['nobody retries it: asked again, it is sent', { status: 'error', reason: 'resend 500', outboxId: 'o-1', retrying: false }, 2],

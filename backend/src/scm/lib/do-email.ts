@@ -137,8 +137,9 @@ export async function maybeSendDeliveryOrderEmail(
     if (error || !data) return null;
     const row = data as unknown as DoEmailRow;
     if (row.delivery_type === 'POSTAGE') {
-      const { data: courier } = await sb.from('delivery_orders').select('courier_code, courier_tracking_no').eq('id', deliveryOrderId).maybeSingle();
-      Object.assign(row, courier);
+      const { data: courier, error: courierErr } = await sb.from('delivery_orders').select('courier_code, courier_tracking_no').eq('id', deliveryOrderId).maybeSingle();
+      if (courierErr) console.error(`[do-email] ${row.do_number}: courier not read, the email goes without the tracking number:`, courierErr.message);
+      else Object.assign(row, courier);
     }
 
     if (row.do_email_sent_at) return null;
