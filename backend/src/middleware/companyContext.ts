@@ -65,6 +65,7 @@ declare module "hono" {
     companyCode?: string;
     allowedCompanyIds?: number[];
     companies?: CompanyRow[];
+    companyGrantsUnread?: boolean;
   }
 }
 
@@ -149,6 +150,7 @@ export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next
           }
         }
       } catch {
+        c.set("companyGrantsUnread", true);
       }
     }
 
@@ -193,6 +195,7 @@ export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next
           if (active != null) c.set("companyId", active);
         }
       } catch {
+        c.set("companyGrantsUnread", true);
       }
     }
   }

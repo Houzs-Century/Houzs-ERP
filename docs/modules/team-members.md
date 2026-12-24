@@ -151,7 +151,7 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   in prod) actually runs — the second (staging-flag door, 7-day session) is
   dead code and must stay dead until the owner explicitly picks a door.
   Deleting either registration is a security decision, not a cleanup.
-- A member's company list is changed only for the companies the editor holds; a grant for another company stays as it was. Anything on a full-access member needs full access (roles-permissions.md).
+- A member's company list is changed only for the companies the editor holds; a grant for another company stays as it was. While the editor's own companies cannot be read, the change is refused (503 `companies_unread`). Anything on a full-access member needs full access (roles-permissions.md).
 - Account-takeover actions (`impersonate`, `reset-password`,
   `totp/disable`) must require the target's companies to be a **subset** of
   the actor's `allowedCompanyIds`. An unresolved actor scope (`undefined`)

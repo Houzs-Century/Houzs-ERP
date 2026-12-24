@@ -16,7 +16,7 @@ const SORT_MAP: Record<string, string> = {
 
 app.get("/", requirePermission("settings.manage"), async (c) => {
   if (!hasPermission(c.get("user").permissions_set, "*")) {
-    const mine = allowedCompanyIds(c) ?? [];
+    const mine = c.get("companyGrantsUnread") === true ? [] : (allowedCompanyIds(c) ?? []);
     const active = await c.env.DB.prepare("SELECT id FROM companies WHERE is_active = 1").all<{ id: number }>();
     if (!active.results.every((r) => mine.includes(Number(r.id)))) {
       return c.json({ error: "The change history covers every company, so it opens only for someone who works in all of them.", code: "all_companies_only" }, 403);

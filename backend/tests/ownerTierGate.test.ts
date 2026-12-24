@@ -4,16 +4,33 @@ import { beforeEach, describe, expect, test } from "vitest";
 import type { Env } from "../src/types";
 import type { AuthUser } from "../src/services/auth";
 import { ownerTierGate } from "../src/routes/lib/owner-tier-gate";
-import { setUserCompanies } from "../src/routes/users";
+import users, { setUserCompanies } from "../src/routes/users";
+import roles from "../src/routes/roles";
+import positions from "../src/routes/positions";
+import positionPolicy from "../src/routes/position-policy";
 
 const FULL_ROLE = 9101, PLAIN_ROLE = 9102, FULL_TITLE = 9101, NAMED_TITLE = 9102, PLAIN_TITLE = 9103;
 const OWNER = 9101, BY_TITLE = 9102, CLERK = 9103;
 type Resource = Parameters<typeof ownerTierGate>[0];
 
-async function send(resource: Resource, method: string, path: string, body: unknown, permissions = ["users.manage", "roles.manage"]) {
+const ROUTES = { users, roles, positions, "position-policy": positionPolicy };
+
+async function refusedByRoute(resource: Resource, method: string, path: string, body: unknown) {
+  const app = new Hono<{ Bindings: Env }>();
+  app.use("*", async (c, next) => {
+    c.set("user", { id: CLERK, permissions: [], permissions_set: new Set(["users.manage", "roles.manage"]) } as unknown as AuthUser);
+    await next();
+  });
+  app.route(`/api/${resource}`, ROUTES[resource]);
+  const res = await app.request(`/api/${resource}${path}`, body === undefined ? { method } : { method, body: JSON.stringify(body) }, env);
+  return { status: res.status, code: (await res.json<{ code?: string }>()).code };
+}
+
+async function send(resource: Resource, method: string, path: string, body: unknown, permissions = ["users.manage", "roles.manage"], unread = false) {
   const app = new Hono<{ Bindings: Env }>();
   app.use("*", async (c, next) => {
     c.set("user", { id: CLERK, permissions_set: new Set(permissions) } as unknown as AuthUser);
+    if (unread) c.set("companyGrantsUnread", true);
     await next();
   });
   app.use(`/api/${resource}/*`, ownerTierGate(resource));
@@ -29,6 +46,7 @@ beforeEach(async () => {
   await run(`INSERT OR IGNORE INTO position_policy (position_id, cohort, can_move_money, can_write_config, is_fleet, duty) VALUES (?, 'god', 1, 1, 0, 'management')`, FULL_TITLE);
   for (const [id, role, title] of [[OWNER, FULL_ROLE, null], [BY_TITLE, PLAIN_ROLE, FULL_TITLE], [CLERK, PLAIN_ROLE, PLAIN_TITLE]] as const) await run(`INSERT OR IGNORE INTO users (id, name, email, role_id, position_id, status) VALUES (?, 'zz', ?, ?, ?, 'active')`, id, `zz${id}@example.com`, role, title);
   await run(`INSERT OR IGNORE INTO invitations (id, email, role_id, token, invited_by, expires_at) VALUES (9101, 'zzi@example.com', ?, 'zz', ?, '2099-01-01')`, FULL_ROLE, OWNER);
+  await run(`INSERT OR IGNORE INTO invitations (id, email, role_id, token, invited_by, expires_at) VALUES (9102, ?, ?, 'zz2', ?, '2099-01-01')`, `zz${OWNER}@example.com`, PLAIN_ROLE, OWNER);
 });
 
 describe("full access is handled only by someone who holds it", () => {
@@ -45,6 +63,9 @@ describe("full access is handled only by someone who holds it", () => {
     ["users", "PUT", `/${OWNER}/companies`, { companies: [] }],
     ["users", "DELETE", `/${OWNER}`, undefined],
     ["users", "POST", "/invitations/9101/resend", undefined],
+    ["users", "POST", "/invitations/9102/resend", undefined],
+    ["users", "DELETE", "/invitations/9102", undefined],
+    ["users", "POST", "/invite", { email: ` ZZ${OWNER}@Example.com `, role_id: PLAIN_ROLE }],
     ["roles", "POST", "/", { name: "zz", permissions: ["*"] }],
     ["roles", "PATCH", `/${PLAIN_ROLE}`, { permissions: ["projects.read", "*"] }],
     ["roles", "PATCH", `/${FULL_ROLE}`, { name: "zz" }],
@@ -58,6 +79,7 @@ describe("full access is handled only by someone who holds it", () => {
   ])("%s %s %s %j is refused, and an owner may", async (resource, method, path, body) => {
     expect(await send(resource, method, path, body)).toBe(403);
     expect(await send(resource, method, path, body, ["*"])).toBe(200);
+    expect(await refusedByRoute(resource, method, path, body)).toEqual({ status: 403, code: "owner_only" });
   });
 
   test.each<[Resource, string, string, unknown]>([
@@ -75,7 +97,10 @@ describe("full access is handled only by someone who holds it", () => {
   });
 
   test("an id that is not a number is refused, not guessed at", async () => {
-    expect(await send("users", "PATCH", `/${CLERK}`, { role_id: "9_101" })).toBe(400);
+    for (const id of ["9_101", "9101e0", "0x238d", 9101.5, true, [9101], " 9101", -1]) {
+      expect(await send("users", "PATCH", `/${CLERK}`, { role_id: id }), String(id)).toBe(400);
+      expect(await send("users", "PATCH", `/${CLERK}`, { position_id: id }), String(id)).toBe(400);
+    }
   });
 
   test.each(["users", "roles", "positions", "position-policy"])("%s mounts the gate before any route", (f) => {
@@ -84,6 +109,14 @@ describe("full access is handled only by someone who holds it", () => {
     expect(gate).toBeGreaterThan(-1);
     expect(gate).toBeLessThan(src.search(/\napp\.(get|on|post|put|patch|delete)\(/));
   });
+});
+
+test("a company list is not changed while the editor's own companies cannot be read", async () => {
+  const perms = ["users.manage"];
+  expect(await send("users", "PUT", `/${CLERK}/companies`, { companies: [1] }, perms, true)).toBe(503);
+  expect(await send("users", "PATCH", `/${CLERK}`, { company_ids: [1] }, perms, true)).toBe(503);
+  expect(await send("users", "POST", "/invite", { email: "a@example.com" }, perms, true)).toBe(503);
+  expect(await send("users", "PATCH", `/${CLERK}`, { name: "zz" }, perms, true)).toBe(200);
 });
 
 describe("company access is given and taken only for companies the giver holds", () => {

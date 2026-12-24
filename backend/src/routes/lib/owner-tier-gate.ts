@@ -4,7 +4,7 @@ import { hasPermission, parsePermissions } from "../../services/permissions";
 import { positionGrantsWildcard } from "../../services/positionPolicy";
 import { loadPositionPolicyRow } from "../../services/positionPolicyRows";
 
-type Refusal = { status: 400 | 403; error: string; code: string };
+type Refusal = { status: 400 | 403 | 503; error: string; code: string };
 type Resource = "users" | "roles" | "positions" | "position-policy";
 type Body = Record<string, unknown>;
 
@@ -12,6 +12,12 @@ const OWNER_ONLY: Refusal = {
   status: 403,
   error: "Only an Owner or Super Admin can give, change or take away full access.",
   code: "owner_only",
+};
+
+const GRANTS_UNREAD: Refusal = {
+  status: 503,
+  error: "The companies you work in could not be read just now, so nothing was changed. Please try again.",
+  code: "companies_unread",
 };
 
 const isFull = (permissions: string | null) => parsePermissions(permissions).includes("*");
@@ -26,20 +32,36 @@ async function titleIsFull(env: Env, id: number): Promise<boolean> {
   return p !== null && positionGrantsWildcard(p.name, await loadPositionPolicyRow(env, id));
 }
 
-async function holderIsFull(env: Env, table: "users" | "invitations", id: number): Promise<boolean> {
-  const u = await env.DB.prepare(`SELECT role_id, position_id FROM ${table} WHERE id = ?`)
-    .bind(id)
-    .first<{ role_id: number | null; position_id: number | null }>();
-  if (u === null) return false;
-  return (u.role_id !== null && (await roleIsFull(env, Number(u.role_id)))) || (u.position_id !== null && (await titleIsFull(env, Number(u.position_id))));
+type Holder = { role_id: number | null; position_id: number | null };
+
+const placedFull = async (env: Env, h: Holder): Promise<boolean> =>
+  (h.role_id !== null && (await roleIsFull(env, Number(h.role_id)))) || (h.position_id !== null && (await titleIsFull(env, Number(h.position_id))));
+
+async function memberIsFull(env: Env, by: { id: number } | { email: string }): Promise<boolean> {
+  const q = "id" in by
+    ? env.DB.prepare(`SELECT role_id, position_id FROM users WHERE id = ?`).bind(by.id)
+    : env.DB.prepare(`SELECT role_id, position_id FROM users WHERE LOWER(TRIM(email)) = ?`).bind(by.email.toLowerCase().trim());
+  const { results } = await q.all<Holder>();
+  for (const h of results) if (await placedFull(env, h)) return true;
+  return false;
+}
+
+async function invitationIsFull(env: Env, id: number): Promise<boolean> {
+  const i = await env.DB.prepare(`SELECT role_id, position_id, email FROM invitations WHERE id = ?`).bind(id).first<Holder & { email: string }>();
+  return i !== null && ((await placedFull(env, i)) || (await memberIsFull(env, { email: i.email })));
+}
+
+function wholeId(v: unknown): number | null {
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\d{1,15}$/.test(v) ? Number(v) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : null;
 }
 
 async function givesFull(env: Env, body: Body): Promise<Refusal | null> {
   for (const [field, full] of [["role_id", roleIsFull], ["position_id", titleIsFull]] as const) {
     const v = body[field];
     if (v === undefined || v === null || v === "") continue;
-    const id = Number(v);
-    if (!Number.isInteger(id)) return { status: 400, error: `Invalid ${field}.`, code: "invalid_id" };
+    const id = wholeId(v);
+    if (id === null) return { status: 400, error: `Invalid ${field}.`, code: "invalid_id" };
     if (await full(env, id)) return OWNER_ONLY;
   }
   return null;
@@ -51,7 +73,8 @@ async function refusalFor(env: Env, resource: Resource, rest: string[], body: Bo
   const id = parseInt(invitation ? second : first, 10);
   const known = Number.isInteger(id);
   if (resource === "users") {
-    if (known && (await holderIsFull(env, invitation ? "invitations" : "users", id))) return OWNER_ONLY;
+    if (known && (await (invitation ? invitationIsFull(env, id) : memberIsFull(env, { id })))) return OWNER_ONLY;
+    if (first === "invite" && typeof body.email === "string" && (await memberIsFull(env, { email: body.email }))) return OWNER_ONLY;
     return givesFull(env, body);
   }
   if (resource === "roles") {
@@ -85,6 +108,8 @@ export function ownerTierGate(resource: Resource): MiddlewareHandler<{ Bindings:
     } catch {
       return c.json({ error: "The request could not be read.", code: "invalid_json" }, 400);
     }
+    const setsCompanies = resource === "users" && (rest[0] === "invite" || rest[1] === "companies" || (body !== null && typeof body === "object" && "company_ids" in body));
+    if (setsCompanies && c.get("companyGrantsUnread") === true) return c.json({ error: GRANTS_UNREAD.error, code: GRANTS_UNREAD.code }, GRANTS_UNREAD.status);
     const refusal = await refusalFor(c.env, resource, rest, body !== null && typeof body === "object" ? (body as Body) : {});
     if (refusal) return c.json({ error: refusal.error, code: refusal.code }, refusal.status);
     return next();
