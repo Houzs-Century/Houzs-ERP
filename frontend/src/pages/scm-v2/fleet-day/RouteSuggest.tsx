@@ -175,7 +175,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
               <div className="mt-0.5 hidden truncate font-mono text-[11px] tabular-nums text-ink-secondary sm:block">{kmText(suggestion.current.km)} -&gt; {kmText(suggestion.suggested.km)}</div>
             </div>
             <div className="rounded-lg border border-border bg-surface-2 p-2.5 sm:p-3">
-              <div className="text-[11px] text-ink-secondary">Time saved</div>
+              <div className="text-[11px] text-ink-secondary">Driving saved</div>
               <div className="mt-0.5 font-mono text-[15px] font-bold tabular-nums text-primary-ink sm:text-[18px]">{savedMin > 0 ? fmtMinutes(savedMin) : 'Same'}</div>
               <div className="mt-0.5 hidden truncate font-mono text-[11px] tabular-nums text-ink-secondary sm:block">Back {clock(suggestion.suggested.backMin)}</div>
             </div>

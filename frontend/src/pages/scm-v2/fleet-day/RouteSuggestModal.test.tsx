@@ -43,7 +43,7 @@ describe('RouteSuggestModal', () => {
   test('hides the Driven column before any stop is reached and shows savings cards', () => {
     render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
     expect(screen.getByText('Distance saved')).toBeTruthy();
-    expect(screen.getByText('Time saved')).toBeTruthy();
+    expect(screen.getByText('Driving saved')).toBeTruthy();
     expect(screen.getByText('Est. fuel saved')).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'Driven' })).toBeNull();
     expect(screen.getByText(/Not departed yet/)).toBeTruthy();
@@ -90,6 +90,6 @@ describe('RouteSuggestModal', () => {
   test('a saving is shown as a plain number, not a minus', () => {
     render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
     expect(screen.getByText('Distance saved').nextElementSibling!.textContent).toMatch(/^\d/);
-    expect(screen.getByText('Time saved').nextElementSibling!.textContent).not.toMatch(/^-/);
+    expect(screen.getByText('Driving saved').nextElementSibling!.textContent).not.toMatch(/^-/);
   });
 });
