@@ -63,7 +63,7 @@ export type PdfReader = {
   asset(path: string): Promise<Uint8Array>;
 };
 
-export type ServerPdf = { bytes: Uint8Array; filename: string; pages: number; ms: number };
+export type ServerPdf = { bytes: Uint8Array<ArrayBuffer>; filename: string; pages: number; ms: number };
 
 const enc = encodeURIComponent;
 const str = (v: unknown): string => (v == null ? "" : String(v).trim());
