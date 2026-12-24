@@ -79,6 +79,13 @@ beforeEach(async () => {
     .run();
 });
 
+async function subjectsTo(purpose: string, to: string): Promise<string[]> {
+  const rows = await env.DB.prepare(`SELECT subject FROM email_log WHERE purpose = ? AND to_addr = ?`)
+    .bind(purpose, to)
+    .all<{ subject: string }>();
+  return (rows.results ?? []).map((r) => r.subject);
+}
+
 async function recipientsOfPurpose(purpose: string): Promise<string[]> {
   const rows = await env.DB.prepare(
     `SELECT DISTINCT to_addr FROM email_log WHERE purpose = ? ORDER BY to_addr`
@@ -145,5 +152,25 @@ describe("SLA alert recipients", () => {
     await seedCase({ id: 9, assignedTo: IT_ADMIN_ID, elapsedHours: 30, targetDays: 1, alertsFired: HALF_AND_APPROACHING });
     await runAssrAlerts(env);
     expect(await recipientsOf("assr_alert_breach", 9)).toEqual([IT_ADMIN_EMAIL]);
+  });
+
+  test("three breaches in one run reach a manager as one mail", async () => {
+    for (const id of [21, 22, 23]) {
+      await seedCase({ id, assignedTo: null, elapsedHours: 30, targetDays: 1, alertsFired: HALF_AND_APPROACHING });
+    }
+    await runAssrAlerts(env);
+    const subjects = await subjectsTo("assr_alert_breach", MANAGER_EMAIL);
+    expect(subjects).toHaveLength(1);
+    expect(subjects[0]).toContain("3 cases");
+  });
+
+  test("two escalations in one run reach each person as one mail", async () => {
+    for (const id of [31, 32]) {
+      await seedCase({ id, assignedTo: ASSIGNEE_ID, elapsedHours: 80, targetDays: 1, alertsFired: 15 });
+    }
+    await env.DB.exec(`UPDATE assr_cases SET deadline_at = datetime('now', '-2 days') WHERE id IN (31, 32)`);
+    await runSlaEscalation(env);
+    expect(await subjectsTo("assr_sla_escalation", ASSIGNEE_EMAIL)).toHaveLength(1);
+    expect(await subjectsTo("assr_sla_escalation", MANAGER_EMAIL)).toHaveLength(1);
   });
 });

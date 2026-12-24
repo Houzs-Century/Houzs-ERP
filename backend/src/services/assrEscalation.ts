@@ -1,5 +1,6 @@
 import type { Env } from "../types";
-import { sendEmail, publicUrl } from "./email";
+import { publicUrl } from "./email";
+import { sendAssrMails, type AssrMail } from "./assrMailBatch";
 import { assrOpenStageSql } from "./assrStages";
 import { loadAssrMailManagers } from "./assrAlerts";
 
@@ -55,6 +56,7 @@ export async function runSlaEscalation(env: Env): Promise<{ escalated: number }>
   const managerEmails = await loadAssrMailManagers(env);
 
   const now = new Date().toISOString();
+  const mails: AssrMail[] = [];
 
   for (const row of rows) {
     await env.DB.prepare(
@@ -81,28 +83,14 @@ export async function runSlaEscalation(env: Env): Promise<{ escalated: number }>
       assigneeName: row.assignee_name,
       link,
     });
-    if (row.assignee_email) {
-      await sendEmail(env, {
-        to: row.assignee_email,
-        subject,
-        html,
-        purpose: "assr_sla_escalation",
-        refType: "assr",
-        refId: row.id,
-      });
-    }
-    for (const m of managerEmails) {
-      if (m.toLowerCase() === (row.assignee_email || "").toLowerCase()) continue;
-      await sendEmail(env, {
-        to: m,
-        subject,
-        html,
-        purpose: "assr_sla_escalation",
-        refType: "assr",
-        refId: row.id,
-      });
+    const recipients = new Map(managerEmails.map((m) => [m.toLowerCase(), m]));
+    if (row.assignee_email) recipients.set(row.assignee_email.toLowerCase(), row.assignee_email);
+    for (const to of recipients.values()) {
+      mails.push({ to, subject, html, purpose: "assr_sla_escalation", refId: row.id, label: "escalated (overdue >24h)" });
     }
   }
+
+  await sendAssrMails(env, mails);
 
   return { escalated: rows.length };
 }
