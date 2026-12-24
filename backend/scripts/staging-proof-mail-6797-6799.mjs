@@ -229,7 +229,7 @@ try {
     throw UNDO;
   });
 } catch (e) {
-  if (e !== UNDO) { failures += 1; console.error(`FAIL  run stopped: ${e.message}`); }
+  if (e !== UNDO) { failures += 1; console.error(`FAIL  run stopped: ${e.message}\n${e.stack}`); }
 }
 await first.end();
 
