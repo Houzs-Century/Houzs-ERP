@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { recomputeSoStockAllocation } from '../src/scm/lib/so-stock-allocation';
+import { loadSupplyHolders } from '../src/scm/lib/hard-bound-batch-binding';
+import { VARIANT_SPEC_FIELDS, computeVariantKey } from '../src/scm/shared/variant-key';
 import { makeFakePostgrest, type Relationship, type Row } from './fakePostgrest';
 
 const RELATIONSHIPS: Relationship[] = [
@@ -111,5 +113,38 @@ describe('the allocation sweep a Sales Order line edit triggers', () => {
     const live = db.tables.mfg_sales_order_items!.filter((l) => !/^(FIN|DEAD)-/.test(String(l.id)));
     const specBytes = live.reduce((n, l) => n + JSON.stringify(l.variants).length, 0);
     expect(db.readBytes.get('mfg_sales_order_items')).toBeLessThan(specBytes * 2);
+  });
+
+  it('reads none of the free text stored beside the specification', async () => {
+    const bytes = async (remark: string) => {
+      const rows = fixture(1);
+      for (const l of rows.mfg_sales_order_items!) l.variants = { ...(l.variants as object), remarkToFactory: remark };
+      const db = makeFakePostgrest(rows, RELATIONSHIPS);
+      await recomputeSoStockAllocation(db as never);
+      return db.readBytes.get('mfg_sales_order_items');
+    };
+    expect(await bytes('x'.repeat(3000))).toBe(await bytes(''));
+  });
+});
+
+describe('the narrowed specification read', () => {
+  it('names every field the stock bucket key reads', () => {
+    const read = new Set<string>();
+    const spy = new Proxy({}, { get: (_, key) => { read.add(String(key)); return undefined; } });
+    for (const group of ['sofa', 'bedframe', 'fabric_accessory']) computeVariantKey(group, spy);
+    expect([...read].filter((k) => !(VARIANT_SPEC_FIELDS as readonly string[]).includes(k))).toEqual([]);
+  });
+
+  it('keeps free text out of the supply holder read', async () => {
+    const holder = async (remark: string) => {
+      const rows = fixture(0);
+      for (const l of rows.mfg_sales_order_items!) l.variants = { ...(l.variants as object), remarkToFactory: remark };
+      const db = makeFakePostgrest(rows, RELATIONSHIPS);
+      const held = await loadSupplyHolders(db as never, 1, ['OWN-L']);
+      return { key: held.get('OWN-L')?.variantKey, bytes: db.readBytes.get('mfg_sales_order_items') };
+    };
+    const long = await holder('x'.repeat(3000));
+    expect(long.key).toBe(KEY_A);
+    expect(long).toEqual(await holder(''));
   });
 });
