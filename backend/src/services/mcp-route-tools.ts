@@ -6,6 +6,7 @@ import { fieldValue, proposeRouteChange, type RouteOut, type RouteWriteDeps, typ
 import { matchRoute } from "./mcp-route-catalog";
 import type { ModuleSwitches } from "./mcp-store";
 import { APPROVAL_SOURCES, pendingApprovals, proposeDecision } from "./mcp-approvals";
+import { proposeReschedule, RESCHEDULE_TOOL, rescheduleTool } from "./mcp-reschedule";
 import { BULK_MAX, BULK_TOOL, JOB_MAX, JOB_TOOL, proposeBulkChange, proposeJob } from "./mcp-bulk";
 
 type Obj = Record<string, unknown>;
@@ -138,6 +139,7 @@ export const ROUTE_TOOLS = [
     inputSchema: { type: "object", properties: { type: { type: "string", enum: ["so", "do", "assr"] }, number: { type: "string", description: "SO / DO number or service case number" }, part: { type: "string", enum: ["fields", "schedule"] }, fields: FIELDS, company: COMPANY }, required: ["type", "number", "part", "fields"], additionalProperties: false },
     annotations: proposeHint,
   },
+  rescheduleTool(RULE, COMPANY, proposeHint),
   {
     name: "propose_do_confirm",
     title: "Propose confirming a delivery order",
@@ -165,6 +167,7 @@ const WRAPPER_MODULE: Record<string, string> = {
   propose_customer_price: "products",
   propose_service_case_update: "service-cases",
   propose_delivery_planning: "delivery",
+  [RESCHEDULE_TOOL]: "delivery",
   propose_do_confirm: "delivery",
   propose_po_supplier_date: "purchasing",
 };
@@ -300,6 +303,7 @@ export async function runRouteTool(deps: RouteWriteDeps, name: string, args: Obj
   }
   if (name === "approve" || name === "reject") return proposeDecision(deps, name, args, company);
   if (name === BULK_TOOL) return proposeBulkChange(deps, args, company, proposeRouteChange);
+  if (name === RESCHEDULE_TOOL) return proposeReschedule(deps, args, company, proposeRouteChange);
   if (name === JOB_TOOL) return proposeJob(deps, args, company, proposeRouteChange);
   const w = await wrapperRequest(deps, name, args, company);
   if (!w.ok) return w.out;

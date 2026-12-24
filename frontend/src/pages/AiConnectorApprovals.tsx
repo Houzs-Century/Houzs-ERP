@@ -9,6 +9,7 @@ import { fmtDateTime } from "../../../shared/src/vendor/shared/format";
 import { downloadBulkExcel } from "./aiApprovalExcel";
 import type { ApprovalAttach } from "./aiApprovalPdf";
 import { modulesOf, PAGE_SIZE, selectableIds, selectAllState, toggleOne } from "./aiApprovalSelect";
+import { ApprovalOrders, ordersLine, type SittingOrder } from "./ApprovalOrders";
 import { ApprovalPhoto, type ApprovalFile } from "./ApprovalPhoto";
 import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "./aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "./useAiApprovalRun";
@@ -35,6 +36,7 @@ export type ApprovalItem = {
   blocked?: string;
   valuesHidden?: boolean;
   bulk?: { total: number; done: number; failed: number; uncertain: number; left: number; job?: boolean; rows: { row: number; ok: boolean; text: string }[] };
+  orders?: SittingOrder[];
   canContinue?: boolean;
   canRetry?: boolean;
   retriedAs?: string;
@@ -146,6 +148,7 @@ export const partWord = (it: ApprovalItem): "step" | "row" => (it.bulk?.job ? "s
 
 /** One line that says what a change does, for the closed row. */
 export function summaryLine(it: ApprovalItem): string {
+  if (it.orders) return ordersLine(it.orders);
   if (it.bulk) {
     const b = it.bulk;
     const part = partWord(it);
@@ -161,6 +164,7 @@ export function summaryLine(it: ApprovalItem): string {
 
 /** The rows of a bulk change, or the steps of a job, that did not go through, as lines. */
 export const rowProblems = (it: ApprovalItem): string[] => {
+  if (it.orders) return [];
   const Part = partWord(it) === "step" ? "Step" : "Row";
   return (it.bulk?.rows ?? []).filter((r) => !r.ok).map((r) => `${Part} ${r.row}: ${plainText(r.text)}`);
 };
@@ -372,7 +376,7 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
       {open && (
         <>
           {it.file && <ApprovalPhoto it={it} />}
-          {it.pairs.length > 0 && <PairsTable it={it} />}
+          {it.orders ? <ApprovalOrders orders={it.orders} /> : it.pairs.length > 0 && <PairsTable it={it} />}
           {problems.length > 0 && <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs text-err">{problems.join("\n")}</pre>}
           {notes.length > 0 && <pre className="whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{notes.join("\n")}</pre>}
         </>

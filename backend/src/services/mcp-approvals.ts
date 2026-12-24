@@ -2,6 +2,8 @@ import type { DocRead } from "./mcp-get-document";
 import type { PendingAction } from "./mcp-store";
 import { fmtDateTime } from "../scm/shared/format";
 import { bulkRowsOf, isJobPayload, JOB_PARTIAL_LINES, jobRelayLines, jobUndoLines, partOf } from "./mcp-bulk";
+import { SITTING_LINES } from "./mcp-reschedule";
+import { isSittingPayload, sittingOrders, type SittingOrder } from "./mcp-sitting";
 import { relayStepOf } from "./mcp-relay";
 import { BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
 import { whyNoRetry } from "./mcp-retry";
@@ -169,6 +171,7 @@ export type ApprovalView = {
   file?: { name: string; mime: string; bytes: number; image: boolean };
   typed?: { key: string; label: string; rule: string };
   bulk?: { total: number; done: number; failed: number; uncertain: number; left: number; job: boolean; rows: { row: number; ok: boolean; text: string }[] };
+  orders?: SittingOrder[];
   canContinue?: boolean;
   canRetry?: boolean;
   retriedAs?: string;
@@ -264,7 +267,9 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     pairs: payload.bulk === true ? bulkPairs(payload) : approvalPairs(payload),
     lines: isJobPayload(payload)
       ? [...JOB_PARTIAL_LINES, ...jobRelayLines(bulkRowsOf(payload)), ...jobUndoLines(bulkRowsOf(payload))]
-      : payload.bulk === true
+      : isSittingPayload(payload)
+        ? [...SITTING_LINES]
+        : payload.bulk === true
         ? []
         : typeof payload.removalPin === "string"
           ? rest
@@ -279,6 +284,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     ...(total
       ? { bulk: { total, done: p.done.length, failed: p.failed.length, uncertain: p.uncertain.length, left: p.notRun.length, job: isJobPayload(payload), rows: saved.map((x) => ({ row: x.row, ok: x.ok, text: x.text })) } }
       : {}),
+    ...(isSittingPayload(payload) ? { orders: sittingOrders(payload, saved) } : {}),
     ...(state === "stopped" && Date.parse(usedAt) > now - BULK_CONTINUE_MS ? { canContinue: true } : {}),
     ...(state !== "waiting" && !whyNoRetry({ outcome: s(r.outcome), usedAt, expiresAt: isoOf(r.expires_at), retriedAs, payload, rows: saved }, now) ? { canRetry: true } : {}),
     ...(retriedAs ? { retriedAs } : {}),

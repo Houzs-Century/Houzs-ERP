@@ -17,6 +17,7 @@ import {
   type ApprovalItem,
   type ApprovalListView,
 } from "../pages/AiConnectorApprovals";
+import { ApprovalOrders } from "../pages/ApprovalOrders";
 import { ApprovalPhoto } from "../pages/ApprovalPhoto";
 import { downloadBulkExcel } from "../pages/aiApprovalExcel";
 import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
@@ -44,7 +45,7 @@ const EMPTY: Record<ApprovalFilter, string> = {
 
 function Details({ it }: { it: ApprovalItem }) {
   const [all, setAll] = useState(false);
-  const pairs = all ? it.pairs : it.pairs.slice(0, PAIRS_SHOWN);
+  const pairs = it.orders ? [] : all ? it.pairs : it.pairs.slice(0, PAIRS_SHOWN);
   const problems = rowProblems(it);
   const notes = noteLines(it.lines, it.company);
   return (
@@ -54,6 +55,11 @@ function Details({ it }: { it: ApprovalItem }) {
           <ApprovalPhoto it={it} />
         </div>
       )}
+      {it.orders && (
+        <div style={{ marginTop: 10 }}>
+          <ApprovalOrders orders={it.orders} />
+        </div>
+      )}
       {pairs.map((p, i) => (
         <div key={i} style={{ borderTop: "1px solid var(--line2)", marginTop: 8, paddingTop: 6, fontSize: 12.5 }}>
           <div style={{ color: "var(--mut2)", fontWeight: 700, overflowWrap: "anywhere" }}>{fieldText(p.field)}</div>
@@ -61,7 +67,7 @@ function Details({ it }: { it: ApprovalItem }) {
           <div style={{ color: "var(--ink)", fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>After: {valueText(p.field, p.after)}</div>
         </div>
       ))}
-      {pairs.length < it.pairs.length && (
+      {!it.orders && pairs.length < it.pairs.length && (
         <button type="button" className="btn-ghost" style={{ ...HALF, marginTop: 8 }} onClick={() => setAll(true)}>
           Show all {it.pairs.length} changes
         </button>

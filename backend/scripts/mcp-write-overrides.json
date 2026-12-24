@@ -244,6 +244,9 @@
     "tripId": "string|null",
     "warehouseId": "string|null"
    },
+   "readKeys": {
+    "scheduleDate": "amended_delivery_date"
+   },
    "before": "/api/record-reads/planning-job/:type/:id"
   },
   "PUT /api/pos-admin/events/:projectId": {

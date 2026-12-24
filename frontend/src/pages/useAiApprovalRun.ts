@@ -22,7 +22,7 @@ const first = (t: string): string => t.split("\n")[0];
 
 /** "120 of 500 rows have run so far.", or a job's "1 of 3 steps ...", as numbers for the progress bar. */
 export function rowsSoFar(message: string): { done: number; total: number } | null {
-  const m = /^(\d+) of (\d+) (?:rows|steps)/.exec(message);
+  const m = /^(\d+) of (\d+) (?:rows|steps|changes)/.exec(message);
   return m ? { done: Number(m[1]), total: Number(m[2]) } : null;
 }
 

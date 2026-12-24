@@ -503,7 +503,7 @@ export const creates = (route: CatalogRoute, beforePath: string | null): boolean
 
 const recordValue = (route: CatalogRoute | null, before: unknown, key: string, read: (doc: unknown, key: string) => unknown = fieldValue): unknown => {
   const check = route?.listKeys?.[key];
-  const from = typeof check === "string" ? check : check?.from;
+  const from = route?.readKeys?.[key] ?? (typeof check === "string" ? check : check?.from);
   return read(before, from && /^[A-Za-z_]+$/.test(from) ? from : key);
 };
 
@@ -712,6 +712,8 @@ export function routeOutcomeText(status: number, body: unknown): { ok: boolean; 
   const msg = typeof b.message === "string" ? b.message : typeof b.reason === "string" ? b.reason : "";
   const detail = [err, msg].filter(Boolean).join(": ");
   if (status >= 500) return { ok: false, text: `Not done. ${TOOL_FAILED}` };
+  const run = obj(b.tripWiring);
+  if (status >= 200 && status < 300 && b.ok !== false && run.failed === true) return { ok: true, text: `Done, but the lorry run was not changed (${typeof run.reason === "string" && run.reason ? run.reason : "no reason given"}). Check it on the Delivery Planning board.` };
   if (status >= 200 && status < 300 && b.ok !== false) return { ok: true, text: "Done: the ERP saved the change under your name. It shows in the record's history." };
   if (status >= 200 && status < 300) return { ok: false, text: `Not done: the ERP refused (${detail || "no reason given"}).` };
   if (status === 404) return { ok: false, text: `Not done: the ERP could not find it, or it is not in your scope${detail ? ` (${detail})` : ""}.` };
@@ -820,7 +822,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     const r = await readRecord(deps.read, route, beforePath, body, company);
     if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
-    const moved = staleFields(was, staleFingerprint(before, body, route));
+    const moved = staleFields(was, staleFingerprint(before, body, route)).filter((k) => !(p.ownStamp === true && STAMP_KEYS.includes(k)));
     if (moved.length) return refuse(`Not done: the record changed since this was proposed (${moved.join(", ")}). Read it again and propose again.`, 409, "stale record");
   } else if ((p.relayRead === true || route.replacesRows || route.review || route.keepAsBefore || route.keepMapKeys || sendsFor(route, body).length) && beforePath) {
     const r = await readRecord(deps.read, route, beforePath, body, company);
