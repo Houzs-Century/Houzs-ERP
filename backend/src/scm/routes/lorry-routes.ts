@@ -96,20 +96,17 @@ lorryRoutes.post('/path', async (c) => { // company-scope: no company data, only
   return c.json(outBody);
 });
 
-const edgeLegs = (origin: string): LegStore => {
-  const urlOf = (key: string) => `${origin}/__road-leg-cache/v1?${encodeURIComponent(key)}`;
+const keptLegs = (kv: KVNamespace | undefined): LegStore => {
+  const keyOf = (key: string) => `road-leg:v1:${key}`;
   return {
     get: async (key) => {
       try {
-        const hit = await caches.default.match(urlOf(key));
-        return hit ? (await hit.json<{ metres: number | null }>()).metres : undefined;
+        return (await kv?.get<{ metres: number | null }>(keyOf(key), 'json'))?.metres;
       } catch { return undefined; }
     },
     put: async (key, metres) => {
       try {
-        await caches.default.put(urlOf(key), new Response(JSON.stringify({ metres }), {
-          headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${PATH_CACHE_DAYS * 86_400}` },
-        }));
+        await kv?.put(keyOf(key), JSON.stringify({ metres }), { expirationTtl: PATH_CACHE_DAYS * 86_400 });
       } catch { }
     },
   };
@@ -120,7 +117,7 @@ lorryRoutes.post('/legs', async (c) => { // company-scope: no company data, only
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
   const parsed = z.object({ points: z.array(LatLng).min(2).max(MAX_MATRIX_POINTS) }).safeParse(body);
   if (!parsed.success) return c.json({ error: 'invalid_body', issues: parsed.error.issues }, 400);
-  const legs = await roadLegs(c.env, parsed.data.points, c.get('supabase'), edgeLegs(new URL(c.req.url).origin));
+  const legs = await roadLegs(c.env, parsed.data.points, c.get('supabase'), keptLegs(c.env.SESSION_CACHE));
   return c.json(legs.ok ? { metres: legs.metres, reason: null } : { metres: null, reason: legs.reason });
 });
 

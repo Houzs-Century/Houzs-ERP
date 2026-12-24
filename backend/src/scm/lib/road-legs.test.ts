@@ -17,6 +17,8 @@ const google = (skip: (from: number, to: number) => string | null = () => null) 
       const how = skip(lat(o), lat(d));
       if (how === 'missing') return [];
       const gap = lat(d) - lat(o);
+      if (how === 'failed' && gap !== 0) return [{ originIndex, destinationIndex, status: { code: 13 }, condition: 'ROUTE_EXISTS' }];
+      if (how === 'no-distance' && gap !== 0) return [{ originIndex, destinationIndex, condition: 'ROUTE_EXISTS' }];
       return [{ originIndex, destinationIndex, condition: how ?? 'ROUTE_EXISTS', ...(gap === 0 ? {} : { distanceMeters: Math.round(Math.abs(gap) * 100_000) + (gap < 0 ? 1 : 0) }) }];
     }))));
   });
@@ -36,6 +38,13 @@ describe('roadLegs', () => {
     const args = sb.rpc.mock.calls[0]![1] as { p_counters: string[]; p_units: number[]; p_caps: number[] };
     expect(args.p_counters.map((c) => c.replace(/:[\d-]+$/, ''))).toEqual(['google_matrix:month', 'google_matrix:day', 'route_legs:day']);
     expect([args.p_units, args.p_caps]).toEqual([[4, 4, 4], [9000, 320, 200]]);
+  });
+
+  it.each(['failed', 'no-distance'])('never keeps a %s pair as 0 km', async (how) => {
+    google((from, to) => (from !== to ? how : null));
+    const store = memory();
+    expect(await roadLegs(env, [A, B], quotaDb(true), store)).toMatchObject({ ok: false });
+    expect([...store.kept.values()]).toEqual([0, 0]);
   });
 
   it('gives metres from each point to each point, one way at a time', async () => {

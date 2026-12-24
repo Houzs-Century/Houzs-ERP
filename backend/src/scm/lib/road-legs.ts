@@ -9,7 +9,7 @@ export type LegStore = { get: (key: string) => Promise<number | null | undefined
 
 type RoadLegs = { ok: true; metres: number[][] } | { ok: false; reason: string };
 
-type Element = { originIndex?: number; destinationIndex?: number; condition?: string; distanceMeters?: number };
+type Element = { originIndex?: number; destinationIndex?: number; status?: { code?: number }; condition?: string; distanceMeters?: number };
 
 /** Road metres from every point to every other. Google is asked only for pairs the store does not have, after the
  *  free allowance has room for them. Never throws; anything short of a full set is ok:false. */
@@ -41,13 +41,15 @@ export async function roadLegs(env: { GOOGLE_MAPS_API_KEY?: string }, points: re
     if (!(await routeLegsReserve(sb, elements, new Date()))) return { ok: false, reason: 'road data paused: free Google limit reached' };
     const waypoints = (ps: string[]) => ps.map((p) => ({ waypoint: latLng(pointOf.get(p)!) }));
     const failed = await Promise.all([...asks.values()].map(async ({ from, to }) => {
-      const reply = await callRoutes(COMPUTE_ROUTE_MATRIX, apiKey, 'originIndex,destinationIndex,condition,distanceMeters',
+      const reply = await callRoutes(COMPUTE_ROUTE_MATRIX, apiKey, 'originIndex,destinationIndex,status,condition,distanceMeters',
         { origins: waypoints(from), destinations: waypoints(to), ...DRIVE_NO_TRAFFIC });
       if (!reply.ok) return reply.reason;
       if (!Array.isArray(reply.body)) return 'Routes API: unreadable matrix reply';
       await Promise.all((reply.body as Element[]).map(async (el) => {
-        const key = legKey(from[el.originIndex ?? 0]!, to[el.destinationIndex ?? 0]!);
-        const metres = el.condition === 'ROUTE_EXISTS' ? el.distanceMeters ?? 0 : el.condition === 'ROUTE_NOT_FOUND' ? null : undefined;
+        const a = from[el.originIndex ?? 0]!, b = to[el.destinationIndex ?? 0]!;
+        const key = legKey(a, b);
+        const metres = el.status?.code ? undefined
+          : el.condition === 'ROUTE_EXISTS' ? el.distanceMeters ?? (a === b ? 0 : undefined) : el.condition === 'ROUTE_NOT_FOUND' ? null : undefined;
         if (metres === undefined) return;
         legs.set(key, metres);
         await store.put(key, metres);

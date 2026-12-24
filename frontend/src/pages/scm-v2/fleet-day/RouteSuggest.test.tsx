@@ -141,3 +141,18 @@ describe('useRouteSuggestions', () => {
     expect(authedFetch).not.toHaveBeenCalled();
   });
 });
+
+describe('a day already gone', () => {
+  test('spends no road lookup and shows the estimate', async () => {
+    authedFetch.mockReset();
+    const gone = run([doc('FAR', 1), doc('NEAR', 2), doc('MID', 3)]);
+    gone.trip = { ...gone.trip!, trip_date: '2020-01-01' };
+    const runs = [gone];
+    const client = new QueryClient();
+    const { result } = renderHook(() => useRouteSuggestions(runs, points, home), {
+      wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    await waitFor(() => expect(result.current.get('VQE9058')!.byRoad).toBe(false));
+    expect(authedFetch).not.toHaveBeenCalled();
+  });
+});

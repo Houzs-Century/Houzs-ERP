@@ -8,6 +8,7 @@ import { DEFAULT_DEPART_MIN, FUEL, canReorder, drivenRun, fuelOf, straightLineKm
 import { useApproveStopOrder, useRecordRouteDecision, type RouteEstimate } from '../../../vendor/scm/lib/trips-queries';
 import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { formatCurrency } from '../../../lib/utils';
+import { todayMY } from '../../../../../shared/src/vendor/shared/format';
 import { fmtKm, legPlaces, useRoadLegs } from '../../../vendor/scm/lib/lorry-routes-queries';
 import { useEscapeLayer } from '../../../lib/escapeStack';
 import { useTabTrap } from '../../../lib/tabTrap';
@@ -17,8 +18,7 @@ import { fmtMinutes, platekey, type LorryRun } from './board-data';
  *  not the straight-line estimate. */
 export type PlateSuggestion = RouteSuggestion & { driven: DrivenRun | null; byRoad: boolean };
 
-/** A run that could get a shorter order. */
-type ReorderableRun = { plateKey: string; home: MapLatLng; stops: Array<PlanStop & { at: string | null }>; departMin: number };
+type ReorderableRun = { plateKey: string; day: string | null; home: MapLatLng; stops: Array<PlanStop & { at: string | null }>; departMin: number };
 
 /** The day's runs that could get a shorter order: on a trip, every stop placed on the map (its times would leave a
  *  missing one out), and two stops that may change places. A stop moves only when it is an open SO stop on this trip
@@ -39,7 +39,7 @@ export function reorderableRuns(
       return p ? [{ ref: d.soDocNo, lat: p.lat, lng: p.lng, timeRange: d.order.time_range ?? null, stopNo: d.stopNo, movable, at: d.arrivedAt ?? d.deliveredAt }] : [];
     });
     if (stops.length < r.docs.length || !canReorder(stops)) return [];
-    return [{ plateKey, home, stops, departMin: trip.planned_depart_at ? mytClock(new Date(trip.planned_depart_at)).nowMinutes : DEFAULT_DEPART_MIN }];
+    return [{ plateKey, day: trip.trip_date, home, stops, departMin: trip.planned_depart_at ? mytClock(new Date(trip.planned_depart_at)).nowMinutes : DEFAULT_DEPART_MIN }];
   });
 }
 
@@ -62,8 +62,11 @@ export function useRouteSuggestions(
   homeOf: (plateKey: string) => MapLatLng | null,
 ): Map<string, PlateSuggestion> {
   const candidates = useMemo(() => reorderableRuns(runs, pointByRef, homeOf), [runs, pointByRef, homeOf]);
-  const sets = useMemo(() => candidates.map((r) => ({ key: r.plateKey, places: legPlaces([r.home, ...r.stops]) })), [candidates]);
-  const legs = useRoadLegs(sets);
+  const today = todayMY();
+  const past = useMemo(() => candidates.filter((r) => r.day != null && r.day < today), [candidates, today]);
+  const sets = useMemo(() => candidates.filter((r) => !past.includes(r)).map((r) => ({ key: r.plateKey, places: legPlaces([r.home, ...r.stops]) })), [candidates, past]);
+  const road = useRoadLegs(sets);
+  const legs = useMemo(() => new Map([...past.map((r) => [r.plateKey, null] as const), ...road]), [past, road]);
   return useMemo(() => suggestionsByPlate(candidates, legs), [candidates, legs]);
 }
 
