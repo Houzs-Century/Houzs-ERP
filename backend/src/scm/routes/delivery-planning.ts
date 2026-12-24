@@ -1376,9 +1376,9 @@ deliveryPlanning.post('/assr/:id/legs', async (c) => {
   return c.json({ ok: true, leg: created }, 201);
 });
 
-/** The one door that moves a delivery: the board's schedule PATCH, also called by the 3PL pages (services/threepl/set-date.ts). */
 const runUnread = (e: Error): TripWiring & { state: 'FAILED' } => ({ state: 'FAILED', reason: `could not read the lorry run: ${e.message.slice(0, 160)}` });
 
+/** The one door that moves a delivery: the board's schedule PATCH, also called by the 3PL pages (services/threepl/set-date.ts). */
 export const scheduleDeliveryHandler = async (c: Context<{ Bindings: Env; Variables: Variables }, '/:type/:id/schedule'>) => {
   const type = c.req.param('type').toLowerCase();
   const id = c.req.param('id');
