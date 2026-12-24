@@ -15,14 +15,10 @@ export function inviteExpiry(inv: Invitation): "expired" | "expiring" | "pending
   return "pending";
 }
 
-/** Safari copies only inside the tap itself, so the copy starts at once and the link fills it in when it arrives. */
-function startCopy(link: Promise<string>): Promise<void> | null {
-  if (typeof ClipboardItem === "undefined" || typeof navigator.clipboard.write !== "function") return null;
-  try {
-    return navigator.clipboard.write([new ClipboardItem({ "text/plain": link.then((t) => new Blob([t], { type: "text/plain" })) })]);
-  } catch {
-    return null;
-  }
+function copyInsideTheTap(link: Promise<string>): Promise<boolean> {
+  if (typeof ClipboardItem === "undefined" || typeof navigator.clipboard.write !== "function") return Promise.resolve(false);
+  const text = link.then((t) => new Blob([t], { type: "text/plain" }));
+  return navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]).then(() => true, () => false);
 }
 
 /**
@@ -32,8 +28,7 @@ function startCopy(link: Promise<string>): Promise<void> | null {
  */
 export async function copyNewInviteLink(inv: Pick<Invitation, "id" | "email">): Promise<{ ok: boolean; text: string }> {
   const made = api.post<{ invite_url: string }>(`/api/users/invitations/${inv.id}/link`).then((r) => r.invite_url);
-  const copying = startCopy(made);
-  copying?.catch(() => undefined);
+  const copying = copyInsideTheTap(made);
   let link: string;
   try {
     link = await made;
@@ -41,7 +36,7 @@ export async function copyNewInviteLink(inv: Pick<Invitation, "id" | "email">): 
     return { ok: false, text: e instanceof Error ? e.message : "Could not make a new invite link." };
   }
   try {
-    await (copying ? copying.catch(() => navigator.clipboard.writeText(link)) : navigator.clipboard.writeText(link));
+    if (!(await copying)) await navigator.clipboard.writeText(link);
     return { ok: true, text: `New invite link for ${inv.email} copied. Any link sent earlier no longer works.` };
   } catch {
     return { ok: false, text: "The browser did not allow the copy. Press Resend to email a new link: any link sent earlier no longer works." };
