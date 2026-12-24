@@ -1,6 +1,7 @@
 import type { Env } from "../types";
 import { sendEmail, publicUrl } from "./email";
 import { assrOpenStageSql } from "./assrStages";
+import { loadAssrMailManagers } from "./assrAlerts";
 
 /**
  * SLA escalation sweep. Marks open cases as "escalated" once they've
@@ -20,7 +21,7 @@ import { assrOpenStageSql } from "./assrStages";
  *
  * When emails are enabled (RESEND_API_KEY + email.assr_sla_escalation),
  * each escalated case also fires an alert to the assignee (if any)
- * plus everyone holding service_cases.manage.
+ * plus the managers loadAssrMailManagers returns.
  *
  * Called daily by the cron scheduler (see src/index.ts).
  */
@@ -51,16 +52,7 @@ export async function runSlaEscalation(env: Env): Promise<{ escalated: number }>
   const rows = candidates.results ?? [];
   if (rows.length === 0) return { escalated: 0 };
 
-  const managers = await env.DB.prepare(
-    `SELECT DISTINCT u.id, u.email, u.name
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-      WHERE u.status = 'active'
-        AND u.email IS NOT NULL AND u.email != ''
-        AND COALESCE(u.assr_email_muted, 0) = 0
-        AND r.permissions LIKE '%"service_cases.manage"%'`
-  ).all<{ id: number; email: string; name: string | null }>();
-  const managerEmails = (managers.results ?? []).map((m) => m.email).filter(Boolean);
+  const managerEmails = await loadAssrMailManagers(env);
 
   const now = new Date().toISOString();
 

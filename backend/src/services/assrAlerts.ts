@@ -23,6 +23,26 @@ const EVENT_LABEL: Record<Event, string> = {
 };
 
 /**
+ * Who is copied on service-case SLA mail (alerts on an unowned case, the daily
+ * digest, escalations): active, unmuted holders of service_cases.manage. The
+ * IT Admin role is left out (HC-0306): it holds the permission to run the
+ * system, not to own cases.
+ */
+export async function loadAssrMailManagers(env: Env): Promise<string[]> {
+  const managers = await env.DB.prepare(
+    `SELECT DISTINCT u.email
+       FROM users u
+       JOIN roles r ON r.id = u.role_id
+      WHERE u.status = 'active'
+        AND u.email IS NOT NULL AND u.email != ''
+        AND COALESCE(u.assr_email_muted, 0) = 0
+        AND r.name <> 'IT Admin'
+        AND r.permissions LIKE '%"service_cases.manage"%'`
+  ).all<{ email: string }>();
+  return (managers.results ?? []).map((m) => m.email);
+}
+
+/**
  * Runs the alert scanner. Wired on the 30-minute cron slot in
  * src/index.ts. Returns counts so the cron log shows progress.
  */
@@ -68,16 +88,7 @@ export async function runAssrAlerts(
     return { half: 0, approaching: 0, breach: 0, cases_scanned: 0 };
   }
 
-  const managers = await env.DB.prepare(
-    `SELECT DISTINCT u.email
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-      WHERE u.status = 'active'
-        AND u.email IS NOT NULL AND u.email != ''
-        AND COALESCE(u.assr_email_muted, 0) = 0
-        AND r.permissions LIKE '%"service_cases.manage"%'`
-  ).all<{ email: string }>();
-  const managerEmails = (managers.results ?? []).map((m) => m.email);
+  const managerEmails = await loadAssrMailManagers(env);
 
   const counts = { half: 0, approaching: 0, breach: 0, cases_scanned: open.length };
   const nowMs = Date.now();
@@ -172,16 +183,7 @@ export async function runAssrDailyDigest(
   const cases = await loadAssrAtRiskCases(env);
   if (cases.length === 0) return { recipients: 0, cases: 0 };
 
-  const managers = await env.DB.prepare(
-    `SELECT DISTINCT u.email
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-      WHERE u.status = 'active'
-        AND u.email IS NOT NULL AND u.email != ''
-        AND COALESCE(u.assr_email_muted, 0) = 0
-        AND r.permissions LIKE '%"service_cases.manage"%'`
-  ).all<{ email: string }>();
-  const managerEmails = (managers.results ?? []).map((m) => m.email).filter(Boolean);
+  const managerEmails = await loadAssrMailManagers(env);
 
   if (managerEmails.length === 0) return { recipients: 0, cases: cases.length };
 

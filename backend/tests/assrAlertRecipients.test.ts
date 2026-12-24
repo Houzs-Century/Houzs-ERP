@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, test, beforeEach } from "vitest";
-import { loadAssrAtRiskCases, runAssrAlerts } from "../src/services/assrAlerts";
+import { loadAssrAtRiskCases, runAssrAlerts, runAssrDailyDigest } from "../src/services/assrAlerts";
+import { runSlaEscalation } from "../src/services/assrEscalation";
 
 
 const ROLE_ID = 9100;
@@ -9,6 +10,8 @@ const ASSIGNEE_ID = 9101;
 const MANAGER_ID = 9102;
 const ASSIGNEE_EMAIL = "alert-assignee@example.com";
 const MANAGER_EMAIL = "alert-manager@example.com";
+const IT_ADMIN_ID = 9104;
+const IT_ADMIN_EMAIL = "alert-it-admin@example.com";
 
 const HALF_AND_APPROACHING = 2 | 4;
 
@@ -66,7 +69,24 @@ beforeEach(async () => {
   )
     .bind(MANAGER_ID, MANAGER_EMAIL, ROLE_ID)
     .run();
+  await env.DB.exec(`INSERT OR IGNORE INTO roles (name, permissions) VALUES ('IT Admin', '[]')`);
+  await env.DB.exec(`UPDATE roles SET permissions = '["*","service_cases.manage"]' WHERE name = 'IT Admin'`);
+  await env.DB.prepare(
+    `INSERT OR REPLACE INTO users (id, email, role_id, status)
+     VALUES (?, ?, (SELECT id FROM roles WHERE name = 'IT Admin'), 'active')`
+  )
+    .bind(IT_ADMIN_ID, IT_ADMIN_EMAIL)
+    .run();
 });
+
+async function recipientsOfPurpose(purpose: string): Promise<string[]> {
+  const rows = await env.DB.prepare(
+    `SELECT DISTINCT to_addr FROM email_log WHERE purpose = ? ORDER BY to_addr`
+  )
+    .bind(purpose)
+    .all<{ to_addr: string }>();
+  return (rows.results ?? []).map((r) => r.to_addr);
+}
 
 describe("SLA alert recipients", () => {
   test("a breach goes to the assignee only, not to the managers", async () => {
@@ -106,5 +126,24 @@ describe("SLA alert recipients", () => {
     const cases = await loadAssrAtRiskCases(env);
     expect(cases.map((c) => c.assr_no)).toEqual(["ASSR/ALERT-4"]);
     expect(cases[0].elapsed_days / cases[0].target_days).toBeGreaterThanOrEqual(1);
+  });
+
+  test("the daily digest goes to the managers, not to IT Admin", async () => {
+    await seedCase({ id: 7, assignedTo: ASSIGNEE_ID, elapsedHours: 30, targetDays: 1, alertsFired: HALF_AND_APPROACHING });
+    await runAssrDailyDigest(env);
+    expect(await recipientsOfPurpose("assr_daily_digest")).toEqual([MANAGER_EMAIL]);
+  });
+
+  test("an escalation goes to the assignee and the managers, not to IT Admin", async () => {
+    await seedCase({ id: 8, assignedTo: ASSIGNEE_ID, elapsedHours: 80, targetDays: 1, alertsFired: 15 });
+    await env.DB.exec(`UPDATE assr_cases SET deadline_at = datetime('now', '-2 days') WHERE id = 8`);
+    await runSlaEscalation(env);
+    expect(await recipientsOf("assr_sla_escalation", 8)).toEqual([ASSIGNEE_EMAIL, MANAGER_EMAIL]);
+  });
+
+  test("an IT Admin who owns the case still gets its breach", async () => {
+    await seedCase({ id: 9, assignedTo: IT_ADMIN_ID, elapsedHours: 30, targetDays: 1, alertsFired: HALF_AND_APPROACHING });
+    await runAssrAlerts(env);
+    expect(await recipientsOf("assr_alert_breach", 9)).toEqual([IT_ADMIN_EMAIL]);
   });
 });
