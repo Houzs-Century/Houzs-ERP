@@ -389,16 +389,24 @@ async function reviewPageAccess(deps: ReviewDeps, id: string, body: Obj, before:
   };
 }
 
+const listRow = (route: CatalogRoute, params: Record<string, string>, page: unknown): Obj | undefined => {
+  const cfg = route.inList;
+  return cfg ? list(obj(page)[cfg.key]).map(obj).find((r) => sameId(r[cfg.id ?? "id"], params[cfg.param ?? "id"])) : undefined;
+};
+
+/** The record a change is compared with: the row itself where the route replaces one whole row of a list page, else what was read. */
+export const recordRead = (route: CatalogRoute, params: Record<string, string>, read: unknown): unknown => (route.inList?.whole ? listRow(route, params, read) ?? read : read);
+
 function reviewInList(route: CatalogRoute, params: Record<string, string>, body: Obj, before: unknown): ReviewResult {
   const cfg = route.inList;
   if (!cfg) return refuse("this route has no reviewed list reader");
   const want = params[cfg.param ?? "id"];
-  const row = list(obj(before)[cfg.key]).map(obj).find((r) => sameId(r[cfg.id ?? "id"], want));
+  const row = listRow(route, params, before);
   if (!row) return refuse(`#${want} is not waiting in the list you can see (it may be decided already, or not in your scope)`);
   const shown = Object.fromEntries(cfg.show.map((k) => [k, row[k]]));
   return {
     ok: true,
-    lines: [`Record #${show(want)}: ${cfg.show.map((k) => `${k} ${show(row[k])}`).join("; ")}`, ...Object.entries(body).map(([k, v]) => `- ${k}: ${show(v)}`)],
+    lines: [...(cfg.whole ? [] : [`Record #${show(want)}: ${cfg.show.map((k) => `${k} ${show(row[k])}`).join("; ")}`]), ...Object.entries(body).map(([k, v]) => `- ${k}: ${cfg.whole ? `${show(row[k])} -> ` : ""}${show(v)}`)],
     pin: pinOf(shown),
   };
 }

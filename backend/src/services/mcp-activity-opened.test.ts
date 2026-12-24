@@ -54,6 +54,7 @@ describe("removals staff make by hand, opened (owner 2026-12-25)", () => {
     expect(out.isError, out.text).toBe(false);
     expect(card(e)).toContain(shown);
     expect(card(e)).toContain(after);
+    expect(card(e)).toContain("risk: high (it takes something away)");
     expect(e.rows[0]?.payload.tier).toBe("high");
     expect((await confirmRouteAction(e.deps, e.rows[0], "zztest", false)).isError).toBe(true);
     expect(e.writes).toEqual([]);
@@ -92,8 +93,8 @@ describe("other hand actions, opened (owner 2026-12-25)", () => {
     expect((await e.propose("PATCH", "/api/meetings/rooms/1", { seats: 14 })).text).toMatch(/needs every field/);
     const out = await e.propose("PATCH", "/api/meetings/rooms/1", { ...whole, seats: 14 });
     expect(out.isError, out.text).toBe(false);
-    expect(card(e)).toContain("seats 12");
-    expect(card(e)).toContain("- seats: 14");
+    expect(card(e)).toContain("- seats: 12 -> 14");
+    expect((e.rows[0]?.payload.fingerprint as Record<string, string>).seats).toBe("12");
     pagesNow["/api/meetings/bootstrap"] = { rooms: [{ ...room, seats: 20 }] };
     expect((await confirmRouteAction(e.deps, e.rows[0], "zztest", true)).isError).toBe(true);
     expect(e.writes).toEqual([]);

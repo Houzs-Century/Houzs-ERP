@@ -2118,7 +2118,7 @@
     ],
     "whole": true
    },
-   "warn": "This replaces the whole room, its closed dates included. The first line is the room as it is now; the lines under it are what it will be."
+   "warn": "This replaces the whole room, its closed dates included."
   },
   "POST /api/scm/po-amendments": {
    "body": [
