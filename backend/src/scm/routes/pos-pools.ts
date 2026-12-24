@@ -31,7 +31,7 @@
 //     — 2990's own selling combos (scm.pos_sofa_combos, pos-sofa-combos.ts). POS
 //       call sites: apps/pos/src/lib/products/sofa-combos-queries.ts, lib/queries.ts
 //
-// mfg-catalog is the live path (mfg_products + its product_models row); the eight
+// mfg-catalog is the live path (mfg_products + product_models embed); the eight
 // pools back the legacy-retail configurator. Everything here is SELLING-only:
 // cost columns (base_price_sen / price1_sen / cost_price_sen, and
 // seat_height_prices[].priceSen) are never selected or emitted (#625). Units:
@@ -64,14 +64,12 @@ posPools.use('*', supabaseAuth);
 
 type AppContext = Context<{ Bindings: Env; Variables: Variables }>;
 
-const MFG_CATALOG_SKU_COLS =
+export const MFG_CATALOG_SKU_COLS =
   'id, code, name, category, description, branding, size_label, size_code, ' +
   'sell_price_sen, pwp_price_sen, seat_height_prices, included_addons, ' +
   'base_model, model_id, retail_product_id, status, pos_active';
 
-const MFG_CATALOG_MODEL_COLS = 'id, name, model_code, photo_url, active, allowed_options';
-
-export const MFG_CATALOG_COLS = `${MFG_CATALOG_SKU_COLS}, product_models(${MFG_CATALOG_MODEL_COLS})`;
+export const MFG_CATALOG_MODEL_COLS = 'id, name, model_code, photo_url, active, allowed_options';
 
 const MFG_CATALOG_SLIM_COLS = 'id, code, name, category, model_id, product_models(active)';
 
@@ -94,11 +92,9 @@ export const mfgCatalogHandler = async (c: AppContext) => {
   const baseModel = c.req.query('baseModel');
   const category = c.req.query('category');
   const slim = c.req.query('slim') === '1';
-  const joinModels = !slim && !id;
-  const cols = slim ? MFG_CATALOG_SLIM_COLS : joinModels ? MFG_CATALOG_SKU_COLS : MFG_CATALOG_COLS;
 
   const { data, error } = await paginateAll((from, to) => {
-    let q = supabase.from('mfg_products').select(cols);
+    let q = supabase.from('mfg_products').select(slim ? MFG_CATALOG_SLIM_COLS : MFG_CATALOG_SKU_COLS);
     if (id) {
       q = q.eq('id', id);
     } else if (modelId) {
@@ -116,7 +112,7 @@ export const mfgCatalogHandler = async (c: AppContext) => {
 
   const skus = (data ?? []) as unknown as Array<Record<string, unknown>>;
   const modelById = new Map<unknown, Record<string, unknown>>();
-  if (joinModels) {
+  if (!slim) {
     const modelIds = [...new Set(skus.map((p) => p.model_id as string | null).filter((m) => m !== null))];
     const models = await chunkIn(modelIds, (batch, from, to) =>
       scopeToCompany(supabase.from('product_models').select(MFG_CATALOG_MODEL_COLS).in('id', batch), c)
@@ -129,7 +125,7 @@ export const mfgCatalogHandler = async (c: AppContext) => {
   const products = skus.map((p) => ({
     ...p,
     seat_height_prices: stripSeatHeightCost(p.seat_height_prices),
-    ...(joinModels ? { product_models: modelById.get(p.model_id) ?? null } : {}),
+    ...(!slim ? { product_models: modelById.get(p.model_id) ?? null } : {}),
   }));
   c.header('cache-control', 'private, max-age=60');
   c.header('vary', 'X-Company-Id');

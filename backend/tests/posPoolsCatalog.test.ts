@@ -4,7 +4,8 @@ import {
   mfgCatalogHandler,
   productSizeVariantsHandler,
   sofaCombosPosHandler,
-  MFG_CATALOG_COLS,
+  MFG_CATALOG_MODEL_COLS,
+  MFG_CATALOG_SKU_COLS,
 } from '../src/scm/routes/pos-pools';
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -170,7 +171,7 @@ describe('GET /pos-pools/mfg-catalog, ?slim=1 selects only what the web catalogu
     expect(selects).toEqual(['id, code, name, category, model_id, product_models(active)']);
     selects.length = 0;
     await catalog(2, '?id=x1');
-    expect(selects).toEqual([MFG_CATALOG_COLS]);
+    expect(selects).toEqual([MFG_CATALOG_SKU_COLS]);
   });
 });
 
@@ -202,18 +203,12 @@ describe('GET /pos-pools/mfg-catalog: every field the POS reads, each Model read
     expect(rows[0]!.product_models).toBeNull();
   });
 
-  test.each(['', '?modelId=xm1', '?baseModel=XB1&category=SOFA'])('"%s" takes a Model\'s options from the database once, not once per SKU', async (query) => {
+  test.each(['', '?id=x1', '?modelId=xm1', '?baseModel=XB1&category=SOFA'])('"%s" takes a Model\'s options from the database once, not once per SKU', async (query) => {
     served.length = 0;
     await catalog(2, query);
     const copies = JSON.stringify(served).split('"allowed_options"').length - 1;
     expect(served.find((s) => s.table === 'mfg_products')!.rows.some((r) => 'product_models' in r)).toBe(false);
     expect(copies).toBe(1);
-  });
-
-  test('?id= stays one read', async () => {
-    served.length = 0;
-    await catalog(2, '?id=x1');
-    expect(served.map((s) => s.table)).toEqual(['mfg_products']);
   });
 
   test('a failed Model read fails the request instead of sending SKUs without their Model', async () => {
@@ -238,10 +233,10 @@ describe('GET /pos-pools/mfg-catalog: every field the POS reads, each Model read
 describe('GET /pos-pools/mfg-catalog — cost never ships (#625)', () => {
   test('the projection excludes cost columns and includes the selling ones', () => {
     for (const cost of ['cost_price_sen', 'base_price_sen', 'price1_sen']) {
-      expect(MFG_CATALOG_COLS).not.toContain(cost);
+      expect(MFG_CATALOG_SKU_COLS + MFG_CATALOG_MODEL_COLS).not.toContain(cost);
     }
-    for (const sell of ['sell_price_sen', 'pwp_price_sen', 'retail_product_id', 'product_models']) {
-      expect(MFG_CATALOG_COLS).toContain(sell);
+    for (const sell of ['sell_price_sen', 'pwp_price_sen', 'retail_product_id']) {
+      expect(MFG_CATALOG_SKU_COLS).toContain(sell);
     }
   });
 
