@@ -25,10 +25,8 @@ export function soffioReminder(itemCodes: ReadonlyArray<string | null | undefine
     codes,
     dialog: {
       title: 'Check the SOFFIO code',
-      body: `This order has SOFFIO (8030) items: ${codes.join(', ')}. Make sure it is SOFFIO. `
-        + 'If the sofa is fully extend, it is SOFFIO 2.0 (5562 codes). '
-        + 'If it has the VERANO (9028) armrest with SOFFIO back cushions and 6" legs, it is SOFFIO 3.0 (5567 codes). '
-        + 'Do not pick the wrong code.',
+      body: `SOFFIO (8030): ${codes.join(', ')}. Fully extend = SOFFIO 2.0 (5562). `
+        + 'VERANO armrest + 6" legs = SOFFIO 3.0 (5567).',
       confirmLabel: 'Yes, it is SOFFIO',
       cancelLabel: 'Go back',
     },
