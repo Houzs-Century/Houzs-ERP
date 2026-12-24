@@ -254,7 +254,7 @@
         "tags": [
           "Delivery orders"
         ],
-        "description": "One DRAFT DO per parcel, delivery_type POSTAGE, customer and address from the SO. All parcels or none. At most 200 lines over all parcels of one request; more go in further requests, each with its own key. Only READY accessories, from the SO line's own warehouse, for an SO with a customer name, phone, address and postcode. Goods on any DRAFT DO, lorry or postage, are taken: already_on_draft names the DOs in drafts. No stock moves. A repeat with the same Idempotency-Key gets the DOs it already made, with header Idempotent-Replay: true. If the repeat differs only in addressSoNumber, the drafts are changed to that SO's address, unless a DO has a courier_order_ref (courier_order_exists). A refusal writes nothing and frees the key, so the corrected request may use the same key.",
+        "description": "One DRAFT DO per parcel, delivery_type POSTAGE, customer and address from the SO. All parcels or none. At most 200 lines over all parcels of one request; more go in further requests, each with its own key. Only READY accessories, from the SO line's own warehouse, for an SO with a customer name, phone, address and postcode. Goods on any DRAFT DO, lorry or postage, are taken: already_on_draft names the DOs in drafts. No stock moves. A repeat with the same Idempotency-Key gets the DOs it already made, with header Idempotent-Replay: true. If the repeat differs only in addressSoNumber, the drafts are changed to that SO's address, unless a DO has a courier_order_ref (courier_order_exists). Once a DO of the key is cancelled, every repeat is refused (do_cancelled): start again with a new key. A refusal writes nothing and frees the key, so the corrected request may use the same key.",
         "parameters": [
           {
             "$ref": "#/components/parameters/CompanyId"
@@ -1481,6 +1481,12 @@
                       "qty": 1
                     }
                   ]
+                }
+              },
+              "do_cancelled": {
+                "value": {
+                  "error": "do_cancelled",
+                  "message": "Nothing was created: HC-DO-2612-211 from this request was cancelled. Start a new request for the goods you still want to post."
                 }
               },
               "courier_order_exists": {

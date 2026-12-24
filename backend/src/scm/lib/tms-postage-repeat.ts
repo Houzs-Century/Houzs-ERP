@@ -39,11 +39,21 @@ export const postageDraftIds = (deps: Pick<PostageDraftDeps, 'companyId' | 'idem
 const contentKey = (warehouseId: string | null, lines: ReadonlyArray<{ soItemId: string | null; qty: number }>): string =>
   JSON.stringify([warehouseId, lines.map((l) => `${l.soItemId}:${l.qty}`).sort()]);
 
+function cancelledRefusal(made: readonly MadeDo[]): PostageDraftRefusal | null {
+  const numbers = (cancelled: boolean) => made.filter((d) => (d.status === 'CANCELLED') === cancelled).map((d) => d.do_number).sort();
+  const gone = numbers(true);
+  const kept = numbers(false);
+  if (gone.length === 0) return null;
+  const still = kept.length > 0 ? ` ${kept.join(', ')} ${kept.length === 1 ? 'is' : 'are'} still there.` : '';
+  return refuse(409, 'do_cancelled', `Nothing was created: ${gone.join(', ')} from this request ${gone.length === 1 ? 'was' : 'were'} cancelled.${still} Start a new request for the goods you still want to post.`);
+}
+
 /**
  * The answer for a request whose DOs this Idempotency-Key already made, or null
  * when it made none. The same goods answer with those DOs. When staff have since
  * chosen another SO's address, the drafts are changed to it, unless a DO already
- * has a courier order (owner, 2026-12-24). Other goods are refused.
+ * has a courier order. Once one of them is cancelled the request is refused, so
+ * staff start again with a new key (owner, 2026-12-24). Other goods are refused.
  */
 export async function repeatedPostageDrafts(deps: PostageDraftDeps, parcels: readonly PostageParcel[]): Promise<PostageDraftResult | null> {
   const { sb, companyId } = deps;
@@ -52,6 +62,8 @@ export async function repeatedPostageDrafts(deps: PostageDraftDeps, parcels: rea
     scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, status, warehouse_id, so_doc_no'), companyId).in('id', batch).order('id').range(from, to));
   if (dos.error || dos.truncated) return unread('the DOs');
   if (dos.data.length === 0) return null;
+  const cancelled = cancelledRefusal(dos.data);
+  if (cancelled) return cancelled;
   const madeIds = dos.data.map((d) => d.id);
   const lines = await chunkIn<{ delivery_order_id: string; so_item_id: string | null; qty: number }>(madeIds, (batch, from, to) =>
     scopeToCompanyId(sb.from('delivery_order_items').select('delivery_order_id, so_item_id, qty'), companyId).in('delivery_order_id', batch).order('id').range(from, to));

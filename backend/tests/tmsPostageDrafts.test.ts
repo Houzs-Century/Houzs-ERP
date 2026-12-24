@@ -345,6 +345,24 @@ describe('safe to repeat, and all or nothing', () => {
     expect(dos()).toHaveLength(1);
   });
 
+  test('its DO was cancelled: the same request is refused and says so, a new key makes a new DO', async () => {
+    const first = await send(body({ lines: [[1, 1]] }));
+    dos()[0]!.status = 'CANCELLED';
+    const again = await send(body({ lines: [[1, 1]] }));
+    expect(again).toMatchObject({ status: 409, json: { error: 'do_cancelled', message: `Nothing was created: ${first.json.parcels![0]!.doNumber} from this request was cancelled. Start a new request for the goods you still want to post.` } });
+    expect(dos()).toHaveLength(1);
+    expect((await send(body({ lines: [[1, 1]] }), { key: id(5001) })).status).toBe(201);
+  });
+
+  test('one of two DOs was cancelled: refused, and the one still there is named', async () => {
+    const made = (await send(body({ lines: [[1, 1]] }, { lines: [[2, 1]] }))).json.parcels!;
+    dos()[0]!.status = 'CANCELLED';
+    const again = await send(body({ lines: [[1, 1]] }, { lines: [[2, 1]] }));
+    expect(again).toMatchObject({ status: 409, json: { error: 'do_cancelled' } });
+    expect(again.json.message).toContain(`${made[1]!.doNumber} is still there.`);
+    expect(dos()).toHaveLength(2);
+  });
+
   test('the same key with another body answers idempotency_key_reused', async () => {
     await send(body({ lines: [[1, 1]] }));
     expect(await send(body({ lines: [[1, 2]] }))).toMatchObject({ status: 409, json: { error: 'idempotency_key_reused' } });
@@ -393,7 +411,7 @@ describe('safe to repeat, and all or nothing', () => {
 
     test('a DO that was cancelled keeps its address, and the choice is refused', async () => {
       dos()[0]!.status = 'CANCELLED';
-      expect(await choose('SO-2')).toMatchObject({ status: 409, json: { error: 'idempotency_key_reused' } });
+      expect(await choose('SO-2')).toMatchObject({ status: 409, json: { error: 'do_cancelled' } });
       expect(dos()[0]!.address1).toBe('12 Jalan ABC');
     });
 
