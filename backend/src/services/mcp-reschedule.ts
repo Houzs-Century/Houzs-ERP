@@ -2,6 +2,7 @@ import { HC_MESSAGE_STATUS_VALUES } from "../scm/lib/message-status-values";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { bulkPayload, bulkRowsOf, prepareRows, type ProposeOne } from "./mcp-bulk";
 import { BULK_MAX } from "./mcp-bulk-store";
+import { doHasArrived } from "../scm/shared/do-shipped-states";
 import type { RouteOut, RouteWriteDeps } from "./mcp-route-writes";
 import { dateWriteBefore, sittingOrders, sittingPart, type SittingOrder } from "./mcp-sitting";
 
@@ -31,7 +32,7 @@ function realDate(v: string): boolean {
   return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === v;
 }
 
-type Asked = { number: string; date: string; status: string };
+type Asked = { number: string; date: string; status: string; again: boolean };
 
 function askedOf(one: unknown, i: number, all: { date: string; status: string }): Asked | string {
   if (!isPlain(one) || !str(one.number)) return `Order ${i + 1}: give its number, e.g. HC-SO-012916.`;
@@ -41,7 +42,7 @@ function askedOf(one: unknown, i: number, all: { date: string; status: string })
   if (!date && !status) return `${number}: give a date, a message_status, or both.`;
   if (date && !realDate(date)) return `${number}: "${date}" is not a real date. Use YYYY-MM-DD.`;
   if (status && !(HC_MESSAGE_STATUS_VALUES as readonly string[]).includes(status)) return `${number}: "${status}" is not a message status the board has.`;
-  return { number, date, status };
+  return { number, date, status, again: one.again === true };
 }
 
 type Read = { asked: Asked; order: Obj } | { why: string };
@@ -51,6 +52,7 @@ async function readOrder(deps: RouteWriteDeps, asked: Asked, company: string | n
   if (!r.ok) return { why: `${asked.number}: ${r.status === 404 ? "no such sales order that you may open" : r.status === 401 || r.status === 403 ? "you may not open it" : r.message}.` };
   const order = isPlain(r.value) ? r.value : {};
   if (str(order.status).toUpperCase() === "CANCELLED") return { why: `${asked.number}: this order is cancelled.` };
+  if (asked.date && (doHasArrived(str(order.status)) || str(order.status).toUpperCase() === "CLOSED")) return { why: `${asked.number}: this order is already ${str(order.status).toLowerCase()}, so its date is not moved from here. Its message status alone can be changed; to move the date, use the Delivery Planning board.` };
   return { asked, order };
 }
 
@@ -61,11 +63,12 @@ export function writesFor(asked: Asked, order: Obj): Write[] {
   const base = `/api/scm/delivery-planning/so/${encodeURIComponent(asked.number)}`;
   const about = { customer: str(order.debtor_name), customerDate: str(order.customer_delivery_date).slice(0, 10) };
   return [
-    ...(asked.date && str(order.amended_delivery_date).slice(0, 10) !== asked.date ? [{ method: "PATCH", path: `${base}/schedule`, body: { scheduleDate: asked.date }, about }] : []),
+    ...(asked.date && (asked.again || str(order.amended_delivery_date).slice(0, 10) !== asked.date) ? [{ method: "PATCH", path: `${base}/schedule`, body: { scheduleDate: asked.date }, about }] : []),
     ...(asked.status && str(order.delivery_message_status) !== asked.status ? [{ method: "PATCH", path: `${base}/fields`, body: { deliveryMessageStatus: asked.status }, about }] : []),
   ];
 }
 
+const sittingDate = (row: Obj): string => (isPlain(row.body) ? str(row.body.scheduleDate) : "");
 const shown = (v: string): string => v || "(empty)";
 
 /** One line per order, every order, for the chat. */
@@ -81,7 +84,7 @@ export function orderLine(o: SittingOrder): string {
 export function sittingPayload(rows: Parameters<typeof bulkPayload>[0], given: string, company: string | null): Obj {
   const bulk = bulkPayload(rows, given, company);
   const stored = bulkRowsOf(bulk);
-  const base = { ...bulk, sitting: true, rows: stored.map((r, i) => (dateWriteBefore(stored, i) >= 0 ? { ...r, ownStamp: true } : r)) };
+  const base = { ...bulk, sitting: true, rows: stored.map((r, i) => (dateWriteBefore(stored, i) >= 0 ? { ...r, ownStamp: true, ownDate: sittingDate(stored[dateWriteBefore(stored, i)]) } : r)) };
   const orders = sittingOrders(base, []);
   const name = given.trim().slice(0, 120) || "Reschedule deliveries";
   const summary = [
@@ -128,7 +131,7 @@ export async function proposeReschedule(given: RouteWriteDeps, args: Obj, compan
   const found = reads.flatMap((r) => ("why" in r ? [] : [r]));
   const writes = found.flatMap((r) => writesFor(r.asked, r.order));
   const already = found.filter((r) => writesFor(r.asked, r.order).length === 0).map((r) => r.asked.number);
-  if (!writes.length) return refuse("Nothing to change: every order already has that date and message status.", 409, "nothing to change");
+  if (!writes.length) return refuse("Nothing to change: every order already has that date and message status. If a lorry run is still on the old day, send the order with again: true.", 409, "nothing to change");
 
   const { rows, refused } = await prepareRows(deps, writes, company, proposeOne, true, "order");
   if (refused.length) {
@@ -145,7 +148,7 @@ export async function proposeReschedule(given: RouteWriteDeps, args: Obj, compan
       expiresInMinutes: PENDING_TTL_MS / 60_000,
       tier: "high",
       orders,
-      ...(already.length ? { alreadyDone: already, alreadyDoneNote: "These orders already hold what was asked, so they are not on the card. Tell the person." } : {}),
+      ...(already.length ? { alreadyDone: already, alreadyDoneNote: "These orders already hold what was asked, so they are not on the card. Their lorry runs were not checked: if one is still on the old day, send that order again with again: true. Tell the person." } : {}),
       summary: payload.summary,
       next: "Show this summary to the person, every order, and ask them to confirm. Only call confirm_action after they explicitly say yes. It is high-risk: it then waits for their own Approve on the ERP approval list.",
     }),
@@ -173,7 +176,7 @@ export const rescheduleTool = (rule: string, company: Obj, hint: Obj) => ({
         maxItems: RESCHEDULE_MAX,
         items: {
           type: "object",
-          properties: { number: { type: "string", description: "SO number, e.g. HC-SO-012916" }, date: { type: "string", description: "YYYY-MM-DD" }, message_status: { type: "string", enum: [...HC_MESSAGE_STATUS_VALUES] } },
+          properties: { number: { type: "string", description: "SO number, e.g. HC-SO-012916" }, date: { type: "string", description: "YYYY-MM-DD" }, message_status: { type: "string", enum: [...HC_MESSAGE_STATUS_VALUES] }, again: { type: "boolean", description: "Send the date again although the order already has it, so its lorry run moves. Only when a result said the lorry run may not be right." } },
           required: ["number"],
           additionalProperties: false,
         },

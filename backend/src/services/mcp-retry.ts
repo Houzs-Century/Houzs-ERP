@@ -3,7 +3,7 @@ import { AI_CONNECTOR_VIA } from "./audit-session";
 import { bulkPayload, bulkRowsOf, isJobPayload, JOB_TOOL, jobPayload, prepareRows, type ProposeOne } from "./mcp-bulk";
 import { actionWeight, BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
 import { sittingPayload } from "./mcp-reschedule";
-import { isSittingPayload, sittingOrders } from "./mcp-sitting";
+import { isSittingPayload, sittingOrders, sittingOutcome } from "./mcp-sitting";
 import { sameStored } from "./mcp-list-diff";
 import { fillRelay, matchRoute, relayToken, type CatalogRoute } from "./mcp-route-catalog";
 import { relayFillRefusal, relayStepOf } from "./mcp-relay";
@@ -57,6 +57,9 @@ function movedList(route: CatalogRoute | undefined, was: Obj, now: Obj): string 
   const body = obj(now.body);
   return Object.keys(body).find((k) => holdsList(body[k]) && !route?.newLists?.includes(k) && !route?.inputLists?.includes(k) && before[k] !== after[k]) ?? null;
 }
+
+/** The schedule route saves the date and only then moves the lorry run, so a date already there does not prove the write finished (review of #6827). */
+const movesRun = (p: Obj): boolean => s(p.path).endsWith("/schedule");
 
 function alreadyHolds(p: Obj): boolean {
   const body = obj(p.body);
@@ -161,7 +164,7 @@ async function rebuiltBulk(deps: RouteWriteDeps, old: Obj, saved: readonly BulkR
   for (const r of rows) {
     const no = want[r.at];
     const was = stored[no - 1];
-    if (left.uncertain.includes(no) && alreadyHolds(r.payload)) {
+    if (left.uncertain.includes(no) && alreadyHolds(r.payload) && !movesRun(was)) {
       await deps.bulk?.save(id, { row: no, record: s(was.path), ok: true, status: 200, text: "Checked again: the record already holds the new values.", state: "ran", at: "" });
       held += 1;
     } else if (movedList(matchRoute(s(was.method), s(was.path))?.route, was, r.payload)) moved += 1;
@@ -219,7 +222,12 @@ export async function retryChange(db: Db, deps: RouteWriteDeps, id: string, prop
   const total = bulkRowsOf(old).length;
   const close = async (): Promise<void> => {
     if (old.bulk !== true || s(r.outcome) === AWAITING_APPROVAL) return;
-    const done = bulkProgress(total, (await bulkRowsFor(db, [id])).get(id) ?? []).done.length;
+    const now = (await bulkRowsFor(db, [id])).get(id) ?? [];
+    const done = bulkProgress(total, now).done.length;
+    if (isSittingPayload(old)) {
+      const all = sittingOutcome(old, now);
+      return deps.finish(id, done ? "done" : "failed", `${all.done} of ${all.total} orders changed in full`);
+    }
     await deps.finish(id, done ? "done" : "failed", `${done} of ${total} ${isJobPayload(old) ? "steps" : "rows"} changed`);
   };
   if ("nothing" in made) {

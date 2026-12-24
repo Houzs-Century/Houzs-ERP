@@ -14,7 +14,7 @@ export function orderSheetRows(orders: readonly SittingOrder[]): (string | numbe
       i + 1,
       o.order,
       o.customer,
-      o.date ? dateText(o.date.before) : "",
+      o.date ? (!o.date.before && o.customerDate ? `${dateText(o.customerDate)} (the customer's date)` : dateText(o.date.before)) : "",
       o.date ? dateText(o.date.after) : "",
       o.status ? o.status.before || "(empty)" : "",
       o.status ? o.status.after : "",

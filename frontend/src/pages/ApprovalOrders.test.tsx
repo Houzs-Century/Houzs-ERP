@@ -65,6 +65,7 @@ describe("a scheduler's sitting on the approval page (owner 2026-12-25)", () => 
 
   it("Excel has one line per order, with the result once it ran", () => {
     expect(orderSheetRows(many)).toHaveLength(86);
+    expect(orderSheetRows([order(1, { date: { before: "", after: "2027-01-09" }, customerDate: "2026-12-27" })])[1][3]).toBe("2026/12/27 (the customer's date)");
     expect(orderSheetRows([order(1, { state: "failed", text: "Delivery date: not changed. X" })])[1]).toEqual([1, no(1), "ZZTEST Customer 1", "2026/12/28", "2027/01/09", "Done Scheduling", "To Send Delivery Date", "Not changed", "Delivery date: not changed. X"]);
   });
 

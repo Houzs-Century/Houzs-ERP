@@ -3,7 +3,7 @@ import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-wr
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { BULK_MAX, BULK_STALL_MS, bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
 import { fillRelay, isDeleteAction, matchRoute, routeBlocksUndo, sendsFor } from "./mcp-route-catalog";
-import { DATE_DID_NOT_MOVE, DATE_NOT_KNOWN, dateWriteBefore, isSittingPayload, sittingOutcome } from "./mcp-sitting";
+import { dateStop, dateWriteBefore, isSittingPayload, sittingOutcome } from "./mcp-sitting";
 import { createdId, relayFillRefusal, relayLine, relayOf, relayParam, relayStepOf } from "./mcp-relay";
 
 export { BULK_MAX } from "./mcp-bulk-store";
@@ -447,7 +447,7 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
     const payload = "payload" in filled ? filled.payload : stored[i];
     if (!(await run.start(row.id, i + 1, total, recordOf(payload)))) continue;
     let o: RouteOut;
-    if (dateAt && !(date?.state === "ran" && date.ok)) o = { text: date?.state === "ran" ? DATE_DID_NOT_MOVE : DATE_NOT_KNOWN, isError: true, status: 409, note: "date not moved", target };
+    if (dateAt && !(date?.state === "ran" && date.ok)) o = { text: dateStop(date), isError: true, status: 409, note: "date not moved", target };
     else if ("why" in filled) o = { text: `Not done: this step hangs on step ${hangs}, and ${filled.why}. It was not attempted.`, isError: true, status: 409, note: "relay id unusable", target };
     else {
       const sub: PendingAction = { ...row, id: `${row.id}.r${i + 1}`, payload, summary: str(payload.rowSummary) || `${str(payload.method)} ${str(payload.path)}` };
@@ -472,7 +472,7 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
   }
   const rows = await run.rows(row.id);
   const busy = rows.some((r) => r.state === "uncertain" && deps.now() - Date.parse(r.at) < BULK_STALL_MS);
-  if (cut || busy) return { text: `${rows.filter((r) => r.state === "ran").length} of ${total} ${part}s have run so far.`, isError: false, status: 202, note: "", target, more: true };
+  if (cut || busy || (sitting && rows.length < total)) return { text: `${rows.filter((r) => r.state === "ran").length} of ${total} ${part}s have run so far.`, isError: false, status: 202, note: "", target, more: true };
   if (sitting) {
     const all = sittingOutcome(row.payload, rows);
     const note = `${all.done} of ${all.total} orders changed in full`;

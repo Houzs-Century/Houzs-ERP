@@ -47,8 +47,9 @@ function dayKept(d: LiveDo, newest: boolean, soDate: string | null): string | nu
 export async function settleDosBeforeSoDate(c: CompanyScopeCtx, sb: Sb, soDocNo: string, balanceOnly: boolean): Promise<LiveDo[]> {
   const live = await liveDosOfSo(c, sb, soDocNo);
   if (!balanceOnly && live.length === 1) {
-    if (live[0]!.amended_delivery_date) await setOwnDate(c, sb, live[0]!.id, null);
-    return live;
+    const sole = { ...live[0]! };
+    if (sole.amended_delivery_date) await setOwnDate(c, sb, sole.id, null);
+    return [sole];
   }
   const following = live.filter((d) => !d.amended_delivery_date);
   const stay = balanceOnly ? following : following.filter((d) => doHasArrived(d.status));
@@ -60,6 +61,11 @@ export async function settleDosBeforeSoDate(c: CompanyScopeCtx, sb: Sb, soDocNo:
     }
   }
   return following.filter((d) => !stay.includes(d));
+}
+
+/** The order's date was refused after `settleDosBeforeSoDate`: the sole delivery order that dropped its own date gets it back. */
+export async function restoreSoleDoDate(c: CompanyScopeCtx, sb: Sb, following: readonly LiveDo[]): Promise<void> {
+  for (const d of following) if (d.amended_delivery_date) await setOwnDate(c, sb, d.id, d.amended_delivery_date);
 }
 
 /** Live delivery orders with their own date that `keep` accepts, across the granted companies: their order numbers. */

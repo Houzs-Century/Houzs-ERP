@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { extraReads } from "../routes/mcp";
+import { extraReads, MCP_TOOLS } from "../routes/mcp";
 import { approvalView } from "./mcp-approvals";
 import { isBulkPayload, runBulkChange } from "./mcp-bulk";
 import type { BulkRowResult, BulkRun } from "./mcp-bulk-store";
 import { viewForDelegate } from "./mcp-delegation";
 import { proposeReschedule, RESCHEDULE_MAX, SITTING_LINES } from "./mcp-reschedule";
 import { retryChange } from "./mcp-retry";
+import { routeToolVisible, runRouteTool } from "./mcp-route-tools";
 import { confirmRouteAction, needsErpApproval, proposeRouteChange, routeOutcomeText, type RouteWriteDeps } from "./mcp-route-writes";
 import { sittingOrders } from "./mcp-sitting";
 import type { PendingAction } from "./mcp-store";
@@ -139,7 +140,7 @@ describe("propose_reschedule: one card for a scheduler's whole sitting (owner 20
     expect(by.get(no(5))).toMatchObject({ state: "failed" });
     expect(by.get(no(6))).toMatchObject({ state: "part" });
     expect(by.get(no(8))).toMatchObject({ state: "check" });
-    expect(by.get(no(8))?.text).toContain("the lorry run was not changed (lorry is full)");
+    expect(by.get(no(8))?.text).toContain("the lorry run may not be right (lorry is full)");
     expect(by.get(no(7))).toMatchObject({ state: "done" });
     expect(e.finished).toEqual(["mcpx_1 done 80 of 85 orders changed in full"]);
   });
@@ -164,7 +165,7 @@ describe("propose_reschedule: one card for a scheduler's whole sitting (owner 20
     e.tick(6 * 60_000);
     const out = await e.approve();
     expect(e.writes).toEqual([]);
-    expect(out.text).toContain("Check this order in the ERP. Message status: not changed. No answer came back for the delivery date");
+    expect(out.text).toContain("Check this order in the ERP. Message status: not changed. It is not known whether the delivery date went through");
     expect(sittingOrders(e.pending[0].payload, [...e.saved.values()])[0].state).toBe("check");
   });
 
@@ -235,7 +236,94 @@ describe("propose_reschedule: one card for a scheduler's whole sitting (owner 20
     const e = erp(2);
     const out = await proposeRouteChange(e.deps, { method: "PATCH", path: `/api/scm/delivery-planning/so/${no(2)}/schedule`, body: { scheduleDate: "2027-01-09" }, company: "HOUZS", beforePath: null, title: null });
     expect(out.text).toContain("scheduleDate: 2026-12-28 -> 2027-01-09");
-    expect(routeOutcomeText(200, { ok: true, tripWiring: { failed: true, reason: "lorry is full" } }).text).toMatch(/^Done, but the lorry run was not changed \(lorry is full\)/);
+    expect(routeOutcomeText(200, { ok: true, tripWiring: { failed: true, reason: "lorry is full" } }).text).toMatch(/^Done, but the lorry run may not be right \(lorry is full\)/);
     expect(routeOutcomeText(200, { ok: true, trip: null }).text).toMatch(/^Done: /);
+  });
+
+  it("a cut-off date write is sent again on Retry even when the date is there, so the lorry run still moves", async () => {
+    const e = erp(1);
+    await e.propose(sitting(1));
+    e.orders.get(no(1))!.amended_delivery_date = "2027-01-09";
+    e.saved.set(1, { row: 1, record: "x", ok: false, status: 0, text: "", state: "uncertain", at: new Date(T0 - 3_600_000).toISOString() });
+    await e.approve();
+    let fresh = "";
+    const results = [...e.saved.values()].map((r) => ({ id: "mcpx_1", row_no: r.row, record: r.record, started_at: r.at, done_at: r.state === "ran" ? r.at : null, ok: r.ok, status: r.status, result: r.text, made: null }));
+    const db = {
+      prepare: (sql: string) => ({
+        bind: (...a: unknown[]) => ({
+          first: async () => (/FROM mcp_tokens/.test(sql) ? { id: "t" } : sql.startsWith("SELECT user_id") ? { ...stored(e, "done"), user_id: 7, token_id: "t", retried_as: null } : { id: "x" }),
+          all: async () => ({ results: /mcp_bulk_row_results/.test(sql) ? results : [] }),
+          run: async () => {
+            if (/INSERT INTO mcp_pending_actions/.test(sql)) fresh = String(a[4]);
+          },
+        }),
+      }),
+    } as unknown as Parameters<typeof retryChange>[0];
+    expect((await retryChange(db, e.deps, "mcpx_1")).ok).toBe(true);
+    expect((JSON.parse(fresh) as { rows: Obj[] }).rows.map((r) => String(r.path).split("/").at(-1))).toEqual(["schedule", "fields"]);
+  });
+
+  it("an order cancelled or moved by someone else between its date and its status is left alone", async () => {
+    for (const change of [{ status: "CANCELLED" }, { amended_delivery_date: "2027-02-02" }]) {
+      const e = erp(1);
+      await e.propose(sitting(1));
+      e.setSlice(0);
+      await e.approve();
+      Object.assign(e.orders.get(no(1))!, change);
+      e.setSlice(60_000);
+      const out = await e.approve();
+      expect(e.writes).toHaveLength(1);
+      expect(out.text).toContain("Someone changed this order after the card was made");
+      expect(out.text).not.toMatch(/scheduleDate|version/);
+    }
+  });
+
+  it("an ERP error on the date write is not called unchanged, because the date may be saved", async () => {
+    const e = erp(1);
+    await e.propose(sitting(1));
+    e.refuse.set(`${no(1)} schedule`, { status: 500, body: { error: "x" } });
+    const out = await e.approve();
+    expect(out.text).toContain("Delivery date: not known");
+    expect(out.text).not.toContain("Delivery date: not changed");
+    expect(sittingOrders(e.pending[0].payload, [...e.saved.values()])[0].state).toBe("check");
+  });
+
+  it("the date of a delivered order is refused, its message status alone is not", async () => {
+    const e = erp(1);
+    e.orders.get(no(1))!.status = "DELIVERED";
+    expect((await e.propose(sitting(1))).text).toContain("already delivered");
+    expect((await e.propose({ orders: [{ number: no(1), message_status: "Done Delivered" }] })).isError).toBe(false);
+  });
+
+  it("again sends a date the order already has; an order's own date beats the shared one", async () => {
+    const e = erp(2);
+    e.orders.get(no(1))!.amended_delivery_date = "2027-01-09";
+    expect((await e.propose({ orders: [{ number: no(1), date: "2027-01-09" }] })).text).toContain("again: true");
+    expect((await e.propose({ date: "2027-01-09", orders: [{ number: no(1), again: true }, { number: no(2), date: "2027-01-10" }] })).isError).toBe(false);
+    expect(sittingOrders(e.pending[0].payload, []).map((o) => o.date?.after)).toEqual(["2027-01-09", "2027-01-10"]);
+  });
+
+  it("another tab finished the date just before this one ended: the card stays open until the status ran", async () => {
+    const e = erp(1);
+    await e.propose(sitting(1));
+    e.saved.set(1, { row: 1, record: "x", ok: false, status: 0, text: "", state: "uncertain", at: new Date(T0).toISOString() });
+    const rows = e.deps.bulk!.rows;
+    let n = 0;
+    e.deps.bulk!.rows = async (id) => {
+      n += 1;
+      if (n === 3) e.saved.set(1, { row: 1, record: "x", ok: true, status: 200, text: "Done: x", state: "ran", at: new Date(T0).toISOString() });
+      return rows(id);
+    };
+    expect((await e.approve()).more).toBe(true);
+    expect(e.finished).toEqual([]);
+  });
+
+  it("the tool is listed, sits under the delivery switch and is dispatched", async () => {
+    expect(MCP_TOOLS.map((t) => t.name)).toContain("propose_reschedule");
+    expect(routeToolVisible("propose_reschedule", true, { delivery: { on: true, high: true } })).toBe(true);
+    expect(routeToolVisible("propose_reschedule", true, { products: { on: true, high: true } })).toBe(false);
+    const e = erp(1);
+    expect((await runRouteTool(e.deps, "propose_reschedule", sitting(1), "HOUZS")).isError).toBe(false);
+    expect(e.pending).toHaveLength(1);
   });
 });
