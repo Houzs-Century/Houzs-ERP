@@ -7,7 +7,8 @@ administers sync connections (Settings) and read by Finance/Revenue ops
 checking delivery status. The same switch and key also push the product
 catalogue, **items only** — see [Catalogue push](#catalogue-push-items-only) —
 the PMS's Sales Attending — see [Sales Attending push](#sales-attending-push) —
-and the commission paid on each order — see [Commission push](#commission-push).
+the commission paid on each order — see [Commission push](#commission-push) —
+and [2990's retail prices](#retail-price-push-2990-only).
 
 ## Statuses and flow
 
@@ -209,9 +210,8 @@ apply.
 
 `delivered_digest` must only describe what the portal holds, so it is cleared
 whenever the portal MAY now hold something else; a cleared record re-sends
-whatever the digest. Permissions: `POST /catalogue/send` (send now, even when
-unchanged) needs the manage keys; `GET /status` → `catalogue` shows each
-company's row.
+whatever the digest. `POST /catalogue/send` (send now, even when unchanged) needs
+the manage keys; `GET /status` → `catalogue` shows each company's row.
 
 ## Sales Attending push
 
@@ -249,8 +249,14 @@ is `vp.url` with its trailing `/sales-orders` replaced by `/sales-attending`
   body WITHOUT `snapshotAt`), `scm.venture_portal_attendance_state`, the same
   decision, verdict and table above (one post, so "an earlier post was
   accepted" never happens). There is no send-now button: a list the portal
-  refused waits for the next change. `GET /status` → `attendance` shows each
-  company's row.
+  refused waits for the next change. `GET /status` → `attendance`.
+
+## Retail price push (2990 only)
+
+`scm.vp_build_retail` → `/retail-prices`, on the `*/5` cron when its digest moved
+(`scm.venture_portal_retail_state`; `GET /status` → `retail`). Selling columns only,
+each named one by one: never a cost, never another company (NULL). Sofa sets come
+from `scm.pos_sofa_combos`. Sender: `venture-portal-retail.ts`; `vpRetailPrices.pg.test.ts`.
 
 ## Commission push
 
@@ -290,7 +296,7 @@ scope, `vp.url` and `vp.secret`; the receiver is `vp.url` with its trailing
   the change marks and the statement triggers that write them.
 - `backend/src/db/migrations-pg/*_scm_vp_order_fair.sql` — the `fair` key,
   the capture trigger's event columns and `trg_vp_outbox_project`; executed
-  by `backend/tests-pg/vpOrderFair.pg.test.ts`.
+  by `vpOrderFair.pg.test.ts`.
 - `backend/src/db/migrations-pg/*_scm_so_vp_brand.sql` — `vp_brand`, the
   `vpBrand` key and the capture column; executed by
   `backend/tests-pg/vpOrderBrand.pg.test.ts`. The question:
@@ -308,14 +314,11 @@ scope, `vp.url` and `vp.secret`; the receiver is `vp.url` with its trailing
 - `backend/src/db/migrations-pg/*_scm_vp_sales_attending.sql` and
   `backend/src/scm/lib/venture-portal-attendance.ts` — the Sales Attending
   builder, digest, state, marks and sender (it reuses the catalogue's URL,
-  decision and verdict); the SQL is executed by
-  `backend/tests-pg/vpSalesAttending.pg.test.ts`.
+  decision and verdict); executed by `vpSalesAttending.pg.test.ts`.
 - `backend/src/db/migrations-pg/*_scm_vp_commission.sql` and
   `backend/src/scm/lib/venture-portal-commission.ts` — the commission builder,
-  digest, state, marks and sender; the SQL is executed by
-  `backend/tests-pg/vpCommission.pg.test.ts`.
-- `backend/src/scm/lib/venture-portal-outbox.ts` — sender, response
-  taxonomy, reconcile, secret minting.
+  digest, state, marks and sender; executed by `vpCommission.pg.test.ts`.
+- `backend/src/scm/lib/venture-portal-outbox.ts` — sender, taxonomy, reconcile, secret.
 - `backend/src/scm/lib/venture-portal-kick.ts` — the request-triggered drain
   middleware; the catalogue, Sales Attending and commission steps ride the same task.
 - `backend/src/scm/lib/venture-portal-feed-flag.ts` — switch + company
