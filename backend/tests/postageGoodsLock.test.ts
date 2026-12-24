@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { fakeSb } from '../src/scm/lib/fake-postgrest';
+import { LOAN_WAREHOUSE_TYPE } from '../src/scm/lib/loan-warehouse';
 import { postageLockRefusal, postageLockRefusals, savedDoLockRefusal, shippedDoLockRefusal, soLineEditLockRefusal } from '../src/scm/lib/postage-goods-lock';
 
 type Row = Record<string, unknown>;
@@ -129,11 +130,29 @@ describe('goods of a postage DO that waits for the courier', () => {
       ['another item takes every unit', {}, at('W1', 1, 'BOLSTER'), at('W1', 1), 409],
       ['one unit more', {}, at('W1', 1), at('W1', 2), 409],
       ['one unit less', {}, at('W1', 2), at('W1', 1), null],
+      ['writing the warehouse it already leaves from', {}, at(null, 1), at('W1', 1), null],
+      ['clearing the warehouse it already leaves from', {}, at('W1', 1), at(null, 1), null],
+      ['writing that warehouse and one unit more', {}, at(null, 1), at('W1', 2), 409],
       ['no change', {}, at('W1', 1), at('W1', 1), null],
       ['a draft moves nothing', { status: 'DRAFT' }, at('W2', 1), at('W1', 5), null],
     ])('an SO line edit: %s', async (_name, change, before, after, status) => {
       Object.assign(tables.delivery_orders![1]!, { status: 'LOADED', ...change });
-      expect((await soLineEditLockRefusal(sb(), 1, 'LORRY-1', before, after))?.status ?? null).toBe(status);
+      expect((await soLineEditLockRefusal(sb(), 1, 'LORRY-1', 'B', before, after))?.status ?? null).toBe(status);
+    });
+
+    test.each<[string, number, number | null]>([
+      ['every unit is on loan to the customer: nothing leaves the new warehouse', 2, null],
+      ['one of the two is on loan: the other one leaves the new warehouse', 1, 409],
+    ])('an SO line edit to another warehouse: %s', async (_name, lent, status) => {
+      Object.assign(tables.delivery_orders![1]!, { status: 'LOADED' });
+      Object.assign(tables.mfg_sales_order_items!.find((l) => l.id === 'B')!, { qty: 2, warehouse_id: 'W2' });
+      tables.warehouses = [{ id: 'LOAN', company_id: 1, code: 'LOAN', type: LOAN_WAREHOUSE_TYPE }];
+      tables.consignment_delivery_orders = [{ id: 'CN', status: 'DELIVERED', company_id: 1 }];
+      tables.consignment_delivery_order_items = [{ id: 'CNL', so_item_id: 'B', item_code: 'PILLOW', qty: lent, consignment_delivery_order_id: 'CN' }];
+      tables.inventory_movements = [{ id: 'M', source_doc_id: 'CN', warehouse_id: 'LOAN', movement_type: 'IN', item_code: 'PILLOW', qty: lent }];
+      tables.consignment_delivery_return_items = [];
+      tables.consignment_delivery_returns = [];
+      expect((await soLineEditLockRefusal(sb(), 1, 'LORRY-1', 'B', at('W2', 2), at('W1', 2)))?.status ?? null).toBe(status);
     });
   });
 });

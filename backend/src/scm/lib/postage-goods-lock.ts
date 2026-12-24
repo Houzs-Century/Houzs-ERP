@@ -164,21 +164,33 @@ type LineState = { itemCode: string; itemGroup: string | null; warehouseId: stri
 
 /**
  * The lock for an SO line edited after its DO: the DO's line follows, so a shipped DO
- * takes the extra units, or every unit when the item or the warehouse is another one.
- * The SO line grows with the DO, so nothing is taken from what is left on the SO.
+ * takes from a warehouse what the edit adds there. Units on loan to the customer leave
+ * from ON LOAN whatever warehouse the line names, and a line without a warehouse already
+ * leaves from the DO's, so neither is taken from a shelf again. The SO line grows with
+ * the DO, so nothing is taken from what is left on the SO.
  */
-export async function soLineEditLockRefusal(sb: Sb, companyId: number, doId: string, before: LineState, after: LineState): Promise<PostageLockRefusal | null> {
-  const sameGoods = before.itemCode === after.itemCode && before.warehouseId === after.warehouseId;
-  const qty = sameGoods ? after.qty - before.qty : after.qty;
-  if (qty <= 0) return null;
+export async function soLineEditLockRefusal(sb: Sb, companyId: number, doId: string, soItemId: string, before: LineState, after: LineState): Promise<PostageLockRefusal | null> {
+  if (before.itemCode === after.itemCode && before.warehouseId === after.warehouseId && after.qty <= before.qty) return null;
   const { data, error } = await readHead(sb, companyId, doId);
   if (error) return DO_NOT_READ;
   const d = data as DoHead | null;
   if (!d || !movesStock(d)) return null;
-  return postageLockRefusal(sb, companyId, {
-    doId, warehouseId: after.warehouseId ?? d.warehouse_id,
-    lines: [{ lineRef: 'edit', soItemId: null, itemCode: after.itemCode, itemGroup: after.itemGroup, qty }],
+  const taking: Taking = { doId, warehouseId: d.warehouse_id, lines: [{ lineRef: 'edit', soItemId: null, itemCode: after.itemCode, itemGroup: after.itemGroup, qty: after.qty }] };
+  const [refusal] = await refusals(sb, companyId, [taking], async () => {
+    const sameItem = before.itemCode === after.itemCode;
+    const stock = await resolveDoLineStock(sb, [
+      { id: 'line', so_item_id: sameItem ? soItemId : null, qty: Math.max(before.qty, after.qty) },
+      { id: 'home', so_item_id: null, qty: 1 },
+    ], d.warehouse_id, companyId, doId);
+    if (!stock.ok) throw new Error(stock.reason);
+    const home = stock.primary.get('home') ?? null;
+    const lent = sum((stock.legs.get('line') ?? []).filter((leg) => leg.fromLoan));
+    const warehouseId = after.warehouseId ?? home;
+    const alreadyOut = sameItem && (before.warehouseId ?? home) === warehouseId ? Math.max(0, before.qty - lent) : 0;
+    const qty = Math.max(0, after.qty - lent) - alreadyOut;
+    return qty > 0 ? [{ itemCode: after.itemCode, warehouseId, qty }] : [];
   });
+  return refusal ?? null;
 }
 
 /** `postageLockRefusal` for a DO that is saved: a DO of migrated goods moves no stock and takes nothing. */

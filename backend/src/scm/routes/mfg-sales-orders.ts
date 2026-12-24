@@ -5924,7 +5924,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   const qty = it.qty !== undefined ? Number(it.qty) : prev.qty;
   if (afterDoProduct) {
     const codeAfter = it.itemCode !== undefined ? String(it.itemCode) : prev.item_code;
-    const held = await soLineEditLockRefusal(sb, afterDoProduct.companyId, afterDoProduct.target.id,
+    const held = await soLineEditLockRefusal(sb, afterDoProduct.companyId, afterDoProduct.target.id, itemId,
       { itemCode: prev.item_code, itemGroup: prev.item_group, warehouseId: prev.warehouse_id ?? null, qty: Number(afterDoProduct.doLine.qty) },
       { itemCode: codeAfter, itemGroup: it.itemGroup !== undefined ? (it.itemGroup as string | null) : prev.item_group, warehouseId: it.warehouseId !== undefined ? (it.warehouseId as string | null) : (prev.warehouse_id ?? null), qty });
     if (held) return c.json(held.body, held.status);
