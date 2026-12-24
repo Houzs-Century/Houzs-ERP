@@ -53,7 +53,7 @@
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { DINING_BOUND_COMPANY_ID, HARD_BOUND_COMPANY_ID, HARD_BOUND_GROUPS, variantTrackedCompany } from './binding-mode';
 import { takeBoundFromSofaStock, withholdPooledHolds } from './c2-order-bound';
-import { canonicalVariantKey, computeVariantKey, isServiceLine, DELIVERY_DATE_JUMP_DAYS, type VariantAttrs } from '../shared';
+import { canonicalVariantKey, computeVariantKey, isServiceLine, VARIANT_SPEC_SELECT, variantSpecOf, DELIVERY_DATE_JUMP_DAYS, type VariantAttrs } from '../shared';
 import { summariseReadiness } from './so-readiness';
 import { loadSofaBatchStock, findCoveringBatch, claimSofaBatch, type SofaBatchStock } from './sofa-set-coverage';
 import { bindHouzsSofaSets, type SofaSetBind } from './houzs-sofa-set-binding';
@@ -386,19 +386,19 @@ async function runSoStockAllocation(
       .eq('cancelled', false)
       .order('id')
       .range(from, to));
-    const LINE_COLS = 'id, doc_no, item_code, item_group, variants, qty, warehouse_id, stock_status, stock_qty_ready, c2_order_bound';
+    const LINE_COLS = `id, doc_no, item_code, item_group, qty, warehouse_id, stock_status, stock_qty_ready, c2_order_bound, ${VARIANT_SPEC_SELECT}`;
     const missingBatchCol = (m: string | undefined) => /allocated_batch_no|column .* does not exist/i.test(m ?? '');
     let { data: lineRows, error: lineError } = await readLines(`${LINE_COLS}, allocated_batch_no`);
     if (lineError && missingBatchCol(lineError.message)) {
       ({ data: lineRows, error: lineError } = await readLines(LINE_COLS));
     }
     if (lineError) throw new Error(`allocation line load failed: ${lineError.message}`);
-    const lines = (lineRows ?? []) as Array<{
+    const lines = ((lineRows ?? []) as unknown as Array<{
       id: string; doc_no: string; item_code: string; item_group: string | null;
-      variants: VariantAttrs | null; qty: number; warehouse_id: string | null;
+      qty: number; warehouse_id: string | null;
       stock_status: string; stock_qty_ready: number | null;
       allocated_batch_no?: string | null; c2_order_bound: boolean | null;
-    }>;
+    }>).map((r) => ({ ...r, variants: variantSpecOf(r) }));
     if (lines.length === 0) return { ok: true, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0 };
 
     const { data: catRows, error: categoryError } = await paginateAll<{ code: string; category: string | null }>((from, to) =>

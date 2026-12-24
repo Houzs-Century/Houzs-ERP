@@ -26,6 +26,7 @@ import { recomputeSoStockAllocation } from './so-stock-allocation';
 import { computeMrp } from '../routes/mrp';
 import { NO_BUFFERS } from './lead-time';
 import { computeVariantKey } from '../shared';
+import { withArrowAliases } from './fake-postgrest';
 
 type Row = Record<string, any>;
 
@@ -160,15 +161,16 @@ function fakeSb(tables: Record<string, Row[]>) {
   const from = (table: string) => {
     const filters: Array<(r: Row) => boolean> = [];
     let pendingUpdate: Row | null = null;
+    let cols = '';
     const src = () => (tables[table] ??= []);
     const rows = () => src().filter((r) => filters.every((f) => f(r)));
     const settle = () => {
       if (pendingUpdate) { const hit = rows(); for (const r of hit) Object.assign(r, pendingUpdate); return { data: hit, error: null }; }
-      return { data: rows(), error: null };
+      return { data: rows().map((r) => withArrowAliases(r, cols)), error: null };
     };
     const inList = (c: string, vs: unknown[]) => { const set = new Set(vs.map(String)); filters.push((r) => set.has(String(at(r, c)))); };
     const builder: any = {
-      select: () => builder,
+      select: (c?: string) => { cols = c ?? ''; return builder; },
       insert: () => builder,
       upsert: () => builder,
       update: (p: Row) => { pendingUpdate = p; return builder; },

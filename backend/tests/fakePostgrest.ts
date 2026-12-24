@@ -25,6 +25,8 @@
 
 import { parsePgrestInList } from '../src/scm/lib/pgrest-in-list';
 
+import { withArrowAliases } from '../src/scm/lib/fake-postgrest';
+
 export type Row = Record<string, unknown>;
 
 /** child table -> { column on the child, parent table, column on the parent }.
@@ -174,7 +176,10 @@ export function makeFakePostgrest(
       let out: Row[] = rows.map((r) => {
         const projected: Row = {};
         if (plain.includes('*') || cols === '*') Object.assign(projected, r);
-        else for (const c of plain) projected[c] = r[c];
+        else {
+          const src = withArrowAliases(r, cols);
+          for (const c of plain) { const name = c.split(':')[0]!; projected[name] = src[name]; }
+        }
         return { __src: r, ...projected } as Row;
       });
 

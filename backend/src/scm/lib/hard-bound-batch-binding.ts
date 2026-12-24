@@ -57,7 +57,7 @@
 // ----------------------------------------------------------------------------
 
 import { HARD_BOUND_COMPANY_ID } from './binding-mode';
-import { canonicalVariantKey, computeVariantKey, type VariantAttrs } from '../shared';
+import { canonicalVariantKey, computeVariantKey, VARIANT_SPEC_SELECT, variantSpecOf, type VariantAttrs } from '../shared';
 import { SO_LINK_DEAD_STATUSES } from './release-so-po-allocations';
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { chunkIn, paginateAll } from './paginate-all';
@@ -157,12 +157,12 @@ export async function loadSupplyHolders(
   const ids = [...new Set(soItemIds.filter(Boolean).map(String))];
   if (ids.length === 0) return new Map();
   const { data, error } = await chunkIn<LinkedLine>(ids, (batch, from, to) => sb
-    .from('mfg_sales_order_items').select('id, cancelled, qty, item_group, variants, so:mfg_sales_orders!inner(status), dos:delivery_order_items(qty, do:delivery_orders(status))')
+    .from('mfg_sales_order_items').select(`id, cancelled, qty, item_group, ${VARIANT_SPEC_SELECT}, so:mfg_sales_orders!inner(status), dos:delivery_order_items(qty, do:delivery_orders(status))`)
     .eq('company_id', companyId)
     .in('id', batch).order('id').range(from, to));
   if (error) throw new Error(`supply holder load failed: ${error.message}`);
   return new Map(data.map((l) => [String(l.id), {
-    dead: isDead(l), ordered: Math.max(0, Number(l.qty ?? 0)), stillOwed: stillOwedOf(l), variantKey: computeVariantKey(l.item_group ?? null, (l.variants ?? null) as VariantAttrs | null),
+    dead: isDead(l), ordered: Math.max(0, Number(l.qty ?? 0)), stillOwed: stillOwedOf(l), variantKey: computeVariantKey(l.item_group ?? null, variantSpecOf(l)),
   }]));
 }
 

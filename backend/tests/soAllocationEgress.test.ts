@@ -112,4 +112,15 @@ describe('the allocation sweep a Sales Order line edit triggers', () => {
     const specBytes = live.reduce((n, l) => n + JSON.stringify(l.variants).length, 0);
     expect(db.readBytes.get('mfg_sales_order_items')).toBeLessThan(specBytes * 2);
   });
+
+  it('reads none of the free text stored beside the specification', async () => {
+    const bytes = async (remark: string) => {
+      const rows = fixture(1);
+      for (const l of rows.mfg_sales_order_items!) l.variants = { ...(l.variants as object), remarkToFactory: remark };
+      const db = makeFakePostgrest(rows, RELATIONSHIPS);
+      await recomputeSoStockAllocation(db as never);
+      return db.readBytes.get('mfg_sales_order_items');
+    };
+    expect(await bytes('x'.repeat(3000))).toBe(await bytes(''));
+  });
 });
