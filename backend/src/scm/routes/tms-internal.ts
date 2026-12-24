@@ -9,7 +9,8 @@ import { stockTxOver } from '../lib/stock-post-tx';
 import { createPostageDrafts, type PostageDraftDeps, type PostageDraftRules } from '../lib/tms-postage-drafts';
 import { isUuid, parsePostageDrafts, type PostageParcel } from '../lib/tms-postage-drafts-parse';
 import { repeatedPostageDrafts } from '../lib/tms-postage-repeat';
-import { checkDoStockAvailability, loadSoHeaderForConversion, resolveShipCommitments } from './delivery-orders-mfg';
+import { checkDoStockAvailability, finishDoShips, loadSoHeaderForConversion, resolveShipCommitments, shipDoInTx } from './delivery-orders-mfg';
+import { confirmPostageDos, parseConfirmPostage } from '../lib/tms-postage-confirm';
 import { parseDoIds, readPostageDoLines } from '../lib/tms-postage-do-lines';
 import { readCompanyWarehouses } from '../lib/tms-warehouses';
 import { readSoPostageDos } from '../lib/tms-so-postage-dos';
@@ -54,7 +55,7 @@ export const requireTmsServiceToken: MiddlewareHandler<TmsInternalEnv> = async (
   await next();
 };
 
-/** The router the eight endpoint tasks (erp-ep1 to erp-ep8) add their routes to. */
+/** The router the nine endpoint tasks (erp-ep1 to erp-ep9) add their routes to. */
 export const tmsInternal = new Hono<TmsInternalEnv>();
 tmsInternal.use('*', requireTmsServiceToken);
 
@@ -134,4 +135,20 @@ tmsInternal.post('/delivery-orders/postage-drafts', createKey, alreadyMade, idem
   if (!result.ok) return c.json(result.body, result.status);
   clearIdempotencyNoWrite(c);
   return c.json({ parcels: result.parcels }, 201);
+});
+
+tmsInternal.post('/delivery-orders/postage-confirmed', async (c) => {
+  const parsed = parseConfirmPostage(jsonOf(await c.req.text()));
+  if (!parsed.ok) return tmsError(c, 400, 'invalid_body', parsed.message);
+  const url = resolveDatabaseUrl(c.env);
+  if (!url) return tmsError(c, 503, 'database_unavailable', 'The database is not available. Nothing was confirmed');
+  const deliveryOrders = await confirmPostageDos({
+    sb: getSupabaseService(c.env),
+    runTx: stockTxOver(getSql(url)),
+    companyId: c.get('companyId'),
+    actor: c.get('actor'),
+    rules: { shipInTx: shipDoInTx, finishShips: finishDoShips },
+  }, parsed.ids);
+  if (!deliveryOrders) return tmsError(c, 503, 'not_confirmed', 'Nothing was confirmed. Please try again');
+  return c.json({ deliveryOrders });
 });

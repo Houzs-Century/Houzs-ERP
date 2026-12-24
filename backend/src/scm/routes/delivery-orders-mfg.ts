@@ -890,26 +890,35 @@ async function deductInventoryCore(sb: Parameters<typeof writeMovements>[0], del
   return { errors: movementErrors, tail: { deliveryOrderId, companyId: (doHeader as { company_id?: number | null } | null)?.company_id ?? null, wroteOut: movements.length > 0 } };
 }
 
-async function runDoShipTail(sb: Parameters<typeof writeMovements>[0], tail: DoShipTail): Promise<void> {
-  if (!tail) return;
-  if (tail.wroteOut) {
-    await restampDoActualCost(sb, tail.deliveryOrderId);
+const runDoShipTail = (sb: Parameters<typeof writeMovements>[0], tail: DoShipTail): Promise<void> => finishDoShips(sb, [tail]);
+
+/** The after-commit work of one or more ships: cost and shipped-from per DO, the SO stock allocation once for all of them. */
+export async function finishDoShips(sb: Parameters<typeof writeMovements>[0], tails: readonly DoShipTail[]): Promise<void> {
+  const shipped = tails.filter((t) => t !== null);
+  const moved = shipped.filter((t) => t.wroteOut);
+  for (const t of moved) await restampDoActualCost(sb, t.deliveryOrderId);
+  if (moved.length > 0) {
     try {
       const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
       await recomputeAllocationAfterSave(sb, 'post-do-ship');
     } catch (e) { /* eslint-disable-next-line no-console */ console.error('[so-allocation] post-do-ship failed:', e); }
   }
-  await queueDoShippedFromStamp(sb, tail.deliveryOrderId, tail.companyId);
+  for (const t of shipped) await queueDoShippedFromStamp(sb, t.deliveryOrderId, t.companyId);
 }
 
-export async function shipDoAtomically(tx: StockTx, sb: Parameters<typeof writeMovements>[0], deliveryOrderId: string, performedBy: string, flip: DoShipFlip | null) {
-  const out = await tx(async (t) => {
+/** A DO's first ship in one transaction. The caller runs `finishDoShips` on the tail once it has committed. */
+export function shipDoInTx(tx: StockTx, deliveryOrderId: string, performedBy: string, flip: DoShipFlip | null) {
+  return tx(async (t) => {
     const flipped = flip ? await flip(t) : { ok: true as const, data: null };
     if (!flipped.ok) return flipped;
     const core = await deductInventoryCore(t, deliveryOrderId, performedBy);
     if (core.errors.length > 0) return doShipCoreFailure(core.errors);
     return { ok: true as const, data: flipped.data, tail: core.tail };
   });
+}
+
+export async function shipDoAtomically(tx: StockTx, sb: Parameters<typeof writeMovements>[0], deliveryOrderId: string, performedBy: string, flip: DoShipFlip | null) {
+  const out = await shipDoInTx(tx, deliveryOrderId, performedBy, flip);
   if (out.ok) await runDoShipTail(sb, out.tail);
   return out;
 }

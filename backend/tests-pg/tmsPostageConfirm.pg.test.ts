@@ -1,0 +1,138 @@
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import postgres, { type Sql } from 'postgres';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+// @ts-expect-error plain .mjs helper without types
+import { splitSqlStatements } from '../scripts/lib/split-sql.mjs';
+import { stockTxOver } from '../src/scm/lib/stock-post-tx';
+import { confirmPostageDos, type ConfirmPostageDeps } from '../src/scm/lib/tms-postage-confirm';
+import { shipDoInTx } from '../src/scm/routes/delivery-orders-mfg';
+import { autocommitClient } from './lib/autocommit-client';
+
+/** Contract endpoint 9 on real Postgres: the over-delivery guard of the migrations, and two calls at the same moment. */
+const url = process.env.TEST_DATABASE_URL ?? '';
+const describePg = url ? describe : describe.skip;
+const DB = 'tms_postage_confirm';
+const migrations = fileURLToPath(new URL('../src/db/migrations-pg/', import.meta.url));
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const WH = id(901);
+
+let admin: Sql;
+let sql: Sql;
+
+const deps = (): ConfirmPostageDeps => ({
+  sb: autocommitClient(sql) as unknown as ConfirmPostageDeps['sb'], runTx: stockTxOver(sql), companyId: 1, actor: 'TMS (user-7)',
+  rules: { shipInTx: shipDoInTx, finishShips: async () => {} },
+});
+const statuses = async () => (await sql`SELECT status FROM scm.delivery_orders ORDER BY id`).map((r) => r.status);
+const units = async () => Number((await sql`SELECT sum(qty) AS n FROM scm.inventory_balances WHERE item_code = 'PILLOW'`)[0]!.n);
+const outs = async () => Number((await sql`SELECT count(*) AS n FROM scm.inventory_movements WHERE movement_type = 'OUT'`)[0]!.n);
+
+async function addDo(n: number, soItem: number, qty: number) {
+  await sql`INSERT INTO scm.delivery_orders (id, do_number, company_id, status, delivery_type, warehouse_id, courier_tracking_no) VALUES (${id(n)}, ${`DO-${n}`}, 1, 'DRAFT', 'POSTAGE', ${WH}, ${`MY${n}`})`;
+  await sql`INSERT INTO scm.delivery_order_items (id, delivery_order_id, company_id, so_item_id, item_code, item_group, description, qty) VALUES (${id(1000 + n)}, ${id(n)}, 1, ${id(soItem)}, 'PILLOW', 'accessory', 'Pillow', ${qty})`;
+}
+async function stock(qty: number) {
+  await sql`INSERT INTO scm.inventory_movements (company_id, movement_type, warehouse_id, item_code, variant_key, qty) VALUES (1, 'IN', ${WH}, 'PILLOW', '', ${qty})`;
+  await sql`INSERT INTO scm.inventory_lots (company_id, warehouse_id, item_code, variant_key, qty_remaining) VALUES (1, ${WH}, 'PILLOW', '', ${qty})`;
+}
+
+describePg('confirmPostageDos on Postgres', () => {
+  beforeAll(async () => {
+    const host = new URL(url).hostname;
+    if (host !== '127.0.0.1' && host !== 'localhost') throw new Error('refusing a non-local TEST_DATABASE_URL');
+    admin = postgres(url, { max: 1, onnotice: () => {} });
+    await admin.unsafe(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`);
+    await admin.unsafe(`CREATE DATABASE ${DB}`);
+    const own = new URL(url);
+    own.pathname = `/${DB}`;
+    sql = postgres(own.toString(), {
+      max: 4, prepare: false, fetch_types: false, onnotice: () => {},
+      types: { bigint: { to: 20, from: [20], parse: (x: string) => Number(x), serialize: (x: number | string) => String(x) } },
+    });
+    await sql.unsafe(`
+      CREATE SCHEMA scm;
+      CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, status text);
+      CREATE TABLE scm.mfg_sales_order_items (id uuid PRIMARY KEY, company_id bigint, doc_no text, item_code text, item_group text, qty integer NOT NULL, cancelled boolean DEFAULT false, warehouse_id uuid, allocated_batch_no text);
+      CREATE TABLE scm.delivery_orders (id uuid PRIMARY KEY, do_number text, company_id bigint, status text NOT NULL, delivery_type text, so_doc_no text, warehouse_id uuid, courier_tracking_no text,
+        is_dropship boolean DEFAULT false, migrated_no_stock boolean DEFAULT false, updated_at timestamptz);
+      CREATE TABLE scm.delivery_order_items (id uuid PRIMARY KEY, delivery_order_id uuid, company_id bigint, so_item_id uuid, item_code text, item_group text, description text, qty integer, variants jsonb, rack_id uuid, committed_po_batch_no text);
+      CREATE TABLE scm.delivery_returns (id uuid PRIMARY KEY, status text);
+      CREATE TABLE scm.delivery_return_items (id uuid PRIMARY KEY, delivery_return_id uuid, do_item_id uuid, qty_returned integer);
+      CREATE TABLE scm.consignment_delivery_order_items (id uuid PRIMARY KEY, so_item_id uuid, item_code text, qty integer, consignment_delivery_order_id uuid);
+      CREATE TABLE scm.warehouses (id uuid PRIMARY KEY, code text, company_id bigint, is_default boolean, is_loan boolean DEFAULT false);
+      CREATE TABLE scm.warehouse_racks (id uuid PRIMARY KEY, rack text, warehouse_id uuid, company_id bigint, reserved boolean, status text, updated_at timestamptz);
+      CREATE TABLE scm.warehouse_rack_items (id uuid PRIMARY KEY, rack_id uuid, item_code text, variant_key text, qty integer, stocked_in_date date, company_id bigint);
+      CREATE TABLE scm.warehouse_rack_movements (id bigserial PRIMARY KEY, company_id bigint, movement_type text, rack_id uuid, rack_label text, warehouse_id uuid, item_code text, variant_key text, product_name text, source_doc_no text, quantity integer, reason text, performed_by text);
+      CREATE TABLE scm.mfg_products (code text, category text, company_id bigint);
+      CREATE TABLE scm.purchase_order_items (id uuid PRIMARY KEY, so_item_id uuid, item_code text, purchase_order_id uuid, received_qty integer);
+      CREATE TABLE scm.purchase_orders (id uuid PRIMARY KEY, po_number text, status text);
+      CREATE TABLE scm.inventory_lots (id bigserial PRIMARY KEY, company_id bigint, warehouse_id uuid, item_code text, variant_key text, batch_no text, qty_remaining integer);
+      CREATE TABLE scm.inventory_movements (id bigserial PRIMARY KEY, company_id bigint, movement_type text NOT NULL, warehouse_id uuid, item_code text, variant_key text, product_name text, qty integer,
+        unit_cost_sen bigint, batch_no text, movement_date date, source_doc_type text, source_doc_id uuid, source_doc_no text, performed_by text, notes text, correction_seq integer);
+      CREATE VIEW scm.inventory_balances AS SELECT warehouse_id, item_code, variant_key, sum(CASE WHEN movement_type = 'OUT' THEN -qty ELSE qty END) AS qty, company_id FROM scm.inventory_movements GROUP BY 1, 2, 3, 5;
+      CREATE TABLE scm.entity_audit_log (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), entity_type text, entity_id text, entity_doc_no text, company_id bigint, action text, actor_id uuid, actor_name_snapshot text,
+        field_changes jsonb, status_snapshot text, source text, note text, session_id text, ip text, user_agent text, created_at timestamptz DEFAULT now());
+      CREATE FUNCTION scm.take_lot() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.movement_type = 'OUT' THEN
+          PERFORM 1 FROM scm.inventory_lots WHERE warehouse_id = NEW.warehouse_id AND item_code = NEW.item_code AND qty_remaining > 0 FOR UPDATE;
+          UPDATE scm.inventory_lots SET qty_remaining = greatest(0, qty_remaining - NEW.qty) WHERE warehouse_id = NEW.warehouse_id AND item_code = NEW.item_code;
+          PERFORM pg_sleep(0.2);
+        END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER take_lot AFTER INSERT ON scm.inventory_movements FOR EACH ROW EXECUTE FUNCTION scm.take_lot();`).simple();
+    const guard = (await readdir(migrations)).filter((f) => f.endsWith('_scm_so_line_over_delivery_guard.sql'));
+    for (const s of splitSqlStatements(await readFile(join(migrations, guard[0]!), 'utf8')) as string[]) await sql.unsafe(s);
+  });
+
+  afterAll(async () => {
+    await sql?.end({ timeout: 5 });
+    await admin?.unsafe(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`);
+    await admin?.end({ timeout: 5 });
+  });
+
+  beforeEach(async () => {
+    await sql.unsafe('TRUNCATE scm.delivery_orders, scm.delivery_order_items, scm.mfg_sales_order_items, scm.inventory_movements, scm.inventory_lots, scm.entity_audit_log, scm.warehouses').simple();
+    await sql`INSERT INTO scm.warehouses (id, code, company_id, is_default) VALUES (${WH}, 'KL', 1, true)`;
+    await sql`INSERT INTO scm.mfg_sales_order_items (id, company_id, doc_no, item_code, item_group, qty, warehouse_id) VALUES (${id(1)}, 1, 'SO-1', 'PILLOW', 'accessory', 2, ${WH}), (${id(2)}, 1, 'SO-2', 'PILLOW', 'accessory', 2, ${WH})`;
+  });
+
+  test('Confirmed, stock out and history commit together', async () => {
+    await stock(5);
+    await addDo(10, 1, 2);
+    expect(await confirmPostageDos(deps(), [id(10)])).toEqual([{ doId: id(10), confirmed: true, refusal: null }]);
+    expect([await statuses(), await units(), await outs()]).toEqual([['LOADED'], 3, 1]);
+    expect(await sql`SELECT status_snapshot, source FROM scm.entity_audit_log`).toEqual([{ status_snapshot: 'LOADED', source: 'tms' }]);
+  });
+
+  test('the same DO twice at the same moment: both answers confirmed, stock out once', async () => {
+    await stock(5);
+    await addDo(10, 1, 2);
+    const both = await Promise.all([confirmPostageDos(deps(), [id(10)]), confirmPostageDos(deps(), [id(10)])]);
+    expect(both.map((r) => r?.[0]?.confirmed)).toEqual([true, true]);
+    expect([await units(), await outs()]).toEqual([3, 1]);
+  });
+
+  test('two DOs for the same SO goods at the same moment: one confirmed, one refused', async () => {
+    await stock(9);
+    await addDo(10, 1, 2);
+    await addDo(11, 1, 2);
+    const both = (await Promise.all([confirmPostageDos(deps(), [id(10)]), confirmPostageDos(deps(), [id(11)])])).map((r) => r![0]!);
+    expect(both.filter((a) => a.confirmed)).toHaveLength(1);
+    expect(both.find((a) => !a.confirmed)!.refusal).toEqual({ error: 'over_remaining', message: 'SO-1 has no Pillow left to deliver.' });
+    expect([(await statuses()).sort(), await units()]).toEqual([['DRAFT', 'LOADED'], 7]);
+  });
+
+  test('two SOs and stock for one, at the same moment: one confirmed, one refused, never below zero', async () => {
+    await stock(3);
+    await addDo(10, 1, 2);
+    await addDo(11, 2, 2);
+    const both = (await Promise.all([confirmPostageDos(deps(), [id(10)]), confirmPostageDos(deps(), [id(11)])])).map((r) => r![0]!);
+    expect(both.filter((a) => a.confirmed)).toHaveLength(1);
+    expect(both.find((a) => !a.confirmed)!.refusal).toMatchObject({ error: 'short_stock', message: expect.stringContaining('its warehouse has 1.') });
+    expect([(await statuses()).sort(), await units(), await outs()]).toEqual([['DRAFT', 'LOADED'], 1, 1]);
+  });
+});

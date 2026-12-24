@@ -6,6 +6,7 @@ import { recordSoAudit } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
 import { autoFinalInvoiceBestEffort } from './auto-final-invoice';
 import { loadUnlinkedDoCoverage } from './do-unlinked-coverage';
+import { sosWithPostageOnTheWay } from './so-postage-on-the-way';
 
 export type SoLineQty = { id: string; qty: number };
 export type DoLineQty = { soItemId: string | null; qty: number };
@@ -292,7 +293,10 @@ export async function syncSoDeliveredFromDo(
           .some((d) => d.status === 'SIGNED' || d.status === 'DELIVERED' || !!d.customer_delivered_date);
 
       let target: string | null = null;
-      if (fullyCovered && canAdvance) target = anyDoDelivered ? 'DELIVERED' : 'SHIPPED';
+      if (fullyCovered && canAdvance) {
+        const parcels = anyDoDelivered && soCompanyId != null ? await sosWithPostageOnTheWay(sb as unknown as Parameters<typeof sosWithPostageOnTheWay>[0], soCompanyId) : new Set<string>();
+        target = anyDoDelivered && parcels !== null && !parcels.has(docNo) ? 'DELIVERED' : 'SHIPPED';
+      }
       else if (!fullyCovered && canRelease) {
         const broken = await loadEmptyLiveDeliveries(sb, docNo);
         if (broken.length > 0) {
