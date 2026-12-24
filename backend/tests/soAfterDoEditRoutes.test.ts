@@ -20,8 +20,9 @@ class FakeQuery {
   private op: 'select' | 'update' | 'delete' | 'insert' | 'upsert' = 'select';
   private patch: Row = {};
   private inserted: Row[] = [];
+  private cols = '*';
   constructor(private rows: Row[]) {}
-  select() { return this; }
+  select(cols = '*') { this.cols = cols; return this; }
   order() { return this; }
   limit() { return this; }
   range() { return this; }
@@ -61,7 +62,12 @@ class FakeQuery {
   private result(data: unknown) {
     return { data, error: null, count: Array.isArray(data) ? data.length : null };
   }
-  maybeSingle() { const h = this.run(); return Promise.resolve(this.result(h[0] ?? null)); }
+  /** Only the columns the select named, as the server answers; an embed or '*' is taken whole. */
+  private project(row: Row | undefined): Row | null {
+    if (!row || /[*(:]/.test(this.cols)) return row ?? null;
+    return Object.fromEntries(this.cols.split(',').map((k) => k.trim()).filter((k) => k in row).map((k) => [k, row[k]]));
+  }
+  maybeSingle() { const h = this.run(); return Promise.resolve(this.result(this.project(h[0]))); }
   single() { const h = this.run(); return Promise.resolve(this.result(h[0] ?? null)); }
   then(res: (v: any) => any, rej?: (e: any) => any) {
     return Promise.resolve(this.result(this.run())).then(res, rej);

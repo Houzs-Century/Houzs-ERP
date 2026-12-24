@@ -67,7 +67,7 @@ const HEADER = {
   driver_name: null as string | null,
   vehicle: null as string | null,
   address1: '50, Jalan Elitis Suria, Valencia',
-  address2: null,
+  address2: null as string | null,
   city: 'Sungai Buloh',
   state: 'Selangor',
   postcode: '47000',
@@ -201,7 +201,7 @@ describe('Delivery Order — Theme C template', () => {
   test('prints every word of two 150-character address lines, above the items', async () => {
     const line = (tag: string) => Array.from({ length: 21 }, (_, i) => `${tag}${String(i).padStart(5, '0')}`).join(' ');
     const address1 = line('A'); const address2 = line('B');
-    const { spans } = await renderDo([itemAt(1)], { ...HEADER, address1, address2: address2 as never });
+    const { spans } = await renderDo([itemAt(1)], { ...HEADER, address1, address2 });
     const words = `${address1} ${address2}`.split(' ');
     const of = (w: string) => spans.find((s) => s.text.includes(w));
     expect(words.filter((w) => !of(w))).toEqual([]);
