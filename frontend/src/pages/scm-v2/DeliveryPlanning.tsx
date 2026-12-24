@@ -43,10 +43,12 @@ import { compareByDeliverySlot } from '../../vendor/scm/lib/delivery-date-group'
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { useNotReadyChoice } from '../../vendor/scm/components/NotReadyChoiceDialog';
+import { AddressCheckListDialog } from '../../vendor/scm/components/AddressCheckListDialog';
 import { convertSummary } from '../../vendor/scm/lib/convert-not-ready';
 import { transferToLabel } from '../../lib/convertScope';
 import {
   useConvertSosToDo,
+  type ConvertNeedsAddress,
   useCancelDpOrder,
   useScheduleDelivery,
   useAddAssrLeg,
@@ -168,6 +170,7 @@ export const DeliveryPlanning = () => {
   };
   const convertSos = useConvertSosToDo();
   const notReadyChoice = useNotReadyChoice();
+  const [addressChecks, setAddressChecks] = useState<{ created: number; rows: ConvertNeedsAddress[] } | null>(null);
 
   const updateFields = useUpdateDeliveryFields();
   const [settingStatus, setSettingStatus] = useState(false);
@@ -221,7 +224,9 @@ export const DeliveryPlanning = () => {
       const res = await convertSos.mutateAsync({ docNos: wanted, chooseNotReady: notReadyChoice.ask });
       if (res.cancelled) return;
       setSel(new Set());
-      notify(convertSummary(res));
+      if (res.needsAddress.length > 0) setAddressChecks({ created: res.converted.length, rows: res.needsAddress });
+      const onlyChecks = res.needsAddress.length > 0 && res.skipped.length + res.failed.length + res.leftNotReady.length === 0;
+      if (!onlyChecks) notify(convertSummary(res));
     } catch (e) {
       notify({ title: 'Transfer failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
     }
@@ -446,6 +451,7 @@ export const DeliveryPlanning = () => {
   return (
     <div className="space-y-4">
       {notReadyChoice.dialog}
+      {addressChecks && <AddressCheckListDialog created={addressChecks.created} rows={addressChecks.rows} onClose={() => setAddressChecks(null)} />}
       <PageHeader
         eyebrow="Delivery"
         title="Delivery Planning"

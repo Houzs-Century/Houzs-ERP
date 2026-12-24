@@ -1004,6 +1004,7 @@
    "contactLocked": true,
    "body": [
     "asDraft",
+    "confirmAddress",
     "confirmNotReady",
     "confirmShortStock",
     "dropShip",

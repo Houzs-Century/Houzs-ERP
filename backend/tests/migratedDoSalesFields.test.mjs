@@ -18,7 +18,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import { DO_CARRY, DO_SALES_CARRY } from '../scripts/lib/customer-block.mjs';
+import { DO_SALES_CARRY } from '../scripts/lib/customer-block.mjs';
+import { DO_CARRY } from '../scripts/lib/do-carry.mjs';
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const writer = src('../scripts/lib/migrated-do-writer.mjs');

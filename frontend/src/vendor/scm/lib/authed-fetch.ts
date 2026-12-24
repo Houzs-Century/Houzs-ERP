@@ -1,5 +1,6 @@
 
 import { serviceConfirm } from './dialog-service';
+import { AddressNotConfirmedError, confirmAddress, parseAddressCheck } from './address-check';
 import { describeRefusal } from './refusal-detail';
 import { crewLockedText } from './crew-lock-message';
 import { linkedPoConfirmText, parseLinkedPoRefusal } from './linked-docs-change';
@@ -365,6 +366,11 @@ export async function authedFetch<T>(path: string, init?: RequestInit): Promise<
           );
         }
         mergedBody = { ...mergedBody, confirmNotReady: true };
+      } else if (text.includes('"address_needs_check"') && mergedBody.confirmAddress !== true && mergedBody.addressCheck !== 'later') {
+        const check = parseAddressCheck(text);
+        if (!check) break;
+        if (!(await confirmAddress(check))) throw correlateError(new AddressNotConfirmedError(check), requestIdFromResponse(res));
+        mergedBody = { ...mergedBody, confirmAddress: true };
       } else if (text.includes('"so_has_po"') && mergedBody.confirmDuplicatePo !== true) {
         if (!(await confirmSoHasPo(text))) {
           throw correlateError(

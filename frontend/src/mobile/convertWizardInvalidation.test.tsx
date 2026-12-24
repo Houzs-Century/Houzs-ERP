@@ -51,7 +51,7 @@ describe("invalidateConvertShared covers the mobile wizard's own reads", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MobileConvertWizard
+        <MobileConvertWizard onOpenSo={() => undefined}
           target="do"
           initialSourceId="HC-SO-2608-001"
           onBack={() => {}}

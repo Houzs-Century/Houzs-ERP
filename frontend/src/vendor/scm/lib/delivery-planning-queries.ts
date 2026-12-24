@@ -6,10 +6,11 @@ import { authedFetch } from './authed-fetch';
 import { scheduleRowRefresh, soDocsOfDo } from './board-row-refresh';
 import { invalidateSoLists } from './sales-order-queries';
 import { serviceNotify } from './dialog-service';
+import { parseAddressCheck, type AddressCheck } from './address-check';
 import { idempotentInit, newIdempotencyKey } from '../../../lib/idempotency';
 import { soExemptionExpiryOf } from '../../../lib/so-exemption-expiry';
 import { assrSeqOf } from './delivery-job';
-import { allNotReadyDocs, convertBody, notReadyLinesOf, picksByDoc, type ConvertPickLine, type NotReadyChoice } from './convert-not-ready';
+import { allNotReadyDocs, convertBody, notReadyLinesOf, picksByDoc, type ConvertPick, type ConvertPickLine, type NotReadyChoice } from './convert-not-ready';
 import { isTargetRow, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
 export { isUndatedBalance, rowPartOf, rowRefOf, soRowTarget, sumPerOrder, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
 import { DELIVERY_STATES, type DeliveryState, type RegionCode, type RegionKey, type PlanningRowType, type AssrJobKind, type PlanningOrder, type ArrangementStage } from '../../../../../shared/src/lib/fleet-day/types';
@@ -969,8 +970,12 @@ export type ConvertSoResult = {
   skipped: Array<{ docNo: string; reason: 'already_delivered' | 'not_ready' }>;
   failed: Array<{ docNo: string; message: string }>;
   leftNotReady: ConvertPickLine[];
+  needsAddress: ConvertNeedsAddress[];
   cancelled: boolean;
 };
+
+/** An order Convert left out until staff look at its address; `picks` and `choice` create its DO once they confirm. */
+export type ConvertNeedsAddress = { docNo: string; check: AddressCheck; picks: ConvertPick[]; choice: NotReadyChoice | null };
 
 export type ConvertSosVars = {
   docNos: string[];
@@ -993,7 +998,7 @@ export function useConvertSosToDo() {
   return useMutation<ConvertSoResult, Error, ConvertSosVars>({
     mutationFn: async ({ docNos, chooseNotReady }) => {
       const wanted = [...new Set(docNos.filter(Boolean))];
-      const out: ConvertSoResult = { converted: [], skipped: [], failed: [], leftNotReady: [], cancelled: false };
+      const out: ConvertSoResult = { converted: [], skipped: [], failed: [], leftNotReady: [], needsAddress: [], cancelled: false };
       if (wanted.length === 0) return out;
 
       const qs = wanted.map((d) => encodeURIComponent(d)).join(',');
@@ -1017,26 +1022,45 @@ export function useConvertSosToDo() {
         const batch = jobs.slice(i, i + LIMIT);
         await Promise.all(batch.map(async ([docNo, docPicks]) => {
           try {
-            const body = convertBody(docPicks, choice);
+            const body = convertBody(docPicks, choice, 'later');
             const res = await authedFetch<{ id: string; doNumber: string }>(
               `/delivery-orders-mfg/from-sos`,
               idempotentInit(keyFor(docNo, body), { method: 'POST', body }),
             );
             out.converted.push({ docNo, doNumber: res.doNumber });
           } catch (e) {
+            const check = parseAddressCheck((e as { body?: string } | null)?.body);
+            if (check) { out.needsAddress.push({ docNo, check, picks: docPicks, choice }); return; }
             out.failed.push({ docNo, message: e instanceof Error ? e.message : 'Something went wrong.' });
           }
         }));
       }
       return out;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['delivery-planning'] });
-      qc.invalidateQueries({ queryKey: ['mfg-delivery-orders'] });
-      qc.invalidateQueries({ queryKey: ['mfg-delivery-orders', 'deliverable-so-lines'], refetchType: 'all' });
-      invalidateSoLists(qc);
-      qc.invalidateQueries({ queryKey: ['inventory'] });
+    onSuccess: () => refreshAfterConvert(qc),
+  });
+}
+
+function refreshAfterConvert(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ['delivery-planning'] });
+  qc.invalidateQueries({ queryKey: ['mfg-delivery-orders'] });
+  qc.invalidateQueries({ queryKey: ['mfg-delivery-orders', 'deliverable-so-lines'], refetchType: 'all' });
+  invalidateSoLists(qc);
+  qc.invalidateQueries({ queryKey: ['inventory'] });
+}
+
+/** Creates the DO of an order whose address staff confirmed (`ConvertNeedsAddress`). */
+export function useConvertConfirmedSo() {
+  const qc = useQueryClient();
+  const keys = useRef(new Map<string, string>());
+  return useMutation({
+    mutationFn: ({ docNo, check, picks, choice }: ConvertNeedsAddress) => {
+      const body = convertBody(picks, choice, check);
+      const key = keys.current.get(docNo + body) ?? newIdempotencyKey();
+      keys.current.set(docNo + body, key);
+      return authedFetch<{ id: string; doNumber: string }>('/delivery-orders-mfg/from-sos', idempotentInit(key, { method: 'POST', body }));
     },
+    onSuccess: () => refreshAfterConvert(qc),
   });
 }
 

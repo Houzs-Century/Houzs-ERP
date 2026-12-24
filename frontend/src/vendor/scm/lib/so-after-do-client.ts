@@ -2,7 +2,7 @@
 import { LOCKED_STATUSES, soDownstreamHardLocked, soItemFrozen } from './so-detail-gates';
 import {
   SO_EDIT_AFTER_DO_PERMISSION, SO_EDIT_PRICE_AFTER_DO_PERMISSION, SO_EDIT_LINES_AFTER_DO_PERMISSION,
-  afterDoHeaderRefusal, afterDoLineAllowed, type AfterDoTarget,
+  afterDoHeaderRefusal, afterDoLineAllowed, isSoAddressCol, type AfterDoTarget,
 } from '../../shared/so-after-do-edit';
 
 export type AfterDoHeader = {
@@ -86,6 +86,17 @@ export type AfterDoSave = { mode: AfterDoMode; lineIds: ReadonlySet<string>; cha
 
 export const afterDoHeaderFields = (s: AfterDoSave | null, patch: object): { afterDo?: true } =>
   s?.mode.headerOpen && Object.keys(patch).length > 0 ? { afterDo: true } : {};
+
+/** Sent with the reservation, before any line is written, so staff are asked about
+ *  the new address while nothing has changed yet. */
+export function afterDoReserveFields(s: AfterDoSave | null, patch: Record<string, unknown>): { addressDraft?: Record<string, unknown> } {
+  if (!s?.mode.headerOpen || !Object.keys(patch).some(isSoAddressCol)) return {};
+  return { addressDraft: Object.fromEntries(Object.entries(patch).filter(([k]) => isSoAddressCol(k) || k === 'customerState')) };
+}
+
+/** Carries the answer given at the reservation to the header write that ends the save. */
+export const reservedConfirmFields = (reserved: unknown): { confirmAddress?: true } =>
+  (reserved as { addressConfirmed?: unknown } | null)?.addressConfirmed === true ? { confirmAddress: true } : {};
 
 export const afterDoEditFields = (s: AfterDoSave | null, itemId: string): { afterDo?: true } =>
   s?.lineIds.has(itemId) ? { afterDo: true } : {};

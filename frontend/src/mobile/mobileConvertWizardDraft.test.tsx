@@ -8,6 +8,7 @@ vi.mock("../vendor/scm/lib/authed-fetch", () => ({ authedFetch }));
 vi.mock("../vendor/scm/components/NotifyDialog", () => ({ useNotify: () => vi.fn() }));
 
 import { MobileConvertWizard } from "./MobileConvertWizard";
+import { AddressNotConfirmedError } from "../vendor/scm/lib/address-check";
 
 afterEach(cleanup);
 beforeEach(() => { authedFetch.mockReset(); });
@@ -64,7 +65,7 @@ describe("MobileConvertWizard — SO → DO lands a DRAFT, not a shipment", () =
     const server = fakeDoServer();
 
     wrap(
-      <MobileConvertWizard
+      <MobileConvertWizard onOpenSo={() => undefined}
         target="do"
         initialSourceId="HC-SO-2608-001"
         onBack={() => {}}
@@ -87,7 +88,7 @@ describe("MobileConvertWizard — SO → DO lands a DRAFT, not a shipment", () =
     fakeDoServer();
 
     wrap(
-      <MobileConvertWizard
+      <MobileConvertWizard onOpenSo={() => undefined}
         target="do"
         initialSourceId="HC-SO-2608-001"
         onBack={() => {}}
@@ -104,5 +105,19 @@ describe("MobileConvertWizard — SO → DO lands a DRAFT, not a shipment", () =
     expect(post).toBeTruthy();
     const body = JSON.parse(String((post![1] as RequestInit).body)) as { asDraft?: boolean };
     expect(body.asDraft).toBe(true);
+  });
+
+  it("Edit address opens the Sales Order", async () => {
+    fakeDoServer();
+    const serve = authedFetch.getMockImplementation()!;
+    authedFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (!url.startsWith("/delivery-orders-mfg/from-sos")) return serve(url, init) as unknown;
+      throw new AddressNotConfirmedError({ docNo: "HC-SO-2608-001", address: "", postcode: "", city: "", postcodes: [], oldCity: null, companyId: null });
+    });
+    const onOpenSo = vi.fn();
+    wrap(<MobileConvertWizard target="do" initialSourceId="HC-SO-2608-001" onBack={() => {}} onCreated={() => {}} onOpenSo={onOpenSo} />);
+    expect(await screen.findByText("KETTA FIRM MATTRESS")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /Delivery Order/i }));
+    expect(onOpenSo).toHaveBeenCalledWith("HC-SO-2608-001");
   });
 });
