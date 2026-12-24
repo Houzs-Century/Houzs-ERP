@@ -23,6 +23,9 @@ export function noPhotoReason(it: { id: string; file?: ApprovalFile; blocked?: s
 
 type State = { url: string } | { problem: string } | null;
 
+/** Said when the person has not actually seen what goes in, whether the bytes never arrived or the browser would not draw them. */
+export const UNSEEN = "The photo could not be shown. Do not approve this until you have seen it.";
+
 /**
  * The photo on one of the person's own AI cards, fetched from that card's own file endpoint. The bytes are still
  * only in the pending row, so this is the one place the person can see WHAT goes in before they approve it
@@ -46,7 +49,7 @@ export function ApprovalPhoto({ it }: { it: { id: string; file?: ApprovalFile; b
         else setState({ url: got });
       })
       .catch(() => {
-        if (!gone) setState({ problem: "The photo could not be loaded. Do not approve this until you have seen it." });
+        if (!gone) setState({ problem: UNSEEN });
       });
     return () => {
       gone = true;
@@ -61,7 +64,12 @@ export function ApprovalPhoto({ it }: { it: { id: string; file?: ApprovalFile; b
       {show && state === null && <p className="text-xs text-ink-muted">Loading the photo…</p>}
       {show && state !== null && "problem" in state && <p className="text-xs text-err">{state.problem}</p>}
       {show && state !== null && "url" in state && (
-        <img src={state.url} alt={`The photo this change would add: ${f.name}`} className="max-h-72 w-auto max-w-full self-start rounded border border-border object-contain" />
+        <img
+          src={state.url}
+          alt={`The photo this change would add: ${f.name}`}
+          onError={() => setState({ problem: UNSEEN })}
+          className="max-h-72 w-auto max-w-full self-start rounded border border-border object-contain"
+        />
       )}
     </div>
   );

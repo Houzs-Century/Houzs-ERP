@@ -23,7 +23,6 @@ export type UploadTarget = {
   path(id: string): string;
   before(id: string): string;
   as: "json" | "json-b64" | "multipart" | "raw";
-  sample?: string;
   field?: string;
   imagesOnly?: boolean;
   query?(f: UploadSpec): Record<string, string>;
@@ -38,15 +37,11 @@ const TARGETS = new Map<string, UploadTarget>();
  */
 export function registerUploadTarget(t: UploadTarget): void {
   if (TARGETS.has(t.key)) throw new Error(`upload target registered twice: ${t.key}`);
-  /* The check is made with an id of this target's own shape: a place named by two things (an order and one of its
-     lines) cannot build a path from a bare "1", and building one anyway would be a path nobody asked for
-     (owner 2026-12-24). */
-  const probe = t.path(t.sample ?? "1");
-  const hit = matchRoute(t.method, probe);
+  const hit = matchRoute(t.method, t.path("1"));
   const key = hit ? `${hit.route.method} ${hit.route.path}` : "none";
   if (key !== t.route) throw new Error(`upload target ${t.key}: its path matches catalog route ${key}, not ${t.route}`);
   if (hit?.route.tier !== "never") throw new Error(`upload target ${t.key}: catalog route ${key} must be never, so only the upload target reaches it`);
-  if (!t.pattern.test(probe)) throw new Error(`upload target ${t.key}: its pattern does not match its own path`);
+  if (!t.pattern.test(t.path("1"))) throw new Error(`upload target ${t.key}: its pattern does not match its own path`);
   TARGETS.set(t.key, t);
 }
 

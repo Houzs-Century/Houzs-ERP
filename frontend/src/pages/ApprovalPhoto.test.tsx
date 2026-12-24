@@ -1,10 +1,10 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { api } = vi.hoisted(() => ({ api: { fetchBlobUrl: vi.fn() } }));
 vi.mock("../api/client", () => ({ api }));
 
-import { ApprovalPhoto, fileLine, fileSizeText, noPhotoReason, type ApprovalFile } from "./ApprovalPhoto";
+import { ApprovalPhoto, UNSEEN, fileLine, fileSizeText, noPhotoReason, type ApprovalFile } from "./ApprovalPhoto";
 
 const PHOTO: ApprovalFile = { name: "front.png", mime: "image/png", bytes: 245_760, image: true };
 const revoke = vi.fn();
@@ -63,7 +63,7 @@ describe("the photo itself", () => {
   it("tells the person not to approve what they could not see when it fails to load", async () => {
     api.fetchBlobUrl.mockRejectedValue(new Error("no"));
     render(<ApprovalPhoto it={{ id: "mcpx_1", file: PHOTO }} />);
-    await screen.findByText("The photo could not be loaded. Do not approve this until you have seen it.");
+    await screen.findByText(UNSEEN);
     expect(screen.queryByRole("img")).toBe(null);
   });
 
@@ -73,4 +73,12 @@ describe("the photo itself", () => {
     unmount();
     await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:zztest-1"));
   });
+});
+
+it("a file the browser will not draw says the person has not seen it", async () => {
+  api.fetchBlobUrl.mockResolvedValue("blob:zz-1");
+  render(<ApprovalPhoto it={{ id: "mcp_1", file: PHOTO }} />);
+  fireEvent.error(await screen.findByRole("img"));
+  await screen.findByText(UNSEEN);
+  expect(screen.queryByRole("img")).toBe(null);
 });
