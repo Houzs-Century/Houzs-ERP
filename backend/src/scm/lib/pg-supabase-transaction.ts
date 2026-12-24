@@ -53,7 +53,7 @@ const columnExpr = (value: string): string => {
 
 const JSON_MEMBER = /^([A-Za-z_]\w*):([A-Za-z_]\w*)(->>?)([A-Za-z_]\w*)$/;
 
-const splitTopLevel =(value: string): string[] => {
+const splitTopLevel = (value: string): string[] => {
   const out: string[] = [];
   let depth = 0;
   let current = '';
