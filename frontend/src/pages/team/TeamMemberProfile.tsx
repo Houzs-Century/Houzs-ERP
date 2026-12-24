@@ -549,7 +549,7 @@ export function TeamMemberProfile({
                       }
                       disabled={!canManage}
                     />
-                    See every salesperson's orders
+                    See and edit every salesperson's orders
                   </label>
                   <div className="text-[11px] text-ink-muted">
                     Open and process any sales order, here and on the POS.

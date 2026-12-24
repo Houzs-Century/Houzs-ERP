@@ -1185,7 +1185,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
 
   if (body.can_view_other_sales !== undefined) {
     if (typeof body.can_view_other_sales !== "boolean") {
-      return c.json({ error: "See every salesperson's orders must be yes or no." }, 400);
+      return c.json({ error: "See and edit every salesperson's orders must be yes or no." }, 400);
     }
     const next = body.can_view_other_sales ? 1 : 0;
     if (next !== current[0].can_view_other_sales) set.can_view_other_sales = next;

@@ -167,13 +167,12 @@ pos.post("/verify-pin", auth, async (c) => {
  *  test now calls this function with real shapes instead of matching its
  *  spelling. */
 export function canTargetSalesperson(
-  caller: { position_name?: string | null; permissions_set?: ReadonlySet<string>; permissions?: ReadonlyArray<string>; can_view_other_sales?: boolean } | null | undefined,
+  caller: { position_name?: string | null; permissions_set?: ReadonlySet<string>; permissions?: ReadonlyArray<string> } | null | undefined,
   wantSalesperson: string,
 ): boolean {
   if (wantSalesperson === "" || wantSalesperson === "all") return false;
   const perms = caller?.permissions_set ?? caller?.permissions ?? [];
-  return caller?.can_view_other_sales === true
-    || hasPermission(perms, "scm.so.view_all")
+  return hasPermission(perms, "scm.so.view_all")
     || isDirectorUser({ position_name: caller?.position_name ?? null, permissions_set: caller?.permissions_set } as never);
 }
 

@@ -80,7 +80,7 @@ export function canViewAllSales(c: HouzsUserSource): boolean {
 
 /**
  * May the caller see every salesperson's SALES ORDERS? Whoever sees all sales,
- * plus a member ticked "See every salesperson's orders" on their member page
+ * plus a member ticked "See and edit every salesperson's orders" on their member page
  * (ticket 2990-0089). The tick stops at Sales Orders: invoices, delivery orders,
  * quotes, reports and Sales Analysis stay on canViewAllSales.
  */

@@ -31,7 +31,7 @@ Sales-Director carve-out for their own department.
   (`projectCreatorTickRefusal`); sending the value it already has is no change;
   a scoped Sales Director's PATCH strips it. Desktop profile and phone edit offer
   it from `canChangeProjectCreators` (the phone form drops the field otherwise).
-- **See every salesperson's orders** (`can_view_other_sales`, ticket 2990-0089):
+- **See and edit every salesperson's orders** (`can_view_other_sales`, ticket 2990-0089):
   `PATCH /:id` changes it for a caller with `users.manage`; a scoped Sales
   Director's PATCH strips it. Off for everyone by default. It opens Sales Orders
   only (`canViewAllSalesOrders`), see `docs/modules/sales-order.md`.

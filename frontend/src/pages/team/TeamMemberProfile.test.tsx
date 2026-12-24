@@ -284,8 +284,8 @@ describe("TeamMemberProfile — Can open projects", () => {
   });
 });
 
-describe("TeamMemberProfile — See every salesperson's orders", () => {
-  const tick = () => screen.getByRole("checkbox", { name: "See every salesperson's orders" }) as HTMLInputElement;
+describe("TeamMemberProfile — See and edit every salesperson's orders", () => {
+  const tick = () => screen.getByRole("checkbox", { name: "See and edit every salesperson's orders" }) as HTMLInputElement;
 
   test("an admin who manages members may tick it, and it saves alone", async () => {
     mount();
