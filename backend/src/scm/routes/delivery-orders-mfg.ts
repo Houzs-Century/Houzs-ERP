@@ -316,7 +316,7 @@ type ShipCandidateLine = {
   priorBatchNo?: string | null;
 };
 
-type ShipBinding = {
+export type ShipBinding = {
   itemCode: string;
   poNumber: string;
   eta: string | null;
@@ -324,14 +324,14 @@ type ShipBinding = {
   variantKey: string;
 };
 
-type ShipCommitmentPlan = {
+export type ShipCommitmentPlan = {
   bindings: Map<string, ShipBinding>;
   setConflicts: SofaSetPoConflict[];
 };
 
 const NO_COMMITMENTS: ShipCommitmentPlan = { bindings: new Map(), setConflicts: [] };
 
-async function resolveShipCommitments(
+export async function resolveShipCommitments(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sb: any,
   lines: ShipCandidateLine[],
@@ -532,7 +532,7 @@ const bindingList = (m: Map<string, ShipBinding>): ShipBinding[] => {
   return [...byKey.values()];
 };
 
-const sofaSetPoSplitResponse = (conflicts: SofaSetPoConflict[]) => ({
+export const sofaSetPoSplitResponse = (conflicts: SofaSetPoConflict[]) => ({
   error: 'sofa_set_po_split',
   message:
     `A sofa set is ONE dye lot, so it must ship against ONE purchase order — these modules resolve different ones: ` +
@@ -712,7 +712,7 @@ async function restampDoActualCostInner(sb: Parameters<typeof restampDoActualCos
 }
 
 
-async function checkDoStockAvailability(
+export async function checkDoStockAvailability(
   sb: any,
   lines: Array<{
     lineRef: string; soItemId: string | null; itemCode: string; itemGroup?: string | null;
@@ -1749,7 +1749,7 @@ deliveryOrdersMfg.get('/deliverable-so-lines', async (c) => {
   return c.json({ lines: await deliverableSoLines(sb, c, () => getSql(resolveDatabaseUrl(c.env)), docNos) });
 });
 
-async function loadSoHeaderForConversion(
+export async function loadSoHeaderForConversion(
   sb: ReturnType<typeof getSupabaseService>,
   docNo: string,
   sourceCompanyId: number | undefined,
@@ -3500,7 +3500,7 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
     scopeCompanyId = co.companyId;
   }
   const { data: cur } = await scopeToCompanyId(
-    sb.from('delivery_orders').select('status, so_doc_no, updated_at, customer_delivered_date, pod_r2_key, pod_photo_keys').eq('id', id), scopeCompanyId,
+    sb.from('delivery_orders').select('status, delivery_type, so_doc_no, updated_at, customer_delivered_date, pod_r2_key, pod_photo_keys').eq('id', id), scopeCompanyId,
   ).maybeSingle();
   if (!cur) return c.json(NOT_THIS_COMPANY, 404);
   const prevStatus = (cur as { status: string }).status;
@@ -3734,15 +3734,17 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
       const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
       await recomputeAllocationAfterSave(sb, 'post-do-cancel');
     } catch (e) { /* eslint-disable-next-line no-console */ console.error('[so-allocation] post-do-cancel failed:', e); }
-    const { data: doRow } = await sb.from('delivery_orders').select('do_number').eq('id', id).maybeSingle();
-    await enqueueCancel(sb, {
-      companyId: scopeCompanyId,
-      docType: 'DO',
-      docNo: (doRow as { do_number?: string } | null)?.do_number ?? id,
-      docId: id,
-      self: { table: 'delivery_orders', keyCol: 'id', key: id },
-      createdBy: c.get('houzsUser')?.id ?? null,
-    });
+    if ((cur as { delivery_type?: string | null }).delivery_type !== 'POSTAGE') {
+      const { data: doRow } = await sb.from('delivery_orders').select('do_number').eq('id', id).maybeSingle();
+      await enqueueCancel(sb, {
+        companyId: scopeCompanyId,
+        docType: 'DO',
+        docNo: (doRow as { do_number?: string } | null)?.do_number ?? id,
+        docId: id,
+        self: { table: 'delivery_orders', keyCol: 'id', key: id },
+        createdBy: c.get('houzsUser')?.id ?? null,
+      });
+    }
   }
 
   if (startsRun) {

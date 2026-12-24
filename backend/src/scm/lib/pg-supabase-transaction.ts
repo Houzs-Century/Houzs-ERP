@@ -397,6 +397,13 @@ export const pgTransactionSupabase = (sql: Sql) => ({
       );
       return { data: rows[0]?.locked ?? false, error: null };
     }
+    if (name === 'lock_so_lines') {
+      await sql.unsafe(
+        'SELECT id FROM scm.mfg_sales_order_items WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE',
+        [sql.typed(encodePgTextArray(args.p_ids as string[]), TEXT_ARRAY_OID)] as never[],
+      );
+      return { data: true, error: null };
+    }
     if (name === 'pg_advisory_unlock') {
       return { data: true, error: null };
     }

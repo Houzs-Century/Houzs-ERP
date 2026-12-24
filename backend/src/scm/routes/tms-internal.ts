@@ -3,6 +3,13 @@ import type { Context, MiddlewareHandler } from 'hono';
 import type { Env } from '../../types';
 import { timingSafeEqualStr } from '../../services/auth';
 import { getSupabaseService } from '../../db/supabase';
+import { getSql, resolveDatabaseUrl } from '../../db/pg';
+import { clearIdempotencyNoWrite, idempotency, markIdempotencyNoWrite } from '../../middleware/idempotency';
+import { stockTxOver } from '../lib/stock-post-tx';
+import { createPostageDrafts, type PostageDraftDeps, type PostageDraftRules } from '../lib/tms-postage-drafts';
+import { isUuid, parsePostageDrafts, type PostageParcel } from '../lib/tms-postage-drafts-parse';
+import { repeatedPostageDrafts } from '../lib/tms-postage-repeat';
+import { checkDoStockAvailability, loadSoHeaderForConversion, resolveShipCommitments } from './delivery-orders-mfg';
 import { parseDoIds, readPostageDoLines } from '../lib/tms-postage-do-lines';
 import { readCompanyWarehouses } from '../lib/tms-warehouses';
 import { readSoPostageDos } from '../lib/tms-so-postage-dos';
@@ -17,7 +24,7 @@ export type TmsInternalVars = {
 export type TmsInternalEnv = { Bindings: Env; Variables: TmsInternalVars };
 
 /** The contract's error body: `{ error, message }`. */
-export function tmsError(c: Context<TmsInternalEnv>, status: 400 | 401 | 404 | 500, error: string, message: string) {
+export function tmsError(c: Context<TmsInternalEnv>, status: 400 | 401 | 404 | 500 | 503, error: string, message: string) {
   return c.json({ error, message }, status);
 }
 
@@ -73,4 +80,58 @@ tmsInternal.get('/sales-orders/:soNumber/postage-delivery-orders', async (c) => 
       : tmsError(c, 500, 'load_failed', result.message);
   }
   return c.json(result.so);
+});
+
+const NO_ERP_USER = 0;
+
+const createKey: MiddlewareHandler<TmsInternalEnv> = async (c, next) => {
+  if (!isUuid(c.req.header('idempotency-key'))) return tmsError(c, 400, 'invalid_body', 'Idempotency-Key is missing or not a UUID');
+  c.set('userId', NO_ERP_USER);
+  await next();
+};
+
+const lorryRules: PostageDraftRules = {
+  checkStock: checkDoStockAvailability,
+  resolveCommitments: async (sb, lines, warehouseId, shortages, companyId) =>
+    (await resolveShipCommitments(sb, lines, warehouseId, shortages, companyId)).bindings,
+  loadSoHeader: loadSoHeaderForConversion,
+};
+
+type DraftsEnv = { Bindings: Env; Variables: TmsInternalVars & { parcels: PostageParcel[]; draftDeps: PostageDraftDeps } };
+
+const jsonOf = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+const alreadyMade: MiddlewareHandler<DraftsEnv> = async (c, next) => {
+  const parsed = parsePostageDrafts(jsonOf(await c.req.raw.clone().text()));
+  if (!parsed.ok) return c.json({ error: 'invalid_body', message: parsed.message }, 400);
+  const url = resolveDatabaseUrl(c.env);
+  if (!url) return c.json({ error: 'database_unavailable', message: 'The database is not available. Nothing was created' }, 503);
+  const deps: PostageDraftDeps = {
+    sb: getSupabaseService(c.env),
+    runTx: stockTxOver(getSql(url)),
+    companyId: c.get('companyId'),
+    actor: c.get('actor'),
+    idempotencyKey: c.req.header('idempotency-key')!,
+    rules: lorryRules,
+  };
+  const made = await repeatedPostageDrafts(deps, parsed.parcels);
+  if (made && !made.ok) return c.json(made.body, made.status);
+  if (made) return c.json({ parcels: made.parcels }, 201, { 'Idempotent-Replay': 'true' });
+  c.set('parcels', parsed.parcels);
+  c.set('draftDeps', deps);
+  return next();
+};
+
+tmsInternal.post('/delivery-orders/postage-drafts', createKey, alreadyMade, idempotency as unknown as MiddlewareHandler<DraftsEnv>, async (c) => {
+  markIdempotencyNoWrite(c);
+  const result = await createPostageDrafts(c.get('draftDeps'), c.get('parcels'));
+  if (!result.ok) return c.json(result.body, result.status);
+  clearIdempotencyNoWrite(c);
+  return c.json({ parcels: result.parcels }, 201);
 });
