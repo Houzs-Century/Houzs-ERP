@@ -73,7 +73,7 @@ describe('sending a customer their new time', () => {
   test('an order with no driver cannot be sent', async () => {
     server(true, () => ok('NEAR'));
     await approved(null);
-    expect((await screen.findAllByText('Cannot send: no driver on this order.')).length).toBe(suggestion.changes.length);
+    expect((await screen.findAllByText('Cannot send: No driver on these orders — set the Driver column on the row first.')).length).toBe(suggestion.changes.length);
     expect(screen.queryByText('Send WhatsApp')).toBeNull();
   });
 });

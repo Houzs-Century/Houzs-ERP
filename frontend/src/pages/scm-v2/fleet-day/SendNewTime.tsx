@@ -1,19 +1,12 @@
-import { SKIP_LABEL, doIdsOfRows, statusNotMovedNote } from '../../../vendor/scm/components/SendDeliveryMessageModal';
+import { DRIVER_BLOCK_HINT, SKIP_LABEL, doIdsOfRows, statusNotMovedNote } from '../../../vendor/scm/components/SendDeliveryMessageModal';
 import { useSendDeliveryMessages, type PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
-import { planDriverInfoGroup, type DriverGroupBlock } from '../../../vendor/scm/lib/driver-info-send';
-
-const BLOCK_TEXT: Record<Exclude<DriverGroupBlock, null>, string> = {
-  no_driver: 'no driver on this order',
-  not_linked: 'the driver is typed in, not picked from the driver list',
-  no_contact: 'the driver has no phone number',
-  no_time: 'no new time',
-};
+import { planDriverInfoGroup } from '../../../vendor/scm/lib/driver-info-send';
 
 /** One customer's new time, sent as the Driver Info WhatsApp. Nothing goes out until the button is pressed. */
 export function SendNewTime({ order, customer, time }: { order: PlanningOrder; customer: string; time: string }) {
   const send = useSendDeliveryMessages();
   const { payload, block } = planDriverInfoGroup([order], time);
-  if (block || !payload) return <p className="text-[12px] text-ink-secondary">Cannot send: {BLOCK_TEXT[block ?? 'no_time']}.</p>;
+  if (block || !payload) return <p className="text-[12px] text-ink-secondary">Cannot send: {DRIVER_BLOCK_HINT[block ?? 'no_time']}</p>;
 
   const res = send.data;
   const refused = res?.failed[0]?.error ?? (res?.skipped[0] ? SKIP_LABEL[res.skipped[0].reason] ?? res.skipped[0].reason : null);
