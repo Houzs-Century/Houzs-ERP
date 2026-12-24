@@ -69,9 +69,13 @@ describe("the first day with the AI, for a new person in each role", () => {
   });
 
   it("names only buttons and tabs the AI Connector page has", () => {
-    for (const label of ["AI Connector", "Approvals", "Approve", "Undo", "AI changes (last 30 days)"]) {
-      expect(labelInFrontend(label), label).toBe(true);
-      for (const lang of ["zh", "en", "ms"] as const) expect(withTheAI("admin").basics.some((b) => b[lang].includes(label)), `${label} ${lang}`).toBe(true);
+    const SAID: Record<string, string[]> = { approve: ["AI Connector", "Approvals", "Approve"], undo: ["AI Connector", "Approvals", "Undo", "AI changes (last 30 days)"] };
+    for (const [id, labels] of Object.entries(SAID)) {
+      const basic = withTheAI("admin").basics.find((b) => b.id === id);
+      for (const label of labels) {
+        expect(labelInFrontend(label), label).toBe(true);
+        for (const lang of ["zh", "en", "ms"] as const) expect(basic?.[lang].split(label).length, `${id} ${label} ${lang}`).toBeGreaterThan(label === "Approve" ? 2 : 1);
+      }
     }
   });
 
