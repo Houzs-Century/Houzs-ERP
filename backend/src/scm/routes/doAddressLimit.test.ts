@@ -38,7 +38,7 @@ async function send(method: 'POST' | 'PATCH', path: string, body: Record<string,
   app.use('*', async (c, next) => {
     c.set('user', { id: '7', user_metadata: { name: 'Ops' } } as unknown as User);
     c.set('companyId', 1);
-    c.set('supabase', sb as never);
+    c.set('supabase', sb as unknown as Variables['supabase']);
     await next();
   });
   app.route('/', deliveryOrdersMfg);
