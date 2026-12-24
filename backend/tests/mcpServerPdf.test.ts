@@ -12,7 +12,6 @@ import { describe, expect, it } from "vitest";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inflateSync } from "node:zlib";
 // @ts-ignore -- qrcode-generator ships its own .d.ts but the typings don't resolve (same pragma as src/services/printQr.ts)
 import qrcode from "qrcode-generator";
 import {
@@ -29,6 +28,7 @@ import {
   type PdfReader,
 } from "../src/services/mcp-pdf";
 import { imageSize, pdfImageFromBytes } from "../src/lib/pdf-image";
+import { inflated, pdfText } from "./pdfText";
 import { BRANDING, FABRICS, PAYMENTS, PO, PO_ID, SO, TINY_JPEG } from "./mcpServerPdf.fixtures";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -75,39 +75,6 @@ function fixtureReader(over: { json?: Record<string, unknown | Fail>; branding?:
       return new Uint8Array(readFileSync(resolve(FONTS, `.${path}`)));
     },
   };
-}
-
-/* ── reading the text back out of the PDF ─────────────────────────────────── */
-
-const inflated = (pdf: Uint8Array): string =>
-  Buffer.from(pdf)
-    .toString("latin1")
-    .replace(/stream\n([\s\S]*?)\nendstream/g, (whole, body: string) => {
-      try {
-        return `stream\n${inflateSync(Buffer.from(body, "latin1")).toString("latin1")}\nendstream`;
-      } catch {
-        return whole;
-      }
-    });
-
-/** Every string drawn on the pages, decoded through the fonts' ToUnicode maps (glyph id → character). */
-function pdfText(pdf: Uint8Array): string {
-  const raw = inflated(pdf);
-  const map = new Map<string, string>();
-  for (const block of raw.match(/beginbfchar([\s\S]*?)endbfchar/g) ?? []) {
-    for (const m of block.matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
-      map.set(m[1].toLowerCase().padStart(4, "0"), String.fromCodePoint(parseInt(m[2], 16)));
-    }
-  }
-  const out: string[] = [];
-  for (const m of raw.matchAll(/<([0-9a-fA-F]+)>\s*Tj|\(((?:\\.|[^\\)])*)\)\s*Tj/g)) {
-    if (m[1]) {
-      let s = "";
-      for (let i = 0; i < m[1].length; i += 4) s += map.get(m[1].slice(i, i + 4).toLowerCase()) ?? "?";
-      out.push(s);
-    } else out.push(m[2]);
-  }
-  return out.join("\n");
 }
 
 const writeOut = (name: string, pdf: { bytes: Uint8Array; pages: number; ms: number }) => {
