@@ -1,4 +1,3 @@
-/** Characters that can make shown text look like something else: control characters, line and paragraph separators, and the hidden ones (zero-width, direction marks and overrides, fillers, tag characters). The joiner and the variation selectors stay: emoji need them and they cannot move text. */
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]|(?![\u200d\ufe00-\ufe0f])\p{Default_Ignorable_Code_Point}/u;
 const UNSAFE_ALL = new RegExp(UNSAFE.source, "gu");
 const UNSAFE_NOT_BREAKS = new RegExp(`(?![\\n\\t])(?:${UNSAFE.source})`, "gu");

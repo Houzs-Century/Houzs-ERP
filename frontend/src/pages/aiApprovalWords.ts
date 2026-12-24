@@ -81,7 +81,6 @@ export function fieldText(field: string): string {
 
 const money = (n: number): string => `RM ${(n / 100).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-/** A piece of text inside a list or a block of fields: quoted when it holds what the block itself is written with, so it cannot read as one more entry. */
 const inBlock = (t: string): string => (/[;,\r\n]|: /.test(t) ? JSON.stringify(t) : t);
 
 function plainValue(key: string, given: unknown, indent: string, inside = false): string {

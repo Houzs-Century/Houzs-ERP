@@ -44,7 +44,6 @@ export type WriteProposal =
 
 export const THREAD_ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 
-/** Words another person typed, on one card line, in quotes so they read as theirs. */
 const quoted = (t: string): string => oneLine(JSON.stringify(t));
 
 /** thread_search → one thread from the Mail Center list (/api/mail-center/threads?q=), or the candidates to choose from. */
