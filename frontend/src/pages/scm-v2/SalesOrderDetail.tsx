@@ -771,7 +771,7 @@ export const SalesOrderDetail = () => {
           const keys = new Set(landed.map((row) => row.key));
           setAddingDrafts((prev) => prev.filter((row) => !keys.has(row.key)));
         },
-      }), () => null))
+      }), null))
       .then(saveHeader)
       .then(async () => commitPaymentsRef.current?.() ?? { committed: 0, failed: 0, blocked: [] })
       .then((pay: PaymentCommitResult) => {

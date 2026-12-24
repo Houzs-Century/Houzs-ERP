@@ -25,6 +25,9 @@ vi.mock("../../auth/AuthContext", () => ({
 }));
 
 import { DeliveryOrderNewV2 } from "./DeliveryOrderNewV2";
+import { registerDialogService } from "../../vendor/scm/lib/dialog-service";
+import { POSTAGE_HELD_TOLD } from "../../vendor/scm/lib/postage-held";
+import { POSTAGE_HELD_CHECK_REST, tellPostageHeld } from "../../vendor/scm/lib/postage-held-dialog";
 
 afterEach(cleanup);
 
@@ -105,5 +108,23 @@ describe("DeliveryOrderNewV2 edit — Pull from SO (HC-0146)", () => {
     await userEvent.click(screen.getAllByRole("button", { name: "Save changes" })[0]);
     await waitFor(() => expect(posts().length).toBe(1));
     expect(JSON.parse(String((posts()[0][1] as RequestInit).body)).items[0]).toMatchObject({ soItemId: "cnr" });
+  });
+
+  it("goods set aside for postage: one dialog says other changes may not be saved, and the header is not sent", async () => {
+    const told = vi.fn(() => Promise.resolve());
+    registerDialogService({ notify: told, confirm: () => Promise.resolve(false) });
+    const answer = authedFetch.getMockImplementation()!;
+    authedFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return answer(url, init) as unknown;
+      await tellPostageHeld("Can't save this change", { companyId: 1, item: "Pillow", qty: 1, waitingDos: [{ id: "post", doNumber: "HC-DO-2612-101" }] });
+      throw new Error(POSTAGE_HELD_TOLD);
+    });
+    mount();
+    await pull();
+    await waitFor(() => expect(screen.getByText("9058-CNR")).toBeTruthy());
+    await userEvent.click(screen.getAllByRole("button", { name: "Save changes" })[0]);
+    await waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+    expect(told).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ props: expect.objectContaining({ note: POSTAGE_HELD_CHECK_REST }) }) }));
+    expect(authedFetch.mock.calls.filter(([u, i]) => u === "/delivery-orders-mfg/do-1" && (i as RequestInit | undefined)?.method === "PATCH")).toEqual([]);
   });
 });

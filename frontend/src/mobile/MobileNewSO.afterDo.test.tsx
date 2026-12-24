@@ -51,6 +51,9 @@ vi.mock("../vendor/scm/lib/auth", async (orig) => ({
 
 import { MobileNewSO } from "./MobileNewSO";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
+import { registerDialogService } from "../vendor/scm/lib/dialog-service";
+import { POSTAGE_HELD_TOLD } from "../vendor/scm/lib/postage-held";
+import { POSTAGE_HELD_CHECK_REST, tellPostageHeld } from "../vendor/scm/lib/postage-held-dialog";
 
 const DOC = "HC-SO-013143";
 const DO1 = { id: "do-1", do_number: "HC-DO-2610-011", status: "LOADED", locked: false };
@@ -151,6 +154,31 @@ describe("Logistics with the permission, after Override", () => {
     const post = writes().find((w) => w.method === "POST" && /\/items$/.test(w.path))!;
     expect(post.body).toMatchObject({ itemCode: "SVC-TRANSPORT", afterDo: true });
     expect(post.body.targetDoId).toBeUndefined();
+  });
+
+  it("goods set aside for postage: one dialog says other changes may not be saved, and the customer change is not sent", async () => {
+    const told = vi.fn(() => Promise.resolve());
+    registerDialogService({ notify: told, confirm: () => Promise.resolve(false) });
+    const answer = vi.mocked(authedFetch).getMockImplementation()!;
+    vi.mocked(authedFetch).mockImplementation(async (path, init) => {
+      if (init?.method !== "POST" || !/\/items$/.test(path)) return answer(path, init);
+      await tellPostageHeld("Can't save this change", { companyId: 1, item: "Pillow", qty: 1, waitingDos: [{ id: "post", doNumber: "HC-DO-2612-101" }] });
+      throw new Error(POSTAGE_HELD_TOLD);
+    });
+    try {
+      await mount();
+      await override();
+      fireEvent.change(field("CHEW WEE LAU"), { target: { value: "CHEW WEE LAU (MR)" } });
+      fireEvent.click(screen.getByRole("button", { name: /add line/i }));
+      fireEvent.click(screen.getByText(/Pick a product/));
+      fireEvent.click(screen.getByTestId("sku-picker"));
+      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+      await waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+      expect(told).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ props: expect.objectContaining({ note: POSTAGE_HELD_CHECK_REST }) }) }));
+      expect(writes().filter((w) => w.method === "PATCH" && "debtorName" in w.body)).toEqual([]);
+    } finally {
+      vi.mocked(authedFetch).mockImplementation(answer);
+    }
   });
 
   it("with two open DOs, offers the pick and sends it", async () => {

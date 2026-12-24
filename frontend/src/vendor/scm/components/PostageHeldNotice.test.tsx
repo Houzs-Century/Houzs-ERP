@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AUTH_TOKEN_KEY } from '../../../lib/authToken';
 import { authedFetch } from '../lib/authed-fetch';
-import { settleDoLineWrites, tellPostageHeldOnce } from '../lib/postage-held-dialog';
+import { POSTAGE_HELD_CHECK_REST, settleDoLineWrites, tellPostageHeldOnce } from '../lib/postage-held-dialog';
 import { registerDialogService } from '../lib/dialog-service';
 import { lineWriteFailure, lineWriteSaveMessage } from '../lib/line-write-failures';
 import { postageHeldTitle } from '../lib/postage-held';
@@ -77,7 +77,7 @@ describe('goods set aside for postage', () => {
         const said: string[] = [];
         for (const i of items.keys()) said.push(await one(i));
         return said;
-      }, () => null);
+      }, null);
     };
 
     test.each([['together (desktop)', false], ['one after another (phone)', true]])('lines sent %s end in one dialog that names each item once', async (_name, sequential) => {
@@ -96,23 +96,23 @@ describe('goods set aside for postage', () => {
     });
 
     const held = () => { refuse(1); return authedFetch('/delivery-orders-mfg/x/items/y', { method: 'PATCH', body: '{}' }); };
-    const note = 'Your other line changes are saved.';
-    test.each<[string, () => Promise<unknown>[], boolean, string]>([
-      ['only held lines', () => [held()], false, 'held'],
-      ['a held line and a saved one', () => [held(), Promise.resolve()], true, 'held'],
-      ['a held line and one that failed for another reason', () => [held(), Promise.reject(new Error('offline'))], false, 'offline'],
-    ])('a DO edit with %s', async (_name, writes, noted, end) => {
+    test.each<[string, () => Promise<unknown>[], string]>([
+      ['only held lines', () => [held()], 'held'],
+      ['a held line and a saved one', () => [held(), Promise.resolve()], 'held'],
+      ['a held line and one that failed for another reason', () => [held(), Promise.reject(new Error('offline'))], 'offline'],
+      ['a held line, a saved one and one that failed for another reason', () => [held(), Promise.resolve(), Promise.reject(new Error('offline'))], 'offline'],
+    ])('a DO edit with %s', async (_name, writes, end) => {
       render(<NotifyProvider><Screen /></NotifyProvider>);
       const saved = settleDoLineWrites(writes()).then((all) => all ? 'saved' : 'held', (e: Error) => e.message);
-      expect((await screen.findByRole('dialog')).textContent.includes(note)).toBe(noted);
+      expect((await screen.findByRole('dialog')).textContent).toContain(POSTAGE_HELD_CHECK_REST);
       fireEvent.click(screen.getByText('OK'));
       expect(await saved).toBe(end);
     });
 
     test('nothing set aside: no dialog, and a failure of the save still reaches the caller', async () => {
       render(<NotifyProvider><Screen /></NotifyProvider>);
-      expect(await tellPostageHeldOnce(() => Promise.resolve(1), () => null)).toBe(1);
-      await expect(tellPostageHeldOnce(() => Promise.reject(new Error('offline')), () => null)).rejects.toThrow('offline');
+      expect(await tellPostageHeldOnce(() => Promise.resolve(1), null)).toBe(1);
+      await expect(tellPostageHeldOnce(() => Promise.reject(new Error('offline')), null)).rejects.toThrow('offline');
       expect(screen.queryByRole('dialog')).toBeNull();
     });
   });

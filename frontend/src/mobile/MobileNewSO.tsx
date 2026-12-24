@@ -12,7 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { authedFetch, type SaveProblem } from "../vendor/scm/lib/authed-fetch";
 import { reportInBandFailure, type InBandFailure } from "../vendor/scm/lib/mutation-error";
 import { lineWriteFailure, lineWriteSaveMessage, type LineWriteFailure } from "../vendor/scm/lib/line-write-failures";
-import { isPostageHeldTold, tellPostageHeldOnce } from "../vendor/scm/lib/postage-held-dialog";
+import { isPostageHeldTold, POSTAGE_HELD_CHECK_REST, tellPostageHeldOnce } from "../vendor/scm/lib/postage-held-dialog";
 import { amendmentVariants, amendmentVariantsKey, amendmentRequestedUnitPriceSen, amendmentPriceFields, storedLineRemark } from "../vendor/scm/lib/so-amendment-line-diff";
 import { photoLabel, photoUploadFailure, photoUploadFailureMessage, unmatchedLinePhotos, type PhotoUploadFailure } from "../vendor/scm/lib/photo-upload-failures";
 import { runSoVersionedMutation } from "../vendor/scm/lib/so-versioned-mutation";
@@ -1710,7 +1710,7 @@ export function MobileNewSO({
 
         if (!lineEditingBlocked || chargeAdds || linesAfterDo) {
           if (leaseToken) {
-            const failures = await tellPostageHeldOnce(() => applyLineDiff(docNo, leaseToken), () => null);
+            const failures = await tellPostageHeldOnce(() => applyLineDiff(docNo, leaseToken), POSTAGE_HELD_CHECK_REST);
             if (failures.length > 0) {
               const err = new Error(lineWriteSaveMessage(failures)) as Error & { lineWriteFailures?: LineWriteFailure[] };
               err.lineWriteFailures = failures;
