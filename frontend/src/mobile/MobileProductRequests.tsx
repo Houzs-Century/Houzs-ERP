@@ -50,10 +50,13 @@ type Filter = "all" | "waiting" | "approved" | "closed";
 
 export function MobileProductRequests({ onBack }: { onBack: () => void }) {
   const [view, setView] = useState<View>({ t: "list" });
+  const [filter, setFilter] = useState<Filter>("all");
+  const [search, setSearch] = useState("");
   if (view.t === "new") return <RequestFormScreen initial={null} onBack={() => setView({ t: "list" })} onDone={(id) => setView({ t: "detail", id })} />;
   if (view.t === "edit") return <RequestFormScreen initial={view.req} onBack={() => setView({ t: "detail", id: view.req.id })} onDone={(id) => setView({ t: "detail", id })} />;
   if (view.t === "detail") return <RequestDetailScreen id={view.id} onBack={() => setView({ t: "list" })} onEdit={(req) => setView({ t: "edit", req })} />;
-  return <RequestListScreen onBack={onBack} onNew={() => setView({ t: "new" })} onOpen={(id) => setView({ t: "detail", id })} />;
+  return <RequestListScreen onBack={onBack} onNew={() => setView({ t: "new" })} onOpen={(id) => setView({ t: "detail", id })}
+    filter={filter} onFilter={setFilter} search={search} onSearch={setSearch} />;
 }
 
 function Shell({ eyebrow, title, onBack, footer, children }: { eyebrow: string; title: string; onBack: () => void; footer?: React.ReactNode; children: React.ReactNode }) {
@@ -83,13 +86,14 @@ const StatusText = ({ r }: { r: Pick<ProductRequest, "status"> }) => (
   <span style={{ fontSize: 11.5, fontWeight: 600, color: REQUEST_STATUS[r.status].tone }}>{REQUEST_STATUS[r.status].label}</span>
 );
 
-function RequestListScreen({ onBack, onNew, onOpen }: { onBack: () => void; onNew: () => void; onOpen: (id: string) => void }) {
+function RequestListScreen({ onBack, onNew, onOpen, filter, onFilter, search, onSearch }: {
+  onBack: () => void; onNew: () => void; onOpen: (id: string) => void;
+  filter: Filter; onFilter: (f: Filter) => void; search: string; onSearch: (term: string) => void;
+}) {
   const q = useProductRequests(false);
   const rows = useMemo(() => q.data?.requests ?? [], [q.data]);
   const approver = q.data?.approver ?? false;
   const mayRequest = q.data?.mayRequest ?? false;
-  const [filter, setFilter] = useState<Filter>("all");
-  const [search, setSearch] = useState("");
   const shown = rows.filter((r) => requestMatchesSearch(r, search) && (
     filter === "all" ? true
       : filter === "waiting" ? r.status === "REQUESTED"
@@ -122,14 +126,14 @@ function RequestListScreen({ onBack, onNew, onOpen }: { onBack: () => void; onNe
       footer={mayRequest ? <button className="btn" style={{ flex: 1 }} onClick={onNew}>New request</button> : undefined}>
       <div className="chips" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {chips.map(([key, label]) => (
-          <button key={key} type="button" className={`chip${filter === key ? " on" : ""}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+          <button key={key} type="button" className={`chip${filter === key ? " on" : ""}`} aria-pressed={filter === key} onClick={() => onFilter(key)}>
             {label}{key === "waiting" ? ` (${rows.filter(awaitsPurchaser).length})` : ""}
           </button>
         ))}
       </div>
       <div className="searchbar" style={{ flex: "none" }}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search PDR no., status, PCO or PO no." aria-label="Search product requests" />
+        <input type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search PDR no., status, PCO or PO no." aria-label="Search product requests" />
       </div>
       {body()}
     </Shell>

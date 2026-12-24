@@ -90,6 +90,7 @@ vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({ useConfirm: () => 
 vi.mock('../../vendor/scm/components/NotifyDialog', () => ({ useNotify: () => vi.fn() }));
 
 import { useSearchParams } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProductRequests } from './ProductRequests';
 import { MobileProductRequests } from '../../mobile/MobileProductRequests';
 
@@ -444,5 +445,50 @@ describe('Product Requests — search (2990-0091)', () => {
     render(<MemoryRouter><MobileProductRequests onBack={() => {}} /></MemoryRouter>);
     fireEvent.change(screen.getByLabelText('Search product requests'), { target: { value: term } });
     expect(NOS.filter((n) => screen.queryByText(n, { exact: false }))).toEqual(want);
+  });
+
+  const PLACEHOLDER = 'Search PDR no., status, PCO or PO no.';
+  const typeSearch = (term: string) => {
+    const box = screen.getByPlaceholderText(PLACEHOLDER);
+    fireEvent.change(box, { target: { value: term } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+  };
+  const tick = (no: string) => screen.getByRole<HTMLInputElement>('checkbox', { name: no });
+
+  test.each(['Approve', 'Reject'])('bulk %s keeps the ticks the search hides', async (action) => {
+    requests = [base({ id: 'r1', request_no: NOS[0] }), base({ id: 'r2', request_no: NOS[1] })];
+    approver = true;
+    draw();
+    fireEvent.click(tick(NOS[0]));
+    typeSearch(NOS[1]);
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: NOS[0] })).toBeNull());
+    fireEvent.click(tick(NOS[1]));
+    fireEvent.click(screen.getByRole('button', { name: `${action} 1 selected` }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /selected$/ })).toBeNull());
+    typeSearch('');
+    await waitFor(() => expect(tick(NOS[0]).checked).toBe(true));
+    expect(tick(NOS[1]).checked).toBe(false);
+  });
+
+  test('Reset shows while a search is on and clears it', async () => {
+    seed();
+    draw();
+    expect(screen.queryByTitle('Clear all filters and search')).toBeNull();
+    typeSearch('pco-2612-007');
+    fireEvent.click(await screen.findByTitle('Clear all filters and search'));
+    await waitFor(() => expect(NOS.filter((n) => screen.queryByRole('button', { name: n }))).toEqual(NOS));
+    expect(screen.getByPlaceholderText<HTMLInputElement>(PLACEHOLDER).value).toBe('');
+  });
+
+  test('the phone keeps the search and the filter after opening a request and going back', () => {
+    seed();
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><MobileProductRequests onBack={() => {}} /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Approved' }));
+    fireEvent.change(screen.getByLabelText('Search product requests'), { target: { value: 'pco-2612-007' } });
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(NOS[1]) }));
+    expect(screen.queryByLabelText('Search product requests')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+    expect(screen.getByLabelText<HTMLInputElement>('Search product requests').value).toBe('pco-2612-007');
+    expect(screen.getByRole('button', { name: 'Approved' }).getAttribute('aria-pressed')).toBe('true');
   });
 });
