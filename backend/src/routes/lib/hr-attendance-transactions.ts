@@ -34,10 +34,10 @@ export function datesBetween(from: string, to: string): string[] {
   return out;
 }
 
-/** Minutes left before the shift end. Only a real clock-out counts, and a day HR marked half (or half-day leave) has no fixed end to leave before. */
+/** Minutes left before the shift end. Only a real clock-out counts, and a day HR marked half (or half-day leave) or a rest day worked has no fixed end to leave before. */
 export function earlyOutMinutes(day: AttendanceView | null, outMin: number | null, rules: AttendanceRules): number {
   if (!day || outMin == null || day.open || day.forgotOut) return 0;
-  if (day.status === "HALF_DAY" || day.halfLeave) return 0;
+  if (!rules.lateCounts || day.status === "HALF_DAY" || day.halfLeave) return 0;
   return Math.max(0, rules.endMin - outMin);
 }
 

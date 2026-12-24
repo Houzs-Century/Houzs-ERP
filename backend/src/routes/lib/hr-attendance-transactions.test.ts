@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_PAY_RULES } from "../../scm/shared/hr-pay-rules";
 import { minutesFromWorkDate, toAttendanceRules } from "../../scm/shared/hr-attendance";
 import { attendanceView, type AttendanceRow } from "./hr-attendance-view";
-import { buildTransactions, datesBetween, type TransactionEmployee } from "./hr-attendance-transactions";
+import { buildTransactions, datesBetween, earlyOutMinutes, type TransactionEmployee } from "./hr-attendance-transactions";
 
 const rules = { ...toAttendanceRules(DEFAULT_PAY_RULES), startMin: 540, endMin: 1050, lateGraceMin: 10 };
 const NOW = new Date("2026-12-10T12:00:00+08:00");
@@ -60,5 +60,11 @@ describe("buildTransactions", () => {
     expect(run({}, emp({ joinDate: "2026-12-03" }), "2026-12-01", "2026-12-04").map((r) => r.workDate)).toEqual(["2026-12-03", "2026-12-04"]);
     const left = emp({ status: "RESIGNED", resignedOn: "2026-12-02" });
     expect(run({ "2026-12-04": { in: "09:00", out: "17:30" } }, left, "2026-12-01", "2026-12-04").map((r) => r.workDate)).toEqual(["2026-12-01", "2026-12-02", "2026-12-04"]);
+  });
+
+  test("a rest day worked has no early out", () => {
+    const view = run({ "2026-12-06": { in: "11:00", out: "14:00" } }, emp({}), "2026-12-06", "2026-12-06")[0].day;
+    expect(earlyOutMinutes(view, 14 * 60, rules)).toBe(210);
+    expect(earlyOutMinutes(view, 14 * 60, { ...rules, lateCounts: false })).toBe(0);
   });
 });
