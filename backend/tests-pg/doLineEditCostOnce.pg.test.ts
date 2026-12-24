@@ -39,8 +39,9 @@ const ITEM = 'TEST-CHAIR';
 
 let sql: Sql;
 
-async function newestFunction(name: string): Promise<string> {
-  const files = (await readdir(migrationsDir)).filter((f) => f.endsWith('.sql')).sort();
+/** The newest definition of scm.`name`, or the one a single migration carries. */
+async function newestFunction(name: string, migration = '.sql'): Promise<string> {
+  const files = (await readdir(migrationsDir)).filter((f) => f.endsWith(migration)).sort();
   const start = new RegExp(`^CREATE OR REPLACE FUNCTION scm\\.${name}\\(`, 'm');
   let found = '';
   for (const f of files) {
@@ -85,7 +86,7 @@ async function createWorld(): Promise<void> {
       item_code text NOT NULL, variant_key text NOT NULL DEFAULT '', product_name text, qty integer NOT NULL,
       unit_cost_sen integer, total_cost_sen integer, batch_no text, source_doc_type text, source_doc_id uuid, source_doc_no text,
       performed_by uuid, notes text, movement_date date, reason_code text, correction_seq integer, reverses_movement_id uuid,
-      created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+      variants jsonb, description2 text, created_at timestamptz NOT NULL DEFAULT clock_timestamp()
     );
     CREATE UNIQUE INDEX uq_inv_mov_do_source_v2 ON scm.inventory_movements
       (source_doc_type, source_doc_id, item_code, variant_key, COALESCE(correction_seq, 0)) WHERE source_doc_type = 'DO';
@@ -116,19 +117,30 @@ async function createWorld(): Promise<void> {
     );
     CREATE TABLE scm.warehouses (id uuid PRIMARY KEY, code text, name text, company_id bigint, is_default boolean);
     CREATE TABLE scm.mfg_products (code text, category text, company_id bigint);
-    CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, status text);
+    CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, status text, company_id bigint);
     CREATE TABLE scm.mfg_sales_order_items (
       id uuid PRIMARY KEY, doc_no text, company_id bigint, cancelled boolean DEFAULT false, qty integer, item_group text,
-      item_code text, line_no integer, c2_order_bound boolean NOT NULL DEFAULT false, warehouse_id uuid, allocated_batch_no text
+      item_code text, line_no integer, stock_status text, stock_qty_ready integer, c2_order_bound boolean NOT NULL DEFAULT false, warehouse_id uuid, allocated_batch_no text
     );
-    CREATE TABLE scm.purchase_orders (id uuid PRIMARY KEY, company_id bigint, po_number text);
+    CREATE TABLE scm.purchase_orders (id uuid PRIMARY KEY, company_id bigint, po_number text, status text);
     CREATE TABLE scm.purchase_order_items (id uuid PRIMARY KEY, purchase_order_id uuid, so_item_id uuid, item_code text, received_qty integer,
-      unit_cost_sen integer, unit_price_sen integer, created_at timestamptz);
+      unit_cost_sen integer, unit_price_sen integer, created_at timestamptz, company_id bigint, item_group text);
+    CREATE TABLE scm.grns (id uuid PRIMARY KEY, company_id bigint, grn_number text, status text, migrated_no_stock boolean);
+    CREATE TABLE scm.consignment_delivery_returns (id uuid PRIMARY KEY, consignment_do_id uuid);
+    CREATE TABLE scm.consignment_delivery_return_items (consignment_delivery_return_id uuid, consignment_do_item_id uuid);
+    CREATE TABLE scm.consignment_delivery_order_items (id uuid PRIMARY KEY, consignment_delivery_order_id uuid);
+    CREATE TABLE scm.grn_items (grn_id uuid, purchase_order_item_id uuid, item_code text);
+    CREATE TABLE scm.stock_adjustments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id bigint, adjustment_no text, warehouse_id uuid, notes text, created_by uuid);
+    CREATE TABLE scm.stock_adjustment_lines (stock_adjustment_id uuid, company_id bigint, line_no integer, item_code text, product_name text, item_group text,
+      variants jsonb, description2 text, variant_key text, batch_no text, qty integer, unit_cost_sen integer, reason_code text, notes text);
+    CREATE TABLE scm.stock_allocation_recompute_queue (job_key text PRIMARY KEY, requested_at timestamptz, reason text, request_token uuid);
+    CREATE FUNCTION scm.next_doc_no_n(text, integer) RETURNS integer LANGUAGE sql AS 'SELECT $2 + 1';
     CREATE TABLE scm.purchase_order_item_allocations (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), purchase_order_item_id uuid, so_item_id uuid, company_id bigint
     );
   `);
   for (const name of FUNCTIONS) await sql.unsafe(await newestFunction(name));
+  await sql.unsafe(await newestFunction('fn_hard_bound_held_qty', '20261204T1200_scm_hard_bound_no_steal.sql'));
   await sql.unsafe(`CREATE TRIGGER trg_inventory_movement_fifo AFTER INSERT ON scm.inventory_movements
     FOR EACH ROW EXECUTE FUNCTION scm.fn_inventory_movement_fifo()`);
 }
@@ -205,7 +217,7 @@ async function mrp(poLeft: number) {
 /** Runs the real script file, the way the runner does, on the disposable database. */
 function runScript(name: string, env: Record<string, string> = {}): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
-    execFile(process.execPath, [fileURLToPath(new URL(`../scripts/${name}`, import.meta.url))], {
+    execFile(process.execPath, ['--import', 'tsx', fileURLToPath(new URL(`../scripts/${name}`, import.meta.url))], {
       env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, DATABASE_URL: url, ...env },
     }, (err, stdout, stderr) => resolve({ code: err ? Number(err.code) : 0, out: stdout + stderr }));
   });
@@ -512,6 +524,64 @@ describePg('editing the qty of a shipped delivery order costs each unit once', (
           const [committed, uncovered] = await Promise.all([runScript('check-hard-committed-po.mjs'), runScript('check-dropship-uncovered-outs.mjs')]);
           expect(committed.out).toMatch(/short OUTs total +: 0 /);
           if (company === 1) expect(uncovered.out).toContain('summary: {"COVERED":1}');
+        });
+
+        if (company === 1) {
+          /** The order line, PO-1 line and AutoCount mirror GRN (no stock written) behind DO-3's line. */
+          const mirrorReceipt = async () => {
+            const so = '55555555-5555-5555-5555-555555555555', po = '66666666-6666-6666-6666-666666666666';
+            await sql`TRUNCATE scm.mfg_sales_order_items, scm.purchase_orders, scm.purchase_order_items, scm.grns, scm.grn_items, scm.stock_adjustments, scm.stock_adjustment_lines`;
+            await sql`INSERT INTO scm.mfg_sales_order_items (id, doc_no, company_id, line_no, qty, item_code) VALUES (${so}, 'SO-1', 1, 1, 2, ${ITEM})`;
+            await sql`UPDATE scm.delivery_order_items SET so_item_id = ${so}`;
+            await sql`INSERT INTO scm.purchase_orders (id, company_id, po_number, status) VALUES (${po}, 1, 'PO-1', 'RECEIVED')`;
+            await sql`INSERT INTO scm.purchase_order_items (id, company_id, purchase_order_id, so_item_id, item_code, unit_cost_sen) VALUES (${po}, 1, ${po}, ${so}, ${ITEM}, 100000)`;
+            await sql`INSERT INTO scm.grns (id, company_id, grn_number, status, migrated_no_stock) VALUES (${GRN}, 1, 'GRN-1', 'POSTED', true)`;
+            await sql`INSERT INTO scm.grn_items (grn_id, purchase_order_item_id, item_code) VALUES (${GRN}, ${po}, ${ITEM})`;
+          };
+
+          test('the drop-ship repair receives only the unit still out, not the one given back', async () => {
+            await ship(1, 2, DO_ID, 'PO-1');
+            await sql`UPDATE scm.delivery_orders SET is_dropship = true`;
+            await returnUnits(1, 1);
+            await mirrorReceipt();
+            const env = { MODE: 'apply', CONFIRM: 'REPAIR DROP-SHIP HOLES', ONLY_DOS: 'DO-3' };
+            const fixed = await runScript('repair-dropship-holes.mjs', env);
+            expect(fixed.out).toContain('1 unit(s) (RECEIVE)');
+            expect(fixed.out).toContain('ok (DO bucket shelf 0');
+            expect(fixed.code).toBe(0);
+            expect(await state()).toEqual({ ledger: 0, lots: 0, consumed: 1, cost: 100000 });
+            expect((await runScript('repair-dropship-holes.mjs', env)).out).toContain('summary: {"COVERED":1}');
+          });
+
+          test('the blank-stock re-key moves only the unit still out, not the one given back', async () => {
+            await receive(1, 5, 100000);
+            await specialOrder(DO_ID, 2);
+            await sql`SELECT * FROM scm.fn_return_do_units_at_cost(${DO_ID}::uuid, ${WH}::uuid, ${ITEM}, 'SPEC', NULL, 1, 1, ${USER}::uuid, 'test')`;
+            await mirrorReceipt();
+            const env = { SCOPE: 'census', MODE: 'apply', CONFIRM: 'REKEY BLANK STOCK TO FULL SPEC' };
+            const fixed = await runScript('rekey-blank-stock.mjs', env);
+            expect(fixed.out).toContain('units shipped from this bucket for mirror-received order lines: 1\n');
+            expect(fixed.out).toContain('1 unit(s) re-keyed; retro-cost took 1 unit(s) for DO-3');
+            expect(fixed.out).toContain('re-plan NOTHING');
+            expect(fixed.code).toBe(0);
+            for (const b of await buckets()) expect(b.lots).toBe(b.ledger);
+          });
+        }
+
+        test('the short stock-out repair does not list a delivery order that gave the unit back', async () => {
+          await receive(company, 5, 100000);
+          await ship(company, 2);
+          await editQty(1);
+          await sql`UPDATE scm.inventory_lots SET qty_remaining = qty_remaining + 1 WHERE source_doc_type = 'GRN'`;
+          expect((await runScript('repair-short-out-lots.mjs', { COMPANY: String(company) })).out).toContain('POSITIONS: 0 position(s), 0 line(s), 0 unit(s) short');
+        });
+
+        test('the hard-bound cost check counts only the unit still out', async () => {
+          await ship(company, 2);
+          await returnUnits(1, 1, null);
+          await sql`UPDATE scm.inventory_movements SET created_at = now()`;
+          const r = await runScript('check-hard-bound-cost-vs-lot.mjs', { COMPANY_ID: String(company) });
+          expect(r.out).toMatch(/uncosted DO OUT units: hard-bound (0, pooled 1|1, pooled 0)\n/);
         });
 
         test('a reference-cost lot is seeded for the unit still out only', async () => {
