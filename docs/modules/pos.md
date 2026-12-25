@@ -292,6 +292,9 @@ page, and the POS Admin menu. This guide carries only what is built.
   mattress) is created `pos_active false` (`scm/lib/new-sku-pos-active.ts`):
   off the 2990 tablet until its Modular "Show in POS" switch sends `posActive`.
   Model, SKU Master, SO and PO are unaffected.
+- The 2990's own AI Connector (their repo, `api.2990shome.com/mcp`) works as one member with a `pos_ai` session
+  (`POST /api/pos/connector-login`): it opens only the paths in `services/posAiSession.ts`, and its orders pass the
+  tablet's price check (`isPosTabletCaller`). A new route the 2990 tablet starts calling is added there too.
 - `project_event_types` has no company_id (shared master) — the Cash &
   Carry type shows in every company's picker on purpose.
 - The event drawer's terminal list shows only free terminals plus the
