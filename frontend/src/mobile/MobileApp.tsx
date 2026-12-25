@@ -24,7 +24,7 @@ import { AndroidInstallGuide } from "../components/AndroidInstallGuide";
 import { MobileModuleList, MODULE_CONFIGS, FORM_MEMBERS_EDIT } from "./MobileModuleList";
 import { MobileInvitations } from "./MobileInvitations";
 import { mobileDestinationMatches, resolveMobileRoute, type MobileDestination, type MobileRoute } from "./mobileRoute";
-import { staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
+import { overviewsFirst, staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
 import { computerAddress } from "./computerAddress";
 import { FullPageContext } from "./FullPageButton";
 import { useAddressScreens } from "./useAddressScreens";
@@ -532,7 +532,7 @@ function MobileAppInner() {
   const visibleDestinations = [...menuGroups.flatMap((g) => g.items), ...profileOrgItems];
   const allKnownDestinations = [...MOBILE_MENU_GROUPS.flatMap((g) => g.items), ...PROFILE_ORG_ITEMS];
   const computerMenu = NAV_TABS.map(makeNavFilter({ user, can, pageAccess })).filter((t): t is NavTab => t !== null);
-  const fullMenu = withStaffPages<MobileDestination>(menuGroups, staffPageGroups(computerMenu, allKnownDestinations));
+  const fullMenu = overviewsFirst(withStaffPages<MobileDestination>(menuGroups, staffPageGroups(computerMenu, allKnownDestinations)));
 
   const address = useLocation();
   const here = `${address.pathname}${address.search}${address.hash}`;

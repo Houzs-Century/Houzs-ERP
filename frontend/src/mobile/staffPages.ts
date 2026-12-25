@@ -48,7 +48,9 @@ export function staffPageGroups(tree: readonly NavTab[], phoneRows: readonly Mob
     if (!tab.to || NOT_ON_PHONE.has(tab.to) || seen.has(tab.to) || hasPhoneScreen(tab.to)) return;
     seen.add(tab.to);
     const group = (here && PHONE_GROUP[here]) || LAST_GROUP;
-    groups.set(group, [...(groups.get(group) ?? []), { to: tab.to, label: tab.label }]);
+    const rows = groups.get(group) ?? [];
+    if (rows.some((row) => row.label === tab.label)) return;
+    groups.set(group, [...rows, { to: tab.to, label: tab.label }]);
   };
   tree.forEach((tab) => walk(tab, undefined));
   return [...groups].map(([group, items]) => ({ group, items }));
@@ -66,6 +68,30 @@ export function withStaffPages<T extends MobileDestination>(
   const added = staff.filter((s) => !own.has(s.group));
   const system = merged.findIndex((g) => g.group === LAST_GROUP);
   return system === -1 ? [...merged, ...added] : [...merged.slice(0, system), ...added, ...merged.slice(system)];
+}
+
+const OVERVIEWS: readonly MobileDestination[] = [
+  { to: "/overview", label: "My Overview" },
+  { to: "/projects?view=finances", label: "Project Overview" },
+  { to: "/assr?view=metrics", label: "Quality Overview" },
+  { to: "/scm/logistic-overview", label: "Logistic Overview" },
+  { to: "/scm/procurement-overview", label: "Procurement Overview" },
+  { to: "/scm/finance-dashboard", label: "Finance Dashboard" },
+  { to: "/fleet-health", label: "Fleet Health" },
+];
+
+/** The menu with every overview this person may open together, as the first group. */
+export function overviewsFirst(
+  groups: readonly { group: string; items: MobileDestination[] }[],
+): { group: string; items: MobileDestination[] }[] {
+  const offered = new Set(groups.flatMap((g) => g.items.map((it) => it.to)));
+  const isOverview = (it: MobileDestination) => OVERVIEWS.some((o) => o.to === it.to);
+  return [
+    { group: "Overviews", items: OVERVIEWS.filter((o) => o.to === "/overview" || offered.has(o.to)) },
+    ...groups
+      .map((g) => ({ group: g.group, items: g.items.filter((it) => !isOverview(it)) }))
+      .filter((g) => g.items.length > 0),
+  ];
 }
 
 export function findInMenu<T extends MobileDestination>(

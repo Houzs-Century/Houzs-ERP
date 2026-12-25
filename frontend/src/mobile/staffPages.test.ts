@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
-import { findInMenu, staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
+import { findInMenu, overviewsFirst, staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
 
 const tree: NavTab[] = [
   { label: "Home", to: "/" },
@@ -31,6 +31,29 @@ describe("the phone menu's computer pages", () => {
     const offered = staffPageGroups(NAV_TABS, []).flatMap((g) => g.items.map((i) => i.to));
     expect(offered).toContain("/scm/mrp");
     expect(new Set(offered).size).toBe(offered.length);
+  });
+
+  it("shows two views of one page as one row", () => {
+    const reports = [{ label: "Reports", groupId: "scm-finance-reports", children: [
+      { label: "Department P&L", to: "/scm/accounting?tab=departments" },
+      { label: "Department P&L", to: "/scm/accounting?tab=pnlviews" },
+    ] }] as unknown as NavTab[];
+    expect(staffPageGroups(reports, [])).toEqual([{ group: "Finance reports", items: [{ to: "/scm/accounting?tab=departments", label: "Department P&L" }] }]);
+  });
+
+  it("puts every overview this person may open together, first, and nowhere else", () => {
+    const menu = overviewsFirst([
+      { group: "Logistics", items: [{ to: "/scm/logistic-overview", label: "Logistic Overview" }, { to: "/scm/fleet", label: "Fleet" }] },
+      { group: "Projects · PMS", items: [{ to: "/projects?view=finances", label: "Project Overview" }] },
+    ]);
+    expect(menu).toEqual([
+      { group: "Overviews", items: [
+        { to: "/overview", label: "My Overview" },
+        { to: "/projects?view=finances", label: "Project Overview" },
+        { to: "/scm/logistic-overview", label: "Logistic Overview" },
+      ] },
+      { group: "Logistics", items: [{ to: "/scm/fleet", label: "Fleet" }] },
+    ]);
   });
 
   it("finds by page or group words", () => {

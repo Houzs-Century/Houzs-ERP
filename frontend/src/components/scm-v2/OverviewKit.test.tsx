@@ -37,9 +37,9 @@ describe("Panel", () => {
   it("unfolds and comes into view when another part of the page points at it", () => {
     vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => { run(0); return 0; });
     panel("closed");
-    act(() => showPanel("something-else"));
+    act(() => { showPanel("something-else"); });
     expect(screen.queryByText("the rows")).toBeNull();
-    act(() => showPanel("rent"));
+    act(() => { showPanel("rent"); });
     expect(screen.getByText("the rows")).toBeTruthy();
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
     vi.unstubAllGlobals();
