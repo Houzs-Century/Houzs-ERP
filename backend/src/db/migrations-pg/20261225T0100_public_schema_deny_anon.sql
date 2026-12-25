@@ -49,6 +49,12 @@
 --
 -- Houzs conventions: additive, re-runnable; no inner BEGIN/COMMIT.
 
+-- Part 1 holds a lock on every table it has reached until the commit, so while it
+-- waits for one busy table, everything behind the others waits too. Wait 5 s at
+-- most for any table; past that the file rolls back whole and the deploy can be
+-- run again. Measured on staging 2026-12-25: 328 tables and the grants, 0.2 s.
+SET LOCAL lock_timeout = '5s';
+
 -- ---------------------------------------------------------------------------
 -- 0. Write down what we are about to change, so the reversal above is exact.
 -- ---------------------------------------------------------------------------
