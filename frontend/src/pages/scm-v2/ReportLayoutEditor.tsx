@@ -176,7 +176,7 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
   const onReset = async () => {
     const ok = await askConfirm({
       title: 'Reset the layout to the chart?',
-      body: 'The saved layout goes and the report draws the chart\'s own tree again — for every company. Categories you added are lost; the accounts are not.',
+      body: 'The saved layout is removed and the report follows the Chart of accounts again, for every company. Categories you added are lost; the accounts are not.',
       confirmLabel: 'Reset',
     });
     if (!ok) return;
@@ -560,7 +560,7 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
               <div className={s.sub}>
                 {data.stored
                   ? `Saved by ${data.updatedBy ?? '—'} on ${fmtDateOrDash(data.updatedAt)} · shared by every company`
-                  : 'The chart\'s own tree — nothing saved yet · shared by every company'}
+                  : 'Follows the Chart of accounts · nothing saved yet · the same for every company'}
               </div>
             )}
           </div>

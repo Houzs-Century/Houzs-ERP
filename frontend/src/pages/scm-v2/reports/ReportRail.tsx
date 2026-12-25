@@ -16,11 +16,12 @@
 // ----------------------------------------------------------------------------
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { List, Pin, PinOff, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../../../auth/AuthContext';
 import { NAV_TABS, type NavTab } from '../../../components/Sidebar';
 import { makeNavFilter, navPermsFor } from '../../../components/navFilter';
+import { useSmallViewport } from '../../../hooks/useSmallViewport';
 import { REPORT_CATALOG, REPORT_GROUPS, pnlFamilyOf, reportHref, type ReportId, type ReportItem, type ReportRange } from '../reports-catalog';
 import { readRailPinned, writeRailPinned } from './reportPrefs';
 import { PNL_LOOK, REPORT_LOOK } from './reportListLook';
@@ -74,13 +75,50 @@ export function reportListEntries(reports: readonly ReportItem[]): ReportListEnt
   });
 }
 
-export function ReportRail({ current, entries, range, pinned, onPinned }: {
+type ReportListProps = {
   current: ReportId;
   entries: readonly ReportListEntry[];
   range: ReportRange | null;
   pinned: boolean;
   onPinned: (on: boolean) => void;
-}) {
+};
+const grouped = (entries: readonly ReportListEntry[]) => REPORT_GROUPS
+  .map((g) => ({ ...g, items: entries.filter((e) => e.item.group === g.id) }))
+  .filter((g) => g.items.length > 0);
+
+/** The way between reports: the strip of icons on a computer, one picker across the top on a phone. */
+export function ReportRail(props: ReportListProps) {
+  return useSmallViewport() ? <ReportPicker {...props} /> : <ReportStrip {...props} />;
+}
+
+function ReportPicker({ current, entries, range }: ReportListProps) {
+  const navigate = useNavigate();
+  const on = entries.find((e) => e.isOn(current));
+  return (
+    <nav aria-label="Reports" className={s.picker}>
+      <label>
+        <span className={s.pickerLabel}>Report</span>
+        <select
+          className={s.pickerSelect}
+          value={on?.item.id ?? ''}
+          onChange={(e) => {
+            const next = entries.find((x) => x.item.id === e.target.value);
+            if (next) navigate(reportHref(next.item, range));
+          }}
+        >
+          {!on && <option value="">Choose a report</option>}
+          {grouped(entries).map((g) => (
+            <optgroup key={g.id} label={g.label}>
+              {g.items.map((e) => <option key={e.item.id} value={e.item.id}>{e.label}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+    </nav>
+  );
+}
+
+function ReportStrip({ current, entries, range, pinned, onPinned }: ReportListProps) {
   const [open, setOpen] = useState(false);
   const navRef = useRef<HTMLElement>(null);
   const openTimer = useRef<number | undefined>(undefined);
@@ -121,9 +159,7 @@ export function ReportRail({ current, entries, range, pinned, onPinned }: {
   const picked = () => { clear(); setOpen(false); };
   const togglePin = () => { clear(); setOpen(false); onPinned(!pinned); };
 
-  const groups = REPORT_GROUPS
-    .map((g) => ({ ...g, items: entries.filter((e) => e.item.group === g.id) }))
-    .filter((g) => g.items.length > 0);
+  const groups = grouped(entries);
 
   return (
     <nav

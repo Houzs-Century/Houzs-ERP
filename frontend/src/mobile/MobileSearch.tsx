@@ -29,9 +29,8 @@ import "./mobile.css";
  *   - product     → products module list
  *   - user        → members module list
  *
- * The five SCM documents (purchase order, GRN, delivery order, sales invoice,
- * purchase invoice) have no mobile screen, so they are listed READ-ONLY rather
- * than dropped — see the TYPE_LABEL block for what dropping them cost.
+ * Documents and masters with no phone screen open their computer page inside
+ * the phone frame.
  */
 
 /** Typed navigation intent emitted when a hit is tapped. The shell decides
@@ -44,7 +43,8 @@ export type SearchNav =
   | { kind: "assr_case"; id: string }
   | { kind: "product"; id: string }
   | { kind: "user"; id: string }
-  | { kind: "ds_number"; dsNo: string };
+  | { kind: "ds_number"; dsNo: string }
+  | { kind: "page"; to: string };
 
 const dm = (d: string | null | undefined): string => {
   if (!d) return "";
@@ -104,7 +104,7 @@ const TYPE_COLOR: Record<SearchHitType, string> = {
   user: "#7a5c86",
 };
 
-function navFor(hit: SearchHit): SearchNav | null {
+function navFor(hit: SearchHit): SearchNav {
   switch (hit.type) {
     case "sales_order":
       return { kind: "sales_order", docNo: String(hit.id) };
@@ -135,7 +135,7 @@ function navFor(hit: SearchHit): SearchNav | null {
     case "consignment_return":
     case "supplier":
     case "customer":
-      return null;
+      return { kind: "page", to: hit.link };
   }
 }
 
@@ -260,7 +260,7 @@ export function MobileSearch({
                   </>
                 );
                 const cardStyle = { textAlign: "left" as const, padding: "11px 13px", borderLeft: `4px solid ${TYPE_COLOR[hit.type]}`, fontFamily: "inherit" };
-                return nav ? (
+                return (
                   <button
                     key={`${hit.type}-${hit.id}`}
                     className="card"
@@ -269,13 +269,6 @@ export function MobileSearch({
                   >
                     {body}
                   </button>
-                ) : (
-                  <div key={`${hit.type}-${hit.id}`} className="card" style={{ ...cardStyle, opacity: 0.82 }}>
-                    {body}
-                    <div style={{ marginTop: 5, fontSize: 10, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--mut2)" }}>
-                      Open on desktop
-                    </div>
-                  </div>
                 );
               })}
             </div>

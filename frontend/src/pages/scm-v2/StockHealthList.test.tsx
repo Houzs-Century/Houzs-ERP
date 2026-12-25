@@ -34,7 +34,7 @@ describe("StockHealthList", () => {
   it("blank-variant stock on a bound item carries a No variant marker so staff key the variant (owner 2026-12-02)", async () => {
     mount();
     await waitFor(() => expect(document.querySelectorAll("tbody tr").length).toBe(120));
-    expect(screen.getAllByText("No variant")).toHaveLength(1);
+    expect(screen.getAllByText(/^No variant: no order can take it/)).toHaveLength(1);
   });
   it("no sofa in the list, no Sofa set column", async () => {
     mount();

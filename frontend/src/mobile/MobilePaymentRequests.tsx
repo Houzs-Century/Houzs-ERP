@@ -25,6 +25,7 @@
  * allowed() resolves, so phone and desktop are gated by one declaration.
  * ------------------------------------------------------------------------- */
 
+import { FullPageButton } from "./FullPageButton";
 import { useMemo, useRef, useState } from "react";
 import {
   NO_EVENT_REASON_MIN, STAGE, answerText, awaitsFinance, fetchPaymentRequestFileBlobUrl, financeWorking, hasInstalments, isRefundRequest, mayAskBalance, pctOf, refundApprovalText, requestPaid, stageLabel,
@@ -255,7 +256,7 @@ function RequestDetailScreen({ id, onBack, onEdit, onBalance }: { id: string; on
       )}
       {finance && awaitsFinance(r) && (
         <div style={{ fontSize: 11.5, color: "var(--mut)" }}>
-          {refund ? "Approve it on the computer — Payment Requests › Make refund voucher." : "Answer it on the computer — Payment Requests › Make voucher or Make AP invoice."}
+          {refund ? "Approve it with Make refund voucher." : "Answer it with Make voucher or Make AP invoice."} <FullPageButton to="/scm/payment-requests" />
         </div>
       )}
       {refund && row("Refund on", r.refund_source_doc_no)}

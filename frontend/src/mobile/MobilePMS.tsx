@@ -52,6 +52,7 @@ import type { EventPnl } from "../pages/projects/types";
 import type { DetailForecast, LastEventExpoMap } from "../pages/projects/forecastLayers";
 import { LastEventExpoMapBlock } from "../pages/projects/LastEventExpoMap";
 import { MobileForecastLines } from "./MobilePmsForecast";
+import { FullPageButton } from "./FullPageButton";
 
 
 type ProjectListRow = {
@@ -468,6 +469,7 @@ function ProjectListView({
               <div className="scr-title">Projects</div>
             </div>
           </div>
+          <span style={{ marginLeft: "auto" }}><FullPageButton to="/projects?view=list" /></span>
           {/* New event (owner 2026-07-31) — same gate as the desktop button:
               the "Can open projects" tick, which the backend re-checks. */}
           {canCreateEvent(user) && (
@@ -964,6 +966,7 @@ function ProjectDetailView({
             <span className="chev">‹</span> Projects
           </button>
           <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <FullPageButton to={`/projects/${id}`} />
             {p && canManage && (
               <button
                 className="tinybtn"

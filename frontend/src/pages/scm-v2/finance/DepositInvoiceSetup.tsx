@@ -57,7 +57,7 @@ export function DepositInvoiceSetup() {
           <div className={css.cardBody} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 14px' }}>
             <Switch on={v.enabled} label="Issue a deposit invoice for every customer payment" disabled={!canSave || save.isPending}
               onClick={() => setDraft({ ...v, enabled: !v.enabled })}>
-              <span style={{ fontSize: 13 }}>Issue a deposit invoice for every customer payment</span>
+              <span style={{ fontSize: 13, whiteSpace: 'normal', minWidth: 0, textAlign: 'left' }}>Issue a deposit invoice for every customer payment</span>
             </Switch>
             <span className={css.muted}>from</span>
             <DateField value={v.fromDate} onChange={(d) => setDraft({ ...v, fromDate: d })} aria-label="Deposit invoices start from"

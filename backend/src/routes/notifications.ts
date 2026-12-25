@@ -73,6 +73,15 @@ export function alertProjectsCondition(user: {
   )`;
 }
 
+/** The ids behind {@link alertProjectsCondition}; `null` = every project. */
+export async function alertProjectIds(db: DB, user: Parameters<typeof alertProjectsCondition>[0], companies: number[] | undefined): Promise<number[] | null> {
+  const on = alertProjectsCondition(user);
+  if (on === null) return null;
+  const rows = await db.select({ id: projects.id }).from(projects)
+    .where(and(isNull(projects.archived_at), companies ? (companies.length > 0 ? inArray(projects.company_id, companies) : sql`1=0`) : undefined, on));
+  return rows.map((r) => r.id);
+}
+
 function isStatementTimeout(err: unknown): boolean {
   const e = err as { code?: unknown; message?: unknown } | null;
   return e?.code === "57014" || /statement timeout/i.test(String(e?.message ?? ""));

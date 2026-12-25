@@ -10,11 +10,17 @@
    "w": 1200,
    "h": 750,
    "boxes": {
-    "View tasks": [
-     1061,
-     113,
-     99,
-     30
+    "Needs you": [
+     221,
+     286,
+     58,
+     16
+    ],
+    "Try again": [
+     558,
+     330,
+     48,
+     17
     ]
    }
   },
@@ -591,6 +597,25 @@
      7,
      71,
      30
+    ]
+   }
+  },
+  "/overview": {
+   "file": "overview.webp",
+   "w": 1200,
+   "h": 750,
+   "boxes": {
+    "Needs you": [
+     221,
+     286,
+     58,
+     16
+    ],
+    "Try again": [
+     558,
+     330,
+     48,
+     17
     ]
    }
   },
@@ -2218,6 +2243,31 @@
     ]
    }
   },
+  "/scm/logistic-overview": {
+   "file": "scm-logistic-overview.webp",
+   "w": 1200,
+   "h": 750,
+   "boxes": {
+    "Open Last Mile": [
+     1111,
+     209,
+     76,
+     16
+    ],
+    "Deliveries": [
+     209,
+     162,
+     70,
+     26
+    ],
+    "Lorry capacity": [
+     279,
+     162,
+     93,
+     26
+    ]
+   }
+  },
   "/scm/maintenance": {
    "file": "scm-maintenance.webp",
    "w": 1200,
@@ -2560,22 +2610,16 @@
    "h": 750,
    "boxes": {
     "All categories": [
-     414,
-     343,
-     92,
+     358,
+     289,
+     97,
      23
     ],
     "All suppliers": [
-     513,
-     343,
-     86,
+     461,
+     289,
+     90,
      23
-    ],
-    "Breakdown": [
-     207,
-     345,
-     59,
-     18
     ]
    }
   },

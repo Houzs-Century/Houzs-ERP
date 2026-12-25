@@ -1608,8 +1608,7 @@ function ProjectsFinancesView() {
   // P&L by month / quarter / year is the trend on Project Overview.
   return (
     <div>
-      <PageHeader eyebrow="Operations · Projects · Project Overview" title="Project Overview"
-        description="Sales, costs and profit of every event in the period — from the keyed books, or from the Sales Orders until an event is settled." />
+      <PageHeader eyebrow="Operations · Projects · Project Overview" title="Project Overview" />
       <ProjectOverviewPage />
     </div>
   );

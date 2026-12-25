@@ -119,6 +119,7 @@ export function MonthBars({ title, series, months, span, loading, failed, note, 
           height={230}
           unit={unit}
           legend={false}
+          phone="scroll"
           ariaLabel={`${title}, month by month`}
           shaded={months.map((m) => shaded(m.month))}
           notes={months.map((m) => m.under)}

@@ -71,6 +71,7 @@ import { reportPhotoPaths, useServiceCaseDraft, type ServiceCaseDraft } from "..
 import { FormTouchScope, useFormGuard } from "../hooks/useLeaveGuard";
 import { CaseAddressFields, CASE_ADDRESS_MOBILE } from "../components/assr/CaseAddressFields";
 import { formatCaseAddress } from "../vendor/scm/lib/assr-case-address";
+import { FullPageButton } from "./FullPageButton";
 
 
 const INK = "#11140f";
@@ -391,6 +392,7 @@ function CaseList({
             <div className="eyebrow">After-sales</div>
             <div className="scr-title">Service Cases</div>
           </div>
+          <span style={{ marginLeft: "auto" }}><FullPageButton to="/assr?view=cases" /></span>
           <button onClick={onNew} className="iconbtn" aria-label="New service case">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={TEAL} strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
           </button>
@@ -998,6 +1000,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
           <button className="back" onClick={onBack}>
             <span className="chev">‹</span> {backLabel ?? "Cases"}
           </button>
+          <span style={{ marginLeft: "auto" }}><FullPageButton to={`/assr/${id}`} /></span>
           {!isLoading && !error && (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 7, flex: "none" }}>
               {isArchived ? (

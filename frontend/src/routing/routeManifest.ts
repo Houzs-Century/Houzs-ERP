@@ -9,6 +9,7 @@
 
 export const STAFF_ROUTE_PATTERNS = [
   "/",
+  "/overview",
   "/assr",
   "/assr/:id",
   "/sales",
