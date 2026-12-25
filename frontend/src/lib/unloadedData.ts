@@ -2,7 +2,7 @@ import type { Query, QueryKey } from "@tanstack/react-query";
 import * as badges from "../hooks/useAmendmentApprovals";
 import { ANNOUNCEMENT_FEED_KEY } from "../components/useAnnouncementBanner";
 import { buildQueryKey } from "../hooks/useQuery";
-import { TRANSFERS_AWAITING_DELIVERY_KEY } from "../vendor/scm/lib/stock-queries";
+import { TRANSFERS_AWAITING_DELIVERY_KEY } from "../vendor/scm/lib/stock-transfer-key";
 
 const background = (): ReadonlyArray<QueryKey> => [
   ...badges.badgeSourceKeys(),
