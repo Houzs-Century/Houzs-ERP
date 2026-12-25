@@ -481,7 +481,6 @@ function reviewPosSettings(params: Record<string, string>, body: Obj, before: un
   const sent = new Set(keyPaths(value, ""));
   const left = keyPaths(was, "").filter((k) => !sent.has(k));
   if (left.length) return refuse(`the POS ${group} settings are replaced as a whole, so every current field must be sent back, or it resets to its default; missing ${left.join(", ")}`);
-  if ("alert_email" in was && (typeof value.alert_email !== "string" || value.alert_email !== was.alert_email)) return refuse("the POS alert email is changed only in the ERP");
   if (!(POS_SETTINGS_GROUPS as readonly string[]).includes(group)) return refuse(`${group} is not a POS settings group`);
   const stored = normalizePosSettingsGroup(group as PosSettingsGroup, value);
   if (pinOf(stored) !== pinOf(value)) return refuse(`the POS ${group} settings would not be stored as sent (a value of the wrong type or shape, or a field the group does not have, falls back to the default); send each field in the type it has now`);

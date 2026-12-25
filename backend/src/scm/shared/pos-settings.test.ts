@@ -2,14 +2,14 @@ import { describe, expect, test } from "vitest";
 import { normalizePosSettings, normalizePosSettingsGroup, posSettingsDefaults, receiptHeaderLines, receiptNoFormatProblem } from "./pos-settings";
 
 describe("pos-settings", () => {
-  test("defaults: cash OFF, every cashless method ON, SST 8% unticked, 58 mm, 15 min logout, alerts to the office", () => {
+  test("defaults: cash OFF, every cashless method ON, SST 8% unticked, 58 mm, 15 min logout", () => {
     const d = posSettingsDefaults();
     expect(d.general.payment_methods).toEqual({ QR: true, CREDIT: true, DEBIT: true, EWALLET: true, CASH: false });
     expect(d.sst_receipt.sst_rate).toBe(8);
     expect(d.sst_receipt.sst_default_on).toBe(false);
     expect(d.sst_receipt.paper_width).toBe(58);
     expect(d.general.idle_logout_minutes).toBe(15);
-    expect(d.general.alert_email).toBe("hello@houzscentury.com");
+    expect(d.general).not.toHaveProperty("alert_email");
     expect(d.general.alert_pending_days).toBe(3);
     expect(d.general.booth_brands).toEqual(["AKEMI Cash & Carry", "AKEMI FRAGRANCE"]);
     expect(normalizePosSettingsGroup("general", { booth_brands: ["ZANOTTI", 7] }).booth_brands).toEqual(["ZANOTTI", "7"]);
@@ -21,14 +21,17 @@ describe("pos-settings", () => {
       idle_logout_minutes: 30,
       price_override: "OFF",
       payment_methods: { CASH: true, QR: "yes", BITCOIN: true },
-      alert_email: 42,
+      alert_email: "old@example.com",
+      daily_summary_email: true,
       surprise: 1,
       pos_store_warehouse_id: "abc-uuid",
     });
     expect(g.idle_logout_minutes).toBe(30);
     expect(g.price_override).toBe("OFF");
     expect(g.payment_methods).toEqual({ QR: true, CREDIT: true, DEBIT: true, EWALLET: true, CASH: true });
-    expect(g.alert_email).toBe("hello@houzscentury.com");
+    // A value stored or sent by an older screen is ignored, not an error.
+    expect(g).not.toHaveProperty("alert_email");
+    expect(g).not.toHaveProperty("daily_summary_email");
     expect((g as Record<string, unknown>).surprise).toBeUndefined();
     expect(g.pos_store_warehouse_id).toBe("abc-uuid");
     expect(normalizePosSettingsGroup("sst_receipt", "corrupt").paper_width).toBe(58);

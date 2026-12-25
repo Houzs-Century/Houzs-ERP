@@ -844,8 +844,8 @@ export default {
       ctx.waitUntil(
         runPosAlerts(env)
           .then((r) => {
-            if (r.opened || r.resolved || r.emailed || r.summaries || r.errors)
-              console.log(`[cron pos-alerts] opened=${r.opened} resolved=${r.resolved} emailed=${r.emailed} summaries=${r.summaries} errors=${r.errors}`);
+            if (r.opened || r.resolved || r.told || r.summaries || r.errors)
+              console.log(`[cron pos-alerts] opened=${r.opened} resolved=${r.resolved} told=${r.told} summaries=${r.summaries} errors=${r.errors}`);
           })
           .catch((e) => console.error("[cron pos-alerts]", e))
       );
