@@ -54,7 +54,7 @@ try {
     const posted = async (sp) => (await sp.unsafe(`SELECT count(*)::int AS n FROM announcements WHERE source = 'service_case_sla_digest'`))[0].n;
     const swap = (env, match, stub) => ({ ...env, DB: { prepare: (sql) => (sql.includes(match) ? stub : env.DB.prepare(sql)) } });
     const broken = { bind: () => ({ run: async () => { throw new Error('lost on purpose'); } }) };
-    const blindLook = { bind: () => ({ first: async () => null }) };
+    const blindOnce = (env) => { let looks = 0; return { ...env, DB: { prepare: (sql) => (sql.includes("source = 'service_case_sla_digest' AND created_at") && looks++ === 0 ? { bind: () => ({ first: async () => null }) } : env.DB.prepare(sql)) } }; };
 
     await scene('two runs on one day', async (env, sp) => {
       const due = (await loadAssrManagers(env)).length;
@@ -67,16 +67,25 @@ try {
       await sp.unsafe(`UPDATE announcements SET title = 'another count' WHERE source = 'service_case_sla_digest'`);
       await runAssrDailyDigest(env);
       check('10:30 posts nothing, even with another case count', await posted(sp) === 1, await posted(sp));
-      await runAssrDailyDigest(swap(env, "source = 'service_case_sla_digest' AND created_at", blindLook));
+      await runAssrDailyDigest(blindOnce(env));
       check('control: without the new look it posts twice', await posted(sp) === 2, await posted(sp));
     });
 
     await scene('10:00 lost', async (env, sp) => {
       await sp.unsafe(`INSERT INTO announcements (id, title, body, is_active, created_at, target_type, target_user_ids, source) VALUES ('ann-proof-old', 'old', 'old', 1, $1, 'USER_IDS', '[]', 'service_case_sla_digest')`, [new Date(Date.now() - 86400000).toISOString()]);
-      await runAssrDailyDigest(swap(env, 'INSERT INTO announcements', broken));
+      const error = await runAssrDailyDigest(swap(env, 'INSERT INTO announcements', broken)).then(() => 'none', (e) => e.message);
+      check('the lost run ends as failed, not OK', error === 'digest notice was not saved', error);
       check('the lost run posted nothing', await posted(sp) === 1, await posted(sp));
       await runAssrDailyDigest(env);
       check('10:30 posts it, and the notice of the day before does not block it', await posted(sp) === 2, await posted(sp));
+    });
+
+    await scene('same case count as the unread digest of yesterday', async (env, sp) => {
+      const RealDate = Date;
+      globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() - 86400000])); } };
+      try { await runAssrDailyDigest(env); } finally { globalThis.Date = RealDate; }
+      await runAssrDailyDigest(env);
+      check('today still gets its own digest', await posted(sp) === 2, await posted(sp));
     });
 
     await scene('System Health', async (_env, sp) => {
