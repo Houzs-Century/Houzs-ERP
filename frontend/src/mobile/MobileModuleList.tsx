@@ -30,6 +30,7 @@ import { mfgCategoryLabel } from "../vendor/scm/lib/product-categories-store";
 import { fmtCostPct } from "../vendor/scm/lib/cost-pct";
 import { supplierEmailList } from "../vendor/shared/supplier-emails";
 import { byStr } from "./mobile-list-compare";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 
@@ -377,10 +378,11 @@ export function MobileModuleList({
     <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
       <header className="hdr">
         {onBack && (
-          <div style={{ marginBottom: 8 }}>
+          <div className="hdr-row" style={{ marginBottom: 8 }}>
             <button className="back" onClick={onBack}>
               <span className="chev">{"‹"}</span> Menu
             </button>
+            <FullPageButton />
           </div>
         )}
         <div className="hdr-row">

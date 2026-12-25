@@ -21,6 +21,7 @@ import {
 } from "../vendor/scm/lib/amendment-approver";
 import { formatDate } from "../lib/utils";
 import { useStaffLookup } from "../hooks/useStaffLookup";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 
@@ -82,7 +83,7 @@ export function MobilePoAmendments({
           <button className="back" onClick={onBack}>
             <span className="chev">‹</span> Menu
           </button>
-          <span className="eyebrow">PO Revision Inbox</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="eyebrow">PO Revision Inbox</span><FullPageButton /></span>
         </div>
         <div className="hdr-row" style={{ marginTop: 2 }}>
           <div className="scr-title">PO Amendments</div>

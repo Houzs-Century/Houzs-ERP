@@ -7,6 +7,7 @@ import { compactVariant } from "../vendor/scm/lib/ds-variant-rows";
 import { primaryWhy, whyShort, whyTooltip } from "../vendor/scm/lib/dead-stock-why-label";
 import { DeadStockRowActions } from "../pages/scm-v2/ds/DeadStockRowActions";
 import { DsDetailBody } from "../pages/scm-v2/ds/DsDetail";
+import { FullPageButton } from "./FullPageButton";
 
 type Chip = "ALL" | "NONE" | "NUMBERED";
 const CHIPS: Array<[Chip, string]> = [["ALL", "All"], ["NONE", "Not numbered"], ["NUMBERED", "Numbered"]];
@@ -82,7 +83,7 @@ export function MobileDeadStock({ onBack, onOpen }: { onBack: () => void; onOpen
       <header className="hdr">
         <div className="hdr-row">
           <button className="back" onClick={onBack}><span className="chev">‹</span> Back</button>
-          <span className="eyebrow">Warehouse</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="eyebrow">Warehouse</span><FullPageButton /></span>
         </div>
         <div className="hdr-row" style={{ marginTop: 2 }}><div className="scr-title">Dead &amp; Extra Stock</div></div>
       </header>
@@ -119,7 +120,7 @@ export function MobileDsDetail({ dsNo, onBack }: { dsNo: string; onBack: () => v
       <header className="hdr">
         <div className="hdr-row">
           <button className="back" onClick={onBack}><span className="chev">‹</span> Back</button>
-          <span className="eyebrow">DS number</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="eyebrow">DS number</span><FullPageButton /></span>
         </div>
         <div className="hdr-row" style={{ marginTop: 2 }}><div className="scr-title">{dsNo}</div></div>
       </header>

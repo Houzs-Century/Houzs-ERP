@@ -21,6 +21,7 @@ import {
 import { fmtAmt, fmtSen } from "../lib/scm";
 import { formatDate } from "../lib/utils";
 import { buildVariantSummary, orderLineIdentity } from "@2990s/shared";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 
@@ -133,6 +134,7 @@ export function MobileFairReport({ onBack }: { onBack: () => void }) {
             <div className="eyebrow">Reports</div>
             <div className="scr-title">Sales Report</div>
           </div>
+          <span style={{ marginLeft: "auto" }}><FullPageButton /></span>
           <button onClick={() => setSheetOpen(true)} className="iconbtn" style={{ position: "relative", width: "auto", padding: "0 12px", gap: 6, fontFamily: "inherit", fontSize: 12.5, fontWeight: 700, color: "var(--ink2)" }} aria-label="Filters">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#414539" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18M6 12h12M10 19h4" /></svg>
             Filters

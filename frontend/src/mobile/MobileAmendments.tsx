@@ -29,6 +29,7 @@ import { useAuth as useHouzsAuth } from "../auth/AuthContext";
 import { salesOrderRefOf } from "../../../shared/src/lib/customer-ref";
 import { formatDate } from "../lib/utils";
 import { useStaffLookup } from "../hooks/useStaffLookup";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 /* ------------------------------------------------------------------ *
@@ -190,7 +191,7 @@ export function MobileAmendments({
           <button className="back" onClick={onBack}>
             <span className="chev">‹</span> Menu
           </button>
-          <span className="eyebrow">SO Revision Inbox</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="eyebrow">SO Revision Inbox</span><FullPageButton /></span>
         </div>
         <div className="hdr-row" style={{ marginTop: 2 }}>
           <div className="scr-title">Amendments</div>

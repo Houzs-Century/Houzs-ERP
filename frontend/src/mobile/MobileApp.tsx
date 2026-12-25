@@ -25,6 +25,8 @@ import { MobileModuleList, MODULE_CONFIGS, FORM_MEMBERS_EDIT } from "./MobileMod
 import { MobileInvitations } from "./MobileInvitations";
 import { mobileDestinationMatches, resolveMobileRoute, type MobileDestination, type MobileRoute } from "./mobileRoute";
 import { staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
+import { computerAddress } from "./computerAddress";
+import { FullPageContext } from "./FullPageButton";
 import { useAddressScreens } from "./useAddressScreens";
 import { MobileMenuSheet } from "./MobileMenuSheet";
 import { useItSupportConnected, withoutUnconnectedItSupport } from "../hooks/useItSupportConnected";
@@ -891,7 +893,9 @@ function MobileAppInner() {
   if (overlay !== null) return (
     <>
       <MobileCrashBoundary resetKey={`overlay:${screenKey}`} fallback={<MobileScreenFallback />}>
-        {overlay}
+        <FullPageContext.Provider value={{ to: computerAddress(screen, CONFIG_TO_ROUTE), open: openFullPage }}>
+          {overlay}
+        </FullPageContext.Provider>
       </MobileCrashBoundary>
       {annPopup}
       <LazySlot resetKey="pending-reminder" fallback={null}><PendingTasksReminder /></LazySlot>
@@ -903,6 +907,7 @@ function MobileAppInner() {
     <div className="hz-m" style={{ position: "fixed", inset: 0, background: "var(--app-bg)", display: "flex", flexDirection: "column" }}>
       <div style={{ flex: 1, position: "relative", overflow: "hidden" }}>
         <MobileCrashBoundary resetKey={`tab:${tab}`} fallback={<MobileScreenFallback />}>
+        <FullPageContext.Provider value={{ to: null, open: openFullPage }}>
           {tab === "orders" && (canOrders ? (
             <MobileSalesOrders
               onScan={() => setScreen({ t: "scan" })}
@@ -925,6 +930,7 @@ function MobileAppInner() {
             />
           ) : <TabLocked title="Calendar" />)}
           {tab === "profile" && <MobileProfile onLogout={logout} orgItems={withoutUnconnectedItSupport(profileOrgItems, itConnected)} onOpenOrg={openRoute} />}
+        </FullPageContext.Provider>
         </MobileCrashBoundary>
       </div>
 
