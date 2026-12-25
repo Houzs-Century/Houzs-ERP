@@ -29,7 +29,7 @@ function holdsEveryCompany(c: Context<{ Bindings: Env }>, mine: number[]): boole
   return every.length > 0 && every.every((co) => mine.includes(co.id));
 }
 
-async function companiesOf(c: Context<{ Bindings: Env }>, userId: number): Promise<number[]> {
+export async function companiesOf(c: Context<{ Bindings: Env }>, userId: number): Promise<number[]> {
   const r = await c.env.DB.prepare(`SELECT company_id FROM user_companies WHERE user_id = ?`)
     .bind(userId)
     .all<{ company_id: number | string }>();

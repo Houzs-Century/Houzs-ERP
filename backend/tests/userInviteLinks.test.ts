@@ -176,6 +176,39 @@ it.each([[[2], 2], [[1, 2], 1], [[2, 1], 1]])("an invitation that names no compa
   expect((await post("/invite", holds, brand)).status).toBe(200);
 });
 
+describe("inviting someone again keeps what the form did not fill in", () => {
+  beforeEach(() => {
+    run("INSERT INTO departments (id, name) VALUES (50, 'ZZ Dept'), (51, 'ZZ Other')");
+    run("CREATE TABLE position_policy (position_id INTEGER, cohort TEXT, profile TEXT, can_move_money INTEGER, can_write_config INTEGER, is_fleet INTEGER, duty TEXT)");
+    run("INSERT INTO positions (id, name, department_id) VALUES (60, 'ZZ Title', 50)");
+    run("UPDATE users SET name = 'ZZ Name', department_id = 50, position_id = 60, manager_id = 1, phone = '+60111234567' WHERE id = 5");
+    run("UPDATE user_companies SET company_id = 2 WHERE user_id = 5");
+  });
+  const place = () => run("SELECT name, department_id AS dept, position_id AS title, manager_id AS boss, phone FROM users WHERE id = 5")[0];
+  const kept = { name: "ZZ Name", dept: 50, title: 60, boss: 1, phone: "+60111234567" };
+
+  it.each<[string, object]>([
+    ["left out", {}],
+    ["sent empty, as the phone and the desktop form do", { name: null, department_id: null, position_id: null, manager_id: null, phone: null, company_ids: null }],
+  ])("%s", async (_how, blank) => {
+    expect((await post("/invite", [1, 2], { email: "zz@new.test", role_id: 3, ...blank })).status).toBe(200);
+    expect(place()).toEqual(kept);
+    expect(run("SELECT company_id FROM user_companies WHERE user_id = 5")).toEqual([{ company_id: 2 }]);
+    expect(run("SELECT department_id AS dept, position_id AS title, manager_id AS boss FROM invitations WHERE email = 'zz@new.test' AND accepted_at IS NULL")).toEqual([{ dept: 50, title: 60, boss: 1 }]);
+  });
+
+  it("a new department moves them, without the title of the old one", async () => {
+    expect((await post("/invite", [1, 2], { email: "zz@new.test", role_id: 3, department_id: 51, position_id: null, company_ids: [1] })).status).toBe(200);
+    expect(place()).toEqual({ ...kept, dept: 51, title: null });
+    expect(run("SELECT company_id FROM user_companies WHERE user_id = 5")).toEqual([{ company_id: 1 }]);
+  });
+
+  it("a title of another department is refused", async () => {
+    expect((await post("/invite", [1, 2], { email: "zz@new.test", role_id: 3, department_id: 51, position_id: 60 })).status).toBe(400);
+    expect(place()).toEqual(kept);
+  });
+});
+
 it("inviting an existing account again ends its AI connections", async () => {
   await post("/invite", [1, 2], reInvite);
   expect(run("SELECT id FROM mcp_tokens WHERE revoked_at IS NULL")).toEqual([]);

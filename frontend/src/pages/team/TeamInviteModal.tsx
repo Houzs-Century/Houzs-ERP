@@ -12,6 +12,7 @@ import type { TeamMember, Department, Position, Role } from "../../types";
 import { defaultRoleId, deriveDeptLead, divisionOf, Eyebrow, FIELD_SELECT_CLS } from "./teamShared";
 import { showsPosPinCard } from "./posPinEligibility";
 import { isExternalPosition, EXTERNAL_POSITION_MESSAGE } from "../../lib/externalPosition";
+import { emailProblemText } from "../../lib/invitations";
 import { useBranding } from "../../hooks/useBranding";
 import { defaultPersonalLocalPart, mailDomainOf } from "../MailCenter/mail-personal";
 
@@ -22,6 +23,7 @@ type SendResult = {
   email: string;
   invite_url?: string;
   email_sent?: boolean;
+  email_problem?: string | null;
   activated: boolean;
   email_alias?: string | null;
   posPinNotSaved: boolean;
@@ -165,6 +167,7 @@ export function TeamInviteModal({
       const res = await api.post<{
         invite_url?: string;
         email_sent?: boolean;
+        email_problem?: string | null;
         email_alias?: string | null;
         pos_pin_set?: boolean;
       }>("/api/users/invite", {
@@ -197,6 +200,7 @@ export function TeamInviteModal({
         email: email.trim(),
         invite_url: res.invite_url,
         email_sent: res.email_sent,
+        email_problem: res.email_problem,
         activated: withPassword && !!password,
         email_alias: res.email_alias,
         posPinNotSaved: res.pos_pin_set === false,
@@ -377,7 +381,7 @@ export function TeamInviteModal({
                 ? "The member can sign in right away with the password you set."
                 : sent.email_sent
                   ? "They'll receive a link to set their password. You can also share the link directly."
-                  : "Email didn't go out automatically — share the invite link below directly."}
+                  : `${emailProblemText(sent)} Copy the link below and send it to them yourself.`}
             </p>
           </div>
           {sent.posPinNotSaved && (

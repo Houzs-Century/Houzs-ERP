@@ -34,7 +34,7 @@ import { isPosPin, isPosPinPosition, setPosPinForUser } from "../services/posPin
 import { audit } from "../services/audit";
 
 import { getDb } from "../db/client";
-import { activeCompanyId, allowedCompanyIds } from "../scm/lib/companyScope";  import { companyListProblem, readableInvites, targetSharesActorCompany, targetWithinActorCompanies } from "./lib/actor-company-gate";
+import { activeCompanyId, allowedCompanyIds } from "../scm/lib/companyScope";  import { companiesOf, companyListProblem, readableInvites, targetSharesActorCompany, targetWithinActorCompanies } from "./lib/actor-company-gate";
 import {
   departments,
   invitations,
@@ -628,9 +628,9 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     .limit(1);
   const current = existing.at(0) ?? null;
 
-  let departmentId = body.department_id === undefined ? current?.department_id ?? null : body.department_id;
-  let positionId = body.position_id === undefined ? current?.position_id ?? null : body.position_id;
-  const managerId = body.manager_id === undefined ? current?.manager_id ?? null : body.manager_id;
+  let departmentId = body.department_id ?? current?.department_id ?? null;
+  let positionId = body.position_id ?? current?.position_id ?? null;
+  const managerId = body.manager_id ?? current?.manager_id ?? null;
   let positionSlug: string | null = null;
   if (positionId) {
     const pos = await db
@@ -644,7 +644,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
       .limit(1);
     if (pos.length === 0) return c.json({ error: "Position not found" }, 404);
     const fits = !departmentId || !pos[0].department_id || pos[0].department_id === departmentId;
-    if (!fits && body.position_id !== undefined) {
+    if (!fits && body.position_id) {
       return c.json(
         { error: "Position does not belong to the selected department" },
         400,
@@ -678,11 +678,11 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
 
   const held = allowedCompanyIds(c);
   const defaultCompanyId = held === undefined || held.includes(1) ? 1 : (activeCompanyId(c) ?? held[0]);
+  const picked = Array.isArray(body.company_ids) ? body.company_ids : [];
+  const already = current && picked.length === 0 ? await companiesOf(c, current.id) : [];
   const inviteCompanyIds = inviteScope.scoped
     ? [activeCompanyId(c) ?? defaultCompanyId]
-    : Array.isArray(body.company_ids) && body.company_ids.length > 0
-      ? body.company_ids
-      : [defaultCompanyId];
+    : [picked, already].find((ids) => ids.length > 0) ?? [defaultCompanyId];
   if (held !== undefined && !inviteCompanyIds.some((n) => held.includes(Number(n)))) {
     return c.json({ error: "Choose a company you work in for this member." }, 400);
   }
@@ -750,7 +750,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
         department_id: departmentId,
         position_id: positionId,
         manager_id: managerId,
-        ...(body.phone !== undefined ? { phone: normalizePhone(body.phone) } : {}),
+        ...(body.phone ? { phone: normalizePhone(body.phone) } : {}),
         status: activate ? "active" : "invited",
         invited_by: me.id || null,
         ...(activate

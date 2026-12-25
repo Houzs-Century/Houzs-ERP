@@ -4867,6 +4867,7 @@ export function InvitePanel({
     email: string;
     invite_url?: string;
     email_sent?: boolean;
+    email_problem?: string | null;
     pos_pin_set?: boolean;
   } | null>(null);
 
@@ -4933,6 +4934,7 @@ export function InvitePanel({
         email: string;
         invite_url?: string;
         email_sent?: boolean;
+        email_problem?: string | null;
         pos_pin_set?: boolean;
       }>("/api/users/invite", {
         email: email.toLowerCase().trim(),
@@ -5286,8 +5288,7 @@ export function InvitePanel({
               </>
             ) : (
               <>
-                The invitation email could not be sent — copy this link and
-                share it with{" "}
+                {emailProblemText(issued)} Copy this link and share it with{" "}
                 <span className="font-semibold text-ink">{issued.email}</span>{" "}
                 yourself.
               </>
