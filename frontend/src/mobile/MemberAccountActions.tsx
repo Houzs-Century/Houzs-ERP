@@ -24,7 +24,7 @@ function Eyebrow({ children }: { children: string }) {
   return <div className="ey" style={{ color: "var(--hz-c-ink-muted)", margin: "4px 2px 6px" }}>{children}</div>;
 }
 
-type MemberRow = { id?: unknown; email?: unknown; status?: unknown } | null | undefined;
+type MemberRow = { id?: unknown; email?: unknown; status?: unknown; invite_expired?: unknown } | null | undefined;
 
 export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: () => void }) {
   const { can } = useAuth();
@@ -146,7 +146,7 @@ export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: 
       <div style={{ display: "grid", gap: 8, marginBottom: 13 }}>
         {isInvited ? (
           <button className="btn" disabled={busy !== null} onClick={resendInvite} style={{ opacity: busy !== null ? 0.6 : 1 }}>
-            {busy === "resend" ? "Working…" : "Resend invitation"}
+            {busy === "resend" ? "Working…" : row?.invite_expired ? "Send a new invitation" : "Resend invitation"}
           </button>
         ) : (
           <>

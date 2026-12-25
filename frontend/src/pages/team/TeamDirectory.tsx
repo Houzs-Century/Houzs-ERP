@@ -241,8 +241,10 @@ export function TeamDirectory({
 
   async function resendInvite(u: TeamMember) {
     try {
-      await api.post(`/api/users/${u.id}/resend-invite`, {});
-      toast.success(`Invite re-sent to ${u.email}`);
+      const res = await api.post<{ email_sent?: boolean }>(`/api/users/${u.id}/resend-invite`, {});
+      if (res.email_sent) toast.success(`Invitation emailed to ${u.email}`);
+      else toast.error(`The email to ${u.email} did not go. Open their profile and use Copy link.`);
+      members.reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not resend the invite");
     }
@@ -288,13 +290,17 @@ export function TeamDirectory({
     }
     setBulkBusy(true);
     const results = await allSettledBounded(
-      pending.map((u) => () => api.post(`/api/users/${u.id}/resend-invite`, {})),
+      pending.map((u) => () => api.post<{ email_sent?: boolean }>(`/api/users/${u.id}/resend-invite`, {})),
     );
     setBulkBusy(false);
-    const failed = results.filter((r) => r.status === "rejected").length;
-    if (failed) toast.error(`Resend: ${failed} of ${results.length} failed`);
-    else toast.success(`Invites re-sent to ${results.length} member${results.length === 1 ? "" : "s"}`);
+    const notSent = pending.filter((_, i) => {
+      const r = results[i];
+      return r.status !== "fulfilled" || !r.value.email_sent;
+    });
+    if (notSent.length) toast.error(`Invitation email did not go to: ${notSent.map((u) => u.email).join(", ")}`);
+    else toast.success(`Invitations emailed to ${results.length} member${results.length === 1 ? "" : "s"}`);
     setSelectedIds(new Set());
+    members.reload();
   }
 
   function companyNamesOf(u: TeamMember): string {
@@ -460,10 +466,10 @@ export function TeamDirectory({
         label: "Status",
         width: "90px",
         render: (u) => {
-          const s = statusBadgeProps(u.status);
+          const s = statusBadgeProps(u.status, u.invite_expired ?? null);
           return <Badge tone={s.tone}>{s.label}</Badge>;
         },
-        getValue: (u) => statusBadgeProps(u.status).label,
+        getValue: (u) => statusBadgeProps(u.status, u.invite_expired ?? null).label,
       },
       {
         key: "actions",
@@ -481,8 +487,8 @@ export function TeamDirectory({
                 icon={<RefreshCw size={13} />}
                 variant="ghost"
                 size="xs"
-                aria-label="Resend invite"
-                title="Resend invite"
+                aria-label={u.invite_expired ? "Send a new invitation" : "Resend invite"}
+                title={u.invite_expired ? "Send a new invitation" : "Resend invite"}
                 onClick={() => resendInvite(u)}
               />
             )}
@@ -979,7 +985,9 @@ export function TeamDirectory({
         positions={positions.data?.positions ?? []}
         roles={roles.data?.roles ?? []}
         members={users}
-        companies={companiesQ.data?.companies ?? []}
+        companies={(companiesQ.data?.companies ?? []).filter(
+          (c) => !salesDirScoped || c.code === companiesQ.data?.activeCompanyCode,
+        )}
         salesDirScoped={salesDirScoped}
         presetDeptId={selection.kind === "dept" ? selection.id : null}
         onInvited={() => members.reload()}

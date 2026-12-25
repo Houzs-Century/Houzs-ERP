@@ -3,6 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
 import { api } from "../api/client";
 import "./mobile.css";
+import { MobileCompanyChips, companyIdsFrom } from "./MobileCompanyChips";
+import { MobileFormOutcome } from "./MobileFormOutcome";
+import type { FormOutcome } from "./member-form-outcome";
 import { PostcodeCascadeField } from "../vendor/scm/components/PostcodeCascadeField";
 import { PickListField } from "../vendor/scm/components/PickListField";
 import { PAYMENT_TERMS, PAYMENT_TERMS_CUSTOM, listEntryOf } from "../vendor/shared/pick-lists";
@@ -17,7 +20,8 @@ export type FormFieldType =
   | "money"
   | "textarea"
   | "postcode"
-  | "pick";
+  | "pick"
+  | "companies";
 
 /** The fixed lists a "pick" field offers (vendor/shared/pick-lists), as the desktop forms do. */
 export const PICK_LISTS = {
@@ -58,6 +62,7 @@ export type FormSchema = {
   idKey: string;
   fields: FormField[];
   responseIdKeys?: string[];
+  outcome?: (resp: unknown) => FormOutcome | null;
 };
 
 const num = (s: string) => parseFloat(String(s).replace(/,/g, "")) || 0;
@@ -135,6 +140,7 @@ export function MobileModuleForm({
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ outcome: FormOutcome; id: string } | null>(null);
 
   const [remoteOptions, setRemoteOptions] = useState<
     Record<string, { value: string; label: string }[]>
@@ -189,6 +195,10 @@ export function MobileModuleForm({
         if (!isEdit) body[f.key] = null;
         continue;
       }
+      if (f.type === "companies") {
+        if (!isEdit || raw !== seedValue(f, initial)) body[f.key] = companyIdsFrom(raw);
+        continue;
+      }
       if (f.type === "money") {
         const scale = f.moneyScale ?? 100;
         body[f.key] = Math.round(num(raw) * scale);
@@ -207,6 +217,11 @@ export function MobileModuleForm({
     return body;
   }
 
+  function finish(id: string) {
+    if (onSaved) onSaved(id);
+    else onBack();
+  }
+
   async function save() {
     setTouched(true);
     if (missing.length > 0) {
@@ -222,6 +237,7 @@ export function MobileModuleForm({
     try {
       const body = buildBody();
       let id = "";
+      let answer: unknown = null;
       if (isEdit) {
         if (!schema.updatePath) throw new Error("This record can't be edited.");
         const rowId = String(pickInitial(initial, schema.idKey) ?? initial?.id ?? "");
@@ -234,6 +250,7 @@ export function MobileModuleForm({
                 method: "PATCH",
                 body: JSON.stringify(body),
               });
+        answer = resp;
         id = readId(resp, schema) || rowId;
       } else {
         const resp =
@@ -243,11 +260,14 @@ export function MobileModuleForm({
                 method: "POST",
                 body: JSON.stringify(body),
               });
+        answer = resp;
         id = readId(resp, schema);
       }
       await qc.invalidateQueries({ queryKey: ["mobile-module"] });
-      if (onSaved) onSaved(id);
-      else onBack();
+      await qc.invalidateQueries({ queryKey: ["mobile-invitations"] });
+      const outcome = schema.outcome?.(answer) ?? null;
+      if (outcome) setDone({ outcome, id });
+      else finish(id);
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Couldn't save. Please try again.",
@@ -258,6 +278,8 @@ export function MobileModuleForm({
   }
 
   const title = `${isEdit ? "Edit" : "New"} ${schema.title}`;
+
+  if (done) return <MobileFormOutcome outcome={done.outcome} onDone={() => finish(done.id)} />;
 
   return (
     <div
@@ -326,6 +348,17 @@ export function MobileModuleForm({
                       if (has("city")) set("city", t.city);
                     }}
                     classes={{ field: "fld", label: "fld-l", select: "fld-i", input: "fld-i" }}
+                  />
+                );
+              }
+              if (f.type === "companies") {
+                return (
+                  <MobileCompanyChips
+                    key={f.key}
+                    label={f.label}
+                    value={values[f.key] ?? ""}
+                    preselect={!isEdit}
+                    onChange={(v) => set(f.key, v)}
                   />
                 );
               }

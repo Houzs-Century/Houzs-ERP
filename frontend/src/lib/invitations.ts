@@ -42,3 +42,13 @@ export async function copyNewInviteLink(inv: Pick<Invitation, "id" | "email">): 
     return { ok: false, text: "The browser did not allow the copy. Press Resend to email a new link: any link sent earlier no longer works." };
   }
 }
+
+/** What the server answered about the invitation email it sent while saving a member. */
+export type SentInvitation = { email: string; email_sent: boolean };
+
+/** One sentence for the admin after a save that sent a new invitation. */
+export function invitationSentText(invitation: SentInvitation): string {
+  return invitation.email_sent
+    ? `They have not joined yet, so a new invitation was emailed to ${invitation.email}.`
+    : `They have not joined yet, and the invitation email to ${invitation.email} did not go. Send it again from their profile.`;
+}

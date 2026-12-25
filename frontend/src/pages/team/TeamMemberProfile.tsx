@@ -7,6 +7,8 @@ import {
   requirePasswordChangeConfirmText,
   requirePasswordChangeDoneText,
 } from "../../lib/requirePasswordChange";
+import { invitationSentText, type SentInvitation } from "../../lib/invitations";
+import { InvitationCard } from "./InvitationCard";
 import { resetTwoStep, resetTwoStepConfirmText, resetTwoStepDoneText } from "../../lib/resetTwoStep";
 import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
@@ -114,7 +116,7 @@ export function TeamMemberProfile({
 
   const multiCompany = companies.length > 1;
   const role = roles.find((r) => r.id === member.role_id) ?? null;
-  const status = statusBadgeProps(member.status);
+  const status = statusBadgeProps(member.status, member.invite_expired ?? null);
 
   const draftPositionSlug =
     positions.find((p) => p.id === draft.position_id)?.slug ?? null;
@@ -182,8 +184,8 @@ export function TeamMemberProfile({
         JSON.stringify([...(member.company_ids ?? [])].sort())
       )
         patch.company_ids = draft.company_ids;
-      await api.patch(`/api/users/${member.id}`, patch);
-      toast.success("Assignment saved");
+      const res = await api.patch<{ invitation?: SentInvitation }>(`/api/users/${member.id}`, patch);
+      toast.success(res.invitation ? `Saved. ${invitationSentText(res.invitation)}` : "Assignment saved");
       if (showPosPin && !posPinSaved) setPinPrompt(true);
       onChanged();
     } catch (e) {
@@ -274,8 +276,8 @@ export function TeamMemberProfile({
     if (member.status === "disabled") {
       if (!(await dialog.confirm(`Re-enable ${member.name || member.email}?`))) return;
       try {
-        await api.patch(`/api/users/${member.id}`, { status: "active" });
-        toast.success("Account re-enabled");
+        const res = await api.patch<{ invitation?: SentInvitation }>(`/api/users/${member.id}`, { status: "active" });
+        toast.success(res.invitation ? invitationSentText(res.invitation) : "Account re-enabled");
         onChanged();
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "Could not enable the account");
@@ -623,6 +625,19 @@ export function TeamMemberProfile({
               canManage={canManage}
               pendingSave={!posPinSaved}
               autoOpen={pinPrompt}
+            />
+          )}
+
+          {tab === "details" && canManage && member.status === "invited" && (
+            <InvitationCard
+              key={member.email}
+              userId={member.id}
+              email={member.email}
+              onChanged={onChanged}
+              onCancelled={() => {
+                onChanged();
+                onClose();
+              }}
             />
           )}
 

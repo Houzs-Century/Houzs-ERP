@@ -24,9 +24,10 @@ type SendResult = {
   email_sent?: boolean;
   activated: boolean;
   email_alias?: string | null;
+  posPinNotSaved: boolean;
 };
 
-type BulkResult = { email: string; ok: boolean; error?: string };
+type BulkResult = { email: string; ok: boolean; emailed: boolean; error?: string };
 
 /** Split a pasted blob into unique, lower-cased, syntactically-plausible emails.
  *  Accepts newline / comma / semicolon / whitespace separators, and tolerates
@@ -165,6 +166,7 @@ export function TeamInviteModal({
         invite_url?: string;
         email_sent?: boolean;
         email_alias?: string | null;
+        pos_pin_set?: boolean;
       }>("/api/users/invite", {
         email: email.trim(),
         name: name.trim() || undefined,
@@ -197,6 +199,7 @@ export function TeamInviteModal({
         email_sent: res.email_sent,
         activated: withPassword && !!password,
         email_alias: res.email_alias,
+        posPinNotSaved: res.pos_pin_set === false,
       });
       onInvited();
     } catch (e) {
@@ -216,7 +219,7 @@ export function TeamInviteModal({
     const results: BulkResult[] = [];
     for (const addr of bulkEmails) {
       try {
-        await api.post("/api/users/invite", {
+        const res = await api.post<{ email_sent?: boolean }>("/api/users/invite", {
           email: addr,
           department_id: deptId,
           position_id: positionId,
@@ -224,9 +227,9 @@ export function TeamInviteModal({
           ...(roleId != null ? { role_id: roleId } : {}),
           ...(multiCompany && companyIds.length ? { company_ids: companyIds } : {}),
         });
-        results.push({ email: addr, ok: true });
+        results.push({ email: addr, ok: true, emailed: res.email_sent === true });
       } catch (e) {
-        results.push({ email: addr, ok: false, error: e instanceof Error ? e.message : "failed" });
+        results.push({ email: addr, ok: false, emailed: false, error: e instanceof Error ? e.message : "failed" });
       }
     }
     const invited = results.filter((r) => r.ok).map((r) => r.email);
@@ -377,6 +380,11 @@ export function TeamInviteModal({
                   : "Email didn't go out automatically — share the invite link below directly."}
             </p>
           </div>
+          {sent.posPinNotSaved && (
+            <div role="alert" className="rounded-lg border border-accent bg-warning-bg p-3 text-[12px] leading-relaxed text-warning-text">
+              The POS PIN was not saved. Open their profile and set it there.
+            </div>
+          )}
           {sent.email_alias && (
             <div className="rounded-lg border border-border bg-surface-2 p-3 text-[12px] leading-relaxed text-ink-secondary">
               Company email: <span className="font-mono text-ink">{sent.email_alias}</span>. It can send now. To receive mail,
@@ -410,10 +418,12 @@ export function TeamInviteModal({
           {(() => {
             const okCount = bulkResults.filter((r) => r.ok).length;
             const failCount = bulkResults.length - okCount;
+            const unsent = bulkResults.filter((r) => r.ok && !r.emailed).length;
             return (
               <div className="rounded-lg border border-primary bg-primary-soft p-4">
                 <div className="text-[13px] font-semibold text-primary-ink">
-                  {okCount} invite{okCount === 1 ? "" : "s"} sent
+                  {okCount - unsent} invite{okCount - unsent === 1 ? "" : "s"} emailed
+                  {unsent > 0 ? ` · ${unsent} email${unsent === 1 ? "" : "s"} did not go` : ""}
                   {failCount > 0 ? ` · ${failCount} failed` : ""}
                 </div>
                 <p className="mb-0 mt-1 text-[12px] leading-relaxed text-primary-ink">
@@ -430,7 +440,9 @@ export function TeamInviteModal({
                 className="flex items-center justify-between gap-2 rounded-md border border-border-subtle bg-surface-2 px-3 py-1.5"
               >
                 <span className="truncate font-mono text-[12px] text-ink">{r.email}</span>
-                {r.ok ? (
+                {r.ok && !r.emailed ? (
+                  <span className="flex-none text-[11.5px] text-err">Email did not go: open their profile and use Copy link</span>
+                ) : r.ok ? (
                   <span className="flex-none text-[11.5px] text-primary">Sent</span>
                 ) : (
                   <span className="flex-none text-[11.5px] text-err" title={r.error}>

@@ -27,9 +27,9 @@ describe("memberInviteFormFor", () => {
     expect(keys(memberInviteFormFor(FORM_MEMBERS, true))).not.toContain("role_id");
   });
 
-  test("only the Role field goes — email, name, department, position and phone stay", () => {
+  test("only the Role and Company fields go — email, name, department, position and phone stay", () => {
     expect(keys(memberInviteFormFor(FORM_MEMBERS, true))).toEqual(
-      keys(FORM_MEMBERS).filter((k) => k !== "role_id"),
+      keys(FORM_MEMBERS).filter((k) => k !== "role_id" && k !== "company_ids"),
     );
   });
 

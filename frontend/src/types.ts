@@ -490,6 +490,7 @@ export interface TeamMember {
   email: string;
   name: string | null;
   status: "invited" | "active" | "disabled";
+  invite_expired?: boolean;
   status_reason?: string | null;
   role_id: number;
   role_name: string;

@@ -8,9 +8,15 @@ Sales-Director carve-out for their own department.
 
 ## Statuses and flow
 
-- `users.status`: only invite sets `invited`; `PATCH /:id` may only move it to
-  `active` or `disabled` — never back to `invited`, and an edit never
-  re-sends the invite.
+- `users.status`: `PATCH /:id` accepts `active` or `disabled`. Switching on a
+  member who never accepted their invitation (no password, no crew PIN) stores
+  `invited` again and emails a new invitation; changing the email of a member
+  still waiting moves the invitation to the new address and sends it again.
+  Both answer `invitation: {email, email_sent}`.
+- `GET /api/users` carries `invite_expired`; the list shows "Expired". Both
+  Resend routes renew an expired invitation for 14 days; Copy Link still refuses it.
+- A pending member's desktop profile has the Invitation card (send, copy link,
+  cancel); the phone has the Pending Invitations card.
 - Invitation rows: `pending` → `accepted` (`accepted_at` set) or **revoked**
   (row deleted, and its placeholder user deleted with it). "Expiring soon
   (<2d)" / "Expired" are computed client-side from `expires_at`
@@ -170,7 +176,7 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
 - A member's company list is changed only for the companies the editor holds; a grant for another company stays as it was. While the editor's own companies cannot be read, the change is refused (503 `companies_unread`). Anything on a full-access member needs full access (roles-permissions.md).
 - Every write on `/api/users/:id` checks companies (`lib/actor-company-gate.ts`). Password, sign-in email, role, Title, company email, the two access ticks and deletion need ALL the member's companies; other details need ONE in common. A member keeps at least one company (disable instead of emptying the list). `tests/userInviteLinks.test.ts` walks every such route, so a new one needs the check too.
 - A new password (own change, reset link, admin, re-invite) or a new sign-in email ends every reset link already sent (`services/passwordResetLinks.ts`).
-- An invitation must name a company the inviter holds (400 otherwise); with none named it uses theirs.
+- An invitation must name a company the inviter holds (400 otherwise); with none named it uses theirs. A scoped Sales Director's invite always joins the company they are working in. The phone invite and edit forms offer the company choice.
 - `GET /invitations` never returns a link, and lists only accounts whose companies the reader holds. A Sales Director may re-invite only an account still `invited` in their own department; only an admin (`users.manage`) brings back a disabled one, by invitation or by PATCH `status`.
 - Account-takeover actions (`impersonate`, `reset-password`,
   `totp/disable`) must require the target's companies to be a **subset** of

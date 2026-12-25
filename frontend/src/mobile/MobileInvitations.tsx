@@ -270,11 +270,13 @@ export function MobileInvitations() {
                     onClick={() => doResend(inv)}
                     style={{ ...SMALL_BTN, opacity: busy ? 0.6 : 1 }}
                   >
-                    {busyId === inv.id ? "Working…" : "Resend"}
+                    {busyId === inv.id ? "Working…" : inviteExpiry(inv) === "expired" ? "Send a new invitation" : "Resend"}
                   </button>
-                  <button type="button" onClick={() => doCopy(inv)} style={SMALL_BTN}>
-                    Copy Link
-                  </button>
+                  {inviteExpiry(inv) !== "expired" && (
+                    <button type="button" onClick={() => doCopy(inv)} style={SMALL_BTN}>
+                      Copy Link
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={busy}
