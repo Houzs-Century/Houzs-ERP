@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
+import { servedFiles } from "./middleware/servedFiles";
+import { withStagingFiles } from "./middleware/stagingFiles";
 import { pollEtag, POLLED_LIST_PATHS } from "./middleware/pollEtag";
 import type { Env, ScanQueueMessage } from "./types";
 import { GIT_SHA, resolveBuildSha } from "./build-info";
@@ -273,6 +275,7 @@ app.use(
   }),
 );
 
+app.use("*", servedFiles);
 app.use("*", dbInject);
 
 app.get("/", (c) => c.json({ ok: true, service: "autocount-sync-api" }));
@@ -555,9 +558,9 @@ setMcpApp(app as unknown as Parameters<typeof setMcpApp>[0]);
 export { app };
 
 export default {
-  fetch: app.fetch,
+  fetch: (request: Request, env: Env, ctx: ExecutionContext) => app.fetch(request, withStagingFiles(env), ctx),
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    env = withPgDb(env);
+    env = withPgDb(withStagingFiles(env));
     const track = jobTracker(env);
     if (event.cron === "* * * * *") {
       ctx.waitUntil(
@@ -1237,7 +1240,7 @@ export default {
     }
   },
   async queue(batch: MessageBatch<ScanQueueMessage>, env: Env, _ctx: ExecutionContext) {
-    env = withPgDb(env);
+    env = withPgDb(withStagingFiles(env));
     for (const msg of batch.messages) {
       const body = msg.body;
       if (body && "distill" in body) {

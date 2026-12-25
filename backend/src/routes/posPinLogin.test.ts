@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAttemptSql, type AttemptStore } from "../../tests/lib/fakeAuthAttempts";
 
+const session = vi.hoisted(() => ({ origin: "pos" as string | undefined }));
 vi.mock("../middleware/auth", () => {
-  const signedIn = async (c: { set(k: string, v: unknown): void }, next: () => Promise<void>) => { c.set("user", { id: 7, permissions_set: new Set(["*"]) }); await next(); };
+  const signedIn = async (c: { set(k: string, v: unknown): void }, next: () => Promise<void>) => { c.set("user", { id: 7, permissions_set: new Set(["*"]) }); c.set("sessionOrigin", session.origin); await next(); };
   return { auth: signedIn, requirePermission: () => signedIn, requireAnyPermission: () => signedIn };
 });
 vi.mock("../middleware/companyContext", async (original) => ({
@@ -21,12 +22,16 @@ const { AUTH_ATTEMPT_LIMITS } = await import("../services/authAttempts");
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const PIN = "482915";
 const PIN_HASH = await hashPassword(PIN);
+const PASSWORD = "Zz-test-password-1";
+const PASSWORD_HASH = await hashPassword(PASSWORD);
 const SHARED_ADDRESS = "2a06:98c0:3600::103";
 
 function shop(o: { counterDown?: boolean; failAt?: string } = {}) {
   const counts = new Map() as AttemptStore;
   const sessions: unknown[] = [];
   const asked: string[] = [];
+  const logged: unknown[][] = [];
+  let pinRemoved = false;
   const DB = {
     prepare(sql: string) {
       let a: unknown[] = [];
@@ -40,6 +45,8 @@ function shop(o: { counterDown?: boolean; failAt?: string } = {}) {
           asked.push(sql);
           if (sql.includes("AS staff_id, s.active")) return { staff_id: id(1), staff_active: true, position_slug: "sales-exec", has_pin: true, updated_at: null };
           if (sql.includes("SELECT id FROM scm.staff")) return { id: id(1) };
+          if (sql.includes("SELECT password_hash FROM users")) return { password_hash: PASSWORD_HASH };
+          if (sql.includes("SELECT pin_hash FROM scm.pos_pins")) return pinRemoved ? null : { pin_hash: PIN_HASH };
           if (sql.includes("FROM scm.pos_pins p")) return a[0] === id(1) ? { pin_hash: PIN_HASH, user_id: 7, position_slug: "sales-exec" } : null;
           return null;
         },
@@ -49,6 +56,8 @@ function shop(o: { counterDown?: boolean; failAt?: string } = {}) {
           return { results: [{ id: id(1), staff_code: "ZZ1", name: "ZZ One" }, { id: id(2), staff_code: "ZZ2", name: "ZZ Two" }] };
         },
         async run() {
+          if (sql.includes("INSERT INTO audit_events")) logged.push(a);
+          if (sql.includes("DELETE FROM scm.pos_pins")) pinRemoved = true;
           if (runAttemptSql(counts, sql, a) === undefined && sql.startsWith("INSERT INTO sessions")) sessions.push(a);
           return { meta: {} };
         },
@@ -60,7 +69,8 @@ function shop(o: { counterDown?: boolean; failAt?: string } = {}) {
   const login = (staff: number, pin: string, address = "198.51.100.7") =>
     pos.request("/pin-login", { method: "POST", headers: { "content-type": "application/json", "CF-Connecting-IP": address }, body: JSON.stringify({ staffId: id(staff), pin }) }, env);
   const post = (path: string, pin: string) => pos.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin }) }, env);
-  return { env, login, post, counts, sessions, asked };
+  const send = (path: string, body: unknown) => pos.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, env);
+  return { env, login, post, send, counts, sessions, asked, logged };
 }
 
 describe("shop tablet PIN sign-in", () => {
@@ -170,7 +180,7 @@ describe("shop tablet PIN sign-in", () => {
     expect((await s.post(path, "777777")).status).toBe(400);
     for (let i = 0; i < 12; i++) await s.login(1, "111222");
     expect((await s.login(1, PIN)).status).toBe(429);
-    expect((await s.post(path, PIN)).status).toBe(200);
+    expect((await s.send(path, { pin: PIN, confirm_password: PASSWORD })).status).toBe(200);
     expect((await s.login(1, PIN)).status).toBe(200);
   });
 
@@ -181,7 +191,7 @@ describe("shop tablet PIN sign-in", () => {
       vi.setSystemTime(Date.now() + AUTH_ATTEMPT_LIMITS.posPinStaff.windowSec * 1000);
     }
     expect((await s.login(1, PIN)).status).toBe(429);
-    expect((await s.post("/set-pin", PIN)).status).toBe(200);
+    expect((await s.send("/set-pin", { pin: PIN, confirm_password: PASSWORD })).status).toBe(200);
     expect((await s.login(1, PIN)).status).toBe(200);
   });
 
@@ -208,5 +218,44 @@ describe("shop tablet PIN sign-in", () => {
     const r = (await (await pos.request("/sales-staff", { headers: { "x-company-id": "2" } }, s.env)).json()) as { staff: { has_pin: boolean }[] };
     expect(r.staff.map((x) => x.has_pin)).toEqual([true, true]);
     expect(s.asked.join("\n")).not.toContain("pos_pins");
+  });
+});
+
+describe("changing one's own shop PIN", () => {
+  const NEW_PIN = "739251";
+
+  it("takes the current PIN or the account password", async () => {
+    const s = shop();
+    const none = await s.send("/set-pin", { pin: NEW_PIN });
+    expect(none.status).toBe(428);
+    expect(await none.json()).toMatchObject({ message: "Enter your current PIN or your account password to change the PIN." });
+    expect((await s.send("/set-pin", { pin: NEW_PIN, current_pin: "111222" })).status).toBe(401);
+    expect((await s.send("/set-pin", { pin: NEW_PIN, confirm_password: "wrong" })).status).toBe(422);
+    expect((await s.send("/set-pin", { pin: NEW_PIN, current_pin: PIN })).status).toBe(200);
+    expect((await s.send("/set-pin", { pin: NEW_PIN, confirm_password: PASSWORD })).status).toBe(200);
+  });
+
+  it("someone with no PIN yet is asked for their password", async () => {
+    const s = shop();
+    expect((await s.send("/admin-reset-pin/7", {})).status).toBe(200);
+    const asked = await s.send("/set-pin", { pin: NEW_PIN, current_pin: PIN });
+    expect(asked.status).toBe(428);
+    expect(await asked.json()).toMatchObject({ error: "step_up_required", needs_code: false });
+  });
+
+  it("a proof that is sent is always checked, and wrong passwords are capped", async () => {
+    const s = shop();
+    expect((await s.send("/set-pin", { pin: NEW_PIN, current_pin: "111222" })).status).toBe(401);
+    for (let i = 0; i < AUTH_ATTEMPT_LIMITS.posPinStaff.max; i++) await s.send("/set-pin", { pin: NEW_PIN, confirm_password: "wrong" });
+    expect((await s.send("/set-pin", { pin: NEW_PIN, confirm_password: PASSWORD })).status).toBe(429);
+  });
+
+  it("each change and removal leaves a log row without the PIN", async () => {
+    const s = shop();
+    expect((await s.send("/set-pin", { pin: NEW_PIN, current_pin: PIN })).status).toBe(200);
+    expect((await s.send("/admin-set-pin/7", { pin: NEW_PIN })).status).toBe(200);
+    expect((await s.send("/admin-reset-pin/7", {})).status).toBe(200);
+    expect(s.logged.map((row) => row[2])).toEqual(["user.pos_pin.self_set", "user.pos_pin.set", "user.pos_pin.clear"]);
+    expect(JSON.stringify(s.logged)).not.toContain(NEW_PIN);
   });
 });

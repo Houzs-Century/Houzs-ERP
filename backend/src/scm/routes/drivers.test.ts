@@ -143,7 +143,7 @@ describe('PATCH edits the profile without disturbing the carrier link', () => {
 describe('driver photo endpoint', () => {
   it('stores the object + key on POST and streams it back on GET', async () => {
     const h = harness({ drivers: [driverRow()] });
-    const bytes = new Uint8Array([1, 2, 3, 4, 5]);
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]);
     const post = await h.app.request('/drivers/d1/photo?name=lic.png', {
       method: 'POST', headers: { 'content-type': 'image/png' }, body: bytes,
     }, h.env);
@@ -169,7 +169,7 @@ describe('driver photo endpoint', () => {
   it('404s on POST for an unknown driver', async () => {
     const h = harness({ drivers: [driverRow()] });
     const res = await h.app.request('/drivers/nope/photo', {
-      method: 'POST', headers: { 'content-type': 'image/png' }, body: new Uint8Array([9]),
+      method: 'POST', headers: { 'content-type': 'image/png' }, body: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
     }, h.env);
     expect(res.status).toBe(404);
     expect((await res.json() as { error: string }).error).toBe('driver_not_found');
