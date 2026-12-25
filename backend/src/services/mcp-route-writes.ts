@@ -330,7 +330,7 @@ export function droppedRows(route: CatalogRoute, before: unknown, body: unknown,
       if (!route.listKeys?.[top] && (route.newLists?.includes(top) || route.inputLists?.includes(top))) continue;
       return route.listKeys
         ? `${at} is a list this route replaces, and it is not one the AI can check entry by entry. Do it in the ERP.`
-        : `${at}: the AI may send a list only where a reviewed check shows no existing row is dropped (or the list is new content), and this route has none. Do it in the ERP.`;
+        : `The AI cannot send a list for this action (${at}), so nothing was prepared. Ask again without it, or make the change on its screen in the ERP.`;
     }
     const from = typeof check === "string" ? check : check.from;
     const match = typeof check === "string" ? null : check.match;

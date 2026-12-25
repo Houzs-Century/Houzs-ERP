@@ -304,7 +304,7 @@ describe("re-review of #6516 at 0d5b08c66 (2026-12-15)", () => {
     expect(droppedRows(regions, { regionCodes: ["KL"] }, { regionCodes: ["KL"], extra: { codes: ["X"] } })).toMatch(/extra\.codes is a list this route replaces/);
     const missed = routeOf("PUT", "/api/hr/trip-pay/missed");
     expect(missed.listKeys).toBeUndefined();
-    expect(droppedRows(missed, null, { month: "2026-12", rows: { a: [1] } })).toMatch(/rows\.a: the AI may send a list only where a reviewed check shows no existing row is dropped/);
+    expect(droppedRows(missed, null, { month: "2026-12", rows: { a: [1] } })).toMatch(/cannot send a list for this action \(rows\.a\)/);
     expect(droppedRows(missed, null, { month: "2026-12" })).toBeNull();
   });
 
@@ -762,12 +762,12 @@ describe("review of #6516 at b04cc357e (2026-12-15)", () => {
 
   it("must-fix 2: a list is refused unless the route checks it or it is new content", () => {
     expect(droppedRows(routeOf("PUT", "/api/scm/model-free-gifts"), null, { modelId: "m1", gifts: [] })).toMatch(/gifts: the current list could not be read/);
-    expect(droppedRows(routeOf("PATCH", "/api/scm/sofa-combo-presets/:id"), null, { slots: [] })).toMatch(/slots: the AI may send a list only/);
-    expect(droppedRows(routeOf("PATCH", "/api/scm/quotes/:id"), { quote: { cart: [{ id: "A" }, { id: "B" }] } }, { lines: [{ id: "A" }], subtotal: 1, total: 1 })).toMatch(/lines: the AI may send a list only/);
-    expect(droppedRows(routeOf("PATCH", "/api/mail-center/threads/:id"), null, { labels: [] })).toMatch(/labels: the AI may send a list only/);
+    expect(droppedRows(routeOf("PATCH", "/api/scm/sofa-combo-presets/:id"), null, { slots: [] })).toMatch(/cannot send a list for this action \(slots\)/);
+    expect(droppedRows(routeOf("PATCH", "/api/scm/quotes/:id"), { quote: { cart: [{ id: "A" }, { id: "B" }] } }, { lines: [{ id: "A" }], subtotal: 1, total: 1 })).toMatch(/cannot send a list for this action \(lines\)/);
+    expect(droppedRows(routeOf("PATCH", "/api/mail-center/threads/:id"), null, { labels: [] })).toMatch(/cannot send a list for this action \(labels\)/);
     expect(droppedRows(routeOf("POST", "/api/scm/mfg-purchase-orders"), null, { items: [{ itemCode: "X" }] })).toBeNull();
     expect(droppedRows(routeOf("POST", "/api/scm/mfg-sales-orders/:docNo/items"), null, { variants: [{ k: "v" }] })).toBeNull();
-    expect(droppedRows(routeOf("POST", "/api/scm/mfg-sales-orders/:docNo/items"), null, { variants: [], other: [1] })).toMatch(/other: the AI may send a list only/);
+    expect(droppedRows(routeOf("POST", "/api/scm/mfg-sales-orders/:docNo/items"), null, { variants: [], other: [1] })).toMatch(/cannot send a list for this action \(other\)/);
   });
 
   it("must-fix 3: area-rate reset, spread months null and trip in-house null hard-delete, so the routes are never", () => {
@@ -830,7 +830,7 @@ describe("re-review of #6516 at aa67ff3b6 (2026-12-15)", () => {
 
   it("must-fix: a create route gets no list exemption; it sends a list only where it declares newLists", () => {
     const fake: CatalogRoute = { ...routeOf("POST", "/api/scm/mfg-purchase-orders"), newLists: undefined };
-    expect(droppedRows(fake, null, { items: [{ itemCode: "X" }] })).toMatch(/items: the AI may send a list only/);
+    expect(droppedRows(fake, null, { items: [{ itemCode: "X" }] })).toMatch(/cannot send a list for this action \(items\)/);
     expect(droppedRows(routeOf("POST", "/api/scm/mfg-purchase-orders"), null, { items: [{ itemCode: "X" }] })).toBeNull();
     for (const r of WRITE_CATALOG) for (const k of r.newLists ?? []) expect(r.body ?? [], `${r.method} ${r.path} ${k}`).toContain(k);
   });
@@ -862,7 +862,7 @@ describe("coverage routes after the re-review of #6516 at aa67ff3b6 (2026-12-15)
   it("coverage creates send lists only where they declare them; a proxied meeting create cannot", () => {
     expect(droppedRows(routeOf("POST", "/api/scm/po-amendments"), null, { poId: "po1", reason: "x", lines: [{ changeType: "ADD" }] })).toBeNull();
     expect(droppedRows(routeOf("POST", "/api/scm/grns"), null, { items: [{ qty: 1 }] })).toBeNull();
-    expect(droppedRows(routeOf("POST", "/api/meetings/meetings"), null, { title: "x", attendees: [1] })).toMatch(/attendees: the AI may send a list only/);
+    expect(droppedRows(routeOf("POST", "/api/meetings/meetings"), null, { title: "x", attendees: [1] })).toMatch(/cannot send a list for this action \(attendees\)/);
   });
 });
 

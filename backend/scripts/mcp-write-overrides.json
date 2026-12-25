@@ -6960,6 +6960,9 @@
    "reviewShows": [
     "ids",
     "tier"
+   ],
+   "inputLists": [
+    "ids"
    ]
   },
   "POST /api/scm/fabric-tracking/bulk-upsert": {

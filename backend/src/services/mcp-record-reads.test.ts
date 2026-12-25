@@ -118,7 +118,7 @@ describe("closed gaps: body types, full-replace keys and input lists (owner 2026
     expect(bodyRefusal(route, { a: 1 })).toMatch(/missing b/);
     expect(bodyRefusal(route, { a: 1, b: "x", ids: [1, 2] })).toBeNull();
     expect(droppedRows(route, {}, { ids: [1, 2] })).toBeNull();
-    expect(droppedRows({ ...route, inputLists: [] }, {}, { ids: [1, 2] })).toMatch(/may send a list only/);
+    expect(droppedRows({ ...route, inputLists: [] }, {}, { ids: [1, 2] })).toMatch(/cannot send a list for this action/);
   });
 
   it("the gaps file lists only what is left, each with why", () => {
