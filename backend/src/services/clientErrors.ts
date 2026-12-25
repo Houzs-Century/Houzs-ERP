@@ -1,4 +1,5 @@
 import type { Env } from "../types";
+import { todayMyt } from "../scm/lib/my-time";
 import { fmtDate } from "../scm/shared/format";
 import { postPersonalNotice } from "./personalNotice";
 import { usersOnDeskFor } from "./permissionHolders";
@@ -39,11 +40,11 @@ export async function runClientErrorDigest(
   const occurrences = screens.reduce((sum, r) => sum + r.n, 0);
   if (occurrences === 0) return { told: 0, occurrences, purged };
 
-  const day = new Date().toISOString().slice(0, 10);
+  const day = todayMyt();
   const already = await env.DB.prepare(
     `SELECT id FROM announcements WHERE source = 'screen_crashes' AND created_at >= ? LIMIT 1`,
   )
-    .bind(day)
+    .bind(new Date(`${day}T00:00:00+08:00`).toISOString())
     .first<{ id: string }>();
   const { userIds } = already ? { userIds: [] } : await usersOnDeskFor(env, "it.view");
   if (userIds.length === 0) return { told: 0, occurrences, purged };
