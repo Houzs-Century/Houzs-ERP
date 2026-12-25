@@ -69,6 +69,10 @@ const RULES: Rule[] = [
     group: COLUMN_GROUPS.basic,
     any: /\b(journal|je|ledger|entries|result|what|done|posted|registered|requested|consumed at|reopened|period|rev|file|line|document|parent|delta|actual|where it is|avg resolution|completion|doc|no\.?|number|ref|reference|date|dates|status|stage|type|kind|code|name|title|label|description|purpose|remark|remarks|note|notes|reason|created|updated|company|brand|branding|project|category|group|series|source|progress|priority|rating|active|enabled|default|id|photo|photos|lines|case|cases|closed|breached|follow up|message|emailed|expires|scope|from|to|check|accepted|gaps|main|actions|history|metrics|maintenance|calendar|month|custom|all)\b/,
   },
+  // Last, so they only catch columns no family above claims.
+  { group: COLUMN_GROUPS.logistics, any: /\b(region|lorries|outstation|overnight)\b/ },
+  { group: COLUMN_GROUPS.people, any: /\b(shift|users|who)\b/ },
+  { group: COLUMN_GROUPS.basic, any: /\b(day|events?|action|change|entry)\b/ },
 ];
 
 /**
