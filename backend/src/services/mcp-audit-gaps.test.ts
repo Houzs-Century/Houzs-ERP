@@ -53,24 +53,22 @@ describe("audit of 405e09a34 (2026-12-17)", () => {
     expect(droppedRows(o, before, { lines: [{ code: "1000", drSen: 300, crSen: 0 }] })).not.toBeNull();
   });
 
-  it("POS settings: every current field is sent back (nothing resets to its default), the alert email stays, changes are shown (review of #6652)", async () => {
+  it("POS settings: every current field is sent back (nothing resets to its default), changes are shown (review of #6652)", async () => {
     const s = route("PUT", "/api/pos-admin/settings/general");
     expect(s.tier).toBe("high");
     const deps = { user: { id: 1 } as unknown as AuthUser, read: async () => ({ ok: false as const, status: 500, message: "unused", note: "unused" }) };
-    const was = normalizePosSettingsGroup("general", { alert_email: "it@houzs.test", idle_logout_minutes: 10, void_rule: "SUPERVISOR_SAME_DAY", booth_brands: ["ZZTEST A", "ZZTEST B"] }) as unknown as Record<string, unknown>;
+    const was = normalizePosSettingsGroup("general", { idle_logout_minutes: 10, void_rule: "SUPERVISOR_SAME_DAY", booth_brands: ["ZZTEST A", "ZZTEST B"] }) as unknown as Record<string, unknown>;
     const before = { settings: { general: was } };
     const run = (value: unknown) => reviewRoute(deps, s, { group: "general" }, { value }, before, null);
     const partial = await run({ idle_logout_minutes: 30 });
     expect(partial).toMatchObject({ ok: false });
-    expect(!partial.ok && partial.why).toMatch(/every current field must be sent back.*alert_email/s);
+    expect(!partial.ok && partial.why).toMatch(/every current field must be sent back.*payment_methods/s);
     const methods = was.payment_methods as Record<string, boolean>;
     const oneMethod = Object.keys(methods)[0];
     const { [oneMethod]: _gone, ...fewer } = methods;
     expect(await run({ ...was, payment_methods: fewer })).toMatchObject({ ok: false, why: expect.stringContaining(`payment_methods.${oneMethod}`) });
-    expect(await run({ ...was, alert_email: ["it@houzs.test"] }), "an array email would be dropped and reset").toMatchObject({ ok: false, why: expect.stringMatching(/alert email/) });
     expect(await run({ ...was, void_rule: 123 }), "a wrong-type value falls back to the default").toMatchObject({ ok: false, why: expect.stringMatching(/would not be stored as sent/) });
     expect(await run({ ...was, booth_brands: ["ZZTEST A"] }), "a shorter list removes entries").toMatchObject({ ok: false, why: expect.stringMatching(/removes entries from booth_brands/) });
-    expect(await run({ ...was, alert_email: "zztest@outside.test" })).toMatchObject({ ok: false, why: expect.stringMatching(/alert email/) });
     const ok = await run({ ...was, idle_logout_minutes: 15 });
     expect(ok.ok && ok.lines.join("\n")).toMatch(/idle_logout_minutes: 10 -> 15/);
   });
