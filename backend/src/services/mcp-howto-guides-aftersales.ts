@@ -47,6 +47,7 @@ export const AFTERSALES_GUIDES: HowtoGuide[] = [
       "A case ASSR/YYMM-NNN is created at stage Pending Review, with the customer, phone and address copied from the Sales Order.",
       "The supplier is auto-filled from the PO raised for that SO line (or the item's main supplier) where one exists.",
       "The case appears in Service Cases and, for the Sales rep, in My Cases.",
+      "If the order already has a delivery order and the customer has a usable phone number, the ERP sends the customer a WhatsApp saying the request was received. A case opened through the AI does not send it.",
     ],
     warnings: [
       "The complaint date is stamped by the server at create and can never be edited.",
@@ -287,7 +288,7 @@ export const AFTERSALES_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Record a customer payment / receipt",
     module: "Finance",
-    keywords: ["receipt", "customer payment", "deposit", "collection", "official receipt", "confirm money", "record payment", "收款", "收据", "订金", "付款", "bayaran", "resit", "deposit pelanggan"],
+    keywords: ["receipt", "customer payment", "deposit", "collection", "official receipt", "confirm money", "record payment", "customer paid", "payment received from customer", "收款", "收据", "SO 的收据", "订金", "付款", "bayaran", "resit", "deposit pelanggan"],
     purpose: `A customer's payment for an order is recorded on the Sales Order's Payments card; the ERP then creates the draft official receipt and deposit invoice by itself. Finance confirms the money on the Receipts page, which also raises receipts for sundry income and other debtors.`,
     prerequisites: [
       "The Sales Order exists and is not a draft.",

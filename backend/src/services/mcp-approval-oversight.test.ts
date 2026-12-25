@@ -47,7 +47,7 @@ function fakeDb(actions: Row[], decisions: Row[] = []) {
             const r = actions.find((x) => x.id === a[2] && x.user_id !== a[3] && x.used_at === null && x.outcome === "awaiting_approval" && String(x.expires_at) > String(a[4]));
             if (!r) return null as T;
             Object.assign(r, { used_at: a[0], outcome: "rejected", outcome_note: a[1] });
-            return { user_id: r.user_id, summary: r.summary } as T;
+            return { user_id: r.user_id, summary: r.summary, payload_json: r.payload_json } as T;
           }
           throw new Error(q);
         },
@@ -120,6 +120,15 @@ describe("Stop someone else's waiting change", () => {
     expect(actions[0].payload_json).toBe(payload());
     expect(audits[0]).toMatchObject({ entityId: "mcpx_a", meta: { ownerId: 41, stoppedBy: 1 } });
     expect(notices[0]).toMatchObject({ ownerId: 41, title: "Your AI change was stopped: Edit ZZTEST-SO-9" });
+  });
+
+  it("names the change by its first line on the card, never by an address", async () => {
+    const plain = { path: "/api/scm/warehouse/racks/8c0e4a52-0000-4000-8000-000000000001", module: "warehouse", body: { status: "INACTIVE" }, summary: "PATCH /api/scm/warehouse/racks/8c0e4a52-0000-4000-8000-000000000001" };
+    const db = fakeDb([row("mcpx_a", 41, { payload_json: payload(plain), summary: plain.summary })]);
+    const { d, audits, notices } = deps(db);
+    await stopOthers(d, ADMIN, "mcpx_a", NOW);
+    expect(notices[0].title).toMatch(/^Your AI change was stopped: [A-Z]/);
+    expect(`${notices[0].title} ${audits[0].summary}`).not.toMatch(/PATCH|\/api\//);
   });
 
   it("not a Super Admin, own change, already decided, expired or a bad id: refused, nothing written", async () => {

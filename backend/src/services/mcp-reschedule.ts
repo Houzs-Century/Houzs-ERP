@@ -1,3 +1,4 @@
+import { chatCard } from "./mcp-chat-card";
 import { HC_MESSAGE_STATUS_VALUES } from "../scm/lib/message-status-values";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { bulkPayload, bulkRowsOf, prepareRows, type ProposeOne } from "./mcp-bulk";
@@ -155,7 +156,7 @@ export async function proposeReschedule(given: RouteWriteDeps, args: Obj, compan
       tier: "high",
       orders,
       ...(already.length ? { alreadyDone: already, alreadyDoneNote: "These orders already hold what was asked, so they are not on the card. Their lorry runs were not checked: if one is still on the old day, send that order again with again: true. Tell the person." } : {}),
-      summary: payload.summary,
+      summary: chatCard(payload),
       next: "Show this summary to the person, every order, and ask them to confirm. Only call confirm_action after they explicitly say yes. It is high-risk: it then waits for their own Approve on the ERP approval list.",
     }),
     isError: false,

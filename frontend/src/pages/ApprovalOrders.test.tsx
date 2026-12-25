@@ -37,7 +37,7 @@ describe("a scheduler's sitting on the approval page (owner 2026-12-25)", () => 
     expect(await screen.findByText(badge)).toBeTruthy();
     expect(screen.queryByText(/refused/)).toBeNull();
     expect(screen.queryByText(/Try again later/)).toBeNull();
-    expect(screen.getByText(/Check the record before you try again/)).toBeTruthy();
+    expect(screen.getByText(/Check the record before sending it again/)).toBeTruthy();
   });
 
   it.each([["desktop", <AiApprovals key="d" focus />], ["phone", <MobileAiApprovals key="m" onBack={() => {}} />]])("%s: all 85 orders are listed with before and after, none behind a Show all", async (_name, page) => {

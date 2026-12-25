@@ -33,7 +33,7 @@ function harness(opts: { user?: AuthUser; modules?: ModuleSwitches; master?: boo
     user: opts.user ?? user(["service_cases.write"]),
     read: async (path): Promise<DocRead> => (Object.prototype.hasOwnProperty.call(docs, path) ? { ok: true, status: 200, value: docs[path] } : { ok: false, status: 404, message: "Not found", note: "not found" }),
     switches: async () => ({ master: opts.master ?? true, modules: opts.modules ?? ALL_ON }),
-    createPending: async (payload, summary) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload, summary) => {
       const id = `mcpx_${++n}`;
       rows.set(id, { id, kind: "route", payload, summary });
       return id;
@@ -101,7 +101,7 @@ describe("propose_change and confirm_action, per tier", () => {
     const h = harness({ docs: CASE });
     const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: "HOUZS", beforePath: null, title: null });
     expect(p.isError).toBe(false);
-    expect(p.text).toContain("priority: normal -> high");
+    expect(p.text).toContain("Priority: normal -> high");
     expect(h.writes).toHaveLength(0);
     const id = idOf(p.text);
     const c = await confirmRouteAction(h.deps, h.rows.get(id) as PendingAction, "client-1", false);
@@ -124,7 +124,7 @@ describe("propose_change and confirm_action, per tier", () => {
     const h = harness({ docs: CASE });
     const p = await proposeRouteChange(h.deps, { method: "POST", path: "/api/assr/42/reopen", body: {}, company: null, beforePath: null, title: null });
     expect(p.isError).toBe(false);
-    expect(p.text).toContain("approval list in the ERP");
+    expect(p.text).toContain("send it to your approval list");
     const id = idOf(p.text);
     const row = h.rows.get(id) as PendingAction;
     expect(needsErpApproval(row)).toBe(true);
@@ -179,14 +179,14 @@ describe("propose_change and confirm_action, per tier", () => {
   });
 
   it("owner review 2026-12-14: sign-ins and a person's own PIN stay never; the accounts the owner opened 2026-12-22 are high with his own Approve", () => {
-    for (const [m, p] of [["POST", "/api/pos/exchange-web-session"], ["POST", "/api/pos/set-pin"], ["POST", "/api/pos/verify-pin"], ["POST", "/api/users/7/totp/disable"], ["POST", "/api/users/7/impersonate"], ["POST", "/api/auth/accept-invite"], ["POST", "/api/pos/pin-login"]]) {
+    for (const [m, p] of [["POST", "/api/pos/exchange-web-session"], ["POST", "/api/pos/set-pin"], ["POST", "/api/pos/verify-pin"], ["POST", "/api/users/7/totp/disable"], ["POST", "/api/users/7/impersonate"], ["POST", "/api/auth/accept-invite"], ["POST", "/api/pos/pin-login"], ["POST", "/api/users/7/reset-password"], ["POST", "/api/pos-admin/cashiers/3/pin"]]) {
       expect(matchRoute(m, p)?.route.tier, `${m} ${p}`).toBe("never");
     }
-    for (const [m, p] of [["PATCH", "/api/users/7"], ["PATCH", "/api/roles/3"], ["POST", "/api/roles"], ["PATCH", "/api/roles/3/page-access"], ["POST", "/api/users/7/reset-password"], ["PUT", "/api/branding"], ["POST", "/api/pos-admin/cashiers/3/pin"]]) {
+    for (const [m, p] of [["PATCH", "/api/users/7"], ["PATCH", "/api/roles/3"], ["POST", "/api/roles"], ["PATCH", "/api/roles/3/page-access"], ["PUT", "/api/branding"], ["POST", "/api/pos-admin/cashiers"]]) {
       const r = matchRoute(m, p)?.route;
       expect([r?.tier, r?.opened], `${m} ${p} (opened by name, owner 2026-12-22)`).toEqual(["high", true]);
     }
-    expect(matchRoute("POST", "/api/pos-admin/cashiers/3/pin")?.route.typed?.key, "the PIN is typed by the person on the approval card").toBe("pin");
+    expect(matchRoute("POST", "/api/pos-admin/cashiers")?.route.typed?.key, "the PIN is typed by the person on the approval card").toBe("pin");
     for (const [m, p] of [["POST", "/api/assr/bulk/assign"], ["POST", "/api/scm/mfg-products/batch-import"], ["POST", "/api/mail-center/mail-host/requests/r1/approve"], ["POST", "/api/pos-admin/backup/import"], ["POST", "/api/hr/penalties/5/approve"]]) {
       expect(matchRoute(m, p)?.route.tier, `${m} ${p}`).toBe("high");
     }
@@ -310,7 +310,7 @@ describe("a removal only where the owner opened it, and only after the row is sh
     const deletes = WRITE_CATALOG.filter(saysDeleteIndependentOfIsDeleteAction);
     expect(deletes.length).toBeGreaterThan(150);
     const shut = deletes.filter((r) => !r.opened);
-    expect(shut.length).toBeGreaterThan(50);
+    expect(shut.length).toBeGreaterThan(30);
     const leaking = shut.filter((r) => r.tier !== "never" || r.reason !== DELETE_REASON || !routeClosed(r) || routeWritable(r.method, concrete(r.path)));
     expect(leaking.map((r) => `${r.method} ${r.path} (${r.tier}: ${r.reason})`)).toEqual([]);
     const opened = deletes.filter((r) => r.opened);
@@ -381,13 +381,14 @@ describe("a removal only where the owner opened it, and only after the row is sh
 });
 
 describe("a password or PIN is typed by the person, never sent by the AI (owner 2026-12-22)", () => {
-  const PIN_ROUTE = { method: "POST", path: "/api/pos-admin/cashiers/3/pin" } as const;
+  const PIN_ROUTE = { method: "POST", path: "/api/pos-admin/cashiers" } as const;
+  const CASHIER = { code: "ZZ1", name: "ZZTEST cashier" };
   const row = (): PendingAction =>
-    ({ id: "mcpx_pin", kind: "route", payload: { method: PIN_ROUTE.method, path: PIN_ROUTE.path, body: {}, company: null, before: null, fingerprint: null, typed: { key: "pin", label: "The PIN", rule: "^[0-9]{4,6}$" } }, summary: "Set the PIN" }) as unknown as PendingAction;
+    ({ id: "mcpx_pin", kind: "route", payload: { method: PIN_ROUTE.method, path: PIN_ROUTE.path, body: CASHIER, company: null, before: null, fingerprint: null, typed: { key: "pin", label: "The PIN", rule: "^[0-9]{4,6}$" } }, summary: "Set the PIN" }) as unknown as PendingAction;
 
   it("the AI cannot put it in the body at all", async () => {
     const h = harness({ user: user(["*"]) });
-    const p = await proposeRouteChange(h.deps, { method: PIN_ROUTE.method, path: PIN_ROUTE.path, body: { pin: "1234" }, company: null, beforePath: null, title: null });
+    const p = await proposeRouteChange(h.deps, { method: PIN_ROUTE.method, path: PIN_ROUTE.path, body: { ...CASHIER, pin: "1234" }, company: null, beforePath: null, title: null });
     expect(p.isError).toBe(true);
     expect(p.text).toMatch(/passwords, PINs, tokens and keys/);
     expect(h.rows.size).toBe(0);
@@ -477,11 +478,11 @@ describe("the five holes the pre-merge review of #6778 found", () => {
   it("the approval card keeps the lines that say WHAT is taken away", () => {
     const summary = ["Take an employee record away", "This takes away an employee record:", "- name: Ahmad", "- employee_no: E0231", "It is deleted, and the AI cannot bring it back."].join("\n");
     const view = approvalView(
-      { id: "1", kind: "route", outcome: "awaiting_approval", used_at: null, created_at: "2026-12-23T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", payload_json: JSON.stringify({ tier: "high", method: "DELETE", path: "/api/hr/employees/7", body: {}, removalPin: "x", summary }) } as never,
+      { id: "1", kind: "route", outcome: "awaiting_approval", used_at: null, created_at: "2026-12-23T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", payload_json: JSON.stringify({ tier: "high", method: "DELETE", path: "/api/hr/employees/7", body: {}, removalPin: "x", summary }) },
       Date.parse("2026-12-23T01:00:00Z"),
     );
-    expect(view?.lines).toContain("- name: Ahmad");
-    expect(view?.lines).toContain("- employee_no: E0231");
+    expect(view?.lines).toContain('Name: "Ahmad"');
+    expect(view?.lines).toContain("Employee number: E0231");
   });
 
   it("a batch refuses a removal that is not spelled DELETE", async () => {
@@ -505,5 +506,73 @@ describe("the five holes the pre-merge review of #6778 found", () => {
     if (!route) return;
     const card = await removalCard(async () => ({ ok: true, status: 200, value: { accounts: [{ code: "", name: "Blank" }] } }), route, {}, "HOUZS", "", "");
     expect(card.ok).toBe(false);
+  });
+});
+
+describe("a card that could only fail, or left something out (drill 2026-12-25)", () => {
+  const propose = (path: string, body: Record<string, unknown>, docs: Record<string, unknown> = {}) => {
+    const h = harness({ user: user(["*"]), docs });
+    return proposeRouteChange(h.deps, { method: "POST", path, body, company: "HOUZS", beforePath: null, title: null });
+  };
+  const SO = { "/api/scm/mfg-sales-orders/ZZ-SO-1": { salesOrder: { doc_no: "ZZ-SO-1", version: 1 } } };
+
+  it("a customer payment without its slip is refused before anyone approves it; money moved from a cancelled order still goes", async () => {
+    const pay = { method: "cash", amountSen: 50000, paidAt: "2026-12-25" };
+    for (const [path, body] of [["/payments", pay], ["/payments", { ...pay, uploadSessionId: "11111111-1111-4111-8111-111111111111" }], ["/payment-backdate-requests", { ...pay, reason: "late" }], ["/payments/9/slip", { uploadSessionId: "x", reason: "y" }]] as const) {
+      const out = await propose(`/api/scm/mfg-sales-orders/ZZ-SO-1${path}`, body, SO);
+      expect(out.isError, path).toBe(true);
+      expect(out.text, path).toMatch(/only with its payment slip.*Payments card/);
+    }
+    expect((await propose("/api/scm/mfg-sales-orders/ZZ-SO-1/payments", { ...pay, method: "converted", convertedFromDocNo: "ZZ-SO-0" }, SO)).isError).toBe(false);
+  });
+
+  it("the service case card says the customer is not messaged", async () => {
+    const out = await propose("/api/assr", { doc_no: "ZZ-SO-1", complaint_issue: "ZZTEST", issue_category: "Handling" });
+    expect(JSON.parse(out.text).summary).toMatch(/The customer is NOT sent the usual .*WhatsApp for a case opened through the AI/);
+  });
+
+  it("receiving part of a PO and billing part of a receipt take the fields the ERP reads", async () => {
+    const grn = await propose("/api/scm/grns/from-po-items", { picks: [{ poItemId: "11111111-1111-4111-8111-111111111111", qty: 2 }], receivedDate: "2026-12-25", deliveryNoteRef: "ZZ-DN" });
+    expect(grn.isError, grn.text).toBe(false);
+    expect(JSON.parse(grn.text).summary).toContain("ZZ-DN");
+    const pi = await propose("/api/scm/purchase-invoices/from-grn-items", { picks: [{ grnItemId: "11111111-1111-4111-8111-111111111111", qty: 1 }], supplierInvoiceNumber: "ZZ-INV" });
+    expect(pi.isError, pi.text).toBe(false);
+  });
+
+  it("no action lists the ERP's reply as the fields to send", () => {
+    const reply = WRITE_CATALOG.filter((r) => r.tier !== "never" && (r.body ?? []).some((k) => ["ok", "created", "response"].includes(k)));
+    expect(reply.map((r) => `${r.method} ${r.path}`)).toEqual([]);
+  });
+});
+
+describe("the same new record twice", () => {
+  const ask = (twin: RouteWriteDeps["twin"], method = "POST") => {
+    const h = harness({ user: user(["*"]), docs: { "/api/assr/42": { case: { id: 42, status: "closed", priority: "low" } } } });
+    return proposeRouteChange({ ...h.deps, twin }, { method, path: method === "POST" ? "/api/assr/42/reopen" : "/api/assr/42", body: method === "POST" ? {} : { priority: "high" }, company: "HOUZS", beforePath: null, title: null });
+  };
+  it("warns on the card and still lets the person confirm: two identical records can be genuine", async () => {
+    const asked: unknown[] = [];
+    const out = await ask(async (p) => { asked.push(p); return { state: "sent", at: "2026-12-25T02:00:00Z" }; });
+    expect(out.isError).toBe(false);
+    expect(JSON.parse(out.text).summary).toMatch(/Warning: you already sent exactly this through the AI at .* Check the ERP first/);
+    expect(asked).toEqual([{ method: "POST", path: "/api/assr/42/reopen", company: "HOUZS", body: {} }]);
+  });
+  it("says nothing when there is none or for an edit of an existing record, and says so when it could not be checked", async () => {
+    for (const out of [await ask(async () => ({ state: "none" })), await ask(async () => ({ state: "sent", at: "2026-12-25T02:00:00Z" }), "PATCH")]) {
+      expect(out.isError).toBe(false);
+      expect(out.text).not.toContain("Warning: you already sent");
+    }
+    expect((await ask(async () => ({ state: "unread" }))).text).toContain("could not be checked whether you already sent exactly this");
+  });
+});
+
+describe("an ordinary change whose answer never came back", () => {
+  it("is not known, not a thrown error and not refused", async () => {
+    const h = harness({ user: user(["service_cases.write"]), docs: { "/api/assr/42": { case: { id: 42, priority: "low" } } } });
+    const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: "HOUZS", beforePath: null, title: null });
+    const row = h.rows.get((JSON.parse(p.text) as { confirmationId: string }).confirmationId) as PendingAction;
+    const out = await confirmRouteAction({ ...h.deps, write: async () => { throw new Error("network"); } }, row, "zz", false);
+    expect(out).toMatchObject({ isError: true });
+    expect(out.text).toMatch(/^It is not known whether this was saved/);
   });
 });

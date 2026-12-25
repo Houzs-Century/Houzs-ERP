@@ -1,3 +1,4 @@
+import { isUnknownOutcome } from "./mcp-outcome";
 import type { Env } from "../types";
 
 type Db = Env["DB"];
@@ -87,10 +88,8 @@ export function bulkRunStore(db: Db, userId: number, sliceMs = BULK_SLICE_MS): B
   };
 }
 
-/** True when nobody can say whether this text's write landed. */
-export const saysNotKnown = (text: string): boolean => /^Not known: /.test(text);
 /** True for a row whose write may have landed: no answer came back, or the ERP stopped with an error part way. */
-export const rowNotKnown = (r: BulkRowResult): boolean => r.state === "uncertain" || saysNotKnown(r.text);
+export const rowNotKnown = (r: BulkRowResult): boolean => r.state === "uncertain" || (!r.ok && isUnknownOutcome(r.text));
 
 /** Which rows (1-based) ran and were refused, are uncertain, or have not run. */
 export function bulkProgress(total: number, rows: readonly BulkRowResult[]): { done: number[]; failed: number[]; uncertain: number[]; notRun: number[] } {
@@ -98,7 +97,7 @@ export function bulkProgress(total: number, rows: readonly BulkRowResult[]): { d
   const out = { done: [] as number[], failed: [] as number[], uncertain: [] as number[], notRun: [] as number[] };
   for (let i = 1; i <= total; i++) {
     const r = by.get(i);
-    (!r ? out.notRun : r.state === "uncertain" ? out.uncertain : r.ok ? out.done : out.failed).push(i);
+    (!r ? out.notRun : rowNotKnown(r) ? out.uncertain : r.ok ? out.done : out.failed).push(i);
   }
   return out;
 }

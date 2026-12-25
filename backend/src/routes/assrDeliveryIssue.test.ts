@@ -18,6 +18,7 @@ vi.mock("../services/assr", async (orig) => ({
 vi.mock("../services/assrConnectAck", () => ({ sendServiceCaseReceivedAck: (...a: unknown[]) => h.customerMessage(...a) }));
 
 import assrApp from "./assr";
+import { MCP_SESSION_ORIGIN } from "../services/audit-session";
 
 const REPORT = "11111111-1111-1111-1111-111111111111";
 const FORM = {
@@ -25,18 +26,19 @@ const FORM = {
   items: [{ item_code: "TABLE-TOP", qty: 1 }], ref_no: " REF-1 ",
 };
 
-function call(path: string, opts: { body?: unknown; perms?: string[]; companies?: number[]; openOnSameItem?: unknown[]; photo?: unknown } = {}) {
+function call(path: string, opts: { body?: unknown; perms?: string[]; companies?: number[]; openOnSameItem?: unknown[]; photo?: unknown; origin?: string; saved?: unknown } = {}) {
   const app = new Hono<{ Variables: Record<string, unknown> }>();
   app.use("*", async (c, next) => {
     c.set("user", { id: 7, permissions_set: new Set(opts.perms ?? ["service_cases.create"]) });
     c.set("userId", 7);
     c.set("allowedCompanyIds", opts.companies ?? [1]);
     c.set("companyId", 1);
+    c.set("sessionOrigin", opts.origin);
     await next();
   });
   app.route("/", assrApp);
   const env = {
-    DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: opts.openOnSameItem ?? [] }), first: async () => null }) }) },
+    DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: opts.openOnSameItem ?? [] }), first: async () => opts.saved ?? null }) }) },
     POD_BUCKET: { get: async () => opts.photo ?? null },
   };
   return app.request(path, opts.body === undefined ? {} : {
@@ -110,5 +112,17 @@ describe("the form a report fills", () => {
     }
     expect(h.draft).not.toHaveBeenCalled();
     expect(h.photoKey).not.toHaveBeenCalled();
+  });
+});
+
+describe("the customer's 'request received' WhatsApp", () => {
+  const plain = { ...FORM, delivery_issue_id: undefined };
+  const saved = { doc_no: "HC-SO-000200", customer_name: "ZZTEST", phone: "0100000000", company_id: 1 };
+  test("goes out for a case staff open, and never for one the AI opened, which is what its card says", async () => {
+    h.createPlain.mockResolvedValue({ id: 78, assr_no: "ASSR/2611-002" });
+    expect((await call("/", { body: plain, saved })).status).toBe(201);
+    expect(h.customerMessage).toHaveBeenCalledTimes(1);
+    expect((await call("/", { body: plain, saved, origin: MCP_SESSION_ORIGIN })).status).toBe(201);
+    expect(h.customerMessage).toHaveBeenCalledTimes(1);
   });
 });

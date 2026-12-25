@@ -1,0 +1,27 @@
+{
+ "$comment": "Write routes the catalogue keeps closed to propose_change because one named tool does them with its own checks. mcp-own-tools.test.ts holds this list equal to the registered attachment places and the armed kinds.",
+ "routes": {
+  "POST /api/scm/purchase-invoices/:id/files": "propose_attachment",
+  "POST /api/scm/grns/:id/files": "propose_attachment",
+  "POST /api/scm/payment-vouchers/:id/files": "propose_attachment",
+  "POST /api/scm/ap-invoices/:id/files": "propose_attachment",
+  "POST /api/scm/credit-notes/:id/files": "propose_attachment",
+  "POST /api/scm/payment-requests/:id/files": "propose_attachment",
+  "POST /api/scm/product-requests/:id/files": "propose_attachment",
+  "POST /api/scm/purchase-returns/:id/files": "propose_attachment",
+  "POST /api/scm/delivery-returns/:id/files": "propose_attachment",
+  "PUT /api/assr/:id/attachments": "propose_attachment",
+  "PUT /api/projects/:id/attachments": "propose_attachment",
+  "POST /api/scm/payment-requests/:id/official-doc": "propose_attachment",
+  "PUT /api/projects/checklist/:itemId/attachments": "propose_attachment",
+  "PUT /api/fleet-maintenance/vehicles/:id/compliance/:docId/attachments": "propose_attachment",
+  "PUT /api/fleet-work-order-files/:woId": "propose_attachment",
+  "PUT /api/fleet-breakdown-files/:caseId": "propose_attachment",
+  "POST /api/scm/product-models/:id/photo": "propose_attachment",
+  "POST /api/scm/mfg-purchase-orders/:id/items/:itemId/photos": "propose_attachment",
+  "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/photos": "propose_line_photo",
+  "POST /api/mail-center/compose": "propose_email",
+  "POST /api/mail-center/threads/:id/reply": "propose_mail_reply",
+  "POST /api/assr/:id/notes": "propose_note"
+ }
+}

@@ -44,7 +44,7 @@ describe("approval list rows", () => {
       { field: "remark", before: "ZZTEST old", after: "ZZTEST new" },
       { field: "total", before: "(not shown)", after: "120" },
     ]);
-    expect(v?.lines).toEqual(["Company: HOUZS", "Module: sales; risk: high (money)"]);
+    expect(v?.lines).toEqual(["Company: HOUZS"]);
     const created = approvalView(row({ payload_json: payload({ fingerprint: null }) }), NOW);
     expect(created?.pairs[0]).toEqual({ field: "remark", before: "(not read: check it in the ERP)", after: "ZZTEST new" });
     const made = approvalView(row({ payload_json: payload({ fingerprint: null, method: "POST" }) }), NOW);

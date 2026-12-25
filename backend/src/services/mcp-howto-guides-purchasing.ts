@@ -6,7 +6,7 @@ export const PURCHASING_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Create and confirm a purchase order (PO)",
     module: "Procurement > Purchase Orders",
-    keywords: ["purchase order", "PO", "new PO", "create PO", "confirm PO", "order from supplier", "buy stock", "采购单", "采购", "下采购单", "开PO", "订货", "pesanan belian", "buat PO", "beli stok"],
+    keywords: ["purchase order", "PO", "new PO", "create PO", "confirm PO", "PO price", "price on a PO", "price on a purchase order", "harga PO", "PO 价钱", "order from supplier", "buy stock", "采购单", "采购", "下采购单", "开PO", "订货", "pesanan belian", "buat PO", "beli stok"],
     purpose:
       "A purchase order is the buy-side document you send to a supplier. Use it whenever you need to order goods from a supplier, either for stock or to cover a sales order. A PO moves no stock at any status; stock only comes in when the goods are received on a Goods Receipt (GRN).",
     prerequisites: [
@@ -94,7 +94,7 @@ export const PURCHASING_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Create purchase orders from sales orders",
     module: "Procurement > Purchase Orders",
-    keywords: ["PO from SO", "convert sales order to PO", "transfer from sales order", "order for customer", "back to back", "SO转PO", "转采购单", "按订单采购", "采购", "pesanan belian dari pesanan jualan", "tukar SO ke PO"],
+    keywords: ["PO from SO", "PO from a sales order", "create a PO from a sales order", "PO dari SO", "buat PO dari SO", "SO to PO", "SO 去 PO", "从订单开采购单", "convert sales order to PO", "transfer from sales order", "order for customer", "back to back", "SO转PO", "转采购单", "按订单采购", "采购", "pesanan belian dari pesanan jualan", "tukar SO ke PO"],
     purpose:
       "Turns outstanding sales-order lines into PO lines, so each PO line stays linked to the customer order it buys for. Use it when goods must be ordered from a supplier to fulfil confirmed sales orders.",
     prerequisites: [
@@ -221,7 +221,7 @@ export const PURCHASING_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Create a purchase invoice from a Goods Receipt",
     module: "Procurement > Purchase Invoices",
-    keywords: ["purchase invoice", "PI", "supplier invoice", "bill GRN", "invoice from GRN", "AP", "采购发票", "供应商发票", "发票", "入账", "invois pembekal", "invois belian"],
+    keywords: ["supplier price", "supplier price wrong", "price after GRN", "harga lepas GRN", "purchase invoice", "PI", "supplier invoice", "bill GRN", "invoice from GRN", "AP", "采购发票", "供应商发票", "发票", "入账", "invois pembekal", "invois belian"],
     purpose:
       "A purchase invoice (PI) records the supplier's bill for goods received, and posting it books what the company owes the supplier (accounts payable). Use it when the supplier's invoice arrives for goods already received on a posted GRN.",
     prerequisites: [

@@ -168,7 +168,7 @@ describePg('Undo of an AI change on Postgres', () => {
     const highOff: ModuleSwitches = { ...ALL_ON, fleet: { on: true, high: false } };
     const refused = await proposeUndo(d, depsFor(maker, { ...w, modules: highOff }), cid);
     expect(refused.status).toBe(403);
-    expect(refused.text).toMatch(/High-risk changes in fleet/);
+    expect(refused.text).toMatch(/High-risk changes in fleet/i);
     const u = await proposeUndo(d, depsFor(maker, w), cid);
     const row = (await takeAwaitingApproval(d, u.approvalId!, maker.id, 'approved')) as PendingAction;
     expect(row.payload.gateTier).toBe('high');

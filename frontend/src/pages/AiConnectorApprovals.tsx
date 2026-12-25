@@ -11,7 +11,7 @@ import type { ApprovalAttach } from "./aiApprovalPdf";
 import { modulesOf, PAGE_SIZE, selectableIds, selectAllState, toggleOne } from "./aiApprovalSelect";
 import { ApprovalOrders, ordersLine, type SittingOrder } from "./ApprovalOrders";
 import { ApprovalPhoto, type ApprovalFile } from "./ApprovalPhoto";
-import { checkText, fieldText, moduleText, noteLines, plainText, resultText, valueText } from "./aiApprovalWords";
+import { fieldText, moduleText, noteLines, outcomeBadge, plainText, resultText, valueText } from "./aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "./useAiApprovalRun";
 
 /** One high-risk AI change on the person's approval list (GET /api/mcp-admin/me/approvals/list). */
@@ -80,7 +80,7 @@ const STATE_LABEL: Record<ApprovalItem["state"], { text: string; tone: "accent" 
   running: { text: "Running", tone: "accent" },
   stopped: { text: "Stopped part way", tone: "error" },
   done: { text: "Done", tone: "success" },
-  failed: { text: "Approved, the ERP refused it", tone: "error" },
+  failed: { text: "Approved, but not done", tone: "error" },
   check: { text: "Not known, check in the ERP", tone: "error" },
   rejected: { text: "Rejected", tone: "neutral" },
   expired: { text: "Expired", tone: "neutral" },
@@ -147,27 +147,31 @@ export const PAIRS_SHOWN = 40;
 /** What one part of a change is called to the person: a job has steps, a bulk change has rows. */
 export const partWord = (it: ApprovalItem): "step" | "row" => (it.bulk?.job ? "step" : "row");
 
-/** One line that says what a change does, for the closed row. */
-export function summaryLine(it: ApprovalItem): string {
-  if (it.orders) return ordersLine(it.orders);
+/** Changes a closed card names one by one: a person approves from there, so what they approve is on it. */
+export const FACTS_SHOWN = 5;
+/** What stands for the old value where the change opens a record. */
+export const NEW_RECORD = "(new record)";
+
+/** What a change does, for the closed card: one line per field, old value first when there was one. */
+export function summaryLines(it: ApprovalItem): string[] {
+  if (it.orders) return [ordersLine(it.orders)];
   if (it.bulk) {
     const b = it.bulk;
     const part = partWord(it);
-    if (it.state === "waiting" || it.state === "rejected" || it.state === "expired") return `${b.total} ${part}s`;
+    if (it.state === "waiting" || it.state === "rejected" || it.state === "expired") return [`${b.total} ${part}s`];
     const parts = [`${b.done} of ${b.total} ${part}s done`, b.failed && `${b.failed} refused`, b.uncertain && `${b.uncertain} to check in the ERP`, b.left && `${b.left} not ${b.job ? "attempted" : "run"}`];
-    return parts.filter(Boolean).join(", ");
+    return [parts.filter(Boolean).join(", ")];
   }
-  if (it.pairs.length === 0) return "";
-  const p = it.pairs[0];
-  const more = it.pairs.length - 1;
-  return `${fieldText(p.field)}: ${valueText(p.field, p.before)} \u2192 ${valueText(p.field, p.after)}${more ? ` (+${more} more)` : ""}`;
+  const facts = it.pairs.slice(0, FACTS_SHOWN).map((p) => `${fieldText(p.field)}: ${p.before === NEW_RECORD ? "" : `${valueText(p.field, p.before)} \u2192 `}${valueText(p.field, p.after)}`);
+  const more = it.pairs.length - facts.length;
+  return more > 0 ? [...facts, `and ${more} more: open to see ${more === 1 ? "it" : "them"}`] : facts;
 }
 
-/** The rows of a bulk change, or the steps of a job, that did not go through, as lines. */
+/** The rows of a bulk change, or the steps of a job, that did not go through, or went through only in part, as lines. */
 export const rowProblems = (it: ApprovalItem): string[] => {
   if (it.orders) return [];
   const Part = partWord(it) === "step" ? "Step" : "Row";
-  return (it.bulk?.rows ?? []).filter((r) => !r.ok).map((r) => `${Part} ${r.row}: ${plainText(r.text)}`);
+  return (it.bulk?.rows ?? []).filter((r) => !r.ok || r.text.startsWith("Partly done") || r.text.includes("Please check: ")).map((r) => `${Part} ${r.row}: ${plainText(r.text)}`);
 };
 
 /** The filter chips with their counts. */
@@ -329,10 +333,11 @@ function PairsTable({ it }: { it: ApprovalItem }) {
 export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; startOpen?: boolean }) {
   const [clicked, setClicked] = useState<boolean | null>(null);
   const open = clicked ?? startOpen;
-  const st = STATE_LABEL[it.state];
+  const badge = outcomeBadge(it.state, it.result);
+  const st = badge ? { text: badge, tone: badge === "Approved, but not done" ? ("error" as const) : ("warning" as const) } : STATE_LABEL[it.state];
   const Chevron = open ? ChevronDown : ChevronRight;
   const problems = rowProblems(it);
-  const line = summaryLine(it);
+  const lines = summaryLines(it);
   const notes = noteLines(it.lines, it.company);
   return (
     <>
@@ -371,7 +376,12 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
             </Badge>
           )}
         </div>
-        {line && (!open || it.bulk) && <p className={cn("text-xs text-ink-secondary", !it.bulk && "truncate")}>{line}</p>}
+        {(!open || it.bulk) &&
+          lines.map((l, i) => (
+            <p key={i} className="line-clamp-3 break-words text-[13px] text-ink">
+              {l}
+            </p>
+          ))}
       </div>
       {it.blocked && <p className="text-xs text-ink-secondary">You can&apos;t approve this: it needs {it.blocked}, which you don&apos;t have. Its values are not shown to you. You can still reject it.</p>}
       {open && (
@@ -379,7 +389,7 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
           {it.file && <ApprovalPhoto it={it} />}
           {it.orders ? <ApprovalOrders orders={it.orders} /> : it.pairs.length > 0 && <PairsTable it={it} />}
           {problems.length > 0 && <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs text-err">{problems.join("\n")}</pre>}
-          {notes.length > 0 && <pre className="whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{notes.join("\n")}</pre>}
+          {notes.length > 0 && <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{notes.join("\n")}</pre>}
         </>
       )}
     </>
@@ -412,7 +422,7 @@ function MoreActions({ it, run }: { it: ApprovalItem; run: AiApprovalRun }) {
 /** One change on the person's list: its tick box, body, then what they can do with it. */
 export function ApprovalCard({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiApprovalRun; now: number; startOpen: boolean; tick?: { on: boolean; toggle: () => void } }) {
   const note = noteFor(run, it.id);
-  const result = it.state === "check" ? checkText(it.result) : resultText(it.result, it.state === "done");
+  const result = resultText(it.result, it.state === "done");
   const [typed, setTyped] = useState("");
   const typedOk = !it.typed || new RegExp(it.typed.rule).test(typed);
   return (
