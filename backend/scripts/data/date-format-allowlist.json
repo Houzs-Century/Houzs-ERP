@@ -386,6 +386,11 @@
       "file": "backend/src/scm/lib/api-quota.ts",
       "text": "const pacificDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' });",
       "why": "Not shown to anyone: it builds the YYYY-MM-DD part of a quota counter key (scm.api_quota_usage.counter) on the US-Pacific day, because Google resets its free Maps quota at US-Pacific midnight."
+    },
+    {
+      "file": "backend/src/services/assrAlerts.ts",
+      "text": "const utcDay = new Date().toISOString().slice(0, 10);",
+      "why": "Not shown to anyone: the SQL lower bound for announcements.created_at, stored as UTC ISO text. The digest runs at 02:00 and 02:30 UTC, so the UTC day and the Malaysia day are the same date there."
     }
   ]
 }

@@ -114,6 +114,8 @@ follows the new SLA at once.
   unmuted assignee. Grouped one notice per (recipient set, event), so one scan
   is one banner item however many cases fired. A breach is category `WARNING`;
   the half-time and approaching-breach timers are `GENERAL`.
+- The daily digest runs at 10:00 and 10:30 MYT, in the `*/30` cron slot; the
+  second run posts only if that day has no digest notice yet.
 - **Escalation is still email** (`assrEscalation.ts`, `sendAssrMails`): once per
   run per recipient per purpose, several cases listed in one mail.
 - `order_pos` (read-only, merged: the SO's raised purchase orders) must never

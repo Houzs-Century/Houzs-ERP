@@ -1,5 +1,6 @@
 import type { Env } from "../types";
 import { postPersonalNotice } from "./personalNotice";
+import { fmtDate } from "../scm/shared/format";
 
 const FLAG_ENTERED = 1;
 const FLAG_HALF = 2;
@@ -211,7 +212,8 @@ export async function runAssrAlerts(
 }
 
 /**
- * Daily digest at 08:00 MYT (= 00:00 UTC). ONE in-app notice for the whole
+ * Daily digest at 10:00 MYT, with a second run at 10:30 that posts only if the
+ * day has no digest yet (PR 6851). ONE in-app notice for the whole
  * manager set, summarising every breached + approaching case. Cheap — single
  * query, single insert. It used to be one EMAIL per manager; measured on
  * production over the 30 days to 2026-12-25 the four ASSR purposes were 2,961
@@ -221,6 +223,15 @@ export async function runAssrAlerts(
 export async function runAssrDailyDigest(
   env: Env
 ): Promise<{ recipients: number; cases: number }> {
+  const utcDay = new Date().toISOString().slice(0, 10);
+  const digestOfToday = () =>
+    env.DB.prepare(
+      `SELECT id FROM announcements WHERE source = 'service_case_sla_digest' AND created_at >= ? LIMIT 1`
+    )
+      .bind(utcDay)
+      .first<{ id: string }>();
+  if (await digestOfToday()) return { recipients: 0, cases: 0 };
+
   const cases = await loadAssrAtRiskCases(env);
   if (cases.length === 0) return { recipients: 0, cases: 0 };
 
@@ -241,7 +252,7 @@ export async function runAssrDailyDigest(
   await postPersonalNotice(env, {
     userIds: managers.map((m) => m.id),
     category: breached > 0 ? "WARNING" : "GENERAL",
-    title: `Daily service-case SLA digest — ${cases.length} case(s) at risk`,
+    title: `Daily service-case SLA digest ${fmtDate(utcDay)} — ${cases.length} case(s) at risk`,
     body:
       `${cases.length} open service case(s) are at 80% or more of their stage target` +
       (breached > 0 ? `, ${breached} of them already past it` : "") +
@@ -249,6 +260,7 @@ export async function runAssrDailyDigest(
     source: "service_case_sla_digest",
     expiresDays: 2,
   });
+  if (!(await digestOfToday())) throw new Error("digest notice was not saved");
   return { recipients: managers.length, cases: cases.length };
 }
 

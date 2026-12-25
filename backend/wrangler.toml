@@ -319,8 +319,9 @@ dataset = "houzs_erp_metrics"
 #   */30   → ASSR per-stage alert scan + scheduled lead-time activations
 #            + announcement overdue escalation (supervisors notified once a
 #            must-acknowledge notice is 48h old, 2026-09-06) + 3PL bills read
-#            off their AP invoices, four a run (2026-10-24)
-#   0 2    → Daily batch: SLA escalation, ASSR daily digest, project
+#            off their AP invoices, four a run (2026-10-24) + ASSR daily
+#            digest at 10:00 and 10:30 MYT, the second only if the first posted none
+#   0 2    → Daily batch: SLA escalation, project
 #            checklist reminders, idempotency-key TTL sweep
 #   10 2   → Delivered orders and their sales invoices (10:10 MYT), then the
 #            delivery-to-invoice and return-credit catch-ups, apart from the
