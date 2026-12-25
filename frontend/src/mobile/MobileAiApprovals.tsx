@@ -18,6 +18,7 @@ import {
   type ApprovalListView,
 } from "../pages/AiConnectorApprovals";
 import { ApprovalOrders } from "../pages/ApprovalOrders";
+import { MobileConnectedApps } from "./MobileConnectedApps";
 import { ApprovalPhoto } from "../pages/ApprovalPhoto";
 import { downloadBulkExcel } from "../pages/aiApprovalExcel";
 import { checkText, fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
@@ -326,6 +327,7 @@ export function MobileAiApprovals({ onBack }: { onBack: () => void }) {
             ))}
           </>
         )}
+        <MobileConnectedApps />
       </div>
     </div>
   );

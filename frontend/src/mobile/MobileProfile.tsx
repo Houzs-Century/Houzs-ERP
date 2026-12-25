@@ -25,6 +25,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useThemePreference, type ThemePreference } from "../lib/theme";
 import { useAnnouncementUnread } from "./useAnnouncementUnread";
 import { useToast } from "../hooks/useToast";
+import { signOutEverywhere, SIGN_OUT_EVERYWHERE_TEXT } from "../lib/signOutEverywhere";
 import { validatePasswordStrength } from "../lib/passwordStrength";
 import {
   biometricSessionEnabled,
@@ -190,6 +191,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
   const [screen, setScreen] = useState<Screen>("home");
   const { user, reload } = useAuth();
   const confirm = useConfirm();
+  const toast = useToast();
   const browserNotificationsEnabled = useBrowserNotificationPreference();
   const browserNotificationPermission = useBrowserNotificationPermission();
   const activeLang = useMobileLang();
@@ -312,6 +314,16 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
   const notifOn =
     browserNotificationsEnabled && browserNotificationPermission === "granted";
 
+  const doLogoutEverywhere = async () => {
+    if (!(await confirm({ title: SIGN_OUT_EVERYWHERE_TEXT, confirmLabel: "Sign out everywhere", danger: true }))) return;
+    try {
+      await signOutEverywhere();
+      onLogout();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not sign out of all devices. Try again.");
+    }
+  };
+
   const doLogout = async () => {
     if (await confirm({ title: "Log out of Houzs ERP?", confirmLabel: "Log out", danger: true })) {
       onLogout();
@@ -412,6 +424,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
         </div>
 
         <button type="button" className="btn-danger" style={{ marginTop: 16 }} onClick={doLogout}>Log out</button>
+        <button type="button" className="btn-ghost" style={{ marginTop: 8 }} onClick={() => void doLogoutEverywhere()}>Sign out of all devices</button>
         <div className="money" style={{ textAlign: "center", fontSize: 10, color: "#a4a99c", marginTop: 12 }}>{appFooterLabel()} · Mobile v1.0</div>
       </div>
     </div>

@@ -8,6 +8,7 @@ import { bustBannerForUser } from "../services/configCache";
 import { storedTokenKey } from "../services/storedToken";
 import { fieldPinProblem } from "../services/fieldPin";
 import { revokeUserTokens } from "../services/mcp-store";
+import { announceSignInEmailChange } from "../services/signInEmailNotice";
 import { cancelResetLinks } from "../services/passwordResetLinks";
 import { INVITE_TTL_SECONDS, activeCompanyEmailIdentity, endInvitations, invitedWithinActorCompanies, newInviteToken, reissueInvitation } from "./userInviteLinks";
 import { validatePasswordStrength } from "../services/passwordStrength";
@@ -1363,6 +1364,8 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
   } else if (neverJoined && movedFrom !== null) {
     await endInvitations(db, [movedFrom]);
   }
+
+  if (movedFrom !== null && !neverJoined) await announceSignInEmailChange(c.env, id, movedFrom, set.email as string);
 
   let finalCompanyIds: number[] | null = null;
   if (hasCompanyChange) {

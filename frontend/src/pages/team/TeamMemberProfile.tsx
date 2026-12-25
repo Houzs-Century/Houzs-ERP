@@ -9,6 +9,7 @@ import {
 } from "../../lib/requirePasswordChange";
 import { invitationSentText, type SentInvitation } from "../../lib/invitations";
 import { InvitationCard } from "./InvitationCard";
+import { PhoneInput } from "../../vendor/scm/components/PhoneInput";
 import { resetTwoStep, resetTwoStepConfirmText, resetTwoStepDoneText } from "../../lib/resetTwoStep";
 import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
@@ -92,6 +93,8 @@ export function TeamMemberProfile({
 
   const [draft, setDraft] = useState(() => ({
     name: member.name ?? "",
+    email: member.email,
+    phone: member.phone ?? "",
     department_id: member.department_id,
     division: divisionOf(member) ?? "",
     position_id: member.position_id,
@@ -104,6 +107,8 @@ export function TeamMemberProfile({
 
   const dirty =
     (draft.name.trim() || null) !== (member.name?.trim() || null) ||
+    draft.email.trim().toLowerCase() !== member.email.toLowerCase() ||
+    draft.phone !== (member.phone ?? "") ||
     draft.department_id !== member.department_id ||
     (draft.division.trim() || null) !== divisionOf(member) ||
     draft.position_id !== member.position_id ||
@@ -168,6 +173,9 @@ export function TeamMemberProfile({
       const patch: Record<string, unknown> = {};
       if ((draft.name.trim() || null) !== (member.name?.trim() || null))
         patch.name = draft.name.trim() || null;
+      if (draft.email.trim().toLowerCase() !== member.email.toLowerCase())
+        patch.email = draft.email.trim().toLowerCase();
+      if (draft.phone !== (member.phone ?? "")) patch.phone = draft.phone || null;
       if (draft.department_id !== member.department_id)
         patch.department_id = draft.department_id;
       if ((draft.division.trim() || null) !== divisionOf(member))
@@ -442,6 +450,27 @@ export function TeamMemberProfile({
                 <Eyebrow>Assignment</Eyebrow>
               </div>
               <div className="grid gap-x-6 gap-y-4 p-5" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                {canManage && (
+                  <>
+                    <Field label="Sign-in email">
+                      <input
+                        type="email"
+                        aria-label="Sign-in email"
+                        value={draft.email}
+                        onChange={(e) => setDraft((d) => ({ ...d, email: e.target.value }))}
+                        className={FIELD_SELECT_CLS}
+                      />
+                    </Field>
+                    <Field label="Phone">
+                      <PhoneInput
+                        value={draft.phone}
+                        onChange={(phone) => setDraft((d) => ({ ...d, phone }))}
+                        aria-label="Phone"
+                        className={FIELD_SELECT_CLS}
+                      />
+                    </Field>
+                  </>
+                )}
                 <Field label="Company">
                   {multiCompany && canManage ? (
                     <div className="flex flex-wrap gap-1.5 py-1">

@@ -1,4 +1,11 @@
+import { isSalesDirectorUser } from "../auth/salesAccess";
+import type { AuthUser } from "../types";
 import type { FormSchema } from "./MobileModuleForm";
+
+/** Who is offered Add and Edit on the phone's member list: the same people the server lets save. */
+export function mayManageMembers(user: AuthUser | null | undefined, can: (perm: string) => boolean): boolean {
+  return can("users.manage") || isSalesDirectorUser(user);
+}
 
 /**
  * The phone's New Member form for THIS caller.

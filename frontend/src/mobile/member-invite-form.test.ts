@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { FORM_MEMBERS, FORM_MEMBERS_EDIT } from "./MobileModuleList";
-import {
+import { mayManageMembers,
   memberEditFormFor,
   memberInviteFormFor,
   PROJECT_CREATOR_FIELD,
@@ -187,5 +187,14 @@ describe("the desktop Team page decides scoped from the same two facts", () => {
 
   test("the desktop member profile gets no manage rights for that caller", () => {
     expect(directory).toMatch(/canManage=\{\s*canManage\s*&&\s*!salesDirScoped\s*\}/);
+  });
+});
+
+describe("mayManageMembers", () => {
+  test("Add and Edit are offered only to those the server lets save", () => {
+    const none = () => false;
+    expect(mayManageMembers({ position_name: "Storekeeper" } as never, none)).toBe(false);
+    expect(mayManageMembers({ position_name: "Sales Director" } as never, none)).toBe(true);
+    expect(mayManageMembers({ position_name: "Storekeeper" } as never, (p) => p === "users.manage")).toBe(true);
   });
 });

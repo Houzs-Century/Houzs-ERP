@@ -577,6 +577,21 @@ app.post("/logout", async (c) => {
   return c.json({ ok: true });
 });
 
+app.post("/logout-all", async (c) => {
+  const auth = await requireAuthed(c);
+  if ("error" in auth) return c.json({ error: "Please sign in again." }, 401);
+  if (auth.user.impersonator) {
+    return c.json({ error: "Stop signing in as this member first. Only they can sign out their own devices." }, 403);
+  }
+  await bustUserSessions(c.env, auth.user.id);
+  await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(auth.user.id).run();
+  await writeAudit(c.env, {
+    action: "user.sign_out_all", entityType: "user", entityId: auth.user.id,
+    actorId: auth.user.id, actorEmail: auth.user.email, summary: "Signed out of all devices", ip: clientIp(c),
+  });
+  return c.json({ ok: true });
+});
+
 app.get("/me", async (c) => {
   const header = c.req.header("Authorization") || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";

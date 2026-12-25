@@ -15,6 +15,10 @@ Sales-Director carve-out for their own department.
   Both answer `invitation: {email, email_sent}`.
 - `GET /api/users` carries `invite_expired`; the list shows "Expired". Both
   Resend routes renew an expired invitation for 14 days; Copy Link still refuses it.
+- Changing the sign-in email of a member who has joined emails a notice to the
+  old and the new address (`services/signInEmailNotice.ts`). The desktop profile
+  edits email and phone; the phone offers Add and Edit member only with
+  `users.manage` or the Sales Director position.
 - A pending member's desktop profile has the Invitation card (send, copy link,
   cancel); the phone has the Pending Invitations card.
 - Invitation rows: `pending` → `accepted` (`accepted_at` set) or **revoked**

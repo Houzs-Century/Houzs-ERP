@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { sendEmail } from "../src/services/email";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -444,4 +445,12 @@ it("a person invited by a Sales Director joins the company the director is worki
   const res = await send("POST", "/invite", [2, 1], { email: "zz-recruit@new.test", department_id: 50, company_ids: [1] }, DIRECTOR);
   expect(res.status).toBe(200);
   expect(run("SELECT company_id FROM user_companies WHERE user_id <> 5")).toEqual([{ company_id: 2 }]);
+});
+
+it("a changed sign-in email is announced to the old and the new address", async () => {
+  run("INSERT INTO users (id, email, status, role_id, password_hash, joined_at) VALUES (40, 'zz-old@new.test', 'active', 3, 'set', '2026-01-01')");
+  run("INSERT INTO user_companies VALUES (40, 1)");
+  vi.mocked(sendEmail).mockClear();
+  expect((await send("PATCH", "/40", [1], { email: "zz-moved@new.test" })).status).toBe(200);
+  expect(vi.mocked(sendEmail).mock.calls.map(([, mail]) => mail.to)).toEqual(["zz-old@new.test", "zz-moved@new.test"]);
 });
