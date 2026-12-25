@@ -390,7 +390,7 @@
     {
       "file": "backend/src/services/assrAlerts.ts",
       "text": "const utcDay = new Date().toISOString().slice(0, 10);",
-      "why": "Not shown to anyone: the SQL lower bound for created_at in email_outbox and email_log, both stored in UTC. The digest runs at 02:00 and 02:30 UTC, so the UTC day and the Malaysia day are the same date there."
+      "why": "Not shown to anyone: the SQL lower bound for announcements.created_at, stored as UTC ISO text. The digest runs at 02:00 and 02:30 UTC, so the UTC day and the Malaysia day are the same date there."
     }
   ]
 }
