@@ -17,7 +17,7 @@ const SHARED_NEVER: readonly string[] = [
 ];
 
 const HISTORY_WORDS = new Set([
-  "audit", "change", "changes", "corrections", "history", "revision", "revisions", "activity", "timeline", "overrides", "log", "logs", "logins",
+  "amendment", "amendments", "audit", "change", "changes", "corrections", "history", "revision", "revisions", "activity", "timeline", "overrides", "log", "logs", "logins",
 ]);
 const namesHistory = (path: string): boolean => path.split(/[/._-]/).some((word) => HISTORY_WORDS.has(word));
 

@@ -42,25 +42,29 @@ async function takePinGuess(c: Context<{ Bindings: Env; Variables: Vars }>, staf
   const from = isOwnAddress(address) ? addressBlock(address) : null;
   const addressKey = from ? `pos-pin-address:${from}` : null;
   const pairKey = from ? posPinAtAddressKey(staffId, from) : null;
-  const caps: [string, { max: number; windowSec: number }][] = [];
-  if (addressKey) caps.push([addressKey, AUTH_ATTEMPT_LIMITS.posPinAddress]);
+  const caps: [string, { max: number; windowSec: number }][] = [
+    [staffKey, AUTH_ATTEMPT_LIMITS.posPinStaff],
+    [dayKey, AUTH_ATTEMPT_LIMITS.posPinStaffDay],
+  ];
   if (pairKey) caps.push([pairKey, AUTH_ATTEMPT_LIMITS.posPinStaffAtAddress]);
-  caps.push([staffKey, AUTH_ATTEMPT_LIMITS.posPinStaff], [dayKey, AUTH_ATTEMPT_LIMITS.posPinStaffDay]);
+  if (addressKey) caps.push([addressKey, AUTH_ATTEMPT_LIMITS.posPinAddress]);
   const taken: string[] = [];
+  const giveBack = async () => {
+    for (const key of taken) await releaseAuthAttempt(DB, key);
+  };
   try {
     const now = Math.floor(Date.now() / 1000);
     for (const [key, limit] of caps) {
       const verdict = await reserveAuthAttempt(DB, key, limit, now);
-      if (verdict.allowed) {
-        taken.push(key);
-        continue;
-      }
-      for (const earlier of taken) await releaseAuthAttempt(DB, earlier);
+      taken.push(key);
+      if (verdict.allowed) continue;
+      await giveBack();
       recordRateLimitedOnce(c as unknown as Context<{ Bindings: Env }>, null, "rate_limited", key, limit.windowSec);
       return { refused: c.json({ error: "too_many_attempts", retryAfter: verdict.retryAfterSec }, 429) };
     }
   } catch (e) {
     console.error("[pos] PIN attempt counter unavailable", e);
+    await giveBack();
     return { refused: c.json({ error: "sign_in_unavailable" }, 503) };
   }
   return {

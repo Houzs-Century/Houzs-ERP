@@ -30,7 +30,7 @@ import { isPosPin, isPosPinPosition, setPosPinForUser } from "../services/posPin
 import { audit } from "../services/audit";
 
 import { getDb } from "../db/client";
-import { allowedCompanyIds } from "../scm/lib/companyScope";  import { targetWithinActorCompanies } from "./lib/actor-company-gate";
+import { activeCompanyId, allowedCompanyIds } from "../scm/lib/companyScope";  import { targetWithinActorCompanies } from "./lib/actor-company-gate";
 import {
   departments,
   invitations,
@@ -44,7 +44,7 @@ import {
   users,
 } from "../db/schema";
 import { alias } from "drizzle-orm/pg-core";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import {
   AliasMailboxCollisionError,
   changePersonalMailboxAliasAtomically,
@@ -718,16 +718,16 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
             }),
       })
       .where(eq(users.email, email));
-    await db
-      .delete(invitations)
-      .where(and(eq(invitations.email, email), isNull(invitations.accepted_at)));
   }
+  await db
+    .delete(invitations)
+    .where(and(eq(invitations.email, email), isNull(invitations.accepted_at)));
 
-  const inviteCompanyIds = inviteScope.scoped
-    ? [1]
-    : Array.isArray(body.company_ids) && body.company_ids.length > 0
-      ? body.company_ids
-      : [1];
+  const held = allowedCompanyIds(c);
+  const defaultCompanyId = held === undefined || held.includes(1) ? 1 : (activeCompanyId(c) ?? held[0]);
+  const inviteCompanyIds = !inviteScope.scoped && Array.isArray(body.company_ids) && body.company_ids.length > 0
+    ? body.company_ids
+    : [defaultCompanyId];
   if (userId) await setUserCompanies(c, userId, inviteCompanyIds);
 
   let emailAlias: string | null = null;
@@ -1497,6 +1497,8 @@ app.delete("/invitations/:id", requirePermission("users.manage"), async (c) => {
     .where(eq(invitations.id, id))
     .limit(1);
   if (inv.length === 0) return c.json({ error: "Invitation not found" }, 404);
+  const gate = await invitedWithinActorCompanies(c, inv[0].email);
+  if (!gate.ok) return c.json(gate.body, 403);
   await audit(c, {
     action: "user.invitation_delete",
     entityType: "user",
@@ -1508,7 +1510,9 @@ app.delete("/invitations/:id", requirePermission("users.manage"), async (c) => {
   await db
     .delete(users)
     .where(and(eq(users.email, inv[0].email), eq(users.status, "invited")));
-  await db.delete(invitations).where(eq(invitations.id, id));
+  await db
+    .delete(invitations)
+    .where(or(eq(invitations.id, id), and(eq(invitations.email, inv[0].email), isNull(invitations.accepted_at))));
 
   return c.json({ ok: true });
 });

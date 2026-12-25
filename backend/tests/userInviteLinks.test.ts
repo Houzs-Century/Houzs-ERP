@@ -52,18 +52,20 @@ const make = (name: string, table: object) => {
   sqlite.exec(`CREATE TABLE ${name} (id INTEGER PRIMARY KEY, ${[...new Set(cols)].join(", ")})`);
 };
 
-const post = (path: string, holds: number[], body: object = {}) => {
+const send = (method: string, path: string, holds: number[], body: object = {}) => {
   const app = new Hono<{ Variables: Record<string, unknown> }>();
   app.use("*", async (c, next) => {
     c.set("user", { id: 1, name: "ZZ Admin", permissions: ["*"], permissions_set: new Set(["*"]) });
     c.set("allowedCompanyIds", holds);
+    c.set("companyId", holds[0]);
     await next();
   });
   app.route("/", links as unknown as Hono<{ Variables: Record<string, unknown> }>);
   app.route("/", users as unknown as Hono<{ Variables: Record<string, unknown> }>);
-  return app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, { DB });
+  return app.request(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, { DB });
 };
 
+const post = (path: string, holds: number[], body: object = {}) => send("POST", path, holds, body);
 const pending = () => run("SELECT id, token FROM invitations WHERE accepted_at IS NULL ORDER BY id");
 const reInvite = { email: "zz@new.test", role_id: 3, company_ids: [2] };
 
@@ -123,6 +125,34 @@ describe("a new link is the only one that works", () => {
     expect(mine).toEqual([{ token: await storedTokenKey(invite_url.split("/invite/")[1] ?? "") }]);
     expect(run("SELECT id FROM invitations WHERE id IN (6, 9) ORDER BY id")).toEqual([{ id: 6 }, { id: 9 }]);
   });
+});
+
+describe("withdrawing an invitation", () => {
+  it("needs the member's companies", async () => {
+    expect((await send("DELETE", "/invitations/7", [2])).status).toBe(403);
+    expect(run("SELECT id FROM users")).toEqual([{ id: 5 }]);
+    expect(pending()).toHaveLength(3);
+  });
+
+  it("ends every link still waiting for that person, and nobody else's", async () => {
+    expect((await send("DELETE", "/invitations/7", [1, 2])).status).toBe(200);
+    expect(run("SELECT id FROM invitations ORDER BY id")).toEqual([{ id: 6 }, { id: 9 }]);
+  });
+});
+
+it("a new person's invitation replaces a link left over from an earlier one", async () => {
+  run("DELETE FROM users");
+  const { invite_url } = (await (await post("/invite", [1, 2], reInvite)).json()) as { invite_url: string };
+  expect(run("SELECT token FROM invitations WHERE email = 'zz@new.test' AND accepted_at IS NULL")).toEqual([
+    { token: await storedTokenKey(invite_url.split("/invite/")[1] ?? "") },
+  ]);
+});
+
+it.each([[[2], 2], [[1, 2], 1], [[2, 1], 1]])("an invitation that names no company, sent by a holder of %j, gives company %i and can be sent again", async (holds, given) => {
+  const brand = { email: "zz-brand@new.test", role_id: 3 };
+  expect((await post("/invite", holds, brand)).status).toBe(200);
+  expect(run("SELECT company_id FROM user_companies WHERE user_id <> 5")).toEqual([{ company_id: given }]);
+  expect((await post("/invite", holds, brand)).status).toBe(200);
 });
 
 it("inviting an existing account again ends its AI connections", async () => {

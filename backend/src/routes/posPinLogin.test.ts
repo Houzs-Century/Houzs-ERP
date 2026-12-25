@@ -16,7 +16,7 @@ const PIN = "482915";
 const PIN_HASH = await hashPassword(PIN);
 const SHARED_ADDRESS = "2a06:98c0:3600::103";
 
-function shop(o: { counterDown?: boolean } = {}) {
+function shop(o: { counterDown?: boolean; failAt?: string } = {}) {
   const counts = new Map() as AttemptStore;
   const sessions: unknown[] = [];
   const asked: string[] = [];
@@ -27,6 +27,7 @@ function shop(o: { counterDown?: boolean } = {}) {
         bind: (...x: unknown[]) => ((a = x), st),
         async first() {
           if (o.counterDown && sql.includes("auth_attempts")) throw new Error("down");
+          if (o.failAt && String(a[0]).startsWith(o.failAt)) throw new Error("down");
           const counted = runAttemptSql(counts, sql, a);
           if (counted !== undefined) return counted;
           asked.push(sql);
@@ -97,6 +98,19 @@ describe("shop tablet PIN sign-in", () => {
     for (let i = 0; i < AUTH_ATTEMPT_LIMITS.posPinAddress.max; i++) await s.login(100 + i, "111222");
     for (let i = 0; i < 200; i++) expect((await s.login(1, "111222")).status).toBe(429);
     expect((await s.login(1, PIN, "203.0.113.5")).status).toBe(200);
+  });
+
+  it("a burst at a locked member leaves colleagues at the same address alone", async () => {
+    const s = shop();
+    await Promise.all(Array.from({ length: 200 }, () => s.login(1, "111222")));
+    expect((await s.login(2, "111222")).status).toBe(401);
+    expect(s.counts.get("pos-pin-address:198.51.100.7")?.count).toBe(AUTH_ATTEMPT_LIMITS.posPinStaff.max + 1);
+  });
+
+  it("a counter that fails midway charges nothing", async () => {
+    const s = shop({ failAt: "pos-pin-address" });
+    for (let i = 0; i < 12; i++) expect((await s.login(1, PIN)).status).toBe(503);
+    expect([...s.counts.values()].every((r) => r.count === 0)).toBe(true);
   });
 
   it("one address alone cannot use up a member's day, however long it tries", async () => {

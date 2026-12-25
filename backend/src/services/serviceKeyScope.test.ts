@@ -38,7 +38,7 @@ describe("what a system's key may call", () => {
       const [method, path] = line.split(",");
       return method === "GET" && path?.startsWith("/api/") ? [path] : [];
     });
-    const histories = paths.filter((p) => /audit|histor|revision|activity$|timeline|change-log|-changes$|\/changes$|corrections$|overrides$/i.test(p));
+    const histories = paths.filter((p) => /audit|histor|revision|activity$|timeline|change-log|-changes$|\/changes$|corrections$|overrides$|amendment/i.test(p));
     expect(histories.length).toBeGreaterThan(20);
     expect(histories.filter((p) => serviceKeyAllows("shared", "GET", p))).toEqual([]);
   });
