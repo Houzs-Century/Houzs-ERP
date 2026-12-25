@@ -72,7 +72,7 @@ const SOFA: ProductRowLite = {
   code: 'MODEL-A-3S', category: 'SOFA', base_price_sen: null, price1_sen: null, cost_price_sen: null,
   seat_height_prices: null, base_model: 'MODEL-A', sell_price_sen: null,
 };
-const MODULE_PRICES = { '3S': 300000, CNR: 150000, '2A(RHF)': 250000 };
+const SOFA_SELLING = { prices: { base: { '3S': 300000, CNR: 150000, '2A(RHF)': 250000 }, tiers: {} }, tier: 'PRICE_1' as const };
 
 const runBuild = (moduleIds: string[], clientSen: number) =>
   recomputeFromSnapshot(
@@ -80,7 +80,7 @@ const runBuild = (moduleIds: string[], clientSen: number) =>
       itemCode: 'MODEL-A-3S', itemGroup: 'sofa', qty: 1, unitPriceSen: clientSen,
       variants: { depth: '24', specials: ['Latex Seat'], cells: moduleIds.map((moduleId, i) => ({ id: `c${i}`, moduleId, x: i * 100, y: 0, rot: 0 })) } as MfgItemForRecompute['variants'],
     },
-    SOFA, null, EMPTY_CONFIG, [], MODULE_PRICES, null, null, null, null, [LATEX], null, null, null,
+    SOFA, null, EMPTY_CONFIG, [], SOFA_SELLING, null, null, null, null, [LATEX], null, null, null,
   );
 
 describe('recomputeFromSnapshot — an add-on priced by compartment', () => {

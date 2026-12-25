@@ -5,6 +5,10 @@ import { escapeForOr } from '../lib/postgrest-search';
 import { activeCompanyId, scopeToCompany,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { readStatusCounts } from '../lib/status-counts';
+import { canWriteScmConfig } from '../lib/houzs-perms';
+import { pgrestIn } from '../lib/pgrest-in-list';
+import { posOwnsSellingCombos } from '../lib/pos-sofa-combos';
+import { SOFA_PRICE_TIERS, type SofaPriceTier } from '../shared';
 import type { Env, Variables } from '../env';
 import { seriesOf } from '../lib/fabric-series';
 
@@ -280,7 +284,7 @@ fabricTracking.get('/', async (c) => {
       .from('fabric_trackings')
       .select(
         'id, fabric_code, fabric_description, fabric_category, price_tier, ' +
-          'sofa_price_tier, bedframe_price_tier, price_sen, soh_sen, ' +
+          'sofa_price_tier, pos_sofa_price_tier, bedframe_price_tier, price_sen, soh_sen, ' +
           'po_outstanding_sen, last_month_usage_sen, one_week_usage_sen, ' +
           'two_weeks_usage_sen, one_month_usage_sen, shortage_sen, ' +
           'reorder_point_sen, supplier, supplier_code, lead_time_days, series, is_active',
@@ -312,7 +316,7 @@ fabricTracking.get('/lite', async (c) => {
       .from('fabric_trackings')
       .select(
         'id, fabric_code, fabric_description, supplier_code, fabric_category, ' +
-          'price_tier, sofa_price_tier, bedframe_price_tier, series, is_active',
+          'price_tier, sofa_price_tier, pos_sofa_price_tier, bedframe_price_tier, series, is_active',
       ),
     c,
   )
@@ -556,3 +560,34 @@ export const patchFabricTierHandler = async (c: Context<{ Bindings: Env; Variabl
 };
 
 fabricTracking.patch('/:id/tier', patchFabricTierHandler);
+
+/** The Price 1-4 the 2990 POS sells sofas in these fabrics at (2990 owner
+ *  2026-12-25). Its own column: sofaPriceTier above is the cost tier supplier
+ *  prices read, and neither side may move the other's price (owner ruling
+ *  2026-09-26). A list, so one colour and a whole series save the same way.
+ *  EXTERNAL CLIENT: 2990s apps/pos useSetFabricSofaTier. */
+export const patchPosSofaTierHandler = async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
+  if (!canWriteScmConfig(c)) return c.json({ error: 'forbidden', reason: 'missing_scm_config_write' }, 403);
+  let body: { ids?: unknown; tier?: unknown };
+  try { body = (await c.req.json()) as typeof body; }
+  catch { return c.json({ error: 'invalid_json' }, 400); }
+  const ids = Array.isArray(body.ids) ? [...new Set(body.ids.filter((id): id is string => typeof id === 'string' && id !== ''))] : [];
+  if (ids.length === 0 || ids.length > 500) return c.json({ error: 'fabric_ids_required', max: 500 }, 400);
+  if (!SOFA_PRICE_TIERS.includes(body.tier as SofaPriceTier)) return c.json({ error: 'invalid_tier', allowed: SOFA_PRICE_TIERS }, 400);
+
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const supabase = c.get('supabase');
+  if (!(await posOwnsSellingCombos(supabase, c))) {
+    return c.json({ error: 'not_pos_company', message: 'Sofas are priced by fabric for the 2990 company only.' }, 404);
+  }
+  const { data, error } = await scopeToCompanyId(
+    pgrestIn(supabase.from('fabric_trackings').update({ pos_sofa_price_tier: body.tier }), 'id', ids),
+    co.companyId,
+  ).select('id');
+  if (error) return c.json({ error: 'update_failed', reason: error.message }, error.code === '42501' ? 403 : 500);
+  if (data.length === 0) return c.json(NOT_THIS_COMPANY, 404);
+  return c.json({ ok: true, updated: data.length });
+};
+
+fabricTracking.patch('/pos-sofa-tier', patchPosSofaTierHandler);

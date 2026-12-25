@@ -6601,6 +6601,18 @@
    "tier": "high",
    "reason": "changes the fabric's sofa/bedframe selling price tier (product pricing)"
   },
+  "PATCH /api/scm/fabric-tracking/pos-sofa-tier": {
+   "body": [
+    "ids",
+    "tier"
+   ],
+   "types": {
+    "ids": "array",
+    "tier": "string"
+   },
+   "tier": "high",
+   "reason": "changes the price the 2990 POS sells sofas in these fabrics at (product pricing)"
+  },
   "POST /api/scm/fabric-tracking/bulk-upsert": {
    "body": [
     "rows"
