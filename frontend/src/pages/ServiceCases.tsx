@@ -3009,7 +3009,7 @@ function DetailContent({
       }
     })();
   }, [detail.data]);
-  const { people } = usePeopleNames("assr");
+  const { people, names: peopleNames } = usePeopleNames("assr");
   type LookupOpt = { slug: string; name: string };
   const issueCategoriesQ = useQuery<{ data: LookupOpt[] }>("/api/assr/lookups/issue-categories",
     () => api.get("/api/assr/lookups/issue-categories"),
@@ -4421,7 +4421,7 @@ function DetailContent({
           <CaseTimeline
             activity={activity}
             salesAgent={c.sales_agent || null}
-            userNames={new Map(userOptions.map((option) => [String(option.id), option.name]))}
+            userNames={peopleNames}
             canEdit={!c.archived_at}
             onAddUpdate={() => setNoteFormOpen((isOpen) => !isOpen)}
             onArchive={async (activityId) => {

@@ -37,7 +37,7 @@ beforeEach(() => {
   apiGet.mockImplementation(async (path: string) => {
     if (path === "/api/projects/157") return DETAIL;
     if (path === "/api/projects/people") {
-      return { people: [{ id: 21, name: "Sales Aina", department_name: "Sales" }] };
+      return { people: [{ id: 21, name: "Sales Aina", department_name: "Sales", selectable: true }] };
     }
     if (path.startsWith("/api/users")) throw new Error("403");
     return { data: [], photos: [], lorries: [] };

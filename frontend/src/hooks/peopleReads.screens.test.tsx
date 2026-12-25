@@ -53,7 +53,7 @@ beforeEach(() => {
   apiGet.mockReset();
   apiGet.mockImplementation(async (path: string) => {
     if (path.startsWith("/api/users")) throw new Error("403: You don't have permission to do that.");
-    if (path === "/api/assr/people") return { people: [{ id: 12, name: "Aina", department_name: "Operations" }] };
+    if (path === "/api/assr/people") return { people: [{ id: 12, name: "Aina", department_name: "Operations", selectable: true }] };
     if (path === "/api/mail-center/directory") {
       return {
         me: { userId: 9, name: "Zoe", email: "zoe@example.test", position: "", department: "Sales" },

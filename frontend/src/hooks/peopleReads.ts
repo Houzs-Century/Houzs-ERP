@@ -5,7 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 import { mayReadScmArea } from "../auth/requestRights";
 import { isSalesDirectorUser } from "../auth/salesAccess";
 
-export type PersonName = { id: number; name: string; department_name: string | null };
+export type PersonName = { id: number; name: string; department_name: string | null; selectable: boolean };
 export type PeopleModule = "assr" | "projects" | "mail";
 
 type DirectoryPerson = { userId: number | null; name: string; department: string };
@@ -17,7 +17,7 @@ async function fetchPeople(module: PeopleModule): Promise<PersonName[]> {
   }
   const res = await api.get<{ me: DirectoryPerson | null; everyone: DirectoryPerson[] }>("/api/mail-center/directory");
   return [...(res.me ? [res.me] : []), ...res.everyone]
-    .flatMap((p) => (p.userId == null ? [] : [{ id: p.userId, name: p.name, department_name: p.department || null }]))
+    .flatMap((p) => (p.userId == null ? [] : [{ id: p.userId, name: p.name, department_name: p.department || null, selectable: true }]))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -31,10 +31,15 @@ export function usePeopleNames(module: PeopleModule, enabled = true) {
     enabled,
     retry: false,
   });
-  const people = q.data ?? NOBODY;
+  const known = q.data ?? NOBODY;
   return useMemo(
-    () => ({ people, loading: enabled && q.isPending, error: q.error }),
-    [people, enabled, q.isPending, q.error],
+    () => ({
+      people: known.filter((p) => p.selectable),
+      names: new Map(known.map((p) => [String(p.id), p.name])),
+      loading: enabled && q.isPending,
+      error: q.error,
+    }),
+    [known, enabled, q.isPending, q.error],
   );
 }
 

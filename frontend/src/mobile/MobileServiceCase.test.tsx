@@ -108,7 +108,7 @@ function mount(startNew: boolean, opened: { id: number; backLabel: string } | nu
     if (url.startsWith("/api/assr?")) {
       return { data: [CASE_ROW], page: 1, per_page: 20, total: 1 };
     }
-    if (url === "/api/assr/people") return { people: [{ id: 12, name: "Aina", department_name: "Operations" }] };
+    if (url === "/api/assr/people") return { people: [{ id: 12, name: "Aina", department_name: "Operations", selectable: true }] };
     if (url.startsWith("/api/users")) throw new Error("403");
     return {};
   });

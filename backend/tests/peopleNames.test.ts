@@ -64,15 +64,16 @@ for (const [path, key] of [
   ["/api/projects/people", "projects"],
 ] as const) {
   describe(path, () => {
-    test("lists active colleagues of the company with name and department only", async () => {
+    test("lists colleagues of the company with name and department only; someone who left cannot be chosen", async () => {
       const { status, body } = await read(path, key);
       expect(status).toBe(200);
       const mine = (body.people ?? []).filter((p) => String(p.name).startsWith("Names "));
       expect(mine.map((p) => p.name)).toEqual(expect.arrayContaining(["Names caller", "Names here"]));
-      for (const absent of ["Names elsewhere", "Names gone", "Names nobody"]) {
+      expect(mine.find((p) => p.id === ids.gone)).toMatchObject({ name: "Names gone", selectable: false });
+      for (const absent of ["Names elsewhere", "Names nobody"]) {
         expect(mine.map((p) => p.name)).not.toContain(absent);
       }
-      expect(mine.find((p) => p.id === ids.here)).toEqual({ id: ids.here, name: "Names here", department_name: "Names Operations" });
+      expect(mine.find((p) => p.id === ids.here)).toEqual({ id: ids.here, name: "Names here", department_name: "Names Operations", selectable: true });
     });
   });
 }

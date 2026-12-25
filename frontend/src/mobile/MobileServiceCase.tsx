@@ -590,7 +590,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
   const resolutionOptions = useLookupSlugs("resolution-methods", RESOLUTION_OPTIONS as readonly string[]);
   const priorityOptions = useLookupSlugs("priorities", PRIORITY_OPTIONS as readonly string[]);
   const productCategoryOptions = useLookupNames("product-categories", []);
-  const { people: assignableUsers } = usePeopleNames("assr");
+  const { people: assignableUsers, names: timelineUserNames } = usePeopleNames("assr");
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["mobile-assr-detail", id],
@@ -659,10 +659,6 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
     const present = new Set(timelineActivity.map(roleOfActivity));
     return TIMELINE_ROLE_ORDER.filter((role) => present.has(role));
   }, [timelineActivity]);
-  const timelineUserNames = useMemo(
-    () => new Map(assignableUsers.map((user) => [String(user.id), user.name])),
-    [assignableUsers],
-  );
   const timeline = useMemo(
     () => buildCaseTimeline(timelineActivity, {
       filter: tlFilter,

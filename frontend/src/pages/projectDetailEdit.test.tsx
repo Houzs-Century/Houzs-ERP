@@ -84,7 +84,7 @@ vi.mock("../api/client", async () => {
           return { data: [{ id: 1, name: "MITEC", state: "KL" }] };
         if (path.startsWith("/api/projects/sales-rep-options")) return { data: [] };
         if (path === "/api/projects/people")
-          return { people: [{ id: 21, name: "Sales Aina", department_name: "Sales" }, { id: 22, name: "Store Ben", department_name: "Warehouse" }] };
+          return { people: [{ id: 21, name: "Sales Aina", department_name: "Sales", selectable: true }, { id: 22, name: "Store Ben", department_name: "Warehouse", selectable: true }] };
         if (path.startsWith("/api/users")) throw new Error("403");
         return { data: [] };
       }),
