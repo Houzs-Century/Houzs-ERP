@@ -19,12 +19,16 @@ export interface Cell {
 
 export interface SofaModuleSpec {
   id: string;
-  group: '1-seater' | '2-seater' | '3-seater' | 'Corner' | 'L-Shape' | 'Accessory';
+  group: '1-seater' | '2-seater' | '3-seater' | 'By length' | 'Corner' | 'L-Shape' | 'Accessory';
   label: string;
   w: number;
   d: number;
   cushions: number;
   accessory?: boolean;
+  /** Sold by its overall length (2990's 7FT, owner 2026-10-16): the seat depth does not widen it. */
+  fixedLength?: boolean;
+  /** No backrest and no arms (2990's 7FT, owner 2026-10-16). */
+  bare?: boolean;
 }
 
 export interface SofaProductPricingRow {
@@ -122,7 +126,17 @@ export const SOFA_MODULES: readonly SofaModuleSpec[] = [
   { id: '1S(L)', group: '1-seater', label: '1S · Power leg · Both arms', w: 115, d: 95, cushions: 1 },
 ];
 
-const MODULE_BY_ID = new Map<string, SofaModuleSpec>(SOFA_MODULES.map((m) => [m.id, m]));
+/* 2990's bare bases sold by length (8210, 8212), the same four its POS has
+   (owner 2026-12-25). Kept out of SOFA_MODULES, which fills the ERP's pickers and
+   the PO layout drawing: that drawing gives every piece a backrest. */
+const LENGTH_MODULES: readonly SofaModuleSpec[] = [
+  { id: '4FT', group: 'By length', label: '4FT · No arms, no back', w: 122, d: 95, cushions: 2, fixedLength: true, bare: true },
+  { id: '5FT', group: 'By length', label: '5FT · No arms, no back', w: 152, d: 95, cushions: 2, fixedLength: true, bare: true },
+  { id: '6FT', group: 'By length', label: '6FT · No arms, no back', w: 183, d: 95, cushions: 3, fixedLength: true, bare: true },
+  { id: '7FT', group: 'By length', label: '7FT · No arms, no back', w: 213, d: 95, cushions: 3, fixedLength: true, bare: true },
+];
+
+const MODULE_BY_ID = new Map<string, SofaModuleSpec>([...SOFA_MODULES, ...LENGTH_MODULES].map((m) => [m.id, m]));
 
 
 export interface CompartmentStructure {
@@ -156,6 +170,10 @@ const familyRepresentative = (s: CompartmentStructure): string | undefined => {
     case '1S': return '1S';
     case '2S': return '2S';
     case '3S': return '3S';
+    case '7FT': return '7FT';
+    case '6FT': return '6FT';
+    case '5FT': return '5FT';
+    case '4FT': return '4FT';
     case 'CNR': return 'CNR';
     case 'CONSOLE': return 'Console';
     case 'STOOL': return 'STOOL';
@@ -210,6 +228,7 @@ export type SofaCompartmentGroup =
   | '1-seater'
   | '2-seater'
   | '3-seater'
+  | 'By length'
   | 'Corner'
   | 'L-Shape'
   | 'Accessory'
@@ -658,6 +677,10 @@ const MODULE_EDGES_BASE: Record<string, [EdgeType, EdgeType, EdgeType, EdgeType]
   '1S(P)': ['arm', 'back', 'arm', 'front'],
   '1S(R)': ['arm', 'back', 'arm', 'front'],
   '1S(L)': ['arm', 'back', 'arm', 'front'],
+  '7FT': ['open', 'back', 'open', 'front'],
+  '6FT': ['open', 'back', 'open', 'front'],
+  '5FT': ['open', 'back', 'open', 'front'],
+  '4FT': ['open', 'back', 'open', 'front'],
 };
 
 const rotateEdges = (edges: EdgeType[], rot: Rot): EdgeType[] => {
@@ -712,7 +735,7 @@ const widthOffsetPerCushion = (depth: Depth): number => {
 };
 
 export const moduleFootprint = (m: SofaModuleSpec, rot: Rot, depth: Depth): { w: number; h: number } => {
-  const w = m.w + widthOffsetPerCushion(depth) * m.cushions;
+  const w = m.w + (m.fixedLength ? 0 : widthOffsetPerCushion(depth) * m.cushions);
   const h = m.d;
   return rot % 180 === 0 ? { w, h } : { w: h, h: w };
 };
@@ -796,6 +819,9 @@ export const edgeContacts = (a: Cell, b: Cell, depth: Depth): EdgePair[] => {
 const hasConnectingContact = (a: Cell, b: Cell, depth: Depth): boolean => {
   const contacts = edgeContacts(a, b, depth);
   if (contacts.length === 0) return false;
+  // Two bare bases join wherever they touch: a 6FT turned against a 7FT is the L
+  // 8212 is sold as (owner 2026-12-25).
+  if (findModule(a.moduleId)?.bare && findModule(b.moduleId)?.bare) return true;
   const ea = cellEdges(a);
   const eb = cellEdges(b);
   const connectable = (t: EdgeType | undefined): boolean => t === 'arm' || t === 'open';

@@ -397,7 +397,7 @@
     },
     {
       "check": "D1",
-      "key": "1A(L)(LHF),1A(L)(RHF),1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1B(LHF),1B(RHF),1NA,1NA(L),1NA(P),1NA(R),1S,1S(L),1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,CNR,CONSOLE,L(LHF),L(RHF),STOOL|backend/src/scm/shared/sofa-build.ts shared/src/vendor/shared/sofa-build.ts",
+      "key": "1A(L)(LHF),1A(L)(RHF),1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1B(LHF),1B(RHF),1NA,1NA(L),1NA(P),1NA(R),1S,1S(L),1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,4FT,5FT,6FT,7FT,CNR,CONSOLE,L(LHF),L(RHF),STOOL|backend/src/scm/shared/sofa-build.ts shared/src/vendor/shared/sofa-build.ts",
       "why": "A VENDORED TWIN, not a second decision: the same module authored in backend/src and copied into frontend/src/vendor so the browser can run it. check-shared-mirrors.mjs compares this pair function-by-function and fails on DIVERGED. Symbols: MODULE_EDGES_BASE."
     },
     {
@@ -1059,11 +1059,6 @@
       "check": "D2",
       "key": "JOHOR,KEDAH,KELANTAN,KL,LABUAN,MELAKA,NEGERI SEMBILAN,PAHANG,PENANG,PERAK,PERLIS,PUTRAJAYA,SABAH,SARAWAK,SELANGOR,TERENGGANU ~ JOHOR,KEDAH,KELANTAN,KUALA LUMPUR,LABUAN,MELAKA,NEGERI SEMBILAN,PAHANG,PERAK,PERLIS,PULAU PINANG,PUTRAJAYA,SABAH,SARAWAK,SELANGOR,TERENGGANU",
       "why": "TWO SPELLINGS OF THE MALAYSIAN STATE LIST, differing by KUALA LUMPUR/PULAU PINANG/KL/PENANG. This one IS a real disagreement — KL vs KUALA LUMPUR and PENANG vs PULAU PINANG are the same place under two names, and mig 0175 already picked Pulau Pinang as canonical. Left visible on purpose: canonicalising the stragglers rewrites stored addresses and is its own change."
-    },
-    {
-      "check": "D2",
-      "key": "1A(L)(LHF),1A(L)(RHF),1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1B(LHF),1B(RHF),1NA,1NA(L),1NA(P),1NA(R),1S,1S(L),1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,CNR,CONSOLE,L(LHF),L(RHF),STOOL ~ 1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1ABOX(LHF),1ABOX(RHF),1B(LHF),1B(RHF),1NA,1S,1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,CNR,CONSOLE,L(LHF),L(RHF),STOOL",
-      "why": "THE SOFA MODULE EDGE TABLE VERSUS THE COMPARTMENT LIST, differing by the box variants and the positional suffixes. Two different tables about the same modules."
     },
     {
       "check": "D2",
