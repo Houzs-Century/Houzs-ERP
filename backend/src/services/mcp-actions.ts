@@ -10,6 +10,7 @@
 // (services/mcp-inner.ts ACTION_ALLOWLIST is the only door).
 // ---------------------------------------------------------------------------
 import { OUTCOME_UNKNOWN, unknownStatus } from "./mcp-outcome";
+import { block, manyLines, oneLine } from "./mcp-safe-text";
 import { FETCH_KINDS } from "./mcp-quick";
 import { fmtDateTime } from "../scm/shared/format";
 
@@ -148,15 +149,15 @@ export function proposeMeeting(args: Obj, boot: MeetingBootstrap, now: number): 
     repeatUntil: null,
   };
   const lines = [
-    `Book a meeting: "${title}"`,
+    `Book a meeting: ${JSON.stringify(oneLine(title))}`,
     `When: ${myRange(start, end)} (Malaysia time)`,
-    `Where: ${roomName || "no room"}`,
+    `Where: ${oneLine(roomName) || "no room"}`,
     `Organiser: you`,
-    `Staff invited: ${names.length ? names.join(", ") : "none"}`,
+    `Staff invited: ${names.length ? oneLine(names.join(", ")) : "none"}`,
   ];
-  if (guests.length) lines.push(`Outside guests (they get an email invitation): ${guests.join(", ")}`);
-  if (notes) lines.push(`Notes: ${notes}`);
-  const logLine = `meeting "${title}" ${myRange(start, end)}, ${keys.length + guests.length} invited`;
+  if (guests.length) lines.push(`Outside guests (they get an email invitation): ${oneLine(guests.join(", "))}`);
+  if (notes) lines.push(...block("Notes", notes));
+  const logLine = `meeting "${oneLine(title)}" ${myRange(start, end)}, ${keys.length + guests.length} invited`;
   return { ok: true, kind: "meeting", payload, summary: lines.join("\n"), logLine };
 }
 
@@ -200,11 +201,10 @@ export function proposeEmail(args: Obj, senders: string[], me: string | null): P
     return { ok: false, error: `Which mailbox should it come from? Pass from_mailbox, one of: ${allowed.join(", ")}.` };
   }
   const payload = { fromAddress: from, to, cc, subject, text: body };
-  const preview = body.length > 1500 ? `${body.slice(0, 1500)}\n[... ${body.length - 1500} more characters]` : body;
-  const lines = [`Send an email`, `From: ${from}`, `To: ${to.join(", ")}`];
-  if (cc.length) lines.push(`Cc: ${cc.join(", ")}`);
-  lines.push(`Subject: ${subject}`, "", preview);
-  const logLine = `email to ${to[0]}${to.length + cc.length > 1 ? ` +${to.length + cc.length - 1}` : ""}: "${subject.slice(0, 80)}"`;
+  const lines = [`Send an email`, `From: ${oneLine(from)}`, `To: ${oneLine(to.join(", "))}`];
+  if (cc.length) lines.push(`Cc: ${oneLine(cc.join(", "))}`);
+  lines.push(`Subject: ${oneLine(subject)}`, "The whole message, exactly as it will be sent:", "", manyLines(body));
+  const logLine = `email to ${to[0]}${to.length + cc.length > 1 ? ` +${to.length + cc.length - 1}` : ""}: "${oneLine(subject.slice(0, 80))}"`;
   return { ok: true, kind: "email", payload, summary: lines.join("\n"), logLine };
 }
 

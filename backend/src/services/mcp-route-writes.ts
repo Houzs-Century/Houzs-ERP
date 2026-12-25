@@ -19,6 +19,11 @@ import { removalCard } from "./mcp-route-removal";
 import type { TwinRead, ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
 import { recordRead, reviewRoute } from "./mcp-route-reviews";
+import { spaced } from "./mcp-safe-text";
+import { show, shownText } from "./mcp-shown";
+import { decidesRecord, decisionCard } from "./mcp-route-decision";
+
+export { show };
 import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { fmtDateTime } from "../scm/shared/format";
@@ -502,23 +507,6 @@ export function fieldValue(doc: unknown, key: string): unknown {
 /** The longest value a proposal shows; a longer one is refused, so the person always sees in full what they confirm. */
 export const MAX_SHOWN_CHARS = 2000;
 
-const shownText = (v: unknown): string => {
-  if (typeof v === "string") return v;
-  if (v === undefined || typeof v === "function" || typeof v === "symbol") return "";
-  return JSON.stringify(v);
-};
-
-const CONTROL_CHAR = /[\u0000-\u001f\u007f\u2028\u2029]/;
-const CONTROL_CHARS = new RegExp(CONTROL_CHAR.source, "g");
-
-/** A value on one summary line. A string holding a line break or control character is JSON-quoted, so a value cannot fake a line of the summary (review 2026-12-15). */
-export const show = (v: unknown): string => {
-  if (v === undefined) return "(not shown)";
-  if (v === null || v === "") return "(empty)";
-  const t = shownText(v);
-  return CONTROL_CHAR.test(t) ? JSON.stringify(t).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029") : t;
-};
-
 /** The first field whose new or current value is too long to show in full, or null. */
 export function tooLargeToShow(before: unknown, body: Obj, route: CatalogRoute | null = null): string | null {
   for (const k of Object.keys(body)) {
@@ -554,12 +542,14 @@ const named = (names: Names, v: unknown): string => show(inNames(names, v));
 export function fieldPairs(route: CatalogRoute | null, key: string, before: unknown, after: unknown, names: Names): { field: string; before: string; after: string }[] {
   if (route?.reviewShows?.includes(key)) return [];
   const inside = before === undefined || isPersonKey(key) ? null : listChanges(key, before, after, listRule(route, key));
-  return (inside ?? [{ field: key, before, after }]).map((c) => ({ field: c.field.replace(CONTROL_CHARS, " ").slice(0, 240), before: named(names, c.before), after: named(names, c.after) }));
+  return (inside ?? [{ field: key, before, after }]).map((c) => ({ field: spaced(c.field).slice(0, 240), before: named(names, c.before), after: named(names, c.after) }));
 }
+
+const arrowSafe = (t: string): string => (t.includes("->") ? JSON.stringify(t) : t);
 
 /** One line per change: `field: before -> after`, a list opened up row by row. */
 export function changeLines(before: unknown, body: Obj, route: CatalogRoute | null = null, names: Names = {}): string[] {
-  return Object.keys(body).flatMap((k) => fieldPairs(route, k, before === null ? undefined : recordValue(route, before, k), body[k], names).map((c) => `${c.field}: ${c.before} -> ${c.after}`));
+  return Object.keys(body).flatMap((k) => fieldPairs(route, k, before === null ? undefined : recordValue(route, before, k), body[k], names).map((c) => `${c.field}: ${arrowSafe(c.before)} -> ${arrowSafe(c.after)}`));
 }
 
 /** The before / after of just the fields sent, for the audit row. */
@@ -725,6 +715,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const people = path.startsWith("/api/scm/") ? await namePeople(deps.read, body, (k) => (before === null ? undefined : recordValue(route, before, k)), req.company) : { ok: true as const, names: {}, notes: [] };
   if (people.ok && CREW_ON_TRIP.test(route.path) && Object.keys(body).some(isPersonKey)) people.notes.push("Who is on this run now is kept on the trip and is not shown here. Check the Delivery Planning board before you approve.");
   if (!people.ok) return fail(`Not proposed: ${people.why}.`, 404, "unknown person", target);
+  const decision = !relay && before !== null && decidesRecord(route) ? await decisionCard(before, String(Object.values(params).at(-1))) : null;
   const big = route.review ? null : tooLargeToShow(hasParams || single ? before : null, body, route);
   if (big) return fail(`Not proposed: ${big} is longer than ${MAX_SHOWN_CHARS} characters, too long to show you in full before you confirm. Do it in the ERP.`, 413, "value too large to show", target);
   const known = before !== null;
@@ -747,11 +738,12 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     ...(route.headline ? [`${route.headline.label}: ${show(obj(before)[route.headline.key])}`] : []),
     ...(route.warn ? [route.warn] : []),
     ...(removal ? removal.lines : []),
-    ...(route.review ? [...reviewed.lines, ...[...(reviewed.pairs ?? []).map((x) => `${x.field}: ${x.before} -> ${x.after}`), ...(route.reviewShows ? changeLines(known ? before : null, body, route, people.names) : [])].map((l) => `- ${l}`)] : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route, people.names).map((l) => `- ${l}`)] : removal ? [] : ["No fields: the action itself."]),
+    ...(decision ? decision.lines : []),
+    ...(route.review ? [...reviewed.lines, ...[...(reviewed.pairs ?? []).map((x) => `${x.field}: ${arrowSafe(x.before)} -> ${arrowSafe(x.after)}`), ...(route.reviewShows ? changeLines(known ? before : null, body, route, people.names) : [])].map((l) => `- ${l}`)] : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route, people.names).map((l) => `- ${l}`)] : removal ? [] : ["No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${asked}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), ...(twin ? { twin } : {}), ...(reviewed.alsoHolds ? { alsoHolds: reviewed.alsoHolds } : {}), ...(Object.keys(people.names).length ? { names: people.names } : {}), fingerprint: known ? staleFingerprint(recordRead(route, params, before), body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(reviewed.pairs?.length ? { reviewPairs: reviewed.pairs } : {}), ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), ...(twin ? { twin } : {}), ...(reviewed.alsoHolds ? { alsoHolds: reviewed.alsoHolds } : {}), ...(Object.keys(people.names).length ? { names: people.names } : {}), fingerprint: known ? staleFingerprint(recordRead(route, params, before), body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(reviewed.pairs?.length ? { reviewPairs: reviewed.pairs } : {}), ...(decision ? { decisionPin: decision.pin } : {}), ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
@@ -901,6 +893,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   const reviewed = await reviewRoute(deps, route, hit.params, body, before, company);
   if (!reviewed.ok) return refuse(`Not done: ${reviewed.why}. Do it in the ERP.`, 403, "review refused");
   if (reviewed.pin !== String(p.reviewPin ?? "")) return refuse("Not done: what this would change moved since it was proposed (the record, its lines, or the role behind it). Read it again and propose again.", 409, "reviewed record changed");
+  if (typeof p.decisionPin === "string" && (await decisionCard(before, String(Object.values(hit.params).at(-1))))?.pin !== p.decisionPin) return refuse("Not done: the record you decide on changed since it was proposed. Read it again and propose again.", 409, "decided record changed");
   const who = await recipientsOf(deps, route, body, before, company);
   if (!who.ok) return refuse(`Not done: ${who.why}. Propose it again.`, 409, "recipient unread");
   if (JSON.stringify(who.list) !== JSON.stringify(Array.isArray(p.recipients) ? p.recipients : [])) return refuse("Not done: who this would be sent to changed since it was proposed. Read it again and propose again.", 409, "recipient changed");

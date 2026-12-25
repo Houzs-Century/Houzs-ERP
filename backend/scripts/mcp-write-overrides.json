@@ -1334,12 +1334,48 @@
   "POST /api/scm/mfg-sales-orders/:docNo/cancel-request/approve": {
    "body": [
     "remark"
-   ]
+   ],
+   "before": "/api/scm/cancel-requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "id": "doc_key",
+    "param": "docNo",
+    "show": [
+     "doc_type",
+     "doc_number",
+     "doc_status_at_request",
+     "status",
+     "reason",
+     "requested_by_name",
+     "requested_at",
+     "l1_by_name"
+    ]
+   },
+   "reason": "an approval decision (security review 2026-12-25): the request is found in the list the person can see, shown with who asked and why, and pinned until the run"
   },
   "POST /api/scm/mfg-sales-orders/:docNo/cancel-request/reject": {
    "body": [
     "reason"
-   ]
+   ],
+   "before": "/api/scm/cancel-requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "id": "doc_key",
+    "param": "docNo",
+    "show": [
+     "doc_type",
+     "doc_number",
+     "doc_status_at_request",
+     "status",
+     "reason",
+     "requested_by_name",
+     "requested_at",
+     "l1_by_name"
+    ]
+   },
+   "reason": "an approval decision (security review 2026-12-25): the request is found in the list the person can see, shown with who asked and why, and pinned until the run"
   },
   "POST /api/scm/mfg-sales-orders/:docNo/cancel-request/withdraw": {
    "body": []
@@ -1352,12 +1388,48 @@
   "POST /api/scm/mfg-purchase-orders/:id/cancel-request/approve": {
    "body": [
     "remark"
-   ]
+   ],
+   "before": "/api/scm/cancel-requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "id": "doc_key",
+    "param": "id",
+    "show": [
+     "doc_type",
+     "doc_number",
+     "doc_status_at_request",
+     "status",
+     "reason",
+     "requested_by_name",
+     "requested_at",
+     "l1_by_name"
+    ]
+   },
+   "reason": "an approval decision (security review 2026-12-25): the request is found in the list the person can see, shown with who asked and why, and pinned until the run"
   },
   "POST /api/scm/mfg-purchase-orders/:id/cancel-request/reject": {
    "body": [
     "reason"
-   ]
+   ],
+   "before": "/api/scm/cancel-requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "id": "doc_key",
+    "param": "id",
+    "show": [
+     "doc_type",
+     "doc_number",
+     "doc_status_at_request",
+     "status",
+     "reason",
+     "requested_by_name",
+     "requested_at",
+     "l1_by_name"
+    ]
+   },
+   "reason": "an approval decision (security review 2026-12-25): the request is found in the list the person can see, shown with who asked and why, and pinned until the run"
   },
   "POST /api/scm/mfg-purchase-orders/:id/cancel-request/withdraw": {
    "body": []
@@ -2350,12 +2422,14 @@
   "PATCH /api/scm/so-amendments/:id/reject": {
    "body": [
     "reason"
-   ]
+   ],
+   "review": "amendment-reject"
   },
   "PATCH /api/scm/po-amendments/:id/reject": {
    "body": [
     "reason"
-   ]
+   ],
+   "review": "amendment-reject"
   },
   "PATCH /api/scm/so-amendments/:id/withdraw": {
    "body": [
@@ -2412,8 +2486,24 @@
     "key": "data",
     "show": [
      "title",
-     "approval_status",
-     "createdByName"
+     "approvalStatus",
+     "createdByName",
+     "category",
+     "requireAck",
+     "scheduledAt",
+     "expiresAt",
+     "targetType",
+     "targetDeptIds",
+     "targetPositionIds",
+     "targetUserIds",
+     "targetDivisions",
+     "excludedUserIds",
+     "targetCompanyIds",
+     "attachments"
+    ],
+    "text": [
+     "body",
+     "bodyHtml"
     ]
    },
    "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
@@ -2425,8 +2515,24 @@
     "key": "data",
     "show": [
      "title",
-     "approval_status",
-     "createdByName"
+     "approvalStatus",
+     "createdByName",
+     "category",
+     "requireAck",
+     "scheduledAt",
+     "expiresAt",
+     "targetType",
+     "targetDeptIds",
+     "targetPositionIds",
+     "targetUserIds",
+     "targetDivisions",
+     "excludedUserIds",
+     "targetCompanyIds",
+     "attachments"
+    ],
+    "text": [
+     "body",
+     "bodyHtml"
     ]
    },
    "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
@@ -2481,7 +2587,8 @@
      "amount_sen",
      "paid_at",
      "method",
-     "status"
+     "status",
+     "reason"
     ]
    },
    "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
@@ -2496,7 +2603,8 @@
      "amount_sen",
      "paid_at",
      "method",
-     "status"
+     "status",
+     "reason"
     ]
    },
    "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"

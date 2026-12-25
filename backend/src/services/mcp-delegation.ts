@@ -160,7 +160,7 @@ export async function stopDelegation(deps: { db: Db; audit: AuditFn }, ownerId: 
 /** An owner's waiting change as the stand-in sees it. */
 export type DelegatedView = ApprovalView & { forOwner: { id: number; name: string }; delegationId: string; blocked: string; valuesHidden: boolean };
 
-const maskRm = (t: string): string => t.replace(/RM\s?-?[\d,]+(?:\.\d+)?/gi, HIDDEN_VALUE);
+const maskRm = (t: string): string => t.replace(/\b(?:RM|MYR)\s?-?[\d,]+(?:\.\d+)?|-?\d[\d,]*(?:\.\d+)?\s?(?:RM|MYR)\b/gi, HIDDEN_VALUE);
 
 function maskInside(shown: string, sight: MoneySight): string {
   if (!/^[[{]/.test(shown)) return shown;
@@ -172,17 +172,46 @@ function maskInside(shown: string, sight: MoneySight): string {
   }
 }
 
+/** What replaces a note the stand-in's own access does not open, so they know something is missing. */
+export const HIDDEN_LINE = "A value on this card is hidden: your role may not see it. Ask the owner, or look in the ERP, before you approve.";
+
+const AMOUNT_KEY = /(^|[_ ])(sen|amount|price|total|balance|paid|payment|deposit|value)$|(Sen|Amount|Price|Total|Balance|Paid|Deposit|Value)$/;
+
+const keyHidden = (key: string, sight: MoneySight): boolean =>
+  neverShownField(key) || moneyKeyHidden(key.trim().replace(/\s+/g, "_"), sight) || (!sight.finance && AMOUNT_KEY.test(key));
+
+const nameHidden = (words: string, sight: MoneySight): boolean =>
+  [...words.matchAll(/[A-Za-z][A-Za-z0-9_]*(?: (?:no|number|account|name|pay|cost|price))?/gi)].some((m) => neverShownField(m[0]) || moneyKeyHidden(m[0].replace(/\s+/g, "_"), sight));
+
+function partForDelegate(part: string, sight: MoneySight): string {
+  const m = /^((?:.*?[ ([])??)([A-Za-z][A-Za-z0-9_ ]{0,60}): (.*)$/s.exec(part);
+  const [lead, key, value] = m ? [m[1], m[2], m[3]] : ["", "", part];
+  if (key && value !== "(empty)" && keyHidden(key, sight)) return `${lead}${key}: ${HIDDEN_VALUE}`;
+  const named = /\d/.test(value) && !/^[[{]/.test(value) && nameHidden(value, sight);
+  if (named) return key ? `${lead}${key}: ${HIDDEN_VALUE}` : HIDDEN_VALUE;
+  const seen = maskInside(scrubShown(value), sight);
+  const text = sight.finance ? seen : maskRm(seen);
+  return key ? `${lead}${key}: ${text}` : text;
+}
+
+const partsOf = (line: string): string[] => line.match(/(?:"(?:[^"\\]|\\.)*"|(?!; ).)+/gs) ?? [line];
+
+const lineForDelegate = (line: string, sight: MoneySight): string =>
+  /^(Module|Company): /.test(line) ? line : partsOf(line).map((p, i) => partForDelegate(i ? p.replace(/^ /, "") : p, sight)).join("; ");
+
 /**
  * The owner's change through the stand-in's own access: blocked (lacks the permission) = title, owner and reason only;
  * otherwise a money field their role may not read shows "hidden (no access)", a never-shown field (bank, IC, passport,
- * secrets) is left out, and the free-text lines are dropped.
+ * secrets) is left out, and a card line keeps its other values, with a line saying one is hidden.
  */
 export function viewForDelegate(v: ApprovalView, blocked: string, sight: MoneySight): Omit<DelegatedView, "forOwner" | "delegationId"> {
   if (blocked) return { ...v, title: maskRm(v.title), pairs: [], orders: undefined, lines: [], blocked, valuesHidden: true };
   const pairs = v.pairs
     .filter((p) => !fieldParts(p.field).some(neverShownField))
     .map((p) => (fieldParts(p.field).some((f) => moneyKeyHidden(f.replace(/\s+/g, "_"), sight)) ? { ...p, before: HIDDEN_VALUE, after: HIDDEN_VALUE } : { ...p, before: maskInside(scrubShown(p.before), sight), after: maskInside(scrubShown(p.after), sight) }));
-  return { ...v, title: sight.finance ? v.title : maskRm(v.title), pairs, lines: [], blocked: "", valuesHidden: pairs.some((p) => p.after === HIDDEN_VALUE) };
+  const seen = v.lines.map((l) => lineForDelegate(l, sight));
+  const lines = seen.some((l, i) => l !== v.lines[i]) ? [...seen, HIDDEN_LINE] : seen;
+  return { ...v, title: sight.finance ? v.title : maskRm(v.title), pairs, lines, blocked: "", valuesHidden: lines.includes(HIDDEN_LINE) || pairs.some((p) => p.after === HIDDEN_VALUE) };
 }
 
 const WAITING_SQL = `SELECT id, kind, payload_json, summary, created_at, expires_at, used_at, outcome, outcome_note FROM mcp_pending_actions

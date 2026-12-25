@@ -1570,7 +1570,8 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
     note = "tool failed";
   }
   if (status !== 429) await chargeExtraReads(c.env.DB, personSubject(id.user.id), t0, extraReads(name, (innerReads.get(c) ?? 0) - readsBefore));
-  result = withDataNotice(withStructured(name, result));
+  result = withStructured(name, result);
+  const extra: Attached = result.isError ? [] : [...(image ? [image] : []), ...attached];
   const done = logCall(c.env.DB, {
     tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target, status, ok: !result.isError, note, ms: Date.now() - t0,
     questionRedacted: question ?? (questionOf(args) || null), metricIds, errorClass: errorClassOf(status, !result.isError, note), clientVersion: clientVersionOf(c.req.header("user-agent")),
@@ -1580,8 +1581,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   } catch {
     await done;
   }
-  const extra: Attached = result.isError ? [] : [...(image ? [image] : []), ...attached];
-  return extra.length ? { ...result, content: [...result.content, ...extra] } : result;
+  return withDataNotice({ ...result, content: [...result.content, ...extra] });
 }
 
 /** The company whose hub key files the person's tickets, picked the way middleware/companyContext.ts picks the active company for an inner call. */

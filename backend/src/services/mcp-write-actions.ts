@@ -1,6 +1,7 @@
 import { COMPANY_MAIL_DOMAINS, EMAIL_RE, MAX_BODY_CHARS, MAX_RECIPIENTS, mayReceive } from "./mcp-actions";
 import { OUTCOME_UNKNOWN, unknownStatus } from "./mcp-outcome";
 import { actionRoute } from "./mcp-inner";
+import { manyLines, oneLine } from "./mcp-safe-text";
 import { ASSR_NOTE_CATEGORIES } from "./assrNoteCategories";
 import type { ActionSwitches } from "./mcp-store";
 
@@ -44,6 +45,8 @@ export type WriteProposal =
 
 export const THREAD_ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 
+const quoted = (t: string): string => oneLine(JSON.stringify(t));
+
 /** thread_search → one thread from the Mail Center list (/api/mail-center/threads?q=), or the candidates to choose from. */
 export function pickThread(list: unknown, query: string): { ok: true; id: string } | { ok: false; error: string } {
   const rows = (Array.isArray(list) ? arr(list) : arr(obj(list).threads)).filter((t) => THREAD_ID_RE.test(str(t.id)));
@@ -52,7 +55,7 @@ export function pickThread(list: unknown, query: string): { ok: true; id: string
   const exact = rows.filter((t) => str(t.subject).toLowerCase() === lc || str(t.counterpartyEmail).toLowerCase() === lc);
   if (exact.length === 1) return { ok: true, id: str(exact[0].id) };
   if (rows.length === 0) return { ok: false, error: `No Mail Center email in your mailboxes matches "${query}".` };
-  const lines = rows.slice(0, 5).map((t) => `- thread_id ${str(t.id)}: "${trim(str(t.subject), 80)}" with ${str(t.counterpartyName) || str(t.counterpartyEmail)} (last ${str(t.lastMessageAt).slice(0, 10)})`);
+  const lines = rows.slice(0, 5).map((t) => `- thread_id ${str(t.id)}: ${quoted(trim(str(t.subject), 80))} with ${quoted(str(t.counterpartyName) || str(t.counterpartyEmail))} (last ${str(t.lastMessageAt).slice(0, 10)})`);
   return { ok: false, error: `"${query}" matches ${rows.length} emails. Ask the person which one, then propose again with its thread_id:\n${lines.join("\n")}` };
 }
 
@@ -92,18 +95,19 @@ export function proposeMailReply(args: Obj, detail: unknown, senders: readonly s
   if (!route) return { ok: false, error: "That Mail Center email cannot be replied to through the AI." };
   const subject = str(thread.subject) || "(no subject)";
   const payload: Obj = { text, to, cc, afterMessageId: last ? str(last.id) || null : null };
-  const preview = text.length > 1500 ? `${text.slice(0, 1500)}\n[... ${text.length - 1500} more characters]` : text;
+  const leaves = [...to, ...cc].filter((a) => !mayReceive(a, null));
+  const reSubject = /^re:/i.test(subject) ? subject : `Re: ${subject}`;
   const lines = [
-    "Reply to a Mail Center email (it leaves the company)",
-    `Thread: "${subject}" with ${str(thread.counterpartyName) ? `${str(thread.counterpartyName)} <${str(thread.counterpartyEmail)}>` : str(thread.counterpartyEmail) || "(unknown)"}`,
-    `From mailbox: ${mailbox || "(the thread's mailbox)"}`,
+    leaves.length ? `Reply to a Mail Center email. It LEAVES the company, to: ${oneLine(leaves.join(", "))}` : "Reply to a Mail Center email (everyone it goes to is in the company)",
+    `Thread: ${quoted(subject)} with ${str(thread.counterpartyName) ? `${quoted(str(thread.counterpartyName))} <${oneLine(str(thread.counterpartyEmail))}>` : oneLine(str(thread.counterpartyEmail)) || "(unknown)"}`,
+    `From mailbox: ${oneLine(mailbox) || "(the thread's mailbox)"}`,
   ];
-  if (lastIn) lines.push(`Replying to: ${str(lastIn.fromName) || str(lastIn.fromAddress)}, ${str(lastIn.receivedAt || lastIn.createdAt).slice(0, 16).replace("T", " ")}: "${trim(str(lastIn.textBody).replace(/\s+/g, " "), 300)}"`);
-  if (last && str(last.direction) === "outbound") lines.push(`Note: the last message in this thread is already from us (${str(last.sentByName) || str(last.fromName) || "a colleague"}, ${str(last.createdAt).slice(0, 10)}).`);
-  lines.push(`To: ${to.join(", ")}`);
-  if (cc.length) lines.push(`Cc: ${cc.join(", ")}`);
-  lines.push(`Subject: ${/^re:/i.test(subject) ? subject : `Re: ${subject}`}`, "", preview);
-  const logLine = `mail reply on "${trim(subject, 80)}" to ${to[0]}${to.length + cc.length > 1 ? ` +${to.length + cc.length - 1}` : ""}`;
+  if (lastIn) lines.push(`Replying to: ${quoted(str(lastIn.fromName) || str(lastIn.fromAddress))} <${oneLine(str(lastIn.fromAddress))}>, ${oneLine(str(lastIn.receivedAt || lastIn.createdAt).slice(0, 16).replace("T", " "))}. They wrote: ${quoted(trim(str(lastIn.textBody).replace(/\s+/g, " "), 300))}`);
+  if (last && str(last.direction) === "outbound") lines.push(`Note: the last message in this thread is already from us (${oneLine(str(last.sentByName) || str(last.fromName)) || "a colleague"}, ${oneLine(str(last.createdAt).slice(0, 10))}).`);
+  lines.push(`To: ${oneLine(to.join(", "))}`);
+  if (cc.length) lines.push(`Cc: ${oneLine(cc.join(", "))}`);
+  lines.push(`Subject: ${oneLine(reSubject)}`, "The whole reply, exactly as it will be sent:", "", manyLines(text));
+  const logLine = `mail reply on ${quoted(trim(subject, 80))} to ${to[0]}${to.length + cc.length > 1 ? ` +${to.length + cc.length - 1}` : ""}`;
   return { ok: true, kind: "mail_reply", id, path: route.path, payload, summary: lines.join("\n"), logLine, entity: { type: "email_thread", id } };
 }
 
@@ -140,17 +144,17 @@ export function proposeNote(args: Obj, detail: unknown): WriteProposal {
   const category = rawCat || "service";
   const route = actionRoute("note", id);
   if (!route) return { ok: false, error: "That service case cannot take a note through the AI." };
-  const number = pick(kase, "assr_no", "assrNo") || `#${id}`;
-  const customer = pick(kase, "customer_name", "customerName");
-  const stage = pick(kase, "stage");
+  const number = oneLine(pick(kase, "assr_no", "assrNo")) || `#${id}`;
+  const customer = oneLine(pick(kase, "customer_name", "customerName"));
+  const stage = oneLine(pick(kase, "stage"));
   const lines = [
     `Add a note to service case ${number}${customer ? ` (${customer}` : ""}${customer && stage ? `, stage ${stage})` : customer ? ")" : stage ? ` (stage ${stage})` : ""}`,
     `Category: ${category}`,
     "It appears on the case timeline under your name.",
     "",
-    note.length > 1500 ? `${note.slice(0, 1500)}\n[... ${note.length - 1500} more characters]` : note,
+    manyLines(note),
   ];
-  return { ok: true, kind: "note", id, path: route.path, payload: { note, category }, summary: lines.join("\n"), logLine: `note on case ${number}: "${trim(note.replace(/\s+/g, " "), 80)}"`, entity: { type: "service_case", id } };
+  return { ok: true, kind: "note", id, path: route.path, payload: { note, category }, summary: lines.join("\n"), logLine: `note on case ${number}: ${quoted(trim(note.replace(/\s+/g, " "), 80))}`, entity: { type: "service_case", id } };
 }
 
 /** The ERP's answer to a confirmed reply / note, in one sentence. */

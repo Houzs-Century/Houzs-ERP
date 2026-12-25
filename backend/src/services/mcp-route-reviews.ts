@@ -8,7 +8,8 @@ import { positionGrantsWildcard } from "./positionPolicy";
 import { policyRowFromDb } from "./positionPolicyRows";
 import { applySalesJdOverride } from "./salesJdAccess";
 import { hasPermission } from "./permissions";
-import { show } from "./mcp-route-writes";
+import { block } from "./mcp-safe-text";
+import { inLine as show, show as showJson } from "./mcp-shown";
 import { normalizePosSettingsGroup, POS_SETTINGS_GROUPS, type PosSettingsGroup } from "../scm/shared/pos-settings";
 
 type Obj = Record<string, unknown>;
@@ -161,7 +162,8 @@ const diff = (was: readonly string[], now: readonly string[]): { added: string[]
   removed: was.filter((x) => !now.includes(x)),
 });
 
-const listLine = (label: string, xs: readonly unknown[]): string => `${label}: ${xs.length ? xs.map(show).join(", ") : "none"}`;
+const listLine = (label: string, xs: readonly unknown[]): string => shownLine(label, xs.map(show));
+const shownLine = (label: string, texts: readonly string[]): string => `${label}: ${texts.length ? texts.join(", ") : "none"}`;
 
 function lineOfAmendment(l: Obj): string {
   const type = String(l.change_type ?? "").toUpperCase();
@@ -170,22 +172,22 @@ function lineOfAmendment(l: Obj): string {
   const code = l.new_item_code ?? was.itemCode ?? was.item_code;
   const news = Object.entries(l)
     .filter(([k, v]) => k.startsWith("new_") && v !== null && v !== undefined)
-    .map(([k, v]) => `${k.slice(4)} ${show(v)}`);
+    .map(([k, v]) => `${k.slice(4)}: ${show(v)}`);
   const head = type === "ADD" ? "Adds" : type === "REMOVE" ? "Removes" : `Changes (${show(type)})`;
   return `- ${head} line ${show(code ?? "(no code)")}${ref ? ` [${show(ref)}]` : ""}${news.length && type !== "REMOVE" ? `: ${news.join("; ")}` : ""}${Object.keys(was).length ? `; was ${show(was)}` : ""}`;
 }
 
-function reviewAmendment(before: unknown): ReviewResult {
+function reviewAmendment(before: unknown, applies: boolean): ReviewResult {
   const doc = obj(before);
   const a = obj(doc.amendment);
   if (!Object.keys(a).length || !Array.isArray(doc.lines)) return refuse("the amendment and its lines could not be read");
   const lines = list(doc.lines).map(obj).sort((x, y) => String(x.id).localeCompare(String(y.id)));
   const removals = lines.filter((l) => String(l.change_type ?? "").trim().toUpperCase() === "REMOVE" || (l.new_qty !== null && l.new_qty !== undefined && Number(l.new_qty) <= 0));
-  if (removals.length) return refuse(`this amendment contains line removals (${removals.length} line${removals.length === 1 ? "" : "s"}), which delete order lines: approve it in the ERP`);
+  if (applies && removals.length) return refuse(`this amendment contains line removals (${removals.length} line${removals.length === 1 ? "" : "s"}), which delete order lines: approve it in the ERP`);
   const header = Object.entries(obj(a.header_changes)).map(([k, v]) => `- Header ${k}: ${show(obj(a.old_header_snapshot)[k])} -> ${show(v)}`);
   const out = [
     `Amendment ${show(a.amendment_no ?? a.id)} on ${show(a.so_doc_no ?? a.po_number ?? a.po_id)} (status ${show(a.status)}), reason: ${show(a.reason)}`,
-    `Applies every change below to the order as one revision (${lines.length} line${lines.length === 1 ? "" : "s"}${header.length ? `, ${header.length} header field${header.length === 1 ? "" : "s"}` : ""}):`,
+    `${applies ? "Applies every change below to the order as one revision" : "The order stays as it is. None of these asked changes is made"} (${lines.length} line${lines.length === 1 ? "" : "s"}${header.length ? `, ${header.length} header field${header.length === 1 ? "" : "s"}` : ""}):`,
     ...header,
     ...lines.map(lineOfAmendment),
   ];
@@ -406,18 +408,19 @@ function reviewInList(route: CatalogRoute, params: Record<string, string>, body:
   const want = params[cfg.param ?? "id"];
   const row = listRow(route, params, before);
   if (!row) return refuse(`#${want} is not waiting in the list you can see (it may be decided already, or not in your scope)`);
-  const shown = Object.fromEntries(cfg.show.map((k) => [k, row[k]]));
+  const texts = cfg.text ?? [];
+  const shown = Object.fromEntries([...cfg.show, ...texts].map((k) => [k, row[k]]));
   return {
     ok: true,
-    lines: [...(cfg.whole ? [] : [`Record #${show(want)}: ${cfg.show.map((k) => `${k} ${show(row[k])}`).join("; ")}`]), ...Object.entries(body).map(([k, v]) => `- ${k}: ${cfg.whole ? `${show(row[k])} -> ` : ""}${show(v)}`)],
+    lines: [...(cfg.whole ? [] : [`Record #${show(want)}: ${cfg.show.map((k) => `${k}: ${show(row[k])}`).join("; ")}`, ...texts.flatMap((k) => block(k, typeof row[k] === "string" ? row[k] : ""))]), ...Object.entries(body).map(([k, v]) => `- ${k}: ${cfg.whole ? `${show(row[k])} -> ` : ""}${show(v)}`)],
     pin: pinOf(shown),
   };
 }
 
 const itemKey = (x: Obj): string => `${String(x.item_code ?? "").trim()}|${String(x.item_description ?? "").trim()}`;
 const payKey = (x: Obj): string => `${String(x.paid_at ?? "").slice(0, 10)}|${String(x.payment_method ?? "").trim()}|${Number(x.amount ?? 0)}`;
-const itemText = (x: Obj): string => `${show(x.item_code ?? x.item_description ?? "(no code)")} x${show(x.qty ?? 1)} @ ${show(x.unit_price ?? 0)}`;
-const payText = (x: Obj): string => `${show(String(x.paid_at ?? "").slice(0, 10))} ${show(x.payment_method)} ${show(x.amount)}`;
+const itemText = (x: Obj): string => `${show(x.item_code ?? x.item_description ?? "(no code)")} x${show(x.qty ?? 1)} @ RM ${show(x.unit_price ?? 0)}`;
+const payText = (x: Obj): string => `${show(String(x.paid_at ?? "").slice(0, 10))} ${show(x.payment_method)} RM ${show(x.amount)}`;
 
 const QUIET = new Set(["id", "entry_id", "created_at", "updated_at", "sort_order", "position", "line_no"]);
 
@@ -429,7 +432,7 @@ function changedPairs(was: Obj[], now: Obj[], key: (x: Obj) => string, label: (x
     if (i < 0) continue;
     const n = left.splice(i, 1)[0];
     const fields = [...new Set([...Object.keys(w), ...Object.keys(n)])].filter((k) => !QUIET.has(k) && k in n && JSON.stringify(w[k] ?? null) !== JSON.stringify(n[k] ?? null));
-    if (fields.length) out.push(`${label(w)}: ${fields.map((k) => `${k} ${show(w[k])} -> ${show(n[k])}`).join("; ")}`);
+    if (fields.length) out.push(`${label(w)}: ${fields.map((k) => `${k}: ${show(w[k])} -> ${show(n[k])}`).join("; ")}`);
   }
   return out;
 }
@@ -468,14 +471,14 @@ async function reviewSalesChange(deps: ReviewDeps, route: CatalogRoute, params: 
     const gone = unmatched(wasItems, now, itemKey);
     const added = unmatched(now, wasItems, itemKey);
     removed.push(...gone.map((x) => `item ${itemText(x)}`));
-    out.push(listLine("Items added", added.map(itemText)), listLine("Items removed", gone.map(itemText)), listLine("Items changed", changedPairs(wasItems, now, itemKey, itemText)), `Items after: ${now.length}`);
+    out.push(shownLine("Items added", added.map(itemText)), shownLine("Items removed", gone.map(itemText)), shownLine("Items changed", changedPairs(wasItems, now, itemKey, itemText)), `Items after: ${now.length}`);
   }
   if (Array.isArray(payload.payments)) {
     const now = payload.payments.map(obj);
     const gone = unmatched(wasPays, now, payKey);
     const added = unmatched(now, wasPays, payKey);
     removed.push(...gone.map((x) => `payment ${payText(x)}`));
-    out.push(listLine("Payments added", added.map(payText)), listLine("Payments removed", gone.map(payText)), listLine("Payments changed", changedPairs(wasPays, now, payKey, payText)));
+    out.push(shownLine("Payments added", added.map(payText)), shownLine("Payments removed", gone.map(payText)), shownLine("Payments changed", changedPairs(wasPays, now, payKey, payText)));
   }
   if (removed.length) return refuse(`this change request removes ${removed.slice(0, 6).join(", ")}${removed.length > 6 ? `, and ${removed.length - 6} more` : ""}: approve it in the ERP`);
   return { ok: true, lines: out, pin: pinOf({ route: route.path, row, wasItems, wasPays }) };
@@ -498,7 +501,7 @@ function reviewPosSettings(params: Record<string, string>, body: Obj, before: un
   if (pinOf(stored) !== pinOf(value)) return refuse(`the POS ${group} settings would not be stored as sent (a value of the wrong type or shape, or a field the group does not have, falls back to the default); send each field in the type it has now`);
   const shorter = Object.keys(was).filter((k) => Array.isArray(was[k]) && Array.isArray(value[k]) && (value[k] as unknown[]).length < (was[k] as unknown[]).length);
   if (shorter.length) return refuse(`this removes entries from ${shorter.sort().join(", ")}: remove list entries in the ERP`);
-  const lines = Object.keys(value).sort().filter((k) => JSON.stringify(value[k]) !== JSON.stringify(was[k])).map((k) => `${k}: ${show(JSON.stringify(was[k] ?? null))} -> ${show(JSON.stringify(value[k]))}`);
+  const lines = Object.keys(value).sort().filter((k) => JSON.stringify(value[k]) !== JSON.stringify(was[k])).map((k) => `${k}: ${showJson(JSON.stringify(was[k] ?? null))} -> ${showJson(JSON.stringify(value[k]))}`);
   return { ok: true, lines: [`POS ${group} settings`, ...(lines.length ? lines : ["no field changes"])], pin: pinOf({ group, was }) };
 }
 
@@ -620,7 +623,11 @@ export async function reviewRoute(deps: ReviewDeps, route: CatalogRoute, params:
   const b = obj(body);
   switch (route.review) {
     case "amendment":
-      return reviewAmendment(before);
+      return reviewAmendment(before, true);
+    case "amendment-reject": {
+      const r = reviewAmendment(before, false);
+      return r.ok ? { ...r, lines: [...r.lines, ...Object.entries(b).map(([k, v]) => `- ${k}: ${show(v)}`)] } : r;
+    }
     case "user-invite":
       return reviewInvite(deps, b, company);
     case "invite-resend":

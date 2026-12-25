@@ -272,6 +272,7 @@ export function approvalPairs(payload: Obj): ApprovalPair[] {
   const names = namesOf(payload);
   const method = s(payload.method);
   const route = matchRoute(method, s(payload.path))?.route ?? null;
+  if (/\/reject$/.test(s(payload.path))) return Object.keys(body).map((field) => ({ field, before: "(your decision)", after: show(body[field]) }));
   const named = (Array.isArray(payload.reviewPairs) ? payload.reviewPairs.map(obj) : []).map((x) => ({ field: s(x.field), before: s(x.before), after: s(x.after) }));
   const sent = Object.keys(body).filter((field) => !(named.length && route?.reviewShows?.includes(field)));
   const plain = sent.flatMap((field) =>
@@ -310,6 +311,11 @@ export function bulkPairs(payload: Obj): ApprovalPair[] {
   });
 }
 
+const withoutPairs = (lines: string[]): string[] => {
+  const at = lines.indexOf("Changes:");
+  return at < 0 ? lines : [...lines.slice(0, at), ...lines.slice(at + 1).filter((l) => !l.startsWith("- "))];
+};
+
 /** A stored row as the page shows it; null when it never reached the approval list (normal tier, or not a route write). */
 export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[] = []): ApprovalView | null {
   if (s(r.kind) !== "route") return null;
@@ -342,7 +348,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
         ? rowNoteLines(bulkRowsOf(payload), "row")
         : typeof payload.removalPin === "string"
           ? rest
-          : rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
+          : withoutPairs(rest),
     createdAt: isoOf(r.created_at),
     expiresAt: isoOf(r.expires_at),
     decidedAt: state === "waiting" || state === "expired" ? "" : usedAt,

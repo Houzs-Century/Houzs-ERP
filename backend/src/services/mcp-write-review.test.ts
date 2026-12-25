@@ -510,6 +510,20 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
     ],
   });
 
+  it("a stock take that changed after the proposal is not approved; the same one is", async () => {
+    const T = "/api/scm/stock-takes/t1";
+    const take = (qty: number) => ({ stockTake: { id: "t1", take_no: "ZZ-ST-1", status: "PENDING_APPROVAL" }, lines: [{ id: "l1", item_code: "ZZ-SOFA", counted_qty: qty }] });
+    const rows: PendingAction[] = [];
+    const writes: Array<{ path: string; body: unknown }> = [];
+    const p = await propose(as(staff(["*"]), { [T]: take(3) }, rows), "PATCH", `${T}/approve`);
+    expect(p.isError, p.text).toBe(false);
+    expect(String(rows[0].payload.summary)).toContain("| item_code: ZZ-SOFA; counted_qty: 3");
+    expect((await confirmRouteAction(as(staff(["*"]), { [T]: take(30) }, [], writes), rows[0], "erp-approval", true)).text).toMatch(/decide on changed/);
+    expect(writes).toEqual([]);
+    expect((await confirmRouteAction(as(staff(["*"]), { [T]: take(3) }, [], writes), rows[0], "erp-approval", true)).isError).toBe(false);
+    expect(writes).toHaveLength(1);
+  });
+
   it("amendment approval is high, lists every added, changed and removed line, and refuses if the amendment changed", async () => {
     for (const p of ["/api/scm/so-amendments/:id/approve-so", "/api/scm/so-amendments/:id/approve-po", "/api/scm/po-amendments/:id/approve"]) {
       expect(routeOf("PATCH", p)).toMatchObject({ tier: "high", review: "amendment", body: [] });
@@ -519,9 +533,9 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
     const p = await propose(as(staff(["*"]), docs, rows), "PATCH", `${AMD}/approve-so`);
     expect(p.isError).toBe(false);
     const s = String(rows[0].payload.summary);
-    expect(s).toMatch(/Changes \(SPEC\) line SOFA-1B \[i1\]: item_code SOFA-1B/);
-    expect(s).toMatch(/Adds line BED-2: item_code BED-2; qty 2; unit_price_sen 150000/);
-    expect(s).toMatch(/Changes \(QTY\) line TBL-3 \[i3\]: qty 4; was \{"itemCode":"TBL-3","qty":3\}/);
+    expect(s).toMatch(/Changes \(SPEC\) line SOFA-1B \[i1\]: item_code: SOFA-1B/);
+    expect(s).toMatch(/Adds line BED-2: item_code: BED-2; qty: 2; unit_price_sen: 150000/);
+    expect(s).toMatch(/Changes \(QTY\) line TBL-3 \[i3\]: qty: 4; was \{"itemCode":"TBL-3","qty":3\}/);
     expect(s).toMatch(/Header customer_delivery_date: 2027-01-03 -> 2027-01-10/);
     const writes: Array<{ path: string; body: unknown }> = [];
     expect((await confirmRouteAction(as(staff(["*"]), docs, [], writes), rows[0], "c", false)).text).toMatch(/Approve click/);
@@ -642,7 +656,7 @@ describe("approvals through MCP (audit 2026-12-15): pending_approvals, approve, 
     expect((await proposeDecision(as(d), "approve", { kind: "hr_penalty", id: "6" }, null)).text).toMatch(/not waiting/);
     const pr: PendingAction[] = [];
     expect((await proposeDecision(as(d, pr), "reject", { kind: "hr_penalty", id: "5", reason: "wrong date" }, null)).isError).toBe(false);
-    expect(String(pr[0].payload.summary)).toMatch(/Record #5: penaltyNo PN-5; date 2026-12-01; reason late; status PENDING_APPROVAL/);
+    expect(String(pr[0].payload.summary)).toMatch(/Record #5: penaltyNo: PN-5; date: 2026-12-01; reason: late; status: PENDING_APPROVAL/);
     const writes: Array<{ path: string; body: unknown }> = [];
     const moved = docs();
     (moved["/api/hr/penalties"] as { penalties: Array<Record<string, unknown>> }).penalties[0].reason = "changed";

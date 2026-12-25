@@ -39,6 +39,12 @@ const PAGES: Partial<Record<string, { body: Record<string, unknown>; page: (v: n
   "PUT /api/scm/mrp-supplier-lead-times": { body: { category: "SOFA", leadDays: 3, supplierId: "s" }, page: (v) => ({ leadTimes: { SOFA: v } }) },
 };
 
+const amendmentPage = (v: number) => ({ amendment: { id: "101", amendment_no: "ZZTEST-A1", so_doc_no: "ZZTEST-1", status: "REQUESTED", reason: `ZZTEST ${v}` }, lines: [] });
+for (const doc of ["so", "po"]) PAGES[`PATCH /api/scm/${doc}-amendments/:id/reject`] = { body: { reason: "ZZTEST" }, page: amendmentPage };
+
+/** A list page holding the one row the action is about. */
+const listPage = (l: NonNullable<CatalogRoute["inList"]>, stamp: string) => ({ [l.key]: [{ ...Object.fromEntries([...l.show, ...(l.text ?? [])].map((k) => [k, `ZZTEST ${stamp}`])), [l.id ?? "id"]: 101 }] });
+
 const removalPage = (r: CatalogRoute, stamp: string): unknown => {
   const { page, list, key } = r.removes ?? {};
   const row = { id: 101, ...(key ? { [key]: 101 } : {}), name: "ZZTEST row", remark: stamp };
@@ -56,7 +62,7 @@ function setup(r: CatalogRoute) {
   const log = { writes: 0, sent: [] as { method: string; path: string; body: unknown; company: string | null }[], readFor: new Set<string | null>(), finished: [] as string[], audits: [] as string[] };
   const deps = (): RouteWriteDeps => ({
     user: w.user,
-    read: async (_path, company): Promise<DocRead> => (log.readFor.add(company), w.missing ? { ok: false, status: 404, message: "not found", note: "404" } : { ok: true, status: 200, value: PAGES[keyOf(r)]?.page(w.stamp === calm.stamp ? 1 : 2) ?? (r.removes ? removalPage(r, w.stamp) : { id: 101, version: 1, updated_at: w.stamp }) }),
+    read: async (_path, company): Promise<DocRead> => (log.readFor.add(company), w.missing ? { ok: false, status: 404, message: "not found", note: "404" } : { ok: true, status: 200, value: PAGES[keyOf(r)]?.page(w.stamp === calm.stamp ? 1 : 2) ?? (r.inList ? listPage(r.inList, w.stamp) : r.removes ? removalPage(r, w.stamp) : { id: 101, version: 1, updated_at: w.stamp }) }),
     switches: async () => ({ master: w.on, modules: Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: w.on, high: w.on }])) }),
     twin: async () => ({ state: "none" }),
     createPending: async (payload, summary) => {
@@ -246,5 +252,5 @@ it("counts what it really ran", () => {
   const ran = Object.entries(tally).filter(([k]) => !/^no (card|job)/.test(k));
   const refused = Object.entries(tally).filter(([k]) => k.startsWith("no card") && k !== "no card: dead end");
   expect(ran.reduce((n, [, v]) => n + v, 0)).toBeGreaterThanOrEqual(10_000);
-  expect(refused.reduce((n, [, v]) => n + v, 0), "actions this drill cannot make a card for").toBeLessThanOrEqual(66);
+  expect(refused.reduce((n, [, v]) => n + v, 0), "actions this drill cannot make a card for").toBeLessThanOrEqual(57);
 });
