@@ -38,6 +38,7 @@ Staff ask Claude / ChatGPT / any remote-MCP app about the ERP with their OWN log
 - Every lookup is logged (`mcp_calls`) and shown on the AI Connector page.
 
 ## Tools
+- Arguments (`services/mcp-args.ts`): every call is checked against the tool's own `inputSchema` before it runs. An unknown name, an unreadable date, number or company is refused with the names it takes; nothing is dropped silently. `sales_summary` / `delivery_summary` take the same period words as the other tools.
 - Quick answers first (one call, a summary of a few thousand characters): `sales_summary` reads the Sales Report's Sales Order stage (`/api/scm/reports/fair-report?stage=so`) for the window and the same days one period earlier, plus top models and the trend from `/api/scm/sales-analysis`; `delivery_summary` reads `/api/scm/logistic-overview` the same way. Both take `period` (YYYY-MM / YYYY-Qn / YYYY, ending today at the latest) or `from`/`to`, and `company`. Only the window's own read must succeed; the comparison and the Sales Analysis are extras.
 - `search` / `fetch` are the pair ChatGPT requires: `search` wraps `/api/search` into `{results:[{id,title,url}]}` with id `<hit type>:<id>`; `fetch` opens the record at its detail endpoint (`services/mcp-quick.ts FETCH_KINDS`). A receipt or product hit has no single record to open; its link is the answer.
 - Every read (quick answers, search, fetch, `erp_get`) goes through `readValue` in `routes/mcp.ts`: the in-process GET as the person, then the credential strip. No quick answer runs its own SQL.
@@ -86,7 +87,7 @@ Staff ask Claude / ChatGPT / any remote-MCP app about the ERP with their OWN log
 | # | Question | Tool | Reads (as the person) |
 | --- | --- | --- | --- |
 | P1 | Which POs are overdue? | `po_overdue` | PO list, Outstanding tab (supplier date = latest of expected + revised dates) |
-| P2 | Which suppliers are late most often? | `supplier_lateness {period: 90d / this_month}` | PO list received (original expected date vs `received_at`) + outstanding |
+| P2 | Which suppliers are late most often? | `supplier_lateness {period: 90d / month / last_month}` | PO list received (original expected date vs `received_at`) + outstanding |
 | P3 | How much do we owe suppliers? | `payables_summary` | `/api/scm/accounting/ap-aging` (finance; aged 0-30 / 31-60 / 61-90 / 90+, due this week) |
 | P4 | Which POs are still being received (by outlet / warehouse; 2990 too)? | `po_awaiting_receipt` (company `2990` for the 2990's) | PO list, Outstanding tab with its outstanding lines (qty remaining per receiving location) |
 | P5 | Show the flow of PO X | `document_flow` | Relationship Map |

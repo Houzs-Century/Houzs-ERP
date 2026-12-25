@@ -288,7 +288,7 @@ export const AFTERSALES_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Record a customer payment / receipt",
     module: "Finance",
-    keywords: ["receipt", "customer payment", "deposit", "collection", "official receipt", "confirm money", "record payment", "收款", "收据", "订金", "付款", "bayaran", "resit", "deposit pelanggan"],
+    keywords: ["receipt", "customer payment", "deposit", "collection", "official receipt", "confirm money", "record payment", "customer paid", "payment received from customer", "收款", "收据", "SO 的收据", "订金", "付款", "bayaran", "resit", "deposit pelanggan"],
     purpose: `A customer's payment for an order is recorded on the Sales Order's Payments card; the ERP then creates the draft official receipt and deposit invoice by itself. Finance confirms the money on the Receipts page, which also raises receipts for sundry income and other debtors.`,
     prerequisites: [
       "The Sales Order exists and is not a draft.",
