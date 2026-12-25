@@ -6,6 +6,7 @@ export type ScreenLike = {
   id?: unknown;
   dsNo?: string;
   opened?: { id: number };
+  projectId?: number;
 };
 
 const SCREEN_PAGES: Partial<Record<string, string>> = {
@@ -45,5 +46,6 @@ export function computerAddress(screen: ScreenLike, lists: Partial<Record<string
   if (screen.t === "po-amendment-detail") return `/scm/po-amendments/${String(screen.id)}`;
   if (screen.t === "ds-detail") return screen.dsNo ? `/scm/ds/${encodeURIComponent(screen.dsNo)}` : null;
   if (screen.t === "service") return screen.opened ? `/assr/${screen.opened.id}` : "/assr?view=cases";
+  if (screen.t === "pms" && screen.projectId != null) return `/projects/${screen.projectId}`;
   return SCREEN_PAGES[screen.t] ?? null;
 }

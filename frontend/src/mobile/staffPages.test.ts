@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
-import { findInMenu, overviewsFirst, staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
+import { findInMenu, menuForJob, overviewsFirst, staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
 
 const tree: NavTab[] = [
   { label: "Home", to: "/" },
@@ -53,6 +53,28 @@ describe("the phone menu's computer pages", () => {
         { to: "/scm/logistic-overview", label: "Logistic Overview" },
       ] },
       { group: "Logistics", items: [{ to: "/scm/fleet", label: "Fleet" }] },
+    ]);
+  });
+
+  const crewMenu = [
+    { group: "Attendance", items: [{ to: "/hr/punch", label: "Punch In / Out" }] },
+    { group: "Logistics", items: [{ to: "/scm/fleet", label: "Fleet" }, { to: "/scm/delivery-planning-driver", label: "Last Mile Delivery (Driver)" }, { to: "/scm/logistic-overview", label: "Logistic Overview" }] },
+  ];
+
+  it("starts a driver's or warehouse person's menu with their own work and ends it with the overviews", () => {
+    expect(menuForJob(crewMenu, { onTheRoad: true })).toEqual([
+      { group: "My work", items: [{ to: "/hr/punch", label: "Punch In / Out" }, { to: "/scm/delivery-planning-driver", label: "Last Mile Delivery (Driver)" }] },
+      { group: "Logistics", items: [{ to: "/scm/fleet", label: "Fleet" }] },
+      { group: "Overviews", items: [{ to: "/overview", label: "My Overview" }, { to: "/scm/logistic-overview", label: "Logistic Overview" }] },
+    ]);
+    expect(menuForJob(crewMenu, { onTheRoad: false })[0].group).toBe("Overviews");
+  });
+
+  it("keeps the phone's own mileage screen in its group and opens Fleet Health as the computer page", () => {
+    const menu = overviewsFirst([{ group: "Logistics", items: [{ to: "/fleet-health", label: "Fleet Mileage" }] }]);
+    expect(menu).toEqual([
+      { group: "Overviews", items: [{ to: "/overview", label: "My Overview" }, { to: "/fleet-health", label: "Fleet Health", fullPage: true }] },
+      { group: "Logistics", items: [{ to: "/fleet-health", label: "Fleet Mileage" }] },
     ]);
   });
 

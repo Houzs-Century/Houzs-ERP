@@ -4,7 +4,7 @@ import { findInMenu } from "./staffPages";
 
 export function MobileMenuSheet({ groups, onOpen, onClose }: {
   groups: readonly { group: string; items: MobileDestination[] }[];
-  onOpen: (to: string, label: string) => void;
+  onOpen: (to: string, label: string, fullPage?: true) => void;
   onClose: () => void;
 }) {
   const [typed, setTyped] = useState("");
@@ -40,7 +40,7 @@ export function MobileMenuSheet({ groups, onOpen, onClose }: {
               <div className="mgh"><span className="gl">{group}</span></div>
               <div className="mgrid">
                 {items.map((it) => (
-                  <button className="mcard" key={it.to} onClick={() => onOpen(it.to, it.label)}>
+                  <button className="mcard" key={it.to} onClick={() => onOpen(it.to, it.label, it.fullPage)}>
                     <span className="ml">{it.label}</span>
                   </button>
                 ))}

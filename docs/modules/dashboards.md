@@ -24,7 +24,8 @@
 - 先放要有人处理的，再放数字，背景资料放最后。
 - 怎么算的说明收在标题旁的 "i" 里，点了才显示；画面上只留日期、总数这类事实。算法改了，"i" 里那句也要改。
 - 手机：表格变成一行一笔（名称、主要数字、一行小字），次要的部分折起来，点一下打开；筛选收在一个 Filter 按钮。电脑：全部展开。
-- 手机菜单第一组是 Overviews：My Overview、Project、Quality、Logistic、Procurement Overview、Finance Dashboard、Fleet Health，只列这个人有权限打开的（`mobile/staffPages.ts` 的 `overviewsFirst`）。
+- 手机菜单第一组是 Overviews：My Overview、Project、Quality、Logistic、Procurement Overview、Finance Dashboard、Fleet Health，只列这个人有权限打开的。司机、送货员、仓库的人（`position_policy.cohort` = `restricted`）第一组是 My work（打卡、送货、Loading List、货架……），Overviews 排最后（`mobile/staffPages.ts` 的 `menuForJob`）。
+- 没有权限的页面，电脑和手机说同一句话，写在 `lib/closedPage.ts`。
 
 ## 1. Procurement Overview（采购）
 
@@ -187,7 +188,17 @@
 - 上面六个数字各来自自己的 Overview 页，跟着期间筛选变；Ordered not received、Lorry trips today、Open service cases、Live events 是今天的快照。没有权限的不显示。
 - **Needs you**（`GET /api/inbox`，每人自己的）：自己负责的案件（两个负责人都算）、自己要审核的任务、自己参与的活动的瑕疵和 30 天内开始的活动。没人负责的案件只给有 `service_cases.manage` 的人，写着 "nobody has it yet"。同一件事只出现一次，用最急的理由，次序是 Late、Approve、Fix、Standing、To do、Soon。点一行直接打开那张案件或那个活动。
 - 有一部分读不到时，回传 `incomplete`，画面写明还有东西没载入，不会写成没事要做。
-- **Where the business needs attention**（只给看得到各 Overview 的人）：从同样的数字挑出不对的，红色排前面。每一条写数量、金额，电脑上再写为什么要紧。
+- **Where the business needs attention**（只给管理的人：cohort 是 `god` 或 `full`，或 Sales Director；其他人不显示）：从同样的数字挑出不对的，红色排前面。每一条写数量、金额，电脑上再写为什么要紧。
 - 案件有两个时间，用两种说法：过了答应客户的日期 = "N days past the due date"；在一个阶段停太久 = "too long at one stage"。
 
 代码：`backend/src/routes/inbox.ts`、`frontend/src/pages/overview/needsYou.ts`、`frontend/src/pages/overview/ManagementWatch.tsx`、`frontend/src/pages/Overview.tsx`
+
+## 6. Finance Dashboard（`/scm/finance-dashboard`）
+
+- 每个数字来自同一次读取 `GET /accounting/dashboard`，跟 P&L、Cash Flow、Performance P&L、Balance Sheet 用同一套算法，不会跟报表不一样。
+- 最上面 "Result of <月份>"：Revenue、Gross profit、Net profit、期末的 cash and bank。预设是最近一个已经结束的月份；下拉可以换。有 forecast 就跟 forecast 比，没有就跟上个月比；还没开始的月份显示 forecast。
+- `*` = 这个月还没结束。那个月的 stock close 还没做，成本和利润还会变，画面写明是哪几个月。
+- 电脑：每张图下面的表把各月份并排（老板 2026-09-29：要左右，不要上下）。手机：表只显示选中的那个月，在图上点一个月也会换。
+- 手机上所有 Finance 报表：左边那排图标变成一个 Report 下拉；工具列只留日期，其他收在 Options；报表的账户名称会换行，数字不用左右拖就看得到（`reports/ReportRail.tsx`、`reports/reportParts.tsx` 的 `ReportToolbar`、`reports/Statement.module.css`）。
+
+代码：`frontend/src/pages/scm-v2/FinanceDashboard.tsx`、`DashboardChart.tsx`、`backend/src/scm/routes/accounting-dashboard.ts`

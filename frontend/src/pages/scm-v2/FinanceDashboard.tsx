@@ -23,16 +23,18 @@
 // not finished, its hover saying Not finished / Forecast only. The ERP's
 // rules above and every card's figures stay as they were.
 // ----------------------------------------------------------------------------
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, createContext, useContext, useMemo, useState } from 'react';
 import { ReportShell } from './reports/ReportShell';
-import { ReportMessage, ReportTool, ReportToolbar, useReportSubtitle } from './reports/reportParts';
+import { ReportMessage, ReportTiles, ReportTool, ReportToolbar, useReportSubtitle, type ReportTile } from './reports/reportParts';
+import { HowButton, HowText } from '../../components/scm-v2/OverviewKit';
+import { useSmallViewport } from '../../hooks/useSmallViewport';
 import { monthName } from './reports/statementColumns';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import {
   useDashboardForecastMonths, useFinanceDashboard,
   type CompareGroup, type CompareTotals, type CostStructureGroup, type DashboardFigures, type DashboardPeriod, type Granularity, type Ratios,
 } from '../../vendor/scm/lib/dashboard-queries';
-import { DashboardChart, type ChartLine, type ChartSeries } from './DashboardChart';
+import { DashboardChart, type ChartLine, type ChartSeries, type DashboardChartProps } from './DashboardChart';
 import { useCashFlowForecast } from '../../vendor/scm/lib/cash-flow-forecast-queries';
 import { categoryAmounts, categoryRows, forecastSpan, gapOf, periodCashForecasts, periodCategoryForecast, pickCash } from './reports/dashboardForecast';
 
@@ -46,6 +48,7 @@ const shaded: React.CSSProperties = { background: 'var(--fin-row)', fontWeight: 
 const danger = 'var(--fin-late-fg)';
 const good = '#2f8a5b';
 const input: React.CSSProperties = { height: 30, boxSizing: 'border-box', padding: '0 8px', border: '1px solid var(--fin-line)', borderRadius: 6, background: 'var(--fin-surface)', font: "600 12.5px 'IBM Plex Sans', system-ui, sans-serif", color: 'var(--fin-ink)' };
+const phoneInput: React.CSSProperties = { ...input, height: 44, fontSize: 16 };
 const resetBtn: React.CSSProperties = { height: 30, padding: '0 12px', border: '1px solid var(--fin-line)', borderRadius: 6, background: 'var(--fin-surface)', color: 'var(--fin-text)', font: "600 12.5px 'IBM Plex Sans', system-ui, sans-serif", cursor: 'pointer' };
 const tabBtn = (active: boolean): React.CSSProperties => ({
   height: 26, padding: '0 10px', border: 0, borderRadius: 6, cursor: 'pointer', whiteSpace: 'nowrap',
@@ -84,7 +87,7 @@ const colorOf = (key: string): string => GROUP_COLORS[key] ?? MIST;
 const pct1 = (part: number, whole: number): number | null => (whole !== 0 ? Math.round((part / whole) * 1000) / 10 : null);
 const fmtPct = (p: number | null | undefined): string => (p == null ? '—' : `${p.toFixed(1)}%`);
 const fmtRatio = (r: number | null | undefined): string => (r == null ? '—' : r.toFixed(2));
-const fmtPp = (pp: number | null): string => (pp == null ? '—' : `${pp > 0 ? '+' : ''}${pp.toFixed(1)} pp`);
+const fmtPp = (pp: number | null): string => (pp == null ? '—' : `${pp > 0 ? '+' : ''}${pp.toFixed(1)} pts`);
 const fmtSigned = (sen: number | null): string => (sen == null ? '—' : sen === 0 ? '0.00' : `${sen > 0 ? '+' : ''}${fmtSenPlain(sen)}`);
 const fmtOrDash = (sen: number | null | undefined): string => (sen == null ? '—' : fmtSenPlain(sen));
 /** A period as the cards name it: a month "Oct 2026", a quarter "Q3 26" (the redesign's names). */
@@ -105,6 +108,7 @@ const pillBtn = (on: boolean): React.CSSProperties => ({
   border: `1px solid ${on ? 'var(--fin-petrol-line)' : 'var(--fin-line)'}`, background: on ? 'var(--fin-info-bg)' : 'var(--fin-surface)', color: on ? 'var(--fin-info-fg)' : 'var(--fin-muted)',
 });
 const ShowPills = ({ options, on, onToggle, onAll, onNone }: { options: Array<{ key: string; label: string; color: string }>; on: Set<string>; onToggle: (k: string) => void; onAll: () => void; onNone: () => void }) => {
+  const finger = useSmallViewport() ? { height: 38, fontSize: 13 } : {};
   const offCount = options.filter((o) => !on.has(o.key)).length;
   return (
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 'var(--space-2)', alignItems: 'center' }}>
@@ -112,49 +116,72 @@ const ShowPills = ({ options, on, onToggle, onAll, onNone }: { options: Array<{ 
       {options.map((o) => {
         const isOn = on.has(o.key);
         return (
-          <button key={o.key} type="button" aria-pressed={isOn} aria-label={`Show ${o.label}`} title={isOn ? `Hide ${o.label} from the chart` : `Show ${o.label} on the chart`} style={pillBtn(isOn)} onClick={() => onToggle(o.key)}>
+          <button key={o.key} type="button" aria-pressed={isOn} aria-label={`Show ${o.label}`} title={isOn ? `Hide ${o.label} from the chart` : `Show ${o.label} on the chart`} style={{ ...pillBtn(isOn), ...finger }} onClick={() => onToggle(o.key)}>
             <span style={{ width: 8, height: 8, background: isOn ? o.color : 'var(--fin-line)', borderRadius: 2, display: 'inline-block' }} />{o.label}
           </button>
         );
       })}
-      {offCount > 0 && <button type="button" style={{ ...pillBtn(false), color: 'var(--fin-petrol)' }} onClick={onAll}>Show all</button>}
-      {offCount < options.length && <button type="button" style={{ ...pillBtn(false), color: 'var(--fin-muted)' }} onClick={onNone}>Clear</button>}
+      {offCount > 0 && <button type="button" style={{ ...pillBtn(false), ...finger, color: 'var(--fin-petrol)' }} onClick={onAll}>Show all</button>}
+      {offCount < options.length && <button type="button" style={{ ...pillBtn(false), ...finger, color: 'var(--fin-muted)' }} onClick={onNone}>Clear</button>}
     </div>
   );
 };
 
-const Tabs = ({ options, value, onChange }: { options: Array<{ key: string; label: string }>; value: string; onChange: (k: string) => void }) => (
-  <div role="tablist" style={tabTrack}>
-    {options.map((o) => (
-      <button key={o.key} type="button" role="tab" aria-selected={o.key === value} style={tabBtn(o.key === value)} onClick={() => onChange(o.key)}>{o.label}</button>
-    ))}
-  </div>
-);
+const Tabs = ({ options, value, onChange }: { options: Array<{ key: string; label: string }>; value: string; onChange: (k: string) => void }) => {
+  const finger = useSmallViewport() ? { height: 38, padding: '0 12px', fontSize: 14 } : {};
+  return (
+    <div role="tablist" style={tabTrack}>
+      {options.map((o) => (
+        <button key={o.key} type="button" role="tab" aria-selected={o.key === value} style={{ ...tabBtn(o.key === value), ...finger }} onClick={() => onChange(o.key)}>{o.label}</button>
+      ))}
+    </div>
+  );
+};
+
+/** On a phone the figures under every chart are those of one period, chosen above or by pressing it in a chart.
+ *  A computer has none chosen: its tables show the periods side by side. */
+const OnePeriod = createContext<{ at: number; pick: (i: number) => void } | null>(null);
+const useShown = (periods: DashboardPeriod[]): number[] => {
+  const one = useContext(OnePeriod);
+  return one ? [one.at] : periods.map((_, i) => i);
+};
+const PeriodChart = ({ periods, ...chart }: { periods: DashboardPeriod[] } & Omit<DashboardChartProps, 'labels' | 'phone' | 'shaded' | 'onPick' | 'pickLabel'>) => {
+  const one = useContext(OnePeriod);
+  return (
+    <DashboardChart {...chart} labels={periods.map(labelOf)} phone="fit"
+      shaded={one ? periods.map((_, i) => i === one.at) : undefined}
+      onPick={one ? one.pick : undefined}
+      pickLabel={(i) => `Show the figures of ${periodName(periods[i]!)}`} />
+  );
+};
 
 type TableRow = { id: string; label: string; cells: string[]; tone?: Array<'good' | 'bad' | null>; strong?: boolean };
-const FiguresTable = ({ periods, rows, ariaLabel }: { periods: DashboardPeriod[]; rows: TableRow[]; ariaLabel: string }) => (
-  <div style={{ overflowX: 'auto', marginTop: 'var(--space-2)' }}>
-    <table aria-label={ariaLabel} style={{ borderCollapse: 'collapse', width: '100%' }}>
-      <thead>
-        <tr>
-          <th style={{ ...th, textAlign: 'left' }} />
-          {periods.map((p) => <th key={p.key} style={th}>{labelOf(p)}</th>)}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id} data-row={r.id} style={r.strong ? shaded : undefined}>
-            <td style={{ ...td, fontWeight: r.strong ? 600 : undefined }}>{r.label}</td>
-            {r.cells.map((c, i) => {
-              const tone = r.tone?.[i] ?? null;
-              return <td key={i} style={{ ...td, ...num, color: tone === 'good' ? good : tone === 'bad' ? danger : undefined }}>{c}</td>;
-            })}
+const FiguresTable = ({ periods, rows, ariaLabel }: { periods: DashboardPeriod[]; rows: TableRow[]; ariaLabel: string }) => {
+  const shown = useShown(periods);
+  return (
+    <div style={{ overflowX: 'auto', marginTop: 'var(--space-2)' }}>
+      <table aria-label={ariaLabel} style={{ borderCollapse: 'collapse', width: '100%' }}>
+        <thead>
+          <tr>
+            <th style={{ ...th, textAlign: 'left' }} />
+            {shown.map((i) => <th key={periods[i]!.key} style={th}>{labelOf(periods[i]!)}</th>)}
           </tr>
-        ))}
-      </tbody>
-    </table>
-  </div>
-);
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} data-row={r.id} style={r.strong ? shaded : undefined}>
+              <td style={{ ...td, whiteSpace: 'normal', fontWeight: r.strong ? 600 : undefined }}>{r.label}</td>
+              {shown.map((i) => {
+                const tone = r.tone?.[i] ?? null;
+                return <td key={i} style={{ ...td, ...num, color: tone === 'good' ? good : tone === 'bad' ? danger : undefined }}>{r.cells[i]}</td>;
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+};
 
 /* The side-by-side table (owner 2026-09-29: comparison 可以是左右左右吗？像我给你
    的 sample，不要上下): the periods across, each split into its readings side by
@@ -168,56 +195,69 @@ type SideRow = { id: string; label: string; strong?: boolean; cells: SideCell[][
 const periodEdge = '1px solid var(--fin-rule)';
 const stickyLabel: React.CSSProperties = { position: 'sticky', left: 0, zIndex: 1, background: 'var(--fin-surface)' };
 const pctDress: React.CSSProperties = { fontSize: 11, color: 'var(--fin-muted)', marginLeft: 6 };
-const SideBySideTable = ({ periods, sources, rows, spans, ariaLabel }: { periods: DashboardPeriod[]; sources: SideSource[]; rows: SideRow[]; spans: TableRow[]; ariaLabel: string }) => (
-  <div style={{ overflowX: 'auto', marginTop: 'var(--space-2)' }}>
-    <table aria-label={ariaLabel} style={{ borderCollapse: 'collapse', width: '100%' }}>
-      <thead>
-        <tr>
-          <th rowSpan={2} style={{ ...th, ...stickyLabel, textAlign: 'left' }} />
-          {periods.map((p) => <th key={p.key} colSpan={sources.length} style={{ ...th, textAlign: 'center', borderLeft: periodEdge }}>{labelOf(p)}</th>)}
-        </tr>
-        <tr>
-          {periods.map((p) => sources.map((s, j) => (
-            <th key={`${p.key}:${s.key}`} data-source={s.key} style={{ ...th, textAlign: 'right', fontWeight: 500, color: 'var(--fin-muted)', borderLeft: j === 0 ? periodEdge : undefined }}>{s.label}</th>
-          )))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id} data-row={r.id} style={r.strong ? shaded : undefined}>
-            <td style={{ ...td, ...stickyLabel, ...(r.strong ? shaded : {}), fontWeight: r.strong ? 600 : undefined }}>{r.label}</td>
-            {r.cells.map((pc, i) => pc.map((c, j) => (
-              <td key={`${String(i)}:${String(j)}`} data-cell={`${periods[i]?.key ?? i}:${sources[j]?.key ?? j}`} style={{ ...td, ...num, borderLeft: j === 0 ? periodEdge : undefined }}>
-                <span data-v="">{c.text}</span>
-                {c.pct != null && <span data-pct="" style={pctDress}>{fmtPct(c.pct)}</span>}
-              </td>
+const SideBySideTable = ({ periods, sources, rows, spans, ariaLabel }: { periods: DashboardPeriod[]; sources: SideSource[]; rows: SideRow[]; spans: TableRow[]; ariaLabel: string }) => {
+  const shown = useShown(periods);
+  const one = useContext(OnePeriod) !== null;
+  const tight = one ? { padding: '7px 6px' } : {};
+  const label = one ? { ...stickyLabel, whiteSpace: 'normal' as const } : stickyLabel;
+  return (
+    <div style={{ overflowX: 'auto', marginTop: 'var(--space-2)' }}>
+      <table aria-label={ariaLabel} style={{ borderCollapse: 'collapse', width: '100%' }}>
+        <thead>
+          <tr>
+            <th rowSpan={2} style={{ ...th, ...stickyLabel, textAlign: 'left' }} />
+            {shown.map((i) => <th key={periods[i]!.key} colSpan={sources.length} style={{ ...th, textAlign: 'center', borderLeft: periodEdge }}>{labelOf(periods[i]!)}</th>)}
+          </tr>
+          <tr>
+            {shown.map((i) => sources.map((x, j) => (
+              <th key={`${periods[i]!.key}:${x.key}`} data-source={x.key} style={{ ...th, ...tight, whiteSpace: one ? 'normal' : 'nowrap', textAlign: 'right', fontWeight: 500, color: 'var(--fin-muted)', borderLeft: j === 0 ? periodEdge : undefined }}>{x.label}</th>
             )))}
           </tr>
-        ))}
-        {spans.map((r) => (
-          <tr key={r.id} data-row={r.id}>
-            <td style={{ ...td, ...stickyLabel }}>{r.label}</td>
-            {r.cells.map((c, i) => {
-              const tone = r.tone?.[i] ?? null;
-              return <td key={i} colSpan={sources.length} style={{ ...td, ...num, borderLeft: periodEdge, color: tone === 'good' ? good : tone === 'bad' ? danger : undefined }}>{c}</td>;
-            })}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  </div>
-);
-
-const CardShell = ({ title, controls, children }: { title: string; controls?: React.ReactNode; children: React.ReactNode }) => (
-  <section style={card} aria-label={title}>
-    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap', marginBottom: 'var(--space-2)' }}>
-      <h2 style={{ fontSize: 14, fontWeight: 600, margin: 0, color: 'var(--fin-ink)' }}>{title}</h2>
-      <span style={{ flex: 1 }} />
-      {controls}
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} data-row={r.id} style={r.strong ? shaded : undefined}>
+              <td style={{ ...td, ...label, ...tight, ...(r.strong ? shaded : {}), fontWeight: r.strong ? 600 : undefined }}>{r.label}</td>
+              {shown.map((i) => (r.cells[i] ?? []).map((c, j) => (
+                <td key={`${String(i)}:${String(j)}`} data-cell={`${periods[i]?.key ?? i}:${sources[j]?.key ?? j}`} style={{ ...td, ...num, ...tight, borderLeft: j === 0 ? periodEdge : undefined }}>
+                  <span data-v="">{c.text}</span>
+                  {c.pct != null && <span data-pct="" style={one ? { ...pctDress, display: 'block', marginLeft: 0 } : pctDress}>{fmtPct(c.pct)}</span>}
+                </td>
+              )))}
+            </tr>
+          ))}
+          {spans.map((r) => (
+            <tr key={r.id} data-row={r.id}>
+              <td style={{ ...td, ...label, ...tight }}>{r.label}</td>
+              {shown.map((i) => {
+                const tone = r.tone?.[i] ?? null;
+                return <td key={i} colSpan={sources.length} style={{ ...td, ...num, ...tight, borderLeft: periodEdge, color: tone === 'good' ? good : tone === 'bad' ? danger : undefined }}>{r.cells[i]}</td>;
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
-    {children}
-  </section>
-);
+  );
+};
+
+const CardShell = ({ title, how, controls, children }: { title: string; how: readonly string[] | null; controls?: React.ReactNode; children: React.ReactNode }) => {
+  const [explained, setExplained] = useState(false);
+  return (
+    <section style={card} aria-label={title}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap', marginBottom: 'var(--space-2)' }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+          <h2 style={{ fontSize: 15, fontWeight: 600, margin: 0, color: 'var(--fin-ink)' }}>{title}</h2>
+          {how && <HowButton about={title} open={explained} onToggle={() => setExplained((x) => !x)} />}
+        </span>
+        <span style={{ flex: 1 }} />
+        {controls}
+      </div>
+      {how && explained && <div style={{ margin: '0 -16px var(--space-2)' }}><HowText how={how} /></div>}
+      {children}
+    </section>
+  );
+};
 
 
 type Metric = { key: string; label: string; of: (f: DashboardFigures) => number; higherIsBetter: boolean };
@@ -263,12 +303,12 @@ const IncomeStatementCard = ({ periods }: { periods: DashboardPeriod[] }) => {
   const lastWord = periods.length > 0 && periods[0]!.months.length > 1 ? 'vs last quarter' : 'vs last month';
   const gaps: TableRow[] = [
     { id: 'vs-forecast', label: `${metric.label} vs Forecast (RM)`, cells: gap.map(fmtSigned), tone: gap.map(tone) },
-    { id: 'vs-forecast-pp', label: `${metric.label} vs Forecast (pp)`, cells: gapPp.map(fmtPp), tone: gapPp.map((g) => tone(g)) },
+    ...(metric.key === 'revenue' ? [] : [{ id: 'vs-forecast-pp', label: `${metric.label} vs Forecast (points of revenue)`, cells: gapPp.map(fmtPp), tone: gapPp.map((g) => tone(g)) }]),
     { id: 'vs-last', label: `${metric.label} ${lastWord}`, cells: vsLast.map((v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`)) },
   ];
   return (
-    <CardShell title="Income Statement" controls={<Tabs options={METRICS} value={metricKey} onChange={setMetricKey} />}>
-      <DashboardChart labels={periods.map(labelOf)} bars={bars} lines={lines} ariaLabel={`${metric.label} — actual bars, forecast line`} />
+    <CardShell title="Income Statement" how={['The grey % is the share of that column’s own revenue.', '"vs Forecast (points of revenue)" compares the two percentages: 42% against 40% is +2.0 points.']} controls={<Tabs options={METRICS} value={metricKey} onChange={setMetricKey} />}>
+      <PeriodChart periods={periods} bars={bars} lines={lines} ariaLabel={`${metric.label} — actual bars, forecast line`} />
       <SideBySideTable periods={periods} sources={IS_SOURCES} rows={isRows} spans={gaps} ariaLabel="Income statement figures" />
     </CardShell>
   );
@@ -289,6 +329,13 @@ const toneUp = (g: number | null): 'good' | 'bad' | null => (g == null || g === 
     stays visible. Sales has three readings; gross profit and GP % have two —
     the ledger's cost of sales is periodic, one figure, never per group, so no
     actual GP is invented here. */
+const PERFORMANCE_HOW = [
+  'Actual (P&L): the sales the books recorded for each group, the same figure as on the P&L.',
+  'Performance (SO): the Sales Orders dated in the period, delivered or not, with their sales and cost.',
+  'Forecast: the Forecast P&L for the same groups. Bedding is mattresses and bed frames together.',
+  'The books hold one cost of sales for the whole company, so gross profit compares the orders with the forecast only.',
+  'The grey %: on Sales, the group’s share of that column’s sales; on Gross profit, the margin.',
+];
 const PerformanceCard = ({ periods, groups }: { periods: DashboardPeriod[]; groups: Array<{ key: string; label: string }> }) => {
   const [metric, setMetric] = useState<CompareMetric>('sales');
   const [groupKey, setGroupKey] = useState('all');
@@ -385,16 +432,15 @@ const PerformanceCard = ({ periods, groups }: { periods: DashboardPeriod[]; grou
         { id: 'gp-vs-forecast-pct', label: 'vs Forecast (%)', cells: periods.map((_, i) => fmtSignedPct(gapPct(perfGp[i] ?? null, forecastGp[i] ?? null))), tone: periods.map((_, i) => toneUp(gapPct(perfGp[i] ?? null, forecastGp[i] ?? null))) },
       ]
       : [
-        { id: 'gp-pct-vs-forecast', label: 'vs Forecast (pp)', cells: periods.map((_, i) => fmtPp(perfGpPct[i] != null && forecastGpPct[i] != null ? Math.round((perfGpPct[i]! - forecastGpPct[i]!) * 10) / 10 : null)), tone: periods.map((_, i) => toneUp(perfGpPct[i] != null && forecastGpPct[i] != null ? perfGpPct[i]! - forecastGpPct[i]! : null)) },
+        { id: 'gp-pct-vs-forecast', label: 'vs Forecast (points)', cells: periods.map((_, i) => fmtPp(perfGpPct[i] != null && forecastGpPct[i] != null ? Math.round((perfGpPct[i]! - forecastGpPct[i]!) * 10) / 10 : null)), tone: periods.map((_, i) => toneUp(perfGpPct[i] != null && forecastGpPct[i] != null ? perfGpPct[i]! - forecastGpPct[i]! : null)) },
       ];
   return (
-    <CardShell title="Performance vs forecast by product group" controls={<Tabs options={COMPARE_METRICS} value={metric} onChange={(k) => setMetric(k as CompareMetric)} />}>
+    <CardShell title="Performance vs forecast by product group" how={PERFORMANCE_HOW} controls={<Tabs options={COMPARE_METRICS} value={metric} onChange={(k) => setMetric(k as CompareMetric)} />}>
       <div style={{ marginBottom: 'var(--space-2)' }}>
         <Tabs options={[{ key: 'all', label: 'All' }, ...present]} value={groupKey} onChange={setGroupKey} />
       </div>
-      <DashboardChart labels={periods.map(labelOf)} bars={bars} lines={lines} unit={metric === 'gpPct' ? 'pct' : 'sen'} ariaLabel={`${metricLabel} — ${groupLabel}: actual and performance bars, forecast line`} />
+      <PeriodChart periods={periods} bars={bars} lines={lines} unit={metric === 'gpPct' ? 'pct' : 'sen'} ariaLabel={`${metricLabel} — ${groupLabel}: actual and performance bars, forecast line`} />
       <SideBySideTable periods={periods} sources={sources} rows={sideRows} spans={spans} ariaLabel="Performance figures" />
-      <div style={soft}>Actual = the ledger's trading income through each group's sales accounts (the P&L's own figure); Performance = the sales orders dated in the period (delivered or not), sales and cost per group; Forecast = the Forecast P&L through the same accounts. Bedding = mattress + bedframe; the ledger's cost of sales is one periodic figure, so gross profit compares the orders with the forecast only. The grey % beside a figure: on Sales, the group's share of that column's sales; on Gross profit, the margin.</div>
     </CardShell>
   );
 };
@@ -404,6 +450,12 @@ type Measure = 'spend' | 'purchase' | 'closingStock';
 const MEASURES: Array<{ key: Measure; label: string }> = [{ key: 'spend', label: 'Spend' }, { key: 'purchase', label: 'Purchase' }, { key: 'closingStock', label: 'Closing stock' }];
 const measureOf = (g: CostStructureGroup, m: Measure): number => (m === 'spend' ? g.spendSen : m === 'purchase' ? g.purchaseSen : g.closingStockSen);
 
+const COST_HOW = [
+  'Spend: what the ordered goods of each group cost.',
+  'Purchase: what was bought for each group in the period. Its dashed line is the forecast for the groups shown.',
+  'Closing stock: the value of the stock of each group on the last day of the period.',
+  'Bedding is mattresses and bed frames together.',
+];
 const CostStructureCard = ({ periods, groups }: { periods: DashboardPeriod[]; groups: Array<{ key: string; label: string }> }) => {
   const [measure, setMeasure] = useState<Measure>('spend');
   const [ticked, setTicked] = useState<Set<string>>(() => new Set(groups.map((g) => g.key)));
@@ -435,11 +487,10 @@ const CostStructureCard = ({ periods, groups }: { periods: DashboardPeriod[]; gr
   ];
   const toggle = (key: string) => setTicked((t) => { const n = new Set(t); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   return (
-    <CardShell title="Cost structure by product group" controls={<Tabs options={MEASURES} value={measure} onChange={(k) => setMeasure(k as Measure)} />}>
+    <CardShell title="Cost structure by product group" how={COST_HOW} controls={<Tabs options={MEASURES} value={measure} onChange={(k) => setMeasure(k as Measure)} />}>
       <ShowPills options={present.map((g) => ({ key: g.key, label: g.label, color: colorOf(g.key) }))} on={ticked} onToggle={toggle} onAll={() => setTicked(new Set(present.map((g) => g.key)))} onNone={() => setTicked(new Set())} />
-      <DashboardChart labels={periods.map(labelOf)} bars={bars} stacked lines={lines} ariaLabel={`${MEASURES.find((m) => m.key === measure)?.label ?? ''} per product group`} />
+      <PeriodChart periods={periods} bars={bars} stacked lines={lines} ariaLabel={`${MEASURES.find((m) => m.key === measure)?.label ?? ''} per product group`} />
       <FiguresTable periods={periods} rows={rows} ariaLabel="Cost structure figures" />
-      <div style={soft}>Spend = the orders' cost per group; Purchase = the groups' purchase accounts in the period, its dashed line the Forecast P&L's cost of sales through the same accounts for the groups shown; Closing stock = the stock engine by product category on the period's last day. Bedding = mattress + bedframe.</div>
     </CardShell>
   );
 };
@@ -449,6 +500,12 @@ const CASH_TABS = [{ key: 'in', label: 'In' }, { key: 'out', label: 'Out' }, { k
 const CASH_SOURCES = [{ key: 'pnl', label: 'P&L forecast' }, { key: 'docs', label: 'Orders & bills' }];
 const DETAIL_SOURCES = [{ key: 'actual', label: 'Actual' }, { key: 'forecast', label: 'Forecast' }];
 
+const CASH_HOW = [
+  'The two dashed lines are forecasts of the same figure.',
+  'P&L: the Forecast P&L turned into cash.',
+  'Orders & bills: the money customers still owe and the bills still to pay, from this month on.',
+  '"vs forecast" is actual less forecast.',
+];
 const CashFlowCard = ({ periods }: { periods: DashboardPeriod[] }) => {
   const [tab, setTab] = useState('in');
   const [detail, setDetail] = useState(false);
@@ -493,8 +550,8 @@ const CashFlowCard = ({ periods }: { periods: DashboardPeriod[] }) => {
     ...forecastRows,
   ];
   return (
-    <CardShell title="Cash Flow" controls={<><Tabs options={CASH_TABS} value={tab} onChange={setTab} /><button type="button" style={resetBtn} onClick={() => setDetail((d) => !d)}>{detail ? 'Summary' : 'Detail'}</button></>}>
-      <DashboardChart labels={periods.map(labelOf)} bars={bars} lines={lines} ariaLabel={`Cash ${tab} per period`} />
+    <CardShell title="Cash Flow" how={CASH_HOW} controls={<><Tabs options={CASH_TABS} value={tab} onChange={setTab} /><button type="button" style={resetBtn} onClick={() => setDetail((d) => !d)}>{detail ? 'Summary' : 'Detail'}</button></>}>
+      <PeriodChart periods={periods} bars={bars} lines={lines} ariaLabel={`Cash ${tab} per period`} />
       <FiguresTable periods={periods} rows={rows} ariaLabel="Cash flow figures" />
       {detail && (
         <>
@@ -505,15 +562,18 @@ const CashFlowCard = ({ periods }: { periods: DashboardPeriod[] }) => {
           <SideBySideTable periods={periods} sources={DETAIL_SOURCES} rows={detailRows} spans={[]} ariaLabel="Cash flow by category, actual beside forecast" />
         </>
       )}
-      <div style={soft}>
-        {fq.isLoading ? 'Loading forecast… ' : ''}
-        The dashed lines are the Cash Flow&apos;s two forecasts of the tab&apos;s figure: P&amp;L = the Forecast P&amp;L as cash; orders &amp; bills = the money already in hand, from the current month on. vs = actual less forecast.
-      </div>
+      {fq.isLoading && <div style={soft}>Loading the forecast…</div>}
     </CardShell>
   );
 };
 
 
+const BALANCE_HOW = [
+  '(F) and pale bars: a month ahead, from the Forecast Balance Sheet.',
+  'A month that has happened also shows its forecast; "vs forecast" is actual less forecast.',
+  'A month marked * is set against its month-end forecast, so the gap closes as the month goes on.',
+  "A past month's forecast is worked out from the month-end before it and that month's Forecast P&L. A month without a Forecast P&L has none.",
+];
 const BalanceSheetCard = ({ periods }: { periods: DashboardPeriod[] }) => {
   const sheetOf = (p: DashboardPeriod) => p.balanceSheet ?? p.forecastBalanceSheet;
   const faded = periods.map((p) => p.balanceSheet == null && p.forecastBalanceSheet != null);
@@ -530,24 +590,21 @@ const BalanceSheetCard = ({ periods }: { periods: DashboardPeriod[] }) => {
     { id: 'equity', label: 'Equity incl. current earnings', cells: periods.map((p) => { const b = sheetOf(p); return b ? fmtSenPlain(b.equitySen + b.earningsSen) : '—'; }) },
     { id: 'current-assets', label: 'Current assets', cells: periods.map((p) => fmtOrDash(sheetOf(p)?.currentAssetsSen)) },
     { id: 'current-liabilities', label: 'Current liabilities', cells: periods.map((p) => fmtOrDash(sheetOf(p)?.currentLiabilitiesSen)) },
-    { id: 'inventory', label: 'Stock (the engine as at the period end)', cells: periods.map((p) => fmtOrDash(sheetOf(p)?.inventorySen)) },
-    { id: 'debt-to-asset', label: 'Debt / assets', cells: periods.map((p) => fmtPct(sheetOf(p)?.debtToAssetPct)) },
+    { id: 'inventory', label: 'Stock at the end of the period', cells: periods.map((p) => fmtOrDash(sheetOf(p)?.inventorySen)) },
+    { id: 'debt-to-asset', label: 'Debt as % of assets', cells: periods.map((p) => fmtPct(sheetOf(p)?.debtToAssetPct)) },
     { id: 'check', label: 'Self-check (must be 0.00)', cells: periods.map((p) => fmtOrDash(sheetOf(p)?.checkSen)), tone: periods.map((p) => { const b = sheetOf(p); return b == null || b.checkSen === 0 ? null : 'bad'; }) },
     ...(besideAny ? [
       { id: 'fc-assets', label: 'Forecast total assets', cells: periods.map((p) => fmtOrDash(beside(p)?.assetsSen)) },
       { id: 'fc-liabilities', label: 'Forecast total liabilities', cells: periods.map((p) => fmtOrDash(beside(p)?.liabilitiesSen)) },
-      { id: 'fc-debt-to-asset', label: 'Forecast debt / assets', cells: periods.map((p) => fmtPct(beside(p)?.debtToAssetPct)) },
+      { id: 'fc-debt-to-asset', label: 'Forecast debt as % of assets', cells: periods.map((p) => fmtPct(beside(p)?.debtToAssetPct)) },
       { id: 'vs-assets', label: 'vs forecast (assets)', cells: periods.map((p) => fmtOrDash(gapOf(p.balanceSheet?.assetsSen ?? null, beside(p)?.assetsSen ?? null))) },
       { id: 'vs-liabilities', label: 'vs forecast (liabilities)', cells: periods.map((p) => fmtOrDash(gapOf(p.balanceSheet?.liabilitiesSen ?? null, beside(p)?.liabilitiesSen ?? null))) },
     ] : []),
   ];
   return (
-    <CardShell title="Balance Sheet">
-      <DashboardChart labels={periods.map(labelOf)} bars={bars} lines={lines} ariaLabel="Assets and liabilities, debt-to-asset % on the right axis" />
+    <CardShell title="Balance Sheet" how={BALANCE_HOW}>
+      <PeriodChart periods={periods} bars={bars} lines={lines} ariaLabel="Assets and liabilities, debt-to-asset % on the right axis" />
       <FiguresTable periods={periods} rows={rows} ariaLabel="Balance sheet figures" />
-      <div style={soft}>
-        (F) = the Forecast Balance Sheet at that month-end, its bars faded. A month that has happened shows its forecast beside it, vs = actual less forecast; a month to date (*) is set against its month-end forecast, so the gap closes as the month runs. A past month&apos;s forecast is worked out from the month-end before it with that month&apos;s Forecast P&amp;L; a month without one has none.
-      </div>
     </CardShell>
   );
 };
@@ -563,6 +620,12 @@ const RATIOS: RatioDef[] = [
   { key: 'roa', label: 'ROA', unit: 'pct', pick: (r) => r.roaPct },
 ];
 
+const RATIO_HOW = [
+  'Gross and net margin: profit as % of the period’s revenue.',
+  'Current ratio: what the company can turn into cash within a year for each RM 1 it must pay within a year. Quick ratio: the same without stock.',
+  'ROE and ROA: the period’s net profit as % of the owners’ money, and of everything the company owns. One period only, not a full year’s rate.',
+  'The dashed line is the same ratio in the forecast.',
+];
 const RatiosCard = ({ periods }: { periods: DashboardPeriod[] }) => {
   const [key, setKey] = useState('gross-margin');
   const def = RATIOS.find((r) => r.key === key) ?? RATIOS[0]!;
@@ -580,10 +643,9 @@ const RatiosCard = ({ periods }: { periods: DashboardPeriod[] }) => {
     { id: `vs-${def.key}`, label: def.unit === 'pct' ? 'vs forecast (points)' : 'vs forecast', cells: gap.map((v) => (v == null ? '—' : def.unit === 'pct' ? v.toFixed(1) : v.toFixed(2))) },
   ];
   return (
-    <CardShell title="Financial Ratios" controls={<Tabs options={RATIOS} value={key} onChange={setKey} />}>
-      <DashboardChart labels={periods.map(labelOf)} bars={[]} lines={lines} unit={def.unit} ariaLabel={`${def.label} per period`} />
+    <CardShell title="Financial Ratios" how={RATIO_HOW} controls={<Tabs options={RATIOS} value={key} onChange={setKey} />}>
+      <PeriodChart periods={periods} bars={[]} lines={lines} unit={def.unit} ariaLabel={`${def.label} per period`} />
       <FiguresTable periods={periods} rows={rows} ariaLabel="Ratio figures" />
-      <div style={soft}>Margins off the period's P&L; current and quick ratios, ROE and ROA off the balance sheet at the period's end (ROE and ROA on the period's net profit, not annualised). The dashed line is the same ratio off the Forecast P&L and, from the current month on, the Forecast Balance Sheet; vs = actual less forecast.</div>
     </CardShell>
   );
 };
@@ -598,13 +660,48 @@ export const FinanceDashboard = () => (
   </ReportShell>
 );
 
-const SUBTITLE = 'The statements’ actuals (petrol) beside the Forecast P&L’s targets (red, dashed), per month or quarter, from the first month with sales. '
-  + 'Every figure is the report’s own — the P&L, the Cash Flow, the Performance P&L, the balance sheet — read once per period. Nothing here writes.';
+const SUBTITLE = 'What really happened (green) against the forecast (red dashed line).';
+
+/** The newest finished period with figures, else the newest with any, else the first. */
+export const openingPeriod = (periods: DashboardPeriod[]): number => {
+  const last = (is: (p: DashboardPeriod) => boolean): number => periods.reduce((found, p, i) => (is(p) ? i : found), -1);
+  const finished = last((p) => p.actual != null && !p.partial);
+  return finished >= 0 ? finished : Math.max(last((p) => p.actual != null), 0);
+};
+
+/** How one period went, in four figures: what happened, beside the forecast and the period before. A period ahead shows its forecast. */
+const ResultTiles = ({ periods, at }: { periods: DashboardPeriod[]; at: number }) => {
+  const p = periods[at]!;
+  const before = at > 0 ? periods[at - 1]! : null;
+  const now = p.actual ?? p.forecast;
+  if (!now) return <ReportMessage>No figures for this period.</ReportMessage>;
+  const against = (key: 'salesSen' | 'grossProfitSen' | 'netProfitSen'): string => {
+    const target = p.actual && p.forecast ? p.forecast[key] : null;
+    if (target != null) {
+      const gap = now[key] - target;
+      return gap === 0 ? 'on forecast' : `RM ${fmtSenPlain(Math.abs(gap))} ${gap > 0 ? 'above' : 'below'} forecast`;
+    }
+    const then = p.actual && before?.actual ? before.actual[key] : null;
+    const change = then ? Math.round(((now[key] - then) / Math.abs(then)) * 1000) / 10 : null;
+    return change == null ? '' : `${Math.abs(change).toFixed(1)}% ${change < 0 ? 'less' : 'more'} than ${periodName(before!)}`;
+  };
+  const share = (sen: number): string => (now.salesSen === 0 ? '' : `${fmtPct(pct1(sen, now.salesSen))} of revenue`);
+  const lines = (...said: string[]) => said.filter(Boolean).map((line) => <span key={line} style={{ display: 'block' }}>{line}</span>);
+  const tiles: ReportTile[] = [
+    { key: 'revenue', label: 'Revenue', value: `RM ${fmtSenPlain(now.salesSen)}`, sub: lines(against('salesSen')) },
+    { key: 'gross', label: 'Gross profit', value: `RM ${fmtSenPlain(now.grossProfitSen)}`, sub: lines(share(now.grossProfitSen), against('grossProfitSen')) },
+    { key: 'net', label: now.netProfitSen < 0 ? 'Net loss' : 'Net profit', value: `RM ${fmtSenPlain(now.netProfitSen)}`, tone: now.netProfitSen < 0 ? 'late' : now.netProfitSen > 0 ? 'good' : 'plain', sub: lines(share(now.netProfitSen), against('netProfitSen')) },
+  ];
+  if (p.cashFlow) tiles.push({ key: 'cash', label: 'Cash and bank at the end', value: `RM ${fmtSenPlain(p.cashFlow.closingSen)}`, tone: p.cashFlow.closingSen < 0 ? 'late' : 'plain', sub: lines(p.cashFlow.netSen === 0 ? 'the same as at the start' : `RM ${fmtSenPlain(Math.abs(p.cashFlow.netSen))} ${p.cashFlow.netSen < 0 ? 'less' : 'more'} than at the start`) });
+  return <ReportTiles label={`Result of ${periodName(p)}`} tiles={tiles} />;
+};
 
 function DashboardBody() {
+  const small = useSmallViewport();
   const [granularity, setGranularity] = useState<Granularity>('month');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [picked, setPicked] = useState<string | null>(null);
   const ranged = MONTH_RE.test(from) && MONTH_RE.test(to) && from <= to;
   const q = useFinanceDashboard({ granularity, from: ranged ? from : null, to: ranged ? to : null });
   const periods = useMemo(() => q.data?.periods ?? [], [q.data]);
@@ -616,38 +713,70 @@ function DashboardBody() {
     const f = pastBy.get(p.key);
     return f ? { ...p, forecastBalanceSheet: f.balanceSheet, forecastRatios: f.ratios ?? p.forecastRatios } : p;
   });
-  const provisional = periods.filter((p) => p.actual != null && p.stock.closingProvisional).map(labelOf);
+  const provisional = periods.filter((p) => p.actual != null && p.stock.closingProvisional).map(periodName);
+  const chosen = periods.findIndex((p) => p.key === picked);
+  const at = chosen >= 0 ? chosen : openingPeriod(periods);
+  const one = useMemo(() => (small ? { at, pick: (i: number) => setPicked(periods[i]?.key ?? null) } : null), [small, at, periods]);
   useReportSubtitle(SUBTITLE);
 
+  const range = (
+    <>
+      <ReportTool label="From">
+        <input type="month" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From month" style={small ? phoneInput : input} />
+      </ReportTool>
+      <ReportTool label="To">
+        <input type="month" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To month" style={small ? phoneInput : input} />
+      </ReportTool>
+      <button type="button" style={{ ...resetBtn, height: small ? 44 : 30, opacity: !from && !to ? 0.55 : 1 }} onClick={() => { setFrom(''); setTo(''); }} disabled={!from && !to}>Reset</button>
+    </>
+  );
   return (
     <>
       <ReportToolbar>
-        <Tabs options={[{ key: 'month', label: 'Monthly' }, { key: 'quarter', label: 'Quarterly' }]} value={granularity} onChange={(k) => setGranularity(k as Granularity)} />
-        <ReportTool label="From">
-          <input type="month" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From month" style={input} />
-        </ReportTool>
-        <ReportTool label="To">
-          <input type="month" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To month" style={input} />
-        </ReportTool>
-        <button type="button" style={{ ...resetBtn, opacity: !from && !to ? 0.55 : 1 }} onClick={() => { setFrom(''); setTo(''); }} disabled={!from && !to}>Reset</button>
-        {q.isFetching && <span style={soft}>Loading…</span>}
+        <Tabs options={[{ key: 'month', label: 'Monthly' }, { key: 'quarter', label: 'Quarterly' }]} value={granularity} onChange={(k) => { setGranularity(k as Granularity); setPicked(null); }} />
+        {range}
       </ReportToolbar>
-      <div style={soft}>
-        * this period is not finished — a small figure is not a fall.
-        {provisional.length > 0 && ` Closing stock for ${provisional.join(', ')} is what the shelves hold today — provisional until the month-end close books it.`}
-      </div>
+      {q.isFetching && <span style={soft}>Loading…</span>}
       {q.isError && <ReportMessage tone="error">{errText(q.error)}</ReportMessage>}
-      {!q.isError && q.data && periods.length === 0 && <ReportMessage>Nothing to show for this window.</ReportMessage>}
+      {!q.isError && q.data && periods.length === 0 && <ReportMessage>Nothing to show for these months.</ReportMessage>}
       {q.data && periods.length > 0 && (
-        <>
+        <OnePeriod.Provider value={one}>
+          <section aria-label="Result" style={{ display: 'grid', gap: 10 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--fin-ink)' }}>Result of</span>
+              <select value={periods[at]!.key} onChange={(e) => setPicked(e.target.value)} style={{ ...(small ? phoneInput : input), flex: small ? 1 : undefined, minWidth: 150 }}>
+                {[...periods].reverse().map((p) => <option key={p.key} value={p.key}>{periodName(p)}{p.actual == null ? ' (forecast)' : p.partial ? ' (so far)' : ''}</option>)}
+              </select>
+            </label>
+            <ResultTiles periods={periods} at={at} />
+          </section>
+          <NotFinal periods={periods} provisional={provisional} />
           <IncomeStatementCard periods={periods} />
           <PerformanceCard periods={periods} groups={q.data.groups.compare} />
           <CostStructureCard periods={periods} groups={q.data.groups.costStructure} />
           <CashFlowCard periods={periods} />
           <BalanceSheetCard periods={withPast} />
           <RatiosCard periods={withPast} />
-        </>
+        </OnePeriod.Provider>
       )}
     </>
   );
 }
+
+const NotFinal = ({ periods, provisional }: { periods: DashboardPeriod[]; provisional: string[] }) => {
+  const [open, setOpen] = useState(false);
+  const running = periods.some((p) => p.partial && p.actual != null);
+  if (!running && provisional.length === 0) return null;
+  return (
+    <div style={{ ...soft, fontSize: 13 }}>
+      {running && <span>* not finished yet, so a small figure is not a fall. </span>}
+      {provisional.length > 0 && (
+        <>
+          <span>Stock is not closed for {provisional.length === 1 ? provisional[0] : `${provisional.length} periods`}: cost and profit can still change. </span>
+          {provisional.length > 1 && <button type="button" aria-expanded={open} onClick={() => setOpen((x) => !x)} style={{ minHeight: 32, padding: 0, border: 0, background: 'none', font: 'inherit', fontWeight: 600, color: 'var(--fin-petrol)', cursor: 'pointer' }}>{open ? 'Hide' : 'Which?'}</button>}
+          {open && <span style={{ display: 'block' }}>{provisional.join(', ')}</span>}
+        </>
+      )}
+    </div>
+  );
+};

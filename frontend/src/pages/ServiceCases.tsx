@@ -238,7 +238,7 @@ function caseUrgency(c: AssrCase): Urgency {
 function formatCountdown(h: number | null | undefined): string | null {
   if (h == null) return null;
   const abs = Math.abs(h);
-  const txt = abs >= 48 ? `${Math.round(abs / 24)}d` : `${Math.max(1, Math.round(abs))}h`;
+  const txt = abs >= 48 ? `${Math.floor(abs / 24)}d` : `${Math.max(1, Math.round(abs))}h`;
   return h < 0 ? `${txt} overdue` : `${txt} left`;
 }
 
@@ -5963,8 +5963,7 @@ function LeadTimePill({
       : "bg-synced/10 text-synced";
 
   const priorityName =
-    priorityMap[c.priority] ||
-    c.priority.charAt(0).toUpperCase() + c.priority.slice(1);
+    priorityMap[c.priority] || (c.priority ? c.priority.charAt(0).toUpperCase() + c.priority.slice(1) : "No priority");
   const snapshotIso = c.stage_entered_at
     ? formatDateTime(c.stage_entered_at)
     : null;

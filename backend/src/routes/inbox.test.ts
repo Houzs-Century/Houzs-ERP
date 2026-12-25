@@ -4,16 +4,16 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 const h = vi.hoisted(() => ({ mine: vi.fn() }));
 vi.mock("../db/client", () => ({ getDb: () => ({}) }));
 vi.mock("./notifications", () => ({ alertProjectIds: (...a: unknown[]) => h.mine(...a) }));
-import inbox from "./inbox";
+import inbox, { wholeDays } from "./inbox";
 
-const LATE = { id: 41, assr_no: "ASSR/2611-004", customer_name: "Tan", stage: "pending_review", deadline_at: "2026-12-01", assigned_to: 7, days_overdue: 6 };
+const LATE = { id: 41, assr_no: "ASSR/2611-004", customer_name: "Tan", stage: "pending_review", deadline_at: "2026-12-01", assigned_to: 7, days_overdue: 6.7 };
 const TABLES: Record<string, (sql: string) => unknown[]> = {
   late: () => [LATE],
-  standing: () => [{ id: 42, assr_no: "ASSR/2611-005", customer_name: null, stage: "pending_solution", days_in_stage: 5 }],
+  standing: () => [{ id: 42, assr_no: "ASSR/2611-005", customer_name: null, stage: "pending_solution", days_in_stage: 5.9 }],
   defects: () => [{ id: 3, phase: "dismantle", reported_by_role: "logistic", item_code: null, item_description: "Table top", reported_at: "", project_id: 88, project_name: "HOMELOVE @ MITEC" }],
   coming: () => [{ id: 90, code: "P90", name: "MYHOME @ IOI", brand: "AKEMI", stage: "confirmed", venue: "IOI", start_date: "2026-12-30", end_date: null }],
 };
-const which = (sql: string) => (sql.includes("days_in_stage > 3") ? "standing" : sql.includes("days_overdue") ? "late" : sql.includes("project_defects") ? "defects" : sql.includes("p.start_date, p.end_date") ? "coming" : "");
+const which = (sql: string) => (sql.includes("days_in_stage >= 4") ? "standing" : sql.includes("days_overdue") ? "late" : sql.includes("project_defects") ? "defects" : sql.includes("p.start_date, p.end_date") ? "coming" : "");
 
 async function home(perms: string[], broken: string | null = null) {
   const asked: Array<{ sql: string; args: unknown[] }> = [];
@@ -47,6 +47,11 @@ describe("the home page's list", () => {
     ]);
     expect(JSON.stringify(body.blockers.map((x) => x.subtitle))).not.toMatch(/pending_|SLA/);
     expect(body.this_week).toEqual([expect.objectContaining({ title: "MYHOME @ IOI", subtitle: "Starts 2026/12/30 · IOI", link: "/projects/90" })]);
+  });
+
+  test("days are whole days gone by, as the case page counts them", () => {
+    expect([0.4, 1, 3.67, 4].map(wholeDays)).toEqual([0, 1, 3, 4]);
+    expect(wholeDays("3.67" as unknown as number)).toBe(3);
   });
 
   test("a case held by two people is on the list of both", async () => {

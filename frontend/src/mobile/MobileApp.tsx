@@ -25,7 +25,8 @@ import { AndroidInstallGuide } from "../components/AndroidInstallGuide";
 import { MobileModuleList, MODULE_CONFIGS, FORM_MEMBERS_EDIT } from "./MobileModuleList";
 import { MobileInvitations } from "./MobileInvitations";
 import { mobileDestinationMatches, resolveMobileRoute, type MobileDestination, type MobileRoute } from "./mobileRoute";
-import { overviewsFirst, staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
+import { CLOSED_PAGE } from "../lib/closedPage";
+import { menuForJob, staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
 import { computerAddress } from "./computerAddress";
 import { FullPageContext } from "./FullPageButton";
 import { useAddressScreens } from "./useAddressScreens";
@@ -226,6 +227,10 @@ function initialScreenFor(route: MobileRoute): Screen {
       return { t: "locked", label: route.label };
     case "document":
       return { t: "module-detail", key: ROUTE_TO_CONFIG[route.listTo], row: { id: route.id }, title: route.label };
+    case "record":
+      return route.list === "/projects"
+        ? { t: "pms", projectId: route.id }
+        : { t: "service", opened: { id: route.id, backLabel: "Back", returnTo: { t: "tab" } } };
     case "staff-page":
       return { t: "staff-page" };
     case "not-found":
@@ -533,7 +538,9 @@ function MobileAppInner() {
   const visibleDestinations = [...menuGroups.flatMap((g) => g.items), ...profileOrgItems];
   const allKnownDestinations = [...MOBILE_MENU_GROUPS.flatMap((g) => g.items), ...PROFILE_ORG_ITEMS];
   const computerMenu = NAV_TABS.map(makeNavFilter({ user, can, pageAccess })).filter((t): t is NavTab => t !== null);
-  const fullMenu = overviewsFirst(withStaffPages<MobileDestination>(menuGroups, staffPageGroups(computerMenu, allKnownDestinations)));
+  const fullMenu = menuForJob(withStaffPages<MobileDestination>(menuGroups, staffPageGroups(computerMenu, allKnownDestinations)), {
+    onTheRoad: user?.position_policy?.cohort === "restricted",
+  });
 
   const address = useLocation();
   const here = `${address.pathname}${address.search}${address.hash}`;
@@ -637,8 +644,9 @@ function MobileAppInner() {
     });
   };
 
-  const openRoute = (to: string, label: string) => {
+  const openRoute = (to: string, label: string, fullPage?: true) => {
     setMenuOpen(false);
+    if (fullPage) { openFullPage(to); return; }
     const target = destinationScreen(to, label);
     if (target.t === "orders-tab") { setTab("orders"); setScreen({ t: "tab" }); return; }
     if (target.t === "staff-page") { navigate(to); return; }
@@ -860,7 +868,7 @@ function MobileAppInner() {
   else if (screen.t === "overview") overlay = <MobileOverview kind={screen.kind} onBack={back} />;
   else if (screen.t === "service") {
     const { opened } = screen;
-    overlay = <MobileServiceCase onBack={opened ? () => setScreen(opened.returnTo) : back} startNew={screen.startNew} opened={opened} onRaiseExchangePo={raiseExchangePo} />;
+    overlay = <MobileServiceCase onBack={opened ? () => leave(opened.returnTo) : back} startNew={screen.startNew} opened={opened} onRaiseExchangePo={raiseExchangePo} />;
   }
   else if (screen.t === "delivery-planning") overlay = <MobileDeliveryPlanning showSoNote onBack={back} completedDoNumber={screen.completedDoNumber ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning" })} />;
   else if (screen.t === "delivery-planning-driver") overlay = <MobileDeliveryPlanning showSoNote={false} onBack={back} completedDoNumber={screen.completedDoNumber} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning-driver" })} />;
@@ -994,7 +1002,7 @@ function TabLocked({ title }: { title: string }) {
         <div style={{ fontSize: 19, fontWeight: 800, color: "var(--ink)" }}>{title}</div>
       </header>
       <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--hz-c-ink-soft)", fontSize: 12.5, padding: 24, textAlign: "center" }}>
-        Your position doesn't have access to this section.
+        {CLOSED_PAGE.body}
       </div>
     </div>
   );
@@ -1023,7 +1031,7 @@ function UrlLocked({ label, onHome }: { label: string; onHome: () => void }) {
   return (
     <UrlDeadEnd
       title={label}
-      body="Your position doesn't have access to this section."
+      body={CLOSED_PAGE.body}
       onHome={onHome}
     />
   );

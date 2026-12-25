@@ -77,15 +77,35 @@ const OVERVIEWS: readonly MobileDestination[] = [
   { to: "/scm/logistic-overview", label: "Logistic Overview" },
   { to: "/scm/procurement-overview", label: "Procurement Overview" },
   { to: "/scm/finance-dashboard", label: "Finance Dashboard" },
-  { to: "/fleet-health", label: "Fleet Health" },
+  { to: "/fleet-health", label: "Fleet Health", fullPage: true },
 ];
+
+const MY_WORK = ["/hr/punch", "/scm/delivery-planning-driver", "/scm/fleet-day", "/scm/loading-list", "/scm/delivery-orders", "/scm/stock-transfers", "/scm/warehouses/racks", "/scm/stock-takes", "/fleet-health"];
+
+type MenuGroup = { group: string; items: MobileDestination[] };
+
+/**
+ * The menu in the order this person's day needs it. An office or shop job starts with the overviews;
+ * a driver or warehouse person starts with their own work, and finds the overviews at the end.
+ */
+export function menuForJob(groups: readonly MenuGroup[], { onTheRoad }: { onTheRoad: boolean }): MenuGroup[] {
+  const [overviews, ...rest] = overviewsFirst(groups);
+  if (!onTheRoad) return [overviews, ...rest];
+  const all = rest.flatMap((g) => g.items);
+  const mine = MY_WORK.flatMap((to) => all.filter((it) => it.to === to).slice(0, 1));
+  return [
+    { group: "My work", items: mine },
+    ...rest.map((g) => ({ group: g.group, items: g.items.filter((it) => !mine.includes(it)) })),
+    overviews,
+  ].filter((g) => g.items.length > 0);
+}
 
 /** The menu with every overview this person may open together, as the first group. */
 export function overviewsFirst(
   groups: readonly { group: string; items: MobileDestination[] }[],
 ): { group: string; items: MobileDestination[] }[] {
   const offered = new Set(groups.flatMap((g) => g.items.map((it) => it.to)));
-  const isOverview = (it: MobileDestination) => OVERVIEWS.some((o) => o.to === it.to);
+  const isOverview = (it: MobileDestination) => OVERVIEWS.some((o) => o.to === it.to && !o.fullPage);
   return [
     { group: "Overviews", items: OVERVIEWS.filter((o) => o.to === "/overview" || offered.has(o.to)) },
     ...groups

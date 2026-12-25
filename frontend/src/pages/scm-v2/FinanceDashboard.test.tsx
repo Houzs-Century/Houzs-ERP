@@ -11,7 +11,7 @@
    a group (owner 2026-09-29: 左右左右，不要上下); the ratios. The server half is backend/tests/accountingDashboard.test.ts. */
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { CompareGroup, CompareTotals, DashboardCompare, DashboardFigures, DashboardParams, DashboardPayload, DashboardPeriod } from '../../vendor/scm/lib/dashboard-queries';
 
 const figures = (over: Partial<DashboardFigures>): DashboardFigures => ({
@@ -137,8 +137,8 @@ describe('the Financial Dashboard page', () => {
     expect(within(table).getByText('Aug 2026')).toBeTruthy();
     expect(within(table).getByText('Sep 2026 *')).toBeTruthy();
     expect(within(table).getByText('Oct 2026 (F)')).toBeTruthy();
-    expect(screen.getByText(/not finished — a small figure is not a fall/)).toBeTruthy();
-    expect(screen.getByText(/Closing stock for Sep 2026 \* is what the shelves hold today/)).toBeTruthy();
+    expect(screen.getByText(/not finished yet, so a small figure is not a fall/)).toBeTruthy();
+    expect(screen.getByText(/Stock is not closed for Sep 2026: cost and profit can still change/)).toBeTruthy();
     const tips = [...document.querySelectorAll('title')].map((x) => x.textContent);
     expect(tips.some((x) => x.startsWith('Sep 2026 · Not finished · Actual Revenue'))).toBe(true);
     expect(tips.some((x) => x.startsWith('Oct 2026 · Forecast only · Forecast Revenue'))).toBe(true);
@@ -247,7 +247,7 @@ describe('the Financial Dashboard page', () => {
     expect(inCard(PERF, '[data-point="forecast-gp"]')).toBe(2);
     fireEvent.click(screen.getByRole('tab', { name: 'GP %' }));
     expect(side('perf:total')).toEqual(['40.0%', '—', '40.0%', '40.0%', '—', '40.0%']);
-    expect(cells('gp-pct-vs-forecast')).toEqual(['—', '0.0 pp', '—']);
+    expect(cells('gp-pct-vs-forecast')).toEqual(['—', '0.0 pts', '—']);
   });
 
   test('the cost structure: measures switch the figures; a chip takes a group off the chart, never off the table', () => {
@@ -330,6 +330,7 @@ describe('the Financial Dashboard page', () => {
     expect(cells('vs-assets')).toEqual(['2,000.00', '(3,000.00)', '—']);
     expect(cells('fc-gross-margin')).toEqual(['41.0%', '40.0%', '40.0%']);
     expect(cells('vs-gross-margin')).toEqual(['1.0', '2.0', '—']);
+    fireEvent.click(screen.getByRole('button', { name: /How this is counted: Balance Sheet/ }));
     expect(document.body.textContent).toContain("A past month's forecast is worked out from the month-end before it");
   });
 
@@ -347,5 +348,41 @@ describe('the Financial Dashboard page', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Quick Ratio' }));
     expect(cells('fc-quick')).toEqual(['1.81', '1.86', '1.87']);
     expect(cells('vs-quick')).toEqual(['0.06', '0.01', '—']);
+  });
+
+  test('starts with how the last finished period went, in four figures; another period is one choice away', () => {
+    render(<MemoryRouter><FinanceDashboard /></MemoryRouter>);
+    const result = screen.getByRole('group', { name: 'Result of Aug 2026' });
+    expect(result.textContent).toContain('RevenueRM 100,000.00');
+    expect(result.textContent).toContain('Gross profitRM 42,000.0042.0% of revenue');
+    expect(result.textContent).toContain('Net profitRM 19,000.0019.0% of revenue');
+    expect(result.textContent).toContain('Cash and bank at the endRM 127,000.00RM 77,000.00 more than at the start');
+    fireEvent.change(screen.getByLabelText('Result of'), { target: { value: '2026-09' } });
+    const september = screen.getByRole('group', { name: 'Result of Sep 2026' });
+    expect(september.textContent).toContain('RM 70,000.00 below forecast');
+    expect(september.textContent).toContain('RM 4,000.00 below forecast');
+  });
+
+  test('an explanation stays closed until it is asked for', () => {
+    render(<MemoryRouter><FinanceDashboard /></MemoryRouter>);
+    expect(screen.queryByText(/The two dashed lines are forecasts/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /How this is counted: Cash Flow/ }));
+    expect(screen.getByText(/The two dashed lines are forecasts/)).toBeTruthy();
+  });
+
+  describe('on a phone', () => {
+    const wide = window.matchMedia;
+    beforeEach(() => { Object.defineProperty(window, 'matchMedia', { configurable: true, value: (query: string) => ({ matches: query === '(max-width: 639px)', media: query, addEventListener: () => {}, removeEventListener: () => {} }) }); });
+    afterEach(() => { Object.defineProperty(window, 'matchMedia', { configurable: true, value: wide }); });
+
+    test('every table shows one period, the one chosen above or pressed in a chart', () => {
+      render(<MemoryRouter><FinanceDashboard /></MemoryRouter>);
+      expect(side('is:revenue')).toEqual(['100,000.00', '—']);
+      expect(cells('closing')).toEqual(['127,000.00']);
+      fireEvent.click(within(screen.getByLabelText('Cash Flow')).getByRole('button', { name: 'Show the figures of Sep 2026' }));
+      expect(side('is:revenue')).toEqual(['50,000.00', '120,000.00']);
+      expect(cells('closing')).toEqual(['175,000.00']);
+      expect(screen.getByRole('group', { name: 'Result of Sep 2026' })).toBeTruthy();
+    });
   });
 });

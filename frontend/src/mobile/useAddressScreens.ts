@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { samePageOfAnother } from "./mobileRoute";
 
 /**
  * The phone app moves between its own screens without touching the address bar;
@@ -31,7 +32,7 @@ export function useAddressScreens<S extends { t: string }>({ screenHere, home, o
       setScreen(remembered);
       return;
     }
-    if (screen.t === "staff-page" && was.path === address.pathname) {
+    if (screen.t === "staff-page" && samePageOfAnother(was.path, address.pathname)) {
       left.current.set(address.key, screen);
       return;
     }

@@ -15,6 +15,6 @@ describe("MobileMenuSheet", () => {
     expect(sheet.style.height).toBe(before);
     expect(screen.queryByText("Ledger")).toBeNull();
     fireEvent.click(screen.getByText("Bank Recon"));
-    expect(onOpen).toHaveBeenCalledWith("/b", "Bank Recon");
+    expect(onOpen).toHaveBeenCalledWith("/b", "Bank Recon", undefined);
   });
 });
