@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { GUARD_COUNT_SQL, SEAT_COUNTS_SQL } from '../scripts/lib/retail-price-sentinel.mjs';
 import { posComboToEngine, type PosComboRow } from '../src/scm/lib/pos-sofa-combos';
 import { SOFA_PRICE_TIERS, comboAtPwpPrices, computeSofaSellingAtTier, sofaModulePriceBookFromSkus, type Cell, type MfgSeatHeightPrice } from '../src/scm/shared';
+import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
 
 /* mig *_scm_2990_sofa_prices_to_price_2 against real Postgres, with the retail
  * lock and the combo guard it has to get past. Every price it moves is somebody's
@@ -43,21 +44,22 @@ const SKUS: Array<[string, number, string, Slot[] | null, Slot[]?]> = [
 
 let admin: Sql;
 
+/** Before every test, and after the last: the other suites share this database. */
+const DROP_FIXTURE = `
+  DROP TABLE IF EXISTS scm.pos_sofa_combo_audit, scm.pos_sofa_combos, scm.sofa_combo_pricing, scm.fabric_trackings, scm.sofa_quick_picks,
+    scm.personal_quick_picks, scm.mfg_products, scm.master_price_history, scm.retail_price_guard_log CASCADE;
+  DROP FUNCTION IF EXISTS scm.pos_sofa_combo_insert(bigint, jsonb, jsonb), scm.pos_sofa_combo_retire(bigint, uuid, jsonb),
+    scm.pos_sofa_combos_guard(), scm.pos_sofa_combo_audit_guard() CASCADE;
+  DROP TABLE IF EXISTS public.companies CASCADE;
+`;
+
 async function reset(): Promise<void> {
-  const parsed = new URL(url);
-  if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname !== '/houzs_test') {
-    throw new Error('PG integration tests run only against the disposable local houzs_test database');
-  }
   await admin.unsafe(`
     DO $roles$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
     END $roles$;
     CREATE SCHEMA IF NOT EXISTS scm;
-    DROP TABLE IF EXISTS scm.pos_sofa_combo_audit, scm.pos_sofa_combos, scm.sofa_combo_pricing, scm.fabric_trackings, scm.sofa_quick_picks,
-      scm.personal_quick_picks, scm.mfg_products, scm.master_price_history, scm.retail_price_guard_log CASCADE;
-    DROP FUNCTION IF EXISTS scm.pos_sofa_combo_insert(bigint, jsonb, jsonb), scm.pos_sofa_combo_retire(bigint, uuid, jsonb),
-      scm.pos_sofa_combos_guard(), scm.pos_sofa_combo_audit_guard() CASCADE;
-    DROP TABLE IF EXISTS public.companies CASCADE;
+    ${DROP_FIXTURE}
     CREATE TABLE public.companies (id bigint PRIMARY KEY, code text);
     INSERT INTO public.companies VALUES (1, 'HOUZS'), (2, '2990');
     CREATE TABLE scm.sofa_quick_picks (id uuid);
@@ -115,8 +117,14 @@ async function charged(): Promise<Record<string, number>> {
 }
 
 describePg('2990\'s usual sofa prices move from Price 1 to Price 2', () => {
-  beforeAll(async () => { admin = postgres(url, { max: 1, onnotice: () => {} }); });
-  afterAll(async () => { await admin?.end({ timeout: 5 }); });
+  beforeAll(async () => {
+    assertDisposableTestDatabase(url);
+    admin = postgres(url, { max: 1, onnotice: () => {} });
+  });
+  afterAll(async () => {
+    await admin?.unsafe(DROP_FIXTURE);
+    await admin?.end({ timeout: 5 });
+  });
   beforeEach(reset);
 
   test('each module, at each seat height without a Price 2, keeping costs, order and everything that is not a 2990 sofa', async () => {
