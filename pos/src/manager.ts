@@ -51,7 +51,11 @@ export type ManagerSignIn =
   | { kind: "code"; challenge: string }
   | { kind: "ok"; manager: Manager; context: ManagerContext };
 
-async function open(token: string, keep: boolean, email: string): Promise<ManagerSignIn> {
+async function open(token: string, mustChange: boolean, keep: boolean, email: string): Promise<ManagerSignIn> {
+  if (mustChange) {
+    void adminApi.logout(token);
+    throw new Error("Choose a new password first: sign in to Houzs ERP on a phone or computer, then come back here.");
+  }
   let context: ManagerContext;
   try {
     context = await contextFor(token);
@@ -69,13 +73,13 @@ export async function managerLogin(email: string, password: string, keep: boolea
   const r = await adminApi.login(email.trim(), password);
   if (r.totp_required && r.challenge) return { kind: "code", challenge: r.challenge };
   if (!r.token) throw new Error("Sign-in failed. Please try again.");
-  return open(r.token, keep, email);
+  return open(r.token, r.password_change_required === true, keep, email);
 }
 
 /** Second step for an account with two-step sign-in on. */
 export async function managerVerifyCode(challenge: string, code: string, keep: boolean, email: string): Promise<ManagerSignIn> {
   const r = await adminApi.totp(challenge, code.trim());
-  return open(r.token, keep, email);
+  return open(r.token, r.password_change_required === true, keep, email);
 }
 
 /** "Continue as <name>": the kept session, checked against the ERP first.

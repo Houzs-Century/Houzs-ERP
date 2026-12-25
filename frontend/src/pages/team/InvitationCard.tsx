@@ -5,7 +5,7 @@ import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
 import { useDialog } from "../../hooks/useDialog";
 import { Button } from "../../components/Button";
-import { copyNewInviteLink, inviteExpiry } from "../../lib/invitations";
+import { copyNewInviteLink, emailProblemText, inviteExpiry } from "../../lib/invitations";
 import { Eyebrow } from "./teamShared";
 import type { Invitation } from "../../types";
 
@@ -34,9 +34,9 @@ export function InvitationCard({
   async function send() {
     setBusy("send");
     try {
-      const res = await api.post<{ email_sent?: boolean }>(`/api/users/${userId}/resend-invite`, {});
+      const res = await api.post<{ email_sent?: boolean; email_problem?: string | null }>(`/api/users/${userId}/resend-invite`, {});
       if (res.email_sent) toast.success(`Invitation emailed to ${email}`);
-      else toast.error(`The email to ${email} did not go. Use Copy link and send it to them yourself.`);
+      else toast.error(`${emailProblemText(res)} Use Copy link and send it to them yourself.`);
       list.reload();
       onChanged();
     } catch (e) {

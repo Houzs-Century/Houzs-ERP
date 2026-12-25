@@ -39,9 +39,9 @@ async function call<T>(path: string, init: RequestInit & { headers?: Record<stri
 
 export const adminApi = {
   login: (email: string, password: string) =>
-    call<{ token?: string; user_id?: number; totp_required?: boolean; challenge?: string }>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+    call<{ token?: string; user_id?: number; totp_required?: boolean; challenge?: string; password_change_required?: boolean }>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   totp: (challenge: string, code: string) =>
-    call<{ token: string }>("/api/auth/totp/login", { method: "POST", body: JSON.stringify({ challenge, code }) }),
+    call<{ token: string; password_change_required?: boolean }>("/api/auth/totp/login", { method: "POST", body: JSON.stringify({ challenge, code }) }),
   get: <T>(token: string, path: string) => call<T>(path, { method: "GET", headers: { Authorization: `Bearer ${token}` } }),
   post: <T>(token: string, path: string, body: unknown) => call<T>(path, { method: "POST", body: JSON.stringify(body), headers: { Authorization: `Bearer ${token}` } }),
   logout: (token: string) => call<unknown>("/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => null),

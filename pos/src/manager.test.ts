@@ -21,6 +21,19 @@ describe("manager sign-in", () => {
   });
 });
 
+describe("a manager who has to choose a new password", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  test("is told where to do it, and no session is kept on the till", async () => {
+    vi.spyOn(adminApi, "login").mockResolvedValue({ token: "t1", password_change_required: true });
+    const get = vi.spyOn(adminApi, "get");
+    const logout = vi.spyOn(adminApi, "logout").mockResolvedValue(null);
+    await expect(managerLogin("a@example.test", "pw", true)).rejects.toThrow(/Choose a new password first: sign in to Houzs ERP on a phone or computer/);
+    expect(get).not.toHaveBeenCalled();
+    expect(logout).toHaveBeenCalledWith("t1");
+  });
+});
+
 describe("two-step sign-in on the till", () => {
   afterEach(() => vi.restoreAllMocks());
 

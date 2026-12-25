@@ -31,6 +31,7 @@ import {
 } from "./teamShared";
 import { TeamMemberProfile } from "./TeamMemberProfile";
 import { TeamInviteModal } from "./TeamInviteModal";
+import { emailProblemText } from "../../lib/invitations";
 
 
 type RailSelection =
@@ -241,9 +242,9 @@ export function TeamDirectory({
 
   async function resendInvite(u: TeamMember) {
     try {
-      const res = await api.post<{ email_sent?: boolean }>(`/api/users/${u.id}/resend-invite`, {});
+      const res = await api.post<{ email_sent?: boolean; email_problem?: string | null }>(`/api/users/${u.id}/resend-invite`, {});
       if (res.email_sent) toast.success(`Invitation emailed to ${u.email}`);
-      else toast.error(`The email to ${u.email} did not go. Open their profile and use Copy link.`);
+      else toast.error(`${emailProblemText(res)} Open their profile and use Copy link.`);
       members.reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not resend the invite");

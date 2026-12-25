@@ -33,7 +33,7 @@ import { useAuth } from "../auth/AuthContext";
 import { isSalesDirectorUser } from "../auth/salesAccess";
 import { mayChangeMemberStatus } from "../mobile/member-invite-form";
 import { relativeTime, cn } from "../lib/utils";
-import { copyNewInviteLink, inviteExpiry } from "../lib/invitations";
+import { copyNewInviteLink, emailProblemText, inviteExpiry } from "../lib/invitations";
 import { formatPhone } from "../../../shared/src/vendor/shared/phone";
 import type { TeamMember, Invitation, Role, Department, Position } from "../types";
 import { MemberOrgPerformance } from "./team/MemberOrgPerformance";
@@ -762,13 +762,13 @@ function MembersTab({
         expires_at: string;
         email: string;
         email_sent?: boolean;
-        email_status?: string;
+        email_problem?: string | null;
       }>(`/api/users/${u.id}/reset-password`);
       if (res.email_sent) {
         toast.success(`Reset link emailed to ${u.email} — expires in 1 hour`);
       } else {
         toast.error(
-          `Email not sent (${res.email_status || "check Settings, Email"}) — nothing was changed on the account`
+          `${emailProblemText(res)} Nothing was changed on the account.`
         );
       }
     } catch (e: any) {
@@ -803,13 +803,13 @@ function MembersTab({
         ok: boolean;
         invite_url: string;
         email_sent?: boolean;
-        email_status?: string;
+        email_problem?: string | null;
       }>(`/api/users/${u.id}/resend-invite`);
       if (res.email_sent) {
         toast.success(`Invitation emailed to ${u.email}`);
       } else {
         toast.error(
-          `Email not sent (${res.email_status || "check Settings, Email"}) — use Copy Link on the pending invite instead`
+          `${emailProblemText(res)} Use Copy Link on the pending invite and send it to them yourself.`
         );
       }
     } catch (e: any) {
@@ -902,13 +902,13 @@ function MembersTab({
       const res = await api.post<{
         ok: boolean;
         email_sent: boolean;
-        email_status?: string;
+        email_problem?: string | null;
       }>(`/api/users/invitations/${inv.id}/resend`);
       if (res.email_sent) {
         toast.success(`Invitation emailed to ${inv.email}`);
       } else {
         toast.error(
-          `Email not sent (${res.email_status || "check Settings, Email"}) — use Copy Link instead`
+          `${emailProblemText(res)} Use Copy Link and send it to them yourself.`
         );
       }
       invites.reload();

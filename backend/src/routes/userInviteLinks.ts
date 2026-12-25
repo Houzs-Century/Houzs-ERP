@@ -8,7 +8,7 @@ import { invitations, roles } from "../db/schema";
 import { requirePermission } from "../middleware/auth";
 import { generateToken, isoIn } from "../services/auth";
 import { audit } from "../services/audit";
-import { erpProductName, inviteEmailHtml, publicUrl, sendEmail } from "../services/email";
+import { emailProblem, erpProductName, inviteEmailHtml, publicUrl, sendEmail } from "../services/email";
 import { getBrandingForCompany, resolveCompanyCode } from "../services/branding";
 import { storedTokenKey } from "../services/storedToken";
 
@@ -34,7 +34,7 @@ export async function reissueInvitation(
   c: Context<{ Bindings: Env }>,
   person: { id: number; email: string; role_id: number; department_id: number | null; position_id: number | null; manager_id: number | null },
   previousEmail: string | null,
-): Promise<{ email: string; email_sent: boolean; email_status: string; invite_url: string }> {
+): Promise<{ email: string; email_sent: boolean; email_status: string; email_problem: string | null; invite_url: string }> {
   const db = getDb(c.env);
   await endInvitations(db, previousEmail === null ? [person.email] : [person.email, previousEmail]);
   const role = (await db.select({ name: roles.name }).from(roles).where(eq(roles.id, person.role_id)).limit(1)).at(0);
@@ -77,7 +77,7 @@ export async function reissueInvitation(
     summary: `Sent a new invitation to ${person.email}`,
     meta: { email: person.email, email_status: sent.status },
   });
-  return { email: person.email, email_sent: sent.status === "sent", email_status: sent.status, invite_url };
+  return { email: person.email, email_sent: sent.status === "sent", email_status: sent.status, email_problem: emailProblem(sent), invite_url };
 }
 
 /** Stop every waiting invitation link for these addresses. */

@@ -12,6 +12,7 @@ import {
   requirePasswordChangeDoneText,
 } from "../lib/requirePasswordChange";
 import { resetTwoStep, resetTwoStepConfirmText, resetTwoStepDoneText } from "../lib/resetTwoStep";
+import { emailProblemText } from "../lib/invitations";
 
 
 const str = (v: unknown): string => {
@@ -54,15 +55,15 @@ export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: 
         ok: boolean;
         invite_url?: string;
         email_sent?: boolean;
-        email_status?: string;
+        email_problem?: string | null;
       }>(`/api/users/${id}/resend-invite`);
       const copied = await copyLink(res.invite_url ?? "");
       if (res.email_sent) {
         await notify({ title: "Invitation sent", body: copied ? `Emailed to ${email} — the invite link is also copied.` : `Emailed to ${email}.` });
       } else if (copied) {
-        await notify({ title: "Invite link copied", body: `Email not sent (${res.email_status || "check Settings, Email"}) — paste the copied link to the member.` });
+        await notify({ title: "Invite link copied", body: `${emailProblemText(res)} The link is copied: paste it to them yourself.` });
       } else {
-        await notify({ title: "Couldn't send", body: `Email not sent (${res.email_status || "check Settings, Email"}).` });
+        await notify({ title: "Email not sent", body: `${emailProblemText(res)} In the member list, open Pending Invitations and use Copy Link.` });
       }
       onDone();
     } catch (e) {
@@ -79,15 +80,15 @@ export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: 
       const res = await api.post<{
         ok: boolean;
         email_sent?: boolean;
-        email_status?: string;
+        email_problem?: string | null;
       }>(`/api/users/${id}/reset-password`);
       if (res.email_sent) {
         await notify({ title: "Reset link sent", body: `Emailed to ${email} — expires in 1 hour.` });
       } else {
-        await notify({ title: "Couldn't send", body: `Email not sent (${res.email_status || "check Settings, Email"}). Nothing was changed on the account.` });
+        await notify({ title: "Email not sent", body: `${emailProblemText(res)} Nothing was changed on the account. You can set a new password for them instead.` });
       }
     } catch (e) {
-      await notify({ title: "Couldn't send", body: e instanceof Error ? e.message : "Please try again." });
+      await notify({ title: "Email not sent", body: e instanceof Error ? e.message : "Please try again." });
     } finally {
       setBusy(null);
     }

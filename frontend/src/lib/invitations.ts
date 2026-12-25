@@ -43,6 +43,9 @@ export async function copyNewInviteLink(inv: Pick<Invitation, "id" | "email">): 
   }
 }
 
+/** Why an email did not go, in the server's words. */
+export const emailProblemText = (answer: { email_problem?: string | null }): string => answer.email_problem || "The email did not go.";
+
 /** What the server answered about the invitation email it sent while saving a member. */
 export type SentInvitation = { email: string; email_sent: boolean };
 

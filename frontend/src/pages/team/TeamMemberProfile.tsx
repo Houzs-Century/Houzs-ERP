@@ -7,7 +7,7 @@ import {
   requirePasswordChangeConfirmText,
   requirePasswordChangeDoneText,
 } from "../../lib/requirePasswordChange";
-import { invitationSentText, type SentInvitation } from "../../lib/invitations";
+import { emailProblemText, invitationSentText, type SentInvitation } from "../../lib/invitations";
 import { InvitationCard } from "./InvitationCard";
 import { WrappingNameInput } from "./WrappingNameInput";
 import { PhoneInput } from "../../vendor/scm/components/PhoneInput";
@@ -238,14 +238,14 @@ export function TeamMemberProfile({
       return;
     setPwBusy("link");
     try {
-      const res = await api.post<{ email_sent?: boolean; email_status?: string }>(
+      const res = await api.post<{ email_sent?: boolean; email_problem?: string | null }>(
         `/api/users/${member.id}/reset-password`,
       );
       if (res.email_sent) {
         toast.success(`Reset link emailed to ${member.email} — expires in 1 hour`);
       } else {
         toast.error(
-          `Email not sent (${res.email_status || "check Settings, Email"}). Nothing was changed.`,
+          `${emailProblemText(res)} Nothing was changed. You can set a new password for them above.`,
         );
       }
     } catch (e) {

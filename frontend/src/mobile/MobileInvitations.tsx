@@ -13,7 +13,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { relativeTime } from "../lib/utils";
-import { copyNewInviteLink, inviteExpiry } from "../lib/invitations";
+import { copyNewInviteLink, emailProblemText, inviteExpiry } from "../lib/invitations";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import type { Invitation } from "../types";
@@ -70,7 +70,7 @@ export function MobileInvitations() {
   async function doResend(inv: Invitation) {
     setBusyId(inv.id);
     try {
-      const res = await api.post<{ ok: boolean; email_sent: boolean; email_status?: string }>(
+      const res = await api.post<{ ok: boolean; email_sent: boolean; email_problem?: string | null }>(
         `/api/users/invitations/${inv.id}/resend`,
       );
       if (res.email_sent) {
@@ -78,7 +78,7 @@ export function MobileInvitations() {
       } else {
         await notify({
           title: "Email not sent",
-          body: `${res.email_status || "Check Settings, Email"} — use Copy Link instead`,
+          body: `${emailProblemText(res)} Use Copy Link and send it to them yourself.`,
           tone: "error",
         });
       }
@@ -224,7 +224,6 @@ export function MobileInvitations() {
               style={{
                 borderTop: "1px solid var(--line2)",
                 padding: "10px 0",
-                opacity: inviteExpiry(inv) === "expired" ? 0.65 : 1,
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
@@ -255,7 +254,7 @@ export function MobileInvitations() {
                 }}
               >
                 {inv.role_name && <span className="badge b-brand">{inv.role_name}</span>}
-                <span>expires {relativeTime(inv.expires_at)}</span>
+                <span>{inviteExpiry(inv) === "expired" ? "expired" : "expires"} {relativeTime(inv.expires_at)}</span>
                 {inv.email_status === "sent" ? (
                   <span>· emailed{inv.emailed_at ? ` ${relativeTime(inv.emailed_at)}` : ""}</span>
                 ) : inv.email_status ? (

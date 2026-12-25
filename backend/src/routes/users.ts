@@ -23,6 +23,7 @@ import { normalizePhone } from "../scm/shared/phone";
 import { avatarCacheControl } from "../lib/avatar-cache";
 import type { Context } from "hono";
 import {
+  emailProblem,
   sendEmail,
   publicUrl,
   inviteEmailHtml,
@@ -620,9 +621,16 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     .limit(1);
   if (role.length === 0) return c.json({ error: "Role not found" }, 404);
 
-  let departmentId = body.department_id ?? null;
-  const positionId = body.position_id ?? null;
-  const managerId = body.manager_id ?? null;
+  const existing = await db
+    .select({ id: users.id, status: users.status, department_id: users.department_id, position_id: users.position_id, manager_id: users.manager_id })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
+  const current = existing.at(0) ?? null;
+
+  let departmentId = body.department_id === undefined ? current?.department_id ?? null : body.department_id;
+  let positionId = body.position_id === undefined ? current?.position_id ?? null : body.position_id;
+  const managerId = body.manager_id === undefined ? current?.manager_id ?? null : body.manager_id;
   let positionSlug: string | null = null;
   if (positionId) {
     const pos = await db
@@ -635,14 +643,19 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
       .where(eq(positions.id, positionId))
       .limit(1);
     if (pos.length === 0) return c.json({ error: "Position not found" }, 404);
-    if (departmentId && pos[0].department_id && pos[0].department_id !== departmentId) {
+    const fits = !departmentId || !pos[0].department_id || pos[0].department_id === departmentId;
+    if (!fits && body.position_id !== undefined) {
       return c.json(
         { error: "Position does not belong to the selected department" },
         400,
       );
     }
-    if (!departmentId && pos[0].department_id) departmentId = pos[0].department_id;
-    positionSlug = pos[0].slug ?? null;
+    if (fits) {
+      if (!departmentId && pos[0].department_id) departmentId = pos[0].department_id;
+      positionSlug = pos[0].slug ?? null;
+    } else {
+      positionId = null;
+    }
   }
 
   const posPin = body.pos_pin?.trim() || null;
@@ -673,12 +686,6 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
   if (held !== undefined && !inviteCompanyIds.some((n) => held.includes(Number(n)))) {
     return c.json({ error: "Choose a company you work in for this member." }, 400);
   }
-
-  const existing = await db
-    .select({ id: users.id, status: users.status, department_id: users.department_id })
-    .from(users)
-    .where(eq(users.email, email))
-    .limit(1);
 
   if (existing.length > 0 && existing[0].status === "active") {
     return c.json({ error: "A user with that email already exists" }, 409);
@@ -861,6 +868,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     invite_url,
     email_sent: sendResult.status === "sent",
     email_status: sendResult.status,
+    email_problem: emailProblem(sendResult),
     email_alias: emailAlias,
     ...(posPin ? { pos_pin_set: posPinSet } : {}),
   });
@@ -917,6 +925,7 @@ app.post(
       invite_url,
       email_sent: sendResult.status === "sent",
       email_status: sendResult.status,
+      email_problem: emailProblem(sendResult),
     });
   }
 );
@@ -957,7 +966,7 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
     const allowed = await invitedWithinActorCompanies(c, member.email);
     if (!allowed.ok) return c.json(allowed.body, 403);
     const issued = await reissueInvitation(c, { id, ...member, role_id: member.role_id }, null);
-    return c.json({ ok: true, invite_url: issued.invite_url, email_sent: issued.email_sent, email_status: issued.email_status });
+    return c.json({ ok: true, invite_url: issued.invite_url, email_sent: issued.email_sent, email_status: issued.email_status, email_problem: issued.email_problem });
   }
   const inv = rows[0];
   const gate = await invitedWithinActorCompanies(c, inv.email);
@@ -985,6 +994,7 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
     invite_url,
     email_sent: sendResult.status === "sent",
     email_status: sendResult.status,
+    email_problem: emailProblem(sendResult),
   });
 });
 
@@ -1737,6 +1747,7 @@ app.post("/:id/reset-password", requirePermission("users.manage"), async (c) => 
     email: target.email,
     email_sent: sendResult.status === "sent",
     email_status: sendResult.status,
+    email_problem: emailProblem(sendResult),
   });
 });
 
