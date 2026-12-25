@@ -1068,7 +1068,7 @@ export function actionTitle(method: string, routePath: string, record: string, s
   const title = ACTION_TITLES[`${method} ${routePath}`];
   if (!title) return actionPhrase(method, routePath, record);
   const line = lineFor(title, { sent, before, params });
-  const act = params.act ?? params.action;
+  const act = "act" in params ? params.act : params.action;
   const named = act && record === `(${act})` ? "" : record;
   return withRecord(line, named);
 }
