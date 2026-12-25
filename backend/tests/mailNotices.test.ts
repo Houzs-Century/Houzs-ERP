@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { mailNotices } from "../src/lib/mail-notices";
+import { inboundStoppedSince } from "../src/lib/mail-sync-state";
 import { drainEmailOutbox, mailHeldByLimit } from "../src/services/email";
 import type { Env } from "../src/types";
 
@@ -60,5 +61,32 @@ describe("mail held back by the email limit", () => {
     const log = await env.DB.prepare(`SELECT COUNT(*) AS n FROM email_log`).first<{ n: number }>();
     expect(Number(log?.n)).toBe(1);
     expect(await mailHeldByLimit(liveEnv, HOUR, Date.now())).toBe(true);
+  });
+});
+
+describe("mail that stopped coming in", () => {
+  const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+  const account = (name: string, attempted: number, succeeded: number | null, alerted: number | null) => ({
+    account: name,
+    last_attempt_at: ago(attempted),
+    last_success_at: succeeded === null ? null : ago(succeeded),
+    last_error: null,
+    alerted_at: alerted === null ? null : ago(alerted),
+  });
+
+  test("says nothing within 30 minutes of a good pull", () => {
+    expect(inboundStoppedSince([], NOW)).toBeNull();
+    expect(inboundStoppedSince([account("a", 1, 29, null)], NOW)).toBeNull();
+    expect(inboundStoppedSince([account("a", 1, null, null)], NOW)).toBeNull();
+  });
+
+  test("gives the oldest stop, and says IT was told only for this stop", () => {
+    expect(inboundStoppedSince([account("a", 1, 2, null), account("b", 1, 90, 70), account("c", 1, 45, null)], NOW)).toEqual({ since: ago(90), told: true });
+    expect(inboundStoppedSince([account("a", 1, 45, 300)], NOW)).toEqual({ since: ago(45), told: false });
+  });
+
+  test("a job that stopped running counts; an account it no longer pulls does not", () => {
+    expect(inboundStoppedSince([account("a", 50, 50, null)], NOW)).toEqual({ since: ago(50), told: false });
+    expect(inboundStoppedSince([account("a", 1, 1, null), account("old", 5000, 5000, 4000)], NOW)).toBeNull();
   });
 });

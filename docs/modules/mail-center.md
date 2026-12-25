@@ -34,6 +34,7 @@ Reply-all precedence: an explicit `to` from the caller always wins; otherwise To
 
 - `GET /visibility` carries `notices`; `MailNoticeBar` shows them on desktop and phone to everyone who can open Mail Center.
 - Held by the limit: shown while a mail was refused for the email limit in the last 24 h with none sent since, with the number of the active company's queued mails refused for it (`lib/mail-notices.ts`). The drain writes such a refusal to `email_log` at most every 30 min.
+- Incoming stopped: an account the sync job still pulls (`mail_sync_state`, attempted within an hour of the newest attempt) has had no finished pull for 30 min. "IT has been told" only when the stale-sync bell notice (20 min, to Mail Center admins) has gone out for this stop.
 
 ## Permissions
 
