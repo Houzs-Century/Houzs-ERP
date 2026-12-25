@@ -17,6 +17,7 @@ const combo: SofaComboRow = {
   accessories: [{ modelId: 'cushion', qty: 2 }], tier: 'PRICE_1', customerId: null,
   pricesByHeight: { '24': 112_575 }, effectiveFrom: '2026-01-01',
 };
+const SOFA_SELLING = { prices: { base: { '2NA': 75_000 }, tiers: {} }, tier: 'PRICE_1' as const };
 const piece = (id: string) => ({ id, cellId: 'a', modelId: 'cushion' });
 function order() {
   return [
@@ -41,7 +42,7 @@ describe('authoritative accessory bundle order', () => {
       itemCode: String(it.itemCode), itemGroup: String(it.itemGroup), qty: Number(it.qty),
       unitPriceSen: Number(it.unitPriceSen), variants: it.variants as MfgItemForRecompute['variants'],
       sofaAccessories: validation.context.parents.get(idx),
-    }, products[idx]!, null, null, [combo], idx === 0 ? { '2NA': 75_000 } : null));
+    }, products[idx]!, null, null, [combo], idx === 0 ? SOFA_SELLING : null));
     const childCost = priced[1]!.unit_cost_sen;
     expect(childCost).toBeGreaterThan(0);
     expect(applySofaAccessoryInclusions(items, priced, validation.context)).toBeNull();
@@ -81,7 +82,7 @@ describe('authoritative accessory bundle order', () => {
     const priced = items.map((it, idx) => recomputeFromSnapshot({
       itemCode: String(it.itemCode), itemGroup: String(it.itemGroup), qty: Number(it.qty), unitPriceSen: Number(it.unitPriceSen),
       variants: it.variants as MfgItemForRecompute['variants'], sofaAccessories: validation.context.parents.get(idx),
-    }, products[idx]!, null, null, [combo], idx === 0 ? { '2NA': 75_000 } : null));
+    }, products[idx]!, null, null, [combo], idx === 0 ? SOFA_SELLING : null));
     expect(applySofaAccessoryInclusions(items, priced, validation.context)).toMatch(/separate order lines/);
   });
 
@@ -93,7 +94,7 @@ describe('authoritative accessory bundle order', () => {
     const priced = items.map((it, idx) => recomputeFromSnapshot({
       itemCode: String(it.itemCode), itemGroup: String(it.itemGroup), qty: Number(it.qty), unitPriceSen: Number(it.unitPriceSen),
       variants: it.variants as MfgItemForRecompute['variants'], sofaAccessories: validation.context.parents.get(idx),
-    }, products[idx]!, null, null, [combo], idx === 0 ? { '2NA': 75_000 } : null));
+    }, products[idx]!, null, null, [combo], idx === 0 ? SOFA_SELLING : null));
     expect(applySofaAccessoryInclusions(items, priced, validation.context)).toMatch(/separate charge/);
     expect(priced[1]!.unit_price_sen).toBeGreaterThan(0);
   });
@@ -110,7 +111,7 @@ describe('authoritative accessory bundle order', () => {
     const priced = items.map((it, idx) => recomputeFromSnapshot({
       itemCode: String(it.itemCode), itemGroup: String(it.itemGroup), qty: Number(it.qty), unitPriceSen: Number(it.unitPriceSen),
       variants: it.variants as MfgItemForRecompute['variants'], sofaAccessories: validation.context.parents.get(idx),
-    }, products[idx]!, null, null, [], idx === 0 ? { '2NA': 75_000 } : null));
+    }, products[idx]!, null, null, [], idx === 0 ? SOFA_SELLING : null));
     expect(applySofaAccessoryInclusions(items, priced, validation.context)).toMatch(/no longer includes/);
   });
 });

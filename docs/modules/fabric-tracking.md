@@ -14,6 +14,7 @@ The fabric COST ledger and per-context price tiers. Backs the Fabric Converter t
 | POST | `/fabric-tracking/bulk-upsert` | CSV import, per-column merge, per-row rejection |
 | DELETE | `/fabric-tracking/:id` | scoped delete |
 | PATCH | `/fabric-tracking/:id/{active,series,supplier-code,description,tier}` | inline edits |
+| PATCH | `/fabric-tracking/pos-sofa-tier` | the Price 1-4 a list of fabrics sells a 2990 sofa at; needs `scm_config_write` |
 
 ## Permissions
 
@@ -25,7 +26,8 @@ The fabric COST ledger and per-context price tiers. Backs the Fabric Converter t
 - The SCM client is service-role and bypasses RLS — the `company_id` predicate in the route is the ONLY tenant boundary (reads via `scopeToCompany`, writes via `requireActiveCompanyId` + `scopeToCompanyId`).
 - `scm.fabric_trackings` is keyed PER-COMPANY (composite PK `(company_id, id)`) — two companies may legitimately hold the same fabric code as two separate rows. Never reintroduce an `onConflict: 'id'` upsert or a cross-company-refusal guard here; both were workarounds for an old global key and are now wrong.
 - `scm.fabric_library`/`scm.fabric_colours` are STILL GLOBAL text keys (not yet per-company), because external foreign keys reference `fabric_library.id` from outside this repo's DDL — `syncFabricToSellingLibrary` must keep reporting a collision ("already belongs to another organisation") rather than re-homing a series/colour to a new company.
-- Sofa tier is `PRICE_1`..`PRICE_4` (3 = Half Leather, 4 = Full Leather); bedframe tier stops at `PRICE_3` and the UI offers only 1 / 2. `fabric_library` (POS selling tier) stays at PRICE_3: the 2990 POS has no PRICE_4 add-on.
+- Sofa tier is `PRICE_1`..`PRICE_4` (3 = Half Leather, 4 = Full Leather); bedframe tier stops at `PRICE_3` and the UI offers only 1 / 2.
+- A fabric carries three tiers. `sofa_price_tier` is the COST tier (supplier prices, POs, margin). `pos_sofa_price_tier` is the tier the 2990 POS SELLS a sofa in it at, set only on the POS (null = follow `sofa_price_tier`); read it through `lib/sofa-fabric-tiers.ts`, which also gives a series its dearest live colour's tier for a line whose colour is open. Neither side may move the other's price. `fabric_library.sofa_tier` is only the level of the fabric ADD-ON, an amount on top of the sofa's own price (levels stop at PRICE_3).
 - Upgrade prices (`fabric_tier_addon_config`, a series' tier, a model's or compartment's own price, a special add-on's selling side) have a start date. An order is priced from the live tables when it is keyed; the commission reads it at the prices in force on its SO date (`lib/upgrade-prices.ts` over `scm.upgrade_price_changes`, also `lib/kpi-units.ts`). A trigger records every change as of today, whoever writes it; `POST /upgrade-prices` takes a later day, which the 5-minute cron puts on the live table (`fn_apply_due_upgrade_prices`). No change can start before today.
 - A `description` PATCH must also update the mirrored `fabric_colours.label` — the colour name a salesperson actually sees comes from the selling-library mirror, not from the tracking row.
 
