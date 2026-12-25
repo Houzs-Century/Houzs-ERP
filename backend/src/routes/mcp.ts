@@ -1401,7 +1401,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   let known = MCP_TOOLS.find((t) => t.name === name);
   const read: ArgsRead = known ? readToolArgs(known, rawArgs) : { ok: true, args: {} };
   const args: Record<string, unknown> = read.ok ? read.args : {};
-  const company = companyArg(args);
+  let company = companyArg(args);
   const tag = company ? `[${company}] ` : "";
   try {
     const overLimit = await rateLimitRefusal(c.env.DB, personSubject(id.user.id), t0, 1);
