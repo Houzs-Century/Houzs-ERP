@@ -1304,6 +1304,7 @@ export const hr_trip_rows = pgTable(
     kind: text("kind").notNull(),
     local_total_sen: bigint("local_total_sen", { mode: "number" }).notNull().default(0),
     allowance_override_sen: bigint("allowance_override_sen", { mode: "number" }),
+    overnight_override_sen: bigint("overnight_override_sen", { mode: "number" }),
     state: text("state").notNull().default(""),
     lorry_plate: text("lorry_plate").notNull().default(""),
     driver_1_name: text("driver_1_name").notNull().default(""),
@@ -1364,6 +1365,24 @@ export const hr_trip_missed_days = pgTable(
     updated_by: integer("updated_by"),
   },
   (t) => [uniqueIndex("uq_hr_trip_missed_days").on(t.employee_id, t.trip_month)],
+);
+
+export const hr_trip_month_amounts = pgTable(
+  "hr_trip_month_amounts",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    company_id: bigint("company_id", { mode: "number" }).notNull(),
+    employee_id: bigint("employee_id", { mode: "number" }).notNull(),
+    trip_month: text("trip_month").notNull(),
+    commission_sen: bigint("commission_sen", { mode: "number" }),
+    job_allowance_sen: bigint("job_allowance_sen", { mode: "number" }),
+    outstation_sen: bigint("outstation_sen", { mode: "number" }),
+    overnight_sen: bigint("overnight_sen", { mode: "number" }),
+    note: text("note"),
+    updated_at: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    updated_by: integer("updated_by"),
+  },
+  (t) => [uniqueIndex("uq_hr_trip_month_amounts").on(t.company_id, t.employee_id, t.trip_month)],
 );
 
 export const hr_allowances = pgTable(

@@ -31,6 +31,7 @@ const tripRow = (over: Partial<TripRowOut> = {}): TripRowOut => ({
   jobType: "DELIVERY_ORDER",
   eventType: null,
   localTotalSen: 557_900,
+  overnightOverrideSen: null,
   state: "Johor",
   postcode: "81100",
   lorryPlate: "VRH9058",
@@ -65,6 +66,7 @@ const person = (over: Partial<TripPersonPay> = {}): TripPersonPay => ({
   overnightSen: 0,
   totalSen: 240_198,
   missed: null,
+  handSet: null,
   ...over,
 });
 

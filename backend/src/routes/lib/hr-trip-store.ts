@@ -12,10 +12,12 @@ import { doRunDate, isOwnLorryDoRun } from "../../scm/lib/own-lorry-do-run";
 import { regionOfDo } from "../../scm/lib/logistics-cost";
 import { normalizePlate } from "../../scm/lib/plate-normalize";
 import { getDb } from "../../db/client";
-import { hr_attendance, hr_employees, hr_payslips, hr_public_holidays, hr_trip_missed_days, hr_trip_rate_versions, hr_trip_rows, hr_working_hours } from "../../db/schema";
+import { hr_attendance, hr_employees, hr_payslips, hr_public_holidays, hr_trip_missed_days, hr_trip_month_amounts, hr_trip_rate_versions, hr_trip_rows, hr_working_hours } from "../../db/schema";
 import {
   TRIP_EVENT_TYPES,
   TRIP_JOB_TYPES,
+  applyTripAmounts,
+  blankTripPay,
   computeTripMonth,
   eventTypeOf,
   isFairJob,
@@ -26,6 +28,7 @@ import {
   normName,
   resolveTripRatesAsOf,
   tripMonthBounds,
+  type TripAmounts,
   type TripEventType,
   type TripJobType,
   type TripKind,
@@ -86,6 +89,7 @@ export function tripRowOf(r: RowRecord): TripRow {
     eventType: TRIP_EVENT_TYPES.includes(r.event_type as TripEventType) ? (r.event_type as TripEventType) : null,
     localTotalSen: Number(r.local_total_sen),
     allowanceOverrideSen: r.allowance_override_sen == null ? null : Number(r.allowance_override_sen),
+    overnightOverrideSen: r.overnight_override_sen == null ? null : Number(r.overnight_override_sen),
     state: r.state,
     postcode: r.postcode,
     lorryPlate: r.lorry_plate,
@@ -98,6 +102,9 @@ export function tripRowOf(r: RowRecord): TripRow {
 
 export type MissedInfo = { days: number; dates: string[]; override: number | null; note: string | null; noAttendance: boolean };
 
+/** What HR set for a person's month, and what the rows, rates and punches work out without it. */
+export type HandSet = { set: TripAmounts; computed: { [K in keyof TripAmounts]: number }; note: string | null };
+
 export type TripMonth = {
   month: string;
   first: string;
@@ -108,12 +115,13 @@ export type TripMonth = {
   rates: TripRates;
   pay: Map<number, TripPay>;
   missed: Map<number, MissedInfo>;
+  handSet: Map<number, HandSet>;
   unmatched: { name: string; rows: number }[];
 };
 
 export async function loadTripMonth(db: Db, companyId: number, month: string, today: string): Promise<TripMonth> {
   const { first, last } = tripMonthBounds(month);
-  const [rows, people, holidays, worked, leave, overrides, ratesOn, punches] = await Promise.all([
+  const [rows, people, holidays, worked, leave, overrides, amounts, ratesOn, punches] = await Promise.all([
     db
       .select()
       .from(hr_trip_rows)
@@ -154,6 +162,10 @@ export async function loadTripMonth(db: Db, companyId: number, month: string, to
       .select()
       .from(hr_trip_missed_days)
       .where(and(eq(hr_trip_missed_days.company_id, companyId), eq(hr_trip_missed_days.trip_month, month))),
+    db
+      .select()
+      .from(hr_trip_month_amounts)
+      .where(and(eq(hr_trip_month_amounts.company_id, companyId), eq(hr_trip_month_amounts.trip_month, month))),
     tripRatesResolver(db, companyId),
     db
       .select({ employee_id: hr_attendance.employee_id, workDate: hr_attendance.work_date, inAt: hr_attendance.clock_in_at, outAt: hr_attendance.clock_out_at })
@@ -214,6 +226,18 @@ export async function loadTripMonth(db: Db, companyId: number, month: string, to
   }
   const { pay, rows: rowPay } = computeTripMonth({ rows: tripRows, rates, employeeOf, missedDaysOf: (id) => missedOf(id).days, punches: punchesBy });
   for (const [id, p] of pay) if (p.drove) missedOf(id);
+  const handSet = new Map<number, HandSet>();
+  const senOrNull = (v: number | null) => (v == null ? null : Number(v));
+  for (const a of amounts) {
+    const was = pay.get(a.employee_id) ?? blankTripPay(a.employee_id);
+    const set: TripAmounts = { commissionSen: senOrNull(a.commission_sen), jobAllowanceSen: senOrNull(a.job_allowance_sen), outstationSen: senOrNull(a.outstation_sen), overnightSen: senOrNull(a.overnight_sen) };
+    handSet.set(a.employee_id, {
+      set,
+      computed: { commissionSen: was.commission.amountSen, jobAllowanceSen: was.jobAllowanceSen, outstationSen: was.outstationSen, overnightSen: was.overnightSen },
+      note: a.note,
+    });
+    pay.set(a.employee_id, applyTripAmounts(was, set));
+  }
   return {
     month,
     first,
@@ -224,6 +248,7 @@ export async function loadTripMonth(db: Db, companyId: number, month: string, to
     rates,
     pay,
     missed,
+    handSet,
     unmatched: [...unmatchedCount.entries()].map(([name, n]) => ({ name, rows: n })).sort((a, b) => a.name.localeCompare(b.name)),
   };
 }

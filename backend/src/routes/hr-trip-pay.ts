@@ -14,6 +14,8 @@
 //                                           removing a Planning row keeps it, paid nothing)
 // The same read runs every night at 00:05 MYT (lib/hr-trip-sync.ts).
 //   PUT    /trip-pay/missed {employeeId, month, missedDays|null, note}
+//   PUT    /trip-pay/amounts {employeeId, month, commissionSen, jobAllowanceSen, outstationSen,
+//                             overnightSen, note}   a person's month amounts set by HR; null = as worked out
 //   GET    /trip-rates   POST /trip-rates   DELETE /trip-rates/:id
 //   GET    /allowances?period   POST /allowances   PATCH|DELETE /allowances/:id
 //
@@ -25,7 +27,7 @@ import type { Context } from "hono";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb } from "../db/client";
-import { hr_allowances, hr_employees, hr_trip_missed_days, hr_trip_rate_versions, hr_trip_rows } from "../db/schema";
+import { hr_allowances, hr_employees, hr_trip_missed_days, hr_trip_month_amounts, hr_trip_rate_versions, hr_trip_rows } from "../db/schema";
 import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
@@ -42,6 +44,7 @@ import {
   tripMonthBounds,
   tripMonthOf,
   tripRatesProblem,
+  type TripAmounts,
   type TripEventType,
   type TripJobType,
   type TripKind,
@@ -94,6 +97,7 @@ const rowOut = (r: RowRecord) => ({
   eventType: r.event_type,
   localTotalSen: Number(r.local_total_sen),
   allowanceOverrideSen: r.allowance_override_sen == null ? null : Number(r.allowance_override_sen),
+  overnightOverrideSen: r.overnight_override_sen == null ? null : Number(r.overnight_override_sen),
   state: r.state,
   postcode: r.postcode,
   lorryPlate: r.lorry_plate,
@@ -119,7 +123,7 @@ hrTripPay.get("/trip-pay", async (c) => {
     .map((p) => {
       const e = who(p.employeeId);
       const m = t.missed.get(p.employeeId);
-      return { ...p, empNo: e?.empNo ?? "", name: e?.name ?? "", missed: p.drove ? (m ?? null) : null };
+      return { ...p, empNo: e?.empNo ?? "", name: e?.name ?? "", missed: p.drove ? (m ?? null) : null, handSet: t.handSet.get(p.employeeId) ?? null };
     })
     .sort((a, b) => Number(b.drove) - Number(a.drove) || a.name.localeCompare(b.name));
   const resolved = (p: { name: string; employeeId: number | null }) => (p.employeeId ?? (p.name ? byName(p.name) : null));
@@ -238,11 +242,17 @@ type RowInput = {
   eventType: TripEventType | null;
   localTotalSen: number;
   allowanceOverrideSen: number | null;
+  overnightOverrideSen: number | null | undefined;
   state: string;
   postcode: string;
   lorryPlate: string;
   names: { driver_1_name: string; driver_2_name: string; helper_1_name: string; helper_2_name: string };
 };
+
+function optionalSen(v: unknown): number | null | "bad" {
+  if (v == null || v === "") return null;
+  return typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : "bad";
+}
 
 function parseRow(b: Record<string, unknown>): RowInput | string {
   const tripDate = str(b.tripDate);
@@ -259,6 +269,8 @@ function parseRow(b: Record<string, unknown>): RowInput | string {
     if (!Number.isInteger(n) || n < 0) return "Allowance must be RM 0.00 or more, or left blank.";
     allowanceOverrideSen = n;
   }
+  const overnightOverrideSen = b.overnightOverrideSen === undefined ? undefined : optionalSen(b.overnightOverrideSen);
+  if (overnightOverrideSen === "bad") return "Overnight must be RM 0.00 or more, or left blank.";
   const names = { driver_1_name: str(b.driver1, 80), driver_2_name: str(b.driver2, 80), helper_1_name: str(b.helper1, 80), helper_2_name: str(b.helper2, 80) };
   if (!names.driver_1_name && !names.driver_2_name) return "Name the driver.";
   return {
@@ -270,6 +282,7 @@ function parseRow(b: Record<string, unknown>): RowInput | string {
     eventType,
     localTotalSen: sen,
     allowanceOverrideSen,
+    overnightOverrideSen,
     state: str(b.state, 60),
     postcode: str(b.postcode, 10),
     lorryPlate: str(b.lorryPlate, 30),
@@ -301,6 +314,7 @@ hrTripPay.post("/trip-pay/rows", async (c) => {
       event_type: r.eventType,
       local_total_sen: r.localTotalSen,
       allowance_override_sen: r.allowanceOverrideSen,
+      overnight_override_sen: r.overnightOverrideSen ?? null,
       state: r.state,
       postcode: r.postcode,
       lorry_plate: r.lorryPlate,
@@ -339,6 +353,7 @@ hrTripPay.patch("/trip-pay/rows/:id", async (c) => {
       event_type: r.eventType,
       local_total_sen: r.localTotalSen,
       allowance_override_sen: r.allowanceOverrideSen,
+      overnight_override_sen: r.overnightOverrideSen === undefined ? cur.overnight_override_sen : r.overnightOverrideSen,
       state: r.state,
       postcode: r.postcode,
       lorry_plate: r.lorryPlate,
@@ -401,6 +416,52 @@ hrTripPay.put("/trip-pay/missed", async (c) => {
       .onConflictDoUpdate({ target: [hr_trip_missed_days.employee_id, hr_trip_missed_days.trip_month], set });
   }
   await audit(c, { action: "hr.trip.missed", entityType: "hr_employee", entityId: employeeId, summary: `${emp.emp_no} missed days ${month}: ${clear ? "from punches" : days}` });
+  return c.json({ ok: true });
+});
+
+const AMOUNT_LABEL = { commissionSen: "Commission", jobAllowanceSen: "Job allowances", outstationSen: "Outstation", overnightSen: "Overnight" } as const;
+
+hrTripPay.put("/trip-pay/amounts", async (c) => {
+  if (!canManage(c)) return c.json(FORBIDDEN, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const b = await readBody(c);
+  const month = str(b.month);
+  const employeeId = Number(b.employeeId);
+  if (!PERIOD.test(month) || !Number.isInteger(employeeId) || employeeId <= 0) return c.json({ error: "validation_failed", message: "Pick a person and a month." }, 400);
+  const sent = { commissionSen: b.commissionSen, jobAllowanceSen: b.jobAllowanceSen, outstationSen: b.outstationSen, overnightSen: b.overnightSen };
+  const set: TripAmounts = { commissionSen: null, jobAllowanceSen: null, outstationSen: null, overnightSen: null };
+  for (const k of Object.keys(AMOUNT_LABEL) as (keyof TripAmounts)[]) {
+    const v = sent[k] === undefined ? "bad" : optionalSen(sent[k]);
+    if (v === "bad") return c.json({ error: "validation_failed", message: `${AMOUNT_LABEL[k]} must be RM 0.00 or more, or left blank.` }, 400);
+    set[k] = v;
+  }
+  const db = getDb(c.env);
+  const emp = (await db.select({ emp_no: hr_employees.emp_no }).from(hr_employees).where(and(eq(hr_employees.company_id, co.companyId), eq(hr_employees.id, employeeId))).limit(1)).at(0);
+  if (!emp) return c.json({ error: "not_found_in_company" }, 404);
+  if (await tripMonthLocked(db, co.companyId, month)) return c.json(LOCKED(month), 409);
+  const mine = and(eq(hr_trip_month_amounts.company_id, co.companyId), eq(hr_trip_month_amounts.employee_id, employeeId), eq(hr_trip_month_amounts.trip_month, month));
+  const before = (await db.select().from(hr_trip_month_amounts).where(mine).limit(1)).at(0) ?? null;
+  const note = str(b.note) || null;
+  const clear = Object.values(set).every((v) => v == null);
+  if (clear) {
+    await db.delete(hr_trip_month_amounts).where(mine);
+  } else {
+    const values = {
+      commission_sen: set.commissionSen,
+      job_allowance_sen: set.jobAllowanceSen,
+      outstation_sen: set.outstationSen,
+      overnight_sen: set.overnightSen,
+      note,
+      updated_at: new Date().toISOString(),
+      updated_by: c.get("user").id,
+    };
+    await db
+      .insert(hr_trip_month_amounts)
+      .values({ company_id: co.companyId, employee_id: employeeId, trip_month: month, ...values })
+      .onConflictDoUpdate({ target: [hr_trip_month_amounts.company_id, hr_trip_month_amounts.employee_id, hr_trip_month_amounts.trip_month], set: values });
+  }
+  await audit(c, { action: "hr.trip.amounts", entityType: "hr_employee", entityId: employeeId, summary: `${emp.emp_no} trip pay amounts ${month}: ${clear ? "as worked out" : "set by HR"}`, meta: { before, after: { ...set, note } } });
   return c.json({ ok: true });
 });
 
