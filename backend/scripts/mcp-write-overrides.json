@@ -279,7 +279,8 @@
     "terminal_ids"
    ],
    "refuseKeysWhy": "it decides who may sign in to the tills, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
-   "reason": "it changes what a fair sells and at what price"
+   "reason": "POS event setup: its cashier list decides who may sign in to the tills with a PIN; cashier PIN logins stay in the ERP",
+   "cardReason": "it changes what a fair sells and at what price"
   },
   "PUT /api/pos-admin/settings/:group": {
    "tier": "high",
@@ -300,8 +301,9 @@
    "cardNotes": [
     "The fleet is shared, so this counts for both companies."
    ],
-   "reason": "it puts a lorry back into planning for both companies",
-   "review": "lorry-back"
+   "reason": "delete is never offered through the AI connector (ending an off-road window deletes its maintenance row)",
+   "review": "lorry-back",
+   "cardReason": "it puts a lorry back into planning for both companies"
   },
   "PUT /api/position-capabilities/:positionId": {
    "reason": "a position's capabilities: who may do what (review 2026-12-15)",
@@ -326,11 +328,12 @@
     "scope": "unacked"
    },
    "requireBodyWhy": "reminding everyone would wipe the record of who has already confirmed, so that is done by the person in the ERP",
-   "reason": "it puts the notice in front of staff again",
+   "reason": "delete is never offered through the AI connector (remind wipes everyone's acknowledgements)",
    "review": "notice-reminder",
    "namedBy": [
     "title"
-   ]
+   ],
+   "cardReason": "it puts the notice in front of staff again"
   },
   "PUT /api/scm/lorry-capacity/lorries/:id/repair-days": {
    "reason": "replaces the lorry's repair window and deletes the previous one",
@@ -466,11 +469,12 @@
     "bank_note"
    ],
    "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
-   "reason": "it changes a cashier's record",
+   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
    "namedBy": [
     "code",
     "name"
-   ]
+   ],
+   "cardReason": "it changes a cashier's record"
   },
   "POST /api/pos-admin/cashiers": {
    "replacesRows": true,
@@ -610,7 +614,23 @@
   },
   "PUT /api/scm/accounting/forecast/performance": {
    "reason": "the handler hard-deletes on this body (a null cell takes the typed figure off): a delete under another name",
-   "open": true
+   "open": true,
+   "body": [
+    "cells",
+    "line",
+    "month"
+   ],
+   "types": {
+    "cells": "object",
+    "line": "string",
+    "month": "string"
+   },
+   "requireKeys": [
+    "cells",
+    "line",
+    "month"
+   ],
+   "warn": "Each department's cell is an amount in sen (amtSen 198000 is RM 1,980.00) or a percentage in hundredths of a percent (bp 4500 is 45%). An empty (null) cell takes the typed figure off."
   },
   "PUT /api/scm/accounting/reports/cash-flow-forecast/inputs": {
    "replacesRows": true,
@@ -2130,7 +2150,75 @@
   },
   "PATCH /api/meetings/rooms/:id": {
    "reason": "effectively a delete: it replaces the whole room, keys left out reset and every closed date is deleted, and no by-id reader can compare",
-   "open": true
+   "open": true,
+   "body": [
+    "active",
+    "address",
+    "advanceDays",
+    "bufferMin",
+    "closures",
+    "color",
+    "days",
+    "equipment",
+    "floor",
+    "location",
+    "maxHours",
+    "name",
+    "openFrom",
+    "openTo",
+    "seats"
+   ],
+   "requireKeys": [
+    "active",
+    "address",
+    "advanceDays",
+    "bufferMin",
+    "closures",
+    "color",
+    "days",
+    "equipment",
+    "floor",
+    "location",
+    "maxHours",
+    "name",
+    "openFrom",
+    "openTo",
+    "seats"
+   ],
+   "before": "/api/meetings/bootstrap",
+   "review": "in-list",
+   "inList": {
+    "key": "rooms",
+    "param": "id",
+    "show": [
+     "active",
+     "address",
+     "advanceDays",
+     "bufferMin",
+     "closures",
+     "color",
+     "days",
+     "equipment",
+     "floor",
+     "location",
+     "maxHours",
+     "name",
+     "openFrom",
+     "openTo",
+     "seats"
+    ],
+    "whole": true,
+    "from": {
+     "days": "open_days",
+     "openFrom": "open_from",
+     "openTo": "open_to",
+     "bufferMin": "buffer_min",
+     "maxHours": "max_hours",
+     "advanceDays": "advance_days"
+    }
+   },
+   "warn": "This replaces the whole room, its closed dates included.",
+   "toFrom": "date"
   },
   "POST /api/scm/po-amendments": {
    "body": [
@@ -2504,10 +2592,11 @@
    "cardNotes": [
     "Departments and Titles are shared, so this changes it for both companies."
    ],
-   "reason": "it changes the company's structure",
+   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
    "namedBy": [
     "name"
-   ]
+   ],
+   "cardReason": "it changes the company's structure"
   },
   "POST /api/departments": {
    "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)",
@@ -2537,10 +2626,11 @@
    "cardNotes": [
     "Departments and Titles are shared, so this changes it for both companies."
    ],
-   "reason": "it changes the company's structure",
+   "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)",
    "namedBy": [
     "name"
-   ]
+   ],
+   "cardReason": "it changes the company's structure"
   },
   "PUT /api/users/:id/full-access-granter": {
    "tier": "never",
@@ -2552,11 +2642,11 @@
   },
   "POST /api/scm/payment-requests/:id/official-doc": {
    "tier": "never",
-   "reason": "file upload: a binary body is a separate track (review 2026-12-15)"
+   "reason": "file upload: a file goes in through the ERP page, or through propose_attachment where that tool has a place for it"
   },
   "POST /api/scm/payment-vouchers/split-pdf": {
    "tier": "never",
-   "reason": "file upload: a binary body is a separate track (review 2026-12-15)"
+   "reason": "file upload: a file goes in through the ERP page, or through propose_attachment where that tool has a place for it"
   },
   "POST /api/assr/:id/items": {
    "newLists": [
@@ -4695,7 +4785,7 @@
   },
   "POST /api/scm/slips/:session/confirm": {
    "tier": "never",
-   "reason": "file upload: the last step of an R2 upload (binary files are a separate track), and a size mismatch deletes the stored file"
+   "reason": "file upload: the last step of a large upload, and a size that does not match deletes the stored file"
   },
   "POST /api/scm/mfg-sales-orders/:docNo/amendments/lane-preview": {
    "body": [
@@ -7203,7 +7293,9 @@
     "apply": "boolean",
     "from": "string",
     "to": "string"
-   }
+   },
+   "toFrom": "compartment code",
+   "warn": "Without apply true this only previews and changes nothing."
   },
   "POST /api/scm/mfg-products/batch-import": {
    "body": [
@@ -7462,7 +7554,8 @@
    "inputLists": [
     "from",
     "to"
-   ]
+   ],
+   "toFrom": "compartment codes"
   },
   "POST /api/scm/sofa-quick-picks": {
    "body": [
@@ -7702,10 +7795,11 @@
    "cardNotes": [
     "Only the mailbox's label changes. Who can read it does not."
    ],
-   "reason": "it changes a company mailbox",
+   "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)",
    "namedBy": [
     "address"
-   ]
+   ],
+   "cardReason": "it changes a company mailbox"
   },
   "POST /api/hr/employees/bulk-link": {
    "reason": "links staff logins to employee records: identity and access, never through the AI (review 2026-12-17)",
@@ -7940,15 +8034,15 @@
   },
   "POST /api/scm/hr/pos-2990/commission/*": {
    "tier": "never",
-   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+   "reason": "2990's commission scheme is kept in the 2990 POS, a separate system the AI's sign-in does not reach"
   },
   "PUT /api/scm/hr/pos-2990/commission/*": {
    "tier": "never",
-   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+   "reason": "2990's commission scheme is kept in the 2990 POS, a separate system the AI's sign-in does not reach"
   },
   "PATCH /api/scm/hr/pos-2990/commission/*": {
    "tier": "never",
-   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+   "reason": "2990's commission scheme is kept in the 2990 POS, a separate system the AI's sign-in does not reach"
   },
   "POST /api/pos-admin/events/:projectId/push": {
    "tier": "high",
@@ -9554,7 +9648,17 @@
    "refuseKeysWhy": "a logo is a file in storage: the AI never names an existing stored file, so the logo is changed in the ERP"
   },
   "POST /api/hr/trip-pay/pull": {
-   "open": true
+   "open": true,
+   "body": [
+    "month"
+   ],
+   "types": {
+    "month": "string"
+   },
+   "requireKeys": [
+    "month"
+   ],
+   "warn": "This first removes the rows pasted from the sheet for this month, then reads Delivery Planning and the project setup and dismantle dates again: rows are added, updated or flagged. A month whose payroll is locked is refused."
   },
   "POST /api/scm/accounting/cash-vouchers/unlink": {
    "open": true,
@@ -9684,6 +9788,7 @@
    "body": [
     "description",
     "module",
+    "occurred_at",
     "priority",
     "title",
     "type"
@@ -9693,7 +9798,8 @@
     "module": "string",
     "priority": "string",
     "title": "string",
-    "type": "string"
+    "type": "string",
+    "occurred_at": "string"
    },
    "mustHave": [
     "title"
@@ -9721,6 +9827,172 @@
    "cardNotes": [
     "This is sent to IT as your reply. Pictures and files are not included: add them on the IT Support page."
    ]
+  },
+  "DELETE /api/projects/checklist/attachments/:attId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a file on a project task",
+    "gone": "It leaves the task, and the task's history says who removed it. The AI cannot bring it back."
+   },
+   "before": "/api/record-reads/project-checklist-attachments-live/:attId"
+  },
+  "DELETE /api/scm/sofa-combos/:id": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a sofa combo price",
+    "show": [
+     "base_model",
+     "modules",
+     "tier",
+     "label",
+     "customer_id",
+     "supplier_id",
+     "prices_by_height",
+     "selling_prices_by_height",
+     "pwp_prices_by_height",
+     "effective_from",
+     "notes"
+    ]
+   },
+   "before": "/api/record-reads/sofa-combo-live/:id"
+  },
+  "DELETE /api/fleet-maintenance/work-orders/:woId/parts/:partId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a part on this lorry work order"
+   },
+   "before": "/api/record-reads/lorry-work-order-parts/:woId/:partId"
+  },
+  "DELETE /api/fleet-maintenance/compliance-attachments/:attId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a file on a lorry's road tax, insurance or inspection record"
+   },
+   "before": "/api/record-reads/lorry-compliance-attachments/:attId"
+  },
+  "DELETE /api/scm/accounting/daily-bank/skips/:pvId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "the tick that says this payment voucher is already inside the bank's starting balance",
+    "gone": "Only the tick goes: the cash book takes this voucher off again. The voucher and the books do not change.",
+    "show": [
+     "ticked_by",
+     "ticked_at"
+    ],
+    "about": {
+     "page": "/api/scm/payment-vouchers/:pvId",
+     "show": [
+      "pv_number",
+      "payee_name",
+      "voucher_date",
+      "total_sen"
+     ]
+    }
+   },
+   "before": "/api/record-reads/daily-bank-skips/:pvId",
+   "addGates": [
+    {
+     "kind": "requireHouzsPerm",
+     "args": [
+      "scm.payment_voucher.post"
+     ]
+    }
+   ]
+  },
+  "DELETE /api/project-forecast/:projectId/:line": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a typed forecast amount on this project",
+    "show": [
+     "line_key",
+     "amount_sen"
+    ],
+    "about": {
+     "page": "/api/projects/:projectId",
+     "show": [
+      "code",
+      "name"
+     ]
+    }
+   },
+   "before": "/api/record-reads/project-forecast/:projectId/:line"
+  },
+  "DELETE /api/scm/fabric-tier-addon/compartment-special/:compartmentId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a sofa compartment's own fabric tier add-on"
+   },
+   "before": "/api/record-reads/compartment-fabric-tier-overrides/:compartmentId"
+  },
+  "DELETE /api/attendance/leave/:id": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "page": "/api/attendance/leave",
+    "list": "mine",
+    "key": "id",
+    "what": "your own leave request, which nobody has answered yet",
+    "only": {
+     "status": [
+      "PENDING"
+     ]
+    },
+    "gone": "It is deleted with any certificate or receipt attached to it, and the AI cannot bring it back."
+   }
+  },
+  "DELETE /api/table-layouts/:tableKey": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "your own column layout on this screen",
+    "gone": "The screen goes back to the company's default layout for you."
+   },
+   "before": "/api/record-reads/table-layouts-own/:tableKey"
+  },
+  "DELETE /api/table-layouts/:tableKey/layouts/:id": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "page": "/api/table-layouts/:tableKey/layouts",
+    "list": "layouts",
+    "key": "id",
+    "what": "a layout you saved by name"
+   },
+   "addGates": [
+    {
+     "kind": "requirePermission",
+     "args": [
+      "*"
+     ]
+    }
+   ]
+  },
+  "POST /api/attendance/leave": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "body": [
+    "amountSen",
+    "endDate",
+    "leaveType",
+    "reason",
+    "startDate"
+   ],
+   "types": {
+    "amountSen": "integer|null",
+    "endDate": "string",
+    "leaveType": "string",
+    "reason": "string",
+    "startDate": "string"
+   },
+   "plainToo": true,
+   "warn": "A leave type that needs a certificate or a receipt is refused by the ERP from here: apply for it in the ERP, with the file."
   }
  }
 }

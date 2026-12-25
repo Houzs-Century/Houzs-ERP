@@ -1,3 +1,4 @@
+import DEAD_ENDS from "./mcp-dead-ends.json";
 import type { CurrentValue } from "./mcp-current-value";
 import CATALOG_JSON from "./mcp-write-catalog.json";
 
@@ -33,7 +34,7 @@ export type CatalogRoute = {
   plainKeys?: Record<string, string>;
   review?: RouteReviewKind;
   opensKeys?: string[];
-  inList?: { key: string; id?: string; param?: string; show: string[] };
+  inList?: { key: string; id?: string; param?: string; show: string[]; whole?: boolean; from?: Record<string, string> };
   newLists?: string[];
   requireAll?: Record<string, string[]>;
   types?: Record<string, string>;
@@ -43,6 +44,9 @@ export type CatalogRoute = {
   keepMapKeys?: Record<string, number>;
   opened?: boolean;
   removes?: RouteRemoval;
+  warn?: string;
+  headline?: { label: string; key: string };
+  plainToo?: boolean;
   typed?: RouteTypedSecret;
   cardNotes?: string[];
   mustHave?: string[];
@@ -53,7 +57,7 @@ export type CatalogRoute = {
 };
 
 /** Where the row an opened delete takes away is read, so the person sees it before it goes (owner 2026-12-22). `page` is the list page, `{parent}` filled from the tool's own parent argument; `list` the dot path to the rows inside it ("" = the page is the list); `key` the row field the last path parameter matches. With no `page` the record itself is what goes, read through the route's `before`. */
-export type RouteRemoval = { page?: string; list?: string; key?: string; what?: string; archived?: boolean };
+export type RouteRemoval = { page?: string; list?: string; key?: string; what?: string; archived?: boolean; gone?: string; show?: string[]; only?: Record<string, string[]>; about?: { page: string; show: string[] } };
 
 /** A password or PIN the person types on the approval card in the ERP; the AI never sends or sees the value (owner 2026-12-22). */
 export type RouteTypedSecret = { key: string; label: string; rule: string };
@@ -128,6 +132,9 @@ export const DELETE_WORDS: readonly string[] = ["delete", "deleted", "remove", "
 /** An HTTP DELETE, or a path whose words say delete or remove. Checked at run time as well, so an edited catalog row cannot turn a delete on. */
 /** Archiving part of a record (an attachment, an activity, a logistics line) is how the UI removes it. In step with ARCHIVE_AS_REMOVE in backend/scripts/lib/mcp-write-catalog.mjs. */
 export const ARCHIVE_AS_REMOVE = /\/(attachments|activity|activities|logistics|photos?|files?|notes?|comments?|lines?|items?)\/[^/]+\/archive$/;
+
+/** Why an opened route still cannot be used through the AI, or null: the list the coverage report counts as blocked. */
+export const deadEnd = (route: CatalogRoute): string | null => (Object.prototype.hasOwnProperty.call(DEAD_ENDS.routes, `${route.method} ${route.path}`) ? (DEAD_ENDS.routes as Record<string, string>)[`${route.method} ${route.path}`] : null);
 
 export function isDeleteAction(method: string, path: string): boolean {
   if (method.toUpperCase() === "DELETE") return true;

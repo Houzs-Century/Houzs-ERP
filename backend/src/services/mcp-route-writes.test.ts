@@ -310,7 +310,7 @@ describe("a removal only where the owner opened it, and only after the row is sh
     const deletes = WRITE_CATALOG.filter(saysDeleteIndependentOfIsDeleteAction);
     expect(deletes.length).toBeGreaterThan(150);
     const shut = deletes.filter((r) => !r.opened);
-    expect(shut.length).toBeGreaterThan(50);
+    expect(shut.length).toBeGreaterThan(30);
     const leaking = shut.filter((r) => r.tier !== "never" || r.reason !== DELETE_REASON || !routeClosed(r) || routeWritable(r.method, concrete(r.path)));
     expect(leaking.map((r) => `${r.method} ${r.path} (${r.tier}: ${r.reason})`)).toEqual([]);
     const opened = deletes.filter((r) => r.opened);

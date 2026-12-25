@@ -88,6 +88,7 @@ import { retryChange, type RetryOutcome } from "../services/mcp-retry";
 import { answerCacheKey, cachedAnswer, cacheTtlFor, chargeExtraReads, oauthThrottled, personSubject, RATE_LIMITED_NOTE, RATE_PER_MINUTE, rateLimitRefusal } from "../services/mcp-ratelimit";
 import { writeAudit } from "../services/audit";
 import { AI_CONNECTOR_VIA } from "../services/audit-session";
+import { listWriteActions, WRITE_LIST_DEFINITION, WRITE_LIST_TOOL } from "../services/mcp-write-list";
 import { actionSwitches, moduleSwitches, type ActionSwitches } from "../services/mcp-store";
 import { caseIdFrom, caseIdFromList, isActionKind, kindAllowed, kindOffText, pickThread, proposeMailReply, proposeNote, THREAD_ID_RE, WRITE_TOOLS, writeOutcome, type WriteKind, type WriteProposal } from "../services/mcp-write-actions";
 import { ROLE_PROMPTS, rolePromptText, visibleRolePrompts, visibleTools, withOutputSchemas, withStructured } from "../services/mcp-round4c";
@@ -331,7 +332,7 @@ Only when no quick answer fits: list_modules, then list_endpoints for a module, 
 Two companies share the ERP: HOUZS (default) and 2990 (the 2990's POS). Pass company "2990" to sales_summary, delivery_summary, search, fetch or erp_get for 2990 data, if this person may see it.
 Money in the ERP is integer sen (RM x 100) unless a field says RM. Dates are Malaysia time.
 If a call says "not available to your role" or "You don't have permission", tell the person they do not have permission for that data.
-ACTIONS: every change goes propose -> the person confirms -> confirm_action, and runs as the signed-in person with exactly their ERP permissions, logged under their name. Meetings, email, Mail Center replies and service-case notes: propose_meeting, propose_email, propose_mail_reply, propose_note. Any other ERP change: a named tool when one fits (propose_so_update, propose_production_date, propose_customer_price, propose_service_case_update, propose_delivery_planning, propose_reschedule for new delivery dates or message statuses on several orders at once, propose_do_confirm, propose_po_supplier_date), else propose_change {method, path, body} with the route's real path and only the fields it reads. TAKING SOMETHING AWAY (a delete, or a row off a list) is always high-risk: propose_change with method DELETE, or with removes_rows true where the route replaces a list, and the card lists the row that goes before anyone approves. Never a password or a PIN in the body: the person types it on the approval card in the ERP. APPROVALS: pending_approvals lists what waits for the person's decision (SO / PO cancel requests and amendments, announcements, HR penalties, sales change requests, backdated payments, mail address requests); approve / reject {kind, id, reason} prepare one decision the same way. Show the person the summary word for word (every field before -> after) and ask them to confirm. Only call confirm_action after they explicitly say yes in their own reply. A high-risk change (cancel, void, money, users and access, mass send) is not finished from the chat: confirm_action puts it on the person's approval list in the ERP, where they press Approve themselves. Nothing is ever deleted or removed through the connector. Sign-in, the connector's own settings, webhooks, public links and file uploads are never possible. If a tool says a change is switched off, tell them their admin has not turned it on.
+ACTIONS: every change goes propose -> the person confirms -> confirm_action, and runs as the signed-in person with exactly their ERP permissions, logged under their name. Meetings, email, Mail Center replies and service-case notes: propose_meeting, propose_email, propose_mail_reply, propose_note. Any other ERP change: a named tool when one fits (propose_so_update, propose_production_date, propose_customer_price, propose_service_case_update, propose_delivery_planning, propose_reschedule for new delivery dates or message statuses on several orders at once, propose_do_confirm, propose_po_supplier_date), else propose_change {method, path, body} with the route's real path and only the fields it reads (list_write_actions has every path, its fields, and why a closed one is closed). TAKING SOMETHING AWAY (a delete, or a row off a list) is always high-risk: propose_change with method DELETE, or with removes_rows true where the route replaces a list, and the card lists the row that goes before anyone approves. Never a password or a PIN in the body: the person types it on the approval card in the ERP. APPROVALS: pending_approvals lists what waits for the person's decision (SO / PO cancel requests and amendments, announcements, HR penalties, sales change requests, backdated payments, mail address requests); approve / reject {kind, id, reason} prepare one decision the same way. Show the person the summary word for word (every field before -> after) and ask them to confirm. Only call confirm_action after they explicitly say yes in their own reply. A high-risk change (cancel, void, money, users and access, mass send) is not finished from the chat: confirm_action puts it on the person's approval list in the ERP, where they press Approve themselves. A photo or PDF goes on a record only through propose_attachment or propose_line_photo. Sign-in, the connector's own settings, webhooks and public links are never possible. If a tool says a change is switched off, tell them their admin has not turned it on.
 WRONG NUMBER: when the person says a number they see in the ERP disagrees with a number you gave, call report_wrong_answer {question, mcp_value, staff_value, metric_id?, call_id?, note?} once. It files an IT ticket (no confirmation needed, nothing in the ERP changes); tell them the ticket number it returns. If it says IT must set the hub key, tell them exactly that.
 ${HOWTO_INSTRUCTIONS}
 ${SCREEN_INSTRUCTIONS}`;
@@ -381,6 +382,7 @@ const BUILT_IN_TOOLS = [
   },
   { name: "whoami", title: "Who am I connected as", description: "The ERP account this connection uses and its position.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: readOnly },
   { name: "list_modules", title: "List ERP modules", description: "The ERP modules (API path prefixes) with how many read endpoints each has. Use when no quick answer fits.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: readOnly },
+  WRITE_LIST_DEFINITION,
   {
     name: "list_endpoints",
     title: "List read endpoints",
@@ -538,7 +540,7 @@ const BUILT_IN_TOOLS = [
   {
     name: "confirm_action",
     title: "Do a confirmed action",
-    description: "Do the action prepared by a propose_* tool (book the meeting, send the email or the reply, add the note, save the ERP change). ONLY after the person has seen the summary and explicitly said yes. Each confirmationId works once, within 10 minutes. A high-risk change is not done here: it goes on the person's approval list in the ERP, and only their Approve click there runs it. Nothing is ever deleted or removed through the connector.",
+    description: "Do the action prepared by a propose_* tool (book the meeting, send the email or the reply, add the note, save the ERP change). ONLY after the person has seen the summary and explicitly said yes. Each confirmationId works once, within 10 minutes. A high-risk change is not done here: it goes on the person's approval list in the ERP, and only their Approve click there runs it. Something is taken away only when the card the person saw says so.",
     inputSchema: { type: "object", properties: { confirmationId: { type: "string" } }, required: ["confirmationId"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
@@ -1522,6 +1524,11 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
           },
         }),
       );
+    } else if (name === WRITE_LIST_TOOL) {
+      const out = listWriteActions({ user: id.user, actions: await actionSwitches(c.env.DB), modules: await moduleSwitches(c.env.DB, WRITE_MODULES) }, args);
+      target = out.target;
+      result = text(out.text, out.isError);
+      if (out.isError) status = 400;
     } else if (name === "list_modules") {
       result = text(JSON.stringify({ readOnly: true, modules: moduleCatalog(mcpAppRoutes()), tip: "Call list_endpoints with a prefix, then erp_get. A module you may not open answers 'not available to your role'." }));
     } else if (name === "list_endpoints") {

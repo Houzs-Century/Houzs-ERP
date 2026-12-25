@@ -45,14 +45,14 @@ const NEVER_SEGMENTS = {
   sync: "machine-to-machine sync",
   connect: "machine-to-machine service route",
   "chat-callback": "webhook from the chat provider",
-  "client-errors": "browser error beacon, not a business write",
+  "client-errors": "the browser reporting its own errors, not something a person does",
   presence: "online-presence heartbeat, not a business write",
   push: "this browser's push subscription (a device token)",
   "pos-device": "POS device pairing token",
   "delivery-sheet": "driver token route, not a staff login",
   "assr-form-intake": "public service-case form for customers",
-  branding: "the company's payment details printed on every invoice: a changed bank account is a fraud route",
-  users: "staff accounts: password, email, role and status are never changed by an AI",
+  branding: "the company's logo and printed details are changed by a person in the ERP: a wrong one goes out on every invoice",
+  users: "part of a person's sign-in account, which the person or an admin changes in the ERP",
   roles: "roles and their permissions: the AI must never widen anyone's access",
   agents: "the ERP's own AI agents (runs and proposal decisions): an AI must not approve another AI's proposal",
 };
@@ -64,7 +64,7 @@ const NEVER_PATH = [
   [/\/threepl-logins(\/|$)/, "a 3PL company's sign-in: invitation, password link or access"],
   [/\/totp(\/|$)/, "two-factor sign-in"],
   [/\/(tokens?|api-keys?|scan-token|share-token)(\/|$)/, "creates or changes an access token"],
-  [/\/(upload|uploads|upload-url|upload-thumb|presign)(\/|$)/, "file upload: binary files are a separate track"],
+  [/\/(upload|uploads|upload-url|upload-thumb|presign)(\/|$)/, "file upload: a file goes in through the ERP page, or through propose_attachment where that tool has a place for it"],
   [/\/([a-z]+-)*(web-session|session-exchange|login|logout)(\/|$)/, "creates or ends a sign-in session: its answer is a credential"],
   [/\/([a-z]+-)*pins?(\/|$)/, "sets, resets or checks a PIN"],
   [/\/(secret|secrets|connection|connections|integration|integrations|drain|queue-undelivered|requeue|send-now|probe)(\/|$)/, "an integration's URL, scope, secret or key, or a manual push: ERP data leaves the company"],
@@ -199,7 +199,7 @@ export function heuristicTier(route) {
   if (Object.hasOwn(NEVER_SEGMENTS, seg)) return { tier: "never", reason: NEVER_SEGMENTS[seg] };
   if (!path.startsWith("/api/")) return { tier: "never", reason: "outside /api (discovery or public page)" };
   if (auth !== "AUTHENTICATED_MIDDLEWARE") return { tier: "never", reason: "no staff login on this route (public, webhook or token route)" };
-  if (binary) return { tier: "never", reason: "file upload: binary body, a separate track" };
+  if (binary) return { tier: "never", reason: "file upload: a file goes in through the ERP page, or through propose_attachment where that tool has a place for it" };
   if (HIGH_MODULES.has(moduleOf(path))) return { tier: "high", reason: "money (accounting)" };
   for (const [re, why] of HIGH_PATH) if (re.test(path)) return { tier: "high", reason: why };
   const body = Array.isArray(route.body) ? route.body : [];
@@ -566,14 +566,16 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["readKeys", "current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore", "removes", "typed", "cardNotes", "needsSlip", "rowsNeed", "mustHave", "reviewShows", "namedBy"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["readKeys", "current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore", "removes", "typed", "cardNotes", "needsSlip", "rowsNeed", "mustHave", "reviewShows", "namedBy", "warn", "headline", "plainToo"]) if (ov[k] !== undefined) out[k] = ov[k];
+  if (ov.addGates) out.gates = [...out.gates, ...ov.addGates];
   out.reviewed = true;
   /* Owner 2026-12-22 (全部开放): a route he named stays shut only on the MUST_NEVER_OPEN list; everything else he
      opened runs at high, so it waits for his own Approve click in the ERP. */
   if (ov.open) {
     out.opened = true;
     out.tier = "high"; // every opened action waits for the person's own Approve in the ERP
-    if (ov.reason === undefined) delete out.reason;
+    delete out.reason; // ov.reason is why it was once shut: a note for the next reviewer, never words for the card
+    if (ov.cardReason) out.reason = ov.cardReason;
     const shut = neverOpenable(out.path);
     if (shut) {
       out.tier = "never";

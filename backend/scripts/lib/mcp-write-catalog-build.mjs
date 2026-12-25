@@ -73,7 +73,7 @@ export function buildCatalog(backendRoot, locationsCsv) {
     const entry = withoutBinaryKeys(applyOverride(base, overrides[key]));
     if (entry.opened) {
       if (g.auth !== "AUTHENTICATED_MIDDLEWARE") badNewLists.push(`${key} (opened, but it has no staff login: ${g.auth || "none"})`);
-      if (facts.binary) badNewLists.push(`${key} (opened, but its body is a binary upload)`);
+      if (facts.binary && !entry.plainToo) badNewLists.push(`${key} (opened, but its body is a binary upload)`);
       if (r.path.includes("*")) badNewLists.push(`${key} (opened, but its path is a wildcard: the AI cannot be told which call it hits)`);
     }
     if (entry.inputLists?.length && entry.tier !== "never" && !entry.opened && facts.prunes) badNewLists.push(`${key} (inputLists on a handler that prunes rows${facts.pruneHit ? `: ${facts.pruneHit.trim()}` : ""})`);

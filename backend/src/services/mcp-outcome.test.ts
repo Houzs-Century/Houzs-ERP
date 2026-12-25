@@ -14,7 +14,7 @@ describe("a saved change that missed a part is never called done", () => {
   it.each([
     ["price not copied to a delivery order", { ok: true, doCopyFailed: ["ZZTEST-DO-1"] }, "not copied to delivery order ZZTEST-DO-1"],
     ["price not copied to an invoice", { ok: true, siCopyFailed: ["ZZTEST-SI-1"] }, "not copied to invoice ZZTEST-SI-1"],
-    ["lorry run not set", { ok: true, trip: null, tripWiring: { failed: true, reason: "lorry is full" } }, "the lorry run was not set (lorry is full)"],
+    ["lorry run not set", { ok: true, trip: null, tripWiring: { failed: true, reason: "lorry is full" } }, "the lorry run may not be right (lorry is full): check it on the Delivery Planning board"],
     ["some fields had no delivery order", { ok: true, written: { so: true, do: false }, no_do_hint: "No delivery order exists yet." }, "No delivery order exists yet"],
     ["credit note without its knock-off", { ok: true, knockOffFailed: "CN-1 is saved, but its knock-off is not" }, "its knock-off is not"],
     ["item codes not created", { model: {}, autoCreateFailed: ["ZZ-1"] }, "item codes were not created: ZZ-1"],

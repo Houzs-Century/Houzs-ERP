@@ -12,13 +12,13 @@ import { hasScmUmbrella } from "./scmUmbrella";
 import { meetsLevel, type AccessLevel } from "./pageAccess";
 import { salesJdDenial, salesJdWriteDenial } from "./salesJdAccess";
 import { moneyWriteDenial } from "./positionPolicy";
-import { ambiguousTier, beforePathFor, DELETE_REASON, fillRelay, isDeleteAction, matchRoute, openedRemoval, RELAY_STANDIN, relayToken, routeClosed, sendsFor, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
+import { ambiguousTier, beforePathFor, deadEnd, DELETE_REASON, fillRelay, isDeleteAction, matchRoute, openedRemoval, RELAY_STANDIN, relayToken, routeClosed, sendsFor, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
 import { relayLine, relayParam, relayRouteRefusal } from "./mcp-relay";
 import { inNames, isPersonKey, namePeople, type Names } from "./mcp-people";
 import { removalCard } from "./mcp-route-removal";
 import type { TwinRead, ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
-import { reviewRoute } from "./mcp-route-reviews";
+import { recordRead, reviewRoute } from "./mcp-route-reviews";
 import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { fmtDateTime } from "../scm/shared/format";
@@ -179,7 +179,7 @@ export function tierFor(route: CatalogRoute, body: unknown): CallTier {
   if (route.tier === "never") return { tier: route.tier, reason: route.reason };
   const sends = sendsFor(route, body);
   if (sends.length) return { tier: "high", reason: `it also sends ${sends.map((x) => `${x.what} by ${x.channel}`).join(" and ")} to the party on file` };
-  if (route.tier !== "normal") return { tier: route.tier, reason: route.reason };
+  if (route.tier !== "normal") return { tier: route.tier, reason: route.reason || (isDeleteAction(route.method, route.path) ? "it takes something away" : "opened by your owner, always with your own Approve") };
   const off = firstKey(body, (k, v) => DEACTIVATE_KEY.test(k) && (v === false || v === null || v === 0 || (typeof v === "string" && /^\s*(false|0|no|off)\s*$/i.test(v))));
   if (off) return { tier: "high", reason: `deactivates the record (${off})` };
   const party = firstKey(body, (k) => COUNTERPARTY_KEY.test(k));
@@ -310,7 +310,7 @@ export function droppedRows(route: CatalogRoute, before: unknown, body: unknown,
   if (allowRemovals) return null;
   const lostKey = droppedMapKey(route, before, body);
   if (lostKey) return lostKey;
-  if (route.review && LIST_REVIEWS.has(route.review)) return null;
+  if (route.review && (LIST_REVIEWS.has(route.review) || route.inList?.whole)) return null;
   const lists: Array<{ at: string; list: unknown[] }> = [];
   listsIn(body, "", lists);
   for (const { at, list } of lists) {
@@ -664,7 +664,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (!WRITE_METHODS.includes(method)) return fail("method is POST, PUT, PATCH or DELETE. Reads go through erp_get.", 400, "bad method", target);
   if (!path.startsWith("/api/")) return fail("path is the ERP API path, e.g. /api/scm/mfg-sales-orders/HC-SO-2612-001.", 400, "bad path", target);
   const hit = matchRoute(method, path);
-  if (!hit) return fail(`${method} ${path} is not an ERP write route. Find the route with list_endpoints or a named propose_* tool.`, 404, "unknown route", target);
+  if (!hit) return fail(`${method} ${path} is not an ERP write route. Find the route with list_write_actions or a named propose_* tool.`, 404, "unknown route", target);
   const { route, params } = hit;
   if (ambiguousTier(method, path)) return fail(`${method} ${path} matches routes of different risk, so the AI cannot tell which one runs. Do it in the ERP.`, 409, "ambiguous route", target);
   const badParam = paramRefusal(params);
@@ -673,6 +673,8 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (setting) return fail(`The AI may never do this: ${setting}`, 403, "setting not allowlisted", target);
   if (routeClosed(route) && route.tier !== "never") return fail(`The AI may never do this: ${DELETE_REASON}. Do it in the ERP yourself.`, 403, "delete", target);
   if (route.tier === "never") return fail(`The AI may never do this: ${route.reason}. Do it in the ERP yourself.`, 403, "never tier", target);
+  const stuck = deadEnd(route);
+  if (stuck) return fail(`The AI cannot do this yet: ${stuck}. Do it in the ERP yourself.`, 409, "dead end", target);
   const removing = isDeleteAction(method, path);
   const takesRows = removing || waivesRowChecks(route, req.removesRows === true);
   const bad = bodyRefusal(route, req.body, takesRows);
@@ -731,7 +733,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const twin = creates(route, beforePath) ? twinLine(await deps.twin({ method, path: asked, company: req.company, body })) : null;
   const lines = [
     req.title ? show(req.title) : relay ? `${method} ${asked.replace(relayToken(relay), `<the record step ${relay} opens>`)}` : `${method} ${asked}`,
-    `Company: ${req.company ?? "your current company"}${known || relay ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
+    `Company: ${req.company ?? "your current company"}${known || relay || removal ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
     ...(twin ? [twin] : []),
     ...(relay ? [relayLine(relay), "The ERP checks that record is yours to change when you click Approve, as you, exactly as it would have before this card was made. If it is not, this step does not go through and the job stops there."] : []),
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? `${call.reason ? ` (${call.reason})` : ""}: it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
@@ -742,18 +744,20 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     ...people.notes,
     ...(route.attachPdf ? ["The document's PDF is made by the ERP when you click Approve, from the document as it is then, and attached. The AI supplies no file."] : []),
     ...(route.typed ? [`${route.typed.label}: you type it yourself on the approval card in the ERP. The AI never sees it and cannot send one.`] : []),
+    ...(route.headline ? [`${route.headline.label}: ${show(obj(before)[route.headline.key])}`] : []),
+    ...(route.warn ? [route.warn] : []),
     ...(removal ? removal.lines : []),
     ...(route.review ? [...reviewed.lines, ...[...(reviewed.pairs ?? []).map((x) => `${x.field}: ${x.before} -> ${x.after}`), ...(route.reviewShows ? changeLines(known ? before : null, body, route, people.names) : [])].map((l) => `- ${l}`)] : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route, people.names).map((l) => `- ${l}`)] : removal ? [] : ["No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${asked}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), ...(twin ? { twin } : {}), ...(reviewed.alsoHolds ? { alsoHolds: reviewed.alsoHolds } : {}), ...(Object.keys(people.names).length ? { names: people.names } : {}), fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(reviewed.pairs?.length ? { reviewPairs: reviewed.pairs } : {}), ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), ...(twin ? { twin } : {}), ...(reviewed.alsoHolds ? { alsoHolds: reviewed.alsoHolds } : {}), ...(Object.keys(people.names).length ? { names: people.names } : {}), fingerprint: known ? staleFingerprint(recordRead(route, params, before), body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(reviewed.pairs?.length ? { reviewPairs: reviewed.pairs } : {}), ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
 
 /** The schedule route saves the date before it moves the lorry run, so an error there does not mean nothing changed (review of #6827). */
-export const SCHEDULE_CUT = "Not known: the ERP stopped with an error part way, so the date may already be saved and the lorry run may not have moved. Check it on the Delivery Planning board.";
+export const SCHEDULE_CUT = "Not known: the ERP stopped with an error or did not answer, so the date may already be saved and the lorry run may not have moved. Check it on the Delivery Planning board.";
 
 /** The ERP's answer to a confirmed route write, in one sentence. */
 export function routeOutcomeText(status: number, body: unknown): { ok: boolean; text: string; partial?: boolean } {
@@ -876,7 +880,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     const r = await readRecord(deps.read, route, beforePath, body, company);
     if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
-    const moved = staleFields(was, staleFingerprint(before, body, route)).filter((k) => !(p.ownStamp === true && STAMP_KEYS.includes(k)));
+    const moved = staleFields(was, staleFingerprint(recordRead(route, hit.params, before), body, route)).filter((k) => !(p.ownStamp === true && STAMP_KEYS.includes(k)));
     if (typeof p.ownDate === "string") {
       const now = obj(before);
       if (String(now.status ?? "").toUpperCase() === "CANCELLED" || String(now.amended_delivery_date ?? "").slice(0, 10) !== p.ownDate) moved.push("the order");

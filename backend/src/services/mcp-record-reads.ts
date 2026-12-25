@@ -25,6 +25,8 @@ export type ReadTarget = {
   companyCol?: string;
   ownerCol?: string;
   parent?: { table: string; fk: string };
+  live?: string[];
+  ownerIn?: "active";
   perm?: string[];
   check?: ReadCheck;
   selfOr?: { col: string; perm: string[] };
@@ -152,7 +154,7 @@ export function stripForSight(row: Record<string, unknown>, sight: MoneySight): 
 export function specProblems(): string[] {
   const out: string[] = [];
   const check = (slug: string, t: ReadTarget) => {
-    for (const n of [t.table, ...t.cols, t.companyCol, t.ownerCol, t.parent?.table, t.parent?.fk, t.selfOr?.col, t.rowScope?.col, t.rowScope?.via?.table, t.rowScope?.via?.fk, ...(t.show ?? [])]) if (n !== undefined && !IDENT.test(n)) out.push(`${slug}: ${n}`);
+    for (const n of [t.table, ...t.cols, ...(t.live ?? []), t.companyCol, t.ownerCol, t.parent?.table, t.parent?.fk, t.selfOr?.col, t.rowScope?.col, t.rowScope?.via?.table, t.rowScope?.via?.fk, ...(t.show ?? [])]) if (n !== undefined && !IDENT.test(n)) out.push(`${slug}: ${n}`);
     if (t.scope === "owner" && !t.ownerCol) out.push(`${slug}: owner scope without ownerCol`);
     if (t.parent && t.db !== "sql") out.push(`${slug}: a parent check is only for sql readers`);
     if (t.check && !Object.prototype.hasOwnProperty.call(READ_CHECKS, t.check)) out.push(`${slug}: unknown check ${t.check}`);

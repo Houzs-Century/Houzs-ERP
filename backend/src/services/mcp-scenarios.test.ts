@@ -28,6 +28,14 @@ const PAGES: Partial<Record<string, { body: Record<string, unknown>; page: (v: n
   "PUT /api/scm/fabric-tier-addon/special": { body: { modelId: "c", tier2Delta: 3 }, page: (v) => [{ modelId: "c", tier2Delta: v }] },
   "PATCH /api/scm/hr/config": { body: { baseBps: 3 }, page: (v) => ({ config: { baseBps: v } }) },
   "PUT /api/scm/mrp-lead-times": { body: { category: "SOFA", leadDays: 3, warehouseId: null }, page: (v) => ({ leadTimes: { null: { SOFA: v } } }) },
+  "DELETE /api/attendance/leave/:id": { body: {}, page: (v) => ({ mine: [{ id: 101, startDate: `2026-12-1${v}`, status: "PENDING" }] }) },
+  "DELETE /api/project-forecast/:projectId/:line": { body: {}, page: (v) => ({ line_key: "rental", amount_sen: v, code: "ZZTEST-PROJ", name: "ZZTEST Fair" }) },
+  "DELETE /api/scm/accounting/daily-bank/skips/:pvId": { body: {}, page: (v) => ({ ticked_by: "ZZTEST", ticked_at: `2026-12-1${v}`, pv_number: "ZZTEST-PV-1", payee_name: "ZZTEST", voucher_date: "2026-12-01", total_sen: 5000 }) },
+  "DELETE /api/scm/sofa-combos/:id": { body: {}, page: (v) => ({ id: 101, base_model: "ZZTEST-9050", modules: ["1A"], prices_by_height: { "24": v } }) },
+  "PATCH /api/meetings/rooms/:id": {
+    body: { active: true, address: "", advanceDays: 90, bufferMin: 15, closures: [], color: "#0b8043", days: [1, 2], equipment: ["TV"], floor: "2", location: "HQ", maxHours: 4, name: "ZZTEST room", openFrom: 7, openTo: 23, seats: 14 },
+    page: (v) => ({ rooms: [{ id: 101, active: true, address: "", advance_days: 90, buffer_min: 15, closures: [], color: "#0b8043", open_days: [1, 2], equipment: ["TV"], floor: "2", location: "HQ", max_hours: 4, name: "ZZTEST room", open_from: 7, open_to: 23, seats: v }] }),
+  },
   "PUT /api/scm/mrp-supplier-lead-times": { body: { category: "SOFA", leadDays: 3, supplierId: "s" }, page: (v) => ({ leadTimes: { SOFA: v } }) },
 };
 
@@ -236,7 +244,7 @@ describe("ten everyday jobs, with their real field names", () => {
 
 it("counts what it really ran", () => {
   const ran = Object.entries(tally).filter(([k]) => !/^no (card|job)/.test(k));
-  const refused = Object.entries(tally).filter(([k]) => k.startsWith("no card"));
+  const refused = Object.entries(tally).filter(([k]) => k.startsWith("no card") && k !== "no card: dead end");
   expect(ran.reduce((n, [, v]) => n + v, 0)).toBeGreaterThanOrEqual(10_000);
-  expect(refused.reduce((n, [, v]) => n + v, 0), "actions this drill cannot make a card for").toBeLessThanOrEqual(70);
+  expect(refused.reduce((n, [, v]) => n + v, 0), "actions this drill cannot make a card for").toBeLessThanOrEqual(66);
 });

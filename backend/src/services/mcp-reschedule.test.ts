@@ -246,7 +246,7 @@ describe("propose_reschedule: one card for a scheduler's whole sitting (owner 20
     const e = erp(2);
     const out = await proposeRouteChange(e.deps, { method: "PATCH", path: `/api/scm/delivery-planning/so/${no(2)}/schedule`, body: { scheduleDate: "2027-01-09" }, company: "HOUZS", beforePath: null, title: null });
     expect(out.text).toContain("scheduleDate: 2026-12-28 -> 2027-01-09");
-    expect(routeOutcomeText(200, { ok: true, tripWiring: { failed: true, reason: "lorry is full" } }).text).toMatch(/^Done, but the lorry run may not be right \(lorry is full\)/);
+    expect(routeOutcomeText(200, { ok: true, tripWiring: { failed: true, reason: "lorry is full" } }).text).toMatch(/^Partly done: .*the lorry run may not be right \(lorry is full\): check it on the Delivery Planning board/);
     expect(routeOutcomeText(200, { ok: true, trip: null }).text).toMatch(/^Done: /);
   });
 
@@ -304,7 +304,7 @@ describe("propose_reschedule: one card for a scheduler's whole sitting (owner 20
     e.deps.write = () => Promise.reject({ code: "zz" });
     const out = await e.approve();
     expect(out.text).toMatch(/^Not known: 0 of 1 orders/);
-    expect(out.text).toContain("Delivery date: not known, the ERP gave no answer");
+    expect(out.text).toContain("Delivery date: not known, the ERP stopped with an error or did not answer, so the date may already be saved");
     expect(out.text).not.toContain("[object");
   });
 
@@ -323,7 +323,7 @@ describe("propose_reschedule: one card for a scheduler's whole sitting (owner 20
     expect(sittingOutcome(e.pending[0].payload, refused).text).toMatch(/^Not done: 0 of 3/);
     const one = { ...stored, payload_json: JSON.stringify({ tier: "high", method: "PATCH", path: `/api/scm/delivery-planning/so/${no(1)}/schedule`, body: { scheduleDate: "2027-01-09" } }), outcome_note: "HTTP 500" };
     expect([approvalView(one, T0)?.state, approvalView({ ...one, outcome_note: "HTTP 409" }, T0)?.state]).toEqual(["check", "failed"]);
-    expect(bulkOutcome(1, [{ ...saved[0], row: 1 }]).text).toMatch(/^Not known: 0 of 1 rows changed\.\nNot done, or not known: /);
+    expect(bulkOutcome(1, [{ ...saved[0], row: 1 }]).text).toMatch(/^Not known: 0 of 1 rows changed\.\nNot known whether these were saved, check each in the ERP: row 1 /);
     const job = jobOutcome(1, [{ ...saved[0], row: 1 }]).text;
     expect(job).toContain("No step is known to have gone through");
     expect(job).not.toContain("Nothing was changed");
