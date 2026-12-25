@@ -13,6 +13,16 @@ export class ApiError extends Error {
 
 const TIMEOUT_MS = 15_000;
 
+/** The words shown for a refused call: the server's sentence, never its short code (that stays on ApiError.body). */
+export function refusalWords(body: unknown): string {
+  const b = (body && typeof body === "object" ? body : {}) as { error?: unknown; message?: unknown; reason?: unknown; detail?: unknown };
+  const sentence = (v: unknown): string => (typeof v === "string" && !/^([a-z][a-z0-9_]*|[A-Z][A-Z0-9]*(_[A-Z0-9]+)+)$/.test(v.trim()) ? v.trim() : "");
+  const error = sentence(b.error);
+  const reason = sentence(b.reason);
+  if (error) return reason ? `${error}: ${reason}` : error;
+  return sentence(b.message) || reason || sentence(b.detail) || "That did not work. Try again, and tell IT if it happens again.";
+}
+
 async function call<T>(path: string, init: RequestInit & { headers?: Record<string, string> }, timeoutMs = TIMEOUT_MS): Promise<T> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -26,10 +36,7 @@ async function call<T>(path: string, init: RequestInit & { headers?: Record<stri
       body = text;
     }
     if (!res.ok) {
-      const msg = body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string"
-        ? `${(body as { error: string }).error}${typeof (body as { reason?: unknown }).reason === "string" ? `: ${(body as { reason: string }).reason}` : ""}`
-        : `HTTP ${res.status}`;
-      throw new ApiError(res.status, msg, body);
+      throw new ApiError(res.status, refusalWords(body), body);
     }
     return body as T;
   } finally {

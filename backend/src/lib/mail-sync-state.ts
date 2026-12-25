@@ -66,6 +66,35 @@ export function staleMailAccounts(rows: StateRow[], now: Date): StateRow[] {
   });
 }
 
+export const MAIL_SYNC_LATE_MINUTES = 30;
+const STILL_PULLED_WITHIN_MS = 60 * 60_000;
+
+/** Since when new mail has not come in, over the accounts the job still pulls, and whether its notice went out. */
+export function inboundStoppedSince(
+  rows: Array<StateRow & { last_attempt_at: string | null }>,
+  now: Date,
+): { since: string; told: boolean } | null {
+  const newest = Math.max(...rows.map((r) => Date.parse(r.last_attempt_at ?? "") || 0), 0);
+  const cutoff = now.getTime() - MAIL_SYNC_LATE_MINUTES * 60_000;
+  let worst: { since: string; last: number; told: boolean } | null = null;
+  for (const r of rows) {
+    const last = Date.parse(r.last_success_at ?? "");
+    if (!Number.isFinite(last) || last >= cutoff) continue;
+    if ((Date.parse(r.last_attempt_at ?? "") || 0) < newest - STILL_PULLED_WITHIN_MS) continue;
+    if (!worst || last < worst.last) worst = { since: r.last_success_at as string, last, told: Date.parse(r.alerted_at ?? "") >= last };
+  }
+  return worst ? { since: worst.since, told: worst.told } : null;
+}
+
+/** The stored pull state read for the Mail Center notice. */
+export async function readInboundStopped(db: D1Database, now: Date): Promise<{ since: string; told: boolean } | null> {
+  // company-scope: sync state is per Google account, not per company; every Mail Center reader is told the same.
+  const res = await db
+    .prepare(`SELECT account, last_attempt_at, last_success_at, last_error, alerted_at FROM mail_sync_state`)
+    .all<StateRow & { last_attempt_at: string | null }>();
+  return inboundStoppedSince(res.results, now);
+}
+
 /** Tells the Mail Center admins, once per outage, that a mailbox has stopped syncing. Never throws. */
 export async function alertStaleMailSync(env: Env, now: Date): Promise<{ alerted: number }> {
   try {

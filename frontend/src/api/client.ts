@@ -96,16 +96,8 @@ function emitTelemetry(event: RequestTelemetry): void {
   }
 }
 
-function extractErrorMessage(body: string): string {
-  if (!body) return "";
-  try {
-    const parsed = JSON.parse(body);
-    if (parsed && typeof parsed.error === "string") return parsed.error;
-  } catch {}
-  return "";
-}
-
-const isErrorCode = (s: string) => /^[a-z][a-z0-9_]*$/.test(s);
+const isErrorCode = (s: string) => /^([a-z][a-z0-9_]*|[A-Z][A-Z0-9]*(_[A-Z0-9]+)+)$/.test(s);
+const CODE_ONLY_MESSAGE = "That did not work. Try again, and tell IT if it happens again.";
 
 const ERROR_CODE_MESSAGES: Record<string, string> = {
   idempotency_in_flight:
@@ -140,7 +132,7 @@ const HTTP_REASON_PHRASES = new Set([
 
 function presentable(s: string): string {
   const v = s.trim();
-  if (!v) return "";
+  if (!v || isErrorCode(v)) return "";
   if (HTTP_REASON_PHRASES.has(v.toLowerCase())) return "";
   if (looksLikeInternals(v)) return "";
   return v;
@@ -148,39 +140,36 @@ function presentable(s: string): string {
 
 export function humanHttpMessage(status: number, body: string): string {
   const t = (body ?? "").trim();
+  let codeOnly = false;
   if (t && (t.startsWith("{") || t.startsWith("["))) {
     try {
       const j = JSON.parse(t) as { error?: unknown; message?: unknown; detail?: unknown; reason?: unknown };
-      if (typeof j?.error === "string" && isErrorCode(j.error.trim())) {
-        const mapped = ERROR_CODE_MESSAGES[j.error.trim()];
-        if (mapped) return mapped;
-        const fallback = j?.message ?? j?.detail ?? j?.reason;
-        if (typeof fallback === "string") {
-          const safe = presentable(fallback);
-          if (safe) return safe;
-        }
-      } else {
-        const m = j?.error ?? j?.message ?? j?.detail ?? j?.reason;
-        if (typeof m === "string") {
-          const safe = presentable(m);
-          if (safe) return safe;
-        }
+      const said = [j?.error, j?.message, j?.detail, j?.reason].filter((v): v is string => typeof v === "string").map((v) => v.trim());
+      const mapped = typeof j?.error === "string" ? ERROR_CODE_MESSAGES[j.error.trim()] : undefined;
+      if (mapped) return mapped;
+      for (const v of said) {
+        const safe = presentable(v);
+        if (safe) return safe;
       }
+      codeOnly = said.some(isErrorCode);
     } catch { }
   } else if (t && t.length <= 200 && !t.startsWith("<") && !/^\d+\s*:/.test(t)) {
     const safe = presentable(t);
     if (safe) return safe;
   }
   switch (status) {
-    case 400: return "Something in that request wasn't right. Please check and try again.";
     case 401: return "Your session has expired. Please sign in again.";
     case 403: return "You don't have permission to do that.";
-    case 404: return "We couldn't find what you were looking for.";
-    case 409: return "That conflicts with existing data. Please refresh and try again.";
     case 413: return "That file is too large.";
-    case 422: return "Some details couldn't be saved. Please check them and try again.";
     case 429: return "Too many attempts. Please wait a moment and try again.";
     case 503: return "The service is briefly unavailable. Please try again in a moment.";
+  }
+  if (codeOnly) return CODE_ONLY_MESSAGE;
+  switch (status) {
+    case 400: return "Something in that request wasn't right. Please check and try again.";
+    case 404: return "We couldn't find what you were looking for.";
+    case 409: return "That conflicts with existing data. Please refresh and try again.";
+    case 422: return "Some details couldn't be saved. Please check them and try again.";
     default:
       return status >= 500
         ? "Something went wrong on our end. Please try again."
@@ -289,7 +278,7 @@ async function handleResponse<T>(
       body = await res.text();
     } catch {}
     if (res.status === 403) {
-      const msg = extractErrorMessage(body) || "You don't have permission to do that";
+      const msg = humanHttpMessage(403, body);
       if (method !== "GET") {
         for (const fn of forbiddenListeners) fn(msg);
       } else if (import.meta.env?.DEV) {

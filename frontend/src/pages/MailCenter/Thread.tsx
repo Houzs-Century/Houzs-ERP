@@ -8,7 +8,7 @@ import { useDialog } from "../../hooks/useDialog";
 import { useBranding } from "../../hooks/useBranding";
 import { cn } from "../../lib/utils";
 import { pickDefaultFromAddress } from "./mail-from-default";
-import { deliveryLabel, deliveryTone, sentToast, type DeliveryStatus, type DeliveryTone } from "./mail-delivery";
+import { deliveryLabel, deliveryTone, announceSent, type DeliveryStatus, type DeliveryTone } from "./mail-delivery";
 
 const DELIVERY_TONE_CLASSES: Record<DeliveryTone, string> = {
   bad: "bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300",
@@ -392,7 +392,7 @@ export function MailThread({ id: idProp, embedded = false }: MailThreadProps = {
     if (!text || badRecipient || parseRecipients(to).length === 0) return;
     setSending(true);
     try {
-      const res = await api.post<{ queued?: boolean }>(`${url}/reply`, {
+      const res = await api.post<{ queued?: boolean; limitReached?: boolean }>(`${url}/reply`, {
         text,
         to: parseRecipients(to),
         cc: parseRecipients(cc),
@@ -407,7 +407,7 @@ export function MailThread({ id: idProp, embedded = false }: MailThreadProps = {
       setNeedsAck(false);
       setFiles([]);
       setAttachError(null);
-      toast.success(sentToast(res.queued, "Reply sent."));
+      announceSent(toast, res, "Reply sent.");
       reload();
     } catch (e: any) {
       const hit = alreadyRepliedFrom(e);

@@ -1,9 +1,10 @@
 import type { Env } from "../types";
 import { postPersonalNotice } from "../services/personalNotice";
 import { fetchResendEmail } from "./mail-threading";
+import { isQuotaRefusal } from "../services/email";
 import { scrubError } from "../services/serviceHealth";
 
-export type DeliveryStatus = "queued" | "failed" | "delivered" | "bounced" | null;
+export type DeliveryStatus = "queued" | "held" | "failed" | "delivered" | "bounced" | null;
 
 const DELIVERY_WINDOW_MILLISECONDS = 3 * 86_400_000;
 export const DELIVERY_REFRESH_LIMIT = 20;
@@ -11,8 +12,8 @@ const ARRIVED_EVENTS = ["delivered", "opened", "clicked", "complained"];
 const NOT_SENT_EVENTS = ["failed", "canceled"];
 export const FINAL_DELIVERY_EVENTS = [...ARRIVED_EVENTS, ...NOT_SENT_EVENTS, "bounced"];
 
-export function deliveryStatus(outboxStatus: string | null, providerEvent: string | null): DeliveryStatus {
-  if (outboxStatus === "pending") return "queued";
+export function deliveryStatus(outboxStatus: string | null, providerEvent: string | null, lastError: string | null): DeliveryStatus {
+  if (outboxStatus === "pending") return isQuotaRefusal(lastError) ? "held" : "queued";
   if (outboxStatus === "failed") return "failed";
   if (providerEvent === "bounced") return "bounced";
   if (providerEvent && NOT_SENT_EVENTS.includes(providerEvent)) return "failed";
