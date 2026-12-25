@@ -6,6 +6,7 @@ What a signed-in member can change about their OWN account — display name, pas
 
 - `PATCH /api/auth/me` — display name only; everything else on the HR record is admin-owned.
 - `POST /api/auth/me/password` `{current, next}` — verifies the current password and signs out every OTHER session; the caller stays signed in.
+- `POST /api/auth/logout-all` — "Sign out of all devices" (Profile, both surfaces): ends every session of the caller, this one included. Refused while signed in as someone else. AI apps are disconnected separately (AI Connector, "My connected apps"; the phone shows it under AI Approvals).
 - `GET /api/totp/status`, `POST /api/totp/setup` (returns a PENDING enrolment, enables nothing), `POST /api/totp/enable` `{code}` (returns backup codes — the only time they're ever sent), `POST /api/totp/disable` `{code}` (a current 6-digit code or a backup code, server-verified).
 - `PUT`/`DELETE /api/users/me/profile-pic`, and `GET /api/users/:id/profile-pic` for any user (this is what renders a teammate's avatar).
 - Both desktop and mobile share the exact same logic through two modules — `useTotpEnrollment()` (the whole TOTP state machine) and `useProfilePicUrl()`/`useProfilePicture()` (photo fetch, compress, upload, delete, and the size limits). Neither surface owns a second copy of an endpoint, a limit, or a gate. A capability added to only one surface is the defect this module exists to prevent — add it to the shared module first, render it twice.

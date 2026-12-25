@@ -235,6 +235,16 @@ export function isQuotaRefusal(reason: string | null): boolean {
   return /daily_quota_exceeded|monthly_quota_exceeded/.test(reason ?? "");
 }
 
+/** Why a mail did not go, in words for the person who pressed the button. Null when it went. */
+export function emailProblem(result: SendResult): string | null {
+  if (result.status === "sent") return null;
+  if (isQuotaRefusal(result.reason ?? null)) return "The company's email limit is used up for now.";
+  if (result.reason === "channel disabled") return "This kind of email is switched off in Settings, Email.";
+  if (result.reason === "missing or invalid recipient") return "That is not a complete email address.";
+  if (result.status === "skipped") return "Email is not set up in this ERP.";
+  return "The email service did not accept it.";
+}
+
 export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult> {
   const toList = recipientList(opts.to);
   const onTo = new Set(toList.map((a) => a.toLowerCase()));
@@ -547,7 +557,7 @@ export function inviteEmailHtml(p: {
     </div>`;
 }
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return String(s ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

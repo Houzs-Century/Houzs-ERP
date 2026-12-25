@@ -79,7 +79,7 @@ export function MobileLogin() {
         <div className="hz-lg-item" style={{ ...delay(1), fontSize: 26, fontWeight: 800, color: "#fff" }}>{loginCompanyName}</div>
         <div className="hz-lg-item" style={{ ...delay(1), fontSize: 8.5, fontWeight: 700, letterSpacing: ".34em", color: "var(--gold)", marginTop: 6 }}>ERP · MOBILE</div>
         <div className="hz-lg-item" style={{ ...delay(2), fontSize: 14.5, color: "rgba(231,234,228,.78)", marginTop: 24, lineHeight: 1.5 }}>
-          {challenge ? "Enter your 6-digit code" : "Sign in to your workspace"}
+          {challenge ? "Enter the 6-digit code from your authenticator app, or a backup code" : "Sign in to your workspace"}
         </div>
 
         {!challenge && crew ? (
@@ -90,7 +90,7 @@ export function MobileLogin() {
           <>
             <div className="hz-lg-item" style={{ ...delay(3), display: "flex", flexDirection: "column", gap: 13, marginTop: 18 }}>
               <label style={{ display: "block" }}>
-                <span style={labelStyle}>Email or phone</span>
+                <span style={labelStyle}>Email</span>
                 <input value={email} onChange={(e) => setEmail(e.target.value)} name="email" autoComplete="username" autoCapitalize="none" autoCorrect="off" inputMode="email"
                   onKeyDown={(e) => { if (e.key === "Enter") document.getElementById("hz-pw")?.focus(); }} style={inputStyle} placeholder="you@houzscentury.com" />
               </label>
@@ -135,8 +135,8 @@ export function MobileLogin() {
         ) : (
           <>
             <div className="hz-lg-item" style={{ ...delay(3), marginTop: 18 }}>
-              <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoFocus
-                onKeyDown={(e) => { if (e.key === "Enter") onVerify(); }} style={{ ...inputStyle, textAlign: "center", letterSpacing: ".4em", fontSize: 20 }} placeholder="••••••" />
+              <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="text" autoComplete="one-time-code" autoCapitalize="characters" autoCorrect="off" aria-label="Authentication code" autoFocus
+                onKeyDown={(e) => { if (e.key === "Enter") onVerify(); }} style={{ ...inputStyle, textAlign: "center", letterSpacing: ".2em", fontSize: 20 }} placeholder="123456" />
             </div>
             {err && <div style={{ marginTop: 12, fontSize: 12.5, color: "#f3b0a6", background: "rgba(226,75,74,.12)", border: "1px solid rgba(226,75,74,.3)", borderRadius: 10, padding: "9px 12px" }}>{err}</div>}
             <button onClick={onVerify} disabled={busy} style={{ width: "100%", marginTop: 18, textAlign: "center", fontSize: 15, fontWeight: 800, color: "#fff", background: "var(--teal)", border: "none", borderRadius: 13, padding: 15, cursor: "pointer", fontFamily: "inherit", opacity: busy ? 0.7 : 1 }}>

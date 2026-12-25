@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { sendEmail } from "../src/services/email";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -96,6 +97,7 @@ beforeEach(() => {
   asked.length = 0;
   sqlite.exec(`
     CREATE TABLE user_brands (user_id INTEGER, brand TEXT);
+    CREATE TABLE field_pins (user_id INTEGER);
     CREATE TABLE email_log (id INTEGER PRIMARY KEY, ref_type TEXT, ref_id INTEGER, status TEXT, created_at TEXT);
     CREATE TABLE companies (id INTEGER PRIMARY KEY);
     CREATE TABLE user_companies (user_id INTEGER, company_id INTEGER);
@@ -172,6 +174,39 @@ it.each([[[2], 2], [[1, 2], 1], [[2, 1], 1]])("an invitation that names no compa
   expect((await post("/invite", holds, brand)).status).toBe(200);
   expect(run("SELECT company_id FROM user_companies WHERE user_id <> 5")).toEqual([{ company_id: given }]);
   expect((await post("/invite", holds, brand)).status).toBe(200);
+});
+
+describe("inviting someone again keeps what the form did not fill in", () => {
+  beforeEach(() => {
+    run("INSERT INTO departments (id, name) VALUES (50, 'ZZ Dept'), (51, 'ZZ Other')");
+    run("CREATE TABLE position_policy (position_id INTEGER, cohort TEXT, profile TEXT, can_move_money INTEGER, can_write_config INTEGER, is_fleet INTEGER, duty TEXT)");
+    run("INSERT INTO positions (id, name, department_id) VALUES (60, 'ZZ Title', 50)");
+    run("UPDATE users SET name = 'ZZ Name', department_id = 50, position_id = 60, manager_id = 1, phone = '+60111234567' WHERE id = 5");
+    run("UPDATE user_companies SET company_id = 2 WHERE user_id = 5");
+  });
+  const place = () => run("SELECT name, department_id AS dept, position_id AS title, manager_id AS boss, phone FROM users WHERE id = 5")[0];
+  const kept = { name: "ZZ Name", dept: 50, title: 60, boss: 1, phone: "+60111234567" };
+
+  it.each<[string, object]>([
+    ["left out", {}],
+    ["sent empty, as the phone and the desktop form do", { name: null, department_id: null, position_id: null, manager_id: null, phone: null, company_ids: null }],
+  ])("%s", async (_how, blank) => {
+    expect((await post("/invite", [1, 2], { email: "zz@new.test", role_id: 3, ...blank })).status).toBe(200);
+    expect(place()).toEqual(kept);
+    expect(run("SELECT company_id FROM user_companies WHERE user_id = 5")).toEqual([{ company_id: 2 }]);
+    expect(run("SELECT department_id AS dept, position_id AS title, manager_id AS boss FROM invitations WHERE email = 'zz@new.test' AND accepted_at IS NULL")).toEqual([{ dept: 50, title: 60, boss: 1 }]);
+  });
+
+  it("a new department moves them, without the title of the old one", async () => {
+    expect((await post("/invite", [1, 2], { email: "zz@new.test", role_id: 3, department_id: 51, position_id: null, company_ids: [1] })).status).toBe(200);
+    expect(place()).toEqual({ ...kept, dept: 51, title: null });
+    expect(run("SELECT company_id FROM user_companies WHERE user_id = 5")).toEqual([{ company_id: 1 }]);
+  });
+
+  it("a title of another department is refused", async () => {
+    expect((await post("/invite", [1, 2], { email: "zz@new.test", role_id: 3, department_id: 51, position_id: 60 })).status).toBe(400);
+    expect(place()).toEqual(kept);
+  });
 });
 
 it("inviting an existing account again ends its AI connections", async () => {
@@ -398,4 +433,57 @@ it("a Sales Director's save that repeats the status does not write it", async ()
   const saved = asked.find((q) => /^update "users" set/i.test(q));
   expect(saved).toContain('"name"');
   expect(saved).not.toMatch(/"status" =/);
+});
+
+describe("a member who has not joined yet", () => {
+  const patch = (body: object) => send("PATCH", "/5", [1, 2], body);
+  const member = () => run("SELECT status, email FROM users WHERE id = 5")[0];
+  const waiting = () => run("SELECT email, expires_at FROM invitations WHERE accepted_at IS NULL AND email <> 'zz-other@new.test'");
+
+  it("stays waiting to join when switched on, and gets a fresh invitation", async () => {
+    run("UPDATE users SET status = 'disabled', role_id = 3, invited_at = '2026-01-01' WHERE id = 5");
+    const res = await patch({ status: "active" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ invitation: { email: "zz@new.test", email_sent: true } });
+    expect(member()).toEqual({ status: "invited", email: "zz@new.test" });
+    expect(waiting()).toHaveLength(1);
+  });
+
+  it("who holds a crew PIN is simply switched on", async () => {
+    run("UPDATE users SET status = 'disabled', role_id = 3, invited_at = '2026-01-01' WHERE id = 5");
+    run("INSERT INTO field_pins (user_id) VALUES (5)");
+    expect((await patch({ status: "active" })).status).toBe(200);
+    expect(member()).toEqual({ status: "active", email: "zz@new.test" });
+  });
+
+  it("has their invitation moved when the email address is corrected", async () => {
+    run("UPDATE users SET role_id = 3 WHERE id = 5");
+    const res = await patch({ email: "zz-right@new.test" });
+    expect(await res.json()).toMatchObject({ invitation: { email: "zz-right@new.test" } });
+    expect(waiting().map((r) => r.email)).toEqual(["zz-right@new.test"]);
+  });
+
+  it.each([
+    ["Resend in the invitation list", "/invitations/7/resend"],
+    ["Resend on the member", "/5/resend-invite"],
+  ])("%s renews an expired invitation", async (_name, path) => {
+    run("UPDATE invitations SET expires_at = '2000-01-01' WHERE email = 'zz@new.test' AND accepted_at IS NULL");
+    expect((await post(path, [1, 2], {})).status).toBe(200);
+    const [row] = waiting();
+    expect(String(row.expires_at) > new Date().toISOString()).toBe(true);
+  });
+});
+
+it("a person invited by a Sales Director joins the company the director is working in", async () => {
+  const res = await send("POST", "/invite", [2, 1], { email: "zz-recruit@new.test", department_id: 50, company_ids: [1] }, DIRECTOR);
+  expect(res.status).toBe(200);
+  expect(run("SELECT company_id FROM user_companies WHERE user_id <> 5")).toEqual([{ company_id: 2 }]);
+});
+
+it("a changed sign-in email is announced to the old and the new address", async () => {
+  run("INSERT INTO users (id, email, status, role_id, password_hash, joined_at) VALUES (40, 'zz-old@new.test', 'active', 3, 'set', '2026-01-01')");
+  run("INSERT INTO user_companies VALUES (40, 1)");
+  vi.mocked(sendEmail).mockClear();
+  expect((await send("PATCH", "/40", [1], { email: "zz-moved@new.test" })).status).toBe(200);
+  expect(vi.mocked(sendEmail).mock.calls.map(([, mail]) => mail.to)).toEqual(["zz-old@new.test", "zz-moved@new.test"]);
 });

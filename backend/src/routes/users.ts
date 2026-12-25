@@ -8,8 +8,9 @@ import { bustBannerForUser } from "../services/configCache";
 import { storedTokenKey } from "../services/storedToken";
 import { fieldPinProblem } from "../services/fieldPin";
 import { revokeUserTokens } from "../services/mcp-store";
+import { announceSignInEmailChange } from "../services/signInEmailNotice";
 import { cancelResetLinks } from "../services/passwordResetLinks";
-import { activeCompanyEmailIdentity, invitedWithinActorCompanies, newInviteToken } from "./userInviteLinks";
+import { INVITE_TTL_SECONDS, activeCompanyEmailIdentity, endInvitations, invitedWithinActorCompanies, newInviteToken, reissueInvitation } from "./userInviteLinks";
 import { validatePasswordStrength } from "../services/passwordStrength";
 import {
   requirePermission,
@@ -17,11 +18,12 @@ import {
 } from "../middleware/auth";
 import { isSalesDirectorUser, projectCreatorTickRefusal } from "../services/pmsAccess";
 import { hasPermission } from "../services/permissions";
-import { checkRateLimit } from "../middleware/rateLimit";
+import { checkRateLimit, clearSignInBlocks } from "../middleware/rateLimit";
 import { normalizePhone } from "../scm/shared/phone";
 import { avatarCacheControl } from "../lib/avatar-cache";
 import type { Context } from "hono";
 import {
+  emailProblem,
   sendEmail,
   publicUrl,
   inviteEmailHtml,
@@ -32,7 +34,7 @@ import { isPosPin, isPosPinPosition, setPosPinForUser } from "../services/posPin
 import { audit } from "../services/audit";
 
 import { getDb } from "../db/client";
-import { activeCompanyId, allowedCompanyIds } from "../scm/lib/companyScope";  import { companyListProblem, readableInvites, targetSharesActorCompany, targetWithinActorCompanies } from "./lib/actor-company-gate";
+import { activeCompanyId, allowedCompanyIds } from "../scm/lib/companyScope";  import { companiesOf, companyListProblem, readableInvites, targetSharesActorCompany, targetWithinActorCompanies } from "./lib/actor-company-gate";
 import {
   departments,
   invitations,
@@ -99,7 +101,6 @@ async function resolveDefaultRoleId(
   return (preview ?? zeroPerm ?? nonSystem ?? all[0]).id;
 }
 
-const INVITE_TTL_SECONDS = 60 * 60 * 24 * 14;
 const RESET_TTL_SECONDS = 60 * 60;
 
 app.get("/", requirePermissionOrSalesDirector("users.read"), async (c) => {
@@ -190,6 +191,12 @@ app.get("/", requirePermissionOrSalesDirector("users.read"), async (c) => {
       email_alias: users.email_alias,
       can_create_projects: users.can_create_projects,
       can_view_other_sales: users.can_view_other_sales,
+      invite_expired: sql<boolean>`(${users.status} = 'invited' AND NOT EXISTS (
+        SELECT 1 FROM ${invitations} iv
+         WHERE LOWER(iv.email) = LOWER(${users.email})
+           AND iv.accepted_at IS NULL
+           AND iv.expires_at >= ${new Date().toISOString()}
+      ))`,
       brands_concat: sql<string | null>`(
         SELECT string_agg(ub.brand, chr(31))
           FROM ${user_brands} ub
@@ -242,6 +249,7 @@ app.get("/", requirePermissionOrSalesDirector("users.read"), async (c) => {
       ...r,
       can_create_projects: Number(r.can_create_projects ?? 0) === 1,
       can_view_other_sales: r.can_view_other_sales === 1,
+      invite_expired: Boolean(Number(r.invite_expired)),
       brands: r.brands_concat
         ? String(r.brands_concat).split("\x1f").filter(Boolean)
         : [],
@@ -613,9 +621,16 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     .limit(1);
   if (role.length === 0) return c.json({ error: "Role not found" }, 404);
 
-  let departmentId = body.department_id ?? null;
-  const positionId = body.position_id ?? null;
-  const managerId = body.manager_id ?? null;
+  const existing = await db
+    .select({ id: users.id, status: users.status, department_id: users.department_id, position_id: users.position_id, manager_id: users.manager_id })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
+  const current = existing.at(0) ?? null;
+
+  let departmentId = body.department_id ?? current?.department_id ?? null;
+  let positionId = body.position_id ?? current?.position_id ?? null;
+  const managerId = body.manager_id ?? current?.manager_id ?? null;
   let positionSlug: string | null = null;
   if (positionId) {
     const pos = await db
@@ -628,14 +643,19 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
       .where(eq(positions.id, positionId))
       .limit(1);
     if (pos.length === 0) return c.json({ error: "Position not found" }, 404);
-    if (departmentId && pos[0].department_id && pos[0].department_id !== departmentId) {
+    const fits = !departmentId || !pos[0].department_id || pos[0].department_id === departmentId;
+    if (!fits && body.position_id) {
       return c.json(
         { error: "Position does not belong to the selected department" },
         400,
       );
     }
-    if (!departmentId && pos[0].department_id) departmentId = pos[0].department_id;
-    positionSlug = pos[0].slug ?? null;
+    if (fits) {
+      if (!departmentId && pos[0].department_id) departmentId = pos[0].department_id;
+      positionSlug = pos[0].slug ?? null;
+    } else {
+      positionId = null;
+    }
   }
 
   const posPin = body.pos_pin?.trim() || null;
@@ -658,18 +678,14 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
 
   const held = allowedCompanyIds(c);
   const defaultCompanyId = held === undefined || held.includes(1) ? 1 : (activeCompanyId(c) ?? held[0]);
-  const inviteCompanyIds = !inviteScope.scoped && Array.isArray(body.company_ids) && body.company_ids.length > 0
-    ? body.company_ids
-    : [defaultCompanyId];
+  const picked = Array.isArray(body.company_ids) ? body.company_ids : [];
+  const already = current && picked.length === 0 ? await companiesOf(c, current.id) : [];
+  const inviteCompanyIds = inviteScope.scoped
+    ? [activeCompanyId(c) ?? defaultCompanyId]
+    : [picked, already].find((ids) => ids.length > 0) ?? [defaultCompanyId];
   if (held !== undefined && !inviteCompanyIds.some((n) => held.includes(Number(n)))) {
     return c.json({ error: "Choose a company you work in for this member." }, 400);
   }
-
-  const existing = await db
-    .select({ id: users.id, status: users.status, department_id: users.department_id })
-    .from(users)
-    .where(eq(users.email, email))
-    .limit(1);
 
   if (existing.length > 0 && existing[0].status === "active") {
     return c.json({ error: "A user with that email already exists" }, 409);
@@ -734,7 +750,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
         department_id: departmentId,
         position_id: positionId,
         manager_id: managerId,
-        ...(body.phone !== undefined ? { phone: normalizePhone(body.phone) } : {}),
+        ...(body.phone ? { phone: normalizePhone(body.phone) } : {}),
         status: activate ? "active" : "invited",
         invited_by: me.id || null,
         ...(activate
@@ -753,6 +769,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     .where(and(eq(invitations.email, email), isNull(invitations.accepted_at)));
 
   if (userId) await setUserCompanies(c, userId, inviteCompanyIds);
+  if (activate) await clearSignInBlocks(c.env.DB, email);
 
   let emailAlias: string | null = null;
   if (userId) {
@@ -851,6 +868,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     invite_url,
     email_sent: sendResult.status === "sent",
     email_status: sendResult.status,
+    email_problem: emailProblem(sendResult),
     email_alias: emailAlias,
     ...(posPin ? { pos_pin_set: posPinSet } : {}),
   });
@@ -884,13 +902,6 @@ app.post(
     if (inv.accepted_at) {
       return c.json({ error: "Invitation was already accepted" }, 409);
     }
-    if (inv.expires_at < new Date().toISOString()) {
-      return c.json(
-        { error: "Invitation has expired — issue a new one instead" },
-        410
-      );
-    }
-
     const identity = await activeCompanyEmailIdentity(c.env, c.get("companyCode"));
     const invite_url = publicUrl(c.env, `/invite/${await newInviteToken(db, inv)}`, identity.companyCode);
     const sendResult = await sendEmail(c.env, {
@@ -914,6 +925,7 @@ app.post(
       invite_url,
       email_sent: sendResult.status === "sent",
       email_status: sendResult.status,
+      email_problem: emailProblem(sendResult),
     });
   }
 );
@@ -925,7 +937,7 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
 
   const db = getDb(c.env);
   const urows = await db
-    .select({ email: users.email, status: users.status })
+    .select({ email: users.email, status: users.status, role_id: users.role_id, department_id: users.department_id, position_id: users.position_id, manager_id: users.manager_id })
     .from(users)
     .where(eq(users.id, id))
     .limit(1);
@@ -948,18 +960,17 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
     .orderBy(desc(invitations.id))
     .limit(1);
   if (rows.length === 0) {
-    return c.json({ error: "No pending invitation for this member" }, 404);
+    if (member.status !== "invited") {
+      return c.json({ error: "No pending invitation for this member" }, 404);
+    }
+    const allowed = await invitedWithinActorCompanies(c, member.email);
+    if (!allowed.ok) return c.json(allowed.body, 403);
+    const issued = await reissueInvitation(c, { id, ...member, role_id: member.role_id }, null);
+    return c.json({ ok: true, invite_url: issued.invite_url, email_sent: issued.email_sent, email_status: issued.email_status, email_problem: issued.email_problem });
   }
   const inv = rows[0];
   const gate = await invitedWithinActorCompanies(c, inv.email);
   if (!gate.ok) return c.json(gate.body, 403);
-  if (inv.expires_at < new Date().toISOString()) {
-    return c.json(
-      { error: "Invitation has expired — issue a new one instead" },
-      410
-    );
-  }
-
   const identity = await activeCompanyEmailIdentity(c.env, c.get("companyCode"));
   const invite_url = publicUrl(c.env, `/invite/${await newInviteToken(db, inv)}`, identity.companyCode);
   const sendResult = await sendEmail(c.env, {
@@ -983,8 +994,21 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
     invite_url,
     email_sent: sendResult.status === "sent",
     email_status: sendResult.status,
+    email_problem: emailProblem(sendResult),
   });
 });
+
+async function neverAcceptedInvitation(
+  env: Env,
+  userId: number,
+  status: string,
+  row: { password_hash: string | null; invited_at: string | null; joined_at: string | null } | undefined,
+): Promise<boolean> {
+  if (row?.password_hash) return false;
+  if (status === "invited") return true;
+  if (!row?.invited_at || row.joined_at) return false;
+  return !(await env.DB.prepare(`SELECT 1 AS held FROM field_pins WHERE user_id = ?`).bind(userId).first());
+}
 
 function changesSignInOrRights(body: Record<string, unknown>, now: Record<string, unknown>): boolean {
   const text = (v: unknown) => String(typeof v === "boolean" ? Number(v) : v ?? "").trim().toLowerCase();
@@ -1045,6 +1069,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     .where(eq(users.id, id))
     .limit(1);
   if (current.length === 0) return c.json({ error: "User not found" }, 404);
+  const signIn = await db.select({ password_hash: users.password_hash, invited_at: users.invited_at, joined_at: users.joined_at }).from(users).where(eq(users.id, id)).limit(1);
 
   const dirScope = salesDirectorScope(c, "users.manage");
   if (dirScope.scoped) {
@@ -1271,6 +1296,9 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     return c.json({ error: "No fields to update" }, 400);
   }
 
+  const neverJoined = !set.password_hash && (await neverAcceptedInvitation(c.env, id, current[0].status, signIn.at(0)));
+  if (neverJoined && set.status === "active") set.status = "invited";
+
   const auditedSet: Record<string, unknown> = { ...set };
   if ("password_hash" in auditedSet) auditedSet.password_hash = "(changed)";
   const before = current[0] as Record<string, unknown>;
@@ -1330,6 +1358,25 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     }
   }
 
+  let invitation: { email: string; email_sent: boolean } | null = null;
+  const movedFrom = typeof set.email === "string" && set.email !== current[0].email ? current[0].email : null;
+  const roleId = (set.role_id as number | undefined) ?? current[0].role_id;
+  if (neverJoined && (set.status ?? current[0].status) === "invited" && (movedFrom !== null || current[0].status === "disabled")) {
+    const sent = await reissueInvitation(c, {
+      id,
+      email: (set.email as string | undefined) ?? current[0].email,
+      role_id: roleId,
+      department_id: "department_id" in set ? (set.department_id as number | null) : current[0].department_id,
+      position_id: "position_id" in set ? (set.position_id as number | null) : current[0].position_id,
+      manager_id: "manager_id" in set ? (set.manager_id as number | null) : current[0].manager_id,
+    }, movedFrom);
+    invitation = { email: sent.email, email_sent: sent.email_sent };
+  } else if (neverJoined && movedFrom !== null) {
+    await endInvitations(db, [movedFrom]);
+  }
+
+  if (movedFrom !== null && !neverJoined) await announceSignInEmailChange(c.env, id, movedFrom, set.email as string);
+
   let finalCompanyIds: number[] | null = null;
   if (hasCompanyChange) {
     finalCompanyIds = await setUserCompanies(c, id, body.company_ids as number[]);
@@ -1341,6 +1388,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));
   }
+  if (body.password) await clearSignInBlocks(c.env.DB, (set.email as string | undefined) ?? current[0].email);
   if (body.status === "disabled") {
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));
@@ -1388,7 +1436,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     },
   });
 
-  return c.json({ ok: true });
+  return c.json({ ok: true, ...(invitation ? { invitation } : {}) });
 });
 
 app.delete("/:id", requirePermission("users.manage"), async (c) => {
@@ -1699,6 +1747,7 @@ app.post("/:id/reset-password", requirePermission("users.manage"), async (c) => 
     email: target.email,
     email_sent: sendResult.status === "sent",
     email_status: sendResult.status,
+    email_problem: emailProblem(sendResult),
   });
 });
 

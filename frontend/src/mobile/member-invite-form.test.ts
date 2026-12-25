@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { FORM_MEMBERS, FORM_MEMBERS_EDIT } from "./MobileModuleList";
-import {
+import { mayManageMembers,
   memberEditFormFor,
   memberInviteFormFor,
   PROJECT_CREATOR_FIELD,
   SCOPED_DIRECTOR_EDITABLE_MEMBER_FIELDS,
 } from "./member-invite-form";
+import type { AuthUser } from "../types";
 import { stripComments } from "../auth/sourceScan.testutil";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -27,9 +28,9 @@ describe("memberInviteFormFor", () => {
     expect(keys(memberInviteFormFor(FORM_MEMBERS, true))).not.toContain("role_id");
   });
 
-  test("only the Role field goes — email, name, department, position and phone stay", () => {
+  test("only the Role and Company fields go — email, name, department, position and phone stay", () => {
     expect(keys(memberInviteFormFor(FORM_MEMBERS, true))).toEqual(
-      keys(FORM_MEMBERS).filter((k) => k !== "role_id"),
+      keys(FORM_MEMBERS).filter((k) => k !== "role_id" && k !== "company_ids"),
     );
   });
 
@@ -187,5 +188,14 @@ describe("the desktop Team page decides scoped from the same two facts", () => {
 
   test("the desktop member profile gets no manage rights for that caller", () => {
     expect(directory).toMatch(/canManage=\{\s*canManage\s*&&\s*!salesDirScoped\s*\}/);
+  });
+});
+
+describe("mayManageMembers", () => {
+  test("Add and Edit are offered only to those the server lets save", () => {
+    const none = () => false;
+    expect(mayManageMembers({ position_name: "Storekeeper" } as AuthUser, none)).toBe(false);
+    expect(mayManageMembers({ position_name: "Sales Director" } as AuthUser, none)).toBe(true);
+    expect(mayManageMembers({ position_name: "Storekeeper" } as AuthUser, (p) => p === "users.manage")).toBe(true);
   });
 });

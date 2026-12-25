@@ -4,7 +4,7 @@ import { DateField } from "../../vendor/scm/components/DateField";
 import { DAY_NAMES } from "../../lib/meetings";
 import { Person, Tag } from "./HrTablePage";
 import { useAttendanceTransactions, type AttendanceTransaction } from "./hrApi";
-import { SHOW_OPTIONS, matchesShow, minutesLabel, summarise, transactionStatus, type TransactionShow } from "./attendanceTransactions";
+import { SHOW_OPTIONS, matchesShow, minutesLabel, summarise, transactionStatus, type TransactionShow } from "./attendanceTransactionRules";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const weekday = (ymd: string) => DAY_NAMES[new Date(`${ymd}T00:00:00Z`).getUTCDay()];

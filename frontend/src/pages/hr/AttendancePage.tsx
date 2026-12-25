@@ -12,7 +12,7 @@ import { HR, useAttendance, useWorkingHours, type WorkDay } from "./hrApi";
 import { cellOf, monthBounds, pad2, type Cell } from "./attendanceMonth";
 import { AttendanceDayPunches } from "./AttendanceDayPunches";
 import { AttendanceTransactions } from "./AttendanceTransactions";
-import { lateLabel, minutesLabel, parseShow } from "./attendanceTransactions";
+import { lateLabel, minutesLabel, parseShow } from "./attendanceTransactionRules";
 import { todayMY } from "../../../../shared/src/vendor/shared/format";
 import { ATTENDANCE_STATUSES } from "../../vendor/shared/hr-attendance";
 

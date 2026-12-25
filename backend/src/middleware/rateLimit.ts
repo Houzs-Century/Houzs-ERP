@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import type { Env } from "../types";
-import { clearAuthAttempts, reserveAuthAttempt } from "../services/authAttempts";
+import { clearAuthAttempts, loginEmailKey, reserveAuthAttempt } from "../services/authAttempts";
 
 
 const RL_PREFIX = "rl:";
@@ -87,4 +87,16 @@ export async function clearRateLimit(
   key: string,
 ): Promise<void> {
   if (key) await clearAuthAttempts(c.env.DB, keyFor(bucket, key));
+}
+
+/** A new password starts with no wrong tries: the per-email cap and every address's cap for that email. */
+export async function clearSignInBlocks(db: Env["DB"], email: string): Promise<void> {
+  const address = email.toLowerCase().trim();
+  await clearAuthAttempts(db, loginEmailKey(address));
+  const prefix = keyFor("login", `${address}:`);
+  try {
+    await db.prepare(`DELETE FROM auth_attempts WHERE substr(key, 1, ?) = ?`).bind(prefix.length, prefix).run();
+  } catch (e) {
+    console.warn("[auth-attempts] clear failed", e);
+  }
 }

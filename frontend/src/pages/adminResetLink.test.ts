@@ -48,7 +48,7 @@ describe.each(screens)("%s", (_path, src) => {
   });
 
   test("still reports delivery status, so a disabled channel is not read as success", () => {
-    expect(responseWindows(src).some((w) => /email_status/.test(w))).toBe(true);
+    expect(responseWindows(src).some((w) => /email_problem/.test(w))).toBe(true);
   });
 
   test("tells the admin the account is unchanged until the member clicks", () => {

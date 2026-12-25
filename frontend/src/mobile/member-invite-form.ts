@@ -1,4 +1,11 @@
+import { isSalesDirectorUser } from "../auth/salesAccess";
+import type { AuthUser } from "../types";
 import type { FormSchema } from "./MobileModuleForm";
+
+/** Who is offered Add and Edit on the phone's member list: the same people the server lets save. */
+export function mayManageMembers(user: AuthUser | null | undefined, can: (perm: string) => boolean): boolean {
+  return can("users.manage") || isSalesDirectorUser(user);
+}
 
 /**
  * The phone's New Member form for THIS caller.
@@ -8,11 +15,12 @@ import type { FormSchema } from "./MobileModuleForm";
  * stored with the baseline role whatever it carries (routes/users.ts,
  * docs/bugs/0887), and the desktop invite for the same caller has no Role
  * picker. A picker here would be a choice the save ignores, so the field is
- * ABSENT. Everyone else keeps the form as it is.
+ * ABSENT. The company is not theirs to choose either: the new member joins the
+ * company the director is working in. Everyone else keeps the form as it is.
  */
 export function memberInviteFormFor(form: FormSchema, scopedSalesDirector: boolean): FormSchema {
   if (!scopedSalesDirector) return form;
-  return { ...form, fields: form.fields.filter((f) => f.key !== "role_id") };
+  return { ...form, fields: form.fields.filter((f) => f.key !== "role_id" && f.key !== "company_ids") };
 }
 
 /**

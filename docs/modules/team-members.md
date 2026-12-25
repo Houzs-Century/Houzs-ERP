@@ -8,9 +8,26 @@ Sales-Director carve-out for their own department.
 
 ## Statuses and flow
 
-- `users.status`: only invite sets `invited`; `PATCH /:id` may only move it to
-  `active` or `disabled` — never back to `invited`, and an edit never
-  re-sends the invite.
+- `users.status`: `PATCH /:id` accepts `active` or `disabled`. Switching on a
+  member who never accepted their invitation (no password, no crew PIN) stores
+  `invited` again and emails a new invitation; changing the email of a member
+  still waiting moves the invitation to the new address and sends it again.
+  Both answer `invitation: {email, email_sent}`.
+- Inviting someone already on the list (`POST /invite`) keeps their department,
+  Title, reports-to, phone and companies when the form leaves them out or empty;
+  clearing one is done on their profile. A kept Title that belongs to another
+  department is dropped.
+- Invite, both Resend routes and reset-password also answer `email_problem`:
+  null when the email went, else why not, in words (`emailProblem`,
+  `services/email.ts`). Desktop and phone show it beside the link to copy.
+- `GET /api/users` carries `invite_expired`; the list shows "Expired". Both
+  Resend routes renew an expired invitation for 14 days; Copy Link still refuses it.
+- Changing the sign-in email of a member who has joined emails a notice to the
+  old and the new address (`services/signInEmailNotice.ts`). The desktop profile
+  edits email and phone; the phone offers Add and Edit member only with
+  `users.manage` or the Sales Director position.
+- A pending member's desktop profile has the Invitation card (send, copy link,
+  cancel); the phone has the Pending Invitations card.
 - Invitation rows: `pending` → `accepted` (`accepted_at` set) or **revoked**
   (row deleted, and its placeholder user deleted with it). "Expiring soon
   (<2d)" / "Expired" are computed client-side from `expires_at`
@@ -59,6 +76,13 @@ Sales-Director carve-out for their own department.
   restricted / sales, profile, money / config / fleet); a new Title has no row
   and follows its name (an unknown name is full) until it is set there.
   Renaming a Title no longer changes anyone's access once its row exists.
+
+## Two-step sign-in reset
+
+`POST /api/users/:id/totp/disable` (`users.manage` + the account-takeover company
+rule) switches a member's two-step sign-in off. "Reset two-step sign-in" on the
+desktop profile's Account access card and in the phone's member actions; both
+read `lib/resetTwoStep.ts`.
 
 ## Crew PIN sign-in (staff code + PIN)
 
@@ -162,8 +186,8 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   Deleting either registration is a security decision, not a cleanup.
 - A member's company list is changed only for the companies the editor holds; a grant for another company stays as it was. While the editor's own companies cannot be read, the change is refused (503 `companies_unread`). Anything on a full-access member needs full access (roles-permissions.md).
 - Every write on `/api/users/:id` checks companies (`lib/actor-company-gate.ts`). Password, sign-in email, role, Title, company email, the two access ticks and deletion need ALL the member's companies; other details need ONE in common. A member keeps at least one company (disable instead of emptying the list). `tests/userInviteLinks.test.ts` walks every such route, so a new one needs the check too.
-- A new password (own change, reset link, admin, re-invite) or a new sign-in email ends every reset link already sent (`services/passwordResetLinks.ts`).
-- An invitation must name a company the inviter holds (400 otherwise); with none named it uses theirs.
+- A new password (own change, reset link, admin, re-invite) or a new sign-in email ends every reset link already sent (`services/passwordResetLinks.ts`). A new password (reset link, admin, invite with password) also lifts the wrong-password block for that email (`clearSignInBlocks`); a new crew PIN lifts both PIN locks.
+- An invitation must name a company the inviter holds (400 otherwise); with none named it uses theirs. A scoped Sales Director's invite always joins the company they are working in. The phone invite and edit forms offer the company choice.
 - `GET /invitations` never returns a link, and lists only accounts whose companies the reader holds. A Sales Director may re-invite only an account still `invited` in their own department; only an admin (`users.manage`) brings back a disabled one, by invitation or by PATCH `status`.
 - Account-takeover actions (`impersonate`, `reset-password`,
   `totp/disable`) must require the target's companies to be a **subset** of

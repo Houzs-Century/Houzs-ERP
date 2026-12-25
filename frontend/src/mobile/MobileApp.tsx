@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { canOperateDeliveryOrders, canDriverCompleteDelivery, canOperateSalesInvoices, canOperateGoodsReceipts, canOperatePurchaseOrders, canViewFairReport, isSalesDirectorUser, canChangeProjectCreators } from "../auth/salesAccess";
-import { memberEditFormFor, memberInviteFormFor } from "./member-invite-form";
+import { mayManageMembers, memberEditFormFor, memberInviteFormFor } from "./member-invite-form";
 import { supplierFormFor } from "./supplier-form";
 import { capability, type CapabilityKey } from "../auth/capabilities";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
@@ -691,7 +691,10 @@ function MobileAppInner() {
               ? canOperatePurchaseOrders(can, pageAccess)
               : true;
     const purchaseKind = MODULE_TO_PURCHASE_DOC[k] as PurchaseDocKind | undefined;
-    const onNew = purchaseKind
+    const mayNotAddMember = k === "members" && !mayManageMembers(user, can);
+    const onNew = mayNotAddMember
+      ? undefined
+      : purchaseKind
       ? mayCreatePurchaseDoc(purchaseKind, can, pageAccess)
         ? () => setScreen({ t: "purchase-doc-new", key: k, title: screen.title, kind: purchaseKind })
         : undefined
@@ -773,7 +776,9 @@ function MobileAppInner() {
       (canOperateDeliveryOrders(user, can, pageAccess) || canDriverCompleteDelivery(user));
     overlay = <MobileModuleDetail moduleKey={screen.key} row={screen.row} title={screen.title}
       onBack={() => setScreen({ t: "module", key: screen.key, title: screen.title })}
-      onEdit={screen.key !== "delivery-orders-mfg"
+      onEdit={screen.key === "members" && !mayManageMembers(user, can)
+        ? undefined
+        : screen.key !== "delivery-orders-mfg"
         ? (fresh?: Record<string, unknown>) => setScreen({ t: "module-form", key: screen.key, mode: "edit", row: fresh ?? screen.row })
         : canOperateDeliveryOrders(user, can, pageAccess) && screen.row?.id
           ? () => setScreen({ t: "do-edit", key: screen.key, row: screen.row, title: screen.title })

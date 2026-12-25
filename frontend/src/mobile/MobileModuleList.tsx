@@ -1,4 +1,5 @@
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore, poHeaderDeliverBeforeLate, type PoHeaderDates } from "../vendor/scm/lib/deliver-before";
+import { memberSaveOutcome } from "./member-form-outcome";
 import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { siCreditNotesSen, siDepositAppliedSen, siOutstandingSen, siIsCancelled } from "../vendor/scm/lib/si-outstanding";
@@ -812,6 +813,7 @@ export const FORM_MEMBERS: FormSchema = {
   updatePath: (id) => `/api/users/${encodeURIComponent(id)}`,
   idKey: "id",
   responseIdKeys: ["id"],
+  outcome: memberSaveOutcome,
   fields: [
     { key: "email", label: "Email", type: "email", required: true, placeholder: "member@example.com" },
     { key: "name", label: "Name", type: "text" },
@@ -822,6 +824,7 @@ export const FORM_MEMBERS: FormSchema = {
     { key: "position_id", label: "Position", type: "select", placeholder: "Unassigned",
       optionsSource: { base: "core", path: "/api/positions", listKey: "positions", value: (r) => r.id, label: (r) => `${r.name}${r.department_name ? ` (${r.department_name})` : ""}` } },
     { key: "phone", label: "Phone", type: "tel" },
+    { key: "company_ids", label: "Company", type: "companies" },
   ],
 };
 
@@ -837,6 +840,7 @@ export const FORM_MEMBERS_EDIT: FormSchema = {
     { key: "position_id", label: "Position", type: "select", placeholder: "Unassigned",
       optionsSource: { base: "core", path: "/api/positions", listKey: "positions", value: (r) => r.id, label: (r) => `${r.name}${r.department_name ? ` (${r.department_name})` : ""}` } },
     { key: "phone", label: "Phone", type: "tel" },
+    { key: "company_ids", label: "Company", type: "companies" },
     { key: "status", label: "Status", type: "select", options: [
       { value: "active", label: "Active" }, { value: "disabled", label: "Disabled" },
     ], placeholder: "No change" },
@@ -1147,7 +1151,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     secondary: (r) => join(r.position_name, r.department_name, r.email),
     right: (r) => r.status ?? "",
     search: (r) => join(r.name, r.email, r.phone, r.position_name, r.department_name, r.role_name),
-    pill: (r) => humanize(pick(r, "status")),
+    pill: (r) => (r.invite_expired ? "Expired" : humanize(pick(r, "status"))),
     variant: "person",
     avatar: (r) => r.name || r.email || "",
     subline: (r) => join(pick(r, "positionName", "position_name"), pick(r, "departmentName", "department_name")),

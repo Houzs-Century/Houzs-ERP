@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesShow, minutesLabel, parseShow, summarise, transactionStatus } from "./attendanceTransactions";
+import { matchesShow, minutesLabel, parseShow, summarise, transactionStatus } from "./attendanceTransactionRules";
 import type { AttendanceDay, AttendanceTransaction } from "./hrApi";
 
 const side = { at: "", clock: "09:00", source: "PHONE" as const, geo: null, siteName: null, distanceM: null, lat: null, lng: null, accuracyM: null, hasPhoto: false };
