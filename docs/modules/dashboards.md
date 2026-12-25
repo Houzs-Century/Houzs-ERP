@@ -20,6 +20,12 @@
 - 金额一律显示完整的 "RM 15,000.00"，不缩写。
 - 点卡片、表格的金额或一行，会在右边打开它背后的明细（送货单、PO 行、案件），可搜索、有合计，点一行打开那张单。
 
+**画面**（各页共用 `components/scm-v2/OverviewKit.tsx`、`FigureTable.tsx`、`PageFilters.tsx`、`OverviewHero.tsx`）
+- 先放要有人处理的，再放数字，背景资料放最后。
+- 怎么算的说明收在标题旁的 "i" 里，点了才显示；画面上只留日期、总数这类事实。算法改了，"i" 里那句也要改。
+- 手机：表格变成一行一笔（名称、主要数字、一行小字），次要的部分折起来，点一下打开；筛选收在一个 Filter 按钮。电脑：全部展开。
+- 手机菜单第一组是 Overviews：My Overview、Project、Quality、Logistic、Procurement Overview、Finance Dashboard、Fleet Health，只列这个人有权限打开的（`mobile/staffPages.ts` 的 `overviewsFirst`）。
+
 ## 1. Procurement Overview（采购）
 
 分两个 tab：Overview 和 Lead time & stock。
@@ -109,7 +115,7 @@
 
 - "已送" = 期间内开出的送货单（DO，状态 LOADED 或 DELIVERED），按 DO 日期算，也就是货上车那天。不等司机拍签收照（POD），否则司机忘了关单，那天就会显得送得少；没关单的另外在 Process gaps 显示。
 - Average per order = 送货单金额 ÷ 送货单张数。只算送货单，不含售后服务案例。
-- 按类别的平均：一张 DO 有床垫也有床架，就在两个类别各算一次，各自只算那个类别的金额。免费送的（配套床架、赠品枕头）和收费项目（运费、丢旧货、仓储）不算。
+- 按类别的平均：一张单只算一次，用整张单的金额。有沙发或床垫就归那一类，两样都没有才归床架。免费送的（配套床架、赠品枕头）和收费项目（运费、丢旧货、仓储）不算。
 - Average per lorry, per day = 当天有记录车牌的 DO 金额 ÷ 当天出车的车数，再按整个期间平均。车牌来自 DO 上的司机组（crew），没有的话用它被排进的那一趟车。现在大部分 DO 没填车牌，所以这一栏多数是空的。
 - Lorries：每辆车出车几天、送几张单、营业额、出车那天平均多少。Occupancy = 出车天数 ÷ 期间内到今天为止的工作天数（星期日不算）。自己的车没出车的天数也列出来，因为司机和分期付款是固定成本。
 - Each lorry, each day：每辆车每天送了几张单、多少钱。
