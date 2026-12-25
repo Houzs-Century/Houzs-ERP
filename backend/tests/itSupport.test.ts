@@ -18,6 +18,7 @@ import itSupport from "../src/routes/itSupport";
 const ENV = { IT_HUB_URL: "https://hub.example/", IT_HUB_API_KEY_HOUZS: "hub_hc_test-key", IT_HUB_API_KEY_2990: "hub_2990_test-key" };
 const AINA = { id: 42, email: "aina@houzs.test", name: "Aina", department_name: "Sales" };
 const NO_NAME = { id: 43, email: "noname@houzs.test", name: null };
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const SERVICE = { id: 0, email: "service@local", name: "Service" };
 
 function appAs(user: unknown, env: Record<string, string> = ENV, companyCode: string | null = "HOUZS") {
@@ -209,9 +210,9 @@ describe("/api/it-support", () => {
     form.set("reporter_department", "Board");
     form.set("user_agent", "forged");
     form.set("legacy_code", "DEV-1");
-    form.append("files", new File(["png-bytes"], "shot.png", { type: "image/png" }));
+    form.append("files", new File([PNG], "shot.png", { type: "image/png" }));
     form.append("files", new File([], "empty.png", { type: "image/png" }));
-    form.append("files", new File(["zip-bytes"], "logs.zip", { type: "" }));
+    form.append("files", new File(["PK\u0003\u0004zip"], "logs.zip", { type: "" }));
 
     const res = await appAs(AINA).request("/api/it-support/tickets", {
       method: "POST", body: form, headers: { "User-Agent": "Mozilla/Test" },
@@ -235,7 +236,8 @@ describe("/api/it-support", () => {
     const files = sent.getAll("files") as File[];
     expect(files).toHaveLength(2);
     expect(files[0].name).toBe("shot.png");
-    expect(await files[0].text()).toBe("png-bytes");
+    expect(new Uint8Array(await files[0].arrayBuffer())).toEqual(PNG);
+    expect(files[0].type).toBe("image/png");
     expect(files[1].name).toBe("logs.zip");
   });
 
@@ -257,7 +259,7 @@ describe("/api/it-support", () => {
 
     const many = new FormData();
     many.set("title", "x");
-    for (let i = 0; i < 6; i++) many.append("files", new File(["a"], `s${i}.png`, { type: "image/png" }));
+    for (let i = 0; i < 6; i++) many.append("files", new File([PNG], `s${i}.png`, { type: "image/png" }));
     expect((await appAs(AINA).request("/api/it-support/tickets", { method: "POST", body: many })).status).toBe(400);
     expect(calls).toHaveLength(0);
 
@@ -266,6 +268,23 @@ describe("/api/it-support", () => {
     expect(sent.get("title")).toBe("Printer");
     expect(sent.get("reporter_name")).toBe("noname@houzs.test");
     expect(sent.get("reporter_department")).toBeNull();
+  });
+
+  test("attachments are judged by what they contain, not by their name", async () => {
+    const calls = fakeHub(() => json({ code: "HC-0009", status: "open" }, 201));
+    const send = (file: File) => {
+      const form = new FormData();
+      form.set("title", "x");
+      form.append("files", file);
+      return appAs(AINA).request("/api/it-support/tickets", { method: "POST", body: form });
+    };
+    const res = await send(new File(["<svg/>"], "shot.png", { type: "image/png" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "shot.png is not a picture, an MP4 or MOV video, a PDF or a ZIP. Choose another file." });
+    expect((await send(new File(["PK\u0003\u0004"], "list.xlsx", { type: "" }))).status).toBe(400);
+    expect(calls).toHaveLength(0);
+    expect((await send(new File(["\u0000\u0000\u0000\u0018ftypheic"], "IMG_1.HEIC", { type: "" }))).status).toBe(201);
+    expect(((calls[0].body as FormData).getAll("files") as File[])[0].type).toBe("image/heic");
   });
 
   test("reply: needs text or a file; forwards both", async () => {
@@ -279,7 +298,7 @@ describe("/api/it-support", () => {
 
     const form = new FormData();
     form.set("body", "Still broken");
-    form.append("files", new File(["x"], "again.png", { type: "image/png" }));
+    form.append("files", new File([PNG], "again.png", { type: "image/png" }));
     const res = await app.request("/api/it-support/tickets/HC-0001/replies", { method: "POST", body: form });
     expect(res.status).toBe(201);
     expect(calls[0].url).toBe("https://hub.example/api/v1/sys/tickets/HC-0001/replies");

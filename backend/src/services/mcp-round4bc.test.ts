@@ -34,7 +34,7 @@ describe("round 4b: propose_mail_reply", () => {
     if (!p.ok) return;
     expect(p.path).toBe("/api/mail-center/threads/t-1/reply");
     expect(p.payload).toEqual({ text: "Yes, Friday works.", to: ["ann@cust.test"], cc: [], afterMessageId: "m2" });
-    expect(p.summary).toContain('Thread: "Quote for sofa" with Ann <ann@cust.test>');
+    expect(p.summary).toContain('Thread: "Quote for sofa" with "Ann" <ann@cust.test>');
     expect(p.summary).toContain("From mailbox: sales@houzs.test");
     expect(p.summary).toContain("To: ann@cust.test");
     expect(p.summary).toContain("Subject: Re: Quote for sofa");

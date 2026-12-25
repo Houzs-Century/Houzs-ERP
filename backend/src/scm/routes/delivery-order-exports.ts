@@ -26,6 +26,7 @@
 import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
+import { auditExport } from '../lib/export-audit';
 import { readDoListParams } from '../lib/do-list-read';
 import { buildDoExportRows } from '../lib/do-list-lines';
 import { readExportWindow } from '../lib/document-line-export';
@@ -51,4 +52,5 @@ export async function doExportRowsHandler(c: Ctx) {
 
 export const deliveryOrderExports = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryOrderExports.use('*', supabaseAuth);
+deliveryOrderExports.use('/export/rows', auditExport('delivery_order'));
 deliveryOrderExports.get('/export/rows', doExportRowsHandler);

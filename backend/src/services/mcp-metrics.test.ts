@@ -166,11 +166,11 @@ describe("everyday Chinese and English questions", () => {
 
   it("a question about one document is detail, never a metric and never logged as unanswered", () => {
     for (const q of ["HC-SO-013402 送货了吗", "What is the delivery date of HC-SO-013402?", "PO-2612-0001 收货了没有", "Has 2990-DO-00012 been delivered?"]) {
-      const r = metricDefinition({ question: q });
+      const r = metricDefinition({ question: q }, true);
       expect(r.body, q).toMatchObject({ matched: false, detail: true, answer: DETAIL_ANSWER });
       expect(r.note, q).toBe("");
     }
-    expect(metricDefinition({ question: "sales 2026-12" }).body).toMatchObject({ matched: true });
+    expect(metricDefinition({ question: "sales 2026-12" }, true).body).toMatchObject({ matched: true });
   });
 
   it("no Chinese matcher word starts with a common surname character, so names cannot be assembled from vocabulary", () => {
@@ -269,7 +269,7 @@ describe("staff English first", () => {
 
   it("turnover of stock, staff, customers or suppliers and cash flow are not defined, not sales or POS; sales turnover stays sales", () => {
     for (const q of ["stock turnover", "inventory turnover", "turnover of staff", "customer turnover", "supplier turnover", "cash flow this month", "现金流多少", "库存周转多少", "turnover rate", "库存总额", "平均每天送几单", "average deliveries per day", "本月采购了多少钱", "average order value", "sales per day"]) {
-      const r = metricDefinition({ question: q });
+      const r = metricDefinition({ question: q }, true);
       expect(r.note, q).toBe("no-guide");
       expect(r.body, q).toMatchObject({ matched: false });
     }
@@ -285,7 +285,7 @@ describe("staff English first", () => {
       "how much does customer Tan owe us", "how much did Ali sell this month", "how much did we sell to IKEA", "how much does this customer owe", "how many orders from Lim Furniture",
     ]) {
       expect(questionScope(q), q).toBe("detail");
-      const r = metricDefinition({ question: q });
+      const r = metricDefinition({ question: q }, true);
       expect(r.note, q).toBe("");
       expect(r.body, q).toMatchObject({ matched: false, detail: true, answer: DETAIL_ANSWER });
     }
@@ -311,5 +311,38 @@ describe("staleChecks", () => {
     expect(staleChecks({ value: { periods: [] } }, "2026-12-20")[0]).toMatchObject({ posted: false, stale: true });
     expect(staleChecks({ value: { periods: [] } }, "2026-12-05")[0]).toMatchObject({ posted: false, stale: false });
     expect(staleChecks({ unavailable: "You don't have access to the finance dashboard." }, "2026-12-20")[0]).toMatchObject({ stale: null });
+  });
+});
+
+describe("revenue names two figures", () => {
+  const ids = (q: string, books: boolean) => {
+    const b = metricDefinition({ question: q }, books).body as { ambiguous?: string; metrics?: { id: string }[] };
+    return { say: b.ambiguous ?? "", ids: (b.metrics ?? []).map((m) => m.id) };
+  };
+  it("a person who may read the books gets orders taken first, and the booked figure named and offered", () => {
+    for (const q of ["what's our revenue this month", "营业额多少", "turnover this month"]) {
+      const r = ids(q, true);
+      expect(r.ids, q).toEqual(["erp.sales.amount_rm", "erp.pnl.sales_rm"]);
+      expect(r.say, q).toMatch(/orders taken .*posted in the books .*provisional/s);
+    }
+  });
+  it("a person who may not is never offered the booked figure, and is told so", () => {
+    const r = ids("what's our revenue this month", false);
+    expect(r.ids).toEqual(["erp.sales.amount_rm"]);
+    expect(r.say).toMatch(/needs finance access/);
+  });
+  it("a day, a till, a showroom or one salesperson gets orders taken: the books only hold whole months", () => {
+    for (const q of ["today's revenue", "revenue yesterday", "pos revenue today", "revenue per salesperson", "各门店营业额", "pendapatan hari ini"]) {
+      const r = ids(q, true);
+      expect(r.ids, q).toEqual(["erp.sales.amount_rm"]);
+      expect(r.say, q).toMatch(/whole months/);
+    }
+  });
+  it("the other ways staff say it are understood too", () => {
+    for (const q of ["revenues this month", "net revenue", "本月营业收入", "pendapatan bulan ini", "hasil bulan ini"]) expect(ids(q, false).ids, q).toEqual(["erp.sales.amount_rm"]);
+    expect(ids("jualan bulan ini", false).ids[0]).toBe("erp.sales.amount_rm");
+  });
+  it("a question that says which figure is not called ambiguous", () => {
+    for (const q of ["sales this month", "sales turnover this month", "revenue in the books"]) expect(ids(q, true).say, q).toBe("");
   });
 });

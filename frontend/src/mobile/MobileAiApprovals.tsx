@@ -8,7 +8,8 @@ import {
   OPEN_UP_TO,
   PAIRS_SHOWN,
   rowProblems,
-  summaryLine,
+  NEW_RECORD,
+  summaryLines,
   useAiApprovals,
   useApprovalView,
   useDelegatedApprovals,
@@ -21,7 +22,7 @@ import { ApprovalOrders } from "../pages/ApprovalOrders";
 import { MobileConnectedApps } from "./MobileConnectedApps";
 import { ApprovalPhoto } from "../pages/ApprovalPhoto";
 import { downloadBulkExcel } from "../pages/aiApprovalExcel";
-import { checkText, fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
+import { fieldText, moduleText, noteLines, outcomeBadge, plainText, resultText, valueText } from "../pages/aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "../pages/useAiApprovalRun";
 
 const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
@@ -29,7 +30,7 @@ const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
   running: { text: "Running", cls: "b-brand" },
   stopped: { text: "Stopped part way", cls: "b-red" },
   done: { text: "Done", cls: "b-green" },
-  failed: { text: "ERP refused", cls: "b-red" },
+  failed: { text: "Approved, but not done", cls: "b-red" },
   check: { text: "Not known, check in ERP", cls: "b-red" },
   rejected: { text: "Rejected", cls: "b-grey" },
   expired: { text: "Expired", cls: "b-grey" },
@@ -65,8 +66,11 @@ function Details({ it }: { it: ApprovalItem }) {
       {pairs.map((p, i) => (
         <div key={i} style={{ borderTop: "1px solid var(--line2)", marginTop: 8, paddingTop: 6, fontSize: 12.5 }}>
           <div style={{ color: "var(--mut2)", fontWeight: 700, overflowWrap: "anywhere" }}>{fieldText(p.field)}</div>
-          <div style={{ color: "var(--mut)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Before: {valueText(p.field, p.before)}</div>
-          <div style={{ color: "var(--ink)", fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>After: {valueText(p.field, p.after)}</div>
+          {p.before !== NEW_RECORD && <div style={{ color: "var(--mut)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Before: {valueText(p.field, p.before)}</div>}
+          <div style={{ color: "var(--ink)", fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            {p.before === NEW_RECORD ? "" : "After: "}
+            {valueText(p.field, p.after)}
+          </div>
         </div>
       ))}
       {!it.orders && pairs.length < it.pairs.length && (
@@ -75,7 +79,7 @@ function Details({ it }: { it: ApprovalItem }) {
         </button>
       )}
       {problems.length > 0 && <div style={{ ...SMALL, marginTop: 8, color: "var(--red)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{problems.join("\n")}</div>}
-      {notes.length > 0 && <div style={{ ...SMALL, marginTop: 8, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notes.join("\n")}</div>}
+      {notes.length > 0 && <div style={{ ...SMALL, marginTop: 8, maxHeight: 288, overflowY: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notes.join("\n")}</div>}
     </>
   );
 }
@@ -85,12 +89,13 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
   const [typed, setTyped] = useState("");
   const typedOk = !it.typed || new RegExp(it.typed.rule).test(typed);
   const open = clicked ?? startOpen;
-  const st = STATE[it.state];
+  const badge = outcomeBadge(it.state, it.result);
+  const st = badge ? { text: badge, cls: badge === "Approved, but not done" ? "b-red" : "b-amber" } : STATE[it.state];
   const Chevron = open ? ChevronDown : ChevronRight;
-  const line = summaryLine(it);
+  const lines = summaryLines(it);
   const own = !it.forOwner;
   const note = noteFor(run, it.id);
-  const result = it.state === "check" ? checkText(it.result) : resultText(it.result, it.state === "done");
+  const result = resultText(it.result, it.state === "done");
   return (
     <div className="card" style={{ marginBottom: 10 }}>
       <div className="card-b">
@@ -114,7 +119,12 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
           {it.company && <span className="badge b-grey">{it.company}</span>}
           {it.forOwner && <span className="badge b-brand">For {it.forOwner.name}</span>}
         </div>
-        {line && (!open || it.bulk) && <div style={{ ...SMALL, marginTop: 6, ...(it.bulk ? {} : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{line}</div>}
+        {(!open || it.bulk) &&
+          lines.map((l, i) => (
+            <div key={i} className="line-clamp-3" style={{ ...SMALL, marginTop: i ? 2 : 8, fontSize: 13, color: "var(--ink)", overflowWrap: "anywhere" }}>
+              {l}
+            </div>
+          ))}
         {it.blocked && <div style={{ ...SMALL, marginTop: 8 }}>You can&apos;t approve this: it needs {it.blocked}, which you don&apos;t have. Its values are not shown to you. You can still reject it.</div>}
         {open && <Details it={it} />}
         {note && <div style={{ ...SMALL, marginTop: 8, fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: run.working ? "var(--ink)" : "var(--red)" }}>{plainText(note)}</div>}

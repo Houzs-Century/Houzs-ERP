@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { classifyPath, DATA_NOTICE, decodedPath, moneyKeyHidden, redactMoney, typedPathRefusal, withDataNotice } from "./mcp-access";
-import { actionOutcome, TOOL_FAILED } from "./mcp-actions";
+import { actionOutcome } from "./mcp-actions";
+import { OUTCOME_UNKNOWN } from "./mcp-outcome";
 import { routeOutcomeText } from "./mcp-route-writes";
 import { writeOutcome } from "./mcp-write-actions";
 import { PENDING_TTL_MS } from "./mcp-actions";
@@ -47,7 +48,7 @@ describe("security 8: a broken ERP answer never reaches the AI as internal text"
   it("every write outcome turns a 5xx into the generic text", () => {
     const body = { error: "relation \"scm.secret_table\" does not exist" };
     for (const t of [routeOutcomeText(500, body).text, writeOutcome("note", 502, body).text, actionOutcome("email", 503, body).text]) {
-      expect(t).toContain(TOOL_FAILED);
+      expect(t).toBe(OUTCOME_UNKNOWN);
       expect(t).not.toContain("secret_table");
     }
     expect(routeOutcomeText(404, body).text).toContain("could not find");

@@ -60,6 +60,7 @@ import {
   reopenPersonalMailbox,
   type PersonalMailboxAliasChange,
 } from "../lib/mail-provision";
+import { NOT_A_PICTURE, pictureTypeOf } from "../lib/file-content";
 
 const app = new Hono<{ Bindings: Env }>();
 app.use("*", ownerTierGate("users"));
@@ -468,13 +469,13 @@ app.put("/me/profile-pic", async (c) => {
   const user = c.get("user");
   if (!user) return c.json({ error: "Your session has expired. Please sign in again." }, 401);
   const filename = c.req.query("name") || `profile-${Date.now()}.bin`;
-  const contentType =
-    c.req.header("content-type") || "application/octet-stream";
   const buf = await c.req.arrayBuffer();
   if (!buf.byteLength) return c.json({ error: "Empty body" }, 400);
   if (buf.byteLength > 5 * 1024 * 1024) {
     return c.json({ error: "Image must be under 5 MB" }, 413);
   }
+  const contentType = await pictureTypeOf(buf);
+  if (!contentType) return c.json({ error: NOT_A_PICTURE }, 415);
 
   const key = `user/${user.id}/${Date.now()}-${filename.replace(/[^\w.\-]+/g, "_")}`;
   await c.env.POD_BUCKET.put(key, buf, {
@@ -531,12 +532,13 @@ app.put("/:id/profile-pic", requirePermission("users.manage"), async (c) => {
   const gate = await targetSharesActorCompany(c, id);
   if (!gate.ok) return c.json(gate.body, 403);
   const filename = c.req.query("name") || `profile-${Date.now()}.bin`;
-  const contentType = c.req.header("content-type") || "application/octet-stream";
   const buf = await c.req.arrayBuffer();
   if (!buf.byteLength) return c.json({ error: "Empty body" }, 400);
   if (buf.byteLength > 5 * 1024 * 1024) {
     return c.json({ error: "Image must be under 5 MB" }, 413);
   }
+  const contentType = await pictureTypeOf(buf);
+  if (!contentType) return c.json({ error: NOT_A_PICTURE }, 415);
   const key = `user/${id}/${Date.now()}-${filename.replace(/[^\w.\-]+/g, "_")}`;
   await c.env.POD_BUCKET.put(key, buf, { httpMetadata: { contentType } });
   const res = await c.env.DB.prepare(

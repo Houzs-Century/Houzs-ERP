@@ -84,6 +84,12 @@ rule) switches a member's two-step sign-in off. "Reset two-step sign-in" on the
 desktop profile's Account access card and in the phone's member actions; both
 read `lib/resetTwoStep.ts`.
 
+## Shop (POS) PIN
+
+- `POST /api/pos/set-pin` (your own) takes `current_pin` or
+  `confirm_password`. Setting (own or admin) and removing a
+  PIN write `user.pos_pin.self_set` / `.set` / `.clear`, never the PIN.
+
 ## Crew PIN sign-in (staff code + PIN)
 
 For drivers and helpers with no usable email (issue #5459 R3).

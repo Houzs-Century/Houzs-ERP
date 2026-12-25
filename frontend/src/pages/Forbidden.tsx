@@ -3,9 +3,41 @@ import { ShieldOff, ArrowLeft, Home } from "lucide-react";
 import { Button } from "../components/Button";
 import { CLOSED_PAGE } from "../lib/closedPage";
 
+const MENU_NAMES: Record<string, string> = {
+  "it.view": "IT pages",
+  projects: "Projects",
+  "projects.finances": "Project finances",
+  "projects.maintenance": "Project Maintenance",
+  "reports.fair": "the fair report",
+  sales: "Sales Entries",
+  "scm.procurement": "Procurement",
+  "scm.sales.orders": "Sales Orders",
+  "scm.sales.returns": "Delivery Returns",
+  "scm.sales.delivery": "Delivery Orders",
+  "scm.sales.invoices": "Sales Invoices",
+  "scm.warehouse": "Warehouse",
+  "scm.transportation": "Transportation",
+  "scm.finance": "Finance",
+  "scm.consignment": "Consignment",
+  scm: "Supply Chain",
+  service_cases: "Service Cases",
+  settings: "System Settings",
+  team: "Team",
+  users: "Team",
+};
+
+function menuName(page: string): string | null {
+  const parts = page.split(" / ")[0].split(".");
+  for (let n = parts.length; n > 0; n--) {
+    const found = MENU_NAMES[parts.slice(0, n).join(".")];
+    if (found) return found;
+  }
+  return null;
+}
+
 /**
  * A page this person may not open, or an address with no page. The address stays as it is.
- * `page` names the right that was missing, for whoever reads the element, never for the person.
+ * `page` is the right that was missing: the person reads the menu name it belongs to, never the right itself.
  */
 export function Forbidden({
   kind = "forbidden",
@@ -19,7 +51,8 @@ export function Forbidden({
   const navigate = useNavigate();
 
   const isForbidden = kind === "forbidden";
-  const headline = isForbidden ? CLOSED_PAGE.title : "Page not found";
+  const name = page ? menuName(page) : null;
+  const headline = isForbidden ? (name ? `You can't open ${name}` : CLOSED_PAGE.title) : "Page not found";
   const body = reason ?? (isForbidden ? CLOSED_PAGE.body : "There is no page at this address. Check the link, or go back.");
 
   return (

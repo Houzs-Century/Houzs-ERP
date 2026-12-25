@@ -109,10 +109,10 @@ export const isSettingsRoute = (route: CatalogRoute): boolean => SETTINGS_PATH.t
 /** The settings fence, at propose and again at confirm: only allowlisted settings routes, only allowlisted keys. */
 export function settingsRefusal(route: CatalogRoute, params: Record<string, string>): string | null {
   if (!isSettingsRoute(route)) return null;
-  const why = "a setting outside the AI allowlist (sign-in, access, attendance checks, email, bank files and the AI Connector's own switches are never changed through it). Change it in the ERP.";
+  const why = "a setting the AI may not change. Sign-in, access, attendance checks, email, bank files and the AI Connector's own switches are changed only by a person in the ERP.";
   const k = `${route.method} ${route.path}`;
   const spec = Object.prototype.hasOwnProperty.call(SETTINGS_ALLOWLIST, k) ? SETTINGS_ALLOWLIST[k] : undefined;
-  if (!spec || SETTINGS_NEVER.test(route.path)) return `${route.method} ${route.path} is ${why}`;
+  if (!spec || SETTINGS_NEVER.test(route.path)) return `this is ${why}`;
   const values = Object.values(params);
   if (spec.keys && !values.every((v) => spec.keys?.includes(v) && !SETTINGS_NEVER.test(v))) return `The setting "${values.join("/").slice(0, 60)}" is ${why}`;
   return null;
