@@ -67,7 +67,6 @@ async function claimOf(db: Db, companyId: number, id: number): Promise<Claim | u
   return (await db.select().from(hr_ot_claims).where(and(eq(hr_ot_claims.company_id, companyId), eq(hr_ot_claims.id, id))).limit(1)).at(0);
 }
 
-/** Nobody sets their own overtime, as nobody confirms it. */
 async function ownRefusal(c: Ctx, db: Db, companyId: number, employeeId: number): Promise<Response | null> {
   const userId = c.get("user").id;
   const own = (await db.select({ id: hr_employees.id }).from(hr_employees).where(and(eq(hr_employees.company_id, companyId), eq(hr_employees.user_id, userId))).limit(1)).at(0);
@@ -75,7 +74,6 @@ async function ownRefusal(c: Ctx, db: Db, companyId: number, employeeId: number)
   return refused ? c.json(refused.body, refused.status) : null;
 }
 
-/** The payroll months the day is paid in, or the finalised one that closes it. */
 async function payMonths(db: Db, companyId: number, workDate: string, emp: Emp): Promise<{ periods: string[]; closed: string | undefined }> {
   const [rulesOn, locked] = await Promise.all([payRulesResolver(db, companyId), lockedPeriods(db, companyId)]);
   const periods = periodsPaying(workDate, (p) => rulesOn(periodBounds(p).last).variablePayCutoffDay, emp.resigned_on ?? "");
@@ -95,7 +93,6 @@ const refreshSlips = async (db: Db, companyId: number, employeeId: number, perio
   for (const p of periods) await refreshDraftSlip(db, companyId, employeeId, p);
 };
 
-/** The worker hears about a claim they filed themselves. One HR or the punch made has nobody waiting. */
 const tellWorker = (c: Ctx, companyId: number, r: Claim, emp: Emp, approved: boolean, reason: string | null) =>
   notifyHrRequestDecided(c.env, {
     kind: "ot", companyId, requestId: r.id, requesterId: r.created_by != null && r.created_by === emp.user_id ? r.created_by : null, reviewerId: c.get("user").id, approved,
@@ -122,7 +119,6 @@ hrOvertime.post("/overtime", async (c) => {
   if (isDriverPosition(emp.position)) return c.json({ error: "driver", message: "Drivers are paid by trip, so they have no overtime." }, 409);
   const { periods, closed } = await payMonths(db, co.companyId, workDate, emp);
   if (closed) return c.json(LOCKED(closed), 409);
-  // The day's unconfirmed punch figure gives way to HR's, as it does to a worker's own report.
   const replaced = (r: Claim) => r.work_date === workDate && r.source === "AUTO" && r.status === "PENDING";
   const around = await claimsAround(db, co.companyId, emp.id, workDate);
   const hit = overlappingOt(workDate, next, around.filter((r) => !replaced(r)));
@@ -147,7 +143,6 @@ hrOvertime.post("/overtime", async (c) => {
   return c.json({ id: row.id }, 201);
 });
 
-/** The claim and its employee when this user may change it now, or the refusal. */
 async function editable(c: Ctx, db: Db, companyId: number): Promise<{ claim: Claim; emp: Emp; periods: string[] } | Response> {
   const claim = await claimOf(db, companyId, Number(c.req.param("id")));
   const emp = claim && (await employeeOf(db, companyId, claim.employee_id));
@@ -158,7 +153,6 @@ async function editable(c: Ctx, db: Db, companyId: number): Promise<{ claim: Cla
   return closed ? c.json(LOCKED(closed), 409) : { claim, emp, periods };
 }
 
-/** Writes only while the row still reads as it did, so two people never overwrite each other. */
 const saveClaim = async (db: Db, companyId: number, was: Claim, set: Partial<typeof hr_ot_claims.$inferInsert>): Promise<Claim | undefined> =>
   (
     await db
