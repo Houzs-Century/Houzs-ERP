@@ -65,6 +65,8 @@ export type AttendanceRules = {
   otBlockMin: number;
   /** False on a Sunday or public holiday: someone called in is never late (owner 2026-12-24). Hours and OT do not read it. */
   lateCounts: boolean;
+  /** The most lateness the day may carry, set by HR when it reduces or cancels a late day (owner 2026-12-25). Never adds lateness. */
+  lateCapMin?: number;
 };
 
 /** The day rules for a pay-rules snapshot. Lunch sits at 12:00 for its
@@ -95,7 +97,7 @@ export type AttendanceDay = {
 };
 
 export function computeAttendanceDay(clockInMin: number, clockOutMin: number, rules: AttendanceRules): AttendanceDay {
-  const rawLate = Math.max(0, clockInMin - rules.startMin);
+  const rawLate = Math.min(Math.max(0, clockInMin - rules.startMin), rules.lateCapMin ?? Infinity);
   const pastGrace = rawLate > rules.lateGraceMin;
   const isLate = pastGrace && rules.lateCounts;
   const lateMin = isLate ? rawLate : 0;
