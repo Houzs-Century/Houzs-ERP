@@ -40,3 +40,11 @@ describe("an in-flight read is joined until it settles", () => {
     expect(getInflight(key)).toBeUndefined();
   });
 });
+
+describe("reading a project", () => {
+  test("drops the remembered unread list, so the red number is read again", () => {
+    setCached("/api/notifications?unread=1&limit=20", { total_unread: 1 });
+    invalidateForMutation("/api/projects/7/read");
+    expect(getCached("/api/notifications?unread=1&limit=20")).toBeUndefined();
+  });
+});

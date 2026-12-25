@@ -340,6 +340,11 @@
       "file": "frontend/src/vendor/pos2990/shared/hr-commission.v5.test.ts",
       "text": "expect(carriedChanges(baselinesOf([p1, p2]), new Map()), 'P3 has nothing left to take').toEqual([]);",
       "why": "A test assertion message in a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. It names what the carry maths must return for an order already taken back; no screen shows it."
+    },
+    {
+      "file": "frontend/src/auth/AuthGate.phoneNotifications.test.tsx",
+      "text": "expect(screen.queryByText(\"You're all caught up.\")).toBeNull();",
+      "why": "A test asserting the claim is ABSENT while notices are waiting. Quoting a claim in order to forbid it is the opposite of making it."
     }
   ]
 }

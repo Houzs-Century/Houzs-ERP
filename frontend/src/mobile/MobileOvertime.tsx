@@ -10,6 +10,7 @@ import { formatDate } from "../lib/utils";
 import { minToHhmm } from "../vendor/shared/hr-pay-rules";
 import { todayMyt } from "../vendor/scm/lib/dates";
 import { DateField } from "../vendor/scm/components/DateField";
+import { focusCard, useRowInView } from "../lib/rowInView";
 import "./mobile.css";
 
 type OtStatus = "PENDING" | "CONFIRMED" | "REJECTED";
@@ -33,7 +34,7 @@ const SourceTag = ({ source }: { source?: OtSource }) =>
     <span style={{ fontSize: 10, fontWeight: 600, color: "var(--mut)", border: "1px solid var(--border, #d0d0d0)", borderRadius: 6, padding: "1px 5px" }}>From your punch</span>
   ) : null;
 
-export function OvertimeBody() {
+export function OvertimeBody({ focusId = null }: { focusId?: number | null }) {
   const qc = useQueryClient();
   const q = useQuery<OtData>({ queryKey: ["attendance", "ot"], queryFn: () => api.get<OtData>("/api/attendance/ot"), refetchInterval: 60_000 });
   const [workDate, setWorkDate] = useState(todayMyt());
@@ -81,6 +82,7 @@ export function OvertimeBody() {
   }
 
   const data = q.data;
+  useRowInView(focusId, !!data);
   const canSave = !busy && /^\d{2}:\d{2}$/.test(start) && /^\d{2}:\d{2}$/.test(end) && !!workDate;
 
   return (
@@ -122,7 +124,7 @@ export function OvertimeBody() {
       <div style={{ marginTop: 18, fontSize: 11, fontWeight: 700, letterSpacing: 0.6, color: "var(--mut)", textTransform: "uppercase" }}>My overtime</div>
       {data && data.mine.length === 0 && <div style={{ fontSize: 12.5, color: "var(--mut)", marginTop: 6 }}>None reported yet.</div>}
       {(data?.mine ?? []).map((c) => (
-        <div key={c.id} className="card" style={{ padding: "10px 12px", marginTop: 8, fontSize: 12.5 }}>
+        <div key={c.id} data-request-id={c.id} className="card" style={{ padding: "10px 12px", marginTop: 8, fontSize: 12.5, ...focusCard(c.id === focusId) }}>
           <div style={{ display: "flex", justifyContent: "space-between", color: "var(--ink)", fontWeight: 600 }}>
             <span style={{ display: "flex", alignItems: "center", gap: 6 }}>{formatDate(c.workDate)} · {windowLabel(c)} <SourceTag source={c.source} /></span>
             <span>{hoursLabel(c)}</span>
@@ -146,7 +148,7 @@ export function OvertimeBody() {
           <div style={{ marginTop: 22, fontSize: 11, fontWeight: 700, letterSpacing: 0.6, color: "var(--mut)", textTransform: "uppercase" }}>To confirm</div>
           {data.pending.length === 0 && <div style={{ fontSize: 12.5, color: "var(--mut)", marginTop: 6 }}>Nothing waiting.</div>}
           {data.pending.map((c) => (
-            <div key={c.id} className="card" style={{ padding: "10px 12px", marginTop: 8, fontSize: 12.5 }}>
+            <div key={c.id} data-request-id={c.id} className="card" style={{ padding: "10px 12px", marginTop: 8, fontSize: 12.5, ...focusCard(c.id === focusId) }}>
               <div style={{ display: "flex", justifyContent: "space-between", color: "var(--ink)", fontWeight: 600 }}>
                 <span>{c.empNo} · {c.employeeName}</span>
                 <span>{hoursLabel(c)}</span>

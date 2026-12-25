@@ -56,7 +56,8 @@ import {
   deriveComponentLife,
 } from "../../services/fleet-status";
 import { postPersonalNotice } from "../../services/personalNotice";
-import { uplineUserIds } from "../../services/orgScope";
+import { breakdownAudience } from "../../services/fleetBreakdownNotify";
+import { hrDates } from "../../services/hrRequestNotify";
 
 export const fleetMaintenance = new Hono<{ Bindings: Env; Variables: Variables }>();
 fleetMaintenance.use("*", supabaseAuth);
@@ -1371,22 +1372,19 @@ fleetMaintenance.post("/vehicles/:id/breakdowns", requireHouzsPerm("fleet.write"
       .map((x) => ({ id: x.id as string, plate: x.plate as string, region: null }));
 
     const reporterId = Number(c.get("houzsUser")?.id ?? NaN);
-    if (Number.isFinite(reporterId) && reporterId > 0) {
-      try {
-        const { data: lorryRow } = await sb.from("lorries").select("plate").eq("id", lorryId).maybeSingle();
-        const plate = (lorryRow?.plate as string) ?? "a lorry";
-        const targets = await uplineUserIds(c.env, reporterId);
-        const explicit = Array.isArray(body.notifyUserIds) ? (body.notifyUserIds as unknown[]).map((v) => Number(v)) : [];
-        await postPersonalNotice(c.env, {
-          userIds: [...new Set([...targets, ...explicit])],
-          category: "WARNING",
-          title: `Breakdown: ${plate} grounded`,
-          body: `${plate} has a critical breakdown${body.faultType ? ` (${String(body.faultType).trim()})` : ""} and cannot dispatch. ${affectedTrips.length} trip(s) affected. Assign a replacement lorry or 3PL.`,
-          source: "fleet_breakdown",
-        });
-      } catch (e) {
-        console.error("[fleet-breakdown] notify failed:", (e as Error).message);
-      }
+    try {
+      const { data: lorryRow } = await sb.from("lorries").select("plate").eq("id", lorryId).maybeSingle();
+      const plate = (lorryRow?.plate as string) ?? "a lorry";
+      const today = todayMyt();
+      await postPersonalNotice(c.env, {
+        userIds: await breakdownAudience(c.env, reporterId > 0 ? reporterId : null, Array.isArray(body.notifyUserIds) ? body.notifyUserIds : []),
+        category: "WARNING",
+        title: `Breakdown: ${plate} grounded, ${hrDates(today, today)}`,
+        body: `${plate} has a critical breakdown${body.faultType ? ` (${String(body.faultType).trim()})` : ""} and cannot dispatch. ${affectedTrips.length} trip(s) affected. Assign a replacement lorry or 3PL.`,
+        source: "fleet_breakdown",
+      });
+    } catch (e) {
+      console.error("[fleet-breakdown] notify failed:", (e as Error).message);
     }
   }
 

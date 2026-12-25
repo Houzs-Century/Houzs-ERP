@@ -2,12 +2,11 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb } from "../db/client";
-import { push_devices, users, roles, positions } from "../db/schema";
+import { push_devices, users } from "../db/schema";
 import { getSupabaseService } from "../db/supabase";
 import { computeFleetReminders } from "../scm/routes/fleet-maintenance";
 import { COMPLIANCE_DOC_LABELS, type ComplianceDocType } from "./fleet-status";
-import { hasPermission, parsePermissions } from "./permissions";
-import { positionGrantsWildcard } from "./positionPolicy";
+import { usersOnDeskFor } from "./permissionHolders";
 import { todayMyt } from "../scm/lib/my-time";
 import { apnsConfigured, sendApnsAlert } from "./apns";
 
@@ -21,6 +20,16 @@ export type PushReminderRunResult = {
   deadTokens: number;
 };
 
+/** The phones to remind: those who renew the documents (the fleet.write desk), once a day each. */
+export function fleetReminderDevices<T extends { userId: number; userStatus: string; lastSentOn: string | null }>(
+  devices: readonly T[],
+  deskUserIds: readonly number[],
+  today: string,
+): T[] {
+  const desk = new Set(deskUserIds);
+  return devices.filter((d) => d.lastSentOn !== today && d.userStatus === "active" && desk.has(Number(d.userId)));
+}
+
 export async function runPushFleetReminders(env: Env): Promise<PushReminderRunResult> {
   const none: PushReminderRunResult = { attempted: 0, sent: 0, failed: 0, deadTokens: 0 };
   if (!apnsConfigured(env)) return { ...none, reason: "apns_not_configured" };
@@ -28,28 +37,21 @@ export async function runPushFleetReminders(env: Env): Promise<PushReminderRunRe
   const today = todayMyt();
   const db = getDb(env);
 
+  const desk = await usersOnDeskFor(env, "fleet.write");
+
   const candidates = await db
     .select({
       deviceId: push_devices.id,
       token: push_devices.token,
       lastSentOn: push_devices.last_reminder_sent_on,
+      userId: users.id,
       userStatus: users.status,
-      rolePermissions: roles.permissions,
-      positionName: positions.name,
     })
     .from(push_devices)
     .innerJoin(users, eq(users.id, push_devices.user_id))
-    .innerJoin(roles, eq(roles.id, users.role_id))
-    .leftJoin(positions, eq(positions.id, users.position_id))
     .where(isNull(push_devices.disabled_at));
 
-  const due = candidates.filter(
-    (d) =>
-      d.lastSentOn !== today &&
-      d.userStatus === "active" &&
-      (hasPermission(parsePermissions(d.rolePermissions), "fleet.read") ||
-        positionGrantsWildcard(d.positionName ?? null)),
-  );
+  const due = fleetReminderDevices(candidates, desk.userIds, today);
   if (due.length === 0) return { ...none, reason: "no_due_devices" };
 
   const r = await computeFleetReminders(getSupabaseService(env));

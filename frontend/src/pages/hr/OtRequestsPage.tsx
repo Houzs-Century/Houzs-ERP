@@ -8,7 +8,8 @@
  * Mounted only for hr.ot.confirm (HrEmployees gates it); the server re-checks
  * every review. Endpoint and review match the phone + desktop OT feature
  * (#5849): GET /api/attendance/ot/admin, POST /api/attendance/ot/:id/review. */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { requestParam, useRowInView } from "../../lib/rowInView";
 import type { ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
@@ -76,7 +77,10 @@ export function OtRequestsPage() {
   const [params, setParams] = useSearchParams();
   const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : todayMY().slice(0, 7);
   const q = useQuery<OtAdmin>(["attendance-ot-admin", period], () => api.get<OtAdmin>(`/api/attendance/ot/admin?month=${period}`), [period], { keepPreviousData: true });
-  const [filter, setFilter] = useState<FilterKey>("PENDING");
+  const focusId = requestParam(params);
+  const [filter, setFilter] = useState<FilterKey>(focusId ? "ALL" : "PENDING");
+  useEffect(() => { if (focusId) setFilter("ALL"); }, [focusId]);
+  useRowInView(focusId, !!q.data);
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
 
@@ -158,7 +162,7 @@ export function OtRequestsPage() {
             </thead>
             <tbody>
               {shown.map((c) => (
-                <tr key={c.id} className="hover:bg-row-hover">
+                <tr key={c.id} data-request-id={c.id} className={cx("hover:bg-row-hover", c.id === focusId && "bg-primary-soft")}>
                   <td className="border-b border-border-subtle px-4 py-2">
                     <span className="flex items-center gap-2.5">
                       <Avatar name={c.employeeName} />

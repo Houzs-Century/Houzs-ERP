@@ -1,5 +1,6 @@
 import { useEffect, useState, lazy, type ReactNode } from "react";
 import { LazySlot } from "../components/LazySlot";
+import { NotificationsProvider } from "../hooks/useNotifications";
 import { headStartFailed, lazyPage } from "../lib/lazyPage";
 import { useAuth } from "./AuthContext";
 import {
@@ -147,11 +148,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  return mobileEnabled ? (
-    <LazySlot resetKey={slotKey("shell-mobile")} fallback={null}>
-      <MobileApp />
-    </LazySlot>
-  ) : (
-    <>{children}</>
+  return (
+    <NotificationsProvider>
+      {mobileEnabled ? (
+        <LazySlot resetKey={slotKey("shell-mobile")} fallback={null}>
+          <MobileApp />
+        </LazySlot>
+      ) : (
+        children
+      )}
+    </NotificationsProvider>
   );
 }
