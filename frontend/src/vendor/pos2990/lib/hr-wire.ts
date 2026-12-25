@@ -64,7 +64,8 @@ export const hrErrorMessage = (err: unknown): string => {
     try {
       const body = JSON.parse(raw.slice(brace)) as { reason?: unknown; error?: unknown };
       if (typeof body.reason === 'string' && body.reason) return body.reason;
-      if (typeof body.error === 'string' && body.error) return body.error.replace(/_/g, ' ');
+      if (typeof body.error === 'string' && body.error.includes(' ')) return body.error;
+      if (typeof body.error === 'string' && body.error) return 'That did not work. Try again, and tell IT if it happens again.';
     } catch {
       /* fall through to the raw string — still better than nothing */
     }
