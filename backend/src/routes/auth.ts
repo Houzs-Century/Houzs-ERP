@@ -39,6 +39,7 @@ import {
 } from "../services/authAttempts";
 import { storedTokenKey, storedTokenPair } from "../services/storedToken";
 import { revokeUserTokens } from "../services/mcp-store";
+import { cancelResetLinks } from "../services/passwordResetLinks";
 import { recordFailedLogin, recordRateLimitedOnce } from "../services/failedLogins";
 import { writeAudit } from "../services/audit";
 import { provisionPersonalMailbox } from "../lib/mail-provision";
@@ -430,12 +431,7 @@ app.post("/forgot-password", async (c) => {
     if (String(last.created_at).replace("T", " ") > cutoff) return done();
   }
 
-  await c.env.DB.prepare(
-    `UPDATE password_resets SET consumed_at = datetime('now')
-      WHERE user_id = ? AND consumed_at IS NULL`
-  )
-    .bind(user.id)
-    .run();
+  await cancelResetLinks(c.env, user.id);
 
   const token = generateToken();
   const expiresAt = isoIn(RESET_TTL_SECONDS);
@@ -714,11 +710,7 @@ app.post("/reset/:token", async (c) => {
   )
     .bind(hash, row.user_id)
     .run();
-  await c.env.DB.prepare(
-    `UPDATE password_resets SET consumed_at = datetime('now') WHERE id = ?`
-  )
-    .bind(row.id)
-    .run();
+  await cancelResetLinks(c.env, row.user_id);
   await bustUserSessions(c.env, row.user_id);
   await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(row.user_id).run();
   await writeAudit(c.env, {
@@ -782,6 +774,7 @@ app.post("/me/password", async (c) => {
   }
   const next = await hashPassword(body.next);
   await revokeUserTokens(c.env.DB, auth.user.id);
+  await cancelResetLinks(c.env, auth.user.id);
   await c.env.DB.prepare(
     `UPDATE users SET password_hash = ?, password_change_required_at = NULL WHERE id = ?`
   )

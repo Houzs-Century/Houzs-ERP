@@ -160,6 +160,24 @@ describe("a new password ends the member's AI connections", () => {
   });
 });
 
+describe("a new password ends every reset link already sent to that member", () => {
+  const link = async (userId: number, raw: string) =>
+    env.DB.prepare(`INSERT INTO password_resets (user_id, token, requested_by, expires_at) VALUES (?, ?, NULL, '2099-01-01')`)
+      .bind(userId, await storedTokenKey(raw)).run();
+
+  test.each(["changing it", "using one of two links"])("%s", async (how) => {
+    const [a, b] = [await seedUser(), await seedUser()];
+    for (const [id, raw] of [[a.id, "zz-one"], [a.id, "zz-two"], [b.id, "zz-other"]] as const) await link(id, raw);
+    const next = "An0ther-Secret-Pw!";
+    const done = how === "changing it"
+      ? await call("/api/auth/me/password", { token: await sessionToken(a.email), body: { current: PW, next } })
+      : await call("/api/auth/reset/zz-one", { body: { password: next } });
+    expect(done.status).toBe(200);
+    expect((await call("/api/auth/reset/zz-two", { body: { password: "Y3t-Another-Pw-99!" } })).status).toBe(410);
+    expect((await call("/api/auth/reset/zz-other")).status).toBe(200);
+  });
+});
+
 describe("invitation links are stored as hashes", () => {
   const invite = async (stored: string) => {
     const u = await seedUser();

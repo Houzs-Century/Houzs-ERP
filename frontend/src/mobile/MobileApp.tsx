@@ -793,7 +793,8 @@ function MobileAppInner() {
     const editedUserId = screen.row?.id != null ? Number(screen.row.id) : null;
     const schema = screen.mode === "edit" && screen.key === "members"
       ? memberEditFormFor(FORM_MEMBERS_EDIT, scopedSalesDirector,
-          canChangeProjectCreators(user, can("users.manage"), editedUserId))
+          canChangeProjectCreators(user, can("users.manage"), editedUserId),
+          typeof screen.row?.status === "string" ? screen.row.status : null)
       : screen.key === "members" && baseForm
         ? memberInviteFormFor(baseForm, scopedSalesDirector)
         : screen.key === "suppliers" && baseForm
