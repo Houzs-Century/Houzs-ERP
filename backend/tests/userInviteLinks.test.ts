@@ -370,3 +370,32 @@ describe("a password reset link already sent", () => {
     expect(open()).toEqual([41]);
   });
 });
+
+describe("an invitation to a company the inviter does not hold", () => {
+  it.each([["a new person", "zz-new@new.test"], ["a disabled member", "zz-back@new.test"]])("%s: refused, nothing changes", async (_who, email) => {
+    run("INSERT INTO users (id, email, status, password_hash) VALUES (30, 'zz-back@new.test', 'disabled', 'old')");
+    run("INSERT INTO user_companies VALUES (30, 2)");
+    const before = everything();
+    expect((await send("POST", "/invite", [2], { email, role_id: 3, password: "zz-Long-Enough-9931", company_ids: [1] })).status).toBe(400);
+    expect(everything()).toEqual(before);
+  });
+});
+
+it("reset links end before the new email is saved, so a save that fails half-way leaves none open", async () => {
+  run("INSERT INTO users (id, email, name, status) VALUES (40, 'zz-40@new.test', 'ZZ', 'active')");
+  run("INSERT INTO user_companies VALUES (40, 1)");
+  run("INSERT INTO password_resets (user_id, token, expires_at) VALUES (40, 'zz', '2099-01-01')");
+  run("DROP TABLE user_departments");
+  expect((await send("PATCH", "/40", [1], { email: "zz-moved@new.test", department_ids: [] })).status).toBe(500);
+  expect(run("SELECT id FROM password_resets WHERE consumed_at IS NULL")).toEqual([]);
+});
+
+it("a Sales Director's save that repeats the status does not write it", async () => {
+  run("INSERT INTO users (id, email, name, status, department_id) VALUES (30, 'zz-30@new.test', 'ZZ', 'active', 50)");
+  run("INSERT INTO user_companies VALUES (30, 1)");
+  asked.length = 0;
+  expect((await send("PATCH", "/30", [1], { name: "ZZ Renamed", status: "active" }, DIRECTOR)).status).toBe(200);
+  const saved = asked.find((q) => /^update "users" set/i.test(q));
+  expect(saved).toContain('"name"');
+  expect(saved).not.toMatch(/"status" =/);
+});

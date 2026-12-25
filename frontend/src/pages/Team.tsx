@@ -4942,7 +4942,7 @@ export function InvitePanel({
         position_id: scoped ? undefined : positionId || undefined,
         manager_id: managerId || undefined,
         phone: phone.trim() || undefined,
-        company_ids: scoped ? undefined : companyIds,
+        company_ids: scoped || !multiCompany ? undefined : companyIds,
         password: pw || undefined,
         pos_pin: pin || undefined,
       });
