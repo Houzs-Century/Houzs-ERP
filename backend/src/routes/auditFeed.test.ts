@@ -23,7 +23,7 @@ const ENTITY: Row[] = [
     field_changes: [
       { field: "remark", from: "a", to: "b" },
       { field: "unit_cost", from: 10, to: 12 },
-      { field: "supplier", from: null, to: { name: "ZZTEST Supplier", bank_details: { account_number: "123" }, pin: "1111" } },
+      { field: "supplier", from: null, to: { name: "ZZTEST Supplier", bank_details: { account_number: "ZZTEST-ACCOUNT" }, pin: "ZZTEST-PIN" } },
       { field: "bank_account_no", from: "1", to: "2" },
     ],
     status_snapshot: "CONFIRMED",
@@ -94,7 +94,7 @@ describe("GET /api/audit-feed: each row through the reader's module read", () =>
     expect(po.fields.map((f) => f.field)).toEqual(["remark", "unit_cost", "supplier"]);
     expect(po.fields[1]).toEqual({ field: "unit_cost", from: "hidden (no access)", to: "hidden (no access)" });
     expect(po.fields[2].to).toBe('{"name":"ZZTEST Supplier"}');
-    expect(JSON.stringify(body)).not.toMatch(/123|1111|bank/i);
+    expect(JSON.stringify(body)).not.toMatch(/ZZTEST-ACCOUNT|ZZTEST-PIN|bank/i);
     const hr = await call(HR_READER, { companyId: 1 });
     expect(hr.body.items.find((i) => i.kind === "hr_employee")?.fields.map((f) => f.field)).toEqual(["phone"]);
     expect(JSON.stringify(hr.body)).not.toMatch(/900101|900102/);
