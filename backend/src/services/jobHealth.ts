@@ -53,7 +53,6 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "ac-snapshot-so": DAY,
   "ac-snapshot-po": DAY,
   "assr-digest": DAY,
-  "proj-reminders": DAY,
   "tf-due-reminders": DAY,
   "client-errors": DAY,
   "idempotency-sweep": DAY,
