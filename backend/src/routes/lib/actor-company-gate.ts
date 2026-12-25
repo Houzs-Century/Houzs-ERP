@@ -16,6 +16,15 @@ export async function targetWithinActorCompanies(
   c: Context<{ Bindings: Env }>,
   targetUserId: number,
 ): Promise<{ ok: true } | { ok: false; body: { error: string; message: string } }> {
+  if (c.get("companyGrantsUnread") === true) {
+    return {
+      ok: false,
+      body: {
+        error: "companies_unread",
+        message: "The companies you work in could not be read just now, so nothing was changed. Please try again.",
+      },
+    };
+  }
   const mine = allowedCompanyIds(c);
   if (mine === undefined) return { ok: true };
   const r = await c.env.DB.prepare(

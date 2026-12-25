@@ -1172,6 +1172,10 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     if (clash.length && clash[0].id !== id) {
       return c.json({ error: "A user with that email already exists" }, 409);
     }
+    if (em !== current[0].email) {
+      const gate = await targetWithinActorCompanies(c, id);
+      if (!gate.ok) return c.json(gate.body, 403);
+    }
     set.email = em;
   }
 
