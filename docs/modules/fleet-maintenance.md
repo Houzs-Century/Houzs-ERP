@@ -78,6 +78,7 @@ appended) → `BREAKDOWN` (a non-RESOLVED breakdown case on a lorry that cannot 
 ## Rules that must not break
 
 - A grounding breakdown notifies the transport desk (`fleet.write`), the reporter's DIRECT manager and the picked people; never the reporter or the chain above (`services/fleetBreakdownNotify.ts`).
+- The daily phone reminder of expiring documents goes to the `fleet.write` desk (`*` roles only when nobody holds it by name), not to each `fleet.read` holder (`services/pushFleetReminders.ts`).
 - Renewals are **new rows** in the compliance vault — never `UPDATE` an
   existing row's expiry in place.
 - The flat expiry columns on `scm.lorries` (`road_tax_expiry` etc.) are a
