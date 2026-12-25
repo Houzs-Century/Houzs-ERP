@@ -57,6 +57,7 @@ export function alertProjectsCondition(user: {
   const byName = crew
     ? sql` OR lower(COALESCE(setup_crew, '')) LIKE ${`%"${crew}"%`} OR lower(COALESCE(dismantle_crew, '')) LIKE ${`%"${crew}"%`}`
     : sql``;
+  // company-scope: only narrows `projects`, which every caller has already held to the companies this person may open.
   return sql`${projects.id} IN (
     SELECT id FROM projects
      WHERE pic_id = ${user.id}
