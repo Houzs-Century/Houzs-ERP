@@ -109,6 +109,7 @@ const SOURCES: Record<ApprovalBadgeSource, { key: readonly string[]; path: strin
 };
 
 const SOURCE_ORDER = Object.keys(SOURCES) as ApprovalBadgeSource[];
+export const badgeSourceKeys = () => SOURCE_ORDER.map((s) => SOURCES[s].key);
 
 interface BadgeCountsResponse {
   counts?: Partial<Record<ApprovalBadgeSource, number | null>>;

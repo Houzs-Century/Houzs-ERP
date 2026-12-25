@@ -5,15 +5,7 @@ import { buildQueryKey } from "../hooks/useQuery";
 import { TRANSFERS_AWAITING_DELIVERY_KEY } from "../vendor/scm/lib/stock-queries";
 
 const background = (): ReadonlyArray<QueryKey> => [
-  badges.AMENDMENT_APPROVALS_KEY,
-  badges.PO_AMENDMENT_APPROVALS_KEY,
-  badges.PAYMENT_BACKDATE_APPROVALS_KEY,
-  badges.PAYMENT_REQUESTS_WAITING_KEY,
-  badges.IT_SUPPORT_UNREAD_KEY,
-  badges.FAIR_LINKS_TO_SETTLE_KEY,
-  badges.FINANCE_TODO_COUNT_KEY,
-  badges.PRODUCT_REQUEST_APPROVALS_KEY,
-  badges.MEETINGS_UNREAD_KEY,
+  ...badges.badgeSourceKeys(),
   badges.BADGE_COUNTS_KEY,
   ANNOUNCEMENT_FEED_KEY,
   ["pending-reminder"],
