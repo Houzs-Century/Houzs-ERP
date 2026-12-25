@@ -17,9 +17,10 @@ import {
   type ApprovalItem,
   type ApprovalListView,
 } from "../pages/AiConnectorApprovals";
+import { ApprovalOrders } from "../pages/ApprovalOrders";
 import { ApprovalPhoto } from "../pages/ApprovalPhoto";
 import { downloadBulkExcel } from "../pages/aiApprovalExcel";
-import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
+import { checkText, fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "../pages/useAiApprovalRun";
 
 const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
@@ -28,6 +29,7 @@ const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
   stopped: { text: "Stopped part way", cls: "b-red" },
   done: { text: "Done", cls: "b-green" },
   failed: { text: "ERP refused", cls: "b-red" },
+  check: { text: "Not known, check in ERP", cls: "b-red" },
   rejected: { text: "Rejected", cls: "b-grey" },
   expired: { text: "Expired", cls: "b-grey" },
 };
@@ -44,7 +46,7 @@ const EMPTY: Record<ApprovalFilter, string> = {
 
 function Details({ it }: { it: ApprovalItem }) {
   const [all, setAll] = useState(false);
-  const pairs = all ? it.pairs : it.pairs.slice(0, PAIRS_SHOWN);
+  const pairs = it.orders ? [] : all ? it.pairs : it.pairs.slice(0, PAIRS_SHOWN);
   const problems = rowProblems(it);
   const notes = noteLines(it.lines, it.company);
   return (
@@ -54,6 +56,11 @@ function Details({ it }: { it: ApprovalItem }) {
           <ApprovalPhoto it={it} />
         </div>
       )}
+      {it.orders && (
+        <div style={{ marginTop: 10 }}>
+          <ApprovalOrders orders={it.orders} />
+        </div>
+      )}
       {pairs.map((p, i) => (
         <div key={i} style={{ borderTop: "1px solid var(--line2)", marginTop: 8, paddingTop: 6, fontSize: 12.5 }}>
           <div style={{ color: "var(--mut2)", fontWeight: 700, overflowWrap: "anywhere" }}>{fieldText(p.field)}</div>
@@ -61,7 +68,7 @@ function Details({ it }: { it: ApprovalItem }) {
           <div style={{ color: "var(--ink)", fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>After: {valueText(p.field, p.after)}</div>
         </div>
       ))}
-      {pairs.length < it.pairs.length && (
+      {!it.orders && pairs.length < it.pairs.length && (
         <button type="button" className="btn-ghost" style={{ ...HALF, marginTop: 8 }} onClick={() => setAll(true)}>
           Show all {it.pairs.length} changes
         </button>
@@ -82,7 +89,7 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
   const line = summaryLine(it);
   const own = !it.forOwner;
   const note = noteFor(run, it.id);
-  const result = resultText(it.result, it.state === "done");
+  const result = it.state === "check" ? checkText(it.result) : resultText(it.result, it.state === "done");
   return (
     <div className="card" style={{ marginBottom: 10 }}>
       <div className="card-b">
