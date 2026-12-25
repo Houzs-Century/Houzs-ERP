@@ -92,7 +92,7 @@ describe("removals staff make by hand, opened (owner 2026-12-25)", () => {
 describe("other hand actions, opened (owner 2026-12-25)", () => {
   it("a reminder goes only to people who have not confirmed yet, and the card names the notice", async () => {
     const e = erp({ "/api/record-reads/announcements/ann1": { id: "ann1", title: "ZZTEST notice" } });
-    expect((await e.propose("POST", "/api/announcements/ann1/remind", { scope: "all" })).text).toContain("done by the person in the ERP");
+    expect((await e.propose("POST", "/api/announcements/ann1/remind", { scope: "all" })).text).toContain("only to people who have not confirmed yet");
     expect(e.rows).toEqual([]);
   });
 
