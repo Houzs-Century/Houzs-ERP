@@ -135,9 +135,9 @@ beforeEach(() => {
     { ...base, id: 6, state: "Sabah", contractor: "JH CONTRACTOR", status: "confirmed", archived_at: "2026-11-01", brand: "AKEMI", venue: "OLD", booth_no: "E9", start_date: "2026-12-11", end_date: "2026-12-13" },
   ];
   phasePhotos = [
-    { id: 900, project_id: 1, phase: "schedule", r2_key: "projects/1/schedule.png", caption: "handbook.png", content_type: "image/png" },
+    { id: 900, project_id: 1, phase: "schedule", r2_key: "project-phase-photos/1/schedule/a.png", caption: "handbook.png", content_type: "image/png" },
     { id: 901, project_id: 1, phase: "setup", r2_key: "projects/1/setup.jpg", caption: "setup.jpg", content_type: "image/jpeg" },
-    { id: 950, project_id: 5, phase: "schedule", r2_key: "projects/5/schedule.png", caption: "selangor.png", content_type: "image/png" },
+    { id: 950, project_id: 5, phase: "schedule", r2_key: "project-phase-photos/5/schedule/a.png", caption: "selangor.png", content_type: "image/png" },
   ];
   checklist = [
     { id: 10, project_id: 1, title: "Display Floor Plan" },
@@ -281,7 +281,7 @@ describe("region calendar schedule reference", () => {
     expect((await get(`/${TOKEN}/events/1/schedule/s901`)).status).toBe(404);
     expect((await get(`/${TOKEN}/events/1/schedule/s950`)).status).toBe(404);
     expect((await get(`/${TOKEN}/events/1/schedule/t100`)).status).toBe(404);
-    expect(bucketGets).toEqual(["projects/1/schedule.png"]);
+    expect(bucketGets).toEqual(["project-phase-photos/1/schedule/a.png"]);
   });
 
   test("an event outside the region is 404 and its schedule is never read", async () => {

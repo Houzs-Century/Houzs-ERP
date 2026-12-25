@@ -4,6 +4,7 @@ import { canWriteScmConfig } from '../lib/houzs-perms';
 import { scopeToCompany, activeCompanyId,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import type { Env, Variables } from '../env';
+import { NOT_A_PICTURE, pictureTypeOf } from '../../lib/file-content';
 
 
 export const categoriesApi = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -32,10 +33,13 @@ categoriesApi.post('/:id/hero-image', async (c) => {
     return c.json({ error: 'too_large', max: '4MB' }, 413);
   }
 
-  const ext = contentType.endsWith('jpeg') ? 'jpg' : 'png';
+  const pictureType = await pictureTypeOf(blob);
+  if (pictureType !== 'image/jpeg' && pictureType !== 'image/png') return c.json({ error: 'unsupported_type', reason: NOT_A_PICTURE }, 400);
+
+  const ext = pictureType === 'image/jpeg' ? 'jpg' : 'png';
   const key = `category-heroes/${id}.${ext}`;
 
-  await c.env.PUBLIC_ASSETS.put(key, blob, { httpMetadata: { contentType } });
+  await c.env.PUBLIC_ASSETS.put(key, blob, { httpMetadata: { contentType: pictureType } });
   await scopeToCompanyId(supabase.from('categories').update({ hero_image_key: key }).eq('id', id), co.companyId);
 
   return c.json({ ok: true, key });

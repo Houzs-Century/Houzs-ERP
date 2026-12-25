@@ -1,4 +1,5 @@
 import type { Env } from "../types";
+import { isProjectPhaseKey, isScriptType } from "../lib/served-file";
 import { storedTokenKey } from "./storedToken";
 
 /** Whose schedule a link reads. A contractor or brand link is one party's
@@ -232,8 +233,8 @@ async function planFileKey(env: Env, projectId: number, fileId: string, kind: Pl
   const id = Number(fileId.slice(1));
   if (fileId.startsWith("t")) {
     // company-scope: intentionally cross-company — see listPlanFiles.
-    return env.DB.prepare(
-      `SELECT a.r2_key, a.file_name, a.content_type
+    const row = await env.DB.prepare(
+      `SELECT a.r2_key, a.file_name, a.content_type, a.item_id
          FROM project_checklist_attachments a
          JOIN project_checklist pc ON pc.id = a.item_id
         WHERE a.id = ?
@@ -242,11 +243,12 @@ async function planFileKey(env: Env, projectId: number, fileId: string, kind: Pl
           AND lower(replace(pc.title, ' ', '')) LIKE ?`
     )
       .bind(id, projectId, PLAN_TITLE_LIKE[kind])
-      .first<KeyRow>();
+      .first<KeyRow & { item_id: number }>();
+    return row && (row.r2_key.startsWith(`task-attach/${row.item_id}/`) || row.r2_key.startsWith(`projects/${projectId}/`)) ? row : null;
   }
   if (kind !== "blank") return null;
   // company-scope: intentionally cross-company — see listPlanFiles.
-  return env.DB.prepare(
+  const legacy = await env.DB.prepare(
     `SELECT r2_key, file_name, mime_type AS content_type
        FROM project_attachments
       WHERE id = ?
@@ -256,6 +258,7 @@ async function planFileKey(env: Env, projectId: number, fileId: string, kind: Pl
   )
     .bind(id, projectId)
     .first<KeyRow>();
+  return legacy && legacy.r2_key.startsWith(`projects/${projectId}/`) ? legacy : null;
 }
 
 /** RFC 6266 disposition with an ASCII fallback, so a Chinese or quoted file
@@ -276,8 +279,9 @@ export async function streamPlanFile(
 ): Promise<Response | null> {
   const att = await planFileKey(env, projectId, fileId, kind);
   if (!att) return null;
+  if (att.r2_key.includes("..")) return null;
   const obj = await env.POD_BUCKET.get(att.r2_key);
-  if (!obj) return null;
+  if (!obj || isScriptType(att.content_type) || isScriptType(obj.httpMetadata?.contentType)) return null;
   return new Response(obj.body as ReadableStream, {
     headers: {
       "Content-Type": att.content_type || obj.httpMetadata?.contentType || "application/octet-stream",
@@ -509,7 +513,7 @@ export async function logShareExport(
 
 const SCHEDULE_ID_RE = /^s[1-9][0-9]{0,11}$/;
 
-type ScheduleRow = { id: number; caption: string | null; content_type: string | null };
+type ScheduleRow = { id: number; caption: string | null; content_type: string | null; r2_key: string };
 
 /** The Setup & Dismantle Schedule Reference of ONE event on the link's
  *  schedule: the handbook screenshots (phase 'schedule') and the free-text
@@ -517,7 +521,7 @@ type ScheduleRow = { id: number; caption: string | null; content_type: string | 
 export async function readScheduleReference(env: Env, scope: ShareScope, projectId: number): Promise<{ files: ShareFile[]; remark: string | null }> {
   // company-scope: intentionally cross-company — see listPlanFiles.
   const shots = await env.DB.prepare(
-    `SELECT id, caption, content_type
+    `SELECT id, caption, content_type, r2_key
        FROM project_phase_photos
       WHERE project_id = ?
         AND phase = 'schedule'
@@ -537,7 +541,7 @@ export async function readScheduleReference(env: Env, scope: ShareScope, project
     .bind(projectId, ...who.binds)
     .first<{ schedule_remark: string | null }>();
   return {
-    files: shots.results.map((r, i) => ({
+    files: shots.results.filter((r) => isProjectPhaseKey(r.r2_key, projectId, "schedule")).map((r, i) => ({
       fileId: `s${r.id}`,
       fileName: r.caption?.trim() || `schedule-${i + 1}`,
       contentType: r.content_type,
@@ -561,9 +565,9 @@ export async function streamScheduleFile(env: Env, projectId: number, fileId: st
   )
     .bind(Number(fileId.slice(1)), projectId)
     .first<{ r2_key: string; caption: string | null; content_type: string | null }>();
-  if (!row) return null;
+  if (!row || !isProjectPhaseKey(row.r2_key, projectId, "schedule")) return null;
   const obj = await env.POD_BUCKET.get(row.r2_key);
-  if (!obj) return null;
+  if (!obj || isScriptType(row.content_type) || isScriptType(obj.httpMetadata?.contentType)) return null;
   return new Response(obj.body as ReadableStream, {
     headers: {
       "Content-Type": row.content_type || obj.httpMetadata?.contentType || "application/octet-stream",

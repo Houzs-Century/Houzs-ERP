@@ -118,3 +118,16 @@ describe('the pile is uniform by construction', () => {
     expect(screen.getByText('Confirm Delivered (1)')).toBeTruthy();
   });
 });
+
+describe('a refused scan says why', () => {
+  test('the paper is not added and the sentence is shown', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: false, status: 429, headers: new Headers(),
+      json: async () => ({ error: 'Too many unknown QR codes. Please wait a few minutes and scan again.' }),
+    })));
+    await open();
+    await scan('a');
+    expect(screen.getByText(/Too many unknown QR codes/)).toBeTruthy();
+    expect(screen.queryByText('Scanned: 1')).toBeNull();
+  });
+});

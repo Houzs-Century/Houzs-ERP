@@ -240,8 +240,9 @@ describe('data minimisation', () => {
 describe('rate limiting', () => {
   test('every endpoint is limited, and the WRITE limits never loosen', () => {
     const code = codeOf(ROUTE);
-    /* One per endpoint, plus the per-document cap on each of the two writes. */
-    expect((code.match(/checkRateLimit\(/g) ?? []).length).toBe(6);
+    /* One per endpoint, the per-document cap on each of the two writes, and the
+       two wrong-code caps of the basket. */
+    expect((code.match(/checkRateLimit\(/g) ?? []).length).toBe(8);
 
     /* THE READ LIMIT LEFT survey_read's NUMBER ON 2026-08-26, deliberately, and
        this test says so rather than being deleted. `clientIp` is the PUBLIC
