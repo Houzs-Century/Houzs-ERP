@@ -30,6 +30,7 @@ import { shiftRulesResolver } from "./hr-shift-store";
 import { attendanceAllowance, attendanceDayFraction, type AttendanceAllowanceDay } from "./hr-attendance-allowance";
 import { buildPayslip, onPayroll, type AllowanceKind, type PayslipFigures } from "./hr-payslip";
 import { loadTripMonth } from "./hr-trip-store";
+import { todayMyt } from "../../scm/lib/my-time";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -300,4 +301,14 @@ export function payslipRow(companyId: number, period: string, s: PayslipFigures,
     },
     created_by: by,
   };
+}
+
+/** Works a draft slip out again after a figure behind it changed. An approved slip is left alone. */
+export async function refreshDraftSlip(db: Db, companyId: number, employeeId: number, period: string): Promise<void> {
+  const draft = and(eq(hr_payslips.company_id, companyId), eq(hr_payslips.employee_id, employeeId), eq(hr_payslips.period, period), eq(hr_payslips.status, "DRAFT"));
+  if (!(await db.select({ id: hr_payslips.id }).from(hr_payslips).where(draft).limit(1)).length) return;
+  const slip = (await computePeriod(db, companyId, period, todayMyt(), employeeId)).at(0);
+  if (!slip) return;
+  const { created_by: _keep, ...figures } = payslipRow(companyId, period, slip, null);
+  await db.update(hr_payslips).set({ ...figures, updated_at: new Date().toISOString() }).where(draft);
 }
