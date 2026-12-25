@@ -1,9 +1,10 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Env } from "../../types";
 import { getDb } from "../../db/client";
-import { companies, hr_employees, hr_trip_rows, hr_trip_sync_state } from "../../db/schema";
+import { companies, hr_employees, hr_trip_row_changes, hr_trip_rows, hr_trip_sync_state } from "../../db/schema";
 import { tripMonthBounds, tripMonthOf } from "../../scm/shared/hr-trip-pay";
 import { dropOutstationAutoOt } from "./hr-ot-outstation";
+import { planningDiff, type Comparable, type TripChange, type TripChangeKind } from "./hr-trip-planning";
 import { changedSourceDays, planningRows, rowHrEdited, tripMonthLocked, tripPaySisterCompanies, type Person, type SourceRow } from "./hr-trip-store";
 
 type Db = ReturnType<typeof getDb>;
@@ -33,31 +34,36 @@ const CONTENT: ReadonlyArray<keyof SourceRow> = [
   "helper_2_employee_id",
 ];
 
-export type StoredRow = Pick<RowRecord, "id" | "source" | "source_ref" | "hr_edited" | "created_at" | "updated_at" | "source_missing_at" | "removed_at"> &
+export type StoredRow = Pick<RowRecord, "id" | "source" | "source_ref" | "hr_edited" | "created_at" | "updated_at" | "source_missing_at" | "removed_at" | "source_row"> &
   Record<(typeof CONTENT)[number], unknown>;
+
+const sameContent = (a: Partial<Record<keyof SourceRow, unknown>>, b: Partial<Record<keyof SourceRow, unknown>>) => CONTENT.every((k) => String(a[k] ?? "") === String(b[k] ?? ""));
 
 const addDays = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
+type DayStop = Partial<Record<keyof SourceRow, unknown>> & { source_ref: string | null; trip_date: string };
+
 /** The days of a trip month the nightly read touches: yesterday, the older days
  *  whose source changed (`changed`, or every day when there is no watermark yet),
- *  and the days whose stops differ from the stored Planning rows. Never today or
+ *  and the days whose stops, or anything they say, differ from the stored Planning
+ *  rows (a service case or a crew name carries no change date). Never today or
  *  later. Pure. */
 export function selectSyncDays(input: {
   first: string;
   last: string;
   yesterday: string;
   changed: ReadonlySet<string> | "all";
-  stored: ReadonlyArray<{ source_ref: string | null; trip_date: string }>;
-  source: ReadonlyArray<{ source_ref: string; trip_date: string }>;
+  stored: ReadonlyArray<DayStop>;
+  source: ReadonlyArray<DayStop>;
 }): Set<string> {
   const cap = input.last < input.yesterday ? input.last : input.yesterday;
   const days = new Set<string>();
   if (cap < input.first) return days;
   if (input.yesterday >= input.first && input.yesterday <= input.last) days.add(input.yesterday);
   for (let d = input.first; d <= cap; d = addDays(d, 1)) if (input.changed === "all" || input.changed.has(d)) days.add(d);
-  const refs = (list: ReadonlyArray<{ source_ref: string | null; trip_date: string }>) => {
+  const refs = (list: ReadonlyArray<DayStop>) => {
     const m = new Map<string, string[]>();
-    for (const r of list) if (r.source_ref) m.set(r.trip_date, [...(m.get(r.trip_date) ?? []), r.source_ref]);
+    for (const r of list) if (r.source_ref) m.set(r.trip_date, [...(m.get(r.trip_date) ?? []), JSON.stringify([r.source_ref, ...CONTENT.map((k) => String(r[k] ?? ""))])]);
     return m;
   };
   const a = refs(input.stored);
@@ -69,19 +75,24 @@ export function selectSyncDays(input: {
   return days;
 }
 
+type Noted = { id: number; row: SourceRow; changes: TripChange[] };
 export type SyncPlan = {
   inserts: SourceRow[];
-  updates: { id: number; row: SourceRow }[];
+  updates: Noted[];
+  noted: Noted[];
   flag: number[];
   unflag: number[];
 };
 
 /** What to write so the stored Planning rows match the source on `days` (null =
  *  every day). A stored row and a source row pair up by source_ref, whichever
- *  side's date is in `days`. HR-edited and HR-removed rows are never rewritten. Pure. */
+ *  side's date is in `days`. HR-edited and HR-removed rows are never rewritten;
+ *  what Planning says of an HR-edited one is noted beside it. A row never compared
+ *  before is noted whatever its day. `noted` writes what Planning says beside the
+ *  row and leaves the row as it is. Pure. */
 export function planSync(stored: ReadonlyArray<StoredRow>, source: ReadonlyArray<SourceRow>, days: ReadonlySet<string> | null): SyncPlan {
   const inDays = (d: unknown) => days == null || days.has(String(d));
-  const plan: SyncPlan = { inserts: [], updates: [], flag: [], unflag: [] };
+  const plan: SyncPlan = { inserts: [], updates: [], noted: [], flag: [], unflag: [] };
   const storedBy = new Map<string, StoredRow>();
   for (const r of stored) if (r.source === "PLANNING" && r.source_ref && !storedBy.has(r.source_ref)) storedBy.set(r.source_ref, r);
   const sourceRefs = new Set(source.map((s) => s.source_ref));
@@ -91,11 +102,20 @@ export function planSync(stored: ReadonlyArray<StoredRow>, source: ReadonlyArray
       if (inDays(s.trip_date)) plan.inserts.push(s);
       continue;
     }
-    if (!inDays(s.trip_date) && !inDays(cur.trip_date)) continue;
-    const locked = cur.removed_at != null || rowHrEdited({ ...cur, job_type: cur.job_type as string | null });
-    const differs = CONTENT.some((k) => String(cur[k] ?? "") !== String(s[k] ?? ""));
-    if (!locked && differs) plan.updates.push({ id: cur.id, row: s });
-    else if (cur.source_missing_at != null) plan.unflag.push(cur.id);
+    const removed = cur.removed_at != null;
+    const edited = rowHrEdited({ ...cur, job_type: cur.job_type as string | null });
+    const same = sameContent(cur, s);
+    const before = cur.source_row as SourceRow | null;
+    if (!inDays(s.trip_date) && !inDays(cur.trip_date)) {
+      if (!removed && before == null && (edited || same)) plan.noted.push({ id: cur.id, row: s, changes: [] });
+      continue;
+    }
+    if (!removed && !edited && !same) {
+      plan.updates.push({ id: cur.id, row: s, changes: planningDiff(cur as Comparable, s) });
+      continue;
+    }
+    if (!removed && (before == null || !sameContent(before, s))) plan.noted.push({ id: cur.id, row: s, changes: before == null ? [] : planningDiff(before, s) });
+    if (cur.source_missing_at != null) plan.unflag.push(cur.id);
   }
   for (const [ref, cur] of storedBy) {
     if (sourceRefs.has(ref) || cur.source_missing_at != null || cur.removed_at != null || !inDays(cur.trip_date)) continue;
@@ -119,6 +139,46 @@ async function companyPeople(db: Db, companyId: number): Promise<Person[]> {
     })
     .from(hr_employees)
     .where(eq(hr_employees.company_id, companyId));
+}
+
+async function writeSyncPlan(db: Db, companyId: number, month: string, plan: SyncPlan, by: number | null): Promise<void> {
+  const now = new Date().toISOString();
+  const mine = (ids: number[]) => and(eq(hr_trip_rows.company_id, companyId), inArray(hr_trip_rows.id, ids));
+  const unchecked = { checked_at: null, checked_by: null };
+  const log: { row_id: number; kind: TripChangeKind; changes: TripChange[] }[] = [
+    ...plan.updates.filter((u) => u.changes.length).map((u) => ({ row_id: u.id, kind: "APPLIED" as const, changes: u.changes })),
+    ...plan.noted.filter((n) => n.changes.length).map((n) => ({ row_id: n.id, kind: "HELD" as const, changes: n.changes })),
+    ...plan.flag.map((id) => ({ row_id: id, kind: "GONE" as const, changes: [] })),
+    ...plan.unflag.map((id) => ({ row_id: id, kind: "BACK" as const, changes: [] })),
+  ];
+  await db.transaction(async (tx) => {
+    for (let i = 0; i < plan.inserts.length; i += 200) {
+      await tx.insert(hr_trip_rows).values(plan.inserts.slice(i, i + 200).map((r) => ({ ...r, company_id: companyId, trip_month: month, created_by: by, source_row: r, source_row_at: now })));
+    }
+    for (const u of plan.updates) {
+      const { source: _s, source_ref: _r, ...set } = u.row;
+      await tx
+        .update(hr_trip_rows)
+        .set({ ...set, source_row: u.row, source_row_at: now, source_kept_at: null, source_missing_at: null, updated_at: now, ...(u.changes.length ? unchecked : {}) })
+        .where(mine([u.id]));
+    }
+    for (let i = 0; i < plan.noted.length; i += 200) {
+      const batch = plan.noted.slice(i, i + 200).map((n) => ({ id: n.id, changed: n.changes.length > 0, source_row: n.row }));
+      await tx.execute(sql`
+        UPDATE public.hr_trip_rows t
+           SET source_row = v.source_row, source_row_at = ${now}::timestamptz,
+               source_kept_at = CASE WHEN v.changed THEN NULL ELSE t.source_kept_at END,
+               checked_at = CASE WHEN v.changed THEN NULL ELSE t.checked_at END,
+               checked_by = CASE WHEN v.changed THEN NULL ELSE t.checked_by END
+          FROM jsonb_to_recordset(${JSON.stringify(batch)}::text::jsonb) AS v(id bigint, changed boolean, source_row jsonb)
+         WHERE t.id = v.id AND t.company_id = ${companyId}`);
+    }
+    if (plan.flag.length) await tx.update(hr_trip_rows).set({ source_missing_at: now, ...unchecked }).where(mine(plan.flag));
+    if (plan.unflag.length) await tx.update(hr_trip_rows).set({ source_missing_at: null, ...unchecked }).where(mine(plan.unflag));
+    for (let i = 0; i < log.length; i += 200) {
+      await tx.insert(hr_trip_row_changes).values(log.slice(i, i + 200).map((l) => ({ ...l, company_id: companyId, changed_at: now })));
+    }
+  });
 }
 
 /** Read the month's source and apply the non-destructive rules. `mode: "all"`
@@ -149,19 +209,7 @@ export async function syncTripMonth(
     days = selectSyncDays({ first, last, yesterday: opts.yesterday, changed, stored: stored.filter((r) => r.source === "PLANNING"), source });
   }
   const plan = planSync(stored, source, days);
-  const now = new Date().toISOString();
-  for (let i = 0; i < plan.inserts.length; i += 200) {
-    await db.insert(hr_trip_rows).values(plan.inserts.slice(i, i + 200).map((r) => ({ ...r, company_id: companyId, trip_month: month, created_by: opts.by })));
-  }
-  for (const u of plan.updates) {
-    const { source: _s, source_ref: _r, ...set } = u.row;
-    await db
-      .update(hr_trip_rows)
-      .set({ ...set, source_missing_at: null, updated_at: now })
-      .where(and(eq(hr_trip_rows.company_id, companyId), eq(hr_trip_rows.id, u.id)));
-  }
-  if (plan.flag.length) await db.update(hr_trip_rows).set({ source_missing_at: now }).where(and(eq(hr_trip_rows.company_id, companyId), inArray(hr_trip_rows.id, plan.flag)));
-  if (plan.unflag.length) await db.update(hr_trip_rows).set({ source_missing_at: null }).where(and(eq(hr_trip_rows.company_id, companyId), inArray(hr_trip_rows.id, plan.unflag)));
+  await writeSyncPlan(db, companyId, month, plan, opts.by);
   return { month, skipped: null, days: days ? days.size : -1, added: plan.inserts.length, updated: plan.updates.length, flagged: plan.flag.length };
 }
 

@@ -50,6 +50,7 @@ describePg('hr trip pay tables (real postgres)', () => {
       await migrationSql('_hr_payroll.sql'),
       await migrationSql('_hr_trip_pay.sql'),
       await migrationSql('_hr_trip_hand_set_amounts.sql'),
+      await migrationSql('_hr_trip_planning_changes.sql'),
     ];
     for (const m of [...all, ...all]) await sql.unsafe(m);
     const [e] = await sql<Array<{ id: string }>>`INSERT INTO hr_employees (company_id, emp_no, name, trip_names) VALUES (1, 'EMP-001', 'Mohd Zaimir', 'AMIR') RETURNING id`;
@@ -66,6 +67,15 @@ describePg('hr trip pay tables (real postgres)', () => {
     await expect(sql`INSERT INTO hr_trip_month_amounts (company_id, employee_id, trip_month) VALUES (1, ${employeeId}, '2026-12')`).rejects.toThrow(/uq_hr_trip_month_amounts/);
     await expect(sql`INSERT INTO hr_trip_month_amounts (company_id, employee_id, trip_month, commission_sen) VALUES (1, ${employeeId}, '2026-11', -1)`).rejects.toThrow(/check constraint/);
     await expect(sql`INSERT INTO hr_trip_rows ${sql(row({ overnight_override_sen: -1 }))}`).rejects.toThrow(/check constraint/);
+  });
+
+  test('Planning changes: known kinds, a list of changes, gone with their row', async () => {
+    const [r] = await sql<Array<{ id: string }>>`INSERT INTO hr_trip_rows ${sql(row())} RETURNING id`;
+    await sql`INSERT INTO hr_trip_row_changes (company_id, row_id, kind) VALUES (1, ${r!.id}, 'APPLIED')`;
+    await expect(sql`INSERT INTO hr_trip_row_changes (company_id, row_id, kind) VALUES (1, ${r!.id}, 'OTHER')`).rejects.toThrow(/check constraint/);
+    await expect(sql`INSERT INTO hr_trip_row_changes (company_id, row_id, kind, changes) VALUES (1, ${r!.id}, 'HELD', '"x"'::jsonb)`).rejects.toThrow(/check constraint/);
+    await sql`DELETE FROM hr_trip_rows WHERE id = ${r!.id}`;
+    expect(await sql`SELECT 1 FROM hr_trip_row_changes WHERE row_id = ${r!.id}`).toHaveLength(0);
   });
 
   test('trip rows: known kinds and sources, a real month, no negative total', async () => {
