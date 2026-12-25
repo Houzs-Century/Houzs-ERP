@@ -1,3 +1,4 @@
+import { chatCard } from "./mcp-chat-card";
 import { AI_CONNECTOR_VIA } from "./audit-session";
 import type { AuthUser } from "./auth";
 import { PENDING_TTL_MS } from "./mcp-actions";
@@ -53,7 +54,7 @@ export async function proposeUpload(deps: RouteWriteDeps, req: UploadRequest): P
   const logLine = `${t.method} ${path}`.slice(0, 200);
   const payload: Obj = { company: req.company, method: t.method, path, body: {}, beforePath: t.before(req.id), fingerprint: null, tier: "high", module: t.module, summary, upload: { target: t.key, id: req.id, fileName: file.fileName, mime: String(file.mime).toLowerCase(), b64: file.b64 } };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
-  return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: "high", summary, next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
+  return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: "high", summary: chatCard(payload), next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
 
 /** The confirm for an upload row: everything checked again, the person's ERP Approve, ONE armed call, one audit row (file name, type and size, never the bytes). */

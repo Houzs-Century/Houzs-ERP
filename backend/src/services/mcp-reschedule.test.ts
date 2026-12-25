@@ -97,9 +97,9 @@ describe("propose_reschedule: one card for a scheduler's whole sitting (owner 20
     expect(isBulkPayload(payload)).toBe(true);
     expect(needsErpApproval(e.row())).toBe(true);
     const text = String((JSON.parse(out.text) as Obj).summary);
-    for (let i = 1; i <= 85; i++) expect(text).toContain(`${no(i)} ZZTEST Customer ${i}: delivery date`);
-    expect(text).toContain(`${no(1)} ZZTEST Customer 1: delivery date 2026-12-27 (the customer's date) -> 2027-01-09; message status (empty) -> To Send Delivery Date`);
-    expect(text).toContain(`${no(2)} ZZTEST Customer 2: delivery date 2026-12-28 -> 2027-01-09; message status Done Scheduling -> To Send Delivery Date`);
+    for (let i = 1; i <= 85; i++) expect(text).toContain(`${no(i)} "ZZTEST Customer ${i}": delivery date`);
+    expect(text).toContain(`${no(1)} "ZZTEST Customer 1": delivery date 2026/12/27 (the customer's date) -> 2027/01/09; message status (empty) -> To Send Delivery Date`);
+    expect(text).toContain(`${no(2)} "ZZTEST Customer 2": delivery date 2026/12/28 -> 2027/01/09; message status Done Scheduling -> To Send Delivery Date`);
     const view = approvalView(stored(e, "awaiting_approval"), T0);
     expect(view?.orders).toHaveLength(85);
     expect(view?.orders?.[1]).toEqual({ order: no(2), customer: "ZZTEST Customer 2", date: { before: "2026-12-28", after: "2027-01-09" }, status: { before: "Done Scheduling", after: "To Send Delivery Date" }, state: "waiting", text: "" });
@@ -134,9 +134,9 @@ describe("propose_reschedule: one card for a scheduler's whole sitting (owner 20
     expect(e.writes.some((w) => w.includes(`${no(5)}/`))).toBe(false);
     const by = new Map(sittingOrders(e.pending[0].payload, [...e.saved.values()]).map((o) => [o.order, o]));
     expect(by.get(no(3))).toMatchObject({ state: "failed" });
-    expect(by.get(no(3))?.text).toMatch(/Delivery date: not changed\. .*so_version_conflict.* Message status: not changed\. The delivery date did not go through/);
+    expect(by.get(no(3))?.text).toMatch(/Delivery date: not changed\. .*so version conflict.* Message status: not changed\. The delivery date did not go through/);
     expect(by.get(no(4))).toMatchObject({ state: "part" });
-    expect(by.get(no(4))?.text).toMatch(/^Delivery date: changed\. Message status: not changed\. .*bad_status/);
+    expect(by.get(no(4))?.text).toMatch(/^Delivery date: changed\. Message status: not changed\. .*bad status/i);
     expect(by.get(no(5))).toMatchObject({ state: "failed" });
     expect(by.get(no(6))).toMatchObject({ state: "part" });
     expect(by.get(no(8))).toMatchObject({ state: "check" });
@@ -245,7 +245,7 @@ describe("propose_reschedule: one card for a scheduler's whole sitting (owner 20
   it("the plain board schedule change shows the date the order has now, and an unmoved lorry run is said out loud", async () => {
     const e = erp(2);
     const out = await proposeRouteChange(e.deps, { method: "PATCH", path: `/api/scm/delivery-planning/so/${no(2)}/schedule`, body: { scheduleDate: "2027-01-09" }, company: "HOUZS", beforePath: null, title: null });
-    expect(out.text).toContain("scheduleDate: 2026-12-28 -> 2027-01-09");
+    expect(out.text).toContain("Schedule date: 2026/12/28 -> 2027/01/09");
     expect(routeOutcomeText(200, { ok: true, tripWiring: { failed: true, reason: "lorry is full" } }).text).toMatch(/^Partly done: .*the lorry run may not be right \(lorry is full\): check it on the Delivery Planning board/);
     expect(routeOutcomeText(200, { ok: true, trip: null }).text).toMatch(/^Done: /);
   });

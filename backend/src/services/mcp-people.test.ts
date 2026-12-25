@@ -53,9 +53,9 @@ describe("a crew card names the people and the lorry", () => {
     const out = await h.crew(body);
     expect(out.isError, out.text).toBe(false);
     const card = (JSON.parse(out.text) as { summary: string }).summary;
-    expect(card).toContain("driver1Id: ZZ Bala (D02), no longer active -> ZZ Ali (D01)");
-    expect(card).toContain("helper1Id: ZZ Chong (H01) -> ZZ Dan (H02)");
-    expect(card).toContain("lorryId: ZZT 5555 -> ZZT 6666");
+    expect(card).toContain("Driver 1: ZZ Bala (D02), no longer active -> ZZ Ali (D01)");
+    expect(card).toContain("Helper 1: ZZ Chong (H01) -> ZZ Dan (H02)");
+    expect(card).toContain("Lorry: ZZT 5555 -> ZZT 6666");
     expect(card).not.toMatch(/0000-4000/);
     expect(approvalPairs(h.rows[0].payload)).toEqual(expect.arrayContaining([
       { field: "helper1Id", before: "ZZ Chong (H01)", after: "ZZ Dan (H02)" },
@@ -67,7 +67,7 @@ describe("a crew card names the people and the lorry", () => {
 
   it("taking a helper off still says who is taken off", async () => {
     const out = await harness(docs()).crew({ helper1Id: null });
-    expect(out.text).toContain("helper1Id: ZZ Chong (H01) -> ");
+    expect(out.text).toContain("Helper 1: ZZ Chong (H01) -> ");
   });
 
   it("an id that is not on the ERP's list gets no card", async () => {
@@ -83,7 +83,7 @@ describe("a crew card names the people and the lorry", () => {
     delete d["/api/scm/lorries?active=false"];
     const out = await harness(d).crew({ lorryId: id(6) });
     expect(out.isError).toBe(false);
-    expect(out.text).toMatch(/lorryId: the lorry list could not be read as you, so only the id is shown/);
+    expect(out.text).toMatch(/Lorry: the lorry list could not be read as you, so only the id is shown/);
   });
 
   it("a helper changed by a colleague after the card was made stops the confirm", async () => {
@@ -147,7 +147,7 @@ describe("a crew card names the people and the lorry", () => {
     (d[DO] as { deliveryOrder: { crew: Record<string, unknown> } }).deliveryOrder.crew.driver_1_id = id(9);
     const out = await harness(d).crew({ driver1Id: id(1) });
     expect(out.isError).toBe(false);
-    expect(out.text).toContain("driver1Id: the current driver could not be named");
+    expect(out.text).toContain("Driver 1: the current driver could not be named");
   });
 
   it("the lorry a service job is about is not shown as the lorry doing the run", async () => {
@@ -155,7 +155,7 @@ describe("a crew card names the people and the lorry", () => {
     const h = harness({ ...docs(), [path]: { dpOrder: { id: "zz1", job_type: "LORRY_SERVICE", lorry_id: id(5), updated_at: "t1" } } });
     const out = await change(h, "POST", `${path}/crew`, { lorryId: id(6) }, path);
     expect(out.isError, out.text).toBe(false);
-    expect(out.text).toContain("lorryId: (not shown) -> ZZT 6666");
+    expect(out.text).toContain("Lorry: ZZT 6666");
     expect(out.text).not.toContain("ZZT 5555");
     expect(out.text).toContain("kept on the trip and is not shown here");
   });
@@ -164,7 +164,7 @@ describe("a crew card names the people and the lorry", () => {
     const h = harness({ ...docs(), "/api/scm/staff": { staff: [{ id: id(7), name: "ZZ Eve", staffCode: "S07" }, { id: id(8), name: "ZZ Fay", staffCode: "S08" }] }, "/api/scm/stock-takes/zz1": { stockTake: { id: "zz1", assignee_staff_ids: [id(7)], updated_at: "t1" } } });
     const out = await change(h, "PATCH", "/api/scm/stock-takes/zz1", { assigneeStaffIds: [id(7), id(8)] }, "/api/scm/stock-takes/zz1");
     expect(out.isError, out.text).toBe(false);
-    expect(out.text).toContain("assigneeStaffIds: ZZ Eve (S07) -> ZZ Eve (S07), ZZ Fay (S08)");
+    expect(out.text).toContain("Assignee staff: ZZ Eve (S07) -> ZZ Eve (S07), ZZ Fay (S08)");
     expect(approvalPairs(h.rows[0].payload)).toContainEqual({ field: "assigneeStaffIds", before: "ZZ Eve (S07)", after: "ZZ Eve (S07), ZZ Fay (S08)" });
     await change(h, "PATCH", "/api/scm/stock-takes/zz1", { assigneeStaffIds: [id(8)] }, "/api/scm/stock-takes/zz1");
     expect(h.asked.filter((p) => p === "/api/scm/staff")).toHaveLength(1);

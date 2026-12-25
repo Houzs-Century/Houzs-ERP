@@ -119,6 +119,7 @@ import { clientVersionOf, errorClassOf, questionOf, reportWrongAnswer, WRONG_ANS
 import { feedbackStore } from "../services/mcp-store";
 import { GLOSSARY } from "../services/mcp-howto-glossary";
 import { defaultCompanyCodeForHost, STRICT_COMPANY_HEADER, NO_SUCH_COMPANY } from "../middleware/companyContext";
+import { handOff } from "../services/mcp-chat-card";
 import { proposeUndo, recordAiChange, UNDO_TOKEN_ID, type UndoOutcome } from "../services/mcp-undo";
 
 type HonoEnv = { Bindings: Env };
@@ -342,6 +343,12 @@ ${SCREEN_INSTRUCTIONS}`;
 
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 const actionHint = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
+const NOT_YET: Record<string, string> = {
+  meeting: "Nothing is booked yet. Say yes here to book it.",
+  email: "Nothing is sent yet. Say yes here to send it.",
+  mail_reply: "Nothing is sent yet. Say yes here to send it.",
+  note: "Nothing is saved yet. Say yes here to save it.",
+};
 const CONFIRM_RULE = "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes.";
 const COMPANY_PARAM = { type: "string", enum: ["HOUZS", "2990"], description: "Which company's data (default HOUZS)" };
 const PART_PARAM = { type: "integer", minimum: 1, description: "Which part of a file over 10 MB (1..N, default 1); the reply says how many parts there are" };
@@ -1036,7 +1043,7 @@ async function proposeTool(c: Context<HonoEnv>, id: Identity, token: string, kin
   const confirmationId = await createPendingAction(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind, payload: { company, body: p.payload }, summary: p.logLine, ttlMs: PENDING_TTL_MS });
   target = `propose ${p.logLine}`;
   return {
-    result: text(JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, summary: p.summary, next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." })),
+    result: text(JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, summary: `${p.summary}\n${NOT_YET[kind]}`, next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." })),
     status: 200,
     note: "",
     target,
@@ -1100,7 +1107,7 @@ async function proposeWriteTool(c: Context<HonoEnv>, id: Identity, token: string
   const confirmationId = await createPendingAction(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind, payload: { company, body: p.payload, id: p.id, entity: p.entity }, summary: p.logLine, ttlMs: PENDING_TTL_MS });
   target = `propose ${p.logLine}`;
   return {
-    result: text(JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, summary: p.summary, next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." })),
+    result: text(JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, summary: `${p.summary}\n${NOT_YET[kind]}`, next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." })),
     status: 200,
     note: "",
     target,
@@ -1580,6 +1587,10 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
     note = "tool failed";
   }
   if (status !== 429) await chargeExtraReads(c.env.DB, personSubject(id.user.id), t0, extraReads(name, (innerReads.get(c) ?? 0) - readsBefore));
+  if (name.startsWith("propose_") || name === "confirm_action") {
+    const plain = handOff({ text: result.content[0]?.text ?? "", isError: !!result.isError, note });
+    result = { ...result, content: [{ type: "text", text: plain.text }, ...(plain.assistant ? [{ type: "text" as const, text: plain.assistant }] : []), ...result.content.slice(1)] };
+  }
   result = withStructured(name, result);
   const extra: Attached = result.isError ? [] : [...(image ? [image] : []), ...attached];
   const done = logCall(c.env.DB, {

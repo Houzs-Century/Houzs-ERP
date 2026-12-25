@@ -83,7 +83,7 @@ describe("propose_bulk_change", () => {
     expect(out.isError).toBe(false);
     const body = JSON.parse(out.text) as { tier: string; rows: number; confirmationId: string; summary: string };
     expect(body).toMatchObject({ tier: "high", rows: 2 });
-    expect(body.summary).toMatch(/Bulk change: ZZTEST move \(2 rows\)/);
+    expect(body.summary).toMatch(/Bulk change of 2 records: ZZTEST move/);
     const bulk = created.find((c) => c.payload.bulk === true);
     expect(created.filter((c) => c.payload.bulk === true)).toHaveLength(1);
     expect(bulk?.payload).toMatchObject({ tier: "high", method: "BULK" });

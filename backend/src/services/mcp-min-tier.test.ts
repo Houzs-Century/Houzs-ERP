@@ -38,7 +38,7 @@ describe("minTier: a tool can raise a call to high, never lower it", () => {
     const off = harness({ ...ALL_ON, fleet: { on: true, high: false } });
     const refused = await proposeRouteChange(off.deps, req({ notes: "ZZTEST after" }, "high"));
     expect(refused.isError).toBe(true);
-    expect(refused.text).toMatch(/High-risk changes in fleet/);
+    expect(refused.text).toMatch(/High-risk changes in Fleet/);
     expect((await proposeRouteChange(off.deps, req({ notes: "ZZTEST after" }))).isError).toBe(false);
 
     const h = harness();

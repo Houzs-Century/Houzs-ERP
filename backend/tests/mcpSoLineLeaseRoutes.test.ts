@@ -289,7 +289,7 @@ describe('what the lock step says when it is refused', () => {
   test('a refused line change whose lock would not come back says the order stays locked', async () => {
     refuseRelease = true;
     const r = await confirm('PATCH', `${L}/stock-status`, { status: 'ZZ' });
-    expect(r.out.text).toMatch(/^Not done: .*status_invalid.*The order stays locked for up to a minute/);
+    expect(r.out.text).toMatch(/^Not done: .*PENDING or READY.*The order stays locked for up to a minute/);
   });
 });
 

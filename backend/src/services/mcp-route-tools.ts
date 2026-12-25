@@ -216,7 +216,7 @@ export async function wrapperRequest(deps: RouteWriteDeps, name: string, args: O
     const so = await readOrRefuse(deps.read, path, company, `sales order ${number}`);
     if (!so.ok) return so;
     const version = fieldValue(so.value, "version");
-    return { ok: true, req: { ...base, method: "PATCH", path, body: { ...fields, ...(typeof version === "number" ? { version } : {}) }, title: `Change sales order ${number}` } };
+    return { ok: true, req: { ...base, method: "PATCH", path, body: { ...fields, ...(typeof version === "number" ? { version } : {}) }, title: `Change sales order ${number}`, routeWords: true } };
   }
   if (name === "propose_customer_price") {
     const code = str(args.code);
@@ -234,7 +234,7 @@ export async function wrapperRequest(deps: RouteWriteDeps, name: string, args: O
     }
     if (!Object.keys(body).length) return { ok: false, out: refuse("Give sell_price_rm, price1_rm or pwp_price_rm.", 400, name) };
     if (str(args.notes)) body.notes = str(args.notes);
-    return { ok: true, req: { ...base, method: "PATCH", path: `/api/scm/mfg-products/${enc(str(p.id))}`, body, title: `Change the selling price of ${code} (amounts in sen: RM x 100)` } };
+    return { ok: true, req: { ...base, method: "PATCH", path: `/api/scm/mfg-products/${enc(str(p.id))}`, body, title: `Change the selling price of ${code} (amounts in sen: RM x 100)`, routeWords: true } };
   }
   if (name === "propose_service_case_update") {
     const ref = caseIdFrom(args.id);
@@ -246,7 +246,7 @@ export async function wrapperRequest(deps: RouteWriteDeps, name: string, args: O
       id = caseIdFromList(found.value, ref.number) ?? "";
       if (!id) return { ok: false, out: refuse(`No service case numbered ${ref.number} that you may see.`, 404, name) };
     }
-    return { ok: true, req: { ...base, method: "PATCH", path: `/api/assr/${id}`, body: obj(args.fields), title: `Change service case ${str(args.id)}` } };
+    return { ok: true, req: { ...base, method: "PATCH", path: `/api/assr/${id}`, body: obj(args.fields), title: `Change service case ${str(args.id)}`, routeWords: true } };
   }
   if (name === "propose_delivery_planning") {
     const type = str(args.type);
@@ -272,12 +272,12 @@ export async function wrapperRequest(deps: RouteWriteDeps, name: string, args: O
       if (!id) return { ok: false, out: refuse(`No service case numbered ${number} that you may see.`, 404, name) };
       beforePath = `/api/assr/${id}`;
     }
-    return { ok: true, req: { ...base, method: "PATCH", path: `/api/scm/delivery-planning/${type}/${enc(id)}/${part}`, body: obj(args.fields), beforePath, title: `Delivery planning: ${part} of ${type.toUpperCase()} ${number}` } };
+    return { ok: true, req: { ...base, method: "PATCH", path: `/api/scm/delivery-planning/${type}/${enc(id)}/${part}`, body: obj(args.fields), beforePath, title: `Delivery planning: ${part} of ${type.toUpperCase()} ${number}`, routeWords: true } };
   }
   if (name === "propose_do_confirm") {
     const d = await docId(deps.read, str(args.number), "delivery_order", company);
     if (!d.ok) return d;
-    return { ok: true, req: { ...base, method: "PATCH", path: `/api/scm/delivery-orders-mfg/${enc(d.id)}/status`, body: { status: "LOADED" }, title: `Confirm delivery order ${str(args.number)} (status LOADED)` } };
+    return { ok: true, req: { ...base, method: "PATCH", path: `/api/scm/delivery-orders-mfg/${enc(d.id)}/status`, body: { status: "LOADED" }, title: `Confirm delivery order ${str(args.number)} (status LOADED)`, routeWords: true } };
   }
   if (name === "propose_po_supplier_date") {
     const date = str(args.date);
@@ -290,7 +290,7 @@ export async function wrapperRequest(deps: RouteWriteDeps, name: string, args: O
     const slot = [2, 3, 4].find((n) => !str(fieldValue(po.value, `supplier_delivery_date_${n}`)));
     if (!slot) return { ok: false, out: refuse("Supplier Dates 2, 3 and 4 are all recorded on this PO; a recorded date is history. Change it on the PO page if it is wrong.", 409, name) };
     const updatedAt = str(fieldValue(po.value, "updated_at"));
-    return { ok: true, req: { ...base, method: "PATCH", path, body: { [`supplierDeliveryDate${slot}`]: date, ...(updatedAt ? { expectedUpdatedAt: updatedAt } : {}) }, title: `Purchase order ${str(args.number)}: Supplier Date ${slot}` } };
+    return { ok: true, req: { ...base, method: "PATCH", path, body: { [`supplierDeliveryDate${slot}`]: date, ...(updatedAt ? { expectedUpdatedAt: updatedAt } : {}) }, title: `Purchase order ${str(args.number)}: Supplier Date ${slot}`, routeWords: true } };
   }
   return { ok: false, out: refuse(`Unknown tool: ${name}`, 400, name) };
 }

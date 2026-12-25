@@ -1,3 +1,4 @@
+import { chatCard } from "./mcp-chat-card";
 import type { PendingAction } from "./mcp-store";
 import { NOT_SENT, cutKeepingNumbers, OUTCOME_UNKNOWN, PLEASE_CHECK, isPartly, rowsNote } from "./mcp-outcome";
 import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
@@ -302,7 +303,7 @@ export async function proposeJob(deps: RouteWriteDeps, args: Obj, company: strin
       expiresInMinutes: PENDING_TTL_MS / 60_000,
       tier,
       steps: rows.length,
-      summary: payload.summary,
+      summary: chatCard(payload),
       next:
         "Show this summary to the person and ask them to confirm, including the lines about what happens if one step does not go through. Only call confirm_action after they explicitly say yes." +
         (tier === "high" ? " It is high-risk: it then waits for their own Approve on the ERP approval list." : ""),
@@ -364,7 +365,7 @@ export async function proposeBulkChange(deps: RouteWriteDeps, args: Obj, company
       expiresInMinutes: PENDING_TTL_MS / 60_000,
       tier: "high",
       rows: rows.length,
-      summary: payload.summary,
+      summary: chatCard(payload),
       next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes. It is high-risk: it then waits for their own Approve on the ERP approval list.",
     }),
     isError: false,

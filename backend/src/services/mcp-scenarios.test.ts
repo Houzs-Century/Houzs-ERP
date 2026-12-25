@@ -1,3 +1,4 @@
+import { fieldText } from "../../../shared/src/lib/ai-approval-words";
 import { describe, expect, it } from "vitest";
 import type { AuthUser } from "./auth";
 import { proposeBulkChange, proposeJob, runBulkChange } from "./mcp-bulk";
@@ -94,9 +95,9 @@ const FAULTS: Fault[] = [
   { name: "the record is gone, or in another company", when: reads, set: (w) => (w.missing = true), writes: 0, says: /could not|not done/i },
   { name: "the person lost the permission", when: (r) => !gatesPass(staff([]), r.gates, r.method).ok, set: (w) => (w.user = staff([])), writes: 0, says: /^Not done: this change needs/ },
   { name: "the module was switched off", when: always, set: (w) => (w.on = false), writes: 0, says: /switched off/ },
-  { name: "the ERP says wrong state", when: always, set: (w) => (w.answer = async () => ({ status: 409, body: { error: "already_closed" } })), writes: 1, says: /^Not done: .*already_closed/ },
+  { name: "the ERP says wrong state", when: always, set: (w) => (w.answer = async () => ({ status: 409, body: { error: "already_closed" } })), writes: 1, says: /^Not done: .*already closed/ },
   { name: "the ERP says no permission", when: always, set: (w) => (w.answer = async () => ({ status: 403, body: { error: "forbidden" } })), writes: 1, says: /^Not done: .*may not/ },
-  { name: "the ERP says a field is missing", when: always, set: (w) => (w.answer = async () => ({ status: 400, body: { error: "field_required" } })), writes: 1, says: /^Not done: .*field_required/ },
+  { name: "the ERP says a field is missing", when: always, set: (w) => (w.answer = async () => ({ status: 400, body: { error: "field_required" } })), writes: 1, says: /^Not done: .*field required/ },
   { name: "the ERP answers 200 but refuses", when: always, set: (w) => (w.answer = async () => ({ status: 200, body: { ok: false, error: "nope" } })), writes: 1, says: /^Not done/ },
   { name: "the ERP breaks after sending", when: always, set: (w) => (w.answer = async () => ({ status: 500, body: null })), writes: 1, says: /not known/i },
   { name: "no answer comes back", when: always, set: (w) => (w.answer = () => Promise.reject(new Error("zz"))), writes: 1, says: /not known/i },
@@ -132,7 +133,7 @@ describe("every action the AI may propose, once and with ten faults played back 
     expect([sent.method, sent.path.split("?")[0], sent.company], "sent where the card said").toEqual([r.method, concrete(r.path), "HOUZS"]);
     if (!r.removes) expect(sent.body, "sent what was asked, with nothing lost").toMatchObject(wanted);
     expect([[], ["HOUZS"]], "read in the card's company only").toContainEqual([...good.log.readFor]);
-    const unseen = r.review && !r.reviewShows ? [] : Object.keys(wanted).filter((k) => !text.includes(k) && !text.includes(r.plainKeys?.[k] ?? k));
+    const unseen = r.review && !r.reviewShows ? [] : Object.keys(wanted).filter((k) => !text.includes(fieldText(k)) && !text.includes(r.plainKeys?.[k] ?? fieldText(k)));
     expect(unseen, "every field sent is on the card").toEqual([]);
     count("goes through");
     for (const f of FAULTS) {
@@ -166,7 +167,7 @@ function memoryRun(): BulkRun {
 }
 
 const STEP_THREE: { name: string; answer: World["answer"]; done: string; says: RegExp }[] = [
-  { name: "is refused", answer: async () => ({ status: 409, body: { error: "already_closed" } }), done: "1, 2", says: /Did not go through: step 3 .*already_closed/ },
+  { name: "is refused", answer: async () => ({ status: 409, body: { error: "already_closed" } }), done: "1, 2", says: /Did not go through: step 3 .*already closed/ },
   { name: "breaks after sending", answer: async () => ({ status: 500, body: null }), done: "1, 2", says: /not known|may or may not/ },
   { name: "gets no answer", answer: () => Promise.reject(new Error("zz")), done: "1, 2", says: /not known|may or may not/ },
 ];
@@ -213,14 +214,14 @@ const eight = [1, 2, 3, 4, 5, 6, 7, 8];
 const SITUATIONS: Situation[] = [
   { role: "Logistics", what: "the same two helpers on eight delivery orders", how: "bulk", steps: eight.map((n) => ({ method: "PUT", path: `${DO(n)}/crew`, body: { helper1Id: "h1", helper2Id: "h2" } })), shows: ["ZZ Helper One", "ZZ Helper Two"] },
   { role: "Logistics", what: "lorry and driver on eight delivery orders", how: "bulk", steps: eight.map((n) => ({ method: "PUT", path: `${DO(n)}/crew`, body: { lorryId: "l1", driver1Id: "d1" } })), shows: ["ZZT 1", "ZZ Driver"] },
-  { role: "Logistics", what: "clearing the crew of a delivery order", how: "one", steps: [{ method: "PUT", path: `${DO(1)}/crew`, body: { helper1Id: null, helper2Id: null } }], shows: ["helper1Id", "(empty)"] },
-  { role: "Logistics", what: "the new date on many orders", how: "bulk", steps: eight.map((n) => ({ method: "PATCH", path: `/api/scm/delivery-planning/so/ZZ-SO-${n}/fields`, body: { amendedDeliveryDate: "2026-12-30", deliveryMessageStatus: "CONFIRMED" } })), shows: ["amendedDeliveryDate", "2026-12-30"] },
-  { role: "Sales", what: "customer address still to be confirmed", how: "one", steps: [{ method: "PATCH", path: SO, body: { address1: "tbc" } }], shows: ["address1", "tbc"] },
+  { role: "Logistics", what: "clearing the crew of a delivery order", how: "one", steps: [{ method: "PUT", path: `${DO(1)}/crew`, body: { helper1Id: null, helper2Id: null } }], shows: ["Helper 1", "(empty)"] },
+  { role: "Logistics", what: "the new date on many orders", how: "bulk", steps: eight.map((n) => ({ method: "PATCH", path: `/api/scm/delivery-planning/so/ZZ-SO-${n}/fields`, body: { amendedDeliveryDate: "2026-12-30", deliveryMessageStatus: "CONFIRMED" } })), shows: ["Amended delivery date", "2026/12/30"] },
+  { role: "Sales", what: "customer address still to be confirmed", how: "one", steps: [{ method: "PATCH", path: SO, body: { address1: "tbc" } }], shows: ["Address 1", "tbc"] },
   { role: "Sales", what: "two actions on one order in one card (each needs its own)", how: "refused", steps: [{ method: "POST", path: `${SO}/fair`, body: { projectId: 7 } }, { method: "PATCH", path: `${SO}/status`, body: { status: "IN_PRODUCTION" } }], shows: ["One step per record"] },
   { role: "Sales", what: "a customer payment without its slip", how: "refused", steps: [{ method: "POST", path: `${SO}/payments`, body: { amountSen: 10000, method: "CASH" } }], shows: ["payment slip"] },
   { role: "Purchasing", what: "one more line on a submitted purchase order", how: "one", steps: [{ method: "POST", path: "/api/scm/mfg-purchase-orders/zzpo/items", body: { itemCode: "ZZ-A", qty: 2, unitPriceSen: 12500 } }], shows: ["ZZ-A", "unitPriceSen"] },
-  { role: "Accounts", what: "paying account on a draft voucher", how: "one", steps: [{ method: "PATCH", path: "/api/scm/payment-vouchers/zzpv", body: { notes: "ZZTEST" } }], shows: ["risk: high"] },
-  { role: "Accounts", what: "posting a voucher", how: "one", steps: [{ method: "POST", path: "/api/scm/payment-vouchers/zzpv/post", body: {} }], shows: ["risk: high"] },
+  { role: "Accounts", what: "paying account on a draft voucher", how: "one", steps: [{ method: "PATCH", path: "/api/scm/payment-vouchers/zzpv", body: { notes: "ZZTEST" } }], shows: ["send it to your approval list"] },
+  { role: "Accounts", what: "posting a voucher", how: "one", steps: [{ method: "POST", path: "/api/scm/payment-vouchers/zzpv/post", body: {} }], shows: ["send it to your approval list"] },
 ];
 
 describe("ten everyday jobs, with their real field names", () => {
@@ -244,7 +245,7 @@ describe("ten everyday jobs, with their real field names", () => {
     const out = await runBulkChange({ ...deps, bulk: memoryRun() }, h.rows.at(-1)!, "zz", true, confirmRouteAction);
     expect(sent, "one bad row does not stop the others").toBe(8);
     expect(out.text).toMatch(/7 of 8/);
-    expect(out.text).toContain("already_delivered");
+    expect(out.text).toContain("already delivered");
   });
 });
 

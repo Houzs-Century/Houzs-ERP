@@ -1,4 +1,8 @@
 import { gateWords } from "./mcp-gate-words";
+import { chatCard } from "./mcp-chat-card";
+import { recordLabel, actionPhrase } from "./mcp-headline";
+import { alsoHappens } from "./mcp-also-happens";
+import { moduleText, plainText } from "../../../shared/src/lib/ai-approval-words";
 import { OUTCOME_UNKNOWN, PARTLY_BUT, cutKeepingNumbers, PLEASE_CHECK, isUnknownOutcome, newNumbers, newNumbersText, noAnswerIsUnknown, savedPart, unknownStatus } from "./mcp-outcome";
 import { stuckLockNote, writeHoldingTheLock } from "./mcp-so-lease";
 import { currentPath, identityKeys, readRecord } from "./mcp-current-value";
@@ -53,8 +57,8 @@ const fail = (text: string, status: number, note: string, target: string): Route
 export function switchRefusal(route: CatalogRoute, master: boolean, mods: ModuleSwitches, call: CallTier = route): string | null {
   if (!master) return "AI actions are switched off by your admin.";
   const sw = Object.prototype.hasOwnProperty.call(mods, route.module) ? mods[route.module] : { on: false, high: false };
-  if (!sw.on) return `Changes in ${route.module} through the AI are switched off by your admin.`;
-  if (call.tier === "high" && !sw.high) return `High-risk changes in ${route.module} (${call.reason || "cancel, money or access"}) through the AI are switched off by your admin.`;
+  if (!sw.on) return `Changes in ${moduleText(route.module)} through the AI are switched off by your admin.`;
+  if (call.tier === "high" && !sw.high) return `High-risk changes in ${moduleText(route.module)} (cancel, money or access) through the AI are switched off by your admin.`;
   return null;
 }
 
@@ -441,7 +445,7 @@ export function bodyRefusal(route: CatalogRoute, body: unknown, allowRemovals = 
   for (const [k, need] of Object.entries(route.requireAll ?? {})) {
     const got = obj(obj(body)[k]);
     const missing = need.filter((f) => got[f] === undefined || got[f] === null || (typeof got[f] === "string" && !String(got[f]).trim()));
-    if (missing.length) return `Through the AI ${k} must carry every field with a value, because a field left out, null or empty is reset: missing ${missing.join(", ")}. Read the current values first and send them all.`;
+    if (missing.length) return `Through the AI ${k} must carry every field with a value, because a field left out or left empty is reset: missing ${missing.join(", ")}. Read the current values first and send them all.`;
   }
   if (route.body === null) return keys.length ? `This route's fields are not catalogued yet, so the AI cannot send them (${route.method} ${route.path}). Do it in the ERP.` : null;
   const unknown = keys.filter((k) => !route.body?.includes(k));
@@ -545,7 +549,7 @@ export function fieldPairs(route: CatalogRoute | null, key: string, before: unkn
   return (inside ?? [{ field: key, before, after }]).map((c) => ({ field: spaced(c.field).slice(0, 240), before: named(names, c.before), after: named(names, c.after) }));
 }
 
-const arrowSafe = (t: string): string => (t.includes("->") ? JSON.stringify(t) : t);
+export const arrowSafe = (t: string): string => (t.includes("->") ? JSON.stringify(t) : t);
 
 /** One line per change: `field: before -> after`, a list opened up row by row. */
 export function changeLines(before: unknown, body: Obj, route: CatalogRoute | null = null, names: Names = {}): string[] {
@@ -592,6 +596,7 @@ export type RouteWriteRequest = {
   body: unknown;
   company: string | null;
   beforePath: string | null;
+  routeWords?: boolean;
   title: string | null;
   minTier?: "high";
   removesRows?: boolean;
@@ -742,10 +747,13 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     ...(route.review ? [...reviewed.lines, ...[...(reviewed.pairs ?? []).map((x) => `${x.field}: ${arrowSafe(x.before)} -> ${arrowSafe(x.after)}`), ...(route.reviewShows ? changeLines(known ? before : null, body, route, people.names) : [])].map((l) => `- ${l}`)] : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route, people.names).map((l) => `- ${l}`)] : removal ? [] : ["No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
+  const record = recordLabel(before, body, params, route.namedBy);
+  const headline = req.title && !req.routeWords ? plainText(req.title) : actionPhrase(method, route.path, record);
+  const effects = alsoHappens(`${route.method} ${route.path}`, body, before === null ? "" : fieldValue(before, "status"));
   const logLine = `${method} ${asked}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), ...(twin ? { twin } : {}), ...(reviewed.alsoHolds ? { alsoHolds: reviewed.alsoHolds } : {}), ...(Object.keys(people.names).length ? { names: people.names } : {}), fingerprint: known ? staleFingerprint(recordRead(route, params, before), body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(reviewed.pairs?.length ? { reviewPairs: reviewed.pairs } : {}), ...(decision ? { decisionPin: decision.pin } : {}), ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), ...(twin ? { twin } : {}), ...(reviewed.alsoHolds ? { alsoHolds: reviewed.alsoHolds } : {}), ...(Object.keys(people.names).length ? { names: people.names } : {}), fingerprint: known ? staleFingerprint(recordRead(route, params, before), body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, headline, ...(effects.length ? { effects } : {}), reviewPin: reviewed.pin, ...(reviewed.pairs?.length ? { reviewPairs: reviewed.pairs } : {}), ...(decision ? { decisionPin: decision.pin } : {}), ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
-  return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
+  return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary: chatCard(payload), next: NEXT, forTheAssistantOnly: { fieldKeys: Object.keys(body) } }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
 
 /** The schedule route saves the date before it moves the lorry run, so an error there does not mean nothing changed (review of #6827). */
@@ -756,7 +764,7 @@ export function routeOutcomeText(status: number, body: unknown): { ok: boolean; 
   const b = obj(body);
   const err = typeof b.error === "string" ? b.error : "";
   const msg = typeof b.message === "string" ? b.message : typeof b.reason === "string" ? b.reason : "";
-  const detail = [err, msg].filter(Boolean).join(": ");
+  const detail = msg ? msg.replace(/\.$/, "") : err.replace(/_/g, " ");
   const savedAnyway = b.error === "so_edit_lease_release_failed";
   if (unknownStatus(status) && !savedAnyway) return { ok: false, text: OUTCOME_UNKNOWN };
   if (savedAnyway || (status >= 200 && status < 300)) {
@@ -768,8 +776,8 @@ export function routeOutcomeText(status: number, body: unknown): { ok: boolean; 
   if (status >= 200 && status < 300) return { ok: false, text: `Not done: the ERP refused (${detail || "no reason given"}).` };
   if (status === 404) return { ok: false, text: `Not done: the ERP could not find it, or it is not in your scope${detail ? ` (${detail})` : ""}.` };
   if (status === 401 || status === 403) return { ok: false, text: `Not done: the ERP says you may not do this${detail ? ` (${detail})` : ""}.` };
-  if (status === 409 || status === 428) return { ok: false, text: `Not done: the record changed or is locked (${detail || `HTTP ${status}`}). Read it again and propose again.` };
-  return { ok: false, text: `Not done: the ERP answered ${status}${detail ? ` (${detail})` : ""}.` };
+  if (status === 409 || status === 428) return { ok: false, text: msg ? `Not done: ${detail}. Ask the AI to read it again, then propose it again.` : `Not done: the record changed or is locked${detail ? ` (${detail})` : ""}. Ask the AI to read it again, then propose it again.` };
+  return { ok: false, text: detail ? `Not done: ${detail}.` : "Not done: the ERP did not accept it." };
 }
 
 /**
@@ -802,7 +810,7 @@ export function filedForApproval(deps: Pick<RouteWriteDeps, "approvalsUrl">, row
       highRisk: true,
       done: false,
       approvalList: deps.approvalsUrl(),
-      summary: String(row.payload.summary ?? row.summary),
+      summary: typeof row.payload.summary === "string" ? chatCard(row.payload, true) : row.summary,
       next: "This is high-risk, so it is NOT done and cannot be finished from this chat. It is on the person's approval list in the ERP: tell them to open approvalList, check the before -> after and press Approve there (or Reject). It stays on that list for 24 hours. Do not call confirm_action for it again.",
     }),
     isError: false,
@@ -870,7 +878,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   let before: unknown = null;
   if (was && beforePath) {
     const r = await readRecord(deps.read, route, beforePath, body, company);
-    if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
+    if (!r.ok) return refuse(`Not done: the record could not be read again as you. Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
     const moved = staleFields(was, staleFingerprint(recordRead(route, hit.params, before), body, route)).filter((k) => !(p.ownStamp === true && STAMP_KEYS.includes(k)));
     if (typeof p.ownDate === "string") {
@@ -880,7 +888,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     if (moved.length) return refuse(`Not done: the record changed since this was proposed (${moved.join(", ")}). Read it again and propose again.`, 409, "stale record");
   } else if ((p.relayRead === true || route.replacesRows || route.review || route.keepAsBefore || route.keepMapKeys || sendsFor(route, body).length) && beforePath) {
     const r = await readRecord(deps.read, route, beforePath, body, company);
-    if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
+    if (!r.ok) return refuse(`Not done: the record could not be read again as you. Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
   }
   const dropped = droppedRows(route, before, body, hit.params, takesRows);
@@ -903,7 +911,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   if ("problem" in res) return refuse(res.problem, res.status, "order lock");
   const out = routeOutcomeText(res.status, res.body);
   if (unknownStatus(res.status) && route.path.endsWith("/schedule")) return refuse(SCHEDULE_CUT, res.status, `HTTP ${res.status}`);
-  if (!out.ok) return refuse(`${out.text}${stuckLockNote(res.body)}`, res.status, `HTTP ${res.status}`);
+  if (!out.ok) return refuse(`${out.text}${stuckLockNote(res.body)}`, res.status, res.status >= 400 && res.status < 500 ? `${out.text}${stuckLockNote(res.body)}`.slice(0, 300) : `HTTP ${res.status}`);
   const opened = creates(route, beforePath) && !route.path.includes(":") ? newNumbersText(newNumbers(res.body, body)) : "";
   const said = `${out.text}${opened}`;
   await deps.finish(row.id, "done", out.partial || opened || out.text.includes(PLEASE_CHECK) ? cutKeepingNumbers(said, 300) : `HTTP ${res.status}`);

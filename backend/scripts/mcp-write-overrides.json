@@ -630,7 +630,7 @@
     "line",
     "month"
    ],
-   "warn": "Each department's cell is an amount in sen (amtSen 198000 is RM 1,980.00) or a percentage in hundredths of a percent (bp 4500 is 45%). An empty (null) cell takes the typed figure off."
+   "warn": "Each department's cell is an amount or a percentage. An empty cell takes the typed figure off."
   },
   "PUT /api/scm/accounting/reports/cash-flow-forecast/inputs": {
    "replacesRows": true,

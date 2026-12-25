@@ -1,3 +1,4 @@
+import { headlineOf, pageLines } from "./mcp-chat-card";
 import { inNames } from "./mcp-people";
 import type { DocRead } from "./mcp-get-document";
 import type { PendingAction } from "./mcp-store";
@@ -311,11 +312,6 @@ export function bulkPairs(payload: Obj): ApprovalPair[] {
   });
 }
 
-const withoutPairs = (lines: string[]): string[] => {
-  const at = lines.indexOf("Changes:");
-  return at < 0 ? lines : [...lines.slice(0, at), ...lines.slice(at + 1).filter((l) => !l.startsWith("- "))];
-};
-
 /** A stored row as the page shows it; null when it never reached the approval list (normal tier, or not a route write). */
 export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[] = []): ApprovalView | null {
   if (s(r.kind) !== "route") return null;
@@ -329,13 +325,13 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
   const p = bulkProgress(total, saved);
   const retriedAs = s(r.retried_as);
   const summary = typeof payload.summary === "string" ? payload.summary : s(r.summary);
-  const [first, ...rest] = summary.split("\n");
+  const rest = summary.split("\n").slice(1);
   const a = obj(payload.attach);
   const up = pendingFileOf(payload);
   return {
     id: s(r.id),
     state,
-    title: first || `${s(payload.method)} ${s(payload.path)}`,
+    title: payload.bulk === true || payload.upload ? summary.split("\n")[0] : headlineOf({ ...payload, summary }),
     module: s(payload.module),
     tier: "high",
     company: s(payload.company),
@@ -346,9 +342,9 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
         ? [...SITTING_LINES]
         : payload.bulk === true
         ? rowNoteLines(bulkRowsOf(payload), "row")
-        : typeof payload.removalPin === "string"
+        : payload.upload
           ? rest
-          : withoutPairs(rest),
+          : pageLines(payload, summary),
     createdAt: isoOf(r.created_at),
     expiresAt: isoOf(r.expires_at),
     decidedAt: state === "waiting" || state === "expired" ? "" : usedAt,

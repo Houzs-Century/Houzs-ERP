@@ -110,7 +110,7 @@ describe("a server error after sending is not known, never Not done", () => {
   });
 
   it("501 is a feature that is not set up, so it never wrote", () => {
-    expect(routeOutcomeText(501, { error: "not_set_up" }).text).toMatch(/^Not done: the ERP answered 501/);
+    expect(routeOutcomeText(501, { error: "not_set_up" }).text).toMatch(/^Not done: not set up\./);
   });
 
   it("an order that saved but kept its lock is saved, with what may be missing", () => {

@@ -101,7 +101,7 @@ describe("propose_change and confirm_action, per tier", () => {
     const h = harness({ docs: CASE });
     const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: "HOUZS", beforePath: null, title: null });
     expect(p.isError).toBe(false);
-    expect(p.text).toContain("priority: normal -> high");
+    expect(p.text).toContain("Priority: normal -> high");
     expect(h.writes).toHaveLength(0);
     const id = idOf(p.text);
     const c = await confirmRouteAction(h.deps, h.rows.get(id) as PendingAction, "client-1", false);
@@ -124,7 +124,7 @@ describe("propose_change and confirm_action, per tier", () => {
     const h = harness({ docs: CASE });
     const p = await proposeRouteChange(h.deps, { method: "POST", path: "/api/assr/42/reopen", body: {}, company: null, beforePath: null, title: null });
     expect(p.isError).toBe(false);
-    expect(p.text).toContain("approval list in the ERP");
+    expect(p.text).toContain("send it to your approval list");
     const id = idOf(p.text);
     const row = h.rows.get(id) as PendingAction;
     expect(needsErpApproval(row)).toBe(true);
@@ -480,8 +480,8 @@ describe("the five holes the pre-merge review of #6778 found", () => {
       { id: "1", kind: "route", outcome: "awaiting_approval", used_at: null, created_at: "2026-12-23T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", payload_json: JSON.stringify({ tier: "high", method: "DELETE", path: "/api/hr/employees/7", body: {}, removalPin: "x", summary }) },
       Date.parse("2026-12-23T01:00:00Z"),
     );
-    expect(view?.lines).toContain("- name: Ahmad");
-    expect(view?.lines).toContain("- employee_no: E0231");
+    expect(view?.lines).toContain('Name: "Ahmad"');
+    expect(view?.lines).toContain("Employee number: E0231");
   });
 
   it("a batch refuses a removal that is not spelled DELETE", async () => {

@@ -1,3 +1,4 @@
+import { fieldText } from "../../../shared/src/lib/ai-approval-words";
 import { describe, expect, it } from "vitest";
 import type { AuthUser } from "./auth";
 import { approvalPairs, approvalView } from "./mcp-approvals";
@@ -58,13 +59,13 @@ function setup() {
 }
 
 const OPEN: [string, string, Record<string, unknown>, string][] = [
-  ["PATCH", "/api/mail-center/addresses/zz1", { label: "New label" }, "Record: zztest@houzs.test"],
-  ["PATCH", "/api/pos-admin/cashiers/3", { phone: "0130000000" }, "Record: C03 ZZ Ali"],
-  ["PATCH", "/api/departments/2", { headcount_target: 6 }, "Record: ZZ Ops"],
-  ["PATCH", "/api/positions/5", { sort_order: 20 }, "Record: ZZ Clerk"],
-  ["POST", "/api/announcements/zza/remind", { scope: "unacked" }, "Record: ZZ notice"],
-  ["PATCH", "/api/fleet-maintenance/off-road/zzw/end", {}, "Lorry: ZZT 1234. Off the road from 2026-12-20 to 2026-12-30. Reason: ZZ tyre"],
-  ["PUT", EVENT, { receipt_header: "New" }, "receipt_header: Old -> New"],
+  ["PATCH", "/api/mail-center/addresses/zz1", { label: "New label" }, "Change mailbox zztest@houzs.test"],
+  ["PATCH", "/api/pos-admin/cashiers/3", { phone: "0130000000" }, "C03 (ZZ Ali)"],
+  ["PATCH", "/api/departments/2", { headcount_target: 6 }, "department ZZ Ops"],
+  ["PATCH", "/api/positions/5", { sort_order: 20 }, "position ZZ Clerk"],
+  ["POST", "/api/announcements/zza/remind", { scope: "unacked" }, "announcement ZZ notice"],
+  ["PATCH", "/api/fleet-maintenance/off-road/zzw/end", {}, "Lorry: ZZT 1234. Off the road from 2026/12/20 to 2026/12/30. Reason: ZZ tyre"],
+  ["PUT", EVENT, { receipt_header: "New" }, "Receipt header: Old -> New"],
 ];
 
 const CLOSED: [string, string, Record<string, unknown>][] = [
@@ -90,7 +91,7 @@ describe("the fields opened one by one (owner 2026-12-25)", () => {
     expect(out.ok, out.text).toBe(true);
     expect(out.text).toContain(line);
     expect(out.text).not.toContain("undefined");
-    for (const [k, v] of Object.entries(body)) if (k !== "scope") expect(out.text).toMatch(new RegExp(`${k}: .+ -> ${String(v)}`));
+    for (const [k, v] of Object.entries(body)) if (k !== "scope") expect(out.text).toMatch(new RegExp(`${fieldText(k)}: .+ -> "?${String(v)}`));
     expect(needsErpApproval(h.rows[0])).toBe(true);
     const ran = await confirmRouteAction(h.deps, h.rows[0], "zz", true);
     expect(ran.isError, ran.text).toBe(false);
