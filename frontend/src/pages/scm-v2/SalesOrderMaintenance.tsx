@@ -84,7 +84,6 @@ export const SalesOrderMaintenance = () => {
       <PageHeader
         eyebrow="Reference data"
         title="Sales Order Maintenance"
-        description="Reference data behind SO forms — venues, warehouses, geo, dropdowns."
         primaryAction={
           <Link
             to="/scm/sales-orders"

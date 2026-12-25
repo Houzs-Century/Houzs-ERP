@@ -44,7 +44,6 @@ export function ServiceSettingsView() {
       <PageHeader
         eyebrow="Operations · Service"
         title="Service Maintenance"
-        description="Module defaults, picker lists that drive the case form, and the Lead Time Portal — manager-editable per-stage SLA targets."
       />
 
       <TabStrip

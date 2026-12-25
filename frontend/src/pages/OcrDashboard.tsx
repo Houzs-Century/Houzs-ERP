@@ -275,7 +275,6 @@ export function OcrDashboard() {
       <PageHeader
         eyebrow="System · IT"
         title="OCR"
-        description="How well the AI read scanned sales slips and supplier documents, for the company you are working in. Read-only."
         actions={
           <div className="flex items-center gap-2">
             <input

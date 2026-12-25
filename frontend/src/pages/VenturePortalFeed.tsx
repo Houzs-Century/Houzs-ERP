@@ -173,7 +173,7 @@ export function VenturePortalFeed() {
     <div className="space-y-4 p-4">
       <PageHeader
         title="Venture Portal Feed"
-        description="Every sales order, its lines, their costs and its cancellations, delivered to the Venture Portal from the save itself. The portal works out Revenue Department commission from these."
+        info="Every sales order, its lines, their costs and its cancellations, delivered to the Venture Portal from the save itself. The portal works out Revenue Department commission from these."
         primaryAction={
           <Button variant="secondary" icon={<RefreshCw className="h-4 w-4" />} onClick={refresh}>
             Refresh

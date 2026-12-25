@@ -72,7 +72,6 @@ export const SettlementSetup = () => {
       <PageHeader
         eyebrow="Finance · Setup"
         title="Recon setup"
-        description="Merchants, banks, statements and voucher numbers"
         actions={(
           <Button variant="secondary" size="sm" onClick={() => navigate('/scm/merchant-recon')}>
             <ArrowLeft {...ICON} /> Merchant reports

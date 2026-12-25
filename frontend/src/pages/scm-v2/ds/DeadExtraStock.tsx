@@ -572,7 +572,7 @@ export function DeadExtraStock() {
           onToggleAll: (keys, allSelected) => setTicked((s) => { const n = new Set(s); for (const k of keys) { if (allSelected) n.delete(k); else n.add(k); } return n; }),
           isDisabled: (id) => all.some((r) => rowKey(r) === id && ((r.kind === 'piece' && r.p.consignment) || (r.kind === 'ds' && r.t.status === 'SHIPPED'))),
         }}
-        mobileCard={{ primary: 'item', cells: ['number', 'warehouse', 'rack', 'qty', 'value', 'condition', 'reason', 'set', 'actions'], layout: 'grid-2' }}
+        mobileCard={{ primary: 'item', sub: 'warehouse', cells: ['qty', 'value', 'idle', 'rack'] }}
         expandable={{ childRows, rowKey: (r) => (r.kind === 'set' ? rowKey(r) : '') }}
         toolbarExtra={(
           <>

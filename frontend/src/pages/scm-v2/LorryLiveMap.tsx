@@ -88,7 +88,7 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
           dense
           eyebrow="Delivery · TMS"
           title="Lorry Live Map"
-          description="GPS trackers (Velocity and iTrack), updated every 5 min. Pins: where each lorry is now. Line: where it drove on the chosen date, along the roads, in the lorry's colour. Pick a lorry to show its route and fade the others. The number on a pin is the # in the table below; click a pin to see the lorry. Lorries with no tracker, or no position in 24 h, are not shown."
+          info="GPS trackers (Velocity and iTrack), updated every 5 min. Pins: where each lorry is now. Line: where it drove on the chosen date, along the roads, in the lorry's colour. Pick a lorry to show its route and fade the others. The number on a pin is the # in the table below; click a pin to see the lorry. Lorries with no tracker, or no position in 24 h, are not shown."
         />
       )}
       <div className={embedded ? 'space-y-4 pt-3' : 'space-y-4 p-4'}>

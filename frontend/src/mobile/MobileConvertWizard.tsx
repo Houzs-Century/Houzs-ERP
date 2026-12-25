@@ -538,14 +538,7 @@ export function MobileConvertWizard({
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${meta.sourceNoun.toLowerCase()}`} />
             </div>
-            <SearchScopeHint
-              scope="loaded"
-              loadedLimit={200}
-              countPending={sourceQuery.isLoading || sourceQuery.isError}
-              resultCount={sourceQuery.isSuccess ? sources.length : undefined}
-              term={q}
-              className="mt-1 px-1"
-            />
+            <SearchScopeHint loadedCount={sources.length} loadedLimit={200} className="mt-1 px-1" />
           </div>
         )}
         {step === 1 && meta.source === "po" && suppliers.length > 0 && (

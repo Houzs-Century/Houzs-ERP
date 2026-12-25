@@ -49,7 +49,6 @@ export const Fleet = ({ embedded = false }: { embedded?: boolean } = {}) => {
         <PageHeader
           eyebrow="Delivery"
           title="Driver & Helper"
-          description="Open and manage your drivers, helpers, and lorries."
         />
       )}
 

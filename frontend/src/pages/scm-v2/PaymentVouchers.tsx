@@ -58,7 +58,7 @@ const CHIP_LABELS: Record<string, string> = {
   POSTED: 'Approved', ADVANCE: 'Advance open', CANCELLED: 'Cancelled',
 };
 const CHIP_HINTS: Record<string, string> = {
-  all: 'Every voucher in any stage. Tick vouchers to prepare, check, approve or print them together.',
+  all: 'Every voucher in any stage.',
   DRAFT: 'Still being written, so everything can change. Prepare hands it on for the check.',
   PREPARED: 'Prepared and still editable. Checking locks it, gives it its formal number and reserves the money in Money today.',
   CHECKED: 'Locked and reserved; only its words can still change. Approving posts the journal in the same step. Reject is on the voucher page.',
@@ -718,6 +718,7 @@ export const PaymentVouchers = () => {
       <DataGridCompat<PaymentVoucherRow>
         rows={rows}
         columns={columns}
+        mobileCard={{ primary: 'payee_name', sub: 'pv_number', state: 'status', cells: ['total_sen', 'voucher_date', 'notes', 'pay_bank'] }}
         storageKey={PV_LIST_STORAGE_KEY}
         exportName="Payment Vouchers"
         onExportPdf={(view) => void printList(view)}

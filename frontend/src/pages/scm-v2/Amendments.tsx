@@ -264,11 +264,7 @@ export const Amendments = () => {
       <PageHeader
         eyebrow="Revision inbox"
         title="Amendments"
-        description={
-          isLoading
-            ? 'Loading amendments…'
-            : `${rows.length} amendment${rows.length === 1 ? '' : 's'} and cancellation request${rows.length === 1 ? '' : 's'} across all Sales Orders`
-        }
+        description={isLoading ? 'Loading amendments…' : `${rows.length} amendment${rows.length === 1 ? '' : 's'} and cancellation request${rows.length === 1 ? '' : 's'}`}
       />
 
       <div className="space-y-4">

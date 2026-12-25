@@ -455,7 +455,7 @@ export const DeliveryPlanning = () => {
       <PageHeader
         eyebrow="Delivery"
         title="Delivery Planning"
-        description={`Orders that need delivering · grouped by region (customer state) · ${counts.ALL} in ${activeRegionLabel}`}
+        description={`${counts.ALL} in ${activeRegionLabel}`}
         primaryAction={
           <span style={{ display: 'inline-flex', flexWrap: 'wrap', maxWidth: '100%', gap: 'var(--space-2)' }}>
             <div ref={sendMenuAnchorRef}>

@@ -28,7 +28,6 @@ describe('the currency master', () => {
     draw();
     expect(screen.getByText('Finance · Setup')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Currencies' })).toBeTruthy();
-    expect(screen.getByText('The currency master and each currency’s rate to MYR')).toBeTruthy();
     expect(within(rowOf('MYR')).getByText('1 · base')).toBeTruthy();
     expect(within(rowOf('USD')).getByText('4.452')).toBeTruthy();
     expect(within(rowOf('USD')).getByText('Active')).toBeTruthy();

@@ -11,6 +11,7 @@
  */
 import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { DataTable, type Column, type DataTableViewHandle } from "./DataTable";
+import type { DataTableProps } from "./dataTableTypes";
 import type { DataTableLineExport, ExportCell, TablePdfView } from "./dataTableLineExport";
 import { gridLayoutToTableLayout } from "./dataTableLegacyGridLayout";
 import type { LayoutSeed } from "../lib/tableLayouts";
@@ -98,6 +99,7 @@ export type DataGridCompatProps<T> = {
   overlayHidden?: readonly string[];
   onUserAdjustColumns?: () => void;
   scrollToRow?: { key: string; nonce: number } | null;
+  mobileCard?: DataTableProps<T>["mobileCard"];
 };
 
 const cellText = (v: ReactNode): string =>
@@ -202,6 +204,7 @@ export function DataGridCompat<T>({
   onRowReorder,
   cellRangeSum,
   fitToWidth,
+  mobileCard,
 }: DataGridCompatProps<T>) {
   const tableColumns = useMemo(() => columns.map(gridColumnToTableColumn), [columns]);
   const layoutSeeds = useMemo(
@@ -211,6 +214,7 @@ export function DataGridCompat<T>({
   return (
     <DataTable<T>
       tableId={storageKey}
+      mobileCard={mobileCard}
       legacyGridKey={storageKey}
       columns={tableColumns}
       rows={rows}
