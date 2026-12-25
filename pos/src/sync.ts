@@ -104,8 +104,8 @@ export function syncNow(reason: string): Promise<void> {
       set({ last_sync_at: next.last_sync_at, last_result: { accepted, duplicates, rejected }, last_error: lastError });
       backoffMs = 0;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "sync failed";
-      set({ last_error: `${reason}: ${msg}` });
+      const msg = e instanceof Error ? e.message : "could not send the sales";
+      set({ last_error: msg });
       if (lostTerminal(e)) void askToReconnect();
       backoffMs = Math.min(5 * 60_000, backoffMs ? backoffMs * 2 : 15_000);
     } finally {

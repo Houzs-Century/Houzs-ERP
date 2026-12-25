@@ -118,7 +118,7 @@ export function ReportPopup({ state, session, onClose, say }: { state: DeviceSta
         <button type="button" className={seg(scope === "all")} onClick={pickAll} title="Every terminal of the event, from the ERP (supervisor)">All terminals</button>
       </div>
       <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
-        {days.label} · {scope === "all" ? (remote ? `all terminals, as synced to the ERP at ${fmtMyt(remote.at)}; bills still pending on devices are not in yet` : remoteError ?? "loading from the ERP…") : `${state.bundle.terminal.code}, from this device`} · test sales excluded
+        {days.label} · {scope === "all" ? (remote ? `all terminals, as sent to the ERP by ${fmtMyt(remote.at)}; bills not yet sent from a device are not in` : remoteError ?? "loading from the ERP…") : `${state.bundle.terminal.code}, from this device`} · test sales excluded
       </div>
       {totals && (
         <div className="report">

@@ -136,7 +136,7 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
               <div>Terminal <span className="pill mono">{b.terminal.code}</span></div>
             </div>
             <div className="meta">
-              <button type="button" className={`btn link sync ${tone}`} style={{ padding: 0, minHeight: 0, fontSize: 12 }} onClick={() => setSyncOpen(true)} title="Sync panel">Last sync {state.last_sync_at ? fmtMyt(state.last_sync_at) : `-- (set up ${fmtMyt(state.prepared_at)})`}</button>
+              <button type="button" className={`btn link sync ${tone}`} style={{ padding: 0, minHeight: 0, fontSize: 12 }} onClick={() => setSyncOpen(true)} title="Sales sent to the ERP">Last sent {state.last_sync_at ? fmtMyt(state.last_sync_at) : `-- (set up ${fmtMyt(state.prepared_at)})`}</button>
               <div>{state.last_login ? `Previous login ${state.last_login.cashier} · ${fmtMyt(state.last_login.at)}` : "No login yet"}</div>
             </div>
             <button type="button" className="btn link" style={{ color: "#fff", fontSize: 20 }} title="Settings (supervisor PIN)" onClick={() => { if (!supervisorsExist) onOpenSetup(); else { setGear(true); setSelected(null); setError(null); } }}>&#9881;</button>
@@ -144,7 +144,7 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
         )}
         {!setUp && <div className="meta"><div>Not set up yet</div><div>Sign in, then Settings</div></div>}
       </header>
-      {state?.test_mode && <div className="banner test">TEST MODE is ON: bills print *** TEST ***, are numbered T-, never sync and never deduct stock. Turn it off in Settings before real sales.</div>}
+      {state?.test_mode && <div className="banner test">TEST MODE is ON: bills print *** TEST ***, are numbered T-, are never sent to the ERP and never take stock. Turn it off in Settings before real sales.</div>}
       {updateWaiting && !updateLater && (
         <div className="banner update"><span className="grow">Update available for Houzs POS.</span><button type="button" className="btn primary" onClick={applyUpdate}>Restart now</button><button type="button" className="btn" onClick={() => setUpdateLater(true)}>Later</button></div>
       )}
@@ -152,7 +152,7 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
         <div className="banner update"><span className="grow">Install Houzs POS on this device: it opens in its own window from the Start menu and works offline.</span><button type="button" className="btn primary" onClick={() => void promptInstall()}>Install</button><button type="button" className="btn" onClick={() => setInstallLater(true)}>Later</button></div>
       )}
       {setUp && b && <ReconnectBanner terminal={b.terminal.code} />}
-      {online === false && <div className="banner offline">{setUp ? "Offline. Login and selling work; sales will sync when the connection returns." : "Offline. The first sign-in on a new device needs internet."}</div>}
+      {online === false && <div className="banner offline">{setUp ? "Offline. Login and selling work; sales are sent when the internet comes back." : "Offline. The first sign-in on a new device needs internet."}</div>}
 
       <div className="screen">
         <div className="login">

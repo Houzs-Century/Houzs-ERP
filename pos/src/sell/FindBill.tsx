@@ -186,7 +186,7 @@ export function FindBill({ state, initialQuery, onReturn, onClose, say }: {
           )}
         </div>
       </div>
-      {voidStep === "pin" && <SupervisorPin why={`Void ${sel?.receipt_no ?? ""}: stock is restored and the ERP is told on sync.`} cashiers={state.bundle.cashiers} onOk={(sup) => setVoidStep({ sup })} onClose={() => setVoidStep(null)} />}
+      {voidStep === "pin" && <SupervisorPin why={`Void ${sel?.receipt_no ?? ""}: stock is restored and the ERP is told when the bill is sent.`} cashiers={state.bundle.cashiers} onOk={(sup) => setVoidStep({ sup })} onClose={() => setVoidStep(null)} />}
     </Modal>
   );
 }

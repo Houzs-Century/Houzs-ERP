@@ -233,7 +233,7 @@ export function Setup({ state, manager, onPrepared, onExit, onToggleTest }: {
             <label className="field"><span>Device name</span><input value={deviceName} onChange={(e) => setDeviceName(e.target.value)} placeholder="e.g. Laptop Lenovo" /></label>
             {takeOver && picked && (
               <div className="banner offline">
-                {picked.code} is already set up on {picked.device_name ? `"${picked.device_name}"` : "another device"}{picked.last_seen_at ? `, last seen ${fmtMyt(picked.last_seen_at)}` : ""}. Setting it up here disconnects that device: it stops syncing until a supervisor approves its request to reconnect. For a second device, create a new terminal in POS Admin, Terminals.
+                {picked.code} is already set up on {picked.device_name ? `"${picked.device_name}"` : "another device"}{picked.last_seen_at ? `, last seen ${fmtMyt(picked.last_seen_at)}` : ""}. Setting it up here disconnects that device: it stops sending sales until a supervisor approves its request to reconnect. For a second device, create a new terminal in POS Admin, Terminals.
               </div>
             )}
             <button type="button" className="btn primary" disabled={busy !== null || terminalId === "" || projectId === "" || online === false} onClick={() => void setUp()}>{busy === "setup" ? "Setting up…" : takeOver && picked ? (takeOverOk === terminalId ? `Yes, take ${picked.code} over` : `Take ${picked.code} over…`) : setUpAlready ? "Move this device" : "Set up this device"}</button>
