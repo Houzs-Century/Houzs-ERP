@@ -2343,6 +2343,16 @@
    "tier": "never",
    "reason": "lets a POS device sign in again: a device credential (audit 2026-12-15)"
   },
+  "PUT /api/hr/late-days": {
+   "tier": "high",
+   "reason": "lateness decides the attendance allowance and the short-hour deduction (money)",
+   "body": [
+    "employeeId",
+    "workDate",
+    "lateMin",
+    "reason"
+   ]
+  },
   "POST /api/hr/pay-rules": {
    "tier": "high",
    "reason": "pay rules: OT multipliers, EPF / SOCSO / EIS (money); every rule must be sent, because a rule left out is reset to its default (review 2026-12-15)",
