@@ -8,6 +8,7 @@ export const focusCard = (on: boolean): CSSProperties => (on ? { outline: "2px s
 export function useRowInView(id: number | null | undefined, ready: boolean): void {
   useEffect(() => {
     if (id == null || !ready) return;
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- jsdom has no scrollIntoView
     document.querySelector(`[data-request-id="${id}"]`)?.scrollIntoView?.({ block: "center" });
   }, [id, ready]);
 }

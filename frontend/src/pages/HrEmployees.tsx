@@ -67,7 +67,7 @@ export function HrEmployees() {
   const fallback = canFull ? "overview" : canAttendance ? "attendance" : canOt ? "ot-requests" : canLeave ? "leave" : canPunch ? "punch-fix" : "overview";
   const raw = params.get("tab");
   let active = raw && NAV_KEYS.has(raw) ? raw : fallback;
-  if (hiddenKeys?.has(active)) active = fallback;
+  if (hiddenKeys.has(active)) active = fallback;
 
   const setTab = (next: string) =>
     setParams(
