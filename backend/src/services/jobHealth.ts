@@ -88,6 +88,9 @@ export function missedAfterMin(cadenceMin: number): number {
   return cadenceMin >= DAY ? cadenceMin + 120 : cadenceMin * 2.5;
 }
 
+/** A cron run is cut at 15 minutes, so an older one still marked running is dead. */
+export const RUN_LIMIT_MIN = 15;
+
 export interface JobFacts {
   cadenceMin: number | null;
   lastStartMs: number | null;
@@ -105,10 +108,11 @@ export function classifyJob(f: JobFacts): { verdict: Verdict; reason: string } {
   }
   if (f.lastStatus === "error") return { verdict: "critical", reason: "Last run failed" };
   const agoMin = (f.nowMs - f.lastStartMs) / 60000;
+  if (f.lastStatus === "running" && agoMin > RUN_LIMIT_MIN) {
+    return { verdict: "critical", reason: `Last run never finished (started ${fmtMin(agoMin)} ago)` };
+  }
   if (f.cadenceMin != null && agoMin > missedAfterMin(f.cadenceMin)) {
-    return f.lastStatus === "running"
-      ? { verdict: "critical", reason: `Last run never finished (started ${fmtMin(agoMin)} ago)` }
-      : { verdict: "critical", reason: `Missed: last start ${fmtMin(agoMin)} ago, expected every ${fmtMin(f.cadenceMin)}` };
+    return { verdict: "critical", reason: `Missed: last start ${fmtMin(agoMin)} ago, expected every ${fmtMin(f.cadenceMin)}` };
   }
   if (
     f.lastDurationMs != null && f.median7dMs != null && f.median7dMs > 0 &&
@@ -117,7 +121,7 @@ export function classifyJob(f: JobFacts): { verdict: Verdict; reason: string } {
     return { verdict: "warning", reason: `Slow: last run took over 3x its 7-day median` };
   }
   if (f.failures24h > 0) {
-    return { verdict: "warning", reason: `${f.failures24h} failed run(s) in 24h; last run ok` };
+    return { verdict: "warning", reason: `${f.failures24h} failed run(s) in 24h; last run ${f.lastStatus === "ok" ? "ok" : "not finished yet"}` };
   }
   return { verdict: "ok", reason: "" };
 }
