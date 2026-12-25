@@ -37,8 +37,8 @@ describe("AI pages say it in plain words", () => {
   it("an outcome is a sentence, and a plain success says nothing twice", () => {
     expect(resultText("HTTP 200", true)).toBe("");
     expect(resultText("Done: the ERP saved the change under your name. New in the ERP: ZZ-GRN-2612-0001.", true)).toContain("New in the ERP: ZZ-GRN-2612-0001.");
-    expect(resultText("HTTP 403", false)).toBe("Your role does not allow this change.");
-    expect(resultText("stale record", false)).toBe("The record had changed since the AI prepared this.");
+    expect(resultText("HTTP 403", false)).toBe("Your role does not allow this change. Ask your administrator if you need it.");
+    expect(resultText("stale record", false)).toBe("The record had changed since this was prepared. Ask the AI to prepare it again.");
     expect(resultText("2 of 3 rows changed", true)).toBe("2 of 3 rows changed");
     expect(resultText("HTTP 500", false)).toMatch(/not known whether this was saved/);
     expect(resultText("re-read 500", false)).toMatch(/nothing was sent or changed/);
@@ -56,9 +56,9 @@ describe("the badge never says more than is known", () => {
     ["failed", "HTTP 500", "Not known, check it"],
     ["failed", "It is not known whether this was saved: zz", "Not known, check it"],
     ["failed", "0 of 2 rows changed, 2 not known", "Not known, check it"],
-    ["failed", "0 of 2 rows changed", "Not done"],
-    ["failed", "re-read 500", "Not done"],
-    ["failed", "HTTP 501", "Not done"],
+    ["failed", "0 of 2 rows changed", "Approved, but not done"],
+    ["failed", "re-read 500", "Approved, but not done"],
+    ["failed", "HTTP 501", "Approved, but not done"],
     ["failed", "HTTP 409", null],
     ["done", "Partly done: zz", "Partly done"],
     ["done", "1 of 2 steps changed", "Partly done"],

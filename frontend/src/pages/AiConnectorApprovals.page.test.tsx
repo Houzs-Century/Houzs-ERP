@@ -77,7 +77,7 @@ describe("Approvals page (desktop)", () => {
     render(wrap(<AiApprovals focus />));
     fireEvent.click(await screen.findByRole("tab", { name: "Done (1)" }));
     await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/list?state=done", expect.anything()));
-    expect(await screen.findByText("Approved, the ERP refused it")).toBeTruthy();
+    expect(await screen.findByText("Approved, but not done")).toBeTruthy();
     expect(screen.getByText(/The record had changed or is locked\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });

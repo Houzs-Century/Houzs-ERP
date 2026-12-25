@@ -68,6 +68,16 @@ const FIELDS: Record<string, string> = {
   merchantProvider: "Bank",
   salespersonId: "Salesperson",
   uom: "Unit",
+  driver1Id: "Driver 1",
+  driver2Id: "Driver 2",
+  helper1Id: "Helper 1",
+  helper2Id: "Helper 2",
+  lorryId: "Lorry",
+  address1: "Address 1",
+  address2: "Address 2",
+  address3: "Address 3",
+  address4: "Address 4",
+  tier2Delta: "Tier 2 price difference",
 };
 
 const CODE_FIELD = /(^|_)(status|stage|type|method|kind|mode|category|priority|outcome|result|action|decision|level|role)$/;
@@ -162,13 +172,13 @@ export function plainText(text: string): string {
 }
 
 const RESULTS: Record<string, string> = {
-  "daily limit": "You had reached the daily limit of AI changes.",
-  "connection revoked": "The AI app that proposed it was disconnected.",
-  "no connector access": "Your AI Connector access was off.",
-  "no permission": "Your role does not allow this change.",
-  "stale record": "The record had changed since the AI prepared this.",
-  "switched off": "AI changes were switched off for this module.",
-  "would drop rows": "It would have removed lines from the record.",
+  "daily limit": "You had reached the daily limit of AI changes. Try again tomorrow.",
+  "connection revoked": "The AI app that proposed it was disconnected. Connect it again and ask it to prepare the change again.",
+  "no connector access": "Your AI Connector access was off. Ask your administrator to turn it on.",
+  "no permission": "Your role does not allow this change. Ask your administrator if you need it.",
+  "stale record": "The record had changed since this was prepared. Ask the AI to prepare it again.",
+  "switched off": "AI changes were switched off for this module. Ask your administrator, then ask the AI again.",
+  "would drop rows": "It would have removed lines from the record. Make this change in the ERP.",
 };
 
 /** The stored outcome of a change in one plain sentence; "" when the state badge already says it. */
@@ -178,20 +188,20 @@ export function resultText(note: string, ok: boolean): string {
   if (ok) return "";
   const n = Number(http[2]);
   if (n === 401 || n === 403) return RESULTS["no permission"];
-  if (n === 404) return "The record was not found.";
-  if (n === 409 || n === 428) return "The record had changed or is locked.";
-  if (n === 501) return "This is not set up in the ERP, so nothing was changed.";
-  if (n >= 500 && http[1] === "re-read") return "The record could not be read, so nothing was sent or changed.";
-  return n >= 500 ? "The ERP had an error, so it is not known whether this was saved. Check the record before sending it again." : "The ERP did not accept the values.";
+  if (n === 404) return "The record was not found. Check it in the ERP.";
+  if (n === 409 || n === 428) return "The record had changed or is locked. Ask the AI to read it again and prepare it again.";
+  if (n === 501) return "This is not set up in the ERP, so nothing was changed. Tell your administrator.";
+  if (n >= 500 && http[1] === "re-read") return "The record could not be read, so nothing was sent or changed. Ask the AI to prepare it again.";
+  return n >= 500 ? "The ERP had an error, so it is not known whether this was saved. Check the record before sending it again." : "The ERP did not accept the values. Ask the AI to check them and prepare it again.";
 }
 
 /** The state badge where "Done" or "The ERP refused it" would say more than is known; null when the plain state is right. */
-export function outcomeBadge(state: string, result: string): "Partly done" | "Not known, check it" | "Not done" | null {
+export function outcomeBadge(state: string, result: string): "Partly done" | "Not known, check it" | "Approved, but not done" | null {
   if (state !== "done" && state !== "failed") return null;
   const rows = /^(\d+) of (\d+) (?:rows|steps) changed(.*)$/.exec(result);
   if (state === "done") return result.startsWith("Partly done") || (rows && (rows[1] !== rows[2] || rows[3])) ? "Partly done" : null;
   if (/^HTTP 5(?!01)\d\d$/.test(result) || result.startsWith("It is not known") || rows?.[3].includes("not known")) return "Not known, check it";
-  return /^(?:re-read \d{3}|HTTP 501)$/.test(result) || result.startsWith("Not done") || rows ? "Not done" : null;
+  return /^(?:re-read \d{3}|HTTP 501)$/.test(result) || result.startsWith("Not done") || rows ? "Approved, but not done" : null;
 }
 
 /** The notes of a change without the lines its badges already show. */

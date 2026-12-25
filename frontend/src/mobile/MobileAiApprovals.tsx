@@ -29,7 +29,7 @@ const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
   running: { text: "Running", cls: "b-brand" },
   stopped: { text: "Stopped part way", cls: "b-red" },
   done: { text: "Done", cls: "b-green" },
-  failed: { text: "ERP refused", cls: "b-red" },
+  failed: { text: "Approved, but not done", cls: "b-red" },
   check: { text: "Not known, check in ERP", cls: "b-red" },
   rejected: { text: "Rejected", cls: "b-grey" },
   expired: { text: "Expired", cls: "b-grey" },
@@ -86,7 +86,7 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
   const typedOk = !it.typed || new RegExp(it.typed.rule).test(typed);
   const open = clicked ?? startOpen;
   const badge = outcomeBadge(it.state, it.result);
-  const st = badge ? { text: badge, cls: badge === "Not done" ? "b-red" : "b-amber" } : STATE[it.state];
+  const st = badge ? { text: badge, cls: badge === "Approved, but not done" ? "b-red" : "b-amber" } : STATE[it.state];
   const Chevron = open ? ChevronDown : ChevronRight;
   const line = summaryLine(it);
   const own = !it.forOwner;

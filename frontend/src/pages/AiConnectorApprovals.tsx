@@ -80,7 +80,7 @@ const STATE_LABEL: Record<ApprovalItem["state"], { text: string; tone: "accent" 
   running: { text: "Running", tone: "accent" },
   stopped: { text: "Stopped part way", tone: "error" },
   done: { text: "Done", tone: "success" },
-  failed: { text: "Approved, the ERP refused it", tone: "error" },
+  failed: { text: "Approved, but not done", tone: "error" },
   check: { text: "Not known, check in the ERP", tone: "error" },
   rejected: { text: "Rejected", tone: "neutral" },
   expired: { text: "Expired", tone: "neutral" },
@@ -330,7 +330,7 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
   const [clicked, setClicked] = useState<boolean | null>(null);
   const open = clicked ?? startOpen;
   const badge = outcomeBadge(it.state, it.result);
-  const st = badge ? { text: badge, tone: badge === "Not done" ? ("error" as const) : ("warning" as const) } : STATE_LABEL[it.state];
+  const st = badge ? { text: badge, tone: badge === "Approved, but not done" ? ("error" as const) : ("warning" as const) } : STATE_LABEL[it.state];
   const Chevron = open ? ChevronDown : ChevronRight;
   const problems = rowProblems(it);
   const line = summaryLine(it);
