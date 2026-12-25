@@ -114,6 +114,15 @@ describe.each<[string, string, string, object]>([
     expect(state()).toEqual(before);
   });
 
+  it("refused when neither the company list nor any company of the editor is there to compare", async () => {
+    holds();
+    run("DELETE FROM companies");
+    const before = state();
+    const res = await send(method, path, body);
+    expect([res.status, await res.json()]).toMatchObject([403, { error: "companies_unread" }]);
+    expect(state()).toEqual(before);
+  });
+
   it("done for a holder", async () => {
     holds(1, 2);
     const before = state();

@@ -7,7 +7,10 @@ vi.mock("../middleware/auth", () => {
 });
 vi.mock("../middleware/companyContext", async (original) => ({
   ...(await original<typeof import("../middleware/companyContext")>()),
-  companyContext: (_c: unknown, next: () => Promise<void>) => next(),
+  companyContext: (c: { set(k: string, v: unknown): void }, next: () => Promise<void>) => {
+    c.set("allowedCompanyIds", [1]);
+    return next();
+  },
 }));
 vi.mock("../services/failedLogins", () => ({ recordFailedLogin: vi.fn(), recordRateLimitedOnce: vi.fn() }));
 
@@ -42,6 +45,7 @@ function shop(o: { counterDown?: boolean; failAt?: string } = {}) {
         },
         async all() {
           asked.push(sql);
+          if (sql.includes("FROM user_companies")) return { results: [{ company_id: 1 }] };
           return { results: [{ id: id(1), staff_code: "ZZ1", name: "ZZ One" }, { id: id(2), staff_code: "ZZ2", name: "ZZ Two" }] };
         },
         async run() {

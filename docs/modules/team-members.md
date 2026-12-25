@@ -163,8 +163,8 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
 - A member's company list is changed only for the companies the editor holds; a grant for another company stays as it was. While the editor's own companies cannot be read, the change is refused (503 `companies_unread`). Anything on a full-access member needs full access (roles-permissions.md).
 - Account-takeover actions (`impersonate`, `reset-password`,
   `totp/disable`) must require the target's companies to be a **subset** of
-  the actor's `allowedCompanyIds`. An unresolved actor scope (`undefined`)
-  falls through as allowed (cold start); a target holding **no** grants is
+  the actor's `allowedCompanyIds`. An actor scope that could not be read
+  (`undefined`, or `companyGrantsUnread`) is refused; a target holding **no** grants is
   refused (a grant-less user's implicit "every active company" makes them
   the widest reach available, not the safest).
 - Writing `users.name` or `users.status` fires an `AFTER` trigger into
