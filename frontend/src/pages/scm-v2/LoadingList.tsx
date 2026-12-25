@@ -78,7 +78,7 @@ export const LoadingList = () => {
       <PageHeader
         eyebrow="Warehouse"
         title="Loading List"
-        description="Delivery orders waiting to load — what is on each, where it goes, and which lorry takes it. Scan the printed delivery order to confirm loading."
+        info="Delivery orders waiting to load — what is on each, where it goes, and which lorry takes it. Scan the printed delivery order to confirm loading."
       />
 
       <div className="flex flex-wrap items-center gap-3">

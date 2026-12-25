@@ -352,7 +352,7 @@ export function ConsignmentReturnDrawer({
               onClick={onOpenFull}
               className="inline-flex items-center gap-1.5 rounded-md border border-accent-bright/40 px-2.5 py-1.5 text-[11.5px] font-semibold text-accent-bright hover:bg-accent-bright/10"
             >
-              Open full page <ExternalLink size={12} />
+              <span className="max-sm:sr-only">Open full page</span> <ExternalLink size={12} />
             </button>
             <Badge tone={tone} variant="solid" size="xs">{statusLabel}</Badge>
           </div>
@@ -451,7 +451,7 @@ export function ConsignmentReturnDrawer({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 border-t border-border bg-surface px-5 py-3">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border bg-surface px-5 py-3">
             <DrawerButton variant="ghost" icon={<Edit3 size={14} />} onClick={onEdit}>Edit</DrawerButton>
             <div className="flex-1" />
             {status === 'CANCELLED' ? (

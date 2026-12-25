@@ -90,6 +90,7 @@ export function AttendanceTransactions({ from, to, today, show, employeeId, onCh
         tableId="hr-attendance-transactions"
         documentLabel="Attendance transactions"
         columns={COLUMNS}
+        mobileCard={{ primary: "employee", sub: "date", state: "status", cells: ["in", "out", "shift"] }}
         rows={q.data ? rows : null}
         loading={q.loading}
         error={q.error}

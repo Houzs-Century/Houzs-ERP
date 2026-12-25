@@ -89,13 +89,12 @@ import { docTemplate, looksLikeDocNoColumn, rawCellStrings } from "./columnFilte
 import { DataTableGroupBanner } from "./DataTableGroupBanner";
 import { gridLayoutToTableLayout, readLegacyGridLayout } from "./dataTableLegacyGridLayout";
 import { buildSearchBlob, looksLikeDateColumn } from "./dataTableConditionFilters";
-import { MobileVirtualList } from "../mobile/MobileVirtualList";
 import { reorderKeys } from "../lib/reorder";
 import { useDragAutoScroll } from "./useDragAutoScroll";
 import type { Column, DataTableProps, DataTableViewHandle, SortDir, SortState } from "./dataTableTypes";
 import type { LayoutOption, ViewState } from "../lib/savedViews";
 import { DataRowCells } from "./DataTableRowCells";
-import { DataTableCardDetails } from "./DataTableCardDetails";
+import { DataTablePhoneCards } from "./DataTablePhoneCards";
 import { DataTableExpandedRows } from "./DataTableExpandedRows";
 import {
   DEFAULT_COL_WIDTH,
@@ -707,31 +706,6 @@ function DataTableInner<T, L>({
 
   const visibleColumns = useMemo(() => allColumns.filter((c) => c.alwaysVisible || !effectiveHidden.has(c.key)), [allColumns, effectiveHidden]);
   useEffect(() => { onShownColumnsChange?.(visibleColumns); }, [visibleColumns, onShownColumnsChange]);
-
-  const mobileColumns = useMemo(() => {
-    const byKey = new Map(visibleColumns.map((column) => [column.key, column]));
-    let primary = visibleColumns[0];
-    if (mobileCard?.primary) primary = byKey.get(mobileCard.primary) ?? primary;
-
-    const cells = mobileCard?.cells
-      ? mobileCard.cells
-          .map((key) => byKey.get(key))
-          .filter((column): column is Column<T> => !!column)
-      : visibleColumns.filter((column) => column.key !== primary?.key);
-
-    const layout = mobileCard?.layout ?? "stack";
-    return {
-      primary,
-      cells,
-      lead: mobileCard?.lead ? byKey.get(mobileCard.lead) : undefined,
-      layout,
-      hideLabels: mobileCard?.hideLabels ?? layout === "grid-2",
-      estimateHeight:
-        layout === "grid-2"
-          ? Math.max(88, 58 + Math.ceil(cells.length / 2) * 24)
-          : Math.max(88, 58 + cells.length * 24),
-    };
-  }, [mobileCard, visibleColumns]);
 
   const onScreenColumns = useMemo(() => {
     if (!overlayHidden?.length) return visibleColumns;
@@ -1843,15 +1817,9 @@ function DataTableInner<T, L>({
                   </span>
                 )}
               </div>
-              <SearchScopeHint
-                scope={search.scope ?? "loaded"}
-                searching={searchBusy}
-                countPending={search.countPending}
-                resultCount={search.totalRecords}
-                loadedLimit={search.loadedLimit}
-                term={search.value}
-                className="mt-1 px-1"
-              />
+              {search.scope !== "server" && (
+                <SearchScopeHint loadedCount={rows?.length ?? 0} loadedLimit={search.loadedLimit} className="mt-1 px-1" />
+              )}
             </div>
           )}
           <ResetFiltersButton
@@ -2559,153 +2527,28 @@ function DataTableInner<T, L>({
 
       {showMobileCards && (
         <div className="space-y-2 sm:hidden">
-        {effectiveLoading && (
-          <>
-            {[0, 1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                className="rounded-lg border border-border bg-surface p-3 shadow-stone"
-              >
-                <div className="mb-2 h-4 w-2/3 animate-pulse rounded bg-bg/80" />
-                <div className="space-y-1.5">
-                  <div className="h-3 w-full animate-pulse rounded bg-bg/60" />
-                  <div className="h-3 w-5/6 animate-pulse rounded bg-bg/60" />
-                </div>
-              </div>
-            ))}
-          </>
-        )}
-        {!effectiveLoading && error && (
-          <div className="rounded-lg border border-err/40 bg-err/5 p-4 text-center text-sm text-err">
-            <TableLoadError error={String(error)} />
-          </div>
-        )}
-        {!effectiveLoading && !error && sortedRows && sortedRows.length === 0 && (
-          <div className="rounded-lg border border-dashed border-border bg-surface px-4 py-12 text-center text-sm text-ink-muted">
-            {emptyContent}
-          </div>
-        )}
-        {!effectiveLoading && !error && sortedRows && sortedRows.length > 0 && (
-          <MobileVirtualList
-            items={sortedRows}
-            getKey={getRowKey}
-            estimateHeight={mobileColumns.estimateHeight}
-            gap={8}
-            ariaLabel={`${sortedRows.length} loaded records. Only visible records are mounted; scroll to browse this loaded set.`}
-            renderItem={(row) => {
-              const customClass = getRowClassName?.(row);
-              const {
-                primary: primaryCol,
-                cells: cellCols,
-                lead: leadCol,
-                layout,
-                hideLabels,
-              } = mobileColumns;
-              return (
-                <div
-                  key={getRowKey(row)}
-                  data-mobile-card=""
-                  style={{
-                    contentVisibility: "auto",
-                    containIntrinsicSize: `auto ${mobileColumns.estimateHeight}px`,
-                  }}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  role={onRowClick ? "button" : undefined}
-                  tabIndex={onRowClick ? 0 : undefined}
-                  onKeyDown={
-                    onRowClick
-                      ? (e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            onRowClick(row);
-                          }
-                        }
-                      : undefined
-                  }
-                  className={cn(
-                    "relative overflow-hidden rounded-lg border border-border shadow-stone transition-colors",
-                    !(customClass && /(^|\s)!?bg-/.test(customClass)) && "bg-surface",
-                    onRowClick &&
-                      "cursor-pointer active:bg-primary/15 hover:border-primary/40",
-                    customClass,
-                  )}
-                >
-                <span className="pointer-events-none absolute left-0 top-0 h-full w-[2px] bg-gradient-to-b from-primary/0 via-primary/55 to-primary/0" />
-                <div className="p-3">
-                  {primaryCol && (
-                    <div className="mb-1.5 flex items-start gap-3">
-                      {leadCol && <div className="shrink-0 [&_input]:h-5 [&_input]:w-5" onClick={(e) => e.stopPropagation()}>{leadCol.render(row)}</div>}
-                      <div className="min-w-0 flex-1 font-display text-[14.5px] font-extrabold leading-snug tracking-tight text-ink">
-                        {primaryCol.render(row)}
-                      </div>
-                      {onRowClick && (
-                        <ChevronRight
-                          size={14}
-                          className="mt-1 shrink-0 text-ink-muted"
-                          aria-hidden
-                        />
-                      )}
-                    </div>
-                  )}
-                  {cellCols.length > 0 && layout === "grid-2" && (
-                    <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[12px]">
-                      {cellCols.map((c) => (
-                        <dd
-                          key={c.key}
-                          className={cn(
-                            "min-w-0 break-words text-left text-ink-secondary",
-                            c.align === "right" && "tabular-nums font-semibold",
-                            c.className,
-                          )}
-                        >
-                          {c.render(row)}
-                        </dd>
-                      ))}
-                    </dl>
-                  )}
-                  {cellCols.length > 0 && layout === "stack" && (
-                    <dl
-                      className={cn(
-                        "grid gap-x-3 gap-y-1 border-t border-border-subtle pt-2 text-[12.5px]",
-                        hideLabels ? "grid-cols-1" : "grid-cols-[5.5rem_1fr]",
-                      )}
-                    >
-                      {cellCols.map((c) => (
-                        <Fragment key={c.key}>
-                          {!hideLabels && (
-                            <dt className="min-w-0 self-start pt-px [overflow-wrap:anywhere] font-mono text-[10.5px] font-semibold uppercase tracking-brand text-ink-muted sm:text-[9.5px]">
-                              {c.label}
-                            </dt>
-                          )}
-                          <dd
-                            className={cn(
-                              "min-w-0 break-words text-left font-medium text-ink",
-                              c.align === "right" &&
-                                "tabular-nums font-semibold",
-                              c.className,
-                            )}
-                          >
-                            {c.render(row)}
-                          </dd>
-                        </Fragment>
-                      ))}
-                    </dl>
-                  )}
-                </div>
-                {expandable && expansionId(row) && (
-                  <DataTableCardDetails
-                    row={row}
-                    expandable={expandable}
-                    columns={visibleColumns}
-                    open={expandedRowsEffective.has(expansionId(row))}
-                    onToggle={() => toggleExpand(expansionId(row))}
-                  />
-                )}
-                </div>
-              );
-            }}
+          <DataTablePhoneCards
+            rows={sortedRows}
+            columns={visibleColumns as Column<T>[]}
+            allColumns={allColumns as Column<T>[]}
+            mobileCard={mobileCard}
+            getRowKey={getRowKey}
+            getRowClassName={getRowClassName}
+            getRowStyle={getRowStyle}
+            loading={effectiveLoading}
+            error={error}
+            emptyContent={emptyContent}
+            onRowClick={onRowClick}
+            onRowDoubleClick={onRowDoubleClick}
+            selection={selection}
+            contextMenu={contextMenu}
+            onMenu={setRowMenu}
+            expandable={expandable as DataTableProps<T>["expandable"]}
+            expansionId={expansionId}
+            expandedIds={expandedRowsEffective}
+            onToggleExpand={toggleExpand}
+            footerTotals={footerTotals}
           />
-        )}
         </div>
       )}
 
@@ -2905,7 +2748,7 @@ function DataTableInner<T, L>({
                   key={`item-${i}-${it.label}`}
                   type="button"
                   className={cn(
-                    "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12.5px] transition-colors",
+                    "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12.5px] transition-colors max-sm:min-h-[44px]",
                     it.danger
                       ? "text-err hover:bg-err/10"
                       : "text-ink hover:bg-surface-dim"

@@ -592,73 +592,21 @@ describe("DataTable server search feedback", () => {
     expect(screen.queryByText("2 rows")).toBeNull();
   });
 
-  it("states whether search covers the server set or only loaded rows", () => {
+  it("warns about the search only when there are more rows than were loaded", () => {
     setViewport(1280);
-    const { rerender } = render(
+    const table = (loadedLimit: number) => (
       <DataTable
         tableId="search-scope"
         rows={rows.slice(0, 2)}
         columns={columns}
         getRowKey={(row) => row.id}
-        search={{ value: "", onChange: vi.fn(), scope: "server", totalRecords: 200 }}
-      />,
+        search={{ value: "", onChange: vi.fn(), loadedLimit }}
+      />
     );
-    expect(screen.getByText(/Searches across all pages you can access/)).toBeTruthy();
-    expect(screen.getByText(/200 records/)).toBeTruthy();
-
-    rerender(
-      <DataTable
-        tableId="search-scope"
-        rows={rows.slice(0, 2)}
-        columns={columns}
-        getRowKey={(row) => row.id}
-        search={{ value: "", onChange: vi.fn() }}
-      />,
-    );
-    expect(screen.getByText("Searches loaded rows only")).toBeTruthy();
-  });
-
-  it("does not show a stale result count while replacement results are pending", () => {
-    setViewport(1280);
-    render(
-      <DataTable
-        tableId="search-scope-pending"
-        rows={rows.slice(0, 2)}
-        columns={columns}
-        getRowKey={(row) => row.id}
-        search={{
-          value: "A1",
-          onChange: vi.fn(),
-          searching: true,
-          scope: "server",
-          totalRecords: 200,
-        }}
-      />,
-    );
-    expect(screen.getByText("Searches across all pages you can access")).toBeTruthy();
-    expect(screen.queryByText(/200 matches/)).toBeNull();
-  });
-
-  it("does not announce zero records before the first server count settles", () => {
-    setViewport(1280);
-    render(
-      <DataTable
-        tableId="search-scope-initial-count"
-        rows={[]}
-        columns={columns}
-        getRowKey={(row) => row.id}
-        search={{
-          value: "",
-          onChange: vi.fn(),
-          searching: false,
-          countPending: true,
-          scope: "server",
-          totalRecords: 0,
-        }}
-      />,
-    );
-    expect(screen.getByText("Searches across all pages you can access")).toBeTruthy();
-    expect(screen.queryByText(/0 records/)).toBeNull();
+    const { rerender } = render(table(500));
+    expect(screen.queryByText(/Search only covers/)).toBeNull();
+    rerender(table(2));
+    expect(screen.getByText("Search only covers the 2 rows loaded here.")).toBeTruthy();
   });
 });
 

@@ -59,7 +59,6 @@ import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { PullToRefresh } from "../../components/PullToRefresh";
 import { ListErrorPanel, SearchPendingPanel, SearchProgress } from "../../components/SearchProgress";
-import { SearchScopeHint } from "../../components/SearchScopeHint";
 import { useDebouncedSearchTerm, useSearchResultTransition } from "../../hooks/useServerSearch";
 import {
   usePurchaseOrdersPaged,
@@ -439,7 +438,7 @@ export function DetailDrawer({
                 onClick={onOpenFull}
                 className="inline-flex items-center gap-1.5 rounded-md border border-accent-bright/40 px-2.5 py-1.5 text-[11.5px] font-semibold text-accent-bright hover:bg-accent-bright/10"
               >
-                Open full page <ExternalLink size={12} />
+                <span className="max-sm:sr-only">Open full page</span> <ExternalLink size={12} />
               </button>
               <Badge tone={st.tone} variant="solid" size="xs">
                 {st.label}
@@ -608,7 +607,7 @@ export function DetailDrawer({
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2 border-t border-border bg-surface px-5 py-3">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border bg-surface px-5 py-3">
               <Button variant="ghost" icon={<Edit3 size={14} />} onClick={onEdit}>
                 Edit
               </Button>
@@ -1404,7 +1403,7 @@ export function PurchaseOrdersListV2() {
       >
         <div className="mb-3 flex items-start justify-between gap-3 md:hidden">
           <div className="min-w-0">
-            <h1 className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">
+            <h1 data-phone-title="" className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">
               Purchase Orders
             </h1>
             <div className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -1418,7 +1417,6 @@ export function PurchaseOrdersListV2() {
             eyebrow="Procurement"
             eyebrowMeta={`${total.toLocaleString("en-MY")} orders`}
             title="Purchase Orders"
-            description="Every PO raised to a supplier — Draft through Received. Click any row for the quick view; open the full page to edit or receive."
             primaryAction={
               <div className="flex items-stretch gap-2">
                 <Button
@@ -1504,7 +1502,6 @@ export function PurchaseOrdersListV2() {
             className="h-10 w-full rounded-lg border border-border bg-surface px-3.5 text-[14px] text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
           />
           <SearchProgress active={searchTransition.isSearching} label={searchTransition.statusText} className="mt-1.5" />
-          <SearchScopeHint scope="server" searching={searchTransition.isSearching} countPending={isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale} resultCount={total} term={search} className="mt-1" />
         </div>
 
         <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -1648,7 +1645,6 @@ export function PurchaseOrdersListV2() {
                     className="h-9 max-w-[320px] flex-1 rounded-md border border-border bg-surface px-3.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
                   />
                   <SearchProgress active={searchTransition.isSearching} />
-                  <SearchScopeHint scope="server" searching={searchTransition.isSearching} countPending={isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale} resultCount={total} term={search} />
                   {filtersActive && (
                     <button
                       type="button"

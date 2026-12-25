@@ -1,37 +1,20 @@
 import { cn } from "../lib/utils";
 
+/** Says that a search does not reach every record, and only when that is so:
+ *  the list is loaded up to a limit and the limit is reached. */
 export function SearchScopeHint({
-  scope,
-  searching = false,
-  countPending = false,
-  resultCount,
+  loadedCount,
   loadedLimit,
-  term = "",
   className,
 }: {
-  scope: "server" | "loaded";
-  searching?: boolean;
-  countPending?: boolean;
-  resultCount?: number;
-  loadedLimit?: number;
-  term?: string;
+  loadedCount: number;
+  loadedLimit: number | undefined;
   className?: string;
 }) {
+  if (!loadedLimit || loadedCount < loadedLimit) return null;
   return (
-    <div className={cn("text-[10px] text-ink-muted", className)} data-search-scope>
-      {scope === "server"
-        ? "Searches across all pages you can access"
-        : loadedLimit
-          ? `Searches up to ${loadedLimit.toLocaleString()} loaded rows only`
-          : "Searches loaded rows only"}
-      {!searching && !countPending && resultCount != null && (
-        <span>
-          {" · "}
-          {term.trim()
-            ? `${resultCount.toLocaleString()} matches`
-            : `${resultCount.toLocaleString()} records`}
-        </span>
-      )}
+    <div className={cn("text-[11px] text-ink-muted", className)} data-search-scope>
+      Search only covers the {loadedLimit.toLocaleString()} rows loaded here.
     </div>
   );
 }

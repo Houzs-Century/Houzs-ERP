@@ -340,7 +340,7 @@ export function ServiceCases() {
         <PageHeader
           eyebrow="Operations · Service"
           title={VIEW_HEADER[view].title}
-          description={VIEW_HEADER[view].about ?? undefined}
+          info={VIEW_HEADER[view].about ?? undefined}
           primaryAction={
             view === "cases" ? (
               <Button
@@ -1061,6 +1061,7 @@ function CasesView({
           },
         }}
         columns={columns}
+        mobileCard={{ primary: "customer_name", sub: "assr_no", state: "stage", cells: ["complaint_issue", "priority_dwell", "assigned_to_name", "doc_no"], lead: "_select" }}
         rows={list.data?.data ?? null}
         loading={list.loading || searchTransition.isSearching}
         error={list.error}
@@ -1180,7 +1181,6 @@ function StageStatStrip({
       <div className="rounded-xl border border-border bg-surface p-4 shadow-stone">
         <div className="mb-3 flex items-center justify-between">
           <div className="text-[13px] font-bold text-ink">Stage funnel</div>
-          <span className="font-mono text-[10px] text-ink-muted">click to filter</span>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
           {[

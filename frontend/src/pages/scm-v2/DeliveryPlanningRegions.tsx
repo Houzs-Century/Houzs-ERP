@@ -67,7 +67,7 @@ export const DeliveryPlanningRegions = ({ embedded = false }: { embedded?: boole
         <PageHeader
           eyebrow="Delivery"
           title="Delivery Regions"
-          description="The region buckets (tabs) on Delivery Planning, with the areas each one covers. Assign which states fall under each region in SO Maintenance."
+          info="The region buckets (tabs) on Delivery Planning, with the areas each one covers. Assign which states fall under each region in SO Maintenance."
         />
       )}
       <ListToolbar search={q} onSearch={setQ} placeholder="Search regions or areas" shown={shown.length} total={all.length}

@@ -416,7 +416,7 @@ export function Trips() {
       <PageHeader
         eyebrow="Delivery"
         title="Delivery Time Arrangement"
-        description="For each delivery day, decide which zone goes first and the order of stops within it — crew and lorries are assigned next in Last Mile Delivery."
+        info="For each delivery day, decide which zone goes first and the order of stops within it — crew and lorries are assigned next in Last Mile Delivery."
       />
 
       <div className="lg:flex lg:items-start lg:gap-4">

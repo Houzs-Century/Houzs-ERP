@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import type { PhoneCardChoice } from "../lib/phoneCard";
 import type { CSVColumn } from "../lib/csv";
 import type { LayoutSeed, SavedViewFilters, StoredLayout } from "../lib/tableLayouts";
 import type { LayoutOption, MovableColumn, ViewState } from "../lib/savedViews";
@@ -173,13 +174,7 @@ export interface DataTableProps<T, L = never> {
   };
   serverSort?: boolean;
   onSortChange?: (sort: { key: string; dir: "asc" | "desc" } | null) => void;
-  mobileCard?: {
-    primary?: string;
-    cells?: string[];
-    lead?: string;
-    layout?: "stack" | "grid-2";
-    hideLabels?: boolean;
-  };
+  mobileCard?: PhoneCardChoice;
   expandable?: {
     render?: (row: T) => ReactNode;
     childRows?: (row: T) => readonly DataTableChildRow[];

@@ -211,6 +211,7 @@ export const LorryCapacity = ({ period, overviewLorries }: { period: { from: str
         tableId="lorry-capacity"
         exportName="lorry-capacity"
         columns={columns}
+        mobileCard={{ primary: 'plate', cells: ['utilisation', 'total_trips', 'deliveries', 'repair_days'] }}
         rows={filteredRows}
         loading={isLoading}
         error={error instanceof Error ? error.message : error ? String(error) : null}

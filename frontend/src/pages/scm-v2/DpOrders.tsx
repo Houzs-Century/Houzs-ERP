@@ -264,7 +264,7 @@ export const DpOrders = () => {
       <PageHeader
         eyebrow="Delivery"
         title="DP Orders"
-        description="Every delivery-planning job order — setup, dismantle, supplier pickup — across all statuses. The board only shows plannable jobs; this registry keeps cancelled and source-linked orders reachable. Schedule a pending job to mint its DP number."
+        info="Every delivery-planning job order — setup, dismantle, supplier pickup — across all statuses. The board only shows plannable jobs; this registry keeps cancelled and source-linked orders reachable. Schedule a pending job to mint its DP number."
         actions={(
           <Button variant="primary" onClick={() => setShowNewDp(true)}>
             <Plus {...ICON} /><span>New DP order</span>
