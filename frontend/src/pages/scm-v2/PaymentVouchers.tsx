@@ -58,6 +58,7 @@ const CHIP_LABELS: Record<string, string> = {
   POSTED: 'Approved', ADVANCE: 'Advance open', CANCELLED: 'Cancelled',
 };
 const CHIP_HINTS: Record<string, string> = {
+  all: 'Every voucher in any stage.',
   DRAFT: 'Still being written, so everything can change. Prepare hands it on for the check.',
   PREPARED: 'Prepared and still editable. Checking locks it, gives it its formal number and reserves the money in Money today.',
   CHECKED: 'Locked and reserved; only its words can still change. Approving posts the journal in the same step. Reject is on the voucher page.',
