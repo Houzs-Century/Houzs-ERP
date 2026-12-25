@@ -911,6 +911,11 @@ export const Mrp = () => {
            that column and scrolls horizontally, instead of squeezing the others. */
         fixedColumnWidths
         columns={columns}
+        mobileCard={{
+          lead: 'select',
+          primary: 'itemCode',
+          cells: [...(isSofa ? [] : ['soNo']), 'description', 'qtyNeeded', 'stock', 'poOutstanding', 'shortage', 'deliveryDate', 'customer', 'supplier', 'warehouse'],
+        }}
         rows={data ? displayModels : null}
         loading={q.isLoading}
         error={q.isError ? (q.error instanceof Error ? q.error.message : 'Failed to load') : null}
