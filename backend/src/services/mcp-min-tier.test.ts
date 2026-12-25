@@ -14,7 +14,7 @@ function harness(modules: ModuleSwitches = ALL_ON) {
     user,
     read: async () => ({ ok: true, status: 200, value: { case: { notes: "ZZTEST before", status: "open" } } }),
     switches: async () => ({ master: true, modules }),
-    createPending: async (payload) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload) => {
       filed.push(payload);
       return `mcpx_${filed.length}`;
     },
@@ -38,7 +38,7 @@ describe("minTier: a tool can raise a call to high, never lower it", () => {
     const off = harness({ ...ALL_ON, fleet: { on: true, high: false } });
     const refused = await proposeRouteChange(off.deps, req({ notes: "ZZTEST after" }, "high"));
     expect(refused.isError).toBe(true);
-    expect(refused.text).toMatch(/High-risk changes in fleet/);
+    expect(refused.text).toMatch(/High-risk changes in Fleet/);
     expect((await proposeRouteChange(off.deps, req({ notes: "ZZTEST after" }))).isError).toBe(false);
 
     const h = harness();

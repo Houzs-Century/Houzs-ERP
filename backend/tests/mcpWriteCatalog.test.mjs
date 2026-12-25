@@ -71,6 +71,9 @@ describe("AI Connector write catalog (owner 2026-12-13)", () => {
     expect([opened.tier, opened.opened]).toEqual(["high", true]);
     const lowered = applyOverride({ method: "DELETE", path: "/api/scm/suppliers/:id/bindings/:bindingId", tier: "never", reason: DELETE_REASON }, { open: true, tier: "normal" });
     expect(lowered.tier, "an opened removal may not be lowered below high").not.toBe("normal");
+    const noted = applyOverride({ method: "PATCH", path: "/api/zz/:id", tier: "never", reason: "x" }, { open: true, reason: "a note for the next reviewer" });
+    expect(noted.reason, "why it was once shut never reaches the card").toBeUndefined();
+    expect(applyOverride({ method: "PATCH", path: "/api/zz/:id", tier: "never", reason: "x" }, { open: true, reason: "a note", cardReason: "it changes a cashier's record" }).reason).toBe("it changes a cashier's record");
     expect(RUNTIME_DELETE_WORDS).toEqual(DELETE_WORDS);
     expect(RUNTIME_DELETE_REASON).toBe(DELETE_REASON);
     expect(RUNTIME_ARCHIVE_AS_REMOVE.source).toBe(ARCHIVE_AS_REMOVE.source);

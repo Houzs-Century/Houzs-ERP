@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { formatDateTime } from "../lib/utils";
 import type { AiConnectorViewer } from "./AiConnectorSlots";
@@ -53,7 +54,9 @@ export function WrongAnswers({ viewer }: { viewer: AiConnectorViewer }) {
               {everyone && w.name ? ` · ${w.name}` : ""} · {formatDateTime(w.at)}
             </p>
           </div>
-          <span className="rounded-md bg-surface-2 px-2 py-0.5 text-xs font-semibold text-ink-secondary">{wrongStatus(w)}</span>
+          <span className="rounded-md bg-surface-2 px-2 py-0.5 text-xs font-semibold text-ink-secondary">
+            {w.ticket ? <Link to={`/it-support?request=${encodeURIComponent(w.ticket)}`} className="underline">{wrongStatus(w)}</Link> : wrongStatus(w)}
+          </span>
         </div>
       ))}
     </section>

@@ -1,7 +1,9 @@
+import { chatCard } from "./mcp-chat-card";
 import type { PendingAction } from "./mcp-store";
+import { NOT_SENT, cutKeepingNumbers, OUTCOME_UNKNOWN, PLEASE_CHECK, isPartly, rowsNote } from "./mcp-outcome";
 import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
 import { PENDING_TTL_MS } from "./mcp-actions";
-import { BULK_MAX, BULK_STALL_MS, bulkProgress, rowNotKnown, type BulkRowResult } from "./mcp-bulk-store";
+import { BULK_MAX, BULK_STALL_MS, bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
 import { fillRelay, isDeleteAction, matchRoute, routeBlocksUndo, sendsFor } from "./mcp-route-catalog";
 import { dateStop, dateWriteBefore, isSittingPayload, sittingOutcome } from "./mcp-sitting";
 import { createdId, relayFillRefusal, relayLine, relayOf, relayParam, relayStepOf } from "./mcp-relay";
@@ -60,7 +62,7 @@ async function prepareRow(deps: RouteWriteDeps, one: unknown, at: number, compan
       return "captured";
     },
   };
-  const out = await proposeOne(dry, { method: str(one.method), path: str(one.path), body: one.body ?? {}, company: str(one.company) || company, beforePath: null, title: null, ...(relay ? { relay: { step: relay } } : {}) });
+  const out = await proposeOne(dry, { method: str(one.method), path: str(one.path), body: one.body ?? {}, company: (typeof one.company === "number" ? String(one.company) : str(one.company)).trim() || company, beforePath: null, title: null, ...(relay ? { relay: { step: relay } } : {}) });
   if (out.isError || caught.length === 0) return { at, out: refuse(`${Part} ${no}: ${out.isError ? out.text : "could not be prepared."}`, out.isError ? out.status : 400, out.note || "row refused") };
   /* A bulk change edits existing records only, so every row has a before value to show. A job may open with a
      create (owner 2026-12-24: a customer complaint starts by opening the service case). */
@@ -79,8 +81,9 @@ function stepHungOnOrWhyNot(one: unknown, i: number, total: number): number | st
 
 function recordKeys(p: Obj, kind: PartKind): string[] {
   if (kind === "order") return [`path:${str(p.path)}`];
+  if (/\{step\d+\}/.test(str(p.path))) return [`path:${str(p.method)} ${str(p.path)}`];
   if (typeof p.recordKey === "string") return [`record:${str(p.path)}|${p.recordKey}`];
-  return [`path:${str(p.path)}`, ...(str(p.beforePath) ? [`read:${str(p.beforePath)}`] : [])];
+  return [`path:${str(p.path)}`, ...(str(p.beforePath) ? [`read:${str(p.beforePath)}`] : []), ...(str(p.alsoHolds) ? [`holds:${str(p.alsoHolds)}`] : [])];
 }
 
 /** Every row through the one propose pipeline. Strict: the first refusal ends it. Lenient (Retry): a refused row is left out and named. */
@@ -126,7 +129,9 @@ export async function prepareRows(deps: RouteWriteDeps, list: readonly unknown[]
               "duplicate record",
             ),
           };
-        else {
+        if (bad && !keys.some((x) => !x.startsWith("holds:") && seen.has(x)))
+          bad.out = refuse(`${word(kind)} ${i + k + 1}: it is about the same ${str(r.payload.alsoHolds).split(" ")[0]} as an earlier ${kind}, and that one changes what this one does. Send it on its own after the first is approved.`, 400, "same record behind");
+        if (!bad) {
           for (const x of keys) seen.add(x);
           rows.push({ ...r, at: i + k });
         }
@@ -136,6 +141,24 @@ export async function prepareRows(deps: RouteWriteDeps, list: readonly unknown[]
     }
   }
   return { rows, refused };
+}
+
+const rowNotesOf = (r: Prepared, cardCompany: string | null): string[] => {
+  const own = str(r.payload.company);
+  const plain = `Company: ${own || "your current company"}`;
+  const hangs = relayStepOf(r.payload);
+  const elsewhere = [str(r.payload.twin), hangs ? relayLine(hangs) : "", "Changes:"];
+  return r.summary.split("\n").slice(1).filter((l) => l && !elsewhere.includes(l) && !/^(- |Module: )/.test(l) && !(l.startsWith(plain) && own === str(cardCompany) && !l.includes("could not be read")));
+};
+
+const storedRow = (r: Prepared, cardCompany: string | null): Obj => ({ ...r.payload, summary: undefined, rowSummary: firstLine(r.summary), rowNotes: rowNotesOf(r, cardCompany) });
+
+/** What each row's own card said besides its changes (which lorry, which notice, who is told), for the approval page: a line every row shares is shown once. */
+export function rowNoteLines(rows: readonly Obj[], part: PartKind): string[] {
+  const notes = rows.map((r) => (Array.isArray(r.rowNotes) ? r.rowNotes.filter((x): x is string => typeof x === "string") : []));
+  const shared = rows.length > 1 ? [...new Set(notes[0])].filter((l) => notes.every((n) => n.includes(l))) : [];
+  const word = part === "step" ? "Step" : "Row";
+  return [...shared.map((l) => `Every ${part}: ${l}`), ...notes.flatMap((n, i) => n.filter((l) => !shared.includes(l)).map((l) => `${word} ${i + 1}: ${l}`))];
 }
 
 /** The stored bulk change for prepared rows: always high risk, every row with its own checks and before values. */
@@ -162,7 +185,7 @@ export function bulkPayload(rows: readonly Prepared[], given: string, company: s
     tier: "high",
     title: name,
     summary,
-    rows: rows.map((r) => ({ ...r.payload, summary: undefined, rowSummary: firstLine(r.summary) })),
+    rows: rows.map((r) => storedRow(r, company)),
   };
 }
 
@@ -176,10 +199,13 @@ export function jobTierOf(tiers: readonly string[]): { tier: "high"; reason: str
   return { tier: "high", reason: tiers.some((t) => t === "high") ? "one of its steps is high-risk, so the whole card is" : `${tiers.length} record${tiers.length === 1 ? "" : "s"} changed by one card` };
 }
 
+/** The same-record warnings of a job's steps, for the approval page, which does not show each step's own card. */
+export const jobTwinLines = (rows: readonly Record<string, unknown>[]): string[] => rows.flatMap((r, i) => (typeof r.twin === "string" && r.twin ? [`Step ${i + 1}: ${r.twin}`] : []));
+
 /** What a job card says about what happens if a step does not go through. Never all-or-nothing: it is not one transaction. */
 export const JOB_PARTIAL_LINES: readonly string[] = [
   "These steps are NOT all-or-nothing. They run one after another, each as its own change under your name.",
-  "If one step does not go through, the job STOPS there. The steps before it STAY DONE: each is logged on its own, and nothing is quietly rolled back. The steps after it are not attempted, so you can look at what happened and decide yourself whether to send the rest again.",
+  "If one step does not go through, or goes through only in part, the job STOPS there. The steps before it STAY DONE: each is logged on its own, and nothing is quietly rolled back. The steps after it are not attempted, so you can look at what happened and decide yourself whether to send the rest again.",
   "The step that did not go through tells you the ERP's own reason.",
   "Putting a step back is not the same for every step. A step that only changes fields on a record you can read can usually be undone from the Undo list for 7 days. Every step that can NEVER be put back through the AI is marked below with the reason; to reverse one of those you have to do it in the ERP yourself.",
 ];
@@ -232,7 +258,7 @@ export function jobPayload(rows: readonly Prepared[], given: string, company: st
   const summary = [
     `One piece of work in ${rows.length} step${rows.length === 1 ? "" : "s"}: ${name || `${rows.length} step${rows.length === 1 ? "" : "s"}`}.`,
     `Company: ${company ?? "your current company"}`,
-    `Module: ${modules.join(", ")}; risk: ${call.tier} (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP`,
+    `Module: ${modules.join(", ")}; risk: ${call.tier}${call.reason ? ` (${call.reason})` : ""}: it is finished only by your own Approve click on the approval list in the ERP`,
     ...JOB_PARTIAL_LINES,
     ...rows.map((r, i) => {
       const [head, ...rest] = r.summary.split("\n");
@@ -249,7 +275,7 @@ export function jobPayload(rows: readonly Prepared[], given: string, company: st
     tier: call.tier,
     title: name,
     summary,
-    rows: rows.map((r) => ({ ...r.payload, summary: undefined, rowSummary: firstLine(r.summary) })),
+    rows: rows.map((r) => storedRow(r, company)),
   };
 }
 
@@ -277,7 +303,7 @@ export async function proposeJob(deps: RouteWriteDeps, args: Obj, company: strin
       expiresInMinutes: PENDING_TTL_MS / 60_000,
       tier,
       steps: rows.length,
-      summary: payload.summary,
+      summary: chatCard(payload),
       next:
         "Show this summary to the person and ask them to confirm, including the lines about what happens if one step does not go through. Only call confirm_action after they explicitly say yes." +
         (tier === "high" ? " It is high-risk: it then waits for their own Approve on the ERP approval list." : ""),
@@ -289,25 +315,35 @@ export async function proposeJob(deps: RouteWriteDeps, args: Obj, company: strin
   };
 }
 
+const toCheck = (rows: readonly BulkRowResult[], word: PartKind): string[] => {
+  const said = rows.filter((r) => r.ok && r.text.includes(PLEASE_CHECK)).map((r) => `${word} ${r.row} ${r.record} (${r.text.slice(r.text.indexOf(PLEASE_CHECK) + PLEASE_CHECK.length)})`);
+  return said.length ? [`${PLEASE_CHECK}${said.join("; ")}`] : [];
+};
+
+const partlyOf = (rows: readonly BulkRowResult[]): BulkRowResult[] => rows.filter((r) => r.ok && isPartly(r.text)).sort((a, b) => a.row - b.row);
+
 /** What a job came to, from its saved steps: what ran stays done, what failed says why, and nothing is called all-or-nothing. */
 export function jobOutcome(total: number, rows: readonly BulkRowResult[]): { text: string; done: number; status: number } {
   const p = bulkProgress(total, rows);
   const done = p.done.length;
   const by = new Map(rows.map((r) => [r.row, r]));
-  const failed = p.failed.flatMap((n) => by.get(n) ?? []).filter((r) => !rowNotKnown(r));
-  const mayHaveLanded = rows.filter(rowNotKnown).map((r) => r.row).sort((a, b) => a - b);
+  const failed = p.failed.flatMap((n) => by.get(n) ?? []);
+  const part = partlyOf(rows);
   const list = (ns: readonly number[]): string => ns.map((n) => `${n}`).join(", ");
+  const mayHaveLanded = p.uncertain;
   const unsure = mayHaveLanded.length;
-  const head = done === total ? `Done: all ${total} steps went through.` : done ? `${done} of ${total} steps went through.` : unsure ? `No step is known to have gone through, of ${total}.` : `Not done: no step went through. Nothing was changed.`;
+  const head = done === total && !part.length ? `Done: all ${total} steps went through.` : done ? `Partly done: ${done} of ${total} steps went through${part.length ? `, ${part.length} of them only in part` : ""}.` : unsure ? `No step is known to have gone through, of ${total}.` : `Not done: no step went through. Nothing was changed.`;
   const text = [
     head,
     ...(done && done < total ? [`Done and NOT rolled back: step${p.done.length > 1 ? "s" : ""} ${list(p.done)}. Each is logged on its own.`] : []),
+    ...(part.length ? [`Only partly done: ${part.map((r) => `step ${r.row} ${r.record} (${r.text})`).join("; ")}`] : []),
     ...(failed.length ? [`Did not go through: ${failed.map((r) => `step ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}`] : []),
     ...(unsure ? [`Started but no clear result came back, so it may or may not have gone through: step${unsure > 1 ? "s" : ""} ${list(mayHaveLanded)}. Check ${unsure > 1 ? "those records" : "that record"} in the ERP; ${unsure > 1 ? "they are" : "it is"} never run again by itself.`] : []),
     ...(p.notRun.length ? [`Not attempted: step${p.notRun.length > 1 ? "s" : ""} ${list(p.notRun)}.`] : []),
+    ...toCheck(rows, "step"),
     "Every step is logged in the change history under your name, via the AI connector. A step that only changed fields can usually be undone there for 7 days; a step that opened a record or sent something cannot be put back through the AI.",
   ].join("\n");
-  return { text, done, status: done === total ? 200 : done || unsure ? 207 : failed[0]?.status || 409 };
+  return { text, done, status: done === total && !part.length ? 200 : done || unsure ? 207 : failed[0]?.status || 409 };
 }
 
 /**
@@ -329,7 +365,7 @@ export async function proposeBulkChange(deps: RouteWriteDeps, args: Obj, company
       expiresInMinutes: PENDING_TTL_MS / 60_000,
       tier: "high",
       rows: rows.length,
-      summary: payload.summary,
+      summary: chatCard(payload),
       next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes. It is high-risk: it then waits for their own Approve on the ERP approval list.",
     }),
     isError: false,
@@ -390,13 +426,17 @@ export function bulkOutcome(total: number, rows: readonly BulkRowResult[]): { te
   const p = bulkProgress(total, rows);
   const done = p.done.length;
   const by = new Map(rows.map((r) => [r.row, r]));
-  const unsure = rows.some(rowNotKnown);
-  const failed = [...p.failed, ...p.uncertain].sort((a, b) => a - b).flatMap((n) => by.get(n) ?? []);
+  const failed = p.failed.flatMap((n) => by.get(n) ?? []);
+  const unsure = p.uncertain.flatMap((n) => by.get(n) ?? []);
+  const part = partlyOf(rows);
   const text =
-    `${done === total ? "Done" : done ? "Partly done" : unsure ? "Not known" : "Not done"}: ${done} of ${total} rows changed.` +
-    (failed.length ? `\n${unsure ? "Not done, or not known" : "Not done"}: ${failed.slice(0, 20).map((r) => `row ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}${failed.length > 20 ? ` and ${failed.length - 20} more` : ""}` : "") +
+    `${done === total && !part.length ? "Done" : done ? "Partly done" : unsure.length ? "Not known" : "Not done"}: ${done} of ${total} rows changed${part.length ? `, ${part.length} of them only in part` : ""}.` +
+    (part.length ? `\nOnly in part: ${part.slice(0, 20).map((r) => `row ${r.row} ${r.record} (${r.text.replace(/^Partly done:? ?/, "")})`).join("; ")}${part.length > 20 ? ` and ${part.length - 20} more` : ""}` : "") +
+    (failed.length ? `\nNot done: ${failed.slice(0, 20).map((r) => `row ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}${failed.length > 20 ? ` and ${failed.length - 20} more` : ""}` : "") +
+    (unsure.length ? `\nNot known whether these were saved, check each in the ERP: ${unsure.slice(0, 20).map((r) => `row ${r.row} ${r.record}`).join("; ")}${unsure.length > 20 ? ` and ${unsure.length - 20} more` : ""}` : "") +
+    toCheck(rows, "row").map((l) => `\n${l}`).join("") +
     "\nEach row is logged in the change history under your name, via the AI connector.";
-  return { text, done, status: done === total ? 200 : done ? 207 : failed[0]?.status || 409 };
+  return { text, done, status: done === total && !part.length ? 200 : done || unsure.length ? 207 : failed[0]?.status || 409 };
 }
 
 /**
@@ -448,20 +488,22 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
     const payload = "payload" in filled ? filled.payload : stored[i];
     if (!(await run.start(row.id, i + 1, total, recordOf(payload)))) continue;
     let o: RouteOut;
+    const sent = { yes: false };
+    const watched: RouteWriteDeps = { ...quiet, write: (...a) => ((sent.yes = true), deps.write(...a)) };
     if (dateAt && !(date?.state === "ran" && date.ok)) o = { text: dateStop(date), isError: true, status: 409, note: "date not moved", target };
     else if ("why" in filled) o = { text: `Not done: this step hangs on step ${hangs}, and ${filled.why}. It was not attempted.`, isError: true, status: 409, note: "relay id unusable", target };
     else {
       const sub: PendingAction = { ...row, id: `${row.id}.r${i + 1}`, payload, summary: str(payload.rowSummary) || `${str(payload.method)} ${str(payload.path)}` };
       try {
-        o = await confirmOne(quiet, sub, clientId, true, undefined, approvedFor);
+        o = await confirmOne(watched, sub, clientId, true, undefined, approvedFor);
       } catch (e) {
-        o = { text: `Not known: the ERP gave no answer (${e instanceof Error ? e.message : "no reason given"}), so this may or may not have gone through. Check it in the ERP.`, isError: true, status: 500, note: "row threw", target };
+        o = { text: sent.yes ? OUTCOME_UNKNOWN : NOT_SENT, isError: true, status: 500, note: `row threw: ${(e instanceof Error ? e.message : String(e)).slice(0, 80)}`, target };
       }
     }
     const wanted = relayKeyOf(stored, i + 1);
     const opened = wanted && !o.isError && o.created !== undefined ? createdId(wanted, o.created) : null;
     if (opened && "id" in opened) made.set(i + 1, opened.id);
-    const result: BulkRowResult = { row: i + 1, record: recordOf(payload), ok: !o.isError, status: o.status, text: firstLine(o.text).slice(0, 300), state: "ran", at: "", ...(opened && "id" in opened ? { made: opened.id } : {}) };
+    const result: BulkRowResult = { row: i + 1, record: recordOf(payload), ok: !o.isError, status: o.status, text: cutKeepingNumbers(firstLine(o.text), 300), state: "ran", at: "", ...(opened && "id" in opened ? { made: opened.id } : {}) };
     await run.save(row.id, result);
     went.set(i + 1, result);
     ranHere += 1;
@@ -469,7 +511,7 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
        usually hangs off the record an earlier step was meant to change, and running on would act on a record
        that is not there. The card says so, and whether to send the rest again is the person's call
        (owner 2026-12-24). A bulk change's rows are independent, so it keeps going. */
-    if (job && o.isError) break;
+    if (job && (o.isError || o.partial)) break;
   }
   const rows = await run.rows(row.id);
   const busy = rows.some((r) => r.state === "uncertain" && deps.now() - Date.parse(r.at) < BULK_STALL_MS);
@@ -481,6 +523,6 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
     return { text: all.text, isError: all.wrote === 0, status: all.status, note: all.done === all.total ? "" : note, target };
   }
   const out = job ? jobOutcome(total, rows) : bulkOutcome(total, rows);
-  await deps.finish(row.id, out.done > 0 ? "done" : "failed", `${out.done} of ${total} ${part}s changed`);
-  return { text: out.text, isError: out.done === 0, status: out.status, note: out.done === total ? "" : out.text.slice(0, 120), target };
+  await deps.finish(row.id, out.done > 0 ? "done" : "failed", rowsNote({ done: out.done, total, part, onlyInPart: partlyOf(rows).length, unknown: bulkProgress(total, rows).uncertain.length }));
+  return { text: out.text, isError: out.done === 0, status: out.status, note: out.status === 200 ? "" : out.text.slice(0, 120), target };
 }
