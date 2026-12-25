@@ -55,7 +55,7 @@ describe("the notices", () => {
     await notifyHrRequestFiled(env, { kind: "leave", companyId: 1, employeeId: 1, requesterId: 9104, employeeName: "Ali", type: "Annual Leave", dates });
     const [n] = await notices();
     expect(n.to).toEqual([9102]);
-    expect(n.title).toBe("Leave to approve: Ali, 3 Jan to 5 Jan");
+    expect(n.title).toBe("Leave to approve: Ali, 2027/01/03 to 2027/01/05");
     expect(n.body).toContain("Employees & Attendance");
   });
 
@@ -63,7 +63,7 @@ describe("the notices", () => {
     await notifyHrRequestDecided(env, { kind: "leave", requesterId: 9104, reviewerId: 9102, approved: false, type: "Annual Leave", dates, reason: "Stock count week" });
     const [n] = await notices();
     expect(n.to).toEqual([9104]);
-    expect(n.title).toBe("Leave not approved: 3 Jan to 5 Jan");
+    expect(n.title).toBe("Leave not approved: 2027/01/03 to 2027/01/05");
     expect(n.body).toContain("Stock count week");
   });
 

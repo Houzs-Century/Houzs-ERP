@@ -1,8 +1,5 @@
-// Who is told about a leave, make-up punch or overtime request: the requester's
-// direct manager when that manager may decide it, else the desk that may; and
-// the person who filed it when it is decided. Title and body carry the type and
-// dates only, never the reason typed on the request or a file name.
 import type { Env } from "../types";
+import { fmtDate } from "../scm/shared/format";
 import { scopedEmployeeIds } from "../routes/lib/hr-confirmer-scope";
 import { uplineChainSteps } from "./orgScope";
 import { usersHoldingPermission, usersOnDeskFor } from "./permissionHolders";
@@ -30,15 +27,16 @@ const WORDS: Record<HrRequestKind, { toDo: string; noun: string; yes: string; no
 };
 const CLAIM_WORDS = { toDo: "Claim to approve", noun: "Claim", yes: "approved", no: "not approved" };
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const day = (ymd: string) => `${Number(ymd.slice(8, 10))} ${MONTHS[Number(ymd.slice(5, 7)) - 1]}`;
-export const hrDates = (from: string, to: string) => (from === to ? day(from) : `${day(from)} to ${day(to)}`);
+export const hrDates = (from: string, to: string) => (from === to ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`);
 
-export type HrDates = { from: string; to: string; /** Overtime only: "18:00 to 20:00". */ times: string | null; claim: boolean };
+export type HrDates = { from: string; to: string; times: string | null; claim: boolean };
 
 const when = (d: HrDates) => `${hrDates(d.from, d.to)}${d.times ? ` ${d.times}` : ""}`;
 
-/** The people who should decide this request. */
+/**
+ * The requester's direct manager when that manager may decide it, else the desk
+ * that may. Never the requester; a limited approver only for their employees.
+ */
 export async function hrRequestApprovers(
   env: Env,
   q: { kind: HrRequestKind; companyId: number; employeeId: number; requesterId: number },
@@ -66,6 +64,7 @@ export async function hrRequestApprovers(
   return (await usersHoldingPermission(env, "*", company)).filter(mayDecide);
 }
 
+/** Title and body carry the type and dates only, never the typed reason or a file name. */
 export async function notifyHrRequestFiled(
   env: Env,
   q: { kind: HrRequestKind; companyId: number; employeeId: number; requesterId: number; employeeName: string; type: string; dates: HrDates },
@@ -85,6 +84,7 @@ export async function notifyHrRequestFiled(
   }
 }
 
+/** Tells whoever filed it, unless they decided it themselves. */
 export async function notifyHrRequestDecided(
   env: Env,
   q: { kind: HrRequestKind; requesterId: number | null; reviewerId: number; approved: boolean; type: string; dates: HrDates; reason: string | null },

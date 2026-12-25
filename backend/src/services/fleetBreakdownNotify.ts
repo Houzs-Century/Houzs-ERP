@@ -1,10 +1,11 @@
-// Who hears that a breakdown has grounded a lorry: the transport desk, the
-// reporter's direct manager and the people picked on the report. Not the
-// reporter, and not the chain above the manager.
 import type { Env } from "../types";
 import { uplineChainSteps } from "./orgScope";
 import { usersOnDeskFor } from "./permissionHolders";
 
+/**
+ * The transport desk, the reporter's direct manager and the people picked on the
+ * report. Not the reporter, and not the chain above the manager.
+ */
 export async function breakdownAudience(env: Env, reporterId: number | null, picked: readonly unknown[]): Promise<number[]> {
   const desk = await usersOnDeskFor(env, "fleet.write");
   const manager = reporterId == null ? [] : (await uplineChainSteps(env, reporterId, 1)).map((s) => s.userId);

@@ -884,7 +884,6 @@ attendance.post("/leave/:id/review", async (c: Ctx) => {
     .returning();
   const lr = claimed.at(0) as (LrRow & { created_by: number | null }) | undefined;
   if (!lr) return c.json({ error: "not_found", message: "That request is gone or already reviewed." }, 404);
-  // Told before the days are stamped, so a later failure cannot leave the filer unaware of a decision already saved.
   await notifyHrRequestDecided(c.env, {
     kind: "leave", requesterId: lr.created_by, reviewerId: by, approved: decision === "approve",
     type: leaveOptionLabel(lr.leave_status, lr.half),
