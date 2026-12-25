@@ -16,7 +16,7 @@ import { TRIP_EVENT_LABEL, TRIP_EVENT_TYPES, TRIP_JOB_LABEL, TRIP_JOB_TYPES, isF
 import { Field, Pill, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
 import { HrPageHeader } from "./HrPageHeader";
 import { HR, rmFromSen, senFromRm, useTripPay, type TripPersonPay, type TripRowOut } from "./hrApi";
-import { CheckCell, PlanningCell, PlanningSection, TRIP_FILTERS, notInHr, planningText, redNamesText, type TripFilter } from "./tripPlanning";
+import { CheckCell, PlanningCell, PlanningSection, TRIP_FILTERS, notInHr, planningText, problemText, redNamesText, type TripFilter } from "./tripPlanning";
 import { TripRatesDrawer } from "./TripRatesDrawer";
 
 const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
@@ -157,6 +157,7 @@ export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove, ch
       ),
     },
     { key: "planning", label: "Delivery Planning", getValue: planningText, render: (r) => <PlanningCell r={r} canEdit={canEdit} busy={busy} choose={choose} open={setEditing} /> },
+    { key: "why", label: "To fix", defaultHidden: true, getValue: problemText, render: problemText },
     { key: "transferTo", label: "Transfer To", defaultHidden: true, getValue: (r) => r.transferTo, render: (r) => r.transferTo },
     { key: "refNo", label: "Ref No.", defaultHidden: true, getValue: (r) => r.refNo, render: (r) => r.refNo },
     {
@@ -246,6 +247,7 @@ export function TripPayTab() {
     );
   const view = params.get("view") === "trips" ? "trips" : "summary";
   const active = TRIP_FILTERS.find((x) => x.value === params.get("filter"));
+  const showing: TripFilter = active?.value ?? (params.get("filter") === "all" ? "all" : "problems");
   const q = useTripPay(month);
   const d = q.data;
   const [busy, setBusy] = useState(false);
@@ -337,7 +339,8 @@ export function TripPayTab() {
   const everyRow = useMemo(() => d?.rows ?? [], [d]);
   const allRows = useMemo(() => everyRow.filter((r) => !notInHr(r)), [everyRow]);
   const listOf = useCallback((x: (typeof TRIP_FILTERS)[number]) => (x.value === "outside" ? everyRow : allRows).filter(x.test), [everyRow, allRows]);
-  const rows = useMemo(() => (active ? listOf(active) : allRows), [allRows, active, listOf]);
+  const problems = useMemo(() => allRows.filter((r) => problemText(r) !== ""), [allRows]);
+  const rows = active ? listOf(active) : showing === "all" ? allRows : problems;
   const labels = useMemo(() => runLabels(allRows), [allRows]);
   const counts = useMemo(() => TRIP_FILTERS.map((x) => ({ value: x.value as TripFilter, label: x.label, count: listOf(x).length })), [listOf]);
   const pills = counts.filter((x) => x.count > 0 || x.value === active?.value);
@@ -430,12 +433,12 @@ export function TripPayTab() {
           { value: "trips", label: "Trips", count: d ? allRows.length : undefined },
         ]}
       />
-      {pills.length > 0 && (
+      {everyRow.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <FilterPills<TripFilter>
-            options={[{ value: "all", label: "All trips" }, ...pills]}
-            value={view === "trips" ? (active?.value ?? "all") : ("" as TripFilter)}
-            onChange={(v) => setParam({ view: "trips", filter: v === "all" ? null : v })}
+            options={[{ value: "problems", label: "To fix", count: problems.length }, { value: "all", label: "All trips", count: allRows.length }, ...pills]}
+            value={view === "trips" ? showing : ("" as TripFilter)}
+            onChange={(v) => setParam({ view: "trips", filter: v === "problems" ? null : v })}
           />
           {d?.planningReadAt && <span className="text-[11px] text-ink-muted">Delivery Planning is read every night; last {formatDateTime(d.planningReadAt)}</span>}
         </div>
@@ -458,6 +461,11 @@ export function TripPayTab() {
       )}
       {view === "trips" && (
         <>
+          {showing === "problems" && problems.length > 0 && (
+            <div className="rounded-md border border-border bg-surface px-3 py-2 text-[11.5px] text-ink-secondary">
+              {problems.length} of {allRows.length} trips need a look, grouped by what is wrong. Open a pill for what to do, or All trips for the rest.
+            </div>
+          )}
           {active && (
             <div className="rounded-md border border-border bg-surface px-3 py-2 text-[11.5px] text-ink-secondary">
               {active.hint}
@@ -470,10 +478,10 @@ export function TripPayTab() {
             rows={d ? rows : null}
             loading={q.loading}
             error={q.error}
-            emptyLabel={active ? "Nothing left here." : everyRow.length > 0 ? "Every trip this month is under Not in HR." : "No trip rows for this month yet. Paste the Trip Report or read Delivery Planning."}
+            emptyLabel={active ? "Nothing left here." : showing === "problems" && allRows.length > 0 ? `None of the ${allRows.length} trips has a problem the page can see. Open All trips to look through them.` : everyRow.length > 0 ? "Every trip this month is under Not in HR." : "No trip rows for this month yet. Paste the Trip Report or read Delivery Planning."}
             getRowKey={(r) => r.id}
-            groupBanner={!active}
-            groupBy={active ? undefined : { key: "run", label: (v) => labels.get(v) ?? v, action: checkRun }}
+            groupBanner={showing === "all"}
+            groupBy={active ? undefined : showing === "problems" ? { key: "why", label: (v) => v } : { key: "run", label: (v) => labels.get(v) ?? v, action: checkRun }}
             exportName={`trip-rows-${month}`}
             exportXlsx
             exportSheet={() => ({ name: "Trip rows" })}

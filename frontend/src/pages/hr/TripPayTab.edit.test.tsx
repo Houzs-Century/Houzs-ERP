@@ -113,7 +113,7 @@ describe("Trip Pay hand-set amounts (owner 2026-12-25)", () => {
   });
 
   it("the row drawer saves an overnight amount per person", async () => {
-    open("&view=trips");
+    open("&view=trips&filter=all");
     fireEvent.click(screen.getAllByLabelText("Edit row")[0]);
     fireEvent.change(screen.getByLabelText(/^Overnight per person/), { target: { value: "80" } });
     fireEvent.click(screen.getByText("Save"));
@@ -144,9 +144,30 @@ describe("Trip Pay against Delivery Planning (owner 2026-12-25)", () => {
     expect(screen.getAllByText("State: Selangor -> Johor").length).toBeGreaterThan(0);
   });
 
+  it("Trips opens on the rows with a problem, under what is wrong; All trips shows the rest", () => {
+    const noState: TripRowOut = { ...ROW, id: 11, docNo: "ZZ-NOSTATE", state: "" };
+    const nobody = { driver1: { name: "", employeeId: null }, helper1: { name: "", employeeId: null }, matched: {} };
+    const noCrew: TripRowOut = { ...ROW, ...nobody, id: 12, docNo: "ZZ-NOCREW" };
+    const ahead: TripRowOut = { ...noCrew, id: 13, docNo: "ZZ-AHEAD", tripDate: "2999-01-01" };
+    h.data = month({ rows: [ROW, DIFFERS, UPDATED, noState, noCrew, ahead] });
+    open("&view=trips");
+    for (const shown of ["ZZ-DIFFERS", "ZZ-UPDATED", "ZZ-NOSTATE", "ZZ-NOCREW"]) expect(screen.getAllByText(shown).length, shown).toBeGreaterThan(0);
+    for (const fine of ["ZZ-DISMANTLE", "ZZ-AHEAD"]) expect(screen.queryByText(fine), fine).toBeNull();
+    expect(screen.getByText(/^4 of 6 trips need a look/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^All trips/ }));
+    expect(screen.getAllByText("ZZ-DISMANTLE").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: /^To fix/ }));
+    expect(screen.queryByText("ZZ-DISMANTLE")).toBeNull();
+  });
+
+  it("a month with nothing to fix says so and points to All trips", () => {
+    open("&view=trips");
+    expect(screen.getAllByText(/None of the 1 trips has a problem the page can see/).length).toBeGreaterThan(0);
+  });
+
   it("Use Planning sends the row as it was seen, and a row that differs cannot be ticked", async () => {
     h.data = month({ rows: [DIFFERS] });
-    open("&view=trips");
+    open("&view=trips&filter=all");
     expect(screen.getAllByLabelText<HTMLInputElement>("Checked ZZ-DIFFERS")[0].disabled).toBe(true);
     fireEvent.click(screen.getAllByText("Use Planning")[0]);
     await waitFor(() => expect(h.post).toHaveBeenCalledWith("/api/hr/trip-pay/rows/4/planning", { use: "planning", rev: "r4" }));
@@ -154,18 +175,18 @@ describe("Trip Pay against Delivery Planning (owner 2026-12-25)", () => {
 
   it("ticking a row saves the check; a checked row leaves the Updated list", async () => {
     h.data = month({ rows: [UPDATED] });
-    open("&view=trips");
+    open("&view=trips&filter=all");
     fireEvent.click(screen.getAllByLabelText("Checked ZZ-UPDATED")[0]);
     await waitFor(() => expect(h.post).toHaveBeenCalledWith("/api/hr/trip-pay/rows/check", { month: "2026-12", checked: true, rows: [{ id: 5, rev: "r1" }] }));
     cleanup();
     h.data = month({ rows: [{ ...UPDATED, checkedAt: "2026-12-25T01:00:00Z" }] });
-    open("&view=trips");
+    open("&view=trips&filter=all");
     expect(screen.queryByRole("button", { name: /^Updated by Planning/ })).toBeNull();
   });
 
   it("one button checks a lorry-day, leaving out the rows that wait for a choice", async () => {
     h.data = month({ rows: [ROW, DIFFERS, UPDATED] });
-    open("&view=trips");
+    open("&view=trips&filter=all");
     fireEvent.click(screen.getByRole("button", { name: "Check all 2" }));
     await waitFor(() => expect(h.post).toHaveBeenCalledWith("/api/hr/trip-pay/rows/check", { month: "2026-12", checked: true, rows: [{ id: 3, rev: "r1" }, { id: 5, rev: "r1" }] }));
   });
@@ -175,7 +196,7 @@ describe("Trip Pay against Delivery Planning (owner 2026-12-25)", () => {
     const mixed: TripRowOut = { ...ROW, id: 9, docNo: "ZZ-MIXED", driver1: { name: "ZZ STRANGER", employeeId: null }, matched: { driver1: null, helper1: 7 } };
     const noCrew: TripRowOut = { ...ROW, id: 10, docNo: "ZZ-NOCREW", driver1: { name: "", employeeId: null }, helper1: { name: "", employeeId: null }, matched: {} };
     h.data = month({ rows: [ROW, outside, mixed, noCrew] });
-    open("&view=trips");
+    open("&view=trips&filter=all");
     expect(screen.queryByText("ZZ-OUTSIDE")).toBeNull();
     for (const shown of ["ZZ-DISMANTLE", "ZZ-MIXED", "ZZ-NOCREW"]) expect(screen.getAllByText(shown).length, shown).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /^Not checked/ }).textContent).toContain("3");
@@ -189,7 +210,7 @@ describe("Trip Pay against Delivery Planning (owner 2026-12-25)", () => {
 
   it("trips sit under a heading per lorry and day", () => {
     h.data = month({ rows: [ROW, { ...DIFFERS, tripDate: "2026-11-24", checkedAt: "2026-12-25T01:00:00Z" }] });
-    open("&view=trips");
+    open("&view=trips&filter=all");
     expect(screen.getByText(/ZZ1 · DRIVER, HELPER · 1 to check/)).toBeTruthy();
     expect(screen.getByText(/ZZ1 · DRIVER, HELPER · Checked/)).toBeTruthy();
   });
