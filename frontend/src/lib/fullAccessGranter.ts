@@ -5,12 +5,12 @@ export type FullAccessGranterStatus = { ticked: boolean; hasFullAccess: boolean;
 
 export const FULL_ACCESS_GRANTER_LABEL = "May give full access";
 export const FULL_ACCESS_GRANTER_HELP =
-  "Only a ticked person can give someone full access, or change the sign-in, role or status of a ticked person. Nothing else changes for the others with full access.";
+  "Only a ticked person can give someone full access, change the email of someone who has it, or manage the account of a ticked person.";
 
 export const fullAccessGranterConfirmText = (name: string, tick: boolean): string =>
   tick
     ? `${name} will be able to give full access to anyone, and to tick others here.`
-    : `${name} keeps full access but can no longer give it to anyone.`;
+    : `${name} can no longer give full access to anyone.`;
 
 /** The tick of one member. The card is hidden for a member without full access, unless they are still ticked. */
 export function useFullAccessGranter(userId: number) {

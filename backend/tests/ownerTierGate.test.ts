@@ -11,7 +11,7 @@ import roles from "../src/routes/roles";
 import positions from "../src/routes/positions";
 import positionPolicy from "../src/routes/position-policy";
 
-const FULL_ROLE = 9101, PLAIN_ROLE = 9102, FULL_TITLE = 9101, NAMED_TITLE = 9102, PLAIN_TITLE = 9103;
+const FULL_ROLE = 9101, PLAIN_ROLE = 9102, FULL_TITLE = 9101, NAMED_TITLE = 9102, PLAIN_TITLE = 9103, LOWERED_TITLE = 9104;
 const OWNER = 9101, BY_TITLE = 9102, CLERK = 9103, GRANTER = 9104, GONE = 9105;
 type Resource = Parameters<typeof ownerTierGate>[0];
 
@@ -44,8 +44,9 @@ async function send(resource: Resource, method: string, path: string, body: unkn
 beforeEach(async () => {
   const run = (sql: string, ...a: unknown[]) => env.DB.prepare(sql).bind(...a).run();
   for (const [id, p] of [[FULL_ROLE, '["*"]'], [PLAIN_ROLE, '["projects.read"]']] as const) await run(`INSERT OR IGNORE INTO roles (id, name, permissions) VALUES (?, ?, ?)`, id, `zz-role-${id}`, p);
-  for (const [id, n] of [[FULL_TITLE, "zz boss"], [NAMED_TITLE, "Super Admin"], [PLAIN_TITLE, "zz clerk"]] as const) await run(`INSERT OR IGNORE INTO positions (id, slug, name) VALUES (?, ?, ?)`, id, `zz-${id}`, n);
+  for (const [id, n] of [[FULL_TITLE, "zz boss"], [NAMED_TITLE, "Super Admin"], [PLAIN_TITLE, "zz clerk"], [LOWERED_TITLE, "Owner"]] as const) await run(`INSERT OR IGNORE INTO positions (id, slug, name) VALUES (?, ?, ?)`, id, `zz-${id}`, n);
   await run(`INSERT OR IGNORE INTO position_policy (position_id, cohort, can_move_money, can_write_config, is_fleet, duty) VALUES (?, 'god', 1, 1, 0, 'management')`, FULL_TITLE);
+  await run(`INSERT OR IGNORE INTO position_policy (position_id, cohort, can_move_money, can_write_config, is_fleet, duty) VALUES (?, 'full', 0, 0, 0, 'management')`, LOWERED_TITLE);
   for (const [id, role, title] of [[OWNER, FULL_ROLE, null], [BY_TITLE, PLAIN_ROLE, FULL_TITLE], [CLERK, PLAIN_ROLE, PLAIN_TITLE]] as const) await run(`INSERT OR IGNORE INTO users (id, name, email, role_id, position_id, status) VALUES (?, 'zz', ?, ?, ?, 'active')`, id, `zz${id}@example.com`, role, title);
   await run(`INSERT OR IGNORE INTO users (id, name, email, role_id, status) VALUES (?, 'zz', ?, ?, 'active')`, GRANTER, `zz${GRANTER}@example.com`, FULL_ROLE);
   await run(`INSERT OR IGNORE INTO users (id, name, email, role_id, status) VALUES (?, 'zz', ?, ?, 'disabled')`, GONE, `zz${GONE}@example.com`, FULL_ROLE);
@@ -164,6 +165,9 @@ describe("full access is given only by someone ticked to give it", () => {
     ["users", "PATCH", `/${CLERK}`, { position_id: FULL_TITLE }],
     ["users", "PATCH", `/${CLERK}`, { position_id: NAMED_TITLE }],
     ["users", "PATCH", `/${GONE}`, { status: "active" }],
+    ["users", "PATCH", `/${GONE}`, { email: "a@example.com" }],
+    ["users", "PATCH", `/${BY_TITLE}`, { email: "a@example.com" }],
+    ["position-policy", "DELETE", `/${LOWERED_TITLE}`, undefined],
     ["users", "POST", `/${GONE}/resend-invite`, undefined],
     ["users", "POST", "/invite", { email: "a@example.com", role_id: FULL_ROLE }],
     ["users", "POST", "/invitations/9101/resend", undefined],
@@ -182,7 +186,6 @@ describe("full access is given only by someone ticked to give it", () => {
 
   test.each<[string, string, unknown]>([
     ["PATCH", "", { password: "zz" }],
-    ["PATCH", "", { email: "a@example.com" }],
     ["PATCH", "", { status: "disabled" }],
     ["PATCH", "", { role_id: PLAIN_ROLE }],
     ["PATCH", "", { position_id: PLAIN_TITLE }],
@@ -204,11 +207,43 @@ describe("full access is given only by someone ticked to give it", () => {
     ["users", "PATCH", `/${CLERK}`, { role_id: PLAIN_ROLE, position_id: null }],
     ["users", "DELETE", "/invitations/9101", undefined],
     ["roles", "PATCH", `/${FULL_ROLE}`, { name: "zz", permissions: ["*"] }],
-    ["roles", "PATCH", `/${FULL_ROLE}`, { permissions: ["projects.read"] }],
     ["roles", "PATCH", `/${PLAIN_ROLE}`, { permissions: ["projects.read"] }],
+    ["position-policy", "PUT", `/${FULL_TITLE}`, { cohort: "full" }],
+    ["position-policy", "DELETE", `/${FULL_TITLE}`, undefined],
+    ["positions", "PATCH", `/${NAMED_TITLE}`, { name: "zz other" }],
+    ["users", "PUT", `/${GRANTER}/brands`, { brands: [] }],
+    ["users", "PUT", `/${GRANTER}/profile-pic`, undefined],
     ["position-policy", "PUT", `/${PLAIN_TITLE}`, { cohort: "sales" }],
   ])("a holder who is not ticked still does the rest: %s %s %s %j", async (resource, method, path, body) => {
     expect(await holder(resource, method, path, body)).toBe(200);
+  });
+
+  test.each<[Resource, string, string, unknown, boolean]>([
+    ["roles", "PATCH", `/${FULL_ROLE}`, { permissions: ["projects.read"] }, true],
+    ["roles", "DELETE", `/${FULL_ROLE}`, undefined, true],
+    ["position-policy", "PUT", `/${FULL_TITLE}`, { cohort: "full" }, true],
+    ["position-policy", "PUT", `/${FULL_TITLE}`, { cohort: "god", duty: "sales" }, false],
+    ["position-policy", "DELETE", `/${FULL_TITLE}`, undefined, true],
+    ["positions", "DELETE", `/${FULL_TITLE}`, undefined, true],
+    ["positions", "PATCH", `/${FULL_TITLE}`, { name: "zz other" }, true],
+    ["positions", "PATCH", `/${FULL_TITLE}`, { name: "zz boss", level: 2 }, false],
+  ])("the role or Title of a ticked member keeps full access unless a ticked person takes it: %s %s %s %j", async (resource, method, path, body, refused) => {
+    await env.DB.prepare(`UPDATE users SET position_id = ? WHERE id = ?`).bind(FULL_TITLE, GRANTER).run();
+    try {
+      expect(await holder(resource, method, path, body)).toBe(refused ? 403 : 200);
+      expect(await send(resource, method, path, body, ["*"])).toBe(200);
+    } finally {
+      await env.DB.prepare(`UPDATE users SET position_id = NULL WHERE id = ?`).bind(GRANTER).run();
+    }
+  });
+
+  test("a ticked account that is disabled gives nothing", async () => {
+    await env.DB.prepare(`UPDATE users SET status = 'disabled' WHERE id = ?`).bind(GRANTER).run();
+    expect(await send("roles", "POST", "/", { name: "zz", permissions: ["*"] }, ["*"])).toBe(403);
+  });
+
+  test("the email of a ticked member is changed only by a ticked person", async () => {
+    expect(await holder("users", "PATCH", `/${GRANTER}`, { email: "a@example.com" })).toBe(403);
   });
 
   test("a re-invite that names the email of a ticked member is refused", async () => {

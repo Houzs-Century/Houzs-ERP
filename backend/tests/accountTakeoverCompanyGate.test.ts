@@ -36,6 +36,7 @@ vi.mock("../src/services/audit", async (original) => ({ ...(await original<typeo
 const { auth } = await import("../src/middleware/auth");
 const { companyContext, __resetCompanyContextCacheForTest } = await import("../src/middleware/companyContext");
 const { default: users } = await import("../src/routes/users");
+const { default: fieldPin } = await import("../src/routes/fieldPinAdmin");
 const { default: pos } = await import("../src/routes/pos");
 
 const DB = {
@@ -54,12 +55,13 @@ const DB = {
 };
 
 /* Mounted as src/index.ts mounts them: /api/pos comes before the app-wide auth and company context. */
-const send = (method: string, path: string, body: object = {}) => {
+const send = (method: string, path: string, body?: object) => {
   const app = new Hono();
   app.route("/api/pos", pos as unknown as Hono);
   app.use("/api/*", auth as never, companyContext as never);
   app.route("/api/users", users as unknown as Hono);
-  return app.request(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, { DB });
+  app.route("/api/field-pin", fieldPin as unknown as Hono);
+  return app.request(path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) }, { DB });
 };
 
 const holds = (...ids: number[]) => {
@@ -80,17 +82,19 @@ beforeEach(() => {
     CREATE TABLE companies (id INTEGER PRIMARY KEY, code TEXT, name TEXT, is_active INTEGER);
     CREATE TABLE user_companies (user_id INTEGER, company_id INTEGER);
     CREATE TABLE roles (id INTEGER PRIMARY KEY, permissions TEXT);
-    CREATE TABLE position_policy (position_id INTEGER, cohort TEXT);
+    CREATE TABLE position_policy (position_id INTEGER, cohort TEXT, profile TEXT, can_move_money INTEGER, can_write_config INTEGER, is_fleet INTEGER, duty TEXT);
     INSERT INTO roles VALUES (4, '["*"]');
     CREATE TABLE positions (id INTEGER PRIMARY KEY, slug TEXT, name TEXT);
-    CREATE TABLE scm_staff (id TEXT, user_id INTEGER, active INTEGER);
+    CREATE TABLE scm_staff (id TEXT, user_id INTEGER, active INTEGER, staff_code TEXT);
     CREATE TABLE scm_pos_pins (staff_id TEXT PRIMARY KEY, pin_hash TEXT, updated_at TEXT);
+    CREATE TABLE field_pins (user_id INTEGER PRIMARY KEY, pin_hash TEXT, failed_count INTEGER, locked_until TEXT, set_at TEXT, set_by INTEGER, updated_at TEXT);
+    CREATE TABLE sessions (token TEXT, user_id INTEGER, origin TEXT);
     CREATE TABLE auth_attempts (key TEXT PRIMARY KEY, count INTEGER, window_start INTEGER);
     INSERT INTO companies VALUES (1, 'HOUZS', 'ZZ A', 1), (2, '2990', 'ZZ B', 1);
     INSERT INTO positions VALUES (3, 'sales_executive', 'ZZ Sales');
     INSERT INTO users (id, email, name, status, position_id, can_grant_full_access) VALUES (1, 'zz-admin@a.test', 'ZZ Admin', 'active', NULL, 0), (5, 'zz-member@a.test', 'ZZ Member', 'active', 3, 0);
     INSERT INTO user_companies VALUES (5, 1);
-    INSERT INTO scm_staff VALUES ('zz-staff', 5, 1);
+    INSERT INTO scm_staff VALUES ('zz-staff', 5, 1, 'EMP-ZZ');
     INSERT INTO scm_pos_pins VALUES ('zz-staff', 'old', 'then');
   `);
 });
@@ -142,8 +146,12 @@ it("a form that sends the same email back still saves the rest", async () => {
   expect(run("SELECT email, name FROM users WHERE id = 5")).toEqual([{ email: "zz-member@a.test", name: "ZZ Renamed" }]);
 });
 
-describe.each(["admin-set-pin", "admin-reset-pin"])("%s on a member with full access", (route) => {
-  const press = () => send("POST", `/api/pos/${route}/${MEMBER}`, { pin: "482915" });
+describe.each([
+  ["POST", "/api/pos/admin-set-pin"],
+  ["POST", "/api/pos/admin-reset-pin"],
+  ["DELETE", "/api/field-pin"],
+])("%s %s on a member with full access", (method, route) => {
+  const press = () => send(method, `${route}/${MEMBER}`, method === "DELETE" ? undefined : { pin: "482915" });
   beforeEach(() => holds(1, 2));
 
   it("is refused to someone without full access", async () => {

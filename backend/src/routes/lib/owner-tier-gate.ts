@@ -58,6 +58,8 @@ function wholeId(v: unknown): number | null {
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
+const sameText = (a: unknown, b: unknown): boolean => String(a ?? "").toLowerCase().trim() === String(b ?? "").toLowerCase().trim();
+
 type Member = Holder & { id: number; email: string; status: string };
 
 const memberById = (env: Env, id: number) =>
@@ -100,7 +102,8 @@ async function givesFull(env: Env, resource: Resource, t: Target, body: Body): P
     if (t.invitation) return t.known && !t.removes && invitationIsFull(env, t.id);
     const now = t.known ? await memberById(env, t.id) : null;
     const comesIn = now !== null && now.status !== "active" && (body.status === "active" || t.second === "resend-invite");
-    if (comesIn && (await placedFull(env, now))) return true;
+    const readdressed = now !== null && body.email !== undefined && !sameText(body.email, now.email);
+    if ((comesIn || readdressed) && (await placedFull(env, now))) return true;
     return placesOnFull(env, body, now);
   }
   if (await touchesFull(env, resource, t, body)) return false;
@@ -114,6 +117,20 @@ async function givesFull(env: Env, resource: Resource, t: Target, body: Body): P
   return typeof body.name === "string" && positionGrantsWildcard(body.name, null);
 }
 
+/** Does this take full access off a role or Title that a member who may give it is on? */
+async function stripsGranter(env: Env, resource: Exclude<Resource, "users">, t: Target, body: Body): Promise<boolean> {
+  if (!t.known) return false;
+  const column = resource === "roles" ? "role_id" : "position_id";
+  const row = await env.DB.prepare(`SELECT id FROM users WHERE ${column} = ? AND can_grant_full_access = 1`).bind(t.id).first();
+  if (row === null || !(await touchesFull(env, resource, t, body))) return false;
+  if (t.removes) return true;
+  if (resource === "roles") return body.permissions !== undefined && !(Array.isArray(body.permissions) && body.permissions.includes("*"));
+  if (resource === "position-policy") return body.cohort !== "god";
+  if (body.name === undefined) return false;
+  const p = await env.DB.prepare(`SELECT name FROM positions WHERE id = ?`).bind(t.id).first<{ name: string }>();
+  return !sameText(body.name, p?.name);
+}
+
 /** Does this take over, change the rights of, or remove a member who may give full access? */
 async function handlesGranter(env: Env, t: Target, body: Body): Promise<boolean> {
   if (t.invitation) return false;
@@ -124,15 +141,14 @@ async function handlesGranter(env: Env, t: Target, body: Body): Promise<boolean>
       .first();
     return row !== null;
   }
-  if (!t.known || t.second === "profile-pic") return false;
+  if (!t.known || t.second === "profile-pic" || t.second === "brands") return false;
   const row = await env.DB.prepare(`SELECT id, email, status, role_id, position_id FROM users WHERE id = ? AND can_grant_full_access = 1`)
     .bind(t.id)
     .first<Member>();
   if (row === null) return false;
   if (t.removes || t.second !== "") return true;
   if (body.password || body.company_ids !== undefined) return true;
-  const same = (v: unknown) => String(v ?? "").toLowerCase().trim();
-  return (["email", "status", "role_id", "position_id"] as const).some((k) => body[k] !== undefined && same(body[k]) !== same(row[k]));
+  return (["email", "status", "role_id", "position_id"] as const).some((k) => body[k] !== undefined && !sameText(body[k], row[k]));
 }
 
 /** For a door outside these four resources that hands someone a way into `userId`'s account. */
@@ -167,7 +183,7 @@ export function ownerTierGate(resource: Resource): MiddlewareHandler<{ Bindings:
     const gives = await givesFull(c.env, resource, target, fields);
     if (typeof gives === "object") return c.json({ error: gives.error, code: gives.code }, gives.status);
     if (holdsFull) {
-      const refused = gives || (resource === "users" && (await handlesGranter(c.env, target, fields)));
+      const refused = gives || (await (resource === "users" ? handlesGranter(c.env, target, fields) : stripsGranter(c.env, resource, target, fields)));
       return refused ? c.json(NOT_A_GRANTER, 403) : next();
     }
     if (gives || (await touchesFull(c.env, resource, target, fields))) return c.json({ error: OWNER_ONLY.error, code: OWNER_ONLY.code }, 403);
