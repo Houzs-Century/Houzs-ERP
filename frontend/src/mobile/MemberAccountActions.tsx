@@ -5,6 +5,7 @@ import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { usePrompt } from "../vendor/scm/components/PromptDialog";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { MobileFieldPin } from "./MobileFieldPin";
+import { MobileFullAccessGranter } from "./MobileFullAccessGranter";
 import {
   requirePasswordChange,
   requirePasswordChangeConfirmText,
@@ -148,6 +149,7 @@ export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: 
         )}
       </div>
       {!isInvited && Number(id) > 0 && <MobileFieldPin userId={Number(id)} memberName={email || `member ${id}`} />}
+      {!isInvited && Number(id) > 0 && <MobileFullAccessGranter key={id} userId={Number(id)} memberName={email || `member ${id}`} />}
     </>
   );
 }

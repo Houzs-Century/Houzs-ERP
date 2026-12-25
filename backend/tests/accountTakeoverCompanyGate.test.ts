@@ -7,6 +7,7 @@ import * as schema from "../src/db/schema";
 type Cell = string | number | null;
 let sqlite: DatabaseSync;
 let grantsDown = false;
+let mine = ["*"];
 const ACTOR = 1, MEMBER = 5;
 
 const run = (sql: string, args: readonly unknown[] = []) => {
@@ -25,7 +26,7 @@ vi.mock("../src/db/client", async (original) => ({
 vi.mock("../src/middleware/auth", () => {
   const pass = async (_c: unknown, next: () => Promise<void>) => next();
   const auth = async (c: { set(k: string, v: unknown): void }, next: () => Promise<void>) => {
-    c.set("user", { id: ACTOR, name: "ZZ Admin", permissions: ["*"], permissions_set: new Set(["*"]) });
+    c.set("user", { id: ACTOR, name: "ZZ Admin", permissions: mine, permissions_set: new Set(mine) });
     await next();
   };
   return { auth, requirePermission: () => pass, requirePermissionOrSalesDirector: () => pass, requireAnyPermission: () => pass };
@@ -70,6 +71,7 @@ const state = () => [run("SELECT email, name FROM users ORDER BY id"), run("SELE
 beforeEach(() => {
   __resetCompanyContextCacheForTest();
   grantsDown = false;
+  mine = ["*"];
   sqlite = new DatabaseSync(":memory:");
   sqlite.function("now", () => "now");
   const cols = Object.values(schema.users).flatMap((c) => (c && typeof c === "object" && "name" in c && typeof c.name === "string" && c.name !== "id" ? [`"${c.name}"`] : []));
@@ -77,13 +79,16 @@ beforeEach(() => {
     CREATE TABLE users (id INTEGER PRIMARY KEY, ${[...new Set(cols)].join(", ")});
     CREATE TABLE companies (id INTEGER PRIMARY KEY, code TEXT, name TEXT, is_active INTEGER);
     CREATE TABLE user_companies (user_id INTEGER, company_id INTEGER);
+    CREATE TABLE roles (id INTEGER PRIMARY KEY, permissions TEXT);
+    CREATE TABLE position_policy (position_id INTEGER, cohort TEXT);
+    INSERT INTO roles VALUES (4, '["*"]');
     CREATE TABLE positions (id INTEGER PRIMARY KEY, slug TEXT, name TEXT);
     CREATE TABLE scm_staff (id TEXT, user_id INTEGER, active INTEGER);
     CREATE TABLE scm_pos_pins (staff_id TEXT PRIMARY KEY, pin_hash TEXT, updated_at TEXT);
     CREATE TABLE auth_attempts (key TEXT PRIMARY KEY, count INTEGER, window_start INTEGER);
     INSERT INTO companies VALUES (1, 'HOUZS', 'ZZ A', 1), (2, '2990', 'ZZ B', 1);
     INSERT INTO positions VALUES (3, 'sales_executive', 'ZZ Sales');
-    INSERT INTO users (id, email, name, status, position_id) VALUES (1, 'zz-admin@a.test', 'ZZ Admin', 'active', NULL), (5, 'zz-member@a.test', 'ZZ Member', 'active', 3);
+    INSERT INTO users (id, email, name, status, position_id, can_grant_full_access) VALUES (1, 'zz-admin@a.test', 'ZZ Admin', 'active', NULL, 0), (5, 'zz-member@a.test', 'ZZ Member', 'active', 3, 0);
     INSERT INTO user_companies VALUES (5, 1);
     INSERT INTO scm_staff VALUES ('zz-staff', 5, 1);
     INSERT INTO scm_pos_pins VALUES ('zz-staff', 'old', 'then');
@@ -126,4 +131,26 @@ it("a form that sends the same email back still saves the rest", async () => {
   holds(2);
   expect((await send("PATCH", `/api/users/${MEMBER}`, { email: " ZZ-Member@a.test ", name: "ZZ Renamed" })).status).toBe(200);
   expect(run("SELECT email, name FROM users WHERE id = 5")).toEqual([{ email: "zz-member@a.test", name: "ZZ Renamed" }]);
+});
+
+describe.each(["admin-set-pin", "admin-reset-pin"])("%s on a member with full access", (route) => {
+  const press = () => send("POST", `/api/pos/${route}/${MEMBER}`, { pin: "482915" });
+  beforeEach(() => holds(1, 2));
+
+  it("is refused to someone without full access", async () => {
+    mine = ["users.manage"];
+    run("UPDATE users SET role_id = 4 WHERE id = 5");
+    const res = await press();
+    expect([res.status, await res.json()]).toMatchObject([403, { code: "owner_only" }]);
+  });
+
+  it("is refused on a ticked member to a holder who is not ticked, and done by one who is", async () => {
+    run("UPDATE users SET role_id = 4, can_grant_full_access = 1 WHERE id = 5");
+    const before = state();
+    const res = await press();
+    expect([res.status, await res.json()]).toMatchObject([403, { code: "full_access_granter_only" }]);
+    expect(state()).toEqual(before);
+    run("UPDATE users SET can_grant_full_access = 1 WHERE id = 1");
+    expect((await press()).status).toBe(200);
+  });
 });

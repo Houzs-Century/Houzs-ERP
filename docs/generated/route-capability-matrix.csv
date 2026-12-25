@@ -2180,6 +2180,8 @@ GET,/api/users/:id/brands,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,"ownerTi
 PUT,/api/users/:id/brands,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,"ownerTierGate(""users"")","requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/users.ts
 GET,/api/users/:id/companies,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,"ownerTierGate(""users"")","requirePermission(""users.read"")",,NO,DECLARED_GATE,backend/src/routes/users.ts
 PUT,/api/users/:id/companies,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,"ownerTierGate(""users"")","requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/users.ts
+GET,/api/users/:id/full-access-granter,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""users.manage"")",,NO,DECLARED_GATE,backend/src/routes/fullAccessGranter.ts
+PUT,/api/users/:id/full-access-granter,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/fullAccessGranter.ts
 POST,/api/users/:id/impersonate,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,"ownerTierGate(""users"")","requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/users.ts
 POST,/api/users/:id/impersonate,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,"ownerTierGate(""users"")","requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/users.ts
 GET,/api/users/:id/profile-pic,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,"ownerTierGate(""users"")",,,NO,DECLARED_GATE,backend/src/routes/users.ts

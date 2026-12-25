@@ -1,8 +1,9 @@
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { Env } from "../../types";
 import { hasPermission, parsePermissions } from "../../services/permissions";
 import { positionGrantsWildcard } from "../../services/positionPolicy";
 import { loadPositionPolicyRow } from "../../services/positionPolicyRows";
+import { NOT_A_GRANTER, mayGiveFullAccess } from "./full-access-granter";
 
 type Refusal = { status: 400 | 403 | 503; error: string; code: string };
 type Resource = "users" | "roles" | "positions" | "position-policy";
@@ -37,7 +38,8 @@ type Holder = { role_id: number | null; position_id: number | null };
 const placedFull = async (env: Env, h: Holder): Promise<boolean> =>
   (h.role_id !== null && (await roleIsFull(env, Number(h.role_id)))) || (h.position_id !== null && (await titleIsFull(env, Number(h.position_id))));
 
-async function memberIsFull(env: Env, by: { id: number } | { email: string }): Promise<boolean> {
+/** Is this member on a role or Title with full access? */
+export async function memberIsFull(env: Env, by: { id: number } | { email: string }): Promise<boolean> {
   const q = "id" in by
     ? env.DB.prepare(`SELECT role_id, position_id FROM users WHERE id = ?`).bind(by.id)
     : env.DB.prepare(`SELECT role_id, position_id FROM users WHERE LOWER(TRIM(email)) = ?`).bind(by.email.toLowerCase().trim());
@@ -56,47 +58,97 @@ function wholeId(v: unknown): number | null {
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
-async function givesFull(env: Env, body: Body): Promise<Refusal | null> {
+type Member = Holder & { id: number; email: string; status: string };
+
+const memberById = (env: Env, id: number) =>
+  env.DB.prepare(`SELECT id, email, status, role_id, position_id FROM users WHERE id = ?`).bind(id).first<Member>();
+
+/** Would this place a member on a role or Title with full access that they are not already on? */
+async function placesOnFull(env: Env, body: Body, now: Holder | null): Promise<Refusal | boolean> {
   for (const [field, full] of [["role_id", roleIsFull], ["position_id", titleIsFull]] as const) {
     const v = body[field];
     if (v === undefined || v === null || v === "") continue;
     const id = wholeId(v);
     if (id === null) return { status: 400, error: `Invalid ${field}.`, code: "invalid_id" };
-    if (await full(env, id)) return OWNER_ONLY;
+    if (now !== null && Number(now[field]) === id) continue;
+    if (await full(env, id)) return true;
   }
-  return null;
+  return false;
 }
 
-async function refusalFor(env: Env, resource: Resource, rest: string[], body: Body): Promise<Refusal | null> {
+type Target = { first: string; second: string; invitation: boolean; id: number; known: boolean; removes: boolean };
+
+function targetOf(rest: string[], method: string): Target {
   const [first = "", second = ""] = rest;
   const invitation = first === "invitations";
   const id = parseInt(invitation ? second : first, 10);
-  const known = Number.isInteger(id);
-  if (resource === "users") {
-    if (known && (await (invitation ? invitationIsFull(env, id) : memberIsFull(env, { id })))) return OWNER_ONLY;
-    if (first === "invite" && typeof body.email === "string" && (await memberIsFull(env, { email: body.email }))) return OWNER_ONLY;
-    return givesFull(env, body);
-  }
-  if (resource === "roles") {
-    if (Array.isArray(body.permissions) && body.permissions.includes("*")) return OWNER_ONLY;
-    return known && (await roleIsFull(env, id)) ? OWNER_ONLY : null;
-  }
-  if (known && (await titleIsFull(env, id))) return OWNER_ONLY;
-  if (resource === "position-policy") {
-    if (body.cohort === "god") return OWNER_ONLY;
-    if (!known || Object.keys(body).length > 0) return null;
-    const p = await env.DB.prepare(`SELECT name FROM positions WHERE id = ?`).bind(id).first<{ name: string }>();
-    return positionGrantsWildcard(p?.name ?? null, null) ? OWNER_ONLY : null;
-  }
-  return typeof body.name === "string" && positionGrantsWildcard(body.name, null) ? OWNER_ONLY : null;
+  return { first, second, invitation, id, known: Number.isInteger(id), removes: method === "DELETE" };
 }
 
-/** Full access (`*`) is given, changed or taken away only by someone who holds it:
- *  on a member, an invitation, a role, a Title, and a Title's policy. */
+/** Does this act on something that has full access now? */
+async function touchesFull(env: Env, resource: Resource, t: Target, body: Body): Promise<boolean> {
+  if (resource === "users") {
+    if (t.known) return t.invitation ? invitationIsFull(env, t.id) : memberIsFull(env, { id: t.id });
+    return t.first === "invite" && typeof body.email === "string" && memberIsFull(env, { email: body.email });
+  }
+  return t.known && (resource === "roles" ? roleIsFull(env, t.id) : titleIsFull(env, t.id));
+}
+
+/** Does this give full access to someone, or to a role or Title, that does not have it now? */
+async function givesFull(env: Env, resource: Resource, t: Target, body: Body): Promise<Refusal | boolean> {
+  if (resource === "users") {
+    if (t.invitation) return t.known && !t.removes && invitationIsFull(env, t.id);
+    const now = t.known ? await memberById(env, t.id) : null;
+    const comesIn = now !== null && now.status !== "active" && (body.status === "active" || t.second === "resend-invite");
+    if (comesIn && (await placedFull(env, now))) return true;
+    return placesOnFull(env, body, now);
+  }
+  if (await touchesFull(env, resource, t, body)) return false;
+  if (resource === "roles") return Array.isArray(body.permissions) && body.permissions.includes("*");
+  if (resource === "position-policy") {
+    if (body.cohort === "god") return true;
+    if (!t.known || Object.keys(body).length > 0) return false;
+    const p = await env.DB.prepare(`SELECT name FROM positions WHERE id = ?`).bind(t.id).first<{ name: string }>();
+    return positionGrantsWildcard(p?.name ?? null, null);
+  }
+  return typeof body.name === "string" && positionGrantsWildcard(body.name, null);
+}
+
+/** Does this take over, change the rights of, or remove a member who may give full access? */
+async function handlesGranter(env: Env, t: Target, body: Body): Promise<boolean> {
+  if (t.invitation) return false;
+  if (t.first === "invite") {
+    if (typeof body.email !== "string") return false;
+    const row = await env.DB.prepare(`SELECT id FROM users WHERE LOWER(TRIM(email)) = ? AND can_grant_full_access = 1`)
+      .bind(body.email.toLowerCase().trim())
+      .first();
+    return row !== null;
+  }
+  if (!t.known || t.second === "profile-pic") return false;
+  const row = await env.DB.prepare(`SELECT id, email, status, role_id, position_id FROM users WHERE id = ? AND can_grant_full_access = 1`)
+    .bind(t.id)
+    .first<Member>();
+  if (row === null) return false;
+  if (t.removes || t.second !== "") return true;
+  if (body.password || body.company_ids !== undefined) return true;
+  const same = (v: unknown) => String(v ?? "").toLowerCase().trim();
+  return (["email", "status", "role_id", "position_id"] as const).some((k) => body[k] !== undefined && same(body[k]) !== same(row[k]));
+}
+
+/** For a door outside these four resources that hands someone a way into `userId`'s account. */
+export async function accountDoorRefusal(c: Context<{ Bindings: Env }>, userId: number): Promise<{ error: string; code: string } | null> {
+  if (!hasPermission(c.get("user").permissions_set, "*")) return (await memberIsFull(c.env, { id: userId })) ? OWNER_ONLY : null;
+  const granter = await c.env.DB.prepare(`SELECT id FROM users WHERE id = ? AND can_grant_full_access = 1`).bind(userId).first();
+  return granter !== null && !(await mayGiveFullAccess(c)) ? NOT_A_GRANTER : null;
+}
+
+/** Full access (`*`) on a member, an invitation, a role, a Title and a Title's policy: only someone who
+ *  holds it changes it or takes it away, and only someone ticked "May give full access" gives it. */
 export function ownerTierGate(resource: Resource): MiddlewareHandler<{ Bindings: Env }> {
   return async (c, next) => {
     if (c.req.method === "GET" || c.req.method === "HEAD") return next();
-    if (hasPermission(c.get("user").permissions_set, "*")) return next();
+    const holdsFull = hasPermission(c.get("user").permissions_set, "*");
+    if (holdsFull && (await mayGiveFullAccess(c))) return next();
     const segments = c.req.path.split("/").map((s) => decodeURIComponent(s));
     const rest = segments.slice(segments.indexOf(resource) + 1);
     if (rest[0] === "me") return next();
@@ -109,9 +161,16 @@ export function ownerTierGate(resource: Resource): MiddlewareHandler<{ Bindings:
       return c.json({ error: "The request could not be read.", code: "invalid_json" }, 400);
     }
     const setsCompanies = resource === "users" && (rest[0] === "invite" || rest[1] === "companies" || (body !== null && typeof body === "object" && "company_ids" in body));
-    if (setsCompanies && c.get("companyGrantsUnread") === true) return c.json({ error: GRANTS_UNREAD.error, code: GRANTS_UNREAD.code }, GRANTS_UNREAD.status);
-    const refusal = await refusalFor(c.env, resource, rest, body !== null && typeof body === "object" ? (body as Body) : {});
-    if (refusal) return c.json({ error: refusal.error, code: refusal.code }, refusal.status);
+    if (!holdsFull && setsCompanies && c.get("companyGrantsUnread") === true) return c.json({ error: GRANTS_UNREAD.error, code: GRANTS_UNREAD.code }, GRANTS_UNREAD.status);
+    const fields = body !== null && typeof body === "object" ? (body as Body) : {};
+    const target = targetOf(rest, c.req.method);
+    const gives = await givesFull(c.env, resource, target, fields);
+    if (typeof gives === "object") return c.json({ error: gives.error, code: gives.code }, gives.status);
+    if (holdsFull) {
+      const refused = gives || (resource === "users" && (await handlesGranter(c.env, target, fields)));
+      return refused ? c.json(NOT_A_GRANTER, 403) : next();
+    }
+    if (gives || (await touchesFull(c.env, resource, target, fields))) return c.json({ error: OWNER_ONLY.error, code: OWNER_ONLY.code }, 403);
     return next();
   };
 }

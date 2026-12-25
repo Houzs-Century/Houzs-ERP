@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAttemptSql, type AttemptStore } from "../../tests/lib/fakeAuthAttempts";
 
 vi.mock("../middleware/auth", () => {
-  const signedIn = async (c: { set(k: string, v: unknown): void }, next: () => Promise<void>) => { c.set("user", { id: 7 }); await next(); };
+  const signedIn = async (c: { set(k: string, v: unknown): void }, next: () => Promise<void>) => { c.set("user", { id: 7, permissions_set: new Set(["*"]) }); await next(); };
   return { auth: signedIn, requirePermission: () => signedIn, requireAnyPermission: () => signedIn };
 });
 vi.mock("../middleware/companyContext", async (original) => ({

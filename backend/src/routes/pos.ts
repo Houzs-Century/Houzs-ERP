@@ -3,6 +3,7 @@ import type { Env } from "../types";
 import { auth, requirePermission } from "../middleware/auth";
 import { companyContext } from "../middleware/companyContext";
 import { targetWithinActorCompanies } from "./lib/actor-company-gate";
+import { accountDoorRefusal } from "./lib/owner-tier-gate";
 import { hasPermission } from "../services/permissions";
 import { isDirectorUser } from "../services/pmsAccess";
 import { hasPositionCapability, type PositionCapabilityCaller } from "../services/positionCapabilities";
@@ -165,6 +166,8 @@ pos.post("/admin-set-pin/:userId", auth, companyContext, requirePermission("user
   if (easy) return c.json({ error: easy }, 400);
   const gate = await targetWithinActorCompanies(c as unknown as Context<{ Bindings: Env }>, userId);
   if (!gate.ok) return c.json(gate.body, 403);
+  const closed = await accountDoorRefusal(c as unknown as Context<{ Bindings: Env }>, userId);
+  if (closed) return c.json(closed, 403);
   const refusal = posPinWriteRefusal(await readPosPinStatus(c.env, userId));
   if (refusal) return c.json(refusal, 409);
   const written = await setPosPinForUser(c.env, userId, body.pin!);
@@ -182,6 +185,8 @@ pos.post("/admin-reset-pin/:userId", auth, companyContext, requirePermission("us
   if (!Number.isInteger(userId) || userId <= 0) return c.json({ error: "bad_user" }, 400);
   const gate = await targetWithinActorCompanies(c as unknown as Context<{ Bindings: Env }>, userId);
   if (!gate.ok) return c.json(gate.body, 403);
+  const closed = await accountDoorRefusal(c as unknown as Context<{ Bindings: Env }>, userId);
+  if (closed) return c.json(closed, 403);
   const staffId = await staffIdForUser(c, userId);
   if (!staffId) return c.json({ error: "no_staff_row", message: "This member has no sales profile yet." }, 409);
   await c.env.DB.prepare(`DELETE FROM scm.pos_pins WHERE staff_id = ?`).bind(staffId).run();
