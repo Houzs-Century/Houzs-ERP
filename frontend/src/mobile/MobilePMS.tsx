@@ -11,6 +11,7 @@ import { SearchScopeHint } from "../components/SearchScopeHint";
 import { useSearchResultTransition } from "../hooks/useServerSearch";
 import { booleanPreference, useIdentityPreference } from "../hooks/useIdentityPreference";
 import { useAuth } from "../auth/AuthContext";
+import { useMayReadScmArea, usePeopleNames } from "../hooks/peopleReads";
 import { useNotifications } from "../hooks/useNotifications";
 import { isSalesNonDirector, isSalesDirectorUser, canLogSalesEntry, canCreateEvent, quickActionAccess } from "../auth/salesAccess";
 import { NewProjectSheet } from "./MobileNewProject";
@@ -238,7 +239,6 @@ type ProjectAttachment = {
 
 type Lorry = { id: number; plate: string | null; type?: string | null; is_internal?: boolean | null };
 
-type PicUser = { id: number; name: string | null; email: string };
 type SalesRepOption = { id: number; code: string | null; name: string | null };
 type StaffOption = { user_id: number; name: string | null; email: string };
 type FleetStaff = { id: number; name: string | null; role_name: string | null; phone?: string | null; company_phone?: string | null; companyPhone?: string | null };
@@ -701,14 +701,8 @@ function ProjectDetailView({
   });
   const photos = photoData?.photos ?? [];
 
-  const picUsersQ = useQuery({
-    queryKey: ["mobile-pms-pic-users"],
-    queryFn: () => api.get<{ users: PicUser[] }>(`/api/users?department=${encodeURIComponent("Sales")}`),
-    staleTime: 5 * 60_000,
-    enabled: canWrite,
-    retry: false,
-  });
-  const picUsers = picUsersQ.data?.users ?? [];
+  const picNames = usePeopleNames("projects", canWrite);
+  const picUsers = picNames.people.filter((u) => /sales/i.test(u.department_name ?? ""));
 
   const salesRepsQ = useQuery({
     queryKey: ["mobile-pms-sales-reps"],
@@ -734,11 +728,12 @@ function ProjectDetailView({
     [fleetQ.data],
   );
 
+  const mayReadLorries = useMayReadScmArea("scm.transportation.drivers");
   const lorriesQ = useQuery({
     queryKey: ["mobile-pms-lorries"],
     queryFn: () => api.get<{ lorries: Lorry[] }>(`/api/scm/lorries`),
     staleTime: 5 * 60_000,
-    enabled: canWrite && canSetupDismantle,
+    enabled: canWrite && canSetupDismantle && mayReadLorries,
     retry: false,
   });
   const lorries = lorriesQ.data?.lorries ?? [];
@@ -1141,7 +1136,7 @@ function ProjectDetailView({
                           <option value={p.pic_id}>{p.pic_name} (not on your list)</option>
                         )}
                         {picUsers.map((u) => (
-                          <option key={u.id} value={u.id}>{u.name || u.email}</option>
+                          <option key={u.id} value={u.id}>{u.name}</option>
                         ))}
                       </select>
                     </label>

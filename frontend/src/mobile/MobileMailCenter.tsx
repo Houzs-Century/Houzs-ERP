@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { useQuery } from "../hooks/useQuery";
+import { usePeopleNames } from "../hooks/peopleReads";
 import { OutboxResend } from "../pages/MailCenter/OutboxResend";
 import { useToast } from "../hooks/useToast";
 import { MobileMailUnassigned } from "./MobileMailUnassigned";
@@ -128,8 +129,6 @@ type Message = {
 };
 
 type ThreadDetail = { thread: Thread; readers?: ThreadReaders; messages: Message[]; replying?: ReplyingPerson[] };
-
-type UserOption = { id: string | number; name?: string; email?: string };
 
 type MailAddress = {
   id: string;
@@ -679,11 +678,7 @@ function MailThread({
     () => api.get(`/api/mail-center/threads/${threadId}`),
     [threadId],
   );
-  const { data: usersResp } = useQuery<{ users: UserOption[] }>("/api/users",
-    () => api.get("/api/users"),
-    [],
-  );
-  const users = usersResp?.users ?? [];
+  const { people: users } = usePeopleNames("mail");
 
   const thread = data?.thread;
   const messages = data?.messages ?? [];
@@ -756,7 +751,7 @@ function MailThread({
     if (!thread || busy) return;
     const picked = users.find((u) => String(u.id) === value);
     const assignedToUserId = value ? Number(value) : null;
-    const assignedToName = picked ? picked.name || picked.email || null : null;
+    const assignedToName = picked ? picked.name : null;
     setBusy(true);
     try {
       const ok = await patchThreadAssignment(thread.id, assignedToUserId, assignedToName);
@@ -901,7 +896,7 @@ function MailThread({
               <option value="">Unassigned</option>
               {users.map((u) => (
                 <option key={String(u.id)} value={String(u.id)}>
-                  {u.name || u.email}
+                  {u.name}
                 </option>
               ))}
             </select>

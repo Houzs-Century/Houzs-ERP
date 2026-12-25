@@ -3,8 +3,7 @@ import { createPortal } from "react-dom";
 import { X, Search, Check } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useAnchoredPanel, anchoredPanelStyle } from "../lib/anchoredPanel";
-import { useQuery } from "../hooks/useQuery";
-import { api } from "../api/client";
+import { usePeopleNames } from "../hooks/peopleReads";
 
 export interface UserOptionItem {
   id: number;
@@ -20,30 +19,10 @@ const MENU_MAX_H = 256;
 const MIN_QUERY = 2;
 
 /**
- * Server-side typeahead over /api/users?q=… Keyed on the TRIMMED query so
- * "ali", "ali " and " ali" share one cache entry, and hard-gated below
- * MIN_QUERY chars (enabled:false) so no fetch fires until the user commits to
- * a search. keepPreviousData holds the last matches on screen while the next
- * keystroke's slice loads, avoiding a flash of "No matches".
- */
-export function useUsersSearch(
-  q: string,
-  opts?: { enabled?: boolean },
-) {
-  const term = q.trim();
-  const enabled = (opts?.enabled ?? true) && term.length >= MIN_QUERY;
-  return useQuery<{ users: UserOptionItem[] }>("/api/users?q=:",
-    () => api.get(`/api/users?q=${encodeURIComponent(term)}`),
-    [term],
-    { enabled, keepPreviousData: true },
-  );
-}
-
-/**
  * Searchable, A→Z sorted, multi-select people picker (Nick 2026-07-06:
  * "选人的做成 sort A to Z + 搜索 + multi-select"). Selected people render
- * as removable chips; the dropdown is driven by a SERVER typeahead so a large
- * people directory is never fetched or rendered whole. `max` caps the
+ * as removable chips; the dropdown lists the Service Case name list, filtered
+ * by what is typed. `max` caps the
  * selection (e.g. 2 for primary + co-assignee) — at the cap, picking another
  * person is ignored until one chip is removed.
  *
@@ -51,12 +30,10 @@ export function useUsersSearch(
  * insertion order while the dropdown stays alphabetical.
  *
  * SELECTED DISPLAY: the chips render from `selectedItems` (the caller's
- * resolved objects for the current `value`) UNION every option ever surfaced
- * through search/pick — never from the live typeahead results alone. A
- * selected person outside the current search results is therefore never
- * dropped. The onChange payload stays a plain `number[]` of ids, unchanged.
+ * resolved objects for the current `value`) UNION the name list, so a
+ * selected person the list does not carry is never dropped. The onChange payload stays a plain `number[]` of ids, unchanged.
  *
- * `filterOption` optionally narrows which typeahead RESULTS are pickable
+ * `filterOption` optionally narrows which RESULTS are pickable
  * (e.g. Operations-only PIC picking). It never hides an already-selected
  * chip — those always display and stay removable.
  *
@@ -88,7 +65,7 @@ export function UserMultiSelect({
 
   const trimmed = query.trim();
   const searchActive = trimmed.length >= MIN_QUERY;
-  const search = useUsersSearch(query, { enabled: open });
+  const directory = usePeopleNames("assr");
 
   const [known, setKnown] = useState<Record<number, UserOptionItem>>({});
   const mergeKnown = (rows: readonly UserOptionItem[] | undefined) => {
@@ -116,9 +93,9 @@ export function UserMultiSelect({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedItems]);
   useEffect(() => {
-    mergeKnown(search.data?.users);
+    mergeKnown(directory.people);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.data]);
+  }, [directory.people]);
 
   const rect = useAnchoredPanel(controlRef, open, MENU_MAX_H);
 
@@ -139,12 +116,13 @@ export function UserMultiSelect({
 
   const options = useMemo(() => {
     if (!searchActive) return [];
-    let rows = search.data?.users ?? [];
+    const term = trimmed.toLowerCase();
+    let rows: UserOptionItem[] = directory.people.filter((u) => u.name.toLowerCase().includes(term));
     if (filterOption) rows = rows.filter(filterOption);
     return [...rows].sort((a, b) =>
       labelOf(a).localeCompare(labelOf(b), undefined, { sensitivity: "base" }),
     );
-  }, [search.data, searchActive, filterOption]);
+  }, [directory.people, trimmed, searchActive, filterOption]);
 
   const selected = value.map((id) => known[id] ?? { id, name: null });
   const atMax = max != null && value.length >= max;
@@ -185,10 +163,13 @@ export function UserMultiSelect({
                 Type at least {MIN_QUERY} letters to search people…
               </div>
             )}
-            {searchActive && search.loading && (
+            {searchActive && directory.loading && (
               <div className="px-3 py-2 text-[12px] text-ink-muted">Searching…</div>
             )}
-            {searchActive && !search.loading && options.length === 0 && (
+            {searchActive && Boolean(directory.error) && (
+              <div className="px-3 py-2 text-[12px] text-ink-muted">Could not load the names. Reload the page.</div>
+            )}
+            {searchActive && !directory.loading && !directory.error && options.length === 0 && (
               <div className="px-3 py-2 text-[12px] text-ink-muted">No matches</div>
             )}
             {options.slice(0, RENDER_CAP).map((o) => {

@@ -10,6 +10,7 @@ import { isPdfAttachment, openAssrAttachment } from "../lib/assrAttachmentOpen";
 import { UploadDropZone, clipboardFiles, useStrayFileDropGuard } from "../lib/uploadDropZone";
 import { loadThumbFirst } from "../lib/imagePipeline";
 import { useAuth } from "../auth/AuthContext";
+import { usePeopleNames } from "../hooks/peopleReads";
 import { isSalesStaff, isSalesNonDirector } from "../auth/salesAccess";
 import { capability } from "../auth/capabilities";
 import { MobileVirtualList } from "./MobileVirtualList";
@@ -186,19 +187,6 @@ function useLookupNames(kind: string, fallback: readonly string[]): string[] {
 function useLookupSlugs(kind: string, fallback: readonly string[]): string[] {
   const rows = useLookupRows(kind);
   return rows.length ? rows.map((r) => r.slug) : [...fallback];
-}
-
-type PicUser = { id: number; name: string; department_name?: string };
-function useAssignableUsers(): PicUser[] {
-  const { data } = useQuery({
-    queryKey: ["mobile-assr-users"],
-    queryFn: () =>
-      api
-        .get<any>("/api/users")
-        .then((r: any) => (r?.users ?? r?.data ?? r ?? []) as PicUser[]),
-    staleTime: 5 * 60_000,
-  });
-  return Array.isArray(data) ? data : [];
 }
 
 /** Mobile Service Case (ASSR) — Status Cards list + tabbed detail
@@ -604,7 +592,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
   const resolutionOptions = useLookupSlugs("resolution-methods", RESOLUTION_OPTIONS as readonly string[]);
   const priorityOptions = useLookupSlugs("priorities", PRIORITY_OPTIONS as readonly string[]);
   const productCategoryOptions = useLookupNames("product-categories", []);
-  const assignableUsers = useAssignableUsers();
+  const { people: assignableUsers } = usePeopleNames("assr");
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["mobile-assr-detail", id],

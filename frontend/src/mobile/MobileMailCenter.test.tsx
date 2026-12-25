@@ -25,6 +25,10 @@ vi.mock("../hooks/useQuery", () => ({
   }),
 }));
 
+vi.mock("../hooks/peopleReads", () => ({
+  usePeopleNames: () => ({ people: [{ id: 3, name: "Kris Tan", department_name: null }], loading: false, error: null }),
+}));
+
 vi.mock("../hooks/useToast", () => ({
   useToast: () => ({ success: vi.fn(), error: toastError, info: vi.fn() }),
 }));
@@ -527,12 +531,6 @@ describe("MobileMailCenter assign to a colleague", () => {
     authUser.current = { id: 7, email: "zoe@houzs.test" };
     queryData.set("/api/mail-center/addresses", ALPHABETICAL_ADDRESSES);
     queryData.set(THREAD_DETAIL_KEY, threadDetail());
-    queryData.set("/api/users", {
-      users: [
-        { id: 3, name: "Kris Tan", email: "kris@houzs.test" },
-        { id: 4, name: "", email: "ops@houzs.test" },
-      ],
-    });
     apiGet.mockReset();
     apiGet.mockImplementation(async () => threadsPage());
     apiPatch.mockReset();

@@ -1,6 +1,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { api } from "../../api/client";
 import { useQuery } from "../../hooks/useQuery";
+import { usePeopleNames } from "../../hooks/peopleReads";
 import { getActiveCompanySnapshot, subscribeActiveCompany } from "../../lib/activeCompany";
 import { createAddress, patchAddress } from "./mail-actions";
 
@@ -125,22 +126,18 @@ export function useUnassignedMail(q: string) {
   };
 }
 
-type PersonRow = { id: number; name?: string | null; email?: string | null; status?: string };
 type DeptRow = { id: number; name: string };
 
 /** Who a newly registered mailbox can be given to. */
 export function useMailAssignees() {
-  const people = useQuery<{ users: PersonRow[] }>("/api/users", () => api.get("/api/users"));
+  const { people } = usePeopleNames("mail");
   const depts = useQuery<{ departments: DeptRow[] }>("/api/departments", () => api.get("/api/departments"));
   return useMemo(
     () => ({
-      people: (people.data?.users ?? [])
-        .filter((u) => u.status === "active")
-        .map((u) => ({ id: u.id, name: u.name || u.email || `User #${u.id}` }))
-        .sort((a, b) => a.name.localeCompare(b.name)),
+      people: people.map((u) => ({ id: u.id, name: u.name })),
       departments: (depts.data?.departments ?? []).map((d) => d.name),
     }),
-    [people.data, depts.data],
+    [people, depts.data],
   );
 }
 
