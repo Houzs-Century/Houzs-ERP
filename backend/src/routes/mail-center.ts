@@ -482,7 +482,7 @@ function rowToMessage(r: MessageRow) {
     sentByUserId: r.sent_by_user_id ?? undefined,
     sentByName: r.sent_by_name ?? undefined,
     createdAt: r.created_at ?? "",
-    deliveryStatus: deliveryStatus(r.outbox_status ?? null, r.delivery_status ?? null),
+    deliveryStatus: deliveryStatus(r.outbox_status ?? null, r.delivery_status ?? null, r.outbox_error ?? null),
     deliveryReason: failureReason(r.outbox_status ?? null, r.outbox_error ?? null),
     skippedAttachments: parseSkippedAttachments(r.skipped_attachments),
   };

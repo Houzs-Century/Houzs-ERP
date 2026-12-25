@@ -1,9 +1,10 @@
 
-export type DeliveryStatus = "queued" | "failed" | "delivered" | "bounced" | null;
+export type DeliveryStatus = "queued" | "held" | "failed" | "delivered" | "bounced" | null;
 export type DeliveryTone = "waiting" | "bad" | "good";
 
 export function deliveryLabel(status: DeliveryStatus | undefined): string | null {
   if (status === "queued") return "Queued, retrying";
+  if (status === "held") return "Waiting: email limit used up";
   if (status === "failed") return "Not delivered";
   if (status === "bounced") return "Bounced: check the address";
   if (status === "delivered") return "Delivered";

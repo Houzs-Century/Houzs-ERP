@@ -243,6 +243,13 @@ describe("A7: a failed send with an attachment is retried with it", () => {
       liveEnv,
     );
     expect(await res.json()).toMatchObject({ ok: true, queued: true, limitReached: true });
+    const view = await app.request(
+      `/api/mail-center/threads/${first.threadId}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+      liveEnv,
+    );
+    const detail = (await view.json()) as { messages: Array<{ direction: string; deliveryStatus: string | null }> };
+    expect(detail.messages.find((m) => m.direction === "outbound")?.deliveryStatus).toBe("held");
     await env.DB.exec(`DELETE FROM email_outbox`);
   });
 

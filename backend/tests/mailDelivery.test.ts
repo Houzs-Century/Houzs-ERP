@@ -99,16 +99,20 @@ describe('failureReason', () => {
 
 describe('deliveryStatus', () => {
   test('the outbox wins while it still owns the send', () => {
-    expect(deliveryStatus('pending', 'bounced')).toBe('queued');
-    expect(deliveryStatus('failed', null)).toBe('failed');
+    expect(deliveryStatus('pending', 'bounced', null)).toBe('queued');
+    expect(deliveryStatus('pending', null, 'resend 429: daily_quota_exceeded')).toBe('held');
+    expect(deliveryStatus('pending', null, 'resend 429: monthly_quota_exceeded')).toBe('held');
+    expect(deliveryStatus('pending', null, 'resend 429: rate_limit_exceeded')).toBe('queued');
+    expect(deliveryStatus('failed', null, 'resend 429: daily_quota_exceeded')).toBe('failed');
+    expect(deliveryStatus('failed', null, null)).toBe('failed');
   });
 
   test('maps Resend events to what the thread shows', () => {
-    expect(deliveryStatus('sent', 'bounced')).toBe('bounced');
-    expect(deliveryStatus(null, 'delivered')).toBe('delivered');
-    expect(deliveryStatus(null, 'opened')).toBe('delivered');
-    expect(deliveryStatus(null, 'canceled')).toBe('failed');
-    expect(deliveryStatus(null, 'delivery_delayed')).toBeNull();
-    expect(deliveryStatus(null, null)).toBeNull();
+    expect(deliveryStatus('sent', 'bounced', null)).toBe('bounced');
+    expect(deliveryStatus(null, 'delivered', null)).toBe('delivered');
+    expect(deliveryStatus(null, 'opened', null)).toBe('delivered');
+    expect(deliveryStatus(null, 'canceled', null)).toBe('failed');
+    expect(deliveryStatus(null, 'delivery_delayed', null)).toBeNull();
+    expect(deliveryStatus(null, null, null)).toBeNull();
   });
 });

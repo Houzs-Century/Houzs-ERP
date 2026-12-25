@@ -4,6 +4,7 @@ import { announceSent, deliveryLabel, deliveryTone } from "./mail-delivery";
 describe("mail delivery copy", () => {
   it("labels a queued and a failed send, and nothing before the provider has answered", () => {
     expect(deliveryLabel("queued")).toBe("Queued, retrying");
+    expect(deliveryLabel("held")).toBe("Waiting: email limit used up");
     expect(deliveryLabel("failed")).toBe("Not delivered");
     expect(deliveryLabel(null)).toBeNull();
     expect(deliveryLabel(undefined)).toBeNull();
