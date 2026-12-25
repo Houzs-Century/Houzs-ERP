@@ -38,7 +38,7 @@ export function OtEditModal({ target, onClose, onSaved }: { target: OtEditTarget
   const [problem, setProblem] = useState("");
 
   const options = useMemo(
-    () => (people.data?.employees ?? []).filter((e) => !/driver/i.test(e.position ?? "")).sort((a, b) => a.name.localeCompare(b.name)),
+    () => (people.data?.employees ?? []).filter((e) => !/driver/i.test(e.position)).sort((a, b) => a.name.localeCompare(b.name)),
     [people.data],
   );
   const mins = windowMinutes(start, end);
