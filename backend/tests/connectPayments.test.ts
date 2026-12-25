@@ -155,6 +155,13 @@ describe("it books through the one writer, and only on a confident match", () =>
     expect(route()).not.toMatch(/from\(\s*['"]mfg_sales_order_payments['"]\s*\)/);
   });
 
+  test("asks whether the money is already on the order before it books", () => {
+    const src = route();
+    const asked = src.search(/findKeyedPayment\s*\(\s*sb/);
+    expect(asked).toBeGreaterThan(-1);
+    expect(asked).toBeLessThan(src.search(/recordSoPaymentRow\s*\(\s*sb/));
+  });
+
   test("an unresolved order_ref is queued, not booked blind", () => {
     const src = route();
     expect(src).toMatch(/classifySoMatch\s*\(/);
