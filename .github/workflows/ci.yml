@@ -299,6 +299,8 @@ jobs:
       # encrypted before upload (docs/staging-dump-artifact-exposure-coe.md).
       - run: node ../scripts/check-workflow-dump-artifacts.mjs
       - run: node --test ../scripts/check-workflow-dump-artifacts.test.mjs
+      # Release rules: what may be published, and when the watchdog stays quiet.
+      - run: node --test ../scripts/release-gate.test.mjs
 
       # One word per concept. The registry drives the guard AND the glossary, so
       # a concept is registered once instead of needing a fourth hand-written

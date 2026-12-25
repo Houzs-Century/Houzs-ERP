@@ -17,6 +17,17 @@ covers the staging path; prod stays as today (push-to-`main` → `deploy.yml`).
 | Deploy workflow | `.github/workflows/deploy.yml` (push to `main`) | `.github/workflows/deploy-staging.yml` (push to `main` or `staging`) |
 | GitHub Environment | `Production` | `Staging` |
 
+## Release order on production
+
+- The screens wait for the server (`screens-gate` in `deploy.yml`). They publish
+  when the server release succeeded or there was nothing to release. If the
+  server was not released, the run is red, the screens stay as they were and an
+  issue is opened.
+- Urgent screen fix while the server cannot be released: Actions → Deploy → Run
+  workflow → tick **Publish the screens even if the server release fails**. The
+  run stays on record with a warning saying this was chosen. UNTESTED: this
+  choice has not been used in a real run.
+
 ## One-time setup (per repo)
 
 The staging workflow needs these GitHub secrets / vars. Add at
