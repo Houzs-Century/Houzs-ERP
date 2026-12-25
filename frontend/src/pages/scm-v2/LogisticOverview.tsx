@@ -302,7 +302,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
           <span className="text-[12px] text-ink-muted">{ready.length} ready to ship · {noPhone} without a phone number</span>
         </div>
         <SplitBar format={n} parts={buckets.map((b) => ({ label: b.label, value: b.count, color: b.color }))} />
-        <div className="mt-3 grid gap-4 xl:grid-cols-[1.5fr_1fr]">
+        <div className="mt-3 grid gap-4 xl:grid-cols-[1.5fr_1fr] [&>*]:min-w-0 [&>div]:overflow-x-auto">
           <table className="w-full self-start border-collapse">
             <thead><tr><Th left>Due</Th><Th>Orders</Th><Th>Amount</Th><Th>Not ready (stock)</Th><Th>Date agreed with customer</Th></tr></thead>
             <tbody>
@@ -372,7 +372,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
           <Toggle value={reportSize} options={[["week", "Weekly"], ["fortnight", "Bi-weekly"], ["month", "Monthly"]]} onChange={setReportSize} />
           <Toggle value={weekBy} options={[["amount", "By amount"], ["orders", "By orders"]]} onChange={setWeekBy} />
         </span>}>
-        <div className="grid gap-4 xl:grid-cols-[1.2fr_1fr]">
+        <div className="grid gap-4 xl:grid-cols-[1.2fr_1fr] [&>*]:min-w-0 [&>div]:overflow-x-auto">
           <Columns forecast={null} axes={false} valueLabels={weekBy === "orders"} height={200} labels={weeks.map((w) => w.label)} highlight={weeks.findIndex((w) => w.current)} stacked={false}
             format={weekBy === "amount" ? rm : (x) => `${x} DO`}
             series={weekBy === "amount" ? [{ name: "Amount due", color: PALETTE[0]! }] : [{ name: "Orders due", color: PALETTE[0]! }, { name: "Delivered", color: TONE.good }]}
@@ -392,7 +392,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
         </div>
       </Panel>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0 [&>div]:overflow-x-auto">
         <Panel title="Monthly delivery volume" hint="delivery orders out each month · Confirmed = closed as delivered, in the month it was delivered"
           right={<Toggle value={monthBy} options={[["amount", "By amount"], ["orders", "By orders"]]} onChange={setMonthBy} />}>
           <Columns forecast={null} axes={false} valueLabels={monthBy === "orders"} height={190} labels={months.map((x) => x.month.slice(2).replace("-", "/"))} highlight={months.length - 1} stacked={false} format={monthBy === "amount" ? rm : (x) => `${x} DO`}
@@ -429,7 +429,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
         </section>
       </div>
       <h2 className="pt-2 text-[14px] font-semibold text-ink">4 · Lists to chase</h2>
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0 [&>div]:overflow-x-auto">
         <section id="overdue">
           <Panel title="Overdue · ready, no delivery date confirmed" hint={`${overdueRows.length} orders · ${fmtSen(overdueSen)} · stock is ready, the date is not confirmed with the customer, not delivered · oldest customer date first`}>
             {overdueRows.length === 0 ? <p className="text-[12.5px] text-ink-muted">Every ready order has a confirmed delivery date.</p> : (

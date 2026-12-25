@@ -458,7 +458,7 @@ function TurnoverPanel({ t, kinds, cat, wh, onPick }: { t: Turnover; kinds: Reco
         <Tile label="Top seller" value={t.topSellers[0]?.itemCode ?? "—"} note={t.topSellers[0] ? `${t.topSellers[0].qty} ordered · stock covers ${daysTxt(t.topSellers[0].coverDays)}` : ""} tone="good" trend={null} onClick={null} />
         <Tile label="Movements without cost" value={String(t.zeroCostOuts)} note="these make turnover read low" tone={t.zeroCostOuts ? "warn" : "good"} trend={null} onClick={null} />
       </div>
-      <div className="mt-3 grid gap-4 xl:grid-cols-2">
+      <div className="mt-3 grid gap-4 xl:grid-cols-2 [&>*]:min-w-0 [&>div]:overflow-x-auto">
         <TurnTable title={wh ? `Category in ${wh}` : "Category"} rows={narrowedBy(t.byCategory, t.byCategoryInWarehouse, wh)} name={(k) => CAT_LABEL[k] ?? k} picked={cat} onPick={(k) => onPick("scat", k)} />
         <TurnTable title={cat ? `Warehouse holding ${catLabelOf(cat)}` : "Warehouse"} rows={narrowedBy(t.byWarehouse, t.byWarehouseInCategory, cat)} name={(k) => <>{k} <span className="text-[10.5px] text-ink-muted">{kinds[k] ?? ""}</span></>} picked={wh} onPick={(k) => onPick("swh", k)} />
       </div>
@@ -471,7 +471,7 @@ function SellersPanel({ t, when }: { t: Turnover; when: string }) {
   const daysTxt = (x: number | null) => (x == null ? "—" : `${x} days`);
   return (
     <Panel title="Top and low sellers" hint={`quantity on sales orders ${when}, service lines left out, sofas counted by model`}>
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0 [&>div]:overflow-x-auto">
         <div>
           <div className="mb-1 text-[12px] font-semibold text-ink">Top sellers</div>
           <table className="w-full border-collapse">

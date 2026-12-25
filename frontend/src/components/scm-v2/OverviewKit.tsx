@@ -30,7 +30,7 @@ export const Td = ({ children, left, className }: { children: ReactNode; left?: 
   <td className={cn("whitespace-nowrap border-b border-border px-2.5 py-1.5 text-[12.5px] tabular-nums", left ? "text-left" : "text-right", className)}>{children}</td>
 );
 export const Panel = ({ title, hint, right, children }: { title: string; hint?: ReactNode; right?: ReactNode; children: ReactNode }) => (
-  <section className="rounded-lg border border-border bg-surface">
+  <section className="min-w-0 rounded-lg border border-border bg-surface">
     <header className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
       <h2 className="text-[13.5px] font-semibold text-ink">{title}</h2>
       {hint && <span className="text-[11px] text-ink-muted">{hint}</span>}

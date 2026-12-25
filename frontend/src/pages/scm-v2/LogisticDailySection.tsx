@@ -28,7 +28,7 @@ export function LogisticDailySection({ days, regions, region, setRegion, day, se
   const regionTotal = regions.reduce((a, r) => a + r.amountSen, 0);
   const regionMax = Math.max(1, ...regions.map((r) => (amt ? r.amountSen : r.orders)));
   return (
-    <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
+    <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr] [&>*]:min-w-0 [&>div]:overflow-x-auto">
       <Panel title={region ? `Day by day · ${region}` : "Day by day"} hint="delivery orders issued each day · click a day or a region and the page follows it"
         right={<span className="flex items-center gap-2">
           {region && <button type="button" className="text-[12px] text-primary hover:underline" onClick={() => setRegion(null)}>All regions</button>}
@@ -104,7 +104,7 @@ export function LorrySection({ lorries, days, recorded, total, region, day, onLo
   const scope = [region, day].filter(Boolean).join(" · ");
   const ownPossible = own.reduce((a, l) => a + l.workingDays, 0);
   return (
-    <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
+    <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr] [&>*]:min-w-0 [&>div]:overflow-x-auto">
       <Panel title={`Lorries · revenue and capacity${scope ? ` · ${scope}` : ""}`} hint="KL, Southern and Northern only · Delivery trip = a day's delivery or service run; under 3 orders (delivery orders and service jobs) it is half a trip · Fair trip = a set-up or dismantle · Stock trip = a supplier pickup or stock transfer, half a trip · Capacity = total trips ÷ days it could work (workshop days off, Sundays only if it went out), and can pass 100% · Per delivery trip = revenue ÷ delivery trips">
         {own.length > 0 && (
           <p className="mb-2 text-[12.5px] text-ink-secondary">

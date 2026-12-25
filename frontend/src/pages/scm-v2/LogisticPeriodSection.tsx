@@ -79,7 +79,7 @@ export function LogisticPeriodSection({ rows, period, progress, totals, overdue,
           value={amt ? fmtSen(overdue.sen) : `${overdue.count} orders`} note={overdue.count ? `${amt ? `${overdue.count} orders` : fmtSen(overdue.sen)} · stock ready, no delivery date agreed · see the list` : "every ready order has a date"} />
       </div>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[1.3fr_1fr]">
+      <div className="mt-4 grid gap-4 xl:grid-cols-[1.3fr_1fr] [&>*]:min-w-0 [&>div]:overflow-x-auto">
         <div>
           <div className="mb-1.5 text-[12px] font-semibold text-ink">Average per order, by category</div>
           {totals && totals.byCategory.length > 0 ? (

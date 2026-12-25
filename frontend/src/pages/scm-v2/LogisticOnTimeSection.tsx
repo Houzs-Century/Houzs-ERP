@@ -70,7 +70,7 @@ export function LogisticOnTimeSection({ data, loading, error }: { data: OnTimeDa
         <Tile label="Failed stops" tone="warn" trend={null} onClick={() => open("Orders with a failed stop", (o) => (o.failedAttempts ?? 0) > 0)} value={loading ? "…" : String(data?.failedStops ?? 0)} note="recorded not delivered · not in the rate" />
       </div>
       {data && (
-        <div className="mt-4 grid gap-4 xl:grid-cols-3">
+        <div className="mt-4 grid gap-4 xl:grid-cols-3 [&>*]:min-w-0 [&>div]:overflow-x-auto">
           <GroupTable title="By lorry" rows={data.byLorry} onPick={(g) => open(`Lorry · ${g.key}`, groupKeep("lorry", g))} />
           <GroupTable title="By driver" rows={data.byDriver} onPick={(g) => open(`Driver · ${g.key}`, groupKeep("driver", g))} />
           <GroupTable title="By region" rows={data.byRegion} onPick={(g) => open(`Region · ${g.key}`, groupKeep("region", g))} />
