@@ -145,7 +145,6 @@ const logPin = (c: Context<{ Bindings: Env; Variables: Vars }>, action: string, 
 const passwordWanted = (c: Context<{ Bindings: Env; Variables: Vars }>) =>
   c.json({ error: "step_up_required", needs_code: false, message: "Enter your current PIN or your account password to change the PIN." }, 428);
 
-/** The field names and answers are the ones the till app reads (its lib/pos-pin-change.ts). */
 async function ownPinProofRefusal(
   c: Context<{ Bindings: Env; Variables: Vars }>,
   staffId: string,
