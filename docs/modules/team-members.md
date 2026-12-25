@@ -14,8 +14,9 @@ Sales-Director carve-out for their own department.
   still waiting moves the invitation to the new address and sends it again.
   Both answer `invitation: {email, email_sent}`.
 - Inviting someone already on the list (`POST /invite`) keeps their department,
-  Title and reports-to when the form leaves them out; only `null` clears one. A
-  kept Title that belongs to another department is dropped.
+  Title, reports-to, phone and companies when the form leaves them out or empty;
+  clearing one is done on their profile. A kept Title that belongs to another
+  department is dropped.
 - Invite, both Resend routes and reset-password also answer `email_problem`:
   null when the email went, else why not, in words (`emailProblem`,
   `services/email.ts`). Desktop and phone show it beside the link to copy.
