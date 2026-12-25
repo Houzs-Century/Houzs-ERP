@@ -11,7 +11,7 @@ export function MobileMenuSheet({ groups, onOpen, onClose }: {
   const shown = findInMenu(groups, typed);
   return (
     <div className="sheet-bd" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="sheet">
+      <div className="sheet" style={{ height: "88%" }}>
         <div className="grab" />
         <div className="sheet-head">
           <div>

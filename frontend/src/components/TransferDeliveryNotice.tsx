@@ -91,7 +91,7 @@ export function TransferDeliveryNotice({ shell }: { shell: "desktop" | "mobile" 
           </ul>
           {shell === "mobile" && (
             <div className="mt-2 text-[11px] text-ink-muted">
-              Arrange the lorry on a computer: Delivery Planning, New job, Transfer item.
+              Arrange the lorry in Delivery Planning: New job, Transfer item.
             </div>
           )}
         </div>

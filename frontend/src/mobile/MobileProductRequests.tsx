@@ -21,6 +21,7 @@
  * allowed() resolves, so phone and desktop are gated by one declaration.
  * ------------------------------------------------------------------------- */
 
+import { FullPageButton } from "./FullPageButton";
 import { useMemo, useRef, useState } from "react";
 import { activeOptions, maintPickerValues } from "@2990s/shared";
 import {
@@ -214,7 +215,7 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
     try {
       const res = await build.mutateAsync({ id: r.id, lineId: l.id, modelCode: code.trim() });
       const left = linesNeedingModel(res.request).length;
-      void notify({ title: `${res.sku.code} created`, body: `Model ${res.model.modelCode}. ${left === 0 ? "Every line has its SKU — raise the PC Order or Purchase Order on the computer." : `${left} line${left === 1 ? "" : "s"} still need${left === 1 ? "s" : ""} a Model.`}` });
+      void notify({ title: `${res.sku.code} created`, body: `Model ${res.model.modelCode}. ${left === 0 ? "Every line has its SKU — raise the PC Order or Purchase Order." : `${left} line${left === 1 ? "" : "s"} still need${left === 1 ? "s" : ""} a Model.`}` });
     } catch { }
   };
   const onLink = async (l: ProductRequestLine) => {
@@ -223,7 +224,7 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
     try {
       const res = await link.mutateAsync({ id: r.id, lineId: l.id, itemCode: code.trim().toUpperCase() });
       const left = linesNeedingModel(res.request).length;
-      void notify({ title: `Line ${l.line_no} is ${res.sku.code}`, body: left === 0 ? "Every line has its SKU — raise the PC Order or Purchase Order on the computer." : `${left} line${left === 1 ? "" : "s"} still need${left === 1 ? "s" : ""} a SKU.` });
+      void notify({ title: `Line ${l.line_no} is ${res.sku.code}`, body: left === 0 ? "Every line has its SKU — raise the PC Order or Purchase Order." : `${left} line${left === 1 ? "" : "s"} still need${left === 1 ? "s" : ""} a SKU.` });
     } catch { }
   };
   const onDecide = async (a: ProductRequestAmendment, action: "approve" | "reject" | "withdraw") => {
@@ -265,10 +266,10 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
           <div style={{ fontSize: 12.5, color: "var(--red)" }}>Rejected by {r.decided_by ?? "the Purchaser"}: {r.decision_note}</div>
         )}
         {approver && needsModel(r) && (
-          <div style={{ fontSize: 12, color: "var(--mut)" }}>{pending} line{pending === 1 ? "" : "s"} ask{pending === 1 ? "s" : ""} for a Model not in the catalogue yet — build the Model and SKU on each line below, then raise the PC Order or Purchase Order on the computer.</div>
+          <div style={{ fontSize: 12, color: "var(--mut)" }}>{pending} line{pending === 1 ? "" : "s"} ask{pending === 1 ? "s" : ""} for a Model not in the catalogue yet — build the Model and SKU on each line below, then raise the PC Order or Purchase Order. <FullPageButton to="/scm/product-requests" /></div>
         )}
         {approver && mayRaisePco(r) && (
-          <div style={{ fontSize: 12, color: "var(--mut)" }}>Approved. Raise the PC Order or Purchase Order from this request on the computer.</div>
+          <div style={{ fontSize: 12, color: "var(--mut)" }}>Approved. Raise the PC Order or Purchase Order from this request. <FullPageButton to="/scm/product-requests" /></div>
         )}
         {row("Type", REQUEST_TYPE_LABEL[r.request_type])}
         {row("Application", APPLICATION_LABEL[r.application])}
