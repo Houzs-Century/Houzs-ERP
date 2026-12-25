@@ -43,7 +43,6 @@ const PAGES: Partial<Record<string, { body: Record<string, unknown>; page: (v: n
 const amendmentPage = (v: number) => ({ amendment: { id: "101", amendment_no: "ZZTEST-A1", so_doc_no: "ZZTEST-1", status: "REQUESTED", reason: `ZZTEST ${v}` }, lines: [] });
 for (const doc of ["so", "po"]) PAGES[`PATCH /api/scm/${doc}-amendments/:id/reject`] = { body: { reason: "ZZTEST" }, page: amendmentPage };
 
-/** A list page holding the one row the action is about. */
 const listPage = (l: NonNullable<CatalogRoute["inList"]>, stamp: string) => ({ [l.key]: [{ ...Object.fromEntries([...l.show, ...(l.text ?? [])].map((k) => [k, `ZZTEST ${stamp}`])), [l.id ?? "id"]: 101 }] });
 
 const removalPage = (r: CatalogRoute, stamp: string): unknown => {

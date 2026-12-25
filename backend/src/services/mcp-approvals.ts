@@ -333,7 +333,6 @@ export function bulkPairs(payload: Obj): ApprovalPair[] {
 
 const rowStaysLines = (rows: unknown[], part: "Row" | "Step"): string[] => rows.flatMap((r, i) => staysLines(obj(r)).map((l) => `${part} ${i + 1}: ${l}`));
 
-/** The fields in the order the chat card named them: the stored change loses the order it was written in, and "Reason" came before what was asked for. */
 function inCardOrder(pairs: ApprovalPair[], summary: string): ApprovalPair[] {
   const at = (p: ApprovalPair): number => {
     const i = summary.indexOf(`\n- ${p.field}: `);

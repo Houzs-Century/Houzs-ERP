@@ -240,7 +240,6 @@ const ROUTE_WORDS: Record<string, string> = {
 
 const WRONG_FIELDS = /^This route does not read ([^."]+)\. Fields it takes: /;
 
-/** A name the AI spelled its own way reads the same as the right one, so listing both to a person says nothing. */
 function wrongFieldWords(text: string): string | null {
   const names = WRONG_FIELDS.exec(text)?.[1]?.split(", ").map((k) => fieldWords(k).toLowerCase());
   if (!names) return null;
