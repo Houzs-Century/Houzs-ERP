@@ -5,7 +5,7 @@ import { hr_attendance, hr_employees } from "../../db/schema";
 import { asDate } from "./hr-attendance-view";
 import { normalizeSegments } from "./hr-attendance-segments";
 
-export const HRIS_ATTENDANCE_URL = "https://api.hris.houzscentury.com/integrations/erp/attendance";
+export const HRIS_ATTENDANCE_URL = "https://api.hrms.houzscentury.com/integrations/erp/attendance";
 export const HRIS_MIN_KEY_LENGTH = 32;
 export const HRIS_BATCH = 100;
 export const HRIS_WINDOW_DAYS = 2;

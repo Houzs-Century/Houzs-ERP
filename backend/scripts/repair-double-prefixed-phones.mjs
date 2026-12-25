@@ -25,15 +25,17 @@
    number. The Venture Portal trigger does not watch phone or updated_at, and
    nothing here enqueues an AutoCount push.
 
-   MODE=plan (default) lists every value before -> after and writes nothing.
+   MODE=plan (default) lists every value before -> after, with the digits hidden
+   because the log is public, and writes nothing.
    MODE=apply needs CONFIRM="I HAVE REVIEWED THE DRY-RUN", updates one row at a
    time (guarded on the row id + the exact old value), prints
-   table.column<TAB>id<TAB>old<TAB>new for every change (the REVERSAL source),
+   table.column<TAB>id<TAB>front digits for every change (the REVERSAL source),
    then re-reads on a fresh connection and asserts no target still carries the
    doubled prefix.
 
-   REVERSAL: restore each printed row with its old value:
-     UPDATE scm.<table> SET <column> = '<old>' WHERE <pk> = '<id>';
+   REVERSAL: put the printed front digits back in place of +60 on each row (the
+   old spacing is not kept):
+     UPDATE scm.<table> SET <column> = '+<front>' || substr(<column>, 4) WHERE <pk> = '<id>';
 
    Env: DATABASE_URL (required); COMPANY (optional, default = all); LIST_LIMIT
    (rows to print per column in plan, default 200).
@@ -42,6 +44,7 @@
    second run finds nothing. */
 import postgres from 'postgres';
 import { collapseDoubledMalaysianPrefix } from './lib/phone-normalise.mjs';
+import { frontDigits, maskPhone } from './lib/phone-mask.mjs';
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error('need DATABASE_URL'); process.exit(2); }
@@ -133,7 +136,7 @@ async function main() {
       else unfixable++;
     }
     note(`scm.${t.table}.${t.column}: ${changes.length} to repair, ${unfixable} doubled-looking but not a plausible MY number (left alone).`);
-    changes.slice(0, LIST_LIMIT).forEach((c) => note(`  ${c.id}  ${c.old}  ->  ${c.next}`));
+    changes.slice(0, LIST_LIMIT).forEach((c) => note(`  ${c.id}  ${maskPhone(c.old)}  ->  ${maskPhone(c.next)}`));
     if (changes.length > LIST_LIMIT) note(`  ... ${changes.length - LIST_LIMIT} more.`);
     plan.push({ t, info, changes });
     total += changes.length;
@@ -166,11 +169,11 @@ async function main() {
     }
   }
   note(`APPLIED ${done.length} phone repairs; ${collisions.length} skipped as duplicates (a row with that name+number already exists).`);
-  note('REVERSAL source (table.column<TAB>pk=id<TAB>old<TAB>new):');
-  done.forEach((c) => note(`  ${c.where}\t${c.pk}=${c.id}\t${c.old}\t${c.next}`));
+  note('REVERSAL source (table.column<TAB>pk=id<TAB>digits that stood in place of +60):');
+  done.forEach((c) => note(`  ${c.where}\t${c.pk}=${c.id}\t${frontDigits(c.old, c.next)}`));
   if (collisions.length > 0) {
-    note('DUPLICATES to dedup (table.column / id / bad-phone -> would-be):');
-    collisions.forEach((c) => note(`  DUP ${c.where}\t${c.id}\t${c.old} -> ${c.next}`));
+    note('DUPLICATES to dedup (table.column / id / bad-phone -> would-be, hidden):');
+    collisions.forEach((c) => note(`  DUP ${c.where}\t${c.id}\t${maskPhone(c.old)} -> ${maskPhone(c.next)}`));
   }
 
   await sql.end();
