@@ -7,6 +7,7 @@ import { useToast } from "../../hooks/useToast";
 import { formatDate } from "../../lib/utils";
 import { todayMY } from "../../../../shared/src/vendor/shared/format";
 import { Field, dangerBtn, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
+import { DateField } from "../../vendor/scm/components/DateField";
 import { addOvertime, changeOvertime, unconfirmOvertime, useEmployees } from "./hrApi";
 
 export type OtEditTarget = { id: number; employeeName: string; empNo: string; workDate: string; startMin: number; endMin: number; status: "PENDING" | "CONFIRMED" | "REJECTED" };
@@ -96,7 +97,7 @@ export function OtEditModal({ target, onClose, onSaved }: { target: OtEditTarget
             </Field>
             {people.error && <p className="text-err">{people.error}</p>}
             <Field label="OT date" hint="For work past midnight, use the day the overtime started.">
-              <input type="date" max={todayMY()} className={inputCls} value={workDate} onChange={(e) => setWorkDate(e.target.value)} />
+              <DateField fullWidth value={workDate} max={todayMY()} onChange={setWorkDate} aria-label="OT date" />
             </Field>
           </>
         )}

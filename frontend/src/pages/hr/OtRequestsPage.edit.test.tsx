@@ -53,7 +53,8 @@ describe("changing overtime on OT Requests", () => {
     click("Add overtime");
     expect(screen.queryByText(/ZZTEST Driver/)).toBeNull();
     type(/^Employee/, "5");
-    type(/^OT date/, "2026-11-26");
+    type(/^OT date$/, "26/11/2026");
+    fireEvent.blur(screen.getByLabelText(/^OT date$/));
     type(/^Start/, "19:30");
     type(/^End/, "04:00");
     type(/^Reason/, "SPCC setup");
