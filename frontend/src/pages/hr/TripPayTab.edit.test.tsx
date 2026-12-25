@@ -170,6 +170,23 @@ describe("Trip Pay against Delivery Planning (owner 2026-12-25)", () => {
     await waitFor(() => expect(h.post).toHaveBeenCalledWith("/api/hr/trip-pay/rows/check", { month: "2026-12", checked: true, rows: [{ id: 3, rev: "r1" }, { id: 5, rev: "r1" }] }));
   });
 
+  it("a trip with nobody from HR is left out until Not in HR is opened", () => {
+    const outside: TripRowOut = { ...ROW, id: 8, docNo: "ZZ-OUTSIDE", driver1: { name: "ZZ OUTSIDER", employeeId: null }, helper1: { name: "", employeeId: null }, matched: { driver1: null } };
+    const mixed: TripRowOut = { ...ROW, id: 9, docNo: "ZZ-MIXED", driver1: { name: "ZZ STRANGER", employeeId: null }, matched: { driver1: null, helper1: 7 } };
+    const noCrew: TripRowOut = { ...ROW, id: 10, docNo: "ZZ-NOCREW", driver1: { name: "", employeeId: null }, helper1: { name: "", employeeId: null }, matched: {} };
+    h.data = month({ rows: [ROW, outside, mixed, noCrew] });
+    open("&view=trips");
+    expect(screen.queryByText("ZZ-OUTSIDE")).toBeNull();
+    for (const shown of ["ZZ-DISMANTLE", "ZZ-MIXED", "ZZ-NOCREW"]) expect(screen.getAllByText(shown).length, shown).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: /^Not checked/ }).textContent).toContain("3");
+    fireEvent.click(screen.getByRole("button", { name: /^Unknown name/ }));
+    expect(screen.getByText("ZZ STRANGER (1)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Not in HR/ }));
+    expect(screen.getAllByText("ZZ-OUTSIDE").length).toBeGreaterThan(0);
+    expect(screen.queryByText("ZZ-MIXED")).toBeNull();
+    expect(screen.getByText("ZZ OUTSIDER (1)")).toBeTruthy();
+  });
+
   it("trips sit under a heading per lorry and day", () => {
     h.data = month({ rows: [ROW, { ...DIFFERS, tripDate: "2026-11-24", checkedAt: "2026-12-25T01:00:00Z" }] });
     open("&view=trips");

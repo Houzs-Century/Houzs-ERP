@@ -87,7 +87,9 @@ copy in `frontend/src/vendor/shared/hr-trip-pay.ts`), `backend/src/routes/lib/hr
   records the check only: payroll does not wait for it.
 - Both calls carry the row's `rev`; a row that moved since the page loaded is refused.
 - The page: Summary and Trips tabs (`?view=trips`); trips grouped by date and lorry; the
-  pills (`?filter=`, `TRIP_FILTERS`) list the rows that need HR.
+  pills (`?filter=`, `TRIP_FILTERS`) list the rows that need HR. A row whose
+  crew is known but none of it is in Employee Master (`notInHr`) is left out of every list
+  and count except its own pill, Not in HR (owner 2026-12-25); it pays nobody either way.
 
 ## Nightly read
 

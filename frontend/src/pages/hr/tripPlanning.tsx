@@ -50,9 +50,21 @@ export function changeText(c: TripChange): string {
 export const unseenChange = (r: TripRowOut) => (r.checkedAt == null ? r.changes.find((c) => c.kind === "APPLIED" || c.kind === "BACK") : undefined);
 
 const noState = (r: TripRowOut) => !r.state.trim() && r.jobType !== "NONE";
-const unknownName = (r: TripRowOut) => [r.matched.driver1, r.matched.driver2, r.matched.helper1, r.matched.helper2].some((m) => m === null);
+const SEATS = ["driver1", "driver2", "helper1", "helper2"] as const;
+const redNames = (r: TripRowOut) => SEATS.filter((s) => r.matched[s] === null).map((s) => r[s].name || "(no name)");
 
-export type TripFilter = "all" | "differs" | "updated" | "gone" | "names" | "state" | "unchecked";
+/** A trip run only by people who are not in Employee Master pays nobody, so the page
+ *  keeps it out of its lists (owner 2026-12-25). A trip with no crew yet is not one. */
+export const notInHr = (r: TripRowOut) => redNames(r).length > 0 && SEATS.every((s) => r.matched[s] == null);
+
+/** "OWEN (2), RAHIM (1)": the names in red on these rows, with how many rows each is on. */
+export function redNamesText(rows: readonly TripRowOut[]): string {
+  const n = new Map<string, number>();
+  for (const name of rows.flatMap(redNames)) n.set(name, (n.get(name) ?? 0) + 1);
+  return [...n].sort(([a], [b]) => a.localeCompare(b)).map(([name, k]) => `${name} (${k})`).join(", ");
+}
+
+export type TripFilter = "all" | "outside" | "differs" | "updated" | "gone" | "names" | "state" | "unchecked";
 export const TRIP_FILTERS: readonly { value: Exclude<TripFilter, "all">; label: string; hint: string; test: (r: TripRowOut) => boolean }[] = [
   {
     value: "differs",
@@ -76,7 +88,7 @@ export const TRIP_FILTERS: readonly { value: Exclude<TripFilter, "all">; label: 
     value: "names",
     label: "Unknown name",
     hint: "Nobody in Employee Master goes by the names in red, so they earn nothing yet. Type each under Trip sheet names on the person in Employee Master.",
-    test: unknownName,
+    test: (r) => redNames(r).length > 0,
   },
   {
     value: "state",
@@ -85,6 +97,12 @@ export const TRIP_FILTERS: readonly { value: Exclude<TripFilter, "all">; label: 
     test: noState,
   },
   { value: "unchecked", label: "Not checked", hint: "Rows HR has not ticked yet. A tick clears itself when Delivery Planning changes the stop.", test: (r) => r.checkedAt == null },
+  {
+    value: "outside",
+    label: "Not in HR",
+    hint: "Nobody on these trips is in Employee Master, so they pay nobody and are left out of the other lists. If one is our own staff, add the name under Trip sheet names on the person in Employee Master.",
+    test: notInHr,
+  },
 ];
 
 export function planningText(r: TripRowOut): string {
