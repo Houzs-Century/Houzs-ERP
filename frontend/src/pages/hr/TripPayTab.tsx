@@ -10,7 +10,7 @@ import { formatDate } from "../../lib/utils";
 import { senToRm } from "../../lib/money";
 import { fmtSen, todayMY } from "../../../../shared/src/vendor/shared/format";
 import { DateField } from "../../vendor/scm/components/DateField";
-import { TRIP_EVENT_LABEL, TRIP_EVENT_TYPES, TRIP_JOB_LABEL, TRIP_JOB_TYPES, isFairJob, tripMonthOf, type TripEventType, type TripJobType } from "../../vendor/shared/hr-trip-pay";
+import { TRIP_EVENT_LABEL, TRIP_EVENT_TYPES, TRIP_JOB_LABEL, TRIP_JOB_TYPES, isFairJob, tripMonthOf, type TripAmounts, type TripEventType, type TripJobType } from "../../vendor/shared/hr-trip-pay";
 import { Field, Pill, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
 import { HrPageHeader } from "./HrPageHeader";
 import { HR, rmFromSen, senFromRm, useTripPay, type TripPersonPay, type TripRowOut } from "./hrApi";
@@ -51,6 +51,9 @@ function NameCell({ p, matched }: { p: { name: string }; matched: number | null 
   return <span>{p.name}</span>;
 }
 
+const handSetCell = (p: TripPersonPay, k: keyof TripAmounts, text: string | null) =>
+  p.handSet?.set[k] != null ? <span title={`Set by HR. Worked out: ${fmtSen(p.handSet.computed[k])}`}>{text ?? fmtSen(0)} (HR)</span> : text;
+
 /** Columns for the two Trip Pay tables, lifted to module scope so the Excel
  *  export can be unit-tested: money columns must write ringgit, not sen. */
 export const peopleCols: Column<TripPersonPay>[] = [
@@ -78,12 +81,38 @@ export const peopleCols: Column<TripPersonPay>[] = [
           </span>
         ) : null,
     },
-    { key: "commission", label: "Commission", align: "right", getValue: (p) => p.commission.amountSen, exportValue: (p) => (p.drove ? moneyRm(p.commission.amountSen) : null), exportFormat: "money", render: (p) => (p.drove ? fmtSen(p.commission.amountSen) : null), total: (r) => fmtSen(r.reduce((s, p) => s + p.commission.amountSen, 0)) },
-    { key: "allowance", label: "Job Allowances", align: "right", getValue: (p) => p.jobAllowanceSen, exportValue: (p) => moneyRm(p.jobAllowanceSen), exportFormat: "money", render: (p) => money(p.jobAllowanceSen), total: (r) => fmtSen(r.reduce((s, p) => s + p.jobAllowanceSen, 0)) },
-    { key: "outstation", label: "Outstation", align: "right", getValue: (p) => p.outstationSen, exportValue: (p) => moneyRm(p.outstationSen), exportFormat: "money", render: (p) => money(p.outstationSen), total: (r) => fmtSen(r.reduce((s, p) => s + p.outstationSen, 0)) },
-    { key: "overnight", label: "Overnight", align: "right", getValue: (p) => p.overnightSen, exportValue: (p) => moneyRm(p.overnightSen), exportFormat: "money", render: (p) => money(p.overnightSen), total: (r) => fmtSen(r.reduce((s, p) => s + p.overnightSen, 0)) },
+    { key: "commission", label: "Commission", align: "right", getValue: (p) => p.commission.amountSen, exportValue: (p) => (p.drove || p.commission.setByHr ? moneyRm(p.commission.amountSen) : null), exportFormat: "money", render: (p) => handSetCell(p, "commissionSen", p.drove ? fmtSen(p.commission.amountSen) : p.commission.setByHr ? money(p.commission.amountSen) : null), total: (r) => fmtSen(r.reduce((s, p) => s + p.commission.amountSen, 0)) },
+    { key: "allowance", label: "Job Allowances", align: "right", getValue: (p) => p.jobAllowanceSen, exportValue: (p) => moneyRm(p.jobAllowanceSen), exportFormat: "money", render: (p) => handSetCell(p, "jobAllowanceSen", money(p.jobAllowanceSen)), total: (r) => fmtSen(r.reduce((s, p) => s + p.jobAllowanceSen, 0)) },
+    { key: "outstation", label: "Outstation", align: "right", getValue: (p) => p.outstationSen, exportValue: (p) => moneyRm(p.outstationSen), exportFormat: "money", render: (p) => handSetCell(p, "outstationSen", money(p.outstationSen)), total: (r) => fmtSen(r.reduce((s, p) => s + p.outstationSen, 0)) },
+    { key: "overnight", label: "Overnight", align: "right", getValue: (p) => p.overnightSen, exportValue: (p) => moneyRm(p.overnightSen), exportFormat: "money", render: (p) => handSetCell(p, "overnightSen", money(p.overnightSen)), total: (r) => fmtSen(r.reduce((s, p) => s + p.overnightSen, 0)) },
     { key: "total", label: "Total", align: "right", getValue: (p) => p.totalSen, exportValue: (p) => moneyRm(p.totalSen), exportFormat: "money", render: (p) => <span className="font-semibold">{fmtSen(p.totalSen)}</span>, total: (r) => fmtSen(r.reduce((s, p) => s + p.totalSen, 0)) },
 ];
+
+export function buildPeopleCols({ canEdit, edit }: { canEdit: boolean; edit: (p: TripPersonPay) => void }): Column<TripPersonPay>[] {
+  if (!canEdit) return peopleCols;
+  return [
+    ...peopleCols,
+    {
+      key: "actions",
+      label: "",
+      disableSort: true,
+      getValue: () => "",
+      render: (p) => (
+        <button
+          type="button"
+          className="text-ink-muted hover:text-accent"
+          aria-label={`Edit ${p.name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            edit(p);
+          }}
+        >
+          <Pencil size={12} />
+        </button>
+      ),
+    },
+  ];
+}
 
 export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove }: {
   canEdit: boolean;
@@ -258,6 +287,7 @@ export function TripPayTab() {
 
   const rowCols = buildRowCols({ canEdit, busy, setJobType, setEditing, remove });
 
+  const personCols = buildPeopleCols({ canEdit, edit: setPerson });
   const people = useMemo(() => d?.people ?? [], [d]);
   return (
     <>
@@ -348,7 +378,7 @@ export function TripPayTab() {
 
       <DataTable<TripPersonPay>
         tableId="hr-trip-pay-people"
-        columns={peopleCols}
+        columns={personCols}
         rows={d ? people : null}
         loading={q.loading}
         error={q.error}
@@ -374,7 +404,7 @@ export function TripPayTab() {
         />
       )}
 
-      {editing && d && <RowDrawer row={editing === "new" ? null : editing} month={month} first={d.first} last={d.last} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); q.reload(); }} />}
+      {editing && d && <RowDrawer row={editing === "new" ? null : editing} oldRules={d.rates.legacy != null} month={month} first={d.first} last={d.last} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); q.reload(); }} />}
       {person && d && <PersonDrawer p={person} month={month} canEdit={canEdit} onClose={() => setPerson(null)} onSaved={() => { setPerson(null); q.reload(); }} />}
       {rates && <TripRatesDrawer onClose={() => setRates(false)} onSaved={() => q.reload()} />}
       </div>
@@ -382,7 +412,7 @@ export function TripPayTab() {
   );
 }
 
-function RowDrawer({ row, month, first, last, onClose, onSaved }: { row: TripRowOut | null; month: string; first: string; last: string; onClose: () => void; onSaved: () => void }) {
+function RowDrawer({ row, oldRules, month, first, last, onClose, onSaved }: { row: TripRowOut | null; oldRules: boolean; month: string; first: string; last: string; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [f, setF] = useState({
     tripDate: row?.tripDate ?? (todayMY() <= last && todayMY() >= first ? todayMY() : last),
@@ -393,6 +423,7 @@ function RowDrawer({ row, month, first, last, onClose, onSaved }: { row: TripRow
     eventType: (row?.eventType ?? "") as TripEventType | "",
     localTotal: row ? rmFromSen(row.localTotalSen) : "",
     allowanceOverride: row?.allowanceOverrideSen != null ? rmFromSen(row.allowanceOverrideSen) : "",
+    overnightOverride: row?.overnightOverrideSen != null ? rmFromSen(row.overnightOverrideSen) : "",
     state: row?.state ?? "",
     postcode: row?.postcode ?? "",
     lorryPlate: row?.lorryPlate ?? "",
@@ -414,9 +445,14 @@ function RowDrawer({ row, month, first, last, onClose, onSaved }: { row: TripRow
       toast.error("Allowance must be RM 0.00 or more, or left blank.");
       return;
     }
+    const overnightOverrideSen = f.overnightOverride.trim() === "" ? null : senFromRm(f.overnightOverride);
+    if (overnightOverrideSen != null && !(overnightOverrideSen >= 0)) {
+      toast.error("Overnight must be RM 0.00 or more, or left blank.");
+      return;
+    }
     setBusy(true);
     try {
-      const body = { ...f, eventType: isFairJob(f.jobType) && f.eventType ? f.eventType : null, localTotalSen, allowanceOverrideSen };
+      const body = { ...f, eventType: isFairJob(f.jobType) && f.eventType ? f.eventType : null, localTotalSen, allowanceOverrideSen, overnightOverrideSen };
       if (row) await api.patch(`${HR}/trip-pay/rows/${row.id}`, body);
       else await api.post(`${HR}/trip-pay/rows`, body);
       toast.success(row ? "Row updated" : "Row added");
@@ -487,6 +523,11 @@ function RowDrawer({ row, month, first, last, onClose, onSaved }: { row: TripRow
             <input className={inputCls} value={f.allowanceOverride} onChange={(e) => set("allowanceOverride", e.target.value)} inputMode="decimal" placeholder="Rate card" />
           </Field>
         )}
+        {!oldRules && (
+          <Field label="Overnight per person (RM)" hint="Blank = from the punches. Fill to pay each person on this row that amount for the night; 0 pays none.">
+            <input className={inputCls} value={f.overnightOverride} onChange={(e) => set("overnightOverride", e.target.value)} inputMode="decimal" placeholder="From punches" />
+          </Field>
+        )}
         <Field label="State" hint="Decides the outstation allowance.">
           <input className={inputCls} value={f.state} onChange={(e) => set("state", e.target.value)} placeholder="Johor" />
         </Field>
@@ -510,6 +551,80 @@ function RowDrawer({ row, month, first, last, onClose, onSaved }: { row: TripRow
         </Field>
       </div>
     </ResizableDrawer>
+  );
+}
+
+const AMOUNT_FIELDS: readonly { key: keyof TripAmounts; label: string }[] = [
+  { key: "commissionSen", label: "Commission (RM)" },
+  { key: "jobAllowanceSen", label: "Job allowances (RM)" },
+  { key: "outstationSen", label: "Outstation (RM)" },
+  { key: "overnightSen", label: "Overnight (RM)" },
+];
+
+function AmountsForm({ p, month, onSaved }: { p: TripPersonPay; month: string; onSaved: () => void }) {
+  const toast = useToast();
+  const computed = p.handSet?.computed ?? { commissionSen: p.commission.amountSen, jobAllowanceSen: p.jobAllowanceSen, outstationSen: p.outstationSen, overnightSen: p.overnightSen };
+  const initial = (k: keyof TripAmounts) => {
+    const v = p.handSet?.set[k];
+    return v == null ? "" : rmFromSen(v);
+  };
+  const [f, setF] = useState<Record<keyof TripAmounts, string>>({
+    commissionSen: initial("commissionSen"),
+    jobAllowanceSen: initial("jobAllowanceSen"),
+    outstationSen: initial("outstationSen"),
+    overnightSen: initial("overnightSen"),
+  });
+  const [note, setNote] = useState(p.handSet?.note ?? "");
+  const [busy, setBusy] = useState(false);
+  const save = async (clear: boolean) => {
+    const set: TripAmounts = { commissionSen: null, jobAllowanceSen: null, outstationSen: null, overnightSen: null };
+    if (!clear) {
+      for (const { key, label } of AMOUNT_FIELDS) {
+        if (f[key].trim() === "") continue;
+        const sen = senFromRm(f[key]);
+        if (!(sen >= 0)) {
+          toast.error(`${label.replace(" (RM)", "")} must be RM 0.00 or more, or left blank.`);
+          return;
+        }
+        set[key] = sen;
+      }
+    }
+    setBusy(true);
+    try {
+      await api.put(`${HR}/trip-pay/amounts`, { employeeId: p.employeeId, month, ...set, note });
+      toast.success(Object.values(set).every((v) => v == null) ? "Amounts are worked out again" : "Amounts saved");
+      onSaved();
+    } catch (e) {
+      toast.error(errText(e, "Could not save the amounts."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="space-y-2">
+      <h3 className="text-[10.5px] font-bold uppercase tracking-brand text-ink-muted">Edit amounts</h3>
+      <div className="text-[11.5px] text-ink-secondary">Blank = as worked out. An amount typed here is what the payslip pays for the month, and stays until it is cleared.</div>
+      <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+        {AMOUNT_FIELDS.map(({ key, label }) => (
+          <Field key={key} label={label} hint={`Worked out: ${fmtSen(computed[key])}`}>
+            <input className={inputCls} value={f[key]} onChange={(e) => setF((x) => ({ ...x, [key]: e.target.value }))} inputMode="decimal" placeholder={rmFromSen(computed[key])} />
+          </Field>
+        ))}
+      </div>
+      <Field label="Note">
+        <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+      <div className="flex justify-end gap-2">
+        {p.handSet && (
+          <button type="button" className={ghostBtn} disabled={busy} onClick={() => void save(true)}>
+            Clear all
+          </button>
+        )}
+        <button type="button" className={primaryBtn} disabled={busy} onClick={() => void save(false)}>
+          Save amounts
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -557,12 +672,13 @@ function PersonDrawer({ p, month, canEdit, onClose, onSaved }: { p: TripPersonPa
       defaultWidth={460}
     >
       <div className="space-y-3 p-3">
-        {p.drove && (
+        {canEdit && <AmountsForm p={p} month={month} onSaved={onSaved} />}
+        {(p.drove || p.commission.setByHr) && (
           <section>
             <h3 className="mb-1 text-[10.5px] font-bold uppercase tracking-brand text-ink-muted">Commission</h3>
-            {p.commission.lines.map((l) => line(`${l.crew}-person crew: ${fmtSen(l.baseSen)} x ${pct(l.rateBps)}`, fmtSen(l.amountSen)))}
-            {p.commission.cutBps > 0 && line(`Rate cut for ${p.commission.missedDays} missed day(s)`, `-${pct(p.commission.cutBps)}`)}
-            {line("Commission", fmtSen(p.commission.amountSen))}
+            {!p.commission.setByHr && p.commission.lines.map((l) => line(`${l.crew}-person crew: ${fmtSen(l.baseSen)} x ${pct(l.rateBps)}`, fmtSen(l.amountSen)))}
+            {!p.commission.setByHr && p.commission.cutBps > 0 && line(`Rate cut for ${p.commission.missedDays} missed day(s)`, `-${pct(p.commission.cutBps)}`)}
+            {line(p.commission.setByHr ? "Commission (set by HR)" : "Commission", fmtSen(p.commission.amountSen))}
           </section>
         )}
         <section>

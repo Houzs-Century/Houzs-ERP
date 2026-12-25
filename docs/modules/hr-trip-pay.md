@@ -111,10 +111,17 @@ copy in `frontend/src/vendor/shared/hr-trip-pay.ts`), `backend/src/routes/lib/hr
   only when the shift lasted over N hours (0 = always); only after a day with a ticked
   job type (none ticked = every night, trip or not). Driver price when they drove that
   day, else helper price.
+- Overnight set on a row (`overnight_override_sen`): every person on the row gets that
+  amount for that date instead of the punches' (0 = none), once per night, the highest
+  when several rows carry one. Not under old rules.
+- Month amounts set by HR (`hr_trip_month_amounts`, pencil on the summary): commission, job
+  allowances, outstation, overnight of one person; blank = as worked out. A set amount wins
+  over rows, rates and row settings until cleared, and is what the payslip pays
+  (`applyTripAmounts`). A generated draft payroll needs Regenerate to pick it up.
 - Per-row columns on the page (Allowance / Outstation / Overnight) are the crew's
   amounts attributed to the row; old-rules months show none.
 
 ## Permissions
 
-- Read: `hr.employees.read` (mounted under `/api/hr`). Change rows, missed days, rates,
+- Read: `hr.employees.read` (mounted under `/api/hr`). Change rows, missed days, amounts, rates,
   read Planning: `hr.employees.manage`.

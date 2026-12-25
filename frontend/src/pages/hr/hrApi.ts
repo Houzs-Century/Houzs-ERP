@@ -5,7 +5,7 @@ import { useQuery, type QueryState } from "../../hooks/useQuery";
 import type { EmployeeInput } from "../../vendor/shared/hr-employee";
 import type { PayRuleVersion, PayRulesConfig } from "../../vendor/shared/hr-pay-rules";
 import type { AttendanceStatus } from "../../vendor/shared/hr-attendance";
-import type { TripCommission, TripEventType, TripJobType, TripKind, TripPay, TripPayLine, TripRates, TripRowPay } from "../../vendor/shared/hr-trip-pay";
+import type { TripAmounts, TripCommission, TripEventType, TripJobType, TripKind, TripPay, TripPayLine, TripRates, TripRowPay } from "../../vendor/shared/hr-trip-pay";
 import type { KpiRating, KpiRole } from "../../vendor/shared/hr-kpi";
 
 export const HR = "/api/hr";
@@ -401,6 +401,7 @@ export type TripRowOut = {
   eventType: TripEventType | null;
   localTotalSen: number;
   allowanceOverrideSen?: number | null;
+  overnightOverrideSen: number | null;
   state: string;
   postcode: string;
   lorryPlate: string;
@@ -417,6 +418,7 @@ export type TripPersonPay = TripPay & {
   empNo: string;
   name: string;
   missed: { days: number; dates: string[]; override: number | null; note: string | null; noAttendance: boolean } | null;
+  handSet: { set: TripAmounts; computed: { [K in keyof TripAmounts]: number }; note: string | null } | null;
 };
 export type TripPayResponse = {
   month: string;

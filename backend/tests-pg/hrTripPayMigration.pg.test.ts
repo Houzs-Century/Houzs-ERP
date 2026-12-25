@@ -49,6 +49,7 @@ describePg('hr trip pay tables (real postgres)', () => {
       await migrationSql('_hr_working_hours.sql'),
       await migrationSql('_hr_payroll.sql'),
       await migrationSql('_hr_trip_pay.sql'),
+      await migrationSql('_hr_trip_hand_set_amounts.sql'),
     ];
     for (const m of [...all, ...all]) await sql.unsafe(m);
     const [e] = await sql<Array<{ id: string }>>`INSERT INTO hr_employees (company_id, emp_no, name, trip_names) VALUES (1, 'EMP-001', 'Mohd Zaimir', 'AMIR') RETURNING id`;
@@ -58,6 +59,13 @@ describePg('hr trip pay tables (real postgres)', () => {
   afterAll(async () => {
     await sql?.unsafe(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
     await sql?.end();
+  });
+
+  test('hand-set amounts: one per person per month, blank or RM 0.00 and up', async () => {
+    await sql`INSERT INTO hr_trip_month_amounts (company_id, employee_id, trip_month, overnight_sen) VALUES (1, ${employeeId}, '2026-12', 0)`;
+    await expect(sql`INSERT INTO hr_trip_month_amounts (company_id, employee_id, trip_month) VALUES (1, ${employeeId}, '2026-12')`).rejects.toThrow(/uq_hr_trip_month_amounts/);
+    await expect(sql`INSERT INTO hr_trip_month_amounts (company_id, employee_id, trip_month, commission_sen) VALUES (1, ${employeeId}, '2026-11', -1)`).rejects.toThrow(/check constraint/);
+    await expect(sql`INSERT INTO hr_trip_rows ${sql(row({ overnight_override_sen: -1 }))}`).rejects.toThrow(/check constraint/);
   });
 
   test('trip rows: known kinds and sources, a real month, no negative total', async () => {
