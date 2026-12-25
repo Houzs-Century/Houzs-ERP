@@ -81,6 +81,7 @@ beforeEach(() => {
     CREATE TABLE scm_staff (id TEXT, user_id INTEGER, active INTEGER);
     CREATE TABLE scm_pos_pins (staff_id TEXT PRIMARY KEY, pin_hash TEXT, updated_at TEXT);
     CREATE TABLE auth_attempts (key TEXT PRIMARY KEY, count INTEGER, window_start INTEGER);
+    CREATE TABLE password_resets (id INTEGER PRIMARY KEY, user_id INTEGER, token TEXT, consumed_at TEXT);
     INSERT INTO companies VALUES (1, 'HOUZS', 'ZZ A', 1), (2, '2990', 'ZZ B', 1);
     INSERT INTO positions VALUES (3, 'sales_executive', 'ZZ Sales');
     INSERT INTO users (id, email, name, status, position_id) VALUES (1, 'zz-admin@a.test', 'ZZ Admin', 'active', NULL), (5, 'zz-member@a.test', 'ZZ Member', 'active', 3);
