@@ -208,7 +208,7 @@ describe("the REAL POS surface is unchanged", () => {
     const stampers = posSource
       .split("\n")
       .map((line, i) => ({ line: line.trim(), no: i + 1 }))
-      .filter((l) => /createSession\(/.test(l.line) && /SESSION_ORIGIN_POS/.test(l.line));
+      .filter((l) => /createSession\(/.test(l.line) && /SESSION_ORIGIN_POS\b/.test(l.line));
     expect(stampers.map((s) => s.line)).toEqual([
       "const token = await createSession(c.env, Number(row.user_id), SESSION_ORIGIN_POS);",
     ]);
@@ -225,7 +225,8 @@ describe("the population this ruling turns off", () => {
     expect(reads).toBe(1);
     expect(soRouteSource).toContain(
       "async function isPosTabletCaller(c: PosCallerSource): Promise<boolean> {\n" +
-        "  return c.get('sessionOrigin') === SESSION_ORIGIN_POS;\n" +
+        "  const origin = c.get('sessionOrigin');\n" +
+        "  return origin === SESSION_ORIGIN_POS || origin === SESSION_ORIGIN_POS_AI;\n" +
         "}",
     );
   });

@@ -12,11 +12,14 @@ import {
   verifyPassword,
   hashPassword,
   SESSION_ORIGIN_POS,
+  type AuthUser,
 } from "../services/auth";
 import { posPinWriteRefusal, readPosPinStatus, setPosPinForUser } from "../services/posPin";
 import { AUTH_ATTEMPT_LIMITS, clearAuthAttempts, clearPosPinAttempts, posPinAtAddressKey, posPinAttemptKeys, releaseAuthAttempt, reserveAuthAttempt } from "../services/authAttempts";
 import { recordRateLimitedOnce } from "../services/failedLogins";
 import { fieldPinProblem } from "../services/fieldPin";
+import { POS_AI_SESSION_SECONDS, SESSION_ORIGIN_POS_AI, mayOpenPosAiSession } from "../services/posAiSession";
+import { writeAudit } from "../services/audit";
 import { addressBlock, isOwnAddress, visitorIp } from "../middleware/rateLimit";
 import { getSupabaseService } from "../db/supabase";
 import { loadKpiUnitsByDoc } from "../scm/lib/kpi-units";
@@ -501,6 +504,18 @@ pos.post("/exchange-web-session", auth, async (c) => {
   if (uid == null) return c.json({ error: "not_authenticated" }, 401);
   const token = await createSession(c.env, Number(uid));
   return c.json({ token, userId: Number(uid) });
+});
+
+/** The 2990's AI Connector asks, with a member's own sign-in, for the session it works as them with: services/posAiSession.ts (owner 2026-12-25). */
+pos.post("/connector-login", auth, async (c) => {
+  const user = c.get("user") as unknown as AuthUser;
+  if (!mayOpenPosAiSession(user, c.get("sessionOrigin"))) return c.json({ error: "own_sign_in_needed", reason: "Sign in as yourself first." }, 403);
+  const token = await createSession(c.env, user.id, SESSION_ORIGIN_POS_AI, POS_AI_SESSION_SECONDS, POS_AI_SESSION_SECONDS);
+  await writeAudit(c.env, {
+    action: "user.pos_ai_session", entityType: "user", entityId: user.id, actorId: user.id, actorEmail: user.email,
+    summary: "The 2990's AI Connector may now work as this member", ip: visitorIp(c),
+  });
+  return c.json({ token, userId: user.id, expiresInSeconds: POS_AI_SESSION_SECONDS });
 });
 
 export default pos;
