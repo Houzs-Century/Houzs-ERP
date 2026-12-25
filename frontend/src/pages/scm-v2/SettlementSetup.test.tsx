@@ -85,6 +85,7 @@ const saveLayout = vi.fn();
 const rematchMutateAsync = vi.fn();
 let bankError: unknown = null;
 
+const bankSetups = vi.hoisted(() => ({ failed: false }));
 const saveRule = vi.fn();
 const createRule = vi.fn();
 vi.mock('./bank-queries', () => ({
@@ -94,7 +95,7 @@ vi.mock('./bank-queries', () => ({
   ] }, isLoading: false }),
   useSaveBankRule: () => ({ mutate: saveRule, isPending: false }),
   useCreateBankRule: () => ({ mutate: createRule, isPending: false }),
-  useBankConfigs: () => ({ data: { configs: [
+  useBankConfigs: () => (bankSetups.failed ? { data: undefined, isLoading: false, isError: true, error: new Error('down') } : { data: { configs: [
     { id: 7, account_code: '310-0010', bank_code: 'MBB', account_no: '0000564418610346', statement_format: 'CSV', delimiter: '|', amount_format: 'integer-sen', credit_indicator: 'CR', column_map: { date: ['EFFECT DATE'], description: ['TRX DESCRIPTION'], amount: ['AMOUNT'], indicator: ['AMOUNT IND'] }, is_active: true },
   ], defaultHeadings: { date: ['Date', 'Transaction Date'], description: ['Transaction Description', 'Remarks'], reference: ['Ref. No.'], credit: ['Deposit', 'Credit Amount'], debit: ['Withdrawal', 'Payment Amount'], amount: ['Amount'], indicator: ['Amount Ind'], balance: ['Balance'] } }, isLoading: false }),
   useSaveBankConfig: () => ({ mutate: saveConfig, isPending: false }),
@@ -469,6 +470,14 @@ describe('the bank statements card', () => {
       columnMap: { date: ['Date', 'Transaction Date'], reference: ['Ref. No.', 'Sender / Receiver Name'] },
     });
     expect((saveConfig.mock.calls[0]![0] as { columnMap: Record<string, unknown> }).columnMap.description).toBeUndefined();
+  });
+
+  test('setups that did not load cannot be added to, so none is written over', () => {
+    bankSetups.failed = true;
+    try {
+      draw();
+      expect((within(screen.getByRole('region', { name: 'Bank statements' })).getByRole('button', { name: 'Add account' }) as HTMLButtonElement).disabled).toBe(true);
+    } finally { bankSetups.failed = false; }
   });
 
   test('a setup opens for editing from its row ⋯, its account fixed', () => {

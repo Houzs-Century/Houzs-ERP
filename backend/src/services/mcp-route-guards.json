@@ -114,6 +114,9 @@
   "/ocr": {
     "kind": "itPages"
   },
+  "/overview": {
+    "kind": "open"
+  },
   "/pos-admin": {
     "kind": "perm",
     "any": [

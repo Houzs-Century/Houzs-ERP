@@ -186,8 +186,12 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   opens to MRP `view`). The page resolves saved pick, then NB rule supplier,
   then the SKU main supplier, and refuses Proceed PO until the picks loaded. A
   pick stays after the PO is raised.
-- Mobile MRP is a read-only card list (`MobileModuleList`) with no write
-  surface and no export, by owner decision.
+- On a phone MRP is the same page and the same actions as the computer, drawn
+  as cards (`frontend/src/pages/scm-v2/MrpPhone.tsx`, card wording in
+  `mrp-phone.ts`): a row per card, everything else behind Show all details,
+  filters in one sheet, Proceed PO and Transfers in a bottom bar. A phone opens
+  on "To order" when something is short. "Table view" in More draws the
+  computer layout.
 
 ## Rules that must not break
 

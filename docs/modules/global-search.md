@@ -21,7 +21,7 @@ One endpoint, sixteen sources, two palettes (desktop Cmd+K, mobile). The rule th
 - Add the `gin_trgm_ops` trigram index for a new searched column in the SAME PR as the source — an unindexed `.or(...ilike...)` column is a sequential scan on every keystroke, and a small table hides the problem completely until it's already in production.
 - Both palettes must change together — they share one hook (`useGlobalSearchResults`); a fix applied to only one surface is the recurring bug class here.
 - A new hit type needs its deep link wired on BOTH desktop (router navigation) and mobile (`mobileRoute.ts`, which will not 404 on an unknown path — it lands somewhere wrong).
-- On mobile, "cannot open it" must never mean "do not show it" — a source with no mobile detail screen still renders read-only with an "Open on desktop" line; hiding it instead can silently suppress the empty-state message too and render a blank screen.
+- On mobile, "cannot open it" must never mean "do not show it" — a source with no mobile detail screen opens its computer page inside the phone frame (the hit's `link`); hiding it instead can silently suppress the empty-state message too and render a blank screen.
 - An operator's search term must be escaped for PostgREST's `.or()` syntax (`,(){}` replaced with `_`, the LIKE single-character wildcard), never have those characters DELETED — deleting one from the middle of a term breaks substring matching entirely (a real SKU like `2376-1A(RHF)` stopped matching anything).
 
 ## Gotchas

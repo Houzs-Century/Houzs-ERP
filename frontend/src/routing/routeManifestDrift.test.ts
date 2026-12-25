@@ -141,7 +141,8 @@ describe("executable route contract", () => {
     // 202 since 2026-12-09: /scm/delivery-to-invoice — the switch and Problem reasons, under Transportation.
     // 205 since 2026-12-18: /scm/order-costs, Order costs in Procurement.
     // 206 since 2026-12-25: /my-requests, where the answer to a leave, punch or overtime request opens.
-    expect(STAFF_ROUTE_PATTERNS).toHaveLength(206);
+    // 207 since 2026-12-25: /overview, the home overview by its own address: "/" opens Sales Orders on a phone.
+    expect(STAFF_ROUTE_PATTERNS).toHaveLength(207);
     expect(new Set(STAFF_ROUTE_PATTERNS).size).toBe(STAFF_ROUTE_PATTERNS.length);
     expect([...STAFF_ROUTE_PATTERNS].sort()).toEqual([...appPages].sort());
   });
@@ -162,7 +163,7 @@ describe("executable route contract", () => {
       .filter((path) => path !== "*");
     expect([...new Set(["/survey/:token", ...mountedPublic])].sort())
       .toEqual([...PUBLIC_ROUTE_PATTERNS].sort());
-    expect(ROUTE_CONTRACT).toHaveLength(217);
+    expect(ROUTE_CONTRACT).toHaveLength(218);
   });
 
   it("keeps every desktop nav destination on a live staff route", () => {
@@ -178,7 +179,7 @@ describe("executable route contract", () => {
     expect(mainSource).not.toContain("const path = window.location.pathname");
   });
 
-  it("recognises static and dynamic desktop-only paths, but not typos", () => {
+  it("recognises static and dynamic staff-page paths, but not typos", () => {
     expect(isKnownStaffLocation("/scm/hr/settings")).toBe(true);
     expect(isKnownStaffLocation("/SCM/HR/SETTINGS/")).toBe(true);
     expect(isKnownStaffLocation("/scm/purchase-orders/PO-2607-001?from=mail")).toBe(true);
@@ -246,15 +247,24 @@ describe("mobile route drift gate", () => {
       if (nativeAliases.includes(alias)) {
         expect(canonical.t, `${alias.to} is a real mobile destination`).toBe("menu");
       } else {
-        expect(canonical.t, `${alias.to} is intentionally desktop-only`).toBe("desktop-only");
+        expect(canonical.t, `${alias.to} opens as the computer page`).toBe("staff-page");
       }
     }
   });
 
   it("distinguishes a known desktop page from a nonexistent URL", () => {
     expect(resolveMobileRoute("/scm/hr/settings", allMobile, allMobile))
-      .toEqual({ t: "desktop-only", path: "/scm/hr/settings" });
+      .toEqual({ t: "staff-page", to: "/scm/hr/settings" });
     expect(resolveMobileRoute("/typo-that-exists-nowhere", allMobile, allMobile))
       .toEqual({ t: "not-found", path: "/typo-that-exists-nowhere" });
+  });
+});
+
+describe("no address on a phone", () => {
+  it("answers not found for any page the computer has", () => {
+    const missing = STAFF_ROUTE_PATTERNS
+      .map((pattern) => pattern.replace(/:[A-Za-z]+/g, "00000000-0000-4000-8000-000000000001"))
+      .filter((address) => resolveMobileRoute(address, [], []).t === "not-found");
+    expect(missing).toEqual([]);
   });
 });

@@ -72,19 +72,35 @@ const caseDetailActions: ScreenAction[] = [
   act("Call customer", "button", "Phone icon in the Customer card: dials the customer's phone.", "Page access.", "none"),
 ];
 
+const homeActions: ScreenAction[] = [
+  act("Needs you", "link", "Press a line to open that very case, task or event. Each shows once, under its most pressing reason: Late, Approve, Fix, Standing, To do or Soon.", "Your own work; cases nobody holds show only to people who hand cases out.", "none"),
+  act("Show fewer", "button", "Folds the list back after Show all; the list first shows its most pressing lines.", "Everyone.", "none"),
+  act("Try again", "button", "Loads the list or the figures again after a part could not be loaded.", "Everyone.", "none"),
+];
+
 export const GENERAL_SCREENS: ScreenPage[] = [
   {
     path: "/",
     title: "Overview",
-    purpose: "The home page after login: a greeting, KPI tiles (Project sales, PO not received, Open Cases, Runs today, Active Projects) for the chosen period, and Needs you, the tasks waiting on you. Tiles you have no access to show \"Procurement only\" or similar.",
+    purpose: "The home page after login on a computer: how many things need you, up to six figures (Project sales, Project net profit, Ordered not received, Lorry trips today, Open service cases, Live events) that each open their own overview, the list Needs you, and for managers Where the business needs attention. Figures you have no access to are left out. On a phone this address opens Sales Orders; the same page is My Overview in the phone menu.",
     sidebar: "Overview",
     gate: OPEN,
-    keywords: ["home", "dashboard", "overview", "start", "首页", "主页", "概览", "utama"],
-    sections: ["Needs you"],
+    keywords: ["home", "dashboard", "overview", "start", "what needs me", "首页", "主页", "概览", "utama"],
+    sections: ["Needs you", "Where the business needs attention"],
     tabs: [],
-    actions: [
-      act("View tasks", "button", "Opens the Service Cases board.", "Service case access.", "none"),
-    ],
+    actions: homeActions,
+    detail: "basic",
+  },
+  {
+    path: "/overview",
+    title: "My Overview",
+    purpose: "The home page under its own address, so it opens on a phone too: how many things need you, the figures you may see, the list Needs you and, for managers, Where the business needs attention.",
+    sidebar: "Overview (phone: Menu > Overviews > My Overview)",
+    gate: OPEN,
+    keywords: ["my overview", "home on phone", "手机首页", "我的概览", "utama telefon"],
+    sections: ["Needs you", "Where the business needs attention"],
+    tabs: [],
+    actions: homeActions,
     detail: "basic",
   },
   {
@@ -130,11 +146,11 @@ export const GENERAL_SCREENS: ScreenPage[] = [
   {
     path: "/assr?view=metrics",
     title: "Quality Overview",
-    purpose: "Service quality metrics: open cases, SLA, issue categories, resolution method mix, 13-week CSAT, and items or customers with repeat cases. Filter by supplier, issue category and company.",
+    purpose: "How many cases are open, how long they take and whose goods come back: overdue, open, opened and closed counts, days at each stage, how old the open cases are, month by month, suppliers, what the cases are about, how they were solved, customer scores, and items or customers with repeat cases. Filter by supplier, issue category and company.",
     sidebar: "Service Cases > Quality Overview",
     gate: SERVICE,
     keywords: ["quality", "csat", "sla", "metrics", "质量", "满意度", "kualiti"],
-    sections: ["Service Issue Categories", "Resolution Method Mix", "CSAT — 13-week rolling", "Items with 2 or more cases", "Customers with 2 or more cases"],
+    sections: ["Where the open cases are", "How old the open cases are", "How long each stage takes", "Month by month", "Whose goods come back", "What the cases are about", "How they were solved", "What customers scored us", "Items that came back twice or more", "Customers with two or more cases", "Overdue cases"],
     tabs: [],
     actions: [
       act("Clear filters", "button", "Resets the Supplier, Issue category and Company filters.", "Page access.", "none"),
@@ -283,13 +299,17 @@ export const GENERAL_SCREENS: ScreenPage[] = [
   {
     path: "/projects?view=finances",
     title: "Project Overview",
-    purpose: "Sales, COGS, gross profit and net profit across projects for finance viewers and directors.",
+    purpose: "What the events sold and what is left after costs, for finance viewers and directors: what needs somebody today, sales, net profit, gross profit and collected, the trend by year, quarter, month and week, where the sales go, a breakdown by brand, organizer, venue, state or event type, every project, venue rent, books not complete and events by stage.",
     sidebar: "Projects > Project Overview",
     gate: PROJECTS,
-    keywords: ["project finance", "project profit", "项目盈亏", "untung projek"],
-    sections: [],
+    keywords: ["project finance", "project profit", "venue rent", "books not complete", "项目盈亏", "场地租金", "untung projek"],
+    sections: ["To do now", "Trend", "Where the sales go", "Venue rent", "Books not complete", "Events by stage"],
     tabs: [],
-    actions: [],
+    actions: [
+      act("Event dates", "field", "Chooses the period by the events' dates; the choice stays in the address and Back keeps it.", "Projects access with finance figures.", "none"),
+      act("Break down by", "toggle", "Adds the figures up by brand, organizer, venue, state or event type; press a line to list only its projects.", "Projects access with finance figures.", "none"),
+      act("Show all", "button", "Lists every project again after one part was picked.", "Projects access with finance figures.", "none"),
+    ],
     detail: "basic",
   },
   {
@@ -813,6 +833,7 @@ export const GENERAL_SCREENS: ScreenPage[] = [
       act("Export", "button", "Downloads the attendance or leave list.", "Page access.", "none"),
       act("OT Requests", "tab", "Overtime reported by employees; filter Waiting / Confirmed / Rejected / All; only confirmed OT is paid.", "hr.ot.confirm.", "none", { kind: "perm", any: ["*", "hr.ot.confirm"] }),
       act("Confirm", "button", "OT row: confirms the overtime (POST /api/attendance/ot/:id/review). \"Reject\" declines it.", "hr.ot.confirm.", "Confirmed OT goes into payroll.", { kind: "perm", any: ["*", "hr.ot.confirm"] }),
+      act("Add overtime", "button", "OT Requests: HR adds overtime nobody reported: Employee, OT date, Start, End, Reason, then \"Save and confirm\" (POST /api/hr/overtime). \"Change\" on a row corrects its times the same way (PUT /api/hr/overtime/:id); on a confirmed row \"Reject instead\" takes it back.", "hr.employees.manage and hr.ot.confirm.", "Confirmed at once and paid, until the month is finalised.", { kind: "perm", any: ["*", "hr.employees.manage"] }),
       act("Make-up Punches", "tab", "Requests from staff who forgot to punch, waiting for an answer: Approve writes the punch into attendance, Reject refuses it.", "hr.punch.approve.", "An approved punch counts for payroll.", { kind: "perm", any: ["*", "hr.punch.approve"] }),
       act("Leave", "tab", "Leave requests and approvals: your own requests, the team's pending ones, List or Calendar view, filter by status and leave type.", "hr.employees.read / manage, or hr.leave.approve.", "none"),
       act("Apply for leave", "button", "Opens Apply for leave: Leave type, First day, Last day, Reason, then \"Apply\" (POST /api/attendance/leave).", "Anyone who can open the Leave page.", "Sends the request to approvers."),

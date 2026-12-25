@@ -1,8 +1,8 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { fireEvent, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 
-type Hit = {
+type Hit = { link?: string;
   type: string;
   id: string;
   title: string;
@@ -34,7 +34,7 @@ import { MobileSearch } from "./MobileSearch";
 afterEach(cleanup);
 
 function hit(type: string, id: string, title: string): Hit {
-  return { type, id, title, subtitle: "Acme Sdn Bhd", date: "2026-08-14" };
+  return { type, id, title, subtitle: "Acme Sdn Bhd", date: "2026-08-14", link: `/page/${id}` };
 }
 
 function show(hits: Hit[], term = "DO-2607") {
@@ -56,7 +56,7 @@ function queryTitle(docNo: string): HTMLElement | null {
 }
 
 describe("MobileSearch accounts for every hit", () => {
-  it("renders SCM documents the phone cannot open instead of dropping them", () => {
+  it("renders SCM documents with no phone screen instead of dropping them", () => {
     show([
       hit("delivery_order", "DO-2607-005", "DO-2607-005"),
       hit("grn", "GRN-2607-001", "GRN-2607-001"),
@@ -64,7 +64,7 @@ describe("MobileSearch accounts for every hit", () => {
 
     expect(title("DO-2607-005")).toBeTruthy();
     expect(title("GRN-2607-001")).toBeTruthy();
-    expect(screen.getAllByText(/desktop/i).length).toBeGreaterThan(0);
+    expect(title("DO-2607-005").closest("button")).not.toBeNull();
   });
 
   it("never renders an empty screen when the server returned hits", () => {
@@ -75,7 +75,7 @@ describe("MobileSearch accounts for every hit", () => {
     expect(body.trim().length).toBeGreaterThan(0);
   });
 
-  it("does not offer a dead tap: an SCM hit is not a button", () => {
+  it("opens the computer page for a hit the phone has no screen for", () => {
     const onNavigate = vi.fn();
     searchResult.current = {
       term: "DO-2607",
@@ -86,9 +86,8 @@ describe("MobileSearch accounts for every hit", () => {
     };
     render(<MobileSearch onBack={() => {}} onNavigate={onNavigate} />);
 
-    expect(queryTitle("DO-2607-005")).toBeTruthy();
-    expect(queryTitle("DO-2607-005")!.closest("button")).toBeNull();
-    expect(onNavigate).not.toHaveBeenCalled();
+    fireEvent.click(queryTitle("DO-2607-005")!.closest("button")!);
+    expect(onNavigate).toHaveBeenCalledWith({ kind: "page", to: "/page/DO-2607-005" });
   });
 
   it("still shows the honest empty state when there are genuinely no hits", () => {
@@ -119,7 +118,7 @@ describe("the finance and master sources (2026-11-10)", () => {
     await loadSearchStatusVocabulary();
   });
 
-  it("lists each read-only with its status in the list's own words", () => {
+  it("lists each as a tap with its status in the list's own words", () => {
     show([
       { ...hit("payment_voucher", "p1", "PV-2611-001"), status: "POSTED" },
       { ...hit("credit_note", "n1", "CN-2611-001"), status: "DRAFT" },
@@ -129,9 +128,9 @@ describe("the finance and master sources (2026-11-10)", () => {
       hit("customer", "d1", "OD-001 · Tan"),
     ], "tan");
     for (const t of ["PV-2611-001", "CN-2611-001", "OHANA · Ohana Furniture", "RCT-001", "DR-001", "OD-001 · Tan"]) {
-      expect(title(t).closest("button"), t).toBeNull();
+      expect(title(t).closest("button"), t).not.toBeNull();
     }
-    expect(screen.getAllByText("Open on desktop")).toHaveLength(6);
+    expect(screen.queryByText("Open on desktop")).toBeNull();
     expect(screen.getByText("Approved")).toBeTruthy();
     expect(screen.getByText("Draft")).toBeTruthy();
     expect(screen.getByText("Active")).toBeTruthy();

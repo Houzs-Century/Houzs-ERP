@@ -20,6 +20,13 @@
 - 金额一律显示完整的 "RM 15,000.00"，不缩写。
 - 点卡片、表格的金额或一行，会在右边打开它背后的明细（送货单、PO 行、案件），可搜索、有合计，点一行打开那张单。
 
+**画面**（各页共用 `components/scm-v2/OverviewKit.tsx`、`FigureTable.tsx`、`PageFilters.tsx`、`OverviewHero.tsx`）
+- 先放要有人处理的，再放数字，背景资料放最后。
+- 怎么算的说明收在标题旁的 "i" 里，点了才显示；画面上只留日期、总数这类事实。算法改了，"i" 里那句也要改。
+- 手机：表格变成一行一笔（名称、主要数字、一行小字），次要的部分折起来，点一下打开；筛选收在一个 Filter 按钮。电脑：全部展开。
+- 手机菜单第一组是 Overviews：My Overview、Project、Quality、Logistic、Procurement Overview、Finance Dashboard、Fleet Health，只列这个人有权限打开的。司机、送货员、仓库的人（`position_policy.cohort` = `restricted`）第一组是 My work（打卡、送货、Loading List、货架……），Overviews 排最后（`mobile/staffPages.ts` 的 `menuForJob`）。
+- 没有权限的页面，电脑和手机说同一句话，写在 `lib/closedPage.ts`。
+
 ## 1. Procurement Overview（采购）
 
 分两个 tab：Overview 和 Lead time & stock。
@@ -109,7 +116,7 @@
 
 - "已送" = 期间内开出的送货单（DO，状态 LOADED 或 DELIVERED），按 DO 日期算，也就是货上车那天。不等司机拍签收照（POD），否则司机忘了关单，那天就会显得送得少；没关单的另外在 Process gaps 显示。
 - Average per order = 送货单金额 ÷ 送货单张数。只算送货单，不含售后服务案例。
-- 按类别的平均：一张 DO 有床垫也有床架，就在两个类别各算一次，各自只算那个类别的金额。免费送的（配套床架、赠品枕头）和收费项目（运费、丢旧货、仓储）不算。
+- 按类别的平均：一张单只算一次，用整张单的金额。有沙发或床垫就归那一类，两样都没有才归床架。免费送的（配套床架、赠品枕头）和收费项目（运费、丢旧货、仓储）不算。
 - Average per lorry, per day = 当天有记录车牌的 DO 金额 ÷ 当天出车的车数，再按整个期间平均。车牌来自 DO 上的司机组（crew），没有的话用它被排进的那一趟车。现在大部分 DO 没填车牌，所以这一栏多数是空的。
 - Lorries：每辆车出车几天、送几张单、营业额、出车那天平均多少。Occupancy = 出车天数 ÷ 期间内到今天为止的工作天数（星期日不算）。自己的车没出车的天数也列出来，因为司机和分期付款是固定成本。
 - Each lorry, each day：每辆车每天送了几张单、多少钱。
@@ -175,3 +182,23 @@
 
 代码：`backend/src/routes/projectOverview.ts`、`frontend/src/pages/projects/projectOverviewModel.ts`、`frontend/src/pages/projects/ProjectOverviewPage.tsx`
 - Home watchlist flags CONFIRMED orders with no Processing Date older than 30 days (`soNoProcessing`, `scm/lib/so-unreleased.ts`, HC-0159); a missing date is allowed, this only makes it visible.
+
+## 5. 首页 Overview（`/`，另有自己的网址 `/overview`；手机打开 `/` 是销售单）
+
+- 上面六个数字各来自自己的 Overview 页，跟着期间筛选变；Ordered not received、Lorry trips today、Open service cases、Live events 是今天的快照。没有权限的不显示。
+- **Needs you**（`GET /api/inbox`，每人自己的）：自己负责的案件（两个负责人都算）、自己要审核的任务、自己参与的活动的瑕疵和 30 天内开始的活动。没人负责的案件只给有 `service_cases.manage` 的人，写着 "nobody has it yet"。同一件事只出现一次，用最急的理由，次序是 Late、Approve、Fix、Standing、To do、Soon。点一行直接打开那张案件或那个活动。
+- 有一部分读不到时，回传 `incomplete`，画面写明还有东西没载入，不会写成没事要做。
+- **Where the business needs attention**（只给管理的人：cohort 是 `god` 或 `full`，或 Sales Director；其他人不显示）：从同样的数字挑出不对的，红色排前面。每一条写数量、金额，电脑上再写为什么要紧。
+- 案件有两个时间，用两种说法：过了答应客户的日期 = "N days past the due date"；在一个阶段停太久 = "too long at one stage"。
+
+代码：`backend/src/routes/inbox.ts`、`frontend/src/pages/overview/needsYou.ts`、`frontend/src/pages/overview/ManagementWatch.tsx`、`frontend/src/pages/Overview.tsx`
+
+## 6. Finance Dashboard（`/scm/finance-dashboard`）
+
+- 每个数字来自同一次读取 `GET /accounting/dashboard`，跟 P&L、Cash Flow、Performance P&L、Balance Sheet 用同一套算法，不会跟报表不一样。
+- 最上面 "Result of <月份>"：Revenue、Gross profit、Net profit、期末的 cash and bank。预设是最近一个已经结束的月份；下拉可以换。有 forecast 就跟 forecast 比，没有就跟上个月比；还没开始的月份显示 forecast。
+- `*` = 这个月还没结束。那个月的 stock close 还没做，成本和利润还会变，画面写明是哪几个月。
+- 电脑：每张图下面的表把各月份并排（老板 2026-09-29：要左右，不要上下）。手机：表只显示选中的那个月，在图上点一个月也会换。
+- 手机上所有 Finance 报表：左边那排图标变成一个 Report 下拉；工具列只留日期，其他收在 Options；报表的账户名称会换行，数字不用左右拖就看得到（`reports/ReportRail.tsx`、`reports/reportParts.tsx` 的 `ReportToolbar`、`reports/Statement.module.css`）。
+
+代码：`frontend/src/pages/scm-v2/FinanceDashboard.tsx`、`DashboardChart.tsx`、`backend/src/scm/routes/accounting-dashboard.ts`

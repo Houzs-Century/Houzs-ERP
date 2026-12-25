@@ -1,14 +1,15 @@
 // Logistic Overview · the selected period (owner, 2026-10-17): what was
 // delivered (DO amount and orders), the average order (delivery orders only),
-// the average a lorry carried, what is overdue today, the average order per
-// product category, and the jobs of the period by type.
+// the average a lorry carried, the average order per product category, and the
+// jobs of the period by type.
 import { jobDone, type Progress } from "./logisticDone";
 import { jobDate } from "./logisticFocus";
 import type { LorryJobDetail } from "../../vendor/shared/logistic-region";
 import { useState } from "react";
-import { fmtSen } from "../../../../shared/src/vendor/shared/format";
+import { fmtDate, fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { ASSR_JOB_KIND_LABEL, type AssrJobKind, type PlanningOrder } from "../../vendor/scm/lib/delivery-planning-queries";
-import { Th, Td, Panel, Toggle } from "../../components/scm-v2/OverviewKit";
+import { Panel, Toggle } from "../../components/scm-v2/OverviewKit";
+import { FigureTable, type Figure } from "../../components/scm-v2/FigureTable";
 import { Tile } from "../../components/scm-v2/Charts";
 import { periodEnd, type Period } from "../../components/scm-v2/DashboardPeriod";
 
@@ -16,6 +17,7 @@ import type { DayRow, RegionRow, LorryRow, LorryDay, DoDrill } from "./LogisticD
 
 export type DoRow = { id: string; doNumber: string | null; soDocNo: string | null; customer: string | null; date: string; region: string; state: string | null; amountSen: number; lorry: string | null; status: string };
 
+type JobRow = { type: string; jobs: number; done: number };
 type CategoryRow = { category: string; orders: number; amountSen: number; avgSen: number | null };
 
 export type PeriodTotals = {
@@ -41,16 +43,15 @@ export function jobTypeOf(o: PlanningOrder): string {
   return "Delivery";
 }
 
-export function LogisticPeriodSection({ rows, period, progress, totals, overdue, onOverdue, onDrill }: {
-  rows: PlanningOrder[]; period: Period; progress: Progress; totals: PeriodTotals | null;
-  overdue: { count: number; sen: number }; onOverdue: () => void; onDrill: DoDrill;
+export function LogisticPeriodSection({ rows, period, progress, totals, onDrill }: {
+  rows: PlanningOrder[]; period: Period; progress: Progress; totals: PeriodTotals | null; onDrill: DoDrill;
 }) {
   const [by, setBy] = useState<"amount" | "orders">("amount");
   const amt = by === "amount";
   const date = (o: PlanningOrder) => jobDate(o);
   const end = periodEnd(period);
   const jobs = rows.filter((o) => !!date(o) && (date(o) as string) >= period.from && (date(o) as string) <= end);
-  const byType = new Map<string, { type: string; jobs: number; done: number }>();
+  const byType = new Map<string, JobRow>();
   for (const o of jobs) {
     const t = jobTypeOf(o);
     const g = byType.get(t) ?? { type: t, jobs: 0, done: 0 };
@@ -63,49 +64,43 @@ export function LogisticPeriodSection({ rows, period, progress, totals, overdue,
   const reconcile = { before: dated((d) => d < period.from), inside: dated((d) => d >= period.from && d <= end), after: dated((d) => d > end), none: openSo.filter((o) => !date(o)).length };
   const avgOrder = totals && totals.doCount ? totals.doAmountSen / totals.doCount : null;
 
+  const byCategory: Array<Figure<CategoryRow>> = [
+    { k: "category", label: "Category", left: true, phone: "name", cell: (c) => c.category },
+    { k: "orders", label: "Orders", phone: "line", cell: (c) => c.orders, say: (c) => `${c.orders} order${c.orders === 1 ? "" : "s"}` },
+    { k: "amount", label: "Amount", phone: "line", cell: (c) => fmtSen(c.amountSen), say: (c) => fmtSen(c.amountSen) },
+    { k: "average", label: "Average per order", phone: "main", tone: () => "font-semibold", cell: (c) => (c.avgSen != null ? fmtSen(c.avgSen) : "—") },
+  ];
+  const jobTotal = (f: (t: JobRow) => number) => (types.length > 0 ? types.reduce((a, t) => a + f(t), 0) : undefined);
+  const byJob: Array<Figure<JobRow>> = [
+    { k: "type", label: "Job", left: true, phone: "name", cell: (t) => t.type, total: types.length > 0 ? "Total" : undefined },
+    { k: "jobs", label: "Jobs", phone: "main", cell: (t) => t.jobs, total: jobTotal((t) => t.jobs) },
+    { k: "done", label: "Done", phone: "line", tone: () => "text-synced", cell: (t) => t.done, say: (t) => `${t.done} done`, total: jobTotal((t) => t.done) },
+    { k: "open", label: "Not done", phone: "line", tone: (t) => (t.jobs - t.done ? "text-warning-text" : ""), cell: (t) => t.jobs - t.done, say: (t) => (t.jobs - t.done ? `${t.jobs - t.done} not done` : null), total: jobTotal((t) => t.jobs - t.done) },
+  ];
+
   return (
-    <Panel title={`Delivered · ${period.label}`} hint={`delivery orders issued ${period.from} – ${period.to} (the day the goods leave on the lorry)`}
+    <Panel phone="open" title="What went out" how={[
+      `Delivery orders issued from ${fmtDate(period.from)} to ${fmtDate(period.to)}: the day the goods leave on the lorry.`,
+      "Average per lorry, per day: KL, Southern and Northern only, on delivery orders whose lorry is recorded.",
+      `Average per order, by category: each order counts once, with its whole amount: Sofa or Mattress when it has one, Bedframe only when it has neither. Free items and fees (transport, disposal, storage${totals?.chargesSen ? `: ${fmtSen(totals.chargesSen)} in this period` : ""}) are left out.`,
+      "Jobs come from Delivery Planning by their delivery date. Done: the crew pressed Complete, or the delivery orders are closed as delivered. Loaded on the lorry is not done. Closed service jobs stay there 30 days, so an older period reads them low.",
+      `Open deliveries: ${openSo.length}, of them ${reconcile.before} dated before this period, ${reconcile.inside} in it, ${reconcile.after} after it and ${reconcile.none} without a date.`,
+    ]}
       right={<Toggle value={by} options={[["amount", "By amount"], ["orders", "By orders"]]} onChange={setBy} />}>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Tile label="Delivered" tone="good" trend={null} onClick={() => onDrill(`Delivered · ${period.label}`, () => true)}
           value={totals ? (amt ? fmtSen(totals.doAmountSen) : `${totals.doCount} orders`) : "…"}
           note={totals ? (amt ? `${totals.doCount} delivery orders` : fmtSen(totals.doAmountSen)) : ""} />
-        <Tile label="Average per order" tone="brass" trend={null} onClick={() => onDrill(`Delivered · ${period.label}`, () => true)}
-          value={avgOrder != null ? fmtSen(avgOrder) : "—"} note="delivery orders only · service cases not counted" />
+        <Tile label="Average per order" tone="brass" trend={null} onClick={null}
+          value={avgOrder != null ? fmtSen(avgOrder) : "—"} note="service jobs not counted" />
         <Tile label="Average per lorry, per day" tone="brass" trend={null} onClick={() => onDrill("Delivery orders with a lorry recorded", (d) => !!d.lorry)}
           value={totals?.lorry.perLorrySen != null ? fmtSen(totals.lorry.perLorrySen) : "—"}
-          note={totals ? (totals.lorry.recordedOrders ? `${totals.lorry.lorryDays} lorry-days · KL, Southern and Northern · lorry recorded on ${totals.lorry.recordedOrders} of ${totals.lorry.lorryRegionOrders} DO` : `lorry not recorded on the DOs yet (0 of ${totals.lorry.lorryRegionOrders})`) : ""} />
-        <Tile label="Overdue · ready, date not confirmed" tone={overdue.count ? "bad" : "good"} trend={null} onClick={overdue.count ? onOverdue : null}
-          value={amt ? fmtSen(overdue.sen) : `${overdue.count} orders`} note={overdue.count ? `${amt ? `${overdue.count} orders` : fmtSen(overdue.sen)} · stock ready, no delivery date agreed · see the list` : "every ready order has a date"} />
+          note={totals ? `lorry recorded on ${totals.lorry.recordedOrders} of ${totals.lorry.lorryRegionOrders}` : ""} />
       </div>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[1.3fr_1fr]">
-        <div>
-          <div className="mb-1.5 text-[12px] font-semibold text-ink">Average per order, by category</div>
-          {totals && totals.byCategory.length > 0 ? (
-            <table className="w-full border-collapse">
-              <thead><tr><Th left>Category</Th><Th>Orders</Th><Th>Amount</Th><Th>Average per order</Th></tr></thead>
-              <tbody>{totals.byCategory.map((c) => (
-                <tr key={c.category}><Td left>{c.category}</Td><Td>{c.orders}</Td><Td>{fmtSen(c.amountSen)}</Td><Td className="font-semibold">{c.avgSen != null ? fmtSen(c.avgSen) : "—"}</Td></tr>
-              ))}</tbody>
-            </table>
-          ) : <p className="text-[12.5px] text-ink-muted">Nothing delivered in this period.</p>}
-          <p className="mt-1 text-[11px] text-ink-muted">
-            Each order counts once, with its whole amount: Sofa or Mattress when it has one, Bedframe only when the order delivers no sofa or mattress. Free items (bedframes given free with a set, gift pillows) are left out, and so are fee lines (transport, disposal, storage{totals?.chargesSen ? `: ${fmtSen(totals.chargesSen)} this period` : ""}).
-          </p>
-        </div>
-        <div>
-          <div className="mb-1.5 text-[12px] font-semibold text-ink">Jobs dated in the period, by type</div>
-          <table className="w-full border-collapse">
-            <thead><tr><Th left>Job type</Th><Th>Jobs</Th><Th>Done</Th><Th>Not done</Th></tr></thead>
-            <tbody>
-              {types.map((t) => <tr key={t.type}><Td left>{t.type}</Td><Td>{t.jobs}</Td><Td className="text-synced">{t.done}</Td><Td className={t.jobs - t.done ? "text-warning-text" : ""}>{t.jobs - t.done}</Td></tr>)}
-              {types.length > 0 && <tr className="font-semibold"><Td left>Total</Td><Td>{jobs.length}</Td><Td>{types.reduce((a, t) => a + t.done, 0)}</Td><Td>{types.reduce((a, t) => a + t.jobs - t.done, 0)}</Td></tr>}
-              {types.length === 0 && <tr><Td left className="text-ink-muted">No jobs dated in this period.</Td></tr>}
-            </tbody>
-          </table>
-            <p className="mt-1 text-[11px] text-ink-muted">From Delivery Planning, every job done or not, by its delivery date, else its sales exemption date; Done = really finished: every delivery order of the order closed as delivered, or the crew pressed Complete on the job (a DO only loaded on the lorry is not done). Closed service legs stay on the board 30 days, so an older period reads them low. Open deliveries on the board: {openSo.length} · {reconcile.before} dated before this period · {reconcile.inside} in it · {reconcile.after} after it · {reconcile.none} with no date.</p>
-        </div>
+      <div className="mt-4 grid gap-4 xl:grid-cols-[1.3fr_1fr] [&>*]:min-w-0">
+        <FigureTable rows={totals?.byCategory ?? []} figures={byCategory} rowKey={(c) => c.category} onRow={null} rowAction={null} sort={null} empty="Nothing was delivered in this period." />
+        <FigureTable rows={types} figures={byJob} rowKey={(t) => t.type} onRow={null} rowAction={null} sort={null} empty="No job is dated in this period." />
       </div>
     </Panel>
   );

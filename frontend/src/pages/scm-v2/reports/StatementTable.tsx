@@ -318,6 +318,17 @@ export function StatementTable({
   );
 }
 
+/** Under a cost of sales whose stock nobody has closed yet: what it was counted from, and that it can still move. */
+export function StockNotClosed({ colSpan, countedOn }: { colSpan: number; countedOn: string | null }) {
+  return (
+    <tr className={s.noteRow}>
+      <td colSpan={colSpan}>
+        <div className={s.noteText}>Stock is not closed for this period yet. It is counted from what the shelves hold {countedOn ? `on ${countedOn}` : 'now'}, so cost and profit can still change.</div>
+      </td>
+    </tr>
+  );
+}
+
 /** The table's shape while the statement loads: a header and rows the size of a statement. */
 export function StatementSkeleton({ rows = 12, label = 'Loading the statement' }: { rows?: number; label?: string }) {
   return (

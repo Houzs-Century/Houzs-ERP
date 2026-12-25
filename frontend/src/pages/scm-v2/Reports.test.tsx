@@ -113,7 +113,7 @@ describe('the P&L', () => {
     const net = screen.getByText('NET PROFIT').closest('tr')!;
     expect(net.textContent).toContain('415.00');
     expect(net.className).toMatch(/rowFinal/);
-    expect(screen.getByText(/Closing stock is what the shelves hold as of 2026\/10\/31/)).toBeTruthy();
+    expect(screen.getByText(/counted from what the shelves hold on 2026\/10\/31, so cost and profit can still change/)).toBeTruthy();
     expect(reads.keys).toContainEqual(['report-pnl', '2026-10-01', '2026-10-31']);
     expect(screen.getByLabelText('Revenue, cost and expenses · Nov 25 – Oct 26')).toBeTruthy();
   });

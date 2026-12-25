@@ -59,6 +59,7 @@ import { openLoadedTab } from "../lib/openLoadedTab";
 import { Paperclip } from "lucide-react";
 import { isImageAttachment, useAttachmentPreviewUrl } from "../pages/MailCenter/mail-attach-preview";
 import type { ThreadFilePreview } from "../pages/MailCenter/ThreadFileChips";
+import { FullPageButton } from "./FullPageButton";
 
 
 type Thread = {
@@ -439,6 +440,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
               Menu
             </span>
           ) : <span />}
+          <span style={{ marginLeft: "auto", marginRight: 8 }}><FullPageButton /></span>
           <button
             onClick={() => setCompose({ mode: "new" })}
             className="tinybtn"

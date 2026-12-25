@@ -114,8 +114,13 @@
     },
     {
       "file": "frontend/src/pages/Overview.tsx",
-      "text": "const dateLabel = `${now.toLocaleDateString(\"en-GB\", { weekday: \"long\" })} ${fmtDate(now)}`.toUpperCase();",
+      "text": "<OverviewHero caption={`${now.toLocaleDateString(\"en-GB\", { weekday: \"long\" })}, ${fmtDate(now)}`}>",
       "why": "Renders the WEEKDAY NAME only; the date beside it comes from fmtDate. A weekday is a word by design and carries no day/month ambiguity."
+    },
+    {
+      "file": "frontend/src/pages/Overview.tsx",
+      "text": "<h1 className=\"mt-1 font-display text-[20px] font-semibold leading-tight sm:text-[26px]\">{greeting(now.getHours())}, {name}</h1>",
+      "why": "Picks Good morning / afternoon / evening from the hour on the person's own device. No date is written."
     },
     {
       "file": "frontend/src/pages/projects/calendarParts.tsx",

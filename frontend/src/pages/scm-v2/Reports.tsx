@@ -58,7 +58,7 @@ import {
   ReportExports, ReportHeaderActions, ReportMessage, ReportSwitch, ReportTiles, ReportTool, ReportToolbar, Segmented, useReportSubtitle,
   type ReportTile,
 } from './reports/reportParts';
-import { StatementSkeleton, StatementTable } from './reports/StatementTable';
+import { StatementSkeleton, StatementTable, StockNotClosed } from './reports/StatementTable';
 import { ESTIMATE_NOTE, estimateText, type PnlEstimate } from './reports/pnlEstimates';
 import { CodesSwitch, LevelTool, MONTH_OPTIONS, levelWord, sheetTable, useColumnReads, useOpenLedger, useShowCodes } from './reports/statementTools';
 import {
@@ -98,7 +98,7 @@ const VIEWS: ReadonlyArray<{ value: StatementView; label: string }> = [
 ];
 
 const layoutWord = (stored: boolean | undefined): string =>
-  stored === undefined ? '' : stored ? ' · on the saved layout' : " · on the chart's own tree";
+  stored ? ' · on the saved layout' : '';
 
 type PnlLayout = {
   stored: boolean;
@@ -165,7 +165,7 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
   } : null);
 
   const noteAfter = (l: StatementLine) => (l.id === 'tot:costOfSales' && head?.stock?.closingProvisional ? (
-    <tr className={s.noteRow}><td colSpan={columns.length + 1}>Closing stock is what the shelves hold as of {fmtDate(head.stock.asOf)} — provisional until the month-end close books it.</td></tr>
+    <StockNotClosed colSpan={columns.length + 1} countedOn={fmtDate(head.stock.asOf)} />
   ) : null);
 
   return (
@@ -240,7 +240,7 @@ export function balanceTiles(d: BsResponse | undefined): ReportTile[] {
     ? { key: 'check', label: 'Check', value: `Out by ${fmtSen(Math.abs(t.checkSen))}`, sub: 'Assets less liabilities and equity', tone: 'late' }
     : { key: 'check', label: 'Check', value: t ? 'Balanced' : '—', sub: 'Assets = liabilities + equity', tone: t ? 'good' : 'plain' };
   return [
-    { key: 'assets', label: 'Total assets', value: t ? fmtSenPlain(t.assetsSen) : '—', sub: 'What every % is of' },
+    { key: 'assets', label: 'Total assets', value: t ? fmtSenPlain(t.assetsSen) : '—', sub: 'Every % is a share of this' },
     { key: 'liabilities', label: 'Total liabilities', value: t ? fmtSenPlain(t.liabilitiesSen) : '—', sub: t ? pct(t.liabilitiesSen) : '' },
     { key: 'equity', label: 'Equity', value: t ? fmtSenPlain(equity) : '—', sub: t ? `With current period earnings ${fmtSenPlain(t.earningsSen)}` : '' },
     check,
