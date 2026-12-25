@@ -152,6 +152,16 @@ const CUBIC = /(^|_)m3_milli$/;
 const SECONDS = /^(eta_offset|leg_duration)_s$/;
 const METRES = /^(leg_distance|radius|accuracy)_m$/;
 
+const HOUR_OF_DAY = /^open_(from|to)$/;
+const WEEKDAY_LIST = /^(open_)?days$|^weekdays$/;
+const SUNDAY_FIRST = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const weekdays = (v: unknown[]): string | null => {
+  const days = v.map(Number);
+  if (!days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) return null;
+  return days.sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => SUNDAY_FIRST[d]).join(", ");
+};
+
 const CODE_FIELD = /(^|_)(status|stage|type|method|kind|mode|category|priority|outcome|result|action|decision|level|role)$/;
 const MONEY = /(^|_)(sen|centi)$/;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-([0-9a-f]{12})/gi;
@@ -198,6 +208,7 @@ const many = (n: number, one: string): string => `${n.toLocaleString("en-MY")} $
 
 function wholeNumber(k: string, n: number): string | null {
   if (MONEY.test(k)) return money(n);
+  if (HOUR_OF_DAY.test(k) && n >= 0 && n <= 24) return `${two(n)}:00`;
   if (CLOCK.test(k) && n >= 0 && n <= 2880) return `${two(Math.floor(n / 60) % 24)}:${two(n % 60)}${n >= 1440 ? " (next day)" : ""}`;
   if (MINUTES.test(k)) return many(n, "minute");
   if (PERCENT_X100.test(k)) return `${n / 100}%`;
@@ -215,6 +226,8 @@ function plainValue(key: string, given: unknown, indent: string, inside = false)
   if (typeof v === "boolean") return v ? "Yes" : "No";
   if (Array.isArray(v)) {
     if (v.length === 0) return "(none)";
+    const named = WEEKDAY_LIST.test(snake(key)) ? weekdays(v) : null;
+    if (named) return named;
     return v.map((x, i) => (x && typeof x === "object" ? `\n${indent}${i + 1}. ${plainValue(key, x, `${indent}   `, true)}` : plainValue(key, x, indent, true))).join(v.some((x) => x && typeof x === "object") ? "" : ", ");
   }
   if (typeof v === "object") return Object.entries(v).map(([k, x]) => `${identifier(k) ? fieldWords(k) : inBlock(fieldWords(k))}: ${plainValue(k, x, `${indent}   `, true)}`).join("; ") || "(empty)";
