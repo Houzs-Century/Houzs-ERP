@@ -1586,6 +1586,7 @@ export function PurchaseOrdersListV2() {
                 loading={listLoading}
                 error={error ? (error as Error).message ?? "Failed to load" : null}
                 columns={columns}
+                mobileCard={{ primary: "supplier", sub: "po_number", state: "status", cells: ["expected", "delivered", "total", "po_date"] }}
                 getRowKey={(r) => r.id}
                 getRowClassName={(r) =>
                   isCancelledDocStatus(r.status) ? "dt-row-cancelled" : undefined

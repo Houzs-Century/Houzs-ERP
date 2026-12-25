@@ -409,6 +409,7 @@ const BalancesTab = ({
         emptyLabel={error ? 'Stock could not be loaded.' : 'No SKUs match the filters.'}
         getRowKey={(r) => r.item_code}
         columns={BALANCE_COLUMNS}
+        mobileCard={{ primary: 'desc', sub: 'code', cells: ['stock', 'available', 'incoming', 'committed'] }}
         onRowClick={(r) => onDrilldown(r.item_code, r.product_name)}
         expandable={{
           render: (r) => (

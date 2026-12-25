@@ -1060,6 +1060,7 @@ export function GoodsReceivedListV2() {
                 loading={listLoading}
                 error={error ? (error as Error).message ?? "Failed to load" : null}
                 columns={columns}
+                mobileCard={{ primary: "supplier", sub: "grn_number", state: "status", cells: ["received_at", "dn", "po", "total"] }}
                 getRowKey={(r) => r.id}
                 getRowClassName={(r) =>
                   isCancelledDocStatus(r.status) ? "dt-row-cancelled" : undefined

@@ -1745,6 +1745,7 @@ export function SalesInvoicesListV2() {
               loading={listLoading}
               error={error ? (error as Error).message ?? "Failed to load" : null}
               columns={columns}
+              mobileCard={{ primary: "debtor_name", sub: "invoice_number", state: "status", cells: ["outstanding", "due_date", "amount", "so_doc_no"] }}
               getRowKey={(r) => r.id}
               getRowClassName={(r) =>
                 isCancelledDocStatus(r.status) ? "dt-row-cancelled" : undefined

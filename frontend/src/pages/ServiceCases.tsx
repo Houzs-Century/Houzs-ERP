@@ -1061,6 +1061,7 @@ function CasesView({
           },
         }}
         columns={columns}
+        mobileCard={{ primary: "customer_name", sub: "assr_no", state: "stage", cells: ["complaint_issue", "priority_dwell", "assigned_to_name", "doc_no"], lead: "_select" }}
         rows={list.data?.data ?? null}
         loading={list.loading || searchTransition.isSearching}
         error={list.error}

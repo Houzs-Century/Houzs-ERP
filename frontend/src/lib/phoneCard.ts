@@ -24,9 +24,8 @@ const says = (rule: RegExp) => (c: CardColumn): boolean => rule.test(words(c));
 const isCalled = (rule: RegExp) => (c: CardColumn): boolean => rule.test(c.label.trim().toLowerCase());
 
 const isTick = (c: CardColumn): boolean => /select|check(box)?$|^tick$/i.test(c.key) && !c.label.trim();
-const isAction = (c: CardColumn): boolean =>
-  isCalled(/^actions$/)(c) || (!c.label.trim() && /^(action|acts?|menu|undo|edit|go|x|remove|open|button|\w+_actions?|actions)$/i.test(c.key));
-
+/* A column with no heading holds buttons or an icon, never a fact to read. */
+const isAction = (c: CardColumn): boolean => isCalled(/^actions$/)(c) || !c.label.trim();
 const isMoment = isCalled(/^(date|when|time|done|month|period|bill month|from month|last change|in stage since|(checked|paid|received|consumed|closed) (at|on)|.* (date|on))$/);
 const isPeriod = isCalled(/^(month|period|bill month)$/);
 const isSort = isCalled(/^(#|kind|type|category|mark|assigned free|status|stage)$/);
@@ -87,7 +86,7 @@ export function phoneCardOf<C extends CardColumn>(columns: readonly C[], chosen:
     key === undefined ? undefined : columns.find((c) => c.key === key) ?? spare.find((c) => c.key === key);
   const lead = byKey(chosen?.lead) ?? columns.find(isTick);
   const actions = columns.filter((c) => c !== lead && isAction(c));
-  const shown = columns.filter((c) => c !== lead && !actions.includes(c) && c.label.trim() !== "");
+  const shown = columns.filter((c) => c !== lead && !actions.includes(c));
 
   const guess = titleOf(shown);
   const title = byKey(chosen?.primary) ?? guess.title;

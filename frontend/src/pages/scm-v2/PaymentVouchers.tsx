@@ -718,6 +718,7 @@ export const PaymentVouchers = () => {
       <DataGridCompat<PaymentVoucherRow>
         rows={rows}
         columns={columns}
+        mobileCard={{ primary: 'payee_name', sub: 'pv_number', state: 'status', cells: ['total_sen', 'voucher_date', 'notes', 'pay_bank'] }}
         storageKey={PV_LIST_STORAGE_KEY}
         exportName="Payment Vouchers"
         onExportPdf={(view) => void printList(view)}

@@ -1321,6 +1321,7 @@ export function PurchaseInvoicesListV2() {
                 loading={listLoading}
                 error={error ? (error as Error).message ?? "Failed to load" : null}
                 columns={columns}
+                mobileCard={{ primary: "supplier", sub: "invoice_number", state: "status", cells: ["outstanding", "due_date", "total", "supplier_invoice_ref"] }}
                 getRowKey={(r) => r.id}
                 getRowClassName={(r) =>
                   isCancelledDocStatus(r.status) ? "dt-row-cancelled" : undefined

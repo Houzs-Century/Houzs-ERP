@@ -1637,6 +1637,7 @@ export function MfgSalesOrdersListV2() {
             loading={listLoading}
             error={error ? (error as Error).message ?? "Failed to load" : null}
             columns={columns}
+            mobileCard={{ primary: "debtor_name", sub: "doc_no", state: "status", cells: ["customer_delivery_date", "balance", "amount", "stock_status"] }}
             getRowKey={(r) => r.doc_no}
             getRowClassName={(r) =>
               isCancelledDocStatus(r.status) ? "dt-row-cancelled" : undefined
