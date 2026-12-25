@@ -25,7 +25,16 @@ const bodyFor = (r: CatalogRoute): Record<string, unknown> => {
   return { ...Object.fromEntries(keys.map((k) => [k, sample(r.types?.[k] ?? "string")])), ...(r.requireBody ?? {}) };
 };
 
-const PAGES: Partial<Record<string, { body: Record<string, unknown>; page: (v: number) => unknown }>> = {
+const PAGES: Partial<Record<string, { body: Record<string, unknown>; page: (v: number) => unknown; company?: string }>> = {
+  "PUT /api/hr/late-days": {
+    body: { employeeId: 12, workDate: "2026-12-03", lateMin: 0, reason: "ZZTEST" },
+    page: (v) => ({ employees: [{ id: 12, name: "ZZTEST Person", empNo: "ZZTEST-12" }], days: [{ workDate: "2026-12-03", shiftStart: "09:00", clockIn: "09:24", punchLateMin: 24, lateMin: 25 - v, adjustment: null }], locked: false }),
+  },
+  "PATCH /api/scm/fabric-tracking/pos-sofa-tier": {
+    company: "2990",
+    body: { ids: ["f-1"], tier: "PRICE_4" },
+    page: (v) => ({ fabrics: [{ id: "f-1", fabric_code: "ZZTEST-01", fabric_description: "ZZTEST Linen", sofa_price_tier: "PRICE_2", pos_sofa_price_tier: v === 1 ? null : "PRICE_3" }] }),
+  },
   "PUT /api/hr/kpi/review": { body: { employeeId: 1, period: "2026-12", scores: [{ week: 1, metricId: "m", ratingX100: 300 }] }, page: (v) => ({ review: { scores: [{ week: 1, metricId: "m", ratingX100: v }] } }) },
   "PUT /api/scm/fabric-tier-addon/compartment-special": { body: { compartmentId: "c", tier2Delta: 3 }, page: (v) => [{ compartmentId: "c", tier2Delta: v }] },
   "PUT /api/scm/fabric-tier-addon/special": { body: { modelId: "c", tier2Delta: 3 }, page: (v) => [{ modelId: "c", tier2Delta: v }] },
@@ -85,7 +94,7 @@ function setup(r: CatalogRoute) {
   return { w, rows, log, deps };
 }
 
-const ask = (h: ReturnType<typeof setup>, r: CatalogRoute, company = "HOUZS") => proposeRouteChange(h.deps(), { method: r.method, path: concrete(r.path), body: PAGES[keyOf(r)]?.body ?? bodyFor(r), company, beforePath: null, title: null, ...((r.removes?.page ?? "").includes("{parent}") ? { parent: "101" } : {}) });
+const ask = (h: ReturnType<typeof setup>, r: CatalogRoute, company = PAGES[keyOf(r)]?.company ?? "HOUZS") => proposeRouteChange(h.deps(), { method: r.method, path: concrete(r.path), body: PAGES[keyOf(r)]?.body ?? bodyFor(r), company, beforePath: null, title: null, ...((r.removes?.page ?? "").includes("{parent}") ? { parent: "101" } : {}) });
 const approve = (h: ReturnType<typeof setup>) => confirmRouteAction(h.deps(), h.rows[0], "zz", true, "JVBERi0=", undefined, "1234");
 
 const CODES: Record<string, RegExp> = {

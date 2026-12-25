@@ -340,7 +340,7 @@ export function droppedRows(route: CatalogRoute, before: unknown, body: unknown,
     const short = list.findIndex((x) => every.some((k) => !(k in obj(x))));
     if (short >= 0) return `${at} row ${short + 1} must carry every field, because a field left out is reset: missing ${every.filter((k) => !(k in obj(list[short]))).join(", ")}. Read the current rows first and send them all.`;
     if (typeof check !== "string" && check.atLeast) {
-      if (list.length < was.length) return `${at} would drop ${was.length - list.length} of ${was.length} existing entries. ${DELETE_REASON}; the AI may correct or add rows here, never send fewer. Do it in the ERP.`;
+      if (list.length < was.length) return `${at} would drop ${was.length - list.length} of ${was.length} existing entries. Here the AI may correct or add rows, never send fewer. Do it in the ERP.`;
       continue;
     }
     const idOf = (x: unknown): string | null => {
@@ -363,7 +363,7 @@ export function droppedRows(route: CatalogRoute, before: unknown, body: unknown,
       if (n > 0) left.set(k, n - 1);
       else gone.push(k);
     }
-    if (gone.length) return `${at} would drop or change ${gone.length} existing entr${gone.length === 1 ? "y" : "ies"} (${gone.slice(0, 5).join(", ")}). ${DELETE_REASON}; the AI may only keep or add rows here. Do it in the ERP.`;
+    if (gone.length) return `${at} would drop or change ${gone.length} existing entr${gone.length === 1 ? "y" : "ies"} (${gone.slice(0, 5).join(", ")}). Here the AI may only keep or add rows. Do it in the ERP.`;
   }
   return null;
 }
@@ -419,7 +419,7 @@ export function bodyRefusal(route: CatalogRoute, body: unknown, allowRemovals = 
   for (const [key, refused] of Object.entries(route.refuseValues ?? {})) {
     if (allowRemovals) break;
     const hit = firstKey(body, (k, v) => k === key && refused.includes(String(v ?? "").trim().toUpperCase()));
-    if (hit) return `${hit} cannot be ${refused.join(" or ")} through the AI unless you ask for a removal (removes_rows): ${DELETE_REASON}.`;
+    if (hit) return `${hit} cannot be ${refused.join(" or ")} through the AI unless you ask for a removal (removes_rows), which waits for your own Approve in the ERP.`;
   }
   const refusedKeys = new Set((route.refuseKeys ?? []).map((k) => k.toLowerCase()));
   const refusedKey = refusedKeys.size ? firstKey(body, (k) => refusedKeys.has(k.toLowerCase())) : null;
@@ -429,10 +429,10 @@ export function bodyRefusal(route: CatalogRoute, body: unknown, allowRemovals = 
     if (zero) return `${zero} cannot be 0 or less through the AI: a line at no quantity is a removal (re-review of #6543). Do it in the ERP.`;
   }
   for (const [k, want] of Object.entries(route.requireBody ?? {})) {
-    if (obj(body)[k] !== want) return `Through the AI this route needs ${k}: ${JSON.stringify(want)}${route.requireBodyWhy ? `: ${route.requireBodyWhy}` : ""}.`;
+    if (obj(body)[k] !== want) return `Through the AI ${route.requireBodyWhy ?? "this action has one fixed value"}. Send ${k}: ${JSON.stringify(want)}.`;
   }
   const del = allowRemovals ? null : firstKey(body, (k, v) => (DELETE_UNDER_ANOTHER_NAME_FLAG.test(k) || DELETE_STAMP.test(k)) && v !== false && v !== null);
-  if (del) return `${del} takes the record out of every list, so ask for it as a removal (removes_rows): ${DELETE_REASON}.`;
+  if (del) return `${del} takes the record out of every list, so ask for it as a removal (removes_rows), which waits for your own Approve in the ERP.`;
   const binary = firstKey(body, (k) => BINARY_KEY.test(k)) ?? firstString(body, fileLike);
   if (binary) return `${binary} cannot be sent through the AI: files, signatures and data: URIs are only added by the person in the ERP.`;
   const link = firstKey(body, (k) => OUTSIDE_LINK_KEY.test(k));
@@ -697,7 +697,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const badRelay = relay ? (relayRouteRefusal(route, beforePath, relay) ?? (relayParam(method, asked, relay) ? null : "the AI cannot tell which of this path's ids the step reference stands for, so it could not read the number out of the ERP's answer. Do this step as its own card once the first one has run.")) : null;
   if (badRelay) return fail(`Not proposed: ${badRelay}`, 400, "relay refused", target);
   if (!relay && !removalReads && (hasParams || single || ((route.keepMapKeys || route.replacesRows) && beforePath))) {
-    if (!beforePath) return fail(`This route has no page the AI can read first, so it cannot check the record is yours to change (${route.method} ${route.path}). Do it in the ERP.`, 409, "no before-reader", target);
+    if (!beforePath) return fail(`The AI cannot read this record first, so it cannot show you what would change (${route.method} ${route.path}). Do it in the ERP.`, 409, "no before-reader", target);
     const r = await readRecord(deps.read, route, beforePath, body, req.company);
     if (!r.ok) {
       const why = r.status === 404 ? "it does not exist in this company, or it is not in your scope" : r.status === 401 || r.status === 403 ? "you may not open it" : r.message;
@@ -729,7 +729,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const twin = creates(route, beforePath) ? twinLine(await deps.twin({ method, path: asked, company: req.company, body })) : null;
   const lines = [
     req.title ? show(req.title) : relay ? `${method} ${asked.replace(relayToken(relay), `<the record step ${relay} opens>`)}` : `${method} ${asked}`,
-    `Company: ${req.company ?? "your current company"}${known || relay || removal ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
+    `Company: ${req.company ?? "your current company"}${known || relay || removal ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : route.review ? "" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
     ...(twin ? [twin] : []),
     ...(relay ? [relayLine(relay), "The ERP checks that record is yours to change when you click Approve, as you, exactly as it would have before this card was made. If it is not, this step does not go through and the job stops there."] : []),
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? `${call.reason ? ` (${call.reason})` : ""}: it is finished only by your own Approve click on the approval list in the ERP` : ""}`,

@@ -324,7 +324,7 @@
    "requireBody": {
     "scope": "unacked"
    },
-   "requireBodyWhy": "reminding everyone would wipe the record of who has already confirmed, so that is done by the person in the ERP",
+   "requireBodyWhy": "a reminder goes only to people who have not confirmed yet, because reminding everyone would wipe the record of who has",
    "reason": "delete is never offered through the AI connector (remind wipes everyone's acknowledgements)",
    "review": "notice-reminder",
    "namedBy": [
@@ -1071,13 +1071,13 @@
    "requireBody": {
     "keepCounts": true
    },
-   "requireBodyWhy": "a reopen without it drops every count people entered"
+   "requireBodyWhy": "a stock take is reopened with its counts kept, because without that every count people entered would be lost"
   },
   "POST /api/scm/delivery-orders-mfg": {
    "requireBody": {
     "asDraft": true
    },
-   "requireBodyWhy": "without it the create ships the DO and emails the customer at once; create a draft, then confirm it with a status change, which shows who is emailed",
+   "requireBodyWhy": "a delivery order is made as a draft first, so no stock leaves and nobody is emailed yet; confirm it afterwards with a change of status, and that card shows who is emailed",
    "contactLocked": true,
    "newLists": [
     "items"
@@ -1087,7 +1087,7 @@
    "requireBody": {
     "asDraft": true
    },
-   "requireBodyWhy": "without it the create ships the DO and emails the customer at once; create a draft, then confirm it with a status change, which shows who is emailed",
+   "requireBodyWhy": "a delivery order is made as a draft first, so no stock leaves and nobody is emailed yet; confirm it afterwards with a change of status, and that card shows who is emailed",
    "contactLocked": true,
    "body": [
     "asDraft",
@@ -2608,12 +2608,33 @@
   },
   "PUT /api/hr/late-days": {
    "tier": "high",
-   "reason": "lateness decides the attendance allowance and the short-hour deduction (money)",
+   "reason": "lateness decides the attendance allowance and the pay deducted",
    "body": [
     "employeeId",
     "workDate",
     "lateMin",
     "reason"
+   ],
+   "types": {
+    "employeeId": "integer",
+    "workDate": "string",
+    "lateMin": "integer|null",
+    "reason": "string"
+   },
+   "review": "late-day",
+   "reviewShows": [
+    "employeeId",
+    "workDate",
+    "lateMin",
+    "reason"
+   ],
+   "addGates": [
+    {
+     "kind": "requirePermission",
+     "args": [
+      "hr.employees.manage"
+     ]
+    }
    ]
   },
   "POST /api/hr/pay-rules": {
@@ -6934,7 +6955,12 @@
     "tier": "string"
    },
    "tier": "high",
-   "reason": "changes the price the 2990 POS sells sofas in these fabrics at (product pricing)"
+   "reason": "it changes the price 2990 sells sofas at",
+   "review": "fabric-tier",
+   "reviewShows": [
+    "ids",
+    "tier"
+   ]
   },
   "POST /api/scm/fabric-tracking/bulk-upsert": {
    "body": [
@@ -7981,7 +8007,7 @@
    "requireBody": {
     "asDraft": true
    },
-   "requireBodyWhy": "without it the create lands CONFIRMED and releases the order; the AI files a DRAFT and the person confirms it in the ERP, where the confirm gates (deposit, variants, dates) run",
+   "requireBodyWhy": "a sales order is made as a draft first; you confirm it yourself in the ERP, where the deposit, the choices on each item and the dates are checked",
    "newLists": [
     "items"
    ],

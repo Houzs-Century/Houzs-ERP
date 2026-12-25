@@ -224,9 +224,6 @@ const ROUTE_WORDS: Record<string, string> = {
   "bad path param": "The AI sent a request the ERP cannot read. Ask it to try again.",
   "unknown route": "Not proposed: the ERP has no such action through the AI. Ask the AI to look up what it can do.",
   "ambiguous route": "The AI cannot tell which action this is. Do it in the ERP.",
-  "setting not allowlisted": "The AI may never change this setting. Do it in the ERP yourself.",
-  "never tier": "The AI may never do this. Do it in the ERP yourself.",
-  "dead end": "The AI cannot do this yet. Do it in the ERP yourself.",
 };
 
 const CODE = /(?<![\w@./-])(?:[a-z][a-z0-9]*(?:_[a-zA-Z0-9]+)+|[a-z]+[A-Z][A-Za-z0-9]*)(?![\w@-]|\.[a-z])/g;
@@ -236,6 +233,8 @@ const QUOTED = /("(?:[^"\\]|\\.)*")/;
 export function inPlainWords(text: string): string {
   return text
     .replace(/\s*\((?:GET|POST|PUT|PATCH|DELETE) \/api[^)]*\)/g, "")
+    .replace(/\s*\((?:propose_\w+(?:, )?)+\)/g, "")
+    .replace(/ Send \w+: (?:true|false|"[^"]*")\./g, "")
     .split(QUOTED)
     .map((part, i) => (i % 2 ? part : prose(part).replace(/\bHTTP (\d{3})\b/g, "an ERP error").replace(CODE, (k) => fieldWords(k).toLowerCase()).replace(/ on this route\b/g, "").replace(/\bThis route\b/g, "This action").replace(/\bthis route\b/g, "this action")))
     .join("");

@@ -24,12 +24,12 @@ const MODULES: Record<string, string> = {
 };
 
 const WORDS: Record<string, string> = {
-  ac: "AutoCount", acc: "account", amt: "amount", ap: "AP", assr: "service case", bps: "rate (1/100 %)", bp: "rate (1/100 %)", cn: "credit note", ctn: "cartons", desc: "description",
-  dept: "department", do: "DO", doc: "document", ds: "DS", dp: "delivery planning", em: "EM", emp: "employee", epf: "EPF", eis: "EIS", eta: "ETA", etd: "ETD", foc: "free of charge",
-  ft: "ft", gl: "GL", grn: "GRN", hub: "hub", ic: "IC", id: "", ids: "", je: "journal entry", kg: "kg", km: "km", kpi: "KPI", lat: "latitude", lng: "longitude",
-  max: "maximum", min: "minimum", moq: "minimum order quantity", mrp: "MRP", myr: "RM", ncr: "NCR", no: "number", nos: "numbers", ot: "OT", pc: "purchase consignment",
-  pcb: "PCB", pct: "%", pic: "person in charge", pi: "purchase invoice", po: "PO", pos: "POS", pr: "purchase return", pwp: "PWP", qc: "QC", qty: "quantity", ref: "reference",
-  refs: "references", sku: "SKU", sla: "target time", so: "SO", sqm: "sq m", tf: "trade finance", tin: "TIN", tng: "TNG", uom: "unit",
+  ac: "AutoCount", acc: "account", ack: "confirmation", addr: "address", amt: "amount", ap: "AP", assr: "service case", bps: "%", bp: "%", bs: "BS", cn: "credit note", cs: "customer service", ctn: "cartons", desc: "description",
+  delta: "difference", dept: "department", disc: "discount", do: "DO", doc: "document", ds: "DS", dp: "delivery planning", em: "EM", emp: "employee", epf: "EPF", eis: "EIS", esb: "ESB", est: "estimated", eta: "ETA", etd: "ETD", foc: "free of charge",
+  ft: "ft", gl: "GL", gp: "gross profit", gps: "GPS", grn: "GRN", hub: "hub", ic: "IC", id: "", ids: "", img: "image", je: "journal entry", kg: "kg", km: "km", kpi: "KPI", lat: "latitude", lng: "longitude",
+  max: "maximum", min: "minimum", misc: "other", moq: "minimum order quantity", mrp: "MRP", myr: "RM", ncr: "NCR", no: "number", nos: "numbers", orig: "original", ot: "OT", pc: "purchase consignment",
+  pcb: "PCB", pct: "%", perm: "permission", pic: "person in charge", pi: "purchase invoice", pin: "PIN", pms: "PMS", po: "PO", pos: "POS", pr: "purchase return", puspakom: "PUSPAKOM", pwp: "PWP", qc: "QC", qty: "quantity", ref: "reference",
+  refs: "references", reg: "registration", rm: "(RM)", sku: "SKU", sla: "target time", so: "SO", socso: "SOCSO", sst: "SST", sqm: "sq m", tf: "trade finance", threepl: "3PL", tin: "TIN", tng: "TNG", uom: "unit", url: "link", whatsapp: "WhatsApp",
 };
 
 const FIELDS: Record<string, string> = {
@@ -77,8 +77,80 @@ const FIELDS: Record<string, string> = {
   address2: "Address 2",
   address3: "Address 3",
   address4: "Address 4",
-  tier2Delta: "Tier 2 price difference",
+  tier2_delta: "Tier 2 price difference",
+  tier3_delta: "Tier 3 price difference",
+  bps: "Rate",
+  pct: "Percent",
+  body_html: "Body",
+  l1_by_name: "First approval by",
+  doc_status_at_request: "Status when the request was made",
+  est_complete: "Expected to be finished",
+  no_event_reason: "Why there is no event",
+  no_fair: "Not for a fair",
+  rate_bp: "Rate",
+  rate_bps: "Rate",
+  weight_bp: "Weight",
+  start_min: "Shift start",
+  end_min: "Shift end",
+  delivery_start_min: "Delivery start",
+  delivery_end_min: "Delivery end",
+  start_hhmm: "Start time",
+  end_hhmm: "End time",
+  late_min: "Late",
+  buffer_min: "Gap between meetings",
+  max_hours: "Longest booking (hours)",
+  advance_days: "Book ahead up to (days)",
+  min_score_x100: "From score",
+  max_score_x100: "To score",
+  m3_milli: "Size (m³)",
+  unit_m3_milli: "Size of one (m³)",
+  capacity_m3: "Capacity (m³)",
+  eta_offset_s: "Arrives after leaving",
+  leg_duration_s: "Driving time",
+  leg_distance_m: "Driving distance",
+  radius_m: "Radius",
+  accuracy_m: "Accuracy",
+  cross_category_fee: "Extra fee when an order has more than one category",
+  cross_cat_followup_fee: "Fee for a later delivery of another category",
+  assr_case_id: "Service case",
+  zero_cost_ack: "Zero cost confirmed",
+  require_ack: "Readers must confirm",
+  assigned_to_2: "Assigned to (second person)",
+  default_assignee2_id: "Second default assignee",
+  logo_r2_key: "Logo file",
+  print_logo_r2_key: "Logo file for printing",
+  photo_r2_key: "Photo",
+  proof_r2_key: "Proof file",
+  record_r2_key: "Record file",
+  r2_key: "File",
+  img_key: "Image",
+  thumb_key: "Small picture",
+  photo_keys: "Photos",
+  attachment_key: "Attachment",
+  scan_file_key: "Scanned file",
+  sla_hours: "Target time (hours)",
+  summary_fee_sen: "Statement fee total",
+  qty_delta: "Change in quantity",
+  max_manual_disc_pct: "Largest manual discount %",
+  number_dept_id: "Department for the number",
+  per_floor_item: "Price per floor and item",
+  boost_min_gp_pct: "Boost from gross profit %",
+  boost_min_sales: "Boost from sales",
+  delivery_substatus: "Delivery status (Remark 4)",
+  vessel_voyage: "Vessel and voyage",
+  etd_port_klang: "ETD Port Klang",
+  ds_nos: "Dead stock numbers",
+  dry_run: "Only check, change nothing",
+  tpl: "Template",
 };
+
+const CLOCK = /^(delivery_)?(start|end)_min$/;
+const MINUTES = /^(late|buffer)_min$/;
+const PERCENT_X100 = /(^|_)bps?$/;
+const TIMES_100 = /_x100$/;
+const CUBIC = /(^|_)m3_milli$/;
+const SECONDS = /^(eta_offset|leg_duration)_s$/;
+const METRES = /^(leg_distance|radius|accuracy)_m$/;
 
 const CODE_FIELD = /(^|_)(status|stage|type|method|kind|mode|category|priority|outcome|result|action|decision|level|role)$/;
 const MONEY = /(^|_)(sen|centi)$/;
@@ -87,6 +159,11 @@ const snake = (k: string): string => k.replace(/([a-z0-9])([A-Z])/g, "$1_$2").to
 const sentence = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 const shortIds = (t: string): string => t.replace(UUID, (_all, tail: string) => `ID ending ${tail.slice(-6)}`);
 const identifier = (k: string): boolean => /^[a-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*$/.test(k);
+
+const oneWord = (w: string): string => {
+  const numbered = /^([a-z]{3,})(\d)$/.exec(w);
+  return numbered ? `${WORDS[numbered[1]] ?? numbered[1]} ${numbered[2]}` : (WORDS[w] ?? w);
+};
 
 /** A connector tool's name in words. */
 export const toolText = (tool: string): string => sentence(tool.replace(/_/g, " "));
@@ -100,7 +177,7 @@ export function fieldWords(key: string): string {
   const k = snake(key);
   const named = FIELDS[key] ?? FIELDS[k];
   if (named) return named;
-  const words = k.replace(MONEY, "").split("_").map((w) => WORDS[w] ?? w).filter(Boolean);
+  const words = k.replace(MONEY, "").replace(/^is_(?=.)/, "").replace(/_by_name$/, "_by").split("_").map(oneWord).filter(Boolean);
   return sentence(words.join(" ")) || "Record";
 }
 
@@ -116,6 +193,20 @@ export function fieldText(field: string): string {
 
 const money = (n: number): string => `RM ${(n / 100).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+const two = (n: number): string => String(n).padStart(2, "0");
+const many = (n: number, one: string): string => `${n.toLocaleString("en-MY")} ${one}${Math.abs(n) === 1 ? "" : "s"}`;
+
+function wholeNumber(k: string, n: number): string | null {
+  if (MONEY.test(k)) return money(n);
+  if (CLOCK.test(k) && n >= 0 && n <= 2880) return `${two(Math.floor(n / 60) % 24)}:${two(n % 60)}${n >= 1440 ? " (next day)" : ""}`;
+  if (MINUTES.test(k)) return many(n, "minute");
+  if (PERCENT_X100.test(k)) return `${n / 100}%`;
+  if (TIMES_100.test(k)) return String(n / 100);
+  if (CUBIC.test(k)) return `${n / 1000} m³`;
+  if (SECONDS.test(k)) return n % 60 === 0 ? many(n / 60, "minute") : many(n, "second");
+  return METRES.test(k) ? `${n.toLocaleString("en-MY")} m` : null;
+}
+
 const inBlock = (t: string): string => (/[;,\r\n]|: /.test(t) ? JSON.stringify(t) : t);
 
 function plainValue(key: string, given: unknown, indent: string, inside = false): string {
@@ -129,7 +220,10 @@ function plainValue(key: string, given: unknown, indent: string, inside = false)
   if (typeof v === "object") return Object.entries(v).map(([k, x]) => `${identifier(k) ? fieldWords(k) : inBlock(fieldWords(k))}: ${plainValue(k, x, `${indent}   `, true)}`).join("; ") || "(empty)";
   const t = String(v);
   const k = snake(key);
-  if (MONEY.test(k) && /^-?\d+$/.test(t)) return money(Number(t));
+  if (/^-?\d+$/.test(t)) {
+    const counted = wholeNumber(k, Number(t));
+    if (counted) return counted;
+  }
   if (/^(true|false)$/.test(t)) return t === "true" ? "Yes" : "No";
   if (/^\d{4}-\d\d-\d\d$/.test(t)) return fmtDate(t);
   if (/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(t)) return fmtDateTime(t);

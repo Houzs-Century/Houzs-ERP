@@ -8,6 +8,7 @@ import { positionGrantsWildcard } from "./positionPolicy";
 import { policyRowFromDb } from "./positionPolicyRows";
 import { applySalesJdOverride } from "./salesJdAccess";
 import { hasPermission } from "./permissions";
+import { reviewFabricTier, reviewLateDay } from "./mcp-route-reviews-hr-price";
 import { block } from "./mcp-safe-text";
 import { inLine as show, show as showJson } from "./mcp-shown";
 import { normalizePosSettingsGroup, POS_SETTINGS_GROUPS, type PosSettingsGroup } from "../scm/shared/pos-settings";
@@ -654,6 +655,10 @@ export async function reviewRoute(deps: ReviewDeps, route: CatalogRoute, params:
       return reviewNoticeReminder(before);
     case "pos-event":
       return reviewPosEvent(deps, b, before, company);
+    case "late-day":
+      return reviewLateDay(deps, b, company);
+    case "fabric-tier":
+      return reviewFabricTier(deps, b, company);
     case undefined:
       return { ok: true, lines: [], pin: "" };
   }

@@ -44,7 +44,7 @@ export function closedWhy(r: CatalogRoute): string | null {
   const stuck = deadEnd(r);
   if (stuck) return stuck;
   const params = Object.fromEntries((r.path.match(/:[A-Za-z_]\w*/g) ?? []).map((p) => [p.slice(1), "1"]));
-  if (Object.keys(params).length && !r.before && !r.current && !r.removes) return "the ERP has no page the AI can read first, so it cannot check the record is yours to change";
+  if (Object.keys(params).length && !r.before && !r.current && !r.removes) return "the AI cannot read this record first, so it cannot show you what would change";
   const page = beforePathFor(r, params);
   const readable = page ? classifyPath(page) : null;
   return readable && !readable.ok ? `the AI cannot read the record first: ${readable.reason}` : null;
