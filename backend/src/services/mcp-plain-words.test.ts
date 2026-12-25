@@ -1,3 +1,4 @@
+import { noteWords } from "./mcp-chat-card";
 import { describe, expect, it } from "vitest";
 import type { AuthUser } from "./auth";
 import { proposeJob } from "./mcp-bulk";
@@ -155,4 +156,9 @@ describe("every open action is put to the person in words", () => {
     const open = new Set(OPEN.map(keyOf));
     expect(EFFECT_ROUTES.filter((k) => !open.has(k))).toEqual([]);
   });
+});
+
+it("a heading with nothing under it is left out", () => {
+  expect(noteWords(["What you decide on, as the ERP holds it now:", "version: 1", "updated_at: 2026-12-16"])).toEqual([]);
+  expect(noteWords(["What you decide on, as the ERP holds it now:", "status: DRAFT"])).toHaveLength(2);
 });

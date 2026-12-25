@@ -99,6 +99,7 @@ export function noteWords(given: readonly string[]): string[] {
     }
   }
   flush();
+  if (out.at(-1)?.endsWith("as the ERP holds it now:")) out.pop();
   return out;
 }
 
