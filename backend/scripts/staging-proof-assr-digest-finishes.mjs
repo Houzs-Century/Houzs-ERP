@@ -122,7 +122,7 @@ try {
 
     await scene('System Health', async (_env, sp) => {
       const run = (job, min, status) => sp.unsafe(
-        `INSERT INTO public.job_runs (id, job, started_at, status, duration_ms) VALUES (gen_random_uuid(), $1, now() - make_interval(mins => $2::int), $3, $4)`,
+        `INSERT INTO public.job_runs (id, job, started_at, status, duration_ms) VALUES (gen_random_uuid(), $1, clock_timestamp() - make_interval(mins => $2::int), $3, $4)`,
         [job, min, status, status === 'ok' ? 1000 : null]);
       await run('sla', 16, 'running');
       await run('zz-young', 14, 'running');
@@ -132,7 +132,7 @@ try {
       const db = { execute: (q) => { const c = dialect.sqlToQuery(q); return sp.unsafe(c.sql, c.params); } };
       const jobs = new Map((await readJobs(db, Date.now())).map((j) => [j.job, j]));
       check('a daily run cut off 16 min ago is critical', jobs.get('sla').verdict === 'critical', jobs.get('sla').reason);
-      check('a run 14 min old is still ok', jobs.get('zz-young').verdict === 'ok');
+      check('a run 14 min old is still ok', jobs.get('zz-young').verdict === 'ok', jobs.get('zz-young').reason);
       check('finished by a later run: a warning, not OK', jobs.get('assr-digest').verdict === 'warning', jobs.get('assr-digest').reason);
     });
     throw UNDO;
