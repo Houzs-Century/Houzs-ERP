@@ -78,6 +78,8 @@ export type AttendanceView = {
   forgotOut: boolean;
   shiftEndMin: number;
   lateMin: number;
+  /** The lateness from the punch when HR reduced or cancelled it, else null. */
+  lateBeforeAdjustMin: number | null;
   regularMin: number;
   otMin: number;
   shortfallMin: number;
@@ -204,6 +206,7 @@ export function attendanceView(row: AttendanceRow, rules: AttendanceRules, siteN
     forgotOut,
     shiftEndMin: rules.endMin,
     lateMin: day?.lateMin ?? 0,
+    lateBeforeAdjustMin: inMin != null && rules.lateCapMin !== undefined ? computeAttendanceDay(inMin, inMin, { ...rules, lateCapMin: undefined }).lateMin : null,
     regularMin: stale ? 0 : day?.regularWorkMin ?? 0,
     otMin: open || stale ? 0 : day?.otMin ?? 0,
     shortfallMin: open || stale || !day ? 0 : day.shortfallMin,

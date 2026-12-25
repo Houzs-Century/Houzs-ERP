@@ -19,7 +19,7 @@ import type { Context } from "hono";
 import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb } from "../db/client";
-import { departments, hr_attendance, hr_attendance_settings, hr_employees, hr_public_holidays, hr_punch_sites, hr_working_hours } from "../db/schema";
+import { departments, hr_attendance, hr_attendance_settings, hr_employees, hr_late_adjustments, hr_public_holidays, hr_punch_sites, hr_working_hours } from "../db/schema";
 import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
@@ -251,6 +251,9 @@ hrAttendance.delete("/attendance/:id", async (c) => {
     .where(and(eq(hr_attendance.company_id, co.companyId), eq(hr_attendance.id, id)))
     .returning({ employee_id: hr_attendance.employee_id, work_date: hr_attendance.work_date, clock_in_at: hr_attendance.clock_in_at, clock_out_at: hr_attendance.clock_out_at });
   if (!done.length) return c.json({ error: "not_found_in_company" }, 404);
+  await getDb(c.env)
+    .delete(hr_late_adjustments)
+    .where(and(eq(hr_late_adjustments.company_id, co.companyId), eq(hr_late_adjustments.employee_id, done[0].employee_id), eq(hr_late_adjustments.work_date, done[0].work_date)));
   await applyDayDock(getDb(c.env), co.companyId, done[0].employee_id, done[0].work_date, 0, "");
   await audit(c, { action: "hr.attendance.delete", entityType: "hr_employee", entityId: done[0].employee_id, summary: `Removed attendance ${done[0].work_date}`, meta: done[0] });
   return c.json({ ok: true });

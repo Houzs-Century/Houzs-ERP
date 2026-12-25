@@ -26,7 +26,7 @@ function minuteColumn(key: string, label: string, of: (r: Row) => number, tone: 
 }
 
 const clock = (v: string | undefined) => (v ? <span className="font-mono">{v}</span> : <span className="text-ink-muted">-</span>);
-const remarksOf = (r: Row) => [r.holiday, r.day?.in && r.restDay ? "Worked on Sunday" : null, r.day?.halfLeave, r.day?.notes].filter(Boolean).join("; ");
+const remarksOf = (r: Row) => [r.holiday, r.day?.lateBeforeAdjustMin ? `Late adjusted by HR from ${minutesLabel(r.day.lateBeforeAdjustMin)}` : null, r.day?.in && r.restDay ? "Worked on Sunday" : null, r.day?.halfLeave, r.day?.notes].filter(Boolean).join("; ");
 const workedMin = (r: Row) => (r.day && !r.day.open && !r.day.forgotOut ? r.day.regularMin + r.day.otMin : 0);
 
 const COLUMNS: Column<Row>[] = [
