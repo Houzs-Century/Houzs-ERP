@@ -2423,6 +2423,10 @@
    "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)",
    "open": true
   },
+  "PUT /api/users/:id/full-access-granter": {
+   "tier": "never",
+   "reason": "who may give full access is ticked by a person in the ERP (owner 2026-12-25)"
+  },
   "PUT /api/position-policy/:positionId": {
    "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
    "open": true

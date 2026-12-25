@@ -551,12 +551,10 @@ export interface Invitation {
   email: string;
   role_id: number;
   role_name: string;
-  token: string;
   expires_at: string;
   created_at: string;
   accepted_at: string | null;
   invited_by_email: string | null;
-  invite_url?: string;
   email_status?: string | null;
   emailed_at?: string | null;
 }

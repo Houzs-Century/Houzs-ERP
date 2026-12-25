@@ -21,7 +21,7 @@ const COMPANIES = [
 // Rank-and-file Sales, holding no permissions. ASSR scopes by the caller's
 // GRANTS, not their role (owner 2026-07-20, #934), so this user's reach is
 // whatever allowedCompanyIds says — exactly a director's.
-const SALES = { department_name: "Sales", permissions_set: new Set<string>() };
+const SALES = { id: 9001, department_name: "Sales", permissions_set: new Set<string>(["service_cases.manage"]), page_access: {} };
 const DIRECTOR = { permissions_set: new Set<string>(["*"]) };
 
 interface Ctx {
@@ -205,7 +205,7 @@ describe("global search — company scoping (both directions)", () => {
   test("projects: unresolved company context degrades to single-company (legacy)", async () => {
     // No companyId and no allowedCompanyIds = pre-migration / cold-start. Legacy
     // single-company Houzs must keep working — no predicate, all rows.
-    const hits = await search("acme", {});
+    const hits = await search("acme", { user: DIRECTOR });
     expect(idsOfType(hits, "project")).toEqual([9001, 9002]);
   });
 
@@ -232,6 +232,30 @@ describe("global search — company scoping (both directions)", () => {
       user: SALES,
     });
     expect(idsOfType(only2990, "assr_case")).toEqual([9002]);
+  });
+
+  test("a caller gets only the kinds their own screens open", async () => {
+    const at = { companyId: HOUZS, allowedCompanyIds: [HOUZS] };
+    const nobody = { id: 9002, permissions_set: new Set<string>(), page_access: {} };
+    const kinds = async (user: Record<string, unknown> | undefined, ctx: Ctx = at) =>
+      [...new Set((await search("acme", { ...ctx, user })).map((h) => h.type))].sort();
+    expect(await kinds(undefined)).toEqual([]);
+    expect(await kinds(nobody, { companyId: HOUZS, allowedCompanyIds: [] })).toEqual([]);
+    expect(await kinds({ ...nobody, page_access: { "projects.list": "view" } }, { companyId: HOUZS, allowedCompanyIds: [] })).toEqual(["project"]);
+    expect(await kinds({ ...nobody, permissions_set: new Set(["users.read"]) }, { companyId: HOUZS, allowedCompanyIds: [] })).toEqual(["user"]);
+    expect(await kinds(DIRECTOR)).toEqual(["assr_case", "project", "user"]);
+  });
+
+  test("a sales director finds the members of their own department", async () => {
+    await env.DB.exec(`CREATE TABLE IF NOT EXISTS user_departments (user_id INTEGER, department_id INTEGER)`);
+    await env.DB.prepare(`UPDATE users SET department_id = NULL WHERE id = 9002`).run();
+    await env.DB.prepare(`INSERT OR IGNORE INTO departments (id, name) VALUES (9001, 'zz-search')`).run();
+    await env.DB.prepare(`UPDATE users SET department_id = 9001 WHERE id = 9001`).run();
+    const lead = { id: 9002, position_name: "Sales Director", permissions_set: new Set<string>(), page_access: {} };
+    const found = async (department_id: number | null) =>
+      idsOfType(await search("acme", { companyId: HOUZS, allowedCompanyIds: [], user: { ...lead, department_id } }), "user");
+    expect(await found(9001)).toEqual([9001]);
+    expect(await found(null)).toEqual([9002]);
   });
 
   test("ASSR gives office/directors the same grant-scoped reach", async () => {

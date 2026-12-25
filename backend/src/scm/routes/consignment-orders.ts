@@ -475,6 +475,7 @@ consignmentOrders.get('/:docNo', async (c) => {
    verbatim (mfg-sales-orders gates it on scm.so.attribute_other), so a scoped
    rep can book a new consignment order under someone else's name. */
 consignmentOrders.post('/', async (c) => {
+  const co = requireActiveCompanyId(c); if (!co.ok) return c.json(co.refusal, 409);
   let body: Record<string, unknown>;
   try { body = (await c.req.json()) as Record<string, unknown>; } catch { return c.json({ error: 'invalid_json' }, 400); }
   const customerName = (body.debtorName ?? body.customerName) as string | undefined;
@@ -573,7 +574,7 @@ consignmentOrders.post('/', async (c) => {
       p_name:  customerName,
       p_phone: normPhone,
       p_email: typeof body.email === 'string' && body.email.trim() ? body.email.trim() : null,
-      p_company_id: activeCompanyId(c) ?? null,
+      p_company_id: co.companyId,
     });
     if (customerErr) {
       console.error('[consignment-order] customer resolve failed:', customerErr.message ?? customerErr);
@@ -693,7 +694,7 @@ consignmentOrders.post('/', async (c) => {
   const { error: hErr } = await insertWithDocNoRetry<{ doc_no: string }>(
     () => nextDocNo(sb, c),
     (n) => { docNo = n; return sb.from('consignment_sales_orders').insert({
-    company_id: activeCompanyId(c),
+    company_id: co.companyId,
     doc_no: docNo,
     transfer_to: (body.transferTo as string) ?? null,
     so_date: dateOrNull(body.soDate) ?? todayMyt(),

@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
 import { requirePermission } from "../middleware/auth";
+import { hasPermission } from "../services/permissions";
+import { allowedCompanyIds } from "../scm/lib/companyScope";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -13,6 +15,13 @@ const SORT_MAP: Record<string, string> = {
 };
 
 app.get("/", requirePermission("settings.manage"), async (c) => {
+  if (!hasPermission(c.get("user").permissions_set, "*")) {
+    const mine = c.get("companyGrantsUnread") === true ? [] : (allowedCompanyIds(c) ?? []);
+    const active = await c.env.DB.prepare("SELECT id FROM companies WHERE is_active = 1").all<{ id: number }>();
+    if (!active.results.every((r) => mine.includes(Number(r.id)))) {
+      return c.json({ error: "The change history covers every company, so it opens only for someone who works in all of them.", code: "all_companies_only" }, 403);
+    }
+  }
   const action = c.req.query("action");
   const entityType = c.req.query("entity_type");
   const entityId = c.req.query("entity_id");

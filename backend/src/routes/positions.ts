@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
+import { ownerTierGate } from "./lib/owner-tier-gate";
 import { PAGES, fullAccessMap, type AccessLevel } from "../services/pageAccess";
 import { positionGrantsWildcard, resolvePositionPolicy } from "../services/positionPolicy";
 import { loadPositionPolicyRow } from "../services/positionPolicyRows";
@@ -14,6 +15,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 
 
 const app = new Hono<{ Bindings: Env }>();
+app.use("*", ownerTierGate("positions"));
 
 const slugify = (s: string): string =>
   s

@@ -23,6 +23,7 @@ const { get, patch, post, success, error, confirm, me } = vi.hoisted(() => ({
 vi.mock("../../api/client", () => ({ api: { get, patch, post } }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success, error }) }));
 vi.mock("../../hooks/useDialog", () => ({ useDialog: () => ({ confirm, prompt: vi.fn() }) }));
+vi.mock("./FullAccessGranterCard", () => ({ FullAccessGranterCard: () => null }));
 vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ user: me.value }) }));
 
 import { TeamMemberProfile } from "./TeamMemberProfile";

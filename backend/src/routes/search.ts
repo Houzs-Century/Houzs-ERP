@@ -9,11 +9,16 @@ import {
   scopeToCompany,
   type CompanyScopeCtx,
 } from "../scm/lib/companyScope";
-import { assrCompanySql } from "./assr";
+import { assrCompanySql, assrVisibilityScope, canAccessServiceCases } from "./assr";
 import { inArm, poIdsForSoDocNos, soDocNosByRef } from "../scm/lib/so-ref-search";
 import { initialsLikes } from "../services/projects";
-import { scmAreaReadable } from "../scm/middleware/area-guard";
+import { scmDoorReadable, type ScmDoor } from "../scm/middleware/area-guard";
+import { canViewAllSales, canViewAllSalesOrders } from "../scm/lib/houzs-perms";
+import { applySoScope, resolveSalesScopeIds } from "../scm/lib/salesScope";
 import type { AuthUser } from "../services/auth";
+import { meetsLevel } from "../services/pageAccess";
+import { hasPermission } from "../services/permissions";
+import { isSalesDirectorUser } from "../services/pmsAccess";
 import { NOTE_KIND_WORD } from "../acc/credit-notes";
 import { salesOrderRefOf } from "../../../shared/src/lib/customer-ref";
 
@@ -58,21 +63,71 @@ type HitType =
   | "consignment_return"
   | "ds_number";
 
-const AREA_OF = {
-  supplier: "scm.procurement.suppliers",
-  customer: "scm.finance.accounting",
-  credit_note: "scm.finance.accounting",
-  receipt: "scm.finance.accounting",
-  delivery_return: "scm.sales.returns",
-  payment_voucher: "scm.finance.accounting",
-  pc_order: "scm.consignment.po_orders",
-  pc_receive: "scm.consignment.po_receives",
-  pc_return: "scm.consignment.po_returns",
-  consignment_order: "scm.consignment.orders",
-  consignment_note: "scm.consignment.notes",
-  consignment_return: "scm.consignment.returns",
-  ds_number: "scm.warehouse.inventory",
-} as const satisfies Partial<Record<HitType, string>>;
+type ScmType = Exclude<HitType, "project" | "assr_case" | "user">;
+
+const plain = (area: string): ScmDoor => ({ area, inheritsFrom: null, salesPass: false, openRead: false });
+
+/** The read door of each source's own list, as scm/index.ts mounts it. */
+export const DOOR_OF: Record<ScmType, ScmDoor> = {
+  sales_order: { ...plain("scm.sales.orders"), salesPass: true },
+  product: { ...plain("scm.procurement.products"), openRead: true },
+  purchase_order: plain("scm.procurement.po"),
+  grn: plain("scm.procurement.grn"),
+  delivery_order: { area: "scm.sales.delivery", inheritsFrom: "scm.sales.orders", salesPass: true, openRead: false },
+  sales_invoice: { area: "scm.sales.invoices", inheritsFrom: "scm.sales.orders", salesPass: true, openRead: false },
+  purchase_invoice: plain("scm.procurement.pi"),
+  supplier: plain("scm.procurement.suppliers"),
+  customer: plain("scm.finance.accounting"),
+  credit_note: plain("scm.finance.accounting"),
+  receipt: plain("scm.finance.accounting"),
+  delivery_return: plain("scm.sales.returns"),
+  payment_voucher: plain("scm.finance.accounting"),
+  pc_order: plain("scm.consignment.po_orders"),
+  pc_receive: plain("scm.consignment.po_receives"),
+  pc_return: plain("scm.consignment.po_returns"),
+  consignment_order: plain("scm.consignment.orders"),
+  consignment_note: plain("scm.consignment.notes"),
+  consignment_return: plain("scm.consignment.returns"),
+  ds_number: plain("scm.warehouse.inventory"),
+};
+
+const SCM_TYPES = Object.keys(DOOR_OF) as ScmType[];
+
+/** Which SCM sources this caller could open. No user (a headless job) gets none. */
+export function openableTypes(user: AuthUser | null): Set<ScmType> {
+  return new Set(SCM_TYPES.filter((t) => scmDoorReadable(user, DOOR_OF[t])));
+}
+
+const callerOf = (c: CompanyScopeCtx) => (c.get("user") as AuthUser | undefined) ?? null;
+
+type Rows = PromiseLike<{ data: unknown; error: unknown }>;
+type SalesType = "sales_order" | "delivery_order" | "sales_invoice" | "delivery_return" | "consignment_order";
+type OwnRows = (type: SalesType) => Promise<<Q>(q: Q) => Q>;
+
+function ownRowsOf(user: AuthUser, env: Env, sb: ReturnType<typeof getSupabaseService>): OwnRows {
+  const me = { get: () => user };
+  let mine: Promise<string[] | null> | undefined;
+  return async (type) => {
+    const all = type === "sales_order" ? canViewAllSalesOrders(me) : canViewAllSales(me);
+    const ids = all ? null : await (mine ??= resolveSalesScopeIds(sb, env, user.id, false));
+    return <Q>(q: Q): Q => {
+      if (ids === null) return q;
+      return type === "sales_order" ? applySoScope(q, ids) : (q as { in(col: string, v: string[]): Q }).in("salesperson_id", ids);
+    };
+  };
+}
+
+function memberSql(user: AuthUser | null): string | null {
+  if (user === null) return null;
+  if (hasPermission(user.permissions_set, "users.read")) return "";
+  if (!isSalesDirectorUser(user)) return null;
+  const dept = Number(user.department_id);
+  if (!Number.isInteger(dept) || dept <= 0) return ` AND u.id = ${Number(user.id)}`;
+  return ` AND (u.department_id = ${dept} OR u.id IN (SELECT user_id FROM user_departments WHERE department_id = ${dept}))`;
+}
+
+const canOpenProjects = (user: AuthUser | null) =>
+  user !== null && (hasPermission(user.permissions_set, "*") || meetsLevel(user.page_access["projects.list"] ?? "none", "partial"));
 
 /**
  * What the search could not read. Empty on a healthy search; a source lands
@@ -136,9 +191,15 @@ export async function runGlobalSearch(
   const projectCoSql = activeCompanySql(c);
   const assrCoSql = assrCompanySql(c);
 
+  const user = callerOf(c);
+  const members = memberSql(user);
+  const casesOpen = user !== null && canAccessServiceCases(c, user, ["service_cases.read"]);
+  const caseRows = casesOpen ? (await assrVisibilityScope({ get: () => user, env }))("assr_cases.").sql : "";
+  const none = { results: [] };
+
   const projectWords = projectWordSearch(raw);
   const [projectRows, assrRows, userRows] = await Promise.all([
-    env.DB.prepare(
+    !canOpenProjects(user) ? none : env.DB.prepare(
       `SELECT id, code, name, stage, start_date
          FROM projects
         WHERE archived_at IS NULL
@@ -155,12 +216,12 @@ export async function runGlobalSearch(
         start_date: string | null;
       }>(),
 
-    env.DB.prepare(
+    !casesOpen ? none : env.DB.prepare(
       `SELECT id, assr_no, customer_name, complaint_issue, status, complained_date
          FROM assr_cases
         WHERE archived_at IS NULL
           AND (assr_no LIKE ?1 OR customer_name LIKE ?1 OR phone LIKE ?1
-               OR complaint_issue LIKE ?1 OR doc_no LIKE ?1 OR po_no LIKE ?1 OR ref_no LIKE ?1)${assrCoSql}
+               OR complaint_issue LIKE ?1 OR doc_no LIKE ?1 OR po_no LIKE ?1 OR ref_no LIKE ?1)${assrCoSql}${caseRows}
         ORDER BY complained_date DESC NULLS LAST, id DESC
         LIMIT ${PER_SOURCE_LIMIT}`
     )
@@ -174,12 +235,12 @@ export async function runGlobalSearch(
         complained_date: string | null;
       }>(),
 
-    env.DB.prepare(
+    members === null ? none : env.DB.prepare(
       `SELECT u.id, u.name, u.email, u.user_type, r.name AS role_name
          FROM users u
          LEFT JOIN roles r ON r.id = u.role_id
         WHERE COALESCE(u.status, 'active') != 'disabled'
-          AND (u.name LIKE ?1 OR u.email LIKE ?1 OR r.name LIKE ?1)
+          AND (u.name LIKE ?1 OR u.email LIKE ?1 OR r.name LIKE ?1)${members}
         ORDER BY u.name ASC
         LIMIT ${PER_SOURCE_LIMIT}`
     )
@@ -252,19 +313,23 @@ async function appendScmHits(
   const wildcard = searchPattern(raw, true);
   if (!wildcard) return;
 
+  const user = callerOf(c);
+  const can = openableTypes(user);
+  if (user === null || can.size === 0) return;
+
   let sb: ReturnType<typeof getSupabaseService>;
   try {
     sb = getSupabaseService(env);
   } catch (e) {
     console.warn("[search] SCM client unavailable:", (e as Error)?.message ?? e);
-    const can = openableNewerTypes((c.get("user") as AuthUser | undefined) ?? null);
-    degraded.push(...SCM_SOURCE_TYPES.filter((t) => !(t in AREA_OF) || can.has(t as keyof typeof AREA_OF)));
+    degraded.push(...can);
     return;
   }
 
   let soRefDocNos: string[] = [];
   let soRefPoIds: string[] = [];
-  if (wildcard.startsWith("%")) {
+  const usesSoRef = can.has("purchase_order") || can.has("delivery_order") || can.has("sales_invoice");
+  if (wildcard.startsWith("%") && usesSoRef) {
     try {
       soRefDocNos = await soDocNosByRef(sb, c, raw);
       soRefPoIds = await poIdsForSoDocNos(sb, soRefDocNos);
@@ -325,31 +390,19 @@ async function appendScmHits(
         `notes.ilike.${wildcard}`
     );
 
-  const newer = appendNewerScmHits(c, sb, wildcard, hits, degraded);
-  const consignment = appendConsignmentHits(c, sb, wildcard, hits, degraded);
+  const own = ownRowsOf(user, env, sb);
+  const run = async (type: ScmType, q: () => Rows | Promise<Rows>) => (can.has(type) ? await q() : { data: [], error: null });
+  const newer = appendNewerScmHits(c, sb, wildcard, hits, degraded, own);
+  const consignment = appendConsignmentHits(c, sb, wildcard, hits, degraded, own);
   const ds = appendDsHits(c, sb, wildcard, hits, degraded);
   const [soRes, prodRes, poRes, grnRes, doRes, siRes, piRes] = await Promise.allSettled([
-    scopeToCompany(soQuery, c)
-      .order("so_date", { ascending: false })
-      .limit(PER_SOURCE_LIMIT),
-    scopeToCompany(prodQuery, c)
-      .order("code", { ascending: true })
-      .limit(PER_SOURCE_LIMIT),
-    scopeToCompany(poQuery, c)
-      .order("po_date", { ascending: false })
-      .limit(PER_SOURCE_LIMIT),
-    scopeToCompany(grnQuery, c)
-      .order("received_at", { ascending: false })
-      .limit(PER_SOURCE_LIMIT),
-    scopeToCompany(doQuery, c)
-      .order("do_date", { ascending: false })
-      .limit(PER_SOURCE_LIMIT),
-    scopeToCompany(siQuery, c)
-      .order("invoice_date", { ascending: false })
-      .limit(PER_SOURCE_LIMIT),
-    scopeToCompany(piQuery, c)
-      .order("invoice_date", { ascending: false })
-      .limit(PER_SOURCE_LIMIT),
+    run("sales_order", async () => (await own("sales_order"))(scopeToCompany(soQuery, c)).order("so_date", { ascending: false }).limit(PER_SOURCE_LIMIT)),
+    run("product", () => scopeToCompany(prodQuery, c).order("code", { ascending: true }).limit(PER_SOURCE_LIMIT)),
+    run("purchase_order", () => scopeToCompany(poQuery, c).order("po_date", { ascending: false }).limit(PER_SOURCE_LIMIT)),
+    run("grn", () => scopeToCompany(grnQuery, c).order("received_at", { ascending: false }).limit(PER_SOURCE_LIMIT)),
+    run("delivery_order", async () => (await own("delivery_order"))(scopeToCompany(doQuery, c)).order("do_date", { ascending: false }).limit(PER_SOURCE_LIMIT)),
+    run("sales_invoice", async () => (await own("sales_invoice"))(scopeToCompany(siQuery, c)).order("invoice_date", { ascending: false }).limit(PER_SOURCE_LIMIT)),
+    run("purchase_invoice", () => scopeToCompany(piQuery, c).order("invoice_date", { ascending: false }).limit(PER_SOURCE_LIMIT)),
   ]);
 
   for (const r of sourceRows(soRes, "sales_order", degraded)) {
@@ -471,30 +524,17 @@ async function appendScmHits(
   await ds;
 }
 
-/** Which of the six newer sources this caller could open. A caller with no user
- *  on the context (a headless job) gets none: the stricter answer. */
-export function openableNewerTypes(user: AuthUser | null): Set<keyof typeof AREA_OF> {
-  const out = new Set<keyof typeof AREA_OF>();
-  for (const [type, area] of Object.entries(AREA_OF) as Array<[keyof typeof AREA_OF, string]>) {
-    if (scmAreaReadable(user, area)) out.add(type);
-  }
-  return out;
-}
-
-
 async function appendNewerScmHits(
   c: CompanyScopeCtx,
   sb: ReturnType<typeof getSupabaseService>,
   w: string,
   hits: Hit[],
   degraded: HitType[],
+  own: OwnRows,
 ): Promise<void> {
-  const user = (c.get("user") as AuthUser | undefined) ?? null;
-  const can = openableNewerTypes(user);
-  if (can.size === 0) return;
+  const can = openableTypes(callerOf(c));
   const skip = Promise.resolve({ data: [], error: null });
-  const run = (type: keyof typeof AREA_OF, q: () => PromiseLike<{ data: unknown; error: unknown }>) =>
-    can.has(type) ? q() : skip;
+  const run = (type: ScmType, q: () => Rows | Promise<Rows>) => (can.has(type) ? q() : skip);
 
   const [supRes, custRes, noteRes, rcptRes, drcptRes, drRes, pvRes] = await Promise.allSettled([
     run("supplier", () => scopeToCompany(
@@ -517,10 +557,10 @@ async function appendNewerScmHits(
       sb.from("acc_debtor_receipts").select("id, receipt_number, receipt_date, status, debtor:acc_debtors(name)")
         .ilike("receipt_number", w), c,
     ).order("receipt_date", { ascending: false }).limit(PER_SOURCE_LIMIT)),
-    run("delivery_return", () => scopeToCompany(
+    run("delivery_return", async () => (await own("delivery_return"))(scopeToCompany(
       sb.from("delivery_returns").select("id, return_number, do_doc_no, debtor_name, return_date, status")
         .or(`return_number.ilike.${w},do_doc_no.ilike.${w},debtor_name.ilike.${w}`), c,
-    ).order("return_date", { ascending: false }).limit(PER_SOURCE_LIMIT)),
+    )).order("return_date", { ascending: false }).limit(PER_SOURCE_LIMIT)),
     run("payment_voucher", () => scopeToCompany(
       sb.from("payment_vouchers").select("id, pv_number, payee_name, bill_ref, voucher_date, status")
         .or(`pv_number.ilike.${w},payee_name.ilike.${w},bill_ref.ilike.${w}`), c,
@@ -626,7 +666,7 @@ async function appendNewerScmHits(
 }
 
 type ConsignmentSource = {
-  type: keyof typeof AREA_OF;
+  type: ScmType;
   table: string;
   cols: string;
   docNo: string;
@@ -660,7 +700,7 @@ export async function appendDsHits(
   hits: Hit[],
   degraded: HitType[],
 ): Promise<void> {
-  if (!openableNewerTypes((c.get("user") as AuthUser | undefined) ?? null).has("ds_number")) return;
+  if (!openableTypes(callerOf(c)).has("ds_number")) return;
   if (!/ds/i.test(w)) return;
   const [res] = await Promise.allSettled([scopeToCompany(
     sb.from("dead_stock_tags").select("id, ds_no, item_code, product_name, status, created_at").ilike("ds_no", w), c,
@@ -683,13 +723,16 @@ async function appendConsignmentHits(
   w: string,
   hits: Hit[],
   degraded: HitType[],
+  own: OwnRows,
 ): Promise<void> {
-  const can = openableNewerTypes((c.get("user") as AuthUser | undefined) ?? null);
+  const can = openableTypes(callerOf(c));
   const sources = CONSIGNMENT_SOURCES.filter((s) => can.has(s.type));
   if (sources.length === 0) return;
-  const results = await Promise.allSettled(sources.map((s) => scopeToCompany(
-    sb.from(s.table).select(s.cols).ilike(s.docNo, w), c,
-  ).order(s.date, { ascending: false }).limit(PER_SOURCE_LIMIT)));
+  const results = await Promise.allSettled(sources.map(async (s) => {
+    const q = scopeToCompany(sb.from(s.table).select(s.cols).ilike(s.docNo, w), c);
+    const rows = s.type === "consignment_order" ? (await own("consignment_order"))(q) : q;
+    return await rows.order(s.date, { ascending: false }).limit(PER_SOURCE_LIMIT);
+  }));
   sources.forEach((s, i) => {
     for (const r of sourceRows(results[i]!, s.type, degraded)) {
       const no = str(r[s.docNo]);
@@ -707,29 +750,6 @@ async function appendConsignmentHits(
     }
   });
 }
-
-const SCM_SOURCE_TYPES = [
-  "sales_order",
-  "product",
-  "purchase_order",
-  "grn",
-  "delivery_order",
-  "sales_invoice",
-  "purchase_invoice",
-  "supplier",
-  "customer",
-  "credit_note",
-  "receipt",
-  "delivery_return",
-  "payment_voucher",
-  "pc_order",
-  "pc_receive",
-  "pc_return",
-  "consignment_order",
-  "consignment_note",
-  "consignment_return",
-  "ds_number",
-] as const satisfies readonly HitType[];
 
 function sourceRows(
   res: PromiseSettledResult<{ data: unknown; error: unknown }>,

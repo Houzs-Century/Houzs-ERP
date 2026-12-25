@@ -2,8 +2,7 @@ import { SELF, env } from "cloudflare:test";
 import { describe, expect, test, beforeEach } from "vitest";
 import { checkRateLimit, clearRateLimit } from "../src/middleware/rateLimit";
 
-// Login brute-force limiter (KV-backed). The vitest config now binds an
-// isolated SESSION_CACHE KV so this exercises the real path, not fail-open.
+// Login brute-force limiter, counted in the auth_attempts table.
 
 async function login(email: string, password = "wrong") {
   const res = await SELF.fetch("https://test.local/api/auth/login", {
@@ -16,7 +15,7 @@ async function login(email: string, password = "wrong") {
 
 describe("rate limiting", () => {
   beforeEach(async () => {
-    // Clear any KV state from a previous test (keys are email:ip).
+    // Clear the count from a previous test (keys are email:ip).
     await clearRateLimit({ env } as any, "login", "lockme@test.local:1.2.3.4");
   });
 
@@ -42,8 +41,8 @@ describe("rate limiting", () => {
     expect(res.status).toBe(401);
   });
 
-  test("checkRateLimit returns null (fail-open) when KV is absent", async () => {
-    const noKv = { env: {} } as any;
-    expect(await checkRateLimit(noKv, "x", "y")).toBeNull();
+  test("checkRateLimit lets the call through when the counter is unavailable", async () => {
+    const noDb = { env: {} } as any;
+    expect(await checkRateLimit(noDb, "x", "y")).toBeNull();
   });
 });

@@ -31,8 +31,9 @@ import { api, tokenStore } from "../api/client";
 import { prepareImageForUpload } from "../lib/imagePipeline";
 import { useAuth } from "../auth/AuthContext";
 import { isSalesDirectorUser } from "../auth/salesAccess";
+import { mayChangeMemberStatus } from "../mobile/member-invite-form";
 import { relativeTime, cn } from "../lib/utils";
-import { inviteExpiry, inviteLink } from "../lib/invitations";
+import { copyNewInviteLink, inviteExpiry } from "../lib/invitations";
 import { formatPhone } from "../../../shared/src/vendor/shared/phone";
 import type { TeamMember, Invitation, Role, Department, Position } from "../types";
 import { MemberOrgPerformance } from "./team/MemberOrgPerformance";
@@ -889,12 +890,10 @@ function MembersTab({
     }
   }
 
-  function copyInviteLink(inv: Invitation) {
-    const link = inviteLink(inv);
-    navigator.clipboard.writeText(link).then(
-      () => toast.success("Invite link copied to clipboard"),
-      () => toast.error("Couldn't access clipboard")
-    );
+  async function copyInviteLink(inv: Invitation) {
+    const copied = await copyNewInviteLink(inv);
+    if (copied.ok) toast.success(copied.text);
+    else toast.error(copied.text);
   }
 
   async function resendInvite(inv: Invitation) {
@@ -1741,7 +1740,7 @@ function MembersTab({
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    copyInviteLink(inv);
+                    void copyInviteLink(inv);
                   }}
                   className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary transition-colors hover:border-accent/40 hover:bg-accent-soft/50 hover:text-accent"
                 >
@@ -2393,7 +2392,7 @@ function DetailKV({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function MemberDetail({
+export function MemberDetail({
   user,
   members,
   departments,
@@ -2628,10 +2627,12 @@ function MemberDetail({
                   <Mail size={13} /> Resend invitation
                 </button>
               )}
-              <button type="button" onClick={onToggleStatus} className={actionCls}>
-                {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
-                {isActive ? "Disable account" : "Enable account"}
-              </button>
+              {mayChangeMemberStatus(!canManage, user.status) && (
+                <button type="button" onClick={onToggleStatus} className={actionCls}>
+                  {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
+                  {isActive ? "Disable account" : "Enable account"}
+                </button>
+              )}
               {canManage && (
                 <button
                   type="button"
@@ -3458,10 +3459,12 @@ export function EditMemberPanel({
             <Mail size={13} /> Resend invitation
           </button>
         )}
-        <button type="button" onClick={() => onToggleStatus(user)} className={actionCls}>
-          {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
-          {isActive ? "Disable account" : "Enable account"}
-        </button>
+        {mayChangeMemberStatus(salesDirScoped, user.status) && (
+          <button type="button" onClick={() => onToggleStatus(user)} className={actionCls}>
+            {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
+            {isActive ? "Disable account" : "Enable account"}
+          </button>
+        )}
         {editMemberOffers("delete", salesDirScoped) && (
         <button
           type="button"
@@ -4939,7 +4942,7 @@ export function InvitePanel({
         position_id: scoped ? undefined : positionId || undefined,
         manager_id: managerId || undefined,
         phone: phone.trim() || undefined,
-        company_ids: scoped ? undefined : companyIds,
+        company_ids: scoped || !multiCompany ? undefined : companyIds,
         password: pw || undefined,
         pos_pin: pin || undefined,
       });
