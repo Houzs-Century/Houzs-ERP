@@ -10,7 +10,7 @@ import type { Env } from "../../types";
 import { getDb } from "../../db/client";
 import { hr_attendance, hr_employees, hr_hour_deductions, hr_ot_claims, hr_public_holidays, hr_working_hours } from "../../db/schema";
 import { isPaidLeaveStatus, minutesFromWorkDate } from "../../scm/shared/hr-attendance";
-import { MIN_DOCK_HOURS, isWorkingDay, noClockoutDockHours, punchDayHours, punchShortfallHours, rulesForEmployeeHours } from "../../scm/shared/hr-labor";
+import { MIN_DOCK_HOURS, isWorkingDay, noClockoutDockHours, punchDayHours, punchLateMinutes, punchShortfallHours, rulesForEmployeeHours } from "../../scm/shared/hr-labor";
 import { MIN_AUTO_OT_MIN, MIN_REST_DAY_OT_MIN, isDriverPosition, planAutoOtClaim, punchOtMinutes } from "./hr-ot";
 import { outstationEmployees } from "./hr-ot-outstation";
 import { asDate, punchDayState } from "./hr-attendance-view";
@@ -155,11 +155,11 @@ export async function syncDayFromPunch(db: Db, companyId: number, attendanceId: 
   const hrCredited = rows.some((r) => r.source === "MANUAL");
   const forgottenDock = hrCredited ? 0 : noClockoutDockHours({ forgotten, workingDay, workDate: day.work_date, standardWorkMin: rules.standardWorkMin });
   const short = !workingDay ? 0 : forgotten ? forgottenDock : broken ? 0 : afterHalfDayLeave(punchShortfallHours(inMin, outMin, rules), day.half_leave_status, rules.standardWorkMin);
-  const late = Math.max(0, inMin - rules.startMin);
+  const late = punchLateMinutes(inMin, outMin, rules);
   const dockNote =
     forgotten && forgottenDock > 0
       ? `Auto: no punch-out - half day ${short}h (from punch)`
-      : `Auto: short ${short}h${late > rules.lateGraceMin ? `, late ${late} min` : ""} (from punch)`;
+      : `Auto: short ${short}h${late > 0 ? `, late ${late} min` : ""} (from punch)`;
   await applyDayDock(db, companyId, day.employee_id, day.work_date, short, dockNote);
 
   /* Overtime from the same punch (HC-0125 hybrid). A forgotten or broken punch earns

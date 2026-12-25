@@ -1125,6 +1125,23 @@ export const hr_attendance = pgTable(
   (t) => [uniqueIndex("uq_hr_attendance_day").on(t.employee_id, t.work_date), index("idx_hr_attendance_company_date").on(t.company_id, t.work_date)],
 );
 
+// ── HR: late days HR reduced or cancelled before the payroll is finalised (owner 2026-12-25) ──
+export const hr_late_adjustments = pgTable(
+  "hr_late_adjustments",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    company_id: bigint("company_id", { mode: "number" }).notNull(),
+    employee_id: bigint("employee_id", { mode: "number" }).notNull(),
+    work_date: date("work_date", { mode: "string" }).notNull(),
+    late_min: integer("late_min").notNull(),
+    reason: text("reason").notNull(),
+    created_at: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    updated_at: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    updated_by: integer("updated_by"),
+  },
+  (t) => [uniqueIndex("uq_hr_late_adjustments_day").on(t.company_id, t.employee_id, t.work_date)],
+);
+
 // ── HR: working hours + short-hour docks, phase 3 (mig-pg 20261022T0600, HC-0125) ──
 export const hr_working_hours = pgTable("hr_working_hours", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),

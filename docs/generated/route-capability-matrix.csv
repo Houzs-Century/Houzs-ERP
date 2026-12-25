@@ -338,6 +338,8 @@ POST,/api/hr/kpi/tiers,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHr
 DELETE,/api/hr/kpi/tiers/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-kpi.ts
 PATCH,/api/hr/kpi/tiers/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-kpi.ts
 GET,/api/hr/labor-cost,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-labor.ts
+GET,/api/hr/late-days,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-late-days.ts
+PUT,/api/hr/late-days,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-late-days.ts
 GET,/api/hr/pay-rules,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr.ts
 POST,/api/hr/pay-rules,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr.ts
 DELETE,/api/hr/pay-rules/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr.ts
@@ -1314,6 +1316,7 @@ PATCH,/api/scm/fabric-tracking/:id/supplier-code,AUTHENTICATED_MIDDLEWARE,COMPAN
 PATCH,/api/scm/fabric-tracking/:id/tier,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openReadPaths: [""/fabric-tracking/lite""] })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/fabric-tracking.ts
 POST,/api/scm/fabric-tracking/bulk-upsert,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openReadPaths: [""/fabric-tracking/lite""] })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/fabric-tracking.ts
 GET,/api/scm/fabric-tracking/lite,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openReadPaths: [""/fabric-tracking/lite""] })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/fabric-tracking.ts
+PATCH,/api/scm/fabric-tracking/pos-sofa-tier,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openReadPaths: [""/fabric-tracking/lite""] })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/fabric-tracking.ts
 GET,/api/scm/fleet-day/summary,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"", { readInheritsFrom: ""scm.transportation.last_mile"" })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/fleet-day-summary.ts
 GET,/api/scm/free-item-campaigns,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/free-item-campaigns.ts
 POST,/api/scm/free-item-campaigns,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/free-item-campaigns.ts

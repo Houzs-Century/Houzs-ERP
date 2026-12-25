@@ -20,6 +20,17 @@ describe("computeAttendanceDay", () => {
   test("past the grace counts from 08:00 and the late time is lost from the regular day", () => {
     expect(computeAttendanceDay(496, 1080, rules)).toMatchObject({ lateMin: 16, isLate: true, regularWorkMin: 524, shortfallMin: 16 });
   });
+  test("a grace of 9 makes exactly 10 minutes late, in full, and 9 minutes on time", () => {
+    const from10 = { ...rules, lateGraceMin: 9 };
+    expect(computeAttendanceDay(489, 1080, from10)).toMatchObject({ lateMin: 0, isLate: false, shortfallMin: 0 });
+    expect(computeAttendanceDay(490, 1080, from10)).toMatchObject({ lateMin: 10, isLate: true, shortfallMin: 10 });
+  });
+  test("a lateness HR cancelled or reduced gives the time back; the cap never adds lateness", () => {
+    expect(computeAttendanceDay(528, 1080, rules)).toMatchObject({ lateMin: 48, shortfallMin: 48 });
+    expect(computeAttendanceDay(528, 1080, { ...rules, lateCapMin: 0 })).toMatchObject({ lateMin: 0, isLate: false, regularWorkMin: 540, shortfallMin: 0 });
+    expect(computeAttendanceDay(528, 1080, { ...rules, lateCapMin: 20 })).toMatchObject({ lateMin: 20, isLate: true, shortfallMin: 20 });
+    expect(computeAttendanceDay(480, 1080, { ...rules, lateCapMin: 20 })).toMatchObject({ lateMin: 0, isLate: false });
+  });
   test("a rest day worked is never late, and its hours and OT stay as they were", () => {
     const working = computeAttendanceDay(660, 1140, rules);
     expect(working).toMatchObject({ lateMin: 180, isLate: true });

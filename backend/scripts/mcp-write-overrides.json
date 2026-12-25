@@ -2606,6 +2606,16 @@
    "tier": "never",
    "reason": "it lets a till device sign in again, so only a person does it"
   },
+  "PUT /api/hr/late-days": {
+   "tier": "high",
+   "reason": "lateness decides the attendance allowance and the short-hour deduction (money)",
+   "body": [
+    "employeeId",
+    "workDate",
+    "lateMin",
+    "reason"
+   ]
+  },
   "POST /api/hr/pay-rules": {
    "tier": "high",
    "reason": "pay rules: OT multipliers, EPF / SOCSO / EIS (money); every rule must be sent, because a rule left out is reset to its default (review 2026-12-15)",
@@ -6913,6 +6923,18 @@
    "before": "/api/record-reads/fabric-trackings/:id",
    "tier": "high",
    "reason": "changes the fabric's sofa/bedframe selling price tier (product pricing)"
+  },
+  "PATCH /api/scm/fabric-tracking/pos-sofa-tier": {
+   "body": [
+    "ids",
+    "tier"
+   ],
+   "types": {
+    "ids": "array",
+    "tier": "string"
+   },
+   "tier": "high",
+   "reason": "changes the price the 2990 POS sells sofas in these fabrics at (product pricing)"
   },
   "POST /api/scm/fabric-tracking/bulk-upsert": {
    "body": [
