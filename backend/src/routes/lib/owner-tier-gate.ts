@@ -65,7 +65,6 @@ type Member = Holder & { id: number; email: string; status: string };
 const memberById = (env: Env, id: number) =>
   env.DB.prepare(`SELECT id, email, status, role_id, position_id FROM users WHERE id = ?`).bind(id).first<Member>();
 
-/** Would this place a member on a role or Title with full access that they are not already on? */
 async function placesOnFull(env: Env, body: Body, now: Holder | null): Promise<Refusal | boolean> {
   for (const [field, full] of [["role_id", roleIsFull], ["position_id", titleIsFull]] as const) {
     const v = body[field];
@@ -87,7 +86,6 @@ function targetOf(rest: string[], method: string): Target {
   return { first, second, invitation, id, known: Number.isInteger(id), removes: method === "DELETE" };
 }
 
-/** Does this act on something that has full access now? */
 async function touchesFull(env: Env, resource: Resource, t: Target, body: Body): Promise<boolean> {
   if (resource === "users") {
     if (t.known) return t.invitation ? invitationIsFull(env, t.id) : memberIsFull(env, { id: t.id });
@@ -96,7 +94,6 @@ async function touchesFull(env: Env, resource: Resource, t: Target, body: Body):
   return t.known && (resource === "roles" ? roleIsFull(env, t.id) : titleIsFull(env, t.id));
 }
 
-/** Does this give full access to someone, or to a role or Title, that does not have it now? */
 async function givesFull(env: Env, resource: Resource, t: Target, body: Body): Promise<Refusal | boolean> {
   if (resource === "users") {
     if (t.invitation) return t.known && !t.removes && invitationIsFull(env, t.id);
@@ -117,7 +114,6 @@ async function givesFull(env: Env, resource: Resource, t: Target, body: Body): P
   return typeof body.name === "string" && positionGrantsWildcard(body.name, null);
 }
 
-/** Does this take full access off a role or Title that a member who may give it is on? */
 async function stripsGranter(env: Env, resource: Exclude<Resource, "users">, t: Target, body: Body): Promise<boolean> {
   if (!t.known) return false;
   const column = resource === "roles" ? "role_id" : "position_id";
@@ -131,7 +127,6 @@ async function stripsGranter(env: Env, resource: Exclude<Resource, "users">, t: 
   return !sameText(body.name, p?.name);
 }
 
-/** Does this take over, change the rights of, or remove a member who may give full access? */
 async function handlesGranter(env: Env, t: Target, body: Body): Promise<boolean> {
   if (t.invitation) return false;
   if (t.first === "invite") {
