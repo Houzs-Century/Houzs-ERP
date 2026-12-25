@@ -258,7 +258,7 @@ export function approvalState(r: Obj, now: number): ApprovalState | null {
   return null;
 }
 
-const parsed = (raw: string): unknown => {
+export const parsed = (raw: string): unknown => {
   try {
     return JSON.parse(raw);
   } catch {
@@ -333,6 +333,12 @@ export function bulkPairs(payload: Obj): ApprovalPair[] {
 
 const rowStaysLines = (rows: unknown[], part: "Row" | "Step"): string[] => rows.flatMap((r, i) => staysLines(obj(r)).map((l) => `${part} ${i + 1}: ${l}`));
 
+/** The one line a waiting change goes by, wherever it is named. */
+export function approvalTitle(payload: Obj, storedSummary: string): string {
+  const summary = typeof payload.summary === "string" ? payload.summary : storedSummary;
+  return payload.bulk === true || payload.upload ? summary.split("\n")[0] : headlineOf({ ...payload, summary });
+}
+
 /** A stored row as the page shows it; null when it never reached the approval list (normal tier, or not a route write). */
 export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[] = []): ApprovalView | null {
   if (s(r.kind) !== "route") return null;
@@ -352,7 +358,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
   return {
     id: s(r.id),
     state,
-    title: payload.bulk === true || payload.upload ? summary.split("\n")[0] : headlineOf({ ...payload, summary }),
+    title: approvalTitle(payload, s(r.summary)),
     module: s(payload.module),
     tier: "high",
     company: s(payload.company),
