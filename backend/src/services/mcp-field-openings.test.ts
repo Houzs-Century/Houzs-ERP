@@ -59,7 +59,7 @@ function setup() {
 }
 
 const OPEN: [string, string, Record<string, unknown>, string][] = [
-  ["PATCH", "/api/mail-center/addresses/zz1", { label: "New label" }, "Change mailbox zztest@houzs.test"],
+  ["PATCH", "/api/mail-center/addresses/zz1", { label: "New label" }, "Change the label of mail address zztest@houzs.test"],
   ["PATCH", "/api/pos-admin/cashiers/3", { phone: "0130000000" }, "C03 (ZZ Ali)"],
   ["PATCH", "/api/departments/2", { headcount_target: 6 }, "department ZZ Ops"],
   ["PATCH", "/api/positions/5", { sort_order: 20 }, "position ZZ Clerk"],

@@ -1,6 +1,7 @@
 import { gateWords } from "./mcp-gate-words";
 import { chatCard } from "./mcp-chat-card";
-import { recordLabel, actionPhrase } from "./mcp-headline";
+import { recordLabel } from "./mcp-headline";
+import { actionTitle } from "./mcp-action-titles";
 import { alsoHappens } from "./mcp-also-happens";
 import { moduleText, plainText } from "../../../shared/src/lib/ai-approval-words";
 import { OUTCOME_UNKNOWN, PARTLY_BUT, cutKeepingNumbers, PLEASE_CHECK, isUnknownOutcome, newNumbers, newNumbersText, noAnswerIsUnknown, savedPart, unknownStatus } from "./mcp-outcome";
@@ -748,7 +749,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   ];
   const summary = lines.join("\n");
   const record = recordLabel(before, body, params, route.namedBy);
-  const headline = req.title && !req.routeWords ? plainText(req.title) : actionPhrase(method, route.path, record);
+  const headline = req.title && !req.routeWords ? plainText(req.title) : actionTitle(method, route.path, record, body, before, params);
   const effects = alsoHappens(`${route.method} ${route.path}`, body, before === null ? "" : fieldValue(before, "status"));
   const logLine = `${method} ${asked}`.slice(0, 200);
   const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), ...(twin ? { twin } : {}), ...(reviewed.alsoHolds ? { alsoHolds: reviewed.alsoHolds } : {}), ...(Object.keys(people.names).length ? { names: people.names } : {}), fingerprint: known ? staleFingerprint(recordRead(route, params, before), body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, headline, ...(effects.length ? { effects } : {}), reviewPin: reviewed.pin, ...(reviewed.pairs?.length ? { reviewPairs: reviewed.pairs } : {}), ...(decision ? { decisionPin: decision.pin } : {}), ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };

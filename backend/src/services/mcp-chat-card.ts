@@ -2,7 +2,7 @@ import { fieldText, fieldWords, plainText, valueText } from "../../../shared/src
 import { fmtDate, fmtDateTime } from "../scm/shared/format";
 import { approvalPairs } from "./mcp-approvals";
 import { arrowSafe } from "./mcp-route-writes";
-import { actionPhrase } from "./mcp-headline";
+import { actionTitle } from "./mcp-action-titles";
 import { matchRoute } from "./mcp-route-catalog";
 import { JOB_PARTIAL_LINES, undoNote } from "./mcp-bulk";
 import { SITTING_LINES } from "./mcp-reschedule";
@@ -126,7 +126,7 @@ export function headlineOf(payload: Obj): string {
   const method = str(payload.method);
   const hit = matchRoute(method, str(payload.path));
   if (first && !/^(POST|PUT|PATCH|DELETE) \//.test(first)) return prose(first);
-  return hit ? actionPhrase(method, hit.route.path, "") : prose(first) || "A change in the ERP";
+  return hit ? actionTitle(method, hit.route.path, "", obj(payload.body), null, hit.params) : prose(first) || "A change in the ERP";
 }
 
 /** One line per field sent: the screen's own label, old -> new. */
