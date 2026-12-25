@@ -1464,7 +1464,7 @@ function EditModelDialog({
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '140px minmax(160px, 1fr) minmax(160px, 1.4fr)', gap: 'var(--space-3)' }}>
+        <div className="grid grid-cols-[140px_minmax(160px,1fr)_minmax(160px,1.4fr)] gap-[var(--space-3)] max-sm:grid-cols-1">
           <label className={styles.compactField}>
             <span>Branding</span>
             <input
