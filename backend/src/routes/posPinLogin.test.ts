@@ -92,6 +92,41 @@ describe("shop tablet PIN sign-in", () => {
     expect(tried).toBe(AUTH_ATTEMPT_LIMITS.posPinStaffDay.max);
   });
 
+  it("a try the address cap refuses costs the member nothing", async () => {
+    const s = shop();
+    for (let i = 0; i < AUTH_ATTEMPT_LIMITS.posPinAddress.max; i++) await s.login(100 + i, "111222");
+    for (let i = 0; i < 200; i++) expect((await s.login(1, "111222")).status).toBe(429);
+    expect((await s.login(1, PIN, "203.0.113.5")).status).toBe(200);
+  });
+
+  it("one address alone cannot use up a member's day, however long it tries", async () => {
+    const s = shop();
+    let tried = 0;
+    for (let i = 0; i < 23 * 4; i++) {
+      for (let n = 0; n < 15; n++) if ((await s.login(1, "111222")).status === 401) tried++;
+      vi.setSystemTime(Date.now() + AUTH_ATTEMPT_LIMITS.posPinStaff.windowSec * 1000);
+    }
+    expect(tried).toBe(AUTH_ATTEMPT_LIMITS.posPinStaffAtAddress.max);
+    expect(tried).toBeLessThan(AUTH_ATTEMPT_LIMITS.posPinStaffDay.max);
+    expect((await s.login(1, PIN, "203.0.113.5")).status).toBe(200);
+  });
+
+  it("mistakes at the shop do not add up over a day once the right PIN is given", async () => {
+    const s = shop();
+    for (let i = 0; i < 12; i++) {
+      for (let n = 0; n < 3; n++) expect((await s.login(1, "111222")).status).toBe(401);
+      expect((await s.login(1, PIN)).status).toBe(200);
+      vi.setSystemTime(Date.now() + 3600 * 1000);
+    }
+  });
+
+  it("one IPv6 line is one address", async () => {
+    const s = shop();
+    for (let i = 0; i < AUTH_ATTEMPT_LIMITS.posPinAddress.max; i++) await s.login(100 + i, "111222", `2001:db8:1:2::${i.toString(16)}`);
+    expect((await s.login(1, PIN, "2001:0db8:1:2:9:9:9:9")).status).toBe(429);
+    expect((await s.login(1, PIN, "2001:db8:1:3::1")).status).toBe(200);
+  });
+
   it("one locked member does not stop colleagues at the same address", async () => {
     const s = shop();
     for (let i = 0; i < 200; i++) await s.login(2, "111222");
@@ -113,6 +148,17 @@ describe("shop tablet PIN sign-in", () => {
     for (let i = 0; i < 12; i++) await s.login(1, "111222");
     expect((await s.login(1, PIN)).status).toBe(429);
     expect((await s.post(path, PIN)).status).toBe(200);
+    expect((await s.login(1, PIN)).status).toBe(200);
+  });
+
+  it("a new PIN frees a member held back at one address", async () => {
+    const s = shop();
+    for (let i = 0; i < 4; i++) {
+      for (let n = 0; n < 10; n++) await s.login(1, "111222");
+      vi.setSystemTime(Date.now() + AUTH_ATTEMPT_LIMITS.posPinStaff.windowSec * 1000);
+    }
+    expect((await s.login(1, PIN)).status).toBe(429);
+    expect((await s.post("/set-pin", PIN)).status).toBe(200);
     expect((await s.login(1, PIN)).status).toBe(200);
   });
 

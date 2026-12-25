@@ -12,10 +12,10 @@ import {
   SESSION_ORIGIN_POS,
 } from "../services/auth";
 import { posPinWriteRefusal, readPosPinStatus, setPosPinForUser } from "../services/posPin";
-import { AUTH_ATTEMPT_LIMITS, clearAuthAttempts, clearPosPinAttempts, posPinAttemptKeys, releaseAuthAttempt, reserveAuthAttempt } from "../services/authAttempts";
+import { AUTH_ATTEMPT_LIMITS, clearAuthAttempts, clearPosPinAttempts, posPinAtAddressKey, posPinAttemptKeys, releaseAuthAttempt, reserveAuthAttempt } from "../services/authAttempts";
 import { recordRateLimitedOnce } from "../services/failedLogins";
 import { fieldPinProblem } from "../services/fieldPin";
-import { isOwnAddress, visitorIp } from "../middleware/rateLimit";
+import { addressBlock, isOwnAddress, visitorIp } from "../middleware/rateLimit";
 import { getSupabaseService } from "../db/supabase";
 import { loadKpiUnitsByDoc } from "../scm/lib/kpi-units";
 import { kpiSenForDocs, posKpiSenForDocs, posRuleFlags, splitScopeRevenue, type PosKpiRule } from "../scm/lib/pos-kpi-split";
@@ -39,17 +39,23 @@ async function takePinGuess(c: Context<{ Bindings: Env; Variables: Vars }>, staf
   const DB = c.env.DB;
   const address = visitorIp(c);
   const { staffKey, dayKey } = posPinAttemptKeys(staffId);
-  const addressKey = isOwnAddress(address) ? `pos-pin-address:${address}` : null;
-  const caps: [string, { max: number; windowSec: number }][] = [
-    [staffKey, AUTH_ATTEMPT_LIMITS.posPinStaff],
-    [dayKey, AUTH_ATTEMPT_LIMITS.posPinStaffDay],
-  ];
+  const from = isOwnAddress(address) ? addressBlock(address) : null;
+  const addressKey = from ? `pos-pin-address:${from}` : null;
+  const pairKey = from ? posPinAtAddressKey(staffId, from) : null;
+  const caps: [string, { max: number; windowSec: number }][] = [];
   if (addressKey) caps.push([addressKey, AUTH_ATTEMPT_LIMITS.posPinAddress]);
+  if (pairKey) caps.push([pairKey, AUTH_ATTEMPT_LIMITS.posPinStaffAtAddress]);
+  caps.push([staffKey, AUTH_ATTEMPT_LIMITS.posPinStaff], [dayKey, AUTH_ATTEMPT_LIMITS.posPinStaffDay]);
+  const taken: string[] = [];
   try {
     const now = Math.floor(Date.now() / 1000);
     for (const [key, limit] of caps) {
       const verdict = await reserveAuthAttempt(DB, key, limit, now);
-      if (verdict.allowed) continue;
+      if (verdict.allowed) {
+        taken.push(key);
+        continue;
+      }
+      for (const earlier of taken) await releaseAuthAttempt(DB, earlier);
       recordRateLimitedOnce(c as unknown as Context<{ Bindings: Env }>, null, "rate_limited", key, limit.windowSec);
       return { refused: c.json({ error: "too_many_attempts", retryAfter: verdict.retryAfterSec }, 429) };
     }
@@ -60,6 +66,7 @@ async function takePinGuess(c: Context<{ Bindings: Env; Variables: Vars }>, staf
   return {
     right: async () => {
       await clearAuthAttempts(DB, staffKey);
+      if (pairKey) await clearAuthAttempts(DB, pairKey);
       await releaseAuthAttempt(DB, dayKey);
       if (addressKey) await releaseAuthAttempt(DB, addressKey);
     },

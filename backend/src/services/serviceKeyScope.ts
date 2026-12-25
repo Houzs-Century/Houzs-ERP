@@ -16,11 +16,16 @@ const SHARED_NEVER: readonly string[] = [
   "/api/scm/hr", "/api/scm/staff", "/api/scm/entity-audit-log", "/api/scm/threepl-logins", "/api/inbox",
 ];
 
+const HISTORY_WORDS = new Set([
+  "audit", "change", "changes", "corrections", "history", "revision", "revisions", "activity", "timeline", "overrides", "log", "logs", "logins",
+]);
+const namesHistory = (path: string): boolean => path.split(/[/._-]/).some((word) => HISTORY_WORDS.has(word));
+
 /**
  * What a key that belongs to a system, not a person, may call.
  * Houzs Connect's key: its staff sync and its payment push, nothing else.
  * The older shared key: the same, plus reading; never a change, an AI switch,
- * accounts and rights, HR, mail or the audit log.
+ * accounts and rights, HR, mail, or any path named as a history of who changed what.
  */
 export function serviceKeyAllows(key: ServiceKey, method: string, path: string): boolean {
   const verb = method === "HEAD" ? "GET" : method;
@@ -29,5 +34,6 @@ export function serviceKeyAllows(key: ServiceKey, method: string, path: string):
   if (key === "connect" || verb !== "GET") return false;
   const lower = clean.toLowerCase();
   if (/%|\/\/|\/\.\.?(\/|$)/.test(lower)) return false;
+  if (namesHistory(lower)) return false;
   return !SHARED_NEVER.some((p) => lower === p || lower.startsWith(`${p}/`));
 }

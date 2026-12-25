@@ -10,6 +10,7 @@ export const AUTH_ATTEMPT_LIMITS = {
   totpUser: { max: 10, windowSec: 60 * 60 },
   posPinStaff: { max: 10, windowSec: 15 * 60 },
   posPinStaffDay: { max: 100, windowSec: 24 * 60 * 60 },
+  posPinStaffAtAddress: { max: 20, windowSec: 24 * 60 * 60 },
   posPinAddress: { max: 60, windowSec: 3600 },
 } as const;
 
@@ -68,11 +69,20 @@ export const posPinAttemptKeys = (staffId: string) => ({
   dayKey: `pos-pin-day:${staffId.toLowerCase()}`,
 });
 
+/** One member's wrong guesses from one address, so one address alone cannot use up the member's day. */
+export const posPinAtAddressKey = (staffId: string, address: string): string =>
+  `pos-pin-at:${staffId.toLowerCase()}:${address}`;
+
 /** A new or removed PIN starts with no wrong guesses. */
 export async function clearPosPinAttempts(db: Db, staffId: string): Promise<void> {
   const { staffKey, dayKey } = posPinAttemptKeys(staffId);
   await clearAuthAttempts(db, staffKey);
   await clearAuthAttempts(db, dayKey);
+  try {
+    await db.prepare(`DELETE FROM auth_attempts WHERE key LIKE ?`).bind(`${posPinAtAddressKey(staffId, "")}%`).run();
+  } catch (e) {
+    console.warn("[auth-attempts] clear failed", e);
+  }
 }
 
 /** Drop counters whose window ended a day ago. */

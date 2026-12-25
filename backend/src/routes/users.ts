@@ -654,6 +654,11 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     return c.json({ error: "That email already has an account. Re-invite it in the ERP: an AI request may not rewrite an existing account." }, 409);
   }
 
+  if (existing.length > 0) {
+    const gate = await targetWithinActorCompanies(c, existing[0].id);
+    if (!gate.ok) return c.json(gate.body, 403);
+  }
+
   const requestedAlias = body.email_alias?.trim().toLowerCase() || undefined;
   if (requestedAlias) {
     const domain = await companyMailboxDomain(c.env);
@@ -691,6 +696,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
       .returning({ id: users.id });
     userId = insertedUser[0]?.id ?? null;
   } else {
+    await revokeUserTokens(c.env.DB, existing[0].id);
     await db
       .update(users)
       .set({
@@ -862,7 +868,7 @@ app.post(
     }
 
     const identity = await activeCompanyEmailIdentity(c.env, c.get("companyCode"));
-    const invite_url = publicUrl(c.env, `/invite/${await newInviteToken(db, inv.id)}`, identity.companyCode);
+    const invite_url = publicUrl(c.env, `/invite/${await newInviteToken(db, inv)}`, identity.companyCode);
     const sendResult = await sendEmail(c.env, {
       to: inv.email,
       subject: `You're invited to ${identity.productName}`,
@@ -921,6 +927,8 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
     return c.json({ error: "No pending invitation for this member" }, 404);
   }
   const inv = rows[0];
+  const gate = await invitedWithinActorCompanies(c, inv.email);
+  if (!gate.ok) return c.json(gate.body, 403);
   if (inv.expires_at < new Date().toISOString()) {
     return c.json(
       { error: "Invitation has expired — issue a new one instead" },
@@ -929,7 +937,7 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
   }
 
   const identity = await activeCompanyEmailIdentity(c.env, c.get("companyCode"));
-  const invite_url = publicUrl(c.env, `/invite/${await newInviteToken(db, inv.id)}`, identity.companyCode);
+  const invite_url = publicUrl(c.env, `/invite/${await newInviteToken(db, inv)}`, identity.companyCode);
   const sendResult = await sendEmail(c.env, {
     to: inv.email,
     subject: `You're invited to ${identity.productName}`,

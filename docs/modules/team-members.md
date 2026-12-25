@@ -145,7 +145,9 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
 - A new password (changed, reset or required), disabling and removing a member
   end their AI connections too: they connect again.
 - A shop tablet PIN: 10 wrong tries lock the member for 15 minutes, 100 a day;
-  60 wrong an hour per address. Setting a new PIN clears the member's count.
+  one address gives one member at most 20 a day and everyone 60 an hour. A
+  refused try counts against nobody. The right PIN clears the short lock and
+  that address's count; a new PIN clears all of the member's counts.
 - A system's key (`services/serviceKeyScope.ts`) is not a person: Houzs
   Connect's does its staff sync and payment push only; the shared one reads.
 - Reset-password does **not** touch the account (hash, status, live

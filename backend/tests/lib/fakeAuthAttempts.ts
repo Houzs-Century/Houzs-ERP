@@ -17,6 +17,10 @@ export function runAttemptSql(store: AttemptStore, sql: string, args: readonly u
     if (was && was.count > 0) store.set(key, { ...was, count: was.count - 1 });
     return null;
   }
+  if (sql.startsWith("DELETE FROM auth_attempts WHERE key LIKE")) {
+    for (const k of store.keys()) if (k.startsWith(key.slice(0, -1))) store.delete(k);
+    return null;
+  }
   if (sql.startsWith("DELETE FROM auth_attempts WHERE key")) {
     store.delete(key);
     return null;

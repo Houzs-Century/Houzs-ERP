@@ -41,6 +41,17 @@ export function isOwnAddress(address: string): boolean {
   return address !== WORKER_SUBREQUEST_IP && address !== "unknown";
 }
 
+/** The address one connection holds: an IPv6 line is given a whole /64, so its last four groups say nothing. */
+export function addressBlock(address: string): string {
+  if (!address.includes(":") || address.includes(".")) return address;
+  const [head, tail] = address.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const gap = tail === undefined ? 0 : Math.max(0, 8 - left.length - right.length);
+  const groups = [...left, ...Array<string>(gap).fill("0"), ...right];
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+
 /**
  * Check + increment the limiter for (bucket, key). Returns a 429 Response the
  * caller should `return` immediately when over the cap, else null (allowed).
