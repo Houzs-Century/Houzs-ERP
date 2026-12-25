@@ -18,6 +18,10 @@ describe("systemNoticeLink", () => {
     expect(inItsCompany(systemNoticeLink("tf_due:2")!)).toBe("/scm/payment-vouchers/new?company=2");
   });
 
+  it("the morning brief notice opens the brief", () => {
+    expect(systemNoticeLink("ai_brief")).toEqual({ to: "/ai-connector?brief=1", companyId: null });
+  });
+
   it("every other notice carries no place, and a mangled id opens nothing", () => {
     expect(systemNoticeLink("service_case")).toBeNull();
     expect(systemNoticeLink("pos_alert:42")).toBeNull();

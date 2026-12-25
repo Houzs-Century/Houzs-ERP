@@ -40,7 +40,7 @@ const MODULE_COUNTS: Record<string, { normal: number; high: number; never: numbe
   }),
 );
 import { ALERT_THRESHOLDS, BRIEF_SETTINGS, DEFAULT_PREFS, parseBriefPrefs } from "../services/mcp-proactive";
-import { cronOrigin, getSubscription, recentTestBrief, saveSubscription, sendBriefFor, type Subscription } from "../services/mcp-proactive-run";
+import { cronOrigin, getSubscription, saveSubscription, showBrief, type Subscription } from "../services/mcp-proactive-run";
 import { callerOf, denyUnlessAdmin, isMcpAdmin, ordinarySession, mcpAppRoutes, publicOrigin, readEndpoint, runApprovedRow, superAdminOnly } from "./mcp";
 import { alertsRoutes } from "./mcpAdmin-alerts";
 import { approvalsRoutes } from "./mcpAdmin-approvals";
@@ -120,12 +120,11 @@ app.post("/me/revoke", async (c) => {
   return c.json({ ok: true, revoked: n });
 });
 
-const briefView = (sub: Subscription | null, admin: boolean, email: string, allowed: boolean) => ({
+const briefView = (sub: Subscription | null, admin: boolean, allowed: boolean) => ({
   allowed,
-  email,
   prefs: sub ? sub.prefs : DEFAULT_PREFS,
   lastBriefDay: sub?.lastBriefDay ?? null,
-  schedule: { brief: "Checked every 15 minutes; sent at or after your time (Malaysia time), at most once a day. Monday adds the data-gaps list.", alerts: "Checked every 30 minutes; each item is emailed at most once." },
+  schedule: { brief: "Checked every 15 minutes; you are told in the app at or after your time (Malaysia time), at most once a day. Monday adds the data-gaps list.", alerts: "Checked every 30 minutes; each item is told once in the app." },
   ...(admin ? { thresholds: { ...ALERT_THRESHOLDS }, briefSettings: { ...BRIEF_SETTINGS } } : {}),
 });
 
@@ -133,7 +132,7 @@ app.get("/me/brief", async (c) => {
   const u = c.get("user");
   const admin = isMcpAdmin(u);
   const allowed = await hasMcpAccess(c.env.DB, u.id, admin);
-  return c.json(briefView(await getSubscription(c.env.DB, u.id), admin, u.email, allowed));
+  return c.json(briefView(await getSubscription(c.env.DB, u.id), admin, allowed));
 });
 
 app.put("/me/brief", async (c) => {
@@ -146,30 +145,24 @@ app.put("/me/brief", async (c) => {
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const turningOn = (parsed.prefs.briefEnabled && !current?.prefs.briefEnabled) || (parsed.prefs.alertsEnabled && !current?.prefs.alertsEnabled);
   if (turningOn && !allowed) return c.json({ error: "Ask for AI Connector access first: the brief is built with the connector, as you." }, 403);
-  if (turningOn && !u.email.includes("@")) return c.json({ error: "Your ERP account has no email address." }, 400);
   const saved = await saveSubscription(db, u.id, parsed.prefs);
-  await audit(c, { action: "ai_connector.brief", entityType: "ai_connector", entityId: u.id, summary: `Brief email ${saved.prefs.briefEnabled ? `on (${saved.prefs.time} MYT, ${saved.prefs.days})` : "off"}, alerts ${saved.prefs.alertsEnabled ? "on" : "off"}` });
-  return c.json(briefView(saved, admin, u.email, allowed));
+  await audit(c, { action: "ai_connector.brief", entityType: "ai_connector", entityId: u.id, summary: `Morning brief ${saved.prefs.briefEnabled ? `on (${saved.prefs.time} MYT, ${saved.prefs.days})` : "off"}, alerts ${saved.prefs.alertsEnabled ? "on" : "off"}` });
+  return c.json(briefView(saved, admin, allowed));
 });
 
-app.post("/me/brief/test", async (c) => {
+app.get("/me/brief/now", async (c) => {
   const u = c.get("user");
-  const db = c.env.DB;
-  if (!(await hasMcpAccess(db, u.id, isMcpAdmin(u)))) return c.json({ error: "Ask for AI Connector access first." }, 403);
-  const now = Date.now();
-  if (await recentTestBrief(db, u.id, now)) return c.json({ error: `A test brief was sent in the last ${BRIEF_SETTINGS.testCooldownMinutes} minutes. Check your inbox.` }, 429);
-  const sub = (await getSubscription(db, u.id)) ?? (await saveSubscription(db, u.id, DEFAULT_PREFS));
+  if (!(await hasMcpAccess(c.env.DB, u.id, isMcpAdmin(u)))) return c.json({ error: "Ask for AI Connector access first." }, 403);
   let ctx: unknown;
   try {
     ctx = c.executionCtx;
   } catch {
     ctx = undefined;
   }
-  const r = await sendBriefFor({ env: c.env, ctx, origin: cronOrigin(c.env) }, sub, now, true);
-  if (r.status !== "sent") return c.json({ error: `Not sent: ${r.note || r.status}` }, r.status === "skipped" ? 409 : 502);
-  return c.json({ ok: true, sentTo: u.email, items: r.items });
+  const r = await showBrief({ env: c.env, ctx, origin: cronOrigin(c.env) }, u.id, Date.now());
+  if (!r.ok) return c.json({ error: `The brief could not be shown: ${r.reason}` }, 409);
+  return c.json(r.brief);
 });
-
 
 const OWN_LOGIN_ONLY = "Approve AI changes signed in with your own staff account, not through the AI Connector or as another user.";
 

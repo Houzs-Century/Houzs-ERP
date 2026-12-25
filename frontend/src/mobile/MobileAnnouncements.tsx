@@ -937,6 +937,9 @@ function Detail({
         )}
 
         <AnnouncementRichBody id="ann-d-body" html={shown.bodyHtml} text={shown.body} annId={ann.id} style={{ fontSize: 13.5, lineHeight: 1.7, color: "var(--hz-c-ink-secondary)", marginTop: 14 }} />
+        {ann.source === "ai_brief" && (
+          <a href="/ai-connector?brief=1" style={{ display: "inline-block", marginTop: 14, fontSize: 13.5, fontWeight: 700 }}>Show my brief</a>
+        )}
         <div id="ann-d-atts" style={{ marginTop: 16 }}>
           <Attachments ann={ann} />
         </div>
