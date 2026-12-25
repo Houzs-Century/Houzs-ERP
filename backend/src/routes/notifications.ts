@@ -38,6 +38,41 @@ export function readMarkStamp(now: number): string {
   return new Date(now).toISOString().slice(0, 19) + "Z";
 }
 
+/** The project desk: a role that names this hears about every project. `*` alone does not. */
+export const PROJECT_DESK_PERMISSION = "projects.manage";
+
+/**
+ * Which projects may ALERT this person (bell number, pop-up, list dots): the
+ * ones they are on (PIC, sales attending, setup / dismantle driver or helper,
+ * checklist item owner), or all of them for the project desk (`null`: no
+ * narrowing). Looking is not narrowed; only the alert is.
+ */
+export function alertProjectsCondition(user: {
+  id: number;
+  name?: string | null;
+  permissions: ReadonlyArray<string>;
+}): SQL | null {
+  if (user.permissions.includes(PROJECT_DESK_PERMISSION)) return null;
+  const crew = (user.name ?? "").trim().toLowerCase();
+  const byName = crew
+    ? sql` OR lower(COALESCE(setup_crew, '')) LIKE ${`%"${crew}"%`} OR lower(COALESCE(dismantle_crew, '')) LIKE ${`%"${crew}"%`}`
+    : sql``;
+  // company-scope: only narrows `projects`, which every caller has already held to the companies this person may open.
+  return sql`${projects.id} IN (
+    SELECT id FROM projects
+     WHERE pic_id = ${user.id}
+        OR setup_driver_user_id = ${user.id} OR dismantle_driver_user_id = ${user.id}
+        OR setup_helper_1_id = ${user.id} OR setup_helper_2_id = ${user.id}
+        OR dismantle_helper_1_id = ${user.id} OR dismantle_helper_2_id = ${user.id}${byName}
+    UNION
+    SELECT psa.project_id FROM project_sales_attendees psa
+      JOIN sales_reps sr ON sr.id = psa.sales_rep_id
+     WHERE sr.user_id = ${user.id}
+    UNION
+    SELECT project_id FROM project_checklist WHERE owner_user_id = ${user.id}
+  )`;
+}
+
 function isStatementTimeout(err: unknown): boolean {
   const e = err as { code?: unknown; message?: unknown } | null;
   return e?.code === "57014" || /statement timeout/i.test(String(e?.message ?? ""));
@@ -48,10 +83,6 @@ function isStatementTimeout(err: unknown): boolean {
  * Aggregated activity feed for the current user's scoped projects +
  * an `unread_by_project` map the frontend uses to paint dots on the
  * Projects list.
- *
- * Scoping: re-uses the project ACL. Scoped users (sales reps) see
- * only activity on projects where they or their manager is the PIC,
- * AND whose brand is in the user's brand allow-list (mig 049).
  *
  * Query params:
  *   limit      — max feed items (default 20, max 100)
@@ -69,7 +100,9 @@ function isStatementTimeout(err: unknown): boolean {
  * `projects.read` matrix permission still has a bell. The PIC/brand
  * row-level ACL was removed (owner decision 2026-08-19), so the feed now
  * covers every project in the caller's allowed companies; company scope
- * (below) is the only remaining boundary.
+ * (below) is the only remaining boundary on what may be READ. What ALERTS
+ * (`unread=1`, `unread_by_project`, `total_unread`) is narrowed further by
+ * alertProjectsCondition.
  */
 app.get("/", async (c) => {
   const user = c.get("user");
@@ -103,9 +136,13 @@ app.get("/", async (c) => {
     )!,
     ...scopeConds,
   ];
+  const mineCond = alertProjectsCondition(user);
+  const alertConds: SQL[] = mineCond ? [mineCond] : [];
+
   if (since) feedConds.push(gt(project_activity.created_at, since));
   if (unreadOnly) {
     feedConds.push(
+      ...alertConds,
       gte(project_activity.created_at, windowStart),
       sql`${project_activity.created_at} > COALESCE(${project_reads.last_read_at}, '1970-01-01')`
     );
@@ -175,7 +212,8 @@ app.get("/", async (c) => {
         )!,
         gte(project_activity.created_at, windowStart),
         sql`${project_activity.created_at} > COALESCE(${project_reads.last_read_at}, '1970-01-01')`,
-        ...scopeConds
+        ...scopeConds,
+        ...alertConds
       )
     )
     .groupBy(projects.id)

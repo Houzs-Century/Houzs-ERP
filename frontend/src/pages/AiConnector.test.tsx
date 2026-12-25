@@ -64,7 +64,7 @@ beforeEach(() => {
     if (path === "/api/mcp-admin/admin/overview") return overview(on);
     if (path === "/api/mcp-admin/alerts") return { isAdmin: superAdmin, allowed: true, types: [], rules: [], runs: [] };
     if (path === "/api/mcp-admin/admin/switch-plan") throw Object.assign(new Error("Not found"), { status: planStatus });
-    if (path === "/api/mcp-admin/me/brief") return { allowed: true, email: "me@erp.test", prefs: { briefEnabled: false, time: "08:00", days: "weekdays", alertsEnabled: false }, lastBriefDay: null, schedule: { brief: "b", alerts: "a" } };
+    if (path === "/api/mcp-admin/me/brief") return { allowed: true, prefs: { briefEnabled: false, time: "08:00", days: "weekdays", alertsEnabled: false }, lastBriefDay: null, schedule: { brief: "b", alerts: "a" } };
     throw new Error(`unexpected ${path}`);
   });
   api.post.mockImplementation(async (path: string, body: { enabled?: boolean; kind?: string }) => {

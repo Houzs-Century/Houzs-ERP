@@ -611,29 +611,29 @@ Total: 2132 route registrations across 291 files.
 - L1864  POST   /:id/impersonate
 
 ## backend/src/scm/routes/fleet-maintenance.ts  (23)
-- L527  GET    /dashboard
-- L745  GET    /vehicles/:id
-- L947  GET    /reminders
-- L953  POST   /vehicles/:id/compliance
-- L1038  PUT    /vehicles/:id/compliance/:docId/attachments
-- L1081  DELETE /compliance-attachments/:attId
-- L1100  GET    /compliance-attachments/:key{.+}
-- L1113  POST   /vehicles/:id/plans
-- L1165  PATCH  /plans/:planId
-- L1214  POST   /vehicles/:id/mileage
-- L1286  POST   /vehicles/:id/breakdowns
-- L1396  PATCH  /breakdowns/:caseId
-- L1443  POST   /vehicles/:id/work-orders
-- L1508  PATCH  /work-orders/:woId
-- L1562  POST   /work-orders/:woId/transition
-- L1591  POST   /work-orders/:woId/parts
-- L1652  DELETE /work-orders/:woId/parts/:partId
-- L1667  POST   /vehicles/:id/components
-- L1722  PATCH  /components/:componentId
-- L1776  POST   /components/:componentId/events
-- L1839  GET    /workshops
-- L1861  POST   /workshops
-- L1894  PATCH  /workshops/:id
+- L528  GET    /dashboard
+- L746  GET    /vehicles/:id
+- L948  GET    /reminders
+- L954  POST   /vehicles/:id/compliance
+- L1039  PUT    /vehicles/:id/compliance/:docId/attachments
+- L1082  DELETE /compliance-attachments/:attId
+- L1101  GET    /compliance-attachments/:key{.+}
+- L1114  POST   /vehicles/:id/plans
+- L1166  PATCH  /plans/:planId
+- L1215  POST   /vehicles/:id/mileage
+- L1287  POST   /vehicles/:id/breakdowns
+- L1394  PATCH  /breakdowns/:caseId
+- L1441  POST   /vehicles/:id/work-orders
+- L1506  PATCH  /work-orders/:woId
+- L1560  POST   /work-orders/:woId/transition
+- L1589  POST   /work-orders/:woId/parts
+- L1650  DELETE /work-orders/:woId/parts/:partId
+- L1665  POST   /vehicles/:id/components
+- L1720  PATCH  /components/:componentId
+- L1774  POST   /components/:componentId/events
+- L1837  GET    /workshops
+- L1859  POST   /workshops
+- L1892  PATCH  /workshops/:id
 
 ## backend/src/routes/mail-center.ts  (21)
 - L707  GET    /threads
@@ -749,25 +749,25 @@ Total: 2132 route registrations across 291 files.
 - L1290  POST   /payout/reopen
 
 ## backend/src/routes/attendance.ts  (19)
-- L118  GET    /me
-- L155  POST   /punch
-- L268  GET    /me/photo/:id
-- L290  GET    /me/pay
-- L337  GET    /me/payslip/:period
-- L371  GET    /ot
-- L403  GET    /ot/admin
-- L425  POST   /ot
-- L457  DELETE /ot/:id
-- L473  POST   /ot/:id/review
-- L519  GET    /punch-fix
-- L548  POST   /punch-fix
-- L571  DELETE /punch-fix/:id
-- L587  POST   /punch-fix/:id/review
-- L690  GET    /leave
-- L732  POST   /leave
-- L775  GET    /leave/:id/attachment/:n
-- L801  DELETE /leave/:id
-- L818  POST   /leave/:id/review
+- L125  GET    /me
+- L162  POST   /punch
+- L275  GET    /me/photo/:id
+- L297  GET    /me/pay
+- L344  GET    /me/payslip/:period
+- L378  GET    /ot
+- L410  GET    /ot/admin
+- L432  POST   /ot
+- L468  DELETE /ot/:id
+- L484  POST   /ot/:id/review
+- L536  GET    /punch-fix
+- L565  POST   /punch-fix
+- L592  DELETE /punch-fix/:id
+- L608  POST   /punch-fix/:id/review
+- L715  GET    /leave
+- L757  POST   /leave
+- L805  GET    /leave/:id/attachment/:n
+- L831  DELETE /leave/:id
+- L848  POST   /leave/:id/review
 
 ## backend/src/scm/routes/consignment-orders.ts  (19)
 - L159  GET    /
@@ -794,21 +794,21 @@ Total: 2132 route registrations across 291 files.
 - L61  GET    /me
 - L85  POST   /me/request
 - L116  POST   /me/revoke
-- L132  GET    /me/brief
-- L139  PUT    /me/brief
-- L155  POST   /me/brief/test
-- L176  GET    /me/approvals
-- L181  POST   /me/approvals/:id/:decision{approve|reject}
-- L196  GET    /consent/:id
-- L218  POST   /consent/:id
-- L240  GET    /admin/overview
-- L327  POST   /admin/requests/:id/:decision
-- L344  POST   /admin/access
-- L358  DELETE /admin/access/:userId
-- L369  POST   /admin/revoke
-- L381  POST   /admin/modules
-- L390  POST   /admin/actions
-- L418  POST   /admin/leak-check
+- L131  GET    /me/brief
+- L138  PUT    /me/brief
+- L153  GET    /me/brief/now
+- L169  GET    /me/approvals
+- L174  POST   /me/approvals/:id/:decision{approve|reject}
+- L189  GET    /consent/:id
+- L211  POST   /consent/:id
+- L233  GET    /admin/overview
+- L320  POST   /admin/requests/:id/:decision
+- L337  POST   /admin/access
+- L351  DELETE /admin/access/:userId
+- L362  POST   /admin/revoke
+- L374  POST   /admin/modules
+- L383  POST   /admin/actions
+- L411  POST   /admin/leak-check
 
 ## backend/src/routes/tableLayouts.ts  (18)
 - L237  GET    /
@@ -1407,10 +1407,10 @@ Total: 2132 route registrations across 291 files.
 - L214  GET    /fair-pending
 - L239  POST   /:docNo/fair-put-aside
 - L274  GET    /fair-pending/count
-- L296  GET    /fair-checks
-- L318  POST   /fair-transfer
-- L349  POST   /:docNo/fair
-- L453  GET    /active-venue
+- L297  GET    /fair-checks
+- L319  POST   /fair-transfer
+- L350  POST   /:docNo/fair
+- L454  GET    /active-venue
 
 ## backend/src/scm/routes/purchase-consignment-orders.ts  (11)
 - L100  GET    /
@@ -2091,9 +2091,9 @@ Total: 2132 route registrations across 291 files.
 
 ## backend/src/routes/settings.ts  (4)
 - L10  GET    /email
-- L21  PATCH  /email
-- L53  GET    /email/log
-- L82  POST   /email/test
+- L22  PATCH  /email
+- L43  GET    /email/log
+- L72  POST   /email/test
 
 ## backend/src/routes/totp.ts  (4)
 - L30  GET    /status
@@ -2354,8 +2354,8 @@ Total: 2132 route registrations across 291 files.
 - L73  DELETE /:id
 
 ## backend/src/index.ts  (2)
-- L279  GET    /
-- L293  GET    /health
+- L278  GET    /
+- L292  GET    /health
 
 ## backend/src/routes/brandShare.ts  (2)
 - L20  POST   /:id/share-link
@@ -2394,8 +2394,8 @@ Total: 2132 route registrations across 291 files.
 - L23  GET    /unassigned/threads
 
 ## backend/src/routes/mcpBrief.ts  (2)
-- L32  GET    /unsubscribe/:token
-- L42  POST   /unsubscribe/:token
+- L25  GET    /unsubscribe/:token
+- L26  POST   /unsubscribe/:token
 
 ## backend/src/routes/mcpRecordReads.ts  (2)
 - L84  GET    /:slug/:a
@@ -2567,7 +2567,7 @@ Total: 2132 route registrations across 291 files.
 - L10  GET    /
 
 ## backend/src/routes/notifications.ts  (1)
-- L74  GET    /
+- L107  GET    /
 
 ## backend/src/routes/ocrDashboard.ts  (1)
 - L11  GET    /

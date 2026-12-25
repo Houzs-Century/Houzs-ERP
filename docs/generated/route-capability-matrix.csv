@@ -475,7 +475,7 @@ POST,/api/mcp-admin/me/approvals/everyone/:id/stop,AUTHENTICATED_MIDDLEWARE,COMP
 GET,/api/mcp-admin/me/approvals/list,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
 GET,/api/mcp-admin/me/brief,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 PUT,/api/mcp-admin/me/brief,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
-POST,/api/mcp-admin/me/brief/test,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
+GET,/api/mcp-admin/me/brief/now,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 GET,/api/mcp-admin/me/delegation,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
 POST,/api/mcp-admin/me/delegation,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
 POST,/api/mcp-admin/me/delegation/:id/stop,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts

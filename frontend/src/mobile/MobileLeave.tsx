@@ -6,6 +6,7 @@ import { todayMyt } from "../vendor/scm/lib/dates";
 import { DateField } from "../vendor/scm/components/DateField";
 import { fmtRm } from "../pages/hr/hrApi";
 import { LEAVE_URL, LeaveAttachmentLinks, LeaveFilePicker, leaveDraftProblem, leaveGroups, leaveLabel, submitLeave, type LeaveItem, type LeaveOption } from "../pages/hr/leaveShared";
+import { focusCard, useRowInView } from "../lib/rowInView";
 import "./mobile.css";
 
 type LeaveType = LeaveOption;
@@ -18,7 +19,7 @@ const rangeLabel = (c: { startDate: string; endDate: string }) => (c.startDate =
 const STATUS_TONE: Record<LrStatus, string> = { PENDING: "var(--warn, #9a6b00)", APPROVED: "var(--green)", REJECTED: "var(--red)" };
 const STATUS_TEXT: Record<LrStatus, string> = { PENDING: "Waiting for your supervisor", APPROVED: "Approved", REJECTED: "Rejected" };
 
-export function LeaveBody() {
+export function LeaveBody({ focusId = null }: { focusId?: number | null }) {
   const qc = useQueryClient();
   const q = useQuery<LrData>({ queryKey: ["attendance", "leave"], queryFn: () => api.get<LrData>(LEAVE_URL), refetchInterval: 60_000 });
   const [leaveType, setLeaveType] = useState("ANNUAL_LEAVE");
@@ -74,6 +75,7 @@ export function LeaveBody() {
   }
 
   const data = q.data;
+  useRowInView(focusId, !!data);
   const types = data?.types ?? [];
   const typeLabel = (c: LrItem) => `${leaveLabel(c, types)}${c.claimAmountSen != null ? ` · ${fmtRm(c.claimAmountSen)}` : ""}`;
   const option = types.find((t) => t.value === leaveType) ?? null;
@@ -148,7 +150,7 @@ export function LeaveBody() {
       <div style={{ marginTop: 18, fontSize: 11, fontWeight: 700, letterSpacing: 0.6, color: "var(--mut)", textTransform: "uppercase" }}>My leave</div>
       {data && data.mine.length === 0 && <div style={{ fontSize: 12.5, color: "var(--mut)", marginTop: 6 }}>None applied yet.</div>}
       {(data?.mine ?? []).map((c) => (
-        <div key={c.id} className="card" style={{ padding: "10px 12px", marginTop: 8, fontSize: 12.5 }}>
+        <div key={c.id} data-request-id={c.id} className="card" style={{ padding: "10px 12px", marginTop: 8, fontSize: 12.5, ...focusCard(c.id === focusId) }}>
           <div style={{ display: "flex", justifyContent: "space-between", color: "var(--ink)", fontWeight: 600 }}>
             <span>{typeLabel(c)}</span>
             <span>{rangeLabel(c)}</span>
@@ -173,7 +175,7 @@ export function LeaveBody() {
           <div style={{ marginTop: 22, fontSize: 11, fontWeight: 700, letterSpacing: 0.6, color: "var(--mut)", textTransform: "uppercase" }}>To approve</div>
           {data.pending.length === 0 && <div style={{ fontSize: 12.5, color: "var(--mut)", marginTop: 6 }}>Nothing waiting.</div>}
           {data.pending.map((c) => (
-            <div key={c.id} className="card" style={{ padding: "10px 12px", marginTop: 8, fontSize: 12.5 }}>
+            <div key={c.id} data-request-id={c.id} className="card" style={{ padding: "10px 12px", marginTop: 8, fontSize: 12.5, ...focusCard(c.id === focusId) }}>
               <div style={{ display: "flex", justifyContent: "space-between", color: "var(--ink)", fontWeight: 600 }}>
                 <span>{c.empNo} · {c.employeeName}</span>
                 <span>{rangeLabel(c)}</span>

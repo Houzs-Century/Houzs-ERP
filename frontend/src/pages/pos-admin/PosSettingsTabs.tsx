@@ -182,10 +182,8 @@ export function PosGeneralTab() {
         <div className="grid grid-cols-2 gap-3">
           <Field label="Alert when pending for more than (days)"><input className={inputCls} type="number" min={1} value={d.alert_pending_days} onChange={(e) => set("alert_pending_days", Math.max(1, Number(e.target.value) || 3))} /></Field>
           <Field label="Alert after event end + (days)"><input className={inputCls} type="number" min={0} value={d.alert_event_end_days} onChange={(e) => set("alert_event_end_days", Math.max(0, Number(e.target.value) || 0))} /></Field>
-          <Field label="Alert email"><input className={inputCls} type="email" value={d.alert_email} onChange={(e) => set("alert_email", e.target.value)} /></Field>
           <Field label="Heartbeat every (minutes)"><input className={inputCls} type="number" min={1} max={60} value={d.heartbeat_minutes} onChange={(e) => set("heartbeat_minutes", Math.max(1, Number(e.target.value) || 5))} /></Field>
         </div>
-        <Toggle checked={d.daily_summary_email} onChange={(v) => set("daily_summary_email", v)} label="Daily summary email" hint="Off: only the one end-of-event summary is sent." />
       </section>
       <SaveBar saving={g.saving} onSave={() => void g.save()} onReset={g.reset} updated={g.updated} blocked={fmtProblem} />
     </div>

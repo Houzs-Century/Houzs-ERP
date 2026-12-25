@@ -9,6 +9,8 @@
  * hr_leave_requests migration), so this page shows neither — it is requests and
  * approvals only. */
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { requestParam, useRowInView } from "../../lib/rowInView";
 import { api } from "../../api/client";
 import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
@@ -60,6 +62,9 @@ export function LeavePage() {
   const [view, setView] = useState<"list" | "calendar">("list");
 
   const data = q.data;
+  const [params] = useSearchParams();
+  const focusId = requestParam(params);
+  useRowInView(focusId, !!data);
   const types = data?.types ?? [];
   const canApprove = data?.canApprove ?? false;
   const mine = data?.mine ?? [];
@@ -187,7 +192,7 @@ export function LeavePage() {
                     </thead>
                     <tbody>
                       {pending.map((r) => (
-                        <tr key={r.id} className="border-b border-border-subtle last:border-0 hover:bg-row-hover">
+                        <tr key={r.id} data-request-id={r.id} className={cx("border-b border-border-subtle last:border-0 hover:bg-row-hover", r.id === focusId && "bg-primary-soft")}>
                           <Td><span className="font-semibold text-ink">{r.employeeName}</span><span className="ml-1 font-mono text-[10px] text-accent">{r.empNo}</span></Td>
                           <Td>{typeLabel(r, types)}</Td>
                           <Td>{formatDate(r.startDate)}{r.startDate < today && <span className="ml-1 text-[9px] text-ink-muted">(backdated)</span>}</Td>
@@ -231,7 +236,7 @@ export function LeavePage() {
                   </thead>
                   <tbody>
                     {filteredMine.map((r) => (
-                      <tr key={r.id} className="border-b border-border-subtle last:border-0 hover:bg-row-hover">
+                      <tr key={r.id} data-request-id={r.id} className={cx("border-b border-border-subtle last:border-0 hover:bg-row-hover", r.id === focusId && "bg-primary-soft")}>
                         <Td>{typeLabel(r, types)}</Td>
                         <Td>{formatDate(r.startDate)}</Td>
                         <Td>{formatDate(r.endDate)}</Td>
@@ -268,7 +273,7 @@ export function LeavePage() {
                     </thead>
                     <tbody>
                       {teamHistory.map((r) => (
-                        <tr key={r.id} className="border-b border-border-subtle last:border-0 hover:bg-row-hover">
+                        <tr key={r.id} data-request-id={r.id} className={cx("border-b border-border-subtle last:border-0 hover:bg-row-hover", r.id === focusId && "bg-primary-soft")}>
                           <Td><span className="font-semibold text-ink">{r.employeeName}</span><span className="ml-1 font-mono text-[10px] text-accent">{r.empNo}</span></Td>
                           <Td>{typeLabel(r, types)}</Td>
                           <Td>{formatDate(r.startDate)}</Td>

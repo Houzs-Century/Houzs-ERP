@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { alertSubject, emailDue, reconcileAlerts, summaryDue, terminalStatusWord, wantedAlerts, type TerminalFacts } from "./pos-alerts";
+import { alertTitle, tellDue, reconcileAlerts, summaryDue, terminalStatusWord, wantedAlerts, type TerminalFacts } from "./pos-alerts";
 
 const NOW = Date.parse("2026-10-24T04:00:00Z");
 const t = (over: Partial<TerminalFacts>): TerminalFacts => ({
@@ -31,7 +31,7 @@ describe("wantedAlerts", () => {
   });
 });
 
-describe("reconcile, email cadence, words", () => {
+describe("reconcile, telling cadence, words", () => {
   test("opens what is missing and resolves what is no longer wanted", () => {
     const r = reconcileAlerts(
       [{ id: 1, type: "PENDING_STALE", terminal_id: 1, project_id: 9, email_sent_at: null, last_resent_at: null }, { id: 2, type: "DATA_LOST", terminal_id: 2, project_id: 9, email_sent_at: null, last_resent_at: null }],
@@ -40,14 +40,14 @@ describe("reconcile, email cadence, words", () => {
     expect(r.toOpen.map((a) => a.type)).toEqual(["EVENT_ENDED_PENDING"]);
     expect(r.toResolve.map((a) => a.id)).toEqual([2]);
   });
-  test("one email at open, then daily", () => {
-    expect(emailDue({ email_sent_at: null, last_resent_at: null }, NOW)).toBe(true);
-    expect(emailDue({ email_sent_at: "2026-10-23T05:00:00Z", last_resent_at: null }, NOW)).toBe(false);
-    expect(emailDue({ email_sent_at: "2026-10-22T05:00:00Z", last_resent_at: null }, NOW)).toBe(true);
-    expect(emailDue({ email_sent_at: "2026-10-20T05:00:00Z", last_resent_at: "2026-10-23T05:00:00Z" }, NOW)).toBe(false);
+  test("told at open, then daily", () => {
+    expect(tellDue({ email_sent_at: null, last_resent_at: null }, NOW)).toBe(true);
+    expect(tellDue({ email_sent_at: "2026-10-23T05:00:00Z", last_resent_at: null }, NOW)).toBe(false);
+    expect(tellDue({ email_sent_at: "2026-10-22T05:00:00Z", last_resent_at: null }, NOW)).toBe(true);
+    expect(tellDue({ email_sent_at: "2026-10-20T05:00:00Z", last_resent_at: "2026-10-23T05:00:00Z" }, NOW)).toBe(false);
   });
   test("subject and status word", () => {
-    expect(alertSubject("DATA_LOST", "T02", "AEON C&C")).toBe("[POS ALERT] Local data lost · T02 · AEON C&C");
+    expect(alertTitle("DATA_LOST", "T02", "AEON C&C", "23/10/2026")).toBe("Till T02: Local data lost (AEON C&C), 23/10/2026");
     expect(terminalStatusWord(t({}), 3, NOW)).toBe("SYNCED");
     expect(terminalStatusWord(t({ pending_count: 1 }), 3, NOW)).toBe("PENDING");
     expect(terminalStatusWord(t({ pending_count: 1, last_sync_at: "2026-10-19T00:00:00Z" }), 3, NOW)).toBe("PENDING > 3D");

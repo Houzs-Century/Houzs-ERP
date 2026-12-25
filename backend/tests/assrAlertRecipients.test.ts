@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, test, beforeEach, vi } from "vitest";
-import { loadAssrAtRiskCases, loadAssrMailManagers, runAssrAlerts, runAssrDailyDigest } from "../src/services/assrAlerts";
+import { loadAssrAtRiskCases, loadAssrManagers, runAssrAlerts, runAssrDailyDigest } from "../src/services/assrAlerts";
 import { runSlaEscalation } from "../src/services/assrEscalation";
 
 
@@ -35,13 +35,29 @@ async function seedCase(opts: {
     .run();
 }
 
-async function recipientsOf(purpose: string, refId: number): Promise<string[]> {
-  const rows = await env.DB.prepare(
-    `SELECT DISTINCT to_addr FROM email_log WHERE purpose = ? AND ref_id = ? ORDER BY to_addr`
-  )
-    .bind(purpose, refId)
-    .all<{ to_addr: string }>();
-  return (rows.results ?? []).map((r) => r.to_addr);
+const BOSS_ID = 9105;
+const BOSS_BOSS_ID = 9106;
+
+/** assignee -> direct manager -> their manager. */
+async function seedChain(): Promise<void> {
+  for (const [id, email] of [[BOSS_BOSS_ID, "alert-boss-boss@example.com"], [BOSS_ID, "alert-boss@example.com"]] as const) {
+    await env.DB.prepare(`INSERT OR REPLACE INTO users (id, email, role_id, status) VALUES (?, ?, ?, 'active')`)
+      .bind(id, email, PLAIN_ROLE_ID)
+      .run();
+  }
+  await env.DB.prepare(`UPDATE users SET manager_id = ? WHERE id = ?`).bind(BOSS_BOSS_ID, BOSS_ID).run();
+  await env.DB.prepare(`UPDATE users SET manager_id = ? WHERE id = ?`).bind(BOSS_ID, ASSIGNEE_ID).run();
+}
+
+/** An email_log row is written for every sendEmail call, even a skipped one, so zero rows means it was never called. */
+async function mailsWritten(): Promise<number> {
+  const a = await env.DB.prepare(`SELECT COUNT(*) AS n FROM email_log`).first<{ n: number }>();
+  const b = await env.DB.prepare(`SELECT COUNT(*) AS n FROM email_outbox`).first<{ n: number }>();
+  return Number(a?.n) + Number(b?.n);
+}
+
+async function escalationTargets(): Promise<number[]> {
+  return noticeTargets(`source = 'service_case_sla'`);
 }
 
 beforeEach(async () => {
@@ -99,13 +115,6 @@ function dbFailingOn(sql: string): D1Database {
   });
 }
 
-async function subjectsTo(purpose: string, to: string): Promise<string[]> {
-  const rows = await env.DB.prepare(`SELECT subject FROM email_log WHERE purpose = ? AND to_addr = ?`)
-    .bind(purpose, to)
-    .all<{ subject: string }>();
-  return (rows.results ?? []).map((r) => r.subject);
-}
-
 /**
  * Who an SLA notice reached, as users.id, read back out of the announcements
  * row. The SLA alerts and the digest stopped being email on 2026-12-25 (they
@@ -146,15 +155,6 @@ async function alertTitles(label: string): Promise<string[]> {
 async function digestCount(): Promise<number> {
   const rows = await env.DB.prepare(`SELECT id FROM announcements WHERE source = 'service_case_sla_digest'`).all();
   return (rows.results ?? []).length;
-}
-
-async function recipientsOfPurpose(purpose: string): Promise<string[]> {
-  const rows = await env.DB.prepare(
-    `SELECT DISTINCT to_addr FROM email_log WHERE purpose = ? ORDER BY to_addr`
-  )
-    .bind(purpose)
-    .all<{ to_addr: string }>();
-  return (rows.results ?? []).map((r) => r.to_addr);
 }
 
 describe("SLA alert recipients", () => {
@@ -230,11 +230,35 @@ describe("SLA alert recipients", () => {
     expect(await digestCount()).toBe(1);
   });
 
-  test("an escalation goes to the assignee and the managers, not to IT Admin", async () => {
+  test("an escalation tells the assignee and their direct manager, nobody above or beside, and sends no mail", async () => {
+    await seedChain();
     await seedCase({ id: 8, assignedTo: ASSIGNEE_ID, elapsedHours: 80, targetDays: 1, alertsFired: 15 });
     await env.DB.exec(`UPDATE assr_cases SET deadline_at = datetime('now', '-2 days') WHERE id = 8`);
+    await runSlaEscalation({ ...env, RESEND_API_KEY: "stub" });
+    expect(await escalationTargets()).toEqual([ASSIGNEE_ID, BOSS_ID]);
+    expect(await mailsWritten()).toBe(0);
+  });
+
+  test("a case with no active assignee escalates to the service-case managers", async () => {
+    await seedCase({ id: 81, assignedTo: null, elapsedHours: 80, targetDays: 1, alertsFired: 15 });
+    await env.DB.exec(`UPDATE assr_cases SET deadline_at = datetime('now', '-2 days') WHERE id = 81`);
     await runSlaEscalation(env);
-    expect(await recipientsOf("assr_sla_escalation", 8)).toEqual([ASSIGNEE_EMAIL, MANAGER_EMAIL]);
+    expect(await escalationTargets()).toEqual([MANAGER_ID]);
+  });
+
+  test("a muted direct manager is not told, and a muted assignee hands the case to the managers", async () => {
+    await seedChain();
+    await env.DB.prepare(`UPDATE users SET assr_email_muted = 1 WHERE id = ?`).bind(BOSS_ID).run();
+    await seedCase({ id: 82, assignedTo: ASSIGNEE_ID, elapsedHours: 80, targetDays: 1, alertsFired: 15 });
+    await env.DB.exec(`UPDATE assr_cases SET deadline_at = datetime('now', '-2 days') WHERE id = 82`);
+    await runSlaEscalation(env);
+    expect(await escalationTargets()).toEqual([ASSIGNEE_ID]);
+
+    await env.DB.exec(`DELETE FROM announcements WHERE source = 'service_case_sla'`);
+    await env.DB.prepare(`UPDATE users SET assr_email_muted = 1 WHERE id = ?`).bind(ASSIGNEE_ID).run();
+    await env.DB.exec(`UPDATE assr_cases SET escalated_at = NULL WHERE id = 82`);
+    await runSlaEscalation(env);
+    expect(await escalationTargets()).toEqual([MANAGER_ID]);
   });
 
   test("the other IT Admin roles are left out too", async () => {
@@ -250,9 +274,9 @@ describe("SLA alert recipients", () => {
         .bind(9110 + i, `alert-it-admin-${i}@example.com`, role)
         .run();
     }
-    const managers = await loadAssrMailManagers(env);
-    expect(managers).toContain(MANAGER_EMAIL);
-    expect(managers.filter((email) => email.startsWith("alert-it-admin"))).toEqual([]);
+    const managers = (await loadAssrManagers(env)).map((m) => m.id);
+    expect(managers).toContain(MANAGER_ID);
+    expect(managers.filter((id) => [IT_ADMIN_ID, 9110, 9111].includes(id))).toEqual([]);
   });
 
   test("an IT Admin who owns the case still gets its breach", async () => {
@@ -276,14 +300,18 @@ describe("SLA alert recipients", () => {
     for (const id of [21, 22, 23]) expect(body.results?.[0]?.body).toContain(`ASSR/ALERT-${id}`);
   });
 
-  test("two escalations in one run reach each person as one mail", async () => {
+  test("two escalations in one run are one notice naming both cases", async () => {
     for (const id of [31, 32]) {
       await seedCase({ id, assignedTo: ASSIGNEE_ID, elapsedHours: 80, targetDays: 1, alertsFired: 15 });
     }
     await env.DB.exec(`UPDATE assr_cases SET deadline_at = datetime('now', '-2 days') WHERE id IN (31, 32)`);
     await runSlaEscalation(env);
-    expect(await subjectsTo("assr_sla_escalation", ASSIGNEE_EMAIL)).toHaveLength(1);
-    expect(await subjectsTo("assr_sla_escalation", MANAGER_EMAIL)).toHaveLength(1);
+    const rows = await env.DB.prepare(`SELECT title, body FROM announcements WHERE source = 'service_case_sla'`)
+      .all<{ title: string; body: string }>();
+    expect(rows.results).toHaveLength(1);
+    expect(rows.results![0].title).toContain("2 service cases");
+    expect(rows.results![0].body).toContain("ASSR/ALERT-31");
+    expect(rows.results![0].body).toContain("ASSR/ALERT-32");
   });
 
   test("an alert run and a digest run send NO email at all", async () => {
@@ -310,11 +338,11 @@ describe("SLA alert recipients", () => {
     expect(await noticeTargets(`source LIKE 'service_case_sla%'`)).toContain(ASSIGNEE_ID);
   });
 
-  test("an escalation run that dies while saving has already sent its mail", async () => {
+  test("an escalation run that dies while saving has already told the people", async () => {
     await seedCase({ id: 51, assignedTo: ASSIGNEE_ID, elapsedHours: 80, targetDays: 1, alertsFired: 15 });
     await env.DB.exec(`UPDATE assr_cases SET deadline_at = datetime('now', '-2 days') WHERE id = 51`);
     await expect(runSlaEscalation({ ...env, DB: dbFailingOn("UPDATE assr_cases") })).rejects.toThrow("db down");
-    expect(await subjectsTo("assr_sla_escalation", ASSIGNEE_EMAIL)).toHaveLength(1);
+    expect(await escalationTargets()).toEqual([ASSIGNEE_ID]);
   });
 
   test("an alert run that dies while saving its flags leaves no breach in the case history", async () => {

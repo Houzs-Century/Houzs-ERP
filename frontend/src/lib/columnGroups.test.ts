@@ -72,6 +72,10 @@ describe("column grouping", () => {
 
       ["customer_delivery_date", "Delivery Date", COLUMN_GROUPS.logistics],
       ["warehouse", "Warehouse", COLUMN_GROUPS.logistics],
+      ["region", "Region", COLUMN_GROUPS.logistics],
+      ["region", "State", COLUMN_GROUPS.party],
+      ["shift", "Shift", COLUMN_GROUPS.people],
+      ["event", "Event", COLUMN_GROUPS.basic],
       ["driver", "Driver", COLUMN_GROUPS.logistics],
       ["eta", "ETA", COLUMN_GROUPS.logistics],
       ["stock_status", "Stock Status", COLUMN_GROUPS.logistics],
