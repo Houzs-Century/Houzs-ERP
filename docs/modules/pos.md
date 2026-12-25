@@ -190,7 +190,8 @@ page, and the POS Admin menu. This guide carries only what is built.
 - The POS front is the login screen. A device not set up yet shows a manager
   sign-in (ERP email + password; the account must hold `pos.manage`,
   `GET /api/pos-admin/device/context` answers who / company / settings; an
-  account with two-step sign-in is asked for its code first); the
+  account with two-step sign-in is asked for its code first; one that must
+  choose a new password is sent to the ERP and nothing is kept here); the
   manager gets in as a supervisor on a provisional in-memory state
   (`pos/src/manager.ts`, token "", never saved or synced) and sets the device
   up in Settings: terminal + fair from the POS Admin lists, one button
