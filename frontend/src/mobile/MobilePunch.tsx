@@ -14,6 +14,7 @@ import { MyPayBody } from "./MobileMyPay";
 import { OvertimeBody } from "./MobileOvertime";
 import { LeaveBody } from "./MobileLeave";
 import { PunchFixBody } from "./MobilePunchFix";
+import { requestParam } from "../lib/rowInView";
 import "./mobile.css";
 
 type Side = { clock: string; geo: "IN" | "OUT" | "NONE" | null; siteName: string | null; distanceM: number | null; source: string | null } | null;
@@ -55,13 +56,18 @@ function getLocation(): Promise<{ lat: number; lng: number; accuracy: number } |
   });
 }
 
-export function MobilePunch({ onBack }: { onBack: () => void }) {
+type PunchView = "punch" | "pay" | "ot" | "fix" | "leave";
+
+export function MobilePunch({ onBack, initialView, focusId }: { onBack: () => void; initialView?: PunchView; focusId?: number }) {
+  const [params] = useState(() => new URLSearchParams(window.location.search));
+  const asked = params.get("view");
+  const focus = focusId ?? requestParam(params);
   const meQ = useQuery<Me>({ queryKey: ["attendance", "me"], queryFn: () => api.get<Me>("/api/attendance/me"), refetchInterval: 60_000 });
   const fileRef = useRef<HTMLInputElement>(null);
   const actionRef = useRef<"CLOCK_IN" | "CLOCK_OUT">("CLOCK_IN");
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<{ tone: "ok" | "warn" | "err"; text: string } | null>(null);
-  const [view, setView] = useState<"punch" | "pay" | "ot" | "fix" | "leave">("punch");
+  const [view, setView] = useState<PunchView>(initialView ?? (asked === "ot" || asked === "fix" || asked === "leave" ? asked : "punch"));
   const [pos, setPos] = useState<{ lat: number; lng: number } | null>(null);
   const [geoDenied, setGeoDenied] = useState(false);
 
@@ -152,7 +158,7 @@ export function MobilePunch({ onBack }: { onBack: () => void }) {
         </div>
       </header>
       <div className="scroll hz-scroll" style={{ padding: "14px 16px" }}>
-        {view === "pay" ? <MyPayBody /> : view === "ot" ? <OvertimeBody /> : view === "fix" ? <PunchFixBody /> : view === "leave" ? <LeaveBody /> : <>
+        {view === "pay" ? <MyPayBody /> : view === "ot" ? <OvertimeBody focusId={focus} /> : view === "fix" ? <PunchFixBody focusId={focus} /> : view === "leave" ? <LeaveBody focusId={focus} /> : <>
         {meQ.isLoading && <div style={{ color: "var(--mut)", fontSize: 13 }}>Loading...</div>}
         {meQ.isError && <div className="card" style={{ padding: 14, color: "var(--red)", fontSize: 13 }}>Could not load your attendance. Pull down or reopen to retry.</div>}
         {me && !me.linked && (

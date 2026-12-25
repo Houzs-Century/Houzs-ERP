@@ -120,6 +120,16 @@ describe("email outbox", () => {
   /* B14: the row is written 'pending' before Resend answers, and the drain used
      to take every 'pending' row, so a cron tick during a send delivered a second
      copy. A claim younger than the lease is now left to its holder. */
+  test("a row left over from a purpose that no longer exists is closed, never sent", async () => {
+    await env.DB.prepare(
+      `INSERT INTO email_outbox (id, to_address, subject, body_html, purpose, status, attempts)
+       VALUES ('old-1', 'f@test.local', 'Brief', '<p>b</p>', 'ai_brief', 'pending', 1)`,
+    ).run();
+    // No Resend intercept registered: a send would fail the fetch mock.
+    expect(await drainEmailOutbox(liveEnv)).toMatchObject({ sent: 0 });
+    expect(await outbox("old-1")).toMatchObject({ status: "failed", last_error: "channel disabled at drain" });
+  });
+
   test("drain leaves a row another sender still holds, and takes it once the lease has run out", async () => {
     const fresh = new Date(Date.now() - 60_000).toISOString();
     await env.DB.prepare(

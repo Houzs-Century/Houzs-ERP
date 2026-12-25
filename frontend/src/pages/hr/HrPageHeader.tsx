@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 
-export function HrPageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
+export function HrPageHeader({ title, subtitle, actions, eyebrow = "HR · Employees & Attendance" }: { title: string; subtitle?: ReactNode; actions?: ReactNode; eyebrow?: string }) {
   return (
     <div className="sticky top-0 z-10 border-b border-border bg-surface px-6 pb-3.5 pt-[18px]">
       <div className="mb-1.5 flex items-center gap-2">
         <span className="h-[18px] w-0.5 rounded-full bg-accent" />
-        <span className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-accent">HR · Employees &amp; Attendance</span>
+        <span className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-accent">{eyebrow}</span>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-2.5">

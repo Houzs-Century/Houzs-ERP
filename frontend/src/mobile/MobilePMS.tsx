@@ -11,6 +11,7 @@ import { SearchScopeHint } from "../components/SearchScopeHint";
 import { useSearchResultTransition } from "../hooks/useServerSearch";
 import { booleanPreference, useIdentityPreference } from "../hooks/useIdentityPreference";
 import { useAuth } from "../auth/AuthContext";
+import { useNotifications } from "../hooks/useNotifications";
 import { isSalesNonDirector, isSalesDirectorUser, canLogSalesEntry, canCreateEvent, quickActionAccess } from "../auth/salesAccess";
 import { NewProjectSheet } from "./MobileNewProject";
 import { capability } from "../auth/capabilities";
@@ -740,9 +741,10 @@ function ProjectDetailView({
   });
   const lorries = lorriesQ.data?.lorries ?? [];
 
+  const { reload: reloadNotifications } = useNotifications();
   useEffect(() => {
-    api.post(`/api/projects/${id}/read`).catch(() => {});
-  }, [id]);
+    api.post(`/api/projects/${id}/read`).then(() => reloadNotifications()).catch(() => {});
+  }, [id, reloadNotifications]);
 
   const reload = () => {
     void qc.invalidateQueries({ queryKey: ["mobile-pms-detail", id] });

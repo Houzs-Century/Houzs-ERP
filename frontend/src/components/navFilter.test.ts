@@ -294,6 +294,15 @@ describe("nav — Finance / HR are top-level, not under Supply Chain", () => {
     expect(labels).not.toContain("HR");
   });
 
+  it("a sales manager who approves gets Employees & Attendance and nothing else of HR", () => {
+    for (const perm of ["hr.leave.approve", "hr.punch.approve", "hr.ot.confirm"]) {
+      const paths = desktopPaths(ctxFor(rep({ permissions: [perm] }), { "scm.sales.orders": "edit" }));
+      expect(paths).toContain("/hr/employees");
+      expect(paths).not.toContain("/scm/hr/commission");
+      expect(paths).not.toContain("/scm/hr/settings");
+    }
+  });
+
   it("desktop and phone agree on both groups' leaves", () => {
     const ctx = ctxFor(admin());
     for (const p of ["/scm/accounting", "/scm/hr/commission", "/scm/hr/settings"]) {

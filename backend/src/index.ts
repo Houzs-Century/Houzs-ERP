@@ -184,7 +184,6 @@ import { runAssrAlerts, runAssrDailyDigest } from "./services/assrAlerts";
 import { runWeeklyServiceCaseStatus } from "./services/assrWeeklyStatus";
 import { runOverdueEscalation } from "./services/announcementEscalation";
 import { runScheduledLeadTimeActivations } from "./services/assrLeadTime";
-import { runProjectDueReminders } from "./services/projectReminders";
 import { runPosAlerts } from "./services/posAlerts";
 import { distillAllSalespersonRules, warmCatalogCacheForCron, processScanQueueMessage, processDistillQueueMessage } from "./scm/routes/scan-so";
 import { processAiReadQueueMessage } from "./scm/lib/ai-read-runners";
@@ -844,8 +843,8 @@ export default {
       ctx.waitUntil(
         runPosAlerts(env)
           .then((r) => {
-            if (r.opened || r.resolved || r.emailed || r.summaries || r.errors)
-              console.log(`[cron pos-alerts] opened=${r.opened} resolved=${r.resolved} emailed=${r.emailed} summaries=${r.summaries} errors=${r.errors}`);
+            if (r.opened || r.resolved || r.told || r.summaries || r.errors)
+              console.log(`[cron pos-alerts] opened=${r.opened} resolved=${r.resolved} told=${r.told} summaries=${r.summaries} errors=${r.errors}`);
           })
           .catch((e) => console.error("[cron pos-alerts]", e))
       );
@@ -1044,21 +1043,10 @@ export default {
         );
       }
       ctx.waitUntil(
-        track("proj-reminders", () => runProjectDueReminders(env))
-          .then((r) =>
-            console.log(
-              `[cron proj-reminders] ${r.items} item(s) across ${r.recipients} recipient(s), ${r.sent} email(s) sent`
-            )
-          )
-          .catch((e) => console.error("[cron proj-reminders]", e))
-      );
-      ctx.waitUntil(
         track("client-errors", () => runClientErrorDigest(env))
           .then((r) => {
-            if (r.errors || r.purged)
-              console.log(
-                `[cron client-errors] sent=${r.sent} errors=${r.errors} occurrences=${r.occurrences} purged=${r.purged}`
-              );
+            if (r.occurrences || r.purged)
+              console.log(`[cron client-errors] told=${r.told} occurrences=${r.occurrences} purged=${r.purged}`);
           })
           .catch((e) => console.error("[cron client-errors]", e))
       );
