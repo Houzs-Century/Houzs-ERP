@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "./aiApprovalWords";
+import { fieldText, moduleText, noteLines, outcomeBadge, plainText, resultText, valueText } from "./aiApprovalWords";
 
 const ID = "3f2a1b4c-1111-4222-8333-abcdef987654";
 
@@ -36,13 +36,37 @@ describe("AI pages say it in plain words", () => {
 
   it("an outcome is a sentence, and a plain success says nothing twice", () => {
     expect(resultText("HTTP 200", true)).toBe("");
+    expect(resultText("Done: the ERP saved the change under your name. New in the ERP: ZZ-GRN-2612-0001.", true)).toContain("New in the ERP: ZZ-GRN-2612-0001.");
     expect(resultText("HTTP 403", false)).toBe("Your role does not allow this change.");
     expect(resultText("stale record", false)).toBe("The record had changed since the AI prepared this.");
     expect(resultText("2 of 3 rows changed", true)).toBe("2 of 3 rows changed");
+    expect(resultText("HTTP 500", false)).toMatch(/not known whether this was saved/);
+    expect(resultText("re-read 500", false)).toMatch(/nothing was sent or changed/);
+    expect(resultText("HTTP 501", false)).toMatch(/nothing was changed/);
   });
 
   it("module names, and notes without what the badges already show", () => {
     expect([moduleText("assr"), moduleText("sales-orders"), moduleText("new_area")]).toEqual(["Service cases", "Sales orders", "New area"]);
     expect(noteLines(["Company: HOUZS", "Module: hr; risk: high (money)", "Sent to: a@b.test"], "HOUZS")).toEqual(["Sent to: a@b.test"]);
+  });
+});
+
+describe("the badge never says more than is known", () => {
+  it.each([
+    ["failed", "HTTP 500", "Not known, check it"],
+    ["failed", "It is not known whether this was saved: zz", "Not known, check it"],
+    ["failed", "0 of 2 rows changed, 2 not known", "Not known, check it"],
+    ["failed", "0 of 2 rows changed", "Not done"],
+    ["failed", "re-read 500", "Not done"],
+    ["failed", "HTTP 501", "Not done"],
+    ["failed", "HTTP 409", null],
+    ["done", "Partly done: zz", "Partly done"],
+    ["done", "1 of 2 steps changed", "Partly done"],
+    ["done", "2 of 2 rows changed, 1 of them only in part", "Partly done"],
+    ["done", "2 of 2 rows changed", null],
+    ["done", "HTTP 200", null],
+    ["waiting", "", null],
+  ])("%s, %s", (state, result, says) => {
+    expect(outcomeBadge(state, result)).toBe(says);
   });
 });

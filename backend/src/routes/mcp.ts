@@ -24,6 +24,8 @@ import type { Env } from "../types";
 import { visitorIp } from "../middleware/rateLimit";
 import { getUserById, type AuthUser } from "../services/auth";
 import { hasPermission } from "../services/permissions";
+import { NOT_SENT, OUTCOME_UNKNOWN, repeatedAnswer } from "../services/mcp-outcome";
+import { fmtDateTime } from "../scm/shared/format";
 import { actionRoute, armAction, disarmAction, innerWriteHeaders, MCP_ACTION_HEADER, MCP_INNER_HEADER, mcpInnerSecret, recallVerified, rememberVerified } from "../services/mcp-inner";
 import {
   ACTIONS_OFF,
@@ -56,6 +58,8 @@ import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotic
 import {
   claimPendingAction,
   peekPendingAction,
+  storedConfirmation,
+  recentTwin,
   markAwaitingApproval,
   connectionLive,
   dropClickTokens,
@@ -110,7 +114,7 @@ import { ROUTE_KIND } from "../services/mcp-inner";
 import { clientVersionOf, errorClassOf, questionOf, reportWrongAnswer, WRONG_ANSWER_TOOL, type HubConfig } from "../services/mcp-wrong-answer";
 import { feedbackStore } from "../services/mcp-store";
 import { GLOSSARY } from "../services/mcp-howto-glossary";
-import { defaultCompanyCodeForHost } from "../middleware/companyContext";
+import { defaultCompanyCodeForHost, STRICT_COMPANY_HEADER, NO_SUCH_COMPANY } from "../middleware/companyContext";
 import { proposeUndo, recordAiChange, UNDO_TOKEN_ID, type UndoOutcome } from "../services/mcp-undo";
 
 type HonoEnv = { Bindings: Env };
@@ -585,6 +589,7 @@ async function innerCall(c: Context<HonoEnv>, token: string, pathWithQuery: stri
 async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown; upload?: { target: UploadTarget; file: UploadSpec }; lease?: string | null } | null): Promise<Response> {
   if (!appRef) throw new Error("MCP app not initialised");
   const headers: Record<string, string> = { authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret(), accept: "application/json" };
+  headers[STRICT_COMPANY_HEADER] = "1";
   if (company) headers["X-Company-Id"] = company;
   if (!write) return appRef.fetch(new Request(k.origin + pathWithQuery, { method: "GET", headers }), k.env, k.ctx);
   if (write.upload) {
@@ -628,7 +633,8 @@ export async function readAs(k: InnerCaller, token: string, rawPath: string, que
   const res = await innerCallAs(k, token, target, company, null);
   const ctype = res.headers.get("content-type") ?? "";
   if (res.status === 401 || res.status === 403) {
-    return { ok: false, status: res.status, message: "Not available to your role: you do not have permission for this in the ERP.", note: "no permission", target };
+    const other = ctype.includes("json") && ((await res.json()) as { error?: unknown } | null)?.error === NO_SUCH_COMPANY;
+    return { ok: false, status: res.status, message: other ? `${NO_SUCH_COMPANY}${company ? ` (${company})` : ""}. Nothing was read from another company instead.` : "Not available to your role: you do not have permission for this in the ERP.", note: other ? "no such company" : "no permission", target };
   }
   if (!ctype.includes("json")) {
     return { ok: false, status: res.status, message: `This endpoint returns a file (${ctype || "unknown type"}), not data. Open it in the ERP instead.`, note: "non-json", target };
@@ -747,8 +753,26 @@ export async function readAllPagesEndpoint(
   return { result: text(note + out), status: 200, note: `all_pages: ${r.pagesRead} pages, ${r.rows.length} rows`, target: `${target} [all_pages]` };
 }
 
+const PROPOSES = /^(propose_|approve$|reject$)/;
 const companyArg = (args: Record<string, unknown>): string | null =>
   typeof args.company === "string" && /^[A-Za-z0-9]{1,12}$/.test(args.company) ? args.company : null;
+
+function namedCompanies(args: Record<string, unknown>): string[] {
+  const inside = [args.steps, args.changes].flatMap((v) => (Array.isArray(v) ? v : []));
+  const codes = [args, ...inside].flatMap((v: unknown) => {
+    const one = v && typeof v === "object" ? (v as { company?: unknown }).company : null;
+    return typeof one === "string" || typeof one === "number" ? [String(one).trim().slice(0, 12)] : [];
+  });
+  return [...new Set(codes.filter(Boolean))];
+}
+
+async function barredCompany(db: Env["DB"], userId: number, named: readonly string[]): Promise<string | null> {
+  for (const code of named) {
+    const got = await reporterCompany(db, userId, code, "");
+    if (got?.toLowerCase() !== code.toLowerCase()) return code.replace(/[^\w-]/g, "") || "unnamed";
+  }
+  return null;
+}
 
 type Outcome = { result: ToolResult; status: number; note: string; target: string };
 
@@ -1078,10 +1102,27 @@ async function proposeWriteTool(c: Context<HonoEnv>, id: Identity, token: string
   };
 }
 
-const UNKNOWN_CONFIRMATION = "That confirmation is unknown, expired (10 minutes), already used, or belongs to another connection. Propose it again.";
+const UNKNOWN_CONFIRMATION = "Houzs ERP has no confirmation with that id for you on this connection. Nothing was done now. If you are not sure whether the change was made, read the record before proposing anything.";
+
+async function repeatedConfirmation(c: Context<HonoEnv>, id: Identity, confirmationId: string, target: string): Promise<Outcome | null> {
+  const stored = confirmationId ? await storedConfirmation(c.env.DB, confirmationId, id.tokenId, id.user.id) : null;
+  if (!stored) return null;
+  const o = repeatedAnswer(stored, fmtDateTime);
+  return { result: text(o.text, o.isError), status: o.isError ? 409 : 200, note: `repeat of ${stored.outcome || "expired"}`, target };
+}
 
 /** confirm_action: the person said yes in the chat. A high-risk change is only filed for their Approve in the ERP. */
 export async function confirmTool(c: Context<HonoEnv>, id: Identity, token: string, confirmationId: string): Promise<Outcome> {
+  const sent = { yes: false };
+  try {
+    return await confirmOnce(c, id, token, confirmationId, sent);
+  } catch (e) {
+    console.warn("[mcp] confirm_action failed:", e instanceof Error ? e.message : String(e));
+    return { result: text(sent.yes ? OUTCOME_UNKNOWN : NOT_SENT, true), status: 500, note: "tool failed", target: "confirm" };
+  }
+}
+
+async function confirmOnce(c: Context<HonoEnv>, id: Identity, token: string, confirmationId: string, sent: { yes: boolean }): Promise<Outcome> {
   let target = "confirm";
   if (!confirmationId) return { result: text("Give the confirmationId from the propose_* tool.", true), status: 400, note: "", target };
   const sw: ActionSwitches = await actionSwitches(c.env.DB);
@@ -1093,6 +1134,8 @@ export async function confirmTool(c: Context<HonoEnv>, id: Identity, token: stri
   }
   const row = await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "confirmed", false);
   if (!row) {
+    const again = await repeatedConfirmation(c, id, confirmationId, target);
+    if (again) return again;
     await writeAudit(c.env, {
       action: "ai_connector.confirm_refused",
       entityType: "ai_connector",
@@ -1106,7 +1149,8 @@ export async function confirmTool(c: Context<HonoEnv>, id: Identity, token: stri
   }
   target = `confirm ${row.summary}`;
   if (isRouteRow(row)) {
-    const o = await confirmRouteAction(routeDeps(c, id, token), row, id.clientId, false);
+    const deps = routeDeps(c, id, token);
+    const o = await confirmRouteAction({ ...deps, write: (...a) => ((sent.yes = true), deps.write(...a)) }, row, id.clientId, false);
     return { result: text(o.text, o.isError), status: o.status, note: o.note, target: o.target };
   }
   const kind = isActionKind(row.kind) ? row.kind : null;
@@ -1120,6 +1164,7 @@ export async function confirmTool(c: Context<HonoEnv>, id: Identity, token: stri
     return { result: text("That action cannot be done.", true), status: 400, note: "unknown kind", target };
   }
   const company = typeof row.payload.company === "string" ? row.payload.company : null;
+  sent.yes = true;
   armAction(row.id, kind, id.tokenId, route.method, route.path, Date.now());
   let res: Response;
   try {
@@ -1129,7 +1174,7 @@ export async function confirmTool(c: Context<HonoEnv>, id: Identity, token: stri
   }
   const body: unknown = await jsonOrNull(res, `confirm ${kind}`);
   const out = kind === "meeting" || kind === "email" ? actionOutcome(kind, res.status, body) : writeOutcome(kind, res.status, body);
-  await finishPendingAction(c.env.DB, row.id, out.ok ? "done" : "failed", out.ok ? `HTTP ${res.status}` : out.text);
+  await finishPendingAction(c.env.DB, row.id, out.ok ? "done" : "failed", out.ok || res.status >= 500 ? `HTTP ${res.status}` : out.text);
   if (out.ok) {
     const entity = (row.payload.entity ?? null) as { type?: unknown; id?: unknown } | null;
     await writeAudit(c.env, {
@@ -1155,6 +1200,7 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
     },
     switches: async () => ({ master: (await actionSwitches(k.env.DB)).master, modules: await moduleSwitches(k.env.DB, WRITE_MODULES) }),
     createPending: (payload, summary, ttlMs) => createPendingAction(k.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind: ROUTE_ACTION_KIND, payload, summary, ttlMs }),
+    twin: (payload) => recentTwin(k.env.DB, id.user.id, payload, Date.now()),
     finish: (rowId, outcome, note) => finishPendingAction(k.env.DB, rowId, outcome, note),
     write: async (actionId, method, path, body, company, upload, lease) => {
       armAction(actionId, upload ? UPLOAD_KIND : ROUTE_KIND, id.tokenId, method, path, Date.now());
@@ -1300,9 +1346,9 @@ export function runApprovedRow(k: InnerCaller, userId: number, row: PendingActio
   return row.tokenId === UNDO_TOKEN_ID ? runApprovedUndo(k, userId, row) : runApprovedAction(k, userId, row, attachment, forOwner, false, typed);
 }
 
-async function cancelTool(c: Context<HonoEnv>, id: Identity, confirmationId: string): Promise<Outcome> {
+export async function cancelTool(c: Context<HonoEnv>, id: Identity, confirmationId: string): Promise<Outcome> {
   const row = confirmationId ? await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "cancelled", true) : null;
-  if (!row) return { result: text(UNKNOWN_CONFIRMATION, true), status: 404, note: "unknown or used", target: "cancel" };
+  if (!row) return (await repeatedConfirmation(c, id, confirmationId, "cancel")) ?? { result: text(UNKNOWN_CONFIRMATION, true), status: 404, note: "unknown or used", target: "cancel" };
   return { result: text("Cancelled. Nothing was booked, sent or written."), status: 200, note: "", target: `cancel ${row.summary}` };
 }
 
@@ -1347,12 +1393,18 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   let attached: Attached = [];
   let question: string | null = null;
   let metricIds: string[] | null = null;
-  const company = companyArg(args);
+  let company = companyArg(args);
   const tag = company ? `[${company}] ` : "";
   try {
     const overLimit = await rateLimitRefusal(c.env.DB, personSubject(id.user.id), t0, 1);
     const cacheKey = CACHEABLE_TOOLS.has(name) ? answerCacheKey(id.user.id, company, name, args) : "";
-    if (overLimit) {
+    if (!overLimit && !company && PROPOSES.test(name)) company = await reporterCompany(c.env.DB, id.user.id, null, "");
+    const barred = overLimit ? null : await barredCompany(c.env.DB, id.user.id, namedCompanies(args));
+    if (barred) {
+      result = text(`${NO_SUCH_COMPANY} (${barred}). Nothing was looked up or changed, and no other company was used instead.`, true);
+      status = 403;
+      note = "no such company";
+    } else if (overLimit) {
       result = text(overLimit, true);
       status = 429;
       note = RATE_LIMITED_NOTE;

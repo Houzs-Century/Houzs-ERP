@@ -11,7 +11,7 @@ import type { ApprovalAttach } from "./aiApprovalPdf";
 import { modulesOf, PAGE_SIZE, selectableIds, selectAllState, toggleOne } from "./aiApprovalSelect";
 import { ApprovalOrders, ordersLine, type SittingOrder } from "./ApprovalOrders";
 import { ApprovalPhoto, type ApprovalFile } from "./ApprovalPhoto";
-import { checkText, fieldText, moduleText, noteLines, plainText, resultText, valueText } from "./aiApprovalWords";
+import { fieldText, moduleText, noteLines, outcomeBadge, plainText, resultText, valueText } from "./aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "./useAiApprovalRun";
 
 /** One high-risk AI change on the person's approval list (GET /api/mcp-admin/me/approvals/list). */
@@ -163,11 +163,11 @@ export function summaryLine(it: ApprovalItem): string {
   return `${fieldText(p.field)}: ${valueText(p.field, p.before)} \u2192 ${valueText(p.field, p.after)}${more ? ` (+${more} more)` : ""}`;
 }
 
-/** The rows of a bulk change, or the steps of a job, that did not go through, as lines. */
+/** The rows of a bulk change, or the steps of a job, that did not go through, or went through only in part, as lines. */
 export const rowProblems = (it: ApprovalItem): string[] => {
   if (it.orders) return [];
   const Part = partWord(it) === "step" ? "Step" : "Row";
-  return (it.bulk?.rows ?? []).filter((r) => !r.ok).map((r) => `${Part} ${r.row}: ${plainText(r.text)}`);
+  return (it.bulk?.rows ?? []).filter((r) => !r.ok || r.text.startsWith("Partly done") || r.text.includes("Please check: ")).map((r) => `${Part} ${r.row}: ${plainText(r.text)}`);
 };
 
 /** The filter chips with their counts. */
@@ -329,7 +329,8 @@ function PairsTable({ it }: { it: ApprovalItem }) {
 export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; startOpen?: boolean }) {
   const [clicked, setClicked] = useState<boolean | null>(null);
   const open = clicked ?? startOpen;
-  const st = STATE_LABEL[it.state];
+  const badge = outcomeBadge(it.state, it.result);
+  const st = badge ? { text: badge, tone: badge === "Not done" ? ("error" as const) : ("warning" as const) } : STATE_LABEL[it.state];
   const Chevron = open ? ChevronDown : ChevronRight;
   const problems = rowProblems(it);
   const line = summaryLine(it);
@@ -379,7 +380,7 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
           {it.file && <ApprovalPhoto it={it} />}
           {it.orders ? <ApprovalOrders orders={it.orders} /> : it.pairs.length > 0 && <PairsTable it={it} />}
           {problems.length > 0 && <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs text-err">{problems.join("\n")}</pre>}
-          {notes.length > 0 && <pre className="whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{notes.join("\n")}</pre>}
+          {notes.length > 0 && <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{notes.join("\n")}</pre>}
         </>
       )}
     </>
@@ -412,7 +413,7 @@ function MoreActions({ it, run }: { it: ApprovalItem; run: AiApprovalRun }) {
 /** One change on the person's list: its tick box, body, then what they can do with it. */
 export function ApprovalCard({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiApprovalRun; now: number; startOpen: boolean; tick?: { on: boolean; toggle: () => void } }) {
   const note = noteFor(run, it.id);
-  const result = it.state === "check" ? checkText(it.result) : resultText(it.result, it.state === "done");
+  const result = resultText(it.result, it.state === "done");
   const [typed, setTyped] = useState("");
   const typedOk = !it.typed || new RegExp(it.typed.rule).test(typed);
   return (

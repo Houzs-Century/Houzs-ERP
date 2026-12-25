@@ -17,6 +17,7 @@ export type CatalogRoute = {
   reason: string;
   reviewed?: boolean;
   replacesRows?: boolean;
+  soLease?: boolean;
   listKeys?: Record<string, string | { from: string; id?: string; match: Record<string, string>; atLeast?: boolean; every?: string[] }>;
   readKeys?: Record<string, string>;
   current?: CurrentValue;
@@ -43,6 +44,12 @@ export type CatalogRoute = {
   opened?: boolean;
   removes?: RouteRemoval;
   typed?: RouteTypedSecret;
+  cardNotes?: string[];
+  mustHave?: string[];
+  reviewShows?: string[];
+  namedBy?: string[];
+  rowsNeed?: Record<string, Record<string, "id" | "quantity">>;
+  needsSlip?: "always" | "unless-converted";
 };
 
 /** Where the row an opened delete takes away is read, so the person sees it before it goes (owner 2026-12-22). `page` is the list page, `{parent}` filled from the tool's own parent argument; `list` the dot path to the rows inside it ("" = the page is the list); `key` the row field the last path parameter matches. With no `page` the record itself is what goes, read through the route's `before`. */
@@ -52,7 +59,7 @@ export type RouteRemoval = { page?: string; list?: string; key?: string; what?: 
 export type RouteTypedSecret = { key: string; label: string; rule: string };
 
 /** The reviewed checks in mcp-route-reviews.ts a route runs at propose and again at confirm (owner 2026-12-15). */
-export type RouteReviewKind = "amendment" | "user-invite" | "invite-resend" | "member-resend" | "user-role-status" | "user-brands" | "user-companies" | "role" | "role-page-access" | "in-list" | "sales-change" | "pos-settings";
+export type RouteReviewKind = "amendment" | "user-invite" | "invite-resend" | "member-resend" | "user-role-status" | "user-brands" | "user-companies" | "role" | "role-page-access" | "in-list" | "sales-change" | "pos-settings" | "pos-event" | "lorry-back" | "notice-reminder";
 
 type Compiled = { route: CatalogRoute; re: RegExp; names: string[]; literal: number };
 

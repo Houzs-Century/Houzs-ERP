@@ -68,6 +68,7 @@ export function buildCatalog(backendRoot, locationsCsv) {
       audit: facts.audit,
       tier: t.tier,
       reason: t.reason,
+      ...(facts.soLease ? { soLease: true } : {}),
     };
     const entry = withoutBinaryKeys(applyOverride(base, overrides[key]));
     if (entry.opened) {

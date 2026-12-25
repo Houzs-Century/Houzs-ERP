@@ -264,6 +264,15 @@ export function beforeReader(path, getPaths) {
 
 const JSON_READ = /c\.req\s*\.\s*json\b|\b(readBody|readJson|jsonBody|bodyOf|safeJson|parseJson|configBody)\s*\(/;
 
+/** Is the variable the ANSWER of a helper that was given the body (or the request), rather than the body itself? Its fields are then the helper's, never the request's. */
+function bodyHandedOn(init, sf) {
+  let n = init;
+  while (ts.isAwaitExpression(n) || ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)) n = ts.isBinaryExpression(n) ? n.left : n.expression;
+  if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return false;
+  if (/^(readBody|readJson|jsonBody|safeJson|parseJson)$/.test(n.expression.text)) return false;
+  return true;
+}
+
 function nodeText(n, sf) {
   return n.getText(sf);
 }
@@ -309,6 +318,9 @@ export function topLevelDecls(sf) {
   }
   return { values, fns, imports };
 }
+
+/** The handler refuses a writer who does not hold the sales order's edit lock. */
+export const NEEDS_SO_LEASE = /\brequireSoLineWriteLease\s*\(/;
 
 /** The source a handler runs, three calls deep (same-file and imported functions), to tell whether it inserts or prunes rows. */
 export function writeReach(handler, sf, decls, openImport) {
@@ -359,6 +371,7 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
   facts.inserts = INSERTS_ROWS.test(reach);
   facts.prunes = PRUNES_ROWS.test(reach);
   facts.removes = REMOVES_ROWS.test(reach);
+  facts.soLease = NEEDS_SO_LEASE.test(reach);
   facts.removeHit = facts.removes ? (reach.match(new RegExp(`.{0,60}(${REMOVES_ROWS.source}).{0,40}`)) ?? [""])[0].trim() : "";
   facts.pruneHit = facts.prunes ? (reach.match(new RegExp(`.{0,80}(${PRUNES_ROWS.source}).{0,60}`)) ?? [""])[0] : "";
 
@@ -369,7 +382,7 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
     const inner = helperNodes.find((f) => JSON_READ.test(nodeText(f, sf)));
     if (!inner || nested) return facts;
     const sub = handlerFacts(inner, sf, decls, openImport, true);
-    return { ...facts, bodyKeys: sub.bodyKeys, binary: facts.binary || sub.binary, inserts: facts.inserts || sub.inserts, prunes: facts.prunes || sub.prunes, removes: facts.removes || sub.removes };
+    return { ...facts, bodyKeys: sub.bodyKeys, binary: facts.binary || sub.binary, inserts: facts.inserts || sub.inserts, prunes: facts.prunes || sub.prunes, removes: facts.removes || sub.removes, soLease: facts.soLease || sub.soLease };
   }
   const bodyNames = new Set();
   const keys = new Set();
@@ -383,7 +396,8 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
   };
   ts.forEachChild(handler, function find(n) {
     if (ts.isVariableDeclaration(n) && n.initializer && JSON_READ.test(nodeText(n.initializer, sf))) {
-      if (ts.isIdentifier(n.name)) bodyNames.add(n.name.text);
+      if (bodyHandedOn(n.initializer, sf)) unknown = true;
+      else if (ts.isIdentifier(n.name)) bodyNames.add(n.name.text);
       else if (ts.isObjectBindingPattern(n.name)) {
         for (const el of n.name.elements) {
           if (el.dotDotDotToken) unknown = true;
@@ -552,14 +566,14 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["readKeys", "current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore", "removes", "typed"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["readKeys", "current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore", "removes", "typed", "cardNotes", "needsSlip", "rowsNeed", "mustHave", "reviewShows", "namedBy"]) if (ov[k] !== undefined) out[k] = ov[k];
   out.reviewed = true;
   /* Owner 2026-12-22 (全部开放): a route he named stays shut only on the MUST_NEVER_OPEN list; everything else he
      opened runs at high, so it waits for his own Approve click in the ERP. */
   if (ov.open) {
     out.opened = true;
     out.tier = "high"; // every opened action waits for the person's own Approve in the ERP
-    delete out.reason;
+    if (ov.reason === undefined) delete out.reason;
     const shut = neverOpenable(out.path);
     if (shut) {
       out.tier = "never";

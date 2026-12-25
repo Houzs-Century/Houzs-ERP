@@ -164,7 +164,7 @@ describe("the switch plan is never reachable by the AI, and only from the admin'
         user: admin as unknown as AuthUser,
         read: async () => ({ ok: true, status: 200, value: {} }),
         switches: async () => ({ master: true, modules: {} }),
-        createPending: async (p) => {
+        twin: async () => ({ state: "none" }), createPending: async (p) => {
           filed.push(p);
           return "mcpx_1";
         },

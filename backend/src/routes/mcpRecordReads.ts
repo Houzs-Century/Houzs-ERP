@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import type { Env } from "../types";
 import { getSupabaseService } from "../db/supabase";
 import { activeCompanySql, allowedCompaniesSql, allowedCompanyIds, scopeToAllowedCompanies, scopeToCompany } from "../scm/lib/companyScope";
-import { companyListOpen, mayRead, readSight, resolveRead, rowInScope, rowOpenTo, seesAllSales, stripForSight, type ReadTarget, type RowScopeDeps } from "../services/mcp-record-reads";
+import { companyListOpen, mayRead, readSight, resolveRead, rowInScope, rowOpenTo, seesAllSales, shownColumns, stripForSight, type ReadTarget, type RowScopeDeps } from "../services/mcp-record-reads";
 import { resolveSalesScopeIds } from "../scm/lib/salesScope";
 import { getUserPhasesOnProject } from "../services/projects";
 import type { AuthUser } from "../services/auth";
@@ -78,7 +78,7 @@ async function read(c: Ctx) {
   const rows = hit.target.db === "sb" ? await readSb(c, hit.target, hit.keys, user.id) : await readSql(c, hit.target, hit.keys, user.id);
   if (rows.length !== 1 || !rowOpenTo(user, hit.target.selfOr, rows[0])) return c.json(NOT_FOUND, 404);
   if (!(await rowInScope(user, hit.target.rowScope, rows[0], scopeDeps(c, user)))) return c.json(NOT_FOUND, 404);
-  return c.json(stripForSight(rows[0], readSight(user, isCostingDisplayEnabled(c.env))));
+  return c.json(stripForSight(shownColumns(hit.target, rows[0]), readSight(user, isCostingDisplayEnabled(c.env))));
 }
 
 app.get("/:slug/:a", read);

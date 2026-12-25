@@ -47,6 +47,7 @@ export const AFTERSALES_GUIDES: HowtoGuide[] = [
       "A case ASSR/YYMM-NNN is created at stage Pending Review, with the customer, phone and address copied from the Sales Order.",
       "The supplier is auto-filled from the PO raised for that SO line (or the item's main supplier) where one exists.",
       "The case appears in Service Cases and, for the Sales rep, in My Cases.",
+      "If the order already has a delivery order and the customer has a usable phone number, the ERP sends the customer a WhatsApp saying the request was received. A case opened through the AI does not send it.",
     ],
     warnings: [
       "The complaint date is stamped by the server at create and can never be edited.",

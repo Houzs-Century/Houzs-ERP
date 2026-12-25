@@ -21,7 +21,7 @@ import { ApprovalOrders } from "../pages/ApprovalOrders";
 import { MobileConnectedApps } from "./MobileConnectedApps";
 import { ApprovalPhoto } from "../pages/ApprovalPhoto";
 import { downloadBulkExcel } from "../pages/aiApprovalExcel";
-import { checkText, fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
+import { fieldText, moduleText, noteLines, outcomeBadge, plainText, resultText, valueText } from "../pages/aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "../pages/useAiApprovalRun";
 
 const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
@@ -75,7 +75,7 @@ function Details({ it }: { it: ApprovalItem }) {
         </button>
       )}
       {problems.length > 0 && <div style={{ ...SMALL, marginTop: 8, color: "var(--red)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{problems.join("\n")}</div>}
-      {notes.length > 0 && <div style={{ ...SMALL, marginTop: 8, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notes.join("\n")}</div>}
+      {notes.length > 0 && <div style={{ ...SMALL, marginTop: 8, maxHeight: 288, overflowY: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notes.join("\n")}</div>}
     </>
   );
 }
@@ -85,12 +85,13 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
   const [typed, setTyped] = useState("");
   const typedOk = !it.typed || new RegExp(it.typed.rule).test(typed);
   const open = clicked ?? startOpen;
-  const st = STATE[it.state];
+  const badge = outcomeBadge(it.state, it.result);
+  const st = badge ? { text: badge, cls: badge === "Not done" ? "b-red" : "b-amber" } : STATE[it.state];
   const Chevron = open ? ChevronDown : ChevronRight;
   const line = summaryLine(it);
   const own = !it.forOwner;
   const note = noteFor(run, it.id);
-  const result = it.state === "check" ? checkText(it.result) : resultText(it.result, it.state === "done");
+  const result = resultText(it.result, it.state === "done");
   return (
     <div className="card" style={{ marginBottom: 10 }}>
       <div className="card-b">

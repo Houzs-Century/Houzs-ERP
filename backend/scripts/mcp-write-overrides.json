@@ -250,8 +250,36 @@
    "before": "/api/record-reads/planning-job/:type/:id"
   },
   "PUT /api/pos-admin/events/:projectId": {
-   "reason": "POS event setup: its cashier list decides who may sign in to the tills with a PIN; cashier PIN logins stay in the ERP",
-   "open": true
+   "open": true,
+   "body": [
+    "catalog_scope",
+    "item_ids",
+    "price_overrides",
+    "receipt_header",
+    "sst_default",
+    "stock_source_warehouse_id"
+   ],
+   "types": {
+    "catalog_scope": "string",
+    "item_ids": "array",
+    "price_overrides": "array",
+    "receipt_header": "string|null",
+    "sst_default": "boolean",
+    "stock_source_warehouse_id": "string|null"
+   },
+   "before": "/api/pos-admin/events/:projectId",
+   "review": "pos-event",
+   "reviewShows": [
+    "item_ids",
+    "price_overrides",
+    "stock_source_warehouse_id"
+   ],
+   "refuseKeys": [
+    "cashier_ids",
+    "terminal_ids"
+   ],
+   "refuseKeysWhy": "it decides who may sign in to the tills, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "reason": "it changes what a fair sells and at what price"
   },
   "PUT /api/pos-admin/settings/:group": {
    "tier": "high",
@@ -266,8 +294,14 @@
    "review": "pos-settings"
   },
   "PATCH /api/fleet-maintenance/off-road/:windowId/end": {
-   "reason": "delete is never offered through the AI connector (ending an off-road window deletes its maintenance row)",
-   "open": true
+   "open": true,
+   "body": [],
+   "before": "/api/record-reads/lorry-off-road/:windowId",
+   "cardNotes": [
+    "The fleet is shared, so this counts for both companies."
+   ],
+   "reason": "it puts a lorry back into planning for both companies",
+   "review": "lorry-back"
   },
   "PUT /api/position-capabilities/:positionId": {
    "reason": "a position's capabilities: who may do what (review 2026-12-15)",
@@ -277,8 +311,26 @@
    ]
   },
   "POST /api/announcements/:id/remind": {
-   "reason": "delete is never offered through the AI connector (remind wipes everyone's acknowledgements)",
-   "open": true
+   "open": true,
+   "body": [
+    "scope"
+   ],
+   "types": {
+    "scope": "string"
+   },
+   "before": "/api/record-reads/announcements/:id",
+   "cardNotes": [
+    "The notice pops up again for everyone who can see it, including people who have already confirmed. Their confirmations stay on record."
+   ],
+   "requireBody": {
+    "scope": "unacked"
+   },
+   "requireBodyWhy": "reminding everyone would wipe the record of who has already confirmed, so that is done by the person in the ERP",
+   "reason": "it puts the notice in front of staff again",
+   "review": "notice-reminder",
+   "namedBy": [
+    "title"
+   ]
   },
   "PUT /api/scm/lorry-capacity/lorries/:id/repair-days": {
    "reason": "replaces the lorry's repair window and deletes the previous one",
@@ -394,11 +446,30 @@
    "open": true
   },
   "PATCH /api/pos-admin/cashiers/:id": {
-   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
    "open": true,
-   "opensKeys": [
-    "bank_note",
-    "role"
+   "body": [
+    "name",
+    "phone",
+    "working_hours_note"
+   ],
+   "types": {
+    "name": "string",
+    "phone": "string|null",
+    "working_hours_note": "string|null"
+   },
+   "before": "/api/record-reads/pos-cashiers/:id",
+   "refuseKeys": [
+    "role",
+    "active",
+    "event_ids",
+    "max_discount_pct",
+    "bank_note"
+   ],
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "reason": "it changes a cashier's record",
+   "namedBy": [
+    "code",
+    "name"
    ]
   },
   "POST /api/pos-admin/cashiers": {
@@ -1494,6 +1565,9 @@
    ]
   },
   "POST /api/scm/grns/from-pos": {
+   "cardNotes": [
+    "The receipt is POSTED at once: the stock goes in and the PO counts it as received."
+   ],
    "body": [
     "allocationMethod",
     "deliveryNoteRef",
@@ -2412,16 +2486,61 @@
    "open": true
   },
   "PATCH /api/positions/:id": {
-   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
-   "open": true
+   "open": true,
+   "body": [
+    "sort_order"
+   ],
+   "types": {
+    "sort_order": "integer"
+   },
+   "before": "/api/record-reads/positions/:id",
+   "refuseKeys": [
+    "name",
+    "level",
+    "department_id",
+    "active"
+   ],
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "cardNotes": [
+    "Departments and Titles are shared, so this changes it for both companies."
+   ],
+   "reason": "it changes the company's structure",
+   "namedBy": [
+    "name"
+   ]
   },
   "POST /api/departments": {
    "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)",
    "open": true
   },
   "PATCH /api/departments/:id": {
-   "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)",
-   "open": true
+   "open": true,
+   "body": [
+    "color",
+    "description",
+    "headcount_target",
+    "sort_order"
+   ],
+   "types": {
+    "color": "string",
+    "description": "string|null",
+    "headcount_target": "integer|null",
+    "sort_order": "integer"
+   },
+   "before": "/api/record-reads/departments/:id",
+   "refuseKeys": [
+    "name",
+    "code",
+    "lead_user_id"
+   ],
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "cardNotes": [
+    "Departments and Titles are shared, so this changes it for both companies."
+   ],
+   "reason": "it changes the company's structure",
+   "namedBy": [
+    "name"
+   ]
   },
   "PUT /api/users/:id/full-access-granter": {
    "tier": "never",
@@ -4771,6 +4890,9 @@
    ],
    "newLists": [
     "items"
+   ],
+   "cardNotes": [
+    "The customer is NOT sent the usual \"service request received\" WhatsApp for a case opened through the AI. Tell them yourself if they should know."
    ]
   },
   "POST /api/assr/:id/logistics": {
@@ -7047,8 +7169,8 @@
    "before": "/api/record-reads/lorries/:id"
   },
   "POST /api/scm/lorry-routes/legs": {
-    "tier": "never",
-    "reason": "sends the given points outside the company to a routing service, and writes nothing"
+   "tier": "never",
+   "reason": "sends the given points outside the company to a routing service, and writes nothing"
   },
   "POST /api/scm/lorry-routes/path": {
    "tier": "never",
@@ -7560,8 +7682,30 @@
    "open": true
   },
   "PATCH /api/mail-center/addresses/:id": {
-   "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)",
-   "open": true
+   "open": true,
+   "body": [
+    "label"
+   ],
+   "types": {
+    "label": "string|null"
+   },
+   "before": "/api/record-reads/mailboxes/:id",
+   "refuseKeys": [
+    "assignedUserId",
+    "assignedUserName",
+    "assignedDept",
+    "assignedPosition",
+    "departmentId",
+    "active"
+   ],
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "cardNotes": [
+    "Only the mailbox's label changes. Who can read it does not."
+   ],
+   "reason": "it changes a company mailbox",
+   "namedBy": [
+    "address"
+   ]
   },
   "POST /api/hr/employees/bulk-link": {
    "reason": "links staff logins to employee records: identity and access, never through the AI (review 2026-12-17)",
@@ -9413,7 +9557,10 @@
    "open": true
   },
   "POST /api/scm/accounting/cash-vouchers/unlink": {
-   "open": true
+   "open": true,
+   "body": [
+    "jeNo"
+   ]
   },
   "DELETE /api/scm/delivery-rate-cards/areas/:areaId": {
    "open": true,
@@ -9441,6 +9588,139 @@
     "key": "id",
     "what": "an extra barcode on this POS item"
    }
+  },
+  "POST /api/scm/grns/from-po-items": {
+   "body": [
+    "allocationMethod",
+    "deliveryNoteRef",
+    "notes",
+    "picks",
+    "receivedDate"
+   ],
+   "newLists": [
+    "picks"
+   ],
+   "types": {
+    "picks": "array"
+   },
+   "cardNotes": [
+    "The receipt is POSTED at once: the stock goes in and the PO counts it as received. One receipt is made per supplier."
+   ],
+   "rowsNeed": {
+    "picks": {
+     "poItemId": "id",
+     "qty": "quantity"
+    }
+   }
+  },
+  "POST /api/scm/purchase-invoices/from-grn-items": {
+   "body": [
+    "dueDate",
+    "invoiceDate",
+    "notes",
+    "picks",
+    "supplierInvoiceNumber"
+   ],
+   "newLists": [
+    "picks"
+   ],
+   "types": {
+    "picks": "array"
+   },
+   "cardNotes": [
+    "The purchase invoice is POSTED at once, not saved as a draft. One invoice is made per supplier and currency."
+   ],
+   "rowsNeed": {
+    "picks": {
+     "grnItemId": "id",
+     "qty": "quantity"
+    }
+   }
+  },
+  "POST /api/projects/:id/sales-attendees": {
+   "body": [
+    "sales_rep_id",
+    "user_id"
+   ],
+   "types": {
+    "sales_rep_id": "integer",
+    "user_id": "integer"
+   }
+  },
+  "POST /api/scm/accounting/cash-vouchers/link": {
+   "body": [
+    "jeNo",
+    "payments"
+   ]
+  },
+  "POST /api/scm/accounting/customer-deposits/use": {
+   "body": [
+    "jeNo",
+    "payments"
+   ]
+  },
+  "POST /api/scm/accounting/customer-deposits/undo": {
+   "body": [
+    "jeNo"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/payments": {
+   "needsSlip": "unless-converted"
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/payment-backdate-requests": {
+   "needsSlip": "always"
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/payments/:id/slip": {
+   "needsSlip": "always"
+  },
+  "POST /api/scm/payment-vouchers/:id/approve": {
+   "cardNotes": [
+    "Approving also POSTS the voucher to the accounts."
+   ]
+  },
+  "POST /api/it-support/tickets": {
+   "tier": "normal",
+   "reason": "",
+   "body": [
+    "description",
+    "module",
+    "priority",
+    "title",
+    "type"
+   ],
+   "types": {
+    "description": "string",
+    "module": "string",
+    "priority": "string",
+    "title": "string",
+    "type": "string"
+   },
+   "mustHave": [
+    "title"
+   ],
+   "cardNotes": [
+    "This goes to IT under your name. Pictures and files are not included: add them on the IT Support page."
+   ]
+  },
+  "POST /api/it-support/tickets/:code/replies": {
+   "tier": "normal",
+   "reason": "",
+   "body": [
+    "body"
+   ],
+   "types": {
+    "body": "string"
+   },
+   "mustHave": [
+    "body"
+   ],
+   "namedBy": [
+    "code",
+    "title"
+   ],
+   "cardNotes": [
+    "This is sent to IT as your reply. Pictures and files are not included: add them on the IT Support page."
+   ]
   }
  }
 }
