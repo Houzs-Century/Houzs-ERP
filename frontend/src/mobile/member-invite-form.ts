@@ -33,6 +33,10 @@ export const SCOPED_DIRECTOR_EDITABLE_MEMBER_FIELDS: readonly string[] = [
   "division",
 ];
 
+/** Only an admin enables a disabled account, so a scoped Sales Director is not offered its status. */
+export const mayChangeMemberStatus = (scopedSalesDirector: boolean, memberStatus: string | null): boolean =>
+  !scopedSalesDirector || memberStatus !== "disabled";
+
 /**
  * The phone's Edit Member form for THIS caller: a scoped Sales Director gets
  * only the fields their save applies, as the desktop profile offers them none
@@ -48,11 +52,13 @@ export function memberEditFormFor(
   form: FormSchema,
   scopedSalesDirector: boolean,
   mayTickProjectCreators: boolean,
+  memberStatus: string | null,
 ): FormSchema {
   if (scopedSalesDirector) {
     return {
       ...form,
-      fields: form.fields.filter((f) => SCOPED_DIRECTOR_EDITABLE_MEMBER_FIELDS.includes(f.key)),
+      fields: form.fields.filter((f) =>
+        SCOPED_DIRECTOR_EDITABLE_MEMBER_FIELDS.includes(f.key) && (f.key !== "status" || mayChangeMemberStatus(true, memberStatus))),
     };
   }
   if (mayTickProjectCreators) return form;

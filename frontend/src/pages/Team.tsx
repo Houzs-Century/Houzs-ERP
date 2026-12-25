@@ -31,6 +31,7 @@ import { api, tokenStore } from "../api/client";
 import { prepareImageForUpload } from "../lib/imagePipeline";
 import { useAuth } from "../auth/AuthContext";
 import { isSalesDirectorUser } from "../auth/salesAccess";
+import { mayChangeMemberStatus } from "../mobile/member-invite-form";
 import { relativeTime, cn } from "../lib/utils";
 import { copyNewInviteLink, inviteExpiry } from "../lib/invitations";
 import { formatPhone } from "../../../shared/src/vendor/shared/phone";
@@ -2391,7 +2392,7 @@ function DetailKV({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function MemberDetail({
+export function MemberDetail({
   user,
   members,
   departments,
@@ -2626,10 +2627,12 @@ function MemberDetail({
                   <Mail size={13} /> Resend invitation
                 </button>
               )}
-              <button type="button" onClick={onToggleStatus} className={actionCls}>
-                {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
-                {isActive ? "Disable account" : "Enable account"}
-              </button>
+              {mayChangeMemberStatus(!canManage, user.status) && (
+                <button type="button" onClick={onToggleStatus} className={actionCls}>
+                  {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
+                  {isActive ? "Disable account" : "Enable account"}
+                </button>
+              )}
               {canManage && (
                 <button
                   type="button"
@@ -3456,10 +3459,12 @@ export function EditMemberPanel({
             <Mail size={13} /> Resend invitation
           </button>
         )}
-        <button type="button" onClick={() => onToggleStatus(user)} className={actionCls}>
-          {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
-          {isActive ? "Disable account" : "Enable account"}
-        </button>
+        {mayChangeMemberStatus(salesDirScoped, user.status) && (
+          <button type="button" onClick={() => onToggleStatus(user)} className={actionCls}>
+            {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
+            {isActive ? "Disable account" : "Enable account"}
+          </button>
+        )}
         {editMemberOffers("delete", salesDirScoped) && (
         <button
           type="button"

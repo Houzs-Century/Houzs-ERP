@@ -55,11 +55,11 @@ describe("memberEditFormFor", () => {
   });
 
   test("a scoped Sales Director keeps exactly Name, Phone and Status, in form order", () => {
-    expect(keys(memberEditFormFor(FORM_MEMBERS_EDIT, true, false))).toEqual(["name", "phone", "status"]);
+    expect(keys(memberEditFormFor(FORM_MEMBERS_EDIT, true, false, "active"))).toEqual(["name", "phone", "status"]);
   });
 
   test("every field the scoped form keeps is one the save applies", () => {
-    for (const k of keys(memberEditFormFor(FORM_MEMBERS_EDIT, true, false))) {
+    for (const k of keys(memberEditFormFor(FORM_MEMBERS_EDIT, true, false, "active"))) {
       expect(SCOPED_DIRECTOR_EDITABLE_MEMBER_FIELDS).toContain(k);
     }
   });
@@ -69,16 +69,16 @@ describe("memberEditFormFor", () => {
       ...FORM_MEMBERS_EDIT,
       fields: [...FORM_MEMBERS_EDIT.fields, { key: "manager_id", label: "Reports to", type: "select" as const }],
     };
-    expect(keys(memberEditFormFor(withManager, false, true))).toContain("manager_id");
-    expect(keys(memberEditFormFor(withManager, true, true))).not.toContain("manager_id");
+    expect(keys(memberEditFormFor(withManager, false, true, "active"))).toContain("manager_id");
+    expect(keys(memberEditFormFor(withManager, true, true, "active"))).not.toContain("manager_id");
   });
 
   test("everyone else keeps the form unchanged, same object", () => {
-    expect(memberEditFormFor(FORM_MEMBERS_EDIT, false, true)).toBe(FORM_MEMBERS_EDIT);
+    expect(memberEditFormFor(FORM_MEMBERS_EDIT, false, true, "active")).toBe(FORM_MEMBERS_EDIT);
   });
 
   test("the shared form itself is not mutated", () => {
-    memberEditFormFor(FORM_MEMBERS_EDIT, true, false);
+    memberEditFormFor(FORM_MEMBERS_EDIT, true, false, "active");
     expect(keys(FORM_MEMBERS_EDIT)).toContain("role_id");
   });
 });
@@ -92,17 +92,17 @@ describe("memberEditFormFor and Can open projects", () => {
   });
 
   test("shown to whoever may change it", () => {
-    expect(keys(memberEditFormFor(FORM_MEMBERS_EDIT, false, true))).toContain(PROJECT_CREATOR_FIELD);
+    expect(keys(memberEditFormFor(FORM_MEMBERS_EDIT, false, true, "active"))).toContain(PROJECT_CREATOR_FIELD);
   });
 
   test("absent for an admin who may not, and every other field stays", () => {
-    expect(keys(memberEditFormFor(FORM_MEMBERS_EDIT, false, false))).toEqual(
+    expect(keys(memberEditFormFor(FORM_MEMBERS_EDIT, false, false, "active"))).toEqual(
       keys(FORM_MEMBERS_EDIT).filter((k) => k !== PROJECT_CREATOR_FIELD),
     );
   });
 
   test("a scoped Sales Director never gets it, whatever else is true", () => {
-    expect(keys(memberEditFormFor(FORM_MEMBERS_EDIT, true, true))).not.toContain(PROJECT_CREATOR_FIELD);
+    expect(keys(memberEditFormFor(FORM_MEMBERS_EDIT, true, true, "active"))).not.toContain(PROJECT_CREATOR_FIELD);
   });
 });
 
@@ -162,7 +162,7 @@ describe("MobileApp routes both members forms through the helpers", () => {
 
   test("the edit branch calls memberEditFormFor with it", () => {
     expect(app).toMatch(
-      /memberEditFormFor\(\s*FORM_MEMBERS_EDIT\s*,\s*scopedSalesDirector\s*,\s*canChangeProjectCreators\(\s*user\s*,\s*can\("users\.manage"\)\s*,\s*editedUserId\s*\)\s*\)/,
+      /memberEditFormFor\(\s*FORM_MEMBERS_EDIT\s*,\s*scopedSalesDirector\s*,\s*canChangeProjectCreators\(\s*user\s*,\s*can\("users\.manage"\)\s*,\s*editedUserId\s*\)\s*,\s*typeof screen\.row\?\.status === "string" \? screen\.row\.status : null\s*\)/,
     );
   });
 

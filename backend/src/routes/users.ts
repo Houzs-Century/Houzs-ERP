@@ -8,6 +8,7 @@ import { bustBannerForUser } from "../services/configCache";
 import { storedTokenKey } from "../services/storedToken";
 import { fieldPinProblem } from "../services/fieldPin";
 import { revokeUserTokens } from "../services/mcp-store";
+import { cancelResetLinks } from "../services/passwordResetLinks";
 import { activeCompanyEmailIdentity, invitedWithinActorCompanies, newInviteToken } from "./userInviteLinks";
 import { validatePasswordStrength } from "../services/passwordStrength";
 import {
@@ -715,6 +716,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     userId = insertedUser[0]?.id ?? null;
   } else {
     await revokeUserTokens(c.env.DB, existing[0].id);
+    await cancelResetLinks(c.env, existing[0].id);
     await db
       .update(users)
       .set({
@@ -1070,6 +1072,9 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     delete body.email_alias;
     delete body.can_create_projects;
     delete body.can_view_other_sales;
+    if (current[0].status === "disabled" && body.status === "active") {
+      return c.json({ error: "Only an admin can enable a disabled account. Ask an admin to bring it back." }, 403);
+    }
   }
   const gate = await (changesSignInOrRights(body, current[0]) ? targetWithinActorCompanies(c, id) : targetSharesActorCompany(c, id));
   if (!gate.ok) return c.json(gate.body, 403);
@@ -1326,6 +1331,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
 
   const reEnabled = body.status === "active" && current[0].status === "disabled";
   if (body.password || body.status === "disabled" || reEnabled) await revokeUserTokens(c.env.DB, id);
+  if (body.password || (set.email !== undefined && set.email !== current[0].email)) await cancelResetLinks(c.env, id);
   if (body.password && id !== me.id && body.status !== "disabled") {
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));

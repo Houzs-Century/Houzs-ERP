@@ -90,6 +90,7 @@ beforeEach(() => {
     CREATE TABLE field_pins (user_id INTEGER PRIMARY KEY, pin_hash TEXT, failed_count INTEGER, locked_until TEXT, set_at TEXT, set_by INTEGER, updated_at TEXT);
     CREATE TABLE sessions (token TEXT, user_id INTEGER, origin TEXT);
     CREATE TABLE auth_attempts (key TEXT PRIMARY KEY, count INTEGER, window_start INTEGER);
+    CREATE TABLE password_resets (id INTEGER PRIMARY KEY, user_id INTEGER, token TEXT, consumed_at TEXT);
     INSERT INTO companies VALUES (1, 'HOUZS', 'ZZ A', 1), (2, '2990', 'ZZ B', 1);
     INSERT INTO positions VALUES (3, 'sales_executive', 'ZZ Sales');
     INSERT INTO users (id, email, name, status, position_id, can_grant_full_access) VALUES (1, 'zz-admin@a.test', 'ZZ Admin', 'active', NULL, 0), (5, 'zz-member@a.test', 'ZZ Member', 'active', 3, 0);

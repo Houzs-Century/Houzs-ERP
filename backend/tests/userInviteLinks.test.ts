@@ -28,6 +28,7 @@ vi.mock("../src/services/email", async (original) => ({
   sendEmail: vi.fn(() => Promise.resolve({ status: "sent" })),
 }));
 vi.mock("../src/services/salesTeam", async (original) => ({ ...(await original<object>()), syncSalesRepFromUser: vi.fn() }));
+vi.mock("../src/lib/mail-provision", async (original) => ({ ...(await original<object>()), closePersonalMailOnDisable: vi.fn(), reopenPersonalMailbox: vi.fn(), provisionPersonalMailbox: vi.fn() }));
 vi.mock("../src/services/branding", async (original) => ({
   ...(await original<typeof import("../src/services/branding")>()),
   resolveCompanyCode: () => Promise.resolve("HOUZS"),
@@ -88,6 +89,7 @@ beforeEach(() => {
   make("invitations", schema.invitations);
   make("positions", schema.positions);
   make("departments", schema.departments);
+  make("password_resets", schema.password_resets);
   sqlite.exec("ALTER TABLE users ADD COLUMN password_change_required_at TEXT");
   make("user_departments", schema.user_departments);
   make("sessions", schema.sessions);
@@ -313,5 +315,58 @@ describe("a Sales Director who invites an email that already has an account", ()
     run("INSERT INTO users (id, email, status, department_id, password_hash) VALUES (30, 'zz-back@new.test', 'disabled', 51, 'old')");
     run("INSERT INTO user_companies VALUES (30, 1)");
     expect((await send("POST", "/invite", [1, 2], { email: "zz-back@new.test", role_id: 3, password: "zz-Long-Enough-9931" })).status).toBe(200);
+  });
+});
+
+describe("a disabled account in a Sales Director's own department", () => {
+  const status = () => run("SELECT status FROM users WHERE id = 30");
+  beforeEach(() => {
+    run("INSERT INTO users (id, email, name, status, department_id) VALUES (30, 'zz-back@new.test', 'ZZ Back', 'disabled', 50)");
+    run("INSERT INTO user_companies VALUES (30, 1)");
+  });
+
+  it("is not enabled by the director, who can still correct its details", async () => {
+    const before = everything();
+    expect((await send("PATCH", "/30", [1], { status: "active", name: "ZZ Renamed" }, DIRECTOR)).status).toBe(403);
+    expect(everything()).toEqual(before);
+    expect((await send("PATCH", "/30", [1], { status: "disabled", name: "ZZ Renamed" }, DIRECTOR)).status).toBe(200);
+    expect(run("SELECT name, status FROM users WHERE id = 30")).toEqual([{ name: "ZZ Renamed", status: "disabled" }]);
+  });
+
+  it("is enabled by an admin", async () => {
+    expect((await send("PATCH", "/30", [1], { status: "active" })).status).toBe(200);
+    expect(status()).toEqual([{ status: "active" }]);
+  });
+
+  it("an active one can still be disabled by the director", async () => {
+    run("UPDATE users SET status = 'active' WHERE id = 30");
+    expect((await send("PATCH", "/30", [1], { status: "disabled" }, DIRECTOR)).status).toBe(200);
+    expect(status()).toEqual([{ status: "disabled" }]);
+  });
+});
+
+describe("a password reset link already sent", () => {
+  beforeEach(() => {
+    for (const id of [40, 41]) {
+      run("INSERT INTO users (id, email, name, status) VALUES (?, ?, 'ZZ', 'active')", [id, `zz-${id}@new.test`]);
+      run("INSERT INTO user_companies VALUES (?, 1)", [id]);
+      run("INSERT INTO password_resets (user_id, token, expires_at) VALUES (?, ?, '2099-01-01')", [id, `zz-${id}`]);
+    }
+  });
+  const open = () => run("SELECT user_id FROM password_resets WHERE consumed_at IS NULL ORDER BY user_id").map((r) => r.user_id);
+
+  it.each<[string, object, number[]]>([
+    ["ends when an admin sets a new password", { password: "zz-Long-Enough-9931" }, [41]],
+    ["ends when the sign-in email changes", { email: "zz-moved@new.test" }, [41]],
+    ["stays for any other change", { name: "ZZ Renamed", email: "zz-40@new.test" }, [40, 41]],
+  ])("%s", async (_what, body, left) => {
+    expect((await send("PATCH", "/40", [1], body)).status).toBe(200);
+    expect(open()).toEqual(left);
+  });
+
+  it("ends when the account is invited again with a password", async () => {
+    run("UPDATE users SET status = 'disabled' WHERE id = 40");
+    expect((await send("POST", "/invite", [1, 2], { email: "zz-40@new.test", role_id: 3, password: "zz-Long-Enough-9931" })).status).toBe(200);
+    expect(open()).toEqual([41]);
   });
 });
