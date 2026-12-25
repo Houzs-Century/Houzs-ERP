@@ -307,6 +307,11 @@ export type LateDaysResponse = { from: string; to: string; days: LateDay[]; late
 export const useLateDays = (period: string, employeeId: number): QueryState<LateDaysResponse> =>
   useQuery(`${HR}/late-days`, () => api.get<LateDaysResponse>(`${HR}/late-days?period=${period}&employeeId=${employeeId}`), [period, employeeId]);
 
+type OtFigure = { startHHMM: string; endHHMM: string; reason: string };
+export const addOvertime = (body: OtFigure & { employeeId: number; workDate: string }): Promise<{ id: number }> => api.post(`${HR}/overtime`, body);
+export const changeOvertime = (id: number, body: OtFigure): Promise<unknown> => api.put(`${HR}/overtime/${id}`, body);
+export const unconfirmOvertime = (id: number, reason: string): Promise<unknown> => api.post(`${HR}/overtime/${id}/unconfirm`, { reason });
+
 export const usePayroll = (period: string): QueryState<PayrollResponse> => useQuery(`${HR}/payroll`, () => api.get<PayrollResponse>(`${HR}/payroll?period=${period}`), [period]);
 export const useAdvances = (period: string): QueryState<{ period: string; advances: Advance[]; totalSen: number; canManage: boolean }> =>
   useQuery(`${HR}/advances`, () => api.get<{ period: string; advances: Advance[]; totalSen: number; canManage: boolean }>(`${HR}/advances?period=${period}`), [period]);

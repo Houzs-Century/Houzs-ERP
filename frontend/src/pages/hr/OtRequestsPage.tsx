@@ -5,6 +5,8 @@
  * chips (Waiting / Confirmed / Rejected / All) with a search, a table with a
  * 06:00-22:00 time bar per window, and Confirm / Reject.
  *
+ * HR (hr.employees.manage) can also change a window or add one: OtEditModal.
+ *
  * Mounted only for hr.ot.confirm (HrEmployees gates it); the server re-checks
  * every review. Endpoint and review match the phone + desktop OT feature
  * (#5849): GET /api/attendance/ot/admin, POST /api/attendance/ot/:id/review. */
@@ -19,6 +21,7 @@ import { useToast } from "../../hooks/useToast";
 import { formatDate } from "../../lib/utils";
 import { todayMY } from "../../../../shared/src/vendor/shared/format";
 import { avatarColor, initials } from "./hrAvatar";
+import { OtEditModal, type OtEditTarget } from "./OtEditModal";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const BAR_START = 6 * 60, BAR_END = 22 * 60, BAR_SPAN = BAR_END - BAR_START;
@@ -55,6 +58,8 @@ const STATUS_PILL: Record<OtStatus, { cls: string; label: string }> = {
   REJECTED: { cls: "bg-err-bg text-err", label: "Rejected" },
 };
 
+const GHOST = "rounded-md border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink-secondary hover:bg-surface-2 disabled:opacity-50";
+
 function Avatar({ name }: { name: string }) {
   return <span className={cx("inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white", avatarColor(name))}>{initials(name)}</span>;
 }
@@ -71,7 +76,7 @@ function TimeBar({ startMin, endMin }: { startMin: number; endMin: number }) {
   );
 }
 
-export function OtRequestsPage() {
+export function OtRequestsPage({ canEdit }: { canEdit: boolean }) {
   const toast = useToast();
   const dialog = useDialog();
   const [params, setParams] = useSearchParams();
@@ -83,6 +88,7 @@ export function OtRequestsPage() {
   useRowInView(focusId, !!q.data);
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [editing, setEditing] = useState<OtEditTarget | "new" | null>(null);
 
   const setPeriod = (next: string) =>
     next &&
@@ -145,6 +151,7 @@ export function OtRequestsPage() {
             ))}
           </div>
           <span className="text-[12px] text-ink-muted">{shown.length} rows</span>
+          {canEdit && <button type="button" onClick={() => setEditing("new")} className="ml-auto h-8 rounded-md bg-primary px-3 text-[12px] font-semibold text-white hover:bg-primary-ink">Add overtime</button>}
         </div>
 
         <div className="thin-scroll min-h-0 flex-1 overflow-auto">
@@ -178,14 +185,17 @@ export function OtRequestsPage() {
                     {c.status === "REJECTED" && c.rejectReason ? <span className="ml-1 text-[10.5px] text-ink-muted">{c.rejectReason}</span> : null}
                   </td>
                   <td className="border-b border-border-subtle px-3 py-2 text-right">
-                    {c.status === "PENDING" ? (
-                      <span className="flex items-center justify-end gap-1.5">
-                        <button type="button" disabled={busyId === c.id} onClick={() => void review(c, "reject")} className="rounded-md border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink-secondary hover:bg-surface-2 disabled:opacity-50">Reject</button>
-                        <button type="button" disabled={busyId === c.id} onClick={() => void review(c, "confirm")} className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-primary-ink disabled:opacity-50">Confirm</button>
-                      </span>
-                    ) : (
-                      <span className="text-[10.5px] text-ink-muted">{STATUS_PILL[c.status].label}</span>
-                    )}
+                    <span className="flex items-center justify-end gap-1.5">
+                      {canEdit && <button type="button" disabled={busyId === c.id} onClick={() => setEditing(c)} className={GHOST}>Change</button>}
+                      {c.status === "PENDING" ? (
+                        <>
+                          <button type="button" disabled={busyId === c.id} onClick={() => void review(c, "reject")} className={GHOST}>Reject</button>
+                          <button type="button" disabled={busyId === c.id} onClick={() => void review(c, "confirm")} className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-primary-ink disabled:opacity-50">Confirm</button>
+                        </>
+                      ) : !canEdit && (
+                        <span className="text-[10.5px] text-ink-muted">{STATUS_PILL[c.status].label}</span>
+                      )}
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -201,6 +211,7 @@ export function OtRequestsPage() {
           <span className="text-ink-soft">Only confirmed overtime is paid</span>
         </div>
       </div>
+      {editing && <OtEditModal target={editing} onClose={() => setEditing(null)} onSaved={() => q.reload()} />}
     </div>
   );
 }
