@@ -100,14 +100,24 @@ follows the new SLA at once.
 - The attachment stream sends `X-Content-Type-Options: nosniff`.
 - The escalation cron's "open" predicate (`assrOpenStageSql`) must exclude
   both terminal stages and archived cases, or a closed case keeps escalating.
-- SLA mail to managers (alerts on a case with no active assignee, the daily
-  digest, escalations) uses one list, `loadAssrMailManagers`: active, unmuted
-  `service_cases.manage` holders, except roles named `IT Admin...`. An IT Admin who is
-  the assignee still gets that case's mail.
-- The daily digest runs at 10:00 and 10:30 MYT; each run mails
-  only managers with no digest yet that day (`email_outbox`, `email_log`).
-- Alert and escalation mail is sent once per run per recipient per purpose
-  (`sendAssrMails`): several cases for one person are listed in one mail.
+- Who is copied on a case they do not own comes from ONE definition,
+  `loadAssrManagers`: active, unmuted `service_cases.manage` holders, except
+  roles named `IT Admin...`. An IT Admin who IS the assignee still gets that
+  case's alert. `loadAssrMailManagers` is a projection of it for the escalation
+  mail, which still needs an address.
+- **The three SLA alerts and the daily digest are IN-APP notices, not email**
+  (2026-12-25, `docs/bugs/0947-timer-reminders-spent-nine-tenths-of-the-email-quota.md`).
+  They go through `postPersonalNotice` with source `service_case_sla` /
+  `service_case_sla_digest`, and surface on the unread dot, the Profile badge
+  and the Announcements screen, same as `assrNotify.ts`. WHO is told is
+  unchanged: the assignee, and the managers above only when there is no active,
+  unmuted assignee. Grouped one notice per (recipient set, event), so one scan
+  is one banner item however many cases fired. A breach is category `WARNING`;
+  the half-time and approaching-breach timers are `GENERAL`.
+- The daily digest runs at 10:00 and 10:30 MYT, in the `*/30` cron slot; the
+  second run posts only if that day has no digest notice yet.
+- **Escalation is still email** (`assrEscalation.ts`, `sendAssrMails`): once per
+  run per recipient per purpose, several cases listed in one mail.
 - `order_pos` (read-only, merged: the SO's raised purchase orders) must never
   be confused with `po_no` (the case's own service PO — hand-edited or
   `generate-po`, refuses once set).
