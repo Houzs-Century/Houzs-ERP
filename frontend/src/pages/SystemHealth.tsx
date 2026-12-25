@@ -344,7 +344,7 @@ export function SystemHealth() {
                   !ledger.data
                     ? ledger.error || "Checking…"
                     : ledger.data.status === "unknown"
-                      ? ledger.data.error || "Not configured"
+                      ? ledger.data.error || "Not set up"
                       : ledger.data.issueCount === 0
                         ? "No silent stock writes"
                         : `${ledger.data.issueCount} doc${ledger.data.issueCount === 1 ? "" : "s"} moved stock on paper only`
@@ -363,7 +363,7 @@ export function SystemHealth() {
                 value={d.scm ? (d.scm.configured ? fmtMs(d.scm.latency_ms) : "—") : "—"}
                 sub={
                   !d.scm || !d.scm.configured
-                    ? "Not configured"
+                    ? "Not set up"
                     : d.scm.ok
                       ? "Reachable"
                       : d.scm.error || "Unreachable"
@@ -391,8 +391,8 @@ export function SystemHealth() {
                   !d.anthropic
                     ? "Unknown"
                     : d.anthropic.configured
-                      ? "OCR /extract enabled"
-                      : "OCR /extract will 503"
+                      ? "Reading documents with AI is on"
+                      : "Reading documents with AI is off"
                 }
                 tone={d.anthropic && !d.anthropic.configured ? "warning" : "neutral"}
               />
@@ -405,7 +405,7 @@ export function SystemHealth() {
                     ? "Unknown"
                     : d.sessionSigning.configured
                       ? "Requests skip the authorization re-read"
-                      : "Every request re-reads authorization from the database"
+                      : "Who may see what is checked again every time"
                 }
                 tone={d.sessionSigning && !d.sessionSigning.configured ? "warning" : "neutral"}
               />
@@ -427,7 +427,7 @@ export function SystemHealth() {
                     : d.authFastPath.session_pass.this_request === "pass"
                       ? "It skipped the authorization re-read"
                       : d.authFastPath.session_pass.this_request === "session-db"
-                        ? "It re-read authorization from the database"
+                        ? "Who may see what was checked again"
                         : d.authFastPath.session_pass.client_sent_pass
                           ? "The browser sent a pass but the server lost the record"
                           : "The browser had no pass to send — expired, or never stored"

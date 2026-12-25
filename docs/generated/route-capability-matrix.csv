@@ -362,12 +362,15 @@ DELETE,/api/hr/shift-groups/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + 
 PATCH,/api/hr/shift-groups/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-shifts.ts
 POST,/api/hr/shift-groups/seed-default,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-shifts.ts
 GET,/api/hr/trip-pay,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
+PUT,/api/hr/trip-pay/amounts,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 POST,/api/hr/trip-pay/import,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 PUT,/api/hr/trip-pay/missed,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 POST,/api/hr/trip-pay/pull,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 POST,/api/hr/trip-pay/rows,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 DELETE,/api/hr/trip-pay/rows/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 PATCH,/api/hr/trip-pay/rows/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
+POST,/api/hr/trip-pay/rows/:id/planning,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
+POST,/api/hr/trip-pay/rows/check,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 GET,/api/hr/trip-rates,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 POST,/api/hr/trip-rates,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 DELETE,/api/hr/trip-rates/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
@@ -571,6 +574,7 @@ POST,/api/pos-device/sales/batch,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,
 GET,/api/pos/admin-pin-status/:userId,AUTHENTICATED_MIDDLEWARE,NO_GLOBAL_COMPANY_CONTEXT,,,"auth + requirePermission(""users.manage"")",,NO,DECLARED_GATE,backend/src/routes/pos.ts
 POST,/api/pos/admin-reset-pin/:userId,AUTHENTICATED_MIDDLEWARE,NO_GLOBAL_COMPANY_CONTEXT,,,"auth + requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/pos.ts
 POST,/api/pos/admin-set-pin/:userId,AUTHENTICATED_MIDDLEWARE,NO_GLOBAL_COMPANY_CONTEXT,,,"auth + requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/pos.ts
+POST,/api/pos/connector-login,AUTHENTICATED_MIDDLEWARE,NO_GLOBAL_COMPANY_CONTEXT,,,auth,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/pos.ts
 POST,/api/pos/exchange-web-session,AUTHENTICATED_MIDDLEWARE,NO_GLOBAL_COMPANY_CONTEXT,,,auth,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/pos.ts
 POST,/api/pos/pin-login,HANDLER_CREDENTIAL_REVIEW,NO_GLOBAL_COMPANY_CONTEXT,,,,verifyPassword,YES,HANDLER_GUARD_REVIEW,backend/src/routes/pos.ts
 GET,/api/pos/sales-staff,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/pos.ts

@@ -130,7 +130,7 @@ export function App() {
     setScreen(session ? "sell" : "login");
   }, [session]);
 
-  if (bootError) return <div className="screen"><div className="card">The POS cannot open its local storage: {bootError}. Use Chrome, not a private window.</div></div>;
+  if (bootError) return <div className="screen"><div className="card">The POS cannot save anything on this device: {bootError}. Use Chrome, not a private window.</div></div>;
   if (screen === "boot") return <div className="screen"><p className="muted">Opening Houzs POS…</p></div>;
   if (screen === "setup" && state) return <Setup state={state} manager={manager} onPrepared={prepared} onExit={() => setScreen(setupFrom === "sell" && session ? "sell" : "login")} onToggleTest={(on) => void toggleTest(on)} />;
   const leave = leaving != null && <LeaveDialog pending={leaving} onCancel={() => setLeaving(null)} onSyncNow={() => { void syncNow("logout").then(() => { if (syncStatus().pending === 0) doLogout(); else setLeaving(syncStatus().pending); }); }} onLeave={doLogout} />;

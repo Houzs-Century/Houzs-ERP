@@ -313,7 +313,7 @@ const ImportPreviewDialog = ({
 
         <div className="mb-3 mt-4 rounded-lg border border-border-subtle bg-surface-2 p-3">
           <div className="text-[13px] text-ink">
-            <strong className="font-semibold">{rows.length}</strong> row{rows.length === 1 ? '' : 's'} ready to upsert.
+            <strong className="font-semibold">{rows.length}</strong> row{rows.length === 1 ? '' : 's'} ready to add or update.
           </div>
           {warnings.length > 0 && (
             <div className="mt-2 text-[12px] text-ink-muted">

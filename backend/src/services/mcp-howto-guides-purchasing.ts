@@ -400,7 +400,7 @@ export const PURCHASING_GUIDES: HowtoGuide[] = [
       { label: "To Warehouse *", required: true, format: "Warehouse dropdown", validation: "Required; the source is disabled in this list.", example: "PJ-SR" },
       { label: "Transfer Date *", required: true, format: "Date picker", validation: "Required.", example: "28/11/2026" },
       { label: "SKU *", required: true, format: "Type code", validation: "At least one line with SKU and qty above 0.", example: "CODY-(Q)" },
-      { label: "Variant bucket *", required: true, format: "Dropdown of the variants held at the source", validation: "Must be picked on every line ('Pick the variant bucket for every line').", example: "COVE-09" },
+      { label: "Variant *", required: true, format: "Dropdown of the variants held at the source", validation: "Must be picked on every line ('Pick the variant bucket for every line').", example: "COVE-09" },
       { label: "Qty *", required: true, format: "Whole number", validation: "Above 0; cannot exceed the Available shown, or the post fails and nothing moves.", example: "2" },
       { label: "Remarks", required: false, format: "Free text", validation: "Shown as Description 2.", example: "For PJ showroom display" },
       { label: "Notes", required: false, format: "Free text", validation: "Editable later at any status.", example: "Lorry WXY 1234" },
@@ -408,7 +408,7 @@ export const PURCHASING_GUIDES: HowtoGuide[] = [
     steps: [
       { text: "In the sidebar open Supply Chain > Warehouse > Transfers and click \"New Transfer\".", page: "/scm/stock-transfers", highlight: "New Transfer" },
       { text: "Pick \"From Warehouse *\" and \"To Warehouse *\" (they must differ), and set \"Transfer Date *\". Add \"Notes\" if useful.", page: "/scm/stock-transfers/new", highlight: "From Warehouse *" },
-      { text: "On the first Items line type the \"SKU *\", pick the \"Variant bucket *\" (the exact stock to move), check \"Available\", and type \"Qty *\". Add \"Remarks\" if needed.", page: "/scm/stock-transfers/new", highlight: "Variant bucket *" },
+      { text: "On the first Items line type the \"SKU *\", pick the \"Variant *\" (the exact stock to move), check \"Available\", and type \"Qty *\". Add \"Remarks\" if needed.", page: "/scm/stock-transfers/new", highlight: "Variant *" },
       { text: "Click \"Add line\" for more items.", page: "/scm/stock-transfers/new", highlight: "Add line" },
       { text: "Click \"Post Transfer\". The stock moves at once; the form locks and offers an Open button for the new transfer number and \"New stock transfer\" for the next one.", page: "/scm/stock-transfers/new", highlight: "Post Transfer" },
     ],

@@ -280,7 +280,7 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
           </p>
           <p className="max-w-md text-xs text-ink-muted">
             {stale
-              ? "A file it needs is missing — usually because a newer version was deployed while this tab stayed open. Reload to pick it up; any unsaved changes on this page will be lost. If it keeps happening, let IT know."
+              ? "A file it needs is missing — usually because the system was updated while this page stayed open. Reload to pick it up; any unsaved changes on this page will be lost. If it keeps happening, let IT know."
               : "Please reload to try again. If it keeps happening, let IT know."}
           </p>
           <div className="flex items-center gap-2">

@@ -66,7 +66,7 @@ export function CompleteScreen({ sale, state, online, onNewSale }: { sale: SaleR
         <div className={`row ${failed ? "err" : "muted"}`}>
           {print === "printing" ? "Printing receipt…" : failed ? `Not printed: ${failed.reason}` : "Receipt printed."}
         </div>
-        <div className="muted small">{sale.is_test ? "TEST sale: saved on device, never synced." : "Saved on device · will sync when online"}</div>
+        <div className="muted small">{sale.is_test ? "TEST sale: saved on this device, never sent to the ERP." : "Saved on this device · will be sent when the internet is back"}</div>
         <div className="row" style={{ marginTop: 14 }}>
           <button type="button" className="btn" onClick={() => { setPrint("printing"); printSale(sale, state, "COPY").then((r) => { setPrint(r); if (!r.ok) setDialog(true); }); }}>Reprint</button>
           <button type="button" className="btn" disabled={online === false && false} title="Opens the receipt to share to WhatsApp / email or save as PDF" onClick={() => void shareReceipt(sale, state)}>E-receipt</button>

@@ -12,6 +12,7 @@ import { useBranding } from "../hooks/useBranding";
 import { CompanyMark } from "./CompanyMark";
 import { whenPageChunksSettled } from "../lib/lazyPage";
 import { HighlightSlot } from "./HighlightSlot";
+import { UnloadedNotice } from "./UnloadedNotice";
 
 interface Props {
   children: ReactNode;
@@ -51,6 +52,8 @@ export function Layout({ children }: Props) {
         <TopNavbar />
 
         {writesDisabled && <ReadOnlyBanner />}
+
+        <UnloadedNotice placement="page" />
 
         <PullToRefreshGuardProvider>
           <PullToRefresh className="w-full px-3 pt-6 pb-[calc(10rem+env(safe-area-inset-bottom))] sm:px-4 sm:pt-8 lg:px-4 lg:pt-2 lg:pb-10 animate-rise">

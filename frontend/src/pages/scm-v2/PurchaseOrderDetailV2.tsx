@@ -1264,7 +1264,7 @@ function PurchaseOrderDetailV2ReadOnly() {
                     {driftCount > 0 ? (
                       <>
                         <strong>{driftCount}</strong> line{driftCount === 1 ? "'s" : "s"} source SO changed after this
-                        PO was raised — check the red notes below, sync the specs, then <strong>re-send to the supplier</strong>.
+                        PO was raised — check the red notes below, bring the new specs over, then <strong>re-send to the supplier</strong>.
                       </>
                     ) : (
                       <>

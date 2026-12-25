@@ -647,7 +647,7 @@ const SupplierSkuPricingPanel = ({
           <Button
             variant="secondary"
             onClick={() => setImporting(true)}
-            title="Update existing bindings from a CSV (rows matched by internal_code)"
+            title="Update existing bindings from a CSV (rows are matched by the internal_code column)"
           >
             <Upload {...ICON} />
             <span>Import Bindings</span>
@@ -726,9 +726,9 @@ const SupplierPricingPanel = ({
           singleCostColumn
           emptyHint={
             <>
-              No supplier-specific surcharges yet. The master / selling-price
-              config will be used by default; commander can override below
-              by editing + saving a row scoped to this supplier.
+              No supplier-specific surcharges yet. The main selling price
+              list is used unless you change it; you can set a different price below
+              by changing and saving a row for this supplier.
             </>
           }
         />
@@ -1299,7 +1299,7 @@ const AnchorCell = ({
               body:
                 `Product-Maintenance cost will be kept equal to this supplier’s cost ` +
                 `(editing either side updates the other).` +
-                (sofaSkipped ? `\n\nNote: sofa per-height cost is not auto-synced.` : ''),
+                (sofaSkipped ? `\n\nNote: the sofa cost for each height is not copied by itself.` : ''),
               confirmLabel: 'Anchor',
             });
             if (!ok) return;
@@ -1579,7 +1579,7 @@ const AutoSuffixButton = ({
     const productsByCode = new Map((products.data ?? []).map((p) => [p.code, p]));
     const ok = await askConfirm({
       title: `Auto-suffix ${candidates.length} binding${candidates.length === 1 ? '' : 's'}?`,
-      body: 'Each row will get its per-SKU suffix appended to its current supplier_sku (e.g. "5539" → "5539-1A(LHF)").',
+      body: 'Each row will get its per-SKU suffix added to the end of its current supplier SKU (e.g. "5539" → "5539-1A(LHF)").',
       confirmLabel: 'Auto-suffix',
     });
     if (!ok) return;
@@ -1602,7 +1602,7 @@ const AutoSuffixButton = ({
       <span>
         {running
           ? 'Auto-suffixing…'
-          : `Auto-suffix supplier_sku · ${candidates.length}`}
+          : `Add suffix to supplier SKU · ${candidates.length}`}
       </span>
     </Button>
   );

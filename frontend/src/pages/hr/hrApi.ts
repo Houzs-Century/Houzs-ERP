@@ -5,7 +5,7 @@ import { useQuery, type QueryState } from "../../hooks/useQuery";
 import type { EmployeeInput } from "../../vendor/shared/hr-employee";
 import type { PayRuleVersion, PayRulesConfig } from "../../vendor/shared/hr-pay-rules";
 import type { AttendanceStatus } from "../../vendor/shared/hr-attendance";
-import type { TripCommission, TripEventType, TripJobType, TripKind, TripPay, TripPayLine, TripRates, TripRowPay } from "../../vendor/shared/hr-trip-pay";
+import type { TripAmounts, TripCommission, TripEventType, TripJobType, TripKind, TripPay, TripPayLine, TripRates, TripRowPay } from "../../vendor/shared/hr-trip-pay";
 import type { KpiRating, KpiRole } from "../../vendor/shared/hr-kpi";
 
 export const HR = "/api/hr";
@@ -389,6 +389,16 @@ export const deleteShiftGroup = (id: number): Promise<unknown> => api.del(`${HR}
 export const setEmployeeShiftGroup = (employeeId: number, shiftGroupId: number | null): Promise<unknown> => api.put(`${HR}/employees/${employeeId}/shift-group`, { shiftGroupId });
 
 export type TripPerson = { name: string; employeeId: number | null };
+/** One thing Delivery Planning says differently: `from` = before (or the row), `to` = Planning now. */
+export type TripChange = {
+  field:
+    | "trip_date" | "doc_no" | "transfer_to" | "ref_no" | "job_type" | "event_type" | "local_total_sen" | "state" | "postcode" | "lorry_plate"
+    | "driver_1_name" | "driver_2_name" | "helper_1_name" | "helper_2_name"
+    | "driver_1_employee_id" | "driver_2_employee_id" | "helper_1_employee_id" | "helper_2_employee_id"
+    | "trip_ref" | "venue_key";
+  from: string | number | null;
+  to: string | number | null;
+};
 export type TripRowOut = {
   id: number;
   source: "SHEET" | "PLANNING" | "MANUAL";
@@ -401,11 +411,17 @@ export type TripRowOut = {
   eventType: TripEventType | null;
   localTotalSen: number;
   allowanceOverrideSen?: number | null;
+  overnightOverrideSen: number | null;
   state: string;
   postcode: string;
   lorryPlate: string;
   hrEdited: boolean;
   sourceMissing: boolean;
+  planning: { status: "NONE" | "UNREAD" | "SAME" | "KEPT" | "DIFFERS" | "GONE"; differs: TripChange[] };
+  rev: string;
+  checkedAt: string | null;
+  checkedBy: string | null;
+  changes: { kind: "APPLIED" | "HELD" | "GONE" | "BACK"; changes: TripChange[]; at: string }[];
   pay: TripRowPay;
   driver1: TripPerson;
   driver2: TripPerson;
@@ -417,6 +433,7 @@ export type TripPersonPay = TripPay & {
   empNo: string;
   name: string;
   missed: { days: number; dates: string[]; override: number | null; note: string | null; noAttendance: boolean } | null;
+  handSet: { set: TripAmounts; computed: { [K in keyof TripAmounts]: number }; note: string | null } | null;
 };
 export type TripPayResponse = {
   month: string;
@@ -429,6 +446,7 @@ export type TripPayResponse = {
   unmatched: { name: string; rows: number }[];
   totals: { commissionSen: number; allowanceSen: number; jobAllowanceSen: number; outstationSen: number; overnightSen: number };
   sources: string[];
+  planningReadAt: string | null;
   canManage: boolean;
 };
 export const useTripPay = (month: string): QueryState<TripPayResponse> =>

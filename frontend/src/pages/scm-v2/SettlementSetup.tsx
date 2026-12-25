@@ -737,7 +737,7 @@ const BankRulesCard = () => {
           <thead>
             <tr>
               <th>Acquirer</th>
-              <th>Pattern · regex, any case</th>
+              <th>Text to look for (capitals do not matter)</th>
               <th>Looks in</th>
               <th>Order</th>
               <th>Active</th>

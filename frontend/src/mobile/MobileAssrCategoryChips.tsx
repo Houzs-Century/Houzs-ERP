@@ -19,7 +19,7 @@ export function MobileAssrCategoryChips({
   if (chips.length === 0) {
     return (
       <div style={{ fontSize: 11, color: "var(--hz-c-ink-soft)" }}>
-        No product categories are configured yet.
+        No product categories are set up yet.
       </div>
     );
   }

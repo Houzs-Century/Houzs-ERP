@@ -189,8 +189,8 @@ export function ScheduleRouteMap({
   if (failed) {
     return (
       <div className="flex h-[320px] items-center justify-center rounded-lg border border-dashed border-border bg-surface-dim px-4 text-center text-[12.5px] text-ink-muted">
-        The map could not load. Check that VITE_GOOGLE_MAPS_API_KEY is valid and its referrer
-        restriction allows this site. The proposed route + times below are unaffected.
+        The map could not load. Ask IT to check the
+        Google Maps key. The proposed route + times below are unaffected.
       </div>
     );
   }

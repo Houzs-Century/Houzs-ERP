@@ -8,6 +8,8 @@ import { mayManageMembers, memberEditFormFor, memberInviteFormFor } from "./memb
 import { supplierFormFor } from "./supplier-form";
 import { capability, type CapabilityKey } from "../auth/capabilities";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
+import { labelForPath } from "../lib/routeLabels";
+import { UnloadedNotice } from "../components/UnloadedNotice";
 import { makeNavVisible } from "../components/navFilter";
 import { NotifyProvider, useNotify } from "../vendor/scm/components/NotifyDialog";
 import { ConfirmProvider, useConfirm } from "../vendor/scm/components/ConfirmDialog";
@@ -882,6 +884,7 @@ function MobileAppInner() {
       <MobileCrashBoundary resetKey={`overlay:${screenKey}`} fallback={<MobileScreenFallback />}>
         {overlay}
       </MobileCrashBoundary>
+      <UnloadedNotice placement="phone" />
       {annPopup}
       <LazySlot resetKey="pending-reminder" fallback={null}><PendingTasksReminder /></LazySlot>
       <LazySlot resetKey="transfer-delivery-notice" fallback={null}><TransferDeliveryNotice shell="mobile" /></LazySlot>
@@ -890,6 +893,7 @@ function MobileAppInner() {
 
   return (
     <div className="hz-m" style={{ position: "fixed", inset: 0, background: "var(--app-bg)", display: "flex", flexDirection: "column" }}>
+      <UnloadedNotice placement="phone" />
       <div style={{ flex: 1, position: "relative", overflow: "hidden" }}>
         <MobileCrashBoundary resetKey={`tab:${tab}`} fallback={<MobileScreenFallback />}>
           {tab === "orders" && (canOrders ? (
@@ -1041,7 +1045,7 @@ function DesktopOnly({ path, onHome }: { path: string; onHome: () => void }) {
   return (
     <UrlDeadEnd
       title="Not available on mobile"
-      body={`${path} hasn't been built for phones yet. Open it on a computer to use this page.`}
+      body={`${labelForPath(path) || "This page"} is not on the phone yet. Open it on a computer.`}
       onHome={onHome}
     />
   );
@@ -1051,7 +1055,7 @@ function MobileNotFound({ path, onHome }: { path: string; onHome: () => void }) 
   return (
     <UrlDeadEnd
       title="Page not found"
-      body={`${path} isn't a page in Houzs ERP. Check the link or return to the app.`}
+      body="There is no page at this link. Check the link, or go back to the app."
       onHome={onHome}
     />
   );

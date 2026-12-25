@@ -76,7 +76,7 @@ export function MyPayBody() {
   };
 
   if (q.isLoading) return <div style={{ color: "var(--mut)", fontSize: 13 }}>Loading...</div>;
-  if (q.isError || !d) return <div className="card" style={{ padding: 14, color: "var(--red)", fontSize: 13 }}>Could not load your pay. Reopen to retry.</div>;
+  if (q.isError || !d) return <div className="card" style={{ padding: 14, color: "var(--red)", fontSize: 13 }}>Could not load your pay. Close this and open it again.</div>;
   if (!d.linked) return <div className="card" style={{ padding: 16, fontSize: 13 }}>Your account is not linked to an employee yet. Ask HR to link it.</div>;
   const e = d.estimate;
   return (

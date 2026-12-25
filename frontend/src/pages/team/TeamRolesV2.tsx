@@ -125,15 +125,15 @@ export function TeamRolesV2() {
   if (isTitles && policyQ.error)
     return (
       <EmptyState
-        message="The Titles policy isn't served by this backend yet"
-        description="This tab needs the position-policy API from the same release — it appears once this branch's backend is deployed."
+        message="Titles are not ready yet"
+        description="The system is still being updated. Try again later, and ask IT if it stays like this."
       />
     );
   if (!isRoles && !isMatrix && matrixQ.error)
     return (
       <EmptyState
-        message="The capability matrix isn't served by this backend yet"
-        description="This screen needs the position-capabilities API from the same release — it appears once this branch's backend is deployed."
+        message="This table is not ready yet"
+        description="The system is still being updated. Try again later, and ask IT if it stays like this."
       />
     );
   if (!isRoles && !isMatrix && positionsQ.error)

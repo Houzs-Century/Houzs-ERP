@@ -519,8 +519,8 @@ export const GoodsReceivedDetail = () => {
                 if (!(await askConfirm({
                   title: `Cancel GRN ${grn.grn_number}?`,
                   body: isDraft
-                    ? 'This voids the draft. Nothing was committed, so no stock or PO change is reversed. Line items stay for audit.'
-                    : `This reverses the receipt — stock is taken back out and the source PO's received qty is rolled back. Line items stay for audit.`,
+                    ? 'This voids the draft. Nothing was saved to stock, so no stock or PO change is undone. The lines stay as a record.'
+                    : `This reverses the receipt — stock is taken back out and the source PO's received quantity goes back down. The lines stay as a record.`,
                   confirmLabel: 'Cancel GRN',
                   danger: true,
                 }))) return;
