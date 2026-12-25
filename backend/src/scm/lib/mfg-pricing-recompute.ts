@@ -22,6 +22,7 @@ import { activeCompanyId, scopeToCompanyIdOrOpen, type CompanyScopeCtx } from '.
 import { loadSofaFabricTiers, sofaTierOfLine } from './sofa-fabric-tiers';
 import {
   computeSofaSellingAtTier,
+  sofaSoldTier,
   sofaModulePricesFromSkus,
   sofaModulePriceBookFromSkus,
   sofaModulePricesAtTier,
@@ -247,8 +248,9 @@ export const unitAfterLineEdit = (resolvedSen: number, storedSen: number | null,
 
 /** What a sofa line sells from: its Model's module prices at the line's seat
  *  size, and the Price 1-4 its fabric sells at (2990 owner 2026-12-25,
- *  lib/sofa-fabric-tiers.ts). */
-export type SofaSellingBasis = { prices: SofaModulePriceBook; tier: SofaPriceTier };
+ *  lib/sofa-fabric-tiers.ts). Tier null = the company does not price by fabric,
+ *  and sells at Price 1. */
+export type SofaSellingBasis = { prices: SofaModulePriceBook; tier: SofaPriceTier | null };
 
 /** Pure mapper from a (product, fabric, variants) snapshot to the
  *  breakdown + DB column values. Used by tests + the route helpers below
@@ -507,9 +509,10 @@ export function recomputeFromSnapshot(
     const effectiveCombos = pwpComboSet
       ? lineCombos.map((c) => (pwpComboSet.has(c.id) ? comboAtPwpPrices(c) : c))
       : lineCombos;
-    const sofaPrice = computeSofaSellingAtTier(sofaCells as Cell[], sofaDepth, sofaSelling.prices, effectiveCombos, sofaSelling.tier, item.sofaAccessories ?? []);
+    const priceAt = (tier: SofaPriceTier) => computeSofaSellingAtTier(sofaCells as Cell[], sofaDepth, sofaSelling.prices, effectiveCombos, tier, item.sofaAccessories ?? []);
+    const sofaPrice = priceAt(sofaSelling.tier ?? 'PRICE_1');
     const sofaSellingSen = sofaPrice.total;
-    sofaPriceTier = sofaPrice.priceTier;
+    sofaPriceTier = sofaSelling.tier && sofaSoldTier(sofaSelling.tier, priceAt);
     sofaComboIds = sofaPrice.groups.flatMap((group) => group.comboId ? [group.comboId] : []);
     sofaComboMatchedAccessoryIds = sofaPrice.groups.flatMap((group) => group.comboMatchedAccessoryIds ?? []);
     if (sofaSellingSen > 0 || sofaComboMatchedAccessoryIds.length > 0) {
@@ -562,7 +565,7 @@ export function recomputeFromSnapshot(
     line_cost_sen:     unitCostSen * safeQty,
     costBreakdown:     effectiveCostBreakdown,
     sofa_module_costs_sen: sofaModuleCostsSen,
-    sofa_module_prices_sen: sofaSelling ? sofaModulePricesAtTier(sofaSelling.prices, sofaSelling.tier) : null,
+    sofa_module_prices_sen: sofaSelling ? sofaModulePricesAtTier(sofaSelling.prices, sofaSelling.tier ?? 'PRICE_1') : null,
     sofa_price_tier: sofaPriceTier,
     drift,
   };

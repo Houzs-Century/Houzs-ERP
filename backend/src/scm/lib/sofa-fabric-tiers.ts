@@ -1,4 +1,4 @@
-import { SOFA_PRICE_TIERS, type SofaPriceTier } from '../shared';
+import { ORDINARY_SOFA_TIER, SOFA_PRICE_TIERS, type SofaPriceTier } from '../shared';
 import { activeCompanyId, type CompanyScopeCtx } from './companyScope';
 import { paginateAll } from './paginate-all';
 import { posOwnsSellingCombos } from './pos-sofa-combos';
@@ -6,14 +6,12 @@ import { posOwnsSellingCombos } from './pos-sofa-combos';
 /** Which Price 1-4 each fabric sells a sofa at on the 2990 POS (owner
  *  2026-12-25). `byCode` is per fabric code, the colour a sofa is ordered in.
  *  `bySeries` is for a sofa whose colour is still open: the dearest tier among
- *  the colours the series still offers. A fabric in neither sells at Price 1. */
+ *  the colours the series still offers. A fabric in neither sells as an ordinary
+ *  one. */
 export type SofaFabricTiers = {
   byCode: ReadonlyMap<string, SofaPriceTier>;
   bySeries: ReadonlyMap<string, SofaPriceTier>;
 };
-
-/** Every fabric at Price 1: the companies that do not price sofas by fabric. */
-export const EVERY_FABRIC_PRICE_1: SofaFabricTiers = { byCode: new Map(), bySeries: new Map() };
 
 type FabricTierRow = {
   fabric_code?: unknown;
@@ -57,19 +55,21 @@ export function sofaFabricTiersOf(
 }
 
 /** The tier one order line's fabric sells at: its colour's, or its series' while
- *  the colour is open. No fabric yet is Price 1. */
-export function sofaTierOfLine(tiers: SofaFabricTiers, variants: unknown): SofaPriceTier {
+ *  the colour is open. No fabric yet is an ordinary one. Null = the company does
+ *  not price sofas by fabric. */
+export function sofaTierOfLine(tiers: SofaFabricTiers | null, variants: unknown): SofaPriceTier | null {
+  if (!tiers) return null;
   const v = (variants ?? {}) as { fabricCode?: unknown; fabricId?: unknown };
   const code = text(v.fabricCode);
-  return (code ? tiers.byCode.get(code) : tiers.bySeries.get(text(v.fabricId))) ?? 'PRICE_1';
+  return (code ? tiers.byCode.get(code) : tiers.bySeries.get(text(v.fabricId))) ?? ORDINARY_SOFA_TIER;
 }
 
-/** The active company's fabric tiers; every fabric is Price 1 outside 2990.
- *  Throws on a read error: pricing a leather sofa at the ordinary fabric's price
+/** The active company's fabric tiers; null outside 2990, which alone prices
+ *  sofas by fabric. Throws on a read error: pricing a leather sofa at the ordinary fabric's price
  *  is worse than refusing the save. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST client, same as every SCM loader
-export async function loadSofaFabricTiers(sb: any, c: CompanyScopeCtx): Promise<SofaFabricTiers> {
-  if (!(await posOwnsSellingCombos(sb, c))) return EVERY_FABRIC_PRICE_1;
+export async function loadSofaFabricTiers(sb: any, c: CompanyScopeCtx): Promise<SofaFabricTiers | null> {
+  if (!(await posOwnsSellingCombos(sb, c))) return null;
   const companyId = activeCompanyId(c);
   if (companyId == null) throw new Error('sofa fabric tiers: active company unresolved');
   const [fabrics, colours] = await Promise.all([

@@ -1,4 +1,5 @@
 import {
+  ORDINARY_SOFA_TIER,
   SOFA_PRICE_TIERS,
   comboAtPwpPrices,
   computeSofaSellingAtTier,
@@ -17,10 +18,11 @@ import { loadSofaFabricTiers, sofaTierOfLine } from './sofa-fabric-tiers';
 
 type Variants = Record<string, unknown>;
 
-/** The tier whose prices a stored sofa line was sold at. Lines written before
- *  fabric tiers, and every line sold at Price 1, do not say. */
+/** The tier whose prices a stored sofa line was sold at. One sold at the ordinary
+ *  Price 2 does not say, nor does one from before the usual prices moved there
+ *  from Price 1 (2990 owner 2026-12-25). */
 export function soldSofaTier(variants: Variants | null | undefined): SofaPriceTier {
-  return SOFA_PRICE_TIERS.find((t) => t === variants?.sofaPriceTier) ?? 'PRICE_1';
+  return SOFA_PRICE_TIERS.find((t) => t === variants?.sofaPriceTier) ?? ORDINARY_SOFA_TIER;
 }
 
 /** A sofa line's variants with the tier it is sold at, which a later change of
@@ -28,7 +30,7 @@ export function soldSofaTier(variants: Variants | null | undefined): SofaPriceTi
  *  Whatever the client says about it is dropped. */
 export function withSoldSofaTier(variants: Variants | null | undefined, tier: SofaPriceTier | null): Variants {
   const { sofaPriceTier: _said, ...rest } = variants ?? {};
-  return tier && tier !== 'PRICE_1' ? { ...rest, sofaPriceTier: tier } : rest;
+  return tier && tier !== ORDINARY_SOFA_TIER ? { ...rest, sofaPriceTier: tier } : rest;
 }
 
 export type SofaOrderLine = { item_code: string; variants: Variants | null };
@@ -70,7 +72,7 @@ export async function sofaFabricChange(
   const from = sofaTierOfLine(tiers, sofa.before);
   const to = sofaTierOfLine(tiers, sofa.after);
   const soldAt = soldSofaTier(sofa.before);
-  if (from === to || !sofa.baseModel) return { ok: true, deltaSen: 0, soldAt };
+  if (!from || !to || from === to || !sofa.baseModel) return { ok: true, deltaSen: 0, soldAt };
 
   const depth = String(sofa.after.depth ?? sofa.after.seatHeight ?? '24');
   const [prices, allCombos, voucherComboIds] = await Promise.all([

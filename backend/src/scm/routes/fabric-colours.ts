@@ -25,7 +25,7 @@ import { escapeForOr } from "../lib/postgrest-search";
 import { loadProductAndModel } from "../lib/allowed-options-check";
 import { fabricAllowedByPool } from "../shared/fabric-pool";
 import { posOwnsSellingCombos } from "../lib/pos-sofa-combos";
-import { EVERY_FABRIC_PRICE_1, sofaFabricTiersOf } from "../lib/sofa-fabric-tiers";
+import { sofaFabricTiersOf, type SofaFabricTiers } from "../lib/sofa-fabric-tiers";
 import type { Env, Variables } from "../env";
 
 export const fabricColours = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -207,7 +207,7 @@ fabricColours.get("/", async (c) => {
      「它只要有启用，就有打开」. docs/bugs/0818. */
   let retiredCodes = new Set<string>();
   let cardNames = new Map<string, string>();
-  let sofaTiers = EVERY_FABRIC_PRICE_1;
+  let sofaTiers: SofaFabricTiers | null = null;
   {
     let trk = supabase.from("fabric_trackings").select("fabric_code, fabric_description, is_active, sofa_price_tier, pos_sofa_price_tier");
     trk = scopeToCompany(trk, c);
@@ -245,7 +245,7 @@ fabricColours.get("/", async (c) => {
     cardName: cardNames.get(String(r.colourId ?? r.colour_id ?? "").trim()) ?? null,
     swatchHex: r.swatchHex ?? r.swatch_hex ?? null,
     /* The Price 1-4 the 2990 POS sells a sofa in this colour at (owner 2026-12-25). */
-    sofaPriceTier: sofaTiers.byCode.get(String(r.colourId ?? r.colour_id ?? "").trim()) ?? null,
+    sofaPriceTier: sofaTiers?.byCode.get(String(r.colourId ?? r.colour_id ?? "").trim()) ?? null,
     active: (r.active ?? true) as boolean,
     sortOrder: r.sortOrder ?? r.sort_order ?? 0,
   }));
