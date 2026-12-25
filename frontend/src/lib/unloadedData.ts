@@ -2,6 +2,7 @@ import type { Query, QueryKey } from "@tanstack/react-query";
 import * as badges from "../hooks/useAmendmentApprovals";
 import { ANNOUNCEMENT_FEED_KEY } from "../components/useAnnouncementBanner";
 import { buildQueryKey } from "../hooks/useQuery";
+import { TRANSFERS_AWAITING_DELIVERY_KEY } from "../vendor/scm/lib/stock-queries";
 
 const background = (): ReadonlyArray<QueryKey> => [
   badges.AMENDMENT_APPROVALS_KEY,
@@ -17,6 +18,8 @@ const background = (): ReadonlyArray<QueryKey> => [
   ANNOUNCEMENT_FEED_KEY,
   ["pending-reminder"],
   buildQueryKey("/api/branding"),
+  buildQueryKey("/api/it-support/status"),
+  TRANSFERS_AWAITING_DELIVERY_KEY,
 ];
 
 const SAID_BY_ANSWER = new Set([401, 403, 404]);
