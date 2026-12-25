@@ -53,8 +53,9 @@ follows the new SLA at once.
 
 - `service_cases.read` / `.create` / `.write` / `.manage` / `.approve`.
 - **Assignee names** `GET /api/assr/people` (`requireServiceCaseAccess`): id,
-  name and department of active staff holding a grant for one of the caller's
-  companies; nothing else. Outsourced positions are left out. The pickers and
+  name, department and `selectable` of people holding a grant for one of the
+  caller's companies; nothing else. Leavers and outsourced positions are not
+  selectable; their names stay on the case history. The pickers and
   the assigned filter use it (`hooks/peopleReads`), so none of them needs
   `users.read`.
 - **Read + create admission** (`requireServiceCaseAccess`): passes if the
