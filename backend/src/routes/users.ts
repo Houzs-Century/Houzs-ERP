@@ -1076,7 +1076,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     delete body.email_alias;
     delete body.can_create_projects;
     delete body.can_view_other_sales;
-    if (body.status === current[0].status) delete body.status;
+    if (body.status === current[0].status) body.status = undefined;
     else if (current[0].status === "disabled" && body.status === "active") {
       return c.json({ error: "Only an admin can enable a disabled account. Ask an admin to bring it back." }, 403);
     }
