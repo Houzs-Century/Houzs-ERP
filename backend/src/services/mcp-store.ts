@@ -306,6 +306,7 @@ export async function revokeToken(db: Db, tokenId: string, userId: number | null
 }
 
 export async function revokeUserTokens(db: Db, userId: number): Promise<number> {
+  await db.prepare("UPDATE mcp_oauth_codes SET used = 1 WHERE user_id = ? AND used = 0").bind(userId).run();
   const r = await db
     .prepare("UPDATE mcp_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL RETURNING id")
     .bind(new Date().toISOString(), userId)

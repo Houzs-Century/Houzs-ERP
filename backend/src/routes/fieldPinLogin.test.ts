@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { runAttemptSql, type AttemptStore } from "../../tests/lib/fakeAuthAttempts";
 
 vi.mock("../services/failedLogins", () => ({
   recordFailedLogin: vi.fn(),
@@ -30,6 +31,7 @@ type Member = {
 
 function fakeEnv(member: Member | null) {
   const kv = new Map<string, string>();
+  const attempts: AttemptStore = new Map();
   const sessions: { userId: number; origin: string | null }[] = [];
   const DB = {
     prepare(sql: string) {
@@ -37,6 +39,8 @@ function fakeEnv(member: Member | null) {
       const stmt = {
         bind: (...a: unknown[]) => ((args = a), stmt),
         async first() {
+          const counted = runAttemptSql(attempts, sql, args);
+          if (counted !== undefined) return counted;
           if (sql.includes("FROM scm.staff s")) return args[0] === "EMP-0042" ? member && { ...member } : null;
           if (sql.startsWith("UPDATE field_pins\n   SET failed_count")) {
             if (!member) return null;
@@ -49,6 +53,7 @@ function fakeEnv(member: Member | null) {
           return null;
         },
         async run() {
+          runAttemptSql(attempts, sql, args);
           if (sql.startsWith("UPDATE field_pins SET failed_count = 0") && member) {
             member.failed_count = 0;
             member.locked_until = null;
@@ -70,6 +75,7 @@ function fakeEnv(member: Member | null) {
       },
     },
     sessions,
+    attempts,
     kv,
   };
 }
@@ -135,7 +141,7 @@ describe("POST /api/auth/pin-login", () => {
     }
     expect(m.locked_until).not.toBeNull();
     expect(writeAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "auth.field_pin.locked" }));
-    f.kv.clear();
+    f.attempts.clear();
     const r = await attempt(f.env, "42", "482913", "10.9.9.9");
     expect(r.status).toBe(429);
     expect(r.body.error).toBe(LOCKED_MESSAGE);

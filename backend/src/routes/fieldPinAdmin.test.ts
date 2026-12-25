@@ -9,6 +9,8 @@ vi.mock("./lib/actor-company-gate", () => ({
   ),
 }));
 
+vi.mock("./lib/owner-tier-gate", () => ({ accountDoorRefusal: () => Promise.resolve(null) }));
+
 const { Hono } = await import("hono");
 const admin = (await import("./fieldPinAdmin")).default;
 const { fieldPinStatusOf } = await import("./fieldPinAdmin");

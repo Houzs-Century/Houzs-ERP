@@ -33,15 +33,15 @@ const MEMBER = {
   status: "active",
 };
 
-function openEdit(scopedSalesDirector: boolean, mayTickProjectCreators = false) {
+function openEdit(scopedSalesDirector: boolean, mayTickProjectCreators = false, member = MEMBER) {
   const onSaved = vi.fn();
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
       <MobileModuleForm
-        schema={memberEditFormFor(FORM_MEMBERS_EDIT, scopedSalesDirector, mayTickProjectCreators)}
+        schema={memberEditFormFor(FORM_MEMBERS_EDIT, scopedSalesDirector, mayTickProjectCreators, member.status)}
         mode="edit"
-        initial={MEMBER}
+        initial={member}
         onBack={() => {}}
         onSaved={onSaved}
       />
@@ -86,6 +86,22 @@ describe("Edit Member on the phone, scoped Sales Director", () => {
     expect(path).toBe("/api/users/42");
     expect(Object.keys(body).sort()).toEqual(["name", "phone", "status"]);
     for (const k of Object.keys(body)) expect(SCOPED_DIRECTOR_EDITABLE_MEMBER_FIELDS).toContain(k);
+  });
+});
+
+describe("Edit Member on the phone, a disabled account", () => {
+  const DISABLED = { ...MEMBER, status: "disabled" };
+
+  it("a scoped Sales Director neither sees nor sends its status", async () => {
+    const { onSaved } = openEdit(true, false, DISABLED);
+    expect(screen.queryByText("Status")).toBeNull();
+    const { body } = await saveAndReadBody(onSaved);
+    expect(Object.keys(body).sort()).toEqual(["name", "phone"]);
+  });
+
+  it("an admin can still enable it", () => {
+    openEdit(false, false, DISABLED);
+    expect(screen.getByText("Status")).toBeTruthy();
   });
 });
 

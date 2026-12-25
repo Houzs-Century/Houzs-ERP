@@ -140,7 +140,16 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
 
 - Invite links (`token` / `invite_url`) are live credentials — never give
   them a `getValue` (CSV export), never render them on screen; Copy Link
-  goes straight to the clipboard.
+  goes straight to the clipboard. Only a hash is stored: Copy Link and Resend
+  each make a new link and the earlier one stops working.
+- A new password (changed, reset or required), disabling and removing a member
+  end their AI connections too: they connect again.
+- A shop tablet PIN: 10 wrong tries lock the member for 15 minutes, 100 a day;
+  one address gives one member at most 20 a day and everyone 60 an hour. A
+  refused try counts against nobody. The right PIN clears the short lock and
+  that address's count; a new PIN clears all of the member's counts.
+- A system's key (`services/serviceKeyScope.ts`) is not a person: Houzs
+  Connect's does its staff sync and payment push only; the shared one reads.
 - Reset-password does **not** touch the account (hash, status, live
   sessions all unchanged) until the link is actually redeemed — do not
   reintroduce deleting the target's sessions on send, and never return the
@@ -151,10 +160,15 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   in prod) actually runs — the second (staging-flag door, 7-day session) is
   dead code and must stay dead until the owner explicitly picks a door.
   Deleting either registration is a security decision, not a cleanup.
+- A member's company list is changed only for the companies the editor holds; a grant for another company stays as it was. While the editor's own companies cannot be read, the change is refused (503 `companies_unread`). Anything on a full-access member needs full access (roles-permissions.md).
+- Every write on `/api/users/:id` checks companies (`lib/actor-company-gate.ts`). Password, sign-in email, role, Title, company email, the two access ticks and deletion need ALL the member's companies; other details need ONE in common. A member keeps at least one company (disable instead of emptying the list). `tests/userInviteLinks.test.ts` walks every such route, so a new one needs the check too.
+- A new password (own change, reset link, admin, re-invite) or a new sign-in email ends every reset link already sent (`services/passwordResetLinks.ts`).
+- An invitation must name a company the inviter holds (400 otherwise); with none named it uses theirs.
+- `GET /invitations` never returns a link, and lists only accounts whose companies the reader holds. A Sales Director may re-invite only an account still `invited` in their own department; only an admin (`users.manage`) brings back a disabled one, by invitation or by PATCH `status`.
 - Account-takeover actions (`impersonate`, `reset-password`,
   `totp/disable`) must require the target's companies to be a **subset** of
-  the actor's `allowedCompanyIds`. An unresolved actor scope (`undefined`)
-  falls through as allowed (cold start); a target holding **no** grants is
+  the actor's `allowedCompanyIds`. An actor scope that could not be read
+  (`undefined`, or `companyGrantsUnread`) is refused; a target holding **no** grants is
   refused (a grant-less user's implicit "every active company" makes them
   the widest reach available, not the safest).
 - Writing `users.name` or `users.status` fires an `AFTER` trigger into

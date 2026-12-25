@@ -8,6 +8,10 @@ export type AttemptVerdict = { allowed: true } | { allowed: false; retryAfterSec
 export const AUTH_ATTEMPT_LIMITS = {
   loginEmail: { max: 30, windowSec: 60 * 60 },
   totpUser: { max: 10, windowSec: 60 * 60 },
+  posPinStaff: { max: 10, windowSec: 15 * 60 },
+  posPinStaffDay: { max: 100, windowSec: 24 * 60 * 60 },
+  posPinStaffAtAddress: { max: 20, windowSec: 24 * 60 * 60 },
+  posPinAddress: { max: 60, windowSec: 3600 },
 } as const;
 
 export const loginEmailKey = (email: string): string => `login-email:${email}`;
@@ -41,10 +45,41 @@ export async function reserveAuthAttempt(
   return { allowed: false, retryAfterSec: Math.max(1, Number(row.window_start) + limit.windowSec - nowSec) };
 }
 
+/** Give back one attempt after the right secret, for a cap that counts wrong guesses only. */
+export async function releaseAuthAttempt(db: Db, key: string): Promise<void> {
+  try {
+    await db.prepare(`UPDATE auth_attempts SET count = count - 1 WHERE key = ? AND count > 0`).bind(key).run();
+  } catch (e) {
+    console.warn("[auth-attempts] release failed", e);
+  }
+}
+
 /** Forget the counter for `key` after the right secret was given. */
 export async function clearAuthAttempts(db: Db, key: string): Promise<void> {
   try {
     await db.prepare(`DELETE FROM auth_attempts WHERE key = ?`).bind(key).run();
+  } catch (e) {
+    console.warn("[auth-attempts] clear failed", e);
+  }
+}
+
+/** The two counters of one member's shop tablet PIN: the short lock, and the day's wrong guesses. */
+export const posPinAttemptKeys = (staffId: string) => ({
+  staffKey: `pos-pin:${staffId.toLowerCase()}`,
+  dayKey: `pos-pin-day:${staffId.toLowerCase()}`,
+});
+
+/** One member's wrong guesses from one address, so one address alone cannot use up the member's day. */
+export const posPinAtAddressKey = (staffId: string, address: string): string =>
+  `pos-pin-at:${staffId.toLowerCase()}:${address}`;
+
+/** A new or removed PIN starts with no wrong guesses. */
+export async function clearPosPinAttempts(db: Db, staffId: string): Promise<void> {
+  const { staffKey, dayKey } = posPinAttemptKeys(staffId);
+  await clearAuthAttempts(db, staffKey);
+  await clearAuthAttempts(db, dayKey);
+  try {
+    await db.prepare(`DELETE FROM auth_attempts WHERE key LIKE ?`).bind(`${posPinAtAddressKey(staffId, "")}%`).run();
   } catch (e) {
     console.warn("[auth-attempts] clear failed", e);
   }

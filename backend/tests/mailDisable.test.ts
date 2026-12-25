@@ -120,8 +120,9 @@ describe("a disabled member keeps no Mail Center reach", () => {
 
   test("both disable paths close the mailbox, and only a disabled member is reopened", () => {
     expect(usersRouteSource.split("await closePersonalMailOnDisable(c.env.DB, id);").length - 1).toBe(2);
-    expect(usersRouteSource.replace(/\s+/g, " ")).toContain(
-      `if (body.status === "active" && current[0].status === "disabled") { await reopenPersonalMailbox(c.env.DB, id); }`,
-    );
+    const route = usersRouteSource.replace(/\s+/g, " ");
+    expect(route).toContain(`const reEnabled = body.status === "active" && current[0].status === "disabled";`);
+    expect(route).toContain("if (reEnabled) { await reopenPersonalMailbox(c.env.DB, id); }");
+    expect(route.split("reopenPersonalMailbox(").length - 1).toBe(1);
   });
 });

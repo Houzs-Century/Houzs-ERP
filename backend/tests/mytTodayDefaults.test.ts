@@ -30,7 +30,7 @@ describe('finance P&L default year is the Malaysian year', () => {
   const app = () => {
     const a = new Hono();
     a.use('*', async (c, next) => {
-      c.set('user' as never, { id: 1, permissions: ['projects.read'], permissions_set: new Set(['projects.read']) } as never);
+      c.set('user' as never, { id: 1, permissions: ['projects.read', 'projects.finance.view'], permissions_set: new Set(['projects.read', 'projects.finance.view']) } as never);
       c.set('companyId' as never, 1 as never);
       await next();
     });

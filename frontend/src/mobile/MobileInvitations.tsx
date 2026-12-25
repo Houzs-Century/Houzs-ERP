@@ -13,7 +13,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { relativeTime } from "../lib/utils";
-import { inviteExpiry, inviteLink } from "../lib/invitations";
+import { copyNewInviteLink, inviteExpiry } from "../lib/invitations";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import type { Invitation } from "../types";
@@ -95,19 +95,10 @@ export function MobileInvitations() {
   }
 
   async function doCopy(inv: Invitation) {
-    const link = inviteLink(inv);
-    let copied = false;
-    try {
-      await navigator.clipboard.writeText(link);
-      copied = true;
-    } catch {
-      copied = false;
-    }
-    await notify(
-      copied
-        ? { title: "Invite link copied", body: link }
-        : { title: "Couldn't access clipboard", body: link, tone: "error" },
-    );
+    setBusyId(inv.id);
+    const copied = await copyNewInviteLink(inv);
+    setBusyId(null);
+    await notify(copied.ok ? { title: "Invite link copied", body: copied.text } : { title: "Link not copied", body: copied.text, tone: "error" });
   }
 
   async function doRevoke(inv: Invitation) {

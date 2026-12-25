@@ -5,6 +5,7 @@ import { hashPassword } from "../services/auth";
 import { bustUserSessions } from "../services/sessionCache";
 import { audit } from "../services/audit";
 import { targetWithinActorCompanies } from "./lib/actor-company-gate";
+import { accountDoorRefusal } from "./lib/owner-tier-gate";
 import {
   FIELD_PIN_DELETE_SQL,
   FIELD_PIN_UPSERT_SQL,
@@ -129,6 +130,8 @@ app.post("/:userId", requirePermission("users.manage"), async (c) => {
 
   const gate = await targetWithinActorCompanies(c, userId);
   if (!gate.ok) return c.json(gate.body, 403);
+  const closed = await accountDoorRefusal(c, userId);
+  if (closed) return c.json(closed, 403);
   const row = await readStatusRow(c.env, userId);
   if (!row) return c.json({ error: "Member not found." }, 404);
   const status = fieldPinStatusOf(row, Date.now());
@@ -156,6 +159,8 @@ app.delete("/:userId", requirePermission("users.manage"), async (c) => {
   if (!userId) return c.json({ error: "Invalid member." }, 400);
   const gate = await targetWithinActorCompanies(c, userId);
   if (!gate.ok) return c.json(gate.body, 403);
+  const closed = await accountDoorRefusal(c, userId);
+  if (closed) return c.json(closed, 403);
   const row = await readStatusRow(c.env, userId);
   if (!row) return c.json({ error: "Member not found." }, 404);
   await c.env.DB.prepare(FIELD_PIN_DELETE_SQL).bind(userId).run();

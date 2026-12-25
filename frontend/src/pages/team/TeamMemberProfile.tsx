@@ -21,6 +21,7 @@ import { SearchableSelect } from "../../vendor/scm/components/SearchableSelect";
 import { managerOptions } from "./orgChartPickers";
 import { PosPinCard } from "./PosPinCard";
 import { FieldPinCard } from "./FieldPinCard";
+import { FullAccessGranterCard } from "./FullAccessGranterCard";
 import { showsPosPinCard } from "./posPinEligibility";
 import type { TeamMember, Department, Position, Role } from "../../types";
 import { empCode, statusBadgeProps, divisionOf, roleOptions, Eyebrow, SegmentedTabs, FIELD_SELECT_CLS } from "./teamShared";
@@ -613,6 +614,10 @@ export function TeamMemberProfile({
 
           {tab === "details" && canManage && member.status !== "invited" && (
             <FieldPinCard userId={member.id} memberName={member.name || member.email} />
+          )}
+
+          {tab === "details" && canManage && member.status !== "invited" && (
+            <FullAccessGranterCard key={member.id} userId={member.id} memberName={member.name || member.email} />
           )}
 
           {tab === "details" && canManage && member.status !== "invited" && (

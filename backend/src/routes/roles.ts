@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
+import { ownerTierGate } from "./lib/owner-tier-gate";
 import { PERMISSIONS, isValidPermission, parsePermissions, droppedPermissions } from "../services/permissions";
 import {
   PAGES,
@@ -16,6 +17,7 @@ import { roles, users, role_page_access } from "../db/schema";
 import { eq, sql } from "drizzle-orm";
 
 const app = new Hono<{ Bindings: Env }>();
+app.use("*", ownerTierGate("roles"));
 
 app.get("/permissions", requirePermission("roles.read"), async (c) => {
   return c.json({ permissions: PERMISSIONS });

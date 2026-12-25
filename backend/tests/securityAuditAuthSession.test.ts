@@ -58,6 +58,7 @@ beforeEach(async () => {
   await env.DB.exec(`UPDATE users SET position_id = NULL, department_id = NULL`);
   await env.DB.exec(`DELETE FROM position_policy`);
   await env.DB.exec(`DELETE FROM position_capabilities`);
+  await env.DB.exec(`DELETE FROM invitations`);
   await env.DB.exec(`DELETE FROM users`);
   await env.DB.exec(`DELETE FROM positions`);
   await env.DB.exec(`DELETE FROM departments`);
@@ -116,6 +117,98 @@ describe("ERP-24: session and reset tokens are stored as hashes", () => {
     await call("/api/auth/forgot-password", { body: { email: u.email } });
     const row = await env.DB.prepare(`SELECT token FROM password_resets WHERE user_id = ?`).bind(u.id).first<{ token: string }>();
     expect(row?.token).toMatch(/^h1:[0-9a-f]{64}$/);
+  });
+});
+
+describe("a new password ends the member's AI connections", () => {
+  const connect = (userId: number) =>
+    env.DB.prepare(
+      `INSERT INTO mcp_tokens (id, user_id, client_id, access_hash, access_expires_at, refresh_hash, refresh_expires_at)
+       VALUES (?, ?, 'zz', 'zz', '2099-01-01', 'zz', '2099-01-01')`,
+    ).bind(`zz_${userId}`, userId).run();
+  const live = async () =>
+    (await env.DB.prepare(`SELECT user_id FROM mcp_tokens WHERE revoked_at IS NULL ORDER BY user_id`).all<{ user_id: number }>()).results.map((r) => r.user_id);
+
+  beforeEach(async () => void (await env.DB.exec(`DELETE FROM mcp_tokens`)));
+
+  test("changing it, and only theirs", async () => {
+    const [a, b] = [await seedUser(), await seedUser()];
+    await connect(a.id);
+    await connect(b.id);
+    const token = await sessionToken(a.email);
+    expect((await call("/api/auth/me/password", { token, body: { current: PW, next: "An0ther-Secret-Pw!" } })).status).toBe(200);
+    expect(await live()).toEqual([b.id]);
+  });
+
+  test("a connection that was approved but not finished cannot finish afterwards", async () => {
+    const u = await seedUser();
+    const code = (id: string) => env.DB.prepare(`INSERT INTO mcp_oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, expires_at) VALUES (?, 'zz', ?, 'zz', 'zz', '2099-01-01')`).bind(id, u.id).run();
+    await code("zz_before");
+    await call("/api/auth/me/password", { token: await sessionToken(u.email), body: { current: PW, next: "An0ther-Secret-Pw!" } });
+    expect((await env.DB.prepare(`SELECT code_hash FROM mcp_oauth_codes WHERE used = 0 AND user_id = ?`).bind(u.id).all()).results).toEqual([]);
+  });
+
+  test("setting it from a reset link", async () => {
+    const u = await seedUser();
+    await connect(u.id);
+    const raw = `zz-reset-${u.id}`;
+    await env.DB.prepare(`INSERT INTO password_resets (user_id, token, requested_by, expires_at) VALUES (?, ?, NULL, '2099-01-01')`)
+      .bind(u.id, await storedTokenKey(raw)).run();
+    const r = await call(`/api/auth/reset/${raw}`, { body: { password: "An0ther-Secret-Pw!" } });
+    expect(r.status).toBe(200);
+    expect(await live()).toEqual([]);
+  });
+});
+
+describe("a new password ends every reset link already sent to that member", () => {
+  const link = async (userId: number, raw: string) =>
+    env.DB.prepare(`INSERT INTO password_resets (user_id, token, requested_by, expires_at) VALUES (?, ?, NULL, '2099-01-01')`)
+      .bind(userId, await storedTokenKey(raw)).run();
+
+  test.each(["changing it", "using one of two links"])("%s", async (how) => {
+    const [a, b] = [await seedUser(), await seedUser()];
+    for (const [id, raw] of [[a.id, "zz-one"], [a.id, "zz-two"], [b.id, "zz-other"]] as const) await link(id, raw);
+    const next = "An0ther-Secret-Pw!";
+    const done = how === "changing it"
+      ? await call("/api/auth/me/password", { token: await sessionToken(a.email), body: { current: PW, next } })
+      : await call("/api/auth/reset/zz-one", { body: { password: next } });
+    expect(done.status).toBe(200);
+    expect((await call("/api/auth/reset/zz-two", { body: { password: "Y3t-Another-Pw-99!" } })).status).toBe(410);
+    expect((await call("/api/auth/reset/zz-other")).status).toBe(200);
+  });
+});
+
+describe("invitation links are stored as hashes", () => {
+  const invite = async (stored: string) => {
+    const u = await seedUser();
+    await env.DB.prepare(`INSERT INTO invitations (email, role_id, token, invited_by, expires_at) VALUES (?, ?, ?, ?, '2099-01-01')`)
+      .bind(u.email, u.roleId, stored, u.id).run();
+    return u;
+  };
+
+  test("the link opens, the stored value does not", async () => {
+    const key = await storedTokenKey("zz-invite-1");
+    const u = await invite(key);
+    expect((await call("/api/auth/invite/zz-invite-1")).json.email).toBe(u.email);
+    expect((await call(`/api/auth/invite/${encodeURIComponent(key)}`)).status).toBe(404);
+  });
+
+  test("a link sent before the change still opens", async () => {
+    const u = await invite("zz-invite-old");
+    expect((await call("/api/auth/invite/zz-invite-old")).json.email).toBe(u.email);
+  });
+
+  test("the link signs the member up", async () => {
+    const u = await invite(await storedTokenKey("zz-invite-2"));
+    await env.DB.prepare(`UPDATE users SET status = 'invited' WHERE id = ?`).bind(u.id).run();
+    expect((await call("/api/auth/accept-invite", { body: { token: "zz-invite-2", password: "An0ther-Secret-Pw!" } })).status).toBe(200);
+  });
+});
+
+describe("the shared limiter counts a burst", () => {
+  test("of 40 calls at once from one address only the cap pass", async () => {
+    const all = await Promise.all(Array.from({ length: 40 }, () => call("/api/track", { body: {}, headers: { "CF-Connecting-IP": "198.51.100.77" } })));
+    expect(all.filter((r) => r.status !== 429)).toHaveLength(20);
   });
 });
 

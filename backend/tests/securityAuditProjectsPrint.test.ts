@@ -15,11 +15,13 @@ vi.mock('../src/services/projects', async (orig) => ({
 import projectsPrint from '../src/routes/projects_print';
 
 type U = Record<string, unknown>;
+const statement = { bind: () => statement, all: async () => ({ results: [] }), first: async () => null };
+const DB = { prepare: () => statement };
 const call = (user: U) => {
   const app = new Hono<any>();
   app.use('*', async (c, next) => { c.set('user', user); c.set('companyId', 1); await next(); });
   app.route('/api/projects-print', projectsPrint);
-  return app.request('/api/projects-print/42', {}, {});
+  return app.request('/api/projects-print/42', {}, { DB });
 };
 
 const noPage = { id: 3, name: 'ZZTEST Clerk', permissions: [], page_access: {} };
@@ -44,5 +46,14 @@ describe('projects print follows the project detail gates', () => {
     const res = await call(helper);
     expect([403, 404]).not.toContain(res.status);
     expect(loaded).toEqual([42]);
+  });
+
+  test.each([null, 7])('money prints only for someone who may see it, with or without a Title (%s)', async (position_id) => {
+    const staff = { id: 5, name: 'ZZTEST Staff', position_id, permissions: [] as string[], permissions_set: new Set<string>(), page_access: { 'projects.list': 'full' } };
+    const plain = await (await call(staff)).text();
+    expect(plain).toContain('data-sec=');
+    expect(plain).not.toContain('Finance Snapshot</h2>');
+    const viewer = await (await call({ ...staff, permissions: ['projects.finance.view'], permissions_set: new Set(['projects.finance.view']) })).text();
+    expect(viewer).toContain('Finance Snapshot</h2>');
   });
 });

@@ -210,7 +210,7 @@ describe("the REAL POS surface is unchanged", () => {
       .map((line, i) => ({ line: line.trim(), no: i + 1 }))
       .filter((l) => /createSession\(/.test(l.line) && /SESSION_ORIGIN_POS/.test(l.line));
     expect(stampers.map((s) => s.line)).toEqual([
-      "const token = await createSession(c.env, Number(row!.user_id), SESSION_ORIGIN_POS);",
+      "const token = await createSession(c.env, Number(row.user_id), SESSION_ORIGIN_POS);",
     ]);
   });
 });

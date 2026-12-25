@@ -38,6 +38,8 @@ import {
   type AttemptVerdict,
 } from "../services/authAttempts";
 import { storedTokenKey, storedTokenPair } from "../services/storedToken";
+import { revokeUserTokens } from "../services/mcp-store";
+import { cancelResetLinks } from "../services/passwordResetLinks";
 import { recordFailedLogin, recordRateLimitedOnce } from "../services/failedLogins";
 import { writeAudit } from "../services/audit";
 import { provisionPersonalMailbox } from "../lib/mail-provision";
@@ -384,7 +386,7 @@ app.post("/forgot-password", async (c) => {
       .bind(
         email,
         user.role_id,
-        inviteToken,
+        await storedTokenKey(inviteToken),
         inviteExpires,
         user.department_id ?? null,
         user.position_id ?? null,
@@ -429,12 +431,7 @@ app.post("/forgot-password", async (c) => {
     if (String(last.created_at).replace("T", " ") > cutoff) return done();
   }
 
-  await c.env.DB.prepare(
-    `UPDATE password_resets SET consumed_at = datetime('now')
-      WHERE user_id = ? AND consumed_at IS NULL`
-  )
-    .bind(user.id)
-    .run();
+  await cancelResetLinks(c.env, user.id);
 
   const token = generateToken();
   const expiresAt = isoIn(RESET_TTL_SECONDS);
@@ -478,9 +475,9 @@ app.get("/invite/:token", async (c) => {
        FROM invitations i
        JOIN roles r ON r.id = i.role_id
        LEFT JOIN users u ON u.email = i.email
-      WHERE i.token = ?`
+      WHERE i.token IN (?, ?)`
   )
-    .bind(token)
+    .bind(...(await storedTokenPair(token)))
     .first<{
       email: string;
       expires_at: string;
@@ -510,9 +507,9 @@ app.post("/accept-invite", async (c) => {
 
   const inv = await c.env.DB.prepare(
     `SELECT id, email, role_id, expires_at, accepted_at
-     FROM invitations WHERE token = ?`
+     FROM invitations WHERE token IN (?, ?)`
   )
-    .bind(body.token)
+    .bind(...(await storedTokenPair(body.token)))
     .first<{
       id: number;
       email: string;
@@ -707,16 +704,13 @@ app.post("/reset/:token", async (c) => {
   const strength = validatePasswordStrength(body.password, row.email);
   if (!strength.ok) return c.json({ error: strength.error }, 400);
   const hash = await hashPassword(body.password);
+  await revokeUserTokens(c.env.DB, row.user_id);
   await c.env.DB.prepare(
     `UPDATE users SET password_hash = ?, password_change_required_at = NULL WHERE id = ?`
   )
     .bind(hash, row.user_id)
     .run();
-  await c.env.DB.prepare(
-    `UPDATE password_resets SET consumed_at = datetime('now') WHERE id = ?`
-  )
-    .bind(row.id)
-    .run();
+  await cancelResetLinks(c.env, row.user_id);
   await bustUserSessions(c.env, row.user_id);
   await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(row.user_id).run();
   await writeAudit(c.env, {
@@ -779,6 +773,8 @@ app.post("/me/password", async (c) => {
     return c.json({ error: "Choose a password different from your current one." }, 400);
   }
   const next = await hashPassword(body.next);
+  await revokeUserTokens(c.env.DB, auth.user.id);
+  await cancelResetLinks(c.env, auth.user.id);
   await c.env.DB.prepare(
     `UPDATE users SET password_hash = ?, password_change_required_at = NULL WHERE id = ?`
   )
