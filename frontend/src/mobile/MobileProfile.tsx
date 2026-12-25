@@ -54,6 +54,7 @@ import {
   useT,
 } from "./mobileI18n";
 import { useItSupportUnread, useMailWaiting, useMeetingsUnread } from "../hooks/useAmendmentApprovals";
+import { useNotifications } from "../hooks/useNotifications";
 import "./mobile.css";
 
 /* ------------------------------------------------------------------ *
@@ -213,6 +214,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
   const itUnread = useItSupportUnread();
   const mailWaiting = useMailWaiting();
   const meetingsUnread = useMeetingsUnread();
+  const inboxUnread = useNotifications().totalUnread;
 
   const mtdQ = useQuery({
     queryKey: ["mobile-profile-mtd"],
@@ -412,7 +414,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
             <div className="card" style={{ overflow: "hidden" }}>
               {(orgItems ?? []).map((it, i) => (
                 <Item key={it.to} icon={orgIconOf(it.to)} label={it.label} onClick={() => onOpenOrg(it.to, it.label)} first={i === 0}
-                  badge={it.to === "/announcements" ? annUnread : it.to === "/it-support" ? itUnread : it.to === "/mail-center" ? mailWaiting : it.to === "/meetings" ? meetingsUnread : undefined} />
+                  badge={it.to === "/announcements" ? annUnread : it.to === "/it-support" ? itUnread : it.to === "/mail-center" ? mailWaiting : it.to === "/meetings" ? meetingsUnread : it.to === "/activity-inbox" ? inboxUnread : undefined} />
               ))}
             </div>
           </>

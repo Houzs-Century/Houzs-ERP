@@ -69,7 +69,9 @@
       "hr.employees.read",
       "hr.employees.manage",
       "hr.attendance.read",
-      "hr.ot.confirm"
+      "hr.ot.confirm",
+      "hr.leave.approve",
+      "hr.punch.approve"
     ]
   },
   "/it-support": {
@@ -99,6 +101,9 @@
     "kind": "page",
     "page": "service_cases",
     "allowSales": true
+  },
+  "/my-requests": {
+    "kind": "open"
   },
   "/notifications": {
     "kind": "perm",
