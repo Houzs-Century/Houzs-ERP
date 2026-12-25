@@ -131,7 +131,7 @@ export function filterDoList<Q>(q: Q, p: DoListParams, c: CompanyScopeCtx, scope
   if (status && status !== 'all') {
     if (status === 'on_hold') out = out.eq('on_hold', true);
     else if (BUCKETS[status]) out = out.in('status', BUCKETS[status]);
-    else out = out.eq('status', status);
+    else out = out.eq('status', status.toUpperCase());
   }
   if (p.q) {
     const s = escapeForOr(p.q);
