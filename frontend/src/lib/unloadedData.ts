@@ -3,7 +3,7 @@ import * as badges from "../hooks/useAmendmentApprovals";
 import { ANNOUNCEMENT_FEED_KEY } from "../components/useAnnouncementBanner";
 import { buildQueryKey } from "../hooks/useQuery";
 
-const BACKGROUND: ReadonlyArray<QueryKey> = [
+const background = (): ReadonlyArray<QueryKey> => [
   badges.AMENDMENT_APPROVALS_KEY,
   badges.PO_AMENDMENT_APPROVALS_KEY,
   badges.PAYMENT_BACKDATE_APPROVALS_KEY,
@@ -27,7 +27,7 @@ export function failedForThisPage(q: Query): boolean {
   if (q.state.status !== "error" || q.getObserversCount() === 0) return false;
   const status = (q.state.error as { status?: unknown } | null)?.status;
   if (typeof status === "number" && SAID_BY_ANSWER.has(status)) return false;
-  return !BACKGROUND.some((prefix) => startsWith(q.queryKey, prefix));
+  return !background().some((prefix) => startsWith(q.queryKey, prefix));
 }
 
 export const PAGE_ALREADY_SAYS = /could ?n[o'’]t (be )?(load|read|reach)|did not load|failed to load|not be loaded|unable to load/i;
