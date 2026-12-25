@@ -410,15 +410,7 @@ export function MobileModuleList({
             </select>
           )}
         </div>
-        <SearchScopeHint
-          scope={serverPaginated ? "server" : "loaded"}
-          loadedLimit={loadedSearchLimit}
-          searching={searchTransition.isSearching}
-          countPending={isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale}
-          resultCount={serverPaginated ? serverTotal : undefined}
-          term={q}
-          className="mt-1 px-1"
-        />
+        <SearchScopeHint loadedCount={all.length} loadedLimit={loadedSearchLimit} className="mt-1 px-1" />
         {serverPaginated && (
           (config.chips?.length ?? 0) > 0 ||
           (config.chips2?.length ?? 0) > 0 ||

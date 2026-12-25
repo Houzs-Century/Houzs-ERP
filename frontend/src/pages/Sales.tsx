@@ -425,7 +425,7 @@ export function Sales() {
       <PageHeader
         eyebrow="Operations · Income"
         title="Sales"
-        description="Log customer sales here. Fields are customisable — admins can add extras via the settings gear. Drafts can be edited freely; submitted entries lock for review and will push to AutoCount once the integration is enabled."
+        info="Log customer sales here. Fields are customisable — admins can add extras via the settings gear. Drafts can be edited freely; submitted entries lock for review and will push to AutoCount once the integration is enabled."
         secondaryActions={
           canManage
             ? [

@@ -325,7 +325,7 @@ export const ProductModelDetail = ({
                 <X {...ICON} /> Close
               </button>
             ) : (
-              <Link to="/scm/product-models" className={BACK_LINK}>
+              <Link data-phone-title="" to="/scm/product-models" className={BACK_LINK}>
                 <ArrowLeft {...ICON} /> Product Models
               </Link>
             )}

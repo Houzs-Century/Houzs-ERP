@@ -43,7 +43,6 @@ export function ScmHub() {
       <PageHeader
         eyebrow="Operations · Supply Chain"
         title="Supply Chain"
-        description="All supply-chain modules in one place — sales, consignment, procurement, warehouse and finance."
       />
 
       <div className="mb-5 flex items-start gap-2 rounded-lg border border-warning-text/20 bg-warning-bg px-3.5 py-2.5 text-[12px] text-warning-text">

@@ -110,7 +110,7 @@ export function Settings() {
       <PageHeader
         eyebrow="System · Configuration"
         title={TAB_HEADER[active].title}
-        description={TAB_HEADER[active].description}
+        info={TAB_HEADER[active].description}
       />
 
       {active === "connection" && <ConnectionTab />}

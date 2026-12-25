@@ -393,7 +393,7 @@ export function CancelledRowCheck({ q }: { q: ReturnType<typeof useCancelledWith
       tag={rows.length > 0 ? { label: plural(rows.length, 'order', 'orders'), tone: 'late', dot: true } : { label: 'Clean', tone: 'info' }} bad={rows.length > 0}>
       {rows.length > 0 && (
         <>
-          <div className={s.note}>Refund and Convert are on the order’s money panel. Double-click a row to open the order.</div>
+          <div className={s.note}>Refund and Convert are on the order’s money panel.</div>
           <DataTable<CancelledOrder>
             tableId="selfcheck-cancelled" embedded freezeHeight="off" emptyLabel="Nothing here."
             columns={columns} rows={rows} getRowKey={(r) => r.docNo}

@@ -49,7 +49,7 @@ export function PosAdmin() {
   return (
     <div className="max-w-6xl">
       <TabStrip<Tab> value={active} onChange={setTab} options={tabs} />
-      <PageHeader eyebrow="System · POS Admin" title={HEADER[active].title} description={HEADER[active].description} />
+      <PageHeader eyebrow="System · POS Admin" title={HEADER[active].title} info={HEADER[active].description} />
       {active === "items" && <PosItemsTab />}
       {active === "labels" && <PosLabelsTab />}
       {active === "cashiers" && <PosCashiersTab />}

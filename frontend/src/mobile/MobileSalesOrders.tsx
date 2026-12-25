@@ -17,7 +17,6 @@ import { getBrandingCompanyCode } from "../lib/branding";
 import { resolveSoLocation } from "../lib/soLocation";
 import { formatDate } from "../lib/utils";
 import { SearchProgress } from "../components/SearchProgress";
-import { SearchScopeHint } from "../components/SearchScopeHint";
 import { SourcePosRowMobile } from "./source-chips";
 import { poCellChips } from "../lib/soPoChips";
 import { useEnrichedSoListRows } from "../vendor/scm/lib/sales-order-queries";
@@ -431,14 +430,6 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
             {filterActive && <span style={{ position: "absolute", top: -3, right: -3, width: 9, height: 9, borderRadius: "50%", background: "var(--gold)", border: "1.5px solid var(--hz-c-surface)" }} />}
           </button>
         </div>
-        <SearchScopeHint
-          scope="server"
-          searching={searchTransition.isSearching}
-          countPending={isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale}
-          resultCount={totalCount}
-          term={q}
-          className="mt-1 px-1"
-        />
       </header>
 
       <div ref={scrollRef} className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 120 }}>

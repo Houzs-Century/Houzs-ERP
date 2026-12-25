@@ -110,7 +110,7 @@ export function AiUsage() {
       <PageHeader
         eyebrow="System · IT"
         title="AI Usage"
-        description="What the AI features cost each month, worked out from how much text each use of the AI sends and gets back. Estimates in RM; the Anthropic invoice is the final figure."
+        info="What the AI features cost each month, worked out from how much text each use of the AI sends and gets back. Estimates in RM; the Anthropic invoice is the final figure."
         actions={
           <Button variant="secondary" icon={<RefreshCw size={14} className={q.loading ? "animate-spin" : undefined} />} onClick={() => q.reload()}>
             Refresh

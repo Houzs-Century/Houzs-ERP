@@ -12,6 +12,8 @@ import { useBranding } from "../hooks/useBranding";
 import { CompanyMark } from "./CompanyMark";
 import { whenPageChunksSettled } from "../lib/lazyPage";
 import { HighlightSlot } from "./HighlightSlot";
+import { InfoToggle } from "./InfoToggle";
+import { useFrameHead } from "../mobile/phoneFrame";
 import { UnloadedNotice } from "./UnloadedNotice";
 
 interface Props {
@@ -107,6 +109,7 @@ function ReadOnlyBanner() {
 interface PageHeaderProps {
   title: string;
   description?: string;
+  info?: string;
   actions?: ReactNode;
   primaryAction?: ReactNode;
   secondaryActions?: MenuItem[];
@@ -146,6 +149,7 @@ interface PageHeaderProps {
 export function PageHeader({
   title,
   description,
+  info,
   actions,
   primaryAction,
   secondaryActions,
@@ -161,6 +165,7 @@ export function PageHeader({
   const hasActions = !!actions || !!primaryAction || hasSecondary;
 
   const navigate = useNavigate();
+  const [infoOpen, setInfoOpen] = useState(false);
   const showBack = back === true || typeof back === "string";
   async function goBack() {
     if (beforeBack && !(await beforeBack())) return;
@@ -168,6 +173,9 @@ export function PageHeader({
     else if (window.history.length > 1) navigate(-1);
     else navigate("/");
   }
+
+  const framed = useFrameHead(title, showBack ? () => { void goBack(); } : null);
+  const about = info ? <InfoToggle open={infoOpen} onToggle={() => setInfoOpen((o) => !o)} /> : null;
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -188,6 +196,8 @@ export function PageHeader({
       document.documentElement.style.removeProperty("--page-header-offset");
     };
   }, []);
+
+  if (framed && !hasActions && !description && !info && eyebrowMeta == null) return null;
 
   return (
     <div
@@ -215,7 +225,7 @@ export function PageHeader({
       ref={hostRef}
     >
       <div className="min-w-0 md:flex-1 md:basis-72">
-        {showBack && (
+        {!framed && showBack && (
           <button
             type="button"
             onClick={() => { void goBack(); }}
@@ -226,7 +236,7 @@ export function PageHeader({
             <ArrowLeft size={14} strokeWidth={2.2} />
           </button>
         )}
-        {eyebrow && (
+        {!framed && eyebrow && (
           <div className="mb-1.5 flex items-center gap-2 sm:mb-2">
             <span className="h-px w-5 bg-accent sm:w-6" />
             <span className="font-mono text-[10.5px] font-semibold uppercase tracking-brand text-accent sm:text-[10px]">
@@ -242,19 +252,28 @@ export function PageHeader({
             )}
           </div>
         )}
-        <h1
-          className={
-            titleSize === "sm"
-              ? "font-display text-[15px] font-extrabold leading-tight tracking-tight text-ink max-[359px]:text-[14px] sm:text-[16px] lg:text-[17px]"
-              : "font-display text-[19px] font-extrabold leading-tight tracking-tight text-ink max-[359px]:text-[17px] sm:text-[26px] lg:text-[28px]"
-          }
-        >
-          {title}
-        </h1>
+        {!framed && (
+          <h1
+            className={
+              titleSize === "sm"
+                ? "font-display text-[15px] font-extrabold leading-tight tracking-tight text-ink max-[359px]:text-[14px] sm:text-[16px] lg:text-[17px]"
+                : "font-display text-[19px] font-extrabold leading-tight tracking-tight text-ink max-[359px]:text-[17px] sm:text-[26px] lg:text-[28px]"
+            }
+          >
+            {title}
+            {about}
+          </h1>
+        )}
+        {framed && (eyebrowMeta != null || about) && (
+          <div className="flex items-center gap-1 text-[12px] text-ink-muted">{eyebrowMeta}{about}</div>
+        )}
         {description && (
           <p className="mt-1 max-w-2xl text-[12px] leading-relaxed text-ink-secondary sm:mt-1.5 sm:text-sm">
             {description}
           </p>
+        )}
+        {info && infoOpen && (
+          <p className="mt-1 max-w-2xl text-[12px] leading-relaxed text-ink-secondary sm:mt-1.5 sm:text-sm">{info}</p>
         )}
       </div>
       {hasActions && (

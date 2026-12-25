@@ -13,7 +13,6 @@ import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/Layout';
 import { StatCard } from '../../components/StatCard';
 import { SearchProgress } from '../../components/SearchProgress';
-import { SearchScopeHint } from '../../components/SearchScopeHint';
 import { useDebouncedSearchTerm, useSearchResultTransition } from '../../hooks/useServerSearch';
 import { adjustmentReasonLabel, fmtSen, fmtDate, fmtDateTime, fmtQty, formatVariantKey } from '@2990s/shared';
 import { DataTable, type Column } from '../../components/DataTable';
@@ -390,16 +389,9 @@ const BalancesTab = ({
       </div>
 
       <p className={styles.eyebrow}>
-        {isLoading || searching ? 'Loading…' : error && !data ? 'Stock could not be loaded.' : `${visibleRows.length} SKU rows · click a row for the per-warehouse breakdown · chevron for SOs, POs and variants`}
+        {isLoading || searching ? 'Loading…' : error && !data ? 'Stock could not be loaded.' : `${visibleRows.length} SKU rows`}
       </p>
       <SearchProgress active={searching} label={search.trim() ? searchTransition.statusText : 'Loading inventory…'} />
-      <SearchScopeHint
-        scope="server"
-        searching={searching}
-        countPending={isLoading || Boolean(error) || resultsAreStale}
-        resultCount={visibleRows.length}
-        term={search}
-      />
 
       {error && !isLoading && (
         <div className={BANNER_ERR}>
@@ -417,6 +409,7 @@ const BalancesTab = ({
         emptyLabel={error ? 'Stock could not be loaded.' : 'No SKUs match the filters.'}
         getRowKey={(r) => r.item_code}
         columns={BALANCE_COLUMNS}
+        mobileCard={{ primary: 'desc', sub: 'code', cells: ['stock', 'available', 'incoming', 'committed'] }}
         onRowClick={(r) => onDrilldown(r.item_code, r.product_name)}
         expandable={{
           render: (r) => (
@@ -842,7 +835,7 @@ const BatchesTab = ({
       </div>
 
       <p className={styles.eyebrow}>
-        {isLoading ? 'Loading…' : `${batches.length} open batch${batches.length === 1 ? '' : 'es'} · click a row to see component SKUs`}
+        {isLoading ? 'Loading…' : `${batches.length} open batch${batches.length === 1 ? '' : 'es'}`}
       </p>
 
       {error && !isLoading && (

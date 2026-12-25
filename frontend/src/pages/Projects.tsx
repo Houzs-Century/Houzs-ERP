@@ -389,7 +389,6 @@ export function Projects() {
         <PageHeader
           eyebrow="Operations · Projects"
           title="Projects"
-          description="Pick a section — list, calendar, finances or maintenance."
         />
         <HubGrid
           cards={hubCards.map((c) => ({
@@ -1132,7 +1131,6 @@ function ProjectsListView() {
       <PageHeader
         eyebrow="Operations · Projects"
         title="Project List"
-        description="Exhibitions and solo events — lifecycle, checklist, logistics, finance"
         secondaryActions={
           can("projects.manage")
             ? [
@@ -1496,6 +1494,7 @@ function ProjectsListView() {
             },
           }}
           columns={columns}
+          mobileCard={{ primary: "name", state: "stage", sub: "pic_name", cells: ["start_date", "end_date", "state", "booth_no"] }}
           rows={rows}
           loading={list.loading || searchTransition.isSearching}
           error={list.error}

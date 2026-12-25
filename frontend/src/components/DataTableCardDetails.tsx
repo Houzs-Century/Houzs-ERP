@@ -19,7 +19,7 @@ export function DataTableCardDetails<T>({ row, expandable, columns, open, onTogg
         className="flex min-h-[44px] w-full items-center justify-center gap-1.5 border-t border-border-subtle text-[13px] font-semibold text-primary"
       >
         <ChevronRight size={15} className={cn("transition-transform", open && "rotate-90")} aria-hidden />
-        {open ? "Hide details" : "Show details"}
+        {open ? "Hide items" : "Show items"}
       </button>
       {open && (
         <div className="space-y-2 border-t border-border-subtle bg-surface-dim/30 p-2 [&_input[type=checkbox]]:h-5 [&_input[type=checkbox]]:w-5 [&_select]:min-h-[40px] [&_select]:w-full [&_select]:max-w-none">

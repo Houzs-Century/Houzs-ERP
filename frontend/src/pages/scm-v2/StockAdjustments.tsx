@@ -263,7 +263,6 @@ export function StockAdjustments() {
       <PageHeader
         eyebrow="Inventory"
         title="Stock Adjustments"
-        description="Manual stock corrections across every warehouse — damage, recounts, transfers and supplier returns, fully audit-logged."
         primaryAction={
           <Button
             variant="primary"

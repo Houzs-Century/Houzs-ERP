@@ -964,6 +964,7 @@ export function useCreatePosFromSoItems() {
     }) =>
       authedFetch<{
         created?: Array<{ id: string; poNumber: string; supplierId: string; lineCount: number }>;
+        dropped?: Array<{ supplierId: string; lineCount: number }>;
         total?: number;
         targetPoId?: string;
         poNumber?: string;

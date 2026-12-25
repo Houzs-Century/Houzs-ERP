@@ -141,7 +141,7 @@ export function AttendancePage() {
     <>
       <HrPageHeader
         title="Attendance"
-        subtitle={txView ? "Every day per employee: shift, time in and out, late, early out" : "Today at the top, the whole month below"}
+        subtitle={txView ? "Every day per employee: shift, time in and out, late, early out" : undefined}
         actions={
           <span className="flex gap-2">
             {!txView && <button type="button" className={hrSecondaryBtn} onClick={exportCsv} disabled={!grid.data}>Export</button>}

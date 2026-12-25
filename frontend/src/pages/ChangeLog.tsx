@@ -143,7 +143,6 @@ export function ChangeLog() {
     <div className="space-y-3 p-3 sm:p-4">
       <PageHeader
         title="Change Log"
-        description="Who changed which document, when, and from what to what"
         actions={
           <Button
             variant="secondary"

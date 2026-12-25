@@ -173,6 +173,8 @@ Desktop / mobile parity
 
 ## Gotchas
 
+- Phone Sales Order (`MobileSODetail`) reads in this order: delivery date and balance with Add payment / Call / WhatsApp (`MobileSoTop.tsx`), notices and amendment actions, line items, delivery tracking, payments, delivery address (Open in Maps), other actions, More details (customer and order fields, scan photos), history. Empty fields are not written. Add payment follows the same permission as the Payments card. Pinned by `MobileSoTop.test.tsx`.
+
 - The status filter reads the stored column; the pill reads the lifecycle, so a CONFIRMED order with a DO shows "Delivered". Read both; don't merge them into one.
 - `stock_status` and `stock_state` come from different engines. Render `stock_status_effective`, never either input alone.
 - `is_main_ready` is true when the order has no main line at all. Gate on `is_ship_ready`.

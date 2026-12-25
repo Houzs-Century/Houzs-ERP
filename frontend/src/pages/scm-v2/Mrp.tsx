@@ -34,6 +34,7 @@ import { MrpHoldListDialog } from './MrpHoldListDialog';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { useAuth, isAdminLevel } from '../../vendor/scm/lib/auth';
 import { useCreatePosFromSoItems } from '../../vendor/scm/lib/suppliers-queries';
+import { mrpOrderNotice } from '../../vendor/scm/lib/mrp-order-result';
 import { newIdempotencyKey } from '../../lib/idempotency';
 import { mrpViews, mrpCategoryOf } from './mrp-views';
 import {
@@ -348,21 +349,12 @@ export const Mrp = () => {
     createPos.mutate({ ...body, idempotencyKey: runKey }, {
       onSuccess: (res) => {
         runKeyRef.current = null;
-        if (!res.total) {
-          setDialog({
-            kind: 'info',
-            title: 'No POs created',
-            body: "These SKUs aren't bound to a supplier yet. Assign each shortage SKU a main supplier (the “— none —” rows), then proceed again.",
-          });
-          return;
+        const notice = mrpOrderNotice(res);
+        if (notice.kind === 'created') {
+          setSelected(new Set());
+          recalculatePlan();
         }
-        setSelected(new Set());
-        recalculatePlan();
-        setDialog({
-          kind: 'created',
-          title: `Successfully created ${res.total} PO${res.total === 1 ? '' : 's'}`,
-          body: (res.created ?? []).map((p) => p.poNumber).join(', '),
-        });
+        setDialog(notice);
       },
       onError: (err) => {
         const raw = err instanceof Error ? err.message : 'Something went wrong.';

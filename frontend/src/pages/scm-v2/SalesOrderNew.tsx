@@ -1329,10 +1329,11 @@ export const SalesOrderNew = () => {
         title={createdDocNo ? `Complete Sales Order ${createdDocNo}` : 'New Sales Order'}
         description={createdDocNo
           ? 'The order already exists. Finish or remove the retained payment rows, then continue to its Detail page.'
-          : 'Customer, order info, delivery address, line items and payments — saved as one order.'}
+          : undefined}
         actions={
           <>
             <Link
+              data-phone-title=""
               to="/scm/sales-orders"
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary transition-colors hover:border-primary/40 hover:bg-primary-soft hover:text-primary"
             >
