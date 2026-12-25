@@ -278,7 +278,7 @@
     "cashier_ids",
     "terminal_ids"
    ],
-   "refuseKeysWhy": "it decides who may sign in to the tills, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "refuseKeysWhy": "it decides who may sign in to the tills, so it is set only by the person in the ERP",
    "reason": "POS event setup: its cashier list decides who may sign in to the tills with a PIN; cashier PIN logins stay in the ERP",
    "cardReason": "it changes what a fair sells and at what price"
   },
@@ -468,7 +468,7 @@
     "max_discount_pct",
     "bank_note"
    ],
-   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP",
    "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
    "namedBy": [
     "code",
@@ -2696,7 +2696,7 @@
     "department_id",
     "active"
    ],
-   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP",
    "cardNotes": [
     "Departments and Titles are shared, so this changes it for both companies."
    ],
@@ -2730,7 +2730,7 @@
     "code",
     "lead_user_id"
    ],
-   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP",
    "cardNotes": [
     "Departments and Titles are shared, so this changes it for both companies."
    ],
@@ -7899,7 +7899,7 @@
     "departmentId",
     "active"
    ],
-   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP",
    "cardNotes": [
     "Only the mailbox's label changes. Who can read it does not."
    ],
