@@ -40,6 +40,8 @@ async function seedMember(opts: { flagged: boolean; permissions?: string[] }) {
   )
     .bind(email, await hashPassword(OLD_PW), Number(role.meta.last_row_id), opts.flagged ? "2026-11-10 00:00:00" : null)
     .run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_companies (user_id INTEGER, company_id INTEGER)`).run();
+  await env.DB.prepare(`INSERT INTO user_companies VALUES (?, 1)`).bind(user.meta.last_row_id).run();
   return { email, id: Number(user.meta.last_row_id) };
 }
 
