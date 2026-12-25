@@ -542,7 +542,7 @@ export const StockTransferDetail = () => {
               <tr>
                 <th style={{ width: '15%' }}>SKU</th>
                 <th>Description</th>
-                <th style={{ width: '22%' }}>{itemsEditable ? 'Variant' : 'Variant'}</th>
+                <th style={{ width: '22%' }}>Variant</th>
                 {itemsEditable && <th style={{ width: 90, textAlign: 'right' }}>Available</th>}
                 <th style={{ width: 90, textAlign: 'right' }}>Qty</th>
                 <th>Description 2</th>

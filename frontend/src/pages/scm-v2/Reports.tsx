@@ -312,7 +312,7 @@ export const BalanceSheetTab = () => {
       {!usable && <ReportMessage>Pick the day.</ReportMessage>}
       {usable && reads.failed > 0 && (
         <ReportMessage tone="error">
-          {view === 'single' ? 'The statement did not load — pick the date again to try again.' : `${reads.failed} column(s) did not load — pick the date again to try again.`}
+          {view === 'single' ? 'The statement did not load — pick the date once more.' : `${reads.failed} column(s) did not load — pick the date once more.`}
         </ReportMessage>
       )}
       {usable && forecastOn && fq.isError && <ReportMessage tone="error">The forecast did not load — switch it off and on to try again.</ReportMessage>}
