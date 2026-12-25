@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryLabel, deliveryTone, sentToast } from "./mail-delivery";
+import { announceSent, deliveryLabel, deliveryTone } from "./mail-delivery";
 
 describe("mail delivery copy", () => {
   it("labels a queued and a failed send, and nothing before the provider has answered", () => {
@@ -18,8 +18,17 @@ describe("mail delivery copy", () => {
   });
 
   it("does not say sent when the server only queued it", () => {
-    expect(sentToast(true, "Reply sent.")).toMatch(/^Not sent yet/);
-    expect(sentToast(false, "Reply sent.")).toBe("Reply sent.");
-    expect(sentToast(undefined, "Email sent.")).toBe("Email sent.");
+    const said: string[] = [];
+    const toast = { success: (m: string) => said.push(`ok ${m}`), warning: (m: string) => said.push(`warn ${m}`) };
+    announceSent(toast, { queued: true }, "Reply sent.");
+    announceSent(toast, { queued: true, limitReached: true }, "Reply sent.");
+    announceSent(toast, { queued: false }, "Reply sent.");
+    announceSent(toast, {}, "Email sent.");
+    expect(said).toEqual([
+      "ok Not sent yet. It is queued and will retry within 5 minutes.",
+      "warn Not sent yet: the company's email limit is used up. It goes out by itself when the limit starts again.",
+      "ok Reply sent.",
+      "ok Email sent.",
+    ]);
   });
 });
