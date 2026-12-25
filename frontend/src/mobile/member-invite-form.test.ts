@@ -9,6 +9,7 @@ import { mayManageMembers,
   PROJECT_CREATOR_FIELD,
   SCOPED_DIRECTOR_EDITABLE_MEMBER_FIELDS,
 } from "./member-invite-form";
+import type { AuthUser } from "../types";
 import { stripComments } from "../auth/sourceScan.testutil";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -193,8 +194,8 @@ describe("the desktop Team page decides scoped from the same two facts", () => {
 describe("mayManageMembers", () => {
   test("Add and Edit are offered only to those the server lets save", () => {
     const none = () => false;
-    expect(mayManageMembers({ position_name: "Storekeeper" } as never, none)).toBe(false);
-    expect(mayManageMembers({ position_name: "Sales Director" } as never, none)).toBe(true);
-    expect(mayManageMembers({ position_name: "Storekeeper" } as never, (p) => p === "users.manage")).toBe(true);
+    expect(mayManageMembers({ position_name: "Storekeeper" } as AuthUser, none)).toBe(false);
+    expect(mayManageMembers({ position_name: "Sales Director" } as AuthUser, none)).toBe(true);
+    expect(mayManageMembers({ position_name: "Storekeeper" } as AuthUser, (p) => p === "users.manage")).toBe(true);
   });
 });

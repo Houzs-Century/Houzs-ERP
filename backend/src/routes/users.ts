@@ -951,7 +951,7 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
     .orderBy(desc(invitations.id))
     .limit(1);
   if (rows.length === 0) {
-    if (member.status !== "invited" || member.role_id == null) {
+    if (member.status !== "invited") {
       return c.json({ error: "No pending invitation for this member" }, 404);
     }
     const allowed = await invitedWithinActorCompanies(c, member.email);
@@ -1351,7 +1351,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
   let invitation: { email: string; email_sent: boolean } | null = null;
   const movedFrom = typeof set.email === "string" && set.email !== current[0].email ? current[0].email : null;
   const roleId = (set.role_id as number | undefined) ?? current[0].role_id;
-  if (neverJoined && (set.status ?? current[0].status) === "invited" && roleId != null && (movedFrom !== null || current[0].status === "disabled")) {
+  if (neverJoined && (set.status ?? current[0].status) === "invited" && (movedFrom !== null || current[0].status === "disabled")) {
     const sent = await reissueInvitation(c, {
       id,
       email: (set.email as string | undefined) ?? current[0].email,
