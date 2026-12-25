@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Check, ClipboardPaste, Pencil, Plus, RefreshCw, Settings2, Trash2 } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
@@ -16,7 +16,7 @@ import { TRIP_EVENT_LABEL, TRIP_EVENT_TYPES, TRIP_JOB_LABEL, TRIP_JOB_TYPES, isF
 import { Field, Pill, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
 import { HrPageHeader } from "./HrPageHeader";
 import { HR, rmFromSen, senFromRm, useTripPay, type TripPersonPay, type TripRowOut } from "./hrApi";
-import { CheckCell, PlanningCell, PlanningSection, TRIP_FILTERS, planningText, type TripFilter } from "./tripPlanning";
+import { CheckCell, PlanningCell, PlanningSection, TRIP_FILTERS, notInHr, planningText, redNamesText, type TripFilter } from "./tripPlanning";
 import { TripRatesDrawer } from "./TripRatesDrawer";
 
 const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
@@ -334,10 +334,12 @@ export function TripPayTab() {
 
   const personCols = buildPeopleCols({ canEdit, edit: setPerson });
   const people = useMemo(() => d?.people ?? [], [d]);
-  const allRows = useMemo(() => d?.rows ?? [], [d]);
-  const rows = useMemo(() => (active ? allRows.filter(active.test) : allRows), [allRows, active]);
+  const everyRow = useMemo(() => d?.rows ?? [], [d]);
+  const allRows = useMemo(() => everyRow.filter((r) => !notInHr(r)), [everyRow]);
+  const listOf = useCallback((x: (typeof TRIP_FILTERS)[number]) => (x.value === "outside" ? everyRow : allRows).filter(x.test), [everyRow, allRows]);
+  const rows = useMemo(() => (active ? listOf(active) : allRows), [allRows, active, listOf]);
   const labels = useMemo(() => runLabels(allRows), [allRows]);
-  const counts = useMemo(() => TRIP_FILTERS.map((x) => ({ value: x.value as TripFilter, label: x.label, count: allRows.filter(x.test).length })), [allRows]);
+  const counts = useMemo(() => TRIP_FILTERS.map((x) => ({ value: x.value as TripFilter, label: x.label, count: listOf(x).length })), [listOf]);
   const pills = counts.filter((x) => x.count > 0 || x.value === active?.value);
   const checkRun = (run: string) => {
     const left = canEdit ? allRows.filter((r) => runKey(r) === run && r.checkedAt == null && r.planning.status !== "DIFFERS") : [];
@@ -414,7 +416,7 @@ export function TripPayTab() {
           <Kpi
             label="Total"
             value={fmtSen(d.totals.commissionSen + d.totals.allowanceSen)}
-            sub={`${d.rows.length} rows: ${d.sources.map((s) => (SOURCE as Record<string, string>)[s] ?? s).join(", ")}${d.rates.legacy ? " · old rules" : ""}`}
+            sub={`${allRows.length} rows: ${d.sources.map((s) => (SOURCE as Record<string, string>)[s] ?? s).join(", ")}${d.rates.legacy ? " · old rules" : ""}`}
           />
         </div>
       )}
@@ -425,7 +427,7 @@ export function TripPayTab() {
         onChange={(v) => setParam(v === "trips" ? { view: v } : { view: null, filter: null })}
         options={[
           { value: "summary", label: "Summary" },
-          { value: "trips", label: "Trips", count: d?.rows.length },
+          { value: "trips", label: "Trips", count: d ? allRows.length : undefined },
         ]}
       />
       {pills.length > 0 && (
@@ -459,7 +461,7 @@ export function TripPayTab() {
           {active && (
             <div className="rounded-md border border-border bg-surface px-3 py-2 text-[11.5px] text-ink-secondary">
               {active.hint}
-              {active.value === "names" && d && d.unmatched.length > 0 && <span className="font-semibold text-ink"> {d.unmatched.map((u) => `${u.name} (${u.rows})`).join(", ")}</span>}
+              {(active.value === "names" || active.value === "outside") && <span className="font-semibold text-ink"> {redNamesText(rows)}</span>}
             </div>
           )}
           <DataTable<TripRowOut>
@@ -468,7 +470,7 @@ export function TripPayTab() {
             rows={d ? rows : null}
             loading={q.loading}
             error={q.error}
-            emptyLabel={active ? "Nothing left here." : "No trip rows for this month yet. Paste the Trip Report or read Delivery Planning."}
+            emptyLabel={active ? "Nothing left here." : everyRow.length > 0 ? "Every trip this month is under Not in HR." : "No trip rows for this month yet. Paste the Trip Report or read Delivery Planning."}
             getRowKey={(r) => r.id}
             groupBanner={!active}
             groupBy={active ? undefined : { key: "run", label: (v) => labels.get(v) ?? v, action: checkRun }}

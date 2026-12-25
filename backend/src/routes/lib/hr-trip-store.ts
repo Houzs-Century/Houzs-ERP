@@ -52,17 +52,27 @@ export async function tripRatesResolver(db: Db, companyId: number): Promise<(ymd
 
 export type Person = { id: number; empNo: string; name: string; tripNames: string | null; userId: number | null; joinDate: string | null; resignedOn: string | null };
 
-/** Name -> employee: the sheet names HR typed on the employee, then the full name. A name two people share resolves to nobody. */
+const wordsOf = (name: string) => normName(name).split(" ").sort().join(" ");
+
+/** Name -> employee: the sheet names HR typed on the employee, then the full name, then
+ *  the same words in another order (owner 2026-12-25). A name two people share resolves
+ *  to nobody, and so does one spelled differently. */
 export function nameIndex(people: ReadonlyArray<Person>): (name: string) => number | null {
   const by = new Map<string, number | null>();
-  const put = (key: string, id: number) => {
+  const byWords = new Map<string, number | null>();
+  const add = (map: Map<string, number | null>, key: string, id: number) => {
     if (!key) return;
-    const had = by.get(key);
-    by.set(key, had === undefined || had === id ? id : null);
+    const had = map.get(key);
+    map.set(key, had === undefined || had === id ? id : null);
   };
+  const put = (key: string, id: number) => add(by, key, id);
+  for (const p of people) for (const n of [p.name, ...(p.tripNames ?? "").split(",")]) add(byWords, wordsOf(n), p.id);
   for (const p of people) for (const n of (p.tripNames ?? "").split(",")) put(normName(n), p.id);
   for (const p of people) if (!by.has(normName(p.name))) put(normName(p.name), p.id);
-  return (name) => by.get(normName(name)) ?? null;
+  return (name) => {
+    const exact = by.get(normName(name));
+    return exact === undefined ? (byWords.get(wordsOf(name)) ?? null) : exact;
+  };
 }
 
 /** A row's job type: its own, else (a row stored before the redesign) read from its old kind. */
