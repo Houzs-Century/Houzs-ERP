@@ -1,5 +1,5 @@
 
-import { SOFA_PRICE_TIERS, combosAtTier, pickComboMatch, sofaTierWalk, type ComboMatch, type SofaComboRow, type SofaPriceTier } from './sofa-combo-pricing';
+import { ORDINARY_SOFA_TIER, SOFA_PRICE_TIERS, combosAtTier, pickComboMatch, sofaTierWalk, type ComboMatch, type SofaComboRow, type SofaPriceTier } from './sofa-combo-pricing';
 export type { SofaComboRow } from './sofa-combo-pricing';
 export { comboChargedPrices } from './sofa-combo-pricing';
 import { resolveSeatHeightSelling, resolveSeatHeightSen, type MfgSeatHeightPrice, type MfgFabricTier } from './mfg-pricing';
@@ -135,14 +135,15 @@ export const SOFA_MODULES: readonly SofaModuleSpec[] = [
   { id: '1S(L)', group: '1-seater', label: '1S · Power leg · Both arms', w: 115, d: 95, cushions: 1 },
 ];
 
-/* 2990's bare bases sold by length (8210, 8212), the same four its POS has
-   (owner 2026-12-25). Kept out of SOFA_MODULES, which fills the ERP's pickers and
+/* 2990's bare bases (8210, 8212), the same ones its POS has (owner 2026-12-25):
+   four sold by length, and 8212's with round corners. Kept out of SOFA_MODULES, which fills the ERP's pickers and
    the PO layout drawing: that drawing gives every piece a backrest. */
 const LENGTH_MODULES: readonly SofaModuleSpec[] = [
   { id: '4FT', group: 'By length', label: '4FT · No arms, no back', w: 122, d: 95, cushions: 2, fixedLength: true, bare: true },
   { id: '5FT', group: 'By length', label: '5FT · No arms, no back', w: 152, d: 95, cushions: 2, fixedLength: true, bare: true },
   { id: '6FT', group: 'By length', label: '6FT · No arms, no back', w: 183, d: 95, cushions: 3, fixedLength: true, bare: true },
   { id: '7FT', group: 'By length', label: '7FT · No arms, no back', w: 213, d: 95, cushions: 3, fixedLength: true, bare: true },
+  { id: 'CURVE', group: 'By length', label: 'Curve · No arms, no back', w: 230, d: 95, cushions: 2, fixedLength: true, bare: true },
 ];
 
 const MODULE_BY_ID = new Map<string, SofaModuleSpec>([...SOFA_MODULES, ...LENGTH_MODULES].map((m) => [m.id, m]));
@@ -183,6 +184,7 @@ const familyRepresentative = (s: CompartmentStructure): string | undefined => {
     case '6FT': return '6FT';
     case '5FT': return '5FT';
     case '4FT': return '4FT';
+    case 'CURVE': return 'CURVE';
     case 'CNR': return 'CNR';
     case 'CONSOLE': return 'Console';
     case 'STOOL': return 'STOOL';
@@ -344,8 +346,9 @@ export const sofaModuleSellingPricesFromSkus = (
 };
 
 /** A Model's module SELLING prices at one seat size, for every fabric tier (2990
- *  owner 2026-12-25). `base` is Price 1, which every tier falls back to; `tiers`
- *  holds only the prices a module has of its own at a dearer tier. */
+ *  owner 2026-12-25). `base` is Price 1, or Price 2 where that is blank, which
+ *  every tier falls back to; `tiers` holds only the prices a module has of its
+ *  own at a dearer tier. */
 export interface SofaModulePriceBook {
   base: SofaModulePriceSen;
   tiers: Partial<Record<SofaPriceTier, SofaModulePriceSen>>;
@@ -752,6 +755,7 @@ const MODULE_EDGES_BASE: Record<string, [EdgeType, EdgeType, EdgeType, EdgeType]
   '6FT': ['open', 'back', 'open', 'front'],
   '5FT': ['open', 'back', 'open', 'front'],
   '4FT': ['open', 'back', 'open', 'front'],
+  'CURVE': ['open', 'back', 'open', 'front'],
 };
 
 const rotateEdges = (edges: EdgeType[], rot: Rot): EdgeType[] => {
@@ -1203,8 +1207,21 @@ export const computeSofaPrice = (
   return { groups: groupPrices, total, priceTier: dearestTier(groupPrices.map((g) => g.priceTier)) };
 };
 
+/** The tier whose prices a sofa in a fabric of `tier` is sold at. `priceTier`,
+ *  except that a Price 1 fabric with no prices of its own pays Price 2's: a
+ *  Price 1 set later was never what that sofa was sold at. */
+export const sofaSoldTier = (
+  tier: SofaPriceTier,
+  priceAt: (tier: SofaPriceTier) => SofaPriceResult,
+): SofaPriceTier => {
+  const sold = priceAt(tier);
+  return sold.priceTier === 'PRICE_1' && sold.total === priceAt(ORDINARY_SOFA_TIER).total
+    ? ORDINARY_SOFA_TIER
+    : sold.priceTier;
+};
+
 /** What a new fabric does to a sofa already on an order (2990 owner 2026-12-25).
- *  `soldAt` is the tier whose prices the sofa was sold at (`priceTier` when it
+ *  `soldAt` is the tier whose prices the sofa was sold at (`sofaSoldTier` when it
  *  was ordered), `from` / `to` the tiers its present and new fabric sell at
  *  today. Two fabrics of one tier cost the same, whatever either is priced at
  *  now; otherwise the sofa moves by the difference between today's price in the
@@ -1216,8 +1233,10 @@ export const sofaFabricTierChange = (args: {
   priceAt: (tier: SofaPriceTier) => SofaPriceResult;
 }): { deltaSen: number; soldAt: SofaPriceTier } => {
   if (args.from === args.to) return { deltaSen: 0, soldAt: args.soldAt };
-  const next = args.priceAt(args.to);
-  return { deltaSen: next.total - args.priceAt(args.soldAt).total, soldAt: next.priceTier };
+  return {
+    deltaSen: args.priceAt(args.to).total - args.priceAt(args.soldAt).total,
+    soldAt: sofaSoldTier(args.to, args.priceAt),
+  };
 };
 
 

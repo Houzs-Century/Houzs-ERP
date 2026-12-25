@@ -36,7 +36,7 @@ fabricLibrary.get('/', async (c) => {
     bedframeTier: r.bedframeTier ?? r.bedframe_tier ?? null,
     /* The Price 1-4 a sofa sells at while its colour in this series is open (2990
        owner 2026-12-25). sofaTier above is only the add-on's level. */
-    sofaPriceTier: sofaTiers.bySeries.get(String(r.id)) ?? null,
+    sofaPriceTier: sofaTiers?.bySeries.get(String(r.id)) ?? null,
     defaultSurcharge: r.defaultSurcharge ?? r.default_surcharge ?? 0,
     active: r.active,
     sortOrder: r.sortOrder ?? r.sort_order ?? 0,

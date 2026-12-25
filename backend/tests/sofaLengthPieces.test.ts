@@ -33,6 +33,18 @@ describe('2990 sofas sold by length: a set of two pieces', () => {
     expect(frontendSellingResult(cells, 'DEFAULT', prices, [set], pieces)).toEqual(result);
   });
 
+  it('re-prices the set with round corners too, wherever its 6FT is turned', () => {
+    const { w, d } = findModule('CURVE')!;
+    const curve: Cell = { id: 'a', moduleId: 'CURVE', x: 200, y: 200, rot: 0 };
+    const curveSet: SofaComboRow = { ...set, id: 'curve', modules: [['6FT'], ['CURVE']] };
+    for (const at of [six(200 + w, 200, 0), six(200 + w, 200, 90), six(105, 200, 270), six(200 + w - 95, 200 + d, 90), six(200, 200 + d, 270)]) {
+      const result = computeSofaSellingResult([curve, at], 'DEFAULT', { ...prices, CURVE: 209_000 }, [curveSet, set], pieces);
+      expect(result.total).toBe(499_000);
+      expect(result.groups).toMatchObject([{ comboId: 'curve' }]);
+      expect(frontendSellingResult([curve, at], 'DEFAULT', { ...prices, CURVE: 209_000 }, [curveSet, set], pieces)).toEqual(result);
+    }
+  });
+
   it('keeps the pieces touching at every seat size, because the length is the name', () => {
     for (const [id, cm] of [['4FT', 122], ['5FT', 152], ['6FT', 183], ['7FT', 213]] as const) {
       expect(moduleFootprint(findModule(id)!, 0, '32')).toEqual({ w: cm, h: 95 });
@@ -51,6 +63,6 @@ describe('2990 sofas sold by length: a set of two pieces', () => {
   });
 
   it('leaves the ERP pickers and the PO layout drawing as they were', () => {
-    expect(SOFA_MODULES.filter((m) => /^\dFT$/.test(m.id))).toEqual([]);
+    expect(SOFA_MODULES.filter((m) => /^(\dFT|CURVE)$/.test(m.id))).toEqual([]);
   });
 });

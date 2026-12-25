@@ -45,13 +45,15 @@ class Query {
 }
 
 const seat = (tier: string, sellingPriceSen: number) => ({ height: '24', tier, sellingPriceSen });
-const module_ = (code: string, price1: number, price4: number | null): Row => ({
+const module_ = (code: string, price2: number, price4: number | null, price1: number | null = null): Row => ({
   code, company_id: 2, category: 'SOFA', status: 'ACTIVE', base_model: 'Annsa', model_id: null, sell_price_sen: null,
-  seat_height_prices: [seat('PRICE_1', price1), ...(price4 ? [seat('PRICE_4', price4)] : [])],
+  seat_height_prices: [
+    { height: '24', tier: 'PRICE_1', sellingPriceSen: price1 }, seat('PRICE_2', price2), ...(price4 ? [seat('PRICE_4', price4)] : []),
+  ],
 });
 const combo = (over: Row = {}): Row => ({
   id: 'set', company_id: 2, base_model: 'Annsa', modules: [['2A(LHF)', '2A(RHF)'], ['L(LHF)', 'L(RHF)']], accessories: [],
-  tier: 'PRICE_1', selling_prices_by_height: { 24: 380000 }, pwp_prices_by_height: {}, tier_prices: {}, default_free_gifts: [],
+  tier: 'PRICE_2', selling_prices_by_height: { 24: 380000 }, pwp_prices_by_height: {}, tier_prices: {}, default_free_gifts: [],
   effective_from: '2026-01-01', created_at: '2026-01-01T00:00:00Z', deleted_at: null, ...over,
 });
 const line = (id: string, code: string, cellIndex: number, x: number, unit: number, variants: Row = {}, over: Row = {}): Row => ({
@@ -74,6 +76,7 @@ function order(lines: Row[], tables: Record<string, Row[]> = {}) {
       { id: '2', company_id: 2, fabric_code: 'EM-02', is_active: true, sofa_price_tier: 'PRICE_2' },
       { id: '3', company_id: 2, fabric_code: 'MONZA FL 113', is_active: true, sofa_price_tier: 'PRICE_4' },
       { id: '4', company_id: 2, fabric_code: 'MONZA FL 295', is_active: true, sofa_price_tier: 'PRICE_4' },
+      { id: '5', company_id: 2, fabric_code: 'VELVET-1', is_active: true, sofa_price_tier: 'PRICE_1' },
     ],
     ...tables,
   };
@@ -142,6 +145,17 @@ describe('a new fabric on a sofa already ordered', () => {
     const lines = [line('a', '2A(LHF)', 0, 0, 240000, before), line('b', 'L(RHF)', 1, 158, 190000, before)];
     expect((await order(lines)('EM-01')).status).toBe(200);
     expect(total(lines)).toBe(430000);
+  });
+
+  it('a Price 1 fabric with no prices of its own costs what an ordinary one does, and is remembered as one', async () => {
+    const lines = ordinary();
+    expect((await order(lines)('VELVET-1')).status).toBe(200);
+    expect(units(lines)).toEqual([240000, 190000]);
+    for (const l of lines) expect(l.variants.sofaPriceTier).toBeUndefined();
+    // Price 1 gets prices later: this sofa was not sold at them.
+    const mfg_products = [module_('ANNSA-2A(LHF)', 240000, 500000, 200000), module_('ANNSA-L(RHF)', 190000, 400000, 150000)];
+    expect((await order(lines, { mfg_products })('MONZA FL 113')).status).toBe(200);
+    expect(total(lines)).toBe(900000);
   });
 
   it('a combo moves between its own two prices', async () => {

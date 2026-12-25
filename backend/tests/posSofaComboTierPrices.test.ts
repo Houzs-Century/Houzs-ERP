@@ -6,7 +6,7 @@ import { posComboToEngine, type PosComboRow } from '../src/scm/lib/pos-sofa-comb
 type Row = Record<string, unknown>;
 
 const stored = (over: Partial<PosComboRow> = {}): PosComboRow => ({
-  id: 'c1', company_id: 2, base_model: 'Annsa', modules: [['2A(LHF)'], ['L(RHF)']], tier: 'PRICE_1',
+  id: 'c1', company_id: 2, base_model: 'Annsa', modules: [['2A(LHF)'], ['L(RHF)']], tier: 'PRICE_2',
   selling_prices_by_height: { 24: 380000 }, pwp_prices_by_height: {},
   tier_prices: { PRICE_4: { selling_prices_by_height: { 24: 800000 }, pwp_prices_by_height: { 24: 750000 } } },
   default_free_gifts: [], label: null, effective_from: '2026-12-01', deleted_at: null, notes: null,
@@ -38,7 +38,7 @@ function app(row: PosComboRow | null) {
 }
 
 const LEATHER = { PRICE_4: { sellingPricesByHeight: { 24: 820000 }, pwpPricesByHeight: { 24: null } } };
-const NEW = { baseModel: 'Annsa', modules: [['2A(LHF)'], ['L(RHF)']], tier: 'PRICE_1', effectiveFrom: '2026-12-25' };
+const NEW = { baseModel: 'Annsa', modules: [['2A(LHF)'], ['L(RHF)']], tier: 'PRICE_2', effectiveFrom: '2026-12-25' };
 
 describe('a POS combo priced at more than one fabric tier', () => {
   it('saves each tier on the one row and answers with it', async () => {
@@ -56,6 +56,17 @@ describe('a POS combo priced at more than one fabric tier', () => {
     expect(none).toMatchObject({ status: 400, body: { error: 'selling_prices_all_null' } });
   });
 
+  // A page opened before 2990's usual prices moved to Price 2 (owner 2026-12-25) has them under Price 1.
+  it('asks a page from before the move to refresh, rather than file an ordinary price under Price 1', async () => {
+    const { saved, send } = app(stored());
+    const refresh = { message: expect.stringContaining('Refresh this page') };
+    expect(await send('POST', '/', { ...NEW, tier: 'PRICE_1', sellingPricesByHeight: { 24: 380000 } }))
+      .toMatchObject({ status: 409, body: { error: 'pos_page_out_of_date', ...refresh } });
+    expect(await send('PUT', '/c1', { sellingPricesByHeight: { 24: 390000 }, tierPrices: { PRICE_2: { sellingPricesByHeight: { 24: 380000 } } }, effectiveFrom: '2026-12-25' }))
+      .toMatchObject({ status: 400, body: { error: 'tier_prices_invalid', ...refresh } });
+    expect(saved).toEqual([]);
+  });
+
   it('an edit from a tablet that knows no tier prices keeps them', async () => {
     const { saved, send } = app(stored());
     await send('PUT', '/c1', { sellingPricesByHeight: { 24: 390000 }, effectiveFrom: '2026-12-25' });
@@ -70,9 +81,9 @@ describe('a POS combo priced at more than one fabric tier', () => {
 
   it.each([
     [null], [[]], ['PRICE_4'], [{ PRICE_5: { sellingPricesByHeight: {} } }], [{ PRICE_4: null }],
-    [{ PRICE_4: { sellingPricesByHeight: { 24: -1 } } }], [{ PRICE_1: { sellingPricesByHeight: { 24: 1 } } }],
+    [{ PRICE_4: { sellingPricesByHeight: { 24: -1 } } }], [{ PRICE_2: { sellingPricesByHeight: { 24: 1 } } }],
   ])('refuses %j', (raw) => {
-    expect(validateTierPrices(raw, 'PRICE_1')).toBeNull();
+    expect(validateTierPrices(raw, 'PRICE_2')).toBeNull();
   });
 
   it('reaches the pricing engine under the combo\'s own id', () => {
