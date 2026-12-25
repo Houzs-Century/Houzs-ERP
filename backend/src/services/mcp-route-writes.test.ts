@@ -179,14 +179,14 @@ describe("propose_change and confirm_action, per tier", () => {
   });
 
   it("owner review 2026-12-14: sign-ins and a person's own PIN stay never; the accounts the owner opened 2026-12-22 are high with his own Approve", () => {
-    for (const [m, p] of [["POST", "/api/pos/exchange-web-session"], ["POST", "/api/pos/set-pin"], ["POST", "/api/pos/verify-pin"], ["POST", "/api/users/7/totp/disable"], ["POST", "/api/users/7/impersonate"], ["POST", "/api/auth/accept-invite"], ["POST", "/api/pos/pin-login"]]) {
+    for (const [m, p] of [["POST", "/api/pos/exchange-web-session"], ["POST", "/api/pos/set-pin"], ["POST", "/api/pos/verify-pin"], ["POST", "/api/users/7/totp/disable"], ["POST", "/api/users/7/impersonate"], ["POST", "/api/auth/accept-invite"], ["POST", "/api/pos/pin-login"], ["POST", "/api/users/7/reset-password"], ["POST", "/api/pos-admin/cashiers/3/pin"]]) {
       expect(matchRoute(m, p)?.route.tier, `${m} ${p}`).toBe("never");
     }
-    for (const [m, p] of [["PATCH", "/api/users/7"], ["PATCH", "/api/roles/3"], ["POST", "/api/roles"], ["PATCH", "/api/roles/3/page-access"], ["POST", "/api/users/7/reset-password"], ["PUT", "/api/branding"], ["POST", "/api/pos-admin/cashiers/3/pin"]]) {
+    for (const [m, p] of [["PATCH", "/api/users/7"], ["PATCH", "/api/roles/3"], ["POST", "/api/roles"], ["PATCH", "/api/roles/3/page-access"], ["PUT", "/api/branding"], ["POST", "/api/pos-admin/cashiers"]]) {
       const r = matchRoute(m, p)?.route;
       expect([r?.tier, r?.opened], `${m} ${p} (opened by name, owner 2026-12-22)`).toEqual(["high", true]);
     }
-    expect(matchRoute("POST", "/api/pos-admin/cashiers/3/pin")?.route.typed?.key, "the PIN is typed by the person on the approval card").toBe("pin");
+    expect(matchRoute("POST", "/api/pos-admin/cashiers")?.route.typed?.key, "the PIN is typed by the person on the approval card").toBe("pin");
     for (const [m, p] of [["POST", "/api/assr/bulk/assign"], ["POST", "/api/scm/mfg-products/batch-import"], ["POST", "/api/mail-center/mail-host/requests/r1/approve"], ["POST", "/api/pos-admin/backup/import"], ["POST", "/api/hr/penalties/5/approve"]]) {
       expect(matchRoute(m, p)?.route.tier, `${m} ${p}`).toBe("high");
     }
@@ -381,13 +381,14 @@ describe("a removal only where the owner opened it, and only after the row is sh
 });
 
 describe("a password or PIN is typed by the person, never sent by the AI (owner 2026-12-22)", () => {
-  const PIN_ROUTE = { method: "POST", path: "/api/pos-admin/cashiers/3/pin" } as const;
+  const PIN_ROUTE = { method: "POST", path: "/api/pos-admin/cashiers" } as const;
+  const CASHIER = { code: "ZZ1", name: "ZZTEST cashier" };
   const row = (): PendingAction =>
-    ({ id: "mcpx_pin", kind: "route", payload: { method: PIN_ROUTE.method, path: PIN_ROUTE.path, body: {}, company: null, before: null, fingerprint: null, typed: { key: "pin", label: "The PIN", rule: "^[0-9]{4,6}$" } }, summary: "Set the PIN" }) as unknown as PendingAction;
+    ({ id: "mcpx_pin", kind: "route", payload: { method: PIN_ROUTE.method, path: PIN_ROUTE.path, body: CASHIER, company: null, before: null, fingerprint: null, typed: { key: "pin", label: "The PIN", rule: "^[0-9]{4,6}$" } }, summary: "Set the PIN" }) as unknown as PendingAction;
 
   it("the AI cannot put it in the body at all", async () => {
     const h = harness({ user: user(["*"]) });
-    const p = await proposeRouteChange(h.deps, { method: PIN_ROUTE.method, path: PIN_ROUTE.path, body: { pin: "1234" }, company: null, beforePath: null, title: null });
+    const p = await proposeRouteChange(h.deps, { method: PIN_ROUTE.method, path: PIN_ROUTE.path, body: { ...CASHIER, pin: "1234" }, company: null, beforePath: null, title: null });
     expect(p.isError).toBe(true);
     expect(p.text).toMatch(/passwords, PINs, tokens and keys/);
     expect(h.rows.size).toBe(0);

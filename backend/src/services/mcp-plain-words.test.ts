@@ -156,6 +156,43 @@ describe("every open action is put to the person in words", () => {
     const open = new Set(OPEN.map(keyOf));
     expect(EFFECT_ROUTES.filter((k) => !open.has(k))).toEqual([]);
   });
+
+  it("the same work through another door says the same thing", () => {
+    const same = [
+      ["POST /api/scm/delivery-orders-mfg", "POST /api/scm/delivery-orders-mfg/from-sos"],
+      ["POST /api/scm/grns", "POST /api/scm/grns/from-pos", "POST /api/scm/grns/from-po-items"],
+      ["POST /api/scm/sales-invoices", "POST /api/scm/sales-invoices/from-dos"],
+      ["POST /api/scm/purchase-returns", "POST /api/scm/purchase-returns/from-grn", "POST /api/scm/purchase-returns/from-grns"],
+      ["POST /api/scm/delivery-returns", "POST /api/scm/delivery-returns/from-do", "POST /api/scm/delivery-returns/from-dos"],
+      ["POST /api/scm/purchase-consignment-returns", "POST /api/scm/purchase-consignment-returns/from-pc-receive", "POST /api/scm/purchase-consignment-returns/from-pc-receives"],
+    ];
+    for (const [first, ...rest] of same) {
+      expect(alsoHappens(first, {}, ""), first).not.toEqual([]);
+      for (const other of rest) expect(alsoHappens(other, {}, ""), other).toEqual(alsoHappens(first, {}, ""));
+    }
+    for (const key of ["POST /api/scm/delivery-orders-mfg/from-sos", "POST /api/scm/grns", "POST /api/scm/sales-invoices"]) expect(alsoHappens(key, { asDraft: true }, ""), `${key} as a draft`).toEqual([]);
+  });
+
+  it("approving a cancellation says the order is not cancelled by it", () => {
+    expect(alsoHappens("POST /api/scm/mfg-sales-orders/:docNo/cancel-request/approve", {}, "")[0]).toMatch(/not cancelled by it/);
+    expect(alsoHappens("POST /api/scm/mfg-sales-orders/:docNo/cancel-request", {}, "CONFIRMED")[0]).toMatch(/not cancelled yet/);
+  });
+
+  it("a delivery marked delivered through the AI says the customer gets no WhatsApp", () => {
+    expect(alsoHappens("PATCH /api/scm/delivery-orders-mfg/:id/status", { status: "DELIVERED" }, "DISPATCHED").join(" ")).toMatch(/does not get the automatic thank-you WhatsApp/);
+  });
+
+  it("a repair return moves the goods to the repair warehouse, any other return takes them out of stock", () => {
+    expect(alsoHappens("POST /api/scm/purchase-returns", { kind: "REPAIR" }, "")[0]).toMatch(/repair warehouse/);
+    expect(alsoHappens("POST /api/scm/purchase-returns", {}, "")[0]).toMatch(/leave stock/);
+  });
+
+  it("a sales invoice taken out of draft or out of cancelled says what it does to the customer's credit", () => {
+    const si = "PATCH /api/scm/sales-invoices/:id/status";
+    expect(alsoHappens(si, { status: "SENT" }, "DRAFT").join(" ")).toMatch(/credit with us, it is used/);
+    expect(alsoHappens(si, { status: "SENT" }, "CANCELLED").join(" ")).toMatch(/credit given when it was cancelled is taken back/);
+    expect(alsoHappens(si, { status: "CANCELLED" }, "DRAFT")).toEqual([]);
+  });
 });
 
 it("a heading with nothing under it is left out", () => {

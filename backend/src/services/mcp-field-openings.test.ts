@@ -82,6 +82,9 @@ const CLOSED: [string, string, Record<string, unknown>][] = [
   ["POST", "/api/users/3/require-password-change", {}],
   ["PUT", "/api/position-capabilities/5", { capabilities: [] }],
   ["PUT", "/api/position-policy/5", {}],
+  ["DELETE", "/api/position-policy/5", {}],
+  ["PATCH", "/api/scm/staff/by-user/3/showroom", { showroomId: "zz" }],
+  ["PUT", "/api/scm/lorry-capacity/lorries/zz/repair-days", { from: "2026-12-20", to: "2026-12-21" }],
 ];
 
 describe("the fields opened one by one (owner 2026-12-25)", () => {

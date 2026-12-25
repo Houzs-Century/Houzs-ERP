@@ -125,7 +125,7 @@ export const MUST_NEVER_OPEN: readonly RegExp[] = [
 export const neverOpenable = (path: string): boolean => MUST_NEVER_OPEN.some((re) => re.test(path));
 
 /** Owner rule 2026-12-15, narrowed 2026-12-22: a delete reaches the AI only where the owner opened that one route by name. */
-export const DELETE_REASON = "a removal reaches the AI only on the actions your owner opened by name, and those finish only with your own Approve click in the ERP";
+export const DELETE_REASON = "the AI may remove something only where the company has opened that action, and this one is not opened";
 /** In step with DELETE_WORDS in backend/scripts/lib/mcp-write-catalog.mjs (a test compares them). */
 export const DELETE_WORDS: readonly string[] = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear", "archive", "archived", "hide", "hidden", "retire"];
 

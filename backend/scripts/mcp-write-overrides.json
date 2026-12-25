@@ -306,11 +306,8 @@
    "cardReason": "it puts a lorry back into planning for both companies"
   },
   "PUT /api/position-capabilities/:positionId": {
-   "reason": "a position's capabilities: who may do what (review 2026-12-15)",
-   "open": true,
-   "opensKeys": [
-    "capabilities"
-   ]
+   "tier": "never",
+   "reason": "what a position may do is decided only by a person"
   },
   "POST /api/announcements/:id/remind": {
    "open": true,
@@ -336,12 +333,8 @@
    "cardReason": "it puts the notice in front of staff again"
   },
   "PUT /api/scm/lorry-capacity/lorries/:id/repair-days": {
-   "reason": "replaces the lorry's repair window and deletes the previous one",
-   "open": true,
-   "opensKeys": [
-    "from",
-    "to"
-   ]
+   "tier": "never",
+   "reason": "it removes the lorry's earlier repair dates, which the AI cannot show you first"
   },
   "PATCH /api/scm/so-amendments/:id/approve-po": {
    "tier": "high",
@@ -2611,7 +2604,7 @@
   },
   "POST /api/pos-admin/terminals/:id/reconnect-approve": {
    "tier": "never",
-   "reason": "lets a POS device sign in again: a device credential (audit 2026-12-15)"
+   "reason": "it lets a till device sign in again, so only a person does it"
   },
   "POST /api/hr/pay-rules": {
    "tier": "high",
@@ -2742,19 +2735,19 @@
   },
   "PUT /api/users/:id/full-access-granter": {
    "tier": "never",
-   "reason": "who may give full access is ticked by a person in the ERP (owner 2026-12-25)"
+   "reason": "who may give full access is ticked only by a person"
   },
   "PUT /api/position-policy/:positionId": {
-   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
-   "open": true
+   "tier": "never",
+   "reason": "what a position may see and do is decided only by a person"
   },
   "POST /api/scm/payment-requests/:id/official-doc": {
    "tier": "never",
-   "reason": "file upload: a file goes in through the ERP page, or through propose_attachment where that tool has a place for it"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/payment-vouchers/split-pdf": {
    "tier": "never",
-   "reason": "file upload: a file goes in through the ERP page, or through propose_attachment where that tool has a place for it"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/assr/:id/items": {
    "newLists": [
@@ -2799,14 +2792,14 @@
    "newLists": [
     "photoKeys"
    ],
-   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)",
+   "reason": "site photos are proof of the work, so only a person who was there adds them",
    "open": true
   },
   "POST /api/scm/delivery-orders-mfg/:id/pod-photos": {
    "newLists": [
     "photoKeys"
    ],
-   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)",
+   "reason": "site photos are proof of the work, so only a person who was there adds them",
    "open": true
   },
   "POST /api/fleet-maintenance/vehicles/:id/breakdowns": {
@@ -3670,7 +3663,7 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/ap-invoices/print-bundle": {
    "body": [
@@ -3737,11 +3730,11 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/credit-notes/scan/enqueue": {
    "tier": "never",
-   "reason": "file upload: its body is the file itself (base64), read by an outside model; it writes no business record"
+   "reason": "it only reads a photo or PDF you put in on the ERP page, and it saves no record"
   },
   "PATCH /api/scm/purchase-invoices/:id/hold": {
    "body": [
@@ -3767,7 +3760,7 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/grns/:id/files": {
    "body": [
@@ -3781,7 +3774,7 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/purchase-invoices/:id/files": {
    "body": [
@@ -3795,7 +3788,7 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/purchase-returns/:id/files": {
    "body": [
@@ -3809,7 +3802,7 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/mfg-purchase-orders/bulk-supplier-date": {
    "body": [
@@ -4141,15 +4134,15 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/payment-requests/read-bill": {
    "tier": "never",
-   "reason": "file upload: its body is the file itself (base64), read by an outside model; it writes no business record"
+   "reason": "it only reads a photo or PDF you put in on the ERP page, and it saves no record"
   },
   "POST /api/scm/payment-requests/read-bill/enqueue": {
    "tier": "never",
-   "reason": "file upload: its body is the file itself (base64), read by an outside model; it writes no business record"
+   "reason": "it only reads a photo or PDF you put in on the ERP page, and it saves no record"
   },
   "POST /api/scm/payment-vouchers": {
    "body": [
@@ -4223,7 +4216,7 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "PATCH /api/scm/payment-vouchers/:id/text": {
    "body": [
@@ -4246,7 +4239,7 @@
   },
   "POST /api/scm/payment-vouchers/extract/enqueue": {
    "tier": "never",
-   "reason": "file upload: its body is the file itself (base64), read by an outside model; it writes no business record"
+   "reason": "it only reads a photo or PDF you put in on the ERP page, and it saves no record"
   },
   "POST /api/scm/payment-vouchers/remind": {
    "body": [
@@ -4319,7 +4312,7 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "PATCH /api/scm/purchase-consignment-receives/:id/cancel": {
    "body": [
@@ -4893,7 +4886,7 @@
   },
   "POST /api/scm/slips/:session/confirm": {
    "tier": "never",
-   "reason": "file upload: the last step of a large upload, and a size that does not match deletes the stored file"
+   "reason": "it is the last step of putting in a large file, which is done on the ERP page"
   },
   "POST /api/scm/mfg-sales-orders/:docNo/amendments/lane-preview": {
    "body": [
@@ -7368,11 +7361,11 @@
   },
   "POST /api/scm/lorry-routes/legs": {
    "tier": "never",
-   "reason": "sends the given points outside the company to a routing service, and writes nothing"
+   "reason": "it only asks an outside map service for a route, and it saves no record"
   },
   "POST /api/scm/lorry-routes/path": {
    "tier": "never",
-   "reason": "sends the given points outside the company to a routing service, and writes nothing"
+   "reason": "it only asks an outside map service for a route, and it saves no record"
   },
   "PATCH /api/scm/lorry-service-records/:id": {
    "before": "/api/record-reads/lorry-service-records/:id"
@@ -7794,7 +7787,7 @@
   },
   "POST /api/scm/trips/:id/location": {
    "tier": "never",
-   "reason": "the crew phone's own GPS ping (device telemetry): a proposed ping would be a made-up location"
+   "reason": "the crew's phone sends its own position, and the AI must not make one up"
   },
   "PATCH /api/scm/venues/:id": {
    "before": "/api/record-reads/project-venues/:id"
@@ -7914,8 +7907,8 @@
    "open": true
   },
   "PATCH /api/scm/staff/by-user/:userId/showroom": {
-   "reason": "which showroom's data a staff login sees: access, never through the AI (round-2 review 2026-12-17)",
-   "open": true
+   "tier": "never",
+   "reason": "a person's showroom decides which sales they see, so it is set only by a person"
   },
   "POST /api/hr/employees/bulk-import": {
    "reason": "a bulk HR import is not an AI task, and its rows bind logins to employees (accountEmail or userId): never through the AI (round-3 review 2026-12-17)",
@@ -8082,7 +8075,7 @@
   },
   "POST /api/projects/:id/phase-photos": {
    "tier": "never",
-   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)"
+   "reason": "site photos are proof of the work, so only a person who was there adds them"
   },
   "POST /api/projects/:id/defects": {
    "refuseKeys": [
@@ -8142,15 +8135,15 @@
   },
   "POST /api/scm/hr/pos-2990/commission/*": {
    "tier": "never",
-   "reason": "2990's commission scheme is kept in the 2990 POS, a separate system the AI's sign-in does not reach"
+   "reason": "2990's commission scheme is kept in the 2990 POS, which the AI cannot open"
   },
   "PUT /api/scm/hr/pos-2990/commission/*": {
    "tier": "never",
-   "reason": "2990's commission scheme is kept in the 2990 POS, a separate system the AI's sign-in does not reach"
+   "reason": "2990's commission scheme is kept in the 2990 POS, which the AI cannot open"
   },
   "PATCH /api/scm/hr/pos-2990/commission/*": {
    "tier": "never",
-   "reason": "2990's commission scheme is kept in the 2990 POS, a separate system the AI's sign-in does not reach"
+   "reason": "2990's commission scheme is kept in the 2990 POS, which the AI cannot open"
   },
   "POST /api/pos-admin/events/:projectId/push": {
    "tier": "high",
@@ -8180,67 +8173,67 @@
   },
   "POST /api/agents/collection/proposals/decide": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/config-proposals/decide": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/cs/proposals/decide": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/delivery/proposals/decide": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/document/findings/resolve": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/feedback": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/gate": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/kill-all": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/kill-scopes": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/of/findings/resolve": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/pause": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/pms/proposals/decide": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/procurement/proposals/decide": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/run-now": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/si/findings/resolve": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/projects/import/csv": {
    "tier": "never",
-   "reason": "a CSV file import: its body is the file, not fields the AI can send or a person can review (audit 2026-12-17)"
+   "reason": "it brings in a whole file at once, which you could not check on a card first"
   },
   "PATCH /api/assr/portal/priority-targets": {
    "current": {
@@ -9244,13 +9237,8 @@
    }
   },
   "DELETE /api/position-policy/:positionId": {
-   "open": true,
-   "removes": {
-    "page": "/api/positions",
-    "list": "positions",
-    "key": "id",
-    "what": "a position's policy row"
-   }
+   "tier": "never",
+   "reason": "what a position may see and do is decided only by a person"
   },
   "DELETE /api/assr/:id{[0-9]+}/access/:userId{[0-9]+}": {
    "open": true,
@@ -9684,32 +9672,27 @@
    }
   },
   "POST /api/users/:id/reset-password": {
-   "open": true
+   "tier": "never",
+   "reason": "a password is reset only by a person in the ERP (owner 2026-12-23)"
   },
   "POST /api/users/:id/require-password-change": {
-   "open": true
+   "tier": "never",
+   "reason": "asking someone to change their password is done only by a person in the ERP (owner 2026-12-23)"
   },
   "POST /api/scm/threepl-logins/:id/people/:userId/status": {
    "open": true
   },
   "POST /api/pos-admin/cashiers/:id/pin": {
-   "open": true,
-   "typed": {
-    "key": "pin",
-    "label": "The PIN",
-    "rule": "^[0-9]{4,6}$"
-   }
+   "tier": "never",
+   "reason": "a cashier's PIN is set only by a person in the ERP (owner 2026-12-23)"
   },
   "POST /api/pos/admin-set-pin/:userId": {
-   "open": true,
-   "typed": {
-    "key": "pin",
-    "label": "The PIN",
-    "rule": "^[0-9]{4,6}$"
-   }
+   "tier": "never",
+   "reason": "a till PIN is set only by a person in the ERP (owner 2026-12-23)"
   },
   "POST /api/pos/admin-reset-pin/:userId": {
-   "open": true
+   "tier": "never",
+   "reason": "a till PIN is reset only by a person in the ERP (owner 2026-12-23)"
   },
   "POST /api/field-pin/:userId": {
    "open": true,

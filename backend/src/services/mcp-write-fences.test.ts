@@ -68,12 +68,12 @@ describe("settings allowlist (owner 2026-12-17, as Hookka's kv allowlist)", () =
   });
 
   it("refuses the attendance anti-fraud switches and the bank file; a keyed setting only for its listed keys", () => {
-    expect(settingsRefusal(route("PUT", "/api/hr/punch-settings"), {})).toMatch(/outside the AI allowlist/);
-    expect(settingsRefusal(route("POST", "/api/scm/accounting/bank/config"), {})).toMatch(/outside the AI allowlist/);
+    expect(settingsRefusal(route("PUT", "/api/hr/punch-settings"), {})).toMatch(/a setting the AI may not change/);
+    expect(settingsRefusal(route("POST", "/api/scm/accounting/bank/config"), {})).toMatch(/a setting the AI may not change/);
     const so = route("PATCH", "/api/scm/so-settings/:key");
     expect(settingsRefusal(so, { key: "pos_product_remark" })).toBeNull();
     expect(settingsRefusal(so, { key: "zztest_unknown" })).toMatch(/zztest_unknown/);
-    expect(settingsRefusal(so, { key: "mcp_actions_enabled" })).toMatch(/outside the AI allowlist/);
+    expect(settingsRefusal(so, { key: "mcp_actions_enabled" })).toMatch(/a setting the AI may not change/);
     expect(settingsRefusal(route("PATCH", "/api/scm/so-settings/:key"), matchRoute("PATCH", "/api/scm/so-settings/pos_product_remark")?.params ?? {})).toBeNull();
   });
 });
@@ -170,7 +170,7 @@ describe("settings without \"settings\" in the path: the account roles and numbe
       const [method, path] = k.split(" ");
       const hit = matchRoute(method!, path!);
       expect(hit, k).not.toBeNull();
-      expect(settingsRefusal(hit!.route, hit!.params), k).toMatch(/outside the AI allowlist/);
+      expect(settingsRefusal(hit!.route, hit!.params), k).toMatch(/a setting the AI may not change/);
     }
     expect(Object.keys(SETTINGS_ALLOWLIST).filter((k) => /accounting\/roles\/BANK/.test(k))).toEqual([]);
   });

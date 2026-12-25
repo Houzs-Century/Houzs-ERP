@@ -112,9 +112,10 @@ describe("independent review of #6516 (2026-12-15)", () => {
   it("6. access changes outside admin: mailbox scope, mailbox addresses and a login's showroom are never (review 2026-12-17), and a grant is refused in every module", () => {
     expect(`${tierOf("POST", "/api/mail-center/compose")}`, "a mail OUT of the company still only goes through the named mail tools").toBe("never");
     /* Owner 2026-12-22 opened the access routes themselves, at high: each one waits for his own Approve in the ERP. */
-    for (const [m, p] of [["PATCH", "/api/mail-center/addresses/:id"], ["POST", "/api/mail-center/addresses"], ["PATCH", "/api/scm/staff/by-user/:userId/showroom"], ["PUT", "/api/mail-center/scope-departments"], ["PUT", "/api/mail-center/scope-level"]] as const) {
+    for (const [m, p] of [["PATCH", "/api/mail-center/addresses/:id"], ["POST", "/api/mail-center/addresses"], ["PUT", "/api/mail-center/scope-departments"], ["PUT", "/api/mail-center/scope-level"]] as const) {
       expect(`${p} ${tierOf(m, p)}`).toBe(`${p} high`);
     }
+    expect(tierOf("PATCH", "/api/scm/staff/by-user/:userId/showroom"), "stays closed (owner 2026-12-23)").toBe("never");
     const thread = routeOf("PATCH", "/api/mail-center/threads/:id");
     expect(tierFor(thread, { assignedToUserId: 3 }).tier).toBe("normal");
     expect(tierFor({ ...thread, body: ["assignedUserId"] }, { assignedUserId: 3 }).tier).toBe("high");
@@ -229,10 +230,11 @@ describe("re-review of #6516 at 4f8b7c864 (2026-12-15)", () => {
     expect(tierOf("POST", "/api/projects/:id/finance/recompute-auto")).toBe("high");
   });
 
-  it("should-fix 1 and 3: the AutoCount snapshot stays never; the POS event, off-road end and position capabilities are opened at high (owner 2026-12-22); quotes are high", () => {
+  it("should-fix 1 and 3: the AutoCount snapshot stays never; the POS event and off-road end are opened at high (owner 2026-12-22); a lorry's repair days and a position's capabilities stay closed (owner 2026-12-23); quotes are high", () => {
     expect(tierOf("POST", "/api/admin/health/autocount/snapshot")).toBe("never");
     for (const [m, p] of [["PATCH", "/api/fleet-maintenance/off-road/:windowId/end"]] as const) expect(`${m} ${p} ${tierOf(m, p)}`).toBe(`${m} ${p} high`);
-    for (const [m, p] of [["POST", "/api/announcements/:id/remind"], ["PUT", "/api/scm/lorry-capacity/lorries/:id/repair-days"], ["PUT", "/api/pos-admin/events/:projectId"], ["PUT", "/api/position-capabilities/:positionId"]] as const) {
+    for (const [m, p] of [["PUT", "/api/scm/lorry-capacity/lorries/:id/repair-days"], ["PUT", "/api/position-capabilities/:positionId"]] as const) expect(`${m} ${p} ${tierOf(m, p)}`).toBe(`${m} ${p} never`);
+    for (const [m, p] of [["POST", "/api/announcements/:id/remind"], ["PUT", "/api/pos-admin/events/:projectId"]] as const) {
       expect(`${m} ${p} ${tierOf(m, p)}`, "opened by name, owner 2026-12-22").toBe(`${m} ${p} high`);
     }
     expect(tierOf("PATCH", "/api/scm/quotes/:id")).toBe("high");
@@ -581,11 +583,11 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
     /* The 2026-12-17 review made this whole group never. The owner overruled that on 2026-12-22 ("全部开放"): the
        actions are on, at high, so each one waits for his own Approve click in the ERP, and the person's own ERP
        permissions are still checked. What is still never is a SIGN-IN itself, 2FA and impersonation. */
-    for (const [m, p] of [["POST", "/api/users/invite"], ["PATCH", "/api/users/:id"], ["PUT", "/api/users/:id/brands"], ["PUT", "/api/users/:id/companies"], ["POST", "/api/roles"], ["PATCH", "/api/roles/:id"], ["PATCH", "/api/roles/:id/page-access"], ["POST", "/api/assr/:id{[0-9]+}/access"], ["POST", "/api/mail-center/access"], ["POST", "/api/users/invitations/:id/resend"], ["POST", "/api/users/:id/resend-invite"], ["POST", "/api/projects/:id/team"], ["POST", "/api/hr/employees/bulk-link"], ["POST", "/api/pos-admin/cashiers"], ["POST", "/api/users/:id/reset-password"], ["DELETE", "/api/users/:id"], ["DELETE", "/api/roles/:id"], ["DELETE", "/api/users/invitations/:id"]] as const) {
+    for (const [m, p] of [["POST", "/api/users/invite"], ["PATCH", "/api/users/:id"], ["PUT", "/api/users/:id/brands"], ["PUT", "/api/users/:id/companies"], ["POST", "/api/roles"], ["PATCH", "/api/roles/:id"], ["PATCH", "/api/roles/:id/page-access"], ["POST", "/api/assr/:id{[0-9]+}/access"], ["POST", "/api/mail-center/access"], ["POST", "/api/users/invitations/:id/resend"], ["POST", "/api/users/:id/resend-invite"], ["POST", "/api/projects/:id/team"], ["POST", "/api/hr/employees/bulk-link"], ["POST", "/api/pos-admin/cashiers"], ["DELETE", "/api/users/:id"], ["DELETE", "/api/roles/:id"], ["DELETE", "/api/users/invitations/:id"]] as const) {
       const r = routeOf(m, p);
       expect([r.tier, r.opened], p).toEqual(["high", true]);
     }
-    for (const [m, p] of [["POST", "/api/users/:id/totp/disable"], ["POST", "/api/users/:id/impersonate"], ["POST", "/api/auth/accept-invite"], ["POST", "/api/pos/pin-login"], ["POST", "/api/pos/exchange-web-session"]] as const) {
+    for (const [m, p] of [["POST", "/api/users/:id/reset-password"], ["POST", "/api/users/:id/totp/disable"], ["POST", "/api/users/:id/impersonate"], ["POST", "/api/auth/accept-invite"], ["POST", "/api/pos/pin-login"], ["POST", "/api/pos/exchange-web-session"]] as const) {
       expect(tierOf(m, p), p).toBe("never");
     }
     expect(bodyRefusal(routeOf("POST", "/api/pos-admin/cashiers"), { name: "ZZTEST", pin: "1234" })).toMatch(/passwords, PINs, tokens and keys/);
@@ -802,10 +804,11 @@ describe("review of #6516 at b04cc357e (2026-12-15)", () => {
     expect(bodyRefusal(routeOf("POST", "/api/assr/:id/approve"), { ncr_category: "x", quality_review_passed: true })).toBeNull();
   });
 
-  it("should-fix: tbc-swap, payroll generate, meetings act, positions, position policy and cashier edit are opened at high (owner 2026-12-22); deactivation is high", () => {
-    for (const [m, p] of [["POST", "/api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-swap"], ["POST", "/api/hr/payroll/generate"], ["POST", "/api/meetings/meetings/:id/:act{cancel|start|end}"], ["POST", "/api/positions"], ["PATCH", "/api/positions/:id"], ["PUT", "/api/position-policy/:positionId"], ["PATCH", "/api/pos-admin/cashiers/:id"]] as const) {
+  it("should-fix: tbc-swap, payroll generate, meetings act, positions and cashier edit are opened at high (owner 2026-12-22); deactivation is high", () => {
+    for (const [m, p] of [["POST", "/api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-swap"], ["POST", "/api/hr/payroll/generate"], ["POST", "/api/meetings/meetings/:id/:act{cancel|start|end}"], ["POST", "/api/positions"], ["PATCH", "/api/positions/:id"], ["PATCH", "/api/pos-admin/cashiers/:id"]] as const) {
       expect(tierOf(m, p), p).toBe("high");
     }
+    for (const m of ["PUT", "DELETE"]) expect(tierOf(m, "/api/position-policy/:positionId"), `${m}: what a position may see stays closed (owner 2026-12-23)`).toBe("never");
     const presets = routeOf("PATCH", "/api/scm/sofa-combo-presets/:id");
     expect(tierFor(presets, { name: "A" }).tier).toBe("normal");
     expect(tierFor(presets, { active: false })).toMatchObject({ tier: "high", reason: "deactivates the record (active)" });
