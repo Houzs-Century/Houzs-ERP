@@ -1,4 +1,5 @@
 
+import { fmtDate, fmtSen } from '../scm/shared/format';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Env } from '../types';
@@ -206,7 +207,7 @@ app.post('/', async (c) => {
   if (keyed.kind === 'maybe') {
     return settle('needs_manual', {
       slipKey,
-      reason: `${match.docNo} already has a payment of RM ${(amountSen / 100).toFixed(2)} dated ${keyed.paidAt.replaceAll('-', '/')}. If this is another payment, key it in by hand.`,
+      reason: `${match.docNo} already has a payment of ${fmtSen(amountSen)} dated ${fmtDate(keyed.paidAt)}. If this is another payment, key it in by hand.`,
     });
   }
 
