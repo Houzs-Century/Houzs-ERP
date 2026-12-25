@@ -87,6 +87,8 @@
 }
 @media (max-width: 640px) {
   .formGrid4 { grid-template-columns: minmax(0, 1fr); }
+  /* A child that spans 2 or 4 would open extra columns beside the single one. */
+  .formGrid4 > * { grid-column: 1 / -1 !important; }
 }
 
 .field {

@@ -765,47 +765,53 @@ const SoLineCardInner = ({
           onChange={(e) => onChange({ remark: e.target.value })}
         />
 
-        <NumberInput
-          sign="unsigned"
-          decimal={false}
-          step={1}
-          min={1}
-          className={styles.numericInput}
-          value={draft.qty === 0 ? null : draft.qty}
-          disabled={!isEditing}
-          onValueChange={(n) => onChange({ qty: n ?? 0 })}
-          onBlur={() => { if (draft.qty <= 0) onChange({ qty: 1 }); }}
-        />
+        <div className={styles.cell}>
+          <span className={styles.cellLabel}>Qty</span>
+          <NumberInput
+            sign="unsigned"
+            decimal={false}
+            step={1}
+            min={1}
+            className={styles.numericInput}
+            value={draft.qty === 0 ? null : draft.qty}
+            disabled={!isEditing}
+            onValueChange={(n) => onChange({ qty: n ?? 0 })}
+            onBlur={() => { if (draft.qty <= 0) onChange({ qty: 1 }); }}
+          />
+        </div>
 
-        <input
-          type="text"
-          inputMode="decimal"
-          className={styles.priceInput}
-          value={!isFeeLine && amountCellSen === 0 && !priceTyping ? '' : priceText}
-          placeholder="0.00"
-          disabled={!isEditing || !canEditPrice}
-          title={
-            !canEditPrice ? 'Price follows the SKU Master sell price — admin can override'
-              : isFeeLine ? `Delivery fee is derived (${fmtMoneySen(feeGrossSen, 'RM')}). Type the amount to charge — the difference is recorded as a line discount. To charge MORE, add an Additional delivery fee line.`
-              : undefined
-          }
-          onChange={(e) => {
-            const t = cleanNumericText(e.target.value, 'signed', true);
-            if (!priceTyping) priceBeforeEdit.current = { unitPriceSen: draft.unitPriceSen, priceAuthored: draft.priceAuthored };
-            setPriceText(t);
-            setPriceTyping(true);
-            if (isFeeLine) {
-              const n = Number(t);
-              if (t.trim() === '' || !Number.isFinite(n)) return;
-              onChange({ discountSen: feeDiscountForAmount(feeGrossSen, Math.round(n * 100)) });
-              return;
+        <div className={styles.cell}>
+          <span className={styles.cellLabel}>Unit price</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            className={styles.priceInput}
+            value={!isFeeLine && amountCellSen === 0 && !priceTyping ? '' : priceText}
+            placeholder="0.00"
+            disabled={!isEditing || !canEditPrice}
+            title={
+              !canEditPrice ? 'Price follows the SKU Master sell price — admin can override'
+                : isFeeLine ? `Delivery fee is derived (${fmtMoneySen(feeGrossSen, 'RM')}). Type the amount to charge — the difference is recorded as a line discount. To charge MORE, add an Additional delivery fee line.`
+                : undefined
             }
-            onChange(priceBoxAuthored(t)
-              ? { unitPriceSen: Math.round(Number(t) * 100), priceAuthored: true }
-              : priceBeforeEdit.current);
-          }}
-          onBlur={() => { setPriceTyping(false); setPriceText((amountCellSen / 100).toFixed(2)); }}
-        />
+            onChange={(e) => {
+              const t = cleanNumericText(e.target.value, 'signed', true);
+              if (!priceTyping) priceBeforeEdit.current = { unitPriceSen: draft.unitPriceSen, priceAuthored: draft.priceAuthored };
+              setPriceText(t);
+              setPriceTyping(true);
+              if (isFeeLine) {
+                const n = Number(t);
+                if (t.trim() === '' || !Number.isFinite(n)) return;
+                onChange({ discountSen: feeDiscountForAmount(feeGrossSen, Math.round(n * 100)) });
+                return;
+              }
+              onChange(priceBoxAuthored(t)
+                ? { unitPriceSen: Math.round(Number(t) * 100), priceAuthored: true }
+                : priceBeforeEdit.current);
+            }}
+            onBlur={() => { setPriceTyping(false); setPriceText((amountCellSen / 100).toFixed(2)); }}
+          />
+        </div>
 
         {/* 6. Discount — owner 2026-09-12: the sales side had no discount field
              at all while purchasing had one, so a sales discount could only be
@@ -818,43 +824,49 @@ const SoLineCardInner = ({
              amount cell IS the discount — typing the amount to charge writes
              `discountSen = gross - charged` (feeDiscountForAmount above), so a
              second control writing the same field would fight it. */}
-        {isFeeLine ? (
-          <span
-            className={styles.priceLabel}
-            title="A delivery fee's discount is derived — type the amount to charge in the price cell."
-            style={{ textAlign: 'right', opacity: 0.55 }}
-          >
-            {draft.discountSen > 0 ? fmtRm(draft.discountSen) : '—'}
-          </span>
-        ) : (
-          <DiscountInput
-            bare
-            align="right"
-            inputClassName={styles.priceInput}
-            valueSen={draft.discountSen}
-            baseSen={draft.qty * draft.unitPriceSen}
-            disabled={!isEditing}
-            onCommit={(sen) => onChange({ discountSen: sen ?? 0 })}
+        <div className={styles.cell}>
+          <span className={styles.cellLabel}>Discount</span>
+          {isFeeLine ? (
+            <span
+              className={styles.priceLabel}
+              title="A delivery fee's discount is derived — type the amount to charge in the price cell."
+              style={{ textAlign: 'right', opacity: 0.55 }}
+            >
+              {draft.discountSen > 0 ? fmtRm(draft.discountSen) : '—'}
+            </span>
+          ) : (
+            <DiscountInput
+              bare
+              align="right"
+              inputClassName={styles.priceInput}
+              valueSen={draft.discountSen}
+              baseSen={draft.qty * draft.unitPriceSen}
+              disabled={!isEditing}
+              onCommit={(sen) => onChange({ discountSen: sen ?? 0 })}
+            />
+          )}
+        </div>
+        <div className={styles.cell}>
+          <span className={styles.cellLabel}>Delivery date</span>
+          <DateField
+            fullWidth
+            className={styles.input}
+            value={draft.lineDeliveryDate ?? ''}
+            disabled={!isEditing || lineDateLocked}
+            title={lineDateLocked
+              ? 'Set the Processing Date first'
+              : !draft.lineDeliveryDateOverridden && draft.lineDeliveryDate ? 'Auto-inherited from SO header' : undefined}
+            onChange={(iso) => onChange({
+              lineDeliveryDate: iso || null,
+              lineDeliveryDateOverridden: true,
+            })}
+            style={
+              !draft.lineDeliveryDateOverridden && draft.lineDeliveryDate
+                ? { borderColor: 'var(--c-orange)', background: 'var(--c-cream)' }
+                : undefined
+            }
           />
-        )}
-        <DateField
-          fullWidth
-          className={styles.input}
-          value={draft.lineDeliveryDate ?? ''}
-          disabled={!isEditing || lineDateLocked}
-          title={lineDateLocked
-            ? 'Set the Processing Date first'
-            : !draft.lineDeliveryDateOverridden && draft.lineDeliveryDate ? 'Auto-inherited from SO header' : undefined}
-          onChange={(iso) => onChange({
-            lineDeliveryDate: iso || null,
-            lineDeliveryDateOverridden: true,
-          })}
-          style={
-            !draft.lineDeliveryDateOverridden && draft.lineDeliveryDate
-              ? { borderColor: 'var(--c-orange)', background: 'var(--c-cream)' }
-              : undefined
-          }
-        />
+        </div>
 
         <span className={styles.amount}>{fmtRm(lineTotal)}</span>
 

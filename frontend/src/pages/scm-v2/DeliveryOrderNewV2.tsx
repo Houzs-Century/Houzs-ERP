@@ -1045,7 +1045,7 @@ export function DeliveryOrderNewV2() {
               {DO_HEADER_LOCKED_NOTICE}
             </div>
           )}
-          <div className="flex flex-shrink-0 flex-nowrap items-center gap-2">
+          <div className="flex flex-shrink-0 flex-nowrap items-center gap-2 max-sm:flex-wrap max-sm:flex-shrink">
             <Button
               variant="ghost"
               icon={<RefreshCw size={14} />}
