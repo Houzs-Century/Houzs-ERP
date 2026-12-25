@@ -4,7 +4,7 @@ import type { Env } from "../types";
 import { audit } from "../services/audit";
 import { NO_GUIDE_NOTE } from "../services/mcp-howto";
 import { getUserById } from "../services/auth";
-import { usersHoldingPermission } from "../services/permissionHolders";
+import { usersOnDeskFor } from "../services/permissionHolders";
 import { postPersonalNotice } from "../services/personalNotice";
 import { jsonKeys, leakCheckPaths, SECRET_KEY, SENSITIVE_KEY } from "../services/mcp-access";
 import {
@@ -96,8 +96,8 @@ app.post("/me/request", async (c) => {
     .run();
   await audit(c, { action: "ai_connector.request", entityType: "ai_connector", entityId: u.id, summary: `${u.name} asked for AI Connector access` });
   try {
-    const [lit, wild] = await Promise.all([usersHoldingPermission(c.env, MCP_ADMIN_PERMISSION, {}), usersHoldingPermission(c.env, "*", {})]);
-    const audience = [...new Set([...lit, ...wild].map(Number))].filter((n) => n > 0 && n !== u.id);
+    const desk = await usersOnDeskFor(c.env, MCP_ADMIN_PERMISSION);
+    const audience = desk.userIds.filter((n) => n !== u.id);
     if (audience.length) {
       await postPersonalNotice(c.env, {
         userIds: audience,

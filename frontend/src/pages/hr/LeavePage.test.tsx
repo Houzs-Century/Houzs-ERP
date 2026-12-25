@@ -1,5 +1,6 @@
 import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 
 const opt = (value: string, label: string, group: string, over: Record<string, unknown>) => ({ value, label, group, kind: value, half: null, paid: true, claim: false, needsAttachment: false, ...over });
 const row = (id: number, leaveStatus: string, startDate: string, endDate: string, reason: string, status: string, over: Record<string, unknown>) => ({
@@ -49,13 +50,13 @@ afterEach(() => {
 
 describe("HR Leave desktop page", () => {
   it("tells HR which leave list is in use and what HRIS has that ERP cannot take", () => {
-    render(<LeavePage />);
+    render(<LeavePage />, { wrapper: MemoryRouter });
     expect(screen.getByText(/built-in leave types/)).toBeTruthy();
     expect(screen.getByText(/Study Leave/)).toBeTruthy();
   });
 
   it("lists my requests with their status and a reject reason", () => {
-    render(<LeavePage />);
+    render(<LeavePage />, { wrapper: MemoryRouter });
     expect(screen.getByText("family trip")).toBeTruthy();
     expect(screen.getByText("fever")).toBeTruthy();
     expect(screen.getByText("Rejected: short-staffed that week")).toBeTruthy();
@@ -63,14 +64,14 @@ describe("HR Leave desktop page", () => {
   });
 
   it("shows the approver pending queue and approves to the review endpoint", async () => {
-    render(<LeavePage />);
+    render(<LeavePage />, { wrapper: MemoryRouter });
     expect(screen.getByText("Bilal Yousaf")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(apiPost).toHaveBeenCalledWith("/api/attendance/leave/9/review", { decision: "approve", reason: "" }));
   });
 
   it("rejects a pending request with a reason", async () => {
-    render(<LeavePage />);
+    render(<LeavePage />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     fireEvent.change(screen.getByPlaceholderText("e.g. short-staffed that week"), { target: { value: "no cover" } });
     fireEvent.click(screen.getAllByRole("button", { name: "Reject" }).at(-1)!);
@@ -78,13 +79,13 @@ describe("HR Leave desktop page", () => {
   });
 
   it("cancels my pending request through the delete endpoint", async () => {
-    render(<LeavePage />);
+    render(<LeavePage />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(apiDel).toHaveBeenCalledWith("/api/attendance/leave/2"));
   });
 
   it("filters my requests by status", () => {
-    render(<LeavePage />);
+    render(<LeavePage />, { wrapper: MemoryRouter });
     fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "PENDING" } });
     expect(screen.getByText("fever")).toBeTruthy();
     expect(screen.queryByText("family trip")).toBeNull();
@@ -92,7 +93,7 @@ describe("HR Leave desktop page", () => {
   });
 
   it("applies for leave to the create endpoint", async () => {
-    render(<LeavePage />);
+    render(<LeavePage />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Apply for leave" }));
     expect(screen.getByText("A supervisor approves it; approval marks the days on attendance.")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Leave type"), { target: { value: "MEDICAL_CLAIM" } });
@@ -104,7 +105,7 @@ describe("HR Leave desktop page", () => {
   });
 
   it("groups the picker and shows a half day, a claim amount and attachments on my requests", () => {
-    render(<LeavePage />);
+    render(<LeavePage />, { wrapper: MemoryRouter });
     expect(screen.getAllByText("Annual Leave - AM").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("0.5")).toBeTruthy();
     expect(screen.getByText("RM 85.50")).toBeTruthy();
@@ -115,19 +116,19 @@ describe("HR Leave desktop page", () => {
   });
 
   it("shows who reviewed a reviewed request", () => {
-    render(<LeavePage />);
+    render(<LeavePage />, { wrapper: MemoryRouter });
     expect(screen.getAllByText("Sana Khan").length).toBeGreaterThanOrEqual(1);
   });
 
   it("shows team history for approvers", () => {
-    render(<LeavePage />);
+    render(<LeavePage />, { wrapper: MemoryRouter });
     expect(screen.getByText("Team history")).toBeTruthy();
     expect(screen.getByText("Ravi Kumar")).toBeTruthy();
     expect(screen.getByText("HCFW0005")).toBeTruthy();
   });
 
   it("toggles between the list and calendar views", () => {
-    render(<LeavePage />);
+    render(<LeavePage />, { wrapper: MemoryRouter });
     expect(screen.getByText("My requests")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
     expect(screen.getByText("Sun")).toBeTruthy();

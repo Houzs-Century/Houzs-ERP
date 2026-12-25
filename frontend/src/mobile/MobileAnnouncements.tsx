@@ -17,6 +17,7 @@ import {
 import { MobileVirtualList } from "./MobileVirtualList";
 import { AnnouncementRichBody } from "../components/AnnouncementRichBody";
 import { CATEGORY_META, docTypeForCategory, readCategory, requiresAcknowledgement } from "../components/announcementCategory";
+import { hrRequestNotice, type HrRequestNotice } from "../components/systemNoticeLink";
 import { AnnouncementRichEditor } from "../components/AnnouncementRichEditor";
 import { richTextToPlain } from "../lib/announcementRichText";
 import { useIdempotencyKey } from "../lib/idempotency";
@@ -295,7 +296,7 @@ const BUCKETS: Array<{ value: Bucket; label: string }> = [
   { value: "USER", label: "People" },
 ];
 
-export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
+export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () => void; onOpenHrRequest?: (notice: HrRequestNotice) => void }) {
   const { can, user } = useAuth();
   const lang = useMobileLang();
   // A Sales Director may compose (owner rule 2026-07-15) even without the
@@ -489,6 +490,12 @@ export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
                     lang={lang}
                     companies={companies}
                     onOpen={() => {
+                      const hr = hrRequestNotice(a.source);
+                      if (hr && onOpenHrRequest) {
+                        void ackInline(a);
+                        onOpenHrRequest(hr);
+                        return;
+                      }
                       setOpenId(a.id);
                       setOpenFrom("notifications");
                       setView("detail");

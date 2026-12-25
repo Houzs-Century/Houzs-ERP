@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { BACKDATE_DECIDER_PERMS } from "./vendor/scm/lib/payment-backdate-perms";
+import { HR_PAGE_PERMS } from "./lib/hrPagePerms";
 import { Routes, Route, Navigate, useParams, createRoutesFromChildren, matchRoutes } from "react-router-dom";
 import { lazyPage, preloadElementChunks } from "./lib/lazyPage";
 import { Layout } from "./components/Layout";
@@ -13,7 +14,6 @@ import { ROUTE_ALIASES } from "./lib/routeAliases";
 import { AliasRedirect, FoldRedirect } from "./routing/AliasRedirect";
 import { Forbidden } from "./pages/Forbidden";
 import { GlobalSearchProvider } from "./components/GlobalSearch";
-import { NotificationsProvider } from "./hooks/useNotifications";
 import { BrowserPushSink } from "./components/BrowserPushSink";
 import { AnnouncementBanner } from "./components/AnnouncementBanner";
 import { QuickActionsFAB } from "./components/QuickActionsFAB";
@@ -150,6 +150,7 @@ const ScmHrCommission = lazyPage(() => import("./pages/scm-v2/HrCommission").the
 const ScmHrSettings = lazyPage(() => import("./pages/scm-v2/HrSettings").then((m) => ({ default: m.HrSettings })));
 // HR / Employees & Attendance (HC-0125), over /api/hr.
 const HrEmployees = lazyPage(() => import("./pages/HrEmployees").then((m) => ({ default: m.HrEmployees })));
+const MyRequests = lazyPage(() => import("./pages/MyRequests").then((m) => ({ default: m.MyRequests })));
 const ScmPurchaseReturnsV2 = lazyPage(() => import("./pages/scm-v2/PurchaseReturnsListV2").then((m) => ({ default: m.PurchaseReturnsListV2 })));
 const ScmPurchaseReturnNewV2 = lazyPage(() => import("./pages/scm-v2/PurchaseReturnNew").then((m) => ({ default: m.PurchaseReturnNew })));
 const ScmPurchaseReturnDetailV2 = lazyPage(() => import("./pages/scm-v2/PurchaseReturnDetailV2").then((m) => ({ default: m.PurchaseReturnDetailV2 })));
@@ -443,7 +444,6 @@ function FairReportGuard({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <GlobalSearchProvider>
-      <NotificationsProvider>
       <BreadcrumbsProvider>
       <BrowserPushSink />
       <AnnouncementBanner />
@@ -466,7 +466,6 @@ export default function App() {
         </RouteCrashBoundary>
       </Layout>
       </BreadcrumbsProvider>
-      </NotificationsProvider>
     </GlobalSearchProvider>
   );
 }
@@ -792,7 +791,8 @@ const APP_ROUTES = (
         <Route path="/scm/stock-take-approvals" element={<Guard anyPerm={["*", "scm.stock_take.supervise"]}><Scm2990Shell><ScmStockTakeApprovalsV2 /></Scm2990Shell></Guard>} />
         <Route path="/scm/hr/commission" element={<Guard anyPerm={["*", "scm.hr.read", "scm.hr.manage"]}><Scm2990Shell><ScmHrCommission /></Scm2990Shell></Guard>} />
         <Route path="/scm/hr/settings" element={<Guard anyPerm={["*", "scm.hr.manage"]}><Scm2990Shell><ScmHrSettings /></Scm2990Shell></Guard>} />
-        <Route path="/hr/employees" element={<Guard anyPerm={["*", "hr.employees.read", "hr.employees.manage", "hr.attendance.read", "hr.ot.confirm"]}><HrEmployees /></Guard>} />
+        <Route path="/hr/employees" element={<Guard anyPerm={HR_PAGE_PERMS}><HrEmployees /></Guard>} />
+        <Route path="/my-requests" element={<MyRequests />} />
         <Route path="/scm/purchase-returns" element={<ScmGuard area="scm.procurement.pr"><Scm2990Shell><ScmPurchaseReturnsV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/purchase-returns/new" element={<ScmGuard area="scm.procurement.pr"><Scm2990Shell><ScmPurchaseReturnNewV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/purchase-returns/:id" element={<ScmGuard area="scm.procurement.pr"><Scm2990Shell><ScmPurchaseReturnDetailV2 /></Scm2990Shell></ScmGuard>} />

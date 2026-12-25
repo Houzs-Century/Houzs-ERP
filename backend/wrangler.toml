@@ -278,12 +278,14 @@ dataset = "houzs_erp_metrics"
 #                          put CONNECT_SERVICE_TOKEN`; lets Connect authenticate
 #                          with its own credential so DASHBOARD_API_KEY never
 #                          needs rotating.
-#   HRIS_ATTENDANCE_KEY  — same value as ERP_ATTENDANCE_KEY on Houzs-HRIS, 32+
+#   HRIS_ATTENDANCE_KEY  — same value as ERP_ATTENDANCE_KEY on Houzs-HRMS, 32+
 #                          characters. Unset = the clock records are not sent
 #                          (routes/lib/hr-hris-push.ts, */30 cron).
-#   HRIS_SETTINGS_KEY    — same value as ERP_SETTINGS_KEY on Houzs-HRIS, 32+
+#   HRIS_SETTINGS_KEY    — same value as ERP_SETTINGS_KEY on Houzs-HRMS, 32+
 #                          characters. Unset = the leave picker uses the built-in
 #                          list (routes/lib/hr-leave-settings.ts).
+#   HRIS_ATTENDANCE_URL, HRIS_SETTINGS_URL — optional; when set they win over the
+#                          address in the code.
 #   GOOGLE_MAPS_API_KEY  — used by the planner geocoder (Phase 2)
 #   ITRACK_ACCOUNT, ITRACK_PASSWORD — HC-0050 iTrack lorry GPS login
 #                          (scm/lib/itrack-poll.ts). Unset = no-op.

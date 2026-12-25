@@ -1,5 +1,6 @@
 import { NavLink, useLocation } from "react-router-dom";
 import { BACKDATE_DECIDER_PERMS } from "../vendor/scm/lib/payment-backdate-perms";
+import { HR_PAGE_PERMS } from "../lib/hrPagePerms";
 import { markWorkspaceOpenIntent } from "../lib/workspaceTabs";
 
 function markOpenIntentOnPlainClick(e: { button?: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }): void {
@@ -703,18 +704,18 @@ export const NAV_TABS: NavTab[] = [
   // only a row for a page they were already permitted to open.
   {
     section: "operations",
-    hideForSalesRep: true,
     label: "HR",
     icon: Users,
     groupId: "scm-hr",
-    anyPerm: ["*", "scm.hr.read", "scm.hr.manage", "hr.employees.read", "hr.employees.manage", "hr.attendance.read", "hr.ot.confirm"],
+    anyPerm: ["scm.hr.read", "scm.hr.manage", ...HR_PAGE_PERMS],
     children: [
       // Employees & Attendance (HC-0125): its own flat keys, payroll is granted
-      // to different people than commission. hr.attendance.read / hr.ot.confirm
-      // open it to the Attendance / OT tabs alone (see HrEmployees narrow mode).
-      { to: "/hr/employees", label: "Employees & Attendance", icon: Users, anyPerm: ["*", "hr.employees.read", "hr.employees.manage", "hr.attendance.read", "hr.ot.confirm"] },
-      { to: "/scm/hr/commission", label: "Commission", icon: DollarSign, anyPerm: ["*", "scm.hr.read", "scm.hr.manage"] },
-      { to: "/scm/hr/settings", label: "HR Settings", icon: SlidersHorizontal, anyPerm: ["*", "scm.hr.manage"] },
+      // to different people than commission. A narrow key (attendance read, or
+      // approving overtime, leave or punches) opens that tab alone (HrEmployees).
+      // A sales manager who approves gets this row, not Commission or Settings.
+      { to: "/hr/employees", label: "Employees & Attendance", icon: Users, anyPerm: HR_PAGE_PERMS },
+      { to: "/scm/hr/commission", label: "Commission", icon: DollarSign, hideForSalesRep: true, anyPerm: ["*", "scm.hr.read", "scm.hr.manage"] },
+      { to: "/scm/hr/settings", label: "HR Settings", icon: SlidersHorizontal, hideForSalesRep: true, anyPerm: ["*", "scm.hr.manage"] },
     ],
   },
 
