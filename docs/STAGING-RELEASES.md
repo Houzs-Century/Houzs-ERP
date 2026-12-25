@@ -17,6 +17,61 @@ covers the staging path; prod stays as today (push-to-`main` → `deploy.yml`).
 | Deploy workflow | `.github/workflows/deploy.yml` (push to `main`) | `.github/workflows/deploy-staging.yml` (push to `main` or `staging`) |
 | GitHub Environment | `Production` | `Staging` |
 
+## Release order on production
+
+- The screens wait for the server (`screens-gate` in `deploy.yml`). They publish
+  when the server release succeeded or there was nothing to release. If the
+  server was not released, the run is red, the screens stay as they were and an
+  issue is opened.
+- Urgent screen fix while the server cannot be released: Actions → Deploy → Run
+  workflow → tick **Publish the screens even if the server release fails**. The
+  run stays on record with a warning saying this was chosen. UNTESTED: this
+  choice has not been used in a real run.
+- The till (`deploy-pos.yml`) waits up to 45 minutes for the live `/health` to
+  show the server is released, then publishes; past that the run is red and
+  nothing changes. Run it again after the server is out. Its manual run has the
+  same urgent choice. UNTESTED: neither has run for real yet.
+
+## Going back after a bad release
+
+UNTESTED: nobody has tried this whole procedure; each step below says so where
+it applies. Do the steps in order.
+
+1. **Tell the owner first**: what staff see, since when, and which part (screens,
+   server or till). The owner decides whether to go back or fix forward, and
+   whether staff are told. Ask everyone to merge nothing into `main` until it is over:
+   any merge releases `main` again.
+2. **Pause the watchdog**, or it republishes `main` within about 15 minutes of a
+   server roll-back. GitHub → Settings → Secrets and variables → Actions →
+   Variables → `DEPLOY_WATCHDOG_PAUSE_UNTIL`, a time with a zone, for example
+   `2026-01-31T18:00+08:00`. At most 24 hours count; an unreadable value does not
+   pause. Then run "Deploy watchdog" once by hand and read that it says it is
+   paused. UNTESTED in a real run.
+3. **Screens**: Cloudflare dashboard → Workers & Pages → `houzs-erp` →
+   Deployments → the last good one → Rollback to this deployment. UNTESTED.
+4. **Server**: Cloudflare dashboard → Workers & Pages → `autocount-sync-api` →
+   Deployments → the last good version → Rollback. Pick it by time: one release
+   can list two versions (the code, then its secrets), so "the previous one" may
+   still be the bad code. Then open `/health` and check that `sha` is the commit
+   you meant. UNTESTED.
+5. **Till**: the same as the screens, in the Pages project `houzs-pos`. UNTESTED.
+6. **Make it stick**: revert the bad change on `main` with a pull request. The
+   pipeline then releases the older code the normal way and replaces the
+   dashboard roll-back. Until that is merged, do not run Deploy or Deploy POS by
+   hand. UNTESTED as a recovery.
+7. Clear the pause variable, check the watchdog's next run is green, and tell
+   the owner what is back and what is still wrong. UNTESTED.
+
+Going back does **not** undo:
+
+- a database change (a migration stays applied; repair it with a new one, and do
+  not revert the migration file);
+- a repair or import script that already ran;
+- mail or messages already sent, and anything already written to AutoCount;
+- records staff created or changed while the bad version was live.
+
+Old server code must still work on the newer database. If it cannot, fix forward.
+
 ## One-time setup (per repo)
 
 The staging workflow needs these GitHub secrets / vars. Add at
@@ -96,7 +151,7 @@ branch that was renumbered, closed or never merged) is a warning, and a file
 edited after its preview ran is applied again. The tables and columns a preview
 created stay on staging. Do not delete `_pg_migrations` rows by hand for this.
 
-## Rollback
+## Staging rollback
 
 Staging is meant to fail fast and absorb the damage. If a staging deploy
 breaks something:

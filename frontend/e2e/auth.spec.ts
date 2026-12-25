@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import {
   E2E_EMAIL,
   E2E_PASSWORD,
@@ -21,6 +22,8 @@ const EXPECTED_BAD_CREDS_MESSAGE = "Email or password is incorrect.";
 //   submit   -> <button>Sign In</button>
 const emailInput = 'input[type="email"]';
 const passwordInput = 'input[autocomplete="current-password"]';
+// Exact name: the form also has "Driver or helper? Sign in with staff code and PIN".
+const submitButton = (page: Page) => page.getByRole("button", { name: "Sign In", exact: true });
 
 test.describe("auth", () => {
   test.beforeEach(() => {
@@ -45,7 +48,7 @@ test.describe("auth", () => {
 
     await page.locator(emailInput).fill(E2E_EMAIL);
     await page.locator(passwordInput).fill(`wrong-${E2E_PASSWORD}-x`);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitButton(page).click();
 
     await expect(
       page.getByText(EXPECTED_BAD_CREDS_MESSAGE, { exact: true }),
@@ -76,7 +79,7 @@ test.describe("auth", () => {
 
     await page.locator(emailInput).fill(E2E_EMAIL);
     await page.locator(passwordInput).fill(E2E_PASSWORD);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitButton(page).click();
 
     // Reached the authed shell:
     //  1. the session token is now set (login actually succeeded), and

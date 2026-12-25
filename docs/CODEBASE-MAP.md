@@ -61,6 +61,10 @@ then deploys, then smoke-checks. **Migrations run before the Worker goes live an
 on every deploy** — which is why a single broken migration file blocks all
 deploys, not just its own.
 
+The screens publish only after the server release succeeded, or had nothing to
+release (`screens-gate`, `scripts/lib/release-gate.mjs`); see
+`docs/STAGING-RELEASES.md`.
+
 `npm test` is NOT in that list any more — it moved out to the separate
 `backend-tests` matrix job, and `deploy.yml` says so in its own comment beside
 the gap. This sentence still named `test` between `typecheck` and `pg-migrate`

@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_screens_without_server:
+        description: "Publish the screens even if the server release fails (urgent screen fix only)"
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-${{ github.ref }}
@@ -431,11 +436,34 @@ jobs:
       - run: npm ci
       - run: npx vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
+  # SCREENS GO OUT ONLY BEHIND A RELEASED SERVER. The rule is decided here and
+  # nowhere else (scripts/lib/release-gate.mjs, tested per result combination).
+  # `!cancelled()` because a skipped or failed server job must still be judged.
+  screens-gate:
+    needs: [changes, backend, frontend-tests]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.gate.outputs.publish }}
+      server_released: ${{ steps.gate.outputs.server_released }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - id: gate
+        run: node scripts/release-gate.mjs
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          SERVER_CHANGED: ${{ needs.changes.outputs.backend }}
+          LAST_SERVER_SHA: ${{ needs.changes.outputs.last_backend_sha }}
+          SERVER_RESULT: ${{ needs.backend.result }}
+          SCREENS_TESTS_RESULT: ${{ needs.frontend-tests.result }}
+          SCREENS_RELEASE: ${{ needs.changes.outputs.frontend_release }}
+          PUBLISH_WITHOUT_SERVER: ${{ inputs.publish_screens_without_server }}
+
   frontend:
-    needs: [changes, frontend-tests]
-    # `!= 'false'`, not `== 'true'`: if the decision step produced nothing at all
-    # the frontend still publishes. Only an explicit "nothing unreleased" skips.
-    if: ${{ github.ref == 'refs/heads/main' && needs.changes.outputs.frontend_release != 'false' }}
+    needs: [changes, frontend-tests, screens-gate]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.screens-gate.outputs.publish == 'true' }}
     # Publish the latest frontend whenever anything since the LAST SUCCESSFUL
     # frontend deploy could change it (see `frontend_release` in `changes`).
     # GitHub collapses queued runs during a burst of merges; a per-push path diff
@@ -550,16 +578,19 @@ jobs:
   # time, commented on rather than duplicated, closed by hand when the release
   # is actually out.
   #
-  # `failure()` ONLY — not `cancelled()`. A cancelled run is the concurrency
-  # queue collapsing a superseded push, which is normal and must not page.
+  # A cancelled RUN is the concurrency queue collapsing a superseded push, which
+  # is normal and must not page: the gate is skipped then. A server that was not
+  # released for any other reason reaches here through the gate.
   notify-failed-release:
-    needs: [changes, backend, frontend-tests, frontend]
+    needs: [changes, backend, frontend-tests, screens-gate, frontend]
     if: >-
       ${{ always() && github.ref == 'refs/heads/main'
       && (needs.changes.result == 'failure'
       || needs.backend.result == 'failure'
       || needs.frontend-tests.result == 'failure'
-      || needs.frontend.result == 'failure') }}
+      || needs.frontend.result == 'failure'
+      || needs.screens-gate.result == 'failure'
+      || needs.screens-gate.outputs.server_released == 'false') }}
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -574,6 +605,7 @@ jobs:
           FRONTEND: ${{ needs.frontend.result }}
           FRONTEND_TESTS: ${{ needs.frontend-tests.result }}
           CHANGES: ${{ needs.changes.result }}
+          SCREENS_GATE: ${{ needs.screens-gate.result }}
           # From the event, NOT `git log` — this job deliberately has no
           # checkout (it must be able to run when the build itself is broken).
           SUBJECT: ${{ github.event.head_commit.message || github.sha }}
@@ -594,6 +626,7 @@ jobs:
           | backend | \`${BACKEND}\` |
           | frontend tests | \`${FRONTEND_TESTS}\` |
           | frontend | \`${FRONTEND}\` |
+          | screens gate | \`${SCREENS_GATE}\` |
           | run | ${RUN_URL} |
 
           **What a failure means, per job:**
@@ -602,6 +635,9 @@ jobs:
             migrations did NOT apply. Production is running older code. Check
             whether it failed before or after \`pg-migrate\`; a failure after it
             means the schema moved without the code.
+          - **backend \`skipped\` with screens gate \`failure\`** — something
+            before the server release failed (usually a backend test), so neither
+            the server nor the screens were released.
           - **frontend tests \`failure\`** — a test shard failed, so the
             frontend job was skipped and nothing was published. The live site is
             the previous build.
