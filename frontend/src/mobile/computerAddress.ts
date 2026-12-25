@@ -44,6 +44,6 @@ export function computerAddress(screen: ScreenLike, lists: Partial<Record<string
   }
   if (screen.t === "po-amendment-detail") return `/scm/po-amendments/${String(screen.id)}`;
   if (screen.t === "ds-detail") return screen.dsNo ? `/scm/ds/${encodeURIComponent(screen.dsNo)}` : null;
-  if (screen.t === "service") return screen.opened ? `/assr/${screen.opened.id}` : "/assr";
+  if (screen.t === "service") return screen.opened ? `/assr/${screen.opened.id}` : "/assr?view=cases";
   return SCREEN_PAGES[screen.t] ?? null;
 }
