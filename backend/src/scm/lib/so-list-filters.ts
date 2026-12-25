@@ -15,14 +15,14 @@
  * shared URL, the Mail Center views, and any other caller send `?status=all`
  * literally — so the normalisation belongs on the SERVER, once, for every path.
  *
- * `OTHER` (rows outside the known vocabulary) and every real status pass through
- * unchanged.
+ * `OTHER` (rows outside the known vocabulary) and every real status pass through,
+ * in capitals: a typed link or an AI question may say `delivered`.
  */
 export function effectiveStatusFilter(raw: string | undefined | null): string | undefined {
   if (raw == null) return undefined;
   const t = raw.trim();
   if (t === "" || t.toLowerCase() === "all") return undefined;
-  return t;
+  return t.toUpperCase();
 }
 
 /**

@@ -201,7 +201,7 @@ Desktop / mobile parity
 - `actor_id` is the same pinned uuid for every SCM caller. System rows are those with `actor_name_snapshot ILIKE 'system%'` (`shared/audit-author.ts`).
 - Inside `/api/scm/*`, `user.id` is the scm.staff uuid. Use `houzsUser.id` for bigint columns.
 - The "Created by" list filter reads `salesperson_id`, because `created_by` holds the bridge's system uuid.
-- `?status=all` means no filter (`effectiveStatusFilter`). A page past the end returns an empty page with the real count. A failed status-count read returns 500 `status_counts_failed`, never zeros.
+- `?status=all` means no filter (`effectiveStatusFilter`); small letters are read as capitals. A status the list does not have answers 400 `unknown_status` with a sentence (`lib/unknown-status.ts`, SCM-wide). A page past the end returns an empty page with the real count. A failed status-count read returns 500 `status_counts_failed`, never zeros.
 - List search must cover every field the Reference column can show (`ref`, `customer_so_no`).
 - Ref No. (owner 2026-12-10): the box writes `customer_so_no`, and every SO screen, print, board, sheet, Connect field, new DO and new service case shows `salesOrderRefOf` (`customer_so_no`, else `ref`). `ref` keeps the AutoCount original and is never overwritten. A DO / SI / DR shows its own copy (`customerRefOf`).
 - Stored `stock_status` goes stale after best-effort triggers. An unfinished sweep queues a retry row, but a Worker that dies before the sweep leaves nothing. New routes should use `scheduleStockAllocationAfterCommand`.
