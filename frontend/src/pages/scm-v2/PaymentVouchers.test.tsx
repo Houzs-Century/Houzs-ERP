@@ -255,7 +255,6 @@ describe('the header (the redesign)', () => {
 
   test('the stage says what it means', () => {
     draw();
-    expect(screen.getByText(/Every voucher in any stage/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /^All months/ }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getAllByText('Checked')[0]!);
     expect(screen.getByText(/Locked and reserved; only its words can still change\. Approving posts the journal in the same step/)).toBeTruthy();

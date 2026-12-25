@@ -87,7 +87,7 @@ export function HrEmployees() {
       case "overview":
         return (
           <>
-            <HrPageHeader title="Overview" subtitle="Today at a glance" />
+            <HrPageHeader title="Overview" />
             <OverviewPage onNavigate={setTab} onPickEmployee={openEmployee} />
           </>
         );

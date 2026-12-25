@@ -1571,7 +1571,7 @@ export function SalesInvoicesListV2() {
       >
       <div className="mb-3 flex items-start justify-between gap-3 md:hidden">
         <div className="min-w-0">
-          <h1 className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">
+          <h1 data-phone-title="" className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">
             Sales Invoices
           </h1>
           <div className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -1744,7 +1744,6 @@ export function SalesInvoicesListV2() {
               loading={listLoading}
               error={error ? (error as Error).message ?? "Failed to load" : null}
               columns={columns}
-              mobileCard={{ primary: "debtor_name", sub: "invoice_number", state: "status", cells: ["outstanding", "due_date", "amount", "so_doc_no"] }}
               getRowKey={(r) => r.id}
               getRowClassName={(r) =>
                 isCancelledDocStatus(r.status) ? "dt-row-cancelled" : undefined

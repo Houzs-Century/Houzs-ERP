@@ -17,7 +17,9 @@ export function MobileStaffPage({ title, onBack }: { title: string; onBack: () =
         <PullToRefreshGuardProvider>
           <PullToRefresh className="w-full px-3 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">
             <PhoneFrameContext.Provider value={setHead}>
-              <StaffRoutes />
+              <div className="[&_[data-phone-title]]:hidden">
+                <StaffRoutes />
+              </div>
             </PhoneFrameContext.Provider>
           </PullToRefresh>
         </PullToRefreshGuardProvider>

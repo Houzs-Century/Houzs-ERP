@@ -1440,7 +1440,7 @@ export function MfgSalesOrdersListV2() {
       >
       <div className="mb-3 flex items-start justify-between gap-3 md:hidden">
         <div className="min-w-0">
-          <h1 className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">
+          <h1 data-phone-title="" className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">
             Sales Orders
           </h1>
           <div className="mt-0.5 text-[12.5px] text-ink-muted">
@@ -1636,7 +1636,6 @@ export function MfgSalesOrdersListV2() {
             loading={listLoading}
             error={error ? (error as Error).message ?? "Failed to load" : null}
             columns={columns}
-            mobileCard={{ primary: "debtor_name", sub: "doc_no", state: "status", cells: ["customer_delivery_date", "balance", "amount", "stock_status"] }}
             getRowKey={(r) => r.doc_no}
             getRowClassName={(r) =>
               isCancelledDocStatus(r.status) ? "dt-row-cancelled" : undefined

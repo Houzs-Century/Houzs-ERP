@@ -283,7 +283,10 @@ function PhoneRow<T>({
           </dl>
         )}
         {actions.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center justify-end gap-2 [&_a]:min-h-[44px] [&_button]:min-h-[44px] [&_button]:min-w-[44px]">
+          <div className={cn(
+            "mt-2 flex flex-wrap items-center justify-end gap-2 [&_a]:min-h-[44px] [&_button]:min-h-[44px] [&_button]:min-w-[44px]",
+            onMenu && "[&_button[aria-label^='More_for']]:hidden [&_button[aria-label$='_menu']]:hidden",
+          )}>
             {actions.map(({ c, node }) => <div key={c.key}>{node}</div>)}
           </div>
         )}

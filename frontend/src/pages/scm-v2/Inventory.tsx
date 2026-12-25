@@ -389,7 +389,7 @@ const BalancesTab = ({
       </div>
 
       <p className={styles.eyebrow}>
-        {isLoading || searching ? 'Loading…' : error && !data ? 'Stock could not be loaded.' : `${visibleRows.length} SKU rows · click a row for the per-warehouse breakdown · chevron for SOs, POs and variants`}
+        {isLoading || searching ? 'Loading…' : error && !data ? 'Stock could not be loaded.' : `${visibleRows.length} SKU rows`}
       </p>
       <SearchProgress active={searching} label={search.trim() ? searchTransition.statusText : 'Loading inventory…'} />
 
@@ -835,7 +835,7 @@ const BatchesTab = ({
       </div>
 
       <p className={styles.eyebrow}>
-        {isLoading ? 'Loading…' : `${batches.length} open batch${batches.length === 1 ? '' : 'es'} · click a row to see component SKUs`}
+        {isLoading ? 'Loading…' : `${batches.length} open batch${batches.length === 1 ? '' : 'es'}`}
       </p>
 
       {error && !isLoading && (
