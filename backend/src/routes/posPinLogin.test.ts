@@ -71,6 +71,7 @@ describe("shop tablet PIN sign-in", () => {
     const all = await Promise.all(Array.from({ length: 25 }, () => s.login(1, "111222")));
     expect(all.filter((r) => r.status === 401)).toHaveLength(AUTH_ATTEMPT_LIMITS.posPinStaff.max);
     expect((await s.login(1, PIN)).status).toBe(429);
+    expect(s.counts.get(`pos-pin:${id(1)}`)?.count).toBe(AUTH_ATTEMPT_LIMITS.posPinStaff.max);
     vi.setSystemTime(Date.now() + AUTH_ATTEMPT_LIMITS.posPinStaff.windowSec * 1000);
     expect((await s.login(1, PIN)).status).toBe(200);
   });
