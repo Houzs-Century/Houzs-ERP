@@ -4,8 +4,8 @@
 
 - Total route rows: 2202
 - Routes with a declared capability/area gate: 1760
-- Mutation routes requiring manual capability classification: 231
-- Read routes requiring manual capability classification: 211
+- Mutation routes requiring manual capability classification: 230
+- Read routes requiring manual capability classification: 212
 - Routes with no static authentication gate: 102
 - Routes with a handler-local credential guard: 10
 - Allowlisted duplicate method/path registrations requiring removal: 4

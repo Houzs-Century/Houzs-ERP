@@ -22,8 +22,8 @@ const HEADER: Record<Tab, { title: string; description: string }> = {
   sst: { title: "SST & Receipt", description: "SST rate and defaults, receipt title, header and footer, paper width, copies, barcode, salesman and cashier lines, with a live preview." },
   printer: { title: "Printer & Scanner", description: "ESC/POS printer connection and paper, what happens when the printer is unavailable, scanner Enter suffix, beep and repeat-scan behaviour." },
   terminals: { title: "Terminals", description: "The terminal IDs devices pick in Device setup, with their event, printer, prepared time, last seen, last sync, pending bills and app version." },
-  general: { title: "General", description: "Payment methods (Cash off by default), idle logout, price override, void rule, receipt number format, alert thresholds and email, heartbeat, POS stock location." },
-  sync: { title: "Sync Status", description: "Whether every terminal's sales have reached the ERP: terminals active, bills pending, open alerts, last seen and last sync per terminal, and the alert log with its email state." },
+  general: { title: "General", description: "Payment methods (Cash off by default), idle logout, price override, void rule, receipt number format, alert thresholds, heartbeat, POS stock location." },
+  sync: { title: "Sync Status", description: "Whether every terminal's sales have reached the ERP: terminals active, bills pending, open alerts, last seen and last sync per terminal, and the alert log with who was told in the app." },
   import: { title: "Import backup", description: "Recover a terminal's receipts from its houzs_pos_T0x_backup.json when the device cannot sync: preview NEW / DUPLICATE / CONFLICT, then import through the same path as a sync." },
   report: { title: "Sales Report", description: "One event at a time: KPIs, by day with the payment split, by salesman (review only), by item with FOC, gross, discount, net and stock left, by payment method. Filters date range, terminal, salesman, status. Export Excel / PDF." },
 };

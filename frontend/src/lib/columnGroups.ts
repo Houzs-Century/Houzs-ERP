@@ -71,6 +71,12 @@ const RULES: Rule[] = [
   },
 ];
 
+const RULES_FOR_COLUMNS_NOBODY_CLAIMED: Rule[] = [
+  { group: COLUMN_GROUPS.logistics, any: /\b(region|lorries|outstation|overnight)\b/ },
+  { group: COLUMN_GROUPS.people, any: /\b(shift|users|who)\b/ },
+  { group: COLUMN_GROUPS.basic, any: /\b(day|events?|action|change|entry)\b/ },
+];
+
 /**
  * The group a column belongs to, or undefined when nothing matches — the
  * caller then leaves it ungrouped rather than inventing a home for it.
@@ -79,7 +85,7 @@ const RULES: Rule[] = [
  */
 export function inferColumnGroup(key: string, label: string): ColumnGroupName | undefined {
   const haystack = `${key} ${label}`.toLowerCase().replace(/[_.:-]/g, " ");
-  for (const rule of RULES) {
+  for (const rule of [...RULES, ...RULES_FOR_COLUMNS_NOBODY_CLAIMED]) {
     if (rule.any.test(haystack)) return rule.group;
   }
   return undefined;

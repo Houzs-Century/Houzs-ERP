@@ -24,39 +24,29 @@ const EVENT_LABEL: Record<Event, string> = {
 };
 
 /**
- * Who is copied on a service case they do not own (an alert on an unowned case,
- * the daily digest, an escalation): active, unmuted holders of
+ * Who is copied on a service case they do not own (an alert or an escalation on
+ * an unowned case, the daily digest): active, unmuted holders of
  * service_cases.manage. Every role named "IT Admin..." is left out (HC-0306):
  * they hold the permission to run the system, not to own cases.
- *
- * ONE definition, two shapes. The SLA alerts and the digest now reach people
- * in-app and need users.id; the escalation mail still needs the address. They
- * must never disagree about WHO a manager is, so the query lives here once and
- * loadAssrMailManagers is a projection of it.
  *
  * NOTE: assr_email_muted still applies. It was a mute on the MAIL; it is now a
  * mute on being copied at all. Keeping it honoured is the quieter direction,
  * which is the point of this change, and it is one column to revisit if a
  * manager says they stopped seeing cases they do not own.
  */
-export type AssrManager = { id: number; email: string };
+export type AssrManager = { id: number };
 
 export async function loadAssrManagers(env: Env): Promise<AssrManager[]> {
   const managers = await env.DB.prepare(
-    `SELECT DISTINCT u.id, u.email
+    `SELECT DISTINCT u.id
        FROM users u
        JOIN roles r ON r.id = u.role_id
       WHERE u.status = 'active'
-        AND u.email IS NOT NULL AND u.email != ''
         AND COALESCE(u.assr_email_muted, 0) = 0
         AND r.name NOT LIKE 'IT Admin%'
         AND r.permissions LIKE '%"service_cases.manage"%'`
-  ).all<{ id: number; email: string }>();
-  return (managers.results ?? []).map((m) => ({ id: Number(m.id), email: m.email }));
-}
-
-export async function loadAssrMailManagers(env: Env): Promise<string[]> {
-  return (await loadAssrManagers(env)).map((m) => m.email);
+  ).all<{ id: number }>();
+  return (managers.results ?? []).map((m) => ({ id: Number(m.id) }));
 }
 
 /**

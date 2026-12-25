@@ -24,7 +24,7 @@ export type WantedAlert = { type: AlertType; terminal_id: number; project_id: nu
 
 const DAY = 86_400_000;
 const daysSince = (iso: string | null, nowMs: number): number | null => (iso ? (nowMs - Date.parse(iso)) / DAY : null);
-const mytDate = (ms: number): string => new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
+export const mytDate = (ms: number): string => new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
 
 /** The alerts a terminal SHOULD have right now. */
 export function wantedAlerts(t: TerminalFacts, thresholds: { pendingDays: number; eventEndDays: number }, nowMs: number): WantedAlert[] {
@@ -61,8 +61,8 @@ export function reconcileAlerts(open: readonly OpenAlert[], wanted: readonly Wan
   return { toOpen: wanted.filter((w) => !openKeys.has(key(w))), toResolve: open.filter((o) => !wantedKeys.has(key(o))) };
 }
 
-/** One email when opened, then once a day while unresolved. */
-export function emailDue(a: Pick<OpenAlert, "email_sent_at" | "last_resent_at">, nowMs: number): boolean {
+/** Told when opened, then once a day while unresolved. */
+export function tellDue(a: Pick<OpenAlert, "email_sent_at" | "last_resent_at">, nowMs: number): boolean {
   if (!a.email_sent_at) return true;
   const last = Date.parse(a.last_resent_at ?? a.email_sent_at);
   return nowMs - last >= DAY;
@@ -74,8 +74,8 @@ export const ALERT_WORDS: Record<AlertType, { title: string; level: "CRITICAL" |
   EVENT_ENDED_PENDING: { title: "Event ended, still pending", level: "AMBER" },
 };
 
-export function alertSubject(type: AlertType, terminalCode: string, eventName: string | null): string {
-  return `[POS ALERT] ${ALERT_WORDS[type].title} · ${terminalCode} · ${eventName ?? "no event"}`;
+export function alertTitle(type: AlertType, terminalCode: string, eventName: string | null, day: string): string {
+  return `Till ${terminalCode}: ${ALERT_WORDS[type].title} (${eventName ?? "no event"}), ${day}`;
 }
 
 /** The status word of a terminal row on the Sync Status page. */
