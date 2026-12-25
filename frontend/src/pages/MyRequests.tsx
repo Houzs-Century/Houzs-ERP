@@ -17,7 +17,7 @@ export function MyRequests() {
   const { title, Body } = KINDS[kind === "punch" || kind === "ot" ? kind : "leave"];
   return (
     <>
-      <HrPageHeader title={title} subtitle="What you asked for, and the answer" />
+      <HrPageHeader eyebrow="HR" title={title} subtitle="What you asked for, and the answer" />
       <div className="hz-m" style={{ maxWidth: 560, padding: "16px 24px", background: "transparent" }}>
         <Body focusId={requestParam(params)} />
       </div>
