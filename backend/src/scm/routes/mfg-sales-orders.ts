@@ -143,6 +143,7 @@ import { notifySoAmendmentPurchaserOkNeeded } from '../../services/amendmentNoti
 import { monthBoundsMy, rangeBoundsMy, todayMyt, mytDateOf } from '../lib/my-time';
 import { hasHouzsPerm, canViewAllSalesOrders, isSalesCaller, canViewScmFinance } from '../lib/houzs-perms';
 import { SESSION_ORIGIN_POS } from '../../services/auth';
+import { SESSION_ORIGIN_POS_AI } from '../../services/posAiSession';
 import { coverageMrp } from '../lib/list-mrp-source';
 import { linesAwaitingTransfer, loadTransfersInTransit } from '../lib/transfer-not-received';
 import { SO_FINANCE_KEYS, SO_ITEM_FINANCE_KEYS, stripAuditFinance } from '../lib/finance-keys';
@@ -531,7 +532,8 @@ function norm(v: unknown): string {
 type PosCallerSource = { get(key: 'sessionOrigin'): Variables['sessionOrigin'] };
 
 async function isPosTabletCaller(c: PosCallerSource): Promise<boolean> {
-  return c.get('sessionOrigin') === SESSION_ORIGIN_POS;
+  const origin = c.get('sessionOrigin');
+  return origin === SESSION_ORIGIN_POS || origin === SESSION_ORIGIN_POS_AI;
 }
 
 async function isPriceOverrideCaller(c: any): Promise<boolean> {

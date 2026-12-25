@@ -105,7 +105,7 @@ export function OtEditModal({ target, onClose, onSaved }: { target: OtEditTarget
           <Field label="End"><input type="time" className={inputCls} value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
         </div>
         <p className="text-ink-secondary">
-          {mins == null ? "Every minute between start and end is paid, so leave out breaks." : `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m will be paid${nextDay ? ", ending the next day" : ""}. Leave out breaks.`}
+          {mins == null ? "Leave breaks out of these times, or they are paid too." : `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m will be paid${nextDay ? ", ending the next day" : ""}. Leave out breaks.`}
         </p>
         <Field label="Reason">
           <input type="text" maxLength={300} className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Per OT form" />
