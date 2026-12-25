@@ -300,7 +300,7 @@ jobs:
       - run: node ../scripts/check-workflow-dump-artifacts.mjs
       - run: node --test ../scripts/check-workflow-dump-artifacts.test.mjs
       # Release rules: what may be published, and when the watchdog stays quiet.
-      - run: node --test ../scripts/release-gate.test.mjs
+      - run: node --test ../scripts/release-gate.test.mjs ../scripts/wait-for-server.test.mjs
 
       # One word per concept. The registry drives the guard AND the glossary, so
       # a concept is registered once instead of needing a fourth hand-written

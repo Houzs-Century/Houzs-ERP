@@ -27,6 +27,10 @@ covers the staging path; prod stays as today (push-to-`main` → `deploy.yml`).
   workflow → tick **Publish the screens even if the server release fails**. The
   run stays on record with a warning saying this was chosen. UNTESTED: this
   choice has not been used in a real run.
+- The till (`deploy-pos.yml`) waits up to 45 minutes for the live `/health` to
+  show the server is released, then publishes; past that the run is red and
+  nothing changes. Run it again after the server is out. Its manual run has the
+  same urgent choice. UNTESTED: neither has run for real yet.
 
 ## One-time setup (per repo)
 
