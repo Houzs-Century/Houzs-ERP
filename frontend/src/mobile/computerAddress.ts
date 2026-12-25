@@ -18,7 +18,7 @@ const SCREEN_PAGES: Partial<Record<string, string>> = {
   "delivery-planning": "/scm/delivery-planning",
   pms: "/projects?view=list",
   mail: "/mail-center",
-  roles: "/team?tab=positions",
+  roles: "/team?tab=roles",
   announcements: "/announcements",
 };
 
