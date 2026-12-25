@@ -278,23 +278,23 @@ const SERVICE_ADMIN_VIEWS: ServiceView[] = ["settings", "lead_time"];
 
 const VIEW_HEADER: Record<
   Exclude<ServiceView, "settings">,
-  { title: string; description: string }
+  { title: string; about: string | null }
 > = {
   hub: {
     title: "Service",
-    description: "Cases, quality metrics and service maintenance — pick a section.",
+    about: null,
   },
   cases: {
     title: "Service Cases",
-    description: "Service & Warranty Requests — Managed end-to-end.",
+    about: null,
   },
   metrics: {
     title: "Quality Overview",
-    description: "Performance breakdown — SLA, supplier ratings, resolution times.",
+    about: null,
   },
   lead_time: {
     title: "Lead Time Portal",
-    description: "Per-stage SLA targets. Switch profile (Normal / Peak / Custom) and amend with reason.",
+    about: "How long a case may stay at each stage. Switch between Normal, Peak and Custom, and say why when you change it.",
   },
 };
 
@@ -340,7 +340,7 @@ export function ServiceCases() {
         <PageHeader
           eyebrow="Operations · Service"
           title={VIEW_HEADER[view].title}
-          description={VIEW_HEADER[view].description}
+          description={VIEW_HEADER[view].about ?? undefined}
           primaryAction={
             view === "cases" ? (
               <Button
@@ -358,10 +358,10 @@ export function ServiceCases() {
       {view === "hub" && (
         <HubGrid
           cards={[
-            { key: "cases", label: "Service Cases", description: VIEW_HEADER.cases.description, icon: ClipboardList, onClick: () => navigate("/assr?view=cases") },
-            { key: "metrics", label: "Quality Overview", description: VIEW_HEADER.metrics.description, icon: ShieldCheck, onClick: () => navigate("/assr?view=metrics") },
+            { key: "cases", label: "Service Cases", description: "Every complaint, from the first report to the customer's goods put right.", icon: ClipboardList, onClick: () => navigate("/assr?view=cases") },
+            { key: "metrics", label: "Quality Overview", description: "How many cases are open, how long they take, and whose goods come back.", icon: ShieldCheck, onClick: () => navigate("/assr?view=metrics") },
             ...(canManageService
-              ? [{ key: "settings", label: "Service Maintenance", description: "Picker lists, SLA lead-time targets and module defaults.", icon: Wrench, onClick: () => navigate("/assr?view=settings") }]
+              ? [{ key: "settings", label: "Service Maintenance", description: "The lists people choose from, and how long each stage may take.", icon: Wrench, onClick: () => navigate("/assr?view=settings") }]
               : []),
           ]}
         />

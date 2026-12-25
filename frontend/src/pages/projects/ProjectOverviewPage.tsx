@@ -207,6 +207,7 @@ export function ProjectOverviewPage() {
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Panel phone="open" title="Trend" how={[
           `By the day an event starts. ${drill.level === "weeks" ? "Press a week to show its projects on the whole page." : "Press a year for its quarters or months, and a month for its weeks."}`,
+          "Sales come from the Sales Orders opened for the event. An event without any, or one that ended before 2026/09/01 with figures typed by the team, uses the figures in its books.",
           ...(anyToCome ? ["To come: events that have not started or have no sales yet, by their forecast. A hatched bar or a dashed line is forecast."] : []),
         ]}
           right={<span className="flex flex-wrap items-center gap-1 text-[12.5px] sm:text-[12px]">{crumbs.map(([label, d], i) => (

@@ -3,7 +3,9 @@
 // (scm/lib/lorry-day-stats.ts); this page only lays them out. Terms are fixed:
 // Google km, Google time, GPS km, Drive time, On-site time (docs/modules/delivery-tms.md).
 import { useMemo, useState } from 'react';
+import { fmtDate } from '@2990s/shared';
 import { DataTable, type Column } from '../../components/DataTable';
+import { Panel } from '../../components/scm-v2/OverviewKit';
 import { cn } from '../../lib/utils';
 import { LorryDayPlanCard } from './LorryDayPlanCard';
 import { diffPct, fmtDrive, fmtKm, type OnSiteRow, type RoadDayStat } from '../../vendor/scm/lib/lorry-routes-queries';
@@ -47,7 +49,7 @@ export function LorryRoadDaily({ days, onSite, plateOf, loading, error }: {
   }, [onSite, plateOf]);
 
   const dayColumns: Column<DayRow>[] = [
-    { key: 'date', label: 'Date', width: '104px', getValue: (d) => d.date, render: (d) => <span className="font-mono tabular-nums">{d.date}</span> },
+    { key: 'date', label: 'Date', width: '120px', getValue: (d) => d.date, render: (d) => fmtDate(d.date) },
     { key: 'plate', label: 'Lorry', getValue: (d) => d.plate, render: (d) => d.plate },
     { key: 'stops', label: 'Stops', align: 'right', getValue: (d) => d.stops, render: (d) => d.stops },
     { key: 'google_km', label: 'Google km', align: 'right', getValue: (d) => d.googleM / 1000, render: (d) => fmtKm(d.googleM) },
@@ -71,14 +73,13 @@ export function LorryRoadDaily({ days, onSite, plateOf, loading, error }: {
   ];
 
   return (
-    <div className="mt-6 space-y-6">
-      <section>
-        <h2 className="mb-1 text-[14px] font-semibold text-ink">Each day: Google against GPS and the crew</h2>
-        <p className="mb-2 text-[12px] text-ink-secondary">
-          Google km and Google time: from the warehouse, every stop in order, and back. GPS km: the lorry's own GPS, blank for a lorry without one.
-          Drive time: the crew's "on the way" to "arrived", stop by stop; Time diff compares it with Google over the same stops (the drive home has no tap).
-          Red: more than 10% over Google. Click a day for its stops, planned against actual.
-        </p>
+    <div className="space-y-4">
+      <Panel phone="closed" title="Each day: Google against GPS and the crew" note={dayRows.length ? `${dayRows.length} lorry-days` : "No lorry runs yet"} how={[
+        "Google km and Google time: from the warehouse, every stop in order, and back.",
+        "GPS km: the lorry's own GPS, blank for a lorry without one.",
+        "Drive time: the crew's \"on the way\" to \"arrived\", stop by stop. Time diff compares it with Google over the same stops; the drive home has no tap.",
+        "Red: more than 10% over Google. Press a day to see its stops, planned against actual.",
+      ]}>
         <DataTable<DayRow>
           tableId="lorry-road-daily"
           exportName="lorry-road-daily"
@@ -91,10 +92,11 @@ export function LorryRoadDaily({ days, onSite, plateOf, loading, error }: {
           onRowClick={setPicked}
         />
         {picked && <LorryDayPlanCard date={picked.date} lorryId={picked.lorryId} plate={picked.plate} onClose={() => setPicked(null)} />}
-      </section>
-      <section>
-        <h2 className="mb-1 text-[14px] font-semibold text-ink">On-site time by building type</h2>
-        <p className="mb-2 text-[12px] text-ink-secondary">From the crew's "arrived" to "completed" on each finished order: carrying in, going up and installing. Building type as written on the sales order.</p>
+      </Panel>
+      <Panel phone="closed" title="On-site time by building type" note={siteRows.length ? null : "No finished orders with crew times yet"} how={[
+        "From the crew's \"arrived\" to \"completed\" on each finished order: carrying in, going up and installing.",
+        "Building type as written on the sales order.",
+      ]}>
         <DataTable<SiteRow>
           tableId="lorry-onsite-building"
           exportName="lorry-onsite-building"
@@ -105,7 +107,7 @@ export function LorryRoadDaily({ days, onSite, plateOf, loading, error }: {
           emptyLabel="No finished orders with crew times in this period."
           getRowKey={(r) => r.key}
         />
-      </section>
+      </Panel>
     </div>
   );
 }

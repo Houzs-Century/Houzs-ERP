@@ -4,7 +4,7 @@ import { cn } from "../../lib/utils";
 import { useSmallViewport } from "../../hooks/useSmallViewport";
 
 export const Th = ({ children, left }: { children: ReactNode; left?: boolean }) => (
-  <th className={cn("whitespace-nowrap border-b border-border px-2.5 py-2 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted", left ? "text-left" : "text-right")}>{children}</th>
+  <th className={cn("border-b border-border px-2.5 py-2 align-bottom text-[10.5px] font-semibold uppercase leading-snug tracking-wider text-ink-muted", left ? "text-left" : "text-right")}>{children}</th>
 );
 /* Click a header to rank the rows by it, again to flip (owner 2026-10-23: "这些地方
    还是要可以 filter 和 sort 的" - which state has the highest rental rate). */
@@ -24,7 +24,7 @@ export function useTableSort<T>(rows: readonly T[], value: (row: T, key: string)
 }
 export const SortTh = ({ children, left, k, sort, onSort }: { children: ReactNode; left?: boolean; k: string; sort: SortState; onSort: (k: string) => void }) => (
   <th onClick={() => onSort(k)} aria-sort={sort?.key === k ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
-    className={cn("cursor-pointer select-none whitespace-nowrap border-b border-border px-2.5 py-2 text-[10.5px] font-semibold uppercase tracking-wider hover:text-primary", sort?.key === k ? "text-primary" : "text-ink-muted", left ? "text-left" : "text-right")}>
+    className={cn("cursor-pointer select-none border-b border-border px-2.5 py-2 align-bottom text-[10.5px] font-semibold uppercase leading-snug tracking-wider hover:text-primary", sort?.key === k ? "text-primary" : "text-ink-muted", left ? "text-left" : "text-right")}>
     {children}{sort?.key === k ? (sort.dir === "desc" ? " ▼" : " ▲") : ""}
   </th>
 );
