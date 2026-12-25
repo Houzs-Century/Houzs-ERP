@@ -882,8 +882,8 @@
     },
     {
       "check": "D2",
-      "key": "COLOURHEX,COLOURID,COLOURLABEL,FABRICCODE,FABRICID,FABRICLABEL ~ COLOURHEX,COLOURID,COLOURLABEL,FABRICCODE,FABRICID,FABRICLABEL,SOFALEGHEIGHT",
-      "why": "THE TBC BUILD KEYS VERSUS THE FABRIC SYNC KEYS, differing by SOFALEGHEIGHT. The server copies leg height when a TBC line is resolved; the form does not re-sync it. Two moments, not two rules."
+      "key": "COLOURHEX,COLOURID,COLOURLABEL,FABRICCODE,FABRICID,FABRICLABEL ~ COLOURHEX,COLOURID,COLOURLABEL,FABRICCODE,FABRICID,FABRICLABEL,LEGHEIGHT",
+      "why": "THE TBC BUILD KEYS VERSUS THE FABRIC SYNC KEYS, differing by LEGHEIGHT. The server copies leg height when a TBC line is resolved; the form does not re-sync it. Two moments, not two rules."
     },
     {
       "check": "D2",
