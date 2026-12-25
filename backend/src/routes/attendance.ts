@@ -23,6 +23,7 @@ import { hr_attendance, hr_employees, hr_leave_requests, hr_ot_claims, hr_punch_
 import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
+import { HR_REVIEW_PERMISSION, notifyHrRequestDecided, notifyHrRequestFiled } from "../services/hrRequestNotify";
 import { checkPunchLocation, instantOnWorkDate } from "../scm/shared/hr-attendance";
 import { employedOn } from "../scm/shared/hr-employee";
 import { attendanceView, tripCrewCutoff, isForgottenOpenPunch, asDate, punchGateRefusal, rowSegments, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
@@ -35,6 +36,7 @@ import {
   claimPayrollPeriod,
   isClaimKind,
   leaveFilesRefusal,
+  leaveOptionLabel,
   leaveOptionValue,
   normalizeLeaveAttachments,
   parseLeaveRequest,
@@ -108,6 +110,11 @@ async function openPunch(db: Db, companyId: number, employeeId: number, now: Dat
   if (!row?.clock_in_at) return undefined;
   return isForgottenOpenPunch(asDate(row.clock_in_at), now, onTrip(row.work_date, employeeId)) ? undefined : row;
 }
+
+const otTimes = (startMin: number, endMin: number) => {
+  const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  return `${hhmm(startMin)} to ${hhmm(endMin)}`;
+};
 
 const num = (v: unknown): number | null => {
   if (v == null || v === "") return null;
@@ -361,7 +368,7 @@ const otOut = (r: OtRow) => ({ id: r.id, workDate: r.work_date, startMin: r.star
 const canConfirmOt = (c: Ctx): boolean => {
   const u = c.get("user");
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- tests build AuthUser without permissions_set
-  return hasPermission(u.permissions_set ?? u.permissions, "hr.ot.confirm");
+  return hasPermission(u.permissions_set ?? u.permissions, HR_REVIEW_PERMISSION.ot);
 };
 const otScopeCond = (c: Ctx) => {
   const scope = scopedEmployeeIds(c.get("user").id);
@@ -451,6 +458,10 @@ attendance.post("/ot", async (c: Ctx) => {
   await db
     .delete(hr_ot_claims)
     .where(and(eq(hr_ot_claims.company_id, co.companyId), eq(hr_ot_claims.employee_id, emp.id), eq(hr_ot_claims.work_date, workDate), eq(hr_ot_claims.source, "AUTO"), eq(hr_ot_claims.status, "PENDING")));
+  await notifyHrRequestFiled(c.env, {
+    kind: "ot", companyId: co.companyId, employeeId: emp.id, requesterId: userId, employeeName: emp.name,
+    type: "overtime", dates: { from: workDate, to: workDate, times: otTimes(seg.startMin, seg.endMin), claim: false },
+  });
   return c.json({ id: row.id }, 201);
 });
 
@@ -495,8 +506,14 @@ attendance.post("/ot/:id/review", async (c: Ctx) => {
       updated_at: at,
     })
     .where(and(eq(hr_ot_claims.id, id), eq(hr_ot_claims.company_id, co.companyId), eq(hr_ot_claims.status, "PENDING"), otScopeCond(c)))
-    .returning({ id: hr_ot_claims.id });
-  if (!done.length) return c.json({ error: "not_found", message: "That overtime is gone or already reviewed." }, 404);
+    .returning();
+  const claim = done.at(0);
+  if (!claim) return c.json({ error: "not_found", message: "That overtime is gone or already reviewed." }, 404);
+  await notifyHrRequestDecided(c.env, {
+    kind: "ot", requesterId: claim.created_by, reviewerId: c.get("user").id, approved: decision === "confirm",
+    type: "overtime", dates: { from: claim.work_date, to: claim.work_date, times: otTimes(claim.start_min, claim.end_min), claim: false },
+    reason: claim.reject_reason,
+  });
   return c.json({ ok: true });
 });
 
@@ -510,7 +527,7 @@ attendance.post("/ot/:id/review", async (c: Ctx) => {
 const canApprovePunch = (c: Ctx): boolean => {
   const u = c.get("user");
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- tests build AuthUser without permissions_set
-  return hasPermission(u.permissions_set ?? u.permissions, "hr.punch.approve");
+  return hasPermission(u.permissions_set ?? u.permissions, HR_REVIEW_PERMISSION.punch);
 };
 
 type PcRow = { id: number; work_date: string; req_in_min: number | null; req_out_min: number | null; reason: string; status: string; reject_reason: string | null };
@@ -565,6 +582,10 @@ attendance.post("/punch-fix", async (c: Ctx) => {
     .insert(hr_punch_corrections)
     .values({ company_id: co.companyId, employee_id: emp.id, work_date: workDate, req_in_min: fix.inMin, req_out_min: fix.outMin, reason, status: "PENDING", created_by: userId })
     .returning({ id: hr_punch_corrections.id });
+  await notifyHrRequestFiled(c.env, {
+    kind: "punch", companyId: co.companyId, employeeId: emp.id, requesterId: userId, employeeName: emp.name,
+    type: "a make-up punch", dates: { from: workDate, to: workDate, times: null, claim: false },
+  });
   return c.json({ id: row.id }, 201);
 });
 
@@ -611,7 +632,7 @@ attendance.post("/punch-fix/:id/review", async (c: Ctx) => {
     })
     .where(and(eq(hr_punch_corrections.id, id), eq(hr_punch_corrections.company_id, co.companyId), eq(hr_punch_corrections.status, "PENDING")))
     .returning();
-  const pc = claimed.at(0) as PcRow & { employee_id: number } | undefined;
+  const pc = claimed.at(0) as PcRow & { employee_id: number; created_by: number | null } | undefined;
   if (!pc) return c.json({ error: "not_found", message: "That request is gone or already reviewed." }, 404);
   if (decision === "approve") {
     const inAt = pc.req_in_min != null ? instantOnWorkDate(pc.work_date, pc.req_in_min).toISOString() : null;
@@ -638,6 +659,10 @@ attendance.post("/punch-fix/:id/review", async (c: Ctx) => {
       : (await db.insert(hr_attendance).values({ ...values, company_id: co.companyId, employee_id: pc.employee_id, work_date: pc.work_date }).returning({ id: hr_attendance.id }))[0].id;
     if (inAt && outAt) await syncDayFromPunch(db, co.companyId, attendanceId, new Date());
   }
+  await notifyHrRequestDecided(c.env, {
+    kind: "punch", requesterId: pc.created_by, reviewerId: by, approved: decision === "approve",
+    type: "make-up punch", dates: { from: pc.work_date, to: pc.work_date, times: null, claim: false }, reason: pc.reject_reason,
+  });
   return c.json({ ok: true });
 });
 
@@ -651,7 +676,7 @@ attendance.post("/punch-fix/:id/review", async (c: Ctx) => {
 const canApproveLeave = (c: Ctx): boolean => {
   const u = c.get("user");
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- tests build AuthUser without permissions_set
-  return hasPermission(u.permissions_set ?? u.permissions, "hr.leave.approve");
+  return hasPermission(u.permissions_set ?? u.permissions, HR_REVIEW_PERMISSION.leave);
 };
 
 type LrRow = {
@@ -769,6 +794,11 @@ attendance.post("/leave", async (c: Ctx) => {
       created_by: userId,
     })
     .returning({ id: hr_leave_requests.id });
+  await notifyHrRequestFiled(c.env, {
+    kind: "leave", companyId: co.companyId, employeeId: emp.id, requesterId: userId, employeeName: emp.name,
+    type: parsed.option.label,
+    dates: { from: parsed.days[0], to: parsed.days[parsed.days.length - 1], times: null, claim: parsed.option.claim },
+  });
   return c.json({ id: row.id }, 201);
 });
 
@@ -852,8 +882,15 @@ attendance.post("/leave/:id/review", async (c: Ctx) => {
     .set({ status: decision === "approve" ? "APPROVED" : "REJECTED", reject_reason: decision === "reject" ? rejectReason || null : null, reviewed_by: by, reviewed_by_name: byName, reviewed_at: at, updated_at: at, payroll_period: payrollPeriod })
     .where(and(eq(hr_leave_requests.id, id), eq(hr_leave_requests.company_id, co.companyId), eq(hr_leave_requests.status, "PENDING")))
     .returning();
-  const lr = claimed.at(0) as LrRow | undefined;
+  const lr = claimed.at(0) as (LrRow & { created_by: number | null }) | undefined;
   if (!lr) return c.json({ error: "not_found", message: "That request is gone or already reviewed." }, 404);
+  // Told before the days are stamped, so a later failure cannot leave the filer unaware of a decision already saved.
+  await notifyHrRequestDecided(c.env, {
+    kind: "leave", requesterId: lr.created_by, reviewerId: by, approved: decision === "approve",
+    type: leaveOptionLabel(lr.leave_status, lr.half),
+    dates: { from: lr.start_date, to: lr.end_date, times: null, claim: isClaimKind(lr.leave_status) },
+    reason: lr.reject_reason,
+  });
   if (decision !== "approve" || isClaimKind(lr.leave_status)) return c.json({ ok: true, payrollPeriod });
   const dayRow = async (d: string) =>
     (
