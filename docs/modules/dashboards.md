@@ -181,3 +181,13 @@
 
 代码：`backend/src/routes/projectOverview.ts`、`frontend/src/pages/projects/projectOverviewModel.ts`、`frontend/src/pages/projects/ProjectOverviewPage.tsx`
 - Home watchlist flags CONFIRMED orders with no Processing Date older than 30 days (`soNoProcessing`, `scm/lib/so-unreleased.ts`, HC-0159); a missing date is allowed, this only makes it visible.
+
+## 5. 首页 Overview（`/`，另有自己的网址 `/overview`；手机打开 `/` 是销售单）
+
+- 上面六个数字各来自自己的 Overview 页，跟着期间筛选变；Ordered not received、Lorry trips today、Open service cases、Live events 是今天的快照。没有权限的不显示。
+- **Needs you**（`GET /api/inbox`，每人自己的）：自己负责的案件（两个负责人都算）、自己要审核的任务、自己参与的活动的瑕疵和 30 天内开始的活动。没人负责的案件只给有 `service_cases.manage` 的人，写着 "nobody has it yet"。同一件事只出现一次，用最急的理由，次序是 Late、Approve、Fix、Standing、To do、Soon。点一行直接打开那张案件或那个活动。
+- 有一部分读不到时，回传 `incomplete`，画面写明还有东西没载入，不会写成没事要做。
+- **Where the business needs attention**（只给看得到各 Overview 的人）：从同样的数字挑出不对的，红色排前面。每一条写数量、金额，电脑上再写为什么要紧。
+- 案件有两个时间，用两种说法：过了答应客户的日期 = "N days past the due date"；在一个阶段停太久 = "too long at one stage"。
+
+代码：`backend/src/routes/inbox.ts`、`frontend/src/pages/overview/needsYou.ts`、`frontend/src/pages/overview/ManagementWatch.tsx`、`frontend/src/pages/Overview.tsx`
