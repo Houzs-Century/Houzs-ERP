@@ -1,14 +1,14 @@
 import { lazy, useEffect, useState, type ReactNode } from "react";
 import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { canOperateDeliveryOrders, canDriverCompleteDelivery, canOperateSalesInvoices, canOperateGoodsReceipts, canOperatePurchaseOrders, canViewFairReport, isSalesDirectorUser, canChangeProjectCreators } from "../auth/salesAccess";
 import { mayManageMembers, memberEditFormFor, memberInviteFormFor } from "./member-invite-form";
 import { supplierFormFor } from "./supplier-form";
 import { capability, type CapabilityKey } from "../auth/capabilities";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
-import { makeNavVisible } from "../components/navFilter";
+import { makeNavFilter, makeNavVisible } from "../components/navFilter";
 import { NotifyProvider, useNotify } from "../vendor/scm/components/NotifyDialog";
 import { ConfirmProvider, useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { PromptProvider } from "../vendor/scm/components/PromptDialog";
@@ -23,7 +23,10 @@ import { IosInstallGuide } from "../components/IosInstallGuide";
 import { AndroidInstallGuide } from "../components/AndroidInstallGuide";
 import { MobileModuleList, MODULE_CONFIGS, FORM_MEMBERS_EDIT } from "./MobileModuleList";
 import { MobileInvitations } from "./MobileInvitations";
-import { mobileDestinationMatches, resolveMobileRoute, type MobileRoute } from "./mobileRoute";
+import { mobileDestinationMatches, resolveMobileRoute, type MobileDestination, type MobileRoute } from "./mobileRoute";
+import { staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
+import { useAddressScreens } from "./useAddressScreens";
+import { MobileMenuSheet } from "./MobileMenuSheet";
 import { useItSupportConnected, withoutUnconnectedItSupport } from "../hooks/useItSupportConnected";
 import { useItSupportUnread } from "../hooks/useAmendmentApprovals";
 import { useNotifications } from "../hooks/useNotifications";
@@ -86,6 +89,7 @@ const MobileMeetings = lazy(() => import("./MobileMeetings").then((m) => ({ defa
 const MobileAiApprovals = lazy(() => import("./MobileAiApprovals").then((m) => ({ default: m.MobileAiApprovals })));
 const ScmSalesOrderMaintenance = lazy(() => import("../pages/scm-v2/SalesOrderMaintenance").then((m) => ({ default: m.SalesOrderMaintenance })));
 const Scm2990Shell = lazy(() => import("../pages/scm-v2/Scm2990Shell"));
+const MobileStaffPage = lazy(() => import("./MobileStaffPage").then((m) => ({ default: m.MobileStaffPage })));
 import "./mobile.css";
 import { LazySlot } from "../components/LazySlot";
 
@@ -149,7 +153,7 @@ type Screen =
   | { t: "meetings" }
   | { t: "ai-approvals" }
   | { t: "locked"; label: string }
-  | { t: "desktop-only"; path: string }
+  | { t: "staff-page" }
   | { t: "not-found"; path: string }
   | { t: "stub"; title: string };
 
@@ -199,11 +203,11 @@ export function destinationScreen(to: string, label: string): DestinationTarget 
           ? "departments"
           : null;
     if (teamKey && MODULE_CONFIGS[teamKey]) return { t: "module", key: teamKey, title: label };
-    return { t: "stub", title: label };
+    return { t: "staff-page" };
   }
   const key = ROUTE_TO_CONFIG[path];
   if (key && MODULE_CONFIGS[key]) return { t: "module", key, title: label };
-  return { t: "stub", title: label };
+  return { t: "staff-page" };
 }
 
 function initialScreenFor(route: MobileRoute): Screen {
@@ -217,8 +221,10 @@ function initialScreenFor(route: MobileRoute): Screen {
       return { t: "ds-detail", dsNo: route.dsNo };
     case "locked":
       return { t: "locked", label: route.label };
-    case "desktop-only":
-      return { t: "desktop-only", path: route.path };
+    case "document":
+      return { t: "module-detail", key: ROUTE_TO_CONFIG[route.listTo], row: { id: route.id }, title: route.label };
+    case "staff-page":
+      return { t: "staff-page" };
     case "not-found":
       return { t: "not-found", path: route.path };
     case "menu": {
@@ -237,7 +243,6 @@ const ROUTE_TO_CONFIG: Record<string, string> = {
   "/scm/sales-invoices": "sales-invoices",
   "/scm/delivery-orders": "delivery-orders-mfg",
   "/scm/delivery-returns": "delivery-returns",
-  "/scm/mrp": "mrp",
   "/scm/purchase-orders": "mfg-purchase-orders",
   "/scm/grns": "grns",
   "/scm/purchase-invoices": "purchase-invoices",
@@ -524,20 +529,25 @@ function MobileAppInner() {
 
   const visibleDestinations = [...menuGroups.flatMap((g) => g.items), ...profileOrgItems];
   const allKnownDestinations = [...MOBILE_MENU_GROUPS.flatMap((g) => g.items), ...PROFILE_ORG_ITEMS];
+  const computerMenu = NAV_TABS.map(makeNavFilter({ user, can, pageAccess })).filter((t): t is NavTab => t !== null);
+  const fullMenu = withStaffPages<MobileDestination>(menuGroups, staffPageGroups(computerMenu, allKnownDestinations));
 
-  const initialRoute = resolveMobileRoute(
-    typeof window === "undefined"
-      ? "/"
-      : `${window.location.pathname}${window.location.search}${window.location.hash}`,
-    visibleDestinations,
-    allKnownDestinations,
-  );
+  const address = useLocation();
+  const here = `${address.pathname}${address.search}${address.hash}`;
+  const routeHere = resolveMobileRoute(here, visibleDestinations, allKnownDestinations);
 
-  const [tab, setTab] = useState<Tab>(initialRoute.t === "tab" ? initialRoute.tab : firstTab);
+  const [tab, setTab] = useState<Tab>(routeHere.t === "tab" ? routeHere.tab : firstTab);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [screen, setScreen] = useState<Screen>(() => initialScreenFor(initialRoute));
+  const { screen, setScreen, leave, leaveStaffPage, openFullPage } = useAddressScreens<Screen>({
+    screenHere: () => initialScreenFor(routeHere),
+    home: { t: "tab" },
+    onArrive: () => {
+      if (routeHere.t === "tab") setTab(routeHere.tab);
+      else if (routeHere.t === "menu" && routeHere.to === "/scm/sales-orders") setTab("orders");
+    },
+  });
   const screenKey = JSON.stringify(screen);
-  const back = () => setScreen({ t: "tab" });
+  const back = () => leave({ t: "tab" });
   const leaveUrlDeadEnd = () => {
     navigate("/", { replace: true });
     setScreen({ t: "tab" });
@@ -626,6 +636,7 @@ function MobileAppInner() {
     setMenuOpen(false);
     const target = destinationScreen(to, label);
     if (target.t === "orders-tab") { setTab("orders"); setScreen({ t: "tab" }); return; }
+    if (target.t === "staff-page") { navigate(to); return; }
     setScreen(target);
   };
 
@@ -785,7 +796,7 @@ function MobileAppInner() {
       !!doNo &&
       (canOperateDeliveryOrders(user, can, pageAccess) || canDriverCompleteDelivery(user));
     overlay = <MobileModuleDetail moduleKey={screen.key} row={screen.row} title={screen.title}
-      onBack={() => setScreen({ t: "module", key: screen.key, title: screen.title })}
+      onBack={() => leave({ t: "module", key: screen.key, title: screen.title })}
       onEdit={screen.key === "members" && !mayManageMembers(user, can)
         ? undefined
         : screen.key !== "delivery-orders-mfg"
@@ -874,7 +885,7 @@ function MobileAppInner() {
   else if (screen.t === "ai-approvals") overlay = <MobileAiApprovals onBack={back} />;
   else if (screen.t === "inbox") overlay = <MobileInbox onBack={back} onOpen={(n) => setScreen({ t: "pms", projectId: n.project_id })} />;
   else if (screen.t === "locked") overlay = <UrlLocked label={screen.label} onHome={leaveUrlDeadEnd} />;
-  else if (screen.t === "desktop-only") overlay = <DesktopOnly path={screen.path} onHome={leaveUrlDeadEnd} />;
+  else if (screen.t === "staff-page") overlay = <MobileStaffPage title={staffPageTitle(NAV_TABS, here)} onBack={leaveStaffPage} />;
   else if (screen.t === "not-found") overlay = <MobileNotFound path={screen.path} onHome={leaveUrlDeadEnd} />;
   else if (screen.t === "stub") overlay = <Stub title={screen.title} onBack={back} />;
   if (overlay !== null) return (
@@ -952,37 +963,7 @@ function MobileAppInner() {
         </nav>
       </div>
 
-      {menuOpen && (
-        <div className="sheet-bd" onClick={(e) => { if (e.target === e.currentTarget) setMenuOpen(false); }}>
-          <div className="sheet">
-            <div className="grab" />
-            <div className="sheet-head">
-              <div>
-                <div className="ey" style={{ color: "var(--hz-c-accent)" }}>Menu</div>
-                <div style={{ fontSize: 16, fontWeight: 800, color: "var(--hz-c-ink)", marginTop: 2 }}>Where to next?</div>
-              </div>
-              <button className="sheet-x" onClick={() => setMenuOpen(false)}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
-              </button>
-            </div>
-            <div className="sheet-scroll">
-              {menuGroups.map(({ group, items }) => (
-                <div className="mgroup" key={group}>
-                  <div className="mgh"><span className="gl">{group}</span></div>
-                  <div className="mgrid">
-                    {items.map((it) => (
-                      <button className="mcard" key={it.to} onClick={() => openRoute(it.to, it.label)}>
-                        <span className="ml">{it.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              {menuGroups.length === 0 && <div style={{ textAlign: "center", color: "var(--hz-c-ink-soft)", fontSize: 12, padding: "24px 0" }}>No modules available for your position.</div>}
-            </div>
-          </div>
-        </div>
-      )}
+      {menuOpen && <MobileMenuSheet groups={fullMenu} onOpen={openRoute} onClose={() => setMenuOpen(false)} />}
 
       {annPopup}
       <LazySlot resetKey="pending-reminder" fallback={null}><PendingTasksReminder /></LazySlot>
@@ -1032,16 +1013,6 @@ function UrlLocked({ label, onHome }: { label: string; onHome: () => void }) {
     <UrlDeadEnd
       title={label}
       body="Your position doesn't have access to this section."
-      onHome={onHome}
-    />
-  );
-}
-
-function DesktopOnly({ path, onHome }: { path: string; onHome: () => void }) {
-  return (
-    <UrlDeadEnd
-      title="Not available on mobile"
-      body={`${path} hasn't been built for phones yet. Open it on a computer to use this page.`}
       onHome={onHome}
     />
   );

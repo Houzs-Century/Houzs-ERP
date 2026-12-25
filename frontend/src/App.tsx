@@ -459,14 +459,20 @@ export default function App() {
       {isIosInstallable() && <LazySlot resetKey="ios-install-guide" fallback={null}><IosInstallGuide /></LazySlot>}
       {isAndroidInstallable() && <LazySlot resetKey="android-install-guide" fallback={null}><AndroidInstallGuide /></LazySlot>}
       <Layout>
-        <RouteCrashBoundary>
-        <Suspense fallback={<PageSkeleton />}>
-        <Routes>{APP_ROUTES}</Routes>
-        </Suspense>
-        </RouteCrashBoundary>
+        <StaffRoutes />
       </Layout>
       </BreadcrumbsProvider>
     </GlobalSearchProvider>
+  );
+}
+
+export function StaffRoutes() {
+  return (
+    <RouteCrashBoundary>
+      <Suspense fallback={<PageSkeleton />}>
+        <Routes>{APP_ROUTES}</Routes>
+      </Suspense>
+    </RouteCrashBoundary>
   );
 }
 
