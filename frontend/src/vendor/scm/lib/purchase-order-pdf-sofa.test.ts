@@ -188,6 +188,17 @@ describe('purchase-order-pdf sofa layout (reinstated 2026-07-27)', () => {
     const raw = pdfRawText(Buffer.from(b64, 'base64'));
     expect(raw).not.toContain('Sofa layout');
   });
+
+  it('draws no layout for 2990 bases sold by length, which have no backrest (8212, owner 2026-12-25)', async () => {
+    const base = (moduleId: string, x: number, rot: 0 | 90, cellIndex: number) => ({
+      ...sofaLine(moduleId),
+      item_code: `8212-${moduleId}`,
+      material_name: `SOFA 8212 ${moduleId}`,
+      variants: { x, y: 0, rot, cellIndex, depth: 'DEFAULT', summary: '7FT + 6FT' },
+    });
+    const b64 = await purchaseOrderPdfBase64(header, asItems([base('7FT', 0, 0, 0), base('6FT', 213, 90, 1)]));
+    expect(pdfRawText(Buffer.from(b64, 'base64'))).not.toContain('Sofa layout');
+  });
 });
 
 describe('seat size above the sofa layout and in a table beside it (owner 2026-12-17)', () => {

@@ -1997,6 +1997,7 @@ function DataTableInner<T, L>({
           }}
           onRemove={(k) => setUserGroups((prev) => prev.filter((x) => x !== k))}
           allCollapsed={allGroupsCollapsed}
+          foldable={topGroupPaths.length > 0}
           onCollapseAll={collapseAllGroups}
           onExpandAll={expandAllGroups}
         />
@@ -2327,6 +2328,7 @@ function DataTableInner<T, L>({
                             <span className="font-mono text-[10px] font-normal text-ink-muted">
                               ({item.count})
                             </span>
+                            {groupLevels.length === 1 && groupLevels[0].col.key === groupBy?.key && groupBy.action?.(item.path)}
                           </span>
                         </td>
                       </tr>

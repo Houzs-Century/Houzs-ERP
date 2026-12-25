@@ -72,7 +72,8 @@ export async function renderPayslipInto(doc: JsPdf, autoTable: AutoTable, s: Pay
   const trip = s.detail.trip;
   const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
   if (trip) {
-    for (const l of trip.commission.lines) earnings.push([`Commission: ${fmtRm(l.baseSen)} x ${pct(l.rateBps)}`, fmtRm(l.amountSen)]);
+    if (trip.commission.setByHr) earnings.push(["Commission (set by HR)", fmtRm(trip.commission.amountSen)]);
+    else for (const l of trip.commission.lines) earnings.push([`Commission: ${fmtRm(l.baseSen)} x ${pct(l.rateBps)}`, fmtRm(l.amountSen)]);
     for (const l of trip.lines) earnings.push([`${l.label} x ${l.count}`, fmtRm(l.amountSen)]);
   } else {
     if (s.commissionSen > 0) earnings.push(["Commission", fmtRm(s.commissionSen)]);
@@ -136,7 +137,7 @@ export async function renderPayslipInto(doc: JsPdf, autoTable: AutoTable, s: Pay
   if (s.detail.paidLeaveDates?.length) notes.push(`Paid leave: ${s.detail.paidLeaveDates.map(fmtDocDate).join(", ")}.`);
   if (trip) {
     const { first, last } = tripMonthBounds(s.period);
-    const cut = trip.commission.cutBps > 0 ? ` Commission rate cut ${pct(trip.commission.cutBps)} for ${trip.commission.missedDays} day(s) with no punch and no leave.` : "";
+    const cut = trip.commission.cutBps > 0 && !trip.commission.setByHr ? ` Commission rate cut ${pct(trip.commission.cutBps)} for ${trip.commission.missedDays} day(s) with no punch and no leave.` : "";
     notes.push(`Trip pay counts the jobs from ${fmtDocDate(first)} to ${fmtDocDate(last)}.${cut}`);
   }
   if (s.detail.otDays.length) notes.push(`Overtime days: ${s.detail.otDays.map((d) => `${fmtDocDate(d.date)} ${d.hours} h${d.kind === "WEEKDAY" ? "" : d.kind === "SUNDAY" ? " (Sun)" : " (PH)"}`).join(", ")}.`);

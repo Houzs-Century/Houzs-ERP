@@ -1,19 +1,22 @@
 import { useMemo, useState } from "react";
-import { ClipboardPaste, Pencil, Plus, RefreshCw, Settings2, Trash2 } from "lucide-react";
+import { Check, ClipboardPaste, Pencil, Plus, RefreshCw, Settings2, Trash2 } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { DataTable, type Column } from "../../components/DataTable";
+import { FilterPills } from "../../components/FilterPills";
 import { ResizableDrawer } from "../../components/ResizableDrawer";
+import { TabStrip } from "../../components/TabStrip";
 import { useDialog } from "../../hooks/useDialog";
 import { useToast } from "../../hooks/useToast";
-import { formatDate } from "../../lib/utils";
+import { formatDate, formatDateTime } from "../../lib/utils";
 import { senToRm } from "../../lib/money";
 import { fmtSen, todayMY } from "../../../../shared/src/vendor/shared/format";
 import { DateField } from "../../vendor/scm/components/DateField";
-import { TRIP_EVENT_LABEL, TRIP_EVENT_TYPES, TRIP_JOB_LABEL, TRIP_JOB_TYPES, isFairJob, tripMonthOf, type TripEventType, type TripJobType } from "../../vendor/shared/hr-trip-pay";
+import { TRIP_EVENT_LABEL, TRIP_EVENT_TYPES, TRIP_JOB_LABEL, TRIP_JOB_TYPES, isFairJob, tripMonthOf, type TripAmounts, type TripEventType, type TripJobType } from "../../vendor/shared/hr-trip-pay";
 import { Field, Pill, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
 import { HrPageHeader } from "./HrPageHeader";
 import { HR, rmFromSen, senFromRm, useTripPay, type TripPersonPay, type TripRowOut } from "./hrApi";
+import { CheckCell, PlanningCell, PlanningSection, TRIP_FILTERS, planningText, type TripFilter } from "./tripPlanning";
 import { TripRatesDrawer } from "./TripRatesDrawer";
 
 const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
@@ -51,6 +54,9 @@ function NameCell({ p, matched }: { p: { name: string }; matched: number | null 
   return <span>{p.name}</span>;
 }
 
+const handSetCell = (p: TripPersonPay, k: keyof TripAmounts, text: string | null) =>
+  p.handSet?.set[k] != null ? <span title={`Set by HR. Worked out: ${fmtSen(p.handSet.computed[k])}`}>{text ?? fmtSen(0)} (HR)</span> : text;
+
 /** Columns for the two Trip Pay tables, lifted to module scope so the Excel
  *  export can be unit-tested: money columns must write ringgit, not sen. */
 export const peopleCols: Column<TripPersonPay>[] = [
@@ -78,21 +84,66 @@ export const peopleCols: Column<TripPersonPay>[] = [
           </span>
         ) : null,
     },
-    { key: "commission", label: "Commission", align: "right", getValue: (p) => p.commission.amountSen, exportValue: (p) => (p.drove ? moneyRm(p.commission.amountSen) : null), exportFormat: "money", render: (p) => (p.drove ? fmtSen(p.commission.amountSen) : null), total: (r) => fmtSen(r.reduce((s, p) => s + p.commission.amountSen, 0)) },
-    { key: "allowance", label: "Job Allowances", align: "right", getValue: (p) => p.jobAllowanceSen, exportValue: (p) => moneyRm(p.jobAllowanceSen), exportFormat: "money", render: (p) => money(p.jobAllowanceSen), total: (r) => fmtSen(r.reduce((s, p) => s + p.jobAllowanceSen, 0)) },
-    { key: "outstation", label: "Outstation", align: "right", getValue: (p) => p.outstationSen, exportValue: (p) => moneyRm(p.outstationSen), exportFormat: "money", render: (p) => money(p.outstationSen), total: (r) => fmtSen(r.reduce((s, p) => s + p.outstationSen, 0)) },
-    { key: "overnight", label: "Overnight", align: "right", getValue: (p) => p.overnightSen, exportValue: (p) => moneyRm(p.overnightSen), exportFormat: "money", render: (p) => money(p.overnightSen), total: (r) => fmtSen(r.reduce((s, p) => s + p.overnightSen, 0)) },
+    { key: "commission", label: "Commission", align: "right", getValue: (p) => p.commission.amountSen, exportValue: (p) => (p.drove || p.commission.setByHr ? moneyRm(p.commission.amountSen) : null), exportFormat: "money", render: (p) => handSetCell(p, "commissionSen", p.drove ? fmtSen(p.commission.amountSen) : p.commission.setByHr ? money(p.commission.amountSen) : null), total: (r) => fmtSen(r.reduce((s, p) => s + p.commission.amountSen, 0)) },
+    { key: "allowance", label: "Job Allowances", align: "right", getValue: (p) => p.jobAllowanceSen, exportValue: (p) => moneyRm(p.jobAllowanceSen), exportFormat: "money", render: (p) => handSetCell(p, "jobAllowanceSen", money(p.jobAllowanceSen)), total: (r) => fmtSen(r.reduce((s, p) => s + p.jobAllowanceSen, 0)) },
+    { key: "outstation", label: "Outstation", align: "right", getValue: (p) => p.outstationSen, exportValue: (p) => moneyRm(p.outstationSen), exportFormat: "money", render: (p) => handSetCell(p, "outstationSen", money(p.outstationSen)), total: (r) => fmtSen(r.reduce((s, p) => s + p.outstationSen, 0)) },
+    { key: "overnight", label: "Overnight", align: "right", getValue: (p) => p.overnightSen, exportValue: (p) => moneyRm(p.overnightSen), exportFormat: "money", render: (p) => handSetCell(p, "overnightSen", money(p.overnightSen)), total: (r) => fmtSen(r.reduce((s, p) => s + p.overnightSen, 0)) },
     { key: "total", label: "Total", align: "right", getValue: (p) => p.totalSen, exportValue: (p) => moneyRm(p.totalSen), exportFormat: "money", render: (p) => <span className="font-semibold">{fmtSen(p.totalSen)}</span>, total: (r) => fmtSen(r.reduce((s, p) => s + p.totalSen, 0)) },
 ];
 
-export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove }: {
+export function buildPeopleCols({ canEdit, edit }: { canEdit: boolean; edit: (p: TripPersonPay) => void }): Column<TripPersonPay>[] {
+  if (!canEdit) return peopleCols;
+  return [
+    ...peopleCols,
+    {
+      key: "actions",
+      label: "",
+      disableSort: true,
+      getValue: () => "",
+      render: (p) => (
+        <button
+          type="button"
+          className="text-ink-muted hover:text-accent"
+          aria-label={`Edit ${p.name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            edit(p);
+          }}
+        >
+          <Pencil size={12} />
+        </button>
+      ),
+    },
+  ];
+}
+
+const runKey = (r: TripRowOut) => `${r.tripDate}|${r.lorryPlate.replace(/\s+/g, "").toUpperCase()}`;
+
+/** The heading of each lorry-day: date, lorry, crew, Local Total, and what is left to check. */
+export function runLabels(rows: readonly TripRowOut[]): Map<string, string> {
+  const runs = new Map<string, TripRowOut[]>();
+  for (const r of rows) runs.set(runKey(r), [...(runs.get(runKey(r)) ?? []), r]);
+  return new Map(
+    [...runs].map(([key, list]) => {
+      const crew = [...new Set(list.flatMap((r) => [r.driver1.name, r.driver2.name, r.helper1.name, r.helper2.name]).filter(Boolean))];
+      const total = list.reduce((s, r) => s + (r.jobType === "TRANSFER" ? 0 : r.localTotalSen), 0);
+      const left = list.filter((r) => r.checkedAt == null).length;
+      return [key, [formatDate(list[0].tripDate), list[0].lorryPlate || "No lorry", crew.join(", "), money(total), left ? `${left} to check` : "Checked"].filter(Boolean).join(" · ")];
+    }),
+  );
+}
+
+export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove, check, choose }: {
   canEdit: boolean;
   busy: boolean;
   setJobType: (r: TripRowOut, jobType: TripJobType) => void;
   setEditing: (r: TripRowOut) => void;
   remove: (r: TripRowOut) => void;
+  check: (rows: TripRowOut[], checked: boolean) => void;
+  choose: (r: TripRowOut, use: "planning" | "mine") => void;
 }): Column<TripRowOut>[] {
   return [
+    { key: "checked", label: "Checked", getValue: (r) => (r.checkedAt ? "Checked" : "Not checked"), render: (r) => <CheckCell r={r} canEdit={canEdit} busy={busy} check={check} /> },
     { key: "date", label: "Date", getValue: (r) => r.tripDate, render: (r) => <span className="font-mono">{formatDate(r.tripDate)}</span> },
     {
       key: "docNo",
@@ -101,11 +152,11 @@ export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove }: 
       render: (r) => (
         <span className="inline-flex items-center gap-1">
           {r.docNo}
-          {r.sourceMissing && <Pill tone="bad">Gone from Planning</Pill>}
           {r.hrEdited && <Pill tone="muted">Edited</Pill>}
         </span>
       ),
     },
+    { key: "planning", label: "Delivery Planning", getValue: planningText, render: (r) => <PlanningCell r={r} canEdit={canEdit} busy={busy} choose={choose} open={setEditing} /> },
     { key: "transferTo", label: "Transfer To", defaultHidden: true, getValue: (r) => r.transferTo, render: (r) => r.transferTo },
     { key: "refNo", label: "Ref No.", defaultHidden: true, getValue: (r) => r.refNo, render: (r) => r.refNo },
     {
@@ -155,6 +206,7 @@ export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove }: 
     { key: "allowance", label: "Allowance", align: "right", getValue: (r) => r.pay.allowanceSen, exportValue: (r) => moneyRm(r.pay.allowanceSen), exportFormat: "money", render: (r) => money(r.pay.allowanceSen), total: (rows) => fmtSen(rows.reduce((s, r) => s + r.pay.allowanceSen, 0)) },
     { key: "outstation", label: "Outstation", align: "right", getValue: (r) => r.pay.outstationSen, exportValue: (r) => moneyRm(r.pay.outstationSen), exportFormat: "money", render: (r) => money(r.pay.outstationSen), total: (rows) => fmtSen(rows.reduce((s, r) => s + r.pay.outstationSen, 0)) },
     { key: "overnight", label: "Overnight", align: "right", getValue: (r) => r.pay.overnightSen, exportValue: (r) => moneyRm(r.pay.overnightSen), exportFormat: "money", render: (r) => money(r.pay.overnightSen), total: (rows) => fmtSen(rows.reduce((s, r) => s + r.pay.overnightSen, 0)) },
+    { key: "run", label: "Date and Lorry", defaultHidden: true, getValue: runKey, exportValue: (r) => `${formatDate(r.tripDate)} ${r.lorryPlate}`.trim(), render: (r) => `${formatDate(r.tripDate)} ${r.lorryPlate}` },
     { key: "source", label: "Source", defaultHidden: true, getValue: (r) => SOURCE[r.source], render: (r) => SOURCE[r.source] },
     {
       key: "actions",
@@ -182,15 +234,18 @@ export function TripPayTab() {
   const [params, setParams] = useSearchParams();
   const today = todayMY();
   const month = /^\d{4}-\d{2}$/.test(params.get("month") ?? "") ? (params.get("month") as string) : tripMonthOf(today);
-  const setMonth = (m: string) =>
+  const setParam = (set: Record<string, string | null>) =>
     setParams(
       (x) => {
         const n = new URLSearchParams(x);
-        n.set("month", m);
+        for (const [k, v] of Object.entries(set)) if (v == null) n.delete(k);
+        else n.set(k, v);
         return n;
       },
       { replace: true },
     );
+  const view = params.get("view") === "trips" ? "trips" : "summary";
+  const active = TRIP_FILTERS.find((x) => x.value === params.get("filter"));
   const q = useTripPay(month);
   const d = q.data;
   const [busy, setBusy] = useState(false);
@@ -256,16 +311,50 @@ export function TripPayTab() {
     await run(() => api.del(`${HR}/trip-pay/rows/${r.id}`), "Row removed");
   };
 
-  const rowCols = buildRowCols({ canEdit, busy, setJobType, setEditing, remove });
+  const check = async (rows: TripRowOut[], checked: boolean) => {
+    setBusy(true);
+    try {
+      const res = await api.post<{ done: number; skipped: number }>(`${HR}/trip-pay/rows/check`, { month, checked, rows: rows.map((r) => ({ id: r.id, rev: r.rev })) });
+      if (res.skipped) toast.error(`${res.skipped} row(s) not ticked: they differ from Planning or changed since the page was loaded. Look at them again.`);
+      else toast.success(checked ? `${res.done} row(s) checked` : `${res.done} row(s) no longer checked`);
+    } catch (e) {
+      toast.error(errText(e, "Could not save the check."));
+    } finally {
+      q.reload();
+      setBusy(false);
+    }
+  };
+  const choose = async (r: TripRowOut, use: "planning" | "mine") => {
+    const ok = await run(() => api.post(`${HR}/trip-pay/rows/${r.id}/planning`, { use, rev: r.rev }), use === "planning" ? "Row now follows Planning" : "Your version is kept");
+    if (ok) setEditing(null);
+    else q.reload();
+  };
 
+  const rowCols = buildRowCols({ canEdit, busy, setJobType, setEditing, remove, check: (rows, on) => void check(rows, on), choose: (r, use) => void choose(r, use) });
+
+  const personCols = buildPeopleCols({ canEdit, edit: setPerson });
   const people = useMemo(() => d?.people ?? [], [d]);
+  const allRows = useMemo(() => d?.rows ?? [], [d]);
+  const rows = useMemo(() => (active ? allRows.filter(active.test) : allRows), [allRows, active]);
+  const labels = useMemo(() => runLabels(allRows), [allRows]);
+  const counts = useMemo(() => TRIP_FILTERS.map((x) => ({ value: x.value as TripFilter, label: x.label, count: allRows.filter(x.test).length })), [allRows]);
+  const pills = counts.filter((x) => x.count > 0 || x.value === active?.value);
+  const checkRun = (run: string) => {
+    const left = canEdit ? allRows.filter((r) => runKey(r) === run && r.checkedAt == null && r.planning.status !== "DIFFERS") : [];
+    if (!left.length) return null;
+    return (
+      <button type="button" className={`${ghostBtn} ml-2 normal-case tracking-normal`} disabled={busy} onClick={(e) => { e.stopPropagation(); void check(left, true); }}>
+        <Check size={11} /> Check all {left.length}
+      </button>
+    );
+  };
   return (
     <>
       <HrPageHeader title="Trip Pay" subtitle="Driver commission and crew allowances for the trip month (23rd to 22nd)" />
       <div className="thin-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-6 py-4">
       <div className="flex flex-wrap items-end gap-2">
         <Field label="Trip month" className="w-40">
-          <input type="month" className={inputCls} value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
+          <input type="month" className={inputCls} value={month} onChange={(e) => e.target.value && setParam({ month: e.target.value })} />
         </Field>
         {d && (
           <span className="pb-2 text-[11px] text-ink-secondary">
@@ -310,23 +399,7 @@ export function TripPayTab() {
         </div>
       )}
 
-      {d && d.unmatched.length > 0 && (
-        <div className="rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-[11.5px] text-amber-900 dark:text-amber-300">
-          Names nobody in Employee Master goes by, so they earn nothing yet:{" "}
-          <span className="font-semibold">{d.unmatched.map((u) => `${u.name} (${u.rows})`).join(", ")}</span>. Type each under Trip sheet names on the person in Employee Master.
-        </div>
-      )}
-      {d && d.rows.some((r) => r.sourceMissing) && (
-        <div className="rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-[11.5px] text-amber-900 dark:text-amber-300">
-          {d.rows.filter((r) => r.sourceMissing).length} row(s) are no longer in Delivery Planning (the stop was cancelled or removed). They still count: remove each one that did not happen.
-        </div>
-      )}
-      {d && d.rows.some((r) => !r.state.trim() && r.jobType !== "NONE") && (
-        <div className="rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-[11.5px] text-amber-900 dark:text-amber-300">
-          {d.rows.filter((r) => !r.state.trim() && r.jobType !== "NONE").length} row(s) have no state, so no outstation or transport allowance is worked out for them. An order scheduled before its DO was issued has no state: edit the row and fill it in.
-        </div>
-      )}
-      {people.some((p) => p.missed?.noAttendance && p.missed.override == null) && (
+      {view === "summary" && people.some((p) => p.missed?.noAttendance && p.missed.override == null) && (
         <div className="rounded-md border border-border bg-surface px-3 py-2 text-[11.5px] text-ink-secondary">
           Some drivers have no punches this trip month, so their missed days read 0. Open the driver to enter the days missed without leave.
         </div>
@@ -346,35 +419,67 @@ export function TripPayTab() {
         </div>
       )}
 
-      <DataTable<TripPersonPay>
-        tableId="hr-trip-pay-people"
-        columns={peopleCols}
-        rows={d ? people : null}
-        loading={q.loading}
-        error={q.error}
-        emptyLabel="No trip rows for this month yet. Paste the Trip Report or read Delivery Planning."
-        getRowKey={(p) => p.employeeId}
-        onRowClick={(p) => setPerson(p)}
-        exportName={`trip-pay-${month}`}
-        exportXlsx
-        exportSheet={() => ({ name: "Trip Pay" })}
+      <TabStrip
+        className="mb-0"
+        value={view}
+        onChange={(v) => setParam(v === "trips" ? { view: v } : { view: null, filter: null })}
+        options={[
+          { value: "summary", label: "Summary" },
+          { value: "trips", label: "Trips", count: d?.rows.length },
+        ]}
       />
-      {d && d.rows.length > 0 && (
-        <DataTable<TripRowOut>
-          tableId="hr-trip-rows"
-          columns={rowCols}
-          rows={d.rows}
-          loading={q.loading}
-          error={q.error}
-          emptyLabel="No trip rows."
-          getRowKey={(r) => r.id}
-          exportName={`trip-rows-${month}`}
-          exportXlsx
-          exportSheet={() => ({ name: "Trip rows" })}
-        />
+      {pills.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <FilterPills<TripFilter>
+            options={[{ value: "all", label: "All trips" }, ...pills]}
+            value={view === "trips" ? (active?.value ?? "all") : ("" as TripFilter)}
+            onChange={(v) => setParam({ view: "trips", filter: v === "all" ? null : v })}
+          />
+          {d?.planningReadAt && <span className="text-[11px] text-ink-muted">Delivery Planning is read every night; last {formatDateTime(d.planningReadAt)}</span>}
+        </div>
       )}
 
-      {editing && d && <RowDrawer row={editing === "new" ? null : editing} month={month} first={d.first} last={d.last} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); q.reload(); }} />}
+      {view === "summary" && (
+        <DataTable<TripPersonPay>
+          tableId="hr-trip-pay-people"
+          columns={personCols}
+          rows={d ? people : null}
+          loading={q.loading}
+          error={q.error}
+          emptyLabel="No trip rows for this month yet. Paste the Trip Report or read Delivery Planning."
+          getRowKey={(p) => p.employeeId}
+          onRowClick={(p) => setPerson(p)}
+          exportName={`trip-pay-${month}`}
+          exportXlsx
+          exportSheet={() => ({ name: "Trip Pay" })}
+        />
+      )}
+      {view === "trips" && (
+        <>
+          {active && (
+            <div className="rounded-md border border-border bg-surface px-3 py-2 text-[11.5px] text-ink-secondary">
+              {active.hint}
+              {active.value === "names" && d && d.unmatched.length > 0 && <span className="font-semibold text-ink"> {d.unmatched.map((u) => `${u.name} (${u.rows})`).join(", ")}</span>}
+            </div>
+          )}
+          <DataTable<TripRowOut>
+            tableId="hr-trip-rows"
+            columns={rowCols}
+            rows={d ? rows : null}
+            loading={q.loading}
+            error={q.error}
+            emptyLabel={active ? "Nothing left here." : "No trip rows for this month yet. Paste the Trip Report or read Delivery Planning."}
+            getRowKey={(r) => r.id}
+            groupBanner={!active}
+            groupBy={active ? undefined : { key: "run", label: (v) => labels.get(v) ?? v, action: checkRun }}
+            exportName={`trip-rows-${month}`}
+            exportXlsx
+            exportSheet={() => ({ name: "Trip rows" })}
+          />
+        </>
+      )}
+
+      {editing && d && <RowDrawer row={editing === "new" ? null : editing} oldRules={d.rates.legacy != null} month={month} first={d.first} last={d.last} choosing={busy} choose={(r, use) => void choose(r, use)} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); q.reload(); }} />}
       {person && d && <PersonDrawer p={person} month={month} canEdit={canEdit} onClose={() => setPerson(null)} onSaved={() => { setPerson(null); q.reload(); }} />}
       {rates && <TripRatesDrawer onClose={() => setRates(false)} onSaved={() => q.reload()} />}
       </div>
@@ -382,7 +487,7 @@ export function TripPayTab() {
   );
 }
 
-function RowDrawer({ row, month, first, last, onClose, onSaved }: { row: TripRowOut | null; month: string; first: string; last: string; onClose: () => void; onSaved: () => void }) {
+function RowDrawer({ row, oldRules, month, first, last, choosing, choose, onClose, onSaved }: { row: TripRowOut | null; oldRules: boolean; month: string; first: string; last: string; choosing: boolean; choose: (r: TripRowOut, use: "planning" | "mine") => void; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [f, setF] = useState({
     tripDate: row?.tripDate ?? (todayMY() <= last && todayMY() >= first ? todayMY() : last),
@@ -393,6 +498,7 @@ function RowDrawer({ row, month, first, last, onClose, onSaved }: { row: TripRow
     eventType: (row?.eventType ?? "") as TripEventType | "",
     localTotal: row ? rmFromSen(row.localTotalSen) : "",
     allowanceOverride: row?.allowanceOverrideSen != null ? rmFromSen(row.allowanceOverrideSen) : "",
+    overnightOverride: row?.overnightOverrideSen != null ? rmFromSen(row.overnightOverrideSen) : "",
     state: row?.state ?? "",
     postcode: row?.postcode ?? "",
     lorryPlate: row?.lorryPlate ?? "",
@@ -414,9 +520,14 @@ function RowDrawer({ row, month, first, last, onClose, onSaved }: { row: TripRow
       toast.error("Allowance must be RM 0.00 or more, or left blank.");
       return;
     }
+    const overnightOverrideSen = f.overnightOverride.trim() === "" ? null : senFromRm(f.overnightOverride);
+    if (overnightOverrideSen != null && !(overnightOverrideSen >= 0)) {
+      toast.error("Overnight must be RM 0.00 or more, or left blank.");
+      return;
+    }
     setBusy(true);
     try {
-      const body = { ...f, eventType: isFairJob(f.jobType) && f.eventType ? f.eventType : null, localTotalSen, allowanceOverrideSen };
+      const body = { ...f, eventType: isFairJob(f.jobType) && f.eventType ? f.eventType : null, localTotalSen, allowanceOverrideSen, overnightOverrideSen };
       if (row) await api.patch(`${HR}/trip-pay/rows/${row.id}`, body);
       else await api.post(`${HR}/trip-pay/rows`, body);
       toast.success(row ? "Row updated" : "Row added");
@@ -445,6 +556,7 @@ function RowDrawer({ row, month, first, last, onClose, onSaved }: { row: TripRow
         </div>
       }
     >
+      {row && <PlanningSection r={row} canEdit busy={busy || choosing} choose={choose} />}
       <div className="grid grid-cols-2 gap-3 p-3 max-sm:grid-cols-1">
         <Field label="Date">
           <DateField fullWidth value={f.tripDate} onChange={(iso) => set("tripDate", iso)} aria-label="Date" />
@@ -487,6 +599,11 @@ function RowDrawer({ row, month, first, last, onClose, onSaved }: { row: TripRow
             <input className={inputCls} value={f.allowanceOverride} onChange={(e) => set("allowanceOverride", e.target.value)} inputMode="decimal" placeholder="Rate card" />
           </Field>
         )}
+        {!oldRules && (
+          <Field label="Overnight per person (RM)" hint="Blank = from the punches. Fill to pay each person on this row that amount for the night; 0 pays none.">
+            <input className={inputCls} value={f.overnightOverride} onChange={(e) => set("overnightOverride", e.target.value)} inputMode="decimal" placeholder="From punches" />
+          </Field>
+        )}
         <Field label="State" hint="Decides the outstation allowance.">
           <input className={inputCls} value={f.state} onChange={(e) => set("state", e.target.value)} placeholder="Johor" />
         </Field>
@@ -510,6 +627,80 @@ function RowDrawer({ row, month, first, last, onClose, onSaved }: { row: TripRow
         </Field>
       </div>
     </ResizableDrawer>
+  );
+}
+
+const AMOUNT_FIELDS: readonly { key: keyof TripAmounts; label: string }[] = [
+  { key: "commissionSen", label: "Commission (RM)" },
+  { key: "jobAllowanceSen", label: "Job allowances (RM)" },
+  { key: "outstationSen", label: "Outstation (RM)" },
+  { key: "overnightSen", label: "Overnight (RM)" },
+];
+
+function AmountsForm({ p, month, onSaved }: { p: TripPersonPay; month: string; onSaved: () => void }) {
+  const toast = useToast();
+  const computed = p.handSet?.computed ?? { commissionSen: p.commission.amountSen, jobAllowanceSen: p.jobAllowanceSen, outstationSen: p.outstationSen, overnightSen: p.overnightSen };
+  const initial = (k: keyof TripAmounts) => {
+    const v = p.handSet?.set[k];
+    return v == null ? "" : rmFromSen(v);
+  };
+  const [f, setF] = useState<Record<keyof TripAmounts, string>>({
+    commissionSen: initial("commissionSen"),
+    jobAllowanceSen: initial("jobAllowanceSen"),
+    outstationSen: initial("outstationSen"),
+    overnightSen: initial("overnightSen"),
+  });
+  const [note, setNote] = useState(p.handSet?.note ?? "");
+  const [busy, setBusy] = useState(false);
+  const save = async (clear: boolean) => {
+    const set: TripAmounts = { commissionSen: null, jobAllowanceSen: null, outstationSen: null, overnightSen: null };
+    if (!clear) {
+      for (const { key, label } of AMOUNT_FIELDS) {
+        if (f[key].trim() === "") continue;
+        const sen = senFromRm(f[key]);
+        if (!(sen >= 0)) {
+          toast.error(`${label.replace(" (RM)", "")} must be RM 0.00 or more, or left blank.`);
+          return;
+        }
+        set[key] = sen;
+      }
+    }
+    setBusy(true);
+    try {
+      await api.put(`${HR}/trip-pay/amounts`, { employeeId: p.employeeId, month, ...set, note });
+      toast.success(Object.values(set).every((v) => v == null) ? "Amounts are worked out again" : "Amounts saved");
+      onSaved();
+    } catch (e) {
+      toast.error(errText(e, "Could not save the amounts."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="space-y-2">
+      <h3 className="text-[10.5px] font-bold uppercase tracking-brand text-ink-muted">Edit amounts</h3>
+      <div className="text-[11.5px] text-ink-secondary">Blank = as worked out. An amount typed here is what the payslip pays for the month, and stays until it is cleared.</div>
+      <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+        {AMOUNT_FIELDS.map(({ key, label }) => (
+          <Field key={key} label={label} hint={`Worked out: ${fmtSen(computed[key])}`}>
+            <input className={inputCls} value={f[key]} onChange={(e) => setF((x) => ({ ...x, [key]: e.target.value }))} inputMode="decimal" placeholder={rmFromSen(computed[key])} />
+          </Field>
+        ))}
+      </div>
+      <Field label="Note">
+        <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+      <div className="flex justify-end gap-2">
+        {p.handSet && (
+          <button type="button" className={ghostBtn} disabled={busy} onClick={() => void save(true)}>
+            Clear all
+          </button>
+        )}
+        <button type="button" className={primaryBtn} disabled={busy} onClick={() => void save(false)}>
+          Save amounts
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -557,12 +748,13 @@ function PersonDrawer({ p, month, canEdit, onClose, onSaved }: { p: TripPersonPa
       defaultWidth={460}
     >
       <div className="space-y-3 p-3">
-        {p.drove && (
+        {canEdit && <AmountsForm p={p} month={month} onSaved={onSaved} />}
+        {(p.drove || p.commission.setByHr) && (
           <section>
             <h3 className="mb-1 text-[10.5px] font-bold uppercase tracking-brand text-ink-muted">Commission</h3>
-            {p.commission.lines.map((l) => line(`${l.crew}-person crew: ${fmtSen(l.baseSen)} x ${pct(l.rateBps)}`, fmtSen(l.amountSen)))}
-            {p.commission.cutBps > 0 && line(`Rate cut for ${p.commission.missedDays} missed day(s)`, `-${pct(p.commission.cutBps)}`)}
-            {line("Commission", fmtSen(p.commission.amountSen))}
+            {!p.commission.setByHr && p.commission.lines.map((l) => line(`${l.crew}-person crew: ${fmtSen(l.baseSen)} x ${pct(l.rateBps)}`, fmtSen(l.amountSen)))}
+            {!p.commission.setByHr && p.commission.cutBps > 0 && line(`Rate cut for ${p.commission.missedDays} missed day(s)`, `-${pct(p.commission.cutBps)}`)}
+            {line(p.commission.setByHr ? "Commission (set by HR)" : "Commission", fmtSen(p.commission.amountSen))}
           </section>
         )}
         <section>

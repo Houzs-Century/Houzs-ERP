@@ -232,6 +232,7 @@ export interface DataTableProps<T, L = never> {
   groupBy?: {
     key: string;
     label?: (val: string) => string;
+    action?: (val: string) => ReactNode;
   };
   /**
    * Fixed-width column layout (opt-in, default off = byte-identical to before).

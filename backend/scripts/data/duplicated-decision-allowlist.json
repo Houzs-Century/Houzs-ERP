@@ -397,7 +397,7 @@
     },
     {
       "check": "D1",
-      "key": "1A(L)(LHF),1A(L)(RHF),1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1B(LHF),1B(RHF),1NA,1NA(L),1NA(P),1NA(R),1S,1S(L),1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,CNR,CONSOLE,L(LHF),L(RHF),STOOL|backend/src/scm/shared/sofa-build.ts shared/src/vendor/shared/sofa-build.ts",
+      "key": "1A(L)(LHF),1A(L)(RHF),1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1B(LHF),1B(RHF),1NA,1NA(L),1NA(P),1NA(R),1S,1S(L),1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,4FT,5FT,6FT,7FT,CNR,CONSOLE,CURVE,L(LHF),L(RHF),STOOL|backend/src/scm/shared/sofa-build.ts shared/src/vendor/shared/sofa-build.ts",
       "why": "A VENDORED TWIN, not a second decision: the same module authored in backend/src and copied into frontend/src/vendor so the browser can run it. check-shared-mirrors.mjs compares this pair function-by-function and fails on DIVERGED. Symbols: MODULE_EDGES_BASE."
     },
     {
@@ -1059,11 +1059,6 @@
       "check": "D2",
       "key": "JOHOR,KEDAH,KELANTAN,KL,LABUAN,MELAKA,NEGERI SEMBILAN,PAHANG,PENANG,PERAK,PERLIS,PUTRAJAYA,SABAH,SARAWAK,SELANGOR,TERENGGANU ~ JOHOR,KEDAH,KELANTAN,KUALA LUMPUR,LABUAN,MELAKA,NEGERI SEMBILAN,PAHANG,PERAK,PERLIS,PULAU PINANG,PUTRAJAYA,SABAH,SARAWAK,SELANGOR,TERENGGANU",
       "why": "TWO SPELLINGS OF THE MALAYSIAN STATE LIST, differing by KUALA LUMPUR/PULAU PINANG/KL/PENANG. This one IS a real disagreement — KL vs KUALA LUMPUR and PENANG vs PULAU PINANG are the same place under two names, and mig 0175 already picked Pulau Pinang as canonical. Left visible on purpose: canonicalising the stragglers rewrites stored addresses and is its own change."
-    },
-    {
-      "check": "D2",
-      "key": "1A(L)(LHF),1A(L)(RHF),1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1B(LHF),1B(RHF),1NA,1NA(L),1NA(P),1NA(R),1S,1S(L),1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,CNR,CONSOLE,L(LHF),L(RHF),STOOL ~ 1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1ABOX(LHF),1ABOX(RHF),1B(LHF),1B(RHF),1NA,1S,1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,CNR,CONSOLE,L(LHF),L(RHF),STOOL",
-      "why": "THE SOFA MODULE EDGE TABLE VERSUS THE COMPARTMENT LIST, differing by the box variants and the positional suffixes. Two different tables about the same modules."
     },
     {
       "check": "D2",
@@ -2134,6 +2129,16 @@
       "check": "D1",
       "key": "JALAN,JLN,LEBUH,LEBUHRAYA,LENGKOK,LORONG,LRG,MEDAN,OFF,PERSIARAN,SOLOK|backend/src/scm/shared/address-two-lines.ts frontend/src/vendor/shared/address-two-lines.ts",
       "why": "The same shared file on both sides: the server joins SO lines 2 to 4 into the DO's line 2 and the forms show the same text. Pinned byte-identical by frontend/src/vendor/shared/address-two-lines.canonical.test.ts."
+    },
+    {
+      "check": "D2",
+      "key": "DOC_NO,DRIVER_1_EMPLOYEE_ID,DRIVER_1_NAME,DRIVER_2_EMPLOYEE_ID,DRIVER_2_NAME,EVENT_TYPE,HELPER_1_EMPLOYEE_ID,HELPER_1_NAME,HELPER_2_EMPLOYEE_ID,HELPER_2_NAME,JOB_TYPE,KIND,LOCAL_TOTAL_SEN,LORRY_PLATE,POSTCODE,REF_NO,STATE,TRANSFER_TO,TRIP_DATE,TRIP_REF,VENUE_KEY ~ DOC_NO,DRIVER_1_EMPLOYEE_ID,DRIVER_1_NAME,DRIVER_2_EMPLOYEE_ID,DRIVER_2_NAME,EVENT_TYPE,HELPER_1_EMPLOYEE_ID,HELPER_1_NAME,HELPER_2_EMPLOYEE_ID,HELPER_2_NAME,JOB_TYPE,LOCAL_TOTAL_SEN,LORRY_PLATE,POSTCODE,REF_NO,STATE,TRANSFER_TO,TRIP_DATE,TRIP_REF,VENUE_KEY",
+      "why": "hr-trip-sync CONTENT is every column a Planning read writes; tripPlanning FIELD is the page's label for each field a change can name, typed Record<TripChange['field']>. KIND is derived from JOB_TYPE and never named as a change, so it has no label."
+    },
+    {
+      "check": "D2",
+      "key": "DRIVER_1,DRIVER_2,HELPER_1,HELPER_2 ~ DRIVER_1,DRIVER_2,HELPER_1,HELPER_2,LORRY",
+      "why": "Trip Pay SEATS are the four people paid on a row, used to build its *_name and *_employee_id columns; CREW_SEAT_LABEL labels the Delivery Planning crew history, which also records a lorry change. The lorry is not a paid person."
     }
   ]
 }
