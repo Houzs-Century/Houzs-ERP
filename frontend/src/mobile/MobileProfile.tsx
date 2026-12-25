@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useMayReadMembers, useMayReadScmArea } from "../hooks/peopleReads";
 import {
   HOUZS_COMPANY_CODE,
   getBrandingCache,
@@ -198,9 +199,12 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
   const activeLang = useMobileLang();
   const [themePref] = useThemePreference();
 
+  const mayReadMembers = useMayReadMembers();
+  const mayReadMtd = useMayReadScmArea("scm.sales.orders");
   const teamQ = useQuery({
     queryKey: ["mobile-profile-users"],
     queryFn: () => api.get<{ users: MemberRow[] }>("/api/users"),
+    enabled: mayReadMembers,
     staleTime: 60_000,
     retry: false,
   });
@@ -222,6 +226,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
       api.get<{ mtd_orders?: number; mtd_sales_sen?: number }>(
         "/api/scm/mfg-sales-orders/my-mtd",
       ),
+    enabled: mayReadMtd,
     staleTime: 60_000,
     retry: false,
   });
@@ -288,7 +293,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
         roster={roster}
         me={myRow}
         loading={teamQ.isLoading}
-        denied={!!teamQ.error}
+        denied={!mayReadMembers || !!teamQ.error}
       />
     );
   }

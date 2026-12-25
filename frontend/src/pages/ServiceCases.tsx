@@ -58,6 +58,7 @@ import { Button } from "../components/Button";
 import { DataTable, type Column } from "../components/DataTable";
 import { STAGE_COLUMNS } from "./serviceCaseStageColumns";
 import { UserMultiSelect, type UserOptionItem } from "../components/UserMultiSelect";
+import { usePeopleNames } from "../hooks/peopleReads";
 import {
   StatusDot,
   stageVariant,
@@ -3008,10 +3009,7 @@ function DetailContent({
       }
     })();
   }, [detail.data]);
-  const users = useQuery<{ id: number; name: string; department_name?: string }[]>("/api/users#unwrapped",
-    () => api.get<any>("/api/users").then((r: any) => r.users ?? r.data ?? r ?? []),
-    []
-  );
+  const { people, names: peopleNames } = usePeopleNames("assr");
   type LookupOpt = { slug: string; name: string };
   const issueCategoriesQ = useQuery<{ data: LookupOpt[] }>("/api/assr/lookups/issue-categories",
     () => api.get("/api/assr/lookups/issue-categories"),
@@ -3226,18 +3224,17 @@ function DetailContent({
     setShowClosePrompt(true);
   }
 
-  const userOptions = Array.isArray(users.data)
-    ? users.data.map((u) => ({ id: u.id, name: u.name }))
-    : [];
-  const assignedItems: UserOptionItem[] = Array.isArray(users.data)
-    ? users.data
-        .filter((u: any) => u.id === c?.assigned_to || u.id === c?.assigned_to_2)
-        .map((u: any) => ({
-          id: u.id,
-          name: u.name,
-          department_name: u.department_name,
-        }))
-    : [];
+  const userOptions = people.map((u) => ({ id: u.id, name: u.name }));
+  const assignedItems: UserOptionItem[] = (
+    [
+      [c?.assigned_to, c?.assigned_to_name],
+      [c?.assigned_to_2, c?.assigned_to_2_name],
+    ] as const
+  ).flatMap(([userId, stored]) => {
+    if (userId == null) return [];
+    const person = people.find((u) => u.id === userId);
+    return [{ id: userId, name: person?.name ?? stored ?? null, department_name: person?.department_name }];
+  });
 
   return (
     <DetailLayout
@@ -4424,7 +4421,7 @@ function DetailContent({
           <CaseTimeline
             activity={activity}
             salesAgent={c.sales_agent || null}
-            userNames={new Map(userOptions.map((option) => [String(option.id), option.name]))}
+            userNames={peopleNames}
             canEdit={!c.archived_at}
             onAddUpdate={() => setNoteFormOpen((isOpen) => !isOpen)}
             onArchive={async (activityId) => {

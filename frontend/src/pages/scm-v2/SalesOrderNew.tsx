@@ -26,6 +26,7 @@
 //   • flow-queries hooks → the vendored sales-order-queries slice.
 //   • The dead `supabase` import is dropped; flushPendingPhotos reads the
 import { cascadeLineDeliveryDate } from '../../vendor/scm/lib/line-delivery-date-cascade';
+import { useMayReadMembers } from '../../hooks/peopleReads';
 import { useBlurDismiss } from '../../hooks/useBlurDismiss';
 import { postScanLearningSample, reportScanLearningSkipped } from '../../vendor/scm/lib/scan-learning';
 import {
@@ -676,10 +677,11 @@ export const SalesOrderNew = () => {
      re-pick. Any failure (403 for a user without users.read, offline, etc.)
      falls back to the unfiltered staff list — better to show too many than
      block SO creation. */
+  const mayReadMembers = useMayReadMembers();
   const houzsUsersQ = useTanstackQuery<{ users: TeamMember[] }>({
     queryKey: ['salesperson-dept-filter', 'users'],
     queryFn: () => api.get<{ users: TeamMember[] }>('/api/users'),
-    enabled: canChangeSalesperson,
+    enabled: canChangeSalesperson && mayReadMembers,
     staleTime: 10 * 60_000,
     retry: false,
   });

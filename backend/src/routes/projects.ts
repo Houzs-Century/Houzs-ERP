@@ -78,7 +78,8 @@ import {
   projects as projectsTable,
 } from "../db/schema";
 import { and, eq, sql } from "drizzle-orm";
-import { activeCompanyId, activeCompanySql, requireActiveCompanyId } from "../scm/lib/companyScope";
+import { activeCompanyId, activeCompanySql, allowedCompanyIds, requireActiveCompanyId } from "../scm/lib/companyScope";
+import { loadPeopleNames } from "../services/peopleNames";
 import { refuseForeignChild, refuseForeignProject, refuseProjectFileKey } from "./lib/project-company-gate";
 import { isProjectPhaseKey } from "../lib/served-file";
 import { calendarCrewScope } from "./lib/calendar-visibility";
@@ -2147,6 +2148,12 @@ app.get("/sales-rep-options", requirePermission("projects.write"), async (c) => 
   return c.json({ data: rows.results ?? [], others: await staffNotOnRoster(c.env, activeCompanyId(c)) });
 });
 
+
+app.get("/people", requirePageAccess("projects.list"), async (c) => {
+  const active = activeCompanyId(c);
+  const companyIds = active == null ? allowedCompanyIds(c) : [active];
+  return c.json({ people: await loadPeopleNames(c, companyIds) });
+});
 
 app.get("/:id", requirePageAccess("projects.list"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);

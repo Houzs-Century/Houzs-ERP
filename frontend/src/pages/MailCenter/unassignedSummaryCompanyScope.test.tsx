@@ -21,6 +21,7 @@ vi.mock("../../lib/activeCompany", () => ({
 }));
 vi.mock("../../api/client", () => ({ api: { get } }));
 vi.mock("./mail-actions", () => ({ createAddress: vi.fn(), patchAddress: vi.fn() }));
+vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ user: null, can: () => false }) }));
 
 import { useUnassignedSummary } from "./mail-unassigned";
 

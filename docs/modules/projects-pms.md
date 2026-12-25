@@ -43,6 +43,12 @@ via public no-login share links — outside contractors and brand partners.
 
 ## Permissions
 
+PIC lists (desktop and phone) read `GET /api/projects/people`
+(`requirePageAccess("projects.list")`): id, name, department and `selectable`
+(active, not outsourced) of the active company's people; the lists show the
+selectable ones in Sales departments. No
+`users.read` needed.
+
 Access is layered on **four independent axes** — do not conflate them:
 
 1. **Page entry**, by POSITION, resolved in code by

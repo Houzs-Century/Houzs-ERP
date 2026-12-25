@@ -10,6 +10,7 @@ const { apiGet, apiPost, apiPutBinary, apiFetchBlobUrl, authUser, prepared } = v
   authUser: { current: null as unknown },
   prepared: vi.fn(),
 }));
+let allowed = true;
 
 vi.mock("../api/client", () => ({
   api: {
@@ -37,8 +38,8 @@ vi.mock("../auth/AuthContext", () => ({
     user: authUser.current,
     reload: vi.fn(),
     logout: vi.fn(),
-    can: () => true,
-    pageAccess: {},
+    can: () => allowed,
+    pageAccess: () => "none",
   }),
 }));
 
@@ -55,7 +56,10 @@ vi.mock("../lib/nativeSession", () => ({
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MobileProfile } from "./MobileProfile";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  allowed = true;
+});
 
 beforeEach(() => {
   apiGet.mockReset();
@@ -164,5 +168,19 @@ describe("MobileProfile — profile photo", () => {
 
     await waitFor(() => expect(prepared).toHaveBeenCalled());
     expect(apiPutBinary).not.toHaveBeenCalled();
+  });
+});
+
+describe("MobileProfile for a member without the members or sales order rights", () => {
+  it("asks for neither the member records nor the sales figures", async () => {
+    allowed = false;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MobileProfile onLogout={() => {}} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(apiGet.mock.calls.map((c) => c[0])).toContain("/api/assr/my-cases"));
+    const paths = apiGet.mock.calls.map((c) => String(c[0]));
+    expect(paths.filter((p) => p === "/api/users" || p.includes("/my-mtd"))).toEqual([]);
   });
 });

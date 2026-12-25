@@ -1,5 +1,6 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMayReadScmArea } from '../../../hooks/peopleReads';
 import { authedFetch } from './authed-fetch';
 import { serviceNotify } from './dialog-service';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
@@ -132,7 +133,9 @@ export function useFabricTrackings(opts?: {
   search?: string;
   includeRetired?: boolean;
 }) {
+  const mayRead = useMayReadScmArea('scm.procurement.products');
   return useQuery({
+    enabled: mayRead,
     queryKey: ['fabric-tracking', opts?.category ?? 'all', opts?.search ?? ''],
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams();

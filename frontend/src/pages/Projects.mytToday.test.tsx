@@ -56,7 +56,6 @@ describe("task section chip counts days from the Malaysian today", () => {
           sectionProgress={[]}
           attachments={[]}
           comments={[]}
-          users={[]}
           canTick={false}
           canManage={false}
           addItemOpen={false}

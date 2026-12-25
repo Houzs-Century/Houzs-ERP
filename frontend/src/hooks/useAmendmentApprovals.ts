@@ -24,6 +24,7 @@
 // ─────────────────────────────────────────────────────────────────────────
 
 import { useCallback } from "react";
+import { mayReadScmArea } from "../auth/requestRights";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -153,14 +154,14 @@ function usePendingCount(
  * poll — the old behaviour.
  */
 export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
-  const { user, can } = useAuth();
+  const { user, can, pageAccess } = useAuth();
   const qc = useQueryClient();
   const enabled = !!user?.id;
   const itConnected = useItSupportConnected();
 
   const wanted: Record<ApprovalBadgeSource, boolean> = {
     "amendment-approvals": enabled,
-    "po-amendment-approvals": enabled,
+    "po-amendment-approvals": enabled && mayReadScmArea(user, can, pageAccess, "scm.procurement.po"),
     "payment-backdate-approvals":
       enabled && (can("scm.payment.backdate") || can("scm.payment.backdate.approve")),
     "payment-requests-waiting": enabled && can("scm.payment_voucher.create"),

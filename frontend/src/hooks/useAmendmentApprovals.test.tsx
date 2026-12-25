@@ -8,9 +8,14 @@ const apiGet = vi.fn();
 vi.mock("../api/client", () => ({ api: { get: (path: string) => apiGet(path) } }));
 const perms = new Set<string>();
 vi.mock("../auth/AuthContext", () => ({
-  useAuth: () => ({ user: { id: 7 }, can: (p: string) => perms.has(p) }),
+  useAuth: () => ({
+    user: { id: 7, page_access: supplyChain ? { "scm.procurement.po": "view" } : {} },
+    can: (p: string) => perms.has(p),
+    pageAccess: () => "view",
+  }),
 }));
 let hubConnected = false;
+let supplyChain = true;
 vi.mock("./useItSupportConnected", () => ({ useItSupportConnected: () => hubConnected }));
 
 const { useApprovalBadgeCounts, useMeetingsUnread, AMENDMENT_APPROVALS_KEY, MEETINGS_UNREAD_KEY } = await import("./useAmendmentApprovals");
@@ -27,6 +32,7 @@ let client: QueryClient;
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   perms.clear();
+  supplyChain = true;
   hubConnected = false;
   apiGet.mockReset();
 });
@@ -54,6 +60,14 @@ describe("sidebar counts", () => {
     ]);
     expect(result.current["po-amendment-approvals"]).toBe(0);
     expect(client.getQueryData(AMENDMENT_APPROVALS_KEY)).toEqual({ count: 3 });
+  });
+
+  test("the PO amendment count is not asked for without Supply Chain access", async () => {
+    supplyChain = false;
+    apiGet.mockResolvedValue({ counts: { "amendment-approvals": 1 } });
+    const { result } = renderHook(() => useApprovalBadgeCounts(), { wrapper: wrap(client) });
+    await waitFor(() => expect(result.current["amendment-approvals"]).toBe(1));
+    expect(apiGet.mock.calls.map((c) => c[0])).toEqual(["/api/badge-counts?sources=amendment-approvals"]);
   });
 
   test("a writer invalidating one count re-reads that count alone", async () => {
