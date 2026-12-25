@@ -552,7 +552,7 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore", "removes", "typed"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["readKeys", "current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore", "removes", "typed"]) if (ov[k] !== undefined) out[k] = ov[k];
   out.reviewed = true;
   /* Owner 2026-12-22 (全部开放): a route he named stays shut only on the MUST_NEVER_OPEN list; everything else he
      opened runs at high, so it waits for his own Approve click in the ERP. */

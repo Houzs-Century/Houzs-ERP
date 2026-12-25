@@ -19,7 +19,7 @@ import { reviewRoute } from "./mcp-route-reviews";
 import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
 import { isBulkPayload, runBulkChange } from "./mcp-bulk";
-import type { BulkRun } from "./mcp-bulk-store";
+import { saysNotKnown, type BulkRun } from "./mcp-bulk-store";
 import { confirmUpload, isUploadRow } from "./mcp-uploads";
 import type { UploadSpec, UploadTarget } from "./mcp-upload-targets";
 import { scmAreaEnforced } from "./scmAreaEnforced";
@@ -503,7 +503,7 @@ export const creates = (route: CatalogRoute, beforePath: string | null): boolean
 
 const recordValue = (route: CatalogRoute | null, before: unknown, key: string, read: (doc: unknown, key: string) => unknown = fieldValue): unknown => {
   const check = route?.listKeys?.[key];
-  const from = typeof check === "string" ? check : check?.from;
+  const from = route?.readKeys?.[key] ?? (typeof check === "string" ? check : check?.from);
   return read(before, from && /^[A-Za-z_]+$/.test(from) ? from : key);
 };
 
@@ -705,6 +705,9 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
 
+/** The schedule route saves the date before it moves the lorry run, so an error there does not mean nothing changed (review of #6827). */
+export const SCHEDULE_CUT = "Not known: the ERP stopped with an error part way, so the date may already be saved and the lorry run may not have moved. Check it on the Delivery Planning board.";
+
 /** The ERP's answer to a confirmed route write, in one sentence. */
 export function routeOutcomeText(status: number, body: unknown): { ok: boolean; text: string } {
   const b = obj(body);
@@ -712,6 +715,8 @@ export function routeOutcomeText(status: number, body: unknown): { ok: boolean; 
   const msg = typeof b.message === "string" ? b.message : typeof b.reason === "string" ? b.reason : "";
   const detail = [err, msg].filter(Boolean).join(": ");
   if (status >= 500) return { ok: false, text: `Not done. ${TOOL_FAILED}` };
+  const run = obj(b.tripWiring);
+  if (status >= 200 && status < 300 && b.ok !== false && run.failed === true) return { ok: true, text: `Done, but the lorry run may not be right (${typeof run.reason === "string" && run.reason ? run.reason : "no reason given"}). Check it on the Delivery Planning board.` };
   if (status >= 200 && status < 300 && b.ok !== false) return { ok: true, text: "Done: the ERP saved the change under your name. It shows in the record's history." };
   if (status >= 200 && status < 300) return { ok: false, text: `Not done: the ERP refused (${detail || "no reason given"}).` };
   if (status === 404) return { ok: false, text: `Not done: the ERP could not find it, or it is not in your scope${detail ? ` (${detail})` : ""}.` };
@@ -781,7 +786,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       action: "ai_connector.write_refused",
       entityType: hit?.route.module ?? "ai_connector",
       entityId: path.slice(0, 200),
-      summary: `Through the AI Connector, refused at confirm (${note}): ${row.summary}`.slice(0, 500),
+      summary: `Through the AI Connector, ${saysNotKnown(text) ? "sent, but the result is not known" : "refused at confirm"} (${note}): ${row.summary}`.slice(0, 500),
       meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status, ...forWhom },
       actorId: deps.user.id,
       actorEmail: deps.user.email,
@@ -820,7 +825,11 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     const r = await readRecord(deps.read, route, beforePath, body, company);
     if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
-    const moved = staleFields(was, staleFingerprint(before, body, route));
+    const moved = staleFields(was, staleFingerprint(before, body, route)).filter((k) => !(p.ownStamp === true && STAMP_KEYS.includes(k)));
+    if (typeof p.ownDate === "string") {
+      const now = obj(before);
+      if (String(now.status ?? "").toUpperCase() === "CANCELLED" || String(now.amended_delivery_date ?? "").slice(0, 10) !== p.ownDate) moved.push("the order");
+    }
     if (moved.length) return refuse(`Not done: the record changed since this was proposed (${moved.join(", ")}). Read it again and propose again.`, 409, "stale record");
   } else if ((p.relayRead === true || route.replacesRows || route.review || route.keepAsBefore || route.keepMapKeys || sendsFor(route, body).length) && beforePath) {
     const r = await readRecord(deps.read, route, beforePath, body, company);
@@ -842,6 +851,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   if (JSON.stringify(who.list) !== JSON.stringify(Array.isArray(p.recipients) ? p.recipients : [])) return refuse("Not done: who this would be sent to changed since it was proposed. Read it again and propose again.", 409, "recipient changed");
   const res = await deps.write(row.id, method, path, body, company);
   const out = routeOutcomeText(res.status, res.body);
+  if (res.status >= 500 && route.path.endsWith("/schedule")) return refuse(SCHEDULE_CUT, res.status, `HTTP ${res.status}`);
   if (!out.ok) return refuse(out.text, res.status, `HTTP ${res.status}`);
   await deps.finish(row.id, "done", `HTTP ${res.status}`);
 
