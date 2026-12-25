@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ABOVE_PHONE_MENU } from "./installCardPosition";
 import { CompanyMark } from "./CompanyMark";
 import { shortCompanyName } from "../lib/branding";
 import { useBranding } from "../hooks/useBranding";
@@ -67,7 +68,7 @@ export function PwaBanners() {
           top-centre pill was a duplicate prompt for the same event. */}
 
       {showInstall && (
-        <div className="fixed inset-x-3 bottom-3 z-[100] mx-auto max-w-md rounded-2xl border border-border bg-surface px-[18px] py-4 shadow-slab sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[340px]">
+        <div className={`fixed inset-x-3 bottom-3 z-[100] mx-auto max-w-md rounded-2xl border border-border bg-surface px-[18px] py-4 shadow-slab sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[340px] ${ABOVE_PHONE_MENU}`}>
           <div className="flex items-start gap-3">
             <div className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl bg-ink p-2">
               <CompanyMark

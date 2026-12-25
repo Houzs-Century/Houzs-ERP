@@ -9,6 +9,7 @@ import {
 } from "../../lib/requirePasswordChange";
 import { invitationSentText, type SentInvitation } from "../../lib/invitations";
 import { InvitationCard } from "./InvitationCard";
+import { WrappingNameInput } from "./WrappingNameInput";
 import { PhoneInput } from "../../vendor/scm/components/PhoneInput";
 import { resetTwoStep, resetTwoStepConfirmText, resetTwoStepDoneText } from "../../lib/resetTwoStep";
 import { useQuery } from "../../hooks/useQuery";
@@ -363,17 +364,15 @@ export function TeamMemberProfile({
                 name={member.name ?? member.email}
                 size={56}
               />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 {canManage ? (
-                  <input
-                    aria-label="Name"
+                  <WrappingNameInput
                     value={draft.name}
-                    onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
                     placeholder={member.email}
-                    className="-mx-1.5 w-full rounded-md border border-transparent px-1.5 py-0.5 font-serif text-[20px] font-semibold text-ink outline-none hover:border-border focus:border-primary"
+                    onChange={(name) => setDraft((d) => ({ ...d, name }))}
                   />
                 ) : (
-                  <div className="truncate font-serif text-[20px] font-semibold text-ink">
+                  <div className="break-words font-serif text-[20px] font-semibold text-ink">
                     {member.name || member.email}
                   </div>
                 )}
@@ -721,12 +720,13 @@ export function TeamMemberProfile({
                     receive a reset link.
                   </p>
                 </div>
-                <div className="flex items-center justify-between gap-3 border-t border-border-subtle pt-3">
-                  <span className="text-[11.5px] text-ink-muted">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3">
+                  <span className="min-w-[220px] flex-1 text-[11.5px] text-ink-muted">
                     Rather they set their own? Email a one-time link instead.
                   </span>
                   <Button
                     variant="secondary"
+                    className="h-auto min-h-9 py-1.5 text-center"
                     icon={<Mail size={14} />}
                     disabled={pwBusy !== null}
                     onClick={sendResetLink}
@@ -734,13 +734,14 @@ export function TeamMemberProfile({
                     {pwBusy === "link" ? "Sending…" : "Send reset link"}
                   </Button>
                 </div>
-                <div className="flex items-center justify-between gap-3 border-t border-border-subtle pt-3">
-                  <span className="text-[11.5px] text-ink-muted">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3">
+                  <span className="min-w-[220px] flex-1 text-[11.5px] text-ink-muted">
                     Think their password is known to someone else? Sign them out and make them
                     choose a new one at next sign-in.
                   </span>
                   <Button
                     variant="secondary"
+                    className="h-auto min-h-9 py-1.5 text-center"
                     icon={<KeyRound size={14} />}
                     disabled={pwBusy !== null}
                     onClick={requireNewPassword}
@@ -748,13 +749,14 @@ export function TeamMemberProfile({
                     {pwBusy === "require" ? "Working…" : "Require password change"}
                   </Button>
                 </div>
-                <div className="flex items-center justify-between gap-3 border-t border-border-subtle pt-3">
-                  <span className="text-[11.5px] text-ink-muted">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3">
+                  <span className="min-w-[220px] flex-1 text-[11.5px] text-ink-muted">
                     Lost the phone with their authenticator app? Switch two-step sign-in off so
                     they can get back in.
                   </span>
                   <Button
                     variant="secondary"
+                    className="h-auto min-h-9 py-1.5 text-center"
                     icon={<ShieldOff size={14} />}
                     disabled={pwBusy !== null}
                     onClick={resetTwoStepSignIn}
