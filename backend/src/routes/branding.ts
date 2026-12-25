@@ -18,6 +18,7 @@ import {
 } from "../services/configCache";
 import { audit } from "../services/audit";
 import { canonicalizeSinglePhone } from "../scm/shared/phone";
+import { NOT_A_LOGO, pictureTypeOf } from "../lib/file-content";
 
 // ── Branding (company identity) ───────────────────────────────
 //
@@ -153,6 +154,10 @@ app.post("/logo", requirePermission("settings.manage"), async (c) => {
   if (!buf.byteLength) return c.json({ error: "Empty body" }, 400);
   if (buf.byteLength > LOGO_MAX_BYTES) {
     return c.json({ error: "Logo must be under 1 MB" }, 413);
+  }
+
+  if ((await pictureTypeOf(buf)) !== (ext === "png" ? "image/png" : "image/jpeg")) {
+    return c.json({ error: NOT_A_LOGO }, 415);
   }
 
   const companyCode = await resolveCompanyCode(c.env, c.get("companyCode"));

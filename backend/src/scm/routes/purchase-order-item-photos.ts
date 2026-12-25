@@ -36,6 +36,7 @@ import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { requireActiveCompanyId, scopeToCompany, scopeToCompanyId } from '../lib/companyScope';
 import { deleteThumbFor, putOptionalThumb } from '../../services/photoThumbs';
+import { NOT_A_PICTURE, pictureTypeOf } from '../../lib/file-content';
 
 export const purchaseOrderItemPhotos = new Hono<{ Bindings: Env; Variables: Variables }>();
 purchaseOrderItemPhotos.use('*', supabaseAuth);
@@ -126,12 +127,15 @@ purchaseOrderItemPhotos.post('/:id/items/:itemId/photos', async (c) => {
     return c.json({ error: 'file_too_large', maxBytes: MAX_PHOTO_BYTES, got: file.size }, 400);
   }
 
+  const pictureType = await pictureTypeOf(file);
+  if (!pictureType) return c.json({ error: 'invalid_mime', reason: NOT_A_PICTURE }, 400);
+
   const photoId = crypto.randomUUID();
-  const photoKey = poItemPhotoKey(poId, itemId, photoId, extFromMime(file.type) || 'bin');
+  const photoKey = poItemPhotoKey(poId, itemId, photoId, extFromMime(pictureType) || 'bin');
 
   try {
     await c.env.SO_ITEM_PHOTOS.put(photoKey, file.stream(), {
-      httpMetadata: { contentType: file.type },
+      httpMetadata: { contentType: pictureType },
       customMetadata: {
         poNumber: owned.po.po_number,
         itemId,

@@ -97,7 +97,7 @@ export function HrEmployees() {
         return (
           <>
             <HrPageHeader title="OT Requests" subtitle="Overtime reported by employees, confirmed before it reaches payroll" />
-            <OtRequestsPage />
+            <OtRequestsPage canEdit={canManage} />
           </>
         );
       case "holidays":

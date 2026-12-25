@@ -14,9 +14,8 @@ import type { Context } from "hono";
 import { and, asc, eq, gte, isNotNull, lte } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb } from "../db/client";
-import { hr_attendance, hr_employees, hr_late_adjustments, hr_payslips, users } from "../db/schema";
+import { hr_attendance, hr_employees, hr_late_adjustments, users } from "../db/schema";
 import { requireActiveCompanyId } from "../scm/lib/companyScope";
-import { todayMyt } from "../scm/lib/my-time";
 import { minutesFromWorkDate } from "../scm/shared/hr-attendance";
 import { variablePayWindow } from "../scm/shared/hr-payroll";
 import { hasPermission } from "../services/permissions";
@@ -27,7 +26,7 @@ import { asDate } from "./lib/hr-attendance-view";
 import { scopedEmployeeIds } from "./lib/hr-confirmer-scope";
 import { redockDay } from "./lib/hr-labor-store";
 import { lateDayOf, parseLateAdjustment, periodsPaying, type LateDay } from "./lib/hr-late-days";
-import { computePeriod, lockedPeriods, payslipRow, periodBounds } from "./lib/hr-payroll-store";
+import { lockedPeriods, periodBounds, refreshDraftSlip } from "./lib/hr-payroll-store";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
 
 type Ctx = Context<{ Bindings: Env }>;
@@ -76,15 +75,6 @@ async function loadLateDays(db: Db, companyId: number, employeeId: number, from:
     const day = lateDayOf(p.work_date, minutesFromWorkDate(p.work_date, asDate(p.clock_in_at)), shift.rulesFor(p.work_date, employeeId), adjOf.get(p.work_date) ?? null);
     return day ? [day] : [];
   });
-}
-
-async function refreshDraftSlip(db: Db, companyId: number, employeeId: number, period: string): Promise<void> {
-  const draft = and(eq(hr_payslips.company_id, companyId), eq(hr_payslips.employee_id, employeeId), eq(hr_payslips.period, period), eq(hr_payslips.status, "DRAFT"));
-  if (!(await db.select({ id: hr_payslips.id }).from(hr_payslips).where(draft).limit(1)).length) return;
-  const slip = (await computePeriod(db, companyId, period, todayMyt(), employeeId)).at(0);
-  if (!slip) return;
-  const { created_by: _keep, ...figures } = payslipRow(companyId, period, slip, null);
-  await db.update(hr_payslips).set({ ...figures, updated_at: new Date().toISOString() }).where(draft);
 }
 
 hrLateDays.get("/late-days", async (c) => {

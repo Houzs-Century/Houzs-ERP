@@ -1250,6 +1250,7 @@ app.get("/:id", requirePageAccess("projects.list"), async (c) => {
 </body>
 </html>`;
 
+  c.set("generatedPage", true);
   return new Response(html, {
     headers: { "Content-Type": "text/html; charset=utf-8" },
   });

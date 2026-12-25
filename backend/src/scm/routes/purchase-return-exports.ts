@@ -20,6 +20,7 @@
 import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
+import { auditExport } from '../lib/export-audit';
 import { buildPurchaseReturnExportRows, readPurchaseReturnListFilters } from '../lib/purchase-return-list-read';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -33,4 +34,5 @@ export async function purchaseReturnExportRowsHandler(c: Ctx) {
 
 export const purchaseReturnExports = new Hono<{ Bindings: Env; Variables: Variables }>();
 purchaseReturnExports.use('*', supabaseAuth);
+purchaseReturnExports.use('/export/rows', auditExport('purchase_return'));
 purchaseReturnExports.get('/export/rows', purchaseReturnExportRowsHandler);

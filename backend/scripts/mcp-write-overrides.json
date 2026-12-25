@@ -2346,6 +2346,32 @@
    "tier": "never",
    "reason": "lets a POS device sign in again: a device credential (audit 2026-12-15)"
   },
+  "POST /api/hr/overtime": {
+   "tier": "high",
+   "reason": "overtime saved here is confirmed and paid (money)",
+   "body": [
+    "employeeId",
+    "workDate",
+    "startHHMM",
+    "endHHMM",
+    "reason"
+   ]
+  },
+  "PUT /api/hr/overtime/:id": {
+   "tier": "high",
+   "reason": "overtime saved here is confirmed and paid (money)",
+   "body": [
+    "startHHMM",
+    "endHHMM",
+    "reason"
+   ],
+   "before": "/api/record-reads/hr-ot-claims/:id"
+  },
+  "POST /api/hr/overtime/:id/unconfirm": {
+   "tier": "high",
+   "reason": "takes back overtime that was going to be paid (money)",
+   "before": "/api/record-reads/hr-ot-claims/:id"
+  },
   "PUT /api/hr/late-days": {
    "tier": "high",
    "reason": "lateness decides the attendance allowance and the short-hour deduction (money)",
