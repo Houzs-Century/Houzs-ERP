@@ -98,6 +98,18 @@ describe("the phone app gets the same notices as the computer", () => {
     expect(reads()).toBe(1);
   });
 
+  it("opens the phone's own leave screen from a leave notice", async () => {
+    const notice = { id: "ann-1", title: "Leave to approve: Ali", body: "", source: "hr_request:1:leave:do:41:2027-01", createdAt: "2026-12-01T02:00:00Z", category: "GENERAL" };
+    get.mockImplementation((u: string) =>
+      u.includes("scope=system") ? Promise.resolve({ data: [notice], ackedIds: [] }) : new Promise(() => {}),
+    );
+    mount("/announcements");
+    await userEvent.click(await screen.findByRole("button", { name: /^Notifications/ }, { timeout: 8000 }));
+    await userEvent.click(await screen.findByText("Leave to approve: Ali", {}, { timeout: 8000 }));
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/api/attendance/leave"), { timeout: 8000 });
+    expect(post).toHaveBeenCalledWith("/api/announcements/ann-1/ack");
+  });
+
   it("reads once on the computer, from the same provider", async () => {
     isPhone.current = false;
     const Bell = () => <span>bell {useNotifications().totalUnread}</span>;

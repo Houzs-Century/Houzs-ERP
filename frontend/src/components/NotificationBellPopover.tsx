@@ -25,6 +25,8 @@ function systemTag(source: string | null | undefined): string {
       return "Product request";
     case "ack_escalation":
       return "Team";
+    case "hr_request":
+      return "HR";
     default:
       return "System";
   }

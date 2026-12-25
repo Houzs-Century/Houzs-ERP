@@ -2,8 +2,9 @@
  * A resizable grouped sidebar (HrSubnav) and a full-bleed layout; every page is
  * the new design on real data. The URL carries the page in ?tab.
  *
- * OT Requests is gated on hr.ot.confirm: the nav item is hidden and the page is
- * not mounted without it (the server re-checks every review). Employee add/edit
+ * OT Requests and Make-up Punches are gated on hr.ot.confirm / hr.punch.approve:
+ * the nav item is hidden and the page is not mounted without it (the server
+ * re-checks every review). Employee add/edit
  * reuses the working EmployeeDrawer and the two bulk modals; a save invalidates
  * the shared /api/hr/employees cache so every page refreshes. */
 import { useState } from "react";
@@ -21,6 +22,8 @@ import { AdvancesPage } from "./hr/AdvancesPage";
 import { AllowancesPage } from "./hr/AllowancesPage";
 import { AttendancePage } from "./hr/AttendancePage";
 import { LeavePage } from "./hr/LeavePage";
+import { PunchFixBody } from "../mobile/MobilePunchFix";
+import { requestParam } from "../lib/rowInView";
 import { EmployeeDrawer } from "./hr/EmployeeDrawer";
 import { AddFromAccountsModal } from "./hr/AddFromAccountsModal";
 import { ImportEmployeesModal } from "./hr/ImportEmployeesModal";
@@ -46,23 +49,24 @@ export function HrEmployees() {
   const canFull = can("hr.employees.read") || can("hr.employees.manage");
   const canAttendance = canFull || can("hr.attendance.read");
   const canLeave = can("hr.leave.approve");
+  const canPunch = can("hr.punch.approve");
 
   const [editEmp, setEditEmp] = useState<Employee | "new" | null>(null);
   const [bulk, setBulk] = useState<"accounts" | "import" | null>(null);
 
   const hiddenKeys = (() => {
-    if (canFull) return canOt ? undefined : OT_HIDDEN;
+    if (canFull) return new Set([...(canOt ? [] : ["ot-requests"]), ...(canPunch ? [] : ["punch-fix"])]);
     const visible = new Set<string>();
     if (canAttendance) visible.add("attendance");
     if (canOt) visible.add("ot-requests");
     if (canLeave) visible.add("leave");
+    if (canPunch) visible.add("punch-fix");
     return new Set(HR_NAV.filter((n) => !visible.has(n.key)).map((n) => n.key));
   })();
 
-  const fallback = canFull ? "overview" : canAttendance ? "attendance" : canOt ? "ot-requests" : canLeave ? "leave" : "overview";
+  const fallback = canFull ? "overview" : canAttendance ? "attendance" : canOt ? "ot-requests" : canLeave ? "leave" : canPunch ? "punch-fix" : "overview";
   const raw = params.get("tab");
   let active = raw && NAV_KEYS.has(raw) ? raw : fallback;
-  if (active === "ot-requests" && !canOt) active = fallback;
   if (hiddenKeys?.has(active)) active = fallback;
 
   const setTab = (next: string) =>
@@ -124,6 +128,15 @@ export function HrEmployees() {
         return <AttendancePage />;
       case "leave":
         return <LeavePage />;
+      case "punch-fix":
+        return (
+          <>
+            <HrPageHeader title="Make-up Punches" subtitle="Missed clock-ins waiting for approval" />
+            <div className="hz-m" style={{ maxWidth: 560, padding: "0 24px 16px", background: "transparent" }}>
+              <PunchFixBody part="approve" focusId={requestParam(params)} />
+            </div>
+          </>
+        );
       default:
         return null;
     }
@@ -149,5 +162,3 @@ export function HrEmployees() {
     </div>
   );
 }
-
-const OT_HIDDEN = new Set(["ot-requests"]);
