@@ -138,8 +138,6 @@ const Tabs = ({ options, value, onChange }: { options: Array<{ key: string; labe
   );
 };
 
-/** On a phone the figures under every chart are those of one period, chosen above or by pressing it in a chart.
- *  A computer has none chosen: its tables show the periods side by side. */
 const OnePeriod = createContext<{ at: number; pick: (i: number) => void } | null>(null);
 const useShown = (periods: DashboardPeriod[]): number[] => {
   const one = useContext(OnePeriod);
@@ -669,7 +667,6 @@ export const openingPeriod = (periods: DashboardPeriod[]): number => {
   return finished >= 0 ? finished : Math.max(last((p) => p.actual != null), 0);
 };
 
-/** How one period went, in four figures: what happened, beside the forecast and the period before. A period ahead shows its forecast. */
 const ResultTiles = ({ periods, at }: { periods: DashboardPeriod[]; at: number }) => {
   const p = periods[at]!;
   const before = at > 0 ? periods[at - 1]! : null;
