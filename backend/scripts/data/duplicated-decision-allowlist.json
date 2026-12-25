@@ -2129,6 +2129,16 @@
       "check": "D1",
       "key": "JALAN,JLN,LEBUH,LEBUHRAYA,LENGKOK,LORONG,LRG,MEDAN,OFF,PERSIARAN,SOLOK|backend/src/scm/shared/address-two-lines.ts frontend/src/vendor/shared/address-two-lines.ts",
       "why": "The same shared file on both sides: the server joins SO lines 2 to 4 into the DO's line 2 and the forms show the same text. Pinned byte-identical by frontend/src/vendor/shared/address-two-lines.canonical.test.ts."
+    },
+    {
+      "check": "D2",
+      "key": "DOC_NO,DRIVER_1_EMPLOYEE_ID,DRIVER_1_NAME,DRIVER_2_EMPLOYEE_ID,DRIVER_2_NAME,EVENT_TYPE,HELPER_1_EMPLOYEE_ID,HELPER_1_NAME,HELPER_2_EMPLOYEE_ID,HELPER_2_NAME,JOB_TYPE,KIND,LOCAL_TOTAL_SEN,LORRY_PLATE,POSTCODE,REF_NO,STATE,TRANSFER_TO,TRIP_DATE,TRIP_REF,VENUE_KEY ~ DOC_NO,DRIVER_1_EMPLOYEE_ID,DRIVER_1_NAME,DRIVER_2_EMPLOYEE_ID,DRIVER_2_NAME,EVENT_TYPE,HELPER_1_EMPLOYEE_ID,HELPER_1_NAME,HELPER_2_EMPLOYEE_ID,HELPER_2_NAME,JOB_TYPE,LOCAL_TOTAL_SEN,LORRY_PLATE,POSTCODE,REF_NO,STATE,TRANSFER_TO,TRIP_DATE,TRIP_REF,VENUE_KEY",
+      "why": "hr-trip-sync CONTENT is every column a Planning read writes; tripPlanning FIELD is the page's label for each field a change can name, typed Record<TripChange['field']>. KIND is derived from JOB_TYPE and never named as a change, so it has no label."
+    },
+    {
+      "check": "D2",
+      "key": "DRIVER_1,DRIVER_2,HELPER_1,HELPER_2 ~ DRIVER_1,DRIVER_2,HELPER_1,HELPER_2,LORRY",
+      "why": "Trip Pay SEATS are the four people paid on a row, used to build its *_name and *_employee_id columns; CREW_SEAT_LABEL labels the Delivery Planning crew history, which also records a lorry change. The lorry is not a paid person."
     }
   ]
 }
