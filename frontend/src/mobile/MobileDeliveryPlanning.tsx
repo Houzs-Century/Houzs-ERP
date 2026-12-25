@@ -44,6 +44,7 @@ import { isSetupDismantleJob } from "./setupDismantleJob";
 import { runSheetTieBreak, timeSlotEndMin } from "./runSheetOrder";
 import { instantToMytLocal, mytDayOfValue, todayMyt } from "../vendor/scm/lib/dates";
 import { navLinks } from "../vendor/scm/lib/nav-links";
+import { FullPageButton } from "./FullPageButton";
 
 /* ------------------------------------------------------------------ *
  * Mobile Delivery Planning — driver run-sheet screen (v2 job card).
@@ -450,7 +451,7 @@ export function MobileDeliveryPlanning({
             </svg>
             Menu
           </button>
-          <span className="eyebrow">Transportation</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="eyebrow">Transportation</span><FullPageButton /></span>
         </div>
         <div className="scr-title">Last Mile Delivery</div>
         <div
@@ -629,7 +630,7 @@ export function MobileDeliveryPlanning({
               padding: "26px 0",
             }}
           >
-            Couldn't load delivery planning. Pull to retry.
+            Couldn't load delivery planning. Pull down to try again.
           </div>
         )}
 

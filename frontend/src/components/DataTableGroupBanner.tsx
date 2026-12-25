@@ -15,6 +15,7 @@ export function DataTableGroupBanner({
   onAdd,
   onRemove,
   allCollapsed,
+  foldable = groups.length > 0,
   onCollapseAll,
   onExpandAll,
 }: {
@@ -27,6 +28,7 @@ export function DataTableGroupBanner({
   /* Google-Sheets-style fold-all control (owner 2026-10-24). Absent on callers
      that don't wire it; the per-group header toggle works regardless. */
   allCollapsed?: boolean;
+  foldable?: boolean;
   onCollapseAll?: () => void;
   onExpandAll?: () => void;
 }) {
@@ -74,17 +76,17 @@ export function DataTableGroupBanner({
               </span>
             </span>
           ))}
-          {onCollapseAll && onExpandAll && (
-            <button
-              type="button"
-              onClick={allCollapsed ? onExpandAll : onCollapseAll}
-              className="ml-auto inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 font-semibold text-ink-secondary transition-colors hover:border-primary/40 hover:text-primary"
-            >
-              {allCollapsed ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />}
-              {allCollapsed ? "Expand all" : "Collapse all"}
-            </button>
-          )}
         </>
+      )}
+      {foldable && onCollapseAll && onExpandAll && (
+        <button
+          type="button"
+          onClick={allCollapsed ? onExpandAll : onCollapseAll}
+          className="ml-auto inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 font-semibold text-ink-secondary transition-colors hover:border-primary/40 hover:text-primary"
+        >
+          {allCollapsed ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />}
+          {allCollapsed ? "Expand all" : "Collapse all"}
+        </button>
       )}
     </div>
   );

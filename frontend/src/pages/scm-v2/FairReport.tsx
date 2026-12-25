@@ -241,7 +241,7 @@ export function salesTiles(d: FairReportResponse, period: string): ReportTile[] 
       { key: 'doCost', label: 'DO cost (ship-time)', value: money(s.total_do_cost_sen), sub: 'Frozen FIFO at delivery' },
       {
         key: 'drift', label: 'Cost drift', value: signedMoney(s.cost_delta_sen),
-        sub: s.legacy_count ? `${s.legacy_count} legacy (before FIFO)` : 'Delivery delay impact',
+        sub: s.legacy_count ? `${s.legacy_count} older (before stock was costed oldest first)` : 'Delivery delay impact',
         tone: s.cost_delta_sen > 0 ? 'late' : s.cost_delta_sen < 0 ? 'good' : 'plain',
       },
     ];
@@ -382,7 +382,7 @@ export function doColumns(hidden: ReadonlySet<string>, open: (so: string) => voi
       render: (r) => (
         <>
           <span className={sr.plainNo}>{r.do_no}</span>
-          {r.do_cost_is_legacy && <> <span className={sr.tag} title="Delivered before FIFO costing">Legacy</span></>}
+          {r.do_cost_is_legacy && <> <span className={sr.tag} title="Delivered before stock was costed oldest first">Old</span></>}
         </>
       ),
       sheetLabel: (r) => r.do_no,

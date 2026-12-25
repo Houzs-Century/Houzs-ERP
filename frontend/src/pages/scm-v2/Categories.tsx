@@ -301,11 +301,10 @@ export function Categories() {
             <FolderTree size={20} />
           </div>
           <div className="mt-3 text-[14px] font-bold text-ink">
-            Categories endpoint not yet live
+            Categories are not set up yet
           </div>
           <p className="mx-auto mt-1.5 max-w-[440px] text-[12px] leading-relaxed text-ink-muted">
-            The categories list endpoint isn't registered yet. Track at{" "}
-            <span className="font-money">BACKEND-CHECKLIST · A2</span>.
+            Ask IT to finish setting up categories.
           </p>
           <div className="mt-4">
             <Button
@@ -425,7 +424,7 @@ function CategoryCard({
           type="button"
           onClick={onOpenMeta}
           className="min-w-0 flex-1 text-left"
-          aria-label={`Edit category metadata for ${cat.name}`}
+          aria-label={`Edit category details for ${cat.name}`}
         >
           <div className="flex items-center gap-2">
             <Icon size={14} className="shrink-0 text-ink-muted" />
@@ -466,7 +465,7 @@ function CategoryCard({
                 className="absolute right-0 top-full z-20 mt-1 w-44 overflow-hidden rounded-md border border-border bg-surface shadow-slab"
               >
                 <MenuItem icon={<Pencil size={12} />} onClick={() => { setMenuOpen(false); onOpenMeta(); }}>
-                  Edit metadata
+                  Edit details
                 </MenuItem>
                 <MenuItem
                   icon={<ArrowUp size={12} />}
@@ -574,8 +573,8 @@ function CategoryForm({
     <div className="space-y-4">
       {mode === "create" && (
         <Field
-          label="ID / slug"
-          hint="Stable URL-safe identifier — lowercase letters, digits, hyphens. e.g. 'living-room'. Can't be changed later."
+          label="Short code"
+          hint="Small letters, numbers and hyphens, e.g. 'living-room'. It cannot be changed later."
           invalid={id.length > 0 && !idValid}
         >
           <input
@@ -608,7 +607,7 @@ function CategoryForm({
         />
       </Field>
 
-      <Field label="Icon" hint="Pick from the curated set below. Free-text is stored as-is but unknown names render the Package fallback.">
+      <Field label="Icon" hint="Pick one below. A name that is not in the list shows a box picture.">
         <IconPicker value={icon} onChange={setIcon} />
       </Field>
 
@@ -773,7 +772,7 @@ function DeleteConfirm({
             <>
               <p className="text-[12px] text-ink-secondary">
                 This removes the category from the catalogue. If a hero image
-                is set, the R2 blob is removed too. This can't be undone.
+                is set, the picture is removed too. This can't be undone.
               </p>
               <p className="text-[11px] text-ink-muted">
                 Product models that reference this category will block the

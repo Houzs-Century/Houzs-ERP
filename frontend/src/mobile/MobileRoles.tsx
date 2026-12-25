@@ -24,6 +24,7 @@ import {
   type PageLite,
   type MatrixLevel,
 } from "../lib/roleMatrixModel";
+import { FullPageButton } from "./FullPageButton";
 
 type PageAccessPayload = {
   pages: PageLite[];
@@ -189,7 +190,10 @@ function RoleList({
   return (
     <div className="hz-m" style={{ position: "fixed", inset: 0, background: "var(--app-bg)", display: "flex", flexDirection: "column" }}>
       <header className="hdr">
-        <button onClick={onBack} style={HDR_BACK}>‹ Back</button>
+        <div className="hdr-row">
+          <button onClick={onBack} style={HDR_BACK}>‹ Back</button>
+          <FullPageButton />
+        </div>
         <div style={{ fontSize: 19, fontWeight: 800, color: "var(--ink)", marginTop: 6 }}>Roles & Permissions</div>
         <div style={{ fontSize: 12, color: "var(--mut)", marginTop: 2 }}>
           Tap a role to view or edit its grants.
@@ -412,7 +416,7 @@ function RoleDetail({
           <div className="card" style={{ padding: 12, marginBottom: 10, border: "1px solid var(--amber)", background: "var(--amber-bg)" }}>
             <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--amber)" }}>
               {role.unknown_permissions!.length} stored key
-              {role.unknown_permissions!.length === 1 ? "" : "s"} this build does not recognise
+              {role.unknown_permissions!.length === 1 ? "" : "s"} the system no longer uses
             </div>
             <div style={{ fontSize: 11.5, color: "var(--ink2)", marginTop: 4, lineHeight: 1.4 }}>
               They grant nothing. Clear them from the desktop editor.
@@ -440,7 +444,7 @@ function RoleDetail({
           <>
           {!hasRows && (
             <div className="card" style={{ padding: 12, marginBottom: 10, border: "1px solid var(--warning-text, #6e4d12)", background: "var(--warning-bg, var(--hz-c-warning-bg))" }}>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)" }}>Not configured</div>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)" }}>Not set up</div>
               <div style={{ fontSize: 11.5, color: "var(--ink2)", marginTop: 4, lineHeight: 1.4 }}>
                 Members still see pages by the old position rule. Set the levels below and save once to make the role the source of truth.
               </div>

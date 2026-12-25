@@ -213,7 +213,7 @@ export function ColumnsDrawer({
   function handleExport() {
     setPopover(null);
     onExport?.();
-    toast?.success("Column config exported");
+    toast?.success("Column set-up exported");
   }
 
   async function promptForName(title: string, defaultValue: string) {
@@ -735,7 +735,7 @@ export function ColumnsDrawer({
                   }}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-semibold text-ink-secondary hover:bg-surface-2"
                 >
-                  <Download size={13} /> Export config
+                  <Download size={13} /> Export set-up
                 </button>
                 {target.seed && target.overridden && onResetLayout && (
                   <>
@@ -856,7 +856,7 @@ export function ColumnsDrawer({
         className="flex w-full items-center gap-2 rounded-[9px] px-2.5 py-2 text-left text-[12px] font-semibold text-ink-secondary hover:bg-surface-2"
       >
         <Download size={14} />
-        Export column config
+        Export column set-up
       </button>
       {defaultManager && (
         <button
@@ -1042,7 +1042,7 @@ export function ColumnsButton({
       )}
     >
       <Columns3 size={14} className={cn(active ? "text-primary" : "text-ink-muted")} />
-      <span className="hidden sm:inline">Columns</span>
+      <span>Columns</span>
       <span className="text-ink-muted">·</span>
       <span className={cn("font-mono text-[11.5px] font-bold tabular-nums", active && "text-primary")}>
         {visibleCount}

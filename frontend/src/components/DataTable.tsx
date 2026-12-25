@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { storedValueWords } from "../lib/storedValueWords";
 import { createPortal } from "react-dom";
 import { TableLoadError } from "./TableLoadError";
 import { scrollPanelNearRow } from "./dataTableScrollToRow";
@@ -94,6 +95,7 @@ import { useDragAutoScroll } from "./useDragAutoScroll";
 import type { Column, DataTableProps, DataTableViewHandle, SortDir, SortState } from "./dataTableTypes";
 import type { LayoutOption, ViewState } from "../lib/savedViews";
 import { DataRowCells } from "./DataTableRowCells";
+import { DataTableCardDetails } from "./DataTableCardDetails";
 import { DataTableExpandedRows } from "./DataTableExpandedRows";
 import {
   DEFAULT_COL_WIDTH,
@@ -721,6 +723,7 @@ function DataTableInner<T, L>({
     return {
       primary,
       cells,
+      lead: mobileCard?.lead ? byKey.get(mobileCard.lead) : undefined,
       layout,
       hideLabels: mobileCard?.hideLabels ?? layout === "grid-2",
       estimateHeight:
@@ -1605,12 +1608,12 @@ function DataTableInner<T, L>({
       return userGroups
         .map((k) => byKey.get(k))
         .filter((c): c is Column<T> => !!c?.getValue)
-        .map((c) => ({ col: c, label: (v: string) => `${headerText(c)}: ${v || "(blank)"}` }));
+        .map((c) => ({ col: c, label: (v: string) => `${headerText(c)}: ${(c.filterLabel ?? storedValueWords)(v) || "(blank)"}` }));
     }
     const code = groupBy ? byKey.get(groupBy.key) : undefined;
     if (!groupBy || !code?.getValue) return [];
     const fmt = groupBy.label;
-    return [{ col: code, label: (v: string) => (fmt ? fmt(v) : v || "(blank)") }];
+    return [{ col: code, label: (v: string) => (fmt ? fmt(v) : (code.filterLabel ?? storedValueWords)(v) || "(blank)") }];
   }, [allColumns, groupBanner, userGroups, groupBy]);
   const renderList = useMemo<RenderItem[]>(() => {
     if (!limitedRows) return [];
@@ -1872,9 +1875,9 @@ function DataTableInner<T, L>({
               <span>
                 <span className="font-mono text-ink">{rowCount.toLocaleString()}</span>
                 <span className="ml-1 text-ink-muted">{rowCount === 1 ? "row" : "rows"}</span>
-                <span className="mx-2 text-ink-muted">·</span>
-                <span className="font-mono text-ink">{visibleColumns.length}</span>
-                <span className="ml-1 text-ink-muted">of {allColumns.length} cols</span>
+                <span className="mx-2 text-ink-muted max-sm:hidden">·</span>
+                <span className="font-mono text-ink max-sm:hidden">{visibleColumns.length}</span>
+                <span className="ml-1 text-ink-muted max-sm:hidden">of {allColumns.length} cols</span>
                 {copiedNote && <span role="status" className="ml-2 text-primary">{copiedNote}</span>}
                 {onRowReorder && sort && <button type="button" className="ml-2 text-primary underline" onClick={() => { setSort(null); reportServerSort(null); }}>Clear sort to drag rows</button>}
               </span>
@@ -1996,6 +1999,7 @@ function DataTableInner<T, L>({
           }}
           onRemove={(k) => setUserGroups((prev) => prev.filter((x) => x !== k))}
           allCollapsed={allGroupsCollapsed}
+          foldable={topGroupPaths.length > 0}
           onCollapseAll={collapseAllGroups}
           onExpandAll={expandAllGroups}
         />
@@ -2326,6 +2330,7 @@ function DataTableInner<T, L>({
                             <span className="font-mono text-[10px] font-normal text-ink-muted">
                               ({item.count})
                             </span>
+                            {groupLevels.length === 1 && groupLevels[0].col.key === groupBy?.key && groupBy.action?.(item.path)}
                           </span>
                         </td>
                       </tr>
@@ -2592,6 +2597,7 @@ function DataTableInner<T, L>({
               const {
                 primary: primaryCol,
                 cells: cellCols,
+                lead: leadCol,
                 layout,
                 hideLabels,
               } = mobileColumns;
@@ -2628,6 +2634,7 @@ function DataTableInner<T, L>({
                 <div className="p-3">
                   {primaryCol && (
                     <div className="mb-1.5 flex items-start gap-3">
+                      {leadCol && <div className="shrink-0 [&_input]:h-5 [&_input]:w-5" onClick={(e) => e.stopPropagation()}>{leadCol.render(row)}</div>}
                       <div className="min-w-0 flex-1 font-display text-[14.5px] font-extrabold leading-snug tracking-tight text-ink">
                         {primaryCol.render(row)}
                       </div>
@@ -2666,7 +2673,7 @@ function DataTableInner<T, L>({
                       {cellCols.map((c) => (
                         <Fragment key={c.key}>
                           {!hideLabels && (
-                            <dt className="self-start pt-px font-mono text-[10.5px] font-semibold uppercase tracking-brand text-ink-muted sm:text-[9.5px]">
+                            <dt className="min-w-0 self-start pt-px [overflow-wrap:anywhere] font-mono text-[10.5px] font-semibold uppercase tracking-brand text-ink-muted sm:text-[9.5px]">
                               {c.label}
                             </dt>
                           )}
@@ -2685,6 +2692,15 @@ function DataTableInner<T, L>({
                     </dl>
                   )}
                 </div>
+                {expandable && expansionId(row) && (
+                  <DataTableCardDetails
+                    row={row}
+                    expandable={expandable}
+                    columns={visibleColumns}
+                    open={expandedRowsEffective.has(expansionId(row))}
+                    onToggle={() => toggleExpand(expansionId(row))}
+                  />
+                )}
                 </div>
               );
             }}
@@ -2715,7 +2731,7 @@ function DataTableInner<T, L>({
               style={{ top: filterMenuPos.top, bottom: filterMenuPos.bottom, left: filterMenuPos.left, width: filterPopoverWidth, maxHeight: filterMenuPos.maxHeight }}
               tokens={colFilters[col.key] ?? []}
               values={values}
-              filterLabel={col.filterLabel ?? null}
+              filterLabel={col.filterLabel ?? (filterKind === "text" ? storedValueWords : null)}
               docBase={docTemplate(filterKind === "doc" ? [...plainValues, ...rawCellStrings(rows ?? [], col.key)] : plainValues)}
               newestFirst={Boolean(col.newestFirst)}
               canSort={canSortColumn(col)}

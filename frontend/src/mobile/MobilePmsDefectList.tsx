@@ -338,7 +338,7 @@ export function MobilePmsDefectList({
         )}
         {q.error && (
           <div style={{ textAlign: "center", color: "var(--hz-c-err)", fontSize: 12, padding: "26px 0" }}>
-            Couldn't load defects. Tap Refresh to retry.
+            Couldn't load defects. Tap Refresh to try again.
           </div>
         )}
         {!q.isLoading && !q.error && groups.length === 0 && (

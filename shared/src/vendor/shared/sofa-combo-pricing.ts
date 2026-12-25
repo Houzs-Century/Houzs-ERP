@@ -3,6 +3,21 @@ import { todayMY } from './format';
 
 export type SofaPriceTier = 'PRICE_1' | 'PRICE_2' | 'PRICE_3' | 'PRICE_4';
 
+/** Every sofa price tier, Price 1 first. */
+export const SOFA_PRICE_TIERS: readonly SofaPriceTier[] = ['PRICE_1', 'PRICE_2', 'PRICE_3', 'PRICE_4'];
+
+/** The tier 2990's ordinary fabrics sell at, where a sofa's usual price is kept
+ *  (2990 owner 2026-12-25). A sofa with no fabric chosen yet sells at it too. */
+export const ORDINARY_SOFA_TIER = 'PRICE_2' as const;
+
+/** Where a fabric tier's selling price may come from, nearest first: its own
+ *  prices, then each cheaper tier's (2990 owner 2026-12-25). Never a dearer one:
+ *  a customer is not charged another fabric's higher price. Price 1 has nothing
+ *  cheaper to go to, so a blank one is Price 2's: the price book and
+ *  combosAtTier fill it in. */
+export const sofaTierWalk = (tier: SofaPriceTier): SofaPriceTier[] =>
+  SOFA_PRICE_TIERS.slice(0, SOFA_PRICE_TIERS.indexOf(tier) + 1).reverse();
+
 /** A combo's ordered slots. Each slot is an OR-set of module codes. */
 export type ComboSlots = string[][];
 
@@ -26,6 +41,15 @@ export interface ComboBuildArgs {
   accessories?: Array<Pick<SofaPricedAccessory, 'id' | 'modelId' | 'cellId'>>;
 }
 
+/** One tier's prices on a combo, per seat height. */
+export interface SofaComboTierPrice {
+  pricesByHeight: Record<string, number | null>;
+  pwpPricesByHeight?: Record<string, number | null>;
+}
+
+/** A combo's prices for fabrics of other tiers than its own `tier`. */
+export type SofaComboTierPrices = Partial<Record<SofaPriceTier, SofaComboTierPrice>>;
+
 export interface SofaComboRow {
   id: string;
   baseModel: string;
@@ -38,6 +62,10 @@ export interface SofaComboRow {
    *  combo AND the line redeems a valid PWP code, the engine charges this
    *  instead of `pricesByHeight`. Optional: only the selling path carries it. */
   pwpPricesByHeight?: Record<string, number | null>;
+  /** The same combo's prices at other fabric tiers (2990 owner 2026-12-25): one
+   *  row, one id, whatever the fabric — vouchers, free gifts and delivery rules
+   *  name a combo by its id. Absent = `tier` is the only tier it is priced at. */
+  tierPrices?: SofaComboTierPrices;
   label?: string | null;
   effectiveFrom: string;
   createdAt?: string;
@@ -71,6 +99,39 @@ export const comboChargedPrices = (
     if (v !== null && v !== undefined) out[height] = v;
   }
   return out;
+};
+
+/** The combos one tier sells: rows priced at that tier (or at any), each
+ *  carrying that tier's prices as its own. On a row priced by fabric tier, a seat
+ *  height left blank at Price 1 sells at its Price 2, as a module's does. */
+export const combosAtTier = (
+  rows: readonly SofaComboRow[],
+  tier: SofaPriceTier,
+): SofaComboRow[] => rows.flatMap((r) => {
+  const at = (t: SofaPriceTier): SofaComboTierPrice | undefined => (r.tier === t ? r : r.tierPrices?.[t]);
+  const own = at(tier);
+  const blank = tier === 'PRICE_1' && r.tierPrices ? at(ORDINARY_SOFA_TIER) : undefined;
+  if (r.tier === null || (own === r && !blank)) return [r];
+  if (!own && !blank) return [];
+  return [{
+    ...r,
+    tier,
+    pricesByHeight: comboChargedPrices(own?.pricesByHeight, blank?.pricesByHeight),
+    pwpPricesByHeight: comboChargedPrices(own?.pwpPricesByHeight, blank?.pwpPricesByHeight),
+  }];
+});
+
+/** The combo as a redeemed PWP voucher sells it: at every tier and height, the
+ *  PWP price where one is set, else the normal price. */
+export const comboAtPwpPrices = (row: SofaComboRow): SofaComboRow => {
+  const redeemed = <T extends SofaComboTierPrice>(at: T): T =>
+    ({ ...at, pricesByHeight: comboChargedPrices(at.pwpPricesByHeight, at.pricesByHeight) });
+  const tierPrices: SofaComboTierPrices = {};
+  for (const tier of SOFA_PRICE_TIERS) {
+    const at = row.tierPrices?.[tier];
+    if (at) tierPrices[tier] = redeemed(at);
+  }
+  return { ...redeemed(row), ...(row.tierPrices ? { tierPrices } : {}) };
 };
 
 /**

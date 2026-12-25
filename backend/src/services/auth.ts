@@ -118,7 +118,7 @@ export const REMEMBER_TTL_SECONDS = 60 * 60 * 24 * 365;
 
 export const AUTHZ_ENVELOPE_VERSION = 12;
 
-export type SessionOrigin = "pos" | "field" | "password_change";
+export type SessionOrigin = "pos" | "pos_ai" | "field" | "password_change";
 export const SESSION_ORIGIN_POS: SessionOrigin = "pos";
 export const SESSION_ORIGIN_FIELD: SessionOrigin = "field";
 export const SESSION_ORIGIN_PASSWORD_CHANGE: SessionOrigin = "password_change";

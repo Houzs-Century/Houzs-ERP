@@ -10,6 +10,7 @@
  * the front offers "Continue as <name>" with one tap. The password is never
  * stored; the ERP can end the session at any time. Without the tick the token
  * lives in sessionStorage for the browser session only. */
+import { failureWords } from "./failureWords";
 import { adminApi } from "./api";
 import type { BundleCashier, DeviceState, PosBundle } from "./types";
 
@@ -61,7 +62,7 @@ async function open(token: string, mustChange: boolean, keep: boolean, email: st
     context = await contextFor(token);
   } catch (e) {
     void adminApi.logout(token);
-    throw new Error(/403|forbid/i.test(e instanceof Error ? e.message : "") ? "This account may not manage POS. Ask the owner for the POS Admin permission." : e instanceof Error ? e.message : "Sign-in failed");
+    throw new Error(/403|forbid/i.test(failureWords(e, "")) ? "This account may not manage POS. Ask the owner for the POS Admin permission." : failureWords(e, "Sign-in failed"));
   }
   const manager = { token, user: context.user };
   remember(manager, keep, email);

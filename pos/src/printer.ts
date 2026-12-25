@@ -60,7 +60,7 @@ async function bindUsb(device: UsbDevice): Promise<void> {
   if (!iface) throw new Error("No interface on this printer");
   await device.claimInterface(iface.interfaceNumber);
   const ep = iface.alternate.endpoints.find((e) => e.direction === "out" && e.type === "bulk");
-  if (!ep) throw new Error("No OUT endpoint on this printer");
+  if (!ep) throw new Error("This printer cannot be printed to. Choose another printer.");
   usb = device;
   usbEp = ep.endpointNumber;
   setStatus({ connected: true, name: device.productName ?? "USB printer", transport: "USB", error: null });

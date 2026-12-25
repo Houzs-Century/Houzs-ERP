@@ -176,6 +176,7 @@ export interface DataTableProps<T, L = never> {
   mobileCard?: {
     primary?: string;
     cells?: string[];
+    lead?: string;
     layout?: "stack" | "grid-2";
     hideLabels?: boolean;
   };
@@ -232,6 +233,7 @@ export interface DataTableProps<T, L = never> {
   groupBy?: {
     key: string;
     label?: (val: string) => string;
+    action?: (val: string) => ReactNode;
   };
   /**
    * Fixed-width column layout (opt-in, default off = byte-identical to before).

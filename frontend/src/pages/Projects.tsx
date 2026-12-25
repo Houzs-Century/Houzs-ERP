@@ -1608,8 +1608,7 @@ function ProjectsFinancesView() {
   // P&L by month / quarter / year is the trend on Project Overview.
   return (
     <div>
-      <PageHeader eyebrow="Operations · Projects · Project Overview" title="Project Overview"
-        description="Sales, costs and profit of every event in the period — from the keyed books, or from the Sales Orders until an event is settled." />
+      <PageHeader eyebrow="Operations · Projects · Project Overview" title="Project Overview" />
       <ProjectOverviewPage />
     </div>
   );
@@ -2238,7 +2237,7 @@ function ProjectTeamSection({
               {p.pic_id != null && p.pic_name &&
                 !picUsers.some((u) => u.id === p.pic_id) && (
                   <option value={p.pic_id}>
-                    {p.pic_name} (out of scope)
+                    {p.pic_name} (not on your list)
                   </option>
                 )}
               {picUsers.map((u) => (
@@ -6775,7 +6774,7 @@ function FinanceLedgerSection({
           kind: "cost",
           category,
           amount: nextAmount,
-          description: `${ledgerCategoryLabel(category)} (snapshot)`,
+          description: `${ledgerCategoryLabel(category)} (copy)`,
           r2_key: withReceipt?.r2_key ?? undefined,
           file_name: withReceipt?.file_name ?? undefined,
           mime_type: withReceipt?.mime_type ?? undefined,

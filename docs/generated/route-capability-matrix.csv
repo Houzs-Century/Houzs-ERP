@@ -338,6 +338,11 @@ POST,/api/hr/kpi/tiers,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHr
 DELETE,/api/hr/kpi/tiers/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-kpi.ts
 PATCH,/api/hr/kpi/tiers/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-kpi.ts
 GET,/api/hr/labor-cost,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-labor.ts
+GET,/api/hr/late-days,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-late-days.ts
+PUT,/api/hr/late-days,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-late-days.ts
+POST,/api/hr/overtime,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-overtime.ts
+PUT,/api/hr/overtime/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-overtime.ts
+POST,/api/hr/overtime/:id/unconfirm,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-overtime.ts
 GET,/api/hr/pay-rules,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr.ts
 POST,/api/hr/pay-rules,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr.ts
 DELETE,/api/hr/pay-rules/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr.ts
@@ -360,12 +365,15 @@ DELETE,/api/hr/shift-groups/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + 
 PATCH,/api/hr/shift-groups/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-shifts.ts
 POST,/api/hr/shift-groups/seed-default,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-shifts.ts
 GET,/api/hr/trip-pay,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
+PUT,/api/hr/trip-pay/amounts,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 POST,/api/hr/trip-pay/import,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 PUT,/api/hr/trip-pay/missed,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 POST,/api/hr/trip-pay/pull,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 POST,/api/hr/trip-pay/rows,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 DELETE,/api/hr/trip-pay/rows/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 PATCH,/api/hr/trip-pay/rows/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
+POST,/api/hr/trip-pay/rows/:id/planning,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
+POST,/api/hr/trip-pay/rows/check,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 GET,/api/hr/trip-rates,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 POST,/api/hr/trip-rates,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
 DELETE,/api/hr/trip-rates/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-trip-pay.ts
@@ -568,6 +576,7 @@ POST,/api/pos-device/sales/batch,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,
 GET,/api/pos/admin-pin-status/:userId,AUTHENTICATED_MIDDLEWARE,NO_GLOBAL_COMPANY_CONTEXT,,,"auth + requirePermission(""users.manage"")",,NO,DECLARED_GATE,backend/src/routes/pos.ts
 POST,/api/pos/admin-reset-pin/:userId,AUTHENTICATED_MIDDLEWARE,NO_GLOBAL_COMPANY_CONTEXT,,,"auth + requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/pos.ts
 POST,/api/pos/admin-set-pin/:userId,AUTHENTICATED_MIDDLEWARE,NO_GLOBAL_COMPANY_CONTEXT,,,"auth + requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/pos.ts
+POST,/api/pos/connector-login,AUTHENTICATED_MIDDLEWARE,NO_GLOBAL_COMPANY_CONTEXT,,,auth,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/pos.ts
 POST,/api/pos/exchange-web-session,AUTHENTICATED_MIDDLEWARE,NO_GLOBAL_COMPANY_CONTEXT,,,auth,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/pos.ts
 POST,/api/pos/pin-login,HANDLER_CREDENTIAL_REVIEW,NO_GLOBAL_COMPANY_CONTEXT,,,,verifyPassword,YES,HANDLER_GUARD_REVIEW,backend/src/routes/pos.ts
 GET,/api/pos/sales-staff,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/pos.ts
@@ -1313,6 +1322,7 @@ PATCH,/api/scm/fabric-tracking/:id/supplier-code,AUTHENTICATED_MIDDLEWARE,COMPAN
 PATCH,/api/scm/fabric-tracking/:id/tier,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openReadPaths: [""/fabric-tracking/lite""] })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/fabric-tracking.ts
 POST,/api/scm/fabric-tracking/bulk-upsert,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openReadPaths: [""/fabric-tracking/lite""] })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/fabric-tracking.ts
 GET,/api/scm/fabric-tracking/lite,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openReadPaths: [""/fabric-tracking/lite""] })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/fabric-tracking.ts
+PATCH,/api/scm/fabric-tracking/pos-sofa-tier,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openReadPaths: [""/fabric-tracking/lite""] })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/fabric-tracking.ts
 GET,/api/scm/fleet-day/summary,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"", { readInheritsFrom: ""scm.transportation.last_mile"" })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/fleet-day-summary.ts
 GET,/api/scm/free-item-campaigns,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/free-item-campaigns.ts
 POST,/api/scm/free-item-campaigns,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/free-item-campaigns.ts

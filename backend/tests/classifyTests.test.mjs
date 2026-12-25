@@ -237,6 +237,7 @@ const MUST_GATE_MERGE = [
   "src/scm/lib/sofa-accessory-order.test.ts",
   "src/scm/lib/sofa-saved-layout.test.ts",
   "tests/sofaComboAccessories.test.ts",
+  "tests/sofaLengthPieces.test.ts",
   "tests/migrationNumbers.test.ts",
   /* A bucket holding a label that is not in the enum makes the tab 500 AND its
      count fall silently to 0 — 37 delivery orders were unreachable in

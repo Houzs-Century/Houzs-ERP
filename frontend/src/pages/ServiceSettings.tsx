@@ -76,7 +76,7 @@ function GeneralTab() {
         <LookupManager
           apiPath="/api/assr/lookups/resolution-methods"
           title="Resolution Methods"
-          description="How the case was resolved — replace, repair, on-site service, etc. Stored on each case as the slug; renaming is safe."
+          description="How the case was resolved — replace, repair, on-site service, etc. Renaming is safe."
         />
         <LookupManager
           apiPath="/api/assr/lookups/priorities"

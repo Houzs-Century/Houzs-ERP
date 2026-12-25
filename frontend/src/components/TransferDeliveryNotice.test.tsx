@@ -109,7 +109,7 @@ describe("TransferDeliveryNotice", () => {
   it("the phone lists the transfers and points to the computer instead of Arrange", () => {
     mount("mobile");
     expect(screen.queryByText("Arrange")).toBeNull();
-    expect(screen.getByText(/Arrange the lorry on a computer/)).toBeTruthy();
+    expect(screen.getByText(/Arrange the lorry in Delivery Planning/)).toBeTruthy();
   });
 
   it("the signature is the ordered id list", () => {

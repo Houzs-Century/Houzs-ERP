@@ -366,7 +366,7 @@ export function Team() {
       eyebrow: "Workspace · Hierarchy",
       title: "Org Chart",
       description:
-        "Who reports to whom. Reporting lines drive project access — a user sees projects where they or their manager is the PIC (when their role is scoped).",
+        "Who reports to whom. Reporting lines drive project access — a user sees projects where they or their manager is the PIC (when their role only sees their own).",
     },
     departments: {
       eyebrow: "Workspace · Teams",
@@ -378,7 +378,7 @@ export function Team() {
       eyebrow: "Workspace · Access Control",
       title: "Roles & Permissions",
       description:
-        "Pick a role on the left, then toggle its grants module by module. Select several roles to edit them together.",
+        "Pick a role on the left, then switch its access on or off, module by module. Select several roles to edit them together.",
     },
     mail: {
       eyebrow: "Workspace · Mail Center",
@@ -3205,7 +3205,7 @@ export function EditMemberPanel({
             ]}
           />
           <div className="mt-1 text-[10px] text-ink-muted">
-            Drives the member's colour and position scope.
+            Drives the member's colour and which positions they can have.
           </div>
         </EditMemberField>
         <EditMemberField write="department_ids" scoped={salesDirScoped}>
@@ -4813,7 +4813,7 @@ function DepartmentEditor({
             className="h-9 w-24 rounded-md border border-border bg-surface px-3 text-[13px]"
           />
           <div className="mt-1 text-[10px] text-ink-muted">
-            Lower numbers render first in the list.
+            Lower numbers come first in the list.
           </div>
         </div>
       </PanelSection>

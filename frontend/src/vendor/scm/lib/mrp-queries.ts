@@ -117,7 +117,7 @@ export type MrpResponse = {
 };
 
 /** Stock Status Report / MRP — recomputed server-side on every call. */
-export function useMrp(params: { category: string | null; warehouseId: string; includeUndated?: boolean }) {
+export function useMrp(params: { category: string | null; warehouseId: string; includeUndated?: boolean; enabled?: boolean }) {
   const { category, warehouseId, includeUndated } = params;
   /* Undated demand is HIDDEN unless the caller asks for it (owner 2026-08-18;
      same default as the server's parseIncludeUndated). Kept in one place so the
@@ -136,6 +136,7 @@ export function useMrp(params: { category: string | null; warehouseId: string; i
       return authedFetch<MrpResponse>(`/mrp${qs ? `?${qs}` : ''}`);
     },
     staleTime: 30_000,
+    enabled: params.enabled ?? true,
   });
 }
 

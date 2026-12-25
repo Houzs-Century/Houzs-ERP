@@ -703,3 +703,8 @@
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 640px) {
+  .searchBox { flex: 1 0 100%; }
+  .searchInput { width: 100%; }
+}

@@ -264,6 +264,7 @@ function DetailHeader({ eyebrow, title, subtitle, status, statusDoc, onBack, onE
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <StatusPill status={status} statusDoc={statusDoc} />
+          <FullPageButton />
           {onMap && (
             <button className="tinybtn" onClick={onMap} style={{ background: "var(--hz-c-surface-2)", border: "1px solid var(--line2)", color: "var(--ink)" }}>
               Map
@@ -1717,3 +1718,4 @@ import { DoEarlierPodAttempts } from "../components/scm-v2/DoEarlierPodAttempts"
 import { poDriftMode } from "../vendor/scm/lib/po-drift";
 import { returnCreditLabel, returnCreditLeftText } from "../vendor/scm/lib/return-credit-state";
 import { rackHeading, shortRackLabels } from "../vendor/scm/lib/rack-label";
+import { FullPageButton } from "./FullPageButton";

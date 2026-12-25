@@ -28,7 +28,7 @@
 // Back/Close → list, Delete → /scm/stock-takes.
 // ----------------------------------------------------------------------------
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
 import { History, Save, X, Trash2, Send, Ban, AlertTriangle, Search, Wand2, Undo2, RotateCcw, ChevronRight, ChevronDown, EyeOff, Rows3, List, Printer, Pencil, Plus, Camera, Download, Check, CornerUpLeft, ExternalLink } from 'lucide-react';
@@ -587,7 +587,7 @@ export const StockTakeDetail = () => {
       title: 'Reopen this cancelled stock take?',
       body:
         'It goes back to OPEN so you can count again. The sheet is refreshed to the ' +
-        'current system quantities for its scope, and any earlier counts on it are cleared.',
+        'current system quantities for the items it counts, and any earlier counts on it are cleared.',
       confirmLabel: 'Reopen',
     });
     if (!proceed) return;
@@ -1008,7 +1008,12 @@ export const StockTakeDetail = () => {
             <tbody>
               {(() => {
                 const colCount = visibleColumns.length + (isDraft ? 1 : 0);
-                const orderedCells = (cells: Record<CountSheetColumnKey, ReactNode>) => visibleColumns.map((key) => cells[key]);
+                const orderedCells = (cells: Record<CountSheetColumnKey, ReactNode>) => visibleColumns.map((key) => {
+                  const cell = cells[key];
+                  return isValidElement(cell)
+                    ? cloneElement(cell as ReactElement<Record<string, unknown>>, { 'data-label': COUNT_SHEET_HEADERS[key].label })
+                    : cell;
+                });
                 if (filteredLines.length === 0) {
                   return (
                     <tr><td colSpan={colCount} className={styles.emptyRow}>

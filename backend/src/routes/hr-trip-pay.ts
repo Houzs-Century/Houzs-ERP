@@ -13,7 +13,11 @@
 //   PATCH  /trip-pay/rows/:id   DELETE /trip-pay/rows/:id   (an edit marks the row HR-edited;
 //                                           removing a Planning row keeps it, paid nothing)
 // The same read runs every night at 00:05 MYT (lib/hr-trip-sync.ts).
+//   POST   /trip-pay/rows/check {month, checked, rows:[{id, rev}]}   HR's tick; a Planning change clears it
+//   POST   /trip-pay/rows/:id/planning {use: "planning"|"mine", rev}   settle a row that differs from Planning
 //   PUT    /trip-pay/missed {employeeId, month, missedDays|null, note}
+//   PUT    /trip-pay/amounts {employeeId, month, commissionSen, jobAllowanceSen, outstationSen,
+//                             overnightSen, note}   a person's month amounts set by HR; null = as worked out
 //   GET    /trip-rates   POST /trip-rates   DELETE /trip-rates/:id
 //   GET    /allowances?period   POST /allowances   PATCH|DELETE /allowances/:id
 //
@@ -25,7 +29,7 @@ import type { Context } from "hono";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb } from "../db/client";
-import { hr_allowances, hr_employees, hr_trip_missed_days, hr_trip_rate_versions, hr_trip_rows } from "../db/schema";
+import { hr_allowances, hr_employees, hr_trip_missed_days, hr_trip_month_amounts, hr_trip_rate_versions, hr_trip_row_changes, hr_trip_rows, hr_trip_sync_state, users } from "../db/schema";
 import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
@@ -42,6 +46,7 @@ import {
   tripMonthBounds,
   tripMonthOf,
   tripRatesProblem,
+  type TripAmounts,
   type TripEventType,
   type TripJobType,
   type TripKind,
@@ -49,7 +54,8 @@ import {
 } from "../scm/shared/hr-trip-pay";
 import { lockedPeriods } from "./lib/hr-payroll-store";
 import { ALLOWANCE_KINDS, ALLOWANCE_LABEL, type AllowanceKind } from "./lib/hr-payslip";
-import { jobTypeOfRow, loadTripMonth, nameIndex, rowHrEdited, tripMonthLocked } from "./lib/hr-trip-store";
+import { jobTypeOfRow, loadTripMonth, nameIndex, rowHrEdited, tripMonthLocked, type SourceRow } from "./lib/hr-trip-store";
+import { planningStateOf, rowRev } from "./lib/hr-trip-planning";
 import { syncTripMonth } from "./lib/hr-trip-sync";
 
 type Ctx = Context<{ Bindings: Env }>;
@@ -94,11 +100,14 @@ const rowOut = (r: RowRecord) => ({
   eventType: r.event_type,
   localTotalSen: Number(r.local_total_sen),
   allowanceOverrideSen: r.allowance_override_sen == null ? null : Number(r.allowance_override_sen),
+  overnightOverrideSen: r.overnight_override_sen == null ? null : Number(r.overnight_override_sen),
   state: r.state,
   postcode: r.postcode,
   lorryPlate: r.lorry_plate,
   hrEdited: rowHrEdited(r),
   sourceMissing: r.source_missing_at != null,
+  planning: planningStateOf(r),
+  rev: rowRev(r),
   driver1: { name: r.driver_1_name, employeeId: r.driver_1_employee_id },
   driver2: { name: r.driver_2_name, employeeId: r.driver_2_employee_id },
   helper1: { name: r.helper_1_name, employeeId: r.helper_1_employee_id },
@@ -112,14 +121,29 @@ hrTripPay.get("/trip-pay", async (c) => {
   const month = c.req.query("month") ?? tripMonthOf(today);
   if (!PERIOD.test(month)) return c.json({ error: "bad_period", message: "Pick a month." }, 400);
   const db = getDb(c.env);
-  const [t, locked] = await Promise.all([loadTripMonth(db, co.companyId, month, today), tripMonthLocked(db, co.companyId, month)]);
+  const inMonth = and(eq(hr_trip_rows.company_id, co.companyId), eq(hr_trip_rows.trip_month, month), isNull(hr_trip_rows.removed_at));
+  const [t, locked, changes, checkers, sync] = await Promise.all([
+    loadTripMonth(db, co.companyId, month, today),
+    tripMonthLocked(db, co.companyId, month),
+    db
+      .select({ rowId: hr_trip_row_changes.row_id, kind: hr_trip_row_changes.kind, changes: hr_trip_row_changes.changes, at: hr_trip_row_changes.changed_at })
+      .from(hr_trip_row_changes)
+      .innerJoin(hr_trip_rows, eq(hr_trip_rows.id, hr_trip_row_changes.row_id))
+      .where(inMonth)
+      .orderBy(desc(hr_trip_row_changes.changed_at), desc(hr_trip_row_changes.id)),
+    db.selectDistinct({ id: users.id, name: users.name }).from(users).innerJoin(hr_trip_rows, eq(hr_trip_rows.checked_by, users.id)).where(inMonth),
+    db.select({ at: hr_trip_sync_state.last_run_at }).from(hr_trip_sync_state).where(eq(hr_trip_sync_state.company_id, co.companyId)).limit(1),
+  ]);
+  const checkerName = new Map(checkers.map((u) => [u.id, u.name]));
+  const changesOf = new Map<number, { kind: string; changes: unknown; at: string }[]>();
+  for (const { rowId, ...ch } of changes) changesOf.set(rowId, [...(changesOf.get(rowId) ?? []), ch]);
   const byName = nameIndex(t.people);
   const who = (id: number) => t.people.find((p) => p.id === id);
   const people = [...t.pay.values()]
     .map((p) => {
       const e = who(p.employeeId);
       const m = t.missed.get(p.employeeId);
-      return { ...p, empNo: e?.empNo ?? "", name: e?.name ?? "", missed: p.drove ? (m ?? null) : null };
+      return { ...p, empNo: e?.empNo ?? "", name: e?.name ?? "", missed: p.drove ? (m ?? null) : null, handSet: t.handSet.get(p.employeeId) ?? null };
     })
     .sort((a, b) => Number(b.drove) - Number(a.drove) || a.name.localeCompare(b.name));
   const resolved = (p: { name: string; employeeId: number | null }) => (p.employeeId ?? (p.name ? byName(p.name) : null));
@@ -135,6 +159,9 @@ hrTripPay.get("/trip-pay", async (c) => {
       return {
         ...o,
         pay,
+        checkedAt: r.checked_at,
+        checkedBy: r.checked_by == null ? null : (checkerName.get(r.checked_by) ?? null),
+        changes: changesOf.get(r.id) ?? [],
         matched: {
           driver1: o.driver1.name || o.driver1.employeeId != null ? resolved(o.driver1) : undefined,
           driver2: o.driver2.name || o.driver2.employeeId != null ? resolved(o.driver2) : undefined,
@@ -153,6 +180,7 @@ hrTripPay.get("/trip-pay", async (c) => {
       overnightSen: people.reduce((s, p) => s + p.overnightSen, 0),
     },
     sources: [...new Set(t.rows.map((r) => r.source))],
+    planningReadAt: sync.at(0)?.at ?? null,
     canManage: canManage(c),
   });
 });
@@ -238,11 +266,17 @@ type RowInput = {
   eventType: TripEventType | null;
   localTotalSen: number;
   allowanceOverrideSen: number | null;
+  overnightOverrideSen: number | null | undefined;
   state: string;
   postcode: string;
   lorryPlate: string;
   names: { driver_1_name: string; driver_2_name: string; helper_1_name: string; helper_2_name: string };
 };
+
+function optionalSen(v: unknown): number | null | "bad" {
+  if (v == null || v === "") return null;
+  return typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : "bad";
+}
 
 function parseRow(b: Record<string, unknown>): RowInput | string {
   const tripDate = str(b.tripDate);
@@ -259,6 +293,8 @@ function parseRow(b: Record<string, unknown>): RowInput | string {
     if (!Number.isInteger(n) || n < 0) return "Allowance must be RM 0.00 or more, or left blank.";
     allowanceOverrideSen = n;
   }
+  const overnightOverrideSen = b.overnightOverrideSen === undefined ? undefined : optionalSen(b.overnightOverrideSen);
+  if (overnightOverrideSen === "bad") return "Overnight must be RM 0.00 or more, or left blank.";
   const names = { driver_1_name: str(b.driver1, 80), driver_2_name: str(b.driver2, 80), helper_1_name: str(b.helper1, 80), helper_2_name: str(b.helper2, 80) };
   if (!names.driver_1_name && !names.driver_2_name) return "Name the driver.";
   return {
@@ -270,6 +306,7 @@ function parseRow(b: Record<string, unknown>): RowInput | string {
     eventType,
     localTotalSen: sen,
     allowanceOverrideSen,
+    overnightOverrideSen,
     state: str(b.state, 60),
     postcode: str(b.postcode, 10),
     lorryPlate: str(b.lorryPlate, 30),
@@ -301,6 +338,7 @@ hrTripPay.post("/trip-pay/rows", async (c) => {
       event_type: r.eventType,
       local_total_sen: r.localTotalSen,
       allowance_override_sen: r.allowanceOverrideSen,
+      overnight_override_sen: r.overnightOverrideSen ?? null,
       state: r.state,
       postcode: r.postcode,
       lorry_plate: r.lorryPlate,
@@ -339,11 +377,13 @@ hrTripPay.patch("/trip-pay/rows/:id", async (c) => {
       event_type: r.eventType,
       local_total_sen: r.localTotalSen,
       allowance_override_sen: r.allowanceOverrideSen,
+      overnight_override_sen: r.overnightOverrideSen === undefined ? cur.overnight_override_sen : r.overnightOverrideSen,
       state: r.state,
       postcode: r.postcode,
       lorry_plate: r.lorryPlate,
       ...r.names,
       hr_edited: true,
+      source_kept_at: planningStateOf(cur).status === "DIFFERS" ? null : new Date().toISOString(),
       driver_1_employee_id: keep(r.names.driver_1_name, cur.driver_1_name, cur.driver_1_employee_id),
       driver_2_employee_id: keep(r.names.driver_2_name, cur.driver_2_name, cur.driver_2_employee_id),
       helper_1_employee_id: keep(r.names.helper_1_name, cur.helper_1_name, cur.helper_1_employee_id),
@@ -352,6 +392,69 @@ hrTripPay.patch("/trip-pay/rows/:id", async (c) => {
     })
     .where(eq(hr_trip_rows.id, id));
   await audit(c, { action: "hr.trip.row_edit", entityType: "hr_trip_row", entityId: id, summary: `Edited trip row ${r.tripDate}`, meta: { before: rowOut(cur), after: r } });
+  return c.json({ ok: true });
+});
+
+const STALE = { error: "stale", message: "This row changed since the page was loaded. Look at it again, then choose." } as const;
+
+hrTripPay.post("/trip-pay/rows/check", async (c) => {
+  if (!canManage(c)) return c.json(FORBIDDEN, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const b = await readBody(c);
+  const month = str(b.month);
+  const sent = Array.isArray(b.rows) ? (b.rows as unknown[]) : [];
+  const revOf = new Map<number, string>();
+  for (const x of sent) {
+    const { id, rev } = (x ?? {}) as { id?: unknown; rev?: unknown };
+    if (Number.isSafeInteger(id) && typeof rev === "string") revOf.set(id as number, rev);
+  }
+  if (!PERIOD.test(month) || typeof b.checked !== "boolean" || !sent.length || sent.length > 2000 || revOf.size !== sent.length) {
+    return c.json({ error: "validation_failed", message: "Pick the rows to check." }, 400);
+  }
+  const db = getDb(c.env);
+  if (await tripMonthLocked(db, co.companyId, month)) return c.json(LOCKED(month), 409);
+  const mine = and(eq(hr_trip_rows.company_id, co.companyId), eq(hr_trip_rows.trip_month, month), isNull(hr_trip_rows.removed_at));
+  const done = await db.transaction(async (tx) => {
+    const rows = await tx.select().from(hr_trip_rows).where(and(mine, inArray(hr_trip_rows.id, [...revOf.keys()]))).for("update");
+    const ok = rows.filter((r) => !b.checked || (rowRev(r) === revOf.get(r.id) && planningStateOf(r).status !== "DIFFERS")).map((r) => r.id);
+    const set = b.checked ? { checked_at: new Date().toISOString(), checked_by: c.get("user").id } : { checked_at: null, checked_by: null };
+    if (ok.length) await tx.update(hr_trip_rows).set(set).where(and(mine, inArray(hr_trip_rows.id, ok)));
+    return ok;
+  });
+  if (done.length) {
+    await audit(c, { action: b.checked ? "hr.trip.check" : "hr.trip.uncheck", entityType: "hr_trip_month", entityId: month, summary: `${b.checked ? "Checked" : "Unchecked"} ${done.length} trip row(s) of ${month}`, meta: { rows: done } });
+  }
+  return c.json({ ok: true, done: done.length, skipped: revOf.size - done.length });
+});
+
+hrTripPay.post("/trip-pay/rows/:id/planning", async (c) => {
+  if (!canManage(c)) return c.json(FORBIDDEN, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const id = intParam(c, "id");
+  if (!id) return c.json({ error: "bad_id" }, 400);
+  const b = await readBody(c);
+  if (b.use !== "planning" && b.use !== "mine") return c.json({ error: "validation_failed", message: "Choose Planning's version or yours." }, 400);
+  const db = getDb(c.env);
+  const mine = and(eq(hr_trip_rows.company_id, co.companyId), eq(hr_trip_rows.id, id), isNull(hr_trip_rows.removed_at));
+  const cur = (await db.select().from(hr_trip_rows).where(mine).limit(1)).at(0);
+  if (!cur) return c.json({ error: "not_found_in_company" }, 404);
+  if (await tripMonthLocked(db, co.companyId, cur.trip_month)) return c.json(LOCKED(cur.trip_month), 409);
+  const { status, differs } = planningStateOf(cur);
+  if (rowRev(cur) !== b.rev || (status !== "DIFFERS" && status !== "KEPT")) return c.json(STALE, 409);
+  const now = new Date().toISOString();
+  const { source: _s, source_ref: _r, ...content } = cur.source_row as SourceRow;
+  const set = b.use === "planning" ? { ...content, hr_edited: false, source_kept_at: null, updated_at: now } : { hr_edited: true, source_kept_at: now, updated_at: now };
+  const done = await db.update(hr_trip_rows).set(set).where(and(mine, eq(hr_trip_rows.updated_at, cur.updated_at), eq(hr_trip_rows.source_row_at, cur.source_row_at ?? now))).returning({ id: hr_trip_rows.id });
+  if (!done.length) return c.json(STALE, 409);
+  await audit(c, {
+    action: b.use === "planning" ? "hr.trip.use_planning" : "hr.trip.keep_mine",
+    entityType: "hr_trip_row",
+    entityId: id,
+    summary: `${b.use === "planning" ? "Took Planning's version of" : "Kept HR's version of"} trip row ${cur.trip_date} ${cur.doc_no}`,
+    meta: { before: rowOut(cur), differs },
+  });
   return c.json({ ok: true });
 });
 
@@ -401,6 +504,52 @@ hrTripPay.put("/trip-pay/missed", async (c) => {
       .onConflictDoUpdate({ target: [hr_trip_missed_days.employee_id, hr_trip_missed_days.trip_month], set });
   }
   await audit(c, { action: "hr.trip.missed", entityType: "hr_employee", entityId: employeeId, summary: `${emp.emp_no} missed days ${month}: ${clear ? "from punches" : days}` });
+  return c.json({ ok: true });
+});
+
+const AMOUNT_LABEL = { commissionSen: "Commission", jobAllowanceSen: "Job allowances", outstationSen: "Outstation", overnightSen: "Overnight" } as const;
+
+hrTripPay.put("/trip-pay/amounts", async (c) => {
+  if (!canManage(c)) return c.json(FORBIDDEN, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const b = await readBody(c);
+  const month = str(b.month);
+  const employeeId = Number(b.employeeId);
+  if (!PERIOD.test(month) || !Number.isInteger(employeeId) || employeeId <= 0) return c.json({ error: "validation_failed", message: "Pick a person and a month." }, 400);
+  const sent = { commissionSen: b.commissionSen, jobAllowanceSen: b.jobAllowanceSen, outstationSen: b.outstationSen, overnightSen: b.overnightSen };
+  const set: TripAmounts = { commissionSen: null, jobAllowanceSen: null, outstationSen: null, overnightSen: null };
+  for (const k of Object.keys(AMOUNT_LABEL) as (keyof TripAmounts)[]) {
+    const v = sent[k] === undefined ? "bad" : optionalSen(sent[k]);
+    if (v === "bad") return c.json({ error: "validation_failed", message: `${AMOUNT_LABEL[k]} must be RM 0.00 or more, or left blank.` }, 400);
+    set[k] = v;
+  }
+  const db = getDb(c.env);
+  const emp = (await db.select({ emp_no: hr_employees.emp_no }).from(hr_employees).where(and(eq(hr_employees.company_id, co.companyId), eq(hr_employees.id, employeeId))).limit(1)).at(0);
+  if (!emp) return c.json({ error: "not_found_in_company" }, 404);
+  if (await tripMonthLocked(db, co.companyId, month)) return c.json(LOCKED(month), 409);
+  const mine = and(eq(hr_trip_month_amounts.company_id, co.companyId), eq(hr_trip_month_amounts.employee_id, employeeId), eq(hr_trip_month_amounts.trip_month, month));
+  const before = (await db.select().from(hr_trip_month_amounts).where(mine).limit(1)).at(0) ?? null;
+  const note = str(b.note) || null;
+  const clear = Object.values(set).every((v) => v == null);
+  if (clear) {
+    await db.delete(hr_trip_month_amounts).where(mine);
+  } else {
+    const values = {
+      commission_sen: set.commissionSen,
+      job_allowance_sen: set.jobAllowanceSen,
+      outstation_sen: set.outstationSen,
+      overnight_sen: set.overnightSen,
+      note,
+      updated_at: new Date().toISOString(),
+      updated_by: c.get("user").id,
+    };
+    await db
+      .insert(hr_trip_month_amounts)
+      .values({ company_id: co.companyId, employee_id: employeeId, trip_month: month, ...values })
+      .onConflictDoUpdate({ target: [hr_trip_month_amounts.company_id, hr_trip_month_amounts.employee_id, hr_trip_month_amounts.trip_month], set: values });
+  }
+  await audit(c, { action: "hr.trip.amounts", entityType: "hr_employee", entityId: employeeId, summary: `${emp.emp_no} trip pay amounts ${month}: ${clear ? "as worked out" : "set by HR"}`, meta: { before, after: { ...set, note } } });
   return c.json({ ok: true });
 });
 

@@ -492,7 +492,7 @@ export function ExportDialog({ model, book, supplierName, sizesOf, today, onClos
       await downloadComboWorkbook(comboSheets(scope.lines, supplierName, sizesOf), combosFileName(supplierName ?? 'Products', today));
       onClose();
     } catch (e) {
-      void notify({ title: "Couldn't build the file", body: errText(e), tone: 'error' });
+      void notify({ title: "Couldn't make the file", body: errText(e), tone: 'error' });
     }
   };
 

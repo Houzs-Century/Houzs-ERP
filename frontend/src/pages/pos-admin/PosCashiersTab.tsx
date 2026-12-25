@@ -37,7 +37,7 @@ export function PosCashiersTab() {
     if (problem) { toast.error(problem); return; }
     try {
       await api.post(`${POS_ADMIN}/cashiers/${c.id}/pin`, { pin });
-      toast.success(`PIN reset for ${c.name}. It reaches devices on their next sync.`);
+      toast.success(`PIN reset for ${c.name}. The tills get it the next time they connect.`);
     } catch (e) {
       toast.error(errText(e, "Could not reset the PIN."));
     }
@@ -46,7 +46,7 @@ export function PosCashiersTab() {
   async function setActive(c: PosCashier, active: boolean) {
     try {
       await api.patch(`${POS_ADMIN}/cashiers/${c.id}`, { active });
-      toast.success(active ? `${c.name} is active` : `${c.name} deactivated; the tile disappears on the next sync`);
+      toast.success(active ? `${c.name} is active` : `${c.name} deactivated; the tile disappears the next time the tills connect`);
       cashiers.reload();
     } catch (e) {
       toast.error(errText(e, "Could not update the cashier."));

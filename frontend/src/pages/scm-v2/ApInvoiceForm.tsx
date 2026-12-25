@@ -306,7 +306,7 @@ export const ApInvoiceForm = ({
             padding: '6px 8px', borderRadius: 6, border: `1px dashed ${dragOver ? 'var(--c-orange)' : 'var(--border-weak, #e3e1da)'}`,
           }}>
           <label style={{ fontSize: 'var(--fs-12)', color: 'var(--c-orange)', cursor: 'pointer', fontWeight: 600, whiteSpace: 'nowrap' }}>
-            📷 {extract.isPending ? 'Reading…' : 'Scan bill (OCR)'}
+            📷 {extract.isPending ? 'Reading…' : 'Scan bill'}
             <input type="file" multiple accept={PV_FILE_ACCEPT} aria-label="Scan bill files" style={{ display: 'none' }}
               disabled={extract.isPending}
               onChange={(e) => { void onScanFiles(e.target.files); e.target.value = ''; }} />

@@ -17,6 +17,7 @@ import {
   PASSWORD_CHANGE_SESSION_TTL_SECONDS,
 } from "../services/auth";
 import { fieldPinLogin } from "./fieldPinLogin";
+import { SESSION_ORIGIN_POS_AI } from "../services/posAiSession";
 import { bustUserSessions } from "../services/sessionCache";
 import { isFinanceViewer, isProductCostViewer } from "../services/pmsAccess";
 import { userCanWriteScmConfig } from "../services/positionPolicy";
@@ -747,7 +748,7 @@ async function requireAuthed(c: any) {
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token) return { error: "Unauthorized" as const, token: "" };
   const user = await getUserBySession(c.env, token);
-  if (!user) return { error: "Unauthorized" as const, token: "" };
+  if (!user || user.session_origin === SESSION_ORIGIN_POS_AI) return { error: "Unauthorized" as const, token: "" };
   return { user, token };
 }
 

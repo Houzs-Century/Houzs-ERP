@@ -73,7 +73,7 @@ export function PosSyncStatusTab() {
       {critical.length === 0 && open.length > 0 && (
         <div className="mb-2 flex items-start gap-2 rounded-md border border-amber-500 bg-amber-50 dark:bg-amber-950/40 p-2 text-[11.5px] text-amber-900 dark:text-amber-300">
           <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-          <div>{open.map((a) => `${a.terminal_code ?? "?"}: ${a.title.toLowerCase()}`).join("; ")}. Connect the device and open the POS app to sync; the alert closes on its own at zero pending.</div>
+          <div>{open.map((a) => `${a.terminal_code ?? "?"}: ${a.title.toLowerCase()}`).join("; ")}. Connect the device and open the POS app so it can send them; the alert closes on its own at zero pending.</div>
         </div>
       )}
       <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -92,7 +92,7 @@ export function PosSyncStatusTab() {
       {d && d.terminals.length === 0 && <Empty>No terminal yet. Create one on the Terminals tab, then prepare the device.</Empty>}
       {d && d.terminals.length > 0 && (
         <Table minWidth={1040} head={<>
-          <th className={th}>Terminal</th><th className={th}>Device</th><th className={th}>Event</th><th className={th}>Last seen</th><th className={th}>Last sync</th><th className={cn(th, "text-right")}>Pending</th><th className={cn(th, "text-right")}>Pending RM</th><th className={th}>Status</th><th className={th} />
+          <th className={th}>Terminal</th><th className={th}>Device</th><th className={th}>Event</th><th className={th}>Last seen</th><th className={th}>Last sent</th><th className={cn(th, "text-right")}>Pending</th><th className={cn(th, "text-right")}>Pending RM</th><th className={th}>Status</th><th className={th} />
         </>}>
           {d.terminals.map((t) => {
             const hb = Math.max(1, d.thresholds.heartbeat_minutes) / 60;

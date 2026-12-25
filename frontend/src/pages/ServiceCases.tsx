@@ -238,7 +238,7 @@ function caseUrgency(c: AssrCase): Urgency {
 function formatCountdown(h: number | null | undefined): string | null {
   if (h == null) return null;
   const abs = Math.abs(h);
-  const txt = abs >= 48 ? `${Math.round(abs / 24)}d` : `${Math.max(1, Math.round(abs))}h`;
+  const txt = abs >= 48 ? `${Math.floor(abs / 24)}d` : `${Math.max(1, Math.round(abs))}h`;
   return h < 0 ? `${txt} overdue` : `${txt} left`;
 }
 
@@ -278,23 +278,23 @@ const SERVICE_ADMIN_VIEWS: ServiceView[] = ["settings", "lead_time"];
 
 const VIEW_HEADER: Record<
   Exclude<ServiceView, "settings">,
-  { title: string; description: string }
+  { title: string; about: string | null }
 > = {
   hub: {
     title: "Service",
-    description: "Cases, quality metrics and service maintenance — pick a section.",
+    about: null,
   },
   cases: {
     title: "Service Cases",
-    description: "Service & Warranty Requests — Managed end-to-end.",
+    about: null,
   },
   metrics: {
     title: "Quality Overview",
-    description: "Performance breakdown — SLA, supplier ratings, resolution times.",
+    about: null,
   },
   lead_time: {
     title: "Lead Time Portal",
-    description: "Per-stage SLA targets. Switch profile (Normal / Peak / Custom) and amend with reason.",
+    about: "How long a case may stay at each stage. Switch between Normal, Peak and Custom, and say why when you change it.",
   },
 };
 
@@ -340,7 +340,7 @@ export function ServiceCases() {
         <PageHeader
           eyebrow="Operations · Service"
           title={VIEW_HEADER[view].title}
-          description={VIEW_HEADER[view].description}
+          description={VIEW_HEADER[view].about ?? undefined}
           primaryAction={
             view === "cases" ? (
               <Button
@@ -358,10 +358,10 @@ export function ServiceCases() {
       {view === "hub" && (
         <HubGrid
           cards={[
-            { key: "cases", label: "Service Cases", description: VIEW_HEADER.cases.description, icon: ClipboardList, onClick: () => navigate("/assr?view=cases") },
-            { key: "metrics", label: "Quality Overview", description: VIEW_HEADER.metrics.description, icon: ShieldCheck, onClick: () => navigate("/assr?view=metrics") },
+            { key: "cases", label: "Service Cases", description: "Every complaint, from the first report to the customer's goods put right.", icon: ClipboardList, onClick: () => navigate("/assr?view=cases") },
+            { key: "metrics", label: "Quality Overview", description: "How many cases are open, how long they take, and whose goods come back.", icon: ShieldCheck, onClick: () => navigate("/assr?view=metrics") },
             ...(canManageService
-              ? [{ key: "settings", label: "Service Maintenance", description: "Picker lists, SLA lead-time targets and module defaults.", icon: Wrench, onClick: () => navigate("/assr?view=settings") }]
+              ? [{ key: "settings", label: "Service Maintenance", description: "The lists people choose from, and how long each stage may take.", icon: Wrench, onClick: () => navigate("/assr?view=settings") }]
               : []),
           ]}
         />
@@ -940,10 +940,10 @@ function CasesView({
                 "/api/assr/sync-delivery-orders",
                 {}
               );
-              toast.success(`Delivery orders refreshed — ${r.upserted} of ${r.fetched} synced`);
+              toast.success(`Delivery orders refreshed — ${r.upserted} of ${r.fetched} brought in`);
               list.reload();
             } catch (e: any) {
-              toast.error(e?.message || "DO sync failed");
+              toast.error(e?.message || "Could not get the delivery orders. Try again.");
             } finally {
               setSyncingDo(false);
             }
@@ -2022,7 +2022,7 @@ function PullFromAutoCount({
           : status === 422
             ? `${doc} isn't a West/East-Malaysia/SG sales order.`
             : status === 503
-              ? "AutoCount sync is currently off — try again later."
+              ? "Getting data from AutoCount is switched off. Try again later."
               : "Couldn't reach AutoCount — try again."
       );
       setState("error");
@@ -3342,7 +3342,7 @@ function DetailContent({
           <div className="font-semibold text-err">Failed to load case</div>
           <div className="mt-1 text-[12px] text-ink-secondary break-words">{detail.error}</div>
           <div className="mt-2 text-[11px] text-ink-muted">
-            If you just added QMS features, make sure migrations 011–013 have been applied.
+            If this part was added recently, ask IT to finish setting it up.
           </div>
         </div>
       )}
@@ -5963,8 +5963,7 @@ function LeadTimePill({
       : "bg-synced/10 text-synced";
 
   const priorityName =
-    priorityMap[c.priority] ||
-    c.priority.charAt(0).toUpperCase() + c.priority.slice(1);
+    priorityMap[c.priority] || (c.priority ? c.priority.charAt(0).toUpperCase() + c.priority.slice(1) : "No priority");
   const snapshotIso = c.stage_entered_at
     ? formatDateTime(c.stage_entered_at)
     : null;

@@ -706,7 +706,7 @@ const SkuMasterTab = () => {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-5">
-        <div className="flex gap-2">
+        <div className="flex gap-2 max-sm:w-full max-sm:overflow-x-auto max-sm:[&>*]:shrink-0">
           {CATEGORIES.map((c) => (
             <CategoryChip
               key={c.value}
@@ -718,7 +718,7 @@ const SkuMasterTab = () => {
           ))}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 max-sm:w-full max-sm:flex-wrap max-sm:gap-2">
           <div className={styles.searchBox}>
             <Search {...ICON_PROPS} className={styles.searchIcon} />
             <input
@@ -857,7 +857,7 @@ const SkuMasterTab = () => {
           rows={isLoading || searching ? null : rows}
           onFilteredRowsChange={setGridRows}
           loading={isLoading || searching}
-          emptyLabel="No products yet. Run the seed import if you just migrated the schema."
+          emptyLabel="No products yet. If the system was only just set up, ask IT to load the products."
           getRowKey={(r) => r.id}
           columns={gridColumns}
           onRowClick={(r) => setSuppliersRow(r)}
@@ -953,7 +953,7 @@ const SkuMasterTab = () => {
                   <Package size={32} strokeWidth={1.5} />
                   <div style={{ marginTop: 8 }}>No products yet.</div>
                   <div style={{ marginTop: 4, fontSize: 'var(--fs-12)' }}>
-                    Run the seed import if you just migrated the schema.
+                    If the system was only just set up, ask IT to load the products.
                   </div>
                 </td>
               </tr>
@@ -1068,7 +1068,7 @@ const MAINTENANCE_TABS: {
   // Supply Category pool (owner spec 2026-06-12) — drives the Suppliers list
   // filter chips and the supplier create/edit form's multi-select toggles.
   // Empty pool falls back to Sofa / Bedframe / Mattress / Accessory / Service.
-  { key: 'supplierCategories', label: 'Supplier Categories', description: 'Supply Category pool (e.g. Sofa, Bedframe, Mattress). Feeds the Suppliers list filter chips + the supplier form’s Supply Category toggles. Empty = default five (Sofa / Bedframe / Mattress / Accessory / Service).', priced: false, section: 'Products Maintenance' },
+  { key: 'supplierCategories', label: 'Supplier Categories', description: 'Supply Category pool (e.g. Sofa, Bedframe, Mattress). Used for the filter buttons on the Suppliers list and the Supply Category switches on the supplier form. Empty = default five (Sofa / Bedframe / Mattress / Accessory / Service).', priced: false, section: 'Products Maintenance' },
 ];
 
 /**
@@ -1257,7 +1257,7 @@ export const MaintenanceTab = ({
           } catch (e) {
             void notify({
               title: `Rename ${r.from} → ${r.to} failed`,
-              body: `${e instanceof Error ? e.message : 'Something went wrong.'}\nNothing was partially renamed for this pair; fix and retry.`,
+              body: `${e instanceof Error ? e.message : 'Something went wrong.'}\nNeither of the two was renamed. Fix it and try again.`,
               tone: 'error',
             });
             return;
@@ -1277,18 +1277,16 @@ export const MaintenanceTab = ({
   };
 
   if (resolved.isLoading || (wantMasterFallback && masterFallback.isPending)) {
-    return <p className={styles.eyebrow}>Loading maintenance config…</p>;
+    return <p className={styles.eyebrow}>Loading maintenance settings…</p>;
   }
 
   if (resolved.isError) {
     return (
       <div className={styles.bannerErr}>
-        <strong>Failed to load maintenance config.</strong>{' '}
+        <strong>Could not load the maintenance settings.</strong>{' '}
         {resolved.error instanceof Error ? resolved.error.message : String(resolved.error)}
         <div style={{ marginTop: 6, fontSize: 'var(--fs-12)', color: 'var(--hz-c-ink-muted)' }}>
-          The <code>maintenance_config_history</code> table likely doesn't exist
-          yet. Run migration <code>0039_hookka_products_port.sql</code> against
-          Supabase, then refresh.
+          This part may not be set up yet. Ask IT to finish it, then refresh the page.
         </div>
       </div>
     );
@@ -1299,8 +1297,7 @@ export const MaintenanceTab = ({
       <div className={styles.bannerWarn}>
         {emptyHint ?? (
           <>
-            No maintenance config baseline found. The migration ran but the master
-            baseline row is missing — re-apply migration 0039 to seed it.
+            The starting settings are missing. Ask IT to add them.
           </>
         )}
       </div>
@@ -1310,7 +1307,7 @@ export const MaintenanceTab = ({
   if (!active) {
     return (
       <div className={styles.bannerWarn}>
-        No maintenance sections visible for this scope.
+        There are no maintenance sections to show here.
       </div>
     );
   }
@@ -2035,7 +2032,7 @@ const SofaQuickPresetsList = ({
   const removeAt = async (idx: number) => {
     if (!(await askConfirm({
       title: `Remove preset "${items[idx]?.label ?? '?'}"?`,
-      body: '(Existing combos with this preset_id keep working.)',
+      body: '(Combos already made with it keep working.)',
       confirmLabel: 'Remove',
       danger: true,
     }))) return;
@@ -2065,9 +2062,9 @@ const SofaQuickPresetsList = ({
     <div className={styles.maintList}>
       {isUsingFallback && editMode && (
         <div className={styles.bannerWarn} style={{ marginBottom: 8 }}>
-          Showing the default 11-entry list. Hit Save to lift these into the
-          stored config and start customising — existing combos that reference
-          preset_id will keep resolving against the same ids.
+          Showing the default 11-entry list. Press Save to keep these as your
+          own list and change them. Combos already made
+          keep working.
         </div>
       )}
       {items.map((p, i) => (
@@ -3443,7 +3440,7 @@ const ProductSuppliersDrawer = ({
                 </h3>
                 {groups.length === 0 ? (
                   <p style={{ fontSize: 'var(--fs-13)', color: 'var(--hz-c-ink-muted)' }}>
-                    No variant options configured for this model{row.category ? ` (${mfgCategoryLabel(row.category)})` : ''}.
+                    No variant options set up for this model{row.category ? ` (${mfgCategoryLabel(row.category)})` : ''}.
                   </p>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
@@ -3901,7 +3898,7 @@ const SpecialsHistoryDialog = ({
       </header>
       <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-4)' }}>
         {history.length === 0 && (
-          <p style={{ textAlign: 'center', color: 'var(--hz-c-ink-muted)' }}>No specials changes yet — the baseline snapshot is the only entry.</p>
+          <p style={{ textAlign: 'center', color: 'var(--hz-c-ink-muted)' }}>No specials changes yet — only the first copy is here.</p>
         )}
         {history.map((entry) => {
           const slice = (entry.addons ?? []).filter((a) => Array.isArray(a.categories) && a.categories.includes(category));
@@ -3967,7 +3964,7 @@ const MaintenanceHistoryDialog = ({
       <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-4)' }}>
         {history.length === 0 && (
           <p style={{ textAlign: 'center', color: 'var(--hz-c-ink-muted)' }}>
-            No maintenance changes yet — the baseline migration row is the only entry.
+            No maintenance changes yet — only the starting set is here.
           </p>
         )}
         {history.map((entry) => {

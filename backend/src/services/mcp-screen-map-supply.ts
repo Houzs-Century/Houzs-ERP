@@ -110,11 +110,11 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
   {
     path: "/scm/procurement-overview",
     title: "Procurement Overview",
-    purpose: "Read-only procurement dashboard: outstanding PO value by due date, which supplier delays most (lead time, on-time share), excess stock (dead and buffer), stock turnover and top / low sellers. Filter by category, supplier and warehouse. Used by purchasers and management to decide what to chase or stop buying.",
+    purpose: "Read-only procurement dashboard. Overview tab: what is overdue and still to come, the PO lines behind it with the late ones first, and which supplier delays most. Lead time & stock tab: lead time, excess stock (dead and buffer), stock turnover, top and low sellers. Filter by category, supplier and warehouse. Used by purchasers and management to decide what to chase or stop buying.",
     sidebar: `${SB_PROC} > Procurement Overview`,
     gate: { kind: "scm", area: PO, allowSalesDirector: true },
     keywords: ["procurement overview", "purchasing dashboard", "supplier delay", "dead stock", "采购概览", "供应商延误", "呆滞库存", "gambaran perolehan"],
-    sections: ["Which supplier delays most", "Lead time", "Excess stock · dead and buffer", "Stock turnover and sellers", "Top and low sellers"],
+    sections: ["Which supplier delays most", "Lead time", "Excess stock · dead and buffer", "Stock turnover", "Top and low sellers"],
     tabs: [],
     actions: [
       act("All categories", "field", "Filters every panel to one product category.", PO_VIEW),
@@ -344,7 +344,7 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     tabs: [],
     actions: [
       act("New category", "button", "Creates a category.", PROD_EDIT, "Adds a category."),
-      act("Edit metadata", "menu", "Edits the category name and details.", PROD_EDIT),
+      act("Edit details", "menu", "Edits the category name and details.", PROD_EDIT),
       act("Move up", "menu", "Moves the category up in the order.", PROD_EDIT),
       act("Move down", "menu", "Moves the category down.", PROD_EDIT),
       act("Delete…", "menu", "Deletes the category.", PROD_EDIT, "Irreversible."),
@@ -856,7 +856,7 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     sections: ["Items"],
     tabs: [],
     actions: [
-      act("Variant bucket *", "field", "The exact stock bucket to move.", TRF_EDIT),
+      act("Variant *", "field", "The exact stock bucket to move.", TRF_EDIT),
       act("Add line", "button", "Adds a line.", TRF_EDIT),
       act("Post Transfer", "button", "Posts the transfer.", TRF_EDIT, "Source stock down, destination up at the same cost; auto-cancelled if any line fails."),
       act("Cancel", "button", "Leaves without saving.", TRF_EDIT),
@@ -990,12 +990,12 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
   {
     path: "/scm/logistic-overview",
     title: "Logistic Overview",
-    purpose: "Read-only logistics dashboard: delivered in the period, still to deliver by due date, order status breakdown, monthly volume, process gaps and lists to chase.",
+    purpose: "Read-only logistics dashboard. Deliveries: what needs somebody today (delivering today, past the delivery date, due soon without stock, ready without a date), what is still to deliver, what went out in the period by day, region and lorry, on-time delivery, and records not finished in the system. Lorry capacity: how full the lorries were, each lorry, and Google against GPS.",
     sidebar: `${SB_TR} > Logistic Overview`,
     gate: scm(DRV),
-    keywords: ["logistic overview", "delivery dashboard", "物流概览", "gambaran logistik"],
-    sections: ["1 · Delivered in the period", "2 · Still to deliver · as of today", "3 · Reports", "4 · Lists to chase"],
-    tabs: [],
+    keywords: ["logistic overview", "delivery dashboard", "lorry capacity", "物流概览", "罗里用了多少", "gambaran logistik"],
+    sections: ["To do now", "Still to deliver", "Where the orders are", "What went out", "On-time delivery", "Reports", "Not finished in the system", "How full the lorries were", "Each lorry"],
+    tabs: ["Deliveries", "Lorry capacity"],
     actions: [
       act("See these orders", "link", "Opens the orders behind a figure.", DRV_VIEW),
       act("Open Last Mile", "link", "Opens Last Mile Delivery.", DRV_VIEW),
