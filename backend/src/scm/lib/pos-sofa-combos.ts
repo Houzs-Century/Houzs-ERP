@@ -13,6 +13,7 @@
  * every company. */
 
 import {
+  SOFA_PRICE_TIERS,
   comboChargedPrices,
   type ComboSlots,
   type SofaComboRow,
@@ -24,8 +25,30 @@ import { companyCodeById } from './doc-no';
 export const POS_COMBO_COMPANY_CODE = '2990';
 
 export const POS_COMBO_COLUMNS =
-  'id, company_id, base_model, modules, accessories, tier, selling_prices_by_height, pwp_prices_by_height, ' +
+  'id, company_id, base_model, modules, accessories, tier, selling_prices_by_height, pwp_prices_by_height, tier_prices, ' +
   'default_free_gifts, label, effective_from, deleted_at, notes, created_at, updated_at, created_by, created_by_name';
+
+type HeightPrices = Record<string, number | null>;
+
+/** `pos_sofa_combos.tier_prices`: the combo's prices at fabric tiers other than
+ *  its own `tier` (2990 owner 2026-12-25). */
+export type PosComboTierPrices = Partial<Record<SofaPriceTier, {
+  selling_prices_by_height: HeightPrices;
+  pwp_prices_by_height: HeightPrices;
+}>>;
+
+/** The tiers a combo is priced at besides its own, each through `to`. */
+export function mapComboTiers<T>(
+  tiers: PosComboTierPrices | null | undefined,
+  to: (selling: HeightPrices, pwp: HeightPrices) => T,
+): Partial<Record<SofaPriceTier, T>> {
+  const out: Partial<Record<SofaPriceTier, T>> = {};
+  for (const tier of SOFA_PRICE_TIERS) {
+    const at = tiers?.[tier];
+    if (at) out[tier] = to(at.selling_prices_by_height, at.pwp_prices_by_height);
+  }
+  return out;
+}
 
 export type PosComboRow = {
   id: string;
@@ -36,6 +59,7 @@ export type PosComboRow = {
   tier: SofaPriceTier | null;
   selling_prices_by_height: Record<string, number | null> | null;
   pwp_prices_by_height: Record<string, number | null> | null;
+  tier_prices: PosComboTierPrices | null;
   default_free_gifts: unknown;
   label: string | null;
   effective_from: string;
@@ -67,6 +91,7 @@ export function posComboToEngine(r: PosComboRow): SofaComboRow {
     customerId: null,
     pricesByHeight: r.selling_prices_by_height ?? {},
     pwpPricesByHeight: r.pwp_prices_by_height ?? {},
+    tierPrices: mapComboTiers(r.tier_prices, (pricesByHeight, pwpPricesByHeight) => ({ pricesByHeight, pwpPricesByHeight })),
     label: r.label,
     effectiveFrom: r.effective_from,
     createdAt: r.created_at,
