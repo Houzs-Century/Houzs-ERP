@@ -123,7 +123,7 @@ page, and the POS Admin menu. This guide carries only what is built.
   one row per terminal with last seen and last sync coloured by age and a
   status word (`SYNCED`, `PENDING`, `PENDING > 3D`, `DATA LOST`, `INACTIVE`,
   `NOT PREPARED`, `routes/lib/pos-alerts.ts terminalStatusWord`), Details,
-  Import backup, and the alert log with its email state; a red banner while
+  Import backup, and the alert log with whether people were told in the app; a red banner while
   a DATA_LOST alert is open, amber for the others.
 - Alerts (`pos_alerts`, mig `20261014T1445`; rules in
   `routes/lib/pos-alerts.ts`, tested; runner `services/posAlerts.ts` on the
