@@ -6,7 +6,8 @@ Code: `backend/src/scm/shared/hr-trip-pay.ts` (all money rules; byte-identical
 copy in `frontend/src/vendor/shared/hr-trip-pay.ts`), `backend/src/routes/lib/hr-trip-store.ts`
 (loading a month, reading Delivery Planning and Projects), `backend/src/routes/lib/hr-trip-sync.ts`
 (the non-destructive read and the nightly run), `backend/src/routes/hr-trip-pay.ts` (routes),
-`frontend/src/pages/hr/TripPayTab.tsx`, `TripRatesDrawer.tsx`.
+`backend/src/routes/lib/hr-trip-planning.ts` (a row against Planning),
+`frontend/src/pages/hr/TripPayTab.tsx`, `tripPlanning.tsx`, `TripRatesDrawer.tsx`.
 
 ## Trip month
 
@@ -68,6 +69,26 @@ copy in `frontend/src/vendor/shared/hr-trip-pay.ts`), `backend/src/routes/lib/hr
 - "Read Delivery Planning" runs these rules over the whole month now and deletes pasted
   (SHEET) rows. "Paste Trip Report" replaces SHEET and PLANNING rows.
 
+## A row against Planning
+
+- `source_row` = the stop as last read, `source_row_at` = when that last changed. NULL =
+  read before this was kept; the next read fills it, with no history line.
+- Status (`planningStateOf`): SAME; DIFFERS (HR edited the row and Planning says something
+  else); KEPT (HR chose its own version, `source_kept_at`); GONE; UNREAD. The row pays
+  what it holds, whatever the status.
+- Use Planning (`POST /trip-pay/rows/:id/planning`) copies `source_row` in and lets reads
+  update the row again; hand-set allowance and overnight stay. Keep mine sets
+  `source_kept_at`, until Planning changes the stop again. HR editing a row that did not
+  already differ counts as Keep mine.
+- History (`hr_trip_row_changes`, old and new values): APPLIED (the row followed), HELD (HR's
+  version stood), GONE, BACK. Kept from 2026-12-25; earlier values were overwritten.
+- HR's tick (`checked_at` / `checked_by`, `POST /trip-pay/rows/check`): any change from
+  Planning clears it; HR's own edit does not. A row that DIFFERS cannot be ticked. It
+  records the check only: payroll does not wait for it.
+- Both calls carry the row's `rev`; a row that moved since the page loaded is refused.
+- The page: Summary and Trips tabs (`?view=trips`); trips grouped by date and lorry; the
+  pills (`?filter=`, `TRIP_FILTERS`) list the rows that need HR.
+
 ## Nightly read
 
 - Cron `5 16 * * *` (00:05 MYT), job `hr-trip-sync` in System Health; every company.
@@ -76,8 +97,9 @@ copy in `frontend/src/vendor/shared/hr-trip-pay.ts`), `backend/src/routes/lib/hr
 - Days touched (`selectSyncDays`): yesterday; older days whose source changed since the
   company's watermark (`hr_trip_sync_state.watermark`: `updated_at` on trips, dp_orders,
   delivery_orders, delivery_order_crew, projects; `created_at` on trip_stops; a changed
-  DO marks each day its run date could be); and days whose set of stops
-  differs from the stored rows (catches deletions). Never today or later. No watermark
+  DO marks each day its run date could be); and days whose stops, or anything they say,
+  differ from the stored rows (catches deletions, and sources with no change date such as
+  a service case's address). Never today or later. No watermark
   yet = every day up to yesterday.
 
 ## Rates (`hr_trip_rate_versions`, effective-dated JSON)

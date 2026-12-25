@@ -12,7 +12,7 @@ import { buildLineExportMatrix } from "../../components/dataTableLineExport";
 import { peopleCols, buildRowCols } from "./TripPayTab";
 import type { TripPersonPay, TripRowOut } from "./hrApi";
 
-const rowCols = buildRowCols({ canEdit: false, busy: false, setJobType: () => {}, setEditing: () => {}, remove: () => {} });
+const rowCols = buildRowCols({ canEdit: false, busy: false, setJobType: () => {}, setEditing: () => {}, remove: () => {}, check: () => {}, choose: () => {} });
 
 const cellOf = (matrix: ReturnType<typeof buildLineExportMatrix>, label: string, rowIdx = 0) => {
   const c = matrix.header.indexOf(label);
@@ -37,6 +37,11 @@ const tripRow = (over: Partial<TripRowOut> = {}): TripRowOut => ({
   lorryPlate: "VRH9058",
   hrEdited: false,
   sourceMissing: false,
+  planning: { status: "SAME", differs: [] },
+  rev: "r1",
+  checkedAt: null,
+  checkedBy: null,
+  changes: [],
   pay: { tripOfDay: null, sameJob: false, allowanceSen: 0, outstationSen: 24_000, overnightSen: 1_050 },
   driver1: { name: "UMAR", employeeId: 1 },
   driver2: { name: "", employeeId: null },

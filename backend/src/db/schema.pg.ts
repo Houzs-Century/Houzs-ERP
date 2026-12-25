@@ -1322,12 +1322,30 @@ export const hr_trip_rows = pgTable(
     venue_key: text("venue_key").notNull().default(""),
     hr_edited: boolean("hr_edited").notNull().default(false),
     source_missing_at: timestamp("source_missing_at", { withTimezone: true, mode: "string" }),
+    source_row: jsonb("source_row"),
+    source_row_at: timestamp("source_row_at", { withTimezone: true, mode: "string" }),
+    source_kept_at: timestamp("source_kept_at", { withTimezone: true, mode: "string" }),
+    checked_at: timestamp("checked_at", { withTimezone: true, mode: "string" }),
+    checked_by: integer("checked_by"),
     removed_at: timestamp("removed_at", { withTimezone: true, mode: "string" }),
     created_at: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
     created_by: integer("created_by"),
     updated_at: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   },
   (t) => [index("idx_hr_trip_rows_month").on(t.company_id, t.trip_month, t.trip_date), index("idx_hr_trip_rows_source_ref").on(t.company_id, t.source, t.source_ref)],
+);
+
+export const hr_trip_row_changes = pgTable(
+  "hr_trip_row_changes",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    company_id: bigint("company_id", { mode: "number" }).notNull(),
+    row_id: bigint("row_id", { mode: "number" }).notNull(),
+    kind: text("kind").notNull(),
+    changes: jsonb("changes").notNull().default(sql`'[]'::jsonb`),
+    changed_at: timestamp("changed_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  },
+  (t) => [index("idx_hr_trip_row_changes_row").on(t.row_id, t.changed_at)],
 );
 
 export const hr_trip_sync_state = pgTable("hr_trip_sync_state", {
