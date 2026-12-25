@@ -38,6 +38,7 @@ import { regionOf } from "../../vendor/shared/logistic-region";
 import { LogisticDailySection, LorrySection, type DoDrill } from "./LogisticDailySection";
 import type { DoRow } from "./LogisticPeriodSection";
 import { DrillDrawer, col, type Drill } from "../../components/scm-v2/DrillDrawer";
+import { humaniseStatusKey } from "../../../../shared/src/vendor/scm/lib/status-pill";
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../../vendor/scm/lib/deliver-before";
 import { DeliverBeforeText } from "../../vendor/scm/components/DeliverBeforeText";
 import { Columns, SplitBar, Tile, TONE, PALETTE } from "../../components/scm-v2/Charts";
@@ -76,6 +77,12 @@ const FOLLOW_UP: Array<[string, RegExp]> = [
   ["Address or contact wrong", /Invalid/i],
 ];
 const followUpOf = (s: string | null) => (s ? FOLLOW_UP.find(([, rx]) => rx.test(s))?.[0] ?? "Other" : "No follow-up yet");
+
+const stockWords = (o: PlanningOrder): string => {
+  if (o.is_ship_ready) return "Ready";
+  const status = o.stock_status === "PENDING" ? null : o.stock_status;
+  return o.stock_remark || (status ? humaniseStatusKey(status) : "Not ready");
+};
 
 /** `embedded`: inside the phone shell, which draws its own header. */
 export function LogisticOverview({ embedded }: { embedded: boolean }) {
@@ -225,7 +232,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
       col<PlanningOrder>("Customer", true, (o) => o.debtor_name ?? "—", (o) => o.debtor_name ?? "", null, null, "name"),
       col<PlanningOrder>("Delivery", false, (o) => fmtDate(o.effective_delivery_date), null, null, null, "line"),
       col<PlanningOrder>(DELIVER_BEFORE_LABEL, false, (o) => <DeliverBeforeText value={o.customer_deliver_by_date} late={isAfterDeliverBefore(o.effective_delivery_date, o.customer_deliver_by_date)} className={null} toneClassName={null} />, null, null, null, "line"),
-      col<PlanningOrder>("Stock", true, (o) => (o.is_ship_ready ? "Ready" : o.stock_remark || o.stock_status || "Not ready"), (o) => o.stock_remark || o.stock_status || "", null, null, "line"),
+      col<PlanningOrder>("Stock", true, stockWords, stockWords, null, null, "line"),
       col<PlanningOrder>("Follow-up", true, (o) => followUpOf(o.delivery_message_status), (o) => followUpOf(o.delivery_message_status), null, null, "line"),
       col<PlanningOrder>("Amount", false, (o) => fmtSen(o.local_total_sen), null, (o) => o.local_total_sen, fmtSen, "main"),
     ],
@@ -247,7 +254,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
   const customerFigure: Figure<PlanningOrder> = { k: "customer", label: "Customer", left: true, phone: "name", tone: () => "max-w-[180px] truncate", cell: (o) => o.debtor_name ?? "—" };
   const amountFigure: Figure<PlanningOrder> = { k: "amount", label: "Amount", phone: "main", cell: (o) => fmtSen(o.local_total_sen) };
   const followFigure: Figure<PlanningOrder> = { k: "follow", label: "Follow-up", left: true, phone: "line", tone: () => "text-ink-secondary", cell: (o) => followUpOf(o.delivery_message_status) };
-  const stockFigure: Figure<PlanningOrder> = { k: "stock", label: "Stock", left: true, phone: "line", tone: (o) => (o.is_ship_ready ? "text-synced" : "text-err"), cell: (o) => (o.is_ship_ready ? "Ready" : o.stock_remark || o.stock_status || "Not ready") };
+  const stockFigure: Figure<PlanningOrder> = { k: "stock", label: "Stock", left: true, phone: "line", tone: (o) => (o.is_ship_ready ? "text-synced" : "text-err"), cell: stockWords };
   const overdueFigures: Array<Figure<PlanningOrder>> = [orderFigure, customerFigure,
     { k: "date", label: "Customer date", phone: "line", cell: (o) => fmtDate(o.customer_delivery_date) },
     { k: "days", label: "Days to / past", phone: "line", tone: (o) => (!o.customer_delivery_date ? "text-ink-muted" : daysOver(o.customer_delivery_date) > 0 ? "font-semibold text-err" : "text-ink-secondary"),

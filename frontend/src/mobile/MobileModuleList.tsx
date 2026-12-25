@@ -23,6 +23,7 @@ import {
   type StatusDocType,
   type StatusTone,
 } from "../../../shared/src/vendor/scm/lib/status-pill";
+import { LORRY_TYPE_LABEL } from "../vendor/scm/lib/lorries-queries";
 import type { FormSchema } from "./MobileModuleForm";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { warehouseLabel } from "../vendor/scm/lib/warehouse-label";
@@ -1523,7 +1524,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     endpoint: "/lorries",
     listKey: "lorries",
     primary: (r) => r.plate,
-    secondary: (r) => join(r.type, r.capacity_kg ? `${r.capacity_kg} kg` : r.capacity_m3 ? `${r.capacity_m3} m3` : null),
+    secondary: (r) => join((LORRY_TYPE_LABEL as Partial<Record<string, string>>)[r.type ?? ""] ?? r.type, r.capacity_kg ? `${r.capacity_kg} kg` : r.capacity_m3 ? `${r.capacity_m3} m3` : null),
     right: (r) => (r.active === false ? "Off" : r.is_internal ? "In-house" : "Outsource"),
     search: (r) => join(r.plate, r.type),
     pill: (r) => (pick(r, "active") === false ? "Off" : pick(r, "isInternal", "is_internal") ? "In-house" : "Outsource"),

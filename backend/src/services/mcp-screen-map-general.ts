@@ -72,19 +72,35 @@ const caseDetailActions: ScreenAction[] = [
   act("Call customer", "button", "Phone icon in the Customer card: dials the customer's phone.", "Page access.", "none"),
 ];
 
+const homeActions: ScreenAction[] = [
+  act("Needs you", "link", "Press a line to open that very case, task or event. Each shows once, under its most pressing reason: Late, Approve, Fix, Standing, To do or Soon.", "Your own work; cases nobody holds show only to people who hand cases out.", "none"),
+  act("Show fewer", "button", "Folds the list back after Show all; the list first shows its most pressing lines.", "Everyone.", "none"),
+  act("Try again", "button", "Loads the list or the figures again after a part could not be loaded.", "Everyone.", "none"),
+];
+
 export const GENERAL_SCREENS: ScreenPage[] = [
   {
     path: "/",
     title: "Overview",
-    purpose: "The home page after login: a greeting, KPI tiles (Project sales, PO not received, Open Cases, Runs today, Active Projects) for the chosen period, and Needs you, the tasks waiting on you. Tiles you have no access to show \"Procurement only\" or similar.",
+    purpose: "The home page after login on a computer: how many things need you, up to six figures (Project sales, Project net profit, Ordered not received, Lorry trips today, Open service cases, Live events) that each open their own overview, the list Needs you, and for managers Where the business needs attention. Figures you have no access to are left out. On a phone this address opens Sales Orders; the same page is My Overview in the phone menu.",
     sidebar: "Overview",
     gate: OPEN,
-    keywords: ["home", "dashboard", "overview", "start", "首页", "主页", "概览", "utama"],
-    sections: ["Needs you"],
+    keywords: ["home", "dashboard", "overview", "start", "what needs me", "首页", "主页", "概览", "utama"],
+    sections: ["Needs you", "Where the business needs attention"],
     tabs: [],
-    actions: [
-      act("View tasks", "button", "Opens the Service Cases board.", "Service case access.", "none"),
-    ],
+    actions: homeActions,
+    detail: "basic",
+  },
+  {
+    path: "/overview",
+    title: "My Overview",
+    purpose: "The home page under its own address, so it opens on a phone too: how many things need you, the figures you may see, the list Needs you and, for managers, Where the business needs attention.",
+    sidebar: "Overview (phone: Menu > Overviews > My Overview)",
+    gate: OPEN,
+    keywords: ["my overview", "home on phone", "手机首页", "我的概览", "utama telefon"],
+    sections: ["Needs you", "Where the business needs attention"],
+    tabs: [],
+    actions: homeActions,
     detail: "basic",
   },
   {
@@ -130,11 +146,11 @@ export const GENERAL_SCREENS: ScreenPage[] = [
   {
     path: "/assr?view=metrics",
     title: "Quality Overview",
-    purpose: "Service quality metrics: open cases, SLA, issue categories, resolution method mix, 13-week CSAT, and items or customers with repeat cases. Filter by supplier, issue category and company.",
+    purpose: "How many cases are open, how long they take and whose goods come back: overdue, open, opened and closed counts, days at each stage, how old the open cases are, month by month, suppliers, what the cases are about, how they were solved, customer scores, and items or customers with repeat cases. Filter by supplier, issue category and company.",
     sidebar: "Service Cases > Quality Overview",
     gate: SERVICE,
     keywords: ["quality", "csat", "sla", "metrics", "质量", "满意度", "kualiti"],
-    sections: ["Service Issue Categories", "Resolution Method Mix", "CSAT — 13-week rolling", "Items with 2 or more cases", "Customers with 2 or more cases"],
+    sections: ["Where the open cases are", "How old the open cases are", "How long each stage takes", "Month by month", "Whose goods come back", "What the cases are about", "How they were solved", "What customers scored us", "Items that came back twice or more", "Customers with two or more cases", "Overdue cases"],
     tabs: [],
     actions: [
       act("Clear filters", "button", "Resets the Supplier, Issue category and Company filters.", "Page access.", "none"),
@@ -283,13 +299,17 @@ export const GENERAL_SCREENS: ScreenPage[] = [
   {
     path: "/projects?view=finances",
     title: "Project Overview",
-    purpose: "Sales, COGS, gross profit and net profit across projects for finance viewers and directors.",
+    purpose: "What the events sold and what is left after costs, for finance viewers and directors: what needs somebody today, sales, net profit, gross profit and collected, the trend by year, quarter, month and week, where the sales go, a breakdown by brand, organizer, venue, state or event type, every project, venue rent, books not complete and events by stage.",
     sidebar: "Projects > Project Overview",
     gate: PROJECTS,
-    keywords: ["project finance", "project profit", "项目盈亏", "untung projek"],
-    sections: [],
+    keywords: ["project finance", "project profit", "venue rent", "books not complete", "项目盈亏", "场地租金", "untung projek"],
+    sections: ["To do now", "Trend", "Where the sales go", "Venue rent", "Books not complete", "Events by stage"],
     tabs: [],
-    actions: [],
+    actions: [
+      act("Event dates", "field", "Chooses the period by the events' dates; the choice stays in the address and Back keeps it.", "Projects access with finance figures.", "none"),
+      act("Break down by", "toggle", "Adds the figures up by brand, organizer, venue, state or event type; press a line to list only its projects.", "Projects access with finance figures.", "none"),
+      act("Show all", "button", "Lists every project again after one part was picked.", "Projects access with finance figures.", "none"),
+    ],
     detail: "basic",
   },
   {
@@ -370,7 +390,7 @@ export const GENERAL_SCREENS: ScreenPage[] = [
     sidebar: "Settings",
     gate: { kind: "page", page: "settings", minLevel: "full" },
     keywords: ["settings", "configuration", "branding", "email settings", "设置", "配置", "tetapan"],
-    sections: ["Filtered (cron)", "Full Refresh", "Email Notifications", "Company Identity"],
+    sections: ["Filtered (the automatic run)", "Full Refresh", "Email Notifications", "Company Identity"],
     tabs: ["Connection", "Sync", "Email", "Branding", "Documents", "Activity Log"],
     actions: [
       act("Connection", "tab", "Shows the API URL and status of the AutoCount middleware link.", "settings page access full.", "none"),
@@ -397,7 +417,7 @@ export const GENERAL_SCREENS: ScreenPage[] = [
     gate: POS,
     keywords: ["pos", "point of sale", "cashier", "terminal", "booth", "收银", "收银机", "kaunter", "juruwang"],
     sections: [],
-    tabs: ["POS Items", "Barcode labels", "Cashiers", "Events", "SST & Receipt", "Printer & Scanner", "Terminals", "General", "Sync Status", "Import backup", "Sales Report"],
+    tabs: ["POS Items", "Barcode labels", "Cashiers", "Events", "SST & Receipt", "Printer & Scanner", "Terminals", "General", "Sales Sent", "Import backup", "Sales Report"],
     actions: [
       act("POS Items", "tab", "Inventory items tagged for the booth: barcode, selling and event price, AUTO discount, FOC, max manual discount, stock source.", "pos.manage.", "none"),
       act("Add from Inventory", "button", "Picks inventory items to tag for POS.", "pos.manage.", "Adds items to the POS catalog."),
@@ -414,11 +434,11 @@ export const GENERAL_SCREENS: ScreenPage[] = [
       act("Push", "button", "Push catalog update: sends the event's item and price changes to prepared terminals.", "pos.manage.", "Updates catalog on devices."),
       act("SST & Receipt", "tab", "SST rate, receipt title, header, footer, paper width, copies, with a live preview; Save or Reset.", "pos.manage.", "Changes printed receipts."),
       act("Printer & Scanner", "tab", "ESC/POS printer connection and paper, printer-unavailable behaviour, scanner settings; Save or Reset.", "pos.manage.", "none"),
-      act("Terminals", "tab", "Terminal IDs with their event, printer, last seen, last sync, pending bills and app version.", "pos.manage.", "none"),
+      act("Terminals", "tab", "Terminal IDs with their event, printer, last seen, last sent, bills not yet sent and app version.", "pos.manage.", "none"),
       act("New terminal", "button", "Creates a terminal ID.", "pos.manage.", "none"),
       act("Pair device", "button", "Shows a one-time code to pair a device with the terminal (set the event first); Approve accepts a waiting device, Deactivate / Reactivate switch a terminal off or on.", "pos.manage.", "Grants a device access to sell."),
       act("General", "tab", "Payment methods, idle logout, price override, void rule, receipt number format, alert thresholds and email, POS stock location.", "pos.manage.", "none"),
-      act("Sync Status", "tab", "Whether every terminal's sales reached the ERP: pending bills, open alerts, last sync, and the alert log.", "pos.manage.", "none"),
+      act("Sales Sent", "tab", "Whether every terminal's sales reached the ERP: pending bills, open alerts, last sent, and the alert log.", "pos.manage.", "none"),
       act("Acknowledge", "button", "Marks an open sync alert as seen.", "pos.manage.", "none"),
       act("Import backup", "tab", "Drop a terminal's houzs_pos_T0x_backup.json to preview NEW / DUPLICATE / CONFLICT receipts, then Import them through the same path as a sync.", "pos.manage.", "Posts recovered sales into the ERP (stock and sales)."),
       act("Sales Report", "tab", "One event: KPIs, by day, by salesman, by item, by payment method; filter date range, terminal, salesman, status.", "pos.manage.", "none"),
@@ -775,7 +795,7 @@ export const GENERAL_SCREENS: ScreenPage[] = [
     tabs: [],
     actions: [
       act("Update password", "button", "Changes your password after checking the current one.", "Yourself.", "Your password changes."),
-      act("Enable 2FA", "button", "Starts two-factor setup with an authenticator app; save the backup codes (I've saved them).", "Yourself.", "Login will require a code."),
+      act("Turn on two-step sign-in", "button", "Starts two-factor setup with an authenticator app; save the backup codes (I've saved them).", "Yourself.", "Login will require a code."),
       act("Sign out", "button", "Signs you out of this device.", "Yourself.", "none"),
     ],
     detail: "basic",

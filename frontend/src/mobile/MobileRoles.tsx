@@ -416,7 +416,7 @@ function RoleDetail({
           <div className="card" style={{ padding: 12, marginBottom: 10, border: "1px solid var(--amber)", background: "var(--amber-bg)" }}>
             <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--amber)" }}>
               {role.unknown_permissions!.length} stored key
-              {role.unknown_permissions!.length === 1 ? "" : "s"} this build does not recognise
+              {role.unknown_permissions!.length === 1 ? "" : "s"} the system no longer uses
             </div>
             <div style={{ fontSize: 11.5, color: "var(--ink2)", marginTop: 4, lineHeight: 1.4 }}>
               They grant nothing. Clear them from the desktop editor.
@@ -444,7 +444,7 @@ function RoleDetail({
           <>
           {!hasRows && (
             <div className="card" style={{ padding: 12, marginBottom: 10, border: "1px solid var(--warning-text, #6e4d12)", background: "var(--warning-bg, var(--hz-c-warning-bg))" }}>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)" }}>Not configured</div>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)" }}>Not set up</div>
               <div style={{ fontSize: 11.5, color: "var(--ink2)", marginTop: 4, lineHeight: 1.4 }}>
                 Members still see pages by the old position rule. Set the levels below and save once to make the role the source of truth.
               </div>

@@ -475,7 +475,7 @@ export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () =
         </header>
         <div className="scroll hz-scroll" style={{ padding: 12, paddingBottom: 120 }}>
           {systemQ.isLoading && <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
-          {systemQ.error && <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>Couldn't load notifications. Pull to retry.</div>}
+          {systemQ.error && <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>Couldn't load notifications. Pull down to try again.</div>}
           {!systemQ.isLoading && !systemQ.error && (
             systemList.length > 0 ? (
               <MobileVirtualList
@@ -594,7 +594,7 @@ export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () =
 
       <div className="scroll hz-scroll" style={{ padding: 12, paddingBottom: 120 }}>
         {listLoading && <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
-        {listError && <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>Couldn't load announcements. Pull to retry.</div>}
+        {listError && <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>Couldn't load announcements. Pull down to try again.</div>}
         {!listLoading && !listError && (
           <>
             {shownList.length > 0 && (

@@ -140,7 +140,7 @@ export function MemberOrgPerformance({
             aria-expanded={showSetup}
             className="text-[12px] font-semibold text-primary underline underline-offset-[3px] decoration-primary/40 hover:text-primary-ink hover:decoration-primary"
           >
-            Setup notes
+            Notes for IT
           </button>
           <Button
             variant="primary"
@@ -357,8 +357,8 @@ function AttainmentHero({
     if (status === "not-configured" || !perf) {
       return (
         <DarkNotConfigured
-          title="Attainment not yet wired"
-          message="Needs GET /api/sales/team-perf/:userId — see BACKEND-CHECKLIST · C2."
+          title="Target figures are not set up yet"
+          message="This figure is not set up yet. Ask IT to finish it."
           onRetry={onRetry}
           onOpenSetup={onOpenSetup}
         />
@@ -498,7 +498,7 @@ function DarkNotConfigured({
       </p>
       <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
         <Button variant="primary" onClick={onOpenSetup}>
-          Setup notes
+          Notes for IT
         </Button>
         <Button
           variant="secondary"
@@ -545,14 +545,13 @@ function MonthlySalesCard({
           <div className="mx-auto mt-3 flex h-10 w-10 items-center justify-center rounded-[10px] border border-amber-300 dark:border-amber-800 bg-warning-bg text-warning-text">
             <TrendingUp size={18} />
           </div>
-          <div className="mt-2 text-[13px] font-bold text-ink">Chart not yet wired</div>
+          <div className="mt-2 text-[13px] font-bold text-ink">Chart is not set up yet</div>
           <p className="mx-auto mt-1 max-w-[260px] text-[11.5px] text-ink-muted">
-            Needs <span className="font-money">GET /api/sales/by-rep/:userId</span> — see
-            C2.
+            This chart is not set up yet. Ask IT to finish it.
           </p>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
             <Button variant="primary" onClick={onOpenSetup}>
-              Setup notes
+              Notes for IT
             </Button>
             <Button
               variant="secondary"
@@ -675,7 +674,7 @@ function LeaderboardCard({
           </p>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
             <Button variant="primary" onClick={onOpenSetup}>
-              Setup notes
+              Notes for IT
             </Button>
             <Button
               variant="secondary"

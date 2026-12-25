@@ -141,7 +141,8 @@ describe("executable route contract", () => {
     // 202 since 2026-12-09: /scm/delivery-to-invoice — the switch and Problem reasons, under Transportation.
     // 205 since 2026-12-18: /scm/order-costs, Order costs in Procurement.
     // 206 since 2026-12-25: /my-requests, where the answer to a leave, punch or overtime request opens.
-    expect(STAFF_ROUTE_PATTERNS).toHaveLength(206);
+    // 207 since 2026-12-25: /overview, the home overview by its own address: "/" opens Sales Orders on a phone.
+    expect(STAFF_ROUTE_PATTERNS).toHaveLength(207);
     expect(new Set(STAFF_ROUTE_PATTERNS).size).toBe(STAFF_ROUTE_PATTERNS.length);
     expect([...STAFF_ROUTE_PATTERNS].sort()).toEqual([...appPages].sort());
   });
@@ -162,7 +163,7 @@ describe("executable route contract", () => {
       .filter((path) => path !== "*");
     expect([...new Set(["/survey/:token", ...mountedPublic])].sort())
       .toEqual([...PUBLIC_ROUTE_PATTERNS].sort());
-    expect(ROUTE_CONTRACT).toHaveLength(217);
+    expect(ROUTE_CONTRACT).toHaveLength(218);
   });
 
   it("keeps every desktop nav destination on a live staff route", () => {

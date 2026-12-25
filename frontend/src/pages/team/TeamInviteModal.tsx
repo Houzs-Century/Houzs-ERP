@@ -665,7 +665,7 @@ export function TeamInviteModal({
             {deptPositions.length === 0 ? (
               <p className="mb-0 mt-2 text-[12px] text-ink-muted">
                 {deptId == null
-                  ? "Pick a department first — positions are department-scoped."
+                  ? "Pick a department first — each department has its own positions."
                   : "This department has no positions yet."}
               </p>
             ) : (

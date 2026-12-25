@@ -153,7 +153,9 @@ function SlipDrawer({ slip: s, projected, onClose, onAdjusted }: { slip: Payslip
           {s.otWeekdayPaySen > 0 && line(`OT weekday ${h2(s.otWeekdayHours)} h`, fmtSen(s.otWeekdayPaySen))}
           {s.otSundayPaySen > 0 && line(`OT Sunday ${h2(s.otSundayHours)} h`, fmtSen(s.otSundayPaySen))}
           {s.otHolidayPaySen > 0 && line(`OT public holiday ${h2(s.otHolidayHours)} h`, fmtSen(s.otHolidayPaySen))}
-          {s.detail.trip?.commission.lines.map((l) => line(`Commission ${fmtSen(l.baseSen)} x ${(l.rateBps / 100).toFixed(2)}%`, fmtSen(l.amountSen)))}
+          {s.detail.trip?.commission.setByHr
+            ? line("Commission (set by HR)", fmtSen(s.detail.trip.commission.amountSen))
+            : s.detail.trip?.commission.lines.map((l) => line(`Commission ${fmtSen(l.baseSen)} x ${(l.rateBps / 100).toFixed(2)}%`, fmtSen(l.amountSen)))}
           {s.detail.trip?.lines.map((l) => line(`${l.label} x ${l.count}`, fmtSen(l.amountSen)))}
           {(s.detail.allowances ?? []).filter((a) => a.kind !== "BACKPAY").map((a, i) => (
             <div key={`al-${i}`}>{line(a.label, fmtSen(a.amountSen))}</div>
@@ -177,7 +179,7 @@ function SlipDrawer({ slip: s, projected, onClose, onAdjusted }: { slip: Payslip
           <div>Day rate {fmtSen(s.dayRateSen)}, hour rate {fmtSen(s.hourRateSen)}</div>
           {s.detail.absentDates.length > 0 && <div>Absent: {s.detail.absentDates.map(formatDate).join(", ")}</div>}
           {(s.detail.paidLeaveDates?.length ?? 0) > 0 && <div>Paid leave: {s.detail.paidLeaveDates?.map(formatDate).join(", ")}</div>}
-          {s.detail.trip && s.detail.trip.commission.cutBps > 0 && (
+          {s.detail.trip && s.detail.trip.commission.cutBps > 0 && !s.detail.trip.commission.setByHr && (
             <div>Commission rate cut {(s.detail.trip.commission.cutBps / 100).toFixed(2)}% for {s.detail.trip.commission.missedDays} missed day(s)</div>
           )}
           {s.detail.otDays.length > 0 && <div>OT: {s.detail.otDays.map((o) => `${formatDate(o.date)} ${o.hours}h${o.kind === "WEEKDAY" ? "" : o.kind === "SUNDAY" ? " Sun" : " PH"}`).join(", ")}</div>}

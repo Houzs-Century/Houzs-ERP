@@ -318,7 +318,7 @@ export const ProductModels = () => {
               onClick={async () => {
                 if (!(await askConfirm({
                   title: `Delete ${selectedIds.size} Model${selectedIds.size === 1 ? '' : 's'}?`,
-                  body: 'Any SKUs underneath stay in mfg_products but lose their model_id link.',
+                  body: 'The SKUs under it stay, but they no longer belong to a model.',
                   confirmLabel: 'Delete',
                   danger: true,
                 }))) return;
@@ -1939,7 +1939,7 @@ export function ModularAssignSupplierDialog({
         <footer className={styles.modalFooter} style={{ justifyContent: 'space-between' }}>
           <span style={{ color: 'var(--hz-c-ink-muted)', fontSize: 'var(--fs-12)' }}>
             {totalSkus > 0
-              ? `Will POST ${totalSkus} binding${totalSkus === 1 ? '' : 's'} across ` +
+              ? `Will add ${totalSkus} supplier link${totalSkus === 1 ? '' : 's'} across ` +
                 `${new Set(draftRows.filter((d) => d.supplierCode.trim()).map((d) => d.supplierId)).size} supplier${
                   new Set(draftRows.filter((d) => d.supplierCode.trim()).map((d) => d.supplierId)).size === 1 ? '' : 's'} ` +
                 `(server skips already-bound rows).`

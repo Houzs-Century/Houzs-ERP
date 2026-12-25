@@ -128,7 +128,7 @@ export default function BellPopover({
         {empty && loadFailed ? (
           <div className="px-4 py-8 text-center text-[11px] text-ink-muted">
             <p className="font-semibold text-ink">We couldn't load your notifications.</p>
-            <p className="mt-1">This is not the same as having none. Open Notifications to retry.</p>
+            <p className="mt-1">This is not the same as having none. Open Notifications to try again.</p>
           </div>
         ) : empty ? (
           <div className="px-4 py-8 text-center text-[11px] text-ink-muted">

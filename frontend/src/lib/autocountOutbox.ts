@@ -1565,7 +1565,7 @@ export function acListTitle(state: AcFilterState, docType: AcDocType | ""): stri
 /** What an empty list MEANS — three different facts, never one sentence. */
 export function acEmptyLine(d: AcOutboxResponse, state: AcFilterState): string {
   if (d.counts.total === 0) {
-    return "Nothing has ever been queued for AutoCount in this company.";
+    return "Nothing has been sent to AutoCount for this company yet.";
   }
   if (state === "attention" && d.counts.attention === 0) {
     return "Nothing needs your attention. Every document is either in AutoCount or on its way.";
@@ -1617,14 +1617,14 @@ export function acHeadline(d: AcOutboxResponse | null): { tone: AcTone; text: st
       tone: "muted",
       text:
         "Whether sending to AutoCount is switched on for this company could not be established,"
-        + " so this list cannot say whether a save would queue anything.",
+        + " so this list cannot say whether a save would be sent to AutoCount.",
     };
   }
   if (!d.writeback.on) {
     return {
       tone: "muted",
       text:
-        "Sending to AutoCount is switched off. Saving a document queues nothing and sends nothing"
+        "Sending to AutoCount is switched off. Saving a document sends nothing"
         + (d.counts.total > 0 ? "; everything below already happened." : "."),
     };
   }
@@ -1655,7 +1655,7 @@ export function acHeadline(d: AcOutboxResponse | null): { tone: AcTone; text: st
     return {
       tone: "muted",
       text:
-        "The queue was too long to count in one pass, so this line cannot say whether everything"
+        "There are too many waiting documents to count at once, so this line cannot say whether everything"
         + " reached AutoCount. Filter to Not accepted or Held back to check the documents that matter.",
     };
   }
@@ -1663,7 +1663,7 @@ export function acHeadline(d: AcOutboxResponse | null): { tone: AcTone; text: st
     return {
       tone: "muted",
       text:
-        "Sending is switched on and nothing has ever been queued. Save a document and it will appear here.",
+        "Sending is switched on and nothing has ever been waiting to be sent. Save a document and it will appear here.",
     };
   }
   return {

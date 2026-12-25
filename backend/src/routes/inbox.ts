@@ -20,7 +20,9 @@ function companiesPred(allowedCo: number[] | undefined, col: string): string {
 const onProjects = (ids: number[] | null) => (ids === null ? "" : ids.length > 0 ? ` AND p.id IN (${ids.join(",")})` : " AND 1=0");
 const caseLink = (id: number) => `/assr/${id}`;
 const projectLink = (id: number) => `/projects/${id}`;
-const dayWord = (n: number) => (n < 1 ? "less than a day" : n === 1 ? "1 day" : `${n} days`);
+/** Whole days gone by, as the case page counts them: 3 days and 16 hours is 3 days. Never cut in SQL, where one database cuts and the other rounds. */
+export const wholeDays = (days: number): number => Math.max(0, Math.floor(Number(days)));
+const dayWord = (days: number) => (wholeDays(days) < 1 ? "less than a day" : wholeDays(days) === 1 ? "1 day" : `${wholeDays(days)} days`);
 
 interface InboxItem {
   type: string;
@@ -291,7 +293,7 @@ async function loadBlockers(env: Env, userId: number, perms: string[], isStar: b
   if (isStar || hasPermission(perms, "service_cases.read")) {
     const rows = await env.DB.prepare(
       `SELECT c.id, c.assr_no, c.customer_name, c.stage, c.deadline_at, c.assigned_to,
-              CAST(julianday('now') - julianday(c.deadline_at) AS INTEGER) as days_overdue
+              julianday('now') - julianday(c.deadline_at) as days_overdue
          FROM assr_cases c
         WHERE c.archived_at IS NULL
           AND c.stage NOT IN ('completed', 'voided')
@@ -320,7 +322,7 @@ async function loadBlockers(env: Env, userId: number, perms: string[], isStar: b
         severity: "error",
         due_date: r.deadline_at,
         link: caseLink(r.id),
-        meta: { stage: r.stage, days_overdue: r.days_overdue },
+        meta: { stage: r.stage, days_overdue: wholeDays(r.days_overdue) },
       });
     }
   }
@@ -366,20 +368,20 @@ async function loadBlockers(env: Env, userId: number, perms: string[], isStar: b
     const rows = await env.DB.prepare(
       `SELECT * FROM (
          SELECT c.id, c.assr_no, c.customer_name, c.stage,
-                CAST(julianday('now') - julianday(
+                julianday('now') - julianday(
                   COALESCE(
                     (SELECT MAX(a.created_at) FROM assr_activity a
                       WHERE a.assr_id = c.id AND a.action = 'stage_change'
                         AND a.to_value = c.stage),
                     c.created_at
                   )
-                ) AS INTEGER) as days_in_stage
+                ) as days_in_stage
            FROM assr_cases c
           WHERE c.archived_at IS NULL
             AND c.stage NOT IN ('completed', 'voided')
             AND (c.assigned_to = ? OR c.assigned_to_2 = ?)${companiesPred(allowedCo, "c.company_id")}
        )
-       WHERE days_in_stage > 3
+       WHERE days_in_stage >= 4
        ORDER BY days_in_stage DESC
        LIMIT 10`
     )
@@ -399,7 +401,7 @@ async function loadBlockers(env: Env, userId: number, perms: string[], isStar: b
         subtitle: `${r.customer_name || "No customer name"} · ${assrStageLabel(r.stage)} for ${dayWord(r.days_in_stage)}`,
         severity: "warning",
         link: caseLink(r.id),
-        meta: { stage: r.stage, days_in_stage: r.days_in_stage },
+        meta: { stage: r.stage, days_in_stage: wholeDays(r.days_in_stage) },
       });
     }
   }

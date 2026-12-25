@@ -332,5 +332,5 @@ export function Tile({ label, value, note, tone, trend, onClick }: { label: stri
     </>
   );
   const cls = "relative block h-full w-full overflow-hidden rounded-lg border border-border bg-surface py-3 pl-3.5 pr-2.5 text-left align-top sm:pl-4 sm:pr-3";
-  return onClick ? <button type="button" onClick={onClick} className={cn(cls, "hover:border-primary/40")}>{body}</button> : <div className={cls}>{body}</div>;
+  return onClick ? <button type="button" onClick={onClick} className={cn(cls, "flex flex-col hover:border-primary/40")}>{body}</button> : <div className={cls}>{body}</div>;
 }

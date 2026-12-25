@@ -6,6 +6,7 @@
  * WiFi says online and answers HTML), every sale once online, Sync now, and
  * a timer. Then the heartbeat every N minutes while online. A sale the ERP
  * rejects keeps its reason on the record and stops blocking the rest. */
+import { failureWords } from "./failureWords";
 import { deviceApi, erpReachable } from "./api";
 import { encryptBackup, tokenHash, writeBackupToFolder, type BackupFile } from "./backup";
 import { idb, storageEstimate } from "./db";
@@ -104,8 +105,8 @@ export function syncNow(reason: string): Promise<void> {
       set({ last_sync_at: next.last_sync_at, last_result: { accepted, duplicates, rejected }, last_error: lastError });
       backoffMs = 0;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "sync failed";
-      set({ last_error: `${reason}: ${msg}` });
+      const msg = failureWords(e, "could not send the sales");
+      set({ last_error: msg });
       if (lostTerminal(e)) void askToReconnect();
       backoffMs = Math.min(5 * 60_000, backoffMs ? backoffMs * 2 : 15_000);
     } finally {
@@ -141,7 +142,7 @@ export async function heartbeat(): Promise<void> {
       for (const fn of stateListeners) fn(next);
     }
   } catch (e) {
-    set({ last_error: e instanceof Error ? e.message : "heartbeat failed" });
+    set({ last_error: failureWords(e, "heartbeat failed") });
     if (lostTerminal(e)) void askToReconnect();
   }
 }

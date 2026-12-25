@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { capability } from "../auth/capabilities";
 import { AckTrendCard, AnnouncementBannerStack, TeamPendingCard } from "../components/AnnouncementDashboard";
 import { Badge } from "../components/Badge";
 import { CacheStamp } from "../components/CacheStamp";
@@ -49,6 +50,8 @@ export function Overview() {
   const seesPurchasing = pageAccess("scm.procurement.po") !== "none";
   const seesDeliveries = pageAccess("scm.transportation.drivers") !== "none";
   const seesProfit = !!user?.project_finance_viewer && pageAccess("projects.finances") !== "none";
+  const cohort = user?.position_policy?.cohort ?? null;
+  const overseesTheBusiness = cohort ? cohort === "god" || cohort === "full" || capability(user, "org.salesDirector") : seesPurchasing || seesProfit;
 
   const home = useQuery<HomeList>("/api/inbox", () => api.get("/api/inbox"));
   const cases = useQuery<{ active_count: number; breach_count: number }>("/api/assr/summary",
@@ -79,7 +82,7 @@ export function Overview() {
   const checks = [
     { name: "deliveries", on: seesDeliveries, q: logi }, { name: "purchasing", on: seesPurchasing, q: proc },
     { name: "service cases", on: seesCases, q: cases }, { name: "event books", on: seesProfit, q: gaps },
-  ].filter((x) => x.on);
+  ].filter((x) => x.on && overseesTheBusiness);
   const watchInputs: WatchInputs = { logistic: logi.data ?? null, procurement: proc.data ?? null, service: cases.data ?? null, projectGaps: gaps.data ?? null };
 
   const inPeriod = (d: { projects: OvProject[] }) => totalsOf(d.projects.filter((x) => !!x.startDate && x.startDate >= pFrom && x.startDate <= pTo));

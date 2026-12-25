@@ -83,7 +83,7 @@ export function LogisticPeriodSection({ rows, period, progress, totals, onDrill 
       `Delivery orders issued from ${fmtDate(period.from)} to ${fmtDate(period.to)}: the day the goods leave on the lorry.`,
       "Average per lorry, per day: KL, Southern and Northern only, on delivery orders whose lorry is recorded.",
       `Average per order, by category: each order counts once, with its whole amount: Sofa or Mattress when it has one, Bedframe only when it has neither. Free items and fees (transport, disposal, storage${totals?.chargesSen ? `: ${fmtSen(totals.chargesSen)} in this period` : ""}) are left out.`,
-      "Jobs come from Delivery Planning by their delivery date. Done means every delivery order was closed as delivered, or the crew pressed Complete; loaded on the lorry is not done. Closed service jobs stay there 30 days, so an older period reads them low.",
+      "Jobs come from Delivery Planning by their delivery date. Done: the crew pressed Complete, or the delivery orders are closed as delivered. Loaded on the lorry is not done. Closed service jobs stay there 30 days, so an older period reads them low.",
       `Open deliveries: ${openSo.length}, of them ${reconcile.before} dated before this period, ${reconcile.inside} in it, ${reconcile.after} after it and ${reconcile.none} without a date.`,
     ]}
       right={<Toggle value={by} options={[["amount", "By amount"], ["orders", "By orders"]]} onChange={setBy} />}>

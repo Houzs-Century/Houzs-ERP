@@ -8,6 +8,7 @@ import { mayManageMembers, memberEditFormFor, memberInviteFormFor } from "./memb
 import { supplierFormFor } from "./supplier-form";
 import { capability, type CapabilityKey } from "../auth/capabilities";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
+import { UnloadedNotice } from "../components/UnloadedNotice";
 import { makeNavFilter, makeNavVisible } from "../components/navFilter";
 import { NotifyProvider, useNotify } from "../vendor/scm/components/NotifyDialog";
 import { ConfirmProvider, useConfirm } from "../vendor/scm/components/ConfirmDialog";
@@ -24,7 +25,8 @@ import { AndroidInstallGuide } from "../components/AndroidInstallGuide";
 import { MobileModuleList, MODULE_CONFIGS, FORM_MEMBERS_EDIT } from "./MobileModuleList";
 import { MobileInvitations } from "./MobileInvitations";
 import { mobileDestinationMatches, resolveMobileRoute, type MobileDestination, type MobileRoute } from "./mobileRoute";
-import { overviewsFirst, staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
+import { CLOSED_PAGE } from "../lib/closedPage";
+import { menuForJob, staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
 import { computerAddress } from "./computerAddress";
 import { FullPageContext } from "./FullPageButton";
 import { useAddressScreens } from "./useAddressScreens";
@@ -225,6 +227,10 @@ function initialScreenFor(route: MobileRoute): Screen {
       return { t: "locked", label: route.label };
     case "document":
       return { t: "module-detail", key: ROUTE_TO_CONFIG[route.listTo], row: { id: route.id }, title: route.label };
+    case "record":
+      return route.list === "/projects"
+        ? { t: "pms", projectId: route.id }
+        : { t: "service", opened: { id: route.id, backLabel: "Back", returnTo: { t: "tab" } } };
     case "staff-page":
       return { t: "staff-page" };
     case "not-found":
@@ -532,7 +538,9 @@ function MobileAppInner() {
   const visibleDestinations = [...menuGroups.flatMap((g) => g.items), ...profileOrgItems];
   const allKnownDestinations = [...MOBILE_MENU_GROUPS.flatMap((g) => g.items), ...PROFILE_ORG_ITEMS];
   const computerMenu = NAV_TABS.map(makeNavFilter({ user, can, pageAccess })).filter((t): t is NavTab => t !== null);
-  const fullMenu = overviewsFirst(withStaffPages<MobileDestination>(menuGroups, staffPageGroups(computerMenu, allKnownDestinations)));
+  const fullMenu = menuForJob(withStaffPages<MobileDestination>(menuGroups, staffPageGroups(computerMenu, allKnownDestinations)), {
+    onTheRoad: user?.position_policy?.cohort === "restricted",
+  });
 
   const address = useLocation();
   const here = `${address.pathname}${address.search}${address.hash}`;
@@ -636,8 +644,9 @@ function MobileAppInner() {
     });
   };
 
-  const openRoute = (to: string, label: string) => {
+  const openRoute = (to: string, label: string, fullPage?: true) => {
     setMenuOpen(false);
+    if (fullPage) { openFullPage(to); return; }
     const target = destinationScreen(to, label);
     if (target.t === "orders-tab") { setTab("orders"); setScreen({ t: "tab" }); return; }
     if (target.t === "staff-page") { navigate(to); return; }
@@ -859,7 +868,7 @@ function MobileAppInner() {
   else if (screen.t === "overview") overlay = <MobileOverview kind={screen.kind} onBack={back} />;
   else if (screen.t === "service") {
     const { opened } = screen;
-    overlay = <MobileServiceCase onBack={opened ? () => setScreen(opened.returnTo) : back} startNew={screen.startNew} opened={opened} onRaiseExchangePo={raiseExchangePo} />;
+    overlay = <MobileServiceCase onBack={opened ? () => leave(opened.returnTo) : back} startNew={screen.startNew} opened={opened} onRaiseExchangePo={raiseExchangePo} />;
   }
   else if (screen.t === "delivery-planning") overlay = <MobileDeliveryPlanning showSoNote onBack={back} completedDoNumber={screen.completedDoNumber ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning" })} />;
   else if (screen.t === "delivery-planning-driver") overlay = <MobileDeliveryPlanning showSoNote={false} onBack={back} completedDoNumber={screen.completedDoNumber} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning-driver" })} />;
@@ -899,6 +908,7 @@ function MobileAppInner() {
           {overlay}
         </FullPageContext.Provider>
       </MobileCrashBoundary>
+      <UnloadedNotice placement="phone" />
       {annPopup}
       <LazySlot resetKey="pending-reminder" fallback={null}><PendingTasksReminder /></LazySlot>
       <LazySlot resetKey="transfer-delivery-notice" fallback={null}><TransferDeliveryNotice shell="mobile" /></LazySlot>
@@ -907,6 +917,7 @@ function MobileAppInner() {
 
   return (
     <div className="hz-m" style={{ position: "fixed", inset: 0, background: "var(--app-bg)", display: "flex", flexDirection: "column" }}>
+      <UnloadedNotice placement="phone" />
       <div style={{ flex: 1, position: "relative", overflow: "hidden" }}>
         <MobileCrashBoundary resetKey={`tab:${tab}`} fallback={<MobileScreenFallback />}>
         <FullPageContext.Provider value={{ to: null, open: openFullPage }}>
@@ -991,7 +1002,7 @@ function TabLocked({ title }: { title: string }) {
         <div style={{ fontSize: 19, fontWeight: 800, color: "var(--ink)" }}>{title}</div>
       </header>
       <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--hz-c-ink-soft)", fontSize: 12.5, padding: 24, textAlign: "center" }}>
-        Your position doesn't have access to this section.
+        {CLOSED_PAGE.body}
       </div>
     </div>
   );
@@ -1020,7 +1031,7 @@ function UrlLocked({ label, onHome }: { label: string; onHome: () => void }) {
   return (
     <UrlDeadEnd
       title={label}
-      body="Your position doesn't have access to this section."
+      body={CLOSED_PAGE.body}
       onHome={onHome}
     />
   );
@@ -1030,7 +1041,7 @@ function MobileNotFound({ path, onHome }: { path: string; onHome: () => void }) 
   return (
     <UrlDeadEnd
       title="Page not found"
-      body={`${path} isn't a page in Houzs ERP. Check the link or return to the app.`}
+      body="There is no page at this link. Check the link, or go back to the app."
       onHome={onHome}
     />
   );

@@ -381,7 +381,7 @@ export function DefectListView() {
               ? "No defects match your search or date range. Try Clear to see all."
               : showAll
                 ? "No defect photos uploaded yet."
-                : "Switch the toggle above to include defects that are already closed."
+                : "Use the switch above to include defects that are already closed."
           }
         />
       ) : (

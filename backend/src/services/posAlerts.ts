@@ -38,7 +38,7 @@ export async function generalSettings(db: Db, companyId: number) {
   return normalizePosSettingsGroup("general", rows.length ? rows[0].value : null);
 }
 
-const WHERE_SYNC = "Open POS Admin in the menu, then Sync Status.";
+const WHERE_SYNC = "Open POS Admin in the menu, then Sales Sent.";
 
 function alertBody(type: AlertType, t: TerminalFacts, detail: Record<string, unknown>): string {
   const till = `till ${t.code}${t.device_name ? ` (${t.device_name})` : ""}`;

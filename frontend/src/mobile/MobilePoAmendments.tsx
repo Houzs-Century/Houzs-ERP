@@ -105,7 +105,7 @@ export function MobilePoAmendments({
         )}
         {error && !isLoading && (
           <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>
-            Couldn't load amendments. Pull to retry.
+            Couldn't load amendments. Pull down to try again.
           </div>
         )}
 

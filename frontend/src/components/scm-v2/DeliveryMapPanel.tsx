@@ -1080,8 +1080,8 @@ export function DeliveryMapPanel({
             style={{ height: shownMapHeight }}
           >
             {failed
-              ? 'The map could not load. Check that VITE_GOOGLE_MAPS_API_KEY is valid and its referrer restriction allows this site.'
-              : 'Set VITE_GOOGLE_MAPS_API_KEY to draw the map. The board and its lists still work without it.'}
+              ? 'The map could not load. Ask IT to check the Google Maps key.'
+              : 'The map is not set up yet. Ask IT to add the Google Maps key. The board and its lists still work.'}
           </div>
         ) : (
           <APIProvider apiKey={MAPS_KEY} onError={() => setFailed(true)}>
@@ -1433,7 +1433,7 @@ export function DeliveryMapPanel({
         {isLoading && <p className="text-[11.5px] text-ink-muted">Loading the day&rsquo;s map…</p>}
         {!serverConfigured && (
           <p className="text-[11.5px] text-ink-muted">
-            The server&rsquo;s maps key is not configured — only previously located addresses can pin.
+            The map is not fully set up, so only addresses placed before show as pins. Ask IT to add the Google Maps key.
           </p>
         )}
         {depot == null && depotReason && (

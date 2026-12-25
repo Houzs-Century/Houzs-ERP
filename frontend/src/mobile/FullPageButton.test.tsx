@@ -15,6 +15,8 @@ function isAPage(address: string) {
 describe("computerAddress", () => {
   it("opens the same record where the computer has a page for it, else the list", () => {
     expect(computerAddress({ t: "module", key: "mfg-purchase-orders" }, lists)).toBe("/scm/purchase-orders");
+    expect(computerAddress({ t: "pms", projectId: 7 }, lists)).toBe("/projects/7");
+    expect(computerAddress({ t: "service", opened: { id: 4 } }, lists)).toBe("/assr/4");
     expect(computerAddress({ t: "module-detail", key: "mfg-purchase-orders", row: { id: "a1" } }, lists)).toBe("/scm/purchase-orders/a1");
     expect(computerAddress({ t: "module-detail", key: "consignment-orders", row: { id: "a1", doc_no: "CO-1" } }, lists)).toBe("/scm/consignment-orders/CO-1");
     expect(computerAddress({ t: "module-detail", key: "products", row: { id: "a1" } }, lists)).toBe("/scm/products");

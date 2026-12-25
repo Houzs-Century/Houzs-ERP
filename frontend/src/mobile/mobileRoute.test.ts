@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   mobileDestinationMatches,
   resolveMobileRoute,
+  samePageOfAnother,
   type MobileDestination,
 } from "./mobileRoute";
 import { ROUTE_ALIASES } from "../lib/routeAliases";
@@ -72,6 +73,21 @@ describe("resolveMobileRoute", () => {
     const visible = ALL.filter((d) => d.to !== "/scm/sales-orders");
     expect(resolveMobileRoute("/scm/sales-orders/SO-2607-001", visible, ALL))
       .toEqual({ t: "locked", label: "Sales Orders" });
+  });
+
+  it("opens one case or one project on the phone's own screen for whoever has that list, the computer page for others", () => {
+    const withLists = [...ALL.filter((d) => d.to !== "/assr" && d.to !== "/projects"), { to: "/assr", label: "Service Case" }, { to: "/projects", label: "Projects" }];
+    expect(resolveMobileRoute("/assr/42", withLists, withLists)).toEqual({ t: "record", list: "/assr", id: 42 });
+    expect(resolveMobileRoute("/projects/7", withLists, withLists)).toEqual({ t: "record", list: "/projects", id: 7 });
+    const without = withLists.filter((d) => d.to !== "/assr");
+    expect(resolveMobileRoute("/assr/42", without, withLists)).toEqual({ t: "staff-page", to: "/assr/42" });
+  });
+
+  it("knows two records of one page from two different pages", () => {
+    expect(samePageOfAnother("/assr/2", "/assr/3")).toBe(true);
+    expect(samePageOfAnother("/scm/purchase-orders/0b6c1f0e-0000-4000-8000-000000000001", "/scm/purchase-orders/0b6c1f0e-0000-4000-8000-000000000002")).toBe(true);
+    expect(samePageOfAnother("/assr/2", "/projects/2")).toBe(false);
+    expect(samePageOfAnother("/assr", "/assr/2")).toBe(false);
   });
 
   it("uses Members as the default for a bare /team URL", () => {

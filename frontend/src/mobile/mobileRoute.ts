@@ -10,11 +10,19 @@ export type MobileRoute =
   | { t: "so-detail"; docNo: string }
   | { t: "ds-detail"; dsNo: string }
   | { t: "document"; listTo: string; label: string; id: string }
+  | { t: "record"; list: "/assr" | "/projects"; id: number }
   | { t: "locked"; label: string }
   | { t: "staff-page"; to: string }
   | { t: "not-found"; path: string };
 
-export type MobileDestination = { to: string; label: string };
+/** Two addresses of the same kind of page: the same path but for the record it names. */
+export function samePageOfAnother(a: string, b: string): boolean {
+  const kind = (path: string) => normalisePath(path).replace(/\/(\d+|[0-9a-f-]{36})$/i, "/*");
+  return kind(a) === kind(b);
+}
+
+/** `fullPage`: open the computer page there, where the phone has its own screen at the same address. */
+export type MobileDestination = { to: string; label: string; fullPage?: true };
 
 const SO_RESERVED_SEGMENTS = new Set(["new", "generate", "maintenance"]);
 
@@ -156,6 +164,11 @@ export function resolveMobileRoute(
         ? { t: "document", listTo, label: list.label, id }
         : { t: "locked", label: list.label };
     }
+  }
+
+  const record = /^(\/assr|\/projects)\/(\d+)$/.exec(path);
+  if (record && visible.some((d) => d.to === record[1])) {
+    return { t: "record", list: record[1] === "/assr" ? "/assr" : "/projects", id: Number(record[2]) };
   }
 
   return isKnownStaffLocation(path)

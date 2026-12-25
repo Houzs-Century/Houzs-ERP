@@ -35,4 +35,24 @@ describe("useAddressScreens", () => {
     act(() => { void result.current.navigate(-1); });
     expect(result.current.screen).toEqual({ t: "list" });
   });
+
+  it("stays on the computer page from one record to the next, and leaves it for another kind of page", () => {
+    const { result } = setup();
+    act(() => result.current.openFullPage("/assr/2"));
+    act(() => { void result.current.navigate("/assr/3"); });
+    expect(result.current.screen).toEqual({ t: "staff-page" });
+    act(() => { void result.current.navigate("/projects/3"); });
+    expect(result.current.screen).toEqual({ t: "page", path: "/projects/3" });
+  });
+
+  it("goes back to the page a record was opened from", () => {
+    const { result } = setup();
+    act(() => { void result.current.navigate("/assr/2"); });
+    const opened = result.current.screen;
+    expect(opened).toEqual({ t: "page", path: "/assr/2" });
+    window.history.replaceState({ idx: 1 }, "");
+    act(() => result.current.leave({ t: "home" }));
+    expect(result.current.location.pathname).toBe("/a");
+    expect(result.current.screen).toEqual({ t: "page", path: "/a" });
+  });
 });

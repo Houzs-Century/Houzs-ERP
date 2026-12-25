@@ -77,11 +77,11 @@ export function Settings() {
     },
     sync: {
       title: "Sync",
-      description: "Cron status, error retry, and manual full refresh.",
+      description: "Automatic jobs, trying failed ones again, and a full refresh by hand.",
     },
     email: {
       title: "Email Notifications",
-      description: "Resend integration and per-channel toggles.",
+      description: "Email sending (Resend) and a switch for each kind of message.",
     },
     branding: {
       title: "Company Branding",
@@ -95,7 +95,7 @@ export function Settings() {
     },
     logs: {
       title: "Activity Log",
-      description: "Execution history across every sync and scheduled job.",
+      description: "What ran, and when: every transfer and automatic job.",
     },
   };
 
@@ -171,7 +171,7 @@ function ConnectionTab() {
     <section className="relative overflow-hidden rounded-md border border-border bg-surface p-6 shadow-stone">
       <div className="space-y-3 text-sm">
         <div className="flex items-center justify-between">
-          <span className="text-ink-muted">API URL</span>
+          <span className="text-ink-muted">Server address</span>
           <span className="font-mono text-xs">{api.baseUrl || "(not set)"}</span>
         </div>
         <div className="flex items-center justify-between">
@@ -210,7 +210,7 @@ function SyncTab({
     setRetrying(true);
     try {
       const res: any = await api.post("/api/sync/retry-errors");
-      toast.success(`Retried ${res?.attempted ?? 0}, synced ${res?.synced ?? 0}`);
+      toast.success(`Retried ${res?.attempted ?? 0}, sent ${res?.synced ?? 0}`);
       onReload();
     } catch (e: any) {
       toast.error(`Retry failed: ${e?.message || e}`);
@@ -223,7 +223,7 @@ function SyncTab({
     setSyncingAll(true);
     try {
       await api.post("/api/sync/pull?mode=all");
-      toast.success("Full sync complete");
+      toast.success("Everything was brought in again");
       onReload();
     } catch (e: any) {
       toast.error(`Sync failed: ${e?.message || e}`);
@@ -236,7 +236,7 @@ function SyncTab({
     <div className="space-y-6">
       <section className="relative overflow-hidden rounded-md border border-border bg-surface p-6 shadow-stone">
         <h2 className="mb-5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-brand text-accent">
-          Filtered (cron)
+          Filtered (the automatic run)
         </h2>
         <div className="space-y-3 text-sm">
           <div className="flex items-center justify-between">
@@ -268,10 +268,9 @@ function SyncTab({
       <section className="relative overflow-hidden rounded-md border border-border bg-surface p-6 shadow-stone">
         <h2 className="mb-1 font-display text-[15px] font-bold leading-tight tracking-tight text-ink">Full Refresh</h2>
         <p className="mb-4 text-xs text-ink-muted">
-          Calls <span className="font-mono">/SalesOrder/getAll</span> and upserts
-          everything — ignores server-side Remark2/Attention/Remark4/
-          SalesExemptionExpiryDate filters. No checkpoint; the entire list is
-          re-fetched each run. Manual only — not on the cron.
+          Brings in every sales order from AutoCount again and adds or updates them all.
+          The AutoCount filters are ignored and the whole list is fetched every
+          time. It runs only when you press it.
         </p>
         <div className="space-y-3 text-sm">
           <div className="flex items-center justify-between">
@@ -373,11 +372,11 @@ function EmailTab() {
           <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-border bg-bg/60 p-3 text-[12px]">
             <StatusDot
               variant={s.has_api_key ? "synced" : "error"}
-              label={s.has_api_key ? "Resend key configured" : "RESEND_API_KEY not set"}
+              label={s.has_api_key ? "Email sending is set up" : "Email sending is not set up (ask IT)"}
             />
             {!s.has_api_key && (
               <span className="text-[11px] text-ink-muted">
-                Set via: <span className="font-mono">wrangler secret put RESEND_API_KEY</span>
+                IT sets it with: <span className="font-mono">wrangler secret put RESEND_API_KEY</span>
               </span>
             )}
             {s.from && (
@@ -440,7 +439,7 @@ function EmailTab() {
             </Button>
           </div>
           <div className="mt-1 text-[10px] text-ink-muted">
-            Test email ignores channel toggles but still requires RESEND_API_KEY.
+            A test email is sent even when the switches are off, but email sending must be set up.
           </div>
         </>
       )}

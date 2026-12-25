@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   answers: {} as Record<string, { data?: unknown; error?: string }>,
   asked: [] as string[],
   may: [] as string[],
+  cohort: null as string | null,
   reload: vi.fn(),
 }));
 vi.mock("../hooks/useQuery", () => ({
@@ -18,7 +19,7 @@ vi.mock("../hooks/useQuery", () => ({
   buildQueryKey: (key: string) => ["uq", key],
 }));
 vi.mock("../auth/AuthContext", () => ({
-  useAuth: () => ({ user: { id: 1, name: "Mei", project_finance_viewer: false }, can: (p: string) => h.may.includes(p), pageAccess: () => "none" }),
+  useAuth: () => ({ user: { id: 1, name: "Mei", project_finance_viewer: false, position_policy: { cohort: h.cohort } }, can: (p: string) => h.may.includes(p), pageAccess: () => "none" }),
 }));
 vi.mock("../components/AnnouncementDashboard", () => ({ AckTrendCard: () => null, AnnouncementBannerStack: () => null, TeamPendingCard: () => null }));
 import { Overview } from "./Overview";
@@ -29,7 +30,7 @@ const Where = () => <output data-testid="where">{useLocation().pathname}</output
 const show = () => render(
   <QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/"]}><Overview /><Where /></MemoryRouter></QueryClientProvider>,
 );
-beforeEach(() => { h.answers = {}; h.asked = []; h.may = []; h.reload.mockReset(); });
+beforeEach(() => { h.answers = {}; h.asked = []; h.may = []; h.cohort = null; h.reload.mockReset(); });
 
 describe("the home page", () => {
   it("opens the very case that was pressed", () => {
@@ -67,6 +68,18 @@ describe("the home page", () => {
     show();
     expect(h.asked).toEqual(["/api/inbox"]);
     expect(screen.queryByText("Where the business needs attention")).toBeNull();
+  });
+
+  it("shows what is wrong in the business to those who run it, not to a salesperson or a driver", () => {
+    h.answers = { "/api/inbox": { data: LIST }, "/api/assr/summary": { data: { active_count: 3, breach_count: 1 } } };
+    h.may = ["service_cases.read"];
+    for (const [cohort, sees] of [["full", true], ["god", true], ["sales", false], ["restricted", false]] as const) {
+      h.cohort = cohort;
+      const { unmount } = show();
+      expect(screen.queryByText("Where the business needs attention") !== null).toBe(sees);
+      expect(screen.getByText("Open service cases")).toBeTruthy();
+      unmount();
+    }
   });
 
   it("a figure that did not load says so instead of showing zero", () => {

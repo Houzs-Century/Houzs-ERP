@@ -381,6 +381,9 @@
     }
    }
   },
+  "PUT /api/hr/trip-pay/amounts": {
+   "replacesRows": true
+  },
   "PUT /api/hr/trip-pay/missed": {
    "replacesRows": true
   },
@@ -5291,6 +5294,7 @@
     "jobType",
     "localTotalSen",
     "lorryPlate",
+    "overnightOverrideSen",
     "postcode",
     "refNo",
     "state",
@@ -5308,12 +5312,16 @@
     "jobType": "string",
     "localTotalSen": "integer",
     "lorryPlate": "string",
+    "overnightOverrideSen": "integer|null",
     "postcode": "string",
     "refNo": "string",
     "state": "string",
     "transferTo": "string",
     "tripDate": "string"
    }
+  },
+  "POST /api/hr/trip-pay/rows/:id/planning": {
+   "before": "/api/record-reads/hr-trip-rows/:id"
   },
   "PATCH /api/hr/trip-pay/rows/:id": {
    "body": [
@@ -5327,6 +5335,7 @@
     "jobType",
     "localTotalSen",
     "lorryPlate",
+    "overnightOverrideSen",
     "postcode",
     "refNo",
     "state",
@@ -5344,6 +5353,7 @@
     "jobType": "string",
     "localTotalSen": "integer",
     "lorryPlate": "string",
+    "overnightOverrideSen": "integer|null",
     "postcode": "string",
     "refNo": "string",
     "state": "string",
@@ -5362,6 +5372,7 @@
     "jobType",
     "localTotalSen",
     "lorryPlate",
+    "overnightOverrideSen",
     "postcode",
     "refNo",
     "state",
