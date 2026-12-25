@@ -51,7 +51,7 @@ const TABS: ReadonlyArray<{ id: VpRowStatus | "all"; label: string }> = [
   { id: "failed", label: "Not delivered" },
   { id: "pending", label: "Waiting" },
   { id: "sent", label: "Delivered" },
-  { id: "skipped", label: "Out of scope" },
+  { id: "skipped", label: "Not sent" },
   { id: "all", label: "Everything" },
 ];
 
@@ -263,7 +263,7 @@ export function VenturePortalFeed() {
 
             <Card
               title="Connection"
-              description="Where deliveries go, and the API key the portal checks. The key is generated here and shown once."
+              description="Where deliveries go, and the access key the portal checks. The key is made here and shown once."
             >
               <Field label="Receiver address" hint={vpReceiverHint(s)}>
                 <input
@@ -277,7 +277,7 @@ export function VenturePortalFeed() {
 
               <Field
                 label="Do not send orders dated before"
-                hint="Leave empty to send every order in scope, however old. Setting this keeps years of history out of somebody's commission."
+                hint="Leave empty to send every order, however old. Setting this keeps years of history out of somebody's commission."
               >
                 <input
                   className={inputClass}
@@ -301,7 +301,7 @@ export function VenturePortalFeed() {
               {/* THE KEY. No input box: there is nothing here for anybody to
                   type, which is the change the owner asked for — 「我这边只需要
                   填那个 API key」, and the one place it is typed is the portal. */}
-              <Field label="API key" hint={vpKeyLine(s)}>
+              <Field label="Access key" hint={vpKeyLine(s)}>
                 <div className="rounded-md border border-border bg-canvas px-3 py-2 font-mono text-sm text-ink-muted">
                   {s.connection.secret.set ? `····${s.connection.secret.tail}` : "not set"}
                 </div>
@@ -335,8 +335,8 @@ export function VenturePortalFeed() {
                     {actions.busy === "generate"
                       ? "Generating"
                       : s.connection.secret.set
-                        ? "Generate a new API key"
-                        : "Generate API key"}
+                        ? "Make a new access key"
+                        : "Make access key"}
                   </Button>
                   <Button variant="secondary" disabled={actions.busy === "probe"} onClick={() => void actions.probe()}>
                     {actions.busy === "probe" ? "Testing" : "Test connection"}
@@ -347,8 +347,8 @@ export function VenturePortalFeed() {
           </div>
 
           <Card
-            title="The queue"
-            description={`Waiting ${s.queue.pending} · delivered ${s.queue.sent} · not delivered ${s.queue.failed} · out of scope ${s.queue.skipped}. A save sends its own order; a sweep every five minutes collects anything left over, up to ${s.queue.batch} at a time.`}
+            title="Waiting list"
+            description={`Waiting ${s.queue.pending} · delivered ${s.queue.sent} · not delivered ${s.queue.failed} · not sent ${s.queue.skipped}. A save sends its own order; every five minutes anything left over is picked up, up to ${s.queue.batch} at a time.`}
           >
             {s.queue.lastSent ? (
               <p className="text-xs text-ink-muted">

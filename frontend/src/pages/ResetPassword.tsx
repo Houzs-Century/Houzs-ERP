@@ -93,7 +93,7 @@ export function ResetPassword() {
 
   useEffect(() => {
     if (!token) {
-      setState({ kind: "error", message: "Missing token." });
+      setState({ kind: "error", message: "This reset link is not complete. Open the link from your email again." });
       return;
     }
     correlatedFetch(`${baseUrl}/api/auth/reset/${encodeURIComponent(token)}`)

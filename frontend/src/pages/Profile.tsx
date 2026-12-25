@@ -615,7 +615,7 @@ function TwoFactorSection() {
           )}
           {error && <span className="text-[12px] text-err">{error}</span>}
           <Button variant="primary" onClick={totp.begin} disabled={busy || !status}>
-            {busy ? "Working…" : "Enable 2FA"}
+            {busy ? "Working…" : "Turn on two-step sign-in"}
           </Button>
         </div>
       )}

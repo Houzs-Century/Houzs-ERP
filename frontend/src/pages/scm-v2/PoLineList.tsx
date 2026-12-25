@@ -73,7 +73,7 @@ export function PoLineList({ lines, focusLabel, layer, onLayer, catLabel, onClea
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(poLineSheet(sorted, catLabel)), "PO lines");
       XLSX.writeFileXLSX(wb, `po-lines${focusLabel ? `-${focusLabel}` : ""}${layer ? `-${layer}` : ""}.xlsx`);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not build the Excel file.");
+      setErr(e instanceof Error ? e.message : "Could not make the Excel file.");
     }
   };
 

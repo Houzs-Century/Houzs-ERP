@@ -1474,7 +1474,7 @@ function SupplierConfirmSheet({
             </label>
             <label className="fld">
               <span className="fld-l">Attachment key (optional)</span>
-              <input className="fld-i" value={attachmentKey} onChange={(e) => setAttachmentKey(e.target.value)} placeholder="R2 object key, if any" />
+              <input className="fld-i" value={attachmentKey} onChange={(e) => setAttachmentKey(e.target.value)} placeholder="Attachment file name, if any" />
             </label>
             <label className="fld">
               <span className="fld-l">Note (optional)</span>

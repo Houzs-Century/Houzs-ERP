@@ -760,7 +760,7 @@ export function TeamDirectory({
             emptyLabel={
               searchQ || statusPill !== "all"
                 ? "No members match the current filters."
-                : "No members in this scope yet."
+                : "No members here yet."
             }
             getRowKey={(u) => String(u.id)}
             onRowClick={(u) => setProfileId(u.id)}

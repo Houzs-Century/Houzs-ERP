@@ -291,7 +291,7 @@ export function PhotoGallery({
           aria-expanded={showSetup}
           className="text-[12px] font-semibold text-primary underline underline-offset-[3px] decoration-primary/40 hover:text-primary-ink hover:decoration-primary"
         >
-          Setup notes
+          Notes for IT
         </button>
       </div>
 
@@ -317,7 +317,7 @@ export function PhotoGallery({
             </li>
           </ul>
           <p className="mt-2 text-[11px] text-ink-secondary">
-            Until then, this gallery shows the "Not yet wired" state and accepts no uploads.
+            Until then, this gallery shows the "Not set up yet" message and accepts no uploads.
           </p>
         </div>
       )}
@@ -361,7 +361,7 @@ export function PhotoGallery({
           {hasAnyError && (
             <div className="flex items-center justify-between rounded-md border border-err/40 bg-err/5 p-2.5 text-[12px] text-err">
               <span>
-                Some uploads failed. Tap a tile to retry, or try them all at once.
+                Some uploads failed. Tap a picture to try it again, or try them all at once.
               </span>
               <button
                 type="button"
@@ -700,15 +700,15 @@ function NotConfiguredPanel({
         <ImageUp size={20} />
       </div>
       <div className="mt-3 text-[14px] font-bold text-ink">
-        Photo gallery not yet wired
+        Photo gallery is not set up yet
       </div>
       <p className="mx-auto mt-1.5 max-w-[420px] text-[12px] leading-relaxed text-ink-muted">
-        The multi-photo endpoint isn't live yet. The single legacy photo above
-        is unaffected. See <span className="font-money">BACKEND-CHECKLIST · A1</span>.
+        Adding more than one photo is not set up yet. Ask IT to finish it. The one
+        photo above still works.
       </p>
       <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
         <Button variant="primary" onClick={onOpenSetup}>
-          Setup notes
+          Notes for IT
         </Button>
         <Button
           variant="secondary"

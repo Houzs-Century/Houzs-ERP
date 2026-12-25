@@ -293,7 +293,7 @@ export function OcrDashboard() {
         }
       />
 
-      {q.error && <div className="rounded-md border border-err/40 bg-err/5 p-3 text-[12px] text-err">Failed to load the OCR report: {q.error}</div>}
+      {q.error && <div className="rounded-md border border-err/40 bg-err/5 p-3 text-[12px] text-err">Could not load the scanning report: {q.error}</div>}
 
       {!r && q.loading ? (
         <ListSkeleton rows={4} />
@@ -307,7 +307,7 @@ export function OcrDashboard() {
                 Fields read right = fields the person did not change, out of every filled field on those slips (a missed or extra line counts each of its fields).
                 Both count only slips scanned once the draft was kept as the scan built it (from 17 Nov 2026 afternoon); older slips count the scan's own reformatting as edits.
                 Supplier documents: Failed = the read itself broke; Needs review = read, but no document could be made (e.g. no matching PO or goods receipt);
-                Awaiting review = waiting in the check queue; Discarded = removed from the check queue.
+                Awaiting review = waiting to be checked; Discarded = removed from the list to be checked.
                 * = fewer than {MIN_SAMPLE} reviewed, not enough to judge. Model: {r.model} (the same for every scan; it is not saved per scan).
               </div>
               {r.docTypes.length === 0 ? (

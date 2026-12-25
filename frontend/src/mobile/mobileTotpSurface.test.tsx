@@ -146,7 +146,7 @@ describe("MobileProfile — the phone can manage two-factor authentication", () 
 
     const field = await screen.findByLabelText(/code/i);
     await user.type(field, "123456");
-    await user.click(await screen.findByRole("button", { name: /^(turn off 2fa|confirm|disable)$/i }));
+    await user.click(await screen.findByRole("button", { name: /^(turn off two-step sign-in|confirm|disable)$/i }));
 
     await waitFor(() => expect(server.disableCalls.length).toBe(1));
     expect(server.disableCalls[0]?.code).toBe("123456");
@@ -158,7 +158,7 @@ describe("MobileProfile — the phone can manage two-factor authentication", () 
     wrap();
     await openSecurity(user);
 
-    await user.click(await screen.findByRole("button", { name: /enable 2fa/i }));
+    await user.click(await screen.findByRole("button", { name: /turn on two-step sign-in/i }));
     expect(await screen.findByText("JBSWY3DPEHPK3PXP")).toBeTruthy();
 
     await user.type(await screen.findByLabelText(/6-digit code/i), "654321");
@@ -181,7 +181,7 @@ describe("MobileProfile — the phone can manage two-factor authentication", () 
     wrap();
     await openSecurity(user);
 
-    await user.click(await screen.findByRole("button", { name: /enable 2fa/i }));
+    await user.click(await screen.findByRole("button", { name: /turn on two-step sign-in/i }));
     await screen.findByText("JBSWY3DPEHPK3PXP");
     await user.type(await screen.findByLabelText(/6-digit code/i), "654321");
     await user.click(await screen.findByRole("button", { name: /^enable$/i }));

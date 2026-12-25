@@ -1243,7 +1243,7 @@ function ChecklistItemsEditor({ templateId }: { templateId: number }) {
                               }}
                               type="number"
                               placeholder="±d"
-                              title="Days from project start_date (negative = before)"
+                              title="Days from the project start date (minus = before)"
                               className="h-7 w-full rounded-md border border-border bg-surface px-2 text-[11px] tabular-nums outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
                             />
                             <div className="flex items-center justify-end gap-1.5">
@@ -1323,7 +1323,7 @@ function ChecklistItemsEditor({ templateId }: { templateId: number }) {
                               e.key === "Enter" && addItem(block.sectionId)
                             }
                             placeholder="Days from start"
-                            title="Days from project start_date (negative = before)"
+                            title="Days from the project start date (minus = before)"
                             type="number"
                             className="h-8 rounded-md border border-border bg-surface px-2 text-[12px] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
                           />
@@ -1356,7 +1356,7 @@ function ChecklistItemsEditor({ templateId }: { templateId: number }) {
 
       <p className="mt-2 text-[10.5px] text-ink-muted">
         Drag a row's handle to reorder within a section, or drop it on a
-        different section's block to move it. The "Mgmt review" toggle
+        different section's block to move it. The "Mgmt review" switch
         flags tasks that need approval before they can be ticked done on
         a project.
       </p>
@@ -1594,7 +1594,7 @@ function BrandManager() {
       title="Brands"
       count={q.data?.data?.length}
       defaultOpen
-      description="Shown in the project Brand dropdown. Renames cascade to existing projects so historical data stays in sync."
+      description="Shown in the project Brand dropdown. If you rename one, existing projects are renamed too."
     >
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <input
@@ -1621,7 +1621,7 @@ function BrandManager() {
         )}
         {q.data?.data?.length === 0 && (
           <li className="px-3 py-3 text-[11.5px] text-ink-muted">
-            No brands configured.
+            No brands set up.
           </li>
         )}
         {(expanded

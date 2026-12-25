@@ -392,7 +392,7 @@ const StockTab = ({ stock, locked }: { stock: { buckets: Partial<Record<OpeningB
   return (
     <div className={css.view}>
       <div className={css.viewHead}>
-        <span className={sp.hint}>The stock the books opened with, per bucket — the first month&apos;s P&amp;L opens on it; from then on the closing stock is the stock engine&apos;s.</span>
+        <span className={sp.hint}>The stock the books opened with, for each stock group — the first month&apos;s P&amp;L opens on it; from then on the closing stock is the stock engine&apos;s.</span>
         {!locked && (draft
           ? (
             <span className={css.viewActs}>
@@ -404,7 +404,7 @@ const StockTab = ({ stock, locked }: { stock: { buckets: Partial<Record<OpeningB
       </div>
       <div className={`${sp.scroll} ${css.stockTable}`}>
         <table className={sp.table}>
-          <thead><tr><th>Bucket</th><th>Account</th><th className={sp.num}>Opening stock</th></tr></thead>
+          <thead><tr><th>Stock group</th><th>Account</th><th className={sp.num}>Opening stock</th></tr></thead>
           <tbody>
             {OPENING_BUCKETS.map(([b, label]) => (
               <tr key={b}>

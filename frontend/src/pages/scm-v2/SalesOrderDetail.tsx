@@ -1997,7 +1997,7 @@ export const SalesOrderDetail = () => {
       {paymentRetryDrafts.length > 0 && (
         <div className={styles.bannerWarn} role="status">
           This order exists, but {paymentRetryDrafts.length} payment row{paymentRetryDrafts.length === 1 ? '' : 's'} were not confirmed saved.
-          The rows below are a temporary retry copy; save each payment to confirm it on the server.
+          A copy is kept below for now; save each payment to confirm it on the server.
         </div>
       )}
       <PaymentsTable
@@ -3188,7 +3188,7 @@ const SupplierConfirmForm = ({
         <label className={styles.field} style={{ gridColumn: 'span 2' }}>
           <span className={styles.fieldLabel}>Attachment key (optional)</span>
           <input className={styles.fieldInput} value={attachmentKey}
-            placeholder="R2 object key, if any"
+            placeholder="Attachment file name, if any"
             onChange={(e) => setAttachmentKey(e.target.value)} />
         </label>
         <label className={styles.field} style={{ gridColumn: 'span 4' }}>

@@ -124,7 +124,7 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
                 <LiveTripMap apiKey={mapsKey} markers={markers} trails={trails} height={420} view={view} />
               </>
             ) : (
-              <p className="text-[12px] text-ink-muted">Map key not configured; the table below still lists every position.</p>
+              <p className="text-[12px] text-ink-muted">The map is not set up yet. Ask IT. The table below still lists every lorry.</p>
             )}
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-[13px]">
