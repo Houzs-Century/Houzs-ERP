@@ -29,6 +29,7 @@ import { soDatePresetRange, soTodayYmd } from "../vendor/shared/so-list-filter-m
 import { MobileSoFilterSheet } from "./MobileSoFilterSheet";
 import { shownDeliveryDate, splitDeliveryDates } from "../vendor/scm/lib/shown-delivery-date";
 import { todayMyt } from "../vendor/scm/lib/dates";
+import { statusLabel } from "../../../shared/src/vendor/scm/lib/status-pill";
 import { soCardCustomerMessage, soCardHeadline, soCardPayment, soCardPlanningTag, soCardService, type SoCardFacts } from "../vendor/scm/lib/so-card-status";
 import { SoCardCustomerLine, SoCardHeadlineStrip, SoCardPaymentRow, SoCardPlanningChip, SoCardServiceChips, soCardServicePillStyle } from "./MobileSoCardStatus";
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
@@ -646,7 +647,7 @@ function StatusPill({ status }: { status: string | null }) {
     s === "CANCELLED" ? "b-red" :
     s === "CONFIRMED" ? "b-green" :
     "b-brand";
-  const label = status ? status.charAt(0).toUpperCase() + status.slice(1).toLowerCase() : "—";
+  const label = status?.includes("_") ? statusLabel("so", status) : status ? status.charAt(0).toUpperCase() + status.slice(1).toLowerCase() : "—";
   return <span className={`badge ${cls}`} style={{ flex: "none", ...(s === "DRAFT" ? { border: "1px solid #e0cf9e" } : null) }}>{label}</span>;
 }
 

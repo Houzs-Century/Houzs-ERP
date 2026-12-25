@@ -515,7 +515,7 @@ function ProjectListView({
       <div ref={scrollRef} className="scroll" style={{ padding: 14, paddingBottom: 120 }} onScroll={(e) => { if (scrollMemory) scrollMemory.current = e.currentTarget.scrollTop; }}>
 
         {isLoading && <div style={{ textAlign: "center", color: "var(--hz-c-ink-soft)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
-        {error && <div style={{ textAlign: "center", color: "var(--hz-c-err)", fontSize: 12, padding: "26px 0" }}>Couldn't load projects. Pull to retry.</div>}
+        {error && <div style={{ textAlign: "center", color: "var(--hz-c-err)", fontSize: 12, padding: "26px 0" }}>Couldn't load projects. Pull down to try again.</div>}
         {!isLoading && !error && myPendingOn && rows.length === 0 && (
           <div style={{ textAlign: "center", padding: "26px 0" }}>
             <div style={{ color: "var(--hz-c-ink-soft)", fontSize: 12 }}>Nothing pending on your side.</div>
@@ -1138,7 +1138,7 @@ function ProjectDetailView({
                       >
                         <option value="">— unassigned —</option>
                         {p.pic_id != null && p.pic_name && !picUsers.some((u) => u.id === p.pic_id) && (
-                          <option value={p.pic_id}>{p.pic_name} (out of scope)</option>
+                          <option value={p.pic_id}>{p.pic_name} (not on your list)</option>
                         )}
                         {picUsers.map((u) => (
                           <option key={u.id} value={u.id}>{u.name || u.email}</option>

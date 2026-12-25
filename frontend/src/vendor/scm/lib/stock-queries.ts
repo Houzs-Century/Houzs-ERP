@@ -1,6 +1,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
+import { TRANSFERS_AWAITING_DELIVERY_KEY } from './stock-transfer-key';
 import { idempotentInit } from '../../../lib/idempotency';
 import { writeFailed, writeFailedAs, reportInBandFailure, type InBandFailure } from './mutation-error';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
@@ -453,8 +454,6 @@ export type TransferAwaitingDelivery = {
   id: string; transferNo: string; transferDate: string | null; createdAt: string;
   notes: string | null; fromCode: string | null; toCode: string | null;
 };
-
-export const TRANSFERS_AWAITING_DELIVERY_KEY = ['stock-transfers', 'awaiting-delivery'] as const;
 
 /** Posted transfers marked "Needs lorry" with no live Delivery Planning job, re-read every minute. */
 export function useTransfersAwaitingDelivery(enabled: boolean) {

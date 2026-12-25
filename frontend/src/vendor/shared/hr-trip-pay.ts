@@ -16,7 +16,9 @@
  *   - outstation: once per person per day, the farthest (highest-priced) state
  *     group reached that day; states in no group are the home area;
  *   - overnight: once per night, the highest clock-out tier reached, for the
- *     job types ticked, optionally only when the shift lasted over N hours.
+ *     job types ticked, optionally only when the shift lasted over N hours;
+ *   - HR may set one row's allowance or overnight, and one person's month
+ *     amounts (applyTripAmounts); what HR set wins over what is worked out.
  * Every amount is an effective-dated rate HR can change.
  *
  * A rates version saved before the redesign (no `schema: 2`) keeps computing
@@ -408,6 +410,7 @@ export type TripRow = {
   eventType: TripEventType | null;
   localTotalSen: number;
   allowanceOverrideSen: number | null;
+  overnightOverrideSen: number | null;
   state: string;
   postcode: string;
   lorryPlate: string;
@@ -491,6 +494,7 @@ export function parseTripReport(text: string): { rows: TripRow[]; skipped: { lin
       eventType: isFairJob(jobType) && /\bSOLO\b|ROADSHOW/i.test(docNo) ? "ROADSHOW" : null,
       localTotalSen: amount ?? 0,
       allowanceOverrideSen: null,
+      overnightOverrideSen: null,
       state: c[5] ?? "",
       postcode: "",
       lorryPlate: c[6] ?? "",
@@ -528,6 +532,7 @@ export type TripCommission = {
   missedDays: number;
   cutBps: number;
   amountSen: number;
+  setByHr?: boolean;
 };
 
 export type TripPay = {
@@ -703,6 +708,26 @@ export function computeTripMonth(input: TripMonthInput): { pay: Map<number, Trip
     }
   }
 
+  const setNights = new Map<number, Map<string, { sen: number; i: number }>>();
+  input.rows.forEach((row, i) => {
+    const sen = row.overnightOverrideSen;
+    if (sen == null) return;
+    for (const id of [...resolved[i].driverIds, ...resolved[i].helperIds]) {
+      const nights = setNights.get(id) ?? new Map<string, { sen: number; i: number }>();
+      setNights.set(id, nights);
+      const had = nights.get(row.tripDate);
+      if (!had || sen > had.sen) nights.set(row.tripDate, { sen, i });
+    }
+  });
+  for (const [id, nights] of setNights) {
+    for (const [date, { sen, i }] of nights) {
+      if (sen <= 0) continue;
+      const row = input.rows[i];
+      add(acc(id), `NIGHT_SET_${sen}`, "Overnight (set by HR)", "OVERNIGHT", { date, docNo: row.docNo, job: jobName(row, rowPay[i].tripOfDay), state: resolved[i].state, amountSen: sen });
+      rowPay[i].overnightSen += sen;
+    }
+  }
+
   const tiers = rates.overnight.tiers.map((t) => ({ ...t, at: nightMinutes(t.after) })).sort((x, y) => y.at - x.at);
   for (const [id, list] of input.punches) {
     const nights = new Map<string, (typeof tiers)[number]>();
@@ -716,6 +741,7 @@ export function computeTripMonth(input: TripMonthInput): { pay: Map<number, Trip
       if (tier && (!had || tier.at > had.at)) nights.set(p.workDate, tier);
     }
     for (const [date, tier] of nights) {
+      if (setNights.get(id)?.has(date)) continue;
       const dayRows = days.get(id)?.get(date) ?? [];
       const ticked = rates.overnight.jobTypes;
       const qualifying = ticked.length ? dayRows.filter((d) => ticked.includes(input.rows[d.i].jobType)) : dayRows;
@@ -768,6 +794,51 @@ export function computeTripMonth(input: TripMonthInput): { pay: Map<number, Trip
 /** Every employee's trip pay for a month's rows (computeTripMonth without the per-row view). */
 export function computeTripPay(input: TripMonthInput): Map<number, TripPay> {
   return computeTripMonth(input).pay;
+}
+
+/** The month amounts HR may set for one person; null = as worked out. */
+export type TripAmounts = { commissionSen: number | null; jobAllowanceSen: number | null; outstationSen: number | null; overnightSen: number | null };
+
+export const blankTripPay = (employeeId: number): TripPay => ({
+  employeeId,
+  drove: false,
+  helped: false,
+  commission: { lines: [], baseSen: 0, missedDays: 0, cutBps: 0, amountSen: 0 },
+  lines: [],
+  allowanceSen: 0,
+  jobAllowanceSen: 0,
+  outstationSen: 0,
+  overnightSen: 0,
+  totalSen: 0,
+});
+
+/** A person's pay with the amounts HR set (owner 2026-12-25): a set allowance
+ *  replaces that category's lines with one line, a set commission replaces the
+ *  amount. Pure, and the same under old and new rates. */
+export function applyTripAmounts(pay: TripPay, set: TripAmounts): TripPay {
+  const categories: { category: TripLineCategory; label: string; sen: number | null }[] = [
+    { category: "JOB", label: "Job allowances (set by HR)", sen: set.jobAllowanceSen },
+    { category: "OUTSTATION", label: "Outstation (set by HR)", sen: set.outstationSen },
+    { category: "OVERNIGHT", label: "Overnight (set by HR)", sen: set.overnightSen },
+  ];
+  let lines = pay.lines;
+  for (const { category, label, sen } of categories) {
+    if (sen == null) continue;
+    lines = lines.filter((l) => l.category !== category);
+    if (sen > 0) lines = [...lines, { key: `SET_${category}`, label, category, count: 1, unitSen: sen, amountSen: sen, dates: [], items: [] }];
+  }
+  const commission = set.commissionSen == null ? pay.commission : { ...pay.commission, amountSen: set.commissionSen, setByHr: true };
+  const allowanceSen = lines.reduce((s, l) => s + l.amountSen, 0);
+  return {
+    ...pay,
+    commission,
+    lines,
+    allowanceSen,
+    jobAllowanceSen: set.jobAllowanceSen ?? pay.jobAllowanceSen,
+    outstationSen: set.outstationSen ?? pay.outstationSen,
+    overnightSen: set.overnightSen ?? pay.overnightSen,
+    totalSen: commission.amountSen + allowanceSen,
+  };
 }
 
 function commissionOf(

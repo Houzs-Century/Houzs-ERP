@@ -118,7 +118,7 @@ page, and the POS Admin menu. This guide carries only what is built.
   terminal, event, company block (branding), items in scope with event
   prices and every barcode, cashiers assigned with their PIN hashes, and
   the settings.
-- Sync Status (POS Admin > Sync Status, layout E7; `GET /api/pos-admin/status`):
+- Sales Sent (POS Admin > Sales Sent, layout E7; `GET /api/pos-admin/status`):
   KPI tiles (terminals active / sales pending / pending RM / open alerts),
   one row per terminal with last seen and last sync coloured by age and a
   status word (`SYNCED`, `PENDING`, `PENDING > 3D`, `DATA LOST`, `INACTIVE`,

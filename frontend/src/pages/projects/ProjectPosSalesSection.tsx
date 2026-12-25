@@ -294,7 +294,7 @@ export function ProjectPosSalesSection({
       {res && !query.loading && !query.error && rows.length === 0 && (
         <div className="rounded-md border border-dashed border-border px-3 py-2 text-[11px] text-ink-muted">
           {res.all_count === 0
-            ? "No POS sales yet. Bills appear here once a booth terminal syncs."
+            ? "No POS sales yet. Bills appear here once a booth till sends them."
             : "No bills match these filters."}
         </div>
       )}

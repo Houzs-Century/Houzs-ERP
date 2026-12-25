@@ -130,8 +130,8 @@ export const ItemGroupsTab = () => {
   );
 
   if (groupsQ.isLoading) return <div className={sp.page}>{lead(false)}<section className={sp.card}><Skeleton rows={8} label="Loading the item groups" /></section></div>;
-  if (groupsQ.isError || !groupsQ.data) return <div className={sp.page}>{lead(false)}<div className={sp.problem}>Item groups did not load. Refresh to retry.</div></div>;
-  if (activeCo == null) return <div className={sp.page}><div className={sp.problem}>No company grants resolve for this session.</div></div>;
+  if (groupsQ.isError || !groupsQ.data) return <div className={sp.page}>{lead(false)}<div className={sp.problem}>Item groups did not load. Refresh the page to try again.</div></div>;
+  if (activeCo == null) return <div className={sp.page}><div className={sp.problem}>Your account is not linked to a company. Ask IT to set it.</div></div>;
 
   const rows = groupsQ.data.groups;
   const coCode = companies.find((co) => co.id === activeCo)?.code ?? String(activeCo);

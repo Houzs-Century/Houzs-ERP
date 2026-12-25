@@ -587,7 +587,7 @@ export const StockTakeDetail = () => {
       title: 'Reopen this cancelled stock take?',
       body:
         'It goes back to OPEN so you can count again. The sheet is refreshed to the ' +
-        'current system quantities for its scope, and any earlier counts on it are cleared.',
+        'current system quantities for the items it counts, and any earlier counts on it are cleared.',
       confirmLabel: 'Reopen',
     });
     if (!proceed) return;

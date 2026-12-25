@@ -694,8 +694,8 @@ export function MobileScan({
     } catch {
       setForcingId(null);
       void serviceNotify({
-        title: "Couldn't queue the order",
-        body: "The order still couldn't be queued. Please try again.",
+        title: "Couldn't send the order",
+        body: "The order still couldn't be sent. Please try again.",
         tone: "error",
       });
       return;
@@ -715,8 +715,8 @@ export function MobileScan({
     });
     void refetchJobs();
     void serviceNotify({
-      title: "Draft queued",
-      body: "The order was queued despite the duplicate slip.",
+      title: "Draft sent",
+      body: "The order was sent even though the slip looks like a copy.",
       tone: "info",
     });
   };
@@ -790,8 +790,8 @@ export function MobileScan({
         if (queued > 0) {
           void refetchJobs();
           void serviceNotify({
-            title: `${queued} draft${queued === 1 ? "" : "s"} queued`,
-            body: "The other orders were queued. The slip below may be a duplicate — review it, then Create anyway if you want a new order.",
+            title: `${queued} draft${queued === 1 ? "" : "s"} sent`,
+            body: "The other orders were sent. The slip below may be a duplicate — review it, then Create anyway if you want a new order.",
             tone: "info",
           });
         }

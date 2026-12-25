@@ -8,6 +8,7 @@ import { mayManageMembers, memberEditFormFor, memberInviteFormFor } from "./memb
 import { supplierFormFor } from "./supplier-form";
 import { capability, type CapabilityKey } from "../auth/capabilities";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
+import { UnloadedNotice } from "../components/UnloadedNotice";
 import { makeNavFilter, makeNavVisible } from "../components/navFilter";
 import { NotifyProvider, useNotify } from "../vendor/scm/components/NotifyDialog";
 import { ConfirmProvider, useConfirm } from "../vendor/scm/components/ConfirmDialog";
@@ -899,6 +900,7 @@ function MobileAppInner() {
           {overlay}
         </FullPageContext.Provider>
       </MobileCrashBoundary>
+      <UnloadedNotice placement="phone" />
       {annPopup}
       <LazySlot resetKey="pending-reminder" fallback={null}><PendingTasksReminder /></LazySlot>
       <LazySlot resetKey="transfer-delivery-notice" fallback={null}><TransferDeliveryNotice shell="mobile" /></LazySlot>
@@ -907,6 +909,7 @@ function MobileAppInner() {
 
   return (
     <div className="hz-m" style={{ position: "fixed", inset: 0, background: "var(--app-bg)", display: "flex", flexDirection: "column" }}>
+      <UnloadedNotice placement="phone" />
       <div style={{ flex: 1, position: "relative", overflow: "hidden" }}>
         <MobileCrashBoundary resetKey={`tab:${tab}`} fallback={<MobileScreenFallback />}>
         <FullPageContext.Provider value={{ to: null, open: openFullPage }}>
@@ -1030,7 +1033,7 @@ function MobileNotFound({ path, onHome }: { path: string; onHome: () => void }) 
   return (
     <UrlDeadEnd
       title="Page not found"
-      body={`${path} isn't a page in Houzs ERP. Check the link or return to the app.`}
+      body="There is no page at this link. Check the link, or go back to the app."
       onHome={onHome}
     />
   );

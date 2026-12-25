@@ -1,4 +1,5 @@
 import { Fragment, memo, type CSSProperties, type ReactNode } from "react";
+import { storedValueWords } from "../lib/storedValueWords";
 import { cn } from "../lib/utils";
 import { parsePxWidth } from "./dataTableHelpers";
 import type { Column } from "./dataTableTypes";
@@ -89,7 +90,7 @@ function DataRowCellsInner<T>({
         const cellStyle = dataCellStyle(c, i, { widths, stickyLeft, stickyRight, stickyCount }, stickyBg);
         const rawVal = c.getValue?.(row);
         const cellTitle =
-          typeof rawVal === "string" && rawVal !== "" ? rawVal : undefined;
+          typeof rawVal === "string" && rawVal !== "" ? (c.filterLabel ?? storedValueWords)(rawVal) : undefined;
         return (
           <Fragment key={c.key}>
             {i === fillerAt && fillerCount > 0 && <td aria-hidden className="border-b border-border-subtle p-0 group-hover:bg-[#3f6b53]/25" />}

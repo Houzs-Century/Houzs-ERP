@@ -111,7 +111,7 @@ async function fetchWithTimeout(url: string, init: RequestInit, path: string): P
         );
         throw markTransient(correlateError(new Error(
           hasIdemKey
-            ? "That took too long, so we couldn't confirm whether it saved. Please retry this same action once; its safety key will check the original request instead of creating a duplicate."
+            ? "That took too long, so we couldn't confirm whether it saved. Press the same button once more. The system checks the first try, so nothing is saved twice."
             : "That took too long and we couldn't confirm whether it saved. Please refresh and check before trying again — saving twice may create a duplicate.",
         ), requestId));
       }

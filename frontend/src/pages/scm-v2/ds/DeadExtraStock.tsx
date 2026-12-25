@@ -336,7 +336,7 @@ export function DeadExtraStock() {
       const tags = (await Promise.all(made.map((id) => authedFetch<{ tags: DsTag[] }>(`/dead-stock/tags?doc=${encodeURIComponent(id)}`).then((r) => r.tags)))).flat();
       void dsPrint.print(tags);
     }
-    if (errors.length) void notify({ title: 'Some lines were not saved', body: `${errors.join('\n')}\nEverything else was saved. Tick the rest again and retry.`, tone: 'error' });
+    if (errors.length) void notify({ title: 'Some lines were not saved', body: `${errors.join('\n')}\nEverything else was saved. Tick the rest again and save.`, tone: 'error' });
   };
   const whyText = (r: DeadRow) => whyTooltip(extraOf(r).why).replace(/\n/g, '; ');
   const exportView = () => void writeLineExportFile(exportMatrix((shown ?? rows).flatMap(leaves), whyText), 'Dead stock', `dead-extra-stock-${todayMyt()}.xlsx`,

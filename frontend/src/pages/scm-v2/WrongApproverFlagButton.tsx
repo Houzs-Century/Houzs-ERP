@@ -83,7 +83,7 @@ function FlagButton({ amendment, canSign, variant }: FlagProps) {
     const note = await askPrompt({
       title: `Pass amendment ${amendment.amendment_no ?? ""} to ${otherDesk}?`.replace(/\s+/g, " ").trim(),
       body: `Use this when the change is not yours to approve. It moves to the ${otherDesk} desk with your note `
-        + "and leaves your queue; the person who raised it is told. It can be passed on only once.",
+        + "and leaves your list; the person who raised it is told. It can be passed on only once.",
       placeholder: `e.g. this is a transport charge, ${otherDesk} approves those`,
       multiline: true,
       confirmLabel: `Pass to ${otherDesk}`,
