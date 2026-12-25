@@ -105,7 +105,7 @@ export function PosReportTab() {
         </span>
       </div>
       {report.error && <div className="mb-2 rounded-md border border-err/40 bg-err/5 p-2 text-[11px] text-err">{report.error}</div>}
-      {linked.length === 0 && events.data && <Empty>Link an event to POS first (Events tab); the report reads that event's synced bills.</Empty>}
+      {linked.length === 0 && events.data && <Empty>Link an event to POS first (Events tab); the report reads the bills the tills have sent for that event.</Empty>}
       {report.loading && !d && linked.length > 0 && <div className="text-[11px] text-ink-muted">Loading report…</div>}
       {d && t && (
         <>
