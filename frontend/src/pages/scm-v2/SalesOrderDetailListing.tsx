@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { canViewScmCosting } from "../../auth/salesAccess";
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Printer, Plus } from 'lucide-react';
+import { Printer, Plus } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/Layout';
 import { StatCard } from '../../components/StatCard';
@@ -522,7 +522,6 @@ export const SalesOrderDetailListing = () => {
       <PageHeader back
         eyebrow="Reports"
         title="Sales Order Details"
-        secondaryActions={[{ label: 'Back', icon: ArrowLeft, onClick: () => navigate(-1) }]}
         primaryAction={
           <div className="flex items-stretch gap-2">
             <Button variant="secondary" icon={<Printer size={14} />} onClick={runPrint}>

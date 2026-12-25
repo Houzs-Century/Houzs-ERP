@@ -308,7 +308,7 @@ export const SupplierDetail = () => {
         eyebrow="Supplier"
         title={`${supplier.code} — ${supplier.name}`}
         primaryAction={
-          <Link to={scmListReturnTo("/scm/suppliers")} className={BACK_LINK_CLASS}>
+          <Link data-phone-title="" to={scmListReturnTo("/scm/suppliers")} className={BACK_LINK_CLASS}>
             <ArrowLeft size={14} />
             <span>Back</span>
           </Link>
@@ -737,7 +737,7 @@ const SupplierPricingPanel = ({
 };
 
 const InfoCell = ({ label, value }: { label: string; value: string }) => (
-  <div className={styles.infoCell}>
+  <div className={`${styles.infoCell} ${value && value !== '—' ? '' : 'max-md:!hidden'}`}>
     <span className={styles.infoLabel}>{label}</span>
     <span className={styles.infoValue}>{value}</span>
   </div>

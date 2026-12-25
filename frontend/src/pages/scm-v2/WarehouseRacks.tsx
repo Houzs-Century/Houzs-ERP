@@ -194,6 +194,7 @@ export const WarehouseRacks = () => {
           <div className="flex flex-col items-end gap-3">
             <div className="flex items-stretch gap-2">
               <Link
+                data-phone-title=""
                 to="/scm/warehouses"
                 className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary transition-colors hover:border-primary/40 hover:bg-primary-soft hover:text-primary"
               >

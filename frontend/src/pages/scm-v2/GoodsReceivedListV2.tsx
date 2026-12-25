@@ -295,7 +295,7 @@ function DetailDrawer({
                 <div className="mt-0.5 text-[11px] text-sidebar-ink-muted">Goods Received Note</div>
               </div>
               <button type="button" onClick={onOpenFull} className="inline-flex items-center gap-1.5 rounded-md border border-accent-bright/40 px-2.5 py-1.5 text-[11.5px] font-semibold text-accent-bright hover:bg-accent-bright/10">
-                Open full page <ExternalLink size={12} />
+                <span className="max-sm:sr-only">Open full page</span> <ExternalLink size={12} />
               </button>
               <Badge tone={st.tone} variant="solid" size="xs">{st.label}</Badge>
             </div>
