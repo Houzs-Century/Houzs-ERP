@@ -371,7 +371,7 @@ export function ForgotPasswordScreen() {
       const res = await api.post<{ notice?: string }>("/api/auth/forgot-password", {
         email: email.toLowerCase().trim(),
       });
-      setMailOut(res?.notice ?? null);
+      setMailOut(res.notice ?? null);
     } catch {
       // silent-write-ok: anti-enumeration. The endpoint always answers ok and
       // the confirmation below is conditional ("If an account exists for …"),

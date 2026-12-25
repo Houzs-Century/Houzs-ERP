@@ -7,7 +7,6 @@ function waitingLine(count: number): string {
   return `The company's email limit is used up. ${waiting} when it starts again.`;
 }
 
-/** The time alone for today, with the date for an older one. */
 function sinceLabel(since: string): string {
   const then = formatDateTime(since);
   return then.slice(0, 10) === formatDateTime(new Date().toISOString()).slice(0, 10) ? then.slice(11) : then;
