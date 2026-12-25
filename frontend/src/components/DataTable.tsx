@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { storedValueWords } from "../lib/storedValueWords";
 import { createPortal } from "react-dom";
 import { TableLoadError } from "./TableLoadError";
 import { scrollPanelNearRow } from "./dataTableScrollToRow";
@@ -1605,12 +1606,12 @@ function DataTableInner<T, L>({
       return userGroups
         .map((k) => byKey.get(k))
         .filter((c): c is Column<T> => !!c?.getValue)
-        .map((c) => ({ col: c, label: (v: string) => `${headerText(c)}: ${v || "(blank)"}` }));
+        .map((c) => ({ col: c, label: (v: string) => `${headerText(c)}: ${(c.filterLabel ?? storedValueWords)(v) || "(blank)"}` }));
     }
     const code = groupBy ? byKey.get(groupBy.key) : undefined;
     if (!groupBy || !code?.getValue) return [];
     const fmt = groupBy.label;
-    return [{ col: code, label: (v: string) => (fmt ? fmt(v) : v || "(blank)") }];
+    return [{ col: code, label: (v: string) => (fmt ? fmt(v) : (code.filterLabel ?? storedValueWords)(v) || "(blank)") }];
   }, [allColumns, groupBanner, userGroups, groupBy]);
   const renderList = useMemo<RenderItem[]>(() => {
     if (!limitedRows) return [];
@@ -2715,7 +2716,7 @@ function DataTableInner<T, L>({
               style={{ top: filterMenuPos.top, bottom: filterMenuPos.bottom, left: filterMenuPos.left, width: filterPopoverWidth, maxHeight: filterMenuPos.maxHeight }}
               tokens={colFilters[col.key] ?? []}
               values={values}
-              filterLabel={col.filterLabel ?? null}
+              filterLabel={col.filterLabel ?? (filterKind === "text" ? storedValueWords : null)}
               docBase={docTemplate(filterKind === "doc" ? [...plainValues, ...rawCellStrings(rows ?? [], col.key)] : plainValues)}
               newestFirst={Boolean(col.newestFirst)}
               canSort={canSortColumn(col)}
