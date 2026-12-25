@@ -281,6 +281,8 @@ describe("the list of waiting invitations", () => {
     expect(await ids([1, 2])).toEqual([10, 7, 8, 9]);
     expect(await ids([])).toEqual([]);
     expect(await listed(null)).toBe(503);
+    run("INSERT INTO user_companies VALUES (6, 1)");
+    expect([await ids([1]), await ids([2])]).toEqual([[7, 8], []]);
   });
 
   it("never carries the link or its key", async () => {
