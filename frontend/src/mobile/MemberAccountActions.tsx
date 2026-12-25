@@ -96,7 +96,7 @@ export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: 
   const setNewPassword = async () => {
     const pw = await prompt({
       title: "Set a new password",
-      body: `New password for ${email}. They sign in with their email and this password — it is not emailed, so tell it to them directly.`,
+      body: `New password for ${email}. They are signed out on every device and sign in with their email and this password — it is not emailed, so tell it to them directly.`,
       placeholder: "At least 12 characters",
       confirmLabel: "Set password",
       validate: (v) => (v.trim().length < 12 ? "Password must be at least 12 characters." : null),

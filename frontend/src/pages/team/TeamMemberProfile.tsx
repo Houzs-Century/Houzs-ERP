@@ -203,7 +203,7 @@ export function TeamMemberProfile({
     }
     if (
       !(await dialog.confirm(
-        `Set a new password for ${member.name || member.email}?\n\nThey sign in with their email and this password. It is NOT emailed — tell it to them directly.`,
+        `Set a new password for ${member.name || member.email}?\n\nThey are signed out on every device and sign in with their email and this password. It is NOT emailed — tell it to them directly.`,
       ))
     )
       return;

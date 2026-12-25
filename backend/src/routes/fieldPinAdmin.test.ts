@@ -86,6 +86,12 @@ describe("/api/field-pin", () => {
     expect(audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "user.field_pin.set" }));
   });
 
+  it("a new PIN lifts the wrong-PIN block on that staff code", async () => {
+    const h = harness(crewRow());
+    expect((await h.call("POST", { pin: "482913" })).status).toBe(200);
+    expect(h.writes.find((w) => w.sql.startsWith("DELETE FROM auth_attempts"))?.args).toEqual(["rl:pin-code:EMP-0042"]);
+  });
+
   it("refuses a member whose Title is not a crew Title", async () => {
     const h = harness(crewRow({ cohort: "full", profile: null }));
     const r = await h.call("POST", { pin: "482913" });

@@ -28,7 +28,7 @@ import { defaultCompanyCodeForHost } from "../middleware/companyContext";
 import { validatePasswordStrength } from "../services/passwordStrength";
 import { consumeBackupCode } from "../services/totp";
 import { acceptTotpCode } from "../services/totpCheck";
-import { checkRateLimit, clearRateLimit, clientIp, visitorIp } from "../middleware/rateLimit";
+import { checkRateLimit, clearRateLimit, clientIp, visitorIp, clearSignInBlocks } from "../middleware/rateLimit";
 import {
   AUTH_ATTEMPT_LIMITS,
   clearAuthAttempts,
@@ -711,6 +711,7 @@ app.post("/reset/:token", async (c) => {
     .bind(hash, row.user_id)
     .run();
   await cancelResetLinks(c.env, row.user_id);
+  await clearSignInBlocks(c.env.DB, row.email);
   await bustUserSessions(c.env, row.user_id);
   await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(row.user_id).run();
   await writeAudit(c.env, {

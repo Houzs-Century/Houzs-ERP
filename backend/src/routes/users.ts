@@ -17,7 +17,7 @@ import {
 } from "../middleware/auth";
 import { isSalesDirectorUser, projectCreatorTickRefusal } from "../services/pmsAccess";
 import { hasPermission } from "../services/permissions";
-import { checkRateLimit } from "../middleware/rateLimit";
+import { checkRateLimit, clearSignInBlocks } from "../middleware/rateLimit";
 import { normalizePhone } from "../scm/shared/phone";
 import { avatarCacheControl } from "../lib/avatar-cache";
 import type { Context } from "hono";
@@ -761,6 +761,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     .where(and(eq(invitations.email, email), isNull(invitations.accepted_at)));
 
   if (userId) await setUserCompanies(c, userId, inviteCompanyIds);
+  if (activate) await clearSignInBlocks(c.env.DB, email);
 
   let emailAlias: string | null = null;
   if (userId) {
@@ -1374,6 +1375,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));
   }
+  if (body.password) await clearSignInBlocks(c.env.DB, (set.email as string | undefined) ?? current[0].email);
   if (body.status === "disabled") {
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));

@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { clearRateLimit } from "../middleware/rateLimit";
 import type { Env } from "../types";
 import { requirePermission } from "../middleware/auth";
 import { hashPassword } from "../services/auth";
@@ -144,6 +145,7 @@ app.post("/:userId", requirePermission("users.manage"), async (c) => {
     .bind(userId, await hashPassword(body.pin as string), actor.id)
     .run();
   await endFieldSessions(c.env, userId);
+  if (status.login) await clearRateLimit(c, "pin-code", status.login);
   await audit(c, {
     action: status.hasPin ? "user.field_pin.replace" : "user.field_pin.set",
     entityType: "user",
