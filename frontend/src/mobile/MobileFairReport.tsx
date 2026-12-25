@@ -357,7 +357,7 @@ function DoSummary({ s }: { s: FairDoSummary }) {
       </div>
       {s.legacy_count > 0 && (
         <div style={{ fontSize: 10.5, color: "var(--mut)", marginTop: 9, lineHeight: 1.5 }}>
-          {s.legacy_count} legacy (pre-FIFO) {s.legacy_count === 1 ? "delivery" : "deliveries"}.
+          {s.legacy_count} older (before stock was costed oldest first) {s.legacy_count === 1 ? "delivery" : "deliveries"}.
         </div>
       )}
     </div>

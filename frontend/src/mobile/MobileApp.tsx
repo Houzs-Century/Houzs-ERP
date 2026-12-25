@@ -8,6 +8,7 @@ import { mayManageMembers, memberEditFormFor, memberInviteFormFor } from "./memb
 import { supplierFormFor } from "./supplier-form";
 import { capability, type CapabilityKey } from "../auth/capabilities";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
+import { labelForPath } from "../lib/routeLabels";
 import { makeNavVisible } from "../components/navFilter";
 import { NotifyProvider, useNotify } from "../vendor/scm/components/NotifyDialog";
 import { ConfirmProvider, useConfirm } from "../vendor/scm/components/ConfirmDialog";
@@ -1041,7 +1042,7 @@ function DesktopOnly({ path, onHome }: { path: string; onHome: () => void }) {
   return (
     <UrlDeadEnd
       title="Not available on mobile"
-      body={`${path} hasn't been built for phones yet. Open it on a computer to use this page.`}
+      body={`${labelForPath(path) || "This page"} is not on the phone yet. Open it on a computer.`}
       onHome={onHome}
     />
   );
@@ -1051,7 +1052,7 @@ function MobileNotFound({ path, onHome }: { path: string; onHome: () => void }) 
   return (
     <UrlDeadEnd
       title="Page not found"
-      body={`${path} isn't a page in Houzs ERP. Check the link or return to the app.`}
+      body="There is no page at this link. Check the link, or go back to the app."
       onHome={onHome}
     />
   );

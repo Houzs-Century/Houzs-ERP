@@ -192,8 +192,8 @@ export const WarehouseFormDrawer = ({
               customer, display → display, showroom → showroom, service →
               service, others → others. */}
           <label style={{ display: 'block', marginBottom: 'var(--space-3)' }}>
-            <div className={styles.eyebrow}>Closing stock bucket</div>
-            <select className={styles.searchInput} style={{ width: '100%' }} aria-label="Closing stock bucket"
+            <div className={styles.eyebrow}>Count its stock as</div>
+            <select className={styles.searchInput} style={{ width: '100%' }} aria-label="Count its stock as"
               value={form.stockBucket}
               onChange={(e) => setForm((s) => ({ ...s, stockBucket: e.target.value }))}
             >

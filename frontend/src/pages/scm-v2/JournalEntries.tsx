@@ -288,7 +288,7 @@ export const JournalTab = () => {
       </div>
 
       {!rangeOk && <div className={s.problem}>From is later than To — adjust the dates.</div>}
-      {rangeOk && q.isError && <div className={s.problem}>The journal did not load — adjust the filters to retry.</div>}
+      {rangeOk && q.isError && <div className={s.problem}>The journal did not load — change the filters to try again.</div>}
 
       {rangeOk && !q.isError && (
         <div className={s.card}>

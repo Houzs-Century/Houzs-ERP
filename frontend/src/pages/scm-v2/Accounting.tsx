@@ -144,7 +144,7 @@ const CoaTab = () => {
         </Link>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-13)' }}>
           <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
-          Show deactivated (legacy codes)
+          Show switched-off (old) codes
         </label>
       </div>
 

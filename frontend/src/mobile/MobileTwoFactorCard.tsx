@@ -105,7 +105,7 @@ export function MobileTwoFactorCard() {
 
         {totp.statusError && !totp.status && (
           <div style={errText}>
-            {totp.statusError} Pull down to retry — your existing setting is unchanged.
+            {totp.statusError} Pull down to try again. Your setting is not changed.
           </div>
         )}
 
@@ -120,7 +120,7 @@ export function MobileTwoFactorCard() {
 
             {!disarming ? (
               <button type="button" onClick={() => setDisarming(true)} style={danger}>
-                Turn off 2FA
+                Turn off two-step sign-in
               </button>
             ) : (
               <div style={{ marginTop: 12 }}>
@@ -147,7 +147,7 @@ export function MobileTwoFactorCard() {
                     opacity: totp.busy || !disableCode.trim() ? 0.6 : 1,
                   }}
                 >
-                  {totp.busy ? "Working…" : "Turn off 2FA"}
+                  {totp.busy ? "Working…" : "Turn off two-step sign-in"}
                 </button>
                 <button
                   type="button"
@@ -157,7 +157,7 @@ export function MobileTwoFactorCard() {
                   Cancel
                 </button>
                 <div style={hint}>
-                  Turning 2FA off makes your account password-only. You'll need your
+                  If you turn off two-step sign-in, only your password protects your account. You'll need your
                   authenticator (or a backup code) to do it.
                 </div>
               </div>
@@ -229,7 +229,7 @@ export function MobileTwoFactorCard() {
               disabled={totp.busy || !totp.status}
               style={primary(!totp.busy && !!totp.status)}
             >
-              {totp.busy ? "Working…" : "Enable 2FA"}
+              {totp.busy ? "Working…" : "Turn on two-step sign-in"}
             </button>
           </div>
         )}

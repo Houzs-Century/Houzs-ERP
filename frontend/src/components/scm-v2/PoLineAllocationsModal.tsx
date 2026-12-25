@@ -310,7 +310,7 @@ export function PoLineAllocationsModal({
             )}
             {candidates.isError && (
               <div className="mt-1.5 text-[11px] text-err">
-                Couldn't load the Sales Order lines for {line.item_code} — STOCK still works; reopen to retry.
+                Couldn't load the Sales Order lines for {line.item_code} — STOCK still works. Close this and open it again to try again.
               </div>
             )}
           </div>

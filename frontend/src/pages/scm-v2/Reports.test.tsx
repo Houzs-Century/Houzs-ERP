@@ -234,7 +234,7 @@ describe('the P&L', () => {
     expect(screen.getByText('Pick dates.')).toBeTruthy();
     reads.fail = true;
     at(OCT, <PnLTab departmentPicker={null} />);
-    expect(screen.getByRole('alert').textContent).toBe('The statement did not load — adjust the dates to retry.');
+    expect(screen.getByRole('alert').textContent).toBe('The statement did not load — change the dates to try again.');
   });
 });
 

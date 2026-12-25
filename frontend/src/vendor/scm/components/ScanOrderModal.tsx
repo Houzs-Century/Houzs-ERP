@@ -341,7 +341,7 @@ export const ScanOrderModal = ({ onClose }: Props) => {
       if (r?.job_id) setEnqueuedJobIds((prev) => [...prev, r.job_id]);
     } catch {
       setForcingId(null);
-      setError('The order still could not be queued. Please try again.');
+      setError('The order still could not be sent. Please try again.');
       return;
     }
     setForcingId(null);

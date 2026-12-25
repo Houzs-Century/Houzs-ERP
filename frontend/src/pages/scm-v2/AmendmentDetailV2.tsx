@@ -341,7 +341,7 @@ function SupplierConfirmModal({
           <input
             className={inputCls}
             value={attachmentKey}
-            placeholder="R2 object key, if any"
+            placeholder="Attachment file name, if any"
             onChange={(e) => setAttachmentKey(e.target.value)}
           />
         </label>
@@ -936,8 +936,8 @@ export function AmendmentDetailV2() {
                   {amendment.po_date_override_by ? (
                     <p className="rounded-md border border-warn/40 bg-warn/10 px-2.5 py-2 text-[12px] text-ink">
                       This order already has a Purchase Order. The Processing Date change was
-                      raised by {actorNameOf(asStr(amendment.po_date_override_by))} (Purchaser
-                      exception) — check with the supplier before approving.
+                      raised by {actorNameOf(asStr(amendment.po_date_override_by))} (special
+                      case by the buyer) — check with the supplier before approving.
                     </p>
                   ) : null}
                   {status === "REQUESTED" && purchaserOkRequired && (

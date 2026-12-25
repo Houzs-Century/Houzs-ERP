@@ -438,8 +438,8 @@ export const DeliveryPlanning = () => {
         if (res.failed.length) parts.push(`Failed ${res.failed.length}: ${res.failed.map((f) => `${f.phone} (${f.error})`).join('; ')}.`);
         if (res.skipped.length) parts.push(`Skipped ${res.skipped.length}: ${res.skipped.map((sk) => `${sk.docNo} (${SKIP_LABEL[sk.reason] ?? sk.reason})`).join(', ')}.`);
         void notify({
-          title: res.failed.length ? 'Sync finished with failures' : res.synced.length ? 'Contacts synced to Connect' : 'Nothing synced',
-          body: parts.join(' ') || 'Nothing to sync.',
+          title: res.failed.length ? 'Some contacts were not sent' : res.synced.length ? 'Contacts sent to Connect' : 'Nothing was sent',
+          body: parts.join(' ') || 'Nothing to send.',
           tone: res.failed.length ? 'error' : 'info',
         });
         setSel(new Set());

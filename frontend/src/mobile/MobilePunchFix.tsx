@@ -80,7 +80,7 @@ export function PunchFixBody({ part = "all", focusId = null }: { part?: "all" | 
   return (
     <>
       {q.isLoading && <div style={{ color: "var(--mut)", fontSize: 13 }}>Loading...</div>}
-      {q.isError && <div className="card" style={{ padding: 14, color: "var(--red)", fontSize: 13 }}>Could not load make-up punches. Reopen to retry.</div>}
+      {q.isError && <div className="card" style={{ padding: 14, color: "var(--red)", fontSize: 13 }}>Could not load make-up punches. Close this and open it again.</div>}
       {err && <div className="card" style={{ padding: 12, color: "var(--red)", fontSize: 13 }}>{err}</div>}
 
       {part === "all" && <>

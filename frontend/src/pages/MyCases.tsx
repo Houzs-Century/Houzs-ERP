@@ -124,7 +124,7 @@ export function MyCases() {
         </div>
       ) : cases.length === 0 ? (
         <div className="mt-6 rounded-lg border border-dashed border-border bg-bg/40 p-8 text-center text-[13px] text-ink-muted">
-          No cases matched your name on the sales_agent field yet. If a case
+          No cases matched your name as sales agent yet. If a case
           you raised isn&rsquo;t showing here, tell IT the name spelling used
           on the sales order.
         </div>

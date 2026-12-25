@@ -128,7 +128,7 @@ function EditableTransferLineRow({
               : !line.itemCode ? 'Pick SKU first'
               : bucketsQ.isLoading ? 'Loading…'
               : variantBuckets.length === 0 ? 'No stock at source'
-              : 'Pick variant / bucket…'}
+              : 'Pick variant…'}
           </option>
           {variantBuckets.map((v) => (
             <option key={v.variantKey || '__plain__'} value={v.variantKey}>
@@ -420,7 +420,7 @@ export const StockTransferDetail = () => {
                     <X {...ICON} /> Discard
                   </Button>
                   <Button variant="primary" size="md" onClick={onSave} disabled={updateNotes.isPending || itemsInvalid}
-                    title={itemsInvalid ? 'Fix the highlighted line(s) first — a bucket must be picked and qty cannot exceed what is available' : undefined}>
+                    title={itemsInvalid ? 'Fix the highlighted line(s) first — pick a variant, and the quantity cannot be more than what is there' : undefined}>
                     <Save {...ICON} /> {updateNotes.isPending ? 'Saving…' : 'Save'}
                   </Button>
                 </>
@@ -542,7 +542,7 @@ export const StockTransferDetail = () => {
               <tr>
                 <th style={{ width: '15%' }}>SKU</th>
                 <th>Description</th>
-                <th style={{ width: '22%' }}>{itemsEditable ? 'Variant / bucket' : 'Variant'}</th>
+                <th style={{ width: '22%' }}>{itemsEditable ? 'Variant' : 'Variant'}</th>
                 {itemsEditable && <th style={{ width: 90, textAlign: 'right' }}>Available</th>}
                 <th style={{ width: 90, textAlign: 'right' }}>Qty</th>
                 <th>Description 2</th>

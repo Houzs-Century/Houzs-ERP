@@ -160,7 +160,7 @@ export function MobilePunch({ onBack, initialView, focusId }: { onBack: () => vo
       <div className="scroll hz-scroll" style={{ padding: "14px 16px" }}>
         {view === "pay" ? <MyPayBody /> : view === "ot" ? <OvertimeBody focusId={focus} /> : view === "fix" ? <PunchFixBody focusId={focus} /> : view === "leave" ? <LeaveBody focusId={focus} /> : <>
         {meQ.isLoading && <div style={{ color: "var(--mut)", fontSize: 13 }}>Loading...</div>}
-        {meQ.isError && <div className="card" style={{ padding: 14, color: "var(--red)", fontSize: 13 }}>Could not load your attendance. Pull down or reopen to retry.</div>}
+        {meQ.isError && <div className="card" style={{ padding: 14, color: "var(--red)", fontSize: 13 }}>Could not load your attendance. Pull down, or close this and open it again.</div>}
         {me && !me.linked && (
           <div className="card" style={{ padding: 16, fontSize: 13, color: "var(--ink)" }}>
             Your account is not linked to an employee yet, so you cannot punch in. Ask HR to link it in Employees &amp; Attendance.
