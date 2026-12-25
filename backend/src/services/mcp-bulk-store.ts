@@ -87,6 +87,11 @@ export function bulkRunStore(db: Db, userId: number, sliceMs = BULK_SLICE_MS): B
   };
 }
 
+/** True when nobody can say whether this text's write landed. */
+export const saysNotKnown = (text: string): boolean => /^Not known: /.test(text);
+/** True for a row whose write may have landed: no answer came back, or the ERP stopped with an error part way. */
+export const rowNotKnown = (r: BulkRowResult): boolean => r.state === "uncertain" || saysNotKnown(r.text);
+
 /** Which rows (1-based) ran and were refused, are uncertain, or have not run. */
 export function bulkProgress(total: number, rows: readonly BulkRowResult[]): { done: number[]; failed: number[]; uncertain: number[]; notRun: number[] } {
   const by = new Map(rows.map((r) => [r.row, r]));
