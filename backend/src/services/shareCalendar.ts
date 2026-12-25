@@ -1,4 +1,5 @@
 import type { Env } from "../types";
+import { storedTokenKey } from "./storedToken";
 
 /** Whose schedule a link reads. A contractor or brand link is one party's
  *  events; a `state` link (the transporter's regional calendar) is every event
@@ -502,7 +503,7 @@ export async function logShareExport(
     `INSERT INTO share_export_log (kind, subject, token, ip, row_count)
      VALUES (?, ?, ?, ?, ?)`
   )
-    .bind(kind, subject, token, ip, rowCount)
+    .bind(kind, subject, await storedTokenKey(token), ip, rowCount)
     .run();
 }
 

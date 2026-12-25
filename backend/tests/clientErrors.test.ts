@@ -160,9 +160,18 @@ describe("identity + privacy stamping", () => {
     );
     expect(res.status).toBe(200);
     const rows = await allRows();
-    expect(rows[0].route).toBe("/reset/tok-SECRET");
+    expect(rows[0].route).toBe("/reset/:token");
     expect(rows[0].route).not.toContain("?");
     expect(rows[0].route).not.toContain("token=");
+  });
+
+  test("a link key in the message or the stack is not stored either", async () => {
+    const { bearer } = await seedUser();
+    await post(bearer, eventBody({
+      message: "GET /api/auth/invite/zzSECRETzzSECRETzz failed",
+      stack: "Error\n    at https://erp.test/b/zzSECRETzzSECRETzz?token=zzSECRETzzSECRETzz:1:2",
+    }));
+    expect(JSON.stringify(await allRows())).not.toContain("zzSECRET");
   });
 
   test("stack is truncated to 4KB, not rejected", async () => {

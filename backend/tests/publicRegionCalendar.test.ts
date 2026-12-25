@@ -17,6 +17,7 @@
 //
 // The database is a fake of the D1-shaped binding keyed on the SQL text.
 // ----------------------------------------------------------------------------
+import { storedTokenKey } from "../src/services/storedToken";
 import { describe, expect, test, beforeEach } from "vitest";
 import { publicRegionCalendar } from "../src/routes/publicRegionCalendar";
 import type { Env } from "../src/types";
@@ -222,7 +223,7 @@ describe("region calendar export", () => {
     expect(body.rows.map((r) => r.venue)).toEqual(["SICC", "BCCK"]);
     expect(body.rows.every((r) => !("totalSales" in r))).toBe(true);
     expect(touched).not.toContain("project_finance");
-    expect(exportLog).toEqual([{ kind: "state", subject: "sabah-sarawak", token: TOKEN, ip: expect.any(String), row_count: 2 }]);
+    expect(exportLog).toEqual([{ kind: "state", subject: "sabah-sarawak", token: await storedTokenKey(TOKEN), ip: expect.any(String), row_count: 2 }]);
   });
 
   test("a malformed month is a bad request", async () => {

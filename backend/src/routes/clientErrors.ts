@@ -4,6 +4,7 @@ import type { Env } from "../types";
 import { requirePermission } from "../middleware/auth";
 import { checkRateLimit } from "../middleware/rateLimit";
 import { captureError } from "../services/errorTracking";
+import { hideLinkKeys } from "../lib/link-keys";
 
 
 const app = new Hono<{ Bindings: Env }>();
@@ -44,7 +45,7 @@ async function dedupHash(message: string, route: string, buildId: string): Promi
 
 function sanitizeRoute(raw: string | undefined): string {
   const r = (raw ?? "").split("?")[0].split("#")[0];
-  return r.slice(0, MAX_ROUTE);
+  return hideLinkKeys(r).slice(0, MAX_ROUTE);
 }
 
 app.post("/", async (c) => {
@@ -95,7 +96,7 @@ app.post("/", async (c) => {
   };
   const rows = new Map<string, Row>();
   for (const ev of parsed.data.events) {
-    const message = ev.message.slice(0, MAX_MESSAGE);
+    const message = hideLinkKeys(ev.message).slice(0, MAX_MESSAGE);
     const route = sanitizeRoute(ev.route);
     const buildId = (ev.buildId ?? "").slice(0, 64);
     const hash = await dedupHash(message, route, buildId);
@@ -109,7 +110,7 @@ app.post("/", async (c) => {
       occurredAt: ev.occurredAt && ISO_RE.test(ev.occurredAt) ? ev.occurredAt : nowIso,
       route,
       message,
-      stack: ev.stack ? ev.stack.slice(0, MAX_STACK) : null,
+      stack: ev.stack ? hideLinkKeys(ev.stack).slice(0, MAX_STACK) : null,
       buildId,
       userAgent: ev.userAgent ? ev.userAgent.slice(0, 500) : null,
       hash,
