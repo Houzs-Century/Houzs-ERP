@@ -362,14 +362,16 @@ export function ForgotPasswordScreen() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [mailOut, setMailOut] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      await api.post("/api/auth/forgot-password", {
+      const res = await api.post<{ notice?: string }>("/api/auth/forgot-password", {
         email: email.toLowerCase().trim(),
       });
+      setMailOut(res?.notice ?? null);
     } catch {
       // silent-write-ok: anti-enumeration. The endpoint always answers ok and
       // the confirmation below is conditional ("If an account exists for …"),
@@ -385,8 +387,8 @@ export function ForgotPasswordScreen() {
     return (
       <AuthShell
         eyebrow="Password Reset"
-        title="Check your email"
-        subtitle={`If an account exists for ${email || "that address"}, we've sent a reset link. It expires in 1 hour.`}
+        title={mailOut ? "No email sent" : "Check your email"}
+        subtitle={mailOut ?? `If an account exists for ${email || "that address"}, we've sent a reset link. It expires in 1 hour.`}
       >
         <a
           href="#"

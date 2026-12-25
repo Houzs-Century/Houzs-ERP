@@ -22,7 +22,7 @@ import { isFinanceViewer, isProductCostViewer } from "../services/pmsAccess";
 import { userCanWriteScmConfig } from "../services/positionPolicy";
 import { resolveCapabilities } from "../services/capabilities";
 import { isCostingDisplayEnabled } from "../scm/lib/costing-enabled";
-import { sendEmail, publicUrl, resetEmailHtml, inviteEmailHtml, erpProductName } from "../services/email";
+import { sendEmail, publicUrl, resetEmailHtml, inviteEmailHtml, erpProductName, isChannelEnabled, mailHeldByLimit } from "../services/email";
 import { getBrandingForCompany } from "../services/branding";
 import { defaultCompanyCodeForHost } from "../middleware/companyContext";
 import { validatePasswordStrength } from "../services/passwordStrength";
@@ -331,7 +331,13 @@ app.post("/totp/login", async (c) => {
   return c.json({ token, user_id: userId, staffId: await lookupStaffId(c.env, userId), ...(sessionPass ? { session_pass: sessionPass } : {}) });
 });
 
+const MAIL_OUT_NOTICE = "Emails are not going out right now. Ask your manager or IT to reset your password for you.";
+
 app.post("/forgot-password", async (c) => {
+  // docs/modules/account-self-service.md: answered from the mail system alone, before any account is looked up.
+  if (!(await isChannelEnabled(c.env, "password_reset")) || (await mailHeldByLimit(c.env, 60 * 60_000, Date.now()))) {
+    return c.json({ ok: true, notice: MAIL_OUT_NOTICE });
+  }
   const body = await c.req
     .json<{ email?: string }>()
     .catch(() => ({} as { email?: string }));
