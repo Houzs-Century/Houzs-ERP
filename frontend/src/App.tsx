@@ -13,7 +13,6 @@ import { ROUTE_ALIASES } from "./lib/routeAliases";
 import { AliasRedirect, FoldRedirect } from "./routing/AliasRedirect";
 import { Forbidden } from "./pages/Forbidden";
 import { GlobalSearchProvider } from "./components/GlobalSearch";
-import { NotificationsProvider } from "./hooks/useNotifications";
 import { BrowserPushSink } from "./components/BrowserPushSink";
 import { AnnouncementBanner } from "./components/AnnouncementBanner";
 import { QuickActionsFAB } from "./components/QuickActionsFAB";
@@ -443,7 +442,6 @@ function FairReportGuard({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <GlobalSearchProvider>
-      <NotificationsProvider>
       <BreadcrumbsProvider>
       <BrowserPushSink />
       <AnnouncementBanner />
@@ -466,7 +464,6 @@ export default function App() {
         </RouteCrashBoundary>
       </Layout>
       </BreadcrumbsProvider>
-      </NotificationsProvider>
     </GlobalSearchProvider>
   );
 }

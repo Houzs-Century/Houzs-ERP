@@ -26,6 +26,7 @@ import { MobileInvitations } from "./MobileInvitations";
 import { mobileDestinationMatches, resolveMobileRoute, type MobileRoute } from "./mobileRoute";
 import { useItSupportConnected, withoutUnconnectedItSupport } from "../hooks/useItSupportConnected";
 import { useItSupportUnread } from "../hooks/useAmendmentApprovals";
+import { useNotifications } from "../hooks/useNotifications";
 import type { FlowDocNav, FlowNav } from "./relationship-map-model";
 import type { SearchNav } from "./MobileSearch";
 import type { MobileScanPrefill } from "./MobileScan";
@@ -495,7 +496,7 @@ function MobileAppInner() {
   useEffect(() => { void import("../vendor/scm/lib/product-categories-store").then((m) => m.ensureProductCategories()).catch((e: unknown) => console.warn("product categories not loaded; labels read the code", e)); }, []);
   const annUnread = useAnnouncementUnread();
   const itConnected = useItSupportConnected();
-  const profileUnread = annUnread + useItSupportUnread();
+  const profileUnread = annUnread + useItSupportUnread() + useNotifications().totalUnread;
 
   const navVisible = makeNavVisible({ user, can, pageAccess });
   const flatNav: NavTab[] = [];
@@ -862,7 +863,7 @@ function MobileAppInner() {
   else if (screen.t === "it-support") overlay = <MobileItSupport onBack={back} />;
   else if (screen.t === "meetings") overlay = <MobileMeetings onBack={back} />;
   else if (screen.t === "ai-approvals") overlay = <MobileAiApprovals onBack={back} />;
-  else if (screen.t === "inbox") overlay = <MobileInbox onBack={back} onOpen={(n) => { const doc = (n as { doc_no?: string }).doc_no; if (doc) setScreen({ t: "so-detail", docNo: doc }); }} />;
+  else if (screen.t === "inbox") overlay = <MobileInbox onBack={back} onOpen={(n) => setScreen({ t: "pms", projectId: n.project_id })} />;
   else if (screen.t === "locked") overlay = <UrlLocked label={screen.label} onHome={leaveUrlDeadEnd} />;
   else if (screen.t === "desktop-only") overlay = <DesktopOnly path={screen.path} onHome={leaveUrlDeadEnd} />;
   else if (screen.t === "not-found") overlay = <MobileNotFound path={screen.path} onHome={leaveUrlDeadEnd} />;
