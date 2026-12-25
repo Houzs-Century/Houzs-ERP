@@ -319,11 +319,11 @@ describe("revenue names two figures", () => {
     const b = metricDefinition({ question: q }, books).body as { ambiguous?: string; metrics?: { id: string }[] };
     return { say: b.ambiguous ?? "", ids: (b.metrics ?? []).map((m) => m.id) };
   };
-  it("a person who may read the books gets the booked figure first, with its basis and the other one named", () => {
+  it("a person who may read the books gets orders taken first, and the booked figure named and offered", () => {
     for (const q of ["what's our revenue this month", "营业额多少", "turnover this month"]) {
       const r = ids(q, true);
-      expect(r.ids, q).toEqual(["erp.pnl.sales_rm", "erp.sales.amount_rm"]);
-      expect(r.say, q).toMatch(/posted in the books .*provisional.*orders taken/s);
+      expect(r.ids, q).toEqual(["erp.sales.amount_rm", "erp.pnl.sales_rm"]);
+      expect(r.say, q).toMatch(/orders taken .*posted in the books .*provisional/s);
     }
   });
   it("a person who may not is never offered the booked figure, and is told so", () => {
