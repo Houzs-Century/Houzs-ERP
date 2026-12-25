@@ -225,7 +225,7 @@ export function VariantsTab() {
           aria-expanded={showSetup}
           className="text-[12px] font-semibold text-primary underline underline-offset-[3px] decoration-primary/40 hover:text-primary-ink hover:decoration-primary"
         >
-          Setup notes
+          Notes for IT
         </button>
       </div>
 
@@ -304,7 +304,7 @@ export function VariantsTab() {
               {dirty
                 ? `${Object.keys(staged).length} variant${
                     Object.keys(staged).length === 1 ? "" : "s"
-                  } staged · changes commit on Save.`
+                  } ready · press Save to keep them.`
                 : "No changes."}
               {saveError && (
                 <span className="ml-2 inline-flex items-center gap-1 font-semibold text-err">
@@ -486,7 +486,7 @@ function AxesBar({
           );
         })}
       </Axis>
-      <Axis title="Colour" empty="No fabrics in this model's allowed_options.">
+      <Axis title="Colour" empty="No fabrics are chosen for this model.">
         {colours.map((c) => {
           const isOn = pickedColours.has(c);
           return (
@@ -593,15 +593,14 @@ function VariantsTable({
           <Sparkles size={20} />
         </div>
         <div className="mt-3 text-[14px] font-bold text-ink">
-          Variants endpoint not yet wired
+          Variants are not ready
         </div>
         <p className="mx-auto mt-1.5 max-w-[420px] text-[12px] leading-relaxed text-ink-muted">
-          The mfg-products read isn't responding. See{" "}
-          <span className="font-money">BACKEND-CHECKLIST · A6 / A7</span>.
+          The product list did not answer. Ask IT to finish setting it up.
         </p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           <Button variant="primary" onClick={onOpenSetup}>
-            Setup notes
+            Notes for IT
           </Button>
           <Button
             variant="secondary"

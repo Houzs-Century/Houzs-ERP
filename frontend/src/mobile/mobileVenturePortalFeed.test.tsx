@@ -99,7 +99,7 @@ describe("the phone screen", () => {
     await mount();
     await screen.findByText(/not wired up yet/i);
 
-    await userEvent.click(screen.getByRole("button", { name: /Generate API key/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Make access key/i }));
 
     expect(await screen.findByText(SECRET)).toBeTruthy();
     expect(apiPost).toHaveBeenCalledWith("/api/scm/venture-portal-feed/secret/generate", {});

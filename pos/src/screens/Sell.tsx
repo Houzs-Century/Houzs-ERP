@@ -212,7 +212,7 @@ export function Sell({ state, session, online, onLogout, onOpenSetup, onStateCha
     },
     returns: () => setPopup({ kind: "return", original: null }),
     todaysSales: () => setPopup({ kind: "report" }),
-    syncNow: () => { syncNow("manual").then(heartbeat).then(() => say(ssRef.current.last_error ?? (ssRef.current.pending ? `${ssRef.current.pending} still pending` : "Synced"), !!ssRef.current.last_error)); },
+    syncNow: () => { syncNow("manual").then(heartbeat).then(() => say(ssRef.current.last_error ?? (ssRef.current.pending ? `${ssRef.current.pending} still pending` : "All sent"), !!ssRef.current.last_error)); },
     syncPanel: () => setPopup({ kind: "sync" }),
     salesman: () => setPopup({ kind: "salesman" }),
     customer: () => setPopup({ kind: "customer" }),
@@ -274,12 +274,12 @@ export function Sell({ state, session, online, onLogout, onOpenSetup, onStateCha
         <span className="pill">{b.event.receipt_header || b.event.name}</span>
         <span className="pill">{syncIndicator(ss)}</span>
         <div className="grow" />
-        <button type="button" className="btn link" style={{ color: "#fff" }} onClick={actions.syncPanel} title="Sync panel">Last sync {ss.last_sync_at ?? state.last_sync_at ? fmtMyt(ss.last_sync_at ?? state.last_sync_at) : "--"}</button>
-        <button type="button" className="btn" style={{ minHeight: 34, padding: "4px 10px" }} onClick={actions.syncNow}>Sync now</button>
+        <button type="button" className="btn link" style={{ color: "#fff" }} onClick={actions.syncPanel} title="Sales sent to the ERP">Last sent {ss.last_sync_at ?? state.last_sync_at ? fmtMyt(ss.last_sync_at ?? state.last_sync_at) : "--"}</button>
+        <button type="button" className="btn" style={{ minHeight: 34, padding: "4px 10px" }} onClick={actions.syncNow}>Send now</button>
       </header>
       {state.provisional && <div className="banner update"><span className="grow">This device is not set up yet: no terminal, no fair, no items. Pick the terminal and the fair in Settings.</span><button type="button" className="btn primary" onClick={onOpenSetup}>Open Settings</button></div>}
       {!state.provisional && <ReconnectBanner terminal={state.bundle.terminal.code} />}
-      {state.test_mode && <div className="banner test">TEST MODE: every sale is a TEST sale (numbered {nextNo}), never synced, no stock deduction.</div>}
+      {state.test_mode && <div className="banner test">TEST MODE: every sale is a TEST sale (numbered {nextNo}), never sent to the ERP, stock not changed.</div>}
 
       <div className="sell">
         <div className="head">
@@ -373,7 +373,7 @@ export function Sell({ state, session, online, onLogout, onOpenSetup, onStateCha
         <button type="button" className="btn" onClick={actions.reprint}>Reprint<small>Ctrl+F</small></button>
         <button type="button" className="btn" onClick={actions.returns}>Return<small>F9</small></button>
         <button type="button" className="btn" onClick={actions.todaysSales}>Today's Sales<small>Ctrl+T</small></button>
-        <button type="button" className="btn" onClick={actions.syncNow}>Sync Now<small>Ctrl+S</small></button>
+        <button type="button" className="btn" onClick={actions.syncNow}>Send Now<small>Ctrl+S</small></button>
         <span className="grow" />
         {session.cashier.role === "SUPERVISOR" && <button type="button" className="btn" onClick={onOpenSetup}>Settings<small>device</small></button>}
         <button type="button" className="btn" onClick={onLogout}>Logout<small>F12</small></button>
@@ -382,7 +382,7 @@ export function Sell({ state, session, online, onLogout, onOpenSetup, onStateCha
         <span>Cashier {session.cashier.name}{session.cashier.role === "SUPERVISOR" ? " (supervisor)" : ""}</span><span>Terminal {b.terminal.code}</span><span>{b.event.name}</span>
         <span className={printer.connected ? "ok-text" : ""}>Printer: {printer.connected ? `${printer.name} ready` : "not paired"}</span>
         <span className="grow" />
-        <button type="button" className="btn link" style={{ padding: 0, minHeight: 0, fontSize: 12 }} onClick={actions.syncPanel}>{ss.pending} pending{ss.pending ? ` · RM ${rm(ss.pending_sen)}` : ""} · last sync {ss.last_sync_at ?? state.last_sync_at ? fmtMyt(ss.last_sync_at ?? state.last_sync_at) : "--"}</button><span>{fmtMyt(new Date(clock).toISOString())}</span>
+        <button type="button" className="btn link" style={{ padding: 0, minHeight: 0, fontSize: 12 }} onClick={actions.syncPanel}>{ss.pending} pending{ss.pending ? ` · RM ${rm(ss.pending_sen)}` : ""} · last sent {ss.last_sync_at ?? state.last_sync_at ? fmtMyt(ss.last_sync_at ?? state.last_sync_at) : "--"}</button><span>{fmtMyt(new Date(clock).toISOString())}</span>
       </div>
 
       {toast && <div className={`toast${toast.bad ? " bad" : ""}`}>{toast.text}</div>}

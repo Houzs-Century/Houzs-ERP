@@ -192,7 +192,7 @@ export const StockCloseTab = () => {
       {runClose.isError && (
         <div className={b.problem}>{String((runClose.error as { message?: string } | null)?.message ?? 'The run failed.')}</div>
       )}
-      {q.isError && <div className={b.problem}>The stock close did not load — refresh to retry.</div>}
+      {q.isError && <div className={b.problem}>The stock close did not load — refresh the page to try again.</div>}
       {q.isLoading && (
         <div className={`${s.card} ${b.skeleton}`} aria-label="Loading the stock close">
           {[0, 1, 2].map((i) => <div key={i} className={b.skeletonBar} style={{ width: `${88 - i * 14}%` }} />)}

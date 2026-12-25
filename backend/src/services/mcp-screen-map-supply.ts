@@ -344,7 +344,7 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     tabs: [],
     actions: [
       act("New category", "button", "Creates a category.", PROD_EDIT, "Adds a category."),
-      act("Edit metadata", "menu", "Edits the category name and details.", PROD_EDIT),
+      act("Edit details", "menu", "Edits the category name and details.", PROD_EDIT),
       act("Move up", "menu", "Moves the category up in the order.", PROD_EDIT),
       act("Move down", "menu", "Moves the category down.", PROD_EDIT),
       act("Delete…", "menu", "Deletes the category.", PROD_EDIT, "Irreversible."),
@@ -856,7 +856,7 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     sections: ["Items"],
     tabs: [],
     actions: [
-      act("Variant bucket *", "field", "The exact stock bucket to move.", TRF_EDIT),
+      act("Variant *", "field", "The exact stock bucket to move.", TRF_EDIT),
       act("Add line", "button", "Adds a line.", TRF_EDIT),
       act("Post Transfer", "button", "Posts the transfer.", TRF_EDIT, "Source stock down, destination up at the same cost; auto-cancelled if any line fails."),
       act("Cancel", "button", "Leaves without saving.", TRF_EDIT),

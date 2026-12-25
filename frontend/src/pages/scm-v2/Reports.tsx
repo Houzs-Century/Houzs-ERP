@@ -189,7 +189,7 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
       {!r.usable && <ReportMessage>Pick dates.</ReportMessage>}
       {r.usable && reads.failed > 0 && (
         <ReportMessage tone="error">
-          {view === 'single' ? 'The statement did not load — adjust the dates to retry.' : `${reads.failed} column(s) did not load — adjust the dates to retry.`}
+          {view === 'single' ? 'The statement did not load — change the dates to try again.' : `${reads.failed} column(s) did not load — change the dates to try again.`}
         </ReportMessage>
       )}
       {r.usable && reads.loading && <StatementSkeleton label="Working the period out" />}
@@ -312,10 +312,10 @@ export const BalanceSheetTab = () => {
       {!usable && <ReportMessage>Pick the day.</ReportMessage>}
       {usable && reads.failed > 0 && (
         <ReportMessage tone="error">
-          {view === 'single' ? 'The statement did not load — pick the date again to retry.' : `${reads.failed} column(s) did not load — pick the date again to retry.`}
+          {view === 'single' ? 'The statement did not load — pick the date once more.' : `${reads.failed} column(s) did not load — pick the date once more.`}
         </ReportMessage>
       )}
-      {usable && forecastOn && fq.isError && <ReportMessage tone="error">The forecast did not load — switch it off and on to retry.</ReportMessage>}
+      {usable && forecastOn && fq.isError && <ReportMessage tone="error">The forecast did not load — switch it off and on to try again.</ReportMessage>}
       {usable && (reads.loading || (forecastOn && fq.isLoading)) && <StatementSkeleton label="Adding the ledger up" />}
       {usable && !reads.loading && !(forecastOn && fq.isLoading) && lines.length > 0 && forecastOn && fq.data && <ColumnLegend items={BS_FORECAST_LEGEND} />}
       {usable && !reads.loading && !(forecastOn && fq.isLoading) && lines.length > 0 && (

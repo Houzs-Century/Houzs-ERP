@@ -78,7 +78,7 @@ export function alertTitle(type: AlertType, terminalCode: string, eventName: str
   return `Till ${terminalCode}: ${ALERT_WORDS[type].title} (${eventName ?? "no event"}), ${day}`;
 }
 
-/** The status word of a terminal row on the Sync Status page. */
+/** The status word of a terminal row on the Sales Sent page. */
 export function terminalStatusWord(t: TerminalFacts, pendingDays: number, nowMs: number): "SYNCED" | "PENDING" | "PENDING > 3D" | "DATA LOST" | "INACTIVE" | "NOT PREPARED" {
   if (!t.active) return "INACTIVE";
   if (t.db_empty_at) return "DATA LOST";

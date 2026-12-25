@@ -170,7 +170,7 @@ function Summary({ r }: { r: PayRulesConfig }) {
         "Statutory",
         <>
           EPF {r.epfEmployeePct}% / {r.epfEmployerPct}%, SOCSO {fmtSen(r.socsoEmployeeSen)} / {fmtSen(r.socsoEmployerSen)}, EIS 
-          {fmtSen(r.eisEmployeeSen)} / {fmtSen(r.eisEmployerSen)} (employee / employer), for employees with the toggle on.
+          {fmtSen(r.eisEmployeeSen)} / {fmtSen(r.eisEmployerSen)} (employee / employer), for employees with the switch on.
         </>,
       )}
     </div>
@@ -249,7 +249,7 @@ export function PayRulesTab() {
         <p className="mb-3 text-[10.5px] font-bold uppercase tracking-brand text-ink-muted">In force today{today ? `, ${formatDate(today)}` : ""}</p>
         <Summary r={inForce} />
         <p className="mt-3 border-t border-border-subtle pt-2 text-[11px] text-ink-secondary">
-          <b className="text-ink">Where to adjust</b>: per employee (salary with its effective date, Days / month, Hours / day, OT multiplier, statutory toggles) in Employee Master;
+          <b className="text-ink">Where to adjust</b>: per employee (salary with its effective date, Days / month, Hours / day, OT multiplier, statutory switches) in Employee Master;
           public holidays in Public Holidays; everything else by scheduling a change below. A change takes effect ON its date.
         </p>
       </div>

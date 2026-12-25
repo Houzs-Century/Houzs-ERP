@@ -5,6 +5,7 @@
  * manager picks the terminal and the fair from lists and presses one button;
  * a device with no ERP login on it uses a pairing code from POS Admin >
  * Terminals instead. Cashiers never see this screen. */
+import { failureWords } from "../failureWords";
 import { useEffect, useState } from "react";
 import { formatPairingCode, isPairingCode, normalizePairingCode } from "@shared/pos-pairing";
 import { adminApi, deviceApi, erpReachable, type ReconnectRequest } from "../api";
@@ -68,7 +69,7 @@ export function Setup({ state, manager, onPrepared, onExit, onToggleTest }: {
       setMsg({ tone: "ok", text: `${r.code} approved. ${r.asking_device ? `"${r.asking_device}"` : "That device"} reconnects by itself within a minute and sends its bills.` });
       loadRequests();
     } catch (e) {
-      setMsg({ tone: "bad", text: e instanceof Error ? e.message : "Could not approve" });
+      setMsg({ tone: "bad", text: failureWords(e, "Could not approve") });
     } finally {
       setBusy(null);
     }
@@ -98,7 +99,7 @@ export function Setup({ state, manager, onPrepared, onExit, onToggleTest }: {
       if (!alive) return;
       setTerminals(t.data.filter((x) => x.active));
       setEvents(e.data.filter((x) => x.link != null || x.linked === true));
-    }).catch((e) => { if (alive) setListsError(e instanceof Error ? e.message : "Could not load the lists"); });
+    }).catch((e) => { if (alive) setListsError(failureWords(e, "Could not load the lists")); });
     return () => { alive = false; };
   }, [manager]);
 
@@ -125,7 +126,7 @@ export function Setup({ state, manager, onPrepared, onExit, onToggleTest }: {
       });
       await finish(r, persisted);
     } catch (e) {
-      setMsg({ tone: "bad", text: e instanceof Error ? e.message : "Setup failed" });
+      setMsg({ tone: "bad", text: failureWords(e, "Setup failed") });
     } finally {
       setBusy(null);
     }
@@ -141,7 +142,7 @@ export function Setup({ state, manager, onPrepared, onExit, onToggleTest }: {
       setCode("");
       await finish(r, persisted);
     } catch (e) {
-      setMsg({ tone: "bad", text: e instanceof Error ? e.message : "Pairing failed" });
+      setMsg({ tone: "bad", text: failureWords(e, "Pairing failed") });
     } finally {
       setBusy(null);
     }
@@ -155,7 +156,7 @@ export function Setup({ state, manager, onPrepared, onExit, onToggleTest }: {
       setMsg({ tone: "ok", text: `Catalog refreshed: ${next.bundle.items.length} items, ${next.bundle.cashiers.length} cashiers, version ${next.bundle.event.catalog_version}.` });
       onPrepared(next);
     } catch (e) {
-      setMsg({ tone: "bad", text: e instanceof Error ? e.message : "Refresh failed" });
+      setMsg({ tone: "bad", text: failureWords(e, "Refresh failed") });
     } finally {
       setBusy(null);
     }
@@ -233,14 +234,14 @@ export function Setup({ state, manager, onPrepared, onExit, onToggleTest }: {
             <label className="field"><span>Device name</span><input value={deviceName} onChange={(e) => setDeviceName(e.target.value)} placeholder="e.g. Laptop Lenovo" /></label>
             {takeOver && picked && (
               <div className="banner offline">
-                {picked.code} is already set up on {picked.device_name ? `"${picked.device_name}"` : "another device"}{picked.last_seen_at ? `, last seen ${fmtMyt(picked.last_seen_at)}` : ""}. Setting it up here disconnects that device: it stops syncing until a supervisor approves its request to reconnect. For a second device, create a new terminal in POS Admin, Terminals.
+                {picked.code} is already set up on {picked.device_name ? `"${picked.device_name}"` : "another device"}{picked.last_seen_at ? `, last seen ${fmtMyt(picked.last_seen_at)}` : ""}. Setting it up here disconnects that device: it stops sending sales until a supervisor approves its request to reconnect. For a second device, create a new terminal in POS Admin, Terminals.
               </div>
             )}
             <button type="button" className="btn primary" disabled={busy !== null || terminalId === "" || projectId === "" || online === false} onClick={() => void setUp()}>{busy === "setup" ? "Setting up…" : takeOver && picked ? (takeOverOk === terminalId ? `Yes, take ${picked.code} over` : `Take ${picked.code} over…`) : setUpAlready ? "Move this device" : "Set up this device"}</button>
           </div>
         ) : (
           <div>
-            {manager && listsError && <div className="banner offline">The ERP sign-in saved on this device has ended ({listsError}). Pair with a code below, or use Manager sign-in on the login screen.</div>}
+            {manager && listsError && <div className="banner offline">The lists could not be loaded. {listsError} Pair with a code below, or use Manager sign-in on the login screen.</div>}
             <p className="muted" style={{ marginTop: 0 }}>In the ERP open POS Admin, Terminals, press <b>Pair device</b> on the terminal and type the code it shows.</p>
             <form onSubmit={(e) => { e.preventDefault(); void pair(); }}>
               <label className="field"><span>Pairing code</span><input value={code} onChange={(e) => setCode(formatPairingCode(e.target.value))} placeholder="H7K2-9QPD" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={9} style={{ fontFamily: "ui-monospace, monospace", letterSpacing: "0.12em" }} /></label>

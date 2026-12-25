@@ -940,10 +940,10 @@ function CasesView({
                 "/api/assr/sync-delivery-orders",
                 {}
               );
-              toast.success(`Delivery orders refreshed — ${r.upserted} of ${r.fetched} synced`);
+              toast.success(`Delivery orders refreshed — ${r.upserted} of ${r.fetched} brought in`);
               list.reload();
             } catch (e: any) {
-              toast.error(e?.message || "DO sync failed");
+              toast.error(e?.message || "Could not get the delivery orders. Try again.");
             } finally {
               setSyncingDo(false);
             }
@@ -2022,7 +2022,7 @@ function PullFromAutoCount({
           : status === 422
             ? `${doc} isn't a West/East-Malaysia/SG sales order.`
             : status === 503
-              ? "AutoCount sync is currently off — try again later."
+              ? "Getting data from AutoCount is switched off. Try again later."
               : "Couldn't reach AutoCount — try again."
       );
       setState("error");
@@ -3342,7 +3342,7 @@ function DetailContent({
           <div className="font-semibold text-err">Failed to load case</div>
           <div className="mt-1 text-[12px] text-ink-secondary break-words">{detail.error}</div>
           <div className="mt-2 text-[11px] text-ink-muted">
-            If you just added QMS features, make sure migrations 011–013 have been applied.
+            If this part was added recently, ask IT to finish setting it up.
           </div>
         </div>
       )}

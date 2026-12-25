@@ -531,7 +531,7 @@ export const StockCard = () => {
             exportName="fifo-lots"
             rows={lotsQ.isLoading ? null : lots}
             loading={lotsQ.isLoading}
-            emptyLabel={includeClosed ? 'No lots ever recorded for this SKU.' : 'No open lots — toggle "Show closed lots" to see consumed ones.'}
+            emptyLabel={includeClosed ? 'No lots ever recorded for this SKU.' : 'No open lots — switch on "Show closed lots" to see consumed ones.'}
             getRowKey={(l) => l.id}
             getRowClassName={(l) => (l.qty_remaining === 0 ? 'opacity-50' : undefined)}
             columns={[

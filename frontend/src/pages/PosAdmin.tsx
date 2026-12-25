@@ -18,13 +18,13 @@ const HEADER: Record<Tab, { title: string; description: string }> = {
   items: { title: "POS Items", description: "Inventory items tagged for the booth: barcodes, selling price, event price, pre-set (AUTO) discount, FOC, max manual discount, stock source, short receipt name." },
   labels: { title: "Barcode labels", description: "Items with a factory barcode, an own generated one, or none. Generate EAN-13 for the missing ones and print labels on an A4 sheet or a label printer." },
   cashiers: { title: "Cashiers", description: "Part-timer accounts for the POS login tiles. Separate from ERP users: a cashier ID can never sign in to the ERP." },
-  events: { title: "Events", description: "Link a project to POS: terminals, cashiers assigned, catalog scope, stock source, event prices, SST default, receipt header. Push catalog update sends changes to prepared devices." },
+  events: { title: "Events", description: "Link a project to POS: terminals, cashiers assigned, which items it sells, stock source, event prices, SST default, receipt header. Push catalog update sends changes to prepared devices." },
   sst: { title: "SST & Receipt", description: "SST rate and defaults, receipt title, header and footer, paper width, copies, barcode, salesman and cashier lines, with a live preview." },
   printer: { title: "Printer & Scanner", description: "ESC/POS printer connection and paper, what happens when the printer is unavailable, scanner Enter suffix, beep and repeat-scan behaviour." },
-  terminals: { title: "Terminals", description: "The terminal IDs devices pick in Device setup, with their event, printer, prepared time, last seen, last sync, pending bills and app version." },
+  terminals: { title: "Terminals", description: "The terminal IDs devices pick in Device setup, with their event, printer, prepared time, last seen, last sent, bills not yet sent and app version." },
   general: { title: "General", description: "Payment methods (Cash off by default), idle logout, price override, void rule, receipt number format, alert thresholds, heartbeat, POS stock location." },
-  sync: { title: "Sync Status", description: "Whether every terminal's sales have reached the ERP: terminals active, bills pending, open alerts, last seen and last sync per terminal, and the alert log with who was told in the app." },
-  import: { title: "Import backup", description: "Recover a terminal's receipts from its houzs_pos_T0x_backup.json when the device cannot sync: preview NEW / DUPLICATE / CONFLICT, then import through the same path as a sync." },
+  sync: { title: "Sales Sent", description: "Whether every terminal's sales have reached the ERP: terminals active, bills not yet sent, open alerts, last seen and last sent per terminal, and the alert log with who was told in the app." },
+  import: { title: "Import backup", description: "Recover a terminal's receipts from its backup file (houzs_pos_T0x_backup.json) when the device cannot send them: check which are NEW / DUPLICATE / CONFLICT, then import them the same way as normal sales." },
   report: { title: "Sales Report", description: "One event at a time: KPIs, by day with the payment split, by salesman (review only), by item with FOC, gross, discount, net and stock left, by payment method. Filters date range, terminal, salesman, status. Export Excel / PDF." },
 };
 
@@ -42,7 +42,7 @@ export function PosAdmin() {
     { value: "printer", label: "Printer & Scanner" },
     { value: "terminals", label: "Terminals" },
     { value: "general", label: "General" },
-    { value: "sync", label: "Sync Status" },
+    { value: "sync", label: "Sales Sent" },
     { value: "import", label: "Import backup" },
     { value: "report", label: "Sales Report" },
   ];

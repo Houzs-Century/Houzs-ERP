@@ -547,7 +547,7 @@ export function MobileCalendar({
         )}
 
         {isLoading && <div style={emptyBox}>Loading…</div>}
-        {error && <div style={{ ...emptyBox, color: "var(--red)" }}>Couldn't load the calendar. Pull to retry.</div>}
+        {error && <div style={{ ...emptyBox, color: "var(--red)" }}>Couldn't load the calendar. Pull down to try again.</div>}
 
         {!isLoading && !error && !(noMatches && searchQ.trim()) && (
           <div ref={gridWrapRef}>
