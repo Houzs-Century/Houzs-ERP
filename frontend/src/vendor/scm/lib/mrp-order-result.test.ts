@@ -20,7 +20,7 @@ describe('mrpOrderNotice', () => {
     expect(n.body).not.toMatch(/supplier/i);
   });
 
-  it('nothing left to order', () => {
+  it('neither created nor dropped', () => {
     expect(mrpOrderNotice({})).toMatchObject({ kind: 'info', title: 'Nothing to order' });
   });
 });
