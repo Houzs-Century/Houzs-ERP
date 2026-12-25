@@ -12,10 +12,10 @@ describe('which price tier a fabric sells a sofa at', () => {
     expect(sofaTierOfLine(tiers, { fabricId: 'EM', fabricCode: 'EM-01' })).toBe('PRICE_2');
   });
 
-  it('no fabric, an unknown fabric and a fabric with no tier sell at Price 1', () => {
+  it('no fabric, an unknown fabric and a fabric with no tier sell at the ordinary Price 2', () => {
     const tiers = sofaFabricTiersOf([fabric('CG-001', null)], [colour('CG', 'CG-001')]);
     for (const variants of [null, {}, { fabricCode: 'CG-001' }, { fabricCode: 'GONE' }, { fabricId: 'CG' }]) {
-      expect(sofaTierOfLine(tiers, variants)).toBe('PRICE_1');
+      expect(sofaTierOfLine(tiers, variants)).toBe('PRICE_2');
     }
   });
 
@@ -47,11 +47,12 @@ const ctx = (companyCode: string) => ({ get: (key: string) => ({ companyId: 2, c
 const TABLES = { fabric_trackings: [fabric('MONZA FL 113', 'PRICE_4')], fabric_colours: [colour('MONZA-FL', 'MONZA FL 113')] };
 
 describe('loadSofaFabricTiers', () => {
-  it('reads 2990 fabrics, and leaves every other company at Price 1', async () => {
-    const ours = await loadSofaFabricTiers(reader(TABLES), ctx('2990'));
+  it('reads 2990 fabrics, and prices no other company\'s sofas by fabric', async () => {
+    const ours = (await loadSofaFabricTiers(reader(TABLES), ctx('2990')))!;
     expect([ours.byCode.get('MONZA FL 113'), ours.bySeries.get('MONZA-FL')]).toEqual(['PRICE_4', 'PRICE_4']);
     const theirs = await loadSofaFabricTiers(reader(TABLES), ctx('HOUZS'));
-    expect(sofaTierOfLine(theirs, { fabricCode: 'MONZA FL 113' })).toBe('PRICE_1');
+    expect(theirs).toBeNull();
+    expect(sofaTierOfLine(theirs, { fabricCode: 'MONZA FL 113' })).toBeNull();
   });
 
   it('refuses to guess when a read fails', async () => {

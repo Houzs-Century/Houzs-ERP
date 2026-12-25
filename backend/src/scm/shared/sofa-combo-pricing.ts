@@ -4,9 +4,15 @@ export type SofaPriceTier = 'PRICE_1' | 'PRICE_2' | 'PRICE_3' | 'PRICE_4';
 /** Every sofa price tier, Price 1 first. */
 export const SOFA_PRICE_TIERS: readonly SofaPriceTier[] = ['PRICE_1', 'PRICE_2', 'PRICE_3', 'PRICE_4'];
 
+/** The tier 2990's ordinary fabrics sell at, where a sofa's usual price is kept
+ *  (2990 owner 2026-12-25). A sofa with no fabric chosen yet sells at it too. */
+export const ORDINARY_SOFA_TIER = 'PRICE_2' as const;
+
 /** Where a fabric tier's selling price may come from, nearest first: its own
  *  prices, then each cheaper tier's (2990 owner 2026-12-25). Never a dearer one:
- *  a customer is not charged another fabric's higher price. */
+ *  a customer is not charged another fabric's higher price. Price 1 has nothing
+ *  cheaper to go to, so a blank one is Price 2's: the price book and
+ *  combosAtTier fill it in. */
 export const sofaTierWalk = (tier: SofaPriceTier): SofaPriceTier[] =>
   SOFA_PRICE_TIERS.slice(0, SOFA_PRICE_TIERS.indexOf(tier) + 1).reverse();
 
@@ -39,7 +45,7 @@ export interface SofaComboTierPrice {
   pwpPricesByHeight?: Record<string, number | null>;
 }
 
-/** A combo's prices for fabrics dearer than its own `tier`. */
+/** A combo's prices for fabrics of other tiers than its own `tier`. */
 export type SofaComboTierPrices = Partial<Record<SofaPriceTier, SofaComboTierPrice>>;
 
 export interface SofaComboRow {
@@ -94,16 +100,23 @@ export const comboChargedPrices = (
 };
 
 /** The combos one tier sells: rows priced at that tier (or at any), each
- *  carrying that tier's prices as its own. */
+ *  carrying that tier's prices as its own. On a row priced by fabric tier, a seat
+ *  height left blank at Price 1 sells at its Price 2, as a module's does. */
 export const combosAtTier = (
   rows: readonly SofaComboRow[],
   tier: SofaPriceTier,
 ): SofaComboRow[] => rows.flatMap((r) => {
-  if (r.tier === null || r.tier === tier) return [r];
-  const at = r.tierPrices?.[tier];
-  return at
-    ? [{ ...r, tier, pricesByHeight: at.pricesByHeight, pwpPricesByHeight: at.pwpPricesByHeight }]
-    : [];
+  const at = (t: SofaPriceTier): SofaComboTierPrice | undefined => (r.tier === t ? r : r.tierPrices?.[t]);
+  const own = at(tier);
+  const blank = tier === 'PRICE_1' && r.tierPrices ? at(ORDINARY_SOFA_TIER) : undefined;
+  if (r.tier === null || (own === r && !blank)) return [r];
+  if (!own && !blank) return [];
+  return [{
+    ...r,
+    tier,
+    pricesByHeight: comboChargedPrices(own?.pricesByHeight, blank?.pricesByHeight),
+    pwpPricesByHeight: comboChargedPrices(own?.pwpPricesByHeight, blank?.pwpPricesByHeight),
+  }];
 });
 
 /** The combo as a redeemed PWP voucher sells it: at every tier and height, the
