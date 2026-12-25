@@ -178,7 +178,7 @@ function maskInside(shown: string, sight: MoneySight): string {
  * secrets) is left out, and the free-text lines are dropped.
  */
 export function viewForDelegate(v: ApprovalView, blocked: string, sight: MoneySight): Omit<DelegatedView, "forOwner" | "delegationId"> {
-  if (blocked) return { ...v, title: maskRm(v.title), pairs: [], lines: [], blocked, valuesHidden: true };
+  if (blocked) return { ...v, title: maskRm(v.title), pairs: [], orders: undefined, lines: [], blocked, valuesHidden: true };
   const pairs = v.pairs
     .filter((p) => !fieldParts(p.field).some(neverShownField))
     .map((p) => (fieldParts(p.field).some((f) => moneyKeyHidden(f.replace(/\s+/g, "_"), sight)) ? { ...p, before: HIDDEN_VALUE, after: HIDDEN_VALUE } : { ...p, before: maskInside(scrubShown(p.before), sight), after: maskInside(scrubShown(p.after), sight) }));

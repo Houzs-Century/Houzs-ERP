@@ -98,7 +98,6 @@ import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraL
 import { logActivity, attachDeliveryOrders } from '../../services/assr';
 import { orderDoNumbers } from '../../services/assrOrderDos';
 import { recordSoAudit, type FieldChange } from '../lib/so-audit';
-import { advanceSoGeneration } from '../lib/so-generation';
 import { computeReleaseGate } from '../../services/agents/release-gate';
 import { mintDpNoForLorry } from '../lib/dp-no-mint';
 import { staleLegProgressReset } from '../lib/stale-leg-progress';
@@ -118,7 +117,7 @@ import { loadLorryDepots } from '../lib/lorry-depots';
 import { dateOrNull } from '../lib/date-coerce';
 import { echoTripCrew, echoAssrCrew } from '../lib/trip-crew-echo';
 import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, takeAssrLegOffRun, assrLegHasDriver, staleRunOfDo, assignDoCrew, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
-import { grantedDo, orDocs, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate } from '../lib/do-own-date';
+import { grantedDo, orDocs, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate, writeSoOrRestoreDo } from '../lib/do-own-date';
 import { countDeliveredPerDo } from '../lib/delivery-board-split';
 import { linesOfRow } from '../lib/delivery-row-lines';
 import { pgrestIn } from '../lib/pgrest-in-list';
@@ -1240,8 +1239,8 @@ deliveryPlanning.patch('/:type/:id/fields', async (c) => {
         .eq('doc_no', soDocNo).maybeSingle();
       beforeRow = (beforeData ?? {}) as unknown as Record<string, unknown>;
     } catch { }
-    if (soUpdates.amended_delivery_date !== undefined) await settleDosBeforeSoDate(c, sb, soDocNo, p.balanceOnly === true);
-    const generation = await advanceSoGeneration(sb, soDocNo, soUpdates);
+    const settled = soUpdates.amended_delivery_date !== undefined ? await settleDosBeforeSoDate(c, sb, soDocNo, p.balanceOnly === true) : [];
+    const generation = await writeSoOrRestoreDo(c, sb, soDocNo, soUpdates, settled);
     if (!generation.applied) {
       return c.json({ error: 'so_version_conflict', currentVersion: generation.currentVersion }, 409);
     }
@@ -1374,6 +1373,8 @@ deliveryPlanning.post('/assr/:id/legs', async (c) => {
     `${legType} #${created?.seq ?? ''} trip added on the Delivery Planning board by ${by}`, null, 'service');
   return c.json({ ok: true, leg: created }, 201);
 });
+
+const runUnread = (e: Error): TripWiring & { state: 'FAILED' } => ({ state: 'FAILED', reason: `could not read the lorry run: ${e.message.slice(0, 160)}` });
 
 /** The one door that moves a delivery: the board's schedule PATCH, also called by the 3PL pages (services/threepl/set-date.ts). */
 export const scheduleDeliveryHandler = async (c: Context<{ Bindings: Env; Variables: Variables }, '/:type/:id/schedule'>) => {
@@ -1521,11 +1522,12 @@ export const scheduleDeliveryHandler = async (c: Context<{ Bindings: Env; Variab
     }
     const res = type === 'so'
       ? await (async () => {
-          const generation = await advanceSoGeneration(sb, id, updates);
+          const generation = await writeSoOrRestoreDo(c, sb, id, updates, following);
           if (!generation.applied) {
             return { data: null, error: { code: 'SO409', message: 'Sales Order changed while scheduling.' } };
           }
-          return sb.from('mfg_sales_orders').select(selectCols).eq('doc_no', id).single();
+          const saved = await sb.from('mfg_sales_orders').select(selectCols).eq('doc_no', id).single();
+          return saved.error ? { data: { doc_no: id, ...scheduleBefore, ...updates }, error: null } : saved;
         })()
       : await scopeToAllowedCompanies(sb.from(table).update(updates).eq(keyCol, id), c).select(selectCols).single();
     if (res.error) {
@@ -1578,14 +1580,16 @@ export const scheduleDeliveryHandler = async (c: Context<{ Bindings: Env; Variab
 
   const moved = p.scheduleDate && !wantsTrip ? (ownDo ? [ownDo] : following) : [];
   for (const d of moved.slice(0, -1)) {
-    const run = await staleRunOfDo(sb, d.id, p.scheduleDate!);
-    const w = run ? await scheduleOntoTrip(c, sb, 'do', d.id, { ...p, ...run }) : null;
+    const run = await staleRunOfDo(sb, d.id, p.scheduleDate!).catch(runUnread);
+    const w = run ? ('state' in run ? run : await scheduleOntoTrip(c, sb, 'do', d.id, { ...p, ...run })) : null;
     if (w?.state === 'FAILED') return c.json({ ok: true, [type]: data, ...tripFieldsFor(w) });
   }
-  const carry = moved.length > 0 ? await staleRunOfDo(sb, moved.at(-1)!.id, p.scheduleDate!) : null;
-  const wiring: TripWiring = wantsTrip || carry
-    ? await scheduleOntoTrip(c, sb, carry && type === 'so' && following.length > 1 ? 'do' : type, carry && type === 'so' && following.length > 1 ? moved.at(-1)!.id : id, { ...p, ...carry })
-    : { state: 'NOT_REQUESTED' };
+  const last = moved.at(-1);
+  const carry = last ? await staleRunOfDo(sb, last.id, p.scheduleDate!).catch(runUnread) : null;
+  if (carry && 'state' in carry) return c.json({ ok: true, [type]: data, ...tripFieldsFor(carry) });
+  const wiring: TripWiring = carry && last
+    ? await scheduleOntoTrip(c, sb, 'do', last.id, { ...p, ...carry })
+    : wantsTrip ? await scheduleOntoTrip(c, sb, type, id, p) : { state: 'NOT_REQUESTED' };
 
   return c.json({ ok: true, [type]: data, ...tripFieldsFor(wiring) });
 };
