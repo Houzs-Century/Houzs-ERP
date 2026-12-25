@@ -597,6 +597,8 @@ function MobileAppInner() {
         }
         return setScreen({ t: "pms", projectId: nav.projectId });
       }
+      case "page":
+        return openFullPage(nav.to);
       case "assr_case":
         return setScreen({ t: "service" });
       case "product":
