@@ -140,8 +140,9 @@ describe.each<[string, string, string, object]>([
   });
 });
 
-it("a form that sends the same email back still saves the rest", async () => {
-  holds(2);
+it("a form that sends the same email back still saves the rest, for a person who also works elsewhere", async () => {
+  holds(1);
+  run("INSERT INTO user_companies VALUES (5, 2)");
   expect((await send("PATCH", `/api/users/${MEMBER}`, { email: " ZZ-Member@a.test ", name: "ZZ Renamed" })).status).toBe(200);
   expect(run("SELECT email, name FROM users WHERE id = 5")).toEqual([{ email: "zz-member@a.test", name: "ZZ Renamed" }]);
 });

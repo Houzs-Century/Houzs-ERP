@@ -31,7 +31,7 @@ import { isPosPin, isPosPinPosition, setPosPinForUser } from "../services/posPin
 import { audit } from "../services/audit";
 
 import { getDb } from "../db/client";
-import { activeCompanyId, allowedCompanyIds } from "../scm/lib/companyScope";  import { targetWithinActorCompanies } from "./lib/actor-company-gate";
+import { activeCompanyId, allowedCompanyIds } from "../scm/lib/companyScope";  import { companyListProblem, readableInvites, targetSharesActorCompany, targetWithinActorCompanies } from "./lib/actor-company-gate";
 import {
   departments,
   invitations,
@@ -282,6 +282,8 @@ app.put("/:id/brands", requirePermission("users.manage"), async (c) => {
     .where(eq(users.id, id))
     .limit(1);
   if (target.length === 0) return c.json({ error: "User not found" }, 404);
+  const gate = await targetSharesActorCompany(c, id);
+  if (!gate.ok) return c.json(gate.body, 403);
 
   let valid: string[] = [];
   if (requested.length > 0) {
@@ -400,7 +402,6 @@ app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
   if (!id) return c.json({ error: "Invalid ID." }, 400);
 
   const body = await c.req.json<{ companies?: unknown }>();
-  const incoming = Array.isArray(body.companies) ? body.companies : [];
 
   const db = getDb(c.env);
   const target = await db
@@ -409,12 +410,16 @@ app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
     .where(eq(users.id, id))
     .limit(1);
   if (target.length === 0) return c.json({ error: "User not found" }, 404);
+  const gate = await targetSharesActorCompany(c, id);
+  if (!gate.ok) return c.json(gate.body, 403);
 
+  const problem = await companyListProblem(c, id, body.companies);
+  if (problem) return c.json({ error: problem }, 400);
   const prevCompanies = await c.env.DB.prepare(`SELECT company_id FROM user_companies WHERE user_id = ? ORDER BY company_id`)
     .bind(id)
     .all<{ company_id: number | string }>()
     .then((r) => (r.results ?? []).map((x) => Number(x.company_id)));
-  const valid = await setUserCompanies(c, id, incoming as number[]);
+  const valid = await setUserCompanies(c, id, body.companies as number[]);
   await bustBannerForUser(c.env, id);
   await audit(c, {
     action: "user.companies",
@@ -514,6 +519,8 @@ app.get("/:id/profile-pic", async (c) => {
 app.put("/:id/profile-pic", requirePermission("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!Number.isFinite(id)) return c.json({ error: "Invalid ID." }, 400);
+  const gate = await targetSharesActorCompany(c, id);
+  if (!gate.ok) return c.json(gate.body, 403);
   const filename = c.req.query("name") || `profile-${Date.now()}.bin`;
   const contentType = c.req.header("content-type") || "application/octet-stream";
   const buf = await c.req.arrayBuffer();
@@ -649,7 +656,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
   }
 
   const existing = await db
-    .select({ id: users.id, status: users.status })
+    .select({ id: users.id, status: users.status, department_id: users.department_id })
     .from(users)
     .where(eq(users.email, email))
     .limit(1);
@@ -659,6 +666,10 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
   }
   if (existing.length > 0 && c.get("sessionOrigin") === MCP_SESSION_ORIGIN) {
     return c.json({ error: "That email already has an account. Re-invite it in the ERP: an AI request may not rewrite an existing account." }, 409);
+  }
+
+  if (existing.length > 0 && inviteScope.scoped && !(existing[0].status === "invited" && existing[0].department_id === inviteScope.deptId)) {
+    return c.json({ error: "That email already has an account. Ask an admin to bring it back." }, 409);
   }
 
   if (existing.length > 0) {
@@ -969,6 +980,14 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
   });
 });
 
+function changesSignInOrRights(body: Record<string, unknown>, now: Record<string, unknown>): boolean {
+  const text = (v: unknown) => String(typeof v === "boolean" ? Number(v) : v ?? "").trim().toLowerCase();
+  return (
+    Boolean(body.password) ||
+    ["role_id", "position_id", "email", "email_alias", "can_create_projects", "can_view_other_sales"].some((k) => body[k] !== undefined && text(body[k]) !== text(now[k]))
+  );
+}
+
 app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   const me = c.get("user");
@@ -1052,6 +1071,10 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     delete body.can_create_projects;
     delete body.can_view_other_sales;
   }
+  const gate = await (changesSignInOrRights(body, current[0]) ? targetWithinActorCompanies(c, id) : targetSharesActorCompany(c, id));
+  if (!gate.ok) return c.json(gate.body, 403);
+  const listProblem = body.company_ids === undefined ? null : await companyListProblem(c, id, body.company_ids);
+  if (listProblem) return c.json({ error: listProblem }, 400);
 
   const set: Record<string, any> = {};
 
@@ -1085,8 +1108,6 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
   if (body.password) {
     const strength = validatePasswordStrength(body.password, current[0].email);
     if (!strength.ok) return c.json({ error: strength.error }, 400);
-    const gate = await targetWithinActorCompanies(c, id);
-    if (!gate.ok) return c.json(gate.body, 403);
     set.password_hash = await hashPassword(body.password);
   }
 
@@ -1176,10 +1197,6 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
       .limit(1);
     if (clash.length && clash[0].id !== id) {
       return c.json({ error: "A user with that email already exists" }, 409);
-    }
-    if (em !== current[0].email) {
-      const gate = await targetWithinActorCompanies(c, id);
-      if (!gate.ok) return c.json(gate.body, 403);
     }
     set.email = em;
   }
@@ -1384,6 +1401,8 @@ app.delete("/:id", requirePermission("users.manage"), async (c) => {
     .limit(1);
   if (row.length === 0) return c.json({ error: "User not found" }, 404);
   const target = row[0];
+  const gate = await targetWithinActorCompanies(c, id);
+  if (!gate.ok) return c.json(gate.body, 403);
 
   if (target.role_name === "Owner") {
     const owners = await db
@@ -1458,6 +1477,13 @@ app.get("/invitations", requirePermissionOrSalesDirector("users.read"), async (c
   const inviter = alias(users, "ib");
   const scope = salesDirectorScope(c, "users.read");
   const inviteConds: any[] = [isNull(invitations.accepted_at)];
+  const mine = readableInvites(c);
+  if (mine === null) return c.json({ error: "The companies you work in could not be read just now. Please try again." }, 503);
+  if (mine !== "all") {
+    const held = sql.join([0, ...mine].map((n) => sql`${n}`), sql`, `);
+    const account = sql`SELECT 1 FROM users iu JOIN user_companies iuc ON iuc.user_id = iu.id WHERE LOWER(iu.email) = LOWER(${invitations.email}) AND iuc.company_id`;
+    inviteConds.push(sql`EXISTS (${account} IN (${held}))`, sql`NOT EXISTS (${account} NOT IN (${held}))`);
+  }
   if (scope.scoped) {
     inviteConds.push(
       scope.deptId != null
@@ -1712,7 +1738,7 @@ app.post("/:id/require-password-change", requirePermission("users.manage"), asyn
   }
 
   await c.env.DB.prepare(
-    `UPDATE users SET password_change_required_at = datetime('now') WHERE id = ?`,
+    `UPDATE users SET password_change_required_at = CURRENT_TIMESTAMP WHERE id = ?`,
   )
     .bind(id)
     .run();
