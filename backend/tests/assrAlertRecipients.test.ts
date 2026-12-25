@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { describe, expect, test, beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadAssrAtRiskCases, loadAssrMailManagers, runAssrAlerts, runAssrDailyDigest } from "../src/services/assrAlerts";
 import { runSlaEscalation } from "../src/services/assrEscalation";
 
@@ -235,5 +235,128 @@ describe("SLA alert recipients", () => {
     await expect(runAssrAlerts({ ...env, DB: dbFailingOn("UPDATE assr_stage_history") })).rejects.toThrow("db down");
     const rows = await env.DB.prepare(`SELECT id FROM assr_activity WHERE assr_id = 61`).all();
     expect(rows.results).toHaveLength(0);
+  });
+});
+
+describe("the daily digest reaches every manager once", () => {
+  const MANAGERS = ["alert-manager@example.com", "alert-manager-2@example.com", "alert-manager-3@example.com"];
+  let mailed: string[];
+
+  beforeEach(async () => {
+    await env.DB.exec(`DELETE FROM email_outbox`);
+    for (const [i, email] of MANAGERS.slice(1).entries()) {
+      await env.DB.prepare(`INSERT OR REPLACE INTO users (id, email, role_id, status) VALUES (?, ?, ?, 'active')`)
+        .bind(9120 + i, email, ROLE_ID)
+        .run();
+    }
+    await seedCase({ id: 71, assignedTo: ASSIGNEE_ID, elapsedHours: 30, targetDays: 1, alertsFired: 15 });
+    mailed = [];
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      mailed.push(...[JSON.parse(init.body).to].flat());
+      return Response.json({ id: "stub" });
+    });
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await env.DB.exec(`DELETE FROM users WHERE id IN (9120, 9121)`);
+  });
+
+  const digest = (db: D1Database) => runAssrDailyDigest({ ...env, DB: db, RESEND_API_KEY: "stub" });
+
+  function dbKilledAfter(finishedMails: number): { db: D1Database; killed: Promise<void> } {
+    let logged = 0;
+    let die = () => {};
+    const killed = new Promise<void>((resolve) => { die = resolve; });
+    const db = new Proxy(env.DB, {
+      get(target, key) {
+        if (key !== "prepare") return Reflect.get(target, key);
+        return (query: string) => {
+          if (logged === finishedMails) {
+            die();
+            const never = () => new Promise(() => {});
+            return { bind: () => ({ run: never, all: never, first: never }), all: never, first: never };
+          }
+          const statement = target.prepare(query);
+          if (!query.includes("INSERT INTO email_log")) return statement;
+          return {
+            bind: (...values: unknown[]) => ({
+              run: async () => {
+                const result = await statement.bind(...values).run();
+                logged += 1;
+                return result;
+              },
+            }),
+          };
+        };
+      },
+    });
+    return { db, killed };
+  }
+
+  test("a run killed after two of three managers is finished by the next run", async () => {
+    const { db, killed } = dbKilledAfter(2);
+    void digest(db);
+    await killed;
+    expect(mailed).toHaveLength(2);
+    await digest(env.DB);
+    expect([...mailed].sort()).toEqual([...MANAGERS].sort());
+    await digest(env.DB);
+    expect(mailed).toHaveLength(3);
+  });
+
+  test("a digest already waiting in the outbox is left to the outbox", async () => {
+    await env.DB.prepare(
+      `INSERT INTO email_outbox (id, to_address, subject, purpose, status, attempts) VALUES ('waiting', ?, 'x', 'assr_daily_digest', 'pending', 1)`,
+    ).bind(MANAGERS[2]).run();
+    await digest(env.DB);
+    expect([...mailed].sort()).toEqual(MANAGERS.slice(0, 2).sort());
+  });
+
+  test("a digest that failed every try is sent again on the same outbox row, unless the manager is now off the list", async () => {
+    await env.DB.prepare(
+      `INSERT INTO email_outbox (id, to_address, subject, purpose, status, attempts, body_html) VALUES
+        ('gave-up', ?, 'x', 'assr_daily_digest', 'failed', 3, 'x'), ('not-due', 'left@example.com', 'x', 'assr_daily_digest', 'failed', 3, 'x')`,
+    ).bind(MANAGERS[2]).run();
+    await digest(env.DB);
+    expect([...mailed].sort()).toEqual(MANAGERS.slice(0, 2).sort());
+    const rows = await env.DB.prepare(`SELECT id, status, attempts FROM email_outbox WHERE id IN ('gave-up', 'not-due') ORDER BY id`).all();
+    expect(rows.results).toEqual([
+      { id: "gave-up", status: "pending", attempts: 0 },
+      { id: "not-due", status: "failed", attempts: 3 },
+    ]);
+  });
+
+  test("a digest that was sent without an outbox row is not sent again", async () => {
+    await env.DB.prepare(
+      `INSERT INTO email_log (purpose, to_addr, subject, status, provider_id) VALUES ('assr_daily_digest', ?, 'x', 'sent', 'direct-1')`,
+    ).bind(MANAGERS[2]).run();
+    await digest(env.DB);
+    expect([...mailed].sort()).toEqual(MANAGERS.slice(0, 2).sort());
+  });
+
+  test.each(["late-1", null])("yesterday's digest delivered late today (provider id %s) does not stop today's", async (providerId) => {
+    await env.DB.prepare(
+      `INSERT INTO email_outbox (id, to_address, subject, purpose, status, provider_id, created_at) VALUES ('late', ?, 'x', 'assr_daily_digest', 'sent', ?, datetime('now', '-1 day'))`,
+    ).bind(MANAGERS[2], providerId).run();
+    await env.DB.prepare(
+      `INSERT INTO email_log (purpose, to_addr, subject, status, provider_id) VALUES ('assr_daily_digest', ?, 'x', 'sent', ?)`,
+    ).bind(MANAGERS[2], providerId).run();
+    await digest(env.DB);
+    expect([...mailed].sort()).toEqual([...MANAGERS].sort());
+  });
+
+  test("yesterday's digest, a failed try and another kind of mail do not stop today's", async () => {
+    await env.DB.prepare(
+      `INSERT INTO email_outbox (id, to_address, subject, purpose, status, created_at) VALUES ('old', ?, 'x', 'assr_daily_digest', 'sent', datetime('now', '-1 day'))`,
+    ).bind(MANAGERS[0]).run();
+    await env.DB.prepare(
+      `INSERT INTO email_log (purpose, to_addr, subject, status) VALUES ('assr_daily_digest', ?, 'x', 'error')`,
+    ).bind(MANAGERS[1]).run();
+    await env.DB.prepare(
+      `INSERT INTO email_outbox (id, to_address, subject, purpose, status) VALUES ('other', ?, 'x', 'assr_sla_escalation', 'sent')`,
+    ).bind(MANAGERS[2]).run();
+    await digest(env.DB);
+    expect([...mailed].sort()).toEqual([...MANAGERS].sort());
   });
 });

@@ -168,20 +168,49 @@ export async function runAssrAlerts(
   return counts;
 }
 
+async function requeueFailedDigests(env: Env, utcDay: string, managerEmails: string[]): Promise<void> {
+  for (const email of managerEmails) {
+    await env.DB.prepare(
+      `UPDATE email_outbox SET status = 'pending', attempts = 0, last_error = NULL, claimed_at = NULL
+        WHERE purpose = 'assr_daily_digest' AND status = 'failed' AND created_at >= ? AND to_address = ?`
+    )
+      .bind(utcDay, email)
+      .run();
+  }
+}
+
+async function loadDigested(env: Env, utcDay: string): Promise<Set<string>> {
+  const rows = await env.DB.prepare(
+    `SELECT to_address AS email FROM email_outbox WHERE purpose = 'assr_daily_digest' AND created_at >= ?
+     UNION
+     SELECT l.to_addr AS email FROM email_log l
+      WHERE l.purpose = 'assr_daily_digest' AND l.provider_id IS NOT NULL AND l.created_at >= ?
+        AND NOT EXISTS (SELECT 1 FROM email_outbox o WHERE o.provider_id = l.provider_id)`
+  )
+    .bind(utcDay, utcDay)
+    .all<{ email: string }>();
+  return new Set((rows.results ?? []).map((r) => r.email));
+}
+
 /**
- * Daily digest at 08:00 MYT (= 00:00 UTC). One email per manager
- * summarising every breached + approaching case. Cheap — single
- * query, single email per recipient.
+ * Daily digest: one email per manager listing every breached + approaching
+ * case. Each run mails only the managers with no digest yet this UTC day, so a
+ * later run finishes one that was cut off. A digest already in email_outbox is
+ * not queued again: a failed one goes back to pending under the same id, so
+ * Resend still drops a repeat. An earlier day's digest sent late does not count.
  */
 export async function runAssrDailyDigest(
   env: Env
 ): Promise<{ recipients: number; cases: number }> {
+  const utcDay = new Date().toISOString().slice(0, 10);
+  const managers = await loadAssrMailManagers(env);
+  await requeueFailedDigests(env, utcDay, managers);
+  const digested = await loadDigested(env, utcDay);
+  const managerEmails = managers.filter((email) => !digested.has(email));
+  if (managerEmails.length === 0) return { recipients: 0, cases: 0 };
+
   const cases = await loadAssrAtRiskCases(env);
   if (cases.length === 0) return { recipients: 0, cases: 0 };
-
-  const managerEmails = await loadAssrMailManagers(env);
-
-  if (managerEmails.length === 0) return { recipients: 0, cases: cases.length };
 
   const html = digestEmailHtml({
     cases,

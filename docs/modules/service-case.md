@@ -104,6 +104,8 @@ follows the new SLA at once.
   digest, escalations) uses one list, `loadAssrMailManagers`: active, unmuted
   `service_cases.manage` holders, except roles named `IT Admin...`. An IT Admin who is
   the assignee still gets that case's mail.
+- The daily digest runs at 10:00 and 10:30 MYT; each run mails
+  only managers with no digest yet that day (`email_outbox`, `email_log`).
 - Alert and escalation mail is sent once per run per recipient per purpose
   (`sendAssrMails`): several cases for one person are listed in one mail.
 - `order_pos` (read-only, merged: the SO's raised purchase orders) must never

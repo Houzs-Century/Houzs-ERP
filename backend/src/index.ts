@@ -854,6 +854,16 @@ export default {
           )
           .catch((e) => console.error("[cron assr-alerts]", e))
       );
+      {
+        const h = new Date(event.scheduledTime).getUTCHours();
+        if (h === 2) {
+          ctx.waitUntil(
+            track("assr-digest", () => runAssrDailyDigest(env))
+              .then((r) => console.log(`[cron assr-digest] sent=${r.recipients} cases=${r.cases}`))
+              .catch((e) => console.error("[cron assr-digest]", e))
+          );
+        }
+      }
       ctx.waitUntil(
         track("ann-escalation", () => runOverdueEscalation(env))
           .then((r) => {
@@ -1014,11 +1024,6 @@ export default {
           const failed = outcomes.filter((o) => o.error !== null);
           if (failed.length > 0) throw new Error(failed.map((o) => `company ${o.companyId}: ${o.error}`).join("; "));
         }).catch((e) => console.error("[cron tf-due-reminders]", e)),
-      );
-      ctx.waitUntil(
-        track("assr-digest", () => runAssrDailyDigest(env))
-          .then((r) => console.log(`[cron assr-digest] sent=${r.recipients} cases=${r.cases}`))
-          .catch((e) => console.error("[cron assr-digest]", e))
       );
       // Weekly Service Case status update to customers (owner 2026-11-02; moved
       // Friday -> Monday 2026-11-03). This 02:00 UTC slot is 10:00 MYT; gate to
