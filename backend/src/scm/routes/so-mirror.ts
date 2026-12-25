@@ -80,7 +80,7 @@
 // ----------------------------------------------------------------------------
 import { Hono } from 'hono';
 import type { Env } from '../../types';
-import { C2990, createMirrorMapper, mirrorAuthed, prefixDoc, upsert } from '../lib/mirror-map';
+import { C2990, createMirrorMapper, mirrorAuthed, prefixDoc, only2990Rows, upsert } from '../lib/mirror-map';
 import {
   SO_PROCESSING_DATE_COLUMN,
   SO_PROCESSING_DATE_LEGACY_COLUMNS,
@@ -210,14 +210,14 @@ soMirror.post('/', async (c) => {
 
     let headerWritten = false;
     try {
-      await upsert(DB, 'mfg_sales_orders', applyMap(body.header, hMap), 'doc_no');
+      await upsert(DB, 'mfg_sales_orders', applyMap(body.header, hMap), 'doc_no', only2990Rows('mfg_sales_orders'));
       headerWritten = true;
 
       await DB.prepare(`DELETE FROM scm."mfg_sales_order_items" WHERE company_id=? AND doc_no=?`).bind(C2990, doc).run();
-      for (const it of body.items ?? []) await upsert(DB, 'mfg_sales_order_items', applyMap(it, iMap), 'id');
+      for (const it of body.items ?? []) await upsert(DB, 'mfg_sales_order_items', applyMap(it, iMap), 'id', only2990Rows('mfg_sales_order_items'));
 
       await DB.prepare(`DELETE FROM scm."mfg_sales_order_payments" WHERE company_id=? AND so_doc_no=?`).bind(C2990, doc).run();
-      for (const p of body.payments ?? []) await upsert(DB, 'mfg_sales_order_payments', applyMap(p, pMap), 'id');
+      for (const p of body.payments ?? []) await upsert(DB, 'mfg_sales_order_payments', applyMap(p, pMap), 'id', only2990Rows('mfg_sales_order_payments'));
     } catch (e) {
       if (headerWritten) {
         try {

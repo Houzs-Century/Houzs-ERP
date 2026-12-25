@@ -79,10 +79,12 @@ import {
 } from "../db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { activeCompanyId, activeCompanySql, requireActiveCompanyId } from "../scm/lib/companyScope";
-import { refuseForeignAttachmentKey, refuseForeignChild, refuseForeignProject } from "./lib/project-company-gate";
+import { refuseForeignChild, refuseForeignProject, refuseProjectFileKey } from "./lib/project-company-gate";
+import { isProjectPhaseKey } from "../lib/served-file";
 import { calendarCrewScope } from "./lib/calendar-visibility";
 import { masterPostcodeError } from "../scm/shared/master-postcode-rule";
 import { readMarkStamp } from "./notifications";
+import { NOT_A_LOGO, NOT_A_PICTURE, pictureTypeOf } from "../lib/file-content";
 
 type HandlerCtx = Context<{ Bindings: Env }, "/brands/:id/logo">;
 const app = new Hono<{ Bindings: Env }>();
@@ -418,6 +420,10 @@ app.post("/brands/:id/logo", requirePermission("projects.manage"), async (c) => 
     .bind(id)
     .first<{ id: number; name: string; logo_r2_key: string | null }>();
   if (!brand) return c.json({ error: "Not found" }, 404);
+
+  if ((await pictureTypeOf(buf)) !== (ext === "png" ? "image/png" : "image/jpeg")) {
+    return c.json({ error: NOT_A_LOGO }, 415);
+  }
 
   const key = `brands/logo-${id}-${Date.now()}.${ext}`;
   await c.env.POD_BUCKET.put(key, buf, { httpMetadata: { contentType } });
@@ -2881,6 +2887,22 @@ app.put("/:id/finance/upload", requirePermission("projects.write"), async (c) =>
 });
 
 
+const PHASE_PHOTO_MIME: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  pdf: "application/pdf",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  m4v: "video/x-m4v",
+};
+const PHASE_PHOTO_TYPES = new Set(Object.values(PHASE_PHOTO_MIME));
+
 app.put("/:id/phase-photos/upload", async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (isNaN(id)) return c.json({ error: "Invalid ID" }, 400);
@@ -2904,21 +2926,7 @@ app.put("/:id/phase-photos/upload", async (c) => {
   }
 
   const ext = (c.req.query("ext") || "jpg").toLowerCase();
-  const MIME_BY_EXT: Record<string, string> = {
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    png: "image/png",
-    webp: "image/webp",
-    heic: "image/heic",
-    pdf: "application/pdf",
-    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    mp4: "video/mp4",
-    mov: "video/quicktime",
-    webm: "video/webm",
-    m4v: "video/x-m4v",
-  };
-  const mime = MIME_BY_EXT[ext];
+  const mime = PHASE_PHOTO_MIME[ext];
   if (!mime) return c.json({ error: "unsupported type" }, 400);
   const body = await c.req.arrayBuffer();
   if (body.byteLength > 50 * 1024 * 1024) return c.json({ error: "Max 50MB" }, 400);
@@ -2942,6 +2950,9 @@ app.post("/:id/phase-photos", async (c) => {
     return c.json({ error: "Something went wrong. Please try again." }, 400);
   }
   if (!body.r2_key) return c.json({ error: "Something went wrong with the upload. Please try again." }, 400);
+  if (!isProjectPhaseKey(body.r2_key, id, phase)) {
+    return c.json({ error: "That file was not uploaded to this event. Please upload it again." }, 400);
+  }
 
   const granted = user?.permissions_set ?? user?.permissions;
   const canManage = !!user && hasPermission(granted, "projects.write");
@@ -2959,13 +2970,19 @@ app.post("/:id/phase-photos", async (c) => {
     .bind(id)
     .first<{ id: number }>();
   if (!owner) return c.json({ error: "Not found" }, 404);
+  const stored = await c.env.POD_BUCKET.head(body.r2_key);
+  if (!stored) return c.json({ error: "Something went wrong with the upload. Please try again." }, 400);
+  const storedType = stored.httpMetadata?.contentType ?? "";
+  if (!PHASE_PHOTO_TYPES.has(storedType)) {
+    return c.json({ error: "That kind of file cannot be added here. Upload a photo, video or PDF." }, 400);
+  }
 
   const r = await c.env.DB.prepare(
     `INSERT INTO project_phase_photos
        (project_id, phase, r2_key, content_type, caption, uploaded_by)
      VALUES (?, ?, ?, ?, ?, ?)`
   )
-    .bind(id, phase, body.r2_key, body.content_type ?? null, body.caption ?? null, user?.id ?? null)
+    .bind(id, phase, body.r2_key, storedType, body.caption ?? null, user?.id ?? null)
     .run();
   if (phase === "setup" || phase === "dismantle") {
     await autoTickPhasePhoto(c.env, id, phase, user?.id ?? 0);
@@ -3037,7 +3054,9 @@ app.delete("/phase-photos/:photoId", async (c) => {
   await c.env.DB.prepare(`DELETE FROM project_phase_photos WHERE id = ?`)
     .bind(photoId)
     .run();
-  await c.env.POD_BUCKET.delete(row.r2_key).catch(() => {});
+  if (isProjectPhaseKey(row.r2_key, row.project_id, row.phase)) {
+    await c.env.POD_BUCKET.delete(row.r2_key).catch(() => {});
+  }
   return c.json({ ok: true });
 });
 
@@ -4094,7 +4113,8 @@ app.put("/:id/defects/photo", requirePermission("projects.write"), async (c) => 
   if (!allowed.has(ext)) return c.json({ error: "ext must be image" }, 400);
   const body = await c.req.arrayBuffer();
   if (body.byteLength > 10 * 1024 * 1024) return c.json({ error: "Max 10MB" }, 400);
-  const contentType = `image/${ext === "jpg" ? "jpeg" : ext}`;
+  const contentType = await pictureTypeOf(body);
+  if (!contentType) return c.json({ error: NOT_A_PICTURE }, 400);
   const key = `projects/${id}/defect-${Date.now()}.${ext}`;
   await c.env.POD_BUCKET.put(key, body, { httpMetadata: { contentType } });
   return c.json({ key });
@@ -4334,14 +4354,14 @@ app.put("/:id/attachments", requirePermission("projects.write"), async (c) => {
 
 app.get("/attachments/:key{.+}", async (c) => {
   const key = c.req.param("key");
-  { const foreign = await refuseForeignAttachmentKey(c, key); if (foreign) return foreign; }
+  { const refused = await refuseProjectFileKey(c, key); if (refused) return refused; }
   const obj = await c.env.POD_BUCKET.get(key);
   if (!obj) return c.json({ error: "Not found" }, 404);
   return new Response(obj.body as ReadableStream, {
     headers: {
       "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream",
       "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "public, max-age=86400",
+      "Cache-Control": "private, max-age=86400",
     },
   });
 });

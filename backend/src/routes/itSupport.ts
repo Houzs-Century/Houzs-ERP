@@ -2,6 +2,7 @@
 import { Hono, type Context } from "hono";
 import type { Env } from "../types";
 import type { AuthUser } from "../services/auth";
+import { fileTypeOf } from "../lib/file-content";
 
 const app = new Hono<{ Bindings: Env }>();
 type Ctx = Context<{ Bindings: Env }>;
@@ -14,8 +15,6 @@ const PRIORITIES = new Set(["urgent", "high", "medium", "low"]);
 const REQUEST_FIELDS = ["title", "description", "type", "priority", "page_url", "module", "occurred_at"] as const;
 const MAX_FILES = 5;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const FILE_KINDS = /^(image\/|video\/mp4$|video\/quicktime$|application\/pdf$)/;
-const isZip = (f: File) => f.name.toLowerCase().endsWith(".zip");
 
 const NOT_CONNECTED = "IT Support is not connected on this system yet. Please tell IT directly for now.";
 const UNREACHABLE = "IT Support could not be reached. Please try again in a moment.";
@@ -90,12 +89,19 @@ async function readForm(c: Ctx): Promise<{ fields: Record<string, string | undef
   return { fields, files };
 }
 
-function filesRefusal(files: File[]): string | null {
-  if (files.length > MAX_FILES) return `Attach at most ${MAX_FILES} files.`;
+async function checkedFiles(files: File[]): Promise<{ files: File[] } | { refusal: string }> {
+  if (files.length > MAX_FILES) return { refusal: `Attach at most ${MAX_FILES} files.` };
   const big = files.find((f) => f.size > MAX_FILE_BYTES);
-  if (big) return `${big.name} is larger than 10 MB.`;
-  const odd = files.find((f) => !isZip(f) && !FILE_KINDS.test(f.type));
-  return odd ? `${odd.name} is not a picture, an MP4 or MOV video, a PDF or a ZIP.` : null;
+  if (big) return { refusal: `${big.name} is larger than 10 MB.` };
+  const checked: File[] = [];
+  for (const f of files) {
+    const type = fileTypeOf(await f.slice(0, 1024).arrayBuffer());
+    if (!type || (type === "application/zip" && !f.name.toLowerCase().endsWith(".zip"))) {
+      return { refusal: `${f.name} is not a picture, an MP4 or MOV video, a PDF or a ZIP. Choose another file.` };
+    }
+    checked.push(new File([f], f.name, { type }));
+  }
+  return { files: checked };
 }
 
 app.get("/status", (c) => {
@@ -136,8 +142,8 @@ app.post("/tickets", async (c) => {
   if (!input.fields.title?.trim()) return c.json({ error: "Say in a few words what the problem is." }, 400);
   if (input.fields.type && !TYPES.has(input.fields.type)) return c.json({ error: "Choose what kind of request this is: bug or development." }, 400);
   if (input.fields.priority && !PRIORITIES.has(input.fields.priority)) return c.json({ error: "Choose how urgent this is: urgent, high, medium or low." }, 400);
-  const badFiles = filesRefusal(input.files);
-  if (badFiles) return c.json({ error: badFiles }, 400);
+  const attached = await checkedFiles(input.files);
+  if ("refusal" in attached) return c.json({ error: attached.refusal }, 400);
 
   const user = c.get("user");
   const out = new FormData();
@@ -150,7 +156,7 @@ app.post("/tickets", async (c) => {
   if (user.department_name) out.set("reporter_department", user.department_name);
   const agent = c.req.header("User-Agent");
   if (agent) out.set("user_agent", agent.slice(0, 500));
-  for (const f of input.files) out.append("files", f, f.name);
+  for (const f of attached.files) out.append("files", f, f.name);
 
   return relay(c, hubFetch(hub, "/tickets", { method: "POST", body: out }), null);
 });
@@ -164,12 +170,12 @@ app.post("/tickets/:code/replies", async (c) => {
   if (!input) return c.json({ error: "That could not be read. Please write your reply and send it again." }, 400);
   const body = (input.fields.body ?? "").trim();
   if (!body && input.files.length === 0) return c.json({ error: "Write a reply or attach a file." }, 400);
-  const badFiles = filesRefusal(input.files);
-  if (badFiles) return c.json({ error: badFiles }, 400);
+  const attached = await checkedFiles(input.files);
+  if ("refusal" in attached) return c.json({ error: attached.refusal }, 400);
 
   const out = new FormData();
   if (body) out.set("body", body);
-  for (const f of input.files) out.append("files", f, f.name);
+  for (const f of attached.files) out.append("files", f, f.name);
   return relay(
     c,
     hubFetch(hub, `/tickets/${code}/replies`, { method: "POST", body: out }),

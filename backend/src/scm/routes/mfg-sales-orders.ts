@@ -291,6 +291,7 @@ import { registerPaymentsListRoutes } from './mfg-sales-orders/payments-list';
 import { registerDebtorSearchRoutes } from './mfg-sales-orders/debtor-search';
 import { linesUnreadableBody } from '../lib/failed-read-refusal'; import { readFailure } from '../lib/read-failure'; import { readOverrideLineCost } from '../lib/so-override-cost';
 import { stepClock } from '../../lib/step-timing';
+import { NOT_A_PICTURE, pictureTypeOf } from '../../lib/file-content';
 
 export const mfgSalesOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
 mfgSalesOrders.use('*', supabaseAuth);
@@ -7815,13 +7816,16 @@ mfgSalesOrders.post('/:docNo/items/:itemId/photos', async (c) => {
     return c.json({ error: 'file_too_large', maxBytes: MAX_PHOTO_BYTES, got: file.size }, 400);
   }
 
+  const pictureType = await pictureTypeOf(file);
+  if (!pictureType) return c.json({ error: 'invalid_mime', reason: NOT_A_PICTURE }, 400);
+
   const photoId = crypto.randomUUID();
-  const ext = extFromMime(file.type) || 'bin';
+  const ext = extFromMime(pictureType) || 'bin';
   const photoKey = `so-items/${docNo}/${itemId}/${photoId}.${ext}`;
 
   try {
     await c.env.SO_ITEM_PHOTOS.put(photoKey, file.stream(), {
-      httpMetadata: { contentType: file.type },
+      httpMetadata: { contentType: pictureType },
       customMetadata: {
         docNo,
         itemId,

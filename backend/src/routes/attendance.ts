@@ -51,6 +51,7 @@ import { tripCrewOnOpenDays, type OnTrip } from "./lib/hr-trip-crew-day";
 import { applyDayDock, syncDayFromPunch, syncForgottenPunches } from "./lib/hr-labor-store";
 import { computePeriod } from "./lib/hr-payroll-store";
 import { slipOut, type SlipRow } from "./hr-payroll";
+import { NOT_A_PICTURE, pictureTypeOf } from "../lib/file-content";
 
 type Ctx = Context<{ Bindings: Env }>;
 type Db = ReturnType<typeof getDb>;
@@ -236,6 +237,7 @@ attendance.post("/punch", async (c) => {
      REFUSED when HR has a gate on and it carries no selfie / is off site. */
   const refusal = punchGateRefusal(settings, action === "CLOCK_IN" ? "stamp-in" : "stamp-out", !!photo, loc);
   if (refusal) return c.json(refusal, 422);
+  if (photo && !(await pictureTypeOf(photo))) return c.json({ error: "bad_photo", message: NOT_A_PICTURE }, 400);
   let photoKey: string | null = null;
   if (photo) {
     photoKey = `hr-punch/${co.companyId}/${emp.id}/${today}-${action === "CLOCK_IN" ? "in" : "out"}-${crypto.randomUUID().slice(0, 8)}.${PHOTO_TYPES[photo.type]}`;

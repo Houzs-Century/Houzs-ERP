@@ -66,6 +66,7 @@ import type { Env, Variables } from '../env';
 import { skuCategoryResolver } from '../lib/sku-category';
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { cascadeCoHeaderDelivery } from '../lib/co-header-date-cascade';
+import { NOT_A_PICTURE, pictureTypeOf } from '../../lib/file-content';
 
 export const consignmentOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
 consignmentOrders.use('*', supabaseAuth);
@@ -1634,13 +1635,16 @@ consignmentOrders.post('/:docNo/items/:itemId/photos', async (c) => {
     return c.json({ error: 'file_too_large', maxBytes: MAX_PHOTO_BYTES, got: file.size }, 400);
   }
 
+  const pictureType = await pictureTypeOf(file);
+  if (!pictureType) return c.json({ error: 'invalid_mime', reason: NOT_A_PICTURE }, 400);
+
   const photoId = crypto.randomUUID();
-  const ext = extFromMime(file.type) || 'bin';
+  const ext = extFromMime(pictureType) || 'bin';
   const photoKey = `co-items/${docNo}/${itemId}/${photoId}.${ext}`;
 
   try {
     await c.env.SO_ITEM_PHOTOS.put(photoKey, file.stream(), {
-      httpMetadata: { contentType: file.type },
+      httpMetadata: { contentType: pictureType },
       customMetadata: {
         docNo,
         itemId,

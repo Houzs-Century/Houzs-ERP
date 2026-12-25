@@ -27,6 +27,7 @@
 import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
+import { auditExport } from '../lib/export-audit';
 import { prepareSoListRead, readSoListParams } from '../lib/so-list-read';
 import { buildSoExportRows } from '../lib/so-list-lines';
 import { readExportWindow } from '../lib/document-line-export';
@@ -50,6 +51,7 @@ export async function soExportRowsHandler(c: Ctx) {
 
 export const salesOrderExports = new Hono<{ Bindings: Env; Variables: Variables }>();
 salesOrderExports.use('*', supabaseAuth);
+salesOrderExports.use('/export/rows', auditExport('sales_order'));
 salesOrderExports.get('/export/rows', soExportRowsHandler);
 
 export async function soFunnelValuesHandler(c: Ctx) {

@@ -73,6 +73,7 @@ import { overviewFilter, withOverviewFilter } from "./lib/assr-overview-filter";
 import { todayMyt } from "../scm/lib/my-time";
 import { assrExportShowsCost, buildAssrCasesCsv } from "./lib/assr-export-csv";
 import { caseCompanySql, namedSupplierGroups, showErpSupplierNames, withErpSuppliers } from "../services/assrCreditorFill";
+import { NOT_A_PICTURE, pictureTypeOf } from "../lib/file-content";
 
 type HandlerCtx = Context<{ Bindings: Env }, "/:id/cost-suggestion">;
 const app = new Hono<{ Bindings: Env }>();
@@ -2673,7 +2674,9 @@ app.put("/:id/attachments/thumb", requireAnyPermission(["service_cases.write", "
     return c.json({ error: "Thumbnail too large (max 1MB)" }, 400);
   }
 
-  await c.env.POD_BUCKET.put(thumbKeyFor(key), body, { httpMetadata: { contentType } });
+  const pictureType = await pictureTypeOf(body);
+  if (!pictureType) return c.json({ error: NOT_A_PICTURE }, 400);
+  await c.env.POD_BUCKET.put(thumbKeyFor(key), body, { httpMetadata: { contentType: pictureType } });
   return c.json({ ok: true, key: thumbKeyFor(key) }, 201);
 });
 
