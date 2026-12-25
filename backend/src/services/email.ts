@@ -6,28 +6,29 @@ import {
 } from "./branding";
 
 
-export type EmailPurpose =
-  | "assr_survey"
-  | "assr_sla_escalation"
-  | "assr_alert_stage_entered"
-  | "assr_alert_half_time"
-  | "assr_alert_approaching_breach"
-  | "assr_alert_breach"
-  | "assr_daily_digest"
-  | "supplier_invite"
-  | "threepl_invite"
-  | "member_invite"
-  | "project_due_reminder"
-  | "password_reset"
-  | "delivery_order"
-  | "invoice"
-  | "document_report"
-  | "purchase_order"
-  | "client_error_digest"
-  | "meeting"
-  | "ai_brief"
-  | "ai_alert"
-  | "generic";
+/**
+ * Every kind of mail the ERP sends that has its own switch. The Settings, Email
+ * rows, the switches the server accepts and the switch each purpose reads all
+ * come from this list. `defaultOn: false` = sends only once somebody turns it on.
+ */
+export const EMAIL_CHANNELS = [
+  { purpose: "assr_survey", label: "Service case survey", description: "The survey link to the customer when a case closes (needs the customer's email).", defaultOn: true },
+  { purpose: "member_invite", label: "Team member invitations", description: "The invite link when you add a staff account in User Management.", defaultOn: true },
+  { purpose: "password_reset", label: "Password reset emails", description: "The reset link for a team member, and sign-in notices.", defaultOn: true },
+  { purpose: "supplier_invite", label: "Supplier portal invites", description: "The invite or password link to a supplier account.", defaultOn: true },
+  { purpose: "threepl_invite", label: "3PL company logins", description: "The invite or password link to a person of a 3PL company.", defaultOn: true },
+  { purpose: "meeting", label: "Meetings", description: "Meeting invitations and updates.", defaultOn: true },
+  { purpose: "delivery_order", label: "Delivery Order (to customer)", description: "Email the customer their D.O. when an order is dispatched. Keep off until customer emails are checked.", defaultOn: false },
+  { purpose: "purchase_order", label: "Purchase Order (to supplier)", description: "Email the purchase order to the supplier.", defaultOn: false },
+] as const;
+
+export const EMAIL_SETTING_ROWS: ReadonlyArray<{ key: string; label: string; description: string; defaultOn: boolean }> = [
+  { key: "email.enabled", label: "Master switch", description: "When off, no email is sent at all.", defaultOn: true },
+  ...EMAIL_CHANNELS.map((c) => ({ key: `email.${c.purpose}`, label: c.label, description: c.description, defaultOn: c.defaultOn })),
+];
+
+/** "generic" has no switch of its own: only the master switch holds it. */
+export type EmailPurpose = (typeof EMAIL_CHANNELS)[number]["purpose"] | "generic";
 
 export interface SendOptions {
   to: string | string[] | null | undefined;
@@ -55,45 +56,15 @@ export interface SendResult {
   retrying?: boolean;
 }
 
-const PURPOSE_TOGGLE_KEYS: Record<EmailPurpose, string> = {
-  assr_survey: "email.assr_survey",
-  assr_sla_escalation: "email.assr_sla_escalation",
-  assr_alert_stage_entered: "email.assr_alert_stage_entered",
-  assr_alert_half_time: "email.assr_alert_half_time",
-  assr_alert_approaching_breach: "email.assr_alert_approaching_breach",
-  assr_alert_breach: "email.assr_alert_breach",
-  assr_daily_digest: "email.assr_daily_digest",
-  supplier_invite: "email.supplier_invite",
-  threepl_invite: "email.threepl_invite",
-  member_invite: "email.member_invite",
-  project_due_reminder: "email.project_due_reminder",
-  password_reset: "email.password_reset",
-  delivery_order: "email.delivery_order",
-  invoice: "email.invoice",
-  document_report: "email.document_report",
-  purchase_order: "email.purchase_order",
-  client_error_digest: "email.client_error_digest",
-  meeting: "email.meeting",
-  ai_brief: "email.ai_brief",
-  ai_alert: "email.ai_alert",
-  generic: "email.enabled",
-};
-
-const FAIL_CLOSED_PURPOSES: ReadonlySet<EmailPurpose> = new Set([
-  "delivery_order",
-  "invoice",
-  "document_report",
-  "purchase_order",
-]);
-
 export async function isChannelEnabled(env: Env, purpose: EmailPurpose): Promise<boolean> {
   const master = await readSetting<{ value: boolean }>(env, "email.enabled");
   if (master && master.value === false) return false;
-  const k = PURPOSE_TOGGLE_KEYS[purpose];
-  if (k === "email.enabled") return true;
-  const s = await readSetting<{ value: boolean }>(env, k);
-  if (FAIL_CLOSED_PURPOSES.has(purpose)) return s?.value === true;
-  return s?.value !== false;
+  if (purpose === "generic") return true;
+  // A purpose that is no longer in the list (an old outbox row) is switched off.
+  const channel = EMAIL_CHANNELS.find((c) => c.purpose === purpose);
+  if (!channel) return false;
+  const s = await readSetting<{ value: boolean }>(env, `email.${channel.purpose}`);
+  return channel.defaultOn ? s?.value !== false : s?.value === true;
 }
 
 async function readSetting<T>(env: Env, key: string): Promise<T | null> {
