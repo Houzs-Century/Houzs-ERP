@@ -4,10 +4,11 @@ import type { Env, Variables } from '../env';
 import { canViewScmFinance } from './houzs-perms';
 import { resolveDoHeaderSources, resolveDoSourceSos } from './source-po-trace';
 import { resolveDoSourceChains, chainPos } from './do-line-source';
-import { sharedLiveMrp } from './live-mrp-memo';
+import { listMrpResult, resolveListMrp, type ListMrp, type ListMrpMeta } from './list-mrp-source';
 import { activeCompanyId } from './companyScope';
 import type { ChainDoLine, SourceChain } from './stock-source-chain';
 import { doLifecycleFrom, type DoLifecycle, type DoLifecycleDr, type DoLifecycleSi } from './do-lifecycle';
+import { toFollowInvoicesOf } from './gifts-to-follow';
 
 const PC_BATCH = /(?:^|-)PC[OR]-/i;
 
@@ -25,12 +26,15 @@ export async function buildDoListRows(
   c: Context<{ Bindings: Env; Variables: Variables }>,
   rows: Array<{ id: string } & Record<string, unknown>>,
   deps: DoListRowDeps,
-): Promise<Array<{ id: string } & Record<string, unknown>>> {
+  refreshMrp: boolean,
+): Promise<{ rows: Array<{ id: string } & Record<string, unknown>>; mrp: ListMrpMeta | null }> {
   const DO_FINANCE_KEYS = deps.financeKeys;
   const childIds = new Set<string>();
   const invoicedSiByDo = new Map<string, Set<string>>();
   const returnedDrByDo = new Map<string, Set<string>>();
   let lifecycleByDo = new Map<string, DoLifecycle>();
+  let lifecycleSis: DoLifecycleSi[] = [];
+  let lifecycleDrs: DoLifecycleDr[] = [];
   if (rows.length > 0) {
     const ids = rows.map((r) => r.id);
     const [drRes, siRes] = await Promise.all([
@@ -39,6 +43,8 @@ export async function buildDoListRows(
     ]);
     const drRows = (drRes.data ?? []) as Array<DoLifecycleDr & { return_number: string | null }>;
     const siRows = (siRes.data ?? []) as Array<DoLifecycleSi & { invoice_number: string | null }>;
+    lifecycleSis = siRows;
+    lifecycleDrs = drRows;
     lifecycleByDo = doLifecycleFrom([...new Set(ids.filter(Boolean))], siRows, drRows);
     for (const d of drRows) {
       if (!d.delivery_order_id) continue;
@@ -86,6 +92,8 @@ export async function buildDoListRows(
     ? await resolveDoHeaderSources(sb, rows.map((r) => r.id))
     : new Map<string, { pos: string[]; adjQty: number }>();
   const chainsByDo = new Map<string, SourceChain[]>();
+  const mrpRun: { p: Promise<ListMrp> | null } = { p: null };
+  const loadMrp = () => listMrpResult(mrpRun.p ??= resolveListMrp(sb, c, refreshMrp));
   if (rows.length > 0) {
     const { data: lineRows, error: lineErr } = await sb.from('delivery_order_items')
       .select('id, delivery_order_id, item_code, item_group, variants, so_item_id')
@@ -93,7 +101,21 @@ export async function buildDoListRows(
     if (lineErr) throw new Error(`delivery_order_items: ${lineErr.message}`);
     const lines = (lineRows ?? []) as unknown as ChainDoLine[];
     const companyId = activeCompanyId(c) ?? null;
-    const byLine = await resolveDoSourceChains(sb, companyId, lines, () => sharedLiveMrp(sb, c.env.DB, companyId).result);
+    const companyOf = new Map(rows.map((r) => [r.id, companyId ?? Number(r.company_id)]));
+    const followedSis: DoLifecycleSi[] = [];
+    for (const co of new Set([...companyOf.values()].filter((n) => Number.isFinite(n) && n > 0))) {
+      // eslint-disable-next-line no-await-in-loop -- one company at a time; a page is almost always one company's
+      const followed = await toFollowInvoicesOf(sb, co, lines.filter((l) => companyOf.get(l.delivery_order_id) === co));
+      if (!followed.ok) throw new Error(`gifts to follow: ${followed.reason}`);
+      for (const l of lines) {
+        for (const s of followed.byDoItem.get(l.id) ?? []) {
+          invoicedSiByDo.set(l.delivery_order_id, (invoicedSiByDo.get(l.delivery_order_id) ?? new Set<string>()).add(s.invoiceNumber));
+          followedSis.push({ delivery_order_id: l.delivery_order_id, invoice_date: s.invoiceDate, created_at: s.createdAt });
+        }
+      }
+    }
+    if (followedSis.length > 0) lifecycleByDo = doLifecycleFrom(rows.map((r) => r.id), [...lifecycleSis, ...followedSis], lifecycleDrs);
+    const byLine = await resolveDoSourceChains(sb, companyId, lines, loadMrp);
     for (const l of lines) {
       const list = byLine.get(l.id);
       if (list) chainsByDo.set(l.delivery_order_id, [...(chainsByDo.get(l.delivery_order_id) ?? []), ...list]);
@@ -119,5 +141,5 @@ export async function buildDoListRows(
     if (!showFinance) for (const k of DO_FINANCE_KEYS) delete row[k];
     return row;
   });
-  return deliveryOrders as Array<{ id: string } & Record<string, unknown>>;
+  return { rows: deliveryOrders as Array<{ id: string } & Record<string, unknown>>, mrp: mrpRun.p ? (await mrpRun.p).meta : null };
 }

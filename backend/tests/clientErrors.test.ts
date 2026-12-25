@@ -1,7 +1,6 @@
 import { SELF, env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { runClientErrorDigest } from "../src/services/clientErrors";
-import { createOutboundFetchMock } from "./outboundFetchMock";
 
 // Self-hosted client error reporting (mig 0151 / D1 126, routes/clientErrors.ts,
 // services/clientErrors.ts). Three trust properties under test:
@@ -10,7 +9,7 @@ import { createOutboundFetchMock } from "./outboundFetchMock";
 //      is ignored, so a client can never pin its noise on someone else;
 //   3. the (dedup_hash, day, user_id) upsert collapses an error storm to one
 //      row per user with a bumped count.
-// Plus the daily digest: rows in the last 24h -> ONE email; zero rows -> none.
+// Plus the daily notice: rows in the last 24h -> one notice to the IT desk; zero rows -> none.
 
 const ADMIN = { Authorization: "Bearer test-dashboard-key", "Content-Type": "application/json" };
 
@@ -160,9 +159,18 @@ describe("identity + privacy stamping", () => {
     );
     expect(res.status).toBe(200);
     const rows = await allRows();
-    expect(rows[0].route).toBe("/reset/tok-SECRET");
+    expect(rows[0].route).toBe("/reset/:token");
     expect(rows[0].route).not.toContain("?");
     expect(rows[0].route).not.toContain("token=");
+  });
+
+  test("a link key in the message or the stack is not stored either", async () => {
+    const { bearer } = await seedUser();
+    await post(bearer, eventBody({
+      message: "GET /api/auth/invite/zzSECRETzzSECRETzz failed",
+      stack: "Error\n    at https://erp.test/b/zzSECRETzzSECRETzz?token=zzSECRETzzSECRETzz:1:2",
+    }));
+    expect(JSON.stringify(await allRows())).not.toContain("zzSECRET");
   });
 
   test("stack is truncated to 4KB, not rejected", async () => {
@@ -282,25 +290,19 @@ describe("GET /summary — super-admin only", () => {
   });
 });
 
-// ── Daily digest ────────────────────────────────────────────────────────────
-// sendEmail's only network call is the Resend POST; mock it like
-// emailOutbox.test.ts does and hand the service an env with a key set (the real
-// test env leaves RESEND_API_KEY unset on purpose).
+// ── Daily notice ────────────────────────────────────────────────────────────
 
-const liveEnv = { ...env, RESEND_API_KEY: "re_test_key" } as typeof env;
-let outbound: ReturnType<typeof createOutboundFetchMock>;
+const IT_ROLE = 9300;
+const OTHER_ROLE = 9301;
+const IT_USER = 9302;
+const OTHER_USER = 9303;
 
-function mockResend(status: number, body: unknown) {
-  outbound.replyOnce("https://api.resend.com/emails", "POST", status, body);
+async function seedPeople() {
+  await env.DB.prepare(`INSERT OR REPLACE INTO roles (id, name, permissions) VALUES (?, 'crash-it-desk', '["it.view"]')`).bind(IT_ROLE).run();
+  await env.DB.prepare(`INSERT OR REPLACE INTO roles (id, name, permissions) VALUES (?, 'crash-other', '[]')`).bind(OTHER_ROLE).run();
+  await env.DB.prepare(`INSERT OR REPLACE INTO users (id, email, role_id, status) VALUES (?, 'crash-it@example.com', ?, 'active')`).bind(IT_USER, IT_ROLE).run();
+  await env.DB.prepare(`INSERT OR REPLACE INTO users (id, email, role_id, status) VALUES (?, 'crash-other@example.com', ?, 'active')`).bind(OTHER_USER, OTHER_ROLE).run();
 }
-
-afterEach(() => {
-  outbound.assertDone();
-});
-
-beforeEach(() => {
-  outbound = createOutboundFetchMock();
-});
 
 async function seedErrorRow(p: {
   message: string;
@@ -330,55 +332,55 @@ async function seedErrorRow(p: {
     .run();
 }
 
-describe("daily digest", () => {
-  test("zero errors in 24h -> no email at all", async () => {
-    // A stale row outside the window must not trigger a send either.
-    await seedErrorRow({ message: "old crash", agoMs: 48 * 3600 * 1000 });
-    const r = await runClientErrorDigest(liveEnv);
-    expect(r.sent).toBe(0);
-    expect(r.errors).toBe(0);
-    const log = await env.DB.prepare(`SELECT COUNT(*) AS n FROM email_log`).first<{ n: number }>();
-    expect(Number(log?.n)).toBe(0);
+async function notices() {
+  const r = await env.DB.prepare(`SELECT title, body, target_user_ids FROM announcements WHERE source = 'screen_crashes'`)
+    .all<{ title: string; body: string; target_user_ids: string }>();
+  return r.results ?? [];
+}
+
+/** sendEmail writes an email_log row on every call, so zero rows means it was never called. */
+async function mailsWritten() {
+  const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM email_log`).first<{ n: number }>();
+  return Number(r?.n);
+}
+
+describe("daily screen-crash notice", () => {
+  beforeEach(async () => {
+    await env.DB.exec(
+      `CREATE TABLE IF NOT EXISTS announcements (id TEXT PRIMARY KEY, title TEXT, body TEXT, is_active INTEGER, expires_at TEXT, created_by INTEGER, created_at TEXT, translations TEXT, attachments TEXT, target_type TEXT, target_dept_ids TEXT, target_position_ids TEXT, target_user_ids TEXT, category TEXT, source TEXT)`,
+    );
+    await env.DB.exec(`CREATE TABLE IF NOT EXISTS announcement_acks (announcement_id TEXT, user_id INTEGER)`);
+    await env.DB.exec(`DELETE FROM announcements WHERE source = 'screen_crashes'`);
+    await seedPeople();
   });
 
-  test("errors in 24h -> ONE email to IT with top-by-count first + affected users", async () => {
-    // "loud" outranks "quiet" by summed count; two users on "loud".
+  test("nothing in 24h tells nobody", async () => {
+    await seedErrorRow({ message: "old crash", agoMs: 48 * 3600 * 1000 });
+    expect((await runClientErrorDigest(env)).told).toBe(0);
+    expect(await notices()).toHaveLength(0);
+    expect(await mailsWritten()).toBe(0);
+  });
+
+  test("the IT desk gets one notice with the count and the worst screens, once a day, and no mail", async () => {
     await seedErrorRow({ message: "loud crash", userId: 1, count: 30 });
     await seedErrorRow({ message: "loud crash", userId: 2, count: 12 });
     await seedErrorRow({ message: "quiet crash", userId: 1, count: 3, route: "/projects" });
 
-    mockResend(200, { id: "prov-digest-1" });
-    const r = await runClientErrorDigest(liveEnv);
-    expect(r.sent).toBe(1);
-    expect(r.errors).toBe(2);
-    expect(r.occurrences).toBe(45);
+    await runClientErrorDigest(env);
+    await runClientErrorDigest(env);
 
-    // sendEmail enqueues durably before delivering — the outbox row IS the
-    // message, so assert content there (deterministic, no intercept plumbing).
-    const rows = await env.DB.prepare(
-      `SELECT to_address, subject, body_html, status FROM email_outbox`,
-    ).all<{ to_address: string; subject: string; body_html: string; status: string }>();
-    expect(rows.results?.length).toBe(1);
-    const mail = rows.results![0];
-    expect(mail.status).toBe("sent");
-    expect(mail.to_address).toBe("hello@houzscentury.com");
-    expect(mail.subject).toContain("2 distinct");
-    expect(mail.subject).toContain("45 occurrence");
-    const html = mail.body_html;
-    // Top-by-count ordering: loud before quiet.
-    expect(html.indexOf("loud crash")).toBeGreaterThan(-1);
-    expect(html.indexOf("loud crash")).toBeLessThan(html.indexOf("quiet crash"));
-    expect(html).toContain("/sales");
-    // Affected-users cell: 2 for loud (42 occurrences across 2 users).
-    expect(html).toContain(">42</td>");
-    expect(html).toContain(">2</td>");
+    const rows = await notices();
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0].target_user_ids)).toEqual([IT_USER]);
+    expect(rows[0].body).toContain("45 screen crash(es)");
+    expect(rows[0].body.indexOf("/sales")).toBeLessThan(rows[0].body.indexOf("/projects"));
+    expect(await mailsWritten()).toBe(0);
   });
 
   test("rows older than 90 days are purged by the same run", async () => {
     await seedErrorRow({ message: "ancient", agoMs: 91 * 24 * 3600 * 1000 });
     await seedErrorRow({ message: "fresh", agoMs: 1000 });
-    mockResend(200, { id: "prov-digest-2" });
-    const r = await runClientErrorDigest(liveEnv);
+    const r = await runClientErrorDigest(env);
     expect(r.purged).toBe(1);
     const rows = await allRows();
     expect(rows.length).toBe(1);

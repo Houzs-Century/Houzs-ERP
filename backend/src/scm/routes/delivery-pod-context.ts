@@ -4,7 +4,7 @@ import { scopeToAllowedCompanies } from '../lib/companyScope';
 import { resolveDeliveryScope, scopeMatchesAssignment, type CrewAssignment } from '../lib/deliveryScope';
 import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { ASSR_LEG_BY_STOP } from '../lib/assr-board-scope';
-import { getUserPhasesOnProject } from '../../services/projects';
+import { userPhasesOfProject, type ProjectCrewRow } from '../../services/projects';
 import { doProblemFlow } from '../lib/delivery-problems';
 import { todayMyt } from '../lib/my-time';
 
@@ -79,7 +79,7 @@ export { ASSR_LEG_BY_STOP };
 export async function ownServiceAndProjectRowKeys(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sb: any,
-  env: Env,
+  projectCrewById: ReadonlyMap<number, ProjectCrewRow>,
   scope: { driverIds: ReadonlySet<string>; helperIds: ReadonlySet<string>; lorryPlates?: ReadonlySet<string> },
   userId: number,
   userName: string | null,
@@ -122,7 +122,8 @@ export async function ownServiceAndProjectRowKeys(
        shared). */
     const phasesById = new Map<number, ReadonlyArray<'setup' | 'dismantle'>>();
     for (const id of ids) {
-      phasesById.set(id, await getUserPhasesOnProject(env, id, userId, userName));
+      const crew = projectCrewById.get(id);
+      phasesById.set(id, crew ? userPhasesOfProject(crew, userId, userName) : []);
     }
     for (const r of projectRows) {
       const [id, leg] = r.so_doc_no.slice(4).split('#');

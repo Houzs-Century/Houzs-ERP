@@ -81,6 +81,11 @@ describe('the switch', () => {
     expect(h.saveFlow).toHaveBeenCalledWith({ enabled: false, fromDate: null });
   });
 
+  it('says what happens to an invoice or a return credit note someone cancels', () => {
+    render(<DeliveryProblemSettings />);
+    expect(screen.getByText(/someone cancels is not raised again by itself: Finance raises it when it is due/)).toBeTruthy();
+  });
+
   it('only Finance sees the switch', () => {
     h.config = config({ canSwitch: false });
     render(<DeliveryProblemSettings />);

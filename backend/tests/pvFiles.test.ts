@@ -257,7 +257,7 @@ describe('PV attachments — the bill lives with its voucher', () => {
     expect((await missing.json() as { message: string }).message).toContain('nothing was printed');
   });
 
-  test('print-bundle loads in parallel but prints in the sequential order: voucher, its files, the files of the AP invoices it pays, next voucher; every file fetched once, in-flight capped', async () => {
+  test('print-bundle loads in parallel but prints in the sequential order: voucher, its files, the files of the AP and purchase invoices it pays, next voucher; every file fetched once, in-flight capped', async () => {
     /* Each stored file is a one-page PDF whose WIDTH names it, so the merged
        page widths spell the print order. The fake R2 answers out of order
        (later keys faster) to prove order does not come from completion. */
@@ -269,6 +269,7 @@ describe('PV attachments — the bill lives with its voucher', () => {
     const tables: Record<string, Row[]> = {
       payment_vouchers: [PV({ id: 'pv-a', pv_number: 'PV-A' }), PV({ id: 'pv-b', pv_number: 'PV-B' })],
       acc_pv_files: [], acc_ap_invoice_files: [], ap_invoices: [], pv_allocations: [],
+      purchase_invoices: [{ id: 'pi-1', company_id: CO, invoice_number: 'PI-1' }], purchase_invoice_files: [],
     };
     const r2 = fakeR2();
     const fetchedKeys: string[] = [];
@@ -294,6 +295,8 @@ describe('PV attachments — the bill lives with its voucher', () => {
       tables.acc_ap_invoice_files.push({ id: `${ap}-${n}`, company_id: CO, ap_invoice_id: ap, file_key: key, file_name: `${n}.pdf`, mime: 'application/pdf', sort_no: n });
       await put(key, w);
     };
+    tables.purchase_invoice_files.push({ id: 'pif-1', company_id: CO, purchase_invoice_id: 'pi-1', file_key: 'purchase-invoice-files/1/pi-1/1.pdf', file_name: '1.pdf', mime: 'application/pdf', sort_no: 1 });
+    await put('purchase-invoice-files/1/pi-1/1.pdf', 501);
     /* The fake's order() is a no-op: rows go in sort order. */
     await pvFile('pv-a', 1, 301); await pvFile('pv-a', 2, 302);
     await apFile('ap-1', 1, 311); await apFile('ap-1', 2, 312);
@@ -306,7 +309,8 @@ describe('PV attachments — the bill lives with its voucher', () => {
     );
     tables.pv_allocations.push(
       { company_id: CO, pv_id: 'pv-a', ap_invoice_id: 'ap-1', created_at: '1' },
-      { company_id: CO, pv_id: 'pv-a', ap_invoice_id: 'ap-2', created_at: '2' },
+      { company_id: CO, pv_id: 'pv-a', pi_id: 'pi-1', created_at: '2' },
+      { company_id: CO, pv_id: 'pv-a', ap_invoice_id: 'ap-2', created_at: '3' },
       { company_id: CO, pv_id: 'pv-b', ap_invoice_id: 'ap-3', created_at: '1' },
     );
     const { app } = harness(tables, r2);
@@ -323,10 +327,10 @@ describe('PV attachments — the bill lives with its voucher', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-disposition')).toContain('payment-vouchers.pdf');
     const merged = await PDFDocument.load(await res.arrayBuffer());
-    expect(merged.getPages().map((p) => Math.round(p.getWidth()))).toEqual([100, 301, 302, 311, 312, 321, 200, 401, 411]);
+    expect(merged.getPages().map((p) => Math.round(p.getWidth()))).toEqual([100, 301, 302, 311, 312, 501, 321, 200, 401, 411]);
 
     expect([...fetchedKeys].sort()).toEqual([...r2.store.keys()].sort());
-    expect(fetchedKeys).toHaveLength(7);
+    expect(fetchedKeys).toHaveLength(8);
     expect(maxInFlight).toBeGreaterThan(1);
     expect(maxInFlight).toBeLessThanOrEqual(BUNDLE_FILE_CONCURRENCY);
   });

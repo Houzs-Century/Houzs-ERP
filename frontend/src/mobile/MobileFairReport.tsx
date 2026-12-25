@@ -597,6 +597,7 @@ function FairDetail({ docNo, onBack }: { docNo: string; onBack: () => void }) {
               <div key={i} className="card" style={{ padding: "11px 12px", marginBottom: 9, ...(l.cancelled ? { opacity: 0.55, textDecoration: "line-through" } : null) }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>{primary || "—"}</div>
                 {secondary && <div style={{ fontSize: 11, color: "var(--mut)", marginTop: 2 }}>{secondary}</div>}
+                {l.remark?.trim() && <div style={{ fontSize: 11, color: "var(--mut)", marginTop: 2, fontStyle: "italic" }}>{l.remark.trim()}</div>}
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 5, marginTop: 10 }}>
                   <LineCell k="Qty" v={l.qty == null ? "—" : String(l.qty)} />
                   <LineCell k="Unit sell" v={cell(l.unit_price_sen)} />

@@ -1,0 +1,137 @@
+// ----------------------------------------------------------------------------
+// ForecastSheet — how either view of the Forecast P&L stands on the page, the
+// Department P&L › Actual's way (owner 2026-12-21: 「总之就是actual PNL 有的function
+// forecast actual ， forecast performance 都要有」): the tools; the view's own bar; a
+// department's totals and the rates it is charged at, or All departments' chart by
+// month; the table; Layout, Excel, PDF and Print of it as it stands on the screen.
+// ----------------------------------------------------------------------------
+
+import { useState, type ReactNode } from 'react';
+import { useAuth } from '../../auth/AuthContext';
+import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
+import type { ForecastDepartments } from '../../vendor/shared/forecast-pnl';
+import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
+import { ReportLayoutEditor } from './ReportLayoutEditor';
+import { FinanceGrid, type GridColumn, type GridRow } from './reports/FinanceGrid';
+import { MonthBars, PNL_SERIES, pnlBars } from './reports/ReportBarChart';
+import { ReportExports, ReportHeaderActions, ReportMessage, ReportTiles, useReportSubtitle } from './reports/reportParts';
+import { levelWord } from './reports/statementTools';
+import { ForecastToolbar, type ForecastTools } from './ForecastTools';
+import { datesOf, departmentTiles, rateText, spanText } from './departmentPnlParts';
+import { ALL_DEPARTMENTS, type MonthView } from './forecastPerformanceView';
+import { levelsOf, sellsIn, type MonthViews } from './forecastTable';
+import { gridSheet } from './logisticsColumns';
+import s from './Logistics.module.css';
+
+const NAME_WIDTH = 380;
+
+function Rates({ dept, split }: { dept: string; split: Pick<ForecastDepartments, 'columns' | 'between'> }) {
+  const nameOf = (key: string): string => split.columns.find((c) => c.key === key)?.label ?? key;
+  const rates = split.between.filter((b) => b.bp !== null && b.bp !== 0 && (b.payee === dept || b.payer === dept));
+  if (rates.length === 0) return null;
+  return (
+    <div className={s.rates}>
+      {rates.map((b) => (
+        <span key={b.id} className={s.rate}>
+          {b.payee === dept ? `Paid ${rateText(b.bp ?? 0)}% of the sales excluding service by ${nameOf(b.payer)}` : `Pays ${nameOf(b.payee)} ${rateText(b.bp ?? 0)}% of the sales excluding service`}
+        </span>
+      ))}
+      <span className={s.rate}>The rates are Actual&rsquo;s too: change them on the Department P&amp;L, under G&amp;A or Operation, or in the Logistics cost report.</span>
+    </div>
+  );
+}
+
+function Chart({ months, views, tools }: { months: readonly string[]; views: MonthViews; tools: ForecastTools }) {
+  const picked = tools.from !== '' || tools.to !== '';
+  const inRange = (m: string): boolean => picked && (tools.from === '' || m >= tools.from.slice(0, 7)) && (tools.to === '' || m <= tools.to.slice(0, 7));
+  return (
+    <MonthBars
+      title="Revenue, cost and expenses"
+      span={spanText(months)}
+      series={PNL_SERIES}
+      months={months.map((m) => {
+        const t = views[m]?.totals;
+        return {
+          month: `${m}-01`,
+          ...(t ? pnlBars({ salesSen: t.tradingIncomeSen, costOfSalesSen: t.costOfSalesSen, expensesSen: t.expensesSen, netProfitSen: t.netProfitSen }) : { values: {}, bottom: [], under: null }),
+        };
+      })}
+      loading={false}
+      failed={false}
+      shaded={(day) => inRange(day.slice(0, 7))}
+      tagOf={(day) => (inRange(day.slice(0, 7)) ? 'In the months shown' : null)}
+      onPick={(day) => { const { from, to } = datesOf([day.slice(0, 7)]); tools.setRange(from, to); }}
+      note="Forecast. Under each month: net profit, RM thousand — red is a loss. Click a month to show it alone; All dates brings every month back."
+    />
+  );
+}
+
+type SheetProps = {
+  title: string;
+  view: string | null;
+  words: string;
+  fileBase: string;
+  salesSub: string;
+  tools: ForecastTools;
+  department: { dept: string; label: string | null; choices: ReadonlyArray<{ value: string; label: string }>; choose: (dept: string) => void; hint: string };
+  every: readonly string[];
+  months: readonly string[];
+  views: MonthViews;
+  columns: GridColumn[];
+  rows: GridRow[];
+  split: Pick<ForecastDepartments, 'columns' | 'between' | 'selling'> | null;
+  note: string;
+  extra: ReactNode;
+  bar: ReactNode;
+  instead: ReactNode;
+};
+
+/** The sheet: `every` month of the forecast is what the chart draws, `months` the ones in the dates picked; `words` say what
+ *  the figures are, `instead` stands in place of the table while there is none, `extra` in the tools, `bar` under them. */
+export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, department, every, months, views, columns, rows, split, note, extra, bar, instead }: SheetProps) {
+  const { dept, label } = department;
+  const [arranging, setArranging] = useState(false);
+  const canArrange = useAuth().can('scm.payment_voucher.post');
+  const all = dept === ALL_DEPARTMENTS;
+  const ready = !instead && months.length > 0;
+  const named = label ? `${title} · ${label}` : title;
+  const span = months.length > 0 ? spanText(months) : null;
+  const depth = ready ? levelsOf(rows) : 0;
+  const level = depth > 1 ? levelWord(tools.level) : '';
+  useReportSubtitle(span ? `${span} · ${months.length} ${months.length === 1 ? 'month' : 'months'} · ${words}${label ? ` · ${label}` : ''}${level}` : 'No month yet');
+
+  const sheet = (): ReportSheet | null => {
+    if (!ready || !span) return null;
+    const made = gridSheet({ title: named, subtitle: `${span} · ${words}${level}`, period: span, nameLabel: 'Account', columns, rows, showPct: tools.showPct, fold: tools.fold });
+    return { ...made, meta: [...made.meta, ...(view ? [{ label: 'View', value: view }] : []), { label: 'Department', value: label ?? 'All departments' }], notes: [note] };
+  };
+  const sum = (sen: (v: MonthView) => number): number => months.reduce((x, m) => { const v = views[m]; return v ? x + sen(v) : x; }, 0);
+  const tiles = !all && split && label ? departmentTiles({
+    name: label, hasSales: sellsIn(months.map((m) => views[m])), paidByOthers: dept !== split.selling, salesSub, baseSub: "forecast, the charges' base",
+    salesSen: sum((v) => v.totals.tradingIncomeSen), grossSen: sum((v) => v.totals.grossProfitSen), baseSen: sum((v) => v.baseSen),
+    expensesSen: sum((v) => v.totals.expensesSen), betweenSen: sum((v) => v.totals.betweenSen), netSen: sum((v) => v.totals.netProfitSen),
+  }) : null;
+
+  return (
+    <>
+      <ReportHeaderActions>
+        <ReportExports sheet={sheet} fileBase={`${fileBase}${span ? `-${months[0]}-to-${months.at(-1)}` : ''}${all ? '' : `-${dept}`}`} onLayout={canArrange && all ? () => setArranging((on) => !on) : undefined} layoutOn={arranging} />
+      </ReportHeaderActions>
+      {every.length > 0 && (
+        <ForecastToolbar tools={tools} depth={depth} dept={dept} choices={department.choices} onDept={department.choose} hint={department.hint}>{extra}</ForecastToolbar>
+      )}
+      {arranging && <ReportLayoutEditor report="pnl" onClose={() => setArranging(false)} />}
+      {bar}
+      {instead}
+      {!instead && every.length > 0 && months.length === 0 && <ReportMessage>The forecast has no month in these dates: pick others, or All dates.</ReportMessage>}
+      {ready && all && every.length > 1 && <Chart months={every} views={views} tools={tools} />}
+      {ready && tiles && <ReportTiles tiles={tiles} label={`${label} totals`} />}
+      {ready && !all && split && <Rates dept={dept} split={split} />}
+      {ready && (
+        <FinanceGrid layoutKey={`${fileBase}|${tools.mode}|${tools.showPct ? 1 : 0}`} nameColumn={{ label: 'Account', width: Math.min(NAME_WIDTH, Math.round(window.innerWidth * 0.45)) }}
+          columns={columns} rows={rows} fold={tools.fold} showPct={tools.showPct} title={named} subtitle={`${span} · ${words}${level}`}
+          ariaLabel={`Forecast P&L, ${view ?? 'Actual'}${label ? `, ${label}` : ''}`} drillKey={`${dept}|${months.join()}|${tools.mode}`} foot={<span>{note}</span>} />
+      )}
+    </>
+  );
+}

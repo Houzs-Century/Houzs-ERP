@@ -1,0 +1,103 @@
+name: MCP self-improvement (weekly, opens a draft PR for human review)
+
+# The AI connector's self-improvement loop (backend/scripts/mcp-self-improve.mjs,
+# ported from Hookka): reads last week's wrong-answer tickets (and, once IT
+# issues its dedicated read-only token, the question log's unanswered
+# questions), asks Claude to draft metric aliases, golden-exam questions and
+# glossary suggestions, runs the exam, tsc and the light tests, and opens a
+# DRAFT PR only when the exam score does not drop. PR only: it never merges,
+# never deploys, never touches a database. The repository is public: nothing
+# copied from a ticket is committed, logged or put in the PR body.
+#
+# Child processes (exam, tsc, tests, git) run with a minimal environment and no
+# secrets; only the push and gh get the PR token.
+#
+# Secrets (Settings > Secrets and variables > Actions; an IT item). Until the
+# required ones are set the run prints "not available yet" and succeeds:
+#   ANTHROPIC_API_KEY          required  drafts the changes
+#   IT_HUB_URL                 required  IT Support hub base URL
+#   IT_HUB_API_KEY             required  Houzs's hub key (reads source_kind=mcp_error tickets)
+#   HOUZS_API_URL              optional  ERP base URL, for the question log
+#   HOUZS_QUESTION_LOG_TOKEN   optional  a DEDICATED, read-only, revocable token used only for
+#                                        GET /api/mcp-admin/admin/overview; never a person's
+#                                        own session. Leave unset until IT issues one.
+#   MCP_SELF_IMPROVE_PR_TOKEN  optional  opens the PR so CI runs on it (with the default
+#                                        GITHUB_TOKEN the PR opens but CI waits for a push)
+#   MCP_SELF_IMPROVE_MODEL     optional  repository variable; default claude-sonnet-5-5
+on:
+  schedule:
+    - cron: "30 1 * * 1" # Monday 01:30 UTC = 09:30 Malaysia time
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Look back this many days (1-90)"
+        required: false
+        default: "7"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: mcp-self-improve
+  cancel-in-progress: false
+
+jobs:
+  improve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Check the secrets are set
+        id: secrets
+        working-directory: .
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          IT_HUB_URL: ${{ secrets.IT_HUB_URL }}
+          IT_HUB_API_KEY: ${{ secrets.IT_HUB_API_KEY }}
+        run: |
+          missing=""
+          for k in ANTHROPIC_API_KEY IT_HUB_URL IT_HUB_API_KEY; do
+            [ -z "${!k}" ] && missing="$missing $k"
+          done
+          if [ -n "$missing" ]; then
+            echo "Not available yet: secret(s) not set:$missing. Nothing changed. See the workflow header." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          HUSKY: "0"
+        run: npm ci --ignore-scripts
+
+      - name: Draft, check and open the PR
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          IT_HUB_URL: ${{ secrets.IT_HUB_URL }}
+          IT_HUB_API_KEY: ${{ secrets.IT_HUB_API_KEY }}
+          HOUZS_API_URL: ${{ secrets.HOUZS_API_URL }}
+          HOUZS_QUESTION_LOG_TOKEN: ${{ secrets.HOUZS_QUESTION_LOG_TOKEN }}
+          MCP_SELF_IMPROVE_PR_TOKEN: ${{ secrets.MCP_SELF_IMPROVE_PR_TOKEN }}
+          MCP_SELF_IMPROVE_MODEL: ${{ vars.MCP_SELF_IMPROVE_MODEL }}
+          GH_TOKEN: ${{ github.token }}
+          MCP_SELF_IMPROVE_DAYS: ${{ inputs.days || '7' }}
+        run: node scripts/mcp-self-improve.mjs

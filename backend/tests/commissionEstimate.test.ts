@@ -85,7 +85,7 @@ describe('the P&L\'s estimates: the commission account by the release, the rest 
   const unused = (): never => { throw new Error('not read by the estimates'); };
   const sources = (release: ReleaseSource): ReportSources => ({
     sums: unused, accounts: unused, roles: unused, stockByBucket: unused, closingBooked: unused, layout: unused,
-    monthSums: async () => ({ ok: true, sums: SUMS, teams: new Map() }),
+    monthSums: async () => ({ ok: true, sums: SUMS, teams: new Map(), bills: new Map() }),
     booksOpening: async () => ({ ok: true, opening: null }),
     release,
   });

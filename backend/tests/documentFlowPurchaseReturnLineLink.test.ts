@@ -13,7 +13,7 @@ function harness(tables: Record<string, Row[]>) {
     c.set('supabase' as never, db as never);
     c.set('companyId' as never, CO as never);
     c.set('user' as never, { id: SCM_SYSTEM_STAFF_ID } as never);
-    c.set('houzsUser' as never, { name: 'T', permissions_set: [] } as never);
+    c.set('houzsUser' as never, { name: 'T', permissions_set: new Set<string>() } as never);
     c.set('allowedCompanyIds' as never, [CO] as never);
     await next();
   });

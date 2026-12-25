@@ -156,10 +156,10 @@ describe('the four downstream document types queue an edit on every line and hea
   });
 
   test('Purchase Invoice — header PATCH and line add / edit / delete', () => {
-    expect(between(PI, "purchaseInvoices.patch('/:id',", 'return c.json({ purchaseInvoice: data });')).toContain('queueAcPiEdit(c, id)');
-    expect(between(PI, "purchaseInvoices.post('/:id/items',", 'return c.json({ item: data }, 201);')).toContain('queueAcPiEdit(c, piId, [],');
-    expect(between(PI, "purchaseInvoices.patch('/:id/items/:itemId',", 'return c.json({ ok: true });')).toContain('queueAcPiEdit(c, piId)');
-    expect(between(PI, "purchaseInvoices.delete('/:id/items/:itemId',", 'return c.body(null, 204);')).toContain('queueAcPiEdit(c, piId, retire)');
+    expect(between(PI, "purchaseInvoices.patch('/:id',", 'return c.json({ purchaseInvoice: data, ledger });')).toContain('queueAcPiEdit(c, id)');
+    expect(between(PI, "purchaseInvoices.post('/:id/items',", 'return c.json({ item: data, ledger }, 201);')).toContain('queueAcPiEdit(c, piId, [],');
+    expect(between(PI, "purchaseInvoices.patch('/:id/items/:itemId',", 'return c.json({ ok: true, ledger });')).toContain('queueAcPiEdit(c, piId)');
+    expect(between(PI, "purchaseInvoices.delete('/:id/items/:itemId',", 'return c.json({ ok: true, ledger });')).toContain('queueAcPiEdit(c, piId, retire)');
   });
 });
 
@@ -348,7 +348,7 @@ describe('every line-DELETE route retires the line in AutoCount', () => {
     ['DO',  DO,  "deliveryOrdersMfg.delete('/:id/items/:itemId',",      'return c.json({ ok: true });', 'delivery_order_items'],
     ['GR',  GRN, "grns.delete('/:id/items/:itemId',",                   'return c.body(null, 204);', 'grn_items'],
     ['IV',  SI,  "salesInvoices.delete('/:id/items/:itemId',",          'return c.json({ ok: true });', 'sales_invoice_items'],
-    ['PI',  PI,  "purchaseInvoices.delete('/:id/items/:itemId',",       'return c.body(null, 204);', 'purchase_invoice_items'],
+    ['PI',  PI,  "purchaseInvoices.delete('/:id/items/:itemId',",       'return c.json({ ok: true, ledger });', 'purchase_invoice_items'],
   ];
 
   test.each(DELETES)('%s — the key is read BEFORE the row is destroyed', (_t, src, start, end, table) => {

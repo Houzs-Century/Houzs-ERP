@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { authedFetch } from "./authed-fetch";
-import type { JobProgress } from "./delivery-job";
+import { progressMapOf, type JobProgress } from "./delivery-job";
 import { todayMyt } from "./dates";
 
 export const JOB_PROGRESS_KEY = ["delivery-job-progress"];
@@ -16,9 +16,5 @@ export function useJobProgressMap(enabled = true): Map<string, JobProgress> {
     staleTime: 30_000,
     refetchInterval: enabled ? 30_000 : false,
   });
-  return useMemo(() => {
-    const m = new Map<string, JobProgress>();
-    for (const p of q.data?.progress ?? []) m.set(`${p.source_type}:${p.source_id}:${p.leg}`, p);
-    return m;
-  }, [q.data]);
+  return useMemo(() => progressMapOf(q.data?.progress ?? []), [q.data]);
 }

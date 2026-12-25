@@ -7,7 +7,7 @@
    The server-side halves (money-account refusal, the roles window) are
    backend/src/scm/routes/accountRoles.test.ts. */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -736,6 +736,33 @@ describe('answering several payment requests with ONE voucher (?fromRequests=)',
     ]);
     manyRequests = {};
   });
+
+  /* Owner 2026-12-18 (merge 两张 request 去一张 PV 时，它的 account 不会带过去). */
+  test("each line's account follows the payee's past bills; one account typed two ways still fills the bank", async () => {
+    mutateAsync.mockClear();
+    lineAccountAsks.length = 0;
+    lineAccountAnswer = ['900-A002', '900-A002'];
+    manyRequests = {
+      a: { ...req('a', 'PRQ-A', 'TEST PAYEE', 'Paper cups', 2700), bank_name: 'EXAMPLE BANK', bank_account_no: '1234567890', bank_account_name: 'EXAMPLE BANK' },
+      b: { ...req('b', 'PRQ-B', 'TEST PAYEE', 'Hex key set', 790), bank_name: 'EXAMPLE BANK', bank_account_no: '1234567890', bank_account_name: 'TEST PAYEE' },
+    };
+    try {
+      draw('/scm/payment-vouchers/new?fromRequests=a,b');
+      await waitFor(() => expect(lineAccountAsks).toHaveLength(1));
+      expect(lineAccountAsks[0]).toEqual({ supplierId: null, payeeName: 'TEST PAYEE', descriptions: ['PRQ-A Paper cups', 'PRQ-B Hex key set'] });
+      await waitFor(() => expect(screen.getAllByLabelText('Account (debit) *').map((el) => (el as HTMLInputElement).value))
+        .toEqual(['900-A002 · Advertisement', '900-A002 · Advertisement']));
+      expect(screen.queryByText(/They name different banks/)).toBeNull();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F3', cancelable: true, bubbles: true }));
+      await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+      const payload = mutateAsync.mock.calls[0]![0];
+      expect(payload).toMatchObject({ payToBankName: 'EXAMPLE BANK', payToAccountNo: '1234567890', payToAccountName: 'TEST PAYEE' });
+      expect((payload.lines as Array<{ debitAccountCode: string }>).map((l) => l.debitAccountCode)).toEqual(['900-A002', '900-A002']);
+    } finally {
+      lineAccountAnswer = null;
+      manyRequests = {};
+    }
+  });
 });
 
 describe('answering a payment request (?fromRequest=, 申请付款)', () => {
@@ -963,5 +990,46 @@ describe('the Customer Refund (?type=refund, §14)', () => {
     expect(payload.notes).toBe('Customer want cancel this bill');
     expect(payload).toMatchObject({ payToBankName: 'Maybank', payToAccountNo: '5123 4567 8901', payToAccountName: 'NG WAN JUN' });
     requestDetail = undefined; refundSource = undefined;
+  });
+});
+
+/* Owner 2026-12-17 (我需要做 Payment 的时候可以放 Due Date): the day the bank is repaid
+   when the payment was made with trade finance, and beside it once a day is typed
+   the interest repaid with it (owner 2026-12-18: 照银行单打; 重要的是利息罢了, no fee box);
+   the server's rules are backend/tests/pvTfDueDate.test.ts. */
+describe('the trade finance due date', () => {
+  test('a typed day goes with the save; none typed, none sent; a refund has no such field', async () => {
+    mutateAsync.mockClear();
+    draw('/scm/payment-vouchers/new?type=ap');
+    fireEvent.focus(screen.getByLabelText(/Supplier \*/));
+    fireEvent.mouseDown(screen.getByText('S001 · Foshan Chairs'));
+    fireEvent.click(screen.getByLabelText('Pay 2990-PI-2609-001 in full'));
+    expect(screen.queryByLabelText('Trade finance interest')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Trade finance due date'), { target: { value: '2027/01/13' } });
+    expect(screen.queryByLabelText('Trade finance fee')).toBeNull();
+    const interest = screen.getByLabelText('Trade finance interest');
+    fireEvent.focus(interest);
+    fireEvent.change(interest, { target: { value: '382.50' } });
+    fireEvent.blur(interest);
+    fireEvent.click(screen.getByText('Save draft'));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0]![0]).toMatchObject({ tfDueDate: '2027-01-13', tfInterestSen: 38_250 });
+    expect(mutateAsync.mock.calls[0]![0]).not.toHaveProperty('tfFeeSen');
+
+    cleanup();
+    mutateAsync.mockClear();
+    draw('/scm/payment-vouchers/new?type=ap');
+    fireEvent.focus(screen.getByLabelText(/Supplier \*/));
+    fireEvent.mouseDown(screen.getByText('S001 · Foshan Chairs'));
+    fireEvent.click(screen.getByLabelText('Pay 2990-PI-2609-001 in full'));
+    fireEvent.click(screen.getByText('Save draft'));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect('tfDueDate' in mutateAsync.mock.calls[0]![0]).toBe(false);
+    expect('tfInterestSen' in mutateAsync.mock.calls[0]![0]).toBe(false);
+
+    cleanup();
+    draw('/scm/payment-vouchers/new?type=refund');
+    expect(screen.getByText('New customer refund')).toBeTruthy();
+    expect(screen.queryByLabelText('Trade finance due date')).toBeNull();
   });
 });

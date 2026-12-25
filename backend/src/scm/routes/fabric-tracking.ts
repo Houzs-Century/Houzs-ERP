@@ -5,6 +5,10 @@ import { escapeForOr } from '../lib/postgrest-search';
 import { activeCompanyId, scopeToCompany,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { readStatusCounts } from '../lib/status-counts';
+import { canWriteScmConfig } from '../lib/houzs-perms';
+import { pgrestIn } from '../lib/pgrest-in-list';
+import { posOwnsSellingCombos } from '../lib/pos-sofa-combos';
+import { SOFA_PRICE_TIERS, type SofaPriceTier } from '../shared';
 import type { Env, Variables } from '../env';
 import { seriesOf } from '../lib/fabric-series';
 
@@ -74,40 +78,21 @@ async function syncFabricToSellingLibrary(
   sb: any,
   fabricCode: string,
   description: string | null,
-  companyId: number | null,
+  companyId: number,
 ): Promise<string | null> {
   const code = fabricCode.trim();
   if (!code) return null;
   const series = seriesOf(code);
-  const companyCol = companyId != null ? { company_id: companyId } : {};
   const { error: serErr } = await sb.from('fabric_library').upsert(
-    { ...companyCol, id: series, label: series, tier: 'standard', default_surcharge: 0, active: true, sort_order: 0 },
-    { onConflict: 'id', ignoreDuplicates: true },
+    { company_id: companyId, id: series, label: series, tier: 'standard', default_surcharge: 0, active: true, sort_order: 0 },
+    { onConflict: 'company_id,id', ignoreDuplicates: true },
   );
   if (serErr) return `fabric_library: ${serErr.message}`;
-  if (companyId != null) {
-    const { data: owner, error: ownerErr } = await sb.from('fabric_library')
-      .select('company_id').eq('id', series).maybeSingle();
-    if (ownerErr) return `fabric_library: ${ownerErr.message}`;
-    const ownerCo = (owner as { company_id?: number | null } | null)?.company_id;
-    if (ownerCo != null && ownerCo !== companyId) {
-      return `fabric_library: series "${series}" already belongs to another organisation. Fabric series ids are global (the id IS the series), so this import needs a distinct series code.`;
-    }
-  }
   const { error: colErr } = await sb.from('fabric_colours').upsert(
-    { ...companyCol, fabric_id: series, colour_id: code, label: colourLabelOf(code, description), swatch_hex: null, active: true, sort_order: 0 },
-    { onConflict: 'fabric_id,colour_id', ignoreDuplicates: true },
+    { company_id: companyId, fabric_id: series, colour_id: code, label: colourLabelOf(code, description), swatch_hex: null, active: true, sort_order: 0 },
+    { onConflict: 'company_id,fabric_id,colour_id', ignoreDuplicates: true },
   );
   if (colErr) return `fabric_colours: ${colErr.message}`;
-  if (companyId != null) {
-    const { data: cOwner, error: cOwnerErr } = await sb.from('fabric_colours')
-      .select('company_id').eq('fabric_id', series).eq('colour_id', code).maybeSingle();
-    if (cOwnerErr) return `fabric_colours: ${cOwnerErr.message}`;
-    const cCo = (cOwner as { company_id?: number | null } | null)?.company_id;
-    if (cCo != null && cCo !== companyId) {
-      return `fabric_colours: colour "${code}" under series "${series}" already belongs to another organisation. This pair is a global key, so the import needs a distinct code.`;
-    }
-  }
   return null;
 }
 
@@ -158,7 +143,10 @@ fabricTracking.post('/', async (c) => {
     if (error.code === '42501') return c.json({ error: 'forbidden', reason: error.message }, 403);
     return c.json({ error: 'insert_failed', reason: error.message }, 500);
   }
-  const libraryWarning = await syncFabricToSellingLibrary(sb, fabricCode, (body.fabricDescription as string) ?? null, activeCompanyId(c) ?? null);
+  const syncCo = activeCompanyId(c);
+  const libraryWarning = syncCo == null
+    ? 'fabric_library: company not resolved, the picker was not updated'
+    : await syncFabricToSellingLibrary(sb, fabricCode, typeof body.fabricDescription === 'string' ? body.fabricDescription : null, syncCo);
 
   return c.json({ fabric: data, fabricSeries: seriesOf(fabricCode), libraryWarning }, 201);
 });
@@ -265,8 +253,8 @@ fabricTracking.post('/bulk-upsert', async (c) => {
       swatch_hex: null, active: true, sort_order: 0,
     };
   });
-  await sb.from('fabric_library').upsert(seriesRows, { onConflict: 'id', ignoreDuplicates: true });
-  await sb.from('fabric_colours').upsert(colourRows, { onConflict: 'fabric_id,colour_id', ignoreDuplicates: true });
+  await sb.from('fabric_library').upsert(seriesRows, { onConflict: 'company_id,id', ignoreDuplicates: true });
+  await sb.from('fabric_colours').upsert(colourRows, { onConflict: 'company_id,fabric_id,colour_id', ignoreDuplicates: true });
 
   return c.json({ upserted: dbRows.length, errors });
 });
@@ -296,7 +284,7 @@ fabricTracking.get('/', async (c) => {
       .from('fabric_trackings')
       .select(
         'id, fabric_code, fabric_description, fabric_category, price_tier, ' +
-          'sofa_price_tier, bedframe_price_tier, price_sen, soh_sen, ' +
+          'sofa_price_tier, pos_sofa_price_tier, bedframe_price_tier, price_sen, soh_sen, ' +
           'po_outstanding_sen, last_month_usage_sen, one_week_usage_sen, ' +
           'two_weeks_usage_sen, one_month_usage_sen, shortage_sen, ' +
           'reorder_point_sen, supplier, supplier_code, lead_time_days, series, is_active',
@@ -328,7 +316,7 @@ fabricTracking.get('/lite', async (c) => {
       .from('fabric_trackings')
       .select(
         'id, fabric_code, fabric_description, supplier_code, fabric_category, ' +
-          'price_tier, sofa_price_tier, bedframe_price_tier, series, is_active',
+          'price_tier, sofa_price_tier, pos_sofa_price_tier, bedframe_price_tier, series, is_active',
       ),
     c,
   )
@@ -572,3 +560,34 @@ export const patchFabricTierHandler = async (c: Context<{ Bindings: Env; Variabl
 };
 
 fabricTracking.patch('/:id/tier', patchFabricTierHandler);
+
+/** The Price 1-4 the 2990 POS sells sofas in these fabrics at (2990 owner
+ *  2026-12-25). Its own column: sofaPriceTier above is the cost tier supplier
+ *  prices read, and neither side may move the other's price (owner ruling
+ *  2026-09-26). A list, so one colour and a whole series save the same way.
+ *  EXTERNAL CLIENT: 2990s apps/pos useSetFabricSofaTier. */
+export const patchPosSofaTierHandler = async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
+  if (!canWriteScmConfig(c)) return c.json({ error: 'forbidden', reason: 'missing_scm_config_write' }, 403);
+  let body: { ids?: unknown; tier?: unknown };
+  try { body = (await c.req.json()) as typeof body; }
+  catch { return c.json({ error: 'invalid_json' }, 400); }
+  const ids = Array.isArray(body.ids) ? [...new Set(body.ids.filter((id): id is string => typeof id === 'string' && id !== ''))] : [];
+  if (ids.length === 0 || ids.length > 500) return c.json({ error: 'fabric_ids_required', max: 500 }, 400);
+  if (!SOFA_PRICE_TIERS.includes(body.tier as SofaPriceTier)) return c.json({ error: 'invalid_tier', allowed: SOFA_PRICE_TIERS }, 400);
+
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const supabase = c.get('supabase');
+  if (!(await posOwnsSellingCombos(supabase, c))) {
+    return c.json({ error: 'not_pos_company', message: 'Sofas are priced by fabric for the 2990 company only.' }, 404);
+  }
+  const { data, error } = await scopeToCompanyId(
+    pgrestIn(supabase.from('fabric_trackings').update({ pos_sofa_price_tier: body.tier }), 'id', ids),
+    co.companyId,
+  ).select('id');
+  if (error) return c.json({ error: 'update_failed', reason: error.message }, error.code === '42501' ? 403 : 500);
+  if (data.length === 0) return c.json(NOT_THIS_COMPANY, 404);
+  return c.json({ ok: true, updated: data.length });
+};
+
+fabricTracking.patch('/pos-sofa-tier', patchPosSofaTierHandler);

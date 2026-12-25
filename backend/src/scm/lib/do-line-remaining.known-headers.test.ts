@@ -45,6 +45,21 @@ describe('doLineRemaining with headers already read', () => {
     expect(seen).not.toContain('delivery_orders');
   });
 
+  it('names the cancelled invoices a line was on, and gives their units back', async () => {
+    const t = tables();
+    t.sales_invoice_items = [
+      { do_item_id: 'a1', qty: 1, sales_invoice_id: 'si-1' }, { do_item_id: 'a1', qty: 2, sales_invoice_id: 'si-2' },
+      { do_item_id: 'a1', qty: 2, sales_invoice_id: 'si-3' }, { do_item_id: 'b1', qty: 1, sales_invoice_id: 'si-4' },
+    ];
+    t.sales_invoices = [
+      { id: 'si-1', status: 'POSTED' }, { id: 'si-2', status: 'CANCELLED' }, { id: 'si-3', status: 'cancelled' }, { id: 'si-4', status: 'DRAFT' },
+    ];
+    const read = await doLineRemaining(fakeSb(t), ids, 'invoiceable');
+    expect(read.ok && [...read.lines.values()].map((l) => [l.doItemId, l.remaining, l.cancelledInvoiceIds])).toEqual([
+      ['a1', 2, ['si-2', 'si-3']], ['b1', 0, []], ['a2', 1, []],
+    ]);
+  });
+
   it('ignores headers for DOs it was not asked about', async () => {
     const known = await doLineRemaining(fakeSb(tables()), ['do-b'], 'invoiceable', headers);
     expect(known.ok && [...known.lines.keys()]).toEqual(['b1']);

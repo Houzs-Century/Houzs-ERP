@@ -194,15 +194,17 @@ export const depositInvoiceSettingsHandler = async (c: Ctx): Promise<Response> =
 /** Invoice every delivered order that has no final invoice yet — each dated
     the day its goods left — so the deposit invoices on them close (the
     revenue posting raises the credit notes). Owner 2026-09-12: 已送货的根据
-    程序走. The switch must be on; the per-order gate says so. */
+    程序走. The switch must be on; the per-order gate says so. The page waits 30
+    seconds for the answer, so no order is started after 15; `left` says how many
+    are still to do. */
 export const invoiceDeliveredOrdersHandler = async (c: Ctx): Promise<Response> => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   if (!hasHouzsPerm(c, 'scm.payment_voucher.post')) return c.json(NO_PERM('raise final invoices'), 403);
   const actorId = (c.get('user') as { id?: string } | undefined)?.id ?? null;
-  const r = await invoiceDeliveredOrders(c.get('supabase'), co.companyId, actorId);
+  const r = await invoiceDeliveredOrders(c.get('supabase'), co.companyId, actorId, { stopAt: Date.now() + 15_000, orders: 60 });
   if (!r.ok) return c.json({ error: 'invoice_failed', reason: r.reason }, 500);
-  return c.json({ ok: true, invoiced: r.invoiced, skipped: r.skipped });
+  return c.json({ ok: true, invoiced: r.invoiced, skipped: r.skipped, left: r.left });
 };
 
 export const saveDepositInvoiceSettingsHandler = async (c: Ctx): Promise<Response> => {

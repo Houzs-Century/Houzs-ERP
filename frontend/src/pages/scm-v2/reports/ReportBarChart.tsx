@@ -1,7 +1,7 @@
 
 import { useMemo, useRef } from 'react';
 import { fmtDate, fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
-import { useFinanceDashboard, type DashboardPeriod } from '../../../vendor/scm/lib/dashboard-queries';
+import { useDashboardChart, type ChartSeries, type DashboardChartPeriod } from '../../../vendor/scm/lib/dashboard-queries';
 import { monthEnd, monthStart } from '../../../lib/dateRangePresets';
 import { DashboardChart } from '../DashboardChart';
 import { nextChartWindow, windowMonths, type ChartWindow } from './chartWindow';
@@ -42,25 +42,45 @@ export function useChartMonths(from: string, to: string, usable: boolean): Chart
   }, [from, to, usable]);
 }
 
-/** The dashboard's months for a window — one read, the statements' own builders. */
-export function useChartPeriods(win: ChartWindow | null) {
-  const q = useFinanceDashboard({ granularity: 'month', from: win ? win.from.slice(0, 7) : null, to: win ? win.to.slice(0, 7) : null });
-  const byMonth = useMemo(() => new Map((q.data?.periods ?? []).map((p): [string, DashboardPeriod] => [`${p.key}-01`, p])), [q.data]);
+/** One series of the dashboard's months for a window — one read, the statements' own builders. */
+export function useChartPeriods(win: ChartWindow, series: ChartSeries) {
+  const q = useDashboardChart({ series, from: win.from.slice(0, 7), to: win.to.slice(0, 7) });
+  const byMonth = useMemo(() => new Map((q.data?.periods ?? []).map((p): [string, DashboardChartPeriod] => [`${p.key}-01`, p])), [q.data]);
   return { byMonth, isLoading: q.isLoading, isError: q.isError, today: q.data?.today };
 }
 
-export function ReportBarChart({ title, series, months, win, loading, failed, note, onOpen, unit = 'sen', fmtValue = fmtSenPlain }: {
+/** The P&L's bars by month: the Finance reports' and the forecast's. */
+export const PNL_SERIES: ChartBarSeries[] = [
+  { key: 'revenue', label: 'Revenue', color: REPORT_CHART_COLORS.petrol },
+  { key: 'cost', label: 'Cost of sales', color: REPORT_CHART_COLORS.gold },
+  { key: 'opex', label: 'Operating expenses', color: REPORT_CHART_COLORS.grey },
+];
+/** A month of the P&L's bars; the margin worked here, once. */
+export function pnlBars(a: { salesSen: number; costOfSalesSen: number; expensesSen: number; netProfitSen: number }): Omit<ChartMonth, 'month'> {
+  const loss = a.netProfitSen < 0;
+  return {
+    values: { revenue: a.salesSen, cost: a.costOfSalesSen, opex: a.expensesSen },
+    bottom: [
+      { label: 'Net profit', value: fmtSenPlain(a.netProfitSen), loss },
+      { label: 'Net margin', value: a.salesSen ? `${((a.netProfitSen / a.salesSen) * 100).toFixed(1)}%` : '—', loss },
+    ],
+    under: { text: thousands(a.netProfitSen), loss },
+  };
+}
+
+type BarsProps = {
   title: string;
   series: ChartBarSeries[];
   months: ChartMonth[];
-  win: ChartWindow | null;
   loading: boolean;
   failed: boolean;
   note: string;
-  onOpen?: (month: string) => void;
   unit?: 'sen' | 'pct';
   fmtValue?: (v: number) => string;
-}) {
+};
+
+/** A report's chart, its months the report's range picks: a click on one makes it the range. */
+export function ReportBarChart({ win, onOpen, ...bars }: BarsProps & { win: ChartWindow | null; onOpen?: (month: string) => void }) {
   const r = useReportRange();
   const inPeriod = (m: string) => r.usable && m >= monthStart(r.from) && m <= monthStart(r.to);
   const running = (m: string) => m === monthStart(r.today);
@@ -68,7 +88,17 @@ export function ReportBarChart({ title, series, months, win, loading, failed, no
     r.setRange(m, running(m) ? r.today : monthEnd(m));
     onOpen?.(m);
   };
-  const span = win ? `${monthAxis(win.from)} – ${monthAxis(win.to)}` : '';
+  return (
+    <MonthBars {...bars} span={win ? `${monthAxis(win.from)} – ${monthAxis(win.to)}` : ''} shaded={inPeriod} onPick={open}
+      tagOf={(m) => (inPeriod(m) ? 'In the period' : running(m) ? `To ${fmtDate(r.today)}` : null)} />
+  );
+}
+
+/** The drawing: bars by month in the Finance dress. `shaded`, `tagOf` (what a month's card says beside its name) and `onPick`
+    take a month by its first day. */
+export function MonthBars({ title, series, months, span, loading, failed, note, shaded, tagOf, onPick, unit = 'sen', fmtValue = fmtSenPlain }: BarsProps & {
+  span: string; shaded: (month: string) => boolean; tagOf: (month: string) => string | null; onPick: (month: string) => void;
+}) {
   const empty = !loading && !failed && months.every((m) => series.every((x) => m.values[x.key] == null));
 
   return (
@@ -90,13 +120,13 @@ export function ReportBarChart({ title, series, months, win, loading, failed, no
           unit={unit}
           legend={false}
           ariaLabel={`${title}, month by month`}
-          shaded={months.map((m) => inPeriod(m.month))}
+          shaded={months.map((m) => shaded(m.month))}
           notes={months.map((m) => m.under)}
-          onPick={(i) => open(months[i]!.month)}
+          onPick={(i) => onPick(months[i]!.month)}
           pickLabel={(i) => `Open ${monthLong(months[i]!.month)}`}
           hoverCard={(i) => {
             const m = months[i]!;
-            const tag = inPeriod(m.month) ? 'In the period' : running(m.month) ? `To ${fmtDate(r.today)}` : null;
+            const tag = tagOf(m.month);
             return (
               <div className={s.tip}>
                 <div className={s.tipHead}><b>{monthLong(m.month)}</b>{tag && <span className={s.tipTag}>{tag}</span>}</div>
@@ -125,7 +155,7 @@ export function ReportBarChart({ title, series, months, win, loading, failed, no
 }
 
 /** The window's months, oldest first, each read through `pick` (null where the dashboard has none). */
-export function chartMonths(win: ChartWindow | null, byMonth: Map<string, DashboardPeriod>, pick: (p: DashboardPeriod) => Omit<ChartMonth, 'month'> | null): ChartMonth[] {
+export function chartMonths(win: ChartWindow | null, byMonth: Map<string, DashboardChartPeriod>, pick: (p: DashboardChartPeriod) => Omit<ChartMonth, 'month'> | null): ChartMonth[] {
   if (!win) return [];
   return windowMonths(win).map((month) => {
     const p = byMonth.get(month);

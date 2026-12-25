@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useUnsavedWork } from "../lib/unsavedWork";
+import { useEscapeLayer } from "../lib/escapeStack";
+import { FOCUSABLE_SELECTOR, useTabTrap } from "../lib/tabTrap";
 
 interface Props {
   open: boolean;
@@ -16,9 +18,6 @@ interface Props {
   onAttemptClose?: () => void;
   centered?: boolean;
 }
-
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * Right-side document panel.
@@ -54,40 +53,11 @@ export function Panel({
     }
   }
 
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        attemptClose();
-        return;
-      }
-      if (e.key === "Tab" && panelRef.current) {
-        const focusables = Array.from(
-          panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-        ).filter((el) => el.offsetParent !== null);
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        const active = document.activeElement as HTMLElement | null;
-        const insidePanel = !!(active && panelRef.current.contains(active));
-        if (e.shiftKey) {
-          if (!insidePanel || active === first) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else {
-          if (!insidePanel || active === last) {
-            e.preventDefault();
-            first.focus();
-          }
-        }
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, dirty, onAttemptClose, onClose]);
+  // A layer of the escape stack: Escape closes the window opened last, so a photo
+  // opened from the New Service Case form closes before the form does.
+  useEscapeLayer(attemptClose, open);
+
+  useTabTrap(panelRef, open);
 
   useEffect(() => {
     if (!open) return;
@@ -112,7 +82,7 @@ export function Panel({
     <div
       className={cn(
         centered
-          ? "fixed inset-0 z-50 flex items-center justify-center p-4 transition-opacity duration-200"
+          ? "fixed inset-0 z-[95] flex items-center justify-center p-4 transition-opacity duration-200"
           : "fixed inset-y-0 right-0 z-50 flex transition-transform duration-200",
         !centered && "max-w-[calc(100vw-1.5rem)] sm:max-w-[100vw]",
         open

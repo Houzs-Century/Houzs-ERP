@@ -94,7 +94,7 @@ describe('GET /so-amendments — bound_pos', () => {
   });
 
   it('a failed PO link read fails the list instead of reading as "no purchase order"', async () => {
-    sb = fakeSb(tables(), { purchase_order_items: ['so:mfg_sales_order_items!inner(doc_no)'] });
+    sb = fakeSb(tables(), { purchase_order_items: ['so:mfg_sales_order_items!inner(doc_no'] });
     const res = await app().request('/');
     expect(res.status).toBe(500);
     expect(((await res.json()) as { error: string }).error).toBe('load_failed');

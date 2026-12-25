@@ -19,6 +19,9 @@ function SurfaceProbe() {
 describe("app surface routing", () => {
   it.each([
     ["/survey/token", "survey"],
+    ["/3pl", "threepl"],
+    ["/3pl/setup", "threepl"],
+    ["/3plx", "staff"],
     ["/track", "portal"],
     /* The printed delivery-order QR. NO LOGIN behind it — the owner's call
        (「就跟hookka一样」) — so it must classify OUTSIDE the staff tree, or the

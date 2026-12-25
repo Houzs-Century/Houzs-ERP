@@ -107,13 +107,14 @@ const ok = <T,>(data: T) => ({
 
 const addMutateAsync = vi.fn();
 
-function setup(overrides: { status?: string; pageAccess?: "full" | "view" } = {}) {
+function setup(overrides: { status?: string; pageAccess?: "full" | "view"; giftToFollow?: boolean } = {}) {
   access.current = overrides.pageAccess ?? "full";
   detail.mockReturnValue(
     ok({
       salesInvoice: { ...header, status: overrides.status ?? "DRAFT" },
       items: [
         { id: "l1", item_code: "SOFA-A", description: "Sofa", line_total_sen: 440_000, qty: 1, cancelled: false },
+        ...(overrides.giftToFollow ? [{ id: "l2", item_code: "PILLOW-L", description: "Latex pillow", unit_price_sen: 0, line_total_sen: 0, qty: 2, cancelled: false, to_follow: true }] : []),
       ],
       orderDeposit: null,
       orderDepositUnavailable: false,
@@ -252,5 +253,20 @@ describe("Sales invoice — adding a line by hand", () => {
     setup({ pageAccess: "view" });
     await screen.findByText(/line items/i);
     expect(addLineButton()).toBeNull();
+  });
+});
+
+describe("Sales invoice: a free gift that is not delivered yet (owner 2026-12-21)", () => {
+  it("is marked To follow on its own line, and only there", async () => {
+    setup({ status: "SENT", giftToFollow: true });
+    const marks = await screen.findAllByText("To follow");
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.closest("tr")!.textContent).toContain("PILLOW-L");
+  });
+
+  it("no mark on an invoice without one", async () => {
+    setup({ status: "SENT" });
+    await screen.findByText(/line items/i);
+    expect(screen.queryByText("To follow")).toBeNull();
   });
 });

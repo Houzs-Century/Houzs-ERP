@@ -8,7 +8,7 @@ import { formatCurrency } from "../lib/utils";
 import { SourceTag } from "../pages/projects/EventPnlTable";
 import {
   ESTIMATE_NOTE, FORECAST_LINE_LABELS, FORECAST_LINES, parseForecastInput, saveForecast,
-  type DetailForecast, type ForecastLine, type LayeredTotal,
+  type DetailForecast, type ForecastLine, type LayeredTotal, planOf,
 } from "../pages/projects/forecastLayers";
 
 const MID_TOTALS: Array<[keyof DetailForecast["totals"], string]> = [["cogs_total", "COGS Total"], ["gross_profit", "Gross Profit"]];
@@ -66,6 +66,9 @@ export function MobileForecastLines({ projectId, layers, canWrite, reload }: {
               <span style={{ flex: 1, fontSize: 12, color: "var(--hz-c-ink-secondary)" }}>{FORECAST_LINE_LABELS[k]}</span>
               <span className="money" style={{ fontSize: 12, fontWeight: 700 }}>{formatCurrency(l.amount)}</span>
               <SourceTag source={l.source} />
+              {l.source === "actual" && planOf(l) != null && (
+                <span style={{ fontSize: 10, color: "var(--hz-c-ink-soft)" }}>Forecast {formatCurrency(planOf(l) ?? 0)}</span>
+              )}
             </button>
             {open && (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", padding: "0 12px 10px" }}>

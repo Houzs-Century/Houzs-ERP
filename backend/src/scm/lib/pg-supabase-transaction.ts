@@ -1,6 +1,7 @@
 import {
   soEditLeaseRefusal, soEditLeaseTakeoverAllowed, type SoEditLeaseRefusal,
 } from './so-edit-lease';
+import { inheritAuditSession } from '../../services/audit-session';
 import type { Sql } from 'postgres';
 import { parsePgrestInList } from './pgrest-in-list';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
@@ -50,6 +51,8 @@ const columnExpr = (value: string): string => {
   return ident(value);
 };
 
+const JSON_MEMBER = /^([A-Za-z_]\w*):([A-Za-z_]\w*)(->>?)([A-Za-z_]\w*)$/;
+
 const splitTopLevel = (value: string): string[] => {
   const out: string[] = [];
   let depth = 0;
@@ -70,8 +73,11 @@ const selectList = (raw = '*'): string => {
   if (raw.trim() === '*') return '*';
   if (raw.trim() === 'count(*)::bigint AS count') return raw.trim();
   const columns = splitTopLevel(raw)
-    .filter((part) => !part.includes('(') && !part.includes(':'))
-    .map((part) => columnExpr(part));
+    .filter((part) => !part.includes('(') && (!part.includes(':') || JSON_MEMBER.test(part)))
+    .map((part) => {
+      const member = part.match(JSON_MEMBER);
+      return member ? `${ident(member[2]!)}${member[3]}'${member[4]}' AS ${ident(member[1]!)}` : columnExpr(part);
+    });
   return columns.length > 0 ? columns.join(', ') : '*';
 };
 
@@ -418,7 +424,7 @@ export const pgTransactionSupabase = (sql: Sql) => ({
             // value once with OID 3802 — the exact fix commandParameter() above
             // already applies to every other jsonb column on this shim.
             sql.json((args.p_rows ?? []) as never),
-            // eslint-disable-next-line no-restricted-syntax -- sql.json's parameter is JSONValue and p_expect_state arrives as unknown off the rpc args bag; this is the same cast the p_rows line above already needs, for the same reason.
+            // eslint-disable-next-line houzs/no-restricted-syntax -- sql.json's parameter is JSONValue and p_expect_state arrives as unknown off the rpc args bag; this is the same cast the p_rows line above already needs, for the same reason.
             args.p_expect_state == null ? null : sql.json(args.p_expect_state as never),
           ] as never[],
         );
@@ -547,7 +553,9 @@ export async function runScmPgCommand(
           throw new CommandRollback(c.json(soEditLeaseRefusal(lease.lease), 409));
         }
       }
-      const response = await command(pgTransactionSupabase(tx as unknown as Sql));
+      const txSb = pgTransactionSupabase(tx as unknown as Sql);
+      inheritAuditSession(c.get?.('supabase'), txSb);
+      const response = await command(txSb);
       await settleScmStatements(tx as unknown as Sql);
       if (!response.ok) throw new CommandRollback(response);
       return response;

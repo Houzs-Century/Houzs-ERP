@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { parseProvenanceNote } from "../src/scm/routes/document-flow";
 import {
   buildStoredOrigins,
+  candidateDocsForPo,
   goodsAssignments,
   mergeAssignments,
   openSkusOf,
@@ -374,5 +375,27 @@ describe("SO↔PO symmetry (mrpLineCoverage is the exact reverse of mrpReverseCo
     expect(mrpLineCoverage(r).get("soitem-2")).toEqual({ source: "stock", po: null, eta: null });
     // No PO number ⇒ nothing in the reverse map.
     expect([...mrpReverseCoverage(r).keys()]).toEqual([]);
+  });
+});
+
+// PO 2990-PO-2612-057 (prod, read 21 Dec): its two lines link (so_item_id) to
+// SO-055; its header note says "Transfer from Sales Order: 2990-SO-2612-024".
+// The line link is the stored truth, so the note must not add SO-024 as a
+// candidate. Before the fix, po-so-coverage.ts added the note's SOs
+// unconditionally, so the provenance listed SO-024 as a linked source too.
+describe("candidateDocsForPo — line link beats the header note", () => {
+  test("a PO whose lines link to SO-055 keeps only SO-055 when the note names SO-024", () => {
+    expect([...candidateDocsForPo(new Set(["2990-SO-2612-055"]), ["2990-SO-2612-024"])])
+      .toEqual(["2990-SO-2612-055"]);
+  });
+
+  test("a PO with no linked line falls back to the SOs named in its note", () => {
+    expect([...candidateDocsForPo(new Set(), ["2990-SO-2612-024"])])
+      .toEqual(["2990-SO-2612-024"]);
+  });
+
+  test("a PO whose line and note agree on the same SO lists that SO once", () => {
+    expect([...candidateDocsForPo(new Set(["2990-SO-2612-055"]), ["2990-SO-2612-055"])])
+      .toEqual(["2990-SO-2612-055"]);
   });
 });

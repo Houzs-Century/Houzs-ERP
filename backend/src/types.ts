@@ -28,6 +28,7 @@ export type Env = {
    *  (Replaced the retired Seampify gateway, owner 2026-09-28.) */
   CONNECT_WEBHOOK_URL?: string;
   CONNECT_WEBHOOK_KEY?: string;
+  ROUTE_CHANGE_SEND_ENABLED?: string;
   POD_BUCKET: R2Bucket;
   SO_ITEM_PHOTOS: R2Bucket;
   PUBLIC_ASSETS: R2Bucket;
@@ -53,7 +54,12 @@ export type Env = {
   AC_SYNC_KEY?: string;
   DASHBOARD_API_KEY: string;
   CONNECT_SERVICE_TOKEN: string;
+  HRIS_ATTENDANCE_KEY?: string;
+  HRIS_ATTENDANCE_URL?: string;
+  HRIS_SETTINGS_KEY?: string;
+  HRIS_SETTINGS_URL?: string;
   GOOGLE_MAPS_API_KEY?: string;
+  GEOAPIFY_KEY?: string;
   VELOCITY_REFRESH_TOKEN?: string;
   VELOCITY_CUSTOMER_ID?: string;
   // HC-0050 lorry GPS from iTrack (scm/lib/itrack-poll.ts). Either unset -> the poll is a no-op.

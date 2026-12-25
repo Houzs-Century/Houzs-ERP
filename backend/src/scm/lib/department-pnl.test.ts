@@ -41,7 +41,7 @@ const leg = (accountCode: string, day: string, debitSen: number, notes: string |
 const HOUZS = parsePlan({ departments: ['exhibition', 'operation', 'logistics', 'ga'], selling: 'exhibition', folds: { showroom: 'ga' } });
 const SHOP = parsePlan({ departments: ['showroom', 'ga'], selling: 'showroom', folds: { exhibition: 'showroom', operation: 'showroom', logistics: 'showroom' } });
 
-const BOOKED = { orders: null, merchandise: null, between: [], rebates: null, teams: null, moved: new Set<string>(), base: null } as const;
+const BOOKED = { orders: null, merchandise: null, between: [], rebates: null, booth: null, teams: null, moved: new Set<string>(), base: null } as const;
 
 function splitFromLegs(months: readonly string[], legs: readonly Leg[], chart: ReadonlyMap<string, DeptAccount>, payroll: ReadonlySet<string>, plan: DepartmentPlan): DeptMonthSplit[] {
   const mixed = new Set([...chart.values()].filter((a) => isMixedAccount(a, payroll)).map((a) => a.account_code));
@@ -59,9 +59,9 @@ function splitFromLegs(months: readonly string[], legs: readonly Leg[], chart: R
       if (mixed.has(l.accountCode)) copiesOf.set(l.accountCode, [...(copiesOf.get(l.accountCode) ?? []), l]);
     }
     const expenses = [...amount].map(([code, amountSen]) => ({ code, name: chart.get(code)?.account_name ?? code, amountSen }));
-    const blocks = splitPnlLines({ lines: { tradingIncome: [], costOfSales: [], otherIncome: [], expenses, taxation: [] }, chart, payroll, mixed, legsOf, plan });
-    const est = splitEstimates({ estimates: [...copied].map(([code, sen]) => ({ code, sen })), chart, payroll, mixed, legsOf: copiesOf, plan });
-    return { month, blocks: { ...blocks, expenses: blocks.expenses.map((l) => (est.has(l.code) ? { ...l, est: est.get(l.code)! } : l)) } };
+    const blocks = splitPnlLines({ lines: { tradingIncome: [], costOfSales: [], otherIncome: [], expenses, taxation: [] }, chart, payroll, mixed, legsOf, plan, place: null });
+    const est = splitEstimates({ estimates: [...copied].map(([code, sen]) => ({ code, sen })), chart, payroll, mixed, legsOf: copiesOf, plan, place: null });
+    return { month, blocks: { ...blocks, expenses: blocks.expenses.map((l) => (est.has(l.code) ? { ...l, est: est.get(l.code)!.cells } : l)) } };
   });
 }
 const flat = (ns: readonly LaidNode[]): LaidNode[] => ns.flatMap((n) => [n, ...flat(n.children)]);
@@ -83,11 +83,11 @@ describe('the split: one P&L line across the company\'s departments', () => {
 
   test('its parts are its legs, each in its department, adding up to the line — itemized or not', () => {
     const legs = payLegs.map((l, i) => ({ ...l, lineId: `p${i}` }));
-    const parts = splitLineParts({ amountSen: 9_500, sign: 1, account: staff, payroll: true, recharge: false, mixed: true, fallback: 'none', plan: HOUZS, legs, itemize: false });
+    const parts = splitLineParts({ amountSen: 9_500, sign: 1, account: staff, payroll: true, recharge: false, mixed: true, fallback: 'none', plan: HOUZS, legs, itemize: false, place: null });
     expect(parts.map((x) => [x.leg?.lineId, x.dept, x.sen])).toEqual([['p0', 'ga', 3_000], ['p1', 'logistics', 2_000], ['p2', 'operation', 4_000], ['p3', 'exhibition', 500]]);
     const print = acc('900-P001', 'PRINTING & STATIONERY', { department_row: 'ga' });
     const own = [{ lineId: 'q1', accountCode: '900-P001', notes: null, debitSen: 700, creditSen: 0 }, { lineId: 'q2', accountCode: '900-P001', notes: null, debitSen: 0, creditSen: 200 }];
-    const whole = { amountSen: 500, sign: 1 as const, account: print, payroll: false, recharge: false, mixed: false, fallback: 'none' as const, plan: HOUZS, legs: own };
+    const whole = { amountSen: 500, sign: 1 as const, account: print, payroll: false, recharge: false, mixed: false, fallback: 'none' as const, plan: HOUZS, legs: own, place: null };
     expect(splitLineParts({ ...whole, itemize: false }).map((x) => [x.leg, x.dept, x.sen])).toEqual([[null, 'ga', 500]]);
     expect(splitLineParts({ ...whole, itemize: true }).map((x) => [x.leg?.lineId, x.dept, x.sen])).toEqual([['q1', 'ga', 700], ['q2', 'ga', -200]]);
     expect(splitLineParts({ ...whole, legs: undefined, itemize: true }).map((x) => [x.leg, x.dept, x.sen])).toEqual([[null, 'ga', 500]]);
@@ -112,16 +112,17 @@ describe('the split: one P&L line across the company\'s departments', () => {
       .toEqual({ exhibition: 50_000, operation: 0, logistics: 0, ga: 0, none: 0 });
   });
 
-  test("the warehouse billed back is Operation's: its rent and its helpers' wages; the account's other lines stay G&A", () => {
+  test("the warehouse billed back is Operation's: its rent and its helpers' wages, and a salary advance (owner 2026-12-10); the account's other lines stay G&A", () => {
     const labour = acc('599-0001', 'SALARY / LABOUR INCOME', { account_type: 'INCOME' });
     expect(splitLine({
-      amountSen: 100, sign: -1, account: labour, payroll: false, recharge: true, mixed: false, fallback: 'ga', plan: HOUZS,
+      amountSen: 500, sign: -1, account: labour, payroll: false, recharge: true, mixed: false, fallback: 'ga', plan: HOUZS,
       legs: [
         { accountCode: '599-0001', notes: "helper wages - sept'2026", debitSen: 0, creditSen: 1_300 },
         { accountCode: '599-0001', notes: "STOREKEEPER MANAGEMENT - sept'2026", debitSen: 0, creditSen: 500 },
         { accountCode: '599-0001', notes: 'ADVANCE & SALARY — HC-APV-2609-002', debitSen: 1_700, creditSen: 0 },
+        { accountCode: '599-0001', notes: "IT salary nov'26", debitSen: 0, creditSen: 400 },
       ],
-    })).toEqual({ exhibition: 0, operation: 1_800, logistics: 0, ga: -1_700, none: 0 });
+    })).toEqual({ exhibition: 0, operation: 100, logistics: 0, ga: 400, none: 0 });
     const rent = acc('570-0030', 'RENTAL INCOME - WH (BALAKONG)', { account_type: 'INCOME' });
     expect(splitLine({
       amountSen: 3_000, sign: -1, account: rent, payroll: false, recharge: true, mixed: false, fallback: 'ga', plan: HOUZS,
@@ -610,9 +611,9 @@ describe("All (owner 2026-12-03): the Overall P&L's rows, a column per departmen
   const charges = chargesOf({ months, base: bookedSalesExService([sep, oct], new Set(['503-0000']), 'exhibition'), rates, payees: { ga: true, operation: true, logistics: true, setupDismantle: true }, basis: 'actual' });
   const between = betweenRows({ charges, rates, selling: 'exhibition', trips: new Map([['2026-09', 250]]) });
   const moved = new Set(['900-T031']);
-  const input = (dept: DeptColumn): DeptLinesInput => ({ dept, months, split: [sep, oct], moved, orders: null, merchandise: null, between, rebates: null, teams: null });
+  const input = (dept: DeptColumn): DeptLinesInput => ({ dept, months, split: [sep, oct], moved, orders: null, merchandise: null, between, rebates: null, booth: null, teams: null });
   const columns: DeptColumn[] = [...planColumns(HOUZS.departments, true), 'none'];
-  const all: AllView = buildAllView({ columns, lines: new Map(columns.map((k) => [k, deptLines(input(k))] as const)), between, stock, moved, layout, companyId: 1 });
+  const all: AllView = buildAllView({ columns, figures: [], lines: new Map(columns.map((k) => [k, deptLines(input(k))] as const)), between, stock, moved, layout, companyId: 1 });
   const accounts = (block: PnlBlock) => flat(all.blocks[block]).filter((n) => n.kind === 'account');
 
   test('the Total is the Overall P&L, account by account, the opening and closing stock the range\'s', () => {
@@ -670,7 +671,7 @@ describe("All (owner 2026-12-03): the Overall P&L's rows, a column per departmen
       month: m, groups: [{ key: 'bedframe', label: 'Bedframe', salesSen: 70_000 * k, cogsSen: 30_000 * k }], orders: { counted: k, notDelivered: 0 }, commission: null,
     });
     const onOrders = (dept: DeptColumn): DeptLinesInput => ({ ...input(dept), orders: dept === 'exhibition' ? { months: [month('2026-09', 1), month('2026-10', 2)], commission: null } : null });
-    const perf = buildAllView({ columns, lines: new Map(columns.map((k) => [k, deptLines(onOrders(k))] as const)), between, stock: null, moved, layout, companyId: 1 });
+    const perf = buildAllView({ columns, figures: [], lines: new Map(columns.map((k) => [k, deptLines(onOrders(k))] as const)), between, stock: null, moved, layout, companyId: 1 });
     expect(perf.blocks.tradingIncome.map((n) => [n.id, n.cells])).toEqual([['order:bedframe', { exhibition: 210_000, [ALL_TOTAL]: 210_000 }]]);
     expect(perf.totals[ALL_TOTAL]).toMatchObject({ tradingIncomeSen: 210_000, costOfSalesSen: 90_000, betweenSen: 0 });
   });
@@ -708,11 +709,11 @@ describe("the estimates: a monthly cost not recorded yet at last month's amount 
     ];
     const cells = splitEstimates({
       estimates: [{ code: '900-S100', sen: 9_500 }, { code: '900-B003', sen: 9_000 }],
-      chart, payroll, mixed: payroll, legsOf: new Map([['900-S100', copies]]), plan: HOUZS,
+      chart, payroll, mixed: payroll, legsOf: new Map([['900-S100', copies]]), plan: HOUZS, place: null,
     });
-    expect(cells.get('900-S100')).toEqual({ exhibition: 500, operation: 4_000, logistics: 2_000, ga: 3_000, none: 0 });
-    expect(cells.get('900-B003')).toEqual({ exhibition: 9_000, operation: 0, logistics: 0, ga: 0, none: 0 });
-    expect(splitEstimates({ estimates: [{ code: '900-S100', sen: 9_500 }], chart, payroll, mixed: payroll, legsOf: new Map([['900-S100', copies]]), plan: SHOP }).get('900-S100'))
+    expect(cells.get('900-S100')?.cells).toEqual({ exhibition: 500, operation: 4_000, logistics: 2_000, ga: 3_000, none: 0 });
+    expect(cells.get('900-B003')?.cells).toEqual({ exhibition: 9_000, operation: 0, logistics: 0, ga: 0, none: 0 });
+    expect(splitEstimates({ estimates: [{ code: '900-S100', sen: 9_500 }], chart, payroll, mixed: payroll, legsOf: new Map([['900-S100', copies]]), plan: SHOP, place: null }).get('900-S100')?.cells)
       .toEqual({ showroom: 6_500, ga: 3_000, none: 0 });
   });
 
@@ -819,15 +820,15 @@ describe('income billed for setup and dismantle (owner 2026-12-08: 「放 Setup 
     month: '2026-11',
     blocks: splitPnlLines({
       lines: { tradingIncome: [], costOfSales: [], otherIncome: [{ code: '590-0000', name: 'TRANSPORT INCOME', amountSen: 12_500 }], expenses: [], taxation: [] },
-      chart, payroll: new Set(), mixed: new Set(), legsOf, plan,
+      chart, payroll: new Set(), mixed: new Set(), legsOf, plan, place: null,
     }),
   }];
   const input = (dept: DeptColumn, moved: ReadonlySet<string>): DeptLinesInput =>
-    ({ dept, months: ['2026-11'], split: splitOf(HOUZS), moved, orders: null, merchandise: null, between: [], rebates: null, teams: null });
+    ({ dept, months: ['2026-11'], split: splitOf(HOUZS), moved, orders: null, merchandise: null, between: [], rebates: null, booth: null, teams: null });
   const allOf = (branch: boolean): AllView => {
     const moved = new Set(branch ? ['900-T031'] : []);
     const columns: DeptColumn[] = [...planColumns(HOUZS.departments, branch), 'none'];
-    return buildAllView({ columns, lines: new Map(columns.map((k) => [k, deptLines(input(k, moved))] as const)), between: [], stock: null, moved, layout: {}, companyId: 1 });
+    return buildAllView({ columns, figures: [], lines: new Map(columns.map((k) => [k, deptLines(input(k, moved))] as const)), between: [], stock: null, moved, layout: {}, companyId: 1 });
   };
   const incomeCells = (v: AllView) => flat(v.blocks.otherIncome).find((n) => n.kind === 'account' && n.code === '590-0000')!.cells;
 

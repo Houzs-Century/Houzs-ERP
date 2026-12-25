@@ -26,26 +26,14 @@ import { useMemo } from 'react';
 import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { planningCountsFrom, type PlanningCounts, type PlanningOrder, type PlanningResponse } from './delivery-planning-queries';
+import { bandOrder, mergeBands, type BandNo } from '../../../../../shared/src/lib/fleet-day/board-bands';
 
-export type BandNo = 1 | 2 | 3 | 4 | 5;
+export { bandOfDay, bandOrder, mergeBands } from '../../../../../shared/src/lib/fleet-day/board-bands';
+export type { BandNo } from '../../../../../shared/src/lib/fleet-day/board-bands';
+
 export const BAND_LABEL: Record<BandNo, string> = {
   1: 'within 15 days', 2: '16-30 days', 3: '31-60 days', 4: '61-90 days', 5: 'over 90 days or no date',
 };
-const BAND_FAR: Array<[BandNo, number]> = [[1, 15], [2, 30], [3, 60], [4, 90]];
-
-/** The band of a YYYY-MM-DD day (same rule as the server's bandOf). */
-export function bandOfDay(day: string | null, today: string): BandNo {
-  if (!day) return 5;
-  const days = Math.abs(Math.round((Date.parse(`${day.slice(0, 10)}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000));
-  for (const [band, far] of BAND_FAR) if (days <= far) return band;
-  return 5;
-}
-
-/** Load order: the page's own band first, then the rest nearest first. */
-export function bandOrder(first: BandNo): BandNo[] {
-  return [first, ...([1, 2, 3, 4, 5] as BandNo[]).filter((b) => b !== first)];
-}
-
 type BandPage = PlanningResponse & { band?: { band: number; page: number; page_count: number } };
 
 /** Board requests (bands, counts_only) running at once in this tab. */
@@ -97,16 +85,6 @@ async function fetchBand(band: BandNo, state: string, priority: number): Promise
   const counts = { ...pages[0]!.counts };
   for (const p of pages.slice(1)) for (const [k, v] of Object.entries(p.counts)) counts[k as keyof PlanningCounts] += v;
   return { ...pages[0]!, orders: pages.flatMap((p) => p.orders), counts, ...(pages[0]!.delivered_by_region ? { delivered_by_region: d.byRegion } : {}) };
-}
-
-const rowKey = (o: PlanningOrder) => `${o.row_type}:${o.so_doc_no}`;
-
-/** Band rows in load order, each row once. */
-export function mergeBands(parts: ReadonlyArray<readonly PlanningOrder[]>): PlanningOrder[] {
-  const seen = new Set<string>();
-  const out: PlanningOrder[] = [];
-  for (const rows of parts) for (const o of rows) if (!seen.has(rowKey(o))) { seen.add(rowKey(o)); out.push(o); }
-  return out;
 }
 
 /** Delivered per region and in total, summed over the loaded OPEN bands (each counts its own). */

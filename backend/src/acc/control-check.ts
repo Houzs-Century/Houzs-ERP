@@ -1,6 +1,7 @@
 
 import { chunkIn, paginateAll } from '../scm/lib/paginate-all';
 import { safeRate, toMyrSen } from '../scm/lib/fx';
+import { wholeRead } from './ledger-reads';
 import { resolveRoles } from './rules';
 import { CONVERT_SOURCE, paymentEntryDisagreements, unbookedPayments, type UnbookedPayment } from './payments';
 
@@ -158,8 +159,8 @@ async function runOne(sb: Db, companyId: number, role: 'AR' | 'AP' | 'AP_OTHER' 
     for (const [docNo, je] of apiByDoc) push(docNo, 0, je.jeTotal, 'journal active but document not found', je.jeNo, NO_DOC);
   }
 
-  const { data: lines, error: linesErr } = await paginateAll<Row>((from, to) =>
-    sb.from('v_gl_entries').select('je_no, source_type, debit_sen, credit_sen').eq('company_id', companyId).eq('account_code', accountCode).order('line_id').range(from, to));
+  const { data: lines, error: linesErr } = await wholeRead(paginateAll<Row>((from, to) =>
+    sb.from('v_gl_entries').select('je_no, source_type, debit_sen, credit_sen').eq('company_id', companyId).eq('account_code', accountCode).order('line_id').range(from, to)));
   if (linesErr) return { role, accountCode, error: linesErr.message };
   let bal = 0;
   const foreign: ControlForeign[] = [];

@@ -55,6 +55,9 @@ export function LevelTool({ depth, level, onLevel }: { depth: number; level: Lev
   );
 }
 
+/** The level a file was made at, after its period; nothing when every group stands open. */
+export const levelWord = (level: Level): string => (level === 'all' ? '' : ` · level ${level}`);
+
 /** Where the General ledger opens for a category's accounts — Back returns here. */
 export function useOpenLedger(backLabel: string) {
   const navigate = useNavigate();

@@ -36,6 +36,7 @@ const LABEL: Record<string, string> = {
   unit_price_sen: 'unitPriceSen',
   discount_sen: 'discountSen',
   unit_cost_sen: 'unitCostSen',
+  cost_typed_sen: 'lineCostSen',
   item_code: 'itemCode',
   item_group: 'itemGroup',
   description: 'description',

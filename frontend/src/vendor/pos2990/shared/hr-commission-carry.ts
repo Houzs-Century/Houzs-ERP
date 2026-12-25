@@ -3,7 +3,7 @@
 // Owner 2026-12-09: 「需要确保有一个 cut-off 和锁的功能：当我确定完并锁定后，他们
 // 后续的改动只能 catch 在下个月」, and his pick A the same day: a change made after
 // the lock counts as sales of the next open period. It adds to (or takes from)
-// that period's goods, its group sales and its KPI unit counts, at that period's
+// that period's goods, its group sales and its KPI counts, at that period's
 // rates. The cut-off is the moment the period is locked.
 //
 // HOW. A lock stores, per order, what the order put into the payout: its
@@ -25,7 +25,8 @@ export interface OrderBaseline {
   goodsCenti: number;
   /** The item-KPI exclusion taken off those goods. */
   excludedCenti: number;
-  /** KPI units the order counted, per rule key (kpiFlagKey). */
+  /** What the order counted, per rule key (kpiFlagKey): 1 under each rule that
+   *  fired on it. */
   kpiUnits: Record<string, number>;
 }
 

@@ -6,6 +6,7 @@ import { normalizeCurrency } from '../lib/fx';
 import { recordEntityAudit, compactChanges, fieldChange } from '../lib/entity-audit';
 import { planPvRateAdoption, isRateRetainedFromPv, roundRate6 } from '../lib/pv-rate-adoption';
 import { recostFromGrn } from '../lib/recost';
+import { ledgerFollowsPi } from '../lib/pi-ledger-follow';
 import { fmtSen } from '../shared/format';
 import { settlePvAllocation, unsettlePvAllocation, voucherAdvanceSen } from '../lib/pv-allocation-settle';
 
@@ -18,7 +19,7 @@ export async function finishPostedVoucher(
   c: any, sb: any,
   pvRaw: Record<string, unknown>,
   o: { id: string; companyId: number | null; postedTotalSen: number | null; refund: boolean; supplierPayment: boolean; actor: string },
-): Promise<{ advanceSen?: number; overAllocated?: string[]; rateAdopted?: string[]; rateMismatch?: string[]; settleErrors?: string[] }> {
+): Promise<{ advanceSen?: number; overAllocated?: string[]; rateAdopted?: string[]; rateMismatch?: string[]; settleErrors?: string[]; ledgerErrors?: string[] }> {
   const id = o.id;
   const companyId = o.companyId;
   const pv = pvRaw as {
@@ -48,6 +49,7 @@ export async function finishPostedVoucher(
      facts an operator has to be able to see, not implementation detail. */
   const rateAdopted: string[] = [];
   const rateMismatch: string[] = [];
+  const ledgerErrors: string[] = [];
   let allSettled = true;
   if (o.supplierPayment) {
     const { data: allocs, error: allocErr } = await sb.from('pv_allocations')
@@ -147,6 +149,11 @@ export async function finishPostedVoucher(
                       pv.pv_number, 'pi', piLabel, 'grn', plan.grnId, e);
                   }
                 }
+                const gap = await ledgerFollowsPi(sb, piRow.invoice_number);
+                if (gap) {
+                  ledgerErrors.push(`Purchase invoice ${piLabel} now carries this payment's exchange rate, but ${
+                    gap.stale ? 'the ledger still shows it at the old one' : 'it is not in the ledger'}: ${gap.reason ?? gap.status}`);
+                }
               }
             } else if (plan.action === 'report_mismatch') {
               /* eslint-disable-next-line no-console */
@@ -236,6 +243,7 @@ export async function finishPostedVoucher(
     ...(rateAdopted.length > 0 ? { rateAdopted } : {}),
     ...(rateMismatch.length > 0 ? { rateMismatch } : {}),
     ...(settleErrors.length > 0 ? { settleErrors } : {}),
+    ...(ledgerErrors.length > 0 ? { ledgerErrors } : {}),
   };
 }
 

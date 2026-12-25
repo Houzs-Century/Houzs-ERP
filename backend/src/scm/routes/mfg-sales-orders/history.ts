@@ -9,7 +9,7 @@ export function registerHistoryRoutes(mfgSalesOrders: Hono<{ Bindings: Env; Vari
 mfgSalesOrders.get('/:docNo/audit-log', async (c) => {
   const sb = c.get('supabase'); const docNo = c.req.param('docNo');
   const { data, error } = await scopeToCompany(sb.from('mfg_so_audit_log')
-    .select('id, so_doc_no, action, actor_id, actor_name_snapshot, field_changes, status_snapshot, source, note, created_at')
+    .select('id, so_doc_no, action, actor_id, actor_name_snapshot, field_changes, status_snapshot, source, note, created_at, impersonator_name, acting_staff_name')
     .eq('so_doc_no', docNo), c)
     .order('created_at', { ascending: false });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { AlertTriangle, Check, FileText, Info, Upload, X } from 'lucide-react';
 import { ResizableDetailDrawer } from '../../components/ResizableDetailDrawer';
 import { useUploadPayoutAdvice, useUploadStatement, type AcquirerSetup, type PayoutDay } from './settlement-queries';
+import { merchantFollowsText } from './bank-follows';
 import { fmt, refusalText } from './settlement-ui';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { parseMoneyToSen } from '../../lib/money';
@@ -14,6 +15,8 @@ export type UploadKind = 'report' | 'advice';
 export type FileResult = {
   name: string; ok: boolean; text: string;
   leftOut?: string;
+  /** Its QR lines the bank side had already answered (owner 2026-12-15). */
+  qrLines?: string;
   piles?: { matched: number; choose: number; none: number };
 };
 /** What the page lands on once the drawer closes after an upload. */
@@ -94,6 +97,7 @@ export function MerchantUploadDrawer({ acq, acquirers, startWith, onClose }: {
           statementMonth: statementMonth || null,
         });
         ids.push(r.batchId);
+        const qrLines = merchantFollowsText(r.heldByBank);
         const where = r.alreadyOnReport > 0 ? [...new Set(r.alreadyOnReportDetail.map((d) => d.fileName ?? `batch ${d.batchId}`))].join(', ') : '';
         done.push({
           name: f.name, ok: true,
@@ -102,6 +106,7 @@ export function MerchantUploadDrawer({ acq, acquirers, startWith, onClose }: {
             + (r.skippedLines > 0 ? ` · ${r.skippedLines} summary line(s) left out` : ''),
           /* A line the bank pays once, already on another report (docs/bugs/0823). */
           ...(r.alreadyOnReport > 0 ? { leftOut: `${r.alreadyOnReport} line(s) already on ${where} left out — the bank pays a card transaction once` } : {}),
+          ...(qrLines ? { qrLines } : {}),
           piles: { matched: bucket(r.buckets, 'MATCHED'), choose: bucket(r.buckets, 'NEEDS_CONFIRM'), none: bucket(r.buckets, 'UNMATCHED') },
         });
       } catch (err) {
@@ -233,6 +238,7 @@ export function MerchantUploadDrawer({ acq, acquirers, startWith, onClose }: {
                 <b>{r.name}</b> {r.ok ? 'read' : '— refused'}
                 <div>{r.text}</div>
                 {r.leftOut && <div className={styles.hint}>{r.leftOut}</div>}
+                {r.qrLines && <div className={styles.hint}>{r.qrLines}</div>}
               </div>
             </div>
           ))}

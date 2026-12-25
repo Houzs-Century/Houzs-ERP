@@ -3,6 +3,7 @@ import { createMiddleware } from "hono/factory";
 import type { User } from "@supabase/supabase-js";
 import type { Env, Variables } from "../env";
 import { getSupabaseService } from "../../db/supabase";
+import { auditSessionOf, bindAuditSession, type AuditSessionSource } from "../../services/audit-session";
 
 // global /api/* middleware (Houzs session auth, mounted in index.ts), so this
 export const SCM_SYSTEM_STAFF_ID = "00000000-0000-4000-8000-000000000001";
@@ -24,6 +25,7 @@ export const supabaseAuth = createMiddleware<{ Bindings: Env; Variables: Variabl
       position_capabilities?: string[];
       position_policy?: PositionPolicyRow | null;
       can_create_projects?: boolean;
+      can_view_other_sales?: boolean;
     } | undefined;
     c.set(
       "houzsUser",
@@ -40,6 +42,7 @@ export const supabaseAuth = createMiddleware<{ Bindings: Env; Variables: Variabl
             position_capabilities: hu.position_capabilities,
             position_policy: hu.position_policy ?? null,
             can_create_projects: hu.can_create_projects === true,
+            can_view_other_sales: hu.can_view_other_sales === true,
           }
         : undefined,
     );
@@ -51,7 +54,9 @@ export const supabaseAuth = createMiddleware<{ Bindings: Env; Variables: Variabl
       aud: "authenticated",
       created_at: "",
     } as unknown as User);
-    c.set("supabase", getSupabaseService(c.env, hu && hu.id != null ? Number(hu.id) : null));
+    const sb = getSupabaseService(c.env, hu && hu.id != null ? Number(hu.id) : null);
+    bindAuditSession(sb, auditSessionOf(hu as AuditSessionSource | undefined));
+    c.set("supabase", sb);
     await next();
   },
 );

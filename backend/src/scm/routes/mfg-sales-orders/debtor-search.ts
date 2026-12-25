@@ -3,10 +3,14 @@ import type { Env, Variables } from '../../env';
 import { scopeToCompany } from '../../lib/companyScope';
 import { escapeForOr } from '../../lib/postgrest-search';
 
+/** How many recent sales orders the debtor search scans; a full scan answers `truncated: true` (an older customer of the same name may be past it). */
+export const DEBTOR_SCAN_ROWS = 200;
+
+/** The SO customer search: recent debtors by name or code, and whether the scan was full. */
 export function registerDebtorSearchRoutes(mfgSalesOrders: Hono<{ Bindings: Env; Variables: Variables }>): void {
 mfgSalesOrders.get('/debtors/search', async (c) => {
   const sb = c.get('supabase'); const q = c.req.query('q') ?? '';
-  let query = scopeToCompany(sb.from('mfg_sales_orders').select('debtor_code, debtor_name, phone, address1, address2, address3, address4'), c).order('updated_at', { ascending: false }).limit(200);
+  let query = scopeToCompany(sb.from('mfg_sales_orders').select('debtor_code, debtor_name, phone, address1, address2, address3, address4'), c).order('updated_at', { ascending: false }).limit(DEBTOR_SCAN_ROWS);
   { const s = escapeForOr(q); if (s) query = query.or(`debtor_name.ilike.%${s}%,debtor_code.ilike.%${s}%`); }
   const { data, error } = await query;
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
@@ -20,6 +24,6 @@ mfgSalesOrders.get('/debtors/search', async (c) => {
     out.push(r);
     if (out.length >= 25) break;
   }
-  return c.json({ debtors: out });
+  return c.json({ debtors: out, truncated: data.length >= DEBTOR_SCAN_ROWS });
 });
 }

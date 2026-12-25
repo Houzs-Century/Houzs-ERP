@@ -4,6 +4,7 @@
 // hr.employees.read / .manage gate in index.ts; writes check manage here.
 //
 //   GET    /attendance?date=YYYY-MM-DD   every active employee with that day
+//   GET    /attendance/transactions?from&to  one line per employee per date
 //   PUT    /attendance                   HR sets or corrects a day (times, status, note)
 //   DELETE /attendance/:id               remove a day
 //   GET    /attendance/:id/photo?which=  a punch selfie
@@ -15,21 +16,24 @@
 // ----------------------------------------------------------------------------
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb } from "../db/client";
-import { departments, hr_attendance, hr_attendance_settings, hr_employees, hr_punch_sites, hr_working_hours } from "../db/schema";
+import { departments, hr_attendance, hr_attendance_settings, hr_employees, hr_late_adjustments, hr_public_holidays, hr_punch_sites, hr_working_hours } from "../db/schema";
 import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
-import { ATTENDANCE_STATUSES, instantOnWorkDate, type AttendanceStatus } from "../scm/shared/hr-attendance";
-import { asDate, attendanceView, correctionTimes, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
-import { MAX_PUNCH_PAIRS, type PunchMark, type Segment } from "./lib/hr-attendance-segments";
+import { ATTENDANCE_STATUSES, instantOnWorkDate, minutesFromWorkDate, type AttendanceStatus } from "../scm/shared/hr-attendance";
+import { employedOn } from "../scm/shared/hr-employee";
+import { punchPhotoKey, asDate, attendanceView, correctionTimes, rowSegments, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
+import { MAX_TRANSACTION_DAYS, buildTransactions, datesBetween } from "./lib/hr-attendance-transactions";
+import { MAX_PUNCH_PAIRS, keepUnchangedMarks, type PunchMark, type Segment } from "./lib/hr-attendance-segments";
 import { loadAttendanceSettings, loadSites, rulesResolver } from "./lib/hr-attendance-store";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
+import { tripCrewOnOpenDays } from "./lib/hr-trip-crew-day";
 import { scopedEmployeeIds } from "./lib/hr-confirmer-scope";
-import { applyDayDock, closeForgottenAndSync, syncDayFromPunch } from "./lib/hr-labor-store";
+import { applyDayDock, syncDayFromPunch, syncForgottenPunches } from "./lib/hr-labor-store";
 
 type Ctx = Context<{ Bindings: Env }>;
 
@@ -67,10 +71,10 @@ hrAttendance.get("/attendance", async (c) => {
   if (!YMD.test(date)) return c.json({ error: "bad_date", message: "Pick a date." }, 400);
   const db = getDb(c.env);
   const now = new Date();
-  await closeForgottenAndSync(db, co.companyId, null, now);
+  await syncForgottenPunches(db, co.companyId, null, now);
   const scope = scopedEmployeeIds(c.get("user").id);
   const scopeIds = scope ? [...scope] : null;
-  const [rows, employees, rulesFor, sites, shiftRes] = await Promise.all([
+  const [rows, employees, rulesFor, sites, shiftRes, onTrip] = await Promise.all([
     db.select().from(hr_attendance).where(and(eq(hr_attendance.company_id, co.companyId), eq(hr_attendance.work_date, date), scopeIds ? inArray(hr_attendance.employee_id, scopeIds) : undefined)),
     db
       .select({
@@ -79,6 +83,7 @@ hrAttendance.get("/attendance", async (c) => {
         name: hr_employees.name,
         position: hr_employees.position,
         status: hr_employees.status,
+        resigned_on: hr_employees.resigned_on,
         user_id: hr_employees.user_id,
         department: departments.name,
       })
@@ -89,16 +94,17 @@ hrAttendance.get("/attendance", async (c) => {
     rulesResolver(db, co.companyId),
     loadSites(db, co.companyId),
     shiftRulesResolver(db, co.companyId, date, date),
+    tripCrewOnOpenDays(db, co.companyId, now),
   ]);
   const byEmployee = new Map(rows.map((r) => [r.employee_id, r]));
   const rules = rulesFor(date);
   const list = employees
-    .filter((e) => e.status === "ACTIVE" || byEmployee.has(e.id))
+    .filter((e) => employedOn(e.status, e.resigned_on, date) || byEmployee.has(e.id))
     .map((e) => {
       const r = byEmployee.get(e.id);
       return {
         employee: { id: e.id, empNo: e.emp_no, name: e.name, position: e.position ?? "", department: e.department ?? null, linked: e.user_id != null, status: e.status },
-        day: r ? attendanceView(r as AttendanceRow, shiftRes.rulesFor(date, e.id), sites.names, now) : null,
+        day: r ? attendanceView(r as AttendanceRow, shiftRes.rulesFor(date, e.id), sites.names, now, onTrip(date, e.id)) : null,
       };
     });
   return c.json({
@@ -107,6 +113,69 @@ hrAttendance.get("/attendance", async (c) => {
     shift: { startMin: rules.startMin, endMin: rules.endMin, lateGraceMin: rules.lateGraceMin },
     rows: list,
     sitesConfigured: sites.active.length,
+    canManage: canManage(c),
+  });
+});
+
+hrAttendance.get("/attendance/transactions", async (c) => {
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const today = todayMyt();
+  const from = c.req.query("from") ?? `${today.slice(0, 7)}-01`;
+  const asked = c.req.query("to") ?? today;
+  const to = asked > today ? today : asked;
+  if (!YMD.test(from) || !YMD.test(asked) || from > to) return c.json({ error: "bad_range", message: "Pick a date range (from on or before to, up to today)." }, 400);
+  const dates = datesBetween(from, to);
+  if (dates.length === 0 || dates.length > MAX_TRANSACTION_DAYS) return c.json({ error: "bad_range", message: `At most ${MAX_TRANSACTION_DAYS} days at a time.` }, 400);
+  const db = getDb(c.env);
+  const now = new Date();
+  const scope = scopedEmployeeIds(c.get("user").id);
+  const scopeIds = scope ? [...scope] : null;
+  const [rows, employees, holidays, sites, shift, onTrip] = await Promise.all([
+    db
+      .select()
+      .from(hr_attendance)
+      .where(and(eq(hr_attendance.company_id, co.companyId), gte(hr_attendance.work_date, from), lte(hr_attendance.work_date, to), scopeIds ? inArray(hr_attendance.employee_id, scopeIds) : undefined)),
+    db
+      .select({
+        id: hr_employees.id,
+        empNo: hr_employees.emp_no,
+        name: hr_employees.name,
+        status: hr_employees.status,
+        joinDate: hr_employees.join_date,
+        resignedOn: hr_employees.resigned_on,
+        department: departments.name,
+      })
+      .from(hr_employees)
+      .leftJoin(departments, eq(departments.id, hr_employees.department_id))
+      .where(and(eq(hr_employees.company_id, co.companyId), scopeIds ? inArray(hr_employees.id, scopeIds) : undefined))
+      .orderBy(asc(hr_employees.emp_no)),
+    db
+      .select({ date: hr_public_holidays.holiday_date, name: hr_public_holidays.name })
+      .from(hr_public_holidays)
+      .where(and(eq(hr_public_holidays.company_id, co.companyId), gte(hr_public_holidays.holiday_date, from), lte(hr_public_holidays.holiday_date, to))),
+    loadSites(db, co.companyId),
+    shiftRulesResolver(db, co.companyId, from, to),
+    tripCrewOnOpenDays(db, co.companyId, now),
+  ]);
+  const byKey = new Map(rows.map((r) => [`${r.employee_id}:${r.work_date}`, r]));
+  return c.json({
+    from,
+    to,
+    rows: buildTransactions({
+      employees,
+      dates,
+      rulesFor: shift.rulesFor,
+      holidays: new Map(holidays.map((h) => [h.date, h.name ?? "Public holiday"])),
+      dayOf: (employeeId, workDate) => {
+        const r = byKey.get(`${employeeId}:${workDate}`);
+        if (!r) return null;
+        return {
+          view: attendanceView(r as AttendanceRow, shift.rulesFor(workDate, employeeId), sites.names, now, onTrip(workDate, employeeId)),
+          outMin: r.clock_out_at ? minutesFromWorkDate(workDate, asDate(r.clock_out_at)) : null,
+        };
+      },
+    }),
     canManage: canManage(c),
   });
 });
@@ -147,7 +216,7 @@ hrAttendance.put("/attendance", async (c) => {
   ).at(0);
   const by = c.get("user").id;
   const now = new Date().toISOString();
-  const cols = segmentSummaryColumns(segments);
+  const cols = segmentSummaryColumns(existing ? keepUnchangedMarks(rowSegments(existing as AttendanceRow), segments) : segments);
   const sameInstant = (a: string | null, b: string | null) => (a && b ? asDate(a).getTime() === new Date(b).getTime() : a === b);
   const sentPairs = Array.isArray(body.pairs) && body.pairs.length > 0;
   const keepStored = !sentPairs && existing != null && sameInstant(existing.clock_in_at, cols.clock_in_at) && sameInstant(existing.clock_out_at, cols.clock_out_at);
@@ -156,7 +225,7 @@ hrAttendance.put("/attendance", async (c) => {
     ? (await db.update(hr_attendance).set(values).where(eq(hr_attendance.id, existing.id)).returning({ id: hr_attendance.id }))[0].id
     : (await db.insert(hr_attendance).values({ ...values, company_id: co.companyId, employee_id: employeeId, work_date: date }).returning({ id: hr_attendance.id }))[0].id;
   if (cols.clock_in_at && cols.clock_out_at) {
-    await syncDayFromPunch(db, co.companyId, attendanceId);
+    await syncDayFromPunch(db, co.companyId, attendanceId, new Date());
   } else {
     await db.delete(hr_working_hours).where(and(eq(hr_working_hours.attendance_id, attendanceId), eq(hr_working_hours.source, "AUTO")));
     await applyDayDock(db, co.companyId, employeeId, date, 0, "");
@@ -182,6 +251,9 @@ hrAttendance.delete("/attendance/:id", async (c) => {
     .where(and(eq(hr_attendance.company_id, co.companyId), eq(hr_attendance.id, id)))
     .returning({ employee_id: hr_attendance.employee_id, work_date: hr_attendance.work_date, clock_in_at: hr_attendance.clock_in_at, clock_out_at: hr_attendance.clock_out_at });
   if (!done.length) return c.json({ error: "not_found_in_company" }, 404);
+  await getDb(c.env)
+    .delete(hr_late_adjustments)
+    .where(and(eq(hr_late_adjustments.company_id, co.companyId), eq(hr_late_adjustments.employee_id, done[0].employee_id), eq(hr_late_adjustments.work_date, done[0].work_date)));
   await applyDayDock(getDb(c.env), co.companyId, done[0].employee_id, done[0].work_date, 0, "");
   await audit(c, { action: "hr.attendance.delete", entityType: "hr_employee", entityId: done[0].employee_id, summary: `Removed attendance ${done[0].work_date}`, meta: done[0] });
   return c.json({ ok: true });
@@ -194,12 +266,14 @@ hrAttendance.get("/attendance/:id/photo", async (c) => {
   if (!Number.isInteger(id) || id <= 0) return c.json({ error: "bad_id" }, 400);
   const row = (
     await getDb(c.env)
-      .select({ in_photo_key: hr_attendance.in_photo_key, out_photo_key: hr_attendance.out_photo_key })
+      .select({ in_photo_key: hr_attendance.in_photo_key, out_photo_key: hr_attendance.out_photo_key, segments: hr_attendance.segments })
       .from(hr_attendance)
       .where(and(eq(hr_attendance.company_id, co.companyId), eq(hr_attendance.id, id)))
       .limit(1)
   ).at(0);
-  const key = (c.req.query("which") === "out" ? row?.out_photo_key : row?.in_photo_key) ?? null;
+  const pairRaw = c.req.query("pair");
+  const pair = pairRaw != null && /^[0-3]$/.test(pairRaw) ? Number(pairRaw) : null;
+  const key = row ? punchPhotoKey(row, c.req.query("which") === "out" ? "out" : "in", pair) : null;
   const obj = key ? await c.env.POD_BUCKET.get(key) : null;
   if (!obj) return c.json({ error: "not_found", message: "No photo for that punch." }, 404);
   return new Response(obj.body, { headers: { "content-type": obj.httpMetadata?.contentType ?? "image/jpeg", "cache-control": "private, max-age=300" } });

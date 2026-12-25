@@ -53,7 +53,7 @@ describe("meetings helpers", () => {
     const c = readConflict(err);
     expect(c?.conflict.people).toHaveLength(1);
     const people = new Map<string, Person>([["adrian@x", { key: "adrian@x", name: "Adrian", email: null, company: "", department: "" }]]);
-    expect(busySentences(c!.conflict, people)).toEqual(["Adrian is in Supplier visit from 1:30pm to 3pm."]);
+    expect(busySentences(c!.conflict, people)).toEqual(["Adrian is in Supplier visit from 1:30 PM to 3:00 PM."]);
     expect(readConflict(Object.assign(new Error("x"), { status: 500, rawBody: "{}" }))).toBeNull();
     expect(readConflict(Object.assign(new Error("x"), { status: 409, rawBody: "{\"error\":\"idempotency_in_flight\"}" }))).toBeNull();
   });

@@ -69,7 +69,9 @@
       "hr.employees.read",
       "hr.employees.manage",
       "hr.attendance.read",
-      "hr.ot.confirm"
+      "hr.ot.confirm",
+      "hr.leave.approve",
+      "hr.punch.approve"
     ]
   },
   "/it-support": {
@@ -99,6 +101,9 @@
     "kind": "page",
     "page": "service_cases",
     "allowSales": true
+  },
+  "/my-requests": {
+    "kind": "open"
   },
   "/notifications": {
     "kind": "perm",
@@ -281,6 +286,10 @@
     "kind": "scm",
     "area": "scm.finance.accounting"
   },
+  "/scm/dead-stock": {
+    "kind": "scm",
+    "area": "scm.warehouse.inventory"
+  },
   "/scm/delivery-maintenance": {
     "kind": "scm",
     "area": "scm.transportation.drivers"
@@ -365,6 +374,10 @@
   "/scm/driver-problems": {
     "kind": "scm",
     "area": "scm.sales.delivery"
+  },
+  "/scm/ds/:dsNo": {
+    "kind": "scm",
+    "area": "scm.warehouse.inventory"
   },
   "/scm/fabric-tracking": {
     "kind": "scm",
@@ -475,6 +488,13 @@
   "/scm/opening-balance": {
     "kind": "scm",
     "area": "scm.finance.accounting"
+  },
+  "/scm/order-costs": {
+    "kind": "perm",
+    "any": [
+      "scm.payment_voucher.post",
+      "scm.order_costs.fill"
+    ]
   },
   "/scm/other-debtors": {
     "kind": "scm",

@@ -27,6 +27,8 @@ import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
 import { computePeriod, lockedPeriods, payslipRow, periodBounds } from "./lib/hr-payroll-store";
+import { payRulesResolver } from "./lib/hr-attendance-store";
+import { variablePayWindow } from "../scm/shared/hr-payroll";
 import { advanceInstallmentForMonth, advanceRemainingAfterMonth } from "../scm/shared/hr-advance-installment";
 import { penaltyPeriod, type AllowanceLine } from "./lib/hr-payslip";
 import { mintPenaltyNo } from "./lib/hr-penalty-no";
@@ -123,13 +125,16 @@ hrPayroll.get("/payroll", async (c) => {
   const today = todayMyt();
   const slips = stored.length ? stored.map((r) => slipOut(r as SlipRow)) : (await computePeriod(db, co.companyId, period, today)).map((s) => slipOut(payslipRow(co.companyId, period, s, null) as SlipRow));
   const statuses = new Set(stored.map((r) => r.status));
+  const bounds = periodBounds(period);
+  const cycle = variablePayWindow(bounds.year, bounds.month, (await payRulesResolver(db, co.companyId))(bounds.last).variablePayCutoffDay, "");
   return c.json({
     period,
+    cycle,
     stored: stored.length > 0,
     projected: stored.length === 0,
     locked: stored.some((r) => r.status !== "DRAFT"),
     status: statuses.size === 1 ? [...statuses][0] : statuses.size ? "MIXED" : null,
-    monthFinished: periodBounds(period).last < today,
+    monthFinished: bounds.last < today,
     slips,
     canManage: canManage(c),
     canApprove: canApprove(c),

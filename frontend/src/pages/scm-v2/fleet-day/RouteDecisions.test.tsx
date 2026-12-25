@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { orderText } from './RouteDecisions';
+import { decisionText, orderText } from './RouteDecisions';
+
+describe('decisionText', () => {
+  test('a Re-plan move names the lorry it went to', () => {
+    expect(decisionText({ decision: 'MOVED', to_plate: 'VQE 9058' })).toBe('Moved to VQE 9058');
+    expect(decisionText({ decision: 'APPROVED', to_plate: null })).toBe('Approved');
+  });
+});
 
 describe('orderText', () => {
   test('marks the stops whose place changed', () => {

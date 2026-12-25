@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { chunkIn, paginateAll } from './paginate-all';
 import { scopeToCompany } from './companyScope';
-import { todayMyt } from './my-time';
+import { mytDateOf, todayMyt } from './my-time';
 import { normalizePlate } from './plate-normalize';
 import { offPeninsula } from './lorry-day-runs';
 import { regionOf } from '../shared/logistic-region';
@@ -34,13 +34,22 @@ export async function buildOnTime(c: Context<{ Bindings: Env; Variables: Variabl
     .select('doc_no').not('status', 'in', '(DRAFT,CANCELLED)')
     .or(`and(amended_delivery_date.gte.${from},amended_delivery_date.lte.${last}),and(amended_delivery_date.is.null,customer_delivery_date.gte.${from},customer_delivery_date.lte.${last})`), c).order('doc_no').range(f, t));
   if (promised.error) return fail('orders due', promised.error);
-  const docNos = [...new Set([...(delivered.data ?? []), ...(promised.data ?? [])].map((r) => str(r.so_doc_no ?? r.doc_no)).filter((x): x is string => !!x))];
+  const failed = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('delivery_issues')
+    .select('so_doc_no, reported_at').eq('not_delivered', true).not('so_doc_no', 'is', null)
+    .gte('reported_at', addDays(from, -1)).lt('reported_at', addDays(to, 2)), c).order('id').range(f, t));
+  if (failed.error) return fail('failed stops', failed.error);
+  const failedDays = new Map<string, string[]>();
+  for (const r of failed.data ?? []) {
+    const k = String(r.so_doc_no);
+    failedDays.set(k, [...(failedDays.get(k) ?? []), mytDateOf(String(r.reported_at))]);
+  }
+  const docNos = [...new Set([...(delivered.data ?? []), ...(promised.data ?? [])].map((r) => str(r.so_doc_no ?? r.doc_no)).filter((x): x is string => !!x).concat([...failedDays.keys()]))];
 
   const sos = await chunkIn<Row>(docNos, (b, f, t) => scopeToCompany(sb.from('mfg_sales_orders')
     .select('doc_no, debtor_name, status, amended_delivery_date, customer_delivery_date, customer_state, customer_country').in('doc_no', b), c).order('doc_no').range(f, t));
   if (sos.error) return fail('sales orders', sos.error);
   const dos = await chunkIn<Row>(docNos, (b, f, t) => scopeToCompany(sb.from('delivery_orders')
-    .select('id, so_doc_no, status, created_at, delivered_at, driver_name, vehicle, warehouse_id').in('so_doc_no', b), c).order('id').range(f, t));
+    .select('id, so_doc_no, status, created_at, delivered_at, driver_name, vehicle, warehouse_id, amended_delivery_date').in('so_doc_no', b), c).order('id').range(f, t));
   if (dos.error) return fail('delivery orders', dos.error);
   const dosOf = new Map<string, Array<{ id: string; status: string | null; created_at: string | null; row: Row }>>();
   for (const d of dos.data) {
@@ -92,12 +101,13 @@ export async function buildOnTime(c: Context<{ Bindings: Env; Variables: Variabl
     const isDelivered = !!d && String(d.status ?? '').toUpperCase() === 'DELIVERED' && !!str(d.delivered_at);
     orders.push({
       soDocNo: dn, customer: str(so.debtor_name),
-      promised: promisedDateOf({ amended_delivery_date: str(so.amended_delivery_date), customer_delivery_date: str(so.customer_delivery_date) }),
+      promised: str(d?.amended_delivery_date) ?? promisedDateOf({ amended_delivery_date: str(so.amended_delivery_date), customer_delivery_date: str(so.customer_delivery_date) }),
       deliveredAt: isDelivered ? str(d!.delivered_at) : null,
       closedWithoutTime: !isDelivered && (SO_DELIVERED_OR_BEYOND.has(String(so.status ?? '').toUpperCase()) || String(d?.status ?? '').toUpperCase() === 'DELIVERED'),
       region: regionOf(str(so.customer_state)), offPeninsula: offPeninsula(str(so.customer_state), str(so.customer_country)),
       lorryId, lorry: (lorryId ? plateOf.get(lorryId) || null : null) ?? typedPlate,
       driver: str(cr?.driver_1_name) ?? str(d?.driver_name),
+      failedDays: failedDays.get(dn) ?? [],
     });
   }
   return { ok: true, body: { today, ...onTimeSummary(orders, from, to, today) } };

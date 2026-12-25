@@ -53,6 +53,8 @@ type GrnRow = Record<string, unknown> & {
   currency?: string;
   supplier?: { id: string; code: string; name: string } | null;
   purchase_consignment_order?: { id: string; pc_number: string } | null;
+  warehouse?: { id: string; code: string } | null;
+  return_numbers?: string[];
   has_children?: boolean;
 };
 
@@ -122,6 +124,19 @@ const buildColumns = (sold: SoldCounts): GridColumn<GrnRow>[] => [
     searchValue: (g) => g.purchase_consignment_order?.pc_number ?? '',
     exportValue: (g) => g.purchase_consignment_order?.pc_number ?? '',
     groupValue: (g) => g.purchase_consignment_order?.pc_number ?? '(none)',
+  },
+  {
+    key: 'warehouse', label: 'Receive Into', width: 170, sortable: true,
+    accessor: (g) => g.warehouse?.code ?? '—',
+    searchValue: (g) => g.warehouse?.code ?? '',
+    exportValue: (g) => g.warehouse?.code ?? '',
+    sortFn: (a, b) => (a.warehouse?.code ?? '').localeCompare(b.warehouse?.code ?? ''),
+  },
+  {
+    key: 'return_numbers', label: 'PC Return No.', width: 170,
+    accessor: (g) => (g.return_numbers ?? []).join(', ') || '—',
+    searchValue: (g) => (g.return_numbers ?? []).join(' '),
+    exportValue: (g) => (g.return_numbers ?? []).join(', '),
   },
   {
     key: 'received_at', label: 'Received Date', width: 120, sortable: true,

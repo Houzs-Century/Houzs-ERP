@@ -3,17 +3,21 @@ import { rememberSavedCrew, withSavedCrew, type CrewSnapshot } from './saved-cre
 import { useRef } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
-import { scheduleRowRefresh } from './board-row-refresh';
+import { scheduleRowRefresh, soDocsOfDo } from './board-row-refresh';
 import { invalidateSoLists } from './sales-order-queries';
 import { serviceNotify } from './dialog-service';
+import { parseAddressCheck, type AddressCheck } from './address-check';
 import { idempotentInit, newIdempotencyKey } from '../../../lib/idempotency';
 import { soExemptionExpiryOf } from '../../../lib/so-exemption-expiry';
 import { assrSeqOf } from './delivery-job';
+import { allNotReadyDocs, convertBody, notReadyLinesOf, picksByDoc, type ConvertPick, type ConvertPickLine, type NotReadyChoice } from './convert-not-ready';
+import { isTargetRow, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
+export { isUndatedBalance, rowPartOf, rowRefOf, soRowTarget, sumPerOrder, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
+import { DELIVERY_STATES, type DeliveryState, type RegionCode, type RegionKey, type PlanningRowType, type AssrJobKind, type PlanningOrder, type ArrangementStage } from '../../../../../shared/src/lib/fleet-day/types';
 
-export const DELIVERY_STATES = [
-  'PENDING_DELIVERY', 'PENDING_SCHEDULE', 'OVERDUE', 'DELIVERED',
-] as const;
-export type DeliveryState = (typeof DELIVERY_STATES)[number];
+export { DELIVERY_STATES };
+export type { DeliveryState, RegionCode, RegionKey, PlanningRowType, AssrJobKind, PlanningOrder, ArrangementStage } from '../../../../../shared/src/lib/fleet-day/types';
+
 
 export const DELIVERY_STATE_LABEL: Record<DeliveryState, string> = {
   PENDING_DELIVERY: 'Pending Delivery',
@@ -23,7 +27,12 @@ export const DELIVERY_STATE_LABEL: Record<DeliveryState, string> = {
 };
 
 export const sxeDateOf = (o: PlanningOrder): string | null => {
-  if (o.row_type === 'assr') return o.customer_delivery_date ?? null;
+  // A service case has no AutoCount book, so its own leg date shows in the SXE
+  // column (owner 2026-10-22). The board writes a leg's CONFIRMED date
+  // (sched_*_date -> amended_delivery_date), so prefer that and fall back to the
+  // requested date — else a scheduled leg shows blank here (owner 2026-12-10:
+  // pickup / inspection / delivery all show the date they are booked for).
+  if (o.row_type === 'assr') return o.amended_delivery_date ?? o.customer_delivery_date ?? null;
   if (o.row_type === 'so') return soExemptionExpiryOf(o) ?? null;
   return o.ac_sales_exemption_expiry ?? null;
 };
@@ -103,161 +112,7 @@ export const AMEND_REASONS = [
   'A public holiday falling on your delivery day',
 ] as const;
 
-export type RegionCode = string;
-export type RegionKey = 'ALL' | RegionCode;
 
-export type PlanningRowType = 'so' | 'assr' | 'dp' | 'project';
-export type AssrJobKind = 'customer_pickup' | 'delivery' | 'inspection';
-
-export type PlanningOrder = {
-  row_type: PlanningRowType;
-  dp_job_type?: string | null;
-  dp_no?: string | null;
-  dp_from_name?: string | null;
-  assr_id: number | null;
-  ref: string | null;
-  job_kind: AssrJobKind | null;
-  /* ASSR delivery rows only: the method (own vs supplier) is not chosen yet
-     (delivery_by null), so the board shows a "Method not set" marker to prompt a
-     pick (owner 2026-12-09). Optional so a cached pre-upgrade payload still
-     typechecks; false / absent on every other row. */
-  method_unset?: boolean | null;
-  so_doc_no: string;
-  debtor_code: string | null;
-  debtor_name: string | null;
-  phone: string | null;
-  /* Sales context (owner 2026-08-19) — who sold it + the sales venue. `agent`
-     is free text (sometimes a raw UUID); resolve to a display name via
-     useStaffLookup(agent, salesperson_id), never render either raw. null on
-     ASSR / DP rows; project rows fill `venue` with the PMS event venue.
-     Optional (`?`) so a cached pre-upgrade payload still typechecks. */
-  agent?: string | null;
-  salesperson_id?: string | null;
-  venue?: string | null;
-  branding: string | null;
-  status: string;
-  delivery_state: DeliveryState;
-  delivery_state_override: string | null;
-  /* The customer-message follow-up workflow status (owner 2026-09-22) — one of
-     MESSAGE_STATUSES or null. SO rows only; null on ASSR / DP / project rows. */
-  delivery_message_status: string | null;
-  /* Delivery-planning admin free-text fields (owner 2026-09-22). SO rows only. */
-  disposal_request: string | null;
-  dp_remark: string | null;
-  balance_sen: number;
-  balance_sen_live: number | null;
-  local_total_sen: number;
-  so_date: string | null;
-  customer_delivery_date: string | null;
-  /* The REAL AutoCount sales-exemption expiry (public.sales_orders.expiry_date,
-     keyed by linked_ac_docno), server-derived for SO rows; null off-book and on
-     synthetic (ASSR/DP/project) rows. Drives the board's "Sales Exemption Expiry
-     Date" column (owner 2026-10-15). */
-  ac_sales_exemption_expiry?: string | null;
-  /* The FROZEN original delivery date (BUG-51). With ac_sales_exemption_expiry and
-     customer_delivery_date it feeds soExemptionExpiryOf — the SAME "Sales Exemption
-     Expiry Date" value the SO list shows (owner 2026-10-22). Null off-book / on
-     synthetic (ASSR / DP / project) rows. */
-  sales_exemption_expiry?: string | null;
-  amend_date_from_customer: string | null;
-  amended_delivery_date: string | null;
-  amend_reason: string | null;
-  amend_reason_from_customer?: string | null;
-  effective_delivery_date: string | null;
-  processing_date: string | null;
-  /* Owner 2026-08-12 (every company since 2026-11-09) — a live PO already claims one of this SO's
-     lines, so the SO is soft-locked with no processing date involved. Read by
-     DeliveryFieldsDrawer's procLockActive call to route a replacement_disposal
-     change into an amendment instead of a direct save. */
-  po_locked: boolean | null;
-  days_left: number | null;
-  address: string | null;
-  postcode: string | null;
-  building_type: string | null;
-  possession_date: string | null;
-  house_type: string | null;
-  replacement_disposal: string | null;
-  referral: string | null;
-  /* Reference (owner 2026-09-15) — the order's own reference, `mfg_sales_orders.ref`
-     (AutoCount Ref, e.g. pg0791; the delivery sheet's Ref column). NOT `referral`,
-     which is the HC referral channel and is empty on every order. SO rows only. */
-  so_ref?: string | null;
-  /* A Service-Case row's ORIGINAL order DO numbers, back-filled (owner 2026-11-11):
-     the DO No. column shows these when the row has no DO of its own. ASSR rows only
-     (null on SO/DP/project). An SO row's own DOs stay in delivery_orders. */
-  related_do_nos?: string[] | null;
-  /* PO No. (owner 2026-09-15) — the purchase orders RAISED from this SO, the
-     SO list's raised-PO chips. SO rows only; absent on ASSR / DP / project rows. */
-  po_nos?: string[];
-  time_range: string | null;
-  time_confirmed: boolean | null;
-  arrival_at: string | null;
-  departure_at: string | null;
-  shipout_date: string | null;
-  customer_delivered_date: string | null;
-  eta_arriving_port: string | null;
-  delivery_substatus: string | null;
-  arrives_em_warehouse_date: string | null;
-  /* EM cross-border transport status (owner 2026-09-23) — the ESB sea-freight
-     leg + the BS last-mile leg, back-filled by the two 3PL transporters. From
-     the latest DO; null when no DO. */
-  em_delivery_status: string | null;
-  consignment_no: string | null;
-  vessel_voyage: string | null;
-  etd_port_klang: string | null;
-  bs_delivery_date: string | null;
-  esb_remarks: string | null;
-  bs_remarks: string | null;
-  ctn: string | null;
-  em_delivered_date: string | null;
-  do_date: string | null;
-  has_pod?: boolean;
-  delivered_at?: string | null;
-  pod_r2_key?: string | null;
-  pod_lat?: number | null;
-  stock_status: string;
-  stock_remark: string;
-  is_main_ready: boolean;
-  is_ship_ready: boolean;
-  company_code?: string | null;
-  remark_locked?: boolean;
-  region: RegionCode;
-  regions: RegionCode[];
-  warehouse_id: string | null;
-  warehouse_code: string | null;
-  warehouse_name: string | null;
-  customer_state: string | null;
-  customer_country?: string | null;
-  delivered_qty: number;
-  remaining_qty: number;
-  crew: {
-    driver: string | null; helper: string | null; lorry: string | null;
-    driver_1_name: string | null; driver_1_ic: string | null; driver_1_contact: string | null;
-    driver_2_name: string | null;
-    helper_1_name: string | null; helper_2_name: string | null;
-    lorry_plate: string | null;
-    driver_1_typed?: boolean;
-  } | null;
-  delivery_orders: Array<{ id: string; do_number: string; status: string }>;
-  /* ── Arrangement pipeline (owner spec 2026-08-07) — DERIVED server-side by
-     backend lib/arrangement-stage.ts and stamped on every row; the frontends
-     read the field and never re-derive (one shared logic layer):
-       PENDING_DATE  — in Pending Schedule, delivery date not yet confirmed
-                       (amended_delivery_date null) → Delivery Date Arrangement.
-       PENDING_TIME  — date confirmed, not on a live trip → the Delivery Time
-                       Arrangement inbox. (== "Date arranged" on the date side.)
-       TIME_ARRANGED — assigned onto a non-CANCELLED trip.
-     null outside Pending Schedule. Optional (`?`) so a cached pre-upgrade
-     payload still typechecks; a missing field degrades to the un-split view. */
-  arrangement_stage?: ArrangementStage | null;
-  trip_id?: string | null;
-  trip_no?: string | null;
-  trip_date?: string | null;
-  trip_stop_no?: number | null;
-  trip_eta_offset_s?: number | null;
-};
-
-export type ArrangementStage = 'PENDING_DATE' | 'PENDING_TIME' | 'TIME_ARRANGED';
 
 export const ARRANGEMENT_STAGE_LABEL: Record<ArrangementStage, string> = {
   PENDING_DATE: 'Pending Date Arrangement',
@@ -371,13 +226,14 @@ export type PlanningLineItem = {
   cancelled: boolean | null;
 };
 
-export function useDeliveryPlanningLines(docNo: string | null | undefined) {
+/** `part` is a split row's own goods: its delivery order id, 'BALANCE', or null for the whole order. */
+export function useDeliveryPlanningLines(docNo: string | null | undefined, part: string | null) {
   return useQuery({
-    queryKey: ['delivery-planning', 'lines', docNo],
+    queryKey: ['delivery-planning', 'lines', docNo, part],
     enabled: !!docNo,
     queryFn: () =>
       authedFetch<{ items: PlanningLineItem[] }>(
-        `/delivery-planning/${encodeURIComponent(docNo!)}/lines`,
+        `/delivery-planning/${encodeURIComponent(docNo!)}/lines${part ? `?part=${encodeURIComponent(part)}` : ''}`,
       ).then((r) => r.items),
     staleTime: 30_000,
   });
@@ -390,6 +246,7 @@ export const HC_SUBSTATUS_VALUES = [
 export type HcSubstatus = (typeof HC_SUBSTATUS_VALUES)[number];
 
 export type HcFieldsPatch = {
+  balanceOnly?: boolean;
   possessionDate?: string | null;
   houseType?: string | null;
   replacementDisposal?: string | null;
@@ -459,6 +316,17 @@ const SO_FIELD_COLUMNS = [
   ['amendReason', 'amend_reason'],
 ] as const satisfies ReadonlyArray<readonly [keyof HcFieldsPatch, keyof PlanningOrder]>;
 
+function soDocsOfTarget(qc: QueryClient, t: { type: string; id: string }): string[] {
+  if (t.type !== 'do') return [t.id];
+  const docs = new Set<string>();
+  for (const [, prev] of qc.getQueriesData<PlanningResponse>({ queryKey: ['delivery-planning'] })) {
+    for (const o of prev?.orders ?? []) {
+      if (o.row_type === 'so' && (o.row_do_id === t.id || o.delivery_orders.some((d) => d.id === t.id))) docs.add(o.so_doc_no);
+    }
+  }
+  return [...docs];
+}
+
 export function useUpdateDeliveryFields() {
   const qc = useQueryClient();
   return useMutation({
@@ -471,9 +339,9 @@ export function useUpdateDeliveryFields() {
        SO-context fields only: they land on the SO whether or not a DO exists.
        A Service Case job takes the same patch: its re-read is the whole board. */
     onMutate: async (vars) => {
-      if (vars.type !== 'so' && vars.type !== 'assr') return { snapshots: [] };
-      const isTarget = (o: PlanningOrder) => (vars.type === 'so'
-        ? o.row_type === 'so' && o.so_doc_no === vars.id
+      if (vars.type !== 'so' && vars.type !== 'do' && vars.type !== 'assr') return { snapshots: [] };
+      const isTarget = (o: PlanningOrder) => (vars.type !== 'assr'
+        ? isTargetRow(o, vars as SoRowTarget)
         : o.row_type === 'assr' && String(o.assr_id) === vars.id && o.job_kind === vars.jobKind
           && assrSeqOf(o.so_doc_no) === (vars.assrSeq ?? 1));
       const patch: Partial<PlanningOrder> = {};
@@ -496,8 +364,8 @@ export function useUpdateDeliveryFields() {
     onError: (_err, _vars, ctx) => {
       for (const [key, prev] of ctx?.snapshots ?? []) qc.setQueryData(key, prev);
     },
-    onSuccess: (_res, vars) => (vars.type === 'so'
-      ? scheduleRowRefresh(qc, [vars.id])
+    onSuccess: (_res, vars) => (vars.type === 'so' || vars.type === 'do'
+      ? scheduleRowRefresh(qc, soDocsOfTarget(qc, vars))
       : scheduleBoardRefresh(qc, [['delivery-planning']])),
   });
 }
@@ -631,7 +499,10 @@ export function useCreateDpOrder() {
   return useMutation({
     mutationFn: (body: DpOrderCreate) =>
       authedFetch<{ dpOrder: unknown }>(`/dp-orders`, { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['delivery-planning'] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['stock-transfers'] });
+      return qc.invalidateQueries({ queryKey: ['delivery-planning'] });
+    },
   });
 }
 
@@ -826,6 +697,10 @@ export type SendDeliveryMessagesBody = {
      delivery send folds in same-date siblings as a backstop; a doc listed here
      is left out, so the opt-out wins (owner 2026-12-03). */
   excludeDocNos?: string[];
+  /* The ticked delivery orders of orders split into several rows: the message
+     quotes their own date (owner 2026-12-22). */
+  doIds?: string[];
+  routeChangeDate?: string;
   driverInfo?: { driverName: string; driverContact: string; driverIc: string; carPlate: string; deliveryTime: string };
 };
 
@@ -843,13 +718,13 @@ export type CoDeliverySibling = {
   effective_date: string;
   delivery_message_status: string | null;
 };
-export function useCoDeliverySiblings(docNos: string[], enabled: boolean) {
-  const key = [...docNos].sort().join(',');
+export function useCoDeliverySiblings(docNos: string[], doIds: string[], enabled: boolean) {
+  const key = [...docNos, ...doIds].sort().join(',');
   return useQuery({
     queryKey: ['delivery-messages', 'cosiblings', key],
     enabled: enabled && docNos.length > 0,
     queryFn: () => authedFetch<{ siblings: CoDeliverySibling[] }>(`/delivery-messages/cosiblings`, {
-      method: 'POST', body: JSON.stringify({ docNos }),
+      method: 'POST', body: JSON.stringify({ docNos, doIds }),
     }),
   });
 }
@@ -884,6 +759,16 @@ export function useSendDeliveryMessages() {
       scheduleBoardRefresh(qc, [['delivery-planning']]);
     },
   });
+}
+
+/** Whether the server lets the Last Mile board send a new time after a route change. Off while loading or on an error. */
+export function useRouteChangeSendOn(): boolean {
+  const q = useQuery({
+    queryKey: ['delivery-messages', 'route-change'],
+    queryFn: () => authedFetch<{ on: boolean }>(`/delivery-messages/route-change`),
+    staleTime: Infinity,
+  });
+  return q.data?.on === true;
 }
 
 export type SyncContactsResult = {
@@ -925,6 +810,7 @@ export function useDeliveryMessageStatuses(docNos: string[]) {
 export type ScheduleDeliveryVars = {
   type: 'so' | 'do' | 'assr' | 'dp';
   id: string;
+  balanceOnly?: boolean;
   scheduleDate?: string | null;
   deliveryState?: DeliveryState | null;
   driverId?: string | null;
@@ -955,8 +841,9 @@ export type ScheduleDeliveryResult = {
 export function useScheduleDelivery() {
   const qc = useQueryClient();
   return useMutation<ScheduleDeliveryResult, Error, ScheduleDeliveryVars, { snapshots: Array<[readonly unknown[], PlanningResponse]> }>({
-    mutationFn: ({ type, id, scheduleDate, deliveryState, assrLegStatus, driverId, lorryId, helper1Id, helper2Id, jobKind, assrSeq, warehouseId, tripId, tripDate, stopNo, etaOffsetS, legDistanceM, legDurationS, threePlCostSen }) => {
+    mutationFn: ({ type, id, balanceOnly, scheduleDate, deliveryState, assrLegStatus, driverId, lorryId, helper1Id, helper2Id, jobKind, assrSeq, warehouseId, tripId, tripDate, stopNo, etaOffsetS, legDistanceM, legDurationS, threePlCostSen }) => {
       const body: Record<string, unknown> = {};
+      if (balanceOnly) body.balanceOnly = true;
       if (scheduleDate !== undefined) body.scheduleDate = scheduleDate;
       if (deliveryState !== undefined) body.deliveryState = deliveryState;
       if (assrLegStatus !== undefined) body.assrLegStatus = assrLegStatus;
@@ -993,7 +880,7 @@ export function useScheduleDelivery() {
                 && assrSeqOf(o.so_doc_no) === (vars.assrSeq ?? 1)
               : vars.type === 'dp'
                 ? o.row_type === 'dp' && o.so_doc_no === `DP:${vars.id}`
-                : o.so_doc_no === vars.id;
+                : isTargetRow(o, vars as SoRowTarget);
             if (!matches) return o;
             const next: PlanningOrder = { ...o };
             if (vars.deliveryState !== undefined && vars.deliveryState !== null) next.delivery_state = vars.deliveryState;
@@ -1021,8 +908,9 @@ export function useScheduleDelivery() {
       });
     },
     onSettled: (_res, _err, vars) => {
-      if (vars.type === 'so') {
-        scheduleRowRefresh(qc, [vars.id]);
+      const docs = vars.type === 'so' || vars.type === 'do' ? soDocsOfTarget(qc, vars) : [];
+      if (docs.length > 0) {
+        scheduleRowRefresh(qc, docs);
         scheduleBoardRefresh(qc, [['fleet-day'], ['scm-trips']]);
         return;
       }
@@ -1080,79 +968,110 @@ export function useAssignDoCrew() {
         qc.setQueriesData<PlanningResponse>({ queryKey: ['delivery-planning'] }, (d) => withSavedCrew(d));
         qc.setQueriesData<PlanningResponse>({ queryKey: ['mobile-delivery-planning'] }, (d) => withSavedCrew(d));
       }
-      scheduleBoardRefresh(qc, [['delivery-planning'], ['mfg-delivery-orders'], ['fleet-day'], ['scm-trips']]);
+      const docs = soDocsOfDo(qc, vars.doId);
+      if (docs.length > 0) scheduleRowRefresh(qc, docs);
+      scheduleBoardRefresh(qc, [...(docs.length > 0 ? [] : [['delivery-planning']]), ['mfg-delivery-orders'], ['fleet-day'], ['scm-trips']]);
     },
   });
 }
 
 
-type DeliverablePickLine = { soItemId: string; docNo: string; remaining: number };
-
 export type ConvertSoResult = {
   converted: Array<{ docNo: string; doNumber: string }>;
-  skipped: Array<{ docNo: string; reason: 'already_delivered' }>;
+  skipped: Array<{ docNo: string; reason: 'already_delivered' | 'not_ready' }>;
   failed: Array<{ docNo: string; message: string }>;
+  leftNotReady: ConvertPickLine[];
+  needsAddress: ConvertNeedsAddress[];
+  cancelled: boolean;
+};
+
+/** An order Convert left out until staff look at its address; `picks` and `choice` create its DO once they confirm. */
+export type ConvertNeedsAddress = { docNo: string; check: AddressCheck; picks: ConvertPick[]; choice: NotReadyChoice | null };
+
+export type ConvertSosVars = {
+  docNos: string[];
+  chooseNotReady: (lines: ConvertPickLine[]) => Promise<NotReadyChoice | null>;
 };
 
 export function useConvertSosToDo() {
   const qc = useQueryClient();
 
   const keys = useRef(new Map<string, string>());
-  const keyFor = (docNo: string): string => {
-    const existing = keys.current.get(docNo);
+  const keyFor = (docNo: string, body: string): string => {
+    const k = `${docNo}\n${body}`;
+    const existing = keys.current.get(k);
     if (existing) return existing;
     const minted = newIdempotencyKey();
-    keys.current.set(docNo, minted);
+    keys.current.set(k, minted);
     return minted;
   };
 
-  return useMutation<ConvertSoResult, Error, { docNos: string[] }>({
-    mutationFn: async ({ docNos }) => {
+  return useMutation<ConvertSoResult, Error, ConvertSosVars>({
+    mutationFn: async ({ docNos, chooseNotReady }) => {
       const wanted = [...new Set(docNos.filter(Boolean))];
-      const out: ConvertSoResult = { converted: [], skipped: [], failed: [] };
+      const out: ConvertSoResult = { converted: [], skipped: [], failed: [], leftNotReady: [], needsAddress: [], cancelled: false };
       if (wanted.length === 0) return out;
 
       const qs = wanted.map((d) => encodeURIComponent(d)).join(',');
-      const { lines } = await authedFetch<{ lines: DeliverablePickLine[] }>(
+      const { lines } = await authedFetch<{ lines: ConvertPickLine[] }>(
         `/delivery-orders-mfg/deliverable-so-lines?docNos=${qs}`,
       );
-      const picksByDoc = new Map<string, Array<{ soItemId: string; qty: number }>>();
-      for (const l of lines) {
-        if (!l.soItemId || !(l.remaining > 0)) continue;
-        const arr = picksByDoc.get(l.docNo) ?? [];
-        arr.push({ soItemId: l.soItemId, qty: l.remaining });
-        picksByDoc.set(l.docNo, arr);
-      }
+      const notReady = notReadyLinesOf(lines);
+      const choice = notReady.length > 0 ? await chooseNotReady(notReady) : null;
+      if (notReady.length > 0 && choice == null) return { ...out, cancelled: true };
+      const picks = picksByDoc(lines, choice ?? 'all');
+      if (choice === 'ready_only') out.leftNotReady = notReady;
+      const notReadyOnly = new Set(allNotReadyDocs(lines, picks));
 
       for (const docNo of wanted) {
-        if (!picksByDoc.has(docNo)) out.skipped.push({ docNo, reason: 'already_delivered' });
+        if (!picks.has(docNo)) out.skipped.push({ docNo, reason: notReadyOnly.has(docNo) ? 'not_ready' : 'already_delivered' });
       }
 
-      const jobs = [...picksByDoc.entries()];
+      const jobs = [...picks.entries()];
       const LIMIT = 4;
       for (let i = 0; i < jobs.length; i += LIMIT) {
         const batch = jobs.slice(i, i + LIMIT);
-        await Promise.all(batch.map(async ([docNo, picks]) => {
+        await Promise.all(batch.map(async ([docNo, docPicks]) => {
           try {
+            const body = convertBody(docPicks, choice, 'later');
             const res = await authedFetch<{ id: string; doNumber: string }>(
               `/delivery-orders-mfg/from-sos`,
-              idempotentInit(keyFor(docNo), { method: 'POST', body: JSON.stringify({ picks }) }),
+              idempotentInit(keyFor(docNo, body), { method: 'POST', body }),
             );
             out.converted.push({ docNo, doNumber: res.doNumber });
           } catch (e) {
+            const check = parseAddressCheck((e as { body?: string } | null)?.body);
+            if (check) { out.needsAddress.push({ docNo, check, picks: docPicks, choice }); return; }
             out.failed.push({ docNo, message: e instanceof Error ? e.message : 'Something went wrong.' });
           }
         }));
       }
       return out;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['delivery-planning'] });
-      qc.invalidateQueries({ queryKey: ['mfg-delivery-orders'] });
-      qc.invalidateQueries({ queryKey: ['mfg-delivery-orders', 'deliverable-so-lines'], refetchType: 'all' });
-      invalidateSoLists(qc);
-      qc.invalidateQueries({ queryKey: ['inventory'] });
+    onSuccess: () => refreshAfterConvert(qc),
+  });
+}
+
+function refreshAfterConvert(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ['delivery-planning'] });
+  qc.invalidateQueries({ queryKey: ['mfg-delivery-orders'] });
+  qc.invalidateQueries({ queryKey: ['mfg-delivery-orders', 'deliverable-so-lines'], refetchType: 'all' });
+  invalidateSoLists(qc);
+  qc.invalidateQueries({ queryKey: ['inventory'] });
+}
+
+/** Creates the DO of an order whose address staff confirmed (`ConvertNeedsAddress`). */
+export function useConvertConfirmedSo() {
+  const qc = useQueryClient();
+  const keys = useRef(new Map<string, string>());
+  return useMutation({
+    mutationFn: ({ docNo, check, picks, choice }: ConvertNeedsAddress) => {
+      const body = convertBody(picks, choice, check);
+      const key = keys.current.get(docNo + body) ?? newIdempotencyKey();
+      keys.current.set(docNo + body, key);
+      return authedFetch<{ id: string; doNumber: string }>('/delivery-orders-mfg/from-sos', idempotentInit(key, { method: 'POST', body }));
     },
+    onSuccess: () => refreshAfterConvert(qc),
   });
 }
 

@@ -1,5 +1,6 @@
 import { SELF, env } from "cloudflare:test";
 import { describe, expect, test } from "vitest";
+import { storedTokenKey } from "../src/services/storedToken";
 import { createSession, hashPassword } from "../src/services/auth";
 
 /* Required password change (docs/staging-dump-artifact-exposure-coe.md: staff
@@ -39,6 +40,8 @@ async function seedMember(opts: { flagged: boolean; permissions?: string[] }) {
   )
     .bind(email, await hashPassword(OLD_PW), Number(role.meta.last_row_id), opts.flagged ? "2026-11-10 00:00:00" : null)
     .run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_companies (user_id INTEGER, company_id INTEGER)`).run();
+  await env.DB.prepare(`INSERT INTO user_companies VALUES (?, 1)`).bind(user.meta.last_row_id).run();
   return { email, id: Number(user.meta.last_row_id) };
 }
 
@@ -122,7 +125,7 @@ describe("required password change", () => {
     expect(await flagOf(m.id)).toBeNull();
 
     const left = await sessionsOf(m.id);
-    expect(left).toEqual([{ token: out.token, origin: null }]);
+    expect(left).toEqual([{ token: await storedTokenKey(out.token!), origin: null }]);
     expect(left.some((s) => s.token === stale || s.token === token)).toBe(false);
 
     expect((await authed(out.token!, PROTECTED)).status).toBe(PASSED_AUTH);

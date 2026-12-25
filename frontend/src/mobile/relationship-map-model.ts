@@ -38,7 +38,8 @@ export const CHAIN_LEGEND = "Executed chain (anchored history)";
 
 export type FlowDocNav =
   | { kind: "so"; docNo: string }
-  | { kind: "module"; moduleKey: string; id: string };
+  | { kind: "module"; moduleKey: string; id: string }
+  | { kind: "case"; id: number };
 
 /** The navigation bundle the shell (MobileApp) provides: `can` answers whether
  *  this user's position may open the destination (the same nav gate the menu

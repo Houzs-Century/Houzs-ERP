@@ -64,7 +64,7 @@ export async function refuseForeignProject(
 }
 
 export const FOREIGN_ATTACHMENT_PREFIXES = [
-  "mail-outbox/", "mail/", "hr-punch/", "user/", "memos/", "assr/",
+  "mail-outbox/", "mail/", "hr-punch/", "hr-leave/", "user/", "memos/", "assr/",
   "announcements/", "fleet/", "branding/", "driver/",
 ] as const;
 

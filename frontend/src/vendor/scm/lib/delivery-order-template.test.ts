@@ -67,7 +67,7 @@ const HEADER = {
   driver_name: null as string | null,
   vehicle: null as string | null,
   address1: '50, Jalan Elitis Suria, Valencia',
-  address2: null,
+  address2: null as string | null,
   city: 'Sungai Buloh',
   state: 'Selangor',
   postcode: '47000',
@@ -178,7 +178,7 @@ function capture(doc: JsPdf): {
   return { spans, fills, inks, faces, sizes };
 }
 
-async function renderDo(items: ReturnType<typeof itemAt>[], header: typeof HEADER = HEADER) {
+async function renderDo(items: ReturnType<typeof itemAt>[], header: typeof HEADER = HEADER, onDoc: ((doc: JsPdf) => void) | null = null) {
   const [{ jsPDF }, { default: autoTable }, { renderDeliveryOrderInto, DO_PAGE_FORMAT }] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),
@@ -186,6 +186,7 @@ async function renderDo(items: ReturnType<typeof itemAt>[], header: typeof HEADE
   ]);
   const doc = new jsPDF({ unit: 'mm', format: DO_PAGE_FORMAT });
   const captured = capture(doc);
+  onDoc?.(doc);
   await renderDeliveryOrderInto(doc, autoTable, header as never, items as never, { logo: LOGO });
   return { doc, ...captured };
 }
@@ -197,6 +198,17 @@ afterEach(() => {
 });
 
 describe('Delivery Order — Theme C template', () => {
+  test('prints every word of two 150-character address lines, above the items', async () => {
+    const line = (tag: string) => Array.from({ length: 21 }, (_, i) => `${tag}${String(i).padStart(5, '0')}`).join(' ');
+    const address1 = line('A'); const address2 = line('B');
+    const { spans } = await renderDo([itemAt(1)], { ...HEADER, address1, address2 });
+    const words = `${address1} ${address2}`.split(' ');
+    const of = (w: string) => spans.find((s) => s.text.includes(w));
+    expect(words.filter((w) => !of(w))).toEqual([]);
+    const item = spans.find((s) => s.text.includes('XAMMAR-1'))!;
+    expect(Math.max(...words.map((w) => of(w)!.y))).toBeLessThan(item.y);
+  });
+
   /* Owner 2026-11-27: the issue date is kept on the record, never printed. */
   test('the printed DO carries no issue date', async () => {
     const { spans } = await renderDo([itemAt(1)]);
@@ -345,7 +357,7 @@ describe('Delivery Order — Theme C template', () => {
     expect(spans.some((s) => s.text === '2990-DO-2608-007 · Page : 1 of 1')).toBe(true);
   });
 
-  test('Houzs splits SO No from the customer Ref No.; 2990 keeps one SO Ref', async () => {
+  test('both companies print our SO number and the customer Ref No.', async () => {
     /* Owner 2026-08-07. The customer reference resolves po_doc_no →
        customer_so_no → ref, the same order the DO detail page uses, so the sheet
        and the screen never name a different one. */
@@ -366,8 +378,26 @@ describe('Delivery Order — Theme C template', () => {
     setBrandingCache({ ...BRANDING_2990 }, '2990');
     const two990 = await renderDo([itemAt(1)], withRefs as typeof HEADER);
     expect(two990.spans.some((s) => s.text === 'SO Ref')).toBe(true);
-    expect(two990.spans.some((s) => s.text === 'Ref No.')).toBe(false);
-    expect(two990.spans.some((s) => s.text === 'CUST-PO-8891')).toBe(false);
+    expect(two990.spans.some((s) => s.text === 'Ref No.')).toBe(true);
+    expect(two990.spans.some((s) => s.text === 'CUST-PO-8891')).toBe(true);
+  });
+
+  test('a line with no goods source yet prints its PO, its SO remark and the header note', async () => {
+    const { sourceCellValues } = await import('./delivery-order-pdf');
+    setBrandingCache({ ...BRANDING_2990 }, '2990');
+    const line = {
+      ...itemAt(1),
+      description: 'DINING CHAIR',
+      source_pos: [] as string[],
+      so_po_numbers: ['2990-PO-2611-113'],
+      so_remark: 'DC-209 LB',
+    };
+    const { spans } = await renderDo([line], { ...HEADER, note: 'Supplier delivers direct' } as typeof HEADER);
+    const text = spans.map((s) => s.text).join(' ');
+    expect(text).toContain('PO: 2990-PO-2611-113');
+    expect(sourceCellValues(line)).toEqual([]);
+    expect(text).toContain('Remark: DC-209 LB');
+    expect(text).toContain('Supplier delivers direct');
   });
 
   test('the customer reference falls back through the three columns in order', async () => {
@@ -547,6 +577,25 @@ describe('Delivery Order — Theme C template', () => {
 
     expect(wide.w / wide.h).toBeCloseTo(3508 / 1561, 1);
     expect(square.w / square.h).toBeCloseTo(1, 1);
+  });
+
+  test('the logo sits in the middle of the company block, not pinned to its top', async () => {
+    setBrandingCache(
+      { ...BRANDING_2990, csPhone: '+60 11-6155 6133', csEmail: 'operation@houzscentury.com' },
+      '2990',
+    );
+    const images: Array<{ y: number; h: number }> = [];
+    const { spans } = await renderDo([itemAt(1)], HEADER, (doc) => {
+      const addImage = doc.addImage.bind(doc);
+      vi.spyOn(doc, 'addImage').mockImplementation(((...args: unknown[]) => {
+        images.push({ y: Number(args[3]), h: Number(args[5]) });
+        return (addImage as (...a: unknown[]) => unknown)(...args);
+      }) as typeof doc.addImage);
+    });
+    const logo = images[0]!;
+    const top = spans.find((s) => s.text === BRANDING_2990.companyName)!.y - 4;
+    const bottom = spans.find((s) => s.text === 'operation@houzscentury.com')!.y;
+    expect(Math.abs(logo.y + logo.h / 2 - (top + bottom) / 2)).toBeLessThan(2);
   });
 
   test('the customer-service contact prints when the company has set one', async () => {

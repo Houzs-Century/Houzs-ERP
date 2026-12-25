@@ -97,10 +97,15 @@ export type AttendanceDay = {
   employeeId: number;
   workDate: string;
   status: AttendanceStatus;
+  halfLeave: string | null;
   in: PunchSide | null;
   out: PunchSide | null;
   open: boolean;
+  forgotOut: boolean;
+  shiftEndMin: number;
+  segments: { in: PunchSide; out: PunchSide | null }[];
   lateMin: number;
+  lateBeforeAdjustMin?: number | null;
   regularMin: number;
   otMin: number;
   shortfallMin: number;
@@ -126,6 +131,24 @@ export type PunchSitesResponse = { sites: PunchSiteOut[]; settings: PunchSetting
 export const useAttendance = (date: string): QueryState<AttendanceResponse> =>
   useQuery(`${HR}/attendance`, () => api.get<AttendanceResponse>(`${HR}/attendance?date=${encodeURIComponent(date)}`), [date]);
 
+export type AttendanceTransaction = {
+  employeeId: number;
+  empNo: string;
+  name: string;
+  department: string | null;
+  workDate: string;
+  shiftStart: string;
+  shiftEnd: string;
+  restDay: boolean;
+  holiday: string | null;
+  earlyOutMin: number;
+  day: AttendanceDay | null;
+};
+export type AttendanceTransactionsResponse = { from: string; to: string; rows: AttendanceTransaction[]; canManage: boolean };
+
+export const useAttendanceTransactions = (from: string, to: string): QueryState<AttendanceTransactionsResponse> =>
+  useQuery(`${HR}/attendance/transactions`, () => api.get<AttendanceTransactionsResponse>(`${HR}/attendance/transactions?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`), [from, to]);
+
 export const usePunchSites = (): QueryState<PunchSitesResponse> =>
   useQuery(`${HR}/punch-sites`, () => api.get<PunchSitesResponse>(`${HR}/punch-sites`));
 
@@ -137,6 +160,7 @@ export type WorkDay = {
   employeeId: number;
   workDate: string;
   status: AttendanceStatus;
+  halfLeave: string | null;
   clockIn: string | null;
   clockOut: string | null;
   outSource: "PHONE" | "MANUAL" | "AUTO" | null;
@@ -232,6 +256,7 @@ export type Payslip = {
 };
 export type PayrollResponse = {
   period: string;
+  cycle: { from: string; to: string };
   stored: boolean;
   projected: boolean;
   locked: boolean;
@@ -269,6 +294,18 @@ export type Penalty = {
   rejectedReason: string | null;
   lines: { id: number; employeeId: number; empNo: string; name: string; amountSen: number; payrollPeriod: string | null; posted: boolean }[];
 };
+
+export type LateDay = {
+  workDate: string;
+  shiftStart: string;
+  clockIn: string;
+  punchLateMin: number;
+  lateMin: number;
+  adjustment: { lateMin: number; reason: string; byName: string | null } | null;
+};
+export type LateDaysResponse = { from: string; to: string; days: LateDay[]; lateDays: number; forfeitOver: number; lateFromMin: number; locked: boolean; canManage: boolean };
+export const useLateDays = (period: string, employeeId: number): QueryState<LateDaysResponse> =>
+  useQuery(`${HR}/late-days`, () => api.get<LateDaysResponse>(`${HR}/late-days?period=${period}&employeeId=${employeeId}`), [period, employeeId]);
 
 export const usePayroll = (period: string): QueryState<PayrollResponse> => useQuery(`${HR}/payroll`, () => api.get<PayrollResponse>(`${HR}/payroll?period=${period}`), [period]);
 export const useAdvances = (period: string): QueryState<{ period: string; advances: Advance[]; totalSen: number; canManage: boolean }> =>

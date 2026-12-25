@@ -23,6 +23,7 @@ import { useChoice } from "../vendor/scm/components/ChoiceDialog";
 import { CaseAccessAcc } from "./CaseAccessAcc";
 import { todayMyt } from "../vendor/scm/lib/dates";
 import { DateField } from "../vendor/scm/components/DateField";
+import { PhoneInput } from "../vendor/scm/components/PhoneInput";
 import {
   ASSR_STAGES,
   activeAssrStages,
@@ -65,6 +66,8 @@ import {
   type AssrNoteAudience as NoteAudience,
 } from "../vendor/scm/lib/assr/case-fields";
 import "./mobile.css";
+import { PodPhotoAlbum } from "../components/scm-v2/PodPhotoAlbum";
+import { reportPhotoPaths, useServiceCaseDraft, type ServiceCaseDraft } from "../vendor/scm/lib/delivery-issue-queries";
 import { FormTouchScope, useFormGuard } from "../hooks/useLeaveGuard";
 import { CaseAddressFields, CASE_ADDRESS_MOBILE } from "../components/assr/CaseAddressFields";
 import { formatCaseAddress } from "../vendor/scm/lib/assr-case-address";
@@ -201,20 +204,23 @@ function useAssignableUsers(): PicUser[] {
  *  (Overview / Stage / Info / Timeline) + new-case sheet, all wired to
  *  the core /api/assr backend. A non-director Sales rep opens the READ-ONLY
  *  detail instead (owner 2026-07-23), keeping the list + create sheet as on
- *  desktop. The predicate is IMPORTED; the why is in MobileMyCaseDetail. */
-export function MobileServiceCase({ onBack, startNew = false, onRaiseExchangePo }: { onBack?: () => void; startNew?: boolean; onRaiseExchangePo?: () => void }) {
+ *  desktop. The predicate is IMPORTED; the why is in MobileMyCaseDetail.
+ *  `opened`: one case opened from another screen, which Back (`onBack`) returns to. */
+export function MobileServiceCase({ onBack, startNew = false, opened = null, onRaiseExchangePo }: {
+  onBack?: () => void; startNew?: boolean; opened?: { id: number; backLabel: string } | null; onRaiseExchangePo?: () => void;
+}) {
   const { user } = useAuth();
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(opened?.id ?? null);
   const [showNew, setShowNew] = useState(startNew);
 
   if (openId != null) {
     const Detail = isSalesNonDirector(user) ? MobileMyCaseDetail : CaseDetail;
-    return <Detail id={openId} onBack={() => setOpenId(null)} onRaiseExchangePo={onRaiseExchangePo} />;
+    return <Detail id={openId} backLabel={opened?.backLabel ?? null} onBack={() => (opened ? onBack?.() : setOpenId(null))} onRaiseExchangePo={onRaiseExchangePo} />;
   }
   return (
     <>
       <CaseList onBack={onBack} onOpen={setOpenId} onNew={() => setShowNew(true)} />
-      {showNew && <NewCaseSheet onClose={() => setShowNew(false)} onOpen={setOpenId} />}
+      {showNew && <NewCaseSheet report={null} onClose={() => setShowNew(false)} onOpen={setOpenId} />}
     </>
   );
 }
@@ -576,7 +582,7 @@ function Avatar({ name, size = 38 }: { name: string; size?: number }) {
 
 type DetailTab = "overview" | "stage" | "info" | "timeline";
 
-function CaseDetail({ id, onBack, onRaiseExchangePo }: { id: number; onBack: () => void; onRaiseExchangePo?: () => void }) {
+function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; backLabel: string | null; onBack: () => void; onRaiseExchangePo?: () => void }) {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const notify = useNotify();
@@ -990,7 +996,7 @@ function CaseDetail({ id, onBack, onRaiseExchangePo }: { id: number; onBack: () 
       <header className="hdr" style={{ paddingBottom: 0 }}>
         <div className="hdr-row">
           <button className="back" onClick={onBack}>
-            <span className="chev">‹</span> Cases
+            <span className="chev">‹</span> {backLabel ?? "Cases"}
           </button>
           {!isLoading && !error && (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 7, flex: "none" }}>
@@ -1013,6 +1019,9 @@ function CaseDetail({ id, onBack, onRaiseExchangePo }: { id: number; onBack: () 
           <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>
             Assigned {[assignedTo, assignedTo2].filter(Boolean).map(String).join(" · ")}
           </div>
+        ) : null}
+        {get(c, "openedFrom", "opened_from") ? (
+          <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>Opened from {String(get(c, "openedFrom", "opened_from"))}</div>
         ) : null}
         <div style={{ display: "flex", gap: 2, marginTop: 8 }}>
           {TABS.map((t) => (
@@ -1273,7 +1282,7 @@ function CaseDetail({ id, onBack, onRaiseExchangePo }: { id: number; onBack: () 
                     { key: "doc_no", label: "SO No", value: get(c, "docNo", "doc_no"), type: "so" },
                     { key: "ref_no", label: "Ref No.", value: get(c, "refNo", "ref_no"), type: "text" },
                     { key: "customer_name", label: "Customer", value: customer(c) === "—" ? "" : customer(c), type: "text" },
-                    { key: "phone", label: "Phone", value: get(c, "phone", "customerPhone", "customer_phone"), type: "text" },
+                    { key: "phone", label: "Phone", value: get(c, "phone", "customerPhone", "customer_phone"), type: "phone" },
                     { key: "customer_email", label: "Email", value: get(c, "customerEmail", "customer_email"), type: "text" },
                     { key: "location", label: "Location", value: get(c, "location", "customerState", "customer_state"), type: "text" },
                     { key: "sales_agent", label: "Agent", value: get(c, "salesAgent", "sales_agent", "agent"), type: "text" },
@@ -1708,21 +1717,53 @@ function CloseCaseSheet({ busy, onClose, onConfirm }: {
   );
 }
 
-function NewCaseSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id: number) => void }) {
+/** The same form filled from a delivery crew's report; the desktop twin is
+ *  NewCaseFromReport (pages/ServiceCases.tsx). On <body>: it opens over another
+ *  screen's own scroll area. */
+export function MobileNewCaseFromReport({ issueId, onClose, onOpen }: { issueId: string; onClose: () => void; onOpen: (id: number) => void }) {
+  const draft = useServiceCaseDraft(issueId);
+  const report = draft.data;
+  if (report && report.assr_case_id === null) {
+    return createPortal(<NewCaseSheet report={report} onClose={onClose} onOpen={onOpen} />, document.body);
+  }
+  const caseId = report?.assr_case_id ?? null;
+  return createPortal(
+    <SheetShell title="New Service Case" onClose={onClose}>
+      {draft.isError ? (
+        <>
+          <div role="alert" style={{ fontSize: 12.5, color: RED, marginBottom: 12 }}>{draft.error.message}</div>
+          <button className="btn" onClick={() => { void draft.refetch(); }}>Try again</button>
+        </>
+      ) : caseId !== null ? (
+        <>
+          <div style={{ fontSize: 13, color: INK, marginBottom: 12 }}>Service case {report?.assr_no ?? caseId} was already opened for this report.</div>
+          <button className="btn" onClick={() => { onClose(); onOpen(caseId); }}>Open the case</button>
+        </>
+      ) : (
+        <div style={{ fontSize: 12.5, color: MUTED }}>Loading the report…</div>
+      )}
+    </SheetShell>,
+    document.body,
+  );
+}
+
+function NewCaseSheet({ report, onClose, onOpen }: { report: ServiceCaseDraft | null; onClose: () => void; onOpen: (id: number) => void }) {
   const { markTouched, allowLeave, guardedBack: guardedClose } = useFormGuard(onClose);
   const qc = useQueryClient();
   const notify = useNotify();
-  const issueCatOptions = useLookupNames("issue-categories", ISSUE_CATEGORY_OPTIONS as readonly string[]);
-  const [docNo, setDocNo] = useState("");
+  const issueCatNames = useLookupNames("issue-categories", ISSUE_CATEGORY_OPTIONS as readonly string[]);
+  const issueCatOptions = [...new Set([...issueCatNames, ...(report?.issue_category ? [report.issue_category] : [])])];
+  const reportSo = report?.doc_no ?? null;
+  const [docNo, setDocNo] = useState(reportSo ?? "");
   const [soQuery, setSoQuery] = useState("");
-  const [soPicked, setSoPicked] = useState<SoHit | null>(null);
+  const [soPicked, setSoPicked] = useState<SoHit | null>(reportSo ? { doc_no: reportSo, debtor_name: report?.customer_name } : null);
   const { results: soResults, loading: soLoading, error: soError } = useSoSearch(soPicked ? "" : soQuery);
   type SelItem = { item_code: string; item_description: string | null; qty: number };
   const [selItems, setSelItems] = useState<SelItem[]>([]);
   const [manualCode, setManualCode] = useState("");
-  const [complaint, setComplaint] = useState("");
-  const [category, setCategory] = useState("");
-  const [issueNo, setIssueNo] = useState("");
+  const [complaint, setComplaint] = useState(report?.complaint_issue ?? "");
+  const [category, setCategory] = useState(report?.issue_category ?? "");
+  const [issueNo, setIssueNo] = useState(report?.ref_no ?? "");
   const [customerEmail, setCustomerEmail] = useState("");
   const [complainedDate] = useState<string>(() => todayMyt());
   const { data: soItemsData } = useQuery({
@@ -1808,6 +1849,7 @@ function NewCaseSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id: n
         ref_no: issueNo.trim() || null,
         customer_email: customerEmail.trim() || null,
         complained_date: complainedDate || null,
+        ...(report ? { delivery_issue_id: report.id } : {}),
       });
       const id = Number(get(res ?? {}, "id"));
       if (id && files.length) {
@@ -1833,16 +1875,6 @@ function NewCaseSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id: n
       allowLeave(); onClose();
       if (id) onOpen(id);
     },
-    onError: async (e: any) => {
-      // Duplicate-open-case guard (owner 2026-07-22) — the server returns 409
-      // with { error: 'duplicate_open_case', message, existing:[...] } when
-      // any picked item is already attached to an open case on this SO.
-      const errCode = e?.response?.body?.error ?? e?.body?.error;
-      const errMsg  = e?.response?.body?.message ?? e?.body?.message;
-      if (errCode === 'duplicate_open_case' && typeof errMsg === 'string') {
-        await notify({ title: "Duplicate case", body: errMsg, tone: "error" });
-      }
-    },
   });
 
   // Issue category is required (owner ruling 2026-07-19). Items may be empty (owner
@@ -1858,6 +1890,7 @@ function NewCaseSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id: n
             <div>
               <div className="eyebrow">Document</div>
               <div className="scr-title" style={{ marginTop: 2 }}>New Service Case</div>
+              {report && <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>From {report.reported_on}. No case is opened until you press Create Service Case.</div>}
             </div>
             <span onClick={guardedClose} role="button" aria-label="Close" style={{ fontSize: 24, color: MUTED, cursor: "pointer", lineHeight: 1 }}>×</span>
           </div>
@@ -1876,7 +1909,7 @@ function NewCaseSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id: n
                         <div className="money" style={{ fontSize: 12, fontWeight: 700, color: INK }}>{String(get(soPicked, "docNo", "doc_no"))}</div>
                         <div style={{ fontSize: 11, color: MUTED, ...cellEllipsis }}>{String(get(soPicked, "debtorName", "debtor_name") ?? "—")}</div>
                       </div>
-                      <button onClick={clearSo} aria-label="Change SO" className="tinybtn" style={{ flex: "none", padding: "3px 9px" }}>Change</button>
+                      {!reportSo && <button onClick={clearSo} aria-label="Change SO" className="tinybtn" style={{ flex: "none", padding: "3px 9px" }}>Change</button>}
                     </div>
                     {existingSoCases.length > 0 && (
                       <div style={{ marginTop: 7, border: `1px solid ${WARN}`, background: WARN_BG, borderRadius: 10, padding: "8px 10px" }}>
@@ -1936,7 +1969,7 @@ function NewCaseSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id: n
                 )}
               </div>
               <div className="fld">
-                <span className="fld-l">Affected products * ({selItems.length})</span>
+                <span className="fld-l">{report ? "Affected products" : "Affected products *"} ({selItems.length})</span>
                 {selItems.map((it) => (
                   <div key={it.item_code} style={{ display: "flex", alignItems: "center", gap: 8, border: `1px solid ${DIM}`, borderRadius: 10, padding: "8px 10px", marginBottom: 6, background: "var(--hz-c-surface)" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -2019,7 +2052,7 @@ function NewCaseSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id: n
                   </div>
                 )}
                 {!selItems.length && (
-                  <div style={{ fontSize: 10, color: GREY, marginTop: 4 }}>Add at least one affected product. Adjust the quantity per product with − / +.</div>
+                  <div style={{ fontSize: 10, color: GREY, marginTop: 4 }}>{report ? "Choose the item with the problem." : "Add at least one affected product. Adjust the quantity per product with − / +."}</div>
                 )}
               </div>
             </div>
@@ -2030,7 +2063,7 @@ function NewCaseSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id: n
             <div className="so-bd">
               <label className="fld">
                 <span className="fld-l">Issue description *</span>
-                <textarea value={complaint} onChange={(e) => setComplaint(e.target.value)} rows={3} placeholder="Describe the issue…" className="fld-i" style={{ resize: "none" }} />
+                <textarea value={complaint} onChange={(e) => setComplaint(e.target.value)} rows={report ? 6 : 3} placeholder="Describe the issue…" className="fld-i" style={{ resize: "none" }} />
               </label>
               <label className="fld">
                 <span className="fld-l">Issue category *</span>
@@ -2079,6 +2112,16 @@ function NewCaseSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id: n
             </div>
           </div>
 
+          {report && report.photo_count > 0 && (
+            <div className="so-card">
+              <div className="so-hd"><h2 className="so-ti">Photos from the driver</h2></div>
+              <div className="so-bd">
+                <PodPhotoAlbum paths={reportPhotoPaths(report)} fileStem={`delivery-report-${report.reported_on}`} title={report.reported_on} />
+                <div style={{ fontSize: 10, color: GREY, marginTop: 7 }}>These are kept on the case.</div>
+              </div>
+            </div>
+          )}
+
           <div className="so-card">
             <div className="so-hd"><h2 className="so-ti">Defect photos / videos</h2><span className="so-sub">{files.length} / 5</span></div>
             <div className="so-bd">
@@ -2110,24 +2153,26 @@ function NewCaseSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id: n
               </UploadDropZone>
             </div>
           </div>
-
-          {create.isError && <div style={{ fontSize: 12, color: "var(--red)" }}>Couldn't create the case. Check the SO number and try again.</div>}
         </div>
 
         <footer className="actbar">
+          {create.isError && <div role="alert" style={{ fontSize: 12, color: "var(--red)", marginBottom: 6 }}>{create.error.message}</div>}
           {!valid && <div role="status" style={{ fontSize: 12, color: "var(--red)", marginBottom: 6 }}>Still needed: {missing.join(", ")}</div>}
-          <button
-            onClick={() => valid && create.mutate()}
-            disabled={!valid || create.isPending}
-            className="btn"
-            style={{ background: valid ? TEAL : "#c9c1b4", cursor: valid ? "pointer" : "default" }}
-          >
-            {create.isPending
-              ? uploadProgress
-                ? `Uploading ${uploadProgress.done}/${uploadProgress.total}…`
-                : "Creating…"
-              : "Create Service Case"}
-          </button>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 8 }}>
+            <button className="btn-ghost" onClick={guardedClose} disabled={create.isPending}>Cancel</button>
+            <button
+              onClick={() => valid && create.mutate()}
+              disabled={!valid || create.isPending}
+              className="btn"
+              style={{ background: valid ? TEAL : "#c9c1b4", cursor: valid ? "pointer" : "default" }}
+            >
+              {create.isPending
+                ? uploadProgress
+                  ? `Uploading ${uploadProgress.done}/${uploadProgress.total}…`
+                  : "Creating…"
+                : "Create Service Case"}
+            </button>
+          </div>
         </footer>
       </div>
     </div></FormTouchScope>
@@ -2251,7 +2296,7 @@ type EditField = {
   key: string;
   label: string;
   value: any;
-  type: "text" | "textarea" | "date" | "select" | "so" | "chips";
+  type: "text" | "textarea" | "date" | "select" | "so" | "chips" | "phone";
   options?: { value: string; label: string }[];
   chipOptions?: string[];
 };
@@ -2362,6 +2407,8 @@ function EditableAcc({
                     value={draft[f.key] ?? ""}
                     onChange={(v) => setDraft((d) => ({ ...d, [f.key]: v }))}
                   />
+                ) : f.type === "phone" ? (
+                  <PhoneInput aria-label={f.label} className="fld-i" value={draft[f.key] ?? ""} disabled={busy} onChange={(v) => setDraft((d) => ({ ...d, [f.key]: v }))} />
                 ) : f.type === "date" ? (
                   <DateField fullWidth className="fld-i" value={draft[f.key] ?? ""} onChange={(iso) => setDraft((d) => ({ ...d, [f.key]: iso }))} />
                 ) : (
@@ -2874,7 +2921,7 @@ function AttachThumb({ att, onArchive, onVisibility }: { att: Any; onArchive: ()
 
   const openPdf = async (): Promise<void> => {
     try {
-      await openAssrAttachment(String(key), contentType);
+      await openAssrAttachment(String(key), contentType, fileName || null);
     } catch (e: unknown) {
       await notify({ title: "Couldn't open file", body: e instanceof Error ? e.message : "Please try again.", tone: "error" });
     }

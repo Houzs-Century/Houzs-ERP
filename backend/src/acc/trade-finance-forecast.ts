@@ -15,8 +15,9 @@
 //
 // Planned draws: Finance names the suppliers the facility pays. Each of their
 // dues — a bill the books still owe (step 4's: on its plan, due date or term,
-// past due in the current month) or, from the current month on, a Forecast
-// P&L supplier figure after the supplier's term — is drawn in its month
+// past due in the current month) or, from the current month on, its figure or
+// its part of a Forecast P&L purchase line after the supplier's term (the
+// current month's less what it billed in it already) — is drawn in its month
 // unless unticked, and repaid a tenor later with its interest. No limit (D3).
 // The drawdown sits on the facility as money in; the bills it pays stay where
 // they are, so the month nets to nothing and the cash leaves at repayment.
@@ -120,7 +121,7 @@ export function tfPlan(input: TfPlanInput, months: readonly string[]): { legs: C
   const legs: CashLeg[] = [];
   const repaid = new Map<string, number>();
   const charged = new Map<string, number>();
-  const base = { source: 'tf' as const, ref: null, party: facility.lender };
+  const base = { source: 'tf' as const, ref: null, party: facility.lender, who: null };
   const repay = (ym: string, fromYm: string, sen: number, note: string): void => {
     legs.push({ ...base, ym, fromYm, flow: 'out', code: facility.code, key: facility.code, name: facility.name, sen, note });
     repaid.set(ym, (repaid.get(ym) ?? 0) + sen);

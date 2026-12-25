@@ -20,11 +20,33 @@ export interface AssrServiceTrip {
   trip_no: string | null;
   trip_date: string | null;
   driver: string | null;
+  driver_phone: string | null;
+  helper_1: string | null;
+  helper_1_phone: string | null;
+  helper_2: string | null;
+  helper_2_phone: string | null;
   helpers: string[];
   lorry: string | null;
+  pod: AssrServiceTripPod | null;
+}
+
+/** What the crew recorded on the phone for one trip (scm.job_progress). Only
+ *  photos filed on the case as live attachments are listed, so each key opens
+ *  through the case's own attachment route. */
+export interface AssrServiceTripPod {
+  departed_at: string | null;
+  arrived_at: string | null;
+  completed_at: string | null;
+  notes: string | null;
+  photo_keys: string[];
 }
 
 type CaseRow = Record<string, unknown>;
+type CrewOfTrip = {
+  driver_1_name: string | null; driver_1_contact: string | null; lorry_plate: string | null;
+  helper_1_name: string | null; helper_2_name: string | null;
+  helper_1_contact?: string | null; helper_2_contact?: string | null;
+};
 type LegType = AssrServiceTrip["leg_type"];
 
 const BASE_LEG_COLUMNS: Record<LegType, { requested: string; sched: string; actual: string; cancelled: string; timeRange: string }> = {
@@ -65,8 +87,14 @@ function blankTrip(legType: LegType, seq: number, dates: { requested: unknown; s
     trip_no: null,
     trip_date: null,
     driver: null,
+    driver_phone: null,
+    helper_1: null,
+    helper_1_phone: null,
+    helper_2: null,
+    helper_2_phone: null,
     helpers: [],
     lorry: null,
+    pod: null,
   };
 }
 
@@ -93,8 +121,38 @@ export function extraServiceTrips(legRows: CaseRow[]): Array<{ legId: number; tr
 
 const tripDay = (t: AssrServiceTrip): string => t.actual_date ?? t.trip_date ?? t.sched_date ?? t.requested_date ?? "9999-99-99";
 
+type ProgressRow = { leg: string; departed_at: string | null; arrived_at: string | null; completed_at: string | null; pod_photo_keys: unknown; pod_notes: string | null };
+
+export function podOf(row: ProgressRow, filedKeys: ReadonlySet<string>): AssrServiceTripPod | null {
+  const keys = Array.isArray(row.pod_photo_keys) ? row.pod_photo_keys.filter((k): k is string => typeof k === "string" && filedKeys.has(k)) : [];
+  const pod = { departed_at: textOf(row.departed_at), arrived_at: textOf(row.arrived_at), completed_at: textOf(row.completed_at), notes: textOf(row.pod_notes), photo_keys: keys };
+  return pod.departed_at || pod.arrived_at || pod.completed_at || pod.notes || keys.length ? pod : null;
+}
+
+async function readPods(env: Env, caseRow: CaseRow, caseId: number): Promise<Map<string, AssrServiceTripPod>> {
+  let q = getSupabaseService(env).from("job_progress")
+    .select("leg, departed_at, arrived_at, completed_at, pod_photo_keys, pod_notes")
+    .eq("source_type", "assr").eq("source_id", String(caseId));
+  const companyId = Number(caseRow.company_id);
+  if (Number.isInteger(companyId) && companyId > 0) q = q.or(`company_id.eq.${companyId},company_id.is.null`);
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  const rows = (data as ProgressRow[] | null) ?? [];
+  if (!rows.length) return new Map();
+  const filed = await env.DB.prepare(
+    `SELECT r2_key FROM assr_attachments WHERE assr_id = ? AND archived_at IS NULL`,
+  ).bind(caseId).all<{ r2_key: string }>();
+  const filedKeys = new Set(filed.results.map((r) => r.r2_key));
+  const out = new Map<string, AssrServiceTripPod>();
+  for (const row of rows) {
+    const pod = podOf(row, filedKeys);
+    if (pod) out.set(row.leg, pod);
+  }
+  return out;
+}
+
 const hasAnything = (t: AssrServiceTrip): boolean =>
-  !!(t.requested_date || t.sched_date || t.actual_date || t.trip_no || t.driver || t.lorry || t.helpers.length);
+  !!(t.requested_date || t.sched_date || t.actual_date || t.trip_no || t.driver || t.lorry || t.helpers.length || t.pod);
 
 export async function attachServiceTrips(env: Env, caseRow: CaseRow): Promise<void> {
   const caseId = Number(caseRow.id);
@@ -120,15 +178,26 @@ export async function attachServiceTrips(env: Env, caseRow: CaseRow): Promise<vo
     });
     try {
       await echoAssrCrew(getSupabaseService(env), crewRows, legIdByKey);
-      for (const r of crewRows as Array<{ trip: AssrServiceTrip; trip_no: string | null; trip_date: string | null; crew: { driver_1_name: string | null; helper_1_name: string | null; helper_2_name: string | null; lorry_plate: string | null } | null }>) {
+      for (const r of crewRows as Array<{ trip: AssrServiceTrip; trip_no: string | null; trip_date: string | null; crew: CrewOfTrip | null }>) {
         r.trip.trip_no = r.trip_no;
         r.trip.trip_date = r.trip_date;
         r.trip.driver = r.crew?.driver_1_name ?? null;
-        r.trip.helpers = [r.crew?.helper_1_name, r.crew?.helper_2_name].filter((h): h is string => !!h);
+        r.trip.driver_phone = r.crew?.driver_1_contact ?? null;
+        r.trip.helper_1 = r.crew?.helper_1_name ?? null;
+        r.trip.helper_1_phone = r.crew?.helper_1_contact ?? null;
+        r.trip.helper_2 = r.crew?.helper_2_name ?? null;
+        r.trip.helper_2_phone = r.crew?.helper_2_contact ?? null;
+        r.trip.helpers = [r.trip.helper_1, r.trip.helper_2].filter((h): h is string => !!h);
         r.trip.lorry = r.crew?.lorry_plate ?? null;
       }
     } catch (e) {
       console.warn("[assr-detail] service trip crew lookup skipped:", e);
+    }
+    try {
+      const pods = await readPods(env, caseRow, caseId);
+      for (const { trip } of all) trip.pod = pods.get(formatLegKey(trip.leg_type, trip.seq)) ?? null;
+    } catch (e) {
+      console.warn("[assr-detail] service trip POD lookup skipped:", e);
     }
   }
 

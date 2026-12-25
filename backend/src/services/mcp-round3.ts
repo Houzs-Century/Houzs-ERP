@@ -9,17 +9,15 @@
 // permission rule. A read the person may not make (401 / 403) becomes "you
 // don't have access to X"; the rest of the answer still comes back.
 // ---------------------------------------------------------------------------
-import { Hono } from "hono";
-import type { Env } from "../types";
 import { buildBrief, type BriefRead } from "./mcp-brief";
 import { FAQ_INSTRUCTIONS, FAQ_TOOL_NAMES, FAQ_TOOLS, runFaqTool } from "./mcp-faq";
-import { EXPORT_KEY_RE, EXPORT_PREFIX, EXPORT_TTL_MS, exportAlive } from "./mcp-actions";
+import { filePart, partArg, type FileItem } from "./mcp-file-parts";
+import { hiddenFamilies, maskedKeysIn, maskHiddenMoney } from "./mcp-masked-money";
 import { myToday } from "./mcp-quick";
 import { summariseAfterSales, summariseAttendance } from "./mcp-quick2";
 import { PERIOD_TOOL_SCHEMA, ROUND4_INSTRUCTIONS, ROUND4_TOOL_NAMES, ROUND4_TOOLS, runRound4Tool } from "./mcp-round4";
-import { randomToken } from "./mcp-store";
 import { DATA_GAPS_INSTRUCTIONS, DATA_GAPS_TOOL, dataGaps } from "./mcp-data-gaps";
-import { buildXlsx, flattenRow, pickColumns } from "./mcp-xlsx";
+import { buildXlsx, flattenRow, missingFields, pickColumns } from "./mcp-xlsx";
 
 type Obj = Record<string, unknown>;
 export type R3Read =
@@ -29,11 +27,10 @@ export type R3Ctx = {
   read: (path: string, query: Record<string, unknown> | undefined) => Promise<R3Read>;
   origin: string;
   userId: number;
-  bucket: Env["POD_BUCKET"];
   now: number;
 };
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
-export type R3Outcome = { result: ToolResult; status: number; note: string; target: string };
+export type R3Outcome = { result: ToolResult; status: number; note: string; target: string; attached?: FileItem[] };
 
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError: true } : {}) });
 const refused = (r: R3Read & { ok: false }, target: string, what: string): R3Outcome => ({
@@ -50,16 +47,59 @@ const readOnly = { readOnlyHint: true, openWorldHint: false };
 const COMPANY = { type: "string", description: "Which company's data, as for the other tools (default: the person's usual company)" };
 const noArgs = { type: "object", properties: { company: COMPANY }, additionalProperties: false };
 
-/** export_excel's lists: the main transaction and master lists, each read page by page as the person. */
-export const EXPORT_LISTS: Record<string, { path: string; rowsKey: string; paging: "zero" | "assr" | "none"; search: string; title: string; dates: boolean }> = {
-  sales_orders: { path: "/api/scm/mfg-sales-orders", rowsKey: "salesOrders", paging: "zero", search: "q", title: "Sales orders", dates: true },
-  delivery_orders: { path: "/api/scm/delivery-orders-mfg", rowsKey: "deliveryOrders", paging: "zero", search: "q", title: "Delivery orders", dates: true },
-  sales_invoices: { path: "/api/scm/sales-invoices", rowsKey: "salesInvoices", paging: "zero", search: "q", title: "Sales invoices", dates: true },
-  purchase_orders: { path: "/api/scm/mfg-purchase-orders", rowsKey: "purchaseOrders", paging: "zero", search: "q", title: "Purchase orders", dates: true },
-  grns: { path: "/api/scm/grns", rowsKey: "grns", paging: "zero", search: "q", title: "Goods received", dates: true },
-  service_cases: { path: "/api/assr", rowsKey: "data", paging: "assr", search: "search", title: "Service cases", dates: true },
-  suppliers: { path: "/api/scm/suppliers", rowsKey: "suppliers", paging: "none", search: "search", title: "Suppliers", dates: false },
-  customers: { path: "/api/scm/other-debtors", rowsKey: "debtors", paging: "none", search: "", title: "Customers", dates: false },
+/**
+ * One list export_excel can write. `dates` names the list's own from / to filters; `status: "row"` means the page takes
+ * no status, so rows are kept by their own status; `rowDate` = the row's own date, for a page with no date filter; `cap` is where the ERP page itself stops, so a full file says it is cut.
+ */
+export type ExportList = { path: string; rowsKey: string; paging: "zero" | "assr" | "none"; search: string; title: string; dates: readonly [string, string] | null; status?: "row"; cap?: number; query?: Obj; rowDate?: string };
+
+const DAYS = ["from", "to"] as const;
+const DATES = ["dateFrom", "dateTo"] as const;
+
+/** export_excel's lists: the documents and master lists people export in the ERP, each read as the person. */
+export const EXPORT_LISTS: Record<string, ExportList> = {
+  sales_orders: { path: "/api/scm/mfg-sales-orders", rowsKey: "salesOrders", paging: "zero", search: "q", title: "Sales orders", dates: DAYS },
+  delivery_orders: { path: "/api/scm/delivery-orders-mfg", rowsKey: "deliveryOrders", paging: "zero", search: "q", title: "Delivery orders", dates: DAYS },
+  sales_invoices: { path: "/api/scm/sales-invoices", rowsKey: "salesInvoices", paging: "zero", search: "q", title: "Sales invoices", dates: DAYS },
+  purchase_orders: { path: "/api/scm/mfg-purchase-orders", rowsKey: "purchaseOrders", paging: "zero", search: "q", title: "Purchase orders", dates: DAYS },
+  grns: { path: "/api/scm/grns", rowsKey: "grns", paging: "zero", search: "q", title: "Goods received", dates: DAYS },
+  sales_order_lines: { path: "/api/scm/sales-analysis/lines", rowsKey: "lines", paging: "none", search: "", title: "Sales order lines", dates: null, status: "row", rowDate: "soDate" },
+  service_cases: { path: "/api/assr", rowsKey: "data", paging: "assr", search: "search", title: "Service cases", dates: DAYS },
+  suppliers: { path: "/api/scm/suppliers", rowsKey: "suppliers", paging: "none", search: "search", title: "Suppliers", dates: null },
+  customers: { path: "/api/scm/other-debtors", rowsKey: "debtors", paging: "none", search: "", title: "Customers", dates: null },
+  purchase_invoices: { path: "/api/scm/purchase-invoices", rowsKey: "purchaseInvoices", paging: "zero", search: "q", title: "Purchase invoices", dates: DAYS },
+  purchase_returns: { path: "/api/scm/purchase-returns", rowsKey: "purchaseReturns", paging: "none", search: "", title: "Purchase returns", dates: null, cap: 300 },
+  delivery_returns: { path: "/api/scm/delivery-returns", rowsKey: "deliveryReturns", paging: "none", search: "", title: "Delivery returns", dates: null, cap: 500 },
+  payment_vouchers: { path: "/api/scm/payment-vouchers", rowsKey: "paymentVouchers", paging: "none", search: "q", title: "Payment vouchers", dates: null, cap: 500 },
+  ap_invoices: { path: "/api/scm/ap-invoices", rowsKey: "rows", paging: "none", search: "", title: "AP and purchase invoices", dates: null, status: "row" },
+  credit_notes: { path: "/api/scm/credit-notes", rowsKey: "rows", paging: "none", search: "", title: "Credit notes", dates: null, cap: 500 },
+  payment_requests: { path: "/api/scm/payment-requests", rowsKey: "requests", paging: "none", search: "", title: "Payment requests", dates: null, status: "row", cap: 500 },
+  product_requests: { path: "/api/scm/product-requests", rowsKey: "requests", paging: "none", search: "", title: "Product requests", dates: null, status: "row", cap: 500 },
+  consignment_orders: { path: "/api/scm/consignment-orders", rowsKey: "salesOrders", paging: "zero", search: "q", title: "Consignment orders", dates: null },
+  purchase_consignment_orders: { path: "/api/scm/purchase-consignment-orders", rowsKey: "purchaseOrders", paging: "none", search: "", title: "Purchase consignment orders", dates: null },
+  purchase_consignment_receives: { path: "/api/scm/purchase-consignment-receives", rowsKey: "grns", paging: "none", search: "", title: "Purchase consignment receives", dates: null },
+  purchase_consignment_returns: { path: "/api/scm/purchase-consignment-returns", rowsKey: "purchaseReturns", paging: "none", search: "", title: "Purchase consignment returns", dates: null, cap: 300 },
+  outstanding_sales_orders: { path: "/api/scm/outstanding/so", rowsKey: "rows", paging: "none", search: "", title: "Outstanding sales orders", dates: DAYS, status: "row" },
+  outstanding_sales_invoices: { path: "/api/scm/outstanding/si", rowsKey: "rows", paging: "none", search: "", title: "Outstanding sales invoices", dates: DAYS, status: "row" },
+  outstanding_purchase_order_lines: { path: "/api/scm/outstanding/po-lines", rowsKey: "rows", paging: "none", search: "", title: "Outstanding PO lines", dates: DAYS, status: "row" },
+  purchase_order_lines: { path: "/api/scm/outstanding/po-lines", rowsKey: "rows", paging: "none", search: "", title: "PO lines", dates: DAYS, status: "row", query: { outstanding: "all" } },
+  stock_balances: { path: "/api/scm/inventory/products", rowsKey: "products", paging: "none", search: "search", title: "Stock by product", dates: null, status: "row" },
+  stock_balances_by_warehouse: { path: "/api/scm/inventory", rowsKey: "balances", paging: "none", search: "search", title: "Stock by warehouse", dates: null, status: "row" },
+  stock_movements: { path: "/api/scm/inventory/movements", rowsKey: "movements", paging: "none", search: "", title: "Stock movements", dates: DATES, status: "row", cap: 500, query: { limit: 500 } },
+  stock_transfers: { path: "/api/scm/stock-transfers", rowsKey: "transfers", paging: "none", search: "", title: "Stock transfers", dates: DATES },
+  stock_takes: { path: "/api/scm/stock-takes", rowsKey: "takes", paging: "none", search: "", title: "Stock takes", dates: DATES },
+  stock_adjustments: { path: "/api/scm/inventory/adjustments", rowsKey: "adjustments", paging: "none", search: "", title: "Stock adjustments", dates: DATES, status: "row" },
+  products: { path: "/api/scm/mfg-products", rowsKey: "products", paging: "none", search: "search", title: "Products", dates: null, status: "row" },
+  product_models: { path: "/api/scm/product-models", rowsKey: "models", paging: "none", search: "", title: "Product models", dates: null, status: "row" },
+  sofa_combos: { path: "/api/scm/sofa-combos", rowsKey: "rules", paging: "none", search: "", title: "Sofa combos", dates: null, status: "row" },
+  fabrics: { path: "/api/scm/fabric-tracking", rowsKey: "fabrics", paging: "none", search: "search", title: "Fabrics", dates: null, status: "row" },
+  trips: { path: "/api/scm/trips", rowsKey: "trips", paging: "none", search: "", title: "Trips", dates: DAYS },
+  drivers: { path: "/api/scm/drivers", rowsKey: "drivers", paging: "none", search: "", title: "Drivers", dates: null, status: "row", query: { active: "false" } },
+  helpers: { path: "/api/scm/helpers", rowsKey: "helpers", paging: "none", search: "", title: "Helpers", dates: null, status: "row", query: { active: "false" } },
+  lorries: { path: "/api/scm/lorries", rowsKey: "lorries", paging: "none", search: "", title: "Lorries", dates: null, status: "row", query: { active: "false" } },
+  projects: { path: "/api/projects", rowsKey: "data", paging: "assr", search: "search", title: "Projects", dates: null },
+  holidays: { path: "/api/hr/holidays", rowsKey: "holidays", paging: "none", search: "", title: "Public holidays", dates: null, status: "row" },
+  hr_penalties: { path: "/api/hr/penalties", rowsKey: "penalties", paging: "none", search: "", title: "Penalties", dates: null, status: "row" },
 };
 
 export const ROUND3_TOOLS = [
@@ -103,7 +143,7 @@ export const ROUND3_TOOLS = [
     name: "export_excel",
     title: "Export a list to Excel",
     description:
-      "Export one ERP list as a real .xlsx file (money in RM) and get a download link valid for 15 minutes. Up to 5,000 rows; the reply says when the list was cut. Only what the person may see in the ERP.",
+      "Export one ERP list as a real .xlsx file (money in RM). Returns the file itself, never a link; big files come in parts (part=1..N, at most 10 MB each, pieces to join in order). Up to 5,000 rows; the reply says when the list was cut. Only what the person may see in the ERP.",
     inputSchema: {
       type: "object",
       properties: {
@@ -113,6 +153,7 @@ export const ROUND3_TOOLS = [
         from: { type: "string", description: "YYYY-MM-DD, document date from (transaction lists)" },
         to: { type: "string", description: "YYYY-MM-DD, document date to (transaction lists)" },
         fields: { type: "array", items: { type: "string" }, description: "Only these columns (e.g. [\"doc_no\",\"debtor_name\",\"total_sen\"]); default all" },
+        part: { type: "integer", minimum: 1, description: "Which part of a file over 10 MB (1..N, default 1); the reply says how many parts there are" },
         company: COMPANY,
       },
       required: ["list"],
@@ -131,7 +172,7 @@ export const isRound3Tool = (name: string): boolean => NAMES.has(name);
 export const CACHEABLE_TOOLS = new Set(["sales_summary", "delivery_summary", "outlet_sales", "pos_sales", "after_sales_summary", "attendance_today", "daily_brief", "data_gaps", ...FAQ_TOOL_NAMES, ...ROUND4_TOOL_NAMES]);
 
 export const ROUND3_INSTRUCTIONS = `- Sales by showroom / outlet for a period (today, this week, month to date, last month...): outlet_sales {period}. Booth POS sales: pos_sales {period}. Open service cases by status and age: after_sales_summary. Who is on leave or absent today (HR only): attendance_today.
-- "What do I need to look at today?": daily_brief. A list as an Excel file: export_excel {list, search, status, from, to, fields}; give the person the download link.
+- "What do I need to look at today?": daily_brief. A list as an Excel file: export_excel {list, search, status, from, to, fields}; the .xlsx file itself comes back in the reply, give it to the person.
 ${FAQ_INSTRUCTIONS}
 ${ROUND4_INSTRUCTIONS}
 ${DATA_GAPS_INSTRUCTIONS}`;
@@ -172,6 +213,7 @@ export const BRIEF_BADGE_SOURCES = [
   "payment-requests-waiting",
   "product-request-approvals",
   "stock-take-approvals",
+  "transfer-acknowledgements",
   "finance-todo",
   "fair-links-to-settle",
   "mail-waiting",
@@ -206,20 +248,22 @@ const PAGES_PARALLEL = 4;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
+const ymd = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
 /** The query string a list takes for the person's filters; null + message when a filter is unreadable. */
-export function exportQuery(spec: (typeof EXPORT_LISTS)[string], args: Obj): { ok: true; q: Obj } | { ok: false; message: string } {
-  const q: Obj = {};
+export function exportQuery(spec: ExportList, args: Obj): { ok: true; q: Obj } | { ok: false; message: string } {
+  const q: Obj = { ...spec.query };
   const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim() : "");
   if (s("search")) {
     if (!spec.search) return { ok: false, message: "This list has no search; export it whole and filter in Excel." };
     q[spec.search] = s("search").slice(0, 100);
   }
-  if (s("status")) q.status = s("status").slice(0, 40);
-  for (const k of ["from", "to"] as const) {
+  if (s("status") && spec.status !== "row") q.status = s("status").slice(0, 40);
+  for (const [i, k] of (["from", "to"] as const).entries()) {
     if (!s(k)) continue;
-    if (!spec.dates) return { ok: false, message: "This list has no date filter." };
+    if (!spec.dates && !spec.rowDate) return { ok: false, message: "This list has no date filter." };
     if (!YMD.test(s(k))) return { ok: false, message: "Dates are YYYY-MM-DD." };
-    q[k] = s(k);
+    if (spec.dates) q[spec.dates[i]] = s(k);
   }
   return { ok: true, q };
 }
@@ -231,7 +275,7 @@ export function matchesSearch(row: Obj, search: string): boolean {
 }
 
 /** Every row the person may see, page by page (4 pages at a time), up to EXPORT_MAX_ROWS. */
-export async function fetchAllRows(ctx: R3Ctx, spec: (typeof EXPORT_LISTS)[string], q: Obj): Promise<{ ok: true; rows: Obj[]; truncated: boolean; reads: number } | { ok: false; r: R3Read & { ok: false } }> {
+export async function fetchAllRows(ctx: R3Ctx, spec: ExportList, q: Obj, days: { from?: string; to?: string } = {}): Promise<{ ok: true; rows: Obj[]; truncated: boolean; reads: number } | { ok: false; r: R3Read & { ok: false } }> {
   const rowsOf = (v: unknown): Obj[] => {
     const x = (v as Obj | null)?.[spec.rowsKey];
     return Array.isArray(x) ? (x as Obj[]) : [];
@@ -239,8 +283,10 @@ export async function fetchAllRows(ctx: R3Ctx, spec: (typeof EXPORT_LISTS)[strin
   if (spec.paging === "none") {
     const r = await ctx.read(spec.path, q);
     if (!r.ok) return { ok: false, r };
-    const all = rowsOf(r.value);
-    return { ok: true, rows: all.slice(0, EXPORT_MAX_ROWS), truncated: all.length > EXPORT_MAX_ROWS, reads: 1 };
+    const listed = rowsOf(r.value);
+    const day = (x: Obj) => String(x[spec.rowDate ?? ""] ?? "").slice(0, 10);
+    const all = spec.rowDate ? listed.filter((x) => (!days.from || day(x) >= days.from) && (!days.to || day(x) <= days.to)) : listed;
+    return { ok: true, rows: all.slice(0, EXPORT_MAX_ROWS), truncated: all.length > EXPORT_MAX_ROWS || (spec.cap !== undefined && all.length >= spec.cap), reads: 1 };
   }
   const size = PAGE_SIZE[spec.paging];
   const pageQuery = (n: number): Obj => (spec.paging === "zero" ? { ...q, page: n, pageSize: size } : { ...q, page: n + 1, per_page: size });
@@ -270,42 +316,70 @@ async function exportExcel(ctx: R3Ctx, args: Obj): Promise<R3Outcome> {
   if (!spec) return { result: text(`export_excel takes one of: ${Object.keys(EXPORT_LISTS).join(", ")}.`, true), status: 400, note: "", target };
   const q = exportQuery(spec, args);
   if (!q.ok) return { result: text(q.message, true), status: 400, note: "", target };
-  const got = await fetchAllRows(ctx, spec, q.q);
+  const part = partArg(args.part);
+  if (part === null) return { result: text("part is a whole number from 1.", true), status: 400, note: "", target };
+  const got = await fetchAllRows(ctx, spec, q.q, { from: ymd(args.from), to: ymd(args.to) });
   if (!got.ok) return refused(got.r, target, spec.title.toLowerCase());
   let rows = got.rows.map(flattenRow);
+  const status = typeof args.status === "string" ? args.status.trim() : "";
+  if (spec.status === "row" && status) {
+    if (rows.length && !rows.some((r) => "status" in r)) return { result: text(`${spec.title} has no status to filter on. Leave status out.`, true), status: 400, note: "", target };
+    rows = rows.filter((r) => String(r.status ?? "").toLowerCase() === status.toLowerCase());
+  }
   const search = typeof args.search === "string" ? args.search.trim() : "";
   if (!spec.search && search) rows = rows.filter((r) => matchesSearch(r, search));
   const fields = Array.isArray(args.fields) ? (args.fields as unknown[]).map(String).filter(Boolean).slice(0, 60) : [];
   const cols = pickColumns(rows, fields);
-  if (rows.length && !cols.length) return { result: text(`None of those fields are in this list. Try without "fields".`, true), status: 400, note: "", target };
+  const notFound = rows.length ? missingFields(rows, fields) : [];
+  if (rows.length && !cols.length) return { result: text(`None of those fields are in this list (${notFound.join(", ")}). Try without "fields".`, true), status: 400, note: "", target };
   const bytes = await buildXlsx(spec.title, cols, rows);
-  const key = randomToken(32);
-  const expiresAt = new Date(ctx.now + EXPORT_TTL_MS).toISOString();
   const today = myToday(new Date(ctx.now));
   const filename = `${list}-${today}.xlsx`;
-  await ctx.bucket.put(`${EXPORT_PREFIX}${key}.xlsx`, bytes, {
-    httpMetadata: { contentType: XLSX_TYPE },
-    customMetadata: { expiresAt, userId: String(ctx.userId), doc: `export:${list}`, filename },
-  });
+  const sent = await filePart({ bytes, fileName: filename, mimeType: XLSX_TYPE, uriKind: "export", uriId: list, part, callFor: (k) => `export_excel with the same arguments and part: ${k}` });
+  if (!sent.ok) return { result: text(sent.message, true), status: sent.status, note: `${rows.length} rows, file refused`, target };
   return {
     result: text(
       JSON.stringify({
-        download: `${ctx.origin}/api/mcp/xlsx/${key}`,
-        expiresAt,
+        ...sent.meta,
         rows: rows.length,
         columns: cols.length,
-        ...(got.truncated ? { truncated: true, note: `Cut at ${EXPORT_MAX_ROWS} rows. Narrow it with search, status or dates for the rest.` } : {}),
-        howTo: "The link downloads the Excel file and works for 15 minutes. Money columns are in RM.",
+        ...(notFound.length ? { fieldsNotFound: notFound, fieldsNote: `Not in this list, so not in the file: ${notFound.join(", ")}.` } : {}),
+        ...(got.truncated ? { truncated: true, note: spec.cap !== undefined && got.rows.length <= spec.cap ? `The ERP lists only the latest ${spec.cap} here, so older ones are not in the file.` : `Cut at ${EXPORT_MAX_ROWS} rows. Narrow it with search, status or dates for the rest.` } : {}),
+        howTo: "The attached file is the Excel file itself. Money columns are in RM.",
       }),
     ),
     status: 200,
-    note: `${rows.length} rows${got.truncated ? " (truncated)" : ""}, ${got.reads} reads`,
+    note: `${rows.length} rows${got.truncated ? " (truncated)" : ""}, ${got.reads} reads, ${sent.note}`,
     target: `${target} ${JSON.stringify(q.q)}`.slice(0, 200),
+    attached: [sent.item],
   };
 }
 
 /** Run one round-3 tool. */
+/** A quick answer as the person sees it: a money field their role may not see prints "hidden (no access)" in the answer too, never 0 or a partial total. */
 export async function runRound3Tool(ctx: R3Ctx, name: string, args: Obj): Promise<R3Outcome> {
+  const masked = new Set<string>();
+  const read: R3Ctx["read"] = async (path, query) => {
+    const r = await ctx.read(path, query);
+    if (r.ok) maskedKeysIn(r.value, masked);
+    return r;
+  };
+  const o = await runRound3ToolAsIs({ ...ctx, read }, name, args);
+  const families = hiddenFamilies(masked);
+  const first = o.result.content[0] as { type: "text"; text: string } | undefined;
+  if (!families.length || o.result.isError || o.result.content.length !== 1 || !first) return o;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(first.text);
+  } catch {
+    return o;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return o;
+  const m = maskHiddenMoney(parsed as Obj, families);
+  return m.masked ? { ...o, result: { ...o.result, content: [{ ...first, text: JSON.stringify(m.value) }] } } : o;
+}
+
+async function runRound3ToolAsIs(ctx: R3Ctx, name: string, args: Obj): Promise<R3Outcome> {
   switch (name) {
     case "after_sales_summary":
       return afterSales(ctx);
@@ -316,35 +390,8 @@ export async function runRound3Tool(ctx: R3Ctx, name: string, args: Obj): Promis
     case "export_excel":
       return exportExcel(ctx, args);
     case "data_gaps":
-      return dataGaps(ctx);
+      return dataGaps(ctx, args);
     default:
       return runFaqTool(ctx, name, args) ?? runRound4Tool(ctx, name, args) ?? { result: text(`Unknown tool: ${name}`, true), status: 400, note: "", target: "" };
   }
 }
-
-
-export const mcpXlsxDownload = new Hono<{ Bindings: Env }>();
-mcpXlsxDownload.get("/:key", async (c) => {
-  const key = c.req.param("key");
-  const gone = (status: 404 | 410) =>
-    new Response("This download link has expired or does not exist. Ask the AI for the export again.\n", { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
-  if (!EXPORT_KEY_RE.test(key)) return gone(404);
-  const objKey = `${EXPORT_PREFIX}${key}.xlsx`;
-  const obj = await c.env.POD_BUCKET.get(objKey);
-  if (!obj) return gone(404);
-  if (!exportAlive(obj.customMetadata?.expiresAt, Date.now())) {
-    await c.env.POD_BUCKET.delete(objKey);
-    return gone(410);
-  }
-  const filename = (obj.customMetadata?.filename ?? "export.xlsx").replace(/[^A-Za-z0-9._-]/g, "_");
-  return new Response(obj.body, {
-    headers: {
-      "Content-Type": XLSX_TYPE,
-      "Content-Disposition": `attachment; filename="${filename}"`,
-      "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
-      "X-Robots-Tag": "noindex",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-});

@@ -82,6 +82,14 @@ describe('status route', () => {
     expect(block).toContain("soConfirmProblemsForDoc(sb, docNo, c.get('companyCode') ?? null)");
     expect(block).toContain('validationFailedBody(confirmProblems)');
   });
+
+  test('money taken on the draft gets its deposit invoices once the status write went through, on the company of the request', () => {
+    const block = between(routeSource, 'export const patchMfgSalesOrderStatusHandler', 'await creditFromCancelledSo(sb');
+    const refused = block.indexOf('if (!statusResponse.ok) return statusResponse;');
+    const issued = block.indexOf('await issueDepositInvoicesOnceLive(sb, { companyId: co.companyId, soDocNo: docNo, fromStatus: fromNorm, toStatus });');
+    expect(refused).toBeGreaterThan(0);
+    expect(issued).toBeGreaterThan(refused);
+  });
 });
 
 /* Owner 2026-11-11: Sabah / Sarawak / Labuan / Kelantan / Terengganu / Perlis /

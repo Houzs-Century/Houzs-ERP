@@ -15,6 +15,7 @@ import { PI_STATUS_BUCKETS } from './pi-status-buckets';
 import { HELD_OR_TERM, HOLD_COLUMNS } from './document-hold';
 import { escapeForOr } from './postgrest-search';
 import { scopeToCompany, type CompanyScopeCtx } from './companyScope';
+import { applyListConditions, readListConditions, type ConditionTarget, type ListConditions } from './list-column-conditions';
 
 export const PI_HEADER_COLS =
   'id, invoice_number, supplier_invoice_ref, supplier_id, purchase_order_id, grn_id, invoice_date, due_date, currency, exchange_rate, subtotal_sen, tax_sen, total_sen, paid_sen, status, notes, posted_at, created_at, created_by, updated_at, ' + HOLD_COLUMNS;
@@ -37,6 +38,15 @@ export type PiListFilters = {
   creditorNames: string[] | null;
   creditorCodes: string[] | null;
   currencies: string[] | null;
+  conditions: ListConditions;
+};
+
+/** Grid column key -> where its conditions run on the server; any other column's condition stays page-local. */
+export const PI_CONDITION_TARGETS: Readonly<Record<string, ConditionTarget>> = {
+  invoice_number: { kind: 'doc', cols: ['invoice_number', 'linked_ac_docno'] },
+  erp_doc_no: { kind: 'doc', cols: ['invoice_number'] },
+  supplier_invoice_ref: { kind: 'text', col: 'supplier_invoice_ref' },
+  due_date: { kind: 'date', col: 'due_date' },
 };
 
 const param = (v: string | undefined): string | null => (v === undefined || v === '' ? null : v);
@@ -63,6 +73,7 @@ export function readPiListFilters(query: (key: string) => string | undefined): P
     creditorNames: jsonArrayParam(query('creditorNames')),
     creditorCodes: jsonArrayParam(query('creditorCodes')),
     currencies: jsonArrayParam(query('currencies')),
+    conditions: readListConditions(query('cols'), PI_CONDITION_TARGETS),
   };
 }
 
@@ -126,5 +137,6 @@ export function filterPiList<Q>(q: Q, f: PiListFilters, c: CompanyScopeCtx): Q {
   if (f.creditorNames && f.creditorNames.length > 0) out = out.in('supplier.name', f.creditorNames);
   if (f.creditorCodes && f.creditorCodes.length > 0) out = out.in('supplier.code', f.creditorCodes);
   if (f.currencies && f.currencies.length > 0) out = out.in('currency', f.currencies);
+  out = applyListConditions(out, f.conditions);
   return out as unknown as Q;
 }

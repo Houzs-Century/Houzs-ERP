@@ -2,7 +2,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowLeftRight, Banknote, BookOpen, CalendarDays, Columns3, CreditCard, FileText, Flag, HandCoins, History,
-  LayoutDashboard, ListChecks, Network, Package, PieChart, Replace, Scale, TrendingUp, Truck, Users, Wallet,
+  LayoutDashboard, ListChecks, Network, Package, PenLine, PieChart, Replace, Scale, TrendingUp, Truck, Users, Wallet,
 } from 'lucide-react';
 import type { PnlFamily, ReportId } from '../reports-catalog';
 
@@ -22,6 +22,7 @@ export const REPORT_LOOK: Readonly<Record<ReportId, { icon: LucideIcon; desc: st
   collection: { icon: CreditCard, desc: 'Deposit and balance by salesman, method and bank, as the Cash Flow counts them, with what the card money cost; by method and by bank too' },
   fair: { icon: TrendingUp, desc: 'Sales orders, delivery orders and invoices anchored on the fair, and each fair’s P&L' },
   products: { icon: Package, desc: 'Every product the month sold, ranked by gross profit after its share of the gifts' },
+  ordercosts: { icon: PenLine, desc: 'The orders of a product that costs a % of its selling price: type the real cost, with the PO price beside it' },
   changes: { icon: Replace, desc: 'Every product change on an order in a month: selling and cost before and after, and whether the price covered the cost' },
   changesum: { icon: ArrowLeftRight, desc: 'Product changes added up by month and by salesperson: selling, cost and margin change, and the shortfall' },
   sotodo: { icon: PieChart, desc: "The month's orders by Processing Date, this month's and the backlog's, and the backlog cover rates with their average" },

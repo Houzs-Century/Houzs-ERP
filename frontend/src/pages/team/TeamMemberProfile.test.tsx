@@ -23,6 +23,7 @@ const { get, patch, post, success, error, confirm, me } = vi.hoisted(() => ({
 vi.mock("../../api/client", () => ({ api: { get, patch, post } }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success, error }) }));
 vi.mock("../../hooks/useDialog", () => ({ useDialog: () => ({ confirm, prompt: vi.fn() }) }));
+vi.mock("./FullAccessGranterCard", () => ({ FullAccessGranterCard: () => null }));
 vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ user: me.value }) }));
 
 import { TeamMemberProfile } from "./TeamMemberProfile";
@@ -279,6 +280,24 @@ describe("TeamMemberProfile — Can open projects", () => {
 
   test("locked for a ticked viewer who cannot manage members", () => {
     me.value = { id: 7, permissions: [], can_create_projects: true };
+    mount({ canManage: false });
+    expect(tick().disabled).toBe(true);
+  });
+});
+
+describe("TeamMemberProfile — See and edit every salesperson's orders", () => {
+  const tick = () => screen.getByRole("checkbox", { name: "See and edit every salesperson's orders" }) as HTMLInputElement;
+
+  test("an admin who manages members may tick it, and it saves alone", async () => {
+    mount();
+    expect(tick().checked).toBe(false);
+    fireEvent.click(tick());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect(patch).toHaveBeenCalledWith("/api/users/151", { can_view_other_sales: true });
+  });
+
+  test("locked for a viewer who cannot manage members", () => {
     mount({ canManage: false });
     expect(tick().disabled).toBe(true);
   });

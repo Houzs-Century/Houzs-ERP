@@ -1,13 +1,14 @@
 import { describe, expect, test } from "vitest";
 import { attendanceAllowance, attendanceDayFraction, type AttendanceAllowanceDay } from "./hr-attendance-allowance";
 
-const day = (over: Partial<AttendanceAllowanceDay> = {}): AttendanceAllowanceDay => ({ status: "PRESENT", isLate: false, fraction: 1, ...over });
+const day = (over: Partial<AttendanceAllowanceDay> = {}): AttendanceAllowanceDay => ({ status: "PRESENT", isLate: false, fraction: 1, unpaidHalfDay: false, ...over });
 
 describe("attendanceDayFraction", () => {
   test("present a full day, half day a half, everything else nothing", () => {
-    expect(attendanceDayFraction("PRESENT")).toBe(1);
-    expect(attendanceDayFraction("HALF_DAY")).toBe(0.5);
-    for (const s of ["ABSENT", "ANNUAL_LEAVE", "MEDICAL_LEAVE", "REST_DAY", "UNPAID_LEAVE"] as const) expect(attendanceDayFraction(s)).toBe(0);
+    expect(attendanceDayFraction("PRESENT", false)).toBe(1);
+    expect(attendanceDayFraction("PRESENT", true)).toBe(0.5);
+    expect(attendanceDayFraction("HALF_DAY", true)).toBe(0.5);
+    for (const s of ["ABSENT", "ANNUAL_LEAVE", "MEDICAL_LEAVE", "REST_DAY", "UNPAID_LEAVE"] as const) expect(attendanceDayFraction(s, false)).toBe(0);
   });
 });
 

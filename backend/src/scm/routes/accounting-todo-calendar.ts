@@ -142,7 +142,7 @@ export async function readCalendarPage(sb: any, companyId: number, today: string
     safe('payment vouchers', () => voucherEvents(sb, co.companyId, lo, hi)),
     safe('customer invoices', () => invoiceEvents(sb, co.companyId, lo, hi)),
     safe('late uploads', async () => {
-      const facts = await readFinanceTodoFacts(sb, co.companyId, today, false);
+      const facts = await readFinanceTodoFacts(sb, co.companyId, today, 'jobs');
       problems.push(...facts.problems);
       const { raised } = raiseJobs(facts, { id: viewerId, name: '', finance: true, checker: true, approver: true, checkerNames: [], approverNames: [], refundApprover: true, refundApproverNames: [] });
       return raised

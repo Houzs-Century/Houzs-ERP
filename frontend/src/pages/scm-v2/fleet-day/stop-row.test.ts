@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { stopTagOf, statusPillOf, circleLookOf, stopRefLineOf, stopAddressOf, slotPillOf, stopTitleOf, stopMetaExtras } from './stop-row';
-import type { DocRowVM } from './vm';
+import type { FleetDocRow } from './board-data';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 
 type TagRow = Parameters<typeof stopTagOf>[0];
@@ -23,12 +23,12 @@ describe('stopTagOf — one tag and colour family per job type', () => {
   });
 });
 
-const doc = (over: Partial<DocRowVM>, o: Partial<PlanningOrder> = {}): DocRowVM => ({
+const doc = (over: Partial<FleetDocRow>, o: Partial<PlanningOrder> = {}): FleetDocRow => ({
   soDocNo: 'HC-SO-1', doNumber: 'HC-DO-1', ref: 'pg01', customer: 'Ada', address: '12 Jalan Besar, Kajang',
   status: 'scheduled', arrivedAt: null, deliveredAt: null,
   order: { row_type: 'so', postcode: '43000', ...o } as PlanningOrder,
   ...over,
-} as DocRowVM);
+} as FleetDocRow);
 
 describe('statusPillOf — exactly one status per stop', () => {
   test('not started / on the way / arrived / done / late', () => {
@@ -74,12 +74,26 @@ describe('the reference, address and slot lines', () => {
 });
 
 describe('stopMetaExtras: a slot that ends before it starts', () => {
-  const ctx = { now: new Date('2026-12-08T02:00:00Z'), day: '2026-12-08', today: '2026-12-08', plannedDepartAt: null, siteMin: null, location: 'exact' as const, liveEta: null };
+  const ctx = { now: new Date('2026-12-08T02:00:00Z'), day: '2026-12-08', today: '2026-12-08', plannedDepartAt: null, siteMin: null, location: 'exact' as const, liveEta: null, gpsArrival: null };
   test('HC-SO-012768 on 8 Dec ("11.30PM TO 1.30PM") asks the office to check it', () => {
     expect(stopMetaExtras(doc({}, { time_range: '11.30PM TO 1.30PM' }), ctx)).toContainEqual({ text: 'Check slot time', tone: 'err' });
   });
   test('a normal slot, and a delivered stop, carry no mark', () => {
     expect(stopMetaExtras(doc({}, { time_range: '11.30AM TO 1.30PM' }), ctx).map((b) => b.text)).not.toContain('Check slot time');
     expect(stopMetaExtras(doc({ status: 'done', deliveredAt: '2026-12-08T05:00:00Z' }, { time_range: '11.30PM TO 1.30PM' }), ctx).map((b) => b.text)).not.toContain('Check slot time');
+  });
+});
+
+describe('stopMetaExtras: GPS says the lorry was at the stop, nobody tapped Arrived', () => {
+  const gps = { from: '2026-12-08T02:40:00Z', to: '2026-12-08T03:05:00Z', minutes: 25 };
+  const ctx = { now: new Date('2026-12-08T03:10:00Z'), day: '2026-12-08', today: '2026-12-08', plannedDepartAt: null, siteMin: null, location: 'exact' as const, liveEta: null, gpsArrival: gps };
+  test('an open stop is flagged in red with the time the lorry got there', () => {
+    expect(stopMetaExtras(doc({}), ctx)).toContainEqual({ text: 'No Arrived tap · GPS at stop 10:40 AM, 25 min', tone: 'err' });
+  });
+  test('a completed stop keeps the suggestion, muted', () => {
+    expect(stopMetaExtras(doc({ status: 'done', deliveredAt: '2026-12-08T03:05:00Z' }), ctx)).toContainEqual({ text: 'No Arrived tap · GPS at stop 10:40 AM, 25 min', tone: 'muted' });
+  });
+  test('no hint, no mark', () => {
+    expect(stopMetaExtras(doc({}), { ...ctx, gpsArrival: null }).map((b) => b.text).join()).not.toContain('GPS');
   });
 });

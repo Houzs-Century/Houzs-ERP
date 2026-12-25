@@ -14,6 +14,7 @@ vi.mock("../../api/client", async (importOriginal) => {
     api: {
       ...actual.api,
       get: async (path: string) => {
+        if (path === "/api/projects/contractors") return { data: [{ id: 9, name: "DREAM ART (M) SDN BHD" }] };
         if (path === "/api/projects/venues") return { data: [{ id: 1, name: "MITEC", state: "Kuala Lumpur" }] };
         return { data: [] };
       },
@@ -66,6 +67,13 @@ describe("CreateProjectPanel", () => {
     expect(screen.getByText("KUALA LUMPUR [HOUZS] SOLO @ MITEC")).toBeTruthy();
     expect((create as HTMLButtonElement).disabled).toBe(false);
 
+    await screen.findByRole("option", { name: "DREAM ART (M) SDN BHD" });
+    fireEvent.change(screen.getByDisplayValue("— select contractor —"), { target: { value: "DREAM ART (M) SDN BHD" } });
+    const status = screen.getByLabelText("Fair Status") as HTMLSelectElement;
+    expect(status.value).toBe("pending");
+    expect(Array.from(status.options).map((o) => o.value)).toEqual(["confirmed", "pending"]);
+    fireEvent.change(status, { target: { value: "confirmed" } });
+
     fireEvent.click(create);
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(157));
     expect(h.posts).toEqual([
@@ -77,6 +85,8 @@ describe("CreateProjectPanel", () => {
           venue: "MITEC",
           state: "Kuala Lumpur",
           event_type_id: 3,
+          contractor: "DREAM ART (M) SDN BHD",
+          status: "confirmed",
         }),
       },
     ]);

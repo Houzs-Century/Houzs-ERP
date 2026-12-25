@@ -61,16 +61,41 @@ describe('apPaymentHrefFor — the AP Payment with the invoice already chosen', 
   });
 });
 
-describe('canOpenApPayment — the doors ScmGuard opens for the AP Payment route', () => {
-  const none = () => 'none';
-  it('scm.access opens it', () => {
-    expect(canOpenApPayment((p) => p === 'scm.access', none)).toBe(true);
+describe('canOpenApPayment — the doors the server opens for an AP Payment (HC-0305)', () => {
+  type Caller = Parameters<typeof canOpenApPayment>[2];
+  const perms = (...p: string[]) => (k: string) => p.includes(k);
+  const levels = (accounting: string) => (k: string) => (k === AP_PAYMENT_AREA ? accounting : 'none');
+  const mover = (extra: Partial<NonNullable<Caller>> = {}): Caller => ({
+    capabilities: { 'scm.money.move': true },
+    scm_l2_configured: false,
+    scm_finance_configured: true,
+    position_policy: { cohort: 'full' },
+    ...extra,
   });
-  it('the accounting page grant opens it', () => {
-    expect(canOpenApPayment(() => false, (k) => (k === AP_PAYMENT_AREA ? 'view' : 'none'))).toBe(true);
+
+  it('a god position (Super Admin) always may', () => {
+    expect(canOpenApPayment(() => false, levels('none'), mover({ position_policy: { cohort: 'god' }, capabilities: {} }))).toBe(true);
   });
-  it('a purchasing clerk with only the purchase invoice area does not', () => {
-    expect(canOpenApPayment(() => false, (k) => (k === 'scm.procurement.pi' ? 'edit' : 'none'))).toBe(false);
+  it('the wildcard always may', () => {
+    expect(canOpenApPayment(perms('*'), levels('none'), null)).toBe(true);
+  });
+  it('voucher key + may move money + Accounting edit: may', () => {
+    expect(canOpenApPayment(perms('scm.payment_voucher.create', 'scm.access'), levels('edit'), mover())).toBe(true);
+    expect(canOpenApPayment(perms('scm.payment_voucher.create'), levels('full'), mover())).toBe(true);
+  });
+  it('Accounting view only is not enough once Finance follows the matrix', () => {
+    expect(canOpenApPayment(perms('scm.payment_voucher.create', 'scm.access'), levels('view'), mover())).toBe(false);
+  });
+  it('a position that may not move money may not, whatever the matrix says', () => {
+    expect(canOpenApPayment(perms('scm.payment_voucher.create', 'scm.access'), levels('full'), mover({ capabilities: { 'scm.money.move': false } }))).toBe(false);
+  });
+  it('without the voucher key: no (the Purchaser case)', () => {
+    expect(canOpenApPayment(perms('scm.access', 'scm.payment_request.create'), levels('full'), mover())).toBe(false);
+  });
+  it('a user Finance does not yet follow the matrix for keeps the scm.access door', () => {
+    const legacy = mover({ scm_finance_configured: false });
+    expect(canOpenApPayment(perms('scm.payment_voucher.create', 'scm.access'), levels('none'), legacy)).toBe(true);
+    expect(canOpenApPayment(perms('scm.payment_voucher.create'), levels('none'), legacy)).toBe(false);
   });
 });
 
@@ -84,7 +109,8 @@ describe('the desktop purchase invoice screens pay through the AP Payment', () =
       const src = stripComments(readFileSync(resolve(PAGES, file), 'utf8'));
       expect(src).toMatch(/navigate\(apPaymentHrefFor\(/);
       expect(src).toMatch(/piAwaitsPayment\(/);
-      expect(src).toMatch(/canOpenApPayment\(can, pageAccess\)/);
+      expect(src).toMatch(/canOpenApPayment\(can, pageAccess, user\)/);
+      expect(src).toMatch(/<NoPermissionTip blocked=\{!/);
       expect(src).not.toMatch(/tab=payments&record=1/);
       expect(src).not.toMatch(/useRecordPiPayment|Mark paid/);
       expect(src).not.toMatch(/purchase-invoices\/[^"'`]*\/payment\b/);

@@ -1,0 +1,1380 @@
+{
+  "system": "Houzs ERP",
+  "version": 1,
+  "note": "The metric registry: what every figure the AI connector's quick answers give means. Checked by src/services/mcp-contract.test.ts.",
+  "metrics": [
+    {
+      "id": "erp.sales.orders",
+      "label": "Sales orders taken",
+      "definition_text": "Number of sales orders taken in the period, by SO date. Draft and cancelled orders are not counted.",
+      "source": "Sales Report, Sales Order stage (GET /api/scm/reports/fair-report?stage=so)",
+      "formula": "count(sales orders) where so_date in period",
+      "grain": "period (day, month, quarter, year)",
+      "filters": [
+        "status not DRAFT or CANCELLED",
+        "company asked (HOUZS default, 2990)",
+        "rows the person may see"
+      ],
+      "owner_role": "Sales admin / showroom managers",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "orders",
+        "sales orders",
+        "how many orders"
+      ]
+    },
+    {
+      "id": "erp.sales.amount_rm",
+      "label": "Sales (RM)",
+      "definition_text": "Value of sales orders taken in the period, by SO date, in RM. Draft and cancelled orders are not counted.",
+      "source": "Sales Report, Sales Order stage (GET /api/scm/reports/fair-report?stage=so)",
+      "formula": "sum(amount_sen) / 100 where so_date in period",
+      "grain": "period (day, month, quarter, year), by outlet",
+      "filters": [
+        "status not DRAFT or CANCELLED",
+        "company asked (HOUZS default, 2990)",
+        "rows the person may see"
+      ],
+      "owner_role": "Sales admin / showroom managers",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "sales",
+        "revenue",
+        "turnover",
+        "sold",
+        "sell",
+        "takings"
+      ]
+    },
+    {
+      "id": "erp.sales.outstanding_balance_rm",
+      "label": "Outstanding balance on the period's orders (RM)",
+      "definition_text": "Unpaid balance still owed by customers on the sales orders taken in the period.",
+      "source": "Sales Report, Sales Order stage",
+      "formula": "sum(total_balance_sen) / 100",
+      "grain": "period",
+      "filters": [
+        "status not DRAFT or CANCELLED",
+        "company asked (HOUZS default, 2990)",
+        "rows the person may see"
+      ],
+      "owner_role": "Sales admin / showroom managers",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "balance owing",
+        "unpaid balance"
+      ]
+    },
+    {
+      "id": "erp.sales.orders_below_deposit",
+      "label": "Orders below the minimum deposit",
+      "definition_text": "Sales orders taken in the period whose deposit paid is below the required minimum.",
+      "source": "Sales Report, Sales Order stage",
+      "formula": "count(orders) where deposit < required",
+      "grain": "period",
+      "filters": [
+        "status not DRAFT or CANCELLED",
+        "company asked (HOUZS default, 2990)",
+        "rows the person may see"
+      ],
+      "owner_role": "Sales admin / showroom managers",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "deposit"
+      ]
+    },
+    {
+      "id": "erp.sales.so_overdue",
+      "label": "Overdue sales orders",
+      "definition_text": "Open sales orders (confirmed, in production or ready to ship, not on hold) whose customer delivery date is before today.",
+      "source": "Sales order list (GET /api/scm/mfg-sales-orders, the open tabs)",
+      "formula": "count(open SOs) where customer_delivery_date < today",
+      "grain": "today",
+      "filters": [
+        "not on hold",
+        "rows the person may see"
+      ],
+      "owner_role": "Sales admin / showroom managers",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "late orders",
+        "overdue orders",
+        "behind schedule"
+      ]
+    },
+    {
+      "id": "erp.sales.so_overdue_rm",
+      "label": "Value of overdue sales orders (RM)",
+      "definition_text": "Total order value of the overdue sales orders.",
+      "source": "Sales order list",
+      "formula": "sum(local_total_sen) / 100 of overdue SOs",
+      "grain": "today",
+      "filters": [
+        "not on hold"
+      ],
+      "owner_role": "Sales admin / showroom managers",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.delivery.orders",
+      "label": "Delivery orders delivered",
+      "definition_text": "Delivery orders loaded or delivered in the period, by DO date.",
+      "source": "Logistic Overview (GET /api/scm/logistic-overview)",
+      "formula": "count(DOs) where status in (LOADED, DELIVERED) and do_date in period",
+      "grain": "period",
+      "filters": [
+        "active company"
+      ],
+      "owner_role": "Logistics (delivery planning)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "deliveries",
+        "delivered",
+        "how many deliveries",
+        "deliver"
+      ]
+    },
+    {
+      "id": "erp.delivery.amount_rm",
+      "label": "Delivered amount (RM)",
+      "definition_text": "Value of the delivery orders loaded or delivered in the period.",
+      "source": "Logistic Overview",
+      "formula": "sum(doAmountSen) / 100",
+      "grain": "period",
+      "filters": [
+        "active company"
+      ],
+      "owner_role": "Logistics (delivery planning)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "delivery value",
+        "delivered value",
+        "deliveries value",
+        "deliver"
+      ]
+    },
+    {
+      "id": "erp.delivery.pod_closed",
+      "label": "Deliveries closed with proof of delivery",
+      "definition_text": "Delivery orders in the period marked delivered with a proof of delivery.",
+      "source": "Logistic Overview",
+      "formula": "count(DOs with POD)",
+      "grain": "period",
+      "filters": [
+        "active company"
+      ],
+      "owner_role": "Logistics (delivery planning)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "pod",
+        "proof of delivery"
+      ]
+    },
+    {
+      "id": "erp.delivery.delivered_owing_rm",
+      "label": "Delivered but still owing (RM)",
+      "definition_text": "Balance still unpaid on orders whose goods were already delivered.",
+      "source": "Logistic Overview, deliveredOwing",
+      "formula": "sum(balanceSen) / 100",
+      "grain": "today",
+      "filters": [
+        "documents from the since date"
+      ],
+      "owner_role": "Finance (accounts receivable)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "owing after delivery"
+      ]
+    },
+    {
+      "id": "erp.delivery.due_today",
+      "label": "Delivery orders due today",
+      "definition_text": "Delivery orders not yet delivered whose customer delivery date is today.",
+      "source": "Delivery order list (GET /api/scm/delivery-orders-mfg?dateBy=delivery)",
+      "formula": "count(DOs) where delivery date = today and not delivered",
+      "grain": "today",
+      "filters": [
+        "not signed or delivered"
+      ],
+      "owner_role": "Logistics (delivery planning)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "deliveries today",
+        "due today"
+      ]
+    },
+    {
+      "id": "erp.delivery.due_week",
+      "label": "Delivery orders due this week",
+      "definition_text": "Delivery orders not yet delivered due from today through the next 6 days.",
+      "source": "Delivery order list",
+      "formula": "count(DOs) where delivery date in today..today+6",
+      "grain": "7 days from today",
+      "filters": [
+        "not signed or delivered"
+      ],
+      "owner_role": "Logistics (delivery planning)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "deliveries this week",
+        "due this week"
+      ]
+    },
+    {
+      "id": "erp.delivery.so_without_do_week",
+      "label": "Sales orders due this week with no delivery order",
+      "definition_text": "Open sales orders due in the next 7 days that have no delivery order in that list yet.",
+      "source": "Sales order list + delivery order list",
+      "formula": "count(open SOs due) without a DO",
+      "grain": "7 days from today",
+      "filters": [
+        "open SO tabs"
+      ],
+      "owner_role": "Logistics (delivery planning)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "no delivery order"
+      ]
+    },
+    {
+      "id": "erp.pos.bills",
+      "label": "POS bills",
+      "definition_text": "Receipts rung up on the booth POS (Cash & Carry and fair terminals) and synced to the ERP in the period.",
+      "source": "POS admin report (GET /api/pos-admin/report)",
+      "formula": "sum(totals.bills) over events active in the window",
+      "grain": "period, by event",
+      "filters": [
+        "events active in the window (up to 3)",
+        "voids excluded"
+      ],
+      "owner_role": "POS admin (booth events)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "receipts",
+        "bills",
+        "booth receipts"
+      ]
+    },
+    {
+      "id": "erp.pos.net_rm",
+      "label": "POS net sales (RM)",
+      "definition_text": "Booth POS sales minus returns, voids excluded, in the period.",
+      "source": "POS admin report",
+      "formula": "sum(net_sen) / 100",
+      "grain": "period, by event",
+      "filters": [
+        "events active in the window (up to 3)"
+      ],
+      "owner_role": "POS admin (booth events)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "pos sales",
+        "booth sales",
+        "cash and carry",
+        "fair sales",
+        "sell at the booth"
+      ]
+    },
+    {
+      "id": "erp.service.open_cases",
+      "label": "Open service cases",
+      "definition_text": "Service (ASSR) cases not completed, voided or archived.",
+      "source": "ASSR summary (GET /api/assr/summary)",
+      "formula": "active_count",
+      "grain": "today",
+      "filters": [
+        "cases the person may see"
+      ],
+      "owner_role": "After-sales (ASSR) team",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "open cases",
+        "service cases open",
+        "assr"
+      ]
+    },
+    {
+      "id": "erp.service.pending_review",
+      "label": "Service cases pending review",
+      "definition_text": "Open service cases waiting for review.",
+      "source": "ASSR summary",
+      "formula": "pending_review_count",
+      "grain": "today",
+      "filters": [
+        "cases the person may see"
+      ],
+      "owner_role": "After-sales (ASSR) team",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.service.past_deadline",
+      "label": "Service cases past deadline",
+      "definition_text": "Open service cases whose SLA deadline (set from the priority's hours) has passed.",
+      "source": "ASSR summary / drill breach_now",
+      "formula": "breach_count",
+      "grain": "today",
+      "filters": [
+        "cases the person may see"
+      ],
+      "owner_role": "After-sales (ASSR) team",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "sla breach",
+        "past deadline",
+        "overdue cases"
+      ]
+    },
+    {
+      "id": "erp.service.stuck_in_stage",
+      "label": "Service cases stuck in a stage",
+      "definition_text": "Open service cases more than 3 days in their current stage.",
+      "source": "ASSR drill (metric=aging)",
+      "formula": "aging_count",
+      "grain": "today",
+      "filters": [
+        "cases the person may see"
+      ],
+      "owner_role": "After-sales (ASSR) team",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "stuck"
+      ]
+    },
+    {
+      "id": "erp.service.avg_days_to_close",
+      "label": "Average days to close a service case",
+      "definition_text": "Average days from complaint to completion over closed cases.",
+      "source": "ASSR summary",
+      "formula": "avg_e2e_days",
+      "grain": "all time",
+      "filters": [
+        "cases the person may see"
+      ],
+      "owner_role": "After-sales (ASSR) team",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "resolution time",
+        "days to close"
+      ]
+    },
+    {
+      "id": "erp.service.cases_reported",
+      "label": "Service cases reported",
+      "definition_text": "Service cases by the date the complaint was reported, in the period.",
+      "source": "ASSR list (GET /api/assr?from&to)",
+      "formula": "total",
+      "grain": "period",
+      "filters": [
+        "cases the person may see"
+      ],
+      "owner_role": "After-sales (ASSR) team",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "complaints",
+        "new cases"
+      ]
+    },
+    {
+      "id": "erp.service.cases_still_open",
+      "label": "Reported cases still open",
+      "definition_text": "Of the cases reported in the period, those not completed or voided.",
+      "source": "ASSR list",
+      "formula": "count(stage not completed or voided)",
+      "grain": "period",
+      "filters": [
+        "cases the person may see"
+      ],
+      "owner_role": "After-sales (ASSR) team",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.service.my_open_cases",
+      "label": "Your open service cases",
+      "definition_text": "Open service cases assigned to the signed-in person.",
+      "source": "ASSR list (mine)",
+      "formula": "count(open cases assigned to me)",
+      "grain": "today",
+      "filters": [
+        "assigned to the person"
+      ],
+      "owner_role": "After-sales (ASSR) team",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.hr.staff_counted",
+      "label": "Staff counted in attendance",
+      "definition_text": "Active staff on today's attendance sheet.",
+      "source": "HR attendance (GET /api/hr/attendance?date=today)",
+      "formula": "count(rows)",
+      "grain": "today",
+      "filters": [
+        "active staff"
+      ],
+      "owner_role": "HR",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "staff",
+        "headcount",
+        "employees"
+      ]
+    },
+    {
+      "id": "erp.hr.on_leave_today",
+      "label": "On leave today",
+      "definition_text": "Staff with approved leave today.",
+      "source": "HR attendance",
+      "formula": "count(on leave)",
+      "grain": "today",
+      "filters": [
+        "approved leave"
+      ],
+      "owner_role": "HR",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "on leave",
+        "staff on leave"
+      ]
+    },
+    {
+      "id": "erp.hr.absent_today",
+      "label": "Absent today",
+      "definition_text": "Staff marked absent today.",
+      "source": "HR attendance",
+      "formula": "count(absent)",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "HR",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "absent",
+        "staff absent"
+      ]
+    },
+    {
+      "id": "erp.hr.late_today",
+      "label": "Late today",
+      "definition_text": "Staff who clocked in late today.",
+      "source": "HR attendance",
+      "formula": "count(late)",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "HR",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "late",
+        "staff late"
+      ]
+    },
+    {
+      "id": "erp.hr.no_record_yet",
+      "label": "No attendance record yet",
+      "definition_text": "Active staff with no clock-in and no leave recorded so far today.",
+      "source": "HR attendance",
+      "formula": "count(no record)",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "HR",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "not clocked in"
+      ]
+    },
+    {
+      "id": "erp.hr.leave_pending_approval",
+      "label": "Leave requests waiting for your approval",
+      "definition_text": "Leave requests the signed-in person can approve that are still pending.",
+      "source": "Leave requests (daily brief)",
+      "formula": "count(pending, approvable by me)",
+      "grain": "today",
+      "filters": [
+        "approvable by the person"
+      ],
+      "owner_role": "HR",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "leave approval"
+      ]
+    },
+    {
+      "id": "erp.brief.my_so_due",
+      "label": "Your sales orders due for delivery",
+      "definition_text": "The person's sales orders whose delivery date is past or within 3 days.",
+      "source": "Sales orders (mine)",
+      "formula": "count(my SOs due <= today+3)",
+      "grain": "today",
+      "filters": [
+        "the person's own orders"
+      ],
+      "owner_role": "Sales admin / showroom managers",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.brief.po_due",
+      "label": "Purchase orders awaiting goods soon",
+      "definition_text": "Purchase orders awaiting goods whose supplier date is past or within 3 days.",
+      "source": "Purchase order list",
+      "formula": "count(outstanding POs, supplier date <= today+3)",
+      "grain": "today",
+      "filters": [
+        "held POs left out"
+      ],
+      "owner_role": "Purchasing",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.brief.unacknowledged_notices",
+      "label": "Announcements not acknowledged",
+      "definition_text": "Announcements the person has not acknowledged yet.",
+      "source": "Notices",
+      "formula": "count(unacknowledged)",
+      "grain": "today",
+      "filters": [
+        "the person's own"
+      ],
+      "owner_role": "HR",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.purchasing.po_overdue",
+      "label": "Overdue purchase orders",
+      "definition_text": "Outstanding purchase orders (not held) past the supplier date (latest of expected and revised dates).",
+      "source": "Purchase order list (GET /api/scm/mfg-purchase-orders?status=outstanding)",
+      "formula": "count(outstanding POs) where supplier date < today",
+      "grain": "today",
+      "filters": [
+        "held POs left out"
+      ],
+      "owner_role": "Purchasing",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "overdue po",
+        "late po",
+        "late purchase orders"
+      ]
+    },
+    {
+      "id": "erp.purchasing.po_overdue_rm",
+      "label": "Value of overdue purchase orders (RM)",
+      "definition_text": "Whole-PO value of the overdue purchase orders.",
+      "source": "Purchase order list",
+      "formula": "sum(total_sen) / 100 of overdue POs",
+      "grain": "today",
+      "filters": [
+        "held POs left out"
+      ],
+      "owner_role": "Purchasing",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.purchasing.po_awaiting",
+      "label": "Purchase orders still being received",
+      "definition_text": "Submitted or partly received purchase orders (the Outstanding tab), held POs left out.",
+      "source": "Purchase order list (Outstanding)",
+      "formula": "count(outstanding POs)",
+      "grain": "today",
+      "filters": [
+        "held POs left out"
+      ],
+      "owner_role": "Purchasing",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "awaiting receipt",
+        "not received",
+        "outstanding po"
+      ]
+    },
+    {
+      "id": "erp.purchasing.po_awaiting_rm",
+      "label": "Value of purchase orders still being received (RM)",
+      "definition_text": "Whole-PO value of the outstanding purchase orders.",
+      "source": "Purchase order list (Outstanding)",
+      "formula": "sum(total_sen) / 100",
+      "grain": "today",
+      "filters": [
+        "held POs left out"
+      ],
+      "owner_role": "Purchasing",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.purchasing.po_partly_received",
+      "label": "Partly received purchase orders",
+      "definition_text": "Outstanding purchase orders that have had some goods received.",
+      "source": "Purchase order list (Outstanding)",
+      "formula": "count(status = PARTIALLY_RECEIVED)",
+      "grain": "today",
+      "filters": [
+        "held POs left out"
+      ],
+      "owner_role": "Purchasing",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "partly received"
+      ]
+    },
+    {
+      "id": "erp.purchasing.qty_remaining",
+      "label": "Units still to be received",
+      "definition_text": "Outstanding quantity on the open lines of outstanding purchase orders.",
+      "source": "Purchase order list (Outstanding)",
+      "formula": "sum(remaining_qty)",
+      "grain": "today",
+      "filters": [
+        "held POs left out"
+      ],
+      "owner_role": "Purchasing",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "units to receive"
+      ]
+    },
+    {
+      "id": "erp.purchasing.pos_received",
+      "label": "Purchase orders received",
+      "definition_text": "Purchase orders whose last goods arrived in the window.",
+      "source": "Purchase order list (Received)",
+      "formula": "count(received_at in window)",
+      "grain": "window (default 90 days)",
+      "filters": [],
+      "owner_role": "Purchasing",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.purchasing.late_deliveries",
+      "label": "Late supplier deliveries",
+      "definition_text": "Received purchase orders whose received date is after the original expected date.",
+      "source": "Purchase order list (Received)",
+      "formula": "count(received_at > expected_at)",
+      "grain": "window (default 90 days)",
+      "filters": [],
+      "owner_role": "Purchasing",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "supplier late",
+        "late suppliers",
+        "on time"
+      ]
+    },
+    {
+      "id": "erp.ap.total_rm",
+      "label": "Owed to suppliers (RM)",
+      "definition_text": "Unpaid supplier bills aged by bill date, plus unapplied payments, advances and credit notes (negative).",
+      "source": "AP aging (GET /api/scm/accounting/ap-aging)",
+      "formula": "totals.balanceSen / 100",
+      "grain": "today",
+      "filters": [
+        "company asked"
+      ],
+      "owner_role": "Finance (accounts payable)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "payables",
+        "owe suppliers",
+        "creditors"
+      ]
+    },
+    {
+      "id": "erp.ap.past_due_rm",
+      "label": "Supplier bills past due (RM)",
+      "definition_text": "Open supplier bills past their due date, before unapplied money is set against them.",
+      "source": "AP aging",
+      "formula": "sum(open bills where due date < today)",
+      "grain": "today",
+      "filters": [
+        "bills with a due date"
+      ],
+      "owner_role": "Finance (accounts payable)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "payables past due",
+        "payables overdue"
+      ]
+    },
+    {
+      "id": "erp.ap.due_this_week_rm",
+      "label": "Supplier bills due this week (RM)",
+      "definition_text": "Open supplier bills due from today through the next 6 days.",
+      "source": "AP aging",
+      "formula": "sum(open bills due in 7 days)",
+      "grain": "today",
+      "filters": [
+        "bills with a due date"
+      ],
+      "owner_role": "Finance (accounts payable)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "payables due"
+      ]
+    },
+    {
+      "id": "erp.ap.unapplied_rm",
+      "label": "Unapplied supplier payments (RM)",
+      "definition_text": "Supplier payments, advances and credit notes not yet knocked off a bill (shown negative).",
+      "source": "AP aging",
+      "formula": "totals.unappliedSen / 100",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "Finance (accounts payable)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "unapplied"
+      ]
+    },
+    {
+      "id": "erp.ar.total_rm",
+      "label": "Owed by customers (RM)",
+      "definition_text": "Unpaid customer invoices aged by invoice date, plus unapplied receipts (negative).",
+      "source": "AR aging (GET /api/scm/accounting/ar-aging)",
+      "formula": "totals.balanceSen / 100",
+      "grain": "today",
+      "filters": [
+        "company asked"
+      ],
+      "owner_role": "Finance (accounts receivable)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "receivables",
+        "debtors",
+        "customers owe"
+      ]
+    },
+    {
+      "id": "erp.ar.past_due_rm",
+      "label": "Customer invoices past due (RM)",
+      "definition_text": "Open customer invoices past their due date.",
+      "source": "AR aging",
+      "formula": "sum(open invoices where due date < today)",
+      "grain": "today",
+      "filters": [
+        "invoices with a due date"
+      ],
+      "owner_role": "Finance (accounts receivable)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "receivables past due",
+        "receivables overdue"
+      ]
+    },
+    {
+      "id": "erp.ar.unbilled_dos",
+      "label": "Delivered but not invoiced (delivery orders)",
+      "definition_text": "Delivery orders whose goods left the warehouse and were never invoiced.",
+      "source": "Unbilled Deliveries report (GET /api/scm/unbilled-deliveries)",
+      "formula": "totals.rows",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "Finance (accounts receivable)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "uninvoiced",
+        "not invoiced",
+        "unbilled",
+        "deliveries not invoiced"
+      ]
+    },
+    {
+      "id": "erp.ar.unbilled_rm",
+      "label": "Delivered but not invoiced (RM)",
+      "definition_text": "Value of goods delivered and never invoiced.",
+      "source": "Unbilled Deliveries report",
+      "formula": "totals.unbilled_sen / 100",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "Finance (accounts receivable)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "uninvoiced value",
+        "not invoiced value",
+        "unbilled value"
+      ]
+    },
+    {
+      "id": "erp.stock.product_stock",
+      "label": "Stock of one product",
+      "definition_text": "Per matching product: on hand, reserved, available (owned + incoming within 30 days - reserved with a delivery date) and incoming.",
+      "source": "Inventory screen (GET /api/scm/inventory/products)",
+      "formula": "per product",
+      "grain": "product, today",
+      "filters": [],
+      "owner_role": "Warehouse / inventory",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "stock",
+        "in stock",
+        "available"
+      ]
+    },
+    {
+      "id": "erp.stock.skus_with_stock",
+      "label": "SKUs with stock",
+      "definition_text": "Products with a total quantity above zero.",
+      "source": "Inventory screen",
+      "formula": "count(total_qty > 0)",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "Warehouse / inventory",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.stock.short_skus",
+      "label": "Short SKUs",
+      "definition_text": "Products whose reserved orders with a delivery date exceed owned stock plus what arrives within 30 days.",
+      "source": "Inventory screen",
+      "formula": "count(available < 0)",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "Warehouse / inventory",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "short",
+        "shortage"
+      ]
+    },
+    {
+      "id": "erp.stock.negative_skus",
+      "label": "Negative-stock SKUs",
+      "definition_text": "Products whose stock ledger is below zero.",
+      "source": "Inventory screen",
+      "formula": "count(ledger qty < 0)",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "Warehouse / inventory",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "negative stock"
+      ]
+    },
+    {
+      "id": "erp.stock.ledger_mismatch",
+      "label": "SKUs whose ledger and stock disagree",
+      "definition_text": "Products whose stock-ledger quantity and stock quantity differ.",
+      "source": "Inventory screen",
+      "formula": "count(ledger != stock)",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "Warehouse / inventory",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.customer.orders",
+      "label": "A customer's sales orders",
+      "definition_text": "Sales orders matching the customer name, phone or code.",
+      "source": "Sales order list (search)",
+      "formula": "count(matching SOs)",
+      "grain": "customer",
+      "filters": [
+        "rows the person may see"
+      ],
+      "owner_role": "Sales admin / showroom managers",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "single customer orders"
+      ]
+    },
+    {
+      "id": "erp.customer.outstanding_rm",
+      "label": "A customer's outstanding balance (RM)",
+      "definition_text": "Unpaid balance on the customer's live (not draft or cancelled) orders.",
+      "source": "Sales order list (balance_sen_live)",
+      "formula": "sum(balance_sen_live) / 100",
+      "grain": "customer",
+      "filters": [
+        "live orders"
+      ],
+      "owner_role": "Finance (accounts receivable)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "customer owes",
+        "single customer owe"
+      ]
+    },
+    {
+      "id": "erp.service.customer_open_cases",
+      "label": "A customer's open service cases",
+      "definition_text": "Open service cases matching the customer.",
+      "source": "ASSR list (search)",
+      "formula": "count(open matching cases)",
+      "grain": "customer",
+      "filters": [
+        "cases the person may see"
+      ],
+      "owner_role": "After-sales (ASSR) team",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1,
+      "aliases": [
+        "single customer open cases"
+      ]
+    },
+    {
+      "id": "erp.pnl.sales_rm",
+      "label": "Sales in the books (RM)",
+      "definition_text": "Sales posted to the general ledger in the months asked.",
+      "source": "Finance dashboard (GET /api/scm/accounting/dashboard)",
+      "formula": "sum(periods.actual.salesSen) / 100",
+      "grain": "month",
+      "filters": [
+        "posted entries",
+        "company asked"
+      ],
+      "owner_role": "Finance (general ledger)",
+      "freshness": {
+        "kind": "books_posted",
+        "how": "From posted journal entries (Accounting > Finance dashboard). A month is complete only after finance posts its entries; until then it is provisional."
+      },
+      "stale_after": "15d",
+      "version": 1,
+      "aliases": [
+        "revenue in the books",
+        "booked sales",
+        "p&l sales",
+        "profit and loss"
+      ]
+    },
+    {
+      "id": "erp.pnl.gross_profit_rm",
+      "label": "Gross profit (RM)",
+      "definition_text": "Posted sales minus posted cost of sales in the months asked.",
+      "source": "Finance dashboard",
+      "formula": "sum(grossProfitSen) / 100",
+      "grain": "month",
+      "filters": [
+        "posted entries"
+      ],
+      "owner_role": "Finance (general ledger)",
+      "freshness": {
+        "kind": "books_posted",
+        "how": "From posted journal entries (Accounting > Finance dashboard). A month is complete only after finance posts its entries; until then it is provisional."
+      },
+      "stale_after": "15d",
+      "version": 1,
+      "aliases": [
+        "gross profit",
+        "gp"
+      ]
+    },
+    {
+      "id": "erp.pnl.gross_margin_pct",
+      "label": "Gross margin (%)",
+      "definition_text": "Gross profit as a percentage of posted sales.",
+      "source": "Finance dashboard",
+      "formula": "grossProfitSen / salesSen * 100, 1 decimal",
+      "grain": "month",
+      "filters": [
+        "posted entries"
+      ],
+      "owner_role": "Finance (general ledger)",
+      "freshness": {
+        "kind": "books_posted",
+        "how": "From posted journal entries (Accounting > Finance dashboard). A month is complete only after finance posts its entries; until then it is provisional."
+      },
+      "stale_after": "15d",
+      "version": 1,
+      "aliases": [
+        "gross margin",
+        "margin"
+      ]
+    },
+    {
+      "id": "erp.pnl.net_profit_rm",
+      "label": "Net profit (RM)",
+      "definition_text": "Posted sales minus cost of sales and expenses in the months asked.",
+      "source": "Finance dashboard",
+      "formula": "sum(netProfitSen) / 100",
+      "grain": "month",
+      "filters": [
+        "posted entries"
+      ],
+      "owner_role": "Finance (general ledger)",
+      "freshness": {
+        "kind": "books_posted",
+        "how": "From posted journal entries (Accounting > Finance dashboard). A month is complete only after finance posts its entries; until then it is provisional."
+      },
+      "stale_after": "15d",
+      "version": 1,
+      "aliases": [
+        "net profit",
+        "profit"
+      ]
+    },
+    {
+      "id": "erp.data.unapplied_supplier_payments",
+      "label": "Supplier payments not matched to a bill",
+      "definition_text": "Supplier payments, advances and credit notes not knocked off any bill.",
+      "source": "AP aging (unapplied)",
+      "formula": "count(unapplied rows)",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "Finance (accounts payable)",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.data.so_no_delivery_date",
+      "label": "Open sales orders with no delivery date",
+      "definition_text": "Open sales orders (not on hold) from the since date with no customer delivery date.",
+      "source": "Sales order list (open tabs)",
+      "formula": "count(open SOs without customer_delivery_date)",
+      "grain": "since date",
+      "filters": [
+        "not on hold",
+        "from the since date"
+      ],
+      "owner_role": "Sales admin / showroom managers",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.data.products_no_cost",
+      "label": "Products with no supplier cost",
+      "definition_text": "Active products with no supplier cost.",
+      "source": "SKU master (GET /api/scm/mfg-products)",
+      "formula": "count(no cost)",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "Purchasing",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.data.products_no_price",
+      "label": "Products with no selling price",
+      "definition_text": "Active products whose selling price, Price 1 and Price 2 are all empty.",
+      "source": "SKU master",
+      "formula": "count(no price)",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "Sales admin / showroom managers",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.data.products_no_category",
+      "label": "Products with no category",
+      "definition_text": "Active products with no category.",
+      "source": "SKU master",
+      "formula": "count(no category)",
+      "grain": "today",
+      "filters": [],
+      "owner_role": "Warehouse / inventory",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    },
+    {
+      "id": "erp.data.customers_no_phone",
+      "label": "Customers with no phone number",
+      "definition_text": "Customers with an order since the since date and no phone.",
+      "source": "SO customers list",
+      "formula": "count(no phone)",
+      "grain": "since date",
+      "filters": [
+        "from the since date"
+      ],
+      "owner_role": "Sales admin / showroom managers",
+      "freshness": {
+        "kind": "live",
+        "how": "Read live from the ERP when the question is asked, as the signed-in person."
+      },
+      "stale_after": null,
+      "version": 1
+    }
+  ]
+}

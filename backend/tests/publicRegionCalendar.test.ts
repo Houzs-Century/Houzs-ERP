@@ -17,6 +17,8 @@
 //
 // The database is a fake of the D1-shaped binding keyed on the SQL text.
 // ----------------------------------------------------------------------------
+import { storedTokenKey } from "../src/services/storedToken";
+import { runAttemptSql, type AttemptStore } from "./lib/fakeAuthAttempts";
 import { describe, expect, test, beforeEach } from "vitest";
 import { publicRegionCalendar } from "../src/routes/publicRegionCalendar";
 import type { Env } from "../src/types";
@@ -30,6 +32,7 @@ type Row = Record<string, unknown>;
 let projects: Row[] = [];
 let checklist: Row[] = [];
 let taskAtts: Row[] = [];
+let phasePhotos: Row[] = [];
 let touched: string[] = [];
 let bucketGets: string[] = [];
 let exportLog: Row[] = [];
@@ -76,14 +79,27 @@ function run(sql: string, args: unknown[]): Row[] {
     });
     return byId ? rows.filter((a) => a.id === args[0]) : rows;
   }
+  if (table === "project_phase_photos") {
+    if (!/phase = 'schedule'/.test(sql)) throw new Error("schedule read dropped the phase predicate: " + sql);
+    const byId = /WHERE id = \?/.test(sql);
+    const rows = phasePhotos.filter((ph) => ph.project_id === (byId ? args[1] : args[0]) && ph.phase === "schedule");
+    return byId ? rows.filter((ph) => ph.id === args[0]) : rows;
+  }
   throw new Error(`unexpected table ${table}`);
 }
+
+const attempts: AttemptStore = new Map();
+let kvStore = new Map<string, string>();
+const kv = {
+  get: async (key: string) => kvStore.get(key) ?? null,
+  put: async (key: string, value: string) => { kvStore.set(key, value); },
+};
 
 function fakeEnv(): Env {
   const DB = {
     prepare: (sql: string) => ({
       bind: (...args: unknown[]) => ({
-        first: async () => run(sql, args)[0] ?? null,
+        first: async () => { const counted = runAttemptSql(attempts, sql, args); return counted !== undefined ? counted : (run(sql, args)[0] ?? null); },
         all: async () => ({ results: run(sql, args) }),
         run: async () => { run(sql, args); return { success: true }; },
       }),
@@ -98,23 +114,30 @@ function fakeEnv(): Env {
       };
     },
   };
-  return { DB, POD_BUCKET } as unknown as Env;
+  return { DB, POD_BUCKET, SESSION_CACHE: kv } as unknown as Env;
 }
 
 const get = (path: string) => publicRegionCalendar.request(path, {}, fakeEnv());
 
 beforeEach(() => {
+  kvStore = new Map();
+  attempts.clear();
   touched = [];
   bucketGets = [];
   exportLog = [];
   const base = { archived_at: null, organizer: "HOMELOVE", event_type: "Exhibition", name: null, size_sqm: 72 };
   projects = [
-    { ...base, id: 1, state: "Sabah", contractor: "YEN CREATIVE SDN BHD", status: "Confirmed", brand: "AKEMI", venue: "SICC", booth_no: "A12", start_date: "2026-12-11", end_date: "2026-12-13" },
+    { ...base, schedule_remark: " Setup 10pm after mall closes ", id: 1, state: "Sabah", contractor: "YEN CREATIVE SDN BHD", status: "Confirmed", brand: "AKEMI", venue: "SICC", booth_no: "A12", start_date: "2026-12-11", end_date: "2026-12-13" },
     { ...base, id: 2, state: "SARAWAK", contractor: "JH CONTRACTOR", status: "confirmed", brand: "ERGOTEX", venue: "BCCK", booth_no: "B7", start_date: "2026-12-17", end_date: "2026-12-20" },
     { ...base, id: 3, state: "Sarawak", contractor: null, status: "confirmed", brand: "AKEMI", venue: "MIRI", booth_no: null, start_date: "2027-01-07", end_date: "2027-01-10" },
     { ...base, id: 4, state: "Sarawak", contractor: "YEN CREATIVE SDN BHD", status: "cancelled", brand: "AKEMI", venue: "MCCC", booth_no: "C1", start_date: "2026-12-17", end_date: "2026-12-20" },
     { ...base, id: 5, state: "Selangor", contractor: "YEN CREATIVE SDN BHD", status: "confirmed", brand: "AKEMI", venue: "SCCC", booth_no: "D4", start_date: "2026-12-18", end_date: "2026-12-20" },
     { ...base, id: 6, state: "Sabah", contractor: "JH CONTRACTOR", status: "confirmed", archived_at: "2026-11-01", brand: "AKEMI", venue: "OLD", booth_no: "E9", start_date: "2026-12-11", end_date: "2026-12-13" },
+  ];
+  phasePhotos = [
+    { id: 900, project_id: 1, phase: "schedule", r2_key: "projects/1/schedule.png", caption: "handbook.png", content_type: "image/png" },
+    { id: 901, project_id: 1, phase: "setup", r2_key: "projects/1/setup.jpg", caption: "setup.jpg", content_type: "image/jpeg" },
+    { id: 950, project_id: 5, phase: "schedule", r2_key: "projects/5/schedule.png", caption: "selangor.png", content_type: "image/png" },
   ];
   checklist = [
     { id: 10, project_id: 1, title: "Display Floor Plan" },
@@ -203,10 +226,67 @@ describe("region calendar export", () => {
     expect(body.rows.map((r) => r.venue)).toEqual(["SICC", "BCCK"]);
     expect(body.rows.every((r) => !("totalSales" in r))).toBe(true);
     expect(touched).not.toContain("project_finance");
-    expect(exportLog).toEqual([{ kind: "state", subject: "sabah-sarawak", token: TOKEN, ip: expect.any(String), row_count: 2 }]);
+    expect(exportLog).toEqual([{ kind: "state", subject: "sabah-sarawak", token: await storedTokenKey(TOKEN), ip: expect.any(String), row_count: 2 }]);
   });
 
   test("a malformed month is a bad request", async () => {
     expect((await get(`/${TOKEN}/export?month=2026-13`)).status).toBe(400);
+  });
+});
+
+describe("region calendar rate limit behind the same-origin proxy", () => {
+  const PROXY_HOP = "2a06:98c0:3600::103";
+  const from = (headers: Record<string, string>) => publicRegionCalendar.request(`/${TOKEN}`, { headers }, fakeEnv());
+  const proxied = (visitor: string) => from({ "CF-Connecting-IP": PROXY_HOP, "X-Houzs-Client-IP": visitor });
+
+  test("one visitor using up the limit does not lock every other visitor out", async () => {
+    attempts.set("rl:region_share_read:203.0.113.9", { count: 300, window_start: Math.floor(Date.now() / 1000) });
+    expect((await proxied("203.0.113.9")).status).toBe(429);
+    expect((await proxied("198.51.100.4")).status).toBe(200);
+  });
+
+  test("a direct caller cannot pick its own bucket with the proxy header", async () => {
+    attempts.set("rl:region_share_read:203.0.113.9", { count: 300, window_start: Math.floor(Date.now() / 1000) });
+    const res = await from({ "CF-Connecting-IP": "203.0.113.9", "X-Houzs-Client-IP": "198.51.100.4" });
+    expect(res.status).toBe(429);
+  });
+
+  test("the export log records the visitor, not the proxy hop", async () => {
+    const res = await publicRegionCalendar.request(
+      `/${TOKEN}/export?month=2026-12`,
+      { headers: { "CF-Connecting-IP": PROXY_HOP, "X-Houzs-Client-IP": "198.51.100.4" } },
+      fakeEnv(),
+    );
+    expect(res.status).toBe(200);
+    expect(exportLog[0].ip).toBe("198.51.100.4");
+  });
+});
+
+describe("region calendar schedule reference", () => {
+  test("lists the schedule screenshots and the remark of the event, never a photo of another phase", async () => {
+    const body = (await (await get(`/${TOKEN}/events/1/schedule`)).json()) as { files: Row[]; remark: string | null };
+    expect(body.files).toEqual([{ fileId: "s900", fileName: "handbook.png", contentType: "image/png", sizeBytes: null }]);
+    expect(body.remark).toBe("Setup 10pm after mall closes");
+  });
+
+  test("an event with neither answers an empty list and no remark", async () => {
+    const body = (await (await get(`/${TOKEN}/events/2/schedule`)).json()) as { files: Row[]; remark: string | null };
+    expect(body).toEqual({ files: [], remark: null });
+  });
+
+  test("streams a schedule screenshot, and refuses a setup photo or a screenshot of another event", async () => {
+    const dl = await get(`/${TOKEN}/events/1/schedule/s900?download=1`);
+    expect(dl.status).toBe(200);
+    expect(dl.headers.get("Content-Disposition")).toMatch(/^attachment; filename="handbook\.png"/);
+    expect((await get(`/${TOKEN}/events/1/schedule/s901`)).status).toBe(404);
+    expect((await get(`/${TOKEN}/events/1/schedule/s950`)).status).toBe(404);
+    expect((await get(`/${TOKEN}/events/1/schedule/t100`)).status).toBe(404);
+    expect(bucketGets).toEqual(["projects/1/schedule.png"]);
+  });
+
+  test("an event outside the region is 404 and its schedule is never read", async () => {
+    expect((await get(`/${TOKEN}/events/5/schedule`)).status).toBe(404);
+    expect((await get(`/${TOKEN}/events/5/schedule/s950`)).status).toBe(404);
+    expect(touched).not.toContain("project_phase_photos");
   });
 });

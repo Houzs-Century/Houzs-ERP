@@ -17,6 +17,7 @@ import { LazySlot } from "./components/LazySlot";
 import { registerPwa } from "./pwa";
 import { installGlobalErrorReporting } from "./lib/errorReporter";
 import { installChunkFailureWatch } from "./lib/staleBuild";
+import { listenForBackFirst } from "./lib/leaveGuard";
 import { CJK_FONT_STYLESHEET, loadDeferredFontStylesheet } from "./lib/deferredFonts";
 import { clearStaleTableSorts } from "./lib/staleSortReset";
 import { consumeCompanyUrlSeed } from "./lib/activeCompany";
@@ -57,7 +58,8 @@ if (canonicalTarget) window.location.replace(canonicalTarget);
 const LeaveGuardBridge = lazy(() => import("./components/LeaveGuardBridge").then((m) => ({ default: m.LeaveGuardBridge })));
 const SurveyPublic = lazy(() => import("./pages/SurveyPublic").then((m) => ({ default: m.SurveyPublic })));
 const PortalApp = lazy(() => import("./portal/PortalApp").then((m) => ({ default: m.PortalApp })));
-const MeetingBook = lazy(() => import("./pages/MeetingBook").then((m) => ({ default: m.MeetingBook })));
+const ThreeplApp = lazy(() => import("./pages/threepl/ThreeplApp").then((m) => ({ default: m.ThreeplApp })));
+const MeetingBook = lazy(() => import("./pages/Meetings/MeetingBook").then((m) => ({ default: m.MeetingBook })));
 const PublicDoScan = lazy(() => import("./pages/PublicDoScan").then((m) => ({ default: m.PublicDoScan })));
 const PublicDoScanBasket = lazy(() => import("./pages/PublicDoScanBasket").then((m) => ({ default: m.PublicDoScanBasketPage })));
 const ResetPassword = lazy(() => import("./pages/ResetPassword").then((m) => ({ default: m.ResetPassword })));
@@ -76,6 +78,7 @@ if (!canonicalTarget) registerPwa();
 installGlobalErrorReporting();
 loadDeferredFontStylesheet(document, CJK_FONT_STYLESHEET);
 installChunkFailureWatch();
+listenForBackFirst();
 void import("./lib/numberInputWheel").then((m) => m.installNumberInputWheelGuard());
 clearStaleTableSorts();
 
@@ -153,6 +156,13 @@ function RootApp() {
     return (
       <LazySlot resetKey={`public:${surface}`} fallback={<PublicFallback />}>
         <ContractorCalendar />
+      </LazySlot>
+    );
+  }
+  if (surface === "threepl") {
+    return (
+      <LazySlot resetKey={`public:${surface}`} fallback={<PublicFallback />}>
+        <ThreeplApp />
       </LazySlot>
     );
   }

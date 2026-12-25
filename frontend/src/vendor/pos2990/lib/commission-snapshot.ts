@@ -76,6 +76,8 @@ export const snapshotReport = (
       kpiDetail: r.kpiDetail ?? [],
       countsTowardGroup: r.countsTowardGroup ?? true,
       carried: r.carried ?? null,
+      // A close stores each row's orders from 2026-12-10; an older one has none.
+      orders: r.orders ?? [],
     });
     byRoom.set(r.showroomId, arr);
   }

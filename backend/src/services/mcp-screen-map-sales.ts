@@ -339,7 +339,7 @@ export const SALES_SCREENS: ScreenPage[] = [
       act("Cancel DO", "button", "Asks for a reason and cancels the DO. Refused if a live invoice or return exists.", DO_WRITE, "Stock added back; final.", DO_WRITE_GATE),
       act("Undo load", "button", "Returns the goods to warehouse stock and moves the DO back to Draft.", "Capability scm.do.revert.", "Stock returned to the warehouse."),
       act("Undo dispatch", "button", "Moves the DO back to Confirmed; goods stay out of stock.", "Capability scm.do.revert."),
-      act("Undo delivered", "button", "Moves the DO back to Loaded; no stock moves.", "Capability scm.do.revert."),
+      act("Undo delivered", "button", "Moves the DO back to Loaded; no stock moves. A driver's Problem counted as delivered goes back to Operation. Refused while an invoice or return is on it, or an issue reported after delivery is not handled.", "Capability scm.do.revert."),
       act("Confirm", "button", "Advance slot on a draft: confirms the DO (LOADED).", DO_WRITE, "Stock goes out; the customer is emailed.", DO_WRITE_GATE),
       act("Transfer to Sales Invoice", "button", "Transfer slot: opens Pick Delivery Order lines to invoice. Disabled with a reason when it cannot be invoiced yet.", DO_WRITE, NONE, DO_WRITE_GATE),
       act("Edit", "button", "Opens the DO editor.", DO_WRITE, NONE, DO_WRITE_GATE),

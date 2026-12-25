@@ -1,6 +1,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { APIProvider, Map, useMap } from "@vis.gl/react-google-maps";
+import { LORRY_ICON_PX, lorryTopIconUrl } from "../lib/lorry-icon";
 
 export type RoutePoint = {
   ref: string;
@@ -12,9 +13,15 @@ export type RoutePoint = {
 };
 
 /** Where the lorry is now (Fleet Health's lorry page) — a dark marker on top. */
-export type RouteVehicle = { lat: number; lng: number; label: string };
+export type RouteVehicle = { lat: number; lng: number; label: string; heading: number | null; ignition: boolean | null };
 
 const GLIDE_MS = 350;
+
+const routeLorryIcon = (v: RouteVehicle): google.maps.Icon => ({
+  url: lorryTopIconUrl("#1f2937", v.heading, v.ignition === false ? "off" : "live"),
+  scaledSize: new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
+  anchor: new google.maps.Point(LORRY_ICON_PX / 2, LORRY_ICON_PX / 2),
+});
 
 /** True when every point is the same spot, so fitBounds has no area to fit and the map needs a fixed street zoom. */
 export function isOnePlace(points: ReadonlyArray<{ lat: number; lng: number }>): boolean {
@@ -35,12 +42,12 @@ function RouteOverlay({ depot, stops, vehicle, track, drops }: { depot: { lat: n
     const v = { lat: vehicle.lat, lng: vehicle.lng };
     if (!markerRef.current) {
       markerRef.current = new google.maps.Marker({
-        position: v, map, title: vehicle.label, zIndex: 2000,
-        icon: { path: "M -11 -7 L 5 -7 L 5 -3 L 9 -3 L 12 1 L 12 6 L -11 6 Z", scale: 1.4, fillColor: "#111827", fillOpacity: 1, strokeColor: "#ffffff", strokeWeight: 2 },
+        position: v, map, title: vehicle.label, zIndex: 2000, icon: routeLorryIcon(vehicle),
       });
     } else {
       const marker = markerRef.current;
       marker.setTitle(vehicle.label);
+      marker.setIcon(routeLorryIcon(vehicle));
       const from = marker.getPosition();
       if (!from) { marker.setPosition(v); return; }
       const a = { lat: from.lat(), lng: from.lng() };

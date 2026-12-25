@@ -31,7 +31,7 @@
 import { describe, expect, test } from 'vitest';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
 import { todayMyt } from './my-time';
-import { DELIVERY_DATE_JUMP_DAYS } from '../shared';
+import { DELIVERY_DATE_JUMP_DAYS, stockClaimKey } from '../shared';
 
 type Row = Record<string, any>;
 
@@ -175,10 +175,36 @@ describe('stock allocation priority — the EFFECTIVE delivery date', () => {
     expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
   });
 
-  test('a Delivery Date within 5 days jumps ahead of an earlier Sales Exemption date', async () => {
+  test('an earlier UNCONFIRMED date beats a confirmed Delivery Date within 5 days, even when it has passed (owner 2026-12-22)', async () => {
     const sb = world(
       order('TEST-SO-A', { customer_delivery_date: '2026-11-01' }),
       order('TEST-SO-B', { customer_delivery_date: '2099-01-01', amended_delivery_date: todayMyt(3) }),
+    );
+
+    const res = await recomputeSoStockAllocation(sb);
+
+    expect(res.ok).toBe(true);
+    expect(statusOf(sb, 'TEST-SO-A')).toBe('READY');
+    expect(statusOf(sb, 'TEST-SO-B')).toBe('PENDING');
+  });
+
+  test('HC-SO-2611-170 reduced: an unconfirmed order due today beats a messaged order confirmed 8 days out (ranked at day 3)', async () => {
+    const sb = world(
+      order('TEST-SO-A', { customer_delivery_date: todayMyt(0), sales_exemption_expiry: todayMyt(0) }),
+      order('TEST-SO-B', { customer_delivery_date: '2026-01-01', amended_delivery_date: todayMyt(8), delivery_message_status: 'Sent' }),
+    );
+
+    const res = await recomputeSoStockAllocation(sb);
+
+    expect(res.ok).toBe(true);
+    expect(statusOf(sb, 'TEST-SO-A')).toBe('READY');
+    expect(statusOf(sb, 'TEST-SO-B')).toBe('PENDING');
+  });
+
+  test('same day: the confirmed Delivery Date goes first, even with the later processing date (owner 2026-12-22)', async () => {
+    const sb = world(
+      order('TEST-SO-A', { customer_delivery_date: todayMyt(2), processing_date: '2026-01-01' }),
+      order('TEST-SO-B', { customer_delivery_date: '2099-01-01', amended_delivery_date: todayMyt(2), processing_date: '2026-12-01' }),
     );
 
     const res = await recomputeSoStockAllocation(sb);
@@ -188,23 +214,14 @@ describe('stock allocation priority — the EFFECTIVE delivery date', () => {
     expect(statusOf(sb, 'TEST-SO-A')).toBe('PENDING');
   });
 
-  test('the jump window is 5 days: today + 5 jumps, today + 6 does not (owner 2026-12-08)', async () => {
+  test('the window is 5 days and reads the queue date, confirmed or not (owner 2026-12-08, 2026-12-22)', () => {
     expect(DELIVERY_DATE_JUMP_DAYS).toBe(5);
-    const jumper = world(
-      order('TEST-SO-A', { customer_delivery_date: '2026-11-01' }),
-      order('TEST-SO-B', { customer_delivery_date: '2099-01-01', amended_delivery_date: todayMyt(5) }),
-    );
-    expect((await recomputeSoStockAllocation(jumper)).ok).toBe(true);
-    expect(statusOf(jumper, 'TEST-SO-B')).toBe('READY');
-    expect(statusOf(jumper, 'TEST-SO-A')).toBe('PENDING');
-
-    const waiter = world(
-      order('TEST-SO-A', { customer_delivery_date: '2026-11-01' }),
-      order('TEST-SO-B', { customer_delivery_date: '2099-01-01', amended_delivery_date: todayMyt(6) }),
-    );
-    expect((await recomputeSoStockAllocation(waiter)).ok).toBe(true);
-    expect(statusOf(waiter, 'TEST-SO-A')).toBe('READY');
-    expect(statusOf(waiter, 'TEST-SO-B')).toBe('PENDING');
+    const until = todayMyt(DELIVERY_DATE_JUMP_DAYS);
+    expect(stockClaimKey({ amended_delivery_date: todayMyt(5) }, until, false)?.startsWith('1|')).toBe(true);
+    expect(stockClaimKey({ amended_delivery_date: todayMyt(6) }, until, false)?.startsWith('2|')).toBe(true);
+    expect(stockClaimKey({ customer_delivery_date: todayMyt(5) }, until, false)?.startsWith('1|')).toBe(true);
+    expect(stockClaimKey({ sales_exemption_expiry: todayMyt(6) }, until, false)?.startsWith('2|')).toBe(true);
+    expect(stockClaimKey({ customer_delivery_date: '2026-11-01' }, until, false)).toBe('1|2026-11-01|1|9999-12-31');
   });
 
   test('the Sales Exemption date ranks before the original date, and a tie goes to the earlier processing date', async () => {

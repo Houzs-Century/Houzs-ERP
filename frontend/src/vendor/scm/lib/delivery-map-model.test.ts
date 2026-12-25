@@ -378,12 +378,20 @@ describe('pinsFromJobPoints — a non-SO stop gets a pin and a hover card (owner
     const [pin] = pinsFromJobPoints([{
       ref: 'PRJ:7#SETUP', lat: 2.27, lng: 102.28, approximate: true,
       address: '75450 Ayer Keroh, Melaka, Malaysia', customer: 'MELAKA INTERNATIONAL TRADE CENTRE', postcode: '75450', state: 'Melaka',
-    }]);
+    }], () => null);
     expect(pin).toMatchObject({ ref: 'PRJ:7#SETUP', lat: 2.27, lng: 102.28 });
     expect(pin!.card).toEqual({
       soDocNo: 'PRJ:7#SETUP', customer: 'MELAKA INTERNATIONAL TRADE CENTRE', sets: 0, revenueSen: 0,
       address: '75450 Ayer Keroh, Melaka, Malaysia', zone: null, approximate: true,
     });
+  });
+});
+
+describe('pinsFromJobPoints card title', () => {
+  it('titles the card with the job in words, never the internal row key', () => {
+    const point = { ref: 'DP:ff644ab7-f5e0-4518-bd3a-697a4a2cb703', lat: 3.1, lng: 101.6, approximate: false, address: 'PJ', customer: 'Showroom', postcode: '46200', state: 'Selangor' };
+    const [pin] = pinsFromJobPoints([point], (ref) => (ref === point.ref ? 'Transfer · DP-2612-031' : null));
+    expect(pin).toMatchObject({ ref: point.ref, card: { soDocNo: 'Transfer · DP-2612-031' } });
   });
 });
 

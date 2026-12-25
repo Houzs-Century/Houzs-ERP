@@ -11,6 +11,8 @@ const DATA: ForecastInputs = {
     { code: '460-0001', name: 'LOAN - SAMPLE BANK', group: { id: 'cf:funding:loan+cf:funding:loan-out', label: 'LOAN & HP DRAWDOWN / LOAN & HP REPAYMENT' } },
   ],
   notOffered: [{ code: '460-0009', name: 'TRADE FINANCE - SAMPLE BANK' }],
+  defaults: {},
+  measured: { from: '2026-08-01', to: '2026-10-31' },
 };
 const state = { data: DATA as ForecastInputs | undefined };
 const mutateAsync = vi.fn(async (_m: unknown) => ({ ok: true }));
@@ -72,6 +74,32 @@ describe('the Capex & financing table', () => {
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  test('an instalments account shows its monthly figure in grey where nothing is keyed; 0 is kept as none that month, an emptied box goes back to grey (owner 2026-12-18)', async () => {
+    state.data = {
+      ...DATA, notOffered: [], months: { '2026-12': { '460-0001': 50_000_000 } },
+      accounts: [...DATA.accounts, { code: '390-0000', name: 'TAX PREPAYMENT', group: { id: 'cf:instalments', label: 'Loan, HP and tax instalments' } }],
+      defaults: { '390-0000': -20_000 },
+    };
+    render(<CapexFinancingDialog onClose={() => {}} canWrite />);
+    expect(screen.getByText('Loan, HP and tax instalments')).toBeTruthy();
+    expect(screen.getByText(/shows in grey what the forecast pays in a month where nothing is keyed: a third of what the bank paid on it from Aug 2026 to Oct 2026/)).toBeTruthy();
+    expect(cell('2027-01', '390-0000').value).toBe('');
+    expect(cell('2027-01', '390-0000').placeholder).toBe('-200.00');
+    expect(cell('2027-01', '390-0000').className).toContain('autoBox');
+    expect(cell('2027-01', '202-1000').placeholder).toBe('');
+    expect(rowText('net')).toContain('499,800.00');
+    key(cell('2027-01', '390-0000'), '0');
+    expect(cell('2027-01', '390-0000').value).toBe('0.00');
+    key(cell('2027-02', '390-0000'), '-250');
+    key(cell('2027-02', '202-1000'), '0');
+    expect(cell('2027-02', '202-1000').value).toBe('');
+    key(cell('2027-03', '390-0000'), '-300');
+    key(cell('2027-03', '390-0000'), '');
+    expect(cell('2027-03', '390-0000').placeholder).toBe('-200.00');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    expect(mutateAsync).toHaveBeenCalledWith({ '2026-12': { '460-0001': 50_000_000 }, '2027-01': { '390-0000': 0 }, '2027-02': { '390-0000': -25_000 } });
+  });
+
   test('no account on the layout’s funding block: says where to place them', () => {
     state.data = { ...DATA, accounts: [], notOffered: [], months: {} };
     render(<CapexFinancingDialog onClose={() => {}} canWrite />);
@@ -85,8 +113,10 @@ describe('the table’s arithmetic', () => {
     expect(withInput(m, '2026-12', 'A', null)).toEqual({});
     expect(withInput(m, '2026-12', 'B', -40)).toEqual({ '2026-12': { A: 100, B: -40 } });
     expect(withoutAccount({ '2026-11': { A: 1, B: 2 }, '2026-12': { A: 3 } }, 'A')).toEqual({ '2026-11': { B: 2 } });
-    expect(netOf({ '2026-12': { A: 100, B: -40 } }, '2026-12')).toBe(60);
-    expect(netOf({}, '2026-12')).toBe(0);
+    expect(netOf({ '2026-12': { A: 100, B: -40 } }, '2026-12', {})).toBe(60);
+    expect(netOf({}, '2026-12', {})).toBe(0);
+    expect(withInput(m, '2026-12', 'A', 0)).toEqual({ '2026-12': { A: 0 } });
+    expect(netOf({ '2026-12': { A: 100, T: 0 } }, '2026-12', { T: -30, U: -5 })).toBe(95);
     expect(inputRows(DATA).map((r) => (r.kind === 'group' ? `# ${r.label}` : `${r.code}${r.offered ? '' : ' (clear)'}`))).toEqual([
       '# CAPITAL EXPENDITURE (CAPEX)', '202-1000', '# LOAN & HP DRAWDOWN / LOAN & HP REPAYMENT', '460-0001',
       '# No longer on the Cash Flow layout — clear before saving', '460-0009 (clear)',

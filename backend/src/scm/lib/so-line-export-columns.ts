@@ -141,6 +141,7 @@ export type SoDeliveryState = 'none' | 'partial' | 'full';
 export type SoLifecycleState = 'none' | 'delivered' | 'invoiced' | 'returned';
 
 const SO_TERMINAL = ['CANCELLED', 'CLOSED', 'ON_HOLD'];
+const SO_GOODS_ALL_OUT = ['DELIVERED', 'INVOICED'];
 
 /**
  * The word the Sales Orders list pill shows for one order: the stored status,
@@ -162,7 +163,7 @@ export function soListStatusWord(
   let word = stored;
   if (!SO_TERMINAL.includes(raw)) {
     if (lifecycleState === 'returned') word = 'Delivery Return';
-    else if (lifecycleState === 'invoiced') word = 'Invoiced';
+    else if (lifecycleState === 'invoiced') word = deliveryState === 'partial' && !SO_GOODS_ALL_OUT.includes(raw) ? 'Partially Delivered' : 'Invoiced';
     else if (lifecycleState === 'delivered') word = deliveryState === 'partial' ? 'Partially Delivered' : 'Delivered';
     else if (deliveryState === 'partial') word = 'Partially Delivered';
     else if (deliveryState === 'full') word = 'Delivered';

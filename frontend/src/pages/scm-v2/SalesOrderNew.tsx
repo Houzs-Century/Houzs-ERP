@@ -26,6 +26,7 @@
 //   • flow-queries hooks → the vendored sales-order-queries slice.
 //   • The dead `supabase` import is dropped; flushPendingPhotos reads the
 import { cascadeLineDeliveryDate } from '../../vendor/scm/lib/line-delivery-date-cascade';
+import { useBlurDismiss } from '../../hooks/useBlurDismiss';
 import { postScanLearningSample, reportScanLearningSkipped } from '../../vendor/scm/lib/scan-learning';
 import {
   cascadeMasterVariants,
@@ -122,6 +123,7 @@ import { DateField } from "../../vendor/scm/components/DateField";
 import { isSofaGroup, pieceShareSen, SOFA_PIECES_SPLIT_NOTICE, splitSofaPieceLines } from '../../vendor/scm/lib/sofa-piece-lines';
 import { FormTouchScope } from '../../components/FormTouchScope';
 import { useFormTouched, useLeaveGuard } from '../../hooks/useLeaveGuard';
+import { DELIVER_BEFORE_LABEL } from '../../vendor/scm/lib/deliver-before';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -176,6 +178,7 @@ export const SalesOrderNew = () => {
   const buildingTypeOpts = optionsOrFallback('building_type', buildingTypeOptsQ.data);
   const relationshipOpts = optionsOrFallback('relationship',  relationshipOptsQ.data);
 
+  const afterBlur = useBlurDismiss();
   const [debtorCode,    setDebtorCode]    = useState('');
   const [debtorName,    setDebtorName]    = useState('');
   const [phone,         setPhone]         = useState('');
@@ -213,6 +216,7 @@ export const SalesOrderNew = () => {
      `venueId` (FK) so the API persists the master link. */
   const [processingDate, setProcessingDate] = useState('');
   const [deliveryDate,   setDeliveryDate]   = useState('');
+  const [deliverBefore,  setDeliverBefore]  = useState('');
   const [note,           setNote]           = useState('');
 
   const [fillAddressLater, setFillAddressLater] = useState(false);
@@ -1241,6 +1245,7 @@ export const SalesOrderNew = () => {
         emergencyContactPhone:        emergencyPhone || undefined,
         processingDate:   processingDate || undefined,
         customerDeliveryDate: deliveryDate   || undefined,
+        customerDeliverByDate: deliverBefore || undefined,
         note: note || undefined,
         slipImageKey: scanSlipImageKey || undefined,
         receiptImageKey: scanReceiptImageKey || undefined,
@@ -1397,7 +1402,7 @@ export const SalesOrderNew = () => {
                 value={debtorName}
                 onChange={(e) => { setDebtorName(e.target.value); setShowDebtorSuggest(true); }}
                 onFocus={() => setShowDebtorSuggest(true)}
-                onBlur={() => setTimeout(() => setShowDebtorSuggest(false), 150)}
+                onBlur={() => afterBlur(() => setShowDebtorSuggest(false))}
                 placeholder="e.g. Lim Mei Hua"
                 required
               />
@@ -1570,6 +1575,16 @@ export const SalesOrderNew = () => {
                 min={today}
                 onChange={(iso) => setDeliveryDate(iso)}
                 style={datesXor && !deliveryDate ? { borderColor: 'var(--c-festive-b, #B8331F)' } : undefined}
+              />
+            </label>
+            <label className={styles.field} style={{ gridColumn: 'span 2' }}>
+              <span className={styles.fieldLabel}>{DELIVER_BEFORE_LABEL}</span>
+              <DateField
+                fullWidth
+                className={styles.fieldInput}
+                value={deliverBefore}
+                onChange={(iso) => setDeliverBefore(iso)}
+                aria-label={DELIVER_BEFORE_LABEL}
               />
             </label>
             <label className={styles.field} style={{ gridColumn: 'span 4' }}>

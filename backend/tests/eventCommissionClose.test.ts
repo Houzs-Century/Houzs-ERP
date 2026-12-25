@@ -9,7 +9,9 @@
    Finance's two buttons (owner 2026-11-12): marking an order "not counted" or
    "next month", and taking the mark away — each written to the order's History.
    「这次改价不算」 (the same day): marking an order's price change of one month
-   not counted, and the report read through the handler leaving it out. */
+   not counted, and the report read through the handler leaving it out.
+   「不算」 on a closed month's adjustment (owner 2026-12-11): the row left out,
+   carried at the close as settled, and owed again after Undo. */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -238,6 +240,83 @@ describe('「这次改价不算」 — a price change left out, the order still 
       action: 'COMMISSION_UNMARK', field_changes: [{ field: 'eventCommission', from: 'Price change of 2026/10 not counted', to: 'Counted' }],
     })]);
     expect((await report(sb)).body.totals.totalSen).toBe(168_00);
+  });
+});
+
+/* Owner 2026-12-11, on Closed months — adjustments: 「我要可以不算」 → 「做」. */
+describe("「不算」 on a closed month's adjustment — the order kept at what it was paid (owner 2026-12-11)", () => {
+  const MARK_ID = '5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f';
+  const keptMark: Row = {
+    id: MARK_ID, company_id: CO, so_doc_no: 'HC-SO-2609-001', kind: 'keep_paid', month: null, reason: 'keyed late', marked_by: 'Finance', marked_at: '2026-10-26T03:00:00Z',
+  };
+  /* One September order at an AKEMI fair: goods 1,000.00, total 1,100.00; 500.00 paid, dated 5 September but keyed after
+     September closed having paid it nothing — so October owes it 140.00. */
+  const tables = (marks: Row[] = []) => ({
+    event_commission_closes: [closed('2026-09')],
+    event_commission_marks: marks,
+    mfg_sales_orders: [{
+      doc_no: 'HC-SO-2609-001', company_id: CO, project_id: 1, salesperson_id: null, debtor_name: 'Tan', status: 'CONFIRMED', on_hold: false,
+      mattress_sofa_sen: 1_000_00, bedframe_sen: 0, accessories_sen: 0, others_sen: 0, local_total_sen: 1_100_00, total_revenue_sen: 1_100_00,
+      created_at: '2026-09-05T03:00:00Z', so_date: '2026-09-05', customer_so_no: 'HC11600',
+    }],
+    mfg_sales_order_payments: [{ so_doc_no: 'HC-SO-2609-001', company_id: CO, paid_at: '2026-09-05', amount_sen: 500_00 }],
+    so_total_changes: [] as Row[],
+    mfg_so_status_changes: [] as Row[],
+    staff: [] as Row[],
+    mfg_so_audit_log: [] as Row[],
+    entity_audit_log: [] as Row[],
+  });
+  const FAIR = { id: 1, name: 'KL [AKEMI] BIGHOME @ MID VALLEY', brand: 'AKEMI', start_date: '2026-09-04', end_date: '2026-09-07', archived_at: null, status: 'active', total_sales: null, organizer: 'BIGHOME', venue: 'MID VALLEY', state: 'Kuala Lumpur' };
+  const env = { DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [FAIR] }) }) }) } };
+  const monthOf = (sb: unknown, from: string, to: string) => run(eventCommissionHandler, { ...ctx(sb, { query: { from, to, basis: 'so_date' } }), env });
+  const keepOnce = [{ table: 'event_commission_marks', column: 'so_doc_no', covers: (r: Row) => r.kind === 'keep_paid', name: 'event_commission_marks_keep_paid_uq' }];
+
+  test('the mark needs a reason and names no month; the History says so; twice is refused', async () => {
+    const noReason = await run(markCommissionOrderHandler, ctx(fakeSb(tables()), { body: { docNo: 'HC-SO-2609-001', kind: 'keep_paid' } }));
+    expect([noReason.status, noReason.body.error]).toEqual([400, 'reason_required']);
+    const t = tables();
+    const sb = fakeSb(t, {}, keepOnce);
+    const ok = await run(markCommissionOrderHandler, ctx(sb, { body: { docNo: 'HC-SO-2609-001', kind: 'keep_paid', month: '2026-09', reason: 'keyed late' } }));
+    expect(ok.body.mark).toMatchObject({ docNo: 'HC-SO-2609-001', kind: 'keep_paid', month: null, reason: 'keyed late', markedBy: 'Finance Chew' });
+    expect(t.mfg_so_audit_log).toEqual([expect.objectContaining({
+      so_doc_no: 'HC-SO-2609-001', action: 'COMMISSION_MARK', note: 'keyed late',
+      field_changes: [{ field: 'eventCommission', from: 'Counted', to: "Closed months' adjustments not counted" }],
+    })]);
+    const again = await run(markCommissionOrderHandler, ctx(sb, { body: { docNo: 'HC-SO-2609-001', kind: 'keep_paid', reason: 'again' } }));
+    expect([again.status, again.body.error]).toEqual([409, 'already_marked']);
+  });
+
+  test('October leaves the adjustment out; closing October settles it; Undo owes it again in November', async () => {
+    const counted = await monthOf(fakeSb(tables()), '2026-10-01', '2026-10-31');
+    expect(counted.status).toBe(200);
+    expect(counted.body.monthAdjustments).toMatchObject([{ month: '2026-09', docNo: 'HC-SO-2609-001', wasSen: 0, nowSen: 140_00, adjustmentSen: 140_00 }]);
+    expect(counted.body.totals.totalSen).toBe(140_00);
+
+    const sb = fakeSb(tables([keptMark]));
+    const left = await monthOf(sb, '2026-10-01', '2026-10-31');
+    expect(left.body.monthAdjustments).toEqual([]);
+    expect(left.body.monthAdjustmentsLeftOut).toMatchObject([{ month: '2026-09', docNo: 'HC-SO-2609-001', adjustmentSen: 140_00, mark: { id: MARK_ID, kind: 'keep_paid' } }]);
+    expect(left.body.marked).toMatchObject([{ docNo: 'HC-SO-2609-001', commissionSen: 140_00, mark: { kind: 'keep_paid' } }]);
+    expect(left.body.totals).toMatchObject({ monthAdjustmentsSen: 0, totalSen: 0 });
+
+    vi.setSystemTime(new Date('2026-11-02T04:00:00Z'));
+    const close = await run(closeCommissionMonthHandler, { ...ctx(sb, { body: { month: '2026-10' } }), env });
+    expect(close.body).toMatchObject({ ok: true, month: '2026-10', totals: { so_date: { totalSen: 0 } } });
+    const october = (sb as any).tables.event_commission_closes.find((r: Row) => r.month === '2026-10-01');
+    expect(october.carried.so_date).toEqual([{ month: '2026-09', docNo: 'HC-SO-2609-001', sen: 140_00, leftOutBy: MARK_ID }]);
+    const november = await monthOf(sb, '2026-11-01', '2026-11-30');
+    expect(november.body.monthAdjustments).toEqual([]);
+    expect(november.body.monthAdjustmentsLeftOut ?? []).toEqual([]);
+    expect(november.body.totals.totalSen).toBe(0);
+
+    const undo = await run(unmarkCommissionOrderHandler, ctx(sb, { body: { id: MARK_ID } }));
+    expect((sb as any).tables.mfg_so_audit_log).toEqual([expect.objectContaining({
+      action: 'COMMISSION_UNMARK', field_changes: [{ field: 'eventCommission', from: "Closed months' adjustments not counted", to: 'Counted' }],
+    })]);
+    expect(undo.body).toMatchObject({ ok: true, mark: { kind: 'keep_paid' } });
+    const owed = await monthOf(sb, '2026-11-01', '2026-11-30');
+    expect(owed.body.monthAdjustments).toMatchObject([{ month: '2026-09', docNo: 'HC-SO-2609-001', wasSen: 0, nowSen: 140_00, adjustmentSen: 140_00 }]);
+    expect(owed.body.totals.totalSen).toBe(140_00);
   });
 });
 

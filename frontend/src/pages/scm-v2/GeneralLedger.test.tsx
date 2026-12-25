@@ -103,6 +103,12 @@ describe('a balance reads as an amount and its side', () => {
 });
 
 describe('General Ledger — the page', () => {
+  it('a ledger the server refused says why', () => {
+    useLedger.mockReturnValue({ data: undefined, isLoading: false, isError: true, error: new Error('Choose a shorter period or fewer accounts.') });
+    render(wrap(<GeneralLedger />, '/scm/accounting?tab=gl&from=2026-01-01&to=2026-12-31'));
+    expect(screen.getByText('The ledger did not load. Choose a shorter period or fewer accounts.')).toBeTruthy();
+  });
+
   it('opens on the URL\'s account and period and prints the block the AutoCount way', () => {
     render(wrap(<GeneralLedger />, '/scm/accounting?tab=gl&accounts=310-0010&from=2026-08-01&to=2026-08-31'));
     expect(useLedger).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-08-01', to: '2026-08-31', accounts: ['310-0010'], showReversed: false }), true);

@@ -2,9 +2,9 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
-import { RETURN_CREDIT_TONE, returnCreditLabel, type ReturnCreditState } from '../../vendor/scm/lib/return-credit-state';
+import { RETURN_CREDIT_TONE, returnCreditLabel, returnCreditLeftText, type ReturnCreditState } from '../../vendor/scm/lib/return-credit-state';
 
-export type ReturnCreditNote = { state: ReturnCreditState; notes: Array<{ id: string; number: string; status: string }> };
+export type ReturnCreditNote = { state: ReturnCreditState; notes: Array<{ id: string; number: string; status: string }>; cancelled: string[] };
 
 export const createCreditNoteHref = (returnId: string): string =>
   `/scm/credit-notes?form=new&fromReturn=${encodeURIComponent(returnId)}`;
@@ -17,6 +17,7 @@ export function ReturnCreditNoteCard({ returnId, credit, cancelled, canCreate }:
 }) {
   const navigate = useNavigate();
   if (!credit || cancelled) return null;
+  const left = returnCreditLeftText(credit.state, credit.cancelled);
   return (
     <div className="mb-4 rounded-lg border border-border bg-surface px-4 py-3" aria-label="Credit note">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -33,6 +34,7 @@ export function ReturnCreditNoteCard({ returnId, credit, cancelled, canCreate }:
           <Button variant="primary" onClick={() => navigate(createCreditNoteHref(returnId))}>Create credit note</Button>
         )}
       </div>
+      {left && <div className="mt-1 text-[12px] text-ink-muted">{left}</div>}
       {credit.state === 'AWAITING' && !canCreate && (
         <div className="mt-1 text-[12px] text-ink-muted">Finance raises it from here — you do not have the credit note permission.</div>
       )}

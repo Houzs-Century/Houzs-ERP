@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keyableAccounts, keyedInputLegs, keyedNotOffered, validateKeyedInputs, KEYED_PARTY } from './forecast-inputs';
+import { INSTALMENTS_GROUP, keyableAccounts, keyedInputLegs, keyedNotOffered, validateKeyedInputs, withInstalmentAccounts, KEYED_PARTY } from './forecast-inputs';
 import type { LayoutItem } from './report-layout';
 
 const acc = (code: string, flow: 'in' | 'out' | 'net'): LayoutItem => ({ kind: 'account', code, flow });
@@ -38,19 +38,39 @@ describe('the accounts the table offers', () => {
 
 describe('a save', () => {
   const OFFERED = new Set(['202-1000', '460-0001']);
+  const NONE = new Set<string>();
   it('keeps the map as sent, months in order, a zero dropped and a month left empty gone', () => {
-    expect(validateKeyedInputs({ '2026-12': { '460-0001': -150_000, '202-1000': 0 }, '2026-11': { '202-1000': -2_000_000, '460-0001': 50_000_000 }, '2027-01': { '202-1000': 0 } }, OFFERED))
+    expect(validateKeyedInputs({ '2026-12': { '460-0001': -150_000, '202-1000': 0 }, '2026-11': { '202-1000': -2_000_000, '460-0001': 50_000_000 }, '2027-01': { '202-1000': 0 } }, OFFERED, NONE))
       .toEqual({ ok: true, months: { '2026-11': { '202-1000': -2_000_000, '460-0001': 50_000_000 }, '2026-12': { '460-0001': -150_000 } } });
-    expect(validateKeyedInputs({ '2026-12': { '999-0000': 0 } }, OFFERED)).toEqual({ ok: true, months: {} });
+    expect(validateKeyedInputs({ '2026-12': { '999-0000': 0 } }, OFFERED, NONE)).toEqual({ ok: true, months: {} });
+  });
+
+  it('keeps a zero on an account with a monthly instalment (none that month), owner 2026-12-18; drops it elsewhere', () => {
+    expect(validateKeyedInputs({ '2026-12': { '460-0001': 0, '202-1000': 0 }, '2027-01': { '460-0001': -90_000 } }, OFFERED, new Set(['460-0001'])))
+      .toEqual({ ok: true, months: { '2026-12': { '460-0001': 0 }, '2027-01': { '460-0001': -90_000 } } });
+    expect(validateKeyedInputs({ '2026-12': { '390-0000': 0 } }, OFFERED, new Set(['390-0000']))).toMatchObject({ ok: false, cell: '2026-12 390-0000' });
   });
 
   it('names the first bad cell: not a map, a bad month, a fraction, a number in words, an account the layout does not offer', () => {
-    expect(validateKeyedInputs([], OFFERED)).toMatchObject({ ok: false, cell: 'months' });
-    expect(validateKeyedInputs({ '2026-13': {} }, OFFERED)).toEqual({ ok: false, cell: '2026-13', reason: 'not a month (YYYY-MM)' });
-    expect(validateKeyedInputs({ '2026-12': [] }, OFFERED)).toMatchObject({ ok: false, cell: '2026-12' });
-    expect(validateKeyedInputs({ '2026-12': { '202-1000': 10.5 } }, OFFERED)).toEqual({ ok: false, cell: '2026-12 202-1000', reason: 'an amount is a whole number of sen' });
-    expect(validateKeyedInputs({ '2026-12': { '202-1000': '100' } }, OFFERED)).toMatchObject({ ok: false, cell: '2026-12 202-1000' });
-    expect(validateKeyedInputs({ '2026-12': { '460-0009': -100 } }, OFFERED)).toMatchObject({ ok: false, cell: '2026-12 460-0009', reason: expect.stringContaining('not a capex or financing account') });
+    expect(validateKeyedInputs([], OFFERED, NONE)).toMatchObject({ ok: false, cell: 'months' });
+    expect(validateKeyedInputs({ '2026-13': {} }, OFFERED, NONE)).toEqual({ ok: false, cell: '2026-13', reason: 'not a month (YYYY-MM)' });
+    expect(validateKeyedInputs({ '2026-12': [] }, OFFERED, NONE)).toMatchObject({ ok: false, cell: '2026-12' });
+    expect(validateKeyedInputs({ '2026-12': { '202-1000': 10.5 } }, OFFERED, NONE)).toEqual({ ok: false, cell: '2026-12 202-1000', reason: 'an amount is a whole number of sen' });
+    expect(validateKeyedInputs({ '2026-12': { '202-1000': '100' } }, OFFERED, NONE)).toMatchObject({ ok: false, cell: '2026-12 202-1000' });
+    expect(validateKeyedInputs({ '2026-12': { '460-0009': -100 } }, OFFERED, NONE)).toMatchObject({ ok: false, cell: '2026-12 460-0009', reason: expect.stringContaining('not a capex or financing account') });
+  });
+});
+
+describe('the instalment accounts', () => {
+  it('offered after the funding block, the ones it does not place under their own group, in code order', () => {
+    const chart = new Map([...CHART, ['390-0000', 'TAX PREPAYMENT'], ['450-H009', 'HP CREDITOR - SAMPLE VAN']]);
+    const offered = withInstalmentAccounts(keyableAccounts(TREE, chart), ['460-0008', '450-H009', '390-0000', '999-0000'], chart);
+    expect(offered.slice(-3).map((a) => [a.code, a.name, a.group.label])).toEqual([
+      ['360-0020', 'ADVANCE - LOAN PAYMENT', 'LOAN & HP REPAYMENT'],
+      ['390-0000', 'TAX PREPAYMENT', INSTALMENTS_GROUP.label],
+      ['450-H009', 'HP CREDITOR - SAMPLE VAN', INSTALMENTS_GROUP.label],
+    ]);
+    expect(offered.filter((a) => a.code === '460-0008')).toHaveLength(1);
   });
 });
 
@@ -63,6 +83,7 @@ describe('a keyed amount in the forecast', () => {
       ['2027-01', '460-0001', 'out', 1_500_000, 'input', KEYED_PARTY],
     ]);
     expect(legs[0]).toMatchObject({ key: '460-0001', name: 'LOAN - SAMPLE BANK', fromYm: '2026-12' });
+    expect(keyedInputLegs({ '2026-12': { '460-0001': 0 } }, (code) => code)).toEqual([]);
   });
 
   it('an account keyed but no longer offered is named, to be cleared', () => {

@@ -3,14 +3,14 @@
    reference number (owner 2026-09-25: 「整个系统的search button都能搜到SO的ref
    number」).
 
-   The reference itself is resolved by customerRefOf (ref || customer_so_no), the
+   The reference itself is resolved by salesOrderRefOf (customer_so_no || ref), the
    one display rule — never re-derived here. What this module adds is the two
    shapes the server STAMPS the order's raw pair in when a row is not the order
    itself (backend/src/scm/lib/so-ref-lookup.ts), plus the loaded-rows matcher
    the client-side searches share.
    --------------------------------------------------------------------------- */
 
-import { customerRefOf } from '../../../shared/src/lib/customer-ref';
+import { customerRefOf, salesOrderRefOf } from '../../../shared/src/lib/customer-ref';
 
 /** The Sales Order's raw reference pair, stamped onto a snake_case row. */
 export type SoRefStamp = { so_ref?: string | null; so_customer_so_no?: string | null };
@@ -20,11 +20,11 @@ export type SoRefStampCamel = { soRef?: string | null; soCustomerSoNo?: string |
 
 /** The SO reference a stamped snake_case row carries ('' when none). */
 export const soRefOfStamp = (r: SoRefStamp | null | undefined): string =>
-  customerRefOf({ ref: r?.so_ref ?? null, customer_so_no: r?.so_customer_so_no ?? null });
+  salesOrderRefOf({ ref: r?.so_ref ?? null, customer_so_no: r?.so_customer_so_no ?? null });
 
 /** The SO reference a stamped camelCase row carries ('' when none). */
 export const soRefOfCamelStamp = (r: SoRefStampCamel | null | undefined): string =>
-  customerRefOf({ ref: r?.soRef ?? null, customer_so_no: r?.soCustomerSoNo ?? null });
+  salesOrderRefOf({ ref: r?.soRef ?? null, customer_so_no: r?.soCustomerSoNo ?? null });
 
 type SearchPart = string | number | null | undefined;
 

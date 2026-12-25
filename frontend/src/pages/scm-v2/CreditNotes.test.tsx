@@ -497,6 +497,28 @@ describe('a note as its own page', () => {
   });
 });
 
+describe('cancelling a note raised from a delivery return', () => {
+  const ask = async (over: Partial<CreditNote>) => {
+    const was = NOTES[0]!;
+    NOTES[0] = { ...was, ...over };
+    try {
+      render(
+        <MemoryRouter initialEntries={['/scm/credit-notes/n1']}>
+          <ConfirmProvider><Routes><Route path="/scm/credit-notes/:id" element={<NotePage side="AR" />} /></Routes></ConfirmProvider>
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel note' }));
+      return (await screen.findByText('Cancel 2990-CN-2609-001?')).closest('[role="dialog"], [role="alertdialog"]')?.textContent ?? document.body.textContent;
+    } finally { NOTES[0] = was; }
+  };
+  test('says the system raises no other by itself', async () => {
+    expect(await ask({ delivery_return_id: 'dr-1' })).toContain('The draft stays on file as cancelled. The system does not raise it again by itself: create it from the delivery return if the goods are still to be credited.');
+  });
+  test('a note of no return asks as before', async () => {
+    expect(await ask({ delivery_return_id: null })).not.toContain('raise it again by itself');
+  });
+});
+
 describe('why a deposit note knocks nothing off', () => {
   test('an AutoCount deposit note says it brings the AutoCount deposit onto the customer, at its invoice', async () => {
     const { depositPaperLine } = await import('./CreditNoteKnockOff');

@@ -313,7 +313,7 @@ export const DpOrders = () => {
         columns={columns}
       />
 
-      {showNewDp && <NewDpOrderDrawer onClose={() => setShowNewDp(false)} />}
+      {showNewDp && <NewDpOrderDrawer initialTransferId={null} onClose={() => setShowNewDp(false)} />}
       {editing && <EditDpOrderDrawer row={editing} onClose={() => setEditing(null)} />}
       {scheduling && (
         <ScheduleDpOrderDrawer dpRow={asScheduleTarget(scheduling)} onClose={() => setScheduling(null)} />

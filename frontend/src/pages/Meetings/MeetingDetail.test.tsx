@@ -44,15 +44,15 @@ describe("MeetingDetail with a long attendee list", () => {
 
   it("opened from a click near the bottom of a desktop window, the card ends inside the viewport", () => {
     const dialog = renderDetailAt(1280, 800, 700);
-    expect(dialog.style.top).toBe("188px");
-    expect(dialog.style.maxHeight).toBe("min(85vh, 600px)");
+    expect(dialog.style.top).toBe("318px");
+    expect(dialog.style.maxHeight).toBe("min(85vh, calc(100vh - 330px))");
   });
 
-  it("on a phone the card docks to the bottom and is capped at 85vh by its class", () => {
+  it("on a phone the card docks to the bottom and is capped at 85dvh by its class", () => {
     const dialog = renderDetailAt(375, 812, 600);
-    expect(dialog.style.bottom).toBe("12px");
+    expect(dialog.style.bottom).toBe("0px");
     expect(dialog.style.maxHeight).toBe("");
-    expect(dialog.className).toContain("max-h-[85vh]");
+    expect(dialog.className).toContain("max-h-[85dvh]");
   });
 
   it("shows each attendee's full company and department", () => {

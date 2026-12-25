@@ -53,7 +53,7 @@ function Today({ r, ready }: { r: Row; ready: boolean }) {
 }
 function StatusBadge({ s }: { s: Employee["status"] }) {
   if (s === "ACTIVE") return <span className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-synced">Active</span>;
-  const label = s === "RESIGNED" ? "Resigned" : "Inactive";
+  const label = s === "RESIGNED" ? "Left" : "Inactive";
   return <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-ink-muted">{label}</span>;
 }
 function Erp({ r }: { r: Row }) {
@@ -94,27 +94,29 @@ export function EmployeeMasterPage({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>(null);
   const [showSalary, setShowSalary] = useState(false);
+  const [showFormer, setShowFormer] = useState(false);
 
   const attReady = att.data != null;
   const dayByEmp = useMemo(() => dayByEmployee(att.data), [att.data]);
 
-  const allRows = useMemo<Row[]>(() => {
+  const everyRow = useMemo<Row[]>(() => {
     const list = emp.data?.employees ?? [];
-    return list
-      .filter((e) => e.status === "ACTIVE")
-      .map((e) => {
-        const p = punchOf(dayByEmp.get(e.id) ?? null);
-        return {
-          e,
-          punch: p.state,
-          time: p.time,
-          lateMin: p.lateMin,
-          salarySen: e.payMode === "DAILY" ? e.dailyRateSen : e.basicSalarySen,
-          linked: e.userId != null,
-          position: e.position || "",
-        };
-      });
+    return list.map((e) => {
+      const p = punchOf(dayByEmp.get(e.id) ?? null);
+      return {
+        e,
+        punch: p.state,
+        time: p.time,
+        lateMin: p.lateMin,
+        salarySen: e.payMode === "DAILY" ? e.dailyRateSen : e.basicSalarySen,
+        linked: e.userId != null,
+        position: e.position || "",
+      };
+    });
   }, [emp.data, dayByEmp]);
+  const allRows = useMemo(() => everyRow.filter((r) => r.e.status === "ACTIVE"), [everyRow]);
+  const formerRows = useMemo(() => everyRow.filter((r) => r.e.status !== "ACTIVE"), [everyRow]);
+  const listed = showFormer && formerRows.length > 0 ? formerRows : allRows;
 
   const total = allRows.length;
   const notLinked = allRows.filter((r) => !r.linked).length;
@@ -134,8 +136,8 @@ export function EmployeeMasterPage({
     (filter === "notlinked" && !r.linked) ||
     (filter === "foreign" && r.e.isOutsource);
   const rows = useMemo(
-    () => allRows.filter((r) => matchesFilter(r) && (query === "" || r.e.name.toLowerCase().includes(query.toLowerCase()) || r.e.empNo.toLowerCase().includes(query.toLowerCase()))),
-    [allRows, query, filter],
+    () => listed.filter((r) => matchesFilter(r) && (query === "" || r.e.name.toLowerCase().includes(query.toLowerCase()) || r.e.empNo.toLowerCase().includes(query.toLowerCase()))),
+    [listed, query, filter],
   );
   const positions = useMemo(() => {
     const seen: string[] = [];
@@ -189,6 +191,11 @@ export function EmployeeMasterPage({
               </div>
             )}
             <span className="text-[12px] text-ink-muted">{rows.length} employees</span>
+            {formerRows.length > 0 && (
+              <button type="button" aria-pressed={showFormer} onClick={() => setShowFormer((v) => !v)} className={cx("h-7 rounded-md border px-2.5 text-[12px] font-semibold", showFormer ? "border-primary bg-primary-soft text-primary-ink" : "border-border text-ink-secondary hover:bg-surface-2")}>
+                Former employees ({formerRows.length})
+              </button>
+            )}
             {filter && (
               <button type="button" onClick={() => setFilter(null)} className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-[11px] font-semibold text-primary-ink">
                 {filterLabel[filter]} <span className="text-[13px] leading-none">×</span>

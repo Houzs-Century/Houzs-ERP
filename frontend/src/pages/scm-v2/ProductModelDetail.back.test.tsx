@@ -38,6 +38,7 @@ vi.mock('../../vendor/scm/lib/mfg-products-queries', () => ({
   mfgCategoryLabel: (c: string) => c,
 }));
 vi.mock('../../vendor/scm/lib/queries', () => ({ useFabricLibrary: () => STABLE.empty }));
+vi.mock('../../vendor/scm/lib/fabric-queries', () => ({ useFabricColoursActive: () => STABLE.empty }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({ useConfirm: () => async () => true }));
 vi.mock('../../vendor/scm/components/NotifyDialog', () => ({ useNotify: () => vi.fn() }));

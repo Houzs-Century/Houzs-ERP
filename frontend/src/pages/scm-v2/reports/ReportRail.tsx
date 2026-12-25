@@ -20,17 +20,20 @@ import { Link } from 'react-router-dom';
 import { List, Pin, PinOff, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../../../auth/AuthContext';
 import { NAV_TABS, type NavTab } from '../../../components/Sidebar';
-import { makeNavFilter } from '../../../components/navFilter';
+import { makeNavFilter, navPermsFor } from '../../../components/navFilter';
 import { REPORT_CATALOG, REPORT_GROUPS, pnlFamilyOf, reportHref, type ReportId, type ReportItem, type ReportRange } from '../reports-catalog';
 import { readRailPinned, writeRailPinned } from './reportPrefs';
 import { PNL_LOOK, REPORT_LOOK } from './reportListLook';
 import s from './ReportShell.module.css';
 
+const BOOKS_READER = { anyPerm: ['*', 'scm.access'], anyAccess: ['scm.finance.books'] };
+
 const OPEN_DELAY_MS = 90;
 const CLOSE_DELAY_MS = 200;
 
 /** The reports this reader may open: each one whose sidebar entry the
- *  sidebar's own filter keeps (the gates stay in one place). */
+ *  sidebar's own filter keeps (its route lets them in), and whose own reader
+ *  key (Reports, Forecast) they hold (HC-0305). */
 export function useVisibleReports(): readonly ReportItem[] {
   const { user, can, pageAccess } = useAuth();
   return useMemo(() => {
@@ -42,7 +45,13 @@ export function useVisibleReports(): readonly ReportItem[] {
       t.children?.forEach(walk);
     };
     NAV_TABS.map(filterTab).forEach(walk);
-    return REPORT_CATALOG.filter((r) => shown.has(r.navTo));
+    const readerMay = (r: ReportItem): boolean => {
+      const gate = r.gate ?? (r.inReports ? BOOKS_READER : null);
+      if (!gate) return true;
+      const perms = navPermsFor(user, gate) ?? [];
+      return perms.some((p) => can(p)) || gate.anyAccess.some((k) => pageAccess(k) !== 'none');
+    };
+    return REPORT_CATALOG.filter((r) => shown.has(r.navTo) && readerMay(r));
   }, [user, can, pageAccess]);
 }
 

@@ -20,7 +20,7 @@ function fakeSql(reply: Record<string, unknown>[] = []) {
     typed: (value: unknown, oid: number): Bound => ({ kind: 'typed', value, oid }),
   };
   const statement = () => calls.find((c) => !/^(SAVEPOINT|RELEASE|ROLLBACK)/.test(c.text))!;
-  // eslint-disable-next-line no-restricted-syntax -- a test double for postgres.js Sql: the shim calls only unsafe / json / typed
+  // eslint-disable-next-line houzs/no-restricted-syntax -- a test double for postgres.js Sql: the shim calls only unsafe / json / typed
   return { sb: pgTransactionSupabase(sql as never), statement };
 }
 

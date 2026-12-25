@@ -21,6 +21,7 @@ import { supabaseAuth } from '../middleware/auth';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { allowedCompanyIds } from '../lib/companyScope';
 import { POS_2990_API } from '../lib/pos-2990-kpi-rules';
+import { outsideBearer } from '../lib/outside-bearer';
 import type { Env, Variables } from '../env';
 
 export const hrPos2990 = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -116,8 +117,8 @@ async function handle(c: Pos2990Context, access: Pos2990Access): Promise<Respons
   });
   if (refusal) return c.json({ error: refusal.error, reason: refusal.reason }, refusal.status);
 
-  const authorization = c.req.header('authorization');
-  if (!authorization) return c.json({ error: 'unauthorized', reason: 'No bearer to forward.' }, 401);
+  const authorization = outsideBearer(c.req.header('authorization'));
+  if (!authorization) return c.json({ error: 'unauthorized', reason: 'No bearer that may be forwarded to 2990.' }, 401);
 
   return forwardToPos2990({
     method: c.req.method.toUpperCase(),

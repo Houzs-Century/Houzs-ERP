@@ -40,8 +40,8 @@ const order = (docNo: string, staffId: string, goodsCenti: number, kpiUnits: Rec
   ({ docNo, staffId, goodsCenti, excludedCenti, kpiUnits });
 
 describe('engine version', () => {
-  it('is v5: per-showroom targets and the carry change what a period pays', () => {
-    expect(COMMISSION_ENGINE_VERSION).toBe('v5');
+  it('moved past v4 with the showroom targets and the carry (v6 since KPI counts orders, commission-kpi-units.test.ts)', () => {
+    expect(COMMISSION_ENGINE_VERSION).not.toBe('v4');
   });
 });
 

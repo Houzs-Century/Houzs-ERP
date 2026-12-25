@@ -48,20 +48,35 @@ export function creditAdjustmentReceipts(sa: readonly AdjustmentPoLine[], poLine
 }
 
 /** A bound company's adjustment receipts against its POs. Throws on a failed read, like every hard-binding input. */
+/** PURE. A cancelled adjustment received nothing (HC-0294), so its lines credit no PO line. */
+export function liveAdjustmentLines<T extends { stock_adjustment_id: string }>(lines: readonly T[], cancelledIds: readonly string[]): T[] {
+  const gone = new Set(cancelledIds.map(String));
+  return lines.filter((l) => !gone.has(String(l.stock_adjustment_id)));
+}
+
 export async function loadAdjustmentPoCredits(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any,
   companyId: number,
 ): Promise<AdjustmentPoCredits> {
   const none: AdjustmentPoCredits = { byPoItem: new Map(), excess: [] };
-  const { data: saRows, error: saErr } = await paginateAll<{ item_code: string; variant_key: string | null; batch_no: string | null; qty: number }>((from, to) => sb
-    .from('stock_adjustment_lines').select('item_code, variant_key, batch_no, qty')
+  const { data: allSaRows, error: saErr } = await paginateAll<{ stock_adjustment_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty: number }>((from, to) => sb
+    .from('stock_adjustment_lines').select('stock_adjustment_id, item_code, variant_key, batch_no, qty')
     .eq('company_id', companyId)
     .gt('qty', 0)
     .not('batch_no', 'is', null)
     .order('id').range(from, to));
   if (saErr) throw new Error(`adjustment PO receipt load failed: ${saErr.message}`);
-  const batches = [...new Set((saRows ?? []).map((r) => (r.batch_no ?? '').trim()).filter((b) => /PO-/i.test(b)))];
+  const poBatched = (allSaRows ?? []).filter((r) => /PO-/i.test((r.batch_no ?? '').trim()));
+  if (poBatched.length === 0) return none;
+  const { data: cancelled, error: cancelErr } = await paginateAll<{ id: string }>((from, to) => sb
+    .from('stock_adjustments').select('id')
+    .eq('company_id', companyId)
+    .eq('status', 'CANCELLED')
+    .order('id').range(from, to));
+  if (cancelErr) throw new Error(`adjustment status load failed: ${cancelErr.message}`);
+  const saRows = liveAdjustmentLines(poBatched, (cancelled ?? []).map((r) => r.id));
+  const batches = [...new Set(saRows.map((r) => (r.batch_no ?? '').trim()))];
   if (batches.length === 0) return none;
   const { data: pos, error: poErr } = await chunkIn<{ id: string; po_number: string; status: string | null }>(batches, (batch, from, to) => sb
     .from('purchase_orders').select('id, po_number, status')
@@ -79,7 +94,7 @@ export async function loadAdjustmentPoCredits(
   if (lineErr) throw new Error(`adjustment PO line load failed: ${lineErr.message}`);
   const known = new Set(pos.map((p) => String(p.po_number)));
   return creditAdjustmentReceipts(
-    (saRows ?? []).filter((r) => known.has((r.batch_no ?? '').trim())).map((r) => ({
+    saRows.filter((r) => known.has((r.batch_no ?? '').trim())).map((r) => ({
       poNumber: (r.batch_no ?? '').trim(), itemCode: r.item_code, variantKey: r.variant_key ?? '', qty: Number(r.qty),
     })),
     lines.map((l) => {

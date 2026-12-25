@@ -271,14 +271,15 @@ async function checkDrOverRemaining(
 function buildItemRow(
   deliveryReturnId: string,
   it: Record<string, unknown>,
-  sourceCostByDoItem?: Map<string, number>,
+  sourceCostByDoItem: Map<string, number> | undefined,
+  costTypedByFinance: boolean,
 ) {
   const qty = Number(it.qtyReturned ?? it.qty ?? 1);
   const unitPrice = Number(it.unitPriceSen ?? 0);
   const discount = Number(it.discountSen ?? 0);
   const doItemId = (it.doItemId as string | undefined) ?? undefined;
   const sourceCost = doItemId ? sourceCostByDoItem?.get(doItemId) : undefined;
-  const unitCost = sourceCost !== undefined ? sourceCost : Number(it.unitCostSen ?? 0);
+  const unitCost = sourceCost !== undefined ? sourceCost : costTypedByFinance ? Number(it.unitCostSen ?? 0) : 0;
   const lineTotal = Math.max(0, (qty * unitPrice) - discount);
   const lineCost = qty * unitCost;
   const itemGroup = (it.itemGroup as string) ?? null;
@@ -393,9 +394,16 @@ deliveryReturns.get('/:id', async (c) => {
   const co = requireActiveCompanyId(c);
   const credit = co.ok ? await loadReturnCredit(sb, co.companyId, id, null) : null;
   const creditNote = credit?.ok
-    ? { state: credit.value.state, notes: credit.value.notes.map((n) => ({ id: n.id, number: n.note_number, status: n.status })) }
-    : { state: 'UNKNOWN', notes: [] };
-  return c.json({ deliveryReturn: { ...(h.data as unknown as Record<string, unknown>), credit_note_state: creditNote.state }, items, creditNote });
+    ? {
+        state: credit.value.state,
+        notes: credit.value.notes.map((n) => ({ id: n.id, number: n.note_number, status: n.status })),
+        cancelled: credit.value.cancelledNotes.map((n) => n.note_number),
+      }
+    : { state: 'UNKNOWN', notes: [], cancelled: [] };
+  return c.json({
+    deliveryReturn: { ...(h.data as unknown as Record<string, unknown>), credit_note_state: creditNote.state, credit_notes_cancelled: creditNote.cancelled },
+    items, creditNote,
+  });
 });
 
 async function insertHeader(sb: any, userId: string, body: Record<string, unknown>, c: any) {
@@ -600,7 +608,7 @@ export const createDeliveryReturnHandler = async (c: Context<{ Bindings: Env; Va
   const sourceCostByDoItem = await sourceUnitCostByItemId(
     sb, 'delivery_order_items', items.map((it: Record<string, unknown>) => it.doItemId as string | undefined),
     activeCompanyId(c) ?? null);
-  const rows = items.map((it) => buildItemRow(h.id, it, sourceCostByDoItem));
+  const rows = items.map((it) => buildItemRow(h.id, it, sourceCostByDoItem, canViewScmFinance(c)));
   const { error: iErr } = await sb.from('delivery_return_items').insert(stampCompany(rows, c));
   if (iErr) { await sb.from('delivery_returns').delete().eq('id', h.id); return c.json({ error: 'items_insert_failed', reason: iErr.message }, 500); }
   await recomputeTotals(sb, h.id);
@@ -818,7 +826,7 @@ export const convertDoLinesToReturn = async (c: any) => {
     discountSen: line.discountSen,
     unitCostSen: line.unitCostSen,
     variants: line.variants,
-  }));
+  }, undefined, true));
   const { error: iErr } = await sb.from('delivery_return_items').insert(stampCompany(rows, c));
   if (iErr) { await sb.from('delivery_returns').delete().eq('id', h.id); return c.json({ error: 'items_insert_failed', reason: iErr.message }, 500); }
   await recomputeTotals(sb, h.id);
@@ -963,7 +971,7 @@ export const addDeliveryReturnItemHandler = async (c: Context<{ Bindings: Env; V
 
   const row = buildItemRow(id, it, await sourceUnitCostByItemId(
     sb, 'delivery_order_items', [it.doItemId as string | undefined],
-    activeCompanyId(c) ?? null));
+    activeCompanyId(c) ?? null), canViewScmFinance(c));
   const { data, error } = await sb.from('delivery_return_items').insert({ ...row, company_id: activeCompanyId(c) }).select(ITEM).single();
   if (error) return c.json({ error: 'insert_failed', reason: error.message }, 500);
   await recomputeTotals(sb, id);

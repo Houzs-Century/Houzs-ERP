@@ -507,8 +507,8 @@ try {
     id: b.bind.id, itemCode: b.bind.itemCode, variantKey: b.bind.variantKey, need: b.bind.need,
     ownBatches: ownBatchesX, currentBatch: b.bind.currentBatch, heldQty: b.bind.heldQty, poQty: poQtyX,
   });
-  const prevSofa = bindHouzsSofaSets({ sets: setsOf((b) => sofaLineOf(b, b.oldOwn, b.oldPoQty + (b.oldOwn.length > 0 ? 1 : 0))), lots: sellingLots, freeCap: freeCapPrev, poBatches });
-  const nextSofa = bindHouzsSofaSets({ sets: setsOf((b) => sofaLineOf(b, b.bind.ownBatches, b.bind.poQty)), lots: sellingLots, freeCap, poBatches });
+  const prevSofa = bindHouzsSofaSets({ sets: setsOf((b) => sofaLineOf(b, b.oldOwn, b.oldPoQty + (b.oldOwn.length > 0 ? 1 : 0))), lots: sellingLots, freeCap: freeCapPrev, poBatches, freeNeedsDs: true });
+  const nextSofa = bindHouzsSofaSets({ sets: setsOf((b) => sofaLineOf(b, b.bind.ownBatches, b.bind.poQty)), lots: sellingLots, freeCap, poBatches, freeNeedsDs: true });
   const moved = [];
   for (const b of eligibleBound) {
     const sofaLine = isSofa(b.row);

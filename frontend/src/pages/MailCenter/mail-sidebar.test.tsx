@@ -20,14 +20,14 @@ vi.mock("../../hooks/useQuery", () => ({ useQuery: () => ({ data: vis, loading: 
 afterEach(cleanup);
 
 describe("DEV-03 P3 My mailbox", () => {
-  it("opens the person's own inbox, Sent by me and Drafts", () => {
+  it("opens the person's own inbox and Sent by me", () => {
     const onPick = vi.fn();
-    render(<MyMailboxNav folder="inbox" mailbox="tan.ling@houzscentury.com" unread={() => 2} drafts={1} onPick={onPick} />);
-    expect(screen.getByText("My mailbox")).toBeTruthy();
+    render(<MyMailboxNav folder="inbox" mailbox="tan.ling@houzscentury.com" unread={() => 2} onPick={onPick} />);
+    expect(screen.getByText("My inbox")).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
     fireEvent.click(screen.getByText("Sent by me"));
     expect(onPick).toHaveBeenCalledWith("sentbyme", "tan.ling@houzscentury.com");
-    fireEvent.click(screen.getByText("Inbox"));
+    fireEvent.click(screen.getByText("My inbox"));
     expect(onPick).toHaveBeenLastCalledWith("inbox", "tan.ling@houzscentury.com");
   });
 

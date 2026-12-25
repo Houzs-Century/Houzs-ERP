@@ -107,7 +107,7 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-export function MobileMyCaseDetail({ id, onBack }: { id: number; onBack: () => void; onRaiseExchangePo?: () => void }) {
+export function MobileMyCaseDetail({ id, backLabel, onBack }: { id: number; backLabel: string | null; onBack: () => void; onRaiseExchangePo?: () => void }) {
   const qc = useQueryClient();
   const notify = useNotify();
   const [comment, setComment] = useState("");
@@ -160,7 +160,7 @@ export function MobileMyCaseDetail({ id, onBack }: { id: number; onBack: () => v
       <header className="hdr">
         <div className="hdr-row">
           <button className="back" onClick={onBack}>
-            <span className="chev">‹</span> Back
+            <span className="chev">‹</span> {backLabel ?? "Back"}
           </button>
           <span style={{ padding: "3px 10px", borderRadius: 999, background: BROWN_SOFT, color: BROWN_FG, fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>
             {stageLabel(field(c, "stage"))}
@@ -172,6 +172,9 @@ export function MobileMyCaseDetail({ id, onBack }: { id: number; onBack: () => v
         <div className="scr-title" style={{ marginTop: 2 }}>
           {field(c, "customerName", "customer_name") || "—"}
         </div>
+        {field(c, "openedFrom", "opened_from") && (
+          <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>Opened from {field(c, "openedFrom", "opened_from")}</div>
+        )}
         <div style={{ fontSize: 10.5, color: GREY, marginTop: 4 }}>
           Read-only — ops handle the workflow. Comment or nudge them below.
         </div>

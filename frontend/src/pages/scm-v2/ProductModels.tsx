@@ -1450,8 +1450,8 @@ function EditModelDialog({
             </h2>
             <CategorySwapSelect kind="model" id={model.id} category={model.category} />
             <p className={styles.modalSub} style={{ margin: 0 }}>
-              Name, branding, description and allowed options. Model code stays
-              editable from the detail drawer.
+              Name, branding, description, sizes and compartments. Leg heights,
+              specials, fabrics and the model code are on the model's own page.
             </p>
           </div>
           <button

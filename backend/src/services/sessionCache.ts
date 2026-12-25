@@ -1,15 +1,18 @@
 import type { Env } from "../types";
 import type { AuthUser } from "./auth";
 import { revokeUser } from "./session-revocation";
+import { isStoredTokenKey, storedTokenKey } from "./storedToken";
 
 
 const TTL_SECONDS = 60;
-const keyFor = (token: string) => `sess:${token}`;
+const keyFor = async (token: string) => `sess:${await storedTokenKey(token)}`;
+const keyForStored = async (stored: string) =>
+  `sess:${isStoredTokenKey(stored) ? stored : await storedTokenKey(stored)}`;
 
 export async function getCachedUser(env: Env, token: string): Promise<AuthUser | null> {
   if (!env.SESSION_CACHE) return null;
   try {
-    const raw = await env.SESSION_CACHE.get(keyFor(token));
+    const raw = await env.SESSION_CACHE.get(await keyFor(token));
     if (!raw) return null;
     const u = JSON.parse(raw) as AuthUser;
     u.permissions_set = new Set(u.permissions ?? []);
@@ -22,7 +25,7 @@ export async function getCachedUser(env: Env, token: string): Promise<AuthUser |
 export async function setCachedUser(env: Env, token: string, user: AuthUser): Promise<void> {
   if (!env.SESSION_CACHE) return;
   try {
-    await env.SESSION_CACHE.put(keyFor(token), JSON.stringify(user), {
+    await env.SESSION_CACHE.put(await keyFor(token), JSON.stringify(user), {
       expirationTtl: TTL_SECONDS,
     });
   } catch {
@@ -32,7 +35,7 @@ export async function setCachedUser(env: Env, token: string, user: AuthUser): Pr
 export async function bustCachedUser(env: Env, token: string): Promise<void> {
   if (!env.SESSION_CACHE) return;
   try {
-    await env.SESSION_CACHE.delete(keyFor(token));
+    await env.SESSION_CACHE.delete(await keyFor(token));
   } catch {
   }
 }
@@ -44,12 +47,32 @@ export async function bustUserSessions(env: Env, userId: number, exceptToken?: s
     const rows = await env.DB.prepare(`SELECT token FROM sessions WHERE user_id = ?`)
       .bind(userId)
       .all<{ token: string }>();
+    const exceptKey = exceptToken ? await keyFor(exceptToken) : null;
     for (const r of rows.results ?? []) {
-      if (exceptToken && r.token === exceptToken) continue;
-      await env.SESSION_CACHE.delete(keyFor(r.token));
+      const key = await keyForStored(r.token);
+      if (key === exceptKey) continue;
+      await env.SESSION_CACHE.delete(key);
     }
   } catch {
   }
+}
+
+/**
+ * End the cached sessions and signed passes of every member who holds a Role,
+ * Title or department that was just changed, so the next request re-reads
+ * their rights (security audit ERP-18). Call it after the write.
+ */
+export async function bustMembersOf(
+  env: Env,
+  column: "role_id" | "position_id" | "department_id",
+  id: number,
+): Promise<number> {
+  const rows = await env.DB.prepare(`SELECT id FROM users WHERE ${column} = ?`)
+    .bind(id)
+    .all<{ id: number }>();
+  const ids = (rows.results ?? []).map((r) => Number(r.id));
+  for (const uid of ids) await bustUserSessions(env, uid);
+  return ids.length;
 }
 
 // ── Bounded liveness fallback — OFF unless SESSION_FALLBACK_ENABLED="true" ──

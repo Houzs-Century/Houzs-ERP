@@ -85,7 +85,7 @@ describe('previewRows — worked examples from the engine\'s own functions', () 
       { qty: 11, eachCenti: 6_000, totalCenti: 66_000, aboveQty: 10 },
     ]);
   });
-  it('a flat rule shows one unit and ten', () => {
+  it('a flat rule shows one order and ten', () => {
     expect(previewRows(12_500, []).map((r) => [r.qty, r.totalCenti])).toEqual([[1, 12_500], [10, 125_000]]);
   });
 });

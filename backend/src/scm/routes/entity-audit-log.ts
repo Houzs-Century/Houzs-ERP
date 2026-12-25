@@ -13,7 +13,7 @@ entityAuditLog.use('*', supabaseAuth);
 
 const SELECT =
   'id, entity_type, entity_id, entity_doc_no, action, actor_id, actor_name_snapshot, ' +
-  'field_changes, status_snapshot, source, note, created_at';
+  'field_changes, status_snapshot, source, note, created_at, impersonator_name, acting_staff_name';
 
 const DEFAULT_LIMIT = 200;
 const MAX_LIMIT = 500;

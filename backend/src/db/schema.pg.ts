@@ -48,6 +48,8 @@ export const users = pgTable("users", {
   assr_email_muted: integer("assr_email_muted").notNull().default(0),
   // 1 = may open a project: the member page's "Can open projects" tick (owner 2026-12-10).
   can_create_projects: integer("can_create_projects").notNull().default(0),
+  can_view_other_sales: integer("can_view_other_sales").notNull().default(0),
+  can_grant_full_access: integer("can_grant_full_access").notNull().default(0),
 });
 
 export const roles = pgTable("roles", {
@@ -93,6 +95,7 @@ export const departments = pgTable("departments", {
   code: text("code"),
   lead_user_id: integer("lead_user_id"),
   headcount_target: integer("headcount_target"),
+  reads_all_mail: integer("reads_all_mail").notNull().default(0),
   created_at: text("created_at").default(nowText),
 });
 
@@ -1062,6 +1065,10 @@ export const hr_leave_requests = pgTable(
     start_date: date("start_date", { mode: "string" }).notNull(),
     end_date: date("end_date", { mode: "string" }).notNull(),
     reason: text("reason").notNull().default(""),
+    half: text("half"),
+    attachments: jsonb("attachments").notNull().default([]),
+    claim_amount_sen: bigint("claim_amount_sen", { mode: "number" }),
+    payroll_period: text("payroll_period"),
     status: text("status").notNull().default("PENDING"),
     reject_reason: text("reject_reason"),
     reviewed_by: integer("reviewed_by"),
@@ -1108,12 +1115,31 @@ export const hr_attendance = pgTable(
     // the FIRST in and LAST out, so existing readers are unchanged; segments is
     // the detail. NULL on old rows = the single clock_in/out pair.
     segments: jsonb("segments"),
+    half_leave_status: text("half_leave_status"),
+    half_leave_period: text("half_leave_period"),
     notes: text("notes"),
     created_at: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
     updated_at: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
     updated_by: integer("updated_by"),
   },
   (t) => [uniqueIndex("uq_hr_attendance_day").on(t.employee_id, t.work_date), index("idx_hr_attendance_company_date").on(t.company_id, t.work_date)],
+);
+
+// ── HR: late days HR reduced or cancelled before the payroll is finalised (owner 2026-12-25) ──
+export const hr_late_adjustments = pgTable(
+  "hr_late_adjustments",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    company_id: bigint("company_id", { mode: "number" }).notNull(),
+    employee_id: bigint("employee_id", { mode: "number" }).notNull(),
+    work_date: date("work_date", { mode: "string" }).notNull(),
+    late_min: integer("late_min").notNull(),
+    reason: text("reason").notNull(),
+    created_at: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    updated_at: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    updated_by: integer("updated_by"),
+  },
+  (t) => [uniqueIndex("uq_hr_late_adjustments_day").on(t.company_id, t.employee_id, t.work_date)],
 );
 
 // ── HR: working hours + short-hour docks, phase 3 (mig-pg 20261022T0600, HC-0125) ──

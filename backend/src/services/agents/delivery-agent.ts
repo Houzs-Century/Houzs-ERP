@@ -363,12 +363,12 @@ async function generateDeliveryProposalsCore(
         debtorName: group[0]!.debtorName,
         state: group[0]!.customerState,
         soCount: group.length,
-        valueSen: group.reduce((sum, x) => sum + x.localTotalSen, 0),
+        soValueSen: group.reduce((sum, x) => sum + x.localTotalSen, 0),
         sos: group.map((x) => ({
           docNo: x.docNo,
           effectiveDeliveryDate: x.effectiveDeliveryDate,
           daysLeft: x.daysLeft,
-          valueSen: x.localTotalSen,
+          soValueSen: x.localTotalSen,
         })),
       }))
       .sort((a, b) => {
@@ -387,7 +387,7 @@ async function generateDeliveryProposalsCore(
         date: snapshot.today,
         soCount: sos.length,
         customerCount: customers.length,
-        valueSen,
+        soValueSen: valueSen,
         customers,
       },
       summary:
@@ -451,14 +451,14 @@ export interface DeliveryBriefData {
   pendingPool: {
     total: number;
     byPlanningState: Record<DeliveryState, number>;
-    readyByRegion: Array<{ region: string; label: string; count: number; customers: number; valueSen: number }>;
-    readyByState: Array<{ stateCode: string; count: number; valueSen: number }>;
+    readyByRegion: Array<{ region: string; label: string; count: number; customers: number; soValueSen: number }>;
+    readyByState: Array<{ stateCode: string; count: number; soValueSen: number }>;
   };
   overdueToDeliver: {
     count: number;
     rows: Array<{
       docNo: string; debtorName: string | null; region: string;
-      effectiveDeliveryDate: string | null; daysLeft: number | null; valueSen: number;
+      effectiveDeliveryDate: string | null; daysLeft: number | null; soValueSen: number;
     }>;
   };
   doPipeline: { byStatus: Record<string, number>; unavailableReason: string | null };
@@ -610,12 +610,12 @@ async function collectDeliveryBriefCore(
   const regionLabel = new Map(
     snapshot.regionCfg.regions.map((r) => [r.key, r.label] as [string, string]),
   );
-  const regionAgg = new Map<string, { count: number; valueSen: number; customers: Set<string> }>();
+  const regionAgg = new Map<string, { count: number; soValueSen: number; customers: Set<string> }>();
   for (const so of snapshot.pool) {
     if (so.planningState !== 'PENDING_SCHEDULE') continue;
-    const agg = regionAgg.get(so.region) ?? { count: 0, valueSen: 0, customers: new Set<string>() };
+    const agg = regionAgg.get(so.region) ?? { count: 0, soValueSen: 0, customers: new Set<string>() };
     agg.count += 1;
-    agg.valueSen += so.localTotalSen;
+    agg.soValueSen += so.localTotalSen;
     agg.customers.add(s(so.debtorCode) || s(so.debtorName) || so.docNo);
     regionAgg.set(so.region, agg);
   }
@@ -625,21 +625,21 @@ async function collectDeliveryBriefCore(
       label: regionLabel.get(region) ?? region,
       count: a.count,
       customers: a.customers.size,
-      valueSen: a.valueSen,
+      soValueSen: a.soValueSen,
     }))
-    .sort((a, b) => b.valueSen - a.valueSen);
+    .sort((a, b) => b.soValueSen - a.soValueSen);
 
-  const stateAgg = new Map<string, { count: number; valueSen: number }>();
+  const stateAgg = new Map<string, { count: number; soValueSen: number }>();
   for (const so of snapshot.pool) {
     if (so.planningState !== 'PENDING_SCHEDULE') continue;
-    const agg = stateAgg.get(so.stateCode) ?? { count: 0, valueSen: 0 };
+    const agg = stateAgg.get(so.stateCode) ?? { count: 0, soValueSen: 0 };
     agg.count += 1;
-    agg.valueSen += so.localTotalSen;
+    agg.soValueSen += so.localTotalSen;
     stateAgg.set(so.stateCode, agg);
   }
   const readyByState = [...stateAgg.entries()]
-    .map(([stateCode, a]) => ({ stateCode, count: a.count, valueSen: a.valueSen }))
-    .sort((a, b) => b.valueSen - a.valueSen);
+    .map(([stateCode, a]) => ({ stateCode, count: a.count, soValueSen: a.soValueSen }))
+    .sort((a, b) => b.soValueSen - a.soValueSen);
 
   const overdueRows = snapshot.pool
     .filter((so) => so.planningState === 'OVERDUE')
@@ -650,7 +650,7 @@ async function collectDeliveryBriefCore(
       region: so.region,
       effectiveDeliveryDate: so.effectiveDeliveryDate,
       daysLeft: so.daysLeft,
-      valueSen: so.localTotalSen,
+      soValueSen: so.localTotalSen,
     }));
 
   const brief: DeliveryBriefData = {

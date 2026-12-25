@@ -3,18 +3,22 @@
    two shapes a route test does not reach. */
 import { describe, expect, test } from 'vitest';
 import { readSoLineFreeze, soBuildLineIds, soLineWriteRefusal } from './downstream-lock';
+import { withArrowAliases } from './fake-postgrest';
 
 type Row = Record<string, unknown>;
 function fakeSb(tables: Record<string, Row[]>) {
   const from = (table: string) => {
     const filters: Array<(r: Row) => boolean> = [];
+    let cols = '';
+    const answer = (r: Row): Row => withArrowAliases(r, cols);
     const builder: Record<string, unknown> = {
-      select() { return builder; },
+      select(c?: string) { cols = c ?? ''; return builder; },
       range() { return builder; },
       eq(col: string, val: unknown) { filters.push((r) => String(r[col]) === String(val)); return builder; },
       in(col: string, vals: unknown[]) { const s = new Set(vals.map(String)); filters.push((r) => s.has(String(r[col]))); return builder; },
       then(resolve: (v: unknown) => unknown) {
-        return Promise.resolve({ data: (tables[table] ?? []).filter((r) => filters.every((f) => f(r))), error: null }).then(resolve);
+        const hit = (tables[table] ?? []).filter((r) => filters.every((f) => f(r))).map(answer);
+        return Promise.resolve({ data: hit, error: null }).then(resolve);
       },
     };
     return builder;
@@ -50,6 +54,27 @@ describe('readSoLineFreeze', () => {
     });
     const read = await readSoLineFreeze(sb, 'SO-1');
     expect(read.ok && read.fullyFrozen).toBe(true);
+  });
+
+  test('a gift the invoice lists as to follow freezes nothing: not its own line, not the order once that line is gone', async () => {
+    const sb = fakeSb({
+      mfg_sales_order_items: [
+        { id: 'a', doc_no: 'SO-1', cancelled: false, variants: {} },
+        { id: 'gift', doc_no: 'SO-1', cancelled: false, variants: {} },
+      ],
+      delivery_orders: [{ id: 'do-1', so_doc_no: 'SO-1', status: 'LOADED' }],
+      delivery_order_items: [{ delivery_order_id: 'do-1', so_item_id: 'a' }],
+      sales_invoices: [{ id: 'si-1', so_doc_no: 'SO-1', status: 'SENT' }],
+      sales_invoice_items: [
+        { sales_invoice_id: 'si-1', so_item_id: null, do_item_id: 'di-1', to_follow: false },
+        { sales_invoice_id: 'si-1', so_item_id: 'gift', do_item_id: null, to_follow: true },
+        { sales_invoice_id: 'si-1', so_item_id: null, do_item_id: null, to_follow: true },
+      ],
+    });
+    const read = await readSoLineFreeze(sb, 'SO-1');
+    expect(soLineWriteRefusal(read, ['a'])?.error).toBe('so_line_frozen');
+    expect(soLineWriteRefusal(read, ['gift'])).toBeNull();
+    expect(read.ok && read.fullyFrozen).toBe(false);
   });
 
   test('a sofa build answers for all its modules', async () => {

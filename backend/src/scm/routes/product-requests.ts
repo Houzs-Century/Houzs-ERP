@@ -79,19 +79,19 @@ export const REMARKS_MAX = 2000;
 /** A line remark is one line. */
 export const LINE_REMARKS_MAX = 500;
 
-const isApprover = (c: any): boolean => hasHouzsPerm(c, PRODUCT_REQUEST_APPROVE_KEY);
+export const isApprover = (c: any): boolean => hasHouzsPerm(c, PRODUCT_REQUEST_APPROVE_KEY);
 /** Sales 都能提: any Sales caller, or a holder of the create key. */
 const mayRequest = (c: any): boolean => hasHouzsPerm(c, PRODUCT_REQUEST_CREATE_KEY) || isSalesCaller(c);
-const mayOpen = (c: any): boolean => mayRequest(c) || isApprover(c);
+export const mayOpen = (c: any): boolean => mayRequest(c) || isApprover(c);
 
-const text = (v: unknown): string | null => {
+export const text = (v: unknown): string | null => {
   const s = typeof v === 'string' ? v.trim() : '';
   return s ? s : null;
 };
-const actorName = (c: any): string => String(c.get('houzsUser')?.name ?? c.get('houzsUser')?.email ?? '');
+export const actorName = (c: any): string => String(c.get('houzsUser')?.name ?? c.get('houzsUser')?.email ?? '');
 const statusWords = (s: unknown): string => String(s).toLowerCase().replace('_', ' ');
 
-async function loadVisible(c: any, id: string): Promise<{ req: Row } | { resp: Response }> {
+export async function loadVisible(c: any, id: string): Promise<{ req: Row } | { resp: Response }> {
   const sb = c.get('supabase');
   const { data, error } = await scopeToCompany(sb.from('product_requests').select(COLS).eq('id', id), c).maybeSingle();
   if (error) return { resp: c.json({ error: 'load_failed', reason: error.message }, 500) };

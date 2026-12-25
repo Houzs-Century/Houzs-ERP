@@ -26,6 +26,12 @@
 //   had an amount in each of the three months before, shows last month's amount.
 //   A payroll account with nothing recorded is estimated whole, as above, one
 //   estimate per team.
+// - A team is not estimated once the salary journal that carried it last month
+//   has come in again without it (owner 2026-12-10, 「改」 after 「it部门是直接
+//   bill by service了」: a head-office salary bill stopped carrying IT, which is
+//   billed as a service now). That journal is known again by naming at least two
+//   of the other teams it named (an advance names one or none), or by the same
+//   figures on the same accounts (its words changed, so its team did too).
 // - Display only: nothing is posted, so the ledger, trial balance, balance
 //   sheet and Cash Flow never carry it.
 // - The Department P&L reads an estimate as the lines of the month it copies,
@@ -44,6 +50,13 @@ export type MonthSums = ReadonlyMap<string, ReadonlyMap<string, number>>;
 /** Per month (YYYY-MM), per payroll account, per team: the books' DR − CR in sen. */
 export type TeamSums = ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<string, number>>>;
 
+/** One journal's lines on the payroll accounts, per account: the teams they name ('' a line naming
+    none) and their DR − CR in sen. */
+export type BillLines = ReadonlyMap<string, { readonly teams: ReadonlySet<string>; readonly sen: number }>;
+
+/** Per month (YYYY-MM), per journal: its lines on the payroll accounts (teamBillsOf). */
+export type TeamBills = ReadonlyMap<string, ReadonlyMap<string, BillLines>>;
+
 /** The team a line's estimate goes by: on a payroll account the team its words name ('' none),
     else null (the account is estimated as one). */
 export type TeamOf = (code: string, notes: string | null) => string | null;
@@ -61,6 +74,7 @@ export type Estimate = { code: string; team: string | null; ym: string; sen: num
 export type AccountEstimate = { code: string; ym: string; sen: number; fromYm: string; partly: boolean; release: ReleaseWhy | null };
 
 const NONE: ReadonlyMap<string, number> = new Map();
+const NO_BILLS: ReadonlyMap<string, BillLines> = new Map();
 
 /** The month (YYYY-MM) before `ym`. */
 export function monthBefore(ym: string): string {
@@ -126,6 +140,54 @@ export function teamSumsOf(rows: ReadonlyArray<Record<string, unknown>>, teamOf:
     out.set(ym, month);
   }
   return out;
+}
+
+/** The payroll accounts' GL rows folded per month and journal the way the books count them. */
+export function teamBillsOf(rows: ReadonlyArray<Record<string, unknown>>, teamOf: TeamOf): Map<string, Map<string, Map<string, { teams: Set<string>; sen: number }>>> {
+  const out = new Map<string, Map<string, Map<string, { teams: Set<string>; sen: number }>>>();
+  for (const r of rows) {
+    if (!countsInTheBooks(r as { posted?: boolean | null; reversed?: boolean | null; reversed_by_je?: string | null })) continue;
+    const code = String(r.account_code ?? '');
+    const team = teamOf(code, r.notes == null ? null : String(r.notes));
+    const je = String(r.je_no ?? '');
+    if (team === null || je === '') continue;
+    const ym = String(r.entry_date ?? '').slice(0, 7);
+    const month = out.get(ym) ?? new Map<string, Map<string, { teams: Set<string>; sen: number }>>();
+    const bill = month.get(je) ?? new Map<string, { teams: Set<string>; sen: number }>();
+    const line = bill.get(code) ?? { teams: new Set<string>(), sen: 0 };
+    line.teams.add(team);
+    line.sen += Number(r.debit_sen ?? 0) - Number(r.credit_sen ?? 0);
+    bill.set(code, line);
+    month.set(je, bill);
+    out.set(ym, month);
+  }
+  return out;
+}
+
+const namedTeams = (bill: BillLines): Set<string> => {
+  const out = new Set<string>();
+  for (const line of bill.values()) for (const t of line.teams) if (t !== '') out.add(t);
+  return out;
+};
+
+const sameFigures = (a: BillLines, b: BillLines): boolean => a.size === b.size && [...a].every(([code, line]) => {
+  const other = b.get(code);
+  return other !== undefined && Math.round(other.sen) === Math.round(line.sen);
+});
+
+/** Whether a journal that carried `team` on `code` in `last` came in again in `ym`, where `team` has
+    nothing recorded: a journal of `ym` naming at least two of the other teams that one named, or posting
+    the same figures to the same accounts. */
+export function billCameWithout(bills: TeamBills, last: string, ym: string, code: string, team: string): boolean {
+  const now = [...(bills.get(ym) ?? NO_BILLS).values()];
+  for (const bill of (bills.get(last) ?? NO_BILLS).values()) {
+    if (!bill.get(code)?.teams.has(team)) continue;
+    if (now.some((b) => sameFigures(bill, b))) return true;
+    const mates = namedTeams(bill);
+    mates.delete(team);
+    if (mates.size >= 2 && now.some((b) => [...namedTeams(b)].filter((t) => mates.has(t)).length >= 2)) return true;
+  }
+  return false;
 }
 
 const lookbackOf = (ym: string, booksStartYm: string | null): string[] => {
@@ -197,10 +259,12 @@ export function estimateLines<L extends { lineId: string; accountCode: string; d
 }
 
 /** The estimates for `months` (oldest first), each month reading the one before as shown.
-    `teams`: the payroll accounts' months by team (teamSumsOf); an account in it goes team by team. */
+    `teams`: the payroll accounts' months by team (teamSumsOf); an account in it goes team by team.
+    `bills`: the same accounts' months by journal (teamBillsOf). */
 export function recurringEstimates(input: {
   sums: MonthSums;
   teams: TeamSums;
+  bills: TeamBills;
   months: readonly string[];
   expenseCodes: ReadonlySet<string>;
   booksStartYm: string | null;
@@ -231,6 +295,7 @@ export function recurringEstimates(input: {
         for (const [team, teamSen] of lastTeams) {
           if (Math.round(ownTeams.get(team) ?? 0) !== 0) continue;
           if (!before.every((m) => Math.round(teamsOf(m, code).get(team) ?? 0) > 0)) continue;
+          if (billCameWithout(input.bills, last, ym, code, team)) continue;
           const est = Math.round(teamSen);
           out.push({ code, team, ym, sen: est, fromYm: last, partly: true, release: null });
           showTeam(code, team, est);
@@ -242,13 +307,15 @@ export function recurringEstimates(input: {
       if (!before.every((m) => Math.round(shownOf(m).get(code) ?? 0) > 0)) continue;
       const est = Math.round(sen);
       if (lastTeams.size === 0) out.push({ code, team: null, ym, sen: est, fromYm: last, partly: false, release: null });
+      let without = 0;
       for (const [team, teamSen] of lastTeams) {
         const part = Math.round(teamSen);
         if (part === 0) continue;
+        if (billCameWithout(input.bills, last, ym, code, team)) { without += part; continue; }
         out.push({ code, team, ym, sen: part, fromYm: last, partly: false, release: null });
         showTeam(code, team, part);
       }
-      asShown.set(code, est);
+      asShown.set(code, est - without);
     }
     shown.set(ym, asShown);
     shownTeams.set(ym, asShownTeams);

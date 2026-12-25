@@ -1,7 +1,9 @@
 import type { Context, MiddlewareHandler } from "hono";
 import type { Env } from "../types";
 
-const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+/** The HTTP methods that write (idempotency keys apply to them; the AI connector proposes them). */
+export const WRITE_METHODS: readonly string[] = ["POST", "PUT", "PATCH", "DELETE"];
+const MUTATING = new Set(WRITE_METHODS);
 const MAX_KEY_LENGTH = 200;
 const MAX_IDEMPOTENCY_BODY_BYTES = 1024 * 1024;
 const BODYLESS_STATUS = new Set([204, 205, 304]);

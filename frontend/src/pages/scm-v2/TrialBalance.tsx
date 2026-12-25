@@ -181,7 +181,7 @@ function TbLinesDrawer({ code, name, asAt, onClose }: { code: string; name: stri
       )}
     >
       {q.isLoading && <p className={s.linesState}>Reading the lines…</p>}
-      {q.isError && <p className={s.linesError}>The lines did not load.</p>}
+      {q.isError && <p className={s.linesError}>The lines did not load. {q.error.message}</p>}
       {q.data && (
         <DataTable<LedgerLine>
           tableId="rep-drill"

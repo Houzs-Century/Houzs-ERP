@@ -7,7 +7,8 @@
 // The range's WHOLE months (the Forecast is kept by month, so every view reads
 // the same months): the P&L (Actual: the books, buildPnl), the Performance P&L
 // (by sales order, buildPerformance) and the Forecast P&L (each month's
-// monthFigures) — the last two laid on the P&L's own tree (acc/pnl-views), so
+// monthFigures; a month gone by at its forecast as kept, scm/lib/forecast-kept.ts)
+// — the last two laid on the P&L's own tree (acc/pnl-views), so
 // a row is the same row in every column. `forecast` is null when none of the
 // months has a forecast row. Reads only; the statements' key; every read
 // carries the active company's predicate — the ledger, the orders, the
@@ -23,7 +24,8 @@ import { allowedIds } from './accounting-report-layouts';
 import { buildPnl, dbSources, type PnlEstimate } from './accounting-reports';
 import { releaseSourceOf } from './acc-commission-estimate';
 import { buildPerformance, perfDbSources } from './accounting-performance';
-import { loadForecastAccounts, loadGrid } from './accounting-forecast';
+import { loadCountedForecast } from './accounting-forecast';
+import { loadPastStored, withPast } from '../lib/forecast-kept';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono's context, typed as the neighbouring accounting routes type it
 type Ctx = any;
@@ -72,30 +74,33 @@ export const pnlViewsReport = async (c: Ctx): Promise<Response> => {
   const ids = allowedIds(c);
   const reportSrc = dbSources(sb, companyId, ids, releaseSourceOf(c, companyId));
 
-  const [actual, perf, laid, accs, grid, bindings] = await Promise.all([
-    buildPnl(reportSrc, companyId, from, to, todayMyt()),
+  const today = todayMyt();
+  const [actual, perf, laid, now, past, bindings] = await Promise.all([
+    buildPnl(reportSrc, companyId, from, to, today),
     buildPerformance(companyId, from, to, perfDbSources(sb, companyId, ids)),
     reportSrc.layout('pnl'),
-    loadForecastAccounts(sb, companyId),
-    loadGrid(sb, companyId),
+    loadCountedForecast(c.env, sb, companyId, today, { at: today, need: 'totals' }),
+    loadPastStored(sb, companyId, today.slice(0, 7)),
     sb.from('acc_item_group_accounts').select('group_code, sales_account').eq('company_id', companyId),
   ]);
   if (!actual.ok) return c.json({ error: 'load_failed', reason: actual.reason }, 500);
   if (!perf.ok) return c.json({ error: 'load_failed', reason: perf.reason }, 500);
   if (!laid.ok) return c.json({ error: 'load_failed', reason: laid.reason }, 500);
-  if (!accs.ok) return c.json({ error: 'load_failed', reason: accs.reason }, 500);
-  if (!grid.ok) return c.json({ error: 'load_failed', reason: grid.reason }, 500);
+  if (!now.ok) return c.json({ error: 'load_failed', reason: now.reason }, 500);
+  if (!past.ok) return c.json({ error: 'load_failed', reason: past.reason }, 500);
   if (bindings.error) return c.json({ error: 'load_failed', reason: bindings.error.message }, 500);
+  const counted = await withPast(sb, companyId, today, now, past);
+  if (!counted.ok) return c.json({ error: 'load_failed', reason: counted.reason }, 500);
 
-  const names = new Map(accs.accounts.map((a) => [a.code, a.name]));
+  const names = new Map(counted.accounts.map((a) => [a.code, a.name]));
   const nameOf = (code: string): string => names.get(code) ?? code;
-  const forecastMonths = sortedMonths(grid.grid).filter((m) => months.includes(m));
+  const forecastMonths = sortedMonths(counted.grid).filter((m) => months.includes(m));
   const payload: PnlViewsPayload = {
     from, to, months,
     actual: { layout: actual.report.layout, taxation: actual.report.taxation, totals: actual.report.totals },
     estimates: actual.report.estimates,
     performance: performanceOnPnl(perf.report, laid.layout, companyId, salesAccountOfGroup(bindings.data ?? []), nameOf),
-    forecast: forecastOnPnl(forecastMonths.map((m) => monthFigures(grid.grid[m] ?? {}, grid.suppliers[m] ?? {}, accs.accounts)), laid.layout, companyId),
+    forecast: forecastOnPnl(forecastMonths.map((m) => monthFigures(counted.grid[m] ?? {}, counted.suppliers[m] ?? {}, counted.accounts, counted.purchases)), laid.layout, companyId),
   };
   return c.json(payload);
 };

@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { storedTokenKey } from "../src/services/storedToken";
 import { createOutboundFetchMock } from "./outboundFetchMock";
 import { app } from "../src/index";
 import { getUserBySession } from "../src/services/auth";
@@ -85,7 +86,7 @@ beforeAll(async () => {
     `CREATE UNIQUE INDEX IF NOT EXISTS ux_email_access_addr_user ON email_address_access (address_id, user_id)`,
     `CREATE TABLE IF NOT EXISTS mail_user_scope (user_id INTEGER PRIMARY KEY, level TEXT NOT NULL DEFAULT 'personal', created_at TEXT)`,
     `CREATE TABLE IF NOT EXISTS email_threads (id TEXT PRIMARY KEY, mailbox_address TEXT, subject TEXT, counterparty_email TEXT, counterparty_name TEXT, status TEXT NOT NULL DEFAULT 'open', assigned_to_user_id INTEGER, assigned_to_name TEXT, last_message_at TEXT, last_direction TEXT, last_snippet TEXT, message_count INTEGER NOT NULL DEFAULT 0, unread INTEGER NOT NULL DEFAULT 1, starred INTEGER NOT NULL DEFAULT 0, labels TEXT, trashed_at TEXT, last_inbound_at TEXT, created_at TEXT, company_id INTEGER NOT NULL DEFAULT 1)`,
-    `CREATE TABLE IF NOT EXISTS email_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, direction TEXT NOT NULL, message_id TEXT, in_reply_to TEXT, reference_ids TEXT, from_address TEXT, from_name TEXT, to_addresses TEXT, cc_addresses TEXT, subject TEXT, text_body TEXT, html_body TEXT, sent_at TEXT, received_at TEXT, sent_by_user_id INTEGER, sent_by_name TEXT, provider_message_id TEXT, outbox_id TEXT, needs_ack INTEGER NOT NULL DEFAULT 0, ack_escalated_at TEXT, delivery_status TEXT, created_at TEXT, company_id INTEGER NOT NULL DEFAULT 1)`,
+    `CREATE TABLE IF NOT EXISTS email_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, direction TEXT NOT NULL, message_id TEXT, in_reply_to TEXT, reference_ids TEXT, from_address TEXT, from_name TEXT, to_addresses TEXT, cc_addresses TEXT, subject TEXT, text_body TEXT, html_body TEXT, sent_at TEXT, received_at TEXT, sent_by_user_id INTEGER, sent_by_name TEXT, provider_message_id TEXT, outbox_id TEXT, needs_ack INTEGER NOT NULL DEFAULT 0, ack_escalated_at TEXT, delivery_status TEXT, created_at TEXT, company_id INTEGER NOT NULL DEFAULT 1, skipped_attachments TEXT)`,
     `CREATE TABLE IF NOT EXISTS email_thread_reads (thread_id TEXT NOT NULL, user_id INTEGER NOT NULL, read_at TEXT, PRIMARY KEY (thread_id, user_id))`,
     `CREATE TABLE IF NOT EXISTS email_message_acks (message_id TEXT NOT NULL, user_id INTEGER NOT NULL, requested_at TEXT NOT NULL, acked_at TEXT, PRIMARY KEY (message_id, user_id))`,
   ];
@@ -130,8 +131,8 @@ afterAll(async () => {
   // Replaces fetchMock.assertNoPendingInterceptors(): fails if a registered
   // Resend reply was never consumed, and restores globalThis.fetch either way.
   outbound.assertDone();
-  await env.SESSION_CACHE.delete(`sess:${token}`);
-  await env.SESSION_CACHE.delete(`sess:${otherToken}`);
+  await env.SESSION_CACHE.delete(`sess:${await storedTokenKey(token)}`);
+  await env.SESSION_CACHE.delete(`sess:${await storedTokenKey(otherToken)}`);
   await env.DB.exec(`DELETE FROM email_messages`);
   await env.DB.exec(`DELETE FROM email_threads`);
   await env.DB.exec(`DELETE FROM email_outbox`);
@@ -142,8 +143,8 @@ afterAll(async () => {
   await env.DB.prepare(`DELETE FROM email_addresses WHERE assigned_user_id IN (?, ?) OR address LIKE 'alias-%@houzscentury.com'`)
     .bind(userId, otherUserId)
     .run();
-  await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`)
-    .bind(token, otherToken)
+  await env.DB.prepare(`DELETE FROM sessions WHERE user_id IN (?, ?)`)
+    .bind(userId, otherUserId)
     .run();
   await env.DB.prepare(`DELETE FROM users WHERE id IN (?, ?)`)
     .bind(userId, otherUserId)

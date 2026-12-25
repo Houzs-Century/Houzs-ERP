@@ -3,13 +3,14 @@
 // his "Operation PNL - Auto" sheet, a G&A report = admin, IT, legal and HQ; 2026-11-25:
 // each department its own P&L on one basis — Actual, the sales invoices, or
 // Performance, the sales orders — the selling department paying the others; owner 2026-12-03:
-// All = the Overall P&L's accounts, a column per department, nothing spread). Server:
+// All = the Overall P&L's accounts, a column per department, nothing spread; 2026-12-16:
+// in Performance a company selling in its showrooms, showroom by showroom). Server:
 // backend/src/scm/routes/acc-departments.ts; which department an amount belongs
 // to: backend/src/scm/lib/department-rows.ts (the Chart of Accounts' Department
 // column and the salary journal's team lines). Money in sen.
 // ----------------------------------------------------------------------------
 
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import { authedFetch } from './authed-fetch';
 import { writeFailedAs } from './mutation-error';
@@ -23,11 +24,16 @@ export type DeptKey = Department | 'none';
 export type DeptViewKind = 'ga' | 'operation' | 'logistics' | 'setupDismantle' | 'dept';
 /** Which sales the P&Ls stand on: the sales invoices (the books) or the sales orders by SO date. */
 export type DeptBasis = 'actual' | 'performance';
-/** The company's departments and the view each opens; Logistics' branch after it. */
+/** A part of the Showroom (owner 2026-12-16): a Showroom project, by its id, or `others`, its money naming no showroom. */
+export type ShowroomUnit = { key: string; label: string };
+export const OTHERS = 'others';
+/** The company's departments and the view each opens; Logistics' branch after it. `showrooms`: in
+    Performance, a company selling in its showrooms has them told apart, Others last; else null. */
 export type DepartmentPlan = {
   departments: Array<{ key: Department; label: string; view: Exclude<DeptViewKind, 'setupDismantle'> }>;
   selling: Department;
   branches: Array<{ key: 'setupDismantle'; label: string; under: 'logistics' }>;
+  showrooms: ShowroomUnit[] | null;
 };
 /** A department's column: a department, or Logistics' branch. */
 export type DeptColumnKey = Department | 'setupDismantle';
@@ -45,8 +51,9 @@ export type DeptNode = {
 };
 
 export type DeptBlock = 'tradingIncome' | 'costOfSales' | 'otherIncome' | 'expenses' | 'taxation';
-/** Per figure (an account, a team, a row) and month, the part that is an estimate: a monthly cost
-    nothing is recorded for yet, at last month's amount, never posted (owner 2026-12-02). */
+/** Per figure (an account, a team, a row) and month, the part that is an estimate, never posted: a monthly
+    cost nothing is recorded for yet, at last month's amount (owner 2026-12-02), or the booth setup of a fair
+    with no cost recorded yet (BoothSetup). */
 export type Estimated = Partial<Record<string, Record<string, number>>>;
 /** The commission estimated by its release instead (owner 2026-12-07): its account, and the months whose
     orders count at their Event Commission amounts, no commission bill keyed for them yet. */
@@ -54,6 +61,9 @@ export type ReleaseEstimate = { code: string; standIn: string[] };
 /** On orders (owner 2026-12-08: 「commission还是空的」): the commission account and the months no commission bill
     is keyed for yet, their orders' Event Commission amounts standing in for the bill, an estimate. */
 export type CommissionStandIn = { code: string; months: string[] };
+/** On orders, in a company selling at fairs (owner 2026-12-16): the account that shows Project Overview's Setup of
+    each fair in the month it starts, in place of the bills booked for those fairs; null where the booth setup is as booked. */
+export type BoothSetup = { code: string };
 
 /** A charge between departments month by month (owner 2026-12-03): who pays it, who is paid, its
     rate of the month's sales excluding service (null: the in-house trips, priced trip by trip). */
@@ -69,7 +79,8 @@ export type AllTotals = {
 /** All departments (owner 2026-12-03: 「all department 就和overall 一样…就是每个account的 detail」): the
     Overall P&L's rows, a column per department, then the Total (`total`), each node's figures in
     `cells` by column; the charges between departments are rows of their own that come out even.
-    In Actual the Total is the Overall P&L line by line. */
+    In Actual the Total is the Overall P&L line by line. `commissionBills`: the commission counts at its
+    bills in place of the release; false: as booked. */
 export type DepartmentsAll = DepartmentPlan & {
   from: string; to: string; basis: DeptBasis; months: string[];
   rates: ChargeRates;
@@ -84,7 +95,9 @@ export type DepartmentsAll = DepartmentPlan & {
   logisticsProblem: string | null;
   stock: { closingProvisional: boolean };
   releaseEstimate: ReleaseEstimate | null;
+  commissionBills: boolean;
   commissionStandIn: CommissionStandIn | null;
+  boothSetup: BoothSetup | null;
 };
 
 export type GaTeam = 'DIRECTOR OFFICE' | 'FINANCE' | 'HR' | 'IT' | 'MANAGEMENT' | 'OTHER';
@@ -123,19 +136,40 @@ export type DepartmentsOperation = {
   logisticsProblem: string | null;
 };
 
+/** A month of a P&L in a few figures. */
+export type DeptMonth = {
+  month: string; salesSen: number; costOfSalesSen: number; grossSen: number; otherIncomeSen: number; expensesSen: number; taxationSen: number;
+  betweenSen: number; baseSen: number | null; netSen: number;
+};
+type OrdersCounted = { counted: number; notDelivered: number };
+
+/** A figure's key on the showrooms' one tree: whose, and in which month. */
+export const unitMonth = (unit: string, month: string): string => `${unit}|${month}`;
+/** An account Finance keeps to one showroom, by that showroom's key. */
+export type ShowroomAccount = { code: string; name: string; showroom: string };
+/** The Showroom showroom by showroom (owner 2026-12-16: 「showroom PNL 我要可以单看一个showroom，或多个showroom」):
+    one tree, every figure keyed `unitMonth`, so a page adds up the showrooms it is asked for. */
+export type ShowroomsView = {
+  units: ShowroomUnit[];
+  tree: Record<DeptBlock, DeptNode[]>;
+  between: DeptNode[];
+  perMonth: Array<DeptMonth & { unit: string }>;
+  orders: Partial<Record<string, OrdersCounted>>;
+  estimated: Estimated;
+  accounts: ShowroomAccount[];
+};
+
 /** One column's own P&L month by month — any department, Setup & dismantle — the same figures All
     adds up for its column: its part of the books (on orders, the selling department's sales and
-    cost), the charges between departments signed (+ paid to it, - paid by it), its profit. */
+    cost), the charges between departments signed (+ paid to it, - paid by it), its profit.
+    `showrooms`: the Showroom in Performance, showroom by showroom; null on any other page. */
 export type DepartmentView = {
   from: string; to: string; dept: DeptColumnKey; label: string; months: string[];
   basis: DeptBasis;
   rates: ChargeRates;
   selling: Department;
-  orders: { counted: number; notDelivered: number } | null;
-  perMonth: Array<{
-    month: string; salesSen: number; costOfSalesSen: number; grossSen: number; otherIncomeSen: number; expensesSen: number; taxationSen: number;
-    betweenSen: number; baseSen: number | null; netSen: number;
-  }>;
+  orders: OrdersCounted | null;
+  perMonth: DeptMonth[];
   tree: Record<DeptBlock, DeptNode[]>;
   between: DeptNode[];
   betweenRows: BetweenRow[];
@@ -147,7 +181,10 @@ export type DepartmentView = {
   estimated: Estimated;
   logisticsProblem: string | null;
   releaseEstimate: ReleaseEstimate | null;
+  commissionBills: boolean;
   commissionStandIn: CommissionStandIn | null;
+  boothSetup: BoothSetup | null;
+  showrooms: ShowroomsView | null;
 };
 
 /** A supplier rebate tier: from this month's base (in sen), this rate (in basis points). */
@@ -162,19 +199,22 @@ export type SupplierRebateRule = {
 
 /** One line behind a figure: a ledger line, the stock engine's opening / closing stock, a
     commission bill (the selling department's commission on orders, in the month the bill pays
-    for), a month's merchandise at its rate, a supplier rebate's working, or an estimate. `sen` in
-    the figure's sign. */
+    for), a month's merchandise at its rate, a supplier rebate's working, an estimate, or a fair's
+    booth setup on the day it starts (its own figure, its typed Forecast, the last same fair's).
+    `sen` in the figure's sign. */
 export type DeptEntry = {
   id: string; month: string; day: string | null; accountCode: string; accountName: string | null;
   ref: string | null; text: string | null; dept: AllColumnKey | 'all'; team: GaTeam | null; sen: number;
-  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in';
+  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in' | 'fair' | 'fair_forecast' | 'fair_last_event';
 };
 export type DeptLines = { lines: DeptEntry[]; totalSen: number; releaseEstimate: ReleaseEstimate | null };
 /** Which figure: the view (a department's page, G&A's page with its HQ teams, or All), the column
     (`all`: All's Total, Actual only), the block, the months and the keys under the row (an
-    account's code, team:<TEAM> on G&A, a rebate's figure). */
+    account's code, team:<TEAM> on G&A, a rebate's figure). `showrooms`: only these parts of the
+    Showroom; null: the whole column. */
 export type DeptLinesAsk = {
   view: 'dept' | 'ga' | 'all'; basis: DeptBasis; d: AllColumnKey | 'all'; block: DeptBlock; from: string; to: string; keys: string[];
+  showrooms: string[] | null;
 };
 
 const KEY = ['acc-events', 'departments'] as const;
@@ -182,6 +222,7 @@ const KEY = ['acc-events', 'departments'] as const;
 export const deptLinesQuery = (ask: DeptLinesAsk): string => {
   const q = new URLSearchParams({ view: ask.view, dbasis: ask.basis, from: ask.from, to: ask.to, block: ask.block });
   if (ask.view !== 'ga') q.set('d', ask.d);
+  if (ask.showrooms) q.set('showrooms', ask.showrooms.join(','));
   q.set('keys', ask.keys.join(','));
   return q.toString();
 };
@@ -195,11 +236,12 @@ export function useDepartmentLines(ask: DeptLinesAsk) {
   });
 }
 
-export function useDepartmentPlan() {
+/** The departments a basis shows; the other basis' stay on screen while this one's are read. */
+export function useDepartmentPlan(basis: DeptBasis) {
   return useQuery({
-    queryKey: [...KEY, 'plan'],
-    queryFn: () => authedFetch<DepartmentPlan>('/acc-events/departments/plan'),
-    staleTime: 60_000,
+    queryKey: [...KEY, 'plan', basis],
+    queryFn: () => authedFetch<DepartmentPlan>(`/acc-events/departments/plan?dbasis=${basis}`),
+    staleTime: 60_000, placeholderData: keepPreviousData,
   });
 }
 export function useDepartmentView(dept: string, basis: DeptBasis, from: string, to: string, enabled: boolean) {
@@ -261,5 +303,16 @@ export function useSaveSupplierRebates() {
       authedFetch<{ ok: true; rules: SupplierRebateRule[] }>('/acc-events/departments/rebates', { method: 'PUT', body: JSON.stringify({ rules }) }),
     onSuccess: async () => { await qc.invalidateQueries({ queryKey: KEY }); },
     onError: writeFailedAs('Supplier rebates not saved'),
+  });
+}
+
+/** The accounts kept to one showroom, its rent say, replaced whole (owner 2026-12-16). */
+export function useSaveShowroomAccounts() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (accounts: Array<Pick<ShowroomAccount, 'code' | 'showroom'>>) =>
+      authedFetch<{ ok: true }>('/acc-events/departments/showroom-accounts', { method: 'PUT', body: JSON.stringify({ accounts }) }),
+    onSuccess: async () => { await qc.invalidateQueries({ queryKey: KEY }); },
+    onError: writeFailedAs('Showroom accounts not saved'),
   });
 }

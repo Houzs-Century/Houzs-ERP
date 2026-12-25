@@ -18,6 +18,7 @@ export type ScreenTableView = {
 };
 
 export const LISTING_MARGIN = 14;
+export const LISTING_BOTTOM = 12;
 export const LISTING_CELL = { top: 1.2, bottom: 1.2, left: 1.5, right: 1.5 };
 const TOTAL_FILL: Rgb = [236, 238, 234];
 
@@ -68,7 +69,7 @@ export const listingDress = (fontSize: number) => ({
   styles: { ...DOC_TABLE_STYLES, fontSize, cellPadding: LISTING_CELL },
   headStyles: DOC_TABLE_HEAD_STYLES,
   footStyles: { fontStyle: 'bold' as const, fillColor: TOTAL_FILL },
-  margin: { left: LISTING_MARGIN, right: LISTING_MARGIN, top: 12, bottom: 12 },
+  margin: { left: LISTING_MARGIN, right: LISTING_MARGIN, top: 12, bottom: LISTING_BOTTOM },
 });
 
 export function closeListing(doc: jsPDF, fileName: string, action: PdfAction = 'preview'): void {

@@ -32,6 +32,11 @@ class FakeQuery {
     this.preds.push((r) => terms.some((t) => t.re.test(String(r[t.col] ?? ''))));
     return this;
   }
+  ilike(col: string, pat: string) {
+    const re = new RegExp(`^${pat.replace(/\\([\\%_])|([.*+?^${}()|[\]])|(%)|(_)/g, (_m, esc: string, meta: string, pc: string) => (esc ? esc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : meta ? `\\${meta}` : pc ? '.*' : '.'))}$`, 'i');
+    this.preds.push((r) => re.test(String(r[col] ?? '')));
+    return this;
+  }
   in(col: string, vals: unknown[]) { const s = new Set(vals.map(String)); this.preds.push((r) => s.has(String(r[col]))); return this; }
   /* `.not(col,'in','(A,B)')` — the report's scope predicate since 2026-08-31
      (draft/cancelled out, every other status in). PostgREST spells the list
@@ -379,6 +384,10 @@ describe('filters narrow correctly', () => {
     const body = (await (await req(app, '/fair-report?stage=so&venue=Hall%201', env)).json()) as any;
     // SO-5 (delivered, Hall 1) is in scope too — completed business stays on the fair.
     expect(body.rows.map((r: any) => r.so_no).sort()).toEqual(['SO-1', 'SO-5']);
+    const upper = (await (await req(app, '/fair-report?stage=so&venue=HALL%201', env)).json()) as any;
+    expect(upper.rows.map((r: any) => r.so_no).sort()).toEqual(['SO-1', 'SO-5']);
+    const wild = (await (await req(app, '/fair-report?stage=so&venue=Hall%25', env)).json()) as any;
+    expect(wild.rows).toEqual([]);
   });
   test('branding filter', async () => {
     const { app, env } = appWith(fixture());

@@ -59,7 +59,8 @@ import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { resolveRoles, type RoleCodes } from '../../acc/rules';
-import { countsInTheBooks } from '../../acc/reversal-pairs';
+import { cashLines, netBefore, wholeRead, type CashLine } from '../../acc/ledger-reads';
+import { countsInTheBooks, withoutReversalPairs } from '../../acc/reversal-pairs';
 import { cashFlowHomes, layOutCashFlow, type LaidLine, type LaidNode, type SplitTo } from '../../acc/report-layout';
 import {
   goodsParts, loadGroupPurchaseAccounts, loadOpeningBillGoods, loadOpeningPlaces, loadSupplierBillAccounts, openingBillHome, placeOf,
@@ -70,7 +71,7 @@ import { inBankShares, loadCardPayoutFacts, merchantMatched, paymentKey, type Ca
 import { loadOrderPaymentFacts, paymentKinds, type OrderPaymentFacts, type PaymentKind } from '../../acc/order-payment-kind';
 import { loadAutoCountReceipts, type AutoCountReceipt } from '../../acc/autocount-receipts';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
-import { partyNameKey } from '../../acc/typed-text';
+import { partyRowKey, partyRowName } from '../../acc/cash-flow-parties';
 import { absorbsOrderDeposit } from '../lib/si-order-deposit';
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
 
@@ -78,12 +79,7 @@ const requirePerm = (c: any): boolean => hasHouzsPerm(c, 'scm.payment_voucher.po
 const NO_PERM = { error: "You don't have permission to read the financial statements." };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-export type RpGlLine = {
-  je_no: string; entry_date: string; source_type: string | null; source_doc_no: string | null;
-  account_code: string; account_name: string | null; debit_sen: number; credit_sen: number;
-  party_code?: string | null; party_name: string | null; notes: string | null;
-  posted: boolean | null; reversed: boolean | null; reversed_by_je?: string | null;
-};
+export type RpGlLine = Omit<CashLine, 'line_id'>;
 type GlLine = RpGlLine;
 
 export type RpRow = {
@@ -231,36 +227,26 @@ function facilityParts(lines: GlLine[], moneySet: Set<string>): GlLine[][] {
   }
   return parts;
 }
-const isOpeningJournal = (l: GlLine): boolean => String(l.source_type ?? '').replace(/_REVERSAL$/, '') === OPENING_SOURCE;
-/* Neither side of a reversal pair is a receipt or a payment (docs/bugs/0923). */
-const live = (l: GlLine) => countsInTheBooks(l);
-const sen = (l: GlLine) => Number(l.debit_sen ?? 0) - Number(l.credit_sen ?? 0);
+const isOpeningJournal = (l: { source_type: string | null }): boolean => String(l.source_type ?? '').replace(/_REVERSAL$/, '') === OPENING_SOURCE;
+const sen = (l: { debit_sen: number | null; credit_sen: number | null }) => Number(l.debit_sen ?? 0) - Number(l.credit_sen ?? 0);
 
 type Fail = { ok: false; reason: string };
 type Sb = Parameters<typeof resolveRoles>[0];
 const failed = (e: unknown): string => String((e as { message?: string }).message ?? e);
 
-async function loadLines(sb: any, companyId: number, moneyCodes: string[], clearingCodes: string[], from: string, to: string): Promise<{ ok: true; money: GlLine[]; period: GlLine[]; clearing: GlLine[] } | Fail> {
-  const money = await paginateAll<GlLine>((f, t) =>
-    sb.from('v_gl_entries')
-      .select('je_no, entry_date, source_type, source_doc_no, account_code, account_name, debit_sen, credit_sen, party_type, party_code, party_name, notes, posted, reversed, reversed_by_je')
-      .eq('company_id', companyId).in('account_code', moneyCodes).lte('entry_date', to)
-      .order('line_id').range(f, t));
-  if (money.error) return { ok: false, reason: String((money.error as { message?: string }).message ?? money.error) };
-  const period = await paginateAll<GlLine>((f, t) =>
-    sb.from('v_gl_entries')
-      .select('je_no, entry_date, source_type, source_doc_no, account_code, account_name, debit_sen, credit_sen, party_type, party_code, party_name, notes, posted, reversed, reversed_by_je')
-      .eq('company_id', companyId).gte('entry_date', from).lte('entry_date', to)
-      .order('line_id').range(f, t));
-  if (period.error) return { ok: false, reason: String((period.error as { message?: string }).message ?? period.error) };
-  const clearing = clearingCodes.length === 0 ? { data: [] as GlLine[], error: null } : await paginateAll<GlLine>((f, t) =>
-    sb.from('v_gl_entries')
-      .select('je_no, entry_date, source_type, source_doc_no, account_code, account_name, debit_sen, credit_sen, party_type, party_code, party_name, notes, posted, reversed, reversed_by_je')
-      .eq('company_id', companyId).in('account_code', clearingCodes).lte('entry_date', to)
-      .order('line_id').range(f, t));
-  if (clearing.error) return { ok: false, reason: failed(clearing.error) };
-  return { ok: true, money: (money.data ?? []).filter(live), period: (period.data ?? []).filter(live), clearing: (clearing.data ?? []).filter(live) };
+/** What the report reads off the ledger for [from, to] (owner 2026-12-21, acc/ledger-reads.ts): what
+    each of `codes` held before `from` — an account with no line before it is absent — and every line
+    of the journals inside the range that have a line on one of them. */
+export async function loadLines(sb: Sb, companyId: number, codes: string[], from: string, to: string): Promise<{ ok: true; before: ReadonlyMap<string, number>; period: GlLine[] } | Fail> {
+  const [before, period] = await Promise.all([netBefore(sb, companyId, new Set(codes), from), cashLines(sb, companyId, codes, from, to)]);
+  if (!before.ok) return before;
+  if (!period.ok) return period;
+  return { ok: true, before: before.before, period: period.lines };
 }
+
+/** The card-machine clearing accounts: the role's own and each acquirer's. */
+export const clearingCodesOf = (roles: RoleCodes, acquirers: readonly string[]): string[] =>
+  [...new Set([String(roles.TRANSIT_EDC).trim(), ...acquirers].filter(Boolean))].sort();
 
 async function loadAcquirerTransits(sb: Sb, companyId: number): Promise<{ ok: true; codes: string[] } | Fail> {
   const { data, error } = await sb.from('acc_acquirers').select('transit_account_code').eq('company_id', companyId);
@@ -302,7 +288,7 @@ export function supplierVouchersOf(period: GlLine[], colSet: Set<string>, apCont
     (2026-09-22, the owner's "loading 很慢": the money accounts, the roles
     and the vouchers' purpose were read again for every period). */
 export type RpSources = {
-  lines: (moneyCodes: string[], clearingCodes: string[], from: string, to: string) => Promise<{ ok: true; money: GlLine[]; period: GlLine[]; clearing: GlLine[] } | Fail>;
+  lines: (codes: string[], from: string, to: string) => ReturnType<typeof loadLines>;
   acquirerTransits: () => Promise<{ ok: true; codes: string[] } | Fail>;
   layout: () => Promise<({ ok: true } & ResolvedLayout) | Fail>;
   orderPayments: (paymentIds: string[]) => Promise<{ ok: true; facts: OrderPaymentFacts } | Fail>;
@@ -314,7 +300,7 @@ export type RpSources = {
 };
 /** The database, as the route reads it. */
 export const rpDbSources = (sb: Sb, companyId: number, layoutIds: number[]): RpSources => ({
-  lines: (codes, clearing, from, to) => loadLines(sb, companyId, codes, clearing, from, to),
+  lines: (codes, from, to) => loadLines(sb, companyId, codes, from, to),
   acquirerTransits: () => loadAcquirerTransits(sb, companyId),
   layout: () => resolveLayout(sb, layoutIds, 'rp'),
   cardPayouts: () => loadCardPayoutFacts(sb, companyId),
@@ -362,13 +348,13 @@ async function supplierPurposeSplits(
     const numbers = pis.data;
     const idByNumber = new Map(numbers.map((p) => [String(p.invoice_number), String(p.id)]));
     if (numbers.length > 0) {
-      const jl = await chunkIn<GlLine>(numbers.map((p) => p.invoice_number), (batch, f, t) =>
-        sb.from('v_gl_entries')
-          .select('je_no, entry_date, source_type, source_doc_no, account_code, account_name, debit_sen, credit_sen, party_type, party_code, party_name, notes, posted, reversed, reversed_by_je')
-          .eq('company_id', companyId).eq('source_type', 'PI').in('source_doc_no', batch)
-          .order('line_id').range(f, t));
+      const jl = await wholeRead(chunkIn<Pick<GlLine, 'source_doc_no' | 'account_code' | 'account_name' | 'debit_sen'> & { posted: boolean | null }>(numbers.map((p) => p.invoice_number), (batch, f, t) =>
+        withoutReversalPairs(sb.from('v_gl_entries')
+          .select('source_doc_no, account_code, account_name, debit_sen, posted')
+          .eq('company_id', companyId).eq('source_type', 'PI').in('source_doc_no', batch))
+          .order('line_id').range(f, t)));
       if (jl.error) return { ok: false, reason: failed(jl.error) };
-      for (const l of jl.data.filter(live)) {
+      for (const l of jl.data.filter((x) => countsInTheBooks(x))) {
         if (Number(l.debit_sen ?? 0) <= 0 || controlCodes.has(l.account_code)) continue;
         const id = idByNumber.get(String(l.source_doc_no ?? ''));
         if (!id) continue;
@@ -497,12 +483,14 @@ export async function buildReceiptsPayments(companyId: number, q: RpQuery, src: 
 
   const acquirers = await src.acquirerTransits();
   if (!acquirers.ok) return { ok: false, reason: acquirers.reason };
-  const clearingCodes = [...new Set([String(roles.TRANSIT_EDC).trim(), ...acquirers.codes].filter(Boolean))].sort();
+  const clearingCodes = clearingCodesOf(roles, acquirers.codes);
   const clearingSet = new Set(clearingCodes);
   if (bankColumns.length === 0) return { ok: true, report: { from, to, byParty, columns: [], opening: {}, receipts: [], payments: [], totals: {}, entries: [], card: { takingsSen: 0, transitSen: 0, codes: [] }, autoCount: NO_AUTOCOUNT } };
-  const loaded = await src.lines(bankColumns.map((a) => a.code), clearingCodes, from, to);
+  const loaded = await src.lines([...bankColumns.map((a) => a.code), ...clearingCodes], from, to);
   if (!loaded.ok) return { ok: false, reason: loaded.reason };
-  const cardOn = loaded.clearing.length > 0 && (wanted.length === 0 || wanted.includes(CARD_COLUMN));
+  const onClearing = loaded.period.filter((l) => clearingSet.has(l.account_code));
+  const clearingBefore = clearingCodes.reduce((s, c) => s + (loaded.before.get(c) ?? 0), 0);
+  const cardOn = (onClearing.length > 0 || clearingCodes.some((c) => loaded.before.has(c))) && (wanted.length === 0 || wanted.includes(CARD_COLUMN));
   const columns = cardOn ? [...bankColumns, { code: CARD_COLUMN, name: CARD_COLUMN_NAME }] : bankColumns;
   const colSet = new Set(columns.map((a) => a.code));
   const payouts = cardOn ? await src.cardPayouts() : { ok: true as const, facts: { matches: [], rows: [], batches: [], receipts: [] } };
@@ -511,9 +499,10 @@ export async function buildReceiptsPayments(companyId: number, q: RpQuery, src: 
   const matched = merchantMatched(payouts.facts);
 
   const opening: Record<string, number> = {};
-  for (const col of columns) opening[col.code] = 0;
-  for (const l of loaded.money) if ((l.entry_date < from || isOpeningJournal(l)) && colSet.has(l.account_code)) opening[l.account_code] = (opening[l.account_code] ?? 0) + sen(l);
-  if (cardOn) for (const l of loaded.clearing) if (l.entry_date < from || isOpeningJournal(l)) opening[CARD_COLUMN] = (opening[CARD_COLUMN] ?? 0) + sen(l);
+  for (const col of columns) opening[col.code] = col.code === CARD_COLUMN ? clearingBefore : (loaded.before.get(col.code) ?? 0);
+  const openedInPeriod = loaded.period.filter(isOpeningJournal);
+  for (const l of openedInPeriod) if (colSet.has(l.account_code)) opening[l.account_code] = (opening[l.account_code] ?? 0) + sen(l);
+  if (cardOn) for (const l of openedInPeriod) if (clearingSet.has(l.account_code)) opening[CARD_COLUMN] = (opening[CARD_COLUMN] ?? 0) + sen(l);
   const tradeFinance = new Set(allMoney.filter((a) => isTradeFinanceAccount(a.name)).map((a) => a.code));
 
   const byJe = new Map<string, GlLine[]>();
@@ -650,9 +639,9 @@ export async function buildReceiptsPayments(companyId: number, q: RpQuery, src: 
         const onControl = controlCodes.has(l.account_code);
         /* The party keys on its CODE where the line carries one (owner 2026-09-08:
            one customer, one code — two customers can share a name), the name
-           still being what the row reads. */
-        const key = byParty && onControl ? `${l.account_code}:${l.party_code ?? partyNameKey(l.party_name) ?? '—'}` : l.account_code;
-        const name = byParty && onControl ? `${l.party_name ?? '(no party)'} · ${l.account_name ?? l.account_code}` : String(l.account_name ?? l.account_code);
+           still being what the row reads (acc/cash-flow-parties). */
+        const key = byParty && onControl ? `${l.account_code}:${partyRowKey(l.party_code ?? null, l.party_name)}` : l.account_code;
+        const name = byParty && onControl ? partyRowName(l.party_name, l.account_name ?? l.account_code) : String(l.account_name ?? l.account_code);
         const lineMeta = { ...meta, party: l.party_name ?? null };
         if (!byParty && l.account_code === roles.AR) {
           const signed = side === 'R' ? amt : -amt;
@@ -710,8 +699,8 @@ export async function buildReceiptsPayments(companyId: number, q: RpQuery, src: 
   entries.sort((a, b) => a.entryDate.localeCompare(b.entryDate) || a.jeNo.localeCompare(b.jeNo));
 
   const card: RpCard = {
-    takingsSen: loaded.clearing.filter((l) => l.entry_date >= from && !settlementOwn(l)).reduce((s, l) => s + sen(l), 0),
-    transitSen: loaded.clearing.reduce((s, l) => s + sen(l), 0),
+    takingsSen: onClearing.filter((l) => !settlementOwn(l)).reduce((s, l) => s + sen(l), 0),
+    transitSen: clearingBefore + onClearing.reduce((s, l) => s + sen(l), 0),
     codes: clearingCodes,
   };
 

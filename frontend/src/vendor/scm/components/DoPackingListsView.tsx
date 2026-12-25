@@ -9,8 +9,9 @@
    usePackingPrint, so the two places can never print different sheets.
 
    The date is URL state (`date`), like every other filter on this page; so are
-   the By lorry / By region switch (`view=region`). By region lists every
-   delivery order of the day, lorry or not (owner, 2026-11-28).
+   the By lorry / By region / By customer switch (`view=region|customer`). By
+   region and By customer list every delivery order of the day, lorry or not
+   (owner, 2026-11-28 and 2026-12-22).
    ---------------------------------------------------------------------------- */
 
 import { useSearchParams } from 'react-router-dom';
@@ -20,7 +21,7 @@ import { Badge } from '../../../components/Badge';
 import { DataTable, type Column } from '../../../components/DataTable';
 import { DateField } from './DateField';
 import { lorryScanTimesWithRegion, usePackingLists, usePackingRegions, usePackingScanStatus, type PackingListRow } from '../lib/packing-list-queries';
-import { fmtM3, fmtScanTime, rollupDeliveryStatus, rollupLabel, shiftIsoDate } from '../lib/packing-list-model';
+import { fmtM3, fmtScanTime, rollupDeliveryStatus, rollupLabel, shiftIsoDate, parsePackingView, type PackingView } from '../lib/packing-list-model';
 import { ScanTimeCell } from './PackingScanTimeCell';
 import { partCountFor } from '../lib/packing-list-split';
 import { usePackingPrint } from './usePackingPrint';
@@ -39,13 +40,15 @@ export function DoPackingListsView() {
   const today = todayMY();
   const rawDate = params.get('date');
   const date = isIsoDate(rawDate) ? rawDate : today;
-  const byRegion = params.get('view') === 'region';
+  const view = parsePackingView(params.get('view'));
+  const byRegion = view !== 'lorry';
   const query = usePackingLists({ date, warehouseId: null, scope: 'company' });
   const lists = query.data?.lists ?? [];
   const regionQuery = usePackingRegions({ date, unassignedOnly: false, enabled: true, scope: 'company' });
   const regions = regionQuery.data?.regions ?? [];
   const regionDos = regions.reduce((n, r) => n + r.do_count, 0);
   const print = usePackingPrint(date, 'company');
+  const printRegions = view === 'customer' ? print.customers : print.regions;
   const scanSheets = usePackingScanStatus(date).data?.sheets;
   const lorryTimes = (l: PackingListRow) => lorryScanTimesWithRegion(scanSheets, l.lorry_plate, regions);
 
@@ -122,9 +125,10 @@ export function DoPackingListsView() {
 
   const n = lists.length;
   const nr = regions.length;
-  const kinds: Array<{ region: boolean; label: string; badge: string | null }> = [
-    { region: false, label: 'By lorry', badge: query.data ? String(n) : null },
-    { region: true, label: 'By region', badge: regionQuery.data ? `${regionDos} DO` : null },
+  const kinds: Array<{ view: PackingView; label: string; badge: string | null }> = [
+    { view: 'lorry', label: 'By lorry', badge: query.data ? String(n) : null },
+    { view: 'region', label: 'By region', badge: regionQuery.data ? `${regionDos} DO` : null },
+    { view: 'customer', label: 'By customer', badge: regionQuery.data ? `${regionDos} DO` : null },
   ];
   return (
     <div className="space-y-3">
@@ -153,7 +157,7 @@ export function DoPackingListsView() {
           variant="secondary"
           icon={<Download size={14} />}
           disabled={print.busy || (byRegion ? nr === 0 : n === 0)}
-          onClick={() => (byRegion ? print.regions(regions, 'save') : print.all(lists, 'save'))}
+          onClick={() => (byRegion ? printRegions(regions, 'save') : print.all(lists, 'save'))}
           className="w-full sm:w-auto"
         >
           {byRegion ? `Download all ${nr} ${nr === 1 ? 'region' : 'regions'}` : `Download all ${n} ${n === 1 ? 'lorry' : 'lorries'}`}
@@ -163,7 +167,7 @@ export function DoPackingListsView() {
             variant="primary"
             icon={<Printer size={14} />}
             disabled={print.busy || nr === 0}
-            onClick={() => print.regions(regions, 'print')}
+            onClick={() => printRegions(regions, 'print')}
             className="w-full sm:w-auto"
           >
             {print.busy ? 'Preparing…' : `Print all ${nr} ${nr === 1 ? 'region' : 'regions'}`}
@@ -186,32 +190,35 @@ export function DoPackingListsView() {
             <button
               key={k.label}
               type="button"
-              aria-pressed={byRegion === k.region}
-              onClick={() => setParam('view', k.region ? 'region' : null)}
-              className={`inline-flex items-center gap-1.5 rounded px-3 py-1 text-[12px] font-semibold ${byRegion === k.region ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink'}`}
+              aria-pressed={view === k.view}
+              onClick={() => setParam('view', k.view === 'lorry' ? null : k.view)}
+              className={`inline-flex items-center gap-1.5 rounded px-3 py-1 text-[12px] font-semibold ${view === k.view ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink'}`}
             >
               {k.label}
-              {k.badge && <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${byRegion === k.region ? 'bg-white/20' : 'bg-surface-2'}`}>{k.badge}</span>}
+              {k.badge && <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${view === k.view ? 'bg-white/20' : 'bg-surface-2'}`}>{k.badge}</span>}
             </button>
           ))}
         </div>
       </div>
       <p className="text-[12px] text-ink-muted">
-        {byRegion
+        {view === 'customer'
+          ? `${fmtDate(date)} · one packing list per region with every customer, no lorry and no stop sequence. Part A picks by category; Part B lists each customer.`
+          : view === 'region'
           ? `${fmtDate(date)} · one packing list per region (the Delivery Planning regions), lorry or not. Picks by category.`
           : `${fmtDate(date)} · one packing list per lorry. Part A picks by category; Part B loads the last customer first.`}
         {' '}Scan the sheet QR once when it is prepared and again when the lorry is loaded; the times show here.
       </p>
       {print.error && <p role="alert" className="text-[12px] text-err">{print.error}</p>}
-      {byRegion ? (
+      {view !== 'lorry' ? (
         <DoPackingRegionsTable
           date={date}
+          kind={view}
           regions={regionQuery.data ? regions : null}
           loading={regionQuery.isLoading}
           error={regionQuery.error ? `Could not load the delivery orders by region for this day. ${regionQuery.error instanceof Error ? regionQuery.error.message : ''}` : null}
           scanSheets={scanSheets}
           busy={print.busy}
-          onPrint={print.regions}
+          onPrint={printRegions}
         />
       ) : (
       <DataTable<PackingListRow>

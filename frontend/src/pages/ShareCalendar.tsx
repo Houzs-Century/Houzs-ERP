@@ -56,7 +56,7 @@ type ShareEvent = {
 type ShareData = { contractor?: string; brand?: string; region?: string; exportScope?: "month" | "year"; events: ShareEvent[] };
 type ShareFile = { fileId: string; fileName: string; contentType: string | null; sizeBytes: number | null };
 type DocSection = { segment: string; label: string };
-type LoadedSection = DocSection & { files: ShareFile[] };
+type LoadedSection = DocSection & { files: ShareFile[]; remark: string | null };
 /** A brand gets both; a contractor's route answers size only (owner 2026-09-09). */
 type ShareFigures = { sizeSqm: number | null; totalSales?: number | null };
 type ExportRow = {
@@ -101,6 +101,7 @@ const PANEL_SECTIONS: Record<ShareMode, DocSection[]> = {
   region: [
     { segment: "floorplan", label: "Display floorplan" },
     { segment: "stockout", label: "Stock out transfer record" },
+    { segment: "schedule", label: "Setup & dismantle schedule" },
   ],
 };
 const PANEL_TITLE: Record<ShareMode, string> = {
@@ -325,14 +326,14 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
           mode === "region" ? Promise.resolve(null) : correlatedFetch(eventUrl),
           ...wanted.map((s) => correlatedFetch(`${eventUrl}/${s.segment}`)),
         ]);
-        const bodies = await Promise.all(fileRes.map(async (r) => (r.ok ? ((await r.json()) as { files: ShareFile[] }) : null)));
+        const bodies = await Promise.all(fileRes.map(async (r) => (r.ok ? ((await r.json()) as { files: ShareFile[]; remark?: string | null }) : null)));
         const figuresBody = figuresRes?.ok ? ((await figuresRes.json()) as ShareFigures) : null;
         if (!live.current) return;
         if (bodies.some((b) => !b)) {
           setPanelError("Could not load this event just now. Please try again in a moment.");
           return;
         }
-        setSections(wanted.map((s, i) => ({ ...s, files: bodies[i]?.files ?? [] })));
+        setSections(wanted.map((s, i) => ({ ...s, files: bodies[i]?.files ?? [], remark: bodies[i]?.remark ?? null })));
         setFigures(figuresBody);
       } catch {
         if (live.current) setPanelError("Could not load this event just now. Please try again in a moment.");
@@ -716,7 +717,13 @@ function EventPanel({
                   {sections.length > 1 ? (
                     <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{s.label}</h3>
                   ) : null}
-                  {s.files.length === 0 ? (
+                  {s.remark ? (
+                    <div className="mb-3 rounded-lg border border-slate-200 dark:border-white/10 p-3">
+                      <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Remark</div>
+                      <p className="mt-1 whitespace-pre-wrap text-[13px] text-gray-900 dark:text-gray-200">{s.remark}</p>
+                    </div>
+                  ) : null}
+                  {s.files.length === 0 && s.remark ? null : s.files.length === 0 ? (
                     <p className="text-[13px] text-gray-500 dark:text-gray-400">
                       No {s.label.toLowerCase()} has been uploaded for this event yet. Please check back later or ask Houzs.
                     </p>

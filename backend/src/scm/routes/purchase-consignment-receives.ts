@@ -32,6 +32,8 @@ import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { deferScmAfterCommit, runScmPgCommand } from '../lib/pg-supabase-transaction';
 import { scheduleStockAllocationAfterCommand } from '../lib/stock-allocation-job';
 import { refuseWithoutWriting } from '../lib/no-write-refusal';
+import { planPcReceiveRelocation, requestedWarehouseId, PC_RECEIVE_GOODS_LEFT_MESSAGE,
+  type PcReceiveRelocationRow, type PcReceiveStockMove } from '../lib/pc-receive-relocate';
 
 export const purchaseConsignmentReceives = new Hono<{ Bindings: Env; Variables: Variables }>();
 purchaseConsignmentReceives.use('*', supabaseAuth);
@@ -398,9 +400,18 @@ function computePcReceiveFlags(items: Array<{ qty_accepted?: number | null; retu
   return { has_children: hasChildren, fully_returned: fullyReturned };
 }
 
+/** Return numbers per Receive, for the list's "PC Return No." column. A Receive with no Return has no entry. */
+export function pcReturnNumbersByReceive(rows: Array<{ pc_receive_id: string; return_number: string }>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const r of rows) {
+    out.set(r.pc_receive_id, [...(out.get(r.pc_receive_id) ?? []), r.return_number]);
+  }
+  return out;
+}
+
 purchaseConsignmentReceives.get('/', async (c) => {
   const sb = c.get('supabase');
-  let q = sb.from('purchase_consignment_receives').select(`${HEADER}, supplier:suppliers(id, code, name), purchase_consignment_order:purchase_consignment_orders(id, pc_number)`).order('received_at', { ascending: false });
+  let q = sb.from('purchase_consignment_receives').select(`${HEADER}, supplier:suppliers(id, code, name), purchase_consignment_order:purchase_consignment_orders(id, pc_number), warehouse:warehouses(id, code)`).order('received_at', { ascending: false });
   const status = c.req.query('status'); if (status) q = q.eq('status', status);
   const supplierId = c.req.query('supplierId'); if (supplierId) q = q.eq('supplier_id', supplierId);
   q = scopeToCompany(q, c);
@@ -422,10 +433,16 @@ purchaseConsignmentReceives.get('/', async (c) => {
       linesByReceive.set(li.pc_receive_id, arr);
     }
   }
+  const { data: returnRows, error: returnErr } = ids.length > 0
+    ? await scopeToCompany(sb.from('purchase_consignment_returns').select('pc_receive_id, return_number').in('pc_receive_id', ids), c).order('return_date', { ascending: true }).order('return_number', { ascending: true })
+    : { data: [], error: null };
+  if (returnErr) return c.json({ error: 'load_failed', reason: returnErr.message }, 500);
+  const returnsByReceive = pcReturnNumbersByReceive(returnRows as Array<{ pc_receive_id: string; return_number: string }>);
   const receives = rows.map((g) => ({
     ...g,
     total_sen: (g.total_sen as number | null | undefined) ?? 0,
     ...computePcReceiveFlags(linesByReceive.get(g.id) ?? []),
+    return_numbers: returnsByReceive.get(g.id) ?? [],
   }));
   return c.json({ grns: receives });
 });
@@ -1009,14 +1026,16 @@ purchaseConsignmentReceives.patch('/:id', async (c) => {
     if (body[from] !== undefined) updates[to] = body[from];
   }
   coerceEmptyDates(updates);
+  const { data: beforeRow, error: bErr } = await scopeToCompanyId(sb.from('purchase_consignment_receives')
+    .select('supplier_id, currency, status, warehouse_id, receive_number').eq('id', id), co.companyId).maybeSingle();
+  if (bErr) return c.json({ error: 'update_failed', reason: bErr.message }, 500);
+  if (!beforeRow) return c.json(NOT_THIS_COMPANY, 404);
+  const before = beforeRow as { supplier_id: string | null; currency: string | null; status: string | null; warehouse_id: string | null; receive_number: string | null };
   /* Header inherited-field lock (owner 2026-08-20, §8 GAP-1): supplier + currency
      freeze once a live PC Return exists; received date / delivery-note ref / notes
      stay editable. This header previously had no downstream guard at all. */
   {
-    const { data: before, error: bErr } = await scopeToCompanyId(sb.from('purchase_consignment_receives')
-      .select('supplier_id, currency').eq('id', id), co.companyId).maybeSingle();
-    if (bErr) return c.json({ error: 'update_failed', reason: bErr.message }, 500);
-    const locked = before ? changedLockedCols(PCR_IDENTITY_LOCK_COLS, updates, before as Record<string, unknown>) : [];
+    const locked = changedLockedCols(PCR_IDENTITY_LOCK_COLS, updates, before as Record<string, unknown>);
     if (locked.length > 0 && (await pcReceiveHasDownstream(sb, id))) {
       return c.json(identityLockedRefusal({
         error: 'pc_receive_identity_locked', fields: locked, labels: PCR_IDENTITY_LABELS,
@@ -1024,9 +1043,53 @@ purchaseConsignmentReceives.patch('/:id', async (c) => {
       }), 409);
     }
   }
+
+  const performedBy = c.get('user')?.id ?? null;
+  const receiveNo = before.receive_number ?? id;
+  const oldWh = before.warehouse_id ?? null;
+  const newWh = requestedWarehouseId(body.warehouseId);
+  let relocation: PcReceiveRelocationRow[] = [];
+  if (newWh !== undefined && newWh !== oldWh) {
+    const status = (before.status ?? '').toUpperCase();
+    if (status !== 'POSTED') {
+      return c.json({ error: 'pc_receive_locked', message: `This receive is ${status || 'not posted'}, so Receive Into can no longer be changed.` }, 409);
+    }
+    if (!newWh) return c.json({ error: 'warehouse_required', message: 'Pick the warehouse this receive goes into.' }, 400);
+    const { data: wh, error: whErr } = await scopeToCompanyId(sb.from('warehouses').select('id').eq('id', newWh), co.companyId).maybeSingle();
+    if (whErr) return c.json({ error: 'lookup_failed', reason: whErr.message }, 500);
+    if (!wh) return c.json({ error: 'warehouse_not_found', message: 'That warehouse does not belong to this company.' }, 404);
+    const left = await reverseWouldGoNegative(sb, { sourceDocTypes: ['PC_RECEIVE', 'STOCK_TRANSFER'], docId: id, docNo: receiveNo, companyId: co.companyId });
+    if (left) return c.json(left.status === 409 ? { error: 'goods_already_moved', message: PC_RECEIVE_GOODS_LEFT_MESSAGE } : left.body, left.status);
+    const { data: moves, error: movesErr } = await scopeToCompanyId(sb.from('inventory_movements')
+      .select('id, movement_type, warehouse_id, item_code, variant_key, batch_no, qty, created_at, reverses_movement_id, unit_cost_sen, product_name')
+      .eq('source_doc_id', id).in('source_doc_type', ['PC_RECEIVE', 'STOCK_TRANSFER']), co.companyId);
+    if (movesErr) return c.json({ error: 'lookup_failed', reason: movesErr.message }, 500);
+    relocation = planPcReceiveRelocation((moves ?? []) as PcReceiveStockMove[], { receiveId: id, receiveNo, newWarehouseId: newWh, performedBy });
+    updates.warehouse_id = newWh;
+  }
+
   const { data, error } = await scopeToCompanyId(sb.from('purchase_consignment_receives').update(updates).eq('id', id), co.companyId).select(HEADER).maybeSingle();
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   if (!data) return c.json(NOT_THIS_COMPANY, 404);
+
+  if (relocation.length > 0) {
+    const wrote = await writeMovements(sb, relocation, co.companyId);
+    if (!wrote.ok) {
+      const { error: backErr } = await scopeToCompanyId(sb.from('purchase_consignment_receives')
+        .update({ warehouse_id: oldWh, updated_at: new Date().toISOString() }).eq('id', id), co.companyId);
+      if (backErr) {
+        return c.json({ error: 'relocate_stranded', reason: wrote.reason ?? 'unknown', undoReason: backErr.message,
+          message: 'The stock could not be moved AND Receive Into could not be put back: this receive names the new warehouse while its stock is still in the old one. Change Receive Into back.' }, 500);
+      }
+      return c.json({ error: 'relocate_failed', reason: wrote.reason ?? 'unknown',
+        message: 'The stock could not be moved to the new warehouse, so Receive Into was NOT changed. Please try again.' }, 500);
+    }
+    await reconcileUncostedAfterIn(sb, relocation, performedBy);
+    try {
+      const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
+      await recomputeAllocationAfterSave(sb, 'pc-receive-relocate');
+    } catch { }
+  }
   return c.json({ receive: data });
 });
 

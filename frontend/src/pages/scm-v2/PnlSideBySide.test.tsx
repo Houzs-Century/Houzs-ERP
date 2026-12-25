@@ -22,7 +22,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { LaidNode } from '../../vendor/scm/lib/report-layout';
 import type { PnlViewSide, PnlViewsPayload } from '../../vendor/scm/lib/pnl-views-queries';
-import type { ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
+import type { ForecastDepartmentsResponse, ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
+import type { TypedGrid } from '../../vendor/shared/forecast-pnl';
 import departments from './DepartmentPnl.fixture.json';
 
 const { fetchMock, auth } = vi.hoisted(() => ({
@@ -34,7 +35,7 @@ vi.mock('../../auth/AuthContext', () => ({
   useAuth: () => ({ user: null, can: () => false, pageAccess: (k: string) => (auth.access.has(k) ? 'full' : 'none') }),
 }));
 
-import { PnlSideBySideTab, differencesOf, monthPeriods, sideBySideColumns } from './PnlSideBySide';
+import { PnlSideBySideTab, differencesOf, monthPeriods, sideBySideColumns, sideBySideLegend } from './PnlSideBySide';
 
 const acct = (code: string, name: string, amountSen: number, base: number): LaidNode =>
   ({ kind: 'account', id: `acc:${code}`, label: `${code} · ${name}`, code, key: code, amountSen, pct: Math.round((amountSen / base) * 1000) / 10, children: [] });
@@ -78,7 +79,7 @@ const rowText = (t: HTMLElement, text: string) => within(t).getAllByRole('row').
 const heads = (t: HTMLElement) => within(t).getAllByRole('columnheader').map((h) => h.textContent);
 
 beforeEach(() => {
-  auth.access = new Set(['scm.finance', 'scm.finance.reports', 'scm.finance.forecast']);
+  auth.access = new Set(['scm.finance', 'scm.finance.accounting', 'scm.finance.reports', 'scm.finance.forecast']);
   fetchMock.mockReset();
   fetchMock.mockImplementation(async () => payload(true));
 });
@@ -101,6 +102,26 @@ describe('the columns', () => {
       ['2026-10:actual', 'Actual', 'Oct 2026'], ['2026-10:forecast', 'Forecast', 'Oct 2026'], ['2026-10:actual-forecast', 'Actual − Forecast', 'Oct 2026'],
     ]);
     expect(cols.filter((c) => c.group?.key === '2026-10').map((c) => [c.from, c.to])).toEqual(Array(3).fill(['2026-10-01', '2026-10-31']));
+  });
+
+  /* Owner 2026-12-22 「帮我用颜色区分吧，pnl 那边也是，不然看了很乱」: with two views or more each in its colour — Performance
+     blue as the Cash Flow's orders, a forecast purple, a difference grey, Actual plain — and a legend naming them. */
+  test('two views or more: each its colour and its mark, the differences grey, a legend; one view alone plain', () => {
+    const nov = [{ key: null, label: 'Nov 2026', from: '2026-11-01', to: '2026-11-30' }];
+    expect(sideBySideColumns(['actual', 'performance', 'forecast'], nov).map((c) => [c.key, c.mark ?? null, c.tint ?? null])).toEqual([
+      ['actual', 'petrol', null], ['performance', 'blue', 'orders'], ['forecast', 'violet', 'forecast'],
+      ['actual-forecast', null, 'difference'], ['performance-forecast', null, 'difference'],
+    ]);
+    expect(sideBySideLegend(['actual', 'performance', 'forecast']).map((it) => [it.label, it.tint, it.says])).toEqual([
+      ['Actual', null, 'by sales invoice'], ['Performance', 'orders', 'by sales order'], ['Forecast Performance', 'forecast', 'by the fairs'],
+      ['Difference', 'difference', 'the first less the second'],
+    ]);
+    expect(sideBySideLegend(['actual', 'forecast']).map((it) => [it.label, it.tint, it.says])).toEqual([
+      ['Actual', null, 'by sales invoice'], ['Forecast', 'forecast', 'the targets'], ['Difference', 'difference', 'the first less the second'],
+    ]);
+    expect(sideBySideLegend(['actual', 'performance']).map((it) => it.label)).toEqual(['Actual', 'Performance']);
+    expect(sideBySideColumns(['forecast'], nov).map((c) => c.tint ?? null)).toEqual([null]);
+    expect(sideBySideLegend(['forecast'])).toEqual([]);
   });
 });
 
@@ -165,7 +186,7 @@ describe('the table', () => {
   });
 
   test('a view the reader may not open is left out; one view is not a table', async () => {
-    auth.access = new Set(['scm.finance', 'scm.finance.reports']);
+    auth.access = new Set(['scm.finance', 'scm.finance.accounting', 'scm.finance.reports']);
     draw('&views=actual,forecast&from=2026-11-01&to=2026-11-30');
     expect(await screen.findByText('Turn on the Forecast with Actual or Performance above to see them side by side.')).toBeTruthy();
     await waitFor(() => expect(fetchMock).not.toHaveBeenCalled());
@@ -236,8 +257,14 @@ describe('Performance beside the Forecast’s Performance', () => {
     from: '2026-09', to: '2026-10', sellsAtFairs: true, standIns: { sales: ['501-0000'], setup: ['900-B003'] },
     months: [{ month: '2026-09', events: 1, estimated: 0, amounts: { sales: 3_000_000, setup: 300_000 } }],
   };
-  const answer = (forecast: ForecastResponse) => async (path: string): Promise<unknown> => {
+  const DEPARTMENTS = {
+    months: ['2026-08', '2026-09', '2026-10'], columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'ga', label: 'G&A' }], selling: 'exhibition', setupDismantle: null,
+    lines: {}, homes: {}, figures: [], between: [], salesShares: {},
+  };
+  const answer = (forecast: ForecastResponse, averages: ForecastDepartmentsResponse = { departments: DEPARTMENTS }, typed: TypedGrid = {}) => async (path: string): Promise<unknown> => {
     if (path === '/accounting/forecast') return forecast;
+    if (path === '/accounting/forecast/departments') return averages;
+    if (path === '/accounting/forecast/performance') return { months: typed };
     if (path.startsWith('/accounting/forecast/fairs?')) return { ...FAIRS, months: path.includes('from=2026-09') ? FAIRS.months : [] };
     if (path.startsWith('/acc-events/departments/all?dbasis=performance&')) return departments.all;
     throw new Error(`unexpected read ${path}`);
@@ -252,7 +279,8 @@ describe('Performance beside the Forecast’s Performance', () => {
     draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
     const t = await table();
     expect(asked().sort()).toEqual([
-      '/acc-events/departments/all?dbasis=performance&from=2026-09-01&to=2026-10-31', '/accounting/forecast', '/accounting/forecast/fairs?from=2026-09&to=2026-10',
+      '/acc-events/departments/all?dbasis=performance&from=2026-09-01&to=2026-10-31', '/accounting/forecast', '/accounting/forecast/departments',
+      '/accounting/forecast/fairs?from=2026-09&to=2026-10', '/accounting/forecast/performance',
     ]);
     for (const h of ['Performance', 'Forecast Performance', 'Performance − Forecast']) expect(heads(t).some((x) => x.startsWith(h))).toBe(true);
     const booth = rowText(t, 'Booth setup');
@@ -266,6 +294,27 @@ describe('Performance beside the Forecast’s Performance', () => {
     expect(rowText(t, 'NET PROFIT')).toContain('17,000.00');
     expect(within(t).getByText('Booth setup').closest('th')!.getAttribute('title')).toMatch(/^Performance: 900-B003 as on Performance/);
     expect(screen.getByText(/Forecast Performance is the Forecast P&L’s Performance view/)).toBeTruthy();
+  });
+
+  test('a line the forecast has not keyed takes its 3-month average', async () => {
+    const withDirector: ForecastResponse = { ...FORECAST, accounts: [...FORECAST.accounts, { code: '900-D100', name: 'DIRECTOR REMUNERATION', section: 'EXPENSES', type: 'x' }] };
+    const averages: ForecastDepartmentsResponse = { departments: { ...DEPARTMENTS, lines: { '900-D100': { ga: 200_000 } }, homes: { '900-D100': 'ga' } } };
+    fetchMock.mockImplementation(answer(withDirector, averages));
+    draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
+    const t = await table();
+    const director = rowText(t, 'DIRECTOR REMUNERATION');
+    expect(director).toContain('4,100.00');
+    expect(director).toContain('4,000.00');
+    expect(director).toContain('100.00');
+    expect(screen.getByText(/with Finance’s other lines, else their 3-month average/)).toBeTruthy();
+  });
+
+  test('what Finance typed over the Performance view is its figure here too', async () => {
+    fetchMock.mockImplementation(answer(FORECAST, undefined, { '2026-09': { 'fair:setup': { exhibition: { amtSen: 120_000 } } } }));
+    draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
+    const booth = rowText(await table(), 'Booth setup');
+    expect(booth).toContain('1,200.00');
+    expect(booth).toContain('7,300.00');
   });
 
   test('a company that does not sell at fairs: said, and neither the fairs nor Performance read', async () => {

@@ -1,0 +1,13 @@
+{
+  "what": "The body the phone posts to /mfg-sales-orders/:docNo/payments for 'Convert from another SO'. The phone's two payment forms are held to it (frontend/src/mobile/RecordedPayments.convert.test.tsx, MobileNewSO.convert.test.tsx) and the real route records it (backend/tests/soMoneyConvert.test.ts).",
+  "body": {
+    "paidAt": "2026-09-20",
+    "method": "converted",
+    "amountSen": 30000,
+    "accountSheet": "HC10001",
+    "approvalCode": "123456",
+    "collectedBy": "7d2f0e34-5b1c-4c7e-9a55-1f2e3d4c5b6a",
+    "uploadSessionId": "slip-session-1",
+    "convertedFromDocNo": "2990-SO-2607-010"
+  }
+}

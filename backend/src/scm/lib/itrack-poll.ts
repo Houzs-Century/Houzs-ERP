@@ -1,6 +1,6 @@
 // ----------------------------------------------------------------------------
 // itrack-poll.ts — HC-0050 / DEV-42: pull live lorry positions from iTrack
-// (itrack.top Open API) every 5 min into scm.lorry_positions, beside Velocity.
+// (itrack.top Open API) every minute (owner 2026-12-16) into scm.lorry_positions, beside Velocity.
 // iTrack is meant to replace Velocity; until Velocity is cancelled both run.
 // Turning Velocity off later = unset VELOCITY_REFRESH_TOKEN, no code change.
 //

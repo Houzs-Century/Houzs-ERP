@@ -1,3 +1,6 @@
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore, poHeaderDeliverBeforeLate, type PoHeaderDates } from "../vendor/scm/lib/deliver-before";
+import { memberSaveOutcome } from "./member-form-outcome";
+import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { siCreditNotesSen, siDepositAppliedSen, siOutstandingSen, siIsCancelled } from "../vendor/scm/lib/si-outstanding";
 import { lineIdentity } from "@2990s/shared";
@@ -24,6 +27,7 @@ import type { FormSchema } from "./MobileModuleForm";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { warehouseLabel } from "../vendor/scm/lib/warehouse-label";
 import { mfgCategoryLabel } from "../vendor/scm/lib/product-categories-store";
+import { fmtCostPct } from "../vendor/scm/lib/cost-pct";
 import { supplierEmailList } from "../vendor/shared/supplier-emails";
 import { byStr } from "./mobile-list-compare";
 import "./mobile.css";
@@ -80,6 +84,7 @@ export type ModuleConfig = {
   subline?: (row: any) => string;
   brand?: (row: any) => string;
   note?: (row: any) => string;
+  deliverBefore?: (row: PoHeaderDates & { customer_delivery_date?: string | null }) => { date: string | null; late: boolean };
   footL?: (row: any) => [string, string] | null;
   footR?: (row: any) => string;
   footMoney?: boolean;
@@ -520,6 +525,7 @@ function ListCard({ config, row, onOpen }: { config: ModuleConfig; row: any; onO
   const sub = config.subline ? safe(config.subline, row) : safe(config.secondary, row);
   const brandText = config.brand ? safe(config.brand, row) : "";
   const noteLine = config.note ? safe(config.note, row) : "";
+  const deliverBefore = config.deliverBefore ? config.deliverBefore(row) : null;
 
   if (config.variant === "person") {
     return (
@@ -615,6 +621,12 @@ function ListCard({ config, row, onOpen }: { config: ModuleConfig; row: any; onO
             </div>
           )}
           {noteLine && <div style={{ fontSize: 11.5, color: "var(--ink2)", marginTop: 6, lineHeight: 1.4 }}>{noteLine}</div>}
+          {deliverBefore?.date && (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 11.5, color: "var(--ink2)" }}>
+              <span style={{ color: "var(--mut)" }}>{DELIVER_BEFORE_LABEL}</span>
+              <MobileDeliverBefore text={dm(deliverBefore.date)} late={deliverBefore.late} style={{ fontWeight: 600 }} />
+            </div>
+          )}
           {hasFooter && (
             <div style={{ display: "flex", alignItems: "center", justifyContent: fl ? "space-between" : "flex-end", marginTop: 9, paddingTop: 9, borderTop: "1px solid var(--line2)" }}>
               {fl && <span style={{ fontSize: 11, color: "var(--mut)" }}>{fl[0] ? <>{fl[0]} </> : null}<b style={{ color: "var(--ink)" }}>{fl[1] || "—"}</b></span>}
@@ -801,6 +813,7 @@ export const FORM_MEMBERS: FormSchema = {
   updatePath: (id) => `/api/users/${encodeURIComponent(id)}`,
   idKey: "id",
   responseIdKeys: ["id"],
+  outcome: memberSaveOutcome,
   fields: [
     { key: "email", label: "Email", type: "email", required: true, placeholder: "member@example.com" },
     { key: "name", label: "Name", type: "text" },
@@ -811,6 +824,7 @@ export const FORM_MEMBERS: FormSchema = {
     { key: "position_id", label: "Position", type: "select", placeholder: "Unassigned",
       optionsSource: { base: "core", path: "/api/positions", listKey: "positions", value: (r) => r.id, label: (r) => `${r.name}${r.department_name ? ` (${r.department_name})` : ""}` } },
     { key: "phone", label: "Phone", type: "tel" },
+    { key: "company_ids", label: "Company", type: "companies" },
   ],
 };
 
@@ -826,12 +840,16 @@ export const FORM_MEMBERS_EDIT: FormSchema = {
     { key: "position_id", label: "Position", type: "select", placeholder: "Unassigned",
       optionsSource: { base: "core", path: "/api/positions", listKey: "positions", value: (r) => r.id, label: (r) => `${r.name}${r.department_name ? ` (${r.department_name})` : ""}` } },
     { key: "phone", label: "Phone", type: "tel" },
+    { key: "company_ids", label: "Company", type: "companies" },
     { key: "status", label: "Status", type: "select", options: [
       { value: "active", label: "Active" }, { value: "disabled", label: "Disabled" },
     ], placeholder: "No change" },
     // Owner 2026-12-10; member-invite-form memberEditFormFor offers it only to
     // whoever may change it.
     { key: "can_create_projects", label: "Can open projects", type: "select", options: [
+      { value: "true", label: "Yes" }, { value: "false", label: "No" },
+    ] },
+    { key: "can_view_other_sales", label: "See and edit every salesperson's orders", type: "select", options: [
       { value: "true", label: "Yes" }, { value: "false", label: "No" },
     ] },
   ],
@@ -877,6 +895,10 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
       const so = pick(r, "soDocNo", "so_doc_no");
       return join(pick(r, "doNumber", "do_number"), dm(pick(r, "doDate", "do_date")), so ? `SO ${so}` : "");
     },
+    deliverBefore: (r) => ({
+      date: r.customer_deliver_by_date ?? null,
+      late: isAfterDeliverBefore(r.customer_delivery_date, r.customer_deliver_by_date),
+    }),
     brand: (r) => pick(r, "branding") ?? "",
     footL: (r) => ["Driver", pick(r, "driverName", "driver_name") ?? "—"],
     footR: (r) => pick(r, "localTotalSen", "local_total_sen"),
@@ -997,6 +1019,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     pill: (r) => scmStatusLabel("po", pick(r, "status")),
     variant: "doc",
     subline: (r) => join(pick(r, "poNumber", "po_number"), dm(pick(r, "expectedAt", "expected_at")) !== "—" ? `exp ${dm(pick(r, "expectedAt", "expected_at"))}` : ""),
+    deliverBefore: (r) => ({ date: r.customer_deliver_by_date ?? null, late: poHeaderDeliverBeforeLate(r, []) }),
     footL: (r) => { const n = pick(r, "lineCount", "line_count"); return ["", n == null ? "" : `${n} lines`]; },
     footR: (r) => pick(r, "totalSen", "total_sen"),
     footMoney: true,
@@ -1128,7 +1151,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     secondary: (r) => join(r.position_name, r.department_name, r.email),
     right: (r) => r.status ?? "",
     search: (r) => join(r.name, r.email, r.phone, r.position_name, r.department_name, r.role_name),
-    pill: (r) => humanize(pick(r, "status")),
+    pill: (r) => (r.invite_expired ? "Expired" : humanize(pick(r, "status"))),
     variant: "person",
     avatar: (r) => r.name || r.email || "",
     subline: (r) => join(pick(r, "positionName", "position_name"), pick(r, "departmentName", "department_name")),
@@ -1494,6 +1517,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
       [(r) => pick(r, "code", "sku") ?? "—", "SKU"],
       [(r) => mfgCategoryLabel(pick(r, "category")) || "—", "Category"],
       [(r) => rmField(pick(r, "basePriceSen", "base_price_sen")), "Base Price"],
+      [(r) => fmtCostPct(pick(r, "costPctBp", "cost_pct_bp")), "Cost %"],
       [(r) => rmField(pick(r, "sellPriceSen", "sell_price_sen")), "Selling Price"],
       [(r) => rmField(pick(r, "costPriceSen", "cost_price_sen")), "Cost Price", "cost"],
       [(r) => humanize(pick(r, "status")) || "—", "Status"],
@@ -1598,6 +1622,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     footL: (r) => { const n = pick(r, "lineCount", "line_count"); return ["", n == null ? "" : `${n} lines`]; },
     chips: [
       { key: "all", label: "All", match: () => true },
+      { key: "awaiting", label: "To acknowledge", match: (r) => eq(pick(r, "status"), "posted") && pick(r, "ackRequired", "ack_required") === true && !pick(r, "acknowledgedAt", "acknowledged_at") },
       { key: "posted", label: "Confirmed", match: (r) => eq(pick(r, "status"), "posted") },
       { key: "cancelled", label: "Cancelled", match: (r) => eq(pick(r, "status"), "cancelled") },
     ],

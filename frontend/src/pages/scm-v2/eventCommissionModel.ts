@@ -92,6 +92,11 @@ export const basisOf = (r: EventCommission): CommissionBasis => r.basis ?? 'fair
 export const earlierOf = (r: EventCommission): CommissionEarlierOrder[] => r.earlierOrders ?? [];
 export const changedOf = (r: EventCommission): CommissionChangedOrder[] => r.changedOrders ?? [];
 export const monthAdjOf = (r: EventCommission): CommissionMonthAdjustment[] => r.monthAdjustments ?? [];
+/** Closed months' adjustments Finance does not count (owner 2026-12-11 「我要可以不算」): listed, not paid. */
+export const monthAdjLeftOutOf = (r: EventCommission): CommissionMonthAdjustment[] => r.monthAdjustmentsLeftOut ?? [];
+/** The Closed months — adjustments table: the rows paid here and the rows not counted, by month and order. */
+export const monthAdjShownOf = (r: EventCommission): CommissionMonthAdjustment[] => [...monthAdjOf(r), ...monthAdjLeftOutOf(r)]
+  .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : a.docNo < b.docNo ? -1 : a.docNo > b.docNo ? 1 : 0));
 export const lateOf = (r: EventCommission): Set<string> => new Set(r.lateBills ?? []);
 export const markedOf = (r: EventCommission): CommissionMarkedOrder[] => r.marked ?? [];
 export const deferredInOf = (r: EventCommission): CommissionDeferredIn[] => r.deferredIn ?? [];
@@ -122,10 +127,11 @@ export const earlierShownOf = (r: EventCommission): CommissionEarlierOrder[] => 
 export const whatOf = (o: CommissionEarlierOrder): string =>
   o.events.map((e) => `${KIND_LABEL[e.kind]}${e.uncounted ? ' (left out)' : e.beforeReach ? ' (before 30%)' : ''}`)
     .filter((w, i, all) => all.indexOf(w) === i).join(' · ');
-/** A mark in a few words: "Not counted", "Price change not counted" or "Next month (2026/11)". */
+/** A mark in a few words: "Not counted", "Price change not counted", "Adjustment not counted" or "Next month (2026/11)". */
 export const markWords = (m: Pick<CommissionMarkInfo, 'kind' | 'month'>): string => {
   if (m.kind === 'exclude') return 'Not counted';
   if (m.kind === 'exclude_change') return 'Price change not counted';
+  if (m.kind === 'keep_paid') return 'Adjustment not counted';
   return `Next month${m.month ? ` (${monthLabel(nextMonthOf(m.month))})` : ''}`;
 };
 
@@ -165,7 +171,7 @@ export const brandsOf = (r: EventCommission | undefined): string[] => {
   if (!r) return [];
   const all = [
     ...r.fairs.map(brandOfFair), ...r.adjustments.map((a) => fairLines(a.fairName).brand), ...changedOf(r).map((o) => brandOfOrder(o)),
-    ...monthAdjOf(r).map((a) => brandOfOrder(a)), ...deferredInOf(r).map((o) => brandOfOrder(o)), ...manualOf(r).map((o) => brandOfOrder(o)),
+    ...monthAdjShownOf(r).map((a) => brandOfOrder(a)), ...deferredInOf(r).map((o) => brandOfOrder(o)), ...manualOf(r).map((o) => brandOfOrder(o)),
   ];
   return [...new Set(all.filter((b): b is string => !!b))].sort();
 };
@@ -180,10 +186,11 @@ export const forBrand = (r: EventCommission, brand: string): EventCommission => 
   const earlierOrders = earlierOf(r).filter((o) => brandOfOrder(o) === brand);
   const changedOrders = changedOf(r).filter((o) => brandOfOrder(o) === brand);
   const monthAdjustments = monthAdjOf(r).filter((a) => brandOfOrder(a) === brand);
+  const leftOut = r.monthAdjustmentsLeftOut ? { monthAdjustmentsLeftOut: monthAdjLeftOutOf(r).filter((a) => brandOfOrder(a) === brand) } : {};
   const marked = markedOf(r).filter((o) => brandOfOrder(o) === brand);
   const deferredIn = deferredInOf(r).filter((o) => brandOfOrder(o) === brand);
   const manual = r.manualLines ? { manualLines: manualOf(r).filter((o) => brandOfOrder(o) === brand) } : {};
-  return withTotals({ ...r, fairs, adjustments, earlierOrders, changedOrders, monthAdjustments, marked, deferredIn, ...manual });
+  return withTotals({ ...r, fairs, adjustments, earlierOrders, changedOrders, monthAdjustments, ...leftOut, marked, deferredIn, ...manual });
 };
 
 const withTotals = (r: EventCommission): EventCommission => {
@@ -336,6 +343,7 @@ export const forSalesperson = (r: EventCommission, name: string): EventCommissio
   return withTotals({
     ...r, fairs, adjustments: theirs(r.adjustments),
     earlierOrders: theirs(earlierOf(r)), changedOrders: theirs(changedOf(r)), monthAdjustments: theirs(monthAdjOf(r)),
+    ...(r.monthAdjustmentsLeftOut ? { monthAdjustmentsLeftOut: theirs(monthAdjLeftOutOf(r)) } : {}),
     marked: theirs(markedOf(r)), deferredIn: theirs(deferredInOf(r)), ...(r.manualLines ? { manualLines: theirs(r.manualLines) } : {}),
   });
 };

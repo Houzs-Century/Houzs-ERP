@@ -32,8 +32,11 @@
 // inputs but the page never seeds or persists them (display-only, harmless).
 // ----------------------------------------------------------------------------
 
+import { warehouseDeliverTo } from '../../vendor/scm/lib/warehouse-deliver-to';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { DELIVER_BEFORE_LABEL, poHeaderDeliverBeforeLate, poLineDeliverBeforeLate } from '../../vendor/scm/lib/deliver-before';
+import { DeliverBeforeText } from '../../vendor/scm/components/DeliverBeforeText';
 import {
   ArrowLeft, FileText, Pencil, Plus, Trash2, Printer, Save, Ban, ArrowRightLeft,
   ChevronDown, RotateCcw, History, Check, Download, Send,
@@ -407,10 +410,7 @@ export const PurchaseOrderDetail = () => {
     const wh = (warehousesQTop.data ?? []).find((w) => w.id === po.purchase_location_id);
     const headerForPdf = {
       ...po,
-      // Owner 2026-07-24: DELIVER TO shows the warehouse CODE only (was the
-      // dual "code · name", which read as a duplicated warehouse name).
-      purchase_location_name: wh ? wh.code : null,
-      delivery_address: wh?.location ?? null,
+      ...warehouseDeliverTo(wh),
       your_ref_no:      (po as unknown as { your_ref_no?: string | null }).your_ref_no      ?? null,
       source_so_doc_no: (po as unknown as { source_so_doc_no?: string | null }).source_so_doc_no ?? null,
     };
@@ -816,6 +816,12 @@ export const PurchaseOrderDetail = () => {
                   <>
                     <span>·</span>
                     <span>Expected {fmtDmy(po.expected_at)}</span>
+                  </>
+                )}
+                {po.customer_deliver_by_date && (
+                  <>
+                    <span>·</span>
+                    <span>{DELIVER_BEFORE_LABEL} <DeliverBeforeText value={po.customer_deliver_by_date} late={poHeaderDeliverBeforeLate(po, items)} className={null} toneClassName={null} /></span>
                   </>
                 )}
                 <span>·</span>
@@ -1257,6 +1263,7 @@ export const PurchaseOrderDetail = () => {
                     columns were dropped ("它的价钱到底是哪一个"). Keep the
                     per-line delivery date. */}
                 <th className={styles.tableRight}>Delivery</th>
+                <th className={styles.tableRight}>{DELIVER_BEFORE_LABEL}</th>
               </tr>
             </thead>
             <tbody>
@@ -1294,6 +1301,7 @@ export const PurchaseOrderDetail = () => {
                   <td className={styles.tableRight}>{(it.discount_sen ?? 0) > 0 ? fmtRm(it.discount_sen, po.currency) : '—'}</td>
                   <td className={styles.priceCell}>{fmtRm(it.line_total_sen, po.currency)}</td>
                   <td className={styles.tableRight}>{it.delivery_date ?? '—'}</td>
+                  <td className={styles.tableRight}><DeliverBeforeText value={it.so_deliver_by_date ?? null} late={poLineDeliverBeforeLate(it, po)} className={null} toneClassName={null} /></td>
                 </tr>
               ))}
             </tbody>

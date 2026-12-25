@@ -53,7 +53,7 @@ export function ScanPiCheckCard({ doc, review, suppliers, billLines, checked, bl
   const setLine = (key: string, patch: Partial<PiReviewLine>) => set({ lines: review.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
   const viewFile = async () => {
     try {
-      await openLoadedTab(async () => (await fetchDocFileBlobUrl(`/scan-pi/check/${doc.id}/file`)).url, 60_000);
+      await openLoadedTab(async () => (await fetchDocFileBlobUrl(`/scan-pi/check/${doc.id}/file`)).url, 60_000, doc.fileName ?? null);
     } catch (e) { writeFailedAs('Could not open the file')(e); }
   };
   const pickGrn = (key: string, v: string) => {

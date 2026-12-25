@@ -294,6 +294,15 @@ describe("nav — Finance / HR are top-level, not under Supply Chain", () => {
     expect(labels).not.toContain("HR");
   });
 
+  it("a sales manager who approves gets Employees & Attendance and nothing else of HR", () => {
+    for (const perm of ["hr.leave.approve", "hr.punch.approve", "hr.ot.confirm"]) {
+      const paths = desktopPaths(ctxFor(rep({ permissions: [perm] }), { "scm.sales.orders": "edit" }));
+      expect(paths).toContain("/hr/employees");
+      expect(paths).not.toContain("/scm/hr/commission");
+      expect(paths).not.toContain("/scm/hr/settings");
+    }
+  });
+
   it("desktop and phone agree on both groups' leaves", () => {
     const ctx = ctxFor(admin());
     for (const p of ["/scm/accounting", "/scm/hr/commission", "/scm/hr/settings"]) {
@@ -390,5 +399,32 @@ describe("nav — Product Request for every Sales position (owner 2026-10-13: th
     const ctx = ctxFor(storekeeper(), { "scm.warehouse": "full" });
     expect(desktopPaths(ctx)).not.toContain("/scm/product-requests");
     expect(phoneAllows(ctx, "/scm/product-requests")).toBe(false);
+  });
+});
+
+describe("nav — Order costs: Procurement for purchasing, beside Sales Orders for sales (owner 2026-12-18)", () => {
+  const caps = (v: boolean, sales = false) =>
+    ({ capabilities: { "scm.orderCosts.open": v, "org.sales.staff": sales } }) as Partial<AuthUser>;
+  const hits = (ctx: NavFilterCtx) => desktopPaths(ctx).filter((p) => p === "/scm/order-costs");
+  const purchaser = (v: boolean) =>
+    rep({ position_name: "Operation Executive", department_name: "Operation Department", permissions: ["scm.access"], ...caps(v) });
+
+  it("a purchaser with the key sees it once, under Procurement", () => {
+    const ctx = ctxFor(purchaser(true), { "scm.procurement.po": "full" });
+    expect(hits(ctx)).toHaveLength(1);
+    const procurement = NAV_TABS.map(makeNavFilter(ctx)).flatMap((t) => t?.children ?? [])
+      .find((t) => t.groupId === "scm-procurement");
+    expect(procurement?.children?.some((t) => t.to === "/scm/order-costs")).toBe(true);
+  });
+
+  it("a salesperson with the key sees it once, beside Sales Orders", () => {
+    const ctx = ctxFor(rep(caps(true, true)), { "scm.sales.orders": "view" });
+    expect(hits(ctx)).toHaveLength(1);
+    expect(NAV_TABS.map(makeNavFilter(ctx)).some((t) => t?.to === "/scm/order-costs")).toBe(true);
+  });
+
+  it("nobody without the key sees it", () => {
+    expect(hits(ctxFor(rep(caps(false, true)), { "scm.sales.orders": "view" }))).toHaveLength(0);
+    expect(hits(ctxFor(purchaser(false), { "scm.procurement.po": "full" }))).toHaveLength(0);
   });
 });

@@ -26,6 +26,7 @@ const LAYERS: DetailForecast = {
   },
   split: { sales: { actual: 0, forecast: 90000, last_event: 0 }, cost: { actual: 15000, forecast: 0, last_event: 30000 }, net: { actual: -15000, forecast: 90000, last_event: -30000 } },
   estimated: true, last_event: null, last_event_error: null,
+  plan: { cogs_total: 30000, gross_profit: 60000, total_cost: 45000, net_profit: 45000, uses_actual: true },
 };
 
 describe("MobileForecastLines", () => {
@@ -70,5 +71,13 @@ describe("LastEventExpoMapBlock", () => {
     expect(screen.getByText("EXPO-0626").getAttribute("href")).toBe("/projects/7");
     expect(screen.getByText("blank.pdf")).toBeTruthy();
     expect(screen.getByText("Filled Floorplan")).toBeTruthy();
+  });
+});
+
+describe("MobileForecastLines - the forecast stays beside the actual (owner 2026-12-12)", () => {
+  it("a line whose actual is in still shows what was forecast", () => {
+    const withActual: DetailForecast = { ...LAYERS, lines: { ...LAYERS.lines, rental: line(15000, "actual", 11000) } };
+    render(<MobileForecastLines projectId={9} layers={withActual} canWrite={false} reload={() => {}} />);
+    expect(screen.getByText(/Forecast RM\s?11,000/)).toBeTruthy();
   });
 });

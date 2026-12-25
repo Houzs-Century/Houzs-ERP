@@ -1,12 +1,15 @@
-import { useMemo, useState } from "react";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore, poHeaderDeliverBeforeLate } from "../vendor/scm/lib/deliver-before";
+import { MobileDeliverBefore, MobilePoLineDeliverBefore } from "./MobileDeliverBefore";
+import { useMemo, useState, type ReactNode } from "react";
 import { ConsignmentSoldList, ConsignmentSourceCard } from "../vendor/scm/components/ConsignmentSourceCard";
 import { LoanerLinksSection } from "../vendor/scm/components/LoanerCards";
 import { ConsignmentSoAction } from "../vendor/scm/components/ConsignmentSoAction";
 import type { LoanerSourceKind } from "../lib/consignmentToSo";
 import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { siCreditNotesSen, siDepositAppliedSen, siOutstandingSen } from "../vendor/scm/lib/si-outstanding";
+import { siCancelPrompt } from "../vendor/scm/lib/sales-invoice-cancel";
 import { offersRecordPayment, piPaymentHint } from "./doc-payment";
-import { visibleFields, canOperateDeliveryOrders, canOperateSalesInvoices, canPostGoodsReceipts } from "../auth/salesAccess";
+import { visibleFields, canOperateDeliveryOrders, canOperateSalesInvoices, canPostGoodsReceipts, canAcknowledgeTransfers } from "../auth/salesAccess";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lineIdentity, orderLineIdentity } from "@2990s/shared";
 import { buildVariantSummary } from "../../../shared/src/vendor/shared/variant-summary";
@@ -17,6 +20,7 @@ import { CommittedBatchRowMobile, PairedSoRowsMobile, SourcePosRowMobile, Substi
 import { MobileRelationshipMap } from "./MobileRelationshipMap";
 import { piPoNumbers } from "../vendor/scm/lib/pi-header-pos";
 import { MobileLineRemark } from "./MobileLineRemark";
+import { doHeaderRemarks, doLineScreenText } from "../../../shared/src/lib/do-line-facts";
 import { useGrnZeroCostRemedy } from "./MobileGrnZeroCost"; import { MobileGrnLineRack } from "./MobileGrnLineRack";
 import { MobileTransferLineRack } from "./MobileTransferLineRack";
 import { warehouseLabel } from "../vendor/scm/lib/warehouse-label";
@@ -134,7 +138,7 @@ function StatusPill({ status, statusDoc }: { status: unknown; statusDoc: StatusD
   );
 }
 
-function Kv({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function Kv({ label, value, mono }: { label: string; value: ReactNode; mono?: boolean }) {
   return (
     <div>
       <div className="pkv-l">{label}</div>
@@ -297,7 +301,7 @@ type DocMap = {
   subtitle?: (h: any) => string;
   status: (h: any) => unknown;
   statusDoc: StatusDocType | null;
-  meta: (h: any, items: any[]) => Array<[string, string]>;
+  meta: (h: any, items: any[]) => Array<[string, string] | [string, string, boolean]>;
   stats: (h: any) => Array<[string, string, string] | null>;
   line: (it: any) => { name: string; sub?: string; remark?: string | null; qty: unknown; unitSen: unknown; amountSen: unknown };
   notice?: (h: any, items: any[]) => string | null;
@@ -318,12 +322,14 @@ const DOC_MODULES: Record<string, DocMap> = {
     meta: (h) => [
       ["DO Date", dmy(h.do_date)],
       ["Delivery", dmy(h.customer_delivery_date ?? h.expected_delivery_at)],
+      [DELIVER_BEFORE_LABEL, dmy(h.customer_deliver_by_date), isAfterDeliverBefore(h.customer_delivery_date ?? h.expected_delivery_at, h.customer_deliver_by_date)],
       ["Phone", formatPhone(firstOf(h.phone))],
       // The DO's own warehouse (stored at create), else the order's branch text for an older DO (owner 2026-09-07, header-level).
       ["Ship-from", firstOf(h.warehouse_code, h.sales_location)],
       ["Ref No.", firstOf(h.ref, h.po_doc_no)],
       ["Salesperson", firstOf(h.agent)],
     ],
+    notice: (h) => doHeaderRemarks(h).join("\n") || null,
     /* Owner 2026-07-17: Cost + Margin stat tiles removed from the mobile DO
        document view for EVERYONE (desktop parity — the DO detail Totals·Margin
        card was removed too). Costing moves to the separate Finance module. */
@@ -333,6 +339,7 @@ const DOC_MODULES: Record<string, DocMap> = {
     line: (it) => ({
       name: lineIdentity({ code: it.item_code, description: it.description }).primary,
       sub: join(it.warehouse_code, dmy(it.line_delivery_date) !== "—" ? dmy(it.line_delivery_date) : ""),
+      remark: doLineScreenText(it),
       qty: it.qty,
       unitSen: it.unit_price_sen,
       amountSen: it.line_total_sen,
@@ -382,6 +389,7 @@ const DOC_MODULES: Record<string, DocMap> = {
       return {
         name: primary,
         sub: secondary ?? "",
+        remark: it.to_follow ? "To follow" : null,
         qty: it.qty,
         unitSen: it.unit_price_sen,
         amountSen: it.line_total_sen,
@@ -429,9 +437,10 @@ const DOC_MODULES: Record<string, DocMap> = {
     title: (h) => firstOf(nested(h.supplier)?.name, h.po_number),
     subtitle: (h) => firstOf(nested(h.supplier)?.code) === "—" ? "" : firstOf(nested(h.supplier)?.code),
     status: (h) => h.status, statusDoc: "po",
-    meta: (h) => [
+    meta: (h, items) => [
       ["PO Date", dmy(h.po_date)],
       ["Expected", dmy(h.expected_at)],
+      [DELIVER_BEFORE_LABEL, dmy(h.customer_deliver_by_date), poHeaderDeliverBeforeLate(h, items)],
       ["Supplier", firstOf(nested(h.supplier)?.code)],
       ["Contact", firstOf(nested(h.supplier)?.contact_person, nested(h.supplier)?.phone)],
       ["Currency", firstOf(h.currency)],
@@ -562,6 +571,8 @@ const DOC_MODULES: Record<string, DocMap> = {
     status: (h) => h.status, statusDoc: "stockTransfer",
     meta: (h) => [
       ["Transfer date", dmy(h.transfer_date)],
+      ["Receipt", h.acknowledged_at ? join(firstOf(h.acknowledged_by_name), dmy(h.acknowledged_at)) : h.ack_required && s(h.status).toUpperCase() === "POSTED" ? "Waiting for acknowledgement" : ""],
+      ["Needs lorry", h.needs_delivery === true ? "Yes" : h.needs_delivery === false ? "No" : ""],
       ["Notes", firstOf(h.notes)],
     ],
     stats: () => [],
@@ -612,7 +623,7 @@ const DOC_MODULES: Record<string, DocMap> = {
       ["Inspected", dmy(h.inspected_at)],
       ["Refunded", dmy(h.refunded_at)],
       ["Ref No.", firstOf(h.ref)],
-      ["Credit note", returnCreditLabel(h.credit_note_state) || "—"],
+      ["Credit note", [returnCreditLabel(h.credit_note_state), returnCreditLeftText(h.credit_note_state, h.credit_notes_cancelled)].filter(Boolean).join(". ") || "—"],
     ],
     stats: (h) => [
       ["Total", money(h.local_total_sen), "var(--ink)"],
@@ -910,7 +921,11 @@ function useMayPostGrn(): boolean {
   return canPostGoodsReceipts(useAuth().user);
 }
 
-function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate: boolean, mayPostGrn: boolean): DocAction[] {
+function useMayAckTransfer(): boolean {
+  return canAcknowledgeTransfers(useAuth().user);
+}
+
+function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate: boolean, mayPostGrn: boolean, mayAckTransfer: boolean): DocAction[] {
   if (!mayOperate) return [];
   const st = s(header?.status).toUpperCase();
   const enc = encodeURIComponent(id);
@@ -954,16 +969,17 @@ function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate
 
     case "sales-invoices": {
       const path = `/sales-invoices/${enc}/status`;
+      const cancelSi = { ...cancel(path, "invoice"), confirm: siCancelPrompt(s(header?.invoice_number) || null) };
       if (st === "DRAFT") {
         out.push({ key: "confirm", label: "Confirm Invoice", variant: "solid", request: { path, method: "PATCH", body: { status: "SENT" } } });
-        out.push(cancel(path, "invoice"));
+        out.push(cancelSi);
         return out;
       }
       if (st === "CANCELLED") {
         out.push({ key: "reopen", label: "Reopen", variant: "outline", request: { path, method: "PATCH", body: { status: "SENT" } } });
         return out;
       }
-      out.push(cancel(path, "invoice"));
+      out.push(cancelSi);
       return out;
     }
 
@@ -1026,6 +1042,17 @@ function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate
       const paid = Number(header?.paid_sen ?? 0);
       if (!(Number.isFinite(paid) && paid > 0)) {
         out.push({ key: "cancel", label: "Cancel", variant: "danger", request: { path: `/purchase-invoices/${enc}/cancel`, method: "PATCH" }, confirm: { title: "Cancel this purchase invoice?", body: "This voids the PI and reverses its accounting.", confirmLabel: "Cancel PI" } });
+      }
+      return out;
+    }
+
+    case "stock-transfers": {
+      if (mayAckTransfer && st === "POSTED" && header?.ack_required === true && !header?.acknowledged_at) {
+        out.push({
+          key: "acknowledge", label: "Acknowledge receipt", variant: "solid",
+          request: { path: `/stock-transfers/${enc}/acknowledge`, method: "POST" },
+          confirm: { title: "Acknowledge this transfer?", body: "This records that the goods arrived at the receiving warehouse.", confirmLabel: "Acknowledge" },
+        });
       }
       return out;
     }
@@ -1143,8 +1170,9 @@ function DocActionFooter({ moduleKey, id, header, invalidate, onPOD, onDeleted }
 
   const mayOperate = useMayOperateDoc(moduleKey);
   const mayPostGrn = useMayPostGrn();
+  const mayAckTransfer = useMayAckTransfer();
   const podEnabled = !!onPOD && mayOperate;
-  const statusActions = useMemo(() => statusActionsFor(moduleKey, id, header, mayOperate, mayPostGrn), [moduleKey, id, header, mayOperate, mayPostGrn]);
+  const statusActions = useMemo(() => statusActionsFor(moduleKey, id, header, mayOperate, mayPostGrn, mayAckTransfer), [moduleKey, id, header, mayOperate, mayPostGrn, mayAckTransfer]);
   const canPay = offersRecordPayment(moduleKey, header);
 
   const refresh = () => {
@@ -1331,8 +1359,9 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
 
   const mayOperate = useMayOperateDoc(moduleKey);
   const mayPostGrn = useMayPostGrn();
+  const mayAckTransfer = useMayAckTransfer();
   const podEnabled = !!onPOD && mayOperate;
-  const hasStatusActions = !!id && (statusActionsFor(moduleKey, id, header, mayOperate, mayPostGrn).length > 0 || offersRecordPayment(moduleKey, header) || piPaymentHint(moduleKey, header) !== null);
+  const hasStatusActions = !!id && (statusActionsFor(moduleKey, id, header, mayOperate, mayPostGrn, mayAckTransfer).length > 0 || offersRecordPayment(moduleKey, header) || piPaymentHint(moduleKey, header) !== null);
   const hasFooter = hasStatusActions || podEnabled;
   const invalidate = () => { void qc.invalidateQueries({ queryKey: ["mobile-module-detail", map.path, id] }); };
 
@@ -1357,7 +1386,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
           docNo={map.eyebrow(header)}
           rows={[
             { label: "Customer", value: map.title(header) },
-            ...meta.slice(0, 4).map(([label, value]) => ({ label, value })),
+            ...meta.filter((m) => m.length === 2).slice(0, 4).map(([label, value]) => ({ label, value })),
             { label: "Items", value: `${items.length} line${items.length === 1 ? "" : "s"}` },
           ]}
           {...print.handlers}
@@ -1371,8 +1400,9 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
           <div style={cancelled ? { opacity: 0.55, pointerEvents: "none" } : undefined}>
             {meta.length > 0 && (
               <div className="pgrid2" style={{ marginBottom: 13 }}>
-                {meta.map(([label, value]) => (
-                  <Kv key={label} label={label} value={value} mono={/date|phone|reference|currency|received|expected|submitted|due/i.test(label)} />
+                {meta.map(([label, value, late]) => (late === undefined
+                  ? <Kv key={label} label={label} value={value} mono={/date|phone|reference|currency|received|expected|submitted|due/i.test(label)} />
+                  : <Kv key={label} label={label} value={<MobileDeliverBefore text={value} late={late} style={null} />} mono />
                 ))}
               </div>
             )}
@@ -1394,6 +1424,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
                   fontWeight: 600,
                   lineHeight: 1.45,
                   marginBottom: 13,
+                  whiteSpace: "pre-wrap",
                 }}>
                   {notice}
                 </div>
@@ -1427,7 +1458,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
                   : null;
                 const delivered = coverageType ? (deliveredMap.get(code) ?? []) : undefined;
                 const provenance = coverageType ? (provByCode.get(code) ?? []) : undefined;
-                return <LineItem key={s(it?.id) || i} name={l.name} sub={l.sub} remark={l.remark} qty={l.qty} unitSen={l.unitSen} amountSen={l.amountSen} assigned={assigned} sourceLinked={coverageType ? linkedSkus.has(code) : undefined} provenance={provenance} allocations={allocations} poNumber={s(header?.po_number)} sourcePos={sourcePos} sourceAdj={sourceAdj} sourceChains={isDo ? ((it?.source_chains as SourceChain[] | undefined) ?? []) : undefined} nav={flowNav} racks={isDo ? ((it?.racks as string[] | undefined) ?? []) : undefined} rackSuggested={isDo ? Boolean(it?.rack_suggested) : undefined} sourceState={isDo ? ((it?.source_state as "locked" | "worked_out" | null | undefined) ?? null) : undefined} delivered={delivered} committedBatch={committedBatch} substituted={moduleKey === "delivery-orders-mfg" && Boolean(it?.ac_substituted)} poRef={<><MobileLinePoFacts moduleKey={moduleKey} line={it ?? {}} nav={flowNav} />{id && <MobileGrnLineRack moduleKey={moduleKey} grnId={id} header={header} line={it ?? {}} onSaved={invalidate} />}<MobileTransferLineRack moduleKey={moduleKey} header={header} line={it ?? {}} lines={items} onSaved={invalidate} /></>} />;
+                return <LineItem key={s(it?.id) || i} name={l.name} sub={l.sub} remark={l.remark} qty={l.qty} unitSen={l.unitSen} amountSen={l.amountSen} assigned={assigned} sourceLinked={coverageType ? linkedSkus.has(code) : undefined} provenance={provenance} allocations={allocations} poNumber={s(header?.po_number)} sourcePos={sourcePos} sourceAdj={sourceAdj} sourceChains={isDo ? ((it?.source_chains as SourceChain[] | undefined) ?? []) : undefined} nav={flowNav} racks={isDo ? ((it?.racks as string[] | undefined) ?? []) : undefined} rackSuggested={isDo ? Boolean(it?.rack_suggested) : undefined} sourceState={isDo ? ((it?.source_state as "locked" | "worked_out" | null | undefined) ?? null) : undefined} delivered={delivered} committedBatch={committedBatch} substituted={moduleKey === "delivery-orders-mfg" && Boolean(it?.ac_substituted)} poRef={<><MobileLinePoFacts moduleKey={moduleKey} line={it ?? {}} nav={flowNav} />{moduleKey === "mfg-purchase-orders" && <MobilePoLineDeliverBefore line={it ?? {}} header={header ?? {}} format={dmy} />}{id && <MobileGrnLineRack moduleKey={moduleKey} grnId={id} header={header} line={it ?? {}} onSaved={invalidate} />}<MobileTransferLineRack moduleKey={moduleKey} header={header} line={it ?? {}} lines={items} onSaved={invalidate} /></>} />;
               }) : <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-soft)", padding: "9px 0" }}>No line items.</div>)}
             </div>
             {!isLoading && !error && id && <MobileAddLine moduleKey={moduleKey} docId={id} header={header} onAdded={invalidate} />}
@@ -1435,7 +1466,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
         )}
         {!!id && filesKind && <div style={{ marginTop: 13 }}><FlowDocFilesCard kind={filesKind} docId={id} status={s(header?.status) || null} /></div>}
       </div>
-      {moduleKey === "delivery-orders-mfg" && id && <MobileDoDeliveryIssues doId={id} />}
+      {moduleKey === "delivery-orders-mfg" && id && <MobileDoDeliveryIssues doId={id} nav={flowNav} />}
       {moduleKey === "delivery-orders-mfg" && id && <div className="mx-3 my-3"><ConsignmentSourceCard kind="do" id={id} /></div>}
       {(moduleKey === "consignment-notes" || moduleKey === "consignment-orders") && id && (
         <div className="mx-3 my-3 flex flex-col gap-3">
@@ -1611,7 +1642,8 @@ function SimpleDetail({ moduleKey, row, title, onBack, onEdit }: { moduleKey: st
   const actionId = s(row?.id);
   const mayOperate = useMayOperateDoc(moduleKey);
   const mayPostGrn = useMayPostGrn();
-  const hasFooter = !!actionId && (statusActionsFor(moduleKey, actionId, actionRow, mayOperate, mayPostGrn).length > 0 || offersRecordPayment(moduleKey, actionRow) || piPaymentHint(moduleKey, actionRow) !== null);
+  const mayAckTransfer = useMayAckTransfer();
+  const hasFooter = !!actionId && (statusActionsFor(moduleKey, actionId, actionRow, mayOperate, mayPostGrn, mayAckTransfer).length > 0 || offersRecordPayment(moduleKey, actionRow) || piPaymentHint(moduleKey, actionRow) !== null);
   const invalidate = () => { void qc.invalidateQueries({ queryKey: ["mobile-module"] }); };
 
   return (
@@ -1683,5 +1715,5 @@ import { MobileCollectedOnOrder } from "./MobileCollectedOnOrder";
 import { MobileDoDeliveryIssues } from "./DeliveryIssueForm";
 import { DoEarlierPodAttempts } from "../components/scm-v2/DoEarlierPodAttempts";
 import { poDriftMode } from "../vendor/scm/lib/po-drift";
-import { returnCreditLabel } from "../vendor/scm/lib/return-credit-state";
+import { returnCreditLabel, returnCreditLeftText } from "../vendor/scm/lib/return-credit-state";
 import { rackHeading, shortRackLabels } from "../vendor/scm/lib/rack-label";

@@ -34,6 +34,7 @@
 import { repairHeldQty } from './purchase-return-repair-held';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { chunkIn } from './paginate-all';
+import { isToFollow } from './gifts-to-follow';
 import { readPoLineLinkedGrnIds } from './po-grn-links';
 import {
   SO_LINE_FROZEN_REFUSAL,
@@ -200,7 +201,13 @@ export async function readSoLineFreeze(sb: Sb, soDocNo: string): Promise<SoLineF
   const fail = (reason: string): SoLineFreezeRead => ({ ok: false, refusal: checkFailedRefusal('SO', reason) });
 
   const [linesRes, ownDosRes, ownSisRes] = await Promise.all([
-    sb.from('mfg_sales_order_items').select('id, cancelled, variants').eq('doc_no', soDocNo),
+    /* owner 2026-12-16, the Supabase egress goal: `variants` is a line's whole specification — fabric, modules, compartments,
+       addons, about 800 bytes on a sofa line — and the only thing wanted here is
+       its build key. Asked for whole, this one read was 11.7 KB of the 58.6 KB a
+       single-line edit pulled (tests/soLineEditEgress.test.ts). `->` keeps the
+       member's JSON type, so the `typeof === 'string'` test below means what it
+       always did. */
+    sb.from('mfg_sales_order_items').select('id, cancelled, build_key:variants->buildKey').eq('doc_no', soDocNo),
     sb.from('delivery_orders').select('id, status').eq('so_doc_no', soDocNo),
     sb.from('sales_invoices').select('id, status').eq('so_doc_no', soDocNo),
   ]);
@@ -208,11 +215,11 @@ export async function readSoLineFreeze(sb: Sb, soDocNo: string): Promise<SoLineF
   if (ownDosRes.error) return fail(`delivery_orders: ${ownDosRes.error.message}`);
   if (ownSisRes.error) return fail(`sales_invoices: ${ownSisRes.error.message}`);
 
-  const lines = ((linesRes.data as unknown as Array<{ id: string; cancelled: boolean | null; variants: Record<string, unknown> | null }> | null) ?? [])
+  const lines = ((linesRes.data as unknown as Array<{ id: string; cancelled: boolean | null; build_key: unknown }> | null) ?? [])
     .map((l) => ({
       id: l.id,
       cancelled: l.cancelled === true,
-      buildKey: typeof l.variants?.buildKey === 'string' && l.variants.buildKey ? l.variants.buildKey : null,
+      buildKey: typeof l.build_key === 'string' && l.build_key ? l.build_key : null,
     }));
   const lineIds = lines.map((l) => l.id);
   const ownDos = (ownDosRes.data as unknown as Array<{ id: string; status: string | null }> | null) ?? [];
@@ -221,22 +228,22 @@ export async function readSoLineFreeze(sb: Sb, soDocNo: string): Promise<SoLineF
   const liveDocumentCount = ownDos.filter((d) => isLive(d.status)).length + ownSis.filter((s) => isLive(s.status)).length;
 
   type DoLine = { so_item_id: string | null; delivery_order_id: string };
-  type SiLine = { so_item_id: string | null; do_item_id: string | null; sales_invoice_id: string };
+  type SiLine = { so_item_id: string | null; do_item_id: string | null; sales_invoice_id: string; to_follow: boolean | null };
   const [doByLine, doByDoc, siByLine, siByDoc] = await Promise.all([
     chunkIn<DoLine>(lineIds, (batch, from, to) =>
       sb.from('delivery_order_items').select('so_item_id, delivery_order_id').in('so_item_id', batch).range(from, to)),
     chunkIn<DoLine>(ownDos.map((d) => d.id), (batch, from, to) =>
       sb.from('delivery_order_items').select('so_item_id, delivery_order_id').in('delivery_order_id', batch).range(from, to)),
     chunkIn<SiLine>(lineIds, (batch, from, to) =>
-      sb.from('sales_invoice_items').select('so_item_id, do_item_id, sales_invoice_id').in('so_item_id', batch).range(from, to)),
+      sb.from('sales_invoice_items').select('so_item_id, do_item_id, sales_invoice_id, to_follow').in('so_item_id', batch).range(from, to)),
     chunkIn<SiLine>(ownSis.map((s) => s.id), (batch, from, to) =>
-      sb.from('sales_invoice_items').select('so_item_id, do_item_id, sales_invoice_id').in('sales_invoice_id', batch).range(from, to)),
+      sb.from('sales_invoice_items').select('so_item_id, do_item_id, sales_invoice_id, to_follow').in('sales_invoice_id', batch).range(from, to)),
   ]);
   for (const [label, r] of [['delivery_order_items', doByLine], ['delivery_order_items', doByDoc], ['sales_invoice_items', siByLine], ['sales_invoice_items', siByDoc]] as const) {
     if (r.error) return fail(`${label}: ${r.error.message}`);
   }
   const doLines = [...doByLine.data, ...doByDoc.data];
-  const siLines = [...siByLine.data, ...siByDoc.data];
+  const siLines = [...siByLine.data, ...siByDoc.data].filter((l) => !isToFollow(l));
 
   const known = (rows: Array<{ id: string; status: string | null }>) => new Map(rows.map((r) => [r.id, r.status ?? null]));
   const doStatus = known(ownDos);

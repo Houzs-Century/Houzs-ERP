@@ -8,7 +8,7 @@
 // NEW layout and leaves the one it was given alone.
 // ----------------------------------------------------------------------------
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 
 export type ReportKey = 'pnl' | 'balance_sheet' | 'performance' | 'rp';
@@ -185,8 +185,12 @@ export const useReportLayout = (report: ReportKey, enabled = true) => useQuery({
 
 type SaveResponse = { ok: boolean; stored: boolean; layout: Layout; updatedAt: string | null; updatedBy: string | null };
 
-const REPORT_QUERY_KEYS: Record<ReportKey, string> = {
-  pnl: 'report-pnl', balance_sheet: 'report-bs', performance: 'report-performance', rp: 'report-rp',
+const REPORT_QUERY_KEYS: Record<ReportKey, readonly string[]> = {
+  pnl: ['report-pnl', 'forecast-pnl'], balance_sheet: ['report-bs'], performance: ['report-performance'], rp: ['report-rp'],
+};
+const readAgain = (qc: QueryClient, report: ReportKey) => {
+  void qc.invalidateQueries({ queryKey: ['report-layout', report] });
+  for (const key of REPORT_QUERY_KEYS[report]) void qc.invalidateQueries({ queryKey: [key] });
 };
 
 export const useSaveReportLayout = (report: ReportKey) => {
@@ -194,10 +198,7 @@ export const useSaveReportLayout = (report: ReportKey) => {
   return useMutation({
     mutationFn: (layout: Layout) =>
       authedFetch<SaveResponse>(`/accounting/reports/layout?report=${report}`, { method: 'PUT', body: JSON.stringify({ layout }) }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['report-layout', report] });
-      void qc.invalidateQueries({ queryKey: [REPORT_QUERY_KEYS[report]] });
-    },
+    onSuccess: () => readAgain(qc, report),
   });
 };
 
@@ -205,10 +206,7 @@ export const useResetReportLayout = (report: ReportKey) => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => authedFetch<SaveResponse>(`/accounting/reports/layout?report=${report}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['report-layout', report] });
-      void qc.invalidateQueries({ queryKey: [REPORT_QUERY_KEYS[report]] });
-    },
+    onSuccess: () => readAgain(qc, report),
   });
 };
 

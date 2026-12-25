@@ -54,7 +54,8 @@ const shownText = (c: EcColumn, v: ExportCell): string => {
 };
 
 /** Each column as wide as the longest thing in it. A long heading wraps instead; a
-    salesperson's name and the foot labels run on into the empty cells beside them. */
+    salesperson's name and the foot labels run on into the empty cell beside them, so a
+    label counts only when that cell is filled (2990's KPI sheet: its Units). */
 export function ecColumnWidths(sheet: EcSheet): Columns {
   const n = Math.max(1, ...sheet.blocks.map((b) => b.columns.length));
   return Array.from({ length: n }, (_, i) => {
@@ -63,7 +64,11 @@ export function ecColumnWidths(sheet: EcSheet): Columns {
       const c = b.columns.at(i);
       if (!c) continue;
       w = Math.max(w, Math.min(c.label.length, 14));
-      for (const row of b.rows) if (row.kind === 'row' || row.kind === 'memo' || row.kind === 'inner') w = Math.max(w, shownText(c, row.cells[i] ?? null).length + (row.kind === 'row' ? 0 : 2));
+      for (const row of b.rows) {
+        const cell = row.cells[i] ?? null;
+        if (row.kind === 'row' || row.kind === 'memo' || row.kind === 'inner') w = Math.max(w, shownText(c, cell).length + (row.kind === 'row' ? 0 : 2));
+        else if (typeof cell === 'string' && row.cells[i + 1] != null) w = Math.max(w, cell.length);
+      }
     }
     return { width: Math.min(48, w + 2) };
   });

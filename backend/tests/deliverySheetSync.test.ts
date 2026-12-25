@@ -1,3 +1,4 @@
+import { runAttemptSql, type AttemptStore } from "./lib/fakeAuthAttempts";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import app from "../src/routes/deliverySheetSync";
 import { FEED_EPOCH, FEED_MAX_LIMIT, isSheetReady, normSheetDate, parseFromDate, parseLimit, parseSince, salesLocationRegion, sheetRegion, sheetReadinessWording, toSheetRecord, type FeedHeadRow } from "../src/lib/delivery-sheet-feed";
@@ -36,6 +37,7 @@ const CO_2990 = 2;
 type Recorded = { sql: string; binds: unknown[] };
 function fakeDb(answer: (sql: string, binds: unknown[]) => unknown) {
   const seen: Recorded[] = [];
+  const attempts: AttemptStore = new Map();
   const db = {
     prepare(sql: string) {
       let binds: unknown[] = [];
@@ -50,6 +52,8 @@ function fakeDb(answer: (sql: string, binds: unknown[]) => unknown) {
           return { results: (Array.isArray(r) ? r : []) as T[] };
         },
         async first<T>() {
+          const counted = runAttemptSql(attempts, sql, binds);
+          if (counted !== undefined) return counted as T | null;
           seen.push({ sql, binds });
           const r = answer(sql, binds);
           return (Array.isArray(r) ? r[0] ?? null : r ?? null) as T | null;
@@ -139,11 +143,12 @@ describe("toSheetRecord — the AutoCount-named record the sheet writes", () => 
     expect(r.ShipoutDate).toBe("2026-09-10");
   });
 
-  test("Ref = ref, else customer_so_no: a native order (ref NULL) carries its reference in customer_so_no", () => {
-    // ERP frontend customerRefOf reads ref || customer_so_no; every native ERP
+  test("Ref = customer_so_no, else ref: the Ref No. last typed wins (owner 2026-12-10), a native order (ref NULL) still carries it", () => {
+    // ERP frontend salesOrderRefOf reads customer_so_no || ref; every native ERP
     // order has ref NULL, so ref alone left them blank on the sheet.
     expect(toSheetRecord({ ...HEAD, ref: null, customer_so_no: "ZNT6068" }, []).Ref).toBe("ZNT6068");
-    expect(toSheetRecord({ ...HEAD, ref: "HC12481", customer_so_no: "SO-SRC" }, []).Ref).toBe("HC12481");
+    expect(toSheetRecord({ ...HEAD, ref: "AC-ORIGINAL-1", customer_so_no: "EDITED-1" }, []).Ref).toBe("EDITED-1");
+    expect(toSheetRecord({ ...HEAD, ref: "AC-ONLY-2", customer_so_no: null }, []).Ref).toBe("AC-ONLY-2");
     expect(toSheetRecord({ ...HEAD, ref: null, customer_so_no: null }, []).Ref).toBeNull();
   });
 

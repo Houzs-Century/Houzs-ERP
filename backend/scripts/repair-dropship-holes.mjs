@@ -45,6 +45,8 @@
 // Reversal: post the opposite adjustment per HC-SA document (the notes name it).
 import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
+import { doOutReturnedSql } from "./lib/do-out-returned-sql.mjs";
+import { pgSslMode } from "./lib/pg-ssl-mode.mjs";
 
 const COMPANY = 1;
 const CONFIRM_PHRASE = "REPAIR DROP-SHIP HOLES";
@@ -87,13 +89,15 @@ async function readHole(tx, mvtId) {
   const [o] = await tx`
     SELECT m.id, m.item_code, coalesce(m.variant_key,'') AS vk, m.batch_no, abs(m.qty)::int AS qty, m.warehouse_id,
            m.product_name, m.variants, m.description2, w.code AS wh, d.do_number, d.id AS do_id,
-           (SELECT coalesce(sum(c.qty_consumed),0)::int FROM scm.inventory_lot_consumptions c WHERE c.movement_id = m.id) AS costed
+           (SELECT coalesce(sum(c.qty_consumed),0)::int FROM scm.inventory_lot_consumptions c WHERE c.movement_id = m.id) AS costed,
+           coalesce(ret.returned_qty,0)::int AS returned
       FROM scm.inventory_movements m
       JOIN scm.delivery_orders d ON d.id = m.source_doc_id
       LEFT JOIN scm.warehouses w ON w.id = m.warehouse_id
+      LEFT JOIN (${tx.unsafe(doOutReturnedSql())}) ret ON ret.movement_id = m.id
      WHERE m.id = ${mvtId} AND m.company_id = ${COMPANY}`;
   const h = { mvtId, doNo: o.do_number, wh: o.wh, whId: o.warehouse_id, item: o.item_code, vk: o.vk, batch: o.batch_no,
-              qty: o.qty, costed: o.costed, uncosted: Math.max(0, o.qty - o.costed), meta: o, reasons: [] };
+              qty: o.qty, costed: o.costed, returned: o.returned, uncosted: Math.max(0, o.qty - o.costed - o.returned), meta: o, reasons: [] };
   const soLines = await tx`
     SELECT di.so_item_id, s.doc_no, s.line_no, di.item_group
       FROM scm.delivery_order_items di LEFT JOIN scm.mfg_sales_order_items s ON s.id = di.so_item_id
@@ -174,7 +178,7 @@ function printHole(h) {
       ? `IN ${h.uncosted} at the PO line cost (blank shelf ${h.source.blankShelf})`
       : `from ${h.source.kind} ${JSON.stringify(h.source.vk)} batch ${h.source.batch ?? "-"} (shelf ${h.source.shelf}, lots ${h.source.lotQty})`)
     : "-";
-  console.log(`${h.status.padEnd(10)} ${h.doNo} @${h.wh} ${h.item} vk ${JSON.stringify(h.vk)} batch ${h.batch ?? "-"} out ${h.qty} costed ${h.costed} | SO ${h.so} | PO ${h.pos.join(",") || "-"} GRN ${h.grns.join(",") || "-"} | ${src}${h.reasons.length ? ` | ${h.reasons.join("; ")}` : ""}`);
+  console.log(`${h.status.padEnd(10)} ${h.doNo} @${h.wh} ${h.item} vk ${JSON.stringify(h.vk)} batch ${h.batch ?? "-"} out ${h.qty} costed ${h.costed} returned ${h.returned} | SO ${h.so} | PO ${h.pos.join(",") || "-"} GRN ${h.grns.join(",") || "-"} | ${src}${h.reasons.length ? ` | ${h.reasons.join("; ")}` : ""}`);
 }
 
 async function nextDocNo(tx) {
@@ -258,7 +262,7 @@ async function applyHole(sql, planned) {
     const [after] = await tx`SELECT coalesce(sum(qty_consumed),0)::int AS q FROM scm.inventory_lot_consumptions WHERE movement_id = ${h.mvtId}`;
     const now = await bucket(tx, h.whId, h.item, h.vk);
     const problems = [];
-    if (n(after.q) !== h.qty) problems.push(`DO OUT costed ${after.q} of ${h.qty}`);
+    if (n(after.q) !== h.qty - h.returned) problems.push(`DO OUT costed ${after.q} of ${h.qty - h.returned}`);
     if (now.shelf !== before.shelf + N) problems.push(`DO bucket shelf ${now.shelf}, want ${before.shelf + N}`);
     if (srcBefore) {
       const s = await bucket(tx, h.whId, h.item, h.source.vk);
@@ -269,7 +273,7 @@ async function applyHole(sql, planned) {
   });
 }
 
-const sql = postgres(url, { ssl: "require", prepare: false, max: 1 });
+const sql = postgres(url, { ssl: pgSslMode(url), prepare: false, max: 1 });
 let failed = false;
 try {
   console.log(`REPAIR DROP-SHIP HOLES — company ${COMPANY} — ${APPLY ? `APPLY to ${ONLY_DOS.join(",")}${ONLY_ITEMS.length ? ` items ${ONLY_ITEMS.join(",")}` : ""}` : "PLAN (nothing is written)"}`);
@@ -306,7 +310,7 @@ try {
       console.log(`Next: restamp-do-actual-cost.mjs with DOS=${[...new Set(done.map((d) => d.h.doNo))].join(",")}`);
     }
     await sql.end();
-    const v = postgres(url, { ssl: "require", prepare: false, max: 1 });
+    const v = postgres(url, { ssl: pgSslMode(url), prepare: false, max: 1 });
     console.log("\nVERIFY (fresh connection)");
     for (const { h, r } of done) {
       const now = await v.begin("READ ONLY", (tx) => readHole(tx, h.mvtId));

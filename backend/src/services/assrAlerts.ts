@@ -1,5 +1,6 @@
 import type { Env } from "../types";
-import { sendEmail, publicUrl } from "./email";
+import { postPersonalNotice } from "./personalNotice";
+import { fmtDate } from "../scm/shared/format";
 
 const FLAG_ENTERED = 1;
 const FLAG_HALF = 2;
@@ -23,6 +24,32 @@ const EVENT_LABEL: Record<Event, string> = {
 };
 
 /**
+ * Who is copied on a service case they do not own (an alert or an escalation on
+ * an unowned case, the daily digest): active, unmuted holders of
+ * service_cases.manage. Every role named "IT Admin..." is left out (HC-0306):
+ * they hold the permission to run the system, not to own cases.
+ *
+ * NOTE: assr_email_muted still applies. It was a mute on the MAIL; it is now a
+ * mute on being copied at all. Keeping it honoured is the quieter direction,
+ * which is the point of this change, and it is one column to revisit if a
+ * manager says they stopped seeing cases they do not own.
+ */
+export type AssrManager = { id: number };
+
+export async function loadAssrManagers(env: Env): Promise<AssrManager[]> {
+  const managers = await env.DB.prepare(
+    `SELECT DISTINCT u.id
+       FROM users u
+       JOIN roles r ON r.id = u.role_id
+      WHERE u.status = 'active'
+        AND COALESCE(u.assr_email_muted, 0) = 0
+        AND r.name NOT LIKE 'IT Admin%'
+        AND r.permissions LIKE '%"service_cases.manage"%'`
+  ).all<{ id: number }>();
+  return (managers.results ?? []).map((m) => ({ id: Number(m.id) }));
+}
+
+/**
  * Runs the alert scanner. Wired on the 30-minute cron slot in
  * src/index.ts. Returns counts so the cron log shows progress.
  */
@@ -40,11 +67,12 @@ export async function runAssrAlerts(
             c.customer_name AS customer_name,
             c.complaint_issue AS complaint_issue,
             c.assigned_to AS assigned_to,
+            u.id          AS assignee_user_id,
             u.email       AS assignee_email,
             u.name        AS assignee_name
        FROM assr_stage_history h
        JOIN assr_cases c ON c.id = h.assr_id
-       LEFT JOIN users u ON u.id = c.assigned_to
+       LEFT JOIN users u ON u.id = c.assigned_to AND u.status = 'active' AND COALESCE(u.assr_email_muted, 0) = 0
       WHERE h.exited_at IS NULL
         AND c.archived_at IS NULL
         AND h.target_days > 0`
@@ -59,6 +87,7 @@ export async function runAssrAlerts(
     customer_name: string | null;
     complaint_issue: string | null;
     assigned_to: number | null;
+    assignee_user_id: number | null;
     assignee_email: string | null;
     assignee_name: string | null;
   }>();
@@ -68,19 +97,12 @@ export async function runAssrAlerts(
     return { half: 0, approaching: 0, breach: 0, cases_scanned: 0 };
   }
 
-  const managers = await env.DB.prepare(
-    `SELECT DISTINCT u.email
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-      WHERE u.status = 'active'
-        AND u.email IS NOT NULL AND u.email != ''
-        AND COALESCE(u.assr_email_muted, 0) = 0
-        AND r.permissions LIKE '%"service_cases.manage"%'`
-  ).all<{ email: string }>();
-  const managerEmails = (managers.results ?? []).map((m) => m.email);
+  const managers = await loadAssrManagers(env);
 
   const counts = { half: 0, approaching: 0, breach: 0, cases_scanned: open.length };
   const nowMs = Date.now();
+  const notices: { userIds: number[]; event: Event; assrNo: string; line: string }[] = [];
+  const fired: { row: (typeof open)[number]; mask: number; elapsedDays: number }[] = [];
 
   for (const r of open) {
     const enteredMs = new Date(r.entered_at.endsWith("Z") ? r.entered_at : r.entered_at + "Z").getTime();
@@ -109,54 +131,69 @@ export async function runAssrAlerts(
     let firedMask = r.alerts_fired;
     for (const ev of toFire) {
       if (snoozedEvents.has(ev)) continue;
-      const subject = `[ASSR] ${r.assr_no} — ${EVENT_LABEL[ev]} on ${prettyStage(r.stage)}`;
-      const html = alertEmailHtml({
-        assrNo: r.assr_no,
-        event: ev,
-        stage: r.stage,
-        elapsedDays,
-        targetDays: r.target_days,
-        customer: r.customer_name,
-        issue: r.complaint_issue,
-        link: publicUrl(env, `/assr`),
-      });
-      const recipients = new Set<string>();
-      if (r.assignee_email) recipients.add(r.assignee_email);
-      if (ev === "approaching_breach" || ev === "breach") {
-        for (const m of managerEmails) recipients.add(m);
+      const tellThese = new Set<number>();
+      if (r.assignee_user_id) tellThese.add(Number(r.assignee_user_id));
+      else if (ev === "approaching_breach" || ev === "breach") {
+        for (const m of managers) tellThese.add(m.id);
       }
-      for (const to of recipients) {
-        await sendEmail(env, {
-          to,
-          subject,
-          html,
-          purpose: `assr_alert_${ev}` as const,
-          refType: "assr",
-          refId: r.assr_id,
+      if (tellThese.size > 0) {
+        const pct = Math.round((elapsedDays / r.target_days) * 100);
+        notices.push({
+          userIds: [...tellThese],
+          event: ev,
+          assrNo: r.assr_no,
+          line:
+            `${r.assr_no}` +
+            (r.customer_name ? ` (${r.customer_name})` : "") +
+            ` — ${prettyStage(r.stage)}, ${elapsedDays.toFixed(1)} of ${r.target_days} day(s), ${pct}%` +
+            (r.complaint_issue ? `. Issue: ${r.complaint_issue}` : "") +
+            `.`,
         });
       }
-      // Audit row — record only the actual SLA breach. The half-time and
-      // approaching-breach reminders still email the owner/managers, but
-      // they are timer noise on the timeline, so they are NOT recorded
-      // (owner 2026-07-21).
-      if (ev === "breach") {
-        await env.DB.prepare(
-          `INSERT INTO assr_activity (assr_id, action, from_value, to_value, note, user_id, category)
-           VALUES (?, 'alert', ?, ?, ?, NULL, 'system')`
-        )
-          .bind(r.assr_id, r.stage, ev, `${EVENT_LABEL[ev]} — ${elapsedDays.toFixed(1)}/${r.target_days}d`)
-          .run();
-      }
-
       firedMask |= EVENT_FLAG[ev];
       counts[(ev === "half_time" ? "half" : ev === "approaching_breach" ? "approaching" : "breach") as keyof typeof counts]++;
     }
 
-    if (firedMask !== r.alerts_fired) {
+    if (firedMask !== r.alerts_fired) fired.push({ row: r, mask: firedMask, elapsedDays });
+  }
+
+  const oneNoticePerRecipientSetAndEvent = new Map<string, { userIds: number[]; event: Event; lines: string[]; assrNos: string[] }>();
+  for (const n of notices) {
+    const key = `${n.event}|${[...n.userIds].sort((a, b) => a - b).join(",")}`;
+    const g = oneNoticePerRecipientSetAndEvent.get(key);
+    if (g) {
+      g.lines.push(n.line);
+      g.assrNos.push(n.assrNo);
+    } else {
+      oneNoticePerRecipientSetAndEvent.set(key, { userIds: n.userIds, event: n.event, lines: [n.line], assrNos: [n.assrNo] });
+    }
+  }
+  for (const g of oneNoticePerRecipientSetAndEvent.values()) {
+    const many = g.lines.length > 1;
+    await postPersonalNotice(env, {
+      userIds: g.userIds,
+      category: g.event === "breach" ? "WARNING" : "GENERAL",
+      title: many
+        ? `${EVENT_LABEL[g.event]} — ${g.lines.length} service cases`
+        : `${g.assrNos[0]} — ${EVENT_LABEL[g.event]}`,
+      body:
+        `${EVENT_LABEL[g.event]} on ${many ? `${g.lines.length} service cases` : "a service case"}: ` +
+        g.lines.join(" ") +
+        ` Open Service Cases to act on ${many ? "them" : "it"}.`,
+      source: "service_case_sla",
+    });
+  }
+  for (const { row, mask, elapsedDays } of fired) {
+    await env.DB.prepare(`UPDATE assr_stage_history SET alerts_fired = ? WHERE id = ?`)
+      .bind(mask, row.history_id)
+      .run();
+    // Audit row — record only the actual SLA breach (owner 2026-07-21).
+    if (mask & ~row.alerts_fired & FLAG_BREACH) {
       await env.DB.prepare(
-        `UPDATE assr_stage_history SET alerts_fired = ? WHERE id = ?`
+        `INSERT INTO assr_activity (assr_id, action, from_value, to_value, note, user_id, category)
+         VALUES (?, 'alert', ?, 'breach', ?, NULL, 'system')`
       )
-        .bind(firedMask, r.history_id)
+        .bind(row.assr_id, row.stage, `${EVENT_LABEL.breach} — ${elapsedDays.toFixed(1)}/${row.target_days}d`)
         .run();
     }
   }
@@ -165,13 +202,72 @@ export async function runAssrAlerts(
 }
 
 /**
- * Daily digest at 08:00 MYT (= 00:00 UTC). One email per manager
- * summarising every breached + approaching case. Cheap — single
- * query, single email per recipient.
+ * Daily digest at 10:00 MYT, with a second run at 10:30 that posts only if the
+ * day has no digest yet (PR 6851). ONE in-app notice for the whole
+ * manager set, summarising every breached + approaching case. Cheap — single
+ * query, single insert. It used to be one EMAIL per manager; measured on
+ * production over the 30 days to 2026-12-25 the four ASSR purposes were 2,961
+ * of 3,284 outbound mails (90%), and the two that matter — a password reset
+ * and a member invite — were 11 of them. A report does not need the post.
  */
 export async function runAssrDailyDigest(
   env: Env
 ): Promise<{ recipients: number; cases: number }> {
+  const utcDay = new Date().toISOString().slice(0, 10);
+  const digestOfToday = () =>
+    env.DB.prepare(
+      `SELECT id FROM announcements WHERE source = 'service_case_sla_digest' AND created_at >= ? LIMIT 1`
+    )
+      .bind(utcDay)
+      .first<{ id: string }>();
+  if (await digestOfToday()) return { recipients: 0, cases: 0 };
+
+  const cases = await loadAssrAtRiskCases(env);
+  if (cases.length === 0) return { recipients: 0, cases: 0 };
+
+  const managers = await loadAssrManagers(env);
+
+  if (managers.length === 0) return { recipients: 0, cases: cases.length };
+
+  const worst = [...cases]
+    .sort((a, b) => b.elapsed_days / b.target_days - a.elapsed_days / a.target_days)
+    .slice(0, 5)
+    .map(
+      (c) =>
+        `${c.assr_no} (${prettyStage(c.stage)}, ${c.elapsed_days.toFixed(1)}/${c.target_days}d)`,
+    )
+    .join("; ");
+  const breached = cases.filter((c) => c.elapsed_days >= c.target_days).length;
+
+  await postPersonalNotice(env, {
+    userIds: managers.map((m) => m.id),
+    category: breached > 0 ? "WARNING" : "GENERAL",
+    title: `Daily service-case SLA digest ${fmtDate(utcDay)} — ${cases.length} case(s) at risk`,
+    body:
+      `${cases.length} open service case(s) are at 80% or more of their stage target` +
+      (breached > 0 ? `, ${breached} of them already past it` : "") +
+      `. Longest running: ${worst}. Open Service Cases for the full list.`,
+    source: "service_case_sla_digest",
+    expiresDays: 2,
+  });
+  if (!(await digestOfToday())) throw new Error("digest notice was not saved");
+  return { recipients: managers.length, cases: cases.length };
+}
+
+/** Every open case at 80%+ of its stage target, breached ones included. Managers
+ *  get these in the daily digest. */
+export async function loadAssrAtRiskCases(env: Env): Promise<
+  {
+    id: number;
+    assr_no: string;
+    customer_name: string | null;
+    stage: string;
+    complaint_issue: string | null;
+    entered_at: string;
+    target_days: number;
+    elapsed_days: number;
+  }[]
+> {
   const overdue = await env.DB.prepare(
     `SELECT c.id, c.assr_no, c.customer_name, c.stage, c.complaint_issue,
             h.entered_at, h.target_days,
@@ -194,37 +290,7 @@ export async function runAssrDailyDigest(
     elapsed_days: number;
   }>();
 
-  const cases = overdue.results ?? [];
-  if (cases.length === 0) return { recipients: 0, cases: 0 };
-
-  const managers = await env.DB.prepare(
-    `SELECT DISTINCT u.email
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-      WHERE u.status = 'active'
-        AND u.email IS NOT NULL AND u.email != ''
-        AND COALESCE(u.assr_email_muted, 0) = 0
-        AND r.permissions LIKE '%"service_cases.manage"%'`
-  ).all<{ email: string }>();
-  const managerEmails = (managers.results ?? []).map((m) => m.email).filter(Boolean);
-
-  if (managerEmails.length === 0) return { recipients: 0, cases: cases.length };
-
-  const html = digestEmailHtml({
-    cases,
-    link: publicUrl(env, `/assr`),
-  });
-  const subject = `[ASSR] Daily SLA digest — ${cases.length} case(s) at risk`;
-
-  for (const to of managerEmails) {
-    await sendEmail(env, {
-      to,
-      subject,
-      html,
-      purpose: "assr_daily_digest",
-    });
-  }
-  return { recipients: managerEmails.length, cases: cases.length };
+  return overdue.results ?? [];
 }
 
 
@@ -233,80 +299,4 @@ function prettyStage(stage: string): string {
     .split("_")
     .map((s) => s[0]?.toUpperCase() + s.slice(1))
     .join(" ");
-}
-
-function alertEmailHtml(p: {
-  assrNo: string;
-  event: Event;
-  stage: string;
-  elapsedDays: number;
-  targetDays: number;
-  customer: string | null;
-  issue: string | null;
-  link: string;
-}): string {
-  const pct = Math.round((p.elapsedDays / p.targetDays) * 100);
-  const accent =
-    p.event === "breach"
-      ? "#dc2626"
-      : p.event === "approaching_breach"
-      ? "#d97706"
-      : "#0369a1";
-  return `
-    <div style="font-family:system-ui,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#222">
-      <div style="border-left:4px solid ${accent};padding-left:12px;margin-bottom:16px">
-        <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#666;font-weight:600">${EVENT_LABEL[p.event]}</div>
-        <div style="font-size:18px;font-weight:600;margin-top:2px">${p.assrNo}</div>
-      </div>
-      <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:16px">
-        <tr><td style="padding:4px 0;color:#666;width:120px">Stage</td><td>${prettyStage(p.stage)}</td></tr>
-        <tr><td style="padding:4px 0;color:#666">Elapsed</td><td><b>${p.elapsedDays.toFixed(1)}d</b> / ${p.targetDays}d (${pct}%)</td></tr>
-        ${p.customer ? `<tr><td style="padding:4px 0;color:#666">Customer</td><td>${escHtml(p.customer)}</td></tr>` : ""}
-        ${p.issue ? `<tr><td style="padding:4px 0;color:#666">Issue</td><td>${escHtml(p.issue)}</td></tr>` : ""}
-      </table>
-      <a href="${p.link}" style="display:inline-block;padding:8px 14px;background:${accent};color:#fff;text-decoration:none;border-radius:6px;font-size:13px;font-weight:600">Open case</a>
-    </div>`;
-}
-
-function digestEmailHtml(p: {
-  cases: {
-    assr_no: string;
-    customer_name: string | null;
-    stage: string;
-    elapsed_days: number;
-    target_days: number;
-  }[];
-  link: string;
-}): string {
-  const rows = p.cases
-    .map((c) => {
-      const pct = Math.round((c.elapsed_days / c.target_days) * 100);
-      const tone = pct >= 100 ? "#dc2626" : "#d97706";
-      return `<tr>
-        <td style="padding:6px 8px;border-bottom:1px solid #eee"><b>${c.assr_no}</b></td>
-        <td style="padding:6px 8px;border-bottom:1px solid #eee">${prettyStage(c.stage)}</td>
-        <td style="padding:6px 8px;border-bottom:1px solid #eee;color:#666">${c.customer_name ? escHtml(c.customer_name) : "—"}</td>
-        <td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right;color:${tone};font-weight:600">${pct}%</td>
-      </tr>`;
-    })
-    .join("");
-  return `
-    <div style="font-family:system-ui,Segoe UI,Roboto,sans-serif;max-width:640px;margin:0 auto;padding:24px;color:#222">
-      <div style="font-size:18px;font-weight:600;margin-bottom:4px">ASSR Daily SLA Digest</div>
-      <div style="font-size:13px;color:#666;margin-bottom:16px">${p.cases.length} case(s) at 80%+ of stage target.</div>
-      <table style="width:100%;border-collapse:collapse;font-size:12px">
-        <thead><tr style="background:#f5f5f5;color:#444">
-          <th style="padding:6px 8px;text-align:left;border-bottom:1px solid #ddd">ASSR</th>
-          <th style="padding:6px 8px;text-align:left;border-bottom:1px solid #ddd">Stage</th>
-          <th style="padding:6px 8px;text-align:left;border-bottom:1px solid #ddd">Customer</th>
-          <th style="padding:6px 8px;text-align:right;border-bottom:1px solid #ddd">% elapsed</th>
-        </tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-      <div style="margin-top:16px"><a href="${p.link}" style="color:#0369a1">Open ASSR module →</a></div>
-    </div>`;
-}
-
-function escHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

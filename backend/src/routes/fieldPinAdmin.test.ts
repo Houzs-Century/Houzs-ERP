@@ -9,6 +9,8 @@ vi.mock("./lib/actor-company-gate", () => ({
   ),
 }));
 
+vi.mock("./lib/owner-tier-gate", () => ({ accountDoorRefusal: () => Promise.resolve(null) }));
+
 const { Hono } = await import("hono");
 const admin = (await import("./fieldPinAdmin")).default;
 const { fieldPinStatusOf } = await import("./fieldPinAdmin");
@@ -82,6 +84,12 @@ describe("/api/field-pin", () => {
     expect(h.writes.some((w) => w.sql.includes("origin = 'field'"))).toBe(true);
     expect(bustUserSessions).toHaveBeenCalledWith(expect.anything(), 42);
     expect(audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "user.field_pin.set" }));
+  });
+
+  it("a new PIN lifts the wrong-PIN block on that staff code", async () => {
+    const h = harness(crewRow());
+    expect((await h.call("POST", { pin: "482913" })).status).toBe(200);
+    expect(h.writes.find((w) => w.sql.startsWith("DELETE FROM auth_attempts"))?.args).toEqual(["rl:pin-code:EMP-0042"]);
   });
 
   it("refuses a member whose Title is not a crew Title", async () => {

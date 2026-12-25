@@ -81,7 +81,8 @@ async function read<T>(q: PromiseLike<{ data: unknown; error: { message: string 
  * The live hard-bound sales lines holding `batchNos` (purchase-order numbers) of
  * `companyId`: a PO line raised for the sales line, or a stock PO line's
  * allocation slice. Mirrors scm.fn_hard_bound_held_qty, with the company gate of
- * isBoundLineForCompany (company 1 every bound group, company 2 DINING only).
+ * isBoundLineForCompany (company 1 every bound group, company 2 DINING, and
+ * bedframe / sofa on an order created from 2026-12-17).
  */
 export async function loadBatchHolders(
   sb: Sb,
@@ -117,11 +118,11 @@ export async function loadBatchHolders(
   }
   if (pairs.length === 0) return { ok: true, rows: [] };
   const soItemIds = [...new Set(pairs.map((p) => p.soItemId))];
-  const soLines = await read<{ id: string; doc_no: string | null; qty: number | null; cancelled: boolean | null; item_group: string | null; item_code: string | null }>(
-    sb.from('mfg_sales_order_items').select('id, doc_no, qty, cancelled, item_group, item_code')
+  const soLines = await read<{ id: string; doc_no: string | null; qty: number | null; cancelled: boolean | null; item_group: string | null; item_code: string | null; c2_order_bound: boolean | null }>(
+    sb.from('mfg_sales_order_items').select('id, doc_no, qty, cancelled, item_group, item_code, c2_order_bound')
       .eq('company_id', companyId).in('id', soItemIds));
   if (!soLines.ok) return soLines;
-  const bound = soLines.rows.filter((s) => s.doc_no && !s.cancelled && isBoundLineForCompany(companyId, s.item_group, s.item_code));
+  const bound = soLines.rows.filter((s) => s.doc_no && !s.cancelled && isBoundLineForCompany(companyId, s.item_group, s.item_code, s.c2_order_bound));
   if (bound.length === 0) return { ok: true, rows: [] };
   const orders = await read<{ doc_no: string; status: string | null }>(
     sb.from('mfg_sales_orders').select('doc_no, status').eq('company_id', companyId).in('doc_no', [...new Set(bound.map((s) => s.doc_no!))]));

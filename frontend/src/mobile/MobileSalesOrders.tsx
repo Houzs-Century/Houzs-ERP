@@ -27,7 +27,12 @@ import { useDebouncedSearchTerm, useSearchResultTransition } from "../hooks/useS
 import { appendSoListFilterParams, useSoListFilters } from "../vendor/scm/lib/so-list-filter-state";
 import { soDatePresetRange, soTodayYmd } from "../vendor/shared/so-list-filter-model";
 import { MobileSoFilterSheet } from "./MobileSoFilterSheet";
-import { shownDeliveryDate } from "../vendor/scm/lib/shown-delivery-date";
+import { shownDeliveryDate, splitDeliveryDates } from "../vendor/scm/lib/shown-delivery-date";
+import { todayMyt } from "../vendor/scm/lib/dates";
+import { soCardCustomerMessage, soCardHeadline, soCardPayment, soCardPlanningTag, soCardService, type SoCardFacts } from "../vendor/scm/lib/so-card-status";
+import { SoCardCustomerLine, SoCardHeadlineStrip, SoCardPaymentRow, SoCardPlanningChip, SoCardServiceChips, soCardServicePillStyle } from "./MobileSoCardStatus";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
+import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import "./mobile.css";
 
 type SoRow = {
@@ -38,10 +43,13 @@ type SoRow = {
   branding: string | null; first_item_branding: string | null;
   first_item_category: string | null;
   customer_delivery_date: string | null; amended_delivery_date?: string | null; processing_date: string | null;
+  customer_deliver_by_date?: string | null;
   so_date: string | null; created_at: string | null;
   local_total_sen: number | null; total_revenue_sen: number | null; paid_total_sen: number | null;
   balance_sen: number | null; balance_sen_live: number | null;
   planning_state: string | null;
+  shipped_qty?: number | null;
+  card_facts?: SoCardFacts | null;
   is_fully_ready: boolean | null; is_main_ready: boolean | null; ready_categories: string[] | null;
   /* Union of per-line source-PO chips (owner 2026-08-02) — the mobile twin of
      the desktop list's PO No. column: shipped consumed batches ∪ READY
@@ -478,6 +486,14 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
               const cancelled = isCancelled(r);
               const warehouse = resolveSoLocation(r).label;
               const brand = brandOf(r);
+              const facts = r.card_facts ?? null;
+              const today = todayMyt();
+              const service = soCardService(facts);
+              const { customer, scheduled } = splitDeliveryDates(r);
+              const headline = service ? null : soCardHeadline({ status: r.status, facts, deliveredQty: r.shipped_qty ?? null, deliveryDate: shownDeliveryDate(r) ?? null, today });
+              const message = cancelled ? null : soCardCustomerMessage(facts?.message_status ?? null);
+              const planningTag = soCardPlanningTag(r.status, r.planning_state, headline?.text ?? null);
+                  const payment = soCardPayment(r.status, total(r), paid(r));
               return (
                 <div key={r.doc_no} onClick={() => onOpen(r.doc_no)} className={cancelled ? "card cancelled" : "card"} style={{ cursor: "pointer", padding: "12px 13px", ...(cancelled ? { opacity: .55, filter: "grayscale(.5)" } : null) }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
@@ -488,7 +504,7 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
                     {/* Struck through when cancelled — same doc-number-only strike as
                         the desktop lists' dt-cancel-strike (owner 2026-08-02). */}
                     <span className="money" style={{ fontWeight: 700, color: "var(--brand-d)", flex: "none", ...(cancelled ? { textDecoration: "line-through", textDecorationThickness: 1 } : null) }}>{r.doc_no}</span>
-                    {brand !== "—" && <BrandPill brand={brand} row={r} />}
+                    {brand !== "—" && <BrandPill brand={brand} row={r} serviceDone={service ? service.allDone : null} />}
                     {r.customer_so_no && <><span style={{ opacity: .4, flex: "none" }}>·</span><span className="money" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.customer_so_no}</span></>}
                   </div>
                   {warehouse && (
@@ -501,10 +517,29 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
                     <span style={{ color: "var(--mut2)", fontWeight: 600 }}>Processing</span>
                     <span className="money" style={{ fontWeight: 600 }}>{dm(r.processing_date)}</span>
                     <span style={{ color: "#c2c6bd" }}>&rarr;</span>
-                    <span style={{ color: "var(--mut2)", fontWeight: 600 }}>Delivery</span>
+                    <span style={{ color: "var(--mut2)", fontWeight: 600 }}>{scheduled === null ? "Delivery" : "Scheduled"}</span>
                     <span className="money" style={{ fontWeight: 600 }}>{dm(shownDeliveryDate(r))}</span>
                   </div>
-                  <FulfilChips row={r} />
+                  {scheduled !== null && customer !== scheduled && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, fontSize: 11, color: "var(--ink2)" }}>
+                      <span style={{ color: "var(--mut2)", fontWeight: 600 }}>Customer date</span>
+                      <span className="money" style={{ fontWeight: 600 }}>{dm(customer)}</span>
+                    </div>
+                  )}
+                  {r.customer_deliver_by_date && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, fontSize: 11, color: "var(--ink2)" }}>
+                      <span style={{ color: "var(--mut2)", fontWeight: 600 }}>{DELIVER_BEFORE_LABEL}</span>
+                      <MobileDeliverBefore text={dm(r.customer_deliver_by_date)} late={isAfterDeliverBefore(shownDeliveryDate(r), r.customer_deliver_by_date)} style={{ fontWeight: 600 }} />
+                    </div>
+                  )}
+                  {facts ? (
+                    <>
+                      {headline && <SoCardHeadlineStrip headline={headline} />}
+                      {service && <SoCardServiceChips kinds={service.kinds} />}
+                      {planningTag && <SoCardPlanningChip label={planningTag} />}
+                      {message && <SoCardCustomerLine message={message} />}
+                    </>
+                  ) : <FulfilChips row={r} />}
                   {/* Line 4b — source PO union + raised POs (desktop PO No.
                       column's mobile twin; owner 2026-08-02, raised arm added
                       2026-08-11). Rendered only when non-empty — card idiom,
@@ -519,6 +554,7 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
                     <span style={{ fontSize: 10, color: "var(--mut2)" }}>{dm(soDate(r))} · created</span>
                     <span className="money" style={{ fontSize: 14, fontWeight: 800, color: "var(--ink)" }}>{fmtSen(total(r))}</span>
                   </div>
+                  {payment && <SoCardPaymentRow payment={payment} />}
                 </div>
               );
                 }}
@@ -614,12 +650,12 @@ function StatusPill({ status }: { status: string | null }) {
   return <span className={`badge ${cls}`} style={{ flex: "none", ...(s === "DRAFT" ? { border: "1px solid #e0cf9e" } : null) }}>{label}</span>;
 }
 
-function BrandPill({ brand, row }: { brand: string; row: SoRow }) {
+function BrandPill({ brand, row, serviceDone }: { brand: string; row: SoRow; serviceDone: boolean | null }) {
   const tone = brandTone(row);
   const cls = tone === "success" ? "b-green" : tone === "neutral" ? "b-grey"
     : tone === "accent" ? "b-brand" : "b-amber";
   return (
-    <span className={`badge ${cls}`} style={{ flex: "none", maxWidth: 96, overflow: "hidden", textOverflow: "ellipsis" }}>{brand}</span>
+    <span className={`badge ${cls}`} style={{ flex: "none", maxWidth: 96, overflow: "hidden", textOverflow: "ellipsis", ...(serviceDone == null ? null : soCardServicePillStyle(serviceDone)) }}>{brand}</span>
   );
 }
 

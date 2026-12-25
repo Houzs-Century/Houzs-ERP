@@ -135,6 +135,25 @@ describe('which requests earn a drain', () => {
     err.mockRestore();
   });
 
+  test('a successful write runs the commission step too, even when the Sales Attending step fails', async () => {
+    const sb = fakeSb(
+      {
+        app_config: [{ key: 'scm.venture_portal_feed', value: '1' }],
+        venture_portal_commission_changes: [{ id: 1, source: 'event_commission_closes' }],
+      },
+      { venture_portal_attendance_changes: ['id'] },
+      [],
+    );
+    currentSb = sb;
+    resetFeedFlagCache();
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const c = fakeCtx();
+    expect((await call('POST', '/connection', c)).status).toBe(200);
+    await c.settle();
+    expect(sb.tables.venture_portal_commission_changes).toEqual([]);
+    err.mockRestore();
+  });
+
   test('a waitUntil that throws does not fail the request either', async () => {
     const angry: KickCtx = {
       waitUntil: () => { throw new Error('this context is dead'); },

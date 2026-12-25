@@ -154,6 +154,12 @@ const SO_LINE_COLS = 'id, doc_no, item_code, item_group, variants, qty, warehous
  * lines' allocation slices to stock. Company 2 is never touched. Returns the
  * moves made. Throws on a failed read or write; the caller decides whether a
  * failure may fail its request.
+ *
+ * Two cancels running at once can both pick the same free line. So the PO
+ * links are read again after writing, and a move whose line now holds more than
+ * its own units goes back to the cancelled line (a sofa set as a whole). If
+ * both see the other, both go back: no line ever keeps two POs, and the goods
+ * become free stock on receipt, as with no match.
  */
 export async function relinkOpenPoOfCancelledLines(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
@@ -272,14 +278,27 @@ export async function relinkOpenPoOfCancelledLines(
     };
   });
 
-  const moves = planPoRelinks(movable, candidates);
-  for (const m of moves) {
+  const tableOf = (s: RelinkSource) => (s.kind === 'line' ? 'purchase_order_items' : 'purchase_order_item_allocations');
+  const landed: RelinkMove[] = [];
+  for (const m of planPoRelinks(movable, candidates)) {
     const s = m.source;
-    const table = s.kind === 'line' ? 'purchase_order_items' : 'purchase_order_item_allocations';
-    const { data: wrote, error } = await co(sb.from(table).update({ so_item_id: m.toSoItemId }))
+    const { data: wrote, error } = await co(sb.from(tableOf(s)).update({ so_item_id: m.toSoItemId }))
       .eq('id', s.ref).eq('so_item_id', s.fromSoItemId).select('id');
     if (error) throw new Error(`relink write failed (${s.poNumber}): ${error.message}`);
-    if (!wrote || wrote.length === 0) continue;
+    if (wrote?.length) landed.push(m);
+  }
+  const after = await loadLinkedPoQty(sb, RELINK_COMPANY_ID, landed.map((m) => m.toSoItemId));
+  const groupOf = (s: RelinkSource): string => (s.sofa ? sofaSetKey(s.fromDocNo, s.key.split('|')[0] ?? '') : s.ref);
+  const giveBack = new Set(landed.filter((m) => (after.get(m.toSoItemId) ?? 0) > m.source.qty).map((m) => groupOf(m.source)));
+  const made: RelinkMove[] = [];
+  for (const m of landed) {
+    const s = m.source;
+    if (giveBack.has(groupOf(s))) {
+      const { error } = await co(sb.from(tableOf(s)).update({ so_item_id: s.fromSoItemId })).eq('id', s.ref).eq('so_item_id', m.toSoItemId);
+      if (error) throw new Error(`relink give-back failed (${s.poNumber}): ${error.message}`);
+      continue;
+    }
+    made.push(m);
     await recordEntityAudit(sb, {
       entityType: 'PURCHASE_ORDER', entityId: s.poId, entityDocNo: s.poNumber, action: 'UPDATE', actor,
       companyId: RELINK_COMPANY_ID, source: 'system',
@@ -287,5 +306,5 @@ export async function relinkOpenPoOfCancelledLines(
       fieldChanges: [fieldChange(s.kind === 'line' ? 'soItemId' : 'allocation.soItemId', s.fromSoItemId, m.toSoItemId)!],
     });
   }
-  return moves;
+  return made;
 }

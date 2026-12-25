@@ -1,6 +1,6 @@
 # Stock Adjustment
 
-Manual stock correction (found stock, recount, damage, write-off) as a numbered document: `scm.stock_adjustments` (header, one warehouse) + `scm.stock_adjustment_lines` (the current lines). Number `<prefix>SA-YYMM-NNN` (`HC-SA-2610-001`), minted through the doc-number counter. Posted on create; there is no draft and no cancel.
+Manual stock correction (found stock, recount, damage, write-off) as a numbered document: `scm.stock_adjustments` (header, one warehouse) + `scm.stock_adjustment_lines` (the current lines). Number `<prefix>SA-YYMM-NNN` (`HC-SA-2610-001`), minted through the doc-number counter. Posted on create (status POSTED, shown as Confirmed); there is no draft. Status POSTED or CANCELLED.
 
 ## Statuses and flow
 
@@ -39,3 +39,9 @@ Manual stock correction (found stock, recount, damage, write-off) as a numbered 
 - `backend/src/scm/lib/stock-adjustment-doc.ts` — line parsing and per-bucket deltas (pure).
 - `backend/src/db/migrations-pg/20261007T1100_scm_stock_adjustments.sql`, `20261007T1110_scm_stock_adjustments_backfill.sql`.
 - `frontend/src/pages/scm-v2/StockAdjustments.tsx`, `StockAdjustmentDetail.tsx`, `StockAdjustmentNew.tsx` (New + Edit).
+
+## Cancel and Reopen (HC-0294)
+- Cancel (`POST /:id/cancel`, reason required) writes one opposite ADJUSTMENT row per bucket the document still nets, each naming the row it undoes (`reverses_movement_id`), so the FIFO trigger refills or empties the exact lots. Header goes CANCELLED with `cancelled_at/by` and `cancel_reason`; the lines stay.
+- Cancel is refused (`goods_already_moved`) when stock the SA added was already used; nothing is written. The dialog lists the sales orders holding the stock that comes off (`GET /:id/cancel-preview`).
+- Reopen (`POST /:id/reopen`, reason required) posts the same lines again at their saved cost and goes back to POSTED. Refused when write-off stock is no longer there (`insufficient_stock`), and for an SA that gave DS numbers (`ds_adjustment_locked`).
+- A cancelled SA cannot be edited (`adjustment_cancelled`) and credits no PO line (`liveAdjustmentLines`). Stock-take mirror SAs cannot be cancelled.

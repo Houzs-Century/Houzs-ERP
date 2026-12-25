@@ -530,3 +530,7 @@ input[data-upper]::placeholder, textarea[data-upper]::placeholder { text-transfo
   white-space: nowrap;
   text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff;
 }
+.map-halo-label-night {
+  white-space: nowrap;
+  text-shadow: 0 0 2px #0d1613, 0 0 2px #0d1613, 0 0 3px #0d1613, 0 0 4px #0d1613;
+}

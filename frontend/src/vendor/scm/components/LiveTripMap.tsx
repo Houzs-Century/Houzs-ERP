@@ -4,11 +4,14 @@ import { APIProvider, Map, useMap } from '@vis.gl/react-google-maps';
 import { fmtTime } from '@2990s/shared';
 import type { TripLocation } from '../lib/trip-locations-queries';
 import { trailStyle } from '../lib/fleet-map-view';
+import { LORRY_ICON_PX, lorryTopIconUrl } from '../lib/lorry-icon';
 
 export type LiveMarker = {
   location: TripLocation;
   label: string;
   stale: boolean;
+  heading: number | null;
+  ignition: boolean | null;
 };
 
 /* A lorry's driven path today, drawn under its pin (owner 2026-11-10). */
@@ -87,16 +90,14 @@ function MarkersOverlay({ markers, view }: { markers: LiveMarker[]; view: LiveMa
         position: p,
         map,
         title: `${m.label}${m.stale ? ' (stale)' : ''}`,
-        label: { text: String(n), color: '#ffffff', fontWeight: 'bold', fontSize: '12px' },
+        label: { text: `${n} · ${m.label}`, color: m.ignition === false ? '#4b5563' : fill, fontWeight: 'bold', fontSize: '11px', className: 'map-halo-label' },
         opacity: faded ? 0.35 : 1,
         zIndex: faded ? 0 : 2,
         icon: {
-          path: google.maps.SymbolPath.CIRCLE,
-          scale: 12,
-          fillColor: fill,
-          fillOpacity: 1,
-          strokeColor: view && m.stale ? '#d97706' : '#ffffff',
-          strokeWeight: view && m.stale ? 3 : 2,
+          url: lorryTopIconUrl(fill, m.heading, m.ignition === false ? 'off' : m.stale ? 'plain' : 'live'),
+          scaledSize: new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
+          anchor: new google.maps.Point(LORRY_ICON_PX / 2, LORRY_ICON_PX / 2),
+          labelOrigin: new google.maps.Point(LORRY_ICON_PX / 2, LORRY_ICON_PX + 6),
         },
       });
       marker.addListener('click', () => {

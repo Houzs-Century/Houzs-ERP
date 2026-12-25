@@ -54,3 +54,24 @@ export function parseOnlyDocs(raw: string | undefined): string[] | null {
 export function onlyDocsFilter<Q extends { in: (col: string, values: string[]) => Q }>(q: Q, onlyDocs: string[] | null): Q {
   return onlyDocs ? q.in('doc_no', onlyDocs) : q;
 }
+
+export type BoardDateRange = { from: string | null; to: string | null };
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The board's from / to (or one day) filter on the delivery date (Lim 2026-12-12: the MCP passed from/to and got every order back). */
+export function parseBoardDateRange(q: { from?: string; to?: string; date?: string }): BoardDateRange | null | 'invalid' {
+  const day = q.date?.trim() || null;
+  const from = (q.from?.trim() || day) ?? null;
+  const to = (q.to?.trim() || day) ?? null;
+  if (!from && !to) return null;
+  if ((from && !DAY_RE.test(from)) || (to && !DAY_RE.test(to)) || (from && to && from > to)) return 'invalid';
+  return { from, to };
+}
+
+/** A row is in the range when its delivery date is; a row with no date is not. */
+export function inBoardDateRange(date: string | null | undefined, r: BoardDateRange | null): boolean {
+  if (!r) return true;
+  const d = (date ?? '').slice(0, 10);
+  if (!DAY_RE.test(d)) return false;
+  return (!r.from || d >= r.from) && (!r.to || d <= r.to);
+}

@@ -25,6 +25,7 @@
  *     on the same page; the phone has no DO line editor yet.
  * ------------------------------------------------------------------------- */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useBlurDismiss } from "../hooks/useBlurDismiss";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
 import { canOperateDeliveryOrders } from "../auth/salesAccess";
@@ -40,6 +41,7 @@ import {
   DO_HEADER_LOCKED_NOTICE,
   type DoHeaderForm,
 } from "../vendor/scm/lib/do-header-form";
+import { doAddressLineError, doAddressRefusal, type DoAddressKey } from "../vendor/shared/do-address-limit";
 import { doHeaderLocked, isDoHeaderKeyLocked } from "../vendor/shared/do-header-lock";
 import { cascadeLineDeliveryDate } from "../vendor/scm/lib/line-delivery-date-cascade";
 import { usePickableStaff } from "../vendor/scm/lib/admin-queries";
@@ -86,6 +88,7 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
   const updateHeader = useUpdateMfgDeliveryOrderHeader();
   const updateItem = useUpdateMfgDeliveryOrderItem();
   const staffQ = usePickableStaff({ onlySales: true });
+  const afterBlur = useBlurDismiss();
   const salesStaff = useMemo(() => staffQ.data ?? [], [staffQ.data]);
   const customerTypeOpts = optionsOrFallback("customer_type", useSoDropdownOptions("customer_type").data);
   const stateWarehousesQ = useStateWarehouseMappings();
@@ -150,6 +153,11 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
       await notify({ title: "Customer name is required.", tone: "error" });
       return;
     }
+    const tooLong = doAddressRefusal(form, doo ?? null);
+    if (tooLong) {
+      await notify({ title: "The delivery address is too long.", body: `${tooLong.message} Nothing was saved.`, tone: "error" });
+      return;
+    }
     setBusy(true);
     try {
       if (form.customerDelDate !== seed.customerDelDate) {
@@ -200,6 +208,10 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
         {opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
     ));
+  const addressError = (key: DoAddressKey) => {
+    const error = doAddressLineError(key, form, doo ?? null);
+    return error ? <div className="st-warn" role="alert" style={{ flex: "none" }}>{error}</div> : null;
+  };
   const section = (t: string) => <div className="sc-sl"><span className="t">{t}</span><span className="ln" /></div>;
   const addrLocked = lockedKey("customerState");
   const country = (form.state ? countryForState(locRows, form.state) : null) ?? "Malaysia";
@@ -221,7 +233,7 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
             disabled={lockedKey("debtorName")}
             onChange={(e) => { set({ customerName: e.target.value, debtorCode: "" }); setShowDebtorSuggest(true); }}
             onFocus={() => setShowDebtorSuggest(true)}
-            onBlur={() => setTimeout(() => setShowDebtorSuggest(false), 150)} />
+            onBlur={() => afterBlur(() => setShowDebtorSuggest(false))} />
           <DebtorSuggestList anchorRef={debtorInputRef} open={showDebtorSuggest && !locked} suggestions={debtorSuggestions}
             onPick={(d) => { set({ debtorCode: d.debtor_code ?? "", customerName: d.debtor_name ?? "", ...(d.phone ? { phone: d.phone } : {}) }); setShowDebtorSuggest(false); }}
             classes={{ list: "z-50 m-0 max-h-[260px] list-none overflow-auto rounded-lg border border-border bg-surface py-1 text-[13px] shadow-lg", item: "cursor-pointer px-3 py-2 text-ink hover:bg-canvas", code: "text-[11px] text-ink-muted" }} />
@@ -235,7 +247,9 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
 
       {section("Delivery address")}
       {text("Address line 1", "address1", "address1", { placeholder: "Unit, street, area" })}
+      {addressError("address1")}
       {text("Address line 2", "address2", "address2", { placeholder: "Apt, floor, building (optional)" })}
+      {addressError("address2")}
       {field("State", (
         <StatePicker value={form.state} disabled={addrLocked} placeholder="Pick state" selectClassName="cal-sel"
           onChange={(next) => {

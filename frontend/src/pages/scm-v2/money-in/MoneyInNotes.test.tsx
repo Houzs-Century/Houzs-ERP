@@ -180,6 +180,18 @@ describe('one list for every note to a customer or an other debtor', () => {
     expect(await screen.findByText('HC-OCN-2611-001 cancelled · journal reversed')).toBeTruthy();
   });
 
+  test('Cancel on a credit note raised from a delivery return says the system raises no other', async () => {
+    const was = NOTES[0]!;
+    NOTES[0] = { ...was, delivery_return_id: 'dr-1' };
+    try {
+      draw();
+      menuOf('HC-CN-2611-001');
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel note…' }));
+      expect(screen.getByRole('region', { name: 'Cancel HC-CN-2611-001?' }).textContent)
+        .toContain('The draft stays on file as cancelled. The system does not raise it again by itself: create it from the delivery return if the goods are still to be credited.');
+    } finally { NOTES[0] = was; }
+  });
+
   test('an other debtor’s debit note is a bill: money received on it keeps Cancel away; Edit opens the bill form', () => {
     draw();
     expect(items(menuOf('HC-ODN-2610-002'))).toEqual(['Open', 'Edit', 'Copy as new', 'Print']);

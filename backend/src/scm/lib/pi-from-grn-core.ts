@@ -37,7 +37,7 @@ import { normalizeCurrency, normalizeExchangeRate } from './fx';
 import { mintMonthlyDocNo } from './doc-no';
 import { dateOrNull } from './date-coerce';
 import { todayMyt } from './my-time';
-import { withPoPriceSnapshot } from './pi-po-price';
+import { withPiLineStamps } from './pi-po-price';
 import { recordPiCreate } from './pi-audit-trail';
 import { duplicateBillRefusal, findDuplicateSupplierBill } from './duplicate-supplier-bill';
 
@@ -270,7 +270,7 @@ export async function createDraftPisFromGrnItemsCore(
       special_order_price_sen: row.special_order_price_sen ?? 0,
       discount_sen: discFor(row, qty),
     }));
-    const { error: iErr } = await withPoPriceSnapshot(sb, rows, () => sb.from('purchase_invoice_items').insert(stampCompany(rows, c)));
+    const { error: iErr } = await withPiLineStamps(sb, rows, activeCompanyId(c) ?? null, () => sb.from('purchase_invoice_items').insert(stampCompany(rows, c)));
     if (iErr) {
       await sb.from('purchase_invoices').delete().eq('id', h.id);
       continue;

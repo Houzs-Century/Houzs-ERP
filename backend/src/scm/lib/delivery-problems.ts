@@ -21,10 +21,12 @@
 import type { Env } from '../env';
 import { postPersonalNotice } from '../../services/personalNotice';
 import { rosterCompaniesSql } from '../../lib/announcementAudience';
+import { ASSR_TERMINAL_STAGES, assrOpenStageSql } from '../../services/assrStages';
 import { loadProblemReasons, problemReasonLabel, type ProblemReason } from './delivery-problem-reasons';
 import { loadDeliveryInvoiceFlow } from './delivery-invoice-settings';
 import { flowActiveOn, type DeliveryInvoiceFlowSettings } from './delivery-invoice-flow';
 import { mytDateOf } from './my-time';
+import { fmtDate } from '../shared/format';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout scm/lib */
 type Db = any;
@@ -46,6 +48,8 @@ export type ProblemIssueRow = {
   reported_by: number | null;
   reported_at: string;
   holds_invoice: boolean;
+  not_delivered?: boolean | null;
+  reattempt_date?: string | null;
   resolution: string | null;
   resolved_at: string | null;
   resolved_by: number | null;
@@ -55,12 +59,16 @@ export type ProblemIssueRow = {
 export type ProblemState = 'decide' | 'waiting_case' | 'handled';
 
 /** Where a report stands for Operation. A held Problem needs a decision until
- *  it is settled, case or not (the case only settles it once completed). A
- *  report made after delivery is handled once a case is opened for it. */
-export function problemState(r: Pick<ProblemIssueRow, 'holds_invoice' | 'resolution' | 'assr_case_id'>): ProblemState {
+ *  it is settled, case or not (the case only settles it once completed; a
+ *  closed case with the Problem still open settles nothing more). A report
+ *  made after delivery is handled once a case is opened for it. */
+export function problemState(
+  r: Pick<ProblemIssueRow, 'holds_invoice' | 'resolution' | 'assr_case_id'>, caseStage: string | null,
+): ProblemState {
   if (r.resolution != null) return 'handled';
-  if (r.holds_invoice) return r.assr_case_id != null ? 'waiting_case' : 'decide';
-  return r.assr_case_id != null ? 'handled' : 'decide';
+  if (!r.holds_invoice) return r.assr_case_id != null ? 'handled' : 'decide';
+  const caseOpen = r.assr_case_id != null && !(ASSR_TERMINAL_STAGES as readonly string[]).includes(caseStage ?? '');
+  return caseOpen ? 'waiting_case' : 'decide';
 }
 
 /** The PostgREST filter for the open list (decide + waiting_case). */
@@ -180,4 +188,67 @@ export async function settleProblemsForCompletedCase(sb: Db, caseId: number, at:
     .select('*');
   if (error) throw new Error(error.message);
   return (data ?? []) as ProblemIssueRow[];
+}
+
+/** What has to be done before a delivery can be taken back from Delivered, in
+ *  the words the office reads; null when nothing stands in the way. */
+export function undeliverRefusal(unhandled: number, openCases: readonly string[]): string | null {
+  const first = [
+    unhandled > 0 ? 'mark it handled on Delivery Problems' : null,
+    openCases.length > 0 ? `close Service Case ${openCases.join(', ')}` : null,
+  ].filter(Boolean).join(' and ');
+  return first ? `The crew reported a delivery issue on this order. First ${first}, then undo the delivery.` : null;
+}
+
+/** A delivery's reports, as taking it back from Delivered reads them. A report
+ *  made after the goods arrived stands in the way until it is handled (marked
+ *  handled, or its service case closed). A Problem says they did not arrive,
+ *  so it never does; `counted` are the Problems whose decision made this
+ *  delivery count, which the undo takes back (reopenCountedProblems). */
+export async function undeliverReports(env: Env, sb: Db, p: { companyId: number; doId: string }):
+  Promise<{ ok: true; refusal: string | null; counted: ProblemIssueRow[] } | { ok: false; reason: string }> {
+  const { data, error } = await sb.from('delivery_issues').select('*').eq('delivery_order_id', p.doId).eq('company_id', p.companyId);
+  if (error) return { ok: false, reason: error.message };
+  const rows = (data ?? []) as ProblemIssueRow[];
+  const open = rows.filter((r) => !r.holds_invoice && r.not_delivered !== true && r.resolution == null);
+  const withCase = open.filter((r) => r.assr_case_id != null);
+  let openCases: string[] = [];
+  if (withCase.length > 0) {
+    const ids = [...new Set(withCase.map((r) => Number(r.assr_case_id)))];
+    try {
+      // company-scope: the cases these company-scoped reports link to, by id.
+      const res = await env.DB.prepare(
+        `SELECT id, assr_no FROM assr_cases WHERE id IN (${ids.map(() => '?').join(',')}) AND archived_at IS NULL AND ${assrOpenStageSql()}`,
+      ).bind(...ids).all<{ id: number; assr_no: string }>();
+      openCases = res.results.map((r) => r.assr_no);
+    } catch (e) {
+      return { ok: false, reason: (e as Error).message };
+    }
+  }
+  return {
+    ok: true,
+    refusal: undeliverRefusal(open.length - withCase.length, openCases),
+    counted: rows.filter((r) => r.holds_invoice && (r.resolution === 'counted' || r.resolution === 'case_closed')),
+  };
+}
+
+const decisionText = (r: ProblemIssueRow): string => {
+  const what = r.resolution === 'case_closed' ? `service case ${r.assr_no ?? ''}`.trim() + ' completed' : 'counted as delivered';
+  return `${what} on ${fmtDate(r.resolved_at)}${r.resolution === 'counted' && r.resolution_note ? ` ("${r.resolution_note}")` : ''}`;
+};
+
+/** The delivery was taken back, and with it the decision that counted its
+ *  Problem: the report waits for Operation again. A decision left standing
+ *  would let the next delivery count with no photo and date its invoice.
+ *  `taken` says which decisions, for the delivery order's history. */
+export async function reopenCountedProblems(sb: Db, p: { companyId: number; counted: readonly ProblemIssueRow[] }):
+  Promise<{ ok: true; taken: string } | { ok: false; reason: string }> {
+  const taken = p.counted.map(decisionText).join('; ');
+  const { data, error } = await sb.from('delivery_issues')
+    .update({ resolution: null, resolved_at: null, resolved_by: null, resolution_note: null })
+    .in('id', p.counted.map((r) => r.id)).eq('company_id', p.companyId).in('resolution', ['counted', 'case_closed'])
+    .select('id');
+  if (error) return { ok: false, reason: error.message };
+  if ((data ?? []).length < p.counted.length) return { ok: false, reason: 'it changed at the same moment' };
+  return { ok: true, taken };
 }

@@ -26,6 +26,7 @@ class FakeQuery {
     return this;
   }
   or() { return this; }
+  limit() { return this; }
   is(column: string, value: unknown) {
     this.predicates.push((row) => row[column] === value);
     return this;
@@ -47,7 +48,7 @@ class FakeQuery {
 
   maybeSingle() {
     const rows = this.run();
-    return Promise.resolve({ data: rows[0] ?? null, error: null });
+    return Promise.resolve({ data: rows[0] ? { ...rows[0] } : null, error: null });
   }
 
   then(resolve: (value: { data: Row[]; error: null; count: number }) => unknown, reject?: (reason: unknown) => unknown) {
@@ -150,6 +151,7 @@ function harness(options: { raceBeforeCas?: boolean; followerApplied?: boolean }
   return {
     app,
     row: tables.mfg_sales_orders[0]!,
+    audit: tables.mfg_so_audit_log!,
     getRpcCalls: () => rpcCalls,
     getCasArgs: () => lastCasArgs,
   };
@@ -159,6 +161,32 @@ const patchHeader = (app: Hono, body: Row) => app.request('/mfg-sales-orders/SO-
   method: 'PATCH',
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify(body),
+});
+
+describe('a corrected postcode takes the old town out of lines 3 and 4 (PR 6796)', () => {
+  const LINES = { address1: '1 Jalan A', address2: 'Taman B', address3: '72200 Batu Kikir', address4: 'Negeri Sembilan' };
+  const OLD_TOWN = { ...LINES, postcode: '72200', city: 'Batu Kikir', customer_state: 'Negeri Sembilan' };
+
+  test.each([
+    ['the desktop and phone forms, which send all four lines back', LINES],
+    ['a save that sends only the town', {}],
+    ['a save that also moves the street', { ...LINES, address1: '9 Jalan Panjang Sekali Nombor Dua Puluh Tiga Seksyen 7' }],
+  ])('%s', async (_name, lines) => {
+    const { app, row, audit } = harness();
+    Object.assign(row, OLD_TOWN);
+    const res = await patchHeader(app, { ...lines, postcode: '77200', city: 'Bemban', version: 1 });
+    expect(res.status).toBe(200);
+    expect(row).toMatchObject({ postcode: '77200', city: 'Bemban' });
+    expect(['address1', 'address2', 'address3', 'address4'].map((k) => row[k] ?? '').join(' ')).not.toMatch(/72200|Batu Kikir|Negeri Sembilan/);
+    expect(JSON.stringify(audit)).toContain('72200 Batu Kikir');
+  });
+
+  test('the street in line 3 stays', async () => {
+    const { app, row } = harness();
+    Object.assign(row, OLD_TOWN, { address3: 'JLN 2/149', address4: '72200 Batu Kikir' });
+    expect((await patchHeader(app, { postcode: '77200', version: 1 })).status).toBe(200);
+    expect(row).toMatchObject({ address2: 'Taman B', address3: 'JLN 2/149', address4: null });
+  });
 });
 
 describe('mandatory Sales Order header compare-and-swap', () => {
@@ -733,5 +761,29 @@ describe('a venue edit re-detects the fair at once', () => {
     }, fairDb([]));
     expect(res.status).toBe(200);
     expect(row).toMatchObject({ venue: 'MID VALLEY', project_id: null, fair_match: 'PENDING' });
+  });
+});
+
+describe('Deliver Before (customer_deliver_by_date) saves with the header', () => {
+  test('a date lands on the order, and an empty value clears it', async () => {
+    const { app, row, getCasArgs } = harness();
+
+    const set = await patchHeader(app, { customerDeliverByDate: '2026-12-31', version: 1 });
+    expect(set.status).toBe(200);
+    expect(row).toMatchObject({ customer_deliver_by_date: '2026-12-31', version: 2 });
+    expect(getCasArgs()?.p_apply_delivery_date).toBe(false);
+
+    const cleared = await patchHeader(app, { customerDeliverByDate: '', version: 2 });
+    expect(cleared.status).toBe(200);
+    expect(row).toMatchObject({ customer_deliver_by_date: null });
+  });
+
+  test('it does not touch the trip-driven Delivery Date', async () => {
+    const { app, row } = harness();
+    Object.assign(row, { customer_delivery_date: '2027-01-10' });
+
+    const res = await patchHeader(app, { customerDeliverByDate: '2027-01-05', version: 1 });
+    expect(res.status).toBe(200);
+    expect(row).toMatchObject({ customer_delivery_date: '2027-01-10', customer_deliver_by_date: '2027-01-05' });
   });
 });

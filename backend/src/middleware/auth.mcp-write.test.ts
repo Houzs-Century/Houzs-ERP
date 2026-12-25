@@ -53,7 +53,7 @@ describe("AI Connector write fence (middleware/auth.ts)", () => {
 
   it("admits the armed action once, on its own allowlisted route", async () => {
     const app = makeApp();
-    armAction("mcpx_ok", "meeting", "mcpt_a", "/api/meetings/meetings", Date.now());
+    armAction("mcpx_ok", "meeting", "mcpt_a", "POST", "/api/meetings/meetings", Date.now());
     const h = { [MCP_INNER_HEADER]: mcpInnerSecret(), [MCP_ACTION_HEADER]: "mcpx_ok" };
     const first = await call(app, "POST", "/api/meetings/meetings", h);
     expect(first.status).toBe(200);
@@ -63,14 +63,14 @@ describe("AI Connector write fence (middleware/auth.ts)", () => {
 
   it("refuses an armed action on a route outside the allowlist or of another kind", async () => {
     const app = makeApp();
-    armAction("mcpx_so", "meeting", "mcpt_a", "/api/meetings/meetings", Date.now());
+    armAction("mcpx_so", "meeting", "mcpt_a", "POST", "/api/meetings/meetings", Date.now());
     expect((await call(app, "POST", "/api/scm/mfg-sales-orders", { [MCP_INNER_HEADER]: mcpInnerSecret(), [MCP_ACTION_HEADER]: "mcpx_so" })).status).toBe(403);
-    armAction("mcpx_kind", "meeting", "mcpt_a", "/api/meetings/meetings", Date.now());
+    armAction("mcpx_kind", "meeting", "mcpt_a", "POST", "/api/meetings/meetings", Date.now());
     expect((await call(app, "POST", "/api/mail-center/compose", { [MCP_INNER_HEADER]: mcpInnerSecret(), [MCP_ACTION_HEADER]: "mcpx_kind" })).status).toBe(403);
   });
 
   it("refuses an action armed for another connection", async () => {
-    armAction("mcpx_other", "email", "mcpt_b", "/api/mail-center/compose", Date.now());
+    armAction("mcpx_other", "email", "mcpt_b", "POST", "/api/mail-center/compose", Date.now());
     const res = await call(makeApp(), "POST", "/api/mail-center/compose", { [MCP_INNER_HEADER]: mcpInnerSecret(), [MCP_ACTION_HEADER]: "mcpx_other" });
     expect(res.status).toBe(403);
   });
@@ -100,9 +100,9 @@ describe("AI Connector write fence (middleware/auth.ts)", () => {
     writes = 0;
     const app = makeApp();
     const h = { [MCP_INNER_HEADER]: mcpInnerSecret(), [MCP_ACTION_HEADER]: "mcpx_reply" };
-    armAction("mcpx_reply", "mail_reply", "mcpt_a", "/api/mail-center/threads/t-1/reply", Date.now());
+    armAction("mcpx_reply", "mail_reply", "mcpt_a", "POST", "/api/mail-center/threads/t-1/reply", Date.now());
     expect((await call(app, "POST", "/api/mail-center/threads/t-2/reply", h)).status).toBe(403);
-    armAction("mcpx_reply", "mail_reply", "mcpt_a", "/api/mail-center/threads/t-1/reply", Date.now());
+    armAction("mcpx_reply", "mail_reply", "mcpt_a", "POST", "/api/mail-center/threads/t-1/reply", Date.now());
     expect((await call(app, "POST", "/api/mail-center/threads/t-1/reply", h)).status).toBe(200);
     expect((await call(app, "POST", "/api/mail-center/threads/t-1/reply", h)).status).toBe(403);
     expect(writes).toBe(1);
@@ -110,7 +110,7 @@ describe("AI Connector write fence (middleware/auth.ts)", () => {
 
   it("a person without the ERP permission gets the ERP's own refusal on a confirmed note", async () => {
     writes = 0;
-    armAction("mcpx_note", "note", "mcpt_a", "/api/assr/42/notes", Date.now());
+    armAction("mcpx_note", "note", "mcpt_a", "POST", "/api/assr/42/notes", Date.now());
     const res = await call(makeApp(), "POST", "/api/assr/42/notes", { [MCP_INNER_HEADER]: mcpInnerSecret(), [MCP_ACTION_HEADER]: "mcpx_note" });
     expect(res.status).toBe(403);
     expect(writes).toBe(0);
@@ -122,7 +122,7 @@ describe("AI Connector write fence (middleware/auth.ts)", () => {
   it("a person with the ERP permission adds the note once", async () => {
     writes = 0;
     rememberVerified(WRITER, { tokenId: "mcpt_w", clientId: "c", user: { ...user, id: 8, permissions_set: new Set(["service_cases.write"]) } }, Date.now());
-    armAction("mcpx_note_ok", "note", "mcpt_w", "/api/assr/42/notes", Date.now());
+    armAction("mcpx_note_ok", "note", "mcpt_w", "POST", "/api/assr/42/notes", Date.now());
     const res = await makeApp().fetch(new Request("https://erp.test/api/assr/42/notes", { method: "POST", headers: { authorization: `Bearer ${WRITER}`, [MCP_INNER_HEADER]: mcpInnerSecret(), [MCP_ACTION_HEADER]: "mcpx_note_ok" } }), {} as Env);
     expect(res.status).toBe(200);
     expect(writes).toBe(1);

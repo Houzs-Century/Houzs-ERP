@@ -76,3 +76,33 @@ describe('the recognition rules shipped in migration 0305', () => {
     }
   });
 });
+
+/* Since 2026-12-08 some Hong Leong exports print the same credit the other way
+   round, and the day was not read (owner 2026-12-15). Read off the migration that
+   rewrites the pattern, over the one 20260908T2100 left in production. */
+describe('the Hong Leong trading day, whichever way round the bank prints it', () => {
+  const later = (file) => readFileSync(new URL(`../src/db/migrations-pg/${file}`, import.meta.url), 'utf8');
+  const fix = later('20261215T2100_acc_qr_line_closed_by_bank.sql');
+  const update = fix.slice(fix.lastIndexOf('UPDATE scm.acc_bank_recognition_rules'));
+  const [, after] = update.match(/SET trading_date_pattern = '([^']*)'/);
+  const [, before] = update.match(/AND trading_date_pattern = '([^']*)'/);
+  const dayOf = (tradingDatePattern, reference) => recogniseAcquirer(
+    [{ acquirerCode: 'HLB', pattern: 'CA Credit Advice', tradingDatePattern, merchantPattern: '(\\d{9,})\\s+MERCHAN' }],
+    { description: 'CA Credit Advice', reference },
+  );
+
+  it('reads the day and the merchant both ways round', () => {
+    for (const ref of ['00000000017 MERCHAN T 20260305', 'T 20260305 00000000017 MERCHAN', '00000000017  MERCHANT 20260305']) {
+      expect(dayOf(after, ref)).toMatchObject({ acquirerCode: 'HLB', tradingDate: '2026-03-05', merchantNo: '00000000017' });
+    }
+    expect(dayOf(before, 'T 20260305 00000000017 MERCHAN').tradingDate).toBeNull();
+  });
+
+  it('does not take a longer number for a day', () => {
+    expect(dayOf(after, '00000000017 MERCHAN T 202603051').tradingDate).toBeNull();
+  });
+
+  it('is written only over the pattern the earlier migration set', () => {
+    expect(later('20260908T2100_acc_bank_statement_hlb_2990.sql')).toContain(`trading_date_pattern = '${before}'`);
+  });
+});

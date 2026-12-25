@@ -24,8 +24,8 @@
 import { useMemo, useRef, useState } from "react";
 import { activeOptions, maintPickerValues } from "@2990s/shared";
 import {
-  APPLICATION_LABEL, REQUEST_STATUS, REQUEST_TYPE_LABEL, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
-  mayClose, mayRaisePco, needsModel, productText, requesterMayChange, specText, totalQty,
+  AMENDMENT_STATUS, APPLICATION_LABEL, REQUEST_STATUS, REQUEST_TYPE_LABEL, amendLinesText, useDecideProductRequestAmendment, useProductRequestAmendments, type ProductRequestAmendment, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
+  mayClose, mayRaisePco, needsModel, productText, requestMatchesSearch, requesterMayChange, specText, totalQty,
   fetchProductRequestFileBlobUrl, useApproveProductRequest, useCloseProductRequest, useCreateModelFromRequest, useCreateProductRequest, useDeleteProductRequestFile, useLinkSkuToRequestLine,
   useProductRequest, useProductRequestFiles, useProductRequests, useProductRequestSupplierOptions, useRejectProductRequest, useUpdateProductRequest, useUploadProductRequestFile, useWithdrawProductRequest,
   type ProductRequest, type ProductRequestApplication, type ProductRequestInput, type ProductRequestLine, type ProductRequestLineInput, type ProductRequestType,
@@ -50,10 +50,13 @@ type Filter = "all" | "waiting" | "approved" | "closed";
 
 export function MobileProductRequests({ onBack }: { onBack: () => void }) {
   const [view, setView] = useState<View>({ t: "list" });
+  const [filter, setFilter] = useState<Filter>("all");
+  const [search, setSearch] = useState("");
   if (view.t === "new") return <RequestFormScreen initial={null} onBack={() => setView({ t: "list" })} onDone={(id) => setView({ t: "detail", id })} />;
   if (view.t === "edit") return <RequestFormScreen initial={view.req} onBack={() => setView({ t: "detail", id: view.req.id })} onDone={(id) => setView({ t: "detail", id })} />;
   if (view.t === "detail") return <RequestDetailScreen id={view.id} onBack={() => setView({ t: "list" })} onEdit={(req) => setView({ t: "edit", req })} />;
-  return <RequestListScreen onBack={onBack} onNew={() => setView({ t: "new" })} onOpen={(id) => setView({ t: "detail", id })} />;
+  return <RequestListScreen onBack={onBack} onNew={() => setView({ t: "new" })} onOpen={(id) => setView({ t: "detail", id })}
+    filter={filter} onFilter={setFilter} search={search} onSearch={setSearch} />;
 }
 
 function Shell({ eyebrow, title, onBack, footer, children }: { eyebrow: string; title: string; onBack: () => void; footer?: React.ReactNode; children: React.ReactNode }) {
@@ -83,24 +86,26 @@ const StatusText = ({ r }: { r: Pick<ProductRequest, "status"> }) => (
   <span style={{ fontSize: 11.5, fontWeight: 600, color: REQUEST_STATUS[r.status].tone }}>{REQUEST_STATUS[r.status].label}</span>
 );
 
-function RequestListScreen({ onBack, onNew, onOpen }: { onBack: () => void; onNew: () => void; onOpen: (id: string) => void }) {
+function RequestListScreen({ onBack, onNew, onOpen, filter, onFilter, search, onSearch }: {
+  onBack: () => void; onNew: () => void; onOpen: (id: string) => void;
+  filter: Filter; onFilter: (f: Filter) => void; search: string; onSearch: (term: string) => void;
+}) {
   const q = useProductRequests(false);
   const rows = useMemo(() => q.data?.requests ?? [], [q.data]);
   const approver = q.data?.approver ?? false;
   const mayRequest = q.data?.mayRequest ?? false;
-  const [filter, setFilter] = useState<Filter>("all");
-  const shown = rows.filter((r) =>
+  const shown = rows.filter((r) => requestMatchesSearch(r, search) && (
     filter === "all" ? true
       : filter === "waiting" ? r.status === "REQUESTED"
         : filter === "approved" ? r.status === "APPROVED" || r.status === "PCO_ISSUED" || r.status === "PO_ISSUED"
-          : r.status === "REJECTED" || r.status === "WITHDRAWN" || r.status === "CLOSED");
+          : r.status === "REJECTED" || r.status === "WITHDRAWN" || r.status === "CLOSED"));
   const chips: Array<[Filter, string]> = [["all", "All"], ["waiting", "Waiting"], ["approved", "Approved"], ["closed", "Closed"]];
 
   const body = () => {
     if (q.isLoading) return <Note>Loading requests…</Note>;
     if (q.isError) return <Note>Could not load the requests. Pull down or try again.</Note>;
     if (rows.length === 0) return <Note>{approver ? "No product request has been raised yet." : "You have not asked for a product yet — tap New request."}</Note>;
-    if (shown.length === 0) return <Note>No request in this view.</Note>;
+    if (shown.length === 0) return <Note>{search.trim() ? `No request matches "${search.trim()}" in this view.` : "No request in this view."}</Note>;
     return shown.map((r) => (
       <button key={r.id} type="button" className="so-row" onClick={() => onOpen(r.id)} style={{ textAlign: "left", width: "100%" }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
@@ -121,10 +126,14 @@ function RequestListScreen({ onBack, onNew, onOpen }: { onBack: () => void; onNe
       footer={mayRequest ? <button className="btn" style={{ flex: 1 }} onClick={onNew}>New request</button> : undefined}>
       <div className="chips" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {chips.map(([key, label]) => (
-          <button key={key} type="button" className={`chip${filter === key ? " on" : ""}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+          <button key={key} type="button" className={`chip${filter === key ? " on" : ""}`} aria-pressed={filter === key} onClick={() => onFilter(key)}>
             {label}{key === "waiting" ? ` (${rows.filter(awaitsPurchaser).length})` : ""}
           </button>
         ))}
+      </div>
+      <div className="searchbar" style={{ flex: "none" }}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+        <input type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search PDR no., status, PCO or PO no." aria-label="Search product requests" />
       </div>
       {body()}
     </Shell>
@@ -147,6 +156,8 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
   const link = useLinkSkuToRequestLine();
   const close = useCloseProductRequest();
   const files = useProductRequestFiles(id);
+  const amendments = useProductRequestAmendments(id);
+  const decide = useDecideProductRequestAmendment();
   const upload = useUploadProductRequestFile();
   const removeFile = useDeleteProductRequestFile();
   const camRef = useRef<HTMLInputElement>(null);
@@ -173,9 +184,9 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
       }
     }
   };
-  const viewFile = async (fileId: string) => {
+  const viewFile = async (fileId: string, fileName: string | null) => {
     try {
-      await openLoadedTab(async () => (await fetchProductRequestFileBlobUrl(r.id, fileId)).url, 60_000);
+      await openLoadedTab(async () => (await fetchProductRequestFileBlobUrl(r.id, fileId)).url, 60_000, fileName);
     } catch (e) {
       setFileError(e instanceof Error ? e.message : "The file could not be opened.");
     }
@@ -214,6 +225,16 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
       const left = linesNeedingModel(res.request).length;
       void notify({ title: `Line ${l.line_no} is ${res.sku.code}`, body: left === 0 ? "Every line has its SKU — raise the PC Order or Purchase Order on the computer." : `${left} line${left === 1 ? "" : "s"} still need${left === 1 ? "s" : ""} a SKU.` });
     } catch { }
+  };
+  const onDecide = async (a: ProductRequestAmendment, action: "approve" | "reject" | "withdraw") => {
+    if (action === "reject") {
+      const note = await askPrompt({ title: `Reject ${a.amendment_no}?`, body: "The request stays as it is.", confirmLabel: "Reject", input: { label: "Why it is rejected", required: true } });
+      if (note) decide.mutate({ id: a.id, action, note });
+      return;
+    }
+    const body = action === "approve" ? `The lines become: ${amendLinesText(a.new_lines)}.` : "The request stays as it is.";
+    if (!(await askConfirm({ title: `${action === "approve" ? "Approve" : "Withdraw"} ${a.amendment_no}?`, body, confirmLabel: action === "approve" ? "Approve" : "Withdraw", danger: action === "withdraw" }))) return;
+    decide.mutate({ id: a.id, action, note: null });
   };
   const onClose = async () => {
     if (!(await askConfirm({ title: `Close ${r.request_no}?`, body: "Nothing more will be done on it.", confirmLabel: "Close request" }))) return;
@@ -277,12 +298,32 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
           )}
         </div>
       ))}
+      {(amendments.data?.amendments ?? []).length > 0 && <div className="sc-sl"><span className="t">Amendments</span><span className="ln" /></div>}
+      {(amendments.data?.amendments ?? []).map((a) => (
+        <div key={a.id} className="card" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+            <span style={{ fontWeight: 700 }}>{a.amendment_no}</span>
+            <span style={{ fontWeight: 600, fontSize: 11.5, color: AMENDMENT_STATUS[a.status].tone }}>{AMENDMENT_STATUS[a.status].label}</span>
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--mut)" }}>{amendLinesText(a.old_lines)} → {amendLinesText(a.new_lines)}</div>
+          {a.reason && <div>{a.reason}</div>}
+          {a.decision_note && <div style={{ color: "var(--mut)" }}>{a.decided_by ?? "The Purchaser"}: {a.decision_note}</div>}
+          {a.po_amendment_no && <div style={{ color: "var(--mut)" }}>PO amendment {a.po_amendment_no}</div>}
+          {a.status === "REQUESTED" && (approver || Number(a.requested_by) === me) && (
+            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+              {approver && <button type="button" className="btn" style={{ flex: 1 }} onClick={() => void onDecide(a, "approve")} disabled={decide.isPending}>Approve</button>}
+              {approver && <button type="button" className="btn-danger" style={{ flex: 1 }} onClick={() => void onDecide(a, "reject")} disabled={decide.isPending}>Reject…</button>}
+              <button type="button" className="btn" style={{ flex: 1, background: "var(--bg)", color: "var(--ink)" }} onClick={() => void onDecide(a, "withdraw")} disabled={decide.isPending}>Withdraw</button>
+            </div>
+          )}
+        </div>
+      ))}
       <div className="sc-sl"><span className="t">Files</span><span className="ln" /></div>
       {fileError && <div className="st-warn" role="alert">{fileError}</div>}
       {(files.data?.files ?? []).length === 0 && <Note>No file yet — a quotation, a photo or a drawing.</Note>}
       {(files.data?.files ?? []).map((f) => (
         <div key={f.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--hz-c-surface)", borderRadius: 10, fontSize: 12.5 }}>
-          <button type="button" onClick={() => void viewFile(f.id)} style={{ flex: 1, textAlign: "left", border: "none", background: "none", color: "var(--brand-d)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.file_name}</button>
+          <button type="button" onClick={() => void viewFile(f.id, f.file_name)} style={{ flex: 1, textAlign: "left", border: "none", background: "none", color: "var(--brand-d)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.file_name}</button>
           {mayRemoveFile && (
             <button type="button" onClick={() => removeFile.mutate({ id: r.id, fileId: f.id })} disabled={removeFile.isPending}
               style={{ border: "none", background: "none", color: "#a33", fontSize: 12 }}>Remove</button>

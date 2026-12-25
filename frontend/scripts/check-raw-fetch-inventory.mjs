@@ -53,6 +53,15 @@ export const EXPECTED_RAW_FETCH_CALLS = [
     argument: "`/index.html?_=${Date.now()}`",
   },
   {
+    // Reads back a blob: URL this tab itself created, to park the file under its
+    // real name. It never leaves the device and carries no API traffic, so
+    // correlation headers would be meaningless.
+    file: "lib/openLoadedTab.ts",
+    functionName: "namedTarget",
+    callee: "fetch",
+    argument: "url",
+  },
+  {
     file: "lib/requestCorrelation.ts",
     functionName: "correlatedFetch",
     callee: "fetch",

@@ -5,8 +5,10 @@
 
    Owner 2026-11-16: the crew no longer opens the Service Case — the OFFICE does,
    from the DO / SO screen. So reportDeliveryIssue only records the report (no
-   case, no service-case permission); createCaseForDeliveryIssue is the office
-   action that opens the case and files the POD photos onto it.
+   case, no service-case permission). Owner 2026-12-16: pressing the button opens
+   the New Service Case form filled from the report (deliveryIssueCaseDraft) and
+   writes nothing; createCaseForDeliveryIssue opens the case with what the office
+   checked on that form, and files the POD photos onto it.
 
    The report routes (scm/routes/delivery-issues.ts) prove WHO may report on
    WHICH delivery (company scope + the crew's own job); the office create is
@@ -15,10 +17,11 @@
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { scopeToAllowedCompanies, activeCompanyId, type CompanyScopeCtx } from './companyScope';
-import { getSupabaseService } from '../../db/supabase';
 import { claimPodPhotos, doStopContext, jobStopContext } from './pod-photo-claim';
-import { createAssrCase, saveAttachment, logActivity } from '../../services/assr';
+import { createAssrCase, saveAttachment, logActivity, type CreateAssrInput } from '../../services/assr';
 import { notifyServiceCaseResponsible } from '../../services/assrNotify';
+import { fetchScmSoContext } from '../../services/assrSoContext';
+import { fmtDate } from '../shared/format';
 import { JOB_SOURCE_TYPES } from '../routes/delivery-job-progress';
 import {
   DELIVERY_ISSUE_KINDS, DELIVERY_ISSUE_MAX_PHOTOS, DELIVERY_ISSUE_NOTE_MAX,
@@ -27,9 +30,33 @@ import { loadProblemReasons, problemReasonLabel, type ProblemReason } from './de
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
-export const DELIVERY_ISSUE_CATEGORY = 'Delivery issue';
+const CATEGORY_BY_KIND: ReadonlyArray<{ kind: string | null; name: string; slug: string }> = [
+  { kind: 'damaged', name: 'Handling damage(Transportation)', slug: 'installation__assembly_issue' },
+  { kind: 'wrong_item', name: 'Incorrect Item Delivered(Warehouse)', slug: 'incorrect_item_delivered' },
+  { kind: 'missing_part', name: 'Missing / Short Items(Warehouse)', slug: 'missing__short_items' },
+  { kind: null, name: 'Others(Customer)', slug: 'others' },
+];
 
-export type ParsedDeliveryIssue = { kinds: string[]; note: string | null; photoKeys: unknown[] };
+export type IssueCategoryRow = { slug: string; name: string };
+
+/** The category the form opens on, named by who most likely caused the problem
+ *  (owner 2026-12-12) and always one the form's own list offers. `list` is the
+ *  active Service Maintenance list: the standard name is looked up there, then
+ *  its slug for an entry worded differently. Empty when it could not be read (the
+ *  form then offers the standard names). '' = the office picks it. */
+export function deliveryIssueCategory(kinds: readonly string[], list: readonly IssueCategoryRow[]): string {
+  const want = CATEGORY_BY_KIND.find((c) => c.kind === null || kinds.includes(c.kind))!;
+  if (!list.length) return want.name;
+  const named = list.find((r) => r.name.trim().toLowerCase() === want.name.toLowerCase());
+  return (named ?? list.find((r) => r.slug === want.slug))?.name ?? '';
+}
+
+export type ParsedDeliveryIssue = { kinds: string[]; note: string | null; photoKeys: unknown[]; reattemptDate: string | null };
+
+/** What the report says happened to the stop: delivered with an issue; not
+ *  delivered (the stop failed); or not delivered with the order's invoice held
+ *  for Operation (the delivery to invoice flow's Problem). */
+export type IssueOutcome = 'delivered' | 'not_delivered' | 'held';
 
 /** Validates the crew's report. At least one kind; "Other" needs a note. */
 export function parseDeliveryIssueBody(body: unknown):
@@ -47,7 +74,7 @@ export function parseDeliveryIssueBody(body: unknown):
   const photoKeys = Array.isArray(b.photoKeys) ? b.photoKeys : [];
   if (photoKeys.length > DELIVERY_ISSUE_MAX_PHOTOS)
     return { ok: false, error: 'too_many_photos', reason: `At most ${DELIVERY_ISSUE_MAX_PHOTOS} photos per report.` };
-  return { ok: true, value: { kinds, note, photoKeys } };
+  return { ok: true, value: { kinds, note, photoKeys, reattemptDate: null } };
 }
 
 /** The photo list of a report: the same cap whichever list the kinds come from. */
@@ -59,22 +86,23 @@ export function parseIssuePhotoKeys(body: unknown): { ok: true; photoKeys: unkno
   return { ok: true, photoKeys };
 }
 
-/** The Service Case's complaint text. `reasons` names the kinds (the
- *  company's Problem list); `held` says the driver pressed Problem, so the
- *  delivery is not counted as delivered yet. */
-export function deliveryIssueComplaint(
-  where: string, kinds: readonly string[], note: string | null, reporter: string | null,
-  reasons: readonly ProblemReason[], held: boolean,
-): string {
-  const lines = [
-    `Reported by the delivery crew${reporter ? ` (${reporter})` : ''} at proof of delivery, ${where}.`,
-    `Problem: ${kinds.map((k) => problemReasonLabel(k, reasons)).join(', ')}.`,
-  ];
-  if (note) lines.push(`Crew note: ${note}`);
-  lines.push(held
-    ? 'The driver pressed Problem: the delivery is not counted as delivered and the order is not invoiced until this case is completed or Operation counts it delivered.'
-    : 'The delivery was recorded as delivered with this issue.');
-  return lines.join('\n');
+/** The issue description a report puts on the form: the problem first, then who
+ *  reported it and on which delivery. `reasons` names the kinds (the company's
+ *  Problem list); `outcome` says whether the delivery went through. */
+export function deliveryIssueComplaint(r: {
+  where: string; kinds: readonly string[]; note: string | null; reporter: string | null; reportedOn: string | null;
+  reasons: readonly ProblemReason[]; outcome: IssueOutcome;
+}): string {
+  const problem = r.kinds.map((k) => problemReasonLabel(k, r.reasons)).join(', ');
+  return [
+    r.note ? `${problem}: ${r.note}` : `${problem}.`,
+    `Reported by the delivery crew${r.reporter ? ` (${r.reporter})` : ''}${r.reportedOn ? ` on ${r.reportedOn}` : ''}, ${r.where}.`,
+    r.outcome === 'held'
+      ? 'The driver pressed Problem: the delivery is not counted as delivered and the order is not invoiced until this case is completed or Operation counts it delivered.'
+      : r.outcome === 'not_delivered'
+        ? 'The delivery did not go through: it is recorded as not delivered.'
+        : 'The delivery was recorded as delivered with this issue.',
+  ].join('\n');
 }
 
 export type DeliveryIssueTarget = {
@@ -104,6 +132,8 @@ export type DeliveryIssueRow = {
   reported_by: number | null;
   reported_at: string;
   holds_invoice?: boolean | null;
+  not_delivered?: boolean | null;
+  reattempt_date?: string | null;
   resolution?: string | null;
   resolved_at?: string | null;
   labels?: string[];
@@ -112,10 +142,10 @@ export type DeliveryIssueRow = {
 
 type Res<T> = { data: T | null; error: { message: string } | null };
 
-/** Save the report. `holdsInvoice`: the driver pressed Problem on a delivery
- *  that has not arrived, with the delivery-to-invoice flow on, so the order's
- *  invoice waits for Operation (delivery-problems.ts). */
-export async function reportDeliveryIssue(c: Ctx, target: DeliveryIssueTarget, issue: ParsedDeliveryIssue, holdsInvoice: boolean):
+/** Save the report. `outcome` 'held': the driver pressed Problem on a
+ *  delivery that has not arrived, with the delivery-to-invoice flow on, so the
+ *  order's invoice waits for Operation (delivery-problems.ts). */
+export async function reportDeliveryIssue(c: Ctx, target: DeliveryIssueTarget, issue: ParsedDeliveryIssue, outcome: IssueOutcome):
   Promise<{ ok: true; issue: DeliveryIssueRow } | { ok: false; status: 400 | 500; error: string; reason: string }> {
   const sb = c.get('supabase');
   const me = Number(c.get('houzsUser')?.id) || null;
@@ -138,69 +168,158 @@ export async function reportDeliveryIssue(c: Ctx, target: DeliveryIssueTarget, i
     note: issue.note,
     photo_keys: photoKeys,
     reported_by: me,
-    ...(holdsInvoice ? { holds_invoice: true } : {}),
+    ...(outcome === 'held' ? { holds_invoice: true } : {}),
+    ...(outcome !== 'delivered' ? { not_delivered: true, reattempt_date: issue.reattemptDate } : {}),
   }).select('*').single()) as Res<DeliveryIssueRow>;
   if (insErr || !insertedRow) return { ok: false, status: 500, error: 'save_failed', reason: insErr ? insErr.message : 'The issue was not saved.' };
   return { ok: true, issue: insertedRow };
 }
 
-/** The office context for createCaseForDeliveryIssue: company scope + env. The
+/** The office context for the case actions below: company scope + env. The
  *  caller passes the supabase client and the actor explicitly, so this works
  *  from the ASSR router (getSupabaseService, no c.get('supabase')) as well as
  *  from an scm route. */
 export type DeliveryIssueCaseCtx = CompanyScopeCtx & { env: Env };
 
-export async function createCaseForDeliveryIssue(
+type Refused<S extends number> = { ok: false; status: S; error: string; reason: string };
+
+async function loadReport(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client, untyped like every route helper
-  sb: any,
-  c: DeliveryIssueCaseCtx,
-  issueId: string,
-  actorUserId: number | null,
-): Promise<
-  | { ok: true; caseId: number; assrNo: string; issue: DeliveryIssueRow }
-  | { ok: false; status: 404 | 409 | 500; error: string; reason: string }
-> {
-  const { data: row, error: loadErr } = (await scopeToAllowedCompanies(
+  sb: any, c: DeliveryIssueCaseCtx, issueId: string,
+): Promise<{ ok: true; row: DeliveryIssueRow } | Refused<404 | 500>> {
+  const { data: row, error } = (await scopeToAllowedCompanies(
     sb.from('delivery_issues').select('*').eq('id', issueId),
     c,
   ).maybeSingle()) as Res<DeliveryIssueRow>;
-  if (loadErr) return { ok: false, status: 500, error: 'load_failed', reason: loadErr.message };
+  if (error) return { ok: false, status: 500, error: 'load_failed', reason: error.message };
   if (!row) return { ok: false, status: 404, error: 'not_found', reason: 'This delivery report could not be found.' };
-  if (row.assr_case_id != null) {
-    return { ok: false, status: 409, error: 'already_linked',
-      reason: `A service case${row.assr_no ? ` (${row.assr_no})` : ''} was already opened for this report.` };
-  }
+  return { ok: true, row };
+}
 
-  const caseDocNo = row.so_doc_no || row.do_number || row.source_id || '';
+/** What a report was made on, in the words a screen shows: its delivery order,
+ *  or the crew's job when it was not a delivery order. */
+export function reportedOnLabel(r: Pick<DeliveryIssueRow, 'delivery_order_id' | 'do_number' | 'leg'>): string {
+  if (r.do_number) return r.do_number;
+  return r.delivery_order_id ? 'a delivery order' : `${(r.leg ?? 'delivery').toLowerCase()} job`;
+}
+
+/** The New Service Case form as a report fills it. `assr_no` is set when a case
+ *  was already opened for the report. */
+export type DeliveryIssueCaseDraft = {
+  id: string;
+  reported_on: string;
+  doc_no: string | null;
+  customer_name: string | null;
+  phone: string | null;
+  ref_no: string | null;
+  complaint_issue: string;
+  issue_category: string;
+  photo_count: number;
+  assr_case_id: number | null;
+  assr_no: string | null;
+};
+
+/** Reads only: nothing is opened, filed or notified until the office presses
+ *  Create Case (createCaseForDeliveryIssue). */
+export async function deliveryIssueCaseDraft(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client, untyped like every route helper
+  sb: any, c: DeliveryIssueCaseCtx, issueId: string,
+): Promise<{ ok: true; draft: DeliveryIssueCaseDraft } | Refused<404 | 500>> {
+  const loaded = await loadReport(sb, c, issueId);
+  if (!loaded.ok) return loaded;
+  const { row } = loaded;
+
   const where = row.delivery_order_id
-    ? ([row.do_number, row.so_doc_no ? `(SO ${row.so_doc_no})` : null].filter(Boolean).join(' ') || 'a delivery order')
-    : `${row.leg ?? 'delivery'} job ${row.source_id ?? ''}${row.so_doc_no ? ` (SO ${row.so_doc_no})` : ''}`.trim();
+    ? `${reportedOnLabel(row)}${row.so_doc_no ? ` (SO ${row.so_doc_no})` : ''}`
+    : `${reportedOnLabel(row)} ${row.source_id ?? ''}${row.so_doc_no ? ` (SO ${row.so_doc_no})` : ''}`.trim();
 
-  let reporterName: string | null = null;
+  let reporter: string | null = null;
   if (row.reported_by != null) {
     try {
       const u = await c.env.DB.prepare('SELECT name FROM users WHERE id = ?')
         .bind(row.reported_by).first<{ name: string | null }>();
-      reporterName = u?.name ?? null;
+      reporter = u?.name ?? null;
     } catch { }
   }
 
   let reasons: readonly ProblemReason[] = [];
   if (row.company_id != null) {
-    const loaded = await loadProblemReasons(sb, row.company_id);
-    if (loaded.ok) reasons = loaded.reasons;
+    const read = await loadProblemReasons(sb, row.company_id);
+    if (read.ok) reasons = read.reasons;
+  }
+
+  let categories: IssueCategoryRow[] = [];
+  try {
+    const read = await c.env.DB.prepare('SELECT slug, name FROM assr_issue_categories WHERE active = 1').all<IssueCategoryRow>();
+    categories = read.results;
+  } catch { }
+
+  const so = row.so_doc_no ? (await fetchScmSoContext(c.env, row.so_doc_no))?.context : null;
+  const text = (v: unknown): string | null => (v == null ? null : String(v).trim() || null);
+  return {
+    ok: true,
+    draft: {
+      id: row.id,
+      reported_on: reportedOnLabel(row),
+      doc_no: row.so_doc_no,
+      customer_name: text(so?.DebtorName),
+      phone: text(so?.Phone1),
+      ref_no: text(so?.Ref),
+      complaint_issue: deliveryIssueComplaint({
+        where, kinds: row.kinds, note: row.note, reporter,
+        reportedOn: row.reported_at ? fmtDate(row.reported_at) : null,
+        reasons,
+        outcome: row.holds_invoice === true && row.resolution == null ? 'held' : row.not_delivered === true ? 'not_delivered' : 'delivered',
+      }),
+      issue_category: deliveryIssueCategory(row.kinds, categories),
+      photo_count: row.photo_keys.length,
+      assr_case_id: row.assr_case_id,
+      assr_no: row.assr_no,
+    },
+  };
+}
+
+/** The storage key of the report's n-th photo, for the form to show before a
+ *  case exists (the case's own attachment route only serves a filed photo). */
+export async function deliveryIssuePhotoKey(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client, untyped like every route helper
+  sb: any, c: DeliveryIssueCaseCtx, issueId: string, n: number,
+): Promise<{ ok: true; key: string } | Refused<404 | 500>> {
+  const loaded = await loadReport(sb, c, issueId);
+  if (!loaded.ok) return loaded;
+  const key = loaded.row.photo_keys[n];
+  return key ? { ok: true, key } : { ok: false, status: 404, error: 'not_found', reason: 'This delivery report has no such photo.' };
+}
+
+/** Opens the case for a report with what the office checked on the form. The
+ *  order, the delivery order and the company are the report's own. */
+export async function createCaseForDeliveryIssue(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client, untyped like every route helper
+  sb: any,
+  c: DeliveryIssueCaseCtx,
+  issueId: string,
+  form: CreateAssrInput,
+  actorUserId: number | null,
+): Promise<
+  | { ok: true; caseId: number; assrNo: string; issue: DeliveryIssueRow }
+  | Refused<404 | 409 | 500>
+> {
+  const loaded = await loadReport(sb, c, issueId);
+  if (!loaded.ok) return loaded;
+  const { row } = loaded;
+  if (row.assr_case_id != null) {
+    return { ok: false, status: 409, error: 'already_linked',
+      reason: `A service case${row.assr_no ? ` (${row.assr_no})` : ''} was already opened for this report.` };
   }
 
   let assr: { id: number; assr_no: string };
   try {
     assr = await createAssrCase(c.env, {
-      doc_no: caseDocNo,
-      items: [],
-      complaint_issue: deliveryIssueComplaint(where, row.kinds, row.note, reporterName, reasons, row.holds_invoice === true && row.resolution == null),
-      issue_category: DELIVERY_ISSUE_CATEGORY,
+      ...form,
+      doc_no: row.so_doc_no || form.doc_no,
       delivery_order: row.do_number,
       created_by: actorUserId ?? undefined,
-      company_id: row.company_id ?? undefined,
+      company_id: row.company_id ?? form.company_id,
     });
   } catch (e) {
     return { ok: false, status: 500, error: 'case_failed',
@@ -242,24 +361,6 @@ export async function createCaseForDeliveryIssue(
   }
 
   return { ok: true, caseId: assr.id, assrNo: assr.assr_no, issue: linked as DeliveryIssueRow };
-}
-
-/** The office create as reached from POST /api/assr: when the request body
- *  carries a `delivery_issue_id`, open the case from that crew report and return
- *  the 201 payload (or the error status/body); null when there is no id, so the
- *  generic case-create path continues. Keeping it on that endpoint, behind its
- *  existing service-case create gate, is what avoids a new route. */
-export async function officeCreateFromDeliveryIssue(
-  c: DeliveryIssueCaseCtx,
-  rawId: unknown,
-  actorUserId: number | null,
-): Promise<{ status: 201 | 404 | 409 | 500; body: Record<string, unknown> } | null> {
-  const id = typeof rawId === 'string' ? rawId.trim() : '';
-  if (!id) return null;
-  const r = await createCaseForDeliveryIssue(getSupabaseService(c.env), c, id, actorUserId);
-  return r.ok
-    ? { status: 201, body: { id: r.caseId, assr_no: r.assrNo, issue: r.issue } }
-    : { status: r.status, body: { error: r.error, reason: r.reason } };
 }
 
 export type DeliveryIssueFilter = {

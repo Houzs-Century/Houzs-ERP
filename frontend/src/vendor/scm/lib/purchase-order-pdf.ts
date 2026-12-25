@@ -87,7 +87,7 @@ export async function purchaseOrderPdfForEmail(
 }
 
 export async function generateCombinedPurchaseOrderPdf(
-  pos: Array<{ header: PoHeader; items: PoItem[] }>,
+  pos: Array<{ header: PoHeader; items: PoItem[]; purchaseLocation?: string | null }>,
   opts?: { docTitle?: string; fileName?: string; action?: PdfAction; sofaPhotos?: Record<string, string> },
 ): Promise<void> {
   const { jsPDF } = await import('jspdf');
@@ -96,7 +96,7 @@ export async function generateCombinedPurchaseOrderPdf(
   const pages: PoPages[] = [];
   for (let i = 0; i < pos.length; i += 1) {
     if (i > 0) doc.addPage();
-    pages.push(await renderPurchaseOrderInto(doc, autoTable, pos[i]!.header, pos[i]!.items, opts));
+    pages.push(await renderPurchaseOrderInto(doc, autoTable, pos[i]!.header, pos[i]!.items, { ...opts, purchaseLocation: pos[i]!.purchaseLocation }));
   }
   finalizePoPdf(doc, pages);
   deliverPdf(doc, opts?.fileName ?? 'purchase-orders.pdf', opts?.action);

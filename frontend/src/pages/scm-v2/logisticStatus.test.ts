@@ -2,11 +2,12 @@ import { describe, it, expect } from "vitest";
 import { deliveryProgressBreakdown, messageStatusBreakdown, ordersOfSlice, topWithOther, NO_MESSAGE_STATUS } from "./logisticStatus";
 import type { PlanningOrder } from "../../vendor/scm/lib/delivery-planning-queries";
 
+let seq = 0;
 const o = (
   delivery_state: PlanningOrder["delivery_state"],
   delivery_message_status: string | null,
   local_total_sen = 0,
-): PlanningOrder => ({ delivery_state, delivery_message_status, local_total_sen } as unknown as PlanningOrder);
+): PlanningOrder => ({ row_type: "so", so_doc_no: `HC-SO-${++seq}`, delivery_state, delivery_message_status, local_total_sen } as unknown as PlanningOrder);
 
 describe("deliveryProgressBreakdown", () => {
   it("counts by state in the board tab order, with share and amount", () => {
@@ -21,6 +22,14 @@ describe("deliveryProgressBreakdown", () => {
     expect(r[0]).toMatchObject({ count: 2, sen: 200, pct: 50 });
     expect(r[1]).toMatchObject({ count: 1, pct: 25 });
     expect(r.reduce((a, s) => a + s.count, 0)).toBe(4);
+  });
+
+  it("counts each delivery of an order, but its amount once, and never lets its service case hide it", () => {
+    const first = o("OVERDUE", null, 500);
+    const second = { ...first, row_key: `${first.so_doc_no}#d2` } as PlanningOrder;
+    const serviceCase = { ...first, row_type: "assr", local_total_sen: 0 } as PlanningOrder;
+    expect(deliveryProgressBreakdown([serviceCase, first, second], () => true)[0]).toMatchObject({ count: 3, sen: 500 });
+    expect(messageStatusBreakdown([serviceCase, first, second])[0]).toMatchObject({ count: 3, sen: 500 });
   });
 
   it("is empty for no rows and never divides by zero", () => {

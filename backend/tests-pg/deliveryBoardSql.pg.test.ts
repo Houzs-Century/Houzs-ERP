@@ -14,6 +14,7 @@
    Timestamps: the fixture writes '...Z' literals that the fake PostgREST hands
    back verbatim; Postgres (and so real PostgREST) answers '+00:00'. Both sides are
    compared as instants, nothing else is normalised. */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -23,10 +24,14 @@ vi.mock('../src/db/pg', async (orig) => ({ ...(await orig<typeof import('../src/
 let client: Sql;
 
 import before from '../src/scm/routes/__fixtures__/dp-board-before.json';
-import { BOARD_HEAD_SQL, DELIVERED_KEEP, SO_LIST, fromArrays } from '../src/scm/lib/delivery-board-sql';
+import { BOARD_HEAD_SQL, DELIVERED_KEEP, SO_LIST } from '../src/scm/lib/delivery-board-sql';
+import { fromArrays } from '../src/scm/lib/list-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
 import { FIXED_NOW, fixtureTables, runBoard, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
 import type { Row } from '../src/scm/lib/fake-postgrest';
+import { countPoolerBytes } from '@houzs-it/egress-tracking';
+import { d1Compat } from '../src/db/d1-compat';
+import { WORLD_DB_DDL, WORLD_DB_TABLES, deliveryBoardWorld, insertWorld } from './lib/delivery-board-world';
 
 const url = process.env.TEST_DATABASE_URL ?? '';
 const describePg = url ? describe : describe.skip;
@@ -60,11 +65,11 @@ const DDL = `
   CREATE TABLE scm.mfg_sales_orders (
     doc_no text PRIMARY KEY, company_id bigint NOT NULL, debtor_code text, debtor_name text, phone text, branding text,
     status text NOT NULL, delivery_state text, agent text, salesperson_id text, venue text, customer_state text, customer_country text,
-    customer_delivery_date date, sales_exemption_expiry date, amend_date_from_customer date, amended_delivery_date date,
+    customer_delivery_date date, customer_deliver_by_date date, sales_exemption_expiry date, amend_date_from_customer date, amended_delivery_date date,
     amend_reason text, amend_reason_from_customer text, processing_date date, so_date date, address1 text, address2 text,
     postcode text, building_type text, local_total_sen integer, balance_sen integer, possession_date date, house_type text,
     replacement_disposal text, referral text, ref text, customer_so_no text, delivery_message_status text,
-    disposal_request text, dp_remark text, linked_ac_docno text
+    disposal_request text, dp_remark text, note text, linked_ac_docno text
   );
   CREATE TABLE scm.mfg_sales_order_items (
     id text PRIMARY KEY, doc_no text NOT NULL, company_id bigint, item_group text, item_code text, stock_status text,
@@ -73,7 +78,7 @@ const DDL = `
   CREATE TABLE scm.mfg_products (code text, category text, branding text, company_id bigint);
   CREATE TABLE scm.delivery_orders (
     id text PRIMARY KEY, do_number text, so_doc_no text, company_id bigint, status text NOT NULL, driver_id text, driver_name text,
-    vehicle text, delivery_state text, customer_delivery_date date, do_date date, delivered_at timestamptz, pod_r2_key text,
+    vehicle text, delivery_state text, customer_delivery_date date, amended_delivery_date date, do_date date, delivered_at timestamptz, pod_r2_key text,
     pod_lat double precision, time_range text, time_confirmed boolean, arrival_at timestamptz, departure_at timestamptz,
     shipout_date date, customer_delivered_date date, eta_arriving_port date, delivery_substatus text,
     arrives_em_warehouse_date date, em_delivery_status text, consignment_no text, vessel_voyage text, etd_port_klang date,
@@ -92,7 +97,7 @@ const DDL = `
   CREATE TABLE scm.purchase_orders (id text PRIMARY KEY, po_number text, status text, company_id bigint);
   CREATE TABLE scm.dp_test_balances (doc_no text, balance_sen_live integer);
   CREATE VIEW scm.mfg_sales_orders_with_payment_totals AS SELECT doc_no, balance_sen_live FROM scm.dp_test_balances;
-  CREATE TABLE public.sales_orders (doc_no text PRIMARY KEY, company_id bigint NOT NULL, expiry_date date);
+  CREATE TABLE public.sales_orders (doc_no text PRIMARY KEY, company_id bigint NOT NULL, expiry_date date, transfer_to text);
 `;
 
 /* fake-PostgREST table -> Postgres table; an object-valued key (an embed the fake
@@ -138,6 +143,7 @@ function richTables(): Record<string, Row[]> {
   t.mfg_sales_orders = t.mfg_sales_orders!.map((s) => ({
     ...s,
     ...(s.status === 'CONFIRMED' && ready(String(s.doc_no)) ? { delivery_state: 'PENDING_SCHEDULE' } : {}),
+    ...(s.doc_no === 'SO-OPEN-1' ? { note: 'Call the guard house first' } : {}),
     ...(s.doc_no === 'SO-OPEN-2' ? { linked_ac_docno: ' AC-7 ', customer_state: 'Pulau Pinang' } : {}),
   }));
   t.sales_orders = [{ doc_no: 'AC-7', company_id: 1, expiry_date: '2026-12-31' }];
@@ -148,6 +154,7 @@ function richTables(): Record<string, Row[]> {
   // SO-OPEN-1: one bedframe delivered on a DO, one of those returned; a DRAFT DO that must not count.
   t.delivery_orders = [...t.delivery_orders!,
     { id: 'd-open1', do_number: 'DO-d-open1', so_doc_no: 'SO-OPEN-1', status: 'DELIVERED', driver_id: null, delivered_at: '2026-11-09T05:00:00+00:00', company_id: 1, created_at: '2026-02-01T00:00:00.000Z', pod_lat: 3.1415, time_confirmed: true },
+    { id: 'd-open1-second', do_number: 'DO-d-open1-2', so_doc_no: 'SO-OPEN-1', status: 'CONFIRMED', driver_id: null, delivered_at: null, amended_delivery_date: '2026-11-20', company_id: 1, created_at: '2026-02-05T00:00:00.000Z' },
     { id: 'd-open1-draft', do_number: 'DO-draft', so_doc_no: 'SO-OPEN-1', status: 'DRAFT', driver_id: null, delivered_at: null, company_id: 1, created_at: '2026-03-01T00:00:00.000Z' },
   ];
   t.delivery_order_items = [
@@ -169,6 +176,9 @@ function richTables(): Record<string, Row[]> {
   return t;
 }
 
+/* The band hashes predate so_note (null on every row of that world). */
+const withoutSoNote = (b: Body) => ({ ...b, orders: b.orders.map((o) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'so_note'))) });
+
 const warnings: string[] = [];
 async function board(qs: string, source: string | null, caller: Caller = 'office', tables: Record<string, Row[]> = fixtureTables()): Promise<Body> {
   const r = await runBoard(deliveryPlanningBoardHandler, caller, qs, source, tables);
@@ -188,7 +198,11 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(FIXED_NOW);
     vi.spyOn(console, 'warn').mockImplementation((...a: unknown[]) => { warnings.push(a.map(String).join(' ')); });
   });
-  afterAll(async () => { vi.useRealTimers(); vi.restoreAllMocks(); await client?.end(); });
+  afterAll(async () => {
+    vi.useRealTimers(); vi.restoreAllMocks();
+    await client?.unsafe(`DROP TABLE IF EXISTS ${Object.values(WORLD_DB_TABLES).join(', ')} CASCADE`);
+    await client?.end();
+  });
 
   test('every recorded fixture case is identical (whole board, OPEN, region, driver, counts, bands)', async () => {
     await seed(client, fixtureTables());
@@ -209,7 +223,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
         pages = r.band?.page_count ?? 0;
       }
     }
-    const byKey = (rows: Order[]) => Object.fromEntries(rows.map((o) => [`${o.row_type}:${o.so_doc_no}`, instants(o)]));
+    const byKey = (rows: Order[]) => Object.fromEntries(rows.map((o) => [`${o.row_type}:${o.row_key ?? o.so_doc_no}`, instants(o)]));
     expect(byKey(union)).toEqual(byKey(old.office_all!.orders));
     // The SQL statements ran: no request fell back to PostgREST.
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
@@ -228,7 +242,9 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
     // The rich data really reached the rows (a parity of empties would prove nothing).
     const open1 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-1')!;
-    expect(open1).toMatchObject({ delivered_qty: 2, remaining_qty: 2, po_locked: true, po_nos: ['PO-9', 'PO-10'], warehouse_code: 'KL1', branding: expect.any(String) });
+    expect(open1).toMatchObject({ so_note: 'Call the guard house first', delivered_qty: 2, remaining_qty: 2, po_locked: true, po_nos: ['PO-9', 'PO-10'], warehouse_code: 'KL1', branding: expect.any(String) });
+    const open1Rows = (await board('', 'sql', 'office', tables)).orders.filter((o) => o.so_doc_no === 'SO-OPEN-1');
+    expect(open1Rows.map((o) => [o.row_key, o.amended_delivery_date])).toEqual([['SO-OPEN-1', open1.amended_delivery_date], ['SO-OPEN-1#d-open1-second', '2026-11-20'], ['SO-OPEN-1#d-open1-draft', open1.amended_delivery_date], ['SO-OPEN-1#BALANCE', null]]);
     const open2 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-2')!;
     expect(open2).toMatchObject({ dp_no: 'DP-77', trip_no: 'TR-1', trip_stop_no: 2, ac_sales_exemption_expiry: '2026-12-31', region: 'NORTHERN' });
   });
@@ -236,7 +252,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
   test('countDeliveredOnly ($6): DELIVERED head rows carry only what the counts read; other rows and the flag-off read stay whole', async () => {
     await seed(client, fixtureTables());
     const head = async (flag: boolean) => {
-      const wire = ((await client.unsafe(BOARD_HEAD_SQL, [null, null, null, null, null, flag] as never[]))[0] as { so: unknown[][] }).so;
+      const wire = ((await client.unsafe(BOARD_HEAD_SQL, [null, null, null, null, null, flag, false] as never[]))[0] as { so: unknown[][] }).so;
       for (const r of wire) expect(r).toHaveLength(SO_LIST.length);
       return fromArrays<Record<string, unknown>>(SO_LIST, wire);
     };
@@ -276,7 +292,84 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     await runBoard(deliveryPlanningBoardHandler, 'office', '', 'shadow', richTables(), ctx);
     await Promise.all(pending);
     const [run] = await client<Array<{ differing: number; diffs: Array<{ doc_no: string; fields: string[] }> }>>`SELECT differing, diffs FROM scm.delivery_board_shadow_runs ORDER BY id DESC LIMIT 1`;
-    expect(run).toMatchObject({ differing: 1, diffs: [{ doc_no: 'SO-OPEN-1', fields: ['phone'] }] });
+    expect(run).toMatchObject({ differing: 4, diffs: ['SO-OPEN-1', 'SO-OPEN-1#d-open1-second', 'SO-OPEN-1#d-open1-draft', 'SO-OPEN-1#BALANCE'].map((doc_no) => ({ doc_no, fields: ['phone'] })) });
     expect(JSON.stringify(run!.diffs)).not.toContain('0199999999');
   });
+  /* The five band reads the desktop board fires on every reload, on a production-size
+     world, with every Postgres result counted (@houzs-it/egress-tracking). The ceiling is the
+     whole point: BAND_BYTES is what the five reads together are allowed to pull. BAND_BODY
+     is the sha256 of each band's answer as it stood before the cut, so a byte saved that
+     changes one field of the board fails here instead of reaching the board. */
+  const BAND_BYTES = 5_700_000;
+  const BAND_BODY: Record<number, string> = {
+    1: '6546ad1b8a44a58193f85242630653c5b3c670a9d7678f719a16045d80bff6e6', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    2: 'ddc2de9a0e799ea8544f34aca17c57c32c273464fe4b3f35f968aa9f9ac08b7a', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    3: '5060f0b8720bc929874794f658aa377d4ad49dbac58f9d9a98a4d67c3eec52cd', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    4: '818f989ebd023406c1fd29472db50229d066ba313c2e4976980b176322bae8d8', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    5: '6f9bd8e4cd60b05c9dac0ab90d18adfdc99d50caf69dc2c140534fc4512d3932', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+  };
+
+  test('the five band reads on a production-size board: one budget for all five, each answer unchanged', async () => {
+    await seed(client, {});
+    await client.unsafe(WORLD_DB_DDL);
+    await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, deliveryBoardWorld());
+    const counted = countPoolerBytes(client);
+    const db = d1Compat(() => counted);
+    const byTable = new Map<string, number>();
+    const log = vi.spyOn(console, 'log').mockImplementation((m: unknown) => {
+      const line = m as { msg?: string; table?: string; bytes?: number };
+      if (line?.msg === 'pooler-bytes') byTable.set(line.table!, (byTable.get(line.table!) ?? 0) + line.bytes!);
+    });
+    warnings.length = 0;
+    h.client = counted;
+    const bodies: Record<number, Body> = {};
+    try {
+      for (let band = 1; band <= 5; band += 1) {
+        const r = await runBoard(deliveryPlanningBoardHandler, 'office', `?band=${band}&page=0`, 'sql', deliveryBoardWorld(), undefined, db);
+        expect([band, r.status]).toEqual([band, 200]);
+        bodies[band] = r.body as Body;
+      }
+    } finally {
+      log.mockRestore();
+      h.client = client;
+    }
+    const total = [...byTable.values()].reduce((a, b) => a + b, 0);
+    const perTable = [...byTable.entries()].sort((a, b) => b[1] - a[1]).map(([t, b]) => `${t} ${Math.round(b / 1000)} kB`);
+    expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
+    const got = Object.fromEntries(Object.entries(bodies).map(([band, body]) =>
+      [band, createHash('sha256').update(JSON.stringify(instants(withoutSoNote(body)))).digest('hex')]));
+    const fairRefs = Object.values(bodies).flatMap((body) => body.orders.filter((o) => o.row_type === 'project').map((o) => String(o.ref)));
+    expect(fairRefs.length).toBeGreaterThan(0);
+    expect(fairRefs.filter((ref) => ref.endsWith('0'))).toEqual([]);
+    expect(got).toEqual(BAND_BODY);
+    expect(total, `${Math.round(total / 1000)} kB: ${perTable.join(', ')}`).toBeLessThanOrEqual(BAND_BYTES);
+  }, 300_000);
+
+  test('counts_only on a production-size board: the same counts as the board, from at most 830 kB of query results', async () => {
+    await seed(client, {});
+    await client.unsafe(WORLD_DB_DDL);
+    await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, deliveryBoardWorld());
+    const counted = countPoolerBytes(client);
+    const db = d1Compat(() => counted);
+    const bytes: number[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((m: unknown) => { if ((m as { msg?: string })?.msg === 'pooler-bytes') bytes.push((m as { bytes: number }).bytes); });
+    warnings.length = 0;
+    h.client = counted;
+    let r: Awaited<ReturnType<typeof runBoard>>;
+    try {
+      r = await runBoard(deliveryPlanningBoardHandler, 'office', '?counts_only=1', 'sql', deliveryBoardWorld(), undefined, db);
+    } finally {
+      log.mockRestore();
+      h.client = client;
+    }
+    expect(r.status).toBe(200);
+    expect(warnings).toEqual([]);
+    const byRegion = (r.body as Body).counts_by_region!;
+    expect(byRegion.ALL).toEqual({ ALL: 4062, PENDING_DELIVERY: 360, PENDING_SCHEDULE: 1069, OVERDUE: 161, DELIVERED: 2472 }); // #6649: a Service Case leg is never Overdue; #6655: confirmed fairs only, from the week before; 301 more rows from one row per delivery order, 133 undated Balance rows in Pending Schedule (owner 2026-12-22)
+    for (const region of Object.keys(byRegion)) {
+      const full = await runBoard(deliveryPlanningBoardHandler, 'office', region === 'ALL' ? '' : `?region=${region}`, 'sql', deliveryBoardWorld(), undefined, db);
+      expect([region, byRegion[region]]).toEqual([region, (full.body as Body).counts]);
+    }
+    expect(bytes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(830_000);
+  }, 120_000);
 });

@@ -1,0 +1,34 @@
+/* Finance › Reports › Order costs: the cost box, what it says it comes from, and the small lines under the order and the PO price. */
+
+/* The report steps left while an order is open beside it, by the panel's own width (dragged, owner 2026-12-17). */
+.page { display: flex; flex-direction: column; gap: 12px; min-width: 0; transition: padding-right 200ms; }
+@media (min-width: 768px) { .pageBeside { padding-right: calc(var(--oc-beside, 520px) + 20px); } }
+
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.muted { color: var(--fin-muted); }
+.code { font-weight: 600; color: var(--fin-ink); overflow-wrap: anywhere; }
+.stack { display: inline-flex; flex-direction: column; gap: 1px; max-width: 100%; vertical-align: middle; }
+.right { align-items: flex-end; }
+.small { overflow: hidden; max-width: 100%; font-size: 11.5px; color: var(--fin-muted); text-overflow: ellipsis; white-space: nowrap; }
+
+.box {
+  width: 116px; height: 32px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--fin-input); border-radius: 6px;
+  background: var(--fin-surface); text-align: right; font: 500 13px 'IBM Plex Sans', system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--fin-ink);
+}
+.box:hover { border-color: var(--fin-petrol); }
+.box:focus { border-color: var(--fin-petrol); outline: 2px solid var(--fin-petrol-line); outline-offset: 0; }
+.box::placeholder { color: var(--fin-muted); opacity: 1; }
+.boxTyped { border-color: var(--fin-petrol); background: var(--fin-petrol-pale); font-weight: 700; color: var(--fin-petrol-ink); }
+.boxSaving { opacity: 0.55; }
+
+.from { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
+.typedText { font-weight: 700; color: var(--fin-petrol-ink); }
+.back {
+  height: 26px; padding: 0 9px; border: 1px solid var(--fin-line); border-radius: 6px; background: var(--fin-surface); color: var(--fin-text);
+  font: 600 12px 'IBM Plex Sans', system-ui, sans-serif; cursor: pointer;
+}
+.back:hover { background: var(--fin-paper); }
+
+.notes { display: grid; gap: 4px; margin: 0; padding: 0 0 0 18px; font-size: 12px; line-height: 1.5; color: var(--fin-muted); }
+.skeleton { height: 120px; border-radius: 10px; }

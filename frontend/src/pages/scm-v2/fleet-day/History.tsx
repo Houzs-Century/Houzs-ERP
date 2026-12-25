@@ -6,7 +6,7 @@ import { DateField } from '../../../vendor/scm/components/DateField';
 import { SearchInput } from '../../../components/Button';
 import { useDeliveryHistory } from '../../../vendor/scm/lib/fleet-day-queries';
 import { groupHistoryByDay, historyPreset, addDays } from '../../../vendor/scm/lib/fleet-day-cards';
-import { clockMY } from './vm';
+import { clockMY } from './board-data';
 
 const TH = ['Lorry', 'Driver', 'SO', 'DO', 'Customer', 'Slot', 'Done', 'Amount', 'POD'];
 

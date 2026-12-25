@@ -5,10 +5,13 @@ const months = ['2026-11', '2026-12'];
 const accounts = { ar: '300-0000', ap: '400-0000', accrual: '410-0010' };
 
 describe('the movements', () => {
-  test('each month adds up to zero: the accruals, the money, what was open at the start', () => {
+  test('each month adds up to zero: the accruals, a cost never paid (booked in one month, released in the next), the money, what was open at the start', () => {
     const d = bsDeltas({
       months, accounts,
-      accruals: { '2026-11': { salesSen: 1_000, purchasesSen: 400, salariesSen: 200, depnSen: 30 }, '2026-12': { salesSen: 500, purchasesSen: 0, salariesSen: 200, depnSen: 0 } },
+      accruals: {
+        '2026-11': { salesSen: 1_000, purchasesSen: 400, salariesSen: 200, depnSen: 30, neverPaid: [{ on: '410-0080', sen: 90 }] },
+        '2026-12': { salesSen: 500, purchasesSen: 0, salariesSen: 200, depnSen: 0, neverPaid: [{ on: '410-0080', sen: -40 }] },
+      },
       moves: [
         { ym: '2026-11', sen: 600, against: '300-0000', flow: 'in' },
         { ym: '2026-12', sen: 400, against: '400-0000', flow: 'out' },
@@ -21,16 +24,16 @@ describe('the movements', () => {
     });
     for (const ym of months) expect(Object.values(d[ym]!).reduce((s, v) => s + v, 0)).toBe(0);
     expect(d['2026-11']).toEqual({
-      '300-0000': 1_000 - 600 - 25, [FC_PROFIT]: -1_000 + 400 + 200 + 30, '400-0000': -400 + 70, '410-0010': -200 + 150,
+      '300-0000': 1_000 - 600 - 25, [FC_PROFIT]: -1_000 + 400 + 200 + 90 + 30, '400-0000': -400 + 70, '410-0010': -200 + 150, '410-0080': -90,
       [FC_CASH]: 600 + 25 - 70 - 150, [FC_DEPN]: -30,
     });
-    expect(d['2026-12']).toEqual({ '300-0000': 500, [FC_PROFIT]: -500 + 200 + 50, '400-0000': 400 + 80, [FC_CASH]: -200 - 400 - 50 - 80 });
+    expect(d['2026-12']).toEqual({ '300-0000': 500, [FC_PROFIT]: -500 + 200 - 40 + 50, '400-0000': 400 + 80, '410-0080': 40, [FC_CASH]: -200 - 400 - 50 - 80 });
   });
 
   test('without a salary accrual, salaries are left to the money that pays them', () => {
     const d = bsDeltas({
       months, accounts: { ...accounts, accrual: null },
-      accruals: { '2026-11': { salesSen: 0, purchasesSen: 0, salariesSen: 200, depnSen: 0 } },
+      accruals: { '2026-11': { salesSen: 0, purchasesSen: 0, salariesSen: 200, depnSen: 0, neverPaid: [] } },
       moves: [], openingBills: [], openingReceipts: [], openingSalarySen: 150,
     });
     expect(d).toEqual({ '2026-11': {}, '2026-12': {} });

@@ -186,6 +186,21 @@ describe('posting the months', () => {
     expect(oct.filter((e) => e.reversed !== true && !e.reversed_by_je)).toHaveLength(0);
   });
 
+  test("an adjustment Finance left out (「不算」, owner 2026-12-11) was carried, not paid: it gives the order no share", async () => {
+    const { sb } = world({
+      event_commission_closes: [{
+        company_id: CO, month: '2026-10-01', paid: { so_date: { 'SO-10A': 400_00, 'SO-10B': 150_00 }, fair: {} },
+        carried: { so_date: [{ month: '2026-09', docNo: 'SO-10B', sen: 50_00 }, { month: '2026-09', docNo: 'SO-10B', sen: 600_00, leftOutBy: 'k1' }], fair: [] },
+      }],
+    });
+    const r = await runCommissionRelease(sb, CO, 'cron', NOW);
+    expect(r.ok && r.outcomes.map((o) => [o.month, o.action, o.releasedSen])).toEqual([
+      ['2026-09', 'posted', 200_00],
+      ['2026-10', 'posted', 400_00],
+      ['2026-11', 'posted', 100_00],
+    ]);
+  });
+
   test('a replacement the chart refuses leaves the old entry standing', async () => {
     const { sb, t } = world();
     await runCommissionRelease(sb, CO, 'cron', NOW);

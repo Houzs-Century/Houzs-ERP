@@ -14,10 +14,11 @@ import { MyPayBody } from "./MobileMyPay";
 import { OvertimeBody } from "./MobileOvertime";
 import { LeaveBody } from "./MobileLeave";
 import { PunchFixBody } from "./MobilePunchFix";
+import { requestParam } from "../lib/rowInView";
 import "./mobile.css";
 
 type Side = { clock: string; geo: "IN" | "OUT" | "NONE" | null; siteName: string | null; distanceM: number | null; source: string | null } | null;
-type Day = { id: number; workDate: string; status: string; in: Side; out: Side; open: boolean; lateMin: number; otMin: number; spanMin: number | null; notes: string | null; segments?: { in: Side; out: Side }[] };
+type Day = { id: number; workDate: string; status: string; halfLeave?: string | null; in: Side; out: Side; open: boolean; forgotOut?: boolean; lateMin: number; otMin: number; spanMin: number | null; notes: string | null; segments?: { in: Side; out: Side }[] };
 type Me =
   | { linked: false }
   | {
@@ -40,8 +41,8 @@ function where(side: Side): string {
   if (side.source === "MANUAL") return "keyed by HR";
   if (side.source === "AUTO") return "closed automatically";
   if (side.geo === "IN") return `at ${side.siteName ?? "site"}`;
-  if (side.geo === "OUT" && side.distanceM != null) return `${distanceLabel(side.distanceM)} from ${side.siteName ?? "site"}`;
-  return "no location";
+  if (side.geo === "OUT" && side.distanceM != null) return `outstation, ${distanceLabel(side.distanceM)} from ${side.siteName ?? "site"}`;
+  return "outstation, no location";
 }
 
 function getLocation(): Promise<{ lat: number; lng: number; accuracy: number } | null> {
@@ -55,13 +56,18 @@ function getLocation(): Promise<{ lat: number; lng: number; accuracy: number } |
   });
 }
 
-export function MobilePunch({ onBack }: { onBack: () => void }) {
+type PunchView = "punch" | "pay" | "ot" | "fix" | "leave";
+
+export function MobilePunch({ onBack, initialView, focusId }: { onBack: () => void; initialView?: PunchView; focusId?: number }) {
+  const [params] = useState(() => new URLSearchParams(window.location.search));
+  const asked = params.get("view");
+  const focus = focusId ?? requestParam(params);
   const meQ = useQuery<Me>({ queryKey: ["attendance", "me"], queryFn: () => api.get<Me>("/api/attendance/me"), refetchInterval: 60_000 });
   const fileRef = useRef<HTMLInputElement>(null);
   const actionRef = useRef<"CLOCK_IN" | "CLOCK_OUT">("CLOCK_IN");
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<{ tone: "ok" | "warn" | "err"; text: string } | null>(null);
-  const [view, setView] = useState<"punch" | "pay" | "ot" | "fix" | "leave">("punch");
+  const [view, setView] = useState<PunchView>(initialView ?? (asked === "ot" || asked === "fix" || asked === "leave" ? asked : "punch"));
   const [pos, setPos] = useState<{ lat: number; lng: number } | null>(null);
   const [geoDenied, setGeoDenied] = useState(false);
 
@@ -117,8 +123,8 @@ export function MobilePunch({ onBack }: { onBack: () => void }) {
       const place = r.location.geo === "IN" ? ` at ${r.location.siteName ?? "site"}` : "";
       if (r.already) setResult({ tone: "ok", text: "You are already clocked in." });
       else if (r.location.geo === "OUT" && r.location.distanceM != null) {
-        setResult({ tone: "warn", text: `${verb}. You are ${distanceLabel(r.location.distanceM)} from ${r.location.siteName ?? "the site"}; HR will see this.` });
-      } else if (!loc) setResult({ tone: "warn", text: `${verb}, but without your location. Turn on location for this browser next time.` });
+        setResult({ tone: "warn", text: `${verb} as outstation: you are ${distanceLabel(r.location.distanceM)} from ${r.location.siteName ?? "the site"}. HR will see this.` });
+      } else if (!loc) setResult({ tone: "warn", text: `${verb} as outstation, without your location. Turn on location for this browser next time.` });
       else setResult({ tone: "ok", text: `${verb}${place}.` });
       void meQ.refetch();
     } catch (e) {
@@ -152,7 +158,7 @@ export function MobilePunch({ onBack }: { onBack: () => void }) {
         </div>
       </header>
       <div className="scroll hz-scroll" style={{ padding: "14px 16px" }}>
-        {view === "pay" ? <MyPayBody /> : view === "ot" ? <OvertimeBody /> : view === "fix" ? <PunchFixBody /> : view === "leave" ? <LeaveBody /> : <>
+        {view === "pay" ? <MyPayBody /> : view === "ot" ? <OvertimeBody focusId={focus} /> : view === "fix" ? <PunchFixBody focusId={focus} /> : view === "leave" ? <LeaveBody focusId={focus} /> : <>
         {meQ.isLoading && <div style={{ color: "var(--mut)", fontSize: 13 }}>Loading...</div>}
         {meQ.isError && <div className="card" style={{ padding: 14, color: "var(--red)", fontSize: 13 }}>Could not load your attendance. Pull down or reopen to retry.</div>}
         {me && !me.linked && (
@@ -215,8 +221,9 @@ export function MobilePunch({ onBack }: { onBack: () => void }) {
               <div key={d.id} className="card" style={{ padding: "10px 12px", marginTop: 8, fontSize: 12.5 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", color: "var(--ink)", fontWeight: 600 }}>
                   <span>{formatDate(d.workDate)}</span>
-                  <span>{d.in ? `${d.in.clock} to ${d.out?.clock ?? "..."}` : d.status.replace(/_/g, " ").toLowerCase()}</span>
+                  <span>{d.in ? `${d.in.clock} to ${d.out?.clock ?? (d.forgotOut ? "no clock-out" : "...")}` : d.status.replace(/_/g, " ").toLowerCase()}</span>
                 </div>
+                {d.halfLeave && <div style={{ color: "var(--mut)", marginTop: 2 }}>{d.halfLeave}</div>}
                 {d.segments && d.segments.length > 1 && (
                   <div style={{ color: "var(--ink)", marginTop: 3, fontSize: 11.5 }}>
                     {d.segments.map((s, i) => (
@@ -227,7 +234,7 @@ export function MobilePunch({ onBack }: { onBack: () => void }) {
                   </div>
                 )}
                 <div style={{ color: "var(--mut)", marginTop: 2 }}>
-                  {[d.lateMin > 0 ? `late ${d.lateMin} min` : null, d.otMin > 0 ? `OT ${hm(d.otMin)}` : null, d.out?.source === "AUTO" ? "forgot to punch out" : null]
+                  {[d.lateMin > 0 ? `late ${d.lateMin} min` : null, d.otMin > 0 ? `OT ${hm(d.otMin)}` : null, d.forgotOut || d.out?.source === "AUTO" ? "forgot to punch out: half day docked until fixed" : null]
                     .filter(Boolean)
                     .join(" · ") || where(d.in)}
                 </div>

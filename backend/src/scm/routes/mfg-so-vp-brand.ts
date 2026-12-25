@@ -20,7 +20,7 @@
 import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { activeCompanySql, requireActiveCompanyId, scopeToCompanyId } from '../lib/companyScope';
-import { canViewAllSales } from '../lib/houzs-perms';
+import { canViewAllSalesOrders } from '../lib/houzs-perms';
 import { soDocOutOfScope } from '../lib/salesScope';
 import { recordSoAudit } from '../lib/so-audit';
 import { matchVpBrand } from '../lib/vp-brand';
@@ -60,7 +60,7 @@ mfgSoVpBrand.put('/:docNo/vp-brand', async (c) => {
     open_to_all: boolean | null;
   };
 
-  if (!canViewAllSales(c)) {
+  if (!canViewAllSalesOrders(c)) {
     const outOfScope = await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, false, {
       salespersonId: so.salesperson_id,
       accessStaffIds: so.access_staff_ids,

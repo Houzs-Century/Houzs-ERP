@@ -163,17 +163,20 @@ quotes.patch('/:id', async (c) => {
 
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
+  const scopeIds = await resolveSalesScopeIds(supabase, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  let upd = supabase
+    .from('quotes')
+    .update({
+      cart,
+      subtotal: Math.round(subtotal),
+      total: Math.round(total),
+    })
+    .eq('id', id)
+    .is('promoted_to_order_id', null)
+    .is('cancelled_at', null);
+  if (scopeIds) upd = upd.in('created_by', scopeIds);
   const { data, error } = await scopeToCompanyId(
-    supabase
-      .from('quotes')
-      .update({
-        cart,
-        subtotal: Math.round(subtotal),
-        total: Math.round(total),
-      })
-      .eq('id', id)
-      .is('promoted_to_order_id', null)
-      .is('cancelled_at', null),
+    upd,
     co.companyId,
   )
     .select('id, customer_name, total, updated_at')
@@ -194,8 +197,11 @@ quotes.patch('/:id/cancel', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
 
+  const scopeIds = await resolveSalesScopeIds(supabase, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  let read = supabase.from('quotes').select('id, cancelled_at, promoted_to_order_id').eq('id', id);
+  if (scopeIds) read = read.in('created_by', scopeIds);
   const { data: cur, error: readErr } = await scopeToCompanyId(
-    supabase.from('quotes').select('id, cancelled_at, promoted_to_order_id').eq('id', id),
+    read,
     co.companyId,
   ).maybeSingle();
   if (readErr) return c.json({ error: 'db_read_failed', detail: readErr.message }, 500);

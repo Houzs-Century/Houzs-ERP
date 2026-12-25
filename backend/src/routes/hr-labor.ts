@@ -26,7 +26,7 @@ import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
-import { minutesFromWorkDate, workClock } from "../scm/shared/hr-attendance";
+import { halfLeaveLabel, minutesFromWorkDate, workClock } from "../scm/shared/hr-attendance";
 import { punchDayHours, punchLateMinutes, rulesForEmployeeHours } from "../scm/shared/hr-labor";
 import { asDate } from "./lib/hr-attendance-view";
 import { payRulesResolver } from "./lib/hr-attendance-store";
@@ -132,6 +132,7 @@ hrLabor.get("/working-hours", async (c) => {
         employeeId: d.employee_id,
         workDate: d.work_date,
         status: d.status,
+        halfLeave: halfLeaveLabel(d.half_leave_status, d.half_leave_period),
         clockIn: inMin != null ? workClock(inMin) : null,
         clockOut: outMin != null ? workClock(outMin) : null,
         outSource: d.out_source,
@@ -197,7 +198,7 @@ hrLabor.post("/working-hours", async (c) => {
       updated_by: by,
     })
     .returning({ id: hr_working_hours.id });
-  await redockDay(db, co.companyId, employeeId, date);
+  await redockDay(db, co.companyId, employeeId, date, new Date());
   await audit(c, { action: "hr.working_hours.add", entityType: "hr_employee", entityId: employeeId, summary: `${emp.emp_no} ${date}: +${input.hours}h`, meta: input });
   return c.json({ id: row.id }, 201);
 });
@@ -218,7 +219,7 @@ hrLabor.patch("/working-hours/:id", async (c) => {
     .where(and(eq(hr_working_hours.company_id, co.companyId), eq(hr_working_hours.id, id)))
     .returning({ employee_id: hr_working_hours.employee_id, work_date: hr_working_hours.work_date });
   if (!done.length) return c.json({ error: "not_found_in_company" }, 404);
-  await redockDay(db, co.companyId, done[0].employee_id, done[0].work_date);
+  await redockDay(db, co.companyId, done[0].employee_id, done[0].work_date, new Date());
   await audit(c, { action: "hr.working_hours.edit", entityType: "hr_employee", entityId: done[0].employee_id, summary: `${done[0].work_date}: ${input.hours}h`, meta: input });
   return c.json({ ok: true });
 });
@@ -235,7 +236,7 @@ hrLabor.delete("/working-hours/:id", async (c) => {
     .where(and(eq(hr_working_hours.company_id, co.companyId), eq(hr_working_hours.id, id)))
     .returning({ employee_id: hr_working_hours.employee_id, work_date: hr_working_hours.work_date, hours: hr_working_hours.hours, source: hr_working_hours.source });
   if (!done.length) return c.json({ error: "not_found_in_company" }, 404);
-  await redockDay(db, co.companyId, done[0].employee_id, done[0].work_date);
+  await redockDay(db, co.companyId, done[0].employee_id, done[0].work_date, new Date());
   await audit(c, { action: "hr.working_hours.delete", entityType: "hr_employee", entityId: done[0].employee_id, summary: `${done[0].work_date}: removed ${done[0].hours}h`, meta: done[0] });
   return c.json({ ok: true });
 });
@@ -318,7 +319,7 @@ hrLabor.post("/hour-deductions/settle", async (c) => {
   if (!monthBounds(period)) return c.json({ error: "validation_failed", message: "Pick a month." }, 400);
   const today = todayMyt();
   if (`${period}-01` > today) return c.json({ error: "validation_failed", message: "That month has not started." }, 400);
-  const result = await settlePeriod(getDb(c.env), co.companyId, period, today);
+  const result = await settlePeriod(getDb(c.env), co.companyId, period, today, new Date());
   await audit(c, { action: "hr.hour_deductions.settle", entityType: "hr_period", entityId: period, summary: `Settled ${period}: ${result.docked} docked`, meta: result });
   return c.json(result);
 });

@@ -6,8 +6,11 @@
    available, transit); the last section for
    what names no bank, only when there is some; the day's label. */
 import { describe, expect, test, vi } from 'vitest';
-import type { DailyBankBoard } from './accounting-phase1-queries';
-import { DB_COLORS, TOTAL_BANK_LABEL, boardDayLabel, boardSourceLine, dailyBankSections, drawDailyBankCanvas, isDetailRow } from './daily-bank-report';
+import type { DailyBankBoard, DailyBankTfDue } from './accounting-phase1-queries';
+import {
+  DB_COLORS, TF_AFTER_LABEL, TF_REPAY_HEAD, TF_REPAY_TITLE, TOTAL_BANK_LABEL, boardDayLabel, boardSourceLine, dailyBankSections,
+  drawDailyBankCanvas, isDetailRow, tfRepayRows, tfRepayTotalSen,
+} from './daily-bank-report';
 
 const block = (over: Partial<DailyBankBoard['blocks'][number]>): DailyBankBoard['blocks'][number] => ({
   accountCode: '310-0010', accountName: 'CASH AT BANK - MAYBANK', start: null,
@@ -17,6 +20,33 @@ const block = (over: Partial<DailyBankBoard['blocks'][number]>): DailyBankBoard[
 const board = (over: Partial<DailyBankBoard>): DailyBankBoard => ({
   date: '2026-09-29', blocks: [], transit: [], totalClosingSen: 0, totalTransitSen: 0, pendingApprovalSen: 0, availableSen: 0,
   unassignedTransit: [], unassignedPending: [], book: 'ledger', notStarted: [], note: '', ...over,
+});
+
+const tfDue = (over: Partial<DailyBankTfDue>): DailyBankTfDue => ({
+  pvId: 'pv-1', pvNumber: 'HC-MBPV-2611-909', payee: 'DIGLANT', paidFrom: '310-0100', voucherDate: '2026-11-20',
+  dueDate: '2026-12-26', amountSen: 4_250_000, interestSen: 38_250, repaySen: 4_288_250, state: 'today', daysLeft: 0, ...over,
+});
+const TF_DUES = [
+  tfDue({ pvId: 'pv-o', pvNumber: 'HC-MBPV-2611-914', payee: 'DUNLOPILLO', dueDate: '2026-12-24', amountSen: 3_200_000, interestSen: null, repaySen: 3_200_000, state: 'overdue', daysLeft: -2 }),
+  tfDue({}),
+  tfDue({ pvId: 'pv-u', pvNumber: 'HC-MBPV-2611-903', payee: 'EADECO', dueDate: '2027-01-08', amountSen: 6_800_000, interestSen: 51_000, repaySen: 6_851_000, state: 'upcoming', daysLeft: 13 }),
+];
+
+describe('the trade finance still to repay (owner 2026-12-18: 一个column detail 和每个月subtotal)', () => {
+  test('each month\'s subtotal sits on its last line; a month of one line has its own', () => {
+    expect(tfRepayRows(TF_DUES).map((r) => [r.due.pvNumber, r.month, r.monthSubtotalSen])).toEqual([
+      ['HC-MBPV-2611-914', 'Dec 2026', null],
+      ['HC-MBPV-2611-909', 'Dec 2026', 7_488_250],
+      ['HC-MBPV-2611-903', 'Jan 2027', 6_851_000],
+    ]);
+    expect(tfRepayRows([])).toEqual([]);
+  });
+
+  test('the total is the server\'s, else the lines added up', () => {
+    expect(tfRepayTotalSen(board({ tfDues: TF_DUES, tfDueSen: 1 }))).toBe(1);
+    expect(tfRepayTotalSen(board({ tfDues: TF_DUES }))).toBe(14_339_250);
+    expect(tfRepayTotalSen(board({}))).toBe(0);
+  });
 });
 
 describe('dailyBankSections', () => {
@@ -171,6 +201,52 @@ describe('the exported picture', () => {
     expect(words).not.toContain('PAY TO / FROM');
     expect(lines(calls)).toEqual([]);
     expect(calls.filter((c) => c.op === 'strokeRect')).toHaveLength(1);
+  });
+
+  /* Owner 2026-12-18: 导出的照片也要包括; 也要显示现有的closing 减掉这个trade finance to repay;
+     一个column detail 和每个月subtotal. */
+  test('under the total bank balance, the trade finance to repay: each line, each month\'s subtotal in its own column, the total, then a bar with the total less it', () => {
+    const calls = draw(board({ book: 'cashbook', totalClosingSen: 9_042_00, tfDues: TF_DUES, tfDueSen: 14_339_250, blocks: [paidBank('UNICOM', 'Bill'), quietBank] }));
+    const t = texts(calls);
+    const at = (s: string) => t.find((c) => c.text === s)!;
+    expect(at(TF_REPAY_TITLE).args[1]).toBeGreaterThan(at(TOTAL_BANK_LABEL).args[1]!);
+    for (const h of TF_REPAY_HEAD) expect(at(h), h).toBeDefined();
+    const line = (pv: string) => at(pv).args[1]!;
+    const sub = at('9,042.00').args[0]!;
+    const detail = at('DETAIL (RM)').args[0]!;
+    expect(at('MONTH SUBTOTAL (RM)').args[0]).toBe(sub);
+    expect(detail).toBeLessThan(sub - 'MONTH SUBTOTAL (RM)'.length * 6);
+    expect(at('32,000.00').args).toEqual([detail, line('HC-MBPV-2611-914')]);
+    expect(at('42,882.50').args).toEqual([detail, line('HC-MBPV-2611-909')]);
+    expect(at('74,882.50').args).toEqual([sub, line('HC-MBPV-2611-909')]);
+    expect(t.filter((c) => c.args[0] === sub && c.args[1] === line('HC-MBPV-2611-914'))).toEqual([]);
+    expect(t.filter((c) => c.text === '68,510.00').map((c) => c.args)).toEqual([[detail, line('HC-MBPV-2611-903')], [sub, line('HC-MBPV-2611-903')]]);
+    expect(at('143,392.50').args).toEqual([sub, at('Total trade finance to repay').args[1]]);
+    expect([at('2026/12/24').fill, at('Overdue 2 days').fill]).toEqual([DB_COLORS.red, DB_COLORS.red]);
+    expect([at('2026/12/26').fill, at('Due this day').fill]).toEqual([DB_COLORS.orange, DB_COLORS.orange]);
+    expect(at('2027/01/08').fill).toBe(DB_COLORS.ink);
+    const bars = calls.filter((c) => c.op === 'fillRect' && c.fill === DB_COLORS.bar);
+    expect(bars).toHaveLength(3);
+    const after = at(TF_AFTER_LABEL);
+    expect(after.args[1]!).toBeGreaterThan(bars[2]!.args[1]!);
+    expect(after.args[1]!).toBeLessThan(bars[2]!.args[1]! + bars[2]!.args[3]!);
+    expect(at('(134,350.50)').args).toEqual([sub, after.args[1]]);
+    expect(calls.filter((c) => c.op === 'strokeRect')).toHaveLength(3);
+    const [background] = calls;
+    expect(t.at(-1)!.text).toBe(boardSourceLine(board({ book: 'cashbook' })));
+    expect(t.at(-1)!.args[1]!).toBeLessThan(background!.args[3]!);
+  });
+
+  test('a trade finance list that could not be read says so in red, with no total and no bar; nothing owed, nothing drawn', () => {
+    const calls = draw(board({ blocks: [quietBank], tfDues: [], tfDueSen: 0, tfDuesError: 'payment vouchers: timeout' }));
+    const t = texts(calls);
+    expect(t.find((c) => c.text === 'The trade finance list could not be read: payment vouchers: timeout')?.fill).toBe(DB_COLORS.red);
+    expect(t.some((c) => c.text === TF_AFTER_LABEL || c.text === 'Total trade finance to repay')).toBe(false);
+    expect(calls.filter((c) => c.op === 'fillRect' && c.fill === DB_COLORS.bar)).toHaveLength(2);
+    expect(calls.filter((c) => c.op === 'strokeRect')).toHaveLength(0);
+    const [background] = calls;
+    expect(t.at(-1)!.args[1]!).toBeLessThan(background!.args[3]!);
+    expect(texts(draw(board({ blocks: [quietBank], tfDues: [], tfDueSen: 0, tfDuesError: null }))).some((c) => c.text === TF_REPAY_TITLE)).toBe(false);
   });
 
   /* Owner 2026-11-26 (total bank balance 不见了): the page's all-banks closing was never in the picture. */

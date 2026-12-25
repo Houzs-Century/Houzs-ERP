@@ -236,17 +236,19 @@ describe('the SO list rolls up the shared rule, not a raw stored column', () => 
     expect(listEnrichmentRoute.split('stock_status_effective:').length - 1).toBe(1);
   });
 
-  it('the list no longer runs computeMrp — the deferred endpoint reads the list snapshot, the detail stays live', () => {
+  it('the list no longer runs computeMrp — the deferred endpoint and the detail read the list snapshot', () => {
     /* The whole point of the deferral: opening the list must not pay a full MRP
        run. Neither route calls computeMrp itself: soCoverage (GET /:docNo/items
-       and the deferred GET /:docNo/coverage) takes the live shared run
-       (lib/live-mrp-memo.ts), and the list enrichment reads the 15-min list
+       and the deferred GET /:docNo/coverage) takes coverageMrp (YH 14 Dec 2026:
+       the list snapshot unless this order was saved after it, else the live
+       shared run in lib/live-mrp-memo.ts), and the list enrichment reads the list
        snapshot through resolveListMrp (lib/list-mrp-source.ts, owner 2026-11-10),
        which falls back to that same shared run only when the snapshot is
        missing, stale or Refresh was asked. */
     expect(mfgSalesOrders).not.toContain('mrpForListProm');
     expect(mfgSalesOrders.split('computeMrp(').length - 1).toBe(0);
-    expect(mfgSalesOrders.split('sharedLiveMrp(').length - 1).toBe(1); // soCoverage only
+    expect(mfgSalesOrders.split('sharedLiveMrp(').length - 1).toBe(0);
+    expect(mfgSalesOrders.split('coverageMrp(').length - 1).toBe(1); // soCoverage only
     expect(liveMrpMemo.split('computeMrp(').length - 1).toBe(1);
     /* The enrichment endpoint takes it once, OFF the list's critical path, and
        flattens it with the pure mrpLineCoverage — never a second run. */

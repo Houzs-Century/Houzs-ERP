@@ -4,7 +4,7 @@ import { authedFetch } from './authed-fetch';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import type { PoOutstandingLineRow } from './po-outstanding-rollup';
 
-// eslint-disable-next-line react-hooks/rules-of-hooks
+// eslint-disable-next-line react-hooks-js/rules-of-hooks
 const baseQuery = <T>(key: string[], path: string) => useQuery({
   queryKey: key,
   queryFn: () => authedFetch<T>(path),

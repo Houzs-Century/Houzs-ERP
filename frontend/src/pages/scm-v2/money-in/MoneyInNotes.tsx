@@ -34,6 +34,7 @@ import { useArInvoices } from '../../../vendor/scm/lib/ar-invoice-queries';
 import {
   useCancelCreditNote, useCreditNoteDetail, useCreditNoteFromReturn, useCreditNotes, type CreditNoteDetail, type NoteKind,
 } from '../../../vendor/scm/lib/credit-note-queries';
+import { cancelReturnNoteText } from '../../../vendor/scm/lib/return-credit-state';
 import { useCancelDebtorBill } from '../../../vendor/scm/lib/accounting-queries';
 import { authedFetch } from '../../../vendor/scm/lib/authed-fetch';
 import type { PdfAction } from '../../../vendor/scm/lib/pdf-common';
@@ -196,9 +197,9 @@ export function MoneyInNotes() {
     },
   } : {
     title: `Cancel ${asking.no}?`,
-    body: asking.status === 'posted'
+    body: (asking.status === 'posted'
       ? `Its journal is reversed by a contra dated today. The note stays on file as cancelled.${asking.knocks && asking.knocks.appliedSen > 0 ? ` Its knock-off against the ${asking.otherDebtor ? 'bills' : 'invoices'} is undone.` : ''}`
-      : 'The draft stays on file as cancelled.',
+      : 'The draft stays on file as cancelled.') + cancelReturnNoteText(asking.note?.delivery_return_id),
     tone: 'undo', goLabel: 'Cancel note',
     onGo: () => {
       setAskError(null);

@@ -2,7 +2,8 @@
  * Trigger: 2990-PO-2612-042 ("Transfer from Sales Order: 2990-SO-2611-158") was
  * pooled and consumed by the earlier 2990-SO-2611-109, so -158 read short and MRP
  * asked for another PO. The PO now covers only its own line; the line with no PO
- * of its own is the short one. 2990 bedframe stays pooled.
+ * of its own is the short one. 2990 bedframe stays pooled on an order created
+ * before 2026-12-17; on a newer order it binds too (owner 2026-12-17, at the end).
  */
 import { describe, expect, test } from 'vitest';
 import { computeMrp } from './mrp';
@@ -130,5 +131,52 @@ describe('guard: 2990 bedframe stays pooled', () => {
     expect(lineOf(res, 'si-109').poNumber).toBe('2990-PO-2612-042');
     expect(lineOf(res, 'si-109').shortageQty).toBe(0);
     expect(lineOf(res, 'si-158').shortageQty).toBe(4);
+  });
+});
+
+/* OWNER 2026-12-17: 2990 bedframe / sofa bind on a sales order CREATED from
+ * 2026-12-17 (c2_order_bound). An older order stays pooled even when a PO is
+ * raised for it today. Free stock fills a bound line with no PO, no DS number. */
+const FABRIC = { fabricCode: 'KN-01' };
+const VK = 'fabriccode=kn-01';
+const bedframeWorld = (o: { newOrder: boolean; po: boolean; lots?: Row[]; balances?: Row[]; oldReady?: number }) => fakeSb(Object.fromEntries(Object.entries({
+  ...BASE_TABLES,
+  warehouses: [{ id: 'PG', code: 'PG', name: 'PENANG', is_active: true }],
+  mfg_products: [{ id: 'p1', code: 'NOVA-(Q)', name: 'NOVA-(Q)', category: 'BEDFRAME' }],
+  mfg_sales_order_items: [
+    { ...line('si-109', '2990-SO-2612-109', 'bedframe', 'NOVA-(Q)', 4, '2026-12-20'), variants: FABRIC, c2_order_bound: false,
+      ...(o.oldReady ? { stock_status: 'READY', stock_qty_ready: o.oldReady } : {}) },
+    { ...line('si-158', '2990-SO-2612-158', 'bedframe', 'NOVA-(Q)', 4, '2027-01-03'), variants: FABRIC, c2_order_bound: o.newOrder },
+  ],
+  purchase_order_items: o.po ? [{ ...poLine('bedframe', 'NOVA-(Q)', 4, 'si-158'), variants: FABRIC }] : [],
+  inventory_lots: o.lots ?? [],
+  inventory_balances: o.balances ?? [],
+}).map(([t, rows]) => [t, (rows as Row[]).map((r) => ({ company_id: 2, ...r }))])));
+
+describe('2990 bedframe on an order created from 2026-12-17: its PO covers only it', () => {
+  test('the new order is covered by its own PO; the earlier pooled order is short', async () => {
+    const res = await computeMrp(bedframeWorld({ newOrder: true, po: true }) as unknown as SbArg, opts);
+    expect(lineOf(res, 'si-158').poNumber).toBe('2990-PO-2612-042');
+    expect(lineOf(res, 'si-158').shortageQty).toBe(0);
+    expect(lineOf(res, 'si-109').poNumber).toBeNull();
+    expect(lineOf(res, 'si-109').shortageQty).toBe(4);
+  });
+
+  test('an OLD order with a PO raised today stays pooled: the earlier delivery date takes it', async () => {
+    const res = await computeMrp(bedframeWorld({ newOrder: false, po: true }) as unknown as SbArg, opts);
+    expect(lineOf(res, 'si-109').poNumber).toBe('2990-PO-2612-042');
+    expect(lineOf(res, 'si-158').shortageQty).toBe(4);
+  });
+
+  test('free stock covers the new bound line with no PO, no DS number; an older order READY on stock keeps it', async () => {
+    const lot = { warehouse_id: 'PG', item_code: 'NOVA-(Q)', variant_key: VK, batch_no: null, qty_remaining: 6, received_at: '2026-12-01T00:00:00Z' };
+    const res = await computeMrp(bedframeWorld({
+      newOrder: true, po: false, oldReady: 4,
+      lots: [lot], balances: [{ warehouse_id: 'PG', item_code: 'NOVA-(Q)', variant_key: VK, qty: 6 }],
+    }) as unknown as SbArg, opts);
+    expect(lineOf(res, 'si-158').stockQty).toBe(2);
+    expect(lineOf(res, 'si-158').shortageQty).toBe(2);
+    expect(lineOf(res, 'si-109').stockQty).toBe(4);
+    expect(lineOf(res, 'si-109').shortageQty).toBe(0);
   });
 });

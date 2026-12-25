@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { labelInFrontend, repoFileSize, routeExists } from "../../scripts/lib/frontend-honesty.mjs";
 import { SHOTS } from "./mcp-help-shots";
-import { annotatedHtml, annotatedSvg, resolveShot, SHOT_NOTE, showMeText } from "./mcp-show-me";
+import { annotatedSvg, resolveShot, SHOT_NOTE, showMeText } from "./mcp-show-me";
 import { MCP_TOOLS } from "../routes/mcp";
 
 const RECAPTURE = "re-capture screenshots: npm run capture:help-shots";
@@ -46,8 +46,7 @@ describe("show_me", () => {
     expect(svg).toContain('stroke="#e11d48"');
     expect(svg).toContain("<polygon");
     expect(svg).toContain("Press &quot;New &lt;x&gt;&quot;");
-    expect(annotatedHtml(svg, "t")).toContain("<svg");
-    const t = showMeText(hit, "https://erp.test", "https://erp.test/api/mcp/export/k");
+    const t = showMeText(hit, "https://erp.test", true);
     expect(t.note).toBe(SHOT_NOTE);
     expect(t.openThePage).toContain("highlight=");
   });

@@ -2614,6 +2614,7 @@ async function recordScanReceiptPayments(
     if (row.methodGuessed) noteParts.push('method not read — assumed card terminal (Merchant)');
     try {
       const { errorMessage } = await recordSoPaymentRow(svc, {
+        connect: null,
         docNo: args.docNo,
         paidAt: row.paidAt,
         method: row.method,

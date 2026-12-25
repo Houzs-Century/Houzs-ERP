@@ -223,7 +223,7 @@ describe('loadPackingDay — PO and Rack of lines with no dispatch stamp', () =>
     expect(forty.day.dayDos.flatMap((d) => d.items)).toHaveLength(200);
     // Measured 2026-12-09: 28 statements for the whole 40-DO / 200-line day (12 of them the worked-out resolver, the rest the source chains and the day), the same as for 5 DOs.
     expect(forty.calls.length).toBe(five.calls.length);
-    expect(forty.calls.length).toBe(28);
+    expect(forty.calls.length).toBe(29); // owner 2026-12-22: one more read, the DOs with a date of their own
   });
 });
 

@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, type MouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { markWorkspaceOpenIntent } from "./workspaceTabs";
 
@@ -15,4 +15,9 @@ export function useOpenDocInTab(): (path: string) => void {
     },
     [navigate],
   );
+}
+
+/** The same for a <Link> to a document; a ctrl / cmd / shift click stays the browser's. */
+export function markDocLinkOpen(e: MouseEvent): void {
+  if (!e.metaKey && !e.ctrlKey && !e.shiftKey) markWorkspaceOpenIntent(true);
 }

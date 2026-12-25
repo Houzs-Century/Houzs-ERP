@@ -192,8 +192,8 @@
       "why": "Reached only after the loadFailed arm above it has been ruled out; the failed read renders its own panel with a Retry button."
     },
     {
-      "file": "frontend/src/pages/scm-v2/DeliveryPlanning.tsx",
-      "text": "parts.push(`Skipped ${res.skipped.length} already fully delivered: ${res.skipped.map((r) => r.docNo).join(', ')}.`);",
+      "file": "frontend/src/vendor/scm/lib/convert-not-ready.ts",
+      "text": "if (done.length > 0) parts.push(`Skipped ${done.length} already fully delivered: ${done.map((r) => r.docNo).join(', ')}.`);",
       "why": "Reports what the server DID, document by document, and names each one — a per-document result the caller can check, not a conclusion drawn from an absence."
     },
     {
@@ -340,6 +340,11 @@
       "file": "frontend/src/vendor/pos2990/shared/hr-commission.v5.test.ts",
       "text": "expect(carriedChanges(baselinesOf([p1, p2]), new Map()), 'P3 has nothing left to take').toEqual([]);",
       "why": "A test assertion message in a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. It names what the carry maths must return for an order already taken back; no screen shows it."
+    },
+    {
+      "file": "frontend/src/auth/AuthGate.phoneNotifications.test.tsx",
+      "text": "expect(screen.queryByText(\"You're all caught up.\")).toBeNull();",
+      "why": "A test asserting the claim is ABSENT while notices are waiting. Quoting a claim in order to forbid it is the opposite of making it."
     }
   ]
 }

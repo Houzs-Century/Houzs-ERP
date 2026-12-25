@@ -23,8 +23,14 @@ function systemTag(source: string | null | undefined): string {
       return "Amendment";
     case "product_request":
       return "Product request";
+    case "ai_brief":
+      return "Morning brief";
+    case "ai_alert":
+      return "Alert";
     case "ack_escalation":
       return "Team";
+    case "hr_request":
+      return "HR";
     default:
       return "System";
   }

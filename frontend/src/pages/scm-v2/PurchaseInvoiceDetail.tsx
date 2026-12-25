@@ -53,7 +53,10 @@ import {
   useDeletePurchaseInvoiceItem,
   useCancelPurchaseInvoice,
   usePostPurchaseInvoice,
+  tellPiLedgerGap,
+  PI_SAVED_NOT_IN_LEDGER,
 } from '../../vendor/scm/lib/purchase-invoice-queries';
+import type { PiLedgerOutcome } from '../../vendor/scm/lib/pi-ledger-outcome';
 import {
   useSuppliers, useSupplierDetail, useOutstandingGrnItems,
   type BindingRow, type SupplierRow, type OutstandingGrnItem,
@@ -176,6 +179,11 @@ export function mergeEditLines(prev: EditLine[], items: PiItemRow[]): EditLine[]
   return [...kept, ...items.filter((it) => !named.has(it.id)).map(draftFromItem)];
 }
 
+const ledgerOf = (answer: unknown): PiLedgerOutcome | undefined =>
+  (answer as { ledger?: PiLedgerOutcome } | undefined)?.ledger;
+
+/** Saves the changed lines one by one and returns what the LAST save said about the
+ *  ledger (`headerLedger` when no line was saved): each answer is for the whole invoice. */
 export async function saveEditLines(
   piId: string,
   editLines: EditLine[],
@@ -185,7 +193,9 @@ export async function saveEditLines(
     update: (body: { id: string; itemId: string } & Record<string, unknown>) => Promise<unknown>;
     saved: (rid: string, itemId: string) => void;
   },
-): Promise<void> {
+  headerLedger: PiLedgerOutcome | undefined,
+): Promise<PiLedgerOutcome | undefined> {
+  let ledger = headerLedger;
   const byId = new Map(items.map((it) => [it.id, it]));
   for (const d of editLines) {
     if (!d.itemId) {
@@ -202,6 +212,7 @@ export async function saveEditLines(
         itemGroup:      d.category,
         variants:       Object.keys(d.variants).length ? d.variants : undefined,
       });
+      ledger = ledgerOf(added);
       const addedId = (added as { item?: { id?: string } } | undefined)?.item?.id;
       if (addedId) api.saved(d.rid, addedId);
       continue;
@@ -217,7 +228,7 @@ export async function saveEditLines(
       (d.discountSen ?? 0) !== (it.discount_sen ?? 0) ||
       JSON.stringify(d.variants ?? {}) !== JSON.stringify((it.variants as Record<string, unknown> | null) ?? {});
     if (!changed) continue;
-    await api.update({
+    ledger = ledgerOf(await api.update({
       id: piId, itemId: d.itemId,
       itemCode:   d.itemCode,
       materialName:   d.materialName || d.itemCode,
@@ -226,8 +237,9 @@ export async function saveEditLines(
       discountSen:  d.discountSen ?? 0,
       itemGroup:      d.category,
       variants:       d.variants ?? {},
-    });
+    }));
   }
+  return ledger;
 }
 
 export const PurchaseInvoiceDetail = () => {
@@ -473,17 +485,18 @@ export const PurchaseInvoiceDetail = () => {
     }
     setSavingDraft(true);
     try {
-      if (headerDraft) {
-        await updateHeader.mutateAsync({ id: pi.id, ...(headerDraft as Record<string, unknown>) });
-      }
-      await saveEditLines(pi.id, editLines, items, {
+      const header = headerDraft
+        ? await updateHeader.mutateAsync({ id: pi.id, ...(headerDraft as Record<string, unknown>) })
+        : undefined;
+      const ledger = await saveEditLines(pi.id, editLines, items, {
         add: (b) => addItem.mutateAsync(b),
         update: (b) => updateItem.mutateAsync(b),
         saved: (rid, itemId) => patchLine(rid, { itemId }),
-      });
+      }, header?.ledger);
       setIsEditing(false);
       setHeaderDraft(null);
       setEditLines([]);
+      void tellPiLedgerGap(PI_SAVED_NOT_IN_LEDGER, ledger);
     } catch (e) {
       notify({ title: 'Save failed', body: `${e instanceof Error ? e.message : 'Something went wrong.'}`, tone: 'error' });
     } finally {

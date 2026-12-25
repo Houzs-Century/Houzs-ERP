@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { PinPad } from "../PinPad";
 import { afterWrongPin, findCashierById, fmtDateRange, fmtMyt, freshLock, lockedFor, loginTiles, syncTone, type LockState } from "../loginRules";
-import { currentManager, forgetManager, lastEmail, managerLogin, resumeManager, type Manager, type ManagerContext } from "../manager";
+import { currentManager, forgetManager, lastEmail, managerLogin, managerVerifyCode, resumeManager, type Manager, type ManagerContext } from "../manager";
 import { verifyPin } from "../pin";
 import { APP_VERSION, applyUpdate, isStandalone, onInstallAvailable, promptInstall } from "../pwa";
 import { ReconnectBanner, SyncPanel } from "../sell/SyncPanel";
@@ -48,6 +48,8 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
   const [password, setPassword] = useState("");
   const [managerBusy, setManagerBusy] = useState(false);
   const [managerError, setManagerError] = useState<string | null>(null);
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState("");
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -92,12 +94,16 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
     }
   }
   async function signInManager() {
-    if (!email.trim() || !password) { setManagerError("Email and password, please."); return; }
+    if (!challenge && (!email.trim() || !password)) { setManagerError("Email and password, please."); return; }
+    if (challenge && !code.trim()) { setManagerError("Enter the code, please."); return; }
     setManagerBusy(true);
     setManagerError(null);
     try {
-      const r = await managerLogin(email, password, keep);
+      const r = challenge ? await managerVerifyCode(challenge, code, keep, email) : await managerLogin(email, password, keep);
       setPassword("");
+      setCode("");
+      if (r.kind === "code") { setChallenge(r.challenge); return; }
+      setChallenge(null);
       onManager(r.manager, r.context);
     } catch (e) {
       setManagerError(e instanceof Error ? e.message : "Sign-in failed");
@@ -190,11 +196,18 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
               <form className="card" style={{ maxWidth: 440 }} onSubmit={(e) => { e.preventDefault(); void signInManager(); }}>
                 <h2 style={{ marginTop: 0 }}>{setUp ? "Manager sign-in" : "Sign in to Houzs POS"}</h2>
                 <p className="muted" style={{ marginTop: 0 }}>{setUp ? "Owner or admin: your ERP account opens the POS as a supervisor." : "Owner or admin: sign in with your ERP account. Cashiers get their name tiles once the device is set up in Settings."}</p>
-                <label className="field"><span>ERP email</span><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus={!setUp} /></label>
-                <label className="field"><span>Password</span><input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus={!setUp && !!email} /></label>
-                <label className="row small" style={{ marginBottom: 10 }}><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep me signed in on this device</label>
+                {challenge ? (
+                  <label className="field"><span>Code from your authenticator app, or a backup code</span><input type="text" autoComplete="one-time-code" autoCorrect="off" value={code} onChange={(e) => setCode(e.target.value)} autoFocus /></label>
+                ) : (
+                  <>
+                    <label className="field"><span>ERP email</span><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus={!setUp} /></label>
+                    <label className="field"><span>Password</span><input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus={!setUp && !!email} /></label>
+                    <label className="row small" style={{ marginBottom: 10 }}><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep me signed in on this device</label>
+                  </>
+                )}
                 {managerError && <div className="banner offline" style={{ marginBottom: 10 }}>{managerError}</div>}
-                <button type="submit" className="btn primary" disabled={managerBusy || online === false}>{managerBusy ? "Signing in…" : "Sign in"}</button>
+                <button type="submit" className="btn primary" disabled={managerBusy || online === false}>{managerBusy ? "Signing in…" : challenge ? "Verify" : "Sign in"}</button>
+                {challenge && <button type="button" className="btn link" onClick={() => { setChallenge(null); setCode(""); setManagerError(null); }}>Back</button>}
               </form>
             )}
           </div>

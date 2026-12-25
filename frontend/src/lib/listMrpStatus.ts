@@ -1,6 +1,6 @@
 /* "MRP as of hh:mm" on the PO / GRN / PI / SO lists (owner 2026-11-10).
 
-   The list enrichments read the 15-min stored MRP snapshot instead of running
+   The list enrichments read the stored MRP snapshot instead of running
    live MRP on every open (backend/src/scm/lib/list-mrp-source.ts). Each response
    says which answer it used in `mrp`; a list page fetches in chunks, so the
    chunks' answers are combined here into the one line the page shows. Pure, so

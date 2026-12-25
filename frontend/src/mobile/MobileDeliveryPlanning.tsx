@@ -1,3 +1,7 @@
+import { rowPartOf, rowRefOf, soRowTarget } from "../../../shared/src/lib/fleet-day/row-target";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
+import { MobileDeliverBefore } from "./MobileDeliverBefore";
+import { transferPendingSentence } from "../vendor/scm/lib/transfer-pending";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { withSavedCrew } from "../vendor/scm/lib/saved-crew";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,6 +15,9 @@ import { idempotentInit, useIdempotencyKey } from "../lib/idempotency";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
+import { useNotReadyChoice } from "../vendor/scm/components/NotReadyChoiceDialog";
+import { AddressNotConfirmedError } from "../vendor/scm/lib/address-check";
+import { convertBody, notReadyLinesOf, picksByDoc, type ConvertPickLine } from "../vendor/scm/lib/convert-not-ready";
 import {
   useDeliveryPlanningLines,
   type PlanningLineItem,
@@ -36,6 +43,7 @@ import { isDispatched } from "./runSheetDispatch";
 import { isSetupDismantleJob } from "./setupDismantleJob";
 import { runSheetTieBreak, timeSlotEndMin } from "./runSheetOrder";
 import { instantToMytLocal, mytDayOfValue, todayMyt } from "../vendor/scm/lib/dates";
+import { navLinks } from "../vendor/scm/lib/nav-links";
 
 /* ------------------------------------------------------------------ *
  * Mobile Delivery Planning — driver run-sheet screen (v2 job card).
@@ -65,6 +73,9 @@ type DeliveryOrderRef = {
 
 type BoardRow = {
   so_doc_no: string;
+  split_part?: "do" | "balance" | null;
+  row_key?: string | null;
+  row_do_id?: string | null;
   debtor_code: string | null;
   debtor_name: string | null;
   phone: string | null;
@@ -82,6 +93,7 @@ type BoardRow = {
   customer_delivery_date: string | null;
   amended_delivery_date: string | null;
   effective_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   processing_date: string | null;
   trip_date?: string | null;
   trip_stop_no?: number | null;
@@ -111,10 +123,12 @@ type BoardRow = {
   dp_job_type?: string | null;
   assr_id?: number | null;
   job_kind?: string | null;
+  transfer_pending?: string | null;
   shipout_date?: string | null;
   customer_delivered_date?: string | null;
   eta_arriving_port?: string | null;
   delivery_substatus?: string | null;
+  so_note?: string | null;
   do_date?: string | null;
   crew: Crew;
   delivery_orders?: DeliveryOrderRef[];
@@ -234,11 +248,14 @@ export function MobileDeliveryPlanning({
   onOpen,
   onPod,
   completedDoNumber,
+  showSoNote,
 }: {
   onBack: () => void;
   onOpen?: (docNo: string) => void;
   onPod?: (doNumber: string, companyCode?: string | null) => void;
   completedDoNumber: string | null;
+  /** The office entry shows the SO's own note; the driver entry never does (owner 2026-12-22). */
+  showSoNote: boolean;
 }) {
   const [day, setDay] = useState<Day>("today");
   const [openStop, setOpenStop] = useState<string | null>(null);
@@ -319,18 +336,18 @@ export function MobileDeliveryPlanning({
     const at = run.findIndex((o) => latestDo(o)?.do_number === completedDoNumber);
     const next = run.slice(at + 1).find((o) => !stopFlags(o).done) ?? run.find((o) => !stopFlags(o).done);
     setDay("today");
-    setOpenStop(next ? next.so_doc_no : null);
+    setOpenStop(next ? rowRefOf(next) : null);
   }, [completedDoNumber, data, buckets]);
 
   const [advanceAfter, setAdvanceAfter] = useState<string | null>(null);
   useEffect(() => {
     if (!advanceAfter) return;
     const run = buckets.today;
-    const at = run.findIndex((o) => o.so_doc_no === advanceAfter);
+    const at = run.findIndex((o) => rowRefOf(o) === advanceAfter);
     if (at >= 0 && !stopFlags(run[at]!).done) return;
     setAdvanceAfter(null);
     const next = run.slice(at + 1).find((o) => !stopFlags(o).done) ?? run.find((o) => !stopFlags(o).done);
-    setOpenStop(next ? next.so_doc_no : null);
+    setOpenStop(next ? rowRefOf(next) : null);
   }, [advanceAfter, buckets]);
 
   const list = buckets[day];
@@ -355,12 +372,12 @@ export function MobileDeliveryPlanning({
   }, [list]);
 
   const detailOrder = openStop
-    ? (allOrders.find((o) => o.so_doc_no === openStop) ?? null)
+    ? (allOrders.find((o) => rowRefOf(o) === openStop) ?? null)
     : null;
   const detailSeq = detailOrder
     ? Math.max(
         0,
-        list.findIndex((o) => o.so_doc_no === detailOrder.so_doc_no),
+        list.findIndex((o) => rowRefOf(o) === rowRefOf(detailOrder)),
       ) + 1
     : 0;
 
@@ -370,8 +387,8 @@ export function MobileDeliveryPlanning({
   const liveDo = useLiveDoStop(detailOrder && !detailJob ? (latestDo(detailOrder)?.do_number ?? null) : null).data?.deliveryOrder;
   if (detailOrder && detailJob) {
     return (
-      <MobileJobStop key={jobKey(detailJob)} jobRef={detailJob} seq={detailSeq} onBack={() => setOpenStop(null)}
-        onDone={() => setAdvanceAfter(detailOrder.so_doc_no)} />
+      <MobileJobStop key={jobKey(detailJob)} jobRef={detailJob} seq={detailSeq} showSoNote={showSoNote} onBack={() => setOpenStop(null)}
+        onDone={() => setAdvanceAfter(rowRefOf(detailOrder))} />
     );
   }
   if (detailOrder) {
@@ -380,6 +397,7 @@ export function MobileDeliveryPlanning({
         order={withLiveDo(detailOrder, liveDo)}
         seq={detailSeq}
         isToday={isToday}
+        showSoNote={showSoNote}
         onBack={() => setOpenStop(null)}
         onOpen={onOpen}
         onPod={onPod}
@@ -620,15 +638,15 @@ export function MobileDeliveryPlanning({
             {list.length > 0 && (
               <MobileVirtualList
                 items={list}
-                getKey={(o) => o.so_doc_no}
+                getKey={rowRefOf}
                 estimateHeight={120}
                 renderItem={(o, i) => (
                   <StopCard
-                    key={o.so_doc_no}
+                    key={rowRefOf(o)}
                     o={o}
                     seq={i + 1}
                     isToday={isToday}
-                    onOpen={() => setOpenStop(o.so_doc_no)}
+                    onOpen={() => setOpenStop(rowRefOf(o))}
                   />
                 )}
               />
@@ -866,6 +884,15 @@ function StopCard({
         }}
       >
         <JobTypeChip o={o} />
+        {o.transfer_pending && (
+          <span
+            data-testid="transfer-pending-marker"
+            title={transferPendingSentence(o.transfer_pending)}
+            style={{ fontSize: 10, fontWeight: 800, color: "#8a5a00", background: "rgba(180,120,20,0.14)", padding: "3px 8px", borderRadius: 7, whiteSpace: "nowrap" }}
+          >
+            Transfer not received
+          </span>
+        )}
         <StopPill o={o} isToday={isToday} />
         <DaysLeftChip days={o.days_left} done={st === "done"} />
         {o.delivery_substatus && o.delivery_substatus.trim() ? (
@@ -873,6 +900,12 @@ function StopCard({
         ) : null}
         {htype && <MetaChip>{htype}</MetaChip>}
         {hasDisposal && <MetaChip>Disposal</MetaChip>}
+        {o.customer_deliver_by_date && (
+          <MetaChip>
+            {DELIVER_BEFORE_LABEL}{" "}
+            <MobileDeliverBefore text={dm(o.customer_deliver_by_date)} late={isAfterDeliverBefore(o.effective_delivery_date, o.customer_deliver_by_date)} style={null} />
+          </MetaChip>
+        )}
       </div>
       {(addr || pc) && (
         <div
@@ -1157,6 +1190,7 @@ function StopDetail({
   order,
   seq,
   isToday,
+  showSoNote,
   onBack,
   onOpen,
   onPod,
@@ -1164,6 +1198,7 @@ function StopDetail({
   order: BoardRow;
   seq: number;
   isToday: boolean;
+  showSoNote: boolean;
   onBack: () => void;
   onOpen?: (docNo: string) => void;
   onPod?: (doNumber: string, companyCode?: string | null) => void;
@@ -1177,6 +1212,7 @@ function StopDetail({
   const canOperateDo = canOperateDeliveryOrders(user, can, pageAccess);
   const canDoSteps = canOperateDo || canDriverCompleteDelivery(user);
   const idemKey = useIdempotencyKey();
+  const notReadyChoice = useNotReadyChoice();
 
   const { started, arrived, done } = stopFlags(order);
   const st = trackState(order, isToday);
@@ -1188,6 +1224,7 @@ function StopDetail({
   const eff = dm(effDateOf(order));
   const timeWindow = (order.time_range && order.time_range.trim()) || "";
   const phoneTel = (order.phone || "").replace(/[^0-9+]/g, "");
+  const nav = navLinks(order.address, order.postcode);
   const startAt = hhmm(order.departure_at || order.arrival_at);
   const arriveAt = hhmm(order.arrival_at);
   const doneAt = hhmm(order.customer_delivered_date);
@@ -1210,23 +1247,24 @@ function StopDetail({
 
   const convert = useMutation({
     mutationFn: async () => {
-      const { lines } = await authedFetch<{
-        lines: Array<{ soItemId: string; docNo: string; remaining: number }>;
-      }>(
+      const { lines } = await authedFetch<{ lines: ConvertPickLine[] }>(
         `/delivery-orders-mfg/deliverable-so-lines?docNos=${encodeURIComponent(
           order.so_doc_no,
         )}`,
       );
-      const picks = (lines ?? [])
-        .filter((l) => l.soItemId && l.remaining > 0)
-        .map((l) => ({ soItemId: l.soItemId, qty: l.remaining }));
+      const all = lines ?? [];
+      const notReady = notReadyLinesOf(all);
+      const choice = notReady.length > 0 ? await notReadyChoice.ask(notReady) : null;
+      if (notReady.length > 0 && choice == null) throw new Error("cancelled");
+      const picks = picksByDoc(all, choice ?? "all").get(order.so_doc_no) ?? [];
       if (picks.length === 0) {
-        throw new Error("already_delivered");
+        throw new Error(notReady.length > 0 ? "none_ready" : "already_delivered");
       }
-      return authedFetch<{ id: string; doNumber: string }>(
+      const res = await authedFetch<{ id: string; doNumber: string }>(
         `/delivery-orders-mfg/from-sos`,
-        idempotentInit(idemKey, { method: "POST", body: JSON.stringify({ picks }) }),
+        idempotentInit(idemKey, { method: "POST", body: convertBody(picks, choice, "ask") }),
       );
+      return { ...res, leftNotReady: choice === "ready_only" ? notReady : [] };
     },
     onSuccess: async () => {
       await invalidate();
@@ -1234,11 +1272,13 @@ function StopDetail({
   });
 
   const saveFields = useMutation({
-    mutationFn: (body: Record<string, unknown>) =>
-      authedFetch<{ ok: true; no_do_hint: string | null }>(
-        `/delivery-planning/so/${encodeURIComponent(order.so_doc_no)}/fields`,
-        { method: "PATCH", body: JSON.stringify(body) },
-      ),
+    mutationFn: (body: Record<string, unknown>) => {
+      const { type, id, ...only } = soRowTarget(order);
+      return authedFetch<{ ok: true; no_do_hint: string | null }>(
+        `/delivery-planning/${type}/${encodeURIComponent(id)}/fields`,
+        { method: "PATCH", body: JSON.stringify({ ...only, ...body }) },
+      );
+    },
     onSuccess: async () => {
       await invalidate();
     },
@@ -1292,11 +1332,18 @@ function StopDetail({
     });
     if (!go) return;
     try {
-      await convert.mutateAsync();
-      await notify({ title: "Delivery order created", body: "You can now start and complete this stop." });
+      const res = await convert.mutateAsync();
+      const left = res.leftNotReady.length > 0
+        ? ` Left on the order for later (not ready): ${res.leftNotReady.map((l) => l.itemCode).join(", ")}.`
+        : "";
+      await notify({ title: "Delivery order created", body: `You can now start and complete this stop.${left}` });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Something went wrong.";
-      if (msg === "already_delivered") {
+      if (msg === "cancelled") return;
+      if (e instanceof AddressNotConfirmedError && onOpen) { onOpen(order.so_doc_no); return; }
+      if (msg === "none_ready") {
+        await notify({ title: "Nothing ready to deliver", body: "No line on this order has stock set aside yet, so no delivery order was made." });
+      } else if (msg === "already_delivered") {
         await notify({ title: "Nothing to deliver", body: "Every line on this order is already delivered." });
       } else {
         await notify({ title: "Couldn't create the delivery order", body: msg });
@@ -1366,6 +1413,7 @@ function StopDetail({
         background: "var(--app-bg)",
       }}
     >
+      {notReadyChoice.dialog}
       <header className="hdr">
         <div className="hdr-row">
           <button className="back" onClick={onBack}>
@@ -1486,11 +1534,11 @@ function StopDetail({
               No phone
             </div>
           )}
-          {order.address || order.postcode ? (
+          {nav ? (
+            [["Google Maps", nav.google], ["Waze", nav.waze]].map(([label, href]) => (
             <a
-              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                [order.address, order.postcode].filter(Boolean).join(" "),
-              )}`}
+              key={label}
+              href={href}
               target="_blank"
               rel="noreferrer"
               style={{
@@ -1522,8 +1570,9 @@ function StopDetail({
                 <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path>
                 <circle cx="12" cy="10" r="3"></circle>
               </svg>
-              Navigate
+              {label}
             </a>
+            ))
           ) : (
             <div
               style={{
@@ -1559,6 +1608,13 @@ function StopDetail({
             ) : (
               eff
             ),
+            true,
+          )}
+          {pdRow(
+            DELIVER_BEFORE_LABEL,
+            order.customer_deliver_by_date
+              ? <MobileDeliverBefore text={dm(order.customer_deliver_by_date)} late={isAfterDeliverBefore(order.effective_delivery_date, order.customer_deliver_by_date)} style={null} />
+              : EM,
             true,
           )}
           {pdRow("House type", htype || EM, true)}
@@ -1765,6 +1821,7 @@ function StopDetail({
           {order.delivery_message_status
             ? pdRow("Delivery status", order.delivery_message_status, false)
             : null}
+          {showSoNote ? pdRow("SO Note", <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{order.so_note || EM}</span>, false) : null}
           {pdRow(
             "Branding",
             (order.branding && order.branding.trim()) || EM,
@@ -1920,7 +1977,7 @@ function StopDetail({
 }
 
 function GoodsToDeliverCard({ order }: { order: BoardRow }) {
-  const linesQ = useDeliveryPlanningLines(order.so_doc_no);
+  const linesQ = useDeliveryPlanningLines(order.so_doc_no, rowPartOf(order));
   const lines = ((linesQ.data ?? []) as PlanningLineItem[]).filter((l) => !l.cancelled);
   const doNo = latestDo(order)?.do_number;
   return (

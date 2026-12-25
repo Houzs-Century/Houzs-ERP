@@ -45,5 +45,8 @@ export const onRequest = async ({ request, env }: PagesContext): Promise<Respons
   // it for company hosts only (backend routes/mcp.ts publicOrigin).
   const fwd = new Request(upstream, request);
   fwd.headers.set("X-Forwarded-Host", url.host);
+  const visitor = request.headers.get("CF-Connecting-IP");
+  if (visitor) fwd.headers.set("X-Houzs-Client-IP", visitor);
+  else fwd.headers.delete("X-Houzs-Client-IP");
   return fetch(fwd);
 };

@@ -4,8 +4,13 @@ import { chipsText, soldSummaryBy, soldToWithAssigned, useConsignmentSoldRows, u
 import { pcOrderRowMenu } from './row-menus';
 import { usePrintDocument } from '../../components/scm-v2/PrintChainProvider';
 import { pcOrderPrintChain } from '../../lib/printChain';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Plus, Edit3, PackageCheck, Printer } from 'lucide-react';
+import { PrintPreviewBatchModal, usePrintPreview } from '../../components/scm-v2/PrintPreviewModal';
+import { useChoice } from '../../vendor/scm/components/ChoiceDialog';
+import { todayMyt } from '../../vendor/scm/lib/dates';
+import { pcOrderDocs, PCO_PDF_TITLE, printPcOrdersSeparately } from '../../lib/pcOrderBatchPrint';
+import type { PdfAction } from '../../vendor/scm/lib/pdf-common';
 import { Button } from '@2990s/design-system';
 import { Button as DrawerButton } from '../../components/Button';
 import {
@@ -33,6 +38,7 @@ import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import styles from './Suppliers.module.css';
 import { PageHeader } from '../../components/Layout';
+import { useAuth } from '../../auth/AuthContext';
 import { FilterPills } from '../../components/FilterPills';
 import { supplierEmailList } from '../../vendor/shared/supplier-emails';
 
@@ -62,6 +68,14 @@ const summarizeItems = (items: PoHeaderRow['items']): string | null => {
 };
 
 const locationOf = (po: PoHeaderRow): string => warehouseLabel(po.purchase_location) ?? '';
+
+const requestNoOf = (po: PoHeaderRow): string => po.productRequest?.requestNo ?? '';
+
+const RequestLink = ({ no }: { no: string }) => {
+  const { can } = useAuth();
+  if (!can('scm.product_request.approve')) return <span style={{ fontVariantNumeric: 'tabular-nums' }}>{no}</span>;
+  return <Link to={`/scm/product-requests?q=${encodeURIComponent(no)}`} onClick={(e) => e.stopPropagation()} style={{ fontWeight: 700, color: 'var(--hz-c-primary)', fontVariantNumeric: 'tabular-nums' }}>{no}</Link>;
+};
 
 const PC_ORDER_LIST_STORAGE_KEY = 'pc-order-list.layout.v1';
 
@@ -101,6 +115,14 @@ const buildColumns = (sold: SoldCounts): GridColumn<PoHeaderRow>[] => [
     searchValue: (po) => pcNo(po),
     exportValue: (po) => pcNo(po),
     sortFn: (a, b) => pcNo(a).localeCompare(pcNo(b)),
+  },
+  {
+    key: 'product_request', label: 'Product Request', width: 160, sortable: true,
+    accessor: (po) => requestNoOf(po) ? <RequestLink no={requestNoOf(po)} /> : '—',
+    searchValue: (po) => requestNoOf(po),
+    filterValue: (po) => requestNoOf(po) || '—',
+    exportValue: (po) => requestNoOf(po),
+    sortFn: (a, b) => requestNoOf(a).localeCompare(requestNoOf(b)),
   },
   {
     // Owner 2026-07-24: supplier NAME and CODE are separate columns on every
@@ -259,6 +281,7 @@ export function PurchaseConsignmentOrderDrawer({
             <DrawerMeta k="Order date" v={fmtDateOrDash(row.po_date)} />
             <DrawerMeta k="Expected" v={fmtDateOrDash(row.expected_at)} />
             <DrawerMeta k="Currency" v={row.currency} />
+            <DrawerMeta k="Product request" v={requestNoOf(row) ? <RequestLink no={requestNoOf(row)} /> : '—'} />
             <DrawerMeta k="Purchase location" v={locationOf(row) || '—'} />
             <DrawerMeta k="Lines" v={String(items.length || row.items?.length || 0)} />
           </DrawerMetaGrid>
@@ -329,6 +352,38 @@ export const PurchaseConsignmentOrders = () => {
   const columns = useMemo(() => buildColumns(soldByOrder), [soldByOrder]);
 
   const printDocument = usePrintDocument();
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const askChoice = useChoice();
+  const [printingDocs, setPrintingDocs] = useState(false);
+  const ticked = rows.filter((po) => selectedIds.has(po.id)).map((po) => ({ id: po.id, pc_number: pcNo(po) }));
+  const deliverSelected = async (action: PdfAction) => {
+    if (printingDocs || ticked.length === 0) return;
+    const how = ticked.length === 1 || action !== "save" ? "one" : await askChoice({
+      title: `Print ${ticked.length} purchase consignment orders`,
+      options: [
+        { value: "one", label: "One combined PDF" },
+        { value: "many", label: "Separate files", detail: "One PDF per document" },
+      ],
+    });
+    if (how == null) return;
+    setPrintingDocs(true);
+    try {
+      if (ticked.length === 1 || how === "many") {
+        await printPcOrdersSeparately(ticked, action);
+      } else {
+        const { generateCombinedPurchaseOrderPdf } = await import('../../vendor/scm/lib/purchase-order-pdf');
+        type Docs = Parameters<typeof generateCombinedPurchaseOrderPdf>[0];
+        await generateCombinedPurchaseOrderPdf(await pcOrderDocs(ticked) as unknown as Docs, {
+          fileName: `purchase-consignment-orders-${todayMyt()}.pdf`, docTitle: PCO_PDF_TITLE, action,
+        });
+      }
+    } catch (e) {
+      void notify({ title: 'PDF generation failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
+    } finally {
+      setPrintingDocs(false);
+    }
+  };
+  const batchPrint = usePrintPreview(deliverSelected);
   const rowMenu = pcOrderRowMenu<PoHeaderRow & { pc_number: string }>({
     open: (po) => navigate(`/scm/purchase-consignment-orders/${po.id}`),
     edit: (po) => navigate(`/scm/purchase-consignment-orders/${po.id}?edit=1`),
@@ -390,6 +445,23 @@ export const PurchaseConsignmentOrders = () => {
         </div>
       )}
 
+      {ticked.length > 0 && (
+        <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }} data-testid="pco-selection-bar">
+          <span style={{ fontSize: 'var(--fs-13)' }}>{ticked.length} selected</span>
+          <Button variant="secondary" size="sm" disabled={printingDocs} onClick={batchPrint.openPreview}>
+            <Printer {...ICON} /><span>{printingDocs ? 'Printing…' : `Print all (${ticked.length})`}</span>
+          </Button>
+          <PrintPreviewBatchModal
+            open={batchPrint.open}
+            onClose={batchPrint.close}
+            docTitle="Purchase Consignment Orders"
+            docNos={ticked.map((po) => po.pc_number)}
+            {...batchPrint.handlers}
+          />
+          <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>Clear</Button>
+        </div>
+      )}
+
       <DataGridCompat<PoHeaderRow>
         rows={rows}
         columns={columns}
@@ -410,6 +482,12 @@ export const PurchaseConsignmentOrders = () => {
           ? { opacity: 0.55, filter: 'grayscale(0.6)' }
           : undefined}
         contextMenu={(po) => rowMenu({ ...po, pc_number: pcNo(po) })}
+        selectable={{
+          selectedKeys: selectedIds,
+          onToggle: (id) => setSelectedIds((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }),
+          onToggleAll: (keys, allSelected) => setSelectedIds((prev) => { const next = new Set(prev); for (const k of keys) { if (allSelected) next.delete(k); else next.add(k); } return next; }),
+          checkboxOnly: true,
+        }}
         isLoading={isLoading}
         emptyMessage='No orders yet — click "New Purchase Consignment Order" to start.'
       />

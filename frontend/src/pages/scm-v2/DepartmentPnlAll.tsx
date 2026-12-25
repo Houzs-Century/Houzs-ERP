@@ -18,12 +18,12 @@ import { useReportTree, type Level } from './ReportLayoutTree';
 import { DeptLinesPanel } from './DepartmentPnlLines';
 import { ReportExports, ReportHeaderActions, ReportMessage, ReportTiles, type ReportTile } from './reports/reportParts';
 import { StatementTable } from './reports/StatementTable';
-import { ESTIMATE_NOTE, deptEstimateText, releaseText, standInText } from './reports/pnlEstimates';
+import { ESTIMATE_NOTE, boothText, deptEstimateText, releaseText, standInText } from './reports/pnlEstimates';
 import type { StatementColumn, StatementLine } from './reports/statementColumns';
 import { linesWithCodes } from './reports/statementTools';
 import { fmtMoney } from './reports/FinanceGrid';
 import { ALL_TOTAL, type AllLaidOut } from './departmentPnlAllLines';
-import { BASIS_WORDS, pctText, spanText, whole, withEstimateMeta } from './departmentPnlParts';
+import { BASIS_WORDS, notAsBooked, pctText, spanText, whole, withEstimateMeta } from './departmentPnlParts';
 import st from './reports/Statement.module.css';
 
 function Opened({ colSpan, children }: { colSpan: number; children: ReactNode }) {
@@ -70,7 +70,7 @@ export function AllView({ p, months, laid, level, showPct, showCodes, period }: 
     return (
       <Opened colSpan={colSpan}>
         <DeptLinesPanel title={l.label} sub={column && column.key !== ALL_TOTAL ? column.label : `Total · ${span}`} onClose={close}
-          ask={{ view: 'all', basis: p.basis, d: 'all', block: at.block, from: column?.from ?? p.from, to: column?.to ?? p.to, keys: at.keys }} />
+          ask={{ view: 'all', basis: p.basis, d: 'all', block: at.block, from: column?.from ?? p.from, to: column?.to ?? p.to, keys: at.keys, showrooms: null }} />
       </Opened>
     );
   };
@@ -82,6 +82,7 @@ export function AllView({ p, months, laid, level, showPct, showCodes, period }: 
     if (!byMonth) return null;
     const parts = read.months.map((ym) => ({ ym, sen: byMonth[ym] ?? 0 }));
     if (read.commissionStandIn?.code === at.keys[0]) return standInText(parts);
+    if (read.boothSetup?.code === at.keys[0]) return boothText(parts);
     const release = read.releaseEstimate;
     return release && release.code === at.keys[0] ? releaseText(parts, release.standIn) : deptEstimateText(parts);
   };
@@ -105,11 +106,11 @@ export function AllView({ p, months, laid, level, showPct, showCodes, period }: 
     subtitle: `${period} · RM${showPct ? ' · % of sales beside' : ''}`,
     meta: [{ label: 'Months', value: period }],
     tables: [statementColumnsTable(columns.map((c) => ({ key: c.key, label: c.label, pct: c.pct && showPct, edge: c.kind === 'total' })), linesWithCodes(shown, showCodes))],
-  }, anyEstimate);
-  const selling = p.columns.find((c) => c.key === p.selling)?.label ?? 'selling';
+  }, anyEstimate, p.boothSetup != null);
+  const other = notAsBooked(p);
   const note = p.basis === 'actual'
     ? 'Actual: the books by journal date, nothing spread.'
-    : `Performance: the ${selling} department on its sales orders by SO date — sales and cost of sales by product group, its commission at the month's commission bills (a month with no bill keyed yet at its orders' Event Commission amounts, an estimate), merchandise at its rate in place of the terminal charges; every other figure as booked, nothing spread. The charges between departments come out even, so the Total — the departments added up — carries none.`;
+    : `Performance: the company's sales orders by SO date — sales and cost of sales by product group${other ? `, ${other}` : ''}; every other figure as booked, nothing spread. The charges between departments come out even, so the Total — the departments added up — carries none.`;
   return (
     <>
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`department-pnl-all-${p.basis}-${p.from.slice(0, 7)}-${p.to.slice(0, 7)}`} /></ReportHeaderActions>

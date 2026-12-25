@@ -22,17 +22,32 @@ import { z } from 'zod';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { isRowMarkColour } from '../lib/row-mark-colours';
+import { PAGE, paginateAfter } from '../lib/paginate-all';
 
 export const deliveryPlanningRowMarks = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryPlanningRowMarks.use('*', supabaseAuth);
 
 type MarkRow = { row_key: string; colour: string };
 
+export function readAllMarkRows(sb: Variables['supabase']) {
+  return paginateAfter<MarkRow>(
+    (after) => {
+      const base = sb.from('delivery_planning_row_marks').select('row_key, colour').order('row_key');
+      return (after === null ? base : base.gt('row_key', after)).limit(PAGE);
+    },
+    (row) => row.row_key,
+  );
+}
+
+export async function marksReply(read: Awaited<ReturnType<typeof readAllMarkRows>>) {
+  if (read.error) return { status: 500, body: { error: 'fetch_failed', reason: read.error.message } } as const;
+  if (read.truncated) return { status: 500, body: { error: 'too_many_marks' } } as const;
+  return { status: 200, body: { marks: (read.data ?? []).map((m) => ({ rowKey: m.row_key, colour: m.colour })) } } as const;
+}
+
 deliveryPlanningRowMarks.get('/', async (c) => {
-  const sb = c.get('supabase');
-  const { data, error } = await sb.from('delivery_planning_row_marks').select('row_key, colour');
-  if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
-  return c.json({ marks: ((data ?? []) as MarkRow[]).map((m) => ({ rowKey: m.row_key, colour: m.colour })) });
+  const reply = await marksReply(await readAllMarkRows(c.get('supabase')));
+  return c.json(reply.body, reply.status);
 });
 
 const setSchema = z.object({

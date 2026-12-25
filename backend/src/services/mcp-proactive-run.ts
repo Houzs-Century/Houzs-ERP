@@ -1,18 +1,21 @@
 import type { Env } from "../types";
 import type { AuthUser } from "./auth";
-import { sendEmail } from "./email";
+import { postPersonalNotice } from "./personalNotice";
 import { mcpIdentity, readAs, type InnerCaller } from "../routes/mcp";
 import { rememberVerified } from "./mcp-inner";
 import { issueTokens, logCall, randomToken, revokeToken } from "./mcp-store";
 import { runRound3Tool, type R3Ctx } from "./mcp-round3";
 import { openSalesOrders, pagedRows } from "./mcp-faq";
 import { addDays } from "./mcp-brief";
+import { runOwnerAlerts } from "./mcp-alerts-run";
+import { weeklyReportIfDue } from "./mcp-proactive-weekly";
 import {
   ALERT_THRESHOLDS,
-  alertEmail,
+  alertNotice,
   BRIEF_SETTINGS,
+  briefContent,
   briefDue,
-  briefEmail,
+  briefNotice,
   debounceSince,
   DEFAULT_PREFS,
   freshAlerts,
@@ -23,6 +26,7 @@ import {
   soAlerts,
   stockAlerts,
   type Alert,
+  type BriefContent,
   type BriefDays,
   type BriefPrefs,
 } from "./mcp-proactive";
@@ -33,7 +37,7 @@ type Obj = Record<string, unknown>;
 /** The OAuth client the scheduled brief's short-lived tokens are issued to (revoked as soon as the run ends). */
 export const BRIEF_CLIENT_ID = "mcpc_brief";
 
-export type Subscription = { userId: number; prefs: BriefPrefs; lastBriefDay: string | null; unsubscribeToken: string };
+export type Subscription = { userId: number; prefs: BriefPrefs; lastBriefDay: string | null };
 
 const bool = (v: unknown): boolean => v === true || v === 1 || v === "1" || v === "t" || v === "true";
 const s = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
@@ -44,18 +48,17 @@ function subFrom(r: Obj): Subscription {
     userId: Number(r.user_id),
     prefs: { briefEnabled: bool(r.brief_enabled), time: s(r.brief_time) || DEFAULT_PREFS.time, days: days as BriefDays, alertsEnabled: bool(r.alerts_enabled) },
     lastBriefDay: s(r.last_brief_day) || null,
-    unsubscribeToken: s(r.unsubscribe_token),
   };
 }
 
-const SUB_COLS = "user_id, brief_enabled, brief_time, brief_days, alerts_enabled, unsubscribe_token, last_brief_day";
+const SUB_COLS = "user_id, brief_enabled, brief_time, brief_days, alerts_enabled, last_brief_day";
 
 export async function getSubscription(db: Db, userId: number): Promise<Subscription | null> {
   const r = await db.prepare(`SELECT ${SUB_COLS} FROM mcp_brief_subscriptions WHERE user_id = ?`).bind(userId).first<Obj>();
   return r ? subFrom(r) : null;
 }
 
-/** Save a person's choices (insert with a fresh unsubscribe token, or update). */
+/** Save a person's choices. The unsubscribe_token column is still required by the table; nothing reads it. */
 export async function saveSubscription(db: Db, userId: number, prefs: BriefPrefs): Promise<Subscription> {
   const now = new Date().toISOString();
   const r = await db
@@ -72,19 +75,6 @@ export async function saveSubscription(db: Db, userId: number, prefs: BriefPrefs
   return subFrom(r);
 }
 
-/** One-click unsubscribe: both switches off for the token's person. True when a row matched. */
-export async function unsubscribeByToken(db: Db, token: string): Promise<boolean> {
-  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return false;
-  const r = await db
-    .prepare("UPDATE mcp_brief_subscriptions SET brief_enabled = false, alerts_enabled = false, updated_at = ? WHERE unsubscribe_token = ? RETURNING user_id")
-    .bind(new Date().toISOString(), token)
-    .first<Obj>();
-  return !!r;
-}
-
-export const unsubscribeUrl = (origin: string, token: string): string => `${origin}/api/mcp/brief/unsubscribe/${encodeURIComponent(token)}`;
-export const settingsUrl = (origin: string): string => `${origin}/ai-connector`;
-
 /** The public origin the scheduled job builds links on and re-enters the app at. */
 export const cronOrigin = (env: Env): string => (env.PUBLIC_APP_URL || (env as Env & { MCP_PUBLIC_ORIGIN?: string }).MCP_PUBLIC_ORIGIN || "https://erp.houzscentury.com").replace(/\/+$/, "");
 
@@ -95,6 +85,9 @@ async function ensureBriefClient(db: Db): Promise<void> {
     .run();
 }
 
+/** A read as the person in one company (its id or code), through the connector's own read path. */
+export type ReadIn = (path: string, query: Record<string, unknown> | undefined, company: string | null) => ReturnType<typeof readAs>;
+
 type AsPerson<T> = { ok: true; value: T; user: AuthUser; tokenId: string } | { ok: false; reason: string };
 
 /**
@@ -103,7 +96,7 @@ type AsPerson<T> = { ok: true; value: T; user: AuthUser; tokenId: string } | { o
  * still allowed to use the connector), every read through readAs (the in-process
  * GET, credential strip, money strip). The token is revoked when `work` ends.
  */
-export async function asPerson<T>(k: InnerCaller, userId: number, work: (ctx: R3Ctx, user: AuthUser) => Promise<T>): Promise<AsPerson<T>> {
+export async function asPerson<T>(k: InnerCaller, userId: number, work: (ctx: R3Ctx, user: AuthUser, readIn: ReadIn) => Promise<T>): Promise<AsPerson<T>> {
   const db = k.env.DB;
   await ensureBriefClient(db);
   const tok = await issueTokens(db, userId, BRIEF_CLIENT_ID);
@@ -111,8 +104,9 @@ export async function asPerson<T>(k: InnerCaller, userId: number, work: (ctx: R3
     const id = await mcpIdentity(k.env, tok.accessToken);
     if (!id) return { ok: false, reason: "no connector access (inactive, or access removed)" };
     rememberVerified(tok.accessToken, id, Date.now());
-    const ctx: R3Ctx = { read: (p, q) => readAs(k, tok.accessToken, p, q, null), origin: k.origin, userId, bucket: k.env.POD_BUCKET, now: Date.now() };
-    return { ok: true, value: await work(ctx, id.user), user: id.user, tokenId: tok.tokenId };
+    const ctx: R3Ctx = { read: (p, q) => readAs(k, tok.accessToken, p, q, null), origin: k.origin, userId, now: Date.now() };
+    const readIn: ReadIn = (p, q, company) => readAs(k, tok.accessToken, p, q, company);
+    return { ok: true, value: await work(ctx, id.user, readIn), user: id.user, tokenId: tok.tokenId };
   } finally {
     await revokeToken(db, tok.tokenId, null);
   }
@@ -128,51 +122,36 @@ const toolJson = async (ctx: R3Ctx, name: string): Promise<unknown | null> => {
   }
 };
 
-export type SendOutcome = { status: "sent" | "skipped" | "error"; note: string; items: number };
-
-/** Build and send one person's brief now (the cron after its claim, or the "send me a test" button). */
-export async function sendBriefFor(k: InnerCaller, sub: Subscription, nowMs: number, test: boolean): Promise<SendOutcome> {
-  const t0 = Date.now();
-  const today = mytClock(nowMs).day;
-  const withGaps = test || isMondayMyt(nowMs);
-  const got = await asPerson(k, sub.userId, async (ctx) => ({ brief: await toolJson(ctx, "daily_brief"), gaps: withGaps ? await toolJson(ctx, "data_gaps") : null }));
-  if (!got.ok) return { status: "skipped", note: got.reason, items: 0 };
-  if (got.value.brief === null) return { status: "error", note: "the brief could not be built", items: 0 };
-  const unsub = unsubscribeUrl(k.origin, sub.unsubscribeToken);
-  const mail = briefEmail({ name: got.user.name ?? "", today, brief: got.value.brief, gaps: got.value.gaps, origin: k.origin, unsubscribeUrl: unsub, settingsUrl: settingsUrl(k.origin) });
-  const res = await sendEmail(k.env, {
-    to: got.user.email,
-    subject: test ? `[Test] ${mail.subject}` : mail.subject,
-    html: mail.html,
-    purpose: "ai_brief",
-    refType: "mcp_brief",
-    refId: sub.userId,
-    headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
-  });
-  const status = res.status === "sent" ? "sent" : res.status === "skipped" ? "skipped" : "error";
-  const note = res.status === "sent" ? "" : (res.reason ?? res.status).slice(0, 200);
-  await logCall(k.env.DB, {
-    tokenId: got.tokenId,
-    userId: sub.userId,
-    clientId: BRIEF_CLIENT_ID,
-    tool: "email:daily_brief",
-    target: `brief:${today} items=${mail.items}${withGaps ? " +data_gaps" : ""}${test ? " (test)" : ""}`,
-    status: status === "sent" ? 200 : status === "skipped" ? 204 : 502,
-    ok: status === "sent",
-    note,
-    ms: Date.now() - t0,
-  });
-  return { status, note, items: mail.items };
+async function buildBrief(k: InnerCaller, userId: number, nowMs: number, withGaps: boolean) {
+  const got = await asPerson(k, userId, async (ctx) => ({ brief: await toolJson(ctx, "daily_brief"), gaps: withGaps ? await toolJson(ctx, "data_gaps") : null }));
+  if (!got.ok) return { ok: false as const, reason: got.reason };
+  if (got.value.brief === null) return { ok: false as const, reason: "the brief could not be built" };
+  return { ok: true as const, tokenId: got.tokenId, content: briefContent({ today: mytClock(nowMs).day, brief: got.value.brief, gaps: got.value.gaps, origin: k.origin }) };
 }
 
-/** Was a test brief sent to this person in the last few minutes? (the button's cooldown) */
-export async function recentTestBrief(db: Db, userId: number, nowMs: number): Promise<boolean> {
-  const since = new Date(nowMs - BRIEF_SETTINGS.testCooldownMinutes * 60_000).toISOString();
-  const r = await db
-    .prepare("SELECT id FROM mcp_calls WHERE user_id = ? AND tool = 'email:daily_brief' AND created_at > ? AND target LIKE '%(test)' LIMIT 1")
-    .bind(userId, since)
-    .first();
-  return !!r;
+const logBrief = (db: Db, userId: number, tokenId: string, tool: string, target: string, ms: number) =>
+  logCall(db, { tokenId, userId, clientId: BRIEF_CLIENT_ID, tool, target, status: 200, ok: true, note: "", ms });
+
+/** The person's brief built now, for the AI Connector page ("Show my brief now" and the notice). */
+export async function showBrief(k: InnerCaller, userId: number, nowMs: number): Promise<{ ok: true; brief: BriefContent } | { ok: false; reason: string }> {
+  const t0 = Date.now();
+  const got = await buildBrief(k, userId, nowMs, true);
+  if (!got.ok) return got;
+  await logBrief(k.env.DB, userId, got.tokenId, "brief:view", `brief:${got.content.today} items=${got.content.items}`, Date.now() - t0);
+  return { ok: true, brief: got.content };
+}
+
+async function tellBrief(k: InnerCaller, userId: number, nowMs: number): Promise<"sent" | "skipped"> {
+  const t0 = Date.now();
+  const got = await buildBrief(k, userId, nowMs, false);
+  if (!got.ok) {
+    console.warn(`[mcp-brief] user ${userId}: ${got.reason}`);
+    return "skipped";
+  }
+  const { today, items } = got.content;
+  await postPersonalNotice(k.env, { userIds: [userId], category: "GENERAL", ...briefNotice(today, items), source: "ai_brief", expiresDays: 2 });
+  await logBrief(k.env.DB, userId, got.tokenId, "brief:daily", `brief:${today} items=${items}`, Date.now() - t0);
+  return "sent";
 }
 
 export type RunSummary = { due: number; processed: number; sent: number; skipped: number; failed: number; deferred: number };
@@ -207,10 +186,8 @@ export async function runBriefs(env: Env, execCtx: unknown, nowMs: number): Prom
     out.processed += 1;
     try {
       // eslint-disable-next-line no-await-in-loop -- one person at a time: bounds DB and Worker load per run
-      const r = await sendBriefFor(k, sub, nowMs, false);
-      if (r.status === "sent") out.sent += 1;
-      else if (r.status === "skipped") out.skipped += 1;
-      else out.failed += 1;
+      const r = await tellBrief(k, sub.userId, nowMs);
+      out[r] += 1;
     } catch (e) {
       out.failed += 1;
       console.error(`[mcp-brief] user ${sub.userId}:`, e instanceof Error ? e.message : String(e));
@@ -239,7 +216,7 @@ async function collectAlerts(ctx: R3Ctx, today: string, nowMs: number): Promise<
 async function claimAlertKeysInsertedNow(db: Db, userId: number, today: string, alerts: readonly Alert[]): Promise<Alert[]> {
   const claimed: Alert[] = [];
   for (const a of alerts) {
-    // eslint-disable-next-line no-await-in-loop -- at most maxLinesPerEmail inserts, each a single-row claim
+    // eslint-disable-next-line no-await-in-loop -- at most maxLinesPerCheck inserts, each a single-row claim
     const r = await db
       .prepare("INSERT INTO mcp_alert_sent (user_id, alert_key, sent_day, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING alert_key")
       .bind(userId, a.key, today, new Date().toISOString())
@@ -284,39 +261,31 @@ export async function runAlerts(env: Env, execCtx: unknown, nowMs: number): Prom
       // eslint-disable-next-line no-await-in-loop -- one person at a time
       const claimed = fresh.length ? await claimAlertKeysInsertedNow(env.DB, sub.userId, today, fresh) : [];
       if (!claimed.length) continue;
-      const unsub = unsubscribeUrl(k.origin, sub.unsubscribeToken);
-      const mail = alertEmail({ name: got.user.name ?? "", alerts: claimed, origin: k.origin, unsubscribeUrl: unsub, settingsUrl: settingsUrl(k.origin) });
-      // eslint-disable-next-line no-await-in-loop -- one person at a time
-      const res = await sendEmail(env, {
-        to: got.user.email,
-        subject: mail.subject,
-        html: mail.html,
-        purpose: "ai_alert",
-        refType: "mcp_alert",
-        refId: sub.userId,
-        headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
-      });
-      if (res.status === "sent") out.sent += 1;
-      else if (res.status === "skipped") out.skipped += 1;
-      else out.failed += 1;
+      for (const a of claimed) {
+        // eslint-disable-next-line no-await-in-loop -- at most maxLinesPerCheck notices for one person
+        await postPersonalNotice(env, { userIds: [sub.userId], category: "WARNING", ...alertNotice(a), source: "ai_alert" });
+      }
+      out.sent += 1;
       const kinds = [...new Set(claimed.map((a) => a.kind))].join(",");
       // eslint-disable-next-line no-await-in-loop -- one person at a time
-      await logCall(env.DB, {
-        tokenId: got.tokenId,
-        userId: sub.userId,
-        clientId: BRIEF_CLIENT_ID,
-        tool: "email:alerts",
-        target: `alerts:${today} items=${claimed.length} kinds=${kinds}`,
-        status: res.status === "sent" ? 200 : res.status === "skipped" ? 204 : 502,
-        ok: res.status === "sent",
-        note: res.status === "sent" ? "" : (res.reason ?? res.status).slice(0, 200),
-        ms: Date.now() - t0,
-      });
+      await logBrief(env.DB, sub.userId, got.tokenId, "brief:alerts", `alerts:${today} items=${claimed.length} kinds=${kinds}`, Date.now() - t0);
     } catch (e) {
       out.failed += 1;
       console.error(`[mcp-alerts] user ${sub.userId}:`, e instanceof Error ? e.message : String(e));
     }
   }
   out.deferred = subs.length - out.processed;
+  try {
+    const owner = await runOwnerAlerts(env, execCtx, nowMs, { dryRun: false, anyHour: false });
+    if (owner.done || owner.problems.length) console.log(`[cron mcp-owner-alerts] ${JSON.stringify(owner)}`);
+  } catch (e) {
+    console.error("[cron mcp-owner-alerts]", e instanceof Error ? e.message : String(e));
+  }
+  try {
+    const weekly = await weeklyReportIfDue(env.DB, nowMs);
+    if (weekly && (!weekly.ok || weekly.created)) console.log(`[cron mcp-weekly-report] ${JSON.stringify(weekly)}`);
+  } catch (e) {
+    console.error("[cron mcp-weekly-report]", e instanceof Error ? e.message : String(e));
+  }
   return out;
 }

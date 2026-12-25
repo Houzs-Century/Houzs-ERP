@@ -53,7 +53,8 @@ const fillAndCreate = () => {
   fireEvent.change(selects()[1]!, { target: { value: 'w2' } });
   fireEvent.click(screen.getByText('+ Add item'));
   fireEvent.click(screen.getByText('pick CH-1'));
-  fireEvent.change(selects()[2]!, { target: { value: '' } });
+  fireEvent.change(screen.getByLabelText('Needs lorry'), { target: { value: 'yes' } });
+  fireEvent.change(selects()[3]!, { target: { value: '' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create transfer' }));
 };
 
@@ -63,6 +64,7 @@ describe('MobileStockTransferNew — the next step after Create', () => {
     render(<ConfirmProvider><MobileStockTransferNew onBack={() => {}} onCreated={onCreated} /></ConfirmProvider>);
     fillAndCreate();
     expect(calls).toHaveLength(1);
+    expect((calls[0] as { needsDelivery?: boolean }).needsDelivery).toBe(true);
 
     fireEvent.click(await screen.findByRole('button', { name: 'New stock transfer' }));
     await waitFor(() => expect(selects()[0]!.value).toBe(''));
@@ -89,7 +91,8 @@ describe('MobileStockTransferNew — the next step after Create', () => {
     fireEvent.change(selects()[1]!, { target: { value: 'w2' } });
     fireEvent.click(screen.getByText('+ Add item'));
     fireEvent.click(screen.getByText('pick CH-1'));
-    fireEvent.change(selects()[2]!, { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Needs lorry'), { target: { value: 'yes' } });
+  fireEvent.change(selects()[3]!, { target: { value: '' } });
     fireEvent.change(screen.getByPlaceholderText('Remarks (optional) — shown as Description 2'), {
       target: { value: 'DO-4596 ART0496' },
     });

@@ -28,14 +28,19 @@ see `docs/generated/route-capability-matrix.csv`). The response carries
 1. Loads the SKU **in the active company only**; a SKU of another company is 404.
 2. Asks whether another SKU of the same company already has the new code. A
    failed read REFUSES (409 `duplicate_check_failed`); a taken code is 409
-   `duplicate_code`. Nothing has been written yet.
+   `duplicate_code` carrying `existingSku: { id, code }`. Then, if a supplier the
+   SKU is bound to already has a binding under the new code, 409
+   `rename_binding_conflict` with `conflicts: [{ supplierId, supplierName, bindingId, itemCode }]`
+   (one binding per supplier per item, HC-0298). The SKU master's save message
+   links to that supplier's SKU Pricing tab. Nothing has been written yet.
 3. For each column in `PRODUCT_CODE_CASCADE`
    (`backend/src/scm/lib/product-code-rename.ts`): `UPDATE ... SET col = new WHERE col = old AND company_id = active`,
    plus `material_kind = 'mfg_product'` on tables that also hold fabrics and raw
    materials. An error whose message says something "does not exist" is skipped
    (meant for a fresh database without the table; it would also skip a missing
    column, which is why the guard in section 5 checks every column exists on
-   production). Any other error aborts with 500 `rename_cascade_failed` BEFORE
+   production). A unique clash aborts with 409 `rename_code_taken` (plain reason);
+   any other error aborts with 500 `rename_cascade_failed`, both BEFORE
    the SKU row changes.
 4. Updates `scm.mfg_products.code` last.
 

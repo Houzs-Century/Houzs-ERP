@@ -270,6 +270,7 @@ jobs:
       - run: npx vite build
         env:
           VITE_API_URL: https://autocount-sync-api-staging.houzs-erp.workers.dev
+          VITE_GOOGLE_MAPS_API_KEY: ${{ vars.VITE_GOOGLE_MAPS_API_KEY }}
       # See deploy.yml: the bundle gate needs a merge base and has none here.
       - run: npm run check:sw
       - uses: cloudflare/wrangler-action@ebbaa1584979971c8614a24965b4405ff95890e0 # v4

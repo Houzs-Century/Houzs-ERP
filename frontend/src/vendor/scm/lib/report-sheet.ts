@@ -24,6 +24,7 @@ export type SheetColumn = {
   /** The 累计 column — a rule after it, as on the screen. */
   edge?: boolean;
   group?: string;
+  printTogether?: string;
   /** Read left to right — a name, a date, a note: heading and cells flush left (the
       Event Commission's order lists, owner 2026-11-13: 「export 出来…做好看一点」).
       Right when absent, as every figure. */
@@ -47,7 +48,8 @@ export type SheetTable = {
 /** The screen's totals-below rule on a file (owner 2026-11-05: Excel and PDF the same
     way): a group below the top level whose rows follow it is open — its figures move to
     a "Total <name>" row after them and its title prints bare; a folded group (no rows
-    after it) keeps its figures; a group whose one row prints its figures gets no Total row. */
+    after it) keeps its figures; a group whose one row prints its figures gets no Total row,
+    nor one whose title carries none (gridSheet's, its total row already there). */
 export function rowsWithTotalsBelow(rows: SheetRow[]): SheetRow[] {
   const out: SheetRow[] = [];
   const stack: Array<{ group: SheetRow; under: SheetRow[] }> = [];
@@ -58,7 +60,7 @@ export function rowsWithTotalsBelow(rows: SheetRow[]): SheetRow[] {
   rows.forEach((r, i) => {
     while (stack.length > 0 && stack[stack.length - 1]!.group.depth >= r.depth) close(stack.pop()!);
     stack[stack.length - 1]?.under.push(r);
-    const group = r.depth > 0 && (r.kind === 'category' || r.kind === 'unassigned') && (rows[i + 1]?.depth ?? -1) > r.depth;
+    const group = r.depth > 0 && r.cells.length > 0 && (r.kind === 'category' || r.kind === 'unassigned') && (rows[i + 1]?.depth ?? -1) > r.depth;
     if (group) {
       const bare: SheetRow = { ...r, cells: [] };
       delete bare.spans;
@@ -180,36 +182,42 @@ export function monthlyTable(columns: MonthColumn[], shown: MonthlyLine[], showP
     Deposit), and a line's figure running across columns on the screen runs across
     the same cells here. */
 export function statementColumnsTable(
-  columns: ReadonlyArray<{ key: string; label: string; pct: boolean; edge?: boolean; group?: string }>,
+  columns: ReadonlyArray<{ key: string; label: string; pct: boolean; edge?: boolean; group?: string; printTogether?: string }>,
   shown: MonthlyLine[],
 ): SheetTable {
   const cols: SheetColumn[] = columns.flatMap((c): SheetColumn[] => {
-    const group = c.group ? { group: c.group } : {};
+    const group = { ...(c.group ? { group: c.group } : {}), ...(c.printTogether ? { printTogether: c.printTogether } : {}) };
     return c.pct
       ? [{ label: c.label, kind: 'amount', ...group }, { label: '%', kind: 'pct', beside: true, edge: c.edge, ...group }]
       : [{ label: c.label, kind: 'amount', edge: c.edge, ...group }];
   });
   const width = (c: { pct: boolean }): number => (c.pct ? 2 : 1);
   const starts = columns.map((_, i) => columns.slice(0, i).reduce((n, c) => n + width(c), 0));
-  const spansOf = (l: MonthlyLine): SheetRow['spans'] => {
-    const out: Partial<Record<number, number>> = {};
-    columns.forEach((c, i) => {
-      const n = l.spans?.[c.key] ?? 1;
-      if (n > 1) out[starts[i]!] = columns.slice(i, i + n).reduce((w, x) => w + width(x), 0);
-    });
-    return Object.keys(out).length > 0 ? out : undefined;
-  };
+  /* Owner 2026-12-22 (the Settlement / Deposit view's %): a figure across columns whose last has a % beside keeps
+     its % in the run's last cell, the amount merged over the rest — the screen prints the two side by side. */
+  const runsOf = (l: MonthlyLine): Array<{ at: number; cells: number; pctLast: boolean }> => columns.flatMap((c, i) => {
+    const n = l.spans?.[c.key] ?? 1;
+    if (n < 2) return [];
+    const run = columns.slice(i, i + n);
+    return [{ at: starts[i]!, cells: run.reduce((w, x) => w + width(x), 0), pctLast: c.pct && Boolean(run.at(-1)?.pct) }];
+  });
   const rows = shown.map((l): SheetRow => {
-    const spans = l.kind === 'block' ? undefined : spansOf(l);
+    const runs = l.kind === 'block' ? [] : runsOf(l);
+    const cells = l.kind === 'block' ? [] : columns.flatMap((c): SheetValue[] => {
+      const cell = l.cells[c.key];
+      /* Blank, as the screen leaves a cell with nothing (owner 2026-11-27). */
+      if (!cell) return c.pct ? ['', ''] : [''];
+      return c.pct ? [cell.amountSen, cell.pct] : [cell.amountSen];
+    });
+    for (const r of runs.filter((x) => x.pctLast)) {
+      cells[r.at + r.cells - 1] = cells[r.at + 1] ?? '';
+      cells[r.at + 1] = '';
+    }
+    const spans = Object.fromEntries(runs.map((r) => [r.at, r.pctLast ? r.cells - 1 : r.cells]));
     return {
       kind: l.kind, depth: l.depth, label: l.label, ...(l.totalLabel ? { totalLabel: l.totalLabel } : {}),
-      cells: l.kind === 'block' ? [] : columns.flatMap((c): SheetValue[] => {
-        const cell = l.cells[c.key];
-        /* Blank, as the screen leaves a cell with nothing (owner 2026-11-27). */
-        if (!cell) return c.pct ? ['', ''] : [''];
-        return c.pct ? [cell.amountSen, cell.pct] : [cell.amountSen];
-      }),
-      ...(spans ? { spans } : {}),
+      cells,
+      ...(runs.length > 0 ? { spans } : {}),
     };
   });
   return { columns: cols, rows };

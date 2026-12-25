@@ -13,6 +13,7 @@
 // A line is the party's by its party_code: the code stamped when the paper
 // posted (the supplier's code; a customer's debtor code).
 // ----------------------------------------------------------------------------
+import { wholeRead } from './ledger-reads';
 import { countsInTheBooks } from './reversal-pairs';
 import { paginateAll } from '../scm/lib/paginate-all';
 
@@ -42,14 +43,14 @@ export async function loadControlLines(
 ): Promise<{ ok: true; lines: ControlLine[] } | { ok: false; reason: string }> {
   const codes = [...new Set(accountCodes.filter(Boolean))];
   if (codes.length === 0) return { ok: true, lines: [] };
-  const { data, error } = await paginateAll((from, to) => {
+  const { data, error } = await wholeRead(paginateAll((from, to) => {
     let q = sb.from('v_gl_entries')
       .select('line_id, je_no, entry_date, source_type, source_doc_no, account_code, party_type, party_code, party_name, debit_sen, credit_sen, posted, reversed, reversed_by_je')
       .eq('company_id', companyId)
       .in('account_code', codes);
     if (asOf) q = q.lte('entry_date', asOf);
     return q.order('line_id').range(from, to);
-  });
+  }));
   if (error) return { ok: false, reason: (error as { message?: string }).message ?? String(error) };
   const lines: ControlLine[] = [];
   for (const r of (data ?? []) as Array<Record<string, unknown>>) {

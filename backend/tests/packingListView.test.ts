@@ -171,7 +171,7 @@ describe('the day loader — DOs by date and by board crew, every read scoped', 
     const src = packingHandler();
     expect(src).toContain('amended_delivery_date.eq.${date},and(amended_delivery_date.is.null,customer_delivery_date.eq.${date})');
     expect(src).toMatch(/chunkIn<.+?>\(soDocs,[\s\S]{0,200}from\('delivery_orders'\)[\s\S]{0,200}\.in\('so_doc_no', batch\)\.neq\('status', 'CANCELLED'\)/);
-    expect(src).toContain('keep(bySo.filter((r) => !arrived.has(');
+    expect(src).toContain('keep(bySo.filter((r) => notElsewhere(r) && !arrived.has(');
   });
 });
 

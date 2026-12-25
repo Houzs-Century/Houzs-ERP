@@ -36,6 +36,12 @@ function fakeSb(rows: Row[], counter: { reads: number }) {
     constructor(rs: Row[]) { this.rows = [...rs]; }
     select(_cols?: string) { return this; }
     eq(col: string, val: unknown) { this.rows = this.rows.filter((r) => r[col] === val); return this; }
+    not(col: string, op: string, list: string) {
+      const [embed, field] = col.split('.') as [string, string];
+      const banned = new Set(list.replace(/[()"]/g, '').split(','));
+      if (op === 'in') this.rows = this.rows.filter((r) => !banned.has(String((r[embed] as Row | undefined)?.[field])));
+      return this;
+    }
     order(col: string, o?: { ascending?: boolean }) { this.orders.push({ col, asc: o?.ascending !== false }); return this; }
     range(from: number, to: number) { this.window = [from, to]; return this; }
     limit(n: number) { this.capped = n; return this; }
@@ -103,6 +109,13 @@ describe('the read that feeds the From-SO picker', () => {
   test('the cancelled line is still excluded — the fix widened the window, not the filter', async () => {
     const { data } = await loadOutstandingSoLines<Row>(fakeSb(LINES, { reads: 0 }), noScope);
     expect((data ?? []).some((r) => r.id === 'SO-000001-LX')).toBe(false);
+  });
+
+  test('a line of a delivered, closed or draft order is not read at all; an open order still is', async () => {
+    const rows: Row[] = ['CONFIRMED', 'DELIVERED', 'CLOSED', 'INVOICED', 'SHIPPED', 'DRAFT', 'CANCELLED', 'ON_HOLD']
+      .map((status, i) => ({ id: `L${i}`, doc_no: `SO-${i}`, cancelled: false, so: { status } }));
+    const { data } = await loadOutstandingSoLines<Row>(fakeSb(rows, { reads: 0 }), noScope);
+    expect((data ?? []).map((r) => (r.so as Row).status).sort()).toEqual(['CONFIRMED', 'ON_HOLD']);
   });
 
   test('no line is repeated or lost across page boundaries — the order is TOTAL', async () => {

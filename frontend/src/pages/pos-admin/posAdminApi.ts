@@ -189,7 +189,7 @@ export type SyncAlert = {
 };
 
 export type SyncStatus = {
-  thresholds: { pending_days: number; event_end_days: number; alert_email: string; heartbeat_minutes: number };
+  thresholds: { pending_days: number; event_end_days: number; heartbeat_minutes: number };
   kpis: { terminals_active: number; terminals_total: number; pending_count: number; pending_sen: number; open_alerts: number; critical_alerts: number };
   terminals: SyncTerminal[];
   alerts: SyncAlert[];

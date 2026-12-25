@@ -49,7 +49,7 @@ Two independently deployed apps in one repo, plus two small side services.
 | `backend/` | Cloudflare Worker (`autocount-sync-api`), Hono. The ONLY writer of business data. | `.github/workflows/deploy.yml` on push to `main` |
 | `frontend/` | React + Vite SPA on Cloudflare Pages, served at `erp.houzscentury.com`. | same workflow, separate job |
 | `pos/` | Houzs POS, the cash & carry booth app: its own Vite + React PWA on Cloudflare Pages (`houzs-pos`, `pos.houzscentury.com`), same Worker backend. Guide: `docs/modules/pos.md`. | `.github/workflows/deploy-pos.yml` on push to `main` |
-| `shared/` | Code BOTH apps bundle, imported by neither app's `src` from the other's (`scripts/check-layout.mjs`). Today: the Sales Order, Purchase Order, Sales Invoice and GRN PDF layouts and what they read (`shared/src/`, mirroring the `frontend/src/` paths it came from; the frontend keeps one-line re-exports at the old paths). The Worker reaches it only through `backend/src/lib/shared-pdf.ts` (AI Connector `get_pdf`). Kept DOM-free by the backend typecheck; `backend/tests/pdfSharedBoundary.test.ts` holds the graph and the workflows to it. Not covered by either app's ESLint config yet. | both jobs (`ci.yml` changes and `deploy.yml` filters list `shared/**` for both halves) |
+| `shared/` | Code BOTH apps bundle, imported by neither app's `src` from the other's (`scripts/check-layout.mjs`). Today: the Sales Order, Purchase Order, Sales Invoice and GRN PDF layouts and what they read (`shared/src/`, mirroring the `frontend/src/` paths it came from; the frontend keeps one-line re-exports at the old paths). The Worker reaches it only through `backend/src/lib/shared-pdf.ts` (AI Connector `get_pdf`). Kept DOM-free by the backend typecheck; `backend/tests/pdfSharedBoundary.test.ts` holds the graph and the workflows to it. Not covered by either app's Oxlint config yet. | both jobs (`ci.yml` changes and `deploy.yml` filters list `shared/**` for both halves) |
 | `e2e/` | Playwright specs run against STAGING, not prod. | `staging-e2e.yml` |
 | `mail-sync/` | Standalone IMAP poller that POSTs received mail into the Mail Center ingest. | `mail-sync.yml` |
 | `reference/` | Non-code: the legacy Google Apps Script exports and brand assets. Never imported. | — |
@@ -60,6 +60,10 @@ Worker. The backend job runs `audit:routes`, `audit:job-types`,
 then deploys, then smoke-checks. **Migrations run before the Worker goes live and
 on every deploy** — which is why a single broken migration file blocks all
 deploys, not just its own.
+
+The screens publish only after the server release succeeded, or had nothing to
+release (`screens-gate`, `scripts/lib/release-gate.mjs`); see
+`docs/STAGING-RELEASES.md`.
 
 `npm test` is NOT in that list any more — it moved out to the separate
 `backend-tests` matrix job, and `deploy.yml` says so in its own comment beside
@@ -288,7 +292,7 @@ Rules: `docs/modules/ai-connector.md`.
 **Meetings.** Meeting rooms shared by every company and ERP. Rooms, meetings and guest
 links live in the Houzs IT Hub; `routes/meetings.ts` relays to it (staff at `/api/meetings`,
 guests at `/api/public/meetings`), `services/meetingsDirectory.ts` sends the staff list hourly.
-Pages: `pages/Meetings/*`, the guest page `pages/MeetingBook.tsx` (`/book/:code`), phone
+Pages: `pages/Meetings/*`, the guest page `pages/Meetings/MeetingBook.tsx` (`/book/:code`), phone
 `mobile/MobileMeetings.tsx`. Rules: `docs/modules/meetings.md`.
 
 **The 2990 mirrors.** `/api/sync/{so,amendment,customer,staff,warehouse}-mirror` are

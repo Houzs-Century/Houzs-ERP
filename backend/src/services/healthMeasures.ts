@@ -1,6 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { DB } from "../db/client";
-import { JOB_CADENCE_MIN, classifyJob, classifyQueue, type Verdict } from "./jobHealth";
+import { JOB_CADENCE_MIN, RUN_LIMIT_MIN, classifyJob, classifyQueue, type Verdict } from "./jobHealth";
 
 
 const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
@@ -35,7 +35,9 @@ export async function readJobs(db: DB, nowMs: number): Promise<JobRow[]> {
       SELECT DISTINCT ON (job) job, started_at, status, error, duration_ms
         FROM public.job_runs ORDER BY job, started_at DESC
     ), d24 AS (
-      SELECT job, count(*)::int AS runs_24h, count(*) FILTER (WHERE status = 'error')::int AS failures_24h
+      SELECT job, count(*)::int AS runs_24h, count(*) FILTER (
+               WHERE status = 'error' OR (status = 'running' AND started_at < now() - make_interval(mins => ${RUN_LIMIT_MIN}::int))
+             )::int AS failures_24h
         FROM public.job_runs WHERE started_at > now() - interval '24 hours' GROUP BY job
     ), d7 AS (
       SELECT job, percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms)::float8 AS median_ms, count(*)::int AS samples_7d

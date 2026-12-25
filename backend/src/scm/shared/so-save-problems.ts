@@ -209,12 +209,18 @@ export function collectProcessingGateProblems(facts: ProcessingGateFacts): SaveP
     }
   }
 
+  const storedPairUntouched = soDatePairRefusal({
+    nextProc: facts.procDate,
+    nextDeliv: facts.delivDate,
+    origProc: facts.origProcDate ?? null,
+    origDeliv: facts.origDelivDate ?? null,
+  }) === null;
   if (facts.procDate && facts.completeness) {
     const { hasCustomerName, hasAddress, hasPostcode } = facts.completeness;
     if (!hasCustomerName) out.push(completenessProblem('customer_name', 'processing_date'));
     if (!hasAddress) out.push(completenessProblem('address', 'processing_date'));
     if (!hasPostcode) out.push(completenessProblem('postcode', 'processing_date'));
-    if (!facts.delivDate) out.push(completenessProblem('delivery_date', 'processing_date'));
+    if (!facts.delivDate && !storedPairUntouched) out.push(completenessProblem('delivery_date', 'processing_date'));
   }
 
   /* 2. THE DEPOSIT IS NOT A CONDITION OF THIS GATE — owner ruling, 2026-08-20.

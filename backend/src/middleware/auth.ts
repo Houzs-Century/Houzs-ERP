@@ -3,9 +3,12 @@ import type { Env } from "../types";
 import { getUserBySession, timingSafeEqualStr, type AuthUser, mintSessionPassFor } from "../services/auth";
 import { tryPassAuth } from "../services/session-pass";
 import { hasPermission } from "../services/permissions";
+import { serviceKeyAllows, type ServiceKey } from "../services/serviceKeyScope";
 import { MCP_TOKEN_PREFIX } from "../services/mcp-store";
 import { MCP_ACTION_HEADER, MCP_INNER_HEADER, admitMcpWrite, isMcpInner, recallVerified } from "../services/mcp-inner";
+import { classifyPath } from "../services/mcp-access";
 import { mcpIdentity, type McpIdentity } from "../routes/mcp";
+import { AI_CONNECTOR_VIA, MCP_SESSION_ORIGIN } from "../services/audit-session";
 import { hasScmUmbrella } from "../services/scmUmbrella";
 import { canViewItPages } from "../services/itAccess";
 import { isSalesDirectorUser, isSalesUser, isDirectorUser } from "../services/pmsAccess";
@@ -34,6 +37,7 @@ const SERVICE_USER: AuthUser = {
   brand_scope: null,
   page_access: fullAccessMap(),
   scm_l2_configured: false,
+  scm_finance_configured: false,
 };
 
 declare module "hono" {
@@ -55,7 +59,8 @@ declare module "hono" {
 /**
  * Auth middleware. Accepts either:
  *   - Bearer <session-token>  → validated against the sessions table
- *   - Bearer <DASHBOARD_API_KEY> → legacy shared key, treated as service user
+ *   - Bearer <DASHBOARD_API_KEY> or <CONNECT_SERVICE_TOKEN> → service user, held
+ *     to services/serviceKeyScope.ts on every request
  *
  * On success the user (with their permissions) is attached to the
  * Hono context as `c.get("user")`. Routes can then call
@@ -166,6 +171,9 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
       return c.json({ error: "AI Connector tokens only work through the connector." }, 403);
     }
     const isRead = c.req.method === "GET" || c.req.method === "HEAD";
+    if (isRead && !classifyPath(path).ok) {
+      return c.json({ error: "That part of the ERP is not available through the AI connector." }, 403);
+    }
     const actionId = c.req.header(MCP_ACTION_HEADER);
     if (!isRead && !actionId) {
       return c.json({ error: "The AI Connector is read-only." }, 403);
@@ -176,17 +184,22 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
       return c.json({ error: "The AI Connector is read-only." }, 403);
     }
     c.set("authPath", "session-db");
-    c.set("user", id.user);
+    const viaConnector: AuthUser & { audit_via: string } = { ...id.user, audit_via: AI_CONNECTOR_VIA };
+    c.set("user", viaConnector);
     c.set("userId", id.user.id);
-    c.set("sessionOrigin", "mcp");
+    c.set("sessionOrigin", MCP_SESSION_ORIGIN);
     await next();
     return;
   }
 
-  if (
-    (c.env.DASHBOARD_API_KEY && timingSafeEqualStr(token, c.env.DASHBOARD_API_KEY)) ||
-    (c.env.CONNECT_SERVICE_TOKEN && timingSafeEqualStr(token, c.env.CONNECT_SERVICE_TOKEN))
-  ) {
+  const serviceKey: ServiceKey | null =
+    c.env.CONNECT_SERVICE_TOKEN && timingSafeEqualStr(token, c.env.CONNECT_SERVICE_TOKEN) ? "connect"
+    : c.env.DASHBOARD_API_KEY && timingSafeEqualStr(token, c.env.DASHBOARD_API_KEY) ? "shared"
+    : null;
+  if (serviceKey) {
+    const allowed = serviceKeyAllows(serviceKey, c.req.method, path);
+    console.log(`[service-key] ${serviceKey} ${c.req.method} ${path} ${allowed ? "allowed" : "refused"}`);
+    if (!allowed) return c.json({ error: "This service key cannot do that. Sign in as a person.", code: "service_key_scope" }, 403);
     c.set("user", SERVICE_USER);
     c.set("userId", (SERVICE_USER as any).id ?? null);
     await next();

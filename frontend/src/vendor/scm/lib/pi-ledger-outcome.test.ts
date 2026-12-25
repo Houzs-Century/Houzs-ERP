@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { piCreatedAndPostedSentence, piLedgerGap } from './pi-ledger-outcome';
+import { piCreatedAndPostedSentence, piLedgerGap, piLedgerReason } from './pi-ledger-outcome';
 
 describe('what the New-PI dialog says after create + post', () => {
   it('claims the AP liability only when the server says a journal was written', () => {
@@ -28,6 +28,18 @@ describe('what the New-PI dialog says after create + post', () => {
   it('no ledger answer makes no claim either way', () => {
     expect(piCreatedAndPostedSentence(undefined)).not.toContain('recorded');
     expect(piLedgerGap(undefined)).toBeNull();
+  });
+
+  it('a change the ledger could not follow is not called missing from it', () => {
+    const s = piLedgerGap({ posted: false, status: 'line_ungrouped', reason: null, stale: true });
+    expect(s).toContain('still shows this invoice as it was before this change: a line on it has no product group.');
+    expect(s).not.toContain('NOT in the ledger');
+  });
+
+  it('the bare reason, for a list that names the invoice itself', () => {
+    expect(piLedgerReason({ posted: false, status: 'zero_total', reason: null })).toBe('the invoice total is zero.');
+    expect(piLedgerReason({ posted: true, status: 'posted', jeNo: 'JE-1' })).toBeNull();
+    expect(piLedgerReason({ posted: false, status: 'migrated_source', reason: null })).toBeNull();
   });
 
   it('an unknown failure status still reports a gap', () => {

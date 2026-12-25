@@ -1,12 +1,12 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { fireEvent } from "@testing-library/dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const createServiceCaseForIssue = vi.fn(async (..._a: unknown[]) => ({ id: 77, assr_no: "ASSR/2611-050" }));
-vi.mock("../vendor/scm/lib/delivery-issue-queries", async (orig) => ({
-  ...(await orig<Record<string, unknown>>()),
-  createServiceCaseForIssue: (...a: unknown[]) => createServiceCaseForIssue(...a),
+vi.mock("./MobileReportCaseForm", () => ({
+  MobileReportCaseForm: ({ issueId, onClose }: { issueId: string; onClose: () => void }) => (
+    <div data-testid="case-form">{issueId}<button type="button" onClick={onClose}>Cancel</button></div>
+  ),
 }));
 
 import { MobileDeliveryIssues } from "./DeliveryIssueForm";
@@ -20,18 +20,23 @@ const unlinked: DeliveryIssue = {
   photo_keys: ["slips/a"], assr_case_id: null, assr_no: null, reported_by: 1, reported_at: "2026-11-16T02:00:00Z",
 };
 
-function renderCard(canCreateCase: boolean, issue: DeliveryIssue = unlinked) {
+const onOpenCase = vi.fn();
+
+function renderCard(canCreateCase: boolean, issue: DeliveryIssue = unlinked, openCase: ((id: number) => void) | null = onOpenCase) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
-    <QueryClientProvider client={qc}><MobileDeliveryIssues issues={[issue]} canCreateCase={canCreateCase} /></QueryClientProvider>,
+    <QueryClientProvider client={qc}><MobileDeliveryIssues issues={[issue]} canCreateCase={canCreateCase} onOpenCase={openCase} /></QueryClientProvider>,
   );
 }
 
 describe("MobileDeliveryIssues — office create on the phone", () => {
-  it("offers 'Create service case' for an unlinked report and calls the office create", async () => {
+  it("'Create service case' opens the form of that report; Cancel closes it", () => {
     renderCard(true);
+    expect(screen.queryByTestId("case-form")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Create service case" }));
-    await waitFor(() => expect(createServiceCaseForIssue).toHaveBeenCalledWith("i9"));
+    expect(screen.getByTestId("case-form").textContent).toContain("i9");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("case-form")).toBeNull();
   });
 
   it("shows no create button without the permission", () => {
@@ -39,9 +44,16 @@ describe("MobileDeliveryIssues — office create on the phone", () => {
     expect(screen.queryByRole("button", { name: "Create service case" })).toBeNull();
   });
 
-  it("shows a link to the case once one is opened, and no button", () => {
+  it("once a case is opened it opens that case, and offers no second one", () => {
     renderCard(true, { ...unlinked, assr_case_id: 77, assr_no: "ASSR/2611-050" });
-    expect(screen.getByText(/Service case ASSR\/2611-050/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Create service case" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Service case ASSR/2611-050" }));
+    expect(onOpenCase).toHaveBeenCalledWith(77);
+  });
+
+  it("the crew's screens name the case in plain words", () => {
+    renderCard(false, { ...unlinked, assr_case_id: 77, assr_no: "ASSR/2611-050" }, null);
+    expect(screen.getByText(/Service case ASSR\/2611-050/)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

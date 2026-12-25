@@ -34,6 +34,13 @@ export function flattenRow(row: unknown): Obj {
 }
 
 /** The columns: first-seen order over the rows, narrowed to `fields` when given (a field matches a key or a "parent." prefix). */
+/** The requested fields that match no column of these rows (export_excel says them, owner 2026-12-14). */
+export function missingFields(rows: readonly Obj[], fields: readonly string[]): string[] {
+  const keys = new Set<string>();
+  for (const r of rows) for (const k of Object.keys(r)) keys.add(k);
+  return fields.filter((f) => ![...keys].some((k) => k === f || k.startsWith(`${f}.`) || k.endsWith(`.${f}`)));
+}
+
 export function pickColumns(rows: readonly Obj[], fields: readonly string[]): XlsxColumn[] {
   const seen: string[] = [];
   const has = new Set<string>();

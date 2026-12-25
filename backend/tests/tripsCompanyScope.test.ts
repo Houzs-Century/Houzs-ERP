@@ -37,6 +37,7 @@ import {
   putTripStopOrderHandler,
   postRouteDecisionHandler,
   listRouteDecisionsHandler,
+  moveTripStopHandler,
 } from '../src/scm/routes/trips';
 
 const CO_A = 1; // HOUZS
@@ -63,6 +64,11 @@ class FakeQuery {
   update(p: Row) { this.op = 'update'; this.patch = p; return this; }
   delete() { this.op = 'delete'; return this; }
   insert(p: Row | Row[]) { this.op = 'insert'; this.inserted = Array.isArray(p) ? p : [p]; return this; }
+  upsert(p: Row) {
+    const hit = this.rows.find((r) => r.do_id === p.do_id);
+    if (hit) Object.assign(hit, p); else this.rows.push({ ...p });
+    return Promise.resolve({ data: null, error: null });
+  }
   eq(col: string, val: unknown) {
     this.preds.push((r) => String(r[col]) === String(val));
     return this;
@@ -125,6 +131,7 @@ function harness(tables: Record<string, Row[]>, allowed: number[] | undefined, a
   app.put('/trips/:id/stop-order', putTripStopOrderHandler as never);
   app.post('/trips/:id/route-decision', postRouteDecisionHandler as never);
   app.get('/trips/route-decisions', listRouteDecisionsHandler as never);
+  app.post('/trips/move-stop', moveTripStopHandler as never);
   return { app, log };
 }
 
@@ -369,5 +376,93 @@ describe('route decisions — record and list', () => {
     expect((await post(h.app, '/trips/t-a/route-decision', { ...body, afterOrder: ['SO-1', 'SO-9'] })).status).toBe(400);
     expect((await post(h.app, '/trips/t-a/route-decision', { ...body, beforeOrder: ['X'.repeat(41), 'SO-2'] })).status).toBe(400);
     expect((await h.app.request('/trips/route-decisions?date=today', {}, {} as never)).status).toBe(400);
+  });
+});
+
+describe('POST /trips/move-stop — another lorry (Change lorry, Re-plan)', () => {
+  const T1 = '11111111-1111-4111-8111-111111111111';
+  const T2 = '22222222-2222-4222-8222-222222222222';
+  const TB = '33333333-3333-4333-8333-333333333333';
+  const DO1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const tables = (doStatus = 'DISPATCHED', targetStatus = 'PLANNED') => ({
+    trips: [
+      { id: T1, company_id: CO_A, status: 'IN_PROGRESS', trip_date: '2026-08-13', lorry_id: 'l-1', driver_id: 'drv-1' },
+      { id: T2, company_id: CO_A, status: targetStatus, trip_date: '2026-08-13', lorry_id: 'l-2', driver_id: 'drv-2' },
+      { id: TB, company_id: CO_B, status: 'PLANNED', trip_date: '2026-08-13', lorry_id: 'l-b', driver_id: 'drv-b' },
+    ],
+    trip_stops: [
+      { id: 's-1', trip_id: T1, company_id: CO_A, stop_type: 'DELIVERY', do_id: DO1, stop_no: 1 },
+      { id: 's-2', trip_id: T1, company_id: CO_A, stop_type: 'DELIVERY', do_id: 'd-2', stop_no: 2 },
+      { id: 's-3', trip_id: T2, company_id: CO_A, stop_type: 'DELIVERY', do_id: 'd-3', stop_no: 1 },
+    ],
+    delivery_orders: [{ id: DO1, company_id: CO_A, status: doStatus }, { id: 'd-3', company_id: CO_A, status: 'DISPATCHED' }],
+    delivery_order_crew: [{ do_id: DO1, company_id: CO_A, driver_1_id: 'drv-1', lorry_id: 'l-1' }],
+    lorries: [{ id: 'l-2', plate: 'NEW 2222' }],
+    drivers: [{ id: 'drv-2', name: 'Second Driver' }],
+  });
+  const post = (app: Hono, b: Row) =>
+    app.request('/trips/move-stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }, {} as never);
+
+  test("the moved order takes the new lorry's crew, so the new driver's phone and the packing list follow it", async () => {
+    const t = tables();
+    const res = await post(harness(t, [CO_A]).app, { doId: DO1, targetTripId: T2, position: 2 });
+    expect(res.status).toBe(200);
+    expect(t.trip_stops.map((r) => [r.id, r.trip_id, r.stop_no])).toEqual([['s-1', T2, 2], ['s-2', T1, 1], ['s-3', T2, 1]]);
+    expect(t.delivery_order_crew.find((r) => r.do_id === DO1)).toMatchObject({ driver_1_id: 'drv-2', lorry_id: 'l-2', lorry_plate: 'NEW 2222' });
+  });
+
+  test('a delivered or on-the-road order, or a closed run, refuses and moves nothing', async () => {
+    for (const [doStatus, tgt] of [['DELIVERED', 'PLANNED'], ['IN_TRANSIT', 'PLANNED'], ['DISPATCHED', 'COMPLETED'], ['DISPATCHED', 'CANCELLED']]) {
+      const t = tables(doStatus, tgt);
+      const res = await post(harness(t, [CO_A]).app, { doId: DO1, targetTripId: T2, position: 1 });
+      expect(res.status).toBe(409);
+      expect(t.trip_stops.find((r) => r.id === 's-1')).toMatchObject({ trip_id: T1, stop_no: 1 });
+    }
+  });
+
+  test("A cannot move its order onto B's run", async () => {
+    const t = tables();
+    const res = await post(harness(t, [CO_A]).app, { doId: DO1, targetTripId: TB, position: 1 });
+    expect(res.status).toBe(404);
+    expect(t.trip_stops.find((r) => r.id === 's-1')!.trip_id).toBe(T1);
+  });
+
+  test('a driver (own-run scope) cannot move a stop', async () => {
+    const t = tables();
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('supabase' as never, { from: (tbl: string) => new FakeQuery(((t as Record<string, Row[]>)[tbl] ||= []), tbl, []) } as never);
+      c.set('allowedCompanyIds' as never, [CO_A] as never);
+      c.set('companyId' as never, CO_A as never);
+      c.set('houzsUser' as never, { id: 7, name: 'Faslie', position_name: 'Driver', permissions_set: new Set(['scm.delivery.view']) } as never);
+      await next();
+    });
+    app.post('/trips/move-stop', moveTripStopHandler as never);
+    expect((await post(app, { doId: DO1, targetTripId: T2, position: 1 })).status).toBe(403);
+    expect(t.trip_stops.find((r) => r.id === 's-1')!.trip_id).toBe(T1);
+  });
+});
+
+describe('route decisions — MOVED (Re-plan at-risk stop)', () => {
+  const L2 = '44444444-4444-4444-8444-444444444444';
+  const body = { beforeOrder: ['SO-1', 'SO-2', 'SO-3'], afterOrder: ['SO-1', 'SO-3'], kmBefore: 80, kmAfter: 61.2, lateBefore: 2, lateAfter: 0, movedSoDocNo: 'SO-2', toLorryId: L2 };
+  const post = (app: Hono, b: Row) =>
+    app.request('/trips/t-a/route-decision', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }, {} as never);
+  const tables = () => ({ trips: trips().map((t) => ({ ...t, lorry_id: 'l-a' })), route_decisions: [] as Row[], lorries: [{ id: 'l-a', plate: 'DEMO 1111' }, { id: L2, plate: 'DEMO 2222' }] });
+
+  test('a move is kept as MOVED with the lorry it went to, and listed with both plates', async () => {
+    const t = tables();
+    const h = harness(t, [CO_A]);
+    expect((await post(h.app, body)).status).toBe(200);
+    expect(t.route_decisions[0]).toMatchObject({ decision: 'MOVED', to_lorry_id: L2, after_order: ['SO-1', 'SO-3'], late_before: 2 });
+    const list = await (await h.app.request('/trips/route-decisions?date=2026-08-13', {}, {} as never)).json() as Row;
+    expect(list.decisions.map((d: Row) => [d.decision, d.plate, d.to_plate])).toEqual([['MOVED', 'DEMO 1111', 'DEMO 2222']]);
+  });
+
+  test('the after order must be the before order minus the moved order', async () => {
+    const h = harness(tables(), [CO_A]);
+    expect((await post(h.app, { ...body, afterOrder: ['SO-3', 'SO-1'] })).status).toBe(400);
+    expect((await post(h.app, { ...body, movedSoDocNo: 'SO-9' })).status).toBe(400);
+    expect((await post(h.app, { ...body, toLorryId: 'not-a-uuid' })).status).toBe(400);
   });
 });

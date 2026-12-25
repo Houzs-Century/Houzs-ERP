@@ -10,8 +10,17 @@
 // released exactly the cost it booked.
 // ----------------------------------------------------------------------------
 
+import type { RoleCodes } from './rules';
+
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout the acc layer */
 type Db = any;
+
+/** Each account a deposit's cost is booked on → the accrual it is booked against and released from. No money ever moves
+    on it (owner 2026-12-24: 「拿掉」, the forecasts' cash). */
+export const depositCostAccruals = (roles: RoleCodes): ReadonlyMap<string, string> => new Map([
+  [roles.AUTOCOUNT_DEPOSIT_COST, roles.AUTOCOUNT_COST_ACCRUAL],
+  [roles.DEPOSIT_COST, roles.DEPOSIT_COST_ACCRUAL],
+]);
 
 /** The share of a deposit the company books as cost, in percent, or null for none. */
 export async function depositCostPct(

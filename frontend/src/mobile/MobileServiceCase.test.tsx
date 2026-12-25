@@ -77,8 +77,9 @@ const PRODUCT_CATEGORIES = [
 ];
 
 let detailExtra: Record<string, unknown> = {};
+let caseExtra: Record<string, unknown> = {};
 
-function mount(startNew: boolean) {
+function mount(startNew: boolean, opened: { id: number; backLabel: string } | null = null, onBack: () => void = () => {}) {
   apiGet.mockImplementation(async (url: string) => {
     if (url.startsWith("/api/assr/lookups/product-categories")) return { data: PRODUCT_CATEGORIES };
     if (url.startsWith("/api/assr/lookups/issue-categories")) {
@@ -92,7 +93,7 @@ function mount(startNew: boolean) {
     }
     if (url.startsWith("/api/assr/41")) {
       return {
-        case: CASE_ROW,
+        case: { ...CASE_ROW, ...caseExtra },
         items: [],
         attachments: [],
         activity: [],
@@ -112,7 +113,7 @@ function mount(startNew: boolean) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MobileServiceCase onBack={() => {}} startNew={startNew} />
+      <MobileServiceCase onBack={onBack} startNew={startNew} opened={opened} />
     </QueryClientProvider>,
   );
 }
@@ -125,6 +126,7 @@ beforeEach(() => {
   apiPost.mockResolvedValue({ id: 99, assr_no: "ASSR-2608-005" });
   apiPatch.mockResolvedValue({ ok: true });
   detailExtra = {};
+  caseExtra = {};
 });
 afterEach(cleanup);
 
@@ -198,6 +200,26 @@ async function openProductInfoEditor() {
   });
   return panel!;
 }
+
+describe("MobileServiceCase opened on one case from another screen", () => {
+  it("Back names that screen and returns to it, not to the case list", async () => {
+    caseExtra = { opened_from: "HC-DO-000100" };
+    const onBack = vi.fn();
+    mount(false, { id: 41, backLabel: "Delivery Problems" }, onBack);
+    expect(await screen.findByText("Opened from HC-DO-000100")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Cases/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Delivery Problems/ }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("a case opened from the list still goes back to the list", async () => {
+    mount(false);
+    fireEvent.click(await screen.findByText("ASSR-2608-004"));
+    fireEvent.click(await screen.findByRole("button", { name: /Cases/ }));
+    expect(await screen.findByText("ASSR-2608-004")).toBeTruthy();
+    expect(screen.queryByText(/Opened from/)).toBeNull();
+  });
+});
 
 describe("MobileServiceCase product category is the maintained list, not free text", () => {
   it("reads the same lookup desktop reads", async () => {

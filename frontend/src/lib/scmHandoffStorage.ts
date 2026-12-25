@@ -1,6 +1,7 @@
 import { getBrowserStorageIdentity } from "./storageIdentity";
 
 export const SCM_HANDOFF_KEYS = [
+  "apPaymentDraft",
   "cnFromOrderPicks",
   "crFromNotePicks",
   "doFromSoPicks",

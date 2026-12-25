@@ -124,3 +124,22 @@ export async function loadRebateInputs(sb: Db, companyId: number, rule: Supplier
     },
   };
 }
+
+/** The journal entries of the credit notes the rules' suppliers issued in [from, to] (owner
+    2026-12-10): on orders their rebates are the estimate's, so the other income these notes
+    booked is left out there — else the Performance P&L counts the month twice. */
+export async function loadRebateCreditJes(sb: Db, companyId: number, rules: readonly SupplierRebateRule[], from: string, to: string): Promise<{ ok: true; jes: Set<string> } | { ok: false; reason: string }> {
+  if (rules.length === 0) return { ok: true, jes: new Set() };
+  const sup = await paginateAll<Row>((lo, hi) => sb.from('suppliers').select('id')
+    .eq('company_id', companyId).in('code', rules.map((r) => r.supplierCode)).order('id').range(lo, hi));
+  const supFail = failed('suppliers', { error: sup.error, truncated: sup.truncated });
+  if (supFail) return { ok: false, reason: supFail };
+  const ids = (sup.data ?? []).map((s) => String(s.id));
+  if (ids.length === 0) return { ok: true, jes: new Set() };
+  const notes = await chunkIn<Row>(ids, (b, lo, hi) => sb.from('acc_credit_notes').select('id, je_no')
+    .eq('company_id', companyId).eq('kind', 'SCN').in('supplier_id', b)
+    .gte('note_date', from).lte('note_date', to).order('id').range(lo, hi));
+  const f = failed('credit notes', notes);
+  if (f) return { ok: false, reason: f };
+  return { ok: true, jes: new Set(notes.data.filter((n) => n.je_no != null && String(n.je_no) !== '').map((n) => String(n.je_no))) };
+}

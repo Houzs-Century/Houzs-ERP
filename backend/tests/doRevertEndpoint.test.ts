@@ -60,7 +60,9 @@ function revertApp(opts: {
   caps?: string[];
   doStatus?: string;
   hasInvoice?: boolean;
-  hasIssue?: boolean;
+  issues?: Row[];
+  openCases?: Row[];
+  reopenError?: string;
   soStatus?: string;
   otherDo?: Row;
   retireError?: string;
@@ -76,7 +78,11 @@ function revertApp(opts: {
       },
       ...(opts.otherDo ? [opts.otherDo] : []),
     ],
-    delivery_issues: opts.hasIssue ? [{ id: 'iss-1', company_id: 1, delivery_order_id: 'do-1', assr_no: 'SC-9' }] : [],
+    delivery_issues: (opts.issues ?? []).map((r, i) => ({
+      id: `iss-${i + 1}`, company_id: 1, delivery_order_id: 'do-1', holds_invoice: false, not_delivered: false, assr_case_id: null, assr_no: null,
+      resolution: null, resolved_at: null, resolved_by: null, resolution_note: null, ...r,
+    })),
+    entity_audit_log: [],
     mfg_sales_orders: [{ doc_no: 'SO-1', company_id: 1, status: opts.soStatus ?? 'SHIPPED', version: 1 }],
     mfg_so_status_changes: [],
     sales_invoices: opts.hasInvoice ? [{ id: 'si-1', delivery_order_id: 'do-1', status: 'DRAFT', invoice_number: 'SI-1' }] : [],
@@ -88,7 +94,13 @@ function revertApp(opts: {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('supabase' as never, {
-      from: (t: string) => new FakeQuery((tables[t] ||= [])),
+      from: (t: string) => {
+        const q = new FakeQuery((tables[t] ||= []));
+        if (t === 'delivery_issues' && opts.reopenError) {
+          q.update = () => ({ in: () => ({ eq: () => ({ in: () => ({ select: async () => ({ data: null, error: { message: opts.reopenError } }) }) }) }) }) as never;
+        }
+        return q;
+      },
       rpc: async (name: string) => {
         rpcCalls.push(name);
         if (name === 'fn_retire_do_stock_cycle' && opts.retireError) return { data: null, error: { message: opts.retireError } };
@@ -107,15 +119,16 @@ function revertApp(opts: {
     await next();
   });
   app.post('/delivery-orders/:id/revert', revertDeliveryOrderHandler as never);
-  return { app, tables, rpcCalls };
+  const env = { DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: opts.openCases ?? [] }) }) }) } };
+  return { app, tables, rpcCalls, env };
 }
 
-function revert(app: Hono, toStatus: unknown, reason: unknown = 'wrong scan', id = 'do-1') {
+function revert(app: Hono, toStatus: unknown, reason: unknown = 'wrong scan', id = 'do-1', env: unknown = {}) {
   return app.request(`/delivery-orders/${id}/revert`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ toStatus, reason }),
-  });
+  }, env as Record<string, unknown>);
 }
 const bodyOf = async (r: Response) => (await r.json().catch(() => ({}))) as any;
 
@@ -302,14 +315,64 @@ describe('DO revert — undo a wrong Delivered', () => {
     expect(tables.delivery_orders[0].delivered_at).toBe('2026-08-27T03:00:00Z');
   });
 
-  test('refused while the crew reported a delivery issue on it', async () => {
-    const { app, tables } = revertApp({ doStatus: 'DELIVERED', hasIssue: true });
+  /* Symptom: once the driver reported anything on a DO, a wrong Delivered could never be taken back, decided or not.
+     Cause: the guard refused on ANY report row. Fix: only a report on the arrived goods that nobody handled refuses. */
+  test('refused while an issue reported on the arrived goods is not handled, and it says what to do', async () => {
+    const { app, tables } = revertApp({ doStatus: 'DELIVERED', issues: [{}] });
     const res = await revert(app, 'DISPATCHED');
     expect(res.status).toBe(409);
     const b = await bodyOf(res);
     expect(b.error).toBe('delivery_issue_reported');
-    expect(b.reason).toContain('SC-9');
+    expect(b.reason).toContain('mark it handled on Delivery Problems');
     expect(tables.delivery_orders[0].status).toBe('DELIVERED');
+    expect(tables.delivery_order_pod_attempts ?? []).toHaveLength(0);
+  });
+
+  test('refused while the service case opened for it is still open, allowed once the case is closed', async () => {
+    const issues = [{ assr_case_id: 9, assr_no: 'SC-9' }];
+    const open = revertApp({ doStatus: 'DELIVERED', issues, openCases: [{ id: 9, assr_no: 'SC-9' }] });
+    const refused = await revert(open.app, 'DISPATCHED', 'wrong order', 'do-1', open.env);
+    expect(refused.status).toBe(409);
+    expect((await bodyOf(refused)).reason).toContain('close Service Case SC-9');
+    const closed = revertApp({ doStatus: 'DELIVERED', issues });
+    expect((await revert(closed.app, 'DISPATCHED', 'wrong order', 'do-1', closed.env)).status).toBe(200);
+    expect(closed.tables.delivery_orders[0].status).toBe('DISPATCHED');
+  });
+
+  test('a report marked handled no longer refuses, and stays as it was', async () => {
+    const { app, tables } = revertApp({ doStatus: 'DELIVERED', issues: [{ resolution: 'counted', resolved_at: '2026-08-27T05:00:00Z' }] });
+    expect((await revert(app, 'DISPATCHED')).status).toBe(200);
+    expect(tables.delivery_issues[0]).toMatchObject({ resolution: 'counted', resolved_at: '2026-08-27T05:00:00Z' });
+  });
+
+  test('a Problem counted as delivered goes back to Operation with the delivery, and the history says so', async () => {
+    const { app, tables } = revertApp({
+      doStatus: 'DELIVERED',
+      issues: [{ holds_invoice: true, not_delivered: true, resolution: 'counted', resolved_at: '2026-08-27T05:00:00Z', resolved_by: 7, resolution_note: 'Customer called' }],
+    });
+    const res = await revert(app, 'DISPATCHED', 'pressed on the wrong order');
+    expect(res.status).toBe(200);
+    expect((await bodyOf(res)).warnings).toBeUndefined();
+    expect(tables.delivery_orders[0].status).toBe('DISPATCHED');
+    expect(tables.delivery_issues[0]).toMatchObject({ holds_invoice: true, resolution: null, resolved_at: null, resolved_by: null, resolution_note: null });
+    expect(tables.entity_audit_log[0].note).toContain('counted as delivered on 2026/08/27 ("Customer called")');
+  });
+
+  test('a Problem nobody decided, or a failed stop before the delivery, does not refuse it', async () => {
+    const { app, tables } = revertApp({ doStatus: 'DELIVERED', issues: [{ holds_invoice: true, not_delivered: true }, { not_delivered: true }] });
+    expect((await revert(app, 'DISPATCHED')).status).toBe(200);
+    expect(tables.delivery_orders[0].status).toBe('DISPATCHED');
+    expect(tables.delivery_issues.map((r) => r.resolution)).toEqual([null, null]);
+  });
+
+  test('a decision that could not be cleared is told to the caller, never claimed in the history', async () => {
+    const { app, tables } = revertApp({
+      doStatus: 'DELIVERED', reopenError: 'boom', issues: [{ holds_invoice: true, resolution: 'counted', resolved_at: '2026-08-27T05:00:00Z' }],
+    });
+    const b = await bodyOf(await revert(app, 'DISPATCHED'));
+    expect(b.to).toBe('DISPATCHED');
+    expect((b.warnings ?? []).join(' ')).toContain('still reads as counted delivered (boom)');
+    expect(tables.entity_audit_log[0].note).not.toContain('counted as delivered');
   });
 
   test('the sales order this POD delivered steps back to SHIPPED', async () => {

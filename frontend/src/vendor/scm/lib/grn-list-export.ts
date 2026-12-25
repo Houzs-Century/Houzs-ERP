@@ -1,3 +1,4 @@
+import { setColsParam } from './paged-list-key';
 /* The Goods Received list's ONE export — every receipt the list's CURRENT tab,
    search and sort match, across all pages, one row per line with the grid's
    visible columns (owner 2026-09-15: "exactly like AutoCount").
@@ -13,7 +14,7 @@ import { authedFetch } from './authed-fetch';
 import { ExportTruncatedError } from './po-list-export';
 import { applyListMrpEnrichment, type EnrichableMrpRow, type ListMrpEnrichment } from '../../../lib/listMrpEnrichment';
 
-export type GrnListFilterParams = { from?: string; to?: string; status?: string; supplierId?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[] };
+export type GrnListFilterParams = { from?: string; to?: string; status?: string; supplierId?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; cols?: Record<string, string[]> };
 
 /** The list's filter as query parameters — no paging. */
 export function grnListParams(f: GrnListFilterParams): URLSearchParams {
@@ -29,6 +30,7 @@ export function grnListParams(f: GrnListFilterParams): URLSearchParams {
   if (f.creditorNames && f.creditorNames.length) usp.set('creditorNames', JSON.stringify(f.creditorNames));
   if (f.creditorCodes && f.creditorCodes.length) usp.set('creditorCodes', JSON.stringify(f.creditorCodes));
   if (f.currencies && f.currencies.length) usp.set('currencies', JSON.stringify(f.currencies));
+  setColsParam(usp, f.cols);
   return usp;
 }
 

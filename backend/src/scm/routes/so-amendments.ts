@@ -16,7 +16,7 @@ import { countCancelRequestsAwaitingSigner } from '../lib/cancel-pending-count';
 import { approveKeysFor } from '../shared/document-cancel';
 import { CANCEL_REQUESTS_TABLE } from './document-cancel-routes';
 import { REFUND_APPROVE_KEY, refundApprovalsWaitingFor } from '../lib/payment-request';
-import { hasHouzsPerm, holdsHouzsPermLiterally, canViewAllSales, canWriteScmConfig } from '../lib/houzs-perms';
+import { hasHouzsPerm, holdsHouzsPermLiterally, canViewAllSalesOrders, canWriteScmConfig } from '../lib/houzs-perms';
 import { resolveSalesScopeIds, soOwnedInScope, readSoOwnership, resolveCallerStaffId, resolveUserIdByStaffId } from '../lib/salesScope';
 import {
   notifySoAmendmentResolved,
@@ -214,7 +214,7 @@ const AMENDMENT_LIST_CAP = 500;
 
 soAmendments.get('/', async (c) => {
   const sb = c.get('supabase');
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
   const { data, error } = scopeIds
     ? await paginateAll((from, to) => scopeToCompany(sb.from('so_amendments').select(AMENDMENT_LIST_COLS), c)
       .order('created_at', { ascending: false })
@@ -264,7 +264,7 @@ soAmendments.get('/', async (c) => {
   }
   /* The queue's Reference column (owner 2026-09-14: 「要加上reference number」) —
      the SO header's own customer reference. Sent RAW (`ref`, `customer_so_no`):
-     the frontend resolves the cell with customerRefOf, the one display rule the
+     the frontend resolves the cell with salesOrderRefOf, the one display rule the
      Sales Order list already uses, so the two screens cannot show different
      references for one order. One read over the page's doc_nos, batched like
      the three above. A failed read fails the list like the main read does: a
@@ -434,7 +434,7 @@ soAmendments.get('/:id', async (c) => {
   const salesOrder = (soRow ?? null) as
     { doc_no: string; status: string; revision: number; salesperson_id?: number | string | null; access_staff_ids?: string[] | null; customer_delivery_date?: string | null } | null;
 
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
   if (scopeIds
     && !(amendment.requested_by != null && scopeIds.includes(amendment.requested_by))
     && !soOwnedInScope(scopeIds, salesOrder)) {

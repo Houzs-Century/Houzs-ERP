@@ -423,7 +423,7 @@ export const PURCHASING_GUIDES: HowtoGuide[] = [
       "The warehouse pair can never be edited; cancel and re-create to change it.",
       "If any line fails, the whole transfer is auto-cancelled and nothing moves.",
     ],
-    undo: "Open the transfer and click Cancel, then confirm Cancel transfer: the movements are reversed. While Posted you can also Edit the lines (SKU, variant, qty, notes), which reverses and re-applies the whole transfer.",
+    undo: "Open the transfer and click Cancel and confirm: the movements are reversed. A cancelled transfer can be brought back with Reopen (a reason is required). While Posted you can also Edit the lines (SKU, variant, qty, notes), which reverses and re-applies the whole transfer.",
     approvals: ["None."],
     deadlines: ["Post the transfer when the goods leave the source, so both warehouses' stock stays true."],
     commonMistakes: [

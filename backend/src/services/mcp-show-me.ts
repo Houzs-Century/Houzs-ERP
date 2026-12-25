@@ -64,17 +64,13 @@ export function annotatedSvg(hit: ShotHit, webpBase64: string, caption: string):
 </svg>`;
 }
 
-/** A small HTML page holding the annotated picture, for the 15-minute link. */
-export const annotatedHtml = (svg: string, title: string): string =>
-  `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>body{margin:0;background:#111;display:flex;justify-content:center}svg{max-width:100%;height:auto}</style></head><body>${svg}</body></html>`;
-
 /** What show_me hands back besides the picture itself. */
-export function showMeText(hit: ShotHit, origin: string, annotatedLink: string | null) {
+export function showMeText(hit: ShotHit, origin: string, annotatedAttached: boolean) {
   return {
     caption: `Press "${hit.label}" (red box)`,
     page: hit.page,
     box: { x: hit.box[0], y: hit.box[1], width: hit.box[2], height: hit.box[3], imageWidth: hit.shot.w, imageHeight: hit.shot.h },
-    ...(annotatedLink ? { annotatedImage: annotatedLink, expires: "15 minutes" } : {}),
+    ...(annotatedAttached ? { annotatedImage: "attached: the screenshot with the red box, arrow and caption, as an SVG file" } : {}),
     openThePage: erpLink(origin, hit.page, hit.label) ?? hit.page,
     note: SHOT_NOTE,
   };
@@ -84,7 +80,7 @@ export function showMeText(hit: ShotHit, origin: string, annotatedLink: string |
 export const SHOW_ME_TOOL = {
   name: "show_me",
   title: "Show me where to click (annotated screenshot)",
-  description: "A picture of the real ERP screen with a red box and an arrow on the button to press, plus a link that opens the real page with that button highlighted. Pass guide_id (+ step) from how_to, or path (+ label) from where_is / explain_screen, or just label. The screenshot uses test data; the layout is the same.",
+  description: "A picture of the real ERP screen with a red box and an arrow on the button to press, the same picture with the box drawn in as an attached SVG file (no link), plus a link that opens the real page with that button highlighted. Pass guide_id (+ step) from how_to, or path (+ label) from where_is / explain_screen, or just label. The screenshot uses test data; the layout is the same.",
   inputSchema: {
     type: "object",
     properties: {

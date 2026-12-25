@@ -1,10 +1,19 @@
-import { FORECAST_BLOCKS, blockOfSection, type ForecastAccount, type ForecastBlockKey } from '../../vendor/shared/forecast-pnl';
+import { FORECAST_BLOCKS, blockOfSection, type ForecastAccount, type ForecastBlockKey, type ForecastTotals } from '../../vendor/shared/forecast-pnl';
 import type { LayoutItem } from '../../vendor/scm/lib/report-layout';
 
 export type ForecastRow =
   | { kind: 'category'; id: string; depth: number; label: string; codes: string[] }
   | { kind: 'account'; id: string; depth: number; account: ForecastAccount };
 export type ForecastBlock = { key: ForecastBlockKey; title: string; rows: ForecastRow[]; codes: string[] };
+
+/** The company P&L's blocks as it names them, each with the total it comes to. */
+export const COMPANY_BLOCKS: Readonly<Record<ForecastBlockKey, { key: ForecastBlockKey; title: string; total: string; sum: keyof ForecastTotals }>> = {
+  tradingIncome: { key: 'tradingIncome', title: 'Trading income', total: 'Total income', sum: 'tradingIncomeSen' },
+  costOfSales: { key: 'costOfSales', title: 'Cost of sales', total: 'Total cost of sales', sum: 'costOfSalesSen' },
+  otherIncome: { key: 'otherIncome', title: 'Other income', total: 'Total other income', sum: 'otherIncomeSen' },
+  expenses: { key: 'expenses', title: 'Expenses', total: 'Total expenses', sum: 'expensesSen' },
+  taxation: { key: 'taxation', title: 'Taxation', total: 'Total taxation', sum: 'taxationSen' },
+};
 
 /** The Forecast P&L's rows: its accounts laid on the P&L's layout tree as the statement
     prints them, each category with its accounts; an account the layout does not place

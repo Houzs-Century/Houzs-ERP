@@ -6,7 +6,7 @@ import { writeFailedAs } from './mutation-error';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import type { DebtorPartyColumns, DebtorPartyValues } from './debtor-party';
 
-// eslint-disable-next-line react-hooks/rules-of-hooks
+// eslint-disable-next-line react-hooks-js/rules-of-hooks
 const baseQuery = <T>(key: string[], path: string) => useQuery({
   queryKey: key,
   queryFn: () => authedFetch<T>(path),
@@ -296,7 +296,7 @@ export const useChartUnion = () => baseQuery<{
   companies: ChartCompany[]; sections: AccountSection[]; accounts: ChartRow[];
   pmsRows?: Array<{ row: string; label: string }>;
   logisticsRows?: Array<{ row: string; label: string; type: ChartRow['type'] }>;
-  departmentRows?: Array<{ row: string; label: string }>;
+  departmentRows?: Array<{ row: string; label: string; income?: boolean }>;
 }>(
   ['chart-union'], `/accounting/chart`,
 );

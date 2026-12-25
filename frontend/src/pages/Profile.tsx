@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { SignOutEverywhereButton } from "./SignOutEverywhereButton";
 import { User as UserIcon, KeyRound, LogOut, Bell, Camera, Trash2, ShieldCheck } from "lucide-react";
 import { PageHeader } from "../components/Layout";
 import { Button } from "../components/Button";
@@ -215,16 +216,19 @@ export function Profile() {
               Session
             </h2>
             <div className="mt-1 text-[12px] text-ink-secondary">
-              Sign out of this device. Other devices stay signed in.
+              Sign out of this device only, or of every device where you are signed in.
             </div>
           </div>
-          <Button
-            variant="secondary"
-            icon={<LogOut size={14} />}
-            onClick={() => logout()}
-          >
-            Sign out
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              variant="secondary"
+              icon={<LogOut size={14} />}
+              onClick={() => logout()}
+            >
+              Sign out
+            </Button>
+            <SignOutEverywhereButton />
+          </div>
         </div>
       </section>
     </div>

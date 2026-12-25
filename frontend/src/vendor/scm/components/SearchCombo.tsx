@@ -72,6 +72,7 @@ export function SearchCombo({
   onChange,
   className,
   fill = false,
+  clearable = false,
   placeholder = '— type to search —',
   disabled,
   id,
@@ -84,6 +85,9 @@ export function SearchCombo({
   /** Fill the column it sits in — an account's code and name need the room
       (the journal form, owner 2026-09-18: JE 显示 hide 掉名字了). */
   fill?: boolean;
+  /** Delete on the chosen name picks '' at once; a box left empty picks '' too
+      (dispatch crew cells, owner 2026-12-22: 直接按delete = none). */
+  clearable?: boolean;
   placeholder?: string;
   disabled?: boolean;
   id?: string;
@@ -163,6 +167,12 @@ export function SearchCombo({
     setReselect((n) => n + 1);
   };
 
+  const leave = () => {
+    const leftEmpty = clearable && query === '' && document.activeElement !== inputRef.current;
+    if (leftEmpty && value !== '') onChange('');
+    close(true);
+  };
+
   const rows = useMemo(() => {
     const out: Array<{ t: 'head'; label: string } | { t: 'opt'; o: ComboOption; i: number }> = [];
     let lastGroup: string | undefined;
@@ -178,7 +188,7 @@ export function SearchCombo({
       ref={wrapRef}
       style={{ position: 'relative', ...(fill ? { display: 'block', width: '100%' } : {}) }}
       onBlur={(e) => {
-        if (!wrapRef.current?.contains(e.relatedTarget as Node | null)) close(true);
+        if (!wrapRef.current?.contains(e.relatedTarget as Node | null)) leave();
       }}
     >
       <input
@@ -213,6 +223,13 @@ export function SearchCombo({
           else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlight((h) => Math.max(h - 1, 0)); }
           else if (e.key === 'Enter') { if (open && hits[highlight]) { e.preventDefault(); pick(hits[highlight].value); } }
           else if (e.key === 'Escape') { close(true); }
+          else if (e.key === 'Delete' && clearable && query === null) {
+            const el = e.currentTarget;
+            const wholeName = el.selectionStart === 0 && el.selectionEnd === el.value.length;
+            if (!wholeName) return;
+            e.preventDefault();
+            if (value !== '') pick('');
+          }
         }}
       />
       {open && !disabled && pos && createPortal(

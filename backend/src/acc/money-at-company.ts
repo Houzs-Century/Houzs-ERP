@@ -67,6 +67,7 @@ import { loadPreviousKeys, previousKey } from './previous-payments';
 import { voucherNumbersIn } from './bank-match';
 import { loadLiveMonthLock } from './bank';
 import { lockMonthOf } from './bank-lock';
+import { SOLD_BY_COLUMNS } from './sold-by-keys';
 import { MONEY_AT_TABLE, loadMoneyAtRows, moneyAtKey, type MoneyAtRow } from './money-at-company-keys';
 import { chunkIn, paginateAll } from '../scm/lib/paginate-all';
 import { fmtSen } from '../scm/shared/format';
@@ -312,13 +313,13 @@ async function findSwipe(
   sb: Sb, holder: CompanyLink, companyId: number, pay: PaymentFact, usedLines: ReadonlySet<number>,
 ): Promise<{ ok: true; line: SwipeLine; chargeSen: number } | { ok: false; why: string } | Fail> {
   const rows = await paginateAll<Rec>((f, t) => sb.from('acc_settlement_rows')
-    .select('id, batch_id, acquirer_code, txn_date, ref, gross_sen, fee_sen, bucket, channel, sold_by_company_id')
+    .select(`id, batch_id, acquirer_code, txn_date, ref, gross_sen, fee_sen, bucket, channel, ${SOLD_BY_COLUMNS}`)
     .eq('company_id', holder.companyId).eq('gross_sen', pay.amountSen)
     .gte('txn_date', shift(pay.paidOn, -SWIPE_DAYS_BEFORE)).lte('txn_date', shift(pay.paidOn, SWIPE_DAYS_AFTER))
     .order('id').range(f, t));
   if (rows.error) return { ok: false, reason: `${holder.name}'s card report lines: ${rows.error.message}` };
   const open = (rows.data ?? []).filter((r) => String(r.bucket ?? '') !== 'IGNORED' && String(r.channel ?? '') !== 'QR'
-    && (r.sold_by_company_id == null || Number(r.sold_by_company_id) === companyId) && !usedLines.has(Number(r.id)));
+    && (r.sold_by_company_id == null || Number(r.sold_by_company_id) === companyId) && r.sold_by_account_code == null && !usedLines.has(Number(r.id)));
   const ids = open.map((r) => Number(r.id));
   const theirs = ids.length === 0 ? { data: [] as Rec[], error: null } : await chunkIn<Rec, number>(ids, (b, f, t) => sb
     .from('acc_settlement_matches').select('settlement_row_id').eq('company_id', holder.companyId).in('settlement_row_id', b)

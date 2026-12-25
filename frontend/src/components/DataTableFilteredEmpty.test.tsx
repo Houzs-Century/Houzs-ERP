@@ -51,7 +51,7 @@ describe("filter summary text", () => {
     expect(describeFilterValues(["\u0001dateRange:2026-11-06..2026-11-10"])).toBe("2026/11/06 – 2026/11/10");
     expect(describeFilterValues(["\u0001dateRange:..2026-11-10"])).toBe("until 2026/11/10");
     expect(describeFilterValues(["\u0001dateRange:2026-11-06.."])).toBe("from 2026/11/06");
-    expect(describeFilterValues(["\u0001preset:thisWeek"])).toBe("This Week");
+    expect(describeFilterValues(["\u0001preset:thisWeek"])).toBe("This week");
     expect(describeFilterValues(["\u0001numRange:10.."])).toBe("at least 10");
     expect(describeFilterValues(["Open", "—"])).toBe("Open, (blank)");
     expect(describeFilterValues(["A", "B", "C"])).toBe("3 values");
@@ -113,7 +113,7 @@ describe("active-filters chip", () => {
     render(<DataTable tableId="fe-chip" columns={columns} rows={rows} getRowKey={(r) => r.id} />);
     await waitFor(() => expect(drawn()).toBe(2));
     const chip = screen.getByTestId("active-filters-chip");
-    expect(chip.textContent).toContain("Filters on: Delivery Date");
+    expect(within(chip).getByRole("button", { name: /Remove filter Delivery Date/ })).toBeTruthy();
 
     fireEvent.click(within(chip).getByRole("button", { name: "Clear all" }));
     await waitFor(() => expect(drawn()).toBe(3));

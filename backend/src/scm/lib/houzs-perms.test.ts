@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { canViewAllSales, isSalesCaller } from './houzs-perms';
+import { canViewAllSales, canViewAllSalesOrders, isSalesCaller } from './houzs-perms';
 import type { PositionPolicyRow } from '../../services/positionPolicyRows';
 
 type Stash = {
@@ -7,6 +7,7 @@ type Stash = {
   department_name: string | null;
   position_policy?: PositionPolicyRow | null;
   permissions_set: Set<string>;
+  can_view_other_sales?: boolean;
 };
 const ctx = (hu: Stash | null) => ({ get: (k: string) => (k === 'houzsUser' ? hu : undefined) }) as never;
 const row = (cohort: PositionPolicyRow['cohort'], profile: PositionPolicyRow['profile'] = null): PositionPolicyRow =>
@@ -35,5 +36,23 @@ describe('canViewAllSales', () => {
   });
   test('a rep by policy row does not', () => {
     expect(canViewAllSales(ctx({ position_name: 'Sales Executive', department_name: null, position_policy: row('sales', 'rep'), permissions_set: new Set() }))).toBe(false);
+  });
+});
+
+describe('canViewAllSalesOrders', () => {
+  const rep = { position_name: 'Sales Executive', department_name: null, position_policy: row('sales', 'rep'), permissions_set: new Set<string>() };
+  test('the member tick opens Sales Orders, and only Sales Orders', () => {
+    const c = ctx({ ...rep, can_view_other_sales: true });
+    expect(canViewAllSalesOrders(c)).toBe(true);
+    expect(canViewAllSales(c)).toBe(false);
+  });
+  test('without the tick a rep stays on their own orders', () => {
+    expect(canViewAllSalesOrders(ctx({ ...rep, can_view_other_sales: false }))).toBe(false);
+    expect(canViewAllSalesOrders(ctx(rep))).toBe(false);
+    expect(canViewAllSalesOrders(ctx(null))).toBe(false);
+  });
+  test('whoever sees all sales still sees all orders', () => {
+    expect(canViewAllSalesOrders(ctx({ ...rep, permissions_set: new Set(['scm.so.view_all']) }))).toBe(true);
+    expect(canViewAllSalesOrders(ctx({ ...rep, position_policy: row('sales', 'director') }))).toBe(true);
   });
 });

@@ -19,6 +19,10 @@
 #   · anything else (stale sha / missing stamp / commit unknown to origin)
 #       → dispatch deploy.yml on main AND fail this run, so the red watchdog
 #         run in the Actions list IS the overwrite alarm.
+#
+# PAUSE (for a deliberate roll-back): set the repository variable
+# DEPLOY_WATCHDOG_PAUSE_UNTIL to a time with a zone, at most 24 hours ahead.
+# See "Going back after a bad release" in docs/STAGING-RELEASES.md.
 name: Deploy watchdog
 
 on:
@@ -39,7 +43,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Name the pause value
+        id: value
+        if: ${{ vars.DEPLOY_WATCHDOG_PAUSE_UNTIL != '' }}
+        env:
+          PAUSE_UNTIL: ${{ vars.DEPLOY_WATCHDOG_PAUSE_UNTIL }}
+        run: echo "key=$(printf '%s' "$PAUSE_UNTIL" | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+      # Remembers when this value was first met: the 24-hour limit counts from there.
+      - if: ${{ vars.DEPLOY_WATCHDOG_PAUSE_UNTIL != '' }}
+        uses: actions/cache@v4
+        with:
+          path: .watchdog-pause/first-seen
+          key: watchdog-pause-${{ steps.value.outputs.key }}
+      - name: Is the watchdog paused?
+        id: pause
+        env:
+          PAUSE_UNTIL: ${{ vars.DEPLOY_WATCHDOG_PAUSE_UNTIL }}
+        run: node scripts/watchdog-pause.mjs
       - name: Compare live Worker stamp against main
+        if: steps.pause.outputs.paused != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

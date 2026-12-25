@@ -23,7 +23,7 @@ export function QuickViewShell({
   ariaLabel: string;
   docNo: string;
   docLabel: string;
-  statusLabel: string;
+  statusLabel: string | null;
   statusTone: DrawerTone;
   onOpenFull: () => void;
   footer: ReactNode;
@@ -53,7 +53,7 @@ export function QuickViewShell({
             >
               Open full page <ExternalLink size={12} />
             </button>
-            <Badge tone={statusTone} variant="solid" size="xs">{statusLabel}</Badge>
+            {statusLabel !== null && <Badge tone={statusTone} variant="solid" size="xs">{statusLabel}</Badge>}
           </div>
 
           <div className="flex-1 overflow-y-auto px-5 py-5">{children}</div>
@@ -171,14 +171,16 @@ export function DrawerLineRow({ cols, children }: { cols: string; children: Reac
   );
 }
 
-export function DrawerLineItem({ pill, primary, secondary }: { pill?: ReactNode; primary: string; secondary?: string | null }) {
+/** An order line's item: its code, its variant, and the line's own remark under them (owner 2026-12-17). */
+export function DrawerLineItem({ pill, primary, secondary, remark }: { pill?: ReactNode; primary: string; secondary?: string | null; remark?: string | null }) {
   return (
     <div className="min-w-0">
-      <div className="flex items-center gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         {pill}
-        <span className="text-[12.5px] font-medium leading-snug text-ink">{primary || '—'}</span>
+        <span className="min-w-0 break-words text-[12.5px] font-medium leading-snug text-ink">{primary || '—'}</span>
       </div>
-      {secondary && <div className="mt-0.5 text-[11.5px] leading-snug text-ink-secondary">{secondary}</div>}
+      {secondary && <div className="mt-0.5 break-words text-[11.5px] leading-snug text-ink-secondary">{secondary}</div>}
+      {remark?.trim() && <div className="mt-0.5 break-words text-[11.5px] italic leading-snug text-ink-muted">{remark.trim()}</div>}
     </div>
   );
 }

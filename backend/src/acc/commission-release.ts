@@ -34,7 +34,7 @@ type SoRow = {
   doc_no: string; so_date: string | null; status: string | null; total_revenue_sen: number | null; local_total_sen: number | null;
   mattress_sofa_sen: number | null; bedframe_sen: number | null; accessories_sen: number | null; others_sen: number | null;
 };
-type CloseRow = { month: string; paid: { so_date?: Record<string, unknown> } | null; carried: { so_date?: Array<{ docNo?: string; sen?: unknown } | null> } | null };
+type CloseRow = { month: string; paid: { so_date?: Record<string, unknown> } | null; carried: { so_date?: Array<{ docNo?: string; sen?: unknown; leftOutBy?: unknown } | null> } | null };
 type AuditRow = { so_doc_no: string; action: string | null; status_snapshot: string | null; created_at: string };
 type SiRow = { so_doc_no: string | null; invoice_date: string | null; total_sen: number | null; status: string | null };
 type DiRow = { di_number: string; so_doc_no: string | null; invoice_date: string | null; amount_sen: number | null; status: string | null };
@@ -116,8 +116,9 @@ export async function loadReleaseData(sb: Db, companyId: number, booksStart: Ym 
   const closes: PlanClose[] = ((cl.data ?? []) as CloseRow[]).map((c) => {
     const per = new Map<string, number>();
     for (const [doc, sen] of Object.entries(c.paid?.so_date ?? {})) per.set(doc, (per.get(doc) ?? 0) + n(sen));
+    /* An adjustment Finance left out (「不算」, it names its mark) was carried, not paid. */
     for (const a of c.carried?.so_date ?? []) {
-      if (a?.docNo) per.set(String(a.docNo), (per.get(String(a.docNo)) ?? 0) + n(a.sen));
+      if (a?.docNo && a.leftOutBy == null) per.set(String(a.docNo), (per.get(String(a.docNo)) ?? 0) + n(a.sen));
     }
     return { month: String(c.month).slice(0, 7), perOrder: [...per.entries()].sort((x, y) => x[0].localeCompare(y[0])) };
   });

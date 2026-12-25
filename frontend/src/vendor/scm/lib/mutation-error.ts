@@ -52,6 +52,7 @@ export type InBandFailure = {
   cancelErrors?: string[] | null;
   reversalErrors?: string[] | null;
   settleErrors?: string[] | null;
+  ledgerErrors?: string[] | null;
   recountError?: string | null;
   paymentErrors?: string[] | null;
   rackErrors?: string[] | null;
@@ -80,6 +81,12 @@ export const inBandFailureText = (res: InBandFailure | undefined | void): string
     parts.push(
       `${res.settleErrors.join('\n')}\n\n` +
       'Nothing was lost: press the same button again and it finishes these steps without repeating the rest.',
+    );
+  }
+  if (res?.ledgerErrors?.length) {
+    parts.push(
+      `${res.ledgerErrors.join('\n')}\n\n` +
+      'The payment is recorded. Tell finance — the ledger needs this change once that is fixed.',
     );
   }
   if (res?.recountError) {

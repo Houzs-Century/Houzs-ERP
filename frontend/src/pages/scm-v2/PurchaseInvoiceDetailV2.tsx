@@ -40,6 +40,7 @@ import {
 } from "../../vendor/scm/lib/purchase-invoice-queries";
 import { useAuth as useHouzsAuth } from "../../auth/AuthContext";
 import { apPaymentHrefFor, canOpenApPayment, piAwaitsPayment } from "../../vendor/scm/lib/pi-payment-path";
+import { NoPermissionTip } from "../../vendor/scm/components/NoPermissionTip";
 import { useSupplierDetail } from "../../vendor/scm/lib/suppliers-queries";
 import { skuMapFromBindings, supplierCodeFor } from "../../vendor/scm/lib/supplier-doc-data";
 import { useSetBreadcrumbs } from "../../hooks/useBreadcrumbs";
@@ -356,7 +357,7 @@ function PurchaseInvoiceDetailV2ReadOnly() {
   const detail = usePurchaseInvoiceDetail(id ?? null);
   const cancelPi = useCancelPurchaseInvoice();
   const postPi = usePostPurchaseInvoice();
-  const { can, pageAccess } = useHouzsAuth();
+  const { can, pageAccess, user } = useHouzsAuth();
   const notify = useNotify();
   const askConfirm = useConfirm();
 
@@ -641,7 +642,8 @@ function PurchaseInvoiceDetailV2ReadOnly() {
   const rawStatus = (purchaseInvoice.status || "").toUpperCase();
   const isCancelled = rawStatus === "CANCELLED";
   const canPost = rawStatus === "DRAFT";
-  const canRecordPayment = piAwaitsPayment(purchaseInvoice) && canOpenApPayment(can, pageAccess);
+  const awaitsPayment = piAwaitsPayment(purchaseInvoice);
+  const mayRecordPayment = canOpenApPayment(can, pageAccess, user);
 
   return (
     <div className="pb-24 md:pb-0">
@@ -735,8 +737,10 @@ function PurchaseInvoiceDetailV2ReadOnly() {
             {canPost && (
               <Button variant="secondary" icon={<Send size={14} />} onClick={doPost}>Post</Button>
             )}
-            {canRecordPayment && (
-              <Button variant="secondary" icon={<Wallet size={14} />} onClick={goRecordPayment}>Record payment</Button>
+            {awaitsPayment && (
+              <NoPermissionTip blocked={!mayRecordPayment}>
+                <Button variant="secondary" icon={<Wallet size={14} />} onClick={goRecordPayment} disabled={!mayRecordPayment}>Record payment</Button>
+              </NoPermissionTip>
             )}
             {/* HC-0227: only an invoice with goods received behind it has anything to send back. */}
             {!isCancelled && sourceGrns.length > 0 && pageAccess("scm.procurement.pr") !== "none" && (
@@ -935,10 +939,12 @@ function PurchaseInvoiceDetailV2ReadOnly() {
             <button type="button" onClick={doPost} className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary text-[13.5px] font-bold text-white shadow-sm hover:bg-primary-ink">
               <Send size={16} /> Post
             </button>
-          ) : canRecordPayment ? (
-            <button type="button" onClick={goRecordPayment} className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary text-[13.5px] font-bold text-white shadow-sm hover:bg-primary-ink">
-              <Wallet size={16} /> Record payment
-            </button>
+          ) : awaitsPayment ? (
+            <NoPermissionTip blocked={!mayRecordPayment} className="flex-1">
+              <button type="button" onClick={goRecordPayment} disabled={!mayRecordPayment} className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary text-[13.5px] font-bold text-white shadow-sm hover:bg-primary-ink disabled:opacity-40">
+                <Wallet size={16} /> Record payment
+              </button>
+            </NoPermissionTip>
           ) : (
             <button type="button" onClick={goEdit} className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary text-[13.5px] font-bold text-white shadow-sm hover:bg-primary-ink">
               <Edit3 size={16} /> Edit

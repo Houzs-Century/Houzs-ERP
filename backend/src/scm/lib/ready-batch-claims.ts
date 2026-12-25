@@ -1,5 +1,4 @@
-import type { Context } from 'hono';
-import { scopeToCompany } from './companyScope';
+import { scopeToCompany, type CompanyScopeCtx } from './companyScope';
 import { chunkIn } from './paginate-all';
 import { effectiveSoDelivery } from '../shared';
 
@@ -34,8 +33,7 @@ type SoRow = { doc_no: string; status: string | null; customer_delivery_date: st
 export async function readyBatchClaims(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
   sb: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the company var is read
-  c: Context<any>,
+  c: CompanyScopeCtx,
   batchNos: string[],
 ): Promise<ReadyBatchClaim[]> {
   const wanted = [...new Set(batchNos.filter(Boolean))];

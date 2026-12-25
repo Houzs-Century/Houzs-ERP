@@ -64,7 +64,7 @@ export const DocFilesCard = ({
     setViewingId(f.id);
     try {
       if (officeKind(f.mime)) saveAs((await openUrl(f.id)).url, f.file_name);
-      else await openLoadedTab(async () => (await openUrl(f.id)).url, 60_000);
+      else await openLoadedTab(async () => (await openUrl(f.id)).url, 60_000, f.file_name);
     } catch (e) {
       void notify({ title: `Couldn't open ${f.file_name}`, body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
     } finally {

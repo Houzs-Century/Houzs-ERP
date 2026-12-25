@@ -29,6 +29,7 @@ import {
   decodeBase64, fetchDocAttachment, listDocAttachmentRefs, makeDocFileHandlers, type DocAttachmentRef, type DocFilesSpec,
 } from '../lib/doc-files';
 import { AP_INVOICE_FILES } from './ap-invoice-files';
+import { PURCHASE_INVOICE_FILES } from './flow-doc-files';
 
 type Row = Record<string, any>;
 
@@ -71,8 +72,9 @@ export const deletePvFileHandler = handlers.remove;
    part is ONE voucher's rendered page(s) (jsPDF output, client-side, so the
    letterhead/CJK pipeline stays where it is); the response is one PDF:
    voucher A, A's stored files in sort_no order, then the files of every AP
-   INVOICE A pays (owner 2026-09-06: bundle 也带上 — allocation order, each
-   named under its invoice number), voucher B, B's… A part whose voucher
+   INVOICE and PURCHASE INVOICE A pays (owner 2026-09-06: bundle 也带上;
+   2026-12-21: 还款时的 export 也要包括 — allocation order, each named under
+   its invoice number), voucher B, B's… A part whose voucher
    cannot be loaded fails the WHOLE request by pv — a bundle quietly missing
    a voucher is the dishonest branch. A stored file whose R2 object is gone
    becomes a notice page (the index said it existed; paper must say it
@@ -85,12 +87,17 @@ export const deletePvFileHandler = handlers.remove;
    returns input order, so the paper order is the sequential one, and the
    first failing voucher in PART order still decides the error. The caps stay
    under the Worker's 6 simultaneous open connections; parallelism does not
-   change the subrequest COUNT (per voucher: 3 reads, +1 invoice read and +1
-   index read per AP invoice it pays, +1 R2 read per file). */
+   change the subrequest COUNT (per voucher: 3 reads, +1 invoice read per
+   kind of bill and +1 index read per bill it pays, +1 R2 read per file). */
 const MAX_BUNDLE_PARTS = 30;
 const MAX_VOUCHER_BYTES = 10 * 1024 * 1024;
 export const BUNDLE_DOC_CONCURRENCY = 4;
 export const BUNDLE_FILE_CONCURRENCY = 6;
+
+const BILL_FILES = {
+  API: { table: 'ap_invoices', files: AP_INVOICE_FILES, noun: 'AP invoice' },
+  PI: { table: 'purchase_invoices', files: PURCHASE_INVOICE_FILES, noun: 'Purchase invoice' },
+} as const;
 
 type LoadedPart =
   | { ok: true; pvNumber: string; voucher: ArrayBuffer; refs: DocAttachmentRef[] }
@@ -133,21 +140,25 @@ export const printPvBundleHandler = async (c: any): Promise<Response> => {
     const refs: DocAttachmentRef[] = [...own.refs];
 
     const { data: allocRows, error: allocErr } = await scopeToCompany(
-      sb.from('pv_allocations').select('ap_invoice_id, created_at').eq('pv_id', (pv as Row).id), c,
+      sb.from('pv_allocations').select('ap_invoice_id, pi_id, created_at').eq('pv_id', (pv as Row).id), c,
     ).order('created_at');
     if (allocErr) return fail(c.json({ error: 'load_failed', reason: allocErr.message }, 500));
-    const apIds = [...new Set(((allocRows ?? []) as Row[]).map((a) => a.ap_invoice_id).filter((id): id is string => typeof id === 'string' && id.length > 0))];
-    if (apIds.length > 0) {
-      const { data: invRows, error: invErr } = await scopeToCompany(
-        sb.from('ap_invoices').select('id, invoice_number').in('id', apIds), c,
+    const bills = new Map(((allocRows ?? []) as Row[]).flatMap((a): Array<[string, keyof typeof BILL_FILES]> =>
+      a.ap_invoice_id ? [[String(a.ap_invoice_id), 'API']] : a.pi_id ? [[String(a.pi_id), 'PI']] : []));
+    const numberOf = new Map<string, string>();
+    for (const kind of ['API', 'PI'] as const) {
+      const ids = [...bills].filter(([, k]) => k === kind).map(([id]) => id);
+      if (ids.length === 0) continue;
+      const { data: billRows, error: billErr } = await scopeToCompany(
+        sb.from(BILL_FILES[kind].table).select('id, invoice_number').in('id', ids), c,
       );
-      if (invErr) return fail(c.json({ error: 'load_failed', reason: invErr.message }, 500));
-      const numberOf = new Map(((invRows ?? []) as Row[]).map((r) => [String(r.id), String(r.invoice_number ?? '')]));
-      for (const apId of apIds) {
-        const theirs = await listDocAttachmentRefs(c, AP_INVOICE_FILES, apId, numberOf.get(apId) || 'AP invoice');
-        if ('error' in theirs) return fail(c.json({ error: 'load_failed', reason: theirs.error }, 500));
-        refs.push(...theirs.refs);
-      }
+      if (billErr) return fail(c.json({ error: 'load_failed', reason: billErr.message }, 500));
+      for (const r of (billRows ?? []) as Row[]) numberOf.set(String(r.id), String(r.invoice_number ?? ''));
+    }
+    for (const [billId, kind] of bills) {
+      const theirs = await listDocAttachmentRefs(c, BILL_FILES[kind].files, billId, numberOf.get(billId) || BILL_FILES[kind].noun);
+      if ('error' in theirs) return fail(c.json({ error: 'load_failed', reason: theirs.error }, 500));
+      refs.push(...theirs.refs);
     }
     return { ok: true, pvNumber: String((pv as Row).pv_number ?? ''), voucher: voucherBytes.buffer as ArrayBuffer, refs };
   };

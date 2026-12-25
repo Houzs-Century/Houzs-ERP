@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { aggregateSales, reportBills, summaryCsv, summaryHtml, type ReportSale } from "./pos-report";
+import { aggregateSales, reportBills, summaryCsv, type ReportSale } from "./pos-report";
 
 const sale = (over: Partial<ReportSale>): ReportSale => ({
   uuid: "u", type: "SALE", status: "PAID", receipt_no: "T02-000001", terminal_code: "T02", sold_at: "2026-10-14T06:00:00Z", cashier_name: "Aina", salesman_name: "Farah",
@@ -50,14 +50,11 @@ describe("aggregateSales", () => {
     expect(t.by_item.find((i) => i.item_code === "GF-01")).toMatchObject({ qty: 0, foc_qty: 2, net_sen: 0 });
     expect(t.top_items[0]!.item_code).toBe("PL-01");
   });
-  test("the CSV and the HTML carry the figures", () => {
+  test("the CSV carries the figures", () => {
     const t = aggregateSales([sale({})]);
     const csv = summaryCsv("AEON C&C", t);
     expect(csv).toContain("Net sales (RM),107.82");
     expect(csv).toContain("QR,107.82,0.00,107.82");
     expect(csv).toContain("PL-01,Pillow,2,0,119.80,11.98,107.82");
-    const html = summaryHtml("AEON <C&C>", t);
-    expect(html).toContain("AEON &lt;C&amp;C&gt;");
-    expect(html).toContain("RM 107.82");
   });
 });

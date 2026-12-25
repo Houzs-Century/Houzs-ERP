@@ -191,7 +191,7 @@ describe('Total Height is decided in exactly one place', () => {
     'src/pages/scm-v2/PurchaseOrderDetail.tsx',
     'src/pages/scm-v2/PurchaseOrderNew.tsx',
     'src/pages/scm-v2/PurchaseReturnNew.tsx',
-    'src/pages/scm-v2/StockAdjustmentNew.tsx',
+    'src/vendor/scm/components/VariantAxisFields.tsx',
     'src/vendor/scm/components/SoLineCard.tsx',
   ];
 

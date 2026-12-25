@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Env } from "../types";
-import { checkRateLimit, clientIp } from "../middleware/rateLimit";
+import { checkRateLimit, visitorIp } from "../middleware/rateLimit";
 import { resolveShareToken } from "../services/contractorShare";
 import {
   TOKEN_RE,
@@ -39,7 +39,7 @@ async function gate(c: Ctx): Promise<{ token: string; party: string; scope: Shar
   const token = (c.req.param("token") ?? "").trim();
   if (!TOKEN_RE.test(token)) return unknownLink(c);
 
-  const limited = await checkRateLimit(c, "contractor_share_read", clientIp(c), READ_MAX, WINDOW_SEC);
+  const limited = await checkRateLimit(c, "contractor_share_read", visitorIp(c), READ_MAX, WINDOW_SEC);
   if (limited) return limited;
 
   const contractor = await resolveShareToken(c.env, token);
@@ -98,6 +98,6 @@ publicContractorCalendar.get("/:token/export", async (c) => {
   const w = exportWindowFromQuery(c.req.query("month"), c.req.query("year"));
   if ("error" in w) return c.json({ error: "bad_window", message: w.error }, 400);
   const rows = await listShareExportRows(c.env, g.scope, false, w.window);
-  await logShareExport(c.env, "contractor", g.party, g.token, clientIp(c), rows.length);
+  await logShareExport(c.env, "contractor", g.party, g.token, visitorIp(c), rows.length);
   return c.json({ contractor: g.party, generatedAt: new Date().toISOString(), rows });
 });

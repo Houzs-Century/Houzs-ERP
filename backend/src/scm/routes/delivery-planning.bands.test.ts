@@ -19,6 +19,11 @@
 // 2026-11-18: every row gains dp_from_name (null here; a DP job's origin). Nothing else moved.
 // 2026-12-09: an ASSR delivery leg gains method_unset (true here — ASSR-001 has no
 // method chosen; ASSR-only, so SO/DP/project rows are unchanged). Nothing else moved.
+// 2026-12-15: every row gains customer_deliver_by_date (null here; Deliver Before). Nothing else moved.
+// 2026-12-17 (HC-0295): only a contacted SO is stamped. No fixture SO has a Delivery Status, so every
+// delivery_state_override goes to null except SO-AMEND-NEAR (confirmed date). States and counts did not move.
+// 2026-12-22: every row gains so_note (null here; the SO's own note, office only). Nothing else moved.
+// 2026-12-22: SO-DEL-LATE has two delivery orders, so it is two rows and two in every Delivered count. Nothing else moved.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import before from './__fixtures__/dp-board-before.json';
@@ -52,7 +57,7 @@ async function allBands(qs: string, caller: Caller = 'office'): Promise<Order[][
   }
   return out;
 }
-const byKey = (rows: Order[]) => Object.fromEntries(rows.map((o) => [`${o.row_type}:${o.so_doc_no}`, o]));
+const byKey = (rows: Order[]) => Object.fromEntries(rows.map((o) => [`${o.row_type}:${String(o.row_key ?? o.so_doc_no)}`, o]));
 
 describe('no band = the whole board, as before', () => {
   it('dispatcher ALL, OPEN and a region are byte-identical', async () => {
@@ -66,6 +71,44 @@ describe('no band = the whole board, as before', () => {
   });
 });
 
+describe('so_note = the SO header note, read only', () => {
+  const noted = () => {
+    const t = fixtureTables();
+    t.mfg_sales_orders = t.mfg_sales_orders!.map((r) => (r.doc_no === 'SO-DEL-RECENT' ? { ...r, note: ' Call the guard house first ', dp_remark: 'Logistics text', remark4: 'Done Scheduling' }
+      : r.doc_no === 'SO-OPEN-1' ? { ...r, note: '   ' } : r));
+    const mine = t.delivery_orders!.find((d) => d.so_doc_no === 'SO-DEL-RECENT')!;
+    t.delivery_orders!.push({ ...mine, id: 'd-second', do_number: 'DO-second' });
+    return t;
+  };
+  const read = async (caller: Caller, tables: ReturnType<typeof fixtureTables>, qs = '') =>
+    ((await runBoard(deliveryPlanningBoardHandler, caller, qs, null, tables)).body as Body).orders;
+
+  it('each row of an SO with two DOs carries its note; blank and non-SO rows are null; Remarks is untouched', async () => {
+    const rows = await read('office', noted());
+    const hit = rows.filter((o) => o.so_doc_no === 'SO-DEL-RECENT');
+    expect(hit.map((o) => (o.delivery_orders as unknown[]).length)).toEqual([1, 1]);
+    for (const o of hit) expect(o).toMatchObject({ so_note: 'Call the guard house first', dp_remark: 'Logistics text' });
+    expect(rows.find((o) => o.so_doc_no === 'SO-OPEN-1')!.so_note).toBeNull();
+    const others = rows.filter((o) => o.row_type !== 'so');
+    expect(new Set(others.map((o) => o.row_type))).toEqual(new Set(['assr', 'dp', 'project']));
+    for (const o of others) expect(o.so_note).toBeNull();
+  });
+
+  it('the one-order refresh of the 30 s poll (?docs=) carries an edited note', async () => {
+    const t = noted();
+    t.mfg_sales_orders!.find((r) => r.doc_no === 'SO-DEL-RECENT')!.note = 'Lift is broken';
+    expect((await read('office', t, '?docs=SO-DEL-RECENT')).map((o) => o.so_note)).toEqual(['Lift is broken', 'Lift is broken']);
+  });
+
+  it('a driver board never receives the note', async () => {
+    const t = noted();
+    for (const r of t.mfg_sales_orders!) r.note = 'Office only';
+    const rows = await read('driver', t);
+    expect(rows.some((o) => o.row_type === 'so')).toBe(true);
+    for (const o of rows) expect(o.so_note).toBeNull();
+  });
+});
+
 describe('date bands', () => {
   it('each row lands in its band by effective date, both sides of today', async () => {
     const bands = await allBands('');
@@ -74,7 +117,7 @@ describe('date bands', () => {
       ['SO-DEL-15', 'SO-DEL-16', 'SO-EDGE-16F'],
       ['SO-DEL-45', 'SO-DEL-AMENDED'],
       ['SO-DEL-75'],
-      ['PRJ:10#DISMANTLE', 'SO-DEL-LATE', 'SO-DEL-NODO', 'SO-DEL-OLD', 'SO-FAR', 'SO-NODATE', 'SO-OPEN-OLD'],
+      ['PRJ:10#DISMANTLE', 'SO-DEL-LATE', 'SO-DEL-LATE', 'SO-DEL-NODO', 'SO-DEL-OLD', 'SO-FAR', 'SO-NODATE', 'SO-OPEN-OLD'],
     ]);
   });
 
@@ -141,14 +184,16 @@ describe('board GETs in bands never write', () => {
     expect(stampedIn(tables)).toEqual(before);
     const ps = shown.filter((o) => o.row_type === 'so' && o.delivery_state === 'PENDING_SCHEDULE');
     expect(ps.length).toBeGreaterThan(0);
-    for (const o of ps) expect(o.delivery_state_override).toBe('PENDING_SCHEDULE');
+    const contacted = new Set(['SO-AMEND-NEAR']);
+    for (const o of ps) expect(o.delivery_state_override).toBe(contacted.has(o.so_doc_no) ? 'PENDING_SCHEDULE' : null);
   });
 
   it('counts_only (fired with band 1) writes the stamp for every band', async () => {
     const tables = fixtureTables();
     expect((await runBoard(deliveryPlanningBoardHandler, 'office', '?counts_only=1', null, tables)).status).toBe(200);
     const expected = old.office_all!.orders
-      .filter((o) => o.row_type === 'so' && o.delivery_state === 'PENDING_SCHEDULE').map((o) => o.so_doc_no).sort();
+      .filter((o) => o.row_type === 'so' && o.delivery_state_override === 'PENDING_SCHEDULE').map((o) => o.so_doc_no).sort();
+    expect(expected).toEqual(['SO-AMEND-NEAR']);
     expect(stampedIn(tables)).toEqual(expected);
   });
 });

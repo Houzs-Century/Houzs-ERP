@@ -35,6 +35,9 @@
 //     instead of refund_pv_id — and the new order's own deposit invoice is
 //     issued beside it. Un-converting (the converted row deleted) cancels
 //     the notes by contra, the way a cancelled refund voucher does.
+//   • Money that left BEFORE the order's deposit invoices were issued finds
+//     nothing to draw on, so issuing them late takes it back then
+//     (creditMoneyThatLeft; owner 2026-12-21).
 //
 // This file does not import deposit-invoices.ts — that file imports this one
 // for the close-out — so it reads the invoice with its own column list.
@@ -157,6 +160,9 @@ export type TakeInput = {
 const takerOf = (n: RefundNote, t: DepositTaker): boolean =>
   t.kind === 'refund' ? n.refundPvId === t.pvId : n.convertedPaymentId === t.paymentId;
 
+const notesOf = (notes: Map<string, RefundNote[]>, t: DepositTaker): RefundNote[] => [...notes.values()].flat().filter((n) => takerOf(n, t));
+const sumSen = (notes: readonly RefundNote[]): number => notes.reduce((s, n) => s + n.totalSen, 0);
+
 /**
  * The notes for one posted refund voucher: oldest deposit invoice first, each
  * for what still stands on it, until the refund is covered. Idempotent on
@@ -174,7 +180,8 @@ export async function refundDepositInvoices(sb: Db, p: RefundInput): Promise<Ref
  * The notes that take an amount off an order's deposit invoices — for a
  * refund voucher or for a conversion: oldest invoice first, each for what
  * still stands on it, until the amount is covered. Idempotent on (taker,
- * invoice). `uncoveredSen` is the part no deposit invoice answers for.
+ * invoice): what the taker's notes already answer for, on whichever invoice, is
+ * not taken again. `uncoveredSen` is the part no deposit invoice answers for.
  */
 export async function takeFromDepositInvoices(sb: Db, p: TakeInput): Promise<RefundResult> {
   const amount = Number(p.amountSen);
@@ -189,8 +196,11 @@ export async function takeFromDepositInvoices(sb: Db, p: TakeInput): Promise<Ref
 
   const taken = await refundedByInvoice(sb, p.companyId, invoices.map((d) => d.di_number));
   if (!taken.ok) return taken;
-  const mine = new Map<string, RefundNote>();
-  for (const list of taken.notes.values()) for (const n of list) if (takerOf(n, p.taker)) mine.set(n.diNumber, n);
+  const own = notesOf(taken.notes, p.taker);
+  const draws = invoices.flatMap((di) => [
+    ...own.filter((n) => n.diNumber === di.di_number).map((had): { di: DiRow; had: RefundNote | null } => ({ di, had })),
+    { di, had: null },
+  ]);
   const label = p.taker.kind === 'refund' ? `Refund ${p.taker.pvNumber}` : `Moved to ${p.taker.toDocNo}`;
 
   const code = await companyCodeById(sb, p.companyId);
@@ -198,22 +208,18 @@ export async function takeFromDepositInvoices(sb: Db, p: TakeInput): Promise<Ref
   const roles = await resolveRoles(sb, p.companyId);
 
   const raised: RaisedRefundNote[] = [];
-  let left = amount;
-  for (const di of invoices) {
-    if (left <= 0) break;
-    const own = mine.get(di.di_number) ?? null;
-    if (di.credit_note_id && (!own || own.id !== di.credit_note_id)) continue;
-    const byOthers = (taken.sen.get(di.di_number) ?? 0) - (own?.totalSen ?? 0);
-    const remaining = Number(di.amount_sen) - byOthers;
-    if (remaining <= 0) continue;
-    const part = own ? own.totalSen : Math.min(remaining, left);
-    if (part <= 0) continue;
+  let left = amount - sumSen(own);
+  for (const { di, had } of draws) {
+    if (di.credit_note_id && di.credit_note_id !== had?.id) continue;
+    const remaining = Number(di.amount_sen) - (taken.sen.get(di.di_number) ?? 0) + (had?.totalSen ?? 0);
+    const part = had ? had.totalSen : Math.min(remaining, left);
+    if (remaining <= 0 || part <= 0) continue;
 
     let note: Row | null = null;
-    if (own) {
+    if (had) {
       const { data: found, error: fErr } = await sb.from('acc_credit_notes')
-        .select(CREDIT_NOTE_HEADER).eq('company_id', p.companyId).eq('id', own.id).maybeSingle();
-      if (fErr) return { ok: false, reason: `note ${own.noteNumber}: ${fErr.message}` };
+        .select(CREDIT_NOTE_HEADER).eq('company_id', p.companyId).eq('id', had.id).maybeSingle();
+      if (fErr) return { ok: false, reason: `note ${had.noteNumber}: ${fErr.message}` };
       note = (found as Row | null) ?? null;
     }
     if (!note) {
@@ -243,9 +249,71 @@ export async function takeFromDepositInvoices(sb: Db, p: TakeInput): Promise<Ref
       if (linkErr) return { ok: false, reason: `${di.di_number}: link: ${linkErr.message}` };
     }
     raised.push({ diNumber: di.di_number, noteNumber: String(note.note_number), sen: part, jeNo: posted.ok ? posted.jeNo : null, closed });
-    left -= part;
+    if (!had) left -= part;
   }
   return { ok: true, raised, uncoveredSen: Math.max(0, left) };
+}
+
+/**
+ * For an order whose deposit invoices are issued late — the money came in while
+ * it was a draft, or a hook skipped them: what had already left the order,
+ * moved to another one or refunded, is taken off them as it would have been had
+ * they stood in time. Each move and refund on the order's payment rows draws on
+ * the invoices dated by its own day, its notes on that day too. Whatever a note
+ * already answers for is not taken again; a note that never reached the ledger is
+ * posted now.
+ */
+export async function creditMoneyThatLeft(
+  sb: Db, p: { companyId: number; soDocNo: string },
+): Promise<{ ok: true; raised: RaisedRefundNote[] } | { ok: false; reason: string }> {
+  const { data: gone, error } = await sb.from('mfg_sales_order_payments')
+    .select('id, paid_at, amount_sen, converted_to_so_doc_no, mirror_of_payment_id, refund_pv_id, created_by')
+    .eq('company_id', p.companyId).eq('so_doc_no', p.soDocNo).lt('amount_sen', 0)
+    .order('paid_at').order('id');
+  if (error) return { ok: false, reason: `money that left ${p.soDocNo}: ${error.message}` };
+  const raised: RaisedRefundNote[] = [];
+  for (const row of (gone ?? []) as Row[]) {
+    const found = await whoTookTheMoneyOf(sb, p.companyId, row);
+    if (!found.ok) return found;
+    const { taker } = found;
+    if (!taker) continue;
+    const day = String(row.paid_at ?? '').slice(0, 10);
+    const { data: dis, error: diErr } = await sb.from('acc_deposit_invoices')
+      .select(DI_FIELDS).eq('company_id', p.companyId).eq('so_doc_no', p.soDocNo).neq('status', 'CANCELLED');
+    if (diErr) return { ok: false, reason: `deposit invoices: ${diErr.message}` };
+    const invoices = (dis ?? []) as DiRow[];
+    const taken = await refundedByInvoice(sb, p.companyId, invoices.map((d) => d.di_number));
+    if (!taken.ok) return taken;
+    const own = notesOf(taken.notes, taker);
+    const already = sumSen(own);
+    const standing = invoices.filter((d) => !d.credit_note_id && String(d.invoice_date).slice(0, 10) <= day)
+      .reduce((s, d) => s + Math.max(0, Number(d.amount_sen) - (taken.sen.get(d.di_number) ?? 0)), 0);
+    const amountSen = Math.min(-Number(row.amount_sen), already + standing);
+    if (amountSen <= already && own.every((n) => n.status === 'POSTED')) continue;
+    const r = await takeFromDepositInvoices(sb, {
+      companyId: p.companyId, noteDate: day, soDocNo: p.soDocNo, amountSen, actor: row.created_by == null ? null : String(row.created_by), taker,
+    });
+    if (!r.ok) return r;
+    raised.push(...r.raised);
+    const loose = r.raised.filter((n) => !n.jeNo).map((n) => n.noteNumber);
+    if (loose.length > 0) return { ok: false, reason: `${loose.join(', ')} raised but not in the ledger` };
+  }
+  return { ok: true, raised };
+}
+
+async function whoTookTheMoneyOf(
+  sb: Db, companyId: number, row: Row,
+): Promise<{ ok: true; taker: DepositTaker | null } | { ok: false; reason: string }> {
+  if (row.refund_pv_id != null) {
+    const pvId = String(row.refund_pv_id);
+    const { data, error } = await sb.from('payment_vouchers').select('pv_number, status').eq('company_id', companyId).eq('id', pvId).maybeSingle();
+    if (error) return { ok: false, reason: `refund voucher: ${error.message}` };
+    const pv = data as { pv_number?: string; status?: string } | null;
+    if (String(pv?.status ?? '').toUpperCase() === 'CANCELLED') return { ok: true, taker: null };
+    return { ok: true, taker: { kind: 'refund', pvId, pvNumber: String(pv?.pv_number ?? '') } };
+  }
+  if (row.mirror_of_payment_id == null) return { ok: true, taker: null };
+  return { ok: true, taker: { kind: 'convert', paymentId: String(row.mirror_of_payment_id), toDocNo: String(row.converted_to_so_doc_no ?? '') } };
 }
 
 /**

@@ -32,6 +32,9 @@ import { useBillMatches, usePaymentRequest, usePaymentRequestsByIds } from '../.
 import { prefillFromRequests, requestIdsOf } from './pv-from-requests';
 import { NO_PAY_TO, isBlankPayTo, payToBody, payToOf, payToOfVoucher, samePayTo, type PayTo } from './pv-pay-to';
 import { PvPayToFields } from './PvPayToFields';
+import { AP_DRAFT_PARAM, dropApPaymentDraft, keepApPaymentDraft, readApPaymentDraft } from './ap-payment-draft';
+import { FinanceDocLink, financeDocHref } from './finance/FinanceDocLink';
+import { rememberReturnScroll, useReturnScroll } from '../../lib/returnScroll';
 import { BillMatchesNote } from '../../vendor/scm/components/RequestBill';
 import { SearchCombo } from '../../vendor/scm/components/SearchCombo';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
@@ -96,9 +99,12 @@ export const PaymentVoucherNew = () => {
      full, type for partial), and the GL debit is the AP control account —
      written by the page, never picked by hand. Without ?type it is the plain
      Payment Voucher: expense lines only, no supplier, no PI section. */
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isAp = searchParams.get('type') === 'ap';
   const isRefund = searchParams.get('type') === 'refund';
+  const keepId = isAp ? searchParams.get(AP_DRAFT_PARAM) : null;
+  const [kept] = useState(() => readApPaymentDraft(keepId));
+  useEffect(() => { if (kept) markTouched(); }, [kept, markTouched]);
   const create   = useCreatePaymentVoucher();
   const idemKey  = useIdempotencyKey();
   const saving   = create.isPending;
@@ -114,22 +120,24 @@ export const PaymentVoucherNew = () => {
 
   const suppliersQ = useSuppliers({ status: 'ACTIVE' });
 
-  const [payeeName, setPayeeName]                 = useState<string>('');
+  const [payeeName, setPayeeName]                 = useState<string>(kept?.payeeName ?? '');
   /* ?supplier= — opened from a purchase invoice's Record payment (docs/bugs/0889). */
-  const [supplierId, setSupplierId]               = useState<string>(() => (isAp ? searchParams.get('supplier') ?? '' : ''));
+  const [supplierId, setSupplierId]               = useState<string>(() => kept?.supplierId ?? (isAp ? searchParams.get('supplier') ?? '' : ''));
   const purpose: PvPurpose = isRefund ? 'CUSTOMER_REFUND' : isAp ? 'SUPPLIER_PAYMENT' : 'OTHER';
-  const [creditAccountCode, setCreditAccountCode] = useState<string>('');
+  const [creditAccountCode, setCreditAccountCode] = useState<string>(kept?.creditAccountCode ?? '');
   useEffect(() => {
     const dflt = rolesQ.data?.roles.BANK_PAY_DEFAULT ?? rolesQ.data?.roles.BANK_DEFAULT;
     if (!dflt || creditAccountCode) return;
     if (moneyAccounts.some((a) => a.account_code === dflt)) setCreditAccountCode(dflt);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rolesQ.data, moneyAccounts]);
-  const [voucherDate, setVoucherDate]             = useState<string>(() => todayMyt());
-  const [notes, setNotes]                         = useState<string>('');
+  const [voucherDate, setVoucherDate]             = useState<string>(() => kept?.voucherDate ?? todayMyt());
+  const [notes, setNotes]                         = useState<string>(kept?.notes ?? '');
   /* The bank it pays into, in fields of its own (owner 2026-11-08; pv-pay-to.ts). */
-  const [payTo, setPayTo]                         = useState<PayTo>(NO_PAY_TO);
-  const [bankChargeSen, setBankChargeSen]         = useState<number>(0);
+  const [payTo, setPayTo]                         = useState<PayTo>(kept?.payTo ?? NO_PAY_TO);
+  const [bankChargeSen, setBankChargeSen]         = useState<number>(kept?.bankChargeSen ?? 0);
+  const [tfDueDate, setTfDueDate]                 = useState<string>(kept?.tfDueDate ?? '');
+  const [tfInterestSen, setTfInterestSen]         = useState<number | null>(kept?.tfInterestSen ?? null);
   /* The bill's own number and date (owner 2026-10-01: 同一张单 — the same pair on
      another request, voucher or AP invoice is said out loud, never refused). */
   const [billRef, setBillRef]                     = useState<string>('');
@@ -234,10 +242,10 @@ export const PaymentVoucherNew = () => {
       setScanNote(e instanceof Error ? e.message : 'The bill could not be read.');
     }
   };
-  const [exchangeRate, setExchangeRate]           = useState<string>('1');
-  const [rateSource, setRateSource]               = useState<'auto' | 'rate' | 'myr'>('auto');
-  const [myrPaidSen, setMyrPaidSen]               = useState<number | null>(null);
-  const [currencyOverride, setCurrencyOverride]   = useState<string | null>(null);
+  const [exchangeRate, setExchangeRate]           = useState<string>(kept?.exchangeRate ?? '1');
+  const [rateSource, setRateSource]               = useState<'auto' | 'rate' | 'myr'>(kept?.rateSource ?? 'auto');
+  const [myrPaidSen, setMyrPaidSen]               = useState<number | null>(kept?.myrPaidSen ?? null);
+  const [currencyOverride, setCurrencyOverride]   = useState<string | null>(kept?.currencyOverride ?? null);
   const [lines, setLines]                         = useState<DraftLine[]>([newLine()]);
   const accountSuggest = useLineAccountSuggestions<string>(
     !isAp && !isRefund && !isTransfer && !searchParams.get('copyFrom') ? { supplierId: null, payeeName } : null,
@@ -270,7 +278,7 @@ export const PaymentVoucherNew = () => {
      so an AP copies to an AP. */
   const copyFrom = searchParams.get('copyFrom');
   const copyQ = usePaymentVoucherDetail(copyFrom);
-  const copyApplied = useRef(false);
+  const copyApplied = useRef(kept != null);
   useEffect(() => {
     if (!copyFrom || copyApplied.current || !copyQ.data) return;
     copyApplied.current = true;
@@ -312,7 +320,7 @@ export const PaymentVoucherNew = () => {
      copies its bill across (backend lib/payment-request.ts). */
   const fromRequest = searchParams.get('fromRequest');
   const requestQ = usePaymentRequest(fromRequest);
-  const requestApplied = useRef(false);
+  const requestApplied = useRef(kept != null);
   useEffect(() => {
     const r = requestQ.data?.request;
     if (!fromRequest || requestApplied.current || !r) return;
@@ -358,8 +366,13 @@ export const PaymentVoucherNew = () => {
     setPayeeName(pre.payeeName);
     setNotes(pre.notes);
     setPayTo(pre.payTo);
-    setLines(pre.lines.map((l) => ({ ...newLine(), ...l })));
-    setScanNote(`Answering ${manyQ.requests.length} payment requests, ${fmtRm(pre.totalSen)} in all — one line each; every request's bill is attached to this voucher when you save.${pre.payeeName ? '' : ' They name different payees: type the payee yourself.'}${pre.banksDiffer ? ' They name different banks: type the bank yourself.' : ''} Pick each line's account.`);
+    /* Each line's account from the payee's past bills, as one request's lines get
+       (owner 2026-12-18: merge 两张 request 去一张 PV 时，它的 account 不会带过去);
+       with different payees, once Finance types the payee. */
+    const drafts = pre.lines.map((l) => ({ ...newLine(), ...l }));
+    setLines(drafts);
+    accountSuggest.filled(drafts.map((l) => l.rid));
+    setScanNote(`Answering ${manyQ.requests.length} payment requests, ${fmtRm(pre.totalSen)} in all — one line each; every request's bill is attached to this voucher when you save.${pre.payeeName ? '' : ' They name different payees: type the payee yourself.'}${pre.banksDiffer ? ' They name different banks: type the bank yourself.' : ''} Each line's account follows the payee's past bills where they show one — check every line.`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [manyQ.requests]);
 
@@ -486,11 +499,18 @@ export const PaymentVoucherNew = () => {
     }).sort((a, b) => String(a.invoice_date ?? '').localeCompare(String(b.invoice_date ?? '')));
   }, [applyToPi, piListQ.data, supplierId, reserved]);
 
-  const [allocAmounts, setAllocAmounts] = useState<Record<string, number>>({});
-  useEffect(() => { setAllocAmounts({}); }, [supplierId]);
+  const [allocAmounts, setAllocAmounts] = useState<Record<string, number>>(kept?.allocAmounts ?? {});
+  const [advanceSen, setAdvanceSen] = useState<number>(kept?.advanceSen ?? 0);
+  const amountsFor = useRef(supplierId);
+  useEffect(() => {
+    if (amountsFor.current === supplierId) return;
+    amountsFor.current = supplierId;
+    setAllocAmounts({});
+    setAdvanceSen(0);
+  }, [supplierId]);
   const piParam = isAp ? searchParams.get('pi') : null;
   const amountParam = (() => { const n = Number(searchParams.get('amount')); return Number.isInteger(n) && n > 0 ? n : null; })();
-  const piTicked = useRef(false);
+  const piTicked = useRef(kept != null);
   useEffect(() => {
     if (!piParam || piTicked.current) return;
     const row = outstandingPiRows.find((r) => String(r.id ?? '') === piParam);
@@ -558,12 +578,31 @@ export const PaymentVoucherNew = () => {
   /* 预付 — pay AHEAD of any invoice (owner, 2026-08-30: 也可以advance payment
      先). Typed under the PI table; it rides the same voucher, the same auto
      AP debit, and on post the server records it as this supplier's advance. */
-  const [advanceSen, setAdvanceSen] = useState<number>(0);
-  useEffect(() => { setAdvanceSen(0); }, [supplierId]);
   const advancesQ = useSupplierAdvances(isAp && supplierId ? supplierId : null);
   const existingAdvanceSen = advancesQ.data?.totalRemainingSen ?? 0;
 
   const totalSen = isRefund ? (refundAmountSen ?? 0) : isAp ? allocatedSen + advanceSen : linesTotalSen;
+
+  const hasBills = allocations.length > 0;
+  useEffect(() => {
+    if (!isAp || keepId != null || !hasBills) return;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set(AP_DRAFT_PARAM, crypto.randomUUID());
+      return next;
+    }, { replace: true });
+  }, [isAp, keepId, hasBills, setSearchParams]);
+  useReturnScroll(hasBills);
+  const onOpenBill = () => {
+    rememberReturnScroll();
+    if (!formTouched || keepId == null) return;
+    const saved = keepApPaymentDraft(keepId, {
+      payeeName, supplierId, creditAccountCode, voucherDate, notes, payTo, bankChargeSen, tfDueDate, tfInterestSen,
+      currencyOverride: rateSource === 'auto' ? currencyOverride : currency,
+      exchangeRate, rateSource, myrPaidSen, allocAmounts, advanceSen,
+    });
+    if (saved) allowLeave();
+  };
 
   const derivedRate = useMemo(
     () => (isForeign ? deriveRateFromMyrPaid(myrPaidSen, totalSen) : null),
@@ -651,6 +690,7 @@ export const PaymentVoucherNew = () => {
         notes:             notes || undefined,
         ...(transferMode ? {} : payToBody(payTo)),
         bankChargeSen,
+        ...(!isRefund && !transferMode && tfDueDate ? { tfDueDate, tfInterestSen } : {}),
         currency,
         exchangeRate:      isForeign
           ? resolveFxRate(exchangeRate)
@@ -680,6 +720,7 @@ export const PaymentVoucherNew = () => {
         try { await submitPv.mutateAsync(res.id); } catch (e) { prepareErr = e instanceof Error ? e.message : 'Something went wrong.'; }
       }
       allowLeave();
+      dropApPaymentDraft(keepId);
       const goTo = afterCreatePath(`/scm/payment-vouchers/${res.id}`, sourceDocPath.paymentRequest(refundForRequest ? null : fromRequest));
       if (!attachErr && !prepareErr) {
         toast?.success(`${res.pvNumber} saved${prepareAfter.current ? ' and prepared' : ' as a draft'}${attached > 0 ? ` · ${attached} file(s) attached` : ''}`);
@@ -812,6 +853,22 @@ export const PaymentVoucherNew = () => {
                 onCommit={(sen) => setBankChargeSen(Math.max(0, sen ?? 0))}
                 inputClassName={styles.fieldInput} selectOnFocus />
             </label>
+            {!isRefund && !transferMode && (
+              <label className={styles.field}>
+                {/* The day the bank is repaid, when paid with trade finance (owner 2026-12-17: 做 Payment 的时候可以放 Due Date). */}
+                <span className={styles.fieldLabel}>Trade finance due date (only if paid with trade finance)</span>
+                <DateField fullWidth value={tfDueDate} onChange={(iso) => setTfDueDate(iso)} min={voucherDate || undefined}
+                  className={styles.fieldInput} aria-label="Trade finance due date" />
+              </label>
+            )}
+            {!isRefund && !transferMode && tfDueDate !== '' && (
+              <label className={styles.field}>
+                {/* Repaid with the principal on that day, as on the bank's notice (owner 2026-12-18: 照银行单打; 重要的是利息罢了). */}
+                <span className={styles.fieldLabel}>Trade finance interest (MYR, repaid on the due date)</span>
+                <MoneyInput bare allowBlank valueSen={tfInterestSen} aria-label="Trade finance interest"
+                  onCommit={setTfInterestSen} inputClassName={styles.fieldInput} selectOnFocus />
+              </label>
+            )}
             <label className={styles.field}>
               {/* The Remark (owner 2026-11-09): the Description is what the lines say is paid for. */}
               <span className={styles.fieldLabel}>Remark</span>
@@ -1148,7 +1205,7 @@ export const PaymentVoucherNew = () => {
                           />
                         </td>
                         <td style={{ padding: '6px 8px', fontVariantNumeric: 'tabular-nums' }}>
-                          {a.invoiceNumber}
+                          <FinanceDocLink to={financeDocHref(a.kind, a.piId)} onOpen={onOpenBill}>{a.invoiceNumber}</FinanceDocLink>
                           {a.kind === 'API' && (
                             <span style={{ marginLeft: 6, fontSize: 'var(--fs-11)', fontFamily: 'inherit', color: 'var(--fg-muted)' }} title="AP invoice — a non-stock supplier bill">AP</span>
                           )}

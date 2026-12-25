@@ -68,6 +68,7 @@ type Row = {
   lines_total: number;
   lines_pending: number;
   partly_invoiced: boolean;
+  invoice_cancelled: boolean;
   so_ref?: string | null;
   so_customer_so_no?: string | null;
 };
@@ -112,11 +113,11 @@ unbilledDeliveries.get('/', async (c) => {
   if (!ledger.ok) return c.json({ error: 'load_failed', reason: ledger.reason }, 500);
   const remainingByItem = ledger.lines;
 
-  type Agg = { delivered: number; invoiced: number; returned: number; unbilled: number; lines: number; pending: number };
+  type Agg = { delivered: number; invoiced: number; returned: number; unbilled: number; lines: number; pending: number; invoiceCancelled: boolean };
   const aggByDo = new Map<string, Agg>();
   for (const line of remainingByItem.values()) {
     const a = aggByDo.get(line.deliveryOrderId)
-      ?? { delivered: 0, invoiced: 0, returned: 0, unbilled: 0, lines: 0, pending: 0 };
+      ?? { delivered: 0, invoiced: 0, returned: 0, unbilled: 0, lines: 0, pending: 0, invoiceCancelled: false };
     const val = (n: number) => valueOfUnits(n, line.delivered, line.unitPriceSen, line.discountSen);
     a.delivered += val(line.delivered);
     a.invoiced += val(line.invoiced);
@@ -124,6 +125,7 @@ unbilledDeliveries.get('/', async (c) => {
     a.unbilled += val(line.remaining);
     a.lines += 1;
     if (line.remaining > 0) a.pending += 1;
+    if (line.remaining > 0 && line.cancelledInvoiceIds.length > 0) a.invoiceCancelled = true;
     aggByDo.set(line.deliveryOrderId, a);
   }
 
@@ -157,6 +159,7 @@ unbilledDeliveries.get('/', async (c) => {
       lines_total: a.lines,
       lines_pending: a.pending,
       partly_invoiced: a.invoiced > 0 && a.unbilled > 0,
+      invoice_cancelled: a.invoiceCancelled,
     });
   }
 

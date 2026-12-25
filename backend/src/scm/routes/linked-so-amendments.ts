@@ -32,12 +32,13 @@ async function jsonBodyOrNull(res: Response): Promise<unknown> {
   }
 }
 
-async function soAreaRefusal(c: Ctx): Promise<string | null> {
+/** Why the caller may not write in an SCM area, or null when they may: the area guard's own answer, run in place. */
+export async function areaRefusal(c: Ctx, area: string, what: string): Promise<string | null> {
   const seen = { admitted: false };
-  const res = await scmAreaGuard('scm.sales.orders')(c, async () => { seen.admitted = true; });
+  const res = await scmAreaGuard(area)(c, async () => { seen.admitted = true; });
   if (seen.admitted) return null;
   const body = res ? ((await jsonBodyOrNull(res)) as { error?: unknown } | null) : null;
-  return typeof body?.error === 'string' ? body.error : 'You do not have edit access to Sales Orders.';
+  return typeof body?.error === 'string' ? body.error : `You do not have edit access to ${what}.`;
 }
 
 /** Raise each request through the ordinary SO amendment submit (same guards,
@@ -50,7 +51,7 @@ export async function raiseLinkedSoAmendments(
 ): Promise<{ ok: true; raised: RaisedSoAmendment[] } | { ok: false; failure: LinkedSoAmendmentFailure }> {
   const raised: RaisedSoAmendment[] = [];
   const first = requests.at(0);
-  const denied = first ? await soAreaRefusal(c) : null;
+  const denied = first ? await areaRefusal(c, 'scm.sales.orders', 'Sales Orders') : null;
   if (first && denied) {
     return {
       ok: false,

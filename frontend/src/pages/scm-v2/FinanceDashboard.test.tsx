@@ -114,10 +114,10 @@ const CASH_FORECAST = {
   months: [fm('2026-08', 10_000_000, 4_000_000), fm('2026-09', 6_000_000, 2_000_000), fm('2026-10', 7_000_000, 3_000_000)],
   docs: { months: [fm('2026-10', 6_500_000, 2_500_000)] },
 };
-const forecastAsked: { value: [string, string] | null } = { value: null };
+const forecastAsked: { value: string[] | null } = { value: null };
 vi.mock('../../vendor/scm/lib/cash-flow-forecast-queries', async (importOriginal) => ({
   ...(await importOriginal() as object),
-  useCashFlowForecast: (from: string, to: string) => { forecastAsked.value = [from, to]; return { data: CASH_FORECAST, isLoading: false }; },
+  useCashFlowForecast: (from: string, to: string, byParty: boolean) => { forecastAsked.value = [from, to, byParty ? 'by party' : 'by account']; return { data: CASH_FORECAST, isLoading: false }; },
 }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: () => true, pageAccess: () => 'full' }) }));
 const { FinanceDashboard } = await import('./FinanceDashboard');
@@ -301,7 +301,7 @@ describe('the Financial Dashboard page', () => {
 
   test("the cash flow's two forecasts follow the tab: dashed lines, their rows and actual less forecast", () => {
     render(<MemoryRouter><FinanceDashboard /></MemoryRouter>);
-    expect(forecastAsked.value).toEqual(['2026-08', '2026-10']);
+    expect(forecastAsked.value).toEqual(['2026-08', '2026-10', 'by account']);
     expect(cells('fc-pnl')).toEqual(['100,000.00', '60,000.00', '70,000.00']);
     expect(cells('vs-pnl')).toEqual(['3,000.00', '(10,000.00)', '—']);
     expect(cells('fc-docs')).toEqual(['—', '—', '65,000.00']);

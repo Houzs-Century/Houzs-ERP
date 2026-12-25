@@ -1,4 +1,5 @@
 
+import { warehouseDeliverTo } from "../../vendor/scm/lib/warehouse-deliver-to";
 import { lazy, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { LazySlot } from "../../components/LazySlot";
@@ -77,6 +78,8 @@ import { PrintPreviewModal, useOpenPrintPreviewFromUrl, usePrintPreview } from "
 import { SoLinePhotoStrip } from "../../components/scm-v2/SoLinePhotoStrip";
 import type { PdfAction } from "../../vendor/scm/lib/pdf-common";
 import { cn } from "../../lib/utils";
+import { DELIVER_BEFORE_LABEL, poHeaderDeliverBeforeLate, poLineDeliverBeforeLate } from "../../vendor/scm/lib/deliver-before";
+import { DeliverBeforeText } from "../../vendor/scm/components/DeliverBeforeText";
 import { convertToLink, transferToLabel } from "../../lib/convertScope";
 import { HoldChip } from "../../vendor/scm/components/HoldChip";
 
@@ -195,7 +198,7 @@ function AsideCard({ title, children }: { title: string; children: ReactNode }) 
   );
 }
 
-function KeyDateRow({ k, v, muted }: { k: string; v: string; muted?: boolean }) {
+function KeyDateRow({ k, v, muted }: { k: string; v: ReactNode; muted?: boolean }) {
   return (
     <div className="flex items-center justify-between border-b border-border-subtle py-2 last:border-b-0">
       <span className="text-[12.5px] text-ink-muted">{k}</span>
@@ -492,10 +495,7 @@ function PurchaseOrderDetailV2ReadOnly() {
     );
     const headerForPdf = {
       ...purchaseOrder,
-      // Owner 2026-07-24: DELIVER TO shows the warehouse CODE only (was the
-      // dual "code · name", which read as a duplicated warehouse name).
-      purchase_location_name: wh ? wh.code : null,
-      delivery_address: wh?.location ?? null,
+      ...warehouseDeliverTo(wh),
       your_ref_no:
         (purchaseOrder as unknown as { your_ref_no?: string | null })
           .your_ref_no ?? null,
@@ -561,10 +561,7 @@ function PurchaseOrderDetailV2ReadOnly() {
       const wh = (warehousesQ.data ?? []).find((w) => w.id === purchaseOrder.purchase_location_id);
       const headerForPdf = {
         ...purchaseOrder,
-        // Owner 2026-07-24: DELIVER TO shows the warehouse CODE only (was the
-      // dual "code · name", which read as a duplicated warehouse name).
-      purchase_location_name: wh ? wh.code : null,
-        delivery_address: wh?.location ?? null,
+        ...warehouseDeliverTo(wh),
         your_ref_no: (purchaseOrder as unknown as { your_ref_no?: string | null }).your_ref_no ?? null,
         source_so_doc_no: (purchaseOrder as unknown as { source_so_doc_no?: string | null }).source_so_doc_no ?? null,
       };
@@ -815,6 +812,21 @@ function PurchaseOrderDetailV2ReadOnly() {
         <span className="font-mono text-[12px] text-ink-secondary">
           {l.delivery_date ? fmtDate(l.delivery_date) : "—"}
         </span>
+      ),
+    },
+    {
+      key: "deliver_before",
+      label: DELIVER_BEFORE_LABEL,
+      width: "112px",
+      align: "right",
+      getValue: (l) => l.so_deliver_by_date ?? "",
+      render: (l) => (
+        <DeliverBeforeText
+          value={l.so_deliver_by_date}
+          late={poLineDeliverBeforeLate(l, purchaseOrder ?? {})}
+          className="font-mono text-[12px]"
+          toneClassName="text-ink-secondary"
+        />
       ),
     },
     {
@@ -1196,6 +1208,11 @@ function PurchaseOrderDetailV2ReadOnly() {
                   }
                   muted={!purchaseOrder.expected_at}
                 />
+                <Field
+                  label={DELIVER_BEFORE_LABEL}
+                  value={<DeliverBeforeText value={purchaseOrder.customer_deliver_by_date} late={poHeaderDeliverBeforeLate(purchaseOrder, items)} className={null} toneClassName={null} />}
+                  muted={!purchaseOrder.customer_deliver_by_date}
+                />
                 <Field label="Currency" value={purchaseOrder.currency} />
                 <Field
                   label="Ship-to warehouse"
@@ -1289,6 +1306,11 @@ function PurchaseOrderDetailV2ReadOnly() {
                   k="Expected"
                   v={fmtDate(purchaseOrder.expected_at)}
                   muted={!purchaseOrder.expected_at}
+                />
+                <KeyDateRow
+                  k={DELIVER_BEFORE_LABEL}
+                  v={<DeliverBeforeText value={purchaseOrder.customer_deliver_by_date} late={poHeaderDeliverBeforeLate(purchaseOrder, items)} className={null} toneClassName={null} />}
+                  muted={!purchaseOrder.customer_deliver_by_date}
                 />
                 {/* Owner 2026-08-06 — supplier-revised dates, mirrored from the
                     PO info card so the aside tells the same story. */}

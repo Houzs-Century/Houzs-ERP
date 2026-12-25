@@ -9,7 +9,7 @@ import { useUpdateDriver, type DriverRow } from '../../../vendor/scm/lib/drivers
 import type { FleetDayTrip } from '../../../vendor/scm/lib/fleet-day-queries';
 import type { DriverLeaveRow } from '../../../vendor/scm/lib/delivery-zones-queries';
 import { findCrewLeave, crewLeaveLabel } from '../../../vendor/shared/crew-leave';
-import { isoToMytTime, mytTimeToIso, type LorryRunVM } from './vm';
+import { isoToMytTime, mytTimeToIso, type LorryRun } from './board-data';
 
 type Named = { id: string; name: string };
 type Lorry = { id: string; plate: string };
@@ -27,7 +27,7 @@ function doubleBookedPlates(trips: readonly FleetDayTrip[], driverId: string, ex
 export function CrewModal({
   run, trips, drivers, helpers, lorries, leave, date, onClose, onApplied,
 }: {
-  run: LorryRunVM | null;
+  run: LorryRun | null;
   trips: readonly FleetDayTrip[];
   drivers: DriverRow[];
   helpers: Named[];

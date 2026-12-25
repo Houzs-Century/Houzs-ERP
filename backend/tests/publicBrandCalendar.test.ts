@@ -18,6 +18,7 @@
 // The database is a fake of the D1-shaped binding keyed on the SQL text, so a
 // route that stops asking the brand predicate turns the isolation test red.
 // ----------------------------------------------------------------------------
+import { storedTokenKey } from "../src/services/storedToken";
 import { describe, expect, test, beforeEach } from "vitest";
 import { publicBrandCalendar } from "../src/routes/publicBrandCalendar";
 import type { Env } from "../src/types";
@@ -210,7 +211,7 @@ describe("public brand calendar", () => {
     expect(body.rows).toEqual([
       { startDate: "2026-09-11", endDate: "2026-09-13", venue: "MID VALLEY", state: "SELANGOR", organizer: "HOMELOVE", brand: AKEMI, eventType: "ROADSHOW", boothNo: "3053", sizeSqm: 72, totalSales: 125000 },
     ]);
-    expect(exportLog).toEqual([{ kind: "brand", subject: AKEMI, token: TOKEN, ip: "203.0.113.9", row_count: 1 }]);
+    expect(exportLog).toEqual([{ kind: "brand", subject: AKEMI, token: await storedTokenKey(TOKEN), ip: "203.0.113.9", row_count: 1 }]);
   });
 
   test("Solo and Cash & Carry hide their organizer behind the type label; other types still name their own", async () => {
@@ -260,7 +261,7 @@ describe("public brand calendar", () => {
     expect(body.events.map((e) => ({ eventId: e.eventId, venue: e.venue, files: e.files.map((f) => f.fileId) }))).toEqual([
       { eventId: 7, venue: "MID VALLEY", files: ["t701"] },
     ]);
-    expect(exportLog).toEqual([{ kind: "brand_floorplans", subject: AKEMI, token: TOKEN, ip: "203.0.113.9", row_count: 1 }]);
+    expect(exportLog).toEqual([{ kind: "brand_floorplans", subject: AKEMI, token: await storedTokenKey(TOKEN), ip: "203.0.113.9", row_count: 1 }]);
     // October: the same brand, nothing in the month — an empty manifest, logged as 0.
     const oct = await get(`/${TOKEN}/floorplans?month=2026-10`);
     expect((await oct.json() as { events: unknown[] }).events).toEqual([]);

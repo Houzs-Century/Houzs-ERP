@@ -202,7 +202,7 @@ describe('the same release on the other money-in creates', () => {
     marksBefore('mfg-sales-orders.ts', "mfgSalesOrders.post('/:docNo/payments', noWriteUntilMarked, postSoPaymentHandler)", 'postSoPaymentHandler', 'await recordSoPaymentRow(');
     marksBefore('sales-invoices.ts', "salesInvoices.post('/:id/payments', noWriteUntilMarked, postSalesInvoicePaymentHandler)", 'postSalesInvoicePaymentHandler', 'await insertSiPaymentRow(');
     marksBefore('receipts.ts', "receipts.post('/', noWriteUntilMarked, createReceiptHandler)", 'createReceiptHandler', 'await mintMonthlyDocNo(');
-    marksBefore('other-debtors.ts', "otherDebtors.post('/:id/receipts', noWriteUntilMarked, createDebtorReceiptHandler)", 'createDebtorReceiptHandler', 'await mintMonthlyDocNo(');
+    marksBefore('other-debtors.ts', "otherDebtors.post('/:id/receipts', noWriteUntilMarked, auditRowCreate(DEBTOR_RECEIPT_AUDIT, 'receipt', createDebtorReceiptHandler))", 'createDebtorReceiptHandler', 'await mintMonthlyDocNo(');
     marksBefore('other-debtors.ts', "otherDebtors.post('/:id/bills', noWriteUntilMarked, createDebtorBillHandler)", 'createDebtorBillHandler', 'await mintMonthlyDocNo(');
   });
 });

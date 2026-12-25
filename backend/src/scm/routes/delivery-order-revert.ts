@@ -35,8 +35,10 @@
 // No stock moves (both sides are stock-out) and nothing reaches AutoCount (a
 // sign-off never did — doSignOffReachesAutoCount.test.ts). Refused while a live
 // Sales Invoice or Delivery Return stands on the DO (a payment or credit note
-// can only reach a delivery through its invoice), or while the crew reported a
-// delivery issue on it (a Service Case was opened for that delivery). The
+// can only reach a delivery through its invoice), or while an issue the crew
+// reported on the arrived goods is not handled yet (lib/delivery-problems.ts
+// `undeliverReports`). A driver's Problem never refuses it: the goods did not
+// arrive, and a decision that counted it delivered is taken back with it. The
 // delivered / signed stamps are cleared; the POD signature, photos and GPS move
 // into a prior-attempt row (lib/do-pod-attempts.ts, owner 2026-11-10) so the
 // driver's real POD later cannot overwrite them, and the sales order steps back
@@ -52,6 +54,7 @@ import { hasPositionCapability } from '../../services/positionCapabilities';
 import { requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { stepSoBackFromDelivered, type SoUndeliverOutcome } from '../lib/so-undeliver-sync';
 import { POD_SET_COLUMNS, CLEARED_POD_SET, archivePodAttempt, dropPodAttempt, type PodSet } from '../lib/do-pod-attempts';
+import { reopenCountedProblems, undeliverReports, type ProblemIssueRow } from '../lib/delivery-problems';
 
 const REVERTABLE_FROM = new Set(['LOADED', 'DISPATCHED']);
 const RANK: Record<string, number> = { DRAFT: 0, LOADED: 1, DISPATCHED: 2 };
@@ -132,23 +135,12 @@ export const revertDeliveryOrderHandler = async (
 
   const childLock = await doHasDownstream(sb, id);
   if (childLock) return c.json(childLock, 409);
+  let counted: ProblemIssueRow[] = [];
   if (undeliver) {
-    const { data: issues, error: issueErr } = await scopeToCompanyId(
-      sb.from('delivery_issues').select('id, assr_no').eq('delivery_order_id', id),
-      co.companyId,
-    );
-    if (issueErr) return c.json({ error: 'check_failed', reason: `Could not check delivery issues: ${issueErr.message}` }, 503);
-    const reported = (issues as Array<{ assr_no?: string | null }> | null) ?? [];
-    if (reported.length > 0) {
-      const cases = reported.map((r) => r.assr_no).filter(Boolean).join(', ');
-      return c.json(
-        {
-          error: 'delivery_issue_reported',
-          reason: `The crew reported a delivery issue on this order${cases ? ` (Service Case ${cases})` : ''}, so it was delivered. Close that out first; it cannot be taken back from Delivered.`,
-        },
-        409,
-      );
-    }
+    const reports = await undeliverReports(c.env, sb, { companyId: co.companyId, doId: id });
+    if (!reports.ok) return c.json({ error: 'check_failed', reason: `Could not check delivery issues: ${reports.reason}` }, 503);
+    if (reports.refusal) return c.json({ error: 'delivery_issue_reported', reason: reports.refusal }, 409);
+    counted = reports.counted;
   }
 
   const now = new Date().toISOString();
@@ -234,6 +226,13 @@ export const revertDeliveryOrderHandler = async (
     }
   }
 
+  let decisionsTaken = '';
+  if (counted.length > 0) {
+    const reopened = await reopenCountedProblems(sb, { companyId: co.companyId, counted });
+    if (reopened.ok) decisionsTaken = ` The driver's Problem waits for Operation again; taken back with it: ${reopened.taken}.`;
+    else warnings.push(`The driver's Problem on ${doNo} still reads as counted delivered (${reopened.reason}). Tell IT before it is delivered again.`);
+  }
+
   const podPhotos = Array.isArray(row.pod_photo_keys) ? row.pod_photo_keys.length : row.pod_r2_key ? 1 : 0;
   const podKept = undeliver
     ? ` Earlier POD kept as a prior attempt: ${row.signature_data ? 'signature, ' : 'no signature, '}${podPhotos} photo(s).`
@@ -246,7 +245,7 @@ export const revertDeliveryOrderHandler = async (
     actor: caller,
     companyId,
     statusSnapshot: toStatus,
-    note: `Reverted ${from} → ${toStatus}${reversesStock ? ' (stock restored)' : ''}: ${reason}${podKept}`,
+    note: `Reverted ${from} → ${toStatus}${reversesStock ? ' (stock restored)' : ''}: ${reason}${podKept}${decisionsTaken}`,
     fieldChanges: compactChanges([
       fieldChange('status', from, toStatus),
       ...(undeliver

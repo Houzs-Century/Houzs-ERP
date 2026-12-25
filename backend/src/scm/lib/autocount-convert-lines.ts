@@ -5,6 +5,7 @@ import { composeDescription2 } from '../../services/autocount-writeback';
 import { bookSpellingOrOwn } from '../../services/autocount-writeback';
 import { LOCATION_MAP } from '../../services/autocount-master-maps';
 import { readOrThrow } from './autocount-read';
+import { isToFollow } from './gifts-to-follow';
 import type { AcDocRef, AcLineTable, AcLinkTable, AcOutboxPayload } from './autocount-outbox';
 
 type Sb = SupabaseClient<any, any, any>;
@@ -131,7 +132,7 @@ export const DOWNSTREAM: Record<'DO' | 'GR' | 'IV' | 'PI', AcDownstreamSpec> = {
     itemQtyCol: 'qty',
     sourceQtyCol: 'qty',
     headerCols: 'id, invoice_number, invoice_date, debtor_name, ref, phone, note, linked_ac_docno',
-    itemCols: 'id, item_code, item_group, description, description2, qty, unit_price_sen, variants, linked_ac_dtlkey, created_at',
+    itemCols: 'id, item_code, item_group, description, description2, qty, unit_price_sen, variants, linked_ac_dtlkey, created_at, to_follow',
     docNoOf: (h) => String(h.invoice_number ?? h.id ?? ''),
     line: soLine,
     facts: (h) => ({
@@ -612,7 +613,7 @@ export async function readConvertTargetLines(
     const { data, error } = await inAcLineOrder(
       sb.from(spec.itemTable).select(spec.itemCols).eq(spec.itemFk, docId));
     if (error || !data) return undefined;
-    const rows = data as unknown as Record<string, unknown>[];
+    const rows = (data as unknown as Record<string, unknown>[]).filter((r) => !isToFollow(r));
     if (!rows.length) return undefined;
     const lines = rows.map(spec.line);
     return {

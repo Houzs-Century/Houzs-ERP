@@ -66,6 +66,13 @@ export async function setTripCrew(sb: Sb, tripId: string, crew: { driverId?: str
   if (error) throw new Error(error.message);
 }
 
+/** Lorry "none" on a job that has its run to itself: the run has no lorry any more.
+ *  setTripCrew skips a null lorry so one order never blanks a shared run. */
+export async function clearTripLorry(sb: Sb, tripId: string): Promise<void> {
+  const { error } = await sb.from('trips').update({ lorry_id: null, updated_at: new Date().toISOString() }).eq('id', tripId);
+  if (error) throw new Error(error.message);
+}
+
 async function writeDoCrewRow(sb: Sb, companyId: number, doId: string, s: CrewSeats, assignedBy: string | null): Promise<void> {
   const driverIds = [...new Set([s.driver1Id, s.driver2Id].filter((x): x is string => !!x))];
   const helperIds = [...new Set([s.helper1Id, s.helper2Id].filter((x): x is string => !!x))];
@@ -134,14 +141,13 @@ export async function syncTripCrewToDos(sb: Sb, tripId: string, exceptDoId: stri
   return live.length;
 }
 
-/** An order's date moved while it rides a run of ANOTHER day: the run it should
+/** A delivery order's date moved while it rides a run of ANOTHER day: the run it should
  *  now ride is the same lorry on the new day, so the schedule re-places it there
  *  (the old stop is swept by scheduleOntoTrip). The crew comes along only when
  *  that lorry has no run on the new day yet — an existing run keeps its crew.
  *  null when the order is on no run, or already on one of the new day. */
-export async function staleRunOfSo(sb: Sb, companyId: number | null, soDocNo: string, newDate: string): Promise<{ lorryId: string; driverId?: string | null; helper1Id?: string | null; helper2Id?: string | null } | null> {
-  const doId = await latestLiveDoIdForSo(sb, companyId, soDocNo);
-  const tripId = doId ? await tripOfDo(sb, doId) : null;
+export async function staleRunOfDo(sb: Sb, doId: string, newDate: string): Promise<{ lorryId: string; driverId?: string | null; helper1Id?: string | null; helper2Id?: string | null } | null> {
+  const tripId = await tripOfDo(sb, doId);
   if (!tripId) return null;
   const { data: trip, error } = await sb.from('trips').select('trip_date, lorry_id, driver_id, helper_1_id, helper_2_id').eq('id', tripId).maybeSingle();
   if (error) throw new Error(error.message);
@@ -180,7 +186,11 @@ export async function applyScheduleCrew(sb: Sb, tripId: string, p: SeatPatch, as
  *  other seats, and carried to its run. null when the order has no live DO. */
 export async function assignSoCrew(sb: Sb, companyId: number, soDocNo: string, p: SeatPatch, assignedBy: string | null): Promise<{ doId: string; tripId: string | null } | null> {
   const doId = await latestLiveDoIdForSo(sb, companyId, soDocNo);
-  if (!doId) return null;
+  return doId ? assignDoCrew(sb, companyId, doId, p, assignedBy) : null;
+}
+
+/** assignSoCrew for one delivery order: a split order's row names its own (owner 2026-12-22). */
+export async function assignDoCrew(sb: Sb, companyId: number, doId: string, p: SeatPatch, assignedBy: string | null): Promise<{ doId: string; tripId: string | null }> {
   const { data: before, error } = await sb.from('delivery_order_crew')
     .select('driver_1_id, driver_2_id, helper_1_id, helper_2_id, lorry_id').eq('do_id', doId).maybeSingle();
   if (error) throw new Error(error.message);
@@ -221,4 +231,54 @@ export async function setAssrLegCrew(sb: Sb, caseId: number, jobKind: string, p:
   if (!tripId) return null;
   await setTripCrew(sb, tripId, p);
   return tripId;
+}
+
+export type AssrLegOffRun =
+  | { state: 'removed'; tripNos: string[] }
+  | { state: 'not_on_run' }
+  | { state: 'run_finished'; tripNo: string }
+  | { state: 'job_done' };
+
+/** Lorry "— none —" on a Service Case leg (owner 2026-12-10): the leg leaves the
+ *  run it rides. A finished (COMPLETED) run is refused and nothing changes. The
+ *  run, its crew and its other stops stay; the leg's On the way / Arrived taps on
+ *  that run are cleared, as when the leg moves to another run. A leg whose POD
+ *  is in on that run is refused, so a POD is never wiped. */
+export async function takeAssrLegOffRun(
+  sb: Sb, scope: CompanyScopeCtx, caseId: number, jobKind: string, legId: number | null, legKey: string,
+): Promise<AssrLegOffRun> {
+  let q = scopeToAllowedCompanies(sb.from('trip_stops').select('id, trip_id')
+    .eq('assr_case_id', caseId).in('stop_type', stopTypesOfLeg(jobKind)), scope);
+  q = legId == null ? q.is('assr_leg_id', null) : q.eq('assr_leg_id', legId);
+  const { data: stops, error } = await q;
+  if (error) throw new Error(error.message);
+  const rows = (stops ?? []) as Array<{ id: string; trip_id: string | null }>;
+  if (!rows.length) return { state: 'not_on_run' };
+  const tripIds = [...new Set(rows.map((r) => r.trip_id).filter((t): t is string => Boolean(t)))];
+  const { data: trips, error: tErr } = tripIds.length
+    ? await scopeToAllowedCompanies(sb.from('trips').select('id, trip_no, status').in('id', tripIds), scope)
+    : { data: [], error: null };
+  if (tErr) throw new Error(tErr.message);
+  const runs = (trips ?? []) as Array<{ id: string; trip_no: string | null; status: string | null }>;
+  const finished = runs.find((t) => String(t.status ?? '').toUpperCase() === 'COMPLETED');
+  if (finished) return { state: 'run_finished', tripNo: finished.trip_no ?? '' };
+  if (tripIds.length) {
+    const { data: done, error: jErr } = await scopeToAllowedCompanies(sb.from('job_progress').select('id')
+      .eq('source_type', 'assr').eq('source_id', String(caseId)).eq('leg', legKey).in('trip_id', tripIds)
+      .not('completed_at', 'is', null), scope);
+    if (jErr) throw new Error(jErr.message);
+    if (((done ?? []) as unknown[]).length) return { state: 'job_done' };
+  }
+  const { error: dErr } = await scopeToAllowedCompanies(
+    sb.from('trip_stops').delete().in('id', rows.map((r) => r.id)), scope);
+  if (dErr) throw new Error(dErr.message);
+  if (tripIds.length) {
+    // company-scope: scopeToAllowedCompanies wraps this write; the case id was already authorized by the board's leg guard.
+    const { error: pErr } = await scopeToAllowedCompanies(sb.from('job_progress').update({
+      departed_at: null, departed_by: null, arrived_at: null, arrived_by: null,
+      updated_at: new Date().toISOString(),
+    }).eq('source_type', 'assr').eq('source_id', String(caseId)).eq('leg', legKey).in('trip_id', tripIds), scope);
+    if (pErr) console.warn(`[trip-crew-sync] leg progress clear skipped: ${String(pErr.message).slice(0, 120)}`);
+  }
+  return { state: 'removed', tripNos: runs.map((t) => t.trip_no ?? '').filter(Boolean) };
 }

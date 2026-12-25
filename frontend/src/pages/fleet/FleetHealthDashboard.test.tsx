@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const { state } = vi.hoisted(() => ({ state: { current: null as unknown } }));
 vi.mock("../../hooks/useQuery", () => ({ useQuery: () => state.current }));
 vi.mock("../../api/client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), del: vi.fn() } }));
+vi.mock("../../vendor/scm/lib/lorries-queries", () => ({ useEngineOffIds: () => new Set<string>() }));
 
 import { FleetHealth } from "./FleetHealthDashboard";
 import { OffRoadList } from "./OffRoadList";

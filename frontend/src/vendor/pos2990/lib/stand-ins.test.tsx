@@ -17,6 +17,7 @@ vi.mock('../../../lib/authToken', () => ({ readAuthToken: () => erp.token }));
 
 import { authedFetch, bearerToken, POS_2990_COMPANY_ID } from './apiClient';
 import { COMMISSION_API_URL } from './commission-api-url';
+import { commissionOrderHref } from './commission-order-link';
 import { useFabricLibrary, useMfgCatalog } from './queries';
 import { useAllStaff } from './staff';
 import { useVenues } from './so-maintenance/venues-queries';
@@ -42,6 +43,10 @@ describe('the ERP stand-ins for 2990 POS modules', () => {
     expect(POS_2990_COMPANY_ID).toBe('2');
   });
 
+  it('open an order from the report on the ERP order page', () => {
+    expect(commissionOrderHref('2990-SO-2612-008')).toBe('/scm/sales-orders/2990-SO-2612-008');
+  });
+
   it('send the scheme through the ERP route that forwards to 2990', () => {
     expect(COMMISSION_API_URL).toBe('https://erp.test/api/scm/hr/pos-2990');
   });
@@ -62,7 +67,7 @@ describe('the ERP stand-ins for 2990 POS modules', () => {
     });
     const { result } = renderHook(() => useMfgCatalog(), { wrapper });
     await waitFor(() => expect(result.current.data).toBeDefined());
-    expect(erp.read).toHaveBeenCalledWith('/pos-pools/mfg-catalog', expect.anything());
+    expect(erp.read).toHaveBeenCalledWith('/pos-pools/mfg-catalog?slim=1', expect.anything());
     expect(result.current.data?.map((r) => r.code)).toEqual(['SOFA-1', 'ACC-1']);
     expect(result.current.data?.[0]).toEqual({ id: 'a', code: 'SOFA-1', name: 'Sofa 1', category: 'SOFA', modelId: 'm1' });
   });

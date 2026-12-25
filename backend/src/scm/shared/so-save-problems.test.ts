@@ -283,6 +283,39 @@ describe('unified Processing-Date gate: completeness', () => {
     })).toHaveLength(0);
   });
 
+  describe('a stored Processing Date with no Delivery Date (HC-SO-007403)', () => {
+    const stored = {
+      procDate: '2025-12-09',
+      delivDate: null,
+      todayMY: '2026-12-16',
+      origProcDate: '2025-12-09',
+      origDelivDate: null,
+      completeness: complete,
+    };
+
+    it('saves when the edit touches neither date', () => {
+      expect(collectProcessingGateProblems(stored)).toEqual([]);
+    });
+
+    it('still names a missing address on that order', () => {
+      const out = collectProcessingGateProblems({
+        ...stored,
+        completeness: { ...complete, hasAddress: false },
+      });
+      expect(out.map((p) => p.field)).toEqual(['Address']);
+    });
+
+    it('still asks for the Delivery Date when the edit moves the Processing Date', () => {
+      const out = collectProcessingGateProblems({ ...stored, procDate: '2026-12-20' });
+      expect(out.map((p) => p.field)).toEqual(['Delivery date']);
+    });
+
+    it('still asks for the Delivery Date when the edit clears it off a paired order', () => {
+      const out = collectProcessingGateProblems({ ...stored, origDelivDate: '2027-01-05' });
+      expect(out.map((p) => p.field)).toEqual(['Delivery date']);
+    });
+  });
+
   it('a path that supplies no completeness facts reports none rather than inventing failures', () => {
     expect(codes({ ...base, completeness: null })).toHaveLength(0);
     expect(codes({ ...base })).toHaveLength(0);

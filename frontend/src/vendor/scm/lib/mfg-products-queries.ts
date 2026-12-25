@@ -4,6 +4,10 @@ import { authedFetch } from './authed-fetch';
 import { writeFailed } from './mutation-error';
 import { serviceNotify } from './dialog-service';
 import { verifiedSave, readbackGet, friendlySaveMessage } from './verified-save';
+import { fmtCostPct } from './cost-pct';
+import { createElement } from 'react';
+import { SaveFailedError, blockerLinksOf, skuSaveBlocker } from './save-blocker';
+import { MessageWithLinks } from '../components/BlockerLinks';
 import type { MaintPoolEntry } from '@2990s/shared';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import { getActiveCompanyId } from '../../../lib/activeCompany';
@@ -111,6 +115,7 @@ export type MfgProductRow = {
   size_label?: string | null;
   base_price_sen: number | null;
   price1_sen: number | null;
+  cost_pct_bp?: number | null;
   status: 'ACTIVE' | 'INACTIVE';
   branding?: string | null;
   model_id?: string | null;
@@ -364,6 +369,7 @@ export function useUpdateMfgProductPrices() {
       basePriceSen?: number | null;
       price1Sen?: number | null;
       costPriceSen?: number | null;
+      costPctBp?: number | null;
       seatHeightPrices?: SeatHeightPrice[];
       branding?: string | null;
       barcode?: string | null;
@@ -379,6 +385,7 @@ export function useUpdateMfgProductPrices() {
       if (body.basePriceSen !== undefined) expect.base_price_sen = body.basePriceSen;
       if (body.price1Sen    !== undefined) expect.price1_sen     = body.price1Sen;
       if (body.costPriceSen !== undefined) expect.cost_price_sen = body.costPriceSen;
+      if (body.costPctBp    !== undefined) expect.cost_pct_bp    = body.costPctBp;
       if (body.barcode      !== undefined) expect.barcode        = body.barcode;
       if (body.code         !== undefined) expect.code           = body.code.trim();
       if (body.name         !== undefined) expect.name           = body.name.trim();
@@ -392,20 +399,30 @@ export function useUpdateMfgProductPrices() {
         accessor: (d, f) => d?.product?.[f],
       });
 
-      const message = (r: Exclude<typeof result, { ok: true }>) => friendlySaveMessage(r, {
+      const pctShown = (r: Exclude<typeof result, { ok: true }>): Exclude<typeof result, { ok: true }> => (r.reason === 'mismatch'
+        ? { ...r, diffs: r.diffs.map((d) => (d.field === 'cost_pct_bp'
+          ? { ...d, expected: fmtCostPct(d.expected as number | null), actual: fmtCostPct(d.actual as number | null) }
+          : d)) }
+        : r);
+      const message = (r: Exclude<typeof result, { ok: true }>) => friendlySaveMessage(pctShown(r), {
         noun: 'change',
-        fieldNames: { base_price_sen: 'Base price', price1_sen: 'Price 1', cost_price_sen: 'Cost price', name: 'Description', code: 'Product code' },
-        fmt: (v) => (v == null ? '(blank)' : fmtSen(Number(v))),
+        fieldNames: { base_price_sen: 'Base price', price1_sen: 'Price 1', cost_price_sen: 'Cost price', cost_pct_bp: 'Cost %', name: 'Description', code: 'Product code' },
+        fmt: (v) => (v == null ? '(blank)' : typeof v === 'string' ? v : fmtSen(Number(v))),
       });
       if (!result.ok && result.reason === 'unverified') {
         void serviceNotify({ title: 'Saved', body: message(result), tone: 'info' });
         return { ok: true as const, changed: 1 };
       }
-      if (!result.ok) throw new Error(message(result));
+      if (!result.ok) {
+        const blocker = result.reason === 'http' ? skuSaveBlocker(result.body) : null;
+        if (blocker) throw new SaveFailedError(`Change not saved — ${blocker.message}`, blocker.links, blocker.group);
+        throw new Error(message(result));
+      }
       return { ok: true as const, changed: 1 };
     },
     onError: (err) => {
-      serviceNotify({ title: 'Save failed', body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' });
+      const text = err instanceof Error ? err.message : 'Something went wrong.';
+      serviceNotify({ title: 'Save failed', body: createElement(MessageWithLinks, { message: text, links: blockerLinksOf(err) }), tone: 'error' });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['mfg-products'] });

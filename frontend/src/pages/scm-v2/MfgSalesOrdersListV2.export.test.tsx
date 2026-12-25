@@ -134,7 +134,7 @@ const exportNow = async (url: string) => {
 describe("Sales Orders list: the ONE Export", () => {
   it("writes AutoCount's SALES ORDER DETAILS-SALES columns, one row per line of every order the server holds", async () => {
     const { header, body, cell } = await exportNow("/scm/sales-orders");
-    expect(header).toEqual(["Doc. No.", ...SO_DEFAULT_COLUMNS.filter((c) => c !== "Doc. No.")]);
+    expect(header).toEqual(["Doc. No.", ...SO_DEFAULT_COLUMNS.filter((c) => c !== "Doc. No.").flatMap((c) => (c === "Sales Exemption Expiry Date" ? [c, "Deliver Before"] : [c]))]);
     expect(body).toHaveLength(6);
     expect(cell(body[0]!, "Doc. No.")).toBe("SO-013001");
     expect(cell(body[0]!, "Agent")).toBe("NICO TAN");
@@ -149,7 +149,7 @@ describe("Sales Orders list: the ONE Export", () => {
      date (BUG-51): the ERP's frozen sales_exemption_expiry, else the AutoCount
      book's value, else the delivery date. Never blank just because the order is
      not in AutoCount (every 2990 order, most HC ones). */
-  it("Sales Exemption Expiry Date shows the original delivery date, AutoCount or not", async () => {
+  it("Sales Exemption Expiry Date shows the current SO delivery date (owner 2026-12-15)", async () => {
     h.authed.mockImplementation(async () => ({
       salesOrders: [
         so("HC-SO-013001", { ac_sales_exemption_expiry: "2026-12-31", customer_delivery_date: "2026-09-30", sales_exemption_expiry: "2026-08-20" }),
@@ -159,8 +159,8 @@ describe("Sales Orders list: the ONE Export", () => {
       total: 3, lineCount: 6, next: null,
     }));
     const { body, cell } = await exportNow("/scm/sales-orders");
-    expect(cell(body[0]!, "Sales Exemption Expiry Date")).toBe("2026-08-20");
-    expect(cell(body[2]!, "Sales Exemption Expiry Date")).toBe("2026-12-31");
+    expect(cell(body[0]!, "Sales Exemption Expiry Date")).toBe("2026-09-30");
+    expect(cell(body[2]!, "Sales Exemption Expiry Date")).toBe("2026-09-30");
     expect(cell(body[4]!, "Sales Exemption Expiry Date")).toBe("2026-10-23");
   });
 

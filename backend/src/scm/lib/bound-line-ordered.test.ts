@@ -39,7 +39,7 @@ const slice = (poi: Row, soItemId: string, qty: number): Row => ({
 });
 
 describe('loadBoundOrderedQty', () => {
-  const pillow = { id: 'l-013503', item_group: 'fabric_accessory', item_code: 'LONG PILLOW' };
+  const pillow = { id: 'l-013503', item_group: 'fabric_accessory', item_code: 'LONG PILLOW', c2_order_bound: null };
 
   test('counts every LIVE purchase-order line on a bound line, MRP-origin included', async () => {
     const sb = fakeSb({ purchase_order_items: [poLine('l-013503', 3, 'SUBMITTED'), poLine('l-013503', 2, 'CANCELLED'), poLine('l-013503', 1, 'DRAFT')] });
@@ -81,7 +81,7 @@ describe('loadBoundOrderedQty', () => {
 
   test('a pooled line is not read at all — its cap stays po_qty_picked', async () => {
     const sb = fakeSb({ purchase_order_items: [poLine('l-plain', 3, 'SUBMITTED')] });
-    const got = await loadBoundOrderedQty(sb, 1, [{ id: 'l-plain', item_group: 'accessory', item_code: 'AK- ESSENTIAL BOLSTER' }]);
+    const got = await loadBoundOrderedQty(sb, 1, [{ id: 'l-plain', item_group: 'accessory', item_code: 'AK- ESSENTIAL BOLSTER', c2_order_bound: null }]);
     expect(got.size).toBe(0);
     expect(sb.calls).toHaveLength(0);
   });
@@ -93,9 +93,19 @@ describe('loadBoundOrderedQty', () => {
   });
 
   test('company 2 dining is bound (owner decision 2026-12-08): its own live PO counts, read inside company 2 only', async () => {
-    const chair = { id: 'l-158', item_group: 'dining', item_code: 'DINING CHAIR' };
+    const chair = { id: 'l-158', item_group: 'dining', item_code: 'DINING CHAIR', c2_order_bound: false };
     const sb = fakeSb({ purchase_order_items: [poLine('l-158', 4, 'SUBMITTED', 2), poLine('l-158', 9, 'SUBMITTED', 1)] });
     expect((await loadBoundOrderedQty(sb, 2, [chair])).get('l-158')).toBe(4);
+  });
+
+  test('2990 bedframe binds only on an order created from 2026-12-17 (c2_order_bound)', async () => {
+    const sb = fakeSb({ purchase_order_items: [poLine('l-new', 2, 'SUBMITTED', 2), poLine('l-old', 2, 'SUBMITTED', 2)] });
+    const got = await loadBoundOrderedQty(sb, 2, [
+      { id: 'l-new', item_group: 'bedframe', item_code: 'TRION-(K)', c2_order_bound: true },
+      { id: 'l-old', item_group: 'bedframe', item_code: 'TRION-(K)', c2_order_bound: false },
+    ]);
+    expect(got.get('l-new')).toBe(2);
+    expect(got.has('l-old')).toBe(false);
   });
 
   test('a null company binds nothing — the stricter reading belongs to the caller that knows its company', async () => {

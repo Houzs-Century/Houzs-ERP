@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { assrBoardLegs, assrBoardUnionSql, assrCaseClosed, assrLegBoardState, assrLegDoneSql, assrLegOpen, type AssrBoardCase, type AssrBoardLeg } from "../src/scm/lib/assr-board-scope";
+import { assrBoardLegs, assrBoardUnionSql, assrCaseClosed, assrLegDoneSql, assrLegOpen, type AssrBoardCase } from "../src/scm/lib/assr-board-scope";
 import { closeStampsCleared } from "../src/services/assr";
 
 /* Owner 2026-10-26: a Service Case's own-team leg is a REQUEST until Logistics
@@ -59,35 +59,29 @@ describe("Service Case legs on Delivery Planning", () => {
 
 /* 2026-10-26: 56 old cases with status "Closed" but no closed_at stamp showed as
    pending deliveries once the confirmed date was read. */
-/* Owner 2026-12-08: a Service-Case leg whose scheduled date has passed must turn
-   OVERDUE (red), like a Sales Order. Before this, ASSR legs only ever reached
-   PENDING_DELIVERY / PENDING_SCHEDULE / DELIVERED, so 22 of 43 stuck delivery
-   cases sat silently "Pending Delivery" with the date long gone. daysLeft is
-   daysBetween(today, confirmed ?? requested): negative = the date has passed. */
-describe("assrLegBoardState — a passed date turns a live leg Overdue", () => {
-  const pendingDelivery: AssrBoardLeg = { jobKind: "delivery", requested: "2026-12-01", confirmed: "2026-12-05", state: "PENDING_DELIVERY" };
-  const pendingSchedule: AssrBoardLeg = { jobKind: "delivery", requested: "2026-12-01", confirmed: null, state: "PENDING_SCHEDULE" };
+/* Owner 2026-12-17: a Service-Case leg never goes to Overdue. A live leg whose
+   date has passed sits in Pending Schedule, confirmed by Logistics or not: it
+   needs a new date. */
+describe("assrBoardLegs — a passed date puts a live leg in Pending Schedule, never Overdue", () => {
+  const today = "2026-12-17";
+  const own = { ...blank, stage: "pending_delivery_service", delivery_by: "own", do_date: "2026-10-17" };
+  const states = (a: AssrBoardCase) => assrBoardLegs(a, false, today).map((l) => l.state);
 
-  test("a confirmed date in the past → OVERDUE", () => {
-    expect(assrLegBoardState(pendingDelivery, -3)).toBe("OVERDUE");
+  test("a requested date long past, never confirmed, stays Pending Schedule", () => {
+    expect(states(own)).toEqual(["PENDING_SCHEDULE"]);
   });
 
-  test("a requested date in the past, never confirmed → OVERDUE (late, not just needing a date)", () => {
-    expect(assrLegBoardState(pendingSchedule, -10)).toBe("OVERDUE");
+  test("a confirmed date that has passed goes back to Pending Schedule", () => {
+    expect(states({ ...own, sched_delivery_date: "2026-12-16" })).toEqual(["PENDING_SCHEDULE"]);
   });
 
-  test("today (daysLeft 0) or a future date is not overdue — it keeps its own state", () => {
-    expect(assrLegBoardState(pendingDelivery, 0)).toBe("PENDING_DELIVERY");
-    expect(assrLegBoardState(pendingDelivery, 4)).toBe("PENDING_DELIVERY");
-    expect(assrLegBoardState(pendingSchedule, 2)).toBe("PENDING_SCHEDULE");
+  test("a confirmed date of today or later stays Pending Delivery", () => {
+    expect(states({ ...own, sched_delivery_date: "2026-12-17" })).toEqual(["PENDING_DELIVERY"]);
+    expect(states({ ...own, sched_delivery_date: "2026-12-20" })).toEqual(["PENDING_DELIVERY"]);
   });
 
-  test("a leg with no date (daysLeft null) stays as-is — that is a needs-a-date leg, not an overdue one", () => {
-    expect(assrLegBoardState({ ...pendingSchedule, requested: null }, null)).toBe("PENDING_SCHEDULE");
-  });
-
-  test("a done leg is never overdue, however old its date", () => {
-    expect(assrLegBoardState({ jobKind: "delivery", requested: "2026-01-01", confirmed: "2026-01-01", state: "DELIVERED" }, -300)).toBe("DELIVERED");
+  test("a delivered leg with an old confirmed date stays Delivered", () => {
+    expect(states({ ...own, sched_delivery_date: "2026-10-27", actual_delivery_at: "2026-10-27T03:00:00Z" })).toEqual(["DELIVERED"]);
   });
 });
 

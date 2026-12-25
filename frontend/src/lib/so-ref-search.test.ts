@@ -8,9 +8,10 @@ import {
   soRefOfStamp,
 } from './so-ref-search';
 
-describe('soRefOfStamp / soRefOfCamelStamp — the one rule, via customerRefOf', () => {
-  it('prefers ref, falls back to customer_so_no, empty when neither', () => {
-    expect(soRefOfStamp({ so_ref: 'MR TAN', so_customer_so_no: 'OLD' })).toBe('MR TAN');
+describe('soRefOfStamp / soRefOfCamelStamp — the Sales Order rule, via salesOrderRefOf', () => {
+  it('prefers the edited customer_so_no, falls back to ref, empty when neither', () => {
+    expect(soRefOfStamp({ so_ref: 'AC-ORIGINAL', so_customer_so_no: 'EDITED-7' })).toBe('EDITED-7');
+    expect(soRefOfStamp({ so_ref: 'MR TAN', so_customer_so_no: null })).toBe('MR TAN');
     expect(soRefOfStamp({ so_ref: null, so_customer_so_no: 'CUST-PO-7' })).toBe('CUST-PO-7');
     expect(soRefOfStamp({})).toBe('');
     expect(soRefOfStamp(null)).toBe('');

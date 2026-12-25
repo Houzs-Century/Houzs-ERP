@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateConvertShared } from "./sharedInvalidate";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
+import { AddressNotConfirmedError } from "../vendor/scm/lib/address-check";
 import { buildVariantSummary } from "../../../shared/src/vendor/shared/variant-summary";
 import { idempotentInit, useIdempotencyKey } from "../lib/idempotency";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
@@ -14,7 +15,7 @@ import "./mobile.css";
 import { SI_TRANSFERABLE_DO_STATES } from '../vendor/shared/do-shipped-states';
 import { soCanRaiseDo } from '../vendor/shared/so-deliverable-states';
 import { soOffersTransferToDo } from '../lib/so-transfer-to-do';
-import { customerRefOf } from '../../../shared/src/lib/customer-ref';
+import { customerRefOf, salesOrderRefOf } from '../../../shared/src/lib/customer-ref';
 import { matchesSearch } from '../lib/so-ref-search';
 import { DESCRIPTION_2_LABEL } from '../vendor/scm/components/VariantDescription';
 import { lineDiscountShare } from '../vendor/shared/line-discount-share';
@@ -147,6 +148,7 @@ export function MobileConvertWizard({
   target,
   onBack,
   onCreated,
+  onOpenSo,
   initialSourceId,
 }: {
   target: ConvertTarget;
@@ -154,6 +156,7 @@ export function MobileConvertWizard({
   /* docId is set only where the next step happens ON the new document — a GRN
      draft, whose racks the storekeeper scans next (owner 2026-10-02). */
   onCreated: (docNo: string, docId?: string) => void;
+  onOpenSo: (docNo: string) => void;
   initialSourceId?: string | null;
 }) {
   const { touched: formTouched, markTouched } = useFormTouched();
@@ -214,7 +217,7 @@ export function MobileConvertWizard({
     if (meta.source === "so") {
       return ((data?.salesOrders ?? []) as SoListRow[])
         .filter((r) => (target === "do" ? soOffersTransferToDo(r) : soCanRaiseDo(r.status, r.on_hold ?? null)))
-        .filter((r) => matchesSearch([r.debtor_name, r.doc_no, customerRefOf(r)], needle));
+        .filter((r) => matchesSearch([r.debtor_name, r.doc_no, salesOrderRefOf(r)], needle));
     }
     if (meta.source === "do") {
       return ((data?.deliveryOrders ?? []) as DoListRow[])
@@ -471,6 +474,11 @@ export function MobileConvertWizard({
       allowLeave();
       onCreated(newDocNo, newDocId || undefined);
     } catch (e) {
+      if (e instanceof AddressNotConfirmedError && e.check.docNo) {
+        allowLeave();
+        onOpenSo(e.check.docNo);
+        return;
+      }
       const msg = e instanceof Error ? e.message : "Couldn't create the document.";
       if (!/^declined_/.test(msg)) {
         await notify({ title: `Couldn't create ${meta.docTitle}`, body: humanize(msg), tone: "error" });

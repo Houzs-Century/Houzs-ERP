@@ -23,6 +23,7 @@ import { attachServiceTrips } from "./assrServiceTrips";
 import { caseAddressFromSo, fetchScmSoContext, soAddressForDoc } from "./assrSoContext";
 import { saveCaseAddress } from "./assrCaseAddress";
 import { CASE_ADDRESS_KEYS } from "../scm/shared/assr-case-address";
+import { signalServiceCase } from "./assrConnectSignals";
 
 
 export interface CreateAssrInput {
@@ -669,6 +670,7 @@ export async function transitionStage(
   userId: number,
   note?: string,
   sourceChannel: string = "app",
+  sessionOrigin?: string,
 ): Promise<boolean> {
   const row = await env.DB.prepare(
     `SELECT stage, stage_entered_at, stage_target_days, priority, pickup_by FROM assr_cases WHERE id = ?`
@@ -759,7 +761,10 @@ export async function transitionStage(
     // A driver's Problem waiting on this case now counts as delivered and its
     // order's invoice follows (owner 2026-12-08). Never throws.
     const { onServiceCaseCompleted } = await import("../scm/lib/delivery-problem-actions");
-    await onServiceCaseCompleted(env, id);
+    await onServiceCaseCompleted(env, id, sessionOrigin);
+  }
+  if ((newStage === "completed" || newStage === "voided") && row.stage !== newStage) {
+    await signalServiceCase(env, id, "case_closed");
   }
   return true;
 }

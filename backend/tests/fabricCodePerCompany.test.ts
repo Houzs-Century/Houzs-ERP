@@ -35,7 +35,13 @@ type Row = Record<string, any>;
  *  handler touches on the write path. */
 class FakeQuery {
   constructor(private store: Row[]) {}
-  upsert(rows: Row[], opts: { onConflict: string; ignoreDuplicates?: boolean }) {
+  insert(row: Row) {
+    this.store.push({ ...row });
+    const done = { data: row, error: null };
+    return { select: () => ({ single: () => Promise.resolve(done) }) };
+  }
+  upsert(input: Row | Row[], opts: { onConflict: string; ignoreDuplicates?: boolean }) {
+    const rows = Array.isArray(input) ? input : [input];
     const keys = opts.onConflict.split(',').map((s) => s.trim());
     const keyOf = (r: Row) => keys.map((k) => String(r[k])).join('');
     for (const incoming of rows) {
@@ -125,6 +131,37 @@ describe('a fabric code is per-company (mig 0342)', () => {
     expect(co1?.price_sen).toBe(9999); // updated in place
     expect(co2?.price_sen).toBe(1234); // the other company's row is untouched
     expect(h.tables.fabric_trackings.filter((r) => r.id === 'CG-001')).toHaveLength(2);
+  });
+});
+
+describe('the selling library and the colour picker are per-company too (ORION, 2990)', () => {
+  test('a series Houzs already has still reaches 2990 library and picker', async () => {
+    const h = harness();
+    h.setCompany(1);
+    await bulkImport(h.app, 'ORION-01');
+    h.setCompany(2);
+    await bulkImport(h.app, 'ORION-01');
+
+    const lib = h.tables.fabric_library.filter((r) => r.id === 'ORION').map((r) => r.company_id).sort();
+    const col = h.tables.fabric_colours.filter((r) => r.colour_id === 'ORION-01').map((r) => r.company_id).sort();
+    expect(lib).toEqual([1, 2]);
+    expect(col).toEqual([1, 2]);
+  });
+
+  test('the single-row save writes 2990 own library and colour rows', async () => {
+    const h = harness();
+    h.tables.fabric_library.push({ company_id: 1, id: 'ORION', active: false });
+    h.tables.fabric_colours.push({ company_id: 1, fabric_id: 'ORION', colour_id: 'ORION-02', active: false });
+    h.setCompany(2);
+    const res = await h.app.request('/fabric-tracking', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fabricCode: 'ORION-02' }),
+    }, {} as never);
+    expect(res.status).toBe(201);
+    expect((await res.json() as { libraryWarning: string | null }).libraryWarning).toBeNull();
+    expect(h.tables.fabric_library.some((r) => r.company_id === 2 && r.id === 'ORION' && r.active === true)).toBe(true);
+    expect(h.tables.fabric_colours.some((r) => r.company_id === 2 && r.colour_id === 'ORION-02')).toBe(true);
+    expect(h.tables.fabric_library.find((r) => r.company_id === 1)?.active).toBe(false);
   });
 });
 

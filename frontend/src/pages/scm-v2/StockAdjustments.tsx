@@ -1,5 +1,6 @@
 
 import { useMemo, useState } from "react";
+import { StatusPill } from "../../vendor/scm/components/StatusPill";
 import { useNavigate } from "react-router-dom";
 import { Plus, X } from "lucide-react";
 import { adjustmentReasonLabel, fmtDateTime, fmtQty } from "@2990s/shared";
@@ -99,6 +100,7 @@ export function StockAdjustments() {
     let damage = 0;
     let returns = 0;
     for (const r of all) {
+      if (r.status === "CANCELLED") continue;
       const created = new Date(r.created_at);
       if (created >= cutoff) count30d += 1;
       for (const l of r.lines) {
@@ -131,6 +133,12 @@ export function StockAdjustments() {
           )}
         </span>
       ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      getValue: (d) => (d.status === "CANCELLED" ? "Cancelled" : "Confirmed"),
+      render: (d) => <StatusPill docType="stockTransfer" status={d.status ?? "POSTED"} />,
     },
     {
       key: "date",
@@ -245,6 +253,10 @@ export function StockAdjustments() {
   };
 
   const activeWarehouseList = warehouses.data ?? [];
+  const pillWarehouses = activeWarehouseList
+    .filter((w) => (countsByWarehouse.get(w.id) ?? 0) > 0 || w.id === warehouseId)
+    .sort((a, b) => (countsByWarehouse.get(b.id) ?? 0) - (countsByWarehouse.get(a.id) ?? 0) || a.code.localeCompare(b.code));
+  const moreWarehouses = activeWarehouseList.filter((w) => !pillWarehouses.includes(w));
 
   return (
     <div>
@@ -302,7 +314,7 @@ export function StockAdjustments() {
             {activeWarehouseList.length} location{activeWarehouseList.length === 1 ? "" : "s"}
           </span>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1">
           {/* Compact pill rail (owner 2026-08-08: the two-line cards sprawled
               over two ragged rows — same chip idiom as the delivery pages;
               the warehouse NAME moves into the tooltip). */}
@@ -311,7 +323,7 @@ export function StockAdjustments() {
             onClick={() => setWarehouseId(null)}
             title="Every location"
             className={cn(
-              "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[12px] font-semibold transition-colors",
+              "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[12px] font-semibold transition-colors",
               warehouseId === null
                 ? "border-sidebar bg-sidebar text-white"
                 : "border-border bg-surface text-ink hover:border-primary/40",
@@ -322,7 +334,7 @@ export function StockAdjustments() {
               {(data ?? []).length}
             </span>
           </button>
-          {activeWarehouseList.map((w) => {
+          {pillWarehouses.map((w) => {
             const tone = warehouseToneOf(w);
             const active = warehouseId === w.id;
             const count = countsByWarehouse.get(w.id) ?? 0;
@@ -333,7 +345,7 @@ export function StockAdjustments() {
                 onClick={() => setWarehouseId(w.id)}
                 title={w.name}
                 className={cn(
-                  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[12px] font-semibold transition-colors",
+                  "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[12px] font-semibold transition-colors",
                   active
                     ? "border-sidebar bg-sidebar text-white"
                     : "border-border bg-surface text-ink hover:border-primary/40",
@@ -347,6 +359,19 @@ export function StockAdjustments() {
               </button>
             );
           })}
+          {moreWarehouses.length > 0 && (
+            <select
+              aria-label="More locations"
+              value=""
+              onChange={(e) => { if (e.target.value) setWarehouseId(e.target.value); }}
+              className="shrink-0 rounded-full border border-border bg-surface px-3 py-1 text-[12px] font-semibold text-ink"
+            >
+              <option value="">More ({moreWarehouses.length})</option>
+              {moreWarehouses.map((w) => (
+                <option key={w.id} value={w.id}>{w.code} · 0</option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
 

@@ -24,7 +24,7 @@ const PAIRS = [{ from: 'KN01', to: 'EM-09' }, { from: 'KN07', to: 'EM-02' }];
 const TABLES = [
   'fabric_colours', 'fabric_library', 'fabric_trackings', 'hr_item_kpi', 'product_models', 'product_request_lines',
   'mfg_sales_order_items', 'mfg_sales_orders', 'purchase_order_items', 'purchase_orders',
-  'purchase_consignment_order_items', 'inventory_movements', 'inventory_lots', 'pos_carts',
+  'purchase_consignment_order_items', 'inventory_movements', 'inventory_lots', 'pos_carts', 'upgrade_price_changes',
 ];
 
 let admin: Sql;
@@ -71,6 +71,17 @@ async function reset(sql: Sql): Promise<void> {
       id serial PRIMARY KEY, company_id bigint NOT NULL, tag text, variant_key text, variants jsonb, description2 text);
     CREATE TABLE scm.inventory_lots (id serial PRIMARY KEY, company_id bigint NOT NULL, tag text, variant_key text);
     CREATE TABLE scm.pos_carts (id serial PRIMARY KEY, company_id bigint NOT NULL, lines jsonb);
+
+    CREATE TABLE scm.upgrade_price_changes (
+      company_id bigint NOT NULL, kind text NOT NULL, ref text NOT NULL, starts_on date NOT NULL, changes jsonb NOT NULL,
+      applied_at timestamptz, changed_by bigint, changed_at timestamptz NOT NULL DEFAULT now(), UNIQUE (company_id, kind, ref, starts_on));
+    /* As trg_upgrade_price_log does for a series it sees for the first time. */
+    CREATE OR REPLACE FUNCTION scm.t_first_price() RETURNS trigger LANGUAGE plpgsql AS $fn$ BEGIN
+      INSERT INTO scm.upgrade_price_changes (company_id, kind, ref, starts_on, changes, applied_at)
+      VALUES (NEW.company_id, 'series', NEW.id, '2000-01-01', jsonb_build_object('sofa_tier', NEW.sofa_tier), now());
+      RETURN NULL;
+    END $fn$;
+    CREATE TRIGGER t_first_price AFTER INSERT ON scm.fabric_library FOR EACH ROW EXECUTE FUNCTION scm.t_first_price();
   `);
 }
 
@@ -204,6 +215,20 @@ describePg('rename-fabric-codes against PostgreSQL', () => {
     ]);
   });
 
+  test('the new series has the price of every past day, and one still waiting', async () => {
+    await admin`UPDATE scm.upgrade_price_changes SET changes = '{"sofa_tier": "PRICE_1"}' WHERE ref IN ('KN01', 'KN07')`;
+    await admin`INSERT INTO scm.upgrade_price_changes (company_id, kind, ref, starts_on, changes, applied_at) VALUES
+      (${CO}, 'series', 'KN07', '2026-11-01', '{"sofa_tier": "PRICE_2"}', now()), (${CO}, 'series', 'KN07', '2027-01-01', '{"sofa_tier": "PRICE_3"}', NULL)`;
+    const { plan, carriers } = await planNow();
+    await apply(plan, carriers);
+    expect(await admin`SELECT starts_on::text, changes->>'sofa_tier' AS tier, applied_at IS NULL AS waiting
+                         FROM scm.upgrade_price_changes WHERE ref = 'EM' ORDER BY starts_on`).toEqual([
+      { starts_on: '2000-01-01', tier: 'PRICE_1', waiting: false },
+      { starts_on: '2026-11-01', tier: 'PRICE_2', waiting: false },
+      { starts_on: '2027-01-01', tier: 'PRICE_3', waiting: true },
+    ]);
+  });
+
   test('a POS line: every key that held the code moves, every other key is untouched, and it is still an object', async () => {
     const { plan, carriers } = await planNow();
     await apply(plan, carriers);
@@ -303,7 +328,7 @@ describePg('rename-fabric-codes against PostgreSQL', () => {
     expect(plan.masters).toBe('done');
     expect(plan.work).toBe(false);
     expect(plan.hits.rewritten).toEqual([]);
-    expect(plan.hits.retained.map((c: { col: string; n: number }) => [c.col, c.n])).toEqual([['id', 2], ['label', 2]]);
+    expect(plan.hits.retained.map((c: { col: string; n: number }) => [c.col, c.n])).toEqual([['id', 2], ['label', 2], ['ref', 2]]);
     expect(await shapeOfRenamedLines(admin, CO, PAIRS, 'EM')).toEqual([
       { arm: 'SO', lines: 2, not_object: 0, other_series: 0 },
       { arm: 'PO', lines: 1, not_object: 0, other_series: 0 },

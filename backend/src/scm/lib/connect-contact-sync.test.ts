@@ -74,6 +74,22 @@ describe('buildContactSyncEvent', () => {
   });
 });
 
+describe('buildContactSyncEvent — the order\'s Ref No.', () => {
+  it('sends the Ref No. last typed, not the number the AutoCount import left in ref (owner 2026-12-10)', () => {
+    const contact = buildContactSyncEvent({
+      phone: '+60111',
+      groupRows: [{ ...ROW, doc_no: 'A1', ref: 'AC-ORIGINAL-1', customer_so_no: 'EDITED-1' }],
+      balanceByDoc: new Map(),
+      totalByDoc: new Map(),
+      companyProfile: null,
+      companyCode: null,
+      callbackUrl: CALLBACK,
+    });
+    expect(contact.attributes.ref_no_1).toBe('EDITED-1');
+    expect(contact.attributes.reference_no).toBe('EDITED-1');
+  });
+});
+
 describe('nextCursor', () => {
   it('a FULL batch advances to its last doc_no (more to walk next run)', () => {
     expect(nextCursor(['A', 'B', 'C'], 3)).toBe('C');

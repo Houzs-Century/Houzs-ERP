@@ -50,11 +50,11 @@ const sbWithReturnDate = (returnDate: string | null) => ({
   },
 });
 
-const credit = (lines: PricedReturnLine[], status = 'RECEIVED') => ({
+const credit = (lines: PricedReturnLine[], status = 'RECEIVED', cancelledNotes: Array<{ id: string; note_number: string }> = []) => ({
   ok: true,
   value: {
     ret: { id: 'dr-1', return_number: '2990-DR-2612-004', status, delivery_order_id: 'do-1', do_doc_no: null, debtor_name: 'ALI' },
-    lines, invoice: { id: 'si-1', invoice_number: '2990-SI-2612-010', so_doc_no: '2990-SO-2611-001' }, soDocNo: '2990-SO-2611-001', notes: [], state: 'AWAITING',
+    lines, invoice: { id: 'si-1', invoice_number: '2990-SI-2612-010', so_doc_no: '2990-SO-2611-001' }, soDocNo: '2990-SO-2611-001', notes: [], cancelledNotes, state: 'AWAITING',
   },
 });
 
@@ -161,6 +161,15 @@ describe('autoCreditReturn', () => {
     expect(insertCreditNote).not.toHaveBeenCalled();
   });
 
+  it('leaves a return whose note someone cancelled to Finance', async () => {
+    const was = [{ id: 'cn-0', note_number: '2990-CN-2612-000' }];
+    loadReturnCredit.mockResolvedValue(credit([line({})], 'RECEIVED', was));
+    expect(await autoCreditReturn(sbWithReturnDate('2026-12-18'), { companyId: 2, returnId: 'dr-1', actor: null })).toEqual({ ok: true, status: 'note_cancelled' });
+    loadReturnCredit.mockResolvedValue(credit([line({ remainingQty: 0 })], 'RECEIVED', was));
+    expect(await autoCreditReturn(sbWithReturnDate('2026-12-18'), { companyId: 2, returnId: 'dr-1', actor: null })).toEqual({ ok: true, status: 'nothing_to_credit' });
+    expect(insertCreditNote).not.toHaveBeenCalled();
+  });
+
   it('leaves the note unposted, and says so, when its knock-off cannot be saved', async () => {
     loadReturnCredit.mockResolvedValue(credit([line({})]));
     sisOwing.mockResolvedValue(owing(30000));
@@ -221,6 +230,13 @@ describe('sweepReturnCredits', () => {
     expect(await sweepReturnCredits(savedReturns(), '2026-12-20')).toEqual({ companies: 1, returns: 2, credited: ['2990-CN-2612-001'], failed: 0 });
     expect(loadReturnCredit).toHaveBeenCalledTimes(1);
     expect(loadReturnCredit.mock.calls[0]?.[2]).toBe('dr-due');
+  });
+
+  it('does not raise a cancelled note again, and counts it as neither credited nor failed', async () => {
+    companiesWithFlowOn.mockResolvedValue([{ companyId: 2, fromDate: '2026-12-15' }]);
+    loadReturnCredit.mockResolvedValue(credit([line({})], 'RECEIVED', [{ id: 'cn-0', note_number: '2990-CN-2612-000' }]));
+    expect(await sweepReturnCredits(savedReturns(), '2026-12-20')).toEqual({ companies: 1, returns: 2, credited: [], failed: 0 });
+    expect(insertCreditNote).not.toHaveBeenCalled();
   });
 
   it('counts a return whose note could not be raised and goes on to the next', async () => {

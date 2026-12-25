@@ -720,7 +720,7 @@ posAdmin.get("/status", async (c) => {
   const active = facts.filter((t) => t.active);
   const open = alerts.filter((a) => !a.resolved_at);
   return c.json({
-    thresholds: { pending_days: general.alert_pending_days, event_end_days: general.alert_event_end_days, alert_email: general.alert_email, heartbeat_minutes: general.heartbeat_minutes },
+    thresholds: { pending_days: general.alert_pending_days, event_end_days: general.alert_event_end_days, heartbeat_minutes: general.heartbeat_minutes },
     kpis: {
       terminals_active: active.filter((t) => t.prepared_at).length,
       terminals_total: active.length,

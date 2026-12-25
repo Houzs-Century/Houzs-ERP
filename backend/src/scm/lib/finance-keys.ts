@@ -5,7 +5,7 @@ export const SO_FINANCE_KEYS = [
   'total_cost_sen', 'total_margin_sen', 'margin_pct_basis', 'deposit_sen',
 ] as const;
 
-export const SO_ITEM_FINANCE_KEYS = ['unit_cost_sen', 'line_cost_sen', 'line_margin_sen'] as const;
+export const SO_ITEM_FINANCE_KEYS = ['unit_cost_sen', 'line_cost_sen', 'line_margin_sen', 'cost_typed_sen'] as const;
 
 /* PRODUCT / SKU cost — the CATALOG vocabulary, not the document one above.
    mfg_products.cost_price_sen is not derived and is not an artifact: it is
@@ -41,7 +41,9 @@ export const SO_ITEM_FINANCE_KEYS = ['unit_cost_sen', 'line_cost_sen', 'line_mar
    calls them a product's COST, so they read like they belong — but #669's
    approved screen prints base_price_sen to EVERY caller ("Price 2" on the Model
    Detail variants table, "Base Price" on the mobile card). Listing them here
-   would blank a column the owner ruled visible.
+   would blank a column the owner ruled visible. Nor is cost_pct_bp, the cost %
+   that stands in for them on a product with no fixed cost (so-line-cost-pct.ts):
+   it shows beside them on the same screens.
 
    THE LIMIT, stated so the next reader re-checks rather than re-derives:
    seat_height_prices (JSONB) carries priceSen = COST per height (mfg-products.ts

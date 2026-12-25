@@ -3,10 +3,27 @@
    (a % beside its amount merges into one cell — the amount as the cell's
    text, the % drawn beside it, never under it: owner 2026-09-20 百分比应该在
    数字旁边而不是下面), the head and body as text, each row kind's dress, the
-   page a sheet prints on. */
-import { describe, expect, it } from 'vitest';
-import type { ReportSheet, SheetTable } from './report-sheet';
-import { isLandscape, pageFor, printedColumns, printedStyle, printedTable } from './report-sheet-pdf';
+   page a sheet prints on, its columns' widths and parts; then the PDF itself,
+   where no figure breaks over lines (owner 2026-12-21). */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import type { ReportSheet, SheetColumn, SheetTable } from './report-sheet';
+import { columnRooms, generateReportPdf, isLandscape, layOnPaper, pageFor, printedColumns, printedStyle, printedTable, shareRoom, type TextWidth } from './report-sheet-pdf';
+
+type PrintedRow = { cells: Record<number, { text: string[]; colSpan: number; styles: { halign: string } }> };
+type Printed = { internal: { pages: Array<string[] | null>; pageSize: { getWidth: () => number } }; lastAutoTable: { head: PrintedRow[]; body: PrintedRow[] } };
+const paper = vi.hoisted(() => ({ pages: [] as string[][], width: 0, broken: [] as string[][], heads: [] as Array<Array<[string, number, string]>> }));
+vi.mock('./pdf-common', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./pdf-common')>()),
+  deliverPdf: (doc: Printed) => {
+    paper.width = Math.round(doc.internal.pageSize.getWidth());
+    paper.heads = doc.lastAutoTable.head.map((r) => Object.values(r.cells).map((c) => [c.text.join(' '), c.colSpan, c.styles.halign]));
+    paper.broken = doc.lastAutoTable.body.flatMap((r) => Object.values(r.cells).slice(1).map((c) => c.text).filter((lines) => lines.length > 1));
+    paper.pages = doc.internal.pages.slice(1).map((ops) => (ops ?? [])
+      .flatMap((op) => [...op.matchAll(/\(((?:\\.|[^)\\])*)\) Tj/g)].map((m) => m[1]!.replace(/\\([()\\])/g, '$1'))));
+  },
+}));
 
 const monthly: SheetTable = {
   columns: [
@@ -110,5 +127,129 @@ describe('sections — a title over the header, a headed name column, text read 
     ]);
     expect(p.printed.map((c) => c.align ?? 'right')).toEqual(['left', 'right']);
     expect(p.body).toEqual([['HC-SO-2609-213', '2026/09', '557.44']]);
+  });
+});
+
+describe('a figure never breaks over lines (owner 2026-12-21, the Cash Flow with its forecasts)', () => {
+  const ruler: TextWidth = (text, _bold, pt) => (text.length * 0.5 * pt * 25.4) / 72;
+  const NAMES = Array.from({ length: 30 }, (_, i) => `SAMPLE ACCOUNT ${i + 1}`);
+  const amountOf = (row: number, col: number): number => (1_000_000_00 + row * 20_000_003 + col * 700_001) * (row % 3 === 0 ? -1 : 1);
+  const tableOf = (columns: SheetColumn[], names = NAMES): SheetTable => ({
+    columns,
+    rows: names.map((label, r) => ({ kind: r % 10 === 9 ? 'total' as const : 'row' as const, depth: 1, label, cells: columns.map((c, i) => (c.kind === 'pct' ? 12.3 : amountOf(r, i))) })),
+  });
+  const sheetOf = (...tables: SheetTable[]): ReportSheet => ({ title: 'Cash Flow', subtitle: 'By month with the forecasts', meta: [], tables });
+  const plain = (n: number): SheetColumn[] => Array.from({ length: n }, (_, i) => ({ label: `Column ${i + 1}`, kind: 'amount' as const }));
+  const TOTAL: SheetColumn[] = [{ label: 'Total', kind: 'amount' }, { label: '%', kind: 'pct', beside: true, edge: true }];
+  const month = (label: string, bases: string[]): SheetColumn[] => bases.map((b) => ({ label: b, kind: 'amount' as const, group: label }));
+  const YEAR: SheetColumn[] = [
+    ...TOTAL,
+    ...[1, 2, 3].flatMap((m) => month(`Later month ${m}`, ['Orders & bills', 'P&L forecast'])),
+    ...month('This month', ['Actual', 'Orders & bills', 'P&L forecast']),
+    ...Array.from({ length: 11 }, (_, i) => month(`Month ${i + 1} back`, ['Actual', 'P&L forecast'])).flat(),
+  ];
+  const money = (sen: number): string => {
+    const text = (Math.abs(sen) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return sen < 0 ? `(${text})` : text;
+  };
+
+  it('columns share the room equally while each figure fits, by their need when only some are too wide, and not at all past the room', () => {
+    expect(shareRoom([10, 20, 15], 90)).toEqual([30, 30, 30]);
+    expect(shareRoom([10, 40, 10], 90)).toEqual([20, 50, 20]);
+    expect(shareRoom([40, 40, 40], 90)).toBeNull();
+  });
+
+  it('a column takes its widest figure with the % beside it; a figure running across counts for the columns under it', () => {
+    const t: SheetTable = {
+      columns: [{ label: 'Total', kind: 'amount' }, { label: '%', kind: 'pct', beside: true }, { label: 'S', kind: 'amount', group: 'Dec' }, { label: 'D', kind: 'amount', group: 'Dec' }, { label: 'Remark', kind: 'text' }],
+      rows: [
+        { kind: 'row', depth: 1, label: 'A', cells: [1_234_567, -1234.5, 100, null, 'words that may wrap'] },
+        { kind: 'row', depth: 1, label: 'B', cells: [100, 1, 123_456_789, null, null], spans: { 2: 2 } },
+      ],
+    };
+    const [total, s, d, remark] = columnRooms(t, (sen) => money(sen), 8, (text) => text.length);
+    expect(total).toEqual({ need: '12,345.67'.length + 3 + '-1234.5%'.length + 1, slot: '-1234.5%'.length + 1 });
+    expect(s!.need + d!.need).toBeGreaterThanOrEqual('1,234,567.89'.length + 3);
+    expect(remark!.need).toBe('Remark'.length + 3);
+  });
+
+  it('the paper stays while every figure fits it, goes up a size where one does not, and past A3 the columns print in parts, a month on one part', () => {
+    const at = (columns: SheetColumn[]) => {
+      const laid = layOnPaper(sheetOf(tableOf(columns)), ruler);
+      return `${laid.page.format} ${laid.page.orientation} ${laid.tables.length}`;
+    };
+    expect(at(plain(3))).toBe('a4 portrait 1');
+    expect(at([...TOTAL, ...TOTAL, ...TOTAL, ...TOTAL])).toBe('a4 landscape 1');
+    expect(at(plain(8))).toBe('a4 landscape 1');
+    expect(at(Array.from({ length: 8 }, () => TOTAL).flat())).toBe('a3 landscape 1');
+    expect(at(plain(15))).toBe('a3 landscape 1');
+    const { page, tables } = layOnPaper(sheetOf(tableOf(YEAR)), ruler);
+    expect(page.format).toBe('a3');
+    expect(tables.length).toBe(2);
+    expect(tables.map((t) => t.continued)).toEqual([false, true]);
+    expect(tables.flatMap((t) => t.table.columns)).toEqual(YEAR);
+    const months = tables.map((t) => new Set(t.table.columns.map((c) => c.group).filter(Boolean)));
+    expect([...months[0]!].filter((m) => months[1]!.has(m))).toEqual([]);
+    for (const t of tables) {
+      expect(t.table.rows.map((r) => r.label)).toEqual(NAMES);
+      t.widths.forEach((w, i) => expect(w).toBeGreaterThanOrEqual(t.rooms[i]!.need));
+      expect(Math.round(t.widths.reduce((a, b) => a + b, 0))).toBe(322);
+    }
+  });
+
+  it('columns told to stay together do, each under its own heading, and a figure running across keeps its place on a later part', () => {
+    const halves = (m: string, basis: string): SheetColumn[] => ['Settlement', 'Deposit'].map((label) => ({ label, kind: 'amount' as const, group: `${m} ${basis}`, printTogether: m }));
+    const columns = [...TOTAL, ...Array.from({ length: 8 }, (_, i) => [...halves(`Month ${i + 1}`, 'Actual'), ...halves(`Month ${i + 1}`, 'P&L forecast')]).flat()];
+    const t = tableOf(columns);
+    t.rows[3] = { ...t.rows[3]!, spans: Object.fromEntries(Array.from({ length: 16 }, (_, i) => [2 + i * 2, 2])) };
+    const { tables } = layOnPaper(sheetOf(t), ruler);
+    expect(tables.length).toBeGreaterThan(1);
+    const kept = tables.map((p) => [...new Set(p.table.columns.map((c) => c.printTogether).filter(Boolean))]);
+    expect(kept.flat()).toEqual(Array.from({ length: 8 }, (_, i) => `Month ${i + 1}`));
+    const later = tables[1]!.table;
+    expect(later.rows[3]!.spans).toEqual(Object.fromEntries(Array.from({ length: later.columns.length / 2 }, (_, i) => [i * 2, 2])));
+    expect(later.rows[0]!.spans).toBeUndefined();
+  });
+
+  it('the PDF: a year of months with their forecasts prints every figure whole, the names again beside each part', async () => {
+    const t = tableOf(YEAR);
+    await generateReportPdf(sheetOf(t), { fileName: 'cash-flow.pdf' });
+    expect(paper.width).toBe(420);
+    const words = paper.pages.flat();
+    const figures = t.rows.flatMap((r) => r.cells.filter((_, i) => YEAR[i]!.kind === 'amount').map((v) => money(Number(v))));
+    expect(figures.length).toBe(960);
+    expect(figures.filter((f) => !words.includes(f))).toEqual([]);
+    expect(words.filter((w) => w === NAMES[4]).length).toBe(2);
+    for (const page of paper.pages) expect(page).toContain('P&L forecast');
+  });
+
+  it("the PDF: a month's name stands in the middle over its columns; over one column, and the columns' own names, over the figures", async () => {
+    await generateReportPdf(sheetOf(tableOf([...TOTAL, ...month('Jan 2027', ['P&L forecast']), ...month('Dec 2026', ['Actual', 'Orders & bills', 'P&L forecast'])])), { fileName: 'heads.pdf' });
+    expect(paper.heads).toEqual([
+      [['', 1, 'left'], ['Total', 1, 'right'], ['Jan 2027', 1, 'right'], ['Dec 2026', 3, 'center']],
+      [['P&L forecast', 1, 'right'], ['Actual', 1, 'right'], ['Orders & bills', 1, 'right'], ['P&L forecast', 1, 'right']],
+    ]);
+  });
+
+  it('the PDF: four columns with a % beside each outgrow the narrow page whole, not broken', async () => {
+    const t = tableOf([...TOTAL, ...TOTAL, ...TOTAL, ...TOTAL]);
+    await generateReportPdf(sheetOf(t), { fileName: 'four.pdf' });
+    expect(paper.width).toBe(297);
+    const words = paper.pages.flat();
+    expect(t.rows.flatMap((r) => r.cells.filter((_, i) => i % 2 === 0).map((v) => money(Number(v)))).filter((f) => !words.includes(f))).toEqual([]);
+  });
+
+  it('the PDF: one Chinese character in a name puts the whole paper in a wider font, and every figure is still whole', async () => {
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      const face = readFileSync(join(process.cwd(), 'public', 'fonts', String(url).split('/').pop() ?? ''));
+      return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(face.buffer.slice(face.byteOffset, face.byteOffset + face.byteLength)) } as Response);
+    }));
+    const broken: Record<number, string[][]> = {};
+    for (const n of [9, 12, 14, 16, 18, 20]) {
+      await generateReportPdf(sheetOf(tableOf(plain(n), ['Sample（One）', ...NAMES.slice(1)])), { fileName: 'names.pdf' });
+      broken[n] = paper.broken;
+    }
+    vi.unstubAllGlobals();
+    expect(broken).toEqual({ 9: [], 12: [], 14: [], 16: [], 18: [], 20: [] });
   });
 });

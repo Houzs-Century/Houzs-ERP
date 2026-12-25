@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
+import { ownerTierGate } from "./lib/owner-tier-gate";
 import { PERMISSIONS, isValidPermission, parsePermissions, droppedPermissions } from "../services/permissions";
 import {
   PAGES,
@@ -10,12 +11,13 @@ import {
 } from "../services/pageAccess";
 import { requirePermission, requirePermissionOrSalesDirector } from "../middleware/auth";
 import { audit } from "../services/audit";
-import { bustUserSessions } from "../services/sessionCache";
+import { bustMembersOf, bustUserSessions } from "../services/sessionCache";
 import { getDb } from "../db/client";
 import { roles, users, role_page_access } from "../db/schema";
 import { eq, sql } from "drizzle-orm";
 
 const app = new Hono<{ Bindings: Env }>();
+app.use("*", ownerTierGate("roles"));
 
 app.get("/permissions", requirePermission("roles.read"), async (c) => {
   return c.json({ permissions: PERMISSIONS });
@@ -148,6 +150,7 @@ app.patch("/:id", requirePermission("roles.manage"), async (c) => {
   }
 
   await db.update(roles).set(set).where(eq(roles.id, id));
+  await bustMembersOf(c.env, "role_id", id);
   await audit(c, {
     action: "role.update",
     entityType: "role",

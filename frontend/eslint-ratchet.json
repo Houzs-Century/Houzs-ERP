@@ -527,9 +527,6 @@
     "src/pages/MailboxesTab.tsx": {
       "@typescript-eslint/no-explicit-any": 2
     },
-    "src/pages/Meetings/index.tsx": {
-      "houzs/no-imperative-timers": 2
-    },
     "src/pages/MyCases.tsx": {
       "@typescript-eslint/no-explicit-any": 7
     },
@@ -1033,7 +1030,7 @@
       "@typescript-eslint/no-unnecessary-condition": 13
     },
     "src/pages/scm-v2/StockAdjustmentNew.tsx": {
-      "@typescript-eslint/no-unnecessary-condition": 3
+      "@typescript-eslint/no-unnecessary-condition": 2
     },
     "src/pages/scm-v2/StockAdjustments.tsx": {
       "@typescript-eslint/no-unnecessary-condition": 1

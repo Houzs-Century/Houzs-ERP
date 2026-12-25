@@ -8,6 +8,7 @@ type CrewEcho = {
   driver_1_name: string | null; driver_1_ic: string | null; driver_1_contact: string | null;
   driver_2_name: string | null; helper_1_name: string | null; helper_2_name: string | null;
   lorry_plate: string | null;
+  helper_1_contact?: string | null; helper_2_contact?: string | null;
 };
 type RunRow = { trip_id: string | null; crew: CrewEcho | null; trip_no: string | null; trip_date: string | null };
 type Trip = { id: string; trip_no: string | null; trip_date: string | null; status: string | null; driver_id: string | null; helper_1_id: string | null; helper_2_id: string | null; lorry_id: string | null };
@@ -78,11 +79,13 @@ export async function echoAssrCrew(sb: Sb, rows: AssrCrewRow[], legIdByKey?: Map
   const helperIds = [...new Set([...ids('helper_1_id'), ...ids('helper_2_id')])];
   const [dr, hr, lr] = await Promise.all([
     ids('driver_id').length ? sb.from('drivers').select('id, name, ic_number, phone').in('id', ids('driver_id')) : { data: [], error: null },
-    helperIds.length ? sb.from('helpers').select('id, name').in('id', helperIds) : { data: [], error: null },
+    helperIds.length ? sb.from('helpers').select('id, name, contact').in('id', helperIds) : { data: [], error: null },
     ids('lorry_id').length ? sb.from('lorries').select('id, plate').in('id', ids('lorry_id')) : { data: [], error: null },
   ]);
   const drv = new Map(((dr.data ?? []) as Array<{ id: string; name: string | null; ic_number: string | null; phone: string | null }>).map((d) => [d.id, d]));
-  const hlp = new Map(((hr.data ?? []) as Array<{ id: string; name: string | null }>).map((h) => [h.id, h.name]));
+  const helperRows = (hr.data ?? []) as Array<{ id: string; name: string | null; contact?: string | null }>;
+  const hlp = new Map(helperRows.map((h) => [h.id, h.name]));
+  const hlpContact = new Map(helperRows.map((h) => [h.id, h.contact ?? null]));
   const lry = new Map(((lr.data ?? []) as Array<{ id: string; plate: string | null }>).map((l) => [l.id, l.plate]));
   const tripByKey = new Map<string, Trip>();
   for (const s of stops) { const t = trips.find((x) => String(x.id) === String(s.trip_id)); if (t) tripByKey.set(occKey(s.assr_case_id, s.stop_type, s.assr_leg_id), t); }
@@ -103,6 +106,8 @@ export async function echoAssrCrew(sb: Sb, rows: AssrCrewRow[], legIdByKey?: Map
         driver, helper: null, lorry: plate,
         driver_1_name: driver, driver_1_ic: d?.ic_number ?? null, driver_1_contact: d?.phone ?? null,
         driver_2_name: null, helper_1_name: h1, helper_2_name: h2, lorry_plate: plate,
+        helper_1_contact: t.helper_1_id ? hlpContact.get(t.helper_1_id) ?? null : null,
+        helper_2_contact: t.helper_2_id ? hlpContact.get(t.helper_2_id) ?? null : null,
       };
     }
   }

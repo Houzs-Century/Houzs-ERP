@@ -16,7 +16,7 @@ async function resolveRow(c: Ctx, sb: Sb, ref: BoardRowRef): Promise<Resolved | 
     const { data, error } = await scopeToAllowedCompanies(
       sb.from('delivery_orders').select('id').eq('so_doc_no', ref.docNo), c);
     if (error) throw new Error(error.message);
-    const doIds = ((data ?? []) as Array<{ id: string }>).map((d) => String(d.id));
+    const doIds = ((data ?? []) as Array<{ id: string }>).map((d) => String(d.id)).filter((id) => !ref.doId || id === ref.doId);
     if (!doIds.length) return { logFilter: (q) => q.eq('do_id', '00000000-0000-0000-0000-000000000000'), tripIds: [] };
     const { data: stops, error: sErr } = await sb.from('trip_stops').select('trip_id').in('do_id', doIds);
     if (sErr) throw new Error(sErr.message);

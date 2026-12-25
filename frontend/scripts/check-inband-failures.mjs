@@ -64,6 +64,7 @@ const FIELDS = [
   "cancelErrors",
   "reversalErrors",
   "settleErrors",
+  "ledgerErrors",
   "recountError",
   "paymentErrors",
   "rackErrors",

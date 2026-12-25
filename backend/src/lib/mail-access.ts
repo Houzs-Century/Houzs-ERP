@@ -2,15 +2,12 @@
 //  - a person's departments are their primary department plus every extra one
 //    (user_departments), and each opens its department mailboxes;
 //  - 'department_all' also opens those departments' colleagues' own mailboxes;
-//  - a member of the Management department reads every mailbox;
+//  - a member of a department flagged reads_all_mail reads every mailbox (ERP-10);
 //  - every level change and grant is written to mail_access_changes.
 import type { Context } from "hono";
 import type { Env } from "../types";
 import { activeCompanyId, activeCompanySql } from "../scm/lib/companyScope";
 import { postPersonalNotice } from "../services/personalNotice";
-
-/** The Org Chart department whose members read the whole company's mail. */
-export const MANAGEMENT_DEPARTMENT = "management";
 
 type Db = Env["DB"];
 
@@ -32,8 +29,8 @@ export async function isInManagement(db: Db, departmentIds: number[]): Promise<b
   if (departmentIds.length === 0) return false;
   const ph = departmentIds.map(() => "?").join(", ");
   const row = await db
-    .prepare(`SELECT 1 AS hit FROM departments WHERE id IN (${ph}) AND lower(trim(name)) = ? LIMIT 1`)
-    .bind(...departmentIds, MANAGEMENT_DEPARTMENT)
+    .prepare(`SELECT 1 AS hit FROM departments WHERE id IN (${ph}) AND reads_all_mail = 1 LIMIT 1`)
+    .bind(...departmentIds)
     .first<{ hit: number }>();
   return row != null;
 }

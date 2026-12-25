@@ -24,6 +24,7 @@ export const BRIEF_BADGES: Record<string, string> = {
   "payment-requests-waiting": "Payment requests waiting",
   "product-request-approvals": "Product requests to approve",
   "stock-take-approvals": "Stock takes to approve",
+  "transfer-acknowledgements": "Stock transfers to acknowledge",
   "finance-todo": "Finance to-do items",
   "fair-links-to-settle": "Fair orders to settle",
   "mail-waiting": "Mail Center threads waiting for you",

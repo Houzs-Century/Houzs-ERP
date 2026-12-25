@@ -2,17 +2,17 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeliveryProblem, DeliveryProblemList } from '../../vendor/scm/lib/delivery-problem-queries';
+import type { DeliveryProblem, DeliveryProblemConfig, DeliveryProblemList } from '../../vendor/scm/lib/delivery-problem-queries';
 
 const h = vi.hoisted(() => ({
   list: null as DeliveryProblemList | null,
+  config: undefined as DeliveryProblemConfig | undefined,
   views: [] as string[],
   count: vi.fn(),
   rescheduled: vi.fn(),
   cancelDo: vi.fn(async () => true),
   confirm: vi.fn(async () => true),
   notify: vi.fn(),
-  createCase: vi.fn(async (_issueId: string) => ({ id: 31, assr_no: 'ASSR/2612-001' })),
   canAny: vi.fn(() => true),
 }));
 
@@ -23,12 +23,14 @@ vi.mock('../../components/scm-v2/DoPodUpload', () => ({
 vi.mock('../../vendor/scm/lib/delivery-problem-queries', async (orig) => ({
   ...(await orig<typeof import('../../vendor/scm/lib/delivery-problem-queries')>()),
   useDeliveryProblems: (view: string) => { h.views.push(view); return { data: h.list, isError: false, isLoading: false }; },
+  useDeliveryProblemConfig: () => ({ data: h.config }),
   useCountProblemDelivered: () => ({ mutate: h.count, isPending: false }),
   useMarkProblemRescheduled: () => ({ mutate: h.rescheduled, isPending: false }),
 }));
-vi.mock('../../vendor/scm/lib/delivery-issue-queries', async (orig) => ({
-  ...(await orig<typeof import('../../vendor/scm/lib/delivery-issue-queries')>()),
-  createServiceCaseForIssue: (id: string) => h.createCase(id),
+vi.mock('../../components/assr/ReportCaseForm', () => ({
+  ReportCaseForm: ({ issueId, onClose }: { issueId: string; onClose: () => void }) => (
+    <div data-testid="case-form">{issueId}<button type="button" onClick={onClose}>Cancel</button></div>
+  ),
 }));
 vi.mock('./use-do-cancel-action', () => ({ useDoCancelAction: () => ({ cancelDo: h.cancelDo, isPending: false }) }));
 vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({ useConfirm: () => h.confirm }));
@@ -38,7 +40,7 @@ vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ canAny: h.canAny })
 import { DriverProblems } from './DriverProblems';
 
 const problem = (over: Partial<DeliveryProblem> = {}): DeliveryProblem => ({
-  id: 'p1', state: 'decide', holdsInvoice: true, doId: 'do-1', doNumber: 'HC-DO-001', doStatus: 'DISPATCHED',
+  id: 'p1', state: 'decide', holdsInvoice: true, notDelivered: true, reattemptDate: null, doId: 'do-1', doNumber: 'HC-DO-001', doStatus: 'DISPATCHED',
   soDocNo: 'HC-SO-001', customer: 'Wong', kinds: ['gate_shut'], labels: ['Gate shut'], note: 'Nobody home',
   photoCount: 2, reportedAt: '2026-12-20T03:00:00Z', reportedBy: 'Driver Ali', caseId: null, caseNo: null, caseStage: null,
   resolution: null, resolvedAt: null, resolvedBy: null, resolutionNote: null, invoiceNumbers: [],
@@ -50,15 +52,19 @@ const listOf = (problems: DeliveryProblem[], over: Partial<DeliveryProblemList> 
 });
 
 function renderPage(url = '/scm/driver-problems') {
-  return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
+  const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  const page = () => (
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}><DriverProblems /></MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(page());
+  return { listReadsAgain: () => { view.rerender(page()); } };
 }
 
 beforeEach(() => {
   h.list = listOf([problem()]);
+  h.config = undefined;
   h.views = [];
   h.cancelDo.mockResolvedValue(true);
   h.confirm.mockResolvedValue(true);
@@ -78,6 +84,26 @@ describe('Delivery Problems', () => {
     expect(screen.getByText(/by Driver Ali · 2 photos/)).toBeTruthy();
     expect(screen.getByText('Waiting for Operation')).toBeTruthy();
     expect(h.views).toContain('open');
+  });
+
+  it('groups the reports by what happened, then by problem in the Problem list order, with counts', () => {
+    const reason = (code: string, label: string, sortOrder: number) => ({ code, label, needsNote: false, active: true, sortOrder });
+    h.config = { reasons: [reason('damaged', 'Damaged', 10), reason('missing_part', 'Missing part', 20), reason('wrong_item', 'Wrong item or colour', 30)] } as DeliveryProblemConfig;
+    h.list = listOf([
+      problem(),
+      problem({ id: 'p2', doNumber: 'HC-DO-002', holdsInvoice: false, notDelivered: false, kinds: ['wrong_item', 'missing_part'], labels: ['Wrong item or colour', 'Missing part'] }),
+      problem({ id: 'p3', doNumber: 'HC-DO-003', holdsInvoice: false, notDelivered: false, kinds: ['damaged'], labels: ['Damaged'] }),
+      problem({ id: 'p4', doNumber: 'HC-DO-004', holdsInvoice: false, notDelivered: false, kinds: ['missing_part'], labels: ['Missing part'] }),
+    ]);
+    renderPage();
+    expect(screen.getAllByRole('heading').map((x) => x.textContent)).toEqual([
+      'Delivery Problems',
+      'Not delivered (1)', 'Gate shut (1)',
+      'Reported after delivery (3)', 'Damaged (1)', 'Missing part (2)',
+    ]);
+    expect(screen.getAllByTestId('driver-problem').map((x) => x.textContent.match(/HC-DO-\d+/)?.[0])).toEqual(['HC-DO-001', 'HC-DO-003', 'HC-DO-002', 'HC-DO-004']);
+    expect(screen.getByText('Wrong item or colour, Missing part')).toBeTruthy();
+    expect(screen.getByText('The delivery did not go through.')).toBeTruthy();
   });
 
   it('the Decided tab reads the decided list', () => {
@@ -104,7 +130,7 @@ describe('Delivery Problems', () => {
   });
 
   it('a report made after delivery is only marked handled, and cannot be rescheduled', async () => {
-    h.list = listOf([problem({ holdsInvoice: false, doStatus: 'DELIVERED' })]);
+    h.list = listOf([problem({ holdsInvoice: false, notDelivered: false, doStatus: 'DELIVERED' })]);
     renderPage();
     expect(screen.getByText('Reported after delivery')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull();
@@ -137,11 +163,25 @@ describe('Delivery Problems', () => {
     expect(h.cancelDo).not.toHaveBeenCalled();
   });
 
-  it('Open service case opens one for the report and says what follows', async () => {
+  it('Open service case opens the form of that report and decides nothing; Cancel closes it', () => {
+    h.list = listOf([problem(), problem({ id: 'p2', doNumber: 'HC-DO-002' })]);
     renderPage();
+    expect(screen.queryByTestId('case-form')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Open service case' })[1]!);
+    expect(screen.getByTestId('case-form').textContent).toContain('p2');
+    expect(h.count).not.toHaveBeenCalled();
+    expect(h.rescheduled).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('case-form')).toBeNull();
+  });
+
+  it('the form stays while the list re-reads itself, even when the report left the list', () => {
+    const { listReadsAgain } = renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Open service case' }));
-    await waitFor(() => expect(h.createCase).toHaveBeenCalledWith('p1'));
-    await waitFor(() => expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Service case ASSR/2612-001 opened' })));
+    h.list = listOf([]);
+    listReadsAgain();
+    expect(screen.getByText('Nothing to decide.')).toBeTruthy();
+    expect(screen.getByTestId('case-form').textContent).toContain('p1');
   });
 
   it('a report waiting for its case shows the case and offers no second one', () => {
@@ -177,7 +217,7 @@ describe('Delivery Problems', () => {
   it('a delivery marked without a photo takes its photos here', () => {
     h.list = listOf([], { noPhoto: [{ doId: 'do-3', doNumber: 'HC-DO-003', soDocNo: 'HC-SO-003', customer: 'Lim', deliveredDay: '2026-12-16' }] });
     renderPage();
-    expect(screen.getByText('Delivered without a photo')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Delivered without a photo (1)' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add photos' }));
     expect(screen.getByTestId('pod-upload').textContent).toBe('do-3 DELIVERED');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));

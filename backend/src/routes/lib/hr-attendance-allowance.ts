@@ -18,7 +18,7 @@ export const ATTENDANCE_LATE_FORFEIT_OVER = 3;
 
 /** One day of the month as the allowance sees it: its attendance status, whether
  *  the punch was late, and how much of a day it counts for the per-day amount. */
-export type AttendanceAllowanceDay = { status: AttendanceStatus; isLate: boolean; fraction: number };
+export type AttendanceAllowanceDay = { status: AttendanceStatus; isLate: boolean; fraction: number; unpaidHalfDay: boolean };
 
 export type AttendanceAllowanceResult = {
   amountSen: number;
@@ -35,7 +35,7 @@ const rm = (sen: number): string => (sen / 100).toFixed(2);
  *  allowance amount (the per-day rate). */
 export function attendanceAllowance(ratePerDaySen: number, days: ReadonlyArray<AttendanceAllowanceDay>): AttendanceAllowanceResult {
   const lateDays = days.filter((d) => d.isLate).length;
-  const hasUnpaid = days.some((d) => d.status === "UNPAID_LEAVE");
+  const hasUnpaid = days.some((d) => d.status === "UNPAID_LEAVE" || d.unpaidHalfDay);
   const presentDays = days.reduce((s, d) => s + d.fraction, 0);
   if (hasUnpaid) {
     return { amountSen: 0, presentDays, lateDays, forfeited: true, note: "Forfeited: unpaid leave this month" };
@@ -49,6 +49,7 @@ export function attendanceAllowance(ratePerDaySen: number, days: ReadonlyArray<A
 
 /** The day-fraction a status earns the per-day rate: a full day present, half a
  *  day for a half day, nothing otherwise (absence and leave do not earn it). */
-export function attendanceDayFraction(status: AttendanceStatus): number {
-  return status === "PRESENT" ? 1 : status === "HALF_DAY" ? 0.5 : 0;
+export function attendanceDayFraction(status: AttendanceStatus, halfDayLeave: boolean): number {
+  if (status === "PRESENT") return halfDayLeave ? 0.5 : 1;
+  return status === "HALF_DAY" ? 0.5 : 0;
 }

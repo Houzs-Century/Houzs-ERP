@@ -72,19 +72,20 @@
 
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
-import { chunkIn, inList, paginateAll } from '../lib/paginate-all';
+import { chunkIn, inList } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import { ACCOUNT_SECTIONS, defaultSectionFor } from '../lib/account-sections';
 import { layOutBlock, type LaidNode, type ReportKey } from '../../acc/report-layout';
-import { countsInTheBooks } from '../../acc/reversal-pairs';
+import { ledgerMonthSums, ledgerSums, wholeRead, type LedgerMonthSum, type LedgerSum } from '../../acc/ledger-reads';
+import { withoutReversalPairs } from '../../acc/reversal-pairs';
 import {
-  estimateMonths, estimatesByAccount, lastDayOf, lookbackStart, monthSumsOf, monthsShownIn, recurringEstimates, teamSumsOf,
-  type AccountEstimate, type Estimate, type MonthSums, type TeamOf, type TeamSums,
+  estimateMonths, estimatesByAccount, lastDayOf, lookbackStart, monthsShownIn, recurringEstimates, teamBillsOf, teamSumsOf,
+  type AccountEstimate, type Estimate, type MonthSums, type TeamBills, type TeamOf, type TeamSums,
 } from '../../acc/expense-estimates';
 import { payrollAccounts, payTeamKey } from '../lib/department-rows';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
 import { resolveRoles, STOCK_BUCKET_ROLES, type AccountRole } from '../../acc/rules';
-import { bucketByWarehouse, foldStockByBucket, loadOwnedMovementsUpTo } from '../../acc/stock-close';
+import { bucketByWarehouse, stockByBucketFromTotals } from '../../acc/stock-close';
 import { balanceSheetStockFrom, loadBooksOpening, pnlStockFrom, type BooksOpening, type StockFrom } from '../../acc/books-opening';
 import { STOCK_BUCKETS, type StockBucket } from '../lib/stock-bucket';
 import { releaseEstimates, type ReleaseSource } from '../../acc/commission-estimate';
@@ -94,49 +95,48 @@ const requirePerm = (c: any): boolean => hasHouzsPerm(c, 'scm.payment_voucher.po
 const NO_PERM = { error: "You don't have permission to read the financial statements." };
 
 export type AccountRow = { account_code: string; account_name?: string | null; account_type: string; section: string | null; parent_code?: string | null };
-export type SumRow = { code: string; name: string; type: string; drSen: number; crSen: number };
+export type SumRow = LedgerSum;
+type Fail = { ok: false; reason: string };
+type Sb = Parameters<typeof resolveRoles>[0];
 
-/** Sum the GL lines the books count per account inside [from, to] — posted,
-    and on neither side of a reversal pair (docs/bugs/0923: a contra dated in
-    a later month is not that month's movement). Shared with the Performance
-    P&L (accounting-performance.ts), whose expense side is this read cut to
-    the EXPENSES section. */
-export async function loadSums(
-  sb: any,
-  companyId: number,
-  from: string | null,
-  to: string | null,
-): Promise<{ ok: true; sums: SumRow[] } | { ok: false; reason: string }> {
-  const { data, error } = await paginateAll((f, t) => {
-    let q = sb.from('v_gl_entries')
-      .select('account_code, account_name, account_type, debit_sen, credit_sen, posted, reversed, reversed_by_je')
-      .eq('company_id', companyId);
-    if (from) q = q.gte('entry_date', from);
-    if (to) q = q.lte('entry_date', to);
-    return q.order('line_id').range(f, t);
-  });
-  if (error) return { ok: false, reason: (error as { message?: string }).message ?? String(error) };
-  return { ok: true, sums: sumGlRows((data ?? []) as Array<Record<string, unknown>>) };
+/** What the books count per account inside [from, to] — posted, and on neither
+    side of a reversal pair (docs/bugs/0923: a contra dated in a later month is
+    not that month's movement) — added up by the database (owner 2026-12-21,
+    acc/ledger-reads.ts). Shared with the Performance P&L
+    (accounting-performance.ts), whose expense side is this read cut to the
+    EXPENSES section. */
+export const loadSums = (sb: Sb, companyId: number, from: string | null, to: string | null): Promise<{ ok: true; sums: SumRow[] } | Fail> =>
+  ledgerSums(sb, companyId, from, to);
+
+/** The accounts whose lines an estimate reads one by one: those `teamOf` gives a team, whatever the words. */
+export const teamAccounts = (codes: readonly string[], teamOf: TeamOf): string[] => codes.filter((c) => teamOf(c, null) !== null);
+
+/** Those accounts' lines inside [from, to], folded by team and by journal. */
+export async function loadTeamSums(sb: Sb, companyId: number, from: string, to: string, codes: readonly string[], teamOf: TeamOf): Promise<{ ok: true; teams: TeamSums; bills: TeamBills } | Fail> {
+  const { data, error } = await wholeRead(chunkIn<Record<string, unknown>>(teamAccounts(codes, teamOf), (batch, f, t) => withoutReversalPairs(sb.from('v_gl_entries')
+    .select('je_no, account_code, entry_date, debit_sen, credit_sen, notes, posted')
+    .eq('company_id', companyId).gte('entry_date', from).lte('entry_date', to)
+    .filter('account_code', 'in', inList(batch)))
+    .order('line_id').range(f, t)));
+  if (error) return { ok: false, reason: error.message };
+  return { ok: true, teams: teamSumsOf(data, teamOf), bills: teamBillsOf(data, teamOf) };
 }
 
-/** The per-account sums of GL rows the books count — the fold loadSums
-    makes, exported so a caller holding the rows already (the Dashboard)
-    sums them the same way. */
-export function sumGlRows(rows: Array<Record<string, unknown>>): SumRow[] {
-  const at = new Map<string, SumRow>();
-  for (const r of rows) {
-    if (!countsInTheBooks(r as { posted?: boolean | null; reversed?: boolean | null; reversed_by_je?: string | null })) continue;
-    const code = String(r.account_code);
-    const cur = at.get(code) ?? { code, name: String(r.account_name ?? code), type: String(r.account_type ?? ''), drSen: 0, crSen: 0 };
-    cur.drSen += Number(r.debit_sen ?? 0);
-    cur.crSen += Number(r.credit_sen ?? 0);
-    at.set(code, cur);
+/** Per-month sums as the estimates read them: debit less credit per month, for the accounts named. */
+export function monthSumsFor(sums: readonly LedgerMonthSum[], codes: readonly string[], from: string, to: string): MonthSums {
+  const wanted = new Set(codes);
+  const out = new Map<string, Map<string, number>>();
+  for (const s of sums) {
+    if (!wanted.has(s.code) || s.ym < from.slice(0, 7) || s.ym > to.slice(0, 7)) continue;
+    const month = out.get(s.ym) ?? new Map<string, number>();
+    month.set(s.code, s.drSen - s.crSen);
+    out.set(s.ym, month);
   }
-  return [...at.values()].sort((a, b) => a.code.localeCompare(b.code));
+  return out;
 }
 
-/** The given accounts' GL lines inside [from, to], per month as the books count them, the payroll
-    accounts' by team too (`teamOf`) — the reads behind the P&L's estimates (acc/expense-estimates.ts). */
+/** The given accounts inside [from, to], per month as the books count them, the payroll accounts'
+    by team too (`teamOf`) — the reads behind the P&L's estimates (acc/expense-estimates.ts). */
 export async function loadMonthSums(
   sb: Sb,
   companyId: number,
@@ -144,15 +144,11 @@ export async function loadMonthSums(
   to: string,
   codes: readonly string[],
   teamOf: TeamOf,
-): Promise<{ ok: true; sums: MonthSums; teams: TeamSums } | { ok: false; reason: string }> {
-  const { data, error, truncated } = await chunkIn<Record<string, unknown>>(codes, (batch, f, t) => sb.from('v_gl_entries')
-    .select('line_id, account_code, entry_date, debit_sen, credit_sen, notes, posted, reversed, reversed_by_je')
-    .eq('company_id', companyId).gte('entry_date', from).lte('entry_date', to)
-    .filter('account_code', 'in', inList(batch))
-    .order('line_id').range(f, t));
-  if (error) return { ok: false, reason: error.message };
-  if (truncated) return { ok: false, reason: 'too many ledger lines to read for the estimates' };
-  return { ok: true, sums: monthSumsOf(data), teams: teamSumsOf(data, teamOf) };
+): Promise<{ ok: true; sums: MonthSums; teams: TeamSums; bills: TeamBills } | Fail> {
+  const [months, teams] = await Promise.all([ledgerMonthSums(sb, companyId, from, to), loadTeamSums(sb, companyId, from, to, codes, teamOf)]);
+  if (!months.ok) return months;
+  if (!teams.ok) return teams;
+  return { ok: true, sums: monthSumsFor(months.sums, codes, from, to), teams: teams.teams, bills: teams.bills };
 }
 
 /** The chart of the active company, read once per report. */
@@ -187,13 +183,10 @@ const credit = (r: SumRow): number => r.crSen - r.drSen;
 const debit = (r: SumRow): number => r.drSen - r.crSen;
 
 
-type Fail = { ok: false; reason: string };
-type Sb = Parameters<typeof resolveRoles>[0];
-
 /** The reads a statement makes, behind one door. */
 export type ReportSources = {
   sums: (from: string | null, to: string | null) => Promise<{ ok: true; sums: SumRow[] } | Fail>;
-  monthSums: (from: string, to: string, codes: readonly string[], teamOf: TeamOf) => Promise<{ ok: true; sums: MonthSums; teams: TeamSums } | Fail>;
+  monthSums: (from: string, to: string, codes: readonly string[], teamOf: TeamOf) => Promise<{ ok: true; sums: MonthSums; teams: TeamSums; bills: TeamBills } | Fail>;
   accounts: () => Promise<{ ok: true; accounts: AccountRow[] } | Fail>;
   roles: () => Promise<Record<AccountRole, string>>;
   stockByBucket: (date: string) => Promise<{ ok: true; buckets: Record<StockBucket, number>; totalSen: number } | Fail>;
@@ -203,27 +196,41 @@ export type ReportSources = {
   release: ReleaseSource;
 };
 
-const LAST_DAY = '9999-12-31';
+/** A day after every movement: a stock read up to it is the whole replay, folded per date after. */
+export const LAST_DAY = '9999-12-31';
 
 const NO_RELEASE: ReleaseSource = async () => ({ ok: true, read: null });
 
-/** The database, as the routes read it. `release`: the commission estimate's reads (routes/acc-commission-estimate.ts),
-    null for a statement that shows no estimates. Stock movements are read once per sources object and folded
-    per date: a Department P&L asks two stock dates per month, and each was a full replay (Supabase egress). */
-export const dbSources = (sb: Sb, companyId: number, layoutIds: number[], release: ReleaseSource | null): ReportSources => {
-  let stockRead: Promise<[Awaited<ReturnType<typeof loadOwnedMovementsUpTo>>, Awaited<ReturnType<typeof bucketByWarehouse>>]> | null = null;
-  const stockByBucket: ReportSources['stockByBucket'] = async (date) => {
-    stockRead ??= Promise.all([loadOwnedMovementsUpTo(sb, companyId, LAST_DAY), bucketByWarehouse(sb, companyId)]);
-    const [moves, wh] = await stockRead;
-    if (!moves.ok) return moves;
-    if (!wh.ok) return wh;
-    return { ok: true, ...foldStockByBucket(moves.rows, wh.of, date) };
+/** A read made once, whoever asks again. */
+export const once = <T>(read: () => T): (() => T) => {
+  let got: { read: T } | null = null;
+  return () => (got ??= { read: read() }).read;
+};
+const oncePer = <K, T>(read: (key: K) => T): ((key: K) => T) => {
+  const got = new Map<K, T>();
+  return (key) => {
+    const hit = got.get(key) ?? read(key);
+    got.set(key, hit);
+    return hit;
   };
+};
+
+/** The database, as the routes read it. `release`: the commission estimate's reads (routes/acc-commission-estimate.ts),
+    null for a statement that shows no estimates. Each read is made once per sources object: a Department P&L asks
+    for the chart, the tree and the roles again every month, and for two stock dates a month, each added up by the
+    database (Supabase egress). */
+export const dbSources = (sb: Sb, companyId: number, layoutIds: number[], release: ReleaseSource | null): ReportSources => {
+  const warehouses = once(() => bucketByWarehouse(sb, companyId));
+  const stockByBucket = oncePer(async (date: string): ReturnType<ReportSources['stockByBucket']> => {
+    const wh = await warehouses();
+    return wh.ok ? stockByBucketFromTotals(sb, companyId, date, wh.of) : wh;
+  });
+  const sumsFrom = oncePer((from: string | null) => oncePer((to: string | null) => loadSums(sb, companyId, from, to)));
   return {
-    sums: (from, to) => loadSums(sb, companyId, from, to),
+    sums: (from, to) => sumsFrom(from)(to),
     monthSums: (from, to, codes, teamOf) => loadMonthSums(sb, companyId, from, to, codes, teamOf),
-    accounts: () => loadAccounts(sb, companyId),
-    roles: () => resolveRoles(sb, companyId),
+    accounts: once(() => loadAccounts(sb, companyId)),
+    roles: once(() => resolveRoles(sb, companyId)),
     stockByBucket,
     closingBooked: async (monthEnd) => {
       const { data, error } = await sb.from('journal_entries')
@@ -232,8 +239,8 @@ export const dbSources = (sb: Sb, companyId: number, layoutIds: number[], releas
       if (error) return { ok: false, reason: `closing entry: ${error.message}` };
       return { ok: true, booked: ((data ?? []) as Array<{ reversed: boolean | null }>).some((j) => !j.reversed) };
     },
-    layout: (report) => resolveLayout(sb, layoutIds, report),
-    booksOpening: () => loadBooksOpening(sb, companyId),
+    layout: oncePer((report: ReportKey) => resolveLayout(sb, layoutIds, report)),
+    booksOpening: once(() => loadBooksOpening(sb, companyId)),
     release: release ?? NO_RELEASE,
   };
 };
@@ -353,7 +360,7 @@ export async function estimatesOn(src: ReportSources, accounts: readonly Account
   const release = rel.ok ? rel.read : null;
   const months = estimateMonths(today);
   const recurring = recurringEstimates({
-    sums: sums.sums, teams: sums.teams, months, expenseCodes: new Set(release ? codes.filter((c) => c !== release.code) : codes),
+    sums: sums.sums, teams: sums.teams, bills: sums.bills, months, expenseCodes: new Set(release ? codes.filter((c) => c !== release.code) : codes),
     booksStartYm: books.opening ? books.opening.booksStart.slice(0, 7) : null,
   });
   if (!release) return { ok: true, estimates: recurring };

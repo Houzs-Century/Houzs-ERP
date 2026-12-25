@@ -26,8 +26,7 @@ import { activeCompanyId, scopeToCompany } from './companyScope';
 import { chunkIn } from './paginate-all';
 import { tracePoDeliveredLedger, type PoDeliveredLedger } from './source-po-trace';
 import { isLiveReadyClaimStatus, readyBatchClaims, type ReadyBatchClaim } from './ready-batch-claims';
-import { HARD_BOUND_COMPANY_ID } from './binding-mode';
-import { isHardBoundLine } from './so-stock-allocation';
+import { isBoundLineForCompany } from './so-stock-allocation';
 import { computeVariantKey, effectiveSoDelivery, type VariantAttrs } from '../shared';
 
 export type ShippedHop = {
@@ -148,9 +147,11 @@ export type OwnPoLine = {
   stock_status: string | null;
   stock_qty_ready: number | null;
   allocated_batch_no: string | null;
+  c2_order_bound: boolean | null;
 };
 
-/** Pure: company-1 hard-bound lines READY / PARTIAL on their OWN received PO
+/** Pure: hard-bound lines (isBoundLineForCompany: every Houzs bound group; 2990
+ *  dining, and its other bound groups on an order from 2026-12-17) READY / PARTIAL on their OWN received PO
  *  (purchase_order_items.so_item_id) -> reserved claims on that PO. The
  *  allocator leaves allocated_batch_no as it was (often NULL) for a line lit by
  *  its own PO, so the batch-pin read alone misses them while the SO line shows
@@ -160,6 +161,7 @@ export function ownPoReadyClaims(
   links: OwnPoLink[],
   lines: OwnPoLine[],
   liveSo: Map<string, string | null>,
+  companyId: number | null,
 ): ReadyBatchClaim[] {
   const lineById = new Map(lines.map((l) => [l.id, l]));
   const out: ReadyBatchClaim[] = [];
@@ -167,7 +169,7 @@ export function ownPoReadyClaims(
   for (const link of links) {
     const l = lineById.get(link.soItemId);
     if (!l || (l.stock_status !== 'READY' && l.stock_status !== 'PARTIAL')) continue;
-    if (!liveSo.has(l.doc_no) || !isHardBoundLine(l.item_group, l.item_code)) continue;
+    if (!liveSo.has(l.doc_no) || !isBoundLineForCompany(companyId, l.item_group, l.item_code, l.c2_order_bound)) continue;
     if (l.allocated_batch_no && l.allocated_batch_no !== link.poNumber) continue;
     const itemCode = (l.item_code ?? '').trim();
     const qty = Number(l.stock_qty_ready ?? 0);
@@ -185,8 +187,8 @@ export function mergeReadyClaims(pinned: ReadyBatchClaim[], own: ReadyBatchClaim
   return [...pinned, ...own.filter((cl) => !keys.has(`${cl.soItemId}::${cl.batchNo}`))];
 }
 
-/** Reads ownPoReadyClaims' inputs for `poNumbers` in the active company. Only
- *  company 1 hard-binds; any other company answers none. Throws on a failed read. */
+/** Reads ownPoReadyClaims' inputs for `poNumbers` in the active company; both
+ *  companies bind (owner 2026-12-18: "两个系统都统一"). Throws on a failed read. */
 export async function readOwnPoReadyClaims(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
   sb: any,
@@ -194,7 +196,8 @@ export async function readOwnPoReadyClaims(
   c: Context<any>,
   poNumbers: string[],
 ): Promise<ReadyBatchClaim[]> {
-  if (activeCompanyId(c) !== HARD_BOUND_COMPANY_ID || poNumbers.length === 0) return [];
+  const companyId = activeCompanyId(c);
+  if (companyId == null || poNumbers.length === 0) return [];
   const pos = await chunkIn<{ id: string; po_number: string | null }>(poNumbers, (batch, from, to) => scopeToCompany(
     sb.from('purchase_orders').select('id, po_number'), c,
   ).in('po_number', batch).order('id').range(from, to));
@@ -214,7 +217,7 @@ export async function readOwnPoReadyClaims(
   if (links.length === 0) return [];
   const lines = await chunkIn<OwnPoLine>([...new Set(links.map((l) => l.soItemId))], (batch, from, to) => scopeToCompany(
     sb.from('mfg_sales_order_items')
-      .select('id, doc_no, item_code, item_group, stock_status, stock_qty_ready, allocated_batch_no')
+      .select('id, doc_no, item_code, item_group, stock_status, stock_qty_ready, allocated_batch_no, c2_order_bound')
       .in('stock_status', ['READY', 'PARTIAL'])
       .eq('cancelled', false), c,
   ).in('id', batch).order('id').range(from, to));
@@ -226,7 +229,7 @@ export async function readOwnPoReadyClaims(
   if (heads.error) throw new Error(`own PO SO read failed: ${heads.error.message}`);
   const liveSo = new Map<string, string | null>();
   for (const h of heads.data) if (isLiveReadyClaimStatus(h.status)) liveSo.set(h.doc_no, effectiveSoDelivery(h));
-  return ownPoReadyClaims(links, lines.data, liveSo);
+  return ownPoReadyClaims(links, lines.data, liveSo, companyId);
 }
 
 type SoHeader = { doc_no: string; status: string | null; customer_delivery_date: string | null; amended_delivery_date: string | null };

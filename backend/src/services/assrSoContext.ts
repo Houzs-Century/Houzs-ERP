@@ -2,6 +2,7 @@ import type { Env } from "../types";
 import { soStreetTail } from "./autocount-address-fit";
 import { canonicalizeMyState, isCanonicalMyState } from "../scm/lib/canonical-state";
 import { postcodeInLines } from "../scm/shared/assr-case-address";
+import { salesOrderRefOf } from "../../../shared/src/lib/customer-ref";
 
 export interface SoCaseAddress {
   addr1: string | null;
@@ -51,7 +52,7 @@ export async function fetchScmSoContext(
     const row = await env.DB.prepare(
       `SELECT o.debtor_name, o.phone, o.sales_location,
               COALESCE(NULLIF(o.agent, ''), sp.name) AS agent,
-              o.ref, o.address1, o.address2, o.address3, o.address4,
+              o.ref, o.customer_so_no, o.address1, o.address2, o.address3, o.address4,
               o.postcode, o.city, o.customer_state, o.company_id
          FROM scm."mfg_sales_orders" o
          LEFT JOIN scm.staff sp ON sp.id = o.salesperson_id
@@ -74,7 +75,7 @@ export async function fetchScmSoContext(
         InvAddr2: address?.addr2 ?? null,
         InvAddr3: address?.addr3 ?? null,
         InvAddr4: address?.addr4 ?? null,
-        Ref: row.ref ?? null,
+        Ref: salesOrderRefOf(row) || null,
       },
       company_id: row.company_id != null ? Number(row.company_id) : null,
       address,

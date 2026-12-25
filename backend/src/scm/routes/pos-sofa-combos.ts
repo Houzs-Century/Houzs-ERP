@@ -21,8 +21,8 @@ import type { Env, Variables } from '../env';
 import { canWriteScmConfig } from '../lib/houzs-perms';
 import { todayMyt } from '../lib/my-time';
 import { requireActiveCompanyId } from '../lib/companyScope';
-import { POS_COMBO_COLUMNS, posOwnsSellingCombos, type PosComboRow } from '../lib/pos-sofa-combos';
-import { comboSlotsKey, parseDefaultFreeGifts, type SofaPriceTier } from '../shared';
+import { POS_COMBO_COLUMNS, mapComboTiers, posOwnsSellingCombos, type PosComboRow, type PosComboTierPrices } from '../lib/pos-sofa-combos';
+import { SOFA_PRICE_TIERS, comboSlotsKey, parseDefaultFreeGifts, type SofaPriceTier } from '../shared';
 import { onePieceSetRefusal, validateComboModules, validatePricesByHeight } from './sofa-combos';
 import { validateComboAccessories, comboAccessoriesKey } from '../lib/sofa-saved-layout';
 
@@ -44,6 +44,7 @@ export function posComboToWire(r: PosComboRow) {
     pricesByHeight: {},
     sellingPricesByHeight: r.selling_prices_by_height ?? {},
     pwpPricesByHeight: r.pwp_prices_by_height ?? {},
+    tierPrices: mapComboTiers(r.tier_prices, (sellingPricesByHeight, pwpPricesByHeight) => ({ sellingPricesByHeight, pwpPricesByHeight })),
     defaultFreeGifts: r.default_free_gifts ?? [],
     label: r.label,
     effectiveFrom: r.effective_from,
@@ -160,6 +161,7 @@ type WriteBody = {
   tier?: string | null;
   sellingPricesByHeight?: unknown;
   pwpPricesByHeight?: unknown;
+  tierPrices?: unknown;
   defaultFreeGifts?: Array<{ giftProductId: string; qty: number; campaignName?: string | null }>;
   label?: string | null;
   effectiveFrom?: string;
@@ -173,6 +175,29 @@ async function readBody(c: AppContext): Promise<WriteBody | null> {
     return null;
   }
 }
+
+const priced = (prices: Record<string, number | null> | null | undefined): boolean =>
+  Object.values(prices ?? {}).some((v) => v !== null);
+
+/** `tierPrices` as stored, or null when it is malformed. A combo's own tier is
+ *  priced by sellingPricesByHeight; a tier left empty is not kept. */
+export function validateTierPrices(raw: unknown, ownTier: string | null): PosComboTierPrices | null {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out: PosComboTierPrices = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const tier = SOFA_PRICE_TIERS.find((t) => t === key && t !== ownTier);
+    const at = value as { sellingPricesByHeight?: unknown; pwpPricesByHeight?: unknown } | null;
+    if (!tier || at === null || typeof at !== 'object') return null;
+    const selling = validatePricesByHeight(at.sellingPricesByHeight ?? {});
+    const pwp = validatePricesByHeight(at.pwpPricesByHeight ?? {});
+    if (!selling || !pwp) return null;
+    if (priced(selling) || priced(pwp)) out[tier] = { selling_prices_by_height: selling, pwp_prices_by_height: pwp };
+  }
+  return out;
+}
+
+const pricedAtSomeTier = (selling: Record<string, number | null>, tiers: PosComboTierPrices): boolean =>
+  priced(selling) || Object.values(tiers).some((at) => priced(at.selling_prices_by_height));
 
 async function insertVersion(c: AppContext, companyId: number, row: Record<string, unknown>): Promise<Response> {
   const { data, error } = await c.get('supabase').rpc('pos_sofa_combo_insert', {
@@ -205,7 +230,9 @@ export const posSofaCombosCreateHandler = async (c: AppContext) => {
 
   const selling = validatePricesByHeight(body.sellingPricesByHeight);
   if (!selling) return c.json({ error: 'selling_prices_by_height_invalid' }, 400);
-  if (!Object.values(selling).some((v) => v !== null)) {
+  const tierPrices = body.tierPrices === undefined ? {} : validateTierPrices(body.tierPrices, tier);
+  if (!tierPrices) return c.json({ error: 'tier_prices_invalid' }, 400);
+  if (!pricedAtSomeTier(selling, tierPrices)) {
     return c.json({ error: 'selling_prices_all_null', message: 'At least one height needs a selling price' }, 400);
   }
   const pwp = body.pwpPricesByHeight === undefined ? {} : validatePricesByHeight(body.pwpPricesByHeight);
@@ -221,6 +248,7 @@ export const posSofaCombosCreateHandler = async (c: AppContext) => {
     tier,
     selling_prices_by_height: selling,
     pwp_prices_by_height: pwp,
+    tier_prices: tierPrices,
     default_free_gifts: Array.isArray(body.defaultFreeGifts) ? parseDefaultFreeGifts(body.defaultFreeGifts) : [],
     label: body.label ?? null,
     effective_from: effectiveFrom,
@@ -253,7 +281,9 @@ export const posSofaCombosEditHandler = async (c: AppContext) => {
     ? (o.selling_prices_by_height ?? {})
     : validatePricesByHeight(body.sellingPricesByHeight);
   if (!selling) return c.json({ error: 'selling_prices_by_height_invalid' }, 400);
-  if (!Object.values(selling).some((v) => v !== null)) {
+  const tierPrices = body.tierPrices === undefined ? (o.tier_prices ?? {}) : validateTierPrices(body.tierPrices, o.tier);
+  if (!tierPrices) return c.json({ error: 'tier_prices_invalid' }, 400);
+  if (!pricedAtSomeTier(selling, tierPrices)) {
     return c.json({ error: 'selling_prices_all_null', message: 'At least one height needs a selling price' }, 400);
   }
   const pwp = body.pwpPricesByHeight === undefined
@@ -271,6 +301,7 @@ export const posSofaCombosEditHandler = async (c: AppContext) => {
     tier: o.tier,
     selling_prices_by_height: selling,
     pwp_prices_by_height: pwp,
+    tier_prices: tierPrices,
     default_free_gifts: Array.isArray(body.defaultFreeGifts)
       ? parseDefaultFreeGifts(body.defaultFreeGifts)
       : (o.default_free_gifts ?? []),

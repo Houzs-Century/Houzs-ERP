@@ -1,10 +1,11 @@
 import type { WorkDay } from "./hrApi";
+import { LEAVE_STATUSES as LEAVE_STATUS_LIST } from "../../vendor/shared/hr-attendance";
 
 /** What one employee-day reads as. "notin" is a day with no punch; "future" a
  *  day later than today in the current month. */
 export type Cell = "present" | "late" | "absent" | "leave" | "rest" | "notin" | "future";
 
-const LEAVE_STATUSES = new Set(["MEDICAL_LEAVE", "ANNUAL_LEAVE", "UNPAID_LEAVE"]);
+const LEAVE_STATUSES = new Set<string>(LEAVE_STATUS_LIST);
 
 export function cellOf(day: WorkDay | undefined, future: boolean): Cell {
   if (future) return "future";

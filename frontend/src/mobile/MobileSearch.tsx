@@ -43,7 +43,8 @@ export type SearchNav =
   | { kind: "project"; projectId: number; date: string | null }
   | { kind: "assr_case"; id: string }
   | { kind: "product"; id: string }
-  | { kind: "user"; id: string };
+  | { kind: "user"; id: string }
+  | { kind: "ds_number"; dsNo: string };
 
 const dm = (d: string | null | undefined): string => {
   if (!d) return "";
@@ -72,6 +73,7 @@ const TYPE_LABEL: Record<SearchHitType, string> = {
   consignment_order: "Consignment Orders",
   consignment_note: "Consignment Notes",
   consignment_return: "Consignment Returns",
+  ds_number: "DS Numbers",
   supplier: "Suppliers",
   customer: "Customers",
 };
@@ -93,6 +95,7 @@ const TYPE_COLOR: Record<SearchHitType, string> = {
   consignment_order: "#16695f",
   consignment_note: "#16695f",
   consignment_return: "#16695f",
+  ds_number: "#4b6b86",
   supplier: "#b76b00",
   customer: "#16695f",
   project: "#2f8a5b",
@@ -113,6 +116,8 @@ function navFor(hit: SearchHit): SearchNav | null {
       return { kind: "product", id: String(hit.id) };
     case "user":
       return { kind: "user", id: String(hit.id) };
+    case "ds_number":
+      return { kind: "ds_number", dsNo: hit.title };
     case "purchase_order":
     case "grn":
     case "delivery_order":

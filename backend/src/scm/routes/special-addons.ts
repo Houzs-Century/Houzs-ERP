@@ -22,7 +22,7 @@ const choiceSchema = z.object({
   label:    z.string().min(1),
   extraSen: z.number().int().default(0),
 });
-const groupSchema = z.object({
+export const groupSchema = z.object({
   label:    z.string().min(1),
   required: z.boolean().default(true),
   choices:  z.array(choiceSchema).min(1),
@@ -32,7 +32,7 @@ const groupSchema = z.object({
 // a sofa that carries this compartment — the highest wins when several match
 // (shared specialAddonBaseSellingSen). Codes are stored canonical, because the
 // pricing compares them exactly; one price per compartment.
-const compartmentPricesSchema = z.array(z.object({
+export const compartmentPricesSchema = z.array(z.object({
   compartment:     z.string().trim().min(1).transform((code) => normalizeCompartmentCode(code)),
   sellingPriceSen: z.number().int(),
 })).refine(

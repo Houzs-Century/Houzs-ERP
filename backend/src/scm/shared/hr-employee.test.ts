@@ -1,8 +1,19 @@
 import { describe, expect, test } from "vitest";
-import { emptyEmployeeInput, employeeInputProblem, nextEmpNo, parseEmployeeInput } from "./hr-employee";
+import { emptyEmployeeInput, employedOn, employeeInputProblem, nextEmpNo, parseEmployeeInput } from "./hr-employee";
 
 const TODAY = "2026-10-21";
 const valid = () => ({ ...emptyEmployeeInput(TODAY), empNo: "EMP-001", name: "Ali bin Abu" });
+
+describe("employedOn", () => {
+  test("a leaver is employed through the termination date and not after it", () => {
+    expect(employedOn("ACTIVE", null, "2026-10-21")).toBe(true);
+    expect(employedOn("RESIGNED", "2026-10-21", "2026-10-20")).toBe(true);
+    expect(employedOn("RESIGNED", "2026-10-21", "2026-10-21")).toBe(true);
+    expect(employedOn("RESIGNED", "2026-10-21", "2026-10-22")).toBe(false);
+    expect(employedOn("RESIGNED", null, "2026-10-21")).toBe(false);
+    expect(employedOn("INACTIVE", null, "2026-10-21")).toBe(false);
+  });
+});
 
 describe("nextEmpNo", () => {
   test("staff and outsourced run separate series from the highest existing number", () => {
@@ -59,10 +70,10 @@ describe("employeeInputProblem", () => {
   });
 
   test("resigned needs a date on or after joining, and only resigned has one", () => {
-    expect(employeeInputProblem({ ...valid(), status: "RESIGNED" })).toMatch(/resigned/);
+    expect(employeeInputProblem({ ...valid(), status: "RESIGNED" })).toMatch(/termination date/);
     expect(employeeInputProblem({ ...valid(), status: "RESIGNED", resignedOn: "2026-01-01", joinDate: "2026-02-01" })).toMatch(/before the join/);
     expect(employeeInputProblem({ ...valid(), status: "RESIGNED", resignedOn: "2026-11-30" })).toBeNull();
-    expect(employeeInputProblem({ ...valid(), resignedOn: "2026-11-30" })).toMatch(/Only a resigned/);
+    expect(employeeInputProblem({ ...valid(), resignedOn: "2026-11-30" })).toMatch(/Only a resigned or terminated/);
   });
 
   test("the permit and confirmation dates, when given, must be real YMD dates", () => {

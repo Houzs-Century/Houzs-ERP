@@ -6,30 +6,10 @@ export const HC_SUBSTATUS_VALUES = [
   'Done Delivered', 'Confirm', 'House Not Ready', 'Request Hold',
 ] as const;
 
-/* The customer-message follow-up workflow statuses shown/edited in the "Delivery
-   Status" column. One of these 28 values, or blank (owner 2026-10-22). The
-   coarse scm.delivery_state (the top state tabs) is a separate, derived field
-   and is NOT one of these — the tabs get their own rework later. Byte-synced with
-   the frontend MESSAGE_STATUSES (delivery-planning-queries.ts). */
-export const HC_MESSAGE_STATUS_VALUES = [
-  'To Send Delivery Date', 'Done Send',
-  'To Send Driver Info', 'Done Driver Information',
-  'To Send Collect Balance', 'Done Balance Collection',
-  'To Send Postpone Reason', 'Done Postpone Reason',
-  'To Send Postage', 'Done Postage',
-  'Done Amend', 'Done Delivered',
-  'To Remind Customer Reply (1)', 'To Remind Customer Reply (2)', 'To Remind Customer Reply (3)',
-  'Done Remind (1)', 'Done Remind (2)', 'Done Remind (3)',
-  'Done Scheduling', 'Pending Reschedule (D)',
-  'Not Sent (D)', 'Not Sent (A)', 'Invalid Data',
-  // East Malaysia / Singapore shipping + the (A)-round reschedule and customer-reply
-  // statuses the HC Delivery sheet actually uses — added so the sheet backfill's
-  // real statuses are first-class dropdown values (owner 2026-10-22).
-  'Done Shipout', 'Pending Delivery (EM)', 'Customer Confirm Shipment',
-  'Pending Reschedule (A)', 'Pending Customer Reply (D)',
-] as const;
+export { HC_MESSAGE_STATUS_VALUES } from '../lib/message-status-values';
 
 export const fieldsSchema = z.object({
+  balanceOnly: z.boolean().optional(),
   possessionDate: z.string().nullable().optional(),
   houseType: z.string().nullable().optional(),
   replacementDisposal: z.string().nullable().optional(),
@@ -98,6 +78,7 @@ export const DO_FIELD_COLS: Record<string, string> = {
 };
 
 export type DeliveryOrderExecRow = {
+  amended_delivery_date?: string | null; amendedDeliveryDate?: string | null;
   id: string; do_number: string | null; so_doc_no: string | null; status: string | null;
   driver_id: string | null; driverId?: string | null;
   driver_name?: string | null; driverName?: string | null; vehicle?: string | null;

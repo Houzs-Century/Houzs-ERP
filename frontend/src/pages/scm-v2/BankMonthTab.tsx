@@ -36,6 +36,7 @@ import {
   type BankMonthAssembly, type BankMonthBalances, type BankMonthLock, type BankLine,
   type BankBalanceSource, type BankTypedBalance, type Reconciliation,
 } from './bank-queries';
+import { merchantFollowsText } from './bank-follows';
 import { ICON, fmt, btn, softText, danger, good, panel, refusalText } from './settlement-ui';
 import { ReconcilePickProvider, byDateThenLine } from './bank-reconcile-pick';
 import { useReturnScroll } from '../../lib/returnScroll';
@@ -488,22 +489,25 @@ const LeaveOutRepeats = ({ count, statements }: { count: number; statements: Arr
 const MatchTheObviousOnes = ({ statements }: { statements: Array<{ id: number; fileName: string }> }) => {
   const run = useAutoMatchStatement();
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ matched: number; jeNos: string[]; contraPairs: number; refused: string[] } | null>(null);
+  const [result, setResult] = useState<{ matched: number; jeNos: string[]; contraPairs: number; qrLines: string[]; refused: string[] } | null>(null);
 
   const go = async () => {
     setBusy(true);
     const tally = { matched: 0, jeNos: [] as string[], contraPairs: 0, refused: [] as string[] };
+    const merchantSide = new Set<string>();
     for (const s of statements) {
       try {
         const r = await run.mutateAsync(s.id);
         tally.matched += r.matched;
         tally.jeNos.push(...r.jeNos);
         tally.contraPairs += r.contraPairs;
+        const followed = merchantFollowsText(r.qrLines);
+        if (followed) merchantSide.add(followed);
       } catch (err) {
         tally.refused.push(`${s.fileName}: ${refusalText(err, 'the rule did not run.')}`);
       }
     }
-    setResult(tally);
+    setResult({ ...tally, qrLines: [...merchantSide] });
     setBusy(false);
   };
 
@@ -524,6 +528,7 @@ const MatchTheObviousOnes = ({ statements }: { statements: Array<{ id: number; f
           {result.contraPairs > 0 ? `; ${result.contraPairs} pair${result.contraPairs === 1 ? '' : 's'} the bank reversed left out` : ''}.
         </span>
       )}
+      {result?.qrLines.map((t) => <span key={t} style={{ fontSize: 'var(--fs-13)' }}>{t}</span>)}
       {result?.refused.map((r) => (
         <span key={r} style={{ fontSize: 'var(--fs-12)', color: danger }}>{r}</span>
       ))}

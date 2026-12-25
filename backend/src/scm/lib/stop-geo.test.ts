@@ -112,13 +112,18 @@ describe('parseGeocode — a country- or state-only answer is no pin', () => {
 
 function fakeSb(cache: Partial<Record<string, { lat: number; lng: number }>>) {
   const reads: string[][] = [];
+  const gteCalls: Array<{ col: string; cutoff: string }> = [];
   const sb = {
     from: () => {
       const q: Record<string, unknown> = {};
       let eqKey: string | null = null;
+      let inKeys: string[] | null = null;
       q.select = () => q;
-      q.in = (_col: string, keys: string[]) => {
-        reads.push(keys);
+      q.in = (_col: string, keys: string[]) => { inKeys = keys; reads.push(keys); return q; };
+      q.gte = (col: string, cutoff: string) => {
+        gteCalls.push({ col, cutoff });
+        if (!inKeys) return q;
+        const keys = inKeys;
         return Promise.resolve({ data: keys.filter((k) => cache[k]).map((k) => ({ normalized_address: k, ...cache[k] })), error: null });
       };
       q.eq = (_col: string, k: string) => { eqKey = k; return q; };
@@ -128,7 +133,7 @@ function fakeSb(cache: Partial<Record<string, { lat: number; lng: number }>>) {
     },
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { sb: sb as any, reads };
+  return { sb: sb as any, reads, gteCalls };
 }
 
 describe('locateStops — cache-first, first hit wins, area fallback approximate', () => {
@@ -137,7 +142,7 @@ describe('locateStops — cache-first, first hit wins, area fallback approximate
 
   it('a cached full address pins exactly, with no Google call', async () => {
     const full = 'MITC, 75450 Ayer Keroh, Melaka, Malaysia';
-    const { sb } = fakeSb({ [normalizeAddress(full)]: { lat: 2.27, lng: 102.28 } });
+    const { sb, gteCalls } = fakeSb({ [normalizeAddress(full)]: { lat: 2.27, lng: 102.28 } });
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
     const out = await locateStops(sb, { GOOGLE_MAPS_API_KEY: 'k' }, new Map([['PRJ:1#SETUP', [
@@ -145,6 +150,7 @@ describe('locateStops — cache-first, first hit wins, area fallback approximate
     ]]]));
     expect(out.get('PRJ:1#SETUP')).toMatchObject({ ok: true, lat: 2.27, approximate: false });
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(gteCalls[0]?.col).toBe('geocoded_at');
   });
 
   it('when Google cannot place the address, the cached postcode area pins it, approximate; the miss is not re-billed', async () => {

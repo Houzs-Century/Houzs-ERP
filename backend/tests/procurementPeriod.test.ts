@@ -119,6 +119,21 @@ describe('procurement period', () => {
     expect(r.lowSellers.map((x) => [x.itemCode, x.soldQty])).toEqual([['B', 0], ['A', 10]]);
   });
 
+  test('turnover: a picked warehouse gives its categories, a picked category gives its warehouses, and each adds back to the whole', () => {
+    const at = (warehouse: string, category: string, valueSen: number) => ({ warehouse, kind: 'warehouse', category, itemCode: category, variantKey: '', name: null, qty: 1, valueSen, lastOut: null, firstMove: null });
+    const r = turnoverAndSellers(
+      [at('KL', 'SOFA', 300_000), at('PG', 'SOFA', 150_000), at('KL', 'MATTRESS', 50_000)],
+      [{ warehouse: 'KL', kind: 'warehouse', category: 'SOFA', costSen: 36_500, zeroCost: false }, { warehouse: 'PG', kind: 'warehouse', category: 'MATTRESS', costSen: 1_000, zeroCost: false }],
+      [], 30, 30);
+    const sums = (rows: Array<{ stockSen: number; outSen: number }>) => [rows.reduce((a, g) => a + g.stockSen, 0), rows.reduce((a, g) => a + g.outSen, 0)];
+    expect(r.byCategoryInWarehouse.KL!.map((g) => [g.key, g.stockSen, g.outSen])).toEqual([['SOFA', 300_000, 36_500], ['MATTRESS', 50_000, 0]]);
+    expect(r.byCategoryInWarehouse.PG!.map((g) => [g.key, g.stockSen, g.outSen])).toEqual([['SOFA', 150_000, 0], ['MATTRESS', 0, 1_000]]);
+    expect(r.byWarehouseInCategory.SOFA!.map((g) => [g.key, g.stockSen, g.outSen])).toEqual([['KL', 300_000, 36_500], ['PG', 150_000, 0]]);
+    expect(r.byWarehouseInCategory.MATTRESS!.map((g) => [g.key, g.stockSen, g.outSen])).toEqual([['KL', 50_000, 0], ['PG', 0, 1_000]]);
+    for (const g of r.byCategory) expect(sums(r.byWarehouseInCategory[g.key]!)).toEqual([g.stockSen, g.outSen]);
+    for (const g of r.byWarehouse) expect(sums(r.byCategoryInWarehouse[g.key]!)).toEqual([g.stockSen, g.outSen]);
+  });
+
   const row = (warehouse: string, kind: 'warehouse' | 'service' | 'display' | 'others', itemCode: string, variantKey: string, qty: number, unitSen: number, lastOut: string | null = null) =>
     ({ warehouse, kind, category: 'MATTRESS', itemCode, variantKey, name: null, qty, valueSen: qty * unitSen, lastOut, firstMove: '2025-01-01' });
   const D = '2026-10-17';
@@ -126,6 +141,16 @@ describe('procurement period', () => {
   test('no open order wants it: all of it is dead, wherever it is, with no days of outflow off', () => {
     const r = deadStock([row('KL', 'warehouse', 'P', '', 20, 100, '2026-10-16'), row('KL', 'warehouse', 'C', '', 1, 500)], D, new Map(), () => true);
     expect(r).toMatchObject({ deadSen: 2500, deadSkus: 2, bufferSen: 0 });
+  });
+
+  test('dead stock: a picked warehouse gives its categories, a picked category gives its warehouses, and each adds back to the whole', () => {
+    const sofa = { ...row('PG', 'warehouse', 'S', '', 4, 100), category: 'SOFA' };
+    const r = deadStock([row('KL', 'warehouse', 'M', '', 10, 100), row('PG', 'warehouse', 'M', '', 5, 100), { ...row('KL', 'warehouse', 'S', '', 2, 100), category: 'SOFA' }, sofa], D, new Map(), () => true);
+    expect(r.byCategoryInWarehouse.KL!.map((g) => [g.key, g.deadSen])).toEqual([['MATTRESS', 1000], ['SOFA', 200]]);
+    expect(r.byCategoryInWarehouse.PG!.map((g) => [g.key, g.deadSen])).toEqual([['MATTRESS', 500], ['SOFA', 400]]);
+    expect(r.byWarehouseInCategory.MATTRESS!.map((g) => [g.key, g.valueSen])).toEqual([['KL', 1000], ['PG', 500]]);
+    expect(r.byWarehouseInCategory.SOFA!.map((g) => [g.key, g.valueSen])).toEqual([['PG', 400], ['KL', 200]]);
+    for (const g of r.byCategory) expect(r.byWarehouseInCategory[g.key]!.reduce((a, x) => a + x.deadSen, 0)).toBe(g.deadSen);
   });
 
   test("buffer, the owner's example: 30 on hand, 5 on dated orders, 25 undated -> 25 at cost", () => {

@@ -18,12 +18,14 @@ export const financeDocHref = (kind: FinanceDocKind, id: string): string => {
   }
 };
 
+const isPlainClick = (e: MouseEvent): boolean => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+
 /** `onOpen`: what the page notes before a plain click leaves it (its scroll, its
     ticks), so the document's Back lands on the page as it was. */
 export function FinanceDocLink({ to, children, className, onOpen }: { to: string; children: string; className?: string; onOpen?: () => void }) {
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     e.stopPropagation();
-    if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+    if (isPlainClick(e)) {
       onOpen?.();
       markWorkspaceOpenIntent(true);
     }
@@ -31,6 +33,22 @@ export function FinanceDocLink({ to, children, className, onOpen }: { to: string
   return (
     <Link to={to} className={className ? `${css.docLink} ${className}` : css.docLink} title={`Open ${children} in a new tab`}
       onClick={onClick} onDoubleClick={(e) => e.stopPropagation()}>
+      {children}
+    </Link>
+  );
+}
+
+/** A document number on a page that shows the document beside it first (Order costs, owner 2026-12-17:
+    「点的时候会出现旁边的side bar 先」): a plain click previews it, a ctrl / cmd / shift click still opens its page. */
+export function FinanceDocPreviewLink({ to, children, onPreview }: { to: string; children: string; onPreview: () => void }) {
+  const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    e.stopPropagation();
+    if (!isPlainClick(e)) return;
+    e.preventDefault();
+    onPreview();
+  };
+  return (
+    <Link to={to} className={css.docLink} title={`Show ${children} beside this page`} onClick={onClick}>
       {children}
     </Link>
   );

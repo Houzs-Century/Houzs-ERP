@@ -1,3 +1,4 @@
+import { SYSTEM_CHANGES_TOOL } from "./mcp-tools-approvals";
 import { HOWTO_TOOLS } from "./mcp-howto";
 import { SCREEN_TOOLS } from "./mcp-screen";
 import { describe, it, expect } from "vitest";
@@ -20,8 +21,10 @@ import {
   summariseSales,
 } from "./mcp-quick";
 import { recallVerified, rememberVerified, VERIFIED_TTL_MS } from "./mcp-inner";
-import { MAX_RESULT_CHARS, MCP_INSTRUCTIONS, MCP_TOOLS } from "../routes/mcp";
+import { MAX_RESULT_CHARS, MCP_INSTRUCTIONS, MCP_TOOLS, TOOL_REGISTRY } from "../routes/mcp";
 import { ROUND3_TOOLS } from "./mcp-round3";
+import { ROUTE_TOOLS } from "./mcp-route-tools";
+import { READ_EXTRA_TOOLS } from "./mcp-read-extra";
 
 describe("AI Connector quick answers", () => {
   it("money and percent helpers", () => {
@@ -64,7 +67,7 @@ describe("AI Connector quick answers", () => {
     const s = summariseSales(w, cur, prev, analysis, "2026-11");
     expect(s.salesRm).toBe(4500);
     expect(s.previousPeriod).toEqual({ from: "2026-10-01", to: "2026-10-25", orders: 2, salesRm: 4000, changePct: 12.5 });
-    expect(s.byShowroom).toEqual([{ name: "Mid Valley", orders: 2, salesRm: 4000 }, { name: "(no showroom)", orders: 1, salesRm: 500 }]);
+    expect(s.byShowroom).toEqual([{ name: "MID VALLEY", orders: 2, salesRm: 4000 }, { name: "(no showroom)", orders: 1, salesRm: 500 }]);
     expect(s.bySalesperson[0]).toEqual({ name: "Ali", orders: 2, salesRm: 3500 });
     expect(s.daily).toEqual([{ date: "2026-11-02", orders: 2, salesRm: 4000 }, { date: "2026-11-03", orders: 1, salesRm: 500 }]);
     expect(s.topModels?.[0]).toEqual({ model: "Posture", category: "MATTRESS", units: 2, salesRm: 2000 });
@@ -93,7 +96,8 @@ describe("AI Connector quick answers", () => {
       deliveredOwingOver30: { count: 2, balanceSen: 100000 },
       months: [{ month: "2026-10", doCount: 50, doAmountSen: 9000000 }],
     };
-    const d = summariseDelivery(w, cur, { period: { doCount: 32, doAmountSen: 6400000 } });
+    const d = summariseDelivery(w, cur, { period: { doCount: 32, doAmountSen: 6400000 } }, "2026-12-01");
+    expect(d.gaps.countsFrom).toContain("2026-12-01");
     expect(d.amountRm).toBe(80000);
     expect(d.previousPeriod?.changePct).toBe(25);
     expect(d.topLorries).toEqual([{ lorry: "VBA 1", orders: 12, amountRm: 25000, occupancyPct: 80 }]);
@@ -141,15 +145,24 @@ describe("AI Connector quick answers", () => {
     expect(recallVerified("hzmcp_never", 1_000)).toBeNull();
   });
 
+  const READ_ONLY_SLOT_TOOLS = [SYSTEM_CHANGES_TOOL];
+  for (const n of READ_ONLY_SLOT_TOOLS) it(`${n} is a read in the approvals slot: read-only, never a write`, () => expect(TOOL_REGISTRY.tools.find((t) => t.name === n)?.annotations.readOnlyHint).toBe(true));
+
   it("the tool list: quick answers first, reads read-only, only the action tools write, the instructions point at them", () => {
-    expect(MCP_TOOLS.map((t) => t.name)).toEqual(["sales_summary", "delivery_summary", "search", "fetch", "whoami", "list_modules", "list_endpoints", "erp_get", "document_flow", "get_pdf", "propose_meeting", "propose_email", "propose_mail_reply", "propose_note", "confirm_action", "cancel_action", ...ROUND3_TOOLS.map((t) => t.name), ...HOWTO_TOOLS.map((t) => t.name), ...SCREEN_TOOLS.map((t) => t.name), "show_me"]);
-    const writers = ["propose_meeting", "propose_email", "propose_mail_reply", "propose_note", "confirm_action", "cancel_action"];
-    for (const t of MCP_TOOLS) expect(t.annotations.readOnlyHint).toBe(!writers.includes(t.name));
+    const slotTools = TOOL_REGISTRY.tools;
+    expect(MCP_TOOLS.map((t) => t.name)).toEqual(["sales_summary", "delivery_summary", "search", "fetch", "whoami", "list_modules", "list_endpoints", "erp_get", "document_flow", "change_history", "get_document", "get_file", "get_export", "get_pdf", "propose_meeting", "propose_email", "propose_mail_reply", "propose_note", "confirm_action", "cancel_action", ...ROUTE_TOOLS.map((t) => t.name), ...READ_EXTRA_TOOLS.map((t) => t.name), ...ROUND3_TOOLS.map((t) => t.name), "metric_definition", ...HOWTO_TOOLS.map((t) => t.name), ...SCREEN_TOOLS.map((t) => t.name), "show_me", "report_wrong_answer", ...slotTools.map((t) => t.name)]);
+    const writers = ["propose_meeting", "propose_email", "propose_mail_reply", "propose_note", "confirm_action", "cancel_action", "report_wrong_answer", ...ROUTE_TOOLS.map((t) => t.name).filter((n) => n !== "pending_approvals")];
+    for (const t of MCP_TOOLS.filter((x) => !slotTools.some((t) => t.name === x.name))) expect(t.annotations.readOnlyHint).toBe(!writers.includes(t.name));
+    for (const t of slotTools) {
+      const area = TOOL_REGISTRY.areaOf(t.name);
+      if ((area === "write" || area === "approvals") && !READ_ONLY_SLOT_TOOLS.includes(t.name)) expect(t.annotations.readOnlyHint, `${t.name} (${area}) is not read-only`).toBe(false);
+    }
     for (const t of MCP_TOOLS.filter((x) => x.name.startsWith("propose_"))) {
       expect(t.annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
       expect(t.description).toContain("Only call confirm_action after they explicitly say yes.");
     }
-    for (const name of ["sales_summary", "delivery_summary", "search", "fetch", "document_flow", "get_pdf", "confirm_action", ...ROUND3_TOOLS.map((t) => t.name)]) expect(MCP_INSTRUCTIONS).toContain(name);
-    expect(MAX_RESULT_CHARS).toBe(30_000);
+    for (const name of ["sales_summary", "delivery_summary", "search", "fetch", "document_flow", "get_document", "get_file", "get_pdf", "confirm_action", "pending_approvals", ...ROUND3_TOOLS.map((t) => t.name)]) expect(MCP_INSTRUCTIONS).toContain(name);
+    for (const path of ["/api/users", "/api/fleet/staff", "/api/scm/drivers", "/api/scm/helpers", "/api/scm/scan-so/salespeople"]) expect(MCP_INSTRUCTIONS).toContain(path);
+    expect(MAX_RESULT_CHARS).toBe(100_000);
   });
 });

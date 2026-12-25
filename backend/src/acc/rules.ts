@@ -20,6 +20,7 @@
 //  Acquirer payout received  | Dr bank               / Cr transit      | SETTLEBANK  | SETTLEBANK_REVERSAL
 //  Card taken in by the bank | Dr bank, Dr charges   / Cr transit      | SETTLECARD  | SETTLECARD_REVERSAL
 //  Another company's swipe   | Dr transit / Cr its account, less fees | SETTLEFOR   | SETTLEFOR_REVERSAL
+//    (its DuitNow QR: Dr bank / Cr its account)
 //  Money at another company | Dr link, Dr charges   / Cr transit      | SETTLEAT    | SETTLEAT_REVERSAL
 //  Linked company pays back | Dr bank               / Cr link account | COMPANYIN   | COMPANYIN_REVERSAL
 //  Books' opening balances   | each account to the old book's B/F     | OPENING     | OPENING_REVERSAL

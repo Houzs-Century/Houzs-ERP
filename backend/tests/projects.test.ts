@@ -166,6 +166,52 @@ describe("Projects module — smoke pack", () => {
     expect(actions).toContain("created");
   });
 
+  test("POST /api/projects saves the contractor and fair status picked on New Project", async () => {
+    const confirmed = await api("POST", "/api/projects", adminBearer, {
+      name: "Confirmed fair",
+      brand: "AKEMI",
+      state: "SELANGOR",
+      venue: "TEST VENUE",
+      start_date: "2027-03-10",
+      end_date: "2027-03-14",
+      contractor: "DREAM ART (M) SDN BHD",
+      status: "confirmed",
+    });
+    expect(confirmed.status).toBe(201);
+    const row = await env.DB.prepare(
+      `SELECT contractor, status, setup_start_at, dismantle_start_at FROM projects WHERE id = ?`,
+    )
+      .bind(confirmed.json.id)
+      .first<{ contractor: string | null; status: string; setup_start_at: string | null; dismantle_start_at: string | null }>();
+    expect(row).toEqual({
+      contractor: "DREAM ART (M) SDN BHD",
+      status: "confirmed",
+      setup_start_at: "2027-03-09",
+      dismantle_start_at: "2027-03-15",
+    });
+
+    const plain = await api("POST", "/api/projects", adminBearer, {
+      name: "Plain fair",
+      brand: "AKEMI",
+      state: "SELANGOR",
+      venue: "TEST VENUE",
+    });
+    expect(plain.status).toBe(201);
+    const plainRow = await env.DB.prepare(`SELECT contractor, status FROM projects WHERE id = ?`)
+      .bind(plain.json.id)
+      .first<{ contractor: string | null; status: string }>();
+    expect(plainRow).toEqual({ contractor: null, status: "pending" });
+
+    const bad = await api("POST", "/api/projects", adminBearer, {
+      name: "Bad status",
+      brand: "AKEMI",
+      state: "SELANGOR",
+      venue: "TEST VENUE",
+      status: "done",
+    });
+    expect(bad.status).toBe(400);
+  });
+
   test("POST /api/projects/:id/archive soft-deletes and list filter respects archived_at", async () => {
     const created = await api("POST", "/api/projects", adminBearer, {
       name: "Archivable",

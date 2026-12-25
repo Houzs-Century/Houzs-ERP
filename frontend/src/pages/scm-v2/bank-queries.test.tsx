@@ -62,6 +62,19 @@ describe('the writes', () => {
     expect(JSON.parse(String(init?.body))).toMatchObject({ accountCode: '310-0010', fileName: 'aug.csv' });
   });
 
+  test('an uploaded file refreshes the open month and the merchant reports: it matches lines and closes QR lines on its way in', async () => {
+    const client = new QueryClient();
+    const keys = [['bank-month', '310-0020', '2026-12'], ['bank-months'], ['settlement-batches'], ['settlement-batch', 7]];
+    for (const key of keys) client.setQueryData(key, {});
+    mockedFetch.mockResolvedValueOnce({ ok: true, statementId: 3, lines: 1 });
+    const { result } = renderHook(() => useUploadBankStatement(), {
+      wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    result.current.mutate({ accountCode: '310-0020', fileName: 'dec.csv', content: 'a|b' });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true, true]);
+  });
+
   test('useBookBankReceipt sends the allocations, with the line in the path', async () => {
     mockedFetch.mockResolvedValueOnce({ ok: true, status: 'posted', results: [] });
     const { result } = renderHook(() => useBookBankReceipt(), { wrapper });

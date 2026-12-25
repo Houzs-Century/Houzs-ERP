@@ -6,7 +6,7 @@ const DAY = 24 * 60;
 /** How often each job named in scheduled() (index.ts) is expected to start, in
  *  minutes. Jobs gated to one hour of a sub-daily slot (scan-so-warm,
  *  push-reminders, fair-reconcile) count as daily, or they would read as missed
- *  every night. mrp-snapshot and procurement-overview run every 15 min only in
+ *  every night. mrp-snapshot and procurement-overview run every 30 min only in
  *  office hours (scm/lib/cron-cadence.ts), so they count as hourly. AutoCount
  *  pulls only run while the sync kill switch is off. */
 export const JOB_CADENCE_MIN: Record<string, number> = {
@@ -14,6 +14,7 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "email-outbox": 5,
   "meeting-mail": 5,
   "mail-sync-trigger": 5,
+  "mail-sync-stale": 5,
   "so-pull": 5,
   "amendment-cmd": 5,
   "ac-writeback": 5,
@@ -23,11 +24,14 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "health-hub": 5,
   "ac-delivery-dates": 5,
   "so-allocation": 5,
+  "upgrade-prices": 5,
   "mcp-brief": 15,
   "vp-reconcile": 30,
   "mcp-alerts": 30,
+  "forecast-kept": 30,
   "connect-sync": 30,
   "hr-auto-clockout": 30,
+  "hr-hris-attendance": 30,
   "assr-alerts": 30,
   "ann-escalation": 30,
   "lead-time-schedule": 30,
@@ -49,7 +53,7 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "ac-snapshot-so": DAY,
   "ac-snapshot-po": DAY,
   "assr-digest": DAY,
-  "proj-reminders": DAY,
+  "tf-due-reminders": DAY,
   "client-errors": DAY,
   "idempotency-sweep": DAY,
   "ar-aging-refresh": DAY,
@@ -64,19 +68,27 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "self-check": DAY,
   "supplier-price-apply": DAY,
   "deliver-due": DAY,
+  "final-invoice": DAY,
   "delivery-invoice": DAY,
   "return-credit": DAY,
   "ai-usage-hub": DAY,
   "print-preview-sweep": DAY,
   "scan-so-distill": 7 * DAY,
   "assr-weekly-status": 7 * DAY,
+  "google-cache-expiry": DAY,
 };
+
+/** Jobs the database runs itself (pg_cron) that write their own job_runs row (owner 2026-12-17). */
+export const DB_CRON_JOBS = ["google-cache-expiry"] as const;
 
 /** Sub-daily: 2.5 cadences. Daily or longer: the cadence plus 2 hours (26h for
  *  a daily job). */
 export function missedAfterMin(cadenceMin: number): number {
   return cadenceMin >= DAY ? cadenceMin + 120 : cadenceMin * 2.5;
 }
+
+/** A cron run is cut at 15 minutes, so an older one still marked running is dead. */
+export const RUN_LIMIT_MIN = 15;
 
 export interface JobFacts {
   cadenceMin: number | null;
@@ -95,10 +107,11 @@ export function classifyJob(f: JobFacts): { verdict: Verdict; reason: string } {
   }
   if (f.lastStatus === "error") return { verdict: "critical", reason: "Last run failed" };
   const agoMin = (f.nowMs - f.lastStartMs) / 60000;
+  if (f.lastStatus === "running" && agoMin > RUN_LIMIT_MIN) {
+    return { verdict: "critical", reason: `Last run never finished (started ${fmtMin(agoMin)} ago)` };
+  }
   if (f.cadenceMin != null && agoMin > missedAfterMin(f.cadenceMin)) {
-    return f.lastStatus === "running"
-      ? { verdict: "critical", reason: `Last run never finished (started ${fmtMin(agoMin)} ago)` }
-      : { verdict: "critical", reason: `Missed: last start ${fmtMin(agoMin)} ago, expected every ${fmtMin(f.cadenceMin)}` };
+    return { verdict: "critical", reason: `Missed: last start ${fmtMin(agoMin)} ago, expected every ${fmtMin(f.cadenceMin)}` };
   }
   if (
     f.lastDurationMs != null && f.median7dMs != null && f.median7dMs > 0 &&
@@ -107,7 +120,7 @@ export function classifyJob(f: JobFacts): { verdict: Verdict; reason: string } {
     return { verdict: "warning", reason: `Slow: last run took over 3x its 7-day median` };
   }
   if (f.failures24h > 0) {
-    return { verdict: "warning", reason: `${f.failures24h} failed run(s) in 24h; last run ok` };
+    return { verdict: "warning", reason: `${f.failures24h} failed run(s) in 24h; last run ${f.lastStatus === "ok" ? "ok" : "not finished yet"}` };
   }
   return { verdict: "ok", reason: "" };
 }

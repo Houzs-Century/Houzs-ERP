@@ -17,6 +17,8 @@ import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { PageHeader } from '../../components/Layout';
 import { matchesSearch, soRefOfStamp, type SoRefStamp } from '../../lib/so-ref-search';
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from '../../vendor/scm/lib/deliver-before';
+import { DeliverBeforeText } from '../../vendor/scm/components/DeliverBeforeText';
 
 type LoadingLine = {
   id: string;
@@ -36,6 +38,7 @@ type LoadingDo = {
   city: string | null;
   state: string | null;
   customer_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   expected_delivery_at: string | null;
   lorry_plate: string | null;
   crew_driver_name: string | null;
@@ -140,6 +143,12 @@ export const LoadingList = () => {
                   <span className="inline-flex items-center gap-1">
                     <CalendarDays size={12} /> {fmtDate(d.customer_delivery_date ?? d.expected_delivery_at)}
                   </span>
+                  {d.customer_deliver_by_date && (
+                    <span className="inline-flex items-center gap-1">
+                      {DELIVER_BEFORE_LABEL}{' '}
+                      <DeliverBeforeText value={d.customer_deliver_by_date} late={isAfterDeliverBefore(d.customer_delivery_date ?? d.expected_delivery_at, d.customer_deliver_by_date)} className={null} toneClassName={null} />
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-1">
                     <Truck size={12} /> {d.lorry_plate ?? '—'}
                     {d.crew_driver_name ? ` · ${d.crew_driver_name}` : ''}

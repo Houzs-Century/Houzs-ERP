@@ -5,9 +5,11 @@ import { useToast } from "../../hooks/useToast";
 import { api } from "../../api/client";
 import { cn } from "../../lib/utils";
 import { DateField } from "../../vendor/scm/components/DateField";
-import type { EventType } from "./types";
+import type { EventType, ProjectStatus } from "./types";
 import { composeDefaultProjectName } from "./projectHelpers";
-import { OrganizerPicker, VenuePicker } from "./ProjectPickers";
+import { ContractorPicker, OrganizerPicker, VenuePicker } from "./ProjectPickers";
+import { STATUS_BY_VALUE } from "./projectStatus";
+import { NEW_PROJECT_DEFAULT_STATUS, NEW_PROJECT_STATUS_OPTIONS } from "../../vendor/scm/lib/pms-project-status";
 
 /* Canonical Malaysian states — aligned to `scm.my_localities` after mig 0172
    (owner 2026-07-22). PMS used to store an UPPERCASE short list (`JOHOR` /
@@ -62,6 +64,8 @@ export function CreateProjectPanel({
   const [venue, setVenue] = useState("");
   const [stateName, setStateName] = useState("");
   const [organizer, setOrganizer] = useState("");
+  const [contractor, setContractor] = useState("");
+  const [status, setStatus] = useState<ProjectStatus>(NEW_PROJECT_DEFAULT_STATUS);
   const [submitting, setSubmitting] = useState(false);
 
   const eventTypeSlug =
@@ -109,6 +113,8 @@ export function CreateProjectPanel({
         venue: venue.trim(),
         state: stateName.trim() || undefined,
         organizer: organizer.trim() || undefined,
+        contractor: contractor.trim() || undefined,
+        status,
       });
       toast.success(`Created ${res.code}`);
       onCreated(res.id);
@@ -208,6 +214,33 @@ export function CreateProjectPanel({
             )}
           </div>
         </div>
+        <div>
+          <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+            Fair Status
+          </div>
+          <div className="relative">
+            <span
+              className="pointer-events-none absolute left-3 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full"
+              style={{ background: STATUS_BY_VALUE[status]?.hex }}
+              aria-hidden
+            />
+            <select
+              aria-label="Fair Status"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as ProjectStatus)}
+              className="w-full appearance-none rounded-md border border-border bg-surface py-2 pl-7 pr-3 text-[13px] outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+            >
+              {NEW_PROJECT_STATUS_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="mt-1 text-[10px] text-ink-muted">
+            Pending until the fair is confirmed. Change it any time on Project Details.
+          </div>
+        </div>
       </PanelSection>
 
       <PanelSection title="Dates">
@@ -289,6 +322,15 @@ export function CreateProjectPanel({
           <OrganizerPicker
             value={organizer}
             onChange={(v) => setOrganizer(v ?? "")}
+          />
+        </div>
+        <div>
+          <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+            Contractor
+          </div>
+          <ContractorPicker
+            value={contractor}
+            onChange={(v) => setContractor(v ?? "")}
           />
         </div>
       </PanelSection>

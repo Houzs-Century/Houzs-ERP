@@ -67,7 +67,7 @@ describe('the Finance sidebar', () => {
       '/scm/supplier-notes',
       '/scm/daily-bank-cashbook',
     ]) expect(tos, `${to} is still reachable`).toContain(to);
-    for (const tab of ['je', 'gl', 'tb', 'close', 'check', 'bs', 'rp', 'ar', 'ap', 'corrections', 'collection', 'groups', 'products', 'logistics', 'departments', 'changesum']) {
+    for (const tab of ['je', 'gl', 'tb', 'close', 'check', 'bs', 'rp', 'ar', 'ap', 'corrections', 'collection', 'groups', 'products', 'ordercosts', 'logistics', 'departments', 'changesum']) {
       expect(tos, `tab ${tab} is deep-linked`).toContain(`/scm/accounting?tab=${tab}`);
     }
     /* The Overall P&L is gone (owner 2026-12-04), its Performance view before it (2026-11-28); their old
@@ -81,7 +81,7 @@ describe('the Finance sidebar', () => {
 
   it('folds Official receipts into Receipts: one entry, the old address a redirect', () => {
     const moneyIn = finance?.children?.find((g) => g.label === 'Money in')?.children ?? [];
-    expect(moneyIn[0]).toMatchObject({ to: '/scm/receipts', label: 'Receipts', anyAccess: ['scm.finance.money_in'] });
+    expect(moneyIn[0]).toMatchObject({ to: '/scm/receipts', label: 'Receipts', anyAccess: ['scm.finance.accounting'] });
     expect(moneyIn[0]?.anyPerm).toEqual(expect.arrayContaining(['*', 'scm.access', 'scm.payment_voucher.create', 'scm.payment_voucher.post', 'scm.sales_order.write']));
     expect(moneyIn.some((t) => t.to === '/scm/official-receipts')).toBe(false);
     expect(STAFF_LEGACY_REDIRECT_PATTERNS as readonly string[]).toContain('/scm/official-receipts');
@@ -99,7 +99,7 @@ describe('the Finance sidebar', () => {
     expect(labels.indexOf('Deposit invoices')).toBe(labels.indexOf('Currencies') + 1);
     expect(labels.indexOf('To do rules')).toBe(labels.indexOf('Deposit invoices') + 1);
     expect(setup.find((t) => t.label === 'Deposit invoices')).toMatchObject({
-      to: '/scm/finance/deposit-invoices', anyPerm: ['*', 'scm.access', 'scm.payment_voucher.post', 'scm.sales_order.write'], anyAccess: ['scm.finance.money_in'],
+      to: '/scm/finance/deposit-invoices', anyPerm: ['*', 'scm.access', 'scm.payment_voucher.post', 'scm.sales_order.write'], anyAccess: ['scm.finance.accounting'],
     });
   });
 
@@ -119,15 +119,15 @@ describe('the Finance sidebar', () => {
   it('splits the notes: the customer\'s and other debtor\'s under Money in, the supplier\'s under Money out', () => {
     const entries = (label: string) => flatten(finance?.children?.find((g) => g.label === label)?.children ?? []);
     expect(entries('Money in').find((t) => t.to === '/scm/credit-notes')?.label).toBe('Credit / debit notes');
-    expect(entries('Money in').find((t) => t.to === '/scm/credit-notes')?.anyAccess).toEqual(['scm.finance.money_in']);
+    expect(entries('Money in').find((t) => t.to === '/scm/credit-notes')?.anyAccess).toEqual(['scm.finance.accounting']);
     expect(entries('Money out').find((t) => t.to === '/scm/supplier-notes')?.label).toBe('Supplier & other creditor CN / DN');
-    expect(entries('Money out').find((t) => t.to === '/scm/supplier-notes')?.anyAccess).toEqual(['scm.finance.money_out']);
+    expect(entries('Money out').find((t) => t.to === '/scm/supplier-notes')?.anyAccess).toEqual(['scm.finance.accounting']);
   });
 
   it('names the Money-in pages as the redesign does', () => {
     const moneyIn = finance?.children?.find((g) => g.label === 'Money in')?.children ?? [];
     const byTo = (to: string) => moneyIn.find((t) => t.to === to);
-    expect(byTo('/scm/other-debtors')).toMatchObject({ label: 'Debtor maintenance', anyAccess: ['scm.finance.money_in'] });
+    expect(byTo('/scm/other-debtors')).toMatchObject({ label: 'Debtor maintenance', anyAccess: ['scm.finance.accounting'] });
     expect(byTo('/scm/unbilled-deliveries')).toMatchObject({ label: 'Not yet billed', anyAccess: ['scm.finance.outstanding'] });
     expect(byTo('/scm/credit-notes')?.label).toBe('Credit / debit notes');
     expect(byTo('/scm/receipts')?.label).toBe('Receipts');
@@ -156,7 +156,7 @@ describe('the Finance sidebar', () => {
       ['Stock close', '/scm/accounting?tab=close'],
       ['Commission release', '/scm/accounting?tab=commrel'],
     ]);
-    for (const t of entries('Books')) expect(t, t.label).toMatchObject({ anyPerm: ['*', 'scm.access'], anyAccess: ['scm.finance.books'] });
+    for (const t of entries('Books')) expect(t, t.label).toMatchObject({ anyPerm: ['*', 'scm.access'], anyAccess: ['scm.finance.accounting'] });
     expect(entries('Setup').map((t) => t.label)).toEqual([
       'Chart of accounts', 'Opening balance', 'Item groups', 'Recon setup', 'Currencies', 'Deposit invoices', 'To do rules', 'Delivery to Invoice',
     ]);

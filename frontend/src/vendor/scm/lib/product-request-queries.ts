@@ -151,6 +151,17 @@ export const productText = (r: Pick<ProductRequest, 'lines'>): string => {
   return r.lines.length === 1 ? first : `${first} +${r.lines.length - 1} more`;
 };
 
+/** The one search rule for desktop and phone (2990-0091): the PDR no., the status in words, the PC Order or PO no., and the products, people and places the list shows. */
+export const requestMatchesSearch = (r: ProductRequest, term: string): boolean => {
+  const q = term.trim().toLowerCase();
+  if (!q) return true;
+  return [
+    r.request_no, REQUEST_STATUS[r.status].label, r.pco?.pcNumber, r.po?.poNumber,
+    ...r.lines.map(lineProductText), r.requested_by_name, r.supplier?.name, r.deliveryLocation?.name,
+    REQUEST_TYPE_LABEL[r.request_type], APPLICATION_LABEL[r.application],
+  ].some((v) => (v ?? '').toLowerCase().includes(q));
+};
+
 /** Every unit on the request. */
 export const totalQty = (r: Pick<ProductRequest, 'lines'>): number => r.lines.reduce((sum, l) => sum + (Number(l.qty) || 0), 0);
 
@@ -217,6 +228,41 @@ export const useApproveProductRequest = () => {
   });
 };
 
+/** What a bulk approve did: each request is approved on its own, so one refusal never stops the rest. */
+export type BulkApproveOutcome = {
+  approved: string[];
+  failed: Array<{ requestNo: string; message: string }>;
+  pendingModels: number;
+};
+
+/** Approves the requests one after another through `approveOne`, collecting every refusal instead of stopping at the first. */
+export async function approveEach(
+  requests: ReadonlyArray<{ id: string; request_no: string }>,
+  approveOne: (id: string) => Promise<{ pendingModels: number }>,
+): Promise<BulkApproveOutcome> {
+  const out: BulkApproveOutcome = { approved: [], failed: [], pendingModels: 0 };
+  for (const r of requests) {
+    try {
+      const res = await approveOne(r.id);
+      out.approved.push(r.request_no);
+      out.pendingModels += Number(res.pendingModels) || 0;
+    } catch (e) {
+      out.failed.push({ requestNo: r.request_no, message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return out;
+}
+
+/** The Purchaser approves several waiting requests at once; each goes through the same approve route as a single one. */
+export const useBulkApproveProductRequests = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (requests: ReadonlyArray<{ id: string; request_no: string }>) => approveEach(requests, (id) =>
+      authedFetch<{ ok: true; needsModel: boolean; pendingModels: number }>(`/product-requests/${id}/approve`, { method: 'POST', body: JSON.stringify({ note: null }) })),
+    onSettled: () => invalidate(qc),
+  });
+};
+
 export const useRejectProductRequest = () => {
   const qc = useQueryClient();
   return useMutation({
@@ -279,6 +325,74 @@ export const useCloseProductRequest = () => {
       authedFetch<{ ok: true }>(`/product-requests/${id}/close`, { method: 'POST', body: JSON.stringify({ note: note ?? null }) }),
     onSuccess: () => invalidate(qc),
     onError: writeFailedAs('The request was not closed'),
+  });
+};
+
+/** One line of an amendment: a kept line names its id; an added line names its SKU. */
+export type AmendLineInput = { id: string | null; itemCode: string | null; qty: number; unitPriceSen: number | null; remarks: string | null };
+export type AmendmentLine = { id: string | null; line_no: number | null; item_code: string | null; qty: number; unit_price_sen: number | null; remarks: string | null };
+export type ProductRequestAmendmentStatus = 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+export type ProductRequestAmendment = {
+  id: string;
+  amendment_no: string;
+  status: ProductRequestAmendmentStatus;
+  reason: string | null;
+  old_lines: AmendmentLine[];
+  new_lines: AmendmentLine[];
+  requested_by: number;
+  requested_by_name: string | null;
+  requested_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  po_amendment_no: string | null;
+};
+
+/** Ticket 2990-0080: an approved request, or one with its order, is changed by an amendment. */
+export const mayAmend = (r: Pick<ProductRequest, 'status'>, amendments: readonly Pick<ProductRequestAmendment, 'status'>[]): boolean =>
+  (r.status === 'APPROVED' || orderIssued(r)) && !amendments.some((a) => a.status === 'REQUESTED');
+
+export const AMENDMENT_STATUS: Record<ProductRequestAmendmentStatus, { label: string; tone: string }> = {
+  REQUESTED: { label: 'Waiting for approval', tone: 'var(--c-orange)' },
+  APPROVED: { label: 'Approved', tone: 'var(--c-green, #2f7d32)' },
+  REJECTED: { label: 'Rejected', tone: 'var(--c-festive-b, #B8331F)' },
+  WITHDRAWN: { label: 'Withdrawn', tone: 'var(--fg-muted)' },
+};
+
+/** The lines of an amendment, in one line: each SKU and its qty. */
+export const amendLinesText = (lines: readonly AmendmentLine[]): string => lines.map((l) => `${l.item_code ?? '?'} x${l.qty}`).join('; ');
+
+export const useProductRequestAmendments = (requestId: string | null) => useQuery({
+  queryKey: ['product-request-amendments', requestId],
+  queryFn: () => authedFetch<{ amendments: ProductRequestAmendment[] }>(`/product-requests/amendments?requestId=${encodeURIComponent(requestId ?? '')}`),
+  enabled: !!requestId,
+});
+
+const invalidateAmendments = (qc: ReturnType<typeof useQueryClient>) => {
+  invalidate(qc);
+  void qc.invalidateQueries({ queryKey: ['product-request-amendments'] });
+};
+
+export const useRaiseProductRequestAmendment = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { requestId: string; reason: string | null; lines: AmendLineInput[] }) =>
+      authedFetch<{ ok: true; amendment: ProductRequestAmendment }>('/product-requests/amendments', { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: () => invalidateAmendments(qc),
+    onError: writeFailedAs('The amendment was not sent'),
+  });
+};
+
+export const useDecideProductRequestAmendment = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action, note }: { id: string; action: 'approve' | 'reject' | 'withdraw'; note: string | null }) =>
+      authedFetch<{ ok: true; poAmendmentNo?: string | null }>(`/product-requests/amendments/${id}/${action}`, { method: 'PATCH', body: JSON.stringify({ note }) }),
+    onSuccess: () => {
+      invalidateAmendments(qc);
+      void qc.invalidateQueries({ queryKey: ['po-amendments'] });
+    },
+    onError: writeFailedAs('The amendment was not changed'),
   });
 };
 

@@ -1,4 +1,6 @@
 
+import { applyListConditions, readListConditions } from '../lib/list-column-conditions';
+import { CO_CONDITION_TARGETS } from '../lib/consignment-list-conditions';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -39,7 +41,7 @@ import {
   loadFabricTierAddonConfig,
   loadModelFabricTierOverrides,
   loadCompartmentFabricTierOverrides,
-  loadModelSofaModulePrices,
+  loadSofaSellingBasis,
   loadModelSofaModuleCostRows,
   type MfgItemForRecompute,
   type RecomputedLine,
@@ -189,10 +191,12 @@ consignmentOrders.get('/', async (c) => {
     if (status) q = q.eq('status', status);
     if (debtor) q = q.ilike('debtor_name', `%${debtor}%`);
     const qText = c.req.query('q');
+    const conds = readListConditions(c.req.query('cols'), CO_CONDITION_TARGETS);
     if (qText) { const s = escapeForOr(qText); if (s) q = q.or(`doc_no.ilike.%${s}%,debtor_name.ilike.%${s}%`); }
     const outstanding = c.req.query('outstanding') === '1';
     if (outstanding) q = q.gt('balance_sen', 0);
     q = scopeToCompany(q, c);
+    q = applyListConditions(q, conds);
     q = q.range(page * pageSize, page * pageSize + pageSize - 1);
     const res = await q;
     if (res.error) return c.json({ error: 'load_failed', reason: res.error.message }, 500);
@@ -208,6 +212,7 @@ consignmentOrders.get('/', async (c) => {
       if (qText) { const s = escapeForOr(qText); if (s) mq = mq.or(`doc_no.ilike.%${s}%,debtor_name.ilike.%${s}%`); }
       if (outstanding) mq = mq.gt('balance_sen', 0);
       mq = scopeToCompany(mq, c);
+      mq = applyListConditions(mq, conds);
       return mq.order('doc_no').range(mfrom, mto);
     });
     if (moneyRes.error) return c.json({ error: 'load_failed', reason: moneyRes.error.message }, 500);
@@ -470,6 +475,7 @@ consignmentOrders.get('/:docNo', async (c) => {
    verbatim (mfg-sales-orders gates it on scm.so.attribute_other), so a scoped
    rep can book a new consignment order under someone else's name. */
 consignmentOrders.post('/', async (c) => {
+  const co = requireActiveCompanyId(c); if (!co.ok) return c.json(co.refusal, 409);
   let body: Record<string, unknown>;
   try { body = (await c.req.json()) as Record<string, unknown>; } catch { return c.json({ error: 'invalid_json' }, 400); }
   const customerName = (body.debtorName ?? body.customerName) as string | undefined;
@@ -568,7 +574,7 @@ consignmentOrders.post('/', async (c) => {
       p_name:  customerName,
       p_phone: normPhone,
       p_email: typeof body.email === 'string' && body.email.trim() ? body.email.trim() : null,
-      p_company_id: activeCompanyId(c) ?? null,
+      p_company_id: co.companyId,
     });
     if (customerErr) {
       console.error('[consignment-order] customer resolve failed:', customerErr.message ?? customerErr);
@@ -582,16 +588,17 @@ consignmentOrders.post('/', async (c) => {
     if (!itemCode) return null;
     const product = lineProducts[idx] ?? null;
     const [fabric, sellingTiers] = await Promise.all([
-      loadFabricByCode(sb, (it.variants as { fabricCode?: string } | null)?.fabricCode ?? null),
-      loadFabricSellingTiers(sb, (it.variants as { fabricId?: string } | null)?.fabricId ?? null),
+      loadFabricByCode(sb, (it.variants as { fabricCode?: string } | null)?.fabricCode ?? null, activeCompanyId(c)),
+      loadFabricSellingTiers(sb, (it.variants as { fabricId?: string } | null)?.fabricId ?? null, activeCompanyId(c)),
     ]);
-    const [sofaModulePrices, sofaModuleCostRows] = product?.category === 'SOFA'
+    const [sofaSelling, sofaModuleCostRows] = product?.category === 'SOFA'
       ? await Promise.all([
-          loadModelSofaModulePrices(
+          loadSofaSellingBasis(
             sb,
+            c,
             product.base_model,
             String((it.variants as { depth?: unknown } | null)?.depth ?? '24'),
-            activeCompanyId(c),
+            it.variants,
           ),
           loadModelSofaModuleCostRows(sb, product.base_model, activeCompanyId(c)),
         ])
@@ -603,7 +610,7 @@ consignmentOrders.post('/', async (c) => {
       unitPriceSen: Number(it.unitPriceSen ?? 0),
       variants:       (it.variants as MfgItemForRecompute['variants']) ?? null,
     };
-    return recomputeFromSnapshot(draft, product, fabric, cachedConfig, cachedCombos, sofaModulePrices, sellingTiers, cachedFabricAddonConfig, null, null, cachedSpecialAddons, sofaModuleCostRows, cachedModelOverrides, cachedCompartmentOverrides);
+    return recomputeFromSnapshot(draft, product, fabric, cachedConfig, cachedCombos, sofaSelling, sellingTiers, cachedFabricAddonConfig, null, null, cachedSpecialAddons, sofaModuleCostRows, cachedModelOverrides, cachedCompartmentOverrides);
   }));
 
   const itemRows = await Promise.all(items.map(async (it, idx) => {
@@ -688,7 +695,7 @@ consignmentOrders.post('/', async (c) => {
   const { error: hErr } = await insertWithDocNoRetry<{ doc_no: string }>(
     () => nextDocNo(sb, c),
     (n) => { docNo = n; return sb.from('consignment_sales_orders').insert({
-    company_id: activeCompanyId(c),
+    company_id: co.companyId,
     doc_no: docNo,
     transfer_to: (body.transferTo as string) ?? null,
     so_date: dateOrNull(body.soDate) ?? todayMyt(),
@@ -1248,21 +1255,22 @@ consignmentOrders.post('/:docNo/items', async (c) => {
   const [cachedConfig, productLite, fabricLite, sofaCombosLite, sellingTiersLite, fabricAddonConfigLite, specialAddonsLite, modelOverridesLite, compartmentOverridesLite] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
     loadProductByCode(sb, itemCodeStr, activeCompanyId(c)),
-    loadFabricByCode(sb, variantsObj?.fabricCode ?? null),
+    loadFabricByCode(sb, variantsObj?.fabricCode ?? null, activeCompanyId(c)),
     loadActiveSofaCombos(sb),
-    loadFabricSellingTiers(sb, (variantsObj as { fabricId?: string } | null)?.fabricId ?? null),
+    loadFabricSellingTiers(sb, (variantsObj as { fabricId?: string } | null)?.fabricId ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
     loadModelFabricTierOverrides(sb),
     loadCompartmentFabricTierOverrides(sb),
   ]);
-  const [sofaModulePricesLite, sofaModuleCostRowsLite] = productLite?.category === 'SOFA'
+  const [sofaSellingLite, sofaModuleCostRowsLite] = productLite?.category === 'SOFA'
     ? await Promise.all([
-        loadModelSofaModulePrices(
+        loadSofaSellingBasis(
           sb,
+          c,
           productLite.base_model,
           String((variantsObj as { depth?: unknown } | null)?.depth ?? '24'),
-          activeCompanyId(c),
+          variantsObj,
         ),
         loadModelSofaModuleCostRows(sb, productLite.base_model, activeCompanyId(c)),
       ])
@@ -1279,7 +1287,7 @@ consignmentOrders.post('/:docNo/items', async (c) => {
     fabricLite,
     cachedConfig,
     sofaCombosLite,
-    sofaModulePricesLite,
+    sofaSellingLite,
     sellingTiersLite,
     fabricAddonConfigLite,
     null,
@@ -1404,21 +1412,22 @@ consignmentOrders.patch('/:docNo/items/:itemId', async (c) => {
     const [cfg, prodLite, fabLite, sofaCombosPatch, sellingTiersPatch, fabricAddonConfigPatch, specialAddonsPatch, modelOverridesPatch, compartmentOverridesPatch] = await Promise.all([
       loadMaintenanceConfig(sb, activeCompanyId(c)),
       loadProductByCode(sb, itemCodeAfter, activeCompanyId(c)),
-      loadFabricByCode(sb, variantsAfter?.fabricCode ?? null),
+      loadFabricByCode(sb, variantsAfter?.fabricCode ?? null, activeCompanyId(c)),
       loadActiveSofaCombos(sb),
-      loadFabricSellingTiers(sb, (variantsAfter as { fabricId?: string } | null)?.fabricId ?? null),
+      loadFabricSellingTiers(sb, (variantsAfter as { fabricId?: string } | null)?.fabricId ?? null, activeCompanyId(c)),
       loadFabricTierAddonConfig(sb, activeCompanyId(c)),
       loadSpecialAddons(sb, activeCompanyId(c)),
       loadModelFabricTierOverrides(sb),
       loadCompartmentFabricTierOverrides(sb),
     ]);
-    const [sofaModulePricesPatch, sofaModuleCostRowsPatch] = prodLite?.category === 'SOFA'
+    const [sofaSellingPatch, sofaModuleCostRowsPatch] = prodLite?.category === 'SOFA'
       ? await Promise.all([
-          loadModelSofaModulePrices(
+          loadSofaSellingBasis(
             sb,
+            c,
             prodLite.base_model,
             String((variantsAfter as { depth?: unknown } | null)?.depth ?? '24'),
-            activeCompanyId(c),
+            variantsAfter,
           ),
           loadModelSofaModuleCostRows(sb, prodLite.base_model, activeCompanyId(c)),
         ])
@@ -1435,7 +1444,7 @@ consignmentOrders.patch('/:docNo/items/:itemId', async (c) => {
       fabLite,
       cfg,
       sofaCombosPatch,
-      sofaModulePricesPatch,
+      sofaSellingPatch,
       sellingTiersPatch,
       fabricAddonConfigPatch,
       null,

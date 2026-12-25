@@ -35,6 +35,7 @@ export interface DetailForecast {
   totals: { cogs_total: LayeredTotal; gross_profit: LayeredTotal; total_cost: LayeredTotal; net_profit: LayeredTotal };
   split: { sales: LayerSplit; cost: LayerSplit; net: LayerSplit };
   estimated: boolean;
+  plan: { cogs_total: number; gross_profit: number; total_cost: number; net_profit: number; uses_actual: boolean };
   last_event: { id: number; code: string | null; name: string | null; start_date: string | null } | null;
   last_event_error: string | null;
 }
@@ -66,4 +67,9 @@ export function parseForecastInput(text: string): { ok: true; amount: number | n
 export async function saveForecast(projectId: number, line: ForecastLine, amount: number | null): Promise<void> {
   if (amount == null) await api.del(`/api/project-forecast/${projectId}/${line}`);
   else await api.put(`/api/project-forecast/${projectId}/${line}`, { amount });
+}
+
+/** A line's planned figure (owner 2026-12-12): the shown estimate until the actual arrives, then the typed Forecast, else the last event's. */
+export function planOf(line: LayeredLine): number | null {
+  return line.source !== "actual" ? line.amount : line.forecast ?? line.last_event;
 }

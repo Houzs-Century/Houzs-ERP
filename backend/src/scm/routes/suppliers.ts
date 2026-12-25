@@ -727,6 +727,8 @@ export const createSupplierBindingHandler = async (c: any) => {
     notes: (body.notes as string) ?? null,
   };
   if (priceMatrix !== undefined) row.price_matrix = priceMatrix;
+  const matrixUnit = unitPriceFromMatrix(priceMatrix);
+  if (!(Number(row.unit_price_sen) > 0) && matrixUnit !== null) row.unit_price_sen = matrixUnit;
 
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
@@ -813,6 +815,8 @@ export const createSupplierBindingsBatchHandler = async (c: any) => {
       try {
         const pm = validatePriceMatrix(b.priceMatrix, cat);
         if (pm !== undefined) row.price_matrix = pm;
+        const pmUnit = unitPriceFromMatrix(pm);
+        if (!(Number(row.unit_price_sen) > 0) && pmUnit !== null) row.unit_price_sen = pmUnit;
       } catch {
         skipped += 1;
         continue;
@@ -870,6 +874,15 @@ export const createSupplierBindingsBatchHandler = async (c: any) => {
 };
 suppliers.post('/:id/bindings/batch', createSupplierBindingsBatchHandler);
 
+/** The flat P2 (cost tier) of a bedframe-style price matrix, which a binding's
+ *  unit price must mirror so the product page does not read RM 0.00 beside it. */
+export function unitPriceFromMatrix(matrix: unknown): number | null {
+  if (!matrix || typeof matrix !== 'object' || Array.isArray(matrix)) return null;
+  const p2 = (matrix as Record<string, unknown>).P2;
+  const n = typeof p2 === 'number' ? p2 : typeof p2 === 'string' && p2 !== '' ? Number(p2) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- bare-Hono handler, mirrors createSupplierBindingHandler
 export const patchSupplierBindingHandler = async (c: any) => {
   const bindingId = c.req.param('bindingId');
@@ -894,6 +907,15 @@ export const patchSupplierBindingHandler = async (c: any) => {
   const supabase = c.get('supabase');
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
+  const supplierId = c.req.param('id');
+  const { data: ofSupplier, error: ofErr } = await scopeToCompanyId(supabase
+    .from('supplier_material_bindings')
+    .select('id')
+    .eq('id', bindingId)
+    .eq('supplier_id', supplierId), co.companyId)
+    .maybeSingle();
+  if (ofErr) return c.json({ error: 'load_failed', reason: ofErr.message }, 500);
+  if (!ofSupplier) return c.json(NOT_THIS_COMPANY, 404);
 
   if (body.priceMatrix !== undefined) {
     const { data: existing } = await scopeToCompanyId(supabase
@@ -907,6 +929,8 @@ export const patchSupplierBindingHandler = async (c: any) => {
     const cat = await categoryForMaterial(supabase, kind, code, co.companyId);
     try {
       updates.price_matrix = validatePriceMatrix(body.priceMatrix, cat);
+      const unit = unitPriceFromMatrix(updates.price_matrix);
+      if (body.unitPriceSen === undefined && unit !== null) updates.unit_price_sen = unit;
     } catch (e) {
       const reason = e instanceof Error ? e.message : 'invalid_price_matrix';
       return c.json({ error: 'invalid_price_matrix', reason }, 400);
@@ -946,7 +970,7 @@ export const patchSupplierBindingHandler = async (c: any) => {
     }
   }
 
-  const { data, error } = await scopeToCompanyId(supabase.from('supplier_material_bindings').update(updates).eq('id', bindingId), co.companyId).select(BINDING_COLS).maybeSingle();
+  const { data, error } = await scopeToCompanyId(supabase.from('supplier_material_bindings').update(updates).eq('id', bindingId).eq('supplier_id', supplierId), co.companyId).select(BINDING_COLS).maybeSingle();
   if (error) {
     if (error.code === '42501') return c.json({ error: 'forbidden', reason: error.message }, 403);
     if (error.code === '23505') return c.json({ error: 'duplicate_binding', message: DUPLICATE_BINDING_MESSAGE }, 409);

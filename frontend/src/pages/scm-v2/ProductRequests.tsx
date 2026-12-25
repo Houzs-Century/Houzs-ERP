@@ -21,14 +21,14 @@
 // ----------------------------------------------------------------------------
 
 import { useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Paperclip, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { activeOptions, maintPickerValues } from '@2990s/shared';
 import {
-  APPLICATION_LABEL, REQUEST_STATUS, REQUEST_TYPE_LABEL, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
-  mayClose, mayRaisePco, needsModel, pcoNewFromRequestPath, poNewFromRequestPath, productText, requesterMayChange, specText, totalQty,
-  fetchProductRequestFileBlobUrl, useApproveProductRequest, useCloseProductRequest, useCreateModelFromRequest, useCreateProductRequest, useDeleteProductRequestFile, useLinkSkuToRequestLine,
+  AMENDMENT_STATUS, APPLICATION_LABEL, REQUEST_STATUS, amendLinesText, mayAmend, useDecideProductRequestAmendment, useProductRequestAmendments, type ProductRequestAmendment, REQUEST_TYPE_LABEL, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
+  mayClose, mayRaisePco, needsModel, pcoNewFromRequestPath, poNewFromRequestPath, productText, requestMatchesSearch, requesterMayChange, specText, totalQty,
+  fetchProductRequestFileBlobUrl, useApproveProductRequest, useBulkApproveProductRequests, useCloseProductRequest, useCreateModelFromRequest, useCreateProductRequest, useDeleteProductRequestFile, useLinkSkuToRequestLine,
   useProductRequest, useProductRequestFiles, useProductRequestSupplierOptions, useProductRequests, useRejectProductRequest, useUpdateProductRequest, useUploadProductRequestFile, useWithdrawProductRequest,
   type ProductRequest, type ProductRequestApplication, type ProductRequestInput, type ProductRequestLine, type ProductRequestLineInput, type ProductRequestType,
 } from '../../vendor/scm/lib/product-request-queries';
@@ -38,6 +38,7 @@ import { useFabricTrackings, fabricOptionLabel } from '../../vendor/scm/lib/fabr
 import { useWarehouses } from '../../vendor/scm/lib/inventory-queries';
 import { sortByNumeric, sortByText } from '../../vendor/scm/lib/sort-options';
 import { Modal } from '../../vendor/scm/components/Modal';
+import { ProductRequestAmendModal } from './ProductRequestAmendModal';
 import { DocFilesCard } from '../../vendor/scm/components/DocFilesCard';
 import { fileToBase64, PV_FILE_ACCEPT, type PvFilePayload } from '../../vendor/scm/lib/payment-voucher-queries';
 import { docFileMime } from '../../vendor/scm/lib/doc-file-mime';
@@ -93,15 +94,27 @@ export const ProductRequests = () => {
   const mayRequest = listQ.data?.mayRequest ?? false;
   const [filter, setFilter] = useState<Filter>('all');
   const rows = useMemo(() => listQ.data?.requests ?? [], [listQ.data]);
-  const visible = useMemo(() => rows.filter((r) => inFilter(r, filter)), [rows, filter]);
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') ?? '';
+  const onSearch = (next: string) => setParams((prev) => {
+    const p = new URLSearchParams(prev);
+    if (next) p.set('q', next); else p.delete('q');
+    return p;
+  }, { replace: true });
+  const visible = useMemo(() => rows.filter((r) => inFilter(r, filter) && requestMatchesSearch(r, search)), [rows, filter, search]);
 
   const [openId, setOpenId] = useState<string | null>(null);
   const detailQ = useProductRequest(openId);
   const detail = detailQ.data?.request ?? null;
+  const amendmentsQ = useProductRequestAmendments(openId);
+  const [amendFor, setAmendFor] = useState<ProductRequest | null>(null);
   const [form, setForm] = useState<{ mode: 'new' } | { mode: 'edit'; req: ProductRequest } | null>(null);
   const [buildFor, setBuildFor] = useState<{ request: ProductRequest; line: ProductRequestLine; existing: boolean } | null>(null);
   const withdraw = useWithdrawProductRequest();
   const approve = useApproveProductRequest();
+  const bulkApprove = useBulkApproveProductRequests();
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const pickedRows = useMemo(() => visible.filter((r) => picked.has(r.id) && awaitsPurchaser(r)), [visible, picked]);
   const reject = useRejectProductRequest();
   const close = useCloseProductRequest();
 
@@ -146,6 +159,43 @@ export const ProductRequests = () => {
     if (!ok) return;
     approve.mutate({ id: r.id }, { onSuccess: (res) => { if (res.needsModel) void notify({ title: 'Approved', body: `Build the Model and SKU on ${res.pendingModels} line${res.pendingModels === 1 ? '' : 's'} next — each line has a button for it.` }); } });
   };
+  const untick = (done: ProductRequest[]) => setPicked((prev) => {
+    const next = new Set(prev);
+    for (const r of done) next.delete(r.id);
+    return next;
+  });
+  const onBulkApprove = async () => {
+    const list = pickedRows;
+    if (!list.length) return;
+    const pcs = list.reduce((a, r) => a + totalQty(r), 0);
+    const pending = list.reduce((a, r) => a + linesNeedingModel(r).length, 0);
+    const ok = await askConfirm({
+      title: `Approve ${list.length} request${list.length === 1 ? '' : 's'}?`,
+      body: `${list.map((r) => r.request_no).join(', ')} — ${pcs} pcs in all.`
+        + (pending > 0 ? ` ${pending} line${pending === 1 ? '' : 's'} ask${pending === 1 ? 's' : ''} for a Model the catalogue does not have yet — build the Model and SKU on each after approving.` : ''),
+      confirmLabel: `Approve ${list.length}`,
+    });
+    if (!ok) return;
+    const res = await bulkApprove.mutateAsync(list);
+    untick(list.filter((r) => !res.failed.some((f) => f.requestNo === r.request_no)));
+    const parts = [`${res.approved.length} of ${list.length} approved.`];
+    if (res.pendingModels > 0) parts.push(`Build the Model and SKU on ${res.pendingModels} line${res.pendingModels === 1 ? '' : 's'} next — each line has a button for it.`);
+    if (res.failed.length) parts.push(`Not approved: ${res.failed.map((f) => `${f.requestNo} (${f.message})`).join('; ')} — they stay ticked.`);
+    void notify({ title: res.failed.length ? 'Some requests were not approved' : 'Approved', body: parts.join(' ') });
+  };
+  const onBulkReject = async () => {
+    const list = pickedRows;
+    if (!list.length) return;
+    const note = await askPrompt({
+      title: `Reject ${list.length} request${list.length === 1 ? '' : 's'}?`,
+      body: `${list.map((r) => r.request_no).join(', ')}. Each requester reads the same reason, fixes the request and can send it again.`,
+      confirmLabel: `Reject ${list.length}`,
+      input: { label: 'Why they are rejected', placeholder: 'e.g. these lines already come in this fabric — pick that SKU', required: true },
+    });
+    if (!note) return;
+    for (const r of list) reject.mutate({ id: r.id, note });
+    untick(list);
+  };
   const onReject = async (r: ProductRequest) => {
     const note = await askPrompt({
       title: `Reject ${r.request_no}?`,
@@ -182,6 +232,16 @@ export const ProductRequests = () => {
             </label>
           )}
           <span style={{ flex: 1 }} />
+          {approver && pickedRows.length > 0 && (
+            <Button variant="primary" size="sm" onClick={() => void onBulkApprove()} disabled={bulkApprove.isPending}>
+              {bulkApprove.isPending ? 'Approving…' : `Approve ${pickedRows.length} selected`}
+            </Button>
+          )}
+          {approver && pickedRows.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => void onBulkReject()} disabled={reject.isPending}>
+              {`Reject ${pickedRows.length} selected`}
+            </Button>
+          )}
           {mayRequest && (
             <Button variant="primary" size="sm" onClick={() => setForm({ mode: 'new' })}>
               <Plus size={16} strokeWidth={1.75} /> New request
@@ -194,10 +254,19 @@ export const ProductRequests = () => {
             exportName="product-requests"
             columns={columns}
             rows={listQ.data ? visible : null}
+            search={{ value: search, onChange: onSearch, placeholder: 'Search PDR no., status, PCO or PO no.', scope: 'loaded', totalRecords: visible.length, loadedLimit: 500 }}
+            resetFilters={{ active: search.trim() !== '', onReset: () => onSearch('') }}
             loading={listQ.isLoading}
             error={listQ.isError ? `The requests could not be loaded — ${listQ.error instanceof Error ? listQ.error.message : 'something went wrong.'}` : null}
-            emptyLabel={rows.length > 0 ? 'No request in this view — pick another filter.' : (approver ? 'No product request has been raised yet.' : 'You have not raised a product request yet — New request asks the Purchaser for new products or a repack.')}
+            emptyLabel={rows.length > 0 ? (search.trim() ? `No request matches "${search.trim()}" in this view — clear the search or pick another filter.` : 'No request in this view — pick another filter.') : (approver ? 'No product request has been raised yet.' : 'You have not raised a product request yet — New request asks the Purchaser for new products or a repack.')}
             getRowKey={(r) => r.id}
+            selection={approver ? {
+              selectedIds: picked,
+              onToggle: (id) => setPicked((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }),
+              onToggleAll: (keys, allSelected) => setPicked((prev) => { const next = new Set(prev); for (const k of keys) { if (allSelected) next.delete(k); else next.add(k); } return next; }),
+              isDisabled: (id) => !visible.some((r) => r.id === id && awaitsPurchaser(r)),
+              rowLabel: (r) => r.request_no,
+            } : undefined}
             getRowStyle={(r) => (r.status === 'WITHDRAWN' || r.status === 'CLOSED' ? { opacity: 0.55 } : undefined)}
           />
         </div>
@@ -229,6 +298,9 @@ export const ProductRequests = () => {
               )}
               {approver && mayRaisePco(detail) && (
                 <Button variant="secondary" size="sm" onClick={() => navigate(poNewFromRequestPath(detail.id))}>Raise PO</Button>
+              )}
+              {(approver || mine(detail)) && amendmentsQ.data && mayAmend(detail, amendmentsQ.data.amendments) && (
+                <Button variant="secondary" size="sm" onClick={() => setAmendFor(detail)}>Amend</Button>
               )}
               {approver && mayClose(detail) && (
                 <Button variant="ghost" size="sm" onClick={() => void onClose(detail)} disabled={close.isPending}>Close request</Button>
@@ -271,9 +343,14 @@ export const ProductRequests = () => {
             request={detail}
             onBuild={approver && detail.status === 'APPROVED' ? (line, existing) => setBuildFor({ request: detail, line, existing }) : null}
           />
+          {(amendmentsQ.data?.amendments.length ?? 0) > 0 && (
+            <Amendments amendments={amendmentsQ.data?.amendments ?? []} approver={approver} me={me} />
+          )}
           <RequestFiles request={detail} canWrite={approver || mine(detail)} approver={approver} />
         </Modal>
       )}
+
+      {amendFor && <ProductRequestAmendModal request={amendFor} onClose={() => setAmendFor(null)} />}
 
       {buildFor && (
         <Modal title={`${buildFor.existing ? 'Existing SKU' : 'Create Model + SKU'} — ${buildFor.request.request_no} line ${buildFor.line.line_no}`} onClose={() => setBuildFor(null)} width="min(560px, 100%)"
@@ -320,6 +397,56 @@ function RequestFiles({ request, canWrite, approver }: { request: ProductRequest
       onRemove={(fileId) => remove.mutateAsync({ id: request.id, fileId })}
       openUrl={(fileId) => fetchProductRequestFileBlobUrl(request.id, fileId)}
     />
+  );
+}
+
+function Amendments({ amendments, approver, me }: { amendments: ProductRequestAmendment[]; approver: boolean; me: number }) {
+  const decide = useDecideProductRequestAmendment();
+  const askConfirm = useConfirm();
+  const askPrompt = usePrompt();
+  const notify = useNotify();
+  const onApprove = async (a: ProductRequestAmendment) => {
+    const ok = await askConfirm({ title: `Approve ${a.amendment_no}?`, body: `The request lines become: ${amendLinesText(a.new_lines)}. A PC Order follows at once; a Purchase Order gets a PO amendment for the PO desk.`, confirmLabel: 'Approve' });
+    if (!ok) return;
+    decide.mutate({ id: a.id, action: 'approve', note: null }, {
+      onSuccess: (res) => { if (res.poAmendmentNo) void notify({ title: 'Approved', body: `${res.poAmendmentNo} is waiting on the PO desk.` }); },
+    });
+  };
+  const onReject = async (a: ProductRequestAmendment) => {
+    const note = await askPrompt({ title: `Reject ${a.amendment_no}?`, body: 'The request stays as it is.', confirmLabel: 'Reject', input: { label: 'Why it is rejected', placeholder: 'e.g. the supplier cannot make 3 by then', required: true } });
+    if (!note) return;
+    decide.mutate({ id: a.id, action: 'reject', note });
+  };
+  const onWithdraw = async (a: ProductRequestAmendment) => {
+    const ok = await askConfirm({ title: `Withdraw ${a.amendment_no}?`, body: 'The request stays as it is.', confirmLabel: 'Withdraw', danger: true });
+    if (!ok) return;
+    decide.mutate({ id: a.id, action: 'withdraw', note: null });
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }} aria-label="Amendments">
+      <div style={{ ...soft, textTransform: 'uppercase', letterSpacing: '0.04em', fontSize: 'var(--fs-11)' }}>Amendments</div>
+      {amendments.map((a) => (
+        <div key={a.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, fontSize: 'var(--fs-13)', padding: '6px 0', borderBottom: '1px solid var(--line, #ece9e2)' }}>
+          <span style={mono}>{a.amendment_no}</span>
+          <span style={{ fontSize: 'var(--fs-11)', fontWeight: 600, color: AMENDMENT_STATUS[a.status].tone }}>{AMENDMENT_STATUS[a.status].label}</span>
+          <span style={soft}>{a.requested_by_name ?? '—'} · {fmtDateOrDash(a.requested_at)}</span>
+          <span style={{ ...soft, ...mono, flexBasis: '100%' }}>{amendLinesText(a.old_lines)} → {amendLinesText(a.new_lines)}</span>
+          {a.reason && <span style={{ flexBasis: '100%' }}>{a.reason}</span>}
+          {a.decision_note && <span style={{ ...soft, flexBasis: '100%' }}>{a.decided_by ?? 'The Purchaser'}: {a.decision_note}</span>}
+          {a.po_amendment_no && <span style={soft}>PO amendment {a.po_amendment_no}</span>}
+          <span style={{ flex: 1 }} />
+          {a.status === 'REQUESTED' && approver && (
+            <Button variant="primary" size="sm" onClick={() => void onApprove(a)} disabled={decide.isPending}>Approve</Button>
+          )}
+          {a.status === 'REQUESTED' && approver && (
+            <Button variant="ghost" size="sm" onClick={() => void onReject(a)} disabled={decide.isPending}>Reject…</Button>
+          )}
+          {a.status === 'REQUESTED' && (approver || Number(a.requested_by) === me) && (
+            <Button variant="ghost" size="sm" onClick={() => void onWithdraw(a)} disabled={decide.isPending}>Withdraw</Button>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }
 

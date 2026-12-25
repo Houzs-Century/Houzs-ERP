@@ -1,7 +1,7 @@
 
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { todayMyt, mytDateOf } from '../lib/my-time';
-import { chunkIn, paginateAll } from '../lib/paginate-all';
+import { paginateAll } from '../lib/paginate-all';
 import { hasHouzsPerm, holdsHouzsPermLiterally } from '../lib/houzs-perms';
 import { stampOrderDeposit } from '../lib/si-order-deposit';
 import { creditNotesOf } from '../lib/si-credit-notes';
@@ -11,7 +11,7 @@ import { loadBooksOpening } from '../../acc/books-opening';
 import { OPEN_SI_STATUSES } from '../lib/open-invoice-states';
 import { fmtDate } from '../shared/format';
 import {
-  addDays, buildFinanceTodo, raiseJobs, OVERDUE_DAYS, bankName,
+  addDays, buildFinanceTodo, raiseJobs, OVERDUE_DAYS, STATEMENT_GRACE_DAYS, bankName,
   type TodoBankLine, type TodoCardRow, type TodoDone, type TodoFacts, type TodoViewer,
 } from '../../acc/finance-todo';
 import { loadDailyBankBoard } from './accounting-daily-bank';
@@ -31,17 +31,32 @@ const latest = (vs: unknown[]): string => vs.map(String).filter(Boolean).sort().
 
 type CardFacts = Pick<TodoFacts, 'acquirers' | 'lastReportTo' | 'keyedCardDays' | 'cardRows'> & { batches: Rows };
 
-async function readCards(sb: any, companyId: number, today: string): Promise<Read<CardFacts>> {
+type Limitable = { limit(n: number): PromiseLike<{ data: unknown; error: { message: string } | null }> };
+
+async function firstOfEach(queries: Limitable[]): Promise<{ data: Rows; error: { message: string } | null }> {
+  const all = await Promise.all(queries.map((q) => q.limit(1)));
+  const bad = all.find((r) => r.error);
+  return { data: all.flatMap((r) => (r.data ?? []) as Rows), error: bad?.error ?? null };
+}
+
+const providerIs = (name: string): string => {
+  const pattern = `^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`;
+  return `merchant_provider.imatch."${pattern.replace(/["\\]/g, '\\$&')}"`;
+};
+
+async function readCards(sb: any, companyId: number, today: string, lean: boolean): Promise<Read<CardFacts>> {
   const { data: acqRaw, error: acqErr } = await sb.from('acc_acquirers')
     .select('code, display_name, has_unique_ref, so_names').eq('company_id', companyId).eq('is_active', true);
   if (acqErr) return fail('merchant setups', acqErr.message);
   const acqRows = (acqRaw ?? []) as Rows;
   const acquirers = acqRows.map((a) => ({ code: String(a.code), name: String(a.display_name ?? a.code), hasUniqueRef: a.has_unique_ref !== false }));
   const active = new Set(acquirers.map((a) => a.code));
+  const floor = addDays(today, -31);
 
-  const batches = await paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_settlement_batches')
-    .select('id, acquirer_code, period_from, period_to, created_at')
-    .eq('company_id', companyId).order('id').range(lo, hi));
+  const batches = await paginateAll<Record<string, any>>((lo, hi) => {
+    const q = sb.from('acc_settlement_batches').select('id, acquirer_code, period_from, period_to, created_at').eq('company_id', companyId);
+    return (lean ? q.gte('period_to', addDays(floor, -1)) : q).order('id').range(lo, hi);
+  });
   if (batches.error) return fail('merchant reports', batches.error.message);
   const batchRows = (batches.data ?? []) as Rows;
   const lastReportTo: Record<string, string | null> = {};
@@ -52,32 +67,41 @@ async function readCards(sb: any, companyId: number, today: string): Promise<Rea
     if (to && active.has(code) && (lastReportTo[code] == null || to > lastReportTo[code]!)) lastReportTo[code] = to;
   }
 
-  const floor = addDays(today, -31);
   const froms = acquirers.map((a) => (lastReportTo[a.code] ? addDays(lastReportTo[a.code]!, 1) : floor));
   const from = froms.length ? froms.reduce((m, d) => (d < m ? d : m)) : today;
   const keyedCardDays: Record<string, string[]> = {};
   if (acquirers.length > 0 && from < today) {
     const lo = from < floor ? floor : from;
-    const read = (table: string) => paginateAll<Record<string, any>>((f, t) => sb.from(table)
+    const namesOf = (a: Rows[number]) => merchantNamesOf({ display_name: String(a.display_name ?? ''), so_names: Array.isArray(a.so_names) ? a.so_names : [] });
+    const afterOf = (a: Rows[number]) => lastReportTo[String(a.code)] ?? addDays(floor, -1);
+    const cardPays = (table: string) => sb.from(table)
       .select('paid_at, merchant_provider').eq('company_id', companyId)
       .in('method', ['merchant', 'installment']).not('merchant_provider', 'is', null)
-      .gte('paid_at', lo).lt('paid_at', today).order('id').range(f, t));
+      .gte('paid_at', lo).lt('paid_at', today);
+    const read = (table: string) => (lean
+      ? firstOfEach(acqRows.filter((a) => namesOf(a).length > 0)
+        .map((a) => cardPays(table).or(namesOf(a).map(providerIs).join(',')).gt('paid_at', afterOf(a)).order('paid_at')))
+      : paginateAll<Record<string, any>>((f, t) => cardPays(table).order('id').range(f, t)));
     const [so, si] = await Promise.all([read('mfg_sales_order_payments'), read('sales_invoice_payments')]);
     if (so.error || si.error) return fail('card payments', (so.error ?? si.error)!.message);
     const pays = [...(so.data ?? []), ...(si.data ?? [])] as Rows;
     for (const a of acqRows) {
-      const code = String(a.code);
-      const names = merchantNamesOf({ display_name: String(a.display_name ?? ''), so_names: Array.isArray(a.so_names) ? a.so_names : [] });
-      const after = lastReportTo[code] ?? addDays(floor, -1);
+      const names = namesOf(a);
+      const after = afterOf(a);
       const days = pays.filter((p) => String(p.paid_at) > after && keyedAs(p.merchant_provider, names)).map((p) => String(p.paid_at).slice(0, 10));
-      if (days.length) keyedCardDays[code] = [...new Set(days)].sort();
+      if (days.length) keyedCardDays[String(a.code)] = [...new Set(days)].sort();
     }
   }
 
-  const rows = await paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_settlement_rows')
+  const unconfirmed = () => sb.from('acc_settlement_rows')
     .select('id, batch_id, acquirer_code, bucket, match_reason, gross_sen, txn_date')
-    .eq('company_id', companyId).is('confirmed_at', null).neq('bucket', 'IGNORED')
-    .order('id').range(lo, hi));
+    .eq('company_id', companyId).is('confirmed_at', null);
+  const rows = lean
+    ? await firstOfEach(acquirers.flatMap((a) => [
+      unconfirmed().eq('acquirer_code', a.code).eq('bucket', 'MATCHED'),
+      unconfirmed().eq('acquirer_code', a.code).not('bucket', 'in', '(MATCHED,IGNORED)'),
+    ]))
+    : await paginateAll<Record<string, any>>((lo, hi) => unconfirmed().neq('bucket', 'IGNORED').order('id').range(lo, hi));
   if (rows.error) return fail('merchant lines', rows.error.message);
   const uploadedOn = new Map(batchRows.map((b) => [Number(b.id), day(b.created_at) ?? today]));
   const cardRows: TodoCardRow[] = ((rows.data ?? []) as Rows)
@@ -93,7 +117,7 @@ async function readCards(sb: any, companyId: number, today: string): Promise<Rea
 
 type BankFacts = Pick<TodoFacts, 'bankAccounts' | 'lastStatementTo' | 'bankLines' | 'lockedLastMonth'> & { statements: Rows; locks: Rows };
 
-async function readBank(sb: any, companyId: number, today: string): Promise<Read<BankFacts>> {
+async function readBank(sb: any, companyId: number, today: string, lean: boolean): Promise<Read<BankFacts>> {
   const { data: cfg, error: cfgErr } = await sb.from('acc_bank_statement_config')
     .select('account_code, bank_code, created_at').eq('company_id', companyId).eq('is_active', true);
   if (cfgErr) return fail('bank setups', cfgErr.message);
@@ -110,18 +134,30 @@ async function readBank(sb: any, companyId: number, today: string): Promise<Read
     accountName: names.get(String(r.account_code)) ?? '', createdOn: day(r.created_at) ?? today,
   }));
 
-  const [statements, lines, locks] = await Promise.all([
-    paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_bank_statements')
-      .select('id, account_code, period_from, period_to, created_at').eq('company_id', companyId).order('id').range(lo, hi)),
-    paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_bank_statement_lines')
-      .select('id, statement_id, amount_sen, booked_on').eq('company_id', companyId).eq('state', 'OPEN').order('id').range(lo, hi)),
+  const everyLine = lean ? null : paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_bank_statement_lines')
+    .select('id, statement_id, amount_sen, booked_on').eq('company_id', companyId).eq('state', 'OPEN').order('id').range(lo, hi));
+  const [statements, locks] = await Promise.all([
+    paginateAll<Record<string, any>>((lo, hi) => {
+      const q = sb.from('acc_bank_statements').select('id, account_code, period_from, period_to, created_at').eq('company_id', companyId);
+      return (lean ? q.gte('period_to', addDays(today, -STATEMENT_GRACE_DAYS)) : q).order('id').range(lo, hi);
+    }),
     sb.from('acc_bank_month_locks').select('account_code, period_month, locked_at').eq('company_id', companyId).is('released_at', null),
   ]);
   if (statements.error) return fail('bank statements', statements.error.message);
-  if (lines.error) return fail('bank lines', lines.error.message);
   if (locks.error) return fail('bank month locks', locks.error.message);
   const stmtRows = (statements.data ?? []) as Rows;
   const lockRows = (locks.data ?? []) as Rows;
+  const openLineOf = (code: string) => {
+    const months = lockRows.filter((l) => String(l.account_code) === code).map((l) => String(l.period_month).slice(0, 7));
+    const q = sb.from('acc_bank_statement_lines')
+      .select('id, statement_id, amount_sen, booked_on, st:acc_bank_statements!inner(id, account_code, period_to, created_at)')
+      .eq('company_id', companyId).eq('state', 'OPEN').eq('st.company_id', companyId).eq('st.account_code', code);
+    return months.length
+      ? q.or(`and(${months.map((m) => `or(booked_on.lt.${m}-01,booked_on.gte.${addDays(`${m}-01`, 31).slice(0, 7)}-01)`).join(',')})`)
+      : q;
+  };
+  const lines = everyLine ? await everyLine : await firstOfEach(bankAccounts.map((b) => openLineOf(b.accountCode)));
+  if (lines.error) return fail('bank lines', lines.error.message);
 
   const lastStatementTo: Record<string, string | null> = {};
   for (const b of bankAccounts) lastStatementTo[b.accountCode] = null;
@@ -135,7 +171,7 @@ async function readBank(sb: any, companyId: number, today: string): Promise<Read
   const stmt = new Map(stmtRows.map((s) => [Number(s.id), s]));
   const bankLines: TodoBankLine[] = [];
   for (const l of (lines.data ?? []) as Rows) {
-    const s = stmt.get(Number(l.statement_id));
+    const s = lean ? l.st : stmt.get(Number(l.statement_id));
     if (!s || !(String(s.account_code) in lastStatementTo)) continue;
     if (locked.has(`${s.account_code}|${String(l.booked_on).slice(0, 7)}`)) continue;
     bankLines.push({
@@ -152,26 +188,21 @@ async function readBank(sb: any, companyId: number, today: string): Promise<Read
 
 async function readRequests(sb: any, companyId: number): Promise<Read<Pick<TodoFacts, 'requests' | 'refunds'>>> {
   const cols = 'id, request_no, payee_name, amount_sen, created_at, ap_invoice_id, pv_id, refund_source_doc_no, refund_approved_at';
-  const [submitted, vouchered] = await Promise.all([
-    paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_payment_requests').select(cols)
-      .eq('company_id', companyId).eq('status', 'SUBMITTED').order('id').range(lo, hi)),
-    paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_payment_requests').select(cols)
-      .eq('company_id', companyId).eq('status', 'VOUCHERED').order('id').range(lo, hi)),
+  const requests = (embed = '') => sb.from('acc_payment_requests').select(cols + embed).eq('company_id', companyId);
+  const reads = await Promise.all([
+    paginateAll<Record<string, any>>((lo, hi) => requests().eq('status', 'SUBMITTED').order('id').range(lo, hi)),
+    paginateAll<Record<string, any>>((lo, hi) => requests().eq('status', 'VOUCHERED').is('ap_invoice_id', null).is('pv_id', null)
+      .order('id').range(lo, hi)),
+    paginateAll<Record<string, any>>((lo, hi) => requests(', inv:ap_invoices!inner(status)').eq('status', 'VOUCHERED').eq('inv.status', 'CANCELLED')
+      .order('id').range(lo, hi)),
+    paginateAll<Record<string, any>>((lo, hi) => requests(', pv:payment_vouchers!inner(status)').eq('status', 'VOUCHERED').is('ap_invoice_id', null)
+      .eq('pv.status', 'CANCELLED').order('id').range(lo, hi)),
   ]);
-  if (submitted.error || vouchered.error) return fail('payment requests', (submitted.error ?? vouchered.error)!.message);
-  const answered = (vouchered.data ?? []) as Rows;
-  const invoiceIds = [...new Set(answered.map((r) => r.ap_invoice_id).filter(Boolean).map(String))];
-  const voucherIds = [...new Set(answered.filter((r) => !r.ap_invoice_id).map((r) => r.pv_id).filter(Boolean).map(String))];
-  const [invoices, vouchers] = await Promise.all([
-    chunkIn<Record<string, any>>(invoiceIds, (batch, lo, hi) => sb.from('ap_invoices').select('id, status').in('id', batch).order('id').range(lo, hi)),
-    chunkIn<Record<string, any>>(voucherIds, (batch, lo, hi) => sb.from('payment_vouchers').select('id, status').in('id', batch).order('id').range(lo, hi)),
-  ]);
-  if (invoices.error || vouchers.error) return fail('payment requests', (invoices.error ?? vouchers.error)!.message);
-  const cancelled = new Set([...invoices.data, ...vouchers.data].filter((d) => d.status === 'CANCELLED').map((d) => String(d.id)));
-  const waiting = answered.filter((r) => (r.ap_invoice_id
-    ? cancelled.has(String(r.ap_invoice_id))
-    : r.pv_id ? cancelled.has(String(r.pv_id)) : true));
-  const open = [...((submitted.data ?? []) as Rows), ...waiting];
+  const bad = reads.find((r) => r.error);
+  if (bad) return fail('payment requests', bad.error!.message);
+  const [submitted, ...waiting] = reads.map((r) => (r.data ?? []) as Rows);
+  const byId = (a: Rows[number], b: Rows[number]): number => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
+  const open = [...submitted!, ...waiting.flat().sort(byId)];
   const awaitsApproval = (r: Rows[number]): boolean => !!r.refund_source_doc_no && !r.refund_approved_at;
   return {
     ok: true,
@@ -204,15 +235,16 @@ async function readVouchers(sb: any, companyId: number): Promise<Read<TodoFacts[
 }
 
 
-async function readTransfers(sb: any, companyId: number): Promise<Read<TodoFacts['transfers']>> {
+async function readTransfers(sb: any, companyId: number, lean: boolean): Promise<Read<TodoFacts['transfers']>> {
   const opening = await loadBooksOpening(sb, companyId);
   if (!opening.ok) return fail('official receipts', opening.reason);
   const start = opening.opening?.booksStart ?? null;
-  const all = await paginateAll<Record<string, any>>((lo, hi) => {
+  const drafts = () => {
     const q = sb.from('acc_official_receipts')
       .select('id, amount_sen, paid_at').eq('company_id', companyId).eq('status', 'DRAFT').eq('method', 'transfer');
-    return (start ? q.gte('paid_at', start) : q).order('id').range(lo, hi);
-  });
+    return start ? q.gte('paid_at', start) : q;
+  };
+  const all = lean ? await firstOfEach([drafts()]) : await paginateAll<Record<string, any>>((lo, hi) => drafts().order('id').range(lo, hi));
   if (all.error) return fail('official receipts', all.error.message);
   return { ok: true, value: ((all.data ?? []) as Rows).map((r) => ({ amountSen: Number(r.amount_sen ?? 0), paidOn: r.paid_at ? String(r.paid_at) : null })) };
 }
@@ -372,18 +404,22 @@ async function readStockClose(sb: any, companyId: number, today: string): Promis
   return { ok: true, value: { lastMonthFailed: last?.action === 'failed' } };
 }
 
-/** Every fact the rules read, for one company and day. `full` adds the money
+/** Every fact the rules read, for one company and day. `page` adds the money
     board, what was done today and the Books checklist's trial balance and
-    stock close — the page wants them, the badge does not. */
-export async function readFinanceTodoFacts(sb: any, companyId: number, today: string, full: boolean): Promise<TodoFacts> {
+    stock close. `count` is the sidebar badge's read: every job is raised, but
+    from one row per merchant, bank account and receipt rule instead of the
+    backlog behind it, so amounts and line counts are not the page's. */
+export async function readFinanceTodoFacts(sb: any, companyId: number, today: string, depth: 'page' | 'jobs' | 'count'): Promise<TodoFacts> {
+  const full = depth === 'page';
+  const lean = depth === 'count';
   const problems: string[] = [];
   const safe = async <T,>(what: string, run: () => Promise<Read<T>>): Promise<Read<T>> => {
     try { return await run(); } catch (e) { return fail(what, e instanceof Error ? e.message : String(e)); }
   };
   const [cards, bank, requests, vouchers, transfers, overdue, taskFacts, selfCheck] = await Promise.all([
-    safe('merchant reports', () => readCards(sb, companyId, today)), safe('bank statements', () => readBank(sb, companyId, today)),
+    safe('merchant reports', () => readCards(sb, companyId, today, lean)), safe('bank statements', () => readBank(sb, companyId, today, lean)),
     safe('payment requests', () => readRequests(sb, companyId)), safe('payment vouchers', () => readVouchers(sb, companyId)),
-    safe('official receipts', () => readTransfers(sb, companyId)), safe('overdue invoices', () => readOverdue(sb, companyId, today)),
+    safe('official receipts', () => readTransfers(sb, companyId, lean)), safe('overdue invoices', () => readOverdue(sb, companyId, today)),
     safe<TodoTaskFacts>('tasks', () => readTodoTaskFacts(sb, companyId)),
     safe('self-check', () => readSelfCheck(sb, companyId)),
   ]);
@@ -440,7 +476,7 @@ export const financeTodoHandler = async (c: any): Promise<Response> => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const today = todayMyt();
-  const facts = await readFinanceTodoFacts(c.get('supabase'), co.companyId, today, true);
+  const facts = await readFinanceTodoFacts(c.get('supabase'), co.companyId, today, 'page');
   const viewer = await readViewer(c, co.companyId, facts.problems);
   return c.json(buildFinanceTodo(facts, viewer));
 };
@@ -449,7 +485,7 @@ export const financeTodoHandler = async (c: any): Promise<Response> => {
 export const financeTodoCountHandler = async (c: any): Promise<Response> => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json({ count: 0 });
-  const facts = await readFinanceTodoFacts(c.get('supabase'), co.companyId, todayMyt(), false);
+  const facts = await readFinanceTodoFacts(c.get('supabase'), co.companyId, todayMyt(), 'count');
   const viewer = await readViewer(c, co.companyId, facts.problems);
   return c.json({ count: raiseJobs(facts, viewer).mine.length });
 };

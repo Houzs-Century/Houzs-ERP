@@ -46,7 +46,7 @@ Loaded into every session, so it stays short. Adding a rule means removing or me
 - Required checks: `backend-typecheck`, `frontend`, `company-scope-ratchet`, `completeness-claim`. No approvals; merge queue.
 - Don't make `backend-tests (N)` or `backend` required. An assertion that must block a merge goes in the light test project and `MUST_GATE_MERGE` in `backend/tests/classifyTests.test.mjs`.
 - Frontend typecheck is `npm --prefix frontend run typecheck` (`tsc -b`). `npx tsc --noEmit` in `frontend/` checks nothing.
-- Ratchets only improve: frontend coverage (`coverage-baseline.json`), lint ceilings (`*/eslint-ratchet.json` — never raise; fix, or `// eslint-disable-next-line <rule> -- <reason>`), file size (`scripts/file-size-ceilings.json`; new files at most 2,000 lines). "ESLint can't run" means stale `node_modules`: `npm ci` in that app.
+- Ratchets only improve: frontend coverage (`coverage-baseline.json`), lint ceilings (`*/eslint-ratchet.json` — never raise; fix, or `// eslint-disable-next-line <rule> -- <reason>`), file size (`scripts/file-size-ceilings.json`; new files at most 2,000 lines). "Oxlint could not run" means stale `node_modules`: `npm ci` in that app.
 - A new `workflow_dispatch` workflow is not done until it has run once successfully.
 - If a PR body pastes an ```enumeration block, CI re-runs it and fails on any difference.
 

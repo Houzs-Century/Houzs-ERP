@@ -39,5 +39,12 @@ export function usePackingPrint(date: string, scope: PackingScope) {
     });
   }, [date, scope, run]);
 
-  return { busy, error, one, all, regions };
+  const customers = useCallback((rows: readonly PackingRegionRow[], action: PdfAction) => {
+    void run(async () => {
+      const { generatePackingCustomersPdf } = await import('../lib/packing-list-pdf');
+      await generatePackingCustomersPdf(rows, { date, action, scope });
+    });
+  }, [date, scope, run]);
+
+  return { busy, error, one, all, regions, customers };
 }

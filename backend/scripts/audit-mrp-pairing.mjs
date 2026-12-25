@@ -29,6 +29,8 @@
 import postgres from "postgres";
 import { SO_TERMINAL_STATES } from "./lib/so-terminal-states.mjs";
 import { parseProvenanceNote, provenanceNoteSqlPattern } from "./lib/transfer-vocabulary.mjs";
+import { DELIVERY_DATE_JUMP_DAYS, contactedClaimKey, todayMytPlus } from "./lib/mrp-claim-key.mjs";
+import { doOutReturnedSql, shortOf } from "./lib/do-out-returned-sql.mjs";
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error("DATABASE_URL missing"); process.exit(1); }
@@ -173,10 +175,22 @@ async function auditCompany(companyId, allWarehouses, allStateMaps, whById) {
     SELECT i.id, i.doc_no, i.item_code, i.item_group, i.variants, i.qty,
            i.warehouse_id, i.line_delivery_date, i.line_no, i.stock_status, i.allocated_batch_no,
            s.status::text AS so_status, s.customer_delivery_date,
+           s.amended_delivery_date, s.sales_exemption_expiry, s.processing_date,
+           s.delivery_message_status::text AS delivery_message_status,
            s.customer_state, s.sales_location
       FROM scm.mfg_sales_order_items i
       JOIN scm.mfg_sales_orders s ON s.doc_no = i.doc_no AND s.company_id = i.company_id
      WHERE i.company_id = ${companyId} AND i.cancelled = FALSE`;
+
+  /* queue key — mrp.ts claimKeyOf (contactedClaimKey over stockClaimKey): a line
+     on a DRAFT DO first, then the 5-day window, a messaged order at D-5, then
+     Delivery Date else Sales Exemption (owner 2026-12-04 .. 2026-12-17). */
+  const jumpUntil = todayMytPlus(DELIVERY_DATE_JUMP_DAYS);
+  const draftDoLines = new Set((await sql`
+    SELECT di.so_item_id FROM scm.delivery_order_items di
+      JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
+     WHERE d.company_id = ${companyId} AND d.status::text = 'DRAFT' AND di.so_item_id IS NOT NULL`).map((r) => String(r.so_item_id)));
+  const claimKeyOf = (r) => contactedClaimKey(companyId, r, jumpUntil, draftDoLines.has(String(r.id)));
 
   /* deliverable remaining — mrp.ts L568-576 via soDeliverableRemaining
      (delivery-orders-mfg.ts L1896-1905): qty - (delivered on DOs that are
@@ -311,6 +325,7 @@ async function auditCompany(companyId, allWarehouses, allStateMaps, whById) {
              UPPER(COALESCE(d.status::text,'')) AS do_status, d.is_dropship,
              COALESCE((SELECT SUM(c.qty_consumed) FROM scm.inventory_lot_consumptions c
                         WHERE c.movement_id = m.id), 0)::numeric AS consumed,
+             COALESCE(r.returned_qty, 0) AS returned,
              EXISTS (SELECT 1 FROM scm.delivery_order_items di
                       WHERE di.delivery_order_id = d.id
                         AND di.committed_po_batch_no = m.batch_no
@@ -318,13 +333,14 @@ async function auditCompany(companyId, allWarehouses, allStateMaps, whById) {
                         AND COALESCE(di.committed_variant_key,'') = COALESCE(m.variant_key,'')) AS line_committed
         FROM scm.inventory_movements m
         LEFT JOIN scm.delivery_orders d ON d.id = m.source_doc_id
+        LEFT JOIN (${sql.unsafe(doOutReturnedSql())}) r ON r.movement_id = m.id
        WHERE m.movement_type = 'OUT' AND m.source_doc_type = 'DO'
          AND m.batch_no IN ${sql(openPoNumbers)}`;
     for (const m of movs) {
       if (!m.batch_no || !m.source_doc_id) continue;
       if (m.do_status === "CANCELLED" || m.do_status === "") continue;
       if (m.is_dropship !== true && m.line_committed !== true) continue;
-      const short = Math.max(0, Math.abs(num(m.qty)) - num(m.consumed));
+      const short = Math.max(0, shortOf(m));
       if (short <= 0) continue;
       const k = `${composite(m.warehouse_id ?? null, m.item_code, m.variant_key ?? "")}|${m.batch_no}`;
       const cur = committed.get(k);
@@ -381,7 +397,7 @@ async function auditCompany(companyId, allWarehouses, allStateMaps, whById) {
   }
 
   const sortRows = (rows) => rows.sort((a, b) => {
-    const bd = byDateAsc(d2(a.line_delivery_date) ?? d2(a.customer_delivery_date), d2(b.line_delivery_date) ?? d2(b.customer_delivery_date));
+    const bd = byDateAsc(claimKeyOf(a), claimKeyOf(b));
     return bd !== 0 ? bd : (a.doc_no ?? "").localeCompare(b.doc_no ?? "");
   });
 
@@ -589,7 +605,7 @@ async function auditCompany(companyId, allWarehouses, allStateMaps, whById) {
     else sofaSetStats.partialOnPo += 1;
   };
   const setDelivery = (lines) => lines.reduce((min, l) => {
-    const d = d2(l.row.line_delivery_date) ?? d2(l.row.customer_delivery_date);
+    const d = claimKeyOf(l.row);
     return byDateAsc(d, min) < 0 ? d : min;
   }, null);
   const orderedSofaSets = [...sofaSetsByKey.entries()].sort(([, a], [, b]) =>

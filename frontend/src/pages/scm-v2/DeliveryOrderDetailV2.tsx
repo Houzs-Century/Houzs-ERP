@@ -72,6 +72,8 @@ import {
 } from "../../components/scm-v2/PrintPreviewModal";
 import type { PdfAction } from "../../vendor/scm/lib/pdf-common";
 import { cn } from "../../lib/utils";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../../vendor/scm/lib/deliver-before";
+import { DeliverBeforeText } from "../../vendor/scm/components/DeliverBeforeText";
 import { convertToLink, transferToLabel } from "../../lib/convertScope";
 import { buildVariantSummary, fmtDate, orderLineIdentity, fmtQty } from "@2990s/shared";
 import { formatPhone } from "@2990s/shared/phone";
@@ -80,6 +82,7 @@ import { canOperateDeliveryOrders, canRevertDelivery } from "../../auth/salesAcc
 import { DO_SHIPPED_STATES, doHasArrived } from '../../vendor/shared/do-shipped-states';
 import { HoldChip, type HoldFields } from "../../vendor/scm/components/HoldChip";
 import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
+import { doHeaderRemarks, doLineScreenText } from '../../../../shared/src/lib/do-line-facts';
 
 import { DocumentHistoryDrawer } from "./DocumentHistoryDrawer";
 import { isFocLine } from '../../vendor/scm/lib/foc-line';
@@ -96,6 +99,7 @@ type DoHeader = HoldFields & {
   do_date: string;
   expected_delivery_at: string | null;
   customer_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   debtor_code: string | null;
   debtor_name: string;
   salesperson_id: string | null;
@@ -178,6 +182,10 @@ type DoItem = {
      return) behind them. */
   source_pos?: string[];
   source_chains?: SourceChain[];
+  source_adj?: boolean;
+  so_remark?: string | null;
+  so_po_numbers?: string[];
+  notes?: string | null;
   warehouse_id?: string | null;
   /* Mig 0230 — the incoming PO batch this line committed to at DO creation
      (ship-before-arrival). The hard-from-DO anchor (Decision, docs/modules/
@@ -422,7 +430,7 @@ function SourceRackCard({
   );
 }
 
-function KeyDateRow({ k, v, muted }: { k: string; v: string; muted?: boolean }) {
+function KeyDateRow({ k, v, muted }: { k: string; v: ReactNode; muted?: boolean }) {
   return (
     <div className="flex items-center justify-between border-b border-border-subtle py-2 last:border-b-0">
       <span className="text-[12.5px] text-ink-muted">{k}</span>
@@ -657,7 +665,7 @@ export function DeliveryOrderDetailV2() {
   const badgeTone = eff ? EFFECTIVE_TONE[eff].tone : "neutral";
 
   const foldedNote = useMemo(
-    () => deliveryOrder?.note || deliveryOrder?.notes || null,
+    () => doHeaderRemarks({ note: deliveryOrder?.note, notes: deliveryOrder?.notes }).join("\n") || null,
     [deliveryOrder?.note, deliveryOrder?.notes]
   );
 
@@ -705,7 +713,7 @@ export function DeliveryOrderDetailV2() {
   const doStatusUpper = (deliveryOrder?.status || "").toUpperCase();
   const revertPlan: { to: "DISPATCHED" | "LOADED" | "DRAFT"; label: string; body: string } | null =
     doHasArrived(doStatusUpper)
-      ? { to: "DISPATCHED", label: "Undo delivered", body: "Moves the delivery order back to Loaded (on the lorry). No stock moves. The proof-of-delivery photos and signature stay on the order. Refused if an invoice, a delivery return or a delivery issue is on it." }
+      ? { to: "DISPATCHED", label: "Undo delivered", body: "Moves the delivery order back to Loaded (on the lorry). No stock moves. The proof-of-delivery photos and signature stay on the order. A Problem the driver pressed that was counted as delivered goes back to Operation to decide. Refused while an invoice or a delivery return is on it, or while an issue reported after delivery is not handled." }
       : doStatusUpper === "LOADED"
       ? { to: "DRAFT", label: "Undo load", body: "Returns the goods to warehouse stock and moves the delivery order back to Draft." }
       : doStatusUpper === "DISPATCHED"
@@ -825,6 +833,11 @@ export function DeliveryOrderDetailV2() {
                 <span className="truncate text-ink-secondary">
                   {secondary}
                 </span>
+              </div>
+            )}
+            {doLineScreenText(l) && (
+              <div className="mt-1 whitespace-pre-wrap break-words text-[11px] text-ink-secondary">
+                {doLineScreenText(l)}
               </div>
             )}
             {l.ac_substituted && (
@@ -1329,6 +1342,11 @@ export function DeliveryOrderDetailV2() {
                   muted={!deliveryOrder.customer_delivery_date}
                 />
                 <Field
+                  label={DELIVER_BEFORE_LABEL}
+                  value={<DeliverBeforeText value={deliveryOrder.customer_deliver_by_date} late={isAfterDeliverBefore(deliveryOrder.customer_delivery_date ?? deliveryOrder.expected_delivery_at, deliveryOrder.customer_deliver_by_date)} className={null} toneClassName={null} />}
+                  muted={!deliveryOrder.customer_deliver_by_date}
+                />
+                <Field
                   label="Ship-from warehouse"
                   value={shipFromLabel || "Not recorded"}
                   muted={
@@ -1401,6 +1419,11 @@ export function DeliveryOrderDetailV2() {
                     !deliveryOrder.customer_delivery_date &&
                     !deliveryOrder.expected_delivery_at
                   }
+                />
+                <KeyDateRow
+                  k={DELIVER_BEFORE_LABEL}
+                  v={<DeliverBeforeText value={deliveryOrder.customer_deliver_by_date} late={isAfterDeliverBefore(deliveryOrder.customer_delivery_date ?? deliveryOrder.expected_delivery_at, deliveryOrder.customer_deliver_by_date)} className={null} toneClassName={null} />}
+                  muted={!deliveryOrder.customer_deliver_by_date}
                 />
                 <KeyDateRow
                   k="Delivered"

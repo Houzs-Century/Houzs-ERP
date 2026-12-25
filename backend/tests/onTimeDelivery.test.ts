@@ -5,7 +5,7 @@ import { classifyOnTime, deliveredMyDate, latestLiveDo, onTimeSummary, promisedD
 
 const o = (x: Partial<OnTimeOrderIn>): OnTimeOrderIn => ({
   soDocNo: 'SO-1', customer: 'A', promised: '2026-11-03', deliveredAt: null, closedWithoutTime: false,
-  region: 'KL / Selangor', offPeninsula: false, lorryId: 'l1', lorry: 'WXX 1', driver: 'Ali', ...x,
+  region: 'KL / Selangor', offPeninsula: false, lorryId: 'l1', lorry: 'WXX 1', driver: 'Ali', failedDays: [], ...x,
 });
 
 describe('the Malaysia date boundary', () => {
@@ -96,5 +96,26 @@ describe('the period summary', () => {
     expect(s.orders.map((r) => [r.soDocNo, r.result, r.daysLate])).toEqual([
       ['S4', 'LATE_OPEN', 4], ['S3', 'LATE', 2], ['S2', 'EARLY', -1], ['S1', 'ON_TIME', 0],
     ]);
+  });
+});
+
+describe('failed stops (TMS feature 5)', () => {
+  const s = onTimeSummary([
+    o({ soDocNo: 'F1', promised: '2026-11-03', deliveredAt: '2026-11-05T03:00:00Z', failedDays: ['2026-11-03', '2026-11-04'] }),
+    o({ soDocNo: 'F2', promised: '2026-11-06', failedDays: ['2026-11-06'] }),
+    o({ soDocNo: 'F3', promised: '2026-11-20', failedDays: ['2026-10-30', '2026-11-07'] }),
+    o({ soDocNo: 'F4', promised: '2026-11-03', deliveredAt: '2026-11-03T03:00:00Z', offPeninsula: true, failedDays: ['2026-11-02'] }),
+  ], '2026-11-01', '2026-11-07', '2026-11-08');
+
+  test('every not-delivered report in the period counts once, outside the rate', () => {
+    expect(s.failedStops).toBe(4);
+    expect([s.delivered, s.late, s.lateOpen, s.ratePct]).toEqual([1, 1, 1, 0]);
+  });
+  test('each order carries its attempts in the period; East Malaysia stays out', () => {
+    expect(s.orders.map((r) => [r.soDocNo, r.result, r.failedAttempts])).toEqual([['F2', 'LATE_OPEN', 1], ['F1', 'LATE', 2]]);
+  });
+  test('an order with none shows 0', () => {
+    expect(onTimeSummary([o({ soDocNo: 'N1', deliveredAt: '2026-11-03T03:00:00Z' })], '2026-11-01', '2026-11-07', '2026-11-08'))
+      .toMatchObject({ failedStops: 0, orders: [{ soDocNo: 'N1', failedAttempts: 0 }] });
   });
 });

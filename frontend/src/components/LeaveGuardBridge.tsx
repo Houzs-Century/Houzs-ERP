@@ -1,7 +1,13 @@
 import { useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { UNSAFE_NavigationContext, parsePath, useLocation, type Navigator } from "react-router-dom";
 import { useDialog } from "../hooks/useDialog";
-import { confirmLeaving, leaveGuardActive, setLeaveGuardAsker, shouldBlockUnload } from "../lib/leaveGuard";
+import {
+  confirmLeaving,
+  leaveGuardActive,
+  setLeaveGuardAsker,
+  setLeaveGuardBack,
+  shouldBlockUnload,
+} from "../lib/leaveGuard";
 import { historyIndex, leavesPlace } from "../lib/leaveGuardPlace";
 
 /**
@@ -68,12 +74,12 @@ export function LeaveGuardBridge() {
       e.preventDefault();
       e.returnValue = "";
     };
-    window.addEventListener("popstate", onPop, { capture: true });
+    setLeaveGuardBack(onPop);
     window.addEventListener("beforeunload", onUnload);
     return () => {
       nav.push = push;
       nav.replace = replace;
-      window.removeEventListener("popstate", onPop, { capture: true });
+      setLeaveGuardBack(null);
       window.removeEventListener("beforeunload", onUnload);
     };
   }, [navigator]);

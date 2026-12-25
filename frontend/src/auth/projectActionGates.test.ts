@@ -56,9 +56,10 @@ describe("canWriteProjectFinance — mirrors projects.write + denyFinance on PAT
     expect(canWriteProjectFinance(financeUser, canFor(["projects.write"]))).toBe(true);
   });
 
-  it("keeps the backend's un-positioned legacy arm: position_id null is not hidden", () => {
+  it("a member with no position is held to the same rule as everyone", () => {
     const unmigrated = u({ position_id: null });
-    expect(canWriteProjectFinance(unmigrated, canFor(["projects.write"]))).toBe(true);
+    expect(canWriteProjectFinance(unmigrated, canFor(["projects.write"]))).toBe(false);
+    expect(canWriteProjectFinance(u({ position_id: null, project_finance_viewer: true }), canFor(["projects.write"]))).toBe(true);
   });
 
   it("fails closed on no user", () => {

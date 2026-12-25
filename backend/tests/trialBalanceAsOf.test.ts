@@ -27,7 +27,7 @@ const balance = (code: string, type: string, dr: number, cr: number, companyId =
 
 const line = (date: string, code: string, dr: number, cr: number, extra: Row = {}): Row => ({
   company_id: CO, entry_date: date, account_code: code, debit_sen: dr, credit_sen: cr,
-  reversed: false, reversed_by_je: null, ...extra,
+  posted: true, reversed: false, reversed_by_je: null, ...extra,
 });
 
 /* August: RM 1,000 banked on the 31st. September: RM 300 more on the 5th, and

@@ -10,7 +10,7 @@
 //   • otherwise it says what is missing, and offers no button.
 
 import { describe, it, expect } from 'vitest';
-import { qrSalesFor, type BankRecognitionRule, type QrReportForMatch } from './bank-match';
+import { coversTradingDay, qrSalesFor, type BankRecognitionRule, type QrReportForMatch } from './bank-match';
 
 const RULES: BankRecognitionRule[] = [
   { acquirerCode: 'HLB', pattern: 'CA Credit Advice', tradingDatePattern: 'MERCHAN\\s*T\\s+(\\d{8})', merchantPattern: '(\\d{9,})\\s+MERCHAN' },
@@ -81,6 +81,18 @@ describe('qrSalesFor', () => {
   it('a credit no QR report of the day makes is not QR money', () => {
     expect(qrSalesFor(credit(357486, '20261101'), RULES, [report()], new Set(), '310-0020')).toBeNull();
     expect(qrSalesFor(credit(550000, '20261101'), RULES, [report()], new Set(), '310-0020')).toBeNull();
+  });
+
+  it('a day whose only sales were late the evening before: the day the file is named for is its trading day too', () => {
+    const late = report({ periodFrom: '2026-10-30', periodTo: '2026-10-30' });
+    expect(qrSalesFor(credit(), RULES, [late], new Set(), '310-0020')).toMatchObject({ batchId: 384, ready: true });
+    expect(qrSalesFor(credit(), RULES, [{ ...late, fileName: null }], new Set(), '310-0020')).toBeNull();
+  });
+
+  it('a date inside a longer number in the file name is not its day', () => {
+    const r = { periodFrom: '2026-10-30', periodTo: '2026-10-30' };
+    expect(coversTradingDay({ ...r, fileName: '00000000017_20261031 2.CSV' }, '2026-10-31')).toBe(true);
+    expect(coversTradingDay({ ...r, fileName: '0020261031_20261029.CSV' }, '2026-10-31')).toBe(false);
   });
 
   it('two QR reports of the day for the same amount: a question, not an answer', () => {

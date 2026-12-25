@@ -148,31 +148,37 @@ poAmendments.get('/:id', async (c) => {
   return c.json({ amendment, lines, purchaseOrder: poRow ?? null, viewerIsRequester });
 });
 
+export type PoAmendmentRaise = {
+  poId?: string;
+  reason?: string;
+  headerChanges?: Record<string, unknown> | null;
+  lines?: Array<{
+    purchaseOrderItemId?: string | null;
+    changeType?: string;
+    newMaterialCode?: string | null;
+    newMaterialName?: string | null;
+    newVariants?: unknown;
+    newQty?: number | null;
+    newUnitPriceSen?: number | null;
+    newDeliveryDate?: string | null;
+    oldSnapshot?: unknown;
+  }>;
+  linkedSoDecision?: unknown;
+};
+
 poAmendments.post('/', async (c) => {
+  let body: PoAmendmentRaise;
+  try { body = (await c.req.json()) as PoAmendmentRaise; } catch { return refuseWithoutWriting(c, { error: 'invalid_json' }, 400); }
+  return createPoAmendment(c, body);
+});
+
+/** Raise a PO amendment (REQUESTED). The route above, and a product request amendment's approval, call it. */
+export async function createPoAmendment(c: Context<{ Bindings: Env; Variables: Variables }>, body: PoAmendmentRaise): Promise<Response> {
   const sb = c.get('supabase'); const user = c.get('user');
 
   if (!hasHouzsPerm(c, 'scm.po_amendment.create')) {
     return refuseWithoutWriting(c, { error: 'po_amendment_create_forbidden', message: 'You do not have permission to raise a Purchase Order amendment.' }, 403);
   }
-
-  let body: {
-    poId?: string;
-    reason?: string;
-    headerChanges?: Record<string, unknown> | null;
-    lines?: Array<{
-      purchaseOrderItemId?: string | null;
-      changeType?: string;
-      newMaterialCode?: string | null;
-      newMaterialName?: string | null;
-      newVariants?: unknown;
-      newQty?: number | null;
-      newUnitPriceSen?: number | null;
-      newDeliveryDate?: string | null;
-      oldSnapshot?: unknown;
-    }>;
-    linkedSoDecision?: unknown;
-  };
-  try { body = (await c.req.json()) as typeof body; } catch { return refuseWithoutWriting(c, { error: 'invalid_json' }, 400); }
 
   const poId = typeof body.poId === 'string' ? body.poId.trim() : '';
   if (!poId) return refuseWithoutWriting(c, { error: 'po_required', reason: 'A purchase order id is required.' }, 400);
@@ -305,7 +311,7 @@ poAmendments.post('/', async (c) => {
   });
 
   return c.json({ amendment: created, ...(linkedSoAmendments.length > 0 ? { linkedSoAmendments } : {}) }, 201);
-});
+}
 
 export async function approvePoAmendmentHandler(c: any, sb: any): Promise<Response> {
   const id = c.req.param('id'); const user = c.get('user');

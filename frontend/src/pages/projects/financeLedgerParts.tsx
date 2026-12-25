@@ -147,7 +147,7 @@ function CategoryDetailLines({
     const key = line.r2_key;
     if (!key) return;
     try {
-      await openLoadedTab(() => api.fetchBlobUrl(`/api/projects/attachments/${key}`, viewableMime(key)), 30_000);
+      await openLoadedTab(() => api.fetchBlobUrl(`/api/projects/attachments/${key}`, viewableMime(key)), 30_000, line.file_name || key.split("/").pop() || null);
     } catch (e) {
       toast.error((e as { message?: string } | null)?.message || "Something went wrong. Please try again.");
     }

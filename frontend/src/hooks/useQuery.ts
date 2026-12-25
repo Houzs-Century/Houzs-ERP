@@ -14,6 +14,7 @@ export interface UseQueryOptions {
   staleTime?: number;
   keepPreviousData?: boolean;
   enabled?: boolean;
+  refetchInterval?: number;
 }
 
 /**
@@ -81,6 +82,7 @@ export function useQuery<T>(
     }),
     ...(options.staleTime !== undefined && { staleTime: options.staleTime }),
     ...(options.keepPreviousData && { placeholderData: keepPreviousData }),
+    ...(options.refetchInterval !== undefined && { refetchInterval: options.refetchInterval }),
   });
   return {
     data: q.data ?? null,

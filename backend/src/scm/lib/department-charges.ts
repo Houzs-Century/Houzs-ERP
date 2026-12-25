@@ -9,11 +9,13 @@
 //                      (「还是这样算7% 再减3%」: its own sheet's two rates)
 //   Setup & dismantle  1%, the setup and dismantle transport — a branch of
 //                      Logistics (「logitisc 1% 是打给setup dismantle logitics的」),
-//                      never the booth setup, which stays as booked
+//                      never the booth setup, which stays the selling department's
 //   merchandise        2%, in Performance only: in place of the terminal charges
 // A company pays only the departments it has: 2990 (Showroom and G&A) pays G&A.
 // In Actual every expense is as booked; in Performance merchandise stands in
-// for the terminal charges and the commission is its month's bills. Pure.
+// for the terminal charges, the commission is its month's bills and the booth
+// setup of a company selling at fairs is each fair's (department-booth-setup.ts).
+// Pure.
 // ----------------------------------------------------------------------------
 
 import { compareGroupOfItemGroup } from '../../acc/dashboard';

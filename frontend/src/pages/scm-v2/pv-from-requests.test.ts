@@ -51,4 +51,47 @@ describe('combining payment requests into one voucher', () => {
     const oneAsks = prefillFromRequests([req({}), req({ id: 'd', bank_name: null, bank_account_no: null, bank_account_name: null })]);
     expect(oneAsks.payTo.accountNo).toBe('5232');
   });
+
+  /* Owner 2026-12-18: one request's Account name held the bank's name, so one
+     account read as two and the voucher's bank came up blank. */
+  it('the same bank and account number is one account however written; its holder is the name that is a payee', () => {
+    const typo = prefillFromRequests([
+      req({ payee_name: 'TEST PAYEE', bank_name: 'EXAMPLE BANK', bank_account_no: '1234567890', bank_account_name: 'EXAMPLE BANK' }),
+      req({ id: 'b', payee_name: 'TEST PAYEE', bank_name: 'Example Bank ', bank_account_no: '1234 567-890', bank_account_name: 'TEST PAYEE' }),
+    ]);
+    expect(typo.payTo).toEqual({ bank: 'EXAMPLE BANK', accountNo: '1234567890', accountName: 'TEST PAYEE' });
+    expect(typo.banksDiffer).toBe(false);
+
+    const oneNamed = prefillFromRequests([
+      req({ payee_name: 'TEST PAYEE', bank_name: 'EXAMPLE BANK', bank_account_no: '1234567890', bank_account_name: null }),
+      req({ id: 'b', payee_name: 'TEST PAYEE', bank_name: 'EXAMPLE BANK', bank_account_no: '1234567890', bank_account_name: 'TEST PAYEE' }),
+    ]);
+    expect(oneNamed.payTo).toEqual({ bank: 'EXAMPLE BANK', accountNo: '1234567890', accountName: 'TEST PAYEE' });
+
+    const noPayeeName = prefillFromRequests([
+      req({ payee_name: 'TEST PAYEE', bank_name: 'EXAMPLE BANK', bank_account_no: '1234567890', bank_account_name: 'T PAYEE' }),
+      req({ id: 'b', payee_name: 'TEST PAYEE', bank_name: 'EXAMPLE BANK', bank_account_no: '1234567890', bank_account_name: 'TEST P' }),
+    ]);
+    expect(noPayeeName.payTo).toEqual({ bank: '', accountNo: '', accountName: '' });
+    expect(noPayeeName.banksDiffer).toBe(true);
+    const twoPayees = prefillFromRequests([
+      req({ payee_name: 'PAYEE ONE', bank_name: 'EXAMPLE BANK', bank_account_no: '1234567890', bank_account_name: 'PAYEE ONE' }),
+      req({ id: 'b', payee_name: 'PAYEE TWO', bank_name: 'EXAMPLE BANK', bank_account_no: '1234567890', bank_account_name: 'PAYEE TWO' }),
+    ]);
+    expect(twoPayees.banksDiffer).toBe(true);
+
+    const twoNumbers = prefillFromRequests([
+      req({ payee_name: 'TEST PAYEE', bank_name: 'EXAMPLE BANK', bank_account_no: '1234567890', bank_account_name: 'TEST PAYEE' }),
+      req({ id: 'b', payee_name: 'TEST PAYEE', bank_name: 'EXAMPLE BANK', bank_account_no: '1234567891', bank_account_name: 'TEST PAYEE' }),
+    ]);
+    expect(twoNumbers.payTo).toEqual({ bank: '', accountNo: '', accountName: '' });
+    expect(twoNumbers.banksDiffer).toBe(true);
+
+    const bankOnly = prefillFromRequests([
+      req({ payee_name: 'PAYEE ONE', bank_name: 'EXAMPLE BANK', bank_account_no: null, bank_account_name: 'PAYEE ONE' }),
+      req({ id: 'b', payee_name: 'PAYEE TWO', bank_name: 'EXAMPLE BANK', bank_account_no: null, bank_account_name: 'PAYEE TWO' }),
+    ]);
+    expect(bankOnly.payTo).toEqual({ bank: '', accountNo: '', accountName: '' });
+    expect(bankOnly.banksDiffer).toBe(true);
+  });
 });

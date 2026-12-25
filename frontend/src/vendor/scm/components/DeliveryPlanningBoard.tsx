@@ -1,4 +1,5 @@
 
+import { transferPendingSentence } from '../lib/transfer-pending';
 import { useMemo, useState, useEffect, useRef, useCallback, createContext, useContext, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useUpdateTrip } from '../lib/trips-queries';
@@ -14,7 +15,7 @@ import { Button } from '../../../components/Button';
 import { MarkDeliveredCell } from './MarkDeliveredCell';
 import { StockRemarkPill, stockRemarkSortFn } from '../../../components/StockRemarkPill';
 import { badgeFor } from '../lib/category-badges';
-import {
+import { isUndatedBalance,
   useDeliveryPlanningLines,
   useScheduleDelivery,
   useUpdateDeliveryFields,
@@ -31,6 +32,10 @@ import {
   DATE_ARRANGEMENT_LABEL,
   ARRANGEMENT_STAGE_LABEL,
   methodNotSet,
+  rowRefOf,
+  rowPartOf,
+  soRowTarget,
+  type SoRowTarget,
   type DeliveryState,
   type PlanningOrder,
 } from '../lib/delivery-planning-queries';
@@ -44,6 +49,9 @@ import { type UntickAction } from '../lib/dp-untick-after';
 import { useStaffLookup } from '../../../hooks/useStaffLookup';
 import styles from './DeliveryPlanningBoard.module.css';
 import { DateField } from "./DateField";
+import { SuggestionReasonCell } from './SuggestionReasonCell';
+import { suggestDeliveryDates, suggestionReason } from '../lib/suggest-delivery-date';
+import { todayIso } from '../../../lib/tableHighlight';
 import { deliveryDateChange, invalidDeliveryDate } from "../lib/delivery-date-edit";
 import { SearchCombo } from "./SearchCombo";
 import { crewToCopy, seatsForTarget, type CrewSeats } from "../lib/crew-paste";
@@ -54,6 +62,8 @@ import { useAmendReasonOptions } from "../lib/delivery-amend-reasons-queries";
 import { myStateLabel } from '../lib/canonical-state';
 import { messageStatusTargetOf } from '../lib/bulk-message-status';
 import { confirmCrewChangeOnRoad, crewPasteChecks } from '../lib/crew-history-queries';
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from '../lib/deliver-before';
+import { DeliverBeforeText } from './DeliverBeforeText';
 
 /** Before a crew cell saves: refuse in an approved pay month, ask when the driver has already set off today. */
 function useCrewOnRoadGuard(): (order: PlanningOrder) => Promise<boolean> {
@@ -133,7 +143,7 @@ export const rowIdOf = (o: PlanningOrder): string =>
     ? `dp:${o.so_doc_no}`
     : isAssr(o)
       ? `assr:${o.assr_id ?? o.ref ?? ''}:${o.job_kind ?? ''}${assrSeqOf(o.so_doc_no) > 1 ? `:${assrSeqOf(o.so_doc_no)}` : ''}`
-      : `so:${o.so_doc_no}`;
+      : `so:${rowRefOf(o)}`;
 
 export function TypeChip({ order }: { order: PlanningOrder }) {
   let label = 'SO delivery';
@@ -173,6 +183,27 @@ export function TypeChip({ order }: { order: PlanningOrder }) {
       {label}
     </span>
   );
+  if (order.transfer_pending) {
+    return (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        {chip}
+        <span
+          data-testid="transfer-pending-marker"
+          title={transferPendingSentence(order.transfer_pending)}
+          style={{
+            display: 'inline-flex', alignItems: 'center',
+            padding: '1px 8px', borderRadius: 999,
+            background: 'rgba(180, 120, 20, 0.14)', color: '#8a5a00',
+            fontFamily: 'var(--font-button)', fontSize: 'var(--fs-10)',
+            fontWeight: 700, letterSpacing: '0.06em',
+            textTransform: 'uppercase', lineHeight: 1.4, whiteSpace: 'normal',
+          }}
+        >
+          Transfer not received
+        </span>
+      </span>
+    );
+  }
   if (!methodNotSet(order)) return chip;
   // A delivery leg whose method is still unchosen gets a warning marker, so staff
   // pick own vs supplier before it is scheduled (owner 2026-12-09).
@@ -226,6 +257,30 @@ export function regionTabsFrom(
   ];
 }
 
+/** The region chip row (ALL, the region masters, then the DINING bucket the server appends after Singapore). */
+export function RegionChips({ regionTabs, activeRegion, onRegionChange }: {
+  regionTabs: RegionTab[]; activeRegion: string; onRegionChange: (key: string) => void;
+}) {
+  return (
+    <div className={styles.regionChips}>
+      {regionTabs.map((r) => (
+        <button
+          key={r.key}
+          type="button"
+          className={[
+            styles.regionChip,
+            r.sg ? styles.regionChipSg : '',
+            activeRegion === r.key ? styles.regionChipActive : '',
+          ].filter(Boolean).join(' ')}
+          onClick={() => onRegionChange(r.key)}
+        >
+          {r.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const STATE_TABS = DELIVERY_STATES;
 
 type SchedMutation = ReturnType<typeof useScheduleDelivery>;
@@ -266,6 +321,7 @@ function MessageStatusEditCell({ order, onUpdateFields }: { order: PlanningOrder
      A service case's row shows the newest of send / customer tap / this pick. */
   const target = messageStatusTargetOf(order);
   if (!target) return <NotApplicable />;
+  if (isUndatedBalance(order)) return <span title="Set a delivery date for these goods first">—</span>;
   const chip = messageStatusChip(order.delivery_message_status);
   const chipStyle = chip ? { backgroundColor: chip.bg, color: chip.fg } : undefined;
   return (
@@ -318,7 +374,7 @@ function DeliveryDateEditCell({ order, onSchedule }: { order: PlanningOrder; onS
     ? onSchedule({ type: 'assr', id: String(order.assr_id ?? ''), scheduleDate: value, jobKind: order.job_kind, assrSeq: assrSeqOf(order.so_doc_no) })
     : isDp(order)
       ? onSchedule({ type: 'dp', id: dpIdOf(order), scheduleDate: value })
-      : onSchedule({ type: 'so', id: order.so_doc_no, scheduleDate: value }));
+      : onSchedule({ ...soRowTarget(order), scheduleDate: value }));
   return (
     <span {...stopRow} style={{ display: 'flex', width: '100%', minWidth: 0 }}>
       <DateField
@@ -450,7 +506,7 @@ function DriverPickCell({ order, drivers, onSchedule, writeSeat }: {
       title={typed ? 'Typed on the delivery order, not picked from Fleet: no IC or phone. Pick the driver here.' : undefined}>
       {typed && <span aria-label="Driver not linked to Fleet" style={{ color: 'var(--c-burnt)', fontWeight: 700 }}>!</span>}
       <SearchCombo
-        fill aria-label="Driver" placeholder="— pick a driver —"
+        fill clearable aria-label="Driver" placeholder="— pick a driver —"
         options={options}
         value={val}
         disabled={pending}
@@ -494,7 +550,7 @@ function LorryPickCell({ order, lorries, onSchedule, writeSeat }: {
   return (
     <span {...stopRow} style={{ display: 'flex', width: '100%', minWidth: 0 }}>
       <SearchCombo
-        fill aria-label="Lorry plate" placeholder="— pick a lorry —"
+        fill clearable aria-label="Lorry plate" placeholder="— pick a lorry —"
         options={options}
         value={val}
         disabled={pending}
@@ -543,7 +599,7 @@ function HelperPickCell({ order, helpers, onSchedule, writeSeat, slot }: {
   return (
     <span {...stopRow} style={{ display: 'flex', width: '100%', minWidth: 0 }}>
       <SearchCombo
-        fill aria-label={`Helper ${slot}`} placeholder="— pick a helper —"
+        fill clearable aria-label={`Helper ${slot}`} placeholder="— pick a helper —"
         options={options}
         value={val}
         disabled={pending}
@@ -583,8 +639,10 @@ export function selectedBillTotals(
   let count = 0;
   let totalSen = 0;
   let balanceSen = 0;
+  const counted = new Set<string>();
   for (const o of orders) {
-    if (o.row_type !== 'so' || !selectedKeys.has(rowIdOf(o))) continue;
+    if (o.row_type !== 'so' || !selectedKeys.has(rowIdOf(o)) || counted.has(o.so_doc_no)) continue;
+    counted.add(o.so_doc_no);
     count += 1;
     totalSen += o.local_total_sen;
     balanceSen += liveBalance(o);
@@ -656,8 +714,8 @@ const DRILLDOWN_COLUMNS: GridColumn<DrillItem>[] = [
   },
 ];
 
-const PlanningExpandedLines = ({ docNo }: { docNo: string }) => {
-  const q = useDeliveryPlanningLines(docNo);
+const PlanningExpandedLines = ({ docNo, part }: { docNo: string; part: string | null }) => {
+  const q = useDeliveryPlanningLines(docNo, part);
   if (q.isLoading) {
     return (
       <div style={{ padding: '8px 12px', fontSize: 'var(--fs-11)', color: 'var(--hz-c-ink-muted)' }}>
@@ -770,7 +828,13 @@ export type DeliveryPlanningBoardProps = {
 };
 
 export const soDocNosFromSelection = (selectedKeys: Set<string>): string[] =>
-  [...selectedKeys].filter((k) => k.startsWith('so:')).map((k) => k.slice(3));
+  [...new Set([...selectedKeys].filter((k) => k.startsWith('so:')).map((k) => k.slice(3).replace(/#.*$/, '')))];
+
+/** What to save an order's date or trip on when its rows were ticked: each ticked row's own target. */
+export const tickedTargets = (orders: readonly PlanningOrder[], selectedKeys: ReadonlySet<string>, docNo: string, keep: (o: PlanningOrder) => boolean): SoRowTarget[] => {
+  const rows = orders.filter((o) => o.row_type === 'so' && o.so_doc_no === docNo && o.split_part && selectedKeys.has(rowIdOf(o)) && keep(o));
+  return rows.length > 0 ? rows.map(soRowTarget) : [{ type: 'so', id: docNo }];
+};
 
 export function DeliveryPlanningBoard({
   orders,
@@ -953,6 +1017,9 @@ export function DeliveryPlanningBoard({
     return split;
   }, [orders]);
 
+  const suggestions = useMemo(() => suggestDeliveryDates(orders, todayIso()), [orders]);
+  const sugOf = (o: PlanningOrder) => (o.row_type === 'so' ? suggestions.get(rowRefOf(o)) : undefined);
+
   const columns = useMemo<GridColumn<PlanningOrder>[]>(() => {
     /* The DEFAULT header order (owner 2026-07-22 header tidy): identity →
        status → dates → fleet → documents → money, with every default-hidden
@@ -970,7 +1037,7 @@ export function DeliveryPlanningBoard({
       'row_type', 'company_code', 'so_doc_no', 'do', 'so_date', 'so_ref', 'branding',
       'debtor_name', 'phone', 'venue', 'salesperson',
       'total_amount', 'balance_sen', 'stock_remark',
-      'processing_date', 'customer_delivery_date', 'amended_delivery_date',
+      'processing_date', 'customer_delivery_date', 'amended_delivery_date', 'customer_deliver_by_date', 'suggested_delivery_date', 'suggested_reason',
       'amend_date_from_customer', 'amend_reason_from_customer', 'amend_reason', 'time_confirmed',
       'house_type', 'replacement_disposal', 'disposal_request',
       'po_nos', 'address', 'postcode', 'region',
@@ -981,7 +1048,7 @@ export function DeliveryPlanningBoard({
       'em_delivery_status', 'consignment_no', 'vessel_voyage', 'etd_port_klang',
       'bs_delivery_date', 'esb_remarks', 'bs_remarks', 'ctn',
       'trip_no', 'lorry', 'driver', 'driver_ic', 'driver_contact', 'driver_2', 'helper_1', 'helper_2',
-      'dp_remark', 'do_date', 'delivered_at',
+      'dp_remark', 'so_note', 'do_date', 'delivered_at',
       'wa_message', 'pod', 'delivery_substatus',
     ];
     const pos = new Map(DP_DEFAULT_ORDER.map((k, i) => [k, i] as const));
@@ -1206,6 +1273,36 @@ export function DeliveryPlanningBoard({
       filterType: 'date', dateValue: (o) => o.amended_delivery_date,
     },
     {
+      key: 'customer_deliver_by_date', label: DELIVER_BEFORE_LABEL, width: 140, sortable: true,
+      accessor: (o) => detail(
+        <DeliverBeforeText
+          value={o.customer_deliver_by_date}
+          late={isAfterDeliverBefore(o.effective_delivery_date, o.customer_deliver_by_date)}
+          className={null}
+          toneClassName={null}
+        />,
+      ),
+      searchValue: (o) => o.customer_deliver_by_date ?? '',
+      exportValue: (o) => (o.customer_deliver_by_date ? fmtDate(o.customer_deliver_by_date) : ''),
+      sortFn: (a, b) => String(a.customer_deliver_by_date ?? '').localeCompare(String(b.customer_deliver_by_date ?? '')),
+      filterType: 'date', dateValue: (o) => o.customer_deliver_by_date ?? null,
+    },
+    {
+      // DP item 6 (owner 2026-12-11): a hint for Pending Schedule rows; it never writes a date.
+      key: 'suggested_delivery_date', label: 'Suggested Delivery Date', width: 150, sortable: true,
+      accessor: (o) => detail(fmtDateOrDash(sugOf(o)?.date ?? null)),
+      searchValue: (o) => sugOf(o)?.date ?? '',
+      exportValue: (o) => { const d = sugOf(o)?.date; return d ? fmtDate(d) : ''; },
+      sortFn: (a, b) => String(sugOf(a)?.date ?? '').localeCompare(String(sugOf(b)?.date ?? '')),
+      filterType: 'date', dateValue: (o) => sugOf(o)?.date ?? null,
+    },
+    {
+      key: 'suggested_reason', label: 'Reason', width: 230,
+      accessor: (o) => { const s = sugOf(o); return s ? <span {...stopRow}><SuggestionReasonCell soDocNo={o.so_doc_no} suggestion={s} /></span> : null; },
+      searchValue: (o) => { const s = sugOf(o); return s ? suggestionReason(s) : ''; },
+      exportValue: (o) => { const s = sugOf(o); return s ? suggestionReason(s) : ''; },
+    },
+    {
       /* Derived month of the EFFECTIVE delivery date (amended ?? original). The
          BY-MONTH half of the owner's day/month grouping (2026-10-24): he groups by
          this column for by-month, or by "Delivery Date" above for by-day. Default-
@@ -1245,7 +1342,7 @@ export function DeliveryPlanningBoard({
       exportValue: (o) => o.disposal_request ?? '',
     },
     {
-      key: 'dp_remark', label: 'Remarks', width: 200, defaultHidden: true,
+      key: 'dp_remark', label: 'Remarks', width: 200,
       accessor: (o) => (
         <TextEditCell order={o} value={o.dp_remark} placeholder="Remarks…" allowNonSo allowProject={!o.remark_locked}
           onCommit={(v) => updateFieldsMutate(
@@ -1258,6 +1355,13 @@ export function DeliveryPlanningBoard({
       ),
       searchValue: (o) => o.dp_remark ?? '',
       exportValue: (o) => o.dp_remark ?? '',
+    },
+    {
+      key: 'so_note', label: 'SO Note', width: 220,
+      accessor: (o) => (o.row_type !== 'so' ? <span style={{ color: 'var(--hz-c-ink-muted)' }}>n/a</span>
+        : o.so_note ? <span title={o.so_note}>{detail(o.so_note)}</span> : detail('—')),
+      searchValue: (o) => o.so_note ?? '',
+      exportValue: (o) => o.so_note ?? '',
     },
     {
       key: 'stock_remark', label: 'Stock', width: 170, groupable: true,
@@ -1328,7 +1432,7 @@ export function DeliveryPlanningBoard({
           onCommit={(v) => updateFieldsMutate(
             isDp(o) ? { type: 'dp', id: dpIdOf(o), timeRange: v }
               : isAssr(o) ? { type: 'assr', id: String(o.assr_id ?? ''), jobKind: o.job_kind ?? undefined, assrSeq: assrSeqOf(o.so_doc_no), timeRange: v }
-              : { type: 'so', id: o.so_doc_no, timeRange: v },
+              : { ...soRowTarget(o), timeRange: v },
             { onSuccess: (res) => { if (res.no_do_hint) void notifyRef.current({ title: 'Saved (partly)', body: res.no_do_hint }); }, onError: fieldNotSaved },
           )} />
       ),
@@ -1423,7 +1527,7 @@ export function DeliveryPlanningBoard({
       /* CTN is filled on the board (owner 2026-11-20) and pushed to ESB/BS, so it
          is inline-editable here (writes the SO's latest live DO, like the drawer). */
       key: 'ctn', label: 'CTN', width: 90, defaultHidden: !isEmSg,
-      accessor: (o) => <TextEditCell order={o} value={o.ctn} placeholder="CTN…" onCommit={(v) => updateFieldsMutate({ type: 'so', id: o.so_doc_no, ctn: v }, { onError: fieldNotSaved })} />,
+      accessor: (o) => <TextEditCell order={o} value={o.ctn} placeholder="CTN…" onCommit={(v) => updateFieldsMutate({ ...soRowTarget(o), ctn: v }, { onError: fieldNotSaved })} />,
       searchValue: (o) => o.ctn ?? '',
       exportValue: (o) => o.ctn ?? '',
     },
@@ -1520,10 +1624,11 @@ export function DeliveryPlanningBoard({
         const nums = o.delivery_orders.length > 0
           ? o.delivery_orders.map((d) => d.do_number)
           : (o.related_do_nos ?? []);
+        if (o.split_part === 'balance') return <span title="Goods of this order that are on no delivery order yet">Balance</span>;
         return nums.length > 0 ? <span style={DOCNO_STYLE}>{nums.join(', ')}</span> : '—';
       },
-      searchValue: (o) => [...o.delivery_orders.map((d) => d.do_number), ...(o.related_do_nos ?? [])].join(' '),
-      exportValue: (o) => (o.delivery_orders.length > 0 ? o.delivery_orders.map((d) => d.do_number) : (o.related_do_nos ?? [])).join(', '),
+      searchValue: (o) => [...o.delivery_orders.map((d) => d.do_number), ...(o.related_do_nos ?? []), o.split_part === 'balance' ? 'Balance' : ''].join(' ').trim(),
+      exportValue: (o) => o.split_part === 'balance' ? 'Balance' : (o.delivery_orders.length > 0 ? o.delivery_orders.map((d) => d.do_number) : (o.related_do_nos ?? [])).join(', '),
     },
     {
       /* PO No. — the purchase orders RAISED from this SO, the SO list's muted
@@ -1545,7 +1650,7 @@ export function DeliveryPlanningBoard({
     },
     ];
     return cols.sort((a, b) => (pos.get(a.key) ?? 999) - (pos.get(b.key) ?? 999));
-  }, [isEmSg, drivers, lorries, helpers, amendReasonOptions, msgStatuses, salespersonNameOf, pcIndex]); // eslint-disable-line react-hooks/exhaustive-deps -- columns rebuild only on these inputs
+  }, [isEmSg, drivers, lorries, helpers, amendReasonOptions, msgStatuses, salespersonNameOf, pcIndex, suggestions]); // eslint-disable-line react-hooks/exhaustive-deps -- columns rebuild only on these inputs
 
   const overlayHidden = useMemo<string[] | undefined>(() => {
     if (!visibleColumnsOverride || visibleColumnsOverride.length === 0) return undefined;
@@ -1626,22 +1731,7 @@ export function DeliveryPlanningBoard({
         </button>
       )}
 
-      <div className={styles.regionChips}>
-        {regionTabs.map((r) => (
-          <button
-            key={r.key}
-            type="button"
-            className={[
-              styles.regionChip,
-              r.sg ? styles.regionChipSg : '',
-              activeRegion === r.key ? styles.regionChipActive : '',
-            ].filter(Boolean).join(' ')}
-            onClick={() => onRegionChange(r.key)}
-          >
-            {r.label}
-          </button>
-        ))}
-      </div>
+      <RegionChips regionTabs={regionTabs} activeRegion={activeRegion} onRegionChange={onRegionChange} />
 
       {!!error && !isLoading && (
         <div className="rounded-lg border border-err/40 bg-err/10 px-4 py-3 text-[13px] text-err">
@@ -1762,8 +1852,8 @@ export function DeliveryPlanningBoard({
         }}
         onRowDoubleClick={onRowDoubleClick}
         expandable={{
-          renderExpansion: (row) => (isAssr(row) || isDp(row) || isProject(row) ? null : <PlanningExpandedLines docNo={row.so_doc_no} />),
-          rowExpansionKey: (row) => (isAssr(row) || isDp(row) || isProject(row) ? '' : row.so_doc_no),
+          renderExpansion: (row) => (isAssr(row) || isDp(row) || isProject(row) ? null : <PlanningExpandedLines docNo={row.so_doc_no} part={rowPartOf(row)} />),
+          rowExpansionKey: (row) => (isAssr(row) || isDp(row) || isProject(row) ? '' : rowRefOf(row)),
         }}
         rowStyle={(o) => {
           const base = o.region === 'SG' ? { boxShadow: 'inset 3px 0 0 #2f5d4f' } : undefined;

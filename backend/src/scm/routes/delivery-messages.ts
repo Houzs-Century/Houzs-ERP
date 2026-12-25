@@ -40,6 +40,8 @@ import {
 import { salesLocationRegion } from '../../lib/delivery-sheet-feed';
 import { markSentStatus } from '../lib/delivery-message-status';
 import { findDeliverySiblings, expandWithSiblings } from '../lib/co-delivery-siblings';
+import { todayMyt } from '../lib/my-time';
+import { pickedDoDates } from '../lib/do-own-date';
 import { parseAssrRowKey, sendAssrArrangement } from '../lib/assr-arrangement-message';
 import {
   isConnectConfigured,
@@ -55,6 +57,7 @@ import {
 import { buildContactSyncEvent, SYNC_SO_SELECT } from '../lib/connect-contact-sync';
 import { latestDeliveryMessageStatuses, type LatestDeliveryMessage } from '../lib/delivery-message-latest';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 export const deliveryMessages = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -79,6 +82,8 @@ const sendSchema = z.object({
   // send folds in same-date siblings as a backstop; a doc listed here is left
   // out, so the operator's opt-out wins over the backstop.
   excludeDocNos: z.array(z.string().min(1)).max(200).optional(),
+  doIds: z.array(z.string().uuid()).max(400).optional(),
+  routeChangeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   driverInfo: z.object({
     driverName: z.string().trim().min(1).max(80),
     driverContact: z.string().trim().min(1).max(40),
@@ -87,6 +92,8 @@ const sendSchema = z.object({
     deliveryTime: z.string().trim().min(1).max(60),
   }).optional(),
 });
+
+const routeChangeSendOn = (env: Env): boolean => env.ROUTE_CHANGE_SEND_ENABLED === 'true';
 
 export interface SendDeliveryMessagesResult {
   sent: Array<{ phone: string; docNos: string[]; httpCode: number }>;
@@ -118,12 +125,15 @@ export async function sendDeliveryMessageForDocs(
       // message's own template uses (owner 2026-11-02).
       // sales_location + customer_country let the East Malaysia kinds gate on
       // region (sheetRegion) so an EM template never goes to a West / SG order.
-      .select('doc_no, ref, debtor_name, phone, branding, company_id, customer_delivery_date, amended_delivery_date, amend_reason, venue, agent, house_type, disposal_request, delivery_message_status, delivery_address1, delivery_address2, delivery_address3, delivery_address4, address1, address2, address3, address4, postcode, city, customer_state, sales_location, customer_country')
+      .select('doc_no, ref, customer_so_no, debtor_name, phone, branding, company_id, customer_delivery_date, amended_delivery_date, amend_reason, venue, agent, house_type, disposal_request, delivery_message_status, delivery_address1, delivery_address2, delivery_address3, delivery_address4, address1, address2, address3, address4, postcode, city, customer_state, sales_location, customer_country')
       .in('doc_no', docNos),
     c,
   );
   if (readErr) return { sent: [], failed: [], skipped: [], notLogged: [], readError: { code: 'load_failed', reason: readErr.message } };
-  const rows = (rowsRaw ?? []) as Array<Record<string, unknown>>;
+  const rows = ((rowsRaw ?? []) as Array<Record<string, unknown>>).map((r) => {
+    const own = extras.doDates?.get(String(r.doc_no));
+    return own ? { ...r, amended_delivery_date: own } : r;
+  });
 
   const isEmKind = kind === 'eastmy_prep' || kind === 'eastmy_shipped' || kind === 'eastmy_arrived';
 
@@ -201,7 +211,12 @@ export async function sendDeliveryMessageForDocs(
     const groupDocs = groupRows.map((r) => String(r.doc_no));
     const first = groupRows[0] as Record<string, unknown>;
     const owedSen = groupRows.reduce((sum, r) => sum + Math.max(0, balanceByDoc.get(String(r.doc_no)) ?? 0), 0);
-    const perKind = kindAttributes(kind, first, effectiveSoDelivery(first as SoDeliveryDateRow), owedSen, extras);
+    const delivery = effectiveSoDelivery(first as SoDeliveryDateRow);
+    if (extras.routeDate && delivery !== extras.routeDate) {
+      for (const docNo of groupDocs) skipped.push({ docNo, reason: 'date_differs' });
+      continue;
+    }
+    const perKind = kindAttributes(kind, first, delivery, owedSen, extras);
     if (perKind.skip) {
       for (const docNo of groupDocs) skipped.push({ docNo, reason: perKind.skip });
       continue;
@@ -225,7 +240,7 @@ export async function sendDeliveryMessageForDocs(
       // resolves either, so an in-flight conversation opened under the old rule
       // is unaffected.
       ref: String(r.doc_no ?? ''),
-      orderRef: String(r.ref ?? ''),
+      orderRef: salesOrderRefOf(r),
       branding: String(r.branding ?? ''),
       deliveryDate: payloadDate(effectiveSoDelivery(r as SoDeliveryDateRow)),
       balanceSen: balanceByDoc.get(String(r.doc_no)) ?? null,
@@ -407,6 +422,7 @@ deliveryMessages.post('/sync', async (c) => {
 // it needs no Connect credentials — unlike /send it never posts to Connect.
 const cosiblingsSchema = z.object({
   docNos: z.array(z.string().min(1)).min(1).max(200),
+  doIds: z.array(z.string().uuid()).max(400).optional(),
 });
 deliveryMessages.post('/cosiblings', async (c) => {
   let body: unknown;
@@ -414,10 +430,14 @@ deliveryMessages.post('/cosiblings', async (c) => {
   const parsed = cosiblingsSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
   const docNos = [...new Set(parsed.data.docNos)];
-  const found = await findDeliverySiblings(c, docNos);
+  const picked = await pickedDoDates(c, c.get('supabase'), parsed.data.doIds ?? []).catch((e: Error) => e.message);
+  if (typeof picked === 'string') return c.json({ error: 'load_failed', reason: picked.slice(0, 200) }, 500);
+  const found = await findDeliverySiblings(c, docNos, picked.dates);
   if (found.readError) return c.json({ error: found.readError.code, reason: found.readError.reason }, 500);
   return c.json({ siblings: found.siblings });
 });
+
+deliveryMessages.get('/route-change', (c) => c.json({ on: routeChangeSendOn(c.env) && isConnectConfigured(c.env) }));
 
 deliveryMessages.post('/send', async (c) => {
   if (!isConnectConfigured(c.env)) {
@@ -432,7 +452,13 @@ deliveryMessages.post('/send', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
   const docNos = [...new Set(parsed.data.docNos)];
   const kind = parsed.data.kind;
-  const extras: SendExtras = { driverInfo: parsed.data.driverInfo };
+  const { routeChangeDate } = parsed.data;
+  if (routeChangeDate) {
+    if (!routeChangeSendOn(c.env)) return c.json({ error: 'route_change_send_off', reason: 'Sending a new time after a route change is switched off.' }, 403);
+    if (kind !== 'driver_info' || docNos.length !== 1) return c.json({ error: 'invalid_body', reason: 'A route change is sent as Driver Info, one order at a time.' }, 400);
+    if (routeChangeDate < todayMyt()) return c.json({ error: 'invalid_body', reason: 'That delivery day has already passed.' }, 400);
+  }
+  const extras: SendExtras = { driverInfo: parsed.data.driverInfo, routeDate: routeChangeDate };
   if (kind === 'driver_info' && !extras.driverInfo) {
     return c.json({ error: 'invalid_body', reason: 'Driver Info needs the driver, contact, plate and time.' }, 400);
   }
@@ -456,7 +482,12 @@ deliveryMessages.post('/send', async (c) => {
     }
   }
   let soDocNos = assrKeys.length > 0 ? docNos.filter((k) => !assrKeys.includes(k)) : docNos;
-  if (soDocNos.length === 0) return c.json({ ...assrResult, statusNotMoved: [] });
+  const picked = await pickedDoDates(c, c.get('supabase'), parsed.data.doIds ?? []).catch((e: Error) => e.message);
+  if (typeof picked === 'string') return c.json({ error: 'load_failed', reason: picked.slice(0, 200) }, 500);
+  extras.doDates = picked.dates;
+  const twoDates = soDocNos.filter((d) => picked.twoDates.has(d)).map((docNo) => ({ docNo, reason: 'two_dates' }));
+  soDocNos = soDocNos.filter((d) => !picked.twoDates.has(d));
+  if (soDocNos.length === 0) return c.json({ ...assrResult, skipped: [...assrResult.skipped, ...twoDates], statusNotMoved: [] });
 
   // Co-delivery safeguard (owner 2026-12-03): fold the customer's OTHER orders
   // on the same effective delivery date, not yet sent their own opener, into
@@ -467,7 +498,7 @@ deliveryMessages.post('/send', async (c) => {
   // left out, so their opt-out wins over the backstop.
   let autoIncluded: Array<{ docNo: string; phone: string }> = [];
   if (kind === 'delivery') {
-    const found = await findDeliverySiblings(c, soDocNos);
+    const found = await findDeliverySiblings(c, soDocNos, picked.dates);
     if (found.readError) return c.json({ error: found.readError.code, reason: found.readError.reason }, 500);
     const expanded = expandWithSiblings(soDocNos, found.siblings, parsed.data.excludeDocNos ?? []);
     soDocNos = expanded.docNos;
@@ -484,7 +515,7 @@ deliveryMessages.post('/send', async (c) => {
   return c.json({
     sent: [...assrResult.sent, ...result.sent],
     failed: [...assrResult.failed, ...result.failed],
-    skipped: [...assrResult.skipped, ...result.skipped],
+    skipped: [...assrResult.skipped, ...twoDates, ...result.skipped],
     statusNotMoved,
     ...(autoIncluded.length ? { autoIncluded } : {}),
     ...(result.notLogged.length ? { notLogged: result.notLogged } : {}),

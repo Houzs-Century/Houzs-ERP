@@ -6,6 +6,7 @@ import { Button } from '@2990s/design-system';
 import {
   useUpdateDeliveryFields,
   HC_SUBSTATUS_VALUES,
+  soRowTarget,
   type PlanningOrder,
 } from '../lib/delivery-planning-queries';
 import { useCreateAmendment } from '../lib/so-amendment-queries';
@@ -83,8 +84,7 @@ export const DeliveryFieldsDrawer = ({
 
   const submit = () => {
     const body: Record<string, unknown> = {
-      type: 'so' as const,
-      id: order.so_doc_no,
+      ...soRowTarget(order),
       possessionDate: form.possessionDate || null,
       houseType: form.houseType || null,
       referral: form.referral || null,

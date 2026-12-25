@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, test } from "vitest";
+import { storedTokenKey, storedTokenPair } from "../src/services/storedToken";
 import { createSession, getUserBySession, REMEMBER_TTL_SECONDS } from "../src/services/auth";
 
 /**
@@ -43,15 +44,14 @@ async function seedUser(): Promise<void> {
 
 const expiryOf = async (token: string): Promise<string | null> =>
   (
-    await env.DB.prepare(`SELECT expires_at FROM sessions WHERE token = ?`)
-      .bind(token)
+    await env.DB.prepare(`SELECT expires_at FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(token)))
       .first<{ expires_at: string | null }>()
   )?.expires_at ?? null;
 
 /** Move a session's stored expiry, simulating the passage of time without one. */
 async function setExpiry(token: string, msFromNow: number): Promise<void> {
-  await env.DB.prepare(`UPDATE sessions SET expires_at = ? WHERE token = ?`)
-    .bind(new Date(Date.now() + msFromNow).toISOString(), token)
+  await env.DB.prepare(`UPDATE sessions SET expires_at = ? WHERE token IN (?, ?)`)
+    .bind(new Date(Date.now() + msFromNow).toISOString(), ...(await storedTokenPair(token)))
     .run();
 }
 

@@ -31,8 +31,9 @@ import { api, tokenStore } from "../api/client";
 import { prepareImageForUpload } from "../lib/imagePipeline";
 import { useAuth } from "../auth/AuthContext";
 import { isSalesDirectorUser } from "../auth/salesAccess";
+import { mayChangeMemberStatus } from "../mobile/member-invite-form";
 import { relativeTime, cn } from "../lib/utils";
-import { inviteExpiry, inviteLink } from "../lib/invitations";
+import { copyNewInviteLink, emailProblemText, inviteExpiry } from "../lib/invitations";
 import { formatPhone } from "../../../shared/src/vendor/shared/phone";
 import type { TeamMember, Invitation, Role, Department, Position } from "../types";
 import { MemberOrgPerformance } from "./team/MemberOrgPerformance";
@@ -761,13 +762,13 @@ function MembersTab({
         expires_at: string;
         email: string;
         email_sent?: boolean;
-        email_status?: string;
+        email_problem?: string | null;
       }>(`/api/users/${u.id}/reset-password`);
       if (res.email_sent) {
         toast.success(`Reset link emailed to ${u.email} — expires in 1 hour`);
       } else {
         toast.error(
-          `Email not sent (${res.email_status || "check Settings, Email"}) — nothing was changed on the account`
+          `${emailProblemText(res)} Nothing was changed on the account.`
         );
       }
     } catch (e: any) {
@@ -802,13 +803,13 @@ function MembersTab({
         ok: boolean;
         invite_url: string;
         email_sent?: boolean;
-        email_status?: string;
+        email_problem?: string | null;
       }>(`/api/users/${u.id}/resend-invite`);
       if (res.email_sent) {
         toast.success(`Invitation emailed to ${u.email}`);
       } else {
         toast.error(
-          `Email not sent (${res.email_status || "check Settings, Email"}) — use Copy Link on the pending invite instead`
+          `${emailProblemText(res)} Use Copy Link on the pending invite and send it to them yourself.`
         );
       }
     } catch (e: any) {
@@ -889,12 +890,10 @@ function MembersTab({
     }
   }
 
-  function copyInviteLink(inv: Invitation) {
-    const link = inviteLink(inv);
-    navigator.clipboard.writeText(link).then(
-      () => toast.success("Invite link copied to clipboard"),
-      () => toast.error("Couldn't access clipboard")
-    );
+  async function copyInviteLink(inv: Invitation) {
+    const copied = await copyNewInviteLink(inv);
+    if (copied.ok) toast.success(copied.text);
+    else toast.error(copied.text);
   }
 
   async function resendInvite(inv: Invitation) {
@@ -903,13 +902,13 @@ function MembersTab({
       const res = await api.post<{
         ok: boolean;
         email_sent: boolean;
-        email_status?: string;
+        email_problem?: string | null;
       }>(`/api/users/invitations/${inv.id}/resend`);
       if (res.email_sent) {
         toast.success(`Invitation emailed to ${inv.email}`);
       } else {
         toast.error(
-          `Email not sent (${res.email_status || "check Settings, Email"}) — use Copy Link instead`
+          `${emailProblemText(res)} Use Copy Link and send it to them yourself.`
         );
       }
       invites.reload();
@@ -1741,7 +1740,7 @@ function MembersTab({
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    copyInviteLink(inv);
+                    void copyInviteLink(inv);
                   }}
                   className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary transition-colors hover:border-accent/40 hover:bg-accent-soft/50 hover:text-accent"
                 >
@@ -2393,7 +2392,7 @@ function DetailKV({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function MemberDetail({
+export function MemberDetail({
   user,
   members,
   departments,
@@ -2628,10 +2627,12 @@ function MemberDetail({
                   <Mail size={13} /> Resend invitation
                 </button>
               )}
-              <button type="button" onClick={onToggleStatus} className={actionCls}>
-                {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
-                {isActive ? "Disable account" : "Enable account"}
-              </button>
+              {mayChangeMemberStatus(!canManage, user.status) && (
+                <button type="button" onClick={onToggleStatus} className={actionCls}>
+                  {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
+                  {isActive ? "Disable account" : "Enable account"}
+                </button>
+              )}
               {canManage && (
                 <button
                   type="button"
@@ -3458,10 +3459,12 @@ export function EditMemberPanel({
             <Mail size={13} /> Resend invitation
           </button>
         )}
-        <button type="button" onClick={() => onToggleStatus(user)} className={actionCls}>
-          {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
-          {isActive ? "Disable account" : "Enable account"}
-        </button>
+        {mayChangeMemberStatus(salesDirScoped, user.status) && (
+          <button type="button" onClick={() => onToggleStatus(user)} className={actionCls}>
+            {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
+            {isActive ? "Disable account" : "Enable account"}
+          </button>
+        )}
         {editMemberOffers("delete", salesDirScoped) && (
         <button
           type="button"
@@ -4864,6 +4867,7 @@ export function InvitePanel({
     email: string;
     invite_url?: string;
     email_sent?: boolean;
+    email_problem?: string | null;
     pos_pin_set?: boolean;
   } | null>(null);
 
@@ -4930,6 +4934,7 @@ export function InvitePanel({
         email: string;
         invite_url?: string;
         email_sent?: boolean;
+        email_problem?: string | null;
         pos_pin_set?: boolean;
       }>("/api/users/invite", {
         email: email.toLowerCase().trim(),
@@ -4939,7 +4944,7 @@ export function InvitePanel({
         position_id: scoped ? undefined : positionId || undefined,
         manager_id: managerId || undefined,
         phone: phone.trim() || undefined,
-        company_ids: scoped ? undefined : companyIds,
+        company_ids: scoped || !multiCompany ? undefined : companyIds,
         password: pw || undefined,
         pos_pin: pin || undefined,
       });
@@ -5283,8 +5288,7 @@ export function InvitePanel({
               </>
             ) : (
               <>
-                The invitation email could not be sent — copy this link and
-                share it with{" "}
+                {emailProblemText(issued)} Copy this link and share it with{" "}
                 <span className="font-semibold text-ink">{issued.email}</span>{" "}
                 yourself.
               </>

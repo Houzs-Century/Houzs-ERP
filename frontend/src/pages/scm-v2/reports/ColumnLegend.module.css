@@ -1,0 +1,10 @@
+/* The column colours' legend above a statement (owner 2026-12-22). Colours from finance/finance-ui.module.css,
+   each swatch the column heading's own wash. */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 8px; padding: 0; list-style: none; font-size: 12px; }
+.item { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--fin-line); background: var(--fin-surface); }
+.swatch[data-tint='orders'] { background: var(--fin-wash-orders-head); border-color: var(--fin-blue); }
+.swatch[data-tint='forecast'] { background: var(--fin-wash-forecast-head); border-color: var(--fin-violet); }
+.swatch[data-tint='difference'] { background: var(--fin-wash-difference-head); border-color: var(--fin-muted); }
+.name { font-weight: 600; color: var(--fin-ink); }
+.says { color: var(--fin-muted); }

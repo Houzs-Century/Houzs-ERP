@@ -452,6 +452,16 @@ export type QrSales = {
   clue: string;
 };
 
+/** Whether the bank's trading day is this QR report's. Hong Leong prints the day
+    the report FILE is named for ("00000000017_20260305.CSV"); a day whose only
+    sales were made late the evening before carries lines of the day before, so
+    the lines' own dates alone would miss it. */
+export const coversTradingDay = (
+  report: { fileName: string | null; periodFrom: string; periodTo: string }, day: string,
+): boolean =>
+  (day >= report.periodFrom && day <= report.periodTo)
+  || (report.fileName ?? '').split(/\D+/).includes(day.replace(/-/g, ''));
+
 export function qrSalesFor(
   movement: { amountSen: number; description: string; reference: string | null },
   rules: BankRecognitionRule[],
@@ -464,7 +474,7 @@ export function qrSalesFor(
   if (!seen) return null;
   const day = seen.tradingDate;
   const fits = reports.filter((r) => r.acquirerCode === seen.acquirerCode
-    && (day == null || (day >= r.periodFrom && day <= r.periodTo))
+    && (day == null || coversTradingDay(r, day))
     && r.lines.reduce((s, l) => s + l.grossSen, 0) === movement.amountSen);
   if (fits.length !== 1) return null;
   const r = fits[0]!;
@@ -482,7 +492,7 @@ export function qrSalesFor(
   const clue = ready
     ? `${what}: ${r.sales.map((s) => `${s.docNo ?? 'a sale'} ${rm(s.amountSen)}`).join(' + ')}, already in the books on this account. These are those entries.`
     : waiting.length > 0
-      ? `${what}: link the sale for ${waiting.map((l) => `line ${l.lineNo} (${rm(l.grossSen)})`).join(', ')} on Merchant Recon first.`
+      ? `${what}: link the sale for ${waiting.map((l) => `line ${l.lineNo} (${rm(l.grossSen)})`).join(', ')} on Merchant Recon, or match it here — the other side follows.`
       : noEntry.length > 0
         ? `${what}: ${docs(noEntry)} has no entry in the books yet.`
         : elsewhere.length > 0

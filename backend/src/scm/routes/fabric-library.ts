@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { canWriteScmConfig } from '../lib/houzs-perms';
+import { loadSofaFabricTiers } from '../lib/sofa-fabric-tiers';
 import { scopeToCompany,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import type { Env, Variables } from '../env';
@@ -10,7 +11,9 @@ export const fabricLibrary = new Hono<{ Bindings: Env; Variables: Variables }>()
 fabricLibrary.use('*', supabaseAuth);
 
 const VALID_TIER_FIELDS = new Set(['sofaTier', 'bedframeTier']);
-const VALID_TIERS = new Set(['PRICE_1', 'PRICE_2', 'PRICE_3']);
+/** The levels a fabric is sold at. */
+export const SELLING_TIERS = ['PRICE_1', 'PRICE_2', 'PRICE_3'] as const;
+const VALID_TIERS = new Set<string>(SELLING_TIERS);
 const TIER_FIELD_TO_COL: Record<string, string> = { sofaTier: 'sofa_tier', bedframeTier: 'bedframe_tier' };
 
 fabricLibrary.get('/', async (c) => {
@@ -20,7 +23,7 @@ fabricLibrary.get('/', async (c) => {
     .select('id, label, tier, sofa_tier, bedframe_tier, default_surcharge, active, sort_order')
     .order('sort_order', { ascending: true });
   q = scopeToCompany(q, c);
-  const { data, error } = await q;
+  const [{ data, error }, sofaTiers] = await Promise.all([q, loadSofaFabricTiers(supabase, c)]);
   if (error) {
     if (/relation .* does not exist/i.test(error.message)) return c.json({ fabrics: [] });
     return c.json({ error: 'load_failed', reason: error.message }, 500);
@@ -31,6 +34,9 @@ fabricLibrary.get('/', async (c) => {
     tier: r.tier,
     sofaTier: r.sofaTier ?? r.sofa_tier ?? null,
     bedframeTier: r.bedframeTier ?? r.bedframe_tier ?? null,
+    /* The Price 1-4 a sofa sells at while its colour in this series is open (2990
+       owner 2026-12-25). sofaTier above is only the add-on's level. */
+    sofaPriceTier: sofaTiers.bySeries.get(String(r.id)) ?? null,
     defaultSurcharge: r.defaultSurcharge ?? r.default_surcharge ?? 0,
     active: r.active,
     sortOrder: r.sortOrder ?? r.sort_order ?? 0,

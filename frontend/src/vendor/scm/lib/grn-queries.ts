@@ -1,3 +1,4 @@
+import { pagedListKey } from './paged-list-key';
 
 import { useMemo } from 'react';
 import { useListMrpEnrichmentChunks } from './list-mrp-enrichment-chunks';
@@ -53,13 +54,16 @@ export const useGrns = (status?: string) =>
     retryDelay: 800,
   });
 
-export function useGrnsPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[] }) {
-  const { page, pageSize, status, q, sort, creditorNames, creditorCodes, currencies, from, to } = params;
-  const usp = grnListParams({ status, q, sort, creditorNames, creditorCodes, currencies, from, to });
+/** The paged list's cache key: every parameter it sends. */
+export const grnsPagedQueryKey = (usp: URLSearchParams): string[] => pagedListKey(['grns-paged'], usp);
+
+export function useGrnsPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; cols?: Record<string, string[]> }) {
+  const { page, pageSize, status, q, sort, creditorNames, creditorCodes, currencies, from, to, cols } = params;
+  const usp = grnListParams({ status, q, sort, creditorNames, creditorCodes, currencies, from, to, cols });
   usp.set('page', String(page));
   usp.set('pageSize', String(pageSize));
   return useQuery({
-    queryKey: ['grns-paged', page, pageSize, status ?? '', q ?? '', sort ?? '', JSON.stringify(creditorNames ?? []), JSON.stringify(creditorCodes ?? []), JSON.stringify(currencies ?? [])],
+    queryKey: grnsPagedQueryKey(usp),
     queryFn: ({ signal }) => authedFetch<{ grns: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; draft: number; posted: number; cancelled: number } & Partial<Record<'on_hold', number>> }>(`/grns?${usp.toString()}`, { signal }),
     placeholderData: (prev: any) => prev,
     staleTime: 30_000,

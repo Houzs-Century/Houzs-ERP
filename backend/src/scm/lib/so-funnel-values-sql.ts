@@ -5,6 +5,7 @@ import { jsonRows, trySql } from './list-sql';
 
 export type SqlEnv = { HYPERDRIVE?: { connectionString: string }; DATABASE_URL?: string };
 
+const BASE_COLS = ['doc_no', 'linked_ac_docno'];
 const CAP = OUTSTANDING_PAGE * OUTSTANDING_MAX_PAGES;
 
 type Paged<T> = { data: T[]; error: null; truncated: boolean };
@@ -18,10 +19,12 @@ export function soFunnelStatements(cols: readonly string[], scope: (q: SqlFilter
     view: {
       text: `SELECT ${cols.map(selectCol).join(', ')} FROM scm.mfg_sales_orders_with_payment_totals t WHERE ${FRESH_READ} AND ${viewWhere} ORDER BY t.doc_no ASC LIMIT ${CAP}`,
       values: vp.values,
+      cols,
     },
     base: {
-      text: `SELECT t.doc_no, t.linked_ac_docno FROM scm.mfg_sales_orders t WHERE ${FRESH_READ} AND ${baseWhere} ORDER BY t.doc_no ASC LIMIT ${CAP}`,
+      text: `SELECT ${BASE_COLS.map(selectCol).join(', ')} FROM scm.mfg_sales_orders t WHERE ${FRESH_READ} AND ${baseWhere} ORDER BY t.doc_no ASC LIMIT ${CAP}`,
       values: bp.values,
+      cols: BASE_COLS,
     },
   };
 }
@@ -34,8 +37,8 @@ export function soFunnelRowsSql<V, B>(
   return trySql(env, 'so-funnel-values', async (sql) => {
     const st = soFunnelStatements(cols, scope);
     const [view, base] = await Promise.all([
-      jsonRows<V>(sql, st.view.text, st.view.values),
-      jsonRows<B>(sql, st.base.text, st.base.values),
+      jsonRows<V>(sql, st.view.text, st.view.values, st.view.cols),
+      jsonRows<B>(sql, st.base.text, st.base.values, st.base.cols),
     ]);
     return {
       view: { data: view, error: null, truncated: view.length >= CAP },

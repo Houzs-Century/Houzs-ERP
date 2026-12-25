@@ -221,7 +221,7 @@ const SITE_15 = [
     label: 'delivery-returns POST / — do_item_id from the create body',
     file: 'src/scm/routes/delivery-returns.ts',
     start: 'const over = await checkDrOverRemaining(sb, items);',
-    end: 'const rows = items.map((it) => buildItemRow(h.id, it, sourceCostByDoItem));',
+    end: 'const rows = items.map((it) => buildItemRow(h.id, it, sourceCostByDoItem, canViewScmFinance(c)));',
   },
   {
     label: 'delivery-returns POST /:id/items — do_item_id on the add-line',

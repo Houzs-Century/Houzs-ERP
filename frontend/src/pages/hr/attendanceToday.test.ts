@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dayByEmployee, punchOf } from "./attendanceToday";
+import { clockPairs, dayByEmployee, outStateOf, punchOf, punchPlace } from "./attendanceToday";
 import type { AttendanceDay, AttendanceResponse } from "./hrApi";
 
 function day(status: AttendanceDay["status"], lateMin: number, clock: string | null): AttendanceDay {
@@ -9,9 +9,13 @@ function day(status: AttendanceDay["status"], lateMin: number, clock: string | n
     employeeId: 1,
     workDate: "2026-11-20",
     status,
+    halfLeave: null,
     in: clock ? ({ clock } as AttendanceDay["in"]) : null,
     out: null,
     open: false,
+    forgotOut: false,
+    shiftEndMin: 1080,
+    segments: [],
     lateMin,
     regularMin: 0,
     otMin: 0,
@@ -20,6 +24,39 @@ function day(status: AttendanceDay["status"], lateMin: number, clock: string | n
     notes: null,
   };
 }
+
+describe("punchPlace", () => {
+  const side = (over: Partial<NonNullable<AttendanceDay["in"]>>) => ({ at: "", clock: "08:00", source: "PHONE", geo: "IN", siteName: "KL Warehouse", distanceM: 20, lat: 3, lng: 101, accuracyM: 10, hasPhoto: true, ...over }) as NonNullable<AttendanceDay["in"]>;
+  it("inside a site is at that site", () => {
+    expect(punchPlace(side({}))).toEqual({ tone: "ok", label: "At KL Warehouse" });
+  });
+  it("outside every site, or with no GPS, is outstation", () => {
+    expect(punchPlace(side({ geo: "OUT", distanceM: 1200 }))).toEqual({ tone: "warn", label: "Outstation, 1.2 km from KL Warehouse" });
+    expect(punchPlace(side({ geo: "NONE", siteName: null, distanceM: null }))).toEqual({ tone: "warn", label: "Outstation, no GPS" });
+  });
+  it("a time HR keyed has no place", () => {
+    expect(punchPlace(side({ source: "MANUAL", geo: null })).label).toBe("Keyed by HR");
+  });
+});
+
+describe("clockPairs", () => {
+  it("lists every stored pair, and falls back to the day's one in/out", () => {
+    const one = day("PRESENT", 0, "08:00");
+    expect(clockPairs(one)).toEqual([{ in: one.in, out: null }]);
+    const a = { in: { clock: "08:00" }, out: { clock: "12:00" } } as AttendanceDay["segments"][number];
+    const b = { in: { clock: "13:00" }, out: null } as AttendanceDay["segments"][number];
+    expect(clockPairs({ ...one, segments: [a, b] })).toEqual([a, b]);
+    expect(clockPairs(null)).toEqual([]);
+  });
+});
+
+describe("outStateOf", () => {
+  it("a forgotten punch reads no clock-out, not on shift", () => {
+    expect(outStateOf({ ...day("PRESENT", 0, "08:00"), forgotOut: true })).toBe("no-clock-out");
+    expect(outStateOf(day("PRESENT", 0, "08:00"))).toBe("on-shift");
+    expect(outStateOf(null)).toBe("none");
+  });
+});
 
 describe("punchOf", () => {
   it("no record reads as not in", () => {

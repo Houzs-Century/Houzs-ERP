@@ -44,6 +44,7 @@
  * part, first). Still never through a DO with a live Delivery Return, and never
  * on an order invoiced without a DO. */
 
+import { addressLineTwoView, townLinesStale } from './address-two-lines';
 import { isServiceLine } from './service-sku';
 
 export const SO_EDIT_AFTER_DO_PERMISSION = 'scm.so.edit_after_do';
@@ -154,23 +155,56 @@ export function afterDoBlockedCols(changedLocked: ReadonlyArray<string>): string
   return changedLocked.filter((col) => !(col in SO_AFTER_DO_CUSTOMER_COLS));
 }
 
-/** The DO's address2, from the SO row the same way the DO create builds it. */
+/** The DO's address2 for every way an SO reaches a DO: SO lines 2, 3 and 4 joined,
+ *  leaving out a line 3 / 4 that only repeats the town. An address that still
+ *  names another town is not cut here: staff are asked first (scm/lib/address-check.ts,
+ *  owner 2026-12-24). `so` needs address2-4, postcode, city and customer_state. */
 export function soDoAddress2(so: Record<string, unknown>): string | null {
-  const a2 = so.address2 as string | null | undefined;
-  if (a2 != null) return a2;
-  return [so.address3, so.address4].filter(Boolean).join(', ') || null;
+  const col = (key: string) => (so[key] as string | null | undefined) ?? null;
+  const town = { postcode: col('postcode'), city: col('city'), state: col('customer_state') };
+  return addressLineTwoView(col('address2'), col('address3'), col('address4'), town).trim() || null;
 }
 
+/** `soDoAddress2` for the repair scripts, where nobody can be asked: lines 3 / 4
+ *  stay out when they are an old town (`townLinesStale`). */
+export function soDoAddress2Unasked(so: Record<string, unknown>): string | null {
+  const lines = [so.address1, so.address2, so.address3, so.address4] as Array<string | null | undefined>;
+  return soDoAddress2(townLinesStale(lines, so.postcode as string | null | undefined) ? { ...so, address3: null, address4: null } : so);
+}
+
+/** Whether an SO column decides the DO's address. */
+export const isSoAddressCol = (col: string): boolean => /^(address[1-4]|postcode|city)$/.test(col);
+
 /** The DO header columns (DB names) carrying the SAVED order's customer details,
- *  for the SO columns this change touched. */
-export function doHeaderPatchFromSo(so: Record<string, unknown>, changedCols: ReadonlyArray<string>): Record<string, unknown> {
+ *  for the SO columns this change touched, and address2 only when `soDoAddress2`
+ *  differs from `before`, the order as it was: a line 2 typed on the DO otherwise
+ *  stays (PR 6796). `confirmed`: staff confirmed the address as shown, so an
+ *  address change writes all of it, over a line typed on the DO. */
+export function doHeaderPatchFromSo(so: Record<string, unknown>, changedCols: ReadonlyArray<string>, before: Record<string, unknown>, confirmed: boolean): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const col of changedCols) {
     const target = SO_AFTER_DO_CUSTOMER_COLS[col];
-    if (!target) continue;
-    out[target] = target === 'address2' ? soDoAddress2(so) : (so[col] ?? null);
+    if (!target || target === 'address2') continue;
+    out[target] = so[col] ?? null;
   }
+  if (!changedCols.some(isSoAddressCol)) return out;
+  const next = soDoAddress2(so);
+  if (confirmed) return { ...out, address1: so.address1 ?? null, address2: next, postcode: so.postcode ?? null, city: so.city ?? null };
+  if (next !== soDoAddress2(before)) out.address2 = next;
   return out;
+}
+
+const oldDoAddress2 = (so: Record<string, unknown>): string =>
+  String(so.address2 ?? [so.address3, so.address4].filter(Boolean).join(', ')).trim();
+
+/** True when an edit of the SO's address must refresh a DO whose line 2 is still
+ *  the old copy of the SO, so a street it lost comes back. A line 2 typed on the
+ *  DO differs from that copy and stays (PR 6796). */
+export function doKeepsOldAddress2(doAddress2: unknown, so: Record<string, unknown>, changedCols: ReadonlyArray<string>, before: Record<string, unknown>): boolean {
+  const held = String(doAddress2 ?? '').trim();
+  return changedCols.some(isSoAddressCol)
+    && held === oldDoAddress2(before)
+    && held !== (soDoAddress2(so) ?? '');
 }
 
 /** Whether the customer details may be copied onto these DOs: every one open. */

@@ -165,6 +165,15 @@ describe('supplier binding duplicates — PATCH', () => {
     const res = await patch(harness(t, CO_A).app, 'sup-a', 'b-1', { itemCode: '1003-(K)', unitPriceSen: 6000 });
     expect(res.status).toBe(200);
   });
+
+  test('a binding of another supplier is not found under this supplier, and is left as it was', async () => {
+    const t = tables([bound(), bound({ id: 'b-9', supplier_id: 'sup-b', item_code: '1009-(K)', unit_price_sen: 100, is_main_supplier: false })]);
+    const res = await patch(harness(t, CO_A).app, 'sup-a', 'b-9', { unitPriceSen: 6000, isMainSupplier: true });
+    expect(res.status).toBe(404);
+    const other = t.supplier_material_bindings.find((r) => r.id === 'b-9')!;
+    expect(other.unit_price_sen).toBe(100);
+    expect(other.is_main_supplier).toBe(false);
+  });
 });
 
 describe('supplier binding duplicates — batch', () => {

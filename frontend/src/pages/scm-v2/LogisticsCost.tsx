@@ -237,14 +237,14 @@ function RegionView({ p, mode, split, period, months }: ViewProps) {
   if (nobody > 0) notCounted.push(`${plural(nobody, 'DO')} with nobody on ${nobody === 1 ? 'it' : 'them'}: no lorry picked and no 3PL bill. Pick the lorry in Delivery Planning.`);
   const noDo = T((m) => m.cost.threeplNoDo.sen);
   if (noDo !== 0) notCounted.push(`RM ${fmtMoney(noDo)} on 3PL bills is on no DO yet (no region): Delivery Rate Cards › 3PL invoices.`);
-  const sheet = () => gridSheet({ title: 'Logistics cost · by region & trip', subtitle: `${period} · RM`, period, nameLabel: 'Lorry / 3PL', columns, rows, showPct: false });
+  const sheet = () => gridSheet({ fold: null, title: 'Logistics cost · by region & trip', subtitle: `${period} · RM`, period, nameLabel: 'Lorry / 3PL', columns, rows, showPct: false });
 
   return (
     <>
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`logistics-by-region-${months[0] ?? ''}-${months.at(-1) ?? ''}`} /></ReportHeaderActions>
       <ReportTiles tiles={tiles} label="Logistics totals" />
       <NotCounted lines={notCounted} />
-      <FinanceGrid layoutKey={`logistics-region|${mode}|${split ? 1 : 0}`} nameColumn={{ label: 'Lorry / 3PL', width: 300 }} columns={columns} rows={rows}
+      <FinanceGrid fold={null} layoutKey={`logistics-region|${mode}|${split ? 1 : 0}`} nameColumn={{ label: 'Lorry / 3PL', width: 300 }} columns={columns} rows={rows}
         title="Logistics cost · by region & trip" subtitle={`${period} · RM`} ariaLabel="Delivery cost by region and trip" drillKey={`${months.join()}|${mode}|${split}`}
         foot={<span>Our lorries carry the full in-house cost (petrol, upkeep, instalment, road tax &amp; insurance, manpower) ÷ the month&rsquo;s trips; a trip into two regions splits by DOs. 3PL goes by bill month. A lorry&rsquo;s figure opens its trips.</span>} />
     </>
@@ -319,13 +319,13 @@ function EventsView({ p, mode, split, showPct, period, months }: ViewProps) {
     { key: 'cost', label: 'Setup & dismantle cost', value: tileRm(costT), sub: salesT > 0 ? `${((costT / salesT) * 100).toFixed(1)}% of fair sales` : '—' },
     { key: 'net', label: 'Net', value: tileRm(incomeT - costT), tone: incomeT - costT < 0 ? 'late' : 'good', sub: incomeT - costT < 0 ? '▼ cost more than it earned' : '▲ earned more than it cost' },
   ];
-  const sheet = () => gridSheet({ title: 'Logistics cost · setup & dismantle', subtitle: `${period} · RM`, period, nameLabel: 'Fair', columns, rows, showPct });
+  const sheet = () => gridSheet({ fold: null, title: 'Logistics cost · setup & dismantle', subtitle: `${period} · RM`, period, nameLabel: 'Fair', columns, rows, showPct });
   if (p.fairsProblem) return <ReportMessage tone="error">The fairs&rsquo; sales and books could not be read — {p.fairsProblem}.</ReportMessage>;
   return (
     <>
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`logistics-setup-dismantle-${months[0] ?? ''}-${months.at(-1) ?? ''}`} /></ReportHeaderActions>
       <ReportTiles tiles={tiles} label="Setup and dismantle totals" />
-      <FinanceGrid layoutKey={`logistics-events|${mode}|${split ? 1 : 0}|${showPct ? 1 : 0}`} nameColumn={{ label: 'Fair', width: 370 }} columns={columns} rows={rows} showPct={showPct}
+      <FinanceGrid fold={null} layoutKey={`logistics-events|${mode}|${split ? 1 : 0}|${showPct ? 1 : 0}`} nameColumn={{ label: 'Fair', width: 370 }} columns={columns} rows={rows} showPct={showPct}
         title="Logistics cost · setup & dismantle" subtitle={`${period} · RM`} ariaLabel="Setup and dismantle by fair" drillKey={`${months.join()}|${mode}|${split}`}
         foot={<span>Every % is of the fair sales in its column. A fair counts in the month it opened. Open a fair for the Logistics charge (trips × the area rate), Setup, Dismantle and Transport.</span>} />
     </>

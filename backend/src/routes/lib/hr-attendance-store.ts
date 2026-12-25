@@ -1,14 +1,12 @@
-import { and, asc, eq, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lt, notExists, sql } from "drizzle-orm";
 import { getDb } from "../../db/client";
-import { hr_attendance, hr_attendance_settings, hr_pay_rule_versions, hr_punch_sites } from "../../db/schema";
+import { hr_attendance, hr_attendance_settings, hr_pay_rule_versions, hr_punch_sites, hr_working_hours } from "../../db/schema";
 import { resolvePayRulesAsOf, normalizePayRules, type PayRulesConfig } from "../../scm/shared/hr-pay-rules";
-import { AUTO_CLOSE_AFTER_HOURS, toAttendanceRules, type AttendanceRules, type PunchSite } from "../../scm/shared/hr-attendance";
-import { asDate, autoCloseAt } from "./hr-attendance-view";
-import { closeOpenSegment, normalizeSegments } from "./hr-attendance-segments";
+import { toAttendanceRules, type AttendanceRules, type PunchSite } from "../../scm/shared/hr-attendance";
+import { asDate, forgottenCutoff, isForgottenOpenPunch } from "./hr-attendance-view";
+import { tripCrewOnOpenDays } from "./hr-trip-crew-day";
 
 type Db = ReturnType<typeof getDb>;
-
-export const FORGOT_OUT_NOTE = "Forgot to punch out: closed at the shift end";
 
 /** The pay rules in force on a work date, per company, from the dated versions. */
 export async function payRulesResolver(db: Db, companyId: number): Promise<(workDate: string) => PayRulesConfig> {
@@ -58,10 +56,11 @@ export async function loadAttendanceSettings(db: Db, companyId: number): Promise
   return { requireSelfie: !!row?.require_selfie, requireOnSite: !!row?.require_on_site };
 }
 
-export async function closeForgottenPunches(db: Db, companyId: number, employeeId: number | null, now: Date): Promise<number[]> {
-  const cutoff = new Date(now.getTime() - AUTO_CLOSE_AFTER_HOURS * 3600_000).toISOString();
-  const open = await db
-    .select({ id: hr_attendance.id, work_date: hr_attendance.work_date, clock_in_at: hr_attendance.clock_in_at, notes: hr_attendance.notes, segments: hr_attendance.segments })
+/** Forgotten open punches (no clock-out past the cutoff) whose day is not on
+ *  Working Hours yet. Nothing is written to the punch: it stays open for HR. */
+export async function unsyncedForgottenPunchIds(db: Db, companyId: number, employeeId: number | null, now: Date): Promise<number[]> {
+  const rows = await db
+    .select({ id: hr_attendance.id, employee_id: hr_attendance.employee_id, work_date: hr_attendance.work_date, clock_in_at: hr_attendance.clock_in_at })
     .from(hr_attendance)
     .where(
       and(
@@ -69,31 +68,11 @@ export async function closeForgottenPunches(db: Db, companyId: number, employeeI
         employeeId != null ? eq(hr_attendance.employee_id, employeeId) : undefined,
         isNotNull(hr_attendance.clock_in_at),
         isNull(hr_attendance.clock_out_at),
-        lt(hr_attendance.clock_in_at, cutoff),
+        lt(hr_attendance.clock_in_at, forgottenCutoff(now).toISOString()),
+        notExists(db.select({ one: sql`1` }).from(hr_working_hours).where(eq(hr_working_hours.attendance_id, hr_attendance.id))),
       ),
     );
-  if (open.length === 0) return [];
-  const rulesFor = await rulesResolver(db, companyId);
-  const closed: number[] = [];
-  for (const r of open) {
-    if (!r.clock_in_at) continue;
-    const outAt = autoCloseAt(r.work_date, asDate(r.clock_in_at), rulesFor(r.work_date));
-    const norm = normalizeSegments(r.segments);
-    const segs = norm.length
-      ? closeOpenSegment(norm, { at: outAt.toISOString(), source: "AUTO", lat: null, lng: null, accuracyM: null, geo: null, siteId: null, distanceM: null, photoKey: null })
-      : null;
-    const done = await db
-      .update(hr_attendance)
-      .set({
-        clock_out_at: outAt.toISOString(),
-        out_source: "AUTO",
-        segments: segs,
-        notes: r.notes ? `${r.notes}\n${FORGOT_OUT_NOTE}` : FORGOT_OUT_NOTE,
-        updated_at: now.toISOString(),
-      })
-      .where(and(eq(hr_attendance.id, r.id), isNull(hr_attendance.clock_out_at)))
-      .returning({ id: hr_attendance.id });
-    closed.push(...done.map((d) => d.id));
-  }
-  return closed;
+  if (rows.length === 0) return [];
+  const onTrip = await tripCrewOnOpenDays(db, companyId, now);
+  return rows.filter((r) => !!r.clock_in_at && isForgottenOpenPunch(asDate(r.clock_in_at), now, onTrip(r.work_date, r.employee_id))).map((r) => r.id);
 }

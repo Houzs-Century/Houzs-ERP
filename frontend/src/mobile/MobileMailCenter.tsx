@@ -2,13 +2,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { useQuery } from "../hooks/useQuery";
+import { OutboxResend } from "../pages/MailCenter/OutboxResend";
 import { useToast } from "../hooks/useToast";
+import { MobileMailUnassigned } from "./MobileMailUnassigned";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useDebouncedValue } from "../vendor/scm/lib/hooks";
 import { formatDate } from "../lib/utils";
 import { SearchScopeHint } from "../components/SearchScopeHint";
 import { useAuth } from "../auth/AuthContext";
 import { pickDefaultFromAddress } from "../pages/MailCenter/mail-from-default";
+import { OVERVIEW_TAB, mailboxChipLabel, resolveDeptTab, tabMailboxAddresses } from "../pages/MailCenter/mail-dept-tabs";
+import { useDeptTabs } from "../pages/MailCenter/MailDeptTabs";
+import { MobileDeptChips, MobileDeptOverview } from "./MobileMailDeptTabs";
 import { deliveryLabel, deliveryTone, sentToast, type DeliveryStatus, type DeliveryTone } from "../pages/MailCenter/mail-delivery";
 
 const DELIVERY_TONE_COLORS: Record<DeliveryTone, string> = { bad: "#b42318", waiting: "#b54708", good: "#067647" };
@@ -37,6 +42,7 @@ import {
   MAIL_ATTACH_MAX_COUNT,
   MAIL_ATTACH_MAX_TOTAL_BYTES,
 } from "../pages/MailCenter/mail-attachments";
+import { skippedAttachmentNote, type SkippedAttachment } from "../pages/MailCenter/mail-skipped-attachments";
 import { parseRecipients, firstInvalid, addRecipients } from "../pages/MailCenter/mail-recipients";
 import { RecipientPicker } from "../pages/MailCenter/RecipientPicker";
 import { RecipientSuggestInput } from "../pages/MailCenter/RecipientSuggestInput";
@@ -111,7 +117,9 @@ type Message = {
   receivedAt: string;
   createdAt: string;
   deliveryStatus?: DeliveryStatus;
+  deliveryReason?: string | null;
   attachments?: Attachment[];
+  skippedAttachments?: SkippedAttachment[];
   acks?: AckState[];
   ackRequestId?: string | null;
   sentByName?: string;
@@ -127,6 +135,12 @@ type MailAddress = {
   label: string;
   active: boolean;
   assignedUserId?: string | number | null;
+  assignedUserName?: string | null;
+  assignedDept?: string | null;
+  departmentId?: number | null;
+  departmentName?: string | null;
+  ownerDepartmentId?: number | null;
+  ownerDepartmentName?: string | null;
 };
 
 type Folder =
@@ -135,6 +149,7 @@ type Folder =
   | "sent"
   | "sentbyme"
   | "autosent"
+  | "unassigned"
   | "drafts"
   | "archive"
   | "trash";
@@ -228,6 +243,15 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
     return list;
   }, [addresses, ownAlias, user?.id]);
 
+  const realAddresses = useMemo(() => (addresses ?? []).filter((a) => a.active), [addresses]);
+  const deptView = useDeptTabs(realAddresses);
+  const [deptPick, setDeptPick] = useState<string | null>(null);
+  const deptTab = resolveDeptTab(deptPick, deptView.tabs, deptView.companyScope, deptView.myDepartmentIds);
+  const pickDept = (id: string) => {
+    setMailbox("all");
+    setDeptPick(id);
+  };
+
   const userDefaultFrom = useMemo(
     () => ownAlias || pickDefaultFromAddress(activeAddresses, user),
     [activeAddresses, user, ownAlias],
@@ -237,7 +261,8 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
 
   const LIST_PAGE_SIZE = 50;
   const debouncedQ = useDebouncedValue(q, 300);
-  const usesThreadList = folder !== "drafts" && folder !== "autosent";
+  const usesThreadList = folder !== "drafts" && folder !== "autosent" && folder !== "unassigned";
+  const folders: [Folder, string][] = vis?.manage ? [...FOLDERS, ["unassigned", "Unassigned"]] : FOLDERS;
   const listQuery = useMemo(() => {
     const params = new URLSearchParams();
     if (folder === "inbox") params.set("status", "open");
@@ -247,11 +272,16 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
     else if (folder === "sentbyme") params.set("sentBy", "me");
     else if (folder === "trash") params.set("status", "trashed");
     if (mailbox !== "all") params.set("mailbox", mailbox);
+    else {
+      const addrs = tabMailboxAddresses(deptTab, deptView.tabs);
+      if (addrs) params.set("mailboxes", addrs.length ? addrs.join(",") : "__none__");
+    }
     if (labelFilter) params.set("label", labelFilter);
     const needle = debouncedQ.trim();
     if (needle) params.set("q", needle);
     return params.toString();
-  }, [folder, mailbox, labelFilter, debouncedQ]);
+  }, [folder, mailbox, deptTab, deptView.tabs, labelFilter, debouncedQ]);
+  const onOverview = usesThreadList && mailbox === "all" && deptTab === OVERVIEW_TAB;
 
   const [threads, setThreads] = useState<Thread[]>([]);
   const [threadsQuery, setThreadsQuery] = useState("");
@@ -400,7 +430,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
   }
 
   return (
-    <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", position: "relative", background: "var(--app-bg)" }}>
+    <div className="hz-m hz-mail" style={{ display: "flex", flexDirection: "column", height: "100%", position: "relative", background: "var(--app-bg)" }}>
       <header className="hdr">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 9 }}>
           {onBack ? (
@@ -454,7 +484,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
             </span>
           )}
         </div>
-        {folder !== "autosent" && (
+        {folder !== "autosent" && folder !== "unassigned" && (
           <SearchScopeHint
             scope="server"
             searching={searching}
@@ -465,8 +495,9 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
           />
         )}
 
+        <MobileDeptChips tabs={deptView.tabs} current={mailbox === "all" ? deptTab : ""} companyScope={deptView.companyScope} onSelect={pickDept} />
         <div className="chips" style={{ display: "flex", gap: 7, overflowX: "auto" }}>
-          {FOLDERS.map(([f, label]) => (
+          {folders.map(([f, label]) => (
             <button key={f} className={"chip" + (folder === f ? " on" : "")} onClick={() => setFolder(f)}>
               {label}
             </button>
@@ -495,8 +526,8 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
       </header>
 
       <div className="scroll hz-scroll" style={{ padding: "11px 12px" }}>
-        {listBusy && <Muted>{searching ? `Searching for “${q.trim()}”…` : "Loading…"}</Muted>}
-        {!listBusy && error && <Muted tone="error">Couldn't load mail. {error}</Muted>}
+        {!onOverview && listBusy && <Muted>{searching ? `Searching for “${q.trim()}”…` : "Loading…"}</Muted>}
+        {!onOverview && !listBusy && error && <Muted tone="error">Couldn't load mail. {error}</Muted>}
         {!listBusy && !error && folder === "drafts" && (
           <div className="empty">
             <div className="empty-t">No drafts here</div>
@@ -504,14 +535,16 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
           </div>
         )}
         {folder === "autosent" && <OutboxList q={debouncedQ.trim()} />}
+        {folder === "unassigned" && <MobileMailUnassigned q={debouncedQ} onOpen={setOpenId} />}
         {usesThreadList && <MobilePendingAcks onOpen={setOpenId} />}
-        {!listBusy && !error && usesThreadList && threads.length === 0 && (
+        {onOverview && <MobileDeptOverview tabs={deptView.tabs} now={Date.now()} error={deptView.summaryError} onOpen={pickDept} />}
+        {!onOverview && !listBusy && !error && usesThreadList && threads.length === 0 && (
           <div className="empty">
             <div className="empty-t">No messages</div>
             <div className="empty-s">{folder === "trash" ? "Trash is empty." : `Nothing in ${folder}.`}</div>
           </div>
         )}
-        {!listBusy && !error && usesThreadList && threads.length > 0 && (
+        {!onOverview && !listBusy && !error && usesThreadList && threads.length > 0 && (
           <>
             <MobileVirtualList
               items={threads}
@@ -579,6 +612,11 @@ function ThreadRow({ t, colorMap, onOpen }: { t: Thread; colorMap: Map<string, s
             </svg>
           )}
           {t.hasAttachment && <Paperclip role="img" aria-label="Has attachment" size={12} style={{ flex: "none", color: "var(--hz-c-ink-muted)" }} />}
+          {t.mailboxAddress && (
+            <span title={t.mailboxAddress} style={{ flex: "none", maxWidth: 90, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 10, color: "var(--hz-c-ink-muted)", background: "var(--hz-c-surface-dim, #f1f3ef)", borderRadius: 999, padding: "1px 7px" }}>
+              {mailboxChipLabel(t.mailboxAddress)}
+            </span>
+          )}
           <span className="money" style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", flex: "none", whiteSpace: "nowrap" }}>{fmtTime(t.lastMessageAt)}</span>
         </div>
         <div style={{ fontSize: 12.5, fontWeight: t.unread ? 700 : 500, color: "var(--hz-c-ink)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -995,6 +1033,9 @@ function MessageBubble({ m, onAcked }: { m: Message; onAcked: () => void }) {
           {deliveryLabel(m.deliveryStatus) && (
             <span style={{ fontSize: 10, fontWeight: 700, flex: "none", color: DELIVERY_TONE_COLORS[deliveryTone(m.deliveryStatus)] }}>{deliveryLabel(m.deliveryStatus)}</span>
           )}
+          {m.deliveryStatus === "failed" && m.deliveryReason && (
+            <span title={m.deliveryReason} style={{ fontSize: 10, color: "#b91c1c", overflowWrap: "anywhere" }}>Why: {m.deliveryReason}</span>
+          )}
           <span style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", marginLeft: "auto", flex: "none" }}>{fmtMsgTime(m)}</span>
         </div>
         {rawHtml ? (
@@ -1011,6 +1052,11 @@ function MessageBubble({ m, onAcked }: { m: Message; onAcked: () => void }) {
             {atts.map((a) => (
               <AttachmentChip key={a.id} a={a} />
             ))}
+          </div>
+        )}
+        {skippedAttachmentNote(m.skippedAttachments) && (
+          <div data-testid="skipped-attachments-note" style={{ fontSize: 11.5, lineHeight: 1.5, color: "var(--hz-c-warning-text)", marginTop: 8 }}>
+            {skippedAttachmentNote(m.skippedAttachments)}
           </div>
         )}
         <MobileMessageAcks acks={m.acks} ackRequestId={m.ackRequestId} onAcked={onAcked} />
@@ -1080,7 +1126,7 @@ function AttachmentChip({ a }: { a: Attachment }) {
   const toast = useToast();
   const open = async () => {
     try {
-      await openLoadedTab(() => api.fetchBlobUrl(a.url), 60_000);
+      await openLoadedTab(() => api.fetchBlobUrl(a.url), 60_000, a.filename);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't open attachment.");
     }
@@ -1736,6 +1782,11 @@ function OutboxSheet({ id, onClose }: { id: string; onClose: () => void }) {
             {data.status === "FAILED" && data.lastError && (
               <div style={{ background: "var(--hz-dk-err-bg, #fbf1f0)", border: "1px solid #e3c4c1", borderRadius: 11, padding: "9px 11px", fontSize: 11.5, color: "var(--hz-c-err)", marginBottom: 10, wordBreak: "break-word" }}>
                 Error: {data.lastError}
+              </div>
+            )}
+            {data.status === "FAILED" && (
+              <div style={{ marginBottom: 10 }}>
+                <OutboxResend id={id} buttonClass="tinybtn" noteClass="text-xs text-ink-muted" />
               </div>
             )}
             {data.bodyHtml ? (

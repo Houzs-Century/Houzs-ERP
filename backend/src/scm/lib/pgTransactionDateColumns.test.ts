@@ -10,7 +10,7 @@ function fakeSql(rows: Record<string, unknown>[], columns: Array<{ name: string;
     json: (v: unknown) => v,
     typed: (v: unknown) => v,
   };
-  // eslint-disable-next-line no-restricted-syntax -- a test double for postgres.js Sql: the shim calls only unsafe / json / typed
+  // eslint-disable-next-line houzs/no-restricted-syntax -- a test double for postgres.js Sql: the shim calls only unsafe / json / typed
   return pgTransactionSupabase(sql as never);
 }
 

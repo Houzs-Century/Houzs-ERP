@@ -18,16 +18,18 @@ import { pgrestInList } from './pgrest-in-list';
 import { autoDeriveEnabled } from './auto-derive-cost';
 import { resolveMfgProductCostAsOf } from './supplier-price-history';
 import { todayMyt } from './my-time';
-import { scopeToCompanyIdOrOpen } from './companyScope';
+import { activeCompanyId, scopeToCompanyIdOrOpen, type CompanyScopeCtx } from './companyScope';
+import { loadSofaFabricTiers, sofaTierOfLine } from './sofa-fabric-tiers';
 import {
-  computeSofaSellingResult,
-  comboChargedPrices,
+  computeSofaSellingAtTier,
   sofaModulePricesFromSkus,
-  sofaModuleSellingPricesFromSkus,
+  sofaModulePriceBookFromSkus,
+  sofaModulePricesAtTier,
   sofaModuleCostPricesFromSkus,
   normalizeCompartmentCode,
   type Cell,
   type SofaComboRow,
+  type SofaModulePriceBook,
   type SofaModulePriceSen,
 } from '../shared/sofa-build';
 import {
@@ -38,7 +40,7 @@ import {
 } from '../shared/fabric-tier-addon';
 import { resolveFabricTierOverride } from '../shared/fabric-tier-override-resolve';
 import { type PwpRule } from '../shared/pwp';
-import type { SofaPricedAccessory } from '../shared/sofa-combo-pricing';
+import { comboAtPwpPrices, type SofaPriceTier, type SofaPricedAccessory } from '../shared/sofa-combo-pricing';
 import { parseDefaultFreeGifts, type DefaultFreeGift, type FreeItemCampaign, parseFreeItemEligible } from '../shared';
 
 export type MfgItemVariants = {
@@ -88,6 +90,8 @@ export type RecomputedLine = {
   line_cost_sen:        number;
   costBreakdown:        MfgPricingBreakdown;
   sofa_module_costs_sen: Record<string, number> | null;
+  sofa_module_prices_sen: Record<string, number> | null;
+  sofa_price_tier:      SofaPriceTier | null;
   drift:                boolean;
 };
 
@@ -104,6 +108,7 @@ export type ProductRowLite = {
   base_price_sen:     number | null;
   price1_sen:         number | null;
   cost_price_sen:     number | null;
+  cost_pct_bp?:       number | null;
   seat_height_prices: MfgSeatHeightPrice[] | null;
   base_model:         string | null;
   sell_price_sen:     number | null;
@@ -240,6 +245,11 @@ export const unitAfterLineEdit = (resolvedSen: number, storedSen: number | null,
     ? (storedSen as number)
     : resolvedSen;
 
+/** What a sofa line sells from: its Model's module prices at the line's seat
+ *  size, and the Price 1-4 its fabric sells at (2990 owner 2026-12-25,
+ *  lib/sofa-fabric-tiers.ts). */
+export type SofaSellingBasis = { prices: SofaModulePriceBook; tier: SofaPriceTier };
+
 /** Pure mapper from a (product, fabric, variants) snapshot to the
  *  breakdown + DB column values. Used by tests + the route helpers below
  *  so the math path is verifiable without Supabase. */
@@ -249,7 +259,7 @@ export function recomputeFromSnapshot(
   fabric:  FabricRowLite | null,
   config:  MaintenanceConfig | null,
   sofaCombos: SofaComboRow[] | null = null,
-  sofaModulePrices: SofaModulePriceSen | null = null,
+  sofaSelling: SofaSellingBasis | null = null,
   sellingFabricTiers: { sofaTier: FabricTier | null; bedframeTier: FabricTier | null } | null = null,
   fabricAddonConfig: FabricTierAddonConfig | null = null,
   /** PWP (换购) base price (sen) for this line when the order-level voucher
@@ -417,7 +427,7 @@ export function recomputeFromSnapshot(
   const hasAuthoritativeSelling =
     category !== 'SOFA' && (effectiveBaseSen > 0 || chargeableSurchargesSen > 0);
 
-  const canPriceSofa = Array.isArray(sofaCells) && sofaCells.length > 0 && sofaModulePrices != null;
+  const canPriceSofa = Array.isArray(sofaCells) && sofaCells.length > 0 && sofaSelling != null;
 
   let unitCostSen = costBreakdown.unitPriceSen;
   let effectiveCostBreakdown = costBreakdown;
@@ -479,6 +489,7 @@ export function recomputeFromSnapshot(
 
   let sofaComboMatchedAccessoryIds: string[] = [];
   let sofaComboIds: string[] = [];
+  let sofaPriceTier: SofaPriceTier | null = null;
   let drift: boolean;
   let unitToPersistSen: number;
   if (canPriceSofa) {
@@ -494,12 +505,11 @@ export function recomputeFromSnapshot(
        NOT in the grant list keep their normal selling price. */
     const pwpComboSet = pwpSofaComboIds && pwpSofaComboIds.length > 0 ? new Set(pwpSofaComboIds) : null;
     const effectiveCombos = pwpComboSet
-      ? lineCombos.map((c) => (pwpComboSet.has(c.id)
-          ? { ...c, pricesByHeight: comboChargedPrices(c.pwpPricesByHeight, c.pricesByHeight) }
-          : c))
+      ? lineCombos.map((c) => (pwpComboSet.has(c.id) ? comboAtPwpPrices(c) : c))
       : lineCombos;
-    const sofaPrice = computeSofaSellingResult(sofaCells as Cell[], sofaDepth, sofaModulePrices, effectiveCombos, item.sofaAccessories ?? []);
+    const sofaPrice = computeSofaSellingAtTier(sofaCells as Cell[], sofaDepth, sofaSelling.prices, effectiveCombos, sofaSelling.tier, item.sofaAccessories ?? []);
     const sofaSellingSen = sofaPrice.total;
+    sofaPriceTier = sofaPrice.priceTier;
     sofaComboIds = sofaPrice.groups.flatMap((group) => group.comboId ? [group.comboId] : []);
     sofaComboMatchedAccessoryIds = sofaPrice.groups.flatMap((group) => group.comboMatchedAccessoryIds ?? []);
     if (sofaSellingSen > 0 || sofaComboMatchedAccessoryIds.length > 0) {
@@ -552,6 +562,8 @@ export function recomputeFromSnapshot(
     line_cost_sen:     unitCostSen * safeQty,
     costBreakdown:     effectiveCostBreakdown,
     sofa_module_costs_sen: sofaModuleCostsSen,
+    sofa_module_prices_sen: sofaSelling ? sofaModulePricesAtTier(sofaSelling.prices, sofaSelling.tier) : null,
+    sofa_price_tier: sofaPriceTier,
     drift,
   };
 }
@@ -562,7 +574,7 @@ export async function loadProductByCode(sb: any, code: string, companyId: number
   if (!code) return null;
   let q = sb
     .from('mfg_products')
-    .select('code, category, base_price_sen, price1_sen, cost_price_sen, seat_height_prices, sell_price_sen, pwp_price_sen, model_id, size_code, base_model, branding, default_free_gifts')
+    .select('code, category, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, seat_height_prices, sell_price_sen, pwp_price_sen, model_id, size_code, base_model, branding, default_free_gifts')
     .eq('code', code);
   if (companyId != null) q = q.eq('company_id', companyId);
   const { data, error } = await q.maybeSingle();
@@ -581,7 +593,7 @@ export async function loadProductsByCodes(sb: any, codes: Array<string | null | 
   if (uniq.length === 0) return new Map();
   let q = sb
     .from('mfg_products')
-    .select('code, category, base_price_sen, price1_sen, cost_price_sen, seat_height_prices, sell_price_sen, pwp_price_sen, model_id, size_code, base_model, branding, default_free_gifts');
+    .select('code, category, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, seat_height_prices, sell_price_sen, pwp_price_sen, model_id, size_code, base_model, branding, default_free_gifts');
   /* postgrest-js `.in()` quotes reserved chars but never ESCAPES, so a code
      carrying a `"` (inch mark) or `\` closes the in-list early and every code
      after it in the batch silently reads as absent (docs/bugs/0780, and the
@@ -640,22 +652,21 @@ export function compartmentPricesFromRow(raw: unknown): SpecialAddonCompartmentP
   });
 }
 
-/** Load a Model's sofa module SELLING prices (per-Model module→sen map) from
- *  mfg_products, for the given seat `depth`. Each module of a Model is its own
- *  SKU (e.g. `BOOQIT-2A(LHF)`). The per-(depth, P1) `seat_height_prices[].
- *  sellingPriceSen` (what the POS Edit-Price grid writes) wins; otherwise the
- *  flat `sell_price_sen`. Tier is fixed at P1 (Chairman 2026-06-01: run at P1 —
- *  no fabric-tier variation yet). Returns null when base_model is absent so the
+/** Load a Model's sofa module SELLING prices from mfg_products, for the given
+ *  seat `depth` and every fabric tier. Each module of a Model is its own SKU
+ *  (e.g. `BOOQIT-2A(LHF)`). The per-(depth, tier) `seat_height_prices[].
+ *  sellingPriceSen` (what the POS Edit-Price grid writes) wins; Price 1 otherwise
+ *  takes the flat `sell_price_sen`. Returns null when base_model is absent so the
  *  caller treats the sofa as "can't price → trust operator" (never a false
- *  reject). Built via the shared `sofaModuleSellingPricesFromSkus` at the SAME
- *  (depth, P1) the POS Configurator uses, so the server map is byte-for-byte
- *  what the POS builds and the drift gate can't diverge. */
+ *  reject). Built via the shared `sofaModulePriceBookFromSkus` the POS
+ *  Configurator uses, so the server prices are byte-for-byte what the POS builds
+ *  and the drift gate can't diverge. */
 export async function loadModelSofaModulePrices(
   sb: any,
   baseModel: string | null | undefined,
   depth: string | null | undefined,
   companyId: number | null | undefined,
-): Promise<SofaModulePriceSen | null> {
+): Promise<SofaModulePriceBook | null> {
   if (!baseModel) return null;
   let q = sb
     .from('mfg_products')
@@ -665,7 +676,7 @@ export async function loadModelSofaModulePrices(
   if (companyId != null) q = q.eq('company_id', companyId);
   const { data } = await q;
   if (!data) return null;
-  return sofaModuleSellingPricesFromSkus(
+  return sofaModulePriceBookFromSkus(
     (data as Array<{ code: string; sell_price_sen: number | null; seat_height_prices: MfgSeatHeightPrice[] | null }>).map((r) => ({
       code: r.code,
       sellPriceSen: r.sell_price_sen,
@@ -673,8 +684,25 @@ export async function loadModelSofaModulePrices(
     })),
     baseModel,
     depth,
-    'PRICE_1',
   );
+}
+
+/** What ONE sofa line sells from: its Model's module prices at `depth`, and the
+ *  tier of the fabric in `variants`. Null when the Model can't be priced. The SO
+ *  create prices many lines and assembles the same basis from one tier read. */
+export async function loadSofaSellingBasis(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST client, same as every loader here
+  sb: any,
+  c: CompanyScopeCtx,
+  baseModel: string | null | undefined,
+  depth: string | null | undefined,
+  variants: unknown,
+): Promise<SofaSellingBasis | null> {
+  const [prices, tiers] = await Promise.all([
+    loadModelSofaModulePrices(sb, baseModel, depth, activeCompanyId(c)),
+    loadSofaFabricTiers(sb, c),
+  ]);
+  return prices && { prices, tier: sofaTierOfLine(tiers, variants) };
 }
 
 /** Load a Model's sofa module COST prices (per-Model module→sen map) from
@@ -731,12 +759,12 @@ export async function loadModelSofaModuleCostRows(
 }
 
 /** Load a single fabric tracking row by code (tier-resolution data only). */
-export async function loadFabricByCode(sb: any, code: string | null | undefined): Promise<FabricRowLite | null> {
+export async function loadFabricByCode(sb: any, code: string | null | undefined, companyId: number | null | undefined): Promise<FabricRowLite | null> {
   if (!code) return null;
-  const { data } = await sb
+  const { data } = await scopeToCompanyIdOrOpen(sb
     .from('fabric_trackings')
     .select('fabric_code, sofa_price_tier, bedframe_price_tier, price_tier')
-    .eq('fabric_code', code)
+    .eq('fabric_code', code), companyId)
     .order('id', { ascending: true })
     .limit(1)
     .maybeSingle();
@@ -746,13 +774,13 @@ export async function loadFabricByCode(sb: any, code: string | null | undefined)
 
 /** Batched mirror of {@link loadFabricByCode} — ONE `in()` query, keyed by
  *  fabric_code. Part of the SO-create subrequest diet (Loo 2026-06-06). */
-export async function loadFabricsByCodes(sb: any, codes: Array<string | null | undefined>): Promise<Map<string, FabricRowLite>> {
+export async function loadFabricsByCodes(sb: any, codes: Array<string | null | undefined>, companyId: number | null | undefined): Promise<Map<string, FabricRowLite>> {
   const uniq = Array.from(new Set(codes.map((c) => (c ?? '').trim()).filter(Boolean)));
   if (uniq.length === 0) return new Map();
-  const { data } = await sb
+  const { data } = await scopeToCompanyIdOrOpen(sb
     .from('fabric_trackings')
     .select('fabric_code, sofa_price_tier, bedframe_price_tier, price_tier')
-    .in('fabric_code', uniq);
+    .in('fabric_code', uniq), companyId);
   return new Map((((data as FabricRowLite[]) ?? [])).map((r) => [r.fabric_code, r]));
 }
 
@@ -784,12 +812,15 @@ export async function loadMaintenanceConfig(
 export async function loadFabricSellingTiers(
   sb: any,
   fabricId: string | null | undefined,
+  companyId: number | null | undefined,
 ): Promise<{ sofaTier: FabricTier | null; bedframeTier: FabricTier | null } | null> {
   if (!fabricId) return null;
-  const { data } = await sb
+  const { data } = await scopeToCompanyIdOrOpen(sb
     .from('fabric_library')
     .select('sofa_tier, bedframe_tier')
-    .eq('id', fabricId)
+    .eq('id', fabricId), companyId)
+    .order('company_id')
+    .limit(1)
     .maybeSingle();
   if (!data) return null;
   return {
@@ -803,15 +834,16 @@ export async function loadFabricSellingTiers(
 export async function loadFabricSellingTiersByIds(
   sb: any,
   ids: Array<string | null | undefined>,
+  companyId: number | null | undefined,
 ): Promise<Map<string, { sofaTier: FabricTier | null; bedframeTier: FabricTier | null }>> {
   const uniq = Array.from(new Set(ids.map((i) => (i ?? '').trim()).filter(Boolean)));
   if (uniq.length === 0) return new Map();
   const { data } = await chunkIn<{ id: string; sofa_tier?: string | null; bedframe_tier?: string | null }>(
     uniq,
-    (batch, from, to) => sb
+    (batch, from, to) => scopeToCompanyIdOrOpen(sb
       .from('fabric_library')
       .select('id, sofa_tier, bedframe_tier')
-      .in('id', batch)
+      .in('id', batch), companyId)
       .order('id')
       .range(from, to),
   );
@@ -942,8 +974,8 @@ export async function recomputeOneLine(
   const config = cachedConfig ?? await loadMaintenanceConfig(sb, companyId);
   const [productLoaded, fabric, sellingTiers, fabricAddonConfig, modelOverrides, compartmentOverrides] = await Promise.all([
     loadProductByCode(sb, item.itemCode, companyId),
-    loadFabricByCode(sb, item.variants?.fabricCode ?? null),
-    loadFabricSellingTiers(sb, item.variants?.fabricId ?? null),
+    loadFabricByCode(sb, item.variants?.fabricCode ?? null, companyId),
+    loadFabricSellingTiers(sb, item.variants?.fabricId ?? null, companyId),
     loadFabricTierAddonConfig(sb, companyId),
     loadModelFabricTierOverrides(sb),
     loadCompartmentFabricTierOverrides(sb),
@@ -966,16 +998,20 @@ export async function recomputeOneLine(
       console.error(`[auto-derive] as-of cost resolve failed for ${item.itemCode}:`, e instanceof Error ? e.message : e);
     }
   }
-  const [sofaModulePrices, sofaModuleCostRows] = product?.category === 'SOFA'
+  const isBuild = Array.isArray((item.variants as { cells?: unknown } | null | undefined)?.cells);
+  const [sofaSelling, sofaModuleCostRows] = product?.category === 'SOFA'
     ? await Promise.all([
-        loadModelSofaModulePrices(
-          sb,
-          product.base_model,
-          String((item.variants as { depth?: unknown; seatHeight?: unknown } | null | undefined)?.depth ?? (item.variants as { seatHeight?: unknown } | null | undefined)?.seatHeight ?? '24'),
-          companyId,
-        ),
+        isBuild
+          ? loadSofaSellingBasis(
+              sb,
+              { get: (key: string) => (key === 'companyId' ? companyId : undefined) },
+              product.base_model,
+              String((item.variants as { depth?: unknown; seatHeight?: unknown } | null | undefined)?.depth ?? (item.variants as { seatHeight?: unknown } | null | undefined)?.seatHeight ?? '24'),
+              item.variants,
+            )
+          : null,
         loadModelSofaModuleCostRows(sb, product.base_model, companyId),
       ])
     : [null, null];
-  return recomputeFromSnapshot(item, product, fabric, config, null, sofaModulePrices, sellingTiers, fabricAddonConfig, null, null, null, sofaModuleCostRows, modelOverrides, compartmentOverrides, opts?.trustOperatorSelling ?? false);
+  return recomputeFromSnapshot(item, product, fabric, config, null, sofaSelling, sellingTiers, fabricAddonConfig, null, null, null, sofaModuleCostRows, modelOverrides, compartmentOverrides, opts?.trustOperatorSelling ?? false);
 }

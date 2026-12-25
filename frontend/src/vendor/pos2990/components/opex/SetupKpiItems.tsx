@@ -1,10 +1,11 @@
 // ----------------------------------------------------------------------------
 // OPEX ▸ Setup ▸ KPI items.
 //
-// A KPI item is a FIXED amount earned per unit sold — "sell this fabric series,
-// earn RM 50" — as opposed to the percentage the rest of the scheme pays. What
-// it can target all comes from the live POS library, so the picker is the
-// catalogue, not a typed-in code:
+// A KPI item is a FIXED amount earned per order — "sell this fabric series,
+// earn RM 50" — as opposed to the percentage the rest of the scheme pays. An
+// order counts once, however many of the item it holds (owner 2026-12-15 「kpi是
+// by order的」). What it can target all comes from the live POS library, so the
+// picker is the catalogue, not a typed-in code:
 //   Fabric series → a NAMED series (EMBRACE, HOMELY …), never a colour
 //   Special       → a special-order add-on
 //   Product       → one SKU
@@ -20,7 +21,7 @@
 //   · one quiet row per rule, grouped by type, edited in a drawer
 //     (KpiRuleDrawer) — the add form and the toggles left the table;
 //   · QUANTITY TIERS: "这个 item 卖超过 5 个的话，本来是 40 块就会变成 50 块；
-//     超过 10 个 item 的话，50 块就会变成 60 块" — every unit pays the step the
+//     超过 10 个 item 的话，50 块就会变成 60 块" — every order pays the step the
 //     salesperson's count reached in the period (all-units, ruled the same
 //     day). The arithmetic is @2990s/shared/hr-commission (v4).
 //
@@ -132,9 +133,9 @@ export const SetupKpiItems = ({ canManage }: { canManage: boolean }) => {
         </span>
       </div>
       <p className={opex.cardHint}>
-        A fixed amount for each unit sold, on top of the percentage. A split sofa counts once per
-        built sofa. Quantity tiers count each salesperson&rsquo;s units over the period on the
-        Commission tab.
+        A fixed amount for each order that sells the item, on top of the percentage. An order counts
+        once, however many of the item it holds, and an item at RM 0 does not count. Quantity tiers
+        count each salesperson&rsquo;s orders over the period on the Commission tab.
       </p>
 
       <div className={opex.tableWrap}>
@@ -142,7 +143,7 @@ export const SetupKpiItems = ({ canManage }: { canManage: boolean }) => {
           <thead>
             <tr>
               <th>Applies to</th>
-              <th>Pays per unit</th>
+              <th>Pays per order</th>
               <th>Starts</th>
               <th>Product revenue</th>
               <th>Status</th>
@@ -218,10 +219,10 @@ export const SetupKpiItems = ({ canManage }: { canManage: boolean }) => {
           <div>
             <dt>Quantity tiers</dt>
             <dd>
-              Units are counted per salesperson over the period chosen on the Commission tab, from
-              the rule&rsquo;s start date. Once the count passes a tier, every unit pays that
-              tier&rsquo;s amount: RM 40, more than 5 → RM 50, more than 10 → RM 60 — selling 12
-              pays 12 × RM 60.
+              Orders are counted per salesperson over the period chosen on the Commission tab, from
+              the rule&rsquo;s start date. Once the count passes a tier, every order pays that
+              tier&rsquo;s amount: RM 40, more than 5 → RM 50, more than 10 → RM 60 — 12 orders
+              pay 12 × RM 60.
             </dd>
           </div>
           <div>
@@ -284,7 +285,7 @@ const RuleRow = ({
           <span className={styles.ladderBase}>{fmtSen(rule.bonusCenti)} each</span>
           {tiers.map((t) => (
             <span key={t.aboveQty} className={styles.ladderStep}>
-              more than {t.aboveQty} sold → <strong>{fmtSen(t.bonusCenti)}</strong>
+              more than {t.aboveQty} {t.aboveQty === 1 ? 'order' : 'orders'} → <strong>{fmtSen(t.bonusCenti)}</strong>
             </span>
           ))}
         </div>

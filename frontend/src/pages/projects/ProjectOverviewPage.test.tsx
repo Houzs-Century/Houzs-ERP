@@ -144,7 +144,7 @@ describe("Project Overview — the project table", () => {
 
     fireEvent.click(within(projectsTable()).getByRole("button", { name: "Filter & sort Start" }));
     expect(screen.getByLabelText("From date")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "This Month" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "This month" })).toBeTruthy();
   });
 
   it("a filter lives in the URL too; the plain menu link has none", () => {

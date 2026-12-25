@@ -2,6 +2,7 @@
 import { cachedSwr } from '../lib/kv-swr';
 import { paginateAll } from '../lib/paginate-all';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
+import { wholeRead } from '../../acc/ledger-reads';
 import { RELEASE_SOURCE } from '../../acc/commission-bills';
 import { loadReleaseData, loadReleaseSettings } from '../../acc/commission-release';
 import { monthsWithoutBill, releaseWorked, standInBill, type ReleaseSource, type StandIn } from '../../acc/commission-estimate';
@@ -46,11 +47,11 @@ async function workRelease(c: any, companyId: number, today: string): Promise<Wo
 }
 
 async function postedRelease(sb: any, companyId: number, code: string, from: string, to: string): Promise<{ ok: true; byMonth: Map<string, number> } | { ok: false; reason: string }> {
-  const { data, error } = await paginateAll<Record<string, unknown>>((lo, hi) => sb.from('v_gl_entries')
+  const { data, error } = await wholeRead(paginateAll<Record<string, unknown>>((lo, hi) => sb.from('v_gl_entries')
     .select('line_id, entry_date, debit_sen, credit_sen, posted, reversed, reversed_by_je')
     .eq('company_id', companyId).eq('account_code', code).eq('source_type', RELEASE_SOURCE)
     .gte('entry_date', from).lte('entry_date', to)
-    .order('line_id').range(lo, hi));
+    .order('line_id').range(lo, hi)));
   if (error) return { ok: false, reason: `commission released: ${failed(error)}` };
   const byMonth = new Map<string, number>();
   for (const r of data ?? []) {

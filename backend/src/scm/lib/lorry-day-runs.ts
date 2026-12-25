@@ -17,10 +17,12 @@
    company most of its orders belong to. */
 import type { SupabaseClient as SupabaseClientGeneric } from '@supabase/supabase-js';
 import { chunkIn } from './paginate-all';
+import { googleCacheCutoff, isPastGoogleWindow } from './google-cache-expiry';
 import { composeAddress, geocodeAddressCached, normalizeAddress } from './geocode';
 import { loadLorryDepots } from './lorry-depots';
 import { normalizePlate } from './plate-normalize';
 import { MAX_STOPS, roadRoute, stopKey, type Point, type RoadLeg } from './road-route';
+import { doHasArrived } from '../shared/do-shipped-states';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- schema-parameterised scm client, same alias as geocode.ts
 type SupabaseClient = SupabaseClientGeneric<any, any, any>;
@@ -140,6 +142,19 @@ async function need<T>(what: string, p: Promise<{ data: T[]; error: { message: s
 type Env = { GOOGLE_MAPS_API_KEY?: string };
 const str = (v: unknown): string | null => (v == null || v === '' ? null : String(v));
 
+export type RunDo = { id: string; so_doc_no: string; time_range: string | null; status: string | null; amended_delivery_date: string | null };
+
+/** The delivery orders going out on `date`: by their own date when they have one, else by the order's - its newest
+ *  one, and any older one that has not arrived (owner 2026-12-22: each delivery order may have its own date). */
+export function dosDueOn(dos: readonly RunDo[], docs: ReadonlySet<string>, dueDocs: ReadonlySet<string>, date: string): RunDo[] {
+  const byDoc = new Map<string, RunDo[]>();
+  for (const d of dos) if (docs.has(d.so_doc_no) && String(d.status ?? '').toUpperCase() !== 'CANCELLED') byDoc.set(d.so_doc_no, [...(byDoc.get(d.so_doc_no) ?? []), d]);
+  return [...byDoc.values()].flatMap((list) => list.filter((d) => {
+    if (d.amended_delivery_date) return String(d.amended_delivery_date).slice(0, 10) === date;
+    return dueDocs.has(d.so_doc_no) && (d === list.at(-1) || !doHasArrived(d.status));
+  }));
+}
+
 /** The day's runs, read across companies (see the header). Throws on a failed read. */
 export async function loadDayRuns(sb: SupabaseClient, env: Env, date: string): Promise<{ runs: DayRun[]; homes: Map<string, Point>; warehousePoints: Map<string, Point> }> {
   const fail = (what: string, e: { message: string } | null) => { if (e) throw new Error(`${what}: ${e.message}`); };
@@ -161,17 +176,22 @@ export async function loadDayRuns(sb: SupabaseClient, env: Env, date: string): P
     .neq('status', 'DRAFT').neq('status', 'CANCELLED')
     .or(`amended_delivery_date.eq.${date},and(amended_delivery_date.is.null,customer_delivery_date.eq.${date})`);
   fail('sales orders due', dErr);
-  const docNos = [...new Set([...docByDo.values(), ...((dueRows ?? []) as Array<{ doc_no: string }>).map((r) => String(r.doc_no))].filter(Boolean))];
+  const { data: ownRows, error: oErr } = await sb.from('delivery_orders').select('so_doc_no').eq('amended_delivery_date', date).neq('status', 'CANCELLED');
+  fail('delivery orders due', oErr);
+  const dueDocs = new Set(((dueRows ?? []) as Array<{ doc_no: string }>).map((r) => String(r.doc_no)));
+  const candidates = new Set([...dueDocs, ...((ownRows ?? []) as Array<{ so_doc_no: string | null }>).map((r) => r.so_doc_no ?? '')].filter(Boolean));
+  const docNos = [...new Set([...docByDo.values(), ...candidates].filter(Boolean))];
   if (docNos.length === 0) return { runs: [], homes: new Map(), warehousePoints: new Map() };
 
   const soRows = await need('soRows', chunkIn<Record<string, unknown>>(docNos, (b, from, to) =>
     sb.from('mfg_sales_orders').select('doc_no, company_id, status, address1, address2, postcode, customer_state, customer_country').in('doc_no', b).order('doc_no').range(from, to)));
   const soByDoc = new Map(soRows.filter((r) => !['DRAFT', 'CANCELLED'].includes(String(r.status))).map((r) => [String(r.doc_no), r]));
-  const allDos = await need('allDos', chunkIn<{ id: string; so_doc_no: string; time_range: string | null }>(docNos, (b, from, to) =>
-    sb.from('delivery_orders').select('id, so_doc_no, time_range').in('so_doc_no', b).order('id').range(from, to)));
-  const latestDo = new Map<string, { id: string; time_range: string | null }>();
+  const allDos = await need('allDos', chunkIn<RunDo>(docNos, (b, from, to) =>
+    sb.from('delivery_orders').select('id, so_doc_no, time_range, status, amended_delivery_date').in('so_doc_no', b).order('id').range(from, to)));
+  const latestDo = new Map<string, RunDo>();
   for (const d of allDos) latestDo.set(d.so_doc_no, d);
-  const latestIds = [...new Set([...latestDo.values()].map((d) => d.id))];
+  const dueDos = dosDueOn(allDos, candidates, dueDocs, date);
+  const latestIds = [...new Set([...latestDo.values(), ...dueDos].map((d) => d.id))];
   const crewRows = await need('crewRows', chunkIn<{ do_id: string; lorry_plate: string | null }>(latestIds, (b, from, to) => sb.from('delivery_order_crew').select('do_id, lorry_plate').in('do_id', b).order('do_id').range(from, to)));
   const crewPlate = new Map(crewRows.map((c) => [c.do_id, c.lorry_plate]));
   const allDoIds = allDos.map((d) => d.id);
@@ -179,8 +199,8 @@ export async function loadDayRuns(sb: SupabaseClient, env: Env, date: string): P
   const anyTripIds = [...new Set(anyStops.map((s) => s.trip_id))];
   const anyTrips = await need('anyTrips', chunkIn<{ id: string; status: string | null }>(anyTripIds, (b, from, to) => sb.from('trips').select('id, status').in('id', b).order('id').range(from, to)));
   const liveTrip = new Set(anyTrips.filter((t) => String(t.status ?? '').toUpperCase() !== 'CANCELLED').map((t) => t.id));
-  const doSo = new Map(allDos.map((d) => [d.id, d.so_doc_no]));
-  const onLiveTrip = new Set(anyStops.filter((s) => liveTrip.has(s.trip_id)).map((s) => doSo.get(s.do_id)).filter((x): x is string => !!x));
+  const onLiveTrip = new Set(anyStops.filter((s) => liveTrip.has(s.trip_id)).map((s) => s.do_id));
+  const doById = new Map(allDos.map((d) => [d.id, d]));
 
   const itemRows = await need('itemRows', chunkIn<{ doc_no: string; warehouse_id: string | null }>(docNos, (b, from, to) =>
     sb.from('mfg_sales_order_items').select('doc_no, warehouse_id').in('doc_no', b).order('doc_no').range(from, to)));
@@ -194,25 +214,23 @@ export async function loadDayRuns(sb: SupabaseClient, env: Env, date: string): P
   const pointByDoc = await locate(sb, env, addrByDoc);
 
   const rows: RunStopIn[] = [];
-  const push = (dn: string, plate: string, lorryId: string | null, companyId: number, stopNo: number | null, tripWh: string | null) => {
+  const push = (dn: string, doId: string, plate: string, lorryId: string | null, companyId: number, stopNo: number | null, tripWh: string | null) => {
     const so = soByDoc.get(dn);
     if (!so || offPeninsula(str(so.customer_state), str(so.customer_country))) return;
-    rows.push({ ref: dn, plate, lorryId, companyId, timeRange: latestDo.get(dn)?.time_range ?? null, stopNo, tripWarehouseId: tripWh, orderWarehouseId: whByDoc.get(dn) ?? null, point: pointByDoc.get(dn) ?? null });
+    rows.push({ ref: dn, plate, lorryId, companyId, timeRange: doById.get(doId)?.time_range ?? null, stopNo, tripWarehouseId: tripWh, orderWarehouseId: whByDoc.get(dn) ?? null, point: pointByDoc.get(dn) ?? null });
   };
   for (const s of stopRows) {
     const t = tripById.get(s.trip_id);
     const dn = s.do_id ? docByDo.get(s.do_id) : undefined;
     const plate = t ? plateById.get(String(t.lorry_id)) : undefined;
-    if (!t || !dn || !plate) continue;
-    push(dn, plate, String(t.lorry_id), Number(t.company_id), s.stop_no, str(t.warehouse_id));
+    if (!t || !dn || !plate || !s.do_id) continue;
+    push(dn, s.do_id, plate, String(t.lorry_id), Number(t.company_id), s.stop_no, str(t.warehouse_id));
   }
-  for (const r of (dueRows ?? []) as Array<{ doc_no: string }>) {
-    const dn = String(r.doc_no);
-    if (onLiveTrip.has(dn)) continue;
-    const d = latestDo.get(dn);
-    const plate = d ? crewPlate.get(d.id) : null;
-    if (!plate) continue;
-    push(dn, plate, idByPlate.get(normalizePlate(plate)) ?? null, Number(soByDoc.get(dn)?.company_id ?? 0), null, null);
+  for (const d of dueDos) {
+    const dn = d.so_doc_no;
+    const plate = crewPlate.get(d.id);
+    if (!plate || onLiveTrip.has(d.id) || rows.some((r) => r.ref === dn && normalizePlate(r.plate) === normalizePlate(plate))) continue;
+    push(dn, d.id, plate, idByPlate.get(normalizePlate(plate)) ?? null, Number(soByDoc.get(dn)?.company_id ?? 0), null, null);
   }
 
   const { lorryDepots } = await loadLorryDepots(sb, env);
@@ -236,8 +254,9 @@ export async function loadDayRuns(sb: SupabaseClient, env: Env, date: string): P
 async function locate(sb: SupabaseClient, env: Env, addrByDoc: Map<string, string>): Promise<Map<string, Point>> {
   const keys = [...new Set([...addrByDoc.values()].map(normalizeAddress).filter(Boolean))];
   const cached = new Map<string, Point>();
+  const cutoff = googleCacheCutoff(new Date());
   for (let i = 0; i < keys.length; i += 200) {
-    const { data, error } = await sb.from('geocode_cache').select('normalized_address, lat, lng').in('normalized_address', keys.slice(i, i + 200));
+    const { data, error } = await sb.from('geocode_cache').select('normalized_address, lat, lng').in('normalized_address', keys.slice(i, i + 200)).gte('geocoded_at', cutoff);
     if (error) throw new Error(`geocode cache: ${error.message}`);
     for (const h of data as Array<Record<string, unknown>>) {
       const lat = Number(h.lat); const lng = Number(h.lng);
@@ -274,6 +293,7 @@ export type DayRouteOutcome = { plate: string; lorryId: string | null; stops: nu
 /** Work out every lorry's run for the day and keep it; Google is asked only when a run
  *  changed (stop_key). A lorry that no longer runs that day loses its kept figure. */
 export async function computeDayRoutes(sb: SupabaseClient, env: Env, date: string): Promise<DayRouteOutcome[]> {
+  if (isPastGoogleWindow(date, new Date())) return [];
   const { runs, homes, warehousePoints } = await loadDayRuns(sb, env, date);
   const { data: keptRows, error: kErr } = await sb.from('lorry_day_routes').select('id, company_id, lorry_id, stop_key, legs').eq('route_date', date);
   if (kErr) throw new Error(`kept routes: ${kErr.message}`);

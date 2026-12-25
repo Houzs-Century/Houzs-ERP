@@ -89,7 +89,7 @@ import { Button } from '@2990s/design-system';
 import { useAuth } from '../../auth/AuthContext';
 import { canCreateEvent } from '../../auth/salesAccess';
 import { useStaffLookup } from '../../hooks/useStaffLookup';
-import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 import { cn } from '../../lib/utils';
 import { markWorkspaceOpenIntent } from '../../lib/workspaceTabs';
 import { fmtDateOrDash, fmtDayMonth } from '../../../../shared/src/vendor/shared/format';
@@ -505,7 +505,7 @@ function SoLink({ docNo }: { docNo: string }) {
 type OrderRow = Pick<FairPendingRow, 'doc_no' | 'so_date' | 'venue' | 'branding' | 'local_total_sen' | 'ref' | 'customer_so_no' | 'salesperson_id'>;
 
 function OrderCells({ row, lead, place }: { row: OrderRow; lead?: ReactNode; place?: ReactNode }) {
-  const ref = customerRefOf(row);
+  const ref = salesOrderRefOf(row);
   const seller = useStaffLookup().nameOf(null, row.salesperson_id, '');
   return (
     <>

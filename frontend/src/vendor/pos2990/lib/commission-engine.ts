@@ -43,7 +43,7 @@ import {
   carriedBaselines, carriedByStaff, carriedChanges,
   type CarriedChange, type CarriedTotals, type OrderBaseline,
 } from '@2990s/shared/hr-commission-carry';
-import { fabricTierAddon, type FabricTier, type FabricTierModelOverride } from '@2990s/shared/fabric-tier-addon';
+import { fabricTierAddon, type FabricTierModelOverride } from '@2990s/shared/fabric-tier-addon';
 import { resolveFabricTierOverride } from '@2990s/shared';
 import { buildSpecialsPoolFromAddons } from '@2990s/shared/mfg-pricing';
 import { authedFetch } from './apiClient';
@@ -58,33 +58,77 @@ import {
   type CommissionKpiItem, type CommissionProfile,
 } from './commission-api';
 import { useCommissionRevenue, type CommissionOrder } from './commission-revenue-queries';
-import {
-  useCompartmentFabricTierOverrides, useFabricLibrary, useFabricTierAddonConfig,
-  useMfgCatalog, useModelFabricTierOverrides, useSpecialAddons, type SpecialAddonRow,
-} from './queries';
+import { buildOrderRows, type CommissionOrderRow, type OrderRowInput } from './commission-order-rows';
+import { useMfgCatalog } from './queries';
+import { upgradePricesOn, useUpgradePrices, type DatedUpgradePrices } from './upgrade-prices';
 import { describeKpiRule } from './kpi-rule-targets';
 import { useKpiTargets } from './kpi-rule-targets-queries';
 
 /* ── SO item lines ─────────────────────────────────────────────────────────── */
 
-/** Houzs has no bulk item endpoint — only `GET /:docNo/items` — so the lines are
- *  fetched per order. A payout period is a month (66 orders company-wide in
- *  August 2026), and each response is cached for the session, so this is a
- *  few dozen small reads on a screen opened a few times a month. */
-const useSoLines = (docNos: string[], enabled: boolean) =>
+/** Orders per read of GET /mfg-sales-orders/lines-batch (the route takes 200). */
+export const LINES_CHUNK = 100;
+
+/** Doc numbers in sorted chunks, so a chunk keeps its cache key whatever order
+ *  the same orders arrive in. */
+export const chunkDocNos = (docNos: string[], size: number): string[][] => {
+  const sorted = [...new Set(docNos)].sort();
+  const out: string[][] = [];
+  for (let i = 0; i < sorted.length; i += size) out.push(sorted.slice(i, i + size));
+  return out;
+};
+
+export interface OrderLines { docNo: string; lines: CommissionLine[] }
+
+/** An HTTP 404 from either client: the POS one throws "404 …", the ERP one
+ *  carries `status`. */
+const isNotFound = (e: unknown): boolean =>
+  (typeof e === 'object' && e !== null && (e as { status?: unknown }).status === 404)
+  || (e instanceof Error && /^404\b/.test(e.message));
+
+/** One GET /:docNo/items per order, six at a time: the way before the batch route. */
+const readOneByOne = async (docNos: string[]): Promise<OrderLines[]> => {
+  const out: OrderLines[] = [];
+  for (let i = 0; i < docNos.length; i += 6) {
+    out.push(...await Promise.all(docNos.slice(i, i + 6).map(async (docNo) => {
+      const body = await authedFetch<{ items?: Record<string, unknown>[] }>(
+        `/mfg-sales-orders/${encodeURIComponent(docNo)}/items`,
+      );
+      return { docNo, lines: (body.items ?? []).filter(notCancelled).map(toLine) };
+    })));
+  }
+  return out;
+};
+
+/** The lines of a chunk of orders in one read. One read per order took 25 s
+ *  for a 234-order period (owner 2026-12-10 「加载很慢」). A backend without the
+ *  batch route answers 404, and the chunk is then read one order at a time.
+ *  An order missing from the answer is a failed read, never an empty order. */
+export const readLinesChunk = async (docNos: string[]): Promise<OrderLines[]> => {
+  let body: { lines?: Record<string, Record<string, unknown>[] | undefined> };
+  try {
+    body = await authedFetch(`/mfg-sales-orders/lines-batch?docNos=${docNos.map(encodeURIComponent).join(',')}`);
+  } catch (e) {
+    if (isNotFound(e)) return readOneByOne(docNos);
+    throw e;
+  }
+  const byDoc = body.lines ?? {};
+  const missing = docNos.filter((d) => !Array.isArray(byDoc[d]));
+  if (missing.length > 0) {
+    throw new Error(`The lines of ${missing.length} order(s) could not be read: ${missing.slice(0, 5).join(', ')}`);
+  }
+  return docNos.map((docNo) => ({ docNo, lines: (byDoc[docNo] ?? []).filter(notCancelled).map(toLine) }));
+};
+
+const useSoLines = (chunks: string[][], enabled: boolean) =>
   useQueries({
-    queries: docNos.map((docNo) => ({
-      queryKey: ['commission', 'so-items', docNo],
+    queries: chunks.map((chunk) => ({
+      queryKey: ['commission', 'so-lines', chunk],
       enabled,
       // Lines of a past order do not change; a long stale time keeps re-opening
       // the report from re-reading the whole month.
       staleTime: 10 * 60_000,
-      queryFn: async (): Promise<{ docNo: string; lines: CommissionLine[] }> => {
-        const body = await authedFetch<{ items?: Record<string, unknown>[] }>(
-          `/mfg-sales-orders/${encodeURIComponent(docNo)}/items`,
-        );
-        return { docNo, lines: (body.items ?? []).filter(notCancelled).map(toLine) };
-      },
+      queryFn: () => readLinesChunk(chunk),
     })),
   });
 
@@ -141,6 +185,8 @@ export interface CommissionReportRow extends CommissionRow {
   countsTowardGroup: boolean;
   /** v5 — changes to locked periods' orders paid in this period; null = none. */
   carried: CarriedTotals | null;
+  /** The orders behind the figures, one row each; they add up to this line. */
+  orders: CommissionOrderRow[];
 }
 
 export interface CommissionReportShowroom {
@@ -194,14 +240,9 @@ export function useCommissionReport(from: string, to: string) {
   const closedQ = usePayoutPeriod(from, to);
   const lockedQ = useLockedState();
 
-  // Catalogue + fabric-tier inputs. Only the fabric ones are conditional; the
-  // catalogue is already cached by the rest of the POS.
+  // The catalogue is already cached by the rest of the POS.
   const catalogQ = useMfgCatalog();
-  const fabricsQ = useFabricLibrary();
-  const addonCfgQ = useFabricTierAddonConfig();
-  const modelOvrQ = useModelFabricTierOverrides();
-  const compOvrQ = useCompartmentFabricTierOverrides();
-  const specialsQ = useSpecialAddons();
+  const pricesQ = useUpgradePrices();
   /* What to CALL each rule (EMBRACE, not EM) and whether its refs still exist.
      Display only: it never gates the payout, so it is not in isLoading — a
      report waits for money, not for names, and falls back to the stored label. */
@@ -250,9 +291,16 @@ export function useCommissionReport(from: string, to: string) {
     [orders, changedLocked],
   );
   const needLines = activeFlags.length > 0 && docNos.length > 0;
-  // A special rule takes off its add-on's price, read from the add-on list.
-  const needSpecials = needLines && activeFlags.some((f) => f.flagType === 'special');
-  const lineQs = useSoLines(docNos, needLines);
+  /* This period's chunks first and on their own: the changed locked orders
+     arrive later and must not re-cut, and so re-read, the period's chunks. */
+  const lineChunks = useMemo(() => {
+    const ownDocs = new Set(orders.map((o) => o.docNo));
+    return [
+      ...chunkDocNos([...ownDocs], LINES_CHUNK),
+      ...chunkDocNos(changedLocked.map((o) => o.docNo).filter((d) => !ownDocs.has(d)), LINES_CHUNK),
+    ];
+  }, [orders, changedLocked]);
+  const lineQs = useSoLines(lineChunks, needLines);
   const linesLoading = needLines && lineQs.some((q) => q.isLoading || q.isFetching);
   const linesError = lineQs.find((q) => q.error)?.error ?? null;
 
@@ -260,7 +308,7 @@ export function useCommissionReport(from: string, to: string) {
     configQ.isLoading || profilesQ.isLoading || kpiQ.isLoading || levelsQ.isLoading
     || targetsQ.isLoading || revenueQ.isLoading || closedQ.isLoading || lockedQ.isLoading
     || (carryApplies && lockedRevenueQ.isLoading) || linesLoading
-    || (needSpecials && specialsQ.isLoading);
+    || (needLines && pricesQ.isLoading);
 
   /* A failed read of ANY input is an error, never a quiet zero: an empty KPI
      rule list and a failed KPI read must not produce the same payout. The lock
@@ -269,7 +317,7 @@ export function useCommissionReport(from: string, to: string) {
     configQ.error ?? profilesQ.error ?? kpiQ.error ?? levelsQ.error ?? targetsQ.error
     ?? revenueQ.error ?? closedQ.error ?? lockedQ.error
     ?? (carryApplies ? lockedRevenueQ.error : null) ?? linesError
-    ?? (needSpecials ? specialsQ.error : null) ?? null;
+    ?? (needLines ? pricesQ.error : null) ?? null;
 
   const report: CommissionReport | null = useMemo(() => {
     if (isLoading || error) return null;
@@ -282,19 +330,14 @@ export function useCommissionReport(from: string, to: string) {
       warnings.push('This range holds more orders than one read can cover, so the figures are incomplete. Narrow the range — a payout period is normally one month.');
     }
 
-    /* ── item-KPI pass ───────────────────────────────────────────────────── */
-    const ctx = makeUnitContext({
-      catalog: catalogQ.data ?? [],
-      fabrics: fabricsQ.data ?? [],
-      addonConfig: addonCfgQ.data ?? null,
-      modelOverrides: modelOvrQ.data ?? [],
-      compartmentOverrides: compOvrQ.data ?? [],
-      specialAddons: specialsQ.data ?? null,
-    });
+    /* ── item-KPI pass ─────────────────────────────────────────────────────
+       One context per stretch of days between two price changes. */
+    const contexts = (pricesQ.data?.prices ?? [])
+      .map((p) => ({ from: p.from, ctx: makeUnitContext(catalogQ.data ?? [], p) }));
 
     const bonusByStaff = new Map<string, number>();
     const excludedByStaff = new Map<string, number>();
-    /* staff -> rule -> units counted over the WHOLE period, per order. A
+    /* staff -> rule -> the orders counted over the WHOLE period. A
        quantity tier (v4) is judged on that count, so nothing is paid until
        every order has been counted — see settleKpiTallies. */
     const tallies: KpiTallies = new Map();
@@ -302,7 +345,7 @@ export function useCommissionReport(from: string, to: string) {
     const unresolved = new Set<string>();
     const flagByKey = new Map(activeFlags.map((f) => [kpiFlagKey(f), f]));
     const linesOf = new Map<string, CommissionLine[]>();
-    for (const q of lineQs) if (q.data) linesOf.set(q.data.docNo, q.data.lines);
+    for (const q of lineQs) for (const o of q.data ?? []) linesOf.set(o.docNo, o.lines);
 
     /* What each rule is called today — its series, not the code it was saved
        under — falling back to the stored label while the sources load. */
@@ -314,11 +357,13 @@ export function useCommissionReport(from: string, to: string) {
       return k ? nameOf(k) : f.ref;
     };
 
-    /** One order as a lock records it, under the rules in force on its SO date. */
+    /** One order as a lock records it, under the rules and at the upgrade prices
+     *  in force on its SO date. */
     const figuresOf = (o: CommissionOrder): OrderBaseline => {
       const lines = linesOf.get(o.docNo);
+      const ctx = upgradePricesOn(contexts, o.soDate ?? to)?.ctx;
       const flags = flagsInForce(activeItems, o.soDate).map(toFlag);
-      if (!lines || flags.length === 0) {
+      if (!lines || !ctx || flags.length === 0) {
         return { docNo: o.docNo, staffId: o.salespersonId, goodsCenti: o.goodsCenti, excludedCenti: 0, kpiUnits: {} };
       }
       const { figures, unresolvedFabric } = orderFigures(o, lines, flags, ctx);
@@ -359,7 +404,7 @@ export function useCommissionReport(from: string, to: string) {
       }
       const unplaced = addCarriedUnits(tallies, changes, flagByKey);
       if (unplaced > 0) {
-        warnings.push(`${unplaced} KPI unit(s) changed after a lock belong to a rule that is no longer active, so they are neither paid nor taken back here.`);
+        warnings.push(`${unplaced} KPI item(s) changed after a lock belong to a rule that is no longer active, so they are neither paid nor taken back here.`);
       }
     }
 
@@ -389,6 +434,26 @@ export function useCommissionReport(from: string, to: string) {
       warnings.push(`The fabric add-on could not be resolved for ${unresolved.size} item(s), so their KPI exclusion was not applied — those salespeople may be paid slightly more than the scheme intends. Check the fabric tier settings for: ${[...unresolved].slice(0, 5).join(', ')}.`);
     }
 
+    /* ── each person's orders, for the rows under their line ───────────────── */
+    const orderInputs = new Map<string, OrderRowInput[]>();
+    const addInput = (staffId: string, input: OrderRowInput) => {
+      const list = orderInputs.get(staffId) ?? [];
+      list.push(input);
+      orderInputs.set(staffId, list);
+    };
+    orders.forEach((o, i) => addInput(o.salespersonId, {
+      docNo: o.docNo, soDate: o.soDate, goodsCenti: o.goodsCenti,
+      excludedCenti: own[i]?.excludedCenti ?? 0,
+      totalCenti: o.totalCenti, goodsKnown: o.goodsKnown, carried: null,
+    }));
+    const lockedSoDate = new Map(lockedOrders.map((o) => [o.docNo, o.soDate]));
+    for (const ch of carry?.changes ?? []) {
+      addInput(ch.staffId, {
+        docNo: ch.docNo, soDate: lockedSoDate.get(ch.docNo) ?? null, goodsCenti: ch.goodsCenti,
+        excludedCenti: ch.excludedCenti, totalCenti: null, goodsKnown: false, carried: ch.kind,
+      });
+    }
+
     /* ── goods per salesperson, less the exclusion ────────────────────────── */
     const goodsByStaff = new Map<string, number>();
     for (const o of orders) {
@@ -408,7 +473,7 @@ export function useCommissionReport(from: string, to: string) {
         warnings.push(`Changes made after the last lock take ${fmtCenti(-net)} of product sales more off ${p.staffName || p.staffCode} than this period has, so that part is not deducted here.`);
       }
       for (const t of negativeTallies(tallies.get(p.staffId))) {
-        warnings.push(`${p.staffName || p.staffCode}: ${-t.qty} unit(s) of ${labelOfFlag(t.flag)} taken back after the last lock exceed this period's units, so they are not deducted here.`);
+        warnings.push(`${p.staffName || p.staffCode}: ${-t.qty} order(s) of ${labelOfFlag(t.flag)} taken back after the last lock exceed this period's orders, so they are not deducted here.`);
       }
     }
 
@@ -476,6 +541,9 @@ export function useCommissionReport(from: string, to: string) {
         kpiDetail: detailByStaff.get(r.staffId) ?? [],
         countsTowardGroup: profileOf.get(r.staffId)?.countsTowardGroup ?? true,
         carried: carriedOf.get(r.staffId) ?? null,
+        orders: buildOrderRows(
+          orderInputs.get(r.staffId) ?? [], detailByStaff.get(r.staffId) ?? [], r.personalCommissionCenti,
+        ),
       }));
       // managers first, then sales; stable within tier.
       rows.sort((a, b) => (a.tier === 'manager' ? 0 : 1) - (b.tier === 'manager' ? 0 : 1));
@@ -515,8 +583,7 @@ export function useCommissionReport(from: string, to: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isLoading, error, configQ.data, profilesQ.data, kpiQ.data, levelsQ.data, targetsQ.data,
-    revenueQ.data, catalogQ.data, fabricsQ.data, addonCfgQ.data, modelOvrQ.data,
-    compOvrQ.data, specialsQ.data, activeItems, activeFlags, orders, from, to,
+    revenueQ.data, catalogQ.data, pricesQ.data, activeItems, activeFlags, orders, from, to,
     targets.options, targets.ready, carryApplies, locked, lockedRevenueQ.data,
     lockedOrders, changedLocked, baselineOf,
   ]);
@@ -541,51 +608,43 @@ const toFlag = (k: CommissionKpiItem): ItemKpiFlag => ({
   countsAsRevenue: k.countsAsRevenue,
 });
 
-/* ── the fabric-tier add-on resolver ───────────────────────────────────────── */
+/* ── the upgrade-price resolver ────────────────────────────────────────────── */
 /* Reproduces the Δ the POS charged when it SOLD the item, using the same shared
    `fabricTierAddon` + the same override resolution the Configurator uses. That
-   is what keeps the reported add-on equal to the billed one.
-   ⚠️ It reads the CURRENT tier settings, so it is exact unless a tier price
-   changed between the sale and the payout. */
-export function makeUnitContext(src: {
-  catalog: Array<{ code: string; category: string; modelId: string | null }>;
-  fabrics: Array<{ id: string; sofaTier: string | null; bedframeTier: string | null }>;
-  addonConfig: { sofaTier2Delta: number; sofaTier3Delta: number; bedframeTier2Delta: number; bedframeTier3Delta: number } | null;
-  modelOverrides: Array<{ modelId: string; tier2Delta: number | null; tier3Delta: number | null }>;
-  compartmentOverrides: Array<{ compartmentId: string; tier2Delta: number | null; tier3Delta: number | null }>;
-  specialAddons: SpecialAddonRow[] | null;
-}): UnitContext {
-  const product = new Map(src.catalog.map((p) => [p.code, p]));
-  const fabric = new Map(src.fabrics.map((f) => [f.id, f]));
-  const modelOvr = new Map(src.modelOverrides.map((o) => [o.modelId, { tier2Delta: o.tier2Delta, tier3Delta: o.tier3Delta }]));
-  const compOvr = new Map<string, FabricTierModelOverride>(
-    src.compartmentOverrides.map((o) => [o.compartmentId, { tier2Delta: o.tier2Delta, tier3Delta: o.tier3Delta }]),
-  );
+   is what keeps the reported add-on equal to the billed one. `prices` is the
+   entry of the order's own day (lib/upgrade-prices.ts). */
+export function makeUnitContext(
+  catalog: Array<{ code: string; category: string; modelId: string | null }>,
+  prices: Omit<DatedUpgradePrices, 'from'>,
+): UnitContext {
+  const product = new Map(catalog.map((p) => [p.code, p]));
+  const fabric = new Map(prices.fabrics.map((f) => [f.id, f]));
+  const modelOvr = new Map(prices.modelOverrides.map((o) => [o.modelId, o]));
+  const compOvr = new Map<string, FabricTierModelOverride>(prices.compartmentOverrides.map((o) => [o.compartmentId, o]));
 
   return {
     /* The catalogue only carries POS-active SKUs, so a retired product resolves
-       to null and a CATEGORY rule simply does not fire on it. Deliberate: paying
-       a category bonus on a guess is worse than not paying it. */
+       to null here. buildKpiUnits then reads a sofa from its own line's item
+       group; anything else stays null and a CATEGORY rule does not fire on it.
+       Deliberate: paying a category bonus on a guess is worse than not paying it. */
     categoryOf: (code) => product.get(code)?.category ?? null,
 
     /* Sen and centi are the same unit. Same pricing the sale used: base or a
        matched compartment price, plus the picked choices' extras. */
-    specialPricesCenti: ({ codes, choices, compartments }) => src.specialAddons
-      ? Object.fromEntries(
-        buildSpecialsPoolFromAddons(src.specialAddons, codes, choices, compartments)
-          .map((p) => [p.value, p.sellingPriceSen ?? 0]),
-      )
-      : null,
+    specialPricesCenti: ({ codes, choices, compartments }) => Object.fromEntries(
+      buildSpecialsPoolFromAddons(prices.specialAddons, codes, choices, compartments)
+        .map((p) => [p.value, p.sellingPriceSen ?? 0]),
+    ),
 
     fabricAddonMyr: ({ itemCodes, category, fabricId, compartments }) => {
       // No config loaded is "cannot resolve", NOT "no add-on".
-      if (!src.addonConfig) return null;
+      if (!prices.addonConfig) return null;
       // The Δ only exists for these two categories; anything else genuinely
       // charges nothing, which is a real zero.
       if (category !== 'SOFA' && category !== 'BEDFRAME') return 0;
       const f = fabric.get(fabricId);
       if (!f) return null; // flagged fabric we cannot price — say so
-      const tier = (category === 'SOFA' ? f.sofaTier : f.bedframeTier) as FabricTier | null;
+      const tier = category === 'SOFA' ? f.sofaTier : f.bedframeTier;
 
       const modelId = itemCodes.map((c) => product.get(c)?.modelId).find((m) => !!m) ?? null;
       const override = resolveFabricTierOverride(
@@ -594,7 +653,7 @@ export function makeUnitContext(src: {
         compOvr,
       );
       // WHOLE RINGGIT — the caller converts, once, in myrToCenti.
-      return fabricTierAddon(category, tier, src.addonConfig, override);
+      return fabricTierAddon(category, tier, prices.addonConfig, override);
     },
   };
 }

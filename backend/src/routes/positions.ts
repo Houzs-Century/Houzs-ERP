@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
+import { ownerTierGate } from "./lib/owner-tier-gate";
 import { PAGES, fullAccessMap, type AccessLevel } from "../services/pageAccess";
 import { positionGrantsWildcard, resolvePositionPolicy } from "../services/positionPolicy";
 import { loadPositionPolicyRow } from "../services/positionPolicyRows";
@@ -7,12 +8,14 @@ import { requirePermission, requirePermissionOrSalesDirector } from "../middlewa
 import { isSalesDirectorUser } from "../services/pmsAccess";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
+import { bustMembersOf } from "../services/sessionCache";
 import { getDb } from "../db/client";
 import { positions, users, departments } from "../db/schema";
 import { and, asc, eq, sql } from "drizzle-orm";
 
 
 const app = new Hono<{ Bindings: Env }>();
+app.use("*", ownerTierGate("positions"));
 
 const slugify = (s: string): string =>
   s
@@ -152,6 +155,7 @@ app.patch("/:id", requirePermission("users.manage"), async (c) => {
   }
 
   await db.update(positions).set(set).where(eq(positions.id, id));
+  await bustMembersOf(c.env, "position_id", id);
   await audit(c, {
     action: "position.update",
     entityType: "position",

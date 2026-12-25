@@ -29,3 +29,7 @@ export const isReversalPair = (r: PairFlags): boolean => r.reversed === true || 
 /** A line the books count: posted, and on neither side of a reversal. */
 export const countsInTheBooks = (r: PairFlags & { posted?: boolean | null }): boolean =>
   r.posted === true && !isReversalPair(r);
+
+/** The SQL twin of `!isReversalPair`: `reversed` is NULL or false, `reversed_by_je` is NULL. `.eq('reversed', false)` would drop the NULLs. */
+export const withoutReversalPairs = <Q extends { not(col: string, op: string, val: unknown): Q; is(col: string, val: null): Q }>(q: Q): Q =>
+  q.not('reversed', 'is', true).is('reversed_by_je', null);

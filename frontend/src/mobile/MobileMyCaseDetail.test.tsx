@@ -51,11 +51,11 @@ const DETAIL = {
   ],
 };
 
-function renderScreen() {
+function renderScreen(backLabel: string | null = null, onBack = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MobileMyCaseDetail id={7} onBack={vi.fn()} />
+      <MobileMyCaseDetail id={7} backLabel={backLabel} onBack={onBack} />
     </QueryClientProvider>,
   );
 }
@@ -75,6 +75,15 @@ describe("MobileMyCaseDetail", () => {
     expect(screen.getByText("Left armrest sags after two weeks.")).toBeTruthy();
     expect(screen.getByText("12 Jalan Satu, Petaling Jaya")).toBeTruthy();
     expect(screen.getByText(/Read-only/)).toBeTruthy();
+  });
+
+  it("opened from a delivery report: Back names that screen, and the header says where the case came from", async () => {
+    apiGet.mockResolvedValue({ ...DETAIL, case: { ...DETAIL.case, opened_from: "HC-DO-000100" } });
+    const onBack = vi.fn();
+    renderScreen("Sales Order", onBack);
+    expect(await screen.findByText("Opened from HC-DO-000100")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Sales Order/ }));
+    expect(onBack).toHaveBeenCalled();
   });
 
   it("keeps the note box and Post button clear of the floating tab bar", async () => {

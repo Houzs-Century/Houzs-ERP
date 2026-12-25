@@ -73,7 +73,7 @@ export function ServiceRecords({ lorryId }: { lorryId: string }) {
   const add = (f: ServiceForm) => create.mutate(serviceBody(f), { onSuccess: () => setAdding(false), onError: writeFailedAs("The service record was not saved") });
   const save = (id: string, f: ServiceForm) => update.mutate({ id, ...serviceBody(f) }, { onSuccess: () => setEditId(null), onError: writeFailedAs("The service record was not saved") });
   const attach = (id: string, file: File | undefined) => { if (file) upload.mutate({ id, file }, { onError: writeFailedAs("The invoice was not uploaded") }); };
-  const view = (id: string) => { void openLoadedTab(async () => (await fetchServiceInvoiceUrl(id)).url, null).catch(writeFailedAs("The invoice could not be opened")); };
+  const view = (r: LorryServiceRecord) => { void openLoadedTab(async () => (await fetchServiceInvoiceUrl(r.id)).url, null, r.invoice_name || `Service invoice ${r.service_date}`).catch(writeFailedAs("The invoice could not be opened")); };
   const remove = (r: LorryServiceRecord) => {
     void confirm({ title: "Delete this service record?", body: `${fmtDate(r.service_date)} · ${r.description}`, confirmLabel: "Delete", danger: true })
       .then((ok) => { if (ok) del.mutate(r.id, { onError: writeFailedAs("The record was not deleted") }); });
@@ -97,7 +97,7 @@ export function ServiceRecords({ lorryId }: { lorryId: string }) {
               )}
               {r.notes && <div className="text-ink-muted">{r.notes}</div>}
               <div className="mt-1 flex flex-wrap gap-3">
-                {r.invoice_key && <LinkBtn onClick={() => view(r.id)}>View invoice</LinkBtn>}
+                {r.invoice_key && <LinkBtn onClick={() => view(r)}>View invoice</LinkBtn>}
                 <label className="cursor-pointer text-[12.5px] font-semibold text-primary hover:underline">
                   {upload.isPending && upload.variables.id === r.id ? "Uploading…" : r.invoice_key ? "Replace invoice" : "Upload invoice"}
                   <input type="file" accept="image/*,application/pdf" className="sr-only" disabled={upload.isPending}

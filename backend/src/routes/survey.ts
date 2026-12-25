@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
-import { checkRateLimit, clientIp } from "../middleware/rateLimit";
+import { checkRateLimit, visitorIp } from "../middleware/rateLimit";
 
 
 const app = new Hono<{ Bindings: Env }>();
@@ -13,7 +13,7 @@ function isExpired(expiresAt: string | null): boolean {
 }
 
 app.get("/:token", async (c) => {
-  const limited = await checkRateLimit(c, "survey_read", clientIp(c), 30, 900);
+  const limited = await checkRateLimit(c, "survey_read", visitorIp(c), 30, 900);
   if (limited) return limited;
 
   const token = c.req.param("token");
@@ -55,7 +55,7 @@ app.get("/:token", async (c) => {
 
 app.post("/:token", async (c) => {
   // company-scope: capability token, not a session. The bearer resolves through assr_survey_tokens to ONE assr_id (:104-109) and every write below binds THAT id (:127, :140) or the token itself (:133) — never a route param. A stronger scope than a company predicate. Verified 2026-08-19.
-  const limited = await checkRateLimit(c, "survey_submit", clientIp(c), 20, 900);
+  const limited = await checkRateLimit(c, "survey_submit", visitorIp(c), 20, 900);
   if (limited) return limited;
 
   const token = c.req.param("token");

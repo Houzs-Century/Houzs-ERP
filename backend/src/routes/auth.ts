@@ -28,8 +28,20 @@ import { defaultCompanyCodeForHost } from "../middleware/companyContext";
 import { validatePasswordStrength } from "../services/passwordStrength";
 import { consumeBackupCode } from "../services/totp";
 import { acceptTotpCode } from "../services/totpCheck";
-import { checkRateLimit, clearRateLimit, clientIp } from "../middleware/rateLimit";
+import { checkRateLimit, clearRateLimit, clientIp, visitorIp, clearSignInBlocks } from "../middleware/rateLimit";
+import {
+  AUTH_ATTEMPT_LIMITS,
+  clearAuthAttempts,
+  loginEmailKey,
+  reserveAuthAttempt,
+  totpUserKey,
+  type AttemptVerdict,
+} from "../services/authAttempts";
+import { storedTokenKey, storedTokenPair } from "../services/storedToken";
+import { revokeUserTokens } from "../services/mcp-store";
+import { cancelResetLinks } from "../services/passwordResetLinks";
 import { recordFailedLogin, recordRateLimitedOnce } from "../services/failedLogins";
+import { writeAudit } from "../services/audit";
 import { provisionPersonalMailbox } from "../lib/mail-provision";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -105,11 +117,16 @@ app.post("/login", async (c) => {
   }
   const email = body.email.toLowerCase().trim();
 
-  const rlKey = `${email}:${clientIp(c)}`;
+  const rlKey = `${email}:${visitorIp(c)}`;
   const limited = await checkRateLimit(c, "login", rlKey);
   if (limited) {
     recordRateLimitedOnce(c, email, "rate_limited", rlKey, 900);
     return limited;
+  }
+  const emailGuard = await guardAttempt(c, loginEmailKey(email), AUTH_ATTEMPT_LIMITS.loginEmail);
+  if (emailGuard) {
+    recordRateLimitedOnce(c, email, "rate_limited", loginEmailKey(email), AUTH_ATTEMPT_LIMITS.loginEmail.windowSec);
+    return emailGuard;
   }
 
   const user = await c.env.DB.prepare(
@@ -146,6 +163,7 @@ app.post("/login", async (c) => {
   }
 
   await clearRateLimit(c, "login", rlKey);
+  await clearAuthAttempts(c.env.DB, loginEmailKey(email));
 
   if (user.totp_enabled) {
     const kv = c.env.SESSION_CACHE;
@@ -168,6 +186,7 @@ app.post("/login", async (c) => {
   await c.env.DB.prepare(`UPDATE users SET last_login_at = datetime('now') WHERE id = ?`)
     .bind(user.id)
     .run();
+  await auditLogin(c, user.id, email, "password");
   if (user.password_change_required_at) return passwordChangeLoginResponse(c, user.id);
   const token = remember
     ? await createSession(c.env, user.id, undefined, REMEMBER_TTL_SECONDS, REMEMBER_TTL_SECONDS)
@@ -175,6 +194,37 @@ app.post("/login", async (c) => {
   const sessionPass = await mintSessionPass(c.env, token, Date.now());
   return c.json({ token, user_id: user.id, staffId: await lookupStaffId(c.env, user.id), ...(sessionPass ? { session_pass: sessionPass } : {}) });
 });
+
+async function guardAttempt(
+  c: Context<{ Bindings: Env }>,
+  key: string,
+  limit: { max: number; windowSec: number },
+): Promise<Response | null> {
+  let verdict: AttemptVerdict;
+  try {
+    verdict = await reserveAuthAttempt(c.env.DB, key, limit, Math.floor(Date.now() / 1000));
+  } catch (e) {
+    console.error("[auth] attempt counter unavailable", e);
+    return c.json({ error: "Sign-in is temporarily unavailable. Try again shortly." }, 503);
+  }
+  if (verdict.allowed) return null;
+  return c.json(
+    { error: "Too many attempts. Please wait and try again, or use Forgot password.", retryAfterSec: verdict.retryAfterSec },
+    429,
+  );
+}
+
+async function auditLogin(c: Context<{ Bindings: Env }>, userId: number, email: string | null, how: string): Promise<void> {
+  await writeAudit(c.env, {
+    action: "auth.login",
+    entityType: "user",
+    entityId: userId,
+    actorId: userId,
+    actorEmail: email,
+    summary: `Signed in (${how})`,
+    ip: clientIp(c),
+  });
+}
 
 async function lookupStaffId(env: Env, userId: number): Promise<string | null> {
   try {
@@ -213,6 +263,13 @@ app.post("/totp/login", async (c) => {
     recordFailedLogin(c, null, null, "totp_expired");
     return c.json({ error: "This sign-in attempt expired — start again." }, 401);
   }
+  const totpGuardKey = totpUserKey(parseInt(String(userIdRaw).split(":")[0], 10));
+  const totpGuarded = await guardAttempt(c, totpGuardKey, AUTH_ATTEMPT_LIMITS.totpUser);
+  if (totpGuarded) {
+    recordRateLimitedOnce(c, null, "totp_rate_limited", totpGuardKey, AUTH_ATTEMPT_LIMITS.totpUser.windowSec);
+    return totpGuarded;
+  }
+
   const [userIdPart, rememberPart, doorPart] = String(userIdRaw).split(":");
   const userId = parseInt(userIdPart, 10);
   const remember = rememberPart === "1";
@@ -255,6 +312,7 @@ app.post("/totp/login", async (c) => {
       401,
     );
   }
+  await clearAuthAttempts(c.env.DB, totpGuardKey);
 
   await kv.delete(`2fa:${challenge}`).catch(() => {});
   await clearRateLimit(c, "totp", challenge);
@@ -262,6 +320,7 @@ app.post("/totp/login", async (c) => {
   await c.env.DB.prepare(`UPDATE users SET last_login_at = datetime('now') WHERE id = ?`)
     .bind(userId)
     .run();
+  await auditLogin(c, userId, null, fieldDoor ? "field PIN + 2FA" : "password + 2FA");
   if (!fieldDoor && row.password_change_required_at) return passwordChangeLoginResponse(c, userId);
   const token = fieldDoor
     ? await createSession(c.env, userId, SESSION_ORIGIN_FIELD)
@@ -327,7 +386,7 @@ app.post("/forgot-password", async (c) => {
       .bind(
         email,
         user.role_id,
-        inviteToken,
+        await storedTokenKey(inviteToken),
         inviteExpires,
         user.department_id ?? null,
         user.position_id ?? null,
@@ -372,12 +431,7 @@ app.post("/forgot-password", async (c) => {
     if (String(last.created_at).replace("T", " ") > cutoff) return done();
   }
 
-  await c.env.DB.prepare(
-    `UPDATE password_resets SET consumed_at = datetime('now')
-      WHERE user_id = ? AND consumed_at IS NULL`
-  )
-    .bind(user.id)
-    .run();
+  await cancelResetLinks(c.env, user.id);
 
   const token = generateToken();
   const expiresAt = isoIn(RESET_TTL_SECONDS);
@@ -385,7 +439,7 @@ app.post("/forgot-password", async (c) => {
     `INSERT INTO password_resets (user_id, token, requested_by, expires_at)
      VALUES (?, ?, NULL, ?)`
   )
-    .bind(user.id, token, expiresAt)
+    .bind(user.id, await storedTokenKey(token), expiresAt)
     .run();
 
   const name = (user.name || user.email.split("@")[0]).split(" ")[0];
@@ -421,9 +475,9 @@ app.get("/invite/:token", async (c) => {
        FROM invitations i
        JOIN roles r ON r.id = i.role_id
        LEFT JOIN users u ON u.email = i.email
-      WHERE i.token = ?`
+      WHERE i.token IN (?, ?)`
   )
-    .bind(token)
+    .bind(...(await storedTokenPair(token)))
     .first<{
       email: string;
       expires_at: string;
@@ -453,9 +507,9 @@ app.post("/accept-invite", async (c) => {
 
   const inv = await c.env.DB.prepare(
     `SELECT id, email, role_id, expires_at, accepted_at
-     FROM invitations WHERE token = ?`
+     FROM invitations WHERE token IN (?, ?)`
   )
-    .bind(body.token)
+    .bind(...(await storedTokenPair(body.token)))
     .first<{
       id: number;
       email: string;
@@ -520,6 +574,21 @@ app.post("/logout", async (c) => {
   const header = c.req.header("Authorization") || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (token) await deleteSession(c.env, token);
+  return c.json({ ok: true });
+});
+
+app.post("/logout-all", async (c) => {
+  const auth = await requireAuthed(c);
+  if ("error" in auth) return c.json({ error: "Please sign in again." }, 401);
+  if (auth.user.impersonator) {
+    return c.json({ error: "Stop signing in as this member first. Only they can sign out their own devices." }, 403);
+  }
+  await bustUserSessions(c.env, auth.user.id);
+  await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(auth.user.id).run();
+  await writeAudit(c.env, {
+    action: "user.sign_out_all", entityType: "user", entityId: auth.user.id,
+    actorId: auth.user.id, actorEmail: auth.user.email, summary: "Signed out of all devices", ip: clientIp(c),
+  });
   return c.json({ ok: true });
 });
 
@@ -602,9 +671,9 @@ app.get("/reset/:token", async (c) => {
             u.email, u.name
        FROM password_resets pr
        JOIN users u ON u.id = pr.user_id
-      WHERE pr.token = ?`
+      WHERE pr.token IN (?, ?)`
   )
-    .bind(token)
+    .bind(...(await storedTokenPair(token)))
     .first<{
       id: number;
       user_id: number;
@@ -632,9 +701,9 @@ app.post("/reset/:token", async (c) => {
     `SELECT pr.id, pr.user_id, pr.expires_at, pr.consumed_at, u.email
        FROM password_resets pr
        JOIN users u ON u.id = pr.user_id
-      WHERE pr.token = ?`
+      WHERE pr.token IN (?, ?)`
   )
-    .bind(token)
+    .bind(...(await storedTokenPair(token)))
     .first<{
       id: number;
       user_id: number;
@@ -650,18 +719,20 @@ app.post("/reset/:token", async (c) => {
   const strength = validatePasswordStrength(body.password, row.email);
   if (!strength.ok) return c.json({ error: strength.error }, 400);
   const hash = await hashPassword(body.password);
+  await revokeUserTokens(c.env.DB, row.user_id);
   await c.env.DB.prepare(
     `UPDATE users SET password_hash = ?, password_change_required_at = NULL WHERE id = ?`
   )
     .bind(hash, row.user_id)
     .run();
-  await c.env.DB.prepare(
-    `UPDATE password_resets SET consumed_at = datetime('now') WHERE id = ?`
-  )
-    .bind(row.id)
-    .run();
+  await cancelResetLinks(c.env, row.user_id);
+  await clearSignInBlocks(c.env.DB, row.email);
   await bustUserSessions(c.env, row.user_id);
   await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(row.user_id).run();
+  await writeAudit(c.env, {
+    action: "user.password_reset", entityType: "user", entityId: row.user_id,
+    actorId: row.user_id, actorEmail: row.email, summary: "Password set from a reset link", ip: clientIp(c),
+  });
   return c.json({ ok: true });
 });
 
@@ -718,11 +789,18 @@ app.post("/me/password", async (c) => {
     return c.json({ error: "Choose a password different from your current one." }, 400);
   }
   const next = await hashPassword(body.next);
+  await revokeUserTokens(c.env.DB, auth.user.id);
+  await cancelResetLinks(c.env, auth.user.id);
   await c.env.DB.prepare(
     `UPDATE users SET password_hash = ?, password_change_required_at = NULL WHERE id = ?`
   )
     .bind(next, auth.user.id)
     .run();
+  await writeAudit(c.env, {
+    action: "user.password_change", entityType: "user", entityId: auth.user.id,
+    actorId: auth.user.id, actorEmail: auth.user.email, summary: "Changed own password", ip: clientIp(c),
+    impersonatorId: auth.user.impersonator?.id ?? null, impersonatorEmail: auth.user.impersonator?.email ?? null,
+  });
   if (auth.user.session_origin === SESSION_ORIGIN_PASSWORD_CHANGE) {
     await bustUserSessions(c.env, auth.user.id);
     await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`)
@@ -737,9 +815,9 @@ app.post("/me/password", async (c) => {
   }
   await bustUserSessions(c.env, auth.user.id, auth.token);
   await c.env.DB.prepare(
-    `DELETE FROM sessions WHERE user_id = ? AND token != ?`
+    `DELETE FROM sessions WHERE user_id = ? AND token NOT IN (?, ?)`
   )
-    .bind(auth.user.id, auth.token)
+    .bind(auth.user.id, ...(await storedTokenPair(auth.token)))
     .run();
   return c.json({ ok: true });
 });

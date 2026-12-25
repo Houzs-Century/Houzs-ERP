@@ -70,9 +70,9 @@ function fakeSql(tables: Record<string, Row[]>) {
 type FakeSql = ReturnType<typeof fakeSql>['sql'];
 type TxClient = ReturnType<typeof pgTransactionSupabase>;
 type EnqueueClient = Parameters<typeof enqueueEdit>[0];
-// eslint-disable-next-line no-restricted-syntax -- a test double for postgres.js Sql: the shim calls only unsafe / json / typed, which FakeSql implements
+// eslint-disable-next-line houzs/no-restricted-syntax -- a test double for postgres.js Sql: the shim calls only unsafe / json / typed, which FakeSql implements
 const txOver = (sql: FakeSql): TxClient => pgTransactionSupabase(sql as never);
-// eslint-disable-next-line no-restricted-syntax -- the approve routes hand this exact client to enqueueEdit through an `any`; the cast restates that, it does not widen it
+// eslint-disable-next-line houzs/no-restricted-syntax -- the approve routes hand this exact client to enqueueEdit through an `any`; the cast restates that, it does not widen it
 const forEnqueue = (tx: TxClient): EnqueueClient => tx as never;
 
 const PO_ID = 'po-064';

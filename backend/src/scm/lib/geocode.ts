@@ -1,5 +1,6 @@
 
 import type { SupabaseClient as SupabaseClientGeneric } from '@supabase/supabase-js';
+import { googleCacheCutoff } from './google-cache-expiry';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SupabaseClient = SupabaseClientGeneric<any, any, any>;
@@ -145,6 +146,7 @@ export async function geocodeAddressCached(
       .from('geocode_cache')
       .select('lat, lng, formatted_address, location_type')
       .eq('normalized_address', key)
+      .gte('geocoded_at', googleCacheCutoff(new Date()))
       .maybeSingle();
     if (data) {
       const r = data as Record<string, unknown>;
@@ -184,8 +186,9 @@ export async function geocodeAddressCached(
         lat: hit.lat,
         lng: hit.lng,
         location_type: hit.locationType,
+        geocoded_at: new Date().toISOString(),
       },
-      { onConflict: 'normalized_address', ignoreDuplicates: true },
+      { onConflict: 'normalized_address' },
     );
   } catch { }
 

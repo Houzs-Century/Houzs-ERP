@@ -3,6 +3,7 @@ const holders = new Map<symbol, readonly string[]>();
 
 type Asker = () => Promise<boolean>;
 let asker: Asker | null = null;
+let onBack: ((e: PopStateEvent) => void) | null = null;
 let pending: Promise<boolean> | null = null;
 let unloadAllowed = false;
 
@@ -22,6 +23,20 @@ export function leaveGuardActive(): boolean {
 /** The bridge registers how to ask (the app's confirm dialog). */
 export function setLeaveGuardAsker(fn: Asker | null): void {
   asker = fn;
+}
+
+/**
+ * Hears Back and Forward ahead of the router. Called before the router exists
+ * (main.tsx), because Chrome runs the listeners on `window` in the order they
+ * were added, `capture` or not: one added later hears of Back when the page has
+ * already been left. The bridge says what to do.
+ */
+export function listenForBackFirst(): void {
+  window.addEventListener("popstate", (e) => onBack?.(e), { capture: true });
+}
+
+export function setLeaveGuardBack(fn: ((e: PopStateEvent) => void) | null): void {
+  onBack = fn;
 }
 
 /**
@@ -58,6 +73,7 @@ export function heldPlaceParams(): Iterable<readonly string[]> {
 export function resetLeaveGuardForTests(): void {
   holders.clear();
   asker = null;
+  onBack = null;
   pending = null;
   unloadAllowed = false;
 }

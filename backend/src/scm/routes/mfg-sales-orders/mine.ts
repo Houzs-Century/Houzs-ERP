@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import type { Env, Variables } from '../../env';
 import { activeCompanyId, scopeToCompany } from '../../lib/companyScope';
-import { canViewAllSales } from '../../lib/houzs-perms';
+import { canViewAllSalesOrders } from '../../lib/houzs-perms';
 import { chunkIn } from '../../lib/paginate-all';
 import { monthBoundsMy, rangeBoundsMy, todayMyt } from '../../lib/my-time';
 import { escapeForOr, phoneSearchOrParts } from '../../lib/postgrest-search';
@@ -52,7 +52,7 @@ mfgSalesOrders.get('/mine', async (c) => {
   let targetSalespersonId: string | null = await resolveOwnerStaffId(sb, c.get('houzsUser')?.id, user.id);
   let viewingAll = false;
   if (wantSalesperson) {
-    if (canViewAllSales(c)) {
+    if (canViewAllSalesOrders(c)) {
       viewingAll = wantSalesperson === 'all';
       targetSalespersonId = viewingAll ? null : wantSalesperson;
     } else {

@@ -397,8 +397,8 @@ export const AFTERSALES_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Request leave",
     module: "HR",
-    keywords: ["leave", "apply leave", "annual leave", "medical leave", "MC", "unpaid leave", "请假", "年假", "病假", "休假", "cuti", "mohon cuti", "cuti sakit"],
-    purpose: `Applies for annual, medical or unpaid leave over a date range; a supervisor approves it and the approved days are stamped on attendance, which payroll already prices. Staff apply on the phone (Punch In / Out > Leave); HR and approvers also have a desktop Leave page.`,
+    keywords: ["leave", "apply leave", "annual leave", "medical leave", "MC", "unpaid leave", "emergency leave", "half day", "medical claim", "dental claim", "请假", "年假", "病假", "休假", "cuti", "mohon cuti", "cuti sakit"],
+    purpose: `Applies for leave (the same leave types as the HRIS, with AM / PM half days for annual, emergency and unpaid leave) or files a medical or dental claim with its receipt; a supervisor approves it. Approved days are stamped on attendance, which payroll already prices; an approved claim is added to that month's payslip. Staff apply on the phone (Punch In / Out > Leave); HR and approvers also have a desktop Leave page.`,
     prerequisites: [
       "Your ERP account is linked to your employee record and the record is active.",
       "The first and last day of leave (one request covers at most 60 days; past days are allowed for a sick day).",
@@ -408,10 +408,12 @@ export const AFTERSALES_GUIDES: HowtoGuide[] = [
     page: "/hr/employees?tab=leave",
     sidebar: "HR > Employees & Attendance > Leave (desktop); phone menu > Punch In / Out > Leave",
     fields: [
-      { label: "Leave type", required: true, format: "Annual leave / Medical leave / Unpaid leave (the phone calls it Kind)", validation: `Server refuses with 'Pick the kind of leave.'`, example: "Annual leave" },
+      { label: "Leave type", required: true, format: "One choice from the grouped list: Medical (leave, medical claim only, dental claim only), Annual (annual and emergency, each full day / AM / PM), Unpaid (full day / AM / PM), Other. The phone calls it Kind.", validation: `Server refuses with 'Pick the kind of leave.'; a half day or a claim takes one date.`, example: "Annual Leave - AM" },
       { label: "First day", required: true, format: "Date", validation: `Server refuses a missing date with 'Pick the first and last day.'`, example: "15/12/2026" },
       { label: "Last day", required: true, format: "Date, not before the first day", validation: `'The last day is before the first day.'; at most 60 days per request.`, example: "17/12/2026" },
       { label: "Reason", required: false, format: "Free text", validation: "Trimmed to 500 characters.", example: "Family trip" },
+      { label: "Amount (RM)", required: false, format: "Money; asked only for a medical or dental claim, where it is required", validation: `'Enter the amount on the receipt.'`, example: "85.50" },
+      { label: "Attachments", required: false, format: "Upload file, Photo or Take photo; up to 5 photos or PDFs of 5 MB each. Required for Medical Leave, Medical Claim Only and Dental Claim Only.", validation: `'Each file must be a photo (JPEG, PNG, WebP) or a PDF under 5 MB.'`, example: "Photo of the medical certificate" },
     ],
     steps: [
       { text: `On the phone: open the menu and tap "Punch In / Out" (group Attendance). At the top tap "Leave".`, page: null, highlight: "Punch In / Out" },

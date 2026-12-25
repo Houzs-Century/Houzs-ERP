@@ -33,8 +33,12 @@ export type HrTier = 'sales' | 'manager';
  *      period's orders carried into the next open period
  *      (hr-commission-carry.ts). A showroom with no target of its own, where
  *      everyone counts and nothing is locked, pays exactly what v4 paid.
+ * v6 = v5 with item-KPI counted PER ORDER (owner 2026-12-15 「kpi是by order的」):
+ *      an order counts once under each rule that fires on it, however many sofas
+ *      it holds, a quantity tier counts orders, and an item at RM 0 counts
+ *      nothing. The upgrade amount still leaves goods once per sofa.
  */
-export const COMMISSION_ENGINE_VERSION = 'v5';
+export const COMMISSION_ENGINE_VERSION = 'v6';
 
 /**
  * SO statuses that earn NO commission (owner 2026-07-17: "draft肯定不算").
@@ -359,15 +363,15 @@ export type HrFlagType = 'product' | 'category' | 'fabric' | 'special';
  * One quantity step on an item-KPI rule (owner 2026-11-15: "这个 item 卖超过 5
  * 个的话，本来是 40 块就会变成 50 块；超过 10 个 item 的话，50 块就会变成 60 块").
  *
- * ALL-UNITS, by the owner's ruling the same day: once a salesperson's units
- * under the rule pass `aboveQty` in the period, EVERY unit pays `bonusCenti` —
- * the first five included. 12 sold against "RM 40, >5 → RM 50, >10 → RM 60"
- * pays 12 × RM 60, not 5 × 40 + 5 × 50 + 2 × 60.
+ * ALL-UNITS, by the owner's ruling the same day: once a salesperson's orders
+ * under the rule pass `aboveQty` in the period, EVERY order pays `bonusCenti` —
+ * the first five included. 12 orders against "RM 40, >5 → RM 50, >10 → RM 60"
+ * pay 12 × RM 60, not 5 × 40 + 5 × 50 + 2 × 60. (Items until v6, orders since.)
  */
 export interface KpiQtyTier {
-  /** The step applies when the period's units are MORE than this ("超过"). */
+  /** The step applies when the period's orders are MORE than this ("超过"). */
   aboveQty: number;
-  /** The per-unit amount once the step is reached, paid on every unit. */
+  /** The amount per order once the step is reached, paid on every order. */
   bonusCenti: number;
 }
 
@@ -377,17 +381,17 @@ export const MAX_KPI_QTY_TIERS = 5;
 export interface ItemKpiFlag {
   flagType: HrFlagType;
   ref: string;
-  /** Base amount per unit — what the rule pays until a quantity tier is
+  /** Base amount per order — what the rule pays until a quantity tier is
    *  reached, and all it ever pays when it has none. */
   bonusCenti: number;
-  /** The rule's identity (hr_item_kpi.id): the key a period's units are
+  /** The rule's identity (hr_item_kpi.id): the key a period's orders are
    *  counted under for its quantity tiers. Absent → `${flagType}:${ref}`. */
   id?: string;
   /**
    * Everything the rule pays on, when that is more than `ref`. A named fabric
    * series (EMBRACE, MONZA …) can span several fabric library ids, and its
-   * quantity tiers must count them as ONE rule — five MONZA-HL sofas and one
-   * MONZA-FL are six MONZA sofas, not five and one. Empty / absent = [ref],
+   * quantity tiers must count them as ONE rule — five MONZA-HL orders and one
+   * MONZA-FL are six MONZA orders, not five and one. Empty / absent = [ref],
    * which is every rule written before v4.
    */
   refs?: string[];
@@ -424,7 +428,7 @@ export interface ItemKpiFlag {
 export const kpiRefsOf = (f: Pick<ItemKpiFlag, 'ref' | 'refs'>): string[] =>
   f.refs && f.refs.length > 0 ? f.refs : [f.ref];
 
-/** The key one rule's units are counted under in a period. */
+/** The key one rule's orders are counted under in a period. */
 export const kpiFlagKey = (f: Pick<ItemKpiFlag, 'id' | 'flagType' | 'ref'>): string =>
   f.id ?? `${f.flagType}:${f.ref}`;
 
@@ -462,9 +466,9 @@ export const lineKpiCenti = (line: KpiLine, flags: ItemKpiFlag[]): number => {
 // The flagged thing is one purchased item — a "unit". A POS sofa build is stored
 // as several per-module SO lines (so-sofa-split) that all carry the SAME fabric,
 // and its fabric-tier Δ is one flat figure spread across them. So module lines
-// of one build collapse back into ONE unit: the bonus and the exclusion each
-// count ONCE per built item, not once per module. Every non-sofa line is a unit
-// of one.
+// of one build collapse back into ONE unit: the exclusion counts ONCE per built
+// item, not once per module. Every non-sofa line is a unit of one. The bonus is
+// paid per order since v6, not per unit.
 //
 // What gets excluded, per flag type (Loo's worked example: a sofa whose base is
 // RM 3,000 with a RM 125 fabric-tier add-on, fabric flagged at RM 50 → goods
@@ -475,6 +479,13 @@ export const lineKpiCenti = (line: KpiLine, flags: ItemKpiFlag[]): number => {
 //   · category → the whole unit, exactly as product does
 // Capped at the unit total so a unit's goods can never go negative.
 
+/**
+ * A fabric rule pays on sofas only (owner 2026-12-15: 「不算，只算沙发」). A pillow
+ * or a bed frame in a KPI fabric earns nothing and keeps its price in goods, so
+ * it earns the percentage like any other item.
+ */
+export const FABRIC_KPI_CATEGORY = 'SOFA';
+
 export interface KpiUnit {
   /** Every SKU code in the unit — a split sofa carries one per module. */
   itemCodes: string[];
@@ -482,7 +493,9 @@ export interface KpiUnit {
   qty: number;
   /** The unit's product category, UPPERCASE ('SOFA', 'BEDFRAME', …). NULL when
    *  it could not be resolved — a category flag then simply does not fire,
-   *  rather than guessing and paying a bonus nobody configured for this item. */
+   *  rather than guessing and paying a bonus nobody configured for this item.
+   *  A fabric flag fires only on FABRIC_KPI_CATEGORY, so a unit built without
+   *  a category earns no fabric bonus either. */
   category?: string | null;
   fabricId: string | null;
   specialCodes: string[];
@@ -508,7 +521,8 @@ const flagMatchesUnit = (
     (f.flagType === 'product' && u.itemCodes.some((c) => refs.includes(c))) ||
     // NULL / absent category never matches — see KpiUnit.category.
     (f.flagType === 'category' && u.category != null && refs.includes(u.category)) ||
-    (f.flagType === 'fabric' && u.fabricId != null && refs.includes(u.fabricId)) ||
+    (f.flagType === 'fabric' && u.fabricId != null && refs.includes(u.fabricId)
+      && u.category === FABRIC_KPI_CATEGORY) ||
     (f.flagType === 'special' && u.specialCodes.some((c) => refs.includes(c)))
   );
 };
@@ -565,11 +579,11 @@ export const kpiFlagFiresOnUnit = (
  *  summed over the flags that FIRE — so a category rule suppressed by a product
  *  rule pays nothing).
  *
- *  ⚠️ Base amounts only. A quantity tier depends on every unit the salesperson
- *  sold under the rule in the period, which one unit cannot see — a caller
- *  paying a period counts each firing rule's units and settles them with
- *  `kpiRuleBonusCenti` instead (the POS does). This stays for the legacy API
- *  path, which predates tiers.
+ *  ⚠️ Not what a period pays. The bonus is per ORDER and a quantity tier
+ *  depends on every order in the period, neither of which one unit can see — a
+ *  caller paying a period counts the orders each rule fires on and settles them
+ *  with `kpiRuleBonusCenti` instead (the POS does). This stays for the legacy
+ *  API path, which predates both.
  *
  *  `countsAsRevenue` does NOT appear here: that option changes whether the
  *  revenue is also kept, never whether the bonus is earned. */
@@ -580,9 +594,9 @@ export const unitKpiCenti = (u: KpiUnit, flags: ItemKpiFlag[]): number => {
 };
 
 // ── quantity tiers (v4, owner 2026-11-15) ────────────────────────────────────
-// A rule's tiers are settled over a PERIOD: every unit one salesperson sold
+// A rule's tiers are settled over a PERIOD: every order one salesperson sold
 // under the rule (after precedence and the rule's start date) is counted, the
-// count picks the step, and the step's amount pays every one of those units.
+// count picks the step, and the step's amount pays every one of those orders.
 // The goods exclusion does not change with a tier — it is the add-on (or the
 // unit) the rule removes from goods, whatever the bonus on it.
 
@@ -596,10 +610,10 @@ export const sortedQtyTiers = (tiers: readonly KpiQtyTier[] | null | undefined):
     .sort((a, b) => a.aboveQty - b.aboveQty);
 
 /**
- * The per-unit amount a rule pays when `qty` units fired under it in the
+ * The amount a rule pays per order when `qty` orders counted under it in the
  * period, and the step that set it (null = the base amount).
  *
- * "More than": with a step at 5, the fifth unit still pays the base and the
+ * "More than": with a step at 5, the fifth order still pays the base and the
  * sixth lifts all six — the owner's own wording, "卖超过 5 个".
  */
 export const kpiTierAt = (
@@ -611,7 +625,7 @@ export const kpiTierAt = (
   return { bonusCenti: tier ? tier.bonusCenti : f.bonusCenti, tier };
 };
 
-/** What a rule pays for `qty` units in one period: every unit at the amount
+/** What a rule pays for `qty` orders in one period: every order at the amount
  *  the count reached. */
 export const kpiRuleBonusCenti = (
   f: Pick<ItemKpiFlag, 'bonusCenti' | 'qtyTiers'>,
@@ -625,7 +639,7 @@ export const kpiRuleBonusCenti = (
  *
  * Each step must pay MORE than the one below it. Under all-units a step paying
  * less would make one more sale shrink the whole payout — selling the sixth
- * unit would cut the pay on the first five — and the likelier story behind
+ * would cut the pay on the first five — and the likelier story behind
  * such a row is a typo (5 for 50).
  */
 export const qtyTiersError = (
@@ -635,7 +649,7 @@ export const qtyTiersError = (
   if (tiers.length > MAX_KPI_QTY_TIERS) return `A rule can have at most ${MAX_KPI_QTY_TIERS} quantity tiers.`;
   for (const t of tiers) {
     if (!Number.isInteger(t.aboveQty) || t.aboveQty < 1) {
-      return 'Each tier starts after a whole number of units, 1 or more.';
+      return 'Each tier starts after a whole number of orders, 1 or more.';
     }
     if (!Number.isInteger(t.bonusCenti) || t.bonusCenti <= 0) {
       return 'Each tier needs an amount above RM 0.';
@@ -646,10 +660,10 @@ export const qtyTiersError = (
   for (let i = 0; i < sorted.length; i++) {
     const t = sorted[i]!;
     if (i > 0 && t.aboveQty === sorted[i - 1]!.aboveQty) {
-      return `Two tiers both start after ${t.aboveQty} units — keep one.`;
+      return `Two tiers both start after ${t.aboveQty} ${t.aboveQty === 1 ? 'order' : 'orders'} — keep one.`;
     }
     if (t.bonusCenti <= previous) {
-      return `The tier for more than ${t.aboveQty} units must pay more than the step below it — otherwise selling more would pay less.`;
+      return `The tier for more than ${t.aboveQty} ${t.aboveQty === 1 ? 'order' : 'orders'} must pay more than the step below it — otherwise selling more would pay less.`;
     }
     previous = t.bonusCenti;
   }

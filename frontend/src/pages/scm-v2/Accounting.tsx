@@ -21,6 +21,7 @@ import { CollectionTab } from './CollectionReport';
 import { EventCostsTab } from './EventCosts';
 import { EventCommissionTab } from './EventCommission';
 import { ProductProfitTab } from './ProductProfit';
+import { OrderCostsTab } from './OrderCosts';
 import { ProductChangesTab, ProductChangesSummaryTab } from './ProductChanges';
 import { SoBacklogCoverTab } from './SoBacklogCover';
 import { LogisticsCostTab } from './LogisticsCost';
@@ -89,6 +90,7 @@ const AccountingTabs = () => {
       {tab === 'events' && <EventCostsTab />}
       {tab === 'commission' && <EventCommissionTab />}
       {tab === 'products' && <ProductProfitTab />}
+      {tab === 'ordercosts' && <OrderCostsTab />}
       {tab === 'changes' && <ProductChangesTab />}
       {tab === 'changesum' && <ProductChangesSummaryTab />}
       {tab === 'sotodo' && <SoBacklogCoverTab />}

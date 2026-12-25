@@ -2,11 +2,25 @@
    match the Last Mile card order (frontend slotSortKey + stop number + SO number), and
    the lorry starts from its own warehouse before any fallback. */
 import { describe, expect, it } from 'vitest';
-import { buildDayRuns, offPeninsula, stopLegs, windowStartMinutes, type RunStopIn } from '../src/scm/lib/lorry-day-runs';
+import { buildDayRuns, dosDueOn, offPeninsula, stopLegs, windowStartMinutes, type RunStopIn } from '../src/scm/lib/lorry-day-runs';
 
 const row = (over: Partial<RunStopIn>): RunStopIn => ({
   ref: 'HC-SO-1', plate: 'VNB 9058', lorryId: 'l1', companyId: 1, timeRange: null, stopNo: null,
   tripWarehouseId: null, orderWarehouseId: null, point: { lat: 3, lng: 101 }, ...over,
+});
+
+describe('which delivery orders go out on a day', () => {
+  const dO = (id: string, status: string, own: string | null) => ({ id, so_doc_no: 'SO-1', time_range: null, status, amended_delivery_date: own });
+  const due = (dos: ReturnType<typeof dO>[], date: string, soDue: boolean) =>
+    dosDueOn(dos, new Set(['SO-1']), new Set(soDue ? ['SO-1'] : []), date).map((d) => d.id);
+  it('goes by the delivery order date when it has one, not the sales order date', () => {
+    const dos = [dO('a', 'LOADED', '2026-12-24'), dO('b', 'LOADED', null)];
+    expect(due(dos, '2026-12-24', false)).toEqual(['a']);
+    expect(due(dos, '2026-12-28', true)).toEqual(['b']);
+  });
+  it('leaves out an older arrived one and a cancelled one', () => {
+    expect(due([dO('a', 'DELIVERED', null), dO('x', 'CANCELLED', null), dO('b', 'LOADED', null)], '2026-12-28', true)).toEqual(['b']);
+  });
 });
 
 describe('the delivery window start, as the Last Mile card sorts it', () => {

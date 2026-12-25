@@ -45,8 +45,8 @@ const CO_2990 = 2;
 
 const tables = {
   mfg_sales_order_items: [
-    { id: 'hl-1', doc_no: 'HC-SO-011733', company_id: HOUZS },
-    { id: 'hl-2', doc_no: 'HC-SO-011733', company_id: HOUZS },
+    { id: 'hl-1', doc_no: 'HC-SO-011733', item_code: 'BED-1', company_id: HOUZS },
+    { id: 'hl-2', doc_no: 'HC-SO-011733', item_code: 'MATT-1', company_id: HOUZS },
     { id: 'tl-1', doc_no: 'SO-2607-001', company_id: CO_2990 },
     { id: 'xl-1', doc_no: 'SO-2607-001', company_id: HOUZS },
   ],
@@ -70,7 +70,7 @@ describe('attachOrderPurchaseOrders', () => {
       { id: 10, doc_no: 'HC-SO-011733', company_id: HOUZS, po_no: 'SVC-PO-1' },
       { id: 11, doc_no: 'SO-2607-001', company_id: CO_2990, po_no: null },
     ];
-    await attachOrderPurchaseOrders(embedSb(tables), rows);
+    await attachOrderPurchaseOrders(embedSb(tables), rows, new Map());
     expect(rows[0].order_pos).toEqual([
       { id: 'po-h1', po_number: 'HC-PO-008783' },
       { id: 'po-h2', po_number: 'HC-PO-008790' },
@@ -80,10 +80,25 @@ describe('attachOrderPurchaseOrders', () => {
     expect(rows[1].po_no).toBeNull();
   });
 
+  test('HC-0293: a case lists only the POs raised for its OWN items, not every PO on the SO', async () => {
+    const rows: Row[] = [
+      { id: 10, doc_no: 'HC-SO-011733', company_id: HOUZS },
+      { id: 13, doc_no: 'HC-SO-011733', company_id: HOUZS },
+      { id: 14, doc_no: 'HC-SO-011733', company_id: HOUZS },
+    ];
+    await attachOrderPurchaseOrders(embedSb(tables), rows, new Map([[10, ['bed-1 ']], [13, ['BED-1', 'MATT-1']], [14, ['NOT-ON-SO']]]));
+    expect(rows[0].order_pos).toEqual([{ id: 'po-h2', po_number: 'HC-PO-008790' }]);
+    expect(rows[1].order_pos).toEqual([
+      { id: 'po-h1', po_number: 'HC-PO-008783' },
+      { id: 'po-h2', po_number: 'HC-PO-008790' },
+    ]);
+    expect(rows[2].order_pos).toEqual([]);
+  });
+
   test("a case reads only its OWN company's books", async () => {
     const seen: string[] = [];
     const rows: Row[] = [{ id: 11, doc_no: 'SO-2607-001', company_id: CO_2990 }];
-    await attachOrderPurchaseOrders(embedSb(tables, seen), rows);
+    await attachOrderPurchaseOrders(embedSb(tables, seen), rows, new Map());
     expect(rows[0].order_pos).toEqual([{ id: 'po-t1', po_number: 'PO-2607-004' }]);
     expect(seen).toEqual(expect.arrayContaining([
       'purchase_order_items.company_id=2',
@@ -100,21 +115,21 @@ describe('attachOrderPurchaseOrders', () => {
       { id: 2, doc_no: null, company_id: HOUZS },
       { id: 3, doc_no: '', company_id: '0' },
     ];
-    await attachOrderPurchaseOrders(sb, rows);
+    await attachOrderPurchaseOrders(sb, rows, new Map());
     expect(touched).toBe(false);
     expect(rows.map((r) => r.order_pos)).toEqual([[], [], []]);
   });
 
   test('a case whose SO raised no PO reads as an empty list', async () => {
     const rows: Row[] = [{ id: 12, doc_no: 'HC-SO-NOPO', company_id: HOUZS }];
-    await attachOrderPurchaseOrders(embedSb(tables), rows);
+    await attachOrderPurchaseOrders(embedSb(tables), rows, new Map());
     expect(rows[0].order_pos).toEqual([]);
   });
 
   test('company_id arriving as a string (raw SQL bigint) still scopes', async () => {
     const seen: string[] = [];
     const rows: Row[] = [{ id: 10, doc_no: 'HC-SO-011733', company_id: '1' }];
-    await attachOrderPurchaseOrders(embedSb(tables, seen), rows);
+    await attachOrderPurchaseOrders(embedSb(tables, seen), rows, new Map());
     expect((rows[0].order_pos as unknown[]).length).toBe(2);
     expect(seen).toContain('purchase_order_items.po.company_id=1');
   });

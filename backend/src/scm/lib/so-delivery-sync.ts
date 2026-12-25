@@ -274,7 +274,7 @@ export async function syncSoDeliveredFromDo(
       // Decide the reconciled status. No-op when it already matches (idempotent).
       // Goods out (a covering non-DRAFT/CANCELLED DO) = SHIPPED, NOT delivered.
       // DELIVERED is set only once the delivery actually happens — the daily
-      // local sweep (deliverDueShippedOrders: do_date passed + a driver) or the
+      // local sweep (deliverDueShippedOrders: planned day passed + a driver) or the
       // EM sheet sync. owner 2026-10-27: 到日子 + 有 DO + 有司机 = 已送达;
       // 东马按 Google 表的 "Done Delivered"。
       // Actually delivered? A covering DO that is SIGNED / DELIVERED (a POD was
@@ -301,7 +301,15 @@ export async function syncSoDeliveredFromDo(
         }
         target = RELEASE_TO;
       }
-      if (!target || target === status) continue;
+      const invoiceIfDue = () => autoFinalInvoiceBestEffort(sb, { docNo, companyId: soCompanyId, actorId: actorId ?? null });
+      /* Something is still owed. When that is only a free pillow or protector,
+         the goods it charges for are with the customer and its invoice is due
+         (final-invoice-plan.ts decides; owner 2026-12-21). */
+      const partDelivered = !fullyCovered && anyDoDelivered;
+      if (!target || target === status) {
+        if (partDelivered) await invoiceIfDue();
+        continue;
+      }
 
       const note = target === 'DELIVERED'
         ? 'Auto: Delivery Order covers this SO and is signed/delivered — delivered'
@@ -321,12 +329,12 @@ export async function syncSoDeliveredFromDo(
         statusSnapshot: target, source: 'automation',
         note,
       });
-      /* THE FINAL INVOICE AT DELIVERY (docs/bugs/0830) fires on the DELIVERED hop
-         only: a SIGNED/DELIVERED DO (a POD) delivers the SO here and is invoiced
-         here. A merely-shipped (SHIPPED) order is NOT invoiced here — it is
-         invoiced later, when the daily local sweep (deliverDueShippedOrders) or,
-         for East Malaysia, the sheet sync flips SHIPPED -> DELIVERED. */
-      if (target === 'DELIVERED') await autoFinalInvoiceBestEffort(sb, { docNo, companyId: soCompanyId, actorId: actorId ?? null });
+      /* THE FINAL INVOICE AT DELIVERY (docs/bugs/0830) fires on the DELIVERED hop:
+         a SIGNED/DELIVERED DO (a POD) delivers the SO here and is invoiced here.
+         A merely-shipped (SHIPPED) order is NOT invoiced here — it is invoiced
+         later, when the daily local sweep (deliverDueShippedOrders) or, for East
+         Malaysia, the sheet sync flips SHIPPED -> DELIVERED. */
+      if (target === 'DELIVERED' || partDelivered) await invoiceIfDue();
     } catch {
     }
   }

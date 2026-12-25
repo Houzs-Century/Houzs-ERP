@@ -44,17 +44,18 @@ import {
 } from './reports/reportParts';
 import { StatementSkeleton, StatementTable } from './reports/StatementTable';
 import { ESTIMATE_NOTE, deptEstimateText, estimateText } from './reports/pnlEstimates';
-import { monthName, monthsSpanned, type StatementColumn, type StatementLine } from './reports/statementColumns';
+import { monthName, monthsSpanned, type ColumnTint, type StatementColumn, type StatementLine } from './reports/statementColumns';
+import { ColumnLegend, type LegendItem } from './reports/ColumnLegend';
 import { CodesSwitch, LevelTool, linesWithCodes, useShowCodes } from './reports/statementTools';
 import { useReportRange } from './reports/useReportRange';
 
-type ColumnLook = { label: string; sub: string; mark: NonNullable<StatementColumn['mark']> };
+type ColumnLook = { label: string; sub: string; mark: NonNullable<StatementColumn['mark']>; tint: ColumnTint | null };
 const VIEW_COLUMN: Record<SideBySideView, ColumnLook> = {
-  actual: { label: 'Actual', sub: 'by sales invoice', mark: 'petrol' },
-  performance: { label: 'Performance', sub: 'by sales order', mark: 'brass' },
-  forecast: { label: 'Forecast', sub: 'the targets', mark: 'gold' },
+  actual: { label: 'Actual', sub: 'by sales invoice', mark: 'petrol', tint: null },
+  performance: { label: 'Performance', sub: 'by sales order', mark: 'blue', tint: 'orders' },
+  forecast: { label: 'Forecast', sub: 'the targets', mark: 'violet', tint: 'forecast' },
 };
-const FORECAST_PERFORMANCE: ColumnLook = { label: 'Forecast Performance', sub: 'by the fairs', mark: 'gold' };
+const FORECAST_PERFORMANCE: ColumnLook = { label: 'Forecast Performance', sub: 'by the fairs', mark: 'violet', tint: 'forecast' };
 const lookOf = (v: SideBySideView, views: readonly SideBySideView[]): ColumnLook =>
   (v === 'forecast' && views.includes('performance') ? FORECAST_PERFORMANCE : VIEW_COLUMN[v]);
 
@@ -90,23 +91,37 @@ export function monthPeriods(from: string, to: string, today: string): SideBySid
   return [{ key: 'total', label: 'Total', sub: `${n} months`, from: months[n - 1]!, to: monthEnd(months[0]!) }, ...each];
 }
 
+/** The legend above the table while two views or more stand side by side: each view's colour and what it counts. */
+export function sideBySideLegend(views: readonly SideBySideView[]): LegendItem[] {
+  if (views.length < 2) return [];
+  const items = views.map((v): LegendItem => { const look = lookOf(v, views); return { tint: look.tint, label: look.label, says: look.sub }; });
+  return differencesOf(views).length > 0 ? [...items, { tint: 'difference', label: 'Difference', says: 'the first less the second' }] : items;
+}
+
 /** The differences a set of views shows: each less the Forecast where it is on. */
 export function differencesOf(views: readonly SideBySideView[]): Array<[SideBySideView, SideBySideView]> {
   if (!views.includes('forecast')) return [];
   return views.filter((v) => v !== 'forecast').map((v): [SideBySideView, SideBySideView] => [v, 'forecast']);
 }
 
-/** The table's columns: a view each, then the differences — by month, the lot under each period's name. */
+/** The table's columns: a view each, then the differences — by month, the lot under each period's name. With two views
+    or more each in its colour (owner 2026-12-22 「帮我用颜色区分吧，pnl 那边也是」): Actual plain, Performance blue as the
+    Cash Flow's orders, a forecast purple, a difference grey. */
 export function sideBySideColumns(views: readonly SideBySideView[], periods: readonly SideBySidePeriod[]): StatementColumn[] {
+  const tinted = views.length > 1;
   return periods.flatMap((p) => {
     const group = p.key ? { group: { key: p.key, label: p.label, ...(p.sub ? { sub: p.sub } : {}) } } : {};
     return [
       ...views.map((v): StatementColumn => {
         const look = lookOf(v, views);
-        return { key: keyIn(p.key, v), label: look.label, sub: look.sub, kind: 'period', from: p.from, to: p.to, pct: true, mark: look.mark, noDrill: true, ...group };
+        return {
+          key: keyIn(p.key, v), label: look.label, sub: look.sub, kind: 'period', from: p.from, to: p.to, pct: true, mark: look.mark,
+          ...(tinted && look.tint ? { tint: look.tint } : {}), noDrill: true, ...group,
+        };
       }),
       ...differencesOf(views).map(([a, b]): StatementColumn => ({
-        key: keyIn(p.key, `${a}-${b}`), label: `${VIEW_COLUMN[a].label} − ${VIEW_COLUMN[b].label}`, kind: 'change', from: p.from, to: p.to, pct: false, ...group,
+        key: keyIn(p.key, `${a}-${b}`), label: `${VIEW_COLUMN[a].label} − ${VIEW_COLUMN[b].label}`, kind: 'change', from: p.from, to: p.to, pct: false,
+        tint: 'difference', ...group,
       })),
     ];
   });
@@ -140,8 +155,8 @@ export function sideBySideLines(reads: ReadonlyArray<{ period: string | null; da
 const NOTE = 'Actual is the books: sales as invoiced. Forecast is the targets per account. '
   + 'Each % is of that view’s own sales; the difference is Actual less Forecast.';
 const PERF_NOTE = 'Performance is All departments on the sales orders by SO date: sales and cost by product group, the commission bills, '
-  + 'merchandise at its rate, every other figure as booked. Forecast Performance is the Forecast P&L’s Performance view: each fair’s '
-  + 'forecast in the month it starts, with Finance’s other lines. On the fairs’ lines Performance puts the product groups and the '
+  + 'merchandise at its rate, each fair’s booth setup in the month it starts, every other figure as booked. Forecast Performance is the Forecast P&L’s Performance view: each fair’s '
+  + 'forecast in the month it starts, with Finance’s other lines, else their 3-month average. On the fairs’ lines Performance puts the product groups and the '
   + 'accounts each line stands in for (hover a line). Each % is of that view’s own sales; the difference is Performance less Forecast Performance.';
 const MONTH_NOTE = ' By month: the Total over the months, then each month, newest first.';
 
@@ -189,6 +204,7 @@ export const PnlSideBySideTab = () => {
     : reads.map((x) => ({ period: x.period, label: x.label, forecast: x.data.forecast != null }));
   const sides = views.filter((v) => v !== 'forecast' || got.some((x) => x.forecast));
   const columns = sideBySideColumns(sides, periods);
+  const legend = sideBySideLegend(sides);
   const lines = perfMode ? pf.lines : reads.length > 0 && sides.length > 0 ? sideBySideLines(reads, sides) : [];
   const shown = linesVisible(lines, level, tree.open);
   const estimatesOf = new Map(reads.map((x) => [keyIn(x.period, 'actual'), x.data.estimates ?? []]));
@@ -242,6 +258,7 @@ export const PnlSideBySideTab = () => {
           No forecast for {noForecastText} — {perfMode ? 'no fair starts then and ' : ''}the Forecast P&amp;L has none for {noForecast.length === 1 && monthsRead.length > 1 ? 'that month' : 'these months'}.
         </ReportMessage>
       )}
+      {lines.length > 0 && legend.length > 0 && <ColumnLegend items={legend} />}
       {lines.length > 0 && (
         <StatementTable
           widthsKey={show === 'month' ? 'pnl-views-month' : 'pnl-views'}

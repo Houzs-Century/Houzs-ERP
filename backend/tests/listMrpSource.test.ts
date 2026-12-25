@@ -21,8 +21,9 @@ import { parsePgrestInList } from '../src/scm/lib/pgrest-in-list';
 import { forgetLiveMrp } from '../src/scm/lib/live-mrp-memo';
 import { refreshListMrpSnapshot, refreshMrpSnapshot } from '../src/scm/lib/mrp-snapshot';
 import {
-  LIST_MRP_MAX_AGE_MS, LIST_MRP_REFRESH_MIN_MS, decideListMrp, forgetListMrpSnapshotBodies, resolveListMrp,
+  LIST_MRP_MAX_AGE_MS, LIST_MRP_REFRESH_MIN_MS, coverageMrp, decideListMrp, forgetListMrpSnapshotBodies, resolveListMrp,
 } from '../src/scm/lib/list-mrp-source';
+import { planningRefreshDue } from '../src/scm/lib/cron-cadence';
 
 type Row = Record<string, unknown>;
 
@@ -399,5 +400,41 @@ describe('snapshot body from R2', () => {
     await Promise.all(waited);
     expect([...objs.keys()]).toEqual([KEY]);
     expect(objs.get(KEY)!.computedAt).toBe(new Date(T0).toISOString());
+  });
+});
+
+describe('SO detail coverage (YH 14 Dec 2026: from the snapshot, live after this order\'s own save)', () => {
+  const stored = { skus: [], sofaSets: [], from: 'snapshot' };
+
+  it('serves the stored list snapshot when it is fresh and newer than the order\'s last save', async () => {
+    const { sb, snapshots } = world(tables(2));
+    snapshots.mrp_list_snapshots.set(2, { result: stored, computed_at: new Date(T0 - 10 * 60_000).toISOString() });
+    const got = await coverageMrp(sb, ctx(2).c, new Date(T0 - 20 * 60_000).toISOString(), () => T0);
+    expect(got).toEqual(stored);
+  });
+
+  it('runs live when the order was saved after the snapshot was computed', async () => {
+    const { sb, snapshots } = world(tables(2));
+    snapshots.mrp_list_snapshots.set(2, { result: stored, computed_at: new Date(T0 - 10 * 60_000).toISOString() });
+    const got = await coverageMrp(sb, ctx(2).c, new Date(T0 - 60_000).toISOString(), () => T0);
+    expect(withoutAsOf(got)).toEqual(withoutAsOf(await computeMrp(sb, liveOpts(2))));
+  });
+
+  it('runs live when the snapshot is stale or missing', async () => {
+    const { sb, snapshots } = world(tables(2));
+    const live = withoutAsOf(await computeMrp(sb, liveOpts(2)));
+    expect(withoutAsOf(await coverageMrp(sb, ctx(2).c, null, () => T0))).toEqual(live);
+    snapshots.mrp_list_snapshots.set(2, { result: stored, computed_at: new Date(T0 - LIST_MRP_MAX_AGE_MS - 1).toISOString() });
+    forgetLiveMrp();
+    expect(withoutAsOf(await coverageMrp(sb, ctx(2).c, null, () => T0))).toEqual(live);
+  });
+});
+
+describe('snapshot age vs the office-hours refresh', () => {
+  it('a snapshot from one due tick is still served until 5 min after the next due tick', () => {
+    const ticks = Array.from({ length: 48 }, (_, i) => Date.parse('2026-12-02T00:00:00Z') + i * 15 * 60_000).filter(planningRefreshDue);
+    for (let i = 1; i < ticks.length; i++) {
+      expect(decideListMrp(new Date(ticks[i - 1]!).toISOString(), false, ticks[i]! + 5 * 60_000)).toEqual({ use: 'snapshot' });
+    }
   });
 });

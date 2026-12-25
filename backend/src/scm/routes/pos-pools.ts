@@ -18,7 +18,7 @@
 // family. Before the cutover it hit 2990's API + direct Supabase; pointed at
 // Houzs (VITE_BACKEND_TARGET=houzs) it reads here. Nine reads, company-scoped
 // via X-Company-Id (POS = company 2):
-//   GET /pos-pools/mfg-catalog[?id | ?modelId | ?baseModel&category]  <- spine
+//   GET /pos-pools/mfg-catalog[?id | ?modelId | ?baseModel&category][&slim=1]  <- spine
 //   GET /pos-pools/product-size-variants?productId=
 //   GET /pos-pools/size-library
 //   GET /pos-pools/product-bundles?productId=
@@ -44,7 +44,7 @@
 
 import { Hono, type Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
-import { paginateAll } from '../lib/paginate-all';
+import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { requireActiveCompanyId, scopeToCompany } from '../lib/companyScope';
 import { comboSlotsKey, type ComboSlots } from '../shared';
 import { todayMyt } from '../lib/my-time';
@@ -64,11 +64,14 @@ posPools.use('*', supabaseAuth);
 
 type AppContext = Context<{ Bindings: Env; Variables: Variables }>;
 
-export const MFG_CATALOG_COLS =
+export const MFG_CATALOG_SKU_COLS =
   'id, code, name, category, description, branding, size_label, size_code, ' +
   'sell_price_sen, pwp_price_sen, seat_height_prices, included_addons, ' +
-  'base_model, model_id, retail_product_id, status, pos_active, ' +
-  'product_models(id, name, model_code, photo_url, active, allowed_options)';
+  'base_model, model_id, retail_product_id, status, pos_active';
+
+export const MFG_CATALOG_MODEL_COLS = 'id, name, model_code, photo_url, active, allowed_options';
+
+const MFG_CATALOG_SLIM_COLS = 'id, code, name, category, model_id, product_models(active)';
 
 function stripSeatHeightCost(rows: unknown): unknown {
   if (!Array.isArray(rows)) return rows;
@@ -88,9 +91,10 @@ export const mfgCatalogHandler = async (c: AppContext) => {
   const modelId = c.req.query('modelId');
   const baseModel = c.req.query('baseModel');
   const category = c.req.query('category');
+  const slim = c.req.query('slim') === '1';
 
   const { data, error } = await paginateAll((from, to) => {
-    let q = supabase.from('mfg_products').select(MFG_CATALOG_COLS);
+    let q = supabase.from('mfg_products').select(slim ? MFG_CATALOG_SLIM_COLS : MFG_CATALOG_SKU_COLS);
     if (id) {
       q = q.eq('id', id);
     } else if (modelId) {
@@ -106,9 +110,22 @@ export const mfgCatalogHandler = async (c: AppContext) => {
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
-  const products = ((data ?? []) as unknown as Array<Record<string, unknown>>).map((p) => ({
+  const skus = (data ?? []) as unknown as Array<Record<string, unknown>>;
+  const modelById = new Map<unknown, Record<string, unknown>>();
+  if (!slim) {
+    const modelIds = [...new Set(skus.map((p) => p.model_id as string | null).filter((m) => m !== null))];
+    const models = await chunkIn(modelIds, (batch, from, to) =>
+      scopeToCompany(supabase.from('product_models').select(MFG_CATALOG_MODEL_COLS).in('id', batch), c)
+        .order('id', { ascending: true })
+        .range(from, to));
+    if (models.error) return c.json({ error: 'load_failed', reason: models.error.message }, 500);
+    for (const m of models.data) modelById.set(m.id, m);
+  }
+
+  const products = skus.map((p) => ({
     ...p,
     seat_height_prices: stripSeatHeightCost(p.seat_height_prices),
+    ...(!slim ? { product_models: modelById.get(p.model_id) ?? null } : {}),
   }));
   c.header('cache-control', 'private, max-age=60');
   c.header('vary', 'X-Company-Id');

@@ -18,6 +18,7 @@ import { soStreetTail, soTownLines } from "../services/autocount-address-fit";
 import { summariseReadiness } from "../scm/lib/so-readiness";
 import { SO_DELIVERED_OR_BEYOND } from "../scm/shared/so-deliverable-states";
 import { canonicalizeMyState, isCanonicalMyState } from "../scm/lib/canonical-state";
+import { salesOrderRefOf } from "../../../shared/src/lib/customer-ref";
 
 /** One head row, as the feed SQL below returns it. Every date is `::text`
  *  because postgres.js leaves `date` columns as strings but turns
@@ -443,7 +444,7 @@ upd AS (
   UPDATE scm.mfg_sales_orders so
      SET remark4 = COALESCE(h.remark4, so.remark4),
          customer_delivery_date = COALESCE(h.delivery_date, so.customer_delivery_date),
-         sales_exemption_expiry = COALESCE(so.sales_exemption_expiry, h.delivery_date),
+         sales_exemption_expiry = COALESCE(h.delivery_date, so.sales_exemption_expiry),
          updated_at = now()
     FROM hit h
    WHERE so.doc_no = h.doc_no
@@ -465,7 +466,7 @@ moved AS (
          JOIN scm.sales_invoices s ON s.id = sii.sales_invoice_id
         WHERE s.so_doc_no = u.doc_no
           AND upper(btrim(COALESCE(s.status::text, ''))) <> 'CANCELLED'
-          AND sii.so_item_id IS NULL AND sii.do_item_id IS NULL)
+          AND sii.so_item_id IS NULL AND sii.do_item_id IS NULL AND NOT sii.to_follow)
 ),
 lines AS (
   UPDATE scm.mfg_sales_order_items i
@@ -481,7 +482,7 @@ lines AS (
      AND NOT EXISTS (
        SELECT 1 FROM scm.sales_invoice_items sii
          JOIN scm.sales_invoices s ON s.id = sii.sales_invoice_id
-        WHERE sii.so_item_id = i.id
+        WHERE sii.so_item_id = i.id AND NOT sii.to_follow
           AND upper(btrim(COALESCE(s.status::text, ''))) <> 'CANCELLED')
   RETURNING i.id
 )
@@ -596,7 +597,7 @@ export function toSheetRecord(row: FeedHeadRow, lines: ReadonlyArray<FeedLineRow
     ErpDocNo: row.doc_no,
     TransferTo: blankToNull(row.do_numbers),
     DocDate: row.so_date,
-    Ref: blankToNull(row.ref) ?? blankToNull(row.customer_so_no),
+    Ref: salesOrderRefOf(row) || null,
     SOUDF_BRANDING: blankToNull(row.branding),
     DebtorName: blankToNull(row.debtor_name),
     Phone1: blankToNull(row.phone),

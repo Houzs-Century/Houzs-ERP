@@ -1,6 +1,7 @@
 /* Owner 2026-10-27 option B: the board re-reads only the orders others changed.
-   Owner 2026-11-10: every band re-read every 5 min, at once on the listed
-   triggers, nothing while hidden, a counts_only safety net. */
+   Owner 2026-11-10: at once on the listed triggers, nothing while hidden, a
+   counts_only safety net. Egress 2026-12-16: every band every 30 min, sooner
+   only after a service / DP / project change. */
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PlanningCounts } from './delivery-planning-queries';
@@ -11,7 +12,7 @@ vi.mock('./board-row-refresh', () => ({ scheduleRowRefresh: (_qc: unknown, docs:
 vi.mock('./authed-fetch', () => ({ authedFetch: vi.fn() }));
 const {
   refreshChangedRows, editingDocs, createBoardRefresher, countsDiffer,
-  CHANGE_POLL_MS, BOARD_FULL_REREAD_MS, HIDDEN_REREAD_AFTER_MS, COUNTS_CHECK_MS,
+  CHANGE_POLL_MS, BOARD_FULL_REREAD_MS, OTHERS_REREAD_MS, HIDDEN_REREAD_AFTER_MS, COUNTS_CHECK_MS,
 } = await import('./board-change-poll');
 
 const counts = (all: number): PlanningCounts =>
@@ -60,8 +61,8 @@ describe('refreshChangedRows', () => {
 });
 
 describe('createBoardRefresher', () => {
-  it('re-reads every band once per BOARD_FULL_REREAD_MS (5 min), the feed every 30 s', async () => {
-    expect(BOARD_FULL_REREAD_MS).toBe(5 * 60_000);
+  it('re-reads every band once per BOARD_FULL_REREAD_MS (30 min), the feed every 30 s', async () => {
+    expect(BOARD_FULL_REREAD_MS).toBe(30 * 60_000);
     vi.useFakeTimers();
     const t = rig();
     t.r.start();
@@ -75,18 +76,48 @@ describe('createBoardRefresher', () => {
     t.r.stop();
   });
 
-  it('a service / DP / project change waits for the scheduled re-read; `full` re-reads at once', async () => {
+  it('`full` re-reads every band at once', async () => {
     vi.useFakeTimers();
     const t = rig();
     t.fetchChanges
       .mockResolvedValueOnce({ cursor: 10, docs: [], others: false, full: false })
-      .mockResolvedValueOnce({ cursor: 11, docs: [], others: true, full: false })
       .mockResolvedValueOnce({ cursor: 12, docs: [], others: false, full: true });
     t.r.start();
-    await vi.advanceTimersByTimeAsync(CHANGE_POLL_MS);
+    await vi.advanceTimersByTimeAsync(0);
     expect(t.fullReread).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(CHANGE_POLL_MS);
     expect(t.fullReread).toHaveBeenCalledTimes(1);
+    t.r.stop();
+  });
+
+  it('a service / DP / project change re-reads every band OTHERS_REREAD_MS (5 min) after the last full re-read, not 30', async () => {
+    expect(OTHERS_REREAD_MS).toBe(5 * 60_000);
+    vi.useFakeTimers();
+    const t = rig();
+    t.fetchChanges
+      .mockResolvedValueOnce({ cursor: 10, docs: [], others: false, full: false })
+      .mockResolvedValueOnce({ cursor: 11, docs: ['SO-1'], others: true, full: false });
+    t.r.start();
+    await vi.advanceTimersByTimeAsync(CHANGE_POLL_MS);
+    expect(t.rows).toHaveBeenCalledWith({ cursor: 11, docs: ['SO-1'], others: true, full: false });
+    await vi.advanceTimersByTimeAsync(OTHERS_REREAD_MS - 2 * CHANGE_POLL_MS);
+    expect(t.fullReread).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(CHANGE_POLL_MS);
+    expect(t.fullReread).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(BOARD_FULL_REREAD_MS - CHANGE_POLL_MS);
+    expect(t.fullReread).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(CHANGE_POLL_MS);
+    expect(t.fullReread).toHaveBeenCalledTimes(2);
+    t.r.stop();
+  });
+
+  it('a service / DP / project change in every poll still re-reads every band at most once per OTHERS_REREAD_MS', async () => {
+    vi.useFakeTimers();
+    const t = rig();
+    t.fetchChanges.mockImplementation(async (after) => ({ cursor: (after ?? 1000) + 1, docs: [], others: true, full: false }));
+    t.r.start();
+    await vi.advanceTimersByTimeAsync(BOARD_FULL_REREAD_MS);
+    expect(t.fullReread).toHaveBeenCalledTimes(BOARD_FULL_REREAD_MS / OTHERS_REREAD_MS);
     t.r.stop();
   });
 
@@ -172,11 +203,11 @@ describe('createBoardRefresher', () => {
     t.r.stop();
   });
 
-  it('shown after a short hide: only the feed; the 5 min clock counts visible time only', async () => {
+  it('shown after a short hide: only the feed; the 30 min clock counts visible time only', async () => {
     vi.useFakeTimers();
     const t = rig();
     t.r.start();
-    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    await vi.advanceTimersByTimeAsync(29 * 60_000);
     t.hide();
     await vi.advanceTimersByTimeAsync(9 * 60_000);
     t.fetchChanges.mockClear();
@@ -191,14 +222,14 @@ describe('createBoardRefresher', () => {
     t.r.stop();
   });
 
-  it('Refresh re-reads every band at once and restarts the 5 min clock', async () => {
+  it('Refresh re-reads every band at once and restarts the 30 min clock', async () => {
     vi.useFakeTimers();
     const t = rig({ feed: false });
     t.r.start();
-    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    await vi.advanceTimersByTimeAsync(29 * 60_000);
     t.r.refreshNow();
     expect(t.fullReread).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    await vi.advanceTimersByTimeAsync(29 * 60_000);
     expect(t.fullReread).toHaveBeenCalledTimes(1);
     t.r.stop();
   });
@@ -207,12 +238,12 @@ describe('createBoardRefresher', () => {
     vi.useFakeTimers();
     const t = rig({ server: counts(6), loaded: counts(5) });
     t.r.start();
-    await vi.advanceTimersByTimeAsync(BOARD_FULL_REREAD_MS * 2);
-    expect(t.fullReread).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(COUNTS_CHECK_MS - CHANGE_POLL_MS);
+    expect(t.fullReread).not.toHaveBeenCalled();
     expect(t.fetchCounts).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(COUNTS_CHECK_MS - BOARD_FULL_REREAD_MS * 2 + CHANGE_POLL_MS);
+    await vi.advanceTimersByTimeAsync(CHANGE_POLL_MS);
     expect(t.fetchCounts).toHaveBeenCalledTimes(1);
-    expect(t.fullReread).toHaveBeenCalledTimes(4);
+    expect(t.fullReread).toHaveBeenCalledTimes(1);
     t.r.stop();
   });
 
@@ -223,7 +254,7 @@ describe('createBoardRefresher', () => {
       t.r.start();
       await vi.advanceTimersByTimeAsync(COUNTS_CHECK_MS + CHANGE_POLL_MS);
       expect(t.fetchCounts).toHaveBeenCalledTimes(1);
-      expect(t.fullReread).toHaveBeenCalledTimes(3);
+      expect(t.fullReread).not.toHaveBeenCalled();
       t.r.stop();
     }
   });

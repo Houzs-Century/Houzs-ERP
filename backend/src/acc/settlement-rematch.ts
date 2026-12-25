@@ -123,7 +123,7 @@ export async function rematchOpenLines(sb: any, companyId: number, acquirerCode:
       lineNo: Number(r.line_no), txnDate: day(r.txn_date), ref: r.ref,
       grossSen: Number(r.gross_sen), feeSen: Number(r.fee_sen), netSen: Number(r.net_sen),
       ...(r.channel === QR_CHANNEL ? { channel: 'QR' as const } : {}),
-    })), cands.payments, taken, online.payments);
+    })), cands.payments, taken, online.payments, cands.otherBank);
     for (const d of decided) {
       const row = byLine.get(d.row.lineNo);
       if (!row) continue;

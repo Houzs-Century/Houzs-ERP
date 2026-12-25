@@ -54,14 +54,21 @@ export function mondayOf(day: string): string {
    (12 stages, ~1.2 s on prod). Served stale-while-revalidate from KV
    (lib/kv-swr.ts), keyed by company, day and the query. Up to 5 minutes old. */
 logisticOverview.get('/', (c) =>
-  serveSwr(c, { family: 'logov', parts: [todayMyt(), c.req.query('warehouse') ?? '', c.req.query('from') ?? '', c.req.query('to') ?? ''], softSeconds: 5 * 60, hardSeconds: 2 * 60 * 60, build: () => buildLogisticOverview(c) }));
+  serveSwr(c, { family: 'logov', parts: [todayMyt(), c.req.query('warehouse') ?? '', c.req.query('from') ?? '', c.req.query('to') ?? '', gapsSinceOf(c.req.query('gapsSince')) ?? ''], softSeconds: 5 * 60, hardSeconds: 2 * 60 * 60, build: () => buildLogisticOverview(c) }));
 
 logisticOverview.get('/on-time', (c) =>
   serveSwr(c, { family: 'logov-ontime', parts: [todayMyt(), c.req.query('warehouse') ?? '', c.req.query('from') ?? '', c.req.query('to') ?? ''], softSeconds: 5 * 60, hardSeconds: 2 * 60 * 60, build: () => buildOnTime(c) }));
 
+/** The optional `gapsSince=YYYY-MM-DD`: the process gaps then count only documents from that day on (the AI connector leaves migration leftovers out, owner 2026-12-14). */
+export function gapsSinceOf(raw: string | undefined): string | null {
+  return raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) && !Number.isNaN(Date.parse(`${raw}T00:00:00Z`)) ? raw : null;
+}
+
 async function buildLogisticOverview(c: Context<{ Bindings: Env; Variables: Variables }>): Promise<SwrBuild> {
   const sb = c.get('supabase');
   const today = todayMyt();
+  const gapsSince = gapsSinceOf(c.req.query('gapsSince'));
+  const since = <Q,>(q: Q, col: string): Q => (gapsSince ? (q as unknown as { gte: (k: string, v: string) => Q }).gte(col, gapsSince) : q);
   const wq = c.req.query('warehouse') ?? '';
   const warehouseId = /^[0-9a-f-]{36}$/i.test(wq) ? wq : null;
   const byWh = <Q,>(q: Q): Q => (warehouseId ? (q as unknown as { eq: (col: string, v: string) => Q }).eq('warehouse_id', warehouseId) : q);
@@ -110,7 +117,7 @@ async function buildLogisticOverview(c: Context<{ Bindings: Env; Variables: Vari
   let overdue30 = { count: 0, balanceSen: 0, oldestDays: 0 };
   for (const r of owing.data ?? []) {
     const at = lastDelivered.get(String(r.doc_no));
-    if (!at) continue;
+    if (!at || (gapsSince && at < gapsSince)) continue;
     const age = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${at}T00:00:00Z`)) / DAY);
     const bal = num(r.balance_sen);
     outstanding = { count: outstanding.count + 1, balanceSen: outstanding.balanceSen + bal, oldestDays: Math.max(outstanding.oldestDays, age) };
@@ -119,16 +126,16 @@ async function buildLogisticOverview(c: Context<{ Bindings: Env; Variables: Vari
 
   const weekAgo = iso(Date.parse(`${today}T00:00:00Z`) - 7 * DAY);
   const monthAgo = iso(Date.parse(`${today}T00:00:00Z`) - 30 * DAY);
-  const notClosed = await paginateAll<Row>((f, t) => scopeToCompany(byWh(sb.from('delivery_orders')
-    .select('do_date, local_total_sen').eq('status', 'LOADED').lt('do_date', weekAgo)), c).order('id').range(f, t));
+  const notClosed = await paginateAll<Row>((f, t) => scopeToCompany(byWh(since(sb.from('delivery_orders')
+    .select('do_date, local_total_sen').eq('status', 'LOADED').lt('do_date', weekAgo), 'do_date')), c).order('id').range(f, t));
   if (notClosed.error) return fail('unclosed delivery orders', notClosed.error);
   const noCost = await paginateAll<Row>((f, t) => scopeToCompany(byWh(sb.from('delivery_orders')
     .select('local_total_sen').gte('do_date', iso(Date.parse(`${today}T00:00:00Z`) - 90 * DAY))
     .neq('status', 'CANCELLED').gt('local_total_sen', 0).or('total_cost_sen.is.null,total_cost_sen.eq.0')), c).order('id').range(f, t));
   if (noCost.error) return fail('delivery orders without cost', noCost.error);
   /* HC-0159: confirmed orders nobody has released (no Processing Date) for over 30 days. */
-  const unreleased = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('mfg_sales_orders')
-    .select('so_date, status, on_hold, processing_date').eq('status', 'CONFIRMED').is(SO_PROCESSING_DATE_COLUMN, null).lt('so_date', monthAgo), c).order('doc_no').range(f, t));
+  const unreleased = await paginateAll<Row>((f, t) => scopeToCompany(since(sb.from('mfg_sales_orders')
+    .select('so_date, status, on_hold, processing_date').eq('status', 'CONFIRMED').is(SO_PROCESSING_DATE_COLUMN, null).lt('so_date', monthAgo), 'so_date'), c).order('doc_no').range(f, t));
   if (unreleased.error) return fail('unreleased orders', unreleased.error);
   const soNoProcessing = unreleasedOrders((unreleased.data ?? []) as Parameters<typeof unreleasedOrders>[0], today);
   const doNotClosed = { count: 0, amountSen: 0, over30: 0, over30Sen: 0 };
@@ -225,7 +232,7 @@ async function buildLogisticOverview(c: Context<{ Bindings: Env; Variables: Vari
     today, thisMonday,
     runsToday: period.runsToday,
     period,
-    doNotClosed, doNoCost, soNoProcessing,
+    doNotClosed, doNoCost, soNoProcessing, gapsSince,
     weeks,
     months: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)),
     deliveredMonths: [...deliveredMonths.values()].sort((a, b) => a.month.localeCompare(b.month)),

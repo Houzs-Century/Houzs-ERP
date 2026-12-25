@@ -186,8 +186,8 @@ Create the first owner account with `wrangler d1 execute …` or the bootstrap r
 |---------|--------------|
 | `npm run dev:backend` | Runs `wrangler dev` inside `backend/` |
 | `npm run dev:frontend` | Runs `vite dev` inside `frontend/` |
-| `npm run typecheck` | `tsc --noEmit` across both sub-apps |
-| `npm run lint` | Type-aware ESLint across both sub-apps, gated by `scripts/lint-ratchet.mjs`. Every rule is a WARNING; the gate is a per-file ceiling in `<app>/eslint-ratchet.json` that may only FALL. A file with no ceiling entry has a ceiling of zero, so a new file — or a rule that is clean tree-wide — fails on its first violation. Rules and the bug-history entry behind each are in `scripts/eslint/houzs-lint-rules.mjs` |
+| `npm run typecheck` | `tsc` (TypeScript 7) across both sub-apps. The `typescript` package itself is the TS 6 API, kept for scripts that import it |
+| `npm run lint` | Type-aware Oxlint across both sub-apps, gated by `scripts/lint-ratchet.mjs`. Every rule is a WARNING; the gate is a per-file ceiling in `<app>/eslint-ratchet.json` that may only FALL. A file with no ceiling entry has a ceiling of zero, so a new file — or a rule that is clean tree-wide — fails on its first violation. Rules and the bug-history entry behind each are in `scripts/eslint/houzs-lint-rules.mjs` |
 | `npm run lint:update` | Rewrites the ceilings from the current tree. Run it after fixing findings, and commit the lower numbers. Never run it to make a build pass — raising a ceiling is the one thing it must not be used for |
 | `npm run deploy:backend` | Deploys the Worker (`wrangler deploy`) |
 | `npm run deploy:frontend` | Builds (`vite build`) + deploys the SPA to Cloudflare Pages |
@@ -202,7 +202,7 @@ Create the first owner account with `wrangler d1 execute …` or the bootstrap r
 
 ## Cron schedule
 
-Three triggers, declared in `backend/wrangler.toml` under `[triggers] crons` and
+Triggers, declared in `backend/wrangler.toml` under `[triggers] crons` and
 dispatched by `scheduled(event, env, ctx)` in `backend/src/index.ts`.
 
 **The per-job list is NOT reproduced here.** It used to be, and it rotted into
@@ -216,6 +216,7 @@ slot and is the only copy that cannot lie; read it there.
 | `*/5 * * * *` | `backend/src/index.ts`, the `event.cron === "*/5 * * * *"` branch |
 | `*/30 * * * *` | same file, the `*/30` branch |
 | `0 2 * * *` | same file, the `0 2` branch |
+| `10 2 * * *` | same file, the `10 2` branch (delivered orders and their invoices) |
 
 Everything else runs on demand from user actions (Refresh buttons, panel
 interactions, manual `Sync All`).

@@ -128,6 +128,10 @@ export type StockAdjustmentDoc = {
   created_at: string;
   updated_at: string;
   source_stock_take_id?: string | null;
+  status?: 'POSTED' | 'CANCELLED';
+  cancelled_at?: string | null;
+  cancelled_by?: string | null;
+  cancel_reason?: string | null;
   lines: StockAdjustmentLine[];
 };
 
@@ -147,6 +151,12 @@ export type StockAdjustmentLineInput = {
   variantKey?: string | null;
   unitCostSen?: number;
   rackId?: string | null;
+  /** Bring every piece in under its own DS number (owner 2026-12-15). */
+  giveDs?: boolean;
+  /** Lines sharing a set group are one sofa set: one DS number per set (owner 2026-12-16). */
+  setGroup?: string;
+  /** The PO / PCO the goods came from; the DS tag keeps it as "was" (owner 2026-12-16). */
+  sourceBatchNo?: string;
 };
 
 export function useStockAdjustments(opts?: { warehouseId?: string; dateFrom?: string; dateTo?: string }) {
@@ -179,12 +189,13 @@ export function useStockAdjustment() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { warehouseId: string; notes?: string; lines: StockAdjustmentLineInput[] }) =>
-      authedFetch<{ id: string; adjustmentNo: string } & InBandFailure>(`/inventory/adjustments`, {
+      authedFetch<{ id: string; adjustmentNo: string; dsNumbers?: string[] } & InBandFailure>(`/inventory/adjustments`, {
         method: 'POST', body: JSON.stringify(body),
       }),
     onSuccess: (data) => {
       reportInBandFailure('Adjustment saved, but the racks were not updated', data);
       void qc.invalidateQueries({ queryKey: ['inventory'] });
+      void qc.invalidateQueries({ queryKey: ['dead-stock'] });
     },
   });
 }
@@ -199,6 +210,29 @@ export function useUpdateStockAdjustment(id: string) {
     onSuccess: (data) => {
       reportInBandFailure('Adjustment saved, but the racks were not updated', data);
       void qc.invalidateQueries({ queryKey: ['inventory'] });
+    },
+  });
+}
+
+export type AdjustmentCancelPreview = {
+  warehouse: string;
+  moves: Array<{ itemCode: string; batchNo: string | null; qty: number }>;
+  soLosing: Array<{ soDocNo: string; itemCode: string; qty: number }>;
+  refusal: string | null;
+};
+
+/** POST /inventory/adjustments/:id/cancel or /reopen with the typed reason. */
+export function useAdjustmentStatusChange(action: 'cancel' | 'reopen') {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      authedFetch<{ adjustment: { id: string; status: string } } & InBandFailure>(`/inventory/adjustments/${id}/${action}`, {
+        method: 'POST', body: JSON.stringify({ reason }),
+      }),
+    onSuccess: (data) => {
+      reportInBandFailure(action === 'cancel' ? 'Cancelled, but the racks were not updated' : 'Reopened, but the racks were not updated', data);
+      void qc.invalidateQueries({ queryKey: ['inventory'] });
+      void qc.invalidateQueries({ queryKey: ['dead-stock'] });
     },
   });
 }
@@ -248,6 +282,10 @@ export type StockTransferRow = {
   cancelled_at: string | null;
   created_at: string;
   created_by: string | null;
+  ack_required?: boolean | null;
+  acknowledged_at?: string | null;
+  acknowledged_by_name?: string | null;
+  needs_delivery?: boolean | null;
   line_count?: number;
   from_warehouse?: StockTransferWarehouse | null;
   to_warehouse?: StockTransferWarehouse | null;
@@ -270,6 +308,7 @@ export type StockTransferDetail = {
   transfer: StockTransferRow;
   lines: StockTransferLine[];
   stockNotBack?: boolean;
+  deliveryJob?: { id: string; dp_no: string | null; status: string | null } | null;
 };
 
 export type StockTransferListFilters = {
@@ -278,7 +317,15 @@ export type StockTransferListFilters = {
   toWarehouseId?: string;
   dateFrom?: string;
   dateTo?: string;
+  awaitingAck?: boolean;
 };
+
+/** Posted since the acknowledgement step exists, and nobody has confirmed the goods arrived. */
+export function isAwaitingAcknowledgement(t: Pick<StockTransferRow, 'status' | 'ack_required' | 'acknowledged_at'>): boolean {
+  return t.status === 'POSTED' && t.ack_required === true && !t.acknowledged_at;
+}
+
+export const TRANSFER_ACK_BADGE_KEY = ['scm', 'transfer-acknowledgements'] as const;
 
 export function useStockTransfers(opts?: StockTransferListFilters) {
   return useQuery({
@@ -290,6 +337,7 @@ export function useStockTransfers(opts?: StockTransferListFilters) {
       if (opts?.toWarehouseId)   params.set('toWarehouseId',   opts.toWarehouseId);
       if (opts?.dateFrom)        params.set('dateFrom', opts.dateFrom);
       if (opts?.dateTo)          params.set('dateTo',   opts.dateTo);
+      if (opts?.awaitingAck)     params.set('ack', 'pending');
       return authedFetch<{ transfers: StockTransferRow[] }>(
         `/stock-transfers${params.toString() ? `?${params.toString()}` : ''}`,
       ).then((r) => r.transfers);
@@ -320,6 +368,10 @@ export type StockTransferItemInput = {
   qty: number;
   notes?: string;
   rackId?: string | null;
+  /** Give every piece of this line its own DS number (owner 2026-12-15). */
+  giveDs?: boolean;
+  /** Lines sharing a set group are one sofa set: one DS number per set (owner 2026-12-16). */
+  setGroup?: string;
 };
 
 export type CreateStockTransferInput = {
@@ -327,6 +379,7 @@ export type CreateStockTransferInput = {
   toWarehouseId: string;
   transferDate?: string;
   notes?: string;
+  needsDelivery: boolean;
   items: StockTransferItemInput[];
 };
 
@@ -334,7 +387,7 @@ export function useCreateStockTransfer() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ idempotencyKey, ...body }: CreateStockTransferInput & { idempotencyKey?: string }) =>
-      authedFetch<{ id: string; transferNo: string } & InBandFailure>(`/stock-transfers`,
+      authedFetch<{ id: string; transferNo: string; dsNumbers?: string[] } & InBandFailure>(`/stock-transfers`,
         idempotentInit(idempotencyKey, {
           method: 'POST', body: JSON.stringify(body),
         })),
@@ -384,6 +437,67 @@ export function usePostStockTransfer() {
   });
 }
 
+export type TransferDeliveryState = 'not_asked' | 'not_needed' | 'waiting' | 'arranged';
+
+/** Where a transfer stands on its lorry: a live Delivery Planning job tied to it means arranged. */
+export function transferDeliveryState(
+  t: Pick<StockTransferRow, 'status' | 'needs_delivery'>, hasLiveJob: boolean,
+): TransferDeliveryState {
+  if (hasLiveJob) return 'arranged';
+  if (t.needs_delivery == null) return 'not_asked';
+  if (!t.needs_delivery) return 'not_needed';
+  return t.status === 'POSTED' ? 'waiting' : 'not_needed';
+}
+
+export type TransferAwaitingDelivery = {
+  id: string; transferNo: string; transferDate: string | null; createdAt: string;
+  notes: string | null; fromCode: string | null; toCode: string | null;
+};
+
+export const TRANSFERS_AWAITING_DELIVERY_KEY = ['stock-transfers', 'awaiting-delivery'] as const;
+
+/** Posted transfers marked "Needs lorry" with no live Delivery Planning job, re-read every minute. */
+export function useTransfersAwaitingDelivery(enabled: boolean) {
+  return useQuery({
+    queryKey: TRANSFERS_AWAITING_DELIVERY_KEY,
+    queryFn: ({ signal }) =>
+      authedFetch<{ transfers: TransferAwaitingDelivery[] }>(`/stock-transfers/awaiting-delivery`, { signal })
+        .then((r) => r.transfers),
+    enabled,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    retry: retryUnlessClientError,
+  });
+}
+
+export function useMarkTransferDeliveryNotNeeded() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      authedFetch<{ transfer: StockTransferRow; alreadyCleared?: boolean }>(
+        `/stock-transfers/${encodeURIComponent(id)}/delivery-not-needed`, { method: 'POST', body: '{}' },
+      ),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['stock-transfers'] }); },
+    onError: writeFailedAs('Transfer not updated'),
+  });
+}
+
+export function useAcknowledgeStockTransfer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      authedFetch<{ transfer: StockTransferRow; alreadyAcknowledged?: boolean }>(
+        `/stock-transfers/${encodeURIComponent(id)}/acknowledge`, { method: 'POST', body: '{}' },
+      ),
+    onSuccess: (_data, id) => {
+      void qc.invalidateQueries({ queryKey: ['stock-transfers'] });
+      void qc.invalidateQueries({ queryKey: ['stock-transfers', id] });
+      void qc.invalidateQueries({ queryKey: TRANSFER_ACK_BADGE_KEY });
+    },
+    onError: writeFailedAs('Stock transfer not acknowledged'),
+  });
+}
+
 export function useCancelStockTransfer() {
   const qc = useQueryClient();
   return useMutation({
@@ -398,6 +512,35 @@ export function useCancelStockTransfer() {
       qc.invalidateQueries({ queryKey: ['inventory'] });
     },
   });
+}
+
+export type TransferReopenShortage = { itemCode: string; variantKey: string; batchNo: string | null; requested: number; available: number };
+
+/** PATCH /stock-transfers/:id/reopen. A refusal throws with the server's JSON in `body`; read it with transferReopenRefusal. */
+export function useReopenStockTransfer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      authedFetch<{ transfer: { id: string; status: string }; rackErrors?: string[] }>(`/stock-transfers/${id}/reopen`, {
+        method: 'PATCH', body: JSON.stringify({ reason }),
+      }),
+    onSuccess: (_data, { id }) => {
+      void qc.invalidateQueries({ queryKey: ['stock-transfers'] });
+      void qc.invalidateQueries({ queryKey: ['stock-transfers', id] });
+      void qc.invalidateQueries({ queryKey: ['inventory'] });
+    },
+  });
+}
+
+/** The stock the sending warehouse is missing, when the server refused a reopen for it; null for any other failure. */
+export function transferReopenRefusal(err: unknown): { warehouse: string; shortages: TransferReopenShortage[] } | null {
+  const raw = (err as { body?: unknown } | null)?.body;
+  if (typeof raw !== 'string') return null;
+  try {
+    const j = JSON.parse(raw) as { error?: string; warehouse?: string; shortages?: TransferReopenShortage[] };
+    if (j.error !== 'insufficient_stock' || !Array.isArray(j.shortages)) return null;
+    return { warehouse: j.warehouse ?? 'The sending warehouse', shortages: j.shortages };
+  } catch { return null; }
 }
 
 export function useDeleteStockTransfer() {

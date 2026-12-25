@@ -1,0 +1,105 @@
+import { createElement, type ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderHook, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/* Owner 2026-12-15: an upgrade price went up, and the commission of the orders
+   sold before it moved with it. An order takes out the price of its own day. */
+const api = vi.hoisted(() => ({ authedFetch: vi.fn(), data: {} as Record<string, unknown> }));
+vi.mock('./apiClient', () => ({ authedFetch: api.authedFetch, bearerToken: vi.fn() }));
+const loaded = (data: unknown) => ({ data, isLoading: false, error: null });
+vi.mock('./commission-api', () => ({
+  useCommissionConfig: () => loaded(api.data.config),
+  useCommissionProfiles: () => loaded(api.data.profiles),
+  useCommissionKpiItems: () => loaded(api.data.rules),
+  useCommissionOverrideLevels: () => loaded(api.data.none),
+  useShowroomTargets: () => loaded(api.data.none),
+  usePayoutPeriod: () => loaded(null),
+  useLockedState: () => loaded(null),
+}));
+vi.mock('./queries', () => ({ useMfgCatalog: () => loaded(api.data.catalog) }));
+vi.mock('./kpi-rule-targets-queries', () => ({ useKpiTargets: () => api.data.targets }));
+
+import { useCommissionReport } from './commission-engine';
+
+Object.assign(api.data, {
+  none: [],
+  config: {
+    baseBps: 100, personalKpiThresholdCenti: 10_000_000, personalKpiBonusBps: 50,
+    showroomKpiThresholdCenti: 40_000_000, showroomKpiBonusBps: 50,
+    overrideBaseBps: 50, overrideKpiBonusBps: 50, overrideMode: 'showroom',
+  },
+  profiles: [{
+    staffId: 'amy', staffName: 'Amy', staffCode: 'A', tier: 'sales', showroomId: 'r1', showroomName: 'Room',
+    active: true, countsTowardGroup: true,
+  }],
+  rules: [
+    { id: 'fabric', flagType: 'fabric', ref: 'EM', label: 'EMBRACE' },
+    { id: 'latex', flagType: 'special', ref: 'Latex Seat', label: 'Latex Seat' },
+  ].map((r) => ({ ...r, refs: [], bonusCenti: 1_000, qtyTiers: [], countsAsRevenue: false, active: true, effectiveFrom: null })),
+  catalog: [{ code: 'ANNSA-1S', category: 'SOFA', modelId: 'm1' }],
+  targets: { options: {}, ready: { product: false, category: false, fabric: false, special: false } },
+});
+
+const prices = (from: string, sofaTier2Delta: number, latexSen: number) => ({
+  from,
+  addonConfig: { sofaTier2Delta, sofaTier3Delta: 0, bedframeTier2Delta: 0, bedframeTier3Delta: 0 },
+  fabrics: [{ id: 'EM', sofaTier: 'PRICE_2', bedframeTier: null }],
+  modelOverrides: [], compartmentOverrides: [],
+  specialAddons: [{ code: 'Latex Seat', sellingPriceSen: latexSen, optionGroups: [], compartmentPrices: [] }],
+});
+const PRICES = [prices('2000-01-01', 100, 40_000), prices('2026-11-20', 150, 45_000), prices('2026-12-01', 900, 90_000)];
+const ORDERS = { A: '2026-11-19', B: '2026-11-20', C: '2026-11-30' };
+const LINE = {
+  item_code: 'ANNSA-1S', item_group: 'sofa', qty: 1, total_sen: 300_000,
+  variants: { fabricId: 'EM', specials: ['Latex Seat'] },
+};
+
+const read = (path: string): unknown => {
+  if (path.startsWith('/mfg-sales-orders/lines-batch')) {
+    return { lines: Object.fromEntries(Object.keys(ORDERS).map((d) => [d, [LINE]])) };
+  }
+  if (path.startsWith('/mfg-sales-orders?')) {
+    return {
+      total: 3,
+      salesOrders: Object.entries(ORDERS).map(([doc_no, so_date]) => ({
+        doc_no, so_date, salesperson_id: 'amy', status: 'CONFIRMED', on_hold: false,
+        mattress_sofa_sen: 300_000, bedframe_sen: 0, accessories_sen: 0, others_sen: 0, total_revenue_sen: 300_000,
+      })),
+    };
+  }
+  if (path === '/upgrade-prices') return { prices: PRICES, changes: [] };
+  throw new Error(`unexpected read ${path}`);
+};
+
+const run = () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderHook(() => useCommissionReport('2026-11-16', '2026-12-15'), {
+    wrapper: ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children),
+  });
+};
+
+beforeEach(() => { api.authedFetch.mockReset().mockImplementation(async (path: string) => read(path)); });
+
+describe('upgrade prices in the commission', () => {
+  it('takes out of each order the prices of its own day', async () => {
+    const { result } = run();
+    await waitFor(() => expect(result.current.report).not.toBeNull());
+    const [row] = result.current.report!.showrooms[0]!.rows;
+    expect(Object.fromEntries(row!.orders.map((o) => [o.docNo, o.kpiItemCenti]))).toEqual({
+      A: 10_000 + 40_000, B: 15_000 + 45_000, C: 15_000 + 45_000,
+    });
+    expect(row!.personalGoodsCenti).toBe(900_000 - 170_000);
+  });
+
+  it.each([
+    ['fails', () => { throw new Error('prices down'); }, /prices down/],
+    ['comes back empty', () => ({ prices: [], changes: [] }), /came back empty/],
+  ])('pays nobody when the read of the prices %s', async (_how, answer, message) => {
+    api.authedFetch.mockImplementation(async (path: string) => (path === '/upgrade-prices' ? answer() : read(path)));
+    const { result } = run();
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(String(result.current.error)).toMatch(message);
+    expect(result.current.report).toBeNull();
+  });
+});

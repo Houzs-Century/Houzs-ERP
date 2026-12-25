@@ -19,7 +19,7 @@ function fakeSb(rowsOf: (table: string) => Row[]) {
     const read: Read = { table, calls: [] };
     reads.push(read);
     const q: Record<string, unknown> = {};
-    for (const m of ['select', 'eq', 'not', 'in', 'filter', 'gte', 'lte', 'gt', 'is', 'order', 'range', 'neq']) {
+    for (const m of ['select', 'eq', 'not', 'in', 'filter', 'gte', 'lte', 'gt', 'is', 'or', 'order', 'range', 'neq']) {
       q[m] = (...a: unknown[]) => { read.calls.push([m, a]); return q; };
     }
     q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: rowsOf(table), error: null }).then(ok);
@@ -48,6 +48,18 @@ describe('the Procurement Overview cron shares reads between the views of one co
     expect(count('purchase_invoices')).toBe(4);
     const moveCols = reads.find((r) => r.table === 'inventory_movements')?.calls.find(([m]) => m === 'select')?.[1][0];
     expect(moveCols).not.toMatch(/\bqty\b/);
+  });
+});
+
+describe('the period sales-order lines read drops in SQL what the turnover code drops anyway', () => {
+  it('filters cancelled, zero-value and code-less lines in the query', async () => {
+    const { sb, reads } = fakeSb((t) => (t === 'mfg_sales_orders' ? [{ doc_no: 'SO1' }] : []));
+    sbFrom.mockReset().mockImplementation(sb.from);
+    await refreshProcurementOverviewSnapshots({ SESSION_CACHE: kv() } as never, '2026-12-02');
+    const lineRead = reads.find((r) => r.table === 'mfg_sales_order_items' && r.calls.some(([m, a]) => m === 'select' && String(a[0]).includes('total_sen')));
+    expect(lineRead?.calls).toContainEqual(['or', ['cancelled.is.null,cancelled.eq.false']]);
+    expect(lineRead?.calls).toContainEqual(['gt', ['total_sen', 0]]);
+    expect(lineRead?.calls).toContainEqual(['not', ['item_code', 'is', null]]);
   });
 });
 

@@ -18,6 +18,7 @@ interface Props {
   actions?: ReactNode;
   stickyTitle?: boolean;
   backTo?: string;
+  cameFrom: { label: string; back: () => void } | null;
   loading?: boolean;
   error?: string | null;
   children: ReactNode;
@@ -47,6 +48,7 @@ export function DetailLayout({
   actions,
   stickyTitle,
   backTo,
+  cameFrom,
   loading,
   error,
   children,
@@ -57,6 +59,7 @@ export function DetailLayout({
   useSetBreadcrumbs(breadcrumbs);
 
   function goBack() {
+    if (cameFrom) return cameFrom.back();
     if (backTo) return navigate(backTo);
     // No explicit target: return to THIS detail's list by dropping the
     // trailing id segment (/scm/foo/ID → /scm/foo). Deliberately NOT
@@ -78,11 +81,15 @@ export function DetailLayout({
         <div className="flex h-10 w-full items-center gap-3 px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16">
           <button
             onClick={goBack}
-            className="group flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-ink-muted transition-all hover:-translate-x-0.5 hover:border-accent/50 hover:text-accent"
-            aria-label="Back"
-            title="Back"
+            className={cn(
+              "group flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border bg-surface text-ink-muted transition-all hover:-translate-x-0.5 hover:border-accent/50 hover:text-accent",
+              cameFrom ? "px-3 text-[12.5px] font-semibold" : "w-8"
+            )}
+            aria-label={cameFrom ? `Back to ${cameFrom.label}` : "Back"}
+            title={cameFrom ? `Back to ${cameFrom.label}` : "Back"}
           >
             <ArrowLeft size={14} strokeWidth={2.2} />
+            {cameFrom?.label}
           </button>
 
           <nav

@@ -10,7 +10,7 @@ const API = {
   fetchPending: fetchPiPending,
   upload: uploadPiScans,
   save: savePiReview,
-  create: (ids: string[]): Promise<CheckResult[]> => createPiFromScans(ids).then((rs) => rs.map((r) => ({ id: r.id, ok: r.ok, docNumbers: r.docNumbers ?? [], reason: r.reason ?? null, note: null }))),
+  create: (ids: string[]): Promise<CheckResult[]> => createPiFromScans(ids).then((rs) => rs.map((r) => ({ id: r.id, ok: r.ok, docNumbers: r.docNumbers ?? [], reason: r.reason ?? null, note: r.fileNote ?? null }))),
   discard: discardPiScans,
   retry: retryPiScan,
   gold: markPiGold,

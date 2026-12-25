@@ -1,12 +1,17 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { LogIn, KeyRound, Mail, Eye, EyeOff } from "lucide-react";
+import { LogIn, KeyRound, Mail, Eye, EyeOff, ShieldOff } from "lucide-react";
 import { api } from "../../api/client";
 import {
   requirePasswordChange,
   requirePasswordChangeConfirmText,
   requirePasswordChangeDoneText,
 } from "../../lib/requirePasswordChange";
+import { emailProblemText, invitationSentText, type SentInvitation } from "../../lib/invitations";
+import { InvitationCard } from "./InvitationCard";
+import { WrappingNameInput } from "./WrappingNameInput";
+import { PhoneInput } from "../../vendor/scm/components/PhoneInput";
+import { resetTwoStep, resetTwoStepConfirmText, resetTwoStepDoneText } from "../../lib/resetTwoStep";
 import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
 import { useDialog } from "../../hooks/useDialog";
@@ -21,6 +26,7 @@ import { SearchableSelect } from "../../vendor/scm/components/SearchableSelect";
 import { managerOptions } from "./orgChartPickers";
 import { PosPinCard } from "./PosPinCard";
 import { FieldPinCard } from "./FieldPinCard";
+import { FullAccessGranterCard } from "./FullAccessGranterCard";
 import { showsPosPinCard } from "./posPinEligibility";
 import type { TeamMember, Department, Position, Role } from "../../types";
 import { empCode, statusBadgeProps, divisionOf, roleOptions, Eyebrow, SegmentedTabs, FIELD_SELECT_CLS } from "./teamShared";
@@ -84,10 +90,12 @@ export function TeamMemberProfile({
 
   const [newPw, setNewPw] = useState("");
   const [showPw, setShowPw] = useState(false);
-  const [pwBusy, setPwBusy] = useState<null | "set" | "link" | "require">(null);
+  const [pwBusy, setPwBusy] = useState<null | "set" | "link" | "require" | "twostep">(null);
 
   const [draft, setDraft] = useState(() => ({
     name: member.name ?? "",
+    email: member.email,
+    phone: member.phone ?? "",
     department_id: member.department_id,
     division: divisionOf(member) ?? "",
     position_id: member.position_id,
@@ -95,22 +103,26 @@ export function TeamMemberProfile({
     manager_id: member.manager_id,
     company_ids: member.company_ids ?? [],
     can_create_projects: member.can_create_projects === true,
+    can_view_other_sales: member.can_view_other_sales === true,
   }));
 
   const dirty =
     (draft.name.trim() || null) !== (member.name?.trim() || null) ||
+    draft.email.trim().toLowerCase() !== member.email.toLowerCase() ||
+    draft.phone !== (member.phone ?? "") ||
     draft.department_id !== member.department_id ||
     (draft.division.trim() || null) !== divisionOf(member) ||
     draft.position_id !== member.position_id ||
     draft.role_id !== member.role_id ||
     draft.manager_id !== member.manager_id ||
     draft.can_create_projects !== (member.can_create_projects === true) ||
+    draft.can_view_other_sales !== (member.can_view_other_sales === true) ||
     JSON.stringify([...draft.company_ids].sort()) !==
       JSON.stringify([...(member.company_ids ?? [])].sort());
 
   const multiCompany = companies.length > 1;
   const role = roles.find((r) => r.id === member.role_id) ?? null;
-  const status = statusBadgeProps(member.status);
+  const status = statusBadgeProps(member.status, member.invite_expired ?? null);
 
   const draftPositionSlug =
     positions.find((p) => p.id === draft.position_id)?.slug ?? null;
@@ -162,6 +174,9 @@ export function TeamMemberProfile({
       const patch: Record<string, unknown> = {};
       if ((draft.name.trim() || null) !== (member.name?.trim() || null))
         patch.name = draft.name.trim() || null;
+      if (draft.email.trim().toLowerCase() !== member.email.toLowerCase())
+        patch.email = draft.email.trim().toLowerCase();
+      if (draft.phone !== (member.phone ?? "")) patch.phone = draft.phone || null;
       if (draft.department_id !== member.department_id)
         patch.department_id = draft.department_id;
       if ((draft.division.trim() || null) !== divisionOf(member))
@@ -171,13 +186,15 @@ export function TeamMemberProfile({
       if (draft.manager_id !== member.manager_id) patch.manager_id = draft.manager_id;
       if (draft.can_create_projects !== (member.can_create_projects === true))
         patch.can_create_projects = draft.can_create_projects;
+      if (draft.can_view_other_sales !== (member.can_view_other_sales === true))
+        patch.can_view_other_sales = draft.can_view_other_sales;
       if (
         JSON.stringify([...draft.company_ids].sort()) !==
         JSON.stringify([...(member.company_ids ?? [])].sort())
       )
         patch.company_ids = draft.company_ids;
-      await api.patch(`/api/users/${member.id}`, patch);
-      toast.success("Assignment saved");
+      const res = await api.patch<{ invitation?: SentInvitation }>(`/api/users/${member.id}`, patch);
+      toast.success(res.invitation ? `Saved. ${invitationSentText(res.invitation)}` : "Assignment saved");
       if (showPosPin && !posPinSaved) setPinPrompt(true);
       onChanged();
     } catch (e) {
@@ -195,7 +212,7 @@ export function TeamMemberProfile({
     }
     if (
       !(await dialog.confirm(
-        `Set a new password for ${member.name || member.email}?\n\nThey sign in with their email and this password. It is NOT emailed — tell it to them directly.`,
+        `Set a new password for ${member.name || member.email}?\n\nThey are signed out on every device and sign in with their email and this password. It is NOT emailed — tell it to them directly.`,
       ))
     )
       return;
@@ -221,14 +238,14 @@ export function TeamMemberProfile({
       return;
     setPwBusy("link");
     try {
-      const res = await api.post<{ email_sent?: boolean; email_status?: string }>(
+      const res = await api.post<{ email_sent?: boolean; email_problem?: string | null }>(
         `/api/users/${member.id}/reset-password`,
       );
       if (res.email_sent) {
         toast.success(`Reset link emailed to ${member.email} — expires in 1 hour`);
       } else {
         toast.error(
-          `Email not sent (${res.email_status || "check Settings, Email"}). Nothing was changed.`,
+          `${emailProblemText(res)} Nothing was changed. You can set a new password for them above.`,
         );
       }
     } catch (e) {
@@ -251,12 +268,25 @@ export function TeamMemberProfile({
     }
   }
 
+  async function resetTwoStepSignIn() {
+    if (!(await dialog.confirm(resetTwoStepConfirmText(member.email)))) return;
+    setPwBusy("twostep");
+    try {
+      await resetTwoStep(member.id);
+      toast.success(resetTwoStepDoneText(member.email));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not reset two-step sign-in");
+    } finally {
+      setPwBusy(null);
+    }
+  }
+
   async function toggleStatus() {
     if (member.status === "disabled") {
       if (!(await dialog.confirm(`Re-enable ${member.name || member.email}?`))) return;
       try {
-        await api.patch(`/api/users/${member.id}`, { status: "active" });
-        toast.success("Account re-enabled");
+        const res = await api.patch<{ invitation?: SentInvitation }>(`/api/users/${member.id}`, { status: "active" });
+        toast.success(res.invitation ? invitationSentText(res.invitation) : "Account re-enabled");
         onChanged();
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "Could not enable the account");
@@ -334,17 +364,15 @@ export function TeamMemberProfile({
                 name={member.name ?? member.email}
                 size={56}
               />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 {canManage ? (
-                  <input
-                    aria-label="Name"
+                  <WrappingNameInput
                     value={draft.name}
-                    onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
                     placeholder={member.email}
-                    className="-mx-1.5 w-full rounded-md border border-transparent px-1.5 py-0.5 font-serif text-[20px] font-semibold text-ink outline-none hover:border-border focus:border-primary"
+                    onChange={(name) => setDraft((d) => ({ ...d, name }))}
                   />
                 ) : (
-                  <div className="truncate font-serif text-[20px] font-semibold text-ink">
+                  <div className="break-words font-serif text-[20px] font-semibold text-ink">
                     {member.name || member.email}
                   </div>
                 )}
@@ -421,6 +449,27 @@ export function TeamMemberProfile({
                 <Eyebrow>Assignment</Eyebrow>
               </div>
               <div className="grid gap-x-6 gap-y-4 p-5" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                {canManage && (
+                  <>
+                    <Field label="Sign-in email">
+                      <input
+                        type="email"
+                        aria-label="Sign-in email"
+                        value={draft.email}
+                        onChange={(e) => setDraft((d) => ({ ...d, email: e.target.value }))}
+                        className={FIELD_SELECT_CLS}
+                      />
+                    </Field>
+                    <Field label="Phone">
+                      <PhoneInput
+                        value={draft.phone}
+                        onChange={(phone) => setDraft((d) => ({ ...d, phone }))}
+                        aria-label="Phone"
+                        className={FIELD_SELECT_CLS}
+                      />
+                    </Field>
+                  </>
+                )}
                 <Field label="Company">
                   {multiCompany && canManage ? (
                     <div className="flex flex-wrap gap-1.5 py-1">
@@ -535,6 +584,22 @@ export function TeamMemberProfile({
                         : "Only someone who can open projects may change this."}
                   </div>
                 </Field>
+                <Field label="Sales orders">
+                  <label className="flex items-center gap-2 py-2 text-[13px] text-ink">
+                    <input
+                      type="checkbox"
+                      checked={draft.can_view_other_sales}
+                      onChange={(e) =>
+                        setDraft((d) => ({ ...d, can_view_other_sales: e.target.checked }))
+                      }
+                      disabled={!canManage}
+                    />
+                    See and edit every salesperson's orders
+                  </label>
+                  <div className="text-[11px] text-ink-muted">
+                    Open and process any sales order, here and on the POS.
+                  </div>
+                </Field>
                 <Field label="Team">
                   <input
                     list={`team-divisions-${member.id}`}
@@ -591,8 +656,25 @@ export function TeamMemberProfile({
             />
           )}
 
+          {tab === "details" && canManage && member.status === "invited" && (
+            <InvitationCard
+              key={member.email}
+              userId={member.id}
+              email={member.email}
+              onChanged={onChanged}
+              onCancelled={() => {
+                onChanged();
+                onClose();
+              }}
+            />
+          )}
+
           {tab === "details" && canManage && member.status !== "invited" && (
             <FieldPinCard userId={member.id} memberName={member.name || member.email} />
+          )}
+
+          {tab === "details" && canManage && member.status !== "invited" && (
+            <FullAccessGranterCard key={member.id} userId={member.id} memberName={member.name || member.email} />
           )}
 
           {tab === "details" && canManage && member.status !== "invited" && (
@@ -638,12 +720,13 @@ export function TeamMemberProfile({
                     receive a reset link.
                   </p>
                 </div>
-                <div className="flex items-center justify-between gap-3 border-t border-border-subtle pt-3">
-                  <span className="text-[11.5px] text-ink-muted">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3">
+                  <span className="min-w-[220px] flex-1 text-[11.5px] text-ink-muted">
                     Rather they set their own? Email a one-time link instead.
                   </span>
                   <Button
                     variant="secondary"
+                    className="h-auto min-h-9 py-1.5 text-center"
                     icon={<Mail size={14} />}
                     disabled={pwBusy !== null}
                     onClick={sendResetLink}
@@ -651,18 +734,34 @@ export function TeamMemberProfile({
                     {pwBusy === "link" ? "Sending…" : "Send reset link"}
                   </Button>
                 </div>
-                <div className="flex items-center justify-between gap-3 border-t border-border-subtle pt-3">
-                  <span className="text-[11.5px] text-ink-muted">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3">
+                  <span className="min-w-[220px] flex-1 text-[11.5px] text-ink-muted">
                     Think their password is known to someone else? Sign them out and make them
                     choose a new one at next sign-in.
                   </span>
                   <Button
                     variant="secondary"
+                    className="h-auto min-h-9 py-1.5 text-center"
                     icon={<KeyRound size={14} />}
                     disabled={pwBusy !== null}
                     onClick={requireNewPassword}
                   >
                     {pwBusy === "require" ? "Working…" : "Require password change"}
+                  </Button>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3">
+                  <span className="min-w-[220px] flex-1 text-[11.5px] text-ink-muted">
+                    Lost the phone with their authenticator app? Switch two-step sign-in off so
+                    they can get back in.
+                  </span>
+                  <Button
+                    variant="secondary"
+                    className="h-auto min-h-9 py-1.5 text-center"
+                    icon={<ShieldOff size={14} />}
+                    disabled={pwBusy !== null}
+                    onClick={resetTwoStepSignIn}
+                  >
+                    {pwBusy === "twostep" ? "Working…" : "Reset two-step sign-in"}
                   </Button>
                 </div>
               </div>

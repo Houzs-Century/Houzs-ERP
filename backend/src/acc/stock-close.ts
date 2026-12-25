@@ -115,13 +115,16 @@ const ownedMovementsAsOf = (sb: any, companyId: number, date: string) => readOwn
 
 /** Signs: IN adds, OUT subtracts, ADJUSTMENT follows its own qty sign
     (write-offs negative). AC_CUTOVER — the migrated opening — is an
-    ADJUSTMENT like any other. */
+    ADJUSTMENT like any other. A qty-0 ADJUSTMENT is a revaluation (a DS
+    Edit value, owner 2026-12-16): its total carries its own sign. */
 export const signedCost = (r: MovementRow): number => {
   const cost = Math.abs(Number(r.total_cost_sen ?? 0));
   const type = String(r.movement_type);
   if (type === 'IN') return cost;
   if (type === 'OUT') return -cost;
-  return Number(r.qty ?? 0) >= 0 ? cost : -cost;
+  const qty = Number(r.qty ?? 0);
+  if (qty === 0) return Number(r.total_cost_sen ?? 0);
+  return qty > 0 ? cost : -cost;
 };
 
 /** The bucket each of the company's warehouses files under. */
@@ -180,6 +183,17 @@ export function foldStockByBucket(rows: OwnedMovement[], of: (warehouseId: unkno
   const buckets = emptyBuckets();
   for (const r of rows) if (movementCountsAsOf(r, date)) buckets[of(r.warehouse_id)] += signedCost(r);
   return { buckets, totalSen: STOCK_BUCKETS.reduce((s, b) => s + buckets[b], 0) };
+}
+
+/** foldStockByBucket's figures for one date, added up per warehouse by the database
+    (scm.acc_stock_value_as_of) under the same rules, so no movement is read. */
+export async function stockByBucketFromTotals(sb: Sb, companyId: number, date: string, of: (warehouseId: unknown) => StockBucket): Promise<{ ok: true; buckets: Record<StockBucket, number>; totalSen: number } | { ok: false; reason: string }> {
+  const { data, error } = await sb.rpc('acc_stock_value_as_of', { p_company_id: companyId, p_date: date }, { get: true });
+  if (error) return { ok: false, reason: error.message };
+  if (!Array.isArray(data)) return { ok: false, reason: 'the stock value did not come back' };
+  const buckets = emptyBuckets();
+  for (const r of data as Array<{ warehouse_id: string | null; value_sen: number }>) buckets[of(r.warehouse_id)] += Number(r.value_sen);
+  return { ok: true, buckets, totalSen: STOCK_BUCKETS.reduce((s, b) => s + buckets[b], 0) };
 }
 
 const signedQty = (r: MovementRow): number => {

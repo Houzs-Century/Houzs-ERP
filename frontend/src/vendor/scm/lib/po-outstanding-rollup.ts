@@ -35,6 +35,7 @@ export type PoOutstandingLineRow = Record<string, unknown> & {
   received_qty?: number | null;
   remaining_qty?: number | null;
   delivery_date?: string | null;
+  customer_deliver_by_date?: string | null;
   supplier_delivery_date_2?: string | null;
   supplier_delivery_date_3?: string | null;
   estimate_delivery_date_1?: string | null;

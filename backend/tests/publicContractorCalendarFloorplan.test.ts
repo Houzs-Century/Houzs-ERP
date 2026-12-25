@@ -19,6 +19,7 @@
 // The database is a fake of the D1-shaped binding keyed on the SQL text, so a
 // route that stops asking the contractor predicate turns the isolation test red.
 // ----------------------------------------------------------------------------
+import { storedTokenKey } from "../src/services/storedToken";
 import { describe, expect, test, beforeEach } from "vitest";
 import { publicContractorCalendar } from "../src/routes/publicContractorCalendar";
 import type { Env } from "../src/types";
@@ -217,7 +218,7 @@ describe("public contractor calendar — unfilled floorplan", () => {
     ]);
     expect(Object.keys(body.rows[0])).not.toContain("totalSales");
     expect(touched).not.toContain("project_finance");
-    expect(exportLog).toEqual([{ kind: "contractor", subject: MINE, token: TOKEN, ip: "unknown", row_count: 1 }]);
+    expect(exportLog).toEqual([{ kind: "contractor", subject: MINE, token: await storedTokenKey(TOKEN), ip: "unknown", row_count: 1 }]);
   });
 
   test("export covers ONLY the month asked for; no month = the whole schedule (an old tab); a malformed month is refused", async () => {
@@ -225,7 +226,7 @@ describe("public contractor calendar — unfilled floorplan", () => {
     const oct = await get(`/${TOKEN}/export?month=2026-10`);
     expect(oct.status).toBe(200);
     expect((await oct.json() as { rows: unknown[] }).rows).toEqual([]);
-    expect(exportLog).toEqual([{ kind: "contractor", subject: MINE, token: TOKEN, ip: "unknown", row_count: 0 }]);
+    expect(exportLog).toEqual([{ kind: "contractor", subject: MINE, token: await storedTokenKey(TOKEN), ip: "unknown", row_count: 0 }]);
     // A show straddling the month end is in BOTH months.
     projects[0].start_date = "2026-08-30";
     projects[0].end_date = "2026-09-02";
@@ -239,7 +240,7 @@ describe("public contractor calendar — unfilled floorplan", () => {
     const all = await get(`/${TOKEN}/export`);
     expect(all.status).toBe(200);
     expect((await all.json() as { rows: unknown[] }).rows.length).toBe(1);
-    expect(exportLog).toEqual([{ kind: "contractor", subject: MINE, token: TOKEN, ip: "unknown", row_count: 1 }]);
+    expect(exportLog).toEqual([{ kind: "contractor", subject: MINE, token: await storedTokenKey(TOKEN), ip: "unknown", row_count: 1 }]);
     // A month that is present but malformed: refused, nothing logged.
     exportLog = [];
     for (const q of ["?month=2026", "?month=2026-13", "?month=all"]) {

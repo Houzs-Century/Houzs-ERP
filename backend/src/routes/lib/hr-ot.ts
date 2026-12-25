@@ -73,17 +73,24 @@ export function isDriverPosition(position: string | null): boolean {
   return !!position && /driver/i.test(position);
 }
 
+/** A Sunday or public holiday (owner 2026-12-19): every hour worked is overtime
+ *  and still needs a supervisor's confirm, so the whole day's hours become the
+ *  claim, from the clock-in, with no minimum (under an hour pays at the first band). */
+export const MIN_REST_DAY_OT_MIN = 1;
+
 export function planAutoOtClaim(input: {
   existingAuto: { id: number; status: string } | null;
   reportedOwnsDay: boolean;
   isDriver: boolean;
-  shiftEndMin: number;
+  outstationDay: boolean;
+  windowStartMin: number;
   otMin: number;
+  minOtMin: number;
 }): AutoOtPlan {
-  const { existingAuto, reportedOwnsDay, isDriver, shiftEndMin, otMin } = input;
+  const { existingAuto, reportedOwnsDay, isDriver, outstationDay, windowStartMin, otMin, minOtMin } = input;
   const pendingAuto = existingAuto && existingAuto.status === "PENDING" ? existingAuto : null;
   if (existingAuto && existingAuto.status !== "PENDING") return { kind: "none" };
-  if (reportedOwnsDay || isDriver || otMin < MIN_AUTO_OT_MIN) return pendingAuto ? { kind: "delete", id: pendingAuto.id } : { kind: "none" };
-  const { startMin, endMin } = autoOtWindow(shiftEndMin, otMin);
+  if (reportedOwnsDay || isDriver || outstationDay || otMin < minOtMin) return pendingAuto ? { kind: "delete", id: pendingAuto.id } : { kind: "none" };
+  const { startMin, endMin } = autoOtWindow(windowStartMin, otMin);
   return pendingAuto ? { kind: "update", id: pendingAuto.id, startMin, endMin } : { kind: "insert", startMin, endMin };
 }

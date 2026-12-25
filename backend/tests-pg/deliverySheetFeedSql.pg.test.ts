@@ -108,7 +108,7 @@ async function resetFixture(s: Sql): Promise<void> {
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), so_doc_no text, status text NOT NULL
     );
     CREATE TABLE scm.sales_invoice_items (
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), sales_invoice_id uuid NOT NULL, so_item_id uuid, do_item_id uuid
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), sales_invoice_id uuid NOT NULL, so_item_id uuid, do_item_id uuid, to_follow boolean NOT NULL DEFAULT false
     );
     DROP TABLE IF EXISTS scm.mfg_so_status_changes CASCADE;
     CREATE TABLE scm.mfg_so_status_changes (
@@ -337,9 +337,9 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
     await sql.unsafe(upd1, ['HC-SO-013495', null, '2026-10-02', 1] as never[]);
     const [row2] = await sql`SELECT remark4, customer_delivery_date::text AS d FROM scm.mfg_sales_orders WHERE doc_no = 'HC-SO-013495'`;
     expect(row2).toEqual({ remark4: 'Done Scheduling', d: '2026-10-02' });
-    // HC-0122: the first sheet date froze as the Sales Exemption Expiry; the 10-02 reschedule left it.
+    // Owner 2026-12-15: the Sales Exemption Expiry moves with the reschedule.
     const [exp] = await sql`SELECT sales_exemption_expiry::text AS e FROM scm.mfg_sales_orders WHERE doc_no = 'HC-SO-013495'`;
-    expect(exp).toEqual({ e: '2026-10-01' });
+    expect(exp).toEqual({ e: '2026-10-02' });
 
     // Only the remark, blank on purpose (col A cleared) — the date stays.
     await sql.unsafe(upd1, ['SO-013495', '', null, 1] as never[]);
@@ -388,6 +388,7 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
         ('${L(3)}', 'HC-SO-012526', 'ON-DO', '2026-09-15', false),
         ('${L(4)}', 'HC-SO-012526', 'ON-SI', '2026-09-15', false),
         ('${L(5)}', 'HC-SO-012526', 'ON-DEAD-DO', '2026-09-15', false),
+        ('${L(7)}', 'HC-SO-012526', 'TO-FOLLOW', '2026-09-15', false),
         ('${L(6)}', 'HC-SO-012527', 'SOFA', '2026-09-15', false);
       INSERT INTO scm.delivery_orders (id, do_number, so_doc_no, status) VALUES
         ('${L(11)}', 'HC-DO-0118-1', 'HC-SO-012526', 'DRAFT'),
@@ -396,7 +397,7 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
       INSERT INTO scm.delivery_order_items (delivery_order_id, so_item_id) VALUES
         ('${L(11)}', '${L(3)}'), ('${L(12)}', '${L(5)}'), ('${L(13)}', NULL);
       INSERT INTO scm.sales_invoices (id, so_doc_no, status) VALUES ('${L(21)}', 'HC-SO-012526', 'POSTED');
-      INSERT INTO scm.sales_invoice_items (sales_invoice_id, so_item_id) VALUES ('${L(21)}', '${L(4)}');
+      INSERT INTO scm.sales_invoice_items (sales_invoice_id, so_item_id, to_follow) VALUES ('${L(21)}', '${L(4)}', false), ('${L(21)}', '${L(7)}', true), ('${L(21)}', NULL, true);
     `);
     const lines = async () => Object.fromEntries((await sql`
       SELECT item_code || '@' || doc_no AS k, line_delivery_date::text AS d, line_delivery_date_overridden AS o
@@ -411,6 +412,7 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
         'ON-DO@HC-SO-012526': ['2026-09-15', false],      // on a live (DRAFT) delivery order
         'ON-SI@HC-SO-012526': ['2026-09-15', false],      // on a live invoice
         'ON-DEAD-DO@HC-SO-012526': ['2026-10-30', false], // its delivery order is cancelled
+        'TO-FOLLOW@HC-SO-012526': ['2026-10-30', false],  // a gift the invoice lists before it is delivered
         'SOFA@HC-SO-012527': ['2026-09-15', false],       // a live DO line names no SO line
       });
 

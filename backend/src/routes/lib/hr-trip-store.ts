@@ -553,8 +553,8 @@ const doRunCandidates = (companyId: number) => sql`
        WHERE l.company_id = ${companyId} AND l.status::text <> 'CANCELLED' AND l.so_doc_no IS NOT NULL),
     runs AS (
       SELECT d.id,
-             LEFT(COALESCE(so.amended_delivery_date::text, NULLIF(so.customer_delivery_date::text, '')), 10) AS so_due_date,
-             (lv.rn = 1) AS is_latest_live,
+             LEFT(COALESCE(d.amended_delivery_date::text, so.amended_delivery_date::text, NULLIF(so.customer_delivery_date::text, '')), 10) AS so_due_date,
+             (lv.rn = 1 OR d.amended_delivery_date IS NOT NULL) AS is_latest_live,
              LEFT((d.delivered_at::timestamptz AT TIME ZONE 'Asia/Kuala_Lumpur')::text, 10) AS delivered_day,
              LEFT(d.do_date::text, 10) AS do_date
         FROM scm.delivery_orders d

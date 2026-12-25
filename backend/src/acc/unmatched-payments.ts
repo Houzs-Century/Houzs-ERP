@@ -29,7 +29,7 @@
 // QR line, once confirmed, is its merchant match. The bank's credit for that day
 // is matched to the day's QR sales together, so it waits for every QR line of
 // the report: the credit is on Bank money in ("link the sale for line N on
-// Merchant Recon first"), and the QR line still waiting is on Merchant report
+// Merchant Recon, or …"), and the QR line still waiting is on Merchant report
 // lines. Listing the sale as well said that a third time.
 //
 // A transfer carries its entry's number, so the screen can name the bank line

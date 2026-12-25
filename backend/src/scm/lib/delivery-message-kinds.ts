@@ -101,6 +101,8 @@ export interface DriverInfoInput {
 
 export interface SendExtras {
   driverInfo?: DriverInfoInput;
+  doDates?: ReadonlyMap<string, string>;
+  routeDate?: string;
 }
 
 /** The SO header columns a kind may read for its attributes. */

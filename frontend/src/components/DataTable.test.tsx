@@ -1110,7 +1110,7 @@ describe("DataTable header filter + sort menu", () => {
       container.querySelector("tbody tr[data-vrow] td")?.textContent?.trim();
 
     openFunnel("Order");
-    fireEvent.click(screen.getByText("Sort Z → A"));
+    fireEvent.click(screen.getByRole("button", { name: "Sort Z → A" }));
     expect(JSON.parse(localStorage.getItem("dt:sort:filter-sort") ?? "null")).toEqual({
       key: "name",
       dir: "desc",

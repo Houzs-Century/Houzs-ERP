@@ -37,7 +37,7 @@ afterEach(() => {
   request = null;
 });
 
-const nav = () => render(<MyMailboxNav folder="inbox" mailbox={null} unread={() => 0} drafts={0} onPick={vi.fn()} />);
+const nav = () => render(<MyMailboxNav folder="inbox" mailbox={null} unread={() => 0} onPick={vi.fn()} />);
 
 describe("HC-0157 A claim my address", () => {
   it("someone in a department claims the suggested address in one click", async () => {

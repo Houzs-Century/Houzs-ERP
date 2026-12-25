@@ -7,7 +7,7 @@ import { useState } from "react";
 import { lorryScanTimesWithRegion, packingScanTimesFor, scanPartsLine, usePackingLists, usePackingRegions, usePackingScanStatus, type PackingScanStatus } from "../vendor/scm/lib/packing-list-queries";
 import { partCountFor } from "../vendor/scm/lib/packing-list-split";
 import { usePackingPrint } from "../vendor/scm/components/usePackingPrint";
-import { fmtScanTime, regionLorrySummary, shiftIsoDate } from "../vendor/scm/lib/packing-list-model";
+import { fmtScanTime, regionLorrySummary, shiftIsoDate, type PackingView } from "../vendor/scm/lib/packing-list-model";
 import { fmtDate, todayMY } from "../../../shared/src/vendor/shared/format";
 
 const card = {
@@ -33,12 +33,14 @@ export function scanTimesLine(t: PackingScanStatus | null, date: string, expecte
 export function MobilePackingLists() {
   const today = todayMY();
   const [date, setDate] = useState(today);
-  const [byRegion, setByRegion] = useState(false);
+  const [view, setView] = useState<PackingView>("lorry");
+  const byRegion = view !== "lorry";
   const query = usePackingLists({ date, warehouseId: null, scope: 'company' });
   const lists = query.data?.lists ?? [];
   const regionQuery = usePackingRegions({ date, unassignedOnly: false, enabled: true, scope: 'company' });
   const regions = regionQuery.data?.regions ?? [];
   const print = usePackingPrint(date, 'company');
+  const printRegions = view === "customer" ? print.customers : print.regions;
   const scanSheets = usePackingScanStatus(date).data?.sheets;
   const n = lists.length;
   const nr = regions.length;
@@ -65,14 +67,15 @@ export function MobilePackingLists() {
         </div>
       </div>
       <div role="group" aria-label="Kind of packing list" style={{ display: "flex", gap: 6, marginTop: 8 }}>
-        <button type="button" style={{ ...btn(!byRegion), flex: 1 }} aria-pressed={!byRegion} onClick={() => setByRegion(false)}>By lorry</button>
-        <button type="button" style={{ ...btn(byRegion), flex: 1 }} aria-pressed={byRegion} onClick={() => setByRegion(true)}>By region</button>
+        {([["lorry", "By lorry"], ["region", "By region"], ["customer", "By customer"]] as const).map(([v, label]) => (
+          <button key={v} type="button" style={{ ...btn(view === v), flex: 1 }} aria-pressed={view === v} onClick={() => setView(v)}>{label}</button>
+        ))}
       </div>
       {byRegion ? (
         <button
           type="button"
           disabled={print.busy || nr === 0}
-          onClick={() => print.regions(regions, "preview")}
+          onClick={() => printRegions(regions, "preview")}
           style={{ ...btn(true), width: "100%", height: 44, marginTop: 10, opacity: print.busy || nr === 0 ? 0.5 : 1 }}
         >
           {print.busy ? "Preparing…" : `Print all ${nr} ${nr === 1 ? "region" : "regions"}`}
@@ -102,10 +105,10 @@ export function MobilePackingLists() {
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontWeight: 700 }}>{r.label}</div>
                 <div style={muted}>{`${r.do_count} DO · ${r.customer_count} ${r.customer_count === 1 ? "customer" : "customers"} · ${r.units} ${r.units === 1 ? "unit" : "units"}`}</div>
-                <div style={{ ...muted, fontFamily: "ui-monospace, monospace" }}>{regionLorrySummary(r)}</div>
+                {view === "region" && <div style={{ ...muted, fontFamily: "ui-monospace, monospace" }}>{regionLorrySummary(r)}</div>}
                 <div style={muted}>{scanTimesLine(packingScanTimesFor(scanSheets, "region", r.region), date, partCountFor(r.do_count))}</div>
               </div>
-              <button type="button" style={btn(false)} disabled={print.busy} onClick={() => print.regions([r], "preview")}>Print</button>
+              <button type="button" style={btn(false)} disabled={print.busy} onClick={() => printRegions([r], "preview")}>Print</button>
             </div>
           ))}
         </>

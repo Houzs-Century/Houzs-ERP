@@ -92,7 +92,7 @@ export interface CommissionKpiItem {
    *  over several library ids). [] = just `ref`. */
   refs: string[];
   label: string;
-  /** Base amount per unit — all a rule without tiers ever pays. */
+  /** Base amount per order — all a rule without tiers ever pays. */
   bonusCenti: number;
   /** 0227 — quantity steps above the base, ascending (owner 2026-11-15). [] = flat. */
   qtyTiers: KpiQtyTier[];

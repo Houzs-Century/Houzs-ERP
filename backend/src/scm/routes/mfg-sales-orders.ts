@@ -1,4 +1,6 @@
 
+import { canonJson, lineEditNeedsSweep } from '../lib/so-line-allocation-inputs';
+import { applyDsPieces, loadOrderDsPieces } from '../lib/ds-line-pieces';
 import { resolveSoLineSourceChains } from '../lib/stock-source-chain';
 import { soLineBindingKinds, type BindingKindRow } from '../lib/so-line-binding-kind';
 import { yymmFor } from '../../services/documentRefs';
@@ -38,7 +40,6 @@ import { soStatusAfterProcessingDateChange } from '../lib/so-proceed-status-chan
 import { recordSoTotalChange, snapshotSoTotals } from '../lib/so-total-changes';
 import { liveStatusForProcessingDate, processingDateOnConfirm } from '../shared/so-proceeded-status';
 import { syncSoDeliveredFromDo } from '../lib/so-delivery-sync';
-import { exemptionExpirySeed } from '../lib/so-exemption-expiry';
 import { soIsMigrated, withSoMigratedReadonly } from '../lib/migrated-so-readonly';
 import { readSoLineFreeze, soLineWriteRefusal, soBuildLineIds, soLineFrozen, SO_FULLY_FROZEN_REFUSAL, SO_LINE_FROZEN_REFUSAL } from '../lib/downstream-lock';
 import { SO_STATUS_RANK, soStatusTransitionError, soDiscardBlocked } from '../lib/so-lifecycle-guards';
@@ -47,6 +48,7 @@ import { mountHoldRoute } from './document-hold-routes';
 import { enqueueSoCreate, enqueueCancel, enqueueEdit, retiredLineOf, type AcRetiredLine } from '../lib/autocount-outbox';
 import { fitSoAddress } from '../../services/autocount-address-fit';
 import { fitAddressIfTouched } from '../lib/so-address-on-save';
+import { addressCheck, addressDraftCheck, addressDraftOf } from '../lib/address-check';
 import { signalNullWarehouseRows } from '../lib/null-warehouse-signal';
 import { deriveAccountSheet, PAYMENT_COLS, recordSoPaymentRow, afterSoPaymentRemoved, bookSoPaymentBestEffort, repostSoPaymentBestEffort, receiptFieldChange, soPaymentFieldChanges, type SoPaymentRowInput } from '../lib/so-payment-row';
 import { linkPaymentScan } from '../lib/scan-files';
@@ -70,6 +72,7 @@ import {
 } from '../shared/so-field-policy';
 import { paymentMayChange, SLIP_DATE_OVERRIDE_NOTE, SO_PAYMENT_AMEND, SO_PAYMENT_BACKDATE } from '../../acc/payment-reconciled';
 import { AMEND_SOURCE, ledgerFieldChange } from '../../acc/payment-corrections';
+import { issueDepositInvoicesOnceLive } from '../../acc/deposit-invoices';
 import { paymentReasonRule } from '../lib/so-payment-reason';
 import { paymentVersionGuard, soCasGrace, soCasGraceOpen } from '../lib/so-cas';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
@@ -114,6 +117,7 @@ import { relinkOpenPoOfCancelledLines } from '../lib/relink-cancelled-po';
 import { loadComboModulesById, loadMasterSofaComboCosts, loadSellingSofaCombos } from '../lib/pos-sofa-combos';
 import { comboCostAsOf, combosStandingOn, planComboCostSpread } from '../lib/sofa-combo-cost-spread';
 import { priceLineEdit } from '../lib/so-line-edit-cost';
+import { heldLineCostSen, lineCostAtPctSen, productCostPctBp, unitCostAtPctSen } from '../lib/so-line-cost-pct';
 import { openDirectChangeWindow, productChangeWindow } from '../lib/so-product-change-record';
 import { recostSofaSetsAfterWrite, sofaModelOf } from '../lib/so-set-change-cost';
 import { supabaseAuth } from '../middleware/auth';
@@ -137,11 +141,13 @@ import { soHasLivePo, soHasUnreceivedPo, soPoLocked } from '../lib/so-po-lock';
 import { deliveryBroughtForward, deliveryNeedsPurchaserOk, processingDateClearVerdict, processingDateFrozenByPo, PROCESSING_DATE_PO_LOCKED, PROCESSING_DATE_PO_OVERRIDE_KEY } from '../shared/so-po-date-rule';
 import { notifySoAmendmentPurchaserOkNeeded } from '../../services/amendmentNotify';
 import { monthBoundsMy, rangeBoundsMy, todayMyt, mytDateOf } from '../lib/my-time';
-import { hasHouzsPerm, canViewAllSales, isSalesCaller, canViewScmFinance } from '../lib/houzs-perms';
+import { hasHouzsPerm, canViewAllSalesOrders, isSalesCaller, canViewScmFinance } from '../lib/houzs-perms';
 import { SESSION_ORIGIN_POS } from '../../services/auth';
-import { sharedLiveMrp } from '../lib/live-mrp-memo';
+import { coverageMrp } from '../lib/list-mrp-source';
+import { linesAwaitingTransfer, loadTransfersInTransit } from '../lib/transfer-not-received';
 import { SO_FINANCE_KEYS, SO_ITEM_FINANCE_KEYS, stripAuditFinance } from '../lib/finance-keys';
 import { resolveSalesScopeIds, applySoScope, soDocOutOfScope, resolveCallerStaffId } from '../lib/salesScope';
+import { parseDocNos, readSoLinesBatch } from '../lib/so-lines-batch';
 import { recordAmendmentRequested, notifyAmendmentsRaised } from '../lib/amendment-raised-effects';
 import {
   venueNameForHalfWrittenPair,
@@ -187,11 +193,15 @@ import {
   loadModelDefaultGifts,
   loadModelSofaModulePrices,
   loadModelSofaModuleCostRows,
+  loadSofaSellingBasis,
   loadActiveFreeItemCampaigns,
   type MfgItemForRecompute,
   type RecomputedLine,
   type SofaModuleCostRowLite,
+  type SofaSellingBasis,
 } from '../lib/mfg-pricing-recompute';
+import { EVERY_FABRIC_PRICE_1, loadSofaFabricTiers, sofaTierOfLine } from '../lib/sofa-fabric-tiers';
+import { sofaFabricChange, soldSofaTier, spreadOverBuild, withSoldSofaTier } from '../lib/sofa-fabric-change';
 import {
   checkAllowedOptions,
   variantsForEditCheck,
@@ -217,7 +227,7 @@ import {
   isProcessingRemovalOnlyRequest,
 } from '../shared/so-processing-date';
 import { ATTRIBUTE_OTHER_REFUSAL, SO_IDENTITY_LOCK_COLS, changedIdentityLockCols, salespersonReattributed } from '../shared/so-identity-lock';
-import { SO_EDIT_AFTER_DO_PERMISSION, SO_EDIT_PRICE_AFTER_DO_PERMISSION, SO_EDIT_LINES_AFTER_DO_PERMISSION, SO_AFTER_DO_CUSTOMER_COLS, AFTER_DO_INVOICED, AFTER_DO_PRICE_FORBIDDEN, AFTER_DO_PRICE_NOT_DELIVERED, AFTER_DO_LINES_FORBIDDEN, afterDoPriceReturnedRefusal, AFTER_DO_SERVICE_ONLY, afterDoBlockedCols, afterDoFieldsRefusal, afterDoHeaderRefusal, afterDoTargetLockedRefusal, pickAfterDoTarget, type AfterDoTarget } from '../shared/so-after-do-edit';
+import { isSoAddressCol, SO_EDIT_AFTER_DO_PERMISSION, SO_EDIT_PRICE_AFTER_DO_PERMISSION, SO_EDIT_LINES_AFTER_DO_PERMISSION, SO_AFTER_DO_CUSTOMER_COLS, AFTER_DO_INVOICED, AFTER_DO_PRICE_FORBIDDEN, AFTER_DO_PRICE_NOT_DELIVERED, AFTER_DO_LINES_FORBIDDEN, afterDoPriceReturnedRefusal, AFTER_DO_SERVICE_ONLY, afterDoBlockedCols, afterDoFieldsRefusal, afterDoHeaderRefusal, afterDoTargetLockedRefusal, pickAfterDoTarget, type AfterDoTarget } from '../shared/so-after-do-edit';
 import { openAfterDo, readAfterDoTargets, catalogSaysService, copyCustomerDetailsToDos, addChargeLineToDo, readDoLinesOfSoLine, copyChargeLineToDo, copyLinePriceToDos, copyLinePriceToInvoices, type DoLineOfSoLine } from '../lib/so-after-do';
 import { planAmendmentChargeAdds } from '../lib/so-amendment-charge-do';
 import { openProductLineAfterDo, openProductLineRemove, afterDoQtyChangeAllowed, propagateLineEditAfterDo, propagateLineRemoveAfterDo, AFTER_DO_LINE_NOT_SETTLED, type AfterDoLineDeps, type OpenProductLineOk } from '../lib/so-after-do-lines';
@@ -257,7 +267,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry, companyCodeById } from '../lib/
 import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { soLineDeliveries, computeSoLifecycle, soCurrentDocNo, soLineShippedSources, resyncInventoryForDo, restampDoActualCost } from './delivery-orders-mfg';
 import { soLineReadySourcePos } from '../lib/source-po-trace';
-import { soLineBoundPoNumbers } from '../lib/so-converted-po';
+import { boundSoLineIds, soLineBoundPoNumbers } from '../lib/so-converted-po';
 import { mrpLineCoverage, type MrpResult } from './mrp';
 import type { Env, Variables } from '../env';
 import { getSupabaseService } from '../../db/supabase';
@@ -319,7 +329,7 @@ async function queueAcSoEdit(
 type SoCoverage = { coverage: Map<string, { source: string; po: string | null; eta: string | null }>; mrp: MrpResult | null };
 export async function soCoverage(c: any, sb: unknown, savedAt: string | null = null): Promise<SoCoverage> {
   try {
-    const mrp = await sharedLiveMrp(sb, c.env.DB, activeCompanyId(c), savedAt).result;
+    const mrp = await coverageMrp(sb, c, savedAt, Date.now);
     return { coverage: mrpLineCoverage(mrp), mrp };
   } catch {
     return { coverage: new Map(), mrp: null };
@@ -637,7 +647,7 @@ const HEADER =
   'total_cost_sen, total_revenue_sen, total_margin_sen, margin_pct_basis, line_count, ' +
   'currency, status, remark2, remark3, remark4, note, sales_exemption_expiry, ' +
   'customer_id, customer_po_image_b64, customer_so_no, hub_id, hub_name, ' +
-  'customer_state, customer_country, customer_delivery_date, processing_date, linked_do_doc_no, ' +
+  'customer_state, customer_country, customer_delivery_date, customer_deliver_by_date, processing_date, linked_do_doc_no, ' +
   'ship_to_address, bill_to_address, install_to_address, subtotal_sen, overdue, ' +
   'email, customer_type, salesperson_id, city, postcode, building_type, ' +
   'emergency_contact_name, emergency_contact_phone, emergency_contact_relationship, target_date, ' +
@@ -668,7 +678,7 @@ const ITEM =
   'line_delivery_date, line_delivery_date_overridden, ' +
   'photo_urls, ' +
   'stock_status, ' +
-  'allocated_batch_no, ' +
+  'allocated_batch_no, c2_order_bound, ' +
   'created_at';
 
 
@@ -758,7 +768,7 @@ export async function soListMoneyKpis(
 mfgSalesOrders.get('/', async (c) => {
   const sb = c.get('supabase');
 
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
 
   if (c.req.query('summary')) {
     let sq = sb
@@ -934,7 +944,7 @@ const customerSoDateOf = (o: { created_at: string | null; so_date: string | null
 
 mfgSalesOrders.get('/customers', async (c) => {
   const sb = c.get('supabase');
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
 
   const viaSql = await soCustomerRowsSql<CustomerSoRow>(c.env, (q) => scopeToCompany(applySoScope(q, scopeIds), c));
   const { data, error } = viaSql ? { data: viaSql, error: null } : await paginateAll<CustomerSoRow>((from, to) => {
@@ -1007,6 +1017,16 @@ registerCrossCategoryRoutes(mfgSalesOrders);
 mfgSalesOrders.get('/cancelled-with-money', cancelledWithMoneyHandler);
 mfgSalesOrders.get('/with-money', ordersWithMoneyHandler);
 mfgSalesOrders.get('/convert-search', convertSearchHandler);
+mfgSalesOrders.get('/lines-batch', async (c) => {
+  const sb = c.get('supabase');
+  const r = await readSoLinesBatch({
+    sb,
+    inCompany: (q) => scopeToCompany(q, c),
+    scopeIds: () => resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c)),
+    gate: (items) => gateSoFinance(c, null, items),
+  }, parseDocNos(c.req.query('docNos')), ITEM);
+  return r.ok ? c.json({ lines: r.lines }) : c.json(r.body, r.status);
+});
 const guarded = (h: (c: any) => Promise<Response>) => async (c: any) => ((await selfScopedSalesBlocked(c, c.req.param('docNo'))) ? c.json({ error: 'not_found' }, 404) : h(c));
 mfgSalesOrders.get('/:docNo/money', guarded(soMoneyHandler));
 mfgSalesOrders.post('/:docNo/money/refund', guarded(soMoneyRefundHandler));
@@ -1104,7 +1124,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
   if (i.error) return c.json(readFailure('so_lines', i.error), 500);
   {
     const d = h.data as { salesperson_id?: number | string | null; access_staff_ids?: string[] | null; open_to_all?: boolean | null };
-    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
+    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
       return c.json({ error: 'not_found' }, 404);
     }
   }
@@ -1293,7 +1313,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
        so_item), so the "Incoming PO" chip names this order's PO, not the PO whose
        FIFO batch its goods happened to ship from (another order's PO on shared
        stock). Same cheap batched link, scoped to the company. */
-    soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
+    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as unknown as Array<{ id: string; company_id?: number | null; c2_order_bound: boolean | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
     // Owner 2026-12-02: hard binding ('po') vs soft binding ('stock') per line.
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
     // Owner 2026-12-02: the document chain behind each line's goods (PO, adjustment, stock take, transfer, return).
@@ -1381,7 +1401,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
   if (i.error) return c.json(readFailure('so_lines', i.error), 500);
   {
     const d = h.data as { salesperson_id?: number | string | null; access_staff_ids?: string[] | null; open_to_all?: boolean | null };
-    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
+    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
       return c.json({ error: 'not_found' }, 404);
     }
   }
@@ -1391,7 +1411,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
       (r) => r.item_group as string | null | undefined,
     ),
   );
-  const [remainingMap, deliveriesMap, shippedTraceMap, cov, nonSellingWh, freezeRes] = await Promise.all([
+  const [remainingMap, deliveriesMap, shippedTraceMap, cov, nonSellingWh, freezeRes, dsPiecesMap] = await Promise.all([
     soDeliveredCounts(sb, [docNo]),
     soLineDeliveries(sb, itemRows.map((it) => it.id)),
     soLineShippedSources(sb, itemRows.map((it) => it.id)),
@@ -1400,12 +1420,15 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
     // warehouses may not promise (owner ruling 2026-09-08).
     loadNonSellingWarehouses(sb),
     readSoLineFreeze(sb, docNo),
+    loadOrderDsPieces(sb, activeCompanyId(c) ?? null, itemRows as Array<{ id: string; item_code?: string | null; allocated_batch_no?: string | null; warehouse_id?: string | null }>),
   ]);
   const coverageMap = cov.coverage;
+  const awaitingTransfer = linesAwaitingTransfer(cov.mrp, await loadTransfersInTransit(c));
   const readyPosMap = await soLineReadySourcePos(sb, activeCompanyId(c) ?? null, cov.mrp, itemRows as Array<{ id: string; item_group?: string | null; qty?: number | null; stock_status?: string | null; allocated_batch_no?: string | null }>);
+  applyDsPieces(readyPosMap, dsPiecesMap);
   // Owner 2026-09-22: the line's OWN incoming PO — see the /:docNo detail note.
   const [boundPoMap, bindingMap] = await Promise.all([
-    soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
+    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as unknown as Array<{ id: string; company_id?: number | null; c2_order_bound: boolean | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
   ]);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
@@ -1446,6 +1469,8 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
       shipped_source_pos: shippedPos,
       shipped_source_adj: (shippedTrace?.adjQty ?? 0) > 0,
       ready_source_pos: readyPosMap.get(it.id) ?? [],
+      ds_pieces: dsPiecesMap.get(it.id) ?? [],
+      transfer_pending: awaitingTransfer.get(it.id) ?? null,
       bound_source_pos: boundPoMap.get(it.id)?.pos ?? [],
       bound_source_po_etas: boundPoMap.get(it.id)?.etas ?? {},
       ...(bindingMap.get(it.id) ?? { binding_kind: null, binding_ref: null }),
@@ -2171,7 +2196,6 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     }
   }
 
-  const sofaModulePricesByIdx = new Map<number, Record<string, number> | null>();
   const hasDeclaredExtra = items.some((it) =>
     Number((it.variants as { extraAddonAmountRM?: unknown } | null)?.extraAddonAmountRM ?? 0) > 0);
   let autoSkuEnabled = false;
@@ -2190,10 +2214,11 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
   }
 
   const fabricRowByCode = await loadFabricsByCodes(
-    sb, items.map((it) => (it.variants as { fabricCode?: string } | null)?.fabricCode ?? null));
+    sb, items.map((it) => (it.variants as { fabricCode?: string } | null)?.fabricCode ?? null), activeCompanyId(c));
   const sellingTiersByFabricId = await loadFabricSellingTiersByIds(
-    sb, items.map((it) => (it.variants as { fabricId?: string } | null)?.fabricId ?? null));
-  const sofaModulePricesMemo = new Map<string, Promise<Record<string, number> | null>>();
+    sb, items.map((it) => (it.variants as { fabricId?: string } | null)?.fabricId ?? null), activeCompanyId(c));
+  const sofaFabricTiers = lineProducts.some((p) => p?.category === 'SOFA') ? await loadSofaFabricTiers(sb, c) : EVERY_FABRIC_PRICE_1;
+  const sofaModulePricesMemo = new Map<string, ReturnType<typeof loadModelSofaModulePrices>>();
   const sofaModuleCostRowsMemo = new Map<string, Promise<SofaModuleCostRowLite[] | null>>();
   const createPosTablet = await isPosTabletCaller(c);
   const recomputes: Array<RecomputedLine | null> = await Promise.all(items.map(async (it, idx) => {
@@ -2204,7 +2229,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     const fabricId = ((it.variants as { fabricId?: string } | null)?.fabricId ?? '').trim();
     const fabric = fabricCode ? (fabricRowByCode.get(fabricCode) ?? null) : null;
     const sellingTiers = fabricId ? (sellingTiersByFabricId.get(fabricId) ?? null) : null;
-    let sofaModulePrices: Record<string, number> | null = null;
+    let sofaSelling: SofaSellingBasis | null = null;
     let sofaModuleCostRows: SofaModuleCostRowLite[] | null = null;
     if (product?.category === 'SOFA') {
       const depth = String((it.variants as { depth?: unknown } | null)?.depth ?? '24');
@@ -2220,9 +2245,10 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
         pendingCost = loadModelSofaModuleCostRows(sb, product.base_model, companyId);
         sofaModuleCostRowsMemo.set(costKey, pendingCost);
       }
-      [sofaModulePrices, sofaModuleCostRows] = await Promise.all([pending, pendingCost]);
+      const [prices, costRows] = await Promise.all([pending, pendingCost]);
+      sofaSelling = prices && { prices, tier: sofaTierOfLine(sofaFabricTiers, it.variants) };
+      sofaModuleCostRows = costRows;
     }
-    sofaModulePricesByIdx.set(idx, sofaModulePrices);
     const draft: MfgItemForRecompute = {
       itemCode,
       itemGroup:      String(it.itemGroup ?? 'others'),
@@ -2233,8 +2259,13 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     };
     const pwpBaseSen = pwpBaseByIdx.get(idx) ?? freeGiftBaseByIdx.get(idx) ?? null;
     const pwpSofaComboIds = pwpSofaByIdx.get(idx) ?? null;
-    return recomputeFromSnapshot(draft, product, fabric, cachedConfig, cachedCombos, sofaModulePrices, sellingTiers, cachedFabricAddonConfig, pwpBaseSen, pwpSofaComboIds, cachedSpecialAddons, sofaModuleCostRows, cachedModelOverrides, cachedCompartmentOverrides, erpLineTrust(createPosTablet, Number(it.unitPriceSen ?? 0), it.zeroPriceIntended, false));
+    return recomputeFromSnapshot(draft, product, fabric, cachedConfig, cachedCombos, sofaSelling, sellingTiers, cachedFabricAddonConfig, pwpBaseSen, pwpSofaComboIds, cachedSpecialAddons, sofaModuleCostRows, cachedModelOverrides, cachedCompartmentOverrides, erpLineTrust(createPosTablet, Number(it.unitPriceSen ?? 0), it.zeroPriceIntended, false));
   }));
+  items.forEach((it, idx) => {
+    if (it.variants && lineProducts[idx]?.category === 'SOFA') {
+      it.variants = withSoldSofaTier(it.variants as Record<string, unknown>, recomputes[idx]?.sofa_price_tier ?? null);
+    }
+  });
   for (const [idx, rewardIds] of pwpSofaByIdx) {
     if (!(recomputes[idx]?.sofaComboIds ?? []).some((id) => rewardIds.includes(id))) {
       await rollbackPwpClaims();
@@ -2325,12 +2356,15 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     const discount = Number(it.discountSen ?? 0);
     const lineTotal = senOrZero((qty * unit) - discount);
     const itemCode = String(it.itemCode ?? '');
-    const unitCost = senOrZero(
-      recomputed && recomputed.unit_cost_sen > 0
-        ? recomputed.unit_cost_sen
-        : await snapshotUnitCostSen(sb, itemCode, Number(it.unitCostSen ?? 0), c),
-    );
-    const lineCost = senOrZero(unitCost * qty);
+    const costPctBp = productCostPctBp(lineProducts[idx] ?? null);
+    const unitCost = costPctBp != null
+      ? unitCostAtPctSen(lineTotal, qty, costPctBp)
+      : senOrZero(
+        recomputed && recomputed.unit_cost_sen > 0
+          ? recomputed.unit_cost_sen
+          : await snapshotUnitCostSen(sb, itemCode, Number(it.unitCostSen ?? 0), c),
+      );
+    const lineCost = costPctBp != null ? lineCostAtPctSen(lineTotal, costPctBp) : senOrZero(unitCost * qty);
     const group = String(it.itemGroup ?? '').toLowerCase();
     total += lineTotal;
     totalCost += lineCost;
@@ -2377,6 +2411,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
       unit_cost_sen: unitCost,
       line_cost_sen: lineCost,
       line_margin_sen: lineTotal - lineCost,
+      cost_pct_bp: costPctBp,
       divan_price_sen:         recomputed?.divan_price_sen ?? 0,
       leg_price_sen:           recomputed?.leg_price_sen ?? 0,
       special_order_price_sen: recomputed?.special_order_sen ?? 0,
@@ -2391,7 +2426,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
 
     if (group === 'sofa') {
       const product = lineProducts[idx] ?? null;
-      const modulePrices = sofaModulePricesByIdx.get(idx) ?? null;
+      const modulePrices = recomputed?.sofa_module_prices_sen ?? null;
       if (!modulePrices && product?.base_model) {
         // eslint-disable-next-line no-console
         console.warn(`[so-create] no module prices for ${product.base_model} — sofa split uses equal weights`);
@@ -2989,6 +3024,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     customer_birthday: dateOrNull(body.customerBirthday),
     customer_gender: (body.customerGender as string) ?? null,
     customer_delivery_date: dateOrNull(body.customerDeliveryDate),
+    customer_deliver_by_date: dateOrNull(body.customerDeliverByDate),
     sales_exemption_expiry: dateOrNull(body.customerDeliveryDate),
     /* PR #144 — Commander: "当我已经 create 好了这个 sales order 的时候，
        为什么我点进去 edit processing 的 delivery date 时，怎么没看到呢".
@@ -3889,6 +3925,7 @@ export const patchMfgSalesOrderStatusHandler = async (c: any) => {
       createdBy: c.get('houzsUser')?.id ?? null,
     });
   }
+  await issueDepositInvoicesOnceLive(sb, { companyId: co.companyId, soDocNo: docNo, fromStatus: fromNorm, toStatus });
 
   if (toStatus === 'CANCELLED' && fromNorm !== 'CANCELLED' && fromNorm !== 'DRAFT') {
     try {
@@ -4113,9 +4150,11 @@ async function recomputeDeliveryFeeAttempt(
   sb: any, docNo: string, sourceDocNo: string | null, c: any,
 ): Promise<DeliveryFeeCoreResult | typeof STALE_DERIVATION> {
   const { data: lineRows } = await sb.from('mfg_sales_order_items')
-    .select('id, item_code, item_group, total_sen, unit_price_sen, discount_sen, qty, line_no, variants')
+    /* owner 2026-12-16, the Supabase egress goal. Only the build key is read off `variants` here; whole, the column was
+        11.7 KB of the 58.6 KB a one-line edit pulled (tests/soLineEditEgress.test.ts). */
+    .select('id, item_code, item_group, total_sen, unit_price_sen, discount_sen, qty, line_no, build_key:variants->buildKey')
     .eq('doc_no', docNo).eq('cancelled', false);
-  const lines = (lineRows ?? []) as Array<{ id: string; item_code: string; item_group: string | null; total_sen: number | null; unit_price_sen: number | null; discount_sen: number | null; qty: number | null; line_no: number | null; variants: Record<string, unknown> | null }>;
+  const lines = (lineRows ?? []) as Array<{ id: string; item_code: string; item_group: string | null; total_sen: number | null; unit_price_sen: number | null; discount_sen: number | null; qty: number | null; line_no: number | null; build_key: unknown }>;
   const deliveryLines = lines.filter((l) => isDeliveryFeeServiceCode(l.item_code));
   /* A fee line already on a DO / SI is frozen (owner 2026-09-15): the rebuild would rewrite it, so it does not run. */
   if (deliveryLines.length > 0) { const fr = await readSoLineFreeze(sb, docNo); if (!fr.ok || deliveryLines.some((l) => fr.freeze.unlinked || fr.freeze.frozenLineIds.has(l.id))) return null; }
@@ -4177,7 +4216,7 @@ async function recomputeDeliveryFeeAttempt(
           category: prod?.category ?? l.item_group ?? null,
           modelId: prod?.model_id ?? null,
           sizeCode: prod?.size_code ?? null,
-          buildKey: ((l.variants as { buildKey?: unknown } | null)?.buildKey as string | null) ?? null,
+          buildKey: (l.build_key as string | null) ?? null,
         };
       }),
     );
@@ -4310,6 +4349,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
     ['customerSoNo', 'customer_so_no'],
     ['hubId', 'hub_id'], ['hubName', 'hub_name'],
     ['customerDeliveryDate', 'customer_delivery_date'],
+    ['customerDeliverByDate', 'customer_deliver_by_date'],
     ['processingDate', 'processing_date'],
     ['amendDateFromCustomer', 'amend_date_from_customer'],
     ['amendedDeliveryDate', 'amended_delivery_date'],
@@ -4354,7 +4394,8 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
       updates[to] = isDateColumn(to) ? dateOrNull(body[from]) : body[from];
     }
   }
-  await fitAddressIfTouched(sb, c, docNo, updates);
+  const oldTownCleared = await fitAddressIfTouched(sb, c, docNo, updates);
+  for (const col of oldTownCleared) body[col] = updates[col];
   /* Mig 0175 (owner 2026-07-22) — canonicalize customer_state at write so a
      PATCH that sends 'PENANG' / 'Kl' / 'W.P. Kuala Lumpur' lands as the exact
      my_localities spelling. Foreign state names (China, SG) round-trip
@@ -4412,10 +4453,8 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
     delete updates[to];
     delete body[from];
   }
-  if ('customer_delivery_date' in updates) {
-    const stored = beforeRecord.status === 'DRAFT' ? null : beforeRecord.sales_exemption_expiry as string | null;
-    const seed = exemptionExpirySeed(stored, updates['customer_delivery_date'] as string | null);
-    if (seed) updates['sales_exemption_expiry'] = seed;
+  if ('customer_delivery_date' in updates && updates['customer_delivery_date']) {
+    updates['sales_exemption_expiry'] = updates['customer_delivery_date'];
   }
 
   const hasHeaderFieldChanges = Object.keys(updates).length > 0;
@@ -4430,8 +4469,17 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
   }
   if (lease.refusal === 'held') return c.json(SO_EDIT_LEASE_CONFLICT, 409);
 
+  const addressDraft = reserveForLineWrites && body.confirmAddress !== true ? addressDraftOf(body) : null;
+  if (addressDraft) {
+    await fitAddressIfTouched(sb, c, docNo, addressDraft);
+    if (addressDraft.customer_state !== undefined) addressDraft.customer_state = canonicalizeMyState(addressDraft.customer_state as string | null);
+    const check = addressDraftCheck(addressDraft, beforeRecord, docNo);
+    if (check) return refuseWithoutWriting(c, check, 409);
+  }
+  const addressConfirmed = body.confirmAddress === true ? { addressConfirmed: true } : {};
+
   if (reserveForLineWrites && lease.active === requestedLeaseToken) {
-    return c.json({ ok: true, docNo, version: currentVersion, reserved: true, leaseToken: requestedLeaseToken });
+    return c.json({ ok: true, docNo, version: currentVersion, reserved: true, leaseToken: requestedLeaseToken, ...addressConfirmed });
   }
 
   const headerGrace = body.version === undefined;
@@ -4845,6 +4893,8 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
         const blocked = afterDoBlockedCols(changedLocked);
         if (blocked.length > 0) return c.json(afterDoFieldsRefusal(blocked), 409);
         afterDoCopyCols = changedLocked;
+        const check = body.confirmAddress !== true && changedLocked.some(isSoAddressCol) ? addressCheck({ ...beforeRow, ...updates }, beforeRow, docNo) : null;
+        if (check) return refuseWithoutWriting(c, check, 409);
       } else if (lock) {
         return c.json({
           error: 'so_identity_locked',
@@ -4893,7 +4943,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
   resolvedNewCustomerId = cas.resolved_customer_id ?? null;
 
   if (!hasHeaderFieldChanges && reserveForLineWrites) {
-    return c.json({ ok: true, docNo, version: savedVersion, reserved: true, leaseToken: operationLeaseToken });
+    return c.json({ ok: true, docNo, version: savedVersion, reserved: true, leaseToken: operationLeaseToken, ...addressConfirmed });
   }
 
   let crossCategoryRedetect: { isFollowup: boolean; sourceDocNo: string | null; total: number } | null = null;
@@ -4949,9 +4999,9 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
   let doCopyFailed: string[] = [];
   if (afterDo && afterDoCopyCols.length > 0) {
     const { data: soRow, error: soRowErr } = await sb.from('mfg_sales_orders')
-      .select(Object.keys(SO_AFTER_DO_CUSTOMER_COLS).join(', ')).eq('doc_no', docNo).maybeSingle();
+      .select([...Object.keys(SO_AFTER_DO_CUSTOMER_COLS), 'customer_state'].join(', ')).eq('doc_no', docNo).maybeSingle();
     doCopyFailed = soRow && !soRowErr
-      ? await copyCustomerDetailsToDos(sb, { companyId: afterDo.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo }, soRow as Record<string, unknown>, afterDoCopyCols, afterDo.targets)
+      ? await copyCustomerDetailsToDos(sb, { companyId: afterDo.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo }, soRow as Record<string, unknown>, afterDoCopyCols, beforeRecord, afterDo.targets, body.confirmAddress === true, oldTownCleared)
       : afterDo.targets.map((t) => t.do_number ?? t.id);
   }
 
@@ -5041,15 +5091,23 @@ mfgSalesOrders.patch('/:docNo', patchMfgSalesOrderHeaderHandler);
 
 export async function recomputeTotals(sb: any, docNo: string, c: any) {
   const { data: items, error: itemsErr } = await sb.from('mfg_sales_order_items')
-    .select('id, item_code, item_group, variants, qty, total_sen, line_cost_sen, line_margin_sen, set_cost_day')
+    /* owner 2026-12-16, the Supabase egress goal. The set-cost spread reads three members of `variants` — the fabric code and
+        the height pair sofaHeightKey() folds — so only those are asked for, and
+        the object handed on carries exactly them. Whole, this read was 11.7 KB of
+        the 58.6 KB a one-line edit pulled (tests/soLineEditEgress.test.ts). */
+    .select('id, item_code, item_group, fabric_code:variants->fabricCode, depth:variants->depth, seat_height:variants->seatHeight, qty, total_sen, line_cost_sen, line_margin_sen, set_cost_day, cost_pct_bp, cost_typed_sen')
     .eq('doc_no', docNo).eq('cancelled', false);
   if (itemsErr) {
     /* eslint-disable-next-line no-console */
     console.error('[so-recompute] item read failed — header left unchanged:', docNo, itemsErr.message);
     return;
   }
-  type Row = { id: string; item_code: string; item_group: string; variants: Record<string, unknown> | null; qty: number; total_sen: number; line_cost_sen: number; line_margin_sen: number | null; set_cost_day?: string | null };
-  const rows = (items ?? []) as Row[];
+  type Row = { id: string; item_code: string; item_group: string; variants: Record<string, unknown> | null; qty: number; total_sen: number; line_cost_sen: number; line_margin_sen: number | null; set_cost_day?: string | null; cost_pct_bp?: number | null; cost_typed_sen?: number | null };
+  type SpecRow = Omit<Row, 'variants'> & { fabric_code: unknown; depth: unknown; seat_height: unknown };
+  const rows: Row[] = ((items ?? []) as SpecRow[]).map(({ fabric_code, depth, seat_height, ...r }) => ({
+    ...r,
+    variants: { fabricCode: fabric_code, depth, seatHeight: seat_height },
+  }));
 
   const ruleTwoSets = new Set(rows.filter((r) => r.set_cost_day).map((r) => sofaModelOf(r.item_code)));
   const sofaRows = rows.filter((r) => (r.item_group ?? '').toLowerCase() === 'sofa' && !ruleTwoSets.has(sofaModelOf(r.item_code)));
@@ -5109,6 +5167,29 @@ export async function recomputeTotals(sb: any, docNo: string, c: any) {
         }
       }
     }
+  }
+
+  for (const it of rows) {
+    const pctLineCost = heldLineCostSen(it);
+    if (pctLineCost === null || Number(it.line_cost_sen) === pctLineCost) continue;
+    const { error: pctErr } = await scopeToCompany(
+      sb.from('mfg_sales_order_items').update({
+        unit_cost_sen: Math.round(pctLineCost / Math.max(1, it.qty || 1)),
+        line_cost_sen: pctLineCost,
+        line_margin_sen: (it.total_sen || 0) - pctLineCost,
+      }).eq('id', it.id),
+      c,
+    );
+    if (pctErr) {
+      if (sb?.__atomicCommand === true) {
+        throw new Error(`SO cost % line update failed: ${pctErr.message}`);
+      }
+      // eslint-disable-next-line no-console -- the order keeps its old totals; this line is the only trace
+      console.error('[so-recompute] cost % line update failed — header left unchanged:', docNo, it.id, pctErr.message);
+      return;
+    }
+    it.line_cost_sen = pctLineCost;
+    it.line_margin_sen = (it.total_sen || 0) - pctLineCost;
   }
 
   for (const it of rows) {
@@ -5352,21 +5433,22 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
   const [cachedConfig, productLite, fabricLite, sofaCombosLite, sellingTiersLite, fabricAddonConfigLite, specialAddonsLite, modelOverridesLite, compartmentOverridesLite] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
     loadProductByCode(sb, itemCodeStr, activeCompanyId(c)),
-    loadFabricByCode(sb, variantsObj?.fabricCode ?? null),
+    loadFabricByCode(sb, variantsObj?.fabricCode ?? null, activeCompanyId(c)),
     loadSellingSofaCombos(sb, c),
-    loadFabricSellingTiers(sb, (variantsObj as { fabricId?: string } | null)?.fabricId ?? null),
+    loadFabricSellingTiers(sb, (variantsObj as { fabricId?: string } | null)?.fabricId ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
     loadModelFabricTierOverrides(sb),
     loadCompartmentFabricTierOverrides(sb),
   ]);
-  const [sofaModulePricesLite, sofaModuleCostRowsLite] = productLite?.category === 'SOFA'
+  const [sofaSellingLite, sofaModuleCostRowsLite] = productLite?.category === 'SOFA'
     ? await Promise.all([
-        loadModelSofaModulePrices(
+        loadSofaSellingBasis(
           sb,
+          c,
           productLite.base_model,
           String((variantsObj as { depth?: unknown } | null)?.depth ?? '24'),
-          activeCompanyId(c),
+          variantsObj,
         ),
         loadModelSofaModuleCostRows(sb, productLite.base_model, activeCompanyId(c)),
       ])
@@ -5472,7 +5554,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
     fabricLite,
     cachedConfig,
     sofaCombosLite,
-    sofaModulePricesLite,
+    sofaSellingLite,
     sellingTiersLite,
     fabricAddonConfigLite,
     addLinePwpBaseSen,
@@ -5483,6 +5565,9 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
     compartmentOverridesLite,
     erpLineTrust(addLinePosTablet, Number(it.unitPriceSen ?? 0), it.zeroPriceIntended, false),
   );
+  if (it.variants && productLite?.category === 'SOFA') {
+    it.variants = withSoldSofaTier(it.variants as Record<string, unknown>, recomputed.sofa_price_tier);
+  }
   /* Pricing trust boundary (Owner 2026-05-31, see isPosTabletCaller). POS tablet
      roles are drift-rejected + take the server price; Backend / office authors
      set the selling price freely.
@@ -5513,10 +5598,13 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
     }, 422);
   }
   const lineTotal = (qty * unit) - discount;
-  const unitCost = recomputed.unit_cost_sen > 0
-    ? recomputed.unit_cost_sen
-    : await snapshotUnitCostSen(sb, itemCodeStr, Number(it.unitCostSen ?? 0), c);
-  const lineCost = unitCost * qty;
+  const addCostPctBp = productCostPctBp(productLite ?? null);
+  const unitCost = addCostPctBp != null
+    ? unitCostAtPctSen(lineTotal, qty, addCostPctBp)
+    : recomputed.unit_cost_sen > 0
+      ? recomputed.unit_cost_sen
+      : await snapshotUnitCostSen(sb, itemCodeStr, Number(it.unitCostSen ?? 0), c);
+  const lineCost = addCostPctBp != null ? lineCostAtPctSen(lineTotal, addCostPctBp) : unitCost * qty;
   const sizeSkuMap = await loadSizeSkuMap(sb, [itemCodeStr], c);
   const hasExplicitLineDate = it.lineDeliveryDate !== undefined && it.lineDeliveryDate !== null;
   const lineDeliveryDate = hasExplicitLineDate
@@ -5574,6 +5662,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
     unit_cost_sen: unitCost,
     line_cost_sen: lineCost,
     line_margin_sen: lineTotal - lineCost,
+    cost_pct_bp: addCostPctBp,
     divan_price_sen:         recomputed.divan_price_sen,
     leg_price_sen:           recomputed.leg_price_sen,
     special_order_price_sen: recomputed.special_order_sen,
@@ -5592,7 +5681,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
     Array.isArray(addLineCells) && addLineCells.length > 0 &&
     productLite.base_model
   ) {
-    if (!sofaModulePricesLite && productLite.base_model) {
+    if (!sofaSellingLite && productLite.base_model) {
       // eslint-disable-next-line no-console
       console.warn(`[so-add-line] no module prices for ${productLite.base_model} — sofa split uses equal weights`);
     }
@@ -5601,7 +5690,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
       cells: addLineCells,
       buildUnitPriceSen: unit,
       buildUnitCostSen: unitCost,
-      modulePrices: sofaModulePricesLite, moduleCostsSen: recomputed.sofa_module_costs_sen,
+      modulePrices: recomputed.sofa_module_prices_sen, moduleCostsSen: recomputed.sofa_module_costs_sen,
       depth: String((it.variants as { depth?: unknown } | null)?.depth ?? '24'),
     });
     if (split && split.length > 0) {
@@ -5830,7 +5919,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
 
   const { data: prev } = await scopeSoItemToDocument(
     sb.from('mfg_sales_order_items')
-      .select('qty, unit_price_sen, discount_sen, unit_cost_sen, total_sen, item_code, item_group, description, description2, uom, variants, remark, cancelled'),
+      .select('qty, unit_price_sen, discount_sen, unit_cost_sen, cost_pct_bp, cost_typed_sen, total_sen, item_code, item_group, description, description2, uom, variants, remark, cancelled, warehouse_id, line_delivery_date, line_delivery_date_overridden'),
     docNo,
     itemId,
   ).maybeSingle();
@@ -5884,7 +5973,10 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
     return c.json({ error: 'sofa_combo_accessory_locked', reason: 'An accessory included in a sofa combo keeps its SKU and quantity. Add extra accessories as a new line.' }, 409);
   }
   if (it.variants !== undefined) {
-    const next = { ...((it.variants && typeof it.variants === 'object' && !Array.isArray(it.variants) ? it.variants : {}) as Record<string, unknown>) };
+    const next = withSoldSofaTier(
+      (it.variants && typeof it.variants === 'object' && !Array.isArray(it.variants) ? it.variants : {}) as Record<string, unknown>,
+      soldSofaTier(prev.variants as Record<string, unknown> | null),
+    );
     delete next.sofaComboIncluded;
     delete next.sofaAccessoryGroupKey;
     if ((prev.variants as Record<string, unknown> | null)?.sofaAccessoryGroupKey) next.sofaAccessoryGroupKey = (prev.variants as Record<string, unknown>).sofaAccessoryGroupKey;
@@ -5904,14 +5996,6 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   const patchGroupOf = await skuCategoryResolver(sb, [{ materialKind: 'mfg_product', itemCode: itemCodeAfter }], activeCompanyId(c) ?? null);
   const itemGroupAfter = patchGroupOf({ materialKind: 'mfg_product', itemCode: itemCodeAfter, itemGroup: it.itemGroup }) ?? prev.item_group;
 
-  const canonJson = (o: unknown): string => {
-    if (o == null) return 'null';
-    if (typeof o !== 'object') return JSON.stringify(o);
-    if (Array.isArray(o)) return '[' + o.map(canonJson).join(',') + ']';
-    return '{' + Object.keys(o as Record<string, unknown>).sort()
-      .map((k) => JSON.stringify(k) + ':' + canonJson((o as Record<string, unknown>)[k]))
-      .join(',') + '}';
-  };
   const variantsChanged = it.variants !== undefined
     && canonJson(variantsAfter ?? null) !== canonJson((prev as { variants?: unknown }).variants ?? null);
   const itemCodeChangedOnPatch = it.itemCode !== undefined && String(it.itemCode) !== prev.item_code;
@@ -5962,21 +6046,22 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
     const [cfg, prodLite, fabLite, sofaCombosPatch, sellingTiersPatch, fabricAddonConfigPatch, specialAddonsPatch, modelOverridesPatch, compartmentOverridesPatch] = await Promise.all([
       loadMaintenanceConfig(sb, activeCompanyId(c)),
       loadProductByCode(sb, itemCodeAfter, activeCompanyId(c)),
-      loadFabricByCode(sb, variantsAfter?.fabricCode ?? null),
+      loadFabricByCode(sb, variantsAfter?.fabricCode ?? null, activeCompanyId(c)),
       loadSellingSofaCombos(sb, c),
-      loadFabricSellingTiers(sb, (variantsAfter as { fabricId?: string } | null)?.fabricId ?? null),
+      loadFabricSellingTiers(sb, (variantsAfter as { fabricId?: string } | null)?.fabricId ?? null, activeCompanyId(c)),
       loadFabricTierAddonConfig(sb, activeCompanyId(c)),
       loadSpecialAddons(sb, activeCompanyId(c)),
       loadModelFabricTierOverrides(sb),
       loadCompartmentFabricTierOverrides(sb),
     ]);
-    const [sofaModulePricesPatch, sofaModuleCostRowsPatch] = prodLite?.category === 'SOFA'
+    const [sofaSellingPatch, sofaModuleCostRowsPatch] = prodLite?.category === 'SOFA'
       ? await Promise.all([
-          loadModelSofaModulePrices(
+          loadSofaSellingBasis(
             sb,
+            c,
             prodLite.base_model,
             String((variantsAfter as { depth?: unknown } | null)?.depth ?? '24'),
-            activeCompanyId(c),
+            variantsAfter,
           ),
           loadModelSofaModuleCostRows(sb, prodLite.base_model, activeCompanyId(c)),
         ])
@@ -5993,7 +6078,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
       fabLite,
       cfg,
       sofaCombosPatch,
-      sofaModulePricesPatch,
+      sofaSellingPatch,
       sellingTiersPatch,
       fabricAddonConfigPatch,
       null,
@@ -6013,6 +6098,9 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
         server:   recomputedPatch.unit_price_sen,
         breakdown: recomputedPatch.breakdown,
       }, 400);
+    }
+    if (it.variants && recomputedPatch.sofa_price_tier && !prevIsReward && !prevIsAccessoryComboParent) {
+      it.variants = withSoldSofaTier(it.variants as Record<string, unknown>, recomputedPatch.sofa_price_tier);
     }
   }
   const unit = (isFreeItemLine(prev.variants) || prevIsIncludedAccessory)
@@ -6036,7 +6124,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   /* The total floor that stood here (Loo 2026-06-11) is GONE — owner ruling,
      relayed 2026-08-18: a POS caller may lower a line. `posTablet` still gates
      the pricing_drift check below, which is a different rule and stays. */
-  const { unitCost, lineCost, costDay, later: laterChange, changeDay } = await priceLineEdit(sb, c, docNo, {
+  const { unitCost, lineCost, costDay, later: laterChange, changeDay, costPctBp, typedWrite } = await priceLineEdit(sb, c, docNo, {
     prev, explicitUnitCostSen: it.unitCostSen !== undefined ? Number(it.unitCostSen) : 0,
     newItemCode: it.itemCode !== undefined ? String(it.itemCode ?? '') : null,
     qty, unit, discount, itemCodeAfter, itemGroupAfter, variantsAfter: variantsAfter ?? null, recomputed: recomputedPatch,
@@ -6046,7 +6134,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   const updates: Record<string, unknown> = {
     qty, unit_price_sen: unit, discount_sen: discount, unit_cost_sen: unitCost,
     total_sen: lineTotal, total_inc_sen: lineTotal, balance_sen: lineTotal,
-    line_cost_sen: lineCost, line_margin_sen: lineTotal - lineCost,
+    line_cost_sen: lineCost, line_margin_sen: lineTotal - lineCost, cost_pct_bp: costPctBp, ...typedWrite,
     ...(costDay ? { cost_day: costDay } : {}),
   };
   if (recomputedPatch) {
@@ -6138,7 +6226,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
     catch (e) { console.error('[so-line-cancel] PO slice release failed; the allocation sweep retries it:', itemId, e); } // eslint-disable-line no-console -- the failure is logged for ops; the response already reflects the saved line
   }
   if (costDay) await recostSofaSetsAfterWrite(sb, c, docNo, laterChange, changeDay, [{ id: itemId, item_code: itemCodeAfter, item_group: itemGroupAfter }, { item_code: prev.item_code, item_group: prev.item_group }], true);
-  await reconcileFreeGiftLinesForSo(sb, docNo, c);
+  const giftLinesMoved = await reconcileFreeGiftLinesForSo(sb, docNo, c);
   lap('line-free-gift');
   await rederiveDeliveryFee(sb, docNo, c);
   lap('line-delivery-fee');
@@ -6172,7 +6260,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   }
 
   lap('line-audit');
-  deferAllocationRecompute(c, sb, 'post-line-edit');
+  if (lineEditNeedsSweep(prev as unknown as Record<string, unknown>, updates, giftLinesMoved)) deferAllocationRecompute(c, sb, 'post-line-edit');
 
   await queueAcSoEdit(c, docNo);
   lap('line-ac-queue');
@@ -6379,10 +6467,10 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
   const [cfg, prodLite, fabPrev, fabNext, tiersPrev, tiersNext, addonCfg, specialDefs, modelOverrides, compartmentOverrides] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
     loadProductByCode(sb, prev.item_code, activeCompanyId(c)),
-    loadFabricByCode(sb, (prevVariants.fabricCode as string | undefined) ?? null),
-    loadFabricByCode(sb, (nextVariants.fabricCode as string | undefined) ?? null),
-    loadFabricSellingTiers(sb, (prevVariants.fabricId as string | undefined) ?? null),
-    loadFabricSellingTiers(sb, (nextVariants.fabricId as string | undefined) ?? null),
+    loadFabricByCode(sb, (prevVariants.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
+    loadFabricByCode(sb, (nextVariants.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
+    loadFabricSellingTiers(sb, (prevVariants.fabricId as string | undefined) ?? null, activeCompanyId(c)),
+    loadFabricSellingTiers(sb, (nextVariants.fabricId as string | undefined) ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
     loadModelFabricTierOverrides(sb),
@@ -6398,16 +6486,17 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
      the same way the create path does. They also price an add-on set by
      compartment (2990 owner 2026-10-26), so they are read BEFORE the snapshots. */
   let tbcCells: string[] = [];
+  let buildRows: Array<{ id: string; item_code: string; qty: number; unit_price_sen: number; discount_sen: number | null; line_cost_sen: number | null; variants: Record<string, unknown> | null }> = [];
   if (category === 'SOFA') {
     const buildKeyForCells = (prevVariants.buildKey as string | undefined) ?? null;
     if (buildKeyForCells) {
       const { data: cellRows } = await sb.from('mfg_sales_order_items')
-        .select('item_code, variants')
+        .select('id, item_code, qty, unit_price_sen, discount_sen, line_cost_sen, variants')
         .eq('doc_no', docNo).eq('cancelled', false)
         .filter('variants->>buildKey', 'eq', buildKeyForCells);
+      buildRows = (cellRows ?? []) as typeof buildRows;
       tbcCells = buildCompartmentsFromModuleLines(
-        ((cellRows ?? []) as Array<{ item_code: string; variants: Record<string, unknown> | null }>)
-          .map((r) => ({ item_code: r.item_code, buildKey: String((r.variants ?? {}).buildKey ?? '') })),
+        buildRows.map((r) => ({ item_code: r.item_code, buildKey: String((r.variants ?? {}).buildKey ?? '') })),
         buildKeyForCells,
       );
     } else {
@@ -6439,25 +6528,50 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
   const costDeltaSen = after.unit_cost_sen - before.unit_cost_sen;
 
   const isFreeItemGrandfathered = isFreeItemLine(prevVariants) || isStoredIncludedSofaAccessory(prev);
+  /* 2990 owner 2026-12-25: a sofa sells at its fabric's own Price 1-4, so a new
+     fabric moves the WHOLE build, on top of the line's own add-ons above. */
+  const fabricChange = category === 'SOFA' && ('fabricCode' in patch || 'fabricId' in patch)
+    ? await sofaFabricChange(sb, c, {
+        baseModel: prodLite?.base_model ?? null,
+        lines: buildRows.length > 0 ? buildRows : [{ item_code: prev.item_code, variants: prevVariants }],
+        before: prevVariants,
+        after: nextVariants,
+      })
+    : null;
+  if (fabricChange && !fabricChange.ok) return c.json({ error: fabricChange.error, reason: fabricChange.reason }, 409);
+  const buildDeltaSen = fabricChange && !isFreeItemGrandfathered ? fabricChange.deltaSen : 0;
+  const buildUnitById = new Map<string, number>();
+  if (buildDeltaSen !== 0 && buildRows.length > 1) {
+    const units = spreadOverBuild(buildRows.map((r) => Number(r.unit_price_sen)), buildDeltaSen);
+    buildRows.forEach((r, i) => buildUnitById.set(r.id, units[i]!));
+  }
+  const persistedVariants = fabricChange ? withSoldSofaTier(nextVariants, fabricChange.soldAt) : nextVariants;
   /* The total floor that stood here (Loo 2026-06-11) is GONE — owner ruling,
      relayed 2026-08-18. A TBC edit may lower the line. */
   const qty = Number(prev.qty);
-  const newUnit = isFreeItemGrandfathered ? 0 : Math.max(0, Number(prev.unit_price_sen) + sellingDeltaSen);
+  const newUnit = isFreeItemGrandfathered
+    ? 0
+    : Math.max(0, (buildUnitById.get(itemId) ?? Number(prev.unit_price_sen) + buildDeltaSen) + sellingDeltaSen);
   const prevDiscount = Number(prev.discount_sen ?? 0);
-  if (prevDiscount > qty * newUnit) {
+  const overDiscounted = [
+    { unit: newUnit, qty, discount: prevDiscount },
+    ...buildRows.filter((r) => r.id !== itemId && buildUnitById.has(r.id))
+      .map((r) => ({ unit: buildUnitById.get(r.id)!, qty: Number(r.qty), discount: Number(r.discount_sen ?? 0) })),
+  ].find((l) => l.discount > l.qty * l.unit);
+  if (overDiscounted) {
     return c.json({
       error: 'discount_exceeds_new_price',
       message:
-        `This change lowers the unit price to ${fmtSen(newUnit)}, and the line already carries a ` +
-        `${fmtSen(prevDiscount)} discount — which no longer fits. Reduce the discount first, then re-apply this change.`,
-      discount: prevDiscount,
-      max: qty * newUnit,
+        `This change lowers the unit price to ${fmtSen(overDiscounted.unit)}, and the line already carries a ` +
+        `${fmtSen(overDiscounted.discount)} discount — which no longer fits. Reduce the discount first, then re-apply this change.`,
+      discount: overDiscounted.discount,
+      max: overDiscounted.qty * overDiscounted.unit,
     }, 422);
   }
   const newTotal = (qty * newUnit) - prevDiscount;
   const newUnitCost = Math.max(0, Number(prev.unit_cost_sen ?? 0) + costDeltaSen);
   const { error: upErr } = await sb.from('mfg_sales_order_items').update({
-    variants: nextVariants,
+    variants: persistedVariants,
     description2: buildVariantSummary(String(prev.item_group ?? ''), nextVariants) || null,
     unit_price_sen: newUnit,
     total_sen: newTotal,
@@ -6487,10 +6601,20 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
         const v = patch[k];
         if (v === null || v === '') delete merged[k]; else merged[k] = v;
       }
-      await sb.from('mfg_sales_order_items').update({
-        variants: merged,
+      const moved = buildRows.find((r) => r.id === row.id && buildUnitById.has(r.id));
+      const movedTotal = moved ? Number(moved.qty) * buildUnitById.get(moved.id)! - Number(moved.discount_sen ?? 0) : 0;
+      const { error: rowErr } = await sb.from('mfg_sales_order_items').update({
+        variants: fabricChange ? withSoldSofaTier(merged, fabricChange.soldAt) : merged,
         description2: buildVariantSummary('sofa', merged) || null,
+        ...(moved ? {
+          unit_price_sen: buildUnitById.get(moved.id)!,
+          total_sen: movedTotal,
+          total_inc_sen: movedTotal,
+          balance_sen: movedTotal,
+          line_margin_sen: movedTotal - Number(moved.line_cost_sen ?? 0),
+        } : {}),
       }).eq('id', row.id);
+      throwAtomicCommandWrite(sb, rowErr, `TBC build line update failed for ${row.id}`);
     }
   }
 
@@ -6514,14 +6638,21 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
         from: buildVariantSummary(String(prev.item_group ?? ''), (prev.variants ?? null) as Record<string, unknown> | null) || null,
         to: buildVariantSummary(String(prev.item_group ?? ''), nextVariants) || null,
       },
-      ...(sellingDeltaSen !== 0
+      ...(sellingDeltaSen + buildDeltaSen !== 0
         ? [{ field: 'unitPriceSen', from: prev.unit_price_sen, to: newUnit } satisfies FieldChange]
+        : []),
+      ...(buildUnitById.size > 0
+        ? [{
+            field: 'sofaTotalSen',
+            from: buildRows.reduce((sum, r) => sum + Number(r.unit_price_sen), 0),
+            to: buildRows.reduce((sum, r) => sum + (r.id === itemId ? newUnit : buildUnitById.get(r.id)!), 0),
+          } satisfies FieldChange]
         : []),
     ],
   });
 
   await scheduleStockAllocationAfterCommand(c, sb, `tbc-update:${docNo}`);
-  return c.json({ ok: true, unitPriceSen: newUnit, deltaSen: sellingDeltaSen, totalSen: newTotal });
+  return c.json({ ok: true, unitPriceSen: newUnit, deltaSen: sellingDeltaSen + buildDeltaSen, totalSen: newTotal });
 }
 mfgSalesOrders.post('/:docNo/items/:itemId/tbc-update', async (c) => {
   const company = requireActiveCompanyId(c);
@@ -6566,11 +6697,11 @@ export async function tbcSwapCommandHandler(c: any, sb: any): Promise<Response> 
 
   const { data: prodRow } = await scopeToCompany(
     sb.from('mfg_products')
-      .select('code, name, category, status, pos_active, sell_price_sen, cost_price_sen, pwp_price_sen, model_id, size_code')
+      .select('code, name, category, status, pos_active, sell_price_sen, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, pwp_price_sen, model_id, size_code')
       .eq('code', newCode),
     c,
   ).maybeSingle();
-  const prod = prodRow as { code: string; name: string; category: string; status: string; pos_active: boolean; sell_price_sen: number | null; cost_price_sen: number | null; pwp_price_sen: number | null; model_id: string | null; size_code: string | null } | null;
+  const prod = prodRow as { code: string; name: string; category: string; status: string; pos_active: boolean; sell_price_sen: number | null; base_price_sen: number | null; price1_sen: number | null; cost_price_sen: number | null; cost_pct_bp: number | null; pwp_price_sen: number | null; model_id: string | null; size_code: string | null } | null;
   if (!prod) return c.json(unknownItemCodeResponse([newCode]), 409);
   if (String(prod.category).toUpperCase() === 'SOFA') {
     return c.json({ error: 'sofa_swap_not_supported', reason: 'A sofa build is added through the configurator, not a line swap.' }, 400);
@@ -6748,7 +6879,9 @@ export async function tbcSwapCommandHandler(c: any, sb: any): Promise<Response> 
   const newTotal = (qty * unitSen) - discount;
   /* The total floor that stood here (Loo 2026-06-11) is GONE — owner ruling,
      relayed 2026-08-18. A swap may land on a cheaper product. */
-  const newCost = Math.max(0, Math.round(Number(prod.cost_price_sen ?? 0)));
+  const swapPctBp = productCostPctBp(prod);
+  const newCost = swapPctBp != null ? unitCostAtPctSen(newTotal, qty, swapPctBp) : Math.max(0, Math.round(Number(prod.cost_price_sen ?? 0)));
+  const newLineCost = swapPctBp != null ? lineCostAtPctSen(newTotal, swapPctBp) : newCost * qty;
   const { error: upErr } = await sb.from('mfg_sales_order_items').update({
     item_code: newCode,
     item_group: String(prod.category ?? 'others').toLowerCase(),
@@ -6760,8 +6893,9 @@ export async function tbcSwapCommandHandler(c: any, sb: any): Promise<Response> 
     total_inc_sen: newTotal,
     balance_sen: newTotal,
     unit_cost_sen: newCost,
-    line_cost_sen: newCost * qty,
-    line_margin_sen: newTotal - (newCost * qty),
+    line_cost_sen: newLineCost,
+    line_margin_sen: newTotal - newLineCost,
+    cost_pct_bp: swapPctBp, cost_typed_sen: null,
     divan_price_sen: 0,
     leg_price_sen: 0,
     special_order_price_sen: 0,
@@ -6811,8 +6945,8 @@ export async function tbcSwapCommandHandler(c: any, sb: any): Promise<Response> 
       delete v.pwp; delete v.pwpCode; delete v.pwpTriggerLabel;
       const [rp, rfab, rtiers] = await Promise.all([
         loadProductByCode(sb, line.item_code, activeCompanyId(c)),
-        loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null),
-        loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null),
+        loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
+        loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null, activeCompanyId(c)),
       ]);
       const rec = recomputeFromSnapshot(
         { itemCode: line.item_code, itemGroup: String(line.item_group ?? 'others'), qty: Number(line.qty), unitPriceSen: 0, variants: v as MfgItemForRecompute['variants'] },
@@ -6985,26 +7119,26 @@ async function planSofaRewardRevert(
     };
   });
   const depth = String(leadV.depth ?? leadV.seatHeight ?? '24');
-  const [cfg, prodLite, fabLite, combos, sellingTiers, addonCfg, specialDefs, modulePrices, modelOverridesLead, compartmentOverridesLead] = await Promise.all([
+  const [cfg, prodLite, fabLite, combos, sellingTiers, addonCfg, specialDefs, sofaSelling, modelOverridesLead, compartmentOverridesLead] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
     loadProductByCode(sb, lead.item_code, activeCompanyId(c)),
-    loadFabricByCode(sb, (leadV.fabricCode as string | undefined) ?? null),
+    loadFabricByCode(sb, (leadV.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
     loadSellingSofaCombos(sb, c),
-    loadFabricSellingTiers(sb, (leadV.fabricId as string | undefined) ?? null),
+    loadFabricSellingTiers(sb, (leadV.fabricId as string | undefined) ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
-    loadModelSofaModulePrices(sb, splitSofaCode(lead.item_code).baseModel, depth, activeCompanyId(c)),
+    loadSofaSellingBasis(sb, c, splitSofaCode(lead.item_code).baseModel, depth, leadV),
     loadModelFabricTierOverrides(sb),
     loadCompartmentFabricTierOverrides(sb),
   ]);
-  if (!prodLite || !modulePrices) return { ok: false };
+  if (!prodLite || !sofaSelling) return { ok: false };
   const pricingVariants: Record<string, unknown> = { ...leadV, cells };
   delete pricingVariants.pwp; delete pricingVariants.pwpCode; delete pricingVariants.pwpTriggerLabel;
   delete pricingVariants.buildKey; delete pricingVariants.cellIndex;
   delete pricingVariants.x; delete pricingVariants.y; delete pricingVariants.rot;
   const rec = recomputeFromSnapshot(
     { itemCode: lead.item_code, itemGroup: 'sofa', qty: Number(lead.qty), unitPriceSen: 0, variants: pricingVariants as MfgItemForRecompute['variants'] },
-    prodLite, fabLite, cfg, combos, modulePrices, sellingTiers, addonCfg,
+    prodLite, fabLite, cfg, combos, sofaSelling, sellingTiers, addonCfg,
     null, null,
     specialDefs, null, modelOverridesLead,
   );
@@ -7014,11 +7148,11 @@ async function planSofaRewardRevert(
     cells,
     buildUnitPriceSen: rec.unit_price_sen,
     buildUnitCostSen: 0,
-    modulePrices, moduleCostsSen: null,
+    modulePrices: rec.sofa_module_prices_sen, moduleCostsSen: null,
   });
   if (!split || split.length !== lines.length) return { ok: false };
   const updates: SofaRewardRevertUpdate[] = lines.map((l, i) => {
-    const v: Record<string, unknown> = { ...((l.variants ?? {}) as Record<string, unknown>) };
+    const v = withSoldSofaTier(l.variants, rec.sofa_price_tier);
     delete v.pwp; delete v.pwpCode; delete v.pwpTriggerLabel;
     const unitSenI = split[i]!.unitPriceSen;
     const lqty = Number(l.qty);
@@ -7137,14 +7271,14 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
   }
 
   const depth = String((newVariants as { depth?: unknown; seatHeight?: unknown }).depth ?? (newVariants as { seatHeight?: unknown }).seatHeight ?? '24');
-  const [cfg, fabLite, combos, sellingTiers, fabricAddonCfg, specialDefs, modulePrices, moduleCostRows, modelOverridesSwap, compartmentOverridesSwap] = await Promise.all([
+  const [cfg, fabLite, combos, sellingTiers, fabricAddonCfg, specialDefs, sofaSelling, moduleCostRows, modelOverridesSwap, compartmentOverridesSwap] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
-    loadFabricByCode(sb, (newVariants.fabricCode as string | undefined) ?? null),
+    loadFabricByCode(sb, (newVariants.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
     loadSellingSofaCombos(sb, c),
-    loadFabricSellingTiers(sb, (newVariants.fabricId as string | undefined) ?? null),
+    loadFabricSellingTiers(sb, (newVariants.fabricId as string | undefined) ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
-    loadModelSofaModulePrices(sb, prodLite.base_model, depth, activeCompanyId(c)),
+    loadSofaSellingBasis(sb, c, prodLite.base_model, depth, newVariants),
     loadModelSofaModuleCostRows(sb, prodLite.base_model, activeCompanyId(c)),
     loadModelFabricTierOverrides(sb),
     loadCompartmentFabricTierOverrides(sb),
@@ -7164,7 +7298,7 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
   })();
   const recomputed = recomputeFromSnapshot(
     { itemCode: newCode, itemGroup: 'sofa', qty, unitPriceSen: clientUnit, variants: newVariants as MfgItemForRecompute['variants'] },
-    prodLite, fabLite, cfg, combos, modulePrices, sellingTiers, fabricAddonCfg,
+    prodLite, fabLite, cfg, combos, sofaSelling, sellingTiers, fabricAddonCfg,
     null,
     rewardComboMatch && rewardCtx ? rewardCtx.comboIds : null,
     specialDefs, moduleCostRows, modelOverridesSwap, compartmentOverridesSwap,
@@ -7206,14 +7340,14 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
     newVariants.pwpCode = rewardCtx.code;
   }
 
-  const persistVariants = canonicalizeVariants('sofa', newVariants);
+  const persistVariants = canonicalizeVariants('sofa', withSoldSofaTier(newVariants, recomputed.sofa_price_tier));
 
   const split = splitSofaBuildIntoModuleLines({
     baseModel: prodLite.base_model ?? null,
     cells: newCells,
     buildUnitPriceSen: unit,
     buildUnitCostSen: unitCost,
-    modulePrices, moduleCostsSen: recomputed.sofa_module_costs_sen,
+    modulePrices: recomputed.sofa_module_prices_sen, moduleCostsSen: recomputed.sofa_module_costs_sen,
   });
   const newBuildKey = buildKey ?? `build-x${String(itemId).slice(0, 8)}`;
   const newLeadCode = split?.[0]?.itemCode ?? newCode;
@@ -7490,8 +7624,8 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
       delete v.pwp; delete v.pwpCode; delete v.pwpTriggerLabel;
       const [rp, rfab, rtiers] = await Promise.all([
         loadProductByCode(sb, line.item_code, activeCompanyId(c)),
-        loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null),
-        loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null),
+        loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
+        loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null, activeCompanyId(c)),
       ]);
       const rec = recomputeFromSnapshot(
         { itemCode: line.item_code, itemGroup: String(line.item_group ?? 'others'), qty: Number(line.qty), unitPriceSen: 0, variants: v as MfgItemForRecompute['variants'] },
@@ -7881,7 +8015,7 @@ mfgSalesOrders.delete('/:docNo/items/:itemId/photos/:photoKey', async (c) => {
 registerPaymentsListRoutes(mfgSalesOrders);
 
 const paymentCreateSchema = z.object({
-  paidAt:             z.string().min(1),
+  paidAt:             z.preprocess((v) => v || undefined, z.string().min(1).optional()),
   method:             z.enum([...PAYMENT_METHOD_CODES, 'converted']), // + money moved from a cancelled order (docs/bugs/0927)
   convertedFromDocNo: z.string().trim().min(1).optional().nullable(),
   merchantProvider:   z.string().trim().min(1).optional().nullable(),
@@ -7987,10 +8121,13 @@ export const postSoPaymentHandler = async (c: any) => {
     if (!g.ok) return c.json({ error: g.error, message: g.message }, g.status);
     plan = g.plan;
   }
+  const paidAt = plan ? plan.paidAt : p.paidAt;
+  if (!paidAt) return c.json({ error: 'invalid_body', issues: [{ path: ['paidAt'], message: 'Required' }] }, 400);
   writesFromHere(c);
   const { payment, errorMessage } = await recordSoPaymentRow(sb, {
+    connect: c.env,
     docNo,
-    paidAt:            plan ? plan.paidAt : p.paidAt,
+    paidAt,
     method:            p.method,
     ...(plan ? { convertedFromDocNo: plan.fromDocNo } : {}),
     merchantProvider:  p.merchantProvider,
@@ -8638,7 +8775,7 @@ export async function submitSoAmendment(
 
   {
     const d = soRow as { salesperson_id?: number | string | null; access_staff_ids?: string[] | null; open_to_all?: boolean | null };
-    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
+    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
       return c.json({ error: 'not_found' }, 404);
     }
   }

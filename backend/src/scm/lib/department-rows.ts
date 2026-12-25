@@ -23,13 +23,17 @@
 //      storekeeper, procurement → Operation (owner 2026-11-19: 这两个是operation吧);
 //      sales, salesperson, promoter → Sales; showroom → Showroom; anything else G&A;
 //   4. an Other Debtor recharge goes by its words: LOGISTICS / TRANSPORT CHARGES →
-//      Logistics (the Logistics P&L counts them), a SETUP & DISMANTLE charge →
-//      Logistics, in its Setup & dismantle branch where the company has one (owner
-//      2026-12-08: 「放 Setup & dismantle」), OPERATION / WAREHOUSE CHARGES →
-//      Operation, the warehouse billed back too (its rent, HELPER WAGES, STOREKEEPER
-//      MANAGEMENT);
-//   5. otherwise the account's Department column; an expense account with none is
-//      in no department yet (the report says so, line by line).
+//      Logistics (the Logistics P&L counts them), a SETUP & DISMANTLE charge, or a
+//      setup's lorry trips → Logistics, in its Setup & dismantle branch where the
+//      company has one (owner 2026-12-08: 「放 Setup & dismantle」), DISPOSAL
+//      CHARGES / FEE → Logistics, OPERATION / WAREHOUSE CHARGES → Operation, the
+//      warehouse billed back too (its rent, HELPER WAGES, STOREKEEPER MANAGEMENT), a
+//      salary advance keyed on an income account → Operation (owner 2026-12-08:
+//      「大多数advance都是operation的」; 2026-12-10: 「可以，做吧」);
+//   5. otherwise the account's Department column — on an income account a plain
+//      department only (SPONSORSHIP is the selling department's, owner 2026-12-10); an
+//      expense account with none is in no department yet (the report says so, line by
+//      line), other income with none is G&A's.
 // Then the COMPANY'S PLAN turns the nature into one of its departments
 // (scm.acc_department_settings.plan): Houzs has G&A, Exhibition, Operation and
 // Logistics and its showroom counts in G&A; 2990 has Showroom and G&A, and its
@@ -130,6 +134,10 @@ export const DEPARTMENT_ROWS: readonly string[] = [
   ...PLAIN_ROWS.filter((v) => v !== 'ga'),
 ];
 export const isDepartmentRow = (v: unknown): v is string => typeof v === 'string' && DEPARTMENT_ROWS.includes(v);
+/** The values an income account can take (owner 2026-12-10: SPONSORSHIP to the selling
+    department): a plain department — an Operation sheet row or Recruitment reads expenses. */
+export const isIncomeDepartmentRow = (v: unknown): v is string =>
+  typeof v === 'string' && (PLAIN_ROWS as readonly string[]).includes(v) && v !== 'hire';
 
 /** An Operation row of the column, or null for any other value. */
 export function opRowOf(value: string | null | undefined): { row: OpRow; region: OpRegion } | null {
@@ -253,10 +261,22 @@ export const isTransportRecharge = (text: string | null | undefined): boolean =>
   /^\s*(LOGISTICS?|TRANSPORT(ATION)?)\s+(CHARGES?|FEES?|INCOME)\b/i.test(String(text ?? ''));
 
 /** A recharge for setting up and dismantling fairs — "FAIR SETUP & DISMANTLE NOV'2026": both
-    words, either order. */
+    words, either order — or for a setup's lorry trips, "2990S SETUP OCT'26 (TRIP 1 ...)"
+    (owner 2026-12-10). A setup alone ("IT SETUP", "BOOTH SET UP") is not. */
 export const isSetupDismantleRecharge = (text: string | null | undefined): boolean => {
   const s = String(text ?? '');
-  return /\bSET[\s-]*UP\b/i.test(s) && /\bDISMANTL(E|ES|ED|ING)\b/i.test(s);
+  return /\bSET[\s-]*UP\b/i.test(s) && (/\bDISMANTL(E|ES|ED|ING)\b/i.test(s) || /\bTRIPS?(\b|\d)/i.test(s));
+};
+
+/** A recharge for taking old furniture away — "DISPOSAL CHARGES OCT'26", "DISPOSAL FEE"
+    (owner 2026-12-10): the lorry's work. A gain on disposing of an asset is not. */
+export const isDisposalRecharge = (text: string | null | undefined): boolean =>
+  /\bDISPOSAL\s+(CHARGES?|FEES?)\b/i.test(String(text ?? ''));
+
+/** A salary advance — "ADVANCE & SALARY OCT2026" — paid out against an income account. */
+export const isSalaryAdvance = (text: string | null | undefined): boolean => {
+  const s = String(text ?? '');
+  return /\bADVANCED?\b/i.test(s) && /\b(SALAR(Y|IES)|WAGES?)\b/i.test(s);
 };
 
 
@@ -317,9 +337,10 @@ export function lineHome(a: DeptAccount | undefined, notes: string | null | unde
     return n === 'ga' ? { dept: 'ga', team: null } : { dept: n };
   }
   if (kind.recharge) {
-    if (isTransportRecharge(notes) || isSetupDismantleRecharge(notes)) return { dept: 'logistics' };
+    if (isTransportRecharge(notes) || isSetupDismantleRecharge(notes) || isDisposalRecharge(notes)) return { dept: 'logistics' };
     const income = opIncomeOf(notes);
     if (income) return { dept: 'operation', row: null, region: regionNamed(notes), income };
+    if (isSalaryAdvance(notes)) return { dept: 'operation', row: null, region: regionNamed(notes), income: null };
   }
   if (home.dept === 'ga') return { dept: 'ga', team: null };
   if (home.dept === 'operation') return { dept: 'operation', row: home.row, region: home.region, income: null };

@@ -31,13 +31,13 @@ vi.mock('../lib/packing-list-pdf', () => ({ generatePackingListsPdf: printAll, g
 
 const { PackingListsSection } = await import('./PackingListsSection');
 
-const handlers = { onDateChange: vi.fn(), onByRegionChange: vi.fn() };
-function renderSection(opts: { byRegion?: boolean } = {}) {
+const handlers = { onDateChange: vi.fn(), onViewChange: vi.fn() };
+function renderSection(opts: { view?: 'lorry' | 'region' | 'customer' } = {}) {
   return render(
     <PackingListsSection
       date="2026-08-26"
       warehouseId={null}
-      byRegion={opts.byRegion ?? false}
+      view={opts.view ?? 'lorry'}
       {...handlers}
     />,
   );
@@ -157,7 +157,7 @@ describe('PackingListsSection', () => {
     });
     const regions = [region({}), region({ region: 'JB', label: 'JB', lorry_plates: [], not_arranged: 2, do_count: 2 })];
     regionState.data = { date: '2026-08-26', unassigned_only: false, regions };
-    renderSection({ byRegion: true });
+    renderSection({ view: 'region' });
     expect(regionState.lastEnabled).toBe(true);
     expect(regionState.lastUnassigned).toBe(false);
     expect(screen.getByText('JB')).toBeTruthy();
@@ -172,9 +172,9 @@ describe('PackingListsSection', () => {
     renderSection();
     expect(regionState.lastEnabled).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: /By region/ }));
-    expect(handlers.onByRegionChange).toHaveBeenCalledWith(true);
+    expect(handlers.onViewChange).toHaveBeenCalledWith('region');
     cleanup();
-    renderSection({ byRegion: true });
+    renderSection({ view: 'region' });
     expect(regionState.lastUnassigned).toBe(false);
     expect(screen.queryByRole('checkbox')).toBeNull();
   });

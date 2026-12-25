@@ -22,7 +22,7 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Env } from "../types";
-import { checkRateLimit, clientIp } from "../middleware/rateLimit";
+import { checkRateLimit, visitorIp } from "../middleware/rateLimit";
 import { resolveBrandShareToken } from "../services/brandShare";
 import {
   TOKEN_RE,
@@ -59,7 +59,7 @@ function unknownEvent(c: Ctx) {
 async function gate(c: Ctx): Promise<{ token: string; party: string; scope: ShareScope } | Response> {
   const token = (c.req.param("token") ?? "").trim();
   if (!TOKEN_RE.test(token)) return unknownLink(c);
-  const limited = await checkRateLimit(c, "brand_share_read", clientIp(c), READ_MAX, WINDOW_SEC);
+  const limited = await checkRateLimit(c, "brand_share_read", visitorIp(c), READ_MAX, WINDOW_SEC);
   if (limited) return limited;
   const brand = await resolveBrandShareToken(c.env, token);
   if (!brand) return unknownLink(c);
@@ -112,7 +112,7 @@ publicBrandCalendar.get("/:token/export", async (c) => {
   const w = exportWindowFromQuery(c.req.query("month"), c.req.query("year"));
   if ("error" in w) return c.json({ error: "bad_window", message: w.error }, 400);
   const rows = await listShareExportRows(c.env, g.scope, true, w.window);
-  await logShareExport(c.env, "brand", g.party, g.token, clientIp(c), rows.length);
+  await logShareExport(c.env, "brand", g.party, g.token, visitorIp(c), rows.length);
   return c.json({ brand: g.party, generatedAt: new Date().toISOString(), rows });
 });
 
@@ -127,6 +127,6 @@ publicBrandCalendar.get("/:token/floorplans", async (c) => {
   const w = exportWindowFromQuery(c.req.query("month"), c.req.query("year"));
   if ("error" in w) return c.json({ error: "bad_window", message: w.error }, 400);
   const events = await listDisplayPlanManifest(c.env, g.scope, w.window);
-  await logShareExport(c.env, "brand_floorplans", g.party, g.token, clientIp(c), events.length);
+  await logShareExport(c.env, "brand_floorplans", g.party, g.token, visitorIp(c), events.length);
   return c.json({ brand: g.party, generatedAt: new Date().toISOString(), events });
 });

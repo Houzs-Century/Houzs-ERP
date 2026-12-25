@@ -226,7 +226,7 @@ export function LoginScreen() {
     setErr(null);
     setBusy(true);
     try {
-      await verifyTotpLogin(challenge!, code.trim());
+      await verifyTotpLogin(challenge!, code.trim(), crew ? true : remember);
     } catch (e: any) {
       setErr(e?.message || "That code didn't work — try the current code or a backup code.");
     } finally {
@@ -597,6 +597,12 @@ export function BootstrapScreen() {
   );
 }
 
+function deadInviteText(status: number): string {
+  if (status === 409) return "This invitation has already been used. Sign in with your email and password.";
+  if (status === 410) return "This invitation has expired. Ask for a new link with your email address.";
+  return "This link no longer works. A newer invitation may have been sent, so check your latest email, or ask for a new link.";
+}
+
 export function AcceptInviteScreen() {
   const { acceptInvite } = useAuth();
   const navigate = useNavigate();
@@ -612,6 +618,7 @@ export function AcceptInviteScreen() {
   const [meta, setMeta] = useState<{ email: string; role_name: string } | null>(
     null
   );
+  const [dead, setDead] = useState<string | null>(null);
 
   useEffect(() => {
     let t = routeToken ? decodeURIComponent(routeToken) : "";
@@ -623,7 +630,10 @@ export function AcceptInviteScreen() {
     setToken(t);
     correlatedFetch(`${baseUrl}/api/auth/invite/${encodeURIComponent(t)}`)
       .then(async (r) => {
-        if (!r.ok) return;
+        if (!r.ok) {
+          if (r.status === 404 || r.status === 409 || r.status === 410) setDead(deadInviteText(r.status));
+          return;
+        }
         const d = await consumeCorrelated(r, () => r.json() as Promise<{
           email: string;
           name: string | null;
@@ -655,6 +665,21 @@ export function AcceptInviteScreen() {
     }
   }
 
+  if (dead) {
+    return (
+      <AuthShell eyebrow="Join Workspace" title="Link unavailable" subtitle={dead}>
+        <div className="space-y-3">
+          <Button variant="brass" className="w-full" onClick={() => window.location.assign("/")}>
+            Go to sign in
+          </Button>
+          <Button variant="secondary" className="w-full" onClick={() => window.location.assign("/#forgot")}>
+            Send me a new link
+          </Button>
+        </div>
+      </AuthShell>
+    );
+  }
+
   return (
     <AuthShell
       eyebrow="Join Workspace"
@@ -662,7 +687,7 @@ export function AcceptInviteScreen() {
       subtitle={
         meta
           ? `You've been invited to join as ${meta.role_name}. Set your name and password to continue.`
-          : "Paste the invitation token you were given and set your password."
+          : "Open the link in your invitation email, then set your name and password."
       }
     >
       <form onSubmit={submit} className="space-y-4">
@@ -680,11 +705,11 @@ export function AcceptInviteScreen() {
           </div>
         ) : (
           <div>
-            <FieldLabel>Invitation Token</FieldLabel>
+            <FieldLabel>Invitation code</FieldLabel>
             <TextInput
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              placeholder="paste your token"
+              placeholder="the end of your invitation link"
               className="font-mono text-[11px]"
               required
               autoFocus

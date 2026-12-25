@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { isLastMileRow, lastMileSideOf, isToArrangeRow, lastMileListSideOf, isAssignedNoTripRow, isLastMileJobRow, proposeCrewDocNos, matchCrewSuggestions, LAST_MILE_SIDE_LABEL, isEastMalaysiaOrSingaporeStop } from './last-mile';
+import { isLastMileRow, lastMileSideOf, isToArrangeRow, lastMileListSideOf, isAssignedNoTripRow, isLastMileJobRow, isJobToArrangeRow, proposeCrewDocNos, matchCrewSuggestions, LAST_MILE_SIDE_LABEL, isEastMalaysiaOrSingaporeStop } from './last-mile';
 import type { PlanningOrder } from './delivery-planning-queries';
 
 /* The Last Mile page's row derivation (owner pipeline 2026-08-07/08). The rows
@@ -234,9 +234,11 @@ describe('isLastMileJobRow — a lorry\'s non-SO work of the day (owner 2026-11-
     expect(isLastMileJobRow(job({ row_type: 'so' }), DAY)).toBe(false);
   });
 
-  test('due this day but no lorry = out (nothing to place it under)', () => {
-    expect(isLastMileJobRow(job({ crew: null }), DAY)).toBe(false);
-    expect(isLastMileJobRow(job({ crew: crewPlate(null) }), DAY)).toBe(false);
+  test('due this day with no lorry is still the day\'s job — setup, dismantle and service alike (owner 2026-12-10)', () => {
+    expect(isLastMileJobRow(job({ crew: null }), DAY)).toBe(true);
+    expect(isLastMileJobRow(job({ crew: crewPlate(null) }), DAY)).toBe(true);
+    expect(isLastMileJobRow(job({ row_type: 'project', crew: null }), DAY)).toBe(true);
+    expect(isLastMileJobRow(job({ row_type: 'assr', crew: null }), DAY)).toBe(true);
   });
 
   test('another day = out; a stray timestamp still matches its calendar day', () => {
@@ -244,14 +246,55 @@ describe('isLastMileJobRow — a lorry\'s non-SO work of the day (owner 2026-11-
     expect(isLastMileJobRow(job({ effective_delivery_date: `${DAY}T09:00:00Z` }), DAY)).toBe(true);
   });
 
-  test('delivered with no trip = out (historical); delivered on a day trip stays (a completed drop)', () => {
-    expect(isLastMileJobRow(job({ delivery_state: 'DELIVERED', trip_date: null }), DAY)).toBe(false);
-    expect(isLastMileJobRow(job({ delivery_state: 'DELIVERED', trip_date: DAY }), DAY)).toBe(true);
+  test('a finished job stays under its lorry; finished with no lorry and no trip has nowhere to sit', () => {
+    expect(isLastMileJobRow(job({ delivery_state: 'DELIVERED', trip_date: null }), DAY)).toBe(true);
+    expect(isLastMileJobRow(job({ delivery_state: 'DELIVERED', trip_date: null, crew: null }), DAY)).toBe(false);
+    expect(isLastMileJobRow(job({ delivery_state: 'DELIVERED', trip_date: DAY, crew: null }), DAY)).toBe(true);
   });
 
   test('due date falls back effective -> customer -> processing', () => {
     expect(isLastMileJobRow(job({ effective_delivery_date: null, customer_delivery_date: DAY }), DAY)).toBe(true);
     expect(isLastMileJobRow(job({ effective_delivery_date: null, customer_delivery_date: null, processing_date: DAY }), DAY)).toBe(true);
+  });
+});
+
+describe('isJobToArrangeRow — a job of the day that no lorry carries yet (owner 2026-12-10)', () => {
+  const job = (over: Record<string, unknown> = {}) => ({
+    row_type: 'project' as PlanningOrder['row_type'],
+    trip_date: null as string | null,
+    delivery_state: 'PENDING_DELIVERY' as PlanningOrder['delivery_state'],
+    effective_delivery_date: DAY as string | null,
+    customer_delivery_date: null as string | null,
+    processing_date: null as string | null,
+    crew: null as PlanningOrder['crew'],
+    ...over,
+  });
+  const crew = (over: Record<string, unknown>) => ({ driver: null, lorry_plate: null, ...over } as PlanningOrder['crew']);
+
+  test('no crew at all, or a driver named but no lorry: to arrange', () => {
+    expect(isJobToArrangeRow(job(), DAY)).toBe(true);
+    expect(isJobToArrangeRow(job({ crew: crew({ driver: 'Driver A' }) }), DAY)).toBe(true);
+    expect(isJobToArrangeRow(job({ row_type: 'assr' }), DAY)).toBe(true);
+    expect(isJobToArrangeRow(job({ row_type: 'dp' }), DAY)).toBe(true);
+  });
+
+  test('a lorry on it = under that lorry\'s card, not to arrange', () => {
+    expect(isJobToArrangeRow(job({ crew: crew({ lorry_plate: 'VRH9058' }) }), DAY)).toBe(false);
+  });
+
+  test('a sales order, another day, or a finished job is never a job to arrange', () => {
+    expect(isJobToArrangeRow(job({ row_type: 'so' }), DAY)).toBe(false);
+    expect(isJobToArrangeRow(job({ effective_delivery_date: '2026-08-11' }), DAY)).toBe(false);
+    expect(isJobToArrangeRow(job({ delivery_state: 'DELIVERED' }), DAY)).toBe(false);
+    expect(isJobToArrangeRow(job({ delivery_state: 'DELIVERED', trip_date: DAY }), DAY)).toBe(false);
+  });
+
+  test('every job of the day sits in exactly one place: a lorry card or the to-arrange list', () => {
+    const rows = [job(), job({ crew: crew({ lorry_plate: 'VRH9058' }) }), job({ crew: crew({ driver: 'Driver A' }) })];
+    for (const r of rows) {
+      expect(isLastMileJobRow(r, DAY)).toBe(true);
+      expect(isJobToArrangeRow(r, DAY)).toBe(!r.crew?.lorry_plate);
+    }
   });
 });
 

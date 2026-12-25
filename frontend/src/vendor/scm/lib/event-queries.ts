@@ -99,8 +99,10 @@ export type CommissionChange = {
   fromHistory?: boolean;
 };
 /* Finance's buttons (owner 2026-11-12: 「1个这张单不要算，1个是这个算下个月」, then on
-   the Upsales / Drop sales table 「只是改价不算」 — 'exclude_change'). */
-export type CommissionMarkKind = 'exclude' | 'defer' | 'exclude_change';
+   the Upsales / Drop sales table 「只是改价不算」 — 'exclude_change'; owner 2026-12-11
+   on Closed months — adjustments 「我要可以不算」 — 'keep_paid': the order kept at what
+   the closed months paid it). */
+export type CommissionMarkKind = 'exclude' | 'defer' | 'exclude_change' | 'keep_paid';
 export type CommissionMarkInfo = {
   id: string;
   kind: CommissionMarkKind;
@@ -211,6 +213,8 @@ export type CommissionMonthAdjustment = {
       absent when the month pays the order on nothing, and on rows made before. */
   goodsSen?: number;
   ratePct?: number | null;
+  /** The order's 「不算」 (keep_paid): this row is not paid (`monthAdjustmentsLeftOut`). */
+  mark?: CommissionMarkInfo;
 };
 /** An order Finance marked, with the commission the mark took out of this report. */
 export type CommissionMarkedOrder = CommissionOrderPlace & { mark: CommissionMarkInfo; commissionSen: number };
@@ -239,6 +243,8 @@ export type EventCommission = {
   earlierOrders?: CommissionEarlierOrder[];
   changedOrders?: CommissionChangedOrder[];
   monthAdjustments?: CommissionMonthAdjustment[];
+  /** Closed months' adjustments Finance does not count (「不算」): listed, not paid. */
+  monthAdjustmentsLeftOut?: CommissionMonthAdjustment[];
   /** 补开单: orders keyed in the range for a fair that had ended before it — absent before 2026-11-12. */
   lateBills?: string[];
   marked?: CommissionMarkedOrder[];

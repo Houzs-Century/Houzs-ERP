@@ -110,7 +110,7 @@ function printPlan(plan, state, skipped) {
   say(`\nROWS THAT NAME AN OLD CODE (company ${COMPANY})`);
   say(`  rewritten by this run:${plan.hits.rewritten.length ? "" : " none"}`);
   rows(plan.hits.rewritten);
-  if (plan.hits.retained.length) { say(`  the old series rows, kept and switched off:`); rows(plan.hits.retained); }
+  if (plan.hits.retained.length) { say(`  the old series, kept and switched off, and their dated prices:`); rows(plan.hits.retained); }
   if (plan.hits.history.length) { say(`  history and caches, left as they read:`); rows(plan.hits.history); }
   if (plan.hits.unwritable.length) { say(`  NO WRITER:`); rows(plan.hits.unwritable); }
   for (const s of skipped) say(`  not in this database: ${s.table}.${s.col} (${s.why})`);

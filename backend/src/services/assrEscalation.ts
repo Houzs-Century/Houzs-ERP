@@ -1,6 +1,10 @@
 import type { Env } from "../types";
-import { sendEmail, publicUrl } from "./email";
+import { fmtDate } from "../scm/shared/format";
+import { assrStageLabel } from "../scm/shared/assr-stage-labels";
+import { postPersonalNotice } from "./personalNotice";
+import { uplineChainSteps } from "./orgScope";
 import { assrOpenStageSql } from "./assrStages";
+import { loadAssrManagers } from "./assrAlerts";
 
 /**
  * SLA escalation sweep. Marks open cases as "escalated" once they've
@@ -8,29 +12,25 @@ import { assrOpenStageSql } from "./assrStages";
  *   - only stamps cases that don't already have escalated_at set
  *   - skips CLOSED cases — BOTH terminal stages, via assrOpenStageSql. This used
  *     to be a hand-written predicate naming only `completed`, which let every
- *     VOIDED case keep escalating: the cron stamped escalated_at, wrote an
- *     activity row and emailed the assignee plus every service_cases.manage
- *     holder about a case somebody had closed precisely so it would stop
- *     demanding attention. (The literal is not quoted here on purpose —
- *     `tests/assrOpenStageNoHandCopies.test.ts` bans it from this file.)
+ *     VOIDED case keep escalating about a case somebody had closed precisely so
+ *     it would stop demanding attention. (The literal is not quoted here on
+ *     purpose — `tests/assrOpenStageNoHandCopies.test.ts` bans it from this file.)
  *   - skips ARCHIVED cases. Archiving is the other way a case leaves the
- *     workload, and it was not checked either, so an archived case past its
- *     deadline mailed the same people.
+ *     workload.
  * Logs each escalation to assr_activity so the timeline shows it.
  *
- * When emails are enabled (RESEND_API_KEY + email.assr_sla_escalation),
- * each escalated case also fires an alert to the assignee (if any)
- * plus everyone holding service_cases.manage.
+ * The assignee and the assignee's direct manager get an in-app notice; a case
+ * with no active assignee goes to loadAssrManagers. Same mute rule as
+ * runAssrAlerts, one notice per set of people per run.
  *
  * Called daily by the cron scheduler (see src/index.ts).
  */
 export async function runSlaEscalation(env: Env): Promise<{ escalated: number }> {
   const candidates = await env.DB.prepare(
-    `SELECT c.id, c.assr_no, c.deadline_at, c.customer_name,
-            c.complaint_issue, c.stage, c.assigned_to,
-            u.email as assignee_email, u.name as assignee_name
+    `SELECT c.id, c.assr_no, c.deadline_at, c.customer_name, c.stage,
+            u.id AS assignee_user_id
        FROM assr_cases c
-       LEFT JOIN users u ON u.id = c.assigned_to
+       LEFT JOIN users u ON u.id = c.assigned_to AND u.status = 'active' AND COALESCE(u.assr_email_muted, 0) = 0
       WHERE ${assrOpenStageSql("c")}
         AND c.archived_at IS NULL
         AND c.deadline_at IS NOT NULL
@@ -41,28 +41,15 @@ export async function runSlaEscalation(env: Env): Promise<{ escalated: number }>
     assr_no: string;
     deadline_at: string;
     customer_name: string | null;
-    complaint_issue: string | null;
     stage: string;
-    assigned_to: number | null;
-    assignee_email: string | null;
-    assignee_name: string | null;
+    assignee_user_id: number | null;
   }>();
 
   const rows = candidates.results ?? [];
   if (rows.length === 0) return { escalated: 0 };
 
-  const managers = await env.DB.prepare(
-    `SELECT DISTINCT u.id, u.email, u.name
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-      WHERE u.status = 'active'
-        AND u.email IS NOT NULL AND u.email != ''
-        AND COALESCE(u.assr_email_muted, 0) = 0
-        AND r.permissions LIKE '%"service_cases.manage"%'`
-  ).all<{ id: number; email: string; name: string | null }>();
-  const managerEmails = (managers.results ?? []).map((m) => m.email).filter(Boolean);
-
   const now = new Date().toISOString();
+  await tellOverdue(env, rows, now);
 
   for (const row of rows) {
     await env.DB.prepare(
@@ -77,76 +64,59 @@ export async function runSlaEscalation(env: Env): Promise<{ escalated: number }>
     )
       .bind(row.id, row.deadline_at, `SLA breached >24h — case auto-escalated`)
       .run();
-
-    const subject = `[SLA] ${row.assr_no} — escalated (overdue >24h)`;
-    const link = publicUrl(env, `/assr`);
-    const html = escalationEmailHtml({
-      assrNo: row.assr_no,
-      stage: row.stage,
-      deadline: row.deadline_at,
-      customer: row.customer_name,
-      issue: row.complaint_issue,
-      assigneeName: row.assignee_name,
-      link,
-    });
-    if (row.assignee_email) {
-      await sendEmail(env, {
-        to: row.assignee_email,
-        subject,
-        html,
-        purpose: "assr_sla_escalation",
-        refType: "assr",
-        refId: row.id,
-      });
-    }
-    for (const m of managerEmails) {
-      if (m.toLowerCase() === (row.assignee_email || "").toLowerCase()) continue;
-      await sendEmail(env, {
-        to: m,
-        subject,
-        html,
-        purpose: "assr_sla_escalation",
-        refType: "assr",
-        refId: row.id,
-      });
-    }
   }
 
   return { escalated: rows.length };
 }
 
-function escalationEmailHtml(p: {
-  assrNo: string;
-  stage: string;
-  deadline: string;
-  customer: string | null;
-  issue: string | null;
-  assigneeName: string | null;
-  link: string;
-}): string {
-  const issue = (p.issue || "").slice(0, 200);
-  return `
-    <div style="font-family:system-ui,Segoe UI,Roboto,sans-serif;max-width:580px;margin:0 auto;padding:24px;color:#222">
-      <div style="background:#fee;border-left:4px solid #c23;padding:10px 14px;margin-bottom:18px">
-        <strong style="color:#a11">SLA breach — escalated</strong>
-      </div>
-      <h2 style="margin:0 0 6px">${p.assrNo}</h2>
-      <table style="width:100%;font-size:13px;border-collapse:collapse;margin-bottom:18px">
-        <tr><td style="color:#666;padding:4px 0;width:120px">Current stage</td><td><strong>${p.stage}</strong></td></tr>
-        <tr><td style="color:#666;padding:4px 0">Deadline was</td><td>${p.deadline.slice(0, 16).replace("T", " ")}</td></tr>
-        <tr><td style="color:#666;padding:4px 0">Customer</td><td>${p.customer || "—"}</td></tr>
-        <tr><td style="color:#666;padding:4px 0">Assigned to</td><td>${p.assigneeName || "(unassigned)"}</td></tr>
-      </table>
-      ${issue ? `<p style="background:#f6f6f6;padding:10px 12px;border-radius:4px;font-size:13px">${issue}${p.issue && p.issue.length > 200 ? "…" : ""}</p>` : ""}
-      <p style="margin:22px 0">
-        <a href="${p.link}"
-           style="display:inline-block;padding:11px 20px;background:#a16a2e;color:#fff;border-radius:6px;text-decoration:none;font-weight:600">
-          Open in ERP
-        </a>
-      </p>
-      <p style="color:#aaa;font-size:12px;border-top:1px solid #eee;padding-top:14px">
-        You're receiving this because you're the assignee or hold service_cases.manage.
-        Escalation emails can be disabled in Settings → Email.
-      </p>
-    </div>`;
+async function tellOverdue(
+  env: Env,
+  rows: { assr_no: string; deadline_at: string; customer_name: string | null; stage: string; assignee_user_id: number | null }[],
+  now: string,
+): Promise<void> {
+  const managers = (await loadAssrManagers(env)).map((m) => m.id);
+  const directManagerOf = new Map<number, number | null>();
+  const groups = new Map<string, { userIds: number[]; cases: string[]; lines: string[] }>();
+
+  for (const row of rows) {
+    let userIds = managers;
+    if (row.assignee_user_id) {
+      const assignee = Number(row.assignee_user_id);
+      if (!directManagerOf.has(assignee)) directManagerOf.set(assignee, await activeDirectManager(env, assignee));
+      const manager = directManagerOf.get(assignee);
+      userIds = manager ? [assignee, manager] : [assignee];
+    }
+    if (userIds.length === 0) continue;
+    const key = [...userIds].sort((a, b) => a - b).join(",");
+    const group = groups.get(key) ?? { userIds, cases: [], lines: [] };
+    group.cases.push(row.assr_no);
+    group.lines.push(
+      `${row.assr_no}${row.customer_name ? ` (${row.customer_name})` : ""}, ${assrStageLabel(row.stage)}, was due ${fmtDate(row.deadline_at)}.`,
+    );
+    groups.set(key, group);
+  }
+
+  for (const g of groups.values()) {
+    const many = g.cases.length > 1;
+    await postPersonalNotice(env, {
+      userIds: g.userIds,
+      category: "WARNING",
+      title: many
+        ? `${g.cases.length} service cases are more than 24 hours overdue, ${fmtDate(now)}`
+        : `${g.cases[0]} is more than 24 hours overdue`,
+      body: `${g.lines.join(" ")} Open Service Cases in the menu to act on ${many ? "them" : "it"}.`,
+      source: "service_case_sla",
+    });
+  }
+}
+
+async function activeDirectManager(env: Env, userId: number): Promise<number | null> {
+  const [step] = await uplineChainSteps(env, userId, 1);
+  if (!step) return null;
+  const row = await env.DB.prepare(
+    `SELECT id FROM users WHERE id = ? AND status = 'active' AND COALESCE(assr_email_muted, 0) = 0`
+  )
+    .bind(step.userId)
+    .first<{ id: number }>();
+  return row ? Number(row.id) : null;
 }

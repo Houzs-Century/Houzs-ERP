@@ -8,11 +8,12 @@
 // each function from the migration tree (by content, never by number) and fails
 // when the SQL's rule drifts from the TypeScript's: the five categories, the
 // dead order statuses, the delivered DO statuses, the company, and where the
-// guard is wired in. Runtime behaviour on real Postgres:
+// guard is wired in (companies 1 and 2 since 20261217T1710). Runtime behaviour on real Postgres:
 // tests-pg/hardBoundNoSteal.pg.test.ts.
 // ----------------------------------------------------------------------------
 import { describe, expect, test } from 'vitest';
-import { HARD_BOUND_GROUPS, HARD_BOUND_COMPANY_ID, isHardBoundLine } from '../src/scm/lib/so-stock-allocation';
+import { C2_ORDER_BOUND_GROUPS, DINING_BOUND_COMPANY_ID, HARD_BOUND_GROUPS, HARD_BOUND_COMPANY_ID, isBoundLineForCompany, isHardBoundLine } from '../src/scm/lib/so-stock-allocation';
+import { GUARDED_COMPANIES } from '../src/scm/lib/hard-bound-lot-hold';
 import { SO_LINK_DEAD_STATUSES } from '../src/scm/lib/release-so-po-allocations';
 import { DO_NOT_DELIVERED_STATES } from '../src/scm/shared/do-shipped-states';
 
@@ -64,14 +65,37 @@ describe('hard-bound no-steal: SQL in lockstep with hard-bound-lot-hold.ts', () 
     expect(sql).toContain('LEAST(x.held, x.received_qty)');
   });
 
-  test('company 1 only, everywhere', () => {
+  test('companies 1 and 2, each on its own lots and lines', () => {
     expect(HARD_BOUND_COMPANY_ID).toBe(1);
+    expect(DINING_BOUND_COMPANY_ID).toBe(2);
+    expect([...GUARDED_COMPANIES].sort()).toEqual([1, 2]);
     const held = newest('fn_hard_bound_held_qty');
-    expect(held).toContain('po.company_id = 1');
-    expect(held).toContain('s.company_id = 1');
+    expect(held).toContain('p_company_id integer');
+    expect(held).toContain('po.company_id = p_company_id');
+    expect(held).toContain('a.company_id = p_company_id');
+    expect(held).toContain('s.company_id = p_company_id');
     const free = newest('fn_hard_bound_lot_free_qty');
-    expect(free).toContain('IF v_lot.company_id IS DISTINCT FROM 1 OR v_lot.batch_no IS NULL THEN');
+    expect(free).toContain('IF v_lot.company_id IS NULL OR v_lot.company_id NOT IN (1, 2) OR v_lot.batch_no IS NULL THEN');
+    expect(free).toContain('v_held := fn_hard_bound_held_qty(v_lot.batch_no, v_lot.item_code, p_exclude_do_id, v_lot.company_id::integer);');
+    expect(free).toContain('AND l.company_id = v_lot.company_id');
     expect(free).toContain('RETURN LEAST(v_lot.qty_remaining, GREATEST(0, v_onhand - v_held));');
+  });
+
+  test('company 2 holds what isBoundLineForCompany binds: dining, and with c2_order_bound every Houzs-bound group', () => {
+    const held = newest('fn_hard_bound_held_qty');
+    const c2 = held.slice(held.indexOf('OR (p_company_id = 2'));
+    expect(c2).toContain("LOWER(COALESCE(s.item_group::text, '')) = 'dining'");
+    const m = /COALESCE\(s\.c2_order_bound, FALSE\) AND LOWER\(COALESCE\(s\.item_group::text, ''\)\) IN \(([^)]*)\)/.exec(c2);
+    expect(m, 'c2_order_bound IN-list not found').not.toBeNull();
+    expect(m![1]!.split(',').map((g) => g.trim().replace(/^'|'$/g, '')).sort()).toEqual([...HARD_BOUND_GROUPS].sort());
+    expect(c2).toContain("COALESCE(s.c2_order_bound, FALSE) AND LOWER(COALESCE(s.item_group::text, '')) = 'mattress' AND COALESCE(s.item_code, '') ~* '\\(SP\\)\\s*$'");
+    expect([...C2_ORDER_BOUND_GROUPS].sort()).toEqual([...HARD_BOUND_GROUPS, 'mattress'].sort());
+    expect(isBoundLineForCompany(2, 'dining', 'X', false)).toBe(true);
+    expect(isBoundLineForCompany(2, 'bedframe', 'X', true)).toBe(true);
+    expect(isBoundLineForCompany(2, 'bedframe', 'X', false)).toBe(false);
+    expect(isBoundLineForCompany(2, 'fabric_accessory', 'X', true)).toBe(true);
+    expect(isBoundLineForCompany(2, 'mattress', 'X (SP)', true)).toBe(true);
+    expect(isBoundLineForCompany(2, 'mattress', 'X (Q)', true)).toBe(false);
   });
 
   test('retro-cover takes a lot only up to its free qty', () => {
@@ -81,11 +105,11 @@ describe('hard-bound no-steal: SQL in lockstep with hard-bound-lot-hold.ts', () 
     expect(sql).not.toContain('v_take := LEAST(v_lot.qty_remaining, v_short);');
   });
 
-  test('the FIFO trigger guards the plain fallback of a company-1 DO OUT only', () => {
+  test('the FIFO trigger guards the plain fallback of a company-1 or company-2 DO OUT only', () => {
     const sql = newest('fn_inventory_movement_fifo');
     const outBranch = sql.slice(sql.indexOf("ELSIF NEW.movement_type = 'OUT' THEN"), sql.indexOf("ELSIF NEW.movement_type = 'ADJUSTMENT' THEN"));
     const adjBranch = sql.slice(sql.indexOf("ELSIF NEW.movement_type = 'ADJUSTMENT' THEN"));
-    expect(outBranch).toContain("IF v_short > 0 AND NEW.source_doc_type = 'DO' AND COALESCE(NEW.company_id, 1) = 1 THEN");
+    expect(outBranch).toContain("IF v_short > 0 AND NEW.source_doc_type = 'DO' AND COALESCE(NEW.company_id, 1) IN (1, 2) THEN");
     expect(outBranch).toContain('FROM fn_consume_fifo_unheld(');
     expect(outBranch).toContain('ELSIF v_short > 0 THEN');
     // The exact-batch pass and every other movement are untouched.

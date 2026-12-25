@@ -3,8 +3,11 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { fmtDate, fmtDateTime } from '@2990s/shared';
 import { PageHeader } from '../../components/Layout';
 import { DoPodUpload } from '../../components/scm-v2/DoPodUpload';
+import { ReportCaseForm } from '../../components/assr/ReportCaseForm';
+import { markDocLinkOpen } from '../../lib/openDocInTab';
 import {
-  problemChip, problemOutcome, useDeliveryProblems, type DeliveryProblem, type NoPhotoDelivery,
+  groupDeliveryProblems, problemChip, problemOutcome, useDeliveryProblemConfig, useDeliveryProblems,
+  type DeliveryProblem, type NoPhotoDelivery,
 } from '../../vendor/scm/lib/delivery-problem-queries';
 import { useProblemDecisions } from './use-problem-decisions';
 import { cn } from '../../lib/utils';
@@ -19,6 +22,8 @@ export const DriverProblems = () => {
   const view: View = params.get('view') === 'done' ? 'done' : 'open';
   const list = useDeliveryProblems(view);
   const data = list.data;
+  const reasons = useDeliveryProblemConfig(true).data?.reasons ?? null;
+  const [caseFor, setCaseFor] = useState<string | null>(null);
   return (
     <div className="space-y-4">
       <PageHeader eyebrow="Transportation" title="Delivery Problems"
@@ -43,18 +48,28 @@ export const DriverProblems = () => {
       {data && data.problems.length === 0 && (
         <p className="text-[13px] text-ink-muted">{view === 'open' ? 'Nothing to decide.' : 'No decided reports yet.'}</p>
       )}
-      {data && (
-        <div className="space-y-2">
-          {data.problems.map((p) => <ProblemRow key={p.id} p={p} canSettle={data.canSettle} />)}
-        </div>
-      )}
+      {data && groupDeliveryProblems(data.problems, reasons).map((g) => (
+        <section key={g.key} data-testid="problem-group" className="space-y-2">
+          <div>
+            <h2 className="text-[14px] font-semibold text-ink">{`${g.title} (${g.count})`}</h2>
+            <p className="text-[12.5px] text-ink-muted">{g.hint}</p>
+          </div>
+          {g.byProblem.map((b) => (
+            <div key={b.code} className="space-y-2">
+              <h3 className="border-l-2 border-primary pl-2 text-[12.5px] font-semibold text-ink-secondary">{`${b.label} (${b.problems.length})`}</h3>
+              {b.problems.map((p) => <ProblemRow key={p.id} p={p} canSettle={data.canSettle} onOpenCase={() => setCaseFor(p.id)} />)}
+            </div>
+          ))}
+        </section>
+      ))}
       {data && view === 'open' && data.noPhoto.length > 0 && <NoPhotoList rows={data.noPhoto} />}
+      {caseFor && <ReportCaseForm issueId={caseFor} onClose={() => setCaseFor(null)} />}
     </div>
   );
 };
 
-function ProblemRow({ p, canSettle }: { p: DeliveryProblem; canSettle: boolean }) {
-  const { can, busy, openingCase, doLabel, countDelivered, openCase, reschedule } = useProblemDecisions(p, canSettle);
+function ProblemRow({ p, canSettle, onOpenCase }: { p: DeliveryProblem; canSettle: boolean; onOpenCase: () => void }) {
+  const { can, busy, doLabel, countDelivered, reschedule } = useProblemDecisions(p, canSettle);
   const chip = problemChip(p);
 
   return (
@@ -71,7 +86,7 @@ function ProblemRow({ p, canSettle }: { p: DeliveryProblem; canSettle: boolean }
         {fmtDateTime(p.reportedAt)}
         {p.reportedBy ? ` by ${p.reportedBy}` : ''}
         {p.photoCount ? ` · ${p.photoCount} photo${p.photoCount === 1 ? '' : 's'}` : ''}
-        {p.caseId !== null && <> · <Link to={`/assr/${p.caseId}`} className="underline">Service case {p.caseNo ?? p.caseId}</Link>{p.caseStage ? ` (${p.caseStage})` : ''}</>}
+        {p.caseId !== null && <> · <Link to={`/assr/${p.caseId}`} onClick={markDocLinkOpen} className="underline">Service case {p.caseNo ?? p.caseId}</Link>{p.caseStage ? ` (${p.caseStage})` : ''}</>}
       </div>
       <div className="mt-1 text-[12.5px] text-ink-secondary">
         {problemOutcome(p)}
@@ -81,7 +96,7 @@ function ProblemRow({ p, canSettle }: { p: DeliveryProblem; canSettle: boolean }
       {(can.count || can.openCase || can.reschedule) && (
         <div className="mt-2 flex flex-wrap gap-2">
           {can.count && <button type="button" className={primaryBtn} disabled={busy} onClick={() => { void countDelivered(); }}>{p.holdsInvoice ? 'Count as delivered' : 'Mark handled'}</button>}
-          {can.openCase && <button type="button" className={secondaryBtn} disabled={busy} onClick={openCase}>{openingCase ? 'Opening...' : 'Open service case'}</button>}
+          {can.openCase && <button type="button" className={secondaryBtn} disabled={busy} onClick={onOpenCase}>Open service case</button>}
           {can.reschedule && <button type="button" className={secondaryBtn} disabled={busy} onClick={() => { void reschedule(); }}>Reschedule</button>}
         </div>
       )}
@@ -96,7 +111,7 @@ function NoPhotoList({ rows }: { rows: NoPhotoDelivery[] }) {
   const [openId, setOpenId] = useState<string | null>(null);
   return (
     <section className="space-y-2">
-      <h2 className="text-[14px] font-semibold text-ink">Delivered without a photo</h2>
+      <h2 className="text-[14px] font-semibold text-ink">{`Delivered without a photo (${rows.length})`}</h2>
       <p className="text-[12.5px] text-ink-muted">These are marked delivered but have no photo, so their orders are not invoiced. Add a photo and the invoice follows.</p>
       {rows.map((d) => (
         <div key={d.doId} data-testid="no-photo-delivery" className="rounded-xl border border-border bg-surface px-4 py-3">

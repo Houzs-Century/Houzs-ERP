@@ -51,8 +51,11 @@ const sumNodes = (nodes: readonly LaidNode[]): Record<string, number> => {
   return out;
 };
 
+/** `figures`: the orders' product groups as the company has them (node ids), so a company selling
+    in two departments keeps one order; empty = as the columns bring them. */
 export function buildAllView(input: {
   columns: readonly DeptColumn[];
+  figures: readonly string[];
   lines: ReadonlyMap<DeptColumn, DeptLines>;
   between: readonly BetweenRow[];
   stock: RangeStock | null;
@@ -62,6 +65,7 @@ export function buildAllView(input: {
 }): AllView {
   const blocks = {} as Record<PnlBlock, LaidNode[]>;
   const blockSum = {} as Record<PnlBlock, Record<string, number>>;
+  const figureRank = new Map(input.figures.map((id, i) => [id, i] as const));
   for (const { block } of PNL_BLOCKS) {
     const lines = new Map<string, { code: string; name: string; label?: string; key?: string; cells: Record<string, number> }>();
     const figures = new Map<string, { node: LaidNode; cells: Record<string, number> }>();
@@ -91,9 +95,9 @@ export function buildAllView(input: {
     const laid: LaidLine[] = [...lines.values()].filter((l) => Object.keys(l.cells).length > 0).map((l) => ({
       code: l.code, name: l.name, ...(l.label ? { label: l.label } : {}), ...(l.key ? { key: l.key } : {}), cells: withTotal(l.cells), amountSen: sumOf(l.cells),
     }));
-    const figs: LaidNode[] = [...figures.values()].filter((f) => Object.keys(f.cells).length > 0).map(({ node, cells }) => ({
-      ...node, cells: withTotal(cells), amountSen: sumOf(cells), pct: null, children: [],
-    }));
+    const figs: LaidNode[] = [...figures.values()].filter((f) => Object.keys(f.cells).length > 0)
+      .sort((a, b) => (figureRank.get(a.node.id) ?? figureRank.size) - (figureRank.get(b.node.id) ?? figureRank.size))
+      .map(({ node, cells }) => ({ ...node, cells: withTotal(cells), amountSen: sumOf(cells), pct: null, children: [] }));
     blocks[block] = [...layOutBlock([...(input.layout[block] ?? [])] as LayoutItem[], laid, input.companyId, null), ...figs];
     blockSum[block] = sumNodes(blocks[block]);
   }

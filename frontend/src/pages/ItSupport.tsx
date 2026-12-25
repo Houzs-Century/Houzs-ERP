@@ -316,7 +316,7 @@ function OneRequest({ code }: { code: string }) {
     setError(null);
     setBusy("file");
     try {
-      await openLoadedTab(() => api.fetchBlobUrl(`/api/it-support/attachments/${a.id}`, a.mime), 60_000);
+      await openLoadedTab(() => api.fetchBlobUrl(`/api/it-support/attachments/${a.id}`, a.mime), 60_000, a.filename);
     } catch (err) {
       setError(message(err, "That file could not be opened."));
     } finally {

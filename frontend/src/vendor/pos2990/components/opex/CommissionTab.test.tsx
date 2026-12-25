@@ -35,7 +35,7 @@ vi.mock('../../lib/commission-revenue-queries', () => ({
   useCommissionRevenue: (...a: unknown[]) => useCommissionRevenue(...a),
 }));
 
-import { CommissionTab } from './CommissionTab';
+import { CommissionTab, type CommissionTabView } from './CommissionTab';
 
 const report = (over: Partial<CommissionReport> = {}): CommissionReport => ({
   from: '2026-08-16',
@@ -72,12 +72,13 @@ const report = (over: Partial<CommissionReport> = {}): CommissionReport => ({
           kpiDetail: [{
             label: 'BF — Bloom fabric', qty: 3, bonusCenti: 5_000, lineCenti: 15_000,
             orders: [
-              { docNo: '2990-SO-2608-070', qty: 2, lineCenti: 10_000 },
+              { docNo: '2990-SO-2608-070', qty: 1, lineCenti: 5_000 },
               { docNo: '2990-SO-2608-068', qty: 1, lineCenti: 5_000 },
+              { docNo: '2990-SO-2608-066', qty: 1, lineCenti: 5_000 },
             ],
           }],
           totalCenti: 315_000,
-          countsTowardGroup: true, carried: null,
+          countsTowardGroup: true, carried: null, orders: [],
         },
         {
           staffId: 's2', staffName: 'Aiman', tier: 'manager',
@@ -87,7 +88,7 @@ const report = (over: Partial<CommissionReport> = {}): CommissionReport => ({
           overrideRateBps: 50, overrideCommissionCenti: 150_000,
           itemKpiCenti: 0, kpiDetail: [],
           totalCenti: 250_000,
-          countsTowardGroup: true, carried: null,
+          countsTowardGroup: true, carried: null, orders: [],
         },
       ],
     },
@@ -139,6 +140,38 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('CommissionTab', () => {
+  it('hands a host page the period on screen for its own controls', () => {
+    /* The ERP adds its Excel and PDF export here (owner 2026-12-15). It must
+       get what the page shows, totals included, and the POS shows nothing. */
+    mockReport(report());
+    const seen: CommissionTabView[] = [];
+    render(<CommissionTab canManage toolbar={(v) => { seen.push(v); return <button type="button">Export</button>; }} />);
+    expect(screen.getByRole('button', { name: 'Export' })).toBeInTheDocument();
+    const v = seen.at(-1)!;
+    expect(v.report.from).toBe('2026-08-16');
+    expect(v.closed).toBeNull();
+    expect(v.totals.payoutCenti).toBe(565_000);
+    expect(v.splits.size).toBe(2);
+    cleanup();
+    render(<CommissionTab canManage />);
+    expect(screen.queryByRole('button', { name: 'Export' })).toBeNull();
+  });
+
+  it('hands a host page a closed period as it was approved', () => {
+    mockReport(report(), {
+      closed: {
+        id: 'p1', from: '2026-08-16', to: '2026-09-15', revision: 1, status: 'CLOSED',
+        engineVersion: 'v5', totalCenti: 565_000, rowCount: 2, rows: snapshotRows(report(), new Map()),
+        closedByName: 'Loo', closedAt: '2026-09-16T02:00:00Z',
+        reopenedByName: null, reopenedAt: null, reopenReason: null,
+      },
+    });
+    const seen: CommissionTabView[] = [];
+    render(<CommissionTab canManage toolbar={(v) => { seen.push(v); return null; }} />);
+    expect(seen.at(-1)!.closed?.revision).toBe(1);
+    expect(seen.at(-1)!.report.totalCenti).toBe(565_000);
+  });
+
   it('totals every row across the company, not just the first showroom', () => {
     const two = report({
       totalCenti: 620_000,
@@ -152,7 +185,7 @@ describe('CommissionTab', () => {
             personalGoodsCenti: 5_000_000, personalRateBps: 100,
             personalCommissionCenti: 50_000, overrideRateBps: 0, overrideCommissionCenti: 0,
             itemKpiCenti: 5_000, kpiDetail: [], totalCenti: 55_000,
-            countsTowardGroup: true, carried: null,
+            countsTowardGroup: true, carried: null, orders: [],
           }],
         },
       ],
@@ -236,29 +269,89 @@ describe('CommissionTab', () => {
 
   it('names the sales orders a KPI bonus came from', () => {
     /* Loo 2026-08-31: a line reading "12 × RM 50" is not checkable until you can
-       see WHICH twelve. One order can contribute several units, so these are
-       per-order subtotals. */
+       see WHICH twelve. */
     mockReport(report());
     render(<CommissionTab canManage />);
     const row = screen.getByText('Seller A').closest('tr')!;
     fireEvent.click(within(row).getByRole('button'));
 
-    /* Scoped to each order's own line: RM 100 and RM 50 both appear elsewhere on
-       a busy report, and an unscoped match would pass on the wrong cell. */
-    const first = screen.getByText('2990-SO-2608-070').closest('li')!;
-    expect(within(first).getByText('2 × RM 50.00')).toBeInTheDocument();
-    expect(within(first).getByText('RM 100.00')).toBeInTheDocument();
-
-    const second = screen.getByText('2990-SO-2608-068').closest('li')!;
-    expect(within(second).getByText('1 × RM 50.00')).toBeInTheDocument();
-    expect(within(second).getByText('RM 50.00')).toBeInTheDocument();
+    /* Scoped to each order's own line: RM 50 appears elsewhere on a busy report,
+       and an unscoped match would pass on the wrong cell. */
+    for (const docNo of ['2990-SO-2608-070', '2990-SO-2608-068', '2990-SO-2608-066']) {
+      const line = screen.getByText(docNo).closest('li')!;
+      expect(within(line).getByText('1 × RM 50.00')).toBeInTheDocument();
+      expect(within(line).getByText('RM 50.00')).toBeInTheDocument();
+    }
 
     // The per-order amounts add back to the flag's own line (RM 150).
     expect(screen.getAllByText('RM 150.00').length).toBeGreaterThan(0);
   });
 
+  it('lists the orders behind a person\'s line, adding up to it, each opening the order', () => {
+    /* Owner 2026-12-10: the KPI list named its orders, but not the orders the
+       Products came from. RM 3,000 commission over RM 200,000 = 1.5%. */
+    const base = report();
+    const seller = base.showrooms[0]!.rows[0]!;
+    mockReport({
+      ...base,
+      showrooms: [{
+        ...base.showrooms[0]!,
+        rows: [{
+          ...seller,
+          orders: [
+            {
+              docNo: '2990-SO-2608-071', soDate: '2026-08-30', productsCenti: 12_000_000, serviceCenti: 30_000,
+              kpiItemCenti: 0, totalCenti: 12_030_000, kpiUnits: 0, kpiEarnedCenti: 0, commissionCenti: 180_000, carried: null,
+            },
+            {
+              docNo: '2990-SO-2608-069', soDate: '2026-08-21', productsCenti: 8_000_000, serviceCenti: 20_000,
+              kpiItemCenti: 50_000, totalCenti: 8_070_000, kpiUnits: 3, kpiEarnedCenti: 15_000, commissionCenti: 120_000, carried: null,
+            },
+          ],
+        }, base.showrooms[0]!.rows[1]!],
+      }],
+    });
+    render(<CommissionTab canManage />);
+    expect(screen.queryByText('2990-SO-2608-071')).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByText('Seller A').closest('tr')!).getByRole('button'));
+
+    const first = screen.getByText('2990-SO-2608-071').closest('tr')!;
+    expect(within(first).getByText('RM 120,000.00')).toBeInTheDocument();
+    // Revenue commission, and the same as its pay: it earned no KPI amount.
+    expect(within(first).getAllByText('RM 1,800.00')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: '2990-SO-2608-071' })).toHaveAttribute('href', expect.stringContaining('2990-SO-2608-071'));
+
+    const second = screen.getByText('2990-SO-2608-069').closest('tr')!;
+    expect(within(second).getByText('RM 500.00')).toBeInTheDocument();
+    // Three KPI items on one order, each counted once.
+    expect(within(second).getByText(/3 KPI items/)).toBeInTheDocument();
+    // Commission + KPI earned: RM 1,200 + RM 150.
+    expect(within(second).getByText('RM 1,350.00')).toBeInTheDocument();
+
+    const total = screen.getByText('Total of 2 orders').closest('tr')!;
+    expect(within(total).getByText('RM 200,000.00')).toBeInTheDocument();
+    expect(within(total).getByText('RM 3,000.00')).toBeInTheDocument();
+    expect(within(total).getByText('RM 3,150.00')).toBeInTheDocument();
+  });
+
+  it('keeps the revenue totals when a listed person sold nothing this period', () => {
+    /* A person on the scheme with no orders has no entry in the fold. Read as
+       unknown, they blanked Total revenue for everyone (seen 2026-12-10). */
+    const base = report();
+    const idle = {
+      ...base.showrooms[0]!.rows[0]!, staffId: 's3', staffName: 'Idle Seller', personalGoodsCenti: 0,
+      personalCommissionCenti: 0, itemKpiCenti: 0, kpiDetail: [], totalCenti: 0,
+    };
+    mockReport({ ...base, showrooms: [{ ...base.showrooms[0]!, rows: [...base.showrooms[0]!.rows, idle] }] });
+    render(<CommissionTab canManage />);
+    // RM 200,500 + RM 100,100: both sellers' orders, nothing from the idle one.
+    expect(screen.getAllByText('RM 300,600.00').length).toBeGreaterThan(0);
+    const idleRow = screen.getByText('Idle Seller').closest('tr')!;
+    expect(within(idleRow).queryByText('revenue n/a')).not.toBeInTheDocument();
+  });
+
   it('says which quantity tier lifted a KPI amount, and the base it replaced', () => {
-    /* Owner 2026-11-15: every unit pays the step the period's count reached, so
+    /* Owner 2026-11-15: every order pays the step the period's count reached, so
        "12 × RM 60" must say why it is not the rule's RM 40. */
     const base = report();
     const scarlett = base.showrooms[0]!.rows[0]!;
@@ -271,7 +364,7 @@ describe('CommissionTab', () => {
           kpiDetail: [{
             label: 'EMBRACE', qty: 12, bonusCenti: 6_000, lineCenti: 72_000,
             tier: { aboveQty: 10, baseBonusCenti: 4_000 },
-            orders: [{ docNo: '2990-SO-2611-004', qty: 12, lineCenti: 72_000 }],
+            orders: Array.from({ length: 12 }, (_, i) => ({ docNo: `2990-SO-2611-${String(i + 1).padStart(3, '0')}`, qty: 1, lineCenti: 6_000 })),
           }],
         }],
       }],
@@ -279,7 +372,7 @@ describe('CommissionTab', () => {
     render(<CommissionTab canManage />);
     fireEvent.click(within(screen.getByText('Seller A').closest('tr')!).getByRole('button'));
     expect(screen.getByText('12 × RM 60.00', { selector: 'div > span' })).toBeInTheDocument();
-    expect(screen.getByText('more than 10 sold · base RM 40.00')).toBeInTheDocument();
+    expect(screen.getByText('more than 10 orders · base RM 40.00')).toBeInTheDocument();
   });
 
   it('shows a closed period as it was approved, not as it is today', () => {
@@ -320,7 +413,7 @@ describe('CommissionTab', () => {
   });
 
   it('sends what each order put into the payout with the close', () => {
-    const orders = [{ docNo: '2990-SO-2608-070', staffId: 's1', goodsCenti: 1_000_000, excludedCenti: 0, kpiUnits: { k: 2 } }];
+    const orders = [{ docNo: '2990-SO-2608-070', staffId: 's1', goodsCenti: 1_000_000, excludedCenti: 0, kpiUnits: { k: 1 } }];
     mockReport(report({ baselines: orders }));
     render(<CommissionTab canManage />);
     fireEvent.click(screen.getByRole('button', { name: /Close period/ }));

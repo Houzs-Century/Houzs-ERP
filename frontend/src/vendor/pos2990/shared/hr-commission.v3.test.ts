@@ -40,6 +40,7 @@ describe('countsAsRevenue — earn the KPI amount AND keep the revenue', () => {
   const sofa: KpiUnit = {
     itemCodes: ['ANNSA-3S'],
     qty: 1,
+    category: 'SOFA',
     fabricId: 'fab-D',
     specialCodes: [],
     lineTotalCenti: 312_500,      // RM 3,125 = RM 3,000 base + RM 125 fabric delta

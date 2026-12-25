@@ -12,6 +12,7 @@ export type AppSurface =
   | "brand"
   | "region"
   | "book"
+  | "threepl"
   | "staff";
 
 /**
@@ -39,6 +40,7 @@ export function appSurfaceForPath(pathname: string): AppSurface {
   if (pathname.startsWith("/b/")) return "brand";
   if (pathname.startsWith("/t/")) return "region";
   if (pathname.startsWith("/book/")) return "book";
+  if (pathname === "/3pl" || pathname.startsWith("/3pl/")) return "threepl";
   if (pathname.startsWith("/reset/")) return "reset";
   if (pathname.startsWith("/invite/")) return "invite";
   if (pathname === "/privacy" || pathname.startsWith("/privacy/")) return "privacy";

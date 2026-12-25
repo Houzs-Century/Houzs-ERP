@@ -1,6 +1,8 @@
-import { paginateAll } from './paginate-all';
+import { chunkIn, paginateAll } from './paginate-all';
+import { scopeToAllowedCompanies, type CompanyScopeCtx } from './companyScope';
 import { noteDegradedRead } from './read-failure';
 import { canonicalizeMyState } from './canonical-state';
+import { MAIN_CATEGORIES } from './so-readiness';
 
 export type Region = string;
 
@@ -109,4 +111,67 @@ export function stateToRegionsFromConfig(
     ? FALLBACK_DEFAULT_REGION
     : (cfg.regions[0]?.key ?? FALLBACK_DEFAULT_REGION);
   return [fallback];
+}
+
+/** Virtual board bucket for dining orders, delivered by an outside logistics company (owner 2026-12-16). Not a region master row. */
+export const DINING_REGION: Region = 'DINING';
+const DINING_GROUP = 'dining';
+
+/** Board buckets of an SO from its state regions and its non-cancelled lines' item_group:
+ *  no dining line -> the state regions; dining with only minor lines -> DINING only;
+ *  dining with a sofa / bedframe / mattress line -> the state regions and DINING. */
+export function regionsWithDining(stateRegions: readonly Region[], lineGroups: ReadonlyArray<string | null | undefined>): Region[] {
+  const groups = lineGroups.map((g) => (g ?? '').trim().toLowerCase());
+  if (!groups.includes(DINING_GROUP)) return [...stateRegions];
+  if (!groups.some((g) => MAIN_CATEGORIES.has(g.toUpperCase()))) return [DINING_REGION];
+  return [...stateRegions.filter((r) => r !== DINING_REGION), DINING_REGION];
+}
+
+/** The board's chip list with the DINING bucket right after Singapore (or last when there is no SG). */
+export function withDiningRegion(cfg: RegionConfig): RegionConfig {
+  if (cfg.validCodes.has(DINING_REGION)) return cfg;
+  const dining = { key: DINING_REGION, label: 'Dining' };
+  const sgAt = cfg.regions.findIndex((r) => r.key === 'SG');
+  const regions = sgAt >= 0
+    ? [...cfg.regions.slice(0, sgAt + 1), dining, ...cfg.regions.slice(sgAt + 1)]
+    : [...cfg.regions, dining];
+  return { regions, validCodes: new Set([...cfg.validCodes, DINING_REGION]), byState: cfg.byState };
+}
+
+/** Key of an SO in the map loadDiningGroupsByDoc returns: company and doc number together. */
+export const diningDocKey = (companyId: number | string | null | undefined, docNo: string | null | undefined): string =>
+  `${String(companyId ?? '')}|${String(docNo ?? '')}`;
+
+type DiningLineRow = { doc_no: string | null; company_id: number | string | null; item_group?: string | null };
+
+/** The non-cancelled line groups of those SOs (by company and doc number) that carry a dining line, read only for the board's own doc numbers. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm service client
+export async function loadDiningGroupsByDoc(sb: any, c: CompanyScopeCtx, docs: ReadonlyArray<{ doc_no: string | null; company_id: number | string | null }>): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const wanted = new Set(docs.map((d) => diningDocKey(d.company_id, d.doc_no)));
+  const docNos = [...new Set(docs.map((d) => String(d.doc_no ?? '')).filter(Boolean))];
+  if (docNos.length === 0) return out;
+  const { data: diningRows, error: diningErr } = await chunkIn<DiningLineRow>(docNos, (batch, from, to) =>
+    scopeToAllowedCompanies(
+      sb.from('mfg_sales_order_items').select('doc_no, company_id').in('doc_no', batch).ilike('item_group', DINING_GROUP).eq('cancelled', false).order('doc_no').order('id'),
+      c,
+    ).range(from, to),
+  );
+  noteDegradedRead('so_lines_dining', diningErr);
+  for (const r of diningRows) {
+    const key = diningDocKey(r.company_id, r.doc_no);
+    if (wanted.has(key)) out.set(key, []);
+  }
+  if (out.size === 0) return out;
+  const hitDocs = [...new Set(diningRows.filter((r) => out.has(diningDocKey(r.company_id, r.doc_no))).map((r) => String(r.doc_no ?? '')))];
+  const { data: lineRows, error: lineErr } = await chunkIn<DiningLineRow>(hitDocs, (batch, from, to) =>
+    scopeToAllowedCompanies(
+      sb.from('mfg_sales_order_items').select('doc_no, company_id, item_group').in('doc_no', batch).eq('cancelled', false).order('doc_no').order('id'),
+      c,
+    ).range(from, to),
+  );
+  noteDegradedRead('so_lines_dining', lineErr);
+  for (const r of lineRows) out.get(diningDocKey(r.company_id, r.doc_no))?.push(String(r.item_group ?? ''));
+  for (const [key, groups] of out) if (!groups.some((g) => g.trim().toLowerCase() === DINING_GROUP)) out.set(key, [DINING_GROUP, ...groups]);
+  return out;
 }

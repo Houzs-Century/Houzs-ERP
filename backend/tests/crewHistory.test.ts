@@ -3,7 +3,8 @@ import { CREW_CHECK_MAX, firstSettled, onTheRoad, parseBoardRowRef, parseCrewChe
 
 describe('crew history: which board row is asked for', () => {
   it('reads an SO, a DP job and a service-case leg', () => {
-    expect(parseBoardRowRef({ type: 'so', id: 'SO-001' })).toEqual({ type: 'so', docNo: 'SO-001' });
+    expect(parseBoardRowRef({ type: 'so', id: 'SO-001' })).toEqual({ type: 'so', docNo: 'SO-001', doId: null });
+    expect(parseBoardRowRef({ type: 'so', id: 'SO-001', doId: '3f2b6c1e-1111-4222-8333-944455556666' })).toMatchObject({ doId: '3f2b6c1e-1111-4222-8333-944455556666' });
     expect(parseBoardRowRef({ type: 'dp', id: '3f2b6c1e-1111-4222-8333-944455556666' })).toEqual({ type: 'dp', dpId: '3f2b6c1e-1111-4222-8333-944455556666' });
     expect(parseBoardRowRef({ type: 'assr', id: '42', jobKind: 'customer_pickup' })).toEqual({ type: 'assr', caseId: 42, jobKind: 'customer_pickup', seq: 1 });
     expect(parseBoardRowRef({ type: 'assr', id: '42', jobKind: 'delivery', seq: '3' })).toEqual({ type: 'assr', caseId: 42, jobKind: 'delivery', seq: 3 });
@@ -61,7 +62,7 @@ describe('parseCrewCheckRows', () => {
       { type: 'assr', id: 7, jobKind: 'delivery', seq: 2 },
       { type: 'bogus', id: 'x' },
     ])).toEqual([
-      { type: 'so', docNo: 'HC-SO-1' },
+      { type: 'so', docNo: 'HC-SO-1', doId: null },
       { type: 'assr', caseId: 7, jobKind: 'delivery', seq: 2 },
       null,
     ]);

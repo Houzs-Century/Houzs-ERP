@@ -2,7 +2,7 @@
    showed 40 of 717 rows; list them all, sort, export). The page's own payload
    carries only the 50 largest; this reads the full lists of the SAME cached
    report from GET /procurement-overview/stock-health when the table is shown. */
-import { variantWords } from "../../vendor/scm/lib/variant-key-label";
+import { setCodes, sofaSets, variantWords, type SetRow, type SofaSet } from "../../vendor/scm/lib/variant-key-label";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
@@ -15,39 +15,7 @@ export type BufferRow = { warehouse: string; category: string; itemCode: string;
 
 type Col<R> = { k: string; label: string; left?: boolean; value: (r: R) => number | string | null; show: (r: R) => string; tone?: (r: R) => string };
 
-type SetRow = { warehouse: string; category: string; itemCode: string; variantKey: string; valueSen: number; batches?: string[] };
-export type SofaSet = { sortKey: string; label: string };
-
-/** Owner 2026-12-01: a sofa set is its batch no (the PO it came in on) plus its model, so
- *  pieces sharing a batch and a model in one warehouse are one set (5539 2A + L and 5535 2S
- *  on one PO are two sets). A row with no batch (older stock) falls back to the
- *  model (code before the first "-", as procurement-overview.ts groups it) + variant. */
-export function sofaSets(rows: readonly SetRow[]): Map<SetRow, SofaSet> {
-  const groups = new Map<string, SetRow[]>();
-  for (const r of rows) {
-    if (r.category !== "SOFA") continue;
-    const batches = r.batches ?? [];
-    const model = r.itemCode.split("-")[0] || r.itemCode;
-    const key = batches.length ? `B|${batches.join(", ")} · ${model}|${r.warehouse}` : `M|${model} · ${variantWords(r.variantKey)}|${r.warehouse}`;
-    groups.set(key, [...(groups.get(key) ?? []), r]);
-  }
-  const out = new Map<SetRow, SofaSet>();
-  for (const [key, members] of groups) {
-    const name = key.split("|")[1]!;
-    const total = members.reduce((a, r) => a + r.valueSen, 0);
-    const label = `${name} · ${members.length} ${members.length === 1 ? "pc" : "pcs"} · ${fmtSen(total)}`;
-    for (const r of members) out.set(r, { sortKey: key, label });
-  }
-  return out;
-}
-
-/** PURE. "XAMMAR-2A(RHF)" + "XAMMAR-L(LHF)" -> "XAMMAR-2A(RHF)+L(LHF)"; codes of different models stay whole. */
-export function setCodes(codes: readonly string[]): string {
-  const model = (c: string) => (c.includes("-") ? c.slice(0, c.indexOf("-") + 1) : null);
-  const m = model(codes[0] ?? "");
-  if (m && codes.every((c) => model(c) === m)) return m + codes.map((c) => c.slice(m.length)).join("+");
-  return codes.join("+");
-}
+export { sofaSets, setCodes, type SofaSet };
 
 type MergeRow = SetRow & { name: string | null; qty?: number; bufferQty?: number; idleDays?: number | null; heldDays?: number | null; lastIn?: string | null };
 const maxOf = (xs: Array<number | null | undefined>): number | null => {

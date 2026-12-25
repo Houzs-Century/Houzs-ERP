@@ -42,12 +42,12 @@ import { statusFor } from "./do-list-status";
 describe("the stored value is untouched", () => {
   it("scm.do_status still has DISPATCHED, and no member called LOADED-the-label", () => {
     expect(DO_STATUSES as readonly string[]).toContain("DISPATCHED");
-    /* eslint-disable no-restricted-syntax -- the literal eight, on purpose: deriving them from DO_STATUSES would assert it against itself */
+    /* eslint-disable houzs/no-restricted-syntax -- the literal eight, on purpose: deriving them from DO_STATUSES would assert it against itself */
     expect([...DO_STATUSES].sort()).toEqual([
       "CANCELLED", "DELIVERED", "DISPATCHED", "DRAFT",
       "INVOICED", "IN_TRANSIT", "LOADED", "SIGNED",
     ]);
-    /* eslint-enable no-restricted-syntax */
+    /* eslint-enable houzs/no-restricted-syntax */
   });
 });
 

@@ -59,11 +59,13 @@ import {
 import { activeCompanyId, isMirroredDocNo, houzsOwns2990 } from './companyScope';
 import { scopeToCompanyIdOrOpen } from './companyScope';
 import { mytDateOf, todayMyt } from './my-time';
-import { lineEditCostKind, qtyChangeLineCostSen } from './so-line-cost-edit';
+import { lineEditCostKind, qtyChangeLineCostSen, sidelessCode } from './so-line-cost-edit';
+import {
+  isCostPctBp, lineCostAtPctSen, loadProductCostPctBp, pctAfterLineEdit, pctLineCostSen, productCostPctBp, typedCostAfterLineEdit, typedCostSenOf, unitCostAtPctSen,
+} from './so-line-cost-pct';
 import { amendmentSubmissionKey, closeChangeWindow, isLaterChange, openChangeWindow, type ChangeWindow, type OrderDays } from './so-product-change-record';
 import { costChangedSofaSets, sofaModelOf } from './so-set-change-cost';
 import { dateOrNull } from './date-coerce';
-import { exemptionExpirySeed } from './so-exemption-expiry';
 import { soWarehouseIdForDoc } from './so-warehouse';
 import { variantsForCompare } from './amendment-noop-lines';
 import { inPoLineOrder, nextPoLineNo, sortBySourceSoLine } from './po-line-order';
@@ -83,6 +85,7 @@ import { readSoLineFreeze, soLineWriteRefusal } from './downstream-lock';
 import { AmendmentChargeDoRefusal, placeAmendmentChargeLines, planAmendmentChargeAdds, type AmendmentChargePlan } from './so-amendment-charge-do';
 import { isPoLineOverReceived } from './qty-cap';
 import { SO_IDENTITY_LOCK_COLS } from '../shared/so-identity-lock';
+import { clearOldTownLines } from './so-address-on-save';
 
 function soAmendmentFieldKinds(
   lines: Array<{ change_type: string; new_item_code: string | null; new_variants: Record<string, unknown> | null; new_qty: number | null; new_unit_price_sen: number | null; old_snapshot: Record<string, unknown> | null }>,
@@ -90,7 +93,7 @@ function soAmendmentFieldKinds(
 ): AmendmentFieldKind[] {
   const kinds: AmendmentFieldKind[] = [];
   for (const l of lines) {
-    const change = String(l.change_type ?? '').toUpperCase();
+    const change = String(l.change_type ?? '').trim().toUpperCase();
     if (change === 'ADD' || change === 'REMOVE') { kinds.push('LINE'); continue; }
     const old = l.old_snapshot ?? {};
     if (l.new_item_code != null && String(l.new_item_code) !== String(old.item_code ?? old.itemCode ?? '')) kinds.push('SPEC');
@@ -269,7 +272,7 @@ export async function applySoAmendment(
      keeps the header cascades below off the frozen lines. */
   const freezeRead = await readSoLineFreeze(sb, docNo);
   const frozenRefusal = soLineWriteRefusal(freezeRead, amendmentLines
-    .filter((l) => String(l.change_type).toUpperCase() !== 'ADD' && l.sales_order_item_id)
+    .filter((l) => String(l.change_type).trim().toUpperCase() !== 'ADD' && l.sales_order_item_id)
     .map((l) => String(l.sales_order_item_id)));
   if (frozenRefusal) throw new Error(frozenRefusal.message);
   if (freezeRead.ok && freezeRead.freeze.hasLiveDownstream) {
@@ -288,7 +291,7 @@ export async function applySoAmendment(
   const nextRevision = await snapshotSo(sb, docNo, amendmentId, userId, c);
 
   const { data: soHdrCo, error: soHdrCoErr } = await sb.from('mfg_sales_orders')
-    .select('company_id, linked_ac_docno, so_date, created_at, status, processing_date, customer_delivery_date, sales_exemption_expiry').eq('doc_no', docNo).maybeSingle();
+    .select('company_id, linked_ac_docno, so_date, created_at, status, processing_date, customer_delivery_date, sales_exemption_expiry, address2, address3, address4, postcode, city, customer_state').eq('doc_no', docNo).maybeSingle();
   if (soHdrCoErr) throw new Error(`applySoAmendment: SO company load failed: ${soHdrCoErr.message}`);
   const soCompanyId = (soHdrCo as { company_id?: number | null } | null)?.company_id ?? null;
   const soAsOf = (soHdrCo as { so_date?: string | null } | null)?.so_date ?? null;
@@ -299,7 +302,7 @@ export async function applySoAmendment(
      approve route's transaction rolls back, snapshot included. */
   const chargePlan: AmendmentChargePlan | null = soCompanyId == null ? null : await planAmendmentChargeAdds(
     sb, docNo, soCompanyId,
-    amendmentLines.filter((l) => String(l.change_type).toUpperCase() === 'ADD').map((l) => String(l.new_item_code ?? '')),
+    amendmentLines.filter((l) => String(l.change_type).trim().toUpperCase() === 'ADD').map((l) => String(l.new_item_code ?? '')),
   );
   if (chargePlan && !chargePlan.ok) throw new AmendmentChargeDoRefusal(chargePlan.body);
   /* Rule 2 (owner 2026-11-23): approved after the order's opening day, a PRODUCT
@@ -426,7 +429,7 @@ export async function applySoAmendment(
   };
 
   for (const diff of amendmentLines) {
-    const change = String(diff.change_type ?? '').toUpperCase();
+    const change = String(diff.change_type ?? '').trim().toUpperCase();
 
     if (change === 'REMOVE') {
       if (!diff.sales_order_item_id) continue;
@@ -458,16 +461,18 @@ export async function applySoAmendment(
          only unique per company. */
       let prodName: string | null = null;
       let prodCategory: string | null = null;
+      let prodCostPctBp: number | null = null;
       {
-        let q = sb.from('mfg_products').select('code, name, category').eq('code', itemCode);
+        let q = sb.from('mfg_products').select('code, name, category, cost_pct_bp, base_price_sen, price1_sen, cost_price_sen').eq('code', itemCode);
         if (soCompanyId != null) q = q.eq('company_id', soCompanyId);
         const { data: prodRows } = await q.limit(1);
         if (!prodRows || prodRows.length === 0) {
           throw new Error(`applySoAmendment: ADD line item code is not in the product catalog: ${itemCode}`);
         }
-        const prod = prodRows[0] as { name?: string | null; category?: string | null };
+        const prod = prodRows[0] as { name?: string | null; category: string | null; cost_pct_bp?: number | null; base_price_sen: number | null; price1_sen: number | null; cost_price_sen: number | null };
         prodName = (prod.name ?? '').trim() || null;
         prodCategory = (prod.category ?? '').trim() || null;
+        prodCostPctBp = productCostPctBp(prod);
       }
       const variants = (diff.new_variants ?? null) as Record<string, unknown> | null;
       /* ITEM GROUP — the CATALOG's category first (SKU wins, docs/bugs/0514), then
@@ -495,8 +500,8 @@ export async function applySoAmendment(
 
       const unit = rec.unit_price_sen;
       const lineTotal = qty * unit;
-      const unitCost = rec.unit_cost_sen;
-      const lineCost = unitCost * qty;
+      const unitCost = prodCostPctBp != null ? unitCostAtPctSen(lineTotal, qty, prodCostPctBp) : rec.unit_cost_sen;
+      const lineCost = prodCostPctBp != null ? lineCostAtPctSen(lineTotal, prodCostPctBp) : unitCost * qty;
 
       /* The warehouse follows the SO (owner 2026-07-31): "我们的 item 都不会有仓库,
          还是跟着 SO 的". This insert used to omit warehouse_id, so an amendment
@@ -545,6 +550,7 @@ export async function applySoAmendment(
         unit_cost_sen:        unitCost,
         line_cost_sen:        lineCost,
         line_margin_sen:      lineTotal - lineCost,
+        cost_pct_bp:          prodCostPctBp,
         divan_price_sen:        rec.divan_price_sen,
         leg_price_sen:          rec.leg_price_sen,
         special_order_price_sen: rec.special_order_sen,
@@ -627,7 +633,24 @@ export async function applySoAmendment(
     let unitCost = rec.unit_cost_sen;
     let lineCost = unitCost * qty;
     let lineCostDay: string | null = null;
-    if (ruleTwo) {
+    const linePctBp = isCostPctBp(row.cost_pct_bp) ? row.cost_pct_bp : null;
+    const lineHadCost = Math.round(Number(row.unit_cost_sen) || 0) > 0;
+    const productMoved = sidelessCode(String(row.item_code ?? '')) !== sidelessCode(itemCode);
+    const costPctBp = pctAfterLineEdit({
+      linePctBp, codeBefore: String(row.item_code ?? ''), codeAfter: itemCode, lineHasCost: lineHadCost,
+      productPctBp: productMoved || (linePctBp == null && !lineHadCost) ? await loadProductCostPctBp(sb, itemCode, soCompanyId) : null,
+    });
+    const typed = typedCostAfterLineEdit({
+      typedSen: typedCostSenOf(row.cost_typed_sen), codeBefore: String(row.item_code ?? ''), codeAfter: itemCode, qtyBefore: Number(row.qty) || 1, qtyAfter: qty,
+    });
+    if (costPctBp != null) {
+      lineCost = pctLineCostSen(typed.sen, lineTotal, costPctBp);
+      unitCost = Math.round(lineCost / Math.max(1, qty));
+      if (ruleTwo && productMoved) lineCostDay = changeDay;
+    } else if (typed.sen != null) {
+      lineCost = typed.sen;
+      unitCost = Math.round(lineCost / Math.max(1, qty));
+    } else if (ruleTwo) {
       const prevUnitCost = Math.max(0, Math.round(Number(row.unit_cost_sen) || 0));
       const prevQty = Math.max(1, Number(row.qty) || 1);
       const shape = lineEditCostKind(
@@ -702,6 +725,8 @@ export async function applySoAmendment(
       unit_cost_sen:         unitCost,
       line_cost_sen:         lineCost,
       line_margin_sen:       lineTotal - lineCost,
+      cost_pct_bp:           costPctBp,
+      ...typed.write,
       ...(lineCostDay ? { cost_day: lineCostDay } : {}),
       divan_price_sen:         rec.divan_price_sen,
       leg_price_sen:           rec.leg_price_sen,
@@ -764,13 +789,12 @@ export async function applySoAmendment(
       const col = AMENDABLE_HEADER_FIELDS[key];
       headerUpdates[col] = value === '' ? null : value;
       if (key === 'customerDeliveryDate') headerUpdates['amended_delivery_date'] = value === '' ? null : value;
-      /* HC-0122: the first date an order ever gets may arrive through an amendment;
-         freeze it as the Sales Exemption Expiry exactly as create / header PATCH do. */
-      if (key === 'customerDeliveryDate') {
-        const seed = exemptionExpirySeed(soHdrNow.status === 'DRAFT' ? null : soHdrNow.sales_exemption_expiry, dateOrNull(value));
-        if (seed) headerUpdates['sales_exemption_expiry'] = seed;
-      }
+      if (key === 'customerDeliveryDate' && dateOrNull(value)) headerUpdates['sales_exemption_expiry'] = dateOrNull(value);
       headerApplied.push(`${col}=${value ?? 'cleared'}`);
+    }
+
+    for (const col of await clearOldTownLines(sb, (soHdrCo ?? {}) as Record<string, unknown>, headerUpdates)) {
+      headerApplied.push(`${col}=cleared (old town)`);
     }
 
     if ('customerState' in headerChanges) {

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { scmListReturnTo } from "../../lib/scmListReturn";
 import { siCreditNotesSen, siSettledSen, siOutstandingSen } from "../../vendor/scm/lib/si-outstanding";
+import { siCancelPrompt } from "../../vendor/scm/lib/sales-invoice-cancel";
 import {
   ArrowLeft,
   History,
@@ -160,6 +161,7 @@ type SiItem = {
   item_group?: string;
   variants?: Record<string, unknown> | null;
   line_delivery_date?: string | null;
+  to_follow?: boolean;
 };
 
 
@@ -667,14 +669,7 @@ export function SalesInvoiceDetailV2() {
   };
   const doCancel = async () => {
     if (!salesInvoice) return;
-    if (
-      await askConfirm({
-        title: `Cancel invoice ${salesInvoice.invoice_number}?`,
-        body: "This reverses any posted revenue via a contra JE. You can reopen it later.",
-        confirmLabel: "Cancel invoice",
-        danger: true,
-      })
-    ) {
+    if (await askConfirm({ ...siCancelPrompt(salesInvoice.invoice_number), danger: true })) {
       updateStatus.mutate({ id: salesInvoice.id, status: "CANCELLED" });
     }
   };
@@ -879,9 +874,10 @@ export function SalesInvoiceDetailV2() {
         return (
           <div className="min-w-0">
             <div className="text-[13px] font-semibold text-ink">{primary}</div>
-            {secondary && (
+            {(secondary || l.to_follow) && (
               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-ink-muted">
-                <span className="truncate text-ink-secondary">{secondary}</span>
+                {secondary && <span className="truncate text-ink-secondary">{secondary}</span>}
+                {l.to_follow && <Badge tone="warning" size="xs">To follow</Badge>}
               </div>
             )}
           </div>

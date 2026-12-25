@@ -19,6 +19,11 @@ on:
       - "frontend/src/vendor/shared/**"
       - ".github/workflows/deploy-pos.yml"
   workflow_dispatch:
+    inputs:
+      publish_without_server:
+        description: "Publish the till even if the server is not released (urgent till fix only)"
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-pos
@@ -36,6 +41,8 @@ jobs:
         working-directory: pos
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -49,6 +56,20 @@ jobs:
         run: |
           grep -q '"/assets/' dist/sw.js
           ! grep -q '__SW_' dist/sw.js
+      # The same push can change the server, which releases more slowly than this
+      # job. Nothing publishes until the live server has caught up.
+      - name: Wait until the server behind this build is released
+        if: ${{ !inputs.publish_without_server }}
+        working-directory: .
+        env:
+          HEALTH_URL: ${{ vars.SMOKE_URL || 'https://autocount-sync-api.houzs-erp.workers.dev' }}/health
+          WAIT_MINUTES: "45"
+        run: node scripts/wait-for-server.mjs
+      - name: Say that the server wait was skipped
+        if: ${{ inputs.publish_without_server }}
+        run: |
+          echo "::warning title=Till published without waiting::This manual run chose to publish without waiting for the server."
+          echo "Till published without waiting for the server: this manual run chose it." >> "$GITHUB_STEP_SUMMARY"
       - uses: cloudflare/wrangler-action@ebbaa1584979971c8614a24965b4405ff95890e0 # v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

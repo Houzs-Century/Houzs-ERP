@@ -7,7 +7,8 @@
        purchase groups in the PI's proportion, an AP invoice's own lines, and
        what it paid beyond that as "Supplier advances";
      • a transfer between two money accounts reads as Transfer to/from;
-     • party=1 names the control rows by debtor/creditor and does not split;
+     • party=1 names the control rows by debtor/creditor and does not split; the
+       customers on the book's shared cash code have a row each;
      • reversed journals are invisible — the original AND the contra that undid
        it, whichever month the contra is dated in (docs/bugs/0923); an account
        filter narrows the columns.
@@ -192,6 +193,31 @@ describe('Receipts & Payments — columns per money account, rows in the owner\'
     const bankRows = r.receipts.filter((x) => x.key.startsWith('300-0000:') && !x.key.includes(':CARD'));
     expect(bankRows.map((x) => x.key)).toEqual(['300-0000:AH MENG']);
     expect(cell(r.receipts, '300-0000:AH MENG', '310-0010')).toBe(50000 + 7000);
+  });
+
+  /* 2026-12-21: Houzs's orders from the old book all carry the cash customer's code, so they stood on one row under one person's name. */
+  test('party=1 gives each customer on the shared cash code a row of their own; one customer under two names stays one row', async () => {
+    const sb = world();
+    const take = (je: string, date: string, code: string, name: string, sen: number): Row[] => [
+      gl(je, date, 'SOPAY', je, '310-0010', 'CASH AT BANK - MAYBANK', sen, 0),
+      gl(je, date, 'SOPAY', je, '300-0000', 'ACCOUNT RECEIVEABLE', 0, sen, { party_type: 'CUSTOMER', party_code: code, party_name: name }),
+    ];
+    const plain = await fetchReport(harness(sb), 'from=2026-07-01&to=2026-07-31&party=1');
+    (sb.tables.v_gl_entries as Row[]).push(
+      ...take('JE-S1', '2026-07-21', '300-C002', 'Sample One', 1000), ...take('JE-S2', '2026-07-22', '300-C002', 'Sample Two', 2000), ...take('JE-S3', '2026-07-23', '300-C002', 'SAMPLE ONE', 400),
+      ...take('JE-S4', '2026-07-24', 'cust-9', 'Sample Nine', 5000), ...take('JE-S5', '2026-07-25', 'cust-9', 'Sample Nine and Co', 600),
+    );
+    const r = await fetchReport(harness(sb), 'from=2026-07-01&to=2026-07-31&party=1');
+    const added = r.receipts.filter((x) => !plain.receipts.some((p) => p.key === x.key));
+    expect(added.map((x) => [x.key, x.name, x.totalSen])).toEqual([
+      ['300-0000:cust-9', 'Sample Nine · ACCOUNT RECEIVEABLE', 5600],
+      ['300-0000:300-C002:SAMPLE ONE', 'Sample One · ACCOUNT RECEIVEABLE', 1400],
+      ['300-0000:300-C002:SAMPLE TWO', 'Sample Two · ACCOUNT RECEIVEABLE', 2000],
+    ]);
+    expect(r.totals.receiptsTotalSen - plain.totals.receiptsTotalSen).toBe(9000);
+    expect(r.entries.filter((e) => e.rowKey === '300-0000:300-C002:SAMPLE ONE').map((e) => e.jeNo)).toEqual(['JE-S1', 'JE-S3']);
+    const byAccount = await fetchReport(harness(sb), 'from=2026-07-01&to=2026-07-31');
+    expect(byAccount.totals.receiptsTotalSen).toBe(r.totals.receiptsTotalSen);
   });
 
   test('party=1 names the control rows by debtor/creditor and does not split the supplier payment', async () => {

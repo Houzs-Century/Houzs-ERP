@@ -40,11 +40,15 @@ const updateAsync = vi.fn(async (_b: Req) => ({ ok: true, request: base({}) }));
 const withdrawMutate = vi.fn();
 const approveMutate = vi.fn();
 const rejectMutate = vi.fn();
+const bulkApproveAsync = vi.fn(async (list: Array<{ request_no: string }>) => ({ approved: list.map((r) => r.request_no), failed: [] as Array<{ requestNo: string; message: string }>, pendingModels: 0 }));
 const buildAsync = vi.fn(async (_b: Req) => ({ ok: true, model: { id: 'm1', modelCode: 'AURORA', created: true }, sku: { id: 's1', code: 'AURORA-2S' }, lineId: 'l1', request: base({ status: 'APPROVED', lines: [line({ item_code: 'AURORA-2S' })] }) }));
 const closeMutate = vi.fn();
 let files: Array<Record<string, unknown>> = [];
 const uploadAsync = vi.fn(async (_b: Req) => ({ ok: true, file: { id: 'f-new' } }));
 const removeFileAsync = vi.fn(async (_b: Req) => ({ ok: true }));
+let amendments: Array<Record<string, unknown>> = [];
+const raiseAsync = vi.fn(async (_b: Req) => ({ ok: true, amendment: { id: 'a1', amendment_no: 'HC-PDR-2610-001/A1' } }));
+const decideMutate = vi.fn();
 
 vi.mock('../../vendor/scm/lib/product-request-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/product-request-queries')>()),
@@ -56,11 +60,15 @@ vi.mock('../../vendor/scm/lib/product-request-queries', async (importOriginal) =
   useWithdrawProductRequest: () => ({ mutate: withdrawMutate, isPending: false }),
   useApproveProductRequest: () => ({ mutate: approveMutate, isPending: false }),
   useRejectProductRequest: () => ({ mutate: rejectMutate, isPending: false }),
+  useBulkApproveProductRequests: () => ({ mutateAsync: bulkApproveAsync, isPending: false }),
   useCreateModelFromRequest: () => ({ mutateAsync: buildAsync, isPending: false }),
   useCloseProductRequest: () => ({ mutate: closeMutate, isPending: false }),
   useProductRequestFiles: (id: string | null) => ({ data: id ? { files } : undefined, isLoading: false }),
   useUploadProductRequestFile: () => ({ mutateAsync: uploadAsync, isPending: false }),
   useDeleteProductRequestFile: () => ({ mutateAsync: removeFileAsync, isPending: false }),
+  useProductRequestAmendments: (id: string | null) => ({ data: id ? { amendments } : undefined, isLoading: false }),
+  useRaiseProductRequestAmendment: () => ({ mutateAsync: raiseAsync, isPending: false }),
+  useDecideProductRequestAmendment: () => ({ mutate: decideMutate, isPending: false }),
 }));
 vi.mock('../../vendor/scm/lib/mfg-products-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/mfg-products-queries')>()),
@@ -82,7 +90,9 @@ vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({ useConfirm: () => 
 vi.mock('../../vendor/scm/components/NotifyDialog', () => ({ useNotify: () => vi.fn() }));
 
 import { useSearchParams } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProductRequests } from './ProductRequests';
+import { MobileProductRequests } from '../../mobile/MobileProductRequests';
 
 const PoNewProbe = () => <div>PO New opened from {useSearchParams()[0].get('fromProductRequest')}</div>;
 
@@ -294,5 +304,191 @@ describe('Product Requests — the Purchaser', () => {
     expect(link.getAttribute('href')).toBe('/scm/product-models/m1');
     expect(within(dialog).queryByRole('link', { name: 'Nimbus (new)' })).toBeNull();
     expect(within(dialog).getAllByText('Nimbus (new)', { exact: false }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Product Requests — amendment (2990-0080)', () => {
+  const skuLine = line({ id: 'l1', item_code: '5530-3S', proposed_model_name: null, qty: 2, unit_price_sen: 100000 });
+  const amendButton = () => screen.queryByRole('button', { name: 'Amend' });
+
+  test('Amend shows on an approved request or one with its order, and not while one waits or before approval', () => {
+    approver = false;
+    for (const [status, shown] of [['APPROVED', true], ['PCO_ISSUED', true], ['PO_ISSUED', true], ['REQUESTED', false], ['CLOSED', false]] as const) {
+      requests = [base({ status, lines: [skuLine] })]; amendments = [];
+      const { unmount } = draw();
+      openDetail('HC-PDR-2610-001');
+      expect(!!amendButton(), status).toBe(shown);
+      unmount();
+    }
+    requests = [base({ status: 'APPROVED', lines: [skuLine] })];
+    amendments = [{ id: 'a1', amendment_no: 'HC-PDR-2610-001/A1', status: 'REQUESTED', reason: null, old_lines: [], new_lines: [], requested_by: 31, requested_by_name: 'Amy Tan', requested_at: '2026-12-16T00:00:00Z', decided_by: null, decided_at: null, decision_note: null, po_amendment_no: null }];
+    const { unmount } = draw();
+    openDetail('HC-PDR-2610-001');
+    expect(amendButton()).toBeNull();
+    unmount();
+  });
+
+  test('the amendment sends the changed qty with the kept line id', async () => {
+    approver = false; amendments = []; raiseAsync.mockClear();
+    requests = [base({ status: 'PCO_ISSUED', lines: [skuLine] })];
+    draw();
+    openDetail('HC-PDR-2610-001');
+    fireEvent.click(amendButton()!);
+    const dialog = screen.getByRole('dialog', { name: 'Amend HC-PDR-2610-001' });
+    fireEvent.change(within(dialog).getByLabelText('Qty line 1'), { target: { value: '3' } });
+    fireEvent.change(within(dialog).getByLabelText('Reason for the amendment'), { target: { value: 'Customer wants 3' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send amendment' }));
+    await waitFor(() => expect(raiseAsync).toHaveBeenCalledTimes(1));
+    expect(raiseAsync.mock.calls[0][0]).toEqual({
+      requestId: 'r1', reason: 'Customer wants 3',
+      lines: [{ id: 'l1', itemCode: '5530-3S', qty: 3, unitPriceSen: 100000, remarks: 'Deeper seat' }],
+    });
+  });
+
+  test('the Purchaser approves a waiting amendment', async () => {
+    approver = true; decideMutate.mockClear();
+    requests = [base({ status: 'APPROVED', lines: [skuLine] })];
+    amendments = [{ id: 'a1', amendment_no: 'HC-PDR-2610-001/A1', status: 'REQUESTED', reason: 'Customer wants 3', old_lines: [{ id: 'l1', line_no: 1, item_code: '5530-3S', qty: 2, unit_price_sen: 100000, remarks: null }], new_lines: [{ id: 'l1', line_no: 1, item_code: '5530-3S', qty: 3, unit_price_sen: 100000, remarks: null }], requested_by: 31, requested_by_name: 'Amy Tan', requested_at: '2026-12-16T00:00:00Z', decided_by: null, decided_at: null, decision_note: null, po_amendment_no: null }];
+    draw();
+    openDetail('HC-PDR-2610-001');
+    expect(screen.getByText('5530-3S x2 → 5530-3S x3')).toBeTruthy();
+    const row = screen.getByText('HC-PDR-2610-001/A1').parentElement!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(decideMutate).toHaveBeenCalledTimes(1));
+    expect(decideMutate.mock.calls[0][0]).toEqual({ id: 'a1', action: 'approve', note: null });
+  });
+});
+
+describe('Product Requests — bulk approve (owner 2026-12-18)', () => {
+  test('the Purchaser ticks several waiting requests and approves them in one go; a request past waiting cannot be ticked', async () => {
+    requests = [
+      base({ id: 'r1', requested_by: 99 }),
+      base({ id: 'r2', request_no: 'HC-PDR-2610-002', requested_by: 99 }),
+      base({ id: 'r3', request_no: 'HC-PDR-2610-003', requested_by: 99, status: 'APPROVED' }),
+    ];
+    approver = true; bulkApproveAsync.mockClear(); confirmFn.mockClear();
+    draw();
+    expect(screen.queryByRole('button', { name: /selected$/ })).toBeNull();
+    expect((screen.getByRole('checkbox', { name: 'HC-PDR-2610-003' }) as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HC-PDR-2610-001' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HC-PDR-2610-002' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve 2 selected' }));
+    await waitFor(() => expect(bulkApproveAsync).toHaveBeenCalledTimes(1));
+    expect((confirmFn.mock.calls[0][0] as { title: string }).title).toBe('Approve 2 requests?');
+    expect(bulkApproveAsync.mock.calls[0][0].map((r) => r.request_no)).toEqual(['HC-PDR-2610-001', 'HC-PDR-2610-002']);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /selected$/ })).toBeNull());
+  });
+
+  test('a requester sees no tick boxes', () => {
+    requests = [base({ id: 'r1' })];
+    approver = false;
+    draw();
+    expect(screen.queryByRole('checkbox', { name: 'HC-PDR-2610-001' })).toBeNull();
+  });
+
+  test('the Purchaser ticks several waiting requests and rejects them with one reason', async () => {
+    requests = [
+      base({ id: 'r1', requested_by: 99 }),
+      base({ id: 'r2', request_no: 'HC-PDR-2610-002', requested_by: 99 }),
+    ];
+    approver = true; rejectMutate.mockClear(); promptFn.mockClear();
+    draw();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HC-PDR-2610-001' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HC-PDR-2610-002' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject 2 selected' }));
+    await waitFor(() => expect(rejectMutate).toHaveBeenCalledTimes(2));
+    expect((promptFn.mock.calls[0][0] as { title: string }).title).toBe('Reject 2 requests?');
+    expect(rejectMutate.mock.calls.map((c) => c[0])).toEqual([
+      { id: 'r1', note: 'We have 5530 in that fabric' },
+      { id: 'r2', note: 'We have 5530 in that fabric' },
+    ]);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /selected$/ })).toBeNull());
+  });
+});
+
+describe('Product Requests — search (2990-0091)', () => {
+  const NOS = ['2990-PDR-2612-001', '2990-PDR-2612-002', '2990-PDR-2612-003'];
+  const seed = () => {
+    requests = [
+      base({ id: 'r1', request_no: NOS[0] }),
+      base({ id: 'r2', request_no: NOS[1], status: 'PCO_ISSUED', pco_id: 'p1', pco: { id: 'p1', pcNumber: '2990-PCO-2612-007', status: 'SUBMITTED', expectedAt: null } }),
+      base({ id: 'r3', request_no: NOS[2], status: 'PO_ISSUED', po_id: 'o1', po: { id: 'o1', poNumber: '2990-PO-2612-019', status: 'SUBMITTED', expectedAt: null } }),
+    ];
+    approver = true;
+  };
+  const cases: Array<[string, string, string[]]> = [
+    ['PDR no.', 'pdr-2612-001', [NOS[0]]],
+    ['status', 'po raised', [NOS[2]]],
+    ['PCO no.', 'pco-2612-007', [NOS[1]]],
+    ['PO no.', ' PO-2612-019 ', [NOS[2]]],
+    ['nothing', 'zzz', []],
+  ];
+
+  test.each(cases)('desktop finds by %s', async (_what, term, want) => {
+    seed();
+    draw();
+    fireEvent.change(screen.getByPlaceholderText('Search PDR no., status, PCO or PO no.'), { target: { value: term } });
+    await waitFor(() => expect(NOS.filter((n) => screen.queryByRole('button', { name: n }))).toEqual(want));
+  });
+
+  test('a ticked request the search hides is not in the bulk approve', async () => {
+    seed();
+    draw();
+    fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(NOS[0]) }));
+    expect(screen.getByRole('button', { name: 'Approve 1 selected' })).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('Search PDR no., status, PCO or PO no.'), { target: { value: 'pco-2612' } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve 1 selected' })).toBeNull());
+  });
+
+  test.each(cases)('phone finds by %s', (_what, term, want) => {
+    seed();
+    render(<MemoryRouter><MobileProductRequests onBack={() => {}} /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText('Search product requests'), { target: { value: term } });
+    expect(NOS.filter((n) => screen.queryByText(n, { exact: false }))).toEqual(want);
+  });
+
+  const PLACEHOLDER = 'Search PDR no., status, PCO or PO no.';
+  const typeSearch = (term: string) => {
+    const box = screen.getByPlaceholderText(PLACEHOLDER);
+    fireEvent.change(box, { target: { value: term } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+  };
+  const tick = (no: string) => screen.getByRole<HTMLInputElement>('checkbox', { name: no });
+
+  test.each(['Approve', 'Reject'])('bulk %s keeps the ticks the search hides', async (action) => {
+    requests = [base({ id: 'r1', request_no: NOS[0] }), base({ id: 'r2', request_no: NOS[1] })];
+    approver = true;
+    draw();
+    fireEvent.click(tick(NOS[0]));
+    typeSearch(NOS[1]);
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: NOS[0] })).toBeNull());
+    fireEvent.click(tick(NOS[1]));
+    fireEvent.click(screen.getByRole('button', { name: `${action} 1 selected` }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /selected$/ })).toBeNull());
+    typeSearch('');
+    await waitFor(() => expect(tick(NOS[0]).checked).toBe(true));
+    expect(tick(NOS[1]).checked).toBe(false);
+  });
+
+  test('Reset shows while a search is on and clears it', async () => {
+    seed();
+    draw();
+    expect(screen.queryByTitle('Clear all filters and search')).toBeNull();
+    typeSearch('pco-2612-007');
+    fireEvent.click(await screen.findByTitle('Clear all filters and search'));
+    await waitFor(() => expect(NOS.filter((n) => screen.queryByRole('button', { name: n }))).toEqual(NOS));
+    expect(screen.getByPlaceholderText<HTMLInputElement>(PLACEHOLDER).value).toBe('');
+  });
+
+  test('the phone keeps the search and the filter after opening a request and going back', () => {
+    seed();
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><MobileProductRequests onBack={() => {}} /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Approved' }));
+    fireEvent.change(screen.getByLabelText('Search product requests'), { target: { value: 'pco-2612-007' } });
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(NOS[1]) }));
+    expect(screen.queryByLabelText('Search product requests')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+    expect(screen.getByLabelText<HTMLInputElement>('Search product requests').value).toBe('pco-2612-007');
+    expect(screen.getByRole('button', { name: 'Approved' }).getAttribute('aria-pressed')).toBe('true');
   });
 });

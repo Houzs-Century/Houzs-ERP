@@ -49,7 +49,10 @@ vi.mock('../../vendor/scm/lib/accounting-queries', () => ({
     { row: 'outsource_pg', label: 'Outsource – Penang', type: 'EXPENSE' }, { row: 'petrol', label: 'Petrol', type: 'EXPENSE' },
     { row: 'instalment', label: 'Lorry Installment', type: 'LIABILITY' }, { row: 'income_kl', label: 'Transport Income – KL', type: 'INCOME' },
   ],
-  departmentRows: [{ row: 'ga', label: 'G&A' }, { row: 'op_rental_pg', label: 'Operation – Penang – Rental Warehouse' }] }, isLoading: false, error: null }),
+  departmentRows: [
+    { row: 'ga', label: 'G&A', income: true }, { row: 'op_rental_pg', label: 'Operation – Penang – Rental Warehouse', income: false },
+    { row: 'sales', label: "Sales — the company's selling department", income: true },
+  ] }, isLoading: false, error: null }),
   useChartTick: () => ({ mutateAsync: tickAsync, isPending: false }),
   useChartImport: () => ({ mutateAsync: importAsync, isPending: false }),
   useChartRename: () => ({ mutateAsync: renameAsync, isPending: false }),
@@ -492,16 +495,20 @@ describe('the Logistics row', () => {
 });
 
 /* The Department P&L's department (owner 2026-11-19): G&A or an Operation row in a
-   region, on an expense account; an account the Logistics column claims is Logistics. */
+   region, on an expense account; an account the Logistics column claims is Logistics;
+   an income account a plain department (owner 2026-12-10: SPONSORSHIP to the selling one). */
 describe('the Department column', () => {
-  test('an expense account offers the departments; others none; a Logistics account says so; a pick and an empty save on the code', async () => {
+  test('an expense account offers the departments; an income account the plain ones; others none; a Logistics account says so; a pick and an empty save on the code', async () => {
     updateAsync.mockClear();
     draw();
     expect(screen.getByText('Department')).toBeTruthy();
     const select = (code: string) => screen.getByLabelText(`${code} Department`) as HTMLSelectElement;
-    expect([...select('900-A002').options].map((o) => o.value)).toEqual(['', 'ga', 'op_rental_pg']);
-    expect(screen.queryByLabelText('590-0000 Department')).toBeNull();
+    expect([...select('900-A002').options].map((o) => o.value)).toEqual(['', 'ga', 'op_rental_pg', 'sales']);
+    expect([...select('590-0000').options].map((o) => o.value)).toEqual(['', 'ga', 'sales']);
+    expect(screen.queryByLabelText('700-0000 Department')).toBeNull();
     expect(screen.queryByLabelText('310-0010 Department')).toBeNull();
+    fireEvent.change(select('590-0000'), { target: { value: 'sales' } });
+    await waitFor(() => expect(updateAsync).toHaveBeenCalledWith({ code: '590-0000', departmentRow: 'sales' }));
     expect(select('900-R032').disabled).toBe(true);
     expect(select('900-R032').options[0]!.textContent).toBe('Logistics');
     fireEvent.change(select('900-A002'), { target: { value: 'ga' } });

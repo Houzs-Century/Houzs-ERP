@@ -119,8 +119,8 @@ describe('Delivery Planning crew on a 2990 order, caller switched to Houzs', () 
   });
 });
 
-describe('Delivery Planning crew follows the NEWEST delivery order', () => {
-  it('shows the crew of the latest DO even when an older DO has the later-sorting id', async () => {
+describe('Delivery Planning crew stays on its own delivery order', () => {
+  it('gives each DO its row, oldest first even when it has the later-sorting id, and the crew of its own', async () => {
     const sb = world(
       [
         dOrder('do-zz-older', 'HC-SO-2611-001', HOUZS, '2026-11-01T02:00:00Z'),
@@ -128,13 +128,15 @@ describe('Delivery Planning crew follows the NEWEST delivery order', () => {
       ],
     );
     const a = app(sb, [HOUZS, S2990]);
-    const res = await a.request('/delivery-planning', {}, {} as Env);
-    const body = (await res.json()) as { orders: Array<{ so_doc_no: string; delivery_orders: Array<{ id: string }> }> };
-    const dos = body.orders.find((o) => o.so_doc_no === 'HC-SO-2611-001')!.delivery_orders;
-    expect(dos.map((d) => d.id)).toEqual(['do-zz-older', 'do-aa-newer']);
+    const rows = async () => {
+      const res = await a.request('/delivery-planning', {}, {} as Env);
+      const body = (await res.json()) as { orders: Array<{ so_doc_no: string; crew: Crew; delivery_orders: Array<{ id: string }> }> };
+      return body.orders.filter((o) => o.so_doc_no === 'HC-SO-2611-001');
+    };
+    expect((await rows()).map((o) => o.delivery_orders.map((d) => d.id))).toEqual([['do-zz-older'], ['do-aa-newer']]);
 
     expect((await putCrew(a, 'do-aa-newer', { driver1Id: 'drv-1' })).status).toBe(200);
-    expect((await boardCrew(a, 'HC-SO-2611-001'))?.driver_1_ic).toBe('930428-10-5331');
+    expect((await rows()).map((o) => o.crew?.driver_1_ic ?? null)).toEqual([null, '930428-10-5331']);
   });
 });
 

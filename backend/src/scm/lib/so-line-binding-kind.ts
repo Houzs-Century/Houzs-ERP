@@ -10,6 +10,7 @@ export type BindingKindRow = {
   item_code?: string | null;
   stock_status?: string | null;
   allocated_batch_no?: string | null;
+  c2_order_bound: boolean | null;
 };
 
 /** binding_kind / binding_ref per Sales Order line ('po' = hard binding on its
@@ -44,7 +45,7 @@ export async function soLineBindingKinds(sb: any, companyId: number | null, rows
 
 const companyOfRow = (r: BindingKindRow, companyId: number | null): number | null => (r.company_id ?? companyId ?? null);
 const boundRow = (r: BindingKindRow, companyId: number | null): boolean =>
-  isBoundLineForCompany(companyOfRow(r, companyId), r.item_group ?? null, r.item_code ?? null);
+  isBoundLineForCompany(companyOfRow(r, companyId), r.item_group ?? null, r.item_code ?? null, r.c2_order_bound);
 
 /** PURE. Whether a line's binding depends on its own received PO lines (READY/PARTIAL and bound for its company). */
 export function needsOwnPo(r: BindingKindRow, companyId: number | null): boolean {
@@ -76,7 +77,7 @@ export function bindingKindsFrom(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
 export async function soLineBindingKindsByIds(sb: any, companyId: number | null, ids: readonly string[]): Promise<Map<string, BindingKind>> {
   const { data, error } = await chunkIn<BindingKindRow>([...new Set(ids)], (batch, from, to) => scopeToCompanyIdOrOpen(sb
-    .from('mfg_sales_order_items').select('id, company_id, item_group, item_code, stock_status, allocated_batch_no'), companyId)
+    .from('mfg_sales_order_items').select('id, company_id, item_group, item_code, stock_status, allocated_batch_no, c2_order_bound'), companyId)
     .in('id', batch).order('id').range(from, to));
   if (error) throw new Error(`binding kind line read failed: ${error.message}`);
   return soLineBindingKinds(sb, companyId, data);

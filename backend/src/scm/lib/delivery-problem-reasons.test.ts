@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_PROBLEM_REASONS, codeForNewReason, parseProblemReport, planReasonSave, problemReasonLabel,
+  DEFAULT_PROBLEM_REASONS, codeForNewReason, parseProblemReport, parseReattemptDate, planReasonSave, problemReasonLabel,
   type ProblemReason,
 } from './delivery-problem-reasons';
 
 describe('the built-in list', () => {
-  it('is the five old kinds plus "not delivered", with Other last and needing a note', () => {
+  it('is the five old kinds plus the failed-stop reasons, with Other last and needing a note', () => {
     expect(DEFAULT_PROBLEM_REASONS.map((r) => r.code)).toEqual(
-      ['damaged', 'missing_part', 'wrong_item', 'customer_refused', 'not_delivered', 'other'],
+      ['damaged', 'missing_part', 'wrong_item', 'customer_refused', 'not_delivered',
+        'customer_not_home', 'refused_delivery', 'no_access', 'other'],
     );
     expect(DEFAULT_PROBLEM_REASONS.find((r) => r.code === 'other')?.needsNote).toBe(true);
     expect(DEFAULT_PROBLEM_REASONS.every((r) => r.active)).toBe(true);
@@ -49,12 +50,12 @@ describe('saving an edited list', () => {
   it('keeps codes, adds a new reason with a code from its words, and orders by the edit', () => {
     const r = planReasonSave(current, [
       { code: 'damaged', label: 'Damaged', needsNote: false, active: true },
-      { code: null, label: 'Customer not home', needsNote: false, active: true },
+      { code: null, label: 'Gate locked', needsNote: false, active: true },
     ]);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.rows[0]).toMatchObject({ code: 'damaged', sortOrder: 10 });
-    expect(r.rows[1]).toMatchObject({ code: 'customer_not_home', label: 'Customer not home', sortOrder: 20 });
+    expect(r.rows[1]).toMatchObject({ code: 'gate_locked', label: 'Gate locked', sortOrder: 20 });
   });
 
   it('never removes a reason: one left out of the edit is kept, switched off', () => {
@@ -79,5 +80,16 @@ describe('saving an edited list', () => {
   it('makes a new code unique', () => {
     expect(codeForNewReason('Damaged', new Set(['damaged']))).toBe('damaged_2');
     expect(codeForNewReason('!!!', new Set())).toBe('reason');
+  });
+});
+
+describe('the re-attempt date of a failed stop', () => {
+  it('is optional, today or later, and a real date', () => {
+    expect(parseReattemptDate({}, '2026-12-10')).toEqual({ ok: true, value: null });
+    expect(parseReattemptDate({ reattemptDate: '' }, '2026-12-10')).toEqual({ ok: true, value: null });
+    expect(parseReattemptDate({ reattemptDate: '2026-12-10' }, '2026-12-10')).toEqual({ ok: true, value: '2026-12-10' });
+    expect(parseReattemptDate({ reattemptDate: '2026-12-09' }, '2026-12-10')).toMatchObject({ ok: false, error: 'reattempt_date_past' });
+    expect(parseReattemptDate({ reattemptDate: '12/12/2026' }, '2026-12-10')).toMatchObject({ ok: false, error: 'invalid_reattempt_date' });
+    expect(parseReattemptDate({ reattemptDate: 20261212 }, '2026-12-10')).toMatchObject({ ok: false, error: 'invalid_reattempt_date' });
   });
 });

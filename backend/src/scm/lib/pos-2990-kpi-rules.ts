@@ -1,4 +1,5 @@
 import type { PosKpiRule } from './pos-kpi-split';
+import { outsideBearer } from './outside-bearer';
 
 /** 2990's API. Commission rules for company 2 live there, not in
  *  scm.hr_item_kpi (owner 2026-08-31: commission runs in the POS). A constant,
@@ -37,9 +38,10 @@ export async function loadPos2990KpiRules(
   now: number = Date.now(),
 ): Promise<PosKpiRule[]> {
   if (cached && now - cached.at < TTL_MS) return cached.rules;
-  if (!authorization) throw new Error('no_bearer');
+  const bearer = outsideBearer(authorization);
+  if (!bearer) throw new Error('no_bearer');
   const res = await fetcher(`${POS_2990_API}/commission/item-kpi/tile`, {
-    headers: { Authorization: authorization },
+    headers: { Authorization: bearer },
     signal: AbortSignal.timeout(4_000),
   });
   if (!res.ok) throw new Error(`2990_rules_http_${res.status}`);

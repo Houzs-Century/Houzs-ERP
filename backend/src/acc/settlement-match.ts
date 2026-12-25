@@ -16,6 +16,9 @@
 //   • A payment already settled by another line is not a candidate at all — the
 //     database enforces that too (acc_settlement_payment_once), but a candidate
 //     list that offers money already cleared wastes the operator's attention.
+//   • A sale keyed under ANOTHER bank is put forward only when its approval
+//     code, its amount and its day all agree with the line, and never taken: a
+//     person confirms it (owner 2026-12-15).
 //
 // Everything here is pure: rows in, decisions out. No reads, no writes — which
 // is what makes the rules above testable line by line.
@@ -36,6 +39,9 @@ export type PaymentCandidate = {
   merchantProvider?: string | null;
   accountSheet?: string | null;
   salesperson?: string | null;
+  /** The OTHER bank the till keyed it under, on a sale put forward by its
+      approval code (owner 2026-12-15). Absent on this merchant's own payments. */
+  keyedUnder?: string | null;
 };
 
 export type MatchBucket = 'MATCHED' | 'NEEDS_CONFIRM' | 'UNMATCHED' | 'IGNORED';
@@ -70,7 +76,9 @@ export type MatchConfig = {
   date_tolerance_days: number;
 };
 
-const normRef = (s: string | null | undefined): string =>
+/** One reference however it was written: leading zeros and case do not count.
+    The loader asks "is this one of the report's references?" the same way. */
+export const normRef = (s: string | null | undefined): string =>
   String(s ?? '').trim().toUpperCase().replace(/^0+(?=\d)/, '');
 
 const dayGap = (a: string, b: string): number =>
@@ -154,26 +162,36 @@ function exactPairs(candidates: PaymentCandidate[], targetSen: number): string[]
  * already cleared. Within ONE call the function also keeps its own claim set,
  * so two lines of the same file cannot both auto-take the same payment: the
  * second finds it gone and lands in NEEDS_CONFIRM, which is the honest answer.
+ *
+ * `online` is the pool a DuitNow QR line is matched against; `otherBank` is the
+ * card money keyed under another bank that carries one of the report's own
+ * references. Every pool is required, so a caller cannot leave one out unsaid.
  */
 export function matchStatement(
   cfg: MatchConfig,
   rows: ParsedRow[],
   payments: PaymentCandidate[],
-  alreadySettled: Set<string> = new Set(),
-  online: PaymentCandidate[] = [],
+  alreadySettled: ReadonlySet<string>,
+  online: PaymentCandidate[],
+  otherBank: PaymentCandidate[],
 ): MatchDecision[] {
   const key = (p: PaymentCandidate) => `${p.source}:${p.id}`;
   const claimed = new Set<string>(alreadySettled);
   const available = () => payments.filter((p) => !claimed.has(key(p)));
 
-  const byRef = new Map<string, PaymentCandidate[]>();
-  for (const p of payments) {
-    const r = normRef(p.approvalCode);
-    if (!r) continue;
-    const list = byRef.get(r);
-    if (list) list.push(p);
-    else byRef.set(r, [p]);
-  }
+  const indexByRef = (pool: PaymentCandidate[]): Map<string, PaymentCandidate[]> => {
+    const index = new Map<string, PaymentCandidate[]>();
+    for (const p of pool) {
+      const r = normRef(p.approvalCode);
+      if (!r) continue;
+      const list = index.get(r);
+      if (list) list.push(p);
+      else index.set(r, [p]);
+    }
+    return index;
+  };
+  const byRef = indexByRef(payments);
+  const byRefElsewhere = indexByRef(otherBank);
 
   const tolerance = Number.isFinite(cfg.date_tolerance_days) ? Math.max(0, cfg.date_tolerance_days) : 3;
   const trustsRef = cfg.has_unique_ref === true;
@@ -230,10 +248,49 @@ export function matchStatement(
     };
   };
 
+  /* THE BANK WAS KEYED WRONG (owner 2026-12-15, on a report whose lines read "no
+     sale in the ERP" while each sale sat in the ERP with the line's own code,
+     amount and day, keyed under another bank: 我发现有些 approval code 是对的上的).
+     The bank is a dropdown somebody picks at the till; the approval code is the
+     swipe's own. So a sale agreeing on the code, the amount AND the day is put
+     forward, pre-ticked, with the bank it was keyed under said out loud.
+
+     Put forward, never taken: confirming moves the money between two banks'
+     clearing accounts and corrects the bank on the order, so a person looks
+     first. Asked only when this merchant's own payments with the code do not
+     make the line — or when they make it only TOGETHER with one keyed elsewhere
+     (one swipe, two orders, one of them keyed wrong). Two sales each for the
+     whole amount on the one code is a question, so neither is ticked. What else
+     carries the code or the exact amount stays on the list, unticked. */
+  const keyedElsewhere = (row: ParsedRow, own: PaymentCandidate[]): MatchDecision | null => {
+    const near = (p: PaymentCandidate) => !claimed.has(key(p)) && dayGap(p.paidOn, row.txnDate) <= tolerance;
+    const others = (byRefElsewhere.get(normRef(row.ref)) ?? []).filter(near);
+    if (others.length === 0) return null;
+    const sole = soleExactSubset([...own.filter(near), ...others], row.grossSen);
+    const answer = sole.some((p) => others.includes(p)) ? sole : [];
+    const offered = answer.length > 0 ? answer : others.filter((p) => p.amountSen === row.grossSen);
+    if (offered.length === 0) return null;
+    const rest = available().filter((p) => !offered.includes(p) && near(p) && (p.amountSen === row.grossSen || own.includes(p)));
+    const keyed = offered.filter((p) => others.includes(p)).map((p) => `${p.docNo} was keyed as ${p.keyedUnder ?? 'another bank'}`).join(' and ');
+    const clue = answer.length === 0
+      ? `Reference ${row.ref} is on more than one sale of this amount: ${keyed}, not ${cfg.code}. Pick the right one`
+      : answer.length === 1
+        ? `Reference ${row.ref} matches ${answer[0]!.docNo} for the same amount, but it was keyed as ${answer[0]!.keyedUnder ?? 'another bank'}, not ${cfg.code}. Check it and confirm`
+        : `Reference ${row.ref} matches ${answer.map((p) => p.docNo).join(' + ')}, which add up to it exactly, but ${keyed}, not ${cfg.code}. Check them and confirm`;
+    return {
+      row, bucket: 'NEEDS_CONFIRM', matchReason: 'ref', matched: [], candidates: [...offered, ...rest], comboHints: [], suggested: answer,
+      clue: `${clue} — confirming changes the bank to ${cfg.code}.`,
+    };
+  };
+
   for (const row of rows) {
     if (row.channel === 'QR') { decisions.push(decideQr(row)); continue; }
     if (trustsRef && row.ref) {
       const hits = (byRef.get(normRef(row.ref)) ?? []).filter((p) => !claimed.has(key(p)));
+      if (soleExactSubset(hits, row.grossSen).length === 0) {
+        const elsewhere = keyedElsewhere(row, hits);
+        if (elsewhere) { decisions.push(elsewhere); continue; }
+      }
       if (hits.length === 1) {
         /* SAME REFERENCE, DIFFERENT AMOUNT — never taken by itself (owner
            2026-10-21: 同一个 approval code 但金额不一样时，不自动配，改成让你自己

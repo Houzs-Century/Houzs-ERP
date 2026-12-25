@@ -1,4 +1,6 @@
 
+import { applyListConditions, readListConditions } from '../lib/list-column-conditions';
+import { CN_CONDITION_TARGETS } from '../lib/consignment-list-conditions';
 import { linkedSoDocNosByDoc, soItemIdsOfOrderLines, withServedSoLine } from '../lib/loaner-so-link';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
@@ -439,8 +441,10 @@ consignmentNotes.get('/', async (c) => {
     if (sortCol !== 'id') q = q.order('id', { ascending: true });
     if (status) q = q.eq('status', status);
     const qText = c.req.query('q');
+    const conds = readListConditions(c.req.query('cols'), CN_CONDITION_TARGETS);
     if (qText) { const s = escapeForOr(qText); if (s) q = q.or(`do_number.ilike.%${s}%,debtor_name.ilike.%${s}%`); }
     q = scopeToCompany(q, c);
+    q = applyListConditions(q, conds);
     q = q.range(page * pageSize, page * pageSize + pageSize - 1);
     const res = await q;
     if (res.error) return c.json({ error: 'load_failed', reason: res.error.message }, 500);
@@ -453,6 +457,7 @@ consignmentNotes.get('/', async (c) => {
       if (moneySkipsCancelled(status)) mq = mq.or(NOT_CANCELLED_OR);
       if (qText) { const s = escapeForOr(qText); if (s) mq = mq.or(`do_number.ilike.%${s}%,debtor_name.ilike.%${s}%`); }
       mq = scopeToCompany(mq, c);
+      mq = applyListConditions(mq, conds);
       return mq.order('id').range(mfrom, mto);
     });
     if (moneyRes.error) return c.json({ error: 'load_failed', reason: moneyRes.error.message }, 500);

@@ -146,6 +146,7 @@ function MobileStockTransferForm({
   const [toWarehouseId, setToWarehouseId] = useState("");
   const [transferDate, setTransferDate] = useState(() => todayMyt());
   const [notes, setNotes] = useState("");
+  const [needsDelivery, setNeedsDelivery] = useState<boolean | null>(null);
   const [lines, setLines] = useState<LineDraft[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -155,7 +156,7 @@ function MobileStockTransferForm({
   const validLines = lines.filter((l) => l.itemCode.trim() && l.qty > 0 && l.variantKey !== undefined);
   const needsBucket = lines.some((l) => l.itemCode.trim() && l.qty > 0 && l.variantKey === undefined);
   const canCreate =
-    !!fromWarehouseId && !!toWarehouseId && !sameWarehouse && !!transferDate &&
+    !!fromWarehouseId && !!toWarehouseId && !sameWarehouse && !!transferDate && needsDelivery !== null &&
     validLines.length > 0 && !needsBucket && !create.isPending;
 
   const addSku = (sku: PickedSku) => {
@@ -177,6 +178,7 @@ function MobileStockTransferForm({
     create.mutate(
       {
         idempotencyKey: idemKey,
+        needsDelivery,
         fromWarehouseId,
         toWarehouseId,
         transferDate,
@@ -244,6 +246,20 @@ function MobileStockTransferForm({
             <span className="st-fl">Notes</span>
             <input className="cal-sel" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
           </div>
+        </div>
+
+        <div className="st-fld">
+          <span className="st-fl">Needs lorry *</span>
+          <select
+            className="cal-sel"
+            aria-label="Needs lorry"
+            value={needsDelivery === null ? "" : needsDelivery ? "yes" : "no"}
+            onChange={(e) => setNeedsDelivery(e.target.value === "" ? null : e.target.value === "yes")}
+          >
+            <option value="">Choose...</option>
+            <option value="yes">Yes - Logistic arranges a lorry</option>
+            <option value="no">No - no lorry needed</option>
+          </select>
         </div>
 
         <div className="sc-sl"><span className="t">Items</span><span className="ln" /></div>

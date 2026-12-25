@@ -67,6 +67,7 @@ export type DataGridCompatProps<T> = {
   cellRangeSum?: boolean;
   fitToWidth?: boolean;
   onFilteredRowsChange?: (rows: T[]) => void;
+  onColFiltersChange?: (colFilters: Record<string, string[]>) => void;
   toolbar?: ReactNode;
   focusSearchNonce?: number;
   groupBanner?: boolean;
@@ -153,6 +154,7 @@ export function gridColumnToTableColumn<T>(c: GridColumn<T>): Column<T> {
     exportLabel: c.exportLabel || c.label || c.key,
     ...(c.filterType === "date" ? { filterType: "date" as const, dateValue: c.dateValue } : {}),
     ...(c.filterType === "number" ? { filterType: "number" as const, numberValue: c.numberValue } : {}),
+    ...(c.filterType === "numbering" ? { filterType: "doc" as const } : {}),
     defaultHidden: c.defaultHidden,
     ...(c.total ? { total: c.total } : {}),
   };
@@ -174,6 +176,7 @@ export function DataGridCompat<T>({
   rowStyle,
   getRowClassName,
   onFilteredRowsChange,
+  onColFiltersChange,
   toolbar,
   focusSearchNonce,
   groupBanner = true,
@@ -223,6 +226,7 @@ export function DataGridCompat<T>({
       cellRangeSum={cellRangeSum}
       fitToWidth={fitToWidth}
       onFilteredRowsChange={onFilteredRowsChange}
+      onColFiltersChange={onColFiltersChange}
       toolbarExtra={toolbar}
       clientSearch={
         hideSearch || embedded ? undefined : { placeholder: searchPlaceholder, loadedLimit: loadedSearchLimit }

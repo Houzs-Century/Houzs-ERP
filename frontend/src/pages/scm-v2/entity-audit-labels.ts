@@ -26,12 +26,14 @@ const PV_FIELDS: Record<string, string> = {
   exchangeRateRetained: 'Exchange rate retained',
   rateSourcePv: 'Rate taken from voucher',
   appliedSen: 'Applied to invoice',
+  tfDueDate: 'Trade finance due date',
+  tfInterestSen: 'Trade finance interest',
 };
 
 export const PAYMENT_VOUCHER_AUDIT_LABELS: AuditLabelDictionary = {
   actions: PV_ACTIONS,
   fields: PV_FIELDS,
-  moneyFields: new Set(['totalSen', 'allocatedSen', 'postedTotalSen', 'appliedSen', 'bankChargeSen']),
+  moneyFields: new Set(['totalSen', 'allocatedSen', 'postedTotalSen', 'appliedSen', 'bankChargeSen', 'tfInterestSen']),
 };
 
 
@@ -89,15 +91,17 @@ const STOCK_TRANSFER_ACTIONS: Record<string, string> = {
   UPDATE:  'Updated details',
   POST:    'Posted transfer',
   CANCEL:  'Cancelled transfer',
+  REOPEN:  'Reopened transfer',
   REVERSE: 'Reversed transfer',
   DELETE:  'Deleted transfer',
 };
 
 const STOCK_TRANSFER_FIELDS: Record<string, string> = {
   status: 'Status', fromWarehouseId: 'From warehouse', toWarehouseId: 'To warehouse',
-  transferDate: 'Transfer date', lineCount: 'Lines', totalQty: 'Total qty',
+  transferDate: 'Transfer date', lineCount: 'Lines', totalQty: 'Total qty', acknowledgedAt: 'Receipt acknowledged',
   notes: 'Notes', movementsReversed: 'Movements reversed',
   movementsSkipped: 'Movements skipped', movementsFailed: 'Movements failed',
+  acknowledgedBy: 'Acknowledged by',
 };
 
 export const STOCK_TRANSFER_AUDIT_LABELS: AuditLabelDictionary = {
@@ -109,6 +113,8 @@ export const STOCK_TRANSFER_AUDIT_LABELS: AuditLabelDictionary = {
 const STOCK_ADJUSTMENT_ACTIONS: Record<string, string> = {
   CREATE: 'Created adjustment',
   UPDATE: 'Edited adjustment',
+  CANCEL: 'Cancelled adjustment',
+  REOPEN: 'Reopened adjustment',
 };
 
 const STOCK_ADJUSTMENT_FIELDS: Record<string, string> = {
@@ -136,7 +142,7 @@ const CONSIGNMENT_FIELDS: Record<string, string> = {
   supplier_id: 'Supplier', purchase_location_id: 'Purchase location', warehouse_id: 'Warehouse',
   expected_at: 'Expected delivery', po_date: 'Order date', so_date: 'Order date', do_date: 'Note date',
   return_date: 'Return date', received_at: 'Received date', cancel_reason: 'Cancel reason',
-  debtor_code: 'Customer code', debtor_name: 'Customer', customer_delivery_date: 'Delivery date',
+  debtor_code: 'Customer code', debtor_name: 'Customer', customer_delivery_date: 'Delivery date', customer_deliver_by_date: 'Deliver Before',
 };
 
 const CONSIGNMENT_MONEY = new Set([

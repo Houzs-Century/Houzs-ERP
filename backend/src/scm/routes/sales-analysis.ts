@@ -371,7 +371,7 @@ salesAnalysis.get('/', async (c) => {
     if (comboErr) return c.json({ error: 'load_failed', reason: comboErr.message }, 500);
     const fabricIds = [...new Set(rawLines.map((r) => ((r.variants ?? {}) as Record<string, unknown>).fabricId).filter(Boolean).map(String))];
     const [fabricTiersById, addonConfig, modelOverrides, compartmentOverrides] = await Promise.all([
-      loadFabricSellingTiersByIds(sb, fabricIds),
+      loadFabricSellingTiersByIds(sb, fabricIds, activeCompanyId(c)),
       loadFabricTierAddonConfig(sb, activeCompanyId(c)),
       loadModelFabricTierOverrides(sb),
       loadCompartmentFabricTierOverrides(sb),

@@ -44,6 +44,7 @@ const docHrefFor = (m: InventoryMovement): string | null => {
     case 'STOCK_TRANSFER':   return m.source_doc_id ? `/scm/stock-transfers/${m.source_doc_id}` : null;
     case 'STOCK_TAKE':       return m.source_doc_id ? `/scm/stock-takes/${m.source_doc_id}` : null;
     case 'ADJUSTMENT':       return stockAdjustmentHref(m);
+    case 'DS_VALUE':         return m.source_doc_no ? `/scm/ds/${encodeURIComponent(m.source_doc_no)}` : null;
     default:                 return null;
   }
 };

@@ -288,8 +288,8 @@ export function EmployeeDrawer({ employee, canManage, onClose, onSaved }: { empl
             </select>
           </Field>
           {d.status === "RESIGNED" && (
-            <Field label="Resigned on">
-              <DateField fullWidth value={d.resignedOn} onChange={(iso) => set("resignedOn", iso)} aria-label="Resigned on" />
+            <Field label="Termination date" hint="Their last working day. That month's wages are calculated up to this date, and they can no longer punch after it.">
+              <DateField fullWidth value={d.resignedOn} onChange={(iso) => set("resignedOn", iso)} aria-label="Termination date" />
             </Field>
           )}
         </Section>

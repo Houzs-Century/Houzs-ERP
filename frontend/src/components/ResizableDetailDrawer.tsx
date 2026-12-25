@@ -21,39 +21,25 @@ function clampWidth(w: number, min: number, max: number): number {
   return Math.min(Math.max(w, min), Math.min(max, viewportCap));
 }
 
-export function ResizableDetailDrawer({
-  open,
-  onClose,
-  ariaLabel,
-  children,
-}: {
-  open: boolean;
-  onClose: () => void;
-  ariaLabel?: string;
-  children: ReactNode;
-}) {
+/** A side panel's width that the person drags at its left edge, kept in localStorage under `storageKey` (a
+ *  personal preference) and held between `min` and `max`, and inside the window. */
+export function useDrawerWidth(storageKey: string, bounds: { initial: number; min: number; max: number }): {
+  width: number;
+  startDrag: (e: ReactPointerEvent) => void;
+} {
+  const { initial, min, max } = bounds;
   const [width, setWidth] = useState<number>(() => {
-    if (typeof window === "undefined") return DETAIL_DRAWER_DEFAULT_WIDTH;
-    const saved = Number(window.localStorage.getItem(DETAIL_DRAWER_WIDTH_KEY));
-    return clampWidth(
-      Number.isFinite(saved) && saved > 0 ? saved : DETAIL_DRAWER_DEFAULT_WIDTH,
-      DETAIL_DRAWER_MIN_WIDTH,
-      DETAIL_DRAWER_MAX_WIDTH,
-    );
+    if (typeof window === "undefined") return initial;
+    const saved = Number(window.localStorage.getItem(storageKey));
+    return clampWidth(Number.isFinite(saved) && saved > 0 ? saved : initial, min, max);
   });
   const dragRef = useRef<{ startX: number; startW: number } | null>(null);
 
   const onPointerMove = useCallback((e: PointerEvent) => {
     const d = dragRef.current;
     if (!d) return;
-    setWidth(
-      clampWidth(
-        d.startW + (d.startX - e.clientX),
-        DETAIL_DRAWER_MIN_WIDTH,
-        DETAIL_DRAWER_MAX_WIDTH,
-      ),
-    );
-  }, []);
+    setWidth(clampWidth(d.startW + (d.startX - e.clientX), min, max));
+  }, [min, max]);
 
   const endDrag = useCallback(() => {
     if (!dragRef.current) return;
@@ -64,12 +50,12 @@ export function ResizableDetailDrawer({
     window.removeEventListener("pointerup", endDrag);
     setWidth((w) => {
       try {
-        window.localStorage.setItem(DETAIL_DRAWER_WIDTH_KEY, String(Math.round(w)));
+        window.localStorage.setItem(storageKey, String(Math.round(w)));
       } catch {
       }
       return w;
     });
-  }, [onPointerMove]);
+  }, [onPointerMove, storageKey]);
 
   const startDrag = (e: ReactPointerEvent) => {
     e.preventDefault();
@@ -89,6 +75,40 @@ export function ResizableDetailDrawer({
     },
     [onPointerMove, endDrag],
   );
+
+  return { width, startDrag };
+}
+
+/** The grip on a side panel's left edge. */
+export function DrawerResizeHandle({ onPointerDown }: { onPointerDown: (e: ReactPointerEvent) => void }) {
+  return (
+    <div
+      onPointerDown={onPointerDown}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize drawer"
+      title="Drag to resize"
+      className="group absolute left-0 top-0 z-10 hidden h-full w-2 cursor-col-resize items-center justify-center hover:bg-primary/15 active:bg-primary/25 md:flex"
+    >
+      <div className="h-8 w-[3px] rounded-full bg-border-strong transition-colors group-hover:bg-primary" />
+    </div>
+  );
+}
+
+export function ResizableDetailDrawer({
+  open,
+  onClose,
+  ariaLabel,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  ariaLabel?: string;
+  children: ReactNode;
+}) {
+  const { width, startDrag } = useDrawerWidth(DETAIL_DRAWER_WIDTH_KEY, {
+    initial: DETAIL_DRAWER_DEFAULT_WIDTH, min: DETAIL_DRAWER_MIN_WIDTH, max: DETAIL_DRAWER_MAX_WIDTH,
+  });
 
   return (
     <>
@@ -111,16 +131,7 @@ export function ResizableDetailDrawer({
           open ? "translate-x-0" : "translate-x-full",
         )}
       >
-        <div
-          onPointerDown={startDrag}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize drawer"
-          title="Drag to resize"
-          className="group absolute left-0 top-0 z-10 hidden h-full w-2 cursor-col-resize items-center justify-center hover:bg-primary/15 active:bg-primary/25 md:flex"
-        >
-          <div className="h-8 w-[3px] rounded-full bg-border-strong transition-colors group-hover:bg-primary" />
-        </div>
+        <DrawerResizeHandle onPointerDown={startDrag} />
 
         {children}
       </aside>

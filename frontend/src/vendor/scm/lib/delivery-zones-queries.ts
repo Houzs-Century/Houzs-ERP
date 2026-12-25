@@ -239,6 +239,27 @@ export function useSequenceAssign() {
   });
 }
 
+/** Reply of POST /delivery-zones/geoapify-plan (backend/src/scm/routes/delivery-zones.ts). */
+export type GeoapifyPlanResponse =
+  | { configured: false; ok: false }
+  | { configured: true; ok: false; reason: string }
+  | {
+      configured: true;
+      ok: true;
+      lorries: { lorryId: string; refs: string[] }[];
+      unrouted: string[];
+      notPlanned: string[];
+      ungeocoded: string[];
+    };
+
+/** Spends one of the day's Geoapify plans; writes no trip. */
+export function useGeoapifyPlan() {
+  return useMutation({
+    mutationFn: (body: SequenceAssignBody) =>
+      authedFetch<GeoapifyPlanResponse>('/delivery-zones/geoapify-plan', { method: 'POST', body: JSON.stringify(body) }),
+  });
+}
+
 
 export type DayLock = {
   id: string;

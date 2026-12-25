@@ -702,7 +702,8 @@ export const AC_PURCHASE_AGENT = 'OTHERS';
  * blank (docs/bugs/0926-the-order-s-reference-was-written-into-autocount-s-po-doc-no.md).
  *
  * `ref` first, `customer_so_no` as the fallback: the precedence of owner ruling
- * #2429 and of the screens' `customerRefOf`. An ERP-made order has only
+ * #2429. The screens show the edited `customer_so_no` first (`salesOrderRefOf`,
+ * owner 2026-12-10); an imported order's book Ref stays in `ref`. An ERP-made order has only
  * `customer_so_no` (75 of 77 filled, `ref` on none); a carried-over one holds
  * the book's Ref in both. `unknown` so a typed header and a bare PostgREST row
  * both pass without a cast.

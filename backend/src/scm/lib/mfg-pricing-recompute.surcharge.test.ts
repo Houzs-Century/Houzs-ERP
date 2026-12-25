@@ -58,7 +58,7 @@ const sofa: ProductRowLite = {
 };
 
 const SOFA_CELLS = [{ id: 'c1', moduleId: 'A1', x: 0, y: 0, rot: 0 }];
-const SOFA_MODULE_PRICES = { A1: 200000 };
+const SOFA_SELLING = { prices: { base: { A1: 200000 }, tiers: {} }, tier: 'PRICE_1' as const };
 
 const line = (
   itemCode: string, itemGroup: string, variants: Record<string, unknown>, clientSen = 0,
@@ -67,7 +67,7 @@ const line = (
 const runSofa = (specials: string[], trust: boolean | 'including-zero' = false, clientSen = 0) =>
   recomputeFromSnapshot(
     line('SF-1', 'sofa', { cells: SOFA_CELLS, depth: '24', specials }, clientSen),
-    sofa, null, EMPTY_CONFIG, [], SOFA_MODULE_PRICES, null, null, null, null,
+    sofa, null, EMPTY_CONFIG, [], SOFA_SELLING, null, null, null, null,
     [HYDRAULIC], null, null, null, trust,
   );
 
@@ -107,7 +107,7 @@ describe('SOFA: a priced add-on is now CHARGED, not only costed', () => {
     const free: SpecialAddonDef = { code: 'Hydraulic', sellingPriceSen: 0, costPriceSen: 0 };
     const withFree = recomputeFromSnapshot(
       line('SF-1', 'sofa', { cells: SOFA_CELLS, depth: '24', specials: ['Hydraulic'] }),
-      sofa, null, EMPTY_CONFIG, [], SOFA_MODULE_PRICES, null, null, null, null,
+      sofa, null, EMPTY_CONFIG, [], SOFA_SELLING, null, null, null, null,
       [free], null, null, null, false,
     );
     expect(withFree.unit_price_sen).toBe(runSofa([]).unit_price_sen);
@@ -130,7 +130,7 @@ describe('custom_specials is composed in a canonical, per-line-independent order
   const runWith = (specials: string[]) =>
     recomputeFromSnapshot(
       line('SF-1', 'sofa', { cells: SOFA_CELLS, depth: '24', specials }),
-      sofa, null, EMPTY_CONFIG, [], SOFA_MODULE_PRICES, null, null, null, null,
+      sofa, null, EMPTY_CONFIG, [], SOFA_SELLING, null, null, null, null,
       CANON, null, null, null, false,
     );
   const labels = (r: ReturnType<typeof runWith>) =>
@@ -158,7 +158,7 @@ describe('custom_specials is composed in a canonical, per-line-independent order
         specials: ['Nylon Fabric', 'Backcushion Firmer'],
         extraAddonNote: 'AAA custom note',
       }),
-      sofa, null, EMPTY_CONFIG, [], SOFA_MODULE_PRICES, null, null, null, null,
+      sofa, null, EMPTY_CONFIG, [], SOFA_SELLING, null, null, null, null,
       CANON, null, null, null, false,
     );
     expect(labels(r)).toEqual(['Backcushion Firmer', 'Nylon Fabric', 'AAA custom note']);

@@ -160,6 +160,19 @@ export function WarehouseFilter({ warehouses, selected, onChange }: {
   );
 }
 
+export function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <label className="flex h-9 w-full items-center gap-2 rounded-md border border-border bg-surface px-3 sm:w-[300px]">
+      <Search {...ICON} className="shrink-0 text-ink-muted" aria-hidden="true" />
+      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
+        aria-label="Search MRP rows" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" />
+      {value && (
+        <button type="button" onClick={() => onChange('')} aria-label="Clear search" className="text-ink-muted hover:text-ink"><X size={13} aria-hidden="true" /></button>
+      )}
+    </label>
+  );
+}
+
 export function SegmentedToggle<V extends string>({ value, options, onChange, label }: {
   value: V; options: ReadonlyArray<{ value: V; label: string }>; onChange: (v: V) => void; label: string;
 }) {

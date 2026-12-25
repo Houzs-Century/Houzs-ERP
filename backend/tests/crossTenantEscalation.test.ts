@@ -30,7 +30,7 @@ function ctx(allowed: number[] | undefined, master: number[], written: number[][
       DB: {
         prepare(sql: string) {
           return {
-            bind: (...args: unknown[]) => ({ __sql: sql, __args: args }),
+            bind: (...args: unknown[]) => ({ __sql: sql, __args: args, all: async () => ({ results: (written.at(-1) ?? []).map((company_id) => ({ company_id })) }) }),
             all: async () => ({ results: master.map((id) => ({ id })) }),
           };
         },

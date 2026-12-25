@@ -52,6 +52,6 @@ describe("Delivery sheet feed SQL survives the placeholder rewrite", () => {
   });
 
   test("the sheet's first delivery date is frozen as the Sales Exemption Expiry (HC-0122)", () => {
-    expect(updateFromSheetSql(1)).toContain("sales_exemption_expiry = COALESCE(so.sales_exemption_expiry, h.delivery_date)");
+    expect(updateFromSheetSql(1)).toContain("sales_exemption_expiry = COALESCE(h.delivery_date, so.sales_exemption_expiry)");
   });
 });

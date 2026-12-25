@@ -1,6 +1,7 @@
 
 import { DO_SPEC_LOCKED_MESSAGE, doSpecLocked } from '../../vendor/shared/do-spec-lock';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useBlurDismiss } from "../../hooks/useBlurDismiss";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -38,6 +39,7 @@ import { useSetBreadcrumbs } from "../../hooks/useBreadcrumbs";
 import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";
 import { useNotify } from "../../vendor/scm/components/NotifyDialog";
 import { notifyAcNotSent } from "../../vendor/scm/lib/ac-not-sent";
+import { AddressNotConfirmedError } from "../../vendor/scm/lib/address-check";
 import { cn } from "../../lib/utils";
 import { usePickableStaff } from "../../vendor/scm/lib/admin-queries";
 import { useDebtorSearch, type DebtorSuggestion } from "../../vendor/scm/lib/sales-order-queries";
@@ -60,6 +62,7 @@ import { splitE164, combineE164 } from "../../../../shared/src/vendor/shared/pho
 import { DateField } from "../../vendor/scm/components/DateField";
 import { fmtDate } from "../../../../shared/src/vendor/shared/format";
 import { warehouseLabel } from "../../vendor/scm/lib/warehouse-label";
+import { doAddressLineError, doAddressRefusal } from "../../vendor/shared/do-address-limit";
 import { buildDoHeaderBody, seedDoHeaderForm, DO_HEADER_LOCKED_NOTICE } from "../../vendor/scm/lib/do-header-form";
 import { doHeaderLocked, isDoHeaderKeyLocked } from "../../vendor/shared/do-header-lock";
 import { lineDiscountShare } from "../../vendor/shared/line-discount-share";
@@ -71,6 +74,8 @@ import {
 import { todayMyt } from "../../vendor/scm/lib/dates";
 import { FormTouchScope } from "../../components/FormTouchScope";
 import { useFormTouched, useLeaveGuard } from "../../hooks/useLeaveGuard";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../../vendor/scm/lib/deliver-before";
+import { DeliverBeforeText } from "../../vendor/scm/components/DeliverBeforeText";
 
 
 type DoDraftLine = SoLineDraft & { rid: string; itemId?: string; soItemId?: string | null };
@@ -127,6 +132,10 @@ function Label({
       {required && <span className="ml-1 text-err">*</span>}
     </div>
   );
+}
+
+function FieldError({ text }: { text: string | null }) {
+  return text ? <div role="alert" className="mt-1.5 text-[12px] text-err">{text}</div> : null;
 }
 
 function TextInput({
@@ -478,6 +487,7 @@ export function DeliveryOrderNewV2() {
 
   const [soDocNo, setSoDocNo] = useState<string>(fromSoParam);
   const soSource = useSoConversionSource(soDocNo || null);
+  const soDeliverBefore = (soSource.data?.source as { customerDeliverByDate?: string | null } | undefined)?.customerDeliverByDate ?? null;
   /* In edit mode the SO doc no. is the DO's own, seeded on load, so it cannot
      be the trigger: only an explicit "Pull from SO" appends lines (HC-0146). */
   const [editPullDoc, setEditPullDoc] = useState<string | null>(null);
@@ -502,6 +512,7 @@ export function DeliveryOrderNewV2() {
   const updateItem = useUpdateMfgDeliveryOrderItem();
   const deleteItem = useDeleteMfgDeliveryOrderItem();
 
+  const afterBlur = useBlurDismiss();
   const [customerName, setCustomerName] = useState("");
   const [debtorCode, setDebtorCode] = useState("");
   const [customerSoRef, setCustomerSoRef] = useState("");
@@ -838,6 +849,16 @@ export function DeliveryOrderNewV2() {
     expectedDate, customerDelDate, note,
   }, salesStaff, { locked: headerLocked });
 
+  const addressLines = { address1: addr1, address2: addr2 };
+  const storedAddress = editId
+    ? (doDetail.data as { deliveryOrder?: Record<string, unknown> } | undefined)?.deliveryOrder ?? null
+    : null;
+  const addressFits = () => {
+    const refusal = doAddressRefusal(addressLines, storedAddress);
+    if (refusal) void notify({ title: "The delivery address is too long.", body: `${refusal.message} Nothing was saved.`, tone: "error" });
+    return !refusal;
+  };
+
   const validLines = () => lines.filter((l) => l.itemCode.trim() || l.description.trim());
 
   const buildBody = () => ({
@@ -868,6 +889,7 @@ export function DeliveryOrderNewV2() {
       void notify({ title: 'Add at least one line item before saving.', tone: "error" });
       return;
     }
+    if (!addressFits()) return;
     setAsDraft(draft);
     createDo.mutate(
       { ...buildBody(), idempotencyKey: idemKey, asDraft: draft || undefined, status: draft ? "DRAFT" : "LOADED" },
@@ -883,6 +905,11 @@ export function DeliveryOrderNewV2() {
           }
         },
         onError: (err) => {
+          if (err instanceof AddressNotConfirmedError) {
+            void notify({ title: "Correct the address on this form", body: "Change the address or the postcode on this Delivery Order form, then save again. Your entries are still on this screen.", tone: "info" });
+            setAsDraft(false);
+            return;
+          }
           void notify({
             title: "Couldn't create this delivery order",
             body: `${err instanceof Error ? err.message : "Something went wrong."} Nothing was saved and your entries are still on this screen — please try again.`,
@@ -905,6 +932,7 @@ export function DeliveryOrderNewV2() {
       void notify({ title: 'Add at least one line item before saving.', tone: "error" });
       return;
     }
+    if (!addressFits()) return;
     setSavingEdit(true);
     try {
       const currentIds = new Set(
@@ -1083,7 +1111,7 @@ export function DeliveryOrderNewV2() {
                 value={customerName}
                 onChange={(e) => { setCustomerName(e.target.value); setDebtorCode(""); setShowDebtorSuggest(true); }}
                 onFocus={() => setShowDebtorSuggest(true)}
-                onBlur={() => setTimeout(() => setShowDebtorSuggest(false), 150)}
+                onBlur={() => afterBlur(() => setShowDebtorSuggest(false))}
                 placeholder="e.g. Lim Mei Hua"
                 className={cn(
                   "h-10 w-full rounded-lg border border-border bg-surface px-3 text-[13.5px] text-ink outline-none transition-colors placeholder:text-ink-muted",
@@ -1158,6 +1186,7 @@ export function DeliveryOrderNewV2() {
                 disabled={lk("address1")}
                 placeholder="Unit, street, area"
               />
+              <FieldError text={doAddressLineError("address1", addressLines, storedAddress)} />
             </div>
             <div>
               <Label text="Address line 2" />
@@ -1167,6 +1196,7 @@ export function DeliveryOrderNewV2() {
                 disabled={lk("address2")}
                 placeholder="Apt, floor, building (optional)"
               />
+              <FieldError text={doAddressLineError("address2", addressLines, storedAddress)} />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
               <div>
@@ -1328,6 +1358,14 @@ export function DeliveryOrderNewV2() {
                 type="date"
               />
             </div>
+            {soDeliverBefore && (
+              <div>
+                <Label text={DELIVER_BEFORE_LABEL} />
+                <div className="flex h-9 items-center text-[13px]">
+                  <DeliverBeforeText value={soDeliverBefore} late={isAfterDeliverBefore(customerDelDate || expectedDate, soDeliverBefore)} className={null} toneClassName={null} />
+                </div>
+              </div>
+            )}
           </div>
           <div className="mt-4">
             <Label text="Note" />

@@ -11,7 +11,9 @@
 // contra count nowhere. Asked for (showReversed), they are LISTED and marked
 // — the record is the journal's — but neither the running balance nor a total
 // moves for them, so the ledger cannot disagree with the statements that
-// drill into it.
+// drill into it. The balance b/f comes added up from the database and only the
+// period's own lines are read (acc/ledger-reads.ts); a period with more lines
+// than one read holds is refused with the reason (owner 2026-12-21, 「一起改」).
 //
 // The references are the journal's own (acc/journal-refs.ts): Ref. 1 is the
 // document a person files the entry under, Ref. 2 its second handle. The
@@ -27,11 +29,13 @@
 
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
-import { paginateAll } from '../lib/paginate-all';
+import { chunkIn, PAGE } from '../lib/paginate-all';
 import { resolveRoles } from '../../acc/rules';
+import { dayBefore } from '../../acc/books-opening';
 import { classifyJournal, type JournalClass } from '../../acc/journal-class';
 import { resolveJournalRefs } from '../../acc/journal-refs';
-import { isReversalPair } from '../../acc/reversal-pairs';
+import { ledgerLines, ledgerReadStatus, ledgerSums, wholeRead } from '../../acc/ledger-reads';
+import { isReversalPair, withoutReversalPairs } from '../../acc/reversal-pairs';
 
 const requirePerm = (c: any): boolean => hasHouzsPerm(c, 'scm.payment_voucher.post');
 const NO_PERM = { error: "You don't have permission to read the general ledger." };
@@ -87,13 +91,6 @@ export const naturalSen = (type: string | null, drSen: number, crSen: number): n
   DEBIT_SIDE.has(String(type ?? '').toUpperCase()) ? drSen - crSen : crSen - drSen;
 
 const SELECT = 'line_id, je_no, entry_date, source_type, source_doc_no, line_no, account_code, account_name, account_type, debit_sen, credit_sen, party_name, notes, reversed, reversed_by_je';
-
-const CHUNK = 150;
-const chunks = <T>(xs: T[]): T[][] => {
-  const out: T[][] = [];
-  for (let i = 0; i < xs.length; i += CHUNK) out.push(xs.slice(i, i + CHUNK));
-  return out;
-};
 
 /** The other side of one entry, as seen from `line`: the one other account of a
     two-line entry; of a longer one, the largest account on the opposite side
@@ -152,40 +149,46 @@ export const ledgerReport = async (c: any): Promise<Response> => {
   const codeSet = new Set(codes);
   const readAll = all || codes.length > 200;
 
-  const ledger = await paginateAll<GlLine>((f, t) => {
-    let q = sb.from('v_gl_entries').select(SELECT).eq('company_id', co.companyId).lte('entry_date', to);
-    if (!readAll) q = q.in('account_code', codes.length > 0 ? codes : ['—none—']);
-    return q.order('line_id').range(f, t);
-  });
-  if (ledger.error) return c.json({ error: 'load_failed', reason: String((ledger.error as { message?: string }).message ?? ledger.error) }, 500);
-  const lines = (ledger.data ?? []).filter((l) => codeSet.has(l.account_code));
-  const period = lines.filter((l) => l.entry_date >= from);
+  const [sums, ledger] = await Promise.all([
+    ledgerSums(sb, co.companyId, null, dayBefore(from)),
+    ledgerLines<GlLine>(from, to, (s, after) => {
+      let q = sb.from('v_gl_entries').select(SELECT).eq('company_id', co.companyId).gte('entry_date', s.from).lte('entry_date', s.to);
+      if (!showReversed) q = withoutReversalPairs(q);
+      if (!readAll) q = q.in('account_code', codes.length > 0 ? codes : ['—none—']);
+      if (after !== null) q = q.gt('line_id', after);
+      return q.order('line_id').limit(PAGE);
+    }),
+  ]);
+  if (!sums.ok) return c.json({ error: 'load_failed', reason: sums.reason }, 500);
+  if (!ledger.ok) return c.json({ error: 'load_failed', reason: ledger.reason }, ledgerReadStatus(ledger.reason));
+  const openingOf = new Map(sums.sums.map((x) => [x.code, x]));
+  const linesOf = new Map<string, GlLine[]>();
+  for (const l of ledger.lines) {
+    if (!codeSet.has(l.account_code)) continue;
+    const at = linesOf.get(l.account_code) ?? [];
+    at.push(l);
+    linesOf.set(l.account_code, at);
+  }
   const counted = (l: GlLine): boolean => !isReversalPair(l);
 
-  const jeNoSet = new Set(period.map((l) => l.je_no));
-  const jeNos = [...jeNoSet];
+  const jeNos = [...new Set([...linesOf.values()].flat().map((l) => l.je_no))];
+  const [entries, journals] = await Promise.all([
+    readAll ? { data: ledger.lines, error: null } : wholeRead(chunkIn<GlLine>(jeNos, (batch, f, t) =>
+      sb.from('v_gl_entries').select(SELECT).eq('company_id', co.companyId).in('je_no', batch).order('line_id').range(f, t))),
+    chunkIn<{ id: string; je_no: string; narration: string | null }>(jeNos, (batch, f, t) =>
+      sb.from('journal_entries').select('id, je_no, narration').eq('company_id', co.companyId).in('je_no', batch).order('je_no').range(f, t)),
+  ]);
+  if (entries.error) return c.json({ error: 'load_failed', reason: entries.error.message }, ledgerReadStatus(entries.error.message));
+  if (journals.error) return c.json({ error: 'load_failed', reason: journals.error.message }, 500);
   const entryLines = new Map<string, GlLine[]>();
-  const remember = (l: GlLine) => { const at = entryLines.get(l.je_no) ?? []; at.push(l); entryLines.set(l.je_no, at); };
-  if (readAll) {
-    for (const l of ledger.data ?? []) if (jeNoSet.has(l.je_no)) remember(l);
-  } else {
-    for (const ns of chunks(jeNos)) {
-      const { data, error } = await sb.from('v_gl_entries').select(SELECT).eq('company_id', co.companyId).in('je_no', ns);
-      if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-      for (const l of (data ?? []) as GlLine[]) remember(l);
-    }
+  for (const l of entries.data) {
+    const at = entryLines.get(l.je_no) ?? [];
+    at.push(l);
+    entryLines.set(l.je_no, at);
   }
-
-  const narration = new Map<string, string | null>();
-  const entryId = new Map<string, string>();
-  for (const ns of chunks(jeNos)) {
-    const { data, error } = await sb.from('journal_entries').select('id, je_no, narration').eq('company_id', co.companyId).in('je_no', ns);
-    if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-    for (const j of (data ?? []) as Array<{ id: string; je_no: string; narration: string | null }>) {
-      narration.set(j.je_no, j.narration ?? null);
-      if (j.id != null) entryId.set(j.je_no, String(j.id));
-    }
-  }
+  for (const at of entryLines.values()) at.sort((x, y) => Number(x.line_no) - Number(y.line_no));
+  const narration = new Map(journals.data.map((j) => [j.je_no, j.narration ?? null]));
+  const entryId = new Map(journals.data.flatMap((j) => (j.id == null ? [] : [[j.je_no, String(j.id)] as const])));
   const partyOf = (jeNo: string): string | null => (entryLines.get(jeNo) ?? []).map((l) => l.party_name).find((p) => p != null && p !== '') ?? null;
   const refs = await resolveJournalRefs(sb, co.companyId, jeNos.map((jeNo) => {
     const first = (entryLines.get(jeNo) ?? [])[0];
@@ -196,10 +199,9 @@ export const ledgerReport = async (c: any): Promise<Response> => {
 
   const blocks: LedgerBlock[] = [];
   for (const a of scoped) {
-    const mine = lines.filter((l) => l.account_code === a.account_code);
-    const before = mine.filter((l) => l.entry_date < from && counted(l));
-    const opening = naturalSen(a.account_type, before.reduce((s, l) => s + Number(l.debit_sen), 0), before.reduce((s, l) => s + Number(l.credit_sen), 0));
-    const inPeriod = mine.filter((l) => l.entry_date >= from && (showReversed || counted(l))).sort(byDateThenEntry);
+    const before = openingOf.get(a.account_code);
+    const opening = naturalSen(a.account_type, before?.drSen ?? 0, before?.crSen ?? 0);
+    const inPeriod = (linesOf.get(a.account_code) ?? []).sort(byDateThenEntry);
     if (inPeriod.length === 0 && opening === 0) continue;
     let balance = opening;
     let dr = 0;

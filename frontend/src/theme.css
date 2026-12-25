@@ -240,3 +240,30 @@
   --card: rgb(var(--hz-surface));
   --app-bg: rgb(var(--hz-bg));
 }
+
+/* Mail Center — Forest-green scope (owner decision 2026-12-19: replace the
+ * beige/olive accent with a deep green across the Mail Center module only).
+ * Overriding the --hz-* CHANNELS on .hz-mail re-resolves every Tailwind token
+ * (bg-accent, text-primary, …) and the --hz-c-* full colours for descendants,
+ * so no other page changes. */
+.hz-mail {
+  --hz-bg: 243 244 247;
+  --hz-primary: 30 77 62;
+  --hz-primary-soft: 227 239 231;
+  --hz-primary-ink: 18 49 38;
+  --hz-accent: 38 109 80;
+  --hz-accent-soft: 229 242 235;
+  --hz-accent-bright: 90 168 123;
+  --hz-accent-hover: 26 80 58;
+  --hz-accent-ink: 20 60 44;
+}
+:root[data-theme="dark"] .hz-mail {
+  --hz-primary: 96 178 148;
+  --hz-primary-soft: 22 48 40;
+  --hz-primary-ink: 168 220 200;
+  --hz-accent: 110 190 158;
+  --hz-accent-soft: 26 44 37;
+  --hz-accent-bright: 130 205 172;
+  --hz-accent-hover: 150 215 185;
+  --hz-accent-ink: 190 230 212;
+}

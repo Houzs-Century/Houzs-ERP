@@ -57,7 +57,7 @@ import { PageHeader } from '../../components/Layout';
 import { RefundApprovals } from './RefundApprovals';
 import { FilterPills } from '../../components/FilterPills';
 import { useStaffLookup } from '../../hooks/useStaffLookup';
-import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 // SIMPLIFIED status filter (owner 2026-07-24; Rejected added 2026-09-17): Requested / Approved / Rejected / All.
 // The backend so_amendment_status enum still carries the granular two-gate values
@@ -76,7 +76,7 @@ const AMENDMENT_LIST_STORAGE_KEY = 'so-amendment-list.layout.v1';
 const OPEN_ORDER = compareAmendmentsForList<AmendmentQueueRow>((r) => r.bucket, (r) => r.createdAt);
 
 const referenceOf = (a: AmendmentRow): string =>
-  customerRefOf({ ref: a.so_ref, customer_so_no: a.so_customer_so_no });
+  salesOrderRefOf({ ref: a.so_ref, customer_so_no: a.so_customer_so_no });
 
 const actionBtn: React.CSSProperties = {
   fontFamily: 'var(--font-button)', fontSize: 'var(--fs-11, 11px)', fontWeight: 700,

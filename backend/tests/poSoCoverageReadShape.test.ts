@@ -301,12 +301,12 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
     expect(Object.fromEntries(db.reads)).toEqual({
       purchase_orders: 2,                 // header: po_number + "From SOs:" notes; goods trace own-PO claims (company 1, 2026-12-02)
       purchase_order_items: 4,            // stored-link chain 1 + MRP supply page 1 + goods trace own-PO claims 1 + linked-PO count for the bound lines (owner 2026-12-02, one company-wide read)
-      purchase_order_item_allocations: 2, // mig 0235 links for the page's PO lines + the linked-PO count's slices (owner 2026-12-02)
+      purchase_order_item_allocations: 3, // mig 0235 links for the page's PO lines + the linked-PO count's slices (owner 2026-12-02) + slices already claimed, so a stock PO is not offered twice (owner 2026-12-16, company 1)
       /* HC-0002 (2026-10-23): MRP's delivered-per-line rides its demand read as
          embedded DO lines (lib/mrp-delivered.ts), so soDeliverableRemaining's
          re-read of the SO lines and heads, its linked DO-line pages, its
          by-so_doc_no DO header read and its return-line read are gone: -5. */
-      mfg_sales_order_items: 5,           // stored chain 2, MRP demand 1 (DO lines embedded), goods trace 1, READY batch claims 1
+      mfg_sales_order_items: 6,           // stored chain 2, MRP demand 1 (DO lines embedded), goods trace 1, READY batch claims 1, owners of linked open PO lines 1 (owner 2026-12-16 free-supply rule, company 1)
       mfg_sales_orders: 2,                // stored validation, goods-trace validation
       mfg_products: 2,                    // MRP category walk + by-code
       inventory_lots: 2,                  // delivered ledger + company-1 batch binding (owner 2026-12-01)
@@ -325,8 +325,9 @@ describe('resolvePoSoCoveragePerSkuForPos — the answer, the cost and the overl
       purchase_consignment_order_items: 1, // open PC Order lines as MRP incoming (owner 2026-12-07, company 1), issued in the MRP read wave
       stock_adjustment_lines: 1,          // adjustments batched with a real PO count as received (owner 2026-12-08, option A), issued beside the batch-binding lot read
       fabric_trackings: 1,                // HC-0128 NB-series fabric codes (NB FURNITURE routing), issued in the MRP read wave so it adds no wait
+      dead_stock_tags: 2,                 // owner 2026-12-15 DS numbers: hand allocations + damaged pieces for the batch binding, damaged pieces off MRP supply
     });
-    expect(db.totalReads()).toBe(37); // +1 (2026-12-10): DRAFT DOs whose lines claim stock first; +1 (2026-12-08): adjustment PO receipts, beside the lot read; +1 (2026-12-07): open PC Order lines as MRP incoming, in the read wave; +2 (2026-12-02): own-PO READY claims, issued beside the batch claims so they add no wait; +2 owner 2026-12-02: linked-PO count (PO lines + slices); +3 owner 2026-12-01: batch-binding lots + non-selling warehouses + returned qty; +1: READY batch claims (2026-12-01, the reserved layer); +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
+    expect(db.totalReads()).toBe(41); // +2 (2026-12-16): owners of linked open PO lines + claimed slices, so a stock PO with no live owner covers an unowned line once; +2 (2026-12-15): DS numbers, hand-held and damaged pieces; +1 (2026-12-10): DRAFT DOs whose lines claim stock first; +1 (2026-12-08): adjustment PO receipts, beside the lot read; +1 (2026-12-07): open PC Order lines as MRP incoming, in the read wave; +2 (2026-12-02): own-PO READY claims, issued beside the batch claims so they add no wait; +2 owner 2026-12-02: linked-PO count (PO lines + slices); +3 owner 2026-12-01: batch-binding lots + non-selling warehouses + returned qty; +1: READY batch claims (2026-12-01, the reserved layer); +1: the per-supplier lead override, loaded beside the base; +1: HC-0128 NB fabric codes; -5: HC-0002 embedded delivered
   });
 
   it('has the delivered ledger and the MRP engine in flight before the stored-origin chain validates its SOs', async () => {

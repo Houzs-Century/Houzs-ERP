@@ -843,7 +843,7 @@ describe('/so-to-po names the supplier', () => {
    halves — the enqueue, and the drain for rows already in the queue. */
 describe('/so-to-po carries the ERP document number', () => {
   const enqueue = (sb: ReturnType<typeof soToPoSb>) =>
-    // eslint-disable-next-line no-restricted-syntax -- the fake PostgREST is not a SupabaseClient and enqueuePoCreate takes one; this is the file's existing bridge, named once instead of at five call sites
+    // eslint-disable-next-line houzs/no-restricted-syntax -- the fake PostgREST is not a SupabaseClient and enqueuePoCreate takes one; this is the file's existing bridge, named once instead of at five call sites
     enqueuePoCreate(sb as never, { companyId: 1, poId: 'po-uuid-1' });
   const storedBody = (sb: ReturnType<typeof soToPoSb>): Record<string, unknown> =>
     (sb.tables.autocount_outbox[0].payload as { body: Record<string, unknown> }).body;
@@ -912,7 +912,7 @@ describe('/so-to-po carries the ERP document number', () => {
    added to the create next month cannot silently fail to reach a transfer,
    because this test names it the day it is added. */
 describe('/so-to-po carries the whole master', () => {
-  /* eslint-disable-next-line no-restricted-syntax -- the fake PostgREST is not a SupabaseClient and enqueuePoCreate takes one; the file's existing bridge, named once */
+  /* eslint-disable-next-line houzs/no-restricted-syntax -- the fake PostgREST is not a SupabaseClient and enqueuePoCreate takes one; the file's existing bridge, named once */
   const enqueue = (sb: ReturnType<typeof seeded>) => enqueuePoCreate(sb as never, { companyId: 1, poId: 'po-uuid-1' });
   const storedBody = (sb: ReturnType<typeof seeded>): Record<string, unknown> =>
     (sb.tables.autocount_outbox[0].payload as { body: Record<string, unknown> }).body;

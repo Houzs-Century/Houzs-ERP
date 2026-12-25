@@ -103,7 +103,7 @@ export function ScanGrnCheckCard({ doc, review, suppliers, poLines, checked, blo
   const setLine = (key: string, patch: Partial<ReviewLine>) => set({ lines: review.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
   const viewFile = async () => {
     try {
-      await openLoadedTab(async () => (await fetchDocFileBlobUrl(`/scan-gr/check/${doc.id}/file`)).url, 60_000);
+      await openLoadedTab(async () => (await fetchDocFileBlobUrl(`/scan-gr/check/${doc.id}/file`)).url, 60_000, doc.fileName ?? null);
     } catch (e) { writeFailedAs('Could not open the file')(e); }
   };
   const pickPo = (key: string, v: string) => {

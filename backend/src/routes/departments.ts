@@ -11,6 +11,8 @@ import { departments, users } from "../db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { normaliseCode } from "../services/documentRefs";
 import { bumpConfigVersion } from "../services/configCache";
+import { bustMembersOf, bustUserSessions } from "../services/sessionCache";
+import { audit } from "../services/audit";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -45,6 +47,7 @@ app.get("/", requirePermissionOrSalesDirector("users.read"), async (c) => {
       code: departments.code,
       lead_user_id: departments.lead_user_id,
       headcount_target: departments.headcount_target,
+      reads_all_mail: departments.reads_all_mail,
       created_at: departments.created_at,
       member_count: sql<number>`(
         SELECT COUNT(*) FROM ${users}
@@ -97,6 +100,14 @@ app.post("/", requirePermission("users.manage"), async (c) => {
       code,
     })
     .returning({ id: departments.id });
+
+  await audit(c, {
+    action: "department.create",
+    entityType: "department",
+    entityId: inserted[0]?.id,
+    summary: `Created department "${name}"`,
+    meta: { name, code },
+  });
 
   return c.json(
     {
@@ -190,13 +201,23 @@ app.patch("/:id", requirePermission("users.manage"), async (c) => {
 
   const db = getDb(c.env);
   const existing = await db
-    .select({ id: departments.id })
+    .select({ id: departments.id, name: departments.name })
     .from(departments)
     .where(eq(departments.id, id))
     .limit(1);
   if (existing.length === 0) return c.json({ error: "Not found" }, 404);
 
   await db.update(departments).set(set).where(eq(departments.id, id));
+  await bustMembersOf(c.env, "department_id", id);
+  await audit(c, {
+    action: "department.update",
+    entityType: "department",
+    entityId: id,
+    summary: set.name !== undefined && set.name !== existing[0].name
+      ? `Renamed department "${existing[0].name}" to "${set.name}"`
+      : `Updated department "${existing[0].name}"`,
+    meta: { before_name: existing[0].name, changes: set },
+  });
   return c.json({ ok: true });
 });
 
@@ -206,11 +227,16 @@ app.delete("/:id", requirePermission("users.manage"), async (c) => {
 
   const db = getDb(c.env);
   const existing = await db
-    .select({ id: departments.id })
+    .select({ id: departments.id, name: departments.name })
     .from(departments)
     .where(eq(departments.id, id))
     .limit(1);
   if (existing.length === 0) return c.json({ error: "Not found" }, 404);
+  const holders = await c.env.DB.prepare(
+    `SELECT id FROM users WHERE department_id = ? OR position_id IN (SELECT id FROM positions WHERE department_id = ?)`,
+  )
+    .bind(id, id)
+    .all<{ id: number }>();
 
   await c.env.DB.prepare(`UPDATE positions SET department_id = NULL WHERE department_id = ?`)
     .bind(id)
@@ -219,7 +245,15 @@ app.delete("/:id", requirePermission("users.manage"), async (c) => {
     .bind(id)
     .run();
   await db.delete(departments).where(eq(departments.id, id));
+  for (const h of holders.results ?? []) await bustUserSessions(c.env, Number(h.id));
   await bumpConfigVersion(c.env, "banner");
+  await audit(c, {
+    action: "department.delete",
+    entityType: "department",
+    entityId: id,
+    summary: `Deleted department "${existing[0].name}"`,
+    meta: { name: existing[0].name },
+  });
   return c.json({ ok: true });
 });
 

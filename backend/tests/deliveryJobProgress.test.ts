@@ -14,7 +14,6 @@ const assrSvc = vi.hoisted(() => ({
   transitionStage: vi.fn(async () => true),
 }));
 const projectsSvc = vi.hoisted(() => ({ setChecklistStatus: vi.fn(async () => true) }));
-const surveySvc = vi.hoisted(() => ({ sendCompletionSurvey: vi.fn(async () => undefined) }));
 vi.mock('../src/services/assr', () => assrSvc);
 // Keep the REAL getUserPhasesOnProject (the project row-scope gate now uses it,
 // reading the project off env.DB = fakeDb); only setChecklistStatus is stubbed.
@@ -22,7 +21,6 @@ vi.mock('../src/services/projects', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/services/projects')>()),
   setChecklistStatus: projectsSvc.setChecklistStatus,
 }));
-vi.mock('../src/services/assrCompletionSurvey', () => surveySvc);
 vi.mock('../src/scm/middleware/auth', () => ({ supabaseAuth: async (_c: unknown, next: () => Promise<void>) => next() }));
 
 import { deliveryJobProgress } from '../src/scm/routes/delivery-job-progress';
@@ -139,7 +137,7 @@ const post = (a: Hono, path: string, body?: unknown) =>
 const json = async (r: Response) => (await r.json().catch(() => ({}))) as Row;
 const PHOTO = { photoKeys: ['slips/2026/10/a.jpg'] };
 
-beforeEach(() => { for (const f of [...Object.values(assrSvc), ...Object.values(projectsSvc), ...Object.values(surveySvc)]) f.mockClear(); });
+beforeEach(() => { for (const f of [...Object.values(assrSvc), ...Object.values(projectsSvc)]) f.mockClear(); });
 
 describe('who may run a job', () => {
   test('the crew on the trip stamps On the way, and the trip starts', async () => {
@@ -258,12 +256,11 @@ describe('a service case advances only from the step the leg belongs to', () => 
     expect(assrSvc.transitionStage).not.toHaveBeenCalled();
   });
 
-  test('delivery back done on the Delivery stage closes the case and sends the survey', async () => {
+  test('delivery back done on the Delivery stage closes the case and sends NO survey email', async () => {
     const { a, tables } = app({ assr: assr('pending_delivery_service', null) });
     tables.trip_stops![0]!.stop_type = 'DELIVERY';
     expect((await post(a, '/assr/31/delivery/complete', PHOTO)).status).toBe(200);
-    expect(assrSvc.transitionStage).toHaveBeenCalledWith(expect.anything(), 31, 'completed', 7, 'Delivered by the crew (POD)');
-    expect(surveySvc.sendCompletionSurvey).toHaveBeenCalledWith(expect.anything(), 31);
+    expect(assrSvc.transitionStage).toHaveBeenCalledWith(expect.anything(), 31, 'completed', 7, 'Delivered by the crew (POD)', undefined, undefined);
   });
 });
 
@@ -329,12 +326,12 @@ describe('review fixes (2026-10-08)', () => {
     expect(tables.job_progress.filter((r) => r.completed_at)).toHaveLength(1);
   });
 
-  test('a second complete runs no side effect twice (one survey for one close)', async () => {
+  test('a second complete runs no side effect twice (one close for one complete)', async () => {
     const { a, tables } = app({ assr: { id: 31, stage: 'pending_delivery_service', sub_status: null } });
     tables.trip_stops![0]!.stop_type = 'DELIVERY';
     expect((await post(a, '/assr/31/delivery/complete', PHOTO)).status).toBe(200);
     expect((await post(a, '/assr/31/delivery/complete', PHOTO)).status).toBe(409);
-    expect(surveySvc.sendCompletionSurvey).toHaveBeenCalledTimes(1);
+    expect(assrSvc.transitionStage).toHaveBeenCalledTimes(1);
   });
 
   test("a Service Case leg is closed only by the crew of THAT leg's stop", async () => {

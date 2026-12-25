@@ -50,7 +50,7 @@ export type SoAmendLine = {
 };
 
 export const poRelevant = (l: SoAmendLine): boolean => {
-  const t = String(l.change_type ?? '').toUpperCase();
+  const t = String(l.change_type ?? '').trim().toUpperCase();
   if (t === 'ADD' || t === 'REMOVE' || t === 'QTY') return true;
   if (t === 'SPEC') return l.new_item_code != null || l.new_variants != null;
   return false;
@@ -230,7 +230,7 @@ export async function raisePoFollowUps(
   const warnings: string[] = [];
   const followUps: PoFollowUpResult['followUps'] = [];
 
-  const isAdd = (l: SoAmendLine) => String(l.change_type).toUpperCase() === 'ADD';
+  const isAdd = (l: SoAmendLine) => String(l.change_type).trim().toUpperCase() === 'ADD';
   const isHomeless = (l: SoAmendLine) =>
     isAdd(l) || !(l.sales_order_item_id && linkedSoItemIds.has(l.sales_order_item_id));
   const codeOf = (l: SoAmendLine): string =>
@@ -345,7 +345,7 @@ export async function raisePoFollowUps(
     const bySoItemId = new Map(itemsHere.filter((i) => i.so_item_id).map((i) => [i.so_item_id as string, i]));
     const previewRows: Array<Record<string, unknown>> = [];
     for (const l of soLines) {
-      const t = String(l.change_type).toUpperCase();
+      const t = String(l.change_type).trim().toUpperCase();
       if (t === 'ADD') {
         const addSupplier = addSupplierByCode.get(codeOf(l));
         if (addSupplier && po.supplier_id === addSupplier) {

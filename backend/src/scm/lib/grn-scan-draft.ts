@@ -8,6 +8,7 @@ import type { GrnExtracted } from './grn-scan-extract';
 import { loadCompanies, loadOpenPoLines, loadPoStatuses, loadSupplierBindings, loadSuppliers } from './grn-scan-load';
 import { loadScanCodes } from './grn-scan-codes';
 import { applyScanRacks, scanRackNote } from './grn-scan-racks';
+import { attachScanToDocs } from './scan-attach';
 import { docPrefixForCode, scopeToCompanyIdOrOpen } from './companyScope';
 import {
   describeUnmatchedScanLines, listScanLines, matchGrnScanToPoLines, printedPoWhy, resolveScannedSupplier, supplierOfPrintedPo,
@@ -152,11 +153,14 @@ export async function draftFromScan(
   const rackNote = scanRackNote(await applyScanRacks(svc, job.companyId, res.created.map((g) => g.id), match.rackQty));
   if (rackNote) await appendGrnNote(svc, job.companyId, res.created.map((g) => g.id), rackNote);
   const grnNumbers = res.created.map((g) => g.grnNumber);
+  const fileNote = await attachScanToDocs(env, svc, {
+    kind: 'GR', jobId: job.id, companyId: job.companyId, docs: res.created.map((g) => ({ id: g.id, docNo: g.grnNumber })), createdBy: job.uploaderStaffId,
+  });
   return {
     kind: 'draft',
     grnNumbers,
     poNumbers: [...new Set(res.created.flatMap((g) => g.poNumbers))],
-    jobNote: [splitNote(grnNumbers), weakNote, nameNote, soNote, unmatchedNote, rackNote].filter(Boolean).join(' ') || null,
+    jobNote: [splitNote(grnNumbers), weakNote, nameNote, soNote, unmatchedNote, rackNote, fileNote].filter(Boolean).join(' ') || null,
   };
 }
 

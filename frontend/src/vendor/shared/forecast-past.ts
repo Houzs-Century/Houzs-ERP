@@ -1,0 +1,111 @@
+import { isStockLine, type AutoInputs, type LineProfile } from './forecast-auto';
+import { actualDepartmentMonth, monthWithDepartments, type DepartmentShares } from './forecast-departments';
+import {
+  isSalesAccount, ownOf,
+  type DepartmentGrid, type DepartmentLines, type DepartmentMonth, type ForecastAccount, type ForecastGrid, type ForecastLine, type ForecastLines,
+  type SupplierGrid, type SupplierLines, type SupplierPurchases, type TypedMark,
+} from './forecast-pnl';
+
+/** What is typed on the months gone by (owner 2026-12-23: 「为什么9月到11月不能改吗」, then 「要」), by month: the company's lines, its
+    purchase lines' suppliers, single departments' parts. Stored apart from the forecast kept for the month, which stays as it
+    was, and from what was typed while the month ran, which the kept one already has in it. */
+export type PastForecast = { months: ForecastGrid; suppliers: SupplierGrid; departments: DepartmentGrid };
+/** One month of it. */
+export type PastTyped = { lines: ForecastLines; suppliers: SupplierLines; departments: DepartmentLines };
+
+/** What is typed on one month gone by. */
+export const pastTyped = (p: PastForecast, month: string): PastTyped =>
+  ({ lines: ownOf(p.months, month) ?? {}, suppliers: ownOf(p.suppliers, month) ?? {}, departments: ownOf(p.departments, month) ?? {} });
+/** Whether anything is. */
+export const anyTyped = (t: PastTyped): boolean => [t.lines, t.suppliers, t.departments].some((x) => Object.keys(x).length > 0);
+/** The months with anything typed, in order. */
+export const pastMonthsTyped = (p: PastForecast): string[] =>
+  [...new Set([p.months, p.suppliers, p.departments].flatMap((g) => Object.keys(g)))].filter((m) => anyTyped(pastTyped(p, m))).sort();
+
+/** The lines that move with the sales, by the forecast's own profile. */
+export const followsSales = (inputs: AutoInputs | null): ReadonlySet<string> => new Set(Object.keys(inputs?.profile.bp ?? {}));
+/** No way to split a line by department: enough for the company's own lines while none is typed for one department. */
+export const NO_SHARES: DepartmentShares = { months: [], columns: [], selling: '', lines: {}, homes: {}, between: [], service: [] };
+
+type Line = ForecastLine & TypedMark;
+const BP = 10000;
+const KEPT = 'kept';
+const sumOf = (xs: readonly number[]): number => xs.reduce((s, v) => s + v, 0);
+
+const lineKept = (l: Line): Line => ({
+  ...l, keyed: 'amount', typed: null, systemSen: l.amountSen, bySupplier: l.bySupplier.map((s) => ({ ...s, keyed: 'share', shareSen: s.amountSen })),
+});
+const monthKept = (m: DepartmentMonth): DepartmentMonth => ({
+  ...m, total: { ...m.total, lines: m.total.lines.map(lineKept) }, departments: m.departments.map((d) => ({ ...d, lines: d.lines.map(lineKept) })),
+});
+
+/** A kept month as what a month is worked out from: its sales lines, its other lines at their share of those sales (the ones
+    that move with them) or at their amount, each line's parts by department and by supplier, the charges between departments
+    at the rate they were of its sales. An account the forecast has since dropped keeps its line. */
+export type KeptInputs = { accounts: ForecastAccount[]; sales: ForecastLines; salesSen: number; profile: LineProfile; shares: DepartmentShares; purchases: SupplierPurchases };
+export function keptInputs(kept: DepartmentMonth, at: Pick<PastAt, 'accounts' | 'follows' | 'shares'>): KeptInputs {
+  const { lines } = kept.total;
+  const listed = new Set(at.accounts.map((a) => a.code));
+  const accounts = [...at.accounts, ...lines.filter((l) => !listed.has(l.code))
+    .map((l): ForecastAccount => ({ code: l.code, name: l.name, section: l.section, type: '', ...(l.bySupplier.length > 0 ? { purchase: true } : {}) }))];
+  const income = new Set(accounts.filter(isSalesAccount).map((a) => a.code));
+  const sales = lines.filter((l) => income.has(l.code));
+  const others = lines.filter((l) => !income.has(l.code));
+  const salesSen = sumOf(sales.map((l) => l.amountSen));
+  const moves = (l: Line): boolean => salesSen > 0 && !isStockLine(l) && (l.block === 'costOfSales' || at.follows.has(l.code));
+
+  const parts: DepartmentShares['lines'] = {};
+  for (const d of kept.departments) for (const l of d.lines) (parts[l.code] ??= {})[d.key] = l.amountSen;
+  const service = new Set(at.shares.service);
+  const seller = kept.departments.find((d) => d.key === at.shares.selling);
+  const baseSen = sumOf((seller?.lines ?? []).filter((l) => l.block === 'tradingIncome' && !service.has(l.code)).map((l) => l.amountSen));
+  const sides = kept.departments.flatMap((d) => d.between.map((b) => ({ ...b, dept: d.key })));
+  const charged = [...new Map(sides.map((b) => [b.id, b] as const)).keys()].flatMap((id) => {
+    const payee = sides.find((b) => b.id === id && b.amountSen > 0);
+    const payer = sides.find((b) => b.id === id && b.amountSen < 0);
+    if (!payee || !payer || (!payee.averaged && baseSen === 0)) return [];
+    const { label, averaged, amountSen } = payee;
+    return [{ id, label, payer: payer.dept, payee: payee.dept, bp: averaged ? null : (amountSen / baseSen) * BP, averageSen: averaged ? amountSen : 0 }];
+  });
+  const columns = kept.departments.map((d) => ({ key: d.key, label: d.label }));
+
+  return {
+    accounts,
+    sales: Object.fromEntries(sales.map((l) => [l.code, { amtSen: l.amountSen }])),
+    salesSen,
+    profile: {
+      salesWeights: {},
+      bp: Object.fromEntries(others.filter(moves).map((l) => [l.code, (l.amountSen / salesSen) * BP])),
+      averageSen: Object.fromEntries(others.filter((l) => !moves(l)).map((l) => [l.code, l.amountSen])),
+    },
+    shares: {
+      ...at.shares, lines: parts,
+      columns: [...columns, ...at.shares.columns.filter((c) => !columns.some((x) => x.key === c.key))],
+      between: baseSen === 0 ? [...charged, ...at.shares.between.filter((b) => b.bp !== null)] : charged,
+    },
+    purchases: {
+      months: [KEPT],
+      lines: Object.fromEntries(lines.filter((l) => l.bySupplier.length > 0).map((l) => [l.code, Object.fromEntries(l.bySupplier.map((s) => [s.supplierId, { [KEPT]: s.amountSen }]))])),
+    },
+  };
+}
+
+/** What a month gone by is counted with besides what was kept for it: the forecast's accounts, the lines that move with the
+    sales (followsSales), and today's shares and purchases, which a month nothing was kept for is split by. */
+export type PastAt = { accounts: ForecastAccount[]; follows: ReadonlySet<string>; shares: DepartmentShares; purchases: SupplierPurchases };
+
+/** A month gone by as its forecast counts: as kept, with what is typed on it in place of what it had, for the company, a
+    department or a supplier. Every line not typed keeps its own figure, a sales line beside a typed one too; the cost of goods,
+    the commission and the merchandise move with typed sales at the share of them they had. Where nothing was kept (`kept`
+    null) what is typed is the whole forecast. */
+export function pastMonth(kept: DepartmentMonth | null, typed: PastTyped, at: PastAt): DepartmentMonth {
+  if (kept && !anyTyped(typed)) return monthKept(kept);
+  const from = kept && keptInputs(monthKept(kept), at);
+  const accounts = from?.accounts ?? at.accounts;
+  const shares = from?.shares ?? at.shares;
+  const { lines, usual } = monthWithDepartments({
+    typed: { ...from?.sales, ...typed.lines }, cells: typed.departments, suppliers: typed.suppliers,
+    worked: from && { salesSen: from.salesSen, profile: from.profile }, accounts, d: shares,
+  });
+  return actualDepartmentMonth(lines, typed.suppliers, typed.departments, usual, accounts, from?.purchases ?? at.purchases, shares);
+}

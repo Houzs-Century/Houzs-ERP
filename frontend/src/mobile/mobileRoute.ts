@@ -8,6 +8,7 @@ export type MobileRoute =
   | { t: "tab"; tab: "profile" }
   | { t: "menu"; to: string; label: string }
   | { t: "so-detail"; docNo: string }
+  | { t: "ds-detail"; dsNo: string }
   | { t: "locked"; label: string }
   | { t: "desktop-only"; path: string }
   | { t: "not-found"; path: string };
@@ -100,6 +101,17 @@ export function resolveMobileRoute(
     if (!canSo) return { t: "locked", label: "Sales Orders" };
     try {
       return { t: "so-detail", docNo: decodeURIComponent(soDeep[1]) };
+    } catch {
+      return { t: "not-found", path };
+    }
+  }
+
+  const dsDeep = /^\/scm\/ds\/([^/]+)$/.exec(path);
+  if (dsDeep) {
+    const canDs = visible.some((d) => mobileDestinationMatches("/scm/dead-stock", d.to));
+    if (!canDs) return { t: "locked", label: "Dead & Extra Stock" };
+    try {
+      return { t: "ds-detail", dsNo: decodeURIComponent(dsDeep[1]) };
     } catch {
       return { t: "not-found", path };
     }

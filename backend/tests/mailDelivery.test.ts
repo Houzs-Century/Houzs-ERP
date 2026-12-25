@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { deliveryStatus, refreshOutboundDelivery } from '../src/lib/mail-delivery';
+import { deliveryStatus, failureReason, refreshOutboundDelivery } from '../src/lib/mail-delivery';
 import type { Env } from '../src/types';
 
 const liveEnv = { ...env, RESEND_API_KEY: 're_test_key' } as unknown as Env;
@@ -10,7 +10,7 @@ let lastEventByProviderId: Record<string, string | null> = {};
 
 beforeAll(async () => {
   const schema = [
-    `CREATE TABLE IF NOT EXISTS email_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, direction TEXT NOT NULL, message_id TEXT, in_reply_to TEXT, reference_ids TEXT, from_address TEXT, from_name TEXT, to_addresses TEXT, cc_addresses TEXT, subject TEXT, text_body TEXT, html_body TEXT, sent_at TEXT, received_at TEXT, sent_by_user_id INTEGER, sent_by_name TEXT, provider_message_id TEXT, outbox_id TEXT, needs_ack INTEGER NOT NULL DEFAULT 0, ack_escalated_at TEXT, created_at TEXT, company_id INTEGER NOT NULL DEFAULT 1, delivery_status TEXT, delivery_status_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS email_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, direction TEXT NOT NULL, message_id TEXT, in_reply_to TEXT, reference_ids TEXT, from_address TEXT, from_name TEXT, to_addresses TEXT, cc_addresses TEXT, subject TEXT, text_body TEXT, html_body TEXT, sent_at TEXT, received_at TEXT, sent_by_user_id INTEGER, sent_by_name TEXT, provider_message_id TEXT, outbox_id TEXT, needs_ack INTEGER NOT NULL DEFAULT 0, ack_escalated_at TEXT, created_at TEXT, company_id INTEGER NOT NULL DEFAULT 1, delivery_status TEXT, delivery_status_at TEXT, skipped_attachments TEXT)`,
     `CREATE TABLE IF NOT EXISTS announcements (id TEXT PRIMARY KEY, title TEXT, body TEXT, is_active INTEGER, expires_at TEXT, created_by INTEGER, created_at TEXT, translations TEXT, attachments TEXT, target_type TEXT, target_dept_ids TEXT, target_position_ids TEXT, target_user_ids TEXT, category TEXT, source TEXT)`,
     `CREATE TABLE IF NOT EXISTS announcement_acks (announcement_id TEXT NOT NULL, user_id INTEGER NOT NULL, acked_at TEXT, company_id INTEGER, PRIMARY KEY (announcement_id, user_id))`,
   ];
@@ -78,6 +78,22 @@ describe('refreshOutboundDelivery', () => {
     expect(run.unreachable).toBe(1);
     expect(await statusOf('m-bounce')).toBeNull();
     expect(await bounceNotices()).toEqual([]);
+  });
+});
+
+describe('failureReason', () => {
+  test('shows the outbox reason only for a failed send', () => {
+    expect(failureReason('failed', 'resend 429: monthly_quota_exceeded [not retried: provider quota reached]')).toBe(
+      'resend 429: monthly_quota_exceeded [not retried: provider quota reached]',
+    );
+    expect(failureReason('pending', 'resend 500: boom')).toBeNull();
+    expect(failureReason(null, 'resend 422: suppressed')).toBeNull();
+  });
+
+  test('hides a key-shaped value in the reason', () => {
+    const shown = failureReason('failed', 'resend 401: api_key=re_abcdef123456789 refused'); // gitleaks:allow — a made-up key for the scrub test, not a credential
+    expect(shown).not.toContain('re_abcdef123456789');
+    expect(shown).toContain('[redacted]');
   });
 });
 

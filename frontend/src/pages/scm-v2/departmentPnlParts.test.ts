@@ -1,0 +1,29 @@
+import { describe, expect, test } from 'vitest';
+import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
+import { notAsBooked, withEstimateMeta } from './departmentPnlParts';
+
+const rates = (merchandiseBp: number) => ({ gaBp: 800, operationBp: 700, logisticsBp: 300, setupDismantleBp: 100, merchandiseBp });
+const BILLS = "its commission at the month's commission bills (a month with no bill keyed yet at its orders' Event Commission amounts, an estimate)";
+const MERCHANDISE = 'merchandise at its rate in place of the terminal charges';
+const BOOTH = "its booth setup at Project Overview's Setup, each fair in the month it starts (one with no cost recorded yet at its typed Forecast, else at the last same fair's amount, an estimate)";
+
+describe('notAsBooked', () => {
+  test('one, two or all three, joined as words; nothing for a company as booked', () => {
+    const boothSetup = { code: '900-B003' };
+    expect(notAsBooked({ commissionBills: true, rates: rates(200), boothSetup })).toBe(`${BILLS}, ${MERCHANDISE} and ${BOOTH}`);
+    expect(notAsBooked({ commissionBills: true, rates: rates(200), boothSetup: null })).toBe(`${BILLS} and ${MERCHANDISE}`);
+    expect(notAsBooked({ commissionBills: false, rates: rates(0), boothSetup })).toBe(BOOTH);
+    expect(notAsBooked({ commissionBills: false, rates: rates(0), boothSetup: null })).toBe('');
+  });
+});
+
+describe('withEstimateMeta', () => {
+  const sheet: ReportSheet = { title: 'T', subtitle: 'S', meta: [{ label: 'Months', value: 'Oct 2026' }], tables: [] };
+  const said = (estimates: boolean, booth: boolean) => withEstimateMeta(sheet, estimates, booth).meta.slice(1).map((m) => m.value);
+
+  test("says how the estimates are made, the fairs' booth setup only where it is each fair's", () => {
+    expect(said(false, true)).toEqual([]);
+    expect(said(true, false)).toEqual(["Includes monthly costs not recorded yet, at last month's amount, and commission still to be released, worked out from sales (not posted)"]);
+    expect(said(true, true)[0]).toContain("; the booth setup of a fair with no cost recorded yet at its typed Forecast, else at the last same fair's amount");
+  });
+});

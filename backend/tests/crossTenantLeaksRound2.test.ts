@@ -20,6 +20,7 @@
 // must DEGRADE to a no-op on a single-company / pre-migration install, and a
 // test that only checked "it refuses" would have let a fix ship that blanked
 // Houzs. Both directions are asserted for every one.
+import { runAttemptSql, type AttemptStore } from "./lib/fakeAuthAttempts";
 import { describe, expect, test } from "vitest";
 import {
   activeCompanyCodePred,
@@ -59,6 +60,7 @@ function ctx(opts: {
 type Recorded = { sql: string; binds: unknown[] };
 function fakeDb(answer: (sql: string, binds: unknown[]) => unknown) {
   const seen: Recorded[] = [];
+  const attempts: AttemptStore = new Map();
   const db = {
     prepare(sql: string) {
       let binds: unknown[] = [];
@@ -70,6 +72,8 @@ function fakeDb(answer: (sql: string, binds: unknown[]) => unknown) {
           return { results: (Array.isArray(r) ? r : []) as T[] };
         },
         async first<T>() {
+          const counted = runAttemptSql(attempts, sql, binds);
+          if (counted !== undefined) return counted as T | null;
           seen.push({ sql, binds });
           const r = answer(sql, binds);
           return (Array.isArray(r) ? (r[0] ?? null) : r ?? null) as T | null;
@@ -130,9 +134,13 @@ describe("mail-center outbox is scoped by company_code", () => {
   test("the HANDLER applies it — GET /outbox and /outbox/:id both bind the predicate", async () => {
     // Driven through the real router, because a correct helper nobody called is
     // exactly the shape this whole branch exists to close.
+    const link = "https://erp.test/reset/zzKEYzzKEYzzKEYzzKEY";
+    const sent = { id: "some-id", status: "sent", body_text: `Open ${link}`, body_html: `<a href="${link}">Open</a>` };
     const { db, seen } = fakeDb((sql) => {
       if (/FROM mail_user_scope/i.test(sql)) return { level: "company" };
       if (/FROM email_addresses/i.test(sql)) return [{ address: "hello@2990shome.com" }];
+      if (/FROM email_outbox WHERE id/i.test(sql)) return sent;
+      if (/SELECT id, to_address/i.test(sql)) return [sent];
       return [];
     });
     const { Hono } = await import("hono");
@@ -149,7 +157,9 @@ describe("mail-center outbox is scoped by company_code", () => {
     });
     outer.route("/", mailCenter);
 
-    await outer.request("/outbox", {}, { DB: db } as any);
+    const listed = await (await outer.request("/outbox", {}, { DB: db } as any)).text();
+    expect(listed).toContain("some-id");
+    expect(listed, "nobody reads a sign-in link here, full access included").not.toContain("zzKEY");
     const list = seen.find((x) => /SELECT id, to_address[\s\S]*FROM email_outbox/i.test(x.sql));
     expect(list).toBeDefined();
     expect(flat(list!.sql)).toContain("company_code IN (?, ?)");
@@ -162,7 +172,9 @@ describe("mail-center outbox is scoped by company_code", () => {
     expect(flat(counts!.sql)).toContain("company_code IN (?, ?)");
 
     seen.length = 0;
-    await outer.request("/outbox/some-id", {}, { DB: db } as any);
+    const opened = await (await outer.request("/outbox/some-id", {}, { DB: db } as any)).text();
+    expect(opened).toContain("sign-in link hidden");
+    expect(opened).not.toContain("zzKEY");
     const detail = seen.find((x) => /FROM email_outbox WHERE id = \?/i.test(x.sql));
     // The DETAIL is where body_html — and therefore the reset link — is returned.
     expect(detail).toBeDefined();

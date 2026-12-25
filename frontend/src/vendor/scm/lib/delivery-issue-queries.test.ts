@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deliveryIssueDraftError, deliveryIssuesHeading, deliveryIssueSummary, issueAwaitsOperation, issueDecisionText, issuesForRow, runKeysOf, serviceCaseHref, type DeliveryIssue } from './delivery-issue-queries';
+import { deliveryIssueDraftError, deliveryIssuesHeading, deliveryIssueSummary, issueAwaitsOperation, issueChipText, issueDecisionText, issuesForRow, runKeysOf, serviceCaseHref, type DeliveryIssue } from './delivery-issue-queries';
 import { DEFAULT_PROBLEM_REASONS } from './delivery-problem-queries';
 
 const issue = (p: Partial<DeliveryIssue>): DeliveryIssue => ({
@@ -9,15 +9,15 @@ const issue = (p: Partial<DeliveryIssue>): DeliveryIssue => ({
 
 describe('delivery issue logic', () => {
   it('a draft needs a problem, and Other needs a note', () => {
-    expect(deliveryIssueDraftError({ kinds: [], note: '', photos: [] }, null)).toBe('Tick at least one problem.');
-    expect(deliveryIssueDraftError({ kinds: ['other'], note: ' ', photos: [] }, null)).toMatch(/Other/);
-    expect(deliveryIssueDraftError({ kinds: ['damaged'], note: '', photos: [] }, null)).toBeNull();
+    expect(deliveryIssueDraftError({ kinds: [], note: '', photos: [], reattemptDate: '' }, null)).toBe('Tick at least one problem.');
+    expect(deliveryIssueDraftError({ kinds: ['other'], note: ' ', photos: [], reattemptDate: '' }, null)).toMatch(/Other/);
+    expect(deliveryIssueDraftError({ kinds: ['damaged'], note: '', photos: [], reattemptDate: '' }, null)).toBeNull();
   });
   it('a ticked reason from the company list that needs a note needs one', () => {
     const reasons = [...DEFAULT_PROBLEM_REASONS, { code: 'lorry_broke', label: 'Lorry broke down', needsNote: true, active: true, sortOrder: 70 }];
-    expect(deliveryIssueDraftError({ kinds: ['not_delivered'], note: '', photos: [] }, reasons)).toBeNull();
-    expect(deliveryIssueDraftError({ kinds: ['lorry_broke'], note: ' ', photos: [] }, reasons)).toBe('Describe the problem when you tick "Lorry broke down".');
-    expect(deliveryIssueDraftError({ kinds: ['lorry_broke'], note: 'Jalan Ipoh', photos: [] }, reasons)).toBeNull();
+    expect(deliveryIssueDraftError({ kinds: ['not_delivered'], note: '', photos: [], reattemptDate: '' }, reasons)).toBeNull();
+    expect(deliveryIssueDraftError({ kinds: ['lorry_broke'], note: ' ', photos: [], reattemptDate: '' }, reasons)).toBe('Describe the problem when you tick "Lorry broke down".');
+    expect(deliveryIssueDraftError({ kinds: ['lorry_broke'], note: 'Jalan Ipoh', photos: [], reattemptDate: '' }, reasons)).toBeNull();
   });
   it('waits for Operation only while a pressed Problem is undecided', () => {
     expect(issueAwaitsOperation({ holds_invoice: true, resolution: null })).toBe(true);
@@ -33,6 +33,15 @@ describe('delivery issue logic', () => {
     expect(issueDecisionText({ holds_invoice: true, resolution: 'case_closed' })).toBe('Service case completed: counted as delivered');
     expect(issueDecisionText({ holds_invoice: true, resolution: 'rescheduled' })).toBe('Operation rescheduled it: the delivery order was cancelled');
     expect(issueDecisionText({ holds_invoice: false, resolution: 'counted' })).toBeNull();
+  });
+
+  it('names a failed stop with the flow off as not delivered, with its re-attempt date (TMS feature 5)', () => {
+    expect(deliveryIssuesHeading([{ not_delivered: true }])).toBe('Not delivered');
+    expect(issueChipText([{ not_delivered: false }, { not_delivered: true }])).toBe('Not delivered');
+    expect(issueChipText([{ not_delivered: false }])).toBe('With issue');
+    expect(issueChipText([])).toBeNull();
+    expect(issueDecisionText({ not_delivered: true, reattempt_date: '2026-12-12', resolution: null })).toBe('Not delivered · re-attempt on 2026/12/12');
+    expect(issueDecisionText({ not_delivered: true, reattempt_date: null, resolution: null })).toBe('Not delivered · no re-attempt date yet');
   });
   it('names the problems in words and links the case', () => {
     expect(deliveryIssueSummary({ kinds: ['damaged', 'lorry_broke'], labels: ['Damaged', 'Lorry broke down'] })).toBe('Damaged, Lorry broke down');

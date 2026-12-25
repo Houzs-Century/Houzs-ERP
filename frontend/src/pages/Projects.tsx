@@ -131,7 +131,7 @@ import { todayMY } from "../../../shared/src/vendor/shared/format";
 import { salesOrderProjectLabel, shownProjectName, shownOrganizer, isSoloMasked, maskSoloOrganizer, SOLO_ORGANIZER_MASK, type SoloMaskProject } from "./projects/soloOrganizerMask";
 import { SoloSafeName, useCanSeeSoloOrganizer } from "./projects/SoloSafeName";
 import { STATUS_OPTIONS, ProjectStatusSelect } from "./projects/projectStatus";
-import { OrganizerPicker, VenuePicker } from "./projects/ProjectPickers";
+import { ContractorPicker, OrganizerPicker, VenuePicker } from "./projects/ProjectPickers";
 import { CreateProjectPanel } from "./projects/CreateProjectPanel";
 import { ProjectSalesOrdersBlock, useProjectSalesOrders } from "./projects/ProjectSalesOrdersBlock";
 import { ProjectPosSalesSection } from "./projects/ProjectPosSalesSection";
@@ -278,74 +278,6 @@ interface ChecklistComment {
   body: string | null;
   user_name: string | null;
   created_at: string;
-}
-
-function ContractorPicker({
-  value,
-  onChange,
-  className,
-}: {
-  value: string | null | undefined;
-  onChange: (next: string | null) => void;
-  className?: string;
-}) {
-  const dialog = useDialog();
-  const toast = useToast();
-  const q = useQuery<{ data: { id: number; name: string }[] }>("/api/projects/contractors",
-    () => api.get("/api/projects/contractors"),
-    []
-  );
-  const options = q.data?.data ?? [];
-
-  async function addNew() {
-    const name = await dialog.prompt({
-      title: "Add contractor",
-      message: "Add a new contractor to the picker. Subsequent projects will see it too.",
-      placeholder: "e.g. DREAM ART (M) SDN BHD",
-      required: true,
-      confirmLabel: "Add",
-    });
-    if (!name) return;
-    try {
-      await api.post("/api/projects/contractors", { name });
-      await q.reload();
-      onChange(name);
-      toast.success(`Added ${name}`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to add");
-    }
-  }
-
-  const SENTINEL_NEW = "__add_new__";
-
-  return (
-    <select
-      value={value || ""}
-      onChange={(e) => {
-        const v = e.target.value;
-        if (v === SENTINEL_NEW) {
-          void addNew();
-          return;
-        }
-        onChange(v || null);
-      }}
-      className={
-        className ??
-        "w-full appearance-none rounded-md border border-border bg-surface px-3 py-2 text-[13px]"
-      }
-    >
-      <option value="">— select contractor —</option>
-      {value && !options.some((o) => o.name === value) && (
-        <option value={value}>{value}</option>
-      )}
-      {options.map((o) => (
-        <option key={o.id} value={o.name}>
-          {o.name}
-        </option>
-      ))}
-      <option value={SENTINEL_NEW}>+ Add new contractor…</option>
-    </select>
-  );
 }
 
 // Owner 2026-08-04: in the project EXPORT only (not the on-screen table), these
@@ -1899,6 +1831,7 @@ function ProjectDetailContent({
          sort and filters (owner 2026-10-21: 我点9月的project，按 back 后又跳回
          10月，然后会跑回最上面); the bare list when it was opened some other way. */
       backTo={projectBackTo(id)}
+      cameFrom={null}
       loading={detail.loading && !p}
       error={detail.error}
       actions={
@@ -3029,7 +2962,7 @@ function TaskAttachmentRow({
       await openLoadedTab(() => api.fetchBlobUrl(
         `/api/projects/attachments/${attachment.r2_key}`,
         viewableMime(attachment.file_name),
-      ), 60_000);
+      ), 60_000, attachment.file_name || null);
     } catch (e: any) {
       toast?.error(e?.message || "Failed to open");
     }
@@ -4728,7 +4661,7 @@ function ChecklistRow({
       await openLoadedTab(() => api.fetchBlobUrl(
         `/api/projects/attachments/${a.r2_key}`,
         viewableMime(a.r2_key),
-      ), 30_000);
+      ), 30_000, a.file_name || a.r2_key.split("/").pop() || null);
     } catch (e: any) {
       toast?.error(e?.message || "Failed to open");
     }
@@ -5478,7 +5411,7 @@ function CrewSlotRow({
       <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[minmax(0,1fr)_6.75rem] sm:items-center">
         <div className="flex min-w-0 items-center gap-1">
           <UserCircle2 size={12} className={cn("shrink-0", color)} />
-          <span className="w-11 shrink-0 text-[9px] font-semibold uppercase tracking-wider text-ink-muted">
+          <span className="w-14 shrink-0 whitespace-nowrap text-[9px] font-semibold uppercase tracking-wider text-ink-muted">
             {label}
           </span>
           {adding ? (
@@ -5709,7 +5642,7 @@ function PhaseCrewEditor({
           <div key={li} className="space-y-1 rounded-lg border border-border bg-bg/30 p-2.5">
             <div className="flex items-center gap-1">
               <Truck size={12} className="shrink-0 text-ink-secondary" />
-              <span className="w-11 shrink-0 text-[9px] font-bold uppercase tracking-wider text-ink-secondary">Lorry {li + 1}</span>
+              <span className="w-14 shrink-0 whitespace-nowrap text-[9px] font-bold uppercase tracking-wider text-ink-secondary">Lorry {li + 1}</span>
               <input
                 list={lorryListId}
                 value={lorry.plate}

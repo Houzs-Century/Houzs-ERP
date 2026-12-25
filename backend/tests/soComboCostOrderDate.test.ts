@@ -8,6 +8,7 @@
 import { describe, expect, test } from 'vitest';
 import { recomputeTotals } from '../src/scm/routes/mfg-sales-orders';
 import { comboCostAsOf, combosStandingOn } from '../src/scm/lib/sofa-combo-cost-spread';
+import { withArrowAliases } from '../src/scm/lib/fake-postgrest';
 
 /* Chainable supabase stub, as in soDeliveryFeeLineIntegrity.test.ts: awaiting a
    builder (or .single()/.maybeSingle()) resolves through `resolve`. */
@@ -49,7 +50,9 @@ const SET_PRICE = {
 
 function orderOn(soDate: string | null, dateReadFails = false, setRow: Record<string, unknown> = SET_PRICE, setCostDay: string | null = null) {
   return makeSb((table, select, single) => {
-    if (table === 'mfg_sales_order_items') return { data: PIECES.map((p) => ({ ...p, set_cost_day: setCostDay })), error: null };
+    if (table === 'mfg_sales_order_items') {
+      return { data: PIECES.map((p) => withArrowAliases({ ...p, set_cost_day: setCostDay }, select)), error: null };
+    }
     if (table === 'sofa_combo_pricing') return { data: [setRow], error: null };
     if (table === 'mfg_sales_orders' && select.includes('so_date')) {
       return dateReadFails ? { data: null, error: { message: 'read failed' } } : { data: { so_date: soDate }, error: null };

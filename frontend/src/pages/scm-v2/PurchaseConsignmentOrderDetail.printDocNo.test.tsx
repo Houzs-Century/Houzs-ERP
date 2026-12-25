@@ -28,7 +28,7 @@ const PCO = {
 const DETAIL = { data: { purchaseOrder: PCO, items: [] }, isPending: false, isError: false };
 const SUPPLIER_DETAIL = { data: { supplier: null, bindings: [] } };
 const EMPTY = { data: [] };
-const WAREHOUSES = { data: [{ id: 'W1', code: '2990S MINI PUCHONG', is_active: true }] };
+const WAREHOUSES = { data: [{ id: 'W1', code: '2990S MINI PUCHONG', location: '1, Jalan Test', postcode: '47100', city: 'Puchong', state: 'Selangor', is_active: true }] };
 const NO_MAINT = { data: undefined };
 
 vi.mock('./ConsignmentSoldSection', () => ({ ConsignmentSoldSection: () => null }));
@@ -96,6 +96,7 @@ describe('PurchaseConsignmentOrderDetail — Print PDF', () => {
     expect(h.genMock).toHaveBeenCalledTimes(1);
     const [header, , opts] = h.genMock.mock.calls[0]!;
     expect(header.po_number).toBe('2990-PCR-2610-001');
+    expect(header.delivery_address).toBe('1, Jalan Test, 47100 Puchong, Selangor');
     expect(opts).toMatchObject({ docTitle: 'PURCHASE CONSIGNMENT ORDER', purchaseLocation: '2990S MINI PUCHONG', action: 'save' });
   });
 

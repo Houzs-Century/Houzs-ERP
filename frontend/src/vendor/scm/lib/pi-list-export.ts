@@ -1,3 +1,4 @@
+import { setColsParam } from './paged-list-key';
 /* The Purchase Invoices list's ONE export — every invoice the list's CURRENT
    tab, search and sort match, across all pages, one row per line with the
    grid's visible columns (owner 2026-09-15: "exactly like AutoCount").
@@ -19,7 +20,7 @@ import { senToRinggit } from './grn-list-export';
 
 export { senToRinggit };
 
-export type PiListFilterParams = { from?: string; to?: string; status?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[] };
+export type PiListFilterParams = { from?: string; to?: string; status?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; cols?: Record<string, string[]> };
 
 /** The list's filter as query parameters — no paging. */
 export function piListParams(f: PiListFilterParams): URLSearchParams {
@@ -34,6 +35,7 @@ export function piListParams(f: PiListFilterParams): URLSearchParams {
   if (f.creditorNames && f.creditorNames.length) usp.set('creditorNames', JSON.stringify(f.creditorNames));
   if (f.creditorCodes && f.creditorCodes.length) usp.set('creditorCodes', JSON.stringify(f.creditorCodes));
   if (f.currencies && f.currencies.length) usp.set('currencies', JSON.stringify(f.currencies));
+  setColsParam(usp, f.cols);
   return usp;
 }
 

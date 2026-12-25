@@ -15,7 +15,8 @@
 // return dated on or after its start day: before it, Finance raises the note
 // by hand from the return, as it always has. Each run credits only the units
 // no live note credits yet (cn-from-return.ts), so a second run, a hand-made
-// note and the database's own over-credit guard never stack.
+// note and the database's own over-credit guard never stack. A return whose
+// note a person cancelled is left to Finance (owner 2026-12-16).
 // ----------------------------------------------------------------------------
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout scm/lib */
@@ -68,7 +69,7 @@ export function returnNoteDate(returnDate: string | null, today: string): string
 }
 
 export type ReturnAutoCreditResult =
-  | { ok: true; status: 'flow_off' | 'cancelled' | 'nothing_to_credit' }
+  | { ok: true; status: 'flow_off' | 'cancelled' | 'nothing_to_credit' | 'note_cancelled' }
   | { ok: true; status: 'credited'; notes: Array<{ noteNumber: string; invoiceNumber: string; totalSen: number; posted: boolean; appliedSen: number; problem: string | null }> }
   | { ok: false; reason: string };
 
@@ -93,6 +94,7 @@ export async function autoCreditReturn(
   if (String(credit.ret.status).toUpperCase() === 'CANCELLED') return { ok: true, status: 'cancelled' };
   const groups = planReturnCredits(credit.lines, credit.invoice?.id ?? null);
   if (groups.length === 0) return { ok: true, status: 'nothing_to_credit' };
+  if (credit.cancelledNotes.length > 0) return { ok: true, status: 'note_cancelled' };
 
   const sis = await sisOwing(sb, p.companyId, groups.map((g) => g.invoiceId));
   if (!sis.ok) return { ok: false, reason: `sales invoices: ${sis.reason}` };
@@ -212,8 +214,8 @@ export async function dueReturnsForCredit(sb: Db, today: string):
   return out;
 }
 
-/** The daily run (10:00 MYT, after the invoice run): each due return gets the
- *  credit note for the invoiced units no live note credits yet. */
+/** The daily run (10:10 MYT, after the invoice run): each due return gets the
+ *  credit note for the invoiced units no note credits yet. */
 export async function sweepReturnCredits(sb: Db, today: string):
   Promise<{ companies: number; returns: number; credited: string[]; failed: number }> {
   const found = await dueReturnsForCredit(sb, today);

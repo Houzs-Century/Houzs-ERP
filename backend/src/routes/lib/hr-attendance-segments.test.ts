@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { applyPunch, closeOpenSegment, dayIsOpen, daySummary, MAX_PUNCH_PAIRS, normalizeSegments, type PunchMark, type Segment } from "./hr-attendance-segments";
+import { applyPunch, closeOpenSegment, dayIsOpen, daySummary, keepUnchangedMarks, MAX_PUNCH_PAIRS, normalizeSegments, type PunchMark, type Segment } from "./hr-attendance-segments";
 
 const mk = (at: string): PunchMark => ({ at, source: "PHONE", lat: null, lng: null, accuracyM: null, geo: null, siteId: null, distanceM: null, photoKey: null });
 const seg = (inAt: string, outAt: string | null): Segment => ({ in: mk(inAt), out: outAt ? mk(outAt) : null });
@@ -71,5 +71,29 @@ describe("normalizeSegments", () => {
     expect(normalizeSegments(null)).toEqual([]);
     expect(normalizeSegments({})).toEqual([]);
     expect(normalizeSegments("[]")).toEqual([]);
+  });
+});
+
+describe("keepUnchangedMarks", () => {
+  const phone = (at: string, photoKey: string): PunchMark => ({ ...mk(at), geo: "IN", siteId: 1, distanceM: 20, photoKey });
+  const keyed = (at: string): PunchMark => ({ ...mk(at), source: "MANUAL" });
+  test("keying only the clock-out keeps the clock-in selfie and place", () => {
+    const stored: Segment[] = [{ in: phone("2026-12-16T20:57:23.000Z", "in.jpg"), out: null }];
+    const r = keepUnchangedMarks(stored, [{ in: keyed("2026-12-16T20:57:00.000Z"), out: keyed("2026-12-17T14:21:00.000Z") }]);
+    expect(r[0].in).toEqual(stored[0].in);
+    expect(r[0].out).toMatchObject({ source: "MANUAL", photoKey: null, at: "2026-12-17T14:21:00.000Z" });
+  });
+  test("a side HR moved becomes manual; the other side keeps its evidence", () => {
+    const stored: Segment[] = [{ in: phone("2026-12-17T00:05:40.000Z", "in.jpg"), out: phone("2026-12-17T10:02:10.000Z", "out.jpg") }];
+    const r = keepUnchangedMarks(stored, [{ in: keyed("2026-12-17T00:30:00.000Z"), out: keyed("2026-12-17T10:02:00.000Z") }]);
+    expect(r[0].in).toMatchObject({ source: "MANUAL", photoKey: null });
+    expect(r[0].out).toEqual(stored[0].out);
+  });
+  test("a pair HR added, and a clock-out HR cleared, are taken as keyed", () => {
+    const stored: Segment[] = [{ in: phone("2026-12-17T00:05:40.000Z", "in.jpg"), out: phone("2026-12-17T10:02:10.000Z", "out.jpg") }];
+    const added = { in: keyed("2026-12-17T11:00:00.000Z"), out: null };
+    const r = keepUnchangedMarks(stored, [{ in: keyed("2026-12-17T00:05:00.000Z"), out: null }, added]);
+    expect(r[0]).toEqual({ in: stored[0].in, out: null });
+    expect(r[1]).toEqual(added);
   });
 });

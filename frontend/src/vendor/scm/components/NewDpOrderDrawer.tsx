@@ -105,12 +105,12 @@ type WorkshopPickRow = {
    warehouse, an outsourced 3PL carrier, or a saved location (方案2). */
 type DestKind = 'warehouse' | 'threepl' | 'saved';
 
-export const NewDpOrderDrawer = ({ onClose }: { onClose: () => void }) => {
+export const NewDpOrderDrawer = ({ onClose, initialTransferId }: { onClose: () => void; initialTransferId: string | null }) => {
   const create = useCreateDpOrder();
   const schedule = useScheduleDelivery();
   const notify = useNotify();
 
-  const [entryKey, setEntryKey] = useState<string>(DP_ENTRY_MENU[0].key);
+  const [entryKey, setEntryKey] = useState<string>(initialTransferId ? 'TRANSFER' : DP_ENTRY_MENU[0].key);
   const entry = DP_ENTRY_MENU.find((e) => e.key === entryKey) ?? DP_ENTRY_MENU[0];
   const isSchedule = entry.mode === 'schedule';
 
@@ -118,8 +118,8 @@ export const NewDpOrderDrawer = ({ onClose }: { onClose: () => void }) => {
   const [jobDate, setJobDate] = useState('');
 
   const [form, setForm] = useState({
-    jobType: 'SETUP' as DpOrderCreate['jobType'],
-    source: '',
+    jobType: (initialTransferId ? 'TRANSFER' : 'SETUP') as DpOrderCreate['jobType'],
+    source: initialTransferId ?? '',
     lorryId: '',
     /* TRANSFER only — the DESTINATION. Like the lorry above it is a second
        reference rather than the source: the transfer document (if any) says what
@@ -464,6 +464,14 @@ export const NewDpOrderDrawer = ({ onClose }: { onClose: () => void }) => {
     const dest = t?.to_warehouse_id ?? '';
     setForm((s) => (dest ? applyWarehouse(dest, { ...s, source: id }) : { ...s, source: id }));
   };
+
+  const [seededTransfer, setSeededTransfer] = useState(false);
+  useEffect(() => {
+    if (!initialTransferId || seededTransfer || !transfersQ.data) return;
+    setSeededTransfer(true);
+    pickTransfer(initialTransferId);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- seeds the form once, when the transfer list first arrives
+  }, [initialTransferId, seededTransfer, transfersQ.data]);
 
   const submitSchedule = () => {
     if (!isSchedule || !docId || !jobDate) return;

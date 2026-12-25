@@ -49,6 +49,14 @@ describe('the Sales Order funnel value lists', () => {
     expect(v.sales_location).toEqual(['BALAKONG', 'Johor Bahru', '—']);
   });
 
+  it('lists the Ref No. last typed, not the number the AutoCount import left in ref (owner 2026-12-10)', async () => {
+    const v = await values([
+      so({ doc_no: 'A', ref: 'AC-ORIGINAL-1', customer_so_no: 'EDITED-1' }),
+      so({ doc_no: 'B', ref: 'AC-ONLY-2', customer_so_no: null }),
+    ]);
+    expect(v.reference).toEqual(['AC-ONLY-2', 'EDITED-1']);
+  });
+
   it('offers a state once, whichever way it was saved, and the pick matches every spelling', async () => {
     const v = await values([
       so({ doc_no: 'A', customer_state: 'Penang' }),

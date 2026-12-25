@@ -258,7 +258,7 @@ export const KpiRuleDrawer = ({ rule, view, rules, targets, nameOf, onClose }: K
             <h3 className={styles.sectionTitle}><span className={styles.stepNo}>2</span> What it pays</h3>
 
             <label className={opex.field}>
-              <span className={opex.label}>For each unit sold</span>
+              <span className={opex.label}>For each order</span>
               <span className={styles.moneyField}>
                 <span>RM</span>
                 <input
@@ -276,8 +276,8 @@ export const KpiRuleDrawer = ({ rule, view, rules, targets, nameOf, onClose }: K
             <div className={opex.field}>
               <span className={opex.label}>Quantity tiers</span>
               <p className={styles.hint}>
-                Pay more once a salesperson sells more of it in the period. When their count passes a
-                tier, <strong>every</strong> unit pays that tier&rsquo;s amount.
+                Pay more once a salesperson has more orders of it in the period. When their count
+                passes a tier, <strong>every</strong> order pays that tier&rsquo;s amount.
               </p>
               <div className={styles.tierList}>
                 {draft.tiers.map((t, i) => (
@@ -286,18 +286,18 @@ export const KpiRuleDrawer = ({ rule, view, rules, targets, nameOf, onClose }: K
                     <span className={styles.qtyBox}>
                       <input
                         type="number" min={1} step={1} inputMode="numeric"
-                        aria-label={`Tier ${i + 1}: more than how many sold`}
+                        aria-label={`Tier ${i + 1}: more than how many orders`}
                         value={t.aboveQty}
                         onChange={(e) => setTier(t.key, { aboveQty: e.target.value })}
                       />
                     </span>
-                    <span>sold</span>
+                    <span>orders</span>
                     <ArrowRight size={16} strokeWidth={1.75} className={styles.tierArrow} />
                     <span className={`${styles.moneyField} ${styles.tierMoney}`}>
                       <span>RM</span>
                       <input
                         type="number" min={0} step={10} inputMode="decimal"
-                        aria-label={`Tier ${i + 1}: amount for each unit`}
+                        aria-label={`Tier ${i + 1}: amount for each order`}
                         value={t.bonusRm}
                         onChange={(e) => setTier(t.key, { bonusRm: e.target.value })}
                       />
@@ -330,7 +330,7 @@ export const KpiRuleDrawer = ({ rule, view, rules, targets, nameOf, onClose }: K
                   <tbody>
                     {rows.map((r) => (
                       <tr key={r.qty}>
-                        <td>Sells {r.qty}</td>
+                        <td>{r.qty} {r.qty === 1 ? 'order' : 'orders'}</td>
                         <td className={r.aboveQty !== null ? styles.previewStep : undefined}>
                           {r.qty} × {fmtSen(r.eachCenti)}
                         </td>

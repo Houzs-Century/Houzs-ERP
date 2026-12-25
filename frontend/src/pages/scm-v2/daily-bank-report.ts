@@ -18,10 +18,14 @@
 // column → 做): PAY TO / FROM · DOC NO. · DESCRIPTION · RECEIVED · PAYMENT (what
 // was paid today AND what is pending, told apart by colour) · BALANCE (B/F,
 // Available, the transit figures, Available + in transit).
+// Under the banks, the trade finance still to repay (owner 2026-12-18): each line,
+// each due month's subtotal in its own column, the total, and the closing less it.
 // ----------------------------------------------------------------------------
 
 import { fmtDate, fmtSen, fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
-import type { DailyBankBoard } from './accounting-phase1-queries';
+import type { DailyBankBoard, DailyBankTfDue } from './accounting-phase1-queries';
+import { tfDueTag } from './DailyBankBoard';
+import { monthName } from './reports/statementColumns';
 
 export type DailyBankRowKind =
   | 'bf' | 'receivedHead' | 'received' | 'paidHead' | 'paid' | 'pendingHead' | 'pending'
@@ -85,6 +89,25 @@ export function dailyBankSections(board: DailyBankBoard): DailyBankSection[] {
   return sections;
 }
 
+/** One line of the trade finance still to repay, as the Accounts page and the picture list it
+    (owner 2026-12-18: 分成两个column 一个column detail 和每个月subtotal): the line, and on the
+    last line of its due month that month's subtotal. */
+export type TfRepayRow = { due: DailyBankTfDue; month: string; monthSubtotalSen: number | null };
+
+export function tfRepayRows(dues: DailyBankTfDue[]): TfRepayRow[] {
+  const monthOf = (d: DailyBankTfDue): string => d.dueDate.slice(0, 7);
+  const sums = new Map<string, number>();
+  for (const d of dues) sums.set(monthOf(d), (sums.get(monthOf(d)) ?? 0) + d.repaySen);
+  return dues.map((d, i) => {
+    const m = monthOf(d);
+    const lastOfMonth = dues.slice(i + 1).every((n) => monthOf(n) !== m);
+    return { due: d, month: monthName(m), monthSubtotalSen: lastOfMonth ? (sums.get(m) ?? 0) : null };
+  });
+}
+
+/** What the bank takes for all of it: the server's total, else the lines added up. */
+export const tfRepayTotalSen = (b: DailyBankBoard): number => b.tfDueSen ?? (b.tfDues ?? []).reduce((n, d) => n + d.repaySen, 0);
+
 /** The board's day as the dark bar prints it: "Tue · 2026/09/29". */
 export function boardDayLabel(date: string): string {
   const d = new Date(`${date}T12:00:00`);
@@ -142,8 +165,15 @@ export const QUIET_BANK_NOTE = 'No movement today · nothing pending';
 /** The picture's last bar: every bank's balance added up, the page's "Closing · all bank & cash". */
 export const TOTAL_BANK_LABEL = 'TOTAL BANK BALANCE';
 
+/** Under it, the trade finance still to repay and the closing less it (owner 2026-12-18: 导出的照片也要包括;
+    也要显示现有的closing 减掉这个trade finance to repay). */
+export const TF_REPAY_TITLE = 'TRADE FINANCE TO REPAY';
+export const TF_REPAY_HEAD = ['DUE DATE', 'PAY TO', 'DOC NO.', 'DETAIL (RM)', 'MONTH SUBTOTAL (RM)'] as const;
+export const TF_AFTER_LABEL = 'TOTAL BANK BALANCE LESS TRADE FINANCE TO REPAY';
+
 /** The board drawn onto a canvas as the table: the totals, the dark bar, a section per bank,
-    then the total bank balance (owner 2026-11-26: total bank balance 不见了 — the picture never had it).
+    then the total bank balance (owner 2026-11-26: total bank balance 不见了 — the picture never had it),
+    then the trade finance still to repay with its month subtotals, and the total less it.
     Owner 2026-11-25 (这个0 不要有dash，然后可以优化一下): every word and figure in the page's
     sans, whose 0 has no stroke through it; a party or description too long for its column
     wraps onto a second line; a quiet bank is one line. */
@@ -202,7 +232,16 @@ export function drawDailyBankCanvas(board: DailyBankBoard): HTMLCanvasElement {
   }));
   const body = laid.reduce((s, l) => s + (l.quiet ? rowH : 2 * rowH + l.rows.reduce((t, x) => t + x.h, 0)) + 6, 0);
   const totalH = 34;
-  const H = P + 70 + body + totalH + 6 + 24 + P;
+  const tf = tfRepayRows(board.tfDues ?? []);
+  const tfError = board.tfDuesError ?? null;
+  const T = { date: P + 8, who: P + 200, doc: P + 480, detail: W - P - 170, sub: X.bal };
+  const tfLaid = tf.map((r) => {
+    const who = wrap(r.due.payee || 'Supplier', T.doc - T.who - 16, 12);
+    return { r, who, h: rowH + (who.length - 1) * lineH };
+  });
+  const tfShown = tf.length > 0 || tfError !== null;
+  const tfBody = !tfShown ? 0 : rowH + (tf.length > 0 ? rowH + tfLaid.reduce((s, l) => s + l.h, 0) + rowH : rowH) + 6 + (tf.length > 0 ? totalH + 6 : 0);
+  const H = P + 70 + body + totalH + 6 + tfBody + 24 + P;
   const scale = 2;
   canvas.width = W * scale;
   canvas.height = H * scale;
@@ -276,6 +315,57 @@ export function drawDailyBankCanvas(board: DailyBankBoard): HTMLCanvasElement {
   text(TOTAL_BANK_LABEL, P + 14, y + 22, { size: 14, bold: true, color: DB_COLORS.barText });
   text(fmtSenPlain(board.totalClosingSen), X.bal, y + 22, { size: 14, bold: true, color: DB_COLORS.barText, right: true });
   y += totalH + 6;
+  if (tfShown) {
+    const top = y;
+    ctx.fillStyle = DB_COLORS.sectionBg;
+    ctx.fillRect(P, y, W - 2 * P, rowH);
+    text(TF_REPAY_TITLE, X.who, y + 16, { size: 13, bold: true });
+    text('Shown only · not taken off the bank balances', X.bal, y + 16, { size: 11.5, color: DB_COLORS.soft, right: true });
+    y += rowH;
+    if (tf.length === 0) {
+      text(`The trade finance list could not be read: ${tfError ?? ''}`, X.who, y + 16, { size: 12, color: DB_COLORS.red, maxW: W - 2 * P - 16 });
+      lineUnder(y, rowH);
+      y += rowH;
+    } else {
+      const [hDate, hWho, hDoc, hDetail, hSub] = TF_REPAY_HEAD;
+      text(hDate, T.date, y + 16, { size: 10, bold: true, color: DB_COLORS.soft });
+      text(hWho, T.who, y + 16, { size: 10, bold: true, color: DB_COLORS.soft });
+      text(hDoc, T.doc, y + 16, { size: 10, bold: true, color: DB_COLORS.soft });
+      text(hDetail, T.detail, y + 16, { size: 10, bold: true, color: DB_COLORS.soft, right: true });
+      text(hSub, T.sub, y + 16, { size: 10, bold: true, color: DB_COLORS.soft, right: true });
+      if (ruled) lineUnder(y, rowH);
+      y += rowH;
+      for (const { r, who, h } of tfLaid) {
+        const tag = tfDueTag(r.due);
+        const tone = tag.tone === 'overdue' ? DB_COLORS.red : tag.tone === 'today' ? DB_COLORS.orange : DB_COLORS.ink;
+        text(fmtDate(r.due.dueDate), T.date, y + 16, { size: 12, bold: true, color: tone });
+        if (tag.tone !== 'upcoming') text(tag.label, T.date + 78, y + 16, { size: 10.5, bold: true, color: tone });
+        who.forEach((line, i) => { text(line, T.who, y + 16 + i * lineH, { size: 12 }); });
+        text(r.due.pvNumber, T.doc, y + 16, { size: 10.5, color: DB_COLORS.soft, maxW: T.detail - 90 - T.doc });
+        text(cellMoney(r.due.repaySen), T.detail, y + 16, { size: 12, right: true });
+        if (r.monthSubtotalSen != null) text(cellMoney(r.monthSubtotalSen), T.sub, y + 16, { size: 12, bold: true, right: true });
+        lineUnder(y, h);
+        y += h;
+      }
+      text('Total trade finance to repay', X.who, y + 16, { size: 12, bold: true });
+      text(cellMoney(tfRepayTotalSen(board)), T.sub, y + 16, { size: 12, bold: true, right: true });
+      lineUnder(y, rowH);
+      y += rowH;
+    }
+    if (ruled) {
+      ctx.strokeStyle = DB_COLORS.line;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(P + 0.5, top + 0.5, W - 2 * P - 1, y - top - 1);
+    }
+    y += 6;
+    if (tf.length > 0) {
+      ctx.fillStyle = DB_COLORS.bar;
+      ctx.fillRect(P, y, W - 2 * P, totalH);
+      text(TF_AFTER_LABEL, P + 14, y + 22, { size: 14, bold: true, color: DB_COLORS.barText });
+      text(fmtSenPlain(board.totalClosingSen - tfRepayTotalSen(board)), X.bal, y + 22, { size: 14, bold: true, color: DB_COLORS.barText, right: true });
+      y += totalH + 6;
+    }
+  }
   text(boardSourceLine(board), P, y + 18, { size: 10.5, color: DB_COLORS.soft });
   return canvas;
 }

@@ -1,5 +1,5 @@
 import postgres, { type Sql } from "postgres";
-import { countPoolerBytes } from "./pooler-egress";
+import { countPoolerBytes } from "@houzs-it/egress-tracking";
 
 const bigintAsNumber = {
   to: 20,
@@ -45,7 +45,7 @@ export function getSql(databaseUrl: string): Sql {
         connect_timeout: 10,
         fetch_types: false,
         types: { bigint: bigintAsNumber },
-      }), new Date());
+      }));
 }
 
 /** Resolve the live connection string from the Worker env, prod or local.

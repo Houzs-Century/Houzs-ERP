@@ -1,8 +1,16 @@
 import { Hono } from "hono";
+import { MCP_SESSION_ORIGIN } from "../services/audit-session";
 import type { Env } from "../types";
+import { ownerTierGate } from "./lib/owner-tier-gate";
 import { createSession, generateToken, hashPassword, isoIn } from "../services/auth";
 import { bustUserSessions } from "../services/sessionCache";
 import { bustBannerForUser } from "../services/configCache";
+import { storedTokenKey } from "../services/storedToken";
+import { fieldPinProblem } from "../services/fieldPin";
+import { revokeUserTokens } from "../services/mcp-store";
+import { announceSignInEmailChange } from "../services/signInEmailNotice";
+import { cancelResetLinks } from "../services/passwordResetLinks";
+import { INVITE_TTL_SECONDS, activeCompanyEmailIdentity, endInvitations, invitedWithinActorCompanies, newInviteToken, reissueInvitation } from "./userInviteLinks";
 import { validatePasswordStrength } from "../services/passwordStrength";
 import {
   requirePermission,
@@ -10,32 +18,23 @@ import {
 } from "../middleware/auth";
 import { isSalesDirectorUser, projectCreatorTickRefusal } from "../services/pmsAccess";
 import { hasPermission } from "../services/permissions";
-import { checkRateLimit } from "../middleware/rateLimit";
+import { checkRateLimit, clearSignInBlocks } from "../middleware/rateLimit";
 import { normalizePhone } from "../scm/shared/phone";
 import { avatarCacheControl } from "../lib/avatar-cache";
 import type { Context } from "hono";
 import {
+  emailProblem,
   sendEmail,
   publicUrl,
   inviteEmailHtml,
   resetEmailHtml,
-  erpProductName,
 } from "../services/email";
 import { syncSalesRepFromUser } from "../services/salesTeam";
 import { isPosPin, isPosPinPosition, setPosPinForUser } from "../services/posPin";
 import { audit } from "../services/audit";
-import { getBrandingForCompany, resolveCompanyCode } from "../services/branding";
 
-async function activeCompanyEmailIdentity(
-  env: Env,
-  companyCodeVar: string | undefined,
-): Promise<{ companyCode: string; productName: string }> {
-  const companyCode = await resolveCompanyCode(env, companyCodeVar);
-  const branding = await getBrandingForCompany(env, companyCode);
-  return { companyCode, productName: erpProductName(branding) };
-}
 import { getDb } from "../db/client";
-import { allowedCompanyIds } from "../scm/lib/companyScope";  import { targetWithinActorCompanies } from "./lib/actor-company-gate";
+import { activeCompanyId, allowedCompanyIds } from "../scm/lib/companyScope";  import { companiesOf, companyListProblem, readableInvites, targetSharesActorCompany, targetWithinActorCompanies } from "./lib/actor-company-gate";
 import {
   departments,
   invitations,
@@ -49,7 +48,7 @@ import {
   users,
 } from "../db/schema";
 import { alias } from "drizzle-orm/pg-core";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import {
   AliasMailboxCollisionError,
   changePersonalMailboxAliasAtomically,
@@ -63,6 +62,7 @@ import {
 } from "../lib/mail-provision";
 
 const app = new Hono<{ Bindings: Env }>();
+app.use("*", ownerTierGate("users"));
 
 function salesDirectorScope(
   c: Context<{ Bindings: Env }>,
@@ -101,7 +101,6 @@ async function resolveDefaultRoleId(
   return (preview ?? zeroPerm ?? nonSystem ?? all[0]).id;
 }
 
-const INVITE_TTL_SECONDS = 60 * 60 * 24 * 14;
 const RESET_TTL_SECONDS = 60 * 60;
 
 app.get("/", requirePermissionOrSalesDirector("users.read"), async (c) => {
@@ -191,6 +190,13 @@ app.get("/", requirePermissionOrSalesDirector("users.read"), async (c) => {
       phone: users.phone,
       email_alias: users.email_alias,
       can_create_projects: users.can_create_projects,
+      can_view_other_sales: users.can_view_other_sales,
+      invite_expired: sql<boolean>`(${users.status} = 'invited' AND NOT EXISTS (
+        SELECT 1 FROM ${invitations} iv
+         WHERE LOWER(iv.email) = LOWER(${users.email})
+           AND iv.accepted_at IS NULL
+           AND iv.expires_at >= ${new Date().toISOString()}
+      ))`,
       brands_concat: sql<string | null>`(
         SELECT string_agg(ub.brand, chr(31))
           FROM ${user_brands} ub
@@ -242,6 +248,8 @@ app.get("/", requirePermissionOrSalesDirector("users.read"), async (c) => {
     return {
       ...r,
       can_create_projects: Number(r.can_create_projects ?? 0) === 1,
+      can_view_other_sales: r.can_view_other_sales === 1,
+      invite_expired: Boolean(Number(r.invite_expired)),
       brands: r.brands_concat
         ? String(r.brands_concat).split("\x1f").filter(Boolean)
         : [],
@@ -283,6 +291,8 @@ app.put("/:id/brands", requirePermission("users.manage"), async (c) => {
     .where(eq(users.id, id))
     .limit(1);
   if (target.length === 0) return c.json({ error: "User not found" }, 404);
+  const gate = await targetSharesActorCompany(c, id);
+  if (!gate.ok) return c.json(gate.body, 403);
 
   let valid: string[] = [];
   if (requested.length > 0) {
@@ -294,6 +304,9 @@ app.put("/:id/brands", requirePermission("users.manage"), async (c) => {
     valid = requested.filter((b) => allowed.has(b));
   }
 
+  const prevBrands = await c.env.DB.prepare(`SELECT brand FROM user_brands WHERE user_id = ? ORDER BY brand`)
+    .bind(id)
+    .all<{ brand: string }>();
   await c.env.DB.batch([
     c.env.DB.prepare(`DELETE FROM user_brands WHERE user_id = ?`).bind(id),
     ...valid.map((b) =>
@@ -303,6 +316,13 @@ app.put("/:id/brands", requirePermission("users.manage"), async (c) => {
     ),
   ]);
 
+  await audit(c, {
+    action: "user.brands",
+    entityType: "user",
+    entityId: id,
+    summary: `Brands of user #${id} set`,
+    meta: { changes: [{ field: "brands", from: (prevBrands.results ?? []).map((r) => r.brand), to: valid }] },
+  });
   return c.json({ ok: true, brands: valid });
 });
 
@@ -328,6 +348,8 @@ app.get("/:id/companies", requirePermission("users.read"), async (c) => {
  * SET a user's company grants (replace-set semantics). Validates the requested
  * ids against the canonical companies master (silent-drop unknowns), then
  * DELETE-then-INSERT `user_companies` in one batch. Returns the persisted set.
+ * Only the companies the caller holds are replaced: a grant for another company
+ * is neither given nor taken away.
  *
  * NO-OP-SAFE: if `user_companies` / `companies` is absent (pre-0f) the query
  * throws and we swallow it, returning [] — the feature simply isn't active yet.
@@ -349,8 +371,8 @@ export async function setUserCompanies(
   );
   try {
     let valid = requested;
+    const mine = allowedCompanyIds(c);
     if (requested.length > 0) {
-      const mine = allowedCompanyIds(c);
       if (mine === undefined) {
         const r = await c.env.DB.prepare(`SELECT id FROM companies`).all<{
           id: number | string;
@@ -365,8 +387,8 @@ export async function setUserCompanies(
 
     await c.env.DB.batch([
       c.env.DB
-        .prepare(`DELETE FROM user_companies WHERE user_id = ?`)
-        .bind(userId),
+        .prepare(`DELETE FROM user_companies WHERE user_id = ?${mine === undefined ? "" : ` AND company_id IN (${mine.length > 0 ? mine.map(() => "?").join(",") : "NULL"})`}`)
+        .bind(userId, ...(mine ?? [])),
       ...valid.map((cid) =>
         c.env.DB
           .prepare(
@@ -375,7 +397,10 @@ export async function setUserCompanies(
           .bind(userId, cid),
       ),
     ]);
-    return valid;
+    const now = await c.env.DB.prepare(`SELECT company_id FROM user_companies WHERE user_id = ? ORDER BY company_id`)
+      .bind(userId)
+      .all<{ company_id: number | string }>();
+    return now.results.map((r) => Number(r.company_id));
   } catch {
     return [];
   }
@@ -386,7 +411,6 @@ app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
   if (!id) return c.json({ error: "Invalid ID." }, 400);
 
   const body = await c.req.json<{ companies?: unknown }>();
-  const incoming = Array.isArray(body.companies) ? body.companies : [];
 
   const db = getDb(c.env);
   const target = await db
@@ -395,15 +419,32 @@ app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
     .where(eq(users.id, id))
     .limit(1);
   if (target.length === 0) return c.json({ error: "User not found" }, 404);
+  const gate = await targetSharesActorCompany(c, id);
+  if (!gate.ok) return c.json(gate.body, 403);
 
-  const valid = await setUserCompanies(c, id, incoming as number[]);
+  const problem = await companyListProblem(c, id, body.companies);
+  if (problem) return c.json({ error: problem }, 400);
+  const prevCompanies = await c.env.DB.prepare(`SELECT company_id FROM user_companies WHERE user_id = ? ORDER BY company_id`)
+    .bind(id)
+    .all<{ company_id: number | string }>()
+    .then((r) => (r.results ?? []).map((x) => Number(x.company_id)));
+  const valid = await setUserCompanies(c, id, body.companies as number[]);
   await bustBannerForUser(c.env, id);
+  await audit(c, {
+    action: "user.companies",
+    entityType: "user",
+    entityId: id,
+    summary: `Company access of user #${id} set`,
+    meta: { changes: [{ field: "company_ids", from: prevCompanies, to: valid }] },
+  });
   return c.json({ ok: true, companies: valid });
 });
 
 app.get("/:id/activity", requirePermission("users.read"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
+  const gate = await targetWithinActorCompanies(c, id);
+  if (!gate.ok) return c.json(gate.body, 403);
   const limit = Math.min(parseInt(c.req.query("limit") || "50", 10), 200);
 
   try {
@@ -487,6 +528,8 @@ app.get("/:id/profile-pic", async (c) => {
 app.put("/:id/profile-pic", requirePermission("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!Number.isFinite(id)) return c.json({ error: "Invalid ID." }, 400);
+  const gate = await targetSharesActorCompany(c, id);
+  if (!gate.ok) return c.json(gate.body, 403);
   const filename = c.req.query("name") || `profile-${Date.now()}.bin`;
   const contentType = c.req.header("content-type") || "application/octet-stream";
   const buf = await c.req.arrayBuffer();
@@ -578,9 +621,16 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     .limit(1);
   if (role.length === 0) return c.json({ error: "Role not found" }, 404);
 
-  let departmentId = body.department_id ?? null;
-  const positionId = body.position_id ?? null;
-  const managerId = body.manager_id ?? null;
+  const existing = await db
+    .select({ id: users.id, status: users.status, department_id: users.department_id, position_id: users.position_id, manager_id: users.manager_id })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
+  const current = existing.at(0) ?? null;
+
+  let departmentId = body.department_id ?? current?.department_id ?? null;
+  let positionId = body.position_id ?? current?.position_id ?? null;
+  const managerId = body.manager_id ?? current?.manager_id ?? null;
   let positionSlug: string | null = null;
   if (positionId) {
     const pos = await db
@@ -593,14 +643,19 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
       .where(eq(positions.id, positionId))
       .limit(1);
     if (pos.length === 0) return c.json({ error: "Position not found" }, 404);
-    if (departmentId && pos[0].department_id && pos[0].department_id !== departmentId) {
+    const fits = !departmentId || !pos[0].department_id || pos[0].department_id === departmentId;
+    if (!fits && body.position_id) {
       return c.json(
         { error: "Position does not belong to the selected department" },
         400,
       );
     }
-    if (!departmentId && pos[0].department_id) departmentId = pos[0].department_id;
-    positionSlug = pos[0].slug ?? null;
+    if (fits) {
+      if (!departmentId && pos[0].department_id) departmentId = pos[0].department_id;
+      positionSlug = pos[0].slug ?? null;
+    } else {
+      positionId = null;
+    }
   }
 
   const posPin = body.pos_pin?.trim() || null;
@@ -608,6 +663,8 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     if (!isPosPin(posPin)) {
       return c.json({ error: "POS PIN must be exactly 6 digits" }, 400);
     }
+    const easy = fieldPinProblem(posPin);
+    if (easy) return c.json({ error: easy }, 400);
     if (!isPosPinPosition(positionSlug)) {
       return c.json(
         {
@@ -619,14 +676,31 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     }
   }
 
-  const existing = await db
-    .select({ id: users.id, status: users.status })
-    .from(users)
-    .where(eq(users.email, email))
-    .limit(1);
+  const held = allowedCompanyIds(c);
+  const defaultCompanyId = held === undefined || held.includes(1) ? 1 : (activeCompanyId(c) ?? held[0]);
+  const picked = Array.isArray(body.company_ids) ? body.company_ids : [];
+  const already = current && picked.length === 0 ? await companiesOf(c, current.id) : [];
+  const inviteCompanyIds = inviteScope.scoped
+    ? [activeCompanyId(c) ?? defaultCompanyId]
+    : [picked, already].find((ids) => ids.length > 0) ?? [defaultCompanyId];
+  if (held !== undefined && !inviteCompanyIds.some((n) => held.includes(Number(n)))) {
+    return c.json({ error: "Choose a company you work in for this member." }, 400);
+  }
 
   if (existing.length > 0 && existing[0].status === "active") {
     return c.json({ error: "A user with that email already exists" }, 409);
+  }
+  if (existing.length > 0 && c.get("sessionOrigin") === MCP_SESSION_ORIGIN) {
+    return c.json({ error: "That email already has an account. Re-invite it in the ERP: an AI request may not rewrite an existing account." }, 409);
+  }
+
+  if (existing.length > 0 && inviteScope.scoped && !(existing[0].status === "invited" && existing[0].department_id === inviteScope.deptId)) {
+    return c.json({ error: "That email already has an account. Ask an admin to bring it back." }, 409);
+  }
+
+  if (existing.length > 0) {
+    const gate = await targetWithinActorCompanies(c, existing[0].id);
+    if (!gate.ok) return c.json(gate.body, 403);
   }
 
   const requestedAlias = body.email_alias?.trim().toLowerCase() || undefined;
@@ -666,6 +740,8 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
       .returning({ id: users.id });
     userId = insertedUser[0]?.id ?? null;
   } else {
+    await revokeUserTokens(c.env.DB, existing[0].id);
+    await cancelResetLinks(c.env, existing[0].id);
     await db
       .update(users)
       .set({
@@ -674,7 +750,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
         department_id: departmentId,
         position_id: positionId,
         manager_id: managerId,
-        ...(body.phone !== undefined ? { phone: normalizePhone(body.phone) } : {}),
+        ...(body.phone ? { phone: normalizePhone(body.phone) } : {}),
         status: activate ? "active" : "invited",
         invited_by: me.id || null,
         ...(activate
@@ -687,17 +763,13 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
             }),
       })
       .where(eq(users.email, email));
-    await db
-      .delete(invitations)
-      .where(and(eq(invitations.email, email), isNull(invitations.accepted_at)));
   }
+  await db
+    .delete(invitations)
+    .where(and(eq(invitations.email, email), isNull(invitations.accepted_at)));
 
-  const inviteCompanyIds = inviteScope.scoped
-    ? [1]
-    : Array.isArray(body.company_ids) && body.company_ids.length > 0
-      ? body.company_ids
-      : [1];
   if (userId) await setUserCompanies(c, userId, inviteCompanyIds);
+  if (activate) await clearSignInBlocks(c.env.DB, email);
 
   let emailAlias: string | null = null;
   if (userId) {
@@ -745,7 +817,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     .values({
       email,
       role_id: body.role_id,
-      token,
+      token: await storedTokenKey(token),
       invited_by: me.id || 0,
       expires_at: expires,
       department_id: departmentId,
@@ -796,6 +868,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     invite_url,
     email_sent: sendResult.status === "sent",
     email_status: sendResult.status,
+    email_problem: emailProblem(sendResult),
     email_alias: emailAlias,
     ...(posPin ? { pos_pin_set: posPinSet } : {}),
   });
@@ -814,7 +887,6 @@ app.post(
       .select({
         id: invitations.id,
         email: invitations.email,
-        token: invitations.token,
         expires_at: invitations.expires_at,
         accepted_at: invitations.accepted_at,
         role_name: roles.name,
@@ -825,18 +897,13 @@ app.post(
       .limit(1);
     if (rows.length === 0) return c.json({ error: "Invitation not found" }, 404);
     const inv = rows[0];
+    const gate = await invitedWithinActorCompanies(c, inv.email);
+    if (!gate.ok) return c.json(gate.body, 403);
     if (inv.accepted_at) {
       return c.json({ error: "Invitation was already accepted" }, 409);
     }
-    if (inv.expires_at < new Date().toISOString()) {
-      return c.json(
-        { error: "Invitation has expired — issue a new one instead" },
-        410
-      );
-    }
-
     const identity = await activeCompanyEmailIdentity(c.env, c.get("companyCode"));
-    const invite_url = publicUrl(c.env, `/invite/${inv.token}`, identity.companyCode);
+    const invite_url = publicUrl(c.env, `/invite/${await newInviteToken(db, inv)}`, identity.companyCode);
     const sendResult = await sendEmail(c.env, {
       to: inv.email,
       subject: `You're invited to ${identity.productName}`,
@@ -858,6 +925,7 @@ app.post(
       invite_url,
       email_sent: sendResult.status === "sent",
       email_status: sendResult.status,
+      email_problem: emailProblem(sendResult),
     });
   }
 );
@@ -869,7 +937,7 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
 
   const db = getDb(c.env);
   const urows = await db
-    .select({ email: users.email, status: users.status })
+    .select({ email: users.email, status: users.status, role_id: users.role_id, department_id: users.department_id, position_id: users.position_id, manager_id: users.manager_id })
     .from(users)
     .where(eq(users.id, id))
     .limit(1);
@@ -883,7 +951,6 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
     .select({
       id: invitations.id,
       email: invitations.email,
-      token: invitations.token,
       expires_at: invitations.expires_at,
       role_name: roles.name,
     })
@@ -893,18 +960,19 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
     .orderBy(desc(invitations.id))
     .limit(1);
   if (rows.length === 0) {
-    return c.json({ error: "No pending invitation for this member" }, 404);
+    if (member.status !== "invited") {
+      return c.json({ error: "No pending invitation for this member" }, 404);
+    }
+    const allowed = await invitedWithinActorCompanies(c, member.email);
+    if (!allowed.ok) return c.json(allowed.body, 403);
+    const issued = await reissueInvitation(c, { id, ...member, role_id: member.role_id }, null);
+    return c.json({ ok: true, invite_url: issued.invite_url, email_sent: issued.email_sent, email_status: issued.email_status, email_problem: issued.email_problem });
   }
   const inv = rows[0];
-  if (inv.expires_at < new Date().toISOString()) {
-    return c.json(
-      { error: "Invitation has expired — issue a new one instead" },
-      410
-    );
-  }
-
+  const gate = await invitedWithinActorCompanies(c, inv.email);
+  if (!gate.ok) return c.json(gate.body, 403);
   const identity = await activeCompanyEmailIdentity(c.env, c.get("companyCode"));
-  const invite_url = publicUrl(c.env, `/invite/${inv.token}`, identity.companyCode);
+  const invite_url = publicUrl(c.env, `/invite/${await newInviteToken(db, inv)}`, identity.companyCode);
   const sendResult = await sendEmail(c.env, {
     to: inv.email,
     subject: `You're invited to ${identity.productName}`,
@@ -926,8 +994,29 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
     invite_url,
     email_sent: sendResult.status === "sent",
     email_status: sendResult.status,
+    email_problem: emailProblem(sendResult),
   });
 });
+
+async function neverAcceptedInvitation(
+  env: Env,
+  userId: number,
+  status: string,
+  row: { password_hash: string | null; invited_at: string | null; joined_at: string | null } | undefined,
+): Promise<boolean> {
+  if (row?.password_hash) return false;
+  if (status === "invited") return true;
+  if (!row?.invited_at || row.joined_at) return false;
+  return !(await env.DB.prepare(`SELECT 1 AS held FROM field_pins WHERE user_id = ?`).bind(userId).first());
+}
+
+function changesSignInOrRights(body: Record<string, unknown>, now: Record<string, unknown>): boolean {
+  const text = (v: unknown) => String(typeof v === "boolean" ? Number(v) : v ?? "").trim().toLowerCase();
+  return (
+    Boolean(body.password) ||
+    ["role_id", "position_id", "email", "email_alias", "can_create_projects", "can_view_other_sales"].some((k) => body[k] !== undefined && text(body[k]) !== text(now[k]))
+  );
+}
 
 app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
@@ -954,6 +1043,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     company_ids?: number[];
     password?: string;
     can_create_projects?: boolean;
+    can_view_other_sales?: boolean;
   }>();
 
   const db = getDb(c.env);
@@ -967,11 +1057,19 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
       department_id: users.department_id,
       status: users.status,
       can_create_projects: users.can_create_projects,
+      can_view_other_sales: users.can_view_other_sales,
+      role_id: users.role_id,
+      position_id: users.position_id,
+      manager_id: users.manager_id,
+      phone: users.phone,
+      division: users.division,
+      status_reason: users.status_reason,
     })
     .from(users)
     .where(eq(users.id, id))
     .limit(1);
   if (current.length === 0) return c.json({ error: "User not found" }, 404);
+  const signIn = await db.select({ password_hash: users.password_hash, invited_at: users.invited_at, joined_at: users.joined_at }).from(users).where(eq(users.id, id)).limit(1);
 
   const dirScope = salesDirectorScope(c, "users.manage");
   if (dirScope.scoped) {
@@ -1002,7 +1100,16 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     delete body.email;
     delete body.email_alias;
     delete body.can_create_projects;
+    delete body.can_view_other_sales;
+    if (body.status === current[0].status) body.status = undefined;
+    else if (current[0].status === "disabled" && body.status === "active") {
+      return c.json({ error: "Only an admin can enable a disabled account. Ask an admin to bring it back." }, 403);
+    }
   }
+  const gate = await (changesSignInOrRights(body, current[0]) ? targetWithinActorCompanies(c, id) : targetSharesActorCompany(c, id));
+  if (!gate.ok) return c.json(gate.body, 403);
+  const listProblem = body.company_ids === undefined ? null : await companyListProblem(c, id, body.company_ids);
+  if (listProblem) return c.json({ error: listProblem }, 400);
 
   const set: Record<string, any> = {};
 
@@ -1144,6 +1251,14 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     }
   }
 
+  if (body.can_view_other_sales !== undefined) {
+    if (typeof body.can_view_other_sales !== "boolean") {
+      return c.json({ error: "See and edit every salesperson's orders must be yes or no." }, 400);
+    }
+    const next = body.can_view_other_sales ? 1 : 0;
+    if (next !== current[0].can_view_other_sales) set.can_view_other_sales = next;
+  }
+
   let finalDeptIds: number[] | null = null;
   if (Array.isArray(body.department_ids)) {
     const requested = [
@@ -1181,7 +1296,17 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     return c.json({ error: "No fields to update" }, 400);
   }
 
-  const auditedSet = { ...set };
+  const neverJoined = !set.password_hash && (await neverAcceptedInvitation(c.env, id, current[0].status, signIn.at(0)));
+  if (neverJoined && set.status === "active") set.status = "invited";
+
+  const auditedSet: Record<string, unknown> = { ...set };
+  if ("password_hash" in auditedSet) auditedSet.password_hash = "(changed)";
+  const before = current[0] as Record<string, unknown>;
+  const fieldChanges = Object.keys(auditedSet).map((k) => ({
+    field: k,
+    from: k === "password_hash" ? null : before[k] ?? null,
+    to: auditedSet[k] ?? null,
+  }));
   let personalMailboxAliasChange: PersonalMailboxAliasChange | null = null;
   if (body.email_alias !== undefined) {
     try {
@@ -1202,6 +1327,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
   }
   if (body.email_alias !== undefined) delete set.email_alias;
 
+  if (body.password || (set.email !== undefined && set.email !== current[0].email)) await cancelResetLinks(c.env, id);
   if (Object.keys(set).length > 0) {
     const result = await db.update(users).set(set).where(eq(users.id, id));
     if (!result.count) return c.json({ error: "User not found" }, 404);
@@ -1232,19 +1358,45 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     }
   }
 
+  let invitation: { email: string; email_sent: boolean } | null = null;
+  const movedFrom = typeof set.email === "string" && set.email !== current[0].email ? current[0].email : null;
+  const roleId = (set.role_id as number | undefined) ?? current[0].role_id;
+  if (neverJoined && (set.status ?? current[0].status) === "invited" && (movedFrom !== null || current[0].status === "disabled")) {
+    const sent = await reissueInvitation(c, {
+      id,
+      email: (set.email as string | undefined) ?? current[0].email,
+      role_id: roleId,
+      department_id: "department_id" in set ? (set.department_id as number | null) : current[0].department_id,
+      position_id: "position_id" in set ? (set.position_id as number | null) : current[0].position_id,
+      manager_id: "manager_id" in set ? (set.manager_id as number | null) : current[0].manager_id,
+    }, movedFrom);
+    invitation = { email: sent.email, email_sent: sent.email_sent };
+  } else if (neverJoined && movedFrom !== null) {
+    await endInvitations(db, [movedFrom]);
+  }
+
+  if (movedFrom !== null && !neverJoined) await announceSignInEmailChange(c.env, id, movedFrom, set.email as string);
+
   let finalCompanyIds: number[] | null = null;
   if (hasCompanyChange) {
     finalCompanyIds = await setUserCompanies(c, id, body.company_ids as number[]);
   }
 
+  const reEnabled = body.status === "active" && current[0].status === "disabled";
+  if (body.password || body.status === "disabled" || reEnabled) await revokeUserTokens(c.env.DB, id);
+  if (body.password && id !== me.id && body.status !== "disabled") {
+    await bustUserSessions(c.env, id);
+    await db.delete(sessions).where(eq(sessions.user_id, id));
+  }
+  if (body.password) await clearSignInBlocks(c.env.DB, (set.email as string | undefined) ?? current[0].email);
   if (body.status === "disabled") {
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));
     await closePersonalMailOnDisable(c.env.DB, id);
-  } else if (set.role_id != null || "can_create_projects" in set) {
+  } else if (set.role_id != null || "can_create_projects" in set || "can_view_other_sales" in set || "position_id" in set || "department_id" in set) {
     await bustUserSessions(c.env, id);
   }
-  if (body.status === "active" && current[0].status === "disabled") {
+  if (reEnabled) {
     await reopenPersonalMailbox(c.env.DB, id);
   }
 
@@ -1275,6 +1427,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     summary: `Updated user #${id} (${changedKeys.join(", ")})`,
     meta: {
       changed: auditedSet,
+      changes: fieldChanges,
       ...(personalMailboxAliasChange
         ? { personal_mailbox_alias_change: personalMailboxAliasChange }
         : {}),
@@ -1283,7 +1436,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     },
   });
 
-  return c.json({ ok: true });
+  return c.json({ ok: true, ...(invitation ? { invitation } : {}) });
 });
 
 app.delete("/:id", requirePermission("users.manage"), async (c) => {
@@ -1307,6 +1460,8 @@ app.delete("/:id", requirePermission("users.manage"), async (c) => {
     .limit(1);
   if (row.length === 0) return c.json({ error: "User not found" }, 404);
   const target = row[0];
+  const gate = await targetWithinActorCompanies(c, id);
+  if (!gate.ok) return c.json(gate.body, 403);
 
   if (target.role_name === "Owner") {
     const owners = await db
@@ -1319,6 +1474,7 @@ app.delete("/:id", requirePermission("users.manage"), async (c) => {
     }
   }
 
+  await revokeUserTokens(c.env.DB, id);
   await bustUserSessions(c.env, id);
   await bustBannerForUser(c.env, id);
   await db.delete(sessions).where(eq(sessions.user_id, id));
@@ -1380,6 +1536,13 @@ app.get("/invitations", requirePermissionOrSalesDirector("users.read"), async (c
   const inviter = alias(users, "ib");
   const scope = salesDirectorScope(c, "users.read");
   const inviteConds: any[] = [isNull(invitations.accepted_at)];
+  const mine = readableInvites(c);
+  if (mine === null) return c.json({ error: "The companies you work in could not be read just now. Please try again." }, 503);
+  if (mine !== "all") {
+    const held = sql.join([0, ...mine].map((n) => sql`${n}`), sql`, `);
+    const account = sql`SELECT 1 FROM users iu JOIN user_companies iuc ON iuc.user_id = iu.id WHERE LOWER(iu.email) = LOWER(${invitations.email}) AND iuc.company_id`;
+    inviteConds.push(sql`EXISTS (${account} IN (${held}))`, sql`NOT EXISTS (${account} NOT IN (${held}))`);
+  }
   if (scope.scoped) {
     inviteConds.push(
       scope.deptId != null
@@ -1393,7 +1556,6 @@ app.get("/invitations", requirePermissionOrSalesDirector("users.read"), async (c
       email: invitations.email,
       role_id: invitations.role_id,
       role_name: roles.name,
-      token: invitations.token,
       expires_at: invitations.expires_at,
       created_at: invitations.created_at,
       accepted_at: invitations.accepted_at,
@@ -1416,10 +1578,7 @@ app.get("/invitations", requirePermissionOrSalesDirector("users.read"), async (c
     .where(and(...inviteConds))
     .orderBy(desc(invitations.created_at));
   return c.json({
-    invitations: rows.map((r) => ({
-      ...r,
-      invite_url: publicUrl(c.env, `/invite/${r.token}`),
-    })),
+    invitations: rows,
   });
 });
 
@@ -1434,11 +1593,22 @@ app.delete("/invitations/:id", requirePermission("users.manage"), async (c) => {
     .where(eq(invitations.id, id))
     .limit(1);
   if (inv.length === 0) return c.json({ error: "Invitation not found" }, 404);
+  const gate = await invitedWithinActorCompanies(c, inv[0].email);
+  if (!gate.ok) return c.json(gate.body, 403);
+  await audit(c, {
+    action: "user.invitation_delete",
+    entityType: "user",
+    entityId: inv[0].email,
+    summary: `Invitation for ${inv[0].email} withdrawn`,
+    meta: { invitation_id: id },
+  });
 
   await db
     .delete(users)
     .where(and(eq(users.email, inv[0].email), eq(users.status, "invited")));
-  await db.delete(invitations).where(eq(invitations.id, id));
+  await db
+    .delete(invitations)
+    .where(or(eq(invitations.id, id), and(eq(invitations.email, inv[0].email), isNull(invitations.accepted_at))));
 
   return c.json({ ok: true });
 });
@@ -1466,9 +1636,9 @@ app.post("/:id/impersonate", requirePermission("users.manage"), async (c) => {
   const token = generateToken();
   const expires = isoIn(60 * 60);
   await c.env.DB.prepare(
-    `INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)`
+    `INSERT INTO sessions (token, user_id, expires_at, impersonator_user_id) VALUES (?, ?, ?, ?)`
   )
-    .bind(token, id, expires)
+    .bind(await storedTokenKey(token), id, expires, me?.id ?? null)
     .run();
 
   await audit(c, {
@@ -1538,7 +1708,7 @@ app.post("/:id/reset-password", requirePermission("users.manage"), async (c) => 
   const expiresAt = isoIn(RESET_TTL_SECONDS);
   await db.insert(password_resets).values({
     user_id: id,
-    token,
+    token: await storedTokenKey(token),
     requested_by: me?.id || null,
     expires_at: expiresAt,
   });
@@ -1577,6 +1747,7 @@ app.post("/:id/reset-password", requirePermission("users.manage"), async (c) => 
     email: target.email,
     email_sent: sendResult.status === "sent",
     email_status: sendResult.status,
+    email_problem: emailProblem(sendResult),
   });
 });
 
@@ -1627,10 +1798,11 @@ app.post("/:id/require-password-change", requirePermission("users.manage"), asyn
   }
 
   await c.env.DB.prepare(
-    `UPDATE users SET password_change_required_at = datetime('now') WHERE id = ?`,
+    `UPDATE users SET password_change_required_at = CURRENT_TIMESTAMP WHERE id = ?`,
   )
     .bind(id)
     .run();
+  await revokeUserTokens(c.env.DB, id);
   await bustUserSessions(c.env, id);
   const ended = await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(id).run();
   const sessionsEnded = Number(ended.meta?.changes ?? 0);
@@ -1708,7 +1880,7 @@ app.post("/:id/impersonate", requirePermission("users.manage"), async (c) => {
   if (!row.length) return c.json({ error: "User not found" }, 404);
   if (row[0].status !== "active") return c.json({ error: "Account is disabled" }, 403);
 
-  const token = await createSession(c.env, id, undefined, viaStagingFlag ? undefined : 60 * 60);
+  const token = await createSession(c.env, id, undefined, viaStagingFlag ? undefined : 60 * 60, null, me?.id ?? null);
 
   await audit(c, {
     action: "user.impersonate",

@@ -5,6 +5,7 @@ exports[`GET /outstanding-so-items — pinned > MRP failing degrades to qty - pi
   "items": [
     {
       "branding": "Houzs",
+      "customerDeliverByDate": null,
       "debtorName": "Cust SO-B",
       "deliveryDate": "2026-11-01",
       "description": "PIL-1",
@@ -30,6 +31,7 @@ exports[`GET /outstanding-so-items — pinned > MRP failing degrades to qty - pi
     },
     {
       "branding": "Houzs",
+      "customerDeliverByDate": null,
       "debtorName": "Cust SO-A",
       "deliveryDate": "2026-11-01",
       "description": "PIL-1",
@@ -55,6 +57,7 @@ exports[`GET /outstanding-so-items — pinned > MRP failing degrades to qty - pi
     },
     {
       "branding": "Houzs",
+      "customerDeliverByDate": null,
       "debtorName": "Cust SO-A",
       "deliveryDate": "2026-11-01",
       "description": "UNBOUND-1",
@@ -87,6 +90,7 @@ exports[`GET /outstanding-so-items — pinned > pooled MRP shortage decides whic
   "items": [
     {
       "branding": "Houzs",
+      "customerDeliverByDate": null,
       "debtorName": "Cust SO-B",
       "deliveryDate": "2026-11-01",
       "description": "PIL-1",
@@ -112,6 +116,7 @@ exports[`GET /outstanding-so-items — pinned > pooled MRP shortage decides whic
     },
     {
       "branding": "Houzs",
+      "customerDeliverByDate": null,
       "debtorName": "Cust SO-A",
       "deliveryDate": "2026-11-01",
       "description": "PIL-1",

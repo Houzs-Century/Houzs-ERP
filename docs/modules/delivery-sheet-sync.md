@@ -29,7 +29,7 @@ Feeds the dispatch team's working Google Sheet ("HC Delivery Updated": tabs *Del
 ## Rules that must not break
 
 - The sheet's `DocNo` must be `COALESCE(linked_ac_docno, doc_no)` — the sheet keys on the AutoCount document number, so a migrated order must be emitted under its AutoCount number (`ErpDocNo` carries the ERP's own number alongside it) or its row duplicates.
-- The dispatch date (`SalesExemptionExpiryDate`, sheet col O) must be sourced from `customer_delivery_date`, never from the dead `sales_exemption_expiry` column or from `amended_delivery_date` — this is the specific date the owner chose for this feed.
+- The dispatch date (`SalesExemptionExpiryDate`, sheet col O) must be sourced from `customer_delivery_date`, never from `amended_delivery_date` — this is the specific date the owner chose for this feed.
 - `Remark4` (sheet col P) is written back from the sheet's col A, but col A itself must never be written BY the ERP pull — it is the dispatch team's own field.
 - `LastModified` must be the greatest of the order's own `updated_at`, its payments' `created_at`, and its delivery orders' `updated_at` — the header timestamp alone misses a large share of updates driven by a new collection.
 - A pull must never blank a cell the ERP has no value for — the Apps Script preserves the sheet's existing value for any field the ERP returns as null, so an old migrated row keeps its AutoCount delivery-order number until the ERP actually raises one.

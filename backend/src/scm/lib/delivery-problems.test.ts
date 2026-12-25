@@ -8,7 +8,8 @@ let serviceSb: unknown = null;
 vi.mock('../../db/supabase', () => ({ getSupabaseService: () => serviceSb }));
 
 import {
-  OPEN_PROBLEMS_FILTER, doProblemFlow, problemNotice, problemRecipients, problemState, reportDayOf, settleProblem, type ProblemIssueRow,
+  OPEN_PROBLEMS_FILTER, doProblemFlow, problemNotice, problemRecipients, problemState, reopenCountedProblems, reportDayOf, settleProblem,
+  undeliverReports, type ProblemIssueRow,
 } from './delivery-problems';
 import { countProblemDelivered, markDoDeliveredAsOffice, markProblemRescheduled, onServiceCaseCompleted } from './delivery-problem-actions';
 import type { Env } from '../env';
@@ -84,13 +85,18 @@ describe('doProblemFlow', () => {
 
 describe('problemState', () => {
   it('needs a decision until a held Problem is settled; a case alone only parks it', () => {
-    expect(problemState({ holds_invoice: true, resolution: null, assr_case_id: null })).toBe('decide');
-    expect(problemState({ holds_invoice: true, resolution: null, assr_case_id: 9 })).toBe('waiting_case');
-    expect(problemState({ holds_invoice: true, resolution: 'counted', assr_case_id: null })).toBe('handled');
+    expect(problemState({ holds_invoice: true, resolution: null, assr_case_id: null }, null)).toBe('decide');
+    expect(problemState({ holds_invoice: true, resolution: null, assr_case_id: 9 }, 'pending_review')).toBe('waiting_case');
+    expect(problemState({ holds_invoice: true, resolution: null, assr_case_id: 9 }, null)).toBe('waiting_case');
+    expect(problemState({ holds_invoice: true, resolution: 'counted', assr_case_id: null }, null)).toBe('handled');
+  });
+  it('waits on no case once it is closed', () => {
+    expect(problemState({ holds_invoice: true, resolution: null, assr_case_id: 9 }, 'completed')).toBe('decide');
+    expect(problemState({ holds_invoice: true, resolution: null, assr_case_id: 9 }, 'voided')).toBe('decide');
   });
   it('treats a report made after delivery as handled once a case is opened', () => {
-    expect(problemState({ holds_invoice: false, resolution: null, assr_case_id: null })).toBe('decide');
-    expect(problemState({ holds_invoice: false, resolution: null, assr_case_id: 9 })).toBe('handled');
+    expect(problemState({ holds_invoice: false, resolution: null, assr_case_id: null }, null)).toBe('decide');
+    expect(problemState({ holds_invoice: false, resolution: null, assr_case_id: 9 }, 'pending_review')).toBe('handled');
   });
   it('lists open reports as held or caseless', () => {
     expect(OPEN_PROBLEMS_FILTER).toBe('holds_invoice.eq.true,assr_case_id.is.null');
@@ -143,6 +149,75 @@ describe('settleProblem', () => {
     const sb = fakeSb(() => ({ data: null, error: null }));
     expect(await settleProblem(sb, { companyId: 2, id: 'iss-1', resolution: 'counted', by: 7, note: null, at: 'x' }))
       .toMatchObject({ ok: false, status: 409, error: 'already_settled' });
+  });
+});
+
+describe('undeliverReports: what stands in the way of Undo delivered', () => {
+  const FOR = { companyId: 2, doId: 'do-1' };
+  const after = (over: Partial<ProblemIssueRow> = {}) => issue({ holds_invoice: false, ...over });
+  const reading = (rows: ProblemIssueRow[]) => fakeSb(() => ({ data: rows, error: null }));
+  const cases = (open: Array<{ id: number; assr_no: string }>) => {
+    const asked: unknown[][] = [];
+    const db = { prepare: () => ({ bind: (...ids: unknown[]) => { asked.push(ids); return { all: async () => ({ results: open }) }; } }) };
+    return { asked, env: { DB: db } as unknown as Env };
+  };
+
+  it('a Problem never does, decided or not: the goods did not arrive', async () => {
+    const c = cases([]);
+    const rows = [issue(), issue({ id: 'iss-2', assr_case_id: 31, assr_no: 'ASSR/2612-001' }), after({ id: 'iss-3', not_delivered: true })];
+    const sb = reading(rows);
+    expect(await undeliverReports(c.env, sb, FOR)).toEqual({ ok: true, refusal: null, counted: [] });
+    expect(c.asked).toEqual([]);
+    expect(sb.queries[0]!.filters).toEqual([['eq', 'delivery_order_id', 'do-1'], ['eq', 'company_id', 2]]);
+  });
+
+  it('hands back the Problems whose decision made the delivery count', async () => {
+    const counted = issue({ resolution: 'counted', resolved_at: '2026-12-19T01:00:00Z' });
+    const closed = issue({ id: 'iss-2', resolution: 'case_closed', resolved_at: '2026-12-20T01:00:00Z' });
+    const r = await undeliverReports(cases([]).env, reading([counted, closed, issue({ id: 'iss-3', resolution: 'rescheduled' }), after({ id: 'iss-4', resolution: 'counted' })]), FOR);
+    expect(r).toEqual({ ok: true, refusal: null, counted: [counted, closed] });
+  });
+
+  it('a report on the arrived goods does, until it is marked handled', async () => {
+    const r = await undeliverReports(cases([]).env, reading([after()]), FOR);
+    expect(r).toMatchObject({ ok: true, refusal: expect.stringContaining('First mark it handled on Delivery Problems, then undo the delivery.') });
+    expect(await undeliverReports(cases([]).env, reading([after({ resolution: 'counted' })]), FOR)).toMatchObject({ refusal: null });
+  });
+
+  it('or until its service case is closed', async () => {
+    const withCase = after({ assr_case_id: 31, assr_no: 'ASSR/2612-001' });
+    const open = cases([{ id: 31, assr_no: 'ASSR/2612-001' }]);
+    expect(await undeliverReports(open.env, reading([withCase]), FOR)).toMatchObject({ refusal: expect.stringContaining('First close Service Case ASSR/2612-001, then') });
+    expect(open.asked).toEqual([[31]]);
+    expect(await undeliverReports(cases([]).env, reading([withCase]), FOR)).toMatchObject({ refusal: null });
+    expect(await undeliverReports(open.env, reading([withCase, after({ id: 'iss-9' })]), FOR))
+      .toMatchObject({ refusal: expect.stringContaining('mark it handled on Delivery Problems and close Service Case ASSR/2612-001') });
+  });
+
+  it('says so when the reports or the cases cannot be read', async () => {
+    expect(await undeliverReports(env, fakeSb(() => ({ data: null, error: { message: 'timeout' } })), FOR)).toEqual({ ok: false, reason: 'timeout' });
+    const down = { DB: { prepare: () => { throw new Error('db down'); } } } as unknown as Env;
+    expect(await undeliverReports(down, reading([after({ assr_case_id: 31 })]), FOR)).toEqual({ ok: false, reason: 'db down' });
+  });
+});
+
+describe('reopenCountedProblems', () => {
+  const counted = [
+    issue({ resolution: 'counted', resolved_at: '2026-12-19T01:00:00Z', resolution_note: 'Customer called' }),
+    issue({ id: 'iss-2', resolution: 'case_closed', resolved_at: '2026-12-20T01:00:00Z', assr_no: 'ASSR/2612-001', resolution_note: 'Service case completed' }),
+  ];
+  it('clears the decision and says which ones it took back', async () => {
+    const sb = fakeSb(() => ({ data: [{ id: 'iss-1' }, { id: 'iss-2' }], error: null }));
+    expect(await reopenCountedProblems(sb, { companyId: 2, counted }))
+      .toEqual({ ok: true, taken: 'counted as delivered on 2026/12/19 ("Customer called"); service case ASSR/2612-001 completed on 2026/12/20' });
+    expect(sb.queries[0]).toMatchObject({
+      op: 'update', payload: { resolution: null, resolved_at: null, resolved_by: null, resolution_note: null },
+      filters: [['in', 'id', ['iss-1', 'iss-2']], ['eq', 'company_id', 2], ['in', 'resolution', ['counted', 'case_closed']]],
+    });
+  });
+  it('never claims a decision it did not clear', async () => {
+    expect(await reopenCountedProblems(fakeSb(() => ({ data: [{ id: 'iss-1' }], error: null })), { companyId: 2, counted })).toMatchObject({ ok: false });
+    expect(await reopenCountedProblems(fakeSb(() => ({ data: null, error: { message: 'down' } })), { companyId: 2, counted })).toEqual({ ok: false, reason: 'down' });
   });
 });
 
@@ -230,6 +305,22 @@ describe('onServiceCaseCompleted', () => {
     expect(settle.filters).toEqual([['eq', 'assr_case_id', 41], ['eq', 'holds_invoice', true], ['is', 'resolution', null]]);
     expect(patchDeliveryOrderStatusHandler).toHaveBeenCalledTimes(1);
     expect(runDeliveryInvoiceBestEffort).toHaveBeenCalledWith(serviceSb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null });
+  });
+  it('carries an AI Connector session origin into the status writer, so the delivered WhatsApp is skipped (review 2026-12-15)', async () => {
+    serviceSb = fakeSb((q) => {
+      if (q.table === 'delivery_issues') return { data: [issue({ resolution: 'case_closed' })], error: null };
+      return { data: q.op === 'select' ? { status: 'DISPATCHED', customer_delivered_date: null } : null, error: null };
+    });
+    await onServiceCaseCompleted(env, 41, 'mcp');
+    const c = patchDeliveryOrderStatusHandler.mock.calls[0]![0] as { get: (k: string) => unknown };
+    expect(c.get('sessionOrigin')).toBe('mcp');
+    patchDeliveryOrderStatusHandler.mockClear();
+    const sb = fakeSb((q) => {
+      if (q.table === 'delivery_issues') return { data: q.op === 'update' ? issue({ resolution: 'counted' }) : issue(), error: null };
+      return { data: q.op === 'select' ? { status: 'DISPATCHED', customer_delivered_date: null } : null, error: null };
+    });
+    await countProblemDelivered(env, sb, { companyId: 2, id: 'iss-1', byUserId: 7, houzsUser: { id: 7 }, note: null, sessionOrigin: 'mcp' });
+    expect((patchDeliveryOrderStatusHandler.mock.calls[0]![0] as { get: (k: string) => unknown }).get('sessionOrigin')).toBe('mcp');
   });
   it('never throws', async () => {
     serviceSb = fakeSb(() => ({ data: null, error: { message: 'down' } }));

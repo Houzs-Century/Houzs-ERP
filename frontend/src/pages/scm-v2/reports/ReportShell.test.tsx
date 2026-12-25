@@ -10,7 +10,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const auth = vi.hoisted(() => ({
-  access: new Set<string>(['scm.finance', 'scm.finance.reports']),
+  access: new Set<string>(['scm.finance', 'scm.finance.accounting', 'scm.finance.reports']),
 }));
 vi.mock('../../../auth/AuthContext', () => ({
   useAuth: () => ({
@@ -52,7 +52,7 @@ const at = (url: string, ui: React.ReactNode) => render(
 );
 
 beforeEach(() => {
-  auth.access = new Set(['scm.finance', 'scm.finance.reports']);
+  auth.access = new Set(['scm.finance', 'scm.finance.accounting', 'scm.finance.reports']);
   window.localStorage.removeItem('fin-reports-rail-pinned');
   window.sessionStorage.removeItem('fin-report-range');
   xlsx.mockClear();
@@ -66,7 +66,7 @@ describe('the report catalog', () => {
       'Statements', 'Who owes whom', 'Sales & collection', 'Events & logistics', 'Plan', 'Books', 'Audit',
     ]);
     expect(REPORT_CATALOG.map((r) => r.id)).toEqual([
-      'departments', 'forecast', 'pnlviews', 'bs', 'rp', 'tb', 'ar', 'ap', 'collection', 'fair', 'products', 'changes', 'changesum', 'sotodo',
+      'departments', 'forecast', 'pnlviews', 'bs', 'rp', 'tb', 'ar', 'ap', 'collection', 'fair', 'products', 'ordercosts', 'changes', 'changesum', 'sotodo',
       'events', 'commission', 'logistics', 'dashboard', 'je', 'gl', 'corrections',
     ]);
     /* One P&L, the Department P&L, with its three views (owner 2026-12-04: the Overall P&L moved under it, its Forecast with it). */
@@ -100,6 +100,8 @@ describe('the report catalog', () => {
     expect(reportHref(byId('departments'), { from: '2026-10-01', to: '2026-10-29' })).toBe('/scm/accounting?tab=departments&from=2026-10-01&to=2026-10-29');
     expect(reportHref(byId('gl'), null)).toBe('/scm/accounting?tab=gl&in=reports');
     expect(reportHref(byId('fair'), { from: '2026-10-01', to: '' })).toBe('/reports/fair-report');
+    /* Order costs is a list to work through: it opens on every order (owner 2026-12-16). */
+    expect(reportHref(byId('ordercosts'), { from: '2026-10-01', to: '2026-10-29' })).toBe('/scm/accounting?tab=ordercosts');
   });
 
   test('the reports’ date presets are the design’s seven, from the one presets module', () => {
@@ -133,7 +135,7 @@ describe('the report list', () => {
   });
 
   test('Books pages open from the list with in=reports, and every link carries the range in use', () => {
-    auth.access = new Set(['scm.finance', 'scm.finance.reports', 'scm.finance.books']);
+    auth.access = new Set(['scm.finance', 'scm.finance.accounting', 'scm.finance.reports', 'scm.finance.books']);
     at('/scm/accounting?tab=bs&from=2026-09-01&to=2026-09-30', <ReportShell report="bs"><p>body</p></ReportShell>);
     const books = within(screen.getByRole('navigation', { name: 'Reports' })).getByRole('group', { name: 'Books' });
     expect(within(books).getByText(ACCOUNTING_TAB_TITLES.gl).closest('a')!.getAttribute('href'))
@@ -192,10 +194,10 @@ describe('the report list', () => {
   });
 
   test('a reader who may open one report has no list to choose from', () => {
-    auth.access = new Set(['scm.finance', 'scm.finance.books']);
+    auth.access = new Set(['scm.finance', 'scm.finance.accounting', 'scm.finance.books']);
     at('/scm/accounting?tab=bs', <ReportShell report="bs"><p>body</p></ReportShell>);
     expect(screen.getByRole('navigation', { name: 'Reports' })).toBeTruthy();
-    auth.access = new Set(['scm.finance']);
+    auth.access = new Set(['scm.finance', 'scm.finance.accounting']);
     at('/scm/accounting?tab=bs', <ReportShell report="bs"><p>alone</p></ReportShell>);
     expect(screen.getByText('alone')).toBeTruthy();
     expect(screen.getAllByRole('navigation', { name: 'Reports' })).toHaveLength(1);
@@ -203,7 +205,7 @@ describe('the report list', () => {
 });
 
 describe('one P&L, the Department P&L, its views Actual | Performance | Forecast (owner 2026-11-25; 2026-12-04: the Overall P&L moved under it)', () => {
-  const ALL = ['scm.finance', 'scm.finance.reports', 'scm.finance.forecast'];
+  const ALL = ['scm.finance', 'scm.finance.accounting', 'scm.finance.reports', 'scm.finance.forecast'];
   const picker = () => screen.getByRole('navigation', { name: 'P&L views' });
   const views = () => within(picker()).getByRole('group', { name: 'View' });
   const names = (el: HTMLElement) => within(el).getAllByRole('link').map((a) => a.textContent);
@@ -366,7 +368,7 @@ describe('one P&L, the Department P&L, its views Actual | Performance | Forecast
     at('/scm/accounting?tab=logistics', <ReportShell report="logistics"><p>body</p></ReportShell>);
     expect(screen.queryByRole('navigation', { name: 'P&L views' })).toBeNull();
     cleanup();
-    auth.access = new Set(['scm.finance', 'scm.finance.forecast']);
+    auth.access = new Set(['scm.finance', 'scm.finance.accounting', 'scm.finance.forecast']);
     at('/scm/forecast', <ReportShell report="forecast"><p>body</p></ReportShell>);
     const nav = screen.getByRole('navigation', { name: 'Reports' });
     expect(within(nav).getAllByRole('link', { name: 'Department P&L' }).map((a) => a.getAttribute('href'))).toEqual(['/scm/forecast', '/scm/forecast']);

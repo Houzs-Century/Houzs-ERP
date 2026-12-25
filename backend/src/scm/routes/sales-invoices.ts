@@ -159,7 +159,7 @@ export function gateSiFinance(rows: unknown, showFinance: boolean): void {
 const ITEM =
   'id, sales_invoice_id, so_item_id, do_item_id, item_code, item_group, description, description2, ' +
   'uom, qty, unit_price_sen, discount_sen, tax_sen, line_total_sen, ' +
-  'unit_cost_sen, line_cost_sen, line_margin_sen, variants, line_delivery_date, notes, created_at';
+  'unit_cost_sen, line_cost_sen, line_margin_sen, variants, line_delivery_date, notes, to_follow, created_at';
 
 
 const PAYMENT_COLS =
@@ -595,7 +595,7 @@ export const createSalesInvoiceHandler = async (c: Context<{ Bindings: Env; Vari
   const h = header as unknown as { id: string; invoice_number: string; debtor_code: string | null; debtor_name: string | null; total_sen: number | null; paid_sen: number | null };
 
   if (items.length > 0) {
-    const rows = items.map((it, lineNo) => buildItemRow(h.id, it, lineNo));
+    const rows = items.map((it, lineNo) => buildItemRow(h.id, it, lineNo, canViewScmFinance(c)));
     const { error: iErr } = await sb.from('sales_invoice_items').insert(stampCompany(rows, c));
     if (iErr) {
       await sb.from('sales_invoices').delete().eq('id', h.id);
@@ -696,6 +696,7 @@ export const createSalesInvoiceFromDoLinesHandler = async (c: Context<{ Bindings
     companyId: activeCompanyId(c) ?? null,
     docPrefix: companyDocPrefix(c),
     picks: (body.picks ?? []).map((p) => ({ doItemId: String(p?.doItemId ?? ''), qty: Number(p?.qty ?? 0) })),
+    toFollow: [],
     asDraft: body.asDraft === true,
     createdBy: user.id,
     actor: c.get('houzsUser'),
@@ -779,7 +780,7 @@ export const appendDoLinesToSalesInvoiceHandler = async (c: any) => {
       customSpecials: it.customSpecials ?? it.custom_specials ?? null,
       lineSuffix: it.lineSuffix ?? it.line_suffix ?? null,
       specialOrderPriceSen: it.specialOrderPriceSen ?? it.special_order_price_sen ?? 0,
-    }, baseLineNo === null ? null : baseLineNo + idx));
+    }, baseLineNo === null ? null : baseLineNo + idx, true));
   if (rows.length === 0) return c.json({ error: 'do_fully_invoiced' }, 409);
 
   const { error: iErr } = await sb.from('sales_invoice_items').insert(stampCompany(rows, c));
@@ -948,7 +949,7 @@ export const appendSalesInvoiceItemHandler = async (c: any) => {
     : null;
   const priceWarnings = await siPriceDriftWarnings(sb, [it]);
 
-  const row = buildItemRow(id, it, nextLineNo);
+  const row = buildItemRow(id, it, nextLineNo, canViewScmFinance(c));
   const { data, error } = await sb.from('sales_invoice_items').insert({ ...row, company_id: co.companyId }).select(ITEM).single();
   if (isDoLineOverInvoiced(error)) return c.json({ error: 'over_remaining', message: 'Add qty exceeds what is left to invoice on the linked Delivery Order line.', reason: error?.message }, 409);
   if (error) return c.json({ error: 'insert_failed', reason: error.message }, 500);

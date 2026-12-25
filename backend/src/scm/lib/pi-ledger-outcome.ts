@@ -1,4 +1,4 @@
-import type { PostPiResult } from '../routes/accounting';
+import type { PostPiResult, ResyncPiResult } from '../routes/accounting';
 
 export type PiLedgerOutcome =
   | { posted: true; status: 'posted' | 'already_posted'; jeNo: string }
@@ -11,4 +11,11 @@ export function piLedgerOutcome(r: PostPiResult): PiLedgerOutcome {
     return { posted: true, status: r.status, jeNo: r.jeNo };
   }
   return { posted: false, status: r.status, reason: r.reason ?? null };
+}
+
+/** What a change to a live invoice leaves to say: nothing when the ledger follows it, else why not. */
+export type PiLedgerGap = { posted: false; status: string; reason: string | null; stale: boolean };
+
+export function resyncLedgerGap(r: ResyncPiResult): PiLedgerGap | undefined {
+  return r.ok ? undefined : { posted: false, status: r.status, reason: r.reason ?? null, stale: r.stale };
 }

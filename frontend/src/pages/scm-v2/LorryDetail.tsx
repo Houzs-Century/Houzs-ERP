@@ -367,7 +367,7 @@ const ServiceRow = ({ record, lorryId }: { record: LorryServiceRecord; lorryId: 
 
   const openInvoice = async () => {
     try {
-      await openLoadedTab(async () => (await fetchServiceInvoiceUrl(record.id)).url, null);
+      await openLoadedTab(async () => (await fetchServiceInvoiceUrl(record.id)).url, null, record.invoice_name || `Service invoice ${record.service_date}`);
     } catch (e) {
       notify({ title: (e as Error)?.message ?? 'Could not open the invoice.', tone: 'error' });
     }

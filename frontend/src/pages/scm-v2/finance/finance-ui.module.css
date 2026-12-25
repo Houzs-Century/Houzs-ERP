@@ -25,6 +25,17 @@
   --fin-petrol-hover: var(--hz-dk-primary-soft, #d3e7e3);
   --fin-brass: var(--hz-c-accent);
   --fin-gold: #d8a85a;
+  /* What a column of a statement holds, where actual and forecast figures stand side by side (owner 2026-12-22):
+     a wash over whatever the row wears. Actual keeps the plain surface; the orders and bills in hand blue, a
+     forecast purple (the design kit's mark hues), a difference grey. */
+  --fin-blue: #5b8fd6;
+  --fin-violet: #8f74c4;
+  --fin-wash-orders: rgba(91, 143, 214, 0.12);
+  --fin-wash-forecast: rgba(143, 116, 196, 0.13);
+  --fin-wash-difference: rgba(120, 126, 112, 0.14);
+  --fin-wash-orders-head: rgba(91, 143, 214, 0.22);
+  --fin-wash-forecast-head: rgba(143, 116, 196, 0.24);
+  --fin-wash-difference-head: rgba(120, 126, 112, 0.22);
 
   /* Status tones: late (with a dot), warn, info, calm. */
   --fin-late-bg: var(--hz-dk-err-bg, #fbeeee);

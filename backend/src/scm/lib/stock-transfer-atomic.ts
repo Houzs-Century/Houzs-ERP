@@ -7,6 +7,7 @@ export type TransferLinePayload = {
   qty: number;
   batch_no: string | null;
   strict_batch?: true;
+  relabel_to?: string;
 };
 
 type RawLine = {
@@ -16,6 +17,7 @@ type RawLine = {
   qty: number;
   batch_no?: string | null;
   strict_batch?: boolean | null;
+  relabel_batch_no?: string | null;
 };
 
 /**
@@ -33,6 +35,8 @@ type RawLine = {
  *     to another batch (a sofa set must arrive from one dye lot),
  *   - and a line stored strict with no batch: it is sent strict with a null
  *     batch, so the OUT may draw only unbatched lots,
+ *   - a line stored with relabel_batch_no (a DS number) carries it as
+ *     relabel_to: its units arrive under that batch,
  *   - strict batched lines go first, then strict unbatched, then the rest, so
  *     no FIFO line can drain a batch a strict line on the same transfer needs.
  */
@@ -55,6 +59,7 @@ export function buildTransferPayload(
       qty,
       batch_no: batchNo,
       ...(own || strictNull ? { strict_batch: true as const } : {}),
+      ...(ln.relabel_batch_no ? { relabel_to: ln.relabel_batch_no } : {}),
     });
   }
   const rank = (p: TransferLinePayload): number => (p.strict_batch ? (p.batch_no ? 0 : 1) : 2);

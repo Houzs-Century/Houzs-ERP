@@ -1,4 +1,5 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { fmtDate } from '@2990s/shared';
 import { authedFetch } from './authed-fetch';
 import { uploadSlipFull } from './slip';
 import { deliveryIssueKindLabel } from './delivery-issue-kinds';
@@ -22,11 +23,14 @@ export type DeliveryIssue = {
   reported_by: number | null;
   reported_at: string;
   holds_invoice?: boolean | null;
+  not_delivered?: boolean | null;
+  reattempt_date?: string | null;
   resolution?: string | null;
   labels?: string[];
 };
 
-export type DeliveryIssueDraft = { kinds: string[]; note: string; photos: File[] };
+/** `reattemptDate` (YYYY-MM-DD or '') is sent only for a stop that did not go through. */
+export type DeliveryIssueDraft = { kinds: string[]; note: string; photos: File[]; reattemptDate: string };
 
 export const DELIVERY_ISSUES_KEY = ['delivery-issues'] as const;
 
@@ -57,13 +61,24 @@ export function deliveryIssueSummary(i: Pick<DeliveryIssue, 'kinds' | 'labels'>)
 export const issueAwaitsOperation = (i: Pick<DeliveryIssue, 'holds_invoice' | 'resolution'>): boolean =>
   i.holds_invoice === true && (i.resolution ?? null) === null;
 
-/** The heading over a delivery's reports: a Problem the driver pressed is not a delivery with an issue. */
-export const deliveryIssuesHeading = (issues: readonly Pick<DeliveryIssue, 'holds_invoice'>[]): string =>
-  (issues.some((i) => i.holds_invoice === true) ? 'Problem reported' : 'Delivered with issue');
+/** A report made before the delivery arrived: the stop did not go through. */
+export const isFailedStop = (i: Pick<DeliveryIssue, 'holds_invoice' | 'not_delivered'>): boolean =>
+  i.holds_invoice === true || i.not_delivered === true;
 
-/** Where a pressed Problem stands; null for a report made after delivery. */
-export function issueDecisionText(i: Pick<DeliveryIssue, 'holds_invoice' | 'resolution'>): string | null {
-  if (i.holds_invoice !== true) return null;
+/** The heading over a delivery's reports: a Problem the driver pressed is not a delivery with an issue. */
+export const deliveryIssuesHeading = (issues: readonly Pick<DeliveryIssue, 'holds_invoice' | 'not_delivered'>[]): string =>
+  (issues.some((i) => i.holds_invoice === true) ? 'Problem reported' : issues.some(isFailedStop) ? 'Not delivered' : 'Delivered with issue');
+
+/** The Last Mile chip of a row's reports; null when it has none. */
+export const issueChipText = (issues: readonly Pick<DeliveryIssue, 'holds_invoice' | 'not_delivered'>[]): string | null =>
+  (issues.length === 0 ? null : issues.some(isFailedStop) ? 'Not delivered' : 'With issue');
+
+/** Where a stop that did not go through stands; null for a report made after delivery. */
+export function issueDecisionText(i: Pick<DeliveryIssue, 'holds_invoice' | 'not_delivered' | 'reattempt_date' | 'resolution'>): string | null {
+  if (i.holds_invoice !== true) {
+    if (i.not_delivered !== true) return null;
+    return i.reattempt_date ? `Not delivered · re-attempt on ${fmtDate(i.reattempt_date)}` : 'Not delivered · no re-attempt date yet';
+  }
   if (i.resolution === 'counted') return 'Operation counted it as delivered';
   if (i.resolution === 'case_closed') return 'Service case completed: counted as delivered';
   if (i.resolution === 'rescheduled') return 'Operation rescheduled it: the delivery order was cancelled';
@@ -82,12 +97,36 @@ export function serviceCaseHref(i: Pick<DeliveryIssue, 'assr_case_id'>): string 
  *  Service Cases page). */
 export const SERVICE_CASE_CREATE_PERMS = ['service_cases.create', 'service_cases.write', 'service_cases.manage'] as const;
 
-/** The office opens the Service Case for an unlinked delivery report. The
- *  backend builds the case from the report row and files the POD photos onto
- *  it (backend/src/scm/lib/delivery-issue.ts createCaseForDeliveryIssue). */
-export function createServiceCaseForIssue(issueId: string): Promise<{ id: number; assr_no: string }> {
-  return api.post<{ id: number; assr_no: string }>('/api/assr', { delivery_issue_id: issueId });
+/** The New Service Case form as a delivery report fills it
+ *  (backend/src/scm/lib/delivery-issue.ts deliveryIssueCaseDraft). Reading it
+ *  opens nothing: the case exists only once the form is sent. */
+export type ServiceCaseDraft = {
+  id: string;
+  reported_on: string;
+  doc_no: string | null;
+  customer_name: string | null;
+  phone: string | null;
+  ref_no: string | null;
+  complaint_issue: string;
+  issue_category: string;
+  photo_count: number;
+  assr_case_id: number | null;
+  assr_no: string | null;
+};
+
+/** Read once each time the form opens: what is typed over it is never replaced. */
+export function useServiceCaseDraft(issueId: string) {
+  return useQuery({
+    queryKey: ['service-case-draft', issueId],
+    queryFn: () => api.get<{ draft: ServiceCaseDraft }>(`/api/assr/delivery-issue/${encodeURIComponent(issueId)}`).then((r) => r.draft),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
 }
+
+/** The crew's photos of a report, shown on the form before any case exists. */
+export const reportPhotoPaths = (d: Pick<ServiceCaseDraft, 'id' | 'photo_count'>): string[] =>
+  Array.from({ length: d.photo_count }, (_, n) => `/api/assr/delivery-issue/${encodeURIComponent(d.id)}/photo/${n}`);
 
 async function send(path: string, d: DeliveryIssueDraft, reasons: readonly ProblemReasonView[] | null): Promise<DeliveryIssue> {
   const err = deliveryIssueDraftError(d, reasons);
@@ -96,7 +135,7 @@ async function send(path: string, d: DeliveryIssueDraft, reasons: readonly Probl
   for (const f of d.photos) photoKeys.push((await uploadSlipFull({ file: f })).r2Key);
   const r = await authedFetch<{ issue: DeliveryIssue }>(path, {
     method: 'POST',
-    body: JSON.stringify({ kinds: d.kinds, note: d.note.trim() || null, photoKeys }),
+    body: JSON.stringify({ kinds: d.kinds, note: d.note.trim() || null, photoKeys, ...(d.reattemptDate ? { reattemptDate: d.reattemptDate } : {}) }),
   });
   return r.issue;
 }

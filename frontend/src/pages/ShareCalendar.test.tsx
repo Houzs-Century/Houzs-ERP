@@ -113,6 +113,7 @@ describe("ShareCalendar", () => {
       const url = String(input);
       if (url.endsWith("/events/7/floorplan")) return json({ files: [{ fileId: "t701", fileName: "display.jpg", contentType: "image/jpeg", sizeBytes: 2048 }] });
       if (url.endsWith("/events/7/stockout")) return json({ files: [{ fileId: "t801", fileName: "stock out.jpg", contentType: "image/jpeg", sizeBytes: 4096 }] });
+      if (url.endsWith("/events/7/schedule")) return json({ files: [{ fileId: "s901", fileName: "handbook.png", contentType: "image/png", sizeBytes: null }], remark: "Setup 10pm after mall closes" });
       if (/\/export\?month=\d{4}-\d{2}$/.test(url)) {
         return json({ region: "Sabah & Sarawak", generatedAt: "2026-12-10T10:00:00Z", rows: [{ startDate: "2026-12-11", endDate: "2026-12-13", venue: "SICC", state: "Sabah", organizer: "MEGAHOME", brand: "AKEMI", eventType: "Exhibition", boothNo: "A12", sizeSqm: 72 }] });
       }
@@ -132,6 +133,10 @@ describe("ShareCalendar", () => {
     const hrefs = screen.getAllByText("Download").map((a) => a.closest("a")?.getAttribute("href") ?? "");
     expect(hrefs[0]).toMatch(/\/region-calendar\/[^/]+\/events\/7\/floorplan\/t701\?download=1$/);
     expect(hrefs[1]).toMatch(/\/region-calendar\/[^/]+\/events\/7\/stockout\/t801\?download=1$/);
+    expect(hrefs[2]).toMatch(/\/region-calendar\/[^/]+\/events\/7\/schedule\/s901\?download=1$/);
+    expect(screen.getByText("Setup & dismantle schedule")).toBeTruthy();
+    expect(screen.getByText("handbook.png")).toBeTruthy();
+    expect(screen.getByText("Setup 10pm after mall closes")).toBeTruthy();
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
     expect(urls.every((u) => u.includes("/region-calendar/"))).toBe(true);
     expect(urls.some((u) => u.endsWith("/events/7"))).toBe(false);

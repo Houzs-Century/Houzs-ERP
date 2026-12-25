@@ -22,7 +22,7 @@
    since the 2026-08-24 sweep every operator-facing prompt in the SCM tree is the
    styled in-app dialog (Commander's "no 裸奔" rule — the ConfirmProvider is
    mounted by Scm2990Shell on every /scm/* route), and the lint gate in
-   frontend/eslint.config.mjs now refuses a native prompt here outright.
+   frontend/oxlint.config.mjs now refuses a native prompt here outright.
    ---------------------------------------------------------------------------- */
 
 import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";

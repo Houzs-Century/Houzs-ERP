@@ -389,7 +389,7 @@ describe('the writers', () => {
   });
 
   test('the PDF: landscape A4, the summary, then each salesperson from a new page', async () => {
-    await generateEcPdf(ecSections(input({ kind: 'each' })), { meta: [], subtitle: 'October 2026', fileName: 'ec.pdf', action: 'print' });
+    await generateEcPdf(ecSections(input({ kind: 'each' })), { title: 'EVENT COMMISSION', meta: [], subtitle: 'October 2026', fileName: 'ec.pdf', action: 'print' });
     expect(handed.pdfs).toHaveLength(1);
     expect(handed.pdfs[0]).toMatchObject({ wide: true, name: 'ec.pdf', action: 'print' });
     expect(handed.pdfs[0]!.pages).toBeGreaterThanOrEqual(4);

@@ -11,6 +11,8 @@
 // as RM (2 dp).
 // ---------------------------------------------------------------------------
 
+import { HIDDEN_MONEY } from "./mcp-access";
+
 type Obj = Record<string, unknown>;
 
 const num = (v: unknown): number => {
@@ -108,10 +110,13 @@ export function singleMonth(w: Range): string | null {
 
 type Group = { name: string; orders: number; salesRm: number };
 
-function groupBy(rows: Obj[], key: string, blank: string, top: number): Group[] {
+const foldName = (v: string): string => v.replace(/\s+/g, " ").trim().toUpperCase();
+
+function groupBy(rows: Obj[], key: string, blank: string, top: number, fold: boolean): Group[] {
   const acc = new Map<string, { orders: number; sen: number }>();
   for (const r of rows) {
-    const k = label(r[key], blank);
+    const raw = label(r[key], blank);
+    const k = fold && raw !== blank ? foldName(raw) : raw;
     const g = acc.get(k) ?? { orders: 0, sen: 0 };
     g.orders += 1;
     g.sen += num(r.amount_sen);
@@ -135,6 +140,7 @@ export function summariseSales(w: Window, cur: unknown, prev: unknown, analysis:
   const rows = arr(c.rows);
   const s = obj(c.summary);
   const sales = num(s.total_amount_sen);
+  const margin: number | typeof HIDDEN_MONEY | undefined = typeof s.margin_pct === "number" ? s.margin_pct : s.margin_pct === HIDDEN_MONEY ? HIDDEN_MONEY : undefined;
   const p = obj(prev);
   const ps = obj(p.summary);
   const prevSales = num(ps.total_amount_sen);
@@ -163,17 +169,17 @@ export function summariseSales(w: Window, cur: unknown, prev: unknown, analysis:
     salesRm: rm(sales),
     productSalesRm: rm(s.total_selling_sen),
     serviceRm: rm(s.total_service_rev_sen),
-    ...(typeof s.margin_pct === "number" ? { goodsMarginPct: s.margin_pct } : {}),
+    ...(margin === undefined ? {} : { goodsMarginPct: margin }),
     outstandingBalanceRm: rm(s.total_balance_sen),
     ordersBelowDeposit: num(s.below_deposit_count),
     depositsByTenderRm: { cash: rm(tender.Cash), merchant: rm(tender.Merchant), installment: rm(tender.Installment), online: rm(tender.Online) },
     previousPeriod: Object.keys(ps).length
       ? { from: w.prev.from, to: w.prev.to, orders: num(ps.orders), salesRm: rm(prevSales), changePct: pctChange(sales, prevSales) }
       : null,
-    byShowroom: groupBy(rows, "venue", "(no showroom)", 10),
-    byBrand: groupBy(rows, "branding", "(no brand)", 10),
-    bySalesperson: groupBy(rows, "salesperson", "(no salesperson)", 10),
-    byState: groupBy(rows, "state", "(no state)", 6),
+    byShowroom: groupBy(rows, "venue", "(no showroom)", 10, true),
+    byBrand: groupBy(rows, "branding", "(no brand)", 10, false),
+    bySalesperson: groupBy(rows, "salesperson", "(no salesperson)", 10, false),
+    byState: groupBy(rows, "state", "(no state)", 6, false),
     daily: [...byDay.entries()].sort().map(([date, g]) => ({ date, orders: g.orders, salesRm: rm(g.sen) })),
     ...(models.length ? { topModels: models } : {}),
     ...(monthly.length
@@ -192,7 +198,7 @@ export function summariseSales(w: Window, cur: unknown, prev: unknown, analysis:
  * by DO date, the active company only) for the window and the same days one
  * period earlier.
  */
-export function summariseDelivery(w: Window, cur: unknown, prev: unknown) {
+export function summariseDelivery(w: Window, cur: unknown, prev: unknown, gapsSince: string | null) {
   const c = obj(cur);
   const per = obj(c.period);
   const pp = obj(obj(prev).period);
@@ -223,6 +229,7 @@ export function summariseDelivery(w: Window, cur: unknown, prev: unknown) {
       .filter((d) => num(d.orders) > 0)
       .map((d) => ({ date: label(d.date, ""), orders: num(d.orders), amountRm: rm(d.amountSen) })),
     gaps: {
+      ...(gapsSince ? { countsFrom: `Only documents from ${gapsSince} on (pass since for another day); older ones are data-migration leftovers.` } : {}),
       loadedOverAWeekNotClosed: { count: num(notClosed.count), amountRm: rm(notClosed.amountSen) },
       noCostLast90Days: { count: num(noCost.count), amountRm: rm(noCost.amountSen) },
       confirmedNotReleasedOver30Days: { count: num(unreleased.count), oldestDays: num(unreleased.oldestDays) },
@@ -235,6 +242,27 @@ export function summariseDelivery(w: Window, cur: unknown, prev: unknown) {
   };
 }
 
+
+/** What a read as the person gives back: the route body, or why not. */
+export type QuickReadResult = { ok: true; value: unknown } | { ok: false; status: number; message: string; note: string };
+
+/** sales_summary's three reads (Sales Report this window and the previous one, Sales Analysis) and its answer; main = the read whose failure is the answer. */
+export async function salesSummaryReads<R extends QuickReadResult>(read: (path: string, query: Record<string, unknown> | undefined) => Promise<R>, w: Window): Promise<{ main: R; body: () => unknown }> {
+  const fair = (r: { from: string; to: string }) => read("/api/scm/reports/fair-report", { stage: "so", date_from: r.from, date_to: r.to });
+  const month = singleMonth(w);
+  const [cur, prev, analysis] = await Promise.all([fair(w), fair(w.prev), read("/api/scm/sales-analysis", { period: month ?? w.to.slice(0, 7) })]);
+  const val = (r: R): unknown => (r.ok ? r.value : null);
+  const a = val(analysis);
+  const trendOnly = { monthly: (a as { monthly?: unknown } | null)?.monthly };
+  return { main: cur, body: () => summariseSales(w, val(cur), val(prev), month ? a : trendOnly, w.to.slice(0, 7)) };
+}
+
+/** delivery_summary's two reads (Logistic Overview this window with the process gaps, and the previous window) and its answer. */
+export async function deliverySummaryReads<R extends QuickReadResult>(read: (path: string, query: Record<string, unknown> | undefined) => Promise<R>, w: Window, since: string): Promise<{ main: R; body: () => unknown }> {
+  const [cur, prev] = await Promise.all([read("/api/scm/logistic-overview", { from: w.from, to: w.to, gapsSince: since }), read("/api/scm/logistic-overview", { from: w.prev.from, to: w.prev.to })]);
+  const val = (r: R): unknown => (r.ok ? r.value : null);
+  return { main: cur, body: () => summariseDelivery(w, val(cur), val(prev), since) };
+}
 
 /** Keep only the named keys at every object level (rows stay rows). Empty list = unchanged. */
 export function pickFields(v: unknown, fields: readonly string[]): unknown {

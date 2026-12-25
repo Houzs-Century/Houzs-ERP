@@ -24,7 +24,7 @@ describe('the To do reads payment requests', () => {
       ap_invoices: [],
       payment_vouchers: [],
     });
-    const facts = await readFinanceTodoFacts(sb, CO, '2026-12-01', false);
+    const facts = await readFinanceTodoFacts(sb, CO, '2026-12-01', 'jobs');
     expect(facts.requests.map((r) => r.payee).sort()).toEqual(['Kian', 'Mei']);
     expect(facts.refunds).toEqual([
       { requestNo: '2990-PRQ-2611-901', payee: 'Walk-in', amountSen: 168_300, createdOn: '2026-11-20' },

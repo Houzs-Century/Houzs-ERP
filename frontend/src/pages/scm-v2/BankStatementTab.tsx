@@ -29,6 +29,7 @@ import {
   useBookBankReceipt, useMatchBankLine, useMatchBankGroup, useIgnoreBankLine, useUndoBankLine, useSetStatementPeriod, useAutoMatchStatement,
   type BankLine, type BankQrSales, type BankStatement, type Reconciliation, type LedgerEntry } from './bank-queries';
 import { useChargeChoices } from './settlement-queries';
+import { merchantFollowsText } from './bank-follows';
 import { ICON, fmt, btn, softText, danger, good, panel, refusalText } from './settlement-ui';
 import styles from './Suppliers.module.css';
 import grid from './MerchantRecon.module.css';
@@ -118,6 +119,7 @@ const pairsReversed = (n: number) => `${n} pair${n === 1 ? '' : 's'} the bank re
 
 const AutoMatchNow = ({ id }: { id: number }) => {
   const run = useAutoMatchStatement();
+  const qrLines = merchantFollowsText(run.data?.qrLines);
   return (
     <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
       <button type="button" style={{ ...btn(), padding: '2px 8px' }} disabled={run.isPending} onClick={() => run.mutate(id)}>
@@ -137,6 +139,7 @@ const AutoMatchNow = ({ id }: { id: number }) => {
       {run.data && run.data.contraPairs > 0 && (
         <span style={{ fontSize: 'var(--fs-13)', color: good }}>{pairsReversed(run.data.contraPairs)} left out.</span>
       )}
+      {qrLines && <span style={{ fontSize: 'var(--fs-13)' }}>{qrLines}</span>}
       {run.isError && <span style={{ fontSize: 'var(--fs-12)', color: danger }}>{refusalText(run.error, 'The rule did not run.')}</span>}
     </div>
   );

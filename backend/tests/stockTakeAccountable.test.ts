@@ -512,6 +512,22 @@ describe('reopen a cancelled take → OPEN with a fresh snapshot (owner 2026-11-
     expect(cody.counted_qty).toBeNull();   // a fresh count
   });
 
+  test('keepCounts (the AI connector path, owner 2026-12-15): every line and its count stay; system qty is re-read; new SKUs are added uncounted', async () => {
+    const t = reopenTables();
+    t.stock_take_lines.push({ id: 'old-2', stock_take_id: 'st-1', item_code: 'CODY', product_name: 'Cody sofa', variant_key: '', system_qty: 3, counted_qty: 4 });
+    t.inventory_balances.push({ company_id: CO, warehouse_id: 'w1', item_code: 'NEWBIE', variant_key: '', product_name: 'New', qty: 1 });
+    t.v_inventory_all_skus.push({ company_id: CO, warehouse_id: 'w1', item_code: 'NEWBIE', product_name: 'New', category: 'SOFA' });
+    const res = await jsonReq(harness(t).app, '/stock-takes/st-1/reopen', 'PATCH', { keepCounts: true });
+    expect(res.status).toBe(200);
+    expect(t.stock_takes[0].status).toBe('OPEN');
+    const old1 = t.stock_take_lines.find((l) => l.id === 'old-1')!;
+    expect(old1.counted_qty).toBe(2);                 // not in scope now, still kept with its count
+    const cody = t.stock_take_lines.find((l) => l.id === 'old-2')!;
+    expect(cody.counted_qty).toBe(4);                 // the count stays
+    expect(cody.system_qty).toBe(7);                  // re-snapshotted to today's stock
+    expect(t.stock_take_lines.filter((l) => l.item_code === 'CODY')).toHaveLength(1);
+  });
+
   test('only a CANCELLED take reopens — any other status refuses 409 and nothing changes', async () => {
     const t = reopenTables('OPEN');
     const res = await jsonReq(harness(t).app, '/stock-takes/st-1/reopen', 'PATCH');
