@@ -1,5 +1,3 @@
-// What one MRP card says on a phone. The numbers and the allocation are the
-// page's own; this only picks the words.
 import type { MrpLine } from '../../vendor/scm/lib/mrp-queries';
 import type { ModelGroup } from './mrp-model-pipeline';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';

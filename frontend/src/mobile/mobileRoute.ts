@@ -30,7 +30,7 @@ export const PHONE_DOCUMENT_LISTS = [
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const PHONE_VIEWS: Record<string, { param: string; views: readonly string[] }> = {
+const PHONE_VIEWS: Partial<Record<string, { param: string; views: readonly string[] }>> = {
   "/scm/accounting": { param: "tab", views: ["coa"] },
   "/assr": { param: "view", views: ["hub", "cases"] },
   "/projects": { param: "view", views: ["hub", "list", "calendar", "defects"] },
@@ -39,8 +39,9 @@ const PHONE_VIEWS: Record<string, { param: string; views: readonly string[] }> =
 export function phoneScreenShows(location: string): boolean {
   const { path, query } = splitLocation(location);
   const rule = PHONE_VIEWS[path];
-  const asked = rule ? new URLSearchParams(query).get(rule.param) : null;
-  return !asked || !!rule?.views.includes(asked);
+  if (!rule) return true;
+  const asked = new URLSearchParams(query).get(rule.param);
+  return !asked || rule.views.includes(asked);
 }
 
 function normalisePath(pathname: string): string {

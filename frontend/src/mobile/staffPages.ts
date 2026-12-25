@@ -87,15 +87,20 @@ export function findInMenu<T extends MobileDestination>(
 
 /** The name in the phone's top bar: the menu's own word for the address, else the page's name. */
 export function staffPageTitle(tree: readonly NavTab[], location: string): string {
-  let found: string | null = null;
-  const walk = (tab: NavTab) => {
-    if (found) return;
-    if (!tab.children && tab.to && mobileDestinationMatches(location, tab.to) && (tab.to.includes("?") || !location.includes("?"))) {
-      found = tab.label;
-      return;
+  const find = (tab: NavTab): string | null => {
+    if (tab.children) {
+      for (const child of tab.children) {
+        const hit = find(child);
+        if (hit) return hit;
+      }
+      return null;
     }
-    tab.children?.forEach(walk);
+    const isIt = tab.to && mobileDestinationMatches(location, tab.to) && (tab.to.includes("?") || !location.includes("?"));
+    return isIt ? tab.label : null;
   };
-  tree.forEach(walk);
-  return found ?? labelForPath(location.split("?")[0].split("#")[0]);
+  for (const tab of tree) {
+    const hit = find(tab);
+    if (hit) return hit;
+  }
+  return labelForPath(location.split("?")[0].split("#")[0]);
 }

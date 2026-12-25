@@ -1008,7 +1008,6 @@ export const StockTakeDetail = () => {
             <tbody>
               {(() => {
                 const colCount = visibleColumns.length + (isDraft ? 1 : 0);
-                /* data-label names each value when a phone shows the row as a card. */
                 const orderedCells = (cells: Record<CountSheetColumnKey, ReactNode>) => visibleColumns.map((key) => {
                   const cell = cells[key];
                   return isValidElement(cell)

@@ -1,6 +1,3 @@
-// MRP on a phone: one card per row of the computer table, the short answer on
-// the card and every column and order behind "Show all details". Same rows,
-// same picks and same Proceed PO as the computer page.
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { MoreHorizontal, Search, SlidersHorizontal, X } from 'lucide-react';
@@ -21,6 +18,7 @@ const TONE: Record<MrpCardTone, string> = {
   move: 'bg-primary-soft text-primary', wait: 'bg-surface-dim text-ink-muted',
 };
 const BTN = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[13px] font-semibold text-ink disabled:opacity-50';
+const PRIMARY = 'inline-flex min-h-11 items-center justify-center rounded-md border border-primary bg-primary px-3 text-[14px] font-semibold text-white disabled:opacity-50';
 const CHIP = (on: boolean) => `min-h-11 rounded-full border px-4 text-[13px] font-semibold ${on ? 'border-primary bg-primary-soft text-primary' : 'border-border bg-surface text-ink-secondary'}`;
 const TICK = 'h-5 w-5 shrink-0 accent-primary';
 const poAddress = (poNumber: string) => `/scm/purchase-orders?q=${encodeURIComponent(poNumber)}`;
@@ -303,7 +301,7 @@ function FilterSheet({ f, today, rows, onClose }: { f: MrpPhoneFilters; today: s
         </div>
         <div className="grid grid-cols-2 gap-2 border-t border-border p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
           <button type="button" className={BTN} onClick={clear}>Clear</button>
-          <button type="button" className={`${BTN} border-primary bg-primary text-white`} onClick={onClose}>Show {rows} {rows === 1 ? 'row' : 'rows'}</button>
+          <button type="button" className={PRIMARY} onClick={onClose}>Show {rows} {rows === 1 ? 'row' : 'rows'}</button>
         </div>
       </div>
     </div>
@@ -348,7 +346,6 @@ export function MrpPhone(p: MrpPhoneProps) {
     <div className="flex flex-col gap-2.5" data-testid="mrp-phone">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <h1 className="text-[20px] font-bold text-ink">MRP</h1>
           <p className="text-[12px] text-ink-muted">
             {p.computedAt ? `Calculated ${fmtDateTime(p.computedAt)} · ` : ''}
             <button type="button" className="min-h-11 font-semibold text-primary" onClick={p.onRefresh} disabled={p.refreshing}>{p.refreshing ? 'Refreshing...' : 'Refresh'}</button>
@@ -395,7 +392,7 @@ export function MrpPhone(p: MrpPhoneProps) {
         : p.cards.length === 0 ? <p className="p-3 text-[13px] text-ink-muted">{p.emptyText}</p>
         : <ul className="flex flex-col gap-2.5">{p.cards.map((c) => <MrpPhoneCard key={c.group.groupKey} {...c} />)}</ul>}
       <div className="sticky bottom-0 z-10 -mx-3 flex gap-2 border-t border-border bg-surface p-3">
-        <button type="button" className={`${BTN} flex-1 border-primary bg-primary text-white`} disabled={p.proceeding || p.pickedCount === 0} onClick={p.onProceed}>
+        <button type="button" className={`${PRIMARY} flex-1`} disabled={p.proceeding || p.pickedCount === 0} onClick={p.onProceed}>
           {p.proceeding ? 'Processing...' : p.pickedCount > 0 ? `Proceed PO (${p.pickedCount})` : 'Tick what to order'}
         </button>
         {p.transferCount > 0 && <button type="button" className={BTN} onClick={p.onTransfers}>Transfers ({p.transferCount})</button>}

@@ -233,8 +233,6 @@ export const Mrp = () => {
      See docs/bugs/ — the sofa-cover pull-in was dead since the per-category
      tab split. */
   const apiCategory = view === 'sofa' ? null : mrpCategoryOf(view);
-  /* The phone shows on every tab how many rows are still to order, which needs
-     the whole plan (the same read the Sofa tab makes). */
   const wholePlanQ = useMrp({ category: null, warehouseId, includeUndated: showUndated, enabled: isPhone });
   const q = useMrp({ category: apiCategory, warehouseId, includeUndated: showUndated });
   const data = q.data;
@@ -279,7 +277,6 @@ export const Mrp = () => {
 
   const activeView = views.find((v) => v.value === view) ?? views[0]!;
   const unfiltered: MrpFilters = { dateFrom, dateTo, dateBasis, onlyShort: false, search, hideStockCheck, holdSoDocNos, warehouseIds };
-  /* A phone opens on what still has to be ordered; the computer on every row. */
   const onlyShort = onlyShortChoice ?? (isPhone && computeTabModels(data, activeView, unfiltered).models.some((m) => m.shortage > 0));
   const filters: MrpFilters = { ...unfiltered, onlyShort };
   const hasWindow = Boolean(dateFrom || dateTo);
