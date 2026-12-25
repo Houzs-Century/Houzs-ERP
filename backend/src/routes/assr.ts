@@ -74,6 +74,7 @@ import { todayMyt } from "../scm/lib/my-time";
 import { assrExportShowsCost, buildAssrCasesCsv } from "./lib/assr-export-csv";
 import { caseCompanySql, namedSupplierGroups, showErpSupplierNames, withErpSuppliers } from "../services/assrCreditorFill";
 import { NOT_A_PICTURE, pictureTypeOf } from "../lib/file-content";
+import { loadPeopleNames } from "../services/peopleNames";
 
 type HandlerCtx = Context<{ Bindings: Env }, "/:id/cost-suggestion">;
 const app = new Hono<{ Bindings: Env }>();
@@ -532,6 +533,10 @@ export const assrCostSuggestionHandler = async (c: HandlerCtx) => {
 };
 app.get("/:id/cost-suggestion", requireServiceCaseAccess(), assrCostSuggestionHandler);
 
+
+app.get("/people", requireServiceCaseAccess(), async (c) =>
+  c.json({ people: await loadPeopleNames(c, assrCompanyIds(c)) }),
+);
 
 app.get("/summary", requirePermission("service_cases.read"), async (c) => {
   const win = assrWindow({ from: c.req.query("from"), to: c.req.query("to"), since_days: c.req.query("since_days") });

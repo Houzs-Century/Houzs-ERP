@@ -52,6 +52,11 @@ follows the new SLA at once.
 ## Permissions
 
 - `service_cases.read` / `.create` / `.write` / `.manage` / `.approve`.
+- **Assignee names** `GET /api/assr/people` (`requireServiceCaseAccess`): id,
+  name and department of active staff holding a grant for one of the caller's
+  companies; nothing else. Outsourced positions are left out. The pickers and
+  the assigned filter use it (`hooks/peopleReads`), so none of them needs
+  `users.read`.
 - **Read + create admission** (`requireServiceCaseAccess`): passes if the
   caller holds any listed permission, **or** holds any company grant
   (`holdsAnyCompanyGrant`), **or** is a director. Not job-title based.
