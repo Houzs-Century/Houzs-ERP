@@ -2,6 +2,8 @@ import type { AuthUser } from "./auth";
 import type { DocRead } from "./mcp-get-document";
 import type { ReviewPair, ReviewResult } from "./mcp-route-reviews";
 import { inLine as show } from "./mcp-shown";
+import { POS_COMBO_COMPANY_CODE } from "../scm/lib/pos-sofa-combos";
+import { ORDINARY_SOFA_TIER, SOFA_PRICE_TIERS } from "../scm/shared/sofa-combo-pricing";
 import { fmtDate } from "../../../shared/src/vendor/shared/format";
 
 type Obj = Record<string, unknown>;
@@ -65,24 +67,26 @@ export async function reviewLateDay(deps: Deps, body: Obj, company: string | nul
 }
 
 const MOST_FABRICS = 60;
-const TIER_WORDS: Record<string, string> = { PRICE_1: "Price 1", PRICE_2: "Price 2", PRICE_3: "Price 3", PRICE_4: "Price 4" };
-const USUAL_TIER = "PRICE_2";
+const tierWord = (code: unknown): string | null => {
+  const at = SOFA_PRICE_TIERS.findIndex((t) => t === code);
+  return at < 0 ? null : `Price ${at + 1}`;
+};
 
 const tierNow = (f: Obj): string => {
-  const own = TIER_WORDS[String(f.pos_sofa_price_tier)];
+  const own = tierWord(f.pos_sofa_price_tier);
   if (own) return own;
-  const houzs = TIER_WORDS[String(f.sofa_price_tier)];
-  return houzs ? `${houzs} (taken from the Houzs fabric list)` : `${TIER_WORDS[USUAL_TIER]} (the usual price, nothing is set)`;
+  const houzs = tierWord(f.sofa_price_tier);
+  return houzs ? `${houzs} (taken from the Houzs fabric list)` : `${tierWord(ORDINARY_SOFA_TIER)} (the usual price, nothing is set)`;
 };
 
 /** Every fabric by code and name with the tier it sells at now: the route itself takes only record ids. */
 export async function reviewFabricTier(deps: Deps, body: Obj, company: string | null): Promise<ReviewResult> {
-  if (company !== "2990") return refuse("sofas are priced by fabric for 2990 only, so ask for it with company 2990");
+  if (company !== POS_COMBO_COMPANY_CODE) return refuse(`sofas are priced by fabric for ${POS_COMBO_COMPANY_CODE} only, so ask for it with company ${POS_COMBO_COMPANY_CODE}`);
   const ids = Array.isArray(body.ids) ? [...new Set(body.ids.filter((x): x is string => typeof x === "string" && x !== ""))] : [];
   if (!ids.length || !Array.isArray(body.ids) || ids.length !== body.ids.length) return refuse("each fabric must be given once, by the ID the fabric list shows");
   if (ids.length > MOST_FABRICS) return refuse(`${ids.length} fabrics are too many to show you on one card. Ask for ${MOST_FABRICS} or fewer at a time`);
-  const to = typeof body.tier === "string" ? TIER_WORDS[body.tier] : undefined;
-  if (!to) return refuse("the price tier must be PRICE_1, PRICE_2, PRICE_3 or PRICE_4");
+  const to = tierWord(body.tier);
+  if (!to) return refuse(`the price tier must be one of ${SOFA_PRICE_TIERS.join(", ")}`);
   const r = await deps.read("/api/scm/fabric-tracking/lite", company);
   if (!r.ok) return refuse(`the fabrics could not be read as you (HTTP ${r.status})`);
   const all = new Map(list(obj(r.value).fabrics).map((f) => [String(f.id), f]));
