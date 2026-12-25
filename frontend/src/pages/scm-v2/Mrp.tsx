@@ -54,6 +54,9 @@ import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/Layout';
 import styles from './Mrp.module.css';
 import { MrpStockSourceTip } from './MrpStockSourceTip';
+import { MrpPhone } from './MrpPhone';
+import { moveFromOf } from './mrp-phone';
+import { useIsMobile } from '../../mobile/useIsMobile';
 import { useMrpTransferSuggestions } from '../../vendor/scm/lib/mrp-transfer-queries';
 import { qtyLeftToOrder } from '../../vendor/shared/mrp-transfer-cover';
 import { todayMY } from '../../vendor/shared/format';
@@ -187,7 +190,9 @@ export const Mrp = () => {
      itself is still computed and tested server-side (MrpResult.undated,
      backend/src/scm/routes/mrp.test.ts); nothing on this page reads it now. */
   const [showUndated, setShowUndated] = useState<boolean>(false);
-  const [onlyShort, setOnlyShort] = useState<boolean>(false);
+  const [onlyShortChoice, setOnlyShort] = useState<boolean | null>(null);
+  const isPhone = useIsMobile();
+  const [tableOnPhone, setTableOnPhone] = useState(false);
   const [hideStockCheck, setHideStockCheck] = useState<boolean>(true);
   const [showHoldList, setShowHoldList] = useState(false);
   /* Owner 2026-09-11 — "我的 MRP 也要有 search 的功能，要不然我都找不出 MRP 的
@@ -228,6 +233,9 @@ export const Mrp = () => {
      See docs/bugs/ — the sofa-cover pull-in was dead since the per-category
      tab split. */
   const apiCategory = view === 'sofa' ? null : mrpCategoryOf(view);
+  /* The phone shows on every tab how many rows are still to order, which needs
+     the whole plan (the same read the Sofa tab makes). */
+  const wholePlanQ = useMrp({ category: null, warehouseId, includeUndated: showUndated, enabled: isPhone });
   const q = useMrp({ category: apiCategory, warehouseId, includeUndated: showUndated });
   const data = q.data;
   const holdSoDocNos = data?.holdSoDocNos ?? NO_HOLD_SOS;
@@ -270,7 +278,10 @@ export const Mrp = () => {
   const runKeyRef = useRef<string | null>(null);
 
   const activeView = views.find((v) => v.value === view) ?? views[0]!;
-  const filters: MrpFilters = { dateFrom, dateTo, dateBasis, onlyShort, search, hideStockCheck, holdSoDocNos, warehouseIds };
+  const unfiltered: MrpFilters = { dateFrom, dateTo, dateBasis, onlyShort: false, search, hideStockCheck, holdSoDocNos, warehouseIds };
+  /* A phone opens on what still has to be ordered; the computer on every row. */
+  const onlyShort = onlyShortChoice ?? (isPhone && computeTabModels(data, activeView, unfiltered).models.some((m) => m.shortage > 0));
+  const filters: MrpFilters = { ...unfiltered, onlyShort };
   const hasWindow = Boolean(dateFrom || dateTo);
   /* Tab category funnel -> date window -> grouper -> only-shortages -> search,
      as ONE shared function so the screen and the workbook export can never
@@ -816,8 +827,74 @@ export const Mrp = () => {
     ? new Set(displayModels.map((m) => m.groupKey))
     : expandedModels;
 
+  const phone = isPhone && !tableOnPhone;
+  const moreItems = [
+    { label: 'Expand all', onSelect: expandAll, disabled: false },
+    { label: 'Collapse all', onSelect: collapseAll, disabled: false },
+    ...(canWriteScmConfig ? [{ label: 'Lead times', onSelect: () => setShowLeadTimes(true), disabled: false }] : []),
+    ...(isAdmin ? [{ label: backfilling ? 'Re-binding...' : 'Re-bind warehouses', onSelect: onBackfillWarehouses, disabled: backfilling }] : []),
+  ];
+  const today = todayMyt();
+
+  const phonePage = () => (
+    <MrpPhone
+      tabs={views.map((t) => ({
+        value: t.value, label: t.label,
+        toOrder: wholePlanQ.data
+          ? computeTabModels(wholePlanQ.data, t, { ...unfiltered, search: '' }).models.filter((m) => m.shortage > 0).length
+          : null,
+      }))}
+      view={view} onView={switchView}
+      computedAt={data?.computedAt ?? null} refreshing={refreshing} onRefresh={recalculatePlan}
+      transferNote={transfers && transferSum.moved > 0 ? `${transferSum.moved} of ${transferSum.short} short units can be moved from other places instead of ordered.` : null}
+      search={search} onSearch={setSearch} today={today}
+      filters={{
+        dateBasis, dateFrom, dateTo, onDateBasis: setDateBasis, onRange: (f, t) => { setDateFrom(f); setDateTo(t); },
+        warehouses: data?.warehouses ?? [], warehouseIds, onWarehouses: setWarehouseIds,
+        showUndated, onShowUndated: setShowUndated, hideStockCheck, onHideStockCheck: setHideStockCheck, stockCheckLines,
+        onEditList: canWriteScmConfig ? () => setShowHoldList(true) : null,
+        transferFromAll: transfers || allTransfers ? transferFromAll : null, onTransferFromAll: setTransferFromAll,
+        poMode, onPoMode: setPoMode,
+      }}
+      onlyShort={onlyShort} onOnlyShort={setOnlyShort}
+      counts={{ toOrder: models.filter((m) => m.shortage > 0).length, all: models.length }}
+      loading={q.isLoading} error={q.isError ? (q.error instanceof Error ? q.error.message : 'Failed to load') : null}
+      emptyText={search.trim() ? `No rows match "${search.trim()}" on this tab.`
+        : onlyShort ? 'Nothing needs ordering on this tab.'
+        : hasWindow ? 'No demand delivering in this window.' : 'No open sales order demand for this filter.'}
+      cards={displayModels.map((g) => {
+        const skus = isSofa ? [] : g.variants.flatMap((v) => suggestionForSku(transfers, v) ?? []);
+        const sofa = isSofa ? sofaSuggestionsFor(transfers, g.warehouseId, g.itemCode) : [];
+        return {
+          group: g, isSofa, today, controls: lineControls,
+          open: expandedModels.has(g.groupKey),
+          onToggleOpen: () => setExpandedModels((prev) => {
+            const next = new Set(prev);
+            if (!next.delete(g.groupKey)) next.add(g.groupKey);
+            return next;
+          }),
+          moveFrom: moveFromOf(g, skus, sofa, transferPicks, leftToOrder),
+          transferCell: skus.length + sofa.length > 0 ? <TransferCell skus={skus} sofa={sofa} picks={transferPicks} /> : null,
+          transferPanels: transferPanelRows(g),
+          advice: <TransferAdviceChips advice={rowAdvice(g)} onOpen={(id) => openRowAdvice(g, id)} />,
+          riders: isSofa ? (accessoryBySoDoc.get(g.itemCode) ?? []) : [],
+        };
+      })}
+      menu={[
+        { label: exporting ? 'Exporting...' : `Export ${activeView.label} to Excel`, onSelect: onExportCurrentTab, disabled: exporting },
+        { label: 'Export all tabs to Excel', onSelect: onExportWorkbook, disabled: exporting },
+        { label: 'Table view', onSelect: () => setTableOnPhone(true), disabled: false },
+        ...moreItems,
+      ]}
+      tickableCount={shortCount} pickedCount={selectedShortCount} onTickAll={toggleSelectAll}
+      proceeding={createPos.isPending} onProceed={onProceed}
+      transferCount={transfers ? transferSum.transfers : 0} onTransfers={() => setShowTransfer(true)}
+    />
+  );
+
   return (
     <div className="space-y-4">
+      {phone ? phonePage() : (<>
       <PageHeader
         eyebrow="Planning"
         title="MRP · Stock Status Report"
@@ -830,12 +907,7 @@ export const Mrp = () => {
                 <ArrowLeftRight {...ICON} /> Review {transferSum.transfers} {transferSum.transfers === 1 ? 'transfer' : 'transfers'}
               </button>
             )}
-            <MoreMenu items={[
-              { label: 'Expand all', onSelect: expandAll, disabled: false },
-              { label: 'Collapse all', onSelect: collapseAll, disabled: false },
-              ...(canWriteScmConfig ? [{ label: 'Lead times', onSelect: () => setShowLeadTimes(true), disabled: false }] : []),
-              ...(isAdmin ? [{ label: backfilling ? 'Re-binding...' : 'Re-bind warehouses', onSelect: onBackfillWarehouses, disabled: backfilling }] : []),
-            ]} />
+            <MoreMenu items={isPhone ? [{ label: 'Card view', onSelect: () => setTableOnPhone(false), disabled: false }, ...moreItems] : moreItems} />
           </div>
         }
         primaryAction={
@@ -954,6 +1026,7 @@ export const Mrp = () => {
           : 'No open Sales-Order demand for this filter.'
         }
       />
+      </>)}
 
       {dialog && dialog.kind === 'confirm' && (
         <div className={styles.dialogBackdrop} onClick={() => setDialog(null)}>
