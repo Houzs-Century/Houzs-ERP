@@ -13,6 +13,7 @@ const CONSTS = {
     const list = /BACKDATE_DECIDER_PERMS[^=]*=\s*\[([^\]]*)\]/.exec(src)?.[1] ?? "";
     return list.split(",").map((s) => s.trim()).map((s) => (s === "PAYMENT_BACKDATE_KEY" ? key : s.replace(/^['"]|['"]$/g, "")));
   },
+  HR_PAGE_PERMS: () => strList(/HR_PAGE_PERMS[^=]*=\s*\[([^\]]*)\]/.exec(fs.readFileSync(path.join(REPO, "frontend/src/lib/hrPagePerms.ts"), "utf8"))?.[1] ?? ""),
 };
 
 const strList = (s) => [...s.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);

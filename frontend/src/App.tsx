@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { BACKDATE_DECIDER_PERMS } from "./vendor/scm/lib/payment-backdate-perms";
+import { HR_PAGE_PERMS } from "./lib/hrPagePerms";
 import { Routes, Route, Navigate, useParams, createRoutesFromChildren, matchRoutes } from "react-router-dom";
 import { lazyPage, preloadElementChunks } from "./lib/lazyPage";
 import { Layout } from "./components/Layout";
@@ -790,7 +791,7 @@ const APP_ROUTES = (
         <Route path="/scm/stock-take-approvals" element={<Guard anyPerm={["*", "scm.stock_take.supervise"]}><Scm2990Shell><ScmStockTakeApprovalsV2 /></Scm2990Shell></Guard>} />
         <Route path="/scm/hr/commission" element={<Guard anyPerm={["*", "scm.hr.read", "scm.hr.manage"]}><Scm2990Shell><ScmHrCommission /></Scm2990Shell></Guard>} />
         <Route path="/scm/hr/settings" element={<Guard anyPerm={["*", "scm.hr.manage"]}><Scm2990Shell><ScmHrSettings /></Scm2990Shell></Guard>} />
-        <Route path="/hr/employees" element={<Guard anyPerm={["*", "hr.employees.read", "hr.employees.manage", "hr.attendance.read", "hr.ot.confirm", "hr.leave.approve", "hr.punch.approve"]}><HrEmployees /></Guard>} />
+        <Route path="/hr/employees" element={<Guard anyPerm={HR_PAGE_PERMS}><HrEmployees /></Guard>} />
         <Route path="/my-requests" element={<MyRequests />} />
         <Route path="/scm/purchase-returns" element={<ScmGuard area="scm.procurement.pr"><Scm2990Shell><ScmPurchaseReturnsV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/purchase-returns/new" element={<ScmGuard area="scm.procurement.pr"><Scm2990Shell><ScmPurchaseReturnNewV2 /></Scm2990Shell></ScmGuard>} />
