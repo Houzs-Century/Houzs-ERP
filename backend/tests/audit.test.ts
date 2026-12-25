@@ -15,6 +15,8 @@ beforeAll(async () => {
   const user = await env.DB.prepare(
     `INSERT INTO users (email, name, password_hash, role_id, status, joined_at) VALUES ('zztest-audit@test.local', 'ZZTEST', '', ?, 'active', datetime('now'))`,
   ).bind(role.meta.last_row_id).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_companies (user_id INTEGER, company_id INTEGER)`).run();
+  await env.DB.prepare(`INSERT INTO user_companies VALUES (?, 1), (7, 1)`).bind(user.meta.last_row_id).run();
   ADMIN.Authorization = `Bearer ${await createSession(env as unknown as Env, Number(user.meta.last_row_id))}`;
 });
 

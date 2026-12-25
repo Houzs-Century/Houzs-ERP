@@ -21,7 +21,7 @@ export async function targetWithinActorCompanies(
       ok: false,
       body: {
         error: "companies_unread",
-        message: "The companies you work in could not be read just now, so nothing was changed. Please try again.",
+        message: "The companies you work in could not be read just now. Please try again.",
       },
     };
   }
