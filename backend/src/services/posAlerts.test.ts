@@ -1,5 +1,3 @@
-// Who a till warning and the end-of-event summary tell: the POS desk of that
-// company and the event's person in charge, in the app, never by mail.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../types";
 

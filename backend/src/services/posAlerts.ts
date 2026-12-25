@@ -51,7 +51,6 @@ function alertBody(type: AlertType, t: TerminalFacts, detail: Record<string, unk
   return `The event ended on ${fmtDate(String(detail.event_end ?? ""))} and ${till} still has ${t.pending_count} bill(s), ${fmtSen(t.pending_amount_sen)}, not sent${detail.never_synced ? ". It never synced during the event" : ""}. Sync the device or import its backup file so the event's sales and stock are complete. ${WHERE_SYNC}`;
 }
 
-/** The POS desk of the company, plus the person in charge of the event. */
 async function eventPeople(db: Db, companyId: number, deskIds: number[], projectId: number | null): Promise<number[]> {
   if (projectId == null) return deskIds;
   const rows = await db.execute<{ id: number | string }>(sql`
@@ -117,7 +116,6 @@ export async function runPosAlerts(env: Env, nowMs = Date.now()): Promise<PosAle
   return out;
 }
 
-/** One notice per finished event. email_sent_at, last_resent_at and summary_sent_at record when people were told. */
 async function tellDueSummaries(env: Env, db: Db, companyId: number, desk: number[], terminals: TerminalFacts[], nowMs: number): Promise<number> {
   const events = await db.execute<{ id: number | string; project_id: number | string; name: string; end_date: string | null; summary_sent_at: string | Date | null }>(sql`
     SELECT l.id, l.project_id, p.name, p.end_date::text AS end_date, l.summary_sent_at

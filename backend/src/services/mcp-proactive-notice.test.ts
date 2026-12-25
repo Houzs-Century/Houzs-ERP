@@ -1,5 +1,3 @@
-// Who the morning brief and an urgent alert tell: only the person who opted in,
-// with a notice in the app, never by mail.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../types";
 

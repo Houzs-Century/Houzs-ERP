@@ -151,7 +151,6 @@ export function BriefEmails() {
     }
   }, []);
 
-  // The brief notice leads here with ?brief=1.
   const allowed = view?.allowed === true;
   useEffect(() => {
     if (askedForBrief && allowed) void show();

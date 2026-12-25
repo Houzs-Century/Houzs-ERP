@@ -60,7 +60,6 @@ export async function isChannelEnabled(env: Env, purpose: EmailPurpose): Promise
   const master = await readSetting<{ value: boolean }>(env, "email.enabled");
   if (master && master.value === false) return false;
   if (purpose === "generic") return true;
-  // A purpose that is no longer in the list (an old outbox row) is switched off.
   const channel = EMAIL_CHANNELS.find((c) => c.purpose === purpose);
   if (!channel) return false;
   const s = await readSetting<{ value: boolean }>(env, `email.${channel.purpose}`);

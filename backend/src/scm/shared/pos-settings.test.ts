@@ -29,7 +29,6 @@ describe("pos-settings", () => {
     expect(g.idle_logout_minutes).toBe(30);
     expect(g.price_override).toBe("OFF");
     expect(g.payment_methods).toEqual({ QR: true, CREDIT: true, DEBIT: true, EWALLET: true, CASH: true });
-    // A value stored or sent by an older screen is ignored, not an error.
     expect(g).not.toHaveProperty("alert_email");
     expect(g).not.toHaveProperty("daily_summary_email");
     expect((g as Record<string, unknown>).surprise).toBeUndefined();

@@ -141,7 +141,6 @@ export async function showBrief(k: InnerCaller, userId: number, nowMs: number): 
   return { ok: true, brief: got.content };
 }
 
-/** Tell one person their brief is ready (the cron, after its claim). */
 async function tellBrief(k: InnerCaller, userId: number, nowMs: number): Promise<"sent" | "skipped"> {
   const t0 = Date.now();
   const got = await buildBrief(k, userId, nowMs, false);

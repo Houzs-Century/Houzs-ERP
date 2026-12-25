@@ -110,7 +110,6 @@ async function tellOverdue(
   }
 }
 
-/** The one person above the assignee, if that account is active and has not muted service-case alerts. */
 async function activeDirectManager(env: Env, userId: number): Promise<number | null> {
   const [step] = await uplineChainSteps(env, userId, 1);
   if (!step) return null;
