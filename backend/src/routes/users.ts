@@ -656,6 +656,15 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     }
   }
 
+  const held = allowedCompanyIds(c);
+  const defaultCompanyId = held === undefined || held.includes(1) ? 1 : (activeCompanyId(c) ?? held[0]);
+  const inviteCompanyIds = !inviteScope.scoped && Array.isArray(body.company_ids) && body.company_ids.length > 0
+    ? body.company_ids
+    : [defaultCompanyId];
+  if (held !== undefined && !inviteCompanyIds.some((n) => held.includes(Number(n)))) {
+    return c.json({ error: "Choose a company you work in for this member." }, 400);
+  }
+
   const existing = await db
     .select({ id: users.id, status: users.status, department_id: users.department_id })
     .from(users)
@@ -743,11 +752,6 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     .delete(invitations)
     .where(and(eq(invitations.email, email), isNull(invitations.accepted_at)));
 
-  const held = allowedCompanyIds(c);
-  const defaultCompanyId = held === undefined || held.includes(1) ? 1 : (activeCompanyId(c) ?? held[0]);
-  const inviteCompanyIds = !inviteScope.scoped && Array.isArray(body.company_ids) && body.company_ids.length > 0
-    ? body.company_ids
-    : [defaultCompanyId];
   if (userId) await setUserCompanies(c, userId, inviteCompanyIds);
 
   let emailAlias: string | null = null;
@@ -1072,7 +1076,8 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     delete body.email_alias;
     delete body.can_create_projects;
     delete body.can_view_other_sales;
-    if (current[0].status === "disabled" && body.status === "active") {
+    if (body.status === current[0].status) body.status = undefined;
+    else if (current[0].status === "disabled" && body.status === "active") {
       return c.json({ error: "Only an admin can enable a disabled account. Ask an admin to bring it back." }, 403);
     }
   }
@@ -1294,6 +1299,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
   }
   if (body.email_alias !== undefined) delete set.email_alias;
 
+  if (body.password || (set.email !== undefined && set.email !== current[0].email)) await cancelResetLinks(c.env, id);
   if (Object.keys(set).length > 0) {
     const result = await db.update(users).set(set).where(eq(users.id, id));
     if (!result.count) return c.json({ error: "User not found" }, 404);
@@ -1331,7 +1337,6 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
 
   const reEnabled = body.status === "active" && current[0].status === "disabled";
   if (body.password || body.status === "disabled" || reEnabled) await revokeUserTokens(c.env.DB, id);
-  if (body.password || (set.email !== undefined && set.email !== current[0].email)) await cancelResetLinks(c.env, id);
   if (body.password && id !== me.id && body.status !== "disabled") {
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));
