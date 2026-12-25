@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { LogIn, KeyRound, Mail, Eye, EyeOff } from "lucide-react";
+import { LogIn, KeyRound, Mail, Eye, EyeOff, ShieldOff } from "lucide-react";
 import { api } from "../../api/client";
 import {
   requirePasswordChange,
   requirePasswordChangeConfirmText,
   requirePasswordChangeDoneText,
 } from "../../lib/requirePasswordChange";
+import { resetTwoStep, resetTwoStepConfirmText, resetTwoStepDoneText } from "../../lib/resetTwoStep";
 import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
 import { useDialog } from "../../hooks/useDialog";
@@ -85,7 +86,7 @@ export function TeamMemberProfile({
 
   const [newPw, setNewPw] = useState("");
   const [showPw, setShowPw] = useState(false);
-  const [pwBusy, setPwBusy] = useState<null | "set" | "link" | "require">(null);
+  const [pwBusy, setPwBusy] = useState<null | "set" | "link" | "require" | "twostep">(null);
 
   const [draft, setDraft] = useState(() => ({
     name: member.name ?? "",
@@ -251,6 +252,19 @@ export function TeamMemberProfile({
       toast.success(requirePasswordChangeDoneText(member.email, ended));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not require a password change");
+    } finally {
+      setPwBusy(null);
+    }
+  }
+
+  async function resetTwoStepSignIn() {
+    if (!(await dialog.confirm(resetTwoStepConfirmText(member.email)))) return;
+    setPwBusy("twostep");
+    try {
+      await resetTwoStep(member.id);
+      toast.success(resetTwoStepDoneText(member.email));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not reset two-step sign-in");
     } finally {
       setPwBusy(null);
     }
@@ -688,6 +702,20 @@ export function TeamMemberProfile({
                     onClick={requireNewPassword}
                   >
                     {pwBusy === "require" ? "Working…" : "Require password change"}
+                  </Button>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-border-subtle pt-3">
+                  <span className="text-[11.5px] text-ink-muted">
+                    Lost the phone with their authenticator app? Switch two-step sign-in off so
+                    they can get back in.
+                  </span>
+                  <Button
+                    variant="secondary"
+                    icon={<ShieldOff size={14} />}
+                    disabled={pwBusy !== null}
+                    onClick={resetTwoStepSignIn}
+                  >
+                    {pwBusy === "twostep" ? "Working…" : "Reset two-step sign-in"}
                   </Button>
                 </div>
               </div>

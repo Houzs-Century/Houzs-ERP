@@ -11,6 +11,7 @@ import {
   requirePasswordChangeConfirmText,
   requirePasswordChangeDoneText,
 } from "../lib/requirePasswordChange";
+import { resetTwoStep, resetTwoStepConfirmText, resetTwoStepDoneText } from "../lib/resetTwoStep";
 
 
 const str = (v: unknown): string => {
@@ -30,7 +31,7 @@ export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: 
   const notify = useNotify();
   const confirm = useConfirm();
   const prompt = usePrompt();
-  const [busy, setBusy] = useState<null | "reset" | "resend" | "setpw" | "require">(null);
+  const [busy, setBusy] = useState<null | "reset" | "resend" | "setpw" | "require" | "twostep">(null);
   const id = str(row?.id);
   const email = str(row?.email);
   const status = String(row?.status ?? "").toLowerCase();
@@ -125,6 +126,19 @@ export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: 
     }
   };
 
+  const resetTwoStepSignIn = async () => {
+    if (!(await confirm({ title: "Reset two-step sign-in?", body: resetTwoStepConfirmText(email), confirmLabel: "Reset" }))) return;
+    setBusy("twostep");
+    try {
+      await resetTwoStep(id);
+      await notify({ title: "Two-step sign-in reset", body: resetTwoStepDoneText(email) });
+    } catch (e) {
+      await notify({ title: "Couldn't reset", body: e instanceof Error ? e.message : "Please try again." });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const isInvited = status === "invited";
   return (
     <>
@@ -144,6 +158,9 @@ export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: 
             </button>
             <button className="btn" disabled={busy !== null} onClick={requireNewPassword} style={{ opacity: busy !== null ? 0.6 : 1 }}>
               {busy === "require" ? "Working…" : "Require password change"}
+            </button>
+            <button className="btn" disabled={busy !== null} onClick={resetTwoStepSignIn} style={{ opacity: busy !== null ? 0.6 : 1 }}>
+              {busy === "twostep" ? "Working…" : "Reset two-step sign-in"}
             </button>
           </>
         )}

@@ -60,6 +60,13 @@ Sales-Director carve-out for their own department.
   and follows its name (an unknown name is full) until it is set there.
   Renaming a Title no longer changes anyone's access once its row exists.
 
+## Two-step sign-in reset
+
+`POST /api/users/:id/totp/disable` (`users.manage` + the account-takeover company
+rule) switches a member's two-step sign-in off. "Reset two-step sign-in" on the
+desktop profile's Account access card and in the phone's member actions; both
+read `lib/resetTwoStep.ts`.
+
 ## Crew PIN sign-in (staff code + PIN)
 
 For drivers and helpers with no usable email (issue #5459 R3).

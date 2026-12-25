@@ -47,19 +47,35 @@ function remember(m: Manager, keep: boolean, email: string): void {
 
 const contextFor = async (token: string): Promise<ManagerContext> => adminApi.get<ManagerContext>(token, "/api/pos-admin/device/context");
 
-/** Sign in; a staff account without pos.manage is refused by the context call. */
-export async function managerLogin(email: string, password: string, keep: boolean): Promise<{ manager: Manager; context: ManagerContext }> {
-  const r = await adminApi.login(email.trim(), password);
+export type ManagerSignIn =
+  | { kind: "code"; challenge: string }
+  | { kind: "ok"; manager: Manager; context: ManagerContext };
+
+async function open(token: string, keep: boolean, email: string): Promise<ManagerSignIn> {
   let context: ManagerContext;
   try {
-    context = await contextFor(r.token);
+    context = await contextFor(token);
   } catch (e) {
-    void adminApi.logout(r.token);
+    void adminApi.logout(token);
     throw new Error(/403|forbid/i.test(e instanceof Error ? e.message : "") ? "This account may not manage POS. Ask the owner for the POS Admin permission." : e instanceof Error ? e.message : "Sign-in failed");
   }
-  const manager = { token: r.token, user: context.user };
+  const manager = { token, user: context.user };
   remember(manager, keep, email);
-  return { manager, context };
+  return { kind: "ok", manager, context };
+}
+
+/** Sign in; a staff account without pos.manage is refused by the context call. */
+export async function managerLogin(email: string, password: string, keep: boolean): Promise<ManagerSignIn> {
+  const r = await adminApi.login(email.trim(), password);
+  if (r.totp_required && r.challenge) return { kind: "code", challenge: r.challenge };
+  if (!r.token) throw new Error("Sign-in failed. Please try again.");
+  return open(r.token, keep, email);
+}
+
+/** Second step for an account with two-step sign-in on. */
+export async function managerVerifyCode(challenge: string, code: string, keep: boolean, email: string): Promise<ManagerSignIn> {
+  const r = await adminApi.totp(challenge, code.trim());
+  return open(r.token, keep, email);
 }
 
 /** "Continue as <name>": the kept session, checked against the ERP first.

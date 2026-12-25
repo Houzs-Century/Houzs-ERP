@@ -226,7 +226,7 @@ export function LoginScreen() {
     setErr(null);
     setBusy(true);
     try {
-      await verifyTotpLogin(challenge!, code.trim());
+      await verifyTotpLogin(challenge!, code.trim(), crew ? true : remember);
     } catch (e: any) {
       setErr(e?.message || "That code didn't work — try the current code or a backup code.");
     } finally {
