@@ -23,6 +23,7 @@ import { ThreadFileChips, type ThreadFilePreview } from "./ThreadFileChips";
 import { EMAIL_FRAME_SANDBOX, emailSrcDoc } from "./mail-email-frame";
 import { PendingAcks } from "./mail-acks";
 import { FolderItem, MyMailboxNav, ReachTag, VisibilityPanel } from "./mail-sidebar";
+import { MailNoticeBar } from "./mail-notices";
 import { UnassignedPanel } from "./UnassignedPanel";
 import { useUnassignedSummary } from "./mail-unassigned";
 import {
@@ -1349,6 +1350,8 @@ export function MailInbox() {
           )}
         </div>
       </div>
+
+      <MailNoticeBar className="" />
 
       {error && (
         <div className="rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">

@@ -52,6 +52,7 @@ import { MobileMessageAcks, MobileNeedsAck, MobilePendingAcks, MobileReadBy } fr
 import type { AckState, ThreadReaders } from "../pages/MailCenter/mail-acks";
 import { MobileVisibility } from "./MobileMailPersonal";
 import { reachTagOf, useMailVisibility } from "../pages/MailCenter/mail-sidebar";
+import { MailNoticeBar } from "../pages/MailCenter/mail-notices";
 import "./mobile.css";
 import { fmtDate, fmtDateTime, fmtTime as fmtClock } from "../../../shared/src/vendor/shared/format";
 import { mytDayOf, todayMyt } from "../vendor/scm/lib/dates";
@@ -449,6 +450,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
           </button>
         </div>
         <div className="scr-title" style={{ marginBottom: 9 }}>Mail Center</div>
+        <MailNoticeBar className="mb-2" />
 
         <select
           value={mailbox}

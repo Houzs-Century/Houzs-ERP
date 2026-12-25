@@ -203,6 +203,25 @@ export function isQuotaRefusal(reason: string | null): boolean {
   return /daily_quota_exceeded|monthly_quota_exceeded/.test(reason ?? "");
 }
 
+const logTime = (s: string) => Date.parse(s.includes("T") ? s : `${s.replace(" ", "T")}Z`);
+
+/** A mail was refused for the email limit within `windowMs` and none has been sent since. */
+export async function mailHeldByLimit(env: Env, windowMs: number, nowMs: number): Promise<boolean> {
+  const since = nowMs - windowMs;
+  const refused = await env.DB.prepare(
+    `SELECT id, created_at FROM email_log
+      WHERE created_at >= ? AND (error LIKE '%daily_quota_exceeded%' OR error LIKE '%monthly_quota_exceeded%')
+      ORDER BY id DESC LIMIT 1`,
+  )
+    .bind(new Date(since).toISOString().slice(0, 10))
+    .first<{ id: number; created_at: string }>();
+  if (!refused || !(logTime(refused.created_at) >= since)) return false;
+  const sentSince = await env.DB.prepare(`SELECT id FROM email_log WHERE id > ? AND status = 'sent' LIMIT 1`)
+    .bind(refused.id)
+    .first<{ id: number }>();
+  return !sentSince;
+}
+
 /** Why a mail did not go, in words for the person who pressed the button. Null when it went. */
 export function emailProblem(result: SendResult): string | null {
   if (result.status === "sent") return null;
@@ -362,6 +381,8 @@ export async function claimOutboxRow(env: Env, id: string, nowMs: number): Promi
   return row ? { attempts: Number(row.attempts ?? 0) } : null;
 }
 
+const REFUSAL_LOG_EVERY_MS = 30 * 60_000;
+
 export async function drainEmailOutbox(
   env: Env,
   limit = 25,
@@ -446,6 +467,9 @@ export async function drainEmailOutbox(
     });
     if (isQuotaRefusal(result.reason ?? null)) {
       await env.DB.prepare(`UPDATE email_outbox SET last_error=?, claimed_at=NULL WHERE id=?`).bind(result.reason ?? null, r.id).run();
+      if (!(await mailHeldByLimit(env, REFUSAL_LOG_EVERY_MS, Date.now()))) {
+        await logEmail(env, { to: r.to_address, subject: r.subject, html: "", purpose: r.purpose, refType: r.ref_type ?? undefined, refId: r.ref_id ?? undefined }, result);
+      }
       break;
     }
     const attempts = claim.attempts + 1;

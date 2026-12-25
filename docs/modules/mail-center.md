@@ -30,6 +30,11 @@ Reply guard (`routes/mail-reply-guard.ts`): the reply box posts `POST /threads/:
 
 Reply-all precedence: an explicit `to` from the caller always wins; otherwise To becomes the newest INBOUND message's `from_address` (falling back to the thread's `counterparty_email` only when there is no inbound message at all); when `replyAll: true` and the caller sent no `cc`, Cc is rebuilt from that inbound message's To+Cc, minus the caller's own mailbox-scope addresses and minus anyone already on To. Bcc is never reconstructed (it was blind, it stays blind) and never stored on the message row — only the provider and the ops-only outbox row ever see it.
 
+## Notices on top of the page
+
+- `GET /visibility` carries `notices`; `MailNoticeBar` shows them on desktop and phone to everyone who can open Mail Center.
+- Held by the limit: shown while a mail was refused for the email limit in the last 24 h with none sent since, with the number of the active company's queued mails refused for it (`lib/mail-notices.ts`). The drain writes such a refusal to `email_log` at most every 30 min.
+
 ## Permissions
 
 - Disabling a member (member edit or the Disable button) closes their personal mailbox and deletes their grants to mailboxes they do not own (`closePersonalMailOnDisable`); the mailbox keeps its owner, so the address is never handed on with the old mail. Re-enabling opens only the mailbox of their current `email_alias`; shared access comes back by an admin grant.
