@@ -1,13 +1,12 @@
 #!/usr/bin/env node
-/* Staging proof: a digest run cut off part-way is finished by the next run and nobody is mailed twice.
-   Runs the real runAssrDailyDigest, drainEmailOutbox and readJobs against STAGING in one transaction that is always rolled back.
-   No mail can leave: global fetch is replaced, and any other URL throws. Prints counts only.
+/* Staging proof: a digest lost at 10:00 is posted by the 10:30 run, and never twice in a day.
+   Runs the real runAssrDailyDigest and readJobs against STAGING in one transaction that is always rolled back.
+   No mail can leave: every fetch throws. Prints counts only.
    RE-RUN: inert. Everything it writes is rolled back; a fresh connection checks that. */
 import { PgDialect } from 'drizzle-orm/pg-core';
 import postgres from 'postgres';
 import { d1Compat } from '../src/db/d1-compat';
-import { loadAssrAtRiskCases, loadAssrMailManagers, runAssrDailyDigest } from '../src/services/assrAlerts';
-import { drainEmailOutbox } from '../src/services/email';
+import { loadAssrAtRiskCases, loadAssrManagers, runAssrDailyDigest } from '../src/services/assrAlerts';
 import { readJobs } from '../src/services/healthMeasures';
 
 const STAGING = 'minnapsemfzjmtvnnvdd';
@@ -31,20 +30,10 @@ const check = (label, ok, detail) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail === undefined ? '' : `  [${detail}]`}`);
 };
 
-let accepted = [];
-let hangAt = Infinity;
-let hung = () => {};
-globalThis.fetch = async (url, init) => {
-  if (String(url) !== 'https://api.resend.com/emails') throw new Error('blocked: no network in this proof');
-  if (accepted.length + 1 === hangAt) { hung(); return new Promise(() => {}); }
-  accepted.push([JSON.parse(init.body).to].flat().join(','));
-  return new Response(JSON.stringify({ id: `fake-${accepted.length}` }), { status: 200 });
-};
-const never = () => new Promise(() => {});
-const dead = { bind: () => dead, run: never, all: never, first: never };
-const twice = () => accepted.length - new Set(accepted).size;
+let fetches = 0;
+globalThis.fetch = async () => { fetches += 1; throw new Error('blocked: no network in this proof'); };
 const footprint = async (q) => (await q.unsafe(
-  `SELECT (SELECT count(*) FROM email_outbox)::int AS outbox, (SELECT count(*) FROM email_log)::int AS log, (SELECT count(*) FROM public.job_runs)::int AS runs`))[0];
+  `SELECT (SELECT count(*) FROM email_outbox)::int AS outbox, (SELECT count(*) FROM email_log)::int AS log, (SELECT count(*) FROM announcements)::int AS notices, (SELECT count(*) FROM public.job_runs)::int AS runs`))[0];
 
 const UNDO = new Error('rollback on purpose');
 const first = connect();
@@ -52,72 +41,42 @@ const before = await footprint(first);
 try {
   await first.begin(async (tx) => {
     await tx.unsafe(`SET LOCAL lock_timeout = '5s'`);
-    await tx.unsafe(`UPDATE email_outbox SET claimed_at = $1 WHERE status = 'pending'`, [new Date().toISOString()]);
-    await tx.unsafe(`UPDATE app_settings SET value = '{"value":true}' WHERE key IN ('email.enabled', 'email.assr_daily_digest')`);
+    await tx.unsafe(`DELETE FROM announcements WHERE source = 'service_case_sla_digest'`);
 
     const scene = async (name, body) => {
       console.log(`--- ${name}`);
-      accepted = [];
-      hangAt = Infinity;
       await tx.savepoint(async (sp) => {
         const db = d1Compat(() => sp);
-        await body({ DB: db, RESEND_API_KEY: 'fake-key-no-network', EMAIL_FROM: 'Houzs ERP Staging <no-reply@digest.invalid>', PUBLIC_APP_URL: 'https://digest.invalid' }, sp);
+        await body({ DB: db }, sp);
         throw UNDO;
       }).catch((e) => { if (e !== UNDO) throw e; });
     };
-    const killedAfter = async (env, mails) => {
-      let logged = 0;
-      await new Promise((resolve, reject) => {
-        const DB = { prepare: (sql) => {
-          if (logged === mails) { resolve(); return dead; }
-          const st = env.DB.prepare(sql);
-          return sql.includes('INSERT INTO email_log') ? { bind: (...v) => ({ run: async () => { const r = await st.bind(...v).run(); logged += 1; return r; } }) } : st;
-        } };
-        runAssrDailyDigest({ ...env, DB }).then(() => reject(new Error('the run was not cut off')), reject);
-      });
-    };
+    const posted = async (sp) => (await sp.unsafe(`SELECT count(*)::int AS n FROM announcements WHERE source = 'service_case_sla_digest'`))[0].n;
+    const swap = (env, match, stub) => ({ ...env, DB: { prepare: (sql) => (sql.includes(match) ? stub : env.DB.prepare(sql)) } });
+    const broken = { bind: () => ({ run: async () => { throw new Error('lost on purpose'); } }) };
+    const blindLook = { bind: () => ({ first: async () => null }) };
 
-    let due = 0;
-    await scene('cut off after two managers', async (env) => {
-      due = (await loadAssrMailManagers(env)).length;
+    await scene('two runs on one day', async (env, sp) => {
+      const due = (await loadAssrManagers(env)).length;
       const cases = (await loadAssrAtRiskCases(env)).length;
       console.log(`   managers due=${due} cases at risk=${cases}`);
-      check('staging has at least 3 managers and 1 case, so this proof can fail', due >= 3 && cases >= 1);
-      await killedAfter(env, 2);
-      check('the cut-off run mailed 2', accepted.length === 2, accepted.length);
+      check('staging has managers and cases, so this proof can fail', due >= 1 && cases >= 1);
       const r = await runAssrDailyDigest(env);
-      check('the next run mails exactly the rest', r.recipients === due - 2 && accepted.length === due, `${accepted.length} of ${due}`);
-      check('nobody twice', twice() === 0);
-      const again = await runAssrDailyDigest(env);
-      check('a third run mails nobody', again.recipients === 0 && accepted.length === due);
-    });
-
-    await scene('cut off while the provider call is open', async (env, sp) => {
-      hangAt = 2;
-      const open = new Promise((resolve) => { hung = resolve; });
-      void runAssrDailyDigest(env);
-      await open;
-      hangAt = Infinity;
+      const [row] = await sp.unsafe(`SELECT target_user_ids FROM announcements WHERE source = 'service_case_sla_digest'`);
+      check('10:00 posts one notice to every due manager', await posted(sp) === 1 && r.recipients === due && JSON.parse(row.target_user_ids).length === due, due);
+      await sp.unsafe(`UPDATE announcements SET title = 'another count' WHERE source = 'service_case_sla_digest'`);
       await runAssrDailyDigest(env);
-      check('the next run leaves the open one to the outbox', accepted.length === due - 1, `${accepted.length} of ${due}`);
-      await sp.unsafe(`UPDATE email_outbox SET claimed_at = $1 WHERE purpose = 'assr_daily_digest' AND status = 'pending'`, [new Date(Date.now() - 11 * 60_000).toISOString()]);
-      await drainEmailOutbox(env);
-      check('the outbox drain finishes it, nobody twice', accepted.length === due && twice() === 0, `${accepted.length} of ${due}`);
+      check('10:30 posts nothing, even with another case count', await posted(sp) === 1, await posted(sp));
+      await runAssrDailyDigest(swap(env, "source = 'service_case_sla_digest' AND created_at", blindLook));
+      check('control: without the new look it posts twice', await posted(sp) === 2, await posted(sp));
     });
 
-    await scene('failed every try', async (env, sp) => {
+    await scene('10:00 lost', async (env, sp) => {
+      await sp.unsafe(`INSERT INTO announcements (id, title, body, is_active, created_at, target_type, target_user_ids, source) VALUES ('ann-proof-old', 'old', 'old', 1, $1, 'USER_IDS', '[]', 'service_case_sla_digest')`, [new Date(Date.now() - 86400000).toISOString()]);
+      await runAssrDailyDigest(swap(env, 'INSERT INTO announcements', broken));
+      check('the lost run posted nothing', await posted(sp) === 1, await posted(sp));
       await runAssrDailyDigest(env);
-      await sp.unsafe(`UPDATE email_outbox SET status = 'failed', attempts = 3 WHERE id = (SELECT id FROM email_outbox WHERE purpose = 'assr_daily_digest' ORDER BY created_at DESC LIMIT 1)`);
-      const r = await runAssrDailyDigest(env);
-      const [row] = await sp.unsafe(`SELECT count(*)::int AS n FROM email_outbox WHERE purpose = 'assr_daily_digest' AND status = 'pending' AND attempts = 0 AND created_at >= $1`, [new Date().toISOString().slice(0, 10)]);
-      check('a digest that gave up is queued again on its own row', r.recipients === 0 && row.n === 1, row.n);
-    });
-
-    await scene('control: without the look at who already has it', async (env) => {
-      await killedAfter(env, 2);
-      const blind = { ...env, DB: { prepare: (sql) => (sql.includes('UNION') ? { bind: () => ({ all: async () => ({ results: [] }) }) } : env.DB.prepare(sql)) } };
-      await runAssrDailyDigest(blind);
-      check('control mails 2 people twice', twice() === 2, twice());
+      check('10:30 posts it, and the notice of the day before does not block it', await posted(sp) === 2, await posted(sp));
     });
 
     await scene('System Health', async (_env, sp) => {
@@ -141,6 +100,7 @@ try {
   if (e !== UNDO) { failures += 1; console.error(`FAIL  run stopped: ${e.message}`); }
 }
 await first.end();
+check('nothing tried to use the network', fetches === 0, fetches);
 
 const fresh = connect();
 const after = await footprint(fresh);
