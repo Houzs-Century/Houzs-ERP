@@ -78,7 +78,7 @@ export function DetailLayout({
           stickyTitle ? "bg-bg" : "bg-bg/85 backdrop-blur-md"
         )}
       >
-        <div className="flex h-10 w-full items-center gap-3 px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16">
+        <div className="flex min-h-10 w-full items-center gap-3 px-4 max-sm:py-1.5 sm:h-10 sm:px-6 lg:px-10 xl:px-12 2xl:px-16">
           <button
             onClick={goBack}
             className={cn(
@@ -116,7 +116,7 @@ export function DetailLayout({
           <div className="hidden flex-1 lg:block" />
 
           {actions && (
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div>
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:min-w-0 max-sm:max-w-full max-sm:shrink">{actions}</div>
           )}
         </div>
         {stickyTitle && (
@@ -233,7 +233,7 @@ export function Section({
             {title}
           </h2>
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
+        {actions && <div className="flex shrink-0 items-center gap-1.5 max-sm:min-w-0 max-sm:flex-wrap max-sm:shrink">{actions}</div>}
       </div>
       <div className={cn(dense ? "p-0" : "p-3")}>{children}</div>
     </section>

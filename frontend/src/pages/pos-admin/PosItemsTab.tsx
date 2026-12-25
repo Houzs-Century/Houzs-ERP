@@ -155,7 +155,7 @@ export function PosItemsTab() {
           {categories.map((c) => <option key={c} value={c}>{c === "" ? "No category" : mfgCategoryLabel(c)}</option>)}
         </select>
         <label className="flex items-center gap-1 text-[11px] text-ink-secondary"><input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} /> POS active only</label>
-        <span className="ml-auto flex items-center gap-1.5">
+        <span className="ml-auto flex items-center gap-1.5 max-sm:flex-wrap">
           {picked.length > 0 && <button type="button" className={dangerBtn} disabled={busy} onClick={() => void removeSelected()}><Trash2 size={11} /> Remove {picked.length} selected</button>}
           <label className={cn(ghostBtn, "cursor-pointer")}>
             <Upload size={11} /> Import Excel

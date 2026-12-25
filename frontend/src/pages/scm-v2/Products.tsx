@@ -706,7 +706,7 @@ const SkuMasterTab = () => {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-5">
-        <div className="flex gap-2">
+        <div className="flex gap-2 max-sm:w-full max-sm:overflow-x-auto max-sm:[&>*]:shrink-0">
           {CATEGORIES.map((c) => (
             <CategoryChip
               key={c.value}
@@ -718,7 +718,7 @@ const SkuMasterTab = () => {
           ))}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 max-sm:w-full max-sm:flex-wrap max-sm:gap-2">
           <div className={styles.searchBox}>
             <Search {...ICON_PROPS} className={styles.searchIcon} />
             <input

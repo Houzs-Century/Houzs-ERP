@@ -29,3 +29,7 @@
 .loss { color: var(--fin-late-fg); }
 .tipBottom .loss { color: var(--fin-late-fg); }
 .tipHint { margin-top: 4px; font-size: 11px; color: var(--fin-muted); }
+
+@media (max-width: 640px) {
+  .title { flex-basis: 100%; white-space: normal; }
+}
