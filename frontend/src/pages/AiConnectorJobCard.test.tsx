@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { ApprovalBody, partWord, rowProblems, summaryLine, type ApprovalItem } from "./AiConnectorApprovals";
+import { ApprovalBody, partWord, rowProblems, summaryLines, type ApprovalItem } from "./AiConnectorApprovals";
 
 afterEach(cleanup);
 
@@ -35,12 +35,18 @@ const item = (over: Partial<ApprovalItem> = {}): ApprovalItem =>
 describe("a job card on the approval page", () => {
   it("counts its parts as steps, not rows", () => {
     expect(partWord(item())).toBe("step");
-    expect(summaryLine(item())).toBe("3 steps");
-    expect(summaryLine(item({ bulk: { total: 3, done: 0, failed: 0, uncertain: 0, left: 3, rows: [] } }))).toBe("3 rows");
+    expect(summaryLines(item())).toEqual(["3 steps"]);
+    expect(summaryLines(item({ bulk: { total: 3, done: 0, failed: 0, uncertain: 0, left: 3, rows: [] } }))).toEqual(["3 rows"]);
+  });
+
+  it("a closed card names what will change: no old value for a new record, and at most five fields one by one", () => {
+    const pair = (field: string, before: string, after: string) => ({ field, before, after });
+    expect(summaryLines(item({ bulk: undefined, pairs: [pair("reason", "(new record)", "Family"), pair("phone", "0123", "0129")] }))).toEqual(["Reason: Family", "Phone: 0123 \u2192 0129"]);
+    expect(summaryLines(item({ bulk: undefined, pairs: [1, 2, 3, 4, 5, 6].map((n) => pair("reason", "(new record)", String(n))) })).at(-1)).toBe("and 1 more: open to see it");
   });
 
   it("after a run, says which steps went through and which were not attempted", () => {
-    const line = summaryLine(item({ state: "done", bulk: { total: 4, done: 2, failed: 1, uncertain: 0, left: 1, job: true, rows: [] } }));
+    const [line] = summaryLines(item({ state: "done", bulk: { total: 4, done: 2, failed: 1, uncertain: 0, left: 1, job: true, rows: [] } }));
     expect(line).toMatch(/2 of 4 steps done/);
     expect(line).toMatch(/1 not attempted/);
   });

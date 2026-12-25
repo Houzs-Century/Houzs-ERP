@@ -154,13 +154,12 @@ const METRES = /^(leg_distance|radius|accuracy)_m$/;
 
 const HOUR_OF_DAY = /^open_(from|to)$/;
 const WEEKDAY_LIST = /^(open_)?days$|^weekdays$/;
-const A_SUNDAY = Date.UTC(2023, 0, 1);
-const weekdayName = (d: number): string => new Date(A_SUNDAY + d * 86_400_000).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" });
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const weekdays = (v: unknown[]): string | null => {
   const days = v.map(Number);
   if (!days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) return null;
-  return days.sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(weekdayName).join(", ");
+  return days.sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => WEEKDAYS[d] ?? "").join(", ");
 };
 
 const CODE_FIELD = /(^|_)(status|stage|type|method|kind|mode|category|priority|outcome|result|action|decision|level|role)$/;

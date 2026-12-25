@@ -8,7 +8,8 @@ import {
   OPEN_UP_TO,
   PAIRS_SHOWN,
   rowProblems,
-  summaryLine,
+  NEW_RECORD,
+  summaryLines,
   useAiApprovals,
   useApprovalView,
   useDelegatedApprovals,
@@ -65,8 +66,11 @@ function Details({ it }: { it: ApprovalItem }) {
       {pairs.map((p, i) => (
         <div key={i} style={{ borderTop: "1px solid var(--line2)", marginTop: 8, paddingTop: 6, fontSize: 12.5 }}>
           <div style={{ color: "var(--mut2)", fontWeight: 700, overflowWrap: "anywhere" }}>{fieldText(p.field)}</div>
-          <div style={{ color: "var(--mut)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Before: {valueText(p.field, p.before)}</div>
-          <div style={{ color: "var(--ink)", fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>After: {valueText(p.field, p.after)}</div>
+          {p.before !== NEW_RECORD && <div style={{ color: "var(--mut)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Before: {valueText(p.field, p.before)}</div>}
+          <div style={{ color: "var(--ink)", fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            {p.before === NEW_RECORD ? "" : "After: "}
+            {valueText(p.field, p.after)}
+          </div>
         </div>
       ))}
       {!it.orders && pairs.length < it.pairs.length && (
@@ -88,7 +92,7 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
   const badge = outcomeBadge(it.state, it.result);
   const st = badge ? { text: badge, cls: badge === "Approved, but not done" ? "b-red" : "b-amber" } : STATE[it.state];
   const Chevron = open ? ChevronDown : ChevronRight;
-  const line = summaryLine(it);
+  const lines = summaryLines(it);
   const own = !it.forOwner;
   const note = noteFor(run, it.id);
   const result = resultText(it.result, it.state === "done");
@@ -115,7 +119,12 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
           {it.company && <span className="badge b-grey">{it.company}</span>}
           {it.forOwner && <span className="badge b-brand">For {it.forOwner.name}</span>}
         </div>
-        {line && (!open || it.bulk) && <div style={{ ...SMALL, marginTop: 6, ...(it.bulk ? {} : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{line}</div>}
+        {(!open || it.bulk) &&
+          lines.map((l, i) => (
+            <div key={i} className="line-clamp-3" style={{ ...SMALL, marginTop: i ? 2 : 8, fontSize: 13, color: "var(--ink)", overflowWrap: "anywhere" }}>
+              {l}
+            </div>
+          ))}
         {it.blocked && <div style={{ ...SMALL, marginTop: 8 }}>You can&apos;t approve this: it needs {it.blocked}, which you don&apos;t have. Its values are not shown to you. You can still reject it.</div>}
         {open && <Details it={it} />}
         {note && <div style={{ ...SMALL, marginTop: 8, fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: run.working ? "var(--ink)" : "var(--red)" }}>{plainText(note)}</div>}

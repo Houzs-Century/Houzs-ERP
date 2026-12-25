@@ -333,6 +333,15 @@ export function bulkPairs(payload: Obj): ApprovalPair[] {
 
 const rowStaysLines = (rows: unknown[], part: "Row" | "Step"): string[] => rows.flatMap((r, i) => staysLines(obj(r)).map((l) => `${part} ${i + 1}: ${l}`));
 
+/** The fields in the order the chat card named them: the stored change loses the order it was written in, and "Reason" came before what was asked for. */
+function inCardOrder(pairs: ApprovalPair[], summary: string): ApprovalPair[] {
+  const at = (p: ApprovalPair): number => {
+    const i = summary.indexOf(`\n- ${p.field}: `);
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  return [...pairs].sort((x, y) => at(x) - at(y));
+}
+
 /** The one line a waiting change goes by, wherever it is named. */
 export function approvalTitle(payload: Obj, storedSummary: string): string {
   const summary = typeof payload.summary === "string" ? payload.summary : storedSummary;
@@ -362,7 +371,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     module: s(payload.module),
     tier: "high",
     company: s(payload.company),
-    pairs: payload.bulk === true ? bulkPairs(payload) : approvalPairs(payload),
+    pairs: payload.bulk === true ? bulkPairs(payload) : inCardOrder(approvalPairs(payload), summary),
     lines: isJobPayload(payload)
       ? [...rowNoteLines(bulkRowsOf(payload), "step"), ...rowStaysLines(bulkRowsOf(payload), "Step"), ...jobTwinLines(bulkRowsOf(payload)), ...JOB_PARTIAL_LINES, ...jobRelayLines(bulkRowsOf(payload)), ...jobUndoLines(bulkRowsOf(payload))]
       : isSittingPayload(payload)

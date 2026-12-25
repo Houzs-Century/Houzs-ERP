@@ -298,14 +298,6 @@
    "ownerCol": "houzs_user_id",
    "companyCol": "company_id"
   },
-  "so-scan-samples": {
-   "db": "sb",
-   "table": "so_scan_samples",
-   "cols": [
-    "id"
-   ],
-   "scope": "none"
-  },
   "threepl-bill-lines": {
    "db": "sb",
    "table": "threepl_bill_lines",
