@@ -59,10 +59,18 @@ describe.each([
   { copy: 'backend', build: backendBuild, comboRules: backendCombos },
   { copy: 'shared', build: vendorBuild, comboRules: vendorCombos },
 ])('sofa price by fabric tier: $copy copy', ({ build, comboRules }) => {
-  const { computeSofaSellingAtTier, computeSofaSellingResult, sofaFabricTierChange, sofaModulePriceBookFromSkus, sofaModulePricesAtTier } = build;
+  const { computeSofaSellingAtTier, computeSofaSellingResult, sofaFabricTierChange, sofaModulePriceBookFromSkus, sofaModulePricesAtTier, sofaSoldTier } = build;
   const { SOFA_PRICE_TIERS, comboAtPwpPrices, combosAtTier, sofaTierWalk } = comboRules;
   const priceOf = (cells: Cell[], book: SofaModulePriceBook, tier: SofaPriceTier, combos: SofaComboRow[] = []) =>
     computeSofaSellingAtTier(cells, '24', book, combos, tier);
+  /** The book for a Model whose modules are priced at these tiers, from its SKUs. */
+  const bookOf = (at: Partial<Record<SofaPriceTier, Record<string, number>>>): SofaModulePriceBook => sofaModulePriceBookFromSkus(
+    Object.keys(BASE).map((code) => ({
+      code: `ANNSA-${code}`,
+      sellPriceSen: null,
+      seatHeightPrices: SOFA_PRICE_TIERS.flatMap((tier) => (at[tier]?.[code] == null ? [] : [{ height: '24', tier, sellingPriceSen: at[tier]![code]! }])),
+    })), 'ANNSA', '24');
+  const LEATHER = withLeather.tiers.PRICE_4!;
 
   describe('sofaTierWalk', () => {
     it('goes from the fabric\'s own tier down to Price 1, never up', () => {
@@ -125,6 +133,67 @@ describe.each([
           expect(at.priceTier).toBe('PRICE_1');
         }
       }
+    });
+  });
+
+  // 2990 owner 2026-12-25: the usual prices moved from Price 1, where they were
+  // first entered, to Price 2, which the ordinary fabrics are.
+  describe('the usual prices sell the same kept at Price 2 as they did at Price 1', () => {
+    const layouts = { twoL, twoLFlipped, long, twoLPlusOne };
+    const tierPrices = { PRICE_4: { pricesByHeight: { '24': RM(8000) }, pwpPricesByHeight: { '24': RM(6990) } } };
+    const pwpPricesByHeight = { '24': RM(2990) };
+    const combos: Array<[string, Array<Partial<SofaComboRow>>]> = [
+      ['no combo', []],
+      ['a combo', [{ tierPrices: {} }]],
+      ['a combo with a leather price', [{ tierPrices }]],
+      ['two versions of a combo', [{ tierPrices: {} }, { id: 'newer', tierPrices: {}, effectiveFrom: '2026-02-01', pricesByHeight: { '24': RM(3600) } }]],
+    ];
+    for (const [what, rows] of combos) {
+      for (const leather of [undefined, LEATHER]) {
+        it.each(SOFA_PRICE_TIERS)(`with ${what}${leather ? ', leather modules priced' : ''}: %s`, (fabric) => {
+          for (const voucher of [false, true]) {
+            const keptAt = (tier: SofaPriceTier) => rows.map((r) => combo({ pwpPricesByHeight, ...r, tier })).map((r) => (voucher ? comboAtPwpPrices(r) : r));
+            for (const cells of Object.values(layouts)) {
+              const before = priceOf(cells, bookOf({ PRICE_1: BASE, PRICE_4: leather }), fabric, keptAt('PRICE_1'));
+              const after = priceOf(cells, bookOf({ PRICE_2: BASE, PRICE_4: leather }), fabric, keptAt('PRICE_2'));
+              const charged = ({ total, groups }: typeof after) => ({ total, groups: groups.map(({ priceTier: _, ...g }) => g) });
+              expect(charged(after)).toEqual(charged(before));
+              expect(after.total).toBeGreaterThan(0);
+            }
+          }
+        });
+      }
+    }
+  });
+
+  describe('a blank Price 1 is Price 2\'s', () => {
+    const at2 = combo({ tier: 'PRICE_2', tierPrices: {}, pricesByHeight: { '24': RM(3800), '28': RM(3900) }, pwpPricesByHeight: { '24': RM(2990) } });
+
+    it('for each module, and each seat height of a combo', () => {
+      const book = bookOf({ PRICE_1: { '2NA': RM(1000) }, PRICE_2: BASE });
+      expect(priceOf(long, book, 'PRICE_1').total).toBe(RM(1500 + 1000 + 1900));
+      expect(priceOf(long, book, 'PRICE_2').total).toBe(RM(1500 + 1700 + 1900));
+      const cheaper = combo({ ...at2, tierPrices: { PRICE_1: { pricesByHeight: { '28': RM(3500), '30': null } } } });
+      expect(combosAtTier([cheaper], 'PRICE_1')).toMatchObject([{ tier: 'PRICE_1', pricesByHeight: { '24': RM(3800), '28': RM(3500) } }]);
+      expect(combosAtTier([cheaper], 'PRICE_2')).toEqual([cheaper]);
+      expect(priceOf(twoL, book, 'PRICE_1', [cheaper]).total).toBe(RM(3800));
+    });
+
+    it('for a redeemed voucher too', () => {
+      expect(priceOf(twoL, bookOf({ PRICE_2: BASE }), 'PRICE_1', [comboAtPwpPrices(at2)]).total).toBe(RM(2990));
+    });
+
+    it('but never a dearer tier\'s, and not where combos are not priced by fabric', () => {
+      const leatherOnly = combo({ tier: 'PRICE_2', pricesByHeight: {}, tierPrices: { PRICE_4: { pricesByHeight: { '24': RM(8000) } } } });
+      expect(priceOf(twoL, bookOf({ PRICE_2: BASE }), 'PRICE_1', [leatherOnly]).total).toBe(RM(2400 + 1900));
+      expect(combosAtTier([combo({ tier: 'PRICE_2' })], 'PRICE_1')).toEqual([]);
+    });
+
+    it('and is what the sofa was sold at', () => {
+      const soldAt = (book: SofaModulePriceBook, fabric: SofaPriceTier) => sofaSoldTier(fabric, (tier) => priceOf(long, book, tier));
+      expect(SOFA_PRICE_TIERS.map((fabric) => soldAt(bookOf({ PRICE_2: BASE, PRICE_4: LEATHER }), fabric)))
+        .toEqual(['PRICE_2', 'PRICE_2', 'PRICE_2', 'PRICE_4']);
+      expect(soldAt(bookOf({ PRICE_1: { '2NA': RM(1000) }, PRICE_2: BASE }), 'PRICE_1')).toBe('PRICE_1');
     });
   });
 
@@ -235,15 +304,14 @@ describe.each([
   });
 
   describe('sofaFabricTierChange — a new fabric on a sofa already ordered', () => {
-    const change = (soldAt: SofaPriceTier, from: SofaPriceTier, to: SofaPriceTier) => sofaFabricTierChange({
-      soldAt, from, to, priceAt: (tier) => priceOf(long, withLeather, tier),
-    });
-    const ORDINARY = RM(1500 + 1700 + 1900);
-    const LEATHER = RM(3000 + 3500 + 4000);
+    const change = (soldAt: SofaPriceTier, from: SofaPriceTier, to: SofaPriceTier, book = bookOf({ PRICE_2: BASE, PRICE_4: LEATHER })) =>
+      sofaFabricTierChange({ soldAt, from, to, priceAt: (tier) => priceOf(long, book, tier) });
+    const ordinarySen = RM(1500 + 1700 + 1900);
+    const leatherSen = RM(3000 + 3500 + 4000);
 
     it('ordinary to leather adds the difference, and back takes it off', () => {
-      expect(change('PRICE_1', 'PRICE_2', 'PRICE_4')).toEqual({ deltaSen: LEATHER - ORDINARY, soldAt: 'PRICE_4' });
-      expect(change('PRICE_4', 'PRICE_4', 'PRICE_2')).toEqual({ deltaSen: ORDINARY - LEATHER, soldAt: 'PRICE_1' });
+      expect(change('PRICE_2', 'PRICE_2', 'PRICE_4')).toEqual({ deltaSen: leatherSen - ordinarySen, soldAt: 'PRICE_4' });
+      expect(change('PRICE_4', 'PRICE_4', 'PRICE_2')).toEqual({ deltaSen: ordinarySen - leatherSen, soldAt: 'PRICE_2' });
     });
 
     it('another fabric of the same tier changes nothing', () => {
@@ -251,7 +319,13 @@ describe.each([
     });
 
     it('leather sold before leather prices existed gives nothing back', () => {
-      expect(change('PRICE_1', 'PRICE_4', 'PRICE_2')).toEqual({ deltaSen: 0, soldAt: 'PRICE_1' });
+      expect(change('PRICE_2', 'PRICE_4', 'PRICE_2')).toEqual({ deltaSen: 0, soldAt: 'PRICE_2' });
+    });
+
+    it('nor does a Price 1 fabric sold before Price 1 had prices', () => {
+      const cheaperNow = bookOf({ PRICE_1: { '2NA': RM(1000) }, PRICE_2: BASE });
+      expect(change('PRICE_2', 'PRICE_4', 'PRICE_1').soldAt).toBe('PRICE_2');
+      expect(change('PRICE_2', 'PRICE_1', 'PRICE_2', cheaperNow)).toEqual({ deltaSen: 0, soldAt: 'PRICE_2' });
     });
   });
 });

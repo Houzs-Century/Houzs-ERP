@@ -200,7 +200,7 @@ import {
   type SofaModuleCostRowLite,
   type SofaSellingBasis,
 } from '../lib/mfg-pricing-recompute';
-import { EVERY_FABRIC_PRICE_1, loadSofaFabricTiers, sofaTierOfLine } from '../lib/sofa-fabric-tiers';
+import { loadSofaFabricTiers, sofaTierOfLine } from '../lib/sofa-fabric-tiers';
 import { sofaFabricChange, soldSofaTier, spreadOverBuild, withSoldSofaTier } from '../lib/sofa-fabric-change';
 import {
   checkAllowedOptions,
@@ -2217,7 +2217,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     sb, items.map((it) => (it.variants as { fabricCode?: string } | null)?.fabricCode ?? null), activeCompanyId(c));
   const sellingTiersByFabricId = await loadFabricSellingTiersByIds(
     sb, items.map((it) => (it.variants as { fabricId?: string } | null)?.fabricId ?? null), activeCompanyId(c));
-  const sofaFabricTiers = lineProducts.some((p) => p?.category === 'SOFA') ? await loadSofaFabricTiers(sb, c) : EVERY_FABRIC_PRICE_1;
+  const sofaFabricTiers = lineProducts.some((p) => p?.category === 'SOFA') ? await loadSofaFabricTiers(sb, c) : null;
   const sofaModulePricesMemo = new Map<string, ReturnType<typeof loadModelSofaModulePrices>>();
   const sofaModuleCostRowsMemo = new Map<string, Promise<SofaModuleCostRowLite[] | null>>();
   const createPosTablet = await isPosTabletCaller(c);
