@@ -174,8 +174,6 @@ export interface DataTableProps<T, L = never> {
   };
   serverSort?: boolean;
   onSortChange?: (sort: { key: string; dir: "asc" | "desc" } | null) => void;
-  /** Overrules the phone card's own pick (lib/phoneCard.ts): column keys for the
-   *  name, the line under it, the state at the right, and the facts. */
   mobileCard?: PhoneCardChoice;
   expandable?: {
     render?: (row: T) => ReactNode;

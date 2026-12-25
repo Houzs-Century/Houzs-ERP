@@ -388,7 +388,6 @@ export function Projects() {
         <PageHeader
           eyebrow="Operations · Projects"
           title="Projects"
-          description="Pick a section — list, calendar, finances or maintenance."
         />
         <HubGrid
           cards={hubCards.map((c) => ({
@@ -1131,7 +1130,6 @@ function ProjectsListView() {
       <PageHeader
         eyebrow="Operations · Projects"
         title="Project List"
-        description="Exhibitions and solo events — lifecycle, checklist, logistics, finance"
         secondaryActions={
           can("projects.manage")
             ? [

@@ -1376,7 +1376,6 @@ export function DeliveryReturnsListV2() {
           <PageHeader
             eyebrow="Supply Chain"
             title="Delivery Returns"
-            description="Goods returned by customers — Pending to Refunded. Click any row for the quick view; open the full page to edit."
             primaryAction={
               <div className="flex items-stretch gap-2">
                 <Button

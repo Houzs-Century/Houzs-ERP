@@ -340,7 +340,7 @@ export function ServiceCases() {
         <PageHeader
           eyebrow="Operations · Service"
           title={VIEW_HEADER[view].title}
-          description={VIEW_HEADER[view].about ?? undefined}
+          info={VIEW_HEADER[view].about ?? undefined}
           primaryAction={
             view === "cases" ? (
               <Button

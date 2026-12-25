@@ -190,7 +190,6 @@ export const WarehouseRacks = () => {
       <PageHeader back
         eyebrow="Inventory"
         title="Warehouse"
-        description="Rack overview, stock in / out and the full movement ledger for the selected warehouse."
         actions={
           <div className="flex flex-col items-end gap-3">
             <div className="flex items-stretch gap-2">

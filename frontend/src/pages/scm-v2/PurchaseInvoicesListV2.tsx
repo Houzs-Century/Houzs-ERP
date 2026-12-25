@@ -1171,7 +1171,6 @@ export function PurchaseInvoicesListV2() {
           <PageHeader
             eyebrow="Procurement"
             title="Purchase Invoices"
-            description="Every invoice raised by a supplier — Draft through Paid. Click any row for the quick view; open the full page to edit or record a payment."
             primaryAction={
               <div className="flex items-stretch gap-2">
                 <Button variant="secondary" icon={<ArrowRightLeft size={14} />} onClick={goFromGrn}>

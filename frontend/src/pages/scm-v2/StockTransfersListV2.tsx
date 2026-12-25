@@ -375,7 +375,7 @@ export function StockTransfersListV2() {
         <PageHeader
           eyebrow="Warehouse"
           title="Stock Transfers"
-          description="Every warehouse-to-warehouse stock movement. Atomic: posted on create, cancel reverses the movement."
+          info="Every warehouse-to-warehouse stock movement. Atomic: posted on create, cancel reverses the movement."
           primaryAction={
             <Button variant="primary" icon={<Plus size={14} />} onClick={goNew}>
               New Transfer

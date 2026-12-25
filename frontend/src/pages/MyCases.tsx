@@ -105,7 +105,7 @@ export function MyCases() {
       <PageHeader
         eyebrow="Service Cases"
         title="My Cases"
-        description={
+        info={
           userName
             ? `Service cases where you're the sales agent (matched on "${userName}").`
             : "Service cases where you're the sales agent."

@@ -83,7 +83,6 @@ export function Profile() {
       <PageHeader
         eyebrow="Account"
         title="Your Profile"
-        description="Display name, password, and account info."
       />
 
       <section className="mb-6 rounded-md border border-border bg-surface p-6 shadow-stone">

@@ -24,7 +24,6 @@ const says = (rule: RegExp) => (c: CardColumn): boolean => rule.test(words(c));
 const isCalled = (rule: RegExp) => (c: CardColumn): boolean => rule.test(c.label.trim().toLowerCase());
 
 const isTick = (c: CardColumn): boolean => /select|check(box)?$|^tick$/i.test(c.key) && !c.label.trim();
-/* A column with no heading holds buttons or an icon, never a fact to read. */
 const isAction = (c: CardColumn): boolean => isCalled(/^actions$/)(c) || !c.label.trim();
 const isMoment = isCalled(/^(date|when|time|done|month|period|bill month|from month|last change|in stage since|(checked|paid|received|consumed|closed) (at|on)|.* (date|on))$/);
 const isPeriod = isCalled(/^(month|period|bill month)$/);
@@ -58,8 +57,8 @@ const firstOf = <C extends CardColumn>(columns: readonly C[], rules: readonly ((
 };
 
 function titleOf<C extends CardColumn>(shown: readonly C[]): { title: C | undefined; code: C | undefined } {
-  const first = shown[0];
-  if (!first) return { title: undefined, code: undefined };
+  const first = shown[0]!;
+  if (shown.length === 0) return { title: undefined, code: undefined };
   const near = shown.slice(0, MOST_LOOKED_AT_FOR_A_NAME);
   const isName = (c: C) => c !== first && isNamed(c) && !isAside(c) && !isAmountLike(c) && !isMoment(c);
   if (isMoment(first) || isSort(first)) {

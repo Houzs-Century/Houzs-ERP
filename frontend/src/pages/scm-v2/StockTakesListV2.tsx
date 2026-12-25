@@ -426,7 +426,7 @@ export function StockTakesListV2() {
         <PageHeader
           eyebrow="Warehouse"
           title="Stock Takes"
-          description="Physical-count reconciliation — OPEN (counting) → POSTED (variance booked as ADJUSTMENT movements) → CANCELLED."
+          info="Physical-count reconciliation — OPEN (counting) → POSTED (variance booked as ADJUSTMENT movements) → CANCELLED."
           primaryAction={
             <Button variant="primary" icon={<Plus size={14} />} onClick={goNew}>
               New Take

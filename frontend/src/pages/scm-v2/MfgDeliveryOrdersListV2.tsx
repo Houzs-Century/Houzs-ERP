@@ -1520,7 +1520,6 @@ export function MfgDeliveryOrdersListV2() {
           <PageHeader
             eyebrow="Supply Chain"
             title="Delivery Orders"
-            description={`Every ${shortCompanyName(branding.companyName)} delivery order — Loaded to Delivered. Click any row for the quick view; open the full page to edit.`}
             primaryAction={
               canWriteDo ? (
                 <div className="flex items-stretch gap-2">

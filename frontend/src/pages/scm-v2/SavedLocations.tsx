@@ -67,7 +67,7 @@ export const SavedLocations = ({ embedded = false }: { embedded?: boolean } = {}
         <PageHeader
           eyebrow="Delivery"
           title="Saved Locations"
-          description="Keep the points you deliver between — customers, suppliers, outsourced warehouses, frequent drops — so a transfer's From and To can be picked here instead of re-typed each time."
+          info="Keep the points you deliver between — customers, suppliers, outsourced warehouses, frequent drops — so a transfer's From and To can be picked here instead of re-typed each time."
         />
       )}
       <ListToolbar search={q} onSearch={setQ} placeholder="Search name, area or address" shown={shown.length} total={all.length}

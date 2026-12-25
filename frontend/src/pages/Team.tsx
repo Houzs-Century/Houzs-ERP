@@ -434,7 +434,7 @@ export function Team() {
       <PageHeader
         eyebrow={TAB_HEADER[active].eyebrow}
         title={TAB_HEADER[active].title}
-        description={TAB_HEADER[active].description}
+        info={TAB_HEADER[active].description}
         actions={active === "hub" ? undefined : actions}
       />
 

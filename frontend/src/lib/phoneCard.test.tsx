@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { isBlankCell, phoneCardOf } from "./phoneCard";
 
-/* Column keys and headings as ten lists of the app declare them. */
 const list = (spec: string) => spec.split("|").map((part) => {
   const [key, label] = part.split("=");
-  return { key: key!, label: label ?? "" };
+  return { key: key!, label: label || "" };
 });
 
 const pick = (spec: string) => {

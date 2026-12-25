@@ -794,7 +794,6 @@ export function PurchaseReturnsListV2() {
           <PageHeader
             eyebrow="Procurement"
             title="Purchase Returns"
-            description="Goods returned to suppliers — Draft through Completed. Click any row for the quick view; open the full page to edit."
             primaryAction={
               <div className="flex items-stretch">
                 <Button variant="primary" icon={<Plus size={14} />} onClick={goNewPr} className="rounded-r-none">

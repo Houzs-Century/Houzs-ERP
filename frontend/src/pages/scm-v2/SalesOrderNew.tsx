@@ -1327,7 +1327,7 @@ export const SalesOrderNew = () => {
         title={createdDocNo ? `Complete Sales Order ${createdDocNo}` : 'New Sales Order'}
         description={createdDocNo
           ? 'The order already exists. Finish or remove the retained payment rows, then continue to its Detail page.'
-          : 'Customer, order info, delivery address, line items and payments — saved as one order.'}
+          : undefined}
         actions={
           <>
             <Link

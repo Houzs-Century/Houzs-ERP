@@ -114,7 +114,6 @@ describe('the header and the bar', () => {
     draw();
     expect(screen.getByText('Finance · Setup')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Chart of accounts' })).toBeTruthy();
-    expect(screen.getByText('Every account any company carries · tick per company')).toBeTruthy();
     expect(screen.getByText('8 accounts · HOUZS uses 8 · 2990 uses 1')).toBeTruthy();
   });
 

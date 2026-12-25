@@ -307,7 +307,6 @@ export const SupplierDetail = () => {
       <PageHeader back
         eyebrow="Supplier"
         title={`${supplier.code} — ${supplier.name}`}
-        description="Supplier scorecard, SKU mappings and recent purchase order history."
         primaryAction={
           <Link to={scmListReturnTo("/scm/suppliers")} className={BACK_LINK_CLASS}>
             <ArrowLeft size={14} />

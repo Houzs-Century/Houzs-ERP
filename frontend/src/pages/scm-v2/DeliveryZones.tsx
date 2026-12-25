@@ -108,7 +108,7 @@ export const DeliveryZones = () => {
       <PageHeader
         eyebrow="Delivery setup"
         title="Delivery Zones"
-        description="Which zone each postcode belongs to. A rule covers the first two digits of a postcode (43 = Kajang, 10–14 = Penang). When rules overlap, the narrower range wins, so you can carve Puchong out of the 46–47 Petaling Jaya block without deleting it."
+        info="Which zone each postcode belongs to. A rule covers the first two digits of a postcode (43 = Kajang, 10–14 = Penang). When rules overlap, the narrower range wins, so you can carve Puchong out of the 46–47 Petaling Jaya block without deleting it."
         actions={
           <span className="flex flex-wrap gap-2">
             <button type="button" onClick={() => openNew({ zone: knownZones.includes(selected) ? selected : '', from: '', to: '', label: '' })}

@@ -522,7 +522,6 @@ export const SalesOrderDetailListing = () => {
       <PageHeader back
         eyebrow="Reports"
         title="Sales Order Details"
-        description="Line-item view — one row per sales-order line, with the order header repeated on every line."
         secondaryActions={[{ label: 'Back', icon: ArrowLeft, onClick: () => navigate(-1) }]}
         primaryAction={
           <div className="flex items-stretch gap-2">

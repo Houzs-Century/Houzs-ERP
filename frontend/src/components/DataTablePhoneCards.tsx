@@ -9,7 +9,6 @@ import type { Column, DataTableProps } from "./dataTableTypes";
 
 type MenuItems = ReturnType<NonNullable<DataTableProps<unknown>["contextMenu"]>>;
 
-/* Controls inside a card do their own thing; a press on one must not also open the record. */
 const OWN_PRESS = "button, a, input, select, textarea, label, [role=button], [role=menuitem]";
 const pressedAControl = (e: MouseEvent<HTMLElement>): boolean => {
   const hit = (e.target as Element).closest(OWN_PRESS);

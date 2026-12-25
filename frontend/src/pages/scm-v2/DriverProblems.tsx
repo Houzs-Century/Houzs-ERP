@@ -27,7 +27,7 @@ export const DriverProblems = () => {
   return (
     <div className="space-y-4">
       <PageHeader eyebrow="Transportation" title="Delivery Problems"
-        description="Deliveries a driver could not complete, and complaints reported after delivery. A delivery with a Problem is not invoiced until it is decided here."
+        info="Deliveries a driver could not complete, and complaints reported after delivery. A delivery with a Problem is not invoiced until it is decided here."
         actions={<Link to="/scm/delivery-to-invoice" className={cn(secondaryBtn, 'inline-flex items-center')}>Problem reasons</Link>} />
       <div role="tablist" aria-label="Delivery Problems" className="flex gap-1 border-b border-border">
         {(['open', 'done'] as const).map((v) => (

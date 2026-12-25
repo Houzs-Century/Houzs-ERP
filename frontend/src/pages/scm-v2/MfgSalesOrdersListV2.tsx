@@ -1464,7 +1464,6 @@ export function MfgSalesOrdersListV2() {
           <PageHeader
             eyebrow="Supply Chain"
             title="Sales Orders"
-            description={`Every ${shortCompanyName(branding.companyName)} sales order — Draft to Delivered. Click any row for the quick view; open the full page to edit.`}
             primaryAction={
               <div className="flex items-stretch">
                 <Button

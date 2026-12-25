@@ -1586,7 +1586,6 @@ export function SalesInvoicesListV2() {
           <PageHeader
             eyebrow="Supply Chain"
             title="Sales Invoices"
-            description={`Every ${shortCompanyName(branding.companyName)} sales invoice — Sent to Paid. Click any row for the quick view; open the full page to edit or record a payment.`}
             primaryAction={
               <div className="flex items-stretch gap-2">
                 {canWriteSi ? (

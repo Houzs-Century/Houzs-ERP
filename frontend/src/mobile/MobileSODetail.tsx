@@ -4,7 +4,7 @@ import { boundPoNotUsed, deliveredSource } from "../lib/soLineSource";
 import { ConsignmentSourceCard } from "../vendor/scm/components/ConsignmentSourceCard";
 import { LoanerOutCard } from "../vendor/scm/components/LoanerCards";
 import { ViewOriginalScan } from "../vendor/scm/components/ViewOriginalScan";
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { formatDate } from "../lib/utils";
 import { BindingChipMobile, NoProcessingDateNoteMobile, NonSellingWarehouseNoteMobile, TransferPendingNoteMobile, SourcePosRowMobile, soStockPillMobile } from "./source-chips";
 import { MobileRelationshipMap } from "./MobileRelationshipMap";
@@ -38,6 +38,8 @@ import {
 import { overlaySoLineCoverage } from "../vendor/scm/lib/so-coverage-overlay";
 import { buildVariantSummary } from "../../../shared/src/vendor/shared/variant-summary";
 import { formatPhone } from "../../../shared/src/vendor/shared/phone";
+import { FullPageContext } from "./FullPageButton";
+import { SoMapLink, SoTopCard } from "./MobileSoTop";
 import { fmtDateTime } from "../../../shared/src/vendor/shared/format";
 import { orderLineIdentity } from "@2990s/shared"; import { soEditOpensOnOverride } from "../vendor/scm/lib/so-after-do-client";
 import {
@@ -534,7 +536,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
     if (!openAmendment || sendAmendment.isPending) return;
     if (!(await confirm({
       title: `Mark amendment ${openAmendment.amendment_no || ""} as sent?`.trim(),
-      body: "This marks the amendment SENT. There is no automatic email — open the bound PO on desktop to download the Revised PO and send it to the supplier yourself (print / WhatsApp).",
+      body: "This marks the amendment SENT. There is no automatic email — open the bound PO to download the Revised PO and send it to the supplier yourself (print / WhatsApp).",
       confirmLabel: "Mark sent",
     }))) return;
     try {
@@ -578,6 +580,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
   const canEditPayments = !migratedLocked && (isDraftSo || (canOfferPayEdit && payEditing));
   const canAddPayment = canEditPayments;
   const [payOpen, setPayOpen] = useState(false);
+  const openPage = useContext(FullPageContext)?.open;
 
   const authEmail = houzsAuth.user?.email ?? null;
   const defaultCollectedBy =
@@ -637,6 +640,16 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
 
         {!detail.isLoading && !detail.error && h && (
           <div className="so-cards">
+            <SoTopCard
+              delivery={dl(shownDeliveryDate(h)) === "—" ? "" : dl(shownDeliveryDate(h))}
+              late={isAfterDeliverBefore(shownDeliveryDate(h), h.customer_deliver_by_date)}
+              total={`RM ${rm(total(h))}`}
+              paid={`RM ${rm(h.paid_sen_total)}`}
+              balance={balanceUnknown ? "—" : `RM ${rm(bal)}`}
+              phone={h.phone}
+              onAddPayment={canAddPayment || canOfferPayEdit ? () => { if (!canAddPayment) setPayEditing(true); setPayOpen(true); } : null}
+            />
+
             {/* DRAFT banner — owner 2026-07-04: "根本不知道自己是在 Confirm 还是
                 Draft". An unmissable amber card sits FIRST, directly under the
                 header, whenever the SO is still a draft. Pairs with the amber
@@ -667,12 +680,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                   ? "On order to the supplier — an amendment is pending (see below). Line changes are locked until it's confirmed or rejected."
                   : "On order to the supplier. Tap Edit to request a line-item amendment — the coordinator and supplier confirm it before the order is revised."}
               </div>
-            ) : (
-              <div style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--hz-dk-surface-2, #eef1ec)", border: "1px solid var(--hz-c-border-subtle)", borderRadius: 10, padding: "9px 11px", marginBottom: 12, fontSize: 11, color: "#5c6156" }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#767b6e" strokeWidth="2" strokeLinecap="round"><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
-                Locked view — tap Edit to change. Same form as New SO.
-              </div>
-            )}
+            ) : null}
 
             <CancelRequestPanel compact docType="so" docKey={docNo} docNumber={docNo} onExecute={() => setStatus("CANCELLED")} executing={busy} />
             {hasOpenAmendment && openAmendment && (
@@ -758,8 +766,13 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                 {amendmentLane == null && openAmendment.status === "PO_APPROVED" && (
                   <>
                     <div style={{ fontSize: 11.5, lineHeight: 1.45, color: "#6d5626" }}>
-                      The PO is revised. Mark it sent, then open the bound PO on desktop to download the Revised PO for the supplier.
+                      The PO is revised. Mark it sent, then download the Revised PO from the bound PO for the supplier.
                     </div>
+                    {boundPo && openPage && (
+                      <button type="button" className="btn-ghost" style={{ minHeight: 44 }} onClick={() => openPage(`/scm/purchase-orders/${boundPo.id}`)}>
+                        Open {boundPo.po_number}
+                      </button>
+                    )}
                     {canApprovePo && (
                       <button
                         type="button"
@@ -797,61 +810,6 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                 )}
               </div>
             )}
-
-            {/* KPI — Total / Paid / Balance. Colours VERBATIM from the design:
-                Total + Paid both brand-dark (#0c3f39), Balance always red
-                (#b23a3a). Overflow-hardened for 375px (owner 2026-07-04 "上面
-                那一块都爆掉了"): flex 1 1 0 + minWidth 0 per card, tighter
-                gap/padding, ellipsis-safe nowrap values, and the RM figure
-                steps down a size once it passes 6 digits — see <Kpi/>. */}
-            <div style={{ display: "flex", gap: 7, marginBottom: 12 }}>
-              <Kpi label="Total" centi={total(h)} color="#0c3f39" />
-              <Kpi label="Paid" centi={h.paid_sen_total} color="#0c3f39" />
-              <Kpi label="Balance" centi={bal} color="#b23a3a" unknown={balanceUnknown} />
-            </div>
-
-            <SoDeliveryTrackingCard docNo={h.doc_no} />
-            <div className="card"><div className="card-h"><span className="card-t">Customer</span></div><div className="card-b">
-              <RoField label="Customer name" value={val(h.debtor_name)} />
-              <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Phone" value={formatPhone(h.phone) || val(h.phone)} mono /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Email" value={val(h.email)} /></div></div>
-              <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Customer type" value={val(h.customer_type)} /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Salesperson" value={val(salespersonName)} /></div></div>
-              <SoSharedWith docNo={h.doc_no} header={h} staff={staffQ.data} frame={(v) => <RoField label="Shared with" value={v} />} />
-              <RoField label="Ref No." value={val(h.customer_so_no ?? h.ref)} mono />
-              {(h.emergency_contact_phone ?? "").trim() ? (
-                <RoField label="Emergency contact" value={composeEmergency(h)} />
-              ) : null}
-            </div></div>
-
-            <div className="card"><div className="card-h"><span className="card-t">Order info</span></div><div className="card-b">
-              <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Building type" value={val(h.building_type)} /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Fair" value={h.fair ? fairLabel(h.fair) : val(h.venue ?? h.venue_id)} /></div></div>{h.fair_date ? <RoField label="Fair day" value={dl(h.fair_date)} mono /> : null}
-              {h.fair && h.venue && fairElsewhereLine(h.venue, h.fair) ? <RoField label="Venue" value={`${h.venue} · Venue differs`} /> : null}{/* the fair is named above; its place is not the order's (owner 2026-10-19) */}
-              <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Processing Date" value={dl(h.processing_date)} mono /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Delivery Date" value={dl(h.customer_delivery_date)} mono /></div></div>
-              <RoField label={DELIVER_BEFORE_LABEL} value={<MobileDeliverBefore text={dl(h.customer_deliver_by_date)} late={isAfterDeliverBefore(shownDeliveryDate(h), h.customer_deliver_by_date)} style={null} />} mono />
-              <RoField label="Sales location" value={val(h.sales_location ?? h.customer_state)} />
-              {(h.note ?? "").trim() ? (
-                <div style={{ marginTop: 2, border: "1px solid #e0cf9e", background: "var(--amber-bg, var(--hz-c-warning-bg))", borderRadius: 10, padding: "10px 12px" }}>
-                  <div style={{ fontSize: 9, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--amber, #8a6a2e)" }}>Note</div>
-                  <p style={{ margin: "4px 0 0", fontSize: 12.5, lineHeight: 1.5, color: "#6d5626", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{h.note}</p>
-                </div>
-              ) : (
-                <RoField label="Note" value="—" />
-              )}
-            </div></div>
-
-            {/* Delivery address — the desktop SO form's parts, each labelled: two lines
-                (line 2 carries what 3 / 4 hold, owner 2026-11-18); City = city ?? address3;
-                Postcode = postcode ?? address4; State; Country. Em-dashed when blank. */}
-            <div className="card"><div className="card-h"><span className="card-t">Delivery address</span></div><div className="card-b">
-              {[h.address1, addressLineTwoView(h.address2, h.address3, h.address4, { postcode: h.postcode ?? h.address4, city: h.city ?? h.address3, state: h.customer_state })].map((v, i) => <RoField key={i} label={i ? "Address line 2" : "Address line 1"} value={val(v || null)} />)}
-              <div style={{ display: "flex", gap: 9 }}>
-                <div style={{ flex: 1, minWidth: 0 }}><RoField label="City" value={val(h.city ?? h.address3)} /></div>
-                <div style={{ flex: 1, minWidth: 0 }}><RoField label="Postcode" value={val(h.postcode ?? h.address4)} mono /></div>
-              </div>
-              <div style={{ display: "flex", gap: 9 }}>
-                <div style={{ flex: 1, minWidth: 0 }}><RoField label="State" value={val(h.customer_state)} /></div>
-                <div style={{ flex: 1, minWidth: 0 }}><RoField label="Country" value={val(h.customer_country)} /></div>
-              </div>
-            </div></div>
 
             <div className="card"><div className="card-h"><span className="card-t">Line items</span><span className="card-sub">{items.length} {items.length === 1 ? "line" : "lines"}</span></div>
               {items.length ? items.map((it, i) => {
@@ -950,22 +908,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
               }) : <div style={{ padding: "11px 13px", borderTop: "1px solid var(--line2)", fontSize: 11.5, color: "var(--mut2)" }}>No items.</div>}
             </div>
 
-            {/* Photos — the scan-flow proof images (order slip + payment receipt),
-                parity with desktop's ScannedImageCard pair. Owner 2026-07-04
-                asked "which button shows the customer's photographed order slip":
-                the card sits HIGH (right under Line items, above Payments) so the
-                Order slip thumbnail is easy to find, and each thumb is
-                tap-to-fullscreen. Keys dual-read camelCase ?? snake_case; the
-                whole card is hidden only when the SO carries NEITHER key
-                (hand-keyed orders). Served as authed blob fetches — the bearer
-                can't ride on an <img src>. */}
-            {(() => {
-              const slipImageKey =
-                (h as unknown as { slipImageKey?: string | null }).slipImageKey ?? h.slip_image_key ?? null;
-              if (!slipImageKey) return null;
-              return <ScannedPhotosCard slipKey={slipImageKey} receiptKey={null} />;
-            })()}
-
+            <SoDeliveryTrackingCard docNo={h.doc_no} />
             {/* Payments — read-only rows (method / date · account · collected_by /
                 approval / amount), design layout. Recording a payment normally
                 lives INSIDE Edit (MobileNewSO edit mode's PAYMENTS card), but a
@@ -1022,9 +965,69 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
               )}
               <OrderMoneyPanel docNo={docNo} onOpenNewOrder={(copyFrom, picks) => onConvert?.({ copyFrom, picks })} />
             </div>
+            {/* Delivery address — the desktop SO form's parts, each labelled: two lines
+                (line 2 carries what 3 / 4 hold, owner 2026-11-18); City = city ?? address3;
+                Postcode = postcode ?? address4; State; Country. Em-dashed when blank. */}
+            <div className="card"><div className="card-h"><span className="card-t">Delivery address</span></div><div className="card-b">
+              {[h.address1, addressLineTwoView(h.address2, h.address3, h.address4, { postcode: h.postcode ?? h.address4, city: h.city ?? h.address3, state: h.customer_state })].map((v, i) => <RoField key={i} label={i ? "Address line 2" : "Address line 1"} value={val(v || null)} />)}
+              <div style={{ display: "flex", gap: 9 }}>
+                <div style={{ flex: 1, minWidth: 0 }}><RoField label="City" value={val(h.city ?? h.address3)} /></div>
+                <div style={{ flex: 1, minWidth: 0 }}><RoField label="Postcode" value={val(h.postcode ?? h.address4)} mono /></div>
+              </div>
+              <div style={{ display: "flex", gap: 9 }}>
+                <div style={{ flex: 1, minWidth: 0 }}><RoField label="State" value={val(h.customer_state)} /></div>
+                <div style={{ flex: 1, minWidth: 0 }}><RoField label="Country" value={val(h.customer_country)} /></div>
+              </div>
+              <SoMapLink address={[h.address1, h.address2, h.city ?? h.address3, h.customer_state].filter(Boolean).join(", ") || null} postcode={h.postcode ?? h.address4} />
+            </div></div>
+
             <MobileSoDeliveryIssues docNo={docNo} nav={flowNav} />
             <div className="mx-3 my-3"><ConsignmentSourceCard kind="so" id={docNo} /></div>
             <div className="mx-3 my-3"><LoanerOutCard docNo={docNo} /></div>
+
+            <details data-so-more="">
+              <summary className="card" style={{ minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, color: "var(--hz-c-primary)", cursor: "pointer" }}>More details</summary>
+            <div className="card"><div className="card-h"><span className="card-t">Customer</span></div><div className="card-b">
+              <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Phone" value={formatPhone(h.phone) || val(h.phone)} mono /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Email" value={val(h.email)} /></div></div>
+              <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Customer type" value={val(h.customer_type)} /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Salesperson" value={val(salespersonName)} /></div></div>
+              <SoSharedWith docNo={h.doc_no} header={h} staff={staffQ.data} frame={(v) => <RoField label="Shared with" value={v} />} />
+              <RoField label="Ref No." value={val(h.customer_so_no ?? h.ref)} mono />
+              {(h.emergency_contact_phone ?? "").trim() ? (
+                <RoField label="Emergency contact" value={composeEmergency(h)} />
+              ) : null}
+            </div></div>
+
+            <div className="card"><div className="card-h"><span className="card-t">Order info</span></div><div className="card-b">
+              <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Building type" value={val(h.building_type)} /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Fair" value={h.fair ? fairLabel(h.fair) : val(h.venue ?? h.venue_id)} /></div></div>{h.fair_date ? <RoField label="Fair day" value={dl(h.fair_date)} mono /> : null}
+              {h.fair && h.venue && fairElsewhereLine(h.venue, h.fair) ? <RoField label="Venue" value={`${h.venue} · Venue differs`} /> : null}{/* the fair is named above; its place is not the order's (owner 2026-10-19) */}
+              <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Processing Date" value={dl(h.processing_date)} mono /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Delivery Date" value={dl(h.customer_delivery_date)} mono /></div></div>
+              <RoField label={DELIVER_BEFORE_LABEL} value={<MobileDeliverBefore text={dl(h.customer_deliver_by_date)} late={isAfterDeliverBefore(shownDeliveryDate(h), h.customer_deliver_by_date)} style={null} />} mono />
+              <RoField label="Sales location" value={val(h.sales_location ?? h.customer_state)} />
+              {(h.note ?? "").trim() ? (
+                <div style={{ marginTop: 2, border: "1px solid #e0cf9e", background: "var(--amber-bg, var(--hz-c-warning-bg))", borderRadius: 10, padding: "10px 12px" }}>
+                  <div style={{ fontSize: 9, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--amber, #8a6a2e)" }}>Note</div>
+                  <p style={{ margin: "4px 0 0", fontSize: 12.5, lineHeight: 1.5, color: "#6d5626", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{h.note}</p>
+                </div>
+              ) : null}
+            </div></div>
+
+            {/* Photos — the scan-flow proof images (order slip + payment receipt),
+                parity with desktop's ScannedImageCard pair. Owner 2026-07-04
+                asked "which button shows the customer's photographed order slip":
+                the card sits HIGH (right under Line items, above Payments) so the
+                Order slip thumbnail is easy to find, and each thumb is
+                tap-to-fullscreen. Keys dual-read camelCase ?? snake_case; the
+                whole card is hidden only when the SO carries NEITHER key
+                (hand-keyed orders). Served as authed blob fetches — the bearer
+                can't ride on an <img src>. */}
+            {(() => {
+              const slipImageKey =
+                (h as unknown as { slipImageKey?: string | null }).slipImageKey ?? h.slip_image_key ?? null;
+              if (!slipImageKey) return null;
+              return <ScannedPhotosCard slipKey={slipImageKey} receiptKey={null} />;
+            })()}
+
+            </details>
 
             <HistoryCard docNo={docNo} />
 
@@ -1107,22 +1110,8 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
   );
 }
 
-function Kpi({ label, centi, color, unknown }: { label: string; centi: number | null | undefined; color: string; unknown?: boolean }) {
-  const v = unknown ? "—" : rm(centi);
-  const big = v.replace(/\D/g, "").length > 6;
-  return (
-    <div className="card" style={{ flex: "1 1 0", minWidth: 0, marginBottom: 0 }}>
-      <div className="card-b" style={{ padding: "9px 9px" }}>
-        <div className="fld-l" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</div>
-        <div className="money" style={{ fontSize: big ? 12 : 13.5, fontWeight: 800, color, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {unknown ? null : <span style={{ fontSize: big ? 9 : 10, fontWeight: 700, opacity: 0.75, marginRight: 3 }}>RM</span>}{v}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function RoField({ label, value, mono }: { label: string; value: ReactNode; mono?: boolean }) {
+  if (value === "—") return null;
   return (
     <div className="fld">
       <span className="fld-l">{label}</span>

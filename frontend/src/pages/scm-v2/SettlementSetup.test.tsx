@@ -147,7 +147,6 @@ describe('the page in the design’s order and words', () => {
     draw();
     expect(screen.getByText('Finance · Setup')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Recon setup' })).toBeTruthy();
-    expect(screen.getByText('Merchants, banks, statements and voucher numbers')).toBeTruthy();
     const order = [...document.querySelectorAll('section[aria-label]')].map((s) => s.getAttribute('aria-label'));
     expect(order).toEqual(['Merchants', 'Banks', 'Voucher numbering', 'Default bank', 'Customer deposits account', 'Bank statements', 'Bank recognition rules']);
   });
