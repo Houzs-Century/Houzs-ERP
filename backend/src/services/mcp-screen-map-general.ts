@@ -370,7 +370,7 @@ export const GENERAL_SCREENS: ScreenPage[] = [
     sidebar: "Settings",
     gate: { kind: "page", page: "settings", minLevel: "full" },
     keywords: ["settings", "configuration", "branding", "email settings", "设置", "配置", "tetapan"],
-    sections: ["Filtered (cron)", "Full Refresh", "Email Notifications", "Company Identity"],
+    sections: ["Filtered (the automatic run)", "Full Refresh", "Email Notifications", "Company Identity"],
     tabs: ["Connection", "Sync", "Email", "Branding", "Documents", "Activity Log"],
     actions: [
       act("Connection", "tab", "Shows the API URL and status of the AutoCount middleware link.", "settings page access full.", "none"),
@@ -775,7 +775,7 @@ export const GENERAL_SCREENS: ScreenPage[] = [
     tabs: [],
     actions: [
       act("Update password", "button", "Changes your password after checking the current one.", "Yourself.", "Your password changes."),
-      act("Enable 2FA", "button", "Starts two-factor setup with an authenticator app; save the backup codes (I've saved them).", "Yourself.", "Login will require a code."),
+      act("Turn on two-step sign-in", "button", "Starts two-factor setup with an authenticator app; save the backup codes (I've saved them).", "Yourself.", "Login will require a code."),
       act("Sign out", "button", "Signs you out of this device.", "Yourself.", "none"),
     ],
     detail: "basic",
