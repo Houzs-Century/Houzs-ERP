@@ -4,6 +4,7 @@
  * Void bill (supervisor PIN + reason). "Other terminals" (on by itself when
  * the ERP answers) adds the bills other devices made, read from the ERP, for
  * a reprint only (findBillRules.ts). */
+import { failureWords } from "../failureWords";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { posMethodLabel } from "@shared/pos-vocabulary";
 import { deviceApi } from "../api";
@@ -53,7 +54,7 @@ export function FindBill({ state, initialQuery, onReturn, onClose, say }: {
     setLoadingOthers(true);
     deviceApi.sales<SaleRecord>(state.token, days.from, days.to)
       .then((r) => { if (alive) setErp(r.sales); })
-      .catch((e) => { if (alive) { setWithOthers(false); if (askedOthers.current) say(`Other terminals need the ERP: ${e instanceof Error ? e.message : "not reachable"}`, true); } })
+      .catch((e) => { if (alive) { setWithOthers(false); if (askedOthers.current) say(`Other terminals need the ERP: ${failureWords(e, "not reachable")}`, true); } })
       .finally(() => { if (alive) setLoadingOthers(false); });
     return () => { alive = false; };
     // say is the parent's toast; a new identity must not refetch.

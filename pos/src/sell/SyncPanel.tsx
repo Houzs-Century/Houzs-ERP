@@ -2,6 +2,7 @@
  * connection, pending count / RM, last successful sync, last attempt, last
  * error, catalog version, backup file time; Export backup · Refresh catalog
  * · Sync now. And the "leaving with unsynced sales" dialog. */
+import { failureWords } from "../failureWords";
 import { useEffect, useState } from "react";
 import { backupFolderSupported, downloadBackup, pickBackupFolder } from "../backup";
 import { refreshBundle } from "../deviceStore";
@@ -53,7 +54,7 @@ export function SyncPanel({ state, onStateChanged, onClose, say }: { state: Devi
       {row("Backup file", s.backup_at ? `${fmtMyt(s.backup_at)} in ${s.backup_folder ?? "folder"}` : s.backup_folder ? `folder ${s.backup_folder}, not written yet` : "no folder chosen")}
       <div className="row" style={{ marginTop: 12, flexWrap: "wrap" }}>
         <button type="button" className="btn primary" disabled={busy !== null || s.phase === "syncing"} onClick={() => { setBusy("sync"); syncNow("manual").then(heartbeat).then(() => say("Finished sending")).finally(() => setBusy(null)); }}>Send now</button>
-        <button type="button" className="btn" disabled={busy !== null} onClick={() => { setBusy("catalog"); refreshBundle(state).then((n) => { onStateChanged(n); say(`Catalog v${n.bundle.event.catalog_version}: ${n.bundle.items.length} items`); }).catch((e) => say(e instanceof Error ? e.message : "Refresh failed", true)).finally(() => setBusy(null)); }}>Refresh catalog</button>
+        <button type="button" className="btn" disabled={busy !== null} onClick={() => { setBusy("catalog"); refreshBundle(state).then((n) => { onStateChanged(n); say(`Catalog v${n.bundle.event.catalog_version}: ${n.bundle.items.length} items`); }).catch((e) => say(failureWords(e, "Refresh failed"), true)).finally(() => setBusy(null)); }}>Refresh catalog</button>
         <button type="button" className="btn" disabled={busy !== null} onClick={() => { setBusy("export"); buildBackup().then((f) => { if (f) { downloadBackup(f); say(`Backup exported: ${f.count} receipt(s)`); } }).finally(() => setBusy(null)); }}>Export backup</button>
         {backupFolderSupported() && <button type="button" className="btn" disabled={busy !== null} onClick={() => { pickBackupFolder().then((h) => { if (h) { void setBackupFolder(h); say(`Backups go to ${h.name} after every sale`); } }); }}>{s.backup_folder ? "Change backup folder" : "Choose backup folder"}</button>}
       </div>

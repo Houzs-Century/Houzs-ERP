@@ -5,6 +5,7 @@
  * manage POS) signs in with email + password: on a device not set up yet
  * that is the whole front, and Settings inside does the setup. Gear: Device
  * setup after a supervisor PIN. "Update available" shows only here. */
+import { failureWords } from "../failureWords";
 import { useEffect, useMemo, useState } from "react";
 import { PinPad } from "../PinPad";
 import { afterWrongPin, findCashierById, fmtDateRange, fmtMyt, freshLock, lockedFor, loginTiles, syncTone, type LockState } from "../loginRules";
@@ -88,7 +89,7 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
       if (!r) { setKept(null); setManagerError("That sign-in has ended. Please sign in again."); return; }
       onManager(r.manager, r.context);
     } catch (e) {
-      setManagerError(e instanceof Error ? e.message : "Could not continue");
+      setManagerError(failureWords(e, "Could not continue"));
     } finally {
       setManagerBusy(false);
     }
@@ -106,7 +107,7 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
       setChallenge(null);
       onManager(r.manager, r.context);
     } catch (e) {
-      setManagerError(e instanceof Error ? e.message : "Sign-in failed");
+      setManagerError(failureWords(e, "Sign-in failed"));
     } finally {
       setManagerBusy(false);
     }

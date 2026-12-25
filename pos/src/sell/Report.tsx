@@ -4,6 +4,7 @@
  * received, by salesman, FOC, void / return, top items. Print daily report
  * (thermal Z-report), Export PDF (print page), Export Excel. Re-printable
  * any time; there is no close-counter step. Test sales are excluded. */
+import { failureWords } from "../failureWords";
 import { useEffect, useMemo, useState } from "react";
 import { aggregateSales, type ReportSale, type ReportTotals } from "@shared/pos-report";
 import { posMethodLabel } from "@shared/pos-vocabulary";
@@ -46,7 +47,7 @@ export function ReportPopup({ state, session, onClose, say }: { state: DeviceSta
         const r = await deviceApi.report<ReportSale>(state.token, days.from, days.to);
         if (!gone) setRemote({ totals: aggregateSales(r.sales), at: new Date().toISOString() });
       } catch (e) {
-        if (!gone) setRemoteError(e instanceof Error ? e.message : "Could not load the event report");
+        if (!gone) setRemoteError(failureWords(e, "Could not load the event report"));
       }
     })();
     return () => { gone = true; };
@@ -64,7 +65,7 @@ export function ReportPopup({ state, session, onClose, say }: { state: DeviceSta
       await printBytes(escposBytes(zReportLines(totals, { state, scope: scopeLabel, rangeLabel: days.label, printedAt }), { barcode: null, copies: 1, cut: true }));
       say("Daily report printed");
     } catch (e) {
-      say(e instanceof Error ? e.message : "Print failed", true);
+      say(failureWords(e, "Print failed"), true);
     } finally {
       setBusy(null);
     }
