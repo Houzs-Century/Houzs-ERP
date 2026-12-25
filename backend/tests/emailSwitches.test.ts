@@ -1,5 +1,6 @@
 // The Settings, Email rows, the switches the server accepts and the switch each
 // mail purpose reads are one set; a purpose outside it is never sent.
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import type { Env } from "../src/types";
@@ -48,8 +49,15 @@ describe("email switches", () => {
     }
   });
 
+  it("every switch has code that sends its mail", () => {
+    const root = new URL("../src/", import.meta.url).pathname;
+    const sources = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && f !== "services/email.ts");
+    const code = sources.map((f) => readFileSync(root + f, "utf8")).join("\n");
+    expect(EMAIL_CHANNELS.map((c) => c.purpose).filter((p) => !new RegExp(`purpose: ["']${p}["']`).test(code))).toEqual([]);
+  });
+
   it("a purpose that no longer exists is switched off, even when its old setting says on", async () => {
-    for (const gone of ["assr_sla_escalation", "ai_brief", "ai_alert", "client_error_digest", "project_due_reminder", "invoice"]) {
+    for (const gone of ["assr_survey", "supplier_invite", "assr_sla_escalation", "ai_brief", "ai_alert", "client_error_digest", "project_due_reminder", "invoice"]) {
       expect(await isChannelEnabled(env({ [`email.${gone}`]: true }).env, gone as never)).toBe(false);
     }
     expect(await isChannelEnabled(env().env, "generic")).toBe(true);

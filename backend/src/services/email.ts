@@ -12,10 +12,8 @@ import {
  * come from this list. `defaultOn: false` = sends only once somebody turns it on.
  */
 export const EMAIL_CHANNELS = [
-  { purpose: "assr_survey", label: "Service case survey", description: "The survey link to the customer when a case closes (needs the customer's email).", defaultOn: true },
   { purpose: "member_invite", label: "Team member invitations", description: "The invite link when you add a staff account in User Management.", defaultOn: true },
   { purpose: "password_reset", label: "Password reset emails", description: "The reset link for a team member, and sign-in notices.", defaultOn: true },
-  { purpose: "supplier_invite", label: "Supplier portal invites", description: "The invite or password link to a supplier account.", defaultOn: true },
   { purpose: "threepl_invite", label: "3PL company logins", description: "The invite or password link to a person of a 3PL company.", defaultOn: true },
   { purpose: "meeting", label: "Meetings", description: "Meeting invitations and updates.", defaultOn: true },
   { purpose: "delivery_order", label: "Delivery Order (to customer)", description: "Email the customer their D.O. when an order is dispatched. Keep off until customer emails are checked.", defaultOn: false },
