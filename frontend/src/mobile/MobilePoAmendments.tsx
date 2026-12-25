@@ -147,7 +147,7 @@ export function MobilePoAmendments({
                 <div className="empty-t">
                   {chip === "all" ? "No amendments yet." : `No ${amendmentBucketLabel(chip).toLowerCase()} amendments.`}
                 </div>
-                <div className="empty-s">Raise one from a Purchase Order on desktop, or revise a Sales Order with a bound PO.</div>
+                <div className="empty-s">Raise one from a Purchase Order, or revise a Sales Order with a bound PO.</div>
               </div>
             )}
           </div>
