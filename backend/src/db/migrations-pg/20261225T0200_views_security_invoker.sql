@@ -57,6 +57,10 @@
 --
 -- Houzs conventions: additive, re-runnable; no inner BEGIN/COMMIT.
 
+-- Inventory and fleet screens read these views. Wait 5 s at most for any of them;
+-- past that the file rolls back whole and the deploy can be run again.
+SET LOCAL lock_timeout = '5s';
+
 -- ---------------------------------------------------------------------------
 -- 0. Record the prior setting, in the same table 20261225T0100 created, so the
 --    reversal names exactly the views this migration changed and not the ones
