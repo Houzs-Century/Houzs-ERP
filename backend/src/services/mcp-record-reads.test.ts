@@ -235,7 +235,7 @@ describe("a record read is no wider than the screens (review 2026-12-16)", () =>
 });
 
 type FakeRow = Record<string, unknown>;
-function readApp(user: AuthUser, rows: FakeRow[]) {
+function readApp(user: AuthUser, rows: FakeRow[], vars: Record<string, string> = {}) {
   const app = new Hono<{ Bindings: Env }>();
   app.use("*", async (c, next) => {
     c.set("user", user);
@@ -245,6 +245,7 @@ function readApp(user: AuthUser, rows: FakeRow[]) {
   app.route("/api/record-reads", recordReads);
   const sql: string[] = [];
   const env = {
+    ...vars,
     DB: {
       prepare: (q: string) => {
         sql.push(q);
@@ -267,19 +268,21 @@ describe("GET /api/record-reads itself (review 2026-12-16)", () => {
     expect((await readApp(staff([]), [LINE]).get("/api/record-reads/project-finance-lines/7")).status).toBe(403);
     const hidden = staff(["projects.write"], "HOUZS", { position_id: 4, position_name: "ZZTEST Clerk" });
     expect((await readApp(hidden, [LINE]).get("/api/record-reads/project-finance-lines/7")).status).toBe(403);
+    expect((await readApp(staff(["projects.write"]), [LINE]).get("/api/record-reads/project-finance-lines/7")).status).toBe(403);
   });
 
-  it("reads in the active company and strips cost and margin for someone who is not finance", async () => {
-    const a = readApp(staff(["projects.write"]), [LINE]);
-    const res = await a.get("/api/record-reads/project-finance-lines/7");
+  it("reads in the active company, and strips cost and margin while cost display is off", async () => {
+    const finance = staff(["projects.write", "projects.finance.view"]);
+    const off = readApp(finance, [LINE], { COSTING_DISPLAY_ENABLED: "false" });
+    const res = await off.get("/api/record-reads/project-finance-lines/7");
     expect(res.status).toBe(200);
     const row = (await res.json()) as FakeRow;
     expect(row.description).toBe("ZZTEST line");
     expect(row.unit_cost_sen).toBe("hidden (no access)");
     expect(row.margin_sen).toBe("hidden (no access)");
-    expect(a.sql[0]).toMatch(/company_id = 1/);
-    const fin = await readApp(staff(["projects.write", "projects.finance.view"]), [LINE]).get("/api/record-reads/project-finance-lines/7");
-    expect(((await fin.json()) as FakeRow).margin_sen).toBe(400);
+    expect(off.sql[0]).toMatch(/company_id = 1/);
+    const on = await readApp(finance, [LINE]).get("/api/record-reads/project-finance-lines/7");
+    expect(((await on.json()) as FakeRow).margin_sen).toBe(400);
   });
 
   it("a memo opens only to its author or a memo manager", async () => {
