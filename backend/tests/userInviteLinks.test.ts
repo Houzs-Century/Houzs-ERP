@@ -3,16 +3,20 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "../src/db/schema";
+import { rewriteDialect } from "../src/db/d1-compat";
 import { storedTokenKey } from "../src/services/storedToken";
 
 type Cell = string | number | null;
+const rowsOf = (sql: string, args: readonly unknown[]) =>
+  Object.assign(run(sql.replace('"ib"."email"', '"ib"."email" AS inviter_email'), args).map((r) => Object.values(r)), { count: 1 });
 let sqlite: DatabaseSync;
-const run = (sql: string, args: readonly unknown[] = []) => sqlite.prepare(sql).all(...(args as Cell[])) as Record<string, Cell>[];
+const asked: string[] = [];
+const run = (sql: string, args: readonly unknown[] = []) => (asked.push(sql), sqlite.prepare(sql).all(...(args as Cell[])) as Record<string, Cell>[]);
 
 vi.mock("../src/db/client", async (original) => ({
   ...(await original<typeof import("../src/db/client")>()),
   getDb: () =>
-    drizzle((sql, params) => Promise.resolve({ rows: run(sql.replace(/\$\d+/g, "?").replace(/([(,] ?)default(?=[,)])/g, "$1null"), params).map((r) => Object.values(r)) }), { schema }),
+    drizzle((sql, params) => Promise.resolve({ rows: rowsOf(sql.replace(/\$\d+/g, "?").replace(/([(,] ?)default(?=[,)])/g, "$1null"), params) }), { schema }),
 }));
 vi.mock("../src/middleware/auth", () => {
   const pass = async (_c: unknown, next: () => Promise<void>) => next();
@@ -23,6 +27,7 @@ vi.mock("../src/services/email", async (original) => ({
   ...(await original<typeof import("../src/services/email")>()),
   sendEmail: vi.fn(() => Promise.resolve({ status: "sent" })),
 }));
+vi.mock("../src/services/salesTeam", async (original) => ({ ...(await original<object>()), syncSalesRepFromUser: vi.fn() }));
 vi.mock("../src/services/branding", async (original) => ({
   ...(await original<typeof import("../src/services/branding")>()),
   resolveCompanyCode: () => Promise.resolve("HOUZS"),
@@ -52,17 +57,21 @@ const make = (name: string, table: object) => {
   sqlite.exec(`CREATE TABLE ${name} (id INTEGER PRIMARY KEY, ${[...new Set(cols)].join(", ")})`);
 };
 
-const send = (method: string, path: string, holds: number[], body: object = {}) => {
+const ADMIN = { id: 1, name: "ZZ Admin", permissions: ["*"] };
+const DIRECTOR = { id: 1, name: "ZZ Director", permissions: ["users.read"], position_name: "Sales Director", department_id: 50 };
+
+const send = (method: string, path: string, holds: number[] | null, body: object = {}, me: { permissions: string[] } = ADMIN) => {
   const app = new Hono<{ Variables: Record<string, unknown> }>();
   app.use("*", async (c, next) => {
-    c.set("user", { id: 1, name: "ZZ Admin", permissions: ["*"], permissions_set: new Set(["*"]) });
-    c.set("allowedCompanyIds", holds);
-    c.set("companyId", holds[0]);
+    c.set("user", { ...me, permissions_set: new Set(me.permissions) });
+    if (holds) c.set("allowedCompanyIds", holds);
+    c.set("companyId", holds?.[0]);
+    c.set("companies", [{ id: 1 }, { id: 2 }]);
     await next();
   });
   app.route("/", links as unknown as Hono<{ Variables: Record<string, unknown> }>);
   app.route("/", users as unknown as Hono<{ Variables: Record<string, unknown> }>);
-  return app.request(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, { DB });
+  return app.request(path, { method, headers: { "content-type": "application/json" }, body: method === "GET" ? undefined : JSON.stringify(body) }, { DB, POD_BUCKET: { put: () => Promise.resolve() } });
 };
 
 const post = (path: string, holds: number[], body: object = {}) => send("POST", path, holds, body);
@@ -77,7 +86,15 @@ beforeEach(() => {
   make("users", schema.users);
   make("roles", schema.roles);
   make("invitations", schema.invitations);
+  make("positions", schema.positions);
+  make("departments", schema.departments);
+  sqlite.exec("ALTER TABLE users ADD COLUMN password_change_required_at TEXT");
+  make("user_departments", schema.user_departments);
+  make("sessions", schema.sessions);
+  asked.length = 0;
   sqlite.exec(`
+    CREATE TABLE user_brands (user_id INTEGER, brand TEXT);
+    CREATE TABLE email_log (id INTEGER PRIMARY KEY, ref_type TEXT, ref_id INTEGER, status TEXT, created_at TEXT);
     CREATE TABLE companies (id INTEGER PRIMARY KEY);
     CREATE TABLE user_companies (user_id INTEGER, company_id INTEGER);
     CREATE TABLE mcp_oauth_codes (id INTEGER PRIMARY KEY, user_id INTEGER, used INTEGER);
@@ -159,4 +176,122 @@ it("inviting an existing account again ends its AI connections", async () => {
   await post("/invite", [1, 2], reInvite);
   expect(run("SELECT id FROM mcp_tokens WHERE revoked_at IS NULL")).toEqual([]);
   expect(pending()).toHaveLength(2);
+});
+
+const PERSON = 20;
+const everything = () => ["users", "user_companies", "user_brands", "user_departments", "sessions", "invitations"].map((t) => run(`SELECT * FROM ${t}`));
+
+describe("another company's member", () => {
+  beforeEach(() => {
+    run("INSERT INTO users (id, email, name, status, role_id, department_id, can_create_projects) VALUES (20, 'zz-person@new.test', 'ZZ Person', 'active', 3, 50, 0)");
+    run("INSERT INTO user_companies VALUES (20, 1)");
+    run("INSERT INTO roles (id, name) VALUES (4, 'ZZ Other')");
+  });
+
+  const writes = users.routes.filter((r) => r.method !== "GET" && r.method !== "ALL" && r.path.startsWith("/:id"));
+  const doors = [...new Set(writes.map((r) => `${r.method} ${r.path}`))];
+
+  it("has these doors, so a new one is checked below too", () => {
+    expect(doors.length).toBeGreaterThanOrEqual(11);
+  });
+
+  it.each(doors)("%s is refused to someone who shares no company, or whose companies are unread", async (door) => {
+    const [method, path] = door.split(" ");
+    if (path.endsWith("resend-invite")) {
+      run("UPDATE users SET status = 'invited' WHERE id = 20");
+      run("INSERT INTO invitations (id, email, role_id, token, expires_at) VALUES (20, 'zz-person@new.test', 3, 'person', '2099-01-01')");
+    }
+    const before = everything();
+    for (const holds of [[2], [], null]) {
+      const res = await send(method, path.replace(":id", String(PERSON)), holds, { name: "ZZ New", companies: [2], brands: [] });
+      expect([holds, res.status]).toEqual([holds, 403]);
+    }
+    expect(everything()).toEqual(before);
+  });
+
+  it.each<[string, object]>([
+    ["password", { password: "zz-Long-Enough-9931" }],
+    ["email", { email: "zz-changed@new.test" }],
+    ["role", { role_id: 4 }],
+    ["Title", { position_id: 9 }],
+    ["company email", { email_alias: "zz@company.test" }],
+    ["who may open projects", { can_create_projects: true }],
+    ["who sees other people's orders", { can_view_other_sales: true }],
+  ])("who also works in a company the editor does not hold: %s needs every company", async (_what, body) => {
+    run("INSERT INTO user_companies VALUES (20, 2)");
+    const before = everything();
+    expect((await send("PATCH", `/${PERSON}`, [1], body)).status).toBe(403);
+    expect(everything()).toEqual(before);
+  });
+
+  it("removing such a person needs every company, their ordinary details need one", async () => {
+    run("INSERT INTO user_companies VALUES (20, 2)");
+    expect((await send("DELETE", `/${PERSON}`, [1])).status).toBe(403);
+    expect((await send("DELETE", `/${PERSON}?hard=1`, [1])).status).toBe(403);
+    const same = { name: "ZZ Renamed", role_id: 3, email: "ZZ-person@new.test", can_create_projects: false };
+    expect((await send("PATCH", `/${PERSON}`, [1], same)).status).toBe(200);
+    expect(run("SELECT name, status FROM users WHERE id = 20")).toEqual([{ name: "ZZ Renamed", status: "active" }]);
+  });
+
+  it("with no company at all is put back by someone who holds every company, and by nobody else", async () => {
+    run("DELETE FROM user_companies WHERE user_id = 20");
+    expect((await send("PUT", `/${PERSON}/companies`, [1], { companies: [1] })).status).toBe(403);
+    expect((await send("PUT", `/${PERSON}/companies`, [1, 2], { companies: [1] })).status).toBe(200);
+    expect(run("SELECT company_id FROM user_companies WHERE user_id = 20")).toEqual([{ company_id: 1 }]);
+  });
+
+  it("a required new password is written as a time, which the live column takes", async () => {
+    expect((await send("POST", `/${PERSON}/require-password-change`, [1])).status).toBe(200);
+    expect(run("SELECT password_change_required_at AS at FROM users WHERE id = 20")).toEqual([{ at: expect.any(String) }]);
+    const write = asked.find((q) => q.includes("SET password_change_required_at ="));
+    expect(rewriteDialect(write ?? "")).toContain("password_change_required_at = CURRENT_TIMESTAMP");
+  });
+});
+
+describe("the list of waiting invitations", () => {
+  const listed = async (holds: number[] | null) => {
+    const res = await send("GET", "/invitations", holds);
+    return res.status === 200 ? (await res.json<{ invitations: { id: number }[] }>()).invitations : res.status;
+  };
+
+  it("shows a person only the invitations of companies they hold", async () => {
+    run("INSERT INTO users (id, email, status) VALUES (6, 'ZZ-Other@new.test', 'invited')");
+    run("INSERT INTO user_companies VALUES (6, 2)");
+    const ids = async (holds: number[]) => ((await listed(holds)) as { id: number }[]).map((i) => i.id).sort();
+    expect(await ids([1])).toEqual([7, 8]);
+    expect(await ids([2])).toEqual([9]);
+    expect(await ids([1, 2])).toEqual([7, 8, 9]);
+    expect(await ids([])).toEqual([]);
+    expect(await listed(null)).toBe(503);
+  });
+
+  it("never carries the link or its key", async () => {
+    const text = JSON.stringify(await listed([1, 2]));
+    expect(text).toContain("zz@new.test");
+    expect(text).not.toMatch(/token|invite_url|\/invite\/|"(first|second|other)"/);
+  });
+});
+
+describe("a Sales Director who invites an email that already has an account", () => {
+  const invite = (email: string) => send("POST", "/invite", [1, 2], { email, password: "zz-Long-Enough-9931" }, DIRECTOR);
+
+  it.each<[string, string, number, number]>([
+    ["disabled, own department", "disabled", 50, 409],
+    ["disabled, another department", "disabled", 51, 409],
+    ["invited, another department", "invited", 51, 409],
+    ["invited, own department", "invited", 50, 200],
+  ])("%s", async (_who, status, department, answer) => {
+    run("INSERT INTO users (id, email, status, department_id, password_hash) VALUES (30, 'zz-back@new.test', ?, ?, 'old')", [status, department]);
+    run("INSERT INTO user_companies VALUES (30, 1)");
+    const before = everything();
+    expect((await invite("zz-back@new.test")).status).toBe(answer);
+    if (answer === 409) expect(everything()).toEqual(before);
+    else expect(run("SELECT status FROM users WHERE id = 30")).toEqual([{ status: "active" }]);
+  });
+
+  it("an admin still brings a disabled account back", async () => {
+    run("INSERT INTO users (id, email, status, department_id, password_hash) VALUES (30, 'zz-back@new.test', 'disabled', 51, 'old')");
+    run("INSERT INTO user_companies VALUES (30, 1)");
+    expect((await send("POST", "/invite", [1, 2], { email: "zz-back@new.test", role_id: 3, password: "zz-Long-Enough-9931" })).status).toBe(200);
+  });
 });
