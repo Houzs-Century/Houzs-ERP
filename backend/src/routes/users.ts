@@ -31,7 +31,7 @@ import { isPosPin, isPosPinPosition, setPosPinForUser } from "../services/posPin
 import { audit } from "../services/audit";
 
 import { getDb } from "../db/client";
-import { activeCompanyId, allowedCompanyIds } from "../scm/lib/companyScope";  import { readableInviteCompanies, targetSharesActorCompany, targetWithinActorCompanies } from "./lib/actor-company-gate";
+import { activeCompanyId, allowedCompanyIds } from "../scm/lib/companyScope";  import { companyListProblem, readableInvites, targetSharesActorCompany, targetWithinActorCompanies } from "./lib/actor-company-gate";
 import {
   departments,
   invitations,
@@ -402,7 +402,6 @@ app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
   if (!id) return c.json({ error: "Invalid ID." }, 400);
 
   const body = await c.req.json<{ companies?: unknown }>();
-  const incoming = Array.isArray(body.companies) ? body.companies : [];
 
   const db = getDb(c.env);
   const target = await db
@@ -414,11 +413,13 @@ app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
   const gate = await targetSharesActorCompany(c, id);
   if (!gate.ok) return c.json(gate.body, 403);
 
+  const problem = await companyListProblem(c, id, body.companies);
+  if (problem) return c.json({ error: problem }, 400);
   const prevCompanies = await c.env.DB.prepare(`SELECT company_id FROM user_companies WHERE user_id = ? ORDER BY company_id`)
     .bind(id)
     .all<{ company_id: number | string }>()
     .then((r) => (r.results ?? []).map((x) => Number(x.company_id)));
-  const valid = await setUserCompanies(c, id, incoming as number[]);
+  const valid = await setUserCompanies(c, id, body.companies as number[]);
   await bustBannerForUser(c.env, id);
   await audit(c, {
     action: "user.companies",
@@ -1072,6 +1073,8 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
   }
   const gate = await (changesSignInOrRights(body, current[0]) ? targetWithinActorCompanies(c, id) : targetSharesActorCompany(c, id));
   if (!gate.ok) return c.json(gate.body, 403);
+  const listProblem = body.company_ids === undefined ? null : await companyListProblem(c, id, body.company_ids);
+  if (listProblem) return c.json({ error: listProblem }, 400);
 
   const set: Record<string, any> = {};
 
@@ -1474,15 +1477,13 @@ app.get("/invitations", requirePermissionOrSalesDirector("users.read"), async (c
   const inviter = alias(users, "ib");
   const scope = salesDirectorScope(c, "users.read");
   const inviteConds: any[] = [isNull(invitations.accepted_at)];
-  const mine = readableInviteCompanies(c);
+  const mine = readableInvites(c);
   if (mine === null) return c.json({ error: "The companies you work in could not be read just now. Please try again." }, 503);
-  inviteConds.push(
-    mine.length === 0
-      ? sql`1 = 0`
-      : sql`NOT EXISTS (SELECT 1 FROM users iu JOIN user_companies iuc ON iuc.user_id = iu.id
-                         WHERE LOWER(iu.email) = LOWER(${invitations.email})
-                           AND iuc.company_id NOT IN (${sql.join(mine.map((n) => sql`${n}`), sql`, `)}))`,
-  );
+  if (mine !== "all") {
+    const held = sql.join([0, ...mine].map((n) => sql`${n}`), sql`, `);
+    const account = sql`SELECT 1 FROM users iu JOIN user_companies iuc ON iuc.user_id = iu.id WHERE LOWER(iu.email) = LOWER(${invitations.email}) AND iuc.company_id`;
+    inviteConds.push(sql`EXISTS (${account} IN (${held}))`, sql`NOT EXISTS (${account} NOT IN (${held}))`);
+  }
   if (scope.scoped) {
     inviteConds.push(
       scope.deptId != null

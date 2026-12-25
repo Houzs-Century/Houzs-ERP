@@ -161,6 +161,8 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   dead code and must stay dead until the owner explicitly picks a door.
   Deleting either registration is a security decision, not a cleanup.
 - A member's company list is changed only for the companies the editor holds; a grant for another company stays as it was. While the editor's own companies cannot be read, the change is refused (503 `companies_unread`). Anything on a full-access member needs full access (roles-permissions.md).
+- Every write on `/api/users/:id` checks companies (`lib/actor-company-gate.ts`). Password, sign-in email, role, Title, company email, the two access ticks and deletion need ALL the member's companies; other details need ONE in common. A member keeps at least one company (disable instead of emptying the list). `tests/userInviteLinks.test.ts` walks every such route, so a new one needs the check too.
+- `GET /invitations` never returns a link, and lists only accounts whose companies the reader holds. A Sales Director may re-invite only an account still `invited` in their own department; an admin brings back a disabled one.
 - Account-takeover actions (`impersonate`, `reset-password`,
   `totp/disable`) must require the target's companies to be a **subset** of
   the actor's `allowedCompanyIds`. An actor scope that could not be read

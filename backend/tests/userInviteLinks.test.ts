@@ -57,7 +57,7 @@ const make = (name: string, table: object) => {
   sqlite.exec(`CREATE TABLE ${name} (id INTEGER PRIMARY KEY, ${[...new Set(cols)].join(", ")})`);
 };
 
-const ADMIN = { id: 1, name: "ZZ Admin", permissions: ["*"] };
+const ADMIN = { id: 1, name: "ZZ Admin", permissions: ["*"], can_create_projects: true };
 const DIRECTOR = { id: 1, name: "ZZ Director", permissions: ["users.read"], position_name: "Sales Director", department_id: 50 };
 
 const send = (method: string, path: string, holds: number[] | null, body: object = {}, me: { permissions: string[] } = ADMIN) => {
@@ -240,6 +240,23 @@ describe("another company's member", () => {
     expect(run("SELECT company_id FROM user_companies WHERE user_id = 20")).toEqual([{ company_id: 1 }]);
   });
 
+  it.each<[string, string, object]>([
+    ["PUT", `/${PERSON}/companies`, { companies: [] }],
+    ["PUT", `/${PERSON}/companies`, { companies: "1" }],
+    ["PUT", `/${PERSON}/companies`, { companies: [2] }],
+    ["PATCH", `/${PERSON}`, { company_ids: [], name: "ZZ Renamed" }],
+  ])("is never left with no company: %s %s %j", async (method, path, body) => {
+    const before = everything();
+    expect((await send(method, path, [1], body)).status).toBe(400);
+    expect(everything()).toEqual(before);
+  });
+
+  it("gives up one company and keeps the other, which the editor does not hold", async () => {
+    run("INSERT INTO user_companies VALUES (20, 2)");
+    expect((await send("PATCH", `/${PERSON}`, [1], { company_ids: [] })).status).toBe(200);
+    expect(run("SELECT company_id FROM user_companies WHERE user_id = 20")).toEqual([{ company_id: 2 }]);
+  });
+
   it("a required new password is written as a time, which the live column takes", async () => {
     expect((await send("POST", `/${PERSON}/require-password-change`, [1])).status).toBe(200);
     expect(run("SELECT password_change_required_at AS at FROM users WHERE id = 20")).toEqual([{ at: expect.any(String) }]);
@@ -257,10 +274,11 @@ describe("the list of waiting invitations", () => {
   it("shows a person only the invitations of companies they hold", async () => {
     run("INSERT INTO users (id, email, status) VALUES (6, 'ZZ-Other@new.test', 'invited')");
     run("INSERT INTO user_companies VALUES (6, 2)");
+    run("INSERT INTO invitations (id, email, role_id, token, expires_at) VALUES (10, 'zz-nobody@new.test', 3, 'nobody', '2099-01-01')");
     const ids = async (holds: number[]) => ((await listed(holds)) as { id: number }[]).map((i) => i.id).sort();
     expect(await ids([1])).toEqual([7, 8]);
     expect(await ids([2])).toEqual([9]);
-    expect(await ids([1, 2])).toEqual([7, 8, 9]);
+    expect(await ids([1, 2])).toEqual([10, 7, 8, 9]);
     expect(await ids([])).toEqual([]);
     expect(await listed(null)).toBe(503);
   });

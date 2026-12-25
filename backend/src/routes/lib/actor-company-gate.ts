@@ -24,6 +24,11 @@ const NOT_YOURS: Gate = {
 const actorCompanies = (c: Context<{ Bindings: Env }>): number[] | undefined =>
   c.get("companyGrantsUnread") === true ? undefined : allowedCompanyIds(c);
 
+function holdsEveryCompany(c: Context<{ Bindings: Env }>, mine: number[]): boolean {
+  const every = c.get("companies") ?? [];
+  return every.length > 0 && every.every((co) => mine.includes(co.id));
+}
+
 async function companiesOf(c: Context<{ Bindings: Env }>, userId: number): Promise<number[]> {
   const r = await c.env.DB.prepare(`SELECT company_id FROM user_companies WHERE user_id = ?`)
     .bind(userId)
@@ -57,10 +62,22 @@ export async function targetSharesActorCompany(c: Context<{ Bindings: Env }>, ta
   const mine = actorCompanies(c);
   if (mine === undefined) return UNREAD;
   const theirs = await companiesOf(c, targetUserId);
-  const every = c.get("companies") ?? [];
-  const ok = theirs.length > 0 ? theirs.some((id) => mine.includes(id)) : every.length > 0 && every.every((co) => mine.includes(co.id));
+  const ok = theirs.length > 0 ? theirs.some((id) => mine.includes(id)) : holdsEveryCompany(c, mine);
   return ok ? { ok: true } : NOT_YOURS;
 }
 
-/** The companies whose waiting invitations the actor may list, or null when they could not be read. */
-export const readableInviteCompanies = (c: Context<{ Bindings: Env }>): number[] | null => actorCompanies(c) ?? null;
+/** Whose waiting invitations the actor may list: every one, those of the companies held, or null when unread. */
+export function readableInvites(c: Context<{ Bindings: Env }>): "all" | number[] | null {
+  const mine = actorCompanies(c);
+  if (mine === undefined) return null;
+  return holdsEveryCompany(c, mine) ? "all" : mine;
+}
+
+/** Why this company list may not be saved: a member left with no company could be looked after by nobody. */
+export async function companyListProblem(c: Context<{ Bindings: Env }>, targetUserId: number, list: unknown): Promise<string | null> {
+  if (!Array.isArray(list)) return "Send the companies as a list.";
+  const mine = actorCompanies(c) ?? [];
+  const wanted = new Set(list.map(Number));
+  const kept = (await companiesOf(c, targetUserId)).some((id) => !mine.includes(id));
+  return kept || mine.some((id) => wanted.has(id)) ? null : "Keep at least one company. To take away all access, disable the member.";
+}
