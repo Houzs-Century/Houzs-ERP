@@ -599,16 +599,16 @@ Total: 2127 route registrations across 289 files.
 - L542  POST   /invite
 - L902  POST   /:id/resend-invite
 - L969  PATCH  /:id
-- L1351  DELETE /:id
-- L1440  GET    /invitations
-- L1488  DELETE /invitations/:id
-- L1515  POST   /:id/impersonate
-- L1570  POST   /:id/reset-password
-- L1652  POST   /:id/totp/disable
-- L1684  POST   /:id/require-password-change
-- L1718  DELETE /:id/require-password-change
-- L1755  GET    /impersonation-enabled
-- L1761  POST   /:id/impersonate
+- L1355  DELETE /:id
+- L1444  GET    /invitations
+- L1492  DELETE /invitations/:id
+- L1519  POST   /:id/impersonate
+- L1574  POST   /:id/reset-password
+- L1656  POST   /:id/totp/disable
+- L1688  POST   /:id/require-password-change
+- L1722  DELETE /:id/require-password-change
+- L1759  GET    /impersonation-enabled
+- L1765  POST   /:id/impersonate
 
 ## backend/src/scm/routes/fleet-maintenance.ts  (23)
 - L527  GET    /dashboard
@@ -1534,15 +1534,15 @@ Total: 2127 route registrations across 289 files.
 - L352  PATCH  /punch-sites/:id
 
 ## backend/src/routes/pos.ts  (9)
-- L34  POST   /pin-login
-- L76  GET    /sales-staff
-- L100  POST   /set-pin
-- L118  POST   /admin-set-pin/:userId
-- L131  GET    /admin-pin-status/:userId
-- L136  POST   /admin-reset-pin/:userId
-- L145  POST   /verify-pin
-- L193  GET    /sales-stats
-- L444  POST   /exchange-web-session
+- L35  POST   /pin-login
+- L77  GET    /sales-staff
+- L101  POST   /set-pin
+- L119  POST   /admin-set-pin/:userId
+- L134  GET    /admin-pin-status/:userId
+- L139  POST   /admin-reset-pin/:userId
+- L150  POST   /verify-pin
+- L198  GET    /sales-stats
+- L449  POST   /exchange-web-session
 
 ## backend/src/routes/supplierPortal.ts  (9)
 - L48  GET    /case

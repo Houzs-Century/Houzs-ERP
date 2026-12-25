@@ -17,6 +17,7 @@
 //
 // The database is a fake of the D1-shaped binding keyed on the SQL text.
 // ----------------------------------------------------------------------------
+import { runAttemptSql, type AttemptStore } from "./lib/fakeAuthAttempts";
 import { describe, expect, test, beforeEach } from "vitest";
 import { publicRegionCalendar } from "../src/routes/publicRegionCalendar";
 import type { Env } from "../src/types";
@@ -86,6 +87,7 @@ function run(sql: string, args: unknown[]): Row[] {
   throw new Error(`unexpected table ${table}`);
 }
 
+const attempts: AttemptStore = new Map();
 let kvStore = new Map<string, string>();
 const kv = {
   get: async (key: string) => kvStore.get(key) ?? null,
@@ -96,7 +98,7 @@ function fakeEnv(): Env {
   const DB = {
     prepare: (sql: string) => ({
       bind: (...args: unknown[]) => ({
-        first: async () => run(sql, args)[0] ?? null,
+        first: async () => { const counted = runAttemptSql(attempts, sql, args); return counted !== undefined ? counted : (run(sql, args)[0] ?? null); },
         all: async () => ({ results: run(sql, args) }),
         run: async () => { run(sql, args); return { success: true }; },
       }),
@@ -118,6 +120,7 @@ const get = (path: string) => publicRegionCalendar.request(path, {}, fakeEnv());
 
 beforeEach(() => {
   kvStore = new Map();
+  attempts.clear();
   touched = [];
   bucketGets = [];
   exportLog = [];
@@ -236,13 +239,13 @@ describe("region calendar rate limit behind the same-origin proxy", () => {
   const proxied = (visitor: string) => from({ "CF-Connecting-IP": PROXY_HOP, "X-Houzs-Client-IP": visitor });
 
   test("one visitor using up the limit does not lock every other visitor out", async () => {
-    kvStore.set("rl:region_share_read:203.0.113.9", "300");
+    attempts.set("rl:region_share_read:203.0.113.9", { count: 300, window_start: Math.floor(Date.now() / 1000) });
     expect((await proxied("203.0.113.9")).status).toBe(429);
     expect((await proxied("198.51.100.4")).status).toBe(200);
   });
 
   test("a direct caller cannot pick its own bucket with the proxy header", async () => {
-    kvStore.set("rl:region_share_read:203.0.113.9", "300");
+    attempts.set("rl:region_share_read:203.0.113.9", { count: 300, window_start: Math.floor(Date.now() / 1000) });
     const res = await from({ "CF-Connecting-IP": "203.0.113.9", "X-Houzs-Client-IP": "198.51.100.4" });
     expect(res.status).toBe(429);
   });

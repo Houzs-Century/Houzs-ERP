@@ -13,6 +13,10 @@ import {
   SESSION_ORIGIN_POS,
 } from "../services/auth";
 import { posPinWriteRefusal, readPosPinStatus, setPosPinForUser } from "../services/posPin";
+import { AUTH_ATTEMPT_LIMITS, clearAuthAttempts, clearPosPinAttempts, posPinAtAddressKey, posPinAttemptKeys, releaseAuthAttempt, reserveAuthAttempt } from "../services/authAttempts";
+import { recordRateLimitedOnce } from "../services/failedLogins";
+import { fieldPinProblem } from "../services/fieldPin";
+import { addressBlock, isOwnAddress, visitorIp } from "../middleware/rateLimit";
 import { getSupabaseService } from "../db/supabase";
 import { loadKpiUnitsByDoc } from "../scm/lib/kpi-units";
 import { kpiSenForDocs, posKpiSenForDocs, posRuleFlags, splitScopeRevenue, type PosKpiRule } from "../scm/lib/pos-kpi-split";
@@ -27,10 +31,52 @@ import { pickReport, reportStaff } from "../scm/lib/salesScope";
 type Vars = { user?: { id: number }; companyId?: number };
 const pos = new Hono<{ Bindings: Env; Variables: Vars }>();
 
-const MAX_FAILURES = 5;
-const WINDOW_SECONDS = 60;
+const TIMING_EQUALISER_HASH =
+  "BF3yX+3ocRPnH9KBKydn5A==$5iHFIc7Z3t8/vEm8jA4GuwdjcaL5/yajl4dWitx/PBU=";
 const isPin = (v: unknown): v is string => typeof v === "string" && /^\d{6}$/.test(v);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function takePinGuess(c: Context<{ Bindings: Env; Variables: Vars }>, staffId: string): Promise<{ refused: Response } | { right: () => Promise<void> }> {
+  const DB = c.env.DB;
+  const address = visitorIp(c);
+  const { staffKey, dayKey } = posPinAttemptKeys(staffId);
+  const from = isOwnAddress(address) ? addressBlock(address) : null;
+  const addressKey = from ? `pos-pin-address:${from}` : null;
+  const pairKey = from ? posPinAtAddressKey(staffId, from) : null;
+  const caps: [string, { max: number; windowSec: number }][] = [
+    [staffKey, AUTH_ATTEMPT_LIMITS.posPinStaff],
+    [dayKey, AUTH_ATTEMPT_LIMITS.posPinStaffDay],
+  ];
+  if (pairKey) caps.push([pairKey, AUTH_ATTEMPT_LIMITS.posPinStaffAtAddress]);
+  if (addressKey) caps.push([addressKey, AUTH_ATTEMPT_LIMITS.posPinAddress]);
+  const taken: string[] = [];
+  const giveBack = async () => {
+    for (const key of taken) await releaseAuthAttempt(DB, key);
+  };
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    for (const [key, limit] of caps) {
+      const verdict = await reserveAuthAttempt(DB, key, limit, now);
+      taken.push(key);
+      if (verdict.allowed) continue;
+      await giveBack();
+      recordRateLimitedOnce(c as unknown as Context<{ Bindings: Env }>, null, "rate_limited", key, limit.windowSec);
+      return { refused: c.json({ error: "too_many_attempts", retryAfter: verdict.retryAfterSec }, 429) };
+    }
+  } catch (e) {
+    console.error("[pos] PIN attempt counter unavailable", e);
+    await giveBack();
+    return { refused: c.json({ error: "sign_in_unavailable" }, 503) };
+  }
+  return {
+    right: async () => {
+      await clearAuthAttempts(DB, staffKey);
+      if (pairKey) await clearAuthAttempts(DB, pairKey);
+      await releaseAuthAttempt(DB, dayKey);
+      if (addressKey) await releaseAuthAttempt(DB, addressKey);
+    },
+  };
+}
 
 pos.post("/pin-login", async (c) => {
   let body: { staffId?: string; pin?: string };
@@ -40,55 +86,45 @@ pos.post("/pin-login", async (c) => {
   if (!staffId) return c.json({ error: "staff_required" }, 400);
   if (!UUID_RE.test(staffId)) return c.json({ error: "bad_pin" }, 401);
   if (!isPin(pin)) return c.json({ error: "pin_invalid" }, 400);
-  const DB = c.env.DB;
+  const guess = await takePinGuess(c, staffId);
+  if ("refused" in guess) return guess.refused;
 
-  try {
-    const chk = await DB.prepare(`SELECT allowed, retry_after FROM scm.pin_attempt_check(?, ?)`)
-      .bind(staffId, MAX_FAILURES).first<{ allowed: boolean; retry_after: number }>();
-    if (chk && chk.allowed === false) {
-      return c.json({ error: "too_many_attempts", retryAfter: Number(chk.retry_after) || 60 }, 429);
-    }
-  } catch { }
-
-  const row = await DB.prepare(
+  const row = await c.env.DB.prepare(
     `SELECT p.pin_hash, s.user_id, pn.slug AS position_slug
        FROM scm.pos_pins p
-       JOIN scm.staff s ON s.id = p.staff_id
-       LEFT JOIN public.users u ON u.id = s.user_id
+       JOIN scm.staff s ON s.id = p.staff_id AND s.active = true
+       JOIN public.users u ON u.id = s.user_id AND u.status = 'active'
        LEFT JOIN public.positions pn ON pn.id = u.position_id
       WHERE p.staff_id = ?`,
-  ).bind(staffId).first<{ pin_hash: string; user_id: number | null; position_slug: string | null }>();
+  ).bind(staffId).first<{ pin_hash: string; user_id: number; position_slug: string | null }>();
 
-  const ok = row && row.user_id != null && (await verifyPassword(pin, row.pin_hash));
-  if (!ok) {
-    try { await DB.prepare(`SELECT scm.pin_attempt_fail(?, ?)`).bind(staffId, WINDOW_SECONDS).run(); } catch {}
-    return c.json({ error: "bad_pin" }, 401);
-  }
+  const ok = await verifyPassword(pin, row?.pin_hash || TIMING_EQUALISER_HASH);
+  if (!row || !ok) return c.json({ error: "bad_pin" }, 401);
+  await guess.right();
 
-  if (!row!.position_slug || !row!.position_slug.startsWith("sales")) {
+  if (!row.position_slug || !row.position_slug.startsWith("sales")) {
     return c.json({ error: "not_pos_role" }, 403);
   }
 
-  try { await DB.prepare(`SELECT scm.pin_attempt_reset(?)`).bind(staffId).run(); } catch {}
-  const token = await createSession(c.env, Number(row!.user_id), SESSION_ORIGIN_POS);
-  return c.json({ token, userId: Number(row!.user_id), staffId });
+  const token = await createSession(c.env, Number(row.user_id), SESSION_ORIGIN_POS);
+  return c.json({ token, userId: Number(row.user_id), staffId });
 });
 
 pos.get("/sales-staff", async (c) => {
   const companyId = Number(c.req.header("x-company-id"));
   if (!Number.isInteger(companyId) || companyId <= 0) return c.json({ staff: [] });
   const rows = await c.env.DB.prepare(
-    `SELECT s.id, s.staff_code, s.name, (p.staff_id IS NOT NULL) AS has_pin
+    `SELECT s.id, s.staff_code, s.name
        FROM scm.staff s
        JOIN public.user_companies uc ON uc.user_id = s.user_id AND uc.company_id = ?
-       LEFT JOIN public.users u ON u.id = s.user_id
+       JOIN public.users u ON u.id = s.user_id AND u.status = 'active'
        LEFT JOIN public.positions pn ON pn.id = u.position_id
-       LEFT JOIN scm.pos_pins p ON p.staff_id = s.id
       WHERE s.active = true AND s.user_id IS NOT NULL
         AND pn.slug LIKE 'sales%'
       ORDER BY s.name`,
-  ).bind(companyId).all<{ id: string; staff_code: string; name: string; has_pin: boolean }>();
-  return c.json({ staff: rows.results ?? [] });
+  ).bind(companyId).all<{ id: string; staff_code: string; name: string }>();
+  const samePinAnswerForAll = true;
+  return c.json({ staff: (rows.results ?? []).map((r) => ({ ...r, has_pin: samePinAnswerForAll })) });
 });
 
 async function callerStaffId(c: Context<{ Bindings: Env; Variables: Vars }>): Promise<string | null> {
@@ -102,6 +138,8 @@ pos.post("/set-pin", auth, async (c) => {
   let body: { pin?: string };
   try { body = await c.req.json(); } catch { return c.json({ error: "invalid_json" }, 400); }
   if (!isPin(body.pin)) return c.json({ error: "pin_invalid" }, 400);
+  const easy = fieldPinProblem(body.pin);
+  if (easy) return c.json({ error: easy }, 400);
   const staffId = await callerStaffId(c);
   if (!staffId) return c.json({ error: "no_staff_row" }, 400);
   const hash = await hashPassword(body.pin!);
@@ -109,6 +147,7 @@ pos.post("/set-pin", auth, async (c) => {
     `INSERT INTO scm.pos_pins (staff_id, pin_hash, updated_at) VALUES (?, ?, now())
        ON CONFLICT (staff_id) DO UPDATE SET pin_hash = EXCLUDED.pin_hash, updated_at = now()`,
   ).bind(staffId, hash).run();
+  await clearPosPinAttempts(c.env.DB, staffId);
   return c.json({ ok: true });
 });
 
@@ -122,6 +161,8 @@ pos.post("/admin-set-pin/:userId", auth, companyContext, requirePermission("user
   let body: { pin?: string };
   try { body = await c.req.json(); } catch { return c.json({ error: "invalid_json" }, 400); }
   if (!isPin(body.pin)) return c.json({ error: "pin_invalid" }, 400);
+  const easy = fieldPinProblem(body.pin);
+  if (easy) return c.json({ error: easy }, 400);
   const gate = await targetWithinActorCompanies(c as unknown as Context<{ Bindings: Env }>, userId);
   if (!gate.ok) return c.json(gate.body, 403);
   const refusal = posPinWriteRefusal(await readPosPinStatus(c.env, userId));
@@ -144,6 +185,7 @@ pos.post("/admin-reset-pin/:userId", auth, companyContext, requirePermission("us
   const staffId = await staffIdForUser(c, userId);
   if (!staffId) return c.json({ error: "no_staff_row", message: "This member has no sales profile yet." }, 409);
   await c.env.DB.prepare(`DELETE FROM scm.pos_pins WHERE staff_id = ?`).bind(staffId).run();
+  await clearPosPinAttempts(c.env.DB, staffId);
   return c.json({ ok: true, cleared: true });
 });
 
@@ -153,9 +195,12 @@ pos.post("/verify-pin", auth, async (c) => {
   if (!isPin(body.pin)) return c.json({ error: "pin_invalid" }, 400);
   const staffId = await callerStaffId(c);
   if (!staffId) return c.json({ error: "no_staff_row" }, 400);
+  const guess = await takePinGuess(c, staffId);
+  if ("refused" in guess) return guess.refused;
   const row = await c.env.DB.prepare(`SELECT pin_hash FROM scm.pos_pins WHERE staff_id = ?`)
     .bind(staffId).first<{ pin_hash: string }>();
   const ok = row ? await verifyPassword(body.pin!, row.pin_hash) : false;
+  if (ok) await guess.right();
   return c.json({ valid: ok, ok });
 });
 

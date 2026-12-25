@@ -6,6 +6,9 @@ import { createSession, generateToken, hashPassword, isoIn } from "../services/a
 import { bustUserSessions } from "../services/sessionCache";
 import { bustBannerForUser } from "../services/configCache";
 import { storedTokenKey } from "../services/storedToken";
+import { fieldPinProblem } from "../services/fieldPin";
+import { revokeUserTokens } from "../services/mcp-store";
+import { activeCompanyEmailIdentity, invitedWithinActorCompanies, newInviteToken } from "./userInviteLinks";
 import { validatePasswordStrength } from "../services/passwordStrength";
 import {
   requirePermission,
@@ -22,23 +25,13 @@ import {
   publicUrl,
   inviteEmailHtml,
   resetEmailHtml,
-  erpProductName,
 } from "../services/email";
 import { syncSalesRepFromUser } from "../services/salesTeam";
 import { isPosPin, isPosPinPosition, setPosPinForUser } from "../services/posPin";
 import { audit } from "../services/audit";
-import { getBrandingForCompany, resolveCompanyCode } from "../services/branding";
 
-async function activeCompanyEmailIdentity(
-  env: Env,
-  companyCodeVar: string | undefined,
-): Promise<{ companyCode: string; productName: string }> {
-  const companyCode = await resolveCompanyCode(env, companyCodeVar);
-  const branding = await getBrandingForCompany(env, companyCode);
-  return { companyCode, productName: erpProductName(branding) };
-}
 import { getDb } from "../db/client";
-import { allowedCompanyIds } from "../scm/lib/companyScope";  import { targetWithinActorCompanies } from "./lib/actor-company-gate";
+import { activeCompanyId, allowedCompanyIds } from "../scm/lib/companyScope";  import { targetWithinActorCompanies } from "./lib/actor-company-gate";
 import {
   departments,
   invitations,
@@ -52,7 +45,7 @@ import {
   users,
 } from "../db/schema";
 import { alias } from "drizzle-orm/pg-core";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import {
   AliasMailboxCollisionError,
   changePersonalMailboxAliasAtomically,
@@ -642,6 +635,8 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     if (!isPosPin(posPin)) {
       return c.json({ error: "POS PIN must be exactly 6 digits" }, 400);
     }
+    const easy = fieldPinProblem(posPin);
+    if (easy) return c.json({ error: easy }, 400);
     if (!isPosPinPosition(positionSlug)) {
       return c.json(
         {
@@ -664,6 +659,11 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
   }
   if (existing.length > 0 && c.get("sessionOrigin") === MCP_SESSION_ORIGIN) {
     return c.json({ error: "That email already has an account. Re-invite it in the ERP: an AI request may not rewrite an existing account." }, 409);
+  }
+
+  if (existing.length > 0) {
+    const gate = await targetWithinActorCompanies(c, existing[0].id);
+    if (!gate.ok) return c.json(gate.body, 403);
   }
 
   const requestedAlias = body.email_alias?.trim().toLowerCase() || undefined;
@@ -703,6 +703,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
       .returning({ id: users.id });
     userId = insertedUser[0]?.id ?? null;
   } else {
+    await revokeUserTokens(c.env.DB, existing[0].id);
     await db
       .update(users)
       .set({
@@ -724,16 +725,16 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
             }),
       })
       .where(eq(users.email, email));
-    await db
-      .delete(invitations)
-      .where(and(eq(invitations.email, email), isNull(invitations.accepted_at)));
   }
+  await db
+    .delete(invitations)
+    .where(and(eq(invitations.email, email), isNull(invitations.accepted_at)));
 
-  const inviteCompanyIds = inviteScope.scoped
-    ? [1]
-    : Array.isArray(body.company_ids) && body.company_ids.length > 0
-      ? body.company_ids
-      : [1];
+  const held = allowedCompanyIds(c);
+  const defaultCompanyId = held === undefined || held.includes(1) ? 1 : (activeCompanyId(c) ?? held[0]);
+  const inviteCompanyIds = !inviteScope.scoped && Array.isArray(body.company_ids) && body.company_ids.length > 0
+    ? body.company_ids
+    : [defaultCompanyId];
   if (userId) await setUserCompanies(c, userId, inviteCompanyIds);
 
   let emailAlias: string | null = null;
@@ -782,7 +783,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     .values({
       email,
       role_id: body.role_id,
-      token,
+      token: await storedTokenKey(token),
       invited_by: me.id || 0,
       expires_at: expires,
       department_id: departmentId,
@@ -851,7 +852,6 @@ app.post(
       .select({
         id: invitations.id,
         email: invitations.email,
-        token: invitations.token,
         expires_at: invitations.expires_at,
         accepted_at: invitations.accepted_at,
         role_name: roles.name,
@@ -862,6 +862,8 @@ app.post(
       .limit(1);
     if (rows.length === 0) return c.json({ error: "Invitation not found" }, 404);
     const inv = rows[0];
+    const gate = await invitedWithinActorCompanies(c, inv.email);
+    if (!gate.ok) return c.json(gate.body, 403);
     if (inv.accepted_at) {
       return c.json({ error: "Invitation was already accepted" }, 409);
     }
@@ -873,7 +875,7 @@ app.post(
     }
 
     const identity = await activeCompanyEmailIdentity(c.env, c.get("companyCode"));
-    const invite_url = publicUrl(c.env, `/invite/${inv.token}`, identity.companyCode);
+    const invite_url = publicUrl(c.env, `/invite/${await newInviteToken(db, inv)}`, identity.companyCode);
     const sendResult = await sendEmail(c.env, {
       to: inv.email,
       subject: `You're invited to ${identity.productName}`,
@@ -920,7 +922,6 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
     .select({
       id: invitations.id,
       email: invitations.email,
-      token: invitations.token,
       expires_at: invitations.expires_at,
       role_name: roles.name,
     })
@@ -933,6 +934,8 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
     return c.json({ error: "No pending invitation for this member" }, 404);
   }
   const inv = rows[0];
+  const gate = await invitedWithinActorCompanies(c, inv.email);
+  if (!gate.ok) return c.json(gate.body, 403);
   if (inv.expires_at < new Date().toISOString()) {
     return c.json(
       { error: "Invitation has expired — issue a new one instead" },
@@ -941,7 +944,7 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
   }
 
   const identity = await activeCompanyEmailIdentity(c.env, c.get("companyCode"));
-  const invite_url = publicUrl(c.env, `/invite/${inv.token}`, identity.companyCode);
+  const invite_url = publicUrl(c.env, `/invite/${await newInviteToken(db, inv)}`, identity.companyCode);
   const sendResult = await sendEmail(c.env, {
     to: inv.email,
     subject: `You're invited to ${identity.productName}`,
@@ -1082,6 +1085,8 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
   if (body.password) {
     const strength = validatePasswordStrength(body.password, current[0].email);
     if (!strength.ok) return c.json({ error: strength.error }, 400);
+    const gate = await targetWithinActorCompanies(c, id);
+    if (!gate.ok) return c.json(gate.body, 403);
     set.password_hash = await hashPassword(body.password);
   }
 
@@ -1302,6 +1307,12 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     finalCompanyIds = await setUserCompanies(c, id, body.company_ids as number[]);
   }
 
+  const reEnabled = body.status === "active" && current[0].status === "disabled";
+  if (body.password || body.status === "disabled" || reEnabled) await revokeUserTokens(c.env.DB, id);
+  if (body.password && id !== me.id && body.status !== "disabled") {
+    await bustUserSessions(c.env, id);
+    await db.delete(sessions).where(eq(sessions.user_id, id));
+  }
   if (body.status === "disabled") {
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));
@@ -1309,7 +1320,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
   } else if (set.role_id != null || "can_create_projects" in set || "can_view_other_sales" in set || "position_id" in set || "department_id" in set) {
     await bustUserSessions(c.env, id);
   }
-  if (body.status === "active" && current[0].status === "disabled") {
+  if (reEnabled) {
     await reopenPersonalMailbox(c.env.DB, id);
   }
 
@@ -1385,6 +1396,7 @@ app.delete("/:id", requirePermission("users.manage"), async (c) => {
     }
   }
 
+  await revokeUserTokens(c.env.DB, id);
   await bustUserSessions(c.env, id);
   await bustBannerForUser(c.env, id);
   await db.delete(sessions).where(eq(sessions.user_id, id));
@@ -1459,7 +1471,6 @@ app.get("/invitations", requirePermissionOrSalesDirector("users.read"), async (c
       email: invitations.email,
       role_id: invitations.role_id,
       role_name: roles.name,
-      token: invitations.token,
       expires_at: invitations.expires_at,
       created_at: invitations.created_at,
       accepted_at: invitations.accepted_at,
@@ -1482,10 +1493,7 @@ app.get("/invitations", requirePermissionOrSalesDirector("users.read"), async (c
     .where(and(...inviteConds))
     .orderBy(desc(invitations.created_at));
   return c.json({
-    invitations: rows.map((r) => ({
-      ...r,
-      invite_url: publicUrl(c.env, `/invite/${r.token}`),
-    })),
+    invitations: rows,
   });
 });
 
@@ -1500,6 +1508,8 @@ app.delete("/invitations/:id", requirePermission("users.manage"), async (c) => {
     .where(eq(invitations.id, id))
     .limit(1);
   if (inv.length === 0) return c.json({ error: "Invitation not found" }, 404);
+  const gate = await invitedWithinActorCompanies(c, inv[0].email);
+  if (!gate.ok) return c.json(gate.body, 403);
   await audit(c, {
     action: "user.invitation_delete",
     entityType: "user",
@@ -1511,7 +1521,9 @@ app.delete("/invitations/:id", requirePermission("users.manage"), async (c) => {
   await db
     .delete(users)
     .where(and(eq(users.email, inv[0].email), eq(users.status, "invited")));
-  await db.delete(invitations).where(eq(invitations.id, id));
+  await db
+    .delete(invitations)
+    .where(or(eq(invitations.id, id), and(eq(invitations.email, inv[0].email), isNull(invitations.accepted_at))));
 
   return c.json({ ok: true });
 });
@@ -1704,6 +1716,7 @@ app.post("/:id/require-password-change", requirePermission("users.manage"), asyn
   )
     .bind(id)
     .run();
+  await revokeUserTokens(c.env.DB, id);
   await bustUserSessions(c.env, id);
   const ended = await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(id).run();
   const sessionsEnded = Number(ended.meta?.changes ?? 0);

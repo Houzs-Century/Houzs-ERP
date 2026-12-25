@@ -5,6 +5,7 @@ import type { Env } from "../src/types";
 import type { AuthUser } from "../src/services/auth";
 import { ownerTierGate } from "../src/routes/lib/owner-tier-gate";
 import users, { setUserCompanies } from "../src/routes/users";
+import inviteLinks from "../src/routes/userInviteLinks";
 import roles from "../src/routes/roles";
 import positions from "../src/routes/positions";
 import positionPolicy from "../src/routes/position-policy";
@@ -94,6 +95,19 @@ describe("full access is handled only by someone who holds it", () => {
     ["position-policy", "DELETE", `/${PLAIN_TITLE}`, undefined],
   ])("everyday work goes on: %s %s %s", async (resource, method, path, body) => {
     expect(await send(resource, method, path, body)).toBe(200);
+  });
+
+  test("Copy Link on an invitation, which has its own file, is held to the same rule", async () => {
+    const app = new Hono<{ Bindings: Env }>();
+    app.use("*", async (c, next) => {
+      c.set("user", { id: CLERK, permissions: ["users.manage"], permissions_set: new Set(["users.manage"]) } as unknown as AuthUser);
+      await next();
+    });
+    app.route("/api/users", inviteLinks);
+    for (const id of [9101, 9102]) {
+      const res = await app.request(`/api/users/invitations/${id}/link`, { method: "POST" }, env);
+      expect([res.status, (await res.json<{ code?: string }>()).code]).toEqual([403, "owner_only"]);
+    }
   });
 
   test("an id that is not a number is refused, not guessed at", async () => {

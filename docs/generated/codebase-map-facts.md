@@ -59,7 +59,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/hr.ts` | 15 | 496 |
 | `backend/src/routes/inbox.ts` | 1 | 438 |
 | `backend/src/routes/itSupport.ts` | 8 | 212 |
-| `backend/src/routes/lib/actor-company-gate.ts` | 0 | 40 |
+| `backend/src/routes/lib/actor-company-gate.ts` | 0 | 49 |
 | `backend/src/routes/lib/assr-export-csv.ts` | 0 | 41 |
 | `backend/src/routes/lib/assr-overview-filter.ts` | 0 | 34 |
 | `backend/src/routes/lib/assr-quality.ts` | 0 | 162 |
@@ -137,7 +137,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/portal.ts` | 6 | 287 |
 | `backend/src/routes/pos-admin.ts` | 36 | 1008 |
 | `backend/src/routes/pos-device.ts` | 11 | 237 |
-| `backend/src/routes/pos.ts` | 9 | 451 |
+| `backend/src/routes/pos.ts` | 9 | 456 |
 | `backend/src/routes/position-capabilities.ts` | 2 | 113 |
 | `backend/src/routes/position-policy.ts` | 3 | 183 |
 | `backend/src/routes/positions.ts` | 5 | 229 |
@@ -177,7 +177,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/totp.ts` | 4 | 140 |
 | `backend/src/routes/track.ts` | 1 | 36 |
 | `backend/src/routes/udf.ts` | 4 | 202 |
-| `backend/src/routes/users.ts` | 24 | 1793 |
+| `backend/src/routes/users.ts` | 24 | 1797 |
 | `backend/src/scm/routes/acc-commission-estimate.ts` | 0 | 98 |
 | `backend/src/scm/routes/acc-departments.ts` | 0 | 1320 |
 | `backend/src/scm/routes/acc-event-commission.ts` | 0 | 750 |
@@ -471,7 +471,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6344 files, 1233903 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6344 files, 1233921 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
