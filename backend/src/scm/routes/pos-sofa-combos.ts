@@ -8,7 +8,9 @@
  * refuses any other writer) and are audited with the real caller.
  *
  *   GET    /pos-pools/sofa-combos          active combo per scope (sofaCombosPosHandler)
- *   GET    /pos-pools/sofa-combos/history  every version of one set, retired included
+ *   GET    /pos-pools/sofa-combos/history  every version of one set, retired included,
+ *                                          whatever tier it was kept under: the POS deletes
+ *                                          a combo by retiring all of them
  *   POST   /pos-pools/sofa-combos          create
  *   PUT    /pos-pools/sofa-combos/:id      edit = append a new effective-dated version
  *   DELETE /pos-pools/sofa-combos/:id      retire
@@ -57,10 +59,7 @@ export function posComboToWire(r: PosComboRow) {
   };
 }
 
-/** A combo as a POS build from before 2990's usual prices moved to Price 2 (owner
- *  2026-12-25) can price it: that build looks for them under Price 1, so it gets
- *  them there too. */
-function underPrice1Too(w: ReturnType<typeof posComboToWire>): ReturnType<typeof posComboToWire> {
+function alsoUnderPrice1ForOlderPosBuilds(w: ReturnType<typeof posComboToWire>): ReturnType<typeof posComboToWire> {
   if (w.tier !== ORDINARY_SOFA_TIER) return w;
   const { sellingPricesByHeight, pwpPricesByHeight } = w;
   return { ...w, tier: 'PRICE_1', tierPrices: { ...w.tierPrices, [ORDINARY_SOFA_TIER]: { sellingPricesByHeight, pwpPricesByHeight } } };
@@ -112,7 +111,7 @@ export async function listPosCombos(c: AppContext, companyId: number): Promise<R
   const includeAccessories = c.req.query('includeAccessories') === '1';
   const toWire = c.req.query('ordinaryTier') === ORDINARY_SOFA_TIER
     ? posComboToWire
-    : (r: PosComboRow) => underPrice1Too(posComboToWire(r));
+    : (r: PosComboRow) => alsoUnderPrice1ForOlderPosBuilds(posComboToWire(r));
   const today = todayMyt();
   const seen = new Set<string>();
   const rules: ReturnType<typeof posComboToWire>[] = [];
@@ -148,8 +147,6 @@ export const posSofaCombosHistoryHandler = async (c: AppContext) => {
   const wantedAccessoriesKey = comboAccessoriesKey(accessories);
   const wantedKey = comboSlotsKey(Array.isArray(parsed) ? (parsed as (string | string[])[]) : modulesRaw.split(','));
 
-  /* Whatever tier a version was kept under: the POS deletes a combo by retiring
-     every version listed here, and one left out would go back on sale. */
   const { data, error } = await c.get('supabase')
     .from('pos_sofa_combos')
     .select(POS_COMBO_COLUMNS)
@@ -206,8 +203,7 @@ export function validateTierPrices(raw: unknown, ownTier: string | null): PosCom
   return out;
 }
 
-/** What a page still open from before the move to Price 2 is told when it saves. */
-const REFRESH_FIRST = 'Combo prices are now kept under Price 2. Refresh this page, then save again.';
+const OLDER_POS_PAGE_MUST_REFRESH = 'Combo prices are now kept under Price 2. Refresh this page, then save again.';
 
 const pricedAtSomeTier = (selling: Record<string, number | null>, tiers: PosComboTierPrices): boolean =>
   priced(selling) || Object.values(tiers).some((at) => priced(at.selling_prices_by_height));
@@ -240,7 +236,7 @@ export const posSofaCombosCreateHandler = async (c: AppContext) => {
   const accessories = validateComboAccessories(body.accessories);
   if (!accessories) return c.json({ error: 'accessories_invalid' }, 400);
   const tier = body.tier != null && TIERS.has(body.tier) ? body.tier : null;
-  if (tier === 'PRICE_1') return c.json({ error: 'pos_page_out_of_date', message: REFRESH_FIRST }, 409);
+  if (tier === 'PRICE_1') return c.json({ error: 'pos_page_out_of_date', message: OLDER_POS_PAGE_MUST_REFRESH }, 409);
 
   const selling = validatePricesByHeight(body.sellingPricesByHeight);
   if (!selling) return c.json({ error: 'selling_prices_by_height_invalid' }, 400);
@@ -296,7 +292,7 @@ export const posSofaCombosEditHandler = async (c: AppContext) => {
     : validatePricesByHeight(body.sellingPricesByHeight);
   if (!selling) return c.json({ error: 'selling_prices_by_height_invalid' }, 400);
   const tierPrices = body.tierPrices === undefined ? (o.tier_prices ?? {}) : validateTierPrices(body.tierPrices, o.tier);
-  if (!tierPrices) return c.json({ error: 'tier_prices_invalid', message: REFRESH_FIRST }, 400);
+  if (!tierPrices) return c.json({ error: 'tier_prices_invalid', message: OLDER_POS_PAGE_MUST_REFRESH }, 400);
   if (!pricedAtSomeTier(selling, tierPrices)) {
     return c.json({ error: 'selling_prices_all_null', message: 'At least one height needs a selling price' }, 400);
   }
