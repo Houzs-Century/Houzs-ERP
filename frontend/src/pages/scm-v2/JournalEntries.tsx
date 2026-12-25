@@ -284,7 +284,7 @@ export const JournalTab = () => {
           {q.data ? `${visible.length} of ${rows.length} entr${rows.length === 1 ? 'y' : 'ies'} in the period` : ''}
           {rows.length >= LOADED_LIMIT ? ' — the first 500 loaded; narrow the period for the rest' : ''}
         </span>
-        {search.trim() && <SearchScopeHint scope="loaded" loadedLimit={500} resultCount={visible.length} term={search} />}
+        {search.trim() && <SearchScopeHint loadedCount={rows.length} loadedLimit={500} />}
       </div>
 
       {!rangeOk && <div className={s.problem}>From is later than To — adjust the dates.</div>}

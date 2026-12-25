@@ -24,7 +24,7 @@ describe("what a phone card shows when its details are opened", () => {
       </div>,
     );
     expect(screen.queryByText("SOFA-1")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show items" }));
     expect(onToggle).toHaveBeenCalledTimes(1);
     expect(onRow).not.toHaveBeenCalled();
   });
@@ -35,7 +35,7 @@ describe("what a phone card shows when its details are opened", () => {
     expect(screen.getByText("Item").nextSibling?.textContent).toBe("SOFA-1");
     expect(screen.getByText("Qty").nextSibling?.textContent).toBe("2");
     expect(screen.queryByText("Note")).toBeNull();
-    expect(screen.getByRole("button", { name: "Hide details" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hide items" })).toBeTruthy();
   });
 
   it("shows a table's own details when it has no lines", () => {

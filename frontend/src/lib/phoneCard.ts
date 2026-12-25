@@ -99,7 +99,7 @@ export function phoneCardOf<C extends CardColumn>(columns: readonly C[], chosen:
 
   let facts: C[];
   if (chosen?.cells) {
-    facts = chosen.cells.flatMap((key) => byKey(key) ?? []).filter((c) => isFree(c) && c !== sub);
+    facts = chosen.cells.flatMap((key) => byKey(key) ?? []).filter((c) => isFree(c) && c !== sub && c !== lead && !actions.includes(c));
   } else {
     const open = left.filter((c) => isFree(c) && c !== sub);
     const room = MOST_FACTS - (state ? 1 : 0) - (sub ? 1 : 0);
@@ -113,8 +113,8 @@ export function phoneCardOf<C extends CardColumn>(columns: readonly C[], chosen:
     if (over.length === 1) keep.add(over[0]!);
     facts = open.filter((c) => keep.has(c));
   }
-  const used = new Set<C | undefined>([title, state, sub, ...facts]);
-  return { lead, title, sub, state, facts, actions, rest: shown.filter((c) => !used.has(c)) };
+  const used = new Set<C | undefined>([lead, title, state, sub, ...facts, ...actions]);
+  return { lead, title, sub, state, facts, actions, rest: columns.filter((c) => !used.has(c)) };
 }
 
 /** True for a cell with nothing to read in it: empty, a dash, or parts that all are. */

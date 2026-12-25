@@ -15,7 +15,6 @@ import { capability } from "../auth/capabilities";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { MobileMyCaseDetail } from "./MobileMyCaseDetail";
 import { SearchProgress } from "../components/SearchProgress";
-import { SearchScopeHint } from "../components/SearchScopeHint";
 import { useSearchResultTransition } from "../hooks/useServerSearch";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
@@ -409,7 +408,6 @@ function CaseList({
             ))}
           </select>
         </div>
-        <SearchScopeHint scope="server" searching={searchTransition.isSearching} countPending={isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale} resultCount={totalCount} term={q} className="mt-1 px-1" />
         {/* status chips — petrol active pill with count badge (design SegChips).
             Ops' full stage cut renders as TWO rows (owner 2026-07-23:
             "Operation view的 chips 要做成2 row") — deterministic halves so the

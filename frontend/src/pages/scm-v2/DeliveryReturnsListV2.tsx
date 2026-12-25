@@ -1463,7 +1463,7 @@ export function DeliveryReturnsListV2() {
           placeholder="Search return, customer, reason…"
           className="h-10 w-full rounded-lg border border-border bg-surface px-3.5 text-[14px] text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
         />
-        <SearchScopeHint scope="loaded" loadedLimit={500} resultCount={filtered.length} term={search} className="mt-1 px-1" />
+        <SearchScopeHint loadedCount={allRows.length} loadedLimit={500} className="mt-1 px-1" />
       </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-3 md:hidden">
@@ -1566,7 +1566,7 @@ export function DeliveryReturnsListV2() {
                   placeholder="Search return, customer, reason, salesperson…"
                   className="h-9 max-w-[320px] flex-1 rounded-md border border-border bg-surface px-3.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
                 />
-                <SearchScopeHint scope="loaded" loadedLimit={500} resultCount={filtered.length} term={search} />
+                <SearchScopeHint loadedCount={allRows.length} loadedLimit={500} />
                 {filtersActive && (
                   <button
                     type="button"

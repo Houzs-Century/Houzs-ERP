@@ -8,7 +8,6 @@ import { MobileMailUnassigned } from "./MobileMailUnassigned";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useDebouncedValue } from "../vendor/scm/lib/hooks";
 import { formatDate } from "../lib/utils";
-import { SearchScopeHint } from "../components/SearchScopeHint";
 import { useAuth } from "../auth/AuthContext";
 import { pickDefaultFromAddress } from "../pages/MailCenter/mail-from-default";
 import { OVERVIEW_TAB, mailboxChipLabel, resolveDeptTab, tabMailboxAddresses } from "../pages/MailCenter/mail-dept-tabs";
@@ -486,16 +485,6 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
             </span>
           )}
         </div>
-        {folder !== "autosent" && folder !== "unassigned" && (
-          <SearchScopeHint
-            scope="server"
-            searching={searching}
-            countPending={loading || Boolean(error) || threadsQuery !== listQuery}
-            resultCount={listTotal}
-            term={q}
-            className="-mt-1 mb-2 px-1"
-          />
-        )}
 
         <MobileDeptChips tabs={deptView.tabs} current={mailbox === "all" ? deptTab : ""} companyScope={deptView.companyScope} onSelect={pickDept} />
         <div className="chips" style={{ display: "flex", gap: 7, overflowX: "auto" }}>
