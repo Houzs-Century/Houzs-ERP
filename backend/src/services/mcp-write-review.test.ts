@@ -227,7 +227,14 @@ describe("re-review of #6516 at 4f8b7c864 (2026-12-15)", () => {
       expect(`${k} ${tierFor(so, { x: { y: [{ [k]: 1 }] } }).tier}`).toBe(`${k} high`);
     }
     expect(tierOf("PATCH", "/api/scm/delivery-fees")).toBe("high");
-    expect(tierOf("POST", "/api/projects/:id/finance/recompute-auto")).toBe("high");
+    expect(tierOf("POST", "/api/scm/accounting/receipts/ensure")).toBe("high");
+  });
+
+  it("a retired payment step and jobs the ERP does by itself are not offered, and the reason says what to do instead", () => {
+    for (const k of ["PATCH /api/scm/purchase-invoices/:id/payment", "POST /api/scm/scan-so/warm", "POST /api/scm/scan-so/rules/:salesperson/distill", "POST /api/projects/:id/finance/recompute-auto", "POST /api/scm/mfg-sales-orders/recompute-allocation", "POST /api/scm/ap-invoices/print-bundle"]) {
+      const [m, p] = k.split(" ");
+      expect(`${k} ${tierOf(m, p)}`).toBe(`${k} never`);
+    }
   });
 
   it("should-fix 1 and 3: the AutoCount snapshot stays never; the POS event and off-road end are opened at high (owner 2026-12-22); a lorry's repair days and a position's capabilities stay closed (owner 2026-12-23); quotes are high", () => {

@@ -3700,15 +3700,8 @@
    "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/ap-invoices/print-bundle": {
-   "body": [
-    "parts"
-   ],
-   "types": {
-    "parts": "array"
-   },
-   "inputLists": [
-    "parts"
-   ]
+   "tier": "never",
+   "reason": "it only puts files together to print: print them on the Supplier Bills screen"
   },
   "POST /api/scm/credit-notes": {
    "body": [
@@ -4916,7 +4909,8 @@
    "reason": "Creates purchase invoices (money) and passes duplicateBill:'allow', skipping the duplicate supplier-bill refusal."
   },
   "POST /api/scm/scan-so/samples/:id/confirm": {
-   "before": "/api/record-reads/so-scan-samples/:id"
+   "tier": "never",
+   "reason": "it teaches the order scanner from a scan a person has just checked on the scan screen"
   },
   "POST /api/scm/slips/:session/confirm": {
    "tier": "never",
@@ -10146,6 +10140,30 @@
    },
    "plainToo": true,
    "warn": "A leave type that needs a certificate or a receipt is refused by the ERP from here: apply for it in the ERP, with the file."
+  },
+  "PATCH /api/scm/purchase-invoices/:id/payment": {
+   "tier": "never",
+   "reason": "this old way of paying a supplier bill is closed in the ERP: make a payment voucher for it instead"
+  },
+  "POST /api/scm/scan-so/warm": {
+   "tier": "never",
+   "reason": "it only gets the order scanner ready, and the scan screen does that by itself"
+  },
+  "POST /api/scm/scan-so/rules/:salesperson/distill": {
+   "tier": "never",
+   "reason": "the order scanner learns from corrected scans by itself"
+  },
+  "POST /api/projects/:id/finance/recompute-auto": {
+   "tier": "never",
+   "reason": "the ERP works these project costs out by itself, and no screen has this button"
+  },
+  "POST /api/scm/mfg-sales-orders/recompute-allocation": {
+   "tier": "never",
+   "reason": "the ERP sets stock aside for orders by itself, and no screen has this button"
+  },
+  "POST /api/scm/payment-vouchers/print-bundle": {
+   "tier": "never",
+   "reason": "it only puts files together to print: print them on the Payment Vouchers screen"
   }
  }
 }
