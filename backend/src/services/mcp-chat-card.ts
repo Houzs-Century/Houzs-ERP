@@ -238,6 +238,15 @@ const ROUTE_WORDS: Record<string, string> = {
   "ambiguous route": "The AI cannot tell which action this is. Do it in the ERP.",
 };
 
+const WRONG_FIELDS = /^This route does not read ([^."]+)\. Fields it takes: /;
+
+/** A name the AI spelled its own way reads the same as the right one, so listing both to a person says nothing. */
+function wrongFieldWords(text: string): string | null {
+  const names = WRONG_FIELDS.exec(text)?.[1]?.split(", ").map((k) => fieldWords(k).toLowerCase());
+  if (!names) return null;
+  return `The AI sent ${[...new Set(names)].join(", ")} in a form the ERP cannot read. Nothing was changed. The AI can correct it and ask again.`;
+}
+
 const CODE = /(?<![\w@./-])(?:[a-z][a-z0-9]*(?:_[a-zA-Z0-9]+)+|[a-z]+[A-Z][A-Za-z0-9]*)(?![\w@-]|\.[a-z])/g;
 const QUOTED = /("(?:[^"\\]|\\.)*")/;
 
@@ -255,6 +264,6 @@ export function inPlainWords(text: string): string {
 /** What the chat is handed for a route change: the words for the person, and the codes beside them for the AI. */
 export function handOff(o: { text: string; isError: boolean; note: string }): { text: string; assistant: string | null } {
   if (o.text.startsWith("{")) return { text: o.text, assistant: null };
-  const text = (o.isError && ROUTE_WORDS[o.note]) || inPlainWords(o.text);
+  const text = (o.isError && (ROUTE_WORDS[o.note] ?? wrongFieldWords(o.text))) || inPlainWords(o.text);
   return { text, assistant: o.isError && text !== o.text ? JSON.stringify({ forTheAssistantOnly: { code: o.note, detail: o.text } }) : null };
 }

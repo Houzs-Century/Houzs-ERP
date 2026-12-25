@@ -136,6 +136,12 @@ describe("every open action is put to the person in words", () => {
     expect(bad).toEqual([]);
   }, 300000);
 
+  it("fields the AI named in its own way: the person hears that nothing changed, the AI gets the right names", () => {
+    const out = handOff({ isError: true, note: "", text: "This route does not read start_date. Fields it takes: startDate, endDate." });
+    expect(out.text).toBe("The AI sent start date in a form the ERP cannot read. Nothing was changed. The AI can correct it and ask again.");
+    expect(out.assistant).toContain("Fields it takes: startDate, endDate.");
+  });
+
   it("a job reads step by step in the same words", async () => {
     const two = OPEN.filter((r) => keyOf(r) === "PATCH /api/scm/mfg-sales-orders/:docNo" || keyOf(r) === "PATCH /api/scm/mfg-sales-orders/:docNo/status");
     const h = setup(two[0]);
