@@ -114,9 +114,9 @@ export interface BuiltUnits {
 
 const norm = (v: unknown): string => String(v ?? '').trim();
 
-/** A module sold whole (1S, 2S, 3S, 7FT) is a sofa by itself; any other (2A, L,
- *  CNR, 1NA) is a piece of one. */
-const WHOLE_SOFA = /^\d+(S|FT)(\(|$)/i;
+/** A module sold whole (1S, 2S, 3S, 7FT, CURVE) is a sofa by itself; any other
+ *  (2A, L, CNR, 1NA) is a piece of one. */
+const WHOLE_SOFA = /^(\d+(S|FT)|CURVE)(\(|$)/i;
 
 /**
  * Which lines are one purchased item. A POS build says so itself (buildKey). A

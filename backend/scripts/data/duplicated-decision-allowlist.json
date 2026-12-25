@@ -397,7 +397,7 @@
     },
     {
       "check": "D1",
-      "key": "1A(L)(LHF),1A(L)(RHF),1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1B(LHF),1B(RHF),1NA,1NA(L),1NA(P),1NA(R),1S,1S(L),1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,4FT,5FT,6FT,7FT,CNR,CONSOLE,L(LHF),L(RHF),STOOL|backend/src/scm/shared/sofa-build.ts shared/src/vendor/shared/sofa-build.ts",
+      "key": "1A(L)(LHF),1A(L)(RHF),1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1B(LHF),1B(RHF),1NA,1NA(L),1NA(P),1NA(R),1S,1S(L),1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,4FT,5FT,6FT,7FT,CNR,CONSOLE,CURVE,L(LHF),L(RHF),STOOL|backend/src/scm/shared/sofa-build.ts shared/src/vendor/shared/sofa-build.ts",
       "why": "A VENDORED TWIN, not a second decision: the same module authored in backend/src and copied into frontend/src/vendor so the browser can run it. check-shared-mirrors.mjs compares this pair function-by-function and fails on DIVERGED. Symbols: MODULE_EDGES_BASE."
     },
     {

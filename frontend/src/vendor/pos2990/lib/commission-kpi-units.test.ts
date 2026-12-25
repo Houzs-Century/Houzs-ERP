@@ -186,6 +186,7 @@ describe('a sofa keyed in the ERP: loose pieces, no buildKey', () => {
 
   it('keeps a sofa sold whole as its own: two 2-seaters are two sofas', () => {
     expect(build([piece('ANNSA-2S'), piece('ANNSA-2S'), piece('ANNSA-7FT'), piece('ANNSA-1S(P)')])).toHaveLength(4);
+    expect(build([piece('ANNSA-CURVE'), piece('ANNSA-CURVE')])).toHaveLength(2);
   });
 
   it('keeps two models, two fabrics, and a POS build beside loose pieces apart', () => {
