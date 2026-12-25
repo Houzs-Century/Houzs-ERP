@@ -1,4 +1,6 @@
-import { headlineOf, pageLines } from "./mcp-chat-card";
+import { sameStored } from "./mcp-list-diff";
+import { spaced } from "./mcp-safe-text";
+import { headlineOf, pageLines, staysLines } from "./mcp-chat-card";
 import { inNames } from "./mcp-people";
 import type { DocRead } from "./mcp-get-document";
 import type { PendingAction } from "./mcp-store";
@@ -266,22 +268,37 @@ const parsed = (raw: string): unknown => {
 
 const namesOf = (payload: Obj): Record<string, string> => Object.fromEntries(Object.entries(obj(payload.names)).map(([k, v]) => [k, s(v)]));
 
-/** Before -> after of the fields the change sends: before from the fingerprint stored at proposal ("(new record)" when it creates one); a list or table is opened up into the rows and cells that change. */
-export function approvalPairs(payload: Obj): ApprovalPair[] {
+type SplitPairs = { changed: ApprovalPair[]; all: ApprovalPair[]; same: string[] };
+
+/** Before -> after of the fields the change sends whose value moves: before from the fingerprint stored at proposal ("(new record)" when it creates one); a list or table is opened up into the rows and cells that change. */
+export const approvalPairs = (payload: Obj): ApprovalPair[] => splitPairs(payload).changed;
+
+/** The same pairs with the unchanged ones kept (`all`), and the names of the fields left as they are (`same`). A field whose value was not read is never one of them. */
+export function splitPairs(payload: Obj): SplitPairs {
   const body = obj(payload.body);
   const fp = payload.fingerprint && typeof payload.fingerprint === "object" ? (payload.fingerprint as Record<string, unknown>) : null;
   const names = namesOf(payload);
   const method = s(payload.method);
   const route = matchRoute(method, s(payload.path))?.route ?? null;
-  if (/\/reject$/.test(s(payload.path))) return Object.keys(body).map((field) => ({ field, before: "(your decision)", after: show(body[field]) }));
+  if (/\/reject$/.test(s(payload.path))) {
+    const decided = Object.keys(body).map((field) => ({ field, before: "(your decision)", after: show(body[field]) }));
+    return { changed: decided, all: decided, same: [] };
+  }
   const named = (Array.isArray(payload.reviewPairs) ? payload.reviewPairs.map(obj) : []).map((x) => ({ field: s(x.field), before: s(x.before), after: s(x.after) }));
   const sent = Object.keys(body).filter((field) => !(named.length && route?.reviewShows?.includes(field)));
-  const plain = sent.flatMap((field) =>
-    fp
-      ? fieldPairs(route, field, typeof fp[field] === "string" ? parsed(fp[field] as string) : undefined, body[field], names)
-      : [{ field, before: relayBefore(payload) ?? (route && !creates(route, s(payload.beforePath) || null) ? "(not read: check it in the ERP)" : "(new record)"), after: show(inNames(names, body[field])) }],
-  );
-  return [...named, ...plain];
+  const unread = relayBefore(payload) ?? (route && !creates(route, s(payload.beforePath) || null) ? "(not read: check it in the ERP)" : "(new record)");
+  const plain = sent.map((field) => {
+    if (!fp) return { field, same: false, pairs: [{ field, before: unread, after: show(inNames(names, body[field])) }] };
+    const was = typeof fp[field] === "string" ? parsed(fp[field] as string) : undefined;
+    const pairs = fieldPairs(route, field, was, body[field], names);
+    const untouched = was !== undefined && sameStored(was, body[field]) && pairs.every((p) => p.before === p.after || p.after === "no change");
+    return { field, same: untouched, pairs };
+  });
+  return {
+    changed: [...named, ...plain.filter((x) => !x.same).flatMap((x) => x.pairs)],
+    all: [...named, ...plain.flatMap((x) => x.pairs)],
+    same: plain.filter((x) => x.same && x.pairs.length > 0).map((x) => spaced(x.field)),
+  };
 }
 
 /**
@@ -308,9 +325,13 @@ export function bulkPairs(payload: Obj): ApprovalPair[] {
     /* A step that hangs on a record an earlier step opens has no id yet, and {step1} is not one, so the column
        says where it will hang instead of showing the reference raw (owner 2026-12-24). */
     const id = hangs ? `on what step ${hangs} opens` : opensTheRecord ? "" : (Object.values(hit?.params ?? {}).at(-1) ?? s(r.path).split("/").filter(Boolean).at(-1) ?? "");
-    return approvalPairs(r).map((p) => ({ ...p, field: `${Part} ${i + 1}${id ? ` ${id}` : ""}: ${p.field}` }));
+    const split = splitPairs(r);
+    const shown = !split.changed.length && split.same.length ? [{ field: "changes", before: "as now", after: "no change" }] : split.changed;
+    return shown.map((p) => ({ ...p, field: `${Part} ${i + 1}${id ? ` ${id}` : ""}: ${p.field}` }));
   });
 }
+
+const rowStaysLines = (rows: unknown[], part: "Row" | "Step"): string[] => rows.flatMap((r, i) => staysLines(obj(r)).map((l) => `${part} ${i + 1}: ${l}`));
 
 /** A stored row as the page shows it; null when it never reached the approval list (normal tier, or not a route write). */
 export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[] = []): ApprovalView | null {
@@ -337,11 +358,11 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     company: s(payload.company),
     pairs: payload.bulk === true ? bulkPairs(payload) : approvalPairs(payload),
     lines: isJobPayload(payload)
-      ? [...rowNoteLines(bulkRowsOf(payload), "step"), ...jobTwinLines(bulkRowsOf(payload)), ...JOB_PARTIAL_LINES, ...jobRelayLines(bulkRowsOf(payload)), ...jobUndoLines(bulkRowsOf(payload))]
+      ? [...rowNoteLines(bulkRowsOf(payload), "step"), ...rowStaysLines(bulkRowsOf(payload), "Step"), ...jobTwinLines(bulkRowsOf(payload)), ...JOB_PARTIAL_LINES, ...jobRelayLines(bulkRowsOf(payload)), ...jobUndoLines(bulkRowsOf(payload))]
       : isSittingPayload(payload)
         ? [...SITTING_LINES]
         : payload.bulk === true
-        ? rowNoteLines(bulkRowsOf(payload), "row")
+        ? [...rowNoteLines(bulkRowsOf(payload), "row"), ...rowStaysLines(bulkRowsOf(payload), "Row")]
         : payload.upload
           ? rest
           : pageLines(payload, summary),

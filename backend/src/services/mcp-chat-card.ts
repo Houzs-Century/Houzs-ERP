@@ -1,6 +1,6 @@
 import { fieldText, fieldWords, plainText, valueText } from "../../../shared/src/lib/ai-approval-words";
 import { fmtDate, fmtDateTime } from "../scm/shared/format";
-import { approvalPairs } from "./mcp-approvals";
+import { approvalPairs, splitPairs } from "./mcp-approvals";
 import { arrowSafe } from "./mcp-route-writes";
 import { actionTitle } from "./mcp-action-titles";
 import { matchRoute } from "./mcp-route-catalog";
@@ -105,7 +105,7 @@ export function noteWords(given: readonly string[]): string[] {
 
 function ownLines(payload: Obj, summary: string, headline: string): string[] {
   const [, ...rest] = summary.split("\n");
-  const pairs = new Set(approvalPairs(payload).map((p) => `- ${p.field}: ${arrowSafe(p.before)} -> ${arrowSafe(p.after)}`));
+  const pairs = new Set(splitPairs(payload).all.map((p) => `- ${p.field}: ${arrowSafe(p.before)} -> ${arrowSafe(p.after)}`));
   const out: string[] = [];
   let changes = false;
   for (const line of rest) {
@@ -139,6 +139,18 @@ export function fieldLines(payload: Obj): string[] {
   });
 }
 
+const NAMES_SHOWN = 8;
+
+/** The one line for the fields a change sends without altering them; none when a removal card lists the record itself. */
+export function staysLines(payload: Obj): string[] {
+  if (typeof payload.removalPin === "string") return [];
+  const { changed, same } = splitPairs(payload);
+  if (!same.length) return [];
+  const more = same.length - NAMES_SHOWN;
+  const names = `${same.slice(0, NAMES_SHOWN).map((f) => fieldText(f)).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
+  return [changed.length ? `Stays the same: ${names}` : `Nothing would change. Stays the same: ${names}`];
+}
+
 const companyLine = (payload: Obj, summary: string): string => summary.split("\n").find((l) => l.startsWith("Company: ")) ?? `Company: ${str(payload.company) || "your current company"}`;
 
 const bare = (l: string): string => l.replace(/"/g, "").toLowerCase();
@@ -146,7 +158,7 @@ const bare = (l: string): string => l.replace(/"/g, "").toLowerCase();
 function notesAndFields(payload: Obj, summary: string): { notes: string[]; fields: string[] } {
   const fields = typeof payload.removalPin === "string" ? [] : fieldLines(payload);
   const said = new Set(fields.map(bare));
-  return { fields, notes: noteWords(ownLines(payload, summary, headlineOf(payload))).filter((l) => !said.has(bare(l))) };
+  return { fields: [...fields, ...staysLines(payload)], notes: noteWords(ownLines(payload, summary, headlineOf(payload))).filter((l) => !said.has(bare(l))) };
 }
 
 function bodyOfCard(payload: Obj, summary: string): string[] {
@@ -215,7 +227,7 @@ export function chatCard(payload: Obj, filed = false): string {
 
 /** The lines the approval page shows under a single change: the same words as the chat, without the field lines it draws itself. */
 export function pageLines(payload: Obj, summary: string): string[] {
-  return [...summary.split("\n").filter((l) => l.startsWith("Company: ")).slice(0, 1), ...notesAndFields(payload, summary).notes, ...list(payload.effects)];
+  return [...summary.split("\n").filter((l) => l.startsWith("Company: ")).slice(0, 1), ...notesAndFields(payload, summary).notes, ...staysLines(payload), ...list(payload.effects)];
 }
 
 const ROUTE_WORDS: Record<string, string> = {
