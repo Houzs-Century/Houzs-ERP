@@ -176,7 +176,6 @@ export interface DataTableProps<T, L = never> {
   mobileCard?: {
     primary?: string;
     cells?: string[];
-    /** A column drawn beside the title on a phone card, such as the tick box. */
     lead?: string;
     layout?: "stack" | "grid-2";
     hideLabels?: boolean;

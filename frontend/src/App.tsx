@@ -479,6 +479,7 @@ export function StaffRoutes() {
 const APP_ROUTES = (
   <>
         <Route path="/" element={<Overview />} />
+        <Route path="/overview" element={<Overview />} />
         <Route
           path="/assr"
           element={

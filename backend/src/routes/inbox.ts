@@ -3,6 +3,10 @@ import type { Env } from "../types";
 import { hasPermission, holdsChecklistApproval } from "../services/permissions";
 import { allowedCompanyIds } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
+import { assrStageLabel } from "../scm/shared/assr-stage-labels";
+import { fmtDate } from "../scm/shared/format";
+import { getDb } from "../db/client";
+import { alertProjectIds } from "./notifications";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -12,6 +16,11 @@ function companiesPred(allowedCo: number[] | undefined, col: string): string {
   return ` AND ${col} IN (${allowedCo.join(",")})`;
 }
 
+
+const onProjects = (ids: number[] | null) => (ids === null ? "" : ids.length > 0 ? ` AND p.id IN (${ids.join(",")})` : " AND 1=0");
+const caseLink = (id: number) => `/assr/${id}`;
+const projectLink = (id: number) => `/projects/${id}`;
+const dayWord = (n: number) => (n < 1 ? "less than a day" : n === 1 ? "1 day" : `${n} days`);
 
 interface InboxItem {
   type: string;
@@ -46,21 +55,25 @@ app.get("/", async (c) => {
     if (cached) return c.json(JSON.parse(cached));
   } catch {}
 
+  let incomplete = false;
   async function safe<T>(label: string, fn: () => Promise<T[]>): Promise<T[]> {
     try {
       return await fn();
     } catch (e) {
       console.error(`[inbox] ${label} failed:`, e);
+      incomplete = true;
       return [];
     }
   }
 
   const allowedCo = allowedCompanyIds(c);
+  let myProjects: Promise<number[] | null> | null = null;
+  const projectsOf = () => (myProjects ??= alertProjectIds(getDb(c.env), { id: userId, name: user?.name ?? null, permissions: perms }, allowedCo));
   const [myTasks, reviewQueue, blockers, thisWeek] = await Promise.all([
     safe("my_tasks", () => loadMyTasks(c.env, userId, perms, isStar, allowedCo)),
     safe("review_queue", () => loadReviewQueue(c.env, userId, perms, isStar, allowedCo)),
-    safe("blockers", () => loadBlockers(c.env, userId, perms, isStar, allowedCo)),
-    safe("this_week", () => loadThisWeek(c.env, userId, perms, isStar, allowedCo)),
+    safe("blockers", () => loadBlockers(c.env, userId, perms, isStar, allowedCo, projectsOf)),
+    safe("this_week", () => loadThisWeek(c.env, userId, perms, isStar, allowedCo, projectsOf)),
   ]);
 
   const payload = {
@@ -68,6 +81,7 @@ app.get("/", async (c) => {
     review_queue: reviewQueue,
     blockers,
     this_week: thisWeek,
+    incomplete,
     counts: {
       my_tasks: myTasks.length,
       review_queue: reviewQueue.length,
@@ -75,6 +89,7 @@ app.get("/", async (c) => {
       this_week: thisWeek.length,
     },
   };
+  if (incomplete) return c.json(payload);
   const fill = (async () => {
     try {
       await c.env.SESSION_CACHE?.put(cacheKey, JSON.stringify(payload), {
@@ -108,13 +123,13 @@ async function loadMyTasks(env: Env, userId: number, perms: string[], isStar: bo
          FROM assr_cases c
         WHERE c.archived_at IS NULL
           AND c.stage NOT IN ('completed', 'voided')
-          AND c.assigned_to = ?${companiesPred(allowedCo, "c.company_id")}
+          AND (c.assigned_to = ? OR c.assigned_to_2 = ?)${companiesPred(allowedCo, "c.company_id")}
         ORDER BY
           CASE WHEN c.deadline_at IS NULL THEN 1 ELSE 0 END,
           c.deadline_at ASC
         LIMIT 15`
     )
-      .bind(userId)
+      .bind(userId, userId)
       .all<{
         id: number;
         assr_no: string;
@@ -133,10 +148,10 @@ async function loadMyTasks(env: Env, userId: number, perms: string[], isStar: bo
         type: "assr",
         id: r.id,
         title: r.assr_no,
-        subtitle: r.customer_name || r.stage,
+        subtitle: `${r.customer_name || "No customer name"} · ${assrStageLabel(r.stage)}`,
         severity,
         due_date: r.deadline_at,
-        link: `/assr`,
+        link: caseLink(r.id),
         meta: { stage: r.stage, priority: r.priority, breached: !!r.is_breached },
       });
     }
@@ -176,7 +191,7 @@ async function loadMyTasks(env: Env, userId: number, perms: string[], isStar: bo
         subtitle: r.project_name,
         severity: overdue ? "error" : "info",
         due_date: r.due_date,
-        link: `/projects`,
+        link: projectLink(r.project_id),
         meta: { project_id: r.project_id },
       });
     }
@@ -220,9 +235,9 @@ async function loadReviewQueue(env: Env, userId: number, perms: string[], isStar
         type: "project_review",
         id: r.id,
         title: r.title,
-        subtitle: `${r.project_name} · ${r.review_status}`,
+        subtitle: `${r.project_name} · ${r.review_status === "amended" ? "changed, waiting for your approval" : "waiting for your approval"}`,
         severity: "warning",
-        link: `/projects`,
+        link: projectLink(r.project_id),
         meta: {
           project_id: r.project_id,
           required_perm: r.required_perm,
@@ -256,9 +271,9 @@ async function loadReviewQueue(env: Env, userId: number, perms: string[], isStar
         type: "assr_review",
         id: r.id,
         title: r.assr_no,
-        subtitle: `${r.customer_name || "—"} · awaiting manager approval`,
+        subtitle: `${r.customer_name || "No customer name"} · waiting for a manager's approval`,
         severity: "warning",
-        link: `/assr`,
+        link: caseLink(r.id),
         meta: { stage: r.stage },
       });
     }
@@ -268,30 +283,32 @@ async function loadReviewQueue(env: Env, userId: number, perms: string[], isStar
 }
 
 
-async function loadBlockers(env: Env, userId: number, perms: string[], isStar: boolean, allowedCo: number[] | undefined) {
+async function loadBlockers(env: Env, userId: number, perms: string[], isStar: boolean, allowedCo: number[] | undefined, projectsOf: () => Promise<number[] | null>) {
   if (!userId) return [];
   const items: InboxItem[] = [];
+  const runsTheDesk = hasPermission(perms, "service_cases.manage");
 
   if (isStar || hasPermission(perms, "service_cases.read")) {
     const rows = await env.DB.prepare(
-      `SELECT c.id, c.assr_no, c.customer_name, c.stage, c.deadline_at,
+      `SELECT c.id, c.assr_no, c.customer_name, c.stage, c.deadline_at, c.assigned_to,
               CAST(julianday('now') - julianday(c.deadline_at) AS INTEGER) as days_overdue
          FROM assr_cases c
         WHERE c.archived_at IS NULL
           AND c.stage NOT IN ('completed', 'voided')
           AND c.deadline_at IS NOT NULL
           AND datetime('now') > c.deadline_at
-          AND (c.assigned_to = ? OR c.assigned_to IS NULL)${companiesPred(allowedCo, "c.company_id")}
+          AND (c.assigned_to = ? OR c.assigned_to_2 = ?${runsTheDesk ? " OR c.assigned_to IS NULL" : ""})${companiesPred(allowedCo, "c.company_id")}
         ORDER BY c.deadline_at ASC
         LIMIT 10`
     )
-      .bind(userId)
+      .bind(userId, userId)
       .all<{
         id: number;
         assr_no: string;
         customer_name: string | null;
         stage: string;
         deadline_at: string;
+        assigned_to: number | null;
         days_overdue: number;
       }>();
     for (const r of rows.results ?? []) {
@@ -299,23 +316,24 @@ async function loadBlockers(env: Env, userId: number, perms: string[], isStar: b
         type: "assr_breach",
         id: r.id,
         title: r.assr_no,
-        subtitle: `${r.customer_name || "—"} · SLA overdue ${r.days_overdue}d`,
+        subtitle: `${r.customer_name || "No customer name"} · ${dayWord(r.days_overdue)} past the due date${r.assigned_to == null ? " · nobody has it yet" : ""}`,
         severity: "error",
         due_date: r.deadline_at,
-        link: `/assr`,
+        link: caseLink(r.id),
         meta: { stage: r.stage, days_overdue: r.days_overdue },
       });
     }
   }
 
   if (isStar || hasPermission(perms, "projects.read")) {
+    const myProjects = await projectsOf();
     const rows = await env.DB.prepare(
       `SELECT d.id, d.phase, d.reported_by_role,
               d.item_code, d.item_description, d.reported_at,
               p.id as project_id, p.name as project_name
          FROM project_defects d
          JOIN projects p ON p.id = d.project_id
-        WHERE p.archived_at IS NULL${companiesPred(allowedCo, "p.company_id")}
+        WHERE p.archived_at IS NULL${companiesPred(allowedCo, "p.company_id")}${onProjects(myProjects)}
           AND d.archived_at IS NULL
           AND d.resolved = 0
         ORDER BY d.reported_at DESC
@@ -335,10 +353,10 @@ async function loadBlockers(env: Env, userId: number, perms: string[], isStar: b
       items.push({
         type: "project_defect",
         id: r.id,
-        title: r.item_code || r.item_description || "(unnamed defect)",
-        subtitle: `${r.project_name} · ${r.phase} · reported by ${r.reported_by_role}`,
+        title: `Defect: ${r.item_code || r.item_description || "no item named"}`,
+        subtitle: `${r.project_name} · found at ${r.phase === "dismantle" ? "dismantling" : "setup"} by ${r.reported_by_role === "logistic" ? "logistics" : "sales"}`,
         severity: "warning",
-        link: `/projects`,
+        link: projectLink(r.project_id),
         meta: { project_id: r.project_id, phase: r.phase },
       });
     }
@@ -359,13 +377,13 @@ async function loadBlockers(env: Env, userId: number, perms: string[], isStar: b
            FROM assr_cases c
           WHERE c.archived_at IS NULL
             AND c.stage NOT IN ('completed', 'voided')
-            AND c.assigned_to = ?${companiesPred(allowedCo, "c.company_id")}
+            AND (c.assigned_to = ? OR c.assigned_to_2 = ?)${companiesPred(allowedCo, "c.company_id")}
        )
        WHERE days_in_stage > 3
        ORDER BY days_in_stage DESC
        LIMIT 10`
     )
-      .bind(userId)
+      .bind(userId, userId)
       .all<{
         id: number;
         assr_no: string;
@@ -378,9 +396,9 @@ async function loadBlockers(env: Env, userId: number, perms: string[], isStar: b
         type: "assr_stuck",
         id: r.id,
         title: r.assr_no,
-        subtitle: `${r.customer_name || "—"} · stuck at ${r.stage} for ${r.days_in_stage}d`,
+        subtitle: `${r.customer_name || "No customer name"} · ${assrStageLabel(r.stage)} for ${dayWord(r.days_in_stage)}`,
         severity: "warning",
-        link: `/assr`,
+        link: caseLink(r.id),
         meta: { stage: r.stage, days_in_stage: r.days_in_stage },
       });
     }
@@ -390,17 +408,18 @@ async function loadBlockers(env: Env, userId: number, perms: string[], isStar: b
 }
 
 
-async function loadThisWeek(env: Env, userId: number, perms: string[], isStar: boolean, allowedCo: number[] | undefined) {
+async function loadThisWeek(env: Env, userId: number, perms: string[], isStar: boolean, allowedCo: number[] | undefined, projectsOf: () => Promise<number[] | null>) {
   if (!userId) return [];
   const items: InboxItem[] = [];
   const today = todayMyt();
 
   if (isStar || hasPermission(perms, "projects.read")) {
+    const myProjects = await projectsOf();
     const rows = await env.DB.prepare(
       `SELECT p.id, p.code, p.name, p.brand, p.stage, p.venue,
               p.start_date, p.end_date
          FROM projects p
-        WHERE p.archived_at IS NULL${companiesPred(allowedCo, "p.company_id")}
+        WHERE p.archived_at IS NULL${companiesPred(allowedCo, "p.company_id")}${onProjects(myProjects)}
           AND p.stage NOT IN ('closed','cancelled')
           AND p.start_date IS NOT NULL
           AND substr(p.start_date, 1, 10) BETWEEN ? AND ?
@@ -423,10 +442,10 @@ async function loadThisWeek(env: Env, userId: number, perms: string[], isStar: b
         type: "project_upcoming",
         id: r.id,
         title: r.name,
-        subtitle: `${r.code} · ${r.brand || "—"}${r.venue ? ` · ${r.venue}` : ""}`,
+        subtitle: `Starts ${fmtDate(r.start_date)}${r.venue ? ` · ${r.venue}` : ""}`,
         severity: "info",
         due_date: r.start_date,
-        link: `/projects`,
+        link: projectLink(r.id),
         meta: { stage: r.stage },
       });
     }

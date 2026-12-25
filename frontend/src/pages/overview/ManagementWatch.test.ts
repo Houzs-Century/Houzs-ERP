@@ -30,7 +30,7 @@ describe("management watchlist", () => {
         deadStock: { deadSen: 0, deadSkus: 0, totalSen: 0 },
       },
     });
-    expect(items.map((i) => i.figure)).toEqual(["MATTRESS 8 days later"]);
+    expect(items.map((i) => i.figure)).toEqual(["Mattress 8 days later"]);
   });
 
   it("flags confirmed orders that were never released (HC-0159)", () => {
