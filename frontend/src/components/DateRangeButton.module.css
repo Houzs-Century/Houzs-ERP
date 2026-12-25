@@ -85,3 +85,5 @@
     grid-template-columns: minmax(0, 1fr); }
   .presets { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--hz-dk-border-subtle, #eef0ec); }
 }
+
+@media (max-width: 400px) { .triggerSub { display: none; } }

@@ -1042,7 +1042,7 @@ export function ColumnsButton({
       )}
     >
       <Columns3 size={14} className={cn(active ? "text-primary" : "text-ink-muted")} />
-      <span className="hidden sm:inline">Columns</span>
+      <span>Columns</span>
       <span className="text-ink-muted">·</span>
       <span className={cn("font-mono text-[11.5px] font-bold tabular-nums", active && "text-primary")}>
         {visibleCount}

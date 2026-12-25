@@ -20,7 +20,7 @@ export const fmtRp = (sen: number): string => fmtSenPlain(sen);
 /** The Cash Flow as the screen shows it, ready for paper or Excel. */
 export function cashFlowSheet(r: RpReport, opts: CashFlowSheetOptions): ReportSheet {
   const period = `${fmtDate(r.from)} – ${fmtDate(r.to)}`;
-  const rows = r.byParty ? 'By debtor / creditor' : "By the owner's accounts";
+  const rows = r.byParty ? 'By debtor / creditor' : 'By account';
   return {
     title: 'Cash Flow',
     subtitle: `${period} · every bank and cash account · ${rows.toLowerCase()} · % of the side's total`,

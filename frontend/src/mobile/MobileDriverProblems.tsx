@@ -13,6 +13,7 @@ import {
 import { useProblemDecisions } from "../pages/scm-v2/use-problem-decisions";
 import { CaseNumber } from "./DeliveryIssueForm";
 import { MobileReportCaseForm } from "./MobileReportCaseForm";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 const TONE: Record<ProblemTone, { bg: string; ink: string }> = {
@@ -108,6 +109,7 @@ export function MobileDriverProblems({ view, onView, onBack, onOpenSo, onOpenCas
             <div className="eyebrow">Logistics</div>
             <div className="scr-title">Delivery Problems</div>
           </div>
+          <FullPageButton />
         </div>
         <div className="chips" style={{ marginTop: 11 }}>
           {(["open", "done"] as const).map((v) => (

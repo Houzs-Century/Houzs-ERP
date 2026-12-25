@@ -268,9 +268,9 @@ export const ReceiptsPaymentsTab = () => {
   const failures = (view === 'total' ? [q] : [...monthReads, ...(forecastOn ? [fq] : [])]).flatMap((x) => (x.isError ? [x.error.message] : []));
   const head = view === 'total' ? report : byKey.total;
   const span = columnsSpan(monthly ? columns : shownColumns);
-  const rowsWord = byParty ? 'by debtor / creditor' : "by the owner's accounts";
+  const rowsWord = byParty ? 'by debtor / creditor' : 'by account';
   const periodText = monthly ? `${monthName(span.from)} – ${monthName(span.to)} · ${months} months` : `${fmtDate(r.from)} – ${fmtDate(r.to)}`;
-  const layoutWord = head ? (head.layout.stored ? ' · on the saved layout' : " · on the chart's own tree") : '';
+  const layoutWord = head?.layout.stored ? ' · on the saved layout' : '';
   const splitWord = view === 'split' ? ' · each month Settlement | Deposit as the layout splits each group or line' : '';
   const forecastWord = forecastOn ? (fq.data?.docs ? ' · each month Actual | Orders & bills | P&L forecast' : ' · each month Actual | P&L forecast') : '';
   useReportSubtitle(r.usable ? `${periodText} · every bank and cash account · ${rowsWord} · % of the side's total${splitWord}${forecastWord}${layoutWord}` : 'Pick dates.');

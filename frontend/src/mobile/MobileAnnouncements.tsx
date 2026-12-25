@@ -38,6 +38,7 @@ import {
   useMobileLang,
   useT,
 } from "./mobileI18n";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 
@@ -526,6 +527,7 @@ export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () =
             </span>
           ) : <span />}
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <FullPageButton />
             <button
               onClick={() => setView("notifications")}
               aria-label={systemUnread > 0 ? `Notifications, ${systemUnread} unread` : "Notifications"}

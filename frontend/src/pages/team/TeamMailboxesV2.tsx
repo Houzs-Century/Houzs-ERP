@@ -184,7 +184,7 @@ export function TeamMailboxesV2() {
         render: (r) => {
           if (r.orphaned)
             return (
-              <span className="truncate text-[12px] text-err">
+              <span className="truncate text-[12px] text-err max-sm:whitespace-normal">
                 {r.member
                   ? `${r.member.name || r.member.email} was disabled — mailbox is still receiving mail`
                   : "Assigned member no longer exists — mailbox is still receiving mail"}
@@ -197,7 +197,7 @@ export function TeamMailboxesV2() {
                 {node.dept.name} · {node.counts.visible} people (follows the department)
               </span>
             ) : (
-              <span className="truncate text-[12px] text-err">
+              <span className="truncate text-[12px] text-err max-sm:whitespace-normal">
                 {r.assignedDept} · not linked to the Org Chart, pick its department
               </span>
             );

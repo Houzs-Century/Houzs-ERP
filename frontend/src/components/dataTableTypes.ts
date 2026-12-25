@@ -176,6 +176,7 @@ export interface DataTableProps<T, L = never> {
   mobileCard?: {
     primary?: string;
     cells?: string[];
+    lead?: string;
     layout?: "stack" | "grid-2";
     hideLabels?: boolean;
   };

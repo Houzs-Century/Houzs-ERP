@@ -11,7 +11,7 @@ FOR, which trees are dead, what must be changed in pairs — lives in
 
 ## 1. Backend route inventory
 
-442 route modules (165 in `backend/src/routes`, 277 in `backend/src/scm/routes`), 2188 endpoint registrations.
+442 route modules (165 in `backend/src/routes`, 277 in `backend/src/scm/routes`), 2189 endpoint registrations.
 
 An endpoint is a `router.<method>("/…")` registration. For the per-route authorization
 boundary see the sibling artifact `docs/generated/route-capability-matrix.csv`, which
@@ -25,7 +25,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/announcementReceipts.ts` | 5 | 315 |
 | `backend/src/routes/announcements.ts` | 10 | 1343 |
 | `backend/src/routes/assistant.ts` | 4 | 213 |
-| `backend/src/routes/assr.ts` | 73 | 2800 |
+| `backend/src/routes/assr.ts` | 73 | 2803 |
 | `backend/src/routes/assrAccess.ts` | 0 | 93 |
 | `backend/src/routes/assrDeliveryIssue.ts` | 0 | 61 |
 | `backend/src/routes/assrFormIntake.ts` | 6 | 707 |
@@ -97,7 +97,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/lib/hr-trip-sync.ts` | 0 | 246 |
 | `backend/src/routes/lib/mail-outbox-mask.ts` | 0 | 10 |
 | `backend/src/routes/lib/owner-tier-gate.ts` | 0 | 187 |
-| `backend/src/routes/lib/pos-admin-rules.ts` | 0 | 126 |
+| `backend/src/routes/lib/pos-admin-rules.ts` | 0 | 129 |
 | `backend/src/routes/lib/pos-alerts.ts` | 0 | 100 |
 | `backend/src/routes/lib/pos-bundle-load.ts` | 0 | 92 |
 | `backend/src/routes/lib/pos-bundle.ts` | 0 | 94 |
@@ -126,21 +126,21 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/mail-resend.ts` | 2 | 73 |
 | `backend/src/routes/mail-senders.ts` | 1 | 15 |
 | `backend/src/routes/mail-unassigned.ts` | 2 | 65 |
-| `backend/src/routes/mcp.ts` | 10 | 1655 |
+| `backend/src/routes/mcp.ts` | 10 | 1735 |
 | `backend/src/routes/mcpAdmin-alerts.ts` | 6 | 107 |
 | `backend/src/routes/mcpAdmin-approvals.ts` | 13 | 207 |
 | `backend/src/routes/mcpAdmin-quality.ts` | 0 | 7 |
 | `backend/src/routes/mcpAdmin-write.ts` | 4 | 53 |
 | `backend/src/routes/mcpAdmin.ts` | 18 | 460 |
 | `backend/src/routes/mcpBrief.ts` | 2 | 26 |
-| `backend/src/routes/mcpRecordReads.ts` | 2 | 87 |
+| `backend/src/routes/mcpRecordReads.ts` | 2 | 90 |
 | `backend/src/routes/mcpWrongAnswers.ts` | 1 | 21 |
 | `backend/src/routes/meetings.ts` | 25 | 368 |
 | `backend/src/routes/memos.ts` | 5 | 314 |
 | `backend/src/routes/notifications.ts` | 1 | 263 |
 | `backend/src/routes/ocrDashboard.ts` | 1 | 24 |
 | `backend/src/routes/portal.ts` | 6 | 287 |
-| `backend/src/routes/pos-admin.ts` | 36 | 1008 |
+| `backend/src/routes/pos-admin.ts` | 37 | 1023 |
 | `backend/src/routes/pos-device.ts` | 11 | 237 |
 | `backend/src/routes/pos.ts` | 10 | 521 |
 | `backend/src/routes/position-capabilities.ts` | 2 | 113 |
@@ -477,7 +477,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6402 files, 1239185 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6438 files, 1245385 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
@@ -499,7 +499,7 @@ Read these by line range, never whole — see the CODEBASE-MAP section of the sa
 | `frontend/src/mobile/MobileNewSO.tsx` | 2966 |
 | `frontend/src/components/DataTable.tsx` | 2919 |
 | `backend/src/services/projects.ts` | 2807 |
-| `backend/src/routes/assr.ts` | 2800 |
+| `backend/src/routes/assr.ts` | 2803 |
 | `frontend/src/pages/MailCenter/Inbox.tsx` | 2778 |
 | `backend/src/scm/routes/grns.ts` | 2506 |
 
@@ -759,7 +759,7 @@ Page files by directory:
 | file | lines |
 |---|---|
 | `frontend/src/mobile/MobileAddLine.tsx` | 161 |
-| `frontend/src/mobile/MobileAiApprovals.tsx` | 334 |
+| `frontend/src/mobile/MobileAiApprovals.tsx` | 344 |
 | `frontend/src/mobile/MobileAmendments.tsx` | 246 |
 | `frontend/src/mobile/MobileAnnouncementMedia.tsx` | 142 |
 | `frontend/src/mobile/MobileAnnouncementPopup.tsx` | 134 |
