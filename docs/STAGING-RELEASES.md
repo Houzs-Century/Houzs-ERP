@@ -38,8 +38,8 @@ UNTESTED: nobody has tried this whole procedure; each step below says so where
 it applies. Do the steps in order.
 
 1. **Tell the owner first**: what staff see, since when, and which part (screens,
-   server or till). He decides whether to go back or fix forward, and whether
-   staff are told. Ask everyone to merge nothing into `main` until it is over:
+   server or till). The owner decides whether to go back or fix forward, and
+   whether staff are told. Ask everyone to merge nothing into `main` until it is over:
    any merge releases `main` again.
 2. **Pause the watchdog**, or it republishes `main` within about 15 minutes of a
    server roll-back. GitHub → Settings → Secrets and variables → Actions →
