@@ -273,6 +273,8 @@ mfgSoFairs.post('/:docNo/fair-put-aside', async (c) => {
  */
 mfgSoFairs.get('/fair-pending/count', async (c) => {
   const repIds = await salesRepScopeIds(c);
+  // The red number is for whoever has the work: a sales person their own orders, otherwise only who may settle.
+  if (!repIds && !canReassignFair(c)) return c.json({ count: 0 });
   const viaSql = repIds ? null : await badgeCountViaSql(c, (sql, co) => countSql(sql, FAIR_PENDING_COUNT_SQL, co));
   if (viaSql != null) return c.json({ count: viaSql });
   try {
