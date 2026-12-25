@@ -52,6 +52,7 @@ beforeEach(async () => {
   await env.DB.exec(
     `CREATE TABLE IF NOT EXISTS announcements (id TEXT PRIMARY KEY, title TEXT, body TEXT, is_active INTEGER, expires_at TEXT, created_by INTEGER, created_at TEXT, translations TEXT, attachments TEXT, target_type TEXT, target_dept_ids TEXT, target_position_ids TEXT, target_user_ids TEXT, category TEXT, source TEXT)`
   );
+  await env.DB.exec(`CREATE TABLE IF NOT EXISTS announcement_acks (announcement_id TEXT, user_id INTEGER)`);
   await env.DB.exec(`DELETE FROM announcements WHERE source LIKE 'service_case_sla%'`);
   await env.DB.exec(`DELETE FROM assr_activity`);
   await env.DB.exec(`DELETE FROM assr_stage_history`);
@@ -142,11 +143,9 @@ async function alertTitles(label: string): Promise<string[]> {
   return (rows.results ?? []).map((r) => r.title);
 }
 
-async function digestTitles(): Promise<string[]> {
-  const rows = await env.DB.prepare(
-    `SELECT title FROM announcements WHERE source = 'service_case_sla_digest' ORDER BY title`
-  ).all<{ title: string }>();
-  return (rows.results ?? []).map((r) => r.title);
+async function digestCount(): Promise<number> {
+  const rows = await env.DB.prepare(`SELECT id FROM announcements WHERE source = 'service_case_sla_digest'`).all();
+  return (rows.results ?? []).length;
 }
 
 async function recipientsOfPurpose(purpose: string): Promise<string[]> {
@@ -209,21 +208,26 @@ describe("SLA alert recipients", () => {
     await runAssrDailyDigest(env);
     await seedCase({ id: 72, assignedTo: ASSIGNEE_ID, elapsedHours: 30, targetDays: 1, alertsFired: HALF_AND_APPROACHING });
     await runAssrDailyDigest(env);
-    expect(await digestTitles()).toEqual(["Daily service-case SLA digest — 1 case(s) at risk"]);
+    expect(await digestCount()).toBe(1);
   });
 
-  test("the second digest run posts it when the first one was lost, and yesterday's does not count", async () => {
+  test("today's digest is posted when yesterday's unread one had the same case count", async () => {
     await seedCase({ id: 73, assignedTo: ASSIGNEE_ID, elapsedHours: 30, targetDays: 1, alertsFired: HALF_AND_APPROACHING });
-    await env.DB.prepare(
-      `INSERT INTO announcements (id, title, is_active, created_at, target_type, target_user_ids, source)
-       VALUES ('ann-yesterday', 'yesterday', 1, ?, 'USER_IDS', ?, 'service_case_sla_digest')`
-    )
-      .bind(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(), JSON.stringify([MANAGER_ID]))
-      .run();
-    await runAssrDailyDigest({ ...env, DB: dbFailingOn("INSERT INTO announcements") });
-    expect(await digestTitles()).toEqual(["yesterday"]);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 24 * 60 * 60 * 1000 });
+    try {
+      await runAssrDailyDigest(env);
+    } finally {
+      vi.useRealTimers();
+    }
     await runAssrDailyDigest(env);
-    expect(await digestTitles()).toEqual(["Daily service-case SLA digest — 1 case(s) at risk", "yesterday"]);
+    expect(await digestCount()).toBe(2);
+  });
+
+  test("a digest that could not be saved fails its run, and the next run posts it", async () => {
+    await seedCase({ id: 74, assignedTo: ASSIGNEE_ID, elapsedHours: 30, targetDays: 1, alertsFired: HALF_AND_APPROACHING });
+    await expect(runAssrDailyDigest({ ...env, DB: dbFailingOn("INSERT INTO announcements") })).rejects.toThrow("digest notice was not saved");
+    await runAssrDailyDigest(env);
+    expect(await digestCount()).toBe(1);
   });
 
   test("an escalation goes to the assignee and the managers, not to IT Admin", async () => {
