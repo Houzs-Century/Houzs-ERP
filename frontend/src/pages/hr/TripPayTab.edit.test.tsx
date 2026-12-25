@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_TRIP_RATES } from "../../vendor/shared/hr-trip-pay";
 import type { TripPayResponse, TripPersonPay, TripRowOut } from "./hrApi";
 
-const h = vi.hoisted(() => ({ put: vi.fn(), patch: vi.fn(), data: null as unknown }));
+const h = vi.hoisted(() => ({ put: vi.fn(), patch: vi.fn(), post: vi.fn(), data: null as unknown }));
 
 const PERSON: TripPersonPay = {
   employeeId: 7,
@@ -40,6 +40,11 @@ const ROW: TripRowOut = {
   lorryPlate: "ZZ1",
   hrEdited: false,
   sourceMissing: false,
+  planning: { status: "SAME", differs: [] },
+  rev: "r1",
+  checkedAt: null,
+  checkedBy: null,
+  changes: [],
   pay: { tripOfDay: 1, sameJob: false, allowanceSen: 0, outstationSen: 0, overnightSen: 0 },
   driver1: { name: "DRIVER", employeeId: 1 },
   driver2: { name: "", employeeId: null },
@@ -58,11 +63,12 @@ const month = (over: Partial<TripPayResponse> = {}): TripPayResponse => ({
   unmatched: [],
   totals: { commissionSen: 0, allowanceSen: 24_000, jobAllowanceSen: 0, outstationSen: 24_000, overnightSen: 0 },
   sources: ["PLANNING"],
+  planningReadAt: null,
   canManage: true,
   ...over,
 });
 
-vi.mock("../../api/client", () => ({ api: { get: vi.fn(), post: vi.fn(), del: vi.fn(), put: h.put, patch: h.patch } }));
+vi.mock("../../api/client", () => ({ api: { get: vi.fn(), post: h.post, del: vi.fn(), put: h.put, patch: h.patch } }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("../../hooks/useDialog", () => ({ useDialog: () => ({ confirm: vi.fn() }) }));
 vi.mock("./HrPageHeader", () => ({ HrPageHeader: () => null }));
@@ -70,9 +76,9 @@ vi.mock("./hrApi", async (orig) => ({ ...(await orig<object>()), useTripPay: () 
 
 import { TripPayTab } from "./TripPayTab";
 
-const open = () =>
+const open = (at = "") =>
   render(
-    <MemoryRouter initialEntries={["/hr?month=2026-12"]}>
+    <MemoryRouter initialEntries={[`/hr?month=2026-12${at}`]}>
       <TripPayTab />
     </MemoryRouter>,
   );
@@ -81,6 +87,7 @@ beforeEach(() => {
   h.data = month();
   h.put.mockResolvedValue({ ok: true });
   h.patch.mockResolvedValue({ ok: true });
+  h.post.mockResolvedValue({ ok: true, done: 1, skipped: 0 });
 });
 afterEach(() => {
   cleanup();
@@ -106,7 +113,7 @@ describe("Trip Pay hand-set amounts (owner 2026-12-25)", () => {
   });
 
   it("the row drawer saves an overnight amount per person", async () => {
-    open();
+    open("&view=trips");
     fireEvent.click(screen.getAllByLabelText("Edit row")[0]);
     fireEvent.change(screen.getByLabelText(/^Overnight per person/), { target: { value: "80" } });
     fireEvent.click(screen.getByText("Save"));
@@ -119,5 +126,54 @@ describe("Trip Pay hand-set amounts (owner 2026-12-25)", () => {
     h.data = month({ locked: true });
     open();
     expect(screen.queryByLabelText("Edit Test Helper")).toBeNull();
+  });
+});
+
+describe("Trip Pay against Delivery Planning (owner 2026-12-25)", () => {
+  const change = { field: "state" as const, from: "Selangor", to: "Johor" };
+  const DIFFERS: TripRowOut = { ...ROW, id: 4, docNo: "ZZ-DIFFERS", hrEdited: true, rev: "r4", planning: { status: "DIFFERS", differs: [change] } };
+  const UPDATED: TripRowOut = { ...ROW, id: 5, docNo: "ZZ-UPDATED", changes: [{ kind: "APPLIED", changes: [change], at: "2026-12-24T16:05:00Z" }] };
+
+  it("opens on the summary; a pill opens only the trips it counts", () => {
+    h.data = month({ rows: [ROW, DIFFERS, UPDATED] });
+    open();
+    expect(screen.queryByText("ZZ-DIFFERS")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Planning differs/ }));
+    expect(screen.getAllByText("ZZ-DIFFERS").length).toBeGreaterThan(0);
+    expect(screen.queryByText("ZZ-UPDATED")).toBeNull();
+    expect(screen.getAllByText("State: Selangor -> Johor").length).toBeGreaterThan(0);
+  });
+
+  it("Use Planning sends the row as it was seen, and a row that differs cannot be ticked", async () => {
+    h.data = month({ rows: [DIFFERS] });
+    open("&view=trips");
+    expect(screen.getAllByLabelText<HTMLInputElement>("Checked ZZ-DIFFERS")[0].disabled).toBe(true);
+    fireEvent.click(screen.getAllByText("Use Planning")[0]);
+    await waitFor(() => expect(h.post).toHaveBeenCalledWith("/api/hr/trip-pay/rows/4/planning", { use: "planning", rev: "r4" }));
+  });
+
+  it("ticking a row saves the check; a checked row leaves the Updated list", async () => {
+    h.data = month({ rows: [UPDATED] });
+    open("&view=trips");
+    fireEvent.click(screen.getAllByLabelText("Checked ZZ-UPDATED")[0]);
+    await waitFor(() => expect(h.post).toHaveBeenCalledWith("/api/hr/trip-pay/rows/check", { month: "2026-12", checked: true, rows: [{ id: 5, rev: "r1" }] }));
+    cleanup();
+    h.data = month({ rows: [{ ...UPDATED, checkedAt: "2026-12-25T01:00:00Z" }] });
+    open("&view=trips");
+    expect(screen.queryByRole("button", { name: /^Updated by Planning/ })).toBeNull();
+  });
+
+  it("one button checks a lorry-day, leaving out the rows that wait for a choice", async () => {
+    h.data = month({ rows: [ROW, DIFFERS, UPDATED] });
+    open("&view=trips");
+    fireEvent.click(screen.getByRole("button", { name: "Check all 2" }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledWith("/api/hr/trip-pay/rows/check", { month: "2026-12", checked: true, rows: [{ id: 3, rev: "r1" }, { id: 5, rev: "r1" }] }));
+  });
+
+  it("trips sit under a heading per lorry and day", () => {
+    h.data = month({ rows: [ROW, { ...DIFFERS, tripDate: "2026-11-24", checkedAt: "2026-12-25T01:00:00Z" }] });
+    open("&view=trips");
+    expect(screen.getByText(/ZZ1 · DRIVER, HELPER · 1 to check/)).toBeTruthy();
+    expect(screen.getByText(/ZZ1 · DRIVER, HELPER · Checked/)).toBeTruthy();
   });
 });

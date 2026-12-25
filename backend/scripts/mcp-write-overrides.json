@@ -5320,6 +5320,9 @@
     "tripDate": "string"
    }
   },
+  "POST /api/hr/trip-pay/rows/:id/planning": {
+   "before": "/api/record-reads/hr-trip-rows/:id"
+  },
   "PATCH /api/hr/trip-pay/rows/:id": {
    "body": [
     "allowanceOverrideSen",

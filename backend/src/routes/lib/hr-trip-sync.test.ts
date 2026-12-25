@@ -38,6 +38,7 @@ const stored = (s: SourceRow, o: Partial<StoredRow> = {}): StoredRow => ({
   updated_at: "2026-11-01T00:00:00Z",
   source_missing_at: null,
   removed_at: null,
+  source_row: s,
   ...o,
 });
 
@@ -57,6 +58,11 @@ describe("selectSyncDays", () => {
       source: [src("a", "2026-11-10"), src("b", "2026-11-12"), src("c", "2026-11-18")],
     });
     expect([...days].sort()).toEqual(["2026-11-03", "2026-11-12", "2026-11-16"]);
+  });
+
+  test("a day where a stop says something else than its row is re-read, though nothing carries a change date", () => {
+    const days = selectSyncDays({ ...month, changed: new Set(), stored: [src("a", "2026-11-10")], source: [src("a", "2026-11-10", { state: "Johor" })] });
+    expect([...days].sort()).toEqual(["2026-11-10", "2026-11-16"]);
   });
 
   test("no watermark yet: every day up to yesterday", () => {
@@ -80,15 +86,41 @@ describe("planSync", () => {
     const plan = planSync([stored(same), stored(was)], [same, { ...was, local_total_sen: 250000 }, src("c", "2026-11-16")], new Set(["2026-11-16"]));
     expect(plan.inserts.map((r) => r.source_ref)).toEqual(["c"]);
     expect(plan.updates.map((u) => u.row.local_total_sen)).toEqual([250000]);
+    expect(plan.updates[0].changes).toEqual([{ field: "local_total_sen", from: 100000, to: 250000 }]);
     expect(plan.flag).toEqual([]);
   });
 
-  test("a row HR edited or removed is never rewritten", () => {
+  test("a row HR edited or removed is never rewritten; what Planning now says of the edited one is noted", () => {
     const s = src("a", "2026-11-16");
     const edited = stored(s, { hr_edited: true, driver_1_name: "ALI" });
     const removed = stored(src("b", "2026-11-16"), { removed_at: "2026-11-10T00:00:00Z", local_total_sen: 1 });
-    const plan = planSync([edited, removed], [{ ...s, local_total_sen: 9 }, src("b", "2026-11-16")], null);
-    expect(plan).toEqual({ inserts: [], updates: [], flag: [], unflag: [] });
+    const now = { ...s, local_total_sen: 9 };
+    const plan = planSync([edited, removed], [now, src("b", "2026-11-16")], null);
+    expect(plan).toEqual({
+      inserts: [],
+      updates: [],
+      noted: [{ id: edited.id, row: now, changes: [{ field: "local_total_sen", from: 100000, to: 9 }] }],
+      flag: [],
+      unflag: [],
+    });
+    expect(planSync([{ ...edited, source_row: now }], [now], null).noted).toEqual([]);
+  });
+
+  test("a row never compared before is noted with no change, even on a day not read", () => {
+    const s = src("a", "2026-11-01");
+    const never = stored(s, { source_row: null });
+    const edited = stored(src("b", "2026-11-01"), { source_row: null, hr_edited: true, state: "Johor" });
+    const plan = planSync([never, edited], [s, src("b", "2026-11-01")], new Set(["2026-11-16"]));
+    expect(plan.noted.map((n) => [n.id, n.changes])).toEqual([[never.id, []], [edited.id, []]]);
+    expect(plan.updates).toEqual([]);
+  });
+
+  test("an HR-edited row whose stop comes back changed is unflagged and noted", () => {
+    const s = src("a", "2026-11-16");
+    const row = stored(s, { hr_edited: true, source_missing_at: "2026-11-15T00:00:00Z" });
+    const plan = planSync([row], [{ ...s, state: "Johor" }], null);
+    expect(plan.unflag).toEqual([row.id]);
+    expect(plan.noted[0].changes).toEqual([{ field: "state", from: "Selangor", to: "Johor" }]);
   });
 
   test("a row whose stop was cancelled or deleted is flagged, not removed; it is unflagged when the stop is back", () => {
@@ -102,7 +134,7 @@ describe("planSync", () => {
     const old = stored(src("a", "2026-11-01"));
     const manual = stored(src("m", "2026-11-16"), { source: "MANUAL" });
     const plan = planSync([old, manual], [{ ...src("a", "2026-11-01"), state: "Johor" }], new Set(["2026-11-16"]));
-    expect(plan).toEqual({ inserts: [], updates: [], flag: [], unflag: [] });
+    expect(plan).toEqual({ inserts: [], updates: [], noted: [], flag: [], unflag: [] });
   });
 });
 
