@@ -5,7 +5,8 @@ import type { Env } from '../types';
 import { getSupabaseService, isSupabaseConfigured } from '../db/supabase';
 import { requirePermission } from '../middleware/auth';
 import { loadPaymentOptions, snapPaymentOption } from '../scm/lib/payment-vocab';
-import { mapConnectMethod, rmToSen, isSupportedCurrency, classifySoMatch, type SoMatchRow } from '../scm/lib/connect-payment-map';
+import { mapConnectMethod, rmToSen, isSupportedCurrency, classifySoMatch, connectOnlineType, type SoMatchRow } from '../scm/lib/connect-payment-map';
+import { findKeyedPayment } from '../scm/lib/connect-payment-keyed';
 import { recordSoPaymentRow } from '../scm/lib/so-payment-row';
 import { checkPaymentSlipDate } from '../scm/shared/payment-slip-date';
 import { todayMyt } from '../scm/lib/my-time';
@@ -194,20 +195,38 @@ app.post('/', async (c) => {
   const match = classifySoMatch(hits, p.order_ref);
   if (!match.ok) return settle('needs_manual', { slipKey, reason: match.reason });
 
+  const keyedRead = await findKeyedPayment(sb, {
+    companyId: p.erp_company_id, docNo: match.docNo, amountSen, paidAt: p.paid_at, codes: [p.reference, p.approval_code],
+  });
+  if (!keyedRead.ok) return settle('failed', { slipKey, reason: `payment lookup failed: ${keyedRead.error}` });
+  const keyed = keyedRead.verdict;
+  if (keyed.kind === 'same') {
+    return settle('recorded', { soNo: match.docNo, erpPaymentId: keyed.id, slipKey, reason: 'This payment is already on the order, so it was not added again.' });
+  }
+  if (keyed.kind === 'maybe') {
+    return settle('needs_manual', {
+      slipKey,
+      reason: `${match.docNo} already has a payment of RM ${(amountSen / 100).toFixed(2)} dated ${keyed.paidAt.replaceAll('-', '/')}. If this is another payment, key it in by hand.`,
+    });
+  }
+
   let merchantProvider: string | null = null;
   let onlineType: string | null = null;
+  let paidAs: string | null = null;
   if (methodCode === 'merchant' || methodCode === 'transfer') {
     const { options, error: vocabErr } = await loadPaymentOptions(sb, p.erp_company_id);
     if (vocabErr) return settle('failed', { slipKey, reason: `payment vocabulary read failed: ${vocabErr.message}` });
     if (methodCode === 'merchant') {
       merchantProvider = snapPaymentOption(options.payment_merchant, p.bank);
       if (!merchantProvider) {
-        return settle('needs_manual', { slipKey, reason: `bank "${p.bank ?? ''}" is not in the live merchant list for this company` });
+        return settle('needs_manual', { slipKey, reason: `The bank ${p.bank ? `"${p.bank}" ` : ''}is not in this company's list of card banks.` });
       }
     } else {
-      onlineType = snapPaymentOption(options.online_type, p.online_type);
+      const online = connectOnlineType((v) => snapPaymentOption(options.online_type, v), p.online_type);
+      onlineType = online.value;
+      paidAs = online.paidAs;
       if (!onlineType) {
-        return settle('needs_manual', { slipKey, reason: `online_type "${p.online_type ?? ''}" is not in the live online sub-type list for this company` });
+        return settle('needs_manual', { slipKey, reason: `The online payment type ${p.online_type ? `"${p.online_type}" ` : ''}is not in this company's list.` });
       }
     }
   }
@@ -227,7 +246,7 @@ app.post('/', async (c) => {
     amountSen,
     slipKey,
     collectedBy:       null,
-    note:              `Recorded from Houzs Connect (connect_payment_id=${p.connect_payment_id}${p.reference ? `; ref ${p.reference}` : ''})`,
+    note:              `Recorded from Houzs Connect (connect_payment_id=${p.connect_payment_id}${p.reference ? `; ref ${p.reference}` : ''}${paidAs ? `; paid by ${paidAs}` : ''})`,
     createdBy:         null,
     actorName:         'Houzs Connect',
     auditSource:       'connect',
