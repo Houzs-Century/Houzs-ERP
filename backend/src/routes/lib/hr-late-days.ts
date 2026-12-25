@@ -1,6 +1,3 @@
-/* The late days HR settles before a month's payroll is finalised (owner
- * 2026-12-25): each late day of the pay cycle, the lateness its punch gives and
- * what HR reduced it to. Pure; routes/hr-late-days.ts reads and writes. */
 import { computeAttendanceDay, workClock, type AttendanceRules } from "../../scm/shared/hr-attendance";
 import { variablePayWindow } from "../../scm/shared/hr-payroll";
 

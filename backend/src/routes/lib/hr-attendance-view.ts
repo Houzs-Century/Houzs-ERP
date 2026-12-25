@@ -78,7 +78,6 @@ export type AttendanceView = {
   forgotOut: boolean;
   shiftEndMin: number;
   lateMin: number;
-  /** The lateness from the punch when HR reduced or cancelled it, else null. */
   lateBeforeAdjustMin: number | null;
   regularMin: number;
   otMin: number;

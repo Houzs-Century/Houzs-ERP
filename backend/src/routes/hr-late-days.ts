@@ -78,7 +78,6 @@ async function loadLateDays(db: Db, companyId: number, employeeId: number, from:
   });
 }
 
-/** Work an employee's stored draft slip out again; a month with no slip, or a finalised one, is left alone. */
 async function refreshDraftSlip(db: Db, companyId: number, employeeId: number, period: string): Promise<void> {
   const draft = and(eq(hr_payslips.company_id, companyId), eq(hr_payslips.employee_id, employeeId), eq(hr_payslips.period, period), eq(hr_payslips.status, "DRAFT"));
   if (!(await db.select({ id: hr_payslips.id }).from(hr_payslips).where(draft).limit(1)).length) return;
@@ -98,8 +97,8 @@ hrLateDays.get("/late-days", async (c) => {
   const scope = scopedEmployeeIds(c.get("user").id);
   if (!emp || (scope && !new Set(scope).has(emp.id))) return c.json({ error: "not_found_in_company", message: "That employee isn't in the company you're working in." }, 404);
   const { year, month, last } = periodBounds(period);
-  const rules = (await payRulesResolver(db, co.companyId))(last);
-  const { from, to } = variablePayWindow(year, month, rules.variablePayCutoffDay, emp.resigned_on ?? "");
+  const rulesOn = await payRulesResolver(db, co.companyId);
+  const { from, to } = variablePayWindow(year, month, rulesOn(last).variablePayCutoffDay, emp.resigned_on ?? "");
   const [days, locked] = await Promise.all([loadLateDays(db, co.companyId, emp.id, from, to), lockedPeriods(db, co.companyId)]);
   return c.json({
     from,
@@ -107,7 +106,7 @@ hrLateDays.get("/late-days", async (c) => {
     days,
     lateDays: days.filter((d) => d.lateMin > 0).length,
     forfeitOver: ATTENDANCE_LATE_FORFEIT_OVER,
-    lateFromMin: rules.lateGraceMin + 1,
+    lateFromMin: rulesOn(to).lateGraceMin + 1,
     locked: locked.has(period),
     canManage: canManage(c),
   });

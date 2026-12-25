@@ -54,7 +54,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/hr-attendance.ts` | 9 | 371 |
 | `backend/src/routes/hr-kpi.ts` | 13 | 416 |
 | `backend/src/routes/hr-labor.ts` | 8 | 340 |
-| `backend/src/routes/hr-late-days.ts` | 2 | 154 |
+| `backend/src/routes/hr-late-days.ts` | 2 | 153 |
 | `backend/src/routes/hr-payroll.ts` | 13 | 522 |
 | `backend/src/routes/hr-shifts.ts` | 6 | 190 |
 | `backend/src/routes/hr-trip-pay.ts` | 14 | 575 |
@@ -73,12 +73,12 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/lib/hr-attendance-segments.ts` | 0 | 114 |
 | `backend/src/routes/lib/hr-attendance-store.ts` | 0 | 78 |
 | `backend/src/routes/lib/hr-attendance-transactions.ts` | 0 | 75 |
-| `backend/src/routes/lib/hr-attendance-view.ts` | 0 | 341 |
+| `backend/src/routes/lib/hr-attendance-view.ts` | 0 | 340 |
 | `backend/src/routes/lib/hr-confirmer-scope.ts` | 0 | 9 |
 | `backend/src/routes/lib/hr-hris-push.ts` | 0 | 113 |
 | `backend/src/routes/lib/hr-labor-cost.ts` | 0 | 99 |
 | `backend/src/routes/lib/hr-labor-store.ts` | 0 | 300 |
-| `backend/src/routes/lib/hr-late-days.ts` | 0 | 42 |
+| `backend/src/routes/lib/hr-late-days.ts` | 0 | 39 |
 | `backend/src/routes/lib/hr-leave-settings.ts` | 0 | 123 |
 | `backend/src/routes/lib/hr-leave.ts` | 0 | 176 |
 | `backend/src/routes/lib/hr-ot-outstation.ts` | 0 | 55 |
@@ -476,7 +476,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6377 files, 1236416 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6377 files, 1236411 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |

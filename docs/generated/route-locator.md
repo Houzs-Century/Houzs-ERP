@@ -2374,8 +2374,8 @@ Total: 2132 route registrations across 291 files.
 - L30  PUT    /:id/full-access-granter
 
 ## backend/src/routes/hr-late-days.ts  (2)
-- L91  GET    /late-days
-- L116  PUT    /late-days
+- L90  GET    /late-days
+- L115  PUT    /late-days
 
 ## backend/src/routes/mail-acks.ts  (2)
 - L7  GET    /acks/pending
