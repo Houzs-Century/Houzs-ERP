@@ -23,8 +23,8 @@ export async function seedRole(id: number, permissions: string[]): Promise<void>
     .run();
 }
 
-export async function notices(): Promise<Array<{ title: string; body: string; to: number[] }>> {
-  const rows = await env.DB.prepare("SELECT title, body, target_user_ids FROM announcements ORDER BY rowid")
-    .all<{ title: string; body: string; target_user_ids: string }>();
-  return rows.results.map((r) => ({ title: r.title, body: r.body, to: JSON.parse(r.target_user_ids) as number[] }));
+export async function notices(): Promise<Array<{ title: string; body: string; source: string; to: number[] }>> {
+  const rows = await env.DB.prepare("SELECT title, body, source, target_user_ids FROM announcements ORDER BY rowid")
+    .all<{ title: string; body: string; source: string; target_user_ids: string }>();
+  return rows.results.map((r) => ({ title: r.title, body: r.body, source: r.source, to: JSON.parse(r.target_user_ids) as number[] }));
 }

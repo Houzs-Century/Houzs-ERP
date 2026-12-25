@@ -52,24 +52,34 @@ describe("the notices", () => {
   const dates = { from: "2027-01-03", to: "2027-01-05", times: null, claim: false };
 
   it("a new request names the person and dates and says where to act", async () => {
-    await notifyHrRequestFiled(env, { kind: "leave", companyId: 1, employeeId: 1, requesterId: 9104, employeeName: "Ali", type: "Annual Leave", dates });
+    await notifyHrRequestFiled(env, { kind: "leave", companyId: 1, requestId: 41, employeeId: 1, requesterId: 9104, employeeName: "Ali", type: "Annual Leave", dates });
     const [n] = await notices();
     expect(n.to).toEqual([9102]);
     expect(n.title).toBe("Leave to approve: Ali, 2027/01/03 to 2027/01/05");
     expect(n.body).toContain("Employees & Attendance");
+    expect(n.source).toBe("hr_request:1:leave:do:41:2027-01");
+  });
+
+  it("a make-up punch names the place on a computer and on the phone", async () => {
+    await notifyHrRequestFiled(env, { kind: "punch", companyId: 1, requestId: 7, employeeId: 6, requesterId: 9105, employeeName: "Ali", type: "a make-up punch", dates });
+    const [n] = await notices();
+    expect(n.body).toContain("Make-up Punches");
+    expect(n.body).toContain("Punch In / Out, then Fix");
+    expect(n.source).toBe("hr_request:1:punch:do:7:2027-01");
   });
 
   it("the filer is told the answer and the reason for a refusal", async () => {
-    await notifyHrRequestDecided(env, { kind: "leave", requesterId: 9104, reviewerId: 9102, approved: false, type: "Annual Leave", dates, reason: "Stock count week" });
+    await notifyHrRequestDecided(env, { kind: "leave", companyId: 1, requestId: 41, requesterId: 9104, reviewerId: 9102, approved: false, type: "Annual Leave", dates, reason: "Stock count week" });
     const [n] = await notices();
     expect(n.to).toEqual([9104]);
     expect(n.title).toBe("Leave not approved: 2027/01/03 to 2027/01/05");
     expect(n.body).toContain("Stock count week");
+    expect(n.source).toBe("hr_request:1:leave:mine:41:2027-01");
   });
 
   it("nobody is told about their own decision, or a request nobody filed", async () => {
     for (const requesterId of [9102, null]) {
-      await notifyHrRequestDecided(env, { kind: "leave", requesterId, reviewerId: 9102, approved: true, type: "Annual Leave", dates, reason: null });
+      await notifyHrRequestDecided(env, { kind: "leave", companyId: 1, requestId: 41, requesterId, reviewerId: 9102, approved: true, type: "Annual Leave", dates, reason: null });
     }
     expect(await notices()).toEqual([]);
   });

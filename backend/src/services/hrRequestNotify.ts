@@ -16,7 +16,7 @@ export type HrRequestKind = keyof typeof HR_REVIEW_PERMISSION;
 const COMPUTER_MENU = "On a computer: HR, then Employees & Attendance, then";
 const WHERE: Record<HrRequestKind, string> = {
   leave: `${COMPUTER_MENU} Leave. On the phone: Punch In / Out, then Leave.`,
-  punch: "On the phone: Punch In / Out, then Fix.",
+  punch: `${COMPUTER_MENU} Make-up Punches. On the phone: Punch In / Out, then Fix.`,
   ot: `${COMPUTER_MENU} OT Requests. On the phone: Punch In / Out, then Overtime.`,
 };
 
@@ -32,6 +32,9 @@ export const hrDates = (from: string, to: string) => (from === to ? fmtDate(from
 export type HrDates = { from: string; to: string; times: string | null; claim: boolean };
 
 const when = (d: HrDates) => `${hrDates(d.from, d.to)}${d.times ? ` ${d.times}` : ""}`;
+
+const noticeSource = (side: "do" | "mine", q: { kind: HrRequestKind; companyId: number; requestId: number; dates: HrDates }) =>
+  `hr_request:${q.companyId}:${q.kind}:${side}:${q.requestId}:${q.dates.from.slice(0, 7)}`;
 
 /**
  * The requester's direct manager when that manager may decide it, else the desk
@@ -67,7 +70,7 @@ export async function hrRequestApprovers(
 /** Title and body carry the type and dates only, never the typed reason or a file name. */
 export async function notifyHrRequestFiled(
   env: Env,
-  q: { kind: HrRequestKind; companyId: number; employeeId: number; requesterId: number; employeeName: string; type: string; dates: HrDates },
+  q: { kind: HrRequestKind; companyId: number; requestId: number; employeeId: number; requesterId: number; employeeName: string; type: string; dates: HrDates },
 ): Promise<void> {
   try {
     const userIds = await hrRequestApprovers(env, q);
@@ -77,7 +80,7 @@ export async function notifyHrRequestFiled(
       category: "GENERAL",
       title: `${words.toDo}: ${q.employeeName}, ${when(q.dates)}`,
       body: `${q.employeeName} asked for ${q.type}, ${when(q.dates)}. Approve or reject it. ${WHERE[q.kind]}`,
-      source: "hr_request",
+      source: noticeSource("do", q),
     });
   } catch (e) {
     console.error("[hr-request] notify of a new request failed:", (e as Error).message);
@@ -87,7 +90,7 @@ export async function notifyHrRequestFiled(
 /** Tells whoever filed it, unless they decided it themselves. */
 export async function notifyHrRequestDecided(
   env: Env,
-  q: { kind: HrRequestKind; requesterId: number | null; reviewerId: number; approved: boolean; type: string; dates: HrDates; reason: string | null },
+  q: { kind: HrRequestKind; companyId: number; requestId: number; requesterId: number | null; reviewerId: number; approved: boolean; type: string; dates: HrDates; reason: string | null },
 ): Promise<void> {
   if (q.requesterId == null || q.requesterId === q.reviewerId) return;
   const words = q.dates.claim ? CLAIM_WORDS : WORDS[q.kind];
@@ -98,6 +101,6 @@ export async function notifyHrRequestDecided(
     category: q.approved ? "GENERAL" : "WARNING",
     title: `${words.noun} ${outcome}: ${when(q.dates)}`,
     body: `Your ${q.type} for ${when(q.dates)} was ${outcome}.${why}`,
-    source: "hr_request",
+    source: noticeSource("mine", q),
   });
 }
