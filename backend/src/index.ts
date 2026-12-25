@@ -1055,10 +1055,8 @@ export default {
       ctx.waitUntil(
         track("client-errors", () => runClientErrorDigest(env))
           .then((r) => {
-            if (r.errors || r.purged)
-              console.log(
-                `[cron client-errors] sent=${r.sent} errors=${r.errors} occurrences=${r.occurrences} purged=${r.purged}`
-              );
+            if (r.occurrences || r.purged)
+              console.log(`[cron client-errors] told=${r.told} occurrences=${r.occurrences} purged=${r.purged}`);
           })
           .catch((e) => console.error("[cron client-errors]", e))
       );
