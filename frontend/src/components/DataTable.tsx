@@ -2670,7 +2670,7 @@ function DataTableInner<T, L>({
                       {cellCols.map((c) => (
                         <Fragment key={c.key}>
                           {!hideLabels && (
-                            <dt className="self-start pt-px font-mono text-[10.5px] font-semibold uppercase tracking-brand text-ink-muted sm:text-[9.5px]">
+                            <dt className="min-w-0 self-start pt-px [overflow-wrap:anywhere] font-mono text-[10.5px] font-semibold uppercase tracking-brand text-ink-muted sm:text-[9.5px]">
                               {c.label}
                             </dt>
                           )}
