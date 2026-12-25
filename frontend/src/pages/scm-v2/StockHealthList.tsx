@@ -125,7 +125,7 @@ export function StockHealthList({ kind, query, catLabel, category, warehouse }: 
       XLSX.utils.book_append_sheet(wb, ws, kind === "dead" ? "Dead items" : "Buffer items");
       XLSX.writeFileXLSX(wb, `${kind === "dead" ? "dead" : "buffer"}-items${category ? `-${category}` : ""}${warehouse ? `-${warehouse}` : ""}.xlsx`);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not build the Excel file.");
+      setErr(e instanceof Error ? e.message : "Could not make the Excel file.");
     }
   };
 

@@ -191,7 +191,7 @@ function LeakCheck({ people }: { people: Person[] }) {
               {sub && <div className="text-[11px] text-ink-muted">{sub}</div>}
             </div>
           ))}
-          {errors > 0 && <div className="col-span-full text-xs text-ink-muted">{errors} endpoint(s) answered with an error (usually a required filter is missing). Not a leak.</div>}
+          {errors > 0 && <div className="col-span-full text-xs text-ink-muted">{errors} screen(s) answered with an error, usually because a filter was not chosen. No data got out.</div>}
         </div>
       )}
       {opened.length > 0 && (

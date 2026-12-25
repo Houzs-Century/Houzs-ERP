@@ -1054,7 +1054,7 @@ export const PaymentVoucherNew = () => {
         <div className={styles.cardHeader}>
           <h2 className={styles.cardTitle}>Lines</h2>
           <label style={{ fontSize: 'var(--fs-12)', color: 'var(--c-orange)', cursor: 'pointer', fontWeight: 600 }}>
-            📷 Scan bill (OCR)
+            📷 Scan bill
             <input type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf"
               aria-label="Scan bill files"
               style={{ display: 'none' }}

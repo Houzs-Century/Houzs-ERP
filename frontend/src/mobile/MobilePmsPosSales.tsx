@@ -58,7 +58,7 @@ export function MobilePmsPosSales({ query }: { query: ReturnType<typeof useMobil
       )}
       {isPending && <div style={MUTED}>Loading POS sales…</div>}
       {error && <div style={{ ...MUTED, color: "#9b2c2c" }}>{error instanceof Error ? error.message : "Could not load POS sales."}</div>}
-      {data && rows.length === 0 && <div style={MUTED}>No POS sales yet. Bills appear once a booth terminal syncs.</div>}
+      {data && rows.length === 0 && <div style={MUTED}>No POS sales yet. Bills appear once a booth till sends them.</div>}
       {rows.map((r) => {
         const status = posReceiptStatusLabel(r);
         const isOpen = open === r.id;

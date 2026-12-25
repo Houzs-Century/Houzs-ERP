@@ -51,7 +51,7 @@ describe("runPosAlerts", () => {
     expect(r).toMatchObject({ opened: 1, told: 1, errors: 0 });
     expect(desk).toHaveBeenCalledWith(expect.anything(), "pos.manage", { companyId: 1 });
     expect(notices).toHaveBeenCalledTimes(1);
-    expect(notices.mock.calls[0]![1]).toMatchObject({ userIds: [11, 22], source: "pos_alert:55", title: expect.stringContaining("T02"), body: expect.stringContaining("Sync Status") });
+    expect(notices.mock.calls[0]![1]).toMatchObject({ userIds: [11, 22], source: "pos_alert:55", title: expect.stringContaining("T02"), body: expect.stringContaining("Sales Sent") });
     expect(mail).not.toHaveBeenCalled();
   });
 

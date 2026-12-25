@@ -1129,7 +1129,7 @@ export const PurchaseOrderDetail = () => {
             {driftActionable ? (
               <span>
                 ⚠ <strong>{driftCount}</strong> line{driftCount === 1 ? "'s" : 's'} source SO changed after this
-                PO was raised. Check the red notes below, sync the specs, then <strong>re-send to the
+                PO was raised. Check the red notes below, bring the new specs over, then <strong>re-send to the
                 supplier</strong> — otherwise the factory keeps building to the old spec.
               </span>
             ) : (
@@ -1609,7 +1609,7 @@ const PoRevisionsTab = ({ poId, currency }: { poId: string; currency: string }) 
         ) : revisions.length === 0 ? (
           <p className={styles.muted}>
             No prior revisions — this Purchase Order hasn't been amended yet. Approved
-            amendments snapshot the previous version here.
+            amendments keep a copy of the earlier version here.
           </p>
         ) : (
           <table className={styles.table}>
@@ -1635,7 +1635,7 @@ const PoRevisionsTab = ({ poId, currency }: { poId: string; currency: string }) 
                           color: 'var(--c-burnt)', fontWeight: 600, fontSize: 'var(--fs-13)',
                           textDecoration: 'underline',
                         }}>
-                        {isOpen ? 'Hide snapshot' : 'View snapshot'}
+                        {isOpen ? 'Hide earlier version' : 'View earlier version'}
                       </button>
                       {isOpen && (
                         <PoRevisionSnapshot snapshot={r.snapshot} currency={currency} />

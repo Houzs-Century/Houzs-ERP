@@ -480,7 +480,7 @@ const HouzsSettings = () => {
               {(profiles.data ?? []).length === 0 && !profiles.isLoading && !profiles.isError && (
                 <tr className="border-t border-border-subtle">
                   <td colSpan={5} className="px-3 py-4 text-center text-[12px] text-ink-secondary">
-                    No salespeople configured yet.
+                    No salespeople set up yet.
                   </td>
                 </tr>
               )}
@@ -549,7 +549,7 @@ const HouzsSettings = () => {
               onChange={(v) => stageCfg({ personalKpiBonusBps: v })}
             />
             <SenField
-              label="Personal threshold RM"
+              label="Personal target RM"
               editable={editMode}
               centi={cfgDraft.personalKpiThresholdSen ?? cfg.personalKpiThresholdSen}
               onChange={(v) => stageCfg({ personalKpiThresholdSen: v })}
@@ -561,7 +561,7 @@ const HouzsSettings = () => {
               onChange={(v) => stageCfg({ showroomKpiBonusBps: v })}
             />
             <SenField
-              label="Showroom threshold RM"
+              label="Showroom target RM"
               editable={editMode}
               centi={cfgDraft.showroomKpiThresholdSen ?? cfg.showroomKpiThresholdSen}
               onChange={(v) => stageCfg({ showroomKpiThresholdSen: v })}
@@ -674,7 +674,7 @@ const HouzsSettings = () => {
               {(itemKpi.data ?? []).length === 0 && !itemKpi.isLoading && !itemKpi.isError && (
                 <tr className="border-t border-border-subtle">
                   <td colSpan={5} className="px-3 py-4 text-center text-[12px] text-ink-secondary">
-                    No item KPIs configured yet.
+                    No item KPIs set up yet.
                   </td>
                 </tr>
               )}
@@ -875,7 +875,7 @@ const HouzsSettings = () => {
               {levelRows.length === 0 && !levels.isLoading && !levels.isError && (
                 <tr className="border-t border-border-subtle">
                   <td colSpan={5} className="px-3 py-4 text-center text-[12px] text-ink-secondary">
-                    No override levels configured yet.
+                    No override levels set up yet.
                   </td>
                 </tr>
               )}

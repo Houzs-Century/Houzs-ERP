@@ -258,8 +258,8 @@ export function RoleMatrixTab() {
   if (pageQ.error || !pageQ.data?.pages)
     return (
       <EmptyState
-        message="The page-access API isn't served by this backend yet"
-        description="The matrix needs GET /api/roles/page-access from the same release — it appears once this branch's backend is deployed."
+        message="This tab is not ready yet"
+        description="The system is still being updated. Try again later, and ask IT if it stays like this."
       />
     );
   if (rolesQ.error) return <div className="text-[12px] text-err">Couldn't load the roles.</div>;
@@ -356,7 +356,7 @@ export function RoleMatrixTab() {
         <>
           {!hasRows && (
             <div className="mb-3 flex items-start gap-3 rounded-lg border border-warning-text/30 bg-warning-bg p-3">
-              <Badge tone="warning">Not configured</Badge>
+              <Badge tone="warning">Not set up</Badge>
               <p className="mb-0 text-[12px] leading-relaxed text-ink-secondary">
                 This role has no saved page access yet — its members still see pages by the old
                 position rule. Set the levels below and save once to make the role the source of truth.
@@ -477,7 +477,7 @@ export function RoleMatrixTab() {
           <div className="mt-3 flex items-start gap-3 rounded-lg border border-border bg-surface p-3 shadow-stone">
             <Badge tone="accent">How it works</Badge>
             <p className="mb-0 text-[12px] leading-relaxed text-ink-secondary">
-              None hides the page (nav + direct URL). View / Edit / Full open it at that level. A
+              None hides the page (from the menu and by its address). View / Edit / Full open it at that level. A
               module's level also grants its ordinary function keys; cancellation, amendment-approval
               and money keys stay on the Roles tab and are never changed here. Supply Chain areas
               control page visibility and the Supply Chain access switch.

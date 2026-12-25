@@ -976,7 +976,7 @@ const DROPDOWN_CARDS: Array<{ category: SoDropdownCategory; title: string; help:
     category: 'payment_method',
     title:    'Payment Method',
     help: 'One list for everything — the POS handover cards and the Payments ' +
-          'cascade on New SO / SO Detail both read these rows. Rename a ' +
+          'list on New SO and SO Detail both use these rows. Rename a ' +
           'label or reorder anytime and every screen follows. Merchant, ' +
           'Online, Installment and Cash are wired to order logic, so they ' +
           'can\'t be removed or turned off; Voucher (a fair organiser\'s ' +
@@ -1012,10 +1012,10 @@ const DropdownsSection = ({ canEdit }: { canEdit: boolean }) => {
   return (
     <>
       <div className={styles.banner}>
-        <strong>Dropdowns.</strong> Edit the values commander sees in the
+        <strong>Dropdowns.</strong> Edit the values you see in the
         Customer Type / Building Type / Relationship / Payment Method
-        selects on New SO and Edit SO. Used to be hardcoded in code — now
-        editable here. Toggle <em>Active</em> off to hide a value from new
+        selects on New SO and Edit SO. You can change
+        them here. Switch <em>Active</em> off to hide a value from new
         SOs while keeping existing rows that reference it valid.
       </div>
 

@@ -371,7 +371,7 @@ describe("AutoCountSync — filters and failure", () => {
 
   it("distinguishes an empty company from a filtered-out list", async () => {
     await mount(payload());
-    expect(await screen.findByText(/Nothing has ever been queued for AutoCount/)).toBeTruthy();
+    expect(await screen.findByText(/Nothing has been sent to AutoCount for this company/)).toBeTruthy();
   });
 
   it("says try another filter when the filters emptied the list", async () => {

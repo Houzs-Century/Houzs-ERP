@@ -135,7 +135,7 @@ export function LookupManager({ apiPath, title, description, extra }: Props) {
         message:
           `Delete "${row.name}" from this list? This cannot be undone. ` +
           `Existing records that reference "${row.name}" by name keep the text — ` +
-          `they'll appear marked "(legacy)" in the picker until re-selected.`,
+          `they'll appear marked "(old)" in the picker until re-selected.`,
         danger: true,
         confirmLabel: "Delete permanently",
       }))

@@ -375,7 +375,7 @@ const CollectionMoney = ({ view, viewTool }: { view: MoneyView; viewTool: ReactN
               <option value="other">Other…</option>
             </select>
             {thresholdChoice === 'other' && (
-              <NumberInput sign="unsigned" decimal={false} value={threshold} aria-label="Deposit threshold percent" className={`${co.select} ${co.other}`}
+              <NumberInput sign="unsigned" decimal={false} value={threshold} aria-label="Deposit percent to reach" className={`${co.select} ${co.other}`}
                 onValueChange={(n) => { if (n != null && n > 0 && n <= 100) setThreshold(n); }} />
             )}
           </ReportTool>
@@ -388,7 +388,7 @@ const CollectionMoney = ({ view, viewTool }: { view: MoneyView; viewTool: ReactN
         )}
       </ReportToolbar>
       {!r.usable && <ReportMessage>Pick dates.</ReportMessage>}
-      {r.usable && q.isError && <ReportMessage tone="error">The report did not load — adjust the dates to retry.</ReportMessage>}
+      {r.usable && q.isError && <ReportMessage tone="error">The report did not load — change the dates to try again.</ReportMessage>}
       {r.usable && !q.isError && (
         <ReportTiles label="Collection figures"
           tiles={d ? collectionTiles(d, view) : collectionTiles(emptyReport(threshold), view).map((t) => ({ ...t, value: '' }))} pending={!d} />
