@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bulkOutcome, jobOutcome, jobTwinLines, runBulkChange } from "./mcp-bulk";
 import { actionOutcome } from "./mcp-actions";
 import { bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
-import { OUTCOME_UNKNOWN, repeatedAnswer } from "./mcp-outcome";
+import { OUTCOME_UNKNOWN, readRefusalText, repeatedAnswer } from "./mcp-outcome";
 import { writeOutcome } from "./mcp-write-actions";
 import { routeOutcomeText, type RouteWriteDeps } from "./mcp-route-writes";
 import type { PendingAction } from "./mcp-store";
@@ -155,4 +155,20 @@ describe("a repeated confirm is told the first answer", () => {
 
 it("a job's approval page keeps a step's same-record warning", () => {
   expect(jobTwinLines([{ path: "/a" }, { path: "/b", twin: "Warning: zz" }])).toEqual(["Step 2: Warning: zz"]);
+});
+
+describe("a refused read says why", () => {
+  it("passes on the sentence the ERP wrote, not its code", () => {
+    expect(readRefusalText(400, { error: "unknown_status", message: '"OUTSTANDING" is not a status on this list.' })).toBe('"OUTSTANDING" is not a status on this list.');
+  });
+
+  it("puts a code without a sentence into words", () => {
+    expect(readRefusalText(404, { error: "sales_order_not_found" })).toBe("sales order not found");
+    expect(readRefusalText(400, { error: "Pick a date first.", message: " " })).toBe("Pick a date first.");
+  });
+
+  it("says the number when the ERP gave nothing else", () => {
+    expect(readRefusalText(404, null)).toBe("HTTP 404");
+    expect(readRefusalText(400, "no")).toBe("HTTP 400");
+  });
 });
