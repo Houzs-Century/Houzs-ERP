@@ -6414,7 +6414,14 @@ const TBC_VARIANT_KEYS = [
   'gap', 'gapLabel', 'legHeight', 'legHeightLabel', 'divanHeight', 'divanHeightLabel',
   'specials', 'specialIds', 'specialLabels', 'specialChoices',
 ] as const;
-const TBC_BUILD_SHARED_KEYS = ['fabricId', 'fabricCode', 'fabricLabel', 'colourId', 'colourLabel', 'colourHex', 'sofaLegHeight'] as const;
+const TBC_BUILD_SHARED_KEYS = ['fabricId', 'fabricCode', 'fabricLabel', 'colourId', 'colourLabel', 'colourHex', 'legHeight'] as const;
+
+// The POS's name for a sofa's leg, to the line's own (docs/modules/sales-order.md). null clears it.
+const sofaLegAsStored = (variants: Record<string, unknown>): Record<string, unknown> => {
+  if (!('sofaLegHeight' in variants)) return variants;
+  const { sofaLegHeight, ...rest } = variants;
+  return { ...rest, legHeight: rest.legHeight ?? sofaLegHeight };
+};
 
 const throwAtomicCommandWrite = (sb: any, error: { message?: string } | null | undefined, label: string): void => {
   if (error && sb?.__atomicCommand === true) throw new Error(`${label}: ${error.message ?? 'database write failed'}`);
@@ -6424,9 +6431,9 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
   const docNo = c.req.param('docNo'); const itemId = c.req.param('itemId'); const user = c.get('user');
   let body: Record<string, unknown>;
   try { body = (await c.req.json()) as Record<string, unknown>; } catch { return c.json({ error: 'invalid_json' }, 400); }
-  const patch = (body.variants ?? {}) as Record<string, unknown>;
-  if (Object.keys(patch).length === 0) return c.json({ error: 'variants_required' }, 400);
-  const badKey = Object.keys(patch).find((k) => !(TBC_VARIANT_KEYS as readonly string[]).includes(k));
+  const sent = (body.variants ?? {}) as Record<string, unknown>;
+  if (Object.keys(sent).length === 0) return c.json({ error: 'variants_required' }, 400);
+  const badKey = Object.keys(sent).find((k) => !(TBC_VARIANT_KEYS as readonly string[]).includes(k));
   if (badKey) return c.json({ error: 'invalid_variant_key', key: badKey, allowed: TBC_VARIANT_KEYS }, 400);
 
   const freezeRead = await readSoLineFreeze(sb, docNo);
@@ -6448,7 +6455,9 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
     .eq('id', itemId).eq('doc_no', docNo).maybeSingle();
   if (!prev) return c.json({ error: 'not_found' }, 404);
   if (prev.cancelled) return c.json({ error: 'line_cancelled' }, 409);
-  const prevVariants = ((prev.variants ?? {}) as Record<string, unknown>);
+  const asStored = (v: Record<string, unknown>) => (String(prev.item_group) === 'sofa' ? sofaLegAsStored(v) : v);
+  const prevVariants = asStored(prev.variants ?? {});
+  const patch = asStored(sent);
 
   const nextVariants: Record<string, unknown> = { ...prevVariants };
   for (const [k, v] of Object.entries(patch)) {
@@ -6598,7 +6607,7 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
       .filter('variants->>buildKey', 'eq', buildKey);
     for (const row of ((rows ?? []) as Array<{ id: string; variants: Record<string, unknown> | null }>)) {
       if (row.id === itemId) continue;
-      const merged: Record<string, unknown> = { ...((row.variants ?? {}) as Record<string, unknown>) };
+      const merged: Record<string, unknown> = { ...sofaLegAsStored(row.variants ?? {}) };
       for (const k of TBC_BUILD_SHARED_KEYS) {
         if (!(k in patch)) continue;
         const v = patch[k];
