@@ -136,3 +136,11 @@ export function cutKeepingNumbers(text: string, max: number): string {
   const at = / New in the ERP: [^.]*\./.exec(text)?.[0] ?? "";
   return text.replace(at, "").slice(0, max - at.length) + at;
 }
+
+/** Why the ERP refused a read: its sentence when it wrote one, else its short code in words. */
+export function readRefusalText(status: number, body: unknown): string {
+  const b = body && typeof body === "object" ? (body as { error?: unknown; message?: unknown }) : {};
+  if (typeof b.message === "string" && b.message.trim()) return b.message.trim();
+  if (typeof b.error === "string" && b.error.trim()) return b.error.trim().replace(/_/g, " ");
+  return `HTTP ${status}`;
+}

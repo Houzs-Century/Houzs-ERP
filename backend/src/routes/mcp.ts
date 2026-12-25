@@ -24,7 +24,7 @@ import type { Env } from "../types";
 import { visitorIp } from "../middleware/rateLimit";
 import { getUserById, type AuthUser } from "../services/auth";
 import { hasPermission } from "../services/permissions";
-import { NOT_SENT, OUTCOME_UNKNOWN, repeatedAnswer } from "../services/mcp-outcome";
+import { NOT_SENT, OUTCOME_UNKNOWN, readRefusalText, repeatedAnswer } from "../services/mcp-outcome";
 import { fmtDateTime } from "../scm/shared/format";
 import { actionRoute, armAction, disarmAction, innerWriteHeaders, MCP_ACTION_HEADER, MCP_INNER_HEADER, mcpInnerSecret, recallVerified, rememberVerified } from "../services/mcp-inner";
 import {
@@ -660,7 +660,7 @@ export async function readAs(k: InnerCaller, token: string, rawPath: string, que
   }
   if (res.status >= 400) {
     const msg = body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string" ? (body as { error: string }).error : `HTTP ${res.status}`;
-    return { ok: false, status: res.status, message: res.status >= 500 ? TOOL_FAILED : `The ERP answered: ${msg}`, note: msg.slice(0, 120), target };
+    return { ok: false, status: res.status, message: res.status >= 500 ? TOOL_FAILED : `The ERP answered: ${readRefusalText(res.status, body)}`, note: msg.slice(0, 120), target };
   }
   const { value: noSecrets, removed } = redactSecrets(body);
   const who = recallVerified<McpIdentity>(token, Date.now())?.user ?? (await mcpIdentity(k.env, token))?.user ?? null;
