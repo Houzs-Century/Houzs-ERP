@@ -247,7 +247,7 @@ export function ThreeplApp() {
     setState("out");
     navigate("/3pl/login", { replace: true });
   };
-  const expired = () => { threeplToken.clear(); setMe(null); setState("out"); navigate("/3pl/login", { replace: true, state: { notice: "Please sign in again." } }); };
+  const expired = (notice = "Please sign in again.") => { threeplToken.clear(); setMe(null); setState("out"); navigate("/3pl/login", { replace: true, state: { notice } }); };
 
   return (
     <Routes>

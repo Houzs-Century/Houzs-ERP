@@ -5,7 +5,7 @@ import { threeplApi, threeplToken, ThreeplApiError } from "./api";
 const INPUT = "h-11 w-full rounded-md border border-border bg-surface px-3 text-[16px] text-ink outline-none focus:border-primary sm:text-[13px]";
 const PRIMARY = "inline-flex h-11 w-full items-center justify-center rounded-md bg-primary text-[13px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60";
 
-export function ThreeplPassword({ onExpired }: { onExpired: () => void }) {
+export function ThreeplPassword({ onExpired }: { onExpired: (notice: string) => void }) {
   const navigate = useNavigate();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -25,7 +25,7 @@ export function ThreeplPassword({ onExpired }: { onExpired: () => void }) {
       threeplToken.set(out.token);
       setDone(true);
     } catch (err) {
-      if (err instanceof ThreeplApiError && err.status === 401) { onExpired(); return; }
+      if (err instanceof ThreeplApiError && err.status === 401) { onExpired(err.message); return; }
       setError(err instanceof Error && err.message ? err.message : "The password could not be changed.");
     } finally {
       setBusy(false);
