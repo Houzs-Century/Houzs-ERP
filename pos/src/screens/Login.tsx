@@ -29,7 +29,8 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
   const b = state?.bundle ?? null;
   const cashiers = useMemo(() => b?.cashiers ?? [], [b]);
   const { tiles, overflow } = useMemo(() => loginTiles(cashiers), [cashiers]);
-  const [selected, setSelected] = useState<BundleCashier | null>(null);
+  const [picked, setSelected] = useState<BundleCashier | null>(null);
+  const selected = cashiers.find((c) => c.id === picked?.id) ?? null;
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
   const [lock, setLock] = useState<LockState>(freshLock);
