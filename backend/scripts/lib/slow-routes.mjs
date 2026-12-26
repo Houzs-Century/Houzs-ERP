@@ -11,6 +11,8 @@
 // Points written before double3 existed carry 0 there, so the database
 // columns average only points with double3 > 0 (db_pts says how many).
 // scan-timing.ts shares the dataset with blob1='scan', hence the filter.
+// lib/outside-calls.ts shares it under index1='egress' with its own layout:
+// blob1=host, blob2=outcome, blob3=request id, double1=duration ms.
 // AE samples under load: every aggregate weights by _sample_interval, so a
 // count is sum(_sample_interval), never count().
 
@@ -87,6 +89,21 @@ LIMIT ${limit}
 FORMAT JSON`;
 }
 
+/** Calls to other hosts, one row per host. Anything but 2xx / 3xx is a failure. */
+export function egressSql(days, limit) {
+  return `SELECT blob1 AS host,
+  sum(_sample_interval) AS n,
+  sumIf(_sample_interval, blob2 != '2xx' AND blob2 != '3xx') AS failures,
+  sum(double1 * _sample_interval) AS total_ms,
+  max(double1) AS max_ms
+FROM ${DATASET}
+WHERE index1 = 'egress' AND timestamp > NOW() - INTERVAL '${days}' DAY
+GROUP BY host
+ORDER BY n DESC
+LIMIT ${limit}
+FORMAT JSON`;
+}
+
 /** Whole-window totals, so "no rows" can be told apart from "a quiet week". */
 export function totalsSql(days) {
   return `SELECT sum(_sample_interval) AS n, count() AS points, min(timestamp) AS first_at, max(timestamp) AS last_at
@@ -112,7 +129,7 @@ export function readAeAnswer(status, bodyText) {
     return { kind: 'error', message: `not JSON: ${bodyText.slice(0, 300)}` };
   }
   if (!Array.isArray(body?.data)) return { kind: 'error', message: `no data array: ${bodyText.slice(0, 300)}` };
-  const numeric = new Set(['n', 'points', 'p50', 'p95', 'p99', 'max_ms', 'over_slow', 'total_ms', 'ms', 'db_pts', 'db_ms_sum', 'db_n_sum', 'db_ms', 'db_n']);
+  const numeric = new Set(['n', 'points', 'p50', 'p95', 'p99', 'max_ms', 'over_slow', 'total_ms', 'ms', 'db_pts', 'db_ms_sum', 'db_n_sum', 'db_ms', 'db_n', 'failures']);
   const rows = body.data.map((r) => {
     const out = {};
     for (const [k, v] of Object.entries(r)) out[k] = numeric.has(k) ? Number(v) : v;
@@ -140,6 +157,17 @@ export function routeLines(rows) {
     'total_s': (r.total_ms / 1000).toFixed(0),
     db_ms: r.db_pts > 0 ? ms(r.db_ms_sum / r.db_pts) : '-',
     db_n: r.db_pts > 0 ? (r.db_n_sum / r.db_pts).toFixed(1) : '-',
+  }));
+}
+
+/** Per-host rows -> display rows. */
+export function egressLines(rows) {
+  return rows.map((r) => ({
+    host: r.host,
+    n: Math.round(r.n),
+    failures: Math.round(r.failures),
+    avg: ms(r.total_ms / r.n),
+    max: ms(r.max_ms),
   }));
 }
 

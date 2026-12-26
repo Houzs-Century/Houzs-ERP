@@ -49,4 +49,22 @@ describe("PerformancePanel", () => {
     show();
     expect(screen.getByText("Could not read the speed figures: Cloudflare refused the token.")).toBeTruthy();
   });
+
+  it("lists the outside services even when no request was recorded", () => {
+    state.data = {
+      configured: true, ok: true, slowMs: 3000, minCount: 20,
+      windows: { "24h": window_({ requests: 0 }), "7d": window_({}) },
+      egress: [{ host: "api.resend.com", n: 1200, failures: 3, avg: "450", max: "2500" }],
+    };
+    show();
+    expect(screen.getByText("api.resend.com")).toBeTruthy();
+    expect(screen.getByText("1,200")).toBeTruthy();
+    expect(screen.getByText("2.5 s")).toBeTruthy();
+  });
+
+  it("says no calls are recorded when the answer carries none", () => {
+    state.data = { configured: true, ok: true, slowMs: 3000, minCount: 20, windows: { "24h": window_({}), "7d": window_({}) } };
+    show();
+    expect(screen.getByText("No calls recorded yet.")).toBeTruthy();
+  });
 });

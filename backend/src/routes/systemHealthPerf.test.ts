@@ -10,7 +10,7 @@ const { default: perf } = await import("./systemHealthPerf");
 
 const app = new Hono<{ Bindings: Env }>().route("/", perf);
 type Body = {
-  configured: boolean; ok?: boolean; error?: string; needs?: string[];
+  configured: boolean; ok?: boolean; error?: string; needs?: string[]; egress?: unknown[];
   windows: Record<"7d", { slowest: Array<{ route: string }>; busiest: Array<{ route: string }>; writesByCompany: unknown[] }>;
 };
 const read = async (env: Partial<Env>) => {
@@ -38,7 +38,9 @@ describe("GET /perf", () => {
   it("ranks slowest and busiest routes and counts the share over 3 s", async () => {
     const fetchSpy = vi.fn(async (_url: string, init: RequestInit) => {
       const sql = String(init.body);
-      const data = sql.includes("count() AS points")
+      const data = sql.includes("index1 = 'egress'")
+        ? [{ host: "api.resend.com", n: "4", failures: "1", total_ms: 2000, max_ms: 900 }]
+        : sql.includes("count() AS points")
         ? [{ n: "1000", points: "90", first_at: "a", last_at: "b" }]
         : sql.includes("blob6 AS company")
           ? [{ ...route("/api/x", 30, 900, 0), method: "POST", company: "2" }]
@@ -47,13 +49,14 @@ describe("GET /perf", () => {
     });
     vi.stubGlobal("fetch", fetchSpy);
     const { body } = await read(SET);
-    expect(fetchSpy).toHaveBeenCalledTimes(6);
+    expect(fetchSpy).toHaveBeenCalledTimes(7);
     expect(fetchSpy.mock.calls[0]![0]).toBe("https://api.cloudflare.com/client/v4/accounts/acc/analytics_engine/sql");
     const week = body.windows["7d"];
     expect(week).toMatchObject({ requests: 1000, slowRequests: 40, slowSharePct: 4 });
     expect(week.slowest.map((r) => r.route)).toEqual(["/api/slow", "/api/busy"]);
     expect(week.busiest[0]!.route).toBe("/api/busy");
     expect(week.writesByCompany[0]).toMatchObject({ company: "2", method: "POST" });
+    expect(body.egress).toEqual([{ host: "api.resend.com", n: 4, failures: 1, avg: "500", max: "900" }]);
     expect(JSON.stringify(body)).not.toContain("test-token");
   });
 
