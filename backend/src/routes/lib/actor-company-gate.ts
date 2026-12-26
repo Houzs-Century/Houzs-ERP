@@ -21,8 +21,7 @@ const NOT_YOURS: Gate = {
   },
 };
 
-const actorCompanies = (c: Context<{ Bindings: Env }>): number[] | undefined =>
-  c.get("companyGrantsUnread") === true ? undefined : allowedCompanyIds(c);
+const actorCompanies = (c: Context<{ Bindings: Env }>): number[] | undefined => allowedCompanyIds(c);
 
 function holdsEveryCompany(c: Context<{ Bindings: Env }>, mine: number[]): boolean {
   const every = c.get("companies") ?? [];

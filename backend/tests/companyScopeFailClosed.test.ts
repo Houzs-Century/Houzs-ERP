@@ -182,11 +182,10 @@ describe('cold-start resolution — a genuinely single-company install is NOT bl
     expect((await dos.json() as Row).ids).toEqual(['do-a', 'do-b']);
   });
 
-  test('grants unreadable too: still legacy no-op, never a leak-by-guess', async () => {
+  test('grants unreadable too: asked to try again, never every company', async () => {
     const env = fakeEnv({ companies: 'throw', grants: 'throw' });
-    const body = await (await buildApp(U_BOTH, DOS).request('/echo', {}, env as never)).json() as Row;
-    expect(body.companyId).toBeNull();
-    expect(body.allowedCompanyIds).toBeNull();
+    const res = await buildApp(U_BOTH, DOS).request('/dos', {}, env as never);
+    expect(res.status).toBe(503);
   });
 });
 

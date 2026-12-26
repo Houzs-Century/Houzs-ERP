@@ -15,12 +15,6 @@ const OWNER_ONLY: Refusal = {
   code: "owner_only",
 };
 
-const GRANTS_UNREAD: Refusal = {
-  status: 503,
-  error: "The companies you work in could not be read just now, so nothing was changed. Please try again.",
-  code: "companies_unread",
-};
-
 const isFull = (permissions: string | null) => parsePermissions(permissions).includes("*");
 
 async function roleIsFull(env: Env, id: number): Promise<boolean> {
@@ -171,8 +165,6 @@ export function ownerTierGate(resource: Resource): MiddlewareHandler<{ Bindings:
     } catch {
       return c.json({ error: "The request could not be read.", code: "invalid_json" }, 400);
     }
-    const setsCompanies = resource === "users" && (rest[0] === "invite" || rest[1] === "companies" || (body !== null && typeof body === "object" && "company_ids" in body));
-    if (!holdsFull && setsCompanies && c.get("companyGrantsUnread") === true) return c.json({ error: GRANTS_UNREAD.error, code: GRANTS_UNREAD.code }, GRANTS_UNREAD.status);
     const fields = body !== null && typeof body === "object" ? (body as Body) : {};
     const target = targetOf(rest, c.req.method);
     const gives = await givesFull(c.env, resource, target, fields);
