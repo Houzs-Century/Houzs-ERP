@@ -45,6 +45,7 @@
    RE-RUN: inert. Keyed on jsonb_typeof(variants) = 'array', which the unwrap turns into 'object'. */
 import postgres from 'postgres';
 import { ARMS, skippedArms } from './lib/fabric-write.mjs';
+import { detail } from "./lib/public-log-rows.mjs";
 
 /* arrayShapeCheck asks only about ARRAYS. A jsonb STRING is the other half of
    the same damage — and after the first version of this script wrote seven of
@@ -200,13 +201,13 @@ async function main() {
 
   note(`\n=== WHAT IS ACTUALLY IN THEM ===`);
   for (const r of fix) {
-    note(`  ${r.arm} ${r.id} ${String(r.item_code ?? '-').padEnd(22)} RECOVERABLE (${r.how})`);
-    note(`      now:  ${r.raw.slice(0, 220)}`);
-    note(`      then: ${JSON.stringify(r.obj).slice(0, 220)}`);
+    detail(`  ${r.arm} ${r.id} ${String(r.item_code ?? '-').padEnd(22)} RECOVERABLE (${r.how})`);
+    detail(`      now:  ${r.raw.slice(0, 220)}`);
+    detail(`      then: ${JSON.stringify(r.obj).slice(0, 220)}`);
   }
   for (const r of refuse) {
     bad(`  ${r.arm} ${r.id} ${String(r.item_code ?? '-').padEnd(22)} REFUSED — ${r.why}`);
-    note(`      raw:  ${r.raw.slice(0, 300)}`);
+    detail(`      raw:  ${r.raw.slice(0, 300)}`);
   }
   note(`\n  recoverable: ${fix.length}   refused: ${refuse.length}`);
 
@@ -240,7 +241,7 @@ async function main() {
         WHERE id = $1 AND jsonb_typeof(variants) IN ('array', 'string')
        RETURNING id::text AS id`, [r.id, JSON.stringify(r.obj)]);
     wrote += back.length;
-    note(`  ${back.length ? 'OK ' : 'SKIP'} ${r.arm} ${r.id} ${r.item_code ?? '-'}`);
+    detail(`  ${back.length ? 'OK ' : 'SKIP'} ${r.arm} ${r.id} ${r.item_code ?? '-'}`);
   }
   note(`  written: ${wrote} of ${fix.length}`);
 
@@ -257,7 +258,7 @@ async function main() {
     for (const r of fix.slice(0, 10)) {
       const [row] = await check.unsafe(
         `SELECT jsonb_typeof(variants) AS t, variants->>'fabricCode' AS fabric FROM ${r.t} WHERE id = $1`, [r.id]);
-      note(`  ${r.arm} ${r.id}: variants is ${row?.t}, fabricCode reads "${row?.fabric ?? '(none)'}"`);
+      detail(`  ${r.arm} ${r.id}: variants is ${row?.t}, fabricCode reads "${row?.fabric ?? '(none)'}"`);
     }
   } finally {
     await check.end({ timeout: 5 });

@@ -46,3 +46,10 @@ describe('session-revocation — the cancelled-passes board', () => {
     expect(await passIsRevoked({} as Env, 42, null, NOW)).toBe(false);
   });
 });
+
+describe('a board that cannot be read', () => {
+  test('sets the pass aside, so the database decides', async () => {
+    const env = { SESSION_CACHE: { get: async () => { throw new Error('KV down'); } } } as unknown as Env;
+    expect(await passIsRevoked(env, 42, null, 0)).toBe(true);
+  });
+});

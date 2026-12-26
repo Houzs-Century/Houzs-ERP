@@ -1,3 +1,4 @@
+import { noteMailSent } from "../services/mailSendAlarm";
 import { afterReplySent, replyConflict, replyingOn } from "./mail-reply-guard";
 import { afterGrantChange, departmentIdsOf, extraScopeDepartments, departmentMailboxes, isInManagement, LEVEL_NAME, recordAccessChange } from "../lib/mail-access";
 import { Hono } from "hono";
@@ -1851,6 +1852,7 @@ app.post("/threads/:id/reply", async (c) => {
     companyId: activeCompanyId(c) ?? null,
   });
   await storeAttachments(c.env.DB, c.env, messageId, toStoredMailAttachments(attachments));
+  await noteMailSent(c.env, c.get("user"));
 
   await c.env.DB.prepare(
     `UPDATE email_threads
@@ -1991,6 +1993,7 @@ app.post("/compose", async (c) => {
     companyId: companyId ?? null,
   });
   await storeAttachments(c.env.DB, c.env, messageId, toStoredMailAttachments(attachments));
+  await noteMailSent(c.env, c.get("user"));
 
   if (ackPeople.length) await requestAcks(c.env, messageId, ackPeople, { subject, senderName: fromName });
   return c.json({ ok: true, threadId, messageId, queued: result.status !== "sent", limitReached: isQuotaRefusal(result.reason ?? null) }, 201);

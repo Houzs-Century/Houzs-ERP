@@ -11,12 +11,11 @@ const DB = {
   },
 } as unknown as Env["DB"];
 
-const open = async (permissions: string[], companies: number[] | undefined, unread = false) => {
+const open = async (permissions: string[], companies: number[] | undefined) => {
   const app = new Hono<{ Bindings: Env }>();
   app.use("*", async (c, next) => {
     c.set("user", { id: 1, permissions, permissions_set: new Set(permissions) } as unknown as Parameters<typeof c.set<"user">>[1]);
     (c.set as (k: string, v: unknown) => void)("allowedCompanyIds", companies);
-    if (unread) c.set("companyGrantsUnread", true);
     await next();
   });
   app.route("/audit", audit);
@@ -33,6 +32,5 @@ describe("the change history of every company", () => {
     expect(await open(["settings.manage"], [1])).toBe(403);
     expect(await open(["settings.manage"], [])).toBe(403);
     expect(await open(["settings.manage"], undefined)).toBe(403);
-    expect(await open(["settings.manage"], [1, 2], true)).toBe(403);
   });
 });

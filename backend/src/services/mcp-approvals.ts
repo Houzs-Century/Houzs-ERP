@@ -1,4 +1,5 @@
 import { sameStored } from "./mcp-list-diff";
+import { isMailKind, outsideRecipients } from "./mcpOutsideMail";
 import { spaced } from "./mcp-safe-text";
 import { headlineOf, pageLines, staysLines } from "./mcp-chat-card";
 import { inNames } from "./mcp-people";
@@ -347,8 +348,35 @@ export function approvalTitle(payload: Obj, storedSummary: string): string {
   return payload.bulk === true || payload.upload ? summary.split("\n")[0] : headlineOf({ ...payload, summary });
 }
 
+function mailView(r: Obj, now: number): ApprovalView | null {
+  const payload = obj(parsed(s(r.payload_json)));
+  const state = approvalState(r, now);
+  if (!state) return null;
+  const body = obj(payload.body);
+  const list = outsideRecipients(s(r.kind), body);
+  const [head, ...rest] = (typeof payload.summary === "string" ? payload.summary : s(r.summary)).split("\n");
+  const told = (key: string) => rest.find((l) => l.startsWith(`${key}: `))?.slice(key.length + 2) ?? "";
+  const names = (v: unknown) => (Array.isArray(v) ? v.map(s).filter(Boolean).join(", ") : s(v));
+  const shown: [string, string][] = [["To", names(body.to)], ["Cc", names(body.cc)], ["Subject", s(body.subject) || told("Subject")], ["Message", s(body.text)]];
+  return {
+    id: s(r.id),
+    state,
+    title: list.length ? `Send an email outside the company to ${list.join(", ")}` : head,
+    module: "mail",
+    tier: "high",
+    company: s(payload.company),
+    pairs: shown.filter(([, after]) => after).map(([field, after]) => ({ field, before: "(new record)", after })),
+    lines: rest.filter((l) => /^(Thread|From|From mailbox|Replying to): /.test(l)),
+    createdAt: isoOf(r.created_at),
+    expiresAt: isoOf(r.expires_at),
+    decidedAt: state === "waiting" || state === "expired" ? "" : isoOf(r.used_at),
+    result: state === "waiting" || state === "expired" ? "" : s(r.outcome_note),
+  };
+}
+
 /** A stored row as the page shows it; null when it never reached the approval list (normal tier, or not a route write). */
 export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[] = []): ApprovalView | null {
+  if (isMailKind(s(r.kind))) return mailView(r, now);
   if (s(r.kind) !== "route") return null;
   const payload = obj(parsed(s(r.payload_json)));
   if (payload.tier !== "high") return null;
@@ -421,7 +449,7 @@ export async function approvalHistory(db: Db, userId: number, now: number): Prom
   const r = await db
     .prepare(
       `SELECT id, kind, payload_json, summary, created_at, expires_at, used_at, outcome, outcome_note, retried_as FROM mcp_pending_actions
-        WHERE user_id = ? AND kind = 'route' AND created_at > ? AND outcome IN (${LISTED_OUTCOMES.map(() => "?").join(", ")})
+        WHERE user_id = ? AND kind IN ('route', 'email', 'mail_reply') AND created_at > ? AND outcome IN (${LISTED_OUTCOMES.map(() => "?").join(", ")})
         ORDER BY created_at DESC LIMIT 300`,
     )
     .bind(userId, new Date(now - APPROVAL_HISTORY_DAYS * 86_400_000).toISOString(), ...LISTED_OUTCOMES)

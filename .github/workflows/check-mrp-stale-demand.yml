@@ -6,6 +6,10 @@ name: MRP stale demand check (read-only)
 on:
   workflow_dispatch:
     inputs:
+      recipient_pubkey:
+        description: "Optional. Base64 RSA public key; rows come back as a sealed file (.github/actions/seal-artifact says how to make one)"
+        required: false
+        type: string
       company:
         description: "ERP company (1 = Houzs)"
         required: false
@@ -27,6 +31,7 @@ jobs:
     defaults: { run: { working-directory: backend } }
     steps:
       - uses: actions/checkout@v7
+      - run: echo "ROWS_FILE=$GITHUB_WORKSPACE/row-lines.txt" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -39,9 +44,19 @@ jobs:
           COMPANY: ${{ inputs.company }}
           SHOW: ${{ inputs.show }}
           OUT_FILE: ${{ runner.temp }}/mrp-stale-demand.json
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - name: Seal the rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: ./.github/actions/seal-artifact
         with:
-          name: mrp-stale-demand
-          path: ${{ runner.temp }}/mrp-stale-demand.json
+          mode: seal
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
+          name: rows
+          paths: row-lines.txt ${{ runner.temp }}/mrp-stale-demand.json
+      - name: Upload the sealed rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-mrp-stale-demand-rows
+          path: sealed/
           if-no-files-found: ignore
+          retention-days: 14

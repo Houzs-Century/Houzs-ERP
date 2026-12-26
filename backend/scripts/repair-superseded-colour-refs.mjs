@@ -51,6 +51,7 @@ import {
   repointColour, repointDescription2, repointVariantKey, repointAllowedOptions,
   countColour, arrayShapeCheck, skippedArms, sum, busy,
 } from './lib/fabric-write.mjs';
+import { detail } from "./lib/public-log-rows.mjs";
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error('need DATABASE_URL'); process.exit(2); }
@@ -106,10 +107,10 @@ async function main() {
   note(`\n=== RETIRED COLOURS STILL NAMED BY LIVE LINES ===`);
   note(`  repairable: ${work.length}   refused: ${refused.length}`);
   for (const w of work.sort((a, b) => b.n - a.n)) {
-    note(`    ${String(w.n).padStart(5)} line(s)  "${w.colour_id}"  ->  "${w.to}"   [${w.fabric_id}]`);
+    detail(`    ${String(w.n).padStart(5)} line(s)  "${w.colour_id}"  ->  "${w.to}"   [${w.fabric_id}]`);
   }
   for (const r of refused) {
-    note(`    REFUSED  ${String(r.n).padStart(5)} line(s)  "${r.colour_id}"  — ${r.why}`);
+    detail(`    REFUSED  ${String(r.n).padStart(5)} line(s)  "${r.colour_id}"  — ${r.why}`);
   }
   const skipped = skippedArms();
   if (skipped.length) {
@@ -138,7 +139,7 @@ async function main() {
         const left = sum(await countColour(tx, CO, w.colour_id));
         if (left) throw new Error(`${left} line(s) still name "${w.colour_id}" after the repoint`);
         done.push({ ...w, moved });
-        note(`  OK  "${w.colour_id}" -> "${w.to}"  variants[${moved.variants || '-'}] desc2[${moved.desc2 || '-'}] stock[${moved.stock || '-'}] models[${moved.models}]`);
+        detail(`  OK  "${w.colour_id}" -> "${w.to}"  variants[${moved.variants || '-'}] desc2[${moved.desc2 || '-'}] stock[${moved.stock || '-'}] models[${moved.models}]`);
       });
     } catch (e) {
       failed.push({ ...w, why: e.message });

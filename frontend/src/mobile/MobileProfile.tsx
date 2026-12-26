@@ -1,3 +1,4 @@
+import { rememberDevice } from "../auth/devicePass";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useMayReadMembers, useMayReadScmArea } from "../hooks/peopleReads";
 import {
@@ -648,7 +649,7 @@ function SecurityScreen({ onBack }: { onBack: () => void }) {
     if (next !== confirm) { setErr("Passwords don't match."); return; }
     setSubmitting(true);
     try {
-      await api.post("/api/auth/me/password", { current, next });
+      rememberDevice(await api.post("/api/auth/me/password", { current, next }));
       setCurrent(""); setNext(""); setConfirm("");
       toast.success("Password updated — other sessions signed out");
       onBack();

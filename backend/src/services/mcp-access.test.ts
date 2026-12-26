@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { APPROVAL_SOURCES } from "./mcp-approvals";
+import mcpRoute from "../routes/mcp.ts?raw";
 import { classifyPath, leakCheckPaths, moduleCatalog, readablePaths, redactSecrets } from "./mcp-access";
 import { consentAppLabel, LOCAL_APP_LABEL, pkceS256, unverifiedRedirect, validRedirectUri } from "./mcp-store";
 import { publicOrigin } from "../routes/mcp";
@@ -134,5 +136,14 @@ describe("money fields by the ERP's own cohorts", () => {
     const { redactMoney } = await import("./mcp-access");
     const body = { unitCostSen: 60, marginPct: 40 };
     expect(redactMoney(body, { finance: true, productCost: true, pay: true, priceRules: true }).value).toBe(body);
+  });
+});
+
+describe("the connector's own reads pass its own door", () => {
+  it("no tool asks for a path the door refuses", () => {
+    const named = [...mcpRoute.matchAll(/(?:innerGet|readValue)\(c, token, [`"](\/api\/[^`"?$]*)/g)].map((m) => m[1].replace(/\/$/, ""));
+    expect(named.length).toBeGreaterThan(5);
+    expect(named.filter((p) => !classifyPath(p).ok)).toEqual([]);
+    expect(APPROVAL_SOURCES.map((s) => s.list).filter((p) => !classifyPath(p).ok)).toEqual([]);
   });
 });

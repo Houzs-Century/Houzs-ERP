@@ -1,3 +1,4 @@
+import { pinNotice } from "../../lib/cashierPin";
 import { useEffect, useMemo, useState } from "react";
 import { Copy } from "lucide-react";
 import { api } from "../../api/client";
@@ -183,6 +184,7 @@ export function TeamInviteModal({
         ...(withPassword && password ? { password } : {}),
         ...(showPosPin && posPin.length === 6 ? { pos_pin: posPin } : {}),
       });
+      if (pinNotice(res)) toast.success(pinNotice(res).trim());
       if (division.trim()) {
         try {
           const fresh = await api.get<{ users: TeamMember[] }>("/api/users");

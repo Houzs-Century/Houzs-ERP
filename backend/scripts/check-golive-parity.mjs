@@ -104,6 +104,7 @@ import { computeVariantKey } from "../src/scm/shared/variant-key.ts";
 import { isServiceLine } from "../src/scm/shared/service-sku.ts";
 import { SO_TERMINAL_STATES } from "../src/scm/shared/so-terminal-states.ts";
 import { onHandByBucket, classifyStockLines, stalenessBracket } from "./lib/so-stock-staleness.mjs";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error("DATABASE_URL not set. Aborting."); process.exit(1); }
@@ -372,15 +373,15 @@ async function main() {
   const show = (k) => { const [c, w] = k.split("|"); return `${c} @ ${whName.get(w) ?? w}`; };
   head(`  first ${TOP} cells where AutoCount is behind (ERP − AutoCount):`);
   for (const r of acBehindCell.sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, TOP))
-    log(`    ${show(r.k).padEnd(46)} ERP ${pad(r.erp, 5)}  AutoCount ${pad(r.ac, 5)}  delta ${r.d > 0 ? "+" : ""}${r.d}`);
+    detail(`    ${show(r.k).padEnd(46)} ERP ${pad(r.erp, 5)}  AutoCount ${pad(r.ac, 5)}  delta ${r.d > 0 ? "+" : ""}${r.d}`);
   if (!acBehindCell.length) log("    none");
   head(`  first ${TOP} cells only the ERP holds:`);
   for (const r of erpOnlyCell.sort((a, b) => Math.abs(b.erp) - Math.abs(a.erp)).slice(0, TOP))
-    log(`    ${show(r.k).padEnd(46)} ERP ${pad(r.erp, 5)}  AutoCount (no cell)`);
+    detail(`    ${show(r.k).padEnd(46)} ERP ${pad(r.erp, 5)}  AutoCount (no cell)`);
   if (!erpOnlyCell.length) log("    none");
   head(`  first ${TOP} cells only AutoCount holds:`);
   for (const r of acOnlyCell.sort((a, b) => Math.abs(b.ac) - Math.abs(a.ac)).slice(0, TOP))
-    log(`    ${show(r.k).padEnd(46)} ERP (no cell)  AutoCount ${pad(r.ac, 5)}`);
+    detail(`    ${show(r.k).padEnd(46)} ERP (no cell)  AutoCount ${pad(r.ac, 5)}`);
   if (!acOnlyCell.length) log("    none");
 
   // ---- 1B. per ORDER — the stock-status column itself ---------------------
@@ -485,18 +486,18 @@ async function main() {
   head("  agreement matrix (AutoCount Remark2 => ERP stock remark), most common first:");
   for (const [k, n] of [...matrix].sort((a, b) => b[1] - a[1]).slice(0, 25)) {
     const [l, r] = k.split(" => ");
-    log(`    ${pad(n)}  ${l.padEnd(20)} => ${r}${canon(l === "(blank)" ? "" : l) === canon(r === "(blank)" ? "" : r) ? "" : "   <-- differs"}`);
+    detail(`    ${pad(n)}  ${l.padEnd(20)} => ${r}${canon(l === "(blank)" ? "" : l) === canon(r === "(blank)" ? "" : r) ? "" : "   <-- differs"}`);
   }
 
   head(`  first ${TOP} orders where AutoCount is behind:`);
   const acBehindOrders = disagree.filter((m) => m.processed);
   for (const m of acBehindOrders.slice(0, TOP))
-    log(`    ${m.acDoc.padEnd(14)} (${String(m.doc).padEnd(16)} ${String(m.status).padEnd(14)})  AutoCount "${m.ac || "(blank)"}"  vs  ERP "${m.erp || "(blank)"}"  :: ${causeOf(m).split(" — ")[0]}`);
+    detail(`    ${m.acDoc.padEnd(14)} (${String(m.doc).padEnd(16)} ${String(m.status).padEnd(14)})  AutoCount "${m.ac || "(blank)"}"  vs  ERP "${m.erp || "(blank)"}"  :: ${causeOf(m).split(" — ")[0]}`);
   if (!acBehindOrders.length) log("    none");
   head(`  first ${TOP} orders the ERP cannot answer yet (no Processing Date):`);
   const gated = disagree.filter((m) => !m.processed);
   for (const m of gated.slice(0, TOP))
-    log(`    ${m.acDoc.padEnd(14)} (${String(m.doc).padEnd(16)} ${String(m.status).padEnd(14)})  AutoCount "${m.ac || "(blank)"}"  vs  ERP "${m.erp || "(blank)"}"`);
+    detail(`    ${m.acDoc.padEnd(14)} (${String(m.doc).padEnd(16)} ${String(m.status).padEnd(14)})  AutoCount "${m.ac || "(blank)"}"  vs  ERP "${m.erp || "(blank)"}"`);
   if (!gated.length) log("    none");
 
   /* ── IS THE ERP'S OWN SIDE FRESH? A CONTRADICTION, NOT A FOOTNOTE ────────
@@ -543,7 +544,7 @@ async function main() {
   verdict.contested = contested.length;
   head(`  first ${TOP} CONTESTED orders (we say AutoCount is behind, but our own line is stale):`);
   for (const m of contested.slice(0, TOP))
-    log(`    ${m.acDoc.padEnd(14)} (${String(m.doc).padEnd(16)} ${String(m.status).padEnd(14)})  AutoCount "${m.ac || "(blank)"}"  vs  ERP "${m.erp || "(blank)"}"`);
+    detail(`    ${m.acDoc.padEnd(14)} (${String(m.doc).padEnd(16)} ${String(m.status).padEnd(14)})  AutoCount "${m.ac || "(blank)"}"  vs  ERP "${m.erp || "(blank)"}"`);
   if (!contested.length) log("    none — every AutoCount-behind order's own lines are fresh");
 
   /* The repair machinery's own state. A DEAD queue row means allocation has
@@ -625,11 +626,11 @@ async function main() {
   verdict.lineAcMissingInErp = genuinelyAbsent.length;
   head(`  first ${TOP} lines whose quantity differs:`);
   for (const r of lineQtyDiff.slice(0, TOP))
-    log(`    ${String(r.doc).padEnd(16)} DtlKey ${String(r.key).padEnd(9)} ${String(r.code).slice(0, 30).padEnd(32)} ERP ${pad(r.erp, 4)}  AutoCount ${pad(r.ac, 4)}`);
+    detail(`    ${String(r.doc).padEnd(16)} DtlKey ${String(r.key).padEnd(9)} ${String(r.code).slice(0, 30).padEnd(32)} ERP ${pad(r.erp, 4)}  AutoCount ${pad(r.ac, 4)}`);
   if (!lineQtyDiff.length) log("    none");
   head(`  first ${TOP} AutoCount lines GENUINELY absent from the ERP:`);
   for (const a of genuinelyAbsent.slice(0, TOP))
-    log(`    ${String(a.DocNo).padEnd(14)} DtlKey ${String(a.DtlKey).padEnd(9)} ${String(txt(a.ItemCode) || "(blank)").slice(0, 30).padEnd(32)} qty ${String(a.Qty ?? "-").padEnd(5)} unit ${rm(centi(a.UnitPrice))}`);
+    detail(`    ${String(a.DocNo).padEnd(14)} DtlKey ${String(a.DtlKey).padEnd(9)} ${String(txt(a.ItemCode) || "(blank)").slice(0, 30).padEnd(32)} qty ${String(a.Qty ?? "-").padEnd(5)} unit ${rm(centi(a.UnitPrice))}`);
   if (!genuinelyAbsent.length) log("    none");
 
   /* WHICH lines drive a header disagreement. This is the per-line half of the
@@ -699,11 +700,11 @@ async function main() {
 
   head(`  first ${TOP} orders MISSING a Processing Date AutoCount holds:`);
   for (const { o, src } of pdMissing.slice(0, TOP))
-    log(`    ${String(o.linked_ac_docno).padEnd(14)} (${String(o.doc_no).padEnd(16)} ${String(o.status).padEnd(14)})  AutoCount UDF_PDate ${src}  ERP (none)`);
+    detail(`    ${String(o.linked_ac_docno).padEnd(14)} (${String(o.doc_no).padEnd(16)} ${String(o.status).padEnd(14)})  AutoCount UDF_PDate ${src}  ERP (none)`);
   if (!pdMissing.length) log("    none");
   head(`  first ${TOP} orders whose Processing Date DIFFERS from AutoCount's:`);
   for (const { o, src, mine } of pdDiffer.slice(0, TOP))
-    log(`    ${String(o.linked_ac_docno).padEnd(14)} (${String(o.doc_no).padEnd(16)})  ERP ${mine}  AutoCount ${src}`);
+    detail(`    ${String(o.linked_ac_docno).padEnd(14)} (${String(o.doc_no).padEnd(16)})  ERP ${mine}  AutoCount ${src}`);
   if (!pdDiffer.length) log("    none");
 
   /* THE PAIR RULE. Owner: 「processing date 和 delivery date 必须同时有或者同时没
@@ -719,7 +720,7 @@ async function main() {
   log(`    ... of those, AutoCount holds a delivery date the ERP could pair with: ${
     pad(pdNoDd.filter((o) => acDeliv.has(norm(o.linked_ac_docno))).length)}`);
   for (const o of pdNoDd.slice(0, TOP))
-    log(`      ${String(o.linked_ac_docno).padEnd(14)} (${String(o.doc_no).padEnd(16)}) processing ${iso(o.processing_date)}, delivery (none)`);
+    detail(`      ${String(o.linked_ac_docno).padEnd(14)} (${String(o.doc_no).padEnd(16)}) processing ${iso(o.processing_date)}, delivery (none)`);
   verdict.pairViolations = pdNoDd.length;
 
   /* The contradiction the owner's own rule exposes, named rather than
@@ -728,7 +729,7 @@ async function main() {
   const advancedUnproceeded = pdLegit.filter((o) => !["DRAFT", "CONFIRMED", "CANCELLED"].includes(norm(o.status)));
   head(`  orders with NO Processing Date yet already past CONFIRMED: ${advancedUnproceeded.length}`);
   for (const o of advancedUnproceeded.slice(0, TOP))
-    log(`    ${String(o.linked_ac_docno).padEnd(14)} (${String(o.doc_no).padEnd(16)} ${String(o.status).padEnd(14)})`);
+    detail(`    ${String(o.linked_ac_docno).padEnd(14)} (${String(o.doc_no).padEnd(16)} ${String(o.status).padEnd(14)})`);
   if (!advancedUnproceeded.length) log("    none");
 
   // =========================================================================
@@ -788,11 +789,11 @@ async function main() {
   log(`    of the differences — the ERP holds MORE than AutoCount : ${pad(extraInErp.length)}  (${rm(extraInErp.reduce((s, r) => s + (r.erpPay - r.acPay), 0))} extra — payments keyed in the ERP after the export)`);
   head(`  EVERY order where the ERP holds LESS (first ${TOP} shown, all counted above):`);
   for (const r of missingInErp.sort((a, b) => (b.acPay - b.erpPay) - (a.acPay - a.erpPay)).slice(0, TOP))
-    log(`    ${String(r.o.linked_ac_docno).padEnd(14)} (${String(r.o.doc_no).padEnd(16)})  AutoCount ${rm(r.acPay).padStart(16)}  ERP ${rm(r.erpPay).padStart(16)}  short ${rm(r.acPay - r.erpPay)}  [${r.rows} ERP payment row(s)]`);
+    detail(`    ${String(r.o.linked_ac_docno).padEnd(14)} (${String(r.o.doc_no).padEnd(16)})  AutoCount ${rm(r.acPay).padStart(16)}  ERP ${rm(r.erpPay).padStart(16)}  short ${rm(r.acPay - r.erpPay)}  [${r.rows} ERP payment row(s)]`);
   if (!missingInErp.length) log("    none");
   head(`  first ${TOP} orders where the ERP holds MORE:`);
   for (const r of extraInErp.sort((a, b) => (b.erpPay - b.acPay) - (a.erpPay - a.acPay)).slice(0, TOP))
-    log(`    ${String(r.o.linked_ac_docno).padEnd(14)} (${String(r.o.doc_no).padEnd(16)})  AutoCount ${rm(r.acPay).padStart(16)}  ERP ${rm(r.erpPay).padStart(16)}  extra ${rm(r.erpPay - r.acPay)}  [${r.rows} ERP payment row(s)]`);
+    detail(`    ${String(r.o.linked_ac_docno).padEnd(14)} (${String(r.o.doc_no).padEnd(16)})  AutoCount ${rm(r.acPay).padStart(16)}  ERP ${rm(r.erpPay).padStart(16)}  extra ${rm(r.erpPay - r.acPay)}  [${r.rows} ERP payment row(s)]`);
   if (!extraInErp.length) log("    none");
 
   /* WHY the money differs, cross-tabbed against what sections 1 and 2 already
@@ -811,7 +812,7 @@ async function main() {
   log("");
   log(`  order TOTALS that differ (a money difference can be a TOTAL difference, not a payment one): ${totalDiff.length}`);
   for (const r of totalDiff.slice(0, TOP))
-    log(`    ${String(r.o.linked_ac_docno).padEnd(14)} (${String(r.o.doc_no).padEnd(16)})  AutoCount total ${rm(r.acTotal).padStart(16)}  ERP total ${rm(r.erpTotal).padStart(16)}`);
+    detail(`    ${String(r.o.linked_ac_docno).padEnd(14)} (${String(r.o.doc_no).padEnd(16)})  AutoCount total ${rm(r.acTotal).padStart(16)}  ERP total ${rm(r.erpTotal).padStart(16)}`);
 
   /* THE SAME-DAY LOCK IS NOT A DEFECT. paymentRowMutable (so-field-policy.ts)
      locks a non-DRAFT order's payment the day after it was keyed, so every
@@ -903,7 +904,7 @@ async function main() {
   });
   head(`  first ${TOP} PROCEEDED lines with an outstanding axis:`);
   for (const r of gapLines.slice(0, TOP))
-    log(`    ${String(r.doc_no).padEnd(16)} ${String(r.item_code).slice(0, 30).padEnd(32)} missing ${
+    detail(`    ${String(r.doc_no).padEnd(16)} ${String(r.item_code).slice(0, 30).padEnd(32)} missing ${
       missingVariantAxes(String(r.item_group).toLowerCase(), r.variants || {}, r.item_code).map((a) => a.label).join(", ")}`);
   if (!gapLines.length) log("    none");
 

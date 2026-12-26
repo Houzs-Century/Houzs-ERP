@@ -9,13 +9,18 @@ name: probe-pi-direct-payments
 # this counts the payments it recorded, per company and per invoice, beside what
 # posted vouchers paid on the same invoices.
 #
-# Read-only: SELECTs only, no DDL, no writes, no transaction. Prints invoice
-# numbers, dates and amounts; never staff or supplier names (public log).
+# Read-only: SELECTs only, no DDL, no writes, no transaction. The log carries counts;
+# the invoice lines come back sealed when recipient_pubkey is given (public log).
 # Production only: the repo-level STAGING_DATABASE_URL secret no longer exists.
 # See backend/scripts/probe-pi-direct-payments.mjs.
 
 on:
   workflow_dispatch:
+    inputs:
+      recipient_pubkey:
+        description: "Optional. Base64 RSA public key; rows come back as a sealed file (.github/actions/seal-artifact says how to make one)"
+        required: false
+        type: string
 
 concurrency:
   group: probe-pi-direct-payments
@@ -27,6 +32,7 @@ jobs:
     defaults: { run: { working-directory: backend } }
     steps:
       - uses: actions/checkout@v4
+      - run: echo "ROWS_FILE=$GITHUB_WORKSPACE/row-lines.txt" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - run: npm ci
@@ -38,7 +44,24 @@ jobs:
           set -o pipefail
           node scripts/probe-pi-direct-payments.mjs | tee pi-direct-payments.txt
       - uses: actions/upload-artifact@v4
+        # dump-artifact-ok: the row lines are kept out of this log and go to the sealed file
         with:
           name: probe-pi-direct-payments
           path: backend/pi-direct-payments.txt
+          retention-days: 14
+      - name: Seal the rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: ./.github/actions/seal-artifact
+        with:
+          mode: seal
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
+          name: rows
+          paths: row-lines.txt
+      - name: Upload the sealed rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-pi-direct-payments-rows
+          path: sealed/
+          if-no-files-found: ignore
           retention-days: 14

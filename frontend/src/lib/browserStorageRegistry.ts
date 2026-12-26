@@ -52,6 +52,7 @@ export const BROWSER_STORAGE_KEY_REGISTRY: readonly StorageKeyRegistration[] = [
   { id: "auth-token", classification: "AUTH", storage: ["localStorage", "sessionStorage"], keyFamily: "auth:token", matches: exact("auth:token") },
   { id: "threepl-token", classification: "AUTH", storage: ["sessionStorage"], keyFamily: "houzs.3pl.token (a 3PL company person's /3pl session, this tab only)", matches: exact("houzs.3pl.token") },
   { id: "auth-pass", classification: "AUTH", storage: ["localStorage", "sessionStorage"], keyFamily: "auth:pass (session pass, mirrors auth:token store)", matches: exact("auth:pass") },
+  { id: "known-device", classification: "AUTH", storage: ["localStorage"], keyFamily: "hz-known-devices (email -> the pass of a device that signed in before; ends with the password)", matches: exact("hz-known-devices") },
   { id: "auth-local-suppression", classification: "AUTH", storage: ["sessionStorage"], keyFamily: "auth:local-token-suppressed", matches: exact("auth:local-token-suppressed") },
   { id: "active-company", classification: "AUTH", storage: ["localStorage", "sessionStorage"], keyFamily: "houzs.activeCompanyId.v2 (durable, keyed u<user>) + houzs.activeCompanyId.tab (this tab) + pre-v2 ownerless keys, cleanup only", matches: prefix("houzs.activeCompanyId") },
   { id: "remembered-login", classification: "AUTH", storage: ["localStorage"], keyFamily: "houzs:login:lastEmail:v1 (+ legacy aliases)", matches: (key) => ["houzs:login:lastEmail:v1", "auth:lastEmail", "houzs_remember_email"].includes(key) },
@@ -144,6 +145,7 @@ export const PRODUCTION_STORAGE_CALLERS = [
   // a reload does not clear sessionStorage, so sign-out would otherwise keep the
   // sticky list/calendar filters. Removes by key in a loop, never .clear().
   "auth/AuthContext.tsx",
+  "auth/devicePass.ts",
   "components/AndroidInstallGuide.tsx",
   "components/announcementLocalAcks.ts",
   "components/AssistantLauncher.tsx",

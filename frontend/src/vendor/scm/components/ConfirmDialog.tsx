@@ -18,6 +18,7 @@
 // a superseding prompt all resolve false, so a dismissed prompt never acts.
 // ----------------------------------------------------------------------------
 
+import { leaveAloneLabel } from '../../../lib/dialogWords';
 import {
   createContext, useCallback, useContext, useState,
   type CSSProperties, type ReactNode,
@@ -88,7 +89,7 @@ const labelStyle: CSSProperties = {
 };
 
 export const ConfirmDialog = ({
-  title, body, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger, preferCancel = false, input,
+  title, body, confirmLabel = 'Confirm', cancelLabel = leaveAloneLabel(title), danger, preferCancel = false, input,
   value = '', onValueChange, onConfirm, onCancel,
 }: ConfirmDialogProps) => {
   const blocked = Boolean(input?.required) && value.trim() === '';

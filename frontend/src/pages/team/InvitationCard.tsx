@@ -58,9 +58,12 @@ export function InvitationCard({
   async function cancel() {
     if (!invitation) return;
     if (
-      !(await dialog.confirm(
-        `Cancel the invitation for ${email}?\n\nTheir link stops working and they are removed from the list. You can invite them again later.`,
-      ))
+      !(await dialog.confirm({
+        message: `Cancel the invitation for ${email}?\n\nTheir link stops working and they are removed from the list. You can invite them again later.`,
+        confirmLabel: "Cancel invitation",
+        cancelLabel: "Keep it",
+        tone: "danger",
+      }))
     )
       return;
     setBusy("cancel");

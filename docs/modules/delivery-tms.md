@@ -203,3 +203,7 @@ Frontend
 
 Endpoints: see `docs/generated/route-capability-matrix.csv`.
 - DP order postcode: required (after detection) for DELIVERY / PICKUP / SERVICE / INSPECTION / SUPPLIER_PICKUP / TRANSFER (`shared/dp-postcode-rule.ts`), not LORRY_SERVICE / SETUP / DISMANTLE; an empty one is taken from the single `my_localities`-known 5-digit number in the address (`lib/postcode-from-address.ts`). Address fields are editable at any status but CANCELLED (date only while PENDING_SCHEDULE); an edit on a trip rewrites its stop snapshot.
+
+## 3PL login links
+
+`POST /api/scm/threepl-logins/:id/people/:userId/link` answers `setupUrl` only while that person has no password. Once they have one, the link goes to their email only and the button reads "Send a reset email".

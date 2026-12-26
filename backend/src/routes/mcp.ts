@@ -54,7 +54,7 @@ import { filePart, fileUri, partArg, type FileItem, type ImageItem, type Resourc
 import { deliverySummaryReads, docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, salesSummaryReads, searchResults, type Window } from "../services/mcp-quick";
 import { METRIC_DEFINITION_TOOL, METRIC_RULE, metricDefinition, withMetricsResult } from "../services/mcp-metrics";
 import { maskingReads } from "../services/mcp-masked-money";
-import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
+import { classifyPath, DATA_NOTICE, MCP_REPLY_READ_HEADER, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
 import {
   claimPendingAction,
   peekPendingAction,
@@ -90,6 +90,8 @@ import { writeAudit } from "../services/audit";
 import { AI_CONNECTOR_VIA } from "../services/audit-session";
 import { listWriteActions, WRITE_LIST_DEFINITION, WRITE_LIST_TOOL } from "../services/mcp-write-list";
 import { actionSwitches, moduleSwitches, type ActionSwitches } from "../services/mcp-store";
+import { filedMail, OUTSIDE_NOT_YET, outsideRecipients } from "../services/mcpOutsideMail";
+import { checkReadAlarm, sizeOf } from "../services/mcpReadAlarm";
 import { caseIdFrom, caseIdFromList, isActionKind, kindAllowed, kindOffText, pickThread, proposeMailReply, proposeNote, THREAD_ID_RE, WRITE_TOOLS, writeOutcome, type WriteKind, type WriteProposal } from "../services/mcp-write-actions";
 import { ROLE_PROMPTS, rolePromptText, visibleRolePrompts, visibleTools, withOutputSchemas, withStructured } from "../services/mcp-round4c";
 import { CACHEABLE_TOOLS, isRound3Tool, ROUND3_INSTRUCTIONS, ROUND3_TOOLS, runRound3Tool } from "../services/mcp-round3";
@@ -336,7 +338,7 @@ Only when no quick answer fits: list_modules, then list_endpoints for a module, 
 Two companies share the ERP: HOUZS (default) and 2990 (the 2990's POS). Pass company "2990" to sales_summary, delivery_summary, search, fetch or erp_get for 2990 data, if this person may see it.
 Money in the ERP is integer sen (RM x 100) unless a field says RM. Dates are Malaysia time.
 If a call says "not available to your role" or "You don't have permission", tell the person they do not have permission for that data.
-ACTIONS: every change goes propose -> the person confirms -> confirm_action, and runs as the signed-in person with exactly their ERP permissions, logged under their name. Meetings, email, Mail Center replies and service-case notes: propose_meeting, propose_email, propose_mail_reply, propose_note. Any other ERP change: a named tool when one fits (propose_so_update, propose_production_date, propose_customer_price, propose_service_case_update, propose_delivery_planning, propose_reschedule for new delivery dates or message statuses on several orders at once, propose_do_confirm, propose_po_supplier_date), else propose_change {method, path, body} with the route's real path and only the fields it reads (list_write_actions has every path, its fields, and why a closed one is closed). TAKING SOMETHING AWAY (a delete, or a row off a list) is always high-risk: propose_change with method DELETE, or with removes_rows true where the route replaces a list, and the card lists the row that goes before anyone approves. Never a password or a PIN in the body: the person types it on the approval card in the ERP. APPROVALS: pending_approvals lists what waits for the person's decision (SO / PO cancel requests and amendments, announcements, HR penalties, sales change requests, backdated payments, mail address requests); approve / reject {kind, id, reason} prepare one decision the same way. Show the person the summary word for word (every field before -> after) and ask them to confirm. Only call confirm_action after they explicitly say yes in their own reply. A high-risk change (cancel, void, money, users and access, mass send) is not finished from the chat: confirm_action puts it on the person's approval list in the ERP, where they press Approve themselves. A photo or PDF goes on a record only through propose_attachment or propose_line_photo. Sign-in, the connector's own settings, webhooks and public links are never possible. If a tool says a change is switched off, tell them their admin has not turned it on.
+ACTIONS: every change goes propose -> the person confirms -> confirm_action, and runs as the signed-in person with exactly their ERP permissions, logged under their name. Meetings, email, Mail Center replies and service-case notes: propose_meeting, propose_email, propose_mail_reply, propose_note. Any other ERP change: a named tool when one fits (propose_so_update, propose_production_date, propose_customer_price, propose_service_case_update, propose_delivery_planning, propose_reschedule for new delivery dates or message statuses on several orders at once, propose_do_confirm, propose_po_supplier_date), else propose_change {method, path, body} with the route's real path and only the fields it reads (list_write_actions has every path, its fields, and why a closed one is closed). TAKING SOMETHING AWAY (a delete, or a row off a list) is always high-risk: propose_change with method DELETE, or with removes_rows true where the route replaces a list, and the card lists the row that goes before anyone approves. Never a password or a PIN in the body: the person types it on the approval card in the ERP. APPROVALS: pending_approvals lists what waits for the person's decision (SO / PO cancel requests and amendments, announcements, HR penalties, sales change requests, backdated payments, mail address requests); approve / reject {kind, id, reason} prepare one decision the same way. Show the person the summary word for word (every field before -> after) and ask them to confirm. Only call confirm_action after they explicitly say yes in their own reply. A high-risk change (cancel, void, money, users and access, mass send), and an email or reply to anyone outside the company, is not finished from the chat: confirm_action puts it on the person's approval list in the ERP, where they press Approve themselves. A photo or PDF goes on a record only through propose_attachment or propose_line_photo. Sign-in, the connector's own settings, webhooks and public links are never possible. If a tool says a change is switched off, tell them their admin has not turned it on.
 WRONG NUMBER: when the person says a number they see in the ERP disagrees with a number you gave, call report_wrong_answer {question, mcp_value, staff_value, metric_id?, call_id?, note?} once. It files an IT ticket (no confirmation needed, nothing in the ERP changes); tell them the ticket number it returns. If it says IT must set the hub key, tell them exactly that.
 ${HOWTO_INSTRUCTIONS}
 ${SCREEN_INSTRUCTIONS}`;
@@ -550,7 +552,7 @@ const BUILT_IN_TOOLS = [
   {
     name: "confirm_action",
     title: "Do a confirmed action",
-    description: "Do the action prepared by a propose_* tool (book the meeting, send the email or the reply, add the note, save the ERP change). ONLY after the person has seen the summary and explicitly said yes. Each confirmationId works once, within 10 minutes. A high-risk change is not done here: it goes on the person's approval list in the ERP, and only their Approve click there runs it. Something is taken away only when the card the person saw says so.",
+    description: "Do the action prepared by a propose_* tool (book the meeting, send the email or the reply, add the note, save the ERP change). ONLY after the person has seen the summary and explicitly said yes. Each confirmationId works once, within 10 minutes. A high-risk change, and an email or reply to anyone outside the company, is not done here: it goes on the person's approval list in the ERP, and only their Approve click there runs it. Something is taken away only when the card the person saw says so.",
     inputSchema: { type: "object", properties: { confirmationId: { type: "string" } }, required: ["confirmationId"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
@@ -615,6 +617,14 @@ async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string,
 const innerGet = (c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null) => {
   innerReads.set(c, (innerReads.get(c) ?? 0) + 1);
   return innerCall(c, token, pathWithQuery, company, null);
+};
+const replyThreadGet = async (c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null): Promise<Response> => {
+  innerReads.set(c, (innerReads.get(c) ?? 0) + 1);
+  if (!appRef) throw new Error("MCP app not initialised");
+  const k = callerOf(c);
+  const headers: Record<string, string> = { authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret(), [MCP_REPLY_READ_HEADER]: "1", [STRICT_COMPANY_HEADER]: "1", accept: "application/json" };
+  if (company) headers["X-Company-Id"] = company;
+  return appRef.fetch(new Request(k.origin + pathWithQuery, { method: "GET", headers }), k.env, k.ctx);
 };
 
 export type ReadValue =
@@ -1040,10 +1050,11 @@ async function proposeTool(c: Context<HonoEnv>, id: Identity, token: string, kin
     p = proposeEmail(args, body.senders.map(String), id.user.email);
   }
   if (!p.ok) return { result: text(p.error, true), status: 400, note: p.error.slice(0, 120), target };
-  const confirmationId = await createPendingAction(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind, payload: { company, body: p.payload }, summary: p.logLine, ttlMs: PENDING_TTL_MS });
+  const outside = outsideRecipients(kind, p.payload).length > 0;
+  const confirmationId = await createPendingAction(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind, payload: { company, body: p.payload, ...(outside ? { summary: p.summary } : {}) }, summary: p.logLine, ttlMs: PENDING_TTL_MS });
   target = `propose ${p.logLine}`;
   return {
-    result: text(JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, summary: `${p.summary}\n${NOT_YET[kind]}`, next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." })),
+    result: text(JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, summary: `${p.summary}\n${outside ? OUTSIDE_NOT_YET : NOT_YET[kind]}`, next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." })),
     status: 200,
     note: "",
     target,
@@ -1065,7 +1076,7 @@ async function threadIdFor(c: Context<HonoEnv>, token: string, args: Record<stri
   if (given) return THREAD_ID_RE.test(given) ? { ok: true, id: given } : { ok: false, out: { result: text("That is not a Mail Center thread id.", true), status: 400, note: "", target } };
   const q = typeof args.thread_search === "string" ? args.thread_search.trim().slice(0, 100) : "";
   if (q.length < 2) return { ok: false, out: { result: text("Give thread_id, or thread_search (subject, sender name or email) to find the email.", true), status: 400, note: "", target } };
-  const res = await innerGet(c, token, `/api/mail-center/threads?${new URLSearchParams({ q, page: "1", pageSize: "6" }).toString()}`, company);
+  const res = await replyThreadGet(c, token, `/api/mail-center/threads?${new URLSearchParams({ q, page: "1", pageSize: "6" }).toString()}`, company);
   if (res.status === 401 || res.status === 403) return { ok: false, out: { result: text("Not available to your role: you may not use the Mail Center.", true), status: res.status, note: "no permission", target } };
   const list = res.ok ? await jsonOrNull(res, "mail threads") : null;
   if (!res.ok || list === null) return { ok: false, out: { result: text(`Your Mail Center could not be searched (HTTP ${res.status}).`, true), status: 502, note: "threads unreadable", target } };
@@ -1081,7 +1092,7 @@ async function proposeWriteTool(c: Context<HonoEnv>, id: Identity, token: string
   if (kind === "mail_reply") {
     const tid = await threadIdFor(c, token, args, company);
     if (!tid.ok) return tid.out;
-    const [det, snd] = await Promise.all([innerGet(c, token, `/api/mail-center/threads/${encodeURIComponent(tid.id)}`, company), innerGet(c, token, "/api/mail-center/compose/senders", company)]);
+    const [det, snd] = await Promise.all([replyThreadGet(c, token, `/api/mail-center/threads/${encodeURIComponent(tid.id)}`, company), innerGet(c, token, "/api/mail-center/compose/senders", company)]);
     if (det.status === 401 || det.status === 403) return { result: text("Not available to your role: you may not use the Mail Center.", true), status: det.status, note: "no permission", target };
     if (det.status === 404) return { result: text("That email is not in your Mail Center mailboxes.", true), status: 404, note: "thread not found", target };
     const detail = det.ok ? await jsonOrNull(det, "mail thread") : null;
@@ -1104,10 +1115,11 @@ async function proposeWriteTool(c: Context<HonoEnv>, id: Identity, token: string
     p = proposeNote(args, det.value);
   }
   if (!p.ok) return { result: text(p.error, true), status: 400, note: p.error.slice(0, 120), target };
-  const confirmationId = await createPendingAction(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind, payload: { company, body: p.payload, id: p.id, entity: p.entity }, summary: p.logLine, ttlMs: PENDING_TTL_MS });
+  const outside = outsideRecipients(kind, p.payload).length > 0;
+  const confirmationId = await createPendingAction(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind, payload: { company, body: p.payload, id: p.id, entity: p.entity, ...(outside ? { summary: p.summary } : {}) }, summary: p.logLine, ttlMs: PENDING_TTL_MS });
   target = `propose ${p.logLine}`;
   return {
-    result: text(JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, summary: `${p.summary}\n${NOT_YET[kind]}`, next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." })),
+    result: text(JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, summary: `${p.summary}\n${outside ? OUTSIDE_NOT_YET : NOT_YET[kind]}`, next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." })),
     status: 200,
     note: "",
     target,
@@ -1144,6 +1156,10 @@ async function confirmOnce(c: Context<HonoEnv>, id: Identity, token: string, con
     const o = filedForApproval(routeDeps(c, id, token), peek);
     return { result: text(o.text, o.isError), status: o.status, note: o.note, target: o.target };
   }
+  if (peek && outsideRecipients(peek.kind, peek.payload.body).length > 0 && (await markAwaitingApproval(c.env.DB, peek.id, id.tokenId, id.user.id))) {
+    const o = filedMail(`${originOf(c)}/ai-connector?approvals=1`, typeof peek.payload.summary === "string" ? peek.payload.summary : peek.summary);
+    return { result: text(o.text), status: o.status, note: o.note, target: `confirm ${peek.summary}`.slice(0, 200) };
+  }
   const row = await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "confirmed", false);
   if (!row) {
     const again = await repeatedConfirmation(c, id, confirmationId, target);
@@ -1165,14 +1181,19 @@ async function confirmOnce(c: Context<HonoEnv>, id: Identity, token: string, con
     const o = await confirmRouteAction({ ...deps, write: (...a) => ((sent.yes = true), deps.write(...a)) }, row, id.clientId, false);
     return { result: text(o.text, o.isError), status: o.status, note: o.note, target: o.target };
   }
+  return runKind(callerOf(c), id, token, row, sw, sent, "confirmed by the person");
+}
+
+async function runKind(k: InnerCaller, id: Identity, token: string, row: PendingAction, sw: ActionSwitches, sent: { yes: boolean }, how: string): Promise<Outcome> {
+  const target = `confirm ${row.summary}`;
   const kind = isActionKind(row.kind) ? row.kind : null;
   if (kind && !kindAllowed(kind, sw)) {
-    await finishPendingAction(c.env.DB, row.id, "failed", "switched off");
+    await finishPendingAction(k.env.DB, row.id, "failed", "switched off");
     return { result: text(kindOffText(kind, sw), true), status: 403, note: "actions off", target };
   }
   const route = kind ? actionRoute(kind, typeof row.payload.id === "string" ? row.payload.id : null) : null;
   if (!route || !kind) {
-    await finishPendingAction(c.env.DB, row.id, "failed", "unknown kind");
+    await finishPendingAction(k.env.DB, row.id, "failed", "unknown kind");
     return { result: text("That action cannot be done.", true), status: 400, note: "unknown kind", target };
   }
   const company = typeof row.payload.company === "string" ? row.payload.company : null;
@@ -1180,20 +1201,20 @@ async function confirmOnce(c: Context<HonoEnv>, id: Identity, token: string, con
   armAction(row.id, kind, id.tokenId, route.method, route.path, Date.now());
   let res: Response;
   try {
-    res = await innerCall(c, token, route.path, company, { actionId: row.id, method: route.method, body: row.payload.body });
+    res = await innerCallAs(k, token, route.path, company, { actionId: row.id, method: route.method, body: row.payload.body });
   } finally {
     disarmAction(row.id);
   }
   const body: unknown = await jsonOrNull(res, `confirm ${kind}`);
   const out = kind === "meeting" || kind === "email" ? actionOutcome(kind, res.status, body) : writeOutcome(kind, res.status, body);
-  await finishPendingAction(c.env.DB, row.id, out.ok ? "done" : "failed", out.ok || res.status >= 500 ? `HTTP ${res.status}` : out.text);
+  await finishPendingAction(k.env.DB, row.id, out.ok ? "done" : "failed", out.ok || res.status >= 500 ? `HTTP ${res.status}` : out.text);
   if (out.ok) {
     const entity = (row.payload.entity ?? null) as { type?: unknown; id?: unknown } | null;
-    await writeAudit(c.env, {
+    await writeAudit(k.env, {
       action: `ai_connector.action.${kind}`,
       entityType: typeof entity?.type === "string" ? entity.type : kind,
       entityId: typeof entity?.id === "string" ? entity.id : row.id,
-      summary: `Through the AI Connector (confirmed by the person): ${row.summary}`.slice(0, 500),
+      summary: `Through the AI Connector (${how}): ${row.summary}`.slice(0, 500),
       meta: { confirmationId: row.id, clientId: id.clientId, status: res.status },
       actorId: id.user.id,
       actorEmail: id.user.email,
@@ -1286,6 +1307,12 @@ export async function runApprovedAction(k: InnerCaller, userId: number, row: Pen
     if (!id) {
       await close("no connector access");
       return { ok: false, status: 403, text: "Not done: your AI Connector access is off or your account is inactive." };
+    }
+    if (!isRouteRow(row)) {
+      const sw = await actionSwitches(db);
+      if (!sw.master || owner !== userId) return { ok: false, status: 403, text: "Not sent: AI actions are switched off, or this is not your own email." };
+      const sent = await runKind(k, id, tok.accessToken, row, sw, { yes: false }, "approved by the person in the ERP");
+      return { ok: !sent.result.isError, status: sent.status, text: sent.result.content[0]?.text ?? "" };
     }
     const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true, attachment, forOwner, typed);
     return { ok: !o.isError, status: o.status, text: o.text, ...(o.more ? { more: true } : {}) };
@@ -1597,10 +1624,11 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
     tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target, status, ok: !result.isError, note, ms: Date.now() - t0,
     questionRedacted: question ?? (questionOf(args) || null), metricIds, errorClass: errorClassOf(status, !result.isError, note), clientVersion: clientVersionOf(c.req.header("user-agent")),
   });
+  const after = Promise.all([done, checkReadAlarm(c.env, id.user, sizeOf([...result.content, ...extra]))]);
   try {
-    c.executionCtx.waitUntil(done);
+    c.executionCtx.waitUntil(after);
   } catch {
-    await done;
+    await after;
   }
   return withDataNotice({ ...result, content: [...result.content, ...extra] });
 }

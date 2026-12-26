@@ -28,11 +28,10 @@ async function refusedByRoute(resource: Resource, method: string, path: string, 
   return { status: res.status, code: (await res.json<{ code?: string }>()).code };
 }
 
-async function send(resource: Resource, method: string, path: string, body: unknown, permissions = ["users.manage", "roles.manage"], unread = false, as: { id: number; impersonator?: { id: number } } = { id: permissions.includes("*") ? GRANTER : CLERK }) {
+async function send(resource: Resource, method: string, path: string, body: unknown, permissions = ["users.manage", "roles.manage"], as: { id: number; impersonator?: { id: number } } = { id: permissions.includes("*") ? GRANTER : CLERK }) {
   const app = new Hono<{ Bindings: Env }>();
   app.use("*", async (c, next) => {
     c.set("user", { ...as, permissions_set: new Set(permissions) } as unknown as AuthUser);
-    if (unread) c.set("companyGrantsUnread", true);
     await next();
   });
   app.use(`/api/${resource}/*`, ownerTierGate(resource));
@@ -131,14 +130,6 @@ describe("full access is handled only by someone who holds it", () => {
   });
 });
 
-test("a company list is not changed while the editor's own companies cannot be read", async () => {
-  const perms = ["users.manage"];
-  expect(await send("users", "PUT", `/${CLERK}/companies`, { companies: [1] }, perms, true)).toBe(503);
-  expect(await send("users", "PATCH", `/${CLERK}`, { company_ids: [1] }, perms, true)).toBe(503);
-  expect(await send("users", "POST", "/invite", { email: "a@example.com" }, perms, true)).toBe(503);
-  expect(await send("users", "PATCH", `/${CLERK}`, { name: "zz" }, perms, true)).toBe(200);
-});
-
 describe("company access is given and taken only for companies the giver holds", () => {
   const set = async (mine: number[] | undefined, want: number[]) => {
     const vars: Record<string, unknown> = { allowedCompanyIds: mine };
@@ -150,14 +141,18 @@ describe("company access is given and taken only for companies the giver holds",
     await env.DB.exec(`INSERT INTO user_companies (user_id, company_id) VALUES (${CLERK}, 1), (${CLERK}, 2)`);
   });
 
+  test("a list that cannot be saved is reported, not answered as empty", async () => {
+    const broken = { env: { DB: { prepare: () => { throw new Error("down"); } } }, get: () => [1] };
+    expect(await setUserCompanies(broken as unknown as Parameters<typeof setUserCompanies>[0], CLERK, [1])).toBeNull();
+  });
   test("clearing the list keeps the other company", async () => expect(await set([1], [])).toEqual([2]));
   test("another company is not added or removed", async () => expect(await set([1], [1, 3])).toEqual([1, 2]));
   test("a giver with both replaces both", async () => expect(await set([1, 2], [2])).toEqual([2]));
   test("a giver with none changes nothing", async () => expect(await set([], [])).toEqual([1, 2]));
 });
 
-const HOLDER = [["*"], false, { id: OWNER }] as const;
-const holder = (resource: Resource, method: string, path: string, body: unknown) => send(resource, method, path, body, [...HOLDER[0]], HOLDER[1], HOLDER[2]);
+const HOLDER = [["*"], { id: OWNER }] as const;
+const holder = (resource: Resource, method: string, path: string, body: unknown) => send(resource, method, path, body, [...HOLDER[0]], HOLDER[1]);
 
 describe("full access is given only by someone ticked to give it", () => {
   test.each<[Resource, string, string, unknown]>([
@@ -180,8 +175,8 @@ describe("full access is given only by someone ticked to give it", () => {
   ])("a holder who is not ticked cannot: %s %s %s %j", async (resource, method, path, body) => {
     expect(await holder(resource, method, path, body)).toBe(403);
     expect(await send(resource, method, path, body, ["*"])).toBe(200);
-    expect(await send(resource, method, path, body, ["*"], false, { id: GRANTER, impersonator: { id: OWNER } })).toBe(403);
-    expect(await send(resource, method, path, body, ["users.manage", "roles.manage"], false, { id: GRANTER })).toBe(403);
+    expect(await send(resource, method, path, body, ["*"], { id: GRANTER, impersonator: { id: OWNER } })).toBe(403);
+    expect(await send(resource, method, path, body, ["users.manage", "roles.manage"], { id: GRANTER })).toBe(403);
   });
 
   test.each<[string, string, unknown]>([

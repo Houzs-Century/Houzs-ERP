@@ -13,6 +13,12 @@ What a signed-in member can change about their OWN account — display name, pas
 
 ## Rules that must not break
 
+- A device that signed in to an account before keeps its own count of wrong tries (`login-device:<id>`), apart from the count for the address. The server hands it a signed pass (`device` in the sign-in answer, `services/devicePass.ts`); the pass ends when the password changes.
+- The current password asked for by `POST /api/auth/me/password` is limited per person (`currentPassword` in `services/authAttempts.ts`).
+- A password set from a reset link, or by an administrator, clears that person's cashier PIN and says so. Changing your own password while signed in keeps it.
+- A check that cannot be made (the two-step challenge, the list of companies) answers 503 "try again in a moment". It is never answered as an ended sign-in, and never as every company.
+- `forgot-password` answers first and sends afterwards. A new invitation ends the older ones for that address, and accepting one is a single batch that ends the rest. Asking for a link, accepting an invitation and sending one again are written to `audit_events`.
+
 - `POST /api/auth/forgot-password` answers the same for every address. When the password reset channel is off, or a mail was refused for the email limit in the last hour with none sent since, it answers `notice` (ask a manager or IT) for every address, decided before any account is read; no link is made.
 - Disabling 2FA is gated identically on both surfaces, and the gate is the SERVER's — a code must always be posted to `/api/totp/disable`. The two surfaces may differ only in how they collect that code (desktop: an in-app prompt dialog; mobile: an inline field, since a browser `prompt()` is suppressed in several webviews and an installed PWA). A disable control that doesn't carry a code is a downgrade, not a simplification.
 - The TOTP secret and backup codes exist in React state and NOWHERE else — no localStorage, sessionStorage, cookie, console, or query string. The setup key is rendered once because the member must copy it into an authenticator app; that is its only appearance.

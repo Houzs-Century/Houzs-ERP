@@ -1,5 +1,5 @@
 import { SELF, env } from "cloudflare:test";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { currentTotp, generateSecret } from "../src/services/totp";
 import { hashPassword } from "../src/services/auth";
 import { storedTokenKey } from "../src/services/storedToken";
@@ -115,8 +115,12 @@ describe("ERP-24: session and reset tokens are stored as hashes", () => {
   test("forgot-password writes the hashed form", async () => {
     const u = await seedUser();
     await call("/api/auth/forgot-password", { body: { email: u.email } });
-    const row = await env.DB.prepare(`SELECT token FROM password_resets WHERE user_id = ?`).bind(u.id).first<{ token: string }>();
-    expect(row?.token).toMatch(/^h1:[0-9a-f]{64}$/);
+    const row = await vi.waitFor(async () => {
+      const r = await env.DB.prepare(`SELECT token FROM password_resets WHERE user_id = ?`).bind(u.id).first<{ token: string }>();
+      if (!r) throw new Error("the link is written after the answer");
+      return r;
+    });
+    expect(row.token).toMatch(/^h1:[0-9a-f]{64}$/);
   });
 });
 

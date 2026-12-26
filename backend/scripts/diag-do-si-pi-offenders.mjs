@@ -28,6 +28,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SNAP = path.join(here, "data", "ac-reconcile-truth.json.gz");
@@ -195,11 +196,11 @@ try {
       console.log(`  BOOK lines (${bl.length}):`);
       for (const l of bl) {
         const d2 = b.desc2.get(String(l.dtlKey));
-        console.log(`    seq=${l.seq} dtl=${l.dtlKey} item=${JSON.stringify(l.itemKey)} hasCode=${l.hasCode} qty=${l.qty} up=${l.unitPrice} sub=${l.subTotal} from=${j(l.fromDocType)}/${j(l.fromDocNo)} txQty=${j(l.transferedQty)}${d2 ? `\n        d2: ${d2}` : ""}`);
+        detail(`    seq=${l.seq} dtl=${l.dtlKey} item=${JSON.stringify(l.itemKey)} hasCode=${l.hasCode} qty=${l.qty} up=${l.unitPrice} sub=${l.subTotal} from=${j(l.fromDocType)}/${j(l.fromDocNo)} txQty=${j(l.transferedQty)}${d2 ? `\n        d2: ${d2}` : ""}`);
       }
       console.log(`  ERP lines (${el.length}):`);
       for (const l of el) {
-        console.log(`    key=${j(l.ac_dtlkey)} suffix=${j(l.line_suffix)} item=${JSON.stringify(l.item_code)} qty=${l.qty} up=${money(l.unit_price_sen)} group=${j(l.item_group)} parent=${j(l.do_ac_no ?? l.so_ac_no ?? l.gr_ac_no ?? l.po_ac_no)}${l.grn_item_id !== undefined ? ` grnItem=${j(l.grn_item_id)}` : ""}${l.so_item_id !== undefined ? ` soItem=${j(l.so_item_id)}` : ""}
+        detail(`    key=${j(l.ac_dtlkey)} suffix=${j(l.line_suffix)} item=${JSON.stringify(l.item_code)} qty=${l.qty} up=${money(l.unit_price_sen)} group=${j(l.item_group)} parent=${j(l.do_ac_no ?? l.so_ac_no ?? l.gr_ac_no ?? l.po_ac_no)}${l.grn_item_id !== undefined ? ` grnItem=${j(l.grn_item_id)}` : ""}${l.so_item_id !== undefined ? ` soItem=${j(l.so_item_id)}` : ""}
         variants=${j(l.variants)}
         specials=${j(l.custom_specials)}  d2=${j(l.description2)}`);
       }

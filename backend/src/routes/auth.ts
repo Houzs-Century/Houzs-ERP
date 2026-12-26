@@ -33,11 +33,15 @@ import { checkRateLimit, clearRateLimit, clientIp, visitorIp, clearSignInBlocks 
 import {
   AUTH_ATTEMPT_LIMITS,
   clearAuthAttempts,
+  currentPasswordKey,
+  loginDeviceKey,
   loginEmailKey,
   reserveAuthAttempt,
   totpUserKey,
   type AttemptVerdict,
 } from "../services/authAttempts";
+import { devicePassFor, knownDevice } from "../services/devicePass";
+import { clearPosPinForUser } from "../services/posPin";
 import { storedTokenKey, storedTokenPair } from "../services/storedToken";
 import { revokeUserTokens } from "../services/mcp-store";
 import { cancelResetLinks } from "../services/passwordResetLinks";
@@ -105,8 +109,11 @@ app.post("/bootstrap", async (c) => {
   return c.json({ token, user_id: userId, ...(sessionPass ? { session_pass: sessionPass } : {}) });
 });
 
+const SIGN_IN_DOWN = "Sign-in is temporarily unavailable. Try again shortly.";
+const CHECK_DOWN = "We could not check that just now. Please try again in a moment.";
+
 app.post("/login", async (c) => {
-  const body = await c.req.json<{ email: string; password: string; remember?: boolean }>();
+  const body = await c.req.json<{ email: string; password: string; remember?: boolean; device?: string }>();
   /* "Remember me on this device" (owner 2026-09-02). A ticked box mints a
      ROLLING session that renews on use, so the device never signs itself out;
      an unticked one keeps the fixed 7-day session. The flag is a preference,
@@ -118,15 +125,17 @@ app.post("/login", async (c) => {
   }
   const email = body.email.toLowerCase().trim();
 
-  const rlKey = `${email}:${visitorIp(c)}`;
+  const device = await knownDevice(c.env.DB, email, body.device);
+  const rlKey = device ? `${email}:device-${device}` : `${email}:${visitorIp(c)}`;
+  const capKey = device ? loginDeviceKey(device) : loginEmailKey(email);
   const limited = await checkRateLimit(c, "login", rlKey);
   if (limited) {
     recordRateLimitedOnce(c, email, "rate_limited", rlKey, 900);
     return limited;
   }
-  const emailGuard = await guardAttempt(c, loginEmailKey(email), AUTH_ATTEMPT_LIMITS.loginEmail);
+  const emailGuard = await guardAttempt(c, capKey, AUTH_ATTEMPT_LIMITS.loginEmail, SIGN_IN_DOWN);
   if (emailGuard) {
-    recordRateLimitedOnce(c, email, "rate_limited", loginEmailKey(email), AUTH_ATTEMPT_LIMITS.loginEmail.windowSec);
+    recordRateLimitedOnce(c, email, "rate_limited", capKey, AUTH_ATTEMPT_LIMITS.loginEmail.windowSec);
     return emailGuard;
   }
 
@@ -164,7 +173,7 @@ app.post("/login", async (c) => {
   }
 
   await clearRateLimit(c, "login", rlKey);
-  await clearAuthAttempts(c.env.DB, loginEmailKey(email));
+  await clearAuthAttempts(c.env.DB, capKey);
 
   if (user.totp_enabled) {
     const kv = c.env.SESSION_CACHE;
@@ -193,20 +202,21 @@ app.post("/login", async (c) => {
     ? await createSession(c.env, user.id, undefined, REMEMBER_TTL_SECONDS, REMEMBER_TTL_SECONDS)
     : await createSession(c.env, user.id);
   const sessionPass = await mintSessionPass(c.env, token, Date.now());
-  return c.json({ token, user_id: user.id, staffId: await lookupStaffId(c.env, user.id), ...(sessionPass ? { session_pass: sessionPass } : {}) });
+  return c.json({ token, user_id: user.id, staffId: await lookupStaffId(c.env, user.id), device: await devicePassFor(c.env.DB, user.id), ...(sessionPass ? { session_pass: sessionPass } : {}) });
 });
 
 async function guardAttempt(
   c: Context<{ Bindings: Env }>,
   key: string,
   limit: { max: number; windowSec: number },
+  unavailable: string,
 ): Promise<Response | null> {
   let verdict: AttemptVerdict;
   try {
     verdict = await reserveAuthAttempt(c.env.DB, key, limit, Math.floor(Date.now() / 1000));
   } catch (e) {
     console.error("[auth] attempt counter unavailable", e);
-    return c.json({ error: "Sign-in is temporarily unavailable. Try again shortly." }, 503);
+    return c.json({ error: unavailable }, 503);
   }
   if (verdict.allowed) return null;
   return c.json(
@@ -259,13 +269,19 @@ app.post("/totp/login", async (c) => {
     return limited;
   }
 
-  const userIdRaw = await kv.get(`2fa:${challenge}`).catch(() => null);
+  let userIdRaw: string | null;
+  try {
+    userIdRaw = await kv.get(`2fa:${challenge}`);
+  } catch (e) {
+    console.error("[2fa] challenge read failed", e);
+    return c.json({ error: CHECK_DOWN }, 503);
+  }
   if (!userIdRaw) {
     recordFailedLogin(c, null, null, "totp_expired");
     return c.json({ error: "This sign-in attempt expired — start again." }, 401);
   }
   const totpGuardKey = totpUserKey(parseInt(String(userIdRaw).split(":")[0], 10));
-  const totpGuarded = await guardAttempt(c, totpGuardKey, AUTH_ATTEMPT_LIMITS.totpUser);
+  const totpGuarded = await guardAttempt(c, totpGuardKey, AUTH_ATTEMPT_LIMITS.totpUser, SIGN_IN_DOWN);
   if (totpGuarded) {
     recordRateLimitedOnce(c, null, "totp_rate_limited", totpGuardKey, AUTH_ATTEMPT_LIMITS.totpUser.windowSec);
     return totpGuarded;
@@ -329,7 +345,7 @@ app.post("/totp/login", async (c) => {
       ? await createSession(c.env, userId, undefined, REMEMBER_TTL_SECONDS, REMEMBER_TTL_SECONDS)
       : await createSession(c.env, userId);
   const sessionPass = await mintSessionPass(c.env, token, Date.now());
-  return c.json({ token, user_id: userId, staffId: await lookupStaffId(c.env, userId), ...(sessionPass ? { session_pass: sessionPass } : {}) });
+  return c.json({ token, user_id: userId, staffId: await lookupStaffId(c.env, userId), device: fieldDoor ? null : await devicePassFor(c.env.DB, userId), ...(sessionPass ? { session_pass: sessionPass } : {}) });
 });
 
 const MAIL_OUT_NOTICE = "Emails are not going out right now. Ask your manager or IT to reset your password for you.";
@@ -348,6 +364,16 @@ app.post("/forgot-password", async (c) => {
 
   if (await checkRateLimit(c, "forgot", email, 5, 900)) return done();
 
+  const job = sendAccountLink(c, email, c.req.header("host") ?? "");
+  try {
+    c.executionCtx.waitUntil(job.catch((e) => console.error("[auth] forgot-password send failed", e)));
+  } catch {
+    await job;
+  }
+  return done();
+});
+
+async function sendAccountLink(c: Context<{ Bindings: Env }>, email: string, host: string): Promise<void> {
   const user = await c.env.DB.prepare(
     `SELECT u.id, u.email, u.name, u.status, u.role_id, u.department_id,
             u.position_id, u.manager_id, r.name AS role_name
@@ -366,7 +392,7 @@ app.post("/forgot-password", async (c) => {
       manager_id: number | null;
       role_name: string | null;
     }>();
-  if (!user) return done();
+  if (!user) return;
 
   if (user.status === "invited") {
     const lastInv = await c.env.DB.prepare(
@@ -381,8 +407,9 @@ app.post("/forgot-password", async (c) => {
         .toISOString()
         .slice(0, 19)
         .replace("T", " ");
-      if (String(lastInv.created_at).replace("T", " ") > cutoff) return done();
+      if (String(lastInv.created_at).replace("T", " ") > cutoff) return;
     }
+    await c.env.DB.prepare(`DELETE FROM invitations WHERE email = ? AND accepted_at IS NULL`).bind(email).run();
     const inviteToken = generateToken();
     const inviteExpires = isoIn(60 * 60 * 24 * 14);
     await c.env.DB.prepare(
@@ -400,7 +427,7 @@ app.post("/forgot-password", async (c) => {
         user.manager_id ?? null
       )
       .run();
-    const inviteCompanyCode = defaultCompanyCodeForHost(c.req.header("host") ?? "");
+    const inviteCompanyCode = defaultCompanyCodeForHost(host);
     const inviteProduct = erpProductName(
       await getBrandingForCompany(c.env, inviteCompanyCode),
     );
@@ -419,10 +446,11 @@ app.post("/forgot-password", async (c) => {
       refId: user.id,
       companyCode: inviteCompanyCode,
     });
-    return done();
+    await auditAccountLink(c, user.id, email, "user.forgot_password", "Sent a new invitation link (forgot password)");
+    return;
   }
 
-  if (user.status !== "active") return done();
+  if (user.status !== "active") return;
 
   const last = await c.env.DB.prepare(
     `SELECT created_at FROM password_resets
@@ -435,7 +463,7 @@ app.post("/forgot-password", async (c) => {
       .toISOString()
       .slice(0, 19)
       .replace("T", " ");
-    if (String(last.created_at).replace("T", " ") > cutoff) return done();
+    if (String(last.created_at).replace("T", " ") > cutoff) return;
   }
 
   await cancelResetLinks(c.env, user.id);
@@ -450,7 +478,7 @@ app.post("/forgot-password", async (c) => {
     .run();
 
   const name = (user.name || user.email.split("@")[0]).split(" ")[0];
-  const resetCompanyCode = defaultCompanyCodeForHost(c.req.header("host") ?? "");
+  const resetCompanyCode = defaultCompanyCodeForHost(host);
   const resetProduct = erpProductName(
     await getBrandingForCompany(c.env, resetCompanyCode),
   );
@@ -469,8 +497,12 @@ app.post("/forgot-password", async (c) => {
     refId: user.id,
     companyCode: resetCompanyCode,
   });
-  return done();
-});
+  await auditAccountLink(c, user.id, email, "user.forgot_password", "Sent a password reset link (forgot password)");
+}
+
+async function auditAccountLink(c: Context<{ Bindings: Env }>, userId: number, email: string, action: string, summary: string): Promise<void> {
+  await writeAudit(c.env, { action, entityType: "user", entityId: userId, actorId: userId, actorEmail: email, summary, ip: clientIp(c) });
+}
 
 app.get("/invite/:token", async (c) => {
   const token = c.req.param("token");
@@ -537,17 +569,26 @@ app.post("/accept-invite", async (c) => {
 
   const hash = await hashPassword(body.password);
 
-  const userResult = await c.env.DB.prepare(
-    `UPDATE users
-     SET name = COALESCE(?, name),
-         password_hash = ?,
-         status = 'active',
-         joined_at = datetime('now'),
-         role_id = COALESCE(role_id, ?)
-     WHERE email = ? AND status = 'invited'`
-  )
-    .bind(body.name?.trim() || null, hash, inv.role_id, inv.email)
-    .run();
+  const [userResult] = (await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE users
+       SET name = COALESCE(?, name),
+           password_hash = ?,
+           status = 'active',
+           joined_at = datetime('now'),
+           role_id = COALESCE(role_id, ?)
+       WHERE email = ? AND status = 'invited'
+         AND EXISTS (SELECT 1 FROM invitations WHERE id = ? AND accepted_at IS NULL)`,
+    ).bind(body.name?.trim() || null, hash, inv.role_id, inv.email, inv.id),
+    c.env.DB.prepare(
+      `UPDATE invitations SET accepted_at = datetime('now')
+        WHERE id = ? AND accepted_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE email = ? AND status = 'active')`,
+    ).bind(inv.id, inv.email),
+    c.env.DB.prepare(
+      `DELETE FROM invitations
+        WHERE email = ? AND accepted_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE email = ? AND status = 'active')`,
+    ).bind(inv.email, inv.email),
+  ])) as Array<{ meta: { changes: number } }>;
 
   if (!userResult.meta.changes) {
     return c.json({ error: "No matching invited user — invitation is stale" }, 410);
@@ -560,11 +601,7 @@ app.post("/accept-invite", async (c) => {
     .first<{ id: number }>();
   if (!user) return c.json({ error: "User lookup failed" }, 500);
 
-  await c.env.DB.prepare(
-    `UPDATE invitations SET accepted_at = datetime('now') WHERE id = ?`
-  )
-    .bind(inv.id)
-    .run();
+  await auditAccountLink(c, user.id, inv.email, "user.accept_invite", "Accepted an invitation and set a password");
 
   try {
     await provisionPersonalMailbox(c.env, user.id);
@@ -574,7 +611,7 @@ app.post("/accept-invite", async (c) => {
 
   const token = await createSession(c.env, user.id);
   const sessionPass = await mintSessionPass(c.env, token, Date.now());
-  return c.json({ token, user_id: user.id, ...(sessionPass ? { session_pass: sessionPass } : {}) });
+  return c.json({ token, user_id: user.id, device: await devicePassFor(c.env.DB, user.id), ...(sessionPass ? { session_pass: sessionPass } : {}) });
 });
 
 app.post("/logout", async (c) => {
@@ -726,6 +763,7 @@ app.post("/reset/:token", async (c) => {
   const strength = validatePasswordStrength(body.password, row.email);
   if (!strength.ok) return c.json({ error: strength.error }, 400);
   const hash = await hashPassword(body.password);
+  const pinCleared = await clearPosPinForUser(c.env, row.user_id);
   await revokeUserTokens(c.env.DB, row.user_id);
   await c.env.DB.prepare(
     `UPDATE users SET password_hash = ?, password_change_required_at = NULL WHERE id = ?`
@@ -740,7 +778,7 @@ app.post("/reset/:token", async (c) => {
     action: "user.password_reset", entityType: "user", entityId: row.user_id,
     actorId: row.user_id, actorEmail: row.email, summary: "Password set from a reset link", ip: clientIp(c),
   });
-  return c.json({ ok: true });
+  return c.json({ ok: true, pos_pin_cleared: pinCleared, device: await devicePassFor(c.env.DB, row.user_id) });
 });
 
 async function requireAuthed(c: any) {
@@ -790,8 +828,12 @@ app.post("/me/password", async (c) => {
     .bind(auth.user.id)
     .first<{ password_hash: string; password_change_required_at: string | null }>();
   if (!row?.password_hash) return c.json({ error: "No password on file" }, 400);
+  const currentKey = currentPasswordKey(auth.user.id);
+  const guarded = await guardAttempt(c, currentKey, AUTH_ATTEMPT_LIMITS.currentPassword, CHECK_DOWN);
+  if (guarded) return guarded;
   const ok = await verifyPassword(body.current, row.password_hash);
   if (!ok) return c.json({ error: "Current password is incorrect" }, 403);
+  await clearAuthAttempts(c.env.DB, currentKey);
   if (row.password_change_required_at && body.next === body.current) {
     return c.json({ error: "Choose a password different from your current one." }, 400);
   }
@@ -818,7 +860,7 @@ app.post("/me/password", async (c) => {
       ? await createSession(c.env, auth.user.id, undefined, REMEMBER_TTL_SECONDS, REMEMBER_TTL_SECONDS)
       : await createSession(c.env, auth.user.id);
     const sessionPass = await mintSessionPass(c.env, token, Date.now());
-    return c.json({ ok: true, token, ...(sessionPass ? { session_pass: sessionPass } : {}) });
+    return c.json({ ok: true, token, device: await devicePassFor(c.env.DB, auth.user.id), ...(sessionPass ? { session_pass: sessionPass } : {}) });
   }
   await bustUserSessions(c.env, auth.user.id, auth.token);
   await c.env.DB.prepare(
@@ -826,7 +868,7 @@ app.post("/me/password", async (c) => {
   )
     .bind(auth.user.id, ...(await storedTokenPair(auth.token)))
     .run();
-  return c.json({ ok: true });
+  return c.json({ ok: true, device: auth.user.impersonator ? null : await devicePassFor(c.env.DB, auth.user.id) });
 });
 
 export default app;

@@ -51,9 +51,9 @@ describe("approval list rows", () => {
     expect(made?.pairs[0]).toEqual({ field: "remark", before: "(new record)", after: "ZZTEST new" });
   });
 
-  it("only high-risk route writes are listed; the ERP's refusal shows as the result", () => {
+  it("only high-risk changes and mail are listed; the ERP's refusal shows as the result", () => {
     expect(approvalView(row({ payload_json: payload({ tier: "normal" }) }), NOW)).toBeNull();
-    expect(approvalView(row({ kind: "email" }), NOW)).toBeNull();
+    expect(approvalView(row({ kind: "meeting" }), NOW)).toBeNull();
     expect(approvalView(row({ payload_json: "not json" }), NOW)).toBeNull();
     const failed = approvalView(row({ outcome: "failed", used_at: earlier, outcome_note: "HTTP 409" }), NOW);
     expect(failed).toMatchObject({ state: "failed", result: "HTTP 409", decidedAt: earlier });
@@ -117,7 +117,7 @@ describe("GET /me/approvals/list", () => {
     expect(body.items.map((i) => i.id)).toEqual(["b", "c"]);
     expect(body.counts).toMatchObject({ waiting: 1, done: 2 });
     expect((body.items[0] as { requestedBy?: unknown }).requestedBy).toEqual({ name: "ZZTEST Staff", login: "zztest@houzs.test" });
-    expect(seen[0].sql).toMatch(/WHERE user_id = \? AND kind = 'route'/);
+    expect(seen[0].sql).toMatch(/WHERE user_id = \? AND kind IN \('route', 'email', 'mail_reply'\)/);
     expect(seen[0].args[0]).toBe(9);
     expect((await get("/me/approvals/list?state=bogus")).status).toBe(400);
   });

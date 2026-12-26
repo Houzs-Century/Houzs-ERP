@@ -44,6 +44,7 @@ import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { SOFA_MODEL_ALIAS } from "./lib/parse-sofa.mjs";
 import { aliasedCode, aliasFoldsForCatalog, catalogPredicate } from "./lib/catalog-code-guard.mjs";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const DST = process.env.DATABASE_URL;
 if (!DST) { console.error("need DATABASE_URL"); process.exit(2); }
@@ -109,10 +110,10 @@ async function main() {
   log(`   distinct mapped ERP codes: ${distinctMapped.size} of ${byAc.size} mapping rows`);
   log(`   absent from the catalogue: ${absent.length} of ${distinctMapped.size}`);
   log(`   ...of which SOFA_MODEL_ALIAS resolves onto a code the catalogue DOES carry: ${moves.size} of ${absent.length}`);
-  for (const [from, to] of moves) log(`      ${from} -> ${to}`);
+  for (const [from, to] of moves) detail(`      ${from} -> ${to}`);
   const stillAbsent = absent.filter((c) => !moves.has(c) && !moves.has(c.toUpperCase()));
   log(`   still absent after the fold: ${stillAbsent.length} of ${distinctMapped.size}`);
-  for (const c of stillAbsent.slice(0, 25)) log(`      ${c}`);
+  for (const c of stillAbsent.slice(0, 25)) detail(`      ${c}`);
   if (stillAbsent.length > 25) log(`      ... and ${stillAbsent.length - 25} more`);
 
   // ── Q3 ────────────────────────────────────────────────────────────────────
@@ -134,10 +135,10 @@ async function main() {
   log("");
   log(`Q3  topup-ac-po-lines.mjs's SOFA-axis refusal (sofaSplit), over all ${byAc.size} mapping rows`);
   log(`   BEFORE the alias fold: ${before.length} mapping row(s) refuse`);
-  for (const r of before.slice(0, 40)) log(`      ${r.ac}  -> ${r.erp}   csv=${r.csv}  catalogue=${r.cat}`);
+  for (const r of before.slice(0, 40)) detail(`      ${r.ac}  -> ${r.erp}   csv=${r.csv}  catalogue=${r.cat}`);
   if (before.length > 40) log(`      ... and ${before.length - 40} more`);
   log(`   AFTER the alias fold:  ${after.length} mapping row(s) refuse`);
-  for (const r of after.slice(0, 40)) log(`      ${r.ac}  -> ${r.erp}   csv=${r.csv}  catalogue=${r.cat}`);
+  for (const r of after.slice(0, 40)) detail(`      ${r.ac}  -> ${r.erp}   csv=${r.csv}  catalogue=${r.cat}`);
   if (after.length > 40) log(`      ... and ${after.length - 40} more`);
 
   // ── Q4 ────────────────────────────────────────────────────────────────────
@@ -150,7 +151,7 @@ async function main() {
   log("");
   log(`Q4  does the catalogue carry ANY row on the four alias SOURCE bases (${bases.join(", ")})?`);
   if (!q4.length) log(`   none — 0 rows on any of the four. The catalogue only ever spells them by their ALIAS.`);
-  for (const r of q4) log(`   ${r.base}: ${r.n} row(s)  <- the refutation, if this is non-empty`);
+  for (const r of q4) detail(`   ${r.base}: ${r.n} row(s)  <- the refutation, if this is non-empty`);
 
   // ── Q5 ────────────────────────────────────────────────────────────────────
   const docs = ["PO-010085", "PO-010086", "PO-010146", "PO-010150", "PO-010151", "PO-010160", "PO-010161", "PO-010170"];
@@ -165,7 +166,7 @@ async function main() {
      ORDER BY h.linked_ac_docno`;
   log("");
   log(`Q5  the documents of docs/bugs/0682, as they stand now`);
-  for (const r of q5) log(`   ${r.linked_ac_docno} (${r.po_number}) ${r.status}  lines=${r.lines} sofa=${r.sofa_lines} total_sen=${r.total_sen}`);
+  for (const r of q5) detail(`   ${r.linked_ac_docno} (${r.po_number}) ${r.status}  lines=${r.lines} sofa=${r.sofa_lines} total_sen=${r.total_sen}`);
   const missing = docs.filter((d) => !q5.some((r) => r.linked_ac_docno === d));
   if (missing.length) log(`   not in the ERP at all: ${missing.join(", ")}`);
 

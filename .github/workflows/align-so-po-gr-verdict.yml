@@ -35,6 +35,10 @@ name: SO PO GR alignment lane — the verdict, with every offender named (read-o
 on:
   workflow_dispatch:
     inputs:
+      recipient_pubkey:
+        description: "Optional. Base64 RSA public key; rows come back as a sealed file (.github/actions/seal-artifact says how to make one)"
+        required: false
+        type: string
       types:
         description: "Document types to answer for. This lane owns SO, PO and GR; the other three are the parallel lane's and are NOT asked for by default"
         required: false
@@ -72,6 +76,7 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+      - run: echo "ROWS_FILE=$GITHUB_WORKSPACE/row-lines.txt" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -115,11 +120,19 @@ jobs:
 
       # ALWAYS, so a REFUSED run still hands over what it managed to write. A
       # refusal is exactly when the rows are wanted.
-      - name: The per-document rows
-        if: always()
+      - name: Seal the rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: ./.github/actions/seal-artifact
+        with:
+          mode: seal
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
+          name: rows
+          paths: row-lines.txt verdicts
+      - name: Upload the sealed rows
+        if: always() && inputs.recipient_pubkey != ''
         uses: actions/upload-artifact@v4
         with:
-          name: verdicts
-          path: verdicts/
-          if-no-files-found: warn
+          name: align-so-po-gr-verdict-rows
+          path: sealed/
+          if-no-files-found: ignore
           retention-days: 14

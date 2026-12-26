@@ -27,8 +27,10 @@ Sales-Director carve-out for their own department.
   edits email and phone; the phone offers Add and Edit member only with
   `users.manage` or the Sales Director position.
 - A pending member's desktop profile has the Invitation card (send, copy link,
-  cancel); the phone has the Pending Invitations card.
-- Invitation rows: `pending` → `accepted` (`accepted_at` set) or **revoked**
+  cancel); the phone has the Pending Invitations card. Both ask first, with
+  "Cancel invitation" and "Keep it"; a question that starts with "Cancel" shows
+  "Go back", not a second "Cancel" (`frontend/src/lib/dialogWords.ts`).
+- Invitation rows: `pending` → `accepted` (`accepted_at` set) or **cancelled**
   (row deleted, and its placeholder user deleted with it). "Expiring soon
   (<2d)" / "Expired" are computed client-side from `expires_at`
   (`frontend/src/lib/invitations.ts`, shared desktop/mobile).
@@ -76,6 +78,10 @@ Sales-Director carve-out for their own department.
   restricted / sales, profile, money / config / fleet); a new Title has no row
   and follows its name (an unknown name is full) until it is set there.
   Renaming a Title no longer changes anyone's access once its row exists.
+
+## Passwords and the cashier PIN
+
+`PATCH /api/users/:id` with a `password`, and `POST /invite` with a password on an account already on the list, clear that member's cashier PIN and answer `pos_pin_cleared: true`; the screens say to set it again. Sending an invitation again writes `user.invite_resend`.
 
 ## Two-step sign-in reset
 
@@ -190,7 +196,7 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   in prod) actually runs — the second (staging-flag door, 7-day session) is
   dead code and must stay dead until the owner explicitly picks a door.
   Deleting either registration is a security decision, not a cleanup.
-- A member's company list is changed only for the companies the editor holds; a grant for another company stays as it was. While the editor's own companies cannot be read, the change is refused (503 `companies_unread`). Anything on a full-access member needs full access (roles-permissions.md).
+- A member's company list is changed only for the companies the editor holds; a grant for another company stays as it was. While the editor's own companies cannot be read, the request is refused with 503 before it reaches the route (`middleware/companyContext.ts`). A company list that cannot be saved is answered 503 with what was and was not saved, never as an empty list. Anything on a full-access member needs full access (roles-permissions.md).
 - Every write on `/api/users/:id` checks companies (`lib/actor-company-gate.ts`). Password, sign-in email, role, Title, company email, the two access ticks and deletion need ALL the member's companies; other details need ONE in common. A member keeps at least one company (disable instead of emptying the list). `tests/userInviteLinks.test.ts` walks every such route, so a new one needs the check too.
 - A new password (own change, reset link, admin, re-invite) or a new sign-in email ends every reset link already sent (`services/passwordResetLinks.ts`). A new password (reset link, admin, invite with password) also lifts the wrong-password block for that email (`clearSignInBlocks`); a new crew PIN lifts both PIN locks.
 - An invitation must name a company the inviter holds (400 otherwise); with none named it uses theirs. A scoped Sales Director's invite always joins the company they are working in. The phone invite and edit forms offer the company choice.
@@ -198,7 +204,7 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
 - Account-takeover actions (`impersonate`, `reset-password`,
   `totp/disable`) must require the target's companies to be a **subset** of
   the actor's `allowedCompanyIds`. An actor scope that could not be read
-  (`undefined`, or `companyGrantsUnread`) is refused; a target holding **no** grants is
+  (`undefined`) is refused; a target holding **no** grants is
   refused (a grant-less user's implicit "every active company" makes them
   the widest reach available, not the safest).
 - Writing `users.name` or `users.status` fires an `AFTER` trigger into
@@ -269,3 +275,7 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   `backend/src/routes/position-policy.ts` — the Titles tab.
 - `frontend/src/pages/Positions.tsx` — Titles tab.
 - `frontend/src/pages/Roles.tsx` — Roles editor.
+
+## New positions
+
+`POST /api/positions` writes the position's `position_policy` row from its name and department (`services/newPositionPolicy.ts`), so a later rename of either changes nobody's access; change it on the position policy screen. A position that has no row, and a member with no position, are still read from the name and department name.

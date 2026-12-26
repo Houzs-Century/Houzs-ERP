@@ -58,7 +58,12 @@ export const MCP_BLOCKED_REASONS: Readonly<Record<(typeof MCP_BLOCKED_PREFIXES)[
 };
 
 /** Exact paths open under a blocked prefix; the route's own gates still decide. */
-export const MCP_OPEN_UNDER_BLOCKED: readonly string[] = ["/api/client-errors/summary"];
+export const MCP_OPEN_UNDER_BLOCKED: readonly string[] = ["/api/client-errors/summary", "/api/mail-center/compose/senders", "/api/mail-center/mail-host/requests"];
+
+/** Set by propose_mail_reply on its own reads, next to the inner secret. erp_get never sends it. */
+export const MCP_REPLY_READ_HEADER = "x-houzs-mcp-reply-read";
+/** The two mail reads propose_mail_reply makes as the person: find the thread, read the one being answered. */
+export const isReplyThreadRead = (path: string): boolean => /^\/api\/mail-center\/threads(\/[A-Za-z0-9_-]{1,100})?$/.test(path);
 
 /** A path the AI typed itself (erp_get): no escapes at all; give ids as they are, the connector encodes nothing for it. */
 export function typedPathRefusal(raw: string): string | null {

@@ -8,6 +8,7 @@ export type AttemptVerdict = { allowed: true } | { allowed: false; retryAfterSec
 export const AUTH_ATTEMPT_LIMITS = {
   loginEmail: { max: 30, windowSec: 60 * 60 },
   totpUser: { max: 10, windowSec: 60 * 60 },
+  currentPassword: { max: 10, windowSec: 60 * 60 },
   posPinStaff: { max: 10, windowSec: 15 * 60 },
   posPinStaffDay: { max: 100, windowSec: 24 * 60 * 60 },
   posPinStaffAtAddress: { max: 20, windowSec: 24 * 60 * 60 },
@@ -15,6 +16,8 @@ export const AUTH_ATTEMPT_LIMITS = {
 } as const;
 
 export const loginEmailKey = (email: string): string => `login-email:${email}`;
+export const currentPasswordKey = (userId: number): string => `current-password:${userId}`;
+export const loginDeviceKey = (deviceId: string): string => `login-device:${deviceId}`;
 export const totpUserKey = (userId: number): string => `totp-user:${userId}`;
 
 /**

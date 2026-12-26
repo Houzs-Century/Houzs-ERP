@@ -27,6 +27,10 @@
 // from here, so for that shape the check proves only that encryption ran
 // first; the workflow itself refuses to upload anything not ending .enc.
 //
+// And in a workflow that reads the database (secrets.DATABASE_URL or
+// STAGING_DATABASE_URL), EVERY artifact is treated as rows, whatever it is
+// called: sealed, or marked with why it holds none.
+//
 // The only escape is a VISIBLE marker inside the step, with a reason:
 //   # dump-artifact-ok: <why this holds no rows>
 // e.g. a schema-only dump. A marker without a reason is refused.
@@ -51,6 +55,7 @@ const ENCRYPT_STEP = [
 ];
 const BUCKET_UPLOAD = /\baws\s+s3\s+(cp|mv|sync)\b|\baws\s+s3api\s+(put-object|upload-part)\b|\brclone\s+(copy|copyto|move|moveto|sync|rcat)\b|\bwrangler\s+r2\s+object\s+put\b|\bs3cmd\s+(put|sync)\b|\bmc\s+(cp|mirror)\b/;
 const DB_DUMP = /\b(pg_dump|pg_dumpall|mysqldump|mongodump)\b/;
+const DB_SECRET = /secrets\.(STAGING_)?DATABASE_URL\b/;
 const MARKER = /#[ \t]*dump-artifact-ok:[ \t]*(\S.*)?$/m;
 
 const indentOf = (l) => l.length - l.trimStart().length;
@@ -103,7 +108,12 @@ export function scanWorkflow(text) {
       findings.push({ line: s + 1, why: `uploads sealed/ with no encryption step before it in the job` });
       continue;
     }
-    if (!dumpish) continue;
+    if (!dumpish) {
+      if (DB_SECRET.test(text) && !(encrypted && paths.length && paths.every((p) => CIPHERTEXT.test(p)))) {
+        findings.push({ line: s + 1, why: `a workflow that reads the database uploads (${[name, ...paths].filter(Boolean).join(", ")}) unsealed` });
+      }
+      continue;
+    }
     if (!encrypted) {
       findings.push({ line: s + 1, why: `uploads dump-shaped artifact (${[name, ...paths].filter(Boolean).join(", ")}) with no encryption step before it` });
       continue;
@@ -160,6 +170,18 @@ jobs:
         with:
           name: golive-hc-backup-1
           path: golive-backup/
+`],
+  ["a plain-named report from a job that reads the database", 1, `
+jobs:
+  x:
+    steps:
+      - run: node report.mjs | tee out.txt
+        env:
+          DATABASE_URL: \${{ secrets.DATABASE_URL }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report
+          path: out.txt
 `],
   ["a sealed backup", 0, `
 jobs:

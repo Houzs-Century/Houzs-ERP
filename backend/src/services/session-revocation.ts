@@ -34,10 +34,8 @@ export async function revokeUser(env: Env, uid: number, nowMs: number): Promise<
 
 /**
  * Is a pass issued at `iatMs` for this user/session revoked? Reads both levels.
- * FAILS OPEN (returns false) on any KV error — the middleware's DB fallback is
- * the safety net, and locking the company out on a KV hiccup is the worse
- * outcome. A revoked pass is only honoured until the KV read succeeds again,
- * which is seconds.
+ * A KV error answers true: the pass is set aside and the request is checked
+ * against the database instead. Nobody is signed out by it.
  */
 export async function passIsRevoked(
   env: Env,
@@ -55,6 +53,6 @@ export async function passIsRevoked(
     const sAt = s ? Number(s) : 0;
     return (uAt > 0 && iatMs < uAt) || (sAt > 0 && iatMs < sAt);
   } catch {
-    return false;
+    return true;
   }
 }

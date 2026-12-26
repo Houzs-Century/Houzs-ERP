@@ -15,6 +15,10 @@ name: Goods receipts — stamp the order line each receipt line filled
 on:
   workflow_dispatch:
     inputs:
+      recipient_pubkey:
+        description: "Optional. Base64 RSA public key; rows come back as a sealed file (.github/actions/seal-artifact says how to make one)"
+        required: false
+        type: string
       mode:
         description: "plan (writes nothing) or apply (writes scm.grn_items.purchase_order_item_id)"
         required: true
@@ -50,6 +54,7 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+      - run: echo "ROWS_FILE=$GITHUB_WORKSPACE/row-lines.txt" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -72,13 +77,6 @@ jobs:
       # The plan is an artifact so it can be committed without re-running the
       # read. On an apply run it is unchanged by construction — the digest check
       # above already refused any drift.
-      - name: Keep the plan
-        if: ${{ inputs.mode == 'plan' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: gr-po-line-links-plan
-          path: backend/scripts/data/gr-po-line-links-plan.json
-          if-no-files-found: error
 
       - name: Why four receipts differ on money (READ-ONLY)
         if: ${{ inputs.money_diagnostic }}
@@ -87,3 +85,19 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           COMPANY_ID: ${{ inputs.company_id }}
           NODE_OPTIONS: --dns-result-order=ipv4first
+      - name: Seal the rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: ./.github/actions/seal-artifact
+        with:
+          mode: seal
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
+          name: rows
+          paths: row-lines.txt backend/scripts/data/gr-po-line-links-plan.json
+      - name: Upload the sealed rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: repair-gr-po-line-links-rows
+          path: sealed/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -33,6 +33,7 @@
  */
 import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const DSN = process.env.DATABASE_URL;
 const CO = Number(process.env.COMPANY_ID || 1);
@@ -57,9 +58,9 @@ try {
      ORDER BY g.linked_ac_gr_docno`;
 
   for (const h of heads) {
-    say(`\n### ${h.ac_doc}  (ERP ${h.grn_number}, order ${h.ac_po})  status=${h.status}` +
+    detail(`\n### ${h.ac_doc}  (ERP ${h.grn_number}, order ${h.ac_po})  status=${h.status}` +
         `  currency=${h.currency ?? "(null)"} rate=${h.exchange_rate ?? "(null)"}`);
-    say(`    ${h.lines} line(s) · line money RM ${(Number(h.line_sen) / 100).toFixed(2)} · ` +
+    detail(`    ${h.lines} line(s) · line money RM ${(Number(h.line_sen) / 100).toFixed(2)} · ` +
         `${h.movements} inventory movement(s) on this receipt`);
     const items = await sql`
       SELECT gi.item_code, gi.qty_accepted, gi.unit_price_sen, gi.linked_ac_dtlkey::text AS dtlkey,

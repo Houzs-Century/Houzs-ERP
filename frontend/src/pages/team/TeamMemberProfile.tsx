@@ -1,3 +1,4 @@
+import { pinNotice } from "../../lib/cashierPin";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { LogIn, KeyRound, Mail, Eye, EyeOff, ShieldOff } from "lucide-react";
@@ -218,8 +219,9 @@ export function TeamMemberProfile({
       return;
     setPwBusy("set");
     try {
-      await api.patch(`/api/users/${member.id}`, { password: pw });
-      toast.success("New password set");
+      const res = await api.patch(`/api/users/${member.id}`, { password: pw });
+      const note = pinNotice(res);
+      toast.success(note ? `New password set.${note}` : "New password set");
       setNewPw("");
       setShowPw(false);
     } catch (e) {
