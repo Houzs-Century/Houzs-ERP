@@ -26,7 +26,8 @@ describe("screen map stays honest to the frontend", () => {
   }, 60_000);
 
   it("every page has a purpose; high-traffic pages are in full detail", () => {
-    for (const s of SCREENS) expect(s.purpose.length, s.path).toBeGreaterThan(0);
+    const thin = SCREENS.filter((s) => s.purpose.trim().length < (s.actions.length + s.tabs.length + s.sections.length ? 20 : 50)).map((s) => s.path);
+    expect(thin, "say in mcp-screen-map-*.ts what staff do on this page, and list its buttons").toEqual([]);
     const full = ["/scm/sales-orders", "/scm/sales-orders/new", "/scm/purchase-orders", "/scm/grns", "/scm/delivery-orders", "/scm/delivery-planning", "/scm/sales-invoices", "/scm/receipts", "/assr", "/scm/inventory", "/scm/products", "/mail-center", "/pos-admin", "/settings"];
     for (const p of full) expect(SCREENS.some((s) => s.path.split("?")[0] === p && s.detail === "full"), p).toBe(true);
   });
