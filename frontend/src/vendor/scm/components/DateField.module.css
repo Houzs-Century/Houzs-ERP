@@ -28,7 +28,7 @@
 .textInput {
   flex: 1 1 auto;
   min-width: 0;
-  width: 86px;
+  width: max(86px, 10ch);
   border: 0;
   outline: 0;
   padding: 0;

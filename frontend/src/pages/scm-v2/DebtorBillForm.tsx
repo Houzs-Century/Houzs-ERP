@@ -176,7 +176,7 @@ export const DebtorBillForm = ({
             </div>
             <div className={ui.lineFoot}>
               <AddLineButton variant="ghost" onClick={() => addLine(true)} />
-              <span className={ui.hint}>Insert adds a line · Enter on an amount moves down · a description alone is a text line: it prints, books nothing</span>
+              <span className={`${ui.hint} max-sm:hidden`}>Insert adds a line · Enter on an amount moves down · a description alone is a text line: it prints, books nothing</span>
               <span className={ui.grow} />
               <span className={ui.hint}>{v.lines.length} line{v.lines.length === 1 ? '' : 's'} · {fmtSen(total)}</span>
             </div>

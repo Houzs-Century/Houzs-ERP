@@ -1,3 +1,4 @@
+import { humanHttpMessage } from "../../api/client";
 import { correlatedFetch } from "../../lib/requestCorrelation";
 
 export interface Me {
@@ -74,8 +75,7 @@ async function send(method: "GET" | "POST", path: string, body: unknown): Promis
     body: body === null ? undefined : JSON.stringify(body),
   });
   if (res.ok) return res;
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
-  throw new ThreeplApiError(data.error || "That did not work. Try again.", res.status);
+  throw new ThreeplApiError(humanHttpMessage(res.status, await res.text().catch(() => "")), res.status);
 }
 
 async function call<T>(method: "GET" | "POST", path: string, body: unknown): Promise<T> {

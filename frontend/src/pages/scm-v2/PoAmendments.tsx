@@ -170,11 +170,8 @@ export const PoAmendments = () => {
       <PageHeader
         eyebrow="Revision inbox"
         title="PO Amendments"
-        description={
-          isLoading
-            ? 'Loading amendments…'
-            : `${rows.length} purchase order revision${rows.length === 1 ? '' : 's'} — raised from a PO or flowing from a Sales Order amendment`
-        }
+        description={isLoading ? 'Loading amendments…' : `${rows.length} purchase order revision${rows.length === 1 ? '' : 's'}`}
+        info="Raised from a PO, or flowing from a Sales Order amendment."
       />
 
       <div className="space-y-4">

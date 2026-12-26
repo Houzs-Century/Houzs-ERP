@@ -230,7 +230,7 @@ export function Agents() {
       <PageHeader
         eyebrow="System"
         title="Agent console"
-        description="Owner only. The agents propose; you decide."
+        info="Owner only. The agents propose; you decide."
         primaryAction={
           <Button
             variant={killAll ? "primary" : "danger"}

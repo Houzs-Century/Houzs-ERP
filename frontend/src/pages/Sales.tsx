@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useMayReadMembers } from "../hooks/peopleReads";
 import { Plus, Pencil, Trash2, CheckSquare, Send, Settings as SettingsIcon, X, Check, Clock } from "lucide-react";
 import { PageHeader } from "../components/Layout";
 import { Button } from "../components/Button";
@@ -424,7 +425,7 @@ export function Sales() {
       <PageHeader
         eyebrow="Operations · Income"
         title="Sales"
-        description="Log customer sales here. Fields are customisable — admins can add extras via the settings gear. Drafts can be edited freely; submitted entries lock for review and will push to AutoCount once the integration is enabled."
+        info="Log customer sales here. Fields are customisable — admins can add extras via the settings gear. Drafts can be edited freely; submitted entries lock for review and will push to AutoCount once the integration is enabled."
         secondaryActions={
           canManage
             ? [
@@ -726,8 +727,11 @@ export function EntryPanel({
   >([]);
   const [busy, setBusy] = useState(false);
 
+  const mayReadMembers = useMayReadMembers();
   const usersQ = useQuery<{ users: Array<{ id: number; name: string | null; email: string }> }>("/api/users#tolerant",
-    () => api.get<{ users: Array<{ id: number; name: string | null; email: string }> }>("/api/users").catch(() => ({ users: [] }))
+    () => api.get<{ users: Array<{ id: number; name: string | null; email: string }> }>("/api/users").catch(() => ({ users: [] })),
+    [],
+    { enabled: mayReadMembers },
   );
 
   type BrandRow = { id: number; name: string; hex_color: string | null };

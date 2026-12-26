@@ -60,10 +60,18 @@ describe("humanHttpMessage", () => {
     ).toMatch(/upload the file separately/i);
   });
 
-  test("an uncurated code with no message falls through to the status map", () => {
-    const msg = humanHttpMessage(409, JSON.stringify({ error: "some_unmapped_code" }));
-    expect(msg).not.toContain("some_unmapped_code");
-    expect(msg).toBe("That conflicts with existing data. Please refresh and try again.");
+  test("a code with no sentence is never shown", () => {
+    const generic = "That did not work. Try again, and tell IT if it happens again.";
+    for (const [status, error] of [[400, "validation_error"], [404, "not_found"], [409, "some_unmapped_code"], [500, "DB_WRITE_FAILED"]] as const) {
+      expect(humanHttpMessage(status, JSON.stringify({ error }))).toBe(generic);
+    }
+    expect(humanHttpMessage(404, JSON.stringify({ reason: "not_found" }))).toBe(generic);
+    expect(humanHttpMessage(403, JSON.stringify({ error: "forbidden" }))).toBe("You don't have permission to do that.");
+  });
+
+  test("an empty body and an HTML body read as the plain status sentence", () => {
+    expect(humanHttpMessage(404, "")).toBe("We couldn't find what you were looking for.");
+    expect(humanHttpMessage(404, "<!doctype html><title>Not Found</title>")).toBe("We couldn't find what you were looking for.");
   });
 
   test("a sentence-shaped `error` is still surfaced as-is (historic behaviour)", () => {

@@ -68,10 +68,13 @@ import { getVerificationNotes, saveVerificationNotes, takeVerificationNotes } fr
 import { getQcNotes, saveQcNotes, takeQcNotes } from "../services/assrQcNotes";
 import { caseAddressError, getCaseAddress, saveCaseAddress, takeCaseAddress } from "../services/assrCaseAddress";
 import { sendServiceCaseReceivedAck } from "../services/assrConnectAck";
+import { MCP_SESSION_ORIGIN } from "../services/audit-session";
 import { overviewFilter, withOverviewFilter } from "./lib/assr-overview-filter";
 import { todayMyt } from "../scm/lib/my-time";
 import { assrExportShowsCost, buildAssrCasesCsv } from "./lib/assr-export-csv";
 import { caseCompanySql, namedSupplierGroups, showErpSupplierNames, withErpSuppliers } from "../services/assrCreditorFill";
+import { NOT_A_PICTURE, pictureTypeOf } from "../lib/file-content";
+import { loadPeopleNames } from "../services/peopleNames";
 
 type HandlerCtx = Context<{ Bindings: Env }, "/:id/cost-suggestion">;
 const app = new Hono<{ Bindings: Env }>();
@@ -530,6 +533,10 @@ export const assrCostSuggestionHandler = async (c: HandlerCtx) => {
 };
 app.get("/:id/cost-suggestion", requireServiceCaseAccess(), assrCostSuggestionHandler);
 
+
+app.get("/people", requireServiceCaseAccess(), async (c) =>
+  c.json({ people: await loadPeopleNames(c, assrCompanyIds(c)) }),
+);
 
 app.get("/summary", requirePermission("service_cases.read"), async (c) => {
   const win = assrWindow({ from: c.req.query("from"), to: c.req.query("to"), since_days: c.req.query("since_days") });
@@ -1538,15 +1545,17 @@ app.post(
       // had turned off, GATED: a case whose order has NO DO sends nothing — the gate
       // (sendServiceCaseReceivedAck, assrConnectAck.ts) resolves the DO the same way
       // the board/detail do, so it needs ref_no + company_code + any delivery_order.
-      await sendServiceCaseReceivedAck(c.env, {
-        assrNo: result.assr_no,
-        soNo: row.doc_no,
-        customerName: row.customer_name,
-        phone: row.phone,
-        refNo: row.ref_no,
-        companyCode: row.company_id != null ? (companyCodeMap(c).get(row.company_id) ?? null) : null,
-        deliveryOrder: row.delivery_order,
-      });
+      if (c.get("sessionOrigin") !== MCP_SESSION_ORIGIN) {
+        await sendServiceCaseReceivedAck(c.env, {
+          assrNo: result.assr_no,
+          soNo: row.doc_no,
+          customerName: row.customer_name,
+          phone: row.phone,
+          refNo: row.ref_no,
+          companyCode: row.company_id != null ? (companyCodeMap(c).get(row.company_id) ?? null) : null,
+          deliveryOrder: row.delivery_order,
+        });
+      }
     }
   } catch (e) {
     console.error("[assr.create] notify failed:", (e as Error).message);
@@ -2670,7 +2679,9 @@ app.put("/:id/attachments/thumb", requireAnyPermission(["service_cases.write", "
     return c.json({ error: "Thumbnail too large (max 1MB)" }, 400);
   }
 
-  await c.env.POD_BUCKET.put(thumbKeyFor(key), body, { httpMetadata: { contentType } });
+  const pictureType = await pictureTypeOf(body);
+  if (!pictureType) return c.json({ error: NOT_A_PICTURE }, 400);
+  await c.env.POD_BUCKET.put(thumbKeyFor(key), body, { httpMetadata: { contentType: pictureType } });
   return c.json({ ok: true, key: thumbKeyFor(key) }, 201);
 });
 

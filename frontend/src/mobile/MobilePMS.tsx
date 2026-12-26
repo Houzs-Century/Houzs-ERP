@@ -7,10 +7,10 @@ import { MobileVirtualList } from "./MobileVirtualList";
 import { MobileGantt } from "./MobileGantt";
 import { MediaLightbox, type MediaItem } from "../components/MediaLightbox";
 import { SearchProgress } from "../components/SearchProgress";
-import { SearchScopeHint } from "../components/SearchScopeHint";
 import { useSearchResultTransition } from "../hooks/useServerSearch";
 import { booleanPreference, useIdentityPreference } from "../hooks/useIdentityPreference";
 import { useAuth } from "../auth/AuthContext";
+import { useMayReadScmArea, usePeopleNames } from "../hooks/peopleReads";
 import { useNotifications } from "../hooks/useNotifications";
 import { isSalesNonDirector, isSalesDirectorUser, canLogSalesEntry, canCreateEvent, quickActionAccess } from "../auth/salesAccess";
 import { NewProjectSheet } from "./MobileNewProject";
@@ -52,6 +52,7 @@ import type { EventPnl } from "../pages/projects/types";
 import type { DetailForecast, LastEventExpoMap } from "../pages/projects/forecastLayers";
 import { LastEventExpoMapBlock } from "../pages/projects/LastEventExpoMap";
 import { MobileForecastLines } from "./MobilePmsForecast";
+import { FullPageButton } from "./FullPageButton";
 
 
 type ProjectListRow = {
@@ -237,7 +238,6 @@ type ProjectAttachment = {
 
 type Lorry = { id: number; plate: string | null; type?: string | null; is_internal?: boolean | null };
 
-type PicUser = { id: number; name: string | null; email: string };
 type SalesRepOption = { id: number; code: string | null; name: string | null };
 type StaffOption = { user_id: number; name: string | null; email: string };
 type FleetStaff = { id: number; name: string | null; role_name: string | null; phone?: string | null; company_phone?: string | null; companyPhone?: string | null };
@@ -468,6 +468,7 @@ function ProjectListView({
               <div className="scr-title">Projects</div>
             </div>
           </div>
+          <span style={{ marginLeft: "auto" }}><FullPageButton to="/projects?view=list" /></span>
           {/* New event (owner 2026-07-31) — same gate as the desktop button:
               the "Can open projects" tick, which the backend re-checks. */}
           {canCreateEvent(user) && (
@@ -487,7 +488,6 @@ function ProjectListView({
           </div>
           <SearchProgress active={searchTransition.isSearching} label="Searching…" />
         </div>
-        <SearchScopeHint scope="server" searching={searchTransition.isSearching} countPending={isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale} resultCount={totalCount} term={q} className="mt-1 px-1" />
         <div className="chips" style={{ marginTop: 11 }}>
           <button
             onClick={() => setMyPendingOn(!myPendingOn)}
@@ -699,14 +699,8 @@ function ProjectDetailView({
   });
   const photos = photoData?.photos ?? [];
 
-  const picUsersQ = useQuery({
-    queryKey: ["mobile-pms-pic-users"],
-    queryFn: () => api.get<{ users: PicUser[] }>(`/api/users?department=${encodeURIComponent("Sales")}`),
-    staleTime: 5 * 60_000,
-    enabled: canWrite,
-    retry: false,
-  });
-  const picUsers = picUsersQ.data?.users ?? [];
+  const picNames = usePeopleNames("projects", canWrite);
+  const picUsers = picNames.people.filter((u) => /sales/i.test(u.department_name ?? ""));
 
   const salesRepsQ = useQuery({
     queryKey: ["mobile-pms-sales-reps"],
@@ -732,11 +726,12 @@ function ProjectDetailView({
     [fleetQ.data],
   );
 
+  const mayReadLorries = useMayReadScmArea("scm.transportation.drivers");
   const lorriesQ = useQuery({
     queryKey: ["mobile-pms-lorries"],
     queryFn: () => api.get<{ lorries: Lorry[] }>(`/api/scm/lorries`),
     staleTime: 5 * 60_000,
-    enabled: canWrite && canSetupDismantle,
+    enabled: canWrite && canSetupDismantle && mayReadLorries,
     retry: false,
   });
   const lorries = lorriesQ.data?.lorries ?? [];
@@ -964,6 +959,7 @@ function ProjectDetailView({
             <span className="chev">‹</span> Projects
           </button>
           <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <FullPageButton to={`/projects/${id}`} />
             {p && canManage && (
               <button
                 className="tinybtn"
@@ -1138,7 +1134,7 @@ function ProjectDetailView({
                           <option value={p.pic_id}>{p.pic_name} (not on your list)</option>
                         )}
                         {picUsers.map((u) => (
-                          <option key={u.id} value={u.id}>{u.name || u.email}</option>
+                          <option key={u.id} value={u.id}>{u.name}</option>
                         ))}
                       </select>
                     </label>

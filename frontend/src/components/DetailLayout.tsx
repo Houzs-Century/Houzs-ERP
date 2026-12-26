@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useSetBreadcrumbs } from "../hooks/useBreadcrumbs";
+import { useFrameHead } from "../mobile/phoneFrame";
 
 export interface DetailBreadcrumb {
   label: string;
@@ -70,15 +71,19 @@ export function DetailLayout({
     navigate(parent || "/");
   }
 
+  const framed = useFrameHead(title, goBack);
+
   return (
     <div>
+      {(!framed || actions) && (
       <div
         className={cn(
           "sticky top-14 z-20 -mx-4 -mt-6 mb-4 border-b border-border sm:-mx-6 sm:-mt-8 lg:top-[52px] lg:-mx-10 lg:-mt-10 xl:-mx-12 2xl:-mx-16",
           stickyTitle ? "bg-bg" : "bg-bg/85 backdrop-blur-md"
         )}
       >
-        <div className="flex h-10 w-full items-center gap-3 px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16">
+        <div className="flex min-h-10 w-full items-center gap-3 px-4 max-sm:py-1.5 sm:h-10 sm:px-6 lg:px-10 xl:px-12 2xl:px-16">
+          {!framed && (
           <button
             onClick={goBack}
             className={cn(
@@ -91,7 +96,9 @@ export function DetailLayout({
             <ArrowLeft size={14} strokeWidth={2.2} />
             {cameFrom?.label}
           </button>
+          )}
 
+          {!framed && (
           <nav
             aria-label="Breadcrumb"
             className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-[11px] text-ink-muted lg:hidden"
@@ -112,14 +119,15 @@ export function DetailLayout({
               );
             })}
           </nav>
+          )}
 
-          <div className="hidden flex-1 lg:block" />
+          <div className={cn("hidden flex-1 lg:block", framed && "!block")} />
 
           {actions && (
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div>
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:min-w-0 max-sm:max-w-full max-sm:shrink">{actions}</div>
           )}
         </div>
-        {stickyTitle && (
+        {stickyTitle && !framed && (
           <div className="px-4 pb-3 sm:px-6 lg:px-10 xl:px-12 2xl:px-16">
             {eyebrow && (
               <div className="mb-1 flex items-center gap-2">
@@ -143,8 +151,13 @@ export function DetailLayout({
           </div>
         )}
       </div>
+      )}
 
-      {!stickyTitle && (
+      {framed && description && (
+        <p className="mb-4 text-[12px] leading-snug text-ink-secondary">{description}</p>
+      )}
+
+      {!stickyTitle && !framed && (
       <header className="mb-4">
         {eyebrow && (
           <div className="mb-1.5 flex items-center gap-2">
@@ -233,7 +246,7 @@ export function Section({
             {title}
           </h2>
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
+        {actions && <div className="flex shrink-0 items-center gap-1.5 max-sm:min-w-0 max-sm:flex-wrap max-sm:shrink">{actions}</div>}
       </div>
       <div className={cn(dense ? "p-0" : "p-3")}>{children}</div>
     </section>

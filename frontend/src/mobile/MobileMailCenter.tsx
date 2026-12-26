@@ -2,19 +2,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { useQuery } from "../hooks/useQuery";
+import { usePeopleNames } from "../hooks/peopleReads";
 import { OutboxResend } from "../pages/MailCenter/OutboxResend";
 import { useToast } from "../hooks/useToast";
 import { MobileMailUnassigned } from "./MobileMailUnassigned";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useDebouncedValue } from "../vendor/scm/lib/hooks";
 import { formatDate } from "../lib/utils";
-import { SearchScopeHint } from "../components/SearchScopeHint";
 import { useAuth } from "../auth/AuthContext";
 import { pickDefaultFromAddress } from "../pages/MailCenter/mail-from-default";
 import { OVERVIEW_TAB, mailboxChipLabel, resolveDeptTab, tabMailboxAddresses } from "../pages/MailCenter/mail-dept-tabs";
 import { useDeptTabs } from "../pages/MailCenter/MailDeptTabs";
 import { MobileDeptChips, MobileDeptOverview } from "./MobileMailDeptTabs";
-import { deliveryLabel, deliveryTone, sentToast, type DeliveryStatus, type DeliveryTone } from "../pages/MailCenter/mail-delivery";
+import { deliveryLabel, deliveryTone, announceSent, type DeliveryStatus, type DeliveryTone } from "../pages/MailCenter/mail-delivery";
 
 const DELIVERY_TONE_COLORS: Record<DeliveryTone, string> = { bad: "#b42318", waiting: "#b54708", good: "#067647" };
 import {
@@ -52,6 +52,7 @@ import { MobileMessageAcks, MobileNeedsAck, MobilePendingAcks, MobileReadBy } fr
 import type { AckState, ThreadReaders } from "../pages/MailCenter/mail-acks";
 import { MobileVisibility } from "./MobileMailPersonal";
 import { reachTagOf, useMailVisibility } from "../pages/MailCenter/mail-sidebar";
+import { MailNoticeBar } from "../pages/MailCenter/mail-notices";
 import "./mobile.css";
 import { fmtDate, fmtDateTime, fmtTime as fmtClock } from "../../../shared/src/vendor/shared/format";
 import { mytDayOf, todayMyt } from "../vendor/scm/lib/dates";
@@ -59,6 +60,7 @@ import { openLoadedTab } from "../lib/openLoadedTab";
 import { Paperclip } from "lucide-react";
 import { isImageAttachment, useAttachmentPreviewUrl } from "../pages/MailCenter/mail-attach-preview";
 import type { ThreadFilePreview } from "../pages/MailCenter/ThreadFileChips";
+import { FullPageButton } from "./FullPageButton";
 
 
 type Thread = {
@@ -126,8 +128,6 @@ type Message = {
 };
 
 type ThreadDetail = { thread: Thread; readers?: ThreadReaders; messages: Message[]; replying?: ReplyingPerson[] };
-
-type UserOption = { id: string | number; name?: string; email?: string };
 
 type MailAddress = {
   id: string;
@@ -439,6 +439,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
               Menu
             </span>
           ) : <span />}
+          <span style={{ marginLeft: "auto", marginRight: 8 }}><FullPageButton /></span>
           <button
             onClick={() => setCompose({ mode: "new" })}
             className="tinybtn"
@@ -449,6 +450,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
           </button>
         </div>
         <div className="scr-title" style={{ marginBottom: 9 }}>Mail Center</div>
+        <MailNoticeBar className="mb-2" />
 
         <select
           value={mailbox}
@@ -484,16 +486,6 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
             </span>
           )}
         </div>
-        {folder !== "autosent" && folder !== "unassigned" && (
-          <SearchScopeHint
-            scope="server"
-            searching={searching}
-            countPending={loading || Boolean(error) || threadsQuery !== listQuery}
-            resultCount={listTotal}
-            term={q}
-            className="-mt-1 mb-2 px-1"
-          />
-        )}
 
         <MobileDeptChips tabs={deptView.tabs} current={mailbox === "all" ? deptTab : ""} companyScope={deptView.companyScope} onSelect={pickDept} />
         <div className="chips" style={{ display: "flex", gap: 7, overflowX: "auto" }}>
@@ -675,11 +667,7 @@ function MailThread({
     () => api.get(`/api/mail-center/threads/${threadId}`),
     [threadId],
   );
-  const { data: usersResp } = useQuery<{ users: UserOption[] }>("/api/users",
-    () => api.get("/api/users"),
-    [],
-  );
-  const users = usersResp?.users ?? [];
+  const { people: users } = usePeopleNames("mail");
 
   const thread = data?.thread;
   const messages = data?.messages ?? [];
@@ -752,7 +740,7 @@ function MailThread({
     if (!thread || busy) return;
     const picked = users.find((u) => String(u.id) === value);
     const assignedToUserId = value ? Number(value) : null;
-    const assignedToName = picked ? picked.name || picked.email || null : null;
+    const assignedToName = picked ? picked.name : null;
     setBusy(true);
     try {
       const ok = await patchThreadAssignment(thread.id, assignedToUserId, assignedToName);
@@ -897,7 +885,7 @@ function MailThread({
               <option value="">Unassigned</option>
               {users.map((u) => (
                 <option key={String(u.id)} value={String(u.id)}>
-                  {u.name || u.email}
+                  {u.name}
                 </option>
               ))}
             </select>
@@ -1194,7 +1182,7 @@ function MailReply({
     }
     setSending(true);
     try {
-      const res = await api.post<{ queued?: boolean }>(`/api/mail-center/threads/${thread.id}/reply`, {
+      const res = await api.post<{ queued?: boolean; limitReached?: boolean }>(`/api/mail-center/threads/${thread.id}/reply`, {
         text: text.trim(),
         to: parseRecipients(to),
         cc: parseRecipients(cc),
@@ -1205,7 +1193,7 @@ function MailReply({
         fromAddress: from || undefined,
         ...(files.length > 0 ? { attachments: attachmentPayload(files) } : {}),
       });
-      toast.success(sentToast(res.queued, "Reply sent."));
+      announceSent(toast, res, "Reply sent.");
       onSent();
     } catch (e) {
       const hit = alreadyRepliedFrom(e);
@@ -1442,7 +1430,7 @@ function MailCompose({
     }
     setSending(true);
     try {
-      const res = await api.post<{ queued?: boolean }>("/api/mail-center/compose", {
+      const res = await api.post<{ queued?: boolean; limitReached?: boolean }>("/api/mail-center/compose", {
         fromAddress: from,
         to: toList,
         ...(ccList.length ? { cc: ccList } : {}),
@@ -1452,7 +1440,7 @@ function MailCompose({
         ...(files.length > 0 ? { attachments: attachmentPayload(files) } : {}),
         ...(needsAck ? { needsAck: true } : {}),
       });
-      toast.success(sentToast(res.queued, "Email sent."));
+      announceSent(toast, res, "Email sent.");
       onSent();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't send email.");

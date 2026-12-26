@@ -11,7 +11,7 @@ const { apiGet, apiPost, apiPatch, apiDel, authUser, confirmAnswer, notified } =
   apiDel: vi.fn(),
   authUser: {
     current: { id: 7, name: "Nick" } as { id: number; name: string } | null,
-    can: { current: (_p: string) => true },
+    can: { current: (_p: string): boolean => true },
   },
   confirmAnswer: { current: true },
   notified: [] as Array<{ title: string; body?: unknown }>,
@@ -323,5 +323,18 @@ describe("MobileAnnouncements — Remind tells the truth", () => {
     await waitFor(() =>
       expect(apiPost).toHaveBeenCalledWith("/api/announcements/a1/remind", { scope: "all" }),
     );
+  });
+});
+
+describe("MobileAnnouncements without the members right", () => {
+  afterEach(cleanup);
+
+  it("does not ask for the member records", async () => {
+    authUser.can.current = (p: string) => p !== "users.read";
+    apiGet.mockReset();
+    mountWith([notice()]);
+    await waitFor(() => expect(apiGet.mock.calls.map((c) => c[0])).toContain("/api/positions"));
+    expect(apiGet.mock.calls.map((c) => c[0])).not.toContain("/api/users");
+    authUser.can.current = () => true;
   });
 });

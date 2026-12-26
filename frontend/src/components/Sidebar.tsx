@@ -1,3 +1,4 @@
+import { lazy } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { BACKDATE_DECIDER_PERMS } from "../vendor/scm/lib/payment-backdate-perms";
 import { HR_PAGE_PERMS } from "../lib/hrPagePerms";
@@ -75,7 +76,7 @@ import { REPORT_NAV_MEMBERS } from "../pages/scm-v2/reports-catalog";
 import { readLastReport } from "../pages/scm-v2/reports/lastReport";
 import { useItSupportConnected, withoutUnconnectedItSupport } from "../hooks/useItSupportConnected";
 import { CompanyMark } from "./CompanyMark";
-import { PresencePanel } from "./PresencePanel";
+import { LazySlot } from "./LazySlot";
 import { GlobalSearchTrigger } from "./GlobalSearch";
 import { NotificationBell } from "./NotificationBell";
 import {
@@ -83,6 +84,8 @@ import {
   type ApprovalBadgeSource,
   BADGE_MEANING,
 } from "../hooks/useAmendmentApprovals";
+
+const PresencePanel = lazy(() => import("./PresencePanel").then((m) => ({ default: m.PresencePanel })));
 
 function prefetchRoute(href: string): void {
   void import("../lib/prefetch-routes").then((m) => m.prefetchRoute(href)).catch(() => {});
@@ -1231,7 +1234,9 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Prop
 
       {user && (
         <div className="lg:hidden">
-          <PresencePanel collapsed={collapsed} />
+          <LazySlot resetKey="presence-panel" fallback={null}>
+            <PresencePanel collapsed={collapsed} />
+          </LazySlot>
         </div>
       )}
 

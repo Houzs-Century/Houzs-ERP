@@ -13,6 +13,7 @@ What a signed-in member can change about their OWN account — display name, pas
 
 ## Rules that must not break
 
+- `POST /api/auth/forgot-password` answers the same for every address. When the password reset channel is off, or a mail was refused for the email limit in the last hour with none sent since, it answers `notice` (ask a manager or IT) for every address, decided before any account is read; no link is made.
 - Disabling 2FA is gated identically on both surfaces, and the gate is the SERVER's — a code must always be posted to `/api/totp/disable`. The two surfaces may differ only in how they collect that code (desktop: an in-app prompt dialog; mobile: an inline field, since a browser `prompt()` is suppressed in several webviews and an installed PWA). A disable control that doesn't carry a code is a downgrade, not a simplification.
 - The TOTP secret and backup codes exist in React state and NOWHERE else — no localStorage, sessionStorage, cookie, console, or query string. The setup key is rendered once because the member must copy it into an authenticator app; that is its only appearance.
 - Backup codes are shown once and leave the screen only on explicit acknowledgment — never persisted (that would violate the rule above). On mobile they render as a full-viewport overlay specifically to survive a stray back-tap.

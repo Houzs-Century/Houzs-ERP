@@ -74,7 +74,6 @@ export const Currencies = () => {
       <PageHeader
         eyebrow="Finance · Setup"
         title="Currencies"
-        description="The currency master and each currency’s rate to MYR"
         actions={
           <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
             <Plus {...ICON} />

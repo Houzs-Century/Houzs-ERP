@@ -185,7 +185,7 @@ export function PayRulesTab() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const today = rules.data?.today ?? "";
-  const inForce = rules.data?.effectiveToday ?? DEFAULT_PAY_RULES;
+  const inForce = rules.data ? rules.data.effectiveToday : null;
   const versions = rules.data?.versions ?? [];
   const field = (k: string, v: string) => setDraft((d) => (d ? { ...d, [k]: v } : d));
   const draftRules = draft ? rulesOf(draft) : null;
@@ -241,13 +241,18 @@ export function PayRulesTab() {
       <HrPageHeader
         title="Pay Rules"
         subtitle="Shift, lateness, overtime and statutory rates; a change is scheduled from a date"
-        actions={canManage && !draft ? <button type="button" className={hrPrimaryBtn} onClick={() => setDraft(draftOf(inForce))}>Schedule a change</button> : undefined}
+        actions={canManage && inForce && !draft ? <button type="button" className={hrPrimaryBtn} onClick={() => setDraft(draftOf(inForce))}>Schedule a change</button> : undefined}
       />
       <div className="thin-scroll flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-6 py-4">
       {rules.error && <div className="rounded-xl border border-err/40 bg-err-bg p-3 text-[12px] text-err">{rules.error}</div>}
       <div className="rounded-xl border border-border bg-surface p-4">
         <p className="mb-3 text-[10.5px] font-bold uppercase tracking-brand text-ink-muted">In force today{today ? `, ${formatDate(today)}` : ""}</p>
-        <Summary r={inForce} />
+        {inForce ? <Summary r={inForce} /> : rules.error ? (
+          <p className="text-[13px] text-ink-secondary">
+            The rules in force could not be loaded, so nothing can be changed here yet.{" "}
+            <button type="button" className="min-h-[40px] font-semibold text-primary underline sm:min-h-0" onClick={rules.reload}>Try again</button>
+          </p>
+        ) : <p className="text-[13px] text-ink-secondary">Loading…</p>}
         <p className="mt-3 border-t border-border-subtle pt-2 text-[11px] text-ink-secondary">
           <b className="text-ink">Where to adjust</b>: per employee (salary with its effective date, Days / month, Hours / day, OT multiplier, statutory switches) in Employee Master;
           public holidays in Public Holidays; everything else by scheduling a change below. A change takes effect ON its date.

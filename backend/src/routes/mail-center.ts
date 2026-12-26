@@ -5,7 +5,7 @@ import type { Context } from "hono";
 import type { Env } from "../types";
 import type { AuthUser } from "../services/auth";
 import { hasPermission } from "../services/permissions";
-import { recipientList, sendEmail } from "../services/email";
+import { isQuotaRefusal, recipientList, sendEmail } from "../services/email";
 import { senderFrom } from "../lib/mail-sender";
 import { getBranding, getBrandingForCompany } from "../services/branding";
 import { toStoredMailAttachments, validateMailAttachments } from "../lib/mail-attachments";
@@ -482,7 +482,7 @@ function rowToMessage(r: MessageRow) {
     sentByUserId: r.sent_by_user_id ?? undefined,
     sentByName: r.sent_by_name ?? undefined,
     createdAt: r.created_at ?? "",
-    deliveryStatus: deliveryStatus(r.outbox_status ?? null, r.delivery_status ?? null),
+    deliveryStatus: deliveryStatus(r.outbox_status ?? null, r.delivery_status ?? null, r.outbox_error ?? null),
     deliveryReason: failureReason(r.outbox_status ?? null, r.outbox_error ?? null),
     skippedAttachments: parseSkippedAttachments(r.skipped_attachments),
   };
@@ -1864,7 +1864,7 @@ app.post("/threads/:id/reply", async (c) => {
   if (scope.userId != null) await setThreadRead(c.env.DB, id, scope.userId, true);
   await afterReplySent(c, id, thread.assigned_to_user_id ?? null, userId, fromName);
   if (ackPeople.length) await requestAcks(c.env, messageId, ackPeople, { subject, senderName: fromName });
-  return c.json({ ok: true, messageId, queued: result.status !== "sent" });
+  return c.json({ ok: true, messageId, queued: result.status !== "sent", limitReached: isQuotaRefusal(result.reason ?? null) });
 });
 
 app.post("/compose", async (c) => {
@@ -1993,7 +1993,7 @@ app.post("/compose", async (c) => {
   await storeAttachments(c.env.DB, c.env, messageId, toStoredMailAttachments(attachments));
 
   if (ackPeople.length) await requestAcks(c.env, messageId, ackPeople, { subject, senderName: fromName });
-  return c.json({ ok: true, threadId, messageId, queued: result.status !== "sent" }, 201);
+  return c.json({ ok: true, threadId, messageId, queued: result.status !== "sent", limitReached: isQuotaRefusal(result.reason ?? null) }, 201);
 });
 
 app.patch("/threads/:id", async (c) => {

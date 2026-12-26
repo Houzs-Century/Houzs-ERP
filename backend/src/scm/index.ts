@@ -179,6 +179,7 @@ import { isTripLocationPing } from "./lib/tripLocation";
 import { scmWriteFreeze } from "./lib/write-freeze";
 import { venturePortalKick } from "./lib/venture-portal-kick";
 import { forgetLiveMrpOnWrite } from "./lib/live-mrp-memo";
+import { unknownStatusInWords } from "./lib/unknown-status";
 import { migratedSoReadonly, migratedSoAmendmentReadonly } from "./lib/migrated-so-readonly";
 import { writeFreezeStatus } from "./routes/write-freeze-status";
 
@@ -212,6 +213,8 @@ scm.use('/*', venturePortalKick());
 /* HC-0002: the SO list and detail share one live MRP run for 30s per isolate;
    a successful write here drops it so the next read is fresh. lib/live-mrp-memo.ts. */
 scm.use('/*', forgetLiveMrpOnWrite());
+
+scm.use('/*', unknownStatusInWords());
 
 scm.route("/write-freeze", writeFreezeStatus);
 

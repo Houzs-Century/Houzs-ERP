@@ -3,7 +3,7 @@ import type { AuthUser } from "./auth";
 import { neverShownField, scrubShown } from "./audit-modules";
 import { bulkRowsFor } from "./mcp-bulk-store";
 import { fieldParts } from "./mcp-list-diff";
-import { approvalView, type ApprovalView } from "./mcp-approvals";
+import { approvalTitle, approvalView, parsed, type ApprovalView } from "./mcp-approvals";
 import { hasPermission } from "./permissions";
 
 type Db = Env["DB"];
@@ -97,13 +97,14 @@ export async function stopOthers(deps: StopDeps, me: AuthUser, id: string, now: 
     .prepare(
       `UPDATE mcp_pending_actions SET used_at = ?, outcome = 'rejected', outcome_note = ?
         WHERE id = ? AND user_id <> ? AND kind = 'route' AND used_at IS NULL AND expires_at > ? AND outcome = 'awaiting_approval'
-        RETURNING user_id, summary`,
+        RETURNING user_id, summary, payload_json`,
     )
     .bind(iso, `${STOP_NOTE_PREFIX} ${me.id}`, id, me.id, iso)
     .first<Obj>();
   if (!r) return { ok: false, status: 404, error: "Nothing to stop: it is no longer waiting, or it is your own (reject it in your own list)." };
   const ownerId = Number(r.user_id);
-  const title = s(r.summary).split("\n")[0].slice(0, 200);
+  const payload = parsed(s(r.payload_json));
+  const title = approvalTitle(payload && typeof payload === "object" ? (payload as Obj) : {}, s(r.summary)).slice(0, 200);
   await deps.audit({ entityId: id, summary: `${me.name} (Super Admin) stopped someone else's waiting AI change: ${title}`.slice(0, 500), meta: { confirmationId: id, ownerId, stoppedBy: me.id } });
   try {
     await deps.notify(ownerId, `Your AI change was stopped: ${title}`.slice(0, 160), "A Super Admin stopped it before it ran. Nothing was changed. Ask the AI again if it is still needed.");

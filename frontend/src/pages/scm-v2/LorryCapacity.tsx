@@ -2,14 +2,12 @@
 import { dailyTotalsByLorry, diffPct, fmtDrive, fmtKm, roadTotalsByLorry, useRoadDaily, useRoadFigures } from '../../vendor/scm/lib/lorry-routes-queries';
 import { LorryRoadDaily } from './LorryRoadDaily';
 import { ratePctText, useOnTime } from '../../vendor/scm/lib/on-time-queries';
-import { todayMyt } from '../../vendor/scm/lib/dates';
 import { useMemo, useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { fmtSen, fmtDate } from '@2990s/shared';
-import { PageHeader } from '../../components/Layout';
-import { StatCard } from '../../components/StatCard';
 import { DataTable, type Column } from '../../components/DataTable';
-import { cn } from '../../lib/utils';
+import { Panel, Toggle } from '../../components/scm-v2/OverviewKit';
+import { Tile } from '../../components/scm-v2/Charts';
 import {
   useLorryCapacity,
   useToggleLorryInHouse,
@@ -21,76 +19,11 @@ import { capacityFromOverview, capacityTotals, tripsText } from './logisticCapac
 import type { LorryRow } from './LogisticDailySection';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import styles from './LorryCapacity.module.css';
-import { DateField } from "../../vendor/scm/components/DateField";
 
-const DATE_INPUT =
-  'h-[30px] rounded-md border border-border bg-surface px-2 text-[12px] text-ink outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20';
-
-function SegmentedControl<T extends string>({
-  options, value, onChange, label,
-}: {
-  options: ReadonlyArray<{ key: T; label: string }>;
-  value: T;
-  onChange: (v: T) => void;
-  label: string;
-}) {
-  return (
-    <div
-      className="inline-flex items-center gap-0.5 rounded-md border border-border bg-surface p-1 shadow-stone"
-      role="group"
-      aria-label={label}
-    >
-      {options.map((o) => (
-        <button
-          key={o.key}
-          type="button"
-          aria-pressed={value === o.key}
-          className={cn(
-            'whitespace-nowrap rounded px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition-colors',
-            value === o.key
-              ? 'bg-primary text-white shadow-sm'
-              : 'text-ink-secondary hover:bg-primary-soft hover:text-primary',
-          )}
-          onClick={() => onChange(o.key)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-type RangePreset = 'last' | 'this' | 'next' | 'custom';
-
-function isoUTC(y: number, mZeroBased: number, d: number): string {
-  return new Date(Date.UTC(y, mZeroBased, d)).toISOString().slice(0, 10);
-}
-/* Counted from the Malaysian day: the UTC month still showed last month for the
-   first eight hours of every 1st (owner 2026-11-09). */
-function monthRange(offset: number): { from: string; to: string } {
-  const today = todayMyt();
-  const y = Number(today.slice(0, 4));
-  const m = Number(today.slice(5, 7)) - 1 + offset;
-  return { from: isoUTC(y, m, 1), to: isoUTC(y, m + 1, 0) };
-}
-function rangeForPreset(preset: RangePreset, custom: { from: string; to: string }): { from: string; to: string } {
-  if (preset === 'last') return monthRange(-1);
-  if (preset === 'this') return monthRange(0);
-  if (preset === 'next') return monthRange(1);
-  return custom;
-}
-
-const RANGE_TABS: Array<{ key: RangePreset; label: string }> = [
-  { key: 'last', label: 'Last Month' },
-  { key: 'this', label: 'This Month' },
-  { key: 'next', label: 'Next Month' },
-  { key: 'custom', label: 'Custom' },
-];
-
-const FLEET_TABS: Array<{ key: FleetFilter; label: string }> = [
-  { key: 'all', label: 'All' },
-  { key: 'internal', label: 'In-house' },
-  { key: 'outsourced', label: 'Outsourced' },
+const FLEET_TABS: Array<[FleetFilter, string]> = [
+  ['internal', 'In-house'],
+  ['outsourced', 'Outsourced'],
+  ['all', 'All'],
 ];
 
 const dash = '—';
@@ -123,7 +56,7 @@ export const LorryCapacity = ({ period, overviewLorries }: { period: { from: str
   const notify = useNotify();
   /* Own lorries by default (owner 2026-11-08); All and Outsourced stay one click away. */
   const fleetParam = (params.get('fleet') as FleetFilter) ?? 'internal';
-  const fleet: FleetFilter = FLEET_TABS.some((f) => f.key === fleetParam) ? fleetParam : 'internal';
+  const fleet: FleetFilter = FLEET_TABS.some(([key]) => key === fleetParam) ? fleetParam : 'internal';
   const { from, to } = period;
   const setFleet = (f: FleetFilter) => {
     const next = new URLSearchParams(params);
@@ -245,38 +178,40 @@ export const LorryCapacity = ({ period, overviewLorries }: { period: { from: str
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [toggleInHouse, setRepair, from, to, notify, roadBy, dailyBy, onTimeBy]);
 
+  const plural = (n: number, one: string, more: string) => `${numOrDash(n)} ${n === 1 ? one : more}`;
+  const util = totals.utilisation;
+
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[12.5px] text-ink-secondary">
-          {fmtDate(from)} – {fmtDate(to)} · KL, Southern and Northern · a run of under 3 orders is half a trip, as on Deliveries
-        </p>
-        <SegmentedControl label="Fleet" options={FLEET_TABS} value={fleet} onChange={setFleet} />
-      </div>
-
-
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard label="Lorries" value={numOrDash(totals.lorries)} />
-        <StatCard label="Total Trips" value={tripsText(totals.total_trips)} />
-        <StatCard label="Available Days" value={numOrDash(totals.available_days)} />
-        <StatCard label="Utilisation" value={pctOrDash(totals.utilisation)} />
-        <StatCard label="Orders/Delivery Trip" value={numOrDash(totals.orders_per_delivery_trip, 2)} />
-        <StatCard label="Delivery Revenue" value={centiOrDash(totals.delivery_revenue_sen)} />
-        <StatCard label="Revenue/Order" value={centiOrDash(totals.revenue_per_order_sen)} />
-        <StatCard label="Revenue/Trip" value={centiOrDash(totals.revenue_per_trip_sen)} />
-      </div>
-
+    <div className="space-y-4">
+      <Panel phone="open" title="How full the lorries were" note={`${fmtDate(from)} – ${fmtDate(to)}`} how={[
+        'Used: trips divided by the days the lorries could go out.',
+        'A run of under 3 orders counts as half a trip, as on Deliveries.',
+        'KL, Southern and Northern only.',
+      ]}
+        right={<Toggle value={fleet} options={FLEET_TABS} onChange={setFleet} />}>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+          <Tile label="Used" tone={util == null ? 'muted' : util >= 1 ? 'good' : 'bad'} trend={null} onClick={null}
+            value={pctOrDash(util)} note={`${tripsText(totals.total_trips)} trips in ${plural(totals.available_days, 'day', 'days')}`} />
+          <Tile label="Lorries" tone="main" trend={null} onClick={null} value={numOrDash(totals.lorries)} note={fleet === 'internal' ? 'our own' : fleet === 'outsourced' ? 'outsourced' : 'own and outsourced'} />
+          <Tile label="Orders per delivery trip" tone="main" trend={null} onClick={null} value={numOrDash(totals.orders_per_delivery_trip, 2)} note="more is better" />
+          <Tile label="Delivered" tone="main" trend={null} onClick={null} value={centiOrDash(totals.delivery_revenue_sen)} note={totals.revenue_per_order_sen == null ? 'nothing delivered yet' : `${fmtSen(totals.revenue_per_order_sen)} an order`} />
+          <Tile label="Delivered per trip" tone="main" trend={null} onClick={null} value={centiOrDash(totals.revenue_per_trip_sen)} note="delivery trips only" />
+        </div>
       {data?.km_incomplete && (
-        <p role="status" className="mb-3 text-sm text-amber-700 dark:text-amber-300">Running cost not shown: {data.km_incomplete}</p>
+        <p role="status" className="mt-3 text-sm text-amber-700 dark:text-amber-300">Running cost not shown: {data.km_incomplete}</p>
       )}
+
+      </Panel>
 
       {/* Per-lorry metric table — the shared DataTable (owner 2026-07-25:
           every table = the SO sample). Sort / funnel filters / Columns drawer /
           CSV export / frozen header all come from the component. */}
+      <Panel phone="open" title="Each lorry" how={null}>
       <DataTable<LorryCapacityRow>
         tableId="lorry-capacity"
         exportName="lorry-capacity"
         columns={columns}
+        mobileCard={{ primary: 'plate', cells: ['utilisation', 'total_trips', 'deliveries', 'repair_days'] }}
         rows={filteredRows}
         loading={isLoading}
         error={error instanceof Error ? error.message : error ? String(error) : null}
@@ -289,6 +224,7 @@ export const LorryCapacity = ({ period, overviewLorries }: { period: { from: str
           totalRecords: filteredRows.length,
         }}
       />
+      </Panel>
 
       <LorryRoadDaily
         days={daily.data?.days ?? []}

@@ -22,6 +22,7 @@ export type MailVisibility = {
   myAddress: string | null;
   mailboxes: Array<{ address: string; label: string; reach: MailReach }>;
   sendFrom: string[];
+  notices?: { waitingForLimit: number; inboundStopped: { since: string; told: boolean } | null };
 };
 
 export const REACH_LABEL: Record<MailReach, string> = {

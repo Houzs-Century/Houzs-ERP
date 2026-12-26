@@ -250,8 +250,37 @@
    "before": "/api/record-reads/planning-job/:type/:id"
   },
   "PUT /api/pos-admin/events/:projectId": {
+   "open": true,
+   "body": [
+    "catalog_scope",
+    "item_ids",
+    "price_overrides",
+    "receipt_header",
+    "sst_default",
+    "stock_source_warehouse_id"
+   ],
+   "types": {
+    "catalog_scope": "string",
+    "item_ids": "array",
+    "price_overrides": "array",
+    "receipt_header": "string|null",
+    "sst_default": "boolean",
+    "stock_source_warehouse_id": "string|null"
+   },
+   "before": "/api/pos-admin/events/:projectId",
+   "review": "pos-event",
+   "reviewShows": [
+    "item_ids",
+    "price_overrides",
+    "stock_source_warehouse_id"
+   ],
+   "refuseKeys": [
+    "cashier_ids",
+    "terminal_ids"
+   ],
+   "refuseKeysWhy": "it decides who may sign in to the tills, so it is set only by the person in the ERP",
    "reason": "POS event setup: its cashier list decides who may sign in to the tills with a PIN; cashier PIN logins stay in the ERP",
-   "open": true
+   "cardReason": "it changes what a fair sells and at what price"
   },
   "PUT /api/pos-admin/settings/:group": {
    "tier": "high",
@@ -266,27 +295,46 @@
    "review": "pos-settings"
   },
   "PATCH /api/fleet-maintenance/off-road/:windowId/end": {
+   "open": true,
+   "body": [],
+   "before": "/api/record-reads/lorry-off-road/:windowId",
+   "cardNotes": [
+    "The fleet is shared, so this counts for both companies."
+   ],
    "reason": "delete is never offered through the AI connector (ending an off-road window deletes its maintenance row)",
-   "open": true
+   "review": "lorry-back",
+   "cardReason": "it puts a lorry back into planning for both companies"
   },
   "PUT /api/position-capabilities/:positionId": {
-   "reason": "a position's capabilities: who may do what (review 2026-12-15)",
-   "open": true,
-   "opensKeys": [
-    "capabilities"
-   ]
+   "tier": "never",
+   "reason": "what a position may do is decided only by a person"
   },
   "POST /api/announcements/:id/remind": {
+   "open": true,
+   "body": [
+    "scope"
+   ],
+   "types": {
+    "scope": "string"
+   },
+   "before": "/api/record-reads/announcements/:id",
+   "cardNotes": [
+    "The notice pops up again for everyone who can see it, including people who have already confirmed. Their confirmations stay on record."
+   ],
+   "requireBody": {
+    "scope": "unacked"
+   },
+   "requireBodyWhy": "a reminder goes only to people who have not confirmed yet, because reminding everyone would wipe the record of who has",
    "reason": "delete is never offered through the AI connector (remind wipes everyone's acknowledgements)",
-   "open": true
+   "review": "notice-reminder",
+   "namedBy": [
+    "title"
+   ],
+   "cardReason": "it puts the notice in front of staff again"
   },
   "PUT /api/scm/lorry-capacity/lorries/:id/repair-days": {
-   "reason": "replaces the lorry's repair window and deletes the previous one",
-   "open": true,
-   "opensKeys": [
-    "from",
-    "to"
-   ]
+   "tier": "never",
+   "reason": "it removes the lorry's earlier repair dates, which the AI cannot show you first"
   },
   "PATCH /api/scm/so-amendments/:id/approve-po": {
    "tier": "high",
@@ -397,12 +445,32 @@
    "open": true
   },
   "PATCH /api/pos-admin/cashiers/:id": {
-   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
    "open": true,
-   "opensKeys": [
-    "bank_note",
-    "role"
-   ]
+   "body": [
+    "name",
+    "phone",
+    "working_hours_note"
+   ],
+   "types": {
+    "name": "string",
+    "phone": "string|null",
+    "working_hours_note": "string|null"
+   },
+   "before": "/api/record-reads/pos-cashiers/:id",
+   "refuseKeys": [
+    "role",
+    "active",
+    "event_ids",
+    "max_discount_pct",
+    "bank_note"
+   ],
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP",
+   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
+   "namedBy": [
+    "code",
+    "name"
+   ],
+   "cardReason": "it changes a cashier's record"
   },
   "POST /api/pos-admin/cashiers": {
    "replacesRows": true,
@@ -542,7 +610,23 @@
   },
   "PUT /api/scm/accounting/forecast/performance": {
    "reason": "the handler hard-deletes on this body (a null cell takes the typed figure off): a delete under another name",
-   "open": true
+   "open": true,
+   "body": [
+    "cells",
+    "line",
+    "month"
+   ],
+   "types": {
+    "cells": "object",
+    "line": "string",
+    "month": "string"
+   },
+   "requireKeys": [
+    "cells",
+    "line",
+    "month"
+   ],
+   "warn": "Each department's cell is an amount or a percentage. An empty cell takes the typed figure off."
   },
   "PUT /api/scm/accounting/reports/cash-flow-forecast/inputs": {
    "replacesRows": true,
@@ -990,13 +1074,13 @@
    "requireBody": {
     "keepCounts": true
    },
-   "requireBodyWhy": "a reopen without it drops every count people entered"
+   "requireBodyWhy": "a stock take is reopened with its counts kept, because without that every count people entered would be lost"
   },
   "POST /api/scm/delivery-orders-mfg": {
    "requireBody": {
     "asDraft": true
    },
-   "requireBodyWhy": "without it the create ships the DO and emails the customer at once; create a draft, then confirm it with a status change, which shows who is emailed",
+   "requireBodyWhy": "a delivery order is made as a draft first, so no stock leaves and nobody is emailed yet; confirm it afterwards with a change of status, and that card shows who is emailed",
    "contactLocked": true,
    "newLists": [
     "items"
@@ -1006,7 +1090,7 @@
    "requireBody": {
     "asDraft": true
    },
-   "requireBodyWhy": "without it the create ships the DO and emails the customer at once; create a draft, then confirm it with a status change, which shows who is emailed",
+   "requireBodyWhy": "a delivery order is made as a draft first, so no stock leaves and nobody is emailed yet; confirm it afterwards with a change of status, and that card shows who is emailed",
    "contactLocked": true,
    "body": [
     "asDraft",
@@ -1246,12 +1330,48 @@
   "POST /api/scm/mfg-sales-orders/:docNo/cancel-request/approve": {
    "body": [
     "remark"
-   ]
+   ],
+   "before": "/api/scm/cancel-requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "id": "doc_key",
+    "param": "docNo",
+    "show": [
+     "doc_type",
+     "doc_number",
+     "doc_status_at_request",
+     "status",
+     "reason",
+     "requested_by_name",
+     "requested_at",
+     "l1_by_name"
+    ]
+   },
+   "reason": "an approval decision (security review 2026-12-25): the request is found in the list the person can see, shown with who asked and why, and pinned until the run"
   },
   "POST /api/scm/mfg-sales-orders/:docNo/cancel-request/reject": {
    "body": [
     "reason"
-   ]
+   ],
+   "before": "/api/scm/cancel-requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "id": "doc_key",
+    "param": "docNo",
+    "show": [
+     "doc_type",
+     "doc_number",
+     "doc_status_at_request",
+     "status",
+     "reason",
+     "requested_by_name",
+     "requested_at",
+     "l1_by_name"
+    ]
+   },
+   "reason": "an approval decision (security review 2026-12-25): the request is found in the list the person can see, shown with who asked and why, and pinned until the run"
   },
   "POST /api/scm/mfg-sales-orders/:docNo/cancel-request/withdraw": {
    "body": []
@@ -1264,12 +1384,48 @@
   "POST /api/scm/mfg-purchase-orders/:id/cancel-request/approve": {
    "body": [
     "remark"
-   ]
+   ],
+   "before": "/api/scm/cancel-requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "id": "doc_key",
+    "param": "id",
+    "show": [
+     "doc_type",
+     "doc_number",
+     "doc_status_at_request",
+     "status",
+     "reason",
+     "requested_by_name",
+     "requested_at",
+     "l1_by_name"
+    ]
+   },
+   "reason": "an approval decision (security review 2026-12-25): the request is found in the list the person can see, shown with who asked and why, and pinned until the run"
   },
   "POST /api/scm/mfg-purchase-orders/:id/cancel-request/reject": {
    "body": [
     "reason"
-   ]
+   ],
+   "before": "/api/scm/cancel-requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "id": "doc_key",
+    "param": "id",
+    "show": [
+     "doc_type",
+     "doc_number",
+     "doc_status_at_request",
+     "status",
+     "reason",
+     "requested_by_name",
+     "requested_at",
+     "l1_by_name"
+    ]
+   },
+   "reason": "an approval decision (security review 2026-12-25): the request is found in the list the person can see, shown with who asked and why, and pinned until the run"
   },
   "POST /api/scm/mfg-purchase-orders/:id/cancel-request/withdraw": {
    "body": []
@@ -1497,6 +1653,9 @@
    ]
   },
   "POST /api/scm/grns/from-pos": {
+   "cardNotes": [
+    "The receipt is POSTED at once: the stock goes in and the PO counts it as received."
+   ],
    "body": [
     "allocationMethod",
     "deliveryNoteRef",
@@ -2059,7 +2218,75 @@
   },
   "PATCH /api/meetings/rooms/:id": {
    "reason": "effectively a delete: it replaces the whole room, keys left out reset and every closed date is deleted, and no by-id reader can compare",
-   "open": true
+   "open": true,
+   "body": [
+    "active",
+    "address",
+    "advanceDays",
+    "bufferMin",
+    "closures",
+    "color",
+    "days",
+    "equipment",
+    "floor",
+    "location",
+    "maxHours",
+    "name",
+    "openFrom",
+    "openTo",
+    "seats"
+   ],
+   "requireKeys": [
+    "active",
+    "address",
+    "advanceDays",
+    "bufferMin",
+    "closures",
+    "color",
+    "days",
+    "equipment",
+    "floor",
+    "location",
+    "maxHours",
+    "name",
+    "openFrom",
+    "openTo",
+    "seats"
+   ],
+   "before": "/api/meetings/bootstrap",
+   "review": "in-list",
+   "inList": {
+    "key": "rooms",
+    "param": "id",
+    "show": [
+     "active",
+     "address",
+     "advanceDays",
+     "bufferMin",
+     "closures",
+     "color",
+     "days",
+     "equipment",
+     "floor",
+     "location",
+     "maxHours",
+     "name",
+     "openFrom",
+     "openTo",
+     "seats"
+    ],
+    "whole": true,
+    "from": {
+     "days": "open_days",
+     "openFrom": "open_from",
+     "openTo": "open_to",
+     "bufferMin": "buffer_min",
+     "maxHours": "max_hours",
+     "advanceDays": "advance_days"
+    }
+   },
+   "warn": "This replaces the whole room, its closed dates included.",
+   "toFrom": "date"
   },
   "POST /api/scm/po-amendments": {
    "body": [
@@ -2191,12 +2418,14 @@
   "PATCH /api/scm/so-amendments/:id/reject": {
    "body": [
     "reason"
-   ]
+   ],
+   "review": "amendment-reject"
   },
   "PATCH /api/scm/po-amendments/:id/reject": {
    "body": [
     "reason"
-   ]
+   ],
+   "review": "amendment-reject"
   },
   "PATCH /api/scm/so-amendments/:id/withdraw": {
    "body": [
@@ -2253,8 +2482,24 @@
     "key": "data",
     "show": [
      "title",
-     "approval_status",
-     "createdByName"
+     "approvalStatus",
+     "createdByName",
+     "category",
+     "requireAck",
+     "scheduledAt",
+     "expiresAt",
+     "targetType",
+     "targetDeptIds",
+     "targetPositionIds",
+     "targetUserIds",
+     "targetDivisions",
+     "excludedUserIds",
+     "targetCompanyIds",
+     "attachments"
+    ],
+    "text": [
+     "body",
+     "bodyHtml"
     ]
    },
    "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
@@ -2266,8 +2511,24 @@
     "key": "data",
     "show": [
      "title",
-     "approval_status",
-     "createdByName"
+     "approvalStatus",
+     "createdByName",
+     "category",
+     "requireAck",
+     "scheduledAt",
+     "expiresAt",
+     "targetType",
+     "targetDeptIds",
+     "targetPositionIds",
+     "targetUserIds",
+     "targetDivisions",
+     "excludedUserIds",
+     "targetCompanyIds",
+     "attachments"
+    ],
+    "text": [
+     "body",
+     "bodyHtml"
     ]
    },
    "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
@@ -2322,7 +2583,8 @@
      "amount_sen",
      "paid_at",
      "method",
-     "status"
+     "status",
+     "reason"
     ]
    },
    "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
@@ -2337,14 +2599,15 @@
      "amount_sen",
      "paid_at",
      "method",
-     "status"
+     "status",
+     "reason"
     ]
    },
    "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
   },
   "POST /api/pos-admin/terminals/:id/reconnect-approve": {
    "tier": "never",
-   "reason": "lets a POS device sign in again: a device credential (audit 2026-12-15)"
+   "reason": "it lets a till device sign in again, so only a person does it"
   },
   "POST /api/hr/overtime": {
    "tier": "high",
@@ -2374,12 +2637,33 @@
   },
   "PUT /api/hr/late-days": {
    "tier": "high",
-   "reason": "lateness decides the attendance allowance and the short-hour deduction (money)",
+   "reason": "lateness decides the attendance allowance and the pay deducted",
    "body": [
     "employeeId",
     "workDate",
     "lateMin",
     "reason"
+   ],
+   "types": {
+    "employeeId": "integer",
+    "workDate": "string",
+    "lateMin": "integer|null",
+    "reason": "string"
+   },
+   "review": "late-day",
+   "reviewShows": [
+    "employeeId",
+    "workDate",
+    "lateMin",
+    "reason"
+   ],
+   "addGates": [
+    {
+     "kind": "requirePermission",
+     "args": [
+      "hr.employees.manage"
+     ]
+    }
    ]
   },
   "POST /api/hr/pay-rules": {
@@ -2451,32 +2735,79 @@
    "open": true
   },
   "PATCH /api/positions/:id": {
+   "open": true,
+   "body": [
+    "sort_order"
+   ],
+   "types": {
+    "sort_order": "integer"
+   },
+   "before": "/api/record-reads/positions/:id",
+   "refuseKeys": [
+    "name",
+    "level",
+    "department_id",
+    "active"
+   ],
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP",
+   "cardNotes": [
+    "Departments and Titles are shared, so this changes it for both companies."
+   ],
    "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
-   "open": true
+   "namedBy": [
+    "name"
+   ],
+   "cardReason": "it changes the company's structure"
   },
   "POST /api/departments": {
    "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)",
    "open": true
   },
   "PATCH /api/departments/:id": {
+   "open": true,
+   "body": [
+    "color",
+    "description",
+    "headcount_target",
+    "sort_order"
+   ],
+   "types": {
+    "color": "string",
+    "description": "string|null",
+    "headcount_target": "integer|null",
+    "sort_order": "integer"
+   },
+   "before": "/api/record-reads/departments/:id",
+   "refuseKeys": [
+    "name",
+    "code",
+    "lead_user_id"
+   ],
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP",
+   "cardNotes": [
+    "Departments and Titles are shared, so this changes it for both companies."
+   ],
    "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)",
-   "open": true
+   "namedBy": [
+    "name"
+   ],
+   "cardReason": "it changes the company's structure"
   },
   "PUT /api/users/:id/full-access-granter": {
    "tier": "never",
-   "reason": "who may give full access is ticked by a person in the ERP (owner 2026-12-25)"
+   "reason": "who may give full access is ticked only by a person"
   },
   "PUT /api/position-policy/:positionId": {
-   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
-   "open": true
+   "tier": "never",
+   "reason": "what a position may see and do is decided only by a person"
   },
   "POST /api/scm/payment-requests/:id/official-doc": {
    "tier": "never",
-   "reason": "file upload: a binary body is a separate track (review 2026-12-15)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/payment-vouchers/split-pdf": {
    "tier": "never",
-   "reason": "file upload: a binary body is a separate track (review 2026-12-15)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/assr/:id/items": {
    "newLists": [
@@ -2521,14 +2852,14 @@
    "newLists": [
     "photoKeys"
    ],
-   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)",
+   "reason": "site photos are proof of the work, so only a person who was there adds them",
    "open": true
   },
   "POST /api/scm/delivery-orders-mfg/:id/pod-photos": {
    "newLists": [
     "photoKeys"
    ],
-   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)",
+   "reason": "site photos are proof of the work, so only a person who was there adds them",
    "open": true
   },
   "POST /api/fleet-maintenance/vehicles/:id/breakdowns": {
@@ -3392,18 +3723,11 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/ap-invoices/print-bundle": {
-   "body": [
-    "parts"
-   ],
-   "types": {
-    "parts": "array"
-   },
-   "inputLists": [
-    "parts"
-   ]
+   "tier": "never",
+   "reason": "it only puts files together to print: print them on the Supplier Bills screen"
   },
   "POST /api/scm/credit-notes": {
    "body": [
@@ -3459,11 +3783,11 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/credit-notes/scan/enqueue": {
    "tier": "never",
-   "reason": "file upload: its body is the file itself (base64), read by an outside model; it writes no business record"
+   "reason": "it only reads a photo or PDF you put in on the ERP page, and it saves no record"
   },
   "PATCH /api/scm/purchase-invoices/:id/hold": {
    "body": [
@@ -3489,7 +3813,7 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/grns/:id/files": {
    "body": [
@@ -3503,7 +3827,7 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/purchase-invoices/:id/files": {
    "body": [
@@ -3517,7 +3841,7 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/purchase-returns/:id/files": {
    "body": [
@@ -3531,7 +3855,7 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/mfg-purchase-orders/bulk-supplier-date": {
    "body": [
@@ -3863,15 +4187,15 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "POST /api/scm/payment-requests/read-bill": {
    "tier": "never",
-   "reason": "file upload: its body is the file itself (base64), read by an outside model; it writes no business record"
+   "reason": "it only reads a photo or PDF you put in on the ERP page, and it saves no record"
   },
   "POST /api/scm/payment-requests/read-bill/enqueue": {
    "tier": "never",
-   "reason": "file upload: its body is the file itself (base64), read by an outside model; it writes no business record"
+   "reason": "it only reads a photo or PDF you put in on the ERP page, and it saves no record"
   },
   "POST /api/scm/payment-vouchers": {
    "body": [
@@ -3945,7 +4269,7 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "PATCH /api/scm/payment-vouchers/:id/text": {
    "body": [
@@ -3968,7 +4292,7 @@
   },
   "POST /api/scm/payment-vouchers/extract/enqueue": {
    "tier": "never",
-   "reason": "file upload: its body is the file itself (base64), read by an outside model; it writes no business record"
+   "reason": "it only reads a photo or PDF you put in on the ERP page, and it saves no record"
   },
   "POST /api/scm/payment-vouchers/remind": {
    "body": [
@@ -4041,7 +4365,7 @@
     "mime": "string"
    },
    "tier": "never",
-   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
+   "reason": "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"
   },
   "PATCH /api/scm/purchase-consignment-receives/:id/cancel": {
    "body": [
@@ -4611,11 +4935,12 @@
    "reason": "Creates purchase invoices (money) and passes duplicateBill:'allow', skipping the duplicate supplier-bill refusal."
   },
   "POST /api/scm/scan-so/samples/:id/confirm": {
-   "before": "/api/record-reads/so-scan-samples/:id"
+   "tier": "never",
+   "reason": "it teaches the order scanner from a scan a person has just checked on the scan screen"
   },
   "POST /api/scm/slips/:session/confirm": {
    "tier": "never",
-   "reason": "file upload: the last step of an R2 upload (binary files are a separate track), and a size mismatch deletes the stored file"
+   "reason": "it is the last step of putting in a large file, which is done on the ERP page"
   },
   "POST /api/scm/mfg-sales-orders/:docNo/amendments/lane-preview": {
    "body": [
@@ -4810,6 +5135,9 @@
    ],
    "newLists": [
     "items"
+   ],
+   "cardNotes": [
+    "The customer is NOT sent the usual \"service request received\" WhatsApp for a case opened through the AI. Tell them yourself if they should know."
    ]
   },
   "POST /api/assr/:id/logistics": {
@@ -6658,7 +6986,15 @@
     "tier": "string"
    },
    "tier": "high",
-   "reason": "changes the price the 2990 POS sells sofas in these fabrics at (product pricing)"
+   "reason": "it changes the price 2990 sells sofas at",
+   "review": "fabric-tier",
+   "reviewShows": [
+    "ids",
+    "tier"
+   ],
+   "inputLists": [
+    "ids"
+   ]
   },
   "POST /api/scm/fabric-tracking/bulk-upsert": {
    "body": [
@@ -7106,12 +7442,12 @@
    "before": "/api/record-reads/lorries/:id"
   },
   "POST /api/scm/lorry-routes/legs": {
-    "tier": "never",
-    "reason": "sends the given points outside the company to a routing service, and writes nothing"
+   "tier": "never",
+   "reason": "it only asks an outside map service for a route, and it saves no record"
   },
   "POST /api/scm/lorry-routes/path": {
    "tier": "never",
-   "reason": "sends the given points outside the company to a routing service, and writes nothing"
+   "reason": "it only asks an outside map service for a route, and it saves no record"
   },
   "PATCH /api/scm/lorry-service-records/:id": {
    "before": "/api/record-reads/lorry-service-records/:id"
@@ -7140,7 +7476,9 @@
     "apply": "boolean",
     "from": "string",
     "to": "string"
-   }
+   },
+   "toFrom": "compartment code",
+   "warn": "Without apply true this only previews and changes nothing."
   },
   "POST /api/scm/mfg-products/batch-import": {
    "body": [
@@ -7399,7 +7737,8 @@
    "inputLists": [
     "from",
     "to"
-   ]
+   ],
+   "toFrom": "compartment codes"
   },
   "POST /api/scm/sofa-quick-picks": {
    "body": [
@@ -7530,7 +7869,7 @@
   },
   "POST /api/scm/trips/:id/location": {
    "tier": "never",
-   "reason": "the crew phone's own GPS ping (device telemetry): a proposed ping would be a made-up location"
+   "reason": "the crew's phone sends its own position, and the AI must not make one up"
   },
   "PATCH /api/scm/venues/:id": {
    "before": "/api/record-reads/project-venues/:id"
@@ -7619,16 +7958,39 @@
    "open": true
   },
   "PATCH /api/mail-center/addresses/:id": {
+   "open": true,
+   "body": [
+    "label"
+   ],
+   "types": {
+    "label": "string|null"
+   },
+   "before": "/api/record-reads/mailboxes/:id",
+   "refuseKeys": [
+    "assignedUserId",
+    "assignedUserName",
+    "assignedDept",
+    "assignedPosition",
+    "departmentId",
+    "active"
+   ],
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP",
+   "cardNotes": [
+    "Only the mailbox's label changes. Who can read it does not."
+   ],
    "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)",
-   "open": true
+   "namedBy": [
+    "address"
+   ],
+   "cardReason": "it changes a company mailbox"
   },
   "POST /api/hr/employees/bulk-link": {
    "reason": "links staff logins to employee records: identity and access, never through the AI (review 2026-12-17)",
    "open": true
   },
   "PATCH /api/scm/staff/by-user/:userId/showroom": {
-   "reason": "which showroom's data a staff login sees: access, never through the AI (round-2 review 2026-12-17)",
-   "open": true
+   "tier": "never",
+   "reason": "a person's showroom decides which sales they see, so it is set only by a person"
   },
   "POST /api/hr/employees/bulk-import": {
    "reason": "a bulk HR import is not an AI task, and its rows bind logins to employees (accountEmail or userId): never through the AI (round-3 review 2026-12-17)",
@@ -7679,7 +8041,7 @@
    "requireBody": {
     "asDraft": true
    },
-   "requireBodyWhy": "without it the create lands CONFIRMED and releases the order; the AI files a DRAFT and the person confirms it in the ERP, where the confirm gates (deposit, variants, dates) run",
+   "requireBodyWhy": "a sales order is made as a draft first; you confirm it yourself in the ERP, where the deposit, the choices on each item and the dates are checked",
    "newLists": [
     "items"
    ],
@@ -7795,7 +8157,7 @@
   },
   "POST /api/projects/:id/phase-photos": {
    "tier": "never",
-   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)"
+   "reason": "site photos are proof of the work, so only a person who was there adds them"
   },
   "POST /api/projects/:id/defects": {
    "refuseKeys": [
@@ -7855,15 +8217,15 @@
   },
   "POST /api/scm/hr/pos-2990/commission/*": {
    "tier": "never",
-   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+   "reason": "2990's commission scheme is kept in the 2990 POS, which the AI cannot open"
   },
   "PUT /api/scm/hr/pos-2990/commission/*": {
    "tier": "never",
-   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+   "reason": "2990's commission scheme is kept in the 2990 POS, which the AI cannot open"
   },
   "PATCH /api/scm/hr/pos-2990/commission/*": {
    "tier": "never",
-   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+   "reason": "2990's commission scheme is kept in the 2990 POS, which the AI cannot open"
   },
   "POST /api/pos-admin/events/:projectId/push": {
    "tier": "high",
@@ -7893,67 +8255,67 @@
   },
   "POST /api/agents/collection/proposals/decide": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/config-proposals/decide": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/cs/proposals/decide": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/delivery/proposals/decide": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/document/findings/resolve": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/feedback": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/gate": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/kill-all": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/kill-scopes": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/of/findings/resolve": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/pause": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/pms/proposals/decide": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/procurement/proposals/decide": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/run-now": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/agents/si/findings/resolve": {
    "tier": "never",
-   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+   "reason": "only a Super Admin starts, stops or teaches the ERP's own AI agents"
   },
   "POST /api/projects/import/csv": {
    "tier": "never",
-   "reason": "a CSV file import: its body is the file, not fields the AI can send or a person can review (audit 2026-12-17)"
+   "reason": "it brings in a whole file at once, which you could not check on a card first"
   },
   "PATCH /api/assr/portal/priority-targets": {
    "current": {
@@ -8957,13 +9319,8 @@
    }
   },
   "DELETE /api/position-policy/:positionId": {
-   "open": true,
-   "removes": {
-    "page": "/api/positions",
-    "list": "positions",
-    "key": "id",
-    "what": "a position's policy row"
-   }
+   "tier": "never",
+   "reason": "what a position may see and do is decided only by a person"
   },
   "DELETE /api/assr/:id{[0-9]+}/access/:userId{[0-9]+}": {
    "open": true,
@@ -9397,32 +9754,27 @@
    }
   },
   "POST /api/users/:id/reset-password": {
-   "open": true
+   "tier": "never",
+   "reason": "a password is reset only by a person in the ERP (owner 2026-12-23)"
   },
   "POST /api/users/:id/require-password-change": {
-   "open": true
+   "tier": "never",
+   "reason": "asking someone to change their password is done only by a person in the ERP (owner 2026-12-23)"
   },
   "POST /api/scm/threepl-logins/:id/people/:userId/status": {
    "open": true
   },
   "POST /api/pos-admin/cashiers/:id/pin": {
-   "open": true,
-   "typed": {
-    "key": "pin",
-    "label": "The PIN",
-    "rule": "^[0-9]{4,6}$"
-   }
+   "tier": "never",
+   "reason": "a cashier's PIN is set only by a person in the ERP (owner 2026-12-23)"
   },
   "POST /api/pos/admin-set-pin/:userId": {
-   "open": true,
-   "typed": {
-    "key": "pin",
-    "label": "The PIN",
-    "rule": "^[0-9]{4,6}$"
-   }
+   "tier": "never",
+   "reason": "a till PIN is set only by a person in the ERP (owner 2026-12-23)"
   },
   "POST /api/pos/admin-reset-pin/:userId": {
-   "open": true
+   "tier": "never",
+   "reason": "a till PIN is reset only by a person in the ERP (owner 2026-12-23)"
   },
   "POST /api/field-pin/:userId": {
    "open": true,
@@ -9469,10 +9821,23 @@
    "refuseKeysWhy": "a logo is a file in storage: the AI never names an existing stored file, so the logo is changed in the ERP"
   },
   "POST /api/hr/trip-pay/pull": {
-   "open": true
+   "open": true,
+   "body": [
+    "month"
+   ],
+   "types": {
+    "month": "string"
+   },
+   "requireKeys": [
+    "month"
+   ],
+   "warn": "This first removes the rows pasted from the sheet for this month, then reads Delivery Planning and the project setup and dismantle dates again: rows are added, updated or flagged. A month whose payroll is locked is refused."
   },
   "POST /api/scm/accounting/cash-vouchers/unlink": {
-   "open": true
+   "open": true,
+   "body": [
+    "jeNo"
+   ]
   },
   "DELETE /api/scm/delivery-rate-cards/areas/:areaId": {
    "open": true,
@@ -9500,6 +9865,331 @@
     "key": "id",
     "what": "an extra barcode on this POS item"
    }
+  },
+  "POST /api/scm/grns/from-po-items": {
+   "body": [
+    "allocationMethod",
+    "deliveryNoteRef",
+    "notes",
+    "picks",
+    "receivedDate"
+   ],
+   "newLists": [
+    "picks"
+   ],
+   "types": {
+    "picks": "array"
+   },
+   "cardNotes": [
+    "The receipt is POSTED at once: the stock goes in and the PO counts it as received. One receipt is made per supplier."
+   ],
+   "rowsNeed": {
+    "picks": {
+     "poItemId": "id",
+     "qty": "quantity"
+    }
+   }
+  },
+  "POST /api/scm/purchase-invoices/from-grn-items": {
+   "body": [
+    "dueDate",
+    "invoiceDate",
+    "notes",
+    "picks",
+    "supplierInvoiceNumber"
+   ],
+   "newLists": [
+    "picks"
+   ],
+   "types": {
+    "picks": "array"
+   },
+   "cardNotes": [
+    "The purchase invoice is POSTED at once, not saved as a draft. One invoice is made per supplier and currency."
+   ],
+   "rowsNeed": {
+    "picks": {
+     "grnItemId": "id",
+     "qty": "quantity"
+    }
+   }
+  },
+  "POST /api/projects/:id/sales-attendees": {
+   "body": [
+    "sales_rep_id",
+    "user_id"
+   ],
+   "types": {
+    "sales_rep_id": "integer",
+    "user_id": "integer"
+   }
+  },
+  "POST /api/scm/accounting/cash-vouchers/link": {
+   "body": [
+    "jeNo",
+    "payments"
+   ]
+  },
+  "POST /api/scm/accounting/customer-deposits/use": {
+   "body": [
+    "jeNo",
+    "payments"
+   ]
+  },
+  "POST /api/scm/accounting/customer-deposits/undo": {
+   "body": [
+    "jeNo"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/payments": {
+   "needsSlip": "unless-converted"
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/payment-backdate-requests": {
+   "needsSlip": "always"
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/payments/:id/slip": {
+   "needsSlip": "always"
+  },
+  "POST /api/scm/payment-vouchers/:id/approve": {
+   "cardNotes": [
+    "Approving also POSTS the voucher to the accounts."
+   ]
+  },
+  "POST /api/it-support/tickets": {
+   "tier": "normal",
+   "reason": "",
+   "body": [
+    "description",
+    "module",
+    "occurred_at",
+    "priority",
+    "title",
+    "type"
+   ],
+   "types": {
+    "description": "string",
+    "module": "string",
+    "priority": "string",
+    "title": "string",
+    "type": "string",
+    "occurred_at": "string"
+   },
+   "mustHave": [
+    "title"
+   ],
+   "cardNotes": [
+    "This goes to IT under your name. Pictures and files are not included: add them on the IT Support page."
+   ]
+  },
+  "POST /api/it-support/tickets/:code/replies": {
+   "tier": "normal",
+   "reason": "",
+   "body": [
+    "body"
+   ],
+   "types": {
+    "body": "string"
+   },
+   "mustHave": [
+    "body"
+   ],
+   "namedBy": [
+    "code",
+    "title"
+   ],
+   "cardNotes": [
+    "This is sent to IT as your reply. Pictures and files are not included: add them on the IT Support page."
+   ]
+  },
+  "DELETE /api/projects/checklist/attachments/:attId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a file on a project task",
+    "gone": "It leaves the task, and the task's history says who removed it. The AI cannot bring it back."
+   },
+   "before": "/api/record-reads/project-checklist-attachments-live/:attId"
+  },
+  "DELETE /api/scm/sofa-combos/:id": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a sofa combo price",
+    "show": [
+     "base_model",
+     "modules",
+     "tier",
+     "label",
+     "customer_id",
+     "supplier_id",
+     "prices_by_height",
+     "selling_prices_by_height",
+     "pwp_prices_by_height",
+     "effective_from",
+     "notes"
+    ]
+   },
+   "before": "/api/record-reads/sofa-combo-live/:id"
+  },
+  "DELETE /api/fleet-maintenance/work-orders/:woId/parts/:partId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a part on this lorry work order"
+   },
+   "before": "/api/record-reads/lorry-work-order-parts/:woId/:partId"
+  },
+  "DELETE /api/fleet-maintenance/compliance-attachments/:attId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a file on a lorry's road tax, insurance or inspection record"
+   },
+   "before": "/api/record-reads/lorry-compliance-attachments/:attId"
+  },
+  "DELETE /api/scm/accounting/daily-bank/skips/:pvId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "the tick that says this payment voucher is already inside the bank's starting balance",
+    "gone": "Only the tick goes: the cash book takes this voucher off again. The voucher and the books do not change.",
+    "show": [
+     "ticked_by",
+     "ticked_at"
+    ],
+    "about": {
+     "page": "/api/scm/payment-vouchers/:pvId",
+     "show": [
+      "pv_number",
+      "payee_name",
+      "voucher_date",
+      "total_sen"
+     ]
+    }
+   },
+   "before": "/api/record-reads/daily-bank-skips/:pvId",
+   "addGates": [
+    {
+     "kind": "requireHouzsPerm",
+     "args": [
+      "scm.payment_voucher.post"
+     ]
+    }
+   ]
+  },
+  "DELETE /api/project-forecast/:projectId/:line": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a typed forecast amount on this project",
+    "show": [
+     "line_key",
+     "amount_sen"
+    ],
+    "about": {
+     "page": "/api/projects/:projectId",
+     "show": [
+      "code",
+      "name"
+     ]
+    }
+   },
+   "before": "/api/record-reads/project-forecast/:projectId/:line"
+  },
+  "DELETE /api/scm/fabric-tier-addon/compartment-special/:compartmentId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a sofa compartment's own fabric tier add-on"
+   },
+   "before": "/api/record-reads/compartment-fabric-tier-overrides/:compartmentId"
+  },
+  "DELETE /api/attendance/leave/:id": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "page": "/api/attendance/leave",
+    "list": "mine",
+    "key": "id",
+    "what": "your own leave request, which nobody has answered yet",
+    "only": {
+     "status": [
+      "PENDING"
+     ]
+    },
+    "gone": "It is deleted with any certificate or receipt attached to it, and the AI cannot bring it back."
+   }
+  },
+  "DELETE /api/table-layouts/:tableKey": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "your own column layout on this screen",
+    "gone": "The screen goes back to the company's default layout for you."
+   },
+   "before": "/api/record-reads/table-layouts-own/:tableKey"
+  },
+  "DELETE /api/table-layouts/:tableKey/layouts/:id": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "page": "/api/table-layouts/:tableKey/layouts",
+    "list": "layouts",
+    "key": "id",
+    "what": "a layout you saved by name"
+   },
+   "addGates": [
+    {
+     "kind": "requirePermission",
+     "args": [
+      "*"
+     ]
+    }
+   ]
+  },
+  "POST /api/attendance/leave": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "body": [
+    "amountSen",
+    "endDate",
+    "leaveType",
+    "reason",
+    "startDate"
+   ],
+   "types": {
+    "amountSen": "integer|null",
+    "endDate": "string",
+    "leaveType": "string",
+    "reason": "string",
+    "startDate": "string"
+   },
+   "plainToo": true,
+   "warn": "A leave type that needs a certificate or a receipt is refused by the ERP from here: apply for it in the ERP, with the file."
+  },
+  "PATCH /api/scm/purchase-invoices/:id/payment": {
+   "tier": "never",
+   "reason": "this old way of paying a supplier bill is closed in the ERP: make a payment voucher for it instead"
+  },
+  "POST /api/scm/scan-so/warm": {
+   "tier": "never",
+   "reason": "it only gets the order scanner ready, and the scan screen does that by itself"
+  },
+  "POST /api/scm/scan-so/rules/:salesperson/distill": {
+   "tier": "never",
+   "reason": "the order scanner learns from corrected scans by itself"
+  },
+  "POST /api/projects/:id/finance/recompute-auto": {
+   "tier": "never",
+   "reason": "the ERP works these project costs out by itself, and no screen has this button"
+  },
+  "POST /api/scm/mfg-sales-orders/recompute-allocation": {
+   "tier": "never",
+   "reason": "the ERP sets stock aside for orders by itself, and no screen has this button"
+  },
+  "POST /api/scm/payment-vouchers/print-bundle": {
+   "tier": "never",
+   "reason": "it only puts files together to print: print them on the Payment Vouchers screen"
   }
  }
 }

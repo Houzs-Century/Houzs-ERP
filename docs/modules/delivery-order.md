@@ -35,6 +35,9 @@ Money is integer sen; dates are stored UTC and shown DD/MM/YYYY.
 - Finance visibility (`canViewScmFinance`) — without it `DO_FINANCE_KEYS` (cost, margin, per-category subtotals) are stripped from list and detail; `local_total_sen` stays visible.
 - `scm.warehouse.inventory` — the Loading List (`GET /api/scm/loading-list`), read-only.
 - `/api/public/do-scan/*` has no login: the token printed on the paper is the credential.
+  In a basket, every code that names nothing is counted (30 per address, 600 in all,
+  per 15 minutes). Past that only the unknown codes are refused; the real papers in the
+  same basket go on.
 - Endpoints: see `docs/generated/route-capability-matrix.csv`.
 
 ## Rules that must not break

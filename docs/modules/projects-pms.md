@@ -43,6 +43,12 @@ via public no-login share links — outside contractors and brand partners.
 
 ## Permissions
 
+PIC lists (desktop and phone) read `GET /api/projects/people`
+(`requirePageAccess("projects.list")`): id, name, department and `selectable`
+(active, not outsourced) of the active company's people; the lists show the
+selectable ones in Sales departments. No
+`users.read` needed.
+
 Access is layered on **four independent axes** — do not conflate them:
 
 1. **Page entry**, by POSITION, resolved in code by
@@ -257,6 +263,11 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
   `projects/<id>/`, `project-phase-photos/<id>/` or `task-attach/<itemId>/` key must
   be in the caller's company. A new `POD_BUCKET` writer outside this module must add
   its prefix there; `backend/tests/projectAttachmentKeyGate.test.ts` fails until it does.
+  It is then answered only to somebody who may open the record (`refuseProjectFileKey`):
+  the Projects page or a crew seat; crew-only staff their own events plus Defect List
+  pictures; `ledger-` / `payment-` files need the finance / payment right; a `slips/`
+  key only when filed as a phase photo. A phase photo or public schedule / plan file
+  must sit in that event's own folder, with a type the upload route takes.
 - Project activity ALERTS (bell number, browser pop-up, list dots: `GET /api/notifications?unread=1`, `unread_by_project`, `total_unread`) reach only people ON the project (PIC, sales attending, setup / dismantle driver or helper by id or crew name, checklist item owner), plus every project for a role that names `projects.manage` (`*` alone is not the desk). `alertProjectsCondition` in `routes/notifications.ts`; reading the project and its activity is not narrowed. The phone reads the same feed (`NotificationsProvider` in `auth/AuthGate.tsx`, around both shells): Profile > Inbox, its red number and the Profile tab's; a row opens the project.
 
 ## Gotchas

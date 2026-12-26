@@ -83,7 +83,9 @@ vi.mock("../api/client", async () => {
         if (path.startsWith("/api/projects/venues"))
           return { data: [{ id: 1, name: "MITEC", state: "KL" }] };
         if (path.startsWith("/api/projects/sales-rep-options")) return { data: [] };
-        if (path.startsWith("/api/users")) return { users: [] };
+        if (path === "/api/projects/people")
+          return { people: [{ id: 21, name: "Sales Aina", department_name: "Sales", selectable: true }, { id: 22, name: "Store Ben", department_name: "Warehouse", selectable: true }] };
+        if (path.startsWith("/api/users")) throw new Error("403");
         return { data: [] };
       }),
       post: vi.fn(async () => ({ ok: true })),
@@ -212,5 +214,15 @@ describe("ProjectDetail — Edit project details", () => {
     await new Promise((r) => setTimeout(r, 400));
     expect(screen.queryByRole("button", { name: /^edit$/i })).toBeNull();
     expect(screen.getByRole("button", { name: /done/i })).toBeTruthy();
+  });
+});
+
+describe("ProjectDetail — PIC picker", () => {
+  afterEach(cleanup);
+
+  it("names the Sales colleagues from the project name list", async () => {
+    renderDetail();
+    expect(await screen.findByRole("option", { name: "Sales Aina" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "Store Ben" })).toBeNull();
   });
 });

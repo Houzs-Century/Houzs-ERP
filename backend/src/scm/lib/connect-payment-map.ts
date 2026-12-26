@@ -56,16 +56,29 @@ export type SoMatchResult =
  */
 export function classifySoMatch(hits: SoMatchRow[], orderRef: string): SoMatchResult {
   const ref = orderRef.trim();
-  if (ref === '') return { ok: false, reason: 'order_ref is blank' };
+  if (ref === '') return { ok: false, reason: 'The payment has no order number.' };
   const byDoc = hits.filter((h) => h.doc_no === ref);
   if (byDoc.length === 1) return { ok: true, docNo: byDoc[0].doc_no };
   if (byDoc.length > 1) {
-    return { ok: false, reason: `order_ref ${ref} matched ${byDoc.length} sales orders by doc_no` };
+    return { ok: false, reason: `${byDoc.length} Sales Orders have the number ${ref}.` };
   }
   const byLinked = hits.filter((h) => h.linked_ac_docno === ref);
   if (byLinked.length === 1) return { ok: true, docNo: byLinked[0].doc_no };
   if (byLinked.length > 1) {
-    return { ok: false, reason: `order_ref ${ref} matched ${byLinked.length} sales orders by AutoCount number` };
+    return { ok: false, reason: `${byLinked.length} Sales Orders have the AutoCount number ${ref}.` };
   }
-  return { ok: false, reason: `no sales order found for order_ref ${ref}` };
+  return { ok: false, reason: `No Sales Order has the number ${ref}.` };
+}
+
+/** The company's own online sub-type for a Connect push. A company whose list has
+ *  no DuitNow books it as Bank Transfer, the way its staff key it by hand; any
+ *  other unknown sub-type is null and waits for a person. */
+export function connectOnlineType(
+  snap: (value: string) => string | null,
+  raw: string | null | undefined,
+): { value: string | null; paidAs: string | null } {
+  const v = String(raw ?? '').trim();
+  const own = v ? snap(v) : null;
+  if (own || v.toLowerCase() !== 'duitnow') return { value: own, paidAs: null };
+  return { value: snap('Bank Transfer'), paidAs: 'DuitNow' };
 }

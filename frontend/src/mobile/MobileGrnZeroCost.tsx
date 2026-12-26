@@ -133,7 +133,7 @@ export function MobileGrnZeroCostSheet({ grnId, refusal, onClose, onPosted }: {
         {unaddressable.length > 0 && (
           <p style={{ margin: "0 0 14px", fontSize: 12, lineHeight: 1.5, color: "var(--hz-c-err)" }}>
             {unaddressable.length} refused line{unaddressable.length === 1 ? "" : "s"} came back without a line id, so
-            {unaddressable.length === 1 ? " it" : " they"} cannot be corrected from here. Open this receipt on desktop.
+            {unaddressable.length === 1 ? " it" : " they"} cannot be corrected from here. Open this receipt with Full page.
           </p>
         )}
 

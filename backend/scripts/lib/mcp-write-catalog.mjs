@@ -32,58 +32,58 @@ export function moduleOf(path) {
 }
 
 const NEVER_SEGMENTS = {
-  auth: "sign-in, sign-out and passwords",
-  totp: "two-factor sign-in",
-  "field-pin": "sign-in PIN",
-  mcp: "the AI Connector itself (OAuth and tokens)",
-  "mcp-admin": "the AI Connector's own admin and switches: the AI must never turn on its own permissions",
-  public: "public no-login route",
-  portal: "public portal without a staff login",
-  "supplier-portal": "supplier portal token route, not a staff login",
-  track: "public tracking link",
-  survey: "public survey link",
-  sync: "machine-to-machine sync",
-  connect: "machine-to-machine service route",
-  "chat-callback": "webhook from the chat provider",
-  "client-errors": "browser error beacon, not a business write",
-  presence: "online-presence heartbeat, not a business write",
-  push: "this browser's push subscription (a device token)",
-  "pos-device": "POS device pairing token",
-  "delivery-sheet": "driver token route, not a staff login",
-  "assr-form-intake": "public service-case form for customers",
-  branding: "the company's payment details printed on every invoice: a changed bank account is a fraud route",
-  users: "staff accounts: password, email, role and status are never changed by an AI",
-  roles: "roles and their permissions: the AI must never widen anyone's access",
-  agents: "the ERP's own AI agents (runs and proposal decisions): an AI must not approve another AI's proposal",
+  auth: "signing in, signing out and passwords are for the person only",
+  totp: "the code step of signing in (two-factor) is for the person only",
+  "field-pin": "a sign-in PIN is for the person only",
+  mcp: "this is the AI Connector's own sign-in to the ERP",
+  "mcp-admin": "these are the AI Connector's own settings, and the AI must never give itself more access",
+  public: "this is a public page that people open without signing in",
+  portal: "this is a public page for customers, not for staff",
+  "supplier-portal": "suppliers do this themselves on the supplier portal",
+  track: "customers do this themselves on the public tracking page",
+  survey: "customers do this themselves on the public survey page",
+  sync: "our systems do this between themselves, nobody does it by hand",
+  connect: "our systems do this between themselves, nobody does it by hand",
+  "chat-callback": "Houzs Connect sends the customer's answer here by itself, nobody does it by hand",
+  "client-errors": "the screen sends this by itself when something goes wrong on it, nobody does it by hand",
+  presence: "the screen sends this by itself to show who is online, nobody does it by hand",
+  push: "each person turns on notifications on their own phone or computer",
+  "pos-device": "a till is connected to the ERP only by a person at that till",
+  "delivery-sheet": "drivers do this themselves on their delivery sheet",
+  "assr-form-intake": "customers fill in this public form themselves",
+  branding: "the company's logo and printed details are changed by a person in the ERP: a wrong one goes out on every invoice",
+  users: "it is part of a person's sign-in account, so that person or an admin changes it",
+  roles: "roles decide what people may do, and the AI must never give anyone more access",
+  agents: "one AI must not approve what another AI suggests",
 };
 
 const NEVER_PATH = [
-  [/\/(webhook|webhooks|cron|internal)(\/|$)/, "webhook, cron or internal route"],
-  [/\/impersonate(\/|$)/, "log in as another person: creates a sign-in session"],
-  [/\/(reset-password|resend-invite|require-password-change|invite|invitations)(\/|$)/, "account invitation or password"],
-  [/\/threepl-logins(\/|$)/, "a 3PL company's sign-in: invitation, password link or access"],
-  [/\/totp(\/|$)/, "two-factor sign-in"],
-  [/\/(tokens?|api-keys?|scan-token|share-token)(\/|$)/, "creates or changes an access token"],
-  [/\/(upload|uploads|upload-url|upload-thumb|presign)(\/|$)/, "file upload: binary files are a separate track"],
-  [/\/([a-z]+-)*(web-session|session-exchange|login|logout)(\/|$)/, "creates or ends a sign-in session: its answer is a credential"],
-  [/\/([a-z]+-)*pins?(\/|$)/, "sets, resets or checks a PIN"],
-  [/\/(secret|secrets|connection|connections|integration|integrations|drain|queue-undelivered|requeue|send-now|probe)(\/|$)/, "an integration's URL, scope, secret or key, or a manual push: ERP data leaves the company"],
-  [/\/([a-z]+-)*(push|sync|resync|pull)(-[a-z]+)*(\/|$)/, "a manual push or sync to another system"],
-  [/\/(share-link|share)(\/|$)/, "creates a share link: data leaves the staff login"],
-  [/\/([a-z]+-)*(track|sales|supplier|survey|public|portal|customer|guest|magic|access|download|view)-(link|links|token|tokens)(\/|$)/, "mints a public link or token: data leaves the staff login"],
-  [/^\/api\/meetings\/(links(\/|$)|meet-link$)/, "a public meeting or booking link: outsiders join or book through it"],
-  [/^(?!\/api\/scm\/(mfg-purchase-orders|purchase-consignment-orders)\/:id\/send-to-supplier$).*\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)/, "sends a message or document outside the company: only the named mail tools (a PO or PC Order to its own supplier excepted, owner 2026-12-15)"],
-  [/\/(device|devices)\/(register|pair)|\/(pairing|pair|register-device)(\/|$)/, "registers or pairs a device: its answer is a device credential"],
-  [/^\/api\/admin\/health\/autocount\//, "pulls from or pushes to AutoCount by hand: IT only, from the admin health page"],
-  [/^\/api\/scm\/sofa-combos\/retire$/, "soft-deletes sofa combos: a delete under another name"],
-  [/geoapify/, "spends the paid route-planning quota (5 plans a day)"],
-  [/^\/api\/mail-center\/(compose|threads\/:[^/]+\/reply|outbox\/:[^/]+\/resend)$/, "sends email: only propose_email / propose_mail_reply, which keep recipients to the thread or company domain, send no bcc or attachments and have their own switch"],
-  [/^\/api\/assr\/:[^/]+\/notes$/, "adds a service-case note: only propose_note, with its own switch"],
-  [/^\/api\/(settings\/email|mail-center\/test-inject)(\/|$)/, "mail server settings and test sends"],
+  [/\/(webhook|webhooks|cron|internal)(\/|$)/, "the ERP does this by itself, nobody does it by hand"],
+  [/\/impersonate(\/|$)/, "opening the ERP as another person is done only by a person who holds that right"],
+  [/\/(reset-password|resend-invite|require-password-change|invite|invitations)(\/|$)/, "invitations and passwords are handled only by a person"],
+  [/\/threepl-logins(\/|$)/, "the sign-in of a 3PL company is handled only by a person"],
+  [/\/totp(\/|$)/, "the code step of signing in (two-factor) is for the person only"],
+  [/\/(tokens?|api-keys?|scan-token|share-token)(\/|$)/, "it makes a key (token) that opens the system, so only a person does it"],
+  [/\/(upload|uploads|upload-url|upload-thumb|presign)(\/|$)/, "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)"],
+  [/\/([a-z]+-)*(web-session|session-exchange|login|logout)(\/|$)/, "signing in or out (a sign-in session) is for the person only"],
+  [/\/([a-z]+-)*pins?(\/|$)/, "a PIN is set, reset or checked only by a person"],
+  [/\/(secret|secrets|connection|connections|integration|integrations|drain|queue-undelivered|requeue|send-now|probe)(\/|$)/, "it changes or starts sending ERP data outside the company, so only a person does it"],
+  [/\/([a-z]+-)*(push|sync|resync|pull)(-[a-z]+)*(\/|$)/, "sending data to or from another system by hand is done only by a person"],
+  [/\/(share-link|share)(\/|$)/, "it makes a link that people outside the company can open, so only a person makes it"],
+  [/\/([a-z]+-)*(track|sales|supplier|survey|public|portal|customer|guest|magic|access|download|view)-(link|links|token|tokens)(\/|$)/, "it makes a link that people outside the company can open, so only a person makes it"],
+  [/^\/api\/meetings\/(links(\/|$)|meet-link$)/, "it makes a link that people outside the company can open, so only a person makes it"],
+  [/^(?!\/api\/scm\/(mfg-purchase-orders|purchase-consignment-orders)\/:id\/send-to-supplier$).*\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)/, "it sends a message or document outside the company; the AI writes emails only through its own email steps, which you approve (propose_email, propose_mail_reply)"],
+  [/\/(device|devices)\/(register|pair)|\/(pairing|pair|register-device)(\/|$)/, "a phone, till or other device is connected only by a person at that device"],
+  [/^\/api\/admin\/health\/autocount\//, "sending to or from AutoCount by hand is for IT only, on the System Health page"],
+  [/^\/api\/scm\/sofa-combos\/retire$/, "it removes sofa combos, which only a person does"],
+  [/geoapify/, "each route plan costs money and only 5 a day are allowed, so a person starts it"],
+  [/^\/api\/mail-center\/(compose|threads\/:[^/]+\/reply|outbox\/:[^/]+\/resend)$/, "the AI writes emails only through its own email steps, which you approve (propose_email, propose_mail_reply)"],
+  [/^\/api\/assr\/:[^/]+\/notes$/, "the AI adds a note only through its own note step (propose_note)"],
+  [/^\/api\/(settings\/email|mail-center\/test-inject)(\/|$)/, "email settings and test emails are for a person only"],
 ];
 
 /** Owner rule 2026-12-15, narrowed 2026-12-22: a removal reaches the AI only where the owner opened that one route by name, at high tier. */
-export const DELETE_REASON = "a removal reaches the AI only on the actions your owner opened by name, and those finish only with your own Approve click in the ERP";
+export const DELETE_REASON = "the AI may remove something only where the company has opened that action, and this one is not opened";
 /** Words that, in a path segment or a `{a|b}` alternative, name an action that removes or deletes a record or row. Kept in step with mcp-route-catalog.ts. */
 export const DELETE_WORDS = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear", "archive", "archived", "hide", "hidden", "retire"];
 
@@ -108,9 +108,9 @@ const INTEGRATION_KEYS = /^(url|uri|endpoint|webhook_?url|webhookUrl|webhook|cal
  * mcp-route-reviews.ts. Password, 2FA, sign-in and impersonation routes stay never.
  */
 export const OWNER_OPENED_ACCOUNT_ROUTES = {
-  "POST /api/users/invite": "account invitation or password",
-  "POST /api/users/invitations/:id/resend": "account invitation or password",
-  "POST /api/users/:id/resend-invite": "account invitation or password",
+  "POST /api/users/invite": "invitations and passwords are handled only by a person",
+  "POST /api/users/invitations/:id/resend": "invitations and passwords are handled only by a person",
+  "POST /api/users/:id/resend-invite": "invitations and passwords are handled only by a person",
   "PUT /api/users/:id/companies": "companies",
 };
 
@@ -119,11 +119,11 @@ export const OWNER_OPENED_ACCOUNT_ROUTES = {
  * and writes only inside the ERP; nothing is sent out. Their path says sync or push, so the path rule would close them.
  */
 export const OWNER_OPENED_INTERNAL_SYNC = {
-  "POST /api/projects/:id/finance/resync": "a manual push or sync to another system",
-  "POST /api/projects/:id/sales-reports/resync": "a manual push or sync to another system",
-  "POST /api/assr/resync-so/:docNo": "a manual push or sync to another system",
-  "POST /api/assr/sync-delivery-orders": "a manual push or sync to another system",
-  "POST /api/pos-admin/events/:projectId/push": "a manual push or sync to another system",
+  "POST /api/projects/:id/finance/resync": "sending data to or from another system by hand is done only by a person",
+  "POST /api/projects/:id/sales-reports/resync": "sending data to or from another system by hand is done only by a person",
+  "POST /api/assr/resync-so/:docNo": "sending data to or from another system by hand is done only by a person",
+  "POST /api/assr/sync-delivery-orders": "sending data to or from another system by hand is done only by a person",
+  "POST /api/pos-admin/events/:projectId/push": "sending data to or from another system by hand is done only by a person",
 };
 
 /**
@@ -133,10 +133,10 @@ export const OWNER_OPENED_INTERNAL_SYNC = {
  * Kept in step with MUST_NEVER_OPEN in src/services/mcp-route-catalog.ts; a test compares the two.
  */
 export const MUST_NEVER_OPEN = [
-  [/^\/api\/(auth|totp|mcp|mcp-admin|public|portal|supplier-portal|track|survey|sync|connect|chat-callback|client-errors|presence|push|pos-device|delivery-sheet|assr-form-intake|agents|venture-portal-feed)(\/|$)/, "a sign-in, a public or customer route, a machine route, another AI, or the AI Connector's own switches"],
-  [/^\/api\/scm\/(autocount-outbox|venture-portal-feed)(\/|$)/, "the AutoCount queue or the venture portal feed: ERP data leaving the company by hand"],
-  [/\/([a-z]+-)*(impersonate|totp|web-session|session-exchange|login|logout|webhook|webhooks|cron|internal|pair|pairing|register-device)(\/|$)/, "its answer is a sign-in, a device credential or a machine hook"],
-  [/\/(device|devices)\/(register|pair)(\/|$)|\/(terminals|devices)\/:[^/]+\/(pairing|reconnect-approve)(\/|$)/, "pairs or re-admits a device: its answer is a device credential"],
+  [/^\/api\/(auth|totp|mcp|mcp-admin|public|portal|supplier-portal|track|survey|sync|connect|chat-callback|client-errors|presence|push|pos-device|delivery-sheet|assr-form-intake|agents|venture-portal-feed)(\/|$)/, "it belongs to signing in, to customers, to our systems or to the AI Connector itself, so the AI stays out of it"],
+  [/^\/api\/scm\/(autocount-outbox|venture-portal-feed)(\/|$)/, "it sends ERP data outside the company by hand, so only a person does it"],
+  [/\/([a-z]+-)*(impersonate|totp|web-session|session-exchange|login|logout|webhook|webhooks|cron|internal|pair|pairing|register-device)(\/|$)/, "it opens the system or belongs to a machine, so only a person does it"],
+  [/\/(device|devices)\/(register|pair)(\/|$)|\/(terminals|devices)\/:[^/]+\/(pairing|reconnect-approve)(\/|$)/, "a phone, till or other device is connected only by a person at that device"],
 ];
 
 /** Why this path may never be opened to the AI, or null. */
@@ -154,14 +154,14 @@ export function hardNever(route) {
   const opened = OWNER_OPENED_ACCOUNT_ROUTES[`${method} ${path}`] ?? OWNER_OPENED_INTERNAL_SYNC[`${method} ${path}`];
   for (const [re, why] of NEVER_PATH) if (re.test(path) && why !== opened) return why;
   const body = Array.isArray(route.body) ? route.body : [];
-  if (body.some((k) => SEND_KEYS.test(k))) return "sends to recipients the AI would pick (cc, bcc or from): only the named mail tools";
-  if (body.some((k) => INTEGRATION_KEYS.test(k) && !(opened === "companies" && k === "companies"))) return "an integration's URL, scope, secret or key: ERP data leaves the company";
+  if (body.some((k) => SEND_KEYS.test(k))) return "it sends to people the AI would pick; the AI writes emails only through its own email steps, which you approve (propose_email, propose_mail_reply)";
+  if (body.some((k) => INTEGRATION_KEYS.test(k) && !(opened === "companies" && k === "companies"))) return "it changes where ERP data is sent outside the company, so only a person does it";
   return null;
 }
 
 const HARD_NEVER_SEGMENTS = {
-  "venture-portal-feed": "the venture portal feed: its URL, company scope, secret and pushes send ERP data out of the company",
-  "autocount-outbox": "the AutoCount sync queue: a manual push or sync to the accounting system",
+  "venture-portal-feed": "it sends ERP data to the Venture Portal outside the ERP, so only a person does it",
+  "autocount-outbox": "what goes to AutoCount is sent again or stopped only by a person",
 };
 
 const HIGH_MODULES = new Set(["accounting"]);
@@ -197,9 +197,9 @@ export function heuristicTier(route) {
   const top = /^\/api\/([^/]+)/.exec(path)?.[1] ?? "";
   if (Object.hasOwn(NEVER_SEGMENTS, top)) return { tier: "never", reason: NEVER_SEGMENTS[top] };
   if (Object.hasOwn(NEVER_SEGMENTS, seg)) return { tier: "never", reason: NEVER_SEGMENTS[seg] };
-  if (!path.startsWith("/api/")) return { tier: "never", reason: "outside /api (discovery or public page)" };
-  if (auth !== "AUTHENTICATED_MIDDLEWARE") return { tier: "never", reason: "no staff login on this route (public, webhook or token route)" };
-  if (binary) return { tier: "never", reason: "file upload: binary body, a separate track" };
+  if (!path.startsWith("/api/")) return { tier: "never", reason: "it is a public page, not something staff change" };
+  if (auth !== "AUTHENTICATED_MIDDLEWARE") return { tier: "never", reason: "a 3PL company, a customer or another system does this, not staff" };
+  if (binary) return { tier: "never", reason: "a file goes in on the ERP page; the AI can attach a photo or PDF only where it has a place for one (propose_attachment)" };
   if (HIGH_MODULES.has(moduleOf(path))) return { tier: "high", reason: "money (accounting)" };
   for (const [re, why] of HIGH_PATH) if (re.test(path)) return { tier: "high", reason: why };
   const body = Array.isArray(route.body) ? route.body : [];
@@ -264,6 +264,15 @@ export function beforeReader(path, getPaths) {
 
 const JSON_READ = /c\.req\s*\.\s*json\b|\b(readBody|readJson|jsonBody|bodyOf|safeJson|parseJson|configBody)\s*\(/;
 
+/** Is the variable the ANSWER of a helper that was given the body (or the request), rather than the body itself? Its fields are then the helper's, never the request's. */
+function bodyHandedOn(init, sf) {
+  let n = init;
+  while (ts.isAwaitExpression(n) || ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)) n = ts.isBinaryExpression(n) ? n.left : n.expression;
+  if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return false;
+  if (/^(readBody|readJson|jsonBody|safeJson|parseJson)$/.test(n.expression.text)) return false;
+  return true;
+}
+
 function nodeText(n, sf) {
   return n.getText(sf);
 }
@@ -309,6 +318,9 @@ export function topLevelDecls(sf) {
   }
   return { values, fns, imports };
 }
+
+/** The handler refuses a writer who does not hold the sales order's edit lock. */
+export const NEEDS_SO_LEASE = /\brequireSoLineWriteLease\s*\(/;
 
 /** The source a handler runs, three calls deep (same-file and imported functions), to tell whether it inserts or prunes rows. */
 export function writeReach(handler, sf, decls, openImport) {
@@ -359,6 +371,7 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
   facts.inserts = INSERTS_ROWS.test(reach);
   facts.prunes = PRUNES_ROWS.test(reach);
   facts.removes = REMOVES_ROWS.test(reach);
+  facts.soLease = NEEDS_SO_LEASE.test(reach);
   facts.removeHit = facts.removes ? (reach.match(new RegExp(`.{0,60}(${REMOVES_ROWS.source}).{0,40}`)) ?? [""])[0].trim() : "";
   facts.pruneHit = facts.prunes ? (reach.match(new RegExp(`.{0,80}(${PRUNES_ROWS.source}).{0,60}`)) ?? [""])[0] : "";
 
@@ -369,7 +382,7 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
     const inner = helperNodes.find((f) => JSON_READ.test(nodeText(f, sf)));
     if (!inner || nested) return facts;
     const sub = handlerFacts(inner, sf, decls, openImport, true);
-    return { ...facts, bodyKeys: sub.bodyKeys, binary: facts.binary || sub.binary, inserts: facts.inserts || sub.inserts, prunes: facts.prunes || sub.prunes, removes: facts.removes || sub.removes };
+    return { ...facts, bodyKeys: sub.bodyKeys, binary: facts.binary || sub.binary, inserts: facts.inserts || sub.inserts, prunes: facts.prunes || sub.prunes, removes: facts.removes || sub.removes, soLease: facts.soLease || sub.soLease };
   }
   const bodyNames = new Set();
   const keys = new Set();
@@ -383,7 +396,8 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
   };
   ts.forEachChild(handler, function find(n) {
     if (ts.isVariableDeclaration(n) && n.initializer && JSON_READ.test(nodeText(n.initializer, sf))) {
-      if (ts.isIdentifier(n.name)) bodyNames.add(n.name.text);
+      if (bodyHandedOn(n.initializer, sf)) unknown = true;
+      else if (ts.isIdentifier(n.name)) bodyNames.add(n.name.text);
       else if (ts.isObjectBindingPattern(n.name)) {
         for (const el of n.name.elements) {
           if (el.dotDotDotToken) unknown = true;
@@ -552,14 +566,16 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["readKeys", "current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore", "removes", "typed"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["readKeys", "current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore", "removes", "typed", "cardNotes", "needsSlip", "rowsNeed", "mustHave", "reviewShows", "namedBy", "warn", "headline", "plainToo"]) if (ov[k] !== undefined) out[k] = ov[k];
+  if (ov.addGates) out.gates = [...out.gates, ...ov.addGates];
   out.reviewed = true;
   /* Owner 2026-12-22 (全部开放): a route he named stays shut only on the MUST_NEVER_OPEN list; everything else he
      opened runs at high, so it waits for his own Approve click in the ERP. */
   if (ov.open) {
     out.opened = true;
     out.tier = "high"; // every opened action waits for the person's own Approve in the ERP
-    delete out.reason;
+    delete out.reason; // ov.reason is why it was once shut: a note for the next reviewer, never words for the card
+    if (ov.cardReason) out.reason = ov.cardReason;
     const shut = neverOpenable(out.path);
     if (shut) {
       out.tier = "never";

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMayReadMembers } from "../hooks/peopleReads";
 import { Plus } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { PageHeader } from "../components/Layout";
@@ -69,8 +70,9 @@ export function Announcements() {
   const items = useMemo(() => listQ.data?.data ?? [], [listQ.data]);
   const inboxItems = useMemo(() => items.filter((a) => isApproved(a) && !isVoided(a)), [items]);
 
+  const mayReadMembers = useMayReadMembers();
   const usersQ = useQuery<{ users: TeamMember[] }>("/api/users", () => api.get("/api/users"), [], {
-    enabled: canWrite,
+    enabled: canWrite && mayReadMembers,
   });
   const deptsQ = useQuery<{ departments: Department[] }>(
     "/api/departments",

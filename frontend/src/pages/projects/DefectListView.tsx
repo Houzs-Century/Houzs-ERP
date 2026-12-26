@@ -273,7 +273,6 @@ export function DefectListView() {
       <PageHeader
         eyebrow="Operations · Projects"
         title="Defect List"
-        description="Open defect photos across every project — review and action without opening each one."
       />
 
       <div className="flex flex-wrap items-center gap-2">

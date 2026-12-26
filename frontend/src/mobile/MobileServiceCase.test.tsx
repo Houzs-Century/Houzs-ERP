@@ -3,11 +3,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 
-const { apiGet, apiPost, apiPatch, apiDel, authUser } = vi.hoisted(() => ({
+const { apiGet, apiPost, apiPatch, apiDel, authUser, choose } = vi.hoisted(() => ({
   apiGet: vi.fn(),
   apiPost: vi.fn(),
   apiPatch: vi.fn(),
   apiDel: vi.fn(),
+  choose: vi.fn(async () => null),
   authUser: {
     current: { id: 9, name: "Zoe", position_name: "Operation Executive" } as {
       id: number;
@@ -30,7 +31,7 @@ vi.mock("../auth/salesAccess", () => ({
 vi.mock("../auth/capabilities", () => ({ capability: () => true }));
 vi.mock("../vendor/scm/components/ConfirmDialog", () => ({ useConfirm: () => async () => true }));
 vi.mock("../vendor/scm/components/NotifyDialog", () => ({ useNotify: () => async () => {} }));
-vi.mock("../vendor/scm/components/ChoiceDialog", () => ({ useChoice: () => async () => null }));
+vi.mock("../vendor/scm/components/ChoiceDialog", () => ({ useChoice: () => choose }));
 vi.mock("../lib/assrAttachmentUpload", () => ({ uploadAssrAttachment: vi.fn() }));
 vi.mock("../lib/imagePipeline", () => ({ loadThumbFirst: vi.fn() }));
 type Row = { id?: number | string };
@@ -107,7 +108,8 @@ function mount(startNew: boolean, opened: { id: number; backLabel: string } | nu
     if (url.startsWith("/api/assr?")) {
       return { data: [CASE_ROW], page: 1, per_page: 20, total: 1 };
     }
-    if (url.startsWith("/api/users")) return { users: [] };
+    if (url === "/api/assr/people") return { people: [{ id: 12, name: "Aina", department_name: "Operations", selectable: true }] };
+    if (url.startsWith("/api/users")) throw new Error("403");
     return {};
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -293,5 +295,23 @@ describe("MobileServiceCase: one place for the supplier's instruction (BUG-92)",
     await openCase();
     await waitFor(() => expect(screen.getByDisplayValue("Trip 1 note")).toBeTruthy());
     expect(screen.queryByText(HINT)).toBeNull();
+  });
+});
+
+describe("MobileServiceCase assignee list", () => {
+  it("offers Operations colleagues by name without the member records", async () => {
+    mount(false, { id: 41, backLabel: "Back" });
+    fireEvent.click(await screen.findByText("Info"));
+    const assign = await screen.findByText("Assign");
+    await waitFor(() => expect(apiGet.mock.calls.map((c) => c[0])).toContain("/api/assr/people"));
+    await act(async () => {
+      fireEvent.click(assign);
+    });
+    await waitFor(() =>
+      expect(choose).toHaveBeenCalledWith(
+        expect.objectContaining({ options: expect.arrayContaining([{ value: "12", label: "Aina" }]) }),
+      ),
+    );
+    expect(apiGet.mock.calls.map((c) => c[0])).not.toContain("/api/users");
   });
 });

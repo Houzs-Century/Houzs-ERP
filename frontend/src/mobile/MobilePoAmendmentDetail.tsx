@@ -33,6 +33,7 @@ import { PrintPreviewModal, usePrintPreview } from "../components/scm-v2/PrintPr
 import type { PdfAction } from "../vendor/scm/lib/pdf-common";
 import { amendmentPrintedStatus, poAmendmentToPdfInput } from "../vendor/scm/lib/amendment-pdf-map";
 import { amendmentVariantSummaries } from "../vendor/scm/lib/so-amendment-line-diff";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 
@@ -302,7 +303,7 @@ export function MobilePoAmendmentDetail({
           <button className="back" onClick={onBack}>
             <span className="chev">‹</span> PO Amendments
           </button>
-          <span className="eyebrow">PO Amendment</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="eyebrow">PO Amendment</span><FullPageButton /></span>
         </div>
         <div className="hdr-row" style={{ marginTop: 2 }}>
           <div className="scr-title">{amendmentNo ?? "Amendment"}</div>

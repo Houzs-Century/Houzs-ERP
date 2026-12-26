@@ -37,7 +37,7 @@ export function FleetHealthCharts({ vehicles, kpis, onOpen }: {
         <Donut size={116} format={(n) => `${n}`} center={{ value: String(vehicles.filter((v) => v.canDispatch).length), label: "can go out" }} data={[...byStatus.values()]} />
       </FleetCard>
       <FleetCard title="Compliance documents" sub="by when they expire">
-        <SplitBar format={(n) => `${n}`} parts={[
+        <SplitBar legend format={(n) => `${n}`} parts={[
           { label: "Expired", value: kpis?.expiredDocs ?? 0, color: TONE.bad },
           { label: "Within 30 days", value: kpis?.expiring30 ?? 0, color: TONE.warn },
           { label: "31–60 days", value: kpis?.expiring60 ?? 0, color: "#d9b867" },

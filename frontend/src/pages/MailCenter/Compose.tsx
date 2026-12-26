@@ -6,7 +6,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../hooks/useToast";
 import { saveDraft, deleteDraftBestEffort, type MailDraft } from "./mail-local";
 import { pickDefaultFromAddress } from "./mail-from-default";
-import { sentToast } from "./mail-delivery";
+import { announceSent } from "./mail-delivery";
 import { NEEDS_ACK_HINT } from "./mail-acks";
 import { parseRecipients, firstInvalid, addRecipients } from "./mail-recipients";
 import { RecipientPicker } from "./RecipientPicker";
@@ -38,6 +38,7 @@ type ComposeResponse = {
   threadId?: string;
   messageId?: string;
   queued?: boolean;
+  limitReached?: boolean;
   error?: string;
 };
 
@@ -217,7 +218,7 @@ export function ComposeDialog({
         toast.error("Failed to send email. Please try again.");
         return;
       }
-      toast.success(sentToast(payload.queued, "Email sent."));
+      announceSent(toast, payload, "Email sent.");
       if (draftId) deleteDraftBestEffort(draftId);
       onClose();
       if (payload.threadId) {

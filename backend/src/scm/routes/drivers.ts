@@ -11,6 +11,7 @@ import { nextCode, CODE_PREFIX } from '../lib/fleet-code-mint';
 import { normalizeIc, INVALID_IC, NAME_MAX } from '../lib/fleet-crew-fields';
 import { driverProfilePatch } from '../lib/driver-profile-fields';
 import { avatarCacheControl } from '../../lib/avatar-cache';
+import { NOT_A_PICTURE, pictureTypeOf } from '../../lib/file-content';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
@@ -203,10 +204,11 @@ export const postDriverPhotoHandler = async (c: Ctx) => {
   // list across companies, so there is no company predicate to apply on this write.
   const id = c.req.param('id');
   const filename = c.req.query('name') || `driver-${Date.now()}.bin`;
-  const contentType = c.req.header('content-type') || 'application/octet-stream';
   const buf = await c.req.arrayBuffer();
   if (!buf.byteLength) return c.json({ error: 'Empty body' }, 400);
   if (buf.byteLength > PHOTO_MAX_BYTES) return c.json({ error: 'Image must be under 5 MB' }, 413);
+  const contentType = await pictureTypeOf(buf);
+  if (!contentType) return c.json({ error: NOT_A_PICTURE }, 415);
 
   const key = `driver/${id}/${Date.now()}-${filename.replace(/[^\w.\-]+/g, '_')}`;
   await c.env.POD_BUCKET.put(key, buf, { httpMetadata: { contentType } });

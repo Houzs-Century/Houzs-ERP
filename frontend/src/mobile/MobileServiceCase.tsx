@@ -10,12 +10,12 @@ import { isPdfAttachment, openAssrAttachment } from "../lib/assrAttachmentOpen";
 import { UploadDropZone, clipboardFiles, useStrayFileDropGuard } from "../lib/uploadDropZone";
 import { loadThumbFirst } from "../lib/imagePipeline";
 import { useAuth } from "../auth/AuthContext";
+import { usePeopleNames } from "../hooks/peopleReads";
 import { isSalesStaff, isSalesNonDirector } from "../auth/salesAccess";
 import { capability } from "../auth/capabilities";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { MobileMyCaseDetail } from "./MobileMyCaseDetail";
 import { SearchProgress } from "../components/SearchProgress";
-import { SearchScopeHint } from "../components/SearchScopeHint";
 import { useSearchResultTransition } from "../hooks/useServerSearch";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
@@ -71,6 +71,7 @@ import { reportPhotoPaths, useServiceCaseDraft, type ServiceCaseDraft } from "..
 import { FormTouchScope, useFormGuard } from "../hooks/useLeaveGuard";
 import { CaseAddressFields, CASE_ADDRESS_MOBILE } from "../components/assr/CaseAddressFields";
 import { formatCaseAddress } from "../vendor/scm/lib/assr-case-address";
+import { FullPageButton } from "./FullPageButton";
 
 
 const INK = "#11140f";
@@ -185,19 +186,6 @@ function useLookupNames(kind: string, fallback: readonly string[]): string[] {
 function useLookupSlugs(kind: string, fallback: readonly string[]): string[] {
   const rows = useLookupRows(kind);
   return rows.length ? rows.map((r) => r.slug) : [...fallback];
-}
-
-type PicUser = { id: number; name: string; department_name?: string };
-function useAssignableUsers(): PicUser[] {
-  const { data } = useQuery({
-    queryKey: ["mobile-assr-users"],
-    queryFn: () =>
-      api
-        .get<any>("/api/users")
-        .then((r: any) => (r?.users ?? r?.data ?? r ?? []) as PicUser[]),
-    staleTime: 5 * 60_000,
-  });
-  return Array.isArray(data) ? data : [];
 }
 
 /** Mobile Service Case (ASSR) — Status Cards list + tabbed detail
@@ -391,6 +379,7 @@ function CaseList({
             <div className="eyebrow">After-sales</div>
             <div className="scr-title">Service Cases</div>
           </div>
+          <span style={{ marginLeft: "auto" }}><FullPageButton to="/assr?view=cases" /></span>
           <button onClick={onNew} className="iconbtn" aria-label="New service case">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={TEAL} strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
           </button>
@@ -407,7 +396,6 @@ function CaseList({
             ))}
           </select>
         </div>
-        <SearchScopeHint scope="server" searching={searchTransition.isSearching} countPending={isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale} resultCount={totalCount} term={q} className="mt-1 px-1" />
         {/* status chips — petrol active pill with count badge (design SegChips).
             Ops' full stage cut renders as TWO rows (owner 2026-07-23:
             "Operation view的 chips 要做成2 row") — deterministic halves so the
@@ -602,7 +590,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
   const resolutionOptions = useLookupSlugs("resolution-methods", RESOLUTION_OPTIONS as readonly string[]);
   const priorityOptions = useLookupSlugs("priorities", PRIORITY_OPTIONS as readonly string[]);
   const productCategoryOptions = useLookupNames("product-categories", []);
-  const assignableUsers = useAssignableUsers();
+  const { people: assignableUsers, names: timelineUserNames } = usePeopleNames("assr");
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["mobile-assr-detail", id],
@@ -671,10 +659,6 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
     const present = new Set(timelineActivity.map(roleOfActivity));
     return TIMELINE_ROLE_ORDER.filter((role) => present.has(role));
   }, [timelineActivity]);
-  const timelineUserNames = useMemo(
-    () => new Map(assignableUsers.map((user) => [String(user.id), user.name])),
-    [assignableUsers],
-  );
   const timeline = useMemo(
     () => buildCaseTimeline(timelineActivity, {
       filter: tlFilter,
@@ -998,6 +982,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
           <button className="back" onClick={onBack}>
             <span className="chev">‹</span> {backLabel ?? "Cases"}
           </button>
+          <span style={{ marginLeft: "auto" }}><FullPageButton to={`/assr/${id}`} /></span>
           {!isLoading && !error && (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 7, flex: "none" }}>
               {isArchived ? (

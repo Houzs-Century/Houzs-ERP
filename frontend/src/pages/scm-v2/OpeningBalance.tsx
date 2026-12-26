@@ -233,7 +233,7 @@ const PartiesTab = ({ side, parties, locked, openingDate }: { side: 'creditors' 
   return (
     <div className={css.view}>
       <div className={css.viewHead}>
-        <span className={sp.hint}>{side === 'creditors' ? 'Each supplier by its opening bills and credits — AutoCount\'s creditor aging at the opening day.' : 'Each other debtor by its opening bills and credits.'} Click a row for its papers.</span>
+        <span className={sp.hint}>{side === 'creditors' ? 'Each supplier by its opening bills and credits — AutoCount\'s creditor aging at the opening day.' : 'Each other debtor by its opening bills and credits.'}</span>
         {!locked && <button type="button" className={sp.btn} onClick={() => setAdding(true)}><Plus size={14} /> Add a paper</button>}
       </div>
       <DataTable<OpeningParty>

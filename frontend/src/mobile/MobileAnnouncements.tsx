@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useMayReadMembers } from "../hooks/peopleReads";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { uploadAnnouncementAttachment } from "../lib/announcementAttachmentUpload";
@@ -38,6 +39,7 @@ import {
   useMobileLang,
   useT,
 } from "./mobileI18n";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 
@@ -354,10 +356,11 @@ export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () =
     staleTime: 5 * 60_000,
     retry: false,
   });
+  const mayReadMembers = useMayReadMembers();
   const usersQ = useQuery({
     queryKey: ["mobile-ann-users"],
     queryFn: () => api.get<{ users: UserRow[] }>("/api/users"),
-    enabled: canCreate,
+    enabled: canCreate && mayReadMembers,
     staleTime: 60_000,
     retry: false,
   });
@@ -372,7 +375,7 @@ export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () =
     depts: deptsQ.data?.departments ?? [],
     positions: positionsQ.data?.positions ?? [],
     users: (usersQ.data?.users ?? []).filter((u) => (u.status ?? "active") === "active"),
-    usersDenied: !!usersQ.error,
+    usersDenied: !mayReadMembers || !!usersQ.error,
     companies,
   };
 
@@ -526,6 +529,7 @@ export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () =
             </span>
           ) : <span />}
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <FullPageButton />
             <button
               onClick={() => setView("notifications")}
               aria-label={systemUnread > 0 ? `Notifications, ${systemUnread} unread` : "Notifications"}

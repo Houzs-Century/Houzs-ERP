@@ -58,7 +58,7 @@ describe("PendingTasksReminder", () => {
     show();
     expect(screen.getByText(/26 events with work waiting/i)).toBeTruthy();
     const items = screen.getAllByRole("listitem");
-    expect(items[0].textContent).toMatch(/already finished/i);
+    expect(items[0].textContent).toMatch(/already over/i);
     expect(items[1].textContent).toMatch(/within 7 days/i);
     expect(screen.getByText(/Stock In Transfer Record/)).toBeTruthy();
   });
@@ -67,7 +67,7 @@ describe("PendingTasksReminder", () => {
     state = { open: true, digest: digest({ worst: "past_event", mustAcknowledge: true }) };
     show();
     expect(screen.queryByRole("button", { name: /remind later/i })).toBeNull();
-    expect(screen.getByText(/requires acknowledgement/i)).toBeTruthy();
+    expect(screen.getByText("Press Got it to go on")).toBeTruthy();
   });
 
   it("allows one postponement when nothing is urgent", () => {

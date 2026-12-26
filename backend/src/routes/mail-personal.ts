@@ -8,12 +8,13 @@
 //   Claiming an address lives in mail-claim.ts.
 import { Hono } from "hono";
 import type { Env } from "../types";
-import { activeCompanyId, activeCompanySql, requireActiveCompanyId } from "../scm/lib/companyScope";
+import { activeCompanyCodePred, activeCompanyId, activeCompanySql, requireActiveCompanyId } from "../scm/lib/companyScope";
 import { loadRecipientHistory, rankRecipientHistory } from "../lib/mail-recipient-history";
 import { loadRoster, type RosterUser } from "../lib/announcementAudience";
 import { subtreeUserIds, uplineChainSteps } from "../services/orgScope";
 import { hasPermission } from "../services/permissions";
 import { getMailScope, isMailAdmin, ownAliasFor } from "./mail-center";
+import { mailNotices } from "../lib/mail-notices";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -170,6 +171,7 @@ app.get("/visibility", async (c) => {
     myAddress: mailboxes.find((m) => m.reach === "own")?.address ?? (alias || null),
     mailboxes,
     sendFrom,
+    notices: await mailNotices(c.env, activeCompanyCodePred(c), new Date()),
   });
 });
 
