@@ -16,7 +16,6 @@ export function phoneScreenName(screen: { t: string; key?: string; kind?: string
   return which ? `phone:${screen.t}/${which}` : `phone:${screen.t}`;
 }
 
-/** The route list is a chunk of its own, fetched at install, so it adds nothing to first load. */
 function sender(): (rows: PageSpeedRow[]) => void {
   const pages = import("./pageSpeedPages");
   const unsent = (e: unknown) => console.debug("page timings not sent", e);
