@@ -33,7 +33,7 @@ import { useAddressScreens } from "./useAddressScreens";
 import { MobileMenuSheet } from "./MobileMenuSheet";
 import { useItSupportConnected, withoutUnconnectedItSupport } from "../hooks/useItSupportConnected";
 import { useItSupportUnread } from "../hooks/useAmendmentApprovals";
-import { useNotifications } from "../hooks/useNotifications";
+import { useNotificationGroups } from "../hooks/useNotificationGroups";
 import { inItsCompany, opensElsewhere, type HrRequestNotice } from "../components/systemNoticeLink";
 import { getActiveCompanyId } from "../lib/activeCompany";
 import type { FlowDocNav, FlowNav } from "./relationship-map-model";
@@ -152,6 +152,7 @@ type Screen =
   | { t: "roles" }
   | { t: "titles" }
   | { t: "announcements" }
+  | { t: "announcement"; id: string }
   | { t: "inbox" }
   | { t: "it-support" }
   | { t: "meetings" }
@@ -443,7 +444,7 @@ export const MOBILE_MENU_GROUPS: { group: string; items: MobileMenuItem[] }[] = 
  *  applied when they lived there; an item hidden from the old menu stays
  *  hidden in Profile. */
 export const PROFILE_ORG_ITEMS: MobileMenuItem[] = [
-  { to: "/activity-inbox", label: "Inbox", alwaysShow: true },
+  { to: "/activity-inbox", label: "Notifications", alwaysShow: true },
   { to: "/mail-center", label: "Mail Center" },
   { to: "/announcements", label: "Announcements", alwaysShow: true },
   { to: "/it-support", label: "IT Support" },
@@ -511,7 +512,7 @@ function MobileAppInner() {
   useEffect(() => { void import("../vendor/scm/lib/product-categories-store").then((m) => m.ensureProductCategories()).catch((e: unknown) => console.warn("product categories not loaded; labels read the code", e)); }, []);
   const annUnread = useAnnouncementUnread();
   const itConnected = useItSupportConnected();
-  const profileUnread = annUnread + useItSupportUnread() + useNotifications().totalUnread;
+  const profileUnread = annUnread + useItSupportUnread() + useNotificationGroups().todo.filter((r) => r.kind === "system").length;
 
   const navVisible = makeNavVisible({ user, can, pageAccess });
   const flatNav: NavTab[] = [];
@@ -562,6 +563,8 @@ function MobileAppInner() {
     navigate("/", { replace: true });
     setScreen({ t: "tab" });
   };
+
+  const openNotifications = () => setScreen({ t: "inbox" });
 
   const openHrRequest = (n: HrRequestNotice) => {
     const view = n.kind === "punch" ? "fix" : n.kind;
@@ -653,7 +656,7 @@ function MobileAppInner() {
     setScreen(target);
   };
 
-  const annPopup = screen.t === "announcements" || annUnread === 0 ? null : (
+  const annPopup = screen.t === "announcements" || screen.t === "announcement" || annUnread === 0 ? null : (
     <MobileCrashBoundary resetKey={`ann:${screenKey}`} fallback={null}>
       <MobileAnnouncementPopup onOpenList={() => setScreen({ t: "announcements" })} />
     </MobileCrashBoundary>
@@ -892,11 +895,19 @@ function MobileAppInner() {
   else if (screen.t === "mail") overlay = <MobileMailCenter onBack={back} />;
   else if (screen.t === "roles") overlay = can("roles.read") ? <MobileRoles onBack={back} /> : <TabLocked title="Roles" />;
   else if (screen.t === "titles") overlay = can("users.read") ? <MobileTitles onBack={back} /> : <TabLocked title="Titles" />;
-  else if (screen.t === "announcements") overlay = <MobileAnnouncements onBack={back} onOpenHrRequest={openHrRequest} />;
+  else if (screen.t === "announcements") overlay = <MobileAnnouncements onBack={back} initialOpenId={null} onOpenNotifications={openNotifications} />;
+  else if (screen.t === "announcement") overlay = <MobileAnnouncements key={screen.id} onBack={openNotifications} initialOpenId={screen.id} onOpenNotifications={openNotifications} />;
   else if (screen.t === "it-support") overlay = <MobileItSupport onBack={back} />;
   else if (screen.t === "meetings") overlay = <MobileMeetings onBack={back} />;
   else if (screen.t === "ai-approvals") overlay = <MobileAiApprovals onBack={back} />;
-  else if (screen.t === "inbox") overlay = <MobileInbox onBack={back} onOpen={(n) => setScreen({ t: "pms", projectId: n.project_id })} />;
+  else if (screen.t === "inbox") overlay = (
+    <MobileInbox
+      onBack={back}
+      onOpenProject={(id) => setScreen({ t: "pms", projectId: id })}
+      onOpenAnnouncement={(id) => setScreen({ t: "announcement", id })}
+      onOpenHrRequest={openHrRequest}
+    />
+  );
   else if (screen.t === "locked") overlay = <UrlLocked label={screen.label} onHome={leaveUrlDeadEnd} />;
   else if (screen.t === "staff-page") overlay = <MobileStaffPage title={staffPageTitle(NAV_TABS, here)} onBack={leaveStaffPage} />;
   else if (screen.t === "not-found") overlay = <MobileNotFound path={screen.path} onHome={leaveUrlDeadEnd} />;

@@ -42,6 +42,7 @@ interface Ctx {
   feed: NotificationItem[];
   unreadByProject: Record<number, number>;
   totalUnread: number;
+  loading: boolean;
   loadFailed: boolean;
   reload: () => void;
   markAllRead: () => Promise<{ ok: number; failed: number }>;
@@ -54,6 +55,7 @@ const NotificationsContext = createContext<Ctx>({
   feed: [],
   unreadByProject: {},
   totalUnread: 0,
+  loading: false,
   loadFailed: false,
   reload: () => {},
   markAllRead: async () => ({ ok: 0, failed: 0 }),
@@ -94,6 +96,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const [feed, setFeed] = useState<NotificationItem[]>([]);
   const [unreadByProject, setUnread] = useState<Record<number, number>>({});
   const [totalUnread, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [lastTick, setLastTick] = useState(0);
   const [pointsBalance, setPoints] = useState(0);
@@ -140,6 +143,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       setLoadFailed(true);
     } finally {
       inFlightRef.current = false;
+      setLoading(false);
       lastSettledAtRef.current = Date.now();
     }
     if (againRef.current) {
@@ -153,6 +157,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       setFeed([]);
       setUnread({});
       setTotal(0);
+      setLoading(true);
       lastPayloadSigRef.current = null;
       return;
     }
@@ -199,6 +204,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       feed,
       unreadByProject,
       totalUnread,
+      loading: !!user?.id && loading,
       loadFailed,
       reload,
       markAllRead,
@@ -206,7 +212,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       giftingBalance,
       currentStreak,
     }),
-    [feed, unreadByProject, totalUnread, loadFailed, reload, markAllRead, pointsBalance, giftingBalance, currentStreak],
+    [feed, unreadByProject, totalUnread, user?.id, loading, loadFailed, reload, markAllRead, pointsBalance, giftingBalance, currentStreak],
   );
 
   return (

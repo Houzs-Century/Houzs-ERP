@@ -56,7 +56,7 @@ import {
   useT,
 } from "./mobileI18n";
 import { useItSupportUnread, useMailWaiting, useMeetingsUnread } from "../hooks/useAmendmentApprovals";
-import { useNotifications } from "../hooks/useNotifications";
+import { useNotificationGroups } from "../hooks/useNotificationGroups";
 import "./mobile.css";
 
 /* ------------------------------------------------------------------ *
@@ -219,7 +219,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
   const itUnread = useItSupportUnread();
   const mailWaiting = useMailWaiting();
   const meetingsUnread = useMeetingsUnread();
-  const inboxUnread = useNotifications().totalUnread;
+  const todoCount = useNotificationGroups().todo.length;
 
   const mtdQ = useQuery({
     queryKey: ["mobile-profile-mtd"],
@@ -405,7 +405,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
           <Item icon="lock" label="Password & security" onClick={() => setScreen("security")} />
           <Item
             icon="mega"
-            label="Notifications"
+            label="Notification settings"
             right={browserNotificationPermission === "unsupported" ? "Unavailable" : notifOn ? "On" : "Off"}
             onClick={() => setScreen("notif")}
           />
@@ -420,7 +420,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
             <div className="card" style={{ overflow: "hidden" }}>
               {(orgItems ?? []).map((it, i) => (
                 <Item key={it.to} icon={orgIconOf(it.to)} label={it.label} onClick={() => onOpenOrg(it.to, it.label)} first={i === 0}
-                  badge={it.to === "/announcements" ? annUnread : it.to === "/it-support" ? itUnread : it.to === "/mail-center" ? mailWaiting : it.to === "/meetings" ? meetingsUnread : it.to === "/activity-inbox" ? inboxUnread : undefined} />
+                  badge={it.to === "/announcements" ? annUnread : it.to === "/it-support" ? itUnread : it.to === "/mail-center" ? mailWaiting : it.to === "/meetings" ? meetingsUnread : it.to === "/activity-inbox" ? todoCount : undefined} />
               ))}
             </div>
           </>
@@ -747,7 +747,7 @@ function NotificationsScreen({ onBack, enabled, permission }: {
   };
 
   return (
-    <SubScreen title="Notifications" onBack={onBack}>
+    <SubScreen title="Notification settings" onBack={onBack}>
       <div style={{ background: "var(--hz-c-surface)", border: "1px solid var(--line)", borderRadius: 14, overflow: "hidden" }}>
         <label style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 14px", cursor: permission === "unsupported" ? "default" : "pointer" }}>
           <div style={{ flex: 1 }}>
