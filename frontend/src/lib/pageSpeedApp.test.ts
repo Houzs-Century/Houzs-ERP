@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { phoneScreenName } from "./pageSpeedApp";
 import { staffPagePattern, toPatternRows } from "./pageSpeedPages";
@@ -34,6 +36,69 @@ describe("phoneScreenName", () => {
   test("a computer page inside the phone app carries its address until it is named for sending", () => {
     expect(phoneScreenName({ t: "staff-page" }, "orders", "/scm/grns/42")).toBe("phone:staff-page/scm/grns/42");
   });
+});
+
+describe("openPhoneScreen", () => {
+  async function boot(phoneShell: boolean) {
+    vi.resetModules();
+    vi.stubEnv("PROD", true);
+    localStorage.setItem("auth:token", "test-token");
+    const openPage = vi.fn();
+    const flush = vi.fn();
+    vi.doMock("./pageSpeed", () => ({ startPageSpeed: () => ({ openPage, flush, requestStarted: () => () => {} }) }));
+    const app = await import("./pageSpeedApp");
+    app.installPageSpeed({ phoneShell: () => phoneShell });
+    return { ...app, openPage, flush };
+  }
+
+  afterEach(() => {
+    vi.doUnmock("./pageSpeed");
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    vi.resetModules();
+    localStorage.clear();
+  });
+
+  test("the first screen counts from the page load, later ones from when they open", async () => {
+    const { openPhoneScreen, openPage } = await boot(true);
+    openPhoneScreen("phone:tab/orders");
+    openPhoneScreen("phone:search");
+    expect(openPage.mock.calls).toEqual([["phone:tab/orders", 0], ["phone:search", undefined]]);
+  });
+
+  test("time on the sign-in screen or on the computer layout is not the first screen's", async () => {
+    const signedInAgain = await boot(true);
+    const { clearAuthToken, writeAuthToken } = await import("./authToken");
+    clearAuthToken();
+    expect(signedInAgain.flush, "signing out empties the sums").toHaveBeenCalledTimes(1);
+    writeAuthToken("another-token");
+    signedInAgain.openPhoneScreen("phone:tab/orders");
+    expect(signedInAgain.openPage.mock.calls).toEqual([["phone:tab/orders", undefined]]);
+
+    const turnedUpright = await boot(false);
+    turnedUpright.openPhoneScreen("phone:tab/orders");
+    expect(turnedUpright.openPage.mock.calls).toEqual([["phone:tab/orders", undefined]]);
+  });
+
+  test("a screen that opens in a hidden tab is not timed, and hidden time is not counted", async () => {
+    const { openPhoneScreen, openPage } = await boot(true);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    openPhoneScreen("phone:tab/orders");
+    expect(openPage).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    state.mockReturnValue("visible");
+    openPhoneScreen("phone:tab/orders");
+    expect(openPage.mock.calls).toEqual([["phone:tab/orders", undefined]]);
+  });
+});
+
+test("the leave guard hears Back before the meter, so a Back it stops is not a page opening", () => {
+  const main = readFileSync(join(__dirname, "../main.tsx"), "utf8");
+  const guard = main.search(/^listenForBackFirst\(\);/m);
+  expect(guard).toBeGreaterThan(-1);
+  expect(main.indexOf("installPageSpeed({")).toBeGreaterThan(guard);
 });
 
 test("only patterns are sent: ids are merged away and unlisted paths are dropped", () => {

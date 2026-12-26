@@ -73,7 +73,8 @@ app.post("/", async (c) => {
     return c.body(null, 204);
   }
 
-  const person = { key: String(user.id).slice(0, 60), name: (user.name ?? "").slice(0, 80) };
+  const viewer = user.impersonator ?? user;
+  const person = { key: String(viewer.id).slice(0, 60), name: (viewer.name ?? "").slice(0, 80) };
   c.executionCtx.waitUntil(forward(`${base}/api/v1/sys/page-speed`, key, JSON.stringify({ person, rows: parsed.data.rows })));
   return c.body(null, 204);
 });

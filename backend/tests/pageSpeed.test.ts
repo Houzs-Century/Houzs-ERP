@@ -54,6 +54,12 @@ describe("POST /api/page-speed", () => {
     expect(calls[0].body).toEqual({ person: { key: "42", name: "Test Person" }, rows: [ROW] });
   });
 
+  test("someone viewing as another person is counted under their own name", async () => {
+    const calls = fakeHub(() => new Response("{}", { status: 201 }));
+    await post({ rows: [ROW] }, { user: { ...PERSON, impersonator: { id: 7, email: "viewer@houzs.test", name: "Test Viewer" } } });
+    expect(calls[0].body).toMatchObject({ person: { key: "7", name: "Test Viewer" } });
+  });
+
   test("uses the active company's key", async () => {
     const calls = fakeHub(() => new Response("{}", { status: 201 }));
     await post({ rows: [ROW] }, { company: "2990" });

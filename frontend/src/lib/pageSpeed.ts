@@ -56,7 +56,7 @@ export function createPageSpeed(deps: PageSpeedDeps) {
       row = { page, device, n: 0, total_ms: 0, worst_ms: 0, slow_n: 0, stuck_n: 0 };
       sums.set(key, row);
     }
-    const whole = Math.max(0, Math.round(ms));
+    const whole = Math.min(GIVE_UP_MS, Math.max(0, Math.round(ms)));
     row.n += 1;
     row.total_ms += whole;
     row.worst_ms = Math.max(row.worst_ms, whole);
@@ -162,6 +162,7 @@ export function startPageSpeed(o: {
   const moved = (how: "push" | "replace") => quietly(() => {
     if (location.pathname === path) return;
     path = location.pathname;
+    if (document.hidden) return;
     if (how === "push") speed.openPage(o.pageOf(path));
     else speed.renamePage(o.pageOf(path));
   });

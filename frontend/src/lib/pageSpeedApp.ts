@@ -1,8 +1,8 @@
-import { api } from "../api/client";
+import { api, visibleThroughout } from "../api/client";
 import { appSurfaceForPath } from "../routing/appSurface";
 import { isMobileViewportNow } from "../mobile/useIsMobile";
 import { companyHeader } from "./activeCompany";
-import { readAuthToken } from "./authToken";
+import { readAuthToken, subscribeAuthTokenChange } from "./authToken";
 import { startPageSpeed, type PageSpeedRow } from "./pageSpeed";
 import { correlatedFetch, onRequestStarted } from "./requestCorrelation";
 
@@ -45,11 +45,16 @@ function sender(): (rows: PageSpeedRow[]) => void {
 /**
  * Call once at boot, before React renders. No-ops on dev builds and on the
  * pages.dev hosts (staging and previews). The phone shell does not change the
- * address between screens, so it names its own with `openPhoneScreen`.
+ * address between screens, so it names its own with `openPhoneScreen`. Signing
+ * out empties the sums, so they never go out under the next person's name.
  */
 export function installPageSpeed(o: { phoneShell: () => boolean }): void {
   if (speed || !import.meta.env.PROD || window.location.hostname.endsWith(".pages.dev")) return;
-  firstPhoneScreenIsTheLoad = !document.hidden && Boolean(readAuthToken());
+  firstPhoneScreenIsTheLoad = o.phoneShell() && Boolean(readAuthToken());
+  subscribeAuthTokenChange(() => {
+    firstPhoneScreenIsTheLoad = false;
+    speed?.flush(false);
+  });
   speed = startPageSpeed({
     send: sender(),
     isPhone: () => isMobileViewportNow(),
@@ -59,9 +64,13 @@ export function installPageSpeed(o: { phoneShell: () => boolean }): void {
   onRequestStarted(speed.requestStarted);
 }
 
-/** Call from a layout effect, so it runs before the screen's own reads start. */
+/**
+ * Call from a layout effect, so it runs before the screen's own reads start.
+ * The first screen counts from the page load, unless the tab was hidden or
+ * someone signed in between: that time is not the page's.
+ */
 export function openPhoneScreen(name: string): void {
-  if (!speed) return;
-  speed.openPage(name, firstPhoneScreenIsTheLoad ? 0 : undefined);
+  if (!speed || document.hidden) return;
+  speed.openPage(name, firstPhoneScreenIsTheLoad && visibleThroughout(0) ? 0 : undefined);
   firstPhoneScreenIsTheLoad = false;
 }

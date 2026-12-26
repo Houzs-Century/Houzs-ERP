@@ -78,10 +78,10 @@ function PublicFallback() {
 if (!canonicalTarget) registerPwa();
 
 installGlobalErrorReporting();
-if (!canonicalTarget) installPageSpeed({ phoneShell: () => mobileShellEnabled(isMobileViewportNow()) });
 loadDeferredFontStylesheet(document, CJK_FONT_STYLESHEET);
 installChunkFailureWatch();
 listenForBackFirst();
+if (!canonicalTarget) installPageSpeed({ phoneShell: () => mobileShellEnabled(isMobileViewportNow()) });
 void import("./lib/numberInputWheel").then((m) => m.installNumberInputWheelGuard());
 clearStaleTableSorts();
 

@@ -95,6 +95,12 @@ test("phone and desktop are kept apart, a page that is not measured leaves nothi
   expect(r.rows().map((x) => [x.device, x.n])).toEqual([["desktop", 1], ["phone", 1]]);
 });
 
+test("a wait is never longer than a minute, also when the computer slept in between", () => {
+  const r = rig();
+  r.speed.openPage("/a", -8 * 3_600_000); r.pass(600);
+  expect(r.rows()[0].total_ms).toBe(60_000);
+});
+
 test("the first load counts from the start of the page load", () => {
   const r = rig();
   r.pass(1500); r.speed.openPage("/a", 0); r.pass(600);
@@ -143,6 +149,9 @@ test("in the browser: a click to another page is timed, a filter in the address 
     heard["doc visibilitychange"].forEach((run) => run());
     expect(sent.map((x) => [x.page, x.n, x.total_ms])).toEqual([["/start", 1, 700], ["/orders/:id", 1, 300]]);
     expect(calls.length, "every click went through").toBe(3);
+    history.replaceState(null, "", "/orders/13"); settle();
+    heard["win pagehide"].forEach((run) => run());
+    expect(sent.length, "a page opened in a hidden tab is not timed").toBe(2);
   } finally {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
