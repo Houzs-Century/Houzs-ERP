@@ -10,6 +10,11 @@ import was run, no workflow was dispatched, no production row was touched. The
 run ids quoted are runs that ALREADY happened and are read out of the ledger or
 out of `gh run view`.
 
+> **Which columns the tracked cuts hold.** The files in `backend/scripts/data/` keep document columns
+> only; the names, phones and addresses listed in `backend/scripts/lib/ac-customer-columns.json` are
+> empty. An import that creates orders needs a full cut: export with `OUT_DIR` set to a folder outside
+> the repository, then run the importer with `AC_CUT_DIR` set to that folder.
+
 ## 0. Read this before you read anything else
 
 **There is already an executable procedure, and it is not this file.**

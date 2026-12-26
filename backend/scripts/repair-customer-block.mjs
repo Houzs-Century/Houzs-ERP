@@ -93,6 +93,7 @@ import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { cityFromBook, clean, has, vacant } from "./lib/customer-block.mjs";
 import { DO_CARRY, fillCustomerBlock } from "./lib/do-carry.mjs";
+import { cutHasCustomers } from "./lib/ac-customer-columns.mjs";
 import { soDoAddress2Unasked } from "../src/scm/shared/so-after-do-edit.ts";
 
 const url = process.env.DATABASE_URL;
@@ -119,6 +120,9 @@ function loadBook() {
   const dh = gz("ac-doc-headers.json.gz").rows;
   const F = Object.fromEntries(dh.so_fields.map((f, i) => [f, i]));
   const book = new Map();
+  if (!cutHasCustomers(dh.so.map((r) => ({ Phone1: r[F.Phone1], InvAddr1: r[F.InvAddr1] })))) {
+    log("the tracked cut holds customer columns empty: nothing can be filled from the book in this run");
+  }
   for (const r of dh.so) {
     const no = r[F.DocNo];
     if (!no) continue;
