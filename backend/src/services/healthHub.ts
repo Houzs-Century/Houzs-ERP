@@ -57,6 +57,7 @@ export interface AiFailedCall {
 }
 
 const DAY_MS = 86_400_000;
+const MYT_OFFSET_MS = 8 * 3_600_000;
 const HUB_TIMEOUT_MS = 15_000;
 const MAX_LINES = 10;
 const CRASH_CRITICAL_USERS = 5;
@@ -228,6 +229,21 @@ export function servicesCheck(rows: ServiceRow[]): HealthCheck {
   return { ...base, value: String(all.length), status: down.length ? "critical" : "warning", summary: all[0]!, ...lines(all) };
 }
 
+/** Pure: how busy the system is, the hub's Load signal. Volume is not a fault,
+ *  except none at all on a Malaysia weekday: intake may be broken. */
+export function trafficCheck(documents: number, nowMs: number): HealthCheck {
+  const base = { key: "traffic", label: "Documents (24 h)" };
+  const day = new Date(nowMs + MYT_OFFSET_MS).getUTCDay();
+  const silent = documents === 0 && day >= 1 && day <= 5;
+  return {
+    ...base,
+    value: String(documents),
+    status: silent ? "critical" : "ok",
+    summary: silent ? "No documents written in 24 h on a working day" : `${plural(documents, "document")} written in 24 h`,
+    detail: "Sales orders, delivery orders and purchase orders created, both companies",
+  };
+}
+
 /** Pure: newest first, failed AI calls and jobs whose last run failed. */
 export function healthProblems(aiCalls: AiFailedCall[], jobs: JobRow[]): HealthProblem[] {
   const ai = aiCalls.map((c) => ({
@@ -314,6 +330,16 @@ async function readCrashes(db: DB, cutoffIso: string) {
            (SELECT route FROM crash GROUP BY route ORDER BY count(*) DESC, route LIMIT 1) AS top
       FROM crash`);
   return { users: Number(r.users), pages: Number(r.pages), top: r.top || null };
+}
+
+async function readDocumentsWritten(db: DB, cutoffIso: string) {
+  const r = await db.get<{ documents: number }>(sql`
+    -- company-scope: deliberately cross-company. An ops load figure for the IT hub
+    -- (is anything being written at all), one count and no row data.
+    SELECT ((SELECT count(*) FROM scm.mfg_sales_orders WHERE created_at >= ${cutoffIso})
+          + (SELECT count(*) FROM scm.delivery_orders WHERE created_at >= ${cutoffIso})
+          + (SELECT count(*) FROM scm.purchase_orders WHERE created_at >= ${cutoffIso}))::int AS documents`);
+  return Number(r.documents);
 }
 
 /** Measures with whatever still works: a failed part becomes a red card. Never throws. */
@@ -404,6 +430,15 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
   } catch {
     console.error("[health-hub] outside services could not be read");
     checks.push(unchecked("services", "Outside services", "warning"));
+  }
+  try {
+    if (!db) throw new Error("no database");
+    const documents = await readDocumentsWritten(db, new Date(nowMs - DAY_MS).toISOString());
+    checks.push(trafficCheck(documents, nowMs));
+    counts.documents_24h = documents;
+  } catch {
+    console.error("[health-hub] documents written could not be read");
+    checks.push(unchecked("traffic", "Documents (24 h)", "warning"));
   }
 
   return buildHealthReport({ nowMs, db: dbState, checks, problems: healthProblems(ai?.failed ?? [], jobs), counts });

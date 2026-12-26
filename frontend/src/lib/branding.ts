@@ -5,6 +5,8 @@ import {
   correlatedFetch,
   requestIdFromResponse,
 } from "./requestCorrelation";
+import { api, tokenStore } from "../api/client";
+import { companyHeader, companyHeaderFor } from "./activeCompany";
 import { HOUZS_COMPANY_CODE } from "../../../shared/src/lib/branding-text";
 export { HOUZS_COMPANY_CODE, shortCompanyName, composeCompanyAddress } from "../../../shared/src/lib/branding-text";
 
@@ -295,8 +297,6 @@ export async function ensureBrandingLogoLoaded(): Promise<void> {
 
   logoInflight = (async () => {
     try {
-      const { api, tokenStore } = await import("../api/client");
-      const { companyHeader } = await import("./activeCompany");
       const token = tokenStore.get();
       const params = new URLSearchParams({ k: key });
       if (usingPrintSlot) params.set("variant", "print");
@@ -372,7 +372,6 @@ export async function ensureBrandLogoLoaded(key: string | null | undefined): Pro
 
   const p = (async () => {
     try {
-      const { api, tokenStore } = await import("../api/client");
       const token = tokenStore.get();
       const res = await correlatedFetch(
         `${api.baseUrl}/api/projects/brands/logo?key=${encodeURIComponent(key)}`,
@@ -411,8 +410,6 @@ export type CompanyLetterhead = { code: string; name: string; logo: BrandingLogo
  */
 export async function fetchCompanyLetterhead(code: string): Promise<CompanyLetterhead | null> {
   try {
-    const { api, tokenStore } = await import("../api/client");
-    const { companyHeaderFor } = await import("./activeCompany");
     const token = tokenStore.get();
     const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...companyHeaderFor(code) };
     const res = await correlatedFetch(`${api.baseUrl}/api/branding`, { headers });
