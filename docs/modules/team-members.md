@@ -273,3 +273,7 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   `backend/src/routes/position-policy.ts` — the Titles tab.
 - `frontend/src/pages/Positions.tsx` — Titles tab.
 - `frontend/src/pages/Roles.tsx` — Roles editor.
+
+## New positions
+
+`POST /api/positions` writes the position's `position_policy` row from its name and department (`services/newPositionPolicy.ts`), so a later rename of either changes nobody's access; change it on the position policy screen. A position that has no row, and a member with no position, are still read from the name and department name.

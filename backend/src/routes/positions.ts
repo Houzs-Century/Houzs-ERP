@@ -1,3 +1,4 @@
+import { createPositionPolicy } from "../services/newPositionPolicy";
 import { Hono } from "hono";
 import type { Env } from "../types";
 import { ownerTierGate } from "./lib/owner-tier-gate";
@@ -112,6 +113,7 @@ app.post("/", requirePermission("users.manage"), async (c) => {
       active: 1,
     })
     .returning({ id: positions.id });
+  await createPositionPolicy(c.env, inserted[0]!.id, name, body.department_id ?? null);
 
   await audit(c, {
     action: "position.create",
