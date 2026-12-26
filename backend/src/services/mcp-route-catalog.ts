@@ -115,7 +115,7 @@ export function matchRoute(method: string, path: string): { route: CatalogRoute;
  * Kept in step with MUST_NEVER_OPEN in backend/scripts/lib/mcp-write-catalog.mjs; a test compares the two.
  */
 export const MUST_NEVER_OPEN: readonly RegExp[] = [
-  /^\/api\/(auth|totp|mcp|mcp-admin|public|portal|supplier-portal|track|survey|sync|connect|chat-callback|client-errors|presence|push|pos-device|delivery-sheet|assr-form-intake|agents|venture-portal-feed)(\/|$)/,
+  /^\/api\/(auth|totp|mcp|mcp-admin|public|portal|supplier-portal|track|survey|sync|connect|chat-callback|client-errors|page-speed|presence|push|pos-device|delivery-sheet|assr-form-intake|agents|venture-portal-feed)(\/|$)/,
   /^\/api\/scm\/(autocount-outbox|venture-portal-feed)(\/|$)/,
   /\/([a-z]+-)*(impersonate|totp|web-session|session-exchange|login|logout|webhook|webhooks|cron|internal|pair|pairing|register-device)(\/|$)/,
   /\/(device|devices)\/(register|pair)(\/|$)|\/(terminals|devices)\/:[^/]+\/(pairing|reconnect-approve)(\/|$)/,

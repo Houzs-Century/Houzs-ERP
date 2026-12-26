@@ -47,11 +47,20 @@ export function correlateError(error: unknown, requestId: unknown): Error {
   return correlated;
 }
 
+const OWN_REPORT = /\/api\/(client-errors|page-speed)$/;
+let requestStarted: (() => () => void) | null = null;
+
+/** The page-speed meter's way to learn when a request starts and ends. */
+export function onRequestStarted(listener: () => () => void): void {
+  requestStarted = listener;
+}
+
 /** Fetch one physical attempt. Call it again for a retry to mint a fresh id. */
 export async function correlatedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const clientRequestId = createRequestId();
   const headers = new Headers(init.headers);
   headers.set("X-Request-Id", clientRequestId);
+  const ended = OWN_REPORT.test(String(input instanceof Request ? input.url : input)) ? undefined : requestStarted?.();
   try {
     const response = await fetch(input, { ...init, headers });
     responseClientIds.set(response, clientRequestId);
@@ -59,6 +68,8 @@ export async function correlatedFetch(input: RequestInfo | URL, init: RequestIni
     return response;
   } catch (error) {
     throw correlateError(error, clientRequestId);
+  } finally {
+    ended?.();
   }
 }
 

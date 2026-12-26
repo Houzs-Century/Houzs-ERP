@@ -92,6 +92,7 @@ export const FIELD_API_PREFIXES: readonly string[] = [
   "/api/push",
   "/api/presence",
   "/api/client-errors",
+  "/api/page-speed",
   "/api/branding",
   "/api/announcements",
   "/api/attendance",
