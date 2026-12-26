@@ -8,6 +8,7 @@ import { POS_PAYMENT_METHODS, posMethodLabel } from "../../vendor/shared/pos-voc
 import { DateField } from "../../vendor/scm/components/DateField";
 import { useAdminEvents, useSalesReport, type ReportFilter, type ReportResponse } from "./posAdminApi";
 import { Empty, Field, Table, errText, ghostBtn, inputCls, td, th } from "./posAdminUi";
+import { XLSX_FONT } from "../../vendor/scm/lib/xlsx-font";
 
 const EMPTY: ReportFilter = { project_id: null, from: "", to: "", terminal: "", salesman: "", status: "" };
 
@@ -22,9 +23,9 @@ export function reportXlsxRows(title: string, t: ReportTotals, stockLeft: Partia
 }
 
 async function exportXlsx(res: ReportResponse, title: string): Promise<void> {
-  const writeXlsxFile = (await import("write-excel-file")).default;
+  const writeXlsxFile = (await import("write-excel-file/browser")).default;
   const rows = reportXlsxRows(title, res.totals, res.stock_left).map((r) => r.map((c) => (typeof c === "number" ? { value: c, type: Number } : { value: c, type: String })));
-  await writeXlsxFile(rows, { fileName: `POS_Sales_Report_${title.replace(/[^A-Za-z0-9]+/g, "_").slice(0, 40)}.xlsx`, columns: [{ width: 26 }, { width: 28 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 12 }] });
+  await writeXlsxFile(rows, { columns: [{ width: 26 }, { width: 28 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 12 }] }, XLSX_FONT).toFile(`POS_Sales_Report_${title.replace(/[^A-Za-z0-9]+/g, "_").slice(0, 40)}.xlsx`);
 }
 
 function downloadCsv(title: string, t: ReportTotals): void {

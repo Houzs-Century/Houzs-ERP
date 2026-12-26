@@ -32,7 +32,7 @@
 // the screen renders, with the page's live warehouse / date / only-shortages /
 // search filters. No figure is recomputed here.
 
-import type { SheetData as WxlSheetData, Cell as WxlCell } from 'write-excel-file';
+import type { SheetData as WxlSheetData, Cell as WxlCell } from 'write-excel-file/browser';
 import type { MrpResponse, MrpSku, MrpLine } from '../../vendor/scm/lib/mrp-queries';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
@@ -41,6 +41,7 @@ import {
   computeTabModels, type ModelGroup, type MrpFilters, type AccessoryBySoDoc,
 } from './mrp-model-pipeline';
 import { todayMyt } from '../../vendor/scm/lib/dates';
+import { XLSX_FONT } from '../../vendor/scm/lib/xlsx-font';
 
 /* Column order = the approved v8 layout (A..P), Customer moved to the last
    column (owner 2026-09-18: was F, wanted at the end). */
@@ -226,23 +227,23 @@ function toXlsxCell(value: Cell, col: number, fill: string | null, groupBold: bo
   }
   if (isNum) cell.align = 'right';
   if (fill) cell.backgroundColor = fill;
-  if (groupBold) { cell.fontWeight = 'bold'; cell.color = C_GROUP_FONT; cell.fontSize = 10; }
-  if (fill === C_SHORT_FILL && col === 12) { cell.fontWeight = 'bold'; cell.color = C_SHORT_FONT; }
+  if (groupBold) { cell.fontWeight = 'bold'; cell.textColor = C_GROUP_FONT; cell.fontSize = 10; }
+  if (fill === C_SHORT_FILL && col === 12) { cell.fontWeight = 'bold'; cell.textColor = C_SHORT_FONT; }
   return cell;
 }
 
 function toSheetMatrix(view: MrpView, rows: SheetRow[], meta: WorkbookMeta): WxlSheetData {
   const pad = (): WxlCell[] => Array.from({ length: COL - 1 }, () => null);
   const titleRow: WxlCell[] = [
-    { value: `MRP Stock Status  -  ${view.label}`, type: String, span: COL, fontWeight: 'bold', fontSize: 15, color: C_TITLE_FONT, height: 22 },
+    { value: `MRP Stock Status  -  ${view.label}`, type: String, columnSpan: COL, fontWeight: 'bold', fontSize: 15, textColor: C_TITLE_FONT, height: 22 },
     ...pad(),
   ];
   const subRow: WxlCell[] = [
-    { value: subtitle(view, meta.asOf, meta.warehouseLabel, meta.filters), type: String, span: COL, fontSize: 9.5, color: C_SUBTITLE_FONT },
+    { value: subtitle(view, meta.asOf, meta.warehouseLabel, meta.filters), type: String, columnSpan: COL, fontSize: 9.5, textColor: C_SUBTITLE_FONT },
     ...pad(),
   ];
   const headerRow: WxlCell[] = MRP_EXPORT_HEADERS.map((label) => ({
-    value: label, type: String, fontWeight: 'bold', fontSize: 10, color: C_HEADER_FONT,
+    value: label, type: String, fontWeight: 'bold', fontSize: 10, textColor: C_HEADER_FONT,
     backgroundColor: C_HEADER_FILL, align: 'center', alignVertical: 'center', height: 18,
   }));
   const dataRows: WxlCell[][] = rows.map((row) => {
@@ -259,14 +260,13 @@ function toSheetMatrix(view: MrpView, rows: SheetRow[], meta: WorkbookMeta): Wxl
  * lazily so it never touches the initial bundle.
  */
 export async function buildMrpWorkbookBlob(sheets: SheetSpec[], meta: WorkbookMeta): Promise<Blob> {
-  const writeXlsxFile = (await import('write-excel-file')).default;
-  const data: WxlSheetData[] = sheets.map(({ view, rows }) => toSheetMatrix(view, rows, meta));
-  const columns = sheets.map(() => COL_WIDTHS.map((w) => ({ width: w })));
-  return writeXlsxFile(data, {
-    sheets: sheets.map((s) => s.view.label),
-    columns,
+  const writeXlsxFile = (await import('write-excel-file/browser')).default;
+  return writeXlsxFile(sheets.map(({ view, rows }) => ({
+    data: toSheetMatrix(view, rows, meta),
+    sheet: view.label,
+    columns: COL_WIDTHS.map((w) => ({ width: w })),
     stickyRowsCount: 3,
-  });
+  })), XLSX_FONT).toBlob();
 }
 
 export type ExportMrpWorkbookOptions = {
