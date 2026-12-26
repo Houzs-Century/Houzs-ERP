@@ -202,6 +202,15 @@ export function databaseCheck(load: {
   return { ...base, value: String(bad.length), status: critical.length ? "critical" : "warning", summary: bad[0]!, ...lines(bad) };
 }
 
+/** Pure: the database size card. A size is not a fault, so it is always ok when
+ *  read; the hub keeps the figure so growth shows as a trend. */
+export function databaseSizeCheck(size: { ok: true; value: number } | { ok: false }): HealthCheck {
+  const base = { key: "db_size", label: "Database size" };
+  if (!size.ok) return { ...base, value: "—", status: "warning", summary: "Could not read the database size." };
+  const gb = `${(size.value / 1024 ** 3).toFixed(1)} GB`;
+  return { ...base, value: gb, status: "ok", summary: `The database holds ${gb}` };
+}
+
 /** Pure: the outside services card. Email and AI have their own cards. Critical
  *  only when every one of several attempts failed; a single bad send is a warning. */
 export function servicesCheck(rows: ServiceRow[]): HealthCheck {
@@ -383,10 +392,11 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
   }
   try {
     if (!db) throw new Error("no database");
-    checks.push(databaseCheck(await readDatabaseLoad(db)));
+    const load = await readDatabaseLoad(db);
+    checks.push(databaseCheck(load), databaseSizeCheck(load.databaseSize));
   } catch {
     console.error("[health-hub] database load could not be read");
-    checks.push(unchecked("db_load", "Database load", "warning"));
+    checks.push(unchecked("db_load", "Database load", "warning"), databaseSizeCheck({ ok: false }));
   }
   try {
     if (!db) throw new Error("no database");

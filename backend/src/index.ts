@@ -14,6 +14,7 @@ import scmApp from "./scm";
 import { publicScmImages } from "./scm/routes/public-images";
 import { idempotency } from "./middleware/idempotency";
 import { requestLog } from "./middleware/requestLog";
+import { watchOutsideCalls } from "./lib/outside-calls";
 import { captureError, describeErrorForLog } from "./services/errorTracking";
 import assr from "./routes/assr";
 import logs from "./routes/logs";
@@ -560,8 +561,12 @@ setMcpApp(app as unknown as Parameters<typeof setMcpApp>[0]);
 export { app };
 
 export default {
-  fetch: (request: Request, env: Env, ctx: ExecutionContext) => app.fetch(request, withStagingFiles(env), ctx),
+  fetch: (request: Request, env: Env, ctx: ExecutionContext) => {
+    watchOutsideCalls(env);
+    return app.fetch(request, withStagingFiles(env), ctx);
+  },
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    watchOutsideCalls(env);
     env = withPgDb(withStagingFiles(env));
     const track = jobTracker(env);
     if (event.cron === "* * * * *") {
@@ -1242,6 +1247,7 @@ export default {
     }
   },
   async queue(batch: MessageBatch<ScanQueueMessage>, env: Env, _ctx: ExecutionContext) {
+    watchOutsideCalls(env);
     env = withPgDb(withStagingFiles(env));
     for (const msg of batch.messages) {
       const body = msg.body;

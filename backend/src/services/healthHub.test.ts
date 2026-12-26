@@ -15,6 +15,7 @@ const {
   buildHealthReport,
   crashCheck,
   databaseCheck,
+  databaseSizeCheck,
   emailCheck,
   loginsCheck,
   servicesCheck,
@@ -208,6 +209,16 @@ describe("databaseCheck", () => {
   });
 });
 
+describe("databaseSizeCheck", () => {
+  it("reports GB with one decimal and never calls a size a fault", () => {
+    expect(databaseSizeCheck({ ok: true, value: 2.34 * 1024 ** 3 })).toMatchObject({ key: "db_size", value: "2.3 GB", status: "ok", summary: "The database holds 2.3 GB" });
+    expect(databaseSizeCheck({ ok: true, value: 900 * 1024 ** 3 }).status).toBe("ok");
+  });
+  it("says it could not read the size instead of guessing one", () => {
+    expect(databaseSizeCheck({ ok: false })).toMatchObject({ value: "—", status: "warning", summary: "Could not read the database size." });
+  });
+});
+
 describe("servicesCheck", () => {
   const row = (over: Partial<Parameters<typeof servicesCheck>[0][number]>) => ({
     key: "whatsapp", name: "WhatsApp (Seampify)", status: "ok" as const, ok: true, note: null,
@@ -278,7 +289,7 @@ describe("sendHealthReportToHub", () => {
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy);
     const r = await sendHealthReportToHub({ ...ENV_OK, RESEND_API_KEY: "x", ANTHROPIC_API_KEY: "y" } as Env, NOW);
-    expect(r).toEqual({ sent: true, ok: false, checks: 8 });
+    expect(r).toEqual({ sent: true, ok: false, checks: 9 });
     const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://hub.example/api/v1/sys/health");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer hub-key");
@@ -292,6 +303,7 @@ describe("sendHealthReportToHub", () => {
       "crashes:warning",
       "logins:warning",
       "db_load:warning",
+      "db_size:warning",
       "services:warning",
     ]);
     expect(JSON.stringify(body)).not.toContain("no database in tests");

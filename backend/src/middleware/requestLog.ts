@@ -2,6 +2,7 @@ import type { MiddlewareHandler } from "hono";
 import type { Env } from "../types";
 import { callerPath, withEgressCaller } from "@houzs-it/egress-tracking";
 import { dbTotals, stepTimingEntries, withStepTiming, type StepMark } from "../lib/step-timing";
+import { inOutsideCallContext } from "../lib/outside-calls";
 
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$/;
@@ -43,7 +44,9 @@ export const requestLog: MiddlewareHandler<{ Bindings: Env }> = async (c, next) 
   c.set("requestId", id);
   const t0 = Date.now();
   const marks: StepMark[] = [];
-  await withStepTiming(marks, () => withEgressCaller(callerPath(c.req.method, redactLogPath(new URL(c.req.url).pathname)), () => next()));
+  const url = new URL(c.req.url);
+  await inOutsideCallContext({ requestId: id, ownHost: url.host }, () =>
+    withStepTiming(marks, () => withEgressCaller(callerPath(c.req.method, redactLogPath(url.pathname)), () => next())));
   const ms = Date.now() - t0;
   const db = dbTotals(marks);
   try {
