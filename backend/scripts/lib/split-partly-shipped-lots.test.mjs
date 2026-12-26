@@ -1,9 +1,8 @@
 /**
- * node --test backend/scripts/lib/split-partly-shipped-lots.test.mjs
+ * npx vitest run --config vitest.light.config.mts scripts/lib/split-partly-shipped-lots.test.mjs
  *
  * Zero dependencies, so it runs on a bare checkout — which is how
- * .github/workflows/working-agreement.yml runs it (`node --test
- * scripts/lib/*.test.mjs`, no `npm ci` in that job).
+ * Runs in the light suite (`npm run test:light`).
  *
  * WHAT THIS PINS. Every lot below is REAL: read off production (company 1,
  * Houzs Century) on 2026-09-04 with the read-only `claude_ro` role, and every
@@ -15,7 +14,7 @@
  * NO SHEBANG — this is a library, not a command.
  */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from "vitest";
 
 import { conservation, planSplit, planSplits } from './split-partly-shipped-lots.mjs';
 

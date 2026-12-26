@@ -60,7 +60,7 @@ jobs:
       # checker nobody runs is not a checker, and these thresholds are the only
       # part of a sentinel that CAN be proved without a production database.
       - name: Test the sentinel's own rules
-        run: node --test scripts/lib/autocount-pull-rules.test.mjs
+        run: npx vitest run --config vitest.light.config.mts scripts/lib/autocount-pull-rules.test.mjs
       - run: node scripts/autocount-pull-sentinel.mjs
         env:
           # Same precedence as do-link-sentinel.yml: the dedicated secret wins if

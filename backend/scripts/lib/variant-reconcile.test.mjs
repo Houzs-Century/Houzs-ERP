@@ -26,10 +26,9 @@
  *     column (erp-specials-field-trap) — the picker binds to
  *     `variants.specials`.
  *
- * Zero dependencies: `node --test scripts/lib/*.test.mjs` runs this on a bare
- * checkout, which is what .github/workflows/working-agreement.yml does.
+ * Runs in the light suite (`npm run test:light`).
  */
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 
 import { parseBedframe } from "./parse-bedframe.mjs";

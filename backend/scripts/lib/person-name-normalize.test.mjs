@@ -9,9 +9,9 @@
  *   · a name already carrying a lowercase letter is left exactly as is;
  *   · the rewrite is idempotent.
  *
- * node:test, zero deps, same as the sibling scripts/lib/*.test.mjs.
+ * Runs in the light suite (`npm run test:light`).
  */
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 
 import {
