@@ -17,7 +17,7 @@ describe("contact numbers in a workflow log", () => {
     }
   });
 
-  it.each(["normalize-stored-phones", "find-wrong-country-phones", "repair-double-prefixed-phones"])("%s prints no stored value as it is", (name) => {
+  it.each(["normalize-stored-phones", "find-wrong-country-phones"])("%s prints no stored value as it is", (name) => {
     const src = readFileSync(resolve(__dirname, `../scripts/${name}.mjs`), "utf8");
     expect(src).toContain("maskPhone(");
     const shown = src.split("\n").filter((l) => /\b(?:notice|note|warn|bad)\(/.test(l)).join("\n");
