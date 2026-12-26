@@ -6455,14 +6455,14 @@ function SupplierPortalLinkRow({
             </button>
           </div>
           <div className="mt-1.5 text-[10px] text-ink-muted">
-            30-day link. Supplier can mark pickup / ready / returned.
+            30-day link. Supplier can accept the job, send a quote, write remarks and add photos. Only Houzs moves the stage.
           </div>
         </>
       ) : (
         <>
           <div className="mb-1.5 text-[11px] text-ink-secondary">
-            Share with the supplier — Picked Up → Repair → Ready →
-            Returned status updates, plus QC photo uploads.
+            Share with the supplier — they can accept the job, send a quote,
+            write remarks and add photos.
           </div>
           <button
             onClick={generate}
