@@ -14,7 +14,7 @@ test('both document histories keep the login id of the person who made the chang
   const { sb, rows } = client();
   bindAuditUser(sb, { id: 7 });
   await recordSoAudit(sb, { docNo: 'SO-1', action: 'CREATE', actorName: 'Aina' });
-  await recordEntityAudit(sb, { entityType: 'DO', entityId: '1', action: 'CREATE', actor: { name: 'Aina' } });
+  await recordEntityAudit(sb, { entityType: 'DELIVERY_ORDER', entityId: '1', action: 'CREATE', actor: { name: 'Aina' } });
   expect(rows.map((r) => r.actor_user_id)).toEqual([7, 7]);
 });
 
