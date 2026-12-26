@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { hr_trip_rows } from "../../db/schema";
-import { planningDiff, planningStateOf, rowRev, type Comparable } from "./hr-trip-planning";
+import { originOf, planningDiff, planningStateOf, rowRev, type Comparable } from "./hr-trip-planning";
 
 type Row = typeof hr_trip_rows.$inferSelect;
 
@@ -87,4 +87,13 @@ test("rowRev moves when the row, or what Planning says of it, does", () => {
   expect(rowRev(row({ updated_at: "2026-12-05T00:00:00Z" }))).not.toBe(rowRev(a));
   expect(rowRev(row({ source_row_at: "2026-12-05T00:00:00Z" }))).not.toBe(rowRev(a));
   expect(rowRev(row({ source_missing_at: "2026-12-05T00:00:00Z" }))).not.toBe(rowRev(a));
+});
+
+test("a row names the kind of record it was read from", () => {
+  const from = (source: Row["source"], source_ref: string | null) => originOf({ source, source_ref });
+  expect(from("PLANNING", "do:1")).toBe("DO");
+  expect(from("PLANNING", "project:42:SETUP:1")).toBe("PROJECT");
+  expect(from("PLANNING", "21909b6e")).toBe("JOB");
+  expect(from("SHEET", "3")).toBeNull();
+  expect(from("MANUAL", null)).toBeNull();
 });
