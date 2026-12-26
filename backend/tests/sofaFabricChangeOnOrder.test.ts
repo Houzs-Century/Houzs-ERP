@@ -90,10 +90,11 @@ function order(lines: Row[], tables: Record<string, Row[]> = {}) {
     await next();
   });
   app.post('/:docNo/:itemId', (c) => tbcUpdateCommandHandler(c, sb));
-  return async (fabricCode: string, itemId = 'a') => {
+  return async (change: string | Row, itemId = 'a') => {
+    const variants = typeof change === 'string' ? { fabricId: change.replace(/[ -]\d+$/, '').replace(' ', '-'), fabricCode: change } : change;
     const res = await app.request(`/SO-1/${itemId}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SO-Edit-Lease': 'lease' },
-      body: JSON.stringify({ variants: { fabricId: fabricCode.replace(/[ -]\d+$/, '').replace(' ', '-'), fabricCode } }),
+      body: JSON.stringify({ variants }),
     }, {} as never, { waitUntil: () => undefined, passThroughOnException: () => undefined } as never);
     return { status: res.status, body: (await res.json()) as Row };
   };
@@ -191,5 +192,33 @@ describe('a new fabric on a sofa already ordered', () => {
     const lines = [line('a', '2A(LHF)', 0, 0, 500000, leather), line('b', 'L(RHF)', 1, 158, 400000, leather, { discount_sen: 350000 })];
     expect(await order(lines)('EM-01')).toMatchObject({ status: 422, body: { error: 'discount_exceeds_new_price', discount: 350000 } });
     expect(units(lines)).toEqual([500000, 400000]);
+  });
+});
+
+describe('a new leg height on a sofa already ordered', () => {
+  const legs = [{ value: '6"', priceSen: 0, sellingPriceSen: 0 }, { value: '2"', priceSen: 0, sellingPriceSen: 5000 }];
+  const maintenance_config_history = [{ scope: 'master', company_id: 2, effective_from: '2026-01-01', created_at: '2026-01-01T00:00:00Z', config: { sofaLegHeights: legs } }];
+  const legged = (variants: Row = { legHeight: '6"' }) => [line('a', '2A(LHF)', 0, 0, 240000, variants), line('b', 'L(RHF)', 1, 158, 190000, variants)];
+  const leg = (lines: Row[]) => lines.map((l) => [l.variants.legHeight, l.variants.sofaLegHeight]);
+
+  it('is the leg on every module line, on the printed order too, and is charged once', async () => {
+    const lines = legged();
+    expect(await order(lines, { maintenance_config_history })({ sofaLegHeight: '2"' })).toMatchObject({ status: 200, body: { deltaSen: 5000 } });
+    expect(leg(lines)).toEqual([['2"', undefined], ['2"', undefined]]);
+    for (const l of lines) expect(l.description2).toContain('LEG 2"');
+    expect(total(lines)).toBe(435000);
+  });
+
+  it('replaces one that was filled in under the other name', async () => {
+    const lines = legged({ sofaLegHeight: '2"' });
+    expect(await order(lines, { maintenance_config_history })({ sofaLegHeight: '6"' })).toMatchObject({ status: 200, body: { deltaSen: -5000 } });
+    expect(leg(lines)).toEqual([['6"', undefined], ['6"', undefined]]);
+  });
+
+  it('can be left to confirm later again', async () => {
+    const lines = legged();
+    expect((await order(lines)({ sofaLegHeight: null })).status).toBe(200);
+    expect(leg(lines)).toEqual([[undefined, undefined], [undefined, undefined]]);
+    for (const l of lines) expect(l.description2).not.toContain('LEG');
   });
 });
