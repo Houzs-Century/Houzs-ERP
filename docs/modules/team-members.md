@@ -98,6 +98,8 @@ read `lib/resetTwoStep.ts`.
   `confirm_password`. Setting (own or admin) and removing a
   PIN write `user.pos_pin.self_set` / `.set` / `.clear`, never the PIN.
 
+On a phone the same card is under the member's actions (`frontend/src/mobile/MobilePosPin.tsx` in `MemberAccountActions.tsx`), for the same people and the same members.
+
 ## Crew PIN sign-in (staff code + PIN)
 
 For drivers and helpers with no usable email (issue #5459 R3).
