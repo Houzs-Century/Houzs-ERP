@@ -58,6 +58,7 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "idempotency-sweep": DAY,
   "ar-aging-refresh": DAY,
   "job-runs-retention": DAY,
+  "job-runs-sweep": DAY,
   "failed-logins-retention": DAY,
   "hr-trip-sync": DAY,
   "stock-close": DAY,

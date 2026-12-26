@@ -1,4 +1,4 @@
-import { eq, lt, sql } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb, type DB } from "../db/client";
 import { job_runs } from "../db/schema";
@@ -60,5 +60,22 @@ export async function purgeOldJobRuns(env: Env): Promise<number> {
   const r = await getDb(env)
     .delete(job_runs)
     .where(lt(job_runs.started_at, sql`now() - interval '14 days'`));
+  return r.count;
+}
+
+/**
+ * Marks runs still "running" after 3 hours as failed: a Worker stopped for
+ * exceeding its limits never reaches `finish`, and the platform ends a cron run
+ * within minutes, so no live run is that old. Returns the count marked.
+ */
+export async function markStaleJobRuns(env: Env): Promise<number> {
+  const r = await getDb(env)
+    .update(job_runs)
+    .set({
+      status: "error",
+      error: "never finished - the worker stopped mid-run (marked stale after 3 h)",
+      finished_at: sql`now()`,
+    })
+    .where(and(eq(job_runs.status, "running"), lt(job_runs.started_at, sql`now() - interval '3 hours'`)));
   return r.count;
 }

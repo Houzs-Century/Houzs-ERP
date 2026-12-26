@@ -212,7 +212,7 @@ import { runDoMirrorSync } from "./services/doMirror";
 import { runPOPull, runPODocsPull } from "./services/po";
 import { runSOSnapshot, runPOSnapshot } from "./services/acSnapshot";
 import { isAutoCountSyncDisabled } from "./services/autocount";
-import { jobTracker, purgeOldJobRuns } from "./services/jobRuns";
+import { jobTracker, markStaleJobRuns, purgeOldJobRuns } from "./services/jobRuns";
 import { pruneFailedLogins } from "./services/failedLogins";
 import { bustProjectOverviewOnWrite } from "./routes/lib/project-overview-bust";
 
@@ -1000,27 +1000,6 @@ export default {
           .then((r) => console.log(r ? `[cron ai-usage-hub] sent ${r.days} day(s), ${r.rows} row(s)` : "[cron ai-usage-hub] not set up"))
           .catch((e) => console.error("[cron ai-usage-hub]", e))
       );
-      if (!isAutoCountSyncDisabled(env)) {
-        ctx.waitUntil(
-          track("do-mirror", () => runDoMirrorSync(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron do-mirror] ${r.message}`))
-            .catch((e) => console.error("[cron do-mirror]", e))
-        );
-        ctx.waitUntil(
-          track("po-docs-pull", () => runPODocsPull(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron po-docs-pull] ${r.message}`))
-            .then(() => track("po-pull", () => runPOPull(env, "SCHEDULED")))
-            .then((r) => console.log(`[cron po-pull] ${r.message}`))
-            .catch((e) => console.error("[cron po-pull]", e))
-        );
-        ctx.waitUntil(
-          track("ac-snapshot-so", () => runSOSnapshot(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron ac-snapshot-so] ${r.message}`))
-            .then(() => track("ac-snapshot-po", () => runPOSnapshot(env, "SCHEDULED")))
-            .then((r) => console.log(`[cron ac-snapshot-po] ${r.message}`))
-            .catch((e) => console.error("[cron ac-snapshot]", e))
-        );
-      }
       // Trade finance repayments due today or overdue (owner 2026-12-17: 日期到的时候会跳提醒，
       // 要去做 PV): one bell note per company to whoever makes payment vouchers.
       ctx.waitUntil(
@@ -1080,6 +1059,13 @@ export default {
         }).catch((e) => console.error("[cron ar-aging-refresh]", e)),
       );
       ctx.waitUntil(
+        track("job-runs-sweep", () => markStaleJobRuns(env))
+          .then((n) => {
+            if (n) console.log(`[cron job-runs-sweep] marked ${n} unfinished run(s) as failed`);
+          })
+          .catch((e) => console.error("[cron job-runs-sweep]", e)),
+      );
+      ctx.waitUntil(
         track("job-runs-retention", () => purgeOldJobRuns(env))
           .then((n) => {
             if (n) console.log(`[cron job-runs-retention] purged ${n} run(s)`);
@@ -1106,6 +1092,36 @@ export default {
             console.log("[scan-so weekly distill]", JSON.stringify(summary));
           }).catch((e) => console.error("[scan-so weekly distill]", e)),
         );
+      }
+    } else if (event.cron === "20 2 * * *") {
+      if (!isAutoCountSyncDisabled(env)) {
+        ctx.waitUntil(
+          track("do-mirror", () => runDoMirrorSync(env, "SCHEDULED"))
+            .then((r) => console.log(`[cron do-mirror] ${r.message}`))
+            .catch((e) => console.error("[cron do-mirror]", e))
+        );
+      }
+    } else if (event.cron === "40 2 * * *") {
+      if (!isAutoCountSyncDisabled(env)) {
+        ctx.waitUntil((async () => {
+          await track("po-docs-pull", () => runPODocsPull(env, "SCHEDULED"))
+            .then((r) => console.log(`[cron po-docs-pull] ${r.message}`))
+            .catch((e) => console.error("[cron po-docs-pull]", e));
+          await track("po-pull", () => runPOPull(env, "SCHEDULED"))
+            .then((r) => console.log(`[cron po-pull] ${r.message}`))
+            .catch((e) => console.error("[cron po-pull]", e));
+        })());
+      }
+    } else if (event.cron === "0 3 * * *") {
+      if (!isAutoCountSyncDisabled(env)) {
+        ctx.waitUntil((async () => {
+          await track("ac-snapshot-so", () => runSOSnapshot(env, "SCHEDULED"))
+            .then((r) => console.log(`[cron ac-snapshot-so] ${r.message}`))
+            .catch((e) => console.error("[cron ac-snapshot-so]", e));
+          await track("ac-snapshot-po", () => runPOSnapshot(env, "SCHEDULED"))
+            .then((r) => console.log(`[cron ac-snapshot-po] ${r.message}`))
+            .catch((e) => console.error("[cron ac-snapshot-po]", e));
+        })());
       }
     } else if (event.cron === "10 2 * * *") {
       /* 10:10 MYT, apart from the 10:00 batch, whose run was cut off part-way on each of the 14 days before (owner 2026-12-21).
