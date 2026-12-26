@@ -57,9 +57,19 @@ async function recordRun(
     .run();
 }
 
+function sinceArgument(lastModified: string | null): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(lastModified ?? "");
+  if (!m) return null;
+  const day = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - 2));
+  return `${day.toISOString().slice(0, 10)}${m[4]}`;
+}
+
 /**
- * Full Sales Order snapshot via /SalesOrder/getAll — every order, including
- * the ones routeRegion() rejects.
+ * Sales Order snapshot, including the orders routeRegion() rejects. An empty
+ * table is filled from /SalesOrder/getAll; after that only /SalesOrder/getSince
+ * is read, because the whole book does not fit in one Worker run.
+ * Orders last modified before the stored horizon are not re-fetched, so an
+ * older `snapshot_at` no longer means AutoCount stopped returning the order.
  */
 export async function runSOSnapshot(
   env: Env,
@@ -115,7 +125,11 @@ export async function runSOSnapshot(
   };
 
   try {
-    const data = await client.getAll();
+    const newest = await env.DB.prepare(
+      `SELECT max(last_modified) AS last_modified FROM ac_snapshot_sales_orders`
+    ).first<{ last_modified: string | null }>();
+    const since = sinceArgument(newest?.last_modified ?? null);
+    const data = since ? await client.getSince(since) : await client.getAll();
 
     for (const o of data as ACSalesOrder[]) {
       fetched++;
@@ -143,7 +157,7 @@ export async function runSOSnapshot(
     }
     await flush();
 
-    const message = `SO snapshot: fetched=${fetched} stored=${stored} failed=${failed}`;
+    const message = `SO snapshot: fetched=${fetched} stored=${stored} failed=${failed} since=${since ?? "all"}`;
     const result: SnapshotResult = { kind: "SO", fetched, stored, failed, snapshotAt, message };
     await writeLog(env, {
       requestId: rid,
