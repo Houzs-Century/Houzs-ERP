@@ -71,6 +71,7 @@
 // crashing, and the nightly staging E2E passed for a fortnight against a build
 // nobody had deployed. Silence from a broken watchman reads exactly like peace.
 // ---------------------------------------------------------------------------
+import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 

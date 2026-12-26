@@ -5,6 +5,11 @@ import { guardActive } from "./public-log-guard.mjs";
 
 let kept = 0;
 
+/** True when the rows would be lost: a public log, and no file to keep them in. */
+export function rowsGoNowhere() {
+  return guardActive() && !process.env.ROWS_FILE;
+}
+
 export function detail(line = "") {
   if (!guardActive()) return console.log(line);
   kept++;

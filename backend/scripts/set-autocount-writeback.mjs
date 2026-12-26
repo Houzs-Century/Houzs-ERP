@@ -27,6 +27,7 @@
 // in wrangler.toml) and the AC_SYNC_KEY secret, and neither is visible from the
 // database. This script says so on the way out rather than leaving the operator
 // to discover it as a wall of failed rows.
+import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
 
 const DST = process.env.DATABASE_URL;

@@ -21,7 +21,10 @@
 //   1. A script whose closure formats money must import
 //      ./lib/public-log-guard.mjs as its FIRST import, so the guard is
 //      installed before any other module body runs.
-//   2. A raw money value printed with no RM / sen / money-named key beside it
+//   2. A script named in a workflow that reads the database imports the guard too:
+//      it also hides document numbers, e-mail addresses and phone numbers. The
+//      shared runner loads it for the scripts it runs.
+//   3. A raw money value printed with no RM / sen / money-named key beside it
 //      fails even with the guard, because the guard cannot tell it from a
 //      quantity. Label it, or print a count instead.
 //
@@ -75,6 +78,9 @@ function selfTest() {
   }
 }
 
+const READS_DATABASE = /DATABASE_URL|_DB_URL|_DSN/;
+const RUNNER_GUARD = 'NODE_OPTIONS="--import $PWD/scripts/lib/public-log-guard.mjs" npx tsx';
+
 function dispatchedScripts() {
   const top = readdirSync(HERE).filter((f) => f.endsWith(".mjs"));
   const named = new Set();
@@ -86,7 +92,10 @@ function dispatchedScripts() {
   const runScript = existsSync(join(WORKFLOWS, "run-script.yml"));
   if (!runScript) throw new Error("run-script.yml is gone; the population rule above must be re-derived");
   const out = top.filter((f) => named.has(f) || !Object.prototype.hasOwnProperty.call(grandfathered, f));
-  return { out, total: top.length };
+  if (!readFileSync(join(WORKFLOWS, "run-script.yml"), "utf8").includes(RUNNER_GUARD)) {
+    throw new Error("run-script.yml no longer loads public-log-guard.mjs before the script it runs");
+  }
+  return { out, named, total: top.length };
 }
 
 const sourceCache = new Map();
@@ -116,7 +125,7 @@ function guardIsFirstImport(src) {
 }
 
 selfTest();
-const { out: population, total } = dispatchedScripts();
+const { out: population, named, total } = dispatchedScripts();
 if (population.length === 0) {
   console.error("check-public-log-money: population is EMPTY — the workflow/grandfather parse is broken. Refusing to pass.");
   process.exit(2);
@@ -140,6 +149,8 @@ for (const name of population) {
   if (findings.some((f) => f.kind === "needs-guard") && !hasGuard) {
     const f = findings.find((x) => x.kind === "needs-guard");
     violations.push(`backend/scripts/${name}: prints money (${f.rel}:${f.line}, ${f.why}) and does not import ./lib/public-log-guard.mjs`);
+  } else if (!hasGuard && named.has(name) && READS_DATABASE.test(src)) {
+    violations.push(`backend/scripts/${name}: a workflow runs it against the database and it does not import ./lib/public-log-guard.mjs`);
   } else if (hasGuard && !guardIsFirstImport(src)) {
     violations.push(`backend/scripts/${name}: imports ./lib/public-log-guard.mjs, but not as its FIRST import — a module loaded before it can print unguarded`);
   }
@@ -152,7 +163,7 @@ const unique = [...new Set(violations)];
 console.log(`check-public-log-money: ${population.length} dispatchable scripts of ${total} in backend/scripts; ${guarded} import the guard; ${ALLOWLIST.size} allowlisted file(s).`);
 for (const w of waived) console.log(`  waived: ${w}`);
 if (unique.length) {
-  console.error(`\n${unique.length} violation(s). This repository's Actions logs and artifacts are public: no money in them.`);
+  console.error(`\n${unique.length} violation(s). This repository's Actions logs and artifacts are public: no money, document numbers or contacts in them.`);
   for (const v of unique) console.error(`  ${v}`);
   console.error("\nFix: put `import \"./lib/public-log-guard.mjs\";` first in the script; label a raw money value (`cost_sen=${x}`, `${x} sen`) or print a count.");
   process.exit(1);

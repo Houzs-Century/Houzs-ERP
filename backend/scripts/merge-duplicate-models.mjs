@@ -40,6 +40,7 @@
 // nothing. Every UPDATE re-asserts the value it replaces, so a row changed in
 // between fails the in-transaction count and rolls its group back.
 
+import "./lib/public-log-guard.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

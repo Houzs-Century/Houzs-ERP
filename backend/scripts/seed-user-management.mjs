@@ -16,6 +16,7 @@
 // for cleanup. Run scripts/seed-user-management.mjs --remove-tests to delete them
 // before real go-live.
 
+import "./lib/public-log-guard.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import postgres from "postgres";
 import { webcrypto as crypto } from "node:crypto";

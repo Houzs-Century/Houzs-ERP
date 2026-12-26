@@ -1,5 +1,6 @@
 // One-off staging bootstrap: owner login + system showroom. Runs in GitHub
 // Actions with STAGING_DATABASE_URL (local machines cannot reach the pooler).
+import "./lib/public-log-guard.mjs";
 import crypto from "node:crypto";
 import postgres from "postgres";
 const url = process.env.DATABASE_URL;

@@ -18,6 +18,7 @@
 //   TICKET        required, a key of data/duplicate-model-merges.json
 //   COMPANY_ID    default 1
 
+import "./lib/public-log-guard.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

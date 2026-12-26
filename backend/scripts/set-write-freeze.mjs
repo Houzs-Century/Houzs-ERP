@@ -45,6 +45,7 @@
  * in the exact syntax this script accepts. Nothing else has to be undone — no
  * document changes and no schema changes.
  */
+import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
 import { readScmAreaKeys, validateFreezeValue, describeFreezeValue } from "./lib/scm-area-keys.mjs";
 

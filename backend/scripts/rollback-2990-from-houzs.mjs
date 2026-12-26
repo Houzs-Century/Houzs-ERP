@@ -9,6 +9,7 @@
 // and the pinned system staff row is explicitly excluded).
 // Houzs (company 1) data is untouched. The public.companies '2990' row stays.
 // Dry-run unless APPLY=1.
+import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
 import { createClient } from "@supabase/supabase-js";
 const SUPA_URL = process.env.SOURCE_SUPABASE_URL, SUPA_KEY = process.env.SOURCE_SERVICE_ROLE_KEY, DST = process.env.DATABASE_URL;
