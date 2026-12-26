@@ -107,7 +107,7 @@ const deliveryTargetSchema = targetRefinementSchema
   });
 
 const specialRuleSchema = z.object({
-  id:                  z.string().uuid().optional(),
+  id:                  z.guid().optional(),
   target:              z.array(deliveryTargetSchema).min(1),
   standaloneFee:       z.number().int().min(0),
   crossCatFollowupFee: z.number().int().min(0),

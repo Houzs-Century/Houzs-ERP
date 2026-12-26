@@ -12,7 +12,7 @@ export const mrpLeadTimes = new Hono<{ Bindings: Env; Variables: Variables }>();
 mrpLeadTimes.use('*', supabaseAuth);
 
 const putSchema = z.object({
-  warehouseId: z.string().uuid().nullable(),
+  warehouseId: z.guid().nullable(),
   category: z.string().regex(LEAD_CATEGORY_RE),
   leadDays: z.number().int().min(0),
 });

@@ -82,7 +82,7 @@ const sendSchema = z.object({
   // send folds in same-date siblings as a backstop; a doc listed here is left
   // out, so the operator's opt-out wins over the backstop.
   excludeDocNos: z.array(z.string().min(1)).max(200).optional(),
-  doIds: z.array(z.string().uuid()).max(400).optional(),
+  doIds: z.array(z.guid()).max(400).optional(),
   routeChangeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   driverInfo: z.object({
     driverName: z.string().trim().min(1).max(80),
@@ -422,7 +422,7 @@ deliveryMessages.post('/sync', async (c) => {
 // it needs no Connect credentials — unlike /send it never posts to Connect.
 const cosiblingsSchema = z.object({
   docNos: z.array(z.string().min(1)).min(1).max(200),
-  doIds: z.array(z.string().uuid()).max(400).optional(),
+  doIds: z.array(z.guid()).max(400).optional(),
 });
 deliveryMessages.post('/cosiblings', async (c) => {
   let body: unknown;

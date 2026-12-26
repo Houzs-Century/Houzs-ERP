@@ -13,7 +13,7 @@ export const SlipInitRequestSchema = z.object({
 });
 
 export const SlipInitResponseSchema = z.object({
-  uploadSessionId: z.string().uuid(),
+  uploadSessionId: z.guid(),
   r2Key: z.string(),
 });
 

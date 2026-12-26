@@ -22,7 +22,7 @@ export const stateWarehouseMappings = new Hono<{ Bindings: Env; Variables: Varia
 stateWarehouseMappings.use('*', supabaseAuth);
 
 const upsertSchema = z.object({
-  warehouseId: z.string().uuid().nullable().optional(),
+  warehouseId: z.guid().nullable().optional(),
   notes:       z.string().nullable().optional(),
 });
 

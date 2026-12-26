@@ -56,8 +56,8 @@ driverLeave.get('/', async (c) => {
 });
 
 const createSchema = z.object({
-  driverId: z.string().uuid().optional(),
-  helperId: z.string().uuid().optional(),
+  driverId: z.guid().optional(),
+  helperId: z.guid().optional(),
   startDate: z.string().regex(ISO_DATE),
   endDate: z.string().regex(ISO_DATE),
   reason: z.string().trim().max(500).nullable().optional(),

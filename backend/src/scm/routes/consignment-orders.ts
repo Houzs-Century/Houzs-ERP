@@ -1870,7 +1870,7 @@ const paymentCreateSchema = z.object({
   approvalCode:       z.string().optional().nullable(),
   amountSen:        z.number().int().nonnegative(),
   accountSheet:       z.string().optional().nullable(),
-  collectedBy:        z.string().uuid().optional().nullable(),
+  collectedBy:        z.guid().optional().nullable(),
   note:               z.string().optional().nullable(),
 });
 

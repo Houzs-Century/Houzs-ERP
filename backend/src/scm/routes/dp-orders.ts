@@ -133,31 +133,31 @@ const JOB_TYPES = [
 const createSchema = z.object({
   jobType: z.enum(JOB_TYPES),
   soDocNo: z.string().optional(),
-  doId: z.string().uuid().optional(),
+  doId: z.guid().optional(),
   assrCaseId: z.number().int().optional(),
-  supplierId: z.string().uuid().optional(),
+  supplierId: z.guid().optional(),
   projectId: z.number().int().optional(),
-  stockTransferId: z.string().uuid().optional(),
-  warehouseId: z.string().uuid().optional(),
+  stockTransferId: z.guid().optional(),
+  warehouseId: z.guid().optional(),
   // TRANSFER to an OUTSOURCED warehouse (owner 2026-11-02): the destination is a
   // 3PL company we don't own, so it is picked from the carrier master instead of
   // scm.warehouses. Mutually exclusive with warehouseId in the UI. Column: mig
   // 20261102T1300.
-  threeplCompanyId: z.string().uuid().optional(),
+  threeplCompanyId: z.guid().optional(),
   // TRANSFER destination picked from the saved-locations address book (owner
   // 2026-11-02 方案2). Mutually exclusive with warehouseId / threeplCompanyId in
   // the UI. Column: mig 20261102T1700.
-  savedLocationId: z.string().uuid().optional(),
-  lorryId: z.string().uuid().optional(),
-  workshopId: z.string().uuid().optional(),
-  workOrderId: z.string().uuid().optional(),
+  savedLocationId: z.guid().optional(),
+  lorryId: z.guid().optional(),
+  workshopId: z.guid().optional(),
+  workOrderId: z.guid().optional(),
   // TRANSFER ORIGIN ("from where", owner 2026-11-02 方案1): the pickup point the
   // fleet loads from — our warehouse, an outsourced 3PL, or a saved location (方案2),
   // picked the same way as the destination. Optional: only a move between two chosen
   // points sets it. Columns: mig 20261102T1500 / 20261102T1700.
-  fromWarehouseId: z.string().uuid().optional(),
-  fromThreeplCompanyId: z.string().uuid().optional(),
-  fromSavedLocationId: z.string().uuid().optional(),
+  fromWarehouseId: z.guid().optional(),
+  fromThreeplCompanyId: z.guid().optional(),
+  fromSavedLocationId: z.guid().optional(),
   fromOverrides: z.record(z.string(), z.string().nullable()).optional(),
   requestedDate: z.string().optional(),
   remark: z.string().optional(),
@@ -706,12 +706,12 @@ dpOrders.post('/:id/cancel', async (c) => {
 });
 
 const scheduleSchema = z.object({
-  lorryId: z.string().uuid(),
+  lorryId: z.guid(),
   tripDate: z.string(),
-  tripId: z.string().uuid().optional(),
+  tripId: z.guid().optional(),
   // The driver for the run (owner 2026-10-30: pick the driver when scheduling, so
   // Driver + Lorry fill in on the board). Optional — the run can be crewed later.
-  driverId: z.string().uuid().nullable().optional(),
+  driverId: z.guid().nullable().optional(),
 });
 
 async function resolveScheduleTrip(
@@ -890,10 +890,10 @@ async function moveStopToTrip(
    lorry is picked (a DP number embeds the plate, so a crew-first job with no lorry
    stays numberless, correctly, until one is set). */
 const crewSchema = z.object({
-  driverId: z.string().uuid().nullable().optional(),
-  helper1Id: z.string().uuid().nullable().optional(),
-  helper2Id: z.string().uuid().nullable().optional(),
-  lorryId: z.string().uuid().nullable().optional(),
+  driverId: z.guid().nullable().optional(),
+  helper1Id: z.guid().nullable().optional(),
+  helper2Id: z.guid().nullable().optional(),
+  lorryId: z.guid().nullable().optional(),
 });
 
 dpOrders.post('/:id/crew', async (c) => {

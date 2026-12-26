@@ -36,7 +36,7 @@ const giftEntry = z.object({
   condition: targetRefinementSchema.nullable().optional(),
 });
 const putSchema = z.object({
-  modelId: z.string().uuid(),
+  modelId: z.guid(),
   gifts: z.array(giftEntry),
 });
 
