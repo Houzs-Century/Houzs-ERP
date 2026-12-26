@@ -6,6 +6,7 @@ export type DriverRow = {
   id: string;
   driver_code: string;
   name: string;
+  full_name?: string | null;
   phone: string;
   ic_number: string | null;
   vehicle: string | null;
@@ -29,6 +30,7 @@ export type NewDriver = {
   threeplCompanyId?: string | null;
   driverCode?: string;
   name: string;
+  fullName?: string | null;
   phone: string;
   icNumber?: string;
   vehicle?: string;

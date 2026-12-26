@@ -65,8 +65,8 @@ function CrewBoard({ kind, people, loading, failed, includeInactive, onIncludeIn
 
   const doExport = () => exportCsv(`${title.toLowerCase()}.csv`, shown, [
     { key: "code", label: "Code", getValue: (r) => r.p.code },
-    { key: "name", label: kind === "helper" ? "Short name" : "Name", getValue: (r) => r.p.name },
-    ...(kind === "helper" ? [{ key: "fullName", label: "Full name", getValue: (r: (typeof shown)[number]) => r.p.fullName }] : []),
+    { key: "name", label: "Short name", getValue: (r) => r.p.name },
+    { key: "fullName", label: "Full name", getValue: (r) => r.p.fullName },
     { key: "phone", label: "Phone", getValue: (r) => r.p.phone },
     { key: "ic", label: "IC number", getValue: (r) => r.p.ic },
     ...(kind === "driver" ? [{ key: "vehicle", label: "Vehicle", getValue: (r: (typeof shown)[number]) => r.p.vehicle }] : []),

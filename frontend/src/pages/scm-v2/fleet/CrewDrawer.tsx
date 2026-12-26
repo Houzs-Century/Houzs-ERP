@@ -55,7 +55,8 @@ export function CrewDrawer({ kind, person, lorries, warehouses, carriers, leave,
             <Card title="Details">
               <ReadRows rows={[
                 ...(kind === "driver" ? [["Photo", <DriverPhotoThumb key="ph" person={person} />] as [string, ReactNode]] : []),
-                ...(kind === "helper" ? [["Full name", person.fullName || "Not recorded"], ["Short name", person.name]] as [string, string][] : []),
+                ["Full name", person.fullName || "Not recorded"],
+                ["Short name", person.name],
                 ["Phone", person.phone ? formatPhone(person.phone) : "Not recorded"],
                 ["IC number", person.ic || "Not recorded"],
                 ...(kind === "driver" ? [
@@ -184,8 +185,8 @@ function CrewEdit({ kind, person, warehouses, carriers, onDone }: {
   return (
     <div className="space-y-4 p-4">
       <div className="grid grid-cols-2 gap-3">
-        {kind === "helper" && <Field label="Full name" wide><input value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} placeholder="As on the IC or passport" className={inputCls} /></Field>}
-        <Field label={kind === "helper" ? "Short name (shown on the boards)" : "Name"} wide><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inputCls} /></Field>
+        <Field label="Full name" wide><input value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} placeholder="As on the IC or passport" className={inputCls} /></Field>
+        <Field label="Short name (shown on the boards)" wide><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inputCls} /></Field>
         <Field label={kind === "driver" ? "Phone" : "Phone (optional)"}><input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="+60 12-345-6789" className={inputCls} /></Field>
         <Field label="IC number"><input value={f.ic} onChange={(e) => setF({ ...f, ic: e.target.value })} className={inputCls} /></Field>
         {kind === "driver" && <Field label="Vehicle" wide><input value={f.vehicle} onChange={(e) => setF({ ...f, vehicle: e.target.value })} placeholder="e.g. Hilux WMN1234" className={inputCls} /></Field>}

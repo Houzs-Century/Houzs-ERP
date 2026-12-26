@@ -115,7 +115,7 @@ Proposals (all display-only; Apply always goes through the schedule PATCH)
 - Day locks `scm.delivery_day_locks` per (company, warehouse, date): POST idempotent, DELETE unlocks.
 
 Crew leave and 3PL
-- Helper names (owner 2026-12-26): `helpers.name` is the SHORT name every picker, board and run-sheet shows; `full_name` is the IC / passport name (optional). The staff-account sync fills `full_name` on an account rename and moves `name` only if the office had not shortened it.
+- Driver and helper names (owner 2026-12-26): `name` on `scm.drivers` / `scm.helpers` is the SHORT name every picker, board and run-sheet shows; `full_name` is the IC / passport name (optional). The staff-account sync fills `full_name` on an account rename and moves `name` only if the office had not shortened it. A lorry account's plate is read from `vehicle`, else from both names.
 - `scm.driver_leave` rows name exactly one of driver/helper; an external/3PL driver is refused 422 `external_driver`.
 - Only the AUTO assigner refuses on-leave crew; every manual picker MARKS (`NAME · on leave — reason`) and still allows the pick. Use the one predicate `frontend/src/vendor/shared/crew-leave.ts`; `GET /drivers` / `/helpers` take no date.
 - A carrier's lorries/drivers/helpers live in the shared masters with `threepl_company_id`. Link rule in `lib/threepl-link.ts` (used by drivers/helpers/lorries routes): attaching forces outsource; explicit null detaches and keeps the flag unless one is sent; absent touches neither.

@@ -22,7 +22,7 @@ export type CrewPerson = {
 };
 
 export const driverAsCrew = (d: DriverRow): CrewPerson => ({
-  id: d.id, code: d.driver_code, name: d.name, fullName: "", phone: d.phone, ic: d.ic_number ?? "", vehicle: d.vehicle ?? "",
+  id: d.id, code: d.driver_code, name: d.name, fullName: d.full_name ?? "", phone: d.phone, ic: d.ic_number ?? "", vehicle: d.vehicle ?? "",
   inHouse: (d.inHouse ?? d.in_house) !== false, carrierId: d.threepl_company_id ?? null, warehouseId: d.warehouse_id ?? null, active: d.active,
   photoKey: d.photo_r2_key ?? null, licenseNo: d.license_no ?? "", licenseExpiry: d.license_expiry ?? "",
   address: d.address ?? "", emergencyName: d.emergency_contact_name ?? "", emergencyPhone: d.emergency_contact_phone ?? "",
@@ -78,7 +78,7 @@ export function crewPatch(kind: CrewKind, before: CrewPerson | null, f: CrewForm
   const out: CrewPatch = {};
   const name = f.name.trim(), fullName = f.fullName.trim(), phone = f.phone.trim(), ic = f.ic.trim(), vehicle = f.vehicle.trim();
   if (!before || name !== b.name) out.name = name;
-  if (kind === "helper" && (!before ? fullName !== "" : fullName !== b.fullName)) out.fullName = fullName || null;
+  if (!before ? fullName !== "" : fullName !== b.fullName) out.fullName = fullName || null;
   if (!before ? phone !== "" : phone !== b.phone) out[kind === "driver" ? "phone" : "contact"] = phone;
   if (!before ? ic !== "" : ic !== b.ic) out.icNumber = ic;
   if (kind === "driver" && (!before ? vehicle !== "" : vehicle !== b.vehicle)) out.vehicle = vehicle;
@@ -99,7 +99,7 @@ export function crewPatch(kind: CrewKind, before: CrewPerson | null, f: CrewForm
 
 /** The first thing wrong with the form, or null. A driver needs a phone, a helper does not. */
 export function crewFormProblem(kind: CrewKind, f: CrewForm): string | null {
-  if (!f.name.trim()) return kind === "helper" ? "Enter the short name." : "Enter the name.";
+  if (!f.name.trim()) return "Enter the short name.";
   if (kind === "driver" && !f.phone.trim()) return "Enter the phone number.";
   return null;
 }
