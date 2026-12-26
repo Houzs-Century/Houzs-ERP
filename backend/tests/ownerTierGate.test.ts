@@ -151,8 +151,8 @@ describe("company access is given and taken only for companies the giver holds",
   test("a giver with none changes nothing", async () => expect(await set([], [])).toEqual([1, 2]));
 });
 
-const HOLDER = [["*"], false, { id: OWNER }] as const;
-const holder = (resource: Resource, method: string, path: string, body: unknown) => send(resource, method, path, body, [...HOLDER[0]], HOLDER[1], HOLDER[2]);
+const HOLDER = [["*"], { id: OWNER }] as const;
+const holder = (resource: Resource, method: string, path: string, body: unknown) => send(resource, method, path, body, [...HOLDER[0]], HOLDER[1]);
 
 describe("full access is given only by someone ticked to give it", () => {
   test.each<[Resource, string, string, unknown]>([
@@ -175,8 +175,8 @@ describe("full access is given only by someone ticked to give it", () => {
   ])("a holder who is not ticked cannot: %s %s %s %j", async (resource, method, path, body) => {
     expect(await holder(resource, method, path, body)).toBe(403);
     expect(await send(resource, method, path, body, ["*"])).toBe(200);
-    expect(await send(resource, method, path, body, ["*"], false, { id: GRANTER, impersonator: { id: OWNER } })).toBe(403);
-    expect(await send(resource, method, path, body, ["users.manage", "roles.manage"], false, { id: GRANTER })).toBe(403);
+    expect(await send(resource, method, path, body, ["*"], { id: GRANTER, impersonator: { id: OWNER } })).toBe(403);
+    expect(await send(resource, method, path, body, ["users.manage", "roles.manage"], { id: GRANTER })).toBe(403);
   });
 
   test.each<[string, string, unknown]>([
