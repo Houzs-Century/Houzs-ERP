@@ -76,11 +76,20 @@ export function ownMoneyOverview<B extends { period: { doList: Array<{ id: strin
   return { ...bare, period: byCounts({ ...bare.period, doList }), moneyScope: 'own' as const };
 }
 
+/** The lists the full view ranks by amount, ranked by counts and names instead; own lorries stay first. */
 function byCounts<P extends object>(period: P): P {
   const out = { ...period } as Record<string, unknown>;
-  for (const [key, count] of [['byRegion', 'orders'], ['byCategory', 'orders'], ['byLorry', 'trips'], ['lorryDayList', 'date']] as const) {
-    const list = out[key] as Row[] | undefined;
-    if (list) out[key] = [...list].sort((a, b) => (count === 'date' ? String(b.date).localeCompare(String(a.date)) : Number(b[count] ?? 0) - Number(a[count] ?? 0)));
+  const num = (v: unknown) => Number(v ?? 0);
+  const text = (a: unknown, b: unknown) => String(a ?? '').localeCompare(String(b ?? ''));
+  const sort = (rows: unknown, by: (a: Row, b: Row) => number) => [...(rows as Row[])].sort(by);
+  const category = (a: Row, b: Row) => num(b.orders) - num(a.orders) || text(a.category, b.category);
+  if (out.byRegion) out.byRegion = sort(out.byRegion, (a, b) => num(b.orders) - num(a.orders) || text(a.region, b.region));
+  if (out.byCategory) out.byCategory = sort(out.byCategory, category);
+  if (out.byLorry) out.byLorry = sort(out.byLorry, (a, b) => num(b.internal) - num(a.internal) || num(b.trips) - num(a.trips) || text(a.lorry, b.lorry));
+  if (out.lorryDayList) out.lorryDayList = sort(out.lorryDayList, (a, b) => text(b.date, a.date) || text(a.lorry, b.lorry));
+  if (out.categoryByRegion) {
+    out.categoryByRegion = Object.fromEntries(Object.entries(out.categoryByRegion as Record<string, Row>)
+      .map(([region, v]) => [region, { ...v, byCategory: sort(v.byCategory, category) }]));
   }
   return out as P;
 }

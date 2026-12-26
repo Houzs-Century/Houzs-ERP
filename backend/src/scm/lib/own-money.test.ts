@@ -38,6 +38,23 @@ describe("money a driver, helper or storekeeper sees", () => {
     expect(JSON.stringify(out)).not.toContain("800");
   });
 
+  it("ranks no list by amount, and keeps own lorries first", () => {
+    const b = body();
+    const full = {
+      ...b,
+      period: {
+        ...b.period,
+        byLorry: [{ lorry: "OUT1", internal: false, trips: 9 }, { lorry: "OWN1", internal: true, trips: 1 }],
+        lorryDayList: [{ date: "2026-01-02", lorry: "B", amountSen: 9 }, { date: "2026-01-02", lorry: "A", amountSen: 1 }],
+        categoryByRegion: { North: { byCategory: [{ category: "Sofa", orders: 1, amountSen: 9 }, { category: "Mattress", orders: 1, amountSen: 1 }] } },
+      },
+    };
+    const out = ownMoneyOverview(full, new Set()).period;
+    expect(out.byLorry.map((l) => l.lorry)).toEqual(["OWN1", "OUT1"]);
+    expect(out.lorryDayList.map((l) => l.lorry)).toEqual(["A", "B"]);
+    expect(out.categoryByRegion.North.byCategory.map((x) => x.category)).toEqual(["Mattress", "Sofa"]);
+  });
+
   it("owns a delivery the crew or a lorry run names, or the storekeeper's warehouse ships", async () => {
     const sb = fakeSb({
       drivers: [{ id: "drv-7", user_id: 7 }],
