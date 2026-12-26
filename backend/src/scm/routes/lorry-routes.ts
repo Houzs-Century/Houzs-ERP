@@ -134,7 +134,7 @@ lorryRoutes.get('/daily', async (c) => { // company-scope: the shared fleet's ru
 });
 
 lorryRoutes.get('/day-stops', async (c) => { // company-scope: the shared fleet's runs, see the header
-  const parsed = z.object({ date: z.string().regex(ISO), lorryId: z.string().uuid() }).safeParse({ date: c.req.query('date'), lorryId: c.req.query('lorryId') });
+  const parsed = z.object({ date: z.string().regex(ISO), lorryId: z.guid() }).safeParse({ date: c.req.query('date'), lorryId: c.req.query('lorryId') });
   if (!parsed.success) return c.json({ error: 'invalid_query', issues: parsed.error.issues }, 400);
   try {
     return c.json({ stops: await loadDayStops(c.get('supabase'), parsed.data.lorryId, parsed.data.date) });

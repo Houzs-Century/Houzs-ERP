@@ -888,11 +888,11 @@ trips.get('/:id', async (c) => {
 
 const tripCreateSchema = z.object({
   tripDate: z.string().min(8),
-  lorryId: z.string().uuid().nullable().optional(),
-  driverId: z.string().uuid().nullable().optional(),
-  helper1Id: z.string().uuid().nullable().optional(),
-  helper2Id: z.string().uuid().nullable().optional(),
-  warehouseId: z.string().uuid().nullable().optional(),
+  lorryId: z.guid().nullable().optional(),
+  driverId: z.guid().nullable().optional(),
+  helper1Id: z.guid().nullable().optional(),
+  helper2Id: z.guid().nullable().optional(),
+  warehouseId: z.guid().nullable().optional(),
   tripType: z.enum(['DELIVERY', 'SETUP', 'DISMANTLE', 'SG', 'MIXED']).default('DELIVERY'),
   notes: z.string().nullable().optional(),
 });
@@ -937,11 +937,11 @@ trips.post('/', async (c) => {
 
 const tripPatchSchema = z.object({
   tripDate: z.string().min(8).optional(),
-  lorryId: z.string().uuid().nullable().optional(),
-  driverId: z.string().uuid().nullable().optional(),
-  helper1Id: z.string().uuid().nullable().optional(),
-  helper2Id: z.string().uuid().nullable().optional(),
-  warehouseId: z.string().uuid().nullable().optional(),
+  lorryId: z.guid().nullable().optional(),
+  driverId: z.guid().nullable().optional(),
+  helper1Id: z.guid().nullable().optional(),
+  helper2Id: z.guid().nullable().optional(),
+  warehouseId: z.guid().nullable().optional(),
   tripType: z.enum(['DELIVERY', 'SETUP', 'DISMANTLE', 'SG', 'MIXED']).optional(),
   isOutsourced: z.boolean().optional(),
   clockInAt: z.string().nullable().optional(),
@@ -1038,8 +1038,8 @@ export const patchTripStatusHandler = async (c: any) => {
 trips.patch('/:id/status', patchTripStatusHandler);
 
 const moveStopSchema = z.object({
-  doId: z.string().uuid(),
-  targetTripId: z.string().uuid(),
+  doId: z.guid(),
+  targetTripId: z.guid(),
   position: z.number().int().min(1).max(999),
 });
 
@@ -1119,8 +1119,8 @@ trips.post('/move-stop', moveTripStopHandler);
 const stopCreateSchema = z.object({
   stopNo: z.number().int().positive().optional(),
   stopType: z.enum(['DELIVERY', 'PICKUP', 'SERVICE', 'SETUP', 'DISMANTLE']).default('DELIVERY'),
-  doId: z.string().uuid().nullable().optional(),
-  soId: z.string().uuid().nullable().optional(),
+  doId: z.guid().nullable().optional(),
+  soId: z.guid().nullable().optional(),
   soDocNo: z.string().nullable().optional(),
   customerName: z.string().nullable().optional(),
   address: z.string().nullable().optional(),
@@ -1340,7 +1340,7 @@ const moveRecordSchema = z.object({
   lateBefore: z.number().int().min(0).max(60),
   lateAfter: z.number().int().min(0).max(60),
   movedSoDocNo: docNo,
-  toLorryId: z.string().uuid(),
+  toLorryId: z.guid(),
 }).refine((e) => e.beforeOrder.includes(e.movedSoDocNo) && e.beforeOrder.filter((x) => x !== e.movedSoDocNo).join() === e.afterOrder.join(), 'after must be before without the moved order');
 
 type RouteRecord = z.infer<typeof estimateSchema> & { toLorryId?: string };
@@ -1429,7 +1429,7 @@ trips.post('/:id/route-decision', postRouteDecisionHandler);
 
 const proposeScheduleSchema = z.object({
   soDocNos: z.array(z.string().min(1)).min(1).max(40),
-  depotWarehouseId: z.string().uuid().nullable().optional(),
+  depotWarehouseId: z.guid().nullable().optional(),
   departTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'departTime must be HH:MM').optional(),
 });
 

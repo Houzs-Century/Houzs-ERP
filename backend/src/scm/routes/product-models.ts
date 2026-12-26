@@ -109,7 +109,7 @@ const CreateBody = z.object({
   category:       CATEGORY,
   description:    z.string().trim().max(500).optional().nullable(),
   photoUrl:       z.string().trim().url().optional().nullable(),
-  allowedOptions: z.record(z.unknown()).optional(),
+  allowedOptions: z.record(z.string(), z.unknown()).optional(),
   active:         z.boolean().optional(),
 });
 
@@ -128,8 +128,8 @@ const PatchBody = z.object({
   category:       CATEGORY.optional(),
   description:    z.string().trim().max(500).nullable().optional(),
   photoUrl:       z.string().trim().url().nullable().optional(),
-  allowedOptions: z.record(z.unknown()).optional(),
-  defaultVariants: z.record(z.string().trim().min(1)).optional(),
+  allowedOptions: z.record(z.string(), z.unknown()).optional(),
+  defaultVariants: z.record(z.string(), z.string().trim().min(1)).optional(),
   active:         z.boolean().optional(),
 });
 

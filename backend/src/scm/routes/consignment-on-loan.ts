@@ -13,7 +13,7 @@ cnOnLoan.get('/on-loan', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const raw = c.req.query('noteId') ?? null;
-  const noteId = raw && z.string().uuid().safeParse(raw).success ? raw : null;
+  const noteId = raw && z.guid().safeParse(raw).success ? raw : null;
   if (raw && !noteId) return c.json({ error: 'invalid_note_id', message: 'noteId must be a Consignment Note id.' }, 400);
   const res = await loadOnLoan(c.get('supabase'), co.companyId, noteId);
   if (!res.ok) return c.json({ error: 'load_failed', message: res.reason }, 500);

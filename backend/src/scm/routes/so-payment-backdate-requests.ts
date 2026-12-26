@@ -88,7 +88,7 @@ const requestSchema = z.object({
   approvalCode:      z.string().optional().nullable(),
   amountSen:         z.number().int().positive(),
   accountSheet:      z.string().optional().nullable(),
-  collectedBy:       z.string().uuid().optional().nullable(),
+  collectedBy:       z.guid().optional().nullable(),
   note:              z.string().optional().nullable(),
   uploadSessionId:   z.string().min(1).optional().nullable(),
   reason:            z.string().trim().min(5, 'Say why this slip is being keyed in late (at least 5 characters).').max(500),

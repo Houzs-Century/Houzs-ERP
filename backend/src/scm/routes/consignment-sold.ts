@@ -24,7 +24,7 @@ import {
 type App = { Bindings: Env; Variables: Variables };
 type Ctx = Context<App>;
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 /** List filters, applied after the trace (the trace itself is one company-wide read). */
 export function filterSoldRows(

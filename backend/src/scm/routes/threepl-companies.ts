@@ -241,7 +241,7 @@ const companyFields = {
   state:        z.string().trim().max(120).nullable().optional(),
   notes:        z.string().trim().max(2000).nullable().optional(),
   isActive:     z.boolean().optional(),
-  supplierId:   z.string().uuid().nullable().optional(),
+  supplierId:   z.guid().nullable().optional(),
 };
 
 const createSchema = z.object(companyFields);
