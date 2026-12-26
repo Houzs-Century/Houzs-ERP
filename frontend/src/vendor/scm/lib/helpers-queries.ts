@@ -5,7 +5,9 @@ import { authedFetch } from './authed-fetch';
 export type HelperRow = {
   id: string;
   helper_code: string;
+  /** Short name: what every picker, board and run-sheet shows. */
   name: string;
+  full_name?: string | null;
   contact: string | null;
   ic_number: string | null;
   in_house?: boolean;
@@ -20,6 +22,7 @@ export type NewHelper = {
   threeplCompanyId?: string | null;
   helperCode?: string;
   name: string;
+  fullName?: string | null;
   contact?: string;
   icNumber?: string;
   inHouse?: boolean;

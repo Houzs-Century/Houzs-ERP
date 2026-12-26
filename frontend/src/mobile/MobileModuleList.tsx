@@ -1104,11 +1104,12 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     primary: (r) => r.name,
     secondary: (r) => join(r.helper_code, r.contact),
     right: (r) => (r.in_house ? "In-house" : "Outsource"),
-    search: (r) => join(r.name, r.helper_code, r.contact),
+    search: (r) => join(r.name, r.full_name, r.helper_code, r.contact),
     pill: (r) => (pick(r, "inHouse", "in_house") ? "In-house" : "Outsource"),
     fields: [
       [(r) => pick(r, "contact") ?? "—", "Contact"],
       [(r) => pick(r, "helperCode", "helper_code") ?? "—", "Code"],
+      [(r) => pick(r, "fullName", "full_name") ?? "—", "Full name"],
     ],
     sorts: [{ key: "name", label: "Name", cmp: (a, b) => byStr(a.name, b.name) }],
   },

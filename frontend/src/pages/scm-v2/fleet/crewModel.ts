@@ -13,7 +13,7 @@ import type { LorryRow } from "../../../vendor/scm/lib/lorries-queries";
 export type CrewKind = "driver" | "helper";
 
 export type CrewPerson = {
-  id: string; code: string; name: string; phone: string; ic: string; vehicle: string;
+  id: string; code: string; name: string; fullName: string; phone: string; ic: string; vehicle: string;
   inHouse: boolean; carrierId: string | null; warehouseId: string | null; active: boolean;
   // Office-maintained outsource-driver profile (owner 2026-11-28). Driver-only;
   // a helper carries blanks. photoKey is the R2 marker, not the bytes.
@@ -22,14 +22,14 @@ export type CrewPerson = {
 };
 
 export const driverAsCrew = (d: DriverRow): CrewPerson => ({
-  id: d.id, code: d.driver_code, name: d.name, phone: d.phone, ic: d.ic_number ?? "", vehicle: d.vehicle ?? "",
+  id: d.id, code: d.driver_code, name: d.name, fullName: "", phone: d.phone, ic: d.ic_number ?? "", vehicle: d.vehicle ?? "",
   inHouse: (d.inHouse ?? d.in_house) !== false, carrierId: d.threepl_company_id ?? null, warehouseId: d.warehouse_id ?? null, active: d.active,
   photoKey: d.photo_r2_key ?? null, licenseNo: d.license_no ?? "", licenseExpiry: d.license_expiry ?? "",
   address: d.address ?? "", emergencyName: d.emergency_contact_name ?? "", emergencyPhone: d.emergency_contact_phone ?? "",
 });
 
 export const helperAsCrew = (h: HelperRow): CrewPerson => ({
-  id: h.id, code: h.helper_code, name: h.name, phone: h.contact ?? "", ic: h.ic_number ?? "", vehicle: "",
+  id: h.id, code: h.helper_code, name: h.name, fullName: h.full_name ?? "", phone: h.contact ?? "", ic: h.ic_number ?? "", vehicle: "",
   inHouse: (h.inHouse ?? h.in_house) !== false, carrierId: h.threepl_company_id ?? null, warehouseId: h.warehouse_id ?? null, active: h.active,
   photoKey: null, licenseNo: "", licenseExpiry: "", address: "", emergencyName: "", emergencyPhone: "",
 });
@@ -44,22 +44,22 @@ export function employerLabel(p: Pick<CrewPerson, "inHouse" | "carrierId">, carr
 }
 
 export type CrewForm = {
-  name: string; phone: string; ic: string; vehicle: string; employer: Employer; warehouseId: string;
+  name: string; fullName: string; phone: string; ic: string; vehicle: string; employer: Employer; warehouseId: string;
   licenseNo: string; licenseExpiry: string; address: string; emergencyName: string; emergencyPhone: string;
 };
 
 export const crewFormOf = (p: CrewPerson | null): CrewForm => p
   ? {
-      name: p.name, phone: p.phone, ic: p.ic, vehicle: p.vehicle, employer: employerOf(p), warehouseId: p.warehouseId ?? "",
+      name: p.name, fullName: p.fullName, phone: p.phone, ic: p.ic, vehicle: p.vehicle, employer: employerOf(p), warehouseId: p.warehouseId ?? "",
       licenseNo: p.licenseNo, licenseExpiry: p.licenseExpiry, address: p.address, emergencyName: p.emergencyName, emergencyPhone: p.emergencyPhone,
     }
   : {
-      name: "", phone: "", ic: "", vehicle: "", employer: "in", warehouseId: "",
+      name: "", fullName: "", phone: "", ic: "", vehicle: "", employer: "in", warehouseId: "",
       licenseNo: "", licenseExpiry: "", address: "", emergencyName: "", emergencyPhone: "",
     };
 
 export type CrewPatch = {
-  name?: string; phone?: string; contact?: string; icNumber?: string; vehicle?: string;
+  name?: string; fullName?: string | null; phone?: string; contact?: string; icNumber?: string; vehicle?: string;
   inHouse?: boolean; threeplCompanyId?: string | null; warehouseId?: string | null;
   licenseNo?: string | null; licenseExpiry?: string | null; address?: string | null;
   emergencyContactName?: string | null; emergencyContactPhone?: string | null;
@@ -76,8 +76,9 @@ function employerPatch(before: Employer | null, next: Employer): Pick<CrewPatch,
 export function crewPatch(kind: CrewKind, before: CrewPerson | null, f: CrewForm): CrewPatch {
   const b = crewFormOf(before);
   const out: CrewPatch = {};
-  const name = f.name.trim(), phone = f.phone.trim(), ic = f.ic.trim(), vehicle = f.vehicle.trim();
+  const name = f.name.trim(), fullName = f.fullName.trim(), phone = f.phone.trim(), ic = f.ic.trim(), vehicle = f.vehicle.trim();
   if (!before || name !== b.name) out.name = name;
+  if (kind === "helper" && (!before ? fullName !== "" : fullName !== b.fullName)) out.fullName = fullName || null;
   if (!before ? phone !== "" : phone !== b.phone) out[kind === "driver" ? "phone" : "contact"] = phone;
   if (!before ? ic !== "" : ic !== b.ic) out.icNumber = ic;
   if (kind === "driver" && (!before ? vehicle !== "" : vehicle !== b.vehicle)) out.vehicle = vehicle;
@@ -98,7 +99,7 @@ export function crewPatch(kind: CrewKind, before: CrewPerson | null, f: CrewForm
 
 /** The first thing wrong with the form, or null. A driver needs a phone, a helper does not. */
 export function crewFormProblem(kind: CrewKind, f: CrewForm): string | null {
-  if (!f.name.trim()) return "Enter the name.";
+  if (!f.name.trim()) return kind === "helper" ? "Enter the short name." : "Enter the name.";
   if (kind === "driver" && !f.phone.trim()) return "Enter the phone number.";
   return null;
 }
@@ -110,10 +111,10 @@ export const initials = (name: string): string =>
 export const lorriesOf = (lorries: readonly LorryRow[], kind: CrewKind, id: string): LorryRow[] =>
   lorries.filter((l) => (kind === "driver" ? l.usual_driver_id : l.usual_helper_id) === id);
 
-/** A search hit on name, code, phone, IC, vehicle, warehouse or a lorry plate. */
+/** A search hit on name, full name, code, phone, IC, vehicle, warehouse or a lorry plate. */
 export function crewMatches(p: CrewPerson, q: string, extra: readonly string[]): boolean {
   const s = q.trim().toLowerCase();
-  return !s || [p.name, p.code, p.phone, p.ic, p.vehicle, ...extra].join(" ").toLowerCase().includes(s);
+  return !s || [p.name, p.fullName, p.code, p.phone, p.ic, p.vehicle, ...extra].join(" ").toLowerCase().includes(s);
 }
 
 export type LeaveState = "past" | "now" | "upcoming";
