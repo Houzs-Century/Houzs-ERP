@@ -17,6 +17,7 @@ import { ChunkReloadBoundary } from "./components/RouteFallback";
 import { LazySlot } from "./components/LazySlot";
 import { registerPwa } from "./pwa";
 import { installGlobalErrorReporting } from "./lib/errorReporter";
+import { installPageSpeed } from "./lib/pageSpeedApp";
 import { installChunkFailureWatch } from "./lib/staleBuild";
 import { listenForBackFirst } from "./lib/leaveGuard";
 import { CJK_FONT_STYLESHEET, loadDeferredFontStylesheet } from "./lib/deferredFonts";
@@ -77,6 +78,7 @@ function PublicFallback() {
 if (!canonicalTarget) registerPwa();
 
 installGlobalErrorReporting();
+if (!canonicalTarget) installPageSpeed({ phoneShell: () => mobileShellEnabled(isMobileViewportNow()) });
 loadDeferredFontStylesheet(document, CJK_FONT_STYLESHEET);
 installChunkFailureWatch();
 listenForBackFirst();

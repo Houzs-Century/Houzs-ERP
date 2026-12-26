@@ -1,4 +1,4 @@
-import { lazy, useEffect, useState, type ReactNode } from "react";
+import { lazy, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -18,6 +18,7 @@ import { VpBrandPromptBridge } from "../vendor/scm/components/VpBrandPromptBridg
 import { registerDialogService } from "../vendor/scm/lib/dialog-service";
 import { invalidateSoShared } from "./sharedInvalidate";
 import { useApplyHtmlLang } from "./mobileI18n";
+import { openPhoneScreen, phoneScreenName } from "../lib/pageSpeedApp";
 import { useAnnouncementUnread } from "./useAnnouncementUnread";
 import { MobileCrashBoundary } from "./MobileCrashBoundary";
 import { IosInstallGuide } from "../components/IosInstallGuide";
@@ -557,6 +558,8 @@ function MobileAppInner() {
     },
   });
   const screenKey = JSON.stringify(screen);
+  const speedName = phoneScreenName(screen, tab, address.pathname);
+  useLayoutEffect(() => openPhoneScreen(speedName), [screenKey, speedName]);
   const back = () => leave({ t: "tab" });
   const leaveUrlDeadEnd = () => {
     navigate("/", { replace: true });

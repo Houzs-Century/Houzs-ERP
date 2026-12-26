@@ -46,6 +46,7 @@ const NEVER_SEGMENTS = {
   connect: "our systems do this between themselves, nobody does it by hand",
   "chat-callback": "Houzs Connect sends the customer's answer here by itself, nobody does it by hand",
   "client-errors": "the screen sends this by itself when something goes wrong on it, nobody does it by hand",
+  "page-speed": "the screen sends this by itself to say how long pages took, nobody does it by hand",
   presence: "the screen sends this by itself to show who is online, nobody does it by hand",
   push: "each person turns on notifications on their own phone or computer",
   "pos-device": "a till is connected to the ERP only by a person at that till",
@@ -133,7 +134,7 @@ export const OWNER_OPENED_INTERNAL_SYNC = {
  * Kept in step with MUST_NEVER_OPEN in src/services/mcp-route-catalog.ts; a test compares the two.
  */
 export const MUST_NEVER_OPEN = [
-  [/^\/api\/(auth|totp|mcp|mcp-admin|public|portal|supplier-portal|track|survey|sync|connect|chat-callback|client-errors|presence|push|pos-device|delivery-sheet|assr-form-intake|agents|venture-portal-feed)(\/|$)/, "it belongs to signing in, to customers, to our systems or to the AI Connector itself, so the AI stays out of it"],
+  [/^\/api\/(auth|totp|mcp|mcp-admin|public|portal|supplier-portal|track|survey|sync|connect|chat-callback|client-errors|page-speed|presence|push|pos-device|delivery-sheet|assr-form-intake|agents|venture-portal-feed)(\/|$)/, "it belongs to signing in, to customers, to our systems or to the AI Connector itself, so the AI stays out of it"],
   [/^\/api\/scm\/(autocount-outbox|venture-portal-feed)(\/|$)/, "it sends ERP data outside the company by hand, so only a person does it"],
   [/\/([a-z]+-)*(impersonate|totp|web-session|session-exchange|login|logout|webhook|webhooks|cron|internal|pair|pairing|register-device)(\/|$)/, "it opens the system or belongs to a machine, so only a person does it"],
   [/\/(device|devices)\/(register|pair)(\/|$)|\/(terminals|devices)\/:[^/]+\/(pairing|reconnect-approve)(\/|$)/, "a phone, till or other device is connected only by a person at that device"],
