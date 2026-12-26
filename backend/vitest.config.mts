@@ -150,7 +150,8 @@ export default defineConfig(async () => {
       //
       // Enabled only when --coverage is passed; a plain `npm test` pays nothing.
       coverage: {
-        provider: "istanbul",
+        provider: "custom",
+        customProviderModule: path.join(__dirname, "scripts/lib/coverage-counts-only.mjs"),
         all: true,
         include: includeGlobsFor("backend", "backend"),
         // The other project's test files are not sources: instrumenting one with vi.hoisted breaks the whole report.
