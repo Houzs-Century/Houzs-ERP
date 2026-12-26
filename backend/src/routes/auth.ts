@@ -650,9 +650,9 @@ app.get("/me", async (c) => {
         role_id: 0,
         role_name: "Service",
         status: "active",
-        permissions: ["*"],
+        permissions: [],
         capabilities: resolveCapabilities(
-          { permissions: ["*"] },
+          { permissions: [] },
           { costingDisplayEnabled: isCostingDisplayEnabled(c.env) },
         ),
       },

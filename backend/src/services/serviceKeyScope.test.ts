@@ -17,7 +17,7 @@ describe("what a system's key may call", () => {
     expect(serviceKeyAllows("connect", m, p)).toBe(false);
   });
 
-  it("the shared key still reads what the deploy check reads", () => {
+  it("the shared key reads what the deploy and staging smoke checks read", () => {
     expect(serviceKeyAllows("shared", "GET", "/api/scm/suppliers")).toBe(true);
     expect(serviceKeyAllows("shared", "GET", "/api/scm/mrp-lead-times")).toBe(true);
   });
@@ -28,23 +28,18 @@ describe("what a system's key may call", () => {
     }
   });
 
-  it.each(["/api/mcp-admin", "/api/mcp-admin/admin/x", "/api/users/1", "/api/roles", "/api/hr/payroll", "/api/scm/hr/profiles", "/api/scm/staff", "/api/scm/entity-audit-log/so/1", "/api/inbox", "/api/mail-center/threads", "/api/audit", "/api/ROLES", "/api/scm/../roles", "/api/%72oles", "/api//roles"])(
-    "the shared key does not read %s", (p) => {
-      expect(serviceKeyAllows("shared", "GET", p)).toBe(false);
-    });
-
-  it("the shared key reads no path that names a history, wherever it sits", () => {
+  it("of every GET route the app has, the shared key reads the two smoke paths and Connect's two lists — nothing else", () => {
     const paths = matrix.split("\n").flatMap((line) => {
-      const [method, path] = line.split(",");
-      return method === "GET" && path?.startsWith("/api/") ? [path] : [];
+      const parts = line.split(",");
+      return parts.length >= 2 && parts[0] === "GET" && parts[1].startsWith("/api/") ? [parts[1]] : [];
     });
-    const histories = paths.filter((p) => /audit|histor|revision|activity$|timeline|change-log|-changes$|\/changes$|corrections$|overrides$|amendment/i.test(p));
-    expect(histories.length).toBeGreaterThan(20);
-    expect(histories.filter((p) => serviceKeyAllows("shared", "GET", p))).toEqual([]);
+    expect(paths.length).toBeGreaterThan(800);
+    const allowed = [...new Set(paths.filter((p) => serviceKeyAllows("shared", "GET", p)))].sort();
+    expect(allowed).toEqual(["/api/companies", "/api/scm/mrp-lead-times", "/api/scm/suppliers", "/api/users"]);
   });
 
-  it.each(["/api/scm/mfg-sales-orders", "/api/scm/mfg-sales-orders/ZZ-1", "/api/scm/logistic-overview", "/api/scm/inventory", "/api/projects/calendar/events"])(
-    "a path with no history in its name stays readable: %s", (p) => {
-      expect(serviceKeyAllows("shared", "GET", p)).toBe(true);
+  it.each(["/api/SCM/suppliers", "/api/scm/suppliers/extra", "/api/scm/%73uppliers", "/api//scm/suppliers", "/api/scm/../scm/suppliers", "/api/auth/me"])(
+    "tricks and near-misses are refused: %s", (p) => {
+      expect(serviceKeyAllows("shared", "GET", p)).toBe(false);
     });
 });
