@@ -1,5 +1,9 @@
 # AutoCount re-migration — what runs, in what order, and what a person must supply
 
+> **2026-12-26: the one-time buttons and scripts named below were removed** after their last run in
+> September. If a round is ever needed again, take them back from the commit before
+> `chore/remove-spent-one-time-tools` (`git log --diff-filter=D -- .github/workflows`), and re-check each one first.
+
 **Written 2026-09-02.** Every claim below is labelled PROVEN / LIKELY / UNKNOWN
 per CLAUDE.md. Nothing in this document was executed against production: no
 import was run, no workflow was dispatched, no production row was touched. The
