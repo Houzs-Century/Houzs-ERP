@@ -1,4 +1,5 @@
 import type { NavTab } from "../components/Sidebar";
+import { menuNamesMatch, menuWords } from "../components/navSearch";
 import { labelForPath } from "../lib/routeLabels";
 import { mobileDestinationMatches, phoneScreenShows, type MobileDestination } from "./mobileRoute";
 
@@ -118,15 +119,12 @@ export function findInMenu<T extends MobileDestination>(
   groups: readonly { group: string; items: T[] }[],
   typed: string,
 ): { group: string; items: T[] }[] {
-  const words = typed.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = menuWords(typed);
   if (words.length === 0) return [...groups];
   return groups
     .map((g) => ({
       group: g.group,
-      items: g.items.filter((it) => {
-        const text = `${it.label} ${g.group}`.toLowerCase();
-        return words.every((w) => text.includes(w));
-      }),
+      items: g.items.filter((it) => menuNamesMatch(words, [it.label, g.group])),
     }))
     .filter((g) => g.items.length > 0);
 }

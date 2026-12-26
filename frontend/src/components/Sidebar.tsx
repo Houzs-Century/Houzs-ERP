@@ -1,13 +1,17 @@
-import { lazy } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { lazy, useEffect, useState } from "react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { BACKDATE_DECIDER_PERMS } from "../vendor/scm/lib/payment-backdate-perms";
 import { HR_PAGE_PERMS } from "../lib/hrPagePerms";
 import { markWorkspaceOpenIntent } from "../lib/workspaceTabs";
 
-function markOpenIntentOnPlainClick(e: { button?: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }): void {
-  if ((e.button ?? 0) === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-    markWorkspaceOpenIntent();
-  }
+type ClickKeys = { button?: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean };
+
+function opensElsewhere(e: ClickKeys): boolean {
+  return (e.button ?? 0) !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
+}
+
+function markOpenIntentOnPlainClick(e: ClickKeys): void {
+  if (!opensElsewhere(e)) markWorkspaceOpenIntent();
 }
 
 import {
@@ -72,6 +76,8 @@ import { booleanRecordPreference, useIdentityPreference } from "../hooks/useIden
 import { useAuth } from "../auth/AuthContext";
 import type { CapabilityKey } from "../auth/capabilities";
 import { collapsedEntryIsLit, collapsedEntryTo, makeNavFilter, navToIsActive } from "./navFilter";
+import { findInNav, groupsAbove, navPages } from "./navSearch";
+import { NAV_PICK_ID, SidebarSearch } from "./SidebarSearch";
 import { REPORT_NAV_MEMBERS } from "../pages/scm-v2/reports-catalog";
 import { readLastReport } from "../pages/scm-v2/reports/lastReport";
 import { useItSupportConnected, withoutUnconnectedItSupport } from "../hooks/useItSupportConnected";
@@ -936,10 +942,13 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Prop
       return next;
     });
   }
-  function openGroup(id: string) {
+  function openGroups(ids: string[]) {
     setGroupExpanded((prev) => {
-      const next = { ...prev, [id]: true };
-      for (const sib of GROUP_SIBLINGS[id] ?? []) next[sib] = false;
+      const next = { ...prev };
+      for (const id of ids) {
+        for (const sib of GROUP_SIBLINGS[id] ?? []) next[sib] = false;
+        next[id] = true;
+      }
       return next;
     });
   }
@@ -956,6 +965,40 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Prop
     NAV_TABS.map(filterTab).filter((t): t is NavTab => t !== null),
     itSupportConnected,
   );
+
+  const navigate = useNavigate();
+  const [typed, setTyped] = useState("");
+  const [picked, setPicked] = useState(0);
+  const searching = !collapsed && typed.trim() !== "";
+  const shownTabs = searching ? findInNav(visibleTabs, typed) : visibleTabs;
+  const foundPages = searching
+    ? navPages(
+        SECTION_ORDER.flatMap((sec) => shownTabs.filter((t) => (t.section ?? "operations") === sec)),
+        (t) => collapsedEntryTo(t.children ?? [], readLastReport()),
+      )
+    : [];
+  const pickedTo = foundPages[Math.min(picked, foundPages.length - 1)];
+
+  useEffect(() => {
+    if (pickedTo) document.getElementById(NAV_PICK_ID)?.scrollIntoView({ block: "nearest" });
+  }, [pickedTo]);
+
+  function search(next: string) {
+    setTyped(next);
+    setPicked(0);
+  }
+  function finishSearch(to: string) {
+    if (!searching) return;
+    const above = groupsAbove(visibleTabs, to);
+    if (above.length > 0) openGroups(above);
+    search("");
+  }
+  function openPicked() {
+    if (!pickedTo) return;
+    markWorkspaceOpenIntent();
+    navigate(pickedTo);
+    finishSearch(pickedTo);
+  }
 
   function renderTab(tab: NavTab, depth = 0, lit?: boolean): React.ReactNode {
     const Icon = tab.icon;
@@ -975,7 +1018,7 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Prop
       );
       const selfActive = tab.to ? tabIsActive(tab.to, tab.end) : false;
       const headerActive = selfActive || tab.children.some(hasActiveDescendant);
-      const open = isGroupOpen(gid, headerActive);
+      const open = searching || isGroupOpen(gid, headerActive);
       if (collapsed) {
         return (
           <div key={gid}>
@@ -1024,7 +1067,8 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Prop
                 to={headerTo}
                 onClick={(e) => {
                   markOpenIntentOnPlainClick(e);
-                  openGroup(gid);
+                  openGroups([gid]);
+                  if (!opensElsewhere(e)) search("");
                 }}
                 onMouseEnter={() => prefetchRoute(headerTo)}
                 className="flex min-w-0 flex-1 items-center gap-3 py-2"
@@ -1034,6 +1078,7 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Prop
             ) : (
               <button
                 onClick={() => toggleGroup(gid, headerActive)}
+                disabled={searching}
                 className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left"
               >
                 {headerInner}
@@ -1044,7 +1089,10 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Prop
                 e.stopPropagation();
                 toggleGroup(gid, headerActive);
               }}
-              className="hidden shrink-0 rounded p-1 text-sidebar-ink-muted transition-colors hover:text-sidebar-ink lg:inline-flex"
+              className={cn(
+                "hidden shrink-0 rounded p-1 text-sidebar-ink-muted transition-colors hover:text-sidebar-ink",
+                !searching && "lg:inline-flex",
+              )}
               aria-label={open ? "Collapse" : "Expand"}
             >
               {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -1070,7 +1118,11 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Prop
         key={to}
         to={to}
         end={tab.end}
-        onClick={markOpenIntentOnPlainClick}
+        id={to === pickedTo ? NAV_PICK_ID : undefined}
+        onClick={(e) => {
+          markOpenIntentOnPlainClick(e);
+          if (!opensElsewhere(e)) finishSearch(to);
+        }}
         onMouseEnter={() => prefetchRoute(to)}
         title={
           tab.badge && badgeCounts[tab.badge] > 0
@@ -1085,6 +1137,7 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Prop
             active
               ? "bg-sidebar-active text-sidebar-ink shadow-[inset_0_0_0_1px_rgba(231,234,228,0.12)]"
               : "text-sidebar-ink-muted hover:bg-sidebar-hover hover:text-sidebar-ink",
+            to === pickedTo && "bg-sidebar-hover text-sidebar-ink ring-1 ring-inset ring-accent",
             collapsed && "mx-1 justify-center px-2"
           )
         }
@@ -1204,9 +1257,25 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Prop
         <GlobalSearchTrigger collapsed={collapsed} />
       </div>
 
+      <SidebarSearch
+        collapsed={collapsed}
+        typed={typed}
+        onType={search}
+        onStep={(by) => {
+          if (foundPages.length > 0) {
+            setPicked((Math.min(picked, foundPages.length - 1) + by + foundPages.length) % foundPages.length);
+          }
+        }}
+        onOpen={openPicked}
+        onExpand={() => {
+          search("");
+          onToggle();
+        }}
+      />
+
       <nav className="no-scrollbar flex-1 overflow-y-auto px-2 pb-4 pt-3">
         {SECTION_ORDER.map((sec) => {
-          const items = visibleTabs.filter((t) => (t.section ?? "operations") === sec);
+          const items = shownTabs.filter((t) => (t.section ?? "operations") === sec);
           if (items.length === 0) return null;
           return (
             <div key={sec} className={collapsed ? "" : "mb-1"}>
@@ -1219,6 +1288,11 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Prop
             </div>
           );
         })}
+        {searching && shownTabs.length === 0 && (
+          <div role="status" className="break-words px-3 py-6 text-center text-[12px] text-sidebar-ink-muted">
+            {`No page called "${typed.trim()}". Try another word.`}
+          </div>
+        )}
       </nav>
 
       {user && (
