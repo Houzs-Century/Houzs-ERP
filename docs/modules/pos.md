@@ -84,7 +84,9 @@ page, and the POS Admin menu. This guide carries only what is built.
   of the till's cashier list; a till holding another stamp fetches
   `GET /api/pos-device/cashiers` alone (`pos/src/cashierRefresh.ts`), so an
   added, renamed, PIN-reset or switched-off cashier reaches it at its next
-  connection with no catalogue push. An offline till keeps the list it has. The sync panel (tap Last sync) shows
+  connection with no catalogue push. An offline till keeps the list it has.
+  A cashier taken off the list while signed in is signed out once no bill is
+  open. The sync panel (tap Last sync) shows
   connection, pending, last sync / attempt / error, catalog version and the
   backup; Logout with pending sales asks Cancel / Sync now / Logout anyway,
   and the browser prompts on close.
@@ -218,7 +220,6 @@ page, and the POS Admin menu. This guide carries only what is built.
   empty totals), `pos-settings.ts` (the three settings groups, defaults,
   normaliser), `ean13.ts` (check digit, internal prefix 200, bar pattern /
   SVG for labels).
-  A cashier taken off the list while signed in is signed out once no bill is open.
 
 ## Rules that must not break
 
