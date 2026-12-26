@@ -31,7 +31,7 @@
     },
     "backend/src/routes/auth.ts": {
       "reads": 0,
-      "catches": 3
+      "catches": 2
     },
     "backend/src/routes/projects.ts": {
       "reads": 0,
@@ -510,6 +510,10 @@
       "catches": 1
     },
     "frontend/src/pages/Projects.tsx": {
+      "reads": 0,
+      "catches": 1
+    },
+    "frontend/src/pages/ResetPassword.tsx": {
       "reads": 0,
       "catches": 1
     },

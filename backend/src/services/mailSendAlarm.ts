@@ -3,8 +3,7 @@ import { usersOnDeskFor } from "./permissionHolders";
 import { postPersonalNotice } from "./personalNotice";
 import { addToCounter } from "./volumeCounter";
 
-/* An alarm, never a limit: one person sending far more email than usual is said once a day to the people who
-   manage the Mail Center. */
+/** An alarm, never a limit: past either mark the people who manage the Mail Center are told once a day. */
 export const SEND_ALARM = { hour: 30, day: 100 } as const;
 
 export async function noteMailSent(env: Env, who: { id?: number; name?: string | null } | undefined, now = Date.now()): Promise<void> {

@@ -1,10 +1,8 @@
 import { mayReceive } from "./mcp-actions";
 
-/* An email or a reply with anyone outside our own companies is not sent on a chat yes: it waits for the person's
-   own Approve click in the ERP, the way a high-risk change does. */
-
 const MAIL_KINDS: ReadonlySet<string> = new Set(["email", "mail_reply"]);
 
+/** An email or reply with anyone outside our own companies waits for the person's Approve click in the ERP. */
 export function outsideRecipients(kind: string, body: unknown): string[] {
   if (!MAIL_KINDS.has(kind)) return [];
   const b = (body && typeof body === "object" ? body : {}) as { to?: unknown; cc?: unknown; bcc?: unknown };
