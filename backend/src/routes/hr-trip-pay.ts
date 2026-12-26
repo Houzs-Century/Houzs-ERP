@@ -55,7 +55,7 @@ import {
 import { lockedPeriods } from "./lib/hr-payroll-store";
 import { ALLOWANCE_KINDS, ALLOWANCE_LABEL, type AllowanceKind } from "./lib/hr-payslip";
 import { jobTypeOfRow, loadTripMonth, nameIndex, rowHrEdited, tripMonthLocked, type SourceRow } from "./lib/hr-trip-store";
-import { planningStateOf, rowRev } from "./lib/hr-trip-planning";
+import { originOf, planningStateOf, rowRev } from "./lib/hr-trip-planning";
 import { syncTripMonth } from "./lib/hr-trip-sync";
 
 type Ctx = Context<{ Bindings: Env }>;
@@ -91,6 +91,7 @@ type RowRecord = typeof hr_trip_rows.$inferSelect;
 const rowOut = (r: RowRecord) => ({
   id: r.id,
   source: r.source,
+  origin: originOf(r),
   tripDate: r.trip_date,
   docNo: r.doc_no,
   transferTo: r.transfer_to,

@@ -62,6 +62,15 @@ export function planningDiff(from: Comparable, to: Comparable, ignoreUnlinked = 
   return out;
 }
 
+/** Which record a row was read from: a delivery order, a project's setup / dismantle
+ *  crew, or a Delivery Planning job. Null for a pasted or hand-added row. */
+export type TripOrigin = "DO" | "PROJECT" | "JOB";
+export function originOf(r: Pick<RowRecord, "source" | "source_ref">): TripOrigin | null {
+  if (r.source !== "PLANNING") return null;
+  if (r.source_ref?.startsWith("do:")) return "DO";
+  return r.source_ref?.startsWith("project:") ? "PROJECT" : "JOB";
+}
+
 export type PlanningStatus = "NONE" | "UNREAD" | "SAME" | "KEPT" | "DIFFERS" | "GONE";
 
 /** How a row stands against Delivery Planning, and what Planning says differently

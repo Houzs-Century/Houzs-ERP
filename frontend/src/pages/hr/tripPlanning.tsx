@@ -46,6 +46,24 @@ export function changeText(c: TripChange): string {
   return `${FIELD[c.field]}: ${valueText(c.field, c.from)} -> ${valueText(c.field, c.to)}`;
 }
 
+const ORIGIN = { DO: "Delivery Order", PROJECT: "Projects", JOB: "Delivery Planning" };
+const originName = (r: TripRowOut) => ORIGIN[r.origin ?? "JOB"];
+
+/** Where the row was read from, with the number to open there: "Delivery Order HC-DO-2612-088". */
+export function originText(r: TripRowOut): string {
+  if (r.source === "SHEET") return "Pasted Trip Report";
+  if (r.source === "MANUAL") return "Added by HR";
+  if (r.origin === "PROJECT") return `Projects: ${[r.docNo, `${TRIP_JOB_LABEL[r.jobType]} crew`].filter(Boolean).join(", ")}`;
+  return `${originName(r)} ${(r.origin === "DO" ? r.transferTo : r.refNo) || r.docNo}`.trim();
+}
+
+/** Both sides of a difference by name: "State: HR has Selangor, Projects has Johor". */
+export function sidesText(r: TripRowOut, c: TripChange): string {
+  if (c.field.endsWith("_employee_id")) return `${FIELD[c.field]}: HR and ${originName(r)} have different employee records`;
+  if (c.field === "trip_ref" || c.field === "venue_key") return `${FIELD[c.field]}: HR and ${originName(r)} have different ones`;
+  return `${FIELD[c.field]}: HR has ${valueText(c.field, c.from)}, ${originName(r)} has ${valueText(c.field, c.to)}`;
+}
+
 /** The newest thing Planning changed on a row HR has not ticked since. */
 export const unseenChange = (r: TripRowOut) => (r.checkedAt == null ? r.changes.find((c) => c.kind === "APPLIED" || c.kind === "BACK") : undefined);
 
@@ -54,6 +72,13 @@ const SEATS = ["driver1", "driver2", "helper1", "helper2"] as const;
 const redNames = (r: TripRowOut) => SEATS.filter((s) => r.matched[s] === null).map((s) => r[s].name || "(no name)");
 
 const outWithNoCrew = (r: TripRowOut) => r.tripDate <= todayMY() && SEATS.every((s) => !r[s].name && r[s].employeeId == null);
+
+/** Whose record leaves out the crew or the state, so HR knows where to look. */
+export function missingText(r: TripRowOut): string {
+  const what = [outWithNoCrew(r) && "driver or helper", noState(r) && "state"].filter(Boolean).join(", no ");
+  if (!what) return "";
+  return `${r.hrEdited || r.source !== "PLANNING" ? "HR's row" : originName(r)} has no ${what}`;
+}
 
 /** A trip run only by people who are not in Employee Master pays nobody, so the page
  *  keeps it out of its lists (owner 2026-12-25). A trip with no crew yet is not one. */
@@ -71,7 +96,7 @@ export const TRIP_FILTERS: readonly { value: Exclude<TripFilter, "all" | "proble
   {
     value: "differs",
     label: "Planning differs",
-    hint: "HR edited these rows and Delivery Planning says something else. The row pays what HR typed until you choose: Use Planning takes Planning's version, Keep mine keeps the row and asks again only if Planning changes once more.",
+    hint: "HR edited these rows and the record under Comes from says something else. The row pays what HR typed until you choose: Use Planning takes Planning's version, Keep mine keeps the row and asks again only if Planning changes once more.",
     test: (r) => r.planning.status === "DIFFERS",
   },
   {
@@ -120,20 +145,22 @@ export const problemText = (r: TripRowOut): string => PROBLEMS.filter((x) => x.t
 
 export function planningText(r: TripRowOut): string {
   const { status, differs } = r.planning;
-  if (status === "DIFFERS") return `Planning differs. ${differs.map(changeText).join("; ")}`;
-  if (status === "GONE") return "Gone from Planning";
+  if (status === "DIFFERS") return `Planning differs. ${differs.map((c) => sidesText(r, c)).join("; ")}`;
+  if (status === "GONE") return `Gone from Planning. No longer found: ${originText(r)}`;
   const ch = unseenChange(r);
-  if (ch) return ch.kind === "BACK" ? "Back in Planning" : `Updated by Planning. ${ch.changes.map(changeText).join("; ")}`;
+  if (ch) return ch.kind === "BACK" ? "Back in Planning" : `Updated by Planning. ${originName(r)} changed ${ch.changes.map(changeText).join("; ")}`;
+  const missing = missingText(r);
+  if (missing) return missing;
   return { KEPT: "HR's version", SAME: "Same as Planning", UNREAD: "Not compared yet", NONE: "" }[status];
 }
 
 type Choose = (r: TripRowOut, use: "planning" | "mine") => void;
 
-function Changes({ items }: { items: TripChange[] }) {
+function Changes({ items, say = changeText }: { items: TripChange[]; say?: (c: TripChange) => string }) {
   return (
     <ul className="text-[11px] text-ink-secondary">
       {items.map((c) => (
-        <li key={c.field}>{changeText(c)}</li>
+        <li key={c.field}>{say(c)}</li>
       ))}
     </ul>
   );
@@ -154,25 +181,33 @@ function Choice({ r, busy, choose }: { r: TripRowOut; busy: boolean; choose: Cho
   );
 }
 
-const inline = (items: TripChange[]) => (items.length ? `${changeText(items[0])}${items.length > 1 ? ` (+${items.length - 1} more)` : ""}` : "");
+const inline = (items: TripChange[], say: (c: TripChange) => string) => (items.length ? `${say(items[0])}${items.length > 1 ? ` (+${items.length - 1} more)` : ""}` : "");
 
 export function PlanningCell({ r, canEdit, busy, choose, open }: { r: TripRowOut; canEdit: boolean; busy: boolean; choose: Choose; open: (r: TripRowOut) => void }) {
   const { status, differs } = r.planning;
   if (status === "NONE") return null;
-  if (status === "GONE") return <Pill tone={r.checkedAt ? "muted" : "bad"}>Gone from Planning</Pill>;
+  if (status === "GONE") {
+    return (
+      <span className="flex items-center gap-1.5 whitespace-nowrap">
+        <Pill tone={r.checkedAt ? "muted" : "bad"}>Gone from Planning</Pill>
+        <span className="text-[11px] text-ink-secondary">No longer found: {originText(r)}</span>
+      </span>
+    );
+  }
   const ch = status === "DIFFERS" ? undefined : unseenChange(r);
   if (status !== "DIFFERS" && !ch) return <span className="whitespace-nowrap text-[11px] text-ink-muted">{planningText(r)}</span>;
-  const text = inline(ch ? ch.changes : differs);
-  const title = `${ch ? `${formatDateTime(ch.at)}\n` : ""}${(ch ? ch.changes : differs).map(changeText).join("\n")}`;
+  const say = (c: TripChange) => (ch ? changeText(c) : sidesText(r, c));
+  const text = ch ? `${originName(r)} changed ${inline(ch.changes, say)}` : inline(differs, say);
+  const title = `${ch ? `${formatDateTime(ch.at)}\n` : ""}${(ch ? ch.changes : differs).map(say).join("\n")}`;
   return (
     <span className="flex items-center gap-1.5 whitespace-nowrap" title={title}>
       {ch ? <Pill tone="info">{ch.kind === "BACK" ? "Back in Planning" : "Updated"}</Pill> : <Pill tone="warn">Differs</Pill>}
       {canEdit ? (
-        <button type="button" className="max-w-[280px] truncate text-left text-[11px] text-ink-secondary hover:text-accent hover:underline" onClick={() => open(r)}>
+        <button type="button" className="max-w-[420px] truncate text-left text-[11px] text-ink-secondary hover:text-accent hover:underline" onClick={() => open(r)}>
           {text || "See the row"}
         </button>
       ) : (
-        <span className="max-w-[280px] truncate text-[11px] text-ink-secondary">{text}</span>
+        <span className="max-w-[420px] truncate text-[11px] text-ink-secondary">{text}</span>
       )}
       {!ch && canEdit && <Choice r={r} busy={busy} choose={choose} />}
     </span>
@@ -204,8 +239,9 @@ export function PlanningSection({ r, canEdit, busy, choose }: { r: TripRowOut; c
   return (
     <section className="space-y-2 border-b border-border px-3 pb-3 pt-3">
       <h3 className="text-[10.5px] font-bold uppercase tracking-brand text-ink-muted">Delivery Planning</h3>
-      <div className="text-[12px] font-semibold text-ink">{{ SAME: "Same as Planning", KEPT: "HR's version; Planning says:", DIFFERS: "Planning differs:", GONE: "Gone from Planning", UNREAD: "Not compared yet" }[r.planning.status]}</div>
-      {r.planning.differs.length > 0 && <Changes items={r.planning.differs} />}
+      <div className="text-[12px] font-semibold text-ink">{{ SAME: "Same as Planning", KEPT: "HR's version is kept:", DIFFERS: "HR and Planning differ:", GONE: "Gone from Planning", UNREAD: "Not compared yet" }[r.planning.status]}</div>
+      <div className="text-[11px] text-ink-secondary">Comes from {originText(r)}</div>
+      {r.planning.differs.length > 0 && <Changes items={r.planning.differs} say={(c) => sidesText(r, c)} />}
       {canEdit && r.planning.differs.length > 0 && <Choice r={r} busy={busy} choose={choose} />}
       {shown.map((c) => (
         <div key={`${c.at}-${c.kind}`} className="border-l-2 border-border pl-2">

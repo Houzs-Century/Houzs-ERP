@@ -141,7 +141,7 @@ describe("Trip Pay against Delivery Planning (owner 2026-12-25)", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Planning differs/ }));
     expect(screen.getAllByText("ZZ-DIFFERS").length).toBeGreaterThan(0);
     expect(screen.queryByText("ZZ-UPDATED")).toBeNull();
-    expect(screen.getAllByText("State: Selangor -> Johor").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("State: HR has Selangor, Delivery Planning has Johor").length).toBeGreaterThan(0);
   });
 
   it("Trips opens on the rows with a problem, under what is wrong; All trips shows the rest", () => {
@@ -163,6 +163,28 @@ describe("Trip Pay against Delivery Planning (owner 2026-12-25)", () => {
   it("a month with nothing to fix says so and points to All trips", () => {
     open("&view=trips");
     expect(screen.getAllByText(/None of the 1 trips has a problem the page can see/).length).toBeGreaterThan(0);
+  });
+
+  it("each row names the record it came from, and which side has what", () => {
+    const row = (over: Partial<TripRowOut>): TripRowOut => ({ ...ROW, ...over });
+    h.data = month({
+      rows: [
+        row({ ...DIFFERS, origin: "PROJECT", docNo: "ZZ-FAIR" }),
+        row({ ...UPDATED, origin: "DO", transferTo: "ZZ-DO-1" }),
+        row({ id: 21, origin: "DO", transferTo: "ZZ-DO-2", planning: { status: "GONE", differs: [] } }),
+        row({ id: 22, origin: "JOB", refNo: "ZZ-DP-1", state: "" }),
+      ],
+    });
+    open("&view=trips");
+    for (const said of [
+      "Projects: ZZ-FAIR, Dismantle crew",
+      "State: HR has Selangor, Projects has Johor",
+      "Delivery Order ZZ-DO-1",
+      "Delivery Order changed State: Selangor -> Johor",
+      "No longer found: Delivery Order ZZ-DO-2",
+      "Delivery Planning ZZ-DP-1",
+      "Delivery Planning has no state",
+    ]) expect(screen.getAllByText(said).length, said).toBeGreaterThan(0);
   });
 
   it("Use Planning sends the row as it was seen, and a row that differs cannot be ticked", async () => {
