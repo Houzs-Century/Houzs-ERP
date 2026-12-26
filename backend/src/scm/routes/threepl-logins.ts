@@ -57,7 +57,9 @@ threeplLogins.post('/:id/people/:userId/link', async (c) => {
     to: out.person.email, name: out.person.name, threeplName: head.name, companyId: head.companyId,
     token: out.link.token, kind: out.person.hasPassword ? 'reset' : 'invite', hours: LINK_HOURS,
   });
-  return c.json({ person: out.person, expiresAt: out.link.expiresAt, setupUrl: await threeplSetupUrl(c.env, head.companyId, out.link.token), ...mailOut(mail) });
+  /* A link for an account that already has a password goes to that person's email only. */
+  const setupUrl = out.person.hasPassword ? undefined : await threeplSetupUrl(c.env, head.companyId, out.link.token);
+  return c.json({ person: out.person, expiresAt: out.link.expiresAt, setupUrl, ...mailOut(mail) });
 });
 
 threeplLogins.post('/:id/people/:userId/status', async (c) => {
