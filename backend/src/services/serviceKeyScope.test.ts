@@ -30,8 +30,8 @@ describe("what a system's key may call", () => {
 
   it("of every GET route the app has, the shared key reads the two smoke paths and Connect's two lists — nothing else", () => {
     const paths = matrix.split("\n").flatMap((line) => {
-      const [method, path] = line.split(",");
-      return method === "GET" && path?.startsWith("/api/") ? [path] : [];
+      const parts = line.split(",");
+      return parts.length >= 2 && parts[0] === "GET" && parts[1].startsWith("/api/") ? [parts[1]] : [];
     });
     expect(paths.length).toBeGreaterThan(800);
     const allowed = [...new Set(paths.filter((p) => serviceKeyAllows("shared", "GET", p)))].sort();

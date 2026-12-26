@@ -7,12 +7,6 @@ const CONNECT: readonly [string, RegExp][] = [
   ["POST", /^\/api\/connect\/payments$/],
 ];
 
-/**
- * The only reads the shared key has: what the deploy and staging smoke checks
- * read. Production was listened to on 26 Dec 2026 (14:08-18:07, ~17,000
- * requests) and nothing used the key, so nothing else depends on it. A new
- * tool wanting a read gets its own entry here, in a reviewed change.
- */
 const SHARED_READS: readonly RegExp[] = [
   /^\/api\/scm\/suppliers$/,
   /^\/api\/scm\/mrp-lead-times$/,
@@ -21,8 +15,11 @@ const SHARED_READS: readonly RegExp[] = [
 /**
  * What a key that belongs to a system, not a person, may call.
  * Houzs Connect's key: its staff sync and its payment push, nothing else.
- * The older shared key: the same, plus the two smoke-check reads; never
- * anything else (allow-list since 26 Dec 2026; it was everything-but-a-list).
+ * The older shared key (SHARED_READS): the same, plus exactly what the deploy
+ * and staging smoke checks read; never anything else. An allow-list since
+ * 26 Dec 2026 (it was everything-but-a-deny-list); production was listened to
+ * for four hours that day and nothing else used the key. A new tool wanting a
+ * read gets its own SHARED_READS entry, in a reviewed change.
  */
 export function serviceKeyAllows(key: ServiceKey, method: string, path: string): boolean {
   const verb = method === "HEAD" ? "GET" : method;

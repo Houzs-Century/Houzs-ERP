@@ -650,8 +650,6 @@ app.get("/me", async (c) => {
         role_id: 0,
         role_name: "Service",
         status: "active",
-        // An identity echo only. The key's reads are the allow-list in
-        // services/serviceKeyScope.ts; it holds no permission of its own.
         permissions: [],
         capabilities: resolveCapabilities(
           { permissions: [] },
