@@ -179,6 +179,7 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
                     </div>
                   </div>
                 )}
+                <p className="muted small" style={{ marginTop: 14 }}>Forgot your PIN? Ask the POS admin for a new one.</p>
                 {cashiers.length === 0 && <div className="card" style={{ marginTop: 12 }}>No cashier is assigned to this fair yet. Assign cashiers in the ERP (POS Admin, Events), then Refresh catalog in Settings. You can still sign in below with your ERP account.</div>}
                 <p style={{ marginTop: 14 }}><button type="button" className="btn link" onClick={() => { setManagerOpen((v) => !v); setSelected(null); setGear(false); }}>{managerOpen ? "Hide manager sign-in" : "Manager sign-in with ERP account"}</button></p>
               </>
@@ -208,6 +209,7 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
                   </>
                 )}
                 {managerError && <div className="banner offline" style={{ marginBottom: 10 }}>{managerError}</div>}
+                {!challenge && <p className="muted small">Forgot your password? Reset it on the ERP sign-in page.</p>}
                 <button type="submit" className="btn primary" disabled={managerBusy || online === false}>{managerBusy ? "Signing in…" : challenge ? "Verify" : "Sign in"}</button>
                 {challenge && <button type="button" className="btn link" onClick={() => { setChallenge(null); setCode(""); setManagerError(null); }}>Back</button>}
               </form>
