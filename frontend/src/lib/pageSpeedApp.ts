@@ -1,47 +1,46 @@
 import { api } from "../api/client";
 import { appSurfaceForPath } from "../routing/appSurface";
-import { routePatternMatches, STAFF_ROUTE_PATTERNS } from "../routing/routeManifest";
 import { isMobileViewportNow } from "../mobile/useIsMobile";
 import { companyHeader } from "./activeCompany";
 import { readAuthToken } from "./authToken";
 import { startPageSpeed, type PageSpeedRow } from "./pageSpeed";
 import { correlatedFetch, onRequestStarted } from "./requestCorrelation";
 
-const paramCount = (pattern: string): number => pattern.split("/:").length - 1;
-const EXACT_FIRST = [...STAFF_ROUTE_PATTERNS].sort((a, b) => paramCount(a) - paramCount(b));
-
 let speed: ReturnType<typeof startPageSpeed> | null = null;
 let firstPhoneScreenIsTheLoad = false;
 
-/** The pattern of a staff page, or null for a page that is not measured. */
-export function staffPagePattern(path: string): string | null {
-  if (appSurfaceForPath(path) !== "staff") return null;
-  return EXACT_FIRST.find((pattern) => routePatternMatches(pattern, path)) ?? null;
-}
-
 /** One name per kind of phone screen: never a document number, a row or a person. */
-export function phoneScreenName(screen: { t: string; key?: string; kind?: string }, tab: string, path: string): string | null {
-  if (screen.t === "staff-page") {
-    const pattern = staffPagePattern(path);
-    return pattern && `phone:staff-page${pattern}`;
-  }
+export function phoneScreenName(screen: { t: string; key?: string; kind?: string }, tab: string, path: string): string {
+  if (screen.t === "staff-page") return `phone:staff-page${path}`;
   const which = screen.t === "tab" ? tab : (screen.key ?? screen.kind);
   return which ? `phone:${screen.t}/${which}` : `phone:${screen.t}`;
 }
 
-function send(rows: PageSpeedRow[]): void {
-  const token = readAuthToken();
-  if (!token) return;
-  void correlatedFetch(`${api.baseUrl}/api/page-speed`, {
-    method: "POST",
-    keepalive: true,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      ...companyHeader(),
-    },
-    body: JSON.stringify({ rows }),
-  }).catch(() => {});
+/** The route list is a chunk of its own, fetched at install, so it adds nothing to first load. */
+function sender(): (rows: PageSpeedRow[]) => void {
+  const pages = import("./pageSpeedPages");
+  const unsent = (e: unknown) => console.debug("page timings not sent", e);
+  pages.catch(unsent);
+  return (rows) => {
+    const token = readAuthToken();
+    if (!token) return;
+    void pages
+      .then(async ({ toPatternRows }) => {
+        const named = toPatternRows(rows);
+        if (named.length === 0) return;
+        await correlatedFetch(`${api.baseUrl}/api/page-speed`, {
+          method: "POST",
+          keepalive: true,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            ...companyHeader(),
+          },
+          body: JSON.stringify({ rows: named }),
+        });
+      })
+      .catch(unsent);
+  };
 }
 
 /**
@@ -51,17 +50,18 @@ function send(rows: PageSpeedRow[]): void {
  */
 export function installPageSpeed(o: { phoneShell: () => boolean }): void {
   if (speed || !import.meta.env.PROD || window.location.hostname.endsWith(".pages.dev")) return;
-  firstPhoneScreenIsTheLoad = !document.hidden && readAuthToken() !== null;
+  firstPhoneScreenIsTheLoad = !document.hidden && Boolean(readAuthToken());
   speed = startPageSpeed({
-    send,
+    send: sender(),
     isPhone: () => isMobileViewportNow(),
-    pageOf: (path) => (o.phoneShell() || !readAuthToken() ? null : staffPagePattern(path)),
+    pageOf: (path) =>
+      o.phoneShell() || !readAuthToken() || appSurfaceForPath(path) !== "staff" ? null : path,
   });
   onRequestStarted(speed.requestStarted);
 }
 
 /** Call from a layout effect, so it runs before the screen's own reads start. */
-export function openPhoneScreen(name: string | null): void {
+export function openPhoneScreen(name: string): void {
   if (!speed) return;
   speed.openPage(name, firstPhoneScreenIsTheLoad ? 0 : undefined);
   firstPhoneScreenIsTheLoad = false;

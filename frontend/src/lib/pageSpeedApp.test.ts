@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { phoneScreenName, staffPagePattern } from "./pageSpeedApp";
+import { phoneScreenName } from "./pageSpeedApp";
+import { staffPagePattern, toPatternRows } from "./pageSpeedPages";
 import { correlatedFetch, onRequestStarted } from "./requestCorrelation";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -15,7 +16,7 @@ describe("staffPagePattern", () => {
     expect(staffPagePattern("/scm/sales-orders/maintenance")).toBe("/scm/sales-orders/maintenance");
   });
 
-  test("public surfaces and unknown paths are not measured", () => {
+  test("public and unknown paths are not listed", () => {
     for (const path of ["/portal/case/abc/token", "/d/abc", "/d/scan", "/c/token", "/b/token", "/t/token", "/book/token", "/3pl", "/survey/token", "/reset/token", "/invite/token", "/privacy", "/no-such-page"]) {
       expect(staffPagePattern(path), path).toBeNull();
     }
@@ -30,10 +31,19 @@ describe("phoneScreenName", () => {
     expect(phoneScreenName({ t: "overview", kind: "logistic" }, "orders", "/")).toBe("phone:overview/logistic");
   });
 
-  test("a computer page inside the phone app is named by its pattern", () => {
-    expect(phoneScreenName({ t: "staff-page" }, "orders", "/scm/grns/42")).toBe("phone:staff-page/scm/grns/:id");
-    expect(phoneScreenName({ t: "staff-page" }, "orders", "/no-such-page")).toBeNull();
+  test("a computer page inside the phone app carries its address until it is named for sending", () => {
+    expect(phoneScreenName({ t: "staff-page" }, "orders", "/scm/grns/42")).toBe("phone:staff-page/scm/grns/42");
   });
+});
+
+test("only patterns are sent: ids are merged away and unlisted paths are dropped", () => {
+  const row = (page: string, ms: number) => ({ page, device: "desktop" as const, n: 1, total_ms: ms, worst_ms: ms, slow_n: 0, stuck_n: 0 });
+  const sent = toPatternRows([row("/scm/grns/1", 100), row("/scm/grns/2", 300), row("/no-such-page", 5), row("phone:staff-page/scm/grns/3", 7), row("phone:staff-page/nowhere", 7), row("phone:tab/orders", 9)]);
+  expect(sent).toEqual([
+    { ...row("/scm/grns/:id", 100), n: 2, total_ms: 400, worst_ms: 300 },
+    row("phone:staff-page/scm/grns/:id", 7),
+    row("phone:tab/orders", 9),
+  ]);
 });
 
 test("the meter hears every request start and end, except the reports' own", async () => {

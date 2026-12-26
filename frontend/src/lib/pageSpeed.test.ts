@@ -17,7 +17,7 @@ function rig() {
   const pass = (ms: number) => {
     const end = clock + ms;
     for (;;) {
-      const next = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+      const next = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at || a[0] - b[0]).at(0);
       if (!next) break;
       timers.delete(next[0]); clock = next[1].at; next[1].run();
     }
