@@ -20,7 +20,7 @@ export function MobileCaseLinks({ caseId, caseNo, portalToken, onPrint, onChange
 
   const share = async (label: string, url: string) => {
     try {
-      if (navigator.clipboard) await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(url);
       await notify({ title: `${label} copied`, body: url });
     } catch {
       await notify({ title: label, body: url });

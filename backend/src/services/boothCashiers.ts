@@ -17,7 +17,7 @@ export async function boothCashierNotice(db: D1Database, userId: number, company
     const phone = normalizePhone(person.phone);
     const name = nameKey(person.name);
     const found: BoothCashierStillOn[] = [];
-    for (const r of rows.results ?? []) {
+    for (const r of rows.results) {
       const same = phone !== null && normalizePhone(r.phone) === phone ? "phone" : name !== "" && nameKey(r.name) === name ? "name" : null;
       if (same) found.push({ id: Number(r.id), code: r.code, name: r.name, company: r.company, same });
     }
