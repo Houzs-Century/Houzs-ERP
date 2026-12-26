@@ -23,6 +23,7 @@ import {
   type PosSalesFilter,
   type ProjectPosSalesResponse,
 } from "../../lib/projectPosSales";
+import { XLSX_FONT } from "../../vendor/scm/lib/xlsx-font";
 
 function Tile({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
@@ -40,17 +41,16 @@ const STATUS_PILL: Record<PosReceiptStatus, string> = {
 };
 
 async function exportPosSalesXlsx(res: ProjectPosSalesResponse): Promise<void> {
-  const writeXlsxFile = (await import("write-excel-file")).default;
+  const writeXlsxFile = (await import("write-excel-file/browser")).default;
   const header = POS_EXPORT_HEADERS.map((h) => ({ value: h, fontWeight: "bold" as const }));
   const body = buildPosSalesExportRows(res.data).map((row) =>
     row.map((cell) => (typeof cell === "number" ? { value: cell, type: Number } : { value: cell ?? "", type: String })),
   );
   const name = (res.project?.name ?? "project").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 40);
   await writeXlsxFile([header, ...body], {
-    fileName: `POS_Sales_${name}.xlsx`,
     columns: POS_EXPORT_HEADERS.map((h) => ({ width: Math.max(10, Math.min(28, h.length + 4)) })),
     stickyRowsCount: 1,
-  });
+  }, XLSX_FONT).toFile(`POS_Sales_${name}.xlsx`);
 }
 
 const selectCls = "h-6 rounded border border-border bg-surface px-1.5 text-[10.5px] text-ink";

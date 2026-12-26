@@ -10,10 +10,15 @@
 // total set in. write-excel-file loads on the press.
 // ----------------------------------------------------------------------------
 
-import type { Cell, Columns, SheetData } from 'write-excel-file';
+import type { CellObject, SheetOptions } from 'write-excel-file/browser';
 import { excelDaySerial, type ExportCell } from '../../components/dataTableLineExport';
 import { AMOUNT_FORMAT, sheetName } from '../../vendor/scm/lib/report-sheet-xlsx';
 import type { EcColumn, EcRowKind, EcSheet } from './eventCommissionExport';
+import { XLSX_FONT } from '../../vendor/scm/lib/xlsx-font';
+
+type Cell = CellObject | null;
+type SheetData = Cell[][];
+type Columns = NonNullable<SheetOptions<Blob>['columns']>;
 
 const INK = '#11140f';
 const SOFT = '#8a8578';
@@ -26,7 +31,7 @@ export const EC_STICKY_ROWS = 3;
 type Style = Partial<Cell & object>;
 const styleOf = (kind: EcRowKind): Style => {
   switch (kind) {
-    case 'memo': return { color: SOFT };
+    case 'memo': return { textColor: SOFT };
     case 'group': return { fontWeight: 'bold' };
     case 'subtotal': return { fontWeight: 'bold', backgroundColor: SUBTOTAL_FILL };
     case 'total': return { fontWeight: 'bold', backgroundColor: TOTAL_FILL, topBorderStyle: 'thin', topBorderColor: INK };
@@ -78,12 +83,12 @@ export function ecColumnWidths(sheet: EcSheet): Columns {
 export function ecSheetData(sheet: EcSheet): SheetData {
   const data: SheetData = [
     [{ type: String, value: sheet.title, fontWeight: 'bold', fontSize: 13 }],
-    [{ type: String, value: sheet.subtitle, color: SOFT }],
+    [{ type: String, value: sheet.subtitle, textColor: SOFT }],
   ];
   sheet.blocks.forEach((b, i) => {
     if (i > 0) data.push([]);
     if (b.title) data.push([{ type: String, value: b.title, fontWeight: 'bold', fontSize: 11 }]);
-    if (b.note) data.push([{ type: String, value: b.note, color: SOFT }]);
+    if (b.note) data.push([{ type: String, value: b.note, textColor: SOFT }]);
     data.push(b.columns.map((c): Cell => ({
       type: String, value: c.label, fontWeight: 'bold', align: c.align, alignVertical: 'bottom', wrap: true, bottomBorderStyle: 'thin', bottomBorderColor: INK,
     })));
@@ -94,7 +99,7 @@ export function ecSheetData(sheet: EcSheet): SheetData {
   });
   for (const note of sheet.notes) {
     data.push([]);
-    data.push([{ type: String, value: note, color: SOFT }]);
+    data.push([{ type: String, value: note, textColor: SOFT }]);
   }
   return data;
 }
@@ -113,12 +118,9 @@ export function ecSheetNames(sheets: readonly EcSheet[]): string[] {
 
 /** Write the workbook and hand it to the browser as a download. */
 export async function downloadEcXlsx(sheets: readonly EcSheet[], fileName: string): Promise<void> {
-  const writeXlsxFile = (await import('write-excel-file')).default;
-  await writeXlsxFile(sheets.map(ecSheetData), {
-    fileName,
-    sheets: ecSheetNames(sheets),
-    columns: sheets.map(ecColumnWidths),
-    stickyRowsCount: EC_STICKY_ROWS,
-    fontSize: 10,
-  });
+  const writeXlsxFile = (await import('write-excel-file/browser')).default;
+  const names = ecSheetNames(sheets);
+  await writeXlsxFile(sheets.map((s, i) => ({
+    data: ecSheetData(s), sheet: names[i], columns: ecColumnWidths(s), stickyRowsCount: EC_STICKY_ROWS,
+  })), { ...XLSX_FONT, fontSize: 10 }).toFile(fileName);
 }

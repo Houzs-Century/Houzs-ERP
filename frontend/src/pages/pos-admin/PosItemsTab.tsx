@@ -13,6 +13,7 @@ import { mfgCategoryLabel } from "../../vendor/scm/lib/product-categories-store"
 import { PosBoothCategoriesDrawer } from "./PosBoothCategoriesDrawer";
 import { POS_ADMIN, rm, toSen, useAdminItems, useAdminEvents, type PosItem, type SkuCandidate } from "./posAdminApi";
 import { Empty, Field, Pill, Table, Toggle, dangerBtn, errText, ghostBtn, inputCls, primaryBtn, td, th } from "./posAdminUi";
+import { XLSX_FONT } from "../../vendor/scm/lib/xlsx-font";
 
 type Draft = {
   uom: string; price: string; cost: string; preset_discount_type: "" | "PCT" | "RM"; preset_discount_value: string;
@@ -79,7 +80,7 @@ export function PosItemsTab() {
   const eventName = (pid: number) => events.data?.find((e) => e.project_id === pid)?.name ?? `#${pid}`;
 
   async function exportExcel() {
-    const writeXlsxFile = (await import("write-excel-file")).default;
+    const writeXlsxFile = (await import("write-excel-file/browser")).default;
     const header = ["Item Code", "Name", "Barcode", "UOM", "Price", "Cost", "Discount Type", "Discount Value", "FOC", "Max Manual Disc", "Receipt Name", "Stock", "Active"];
     const data = [
       header.map((h) => ({ value: h, fontWeight: "bold" as const })),
@@ -91,7 +92,7 @@ export function PosItemsTab() {
         { value: i.receipt_name ?? "", type: String }, { value: i.stock_qty, type: Number }, { value: i.active ? "Y" : "N", type: String },
       ]),
     ];
-    await writeXlsxFile(data, { fileName: "POS_Items.xlsx", columns: header.map((h) => ({ width: Math.max(10, h.length + 4) })), stickyRowsCount: 1 });
+    await writeXlsxFile(data, { columns: header.map((h) => ({ width: Math.max(10, h.length + 4) })), stickyRowsCount: 1 }, XLSX_FONT).toFile("POS_Items.xlsx");
   }
 
   async function importExcel(file: File) {

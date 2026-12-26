@@ -9,8 +9,8 @@ import { POS2990_HOW_PAID, pos2990FileBase, pos2990Meta, pos2990Sections, pos299
 import { downloadEcXlsx, ecColumnWidths, ecSheetNames } from './eventCommissionXlsx';
 import { generateEcPdf } from './eventCommissionPdf';
 
-const handed = vi.hoisted(() => ({ xlsx: vi.fn(async (..._a: unknown[]) => undefined), pdfs: [] as Array<{ pages: number; wide: boolean; name: string }> }));
-vi.mock('write-excel-file', () => ({ default: (...a: unknown[]) => handed.xlsx(...a) }));
+const handed = vi.hoisted(() => ({ xlsx: vi.fn((..._a: unknown[]) => undefined), saved: vi.fn(async (_name: string) => undefined), pdfs: [] as Array<{ pages: number; wide: boolean; name: string }> }));
+vi.mock('write-excel-file/browser', () => ({ default: (...a: unknown[]) => { handed.xlsx(...a); return { toFile: handed.saved }; } }));
 vi.mock('../../vendor/scm/lib/pdf-common', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/pdf-common')>()),
   deliverPdf: (doc: { getNumberOfPages: () => number; internal: { pageSize: { getWidth: () => number; getHeight: () => number } } }, name: string) => {
@@ -286,7 +286,8 @@ describe("2990's Commission export: the file", () => {
   test('Excel writes a sheet each; the PDF is landscape, the summary then a page per salesperson', async () => {
     const sheets = pos2990Sheets(input('full'));
     await downloadEcXlsx(sheets, '2990.xlsx');
-    expect(handed.xlsx.mock.calls[0]![1]).toMatchObject({ fileName: '2990.xlsx', sheets: ecSheetNames(sheets) });
+    expect((handed.xlsx.mock.calls[0]![0] as Array<{ sheet: string }>).map((s) => s.sheet)).toEqual(ecSheetNames(sheets));
+    expect(handed.saved).toHaveBeenCalledWith('2990.xlsx');
     await generateEcPdf(pos2990Sections(input('full')), { title: 'COMMISSION', meta: pos2990Meta(input('full')), subtitle: POS2990_HOW_PAID, fileName: '2990.pdf', action: 'preview' });
     expect(handed.pdfs.at(-1)).toMatchObject({ wide: true, name: '2990.pdf' });
     expect(handed.pdfs.at(-1)!.pages).toBe(5);

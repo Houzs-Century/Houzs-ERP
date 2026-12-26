@@ -1,7 +1,8 @@
 
-import type { Cell, SheetData } from 'write-excel-file';
+import type { Cell, SheetData } from 'write-excel-file/browser';
 import type { StockTakeLine } from './stock-queries';
 import { AMOUNT_FORMAT, sheetName } from './report-sheet-xlsx';
+import { XLSX_FONT } from './xlsx-font';
 
 export type StockTakeXlsxHeader = {
   takeNo: string;
@@ -54,8 +55,8 @@ export function stockTakeColumns(lines: StockTakeLine[], names: StockTakeXlsxNam
 /** The whole sheet as write-excel-file's matrix — pure, so a test reads it without a workbook. */
 export function stockTakeMatrix(header: StockTakeXlsxHeader, lines: StockTakeLine[], cols: Col[]): SheetData {
   return [
-    [{ value: header.takeNo, type: String, fontWeight: 'bold', fontSize: 14, span: cols.length }],
-    [{ value: header.subtitle, type: String, color: SOFT, span: cols.length }],
+    [{ value: header.takeNo, type: String, fontWeight: 'bold', fontSize: 14, columnSpan: cols.length }],
+    [{ value: header.subtitle, type: String, textColor: SOFT, columnSpan: cols.length }],
     [],
     cols.map((c) => ({
       value: c.label, type: String, fontWeight: 'bold', align: c.num ? 'right' : 'left',
@@ -67,12 +68,11 @@ export function stockTakeMatrix(header: StockTakeXlsxHeader, lines: StockTakeLin
 
 export async function downloadStockTakeXlsx(header: StockTakeXlsxHeader, lines: StockTakeLine[], names: StockTakeXlsxNames): Promise<void> {
   const cols = stockTakeColumns(lines, names);
-  const writeXlsxFile = (await import('write-excel-file')).default;
+  const writeXlsxFile = (await import('write-excel-file/browser')).default;
   await writeXlsxFile(stockTakeMatrix(header, lines, cols), {
-    fileName: `${header.takeNo}.xlsx`,
     sheet: sheetName(header.takeNo),
     columns: cols.map((c) => ({ width: c.width })),
     stickyRowsCount: 4,
     stickyColumnsCount: 1,
-  });
+  }, XLSX_FONT).toFile(`${header.takeNo}.xlsx`);
 }
