@@ -27,8 +27,10 @@ Sales-Director carve-out for their own department.
   edits email and phone; the phone offers Add and Edit member only with
   `users.manage` or the Sales Director position.
 - A pending member's desktop profile has the Invitation card (send, copy link,
-  cancel); the phone has the Pending Invitations card.
-- Invitation rows: `pending` → `accepted` (`accepted_at` set) or **revoked**
+  cancel); the phone has the Pending Invitations card. Both ask first, with
+  "Cancel invitation" and "Keep it"; a question that starts with "Cancel" shows
+  "Go back", not a second "Cancel" (`frontend/src/lib/dialogWords.ts`).
+- Invitation rows: `pending` → `accepted` (`accepted_at` set) or **cancelled**
   (row deleted, and its placeholder user deleted with it). "Expiring soon
   (<2d)" / "Expired" are computed client-side from `expires_at`
   (`frontend/src/lib/invitations.ts`, shared desktop/mobile).

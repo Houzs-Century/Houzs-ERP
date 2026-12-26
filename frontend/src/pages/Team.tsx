@@ -858,10 +858,15 @@ function MembersTab({
   }
 
   async function revokeInvite(inv: Invitation) {
-    if (!(await dialog.confirm(`Revoke invitation for ${inv.email}?`))) return;
+    if (!(await dialog.confirm({
+      message: `Cancel the invitation for ${inv.email}?\n\nTheir link stops working. You can invite them again later.`,
+      confirmLabel: "Cancel invitation",
+      cancelLabel: "Keep it",
+      tone: "danger",
+    }))) return;
     try {
       await api.del(`/api/users/invitations/${inv.id}`);
-      toast.success("Invitation revoked");
+      toast.success("Invitation cancelled");
       reload();
     } catch (e: any) {
       toast.error(e?.message || "Something went wrong. Please try again.");
@@ -875,19 +880,22 @@ function MembersTab({
   async function revokeAllExpired() {
     if (expiredInvites.length === 0) return;
     if (
-      !(await dialog.confirm(
-        `Revoke ${expiredInvites.length} expired invitation${expiredInvites.length === 1 ? "" : "s"}? This can't be undone.`,
-      ))
+      !(await dialog.confirm({
+        message: `Remove ${expiredInvites.length} expired invitation${expiredInvites.length === 1 ? "" : "s"} from the list?\n\nYou can invite them again later.`,
+        confirmLabel: "Remove",
+        cancelLabel: "Keep",
+        tone: "danger",
+      }))
     )
       return;
     try {
       await Promise.all(
         expiredInvites.map((inv) => api.del(`/api/users/invitations/${inv.id}`)),
       );
-      toast.success(`Revoked ${expiredInvites.length} expired invitation(s)`);
+      toast.success(`Removed ${expiredInvites.length} expired invitation${expiredInvites.length === 1 ? "" : "s"}`);
       invites.reload();
     } catch (e: any) {
-      toast.error(e?.message || "Failed to revoke some invitations");
+      toast.error(e?.message || "Some invitations could not be removed. Try again.");
     }
   }
 
@@ -1754,8 +1762,8 @@ function MembersTab({
                     revokeInvite(inv);
                   }}
                   className="rounded p-1.5 text-ink-muted transition-colors hover:bg-err/10 hover:text-err"
-                  aria-label="Revoke invitation"
-                  title="Revoke invitation"
+                  aria-label="Cancel invitation"
+                  title="Cancel invitation"
                 >
                   <X size={14} />
                 </button>
@@ -2289,7 +2297,7 @@ function MembersTab({
               onClick={revokeAllExpired}
               className="ml-auto inline-flex items-center gap-1 rounded-md border border-err/30 bg-surface px-2.5 py-1 text-[10.5px] font-semibold text-err transition-colors hover:bg-err/10"
             >
-              <Trash2 size={12} /> Revoke {expiredInvites.length} expired
+              <Trash2 size={12} /> Remove {expiredInvites.length} expired
             </button>
           )}
         </div>
@@ -5312,7 +5320,7 @@ export function InvitePanel({
             Copy Link
           </Button>
           <div className="text-[10px] text-ink-muted">
-            The link expires in 14 days. You can also revoke it from the Pending Invitations
+            The link expires in 14 days. You can also cancel it from the Pending Invitations
             list at any time.
           </div>
         </PanelSection>
