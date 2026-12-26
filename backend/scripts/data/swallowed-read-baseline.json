@@ -41,10 +41,6 @@
       "reads": 0,
       "catches": 2
     },
-    "backend/src/routes/systemHealth.ts": {
-      "reads": 1,
-      "catches": 0
-    },
     "backend/src/scm/lib/amendment-command.ts": {
       "reads": 2,
       "catches": 0

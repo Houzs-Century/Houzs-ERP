@@ -76,7 +76,6 @@ export function ownMoneyOverview<B extends { period: { doList: Array<{ id: strin
   return { ...bare, period: byCounts({ ...bare.period, doList }), moneyScope: 'own' as const };
 }
 
-/** The lists the full view ranks by amount, ranked by counts and names instead; own lorries stay first. */
 function byCounts<P extends object>(period: P): P {
   const out = { ...period } as Record<string, unknown>;
   const num = (v: unknown) => Number(v ?? 0);

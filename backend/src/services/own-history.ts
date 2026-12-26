@@ -29,7 +29,6 @@ export async function trailOwnerOf(db: Db, user: { id: number; name?: string | n
   } catch (e) {
     console.error("[own-history] staff lookup failed", e instanceof Error ? e.message : e);
   }
-  // A name the trails read as the system itself never identifies a person.
   if (name && classifyAuditAuthor({ actor_name_snapshot: name }) === "person") {
     try {
       const r = await db.prepare("SELECT id FROM users WHERE lower(trim(COALESCE(NULLIF(name, ''), email))) = ?").bind(name).all<{ id: number }>();

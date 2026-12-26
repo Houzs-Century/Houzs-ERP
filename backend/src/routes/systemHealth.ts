@@ -440,7 +440,8 @@ app.get("/audit-feed", async (c) => {
           .order("created_at", { ascending: false })
           .limit(limit);
         if (ownOr) read = read.or(ownOr);
-        const { data: scm } = all || ownOr ? await read : { data: [] };
+        const { data: scm, error } = all || ownOr ? await read : { data: [], error: null };
+        if (error) console.error("[audit-feed] sales order history read failed", error.message);
         const listed = ((scm as any[]) ?? []).filter((r) => all || (!!owner && isOwnTrailRow(owner, r)));
         scmRows = listed.map((r) => ({
           id: `scm:${r.id}`,
