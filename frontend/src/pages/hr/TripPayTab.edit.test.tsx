@@ -236,4 +236,15 @@ describe("Trip Pay against Delivery Planning (owner 2026-12-25)", () => {
     expect(screen.getByText(/ZZ1 · DRIVER, HELPER · 1 to check/)).toBeTruthy();
     expect(screen.getByText(/ZZ1 · DRIVER, HELPER · Checked/)).toBeTruthy();
   });
+
+  it("no text in a trip row stays on one line when the table wraps (owner 2026-12-26)", () => {
+    const GONE: TripRowOut = { ...ROW, id: 6, docNo: "ZZ-GONE", planning: { status: "GONE", differs: [] } };
+    const none = { name: "", employeeId: null };
+    const NOCREW: TripRowOut = { ...ROW, id: 7, docNo: "ZZ-EMPTY", driver1: none, helper1: none, matched: {} };
+    h.data = month({ rows: [DIFFERS, UPDATED, GONE, NOCREW] });
+    const { container } = open("&view=trips&filter=all");
+    const oneLine = [...container.querySelectorAll("td[data-col-key] .whitespace-nowrap, td[data-col-key] .truncate")].filter((el) => !/^(Use Planning|Keep mine)$/.test(el.textContent));
+    expect(oneLine.length).toBeGreaterThanOrEqual(4);
+    for (const el of oneLine) expect(el.className, el.textContent).toContain("group-data-[wrap]/cell:whitespace-normal");
+  });
 });

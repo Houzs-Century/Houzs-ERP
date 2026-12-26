@@ -168,7 +168,7 @@ function Changes({ items, say = changeText }: { items: TripChange[]; say?: (c: T
 
 function Choice({ r, busy, choose }: { r: TripRowOut; busy: boolean; choose: Choose }) {
   return (
-    <span className="flex gap-1.5">
+    <span className="flex gap-1.5 group-data-[wrap]/cell:flex-wrap">
       <button type="button" className={ghostBtn} disabled={busy} onClick={() => choose(r, "planning")}>
         Use Planning
       </button>
@@ -188,26 +188,26 @@ export function PlanningCell({ r, canEdit, busy, choose, open }: { r: TripRowOut
   if (status === "NONE") return null;
   if (status === "GONE") {
     return (
-      <span className="flex items-center gap-1.5 whitespace-nowrap">
+      <span className="flex items-center gap-1.5 whitespace-nowrap group-data-[wrap]/cell:flex-wrap group-data-[wrap]/cell:whitespace-normal">
         <Pill tone={r.checkedAt ? "muted" : "bad"}>Gone from Planning</Pill>
         <span className="text-[11px] text-ink-secondary">No longer found: {originText(r)}</span>
       </span>
     );
   }
   const ch = status === "DIFFERS" ? undefined : unseenChange(r);
-  if (status !== "DIFFERS" && !ch) return <span className="whitespace-nowrap text-[11px] text-ink-muted">{planningText(r)}</span>;
+  if (status !== "DIFFERS" && !ch) return <span className="whitespace-nowrap text-[11px] text-ink-muted group-data-[wrap]/cell:whitespace-normal">{planningText(r)}</span>;
   const say = (c: TripChange) => (ch ? changeText(c) : sidesText(r, c));
   const text = ch ? `${originName(r)} changed ${inline(ch.changes, say)}` : inline(differs, say);
   const title = `${ch ? `${formatDateTime(ch.at)}\n` : ""}${(ch ? ch.changes : differs).map(say).join("\n")}`;
   return (
-    <span className="flex items-center gap-1.5 whitespace-nowrap" title={title}>
+    <span className="flex items-center gap-1.5 whitespace-nowrap group-data-[wrap]/cell:flex-wrap group-data-[wrap]/cell:whitespace-normal" title={title}>
       {ch ? <Pill tone="info">{ch.kind === "BACK" ? "Back in Planning" : "Updated"}</Pill> : <Pill tone="warn">Differs</Pill>}
       {canEdit ? (
-        <button type="button" className="max-w-[420px] truncate text-left text-[11px] text-ink-secondary hover:text-accent hover:underline" onClick={() => open(r)}>
+        <button type="button" className="max-w-[420px] truncate group-data-[wrap]/cell:whitespace-normal text-left text-[11px] text-ink-secondary hover:text-accent hover:underline" onClick={() => open(r)}>
           {text || "See the row"}
         </button>
       ) : (
-        <span className="max-w-[420px] truncate text-[11px] text-ink-secondary">{text}</span>
+        <span className="max-w-[420px] truncate group-data-[wrap]/cell:whitespace-normal text-[11px] text-ink-secondary">{text}</span>
       )}
       {!ch && canEdit && <Choice r={r} busy={busy} choose={choose} />}
     </span>
