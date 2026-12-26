@@ -55,7 +55,7 @@ type ProjectRow = {
    stale-while-revalidate from KV (scm/lib/kv-swr.ts), keyed by company and
    day; the finance gate above still runs first. Up to 5 minutes old. */
 projectOverview.get("/", (c) =>
-  serveSwr(c, { family: "projov", parts: [todayMyt()], softSeconds: 5 * 60, hardSeconds: 2 * 60 * 60, build: () => buildProjectOverview(c) }));
+  serveSwr(c, { shape: null, family: "projov", parts: [todayMyt()], softSeconds: 5 * 60, hardSeconds: 2 * 60 * 60, build: () => buildProjectOverview(c) }));
 
 async function buildProjectOverview(c: Context<{ Bindings: Env; Variables: Variables }>): Promise<SwrBuild> {
   const COGS = "('cogs','cogs_matt_sofa','cogs_bedframe','cogs_accessories')";

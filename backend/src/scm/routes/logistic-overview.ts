@@ -7,7 +7,8 @@
    lorry runs), the last 12 months of DO volume, delivered orders that still
    owe money (the sheet's "Overdue balance > 30 days"), and DOs never closed
    or carrying no cost.
-   Company scope: every read is scoped to the active company. */
+   Company scope: every read is scoped to the active company.
+   Money: a driver, helper or storekeeper gets an amount only on their own deliveries. */
 import type { LorryJobDetail, LorryJobKind } from '../shared/logistic-region';
 import { loadProjectJobs } from './lorry-capacity';
 import { Hono, type Context } from 'hono';
@@ -17,6 +18,7 @@ import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { scopeToCompany } from '../lib/companyScope';
 import { todayMyt } from '../lib/my-time';
 import { serveSwr, type SwrBuild } from '../lib/kv-swr';
+import { ownDeliveryIds, ownMoneyOverview, seesOwnMoneyOnly } from '../lib/own-money';
 import { buildOnTime } from '../lib/on-time-load';
 import { logisticPeriod, regionOf, type PeriodDo, type DoCatLine } from '../lib/logistic-period';
 import { downDates, loadDownWindows } from '../lib/lorry-down-days';
@@ -53,11 +55,20 @@ export function mondayOf(day: string): string {
 /* HC-0002: every open of the home Overview and Logistic Overview ran this
    (12 stages, ~1.2 s on prod). Served stale-while-revalidate from KV
    (lib/kv-swr.ts), keyed by company, day and the query. Up to 5 minutes old. */
+const oneReadersView = (c: Context<{ Bindings: Env; Variables: Variables }>) => {
+  const caller = c.get('houzsUser');
+  if (!seesOwnMoneyOnly(caller)) return null;
+  return async (body: object) => {
+    const full = body as Parameters<typeof ownMoneyOverview>[0];
+    return ownMoneyOverview(full, await ownDeliveryIds(c.get('supabase'), c, caller!, full.period.doList.map((d) => d.id)));
+  };
+};
+
 logisticOverview.get('/', (c) =>
-  serveSwr(c, { family: 'logov', parts: [todayMyt(), c.req.query('warehouse') ?? '', c.req.query('from') ?? '', c.req.query('to') ?? '', gapsSinceOf(c.req.query('gapsSince')) ?? ''], softSeconds: 5 * 60, hardSeconds: 2 * 60 * 60, build: () => buildLogisticOverview(c) }));
+  serveSwr(c, { shape: oneReadersView(c), family: 'logov', parts: [todayMyt(), c.req.query('warehouse') ?? '', c.req.query('from') ?? '', c.req.query('to') ?? '', gapsSinceOf(c.req.query('gapsSince')) ?? ''], softSeconds: 5 * 60, hardSeconds: 2 * 60 * 60, build: () => buildLogisticOverview(c) }));
 
 logisticOverview.get('/on-time', (c) =>
-  serveSwr(c, { family: 'logov-ontime', parts: [todayMyt(), c.req.query('warehouse') ?? '', c.req.query('from') ?? '', c.req.query('to') ?? ''], softSeconds: 5 * 60, hardSeconds: 2 * 60 * 60, build: () => buildOnTime(c) }));
+  serveSwr(c, { shape: null, family: 'logov-ontime', parts: [todayMyt(), c.req.query('warehouse') ?? '', c.req.query('from') ?? '', c.req.query('to') ?? ''], softSeconds: 5 * 60, hardSeconds: 2 * 60 * 60, build: () => buildOnTime(c) }));
 
 /** The optional `gapsSince=YYYY-MM-DD`: the process gaps then count only documents from that day on (the AI connector leaves migration leftovers out, owner 2026-12-14). */
 export function gapsSinceOf(raw: string | undefined): string | null {

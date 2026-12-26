@@ -166,3 +166,12 @@ describe("AI Connector quick answers", () => {
     expect(MAX_RESULT_CHARS).toBe(100_000);
   });
 });
+
+describe("delivery summary for someone who sees only their own money", () => {
+  it("carries counts and no amount at all", () => {
+    const out = summariseDelivery({ from: "2026-12-01", to: "2026-12-07", prev: { from: "2026-11-24", to: "2026-11-30" } } as unknown as Parameters<typeof summariseDelivery>[0], { moneyScope: "own", period: { doCount: 3 }, doNotClosed: { count: 1 } }, { period: { doCount: 2 } }, null);
+    expect(JSON.stringify(out)).not.toMatch(/Rm"|changePct/);
+    expect(out.deliveryOrders).toBe(3);
+    expect(out.note).toContain("Delivery counts only");
+  });
+});

@@ -16,7 +16,7 @@ export function workByDay(rows: readonly LorryWorkRow[]): Array<{ date: string; 
     .map(([date, list]) => ({ date, rows: [...list].sort((a, b) => Number(b.type === "Delivery") - Number(a.type === "Delivery") || a.type.localeCompare(b.type)) }));
 }
 
-const dayWords = (d: { date: string; rows: LorryWorkRow[] }) => `${fmtDate(d.date)} · ${d.rows.length} ${d.rows.length === 1 ? "job" : "jobs"} · ${fmtSen(d.rows.reduce((a, r) => a + r.amountSen, 0))}`;
+const dayWords = (d: { date: string; rows: LorryWorkRow[] }, showMoney: boolean) => [fmtDate(d.date), `${d.rows.length} ${d.rows.length === 1 ? "job" : "jobs"}`, ...(showMoney ? [fmtSen(d.rows.reduce((a, r) => a + r.amountSen, 0))] : [])].join(" · ");
 const PHONE_FIGURES: Array<Figure<LorryWorkRow>> = [
   { k: "customer", label: "Customer", phone: "name", cell: (r) => (r.customer === "—" ? r.type : r.customer) },
   { k: "amount", label: "Amount", phone: "main", cell: (r) => (r.amountSen ? fmtSen(r.amountSen) : "") },
@@ -25,7 +25,7 @@ const PHONE_FIGURES: Array<Figure<LorryWorkRow>> = [
   { k: "region", label: "Region", phone: "line", cell: (r) => r.region, say: (r) => (r.region === "—" ? null : r.region) },
 ];
 
-export function LogisticLorryDrawer({ plate, subtitle, rows, onClose }: { plate: string; subtitle: string; rows: LorryWorkRow[]; onClose: () => void }) {
+export function LogisticLorryDrawer({ plate, subtitle, rows, onClose, showMoney }: { showMoney: boolean; plate: string; subtitle: string; rows: LorryWorkRow[]; onClose: () => void }) {
   const small = useSmallViewport();
   const [type, setType] = useState("");
   const [q, setQ] = useState("");
@@ -46,7 +46,7 @@ export function LogisticLorryDrawer({ plate, subtitle, rows, onClose }: { plate:
         {days.length === 0 && <p className="text-[12.5px] text-ink-muted">No job on this lorry here.</p>}
         {small && days.map((d) => (
           <section key={d.date} className="mb-2">
-            <h3 className="bg-surface-2 px-2 py-1.5 text-[12.5px] font-semibold text-ink">{dayWords(d)}</h3>
+            <h3 className="bg-surface-2 px-2 py-1.5 text-[12.5px] font-semibold text-ink">{dayWords(d, showMoney)}</h3>
             <FigureTable rows={d.rows} figures={PHONE_FIGURES} rowKey={(r) => r.key} onRow={d.rows.some((r) => r.onOpen) ? (r) => r.onOpen?.() : null} rowAction={null} sort={null} first={50} headless empty="" />
           </section>
         ))}
@@ -55,14 +55,14 @@ export function LogisticLorryDrawer({ plate, subtitle, rows, onClose }: { plate:
             <thead><tr><Th left>Job type</Th><Th left>Ref</Th><Th left>Customer</Th><Th left>Region</Th><Th>Amount</Th></tr></thead>
             {days.map((d) => (
               <tbody key={d.date}>
-                <tr className="bg-surface-2"><td colSpan={5} className="border-b border-border px-2.5 py-1.5 text-[12px] font-semibold text-ink">{dayWords(d)}</td></tr>
+                <tr className="bg-surface-2"><td colSpan={5} className="border-b border-border px-2.5 py-1.5 text-[12px] font-semibold text-ink">{dayWords(d, showMoney)}</td></tr>
                 {d.rows.map((r) => (
                   <tr key={r.key} className={r.onOpen ? "cursor-pointer hover:bg-surface-2/50" : ""} onClick={r.onOpen ?? undefined}>
                     <Td left>{r.type}</Td>
                     <Td left className={r.onOpen ? "text-primary" : ""}>{r.ref}</Td>
                     <Td left className="max-w-[220px] truncate">{r.customer}</Td>
                     <Td left>{r.region}</Td>
-                    <Td>{r.amountSen ? fmtSen(r.amountSen) : "—"}</Td>
+                    <Td>{r.amountSen ? fmtSen(r.amountSen) : showMoney ? "—" : ""}</Td>
                   </tr>
                 ))}
               </tbody>

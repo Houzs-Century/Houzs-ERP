@@ -2,6 +2,7 @@
 // orders delivered, their amount, the average order, how many lorries went out
 // and the average a lorry carried; per region the same money in one table.
 import { useState } from "react";
+import { withMoney } from "./logisticMoney";
 import { fmtDate, fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { Panel, Toggle } from "../../components/scm-v2/OverviewKit";
 import { FigureTable, type Figure } from "../../components/scm-v2/FigureTable";
@@ -20,15 +21,16 @@ const money = (x: number | null) => (x == null ? "—" : fmtSen(x));
 /** Capacity: 100% and over is a lorry earning its day, under is not (owner 2026-11-07). */
 export const capacityTone = (pct: number | null) => ((pct ?? 0) >= 100 ? TONE.good : TONE.bad);
 
-export function LogisticDailySection({ days, regions, region, setRegion, day, setDay, onDrill }: { days: DayRow[]; regions: RegionRow[]; region: string | null; setRegion: (r: string | null) => void; day: string | null; setDay: (d: string | null) => void; onDrill: DoDrill }) {
+export function LogisticDailySection({ days, regions, region, setRegion, day, setDay, onDrill, showMoney }: { showMoney: boolean; days: DayRow[]; regions: RegionRow[]; region: string | null; setRegion: (r: string | null) => void; day: string | null; setDay: (d: string | null) => void; onDrill: DoDrill }) {
   const small = useSmallViewport();
-  const [by, setBy] = useState<"amount" | "orders">("amount");
+  const [pick, setBy] = useState<"amount" | "orders">("amount");
+  const by = showMoney ? pick : "orders";
   const amt = by === "amount";
   const shown = days.filter((x) => x.orders);
   const tot = days.reduce((a, x) => ({ orders: a.orders + x.orders, amountSen: a.amountSen + x.amountSen, lorries: a.lorries + x.lorries, lorryOrders: a.lorryOrders + x.lorryOrders }), { orders: 0, amountSen: 0, lorries: 0, lorryOrders: 0 });
   const lorrySen = days.reduce((a, x) => a + (x.perLorrySen ?? 0) * x.lorries, 0);
-  const best = shown.length > 1 ? shown.reduce((a, x) => (x.amountSen > a.amountSen ? x : a)) : null;
-  const topRegion = regions.length > 1 ? regions.reduce((a, x) => (x.amountSen > a.amountSen ? x : a)) : null;
+  const best = showMoney && shown.length > 1 ? shown.reduce((a, x) => (x.amountSen > a.amountSen ? x : a)) : null;
+  const topRegion = showMoney && regions.length > 1 ? regions.reduce((a, x) => (x.amountSen > a.amountSen ? x : a)) : null;
   const regionTotal = regions.reduce((a, r) => a + r.amountSen, 0);
   const regionMax = Math.max(1, ...regions.map((r) => (amt ? r.amountSen : r.orders)));
   const ordersOf = (d: string, r: string | null) => onDrill(`Delivered on ${fmtDate(d)}${r ? ` · ${r}` : ""}`, (x) => x.date === d && (!r || x.region === r));
@@ -60,7 +62,7 @@ export function LogisticDailySection({ days, regions, region, setRegion, day, se
           {region && <button type="button" className="min-h-[36px] text-[12px] font-semibold text-primary hover:underline sm:min-h-0" onClick={() => setRegion(null)}>All regions</button>}
           {day && <button type="button" className="min-h-[36px] text-[12px] font-semibold text-primary hover:underline sm:min-h-0" onClick={() => ordersOf(day, region)}>See orders</button>}
           {day && <button type="button" className="min-h-[36px] text-[12px] font-semibold text-primary hover:underline sm:min-h-0" onClick={() => setDay(null)}>All days</button>}
-          <Toggle value={by} options={[["amount", "By amount"], ["orders", "By orders"]]} onChange={setBy} />
+          {showMoney && <Toggle value={by} options={[["amount", "By amount"], ["orders", "By orders"]]} onChange={setBy} />}
         </span>}>
         <Columns forecast={null} axes={false} valueLabels={by === "orders"} height={190} stacked={false} format={by === "orders" ? (x) => `${x} orders` : fmtSen} highlight={null}
           labels={days.map((x) => dd(x.date))}
@@ -71,20 +73,20 @@ export function LogisticDailySection({ days, regions, region, setRegion, day, se
             { name: "Average per delivery lorry", color: PALETTE[2]!, values: days.map((x) => x.perLorrySen), format: fmtSen },
           ] : null} />
         <div className="mt-3">
-          <FigureTable rows={shown} figures={byDay} rowKey={(x) => x.date} rowAction={null} sort={null} height={340} first={7} empty="Nothing was delivered in this period."
+          <FigureTable rows={shown} figures={withMoney(byDay, showMoney)} rowKey={(x) => x.date} rowAction={null} sort={null} height={340} first={7} empty="Nothing was delivered in this period."
             rowClass={(x) => (day === x.date ? "bg-primary-soft/50" : "")} onRow={(x) => (small ? ordersOf(x.date, region) : setDay(day === x.date ? null : x.date))} />
         </div>
       </Panel>
 
       <Panel phone="closed" title="By region" note={topRegion ? `Most: ${topRegion.region}, ${fmtSen(topRegion.amountSen)}` : null} how={["The customer's state, grouped as on Delivery Planning.", ...(small ? [] : ["Press a region to keep the whole page to it."])]}>
-        <FigureTable rows={regions} figures={byRegion} rowKey={(r) => r.region} rowAction={null} sort={null} empty="Nothing was delivered in this period."
+        <FigureTable rows={regions} figures={withMoney(byRegion, showMoney).filter((f) => showMoney || f.k !== "share")} rowKey={(r) => r.region} rowAction={null} sort={null} empty="Nothing was delivered in this period."
           rowClass={(r) => (region === r.region ? "bg-primary-soft/50" : "")} onRow={(r) => (small ? onDrill(`Delivered · ${r.region}`, (x) => x.region === r.region) : setRegion(region === r.region ? null : r.region))} />
       </Panel>
     </div>
   );
 }
 
-export function LorrySection({ lorries, days, recorded, total, region, day, onLorry }: { lorries: LorryRow[]; days: LorryDay[]; recorded: number; total: number; region: string | null; day: string | null; onLorry: (plate: string) => void }) {
+export function LorrySection({ lorries, days, recorded, total, region, day, onLorry, showMoney }: { showMoney: boolean; lorries: LorryRow[]; days: LorryDay[]; recorded: number; total: number; region: string | null; day: string | null; onLorry: (plate: string) => void }) {
   const own = lorries.filter((l) => l.internal);
   const ownDays = own.reduce((a, l) => a + l.daysOut, 0);
   const ownTrips = own.reduce((a, l) => a + l.trips, 0);
@@ -132,10 +134,10 @@ export function LorrySection({ lorries, days, recorded, total, region, day, onLo
           </p>
         )}
         {recorded < total && <p className="mb-2 rounded-md bg-warning-bg px-2.5 py-1.5 text-[12px] text-warning-text">The lorry is recorded on {recorded} of {total} delivery orders in this period, so these figures read low until it is filled in on each delivery order.</p>}
-        <FigureTable rows={lorries} figures={byLorry} rowKey={(l) => l.lorry} onRow={(l) => onLorry(l.lorry)} rowAction="Show its jobs" sort={null} empty="No lorry is recorded in this period." />
+        <FigureTable rows={lorries} figures={withMoney(byLorry, showMoney)} rowKey={(l) => l.lorry} onRow={(l) => onLorry(l.lorry)} rowAction="Show its jobs" sort={null} empty="No lorry is recorded in this period." />
       </Panel>
       <Panel phone="closed" title="Each lorry, each day" how={null}>
-        <FigureTable rows={days} figures={byLorryDay} rowKey={(x) => `${x.date}-${x.lorry}`} onRow={(x) => onLorry(x.lorry)} rowAction={null} sort={null} height={420} empty="No delivery order in this period has its lorry recorded yet." />
+        <FigureTable rows={days} figures={withMoney(byLorryDay, showMoney)} rowKey={(x) => `${x.date}-${x.lorry}`} onRow={(x) => onLorry(x.lorry)} rowAction={null} sort={null} height={420} empty="No delivery order in this period has its lorry recorded yet." />
       </Panel>
     </div>
   );

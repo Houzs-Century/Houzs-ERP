@@ -4,6 +4,7 @@ import { LorryRoadDaily } from './LorryRoadDaily';
 import { ratePctText, useOnTime } from '../../vendor/scm/lib/on-time-queries';
 import { useMemo, useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { OWN_MONEY_NOTE } from './logisticMoney';
 import { fmtSen, fmtDate } from '@2990s/shared';
 import { DataTable, type Column } from '../../components/DataTable';
 import { Panel, Toggle } from '../../components/scm-v2/OverviewKit';
@@ -39,6 +40,8 @@ function centiOrDash(centi: number | null | undefined): string {
   if (centi == null) return dash;
   return fmtSen(centi);
 }
+
+const MONEY_COLUMNS = new Set(['delivery_revenue', 'revenue_per_order', 'revenue_per_trip', 'running_cost']);
 
 function utilClass(frac: number | null): string {
   if (frac == null) return styles.utilMid!;
@@ -78,6 +81,7 @@ export const LorryCapacity = ({ period, overviewLorries }: { period: { from: str
   const onTimeBy = useMemo(() => new Map((onTime.data?.byLorry ?? []).filter((g) => g.lorryId).map((g) => [g.lorryId as string, g])), [onTime.data]);
   const plateById = useMemo(() => new Map((data?.lorries ?? []).map((l) => [l.lorry_id, l.plate])), [data]);
   const totals = useMemo(() => capacityTotals(rows), [rows]);
+  const showMoney = !!data && data.moneyScope !== 'own';
 
   /* Sample-parity search (owner 2026-07-25: every table = the SO table):
      client-side over the loaded fleet — plate or type. */
@@ -178,6 +182,7 @@ export const LorryCapacity = ({ period, overviewLorries }: { period: { from: str
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [toggleInHouse, setRepair, from, to, notify, roadBy, dailyBy, onTimeBy]);
 
+  const shownColumns = showMoney ? columns : columns.filter((col) => !MONEY_COLUMNS.has(col.key));
   const plural = (n: number, one: string, more: string) => `${numOrDash(n)} ${n === 1 ? one : more}`;
   const util = totals.utilisation;
 
@@ -194,10 +199,13 @@ export const LorryCapacity = ({ period, overviewLorries }: { period: { from: str
             value={pctOrDash(util)} note={`${tripsText(totals.total_trips)} trips in ${plural(totals.available_days, 'day', 'days')}`} />
           <Tile label="Lorries" tone="main" trend={null} onClick={null} value={numOrDash(totals.lorries)} note={fleet === 'internal' ? 'our own' : fleet === 'outsourced' ? 'outsourced' : 'own and outsourced'} />
           <Tile label="Orders per delivery trip" tone="main" trend={null} onClick={null} value={numOrDash(totals.orders_per_delivery_trip, 2)} note="more is better" />
-          <Tile label="Delivered" tone="main" trend={null} onClick={null} value={centiOrDash(totals.delivery_revenue_sen)} note={totals.revenue_per_order_sen == null ? 'nothing delivered yet' : `${fmtSen(totals.revenue_per_order_sen)} an order`} />
-          <Tile label="Delivered per trip" tone="main" trend={null} onClick={null} value={centiOrDash(totals.revenue_per_trip_sen)} note="delivery trips only" />
+          {showMoney && <>
+            <Tile label="Delivered" tone="main" trend={null} onClick={null} value={centiOrDash(totals.delivery_revenue_sen)} note={totals.revenue_per_order_sen == null ? 'nothing delivered yet' : `${fmtSen(totals.revenue_per_order_sen)} an order`} />
+            <Tile label="Delivered per trip" tone="main" trend={null} onClick={null} value={centiOrDash(totals.revenue_per_trip_sen)} note="delivery trips only" />
+          </>}
         </div>
-      {data?.km_incomplete && (
+      {data?.moneyScope === 'own' && <p className="mt-3 text-[12.5px] text-ink-secondary">{OWN_MONEY_NOTE}</p>}
+      {showMoney && data.km_incomplete && (
         <p role="status" className="mt-3 text-sm text-amber-700 dark:text-amber-300">Running cost not shown: {data.km_incomplete}</p>
       )}
 
@@ -210,7 +218,7 @@ export const LorryCapacity = ({ period, overviewLorries }: { period: { from: str
       <DataTable<LorryCapacityRow>
         tableId="lorry-capacity"
         exportName="lorry-capacity"
-        columns={columns}
+        columns={shownColumns}
         mobileCard={{ primary: 'plate', cells: ['utilisation', 'total_trips', 'deliveries', 'repair_days'] }}
         rows={filteredRows}
         loading={isLoading}
