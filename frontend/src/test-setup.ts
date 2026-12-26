@@ -29,3 +29,9 @@ vi.mock("./vendor/scm/lib/product-categories-store", async (importOriginal) => {
   m.primeProductCategories(seed);
   return { ...m, useProductCategories: () => ({ all: seed, active: seed, isLoading: false }) };
 });
+
+vi.mock("react-router-dom", async (importOriginal) => {
+  const m = await importOriginal<typeof import("react-router-dom")>();
+  const MemoryRouterLikeTheApp: typeof m.MemoryRouter = (props) => m.MemoryRouter({ useTransitions: false, ...props });
+  return { ...m, MemoryRouter: MemoryRouterLikeTheApp };
+});

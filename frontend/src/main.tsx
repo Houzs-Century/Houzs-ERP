@@ -1,6 +1,7 @@
 import React, { lazy } from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate } from "react-router-dom";
+import { AppRouter } from "./routing/AppRouter";
 import App, { preloadRouteChunks } from "./App";
 import "./index.css";
 import "./vendor/design-system/tokens.css";
@@ -243,7 +244,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ChunkReloadBoundary>
     <QueryClientProvider client={queryClient}>
-    <BrowserRouter>
+    <AppRouter>
       <ToastProvider>
        <DialogProvider>
         <RootApp />
@@ -251,7 +252,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <PwaBanners />
        </DialogProvider>
       </ToastProvider>
-    </BrowserRouter>
+    </AppRouter>
     </QueryClientProvider>
     </ChunkReloadBoundary>
   </React.StrictMode>

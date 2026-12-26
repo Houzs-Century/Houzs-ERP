@@ -1,7 +1,7 @@
 /* Owner 2026-11-04: supplier invoices scanned like delivery orders: check each, then create; an invoice already billed starts unticked. */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { billSkuOptions, grnOptions, piBlock, priceDiffers, type BillLine, type PiCheckDoc, type PiReview } from '../lib/scan-pi-check';
 
