@@ -39,6 +39,8 @@ Sales-Director carve-out for their own department.
   Invitations table lists the latter (expired rows included) — counts can
   legitimately differ.
 
+Switching an account off (`PATCH` `status: disabled`, or `DELETE`) leaves booth cashier entries as they are: they are a separate list. The answer names, in `booth_cashiers`, each entry still on in the admin's companies with the same phone number or name (`services/boothCashiers.ts`; `booth_cashiers_unchecked` when the list could not be read), and the Team screens say so with a way to open it (`hooks/useBoothCashierNotice.ts`).
+
 ## Permissions
 
 - `users.read` (or the Sales-Director carve-out) — see the lists.

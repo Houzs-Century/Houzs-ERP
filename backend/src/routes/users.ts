@@ -30,6 +30,7 @@ import {
   resetEmailHtml,
 } from "../services/email";
 import { syncSalesRepFromUser } from "../services/salesTeam";
+import { boothCashierNotice } from "../services/boothCashiers";
 import { isPosPin, isPosPinPosition, setPosPinForUser, clearPosPinForUser } from "../services/posPin";
 import { audit } from "../services/audit";
 
@@ -1040,6 +1041,9 @@ function changesSignInOrRights(body: Record<string, unknown>, now: Record<string
   );
 }
 
+const actorCompanyIds = (c: Context<{ Bindings: Env }>): number[] =>
+  allowedCompanyIds(c) ?? [activeCompanyId(c)].filter((n): n is number => typeof n === "number");
+
 app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   const me = c.get("user");
@@ -1462,7 +1466,8 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
   });
 
   if (!companiesSaved) return c.json({ error: `The rest was saved. ${COMPANIES_NOT_SAVED}` }, 503);
-  return c.json({ ok: true, ...(invitation ? { invitation } : {}), ...(posPinCleared ? { pos_pin_cleared: true } : {}) });
+  const booth = body.status === "disabled" ? await boothCashierNotice(c.env.DB, id, actorCompanyIds(c)) : {};
+  return c.json({ ok: true, ...booth, ...(invitation ? { invitation } : {}), ...(posPinCleared ? { pos_pin_cleared: true } : {}) });
 });
 
 app.delete("/:id", requirePermission("users.manage"), async (c) => {
@@ -1500,6 +1505,7 @@ app.delete("/:id", requirePermission("users.manage"), async (c) => {
     }
   }
 
+  const booth = await boothCashierNotice(c.env.DB, id, actorCompanyIds(c));
   await revokeUserTokens(c.env.DB, id);
   await bustUserSessions(c.env, id);
   await bustBannerForUser(c.env, id);
@@ -1540,7 +1546,7 @@ app.delete("/:id", requirePermission("users.manage"), async (c) => {
       summary: `Hard-deleted user ${target.email} (#${id})`,
       meta: { email: target.email, role: target.role_name, hard: true },
     });
-    return c.json({ ok: true, action: "deleted" });
+    return c.json({ ok: true, action: "deleted", ...booth });
   }
 
   await db.update(users).set({ status: "disabled" }).where(eq(users.id, id));
@@ -1554,7 +1560,7 @@ app.delete("/:id", requirePermission("users.manage"), async (c) => {
     meta: { email: target.email, role: target.role_name },
   });
 
-  return c.json({ ok: true, action: "disabled" });
+  return c.json({ ok: true, action: "disabled", ...booth });
 });
 
 app.get("/invitations", requirePermissionOrSalesDirector("users.read"), async (c) => {

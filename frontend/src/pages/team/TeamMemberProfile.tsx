@@ -16,6 +16,7 @@ import { resetTwoStep, resetTwoStepConfirmText, resetTwoStepDoneText } from "../
 import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
 import { useDialog } from "../../hooks/useDialog";
+import { useBoothCashierNotice } from "../../hooks/useBoothCashierNotice";
 import { relativeTime, cn } from "../../lib/utils";
 import { fmtDate } from "../../../../shared/src/vendor/shared/format";
 import { formatPhone } from "../../../../shared/src/vendor/shared/phone";
@@ -84,6 +85,7 @@ export function TeamMemberProfile({
 }) {
   const toast = useToast();
   const dialog = useDialog();
+  const boothNotice = useBoothCashierNotice();
   const { user: me } = useAuth();
   const mayTickProjects = canChangeProjectCreators(me, canManage, member.id);
   const [tab, setTab] = useState<ProfileTab>("details");
@@ -303,12 +305,13 @@ export function TeamMemberProfile({
     });
     if (reason === null) return;
     try {
-      await api.patch(`/api/users/${member.id}`, {
+      const res = await api.patch(`/api/users/${member.id}`, {
         status: "disabled",
         status_reason: reason.trim() || null,
       });
       toast.success("Account disabled");
       onChanged();
+      await boothNotice(res);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not disable the account");
     }

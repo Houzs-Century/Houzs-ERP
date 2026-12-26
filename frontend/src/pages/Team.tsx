@@ -19,6 +19,7 @@ import { useQuery } from "../hooks/useQuery";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "../hooks/useToast";
 import { useDialog } from "../hooks/useDialog";
+import { useBoothCashierNotice } from "../hooks/useBoothCashierNotice";
 import { Skeleton, ListSkeleton } from "../components/Skeleton";
 import { DataTable, type Column } from "../components/DataTable";
 import { FilterPills } from "../components/FilterPills";
@@ -634,6 +635,7 @@ function MembersTab({
   const { user: me, can } = useAuth();
   const toast = useToast();
   const dialog = useDialog();
+  const boothNotice = useBoothCashierNotice();
 
   const members = useQuery<{ users: TeamMember[] }>("/api/users", () => api.get("/api/users"));
   const invites = useQuery<{ invitations: Invitation[] }>("/api/users/invitations", () =>
@@ -832,9 +834,10 @@ function MembersTab({
       body.status_reason = reason.trim() || null;
     }
     try {
-      await api.patch(`/api/users/${u.id}`, body);
+      const res = await api.patch(`/api/users/${u.id}`, body);
       toast.success(`${u.email} ${next === "active" ? "enabled" : "disabled"}`);
       members.reload();
+      await boothNotice(res);
     } catch (e: any) {
       toast.error(e?.message || "Something went wrong. Please try again.");
     }
@@ -849,9 +852,10 @@ function MembersTab({
     );
     if (!confirmed) return;
     try {
-      await api.del(`/api/users/${u.id}?hard=1`);
+      const res = await api.del(`/api/users/${u.id}?hard=1`);
       toast.success(`${u.email} permanently deleted`);
       reload();
+      await boothNotice(res);
     } catch (e: any) {
       toast.error(e?.message || "Something went wrong. Please try again.");
     }
@@ -1141,6 +1145,7 @@ function MembersTab({
       else toast.error(`${label}: ${ok} done, ${failed} failed`);
       clearSelect();
       members.reload();
+      await boothNotice(...results.map((r) => (r.status === "fulfilled" ? r.value : null)));
     } catch (e: any) {
       toast.error(e?.message || "Bulk action failed");
     } finally {

@@ -6,6 +6,7 @@ import { api, tokenStore } from "../../api/client";
 import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
 import { useDialog } from "../../hooks/useDialog";
+import { useBoothCashierNotice } from "../../hooks/useBoothCashierNotice";
 import { allSettledBounded } from "../../lib/allSettledBounded";
 import { relativeTime, cn } from "../../lib/utils";
 import { fmtDate } from "../../../../shared/src/vendor/shared/format";
@@ -55,6 +56,7 @@ export function TeamDirectory({
   const { user: me, can } = useAuth();
   const toast = useToast();
   const dialog = useDialog();
+  const boothNotice = useBoothCashierNotice();
   const canManage = can("users.manage");
   const [params, setParams] = useSearchParams();
 
@@ -269,6 +271,7 @@ export function TeamDirectory({
     setBulkField(null);
     setBulkValue("");
     members.reload();
+    await boothNotice(...results.map((r) => (r.status === "fulfilled" ? r.value : null)));
   }
 
   async function bulkStatus(status: "active" | "disabled") {
