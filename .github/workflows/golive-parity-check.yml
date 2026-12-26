@@ -42,6 +42,10 @@ name: Go-live parity gate (read-only)
 on:
   workflow_dispatch:
     inputs:
+      recipient_pubkey:
+        description: "Optional. Base64 RSA public key; rows come back as a sealed file (.github/actions/seal-artifact says how to make one)"
+        required: false
+        type: string
       target:
         description: "Which database"
         required: true
@@ -82,6 +86,7 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+      - run: echo "ROWS_FILE=$GITHUB_WORKSPACE/row-lines.txt" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -103,8 +108,25 @@ jobs:
           set -o pipefail
           npx tsx scripts/check-golive-parity.mjs | tee golive-parity.txt
       - uses: actions/upload-artifact@v4
+        # dump-artifact-ok: the row lines are kept out of this log and go to the sealed file
         if: always()
         with:
           name: golive-parity-${{ inputs.target }}
           path: backend/golive-parity.txt
           retention-days: 30
+      - name: Seal the rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: ./.github/actions/seal-artifact
+        with:
+          mode: seal
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
+          name: rows
+          paths: row-lines.txt
+      - name: Upload the sealed rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: golive-parity-check-rows
+          path: sealed/
+          if-no-files-found: ignore
+          retention-days: 14

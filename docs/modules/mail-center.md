@@ -82,3 +82,7 @@ Reply-all precedence: an explicit `to` from the caller always wins; otherwise To
 - `backend/src/scm/lib/companyScope.ts` — the company-scope helper family.
 - `frontend/src/pages/MailCenter/` — `Inbox.tsx`, `Thread.tsx`, `Compose.tsx`, and the shared modules (`mail-recipients.ts`, `mail-attach-files.ts`, `mail-from-default.ts`, `mail-labels.ts`, `mail-actions.ts`, `mail-acks.tsx`, `mail-personal.ts`, `mail-sidebar.tsx`); `pages/team/MailHostPending.tsx` — the waiting-in-Google list.
 - `frontend/src/mobile/MobileMailCenter.tsx` — mobile surface; `MobileMailAcks.tsx` — its read-by / acknowledgement pieces.
+
+## Unusual sending
+
+`services/mailSendAlarm.ts`: 30 sent emails by one person in an hour, or 100 in a day, sends one in-app notice a day to the people holding `mail_center.manage`. Compose and Reply count. It never stops a send.

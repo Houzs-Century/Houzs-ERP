@@ -18,8 +18,8 @@
  * the count is a FLOOR, and the first section prints the earliest purchase
  * invoice audit row so the reader knows where the window starts.
  *
- * NO NAMES. The repository is public and so is this log: it prints invoice
- * numbers, dates and amounts, never who pressed the button or which supplier.
+ * COUNTS ONLY in Actions. The repository is public and so is this log: the
+ * per-invoice lines go to the sealed rows file (lib/public-log-rows.mjs).
  *
  * Writes nothing: SELECTs only, no DDL, no transaction.
  *
@@ -27,6 +27,7 @@
  * since this fix, so a second run should find no row newer than the deploy.
  */
 import "./lib/public-log-guard.mjs";
+import { detail } from "./lib/public-log-rows.mjs";
 import postgres from "postgres";
 
 const sql = postgres(process.env.DATABASE_URL, { ssl: "require", prepare: false, max: 1 });
@@ -109,7 +110,7 @@ async function main() {
   for (const r of direct) if (!latest.has(r.entity_id)) latest.set(r.entity_id, r.created_at);
   const shown = [...rows].sort((a, b) => String(latest.get(b.id)).localeCompare(String(latest.get(a.id)))).slice(0, 60);
   for (const r of shown) {
-    note(
+    detail(
       `  ${String(r.invoice_number).padEnd(22)} co ${String(r.company_id).padEnd(2)} ${String(r.status).padEnd(15)} ` +
       `total ${rm(r.total_sen).padStart(14)}  paid ${rm(r.paid_sen).padStart(14)}  ` +
       `direct ${rm(r.direct_sen).padStart(14)}  voucher ${rm(r.voucher_sen).padStart(14)}  ` +

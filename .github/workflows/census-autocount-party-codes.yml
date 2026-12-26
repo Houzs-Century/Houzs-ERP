@@ -37,6 +37,10 @@ name: census-autocount-party-codes
 on:
   workflow_dispatch:
     inputs:
+      recipient_pubkey:
+        description: "Optional. Base64 RSA public key; rows come back as a sealed file (.github/actions/seal-artifact says how to make one)"
+        required: false
+        type: string
       target:
         description: "Database"
         required: true
@@ -65,6 +69,7 @@ jobs:
     defaults: { run: { working-directory: backend } }
     steps:
       - uses: actions/checkout@v4
+      - run: echo "ROWS_FILE=$GITHUB_WORKSPACE/row-lines.txt" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - run: npm ci
@@ -79,8 +84,25 @@ jobs:
           set -o pipefail
           node scripts/census-autocount-party-codes.mjs | tee party-code-census.txt
       - uses: actions/upload-artifact@v4
+        # dump-artifact-ok: the row lines are kept out of this log and go to the sealed file
         if: always()
         with:
           name: census-autocount-party-codes
           path: backend/party-code-census.txt
           retention-days: 90
+      - name: Seal the rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: ./.github/actions/seal-artifact
+        with:
+          mode: seal
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
+          name: rows
+          paths: row-lines.txt
+      - name: Upload the sealed rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: census-autocount-party-codes-rows
+          path: sealed/
+          if-no-files-found: ignore
+          retention-days: 14

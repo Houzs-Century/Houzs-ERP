@@ -90,6 +90,7 @@
    the plan proves the predicates match real rows without keeping anything.
    MODE=apply requires CONFIRM="I HAVE SEEN ALL THREE IN AED_HOUZS". */
 import postgres from 'postgres';
+import { detail } from "./lib/public-log-rows.mjs";
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error('need DATABASE_URL'); process.exit(2); }
@@ -209,7 +210,7 @@ const refusals = [];
 const refuse = (m) => { refusals.push(m); bad(m); };
 
 async function main() {
-  note(`mode=${APPLY ? 'APPLY' : 'PLAN (everything rolls back)'} company=${CO} documents=${planned.map((r) => r.docNo).join(', ')}`);
+  detail(`mode=${APPLY ? 'APPLY' : 'PLAN (everything rolls back)'} company=${CO} documents=${planned.map((r) => r.docNo).join(', ')}`);
 
   const docNos = planned.map((r) => r.docNo);
   const rows = await sql`
@@ -227,8 +228,8 @@ async function main() {
   note(`  ${pad('doc_no', 18)} ${pad('op', 10)} ${pad('status', 9)} att  ${pad('ac_doc_no', 16)} writeback / reason`);
   for (const r of rows) {
     const wb = r.wb_table ? `${r.wb_table}.${r.wb_keycol}=${r.wb_key}` : `no writeback (body_empty=${r.body_empty})`;
-    note(`  ${pad(r.doc_no, 18)} ${pad(r.op, 10)} ${pad(r.status, 9)} ${pad(r.attempts, 3)}  ${pad(r.ac_doc_no ?? '-', 16)} ${wb}`);
-    if (r.last_error) note(`      reason: ${String(r.last_error).slice(0, 240)}`);
+    detail(`  ${pad(r.doc_no, 18)} ${pad(r.op, 10)} ${pad(r.status, 9)} ${pad(r.attempts, 3)}  ${pad(r.ac_doc_no ?? '-', 16)} ${wb}`);
+    if (r.last_error) detail(`      reason: ${String(r.last_error).slice(0, 240)}`);
   }
 
   /* THE FACTS THE RE-SEND LADDER READS, printed rather than re-implemented.
@@ -251,7 +252,7 @@ async function main() {
   const superseded = rows.filter(isSettledPredecessor);
   if (superseded.length) {
     note(`\n=== SUPERSEDED PREDECESSORS — settled already, left exactly as they are ===`);
-    for (const r of superseded) note(`  ${pad(r.doc_no, 18)} ${pad(r.id, 38)} ${r.status} + the re-queue marker`);
+    for (const r of superseded) detail(`  ${pad(r.doc_no, 18)} ${pad(r.id, 38)} ${r.status} + the re-queue marker`);
     note(`  requeueOneRow answers 'already-requeued' to a row carrying that marker, before it looks at`);
     note(`  anything else, and acOutboxState reads it as 'requeued' so the page counts it as history.`);
     note(`  Nothing was ever sent FOR these rows, so marking them 'sent' would be the lie annotate()`);
@@ -323,7 +324,7 @@ async function main() {
 
   if (doneAlready.length) {
     note(`\n=== ALREADY REPAIRED BY AN EARLIER RUN — untouched ===`);
-    for (const d of doneAlready) note(`  ${pad(d.spec.docNo, 18)} sent_at=${d.row.sent_at} ac_doc_no=${d.row.ac_doc_no}`);
+    for (const d of doneAlready) detail(`  ${pad(d.spec.docNo, 18)} sent_at=${d.row.sent_at} ac_doc_no=${d.row.ac_doc_no}`);
   }
   if (refusals.length) {
     bad(`\n${refusals.length} precondition(s) failed. NOTHING was written.`);
@@ -338,9 +339,9 @@ async function main() {
 
   note(`\n=== PLAN — ${work.length} document(s) ===`);
   for (const w of work) {
-    note(`  ${pad(w.spec.docNo, 18)} outbox ${w.row.id}: ${w.row.status} -> sent, ac_doc_no=${w.spec.acDocNo}`);
-    note(`  ${pad('', 18)} scm.${w.spec.erpTable}.id=${w.erpId}: linked_ac_docno ${w.linkAlready ? 'already set, untouched' : `null -> ${w.spec.acDocNo}`}`);
-    note(`  ${pad('', 18)} the book has it as ${w.spec.docType} ${w.spec.acDocNo} from ${w.spec.fromDocNo}`);
+    detail(`  ${pad(w.spec.docNo, 18)} outbox ${w.row.id}: ${w.row.status} -> sent, ac_doc_no=${w.spec.acDocNo}`);
+    detail(`  ${pad('', 18)} scm.${w.spec.erpTable}.id=${w.erpId}: linked_ac_docno ${w.linkAlready ? 'already set, untouched' : `null -> ${w.spec.acDocNo}`}`);
+    detail(`  ${pad('', 18)} the book has it as ${w.spec.docType} ${w.spec.acDocNo} from ${w.spec.fromDocNo}`);
   }
 
   const at = new Date().toISOString();
@@ -411,7 +412,7 @@ async function main() {
       if (r.ac_doc_no !== w.spec.acDocNo) wrong.push(`${w.spec.docNo}: ac_doc_no is "${r.ac_doc_no}", not "${w.spec.acDocNo}"`);
       if (typeof r.sent_at !== 'string' || !r.sent_at) wrong.push(`${w.spec.docNo}: sent_at is ${typeof r.sent_at} "${r.sent_at}", expected a timestamp`);
       if (!String(r.note_head).startsWith(REPAIR_NOTE_PREFIX)) wrong.push(`${w.spec.docNo}: last_error does not start with the repair marker, it starts "${r.note_head}"`);
-      note(`  ${pad(r.doc_no, 18)} status=${pad(r.status, 8)} ac_doc_no=${pad(r.ac_doc_no, 16)} attempts=${r.attempts} sent_at=${r.sent_at}`);
+      detail(`  ${pad(r.doc_no, 18)} status=${pad(r.status, 8)} ac_doc_no=${pad(r.ac_doc_no, 16)} attempts=${r.attempts} sent_at=${r.sent_at}`);
     }
 
     for (const table of new Set(work.map((w) => w.spec.erpTable))) {
@@ -423,7 +424,7 @@ async function main() {
         if (got.linked_ac_docno !== w.spec.acDocNo) {
           wrong.push(`${w.spec.docNo}: scm.${table}.linked_ac_docno is "${got.linked_ac_docno}", not "${w.spec.acDocNo}"`);
         }
-        note(`  ${pad(w.spec.docNo, 18)} scm.${table}.linked_ac_docno=${got.linked_ac_docno}`);
+        detail(`  ${pad(w.spec.docNo, 18)} scm.${table}.linked_ac_docno=${got.linked_ac_docno}`);
       }
     }
 

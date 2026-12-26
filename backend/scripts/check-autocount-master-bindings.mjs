@@ -52,6 +52,7 @@ import {
   bookSpelling,
 } from "../src/services/autocount-writeback.ts";
 import { buildIndex, matchValue, selfTest } from "./lib/ac-master-matcher.mjs";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const DATA = join(here, "data");
@@ -443,7 +444,7 @@ try {
     if (buckets.confident.length) {
       line(`  --- paste into "${dim.jsonField}" in scripts/data/autocount-so-writeback-mappings.json, then run: node scripts/gen-autocount-master-maps.mjs`);
       for (const x of buckets.confident) {
-        line(`      ${JSON.stringify(x.value.toUpperCase())}: ${JSON.stringify(x.target)},`);
+        detail(`      ${JSON.stringify(x.value.toUpperCase())}: ${JSON.stringify(x.target)},`);
       }
     }
 

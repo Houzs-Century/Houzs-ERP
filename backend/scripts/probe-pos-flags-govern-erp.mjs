@@ -36,6 +36,7 @@
    numbers against the same data.
 */
 import postgres from "postgres";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const sql = postgres(process.env.DATABASE_URL, { ssl: "require", prepare: false, max: 1 });
 const note = (m) => console.log(process.env.GITHUB_ACTIONS ? `::notice::${m}` : m);
@@ -73,7 +74,7 @@ async function main() {
     note(`no ACTIVE-but-not-pos_active product exists in company ${CO} — rule 1 reaches nothing here`);
   } else {
     note(`sample of ACTIVE-but-not-pos_active (max 15):`);
-    for (const r of sample) note(`  ${r.code}  [${r.category ?? '-'}]  ${r.name ?? ''}`);
+    for (const r of sample) detail(`  ${r.code}  [${r.category ?? '-'}]  ${r.name ?? ''}`);
   }
 
   /* Live SO lines sitting at 0. See the header: this bounds where a 0 STOOD,

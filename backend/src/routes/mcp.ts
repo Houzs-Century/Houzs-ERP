@@ -91,6 +91,7 @@ import { AI_CONNECTOR_VIA } from "../services/audit-session";
 import { listWriteActions, WRITE_LIST_DEFINITION, WRITE_LIST_TOOL } from "../services/mcp-write-list";
 import { actionSwitches, moduleSwitches, type ActionSwitches } from "../services/mcp-store";
 import { filedMail, OUTSIDE_NOT_YET, outsideRecipients } from "../services/mcpOutsideMail";
+import { checkReadAlarm, sizeOf } from "../services/mcpReadAlarm";
 import { caseIdFrom, caseIdFromList, isActionKind, kindAllowed, kindOffText, pickThread, proposeMailReply, proposeNote, THREAD_ID_RE, WRITE_TOOLS, writeOutcome, type WriteKind, type WriteProposal } from "../services/mcp-write-actions";
 import { ROLE_PROMPTS, rolePromptText, visibleRolePrompts, visibleTools, withOutputSchemas, withStructured } from "../services/mcp-round4c";
 import { CACHEABLE_TOOLS, isRound3Tool, ROUND3_INSTRUCTIONS, ROUND3_TOOLS, runRound3Tool } from "../services/mcp-round3";
@@ -1617,10 +1618,11 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
     tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target, status, ok: !result.isError, note, ms: Date.now() - t0,
     questionRedacted: question ?? (questionOf(args) || null), metricIds, errorClass: errorClassOf(status, !result.isError, note), clientVersion: clientVersionOf(c.req.header("user-agent")),
   });
+  const after = Promise.all([done, checkReadAlarm(c.env, id.user, sizeOf([...result.content, ...extra]))]);
   try {
-    c.executionCtx.waitUntil(done);
+    c.executionCtx.waitUntil(after);
   } catch {
-    await done;
+    await after;
   }
   return withDataNotice({ ...result, content: [...result.content, ...extra] });
 }
