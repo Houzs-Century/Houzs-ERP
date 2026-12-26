@@ -11,3 +11,6 @@ export async function refreshCashiers(state: DeviceState, stamp: string | null |
   await saveDeviceState(next);
   return next;
 }
+
+/** A cashier taken off the list signs out once no bill is open. ERP accounts (negative ids) are not on the list. */
+export const cashierLeft = (cashier: BundleCashier, listed: BundleCashier[]): boolean => cashier.id > 0 && !listed.some((c) => c.id === cashier.id);

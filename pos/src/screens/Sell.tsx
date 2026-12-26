@@ -12,6 +12,7 @@ import {
 } from "../cart";
 import { ReconnectBanner, SyncPanel, syncIndicator, useSyncStatus } from "../sell/SyncPanel";
 import { afterSale, heartbeat, syncNow } from "../sync";
+import { cashierLeft } from "../cashierRefresh";
 import { discardHold, holdCart, listHolds } from "../holdsStore";
 import { fmtMyt } from "../loginRules";
 import { onPrinterStatus, type PrinterStatus } from "../printer";
@@ -48,7 +49,7 @@ type Popup =
 
 type Toast = { text: string; bad?: boolean; id: number };
 
-export function Sell({ state, session, online, onLogout, onOpenSetup, onStateChanged }: { state: DeviceState; session: Session; online: boolean | null; onLogout: () => void; onOpenSetup: () => void; onStateChanged: (s: DeviceState) => void }) {
+export function Sell({ state, session, online, onLogout, onCashierLeft, onOpenSetup, onStateChanged }: { state: DeviceState; session: Session; online: boolean | null; onLogout: () => void; onCashierLeft: () => void; onOpenSetup: () => void; onStateChanged: (s: DeviceState) => void }) {
   const ss = useSyncStatus();
   const b = state.bundle;
   const s = b.settings;
@@ -104,6 +105,9 @@ export function Sell({ state, session, online, onLogout, onOpenSetup, onStateCha
     for (const ev of ["pointerdown", "keydown", "touchstart"]) window.addEventListener(ev, bump);
     return () => { clearTimeout(timer); for (const ev of ["pointerdown", "keydown", "touchstart"]) window.removeEventListener(ev, bump); };
   }, [s.general.idle_logout_minutes, onLogout]);
+
+  const left = cashierLeft(session.cashier, b.cashiers) && !cart.lines.length && !popup && !done;
+  useEffect(() => { if (left) onCashierLeft(); }, [left, onCashierLeft]);
 
   /* The scan bar stays focused whenever no popup is open. */
   const focusScan = useCallback(() => { if (!popup && !done) scanRef.current?.focus(); }, [popup, done]);

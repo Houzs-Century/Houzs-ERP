@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { DeviceState } from "./types";
+import type { BundleCashier, DeviceState } from "./types";
 
 const mocks = vi.hoisted(() => ({ cashiers: vi.fn(), load: vi.fn(), save: vi.fn() }));
 vi.mock("./api", () => ({ deviceApi: { cashiers: mocks.cashiers } }));
 vi.mock("./deviceStore", () => ({ loadDeviceState: mocks.load, saveDeviceState: mocks.save }));
 
-import { refreshCashiers } from "./cashierRefresh";
+import { cashierLeft, refreshCashiers } from "./cashierRefresh";
 
 const state = { token: "t", bundle: { cashiers: [{ id: 1, pin_hash: "old" }], cashiers_stamp: "a", items: [1] } } as unknown as DeviceState;
 
@@ -35,4 +35,9 @@ describe("cashier list on a till", () => {
     await expect(refreshCashiers(state, "b")).rejects.toThrow();
     expect(mocks.save).not.toHaveBeenCalled();
   });
+});
+
+test("only a cashier no longer on the list has left", () => {
+  const listed = [{ id: 1 }, { id: 2 }] as BundleCashier[];
+  expect([1, 3, -9].map((id) => cashierLeft({ id } as BundleCashier, listed))).toEqual([false, true, false]);
 });

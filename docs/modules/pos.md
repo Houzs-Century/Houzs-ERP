@@ -218,6 +218,7 @@ page, and the POS Admin menu. This guide carries only what is built.
   empty totals), `pos-settings.ts` (the three settings groups, defaults,
   normaliser), `ean13.ts` (check digit, internal prefix 200, bar pattern /
   SVG for labels).
+  A cashier taken off the list while signed in is signed out once no bill is open.
 
 ## Rules that must not break
 
