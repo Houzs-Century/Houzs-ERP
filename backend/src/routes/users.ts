@@ -30,7 +30,7 @@ import {
   resetEmailHtml,
 } from "../services/email";
 import { syncSalesRepFromUser } from "../services/salesTeam";
-import { isPosPin, isPosPinPosition, setPosPinForUser } from "../services/posPin";
+import { isPosPin, isPosPinPosition, setPosPinForUser, clearPosPinForUser } from "../services/posPin";
 import { audit } from "../services/audit";
 
 import { getDb } from "../db/client";
@@ -340,8 +340,9 @@ app.get("/:id/companies", requirePermission("users.read"), async (c) => {
       .map((r) => Number(r.company_id))
       .filter((n) => Number.isFinite(n));
     return c.json({ companies: companyIds });
-  } catch {
-    return c.json({ companies: [] });
+  } catch (e) {
+    console.error("[users] companies not read", e);
+    return c.json({ error: "Could not read the companies just now. Please try again in a moment." }, 503);
   }
 });
 
@@ -352,8 +353,7 @@ app.get("/:id/companies", requirePermission("users.read"), async (c) => {
  * Only the companies the caller holds are replaced: a grant for another company
  * is neither given nor taken away.
  *
- * NO-OP-SAFE: if `user_companies` / `companies` is absent (pre-0f) the query
- * throws and we swallow it, returning [] — the feature simply isn't active yet.
+ * Null when the grants could not be saved: the caller says so.
  *
  * Shared by PUT /:id/companies, POST /invite and PATCH /:id so the three write
  * paths never drift (see MEMORY: single logic layer / converge drifted copies).
@@ -362,7 +362,7 @@ export async function setUserCompanies(
   c: Context<{ Bindings: Env }>,
   userId: number,
   companyIds: number[],
-): Promise<number[]> {
+): Promise<number[] | null> {
   const requested = Array.from(
     new Set(
       companyIds
@@ -402,10 +402,13 @@ export async function setUserCompanies(
       .bind(userId)
       .all<{ company_id: number | string }>();
     return now.results.map((r) => Number(r.company_id));
-  } catch {
-    return [];
+  } catch (e) {
+    console.error("[users] companies not saved", e);
+    return null;
   }
 }
+
+const COMPANIES_NOT_SAVED = "The companies were not saved. Please try again in a moment.";
 
 app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
@@ -430,6 +433,7 @@ app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
     .all<{ company_id: number | string }>()
     .then((r) => (r.results ?? []).map((x) => Number(x.company_id)));
   const valid = await setUserCompanies(c, id, body.companies as number[]);
+  if (!valid) return c.json({ error: COMPANIES_NOT_SAVED }, 503);
   await bustBannerForUser(c.env, id);
   await audit(c, {
     action: "user.companies",
@@ -717,6 +721,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
   }
 
   let userId: number | null = existing.length > 0 ? existing[0].id : null;
+  let posPinCleared = false;
   if (existing.length === 0) {
     const insertedUser = await db
       .insert(users)
@@ -742,6 +747,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
       .returning({ id: users.id });
     userId = insertedUser[0]?.id ?? null;
   } else {
+    if (activate) posPinCleared = await clearPosPinForUser(c.env, existing[0].id);
     await revokeUserTokens(c.env.DB, existing[0].id);
     await cancelResetLinks(c.env, existing[0].id);
     await db
@@ -770,7 +776,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     .delete(invitations)
     .where(and(eq(invitations.email, email), isNull(invitations.accepted_at)));
 
-  if (userId) await setUserCompanies(c, userId, inviteCompanyIds);
+  const companiesSaved = !userId || (await setUserCompanies(c, userId, inviteCompanyIds)) !== null;
   if (activate) await clearSignInBlocks(c.env.DB, email);
 
   let emailAlias: string | null = null;
@@ -804,11 +810,13 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
         pos_pin_set: posPin ? posPinSet : undefined,
       },
     });
+    if (!companiesSaved) return c.json({ error: `The person was added. ${COMPANIES_NOT_SAVED}` }, 503);
     return c.json({
       active: true,
       email,
       email_alias: emailAlias,
       ...(posPin ? { pos_pin_set: posPinSet } : {}),
+      ...(posPinCleared && !posPinSet ? { pos_pin_cleared: true } : {}),
     });
   }
 
@@ -863,6 +871,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     },
   });
 
+  if (!companiesSaved) return c.json({ error: `The invitation was sent. ${COMPANIES_NOT_SAVED}` }, 503);
   return c.json({
     token,
     expires_at: expires,
@@ -875,6 +884,15 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     ...(posPin ? { pos_pin_set: posPinSet } : {}),
   });
 });
+
+const auditResend = (c: Context<{ Bindings: Env }>, email: string, status: string) =>
+  audit(c, {
+    action: "user.invite_resend",
+    entityType: "user",
+    entityId: email,
+    summary: `Sent the invitation to ${email} again`,
+    meta: { email, email_status: status },
+  });
 
 app.post(
   "/invitations/:id/resend",
@@ -921,6 +939,7 @@ app.post(
       refId: inv.id,
       companyCode: identity.companyCode,
     });
+    await auditResend(c, inv.email, sendResult.status);
 
     return c.json({
       ok: true,
@@ -990,6 +1009,7 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
     refId: inv.id,
     companyCode: identity.companyCode,
   });
+  await auditResend(c, inv.email, sendResult.status);
 
   return c.json({
     ok: true,
@@ -1330,6 +1350,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
   if (body.email_alias !== undefined) delete set.email_alias;
 
   if (body.password || (set.email !== undefined && set.email !== current[0].email)) await cancelResetLinks(c.env, id);
+  const posPinCleared = body.password ? await clearPosPinForUser(c.env, id) : false;
   if (Object.keys(set).length > 0) {
     const result = await db.update(users).set(set).where(eq(users.id, id));
     if (!result.count) return c.json({ error: "User not found" }, 404);
@@ -1380,8 +1401,10 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
   if (movedFrom !== null && !neverJoined) await announceSignInEmailChange(c.env, id, movedFrom, set.email as string);
 
   let finalCompanyIds: number[] | null = null;
+  let companiesSaved = true;
   if (hasCompanyChange) {
     finalCompanyIds = await setUserCompanies(c, id, body.company_ids as number[]);
+    companiesSaved = finalCompanyIds !== null;
   }
 
   const reEnabled = body.status === "active" && current[0].status === "disabled";
@@ -1438,7 +1461,8 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     },
   });
 
-  return c.json({ ok: true, ...(invitation ? { invitation } : {}) });
+  if (!companiesSaved) return c.json({ error: `The rest was saved. ${COMPANIES_NOT_SAVED}` }, 503);
+  return c.json({ ok: true, ...(invitation ? { invitation } : {}), ...(posPinCleared ? { pos_pin_cleared: true } : {}) });
 });
 
 app.delete("/:id", requirePermission("users.manage"), async (c) => {

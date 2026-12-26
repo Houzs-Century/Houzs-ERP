@@ -35,6 +35,21 @@ export async function setPosPinForUser(
   return true;
 }
 
+/** A password set by somebody else or from a reset link ends the cashier PIN too. True when there was one. */
+export async function clearPosPinForUser(env: Env, userId: number): Promise<boolean> {
+  let staff: { id: string } | null;
+  try {
+    staff = await env.DB.prepare(`SELECT id FROM scm.staff WHERE user_id = ?`).bind(userId).first<{ id: string }>();
+  } catch (e) {
+    if (/unknown database|no such table|does not exist/i.test(String(e))) return false;
+    throw e;
+  }
+  if (!staff?.id) return false;
+  const gone = await env.DB.prepare(`DELETE FROM scm.pos_pins WHERE staff_id = ? RETURNING staff_id`).bind(staff.id).all();
+  await clearPosPinAttempts(env.DB, staff.id);
+  return gone.results.length > 0;
+}
+
 /** What the Team profile needs to know before it offers a PIN box: does this
  *  member have a sales profile at all, is it still active, and is a PIN
  *  already on file. Four conditions decide whether the tablet's picker will

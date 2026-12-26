@@ -1,3 +1,4 @@
+import { pinNotice } from "../lib/cashierPin";
 import { useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { api } from "../api/client";
@@ -105,8 +106,8 @@ export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: 
     if (pw == null) return;
     setBusy("setpw");
     try {
-      await api.patch(`/api/users/${id}`, { password: pw.trim() });
-      await notify({ title: "Password set", body: `${email} can now sign in with the new password.` });
+      const res = await api.patch(`/api/users/${id}`, { password: pw.trim() });
+      await notify({ title: "Password set", body: `${email} can now sign in with the new password.${pinNotice(res)}` });
     } catch (e) {
       await notify({ title: "Couldn't set password", body: e instanceof Error ? e.message : "Please try again." });
     } finally {

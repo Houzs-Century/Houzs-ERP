@@ -1,3 +1,4 @@
+import { rememberDevice } from "../auth/devicePass";
 import { useState, useEffect, useRef } from "react";
 import { SignOutEverywhereButton } from "./SignOutEverywhereButton";
 import { User as UserIcon, KeyRound, LogOut, Bell, Camera, Trash2, ShieldCheck } from "lucide-react";
@@ -366,7 +367,7 @@ function PasswordSection() {
     }
     setSubmitting(true);
     try {
-      await api.post("/api/auth/me/password", { current, next });
+      rememberDevice(await api.post("/api/auth/me/password", { current, next }));
       setCurrent("");
       setNext("");
       setConfirm("");

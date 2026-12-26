@@ -32,12 +32,14 @@ vi.mock("../src/middleware/auth", () => {
   return { auth, requirePermission: () => pass, requirePermissionOrSalesDirector: () => pass, requireAnyPermission: () => pass };
 });
 vi.mock("../src/services/audit", async (original) => ({ ...(await original<typeof import("../src/services/audit")>()), audit: vi.fn() }));
+vi.mock("../src/services/email", async (original) => ({ ...(await original<typeof import("../src/services/email")>()), sendEmail: vi.fn(async () => ({ status: "sent" })) }));
 
 const { auth } = await import("../src/middleware/auth");
 const { companyContext, __resetCompanyContextCacheForTest } = await import("../src/middleware/companyContext");
 const { default: users } = await import("../src/routes/users");
 const { default: fieldPin } = await import("../src/routes/fieldPinAdmin");
 const { default: pos } = await import("../src/routes/pos");
+const { audit } = await import("../src/services/audit");
 
 const DB = {
   prepare: (sql: string) => {
@@ -81,9 +83,9 @@ beforeEach(() => {
     CREATE TABLE users (id INTEGER PRIMARY KEY, ${[...new Set(cols)].join(", ")});
     CREATE TABLE companies (id INTEGER PRIMARY KEY, code TEXT, name TEXT, is_active INTEGER);
     CREATE TABLE user_companies (user_id INTEGER, company_id INTEGER);
-    CREATE TABLE roles (id INTEGER PRIMARY KEY, permissions TEXT);
+    CREATE TABLE roles (id INTEGER PRIMARY KEY, permissions TEXT, name TEXT);
     CREATE TABLE position_policy (position_id INTEGER, cohort TEXT, profile TEXT, can_move_money INTEGER, can_write_config INTEGER, is_fleet INTEGER, duty TEXT);
-    INSERT INTO roles VALUES (4, '["*"]');
+    INSERT INTO roles VALUES (4, '["*"]', 'ZZ Full'), (5, '[]', 'ZZ Plain');
     CREATE TABLE positions (id INTEGER PRIMARY KEY, slug TEXT, name TEXT);
     CREATE TABLE scm_staff (id TEXT, user_id INTEGER, active INTEGER, staff_code TEXT);
     CREATE TABLE scm_pos_pins (staff_id TEXT PRIMARY KEY, pin_hash TEXT, updated_at TEXT);
@@ -91,6 +93,9 @@ beforeEach(() => {
     CREATE TABLE sessions (token TEXT, user_id INTEGER, origin TEXT);
     CREATE TABLE auth_attempts (key TEXT PRIMARY KEY, count INTEGER, window_start INTEGER);
     CREATE TABLE password_resets (id INTEGER PRIMARY KEY, user_id INTEGER, token TEXT, consumed_at TEXT);
+    CREATE TABLE invitations (id INTEGER PRIMARY KEY, email TEXT, token TEXT, role_id INTEGER, position_id INTEGER, expires_at TEXT, accepted_at TEXT);
+    CREATE TABLE mcp_oauth_codes (user_id INTEGER, used INTEGER);
+    CREATE TABLE mcp_tokens (id INTEGER, user_id INTEGER, revoked_at TEXT);
     INSERT INTO companies VALUES (1, 'HOUZS', 'ZZ A', 1), (2, '2990', 'ZZ B', 1);
     INSERT INTO positions VALUES (3, 'sales_executive', 'ZZ Sales');
     INSERT INTO users (id, email, name, status, position_id, can_grant_full_access) VALUES (1, 'zz-admin@a.test', 'ZZ Admin', 'active', NULL, 0), (5, 'zz-member@a.test', 'ZZ Member', 'active', 3, 0);
@@ -119,8 +124,7 @@ describe.each<[string, string, string, object]>([
     grantsDown = true;
     const before = state();
     const res = await send(method, path, body);
-    expect(res.status).toBe(403);
-    expect(await res.json()).toMatchObject({ error: "companies_unread" });
+    expect(res.status).toBe(503);
     expect(state()).toEqual(before);
   });
 
@@ -172,4 +176,18 @@ describe.each([
     run("UPDATE users SET can_grant_full_access = 1 WHERE id = 1");
     expect((await press()).status).toBe(200);
   });
+});
+
+it("a password set by an administrator ends the cashier PIN and says so", async () => {
+  holds(1, 2);
+  const res = await send("PATCH", `/api/users/${MEMBER}`, { password: "An0ther-Long-Pw!" });
+  expect([res.status, await res.json()]).toMatchObject([200, { ok: true, pos_pin_cleared: true }]);
+  expect(run("SELECT staff_id FROM scm_pos_pins")).toEqual([]);
+});
+
+it("an invitation sent again is written down", async () => {
+  holds(1, 2);
+  run("INSERT INTO invitations VALUES (9, 'zz-member@a.test', 'old', 5, NULL, '2099-01-01', NULL)");
+  expect((await send("POST", "/api/users/invitations/9/resend", {})).status).toBe(200);
+  expect(vi.mocked(audit)).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "user.invite_resend" }));
 });

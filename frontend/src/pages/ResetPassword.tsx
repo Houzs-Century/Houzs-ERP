@@ -1,3 +1,5 @@
+import { rememberDevice } from "../auth/devicePass";
+import { SET_YOUR_PIN_AGAIN } from "../lib/cashierPin";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   defaultBrandingForCompany,
@@ -84,7 +86,7 @@ export function ResetPassword() {
     | { kind: "loading" }
     | { kind: "ready"; email: string; name: string | null }
     | { kind: "error"; message: string }
-    | { kind: "done" }
+    | { kind: "done"; pinCleared: boolean }
   >({ kind: "loading" });
   const [password, setPassword] = useState("");
   const [confirmPwd, setConfirmPwd] = useState("");
@@ -154,7 +156,9 @@ export function ResetPassword() {
           "We couldn't reset your password. The link may have expired — please request a new one.",
         );
       }
-      setState({ kind: "done" });
+      const saved = (await r.json().catch(() => null)) as { pos_pin_cleared?: boolean } | null;
+      rememberDevice(saved);
+      setState({ kind: "done", pinCleared: saved?.pos_pin_cleared === true });
     } catch (e: any) {
       setSubmitError(
         e?.name === "TypeError"
@@ -197,7 +201,7 @@ export function ResetPassword() {
       <AuthShell
         eyebrow="Password Reset"
         title="Password updated"
-        subtitle="You can now sign in with your new password."
+        subtitle={`You can now sign in with your new password.${state.pinCleared ? ` ${SET_YOUR_PIN_AGAIN}` : ""}`}
       >
         <Button onClick={() => navigate("/")}>Go to login</Button>
       </AuthShell>

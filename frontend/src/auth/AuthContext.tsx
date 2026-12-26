@@ -1,3 +1,4 @@
+import { devicePassFor, rememberDevice } from "./devicePass";
 import {
   createContext,
   useCallback,
@@ -184,8 +185,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // the device stays signed in; unticked keeps the fixed 7-day session.
         // It used to be a client-only choice between localStorage and
         // sessionStorage, which is why everyone was signed out weekly.
-        { email, password, remember },
+        { email, password, remember, device: devicePassFor(email) },
       );
+      rememberDevice(res);
       try {
         writeRememberedEmail(remember ? email : null);
       } catch { }
@@ -228,6 +230,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         challenge,
         code,
       });
+      rememberDevice(res);
       resetSessionCaches();
       tokenStore.set(res.token, remember);
       storeSessionPass(res, remember);
@@ -261,6 +264,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         name,
         password,
       });
+      rememberDevice(res);
       resetSessionCaches();
       tokenStore.set(res.token);
       storeSessionPass(res);
@@ -340,6 +344,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         "/api/auth/me/password",
         { current, next, remember: persistent },
       );
+      rememberDevice(res);
       if (res.token) {
         resetSessionCaches();
         tokenStore.set(res.token, persistent);

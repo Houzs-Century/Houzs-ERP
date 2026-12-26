@@ -1,3 +1,4 @@
+import { pinNotice } from "../lib/cashierPin";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Plus, Copy, Trash2, UserX, UserCheck, X, KeyRound, Pencil, Check, RefreshCw, Search, ArrowUp, ArrowDown, ChevronsUpDown, ChevronRight, ChevronDown, Printer, LayoutGrid, List, Phone, Mail, AtSign, ArrowLeft, SlidersHorizontal, Eye, EyeOff, Users, ShieldCheck, Network, Building2, LogIn, type LucideIcon } from "lucide-react";
@@ -3067,7 +3068,10 @@ export function EditMemberPanel({
     }
     setBusy(true);
     try {
-      if (Object.keys(body).length > 0) await api.patch(`/api/users/${user.id}`, body);
+      if (Object.keys(body).length > 0) {
+        const note = pinNotice(await api.patch(`/api/users/${user.id}`, body));
+        if (note) toast.success(note.trim());
+      }
       if (showroomDirty) {
         try {
           await api.patch(`/api/scm/staff/by-user/${user.id}/showroom`, {
@@ -4949,6 +4953,7 @@ export function InvitePanel({
         pos_pin: pin || undefined,
       });
       setIssued(res);
+      if (pinNotice(res)) toast.success(pinNotice(res).trim());
       toast.success(
         res.active
           ? `${res.email} can sign in now`
