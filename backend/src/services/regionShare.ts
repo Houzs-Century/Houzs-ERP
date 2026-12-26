@@ -1,5 +1,6 @@
 import type { Env } from "../types";
 import { generateToken } from "./auth";
+import { shareLinkInDate } from "./shareLinkLife";
 
 /** A region a calendar link can be issued for: every confirmed event held in
  *  `states`, whoever the contractor or brand is. `states` are lower-case and
@@ -19,13 +20,13 @@ export function shareRegion(key: string): ShareRegion | null {
 
 export async function getActiveRegionShareToken(env: Env, region: string): Promise<string | null> {
   const row = await env.DB.prepare(
-    `SELECT token FROM region_share_tokens
+    `SELECT token, created_at FROM region_share_tokens
       WHERE region = ? AND revoked_at IS NULL
       ORDER BY created_at DESC LIMIT 1`
   )
     .bind(region)
-    .first<{ token: string }>();
-  return row?.token ?? null;
+    .first<{ token: string; created_at: string | null }>();
+  return row && shareLinkInDate(row.created_at, Date.now()) ? row.token : null;
 }
 
 /** Get-or-create: repeated "copy link" clicks reuse the live token. */
@@ -61,11 +62,11 @@ export async function revokeRegionShareTokens(env: Env, region: string): Promise
 export async function resolveRegionShareToken(env: Env, token: string): Promise<ShareRegion | null> {
   if (!token) return null;
   const row = await env.DB.prepare(
-    `SELECT region, revoked_at FROM region_share_tokens WHERE token = ?`
+    `SELECT region, revoked_at, created_at FROM region_share_tokens WHERE token = ?`
   )
     .bind(token)
-    .first<{ region: string; revoked_at: string | null }>();
+    .first<{ region: string; revoked_at: string | null; created_at: string | null }>();
   if (!row) return null;
-  if (row.revoked_at) return null;
+  if (row.revoked_at || !shareLinkInDate(row.created_at, Date.now())) return null;
   return shareRegion(row.region);
 }

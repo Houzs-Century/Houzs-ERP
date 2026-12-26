@@ -48,7 +48,7 @@ function run(sql: string, args: unknown[]): Row[] {
   touched.push(table);
   const live = (p: Row) => String(p.status).toLowerCase() === "confirmed" && p.archived_at == null;
   if (table === "brand_share_tokens") {
-    return args[0] === TOKEN ? [{ brand: AKEMI, revoked_at: null }] : [];
+    return args[0] === TOKEN ? [{ brand: AKEMI, revoked_at: null, created_at: new Date().toISOString() }] : [];
   }
   if (table === "projects") {
     if (!/\bbrand = \?/.test(sql)) throw new Error("a projects read without the brand predicate: " + sql);

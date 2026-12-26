@@ -159,7 +159,9 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
   `TaskAttachmentRow`/`ChecklistRow`, and all three mobile gates).
 - Public contractor/brand/region (`/t/`, by state) share links re-derive scope from the
   **token row** on every query (never trust a client-supplied flag), return
-  only whitelisted columns, and respect the `revoked_at` kill switch; which
+  only whitelisted columns, respect the `revoked_at` kill switch and stop one
+  year after they were made (`services/shareLinkLife.ts`; Copy link then makes a
+  new one); which
   floorplan task and whether money is exposed is decided by the route, not
   by a request parameter.
 - The Fair/Sales Report is gated **per stage** (`so|do|invoice|pnl`):
