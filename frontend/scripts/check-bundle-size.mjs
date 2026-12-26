@@ -326,7 +326,10 @@ const CEILINGS = {
   // lazy) and crossed it by 42 bytes, one more shared lazy chunk's name in the
   // entry's map: initial-app 96,444 -> 96,490 bytes gzip. Same mechanism as the
   // bumps above.
-  INITIAL_JS_GZIP: 185 * KB,
+  // 185 -> 191 on 2026-12-26: React Router 6.30 -> 7.18 (PR #6897), for its
+  // security fixes. The package itself is larger: 183.5 -> 189.2 KB on the
+  // merge base, the same through `react-router` and `react-router-dom`.
+  INITIAL_JS_GZIP: 191 * KB,
   // Everything the app can lazy-load (users only fetch the routes they visit).
   // A soft guard against unbounded total growth, not a first-paint cost. Left
   // at 1800 deliberately — main is at ~99% of it and RAISING IT AGAIN IS NOT

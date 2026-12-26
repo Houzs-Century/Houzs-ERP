@@ -1,7 +1,7 @@
 import { Suspense, use } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { BrowserRouter } from "react-router-dom";
+import { AppRouter } from "../../routing/AppRouter";
 import { ThreeplApp } from "./ThreeplApp";
 import { threeplApi, ThreeplApiError } from "./api";
 
@@ -14,7 +14,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("3PL set-password link", () => {
   it("reads the link and then takes the secret out of the address bar", async () => {
-    render(<BrowserRouter><ThreeplApp /></BrowserRouter>);
+    render(<AppRouter><ThreeplApp /></AppRouter>);
 
     expect(await screen.findByRole("heading", { name: "Choose your password" })).toBeTruthy();
     expect(threeplApi.readLink).toHaveBeenCalledWith("link-secret");
@@ -28,12 +28,12 @@ describe("3PL set-password link", () => {
 
     await act(async () => {
       render(
-        <BrowserRouter>
+        <AppRouter>
           <Suspense fallback={null}>
             <ThreeplApp />
             <Later />
           </Suspense>
-        </BrowserRouter>,
+        </AppRouter>,
       );
     });
     await act(async () => { release(); await slow; });
@@ -47,7 +47,7 @@ describe("3PL forgot-password notice", () => {
   it("does not promise a link, because the page cannot know whether the send worked", async () => {
     window.history.replaceState(null, "", "/3pl/forgot");
     vi.spyOn(threeplApi, "forgot").mockResolvedValue({ ok: true });
-    render(<BrowserRouter><ThreeplApp /></BrowserRouter>);
+    render(<AppRouter><ThreeplApp /></AppRouter>);
 
     const email = await screen.findByLabelText("Email");
     fireEvent.change(email, { target: { value: "aina@example.com" } });
@@ -65,7 +65,7 @@ describe("3PL change password", () => {
     sessionStorage.setItem("houzs.3pl.token", "old-session");
     vi.spyOn(threeplApi, "me").mockResolvedValue({ user: { id: 1, name: "Aina", email: "aina@example.com" }, threepl: { id: "t", name: "Carrier" } });
     const change = vi.spyOn(threeplApi, "changePassword").mockResolvedValue({ token: "new-session", expiresAt: "" });
-    render(<BrowserRouter><ThreeplApp /></BrowserRouter>);
+    render(<AppRouter><ThreeplApp /></AppRouter>);
 
     fireEvent.change(await screen.findByLabelText("Current password"), { target: { value: "first words here" } });
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "other words here" } });
@@ -82,7 +82,7 @@ describe("3PL change password", () => {
     sessionStorage.setItem("houzs.3pl.token", "old-session");
     vi.spyOn(threeplApi, "me").mockResolvedValue({ user: { id: 1, name: "Aina", email: "aina@example.com" }, threepl: { id: "t", name: "Carrier" } });
     vi.spyOn(threeplApi, "changePassword").mockRejectedValue(new ThreeplApiError("Too many attempts. Wait 15 minutes and try again.", 401));
-    render(<BrowserRouter><ThreeplApp /></BrowserRouter>);
+    render(<AppRouter><ThreeplApp /></AppRouter>);
 
     fireEvent.change(await screen.findByLabelText("Current password"), { target: { value: "wrong words here" } });
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "other words here" } });

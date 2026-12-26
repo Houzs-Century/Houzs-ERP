@@ -5,7 +5,7 @@
 // write the page's picks, so the table and the dialog never disagree.
 
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '../../components/Button';
 import { DateField } from '../../vendor/scm/components/DateField';
 import { useApproveMrpTransfers, type ApproveTransfersResult, type TransferSuggestions } from '../../vendor/scm/lib/mrp-transfer-queries';

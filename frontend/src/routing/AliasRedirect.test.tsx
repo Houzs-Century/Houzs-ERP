@@ -20,7 +20,6 @@ describe("AliasRedirect", () => {
     render(
       <MemoryRouter
         initialEntries={["/purchase-orders?source=mail&page=3#row-17"]}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <Routes>
           <Route path="/purchase-orders" element={<AliasRedirect to="/scm/purchase-orders" />} />
@@ -42,7 +41,7 @@ describe("FoldRedirect", () => {
 
   it("replaces the old address with the new page", async () => {
     render(
-      <MemoryRouter initialEntries={["/scm/official-receipts?month=all"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter initialEntries={["/scm/official-receipts?month=all"]}>
         <Routes>
           <Route path="/scm/official-receipts" element={<FoldRedirect to="/scm/receipts" add={{ kind: "official" }} />} />
           <Route path="/scm/receipts" element={<LocationProbe />} />

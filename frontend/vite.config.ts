@@ -132,16 +132,8 @@ export default defineConfig(({ mode }) => {
             new URL("../shared/src/vendor/shared/index.ts", import.meta.url)
           ),
         },
-        // NOTE on 'react-router': the vendored 2990 pages import router bits
-        // (useNavigate/useParams/Navigate) from the bare 'react-router'
-        // specifier. No alias is needed — react-router v6.30 is already present
-        // in node_modules as react-router-dom's own dependency and re-exports
-        // those same hooks. (An earlier alias to react-router-dom broke the
-        // build by rewriting react-router-dom's INTERNAL self-imports.)
       ],
-      // Force a single React/ReactDOM instance. The vendored 2990 modules
-      // import router bits from the bare 'react-router' specifier, and as the
-      // vendored graph grew Vite's dev dep-optimizer began splitting React into
+      // Force a single React/ReactDOM instance. As the vendored 2990 graph grew, Vite's dev dep-optimizer began splitting React into
       // two copies (symptom: "Invalid hook call" / useContext-of-null from
       // react-router's useNavigate). dedupe pins everything to one copy.
       dedupe: [
