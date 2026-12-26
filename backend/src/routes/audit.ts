@@ -3,6 +3,7 @@ import type { Env } from "../types";
 import { requirePermission } from "../middleware/auth";
 import { hasPermission } from "../services/permissions";
 import { allowedCompanyIds } from "../scm/lib/companyScope";
+import { ownEventSql, seesAllHistory } from "../services/own-history";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -44,7 +45,15 @@ app.get("/", requirePermission("settings.manage"), async (c) => {
     where.push("entity_id = ?");
     binds.push(entityId);
   }
-  if (actorId) {
+  const user = c.get("user");
+  const all = seesAllHistory(user);
+  if (!all) {
+    if (actorId && parseInt(actorId, 10) !== user.id) {
+      return c.json({ error: "You can see only the changes you made yourself.", code: "own_changes_only" }, 403);
+    }
+    where.push(ownEventSql(""));
+    binds.push(user.id);
+  } else if (actorId) {
     where.push("actor_id = ?");
     binds.push(parseInt(actorId, 10));
   }
@@ -73,6 +82,7 @@ app.get("/", requirePermission("settings.manage"), async (c) => {
     page,
     per_page: perPage,
     total: total?.count || 0,
+    own_only: !all,
   });
 });
 

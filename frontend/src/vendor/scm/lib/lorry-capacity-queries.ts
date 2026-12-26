@@ -45,6 +45,7 @@ export type LorryCapacityResponse = {
   workingDays: number;
   range: { from: string; to: string; fleet: FleetFilter };
   km_incomplete: string | null;
+  moneyScope?: 'own';
 };
 
 export function useLorryCapacity(opts: { from: string; to: string; fleet?: FleetFilter }) {

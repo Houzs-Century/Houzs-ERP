@@ -9,7 +9,7 @@ import { fieldText, moduleText, plainText, valueText } from "./aiApprovalWords";
 
 /** One change in the whole-system feed (GET /api/audit-feed), as the server already filtered it for this person. */
 export type FeedItem = { id: string; at: string; who: string; author: "person" | "machine"; module: string; kind: string; doc: string; action: string; summary: string; fields: { field: string; from: string; to: string }[] };
-type Answer = { window: { since: string; hours: number }; modules: string[]; items: FeedItem[] };
+type Answer = { window: { since: string; hours: number }; modules: string[]; items: FeedItem[]; own_only?: boolean };
 
 /** The look-back choices. */
 export const FEED_WINDOWS = [
@@ -48,7 +48,7 @@ export function AiConnectorChanges() {
           What changed
         </h2>
       </div>
-      <p className="border-b border-border px-4 py-2 text-xs text-ink-secondary sm:px-5">Who changed what in the modules you can read. The AI Connector answers from this same list.</p>
+      <p className="border-b border-border px-4 py-2 text-xs text-ink-secondary sm:px-5">{feed.data.own_only ? "Only the changes you made yourself." : "Who changed what across the ERP."} The AI Connector answers from this same list.</p>
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3 sm:px-5">
         {FEED_WINDOWS.map((w) => chip(hours === w.hours, w.label, () => setHours(w.hours), `h${w.hours}`))}
         <select aria-label="Module" className="rounded-md border border-border bg-surface px-2 py-1 text-xs" value={module} onChange={(e) => setModule(e.target.value)}>

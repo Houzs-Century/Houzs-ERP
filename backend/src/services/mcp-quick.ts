@@ -209,7 +209,7 @@ export function summariseDelivery(w: Window, cur: unknown, prev: unknown, gapsSi
   const unreleased = obj(c.soNoProcessing);
   const owing = obj(c.deliveredOwing);
   const owing30 = obj(c.deliveredOwingOver30);
-  return {
+  const answer = {
     from: w.from,
     to: w.to,
     note: "Money in RM. Delivered = delivery orders loaded or delivered, by DO date (the Logistic Overview). podClosed = marked delivered with proof of delivery. The process gaps are as of today.",
@@ -240,6 +240,15 @@ export function summariseDelivery(w: Window, cur: unknown, prev: unknown, gapsSi
       .slice(-6)
       .map((m) => ({ month: String(m.month), deliveryOrders: num(m.doCount), amountRm: rm(m.doAmountSen) })),
   };
+  return c.moneyScope === "own"
+    ? { ...withoutMoney(answer), note: "Delivery counts only: amounts are shown to you just on your own deliveries, open them on the Logistic Overview. The process gaps are as of today." }
+    : answer;
+}
+
+function withoutMoney<T>(v: T): T {
+  if (Array.isArray(v)) return v.map(withoutMoney) as T;
+  if (!v || typeof v !== "object") return v;
+  return Object.fromEntries(Object.entries(v).filter(([k]) => !/Rm$|^changePct$/.test(k)).map(([k, x]) => [k, withoutMoney(x)])) as T;
 }
 
 

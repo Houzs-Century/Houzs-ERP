@@ -569,7 +569,7 @@ export const GENERAL_SCREENS: ScreenPage[] = [
   {
     path: "/change-log",
     title: "Change Log",
-    purpose: "Who changed what and when across the ERP, by people, the system or both, filtered by type.",
+    purpose: "What changed and when across the ERP, filtered by type. A Super Admin sees everybody's changes and the system's; anyone else sees only the changes they made themselves.",
     sidebar: "Change Log",
     gate: ROUTE,
     keywords: ["change log", "audit", "history", "修改记录", "log perubahan"],

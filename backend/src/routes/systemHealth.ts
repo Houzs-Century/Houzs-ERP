@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
 import { requirePermission, requireItPages } from "../middleware/auth";
+import { isOwnTrailRow, ownEventSql, ownTrailOr, seesAllHistory, trailOwnerOf } from "../services/own-history";
 import { isSupabaseConfigured, getSupabaseService } from "../db/supabase";
 import { reconcileLedger } from "../scm/lib/reconcile-ledger";
 import { PAGE as PAGINATE_ALL_PAGE } from "../scm/lib/paginate-all";
@@ -395,7 +396,10 @@ app.get("/audit-feed", async (c) => {
   const cutoff = cutoffIso(range);
   const limit = Math.min(parseInt(c.req.query("limit") || "100", 10) || 100, 200);
   const sensitiveOnly = c.req.query("sensitive") === "1";
-  const filterSql = sensitiveOnly ? ` AND ${SENSITIVE_SQL}` : "";
+  const user = c.get("user");
+  const all = seesAllHistory(user);
+  const filterSql = (sensitiveOnly ? ` AND ${SENSITIVE_SQL}` : "") + (all ? "" : ` AND ${ownEventSql("")}`);
+  const own = all ? [] : [user.id];
 
   try {
     const rows = await c.env.DB.prepare(
@@ -405,35 +409,41 @@ app.get("/audit-feed", async (c) => {
         ORDER BY created_at DESC, id DESC
         LIMIT ?`,
     )
-      .bind(cutoff, limit)
+      .bind(cutoff, ...own, limit)
       .all();
 
     const byAction = await c.env.DB.prepare(
       `SELECT action, COUNT(*) AS n FROM audit_events WHERE created_at >= ?${filterSql} GROUP BY action ORDER BY n DESC LIMIT 8`,
     )
-      .bind(cutoff)
+      .bind(cutoff, ...own)
       .all<{ action: string; n: number }>();
 
     const byResource = await c.env.DB.prepare(
       `SELECT entity_type, COUNT(*) AS n FROM audit_events WHERE created_at >= ?${filterSql} AND entity_type IS NOT NULL GROUP BY entity_type ORDER BY n DESC LIMIT 8`,
     )
-      .bind(cutoff)
+      .bind(cutoff, ...own)
       .all();
 
     const coreRows = (rows.results ?? []) as any[];
     let scmRows: any[] = [];
     if (!sensitiveOnly && isSupabaseConfigured(c.env)) {
       try {
+        const owner = all ? null : await trailOwnerOf(c.env.DB, user);
+        const ownOr = owner ? ownTrailOr(owner) : null;
         const sb = getSupabaseService(c.env);
-        const { data: scm } = await sb
+        let read = sb
           .from("mfg_so_audit_log")
           .select(
-            "id, created_at, actor_id, actor_name_snapshot, action, so_doc_no, status_snapshot, note",
+            "id, created_at, actor_id, actor_user_id, actor_name_snapshot, action, so_doc_no, status_snapshot, note",
           )
           .gte("created_at", cutoff)
           .order("created_at", { ascending: false })
           .limit(limit);
-        scmRows = ((scm as any[]) ?? []).map((r) => ({
+        if (ownOr) read = read.or(ownOr);
+        const { data: scm, error } = all || ownOr ? await read : { data: [], error: null };
+        if (error) console.error("[audit-feed] sales order history read failed", error.message);
+        const listed = ((scm as any[]) ?? []).filter((r) => all || (!!owner && isOwnTrailRow(owner, r)));
+        scmRows = listed.map((r) => ({
           id: `scm:${r.id}`,
           created_at: r.created_at,
           actor_id: r.actor_id ?? null,
@@ -455,6 +465,7 @@ app.get("/audit-feed", async (c) => {
 
     return c.json({
       success: true,
+      own_only: !all,
       data: merged,
       summary: {
         byAction: (byAction.results ?? []).map((r: any) => ({ action: r.action, n: Number(r.n) })),

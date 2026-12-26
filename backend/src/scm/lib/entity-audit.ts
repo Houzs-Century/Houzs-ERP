@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { diffFields, type FieldChange } from './so-audit';
 import { resolveCallerStaffId } from './salesScope';
 import { isMissingRpc, isUnsupportedTransactionRpc } from './rpc-missing';
-import { auditActorLabel, auditSessionFor, scmAuditSessionColumns } from '../../services/audit-session';
+import { auditActorLabel, auditSessionFor, auditUserFor, scmAuditSessionColumns } from '../../services/audit-session';
 
 export { diffFields };
 export type { FieldChange };
@@ -163,6 +163,7 @@ export async function recordEntityAudit(
     }
 
     const session = auditSessionFor(sb);
+    const userId = auditUserFor(sb) ?? session?.impersonatorId ?? args.actor?.id ?? null;
     const actorName = auditActorLabel(args.actor?.name ?? args.actor?.email ?? null, session);
 
     const { error } = await sb.from('entity_audit_log').insert({
@@ -173,6 +174,7 @@ export async function recordEntityAudit(
       action:              args.action,
       actor_id:            actorId,
       actor_name_snapshot: actorName,
+      ...(userId != null ? { actor_user_id: userId } : {}),
       field_changes:       args.fieldChanges ?? [],
       status_snapshot:     args.statusSnapshot ?? null,
       source:              args.source ?? 'web',

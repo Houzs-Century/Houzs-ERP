@@ -84,7 +84,7 @@ function harness(opts: {
     c.set('houzsUser', {
       id: 9,
       name: 'Tester',
-      permissions_set: new Set(opts.perms ?? ['scm.changelog.read']),
+      permissions_set: new Set(opts.perms ?? ['*', 'scm.changelog.read']),
     } as unknown as Variables['houzsUser']);
     await next();
   });
@@ -115,7 +115,8 @@ interface Body {
 }
 
 const get = async (app: Hono<{ Bindings: Env; Variables: Variables }>, qs = '') => {
-  const res = await app.request(`/change-log${qs}`);
+  const nobodyOnFile = { DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) } };
+  const res = await app.request(`/change-log${qs}`, {}, nobodyOnFile);
   return { status: res.status, body: (await res.json()) as Body };
 };
 
@@ -216,7 +217,7 @@ describe('the boundary', () => {
   });
 
   it('admits settings.manage, the other key the route accepts', async () => {
-    const app = harness({ so: [soRow()], perms: ['settings.manage'] });
+    const app = harness({ so: [], perms: ['settings.manage'] });
     expect((await get(app)).status).toBe(200);
   });
 
@@ -293,5 +294,47 @@ describe('a change with no readable diff still records WHO and WHEN', () => {
     expect(status).toBe(200);
     expect(docs(body)[0].changes[0].fields).toEqual([]);
     expect(docs(body)[0].changes[0].who).toBe('Wei Siang');
+  });
+});
+
+describe('who sees whose changes', () => {
+  const env = (sharedName: boolean) => ({
+    DB: {
+      prepare: (sql: string) => ({
+        bind: () => ({
+          all: async () => ({ results: sql.includes('scm.staff') ? [{ id: 'staff-9' }] : sharedName ? [{ id: 9 }, { id: 10 }] : [{ id: 9 }] }),
+        }),
+      }),
+    },
+  });
+  const rows = {
+    so: [
+      soRow({ so_doc_no: 'SO-MINE', actor_name_snapshot: 'Tester' }),
+      soRow({ so_doc_no: 'SO-OTHER', actor_name_snapshot: 'Wei Siang' }),
+      soRow({ so_doc_no: 'SO-STANDIN', actor_name_snapshot: 'Tester [login-as by Boss]' }),
+      cronRow({ so_doc_no: 'SO-CRON' }),
+    ],
+    entity: [
+      entityRow({ entity_doc_no: 'DO-BY-ID', actor_id: 'staff-9', actor_name_snapshot: 'Old Name' }),
+      entityRow({ entity_doc_no: 'DO-OTHER' }),
+    ],
+    perms: ['scm.changelog.read', 'settings.manage'],
+  };
+  const read = async (perms: string[], sharedName = false) => {
+    const res = await harness({ ...rows, perms }).request('/change-log?author=all', {}, env(sharedName));
+    const body = (await res.json()) as Body & { ownOnly: boolean };
+    return { ownOnly: body.ownOnly, docs: docs(body).map((d) => d.docNo).sort() };
+  };
+
+  it('lists only the reader\'s own changes without "*"', async () => {
+    expect(await read(rows.perms)).toEqual({ ownOnly: true, docs: ['DO-BY-ID', 'SO-MINE'] });
+  });
+
+  it('does not match on a name two people carry', async () => {
+    expect((await read(rows.perms, true)).docs).toEqual(['DO-BY-ID']);
+  });
+
+  it('lists everybody\'s for a Super Admin', async () => {
+    expect(await read(['*'])).toEqual({ ownOnly: false, docs: ['DO-BY-ID', 'DO-OTHER', 'SO-CRON', 'SO-MINE', 'SO-OTHER', 'SO-STANDIN'] });
   });
 });

@@ -62,6 +62,7 @@ import {
   type PersonalMailboxAliasChange,
 } from "../lib/mail-provision";
 import { NOT_A_PICTURE, pictureTypeOf } from "../lib/file-content";
+import { ownEventSql, seesAllHistory } from "../services/own-history";
 
 const app = new Hono<{ Bindings: Env }>();
 app.use("*", ownerTierGate("users"));
@@ -453,19 +454,21 @@ app.get("/:id/activity", requirePermission("users.read"), async (c) => {
   if (!gate.ok) return c.json(gate.body, 403);
   const limit = Math.min(parseInt(c.req.query("limit") || "50", 10), 200);
 
+  const viewer = c.get("user");
+  const all = seesAllHistory(viewer);
   try {
     const rows = await c.env.DB.prepare(
       `SELECT id, created_at, actor_id, actor_email, action, entity_type, entity_id, summary, meta, ip, request_id
          FROM audit_events
-        WHERE actor_id = ? OR (entity_type = 'user' AND entity_id = ?)
+        WHERE (actor_id = ? OR (entity_type = 'user' AND entity_id = ?))${all ? "" : ` AND ${ownEventSql("")}`}
         ORDER BY created_at DESC, id DESC
         LIMIT ?`,
     )
-      .bind(id, String(id), limit)
+      .bind(id, String(id), ...(all ? [] : [viewer.id]), limit)
       .all();
-    return c.json({ activity: rows.results });
+    return c.json({ activity: rows.results, own_only: !all });
   } catch {
-    return c.json({ activity: [] });
+    return c.json({ activity: [], own_only: !all });
   }
 });
 

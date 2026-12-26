@@ -31,6 +31,7 @@ import {
   CL_DOC_TYPES,
   CL_WINDOWS,
   clActionLabel,
+  clEmptyText,
   clFieldLabel,
   clWhen,
   clTruncationNote,
@@ -182,16 +183,18 @@ export function ChangeLog() {
             onChange={(v) => setFilter("hours", v)}
           />
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <span className="w-[74px] shrink-0 text-[11px] font-semibold uppercase tracking-brand text-ink-muted">
-            Changed by
-          </span>
-          <FilterPills
-            options={AUTHORS.map((a) => ({ value: a.value, label: a.label }))}
-            value={author}
-            onChange={(v) => setFilter("author", v)}
-          />
-        </div>
+        {!d?.ownOnly && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="w-[74px] shrink-0 text-[11px] font-semibold uppercase tracking-brand text-ink-muted">
+              Changed by
+            </span>
+            <FilterPills
+              options={AUTHORS.map((a) => ({ value: a.value, label: a.label }))}
+              value={author}
+              onChange={(v) => setFilter("author", v)}
+            />
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="w-[74px] shrink-0 text-[11px] font-semibold uppercase tracking-brand text-ink-muted">
             Document
@@ -214,9 +217,7 @@ export function ChangeLog() {
           <div className="rounded-lg border border-border bg-bg">
             {d.documents.length === 0 ? (
               <p className="p-4 text-[13px] text-ink-muted">
-                {author === "person"
-                  ? "No person changed a document in this period. The system's own automatic changes are under The system."
-                  : "Nothing was changed in this period."}
+                {clEmptyText(d, author)}
               </p>
             ) : (
               <>

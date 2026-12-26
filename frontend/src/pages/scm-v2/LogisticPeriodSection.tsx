@@ -6,6 +6,7 @@ import { jobDone, type Progress } from "./logisticDone";
 import { jobDate } from "./logisticFocus";
 import type { LorryJobDetail } from "../../vendor/shared/logistic-region";
 import { useState } from "react";
+import { withMoney } from "./logisticMoney";
 import { fmtDate, fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { ASSR_JOB_KIND_LABEL, type AssrJobKind, type PlanningOrder } from "../../vendor/scm/lib/delivery-planning-queries";
 import { Panel, Toggle } from "../../components/scm-v2/OverviewKit";
@@ -43,10 +44,11 @@ export function jobTypeOf(o: PlanningOrder): string {
   return "Delivery";
 }
 
-export function LogisticPeriodSection({ rows, period, progress, totals, onDrill }: {
-  rows: PlanningOrder[]; period: Period; progress: Progress; totals: PeriodTotals | null; onDrill: DoDrill;
+export function LogisticPeriodSection({ rows, period, progress, totals, onDrill, showMoney }: {
+  showMoney: boolean; rows: PlanningOrder[]; period: Period; progress: Progress; totals: PeriodTotals | null; onDrill: DoDrill;
 }) {
-  const [by, setBy] = useState<"amount" | "orders">("amount");
+  const [pick, setBy] = useState<"amount" | "orders">("amount");
+  const by = showMoney ? pick : "orders";
   const amt = by === "amount";
   const date = (o: PlanningOrder) => jobDate(o);
   const end = periodEnd(period);
@@ -82,24 +84,26 @@ export function LogisticPeriodSection({ rows, period, progress, totals, onDrill 
     <Panel phone="open" title="What went out" how={[
       `Delivery orders issued from ${fmtDate(period.from)} to ${fmtDate(period.to)}: the day the goods leave on the lorry.`,
       "Average per lorry, per day: KL, Southern and Northern only, on delivery orders whose lorry is recorded.",
-      `Average per order, by category: each order counts once, with its whole amount: Sofa or Mattress when it has one, Bedframe only when it has neither. Free items and fees (transport, disposal, storage${totals?.chargesSen ? `: ${fmtSen(totals.chargesSen)} in this period` : ""}) are left out.`,
+      `Average per order, by category: each order counts once, with its whole amount: Sofa or Mattress when it has one, Bedframe only when it has neither. Free items and fees (transport, disposal, storage${showMoney && totals?.chargesSen ? `: ${fmtSen(totals.chargesSen)} in this period` : ""}) are left out.`,
       "Jobs come from Delivery Planning by their delivery date. Done: the crew pressed Complete, or the delivery orders are closed as delivered. Loaded on the lorry is not done. Closed service jobs stay there 30 days, so an older period reads them low.",
       `Open deliveries: ${openSo.length}, of them ${reconcile.before} dated before this period, ${reconcile.inside} in it, ${reconcile.after} after it and ${reconcile.none} without a date.`,
     ]}
-      right={<Toggle value={by} options={[["amount", "By amount"], ["orders", "By orders"]]} onChange={setBy} />}>
+      right={showMoney ? <Toggle value={by} options={[["amount", "By amount"], ["orders", "By orders"]]} onChange={setBy} /> : null}>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Tile label="Delivered" tone="good" trend={null} onClick={() => onDrill(`Delivered · ${period.label}`, () => true)}
           value={totals ? (amt ? fmtSen(totals.doAmountSen) : `${totals.doCount} orders`) : "…"}
-          note={totals ? (amt ? `${totals.doCount} delivery orders` : fmtSen(totals.doAmountSen)) : ""} />
-        <Tile label="Average per order" tone="brass" trend={null} onClick={null}
-          value={avgOrder != null ? fmtSen(avgOrder) : "—"} note="service jobs not counted" />
-        <Tile label="Average per lorry, per day" tone="brass" trend={null} onClick={() => onDrill("Delivery orders with a lorry recorded", (d) => !!d.lorry)}
-          value={totals?.lorry.perLorrySen != null ? fmtSen(totals.lorry.perLorrySen) : "—"}
-          note={totals ? `lorry recorded on ${totals.lorry.recordedOrders} of ${totals.lorry.lorryRegionOrders}` : ""} />
+          note={totals ? (amt ? `${totals.doCount} delivery orders` : showMoney ? fmtSen(totals.doAmountSen) : "") : ""} />
+        {showMoney && <>
+          <Tile label="Average per order" tone="brass" trend={null} onClick={null}
+            value={avgOrder != null ? fmtSen(avgOrder) : "—"} note="service jobs not counted" />
+          <Tile label="Average per lorry, per day" tone="brass" trend={null} onClick={() => onDrill("Delivery orders with a lorry recorded", (d) => !!d.lorry)}
+            value={totals?.lorry.perLorrySen != null ? fmtSen(totals.lorry.perLorrySen) : "—"}
+            note={totals ? `lorry recorded on ${totals.lorry.recordedOrders} of ${totals.lorry.lorryRegionOrders}` : ""} />
+        </>}
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[1.3fr_1fr] [&>*]:min-w-0">
-        <FigureTable rows={totals?.byCategory ?? []} figures={byCategory} rowKey={(c) => c.category} onRow={null} rowAction={null} sort={null} empty="Nothing was delivered in this period." />
+        <FigureTable rows={totals?.byCategory ?? []} figures={withMoney(byCategory, showMoney)} rowKey={(c) => c.category} onRow={null} rowAction={null} sort={null} empty="Nothing was delivered in this period." />
         <FigureTable rows={types} figures={byJob} rowKey={(t) => t.type} onRow={null} rowAction={null} sort={null} empty="No job is dated in this period." />
       </div>
     </Panel>

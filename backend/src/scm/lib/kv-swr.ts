@@ -126,8 +126,8 @@ export type SwrBuild = { ok: true; body: unknown } | { ok: false; status: 500; b
  * A route's whole answer through cachedSwr: keyed by `family`, the active
  * company and `parts` (every input that changes the body, today's date among
  * them), with X-Cache / X-Cache-At saying which copy went out. No active
- * company = no cache. Only for a body that depends on nothing per user once the
- * route's own gates have passed.
+ * company = no cache. The stored body depends on nothing per user; `shape` cuts
+ * it to one reader after the cache, so a copy made for one is never another's.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only env, executionCtx and the company var are read
 export async function serveSwr(c: Context<any>, opts: {
@@ -136,6 +136,7 @@ export async function serveSwr(c: Context<any>, opts: {
   softSeconds: number;
   hardSeconds: number;
   build: () => Promise<SwrBuild>;
+  shape: ((body: object) => Promise<object>) | null;
 }): Promise<Response> {
   const companyId = activeCompanyId(c);
   let waitUntil: ((p: Promise<unknown>) => void) | null = null;
@@ -153,6 +154,6 @@ export async function serveSwr(c: Context<any>, opts: {
   c.header('X-Cache', source);
   if (at) c.header('X-Cache-At', at);
   return result.ok
-    ? c.json({ ...(result.body as object), cachedAt: cachedAtOf(at) })
+    ? c.json({ ...(opts.shape ? await opts.shape(result.body as object) : (result.body as object)), cachedAt: cachedAtOf(at) })
     : c.json(result.body as object, result.status);
 }

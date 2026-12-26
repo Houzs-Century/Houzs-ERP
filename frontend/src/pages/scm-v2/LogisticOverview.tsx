@@ -17,6 +17,7 @@ import { useJobProgressMap } from "../../vendor/scm/lib/job-progress-queries";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { OWN_MONEY_NOTE, withMoney } from "./logisticMoney";
 import { PageHeader } from "../../components/Layout";
 import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
 import { api } from "../../api/client";
@@ -59,6 +60,7 @@ type History = {
   doNotClosed: { count: number; amountSen: number; over30: number; over30Sen: number };
   doNoCost: { count: number; amountSen: number };
   period: PeriodTotals;
+  moneyScope?: "own";
 };
 
 const DAY = 86400000;
@@ -176,6 +178,8 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
   const ready = open.filter((o) => o.is_ship_ready);
 
   const h = hist.data;
+  const showMoney = !!h && h.moneyScope !== "own";
+  const withSum = (sen: number) => (showMoney ? fmtSen(sen) : "");
   const focus = useMemo(() => (h?.period ? focusPeriod(h.period, region, day) : null), [h, region, day]);
   const [reportSize, setReportSize] = useState<"week" | "fortnight" | "month">("week");
   const weeks = useMemo(() => {
@@ -190,9 +194,11 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
   }, [regionRows, reportSize, period, today]);
   const months = (h?.months ?? []).map((m) => ({ ...m, confirmed: h?.deliveredMonths.find((x) => x.month === m.month)?.doCount ?? 0 }));
   const loading = board.firstLoading || hist.isLoading;
-  const [monthBy, setMonthBy] = useState<"amount" | "orders">("amount");
-  const [weekBy, setWeekBy] = useState<"amount" | "orders">("amount");
+  const [monthPick, setMonthBy] = useState<"amount" | "orders">("amount");
+  const [weekPick, setWeekBy] = useState<"amount" | "orders">("amount");
   /* The second layer (owner 2026-10-18): a figure opens the rows behind it. */
+  const monthBy = hist.data && hist.data.moneyScope !== "own" ? monthPick : "orders";
+  const weekBy = hist.data && hist.data.moneyScope !== "own" ? weekPick : "orders";
   const [doDrill, setDoDrill] = useState<Drill<DoRow> | null>(null);
   const [soDrill, setSoDrill] = useState<Drill<PlanningOrder> | null>(null);
   const openDos: DoDrill = (title, keep) => setDoDrill({
@@ -204,7 +210,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
       col<DoRow>("Customer", true, (d) => d.customer ?? "—", (d) => d.customer ?? "", null, null, "name"),
       col<DoRow>("Region", true, (d) => d.region, (d) => d.region, null, null, "line"),
       col<DoRow>("Lorry", true, (d) => d.lorry ?? "—", (d) => d.lorry ?? "", null, null, "line"),
-      col<DoRow>("Amount", false, (d) => fmtSen(d.amountSen), null, (d) => d.amountSen, fmtSen, "main"),
+      col<DoRow>("Amount", false, (d) => (Number.isFinite(d.amountSen) ? fmtSen(d.amountSen) : ""), null, showMoney ? (d) => d.amountSen : null, showMoney ? fmtSen : null, "main"),
     ],
   });
   const [lorryDrill, setLorryDrill] = useState<string | null>(null);
@@ -234,7 +240,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
       col<PlanningOrder>(DELIVER_BEFORE_LABEL, false, (o) => <DeliverBeforeText value={o.customer_deliver_by_date} late={isAfterDeliverBefore(o.effective_delivery_date, o.customer_deliver_by_date)} className={null} toneClassName={null} />, null, null, null, "line"),
       col<PlanningOrder>("Stock", true, stockWords, stockWords, null, null, "line"),
       col<PlanningOrder>("Follow-up", true, (o) => followUpOf(o.delivery_message_status), (o) => followUpOf(o.delivery_message_status), null, null, "line"),
-      col<PlanningOrder>("Amount", false, (o) => fmtSen(o.local_total_sen), null, (o) => o.local_total_sen, fmtSen, "main"),
+      ...(showMoney ? [col<PlanningOrder>("Amount", false, (o) => fmtSen(o.local_total_sen), null, (o) => o.local_total_sen, fmtSen, "main")] : []),
     ],
   });
   const followMap = new Map<string, { count: number; sen: number }>();
@@ -351,6 +357,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
         {stamp}
       </div>
       <BoardLoadStatus updatedAt={0} bands={board} onRefresh={boardRefresh.refreshNow} />
+      {h?.moneyScope === "own" && <p className="text-[12.5px] text-ink-secondary">{OWN_MONEY_NOTE}</p>}
       {hist.error && <div className="rounded-md border border-err/40 bg-err/5 px-3 py-2 text-[12.5px] text-err">Could not load: {(hist.error as Error).message}</div>}
 
       <div className="flex flex-wrap items-baseline justify-between gap-2 pt-1">
@@ -358,38 +365,38 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
         <Link to={`/scm/fleet-day?date=${today}`} className="text-[12.5px] font-semibold text-primary hover:underline">Open Last Mile</Link>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label="Delivering today" tone="main" trend={null} value={loading ? "…" : orders(todays.length)} note={fmtSen(sumPerOrder(todays))}
+        <Tile label="Delivering today" tone="main" trend={null} value={loading ? "…" : orders(todays.length)} note={withSum(sumPerOrder(todays))}
           onClick={todays.length ? () => openSos("Delivering today", todays, "dated today, not yet delivered", false) : null} />
-        <Tile label="Past the delivery date" tone={past.length ? "bad" : "good"} trend={null} value={loading ? "…" : orders(past.length)} note={past.length ? fmtSen(sumPerOrder(past)) : "nothing is late"}
+        <Tile label="Past the delivery date" tone={past.length ? "bad" : "good"} trend={null} value={loading ? "…" : orders(past.length)} note={past.length ? withSum(sumPerOrder(past)) : "nothing is late"}
           onClick={past.length ? () => openSos("Past the delivery date", past, asOfToday, true) : null} />
         <Tile label="Due in 3 days, no stock" tone={urgent.length ? "warn" : "good"} trend={null} value={loading ? "…" : orders(urgent.length)} note={urgent.length ? "chase the stock or move the date" : "all have their stock"}
           onClick={urgent.length ? () => openSos("Due in 3 days, stock not ready", urgent, asOfToday, true) : null} />
-        <Tile label="Ready, no date agreed" tone={overdueRows.length ? "warn" : "good"} trend={null} value={loading ? "…" : orders(overdueRows.length)} note={overdueRows.length ? `${fmtSen(overdueSen)} waiting for a date` : "every ready order has a date"}
+        <Tile label="Ready, no date agreed" tone={overdueRows.length ? "warn" : "good"} trend={null} value={loading ? "…" : orders(overdueRows.length)} note={!overdueRows.length ? "every ready order has a date" : showMoney ? `${fmtSen(overdueSen)} waiting for a date` : "waiting for a date"}
           onClick={overdueRows.length ? () => openSos("Ready, no delivery date agreed", overdueRows, asOfToday, false) : null} />
       </div>
       {!small && (todays.length > 0 || overdueRows.length > 0 || urgent.length > 0) && (
         <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
-          {overdueRows.length > 0 && <Panel phone="open" title="Ready, no delivery date agreed" note={`${orders(overdueRows.length)} · ${fmtSen(overdueSen)}`} how={["The stock is ready, but no delivery date is agreed with the customer yet. The oldest customer date comes first."]}>
-            <FigureTable rows={overdueRows} figures={overdueFigures} rowKey={rowRefOf} onRow={null} rowAction={null} sort={null} height={420} empty="" />
+          {overdueRows.length > 0 && <Panel phone="open" title="Ready, no delivery date agreed" note={[orders(overdueRows.length), withSum(overdueSen)].filter(Boolean).join(" · ")} how={["The stock is ready, but no delivery date is agreed with the customer yet. The oldest customer date comes first."]}>
+            <FigureTable rows={overdueRows} figures={withMoney(overdueFigures, showMoney)} rowKey={rowRefOf} onRow={null} rowAction={null} sort={null} height={420} empty="" />
           </Panel>}
           {urgent.length > 0 && <Panel phone="open" title="Due in 3 days, stock not ready" note={orders(urgent.length)} how={null}>
             <FigureTable rows={urgent} figures={urgentFigures} rowKey={rowRefOf} onRow={null} rowAction={null} sort={null} height={420} empty="" />
           </Panel>}
           {todays.length > 0 && <Panel phone="open" title="Delivering today" note={`${orders(todays.length)}, not yet delivered`} how={null}>
-            <FigureTable rows={todays} figures={todayFigures} rowKey={rowRefOf} onRow={null} rowAction={null} sort={null} height={420} empty="" />
+            <FigureTable rows={todays} figures={withMoney(todayFigures, showMoney)} rowKey={rowRefOf} onRow={null} rowAction={null} sort={null} height={420} empty="" />
           </Panel>}
         </div>
       )}
 
       <h2 className="pt-2 text-[14px] font-semibold text-ink">Still to deliver</h2>
-      <Panel phone="open" title={loading ? "Loading the orders…" : `${orders(open.length)} · ${fmtSen(openSen)}`} note={loading ? null : `${ready.length} ready to ship`} how={[
+      <Panel phone="open" title={loading ? "Loading the orders…" : [orders(open.length), withSum(openSen)].filter(Boolean).join(" · ")} note={loading ? null : `${ready.length} ready to ship`} how={[
         `Every sales order not yet delivered, as of today, by its delivery date${warehouse ? ", for this warehouse" : ""}.`,
         "Customer follow-up is the message status filled in on Delivery Planning.",
       ]}>
         <SplitBar format={n} legend={false} parts={buckets.map((b) => ({ label: b.label, value: b.count, color: b.color }))} />
         <div className="mt-3 grid gap-4 xl:grid-cols-[1.5fr_1fr] [&>*]:min-w-0">
-          <FigureTable rows={buckets.filter((b) => b.count > 0 || !small)} figures={bucketFigures} rowKey={(b) => b.key} onRow={(b) => openSos(`Due · ${b.label}`, b.rows, asOfToday, true)} rowAction={null} sort={null} empty="Nothing is waiting to be delivered." />
-          <FigureTable rows={follow} figures={followFigures} rowKey={([k]) => k} onRow={([k]) => openSos(k, open.filter((o) => followUpOf(o.delivery_message_status) === k), asOfToday, true)} rowAction={null} sort={null} empty="No open order." />
+          <FigureTable rows={buckets.filter((b) => b.count > 0 || !small)} figures={withMoney(bucketFigures, showMoney)} rowKey={(b) => b.key} onRow={(b) => openSos(`Due · ${b.label}`, b.rows, asOfToday, true)} rowAction={null} sort={null} empty="Nothing is waiting to be delivered." />
+          <FigureTable rows={follow} figures={withMoney(followFigures, showMoney)} rowKey={([k]) => k} onRow={([k]) => openSos(k, open.filter((o) => followUpOf(o.delivery_message_status) === k), asOfToday, true)} rowAction={null} sort={null} empty="No open order." />
         </div>
       </Panel>
 
@@ -404,7 +411,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
                 <div key={s.key} className={cn("rounded-xl", progressPick === s.key && "ring-2 ring-primary")}>
                   <Tile label={s.label} tone={PROGRESS_TONE[s.key] ?? "muted"} trend={null}
                     onClick={() => setProgressPick(progressPick === s.key ? null : s.key)}
-                    value={n(s.count)} note={`${s.pct}% · ${fmtSen(s.sen)}`} />
+                    value={n(s.count)} note={[`${s.pct}%`, withSum(s.sen)].filter(Boolean).join(" · ")} />
                 </div>
               ))}
             </div>
@@ -416,7 +423,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
                   <button type="button" className="min-h-[36px] text-primary hover:underline sm:min-h-0" onClick={() => setProgressPick(null)}>All orders</button>
                 </div>
               )}
-              <FigureTable rows={msgStatus} figures={messageFigures} rowKey={(x) => x.key} rowAction={null} sort={null} empty="No order here."
+              <FigureTable rows={msgStatus} figures={withMoney(messageFigures, showMoney)} rowKey={(x) => x.key} rowAction={null} sort={null} empty="No order here."
                 onRow={(x) => openSos([x.label, pickedLabel].filter(Boolean).join(" · "), ordersOfSlice(pickedRows, x.key, msgStatus), "sales orders on Delivery Planning", true)} />
             </div>
           </div>
@@ -424,9 +431,9 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
       </Panel>
 
       <h2 className="pt-2 text-[14px] font-semibold text-ink">Delivered · {period.label}</h2>
-      <LogisticPeriodSection rows={regionRows} period={period} progress={progressMap} totals={focus} onDrill={openDos} />
-      {h?.period && focus && <LogisticDailySection days={focus.days} regions={h.period.byRegion} region={region} setRegion={setRegion} day={day} setDay={setDay} onDrill={openDos} />}
-      {focus && <LorrySection lorries={focus.byLorry} days={focus.lorryDayList} recorded={focus.lorry.recordedOrders} total={focus.lorry.lorryRegionOrders} region={region} day={day} onLorry={setLorryDrill} />}
+      <LogisticPeriodSection showMoney={showMoney} rows={regionRows} period={period} progress={progressMap} totals={focus} onDrill={openDos} />
+      {h?.period && focus && <LogisticDailySection showMoney={showMoney} days={focus.days} regions={h.period.byRegion} region={region} setRegion={setRegion} day={day} setDay={setDay} onDrill={openDos} />}
+      {focus && <LorrySection showMoney={showMoney} lorries={focus.byLorry} days={focus.lorryDayList} recorded={focus.lorry.recordedOrders} total={focus.lorry.lorryRegionOrders} region={region} day={day} onLorry={setLorryDrill} />}
       <LogisticOnTimeSection data={onTime.data ?? null} loading={onTime.isLoading} error={onTime.error ? (onTime.error as Error).message : null} />
 
       <h2 className="pt-2 text-[14px] font-semibold text-ink">Reports</h2>
@@ -436,7 +443,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
       ]}
         right={<span className="flex flex-wrap items-center gap-2">
           <Toggle value={reportSize} options={[["week", "Weekly"], ["fortnight", "Bi-weekly"], ["month", "Monthly"]]} onChange={setReportSize} />
-          <Toggle value={weekBy} options={[["amount", "By amount"], ["orders", "By orders"]]} onChange={setWeekBy} />
+          {showMoney && <Toggle value={weekBy} options={[["amount", "By amount"], ["orders", "By orders"]]} onChange={setWeekBy} />}
         </span>}>
         <div className="grid gap-4 xl:grid-cols-[1.2fr_1fr] [&>*]:min-w-0">
           <Columns forecast={null} axes={false} valueLabels={weekBy === "orders"} height={200} labels={weeks.map((w) => w.label)} highlight={weeks.findIndex((w) => w.current)} stacked={false}
@@ -444,7 +451,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
             series={weekBy === "amount" ? [{ name: "Amount due", color: PALETTE[0]! }] : [{ name: "Orders due", color: PALETTE[0]! }, { name: "Delivered", color: TONE.good }]}
             values={weekBy === "amount" ? [weeks.map((w) => w.doAmountSen)] : [weeks.map((w) => w.doCount), weeks.map((w) => w.delivered)]}
             line={weekBy === "amount" ? { name: "Average order", color: PALETTE[1]!, values: weeks.map((w) => (w.doCount ? Math.round(w.doAmountSen / w.doCount) : null)), format: rm } : null} />
-          <FigureTable rows={weeks} figures={reportFigures} rowKey={(w) => w.key} rowAction={null} sort={null} first={12} empty="No week in this period." rowClass={(w) => (w.current ? "bg-primary-soft/40" : "")}
+          <FigureTable rows={weeks} figures={withMoney(reportFigures, showMoney)} rowKey={(w) => w.key} rowAction={null} sort={null} first={12} empty="No week in this period." rowClass={(w) => (w.current ? "bg-primary-soft/40" : "")}
             onRow={(w) => openSos(`Due · ${w.label} (${dd(w.from)} – ${dd(w.to)})`, w.rows, "every order due, delivered or not", true)} />
         </div>
       </Panel>
@@ -454,23 +461,23 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
           "Delivery orders that went out each month. Months before this system was used read low.",
           "Confirmed delivered: closed with the customer's signature and photo, in the month that was done. It stays low until the crew closes each delivery.",
         ]}
-          right={<Toggle value={monthBy} options={[["amount", "By amount"], ["orders", "By orders"]]} onChange={setMonthBy} />}>
+          right={showMoney ? <Toggle value={monthBy} options={[["amount", "By amount"], ["orders", "By orders"]]} onChange={setMonthBy} /> : null}>
           <Columns forecast={null} axes={false} valueLabels={monthBy === "orders"} height={190} labels={months.map((x) => x.month.slice(2).replace("-", "/"))} highlight={months.length - 1} stacked={false} format={monthBy === "amount" ? rm : (x) => `${x} delivery orders`}
             series={[{ name: monthBy === "amount" ? "Delivered amount" : "Delivery orders", color: PALETTE[0]! }]} values={[months.map((x) => (monthBy === "amount" ? x.doAmountSen : x.doCount))]}
             line={null} />
-          <div className="mt-2"><FigureTable rows={months.slice().reverse()} figures={monthFigures} rowKey={(x) => x.month} onRow={null} rowAction={null} sort={null} first={6} empty="Nothing went out yet." /></div>
+          <div className="mt-2"><FigureTable rows={months.slice().reverse()} figures={withMoney(monthFigures, showMoney)} rowKey={(x) => x.month} onRow={null} rowAction={null} sort={null} first={6} empty="Nothing went out yet." /></div>
         </Panel>
         <div>
           <Panel phone="closed" title="Not finished in the system" note={h && h.doNotClosed.count > 0 ? `${n(h.doNotClosed.count)} loaded, never closed` : null} how={["While these are open, some figures on this page read too low or too high."]}>
             <ul className="divide-y divide-border text-[12.5px]">
-              <Gap title="Loaded, never closed as delivered" figure={h ? `${n(h.doNotClosed.count)} · ${rm(h.doNotClosed.amountSen)}` : "…"} bad={false} onOpen={null}>
-                Loaded more than 7 days ago{h ? `, ${n(h.doNotClosed.over30)} of them over 30 days (${rm(h.doNotClosed.over30Sen)})` : ""}. Until the crew takes the signature and photo, the order does not count as delivered and what the customer still owes does not show.
+              <Gap title="Loaded, never closed as delivered" figure={h ? [n(h.doNotClosed.count), withSum(h.doNotClosed.amountSen)].filter(Boolean).join(" · ") : "…"} bad={false} onOpen={null}>
+                Loaded more than 7 days ago{h ? `, ${n(h.doNotClosed.over30)} of them over 30 days${showMoney ? ` (${rm(h.doNotClosed.over30Sen)})` : ""}` : ""}. Until the crew takes the signature and photo, the order does not count as delivered and what the customer still owes does not show.
               </Gap>
-              <Gap title="Delivered, still owing after 30 days" figure={h ? `${n(h.deliveredOwingOver30.count)} · ${rm(h.deliveredOwingOver30.balanceSen)}` : "…"} bad onOpen={null}>
+              <Gap title="Delivered, still owing after 30 days" figure={h ? [n(h.deliveredOwingOver30.count), withSum(h.deliveredOwingOver30.balanceSen)].filter(Boolean).join(" · ") : "…"} bad onOpen={null}>
                 {h ? `The oldest is ${h.deliveredOwingOver30.oldestDays} days. ` : ""}The goods are with the customer and the balance is not paid.
               </Gap>
-              <Gap title="Delivery orders without a cost, last 90 days" figure={h ? `${n(h.doNoCost.count)} · ${rm(h.doNoCost.amountSen)}` : "…"} bad={false} onOpen={null}>
-                They have a selling price but no cost, so profit looks higher than it is, by up to that amount.
+              <Gap title="Delivery orders without a cost, last 90 days" figure={h ? [n(h.doNoCost.count), withSum(h.doNoCost.amountSen)].filter(Boolean).join(" · ") : "…"} bad={false} onOpen={null}>
+                They have a selling price but no cost, so profit looks higher than it is.
               </Gap>
               <Gap title="Open orders without a phone number" figure={`${n(noPhone.length)} of ${n(open.length)}`} bad={false} onOpen={noPhone.length ? () => openSos("Open orders without a phone number", noPhone, asOfToday, true) : null}>
                 Nobody can call the customer to agree a delivery date.
@@ -482,7 +489,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
       </div>
 
       <DrillDrawer drill={doDrill} onClose={() => setDoDrill(null)} />
-      {lorryDrill && <LogisticLorryDrawer plate={lorryDrill} subtitle={[day ? fmtDate(day) : `${fmtDate(period.from)} – ${fmtDate(period.to)}`, region].filter(Boolean).join(" · ")} rows={lorryWork(lorryDrill)} onClose={() => setLorryDrill(null)} />}
+      {lorryDrill && <LogisticLorryDrawer showMoney={showMoney} plate={lorryDrill} subtitle={[day ? fmtDate(day) : `${fmtDate(period.from)} – ${fmtDate(period.to)}`, region].filter(Boolean).join(" · ")} rows={lorryWork(lorryDrill)} onClose={() => setLorryDrill(null)} />}
       <DrillDrawer drill={soDrill} onClose={() => setSoDrill(null)} />
     </div>
   );

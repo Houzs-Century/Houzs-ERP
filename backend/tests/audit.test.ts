@@ -149,3 +149,30 @@ describe("audit trail", () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe("whose changes a person lists", () => {
+  test("without \"*\" the log and a member's activity hold only the reader's own rows", async () => {
+    const role = await env.DB.prepare(`INSERT INTO roles (name, description, permissions, is_system) VALUES ('ZZTEST settings reader', 'test', '["settings.manage","users.read"]', 1)`).run();
+    const user = await env.DB.prepare(
+      `INSERT INTO users (email, name, password_hash, role_id, status, joined_at) VALUES ('zztest-own@test.local', 'ZZTEST OWN', '', ?, 'active', datetime('now'))`,
+    ).bind(role.meta.last_row_id).run();
+    const me = Number(user.meta.last_row_id);
+    await env.DB.prepare(`INSERT INTO user_companies VALUES (?, 1)`).bind(me).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS companies (id INTEGER PRIMARY KEY, code TEXT, name TEXT, is_active INTEGER)`).run();
+    await env.DB.prepare(`INSERT INTO companies (id, code, name, is_active) VALUES (1, 'ZZ', 'ZZTEST', 1)`).run();
+    const headers = { Authorization: `Bearer ${await createSession(env as unknown as Env, me)}` };
+
+    await writeAudit(env, { action: "role.create", entityType: "role", entityId: 1, actorId: me });
+    await writeAudit(env, { action: "role.delete", entityType: "role", entityId: 1, actorId: 7 });
+    await writeAudit(env, { action: "user.update", entityType: "user", entityId: 7, actorId: 7 });
+
+    const own = (await (await SELF.fetch("https://test.local/api/audit", { headers })).json()) as { total: number; own_only: boolean; data: any[] };
+    expect([own.own_only, own.total, own.data[0]?.action]).toEqual([true, 1, "role.create"]);
+    const other = await SELF.fetch("https://test.local/api/audit?actor_id=7", { headers });
+    expect(other.status).toBe(403);
+    expect(((await other.json()) as { error: string }).error).toBe("You can see only the changes you made yourself.");
+
+    const all = (await (await SELF.fetch("https://test.local/api/audit", { headers: ADMIN })).json()) as { total: number; own_only: boolean };
+    expect([all.own_only, all.total]).toEqual([false, 3]);
+  });
+});
