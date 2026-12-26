@@ -145,6 +145,7 @@ export const PRODUCTION_STORAGE_CALLERS = [
   // a reload does not clear sessionStorage, so sign-out would otherwise keep the
   // sticky list/calendar filters. Removes by key in a loop, never .clear().
   "auth/AuthContext.tsx",
+  "auth/devicePass.ts",
   "components/AndroidInstallGuide.tsx",
   "components/announcementLocalAcks.ts",
   "components/AssistantLauncher.tsx",
