@@ -30,6 +30,7 @@
 //      optional single-SO scope (passed to the function's scopeToDocNo).
 //      TRACE_ITEM=<item code> optional: log every allocation decision for it.
 // Run under tsx (TS imports): npx tsx scripts/recompute-so-allocation.mjs
+import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { SO_TERMINAL_STATES } from "./lib/so-terminal-states.mjs";

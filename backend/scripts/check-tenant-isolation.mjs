@@ -49,6 +49,7 @@
 // job reads as "the check broke", and here the ANSWER is the output. Only an
 // unreachable database or a query error exits non-zero.
 // RE-RUN: idempotent. It reads and prints; running it twice changes nothing.
+import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 

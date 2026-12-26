@@ -53,6 +53,7 @@
 // block is postgres-only -- see readAmendments().
 //
 // Usage: node scripts/mirror-drift-sentinel.mjs
+import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
 import { createClient } from "@supabase/supabase-js";
 

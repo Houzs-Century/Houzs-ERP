@@ -88,4 +88,5 @@ jobs:
           # import). tsx runs .mjs and .ts alike, so pure-.mjs scripts are
           # unaffected. Before the workflow consolidation these scripts had
           # their own tsx workflows; this restores that for the shared runner.
-          npx tsx "scripts/$SCRIPT"
+          # This log is public: money, document numbers and contacts are hidden in it, whatever the script prints.
+          NODE_OPTIONS="--import $PWD/scripts/lib/public-log-guard.mjs" npx tsx "scripts/$SCRIPT"

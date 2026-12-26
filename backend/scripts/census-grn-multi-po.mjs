@@ -20,6 +20,7 @@
 // error exits non-zero.
 //
 // RE-RUN: safe and identical. It writes nothing.
+import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 

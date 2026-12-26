@@ -31,6 +31,7 @@
 // every legitimate answer — including a completely empty queue, which is the
 // correct state today — because a red job reads as "the check broke" and the
 // ANSWER is the output. Only an unreachable database exits non-zero.
+import "./lib/public-log-guard.mjs";
 import { acFailedHeadingLine, acQueueTotalsLine } from './lib/ac-queue-report-lines.mjs';
 import { readFileSync } from "node:fs";
 import postgres from "postgres";

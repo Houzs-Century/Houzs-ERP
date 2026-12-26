@@ -27,6 +27,10 @@ on:
         description: "Set to 1 to hand back vouchers redeemed ON this SO (status -> AVAILABLE)"
         required: false
         default: "0"
+      recipient_pubkey:
+        description: "Base64 (one line) of YOUR RSA public key PEM, required when apply=1: the complete record is sealed to it. See .github/actions/seal-artifact"
+        required: false
+        default: ""
       target:
         description: "Destination DB"
         required: true
@@ -51,6 +55,12 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+      - name: Check the recipient key before touching a database
+        if: ${{ inputs.apply == '1' || inputs.recipient_pubkey != '' }}
+        uses: ./.github/actions/seal-artifact
+        with:
+          mode: check
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -63,6 +73,22 @@ jobs:
           APPLY: ${{ inputs.apply }}
           RESTORE_REDEEMED: ${{ inputs.restore_redeemed }}
           NODE_OPTIONS: --dns-result-order=ipv4first
+          ROWS_FILE: ${{ inputs.recipient_pubkey != '' && format('{0}/record.txt', github.workspace) || '' }}
+      - name: Seal the complete record to the requester's key
+        if: ${{ !cancelled() && inputs.recipient_pubkey != '' && hashFiles('record.txt') != '' }}
+        uses: ./.github/actions/seal-artifact
+        with:
+          mode: seal
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
+          paths: record.txt
+          name: record
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.recipient_pubkey != '' && hashFiles('sealed/*') != '' }}
+        with:
+          name: deleted-record
+          path: sealed/
+          if-no-files-found: error
+          retention-days: 90
 
   delete-prod:
     if: ${{ inputs.target == 'prod' }}
@@ -73,6 +99,12 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+      - name: Check the recipient key before touching a database
+        if: ${{ inputs.apply == '1' || inputs.recipient_pubkey != '' }}
+        uses: ./.github/actions/seal-artifact
+        with:
+          mode: check
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -85,3 +117,19 @@ jobs:
           APPLY: ${{ inputs.apply }}
           RESTORE_REDEEMED: ${{ inputs.restore_redeemed }}
           NODE_OPTIONS: --dns-result-order=ipv4first
+          ROWS_FILE: ${{ inputs.recipient_pubkey != '' && format('{0}/record.txt', github.workspace) || '' }}
+      - name: Seal the complete record to the requester's key
+        if: ${{ !cancelled() && inputs.recipient_pubkey != '' && hashFiles('record.txt') != '' }}
+        uses: ./.github/actions/seal-artifact
+        with:
+          mode: seal
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
+          paths: record.txt
+          name: record
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.recipient_pubkey != '' && hashFiles('sealed/*') != '' }}
+        with:
+          name: deleted-record
+          path: sealed/
+          if-no-files-found: error
+          retention-days: 90

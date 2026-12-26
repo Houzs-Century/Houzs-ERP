@@ -70,6 +70,7 @@
  *   COMPANY_ID     default 1
  *   TOP            example rows printed per finding, default 25
  */
+import "./lib/public-log-guard.mjs";
 import fs from "node:fs";
 import zlib from "node:zlib";
 import path from "node:path";

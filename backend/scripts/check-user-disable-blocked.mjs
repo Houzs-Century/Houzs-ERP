@@ -40,6 +40,7 @@
 // legitimate answer -- including "no users are affected", which REFUTES the
 // theory and is a real result, not a failure. Only an unreachable database or
 // a query error exits non-zero.
+import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 
@@ -240,9 +241,9 @@ try {
     notice("CONFIRMED — these accounts cannot be disabled (nor renamed):");
     for (const r of blocked) {
       notice(
-        `  user #${r.id} ${r.email} (${r.name ?? "no name"}, ${r.status}) ` +
+        `  user #${r.id} (${r.status}) ` +
           `wants staff_code ${r.want_code}, already held by staff ${r.clash_staff_id} ` +
-          `"${r.clash_staff_name}" (user_id=${r.clash_staff_user_id ?? "NULL"}, active=${r.clash_staff_active})`,
+          `(user_id=${r.clash_staff_user_id ?? "NULL"}, active=${r.clash_staff_active})`,
       );
     }
   } else if (unlinked.length > 0) {
@@ -252,7 +253,7 @@ try {
         "failures on those accounts have a different cause.",
     );
     for (const r of unlinked.slice(0, 20)) {
-      notice(`  unlinked: user #${r.id} ${r.email} (${r.status}) -> ${r.want_code} free`);
+      notice(`  unlinked: user #${r.id} (${r.status}) -> ${r.want_code} free`);
     }
     if (unlinked.length > 20) notice(`  ... and ${unlinked.length - 20} more`);
   } else {

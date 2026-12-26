@@ -50,12 +50,14 @@
 // RE-RUN: inert. A second apply finds nothing and says so; it cannot delete
 // twice.
 //
-// THERE IS NO UNDO, AND THE RECOVERY PATH IS THE RUN LOG. Before it writes
+// THERE IS NO UNDO, AND THE RECOVERY PATH IS THE SEALED FILE OF THE RUN. Before it writes
 // anything this prints the header row, every line row and every payment row as
 // complete JSON — every column, including the sofa `variants` build — so the
 // document can be re-keyed by hand from that output if a ruling is ever
 // reversed. Keep the run URL with the bug-ledger entry, and put the JSON in the
 // entry too: an Actions log is kept for 90 days, a repo file forever.
+import "./lib/public-log-guard.mjs";
+import { detail, rowsGoNowhere } from "./lib/public-log-rows.mjs";
 import postgres from "postgres";
 /* The SQL this script cannot run anywhere but production lives here, so CI's
    postgres:16 can run it first — tests-pg/deleteTestSoRefs.pg.test.ts. */
@@ -136,6 +138,9 @@ async function resolveCol(db, qualified, cols) {
 async function main() {
   console.log(`\n== delete-test-so :: DOC_NO=${DOC_NO} MODE=${MODE} ==\n`);
 
+  if (APPLY && rowsGoNowhere()) {
+    refuse("this log is public, so the complete record is kept only in the sealed file. Give recipient_pubkey and run it again.");
+  }
   if (APPLY && CONFIRM_DOC !== DOC_NO) {
     refuse(
       `CONFIRM_DOC must repeat the doc_no exactly to apply. ` +
@@ -177,10 +182,10 @@ async function main() {
     capture[label] = await db.unsafe(`SELECT * FROM ${table} WHERE ${c} = $1`, [DOC_NO]);
   }
   console.log("");
-  console.log(`CONTENT OF ${DOC_NO} — the complete record, printed BEFORE any write.`);
+  console.log(`CONTENT OF ${DOC_NO} — the complete record, kept BEFORE any write.`);
   console.log("If a ruling is reversed, this JSON is what the document is re-keyed from.");
   console.log("---8<--- capture begin ---8<---");
-  console.log(JSON.stringify(capture, null, 2));
+  detail(JSON.stringify(capture, null, 2));
   console.log("---8<--- capture end ---8<---");
   console.log("");
 

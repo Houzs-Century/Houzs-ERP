@@ -30,8 +30,10 @@
 //
 // RE-RUN: inert. A second apply finds nothing and says so.
 //
-// THERE IS NO UNDO; THE RECOVERY PATH IS THE RUN LOG. Before any write this
+// THERE IS NO UNDO; THE RECOVERY PATH IS THE SEALED FILE OF THE RUN. Before any write this
 // prints the header and every child row as complete JSON.
+import "./lib/public-log-guard.mjs";
+import { detail, rowsGoNowhere } from "./lib/public-log-rows.mjs";
 import postgres from "postgres";
 import {
   AUDIT, AUDIT_KEEP, CHILD, CHILD_TABLES, DOWNSTREAM, UNCLASSIFIED, UNLINK, UNLINK_TABLES,
@@ -64,6 +66,9 @@ const exists = async (client, t) => Boolean((await client.unsafe(`SELECT to_regc
 async function main() {
   console.log(`\n== delete-test-po :: DOC_NO=${DOC_NO} MODE=${MODE} ==\n`);
 
+  if (APPLY && rowsGoNowhere()) {
+    refuse("this log is public, so the complete record is kept only in the sealed file. Give recipient_pubkey and run it again.");
+  }
   if (APPLY && CONFIRM_DOC !== DOC_NO) {
     refuse(
       `CONFIRM_DOC must repeat the PO number exactly to apply. ` +
@@ -101,10 +106,10 @@ async function main() {
     capture[t.table] = await db.unsafe(`SELECT * FROM ${t.table} WHERE ${text}`, params);
   }
   console.log("");
-  console.log(`CONTENT OF ${DOC_NO} — the complete record, printed BEFORE any write.`);
+  console.log(`CONTENT OF ${DOC_NO} — the complete record, kept BEFORE any write.`);
   console.log("If a ruling is reversed, this JSON is what the document is re-keyed from.");
   console.log("---8<--- capture begin ---8<---");
-  console.log(JSON.stringify(capture, null, 2));
+  detail(JSON.stringify(capture, null, 2));
   console.log("---8<--- capture end ---8<---");
   console.log("");
 

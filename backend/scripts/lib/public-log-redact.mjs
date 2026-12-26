@@ -33,6 +33,10 @@ const RULES = [
     (m, key, sep) => (isMoneyKey(key) ? `${key}${sep}${HIDDEN}` : m),
   ],
   [/(^|[^\w.:-])-?\d(?:[\d,]*\d)?\.\d{2}(?![\d%.\w])/g, (_m, pre) => `${pre}${HIDDEN}`],
+  // Which document and whose contact details are not public either; the document kind stays readable.
+  [/\b((?:[A-Z0-9]{2,6}-)?(?:SO|PO|GR|GRN|DO|DR|I|SI|PI|INV|CN|DN|PR|PV|OR|RV|RC|JV|ST|CSO|CDO|CR|ASSR)-)(?:\d{4}-)?\d{3,6}(?!\d)/g, (_m, kind) => `${kind}${HIDDEN}`],
+  [/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}/g, () => HIDDEN],
+  [/(^|[^\w.-])(?:\+?60|0)1\d[- ]?\d{3,4}[- ]?\d{3,4}(?!\d)/g, (_m, pre) => `${pre}${HIDDEN}`],
 ];
 
 export function redactMoney(text) {
@@ -64,6 +68,9 @@ const PROBES = [
   ["cost 12.5 RM", "cost [hidden] RM"],
   ["discount_sen 300 cost_count 4", "discount_sen [hidden] cost_count 4"],
   ["vs lines_sen=900; sofa_lines_sen=900; lines=3", "vs lines_sen=[hidden]; sofa_lines_sen=[hidden]; lines=3"],
+  ["HC-SO-004773 -> 2990-PO-2610-007, SO-010183", "HC-SO-[hidden] -> 2990-PO-[hidden], SO-[hidden]"],
+  ["by someone@example.test, +60123456789 / 012-345 6789", "by [hidden], [hidden] / [hidden]"],
+  ["migration 20261226T0600_own.sql, vitest@4.1.10, item HC-BED-1020", "migration 20261226T0600_own.sql, vitest@4.1.10, item HC-BED-1020"],
   ["lots=12 qty=3 costless_count=4 2026-11-10T12:00:00.000Z 12.5%", "lots=12 qty=3 costless_count=4 2026-11-10T12:00:00.000Z 12.5%"],
 ];
 export function selfTest() {
