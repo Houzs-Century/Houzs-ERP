@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOwnTrailRow, ownTrailOr, ownTrailSql, seesAllHistory } from "./own-history";
+import { isOwnTrailRow, ownTrailOr, ownTrailSql, seesAllHistory, trailOwnerOf } from "./own-history";
 
 const me = { staffId: "staff-1", name: "aina_b" };
 
@@ -26,5 +26,11 @@ describe("own change history", () => {
 
   it("wildcard characters in a name are matched as text", () => {
     expect(ownTrailSql(me).binds).toContain("aina\\_b [acting: %");
+  });
+
+  it("a display name the trails read as the system matches no rows by name", async () => {
+    const db = { prepare: () => ({ bind: () => ({ all: async <T>() => ({ results: [] as T[] }) }) }) };
+    expect((await trailOwnerOf(db, { id: 1, name: "System (delivery sync)" })).name).toBeNull();
+    expect((await trailOwnerOf(db, { id: 1, name: "Aina" })).name).toBe("aina");
   });
 });

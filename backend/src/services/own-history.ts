@@ -1,3 +1,4 @@
+import { classifyAuditAuthor } from "../scm/shared/audit-author";
 import { hasPermission } from "./permissions";
 
 /** Only a Super Admin lists everybody's changes; anyone else lists the changes they made themselves. */
@@ -28,7 +29,8 @@ export async function trailOwnerOf(db: Db, user: { id: number; name?: string | n
   } catch (e) {
     console.error("[own-history] staff lookup failed", e instanceof Error ? e.message : e);
   }
-  if (name) {
+  // A name the trails read as the system itself never identifies a person.
+  if (name && classifyAuditAuthor({ actor_name_snapshot: name }) === "person") {
     try {
       const r = await db.prepare("SELECT id FROM users WHERE lower(trim(COALESCE(NULLIF(name, ''), email))) = ?").bind(name).all<{ id: number }>();
       unique = r.results.every((x) => Number(x.id) === Number(user.id));
