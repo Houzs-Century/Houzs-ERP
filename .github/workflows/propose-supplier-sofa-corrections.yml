@@ -21,6 +21,10 @@ name: Propose sofa corrections from the supplier listing (read-only)
 on:
   workflow_dispatch:
     inputs:
+      recipient_pubkey:
+        description: "Optional. Base64 RSA public key; rows come back as a sealed file (.github/actions/seal-artifact says how to make one)"
+        required: false
+        type: string
       target:
         description: "Which DB"
         required: true
@@ -43,6 +47,7 @@ jobs:
     defaults: { run: { working-directory: backend } }
     steps:
       - uses: actions/checkout@v7
+      - run: echo "ROWS_FILE=$GITHUB_WORKSPACE/row-lines.txt" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with: { node-version: 22 }
       - run: npm ci
@@ -52,10 +57,22 @@ jobs:
           COMPANY_ID: ${{ inputs.company_id }}
           OUT: proposed-supplier-sofa-corrections.json
           NODE_OPTIONS: --dns-result-order=ipv4first
-      - uses: actions/upload-artifact@v4
+      - name: Seal the rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: ./.github/actions/seal-artifact
         with:
-          name: proposed-supplier-sofa-corrections
-          path: backend/proposed-supplier-sofa-corrections.json
+          mode: seal
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
+          name: rows
+          paths: row-lines.txt backend/proposed-supplier-sofa-corrections.json
+      - name: Upload the sealed rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: propose-supplier-sofa-corrections-rows-run-prod
+          path: sealed/
+          if-no-files-found: ignore
+          retention-days: 14
 
   run-staging:
     if: ${{ inputs.target == 'staging' }}
@@ -64,6 +81,7 @@ jobs:
     defaults: { run: { working-directory: backend } }
     steps:
       - uses: actions/checkout@v7
+      - run: echo "ROWS_FILE=$GITHUB_WORKSPACE/row-lines.txt" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with: { node-version: 22 }
       - run: npm ci
@@ -72,3 +90,19 @@ jobs:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           COMPANY_ID: ${{ inputs.company_id }}
           NODE_OPTIONS: --dns-result-order=ipv4first
+      - name: Seal the rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: ./.github/actions/seal-artifact
+        with:
+          mode: seal
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
+          name: rows
+          paths: row-lines.txt
+      - name: Upload the sealed rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: propose-supplier-sofa-corrections-rows-run-staging
+          path: sealed/
+          if-no-files-found: ignore
+          retention-days: 14

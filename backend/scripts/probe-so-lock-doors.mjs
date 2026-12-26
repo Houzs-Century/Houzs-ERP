@@ -38,6 +38,7 @@
  * Writes nothing. SELECTs only. */
 import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const sql = postgres(process.env.DATABASE_URL, { ssl: "require", prepare: false, max: 1 });
 const raw = (m) => console.log(m);
@@ -106,8 +107,8 @@ async function main() {
   if (!lines.length) raw(`  no lines`);
   for (const l of lines) {
     const v = l.variants && typeof l.variants === "object" ? l.variants : {};
-    raw(`  #${String(l.line_no ?? "-").padEnd(3)} ${String(l.item_code ?? "").padEnd(22)} group=${String(l.item_group ?? "-").padEnd(10)} qty=${String(l.qty).padEnd(3)} unit=RM${(Number(l.unit_price_sen ?? 0) / 100).toFixed(2).padStart(9)}  catalog=RM${l.catalog_sell_sen == null ? "   (none)" : (Number(l.catalog_sell_sen) / 100).toFixed(2).padStart(9)}  freeGift=${v.freeGift == null ? "-" : JSON.stringify(v.freeGift)}  pwpCode=${v.pwpCode ?? "-"}  cancelled=${l.cancelled}  created=${iso(l.created_at)}  ${String(l.description ?? "").slice(0, 40)}`);
-    raw(`        variants: ${JSON.stringify(v).slice(0, 200)}`);
+    detail(`  #${String(l.line_no ?? "-").padEnd(3)} ${String(l.item_code ?? "").padEnd(22)} group=${String(l.item_group ?? "-").padEnd(10)} qty=${String(l.qty).padEnd(3)} unit=RM${(Number(l.unit_price_sen ?? 0) / 100).toFixed(2).padStart(9)}  catalog=RM${l.catalog_sell_sen == null ? "   (none)" : (Number(l.catalog_sell_sen) / 100).toFixed(2).padStart(9)}  freeGift=${v.freeGift == null ? "-" : JSON.stringify(v.freeGift)}  pwpCode=${v.pwpCode ?? "-"}  cancelled=${l.cancelled}  created=${iso(l.created_at)}  ${String(l.description ?? "").slice(0, 40)}`);
+    detail(`        variants: ${JSON.stringify(v).slice(0, 200)}`);
   }
   raw(`  READ THIS AS: freeGift=true at RM0.00 is a line the campaign trigger treated as a gift;`);
   raw(`  a priced line with no tag was picked and priced like any other item. catalog= is the`);

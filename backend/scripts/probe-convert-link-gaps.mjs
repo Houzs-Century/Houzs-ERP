@@ -75,6 +75,7 @@
    database could not answer. */
 import postgres from "postgres";
 import { DOWNSTREAM } from "../src/scm/lib/autocount-convert-lines.ts";
+import { detail } from "./lib/public-log-rows.mjs";
 
 /* Before anything else. A missing connection string surfaced as four empty
    per-chain "NOT MEASURED --" lines reads as four unrelated hiccups; it is
@@ -343,7 +344,7 @@ async function main() {
       note("");
       note(`    ${pad("RECEIPT", 20)}${pad("ITEM", 22)}${rpad("RECVD", 8)}  ${pad("OPEN PO", 20)}${rpad("ORDERED", 9)}${rpad("BOOKED", 8)}${rpad("OPEN", 8)}`);
       for (const r of orphans.slice(0, 15)) {
-        note(`    ${pad(r.grn_number, 20)}${pad(r.item_code, 22)}${rpad(r.qty_accepted, 8)}  ${pad(r.po_number, 20)}${rpad(r.qty, 9)}${rpad(r.received_qty ?? 0, 8)}${rpad(r.still_open, 8)}`);
+        detail(`    ${pad(r.grn_number, 20)}${pad(r.item_code, 22)}${rpad(r.qty_accepted, 8)}  ${pad(r.po_number, 20)}${rpad(r.qty, 9)}${rpad(r.received_qty ?? 0, 8)}${rpad(r.still_open, 8)}`);
       }
       if (orphans.length > 15) note(`    ... and ${orphans.length - 15} more (not printed, not dropped)`);
     }
@@ -374,8 +375,8 @@ async function main() {
     note("  A FLOOR. For the authoritative answer on route B run");
     note("  diag-po-receipt-drift, which compares received_qty against the ledger.");
     for (const r of rf.slice(0, 10)) {
-      note(`    ${pad(r.entity_doc_no ?? "(no number)", 20)}${String(r.created_at).slice(0, 19)}`);
-      if (r.note) note(`      ${r.note}`);
+      detail(`    ${pad(r.entity_doc_no ?? "(no number)", 20)}${String(r.created_at).slice(0, 19)}`);
+      if (r.note) detail(`      ${r.note}`);
     }
   } catch (e) {
     note(`  NOT MEASURED — ${why(e).slice(0, 140)}`);
@@ -415,7 +416,7 @@ async function main() {
       note("");
       note(`   ${pad("ITEM", 24)}${rpad("QTY", 8)}   LINKED TO A SOURCE LINE?`);
       for (const r of rows) {
-        note(`   ${pad(r.item_code, 24)}${rpad(r.qty, 8)}   ${r.source_id ? "yes" : "— NO —"}`);
+        detail(`   ${pad(r.item_code, 24)}${rpad(r.qty, 8)}   ${r.source_id ? "yes" : "— NO —"}`);
       }
       const unlinked = rows.filter((r) => !r.source_id).length;
       note("");

@@ -56,6 +56,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { matchPiLinesToGrLines } from "./lib/ac-pi-gr-line-match.mjs";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA = path.join(here, "data");
@@ -239,13 +240,13 @@ async function buildPlan(client, book) {
 function report({ writes, refusals }) {
   say("\n── LINKS TO WRITE — the receipt line each invoice line billed");
   for (const w of writes) {
-    say(`   ${String(w.invoiceNumber).padEnd(26)} ${String(w.itemCode).slice(0, 26).padEnd(28)} ` +
+    detail(`   ${String(w.invoiceNumber).padEnd(26)} ${String(w.itemCode).slice(0, 26).padEnd(28)} ` +
         `${w.piDocNo} line ${w.piDtlKey} -> ${w.grDocNo} line ${w.grDtlKey}`);
-    say(`      ${w.how}`);
+    detail(`      ${w.how}`);
   }
   if (refusals.length) {
     say("\n── LEFT BLANK ON PURPOSE — the evidence does not single out one receipt line");
-    for (const r of refusals) say(`   ${String(r.erp ?? r.piDocNo ?? "?").padEnd(26)} line ${r.piDtlKey}: ${r.why}`);
+    for (const r of refusals) detail(`   ${String(r.erp ?? r.piDocNo ?? "?").padEnd(26)} line ${r.piDtlKey}: ${r.why}`);
   }
   const docs = new Set(writes.map((w) => w.piDocNo));
   say(`\n${writes.length} link(s) on ${docs.size} invoice(s) · ${refusals.length} line(s) left blank`);

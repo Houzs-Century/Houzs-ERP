@@ -36,6 +36,10 @@ name: AutoCount write-back — field alignment + master bindings (read-only)
 on:
   workflow_dispatch:
     inputs:
+      recipient_pubkey:
+        description: "Optional. Base64 RSA public key; rows come back as a sealed file (.github/actions/seal-artifact says how to make one)"
+        required: false
+        type: string
       company_id:
         description: "Company to measure. The write-back is per company; 1 is Houzs"
         required: false
@@ -58,6 +62,7 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+      - run: echo "ROWS_FILE=$GITHUB_WORKSPACE/row-lines.txt" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -86,9 +91,19 @@ jobs:
           COMPANY_ID: ${{ inputs.company_id || '1' }}
           PROPOSALS_OUT: ${{ runner.temp }}/ac-master-binding-proposals.json
           NODE_OPTIONS: --dns-result-order=ipv4first
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - name: Seal the rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: ./.github/actions/seal-artifact
         with:
-          name: ac-master-binding-proposals
-          path: ${{ runner.temp }}/ac-master-binding-proposals.json
-          if-no-files-found: warn
+          mode: seal
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
+          name: rows
+          paths: row-lines.txt ${{ runner.temp }}/ac-master-binding-proposals.json
+      - name: Upload the sealed rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: autocount-field-alignment-rows
+          path: sealed/
+          if-no-files-found: ignore
+          retention-days: 14

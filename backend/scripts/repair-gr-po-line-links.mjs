@@ -45,6 +45,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { matchGrLinesToPoLines } from "./lib/ac-gr-po-line-match.mjs";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA = path.join(here, "data");
@@ -239,13 +240,13 @@ async function buildPlan(client, book) {
 function report({ writes, refusals }) {
   say("\n── LINKS TO WRITE — the order line each receipt line filled");
   for (const w of writes) {
-    say(`   ${String(w.grnNumber).padEnd(26)} ${String(w.itemCode).slice(0, 26).padEnd(28)} ` +
+    detail(`   ${String(w.grnNumber).padEnd(26)} ${String(w.itemCode).slice(0, 26).padEnd(28)} ` +
         `${w.grDocNo} line ${w.grDtlKey} -> ${w.poDocNo} line ${w.poDtlKey}`);
-    say(`      ${w.how}`);
+    detail(`      ${w.how}`);
   }
   if (refusals.length) {
     say("\n── LEFT BLANK ON PURPOSE — the evidence does not single out one order line");
-    for (const r of refusals) say(`   ${String(r.erp ?? r.grDocNo ?? "?").padEnd(26)} line ${r.grDtlKey}: ${r.why}`);
+    for (const r of refusals) detail(`   ${String(r.erp ?? r.grDocNo ?? "?").padEnd(26)} line ${r.grDtlKey}: ${r.why}`);
   }
   const docs = new Set(writes.map((w) => `${w.grDocNo}|${w.poDocNo}`));
   say(`\n${writes.length} link(s) on ${docs.size} (receipt x order) pair(s) · ${refusals.length} line(s) left blank`);

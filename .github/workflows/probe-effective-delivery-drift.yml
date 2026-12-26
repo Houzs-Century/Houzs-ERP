@@ -19,6 +19,10 @@ name: probe-effective-delivery-drift
 on:
   workflow_dispatch:
     inputs:
+      recipient_pubkey:
+        description: "Optional. Base64 RSA public key; rows come back as a sealed file (.github/actions/seal-artifact says how to make one)"
+        required: false
+        type: string
       target:
         description: "Database to read"
         required: true
@@ -37,6 +41,7 @@ jobs:
     defaults: { run: { working-directory: backend } }
     steps:
       - uses: actions/checkout@v7
+      - run: echo "ROWS_FILE=$GITHUB_WORKSPACE/row-lines.txt" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with: { node-version: 22 }
       - run: npm ci
@@ -48,7 +53,24 @@ jobs:
           set -o pipefail
           node scripts/probe-effective-delivery-drift.mjs | tee effective-delivery-drift.txt
       - uses: actions/upload-artifact@v4
+        # dump-artifact-ok: the row lines are kept out of this log and go to the sealed file
         with:
           name: probe-effective-delivery-drift
           path: backend/effective-delivery-drift.txt
+          retention-days: 14
+      - name: Seal the rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: ./.github/actions/seal-artifact
+        with:
+          mode: seal
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
+          name: rows
+          paths: row-lines.txt
+      - name: Upload the sealed rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-effective-delivery-drift-rows
+          path: sealed/
+          if-no-files-found: ignore
           retention-days: 14

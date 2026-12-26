@@ -122,6 +122,7 @@
 */
 import { readFileSync } from 'node:fs';
 import postgres from 'postgres';
+import { detail } from "./lib/public-log-rows.mjs";
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error('need DATABASE_URL'); process.exit(2); }
@@ -436,7 +437,7 @@ async function supplierSection(co, supCols, poCols, supCode, hasOutbox) {
   for (const r of capped(rows, 'suppliers with a code')) {
     const link = canJoin ? (Number(r.po_ac) > 0 ? String(r.po_ac) : '-') : '?';
     const push = canJoin ? (Number(r.po_push) > 0 ? `YES (${r.po_push})` : '-') : '?';
-    out(`   ${pad(r.code, 18)}${pad(clip(r.name, 52), 54)}${pad(r.po_all ?? '?', 7)}${pad(link, 9)}${push}`);
+    detail(`   ${pad(r.code, 18)}${pad(clip(r.name, 52), 54)}${pad(r.po_all ?? '?', 7)}${pad(link, 9)}${push}`);
   }
   if (!rows.length) out('   (none)');
 }
@@ -486,7 +487,7 @@ async function customerSection(co, cusCols, soCols, cusCode, hasOutbox) {
   for (const r of capped(rows, 'customers with a code')) {
     const link = canJoin ? (Number(r.so_ac) > 0 ? String(r.so_ac) : '-') : '?';
     const push = canJoin ? (Number(r.so_push) > 0 ? `YES (${r.so_push})` : '-') : '?';
-    out(`   ${pad(r.code, 18)}${pad(clip(r.name, 52), 54)}${pad(r.so_all ?? '?', 7)}${pad(link, 9)}${push}`);
+    detail(`   ${pad(r.code, 18)}${pad(clip(r.name, 52), 54)}${pad(r.so_all ?? '?', 7)}${pad(link, 9)}${push}`);
   }
   if (!rows.length) out('   (none)');
 }
@@ -501,7 +502,7 @@ async function noCodeSection(co, supCols, cusCols, supCode, cusCode) {
       WHERE nullif(btrim(coalesce(s.code, '')), '') IS NULL ${byCo}
       ORDER BY s.name`;
     out(`   suppliers with no code: ${rows.length}`);
-    for (const r of capped(rows, 'suppliers with no code')) out(`     ${clip(r.name, 84)}`);
+    for (const r of capped(rows, 'suppliers with no code')) detail(`     ${clip(r.name, 84)}`);
   } else {
     out('   suppliers: not measurable (table or code column absent).');
   }
@@ -512,7 +513,7 @@ async function noCodeSection(co, supCols, cusCols, supCode, cusCode) {
       WHERE nullif(btrim(coalesce(c.${sql(cusCode)}, '')), '') IS NULL ${byCo}
       ORDER BY c.name`;
     out(`   customers with no code: ${rows.length}`);
-    for (const r of capped(rows, 'customers with no code')) out(`     ${clip(r.name, 84)}`);
+    for (const r of capped(rows, 'customers with no code')) detail(`     ${clip(r.name, 84)}`);
   } else {
     out('   customers: not measurable (table or code column absent).');
   }
@@ -542,7 +543,7 @@ async function documentSection(co, supCols, poCols, soCols, supCode, hasOutbox) 
     out(`   ${pad('PUSH', 6)}${pad('CREDITOR', 18)}${pad('ERP SUPPLIER NAME', 44)}${pad('ERP PO', 22)}AC DOC`);
     out(rule(6, 18, 44, 22, 12));
     for (const r of capped(rows, 'AutoCount-linked purchase orders')) {
-      out(`   ${pad(r.pushed === true ? 'PUSH' : '-', 6)}${pad(r.code || '(none)', 18)}${pad(clip(r.name, 42), 44)}${pad(clip(r.doc, 20), 22)}${r.ac ?? '(outbox only)'}`);
+      detail(`   ${pad(r.pushed === true ? 'PUSH' : '-', 6)}${pad(r.code || '(none)', 18)}${pad(clip(r.name, 42), 44)}${pad(clip(r.doc, 20), 22)}${r.ac ?? '(outbox only)'}`);
     }
     if (!rows.length) out('   (none)');
   } else {
@@ -565,7 +566,7 @@ async function documentSection(co, supCols, poCols, soCols, supCode, hasOutbox) 
     out(`   SALES ORDERS LINKED TO AUTOCOUNT: ${total}, of which the ERP PUSHED: ${totalPushed}.`);
     out('   debtor_code values on the ERP rows:');
     out(`     ${pad('CODE', 18)}${pad('LINKED', 9)}PUSHED`);
-    for (const r of rows) out(`     ${pad(r.code || '(empty)', 18)}${pad(r.n, 9)}${r.pushed}`);
+    for (const r of rows) detail(`     ${pad(r.code || '(empty)', 18)}${pad(r.n, 9)}${r.pushed}`);
     if (!rows.length) out('     (none)');
     out('     The ERP row\'s debtor_code is NOT what was sent — see the constant above.');
   } else {
@@ -609,8 +610,8 @@ async function duplicateSection(supCols, cusCols, supCode, cusCode) {
     out('   and marked; the rest are one supplier mirrored into both books.');
     for (const r of rows) {
       const mark = Number(r.distinct_names) > 1 ? '  << DIFFERENT COMPANIES' : '';
-      out(`     ${pad(r.variants, 20)}x${r.n}${mark}`);
-      out(`        ${clip(r.names, 150)}`);
+      detail(`     ${pad(r.variants, 20)}x${r.n}${mark}`);
+      detail(`        ${clip(r.names, 150)}`);
     }
     if (!rows.length) out('     (none)');
   } else {
@@ -634,8 +635,8 @@ async function duplicateSection(supCols, cusCols, supCode, cusCode) {
     out(`   of which the rows name DIFFERENT people: ${clashes.length}.`);
     for (const r of rows) {
       const mark = Number(r.distinct_names) > 1 ? '  << DIFFERENT NAMES' : '';
-      out(`     ${pad(r.variants, 20)}x${r.n}${mark}`);
-      out(`        ${clip(r.names, 150)}`);
+      detail(`     ${pad(r.variants, 20)}x${r.n}${mark}`);
+      detail(`        ${clip(r.names, 150)}`);
     }
     if (!rows.length) out('     (none)');
   } else {
@@ -765,7 +766,7 @@ async function worksheetSection(supCols, poCols, supCode, hasOutbox, companies, 
     const link = canJoin ? (Number(r.po_ac) > 0 ? String(r.po_ac) : '-') : '?';
     const push = canJoin ? (Number(r.po_push) > 0 ? `YES (${r.po_push})` : '-') : '?';
     const pos = canJoin ? String(r.po_all ?? 0) : '?';
-    out(`| ${cell(r.code)} | ${cell(r.company_id ?? '')} | ${cell(r.name)} | ${cell(normName(r.name))} | ${pos} | ${link} | ${push} | ${flagsOf(r).join(' ')} | | |`);
+    detail(`| ${cell(r.code)} | ${cell(r.company_id ?? '')} | ${cell(r.name)} | ${cell(normName(r.name))} | ${pos} | ${link} | ${push} | ${flagsOf(r).join(' ')} | | |`);
   }
   if (!rows.length) out('| (none) | | | | | | | | | |');
 
@@ -790,7 +791,7 @@ async function worksheetSection(supCols, poCols, supCode, hasOutbox, companies, 
   out('          companies, so it cannot be right for both. One of them posts to a stranger.');
   for (const key of [...jsClashKeys].sort()) {
     const holders = all.filter((r) => String(r.code ?? '').toUpperCase() === key);
-    out(`          ${pad(key, 12)}${holders.map((h) => `${h.name} [co ${h.company_id ?? '?'}]`).join('   |   ')}`);
+    detail(`          ${pad(key, 12)}${holders.map((h) => `${h.name} [co ${h.company_id ?? '?'}]`).join('   |   ')}`);
   }
   if (!jsClashKeys.size) out('          (none)');
 
@@ -798,7 +799,7 @@ async function worksheetSection(supCols, poCols, supCode, hasOutbox, companies, 
   out(`   SHORT  (${shortNamed.length} of ${rows.length}) — the ERP name carries no registered-entity`);
   out('          suffix (SDN BHD, BHD, PLT, ENTERPRISE, TRADING, LTD, CO LTD, ...), and the book');
   out('          usually holds the full registered name. Not wrong — unmatchable by eye.');
-  for (const r of shortNamed) out(`          ${pad(r.code, 12)}${r.name} [co ${r.company_id ?? '?'}]`);
+  for (const r of shortNamed) detail(`          ${pad(r.code, 12)}${r.name} [co ${r.company_id ?? '?'}]`);
   if (!shortNamed.length) out('          (none)');
 
   out();
@@ -806,7 +807,7 @@ async function worksheetSection(supCols, poCols, supCode, hasOutbox, companies, 
   out(`          name's initial. ${measurableLetter.length - letterOff.length} of ${measurableLetter.length} rows DO agree, which is the base rate that`);
   out('          makes the exceptions worth reading. It is an observed regularity in this data,');
   out('          not a rule this script knows AutoCount enforces.');
-  for (const r of letterOff) out(`          ${pad(r.code, 12)}${r.name} [co ${r.company_id ?? '?'}]`);
+  for (const r of letterOff) detail(`          ${pad(r.code, 12)}${r.name} [co ${r.company_id ?? '?'}]`);
   if (!letterOff.length) out('          (none)');
 
   out();
@@ -815,7 +816,7 @@ async function worksheetSection(supCols, poCols, supCode, hasOutbox, companies, 
   out('          of CLASH and the owner is pairing both directions in one pass.');
   for (const [nameKey, codes] of multiCoded) {
     const holders = all.filter((r) => normName(r.name) === nameKey);
-    out(`          ${[...codes].sort().join(' / ')}  ${holders.map((h) => `${h.name} [co ${h.company_id ?? '?'}]`).join('   |   ')}`);
+    detail(`          ${[...codes].sort().join(' / ')}  ${holders.map((h) => `${h.name} [co ${h.company_id ?? '?'}]`).join('   |   ')}`);
   }
   if (!multiCoded.length) out('          (none)');
 
@@ -869,11 +870,11 @@ function updatePlanSection(rows, canJoin) {
   out(`   ${pad('', 9)}${pad('CO', 4)}${pad('CODE_NOW', 12)}${pad('NEW_ACCNO', 12)}${pad('ID', 40)}ERP NAME`);
   for (const r of rows) {
     if (canJoin && Number(r.po_push) > 0) {
-      out(`   ${pad('BLOCKED', 9)}${pad(r.company_id ?? '?', 4)}${pad(r.code, 12)}`
+      detail(`   ${pad('BLOCKED', 9)}${pad(r.company_id ?? '?', 4)}${pad(r.code, 12)}`
         + `${Number(r.po_push)} PUSHED document(s) in the book — re-pointing orphans their link, a person decides first`);
       continue;
     }
-    out(`   ${pad('PLAN', 9)}${pad(r.company_id ?? '?', 4)}${pad(r.code, 12)}${pad('<AccNo>', 12)}${pad(r.id, 40)}${r.name}`);
+    detail(`   ${pad('PLAN', 9)}${pad(r.company_id ?? '?', 4)}${pad(r.code, 12)}${pad('<AccNo>', 12)}${pad(r.id, 40)}${r.name}`);
   }
   if (!rows.length) out('   (no rows)');
   out();

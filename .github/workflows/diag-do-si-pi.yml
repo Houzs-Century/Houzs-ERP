@@ -23,6 +23,10 @@ name: DO / SI / PI — lay the book beside the ERP (read-only)
 on:
   workflow_dispatch:
     inputs:
+      recipient_pubkey:
+        description: "Optional. Base64 RSA public key; rows come back as a sealed file (.github/actions/seal-artifact says how to make one)"
+        required: false
+        type: string
       show:
         description: "Offenders to print per axis (raised, because this lane adjudicates every one)"
         required: false
@@ -55,6 +59,7 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+      - run: echo "ROWS_FILE=$GITHUB_WORKSPACE/row-lines.txt" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -130,11 +135,19 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           KIND: both
           NODE_OPTIONS: --dns-result-order=ipv4first
-
-      - name: Keep the machine-readable verdicts
-        if: always()
+      - name: Seal the rows
+        if: always() && inputs.recipient_pubkey != ''
+        uses: ./.github/actions/seal-artifact
+        with:
+          mode: seal
+          recipient_pubkey: ${{ inputs.recipient_pubkey }}
+          name: rows
+          paths: row-lines.txt ${{ runner.temp }}/verdicts
+      - name: Upload the sealed rows
+        if: always() && inputs.recipient_pubkey != ''
         uses: actions/upload-artifact@v4
         with:
-          name: do-si-pi-verdicts
-          path: ${{ runner.temp }}/verdicts
-          if-no-files-found: warn
+          name: diag-do-si-pi-rows
+          path: sealed/
+          if-no-files-found: ignore
+          retention-days: 14

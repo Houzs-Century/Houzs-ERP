@@ -28,6 +28,7 @@ import fs from "node:fs";
 import zlib from "node:zlib";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error("DATABASE_URL missing"); process.exit(2); }
@@ -162,9 +163,9 @@ for (const r of rows.filter((x) => x.date_state === "EXPIRED")) {
 const orders = [...byOrder.values()].sort((a, b) => String(a.delivery).localeCompare(String(b.delivery)));
 notice(`EXPIRED orders still planned by MRP: ${orders.length}`);
 for (const o of orders.slice(0, SHOW)) {
-  say(`   ${pad(o.doc_no, 14)} ${pad(o.so_status, 13)} delivery ${pad(o.delivery, 10)} processing ${pad(o.processing ?? "-", 10)} DOs ${pad(o.do_states ?? "-", 18)} ${o.lines.map((l) => `ln${l.line_no} ${l.item} x${l.qty} [${l.book}/${l.erp}]`).join("; ").slice(0, 220)}`);
+  detail(`   ${pad(o.doc_no, 14)} ${pad(o.so_status, 13)} delivery ${pad(o.delivery, 10)} processing ${pad(o.processing ?? "-", 10)} DOs ${pad(o.do_states ?? "-", 18)} ${o.lines.map((l) => `ln${l.line_no} ${l.item} x${l.qty} [${l.book}/${l.erp}]`).join("; ").slice(0, 220)}`);
 }
-for (const o of orders) console.log("ROW " + JSON.stringify(o));
+for (const o of orders) detail("ROW " + JSON.stringify(o));
 if (process.env.OUT_FILE) fs.writeFileSync(process.env.OUT_FILE, JSON.stringify({ today, snapshot: snap.exported_at, orders, all: rows }));
 notice("READ-ONLY — nothing was written.");
 await sql.end();

@@ -11,6 +11,7 @@
 // Output: one JSON object per order on lines starting "ROW ", for the export.
 // RE-RUN: read-only and idempotent.
 import postgres from "postgres";
+import { detail } from "./lib/public-log-rows.mjs";
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error("DATABASE_URL missing"); process.exit(2); }
 const COMPANY = Number(process.env.COMPANY || 1);
@@ -50,7 +51,7 @@ const rows = await sql`
    WHERE p.owed_lines > 0 AND coalesce(h.customer_delivery_date, p.earliest_owed_line_date) < (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
    ORDER BY days_overdue DESC, h.doc_no`;
 console.log(`::notice::expired sales orders still owing goods, company ${COMPANY}: ${rows.length}`);
-for (const r of rows) console.log("ROW " + JSON.stringify(r));
+for (const r of rows) detail("ROW " + JSON.stringify(r));
 if (process.env.OUT_FILE) { const fs = await import("node:fs"); fs.writeFileSync(process.env.OUT_FILE, JSON.stringify(rows)); }
 console.log("::notice::READ-ONLY — nothing was written.");
 await sql.end();
