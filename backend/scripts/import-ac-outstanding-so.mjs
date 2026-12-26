@@ -39,6 +39,7 @@ import { SALESLOC, salesLoc } from "./lib/ac-header-fields.mjs";
    it WHY it failed without a second copy of the matcher — docs/bugs/0711. */
 import { buildNameResolver } from "./lib/ac-name-resolver.mjs";
 import { marginPctBasis } from "./lib/so-margin.mjs";
+import { cutHasCustomers } from "./lib/ac-customer-columns.mjs";
 
 const DST = process.env.DATABASE_URL;
 if (!DST) { console.error("need DATABASE_URL"); process.exit(2); }
@@ -101,9 +102,13 @@ async function main() {
   log(`mode=${APPLY ? "APPLY" : "DRY-RUN"}${LIMIT ? ` LIMIT=${LIMIT}` : ""}`);
 
   // ---- load AutoCount outstanding export (gz) ----
-  const gzPath = path.join(here, "data", "ac-outstanding-so.json.gz");
+  const gzPath = path.join(process.env.AC_CUT_DIR || path.join(here, "data"), "ac-outstanding-so.json.gz");
   const rows = JSON.parse(zlib.gunzipSync(fs.readFileSync(gzPath)).toString("utf8").replace(/^﻿/, ""));
   log(`AutoCount outstanding lines: ${rows.length}`);
+  if (!cutHasCustomers(rows)) {
+    console.error("REFUSING: this cut holds customer names, phones and addresses empty, so new orders would arrive without a customer. Export again with OUT_DIR outside the repository, then set AC_CUT_DIR to that folder.");
+    process.exit(2);
+  }
 
   // ---- header remarks / stock-status text / delivery-date field (verbatim
   //      book copies; same source as backfill-so-remarks.mjs — note comes from
