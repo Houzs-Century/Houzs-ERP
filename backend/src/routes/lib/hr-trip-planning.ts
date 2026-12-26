@@ -35,16 +35,23 @@ const text = (v: unknown) => String(v ?? "").trim();
 const cell = (v: unknown): string | number | null => (typeof v === "number" ? v : text(v) || null);
 const jobOf = (r: Comparable) => jobTypeOfRow({ job_type: r.job_type as string | null, kind: text(r.kind), doc_no: text(r.doc_no), ref_no: text(r.ref_no) });
 
+/** The employee a name on a trip belongs to, or null (`nameIndex`). */
+export type FindEmployee = (name: string) => number | null;
+
 /** What `to` says differently from `from`, as HR would read it. A person link is
  *  listed only when the name on the seat is the same; `ignoreUnlinked` skips a
- *  link one side does not have (HR retyping a name clears it). The lorry run and
+ *  link one side does not have (HR retyping a name clears it). Two spellings that
+ *  `employeeOf` finds the same employee for are no change (owner 2026-12-26). The lorry run and
  *  the venue matter to Setup / Dismantle only. Pure. */
-export function planningDiff(from: Comparable, to: Comparable, ignoreUnlinked = false): TripChange[] {
+export function planningDiff(from: Comparable, to: Comparable, ignoreUnlinked = false, employeeOf: FindEmployee = () => null): TripChange[] {
   const out: TripChange[] = [];
+  const idOn = (r: Comparable, s: (typeof SEATS)[number]) => (r[`${s}_employee_id`] as number | null) ?? employeeOf(text(r[`${s}_name`]));
+  const respelled = new Set<string>(SEATS.filter((s) => idOn(from, s) != null && idOn(from, s) === idOn(to, s)).map((s) => `${s}_name`));
   const put = (field: TripChange["field"], a: unknown, b: unknown) => {
     if (text(a) !== text(b)) out.push({ field, from: cell(a), to: cell(b) });
   };
   for (const f of VALUE_FIELDS) {
+    if (respelled.has(f)) continue;
     if (f === "job_type") put(f, jobOf(from), jobOf(to));
     else if (f === "local_total_sen") put(f, Number(from[f] ?? 0), Number(to[f] ?? 0));
     else put(f, from[f], to[f]);
@@ -75,11 +82,11 @@ export type PlanningStatus = "NONE" | "UNREAD" | "SAME" | "KEPT" | "DIFFERS" | "
 
 /** How a row stands against Delivery Planning, and what Planning says differently
  *  (from = the row, to = Planning). DIFFERS waits for HR; KEPT is HR's own version. */
-export function planningStateOf(r: RowRecord): { status: PlanningStatus; differs: TripChange[] } {
+export function planningStateOf(r: RowRecord, employeeOf?: FindEmployee): { status: PlanningStatus; differs: TripChange[] } {
   if (r.source !== "PLANNING") return { status: "NONE", differs: [] };
   if (r.source_missing_at != null) return { status: "GONE", differs: [] };
   if (r.source_row == null) return { status: "UNREAD", differs: [] };
-  const differs = planningDiff(r, r.source_row as SourceRow, true);
+  const differs = planningDiff(r, r.source_row as SourceRow, true, employeeOf);
   if (!differs.length) return { status: "SAME", differs };
   return { status: r.source_kept_at != null && rowHrEdited(r) ? "KEPT" : "DIFFERS", differs };
 }
