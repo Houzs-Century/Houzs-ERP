@@ -348,7 +348,6 @@ export function approvalTitle(payload: Obj, storedSummary: string): string {
   return payload.bulk === true || payload.upload ? summary.split("\n")[0] : headlineOf({ ...payload, summary });
 }
 
-/** An email or reply waiting to leave the company, as the page shows it: who it goes to and every word of it. Its own person only; it is never handed to a stand-in. */
 function mailView(r: Obj, now: number): ApprovalView | null {
   const payload = obj(parsed(s(r.payload_json)));
   const state = approvalState(r, now);
