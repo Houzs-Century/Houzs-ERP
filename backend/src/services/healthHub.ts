@@ -4,6 +4,9 @@ import { getDb, type DB } from "../db/client";
 import { aiServiceQuery, readJobs, readQueues, type JobRow, type QueueRow } from "./healthMeasures";
 import { scrubError, serviceVerdict, type ServiceStats } from "./serviceHealth";
 import { hubTarget } from "./itHub";
+import { failedLoginsSummary, type LoginsVerdict } from "./failedLogins";
+import { readDatabaseLoad } from "../routes/systemHealthDatabase";
+import { readServices, type ServiceRow } from "../routes/systemHealthServices";
 
 export const HEALTH_HUB_JOB = "health-hub";
 
@@ -56,6 +59,9 @@ export interface AiFailedCall {
 const DAY_MS = 86_400_000;
 const HUB_TIMEOUT_MS = 15_000;
 const MAX_LINES = 10;
+const CRASH_CRITICAL_USERS = 5;
+const DOWN_MIN_ATTEMPTS = 3;
+const OWN_CARD_SERVICES = ["email", "ai"];
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const lines = (all: string[]) => (all.length > 1 ? { detail: all.slice(1, MAX_LINES).join("; ") } : {});
@@ -147,6 +153,72 @@ export function aiCheck(stats: ServiceStats, groups: AiGroup[], hasKey: boolean,
   return { ...base, value: v.verdict === "critical" ? "Problem" : "Check", status: v.verdict, summary: all[0]!, ...lines(all) };
 }
 
+/** Pure: screens that failed to show in 24 h. Critical once enough different people hit one. */
+export function crashCheck(c: { users: number; pages: number; top: string | null }): HealthCheck {
+  const base = { key: "crashes", label: "Screen crashes" };
+  if (!c.users) return { ...base, value: "None", status: "ok", summary: "No screen crashed in 24h" };
+  return {
+    ...base,
+    value: plural(c.users, "user"),
+    status: c.users >= CRASH_CRITICAL_USERS ? "critical" : "warning",
+    summary: `${plural(c.users, "user")} saw a crashed screen on ${plural(c.pages, "page")} in 24h`,
+    ...(c.top ? { detail: `Most often: ${c.top}` } : {}),
+  };
+}
+
+/** Pure: the failed sign-ins card, with the panel's verdict. Counts only, never an email or address. */
+export function loginsCheck(s: { verdict: LoginsVerdict; failed_24h: number; rate_limited_24h: number }): HealthCheck {
+  return {
+    key: "logins",
+    label: "Failed sign-ins",
+    value: String(s.failed_24h),
+    status: s.verdict,
+    summary: `${plural(s.failed_24h, "failed sign-in")} in 24h, ${s.rate_limited_24h} stopped by the rate limit`,
+    ...(s.verdict === "ok" ? {} : { detail: "Open System Health, Failed sign-ins, to see which account is being tried" }),
+  };
+}
+
+type Measured = { ok: true; verdict: "ok" | "warning" | "critical" } | { ok: false };
+
+/** Pure: the database load card, the worst of the Database panel's verdicts.
+ *  A metric that could not be read is a warning: a dead database already shows as db.ok false. */
+export function databaseCheck(load: {
+  longTransactions: Measured; lockWaits: Measured; connections: Measured;
+}): HealthCheck {
+  const base = { key: "db_load", label: "Database load" };
+  const parts: Array<[string, Measured]> = [
+    ["Long-running transactions", load.longTransactions],
+    ["Waiting on locks", load.lockWaits],
+    ["Connections in use", load.connections],
+  ];
+  const of = (v: "warning" | "critical") => parts.filter(([, m]) => m.ok && m.verdict === v).map(([name]) => name);
+  const critical = of("critical");
+  const bad = [
+    ...critical.map((n) => `${n}: critical`),
+    ...of("warning").map((n) => `${n}: warning`),
+    ...parts.filter(([, m]) => !m.ok).map(([n]) => `${n}: could not be checked`),
+  ];
+  if (!bad.length) return { ...base, value: "OK", status: "ok", summary: "No long transactions, lock waits or connection pressure" };
+  return { ...base, value: String(bad.length), status: critical.length ? "critical" : "warning", summary: bad[0]!, ...lines(bad) };
+}
+
+/** Pure: the outside services card. Email and AI have their own cards. Critical
+ *  only when every one of several attempts failed; a single bad send is a warning. */
+export function servicesCheck(rows: ServiceRow[]): HealthCheck {
+  const base = { key: "services", label: "Outside services" };
+  const watched = rows.filter((r) => !OWN_CARD_SERVICES.includes(r.key));
+  const down = watched.filter((r) => (r.attempts_24h ?? 0) >= DOWN_MIN_ATTEMPTS && r.failures_24h === r.attempts_24h);
+  const shaky = watched.filter(
+    (r) => !down.includes(r) && (!r.ok || ((r.failures_24h ?? 0) > 0 && (r.status === "warning" || r.status === "critical"))),
+  );
+  const all = [
+    ...down.map((r) => `${r.name}: all ${r.attempts_24h} attempts failed in 24h`),
+    ...shaky.map((r) => (r.ok ? `${r.name}: ${r.failures_24h} of ${r.attempts_24h} attempts failed in 24h` : `${r.name}: could not be checked`)),
+  ];
+  if (!all.length) return { ...base, value: "OK", status: "ok", summary: "No outside service is failing" };
+  return { ...base, value: String(all.length), status: down.length ? "critical" : "warning", summary: all[0]!, ...lines(all) };
+}
+
 /** Pure: newest first, failed AI calls and jobs whose last run failed. */
 export function healthProblems(aiCalls: AiFailedCall[], jobs: JobRow[]): HealthProblem[] {
   const ai = aiCalls.map((c) => ({
@@ -180,7 +252,7 @@ export function buildHealthReport(m: {
   };
 }
 
-const unchecked = (key: string, label: string): HealthCheck => ({ key, label, value: "—", status: "critical", summary: "Could not be checked." });
+const unchecked = (key: string, label: string, status: HealthStatus = "critical"): HealthCheck => ({ key, label, value: "—", status, summary: "Could not be checked." });
 const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
 
 async function readAi(db: DB, cutoffIso: string) {
@@ -219,6 +291,20 @@ async function readAi(db: DB, cutoffIso: string) {
       status: f.http_status == null ? null : Number(f.http_status), error: f.error,
     })),
   };
+}
+
+async function readCrashes(db: DB, cutoffIso: string) {
+  const [r] = await db.execute<{ users: number; pages: number; top: string | null }>(sql`
+    -- company-scope: system-wide IT health counts, one page path and no row data
+    WITH crash AS (
+      SELECT user_id, route FROM public.client_errors
+       WHERE last_seen_at >= ${cutoffIso}
+         AND (message LIKE '[route-crash]%' OR message LIKE '[stale-chunk-persisted]%')
+    )
+    SELECT count(DISTINCT user_id)::int AS users, count(DISTINCT route)::int AS pages,
+           (SELECT route FROM crash GROUP BY route ORDER BY count(*) DESC, route LIMIT 1) AS top
+      FROM crash`);
+  return { users: Number(r.users), pages: Number(r.pages), top: r.top || null };
 }
 
 /** Measures with whatever still works: a failed part becomes a red card. Never throws. */
@@ -276,6 +362,38 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
   } catch {
     console.error("[health-hub] AI calls could not be read");
     checks.push(unchecked("ai", "AI"));
+  }
+  try {
+    if (!db) throw new Error("no database");
+    const crashes = await readCrashes(db, new Date(nowMs - DAY_MS).toISOString());
+    checks.push(crashCheck(crashes));
+    counts.users_with_crashes_24h = crashes.users;
+  } catch {
+    console.error("[health-hub] screen crashes could not be read");
+    checks.push(unchecked("crashes", "Screen crashes", "warning"));
+  }
+  try {
+    if (!db) throw new Error("no database");
+    const logins = await failedLoginsSummary(env);
+    checks.push(loginsCheck(logins));
+    counts.failed_logins_24h = logins.failed_24h;
+  } catch {
+    console.error("[health-hub] failed sign-ins could not be read");
+    checks.push(unchecked("logins", "Failed sign-ins", "warning"));
+  }
+  try {
+    if (!db) throw new Error("no database");
+    checks.push(databaseCheck(await readDatabaseLoad(db)));
+  } catch {
+    console.error("[health-hub] database load could not be read");
+    checks.push(unchecked("db_load", "Database load", "warning"));
+  }
+  try {
+    if (!db) throw new Error("no database");
+    checks.push(servicesCheck(await readServices(db)));
+  } catch {
+    console.error("[health-hub] outside services could not be read");
+    checks.push(unchecked("services", "Outside services", "warning"));
   }
 
   return buildHealthReport({ nowMs, db: dbState, checks, problems: healthProblems(ai?.failed ?? [], jobs), counts });

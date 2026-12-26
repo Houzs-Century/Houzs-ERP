@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { lt, sql } from "drizzle-orm";
+import { and, count, desc, gt, isNotNull, lt, max, sql } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb } from "../db/client";
 import { auth_failed_logins } from "../db/schema";
@@ -111,4 +111,50 @@ export function loginsVerdict(total24h: number, topEmailFailures24h: number[]): 
   if (worst >= EMAIL_CRITICAL_24H) return "critical";
   if (worst >= EMAIL_WARNING_24H || total24h > TOTAL_WARNING_24H) return "warning";
   return "ok";
+}
+
+const isRateLimited = sql`${auth_failed_logins.reason} IN ('rate_limited', 'totp_rate_limited')`;
+const in24h = sql`${auth_failed_logins.created_at} > now() - interval '24 hours'`;
+
+/** The Failed sign-ins panel's figures: 24 h and 7 d totals, top emails and addresses, verdict. */
+export async function failedLoginsSummary(env: Env) {
+  const t = auth_failed_logins;
+  const db = getDb(env);
+  const [totals, topEmails, topIps] = await Promise.all([
+    db
+      .select({
+        failed_24h: sql<number>`count(*) FILTER (WHERE ${in24h})`.mapWith(Number),
+        failed_7d: count(),
+        rate_limited_24h: sql<number>`count(*) FILTER (WHERE ${in24h} AND ${isRateLimited})`.mapWith(Number),
+        rate_limited_7d: sql<number>`count(*) FILTER (WHERE ${isRateLimited})`.mapWith(Number),
+      })
+      .from(t)
+      .where(gt(t.created_at, sql`now() - interval '7 days'`)),
+    db
+      .select({
+        email: t.email,
+        user_id: max(t.user_id),
+        failures: count(),
+        last_attempt_at: max(t.created_at),
+      })
+      .from(t)
+      .where(and(in24h, isNotNull(t.email)))
+      .groupBy(t.email)
+      .orderBy(desc(count()), desc(max(t.created_at)))
+      .limit(10),
+    db
+      .select({ ip: t.ip, failures: count(), last_attempt_at: max(t.created_at) })
+      .from(t)
+      .where(and(in24h, isNotNull(t.ip)))
+      .groupBy(t.ip)
+      .orderBy(desc(count()), desc(max(t.created_at)))
+      .limit(10),
+  ]);
+  const tot = totals[0] ?? { failed_24h: 0, failed_7d: 0, rate_limited_24h: 0, rate_limited_7d: 0 };
+  return {
+    verdict: loginsVerdict(tot.failed_24h, topEmails.map((r) => r.failures)),
+    ...tot,
+    top_emails_24h: topEmails,
+    top_ips_24h: topIps,
+  };
 }

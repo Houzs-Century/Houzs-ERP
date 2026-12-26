@@ -44,8 +44,8 @@ describe("slow request notes are a 10-minute summary", () => {
     vi.advanceTimersByTime(10 * 60_000);
     expect(sent.bodies).toHaveLength(1);
     expect(sent.bodies[0].events).toEqual([
-      expect.objectContaining({ message: "[slow 800ms+] GET /api/mfg-sales-orders/:id", count: 300, route: "" }),
-      expect.objectContaining({ message: "[slow 5s+] GET /api/announcements/banner", count: 40, route: "" }),
+      expect.objectContaining({ message: "[slow 800ms+] GET /api/mfg-sales-orders/:id", count: 300, route: "/" }),
+      expect.objectContaining({ message: "[slow 5s+] GET /api/announcements/banner", count: 40, route: "/" }),
     ]);
 
     vi.advanceTimersByTime(30 * 60_000);
@@ -81,5 +81,21 @@ describe("slow request notes are a 10-minute summary", () => {
     r.reportSlowRequest("GET", "/api/branding", 2500);
     window.dispatchEvent(new Event("pagehide"));
     expect(sent.bodies).toHaveLength(0);
+  });
+
+  test("the same API on two screens is two lines, each naming its screen", async () => {
+    const r = await freshReporter();
+    window.history.pushState({}, "", "/scm/sales-orders/SO-2612-004?tab=lines");
+    r.reportSlowRequest("GET", "/api/branding", 2500);
+    window.history.pushState({}, "", "/scm/sales-orders/SO-2612-009");
+    r.reportSlowRequest("GET", "/api/branding", 2500);
+    window.history.pushState({}, "", "/projects");
+    r.reportSlowRequest("GET", "/api/branding", 2500);
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(sent.bodies[0].events.map((e) => [e.route, e.message, e.count])).toEqual([
+      ["/scm/sales-orders/:id", "[slow 2s+] GET /api/branding", 2],
+      ["/projects", "[slow 2s+] GET /api/branding", 1],
+    ]);
+    window.history.pushState({}, "", "/");
   });
 });
