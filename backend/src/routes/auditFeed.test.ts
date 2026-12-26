@@ -41,6 +41,8 @@ function call(user: Row, opts: { origin?: string; companyId?: number; allowed?: 
       bind: (...args: unknown[]) => ({
         all: async () => {
           seen.push({ sql, args });
+          if (sql.includes("scm.staff")) return { results: [] };
+          if (sql.includes("FROM users")) return { results: [] };
           if (sql.includes("FROM audit_events")) return { results: EVENTS };
           if (sql.includes("scm.entity_audit_log")) return { results: ENTITY };
           if (sql.includes("scm.mfg_so_audit_log")) return { results: SO };
@@ -67,6 +69,28 @@ const SUPER = person(1, ["*"]);
 const BUYER = person(2, ["scm.access"], { "scm.procurement.po": "full" });
 const HR_READER = person(3, ["hr.employees.read"]);
 const NOBODY = person(4, []);
+
+describe("GET /api/audit-feed: whose changes", () => {
+  it("without \"*\" every source is narrowed to the reader's own rows", async () => {
+    const both = person(2, ["scm.access", "hr.employees.read"], { "scm.procurement.po": "full" });
+    const { seen, body } = await call(both, { companyId: 1 });
+    const events = seen.find((x) => x.sql.includes("FROM audit_events"));
+    expect(events?.sql).toContain("a.actor_id = ? AND a.impersonator_id IS NULL");
+    expect(events?.args.at(-1)).toBe(2);
+    for (const t of ["scm.entity_audit_log"]) {
+      const q = seen.find((x) => x.sql.includes(t));
+      expect(q?.sql).toContain("lower(trim(actor_name_snapshot)) = ?");
+      expect(q?.args).toContain("zztest 2");
+    }
+    expect((body as unknown as { own_only: boolean }).own_only).toBe(true);
+  });
+
+  it("a Super Admin reads everybody's", async () => {
+    const { seen, body } = await call(SUPER, { companyId: 1 });
+    expect(seen.some((x) => /actor_id = \?|actor_name_snapshot\)\)/.test(x.sql))).toBe(false);
+    expect((body as unknown as { own_only: boolean }).own_only).toBe(false);
+  });
+});
 
 describe("GET /api/audit-feed: each row through the reader's module read", () => {
   it("a person without a module's read sees none of its rows, even when the database hands them back", async () => {
@@ -104,7 +128,7 @@ describe("GET /api/audit-feed: each row through the reader's module read", () =>
     const one = await call(BUYER, { companyId: 7 });
     const scm = one.seen.find((x) => x.sql.includes("scm.entity_audit_log"));
     expect(scm?.sql).toMatch(/company_id = \?/);
-    expect(scm?.args.at(-1)).toBe(7);
+    expect(scm?.args).toContain(7);
     const none = await call(BUYER, { allowed: [] });
     expect(none.seen.some((x) => x.sql.includes("scm."))).toBe(false);
     const two = await call(BUYER, { allowed: [2, 3] });

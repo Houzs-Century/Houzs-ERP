@@ -8,6 +8,7 @@
 // reads an audit trail one document at a time (the History drawer,
 // /entity-audit-log/:type/:id); nothing could answer "what has been changed
 // across the company since Monday", which is the only question this one is for.
+// Only a Super Admin gets everybody's changes; anyone else gets their own.
 //
 // ── THE TRAP, AND THE WHOLE REASON THIS ENDPOINT EXISTS ──
 // The audit trail is NOT a staff signal. The stock-allocation recompute writes
@@ -49,6 +50,7 @@ import { scopeToCompany } from '../lib/companyScope';
 import { canViewScmFinance, hasHouzsPerm } from '../lib/houzs-perms';
 import { stripAuditFinance } from '../lib/finance-keys';
 import { classifyAuditAuthor, type AuditAuthor } from '../shared/audit-author';
+import { isOwnTrailRow, ownTrailOr, seesAllHistory, trailOwnerOf } from '../../services/own-history';
 
 export const changeLog = new Hono<{ Bindings: Env; Variables: Variables }>();
 changeLog.use('*', supabaseAuth);
@@ -164,13 +166,20 @@ export const changeLogHandler = async (
   const since = new Date(until.getTime() - hours * 3600_000);
   const sinceIso = since.toISOString();
 
+  const viewer = c.get('houzsUser');
+  const ownOnly = !seesAllHistory(viewer);
+  const owner = ownOnly && viewer ? await trailOwnerOf(c.env.DB, viewer) : null;
+  const ownOr = owner ? ownTrailOr(owner) : null;
+  const readsRows = !ownOnly || ownOr != null;
+  const mine = (r: Record<string, unknown>) => !ownOnly || (!!owner && isOwnTrailRow(owner, r));
+
   const sb = c.get('supabase');
   const rows: RawRow[] = [];
   let readStoppedEarly = false;
   const stoppedEarly = (total: number | null | undefined, got: number): boolean =>
     (total ?? got) > got;
 
-  if (docTypes.includes('SO')) {
+  if (readsRows && docTypes.includes('SO')) {
     let q = sb.from('mfg_so_audit_log')
       .select(
         'id, so_doc_no, action, actor_id, actor_name_snapshot, field_changes, status_snapshot, source, created_at',
@@ -180,11 +189,12 @@ export const changeLogHandler = async (
       .order('created_at', { ascending: false })
       .limit(ROW_CAP);
     q = scopeToCompany(q, c);
+    if (ownOr) q = q.or(ownOr);
     const { data, error, count } = await q;
     if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
     const soRows = (data ?? []) as unknown as Array<Record<string, unknown>>;
     readStoppedEarly ||= stoppedEarly(count, soRows.length);
-    for (const r of soRows) {
+    for (const r of soRows.filter(mine)) {
       rows.push({
         id: String(r.id),
         doc_no: String(r.so_doc_no ?? ''),
@@ -204,7 +214,7 @@ export const changeLogHandler = async (
   const entityTypes = docTypes
     .filter((t): t is keyof typeof ENTITY_DOC_TYPES => t !== 'SO')
     .map((t) => ENTITY_DOC_TYPES[t]);
-  if (entityTypes.length > 0) {
+  if (readsRows && entityTypes.length > 0) {
     let q = sb.from('entity_audit_log')
       .select(
         'id, entity_type, entity_id, entity_doc_no, action, actor_id, actor_name_snapshot, field_changes, status_snapshot, source, created_at',
@@ -215,6 +225,7 @@ export const changeLogHandler = async (
       .order('created_at', { ascending: false })
       .limit(ROW_CAP);
     q = scopeToCompany(q, c);
+    if (ownOr) q = q.or(ownOr);
     const { data, error, count } = await q;
     if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
     const entityRows = (data ?? []) as unknown as Array<Record<string, unknown>>;
@@ -222,7 +233,7 @@ export const changeLogHandler = async (
     const backToKey = new Map<string, ChangeLogDocType>(
       Object.entries(ENTITY_DOC_TYPES).map(([k, v]) => [v as string, k as ChangeLogDocType]),
     );
-    for (const r of entityRows) {
+    for (const r of entityRows.filter(mine)) {
       const key = backToKey.get(String(r.entity_type));
       if (!key) continue;
       rows.push({
@@ -301,6 +312,7 @@ export const changeLogHandler = async (
   return c.json({
     window: { since: sinceIso, until: until.toISOString(), hours },
     filters: { author, docTypes },
+    ownOnly,
     totals: {
       changesByPerson: personRows,
       changesBySystem: machineRows,

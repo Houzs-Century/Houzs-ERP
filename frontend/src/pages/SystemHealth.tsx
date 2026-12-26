@@ -87,6 +87,7 @@ type LedgerPayload = {
   error?: string;
 };
 type AuditFeed = {
+  own_only?: boolean;
   success: boolean;
   data: AuditRow[];
   summary: {
@@ -539,6 +540,7 @@ export function SystemHealth() {
                 </div>
               )}
 
+              {feed.data?.own_only && <p className="mb-2 text-[12px] text-ink-muted">Only the changes you made yourself are listed.</p>}
               {feed.loading && rows.length === 0 ? (
                 <ListSkeleton rows={4} />
               ) : rows.length === 0 ? (

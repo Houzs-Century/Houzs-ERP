@@ -161,7 +161,7 @@ export function TeamMemberProfile({
     return [...set].sort();
   }, [members, draft.department_id]);
 
-  const activity = useQuery<{ activity: ActivityRow[] }>(
+  const activity = useQuery<{ activity: ActivityRow[]; own_only?: boolean }>(
     `/api/users/${member.id}/activity`,
     () => api.get(`/api/users/${member.id}/activity`),
     [member.id],
@@ -821,12 +821,13 @@ export function TeamMemberProfile({
             <div className="rounded-lg border border-border bg-surface shadow-stone">
               <div className="border-b border-border-subtle px-5 py-3">
                 <Eyebrow>Activity Log</Eyebrow>
+                {activity.data?.own_only && <p className="mt-1 text-[12px] text-ink-muted">Only the changes you made yourself are shown.</p>}
               </div>
               {activity.loading ? (
                 <div className="p-5 text-[12.5px] text-ink-muted">Loading activity…</div>
               ) : (activity.data?.activity ?? []).length === 0 ? (
                 <div className="p-5 text-[12.5px] text-ink-muted">
-                  No recorded activity for this member yet.
+                  {activity.data?.own_only ? "You have no recorded changes on this member." : "No recorded activity for this member yet."}
                 </div>
               ) : (
                 <ul className="m-0 flex list-none flex-col p-0">

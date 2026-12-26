@@ -19,6 +19,7 @@ import {
   CL_DOC_TYPES,
   CL_WINDOWS,
   clActionLabel,
+  clEmptyText,
   clFieldLabel,
   clWhen,
   clTruncationNote,
@@ -137,18 +138,20 @@ export function MobileChangeLog({ onBack }: { onBack: () => void }) {
             </button>
           ))}
         </div>
-        <div className="chips" style={{ marginTop: 7 }}>
-          {AUTHORS.map((a) => (
-            <button
-              key={a.value}
-              onClick={() => setAuthor(a.value)}
-              className={author === a.value ? "chip on" : "chip"}
-              aria-pressed={author === a.value}
-            >
-              {a.label}
-            </button>
-          ))}
-        </div>
+        {!d?.ownOnly && (
+          <div className="chips" style={{ marginTop: 7 }}>
+            {AUTHORS.map((a) => (
+              <button
+                key={a.value}
+                onClick={() => setAuthor(a.value)}
+                className={author === a.value ? "chip on" : "chip"}
+                aria-pressed={author === a.value}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="chips" style={{ marginTop: 7 }}>
           <button
             onClick={() => setDocType("all")}
@@ -207,9 +210,7 @@ export function MobileChangeLog({ onBack }: { onBack: () => void }) {
             <>
               {d.documents.length === 0 ? (
                 <p style={{ fontSize: 12, color: "var(--mut)" }}>
-                  {author === "person"
-                    ? "No person changed a document in this period. The system's own automatic changes are under The system."
-                    : "Nothing was changed in this period."}
+                  {clEmptyText(d, author)}
                 </p>
               ) : (
                 <>

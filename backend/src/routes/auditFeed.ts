@@ -6,6 +6,7 @@ import { ENTITY_MODULES, entityModuleOf, EVENT_MODULES, eventModuleOf, HIDDEN_VA
 import { moneyKeyHidden, redactMoney, redactSecrets, SECRET_KEY, type MoneySight } from "../services/mcp-access";
 import { isSuperAdmin } from "../services/mcp-approval-oversight";
 import { hasPermission } from "../services/permissions";
+import { ownEventSql, ownTrailSql, seesAllHistory, trailOwnerOf } from "../services/own-history";
 import { scmAreaReadable } from "../scm/middleware/area-guard";
 import { activeCompanyId, allowedCompanyIds } from "../scm/lib/companyScope";
 import { classifyAuditAuthor } from "../scm/shared/audit-author";
@@ -114,13 +115,14 @@ function companyClause(c: Context<HonoEnv>): { sql: string; binds: unknown[] } |
 
 const inList = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 
-/** The whole-system change feed (audit_events, scm.entity_audit_log, scm.mfg_so_audit_log) through this person's module reads. */
+/** The change feed (audit_events, scm.entity_audit_log, scm.mfg_so_audit_log) through this person's module reads; own changes only unless Super Admin. */
 export async function readFeed(c: Context<HonoEnv>, opts: { hours: number; module: string; q: string; people: boolean; limit: number }): Promise<{ items: FeedItem[]; modules: string[]; since: string }> {
   const u = c.get("user") as AuthUser;
   const v = viewerOf(u);
   const sight = moneySightOf(u);
   const db = c.env.DB;
   const since = new Date(Date.now() - opts.hours * 3600_000).toISOString();
+  const all = seesAllHistory(u);
   const items: FeedItem[] = [];
   const modules = new Set<string>();
   const wants = (m: AuditModule) => mayReadAudit(m, v) && (modules.add(m.module), !opts.module || opts.module === m.module);
@@ -130,9 +132,11 @@ export async function readFeed(c: Context<HonoEnv>, opts: { hours: number; modul
   if (v.superAdmin) modules.add("security");
   if (eventTypes.length || securityOk) {
     const where = securityOk ? (opts.module === "security" ? `(a.entity_type IS NULL OR a.entity_type NOT IN (${inList(EVENT_TYPES.length)}))` : "TRUE") : `a.entity_type IN (${inList(eventTypes.length)})`;
-    const binds = securityOk ? (opts.module === "security" ? EVENT_TYPES : []) : eventTypes;
+    const binds: unknown[] = securityOk ? (opts.module === "security" ? [...EVENT_TYPES] : []) : [...eventTypes];
+    const mine = all ? "" : ` AND ${ownEventSql("a.")}`;
+    if (!all) binds.push(u.id);
     const r = await db
-      .prepare(`SELECT a.id, a.created_at, a.actor_id, u.name AS actor_name, a.action, a.entity_type, a.entity_id, a.summary, a.meta FROM audit_events a LEFT JOIN users u ON u.id = a.actor_id WHERE a.created_at > ? AND ${where} ORDER BY a.created_at DESC LIMIT ${PER_SOURCE}`)
+      .prepare(`SELECT a.id, a.created_at, a.actor_id, u.name AS actor_name, a.action, a.entity_type, a.entity_id, a.summary, a.meta FROM audit_events a LEFT JOIN users u ON u.id = a.actor_id WHERE a.created_at > ? AND ${where}${mine} ORDER BY a.created_at DESC LIMIT ${PER_SOURCE}`)
       .bind(since, ...binds)
       .all<Obj>();
     for (const row of r.results) {
@@ -155,11 +159,12 @@ export async function readFeed(c: Context<HonoEnv>, opts: { hours: number; modul
 
   const scope = companyClause(c);
   const entityTypes = ENTITY_TYPES_SEEN.filter((t) => wants(entityModuleOf(t)));
+  const own = all || !scope || !(entityTypes.length || wants(SALES_ORDER_MODULE)) ? { sql: "", binds: [] } : ownTrailSql(await trailOwnerOf(db, u));
   if (scope && entityTypes.length) {
     // company-scope: scope.sql from companyClause (active company, else the granted list; none granted = no read)
     const r = await db
-      .prepare(`SELECT id, entity_type, entity_id, entity_doc_no, action, actor_name_snapshot, field_changes, status_snapshot, created_at FROM scm.entity_audit_log WHERE created_at > ? AND entity_type IN (${inList(entityTypes.length)})${scope.sql} ORDER BY created_at DESC LIMIT ${PER_SOURCE}`)
-      .bind(since, ...entityTypes, ...scope.binds)
+      .prepare(`SELECT id, entity_type, entity_id, entity_doc_no, action, actor_name_snapshot, field_changes, status_snapshot, created_at FROM scm.entity_audit_log WHERE created_at > ? AND entity_type IN (${inList(entityTypes.length)})${scope.sql}${own.sql} ORDER BY created_at DESC LIMIT ${PER_SOURCE}`)
+      .bind(since, ...entityTypes, ...scope.binds, ...own.binds)
       .all<Obj>();
     for (const row of r.results) {
       const m = entityModuleOf(s(row.entity_type));
@@ -182,8 +187,8 @@ export async function readFeed(c: Context<HonoEnv>, opts: { hours: number; modul
   if (scope && wants(so)) {
     // company-scope: scope.sql from companyClause (active company, else the granted list; none granted = no read)
     const r = await db
-      .prepare(`SELECT id, so_doc_no, action, actor_name_snapshot, field_changes, status_snapshot, created_at FROM scm.mfg_so_audit_log WHERE created_at > ?${scope.sql} ORDER BY created_at DESC LIMIT ${PER_SOURCE}`)
-      .bind(since, ...scope.binds)
+      .prepare(`SELECT id, so_doc_no, action, actor_name_snapshot, field_changes, status_snapshot, created_at FROM scm.mfg_so_audit_log WHERE created_at > ?${scope.sql}${own.sql} ORDER BY created_at DESC LIMIT ${PER_SOURCE}`)
+      .bind(since, ...scope.binds, ...own.binds)
       .all<Obj>();
     for (const row of r.results)
       items.push({
@@ -211,7 +216,7 @@ export async function readFeed(c: Context<HonoEnv>, opts: { hours: number; modul
 const EVENT_TYPES = Object.keys(EVENT_MODULES);
 const ENTITY_TYPES_SEEN = [...ENTITY_MODULES.keys()];
 
-/** GET /api/audit-feed: who changed what across the ERP, through the person's own module reads. Read-only. */
+/** GET /api/audit-feed: who changed what (own changes only unless Super Admin), through the person's own module reads. Read-only. */
 export const auditFeedRoutes = new Hono<HonoEnv>();
 
 auditFeedRoutes.get("/", async (c) => {
@@ -223,5 +228,5 @@ auditFeedRoutes.get("/", async (c) => {
   const l = Number(c.req.query("limit"));
   const limit = Number.isFinite(l) && l > 0 ? Math.min(Math.floor(l), FEED_LIMIT.max) : FEED_LIMIT.default;
   const r = await readFeed(c, { hours, module, q, people, limit });
-  return c.json({ window: { since: r.since, hours }, modules: r.modules, items: r.items });
+  return c.json({ window: { since: r.since, hours }, modules: r.modules, items: r.items, own_only: !seesAllHistory(c.get("user") as AuthUser) });
 });

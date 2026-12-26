@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   buildChangeLogQs,
   clActionLabel,
+  clEmptyText,
   clFieldLabel,
   clWhen,
   clTruncationNote,
@@ -130,5 +131,15 @@ describe("the query string", () => {
   it("adds the document type only when one is chosen", () => {
     expect(buildChangeLogQs({ hours: 24, author: "all", docType: "DO" }))
       .toBe("?hours=24&author=all&docType=DO");
+  });
+});
+
+describe("a reader who sees only their own changes", () => {
+  it("is told the list is theirs, with no count of anyone else", () => {
+    const s = clVerdict({ ...response({ changesByPerson: 4, people: 1 }), ownOnly: true });
+    expect(s).toContain("4 change(s) of yours");
+    expect(s).toContain("Only your own changes are shown here.");
+    expect(s).not.toContain("system");
+    expect(clEmptyText({ ...response(), ownOnly: true }, "person")).toBe("You have no recorded changes in this period.");
   });
 });
