@@ -282,6 +282,7 @@ function objectLiteralKeys(node, sf, byName, depth) {
   if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) return objectLiteralKeys(node.expression, sf, byName, depth);
   if (ts.isCallExpression(node)) {
     const callee = node.expression;
+    if (ts.isIdentifier(callee) && callee.text === "patchOf") return objectLiteralKeys(node.arguments[0], sf, byName, depth + 1);
     if (ts.isPropertyAccessExpression(callee)) {
       const name = callee.name.text;
       if (name === "object" && node.arguments[0] && ts.isObjectLiteralExpression(node.arguments[0])) {
