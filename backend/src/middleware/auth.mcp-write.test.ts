@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import type { Env } from "../types";
 import { auth, requireAnyPermission } from "./auth";
 import { writeOutcome } from "../services/mcp-write-actions";
+import { MCP_REPLY_READ_HEADER } from "../services/mcp-access";
 import { ACTION_ALLOWLIST, MCP_ACTION_HEADER, MCP_INNER_HEADER, armAction, mcpInnerSecret, rememberVerified } from "../services/mcp-inner";
 
 const TOKEN = "hzmcp_test_token_write_fence";
@@ -49,6 +50,20 @@ describe("AI Connector write fence (middleware/auth.ts)", () => {
   it("refuses an action id that was never armed", async () => {
     const res = await call(makeApp(), "POST", "/api/meetings/meetings", { [MCP_INNER_HEADER]: mcpInnerSecret(), [MCP_ACTION_HEADER]: "mcpx_never" });
     expect(res.status).toBe(403);
+  });
+
+  it("lets propose_mail_reply read a mail thread, and nobody else", async () => {
+    const app = makeApp();
+    app.get("/api/mail-center/*", (c) => c.json({ reached: true }));
+    const inner = { [MCP_INNER_HEADER]: mcpInnerSecret() };
+    const reply = { ...inner, [MCP_REPLY_READ_HEADER]: "1" };
+    for (const p of ["/api/mail-center/threads?q=abc", "/api/mail-center/threads/3f2a-11"]) {
+      expect((await call(app, "GET", p, reply)).status).toBe(200);
+      expect((await call(app, "GET", p, inner)).status).toBe(403);
+      expect((await call(app, "GET", p, { [MCP_REPLY_READ_HEADER]: "1" })).status).toBe(403);
+    }
+    for (const p of ["/api/mail-center/addresses", "/api/mail-center/threads/a/attachments", "/api/totp/status"]) expect((await call(app, "GET", p, reply)).status).toBe(403);
+    expect((await call(app, "GET", "/api/mail-center/compose/senders", inner)).status).toBe(200);
   });
 
   it("admits the armed action once, on its own allowlisted route", async () => {

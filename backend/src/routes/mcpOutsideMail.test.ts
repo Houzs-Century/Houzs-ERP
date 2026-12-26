@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { confirmTool } from "./mcp";
 import { ACTIONS_KEY } from "../services/mcp-store";
 import { outsideRecipients } from "../services/mcpOutsideMail";
+import { approvalHistory, approvalView } from "../services/mcp-approvals";
 
 const run = async (kind: string, body: unknown) => {
   const seen: string[] = [];
@@ -39,5 +40,23 @@ describe("mail prepared by the AI", () => {
   it("counts anyone outside our own companies, and nothing for other actions", () => {
     expect(outsideRecipients("email", { to: ["a@houzscentury.com", "x@y.com"] })).toEqual(["x@y.com"]);
     expect(outsideRecipients("note", { to: ["x@y.com"] })).toEqual([]);
+  });
+
+  const now = Date.parse("2026-12-26T03:00:00Z");
+  const row = { id: "mcpx_1", kind: "mail_reply", payload_json: JSON.stringify({ company: "HOUZS", body: { to: ["zz@y.com"], cc: [], text: "It arrives on Friday.\nThank you" }, summary: "Reply to a Mail Center email.\nFrom mailbox: us@houzs.test\nTo: zz@y.com\nSubject: Re: Sofa\nIt arrives on Friday." }), summary: "Reply", created_at: "2026-12-26T02:59:00Z", expires_at: "2026-12-27T02:59:00Z", used_at: null, outcome: "awaiting_approval" };
+
+  it("shows on the person's approval list with who it goes to and every word of it", async () => {
+    let asked = "";
+    const st = { bind: () => st, all: async () => ({ results: /kind IN \([^)]*'mail_reply'/.test(asked) ? [row] : [] }) };
+    const DB = { prepare: (sql: string) => ((asked = sql), st) } as unknown as Parameters<typeof approvalHistory>[0];
+    const [v] = await approvalHistory(DB, 9, now);
+    expect(v).toMatchObject({ id: "mcpx_1", state: "waiting", title: "Send an email outside the company to zz@y.com", module: "mail", lines: ["From mailbox: us@houzs.test"] });
+    expect(v?.pairs.map((p) => `${p.field}: ${p.after}`)).toEqual(["To: zz@y.com", "Subject: Re: Sofa", "Message: It arrives on Friday.\nThank you"]);
+    expect(v?.canRetry).toBeUndefined();
+  });
+
+  it("is listed as expired after its day, and keeps how it ended", () => {
+    expect(approvalView(row, now + 2 * 86_400_000)?.state).toBe("expired");
+    expect(approvalView({ ...row, used_at: "2026-12-26T03:01:00Z", outcome: "done", outcome_note: "HTTP 200" }, now)?.state).toBe("done");
   });
 });

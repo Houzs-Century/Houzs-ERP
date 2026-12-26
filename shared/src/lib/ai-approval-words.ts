@@ -6,6 +6,7 @@ const MODULES: Record<string, string> = {
   admin: "Administration",
   assr: "Service cases",
   communication: "Announcements",
+  mail: "Mail Center",
   consignment: "Consignment",
   delivery: "Delivery",
   fleet: "Fleet",

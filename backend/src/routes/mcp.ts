@@ -54,7 +54,7 @@ import { filePart, fileUri, partArg, type FileItem, type ImageItem, type Resourc
 import { deliverySummaryReads, docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, salesSummaryReads, searchResults, type Window } from "../services/mcp-quick";
 import { METRIC_DEFINITION_TOOL, METRIC_RULE, metricDefinition, withMetricsResult } from "../services/mcp-metrics";
 import { maskingReads } from "../services/mcp-masked-money";
-import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
+import { classifyPath, DATA_NOTICE, MCP_REPLY_READ_HEADER, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
 import {
   claimPendingAction,
   peekPendingAction,
@@ -618,6 +618,14 @@ const innerGet = (c: Context<HonoEnv>, token: string, pathWithQuery: string, com
   innerReads.set(c, (innerReads.get(c) ?? 0) + 1);
   return innerCall(c, token, pathWithQuery, company, null);
 };
+const replyThreadGet = async (c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null): Promise<Response> => {
+  innerReads.set(c, (innerReads.get(c) ?? 0) + 1);
+  if (!appRef) throw new Error("MCP app not initialised");
+  const k = callerOf(c);
+  const headers: Record<string, string> = { authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret(), [MCP_REPLY_READ_HEADER]: "1", [STRICT_COMPANY_HEADER]: "1", accept: "application/json" };
+  if (company) headers["X-Company-Id"] = company;
+  return appRef.fetch(new Request(k.origin + pathWithQuery, { method: "GET", headers }), k.env, k.ctx);
+};
 
 export type ReadValue =
   | { ok: true; status: number; value: unknown; removed: string[]; target: string }
@@ -1068,7 +1076,7 @@ async function threadIdFor(c: Context<HonoEnv>, token: string, args: Record<stri
   if (given) return THREAD_ID_RE.test(given) ? { ok: true, id: given } : { ok: false, out: { result: text("That is not a Mail Center thread id.", true), status: 400, note: "", target } };
   const q = typeof args.thread_search === "string" ? args.thread_search.trim().slice(0, 100) : "";
   if (q.length < 2) return { ok: false, out: { result: text("Give thread_id, or thread_search (subject, sender name or email) to find the email.", true), status: 400, note: "", target } };
-  const res = await innerGet(c, token, `/api/mail-center/threads?${new URLSearchParams({ q, page: "1", pageSize: "6" }).toString()}`, company);
+  const res = await replyThreadGet(c, token, `/api/mail-center/threads?${new URLSearchParams({ q, page: "1", pageSize: "6" }).toString()}`, company);
   if (res.status === 401 || res.status === 403) return { ok: false, out: { result: text("Not available to your role: you may not use the Mail Center.", true), status: res.status, note: "no permission", target } };
   const list = res.ok ? await jsonOrNull(res, "mail threads") : null;
   if (!res.ok || list === null) return { ok: false, out: { result: text(`Your Mail Center could not be searched (HTTP ${res.status}).`, true), status: 502, note: "threads unreadable", target } };
@@ -1084,7 +1092,7 @@ async function proposeWriteTool(c: Context<HonoEnv>, id: Identity, token: string
   if (kind === "mail_reply") {
     const tid = await threadIdFor(c, token, args, company);
     if (!tid.ok) return tid.out;
-    const [det, snd] = await Promise.all([innerGet(c, token, `/api/mail-center/threads/${encodeURIComponent(tid.id)}`, company), innerGet(c, token, "/api/mail-center/compose/senders", company)]);
+    const [det, snd] = await Promise.all([replyThreadGet(c, token, `/api/mail-center/threads/${encodeURIComponent(tid.id)}`, company), innerGet(c, token, "/api/mail-center/compose/senders", company)]);
     if (det.status === 401 || det.status === 403) return { result: text("Not available to your role: you may not use the Mail Center.", true), status: det.status, note: "no permission", target };
     if (det.status === 404) return { result: text("That email is not in your Mail Center mailboxes.", true), status: 404, note: "thread not found", target };
     const detail = det.ok ? await jsonOrNull(det, "mail thread") : null;

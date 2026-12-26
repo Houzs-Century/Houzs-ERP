@@ -1,6 +1,7 @@
 import { mayReceive } from "./mcp-actions";
 
 const MAIL_KINDS: ReadonlySet<string> = new Set(["email", "mail_reply"]);
+export const isMailKind = (kind: string): boolean => MAIL_KINDS.has(kind);
 
 /** An email or reply with anyone outside our own companies waits for the person's Approve click in the ERP. */
 export function outsideRecipients(kind: string, body: unknown): string[] {
