@@ -40,7 +40,10 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
+      backend_proved: ${{ steps.proved.outputs.backend_proved }}
+      frontend_proved: ${{ steps.proved.outputs.frontend_proved }}
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       last_backend_sha: ${{ steps.released.outputs.sha }}
@@ -166,42 +169,43 @@ jobs:
               - 'shared/**'
               - '.github/workflows/deploy.yml'
 
-  # The deploy used to run `npm test` inline, unsharded: 201 files, one at a
-  # time (fileParallelism:false + maxWorkers:1, deliberate — see
-  # backend/vitest.config.mts on the workerd RPC starvation cliff). Measured on
-  # four consecutive releases: the backend job took 19m35s - 21m38s, and the
-  # test step was most of it. ci.yml already shards the SAME command four ways
-  # on every PR; the deploy just never did.
-  #
-  # Same command, same shard count, same runner image — only the fan-out is new.
-  # The shard count comes from strategy.job-total, so changing the matrix here
-  # cannot silently disagree with the slicing, exactly as ci.yml does it.
-  #
-  # THE LIGHT SUITE RAN FOUR TIMES HERE, and nobody had asked it to (found
-  # 2026-09-15, docs/ci-fast-lane.md). `npm test` is
-  # `vitest run --config vitest.light.config.mts && vitest run`, and npm appends
-  # `-- --shard=i/4` to the LAST command only — the trap
-  # backend/tests/scaleRealSchemaContract.test.mjs describes for ci.yml. So each
-  # of the four shards ran ALL 811 light files (112-152s each, deploy run
-  # 34874575924's logs) before its quarter of the workers suite. Same files now,
-  # run once: `backend-light-tests` runs the light project whole, this matrix
-  # shards the workers project, and `backend` asserts BOTH succeeded.
+      - name: Which tests did this exact commit already pass in the merge queue?
+        id: proved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-tests-proved.mjs
+
+  # The merge queue runs both suites on the commit it then puts on main, so a release
+  # repeats a suite only when that proof is missing (2026-12-26: the repeat was most of a
+  # release's 11 minutes). One leg then still runs and answers `success`, so the checks
+  # below stay as strict as they were: skipped or failed never publishes.
   backend-light-tests:
     needs: changes
     if: ${{ github.ref == 'refs/heads/main' && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.last_backend_sha == '') }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.changes.outputs.backend_proved == 'true' && '[1]' || '[1,2,3,4]') }}
     defaults:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - if: ${{ needs.changes.outputs.backend_proved == 'true' }}
+        working-directory: .
+        run: echo "This commit passed these tests in the merge queue."
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        uses: actions/checkout@v7
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: backend/package-lock.json
-      - run: npm ci
-      - run: npm run test:light
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        run: npm ci
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        run: npm run test:light -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   backend-tests:
     needs: changes
@@ -216,16 +220,23 @@ jobs:
       # is worth the extra minute.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(needs.changes.outputs.backend_proved == 'true' && '[1]' || '[1,2,3,4,5]') }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - if: ${{ needs.changes.outputs.backend_proved == 'true' }}
+        working-directory: .
+        run: echo "This commit passed these tests in the merge queue."
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        uses: actions/checkout@v7
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: backend/package-lock.json
-      - run: npm ci
-      - run: npm run test:workers -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        run: npm ci
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        run: npm run test:workers -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   backend:
     needs: [changes, backend-light-tests, backend-tests]
@@ -425,16 +436,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: ${{ fromJSON(needs.changes.outputs.frontend_proved == 'true' && '[1]' || '[1,2,3,4,5]') }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - if: ${{ needs.changes.outputs.frontend_proved == 'true' }}
+        working-directory: .
+        run: echo "This commit passed these tests in the merge queue."
+      - if: ${{ needs.changes.outputs.frontend_proved != 'true' }}
+        uses: actions/checkout@v7
+      - if: ${{ needs.changes.outputs.frontend_proved != 'true' }}
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npx vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - if: ${{ needs.changes.outputs.frontend_proved != 'true' }}
+        run: npm ci
+      - if: ${{ needs.changes.outputs.frontend_proved != 'true' }}
+        run: npx vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # SCREENS GO OUT ONLY BEHIND A RELEASED SERVER. The rule is decided here and
   # nowhere else (scripts/lib/release-gate.mjs, tested per result combination).

@@ -51,7 +51,7 @@ function run(sql: string, args: unknown[]): Row[] {
   const table = tableOf(sql);
   touched.push(table);
   if (table === "contractor_share_tokens") {
-    return args[0] === TOKEN ? [{ contractor: MINE, revoked_at: null }] : [];
+    return args[0] === TOKEN ? [{ contractor: MINE, revoked_at: null, created_at: new Date().toISOString() }] : [];
   }
   if (table === "projects") {
     const byId = /WHERE id = \?/.test(sql);

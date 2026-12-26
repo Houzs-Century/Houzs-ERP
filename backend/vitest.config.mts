@@ -153,6 +153,8 @@ export default defineConfig(async () => {
         provider: "istanbul",
         all: true,
         include: includeGlobsFor("backend", "backend"),
+        // The other project's test files are not sources: instrumenting one with vi.hoisted breaks the whole report.
+        exclude: ["**/*.test.*"],
         reporter: ["text-summary", "json"],
         reportsDirectory: "./coverage/workers",
       },

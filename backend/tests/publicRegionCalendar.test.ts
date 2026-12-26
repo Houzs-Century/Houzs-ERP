@@ -48,9 +48,9 @@ function run(sql: string, args: unknown[]): Row[] {
   const table = tableOf(sql);
   touched.push(table);
   if (table === "region_share_tokens") {
-    if (args[0] === TOKEN) return [{ region: "sabah-sarawak", revoked_at: null }];
+    if (args[0] === TOKEN) return [{ region: "sabah-sarawak", revoked_at: null, created_at: new Date().toISOString() }];
     if (args[0] === REVOKED) return [{ region: "sabah-sarawak", revoked_at: "2026-12-01 00:00:00" }];
-    if (args[0] === STALE) return [{ region: "no-such-region", revoked_at: null }];
+    if (args[0] === STALE) return [{ region: "no-such-region", revoked_at: null, created_at: new Date().toISOString() }];
     return [];
   }
   if (table === "projects") {
