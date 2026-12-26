@@ -3,13 +3,13 @@ import type { Env } from "../types";
 import { requirePermission } from "../middleware/auth";
 import { scrubError } from "../services/serviceHealth";
 import {
-  SLOW_MS, readAeAnswer, routeLines, routeSql, totalsSql, writeRouteCompanySql, type AeRow,
+  SLOW_MS, egressLines, egressSql, readAeAnswer, routeLines, routeSql, totalsSql, writeRouteCompanySql, type AeRow,
 } from "../../scripts/lib/slow-routes.mjs";
 
-const WINDOWS = [["24h", 1], ["7d", 7]] as const;
 const MIN_COUNT = 20;
 const TOP = 15;
 const EVERY_ROUTE = 1000;
+const MAX_HOSTS = 30;
 const AE_TIMEOUT_MS = 10_000;
 const REFUSED = "Cloudflare refused the token. AE_QUERY_TOKEN needs the permission Account Analytics: Read.";
 
@@ -56,13 +56,18 @@ app.get("/perf", requirePermission("*"), async (c) => {
     return c.json({ configured: false as const, needs });
   }
   try {
-    const [day, week] = await Promise.all(WINDOWS.map(([, days]) => readWindow({ accountId, token }, days)));
+    const [day, week, hosts] = await Promise.all([
+      readWindow({ accountId, token }, 1),
+      readWindow({ accountId, token }, 7),
+      ask({ accountId, token }, egressSql(1, MAX_HOSTS)),
+    ]);
     return c.json({
       configured: true as const,
       ok: true as const,
       slowMs: SLOW_MS,
       minCount: MIN_COUNT,
-      windows: { "24h": day!, "7d": week! },
+      windows: { "24h": day, "7d": week },
+      egress: egressLines(hosts),
     });
   } catch (e) {
     console.error("[health/perf]", e);

@@ -26,11 +26,14 @@ type PerfWindow = {
   writesByCompany: PerfRoute[];
 };
 
+/** One outside host over the last 24 hours. */
+export type PerfHost = { host: string; n: number; failures: number; avg: string; max: string };
+
 /** The answer of GET /api/admin/health/perf: not set up, unreadable, or the figures. */
 export type PerfPayload =
   | { configured: false; needs: string[] }
   | { configured: true; ok: false; error: string }
-  | { configured: true; ok: true; slowMs: number; minCount: number; windows: Record<PerfRange, PerfWindow> };
+  | { configured: true; ok: true; slowMs: number; minCount: number; windows: Record<PerfRange, PerfWindow>; egress?: PerfHost[] };
 
 type PerfRange = "24h" | "7d";
 const RANGE_LABEL: Record<PerfRange, string> = { "24h": "Last 24 hours", "7d": "Last 7 days" };
@@ -74,6 +77,45 @@ function RouteTable({ title, hint, rows, company }: { title: string; hint: strin
                   <td className={cn("whitespace-nowrap py-2 text-right", Number(r["over3s%"]) > 0 && "font-semibold text-err")}>
                     {r["over3s%"] === "-" ? "—" : `${r["over3s%"]}%`}
                   </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OutsideTable({ rows }: { rows: PerfHost[] }) {
+  return (
+    <div className="mt-5">
+      <div className="text-[13px] font-semibold text-ink">Outside services</div>
+      <div className="text-[11px] text-ink-muted">
+        Calls the system made to other services in the last 24 hours. Failed means an error answer, no answer, or too slow to wait for.
+      </div>
+      {rows.length === 0 ? (
+        <div className="py-3 text-[12px] text-ink-muted">No calls recorded yet.</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="mt-2 w-full text-[12px]">
+            <thead>
+              <tr className="border-b border-border text-left text-[10px] font-semibold uppercase tracking-brand text-ink-muted">
+                <th className="py-2 pr-3">Service address</th>
+                <th className="py-2 pr-3 text-right">Calls</th>
+                <th className="py-2 pr-3 text-right">Failed</th>
+                <th className="py-2 pr-3 text-right">Average wait</th>
+                <th className="py-2 text-right">Longest wait</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.host} className="border-b border-border/60 last:border-0">
+                  <td className="break-all py-2 pr-3 font-mono text-[11px] text-ink">{r.host}</td>
+                  <td className="py-2 pr-3 text-right font-semibold text-ink">{r.n.toLocaleString()}</td>
+                  <td className={cn("py-2 pr-3 text-right", r.failures > 0 && "font-semibold text-err")}>{r.failures.toLocaleString()}</td>
+                  <td className="whitespace-nowrap py-2 pr-3 text-right">{secs(r.avg)}</td>
+                  <td className="whitespace-nowrap py-2 text-right">{secs(r.max)}</td>
                 </tr>
               ))}
             </tbody>
@@ -152,6 +194,7 @@ export function PerformancePanel() {
           </>
         )
       )}
+      {ready && <OutsideTable rows={ready.egress ?? []} />}
     </div>
   );
 }

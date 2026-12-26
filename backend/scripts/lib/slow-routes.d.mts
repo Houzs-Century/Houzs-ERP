@@ -7,6 +7,7 @@ export const SLOW_MS: number;
 export function routeSql(days: number, limit: number): string;
 export function writeRouteCompanySql(days: number, limit: number): string;
 export function totalsSql(days: number): string;
+export function egressSql(days: number, limit: number): string;
 
 export type AeRow = Record<string, unknown> & { n: number; points: number; p95: number; over_slow: number };
 export type AeAnswer =
@@ -30,3 +31,12 @@ export interface RouteLine {
   db_n: string;
 }
 export function routeLines(rows: AeRow[]): RouteLine[];
+
+export interface HostLine {
+  host: string;
+  n: number;
+  failures: number;
+  avg: string;
+  max: string;
+}
+export function egressLines(rows: AeRow[]): HostLine[];
