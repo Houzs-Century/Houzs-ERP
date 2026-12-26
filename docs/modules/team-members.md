@@ -39,6 +39,8 @@ Sales-Director carve-out for their own department.
   Invitations table lists the latter (expired rows included) — counts can
   legitimately differ.
 
+Switching an account off (`PATCH` `status: disabled`, or `DELETE`) leaves booth cashier entries as they are: they are a separate list. The answer names, in `booth_cashiers`, each entry still on in the admin's companies with the same phone number or name (`services/boothCashiers.ts`; `booth_cashiers_unchecked` when the list could not be read), and the Team screens say so with a way to open it (`hooks/useBoothCashierNotice.ts`).
+
 ## Permissions
 
 - `users.read` (or the Sales-Director carve-out) — see the lists.
@@ -95,6 +97,8 @@ read `lib/resetTwoStep.ts`.
 - `POST /api/pos/set-pin` (your own) takes `current_pin` or
   `confirm_password`. Setting (own or admin) and removing a
   PIN write `user.pos_pin.self_set` / `.set` / `.clear`, never the PIN.
+
+On a phone the same card is under the member's actions (`frontend/src/mobile/MobilePosPin.tsx` in `MemberAccountActions.tsx`), for the same people and the same members.
 
 ## Crew PIN sign-in (staff code + PIN)
 

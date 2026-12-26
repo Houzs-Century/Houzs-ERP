@@ -93,6 +93,7 @@ export const threeplApi = {
     call<{ email: string; token?: string; expiresAt?: string; me?: Me }>("POST", "/auth/link/use", { token, password }),
   me: () => call<Me>("GET", "/auth/me", null),
   signOut: () => call<{ ok: true }>("POST", "/auth/logout", {}),
+  changePassword: (current: string, next: string) => call<{ token: string; expiresAt: string }>("POST", "/auth/password", { current, next }),
   deliveries: () => call<{ rows: DeliveryJob[] }>("GET", "/deliveries", null),
   setDate: (key: string, date: string) => call<{ ok: true; plannedDate: string }>("POST", "/deliveries/date", { key, date }),
   doPdf: async (key: string) => (await send("GET", `/deliveries/${encodeURIComponent(key)}/pdf`, null)).blob(),

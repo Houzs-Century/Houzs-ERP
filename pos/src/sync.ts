@@ -6,11 +6,12 @@
  * WiFi says online and answers HTML), every sale once online, Sync now, and
  * a timer. Then the heartbeat every N minutes while online. A sale the ERP
  * rejects keeps its reason on the record and stops blocking the rest. */
+import { refreshCashiers } from "./cashierRefresh";
 import { failureWords } from "./failureWords";
 import { deviceApi, erpReachable } from "./api";
 import { encryptBackup, tokenHash, writeBackupToFolder, type BackupFile } from "./backup";
 import { idb, storageEstimate } from "./db";
-import { loadDeviceState, platformName, refreshBundle, saveDeviceState, stateFromBundle } from "./deviceStore";
+import { loadDeviceState, platformName, refreshBundle, saveDeviceState, saveLastSync, stateFromBundle } from "./deviceStore";
 import { lostTerminal, requestRefused, type LostTerminal } from "./reconnectRules";
 import { APP_VERSION } from "./pwa";
 import type { SaleRecord } from "./sale";
@@ -99,10 +100,10 @@ export function syncNow(reason: string): Promise<void> {
           await saveSale({ ...s, synced_at: res.at, sync_error: r.stock_warning ?? null });
         }
       }
-      const next = { ...state, last_sync_at: new Date().toISOString() };
-      await saveDeviceState(next);
-      for (const fn of stateListeners) fn(next);
-      set({ last_sync_at: next.last_sync_at, last_result: { accepted, duplicates, rejected }, last_error: lastError });
+      const at = new Date().toISOString();
+      const next = await saveLastSync(state.token, at);
+      if (next) for (const fn of stateListeners) fn(next);
+      set({ last_sync_at: at, last_result: { accepted, duplicates, rejected }, last_error: lastError });
       backoffMs = 0;
     } catch (e) {
       const msg = failureWords(e, "could not send the sales");
@@ -140,6 +141,9 @@ export async function heartbeat(): Promise<void> {
       const next = await refreshBundle(state);
       set({ catalog_update_available: false, catalog_version: next.bundle.event.catalog_version });
       for (const fn of stateListeners) fn(next);
+    } else {
+      const next = await refreshCashiers(state, r.cashiers_stamp);
+      if (next) for (const fn of stateListeners) fn(next);
     }
   } catch (e) {
     set({ last_error: failureWords(e, "heartbeat failed") });

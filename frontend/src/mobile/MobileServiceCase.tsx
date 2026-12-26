@@ -72,6 +72,7 @@ import { FormTouchScope, useFormGuard } from "../hooks/useLeaveGuard";
 import { CaseAddressFields, CASE_ADDRESS_MOBILE } from "../components/assr/CaseAddressFields";
 import { formatCaseAddress } from "../vendor/scm/lib/assr-case-address";
 import { FullPageButton } from "./FullPageButton";
+import { MobileCaseLinks } from "./MobileCaseLinks";
 
 
 const INK = "#11140f";
@@ -1355,45 +1356,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
 
                 <CaseAccessAcc caseId={id} access={data?.access ?? []} busy={busy} runWrite={runWrite} assignableUsers={assignableUsers} />
 
-                <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-                  <button onClick={printCopy} className="tinybtn" style={{ flex: 1, padding: 9 }}>Print copy</button>
-                  <button
-                    onClick={async () => {
-                      if (!portalToken) return;
-                      const slug = String(caseNo(c)).replace(/[^A-Za-z0-9-]+/g, "-");
-                      const url = `${window.location.origin}/portal/case/${slug}/${portalToken}`;
-                      try {
-                        if (navigator.clipboard) await navigator.clipboard.writeText(url);
-                        await notify({ title: "Portal link copied", body: url });
-                      } catch {
-                        await notify({ title: "Portal link", body: url });
-                      }
-                    }}
-                    disabled={!portalToken}
-                    className="tinybtn"
-                    style={{ flex: 1, padding: 9, opacity: portalToken ? 1 : 0.5 }}
-                  >
-                    Portal link
-                  </button>
-                  <button
-                    onClick={async () => {
-                      if (busy) return;
-                      try {
-                        const r = await api.post<{ token: string }>(`/api/assr/${id}/sales-link`);
-                        const slug = String(caseNo(c)).replace(/[^A-Za-z0-9-]+/g, "-");
-                        const url = `${window.location.origin}/portal/case/${slug}/${r.token}`;
-                        if (navigator.clipboard) await navigator.clipboard.writeText(url);
-                        await notify({ title: "Sales link copied", body: url });
-                      } catch (e: any) {
-                        await notify({ title: "Sales link failed", body: e?.message || "Try again." });
-                      }
-                    }}
-                    className="tinybtn"
-                    style={{ flex: 1, padding: 9 }}
-                  >
-                    Sales link
-                  </button>
-                </div>
+                <MobileCaseLinks caseId={id} caseNo={String(caseNo(c))} portalToken={portalToken ? String(portalToken) : null} onPrint={printCopy} onChanged={() => void refetch()} />
               </>
             )}
 

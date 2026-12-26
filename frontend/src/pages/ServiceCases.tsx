@@ -70,6 +70,7 @@ import { EmptyState } from "../components/EmptyState";
 import { Badge } from "../components/Badge";
 import { Panel, PanelSection, FieldRow } from "../components/Panel";
 import { CaseAccessSection } from "../components/CaseAccessSection";
+import { StopPortalLink } from "../components/assr/StopPortalLink";
 import { SupplierReturnsList } from "../components/assr/SupplierReturnsList";
 import { ReopenCaseControl } from "../components/assr/ReopenCaseControl";
 import { CaseTimeline } from "../components/assr/CaseTimeline";
@@ -5870,6 +5871,8 @@ function PortalLinksMenu({
   toast: ReturnType<typeof useToast>;
 }) {
   const [open, setOpen] = useState(false);
+  const [stopped, setStopped] = useState(0);
+  const linkStopped = () => { setStopped((n) => n + 1); onGenerated(); };
   useEffect(() => {
     if (!open) return;
     function onDown(ev: MouseEvent) {
@@ -5903,8 +5906,11 @@ function PortalLinksMenu({
             toast={toast}
             onGenerated={onGenerated}
           />
-          <SupplierPortalLinkRow id={id} toast={toast} />
-          <SalesPortalLinkRow id={id} assrNo={assrNo} toast={toast} />
+          {existingToken && <StopPortalLink caseId={id} kind="customer" onStopped={linkStopped} />}
+          <SupplierPortalLinkRow key={`supplier-${stopped}`} id={id} toast={toast} />
+          <StopPortalLink caseId={id} kind="supplier" onStopped={linkStopped} />
+          <SalesPortalLinkRow key={`sales-${stopped}`} id={id} assrNo={assrNo} toast={toast} />
+          <StopPortalLink caseId={id} kind="customer" onStopped={linkStopped} />
         </div>
       )}
     </div>
@@ -6449,14 +6455,14 @@ function SupplierPortalLinkRow({
             </button>
           </div>
           <div className="mt-1.5 text-[10px] text-ink-muted">
-            30-day link. Supplier can mark pickup / ready / returned.
+            30-day link. Supplier can accept the job, send a quote, write remarks and add photos. Only Houzs moves the stage.
           </div>
         </>
       ) : (
         <>
           <div className="mb-1.5 text-[11px] text-ink-secondary">
-            Share with the supplier — Picked Up → Repair → Ready →
-            Returned status updates, plus QC photo uploads.
+            Share with the supplier — they can accept the job, send a quote,
+            write remarks and add photos.
           </div>
           <button
             onClick={generate}

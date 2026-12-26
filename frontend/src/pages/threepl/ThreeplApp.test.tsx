@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { BrowserRouter } from "react-router-dom";
 import { ThreeplApp } from "./ThreeplApp";
-import { threeplApi } from "./api";
+import { threeplApi, ThreeplApiError } from "./api";
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -56,5 +56,40 @@ describe("3PL forgot-password notice", () => {
     expect(await screen.findByText(/we have tried to send a reset link/i)).toBeTruthy();
     expect(screen.queryByText(/a link is on its way/i)).toBeNull();
     expect(screen.getByText(/ask your Houzs contact to send one/i)).toBeTruthy();
+  });
+});
+
+describe("3PL change password", () => {
+  it("a signed-in person opens the screen, saves, and keeps the new session", async () => {
+    window.history.replaceState(null, "", "/3pl/password");
+    sessionStorage.setItem("houzs.3pl.token", "old-session");
+    vi.spyOn(threeplApi, "me").mockResolvedValue({ user: { id: 1, name: "Aina", email: "aina@example.com" }, threepl: { id: "t", name: "Carrier" } });
+    const change = vi.spyOn(threeplApi, "changePassword").mockResolvedValue({ token: "new-session", expiresAt: "" });
+    render(<BrowserRouter><ThreeplApp /></BrowserRouter>);
+
+    fireEvent.change(await screen.findByLabelText("Current password"), { target: { value: "first words here" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "other words here" } });
+    fireEvent.change(screen.getByLabelText("New password again"), { target: { value: "other words here" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save new password" })); });
+
+    expect(change).toHaveBeenCalledWith("first words here", "other words here");
+    expect(sessionStorage.getItem("houzs.3pl.token")).toBe("new-session");
+    expect(screen.getByText(/your password is changed/i)).toBeTruthy();
+  });
+
+  it("says why when too many wrong tries end the session", async () => {
+    window.history.replaceState(null, "", "/3pl/password");
+    sessionStorage.setItem("houzs.3pl.token", "old-session");
+    vi.spyOn(threeplApi, "me").mockResolvedValue({ user: { id: 1, name: "Aina", email: "aina@example.com" }, threepl: { id: "t", name: "Carrier" } });
+    vi.spyOn(threeplApi, "changePassword").mockRejectedValue(new ThreeplApiError("Too many attempts. Wait 15 minutes and try again.", 401));
+    render(<BrowserRouter><ThreeplApp /></BrowserRouter>);
+
+    fireEvent.change(await screen.findByLabelText("Current password"), { target: { value: "wrong words here" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "other words here" } });
+    fireEvent.change(screen.getByLabelText("New password again"), { target: { value: "other words here" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save new password" })); });
+
+    expect(await screen.findByText(/wait 15 minutes/i)).toBeTruthy();
+    expect(sessionStorage.getItem("houzs.3pl.token")).toBeNull();
   });
 });

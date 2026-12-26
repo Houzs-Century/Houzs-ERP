@@ -134,6 +134,6 @@ export function App() {
   if (screen === "boot") return <div className="screen"><p className="muted">Opening Houzs POS…</p></div>;
   if (screen === "setup" && state) return <Setup state={state} manager={manager} onPrepared={prepared} onExit={() => setScreen(setupFrom === "sell" && session ? "sell" : "login")} onToggleTest={(on) => void toggleTest(on)} />;
   const leave = leaving != null && <LeaveDialog pending={leaving} onCancel={() => setLeaving(null)} onSyncNow={() => { void syncNow("logout").then(() => { if (syncStatus().pending === 0) doLogout(); else setLeaving(syncStatus().pending); }); }} onLeave={doLogout} />;
-  if (screen === "sell" && state && session) return <><Sell state={state} session={session} online={online} onLogout={logout} onOpenSetup={() => { setSetupFrom("sell"); setScreen("setup"); }} onStateChanged={setState} />{leave}</>;
+  if (screen === "sell" && state && session) return <><Sell state={state} session={session} online={online} onLogout={logout} onCashierLeft={doLogout} onOpenSetup={() => { setSetupFrom("sell"); setScreen("setup"); }} onStateChanged={setState} />{leave}</>;
   return <><Login state={state} online={online} updateWaiting={updateWaiting} onLogin={(c) => void login(c)} onManager={managerIn} onOpenSetup={() => { setSetupFrom("login"); setScreen("setup"); }} onStateChanged={setState} />{leave}</>;
 }

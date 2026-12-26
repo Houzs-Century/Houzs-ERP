@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { KeyRound, Plus } from "lucide-react";
 import { api } from "../../api/client";
 import { useDialog } from "../../hooks/useDialog";
@@ -28,6 +29,14 @@ export function PosCashiersTab() {
   const events = useAdminEvents();
   const [editing, setEditing] = useState<PosCashier | "new" | null>(null);
   const [showInactive, setShowInactive] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const asked = Number(params.get("cashier"));
+  useEffect(() => {
+    const found = cashiers.data?.find((c) => c.id === asked);
+    if (!found) return;
+    setEditing(found);
+    setParams((p) => { const n = new URLSearchParams(p); n.delete("cashier"); return n; }, { replace: true });
+  }, [asked, cashiers.data, setParams]);
   const rows = (cashiers.data ?? []).filter((c) => showInactive || c.active);
 
   async function resetPin(c: PosCashier) {

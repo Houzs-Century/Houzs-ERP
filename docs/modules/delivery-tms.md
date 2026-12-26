@@ -207,3 +207,5 @@ Endpoints: see `docs/generated/route-capability-matrix.csv`.
 ## 3PL login links
 
 `POST /api/scm/threepl-logins/:id/people/:userId/link` answers `setupUrl` only while that person has no password. Once they have one, the link goes to their email only and the button reads "Send a reset email".
+
+A signed-in 3PL person changes their own password on `/3pl/password` (the "Password" button in the page header, `pages/threepl/ThreeplPassword.tsx`, `POST /api/threepl/auth/password`); it signs out their other devices and keeps this one signed in.

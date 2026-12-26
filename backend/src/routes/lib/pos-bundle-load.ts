@@ -26,11 +26,26 @@ export type PosBundle = {
   company: { id: number; name: string; registration_no: string; address: string; phone: string };
   items: BundleItem[];
   cashiers: BundleCashier[];
+  cashiers_stamp: string;
   settings: PosSettings;
   prepared_at: string;
 };
 
 export type BundleCompany = PosBundle["company"];
+
+export async function loadBundleCashiers(db: Db, companyId: number, linkId: number): Promise<BundleCashier[]> {
+  const cashierLinks = await db.select({ cashier_id: pos_event_cashiers.cashier_id }).from(pos_event_cashiers).where(eq(pos_event_cashiers.link_id, linkId));
+  const cashiers = cashierLinks.length
+    ? await db.select().from(pos_cashiers).where(and(eq(pos_cashiers.company_id, companyId), eq(pos_cashiers.active, true), inArray(pos_cashiers.id, cashierLinks.map((c) => c.cashier_id))))
+    : await db.select().from(pos_cashiers).where(and(eq(pos_cashiers.company_id, companyId), eq(pos_cashiers.active, true)));
+  return cashiers.sort((a, b) => a.code.localeCompare(b.code)).map((c) => ({ id: c.id, code: c.code, name: c.name, role: c.role === "SUPERVISOR" ? "SUPERVISOR" : "PARTTIME", pin_hash: c.pin_hash, max_discount_pct: Number(c.max_discount_pct) }));
+}
+
+export async function cashierStamp(cashiers: BundleCashier[]): Promise<string> {
+  const text = JSON.stringify(cashiers.map((c) => [c.id, c.code, c.name, c.role, c.pin_hash, c.max_discount_pct]));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 /** null when the terminal is not this company's, is inactive, or has no event. */
 export async function loadPosBundle(db: Db, companyId: number, terminalId: number, company: BundleCompany): Promise<PosBundle | null> {
@@ -46,11 +61,11 @@ export async function loadPosBundle(db: Db, companyId: number, terminalId: numbe
   if (projRows.length === 0) return null;
   const proj = projRows[0];
 
-  const [items, picks, prices, cashierLinks, settingsRows] = await Promise.all([
+  const [items, picks, prices, cashiers, settingsRows] = await Promise.all([
     db.select().from(pos_items).where(and(eq(pos_items.company_id, companyId), eq(pos_items.active, true))),
     db.select().from(pos_event_items).where(eq(pos_event_items.link_id, link.id)),
     db.select().from(pos_event_prices).where(eq(pos_event_prices.link_id, link.id)),
-    db.select({ cashier_id: pos_event_cashiers.cashier_id }).from(pos_event_cashiers).where(eq(pos_event_cashiers.link_id, link.id)),
+    loadBundleCashiers(db, companyId, link.id),
     db.select().from(pos_settings).where(eq(pos_settings.company_id, companyId)),
   ]);
   const settingsRaw: Partial<Record<PosSettingsGroup, unknown>> = {};
@@ -60,13 +75,10 @@ export async function loadPosBundle(db: Db, companyId: number, terminalId: numbe
 
   const productIds = items.map((i) => i.product_id);
   const itemIds = items.map((i) => i.id);
-  const [facts, generated, extra, cashiers] = await Promise.all([
+  const [facts, generated, extra] = await Promise.all([
     skuFactsByIds(db, companyId, productIds, stockSource),
     productIds.length ? db.select().from(pos_generated_barcodes).where(and(eq(pos_generated_barcodes.company_id, companyId), inArray(pos_generated_barcodes.product_id, productIds))) : [],
     itemIds.length ? db.select().from(pos_item_barcodes).where(inArray(pos_item_barcodes.pos_item_id, itemIds)) : [],
-    cashierLinks.length
-      ? db.select().from(pos_cashiers).where(and(eq(pos_cashiers.company_id, companyId), eq(pos_cashiers.active, true), inArray(pos_cashiers.id, cashierLinks.map((c) => c.cashier_id))))
-      : db.select().from(pos_cashiers).where(and(eq(pos_cashiers.company_id, companyId), eq(pos_cashiers.active, true))),
   ]);
   const extraByItem = new Map<number, string[]>();
   for (const b of extra) extraByItem.set(b.pos_item_id, [...(extraByItem.get(b.pos_item_id) ?? []), b.barcode]);
@@ -85,7 +97,8 @@ export async function loadPosBundle(db: Db, companyId: number, terminalId: numbe
     },
     company,
     items: bundleItems,
-    cashiers: cashiers.sort((a, b) => a.code.localeCompare(b.code)).map((c) => ({ id: c.id, code: c.code, name: c.name, role: c.role === "SUPERVISOR" ? "SUPERVISOR" : "PARTTIME", pin_hash: c.pin_hash, max_discount_pct: Number(c.max_discount_pct) })),
+    cashiers,
+    cashiers_stamp: await cashierStamp(cashiers),
     settings,
     prepared_at: new Date().toISOString(),
   };

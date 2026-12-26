@@ -6,6 +6,10 @@ portals. Used by Service Admin, Logistic Admin, and Sales (their own/raised
 cases). Table `assr_cases` lives in the `public` schema, not `scm`; all
 endpoints are under `/api/assr` plus the token-gated portals.
 
+## Shared links
+
+The case screen makes customer, salesperson and supplier links, and "Stop this link" (desktop `components/assr/StopPortalLink.tsx`, phone `mobile/MobileCaseLinks.tsx`, words in `lib/assrPortalLinks.ts`) ends them: `DELETE /api/assr/:id/track-link` ends every customer and salesperson link of the case, `DELETE /api/assr/:id/supplier-link` every supplier link. Both need `service_cases.write`. On the supplier page a supplier can accept the job, send a quote, write remarks and add photos; the stage is moved by Houzs only.
+
 ## Statuses and flow
 
 Every case now runs the full **7-stage pipeline** (the old 5-stage

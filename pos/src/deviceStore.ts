@@ -12,6 +12,14 @@ export const loadDeviceState = () => idb.get<DeviceState>("device", KEY).then((s
 export const saveDeviceState = (s: DeviceState) => idb.put("device", KEY, s);
 export const clearDeviceState = () => idb.del("device", KEY);
 
+export async function saveLastSync(token: string, at: string): Promise<DeviceState | null> {
+  const latest = await loadDeviceState();
+  if (!latest || latest.token !== token) return null;
+  const next = { ...latest, last_sync_at: at };
+  await saveDeviceState(next);
+  return next;
+}
+
 export function stateFromBundle(token: string, bundle: PosBundle, prev: DeviceState | null, deviceName: string): DeviceState {
   return {
     token,

@@ -6,6 +6,7 @@ import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { usePrompt } from "../vendor/scm/components/PromptDialog";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { MobileFieldPin } from "./MobileFieldPin";
+import { MobilePosPin } from "./MobilePosPin";
 import { MobileFullAccessGranter } from "./MobileFullAccessGranter";
 import {
   requirePasswordChange,
@@ -26,7 +27,7 @@ function Eyebrow({ children }: { children: string }) {
   return <div className="ey" style={{ color: "var(--hz-c-ink-muted)", margin: "4px 2px 6px" }}>{children}</div>;
 }
 
-type MemberRow = { id?: unknown; email?: unknown; status?: unknown; invite_expired?: unknown } | null | undefined;
+type MemberRow = { id?: unknown; email?: unknown; status?: unknown; invite_expired?: unknown; name?: unknown; company_ids?: unknown } | null | undefined;
 
 export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: () => void }) {
   const { can } = useAuth();
@@ -167,6 +168,7 @@ export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: 
           </>
         )}
       </div>
+      {Number(id) > 0 && <MobilePosPin userId={Number(id)} memberName={str(row?.name) || email || `member ${id}`} companyIds={Array.isArray(row?.company_ids) ? row.company_ids.map(Number) : []} />}
       {!isInvited && Number(id) > 0 && <MobileFieldPin userId={Number(id)} memberName={email || `member ${id}`} />}
       {!isInvited && Number(id) > 0 && <MobileFullAccessGranter key={id} userId={Number(id)} memberName={email || `member ${id}`} />}
     </>

@@ -487,3 +487,31 @@ it("a changed sign-in email is announced to the old and the new address", async 
   expect((await send("PATCH", "/40", [1], { email: "zz-moved@new.test" })).status).toBe(200);
   expect(vi.mocked(sendEmail).mock.calls.map(([, mail]) => mail.to)).toEqual(["zz-old@new.test", "zz-moved@new.test"]);
 });
+
+describe("switching an account off names the booth cashier entry that is still on", () => {
+  beforeEach(() => {
+    sqlite.exec(`
+      ALTER TABLE companies ADD COLUMN code TEXT;
+      UPDATE companies SET code = 'C' || id;
+      CREATE TABLE pos_cashiers (id INTEGER PRIMARY KEY, company_id INTEGER, code TEXT, name TEXT, phone TEXT, active INTEGER);
+      UPDATE users SET name = 'ZZ Booth Person', phone = '012-345 6789', status = 'active', role_id = 3 WHERE id = 5;
+      INSERT INTO pos_cashiers VALUES (1, 1, 'C01', 'zz  booth person', NULL, 1), (2, 1, 'C02', 'ZZ Other', '+60123456789', 1),
+        (3, 1, 'C03', 'ZZ Booth Person', NULL, 0), (4, 2, 'C04', 'ZZ Booth Person', NULL, 1), (5, 1, 'C05', 'ZZ Unrelated', '0199999999', 1);
+    `);
+  });
+  const named = async (res: Response) => ((await res.json()) as { booth_cashiers?: { code: string; same: string }[] }).booth_cashiers?.map((b) => `${b.code}:${b.same}`);
+  const stillOn = () => run("SELECT COUNT(*) AS n FROM pos_cashiers WHERE active = 1");
+
+  it("on a switch off: by phone or name, in the admin's companies only, and nothing is switched off", async () => {
+    const res = await send("PATCH", "/5", [1], { status: "disabled" });
+    expect(res.status).toBe(200);
+    expect(await named(res)).toEqual(["C01:name", "C02:phone"]);
+    expect(stillOn()).toEqual([{ n: 4 }]);
+  });
+
+  it("on a remove", async () => {
+    const res = await send("DELETE", "/5", [1, 2]);
+    expect(res.status).toBe(200);
+    expect(await named(res)).toEqual(["C01:name", "C02:phone", "C04:name"]);
+  });
+});
