@@ -150,7 +150,7 @@ export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove, ch
       label: "Doc No.",
       getValue: (r) => r.docNo,
       render: (r) => (
-        <span className="inline-flex items-center gap-1">
+        <span className="inline-flex items-center gap-1 group-data-[wrap]/cell:flex-wrap">
           {r.docNo}
           {r.hrEdited && <Pill tone="muted">Edited</Pill>}
         </span>
@@ -167,7 +167,7 @@ export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove, ch
       getValue: (r) => TRIP_JOB_LABEL[r.jobType],
       render: (r) =>
         canEdit ? (
-          <select className="h-6 rounded border border-border bg-surface px-1 text-[11px]" value={r.jobType} disabled={busy} aria-label="Job type" onClick={(e) => e.stopPropagation()} onChange={(e) => setJobType(r, e.target.value as TripJobType)}>
+          <select className="h-6 max-w-full rounded border border-border bg-surface px-1 text-[11px]" value={r.jobType} disabled={busy} aria-label="Job type" onClick={(e) => e.stopPropagation()} onChange={(e) => setJobType(r, e.target.value as TripJobType)}>
             {TRIP_JOB_TYPES.map((k) => (
               <option key={k} value={k}>
                 {TRIP_JOB_LABEL[k]}
@@ -187,7 +187,7 @@ export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove, ch
       label: "Driver",
       getValue: (r) => [r.driver1.name, r.driver2.name].filter(Boolean).join(", "),
       render: (r) => (
-        <span className="inline-flex gap-1">
+        <span className="inline-flex gap-1 group-data-[wrap]/cell:flex-wrap">
           <NameCell p={r.driver1} matched={r.matched.driver1} />
           {r.driver2.name && <NameCell p={r.driver2} matched={r.matched.driver2} />}
         </span>
@@ -198,7 +198,7 @@ export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove, ch
       label: "Helper",
       getValue: (r) => [r.helper1.name, r.helper2.name].filter(Boolean).join(", "),
       render: (r) => (
-        <span className="inline-flex gap-1">
+        <span className="inline-flex gap-1 group-data-[wrap]/cell:flex-wrap">
           <NameCell p={r.helper1} matched={r.matched.helper1} />
           {r.helper2.name && <NameCell p={r.helper2} matched={r.matched.helper2} />}
         </span>
