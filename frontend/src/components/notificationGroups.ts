@@ -1,6 +1,7 @@
 import type { NotificationItem } from "../hooks/useNotifications";
 import { parseDate, relativeTime } from "../lib/utils";
-import { CATEGORY_META, categoryOf, requiresAcknowledgement } from "./announcementCategory";
+import { CATEGORY_META, categoryOf } from "./announcementCategory";
+import { isTodo, tagOf, waitsOnReader } from "./noticeTodo";
 import { systemNoticeLink, type SystemNoticeLink } from "./systemNoticeLink";
 import type { BannerAnnouncement } from "./useAnnouncementBanner";
 
@@ -28,7 +29,6 @@ export type NoticeRow = {
 export type NoticeGroups = { todo: NoticeRow[]; updates: NoticeRow[]; otherProjects: number; newUpdates: number };
 
 const DAY_MS = 86_400_000;
-const tagOf = (source: string | null | undefined) => String(source ?? "").split(":")[0];
 
 const LABELS: Partial<Record<string, string>> = {
   pv_approval: "Payment voucher",
@@ -66,36 +66,6 @@ export function systemLabel(source: string | null | undefined): string {
   const tag = tagOf(source);
   const hr = tag === "hr_request" ? HR_LABELS[String(source).split(":")[2]] : undefined;
   return hr ?? LABELS[tag] ?? "System";
-}
-
-const ALWAYS_TODO: ReadonlySet<string> = new Set([
-  "pv_approval",
-  "tf_due",
-  "product_request",
-  "service_case_sla",
-  "delivery_problem",
-  "fleet_breakdown",
-  "sales_report_fair_mismatch",
-  "ack_escalation",
-  "mail_ack",
-  "mail_ack_escalation",
-  "mail_bounce",
-]);
-
-const TODO_BY_TITLE: Partial<Record<string, RegExp>> = {
-  so_amendment: / needs (approval|Purchaser OK)$/,
-  po_amendment: / needs confirmation$/,
-  document_cancel: / needs (level-\d )?approval$/,
-  payment_backdate: / needs approval$/,
-  announcement_approval: /^Approval needed: /,
-  ai_connector: / asked to use the AI Connector$/,
-};
-
-/** Does this machine notice wait on its reader, or only tell them something? */
-export function waitsOnReader(n: { source?: string | null; title: string }): boolean {
-  const tag = tagOf(n.source);
-  if (tag === "hr_request") return String(n.source).split(":")[3] === "do";
-  return ALWAYS_TODO.has(tag) || (TODO_BY_TITLE[tag]?.test(n.title) ?? false);
 }
 
 /** The label already says what kind of notice it is, so the title drops the same words. */
@@ -142,7 +112,7 @@ const isOverdue = (n: BannerAnnouncement) =>
 
 function noticeRow(n: BannerAnnouncement, kind: "announcement" | "system", acked: boolean, now: number): NoticeRow & { todo: boolean } {
   const human = kind === "announcement";
-  const todo = !acked && (human ? requiresAcknowledgement(n) : waitsOnReader(n));
+  const todo = !acked && isTodo(n, kind);
   const at = timeOf(n.createdAt);
   const days = at > 0 ? Math.floor((now - at) / DAY_MS) : 0;
   const overdue = todo && !human && isOverdue(n);

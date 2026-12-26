@@ -1,21 +1,20 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import type { NotificationGroupsState } from "../hooks/useNotificationGroups";
+import { useNotificationGroups } from "../hooks/useNotificationGroups";
 import { cn } from "../lib/utils";
 import { NoticeGroupsView } from "./NoticeGroupsView";
 
 export default function BellPopover({
-  groups,
   onNavigate,
   direction,
   align,
 }: {
-  groups: NotificationGroupsState;
   onNavigate: () => void;
   direction: "up" | "down";
   align: "start" | "end";
 }) {
   const { can } = useAuth();
+  const groups = useNotificationGroups();
   const all = can("projects.read")
     ? { to: "/notifications", label: "Open all notifications" }
     : { to: "/announcements", label: "Open all announcements" };

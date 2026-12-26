@@ -56,7 +56,7 @@ import {
   useT,
 } from "./mobileI18n";
 import { useItSupportUnread, useMailWaiting, useMeetingsUnread } from "../hooks/useAmendmentApprovals";
-import { useNotificationGroups } from "../hooks/useNotificationGroups";
+import { useTodoCount } from "../hooks/useTodoCount";
 import "./mobile.css";
 
 /* ------------------------------------------------------------------ *
@@ -219,7 +219,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
   const itUnread = useItSupportUnread();
   const mailWaiting = useMailWaiting();
   const meetingsUnread = useMeetingsUnread();
-  const todoCount = useNotificationGroups().todo.length;
+  const todoCount = useTodoCount().total;
 
   const mtdQ = useQuery({
     queryKey: ["mobile-profile-mtd"],

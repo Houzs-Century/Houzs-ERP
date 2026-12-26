@@ -16,7 +16,7 @@ pop-up, bell and inbox on desktop and mobile.
   non-NULL `source`; the bell slice is `source IS NOT NULL` with no
   whitelist.
 - Bell, Notifications page and phone page (owner 2026-12-27) show two groups
-  from one rule, `frontend/src/components/notificationGroups.ts`: **To do**
+  from one rule, `noticeTodo.ts` in `frontend/src/components`: **To do**
   (requests waiting on the reader, unread must-acknowledge posts) and
   **Updates** (everything else, project activity one row per project). The red
   number counts To do only; "Mark updates read" never touches To do; 3 days or

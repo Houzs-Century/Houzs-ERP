@@ -2,7 +2,7 @@ import { lazy, useEffect, useRef, useState } from "react";
 import { Bell } from "lucide-react";
 import { cn } from "../lib/utils";
 import { LazySlot } from "./LazySlot";
-import { useNotificationGroups } from "../hooks/useNotificationGroups";
+import { useTodoCount } from "../hooks/useTodoCount";
 
 const BellPopover = lazy(() => import("./NotificationBellPopover"));
 
@@ -24,7 +24,7 @@ export function NotificationBell({
   align = "start",
   tone = "sidebar",
 }: Props) {
-  const groups = useNotificationGroups();
+  const todoCount = useTodoCount().total;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -39,7 +39,6 @@ export function NotificationBell({
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
-  const todoCount = groups.todo.length;
   const countLabel = todoCount > 99 ? "99+" : String(todoCount);
 
   return (
@@ -89,7 +88,6 @@ export function NotificationBell({
       {open && (
         <LazySlot resetKey="notification-bell" fallback={null}>
         <BellPopover
-          groups={groups}
           onNavigate={() => setOpen(false)}
           direction={direction}
           align={align}

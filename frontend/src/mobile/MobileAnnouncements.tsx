@@ -18,7 +18,7 @@ import {
 import { MobileVirtualList } from "./MobileVirtualList";
 import { AnnouncementRichBody } from "../components/AnnouncementRichBody";
 import { CATEGORY_META, docTypeForCategory, readCategory, requiresAcknowledgement } from "../components/announcementCategory";
-import { useNotificationGroups } from "../hooks/useNotificationGroups";
+import { useTodoCount } from "../hooks/useTodoCount";
 import { AnnouncementRichEditor } from "../components/AnnouncementRichEditor";
 import { richTextToPlain } from "../lib/announcementRichText";
 import { useIdempotencyKey } from "../lib/idempotency";
@@ -321,7 +321,7 @@ export function MobileAnnouncements({ onBack, initialOpenId, onOpenNotifications
   const [filter, setFilter] = useState<"pending" | "all" | "sop">("all");
   const [ackingId, setAckingId] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
-  const todoCount = useNotificationGroups().todo.length;
+  const todoCount = useTodoCount().total;
 
   const { data, isLoading, error } = useQuery({
     // Human-authored posts only — the persistent list mirrors the desktop

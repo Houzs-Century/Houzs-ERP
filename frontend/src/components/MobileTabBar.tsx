@@ -11,7 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
-import { useNotificationGroups } from "../hooks/useNotificationGroups";
+import { useTodoCount } from "../hooks/useTodoCount";
 import { NAV_TABS, type NavTab } from "./Sidebar";
 import { collapsedEntryTo, makeNavFilter } from "./navFilter";
 import { readLastReport } from "../pages/scm-v2/reports/lastReport";
@@ -172,7 +172,7 @@ function BottomTab({ tab }: { tab: Tab }) {
 function MenuModal({ onClose }: { onClose: () => void }) {
   const { can, pageAccess, user } = useAuth();
   const navigate = useNavigate();
-  const { todo } = useNotificationGroups();
+  const todoCount = useTodoCount().total;
 
   const filterTab = makeNavFilter({ user, can, pageAccess });
 
@@ -281,7 +281,7 @@ function MenuModal({ onClose }: { onClose: () => void }) {
                 label: "Notifications",
                 icon: Bell,
               },
-              todo.length,
+              todoCount,
             )}
 
           {visibleTabs.map((t) => {

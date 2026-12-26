@@ -33,7 +33,7 @@ import { useAddressScreens } from "./useAddressScreens";
 import { MobileMenuSheet } from "./MobileMenuSheet";
 import { useItSupportConnected, withoutUnconnectedItSupport } from "../hooks/useItSupportConnected";
 import { useItSupportUnread } from "../hooks/useAmendmentApprovals";
-import { useNotificationGroups } from "../hooks/useNotificationGroups";
+import { useTodoCount } from "../hooks/useTodoCount";
 import { inItsCompany, opensElsewhere, type HrRequestNotice } from "../components/systemNoticeLink";
 import { getActiveCompanyId } from "../lib/activeCompany";
 import type { FlowDocNav, FlowNav } from "./relationship-map-model";
@@ -512,7 +512,7 @@ function MobileAppInner() {
   useEffect(() => { void import("../vendor/scm/lib/product-categories-store").then((m) => m.ensureProductCategories()).catch((e: unknown) => console.warn("product categories not loaded; labels read the code", e)); }, []);
   const annUnread = useAnnouncementUnread();
   const itConnected = useItSupportConnected();
-  const profileUnread = annUnread + useItSupportUnread() + useNotificationGroups().todo.filter((r) => r.kind === "system").length;
+  const profileUnread = annUnread + useItSupportUnread() + useTodoCount().system;
 
   const navVisible = makeNavVisible({ user, can, pageAccess });
   const flatNav: NavTab[] = [];

@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { NotificationItem } from "../hooks/useNotifications";
-import { groupNotices, shortTitle, systemLabel, waitsOnReader } from "./notificationGroups";
+import { waitsOnReader } from "./noticeTodo";
+import { groupNotices, shortTitle, systemLabel } from "./notificationGroups";
 import type { BannerAnnouncement } from "./useAnnouncementBanner";
 
 const NOW = Date.parse("2026-12-27T04:00:00Z");

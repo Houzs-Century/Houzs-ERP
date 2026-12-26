@@ -1,19 +1,15 @@
 import { useCallback, useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { groupNotices, type NoticeGroups, type NoticeRow } from "../components/notificationGroups";
 import {
   ANNOUNCEMENT_FEED_KEY,
-  announcementFeedKey,
   useAnnouncementBanner,
   type BannerResponse,
 } from "../components/useAnnouncementBanner";
-import { useVisiblePoll } from "../lib/visiblePoll";
 import { useNotifications } from "./useNotifications";
-
-const POLL_MS = 180_000;
-const SYSTEM_KEY = announcementFeedKey("system");
+import { SYSTEM_NOTICES_KEY, useSystemNotices } from "./useTodoCount";
 
 export type NotificationGroupsState = NoticeGroups & {
   loading: boolean;
@@ -31,13 +27,7 @@ export function useNotificationGroups(): NotificationGroupsState {
   const qc = useQueryClient();
   const projects = useNotifications();
   const human = useAnnouncementBanner({ scope: "human" });
-  const system = useQuery({
-    queryKey: SYSTEM_KEY,
-    queryFn: () => api.get<BannerResponse>("/api/announcements/banner?scope=system"),
-    staleTime: POLL_MS,
-    enabled: !!user?.id,
-  });
-  useVisiblePoll(SYSTEM_KEY, POLL_MS, !!user?.id);
+  const system = useSystemNotices();
   const [actionError, setActionError] = useState<string | null>(null);
   const [markingUpdates, setMarkingUpdates] = useState(false);
 
@@ -58,8 +48,8 @@ export function useNotificationGroups(): NotificationGroupsState {
 
   const ackSystem = useCallback(async (ids: string[]): Promise<number> => {
     if (ids.length === 0) return 0;
-    await qc.cancelQueries({ queryKey: SYSTEM_KEY });
-    qc.setQueryData<BannerResponse>(SYSTEM_KEY, (d) => d && { ...d, ackedIds: [...new Set([...(d.ackedIds ?? []), ...ids])] });
+    await qc.cancelQueries({ queryKey: SYSTEM_NOTICES_KEY });
+    qc.setQueryData<BannerResponse>(SYSTEM_NOTICES_KEY, (d) => d && { ...d, ackedIds: [...new Set([...(d.ackedIds ?? []), ...ids])] });
     const results = await Promise.allSettled(ids.map((id) => api.post(`/api/announcements/${id}/ack`)));
     void qc.invalidateQueries({ queryKey: ANNOUNCEMENT_FEED_KEY });
     return results.filter((r) => r.status === "rejected").length;
