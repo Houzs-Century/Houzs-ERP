@@ -260,7 +260,16 @@ if (over.length) {
 
    Passed ONLY by ci.yml, only for the backend leg. A developer running
    `npm --prefix backend run lint` locally still gets exit 1 and the truth. */
+import('node:fs').then(({ writeSync }) => {
+  process.on('exit', (code) => { try { writeSync(2, `[probe] exit ${code}\n`); } catch {} });
+  process.on('uncaughtException', (e) => { try { writeSync(2, `[probe] uncaught ${(e && e.stack) || e}\n`); } catch {} ; process.exitCode = 90; });
+});
 const advisory = process.argv.includes('--advisory');
+{
+  const { writeSync } = await import('node:fs');
+  const rules = [...new Set(over.map((o) => o.rule))];
+  writeSync(2, `[probe] hard=${hardErrors.length} introduced=${over.filter((o) => o.rule.startsWith('houzs/')).length} over=${over.length} rules=${JSON.stringify(rules)}\n`);
+}
 if (hardErrors.length) process.exit(1);
 const introduced = over.filter((o) => o.rule.startsWith('houzs/'));
 if (over.length) {
