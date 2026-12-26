@@ -8,7 +8,7 @@ import type { Env, Variables } from '../env';
 import { activeCompanyId } from '../lib/companyScope';
 import { carrierLinkForInsert, resolveCarrierLink } from '../lib/threepl-link';
 import { nextCode, CODE_PREFIX } from '../lib/fleet-code-mint';
-import { normalizeIc, INVALID_IC, NAME_MAX } from '../lib/fleet-crew-fields';
+import { fullNameOf, nameTooLong, normalizeIc, INVALID_IC, NAME_MAX } from '../lib/fleet-crew-fields';
 import { driverProfilePatch } from '../lib/driver-profile-fields';
 import { avatarCacheControl } from '../../lib/avatar-cache';
 import { NOT_A_PICTURE, pictureTypeOf } from '../../lib/file-content';
@@ -23,7 +23,7 @@ async function mintDriverCode(sb: { from: (t: string) => any }): Promise<string>
 export const drivers = new Hono<{ Bindings: Env; Variables: Variables }>();
 drivers.use('*', supabaseAuth);
 
-const COLS = 'id, driver_code, name, phone, ic_number, vehicle, in_house, threepl_company_id, active, created_at, warehouse_id, photo_r2_key, license_no, license_expiry, address, emergency_contact_name, emergency_contact_phone';
+const COLS = 'id, driver_code, name, full_name, phone, ic_number, vehicle, in_house, threepl_company_id, active, created_at, warehouse_id, photo_r2_key, license_no, license_expiry, address, emergency_contact_name, emergency_contact_phone';
 
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -49,7 +49,9 @@ export const createDriverHandler = async (c: Ctx) => {
   const name = String(body.name ?? '').trim();
   const phone = String(body.phone ?? '').trim();
   if (!name) return c.json({ error: 'name_required' }, 400);
-  if (name.length > NAME_MAX) return c.json({ error: 'name_too_long', reason: `Keep the name under ${NAME_MAX} characters.` }, 400);
+  if (name.length > NAME_MAX) return c.json(nameTooLong('short name'), 400);
+  const fullName = fullNameOf(body.fullName);
+  if (fullName && fullName.length > NAME_MAX) return c.json(nameTooLong('full name'), 400);
   if (!phone) return c.json({ error: 'phone_required' }, 400);
 
   const normalizedPhone = normalizePhone(phone);
@@ -78,6 +80,7 @@ export const createDriverHandler = async (c: Ctx) => {
   const row = {
     company_id: activeCompanyId(c),
     name,
+    full_name: fullName,
     phone: normalizedPhone,
     ic_number: icNumber,
     vehicle: (body.vehicle as string) ?? null,
@@ -130,8 +133,13 @@ export const patchDriverHandler = async (c: Ctx) => {
   if (typeof updates.name === 'string') {
     const n = updates.name.trim();
     if (!n) return c.json({ error: 'name_required' }, 400);
-    if (n.length > NAME_MAX) return c.json({ error: 'name_too_long', reason: `Keep the name under ${NAME_MAX} characters.` }, 400);
+    if (n.length > NAME_MAX) return c.json(nameTooLong('short name'), 400);
     updates.name = n;
+  }
+  if (body.fullName !== undefined) {
+    const full = fullNameOf(body.fullName);
+    if (full && full.length > NAME_MAX) return c.json(nameTooLong('full name'), 400);
+    updates.full_name = full;
   }
   if (body.phone !== undefined) {
     const normalized = normalizePhone(String(body.phone ?? ''));

@@ -193,3 +193,16 @@ describe('the list carries the profile columns', () => {
     expect(body.drivers[0].license_no).toBe('L1');
   });
 });
+
+describe('driver full name and short name', () => {
+  it('creates with both, edits the full name alone, and refuses one past the limit', async () => {
+    const h = harness({ drivers: [driverRow()] });
+    const made = await h.app.request('/drivers', json({ name: 'Khalid', fullName: 'Abd Khalid Bin Ta Arif', phone: '+60127654321' }), h.env);
+    expect(made.status).toBe(201);
+    expect(((await made.json()) as { driver: Row }).driver).toMatchObject({ name: 'Khalid', full_name: 'Abd Khalid Bin Ta Arif' });
+    const saved = await h.app.request('/drivers/d1', patchJson({ fullName: ' Rahman Bin Ali ' }), h.env);
+    expect(((await saved.json()) as { driver: Row }).driver).toMatchObject({ name: 'Rahman', full_name: 'Rahman Bin Ali' });
+    const long = await h.app.request('/drivers/d1', patchJson({ fullName: 'x'.repeat(121) }), h.env);
+    expect(long.status).toBe(400);
+  });
+});

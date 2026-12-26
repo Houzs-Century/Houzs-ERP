@@ -7,7 +7,7 @@ import type { Env, Variables } from '../env';
 import { activeCompanyId } from '../lib/companyScope';
 import { carrierLinkForInsert, resolveCarrierLink } from '../lib/threepl-link';
 import { nextCode, CODE_PREFIX } from '../lib/fleet-code-mint';
-import { normalizeIc, INVALID_IC, NAME_MAX } from '../lib/fleet-crew-fields';
+import { fullNameOf, nameTooLong, normalizeIc, INVALID_IC, NAME_MAX } from '../lib/fleet-crew-fields';
 
 async function mintHelperCode(sb: { from: (t: string) => any }): Promise<string> {
   const { data } = await sb.from('helpers').select('helper_code');
@@ -17,7 +17,7 @@ async function mintHelperCode(sb: { from: (t: string) => any }): Promise<string>
 export const helpers = new Hono<{ Bindings: Env; Variables: Variables }>();
 helpers.use('*', supabaseAuth);
 
-const COLS = 'id, helper_code, name, contact, ic_number, in_house, threepl_company_id, active, created_at, warehouse_id';
+const COLS = 'id, helper_code, name, full_name, contact, ic_number, in_house, threepl_company_id, active, created_at, warehouse_id';
 
 const ownFlagOf = (body: Record<string, unknown>): boolean | undefined =>
   body.inHouse === undefined ? undefined : body.inHouse !== false;
@@ -41,7 +41,9 @@ helpers.post('/', async (c) => {
   const name = String(body.name ?? '').trim();
   const contact = String(body.contact ?? '').trim();
   if (!name) return c.json({ error: 'name_required' }, 400);
-  if (name.length > NAME_MAX) return c.json({ error: 'name_too_long', reason: `Keep the name under ${NAME_MAX} characters.` }, 400);
+  if (name.length > NAME_MAX) return c.json(nameTooLong('short name'), 400);
+  const fullName = fullNameOf(body.fullName);
+  if (fullName && fullName.length > NAME_MAX) return c.json(nameTooLong('full name'), 400);
 
   let normalizedContact: string | null = null;
   if (contact) {
@@ -60,6 +62,7 @@ helpers.post('/', async (c) => {
   const row = {
     company_id: activeCompanyId(c),
     name,
+    full_name: fullName,
     contact: normalizedContact,
     ic_number: icNumber,
     in_house: link.ownFlag,
@@ -113,8 +116,13 @@ helpers.patch('/:id', async (c) => {
   if (typeof updates.name === 'string') {
     const n = updates.name.trim();
     if (!n) return c.json({ error: 'name_required' }, 400);
-    if (n.length > NAME_MAX) return c.json({ error: 'name_too_long', reason: `Keep the name under ${NAME_MAX} characters.` }, 400);
+    if (n.length > NAME_MAX) return c.json(nameTooLong('short name'), 400);
     updates.name = n;
+  }
+  if (body.fullName !== undefined) {
+    const full = fullNameOf(body.fullName);
+    if (full && full.length > NAME_MAX) return c.json(nameTooLong('full name'), 400);
+    updates.full_name = full;
   }
   if (body.contact !== undefined) {
     const raw = String(body.contact ?? '').trim();

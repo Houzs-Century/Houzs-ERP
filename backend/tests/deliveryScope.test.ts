@@ -183,6 +183,25 @@ describe('resolveDeliveryScope — LORRY-PLATE arm (owner 2026-11-28, one phone 
     }
   });
 
+  test('a lorry account keeps its plate when the office gives it a short name', async () => {
+    const scope = await resolveDeliveryScope(
+      fakeSb({ drivers: [{ id: 'drv-mcf', user_id: 50, vehicle: null, name: 'Jan', full_name: 'MCF 3084' }] }),
+      outsourceCaller(50),
+    );
+    expect(scope.mode).toBe('self');
+    if (scope.mode === 'self') {
+      expect([...scope.lorryPlates]).toContain('MCF3084'); // canonicalised
+      // Matches a stop on its plate even though the assigned DRIVER is a different person.
+      expect(scopeMatchesAssignment(scope, { driverIds: ['someone-else'], helperIds: [], lorryPlate: 'mcf 3084' })).toBe(true);
+      expect(scopeMatchesAssignment(scope, { driverIds: ['someone-else'], helperIds: [], lorryPlate: 'MCF3084' })).toBe(true);
+      // Does NOT match another lorry's stop, nor a stop with no lorry plate.
+      expect(scopeMatchesAssignment(scope, { driverIds: ['someone-else'], helperIds: [], lorryPlate: 'W 1591 T' })).toBe(false);
+      expect(scopeMatchesAssignment(scope, { driverIds: ['someone-else'], helperIds: [], lorryPlate: null })).toBe(false);
+      expect(scopeMatchesAssignment(scope, { driverIds: ['someone-else'], helperIds: [], lorryPlate: '' })).toBe(false);
+      expect(scopeMatchesAssignment(scope, { driverIds: ['someone-else'], helperIds: [] })).toBe(false);
+    }
+  });
+
   test('vehicle overrides name as the plate key when set', async () => {
     const scope = await resolveDeliveryScope(
       fakeSb({ drivers: [{ id: 'drv-x', user_id: 51, vehicle: 'W 1591 T', name: 'Some Account' }] }),

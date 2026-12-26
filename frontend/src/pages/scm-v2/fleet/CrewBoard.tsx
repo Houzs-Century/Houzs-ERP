@@ -65,7 +65,8 @@ function CrewBoard({ kind, people, loading, failed, includeInactive, onIncludeIn
 
   const doExport = () => exportCsv(`${title.toLowerCase()}.csv`, shown, [
     { key: "code", label: "Code", getValue: (r) => r.p.code },
-    { key: "name", label: "Name", getValue: (r) => r.p.name },
+    { key: "name", label: "Short name", getValue: (r) => r.p.name },
+    { key: "fullName", label: "Full name", getValue: (r) => r.p.fullName },
     { key: "phone", label: "Phone", getValue: (r) => r.p.phone },
     { key: "ic", label: "IC number", getValue: (r) => r.p.ic },
     ...(kind === "driver" ? [{ key: "vehicle", label: "Vehicle", getValue: (r: (typeof shown)[number]) => r.p.vehicle }] : []),
@@ -103,7 +104,7 @@ function CrewBoard({ kind, people, loading, failed, includeInactive, onIncludeIn
                     <td className="px-3 py-2.5">
                       <button type="button" onClick={(e) => { e.stopPropagation(); setOpenId(p.id); }} className="text-left">
                         <span className="block font-semibold text-primary underline decoration-primary/30 underline-offset-2">{p.name}</span>
-                        <span className="block text-[12px] text-ink-muted">{p.code}{kind === "driver" && p.vehicle ? ` · ${p.vehicle}` : ""}</span>
+                        <span className="block text-[12px] text-ink-muted">{p.code}{kind === "driver" && p.vehicle ? ` · ${p.vehicle}` : ""}{p.fullName ? ` · ${p.fullName}` : ""}</span>
                       </button>
                     </td>
                     <td className="px-3 py-2.5 text-ink">{p.phone ? formatPhone(p.phone) : "—"}</td>
@@ -127,7 +128,7 @@ function CrewBoard({ kind, people, loading, failed, includeInactive, onIncludeIn
                   {plates[0] && <Plate plate={plates[0]} />}
                 </span>
                 <span className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-muted">
-                  {p.code} · {home || "No warehouse"}
+                  {p.code}{p.fullName ? ` · ${p.fullName}` : ""} · {home || "No warehouse"}
                   <Chip tone={p.inHouse ? "green" : "orange"}>{employer}</Chip>
                   <Chip tone={p.active ? "green" : "grey"}>{p.active ? "Active" : "Inactive"}</Chip>
                 </span>

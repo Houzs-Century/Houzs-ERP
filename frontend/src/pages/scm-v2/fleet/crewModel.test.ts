@@ -42,7 +42,7 @@ describe("crewPatch, editing", () => {
   });
 });
 
-const blankProfile = { licenseNo: "", licenseExpiry: "", address: "", emergencyName: "", emergencyPhone: "" };
+const blankProfile = { fullName: "", licenseNo: "", licenseExpiry: "", address: "", emergencyName: "", emergencyPhone: "" };
 
 describe("crewPatch, a new person", () => {
   it("sends what was filled in and the employer", () => {
@@ -55,7 +55,20 @@ describe("crewPatch, a new person", () => {
     const f = { name: "Ali", phone: "", ic: "", vehicle: "", employer: "in", warehouseId: "", ...blankProfile };
     expect(crewFormProblem("driver", f)).toBe("Enter the phone number.");
     expect(crewFormProblem("helper", f)).toBeNull();
-    expect(crewFormProblem("helper", { ...f, name: " " })).toBe("Enter the name.");
+    expect(crewFormProblem("helper", { ...f, name: " " })).toBe("Enter the short name.");
+  });
+});
+
+describe("full and short name", () => {
+  const h = helperAsCrew({ id: "h1", helper_code: "HLP-1", name: "Ali", full_name: "Sowkat Ali", contact: null, ic_number: null, active: true, created_at: "" });
+  it("each is sent on its own, and an emptied full name is null", () => {
+    expect(crewPatch("helper", h, { ...crewFormOf(h), name: "Sowkat" })).toEqual({ name: "Sowkat" });
+    expect(crewPatch("helper", h, { ...crewFormOf(h), fullName: " Sowkat Ali Bin X " })).toEqual({ fullName: "Sowkat Ali Bin X" });
+    expect(crewPatch("helper", h, { ...crewFormOf(h), fullName: "" })).toEqual({ fullName: null });
+  });
+  it("search finds the full name, and a driver sends one too", () => {
+    expect(crewMatches(h, "sowkat", [])).toBe(true);
+    expect(crewPatch("driver", d, { ...crewFormOf(d), fullName: "X" })).toEqual({ fullName: "X" });
   });
 });
 
