@@ -10,6 +10,14 @@ import {
 
 export { posMethodLabel, posReceiptStatusLabel, type PosReceiptStatus, type PosSalesTotals };
 
+/** The pill of a POS receipt's status, one look wherever a bill is listed
+ *  (the project page's POS Sales and POS Admin > Sales Report). */
+export const POS_RECEIPT_STATUS_PILL: Record<PosReceiptStatus, string> = {
+  PAID: "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300",
+  VOID: "bg-rose-100 dark:bg-rose-900/40 text-rose-800 dark:text-rose-300",
+  RETURN: "bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-300",
+};
+
 export type PosReceiptLine = {
   line_no: number;
   item_code: string;
