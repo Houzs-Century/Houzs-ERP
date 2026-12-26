@@ -104,23 +104,19 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
         working-directory: backend
-      - run: npm ci
-        working-directory: frontend
       # The gate's own logic first: if these fail, nothing it says means anything.
       - run: node --test scripts/check-coverage-verdict.mjs
-      - run: npm run test:coverage
-        working-directory: frontend
       - uses: actions/download-artifact@v4
         with:
           pattern: coverage-*
           path: parts
       # A file in scm/lib is executed by both backend projects, so only the union
-      # of the reports is true.
+      # of the reports is true. frontend/src is checked on each pull request (ci.yml).
       - name: Check every area against its floor
         run: |
           set -euo pipefail
-          reports=(--report frontend/coverage/coverage-final.json)
+          reports=()
           for f in parts/*/coverage-final.json; do reports+=(--report "$f"); done
-          test "${#reports[@]}" -eq 26
-          node scripts/coverage-ratchet.mjs --check "${reports[@]}"
+          test "${#reports[@]}" -eq 24
+          node scripts/coverage-ratchet.mjs --check --only backend/src/scm/routes --only backend/src/scm/lib --only backend/src/scm/shared --only backend/scripts/lib --only backend/scripts "${reports[@]}"
       - run: node scripts/coverage-ratchet.mjs --check-docs
