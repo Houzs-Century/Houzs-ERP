@@ -19,6 +19,7 @@ const {
   emailCheck,
   loginsCheck,
   servicesCheck,
+  trafficCheck,
   healthProblems,
   jobsCheck,
   queuesCheck,
@@ -240,6 +241,24 @@ describe("servicesCheck", () => {
   });
 });
 
+describe("trafficCheck", () => {
+  const monday = Date.parse("2026-11-09T02:00:00Z");
+
+  it("says in plain words how many documents were written", () => {
+    expect(trafficCheck(214, monday)).toMatchObject({
+      key: "traffic", label: "Documents (24 h)", value: "214", status: "ok", summary: "214 documents written in 24 h",
+    });
+    expect(trafficCheck(1, monday).summary).toBe("1 document written in 24 h");
+  });
+
+  it("is critical at zero on a Malaysia weekday only", () => {
+    expect(trafficCheck(0, monday).status).toBe("critical");
+    expect(trafficCheck(0, NOW).status).toBe("ok");
+    expect(trafficCheck(0, Date.parse("2026-11-06T23:00:00Z")).status).toBe("ok");
+    expect(trafficCheck(0, Date.parse("2026-11-08T17:00:00Z")).status).toBe("critical");
+  });
+});
+
 describe("healthProblems", () => {
   it("merges failed AI calls and failed jobs, newest first, with secrets scrubbed", () => {
     const p = healthProblems(
@@ -289,7 +308,7 @@ describe("sendHealthReportToHub", () => {
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy);
     const r = await sendHealthReportToHub({ ...ENV_OK, RESEND_API_KEY: "x", ANTHROPIC_API_KEY: "y" } as Env, NOW);
-    expect(r).toEqual({ sent: true, ok: false, checks: 9 });
+    expect(r).toEqual({ sent: true, ok: false, checks: 10 });
     const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://hub.example/api/v1/sys/health");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer hub-key");
@@ -305,6 +324,7 @@ describe("sendHealthReportToHub", () => {
       "db_load:warning",
       "db_size:warning",
       "services:warning",
+      "traffic:warning",
     ]);
     expect(JSON.stringify(body)).not.toContain("no database in tests");
   });

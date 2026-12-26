@@ -88,6 +88,10 @@ export function missedAfterMin(cadenceMin: number): number {
   return cadenceMin >= DAY ? cadenceMin + 120 : cadenceMin * 2.5;
 }
 
+/** A slow run must also lose this much real time, so a sub-second job does not
+ *  flag on a blip. Same floor as Carres. */
+export const SLOW_MIN_EXCESS_MS = 30_000;
+
 /** A cron run is cut at 15 minutes, so an older one still marked running is dead. */
 export const RUN_LIMIT_MIN = 15;
 
@@ -116,9 +120,10 @@ export function classifyJob(f: JobFacts): { verdict: Verdict; reason: string } {
   }
   if (
     f.lastDurationMs != null && f.median7dMs != null && f.median7dMs > 0 &&
-    f.samples7d >= 20 && f.lastDurationMs > 3 * f.median7dMs
+    f.samples7d >= 20 && f.lastDurationMs > 3 * f.median7dMs &&
+    f.lastDurationMs - f.median7dMs > SLOW_MIN_EXCESS_MS
   ) {
-    return { verdict: "warning", reason: `Slow: last run took over 3x its 7-day median` };
+    return { verdict: "warning", reason: `Slow: last run took over 3x its 7-day median and over 30 s longer` };
   }
   if (f.failures24h > 0) {
     return { verdict: "warning", reason: `${f.failures24h} failed run(s) in 24h; last run ${f.lastStatus === "ok" ? "ok" : "not finished yet"}` };
