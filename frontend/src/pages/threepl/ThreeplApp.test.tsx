@@ -58,3 +58,22 @@ describe("3PL forgot-password notice", () => {
     expect(screen.getByText(/ask your Houzs contact to send one/i)).toBeTruthy();
   });
 });
+
+describe("3PL change password", () => {
+  it("a signed-in person opens the screen, saves, and keeps the new session", async () => {
+    window.history.replaceState(null, "", "/3pl/password");
+    sessionStorage.setItem("houzs.3pl.token", "old-session");
+    vi.spyOn(threeplApi, "me").mockResolvedValue({ user: { id: 1, name: "Aina", email: "aina@example.com" }, threepl: { id: "t", name: "Carrier" } });
+    const change = vi.spyOn(threeplApi, "changePassword").mockResolvedValue({ token: "new-session", expiresAt: "" });
+    render(<BrowserRouter><ThreeplApp /></BrowserRouter>);
+
+    fireEvent.change(await screen.findByLabelText("Current password"), { target: { value: "first words here" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "other words here" } });
+    fireEvent.change(screen.getByLabelText("New password again"), { target: { value: "other words here" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save new password" })); });
+
+    expect(change).toHaveBeenCalledWith("first words here", "other words here");
+    expect(sessionStorage.getItem("houzs.3pl.token")).toBe("new-session");
+    expect(screen.getByText(/your password is changed/i)).toBeTruthy();
+  });
+});
