@@ -13,7 +13,11 @@ const {
   aiCheck,
   aiFailureReason,
   buildHealthReport,
+  crashCheck,
+  databaseCheck,
   emailCheck,
+  loginsCheck,
+  servicesCheck,
   healthProblems,
   jobsCheck,
   queuesCheck,
@@ -171,6 +175,60 @@ describe("aiFailureReason", () => {
   });
 });
 
+describe("crashCheck", () => {
+  it("is green with no crash, a warning for a few users, critical from five", () => {
+    expect(crashCheck({ users: 0, pages: 0, top: null })).toMatchObject({ key: "crashes", status: "ok", value: "None" });
+    expect(crashCheck({ users: 4, pages: 1, top: "/scm/grns" })).toMatchObject({
+      status: "warning", summary: "4 users saw a crashed screen on 1 page in 24h", detail: "Most often: /scm/grns",
+    });
+    expect(crashCheck({ users: 5, pages: 2, top: null }).status).toBe("critical");
+  });
+});
+
+describe("loginsCheck", () => {
+  it("carries the panel's verdict and no account name", () => {
+    const c = loginsCheck({ verdict: "critical", failed_24h: 41, rate_limited_24h: 6 });
+    expect(c).toMatchObject({ key: "logins", status: "critical", value: "41", summary: "41 failed sign-ins in 24h, 6 stopped by the rate limit" });
+    expect(JSON.stringify(c)).not.toContain("@");
+  });
+});
+
+describe("databaseCheck", () => {
+  const ok = { ok: true as const, verdict: "ok" as const };
+  it("takes the worst verdict", () => {
+    expect(databaseCheck({ longTransactions: ok, lockWaits: ok, connections: ok })).toMatchObject({ key: "db_load", status: "ok" });
+    expect(
+      databaseCheck({ longTransactions: { ok: true, verdict: "warning" }, lockWaits: { ok: true, verdict: "critical" }, connections: ok }),
+    ).toMatchObject({ status: "critical", summary: "Waiting on locks: critical", detail: "Long-running transactions: warning" });
+  });
+  it("treats an unreadable metric as a warning, not a page", () => {
+    expect(databaseCheck({ longTransactions: ok, lockWaits: { ok: false }, connections: ok })).toMatchObject({
+      status: "warning", summary: "Waiting on locks: could not be checked",
+    });
+  });
+});
+
+describe("servicesCheck", () => {
+  const row = (over: Partial<Parameters<typeof servicesCheck>[0][number]>) => ({
+    key: "whatsapp", name: "WhatsApp (Seampify)", status: "ok" as const, ok: true, note: null,
+    last_success_at: null, last_failure_at: null, last_error: null, attempts_24h: 10, failures_24h: 0, ...over,
+  });
+  it("warns for one bad send and pages only when everything fails", () => {
+    expect(servicesCheck([row({})])).toMatchObject({ key: "services", status: "ok" });
+    expect(servicesCheck([row({ status: "critical", failures_24h: 1 })])).toMatchObject({ status: "warning" });
+    expect(servicesCheck([row({ status: "critical", attempts_24h: 3, failures_24h: 3 })])).toMatchObject({
+      status: "critical", summary: "WhatsApp (Seampify): all 3 attempts failed in 24h",
+    });
+  });
+  it("leaves email and AI to their own cards and ignores an old failure on an idle service", () => {
+    expect(servicesCheck([
+      row({ key: "email", attempts_24h: 5, failures_24h: 5 }),
+      row({ key: "ai", attempts_24h: 5, failures_24h: 5 }),
+      row({ status: "critical", attempts_24h: 0 }),
+    ]).status).toBe("ok");
+  });
+});
+
 describe("healthProblems", () => {
   it("merges failed AI calls and failed jobs, newest first, with secrets scrubbed", () => {
     const p = healthProblems(
@@ -220,7 +278,7 @@ describe("sendHealthReportToHub", () => {
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy);
     const r = await sendHealthReportToHub({ ...ENV_OK, RESEND_API_KEY: "x", ANTHROPIC_API_KEY: "y" } as Env, NOW);
-    expect(r).toEqual({ sent: true, ok: false, checks: 4 });
+    expect(r).toEqual({ sent: true, ok: false, checks: 8 });
     const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://hub.example/api/v1/sys/health");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer hub-key");
@@ -231,6 +289,10 @@ describe("sendHealthReportToHub", () => {
       "queues:critical",
       "jobs:critical",
       "ai:critical",
+      "crashes:warning",
+      "logins:warning",
+      "db_load:warning",
+      "services:warning",
     ]);
     expect(JSON.stringify(body)).not.toContain("no database in tests");
   });

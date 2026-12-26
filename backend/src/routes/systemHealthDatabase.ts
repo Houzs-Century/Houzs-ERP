@@ -170,15 +170,8 @@ async function tempFiles(db: DB) {
   };
 }
 
-const app = new Hono<{ Bindings: Env }>();
-
-app.get("/database", async (c) => {
-  let db: DB;
-  try {
-    db = getDb(c.env);
-  } catch (err) {
-    return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 503);
-  }
+/** Every database load metric, each measured on its own, as GET /database returns them. */
+export async function readDatabaseLoad(db: DB) {
   const longTx = await measure(() => longTransactions(db));
   const locks = await measure(() => lockWaits(db));
   const conns = await measure(() => connections(db));
@@ -186,7 +179,7 @@ app.get("/database", async (c) => {
   const temp = await measure(() => tempFiles(db));
 
   const hidden = Math.max(longTx.ok ? longTx.hiddenSessions : 0, conns.ok ? conns.hiddenSessions : 0);
-  return c.json({
+  return {
     ok: true,
     checkedAt: new Date().toISOString(),
     limitedVisibility: hidden > 0,
@@ -201,7 +194,19 @@ app.get("/database", async (c) => {
     connections: conns,
     databaseSize: size,
     tempFiles: temp,
-  });
+  };
+}
+
+const app = new Hono<{ Bindings: Env }>();
+
+app.get("/database", async (c) => {
+  let db: DB;
+  try {
+    db = getDb(c.env);
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 503);
+  }
+  return c.json(await readDatabaseLoad(db));
 });
 
 export default app;

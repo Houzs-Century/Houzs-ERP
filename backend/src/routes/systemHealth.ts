@@ -18,6 +18,7 @@ import systemHealthLogins from "./systemHealthLogins";
 import systemHealthServices from "./systemHealthServices";
 import systemHealthDatabase from "./systemHealthDatabase";
 import systemHealthJobs from "./systemHealthJobs";
+import systemHealthPerf from "./systemHealthPerf";
 
 const app = new Hono<{ Bindings: Env }>();
 app.use("*", requireItPages());
@@ -25,6 +26,7 @@ app.route("/", systemHealthLogins);
 app.route("/", systemHealthServices);
 app.route("/", systemHealthDatabase);
 app.route("/", systemHealthJobs);
+app.route("/", systemHealthPerf);
 
 const SENSITIVE_SQL =
   "(action LIKE 'user.disable%' OR action LIKE 'user.delete%' OR action LIKE 'user.reset_password%' OR action LIKE 'role.%' OR action LIKE 'user.totp%' OR action = 'finance.update')";

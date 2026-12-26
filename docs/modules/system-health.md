@@ -5,7 +5,7 @@ Admin-only diagnostic and manual-refresh surface for integrations that normally 
 ## Permissions
 
 - Every route under `/api/admin/health`, and the page and its menu row, require `it.view` (the IT pages gate, `services/itAccess.ts`, exposed to the client as the `it.pages.view` capability). `IT_PAGES_WILDCARD_PASSES` is true, so the `*` wildcard passes and Owner and Super Admin see it; set it false to hide the IT pages from them again.
-- The ledger, AutoCount reconcile/pull/snapshot, host-build and page-ceiling routes additionally require `*`, so while the switch is off nobody can call them.
+- The ledger, AutoCount reconcile/pull/snapshot, host-build, page-ceiling and `GET /perf` routes additionally require `*`, so while the switch is off nobody can call them.
 - The `system_health` page-access key no longer gates anything.
 - `GET /jobs` (last run and verdict per cron job, from `public.job_runs`), `GET /queues` (waiting / failed / oldest age per queue, plus failed slip scans in 7 days) and `GET /hub-report` (IT Hub report set up? last sent / last failed, from the `health-hub` job runs) need only `it.view`.
 
@@ -19,6 +19,9 @@ Admin-only diagnostic and manual-refresh surface for integrations that normally 
 
 ## Gotchas
 
+- Slow and busy APIs (`GET /perf`, `routes/systemHealthPerf.ts`, the page's "Slow and busy APIs" panel): reads Analytics Engine `houzs_erp_metrics` for 24 h and 7 d with the SQL builders of `scripts/lib/slow-routes.mjs` (shared with `check-slow-routes.mjs`; never write a second query). Needs the Worker secrets `AE_QUERY_TOKEN` (Account Analytics: Read) and `CF_ACCOUNT_ID`; without them it answers 200 `{configured:false, needs}`. "Slowest" lists only APIs used at least 20 times in the period.
+- Hub report cards beyond email, queues, jobs and AI: `crashes` (route-crash and stale-chunk reports, 24 h; critical from 5 different users), `logins` (the Failed sign-ins verdict, counts only, never an email or address), `db_load` (worst of the Database panel's long-transaction, lock-wait and connection verdicts), `services` (email and AI left out; critical only when every one of 3 or more attempts failed in 24 h, otherwise warning). A new card that cannot be read is a warning.
+- Slow-request reports carry the screen they happened on (record numbers collapsed to `:id`), counted per screen and API.
 - IT Hub health report (`services/healthHub.ts`, `health-hub` job, every 5 min): POST `<IT_HUB_URL>/api/v1/sys/health` with the key of `IT_HUB_AI_USAGE_COMPANY`, payload `{ ok, time, db, counts, checks, problems }` as Hookka and Conts send it. Jobs, queues and the AI verdict come from `services/healthMeasures.ts` / `serviceHealth.ts`, the same code as the panels, so never compute them a second way. No hub address or key = nothing sent; a refusal is a failed job run.
 
 - `so-pull` backfill: work backwards from the oldest missing `doc_no` in monthly `?since=` windows and stop when a window returns `fetched: 0`; the checkpoint is not read or advanced on this path, so re-running is always safe (upsert on `doc_no`).

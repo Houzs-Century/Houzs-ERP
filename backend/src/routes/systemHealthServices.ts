@@ -87,10 +87,8 @@ async function measure(
   return row;
 }
 
-const app = new Hono<{ Bindings: Env }>();
-
-app.get("/services", async (c) => {
-  const db = getDb(c.env);
+/** One verdict row per outside service, as GET /services returns them. */
+export async function readServices(db: DB): Promise<ServiceRow[]> {
   const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const pushCutoffDay = todayMyt(-1);
 
@@ -180,6 +178,13 @@ app.get("/services", async (c) => {
     note: "Runs as a GitHub Action; its results are not stored in the ERP.",
   });
 
+  return services;
+}
+
+const app = new Hono<{ Bindings: Env }>();
+
+app.get("/services", async (c) => {
+  const services = await readServices(getDb(c.env));
   return c.json({ ok: true, time: new Date().toISOString(), services });
 });
 
