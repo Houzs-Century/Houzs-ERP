@@ -182,7 +182,7 @@ export const changeLogHandler = async (
   if (readsRows && docTypes.includes('SO')) {
     let q = sb.from('mfg_so_audit_log')
       .select(
-        'id, so_doc_no, action, actor_id, actor_name_snapshot, field_changes, status_snapshot, source, created_at',
+        'id, so_doc_no, action, actor_id, actor_user_id, actor_name_snapshot, field_changes, status_snapshot, source, created_at',
         { count: 'exact' },
       )
       .gte('created_at', sinceIso)
@@ -217,7 +217,7 @@ export const changeLogHandler = async (
   if (readsRows && entityTypes.length > 0) {
     let q = sb.from('entity_audit_log')
       .select(
-        'id, entity_type, entity_id, entity_doc_no, action, actor_id, actor_name_snapshot, field_changes, status_snapshot, source, created_at',
+        'id, entity_type, entity_id, entity_doc_no, action, actor_id, actor_user_id, actor_name_snapshot, field_changes, status_snapshot, source, created_at',
         { count: 'exact' },
       )
       .in('entity_type', entityTypes)

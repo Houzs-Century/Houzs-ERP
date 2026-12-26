@@ -10,8 +10,8 @@ export function seesAllHistory(user: { permissions?: readonly string[] | null; p
 /** audit_events rows this person made themselves (a "log in as" row belongs to the person behind it). Bind the user id. */
 export const ownEventSql = (alias: "" | "a."): string => `${alias}actor_id = ? AND ${alias}impersonator_id IS NULL`;
 
-/** How this person's rows are recognised in the two SCM trails: their staff id, and their name when nobody else carries it. */
-export type TrailOwner = { staffId: string | null; name: string | null };
+/** How this person's rows are recognised in the two SCM trails: the login id on the row. Rows from before it was kept: their staff id, else their name when nobody else carries it. */
+export type TrailOwner = { userId: number; staffId: string | null; name: string | null };
 
 type Db = { prepare(sql: string): { bind(...args: unknown[]): { all<T = unknown>(): Promise<{ results: T[] }> } } };
 
@@ -37,11 +37,12 @@ export async function trailOwnerOf(db: Db, user: { id: number; name?: string | n
       console.error("[own-history] name lookup failed", e instanceof Error ? e.message : e);
     }
   }
-  return { staffId, name: unique ? name : null };
+  return { userId: user.id, staffId, name: unique ? name : null };
 }
 
 /** The rule for one SCM trail row. */
-export function isOwnTrailRow(owner: TrailOwner, row: { actor_id?: unknown; actor_name_snapshot?: unknown }): boolean {
+export function isOwnTrailRow(owner: TrailOwner, row: { actor_user_id?: unknown; actor_id?: unknown; actor_name_snapshot?: unknown }): boolean {
+  if (row.actor_user_id != null) return Number(row.actor_user_id) === owner.userId;
   const n = lower(row.actor_name_snapshot);
   if (n.includes(LOGIN_AS)) return false;
   if (owner.staffId && row.actor_id === owner.staffId) return true;
@@ -60,15 +61,18 @@ export function ownTrailSql(owner: TrailOwner): { sql: string; binds: unknown[] 
     any.push("lower(trim(actor_name_snapshot)) = ?", "lower(trim(actor_name_snapshot)) LIKE ? ESCAPE '\\'");
     binds.push(owner.name, `${likeText(owner.name)} [acting: %`);
   }
-  if (!any.length) return { sql: " AND 1 = 0", binds: [] };
-  return { sql: ` AND (${any.join(" OR ")}) AND lower(COALESCE(actor_name_snapshot, '')) NOT LIKE ?`, binds: [...binds, `%${LOGIN_AS}%`] };
+  if (!any.length) return { sql: " AND actor_user_id = ?", binds: [owner.userId] };
+  return {
+    sql: ` AND (actor_user_id = ? OR (actor_user_id IS NULL AND (${any.join(" OR ")}) AND lower(COALESCE(actor_name_snapshot, '')) NOT LIKE ?))`,
+    binds: [owner.userId, ...binds, `%${LOGIN_AS}%`],
+  };
 }
 
-/** The same rule as a PostgREST `or=` filter (narrows the read; isOwnTrailRow then decides). Null = this person has no rows. */
-export function ownTrailOr(owner: TrailOwner): string | null {
+/** The same rule as a PostgREST `or=` filter (narrows the read; isOwnTrailRow then decides). */
+export function ownTrailOr(owner: TrailOwner): string {
   const quoted = (v: string) => `"${v.replace(/[\\"]/g, "\\$&")}"`;
-  const any: string[] = [];
+  const any = [`actor_user_id.eq.${owner.userId}`];
   if (owner.staffId) any.push(`actor_id.eq.${owner.staffId}`);
   if (owner.name) any.push(`actor_name_snapshot.ilike.${quoted(likeText(owner.name))}`, `actor_name_snapshot.ilike.${quoted(`${likeText(owner.name)} [acting: %`)}`);
-  return any.length ? any.join(",") : null;
+  return any.join(",");
 }

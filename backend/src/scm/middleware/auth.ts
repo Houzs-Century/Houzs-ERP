@@ -3,7 +3,7 @@ import { createMiddleware } from "hono/factory";
 import type { User } from "@supabase/supabase-js";
 import type { Env, Variables } from "../env";
 import { getSupabaseService } from "../../db/supabase";
-import { auditSessionOf, bindAuditSession, type AuditSessionSource } from "../../services/audit-session";
+import { auditSessionOf, bindAuditSession, bindAuditUser, type AuditSessionSource } from "../../services/audit-session";
 
 // global /api/* middleware (Houzs session auth, mounted in index.ts), so this
 export const SCM_SYSTEM_STAFF_ID = "00000000-0000-4000-8000-000000000001";
@@ -56,6 +56,7 @@ export const supabaseAuth = createMiddleware<{ Bindings: Env; Variables: Variabl
     } as unknown as User);
     const sb = getSupabaseService(c.env, hu && hu.id != null ? Number(hu.id) : null);
     bindAuditSession(sb, auditSessionOf(hu as AuditSessionSource | undefined));
+    bindAuditUser(sb, hu as (AuditSessionSource & { id?: unknown }) | undefined);
     c.set("supabase", sb);
     await next();
   },

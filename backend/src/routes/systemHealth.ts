@@ -434,7 +434,7 @@ app.get("/audit-feed", async (c) => {
         let read = sb
           .from("mfg_so_audit_log")
           .select(
-            "id, created_at, actor_id, actor_name_snapshot, action, so_doc_no, status_snapshot, note",
+            "id, created_at, actor_id, actor_user_id, actor_name_snapshot, action, so_doc_no, status_snapshot, note",
           )
           .gte("created_at", cutoff)
           .order("created_at", { ascending: false })

@@ -73,7 +73,7 @@ describe('delivery order status: every door that moves it writes one history row
     const c = ctx(sb, { houzsUser: { id: 12, name: 'Siti' } });
     await withDoStatusAudit(c, async () => { row.status = 'DELIVERED'; return new Response(null, { status: 200 }); });
     expect(inserts.find((i) => i.table === 'entity_audit_log')!.row).toMatchObject({
-      actor_name_snapshot: 'Siti [login-as by Owner Lim]', impersonator_name: 'Owner Lim',
+      actor_name_snapshot: 'Siti [login-as by Owner Lim]', impersonator_name: 'Owner Lim', actor_user_id: 1,
     });
   });
 
