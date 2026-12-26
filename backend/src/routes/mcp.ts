@@ -1176,7 +1176,6 @@ async function confirmOnce(c: Context<HonoEnv>, id: Identity, token: string, con
   return runKind(callerOf(c), id, token, row, sw, sent, "confirmed by the person");
 }
 
-/** The one armed call of a meeting, email, reply or note, as the person, with its audit row. */
 async function runKind(k: InnerCaller, id: Identity, token: string, row: PendingAction, sw: ActionSwitches, sent: { yes: boolean }, how: string): Promise<Outcome> {
   const target = `confirm ${row.summary}`;
   const kind = isActionKind(row.kind) ? row.kind : null;
@@ -1302,7 +1301,6 @@ export async function runApprovedAction(k: InnerCaller, userId: number, row: Pen
       return { ok: false, status: 403, text: "Not done: your AI Connector access is off or your account is inactive." };
     }
     if (!isRouteRow(row)) {
-      /* A hand-over never covers mail, so this is the person's own row. */
       const sw = await actionSwitches(db);
       if (!sw.master || owner !== userId) return { ok: false, status: 403, text: "Not sent: AI actions are switched off, or this is not your own email." };
       const sent = await runKind(k, id, tok.accessToken, row, sw, { yes: false }, "approved by the person in the ERP");

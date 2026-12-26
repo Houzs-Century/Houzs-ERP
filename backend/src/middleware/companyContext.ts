@@ -130,7 +130,6 @@ export function __resetCompanyContextCacheForTest(): void {
   lastGood = null;
 }
 
-/** An install without the grants table has no grants to apply, which is not a failed read. */
 const noGrantsTable = (e: unknown): boolean => /no such table: (main\.)?user_companies|relation "user_companies" does not exist/.test(String(e));
 
 export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next) => {

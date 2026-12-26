@@ -4,8 +4,7 @@ import { usersOnDeskFor } from "./permissionHolders";
 import { postPersonalNotice } from "./personalNotice";
 import { addToCounter } from "./volumeCounter";
 
-/* How much one person's AI apps read before the people who manage the connector are told. An alarm only:
-   nothing here refuses, slows or shortens an answer. */
+/** An alarm, never a limit: past either mark the people who manage the connector are told once a day. */
 export const READ_ALARM = { hour: { chars: 3_000_000, files: 60 }, day: { chars: 10_000_000, files: 200 } } as const;
 
 export type ReadSoFar = { chars: number; files: number };
