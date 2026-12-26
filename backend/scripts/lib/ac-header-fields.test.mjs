@@ -1,5 +1,5 @@
 /**
- * node --test backend/scripts/lib/ac-header-fields.test.mjs
+ * npx vitest run --config vitest.light.config.mts scripts/lib/ac-header-fields.test.mjs
  *
  * Zero dependencies, so it runs on a bare checkout.
  *
@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "node:test";
+import { test } from "vitest";
 
 import {
   PO_HEADER_FIELDS,

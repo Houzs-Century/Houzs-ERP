@@ -3,9 +3,9 @@
  * against a document somebody can go and look at rather than against a fixture
  * somebody invented.
  *
- * Run: node --test backend/scripts/lib/gr-money-from-book.test.mjs
+ * Run: npx vitest run --config vitest.light.config.mts scripts/lib/gr-money-from-book.test.mjs
  */
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

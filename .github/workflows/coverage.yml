@@ -88,14 +88,57 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  postgres:
+    needs: changed
+    if: needs.changed.outputs.run == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: houzs_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d houzs_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/houzs_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+        working-directory: backend
+      - run: npm run test:coverage:pg -- --shard=${{ matrix.shard }}/2
+        working-directory: backend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-pg-${{ matrix.shard }}
+          path: backend/coverage/pg/coverage-final.json
+          if-no-files-found: error
+          retention-days: 3
+
   floors:
-    needs: [changed, workers, light]
+    needs: [changed, workers, light, postgres]
     if: ${{ !cancelled() && needs.changed.outputs.run == 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Every part of both backend suites finished
-        run: test "${{ needs.workers.result }} ${{ needs.light.result }}" = "success success"
+      - name: Every part of the three backend suites finished
+        run: test "${{ needs.workers.result }} ${{ needs.light.result }} ${{ needs.postgres.result }}" = "success success success"
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
@@ -110,13 +153,13 @@ jobs:
         with:
           pattern: coverage-*
           path: parts
-      # A file in scm/lib is executed by both backend projects, so only the union
+      # A file in scm/lib is executed by more than one backend suite, so only the union
       # of the reports is true. frontend/src is checked on each pull request (ci.yml).
       - name: Check every area against its floor
         run: |
           set -euo pipefail
           reports=()
           for f in parts/*/coverage-final.json; do reports+=(--report "$f"); done
-          test "${#reports[@]}" -eq 24
+          test "${#reports[@]}" -eq 28
           node scripts/coverage-ratchet.mjs --check --only backend/src/scm/routes --only backend/src/scm/lib --only backend/src/scm/shared --only backend/scripts/lib --only backend/scripts "${reports[@]}"
       - run: node scripts/coverage-ratchet.mjs --check-docs

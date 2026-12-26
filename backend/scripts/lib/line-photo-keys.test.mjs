@@ -1,11 +1,11 @@
 /**
- * node --test backend/scripts/lib/line-photo-keys.test.mjs
+ * npx vitest run --config vitest.light.config.mts scripts/lib/line-photo-keys.test.mjs
  *
  * Zero dependencies, so it runs on a bare checkout.
  * NO SHEBANG — see the header of line-photo-keys.mjs.
  */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from "vitest";
 
 import { acDtlKeyOf, planDeadKeyPrune, planRepoint, rowIdOf } from './line-photo-keys.mjs';
 

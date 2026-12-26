@@ -76,16 +76,17 @@ test("env.DB and env.DB_PARITY also force the workers pool", async () => {
   }
 });
 
-test("both roots are walked, and suites with their own runner are skipped", async () => {
+test("each root is walked, and suites with their own runner are skipped", async () => {
   const root = await fixture({
     "tests/a.test.ts": `import { describe } from "vitest";\n`,
     "src/scm/lib/b.test.ts": `import { describe } from "vitest";\n`,
+    "scripts/lib/e.test.mjs": `import { test } from "vitest";\n`,
     "tests-pg/c.test.ts": `import { env } from "cloudflare:test";\n`,
     "tests-node/d.test.ts": `import { env } from "cloudflare:test";\n`,
   });
   const { workers, light } = await classifyTests(root);
   assert.deepEqual(workers, [], "tests-pg/ and tests-node/ own their own config");
-  assert.deepEqual(light, ["src/scm/lib/b.test.ts", "tests/a.test.ts"]);
+  assert.deepEqual(light, ["scripts/lib/e.test.mjs", "src/scm/lib/b.test.ts", "tests/a.test.ts"]);
 });
 
 test("output is sorted and uses forward slashes, so vitest include lists are stable", async () => {

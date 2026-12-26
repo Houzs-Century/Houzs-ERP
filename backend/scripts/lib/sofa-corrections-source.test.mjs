@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -207,11 +207,11 @@ test("no two builds give the same document different pieces", () => {
   }
 });
 
-test("the 1ELT build says L(LHF) on BOTH its documents (owner 2026-09-05)", () => {
+test("the 1ELT build says L(LHF) wherever it is written (owner 2026-09-05)", () => {
   const builds = loadCorrections(DATA).builds
     .filter((b) => (b.desc2Match || "").includes("1 ELT"));
-  /* The sales order (2026-09) and the purchase order (2026-08) of one sofa. */
-  assert.equal(builds.length, 2, builds.map((b) => `${b.source} ${b.docs.join("/")}`).join(" | "));
+  /* The purchase order (2026-08), the sales order (2026-09) and the drawings round. */
+  assert.equal(builds.length, 3, builds.map((b) => `${b.source} ${b.docs.join("/")}`).join(" | "));
   for (const b of builds) {
     assert.deepEqual(
       b.pieces.map((p) => String(p).toUpperCase()),

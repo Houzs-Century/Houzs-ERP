@@ -1,9 +1,9 @@
 /**
- * node --test backend/scripts/lib/r2-object-index.test.mjs
+ * npx vitest run --config vitest.light.config.mts scripts/lib/r2-object-index.test.mjs
  * Zero dependencies; fetch is injected, so nothing here touches the network.
  */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from "vitest";
 
 import { listObjectKeys, verifyKeyAbsent } from './r2-object-index.mjs';
 

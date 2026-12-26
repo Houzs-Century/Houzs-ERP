@@ -1,9 +1,8 @@
 /**
- * node --test backend/scripts/lib/po-so-dedication-plan.test.mjs
+ * npx vitest run --config vitest.light.config.mts scripts/lib/po-so-dedication-plan.test.mjs
  *
  * Zero dependencies, so it runs on a bare checkout — which is how
- * .github/workflows/working-agreement.yml runs it (`node --test
- * scripts/lib/*.test.mjs`, no `npm ci` in that job).
+ * Runs in the light suite (`npm run test:light`).
  *
  * WHAT THIS PINS. Every id, code and seat below was read off production
  * (company 1, Houzs Century) on 2026-09-05 with the read-only role. The pair is
@@ -32,7 +31,7 @@
  *     dedication to this sales order at all.
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 
 import { planDedication } from "./po-so-dedication-plan.mjs";
 
