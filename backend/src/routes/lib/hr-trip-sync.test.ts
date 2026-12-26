@@ -106,6 +106,14 @@ describe("planSync", () => {
     expect(planSync([{ ...edited, source_row: now }], [now], null).noted).toEqual([]);
   });
 
+  test("a new spelling of the same person is taken over without counting as a change", () => {
+    const s = { ...src("a", "2026-11-16"), helper_1_name: "ZED MD", helper_1_employee_id: 3 };
+    const now = { ...s, helper_1_name: "MD ZED" };
+    const plan = planSync([stored(s), stored({ ...s, source_ref: "b" }, { hr_edited: true, source_row: s })], [now, { ...now, source_ref: "b" }], null);
+    expect(plan.updates.map((u) => [u.row.helper_1_name, u.changes])).toEqual([["MD ZED", []]]);
+    expect(plan.noted.map((n) => n.changes)).toEqual([[]]);
+  });
+
   test("a row never compared before is noted with no change, even on a day not read", () => {
     const s = src("a", "2026-11-01");
     const never = stored(s, { source_row: null });

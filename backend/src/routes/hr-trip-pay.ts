@@ -54,8 +54,8 @@ import {
 } from "../scm/shared/hr-trip-pay";
 import { lockedPeriods } from "./lib/hr-payroll-store";
 import { ALLOWANCE_KINDS, ALLOWANCE_LABEL, type AllowanceKind } from "./lib/hr-payslip";
-import { jobTypeOfRow, loadTripMonth, nameIndex, rowHrEdited, tripMonthLocked, type SourceRow } from "./lib/hr-trip-store";
-import { originOf, planningStateOf, rowRev } from "./lib/hr-trip-planning";
+import { companyPeople, jobTypeOfRow, loadTripMonth, nameIndex, rowHrEdited, tripMonthLocked, type SourceRow } from "./lib/hr-trip-store";
+import { originOf, planningStateOf, rowRev, type FindEmployee } from "./lib/hr-trip-planning";
 import { syncTripMonth } from "./lib/hr-trip-sync";
 
 type Ctx = Context<{ Bindings: Env }>;
@@ -88,7 +88,7 @@ async function readBody(c: Ctx): Promise<Record<string, unknown>> {
 
 
 type RowRecord = typeof hr_trip_rows.$inferSelect;
-const rowOut = (r: RowRecord) => ({
+const rowOut = (r: RowRecord, employeeOf?: FindEmployee) => ({
   id: r.id,
   source: r.source,
   origin: originOf(r),
@@ -107,7 +107,7 @@ const rowOut = (r: RowRecord) => ({
   lorryPlate: r.lorry_plate,
   hrEdited: rowHrEdited(r),
   sourceMissing: r.source_missing_at != null,
-  planning: planningStateOf(r),
+  planning: planningStateOf(r, employeeOf),
   rev: rowRev(r),
   driver1: { name: r.driver_1_name, employeeId: r.driver_1_employee_id },
   driver2: { name: r.driver_2_name, employeeId: r.driver_2_employee_id },
@@ -155,7 +155,7 @@ hrTripPay.get("/trip-pay", async (c) => {
     locked,
     rates: t.rates,
     rows: t.rows.map((r, i) => {
-      const o = rowOut(r);
+      const o = rowOut(r, byName);
       const pay: TripRowPay = t.rowPay[i];
       return {
         ...o,
@@ -364,6 +364,7 @@ hrTripPay.patch("/trip-pay/rows/:id", async (c) => {
   if (typeof r === "string") return c.json({ error: "validation_failed", message: r }, 400);
   if (tripMonthOf(r.tripDate) !== cur.trip_month) return c.json({ error: "validation_failed", message: `The date must stay inside trip month ${cur.trip_month}.` }, 400);
   if (await tripMonthLocked(db, co.companyId, cur.trip_month)) return c.json(LOCKED(cur.trip_month), 409);
+  const byName = nameIndex(await companyPeople(db, co.companyId));
   const keep = (name: string, was: string, id: number | null) => (name === was ? id : null);
   const kind: TripKind = r.jobType === jobTypeOfRow(cur) ? (cur.kind as TripKind) : kindOfJobType(r.jobType);
   await db
@@ -384,7 +385,7 @@ hrTripPay.patch("/trip-pay/rows/:id", async (c) => {
       lorry_plate: r.lorryPlate,
       ...r.names,
       hr_edited: true,
-      source_kept_at: planningStateOf(cur).status === "DIFFERS" ? null : new Date().toISOString(),
+      source_kept_at: planningStateOf(cur, byName).status === "DIFFERS" ? null : new Date().toISOString(),
       driver_1_employee_id: keep(r.names.driver_1_name, cur.driver_1_name, cur.driver_1_employee_id),
       driver_2_employee_id: keep(r.names.driver_2_name, cur.driver_2_name, cur.driver_2_employee_id),
       helper_1_employee_id: keep(r.names.helper_1_name, cur.helper_1_name, cur.helper_1_employee_id),
@@ -416,9 +417,10 @@ hrTripPay.post("/trip-pay/rows/check", async (c) => {
   const db = getDb(c.env);
   if (await tripMonthLocked(db, co.companyId, month)) return c.json(LOCKED(month), 409);
   const mine = and(eq(hr_trip_rows.company_id, co.companyId), eq(hr_trip_rows.trip_month, month), isNull(hr_trip_rows.removed_at));
+  const byName = nameIndex(await companyPeople(db, co.companyId));
   const done = await db.transaction(async (tx) => {
     const rows = await tx.select().from(hr_trip_rows).where(and(mine, inArray(hr_trip_rows.id, [...revOf.keys()]))).for("update");
-    const ok = rows.filter((r) => !b.checked || (rowRev(r) === revOf.get(r.id) && planningStateOf(r).status !== "DIFFERS")).map((r) => r.id);
+    const ok = rows.filter((r) => !b.checked || (rowRev(r) === revOf.get(r.id) && planningStateOf(r, byName).status !== "DIFFERS")).map((r) => r.id);
     const set = b.checked ? { checked_at: new Date().toISOString(), checked_by: c.get("user").id } : { checked_at: null, checked_by: null };
     if (ok.length) await tx.update(hr_trip_rows).set(set).where(and(mine, inArray(hr_trip_rows.id, ok)));
     return ok;
@@ -442,7 +444,7 @@ hrTripPay.post("/trip-pay/rows/:id/planning", async (c) => {
   const cur = (await db.select().from(hr_trip_rows).where(mine).limit(1)).at(0);
   if (!cur) return c.json({ error: "not_found_in_company" }, 404);
   if (await tripMonthLocked(db, co.companyId, cur.trip_month)) return c.json(LOCKED(cur.trip_month), 409);
-  const { status, differs } = planningStateOf(cur);
+  const { status, differs } = planningStateOf(cur, nameIndex(await companyPeople(db, co.companyId)));
   if (rowRev(cur) !== b.rev || (status !== "DIFFERS" && status !== "KEPT")) return c.json(STALE, 409);
   const now = new Date().toISOString();
   const { source: _s, source_ref: _r, ...content } = cur.source_row as SourceRow;

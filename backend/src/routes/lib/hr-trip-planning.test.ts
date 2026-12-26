@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { hr_trip_rows } from "../../db/schema";
 import { originOf, planningDiff, planningStateOf, rowRev, type Comparable } from "./hr-trip-planning";
+import { nameIndex } from "./hr-trip-store";
 
 type Row = typeof hr_trip_rows.$inferSelect;
 
@@ -96,4 +97,26 @@ test("a row names the kind of record it was read from", () => {
   expect(from("PLANNING", "21909b6e")).toBe("JOB");
   expect(from("SHEET", "3")).toBeNull();
   expect(from("MANUAL", null)).toBeNull();
+});
+
+describe("two spellings of one person (owner 2026-12-26)", () => {
+  const who = nameIndex([
+    { id: 3, empNo: "ZZ3", name: "Zed Md Tester", tripNames: null, userId: null, joinDate: null, resignedOn: null },
+    { id: 4, empNo: "ZZ4", name: "Other Tester", tripNames: null, userId: null, joinDate: null, resignedOn: null },
+  ]);
+  const typed = { helper_1_name: "Zed Md Tester", helper_1_employee_id: null };
+
+  test("HR's spelling and the source's are the same when both are one employee", () => {
+    expect(planningStateOf(row(typed, { helper_1_name: "MD ZED TESTER", helper_1_employee_id: 3 }), who)).toEqual({ status: "SAME", differs: [] });
+    expect(planningStateOf(row(typed, { helper_1_name: "MD ZED TESTER" }), who).status).toBe("SAME");
+  });
+
+  test("another employee, a name nobody goes by and an empty seat still differ", () => {
+    for (const helper_1_name of ["Other Tester", "zed", ""]) expect(planningStateOf(row(typed, { helper_1_name }), who).differs.map((d) => d.field), helper_1_name).toEqual(["helper_1_name"]);
+    expect(planningStateOf(row({ helper_1_name: "ZZ A" }, { helper_1_name: "ZZ B" }), who).status).toBe("DIFFERS");
+  });
+
+  test("another thing that differs on the same row is still listed", () => {
+    expect(planningStateOf(row(typed, { helper_1_name: "MD ZED TESTER", state: "Johor" }), who).differs.map((d) => d.field)).toEqual(["state"]);
+  });
 });
