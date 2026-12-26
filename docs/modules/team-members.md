@@ -189,7 +189,8 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   refused try counts against nobody. The right PIN clears the short lock and
   that address's count; a new PIN clears all of the member's counts.
 - A system's key (`services/serviceKeyScope.ts`) is not a person: Houzs
-  Connect's does its staff sync and payment push only; the shared one reads.
+  Connect's does its staff sync and payment push only; the shared one reads
+  the two smoke-check paths only (allow-list since 26 Dec 2026).
 - Reset-password does **not** touch the account (hash, status, live
   sessions all unchanged) until the link is actually redeemed — do not
   reintroduce deleting the target's sessions on send, and never return the
