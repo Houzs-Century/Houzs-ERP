@@ -276,6 +276,8 @@ page, and the POS Admin menu. This guide carries only what is built.
   token). The import never trusts the file's terminal code over the stored
   terminal: a receipt whose `terminal_code` differs is `INVALID`.
 
+- A cashier PIN (`scm.pos_pins`) is cleared when an admin sets that person's password or a reset link is used; the screen says to set it again (`services/posPin.ts clearPosPinForUser`). Changing your own password while signed in keeps it.
+
 ## Gotchas
 
 - `/api/pos/*` (`routes/pos.ts`) is the OLDER 2990 tablet-POS auth router,
