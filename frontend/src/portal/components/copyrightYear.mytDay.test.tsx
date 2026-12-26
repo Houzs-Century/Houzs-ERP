@@ -20,7 +20,7 @@ afterEach(() => {
 
 describe("copyright year is the Malaysian year", () => {
   it("customer portal footer", () => {
-    const { container } = render(<MemoryRouter><PortalFrame><p>x</p></PortalFrame></MemoryRouter>);
+    const { container } = render(<MemoryRouter><PortalFrame kind="case"><p>x</p></PortalFrame></MemoryRouter>);
     expect(container.textContent).toContain("2027 Houzs Century Sdn. Bhd.");
   });
 

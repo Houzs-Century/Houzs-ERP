@@ -1468,6 +1468,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
         {!!id && filesKind && <div style={{ marginTop: 13 }}><FlowDocFilesCard kind={filesKind} docId={id} status={s(header?.status) || null} /></div>}
       </div>
       {moduleKey === "delivery-orders-mfg" && id && <MobileDoDeliveryIssues doId={id} nav={flowNav} />}
+      {moduleKey === "delivery-orders-mfg" && id && <MobileTrackingLinkCard doId={id} status={s(header?.status) || null} />}
       {moduleKey === "delivery-orders-mfg" && id && <div className="mx-3 my-3"><ConsignmentSourceCard kind="do" id={id} /></div>}
       {(moduleKey === "consignment-notes" || moduleKey === "consignment-orders") && id && (
         <div className="mx-3 my-3 flex flex-col gap-3">
@@ -1714,6 +1715,7 @@ export function MobileModuleDetail({ moduleKey, row, title, onBack, onPOD, onEdi
 import { DateField } from "../vendor/scm/components/DateField";
 import { MobileCollectedOnOrder } from "./MobileCollectedOnOrder";
 import { MobileDoDeliveryIssues } from "./DeliveryIssueForm";
+import { MobileTrackingLinkCard } from "./MobileTrackingLinkCard";
 import { DoEarlierPodAttempts } from "../components/scm-v2/DoEarlierPodAttempts";
 import { poDriftMode } from "../vendor/scm/lib/po-drift";
 import { returnCreditLabel, returnCreditLeftText } from "../vendor/scm/lib/return-credit-state";
