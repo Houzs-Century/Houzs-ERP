@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { fmtSen } from "../../../../shared/src/vendor/shared/format";
+import { fmtSen, todayMY } from "../../../../shared/src/vendor/shared/format";
 import { formatDate, formatDateTime } from "../../lib/utils";
 import { TRIP_EVENT_LABEL, TRIP_JOB_LABEL } from "../../vendor/shared/hr-trip-pay";
 import { Pill, ghostBtn } from "../pos-admin/posAdminUi";
@@ -53,6 +53,8 @@ const noState = (r: TripRowOut) => !r.state.trim() && r.jobType !== "NONE";
 const SEATS = ["driver1", "driver2", "helper1", "helper2"] as const;
 const redNames = (r: TripRowOut) => SEATS.filter((s) => r.matched[s] === null).map((s) => r[s].name || "(no name)");
 
+const outWithNoCrew = (r: TripRowOut) => r.tripDate <= todayMY() && SEATS.every((s) => !r[s].name && r[s].employeeId == null);
+
 /** A trip run only by people who are not in Employee Master pays nobody, so the page
  *  keeps it out of its lists (owner 2026-12-25). A trip with no crew yet is not one. */
 export const notInHr = (r: TripRowOut) => redNames(r).length > 0 && SEATS.every((s) => r.matched[s] == null);
@@ -64,8 +66,8 @@ export function redNamesText(rows: readonly TripRowOut[]): string {
   return [...n].sort(([a], [b]) => a.localeCompare(b)).map(([name, k]) => `${name} (${k})`).join(", ");
 }
 
-export type TripFilter = "all" | "outside" | "differs" | "updated" | "gone" | "names" | "state" | "unchecked";
-export const TRIP_FILTERS: readonly { value: Exclude<TripFilter, "all">; label: string; hint: string; test: (r: TripRowOut) => boolean }[] = [
+export type TripFilter = "all" | "problems" | "crew" | "outside" | "differs" | "updated" | "gone" | "names" | "state" | "unchecked";
+export const TRIP_FILTERS: readonly { value: Exclude<TripFilter, "all" | "problems">; label: string; hint: string; test: (r: TripRowOut) => boolean }[] = [
   {
     value: "differs",
     label: "Planning differs",
@@ -96,6 +98,12 @@ export const TRIP_FILTERS: readonly { value: Exclude<TripFilter, "all">; label: 
     hint: "No outstation or transport allowance is worked out without a state. An order scheduled before its DO was issued has none: edit the row and fill it in.",
     test: noState,
   },
+  {
+    value: "crew",
+    label: "No crew",
+    hint: "These trips have been out with no driver or helper on them, so they pay nobody. Edit the row and fill in the crew.",
+    test: outWithNoCrew,
+  },
   { value: "unchecked", label: "Not checked", hint: "Rows HR has not ticked yet. A tick clears itself when Delivery Planning changes the stop.", test: (r) => r.checkedAt == null },
   {
     value: "outside",
@@ -104,6 +112,11 @@ export const TRIP_FILTERS: readonly { value: Exclude<TripFilter, "all">; label: 
     test: notInHr,
   },
 ];
+
+const PROBLEMS = TRIP_FILTERS.filter((x) => x.value !== "unchecked" && x.value !== "outside");
+
+/** Why a row needs HR ("Unknown name, No state"), or "" when nothing does. The Trips tab opens on these (owner 2026-12-26). */
+export const problemText = (r: TripRowOut): string => PROBLEMS.filter((x) => x.test(r)).map((x) => x.label).join(", ");
 
 export function planningText(r: TripRowOut): string {
   const { status, differs } = r.planning;
