@@ -455,6 +455,10 @@ export function isVoided(r: Pick<AnnouncementRow, "voided_at" | "voidedAt">): bo
   return (r.voidedAt ?? r.voided_at ?? null) != null;
 }
 
+/** `deliverableNow` without the expiry: a notice that waits for a decision stays until there is one. */
+export const deliverableButForExpiry = (r: AnnouncementRow, now = Date.now()): boolean =>
+  deliverableNow({ ...r, expiresAt: null, expires_at: null }, now);
+
 export function deliverableNow(r: AnnouncementRow, now = Date.now()): boolean {
   if (isVoided(r)) return false;
   if (readApprovalStatus(r) !== "APPROVED") return false;

@@ -20,7 +20,7 @@
 //     2990-0015) — and closes it. Every rule is the server's; this page only asks.
 // ----------------------------------------------------------------------------
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Paperclip, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
@@ -103,7 +103,9 @@ export const ProductRequests = () => {
   }, { replace: true });
   const visible = useMemo(() => rows.filter((r) => inFilter(r, filter) && requestMatchesSearch(r, search)), [rows, filter, search]);
 
-  const [openId, setOpenId] = useState<string | null>(null);
+  const asked = params.get('request');
+  const [openId, setOpenId] = useState<string | null>(asked);
+  useEffect(() => { if (asked) setOpenId(asked); }, [asked]);
   const detailQ = useProductRequest(openId);
   const detail = detailQ.data?.request ?? null;
   const amendmentsQ = useProductRequestAmendments(openId);

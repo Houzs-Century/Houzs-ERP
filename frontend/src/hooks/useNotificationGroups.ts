@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -30,6 +30,10 @@ export function useNotificationGroups(): NotificationGroupsState {
   const system = useSystemNotices();
   const [actionError, setActionError] = useState<string | null>(null);
   const [markingUpdates, setMarkingUpdates] = useState(false);
+
+  useEffect(() => {
+    void qc.refetchQueries({ queryKey: SYSTEM_NOTICES_KEY, type: "active" }, { cancelRefetch: false });
+  }, [qc]);
 
   const { notices, ackedIds, ack } = human;
   const { feed, unreadByProject, markAllRead, reload: reloadProjects } = projects;

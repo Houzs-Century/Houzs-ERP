@@ -18,7 +18,7 @@ const { CANCEL_APPROVE_PERM, notifyCancelRequest } = await import('./cancelReque
 const { CANCEL_APPROVE_KEY } = await import('../scm/shared/document-cancel');
 
 const env = {} as Env;
-const base = { docType: 'SO' as const, docNumber: 'SO-1', reason: 'Customer cancelled', companyId: 1, requesterUserId: 11, requesterName: 'Amy' };
+const base = { requestId: null, docType: 'SO' as const, docNumber: 'SO-1', reason: 'Customer cancelled', companyId: 1, requesterUserId: 11, requesterName: 'Amy' };
 
 beforeEach(() => { holders.mockClear(); posted.mockClear(); });
 

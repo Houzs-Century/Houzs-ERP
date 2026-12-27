@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hrRequestNotice, inItsCompany, opensElsewhere, systemNoticeLink } from "./systemNoticeLink";
+import { approvalLink, hrRequestNotice, inItsCompany, opensElsewhere, systemNoticeLink } from "./systemNoticeLink";
 
 describe("systemNoticeLink", () => {
   it("a reminder about one voucher opens that voucher", () => {
@@ -11,6 +11,7 @@ describe("systemNoticeLink", () => {
 
   it("a reminder about several opens the checked vouchers", () => {
     expect(systemNoticeLink("pv_approval:2")).toEqual({ to: "/scm/payment-vouchers?status=CHECKED", companyId: 2 });
+    expect(systemNoticeLink("pv_approval:2::pv-1,pv-2")).toEqual({ to: "/scm/payment-vouchers?status=CHECKED", companyId: 2 });
   });
 
   it("a trade finance repayment reminder opens a new payment voucher in its company", () => {
@@ -54,5 +55,26 @@ describe("a leave, make-up punch or overtime notice", () => {
     expect(systemNoticeLink("hr_request")).toBeNull();
     expect(systemNoticeLink("hr_request:1:pay:do:1:2027-01")).toBeNull();
     expect(hrRequestNotice("hr_request:1:leave:do:x:2027-01")).toBeNull();
+  });
+});
+
+describe("approvalLink", () => {
+  const a = { state: "waiting", by: null, byMe: false, at: null, companyId: 2, docId: "d-1", docNo: null } as const;
+  it.each([
+    ["so", "/scm/amendments/d-1"],
+    ["po", "/scm/po-amendments/d-1"],
+    ["cancel", "/scm/cancel-requests?request=d-1"],
+    ["backdate", "/scm/payment-backdate-requests?request=d-1"],
+    ["product", "/scm/product-requests?request=d-1"],
+  ] as const)("%s opens its own page or row", (kind, to) => {
+    expect(approvalLink({ ...a, kind })).toEqual({ to, companyId: 2 });
+  });
+  it("a decided request is looked up among all of them", () => {
+    expect(approvalLink({ ...a, kind: "cancel", state: "approved" })?.to).toBe("/scm/cancel-requests?request=d-1&scope=all");
+  });
+  it("leaves vouchers and HR requests to their source", () => {
+    expect(approvalLink({ ...a, kind: "pv" })).toBeNull();
+    expect(approvalLink({ ...a, kind: "hr" })).toBeNull();
+    expect(approvalLink(null)).toBeNull();
   });
 });

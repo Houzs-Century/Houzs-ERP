@@ -2,8 +2,8 @@ import type { NotificationItem } from "../hooks/useNotifications";
 import { parseDate, relativeTime } from "../lib/utils";
 import { CATEGORY_META, categoryOf } from "./announcementCategory";
 import { isTodo, tagOf, waitsOnReader } from "./noticeTodo";
-import { systemNoticeLink, type SystemNoticeLink } from "./systemNoticeLink";
-import type { BannerAnnouncement } from "./useAnnouncementBanner";
+import { approvalLink, systemNoticeLink, type SystemNoticeLink } from "./systemNoticeLink";
+import type { BannerAnnouncement, NoticeApproval } from "./useAnnouncementBanner";
 
 export const TODO_ROWS = 5;
 export const UPDATE_ROWS = 3;
@@ -17,6 +17,8 @@ export type NoticeRow = {
   title: string;
   fullTitle: string;
   detail: string;
+  /** What the reader should know about its state: opened but not decided, or who decided it. */
+  status: string | null;
   at: string | null;
   when: string;
   late: boolean;
@@ -105,6 +107,22 @@ export function activityLine(a: NotificationItem): string {
   }
 }
 
+const DECIDED: Record<Exclude<NoticeApproval["state"], "waiting">, string> = {
+  approved: "Approved",
+  rejected: "Rejected",
+  withdrawn: "Withdrawn",
+  moved: "Passed to another approver",
+  sent_back: "Sent back to draft",
+  cancelled: "Cancelled",
+  handled: "All handled",
+};
+
+export function approvalStatus(a: NoticeApproval, opened: boolean): string | null {
+  if (a.state === "waiting") return opened ? "You opened this. Not decided yet." : null;
+  const by = a.byMe ? "you" : a.by;
+  return by ? `${DECIDED[a.state]} by ${by}` : DECIDED[a.state];
+}
+
 const timeOf = (at: string | null) => parseDate(at)?.getTime() ?? 0;
 
 const isOverdue = (n: BannerAnnouncement) =>
@@ -112,7 +130,9 @@ const isOverdue = (n: BannerAnnouncement) =>
 
 function noticeRow(n: BannerAnnouncement, kind: "announcement" | "system", acked: boolean, now: number): NoticeRow & { todo: boolean } {
   const human = kind === "announcement";
-  const todo = !acked && isTodo(n, kind);
+  const todo = isTodo(n, kind, acked);
+  const approval = n.approval ?? null;
+  const decidedAt = approval && approval.state !== "waiting" ? approval.at : null;
   const at = timeOf(n.createdAt);
   const days = at > 0 ? Math.floor((now - at) / DAY_MS) : 0;
   const overdue = todo && !human && isOverdue(n);
@@ -126,13 +146,14 @@ function noticeRow(n: BannerAnnouncement, kind: "announcement" | "system", acked
     labelCls: human ? meta.pillCls : null,
     title: human ? n.title : shortTitle(n),
     fullTitle: n.title,
-    detail: human ? who : n.body,
-    at: n.createdAt,
-    when: overdue ? "Overdue" : waiting ? `Waiting ${days} days` : relativeTime(n.createdAt),
+    detail: human ? who : approval && !todo ? "" : n.body,
+    status: approval ? approvalStatus(approval, acked) : null,
+    at: decidedAt ?? n.createdAt,
+    when: overdue ? "Overdue" : waiting ? `Waiting ${days} days` : relativeTime(decidedAt ?? n.createdAt),
     late: overdue || waiting,
     unread: !acked,
     notice: n,
-    link: human ? null : systemNoticeLink(n.source),
+    link: human ? null : approvalLink(approval) ?? systemNoticeLink(n.source),
     projectId: null,
     todo,
   };
@@ -155,6 +176,7 @@ function projectRows(feed: NotificationItem[], unreadByProject: Record<number, n
       title: name,
       fullTitle: name,
       detail: n > 1 ? `${n} new updates · latest: ${activityLine(item)}` : activityLine(item),
+      status: null,
       at: item.created_at,
       when: relativeTime(item.created_at),
       late: false,

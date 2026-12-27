@@ -2,6 +2,7 @@ import { QueryClient, MutationCache } from "@tanstack/react-query";
 import { installCrossTabSync, mutationSucceeded, mutationSettled } from "./cross-tab-sync";
 import { installQueryPersist } from "./query-persist";
 import { invalidate as invalidateReadCache, onApiWrite } from "../api/cache";
+import { hasWaitingApproval } from "../components/noticeTodo";
 
 export function retryUnlessClientError(failureCount: number, error: unknown): boolean {
   if (failureCount >= 1) return false;
@@ -24,11 +25,19 @@ export function isDocumentDetailKey(key: readonly unknown[]): boolean {
   return typeof key[0] === "string" && key[0].endsWith("-detail");
 }
 
+const BELL_KEY = ["announcements-feed", "system"];
+
+/** A write may have decided something the bell still lists as waiting. */
+function refreshWaitingApprovals(): void {
+  if (hasWaitingApproval(queryClient.getQueryData(BELL_KEY))) void queryClient.invalidateQueries({ queryKey: BELL_KEY });
+}
+
 export const queryClient = new QueryClient({
   mutationCache: new MutationCache({
     onSuccess: (_data, _vars, _ctx, mutation) => {
       mutationSucceeded(mutation);
       void queryClient.invalidateQueries({ predicate: (q) => isPagedListKey(q.queryKey) });
+      refreshWaitingApprovals();
     },
     onSettled: (_data, _error, _vars, _ctx, mutation) => {
       mutationSettled(mutation);
@@ -57,6 +66,7 @@ export function isQuietWrite(path: string): boolean {
 onApiWrite((path) => {
   if (isQuietWrite(path)) return;
   invalidateReadCache("/api");
+  if (!path.startsWith("/api/announcements")) refreshWaitingApprovals();
   void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === "uq" });
 });
 

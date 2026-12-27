@@ -165,6 +165,7 @@ import assistant from "./routes/assistant";
 import { caseTrack } from "./middleware/caseTrack";
 import { supplierTrack } from "./middleware/supplierTrack";
 import { dbInject, withPgDb } from "./middleware/db";
+import { noticeDecided } from "./middleware/noticeDecided";
 import { companyContext } from "./middleware/companyContext";
 import { publicDoScan } from "./routes/publicDoScan";
 import { printPreviewUpload, publicPrintPreview, sweepExpiredPrintPreviews } from "./routes/printPreview";
@@ -457,6 +458,7 @@ app.route("/api/pos-admin", posAdmin);
 // everything; a narrow hr.attendance.read reaches only the Attendance reads
 // (default-deny, see requireHrRead). Every write checks hr.employees.manage
 // inside. Salaries, so not under the SCM umbrella.
+app.use("/api/hr/*", noticeDecided);
 app.use("/api/hr/*", requireHrRead);
 app.route("/api/hr", hrEmployees);
 app.route("/api/hr", hrAttendance);
@@ -469,6 +471,7 @@ app.route("/api/hr", hrKpi);
 app.route("/api/hr", hrShifts);
 // The phone punch clock (HC-0125): any signed-in account, answered only for
 // the employee linked to it, so NOT behind the hr.employees.* gate above.
+app.use("/api/attendance/*", noticeDecided);
 app.route("/api/attendance", attendance);
 app.route("/api/sales", sales);
 app.route("/api/finance", finance);
@@ -504,6 +507,7 @@ app.route("/api/projects-print", projectsPrint);
 app.route("/api/search", search);
 app.route("/api/assr-print", assrPrint);
 
+app.use("/api/scm/*", noticeDecided);
 app.use("/api/scm/*", requireScmAccess);
 app.route("/api/scm", scmApp);
 

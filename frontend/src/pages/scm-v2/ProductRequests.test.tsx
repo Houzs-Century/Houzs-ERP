@@ -442,7 +442,7 @@ describe('Product Requests — search (2990-0091)', () => {
 
   test.each(cases)('phone finds by %s', (_what, term, want) => {
     seed();
-    render(<MemoryRouter><MobileProductRequests onBack={() => {}} /></MemoryRouter>);
+    render(<MemoryRouter><MobileProductRequests openId={null} onBack={() => {}} /></MemoryRouter>);
     fireEvent.change(screen.getByLabelText('Search product requests'), { target: { value: term } });
     expect(NOS.filter((n) => screen.queryByText(n, { exact: false }))).toEqual(want);
   });
@@ -482,7 +482,7 @@ describe('Product Requests — search (2990-0091)', () => {
 
   test('the phone keeps the search and the filter after opening a request and going back', () => {
     seed();
-    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><MobileProductRequests onBack={() => {}} /></MemoryRouter></QueryClientProvider>);
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><MobileProductRequests openId={null} onBack={() => {}} /></MemoryRouter></QueryClientProvider>);
     fireEvent.click(screen.getByRole('button', { name: 'Approved' }));
     fireEvent.change(screen.getByLabelText('Search product requests'), { target: { value: 'pco-2612-007' } });
     fireEvent.click(screen.getByRole('button', { name: new RegExp(NOS[1]) }));

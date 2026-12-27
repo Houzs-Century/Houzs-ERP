@@ -48,6 +48,17 @@ export type BannerTranslations = {
   bn?: BannerTranslationPair | null;
 } | null;
 
+export type NoticeApproval = {
+  kind: "so" | "po" | "cancel" | "backdate" | "product" | "pv" | "hr";
+  state: "waiting" | "approved" | "rejected" | "withdrawn" | "moved" | "sent_back" | "cancelled" | "handled";
+  by: string | null;
+  byMe: boolean;
+  at: string | null;
+  companyId: number;
+  docId: string | null;
+  docNo: string | null;
+};
+
 export type BannerAnnouncement = {
   id: string;
   title: string;
@@ -62,6 +73,8 @@ export type BannerAnnouncement = {
   attachments?: AnnAttachment[];
   mediaLayout?: AnnMediaLayout;
   translations?: BannerTranslations;
+  /** Bell only: what became of the document this approval notice asks about. */
+  approval?: NoticeApproval | null;
 };
 
 export type BannerResponse = {

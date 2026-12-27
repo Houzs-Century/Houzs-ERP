@@ -52,6 +52,7 @@ function RowText({ row, title, preview }: { row: NoticeRow; title: ReactNode; pr
           {row.detail}
         </span>
       )}
+      {row.status && <span className="text-[11.5px] font-[650] text-ink-secondary">{row.status}</span>}
     </span>
   );
 }

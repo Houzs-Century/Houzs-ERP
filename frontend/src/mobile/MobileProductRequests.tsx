@@ -49,13 +49,13 @@ import { openLoadedTab } from "../lib/openLoadedTab";
 type View = { t: "list" } | { t: "new" } | { t: "edit"; req: ProductRequest } | { t: "detail"; id: string };
 type Filter = "all" | "waiting" | "approved" | "closed";
 
-export function MobileProductRequests({ onBack }: { onBack: () => void }) {
-  const [view, setView] = useState<View>({ t: "list" });
+export function MobileProductRequests({ onBack, openId }: { onBack: () => void; openId: string | null }) {
+  const [view, setView] = useState<View>(openId ? { t: "detail", id: openId } : { t: "list" });
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   if (view.t === "new") return <RequestFormScreen initial={null} onBack={() => setView({ t: "list" })} onDone={(id) => setView({ t: "detail", id })} />;
   if (view.t === "edit") return <RequestFormScreen initial={view.req} onBack={() => setView({ t: "detail", id: view.req.id })} onDone={(id) => setView({ t: "detail", id })} />;
-  if (view.t === "detail") return <RequestDetailScreen id={view.id} onBack={() => setView({ t: "list" })} onEdit={(req) => setView({ t: "edit", req })} />;
+  if (view.t === "detail") return <RequestDetailScreen id={view.id} onBack={openId ? onBack : () => setView({ t: "list" })} onEdit={(req) => setView({ t: "edit", req })} />;
   return <RequestListScreen onBack={onBack} onNew={() => setView({ t: "new" })} onOpen={(id) => setView({ t: "detail", id })}
     filter={filter} onFilter={setFilter} search={search} onSearch={setSearch} />;
 }

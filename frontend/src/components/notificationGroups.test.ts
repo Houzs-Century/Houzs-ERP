@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { NotificationItem } from "../hooks/useNotifications";
 import { waitsOnReader } from "./noticeTodo";
 import { groupNotices, shortTitle, systemLabel } from "./notificationGroups";
-import type { BannerAnnouncement } from "./useAnnouncementBanner";
+import type { BannerAnnouncement, NoticeApproval } from "./useAnnouncementBanner";
 
 const NOW = Date.parse("2026-12-27T04:00:00Z");
 const ago = (days: number) => new Date(NOW - days * 86_400_000).toISOString();
@@ -111,4 +111,38 @@ describe("groupNotices", () => {
     expect(g.otherProjects).toBe(1);
     expect(g.newUpdates).toBe(3);
   });
+});
+
+describe("an approval follows its document, not the click", () => {
+  const ask = (state: NoticeApproval["state"], over: Partial<NoticeApproval> = {}) =>
+    notice({ id: "a", title: "SO amendment ZZTEST-SO-1/A1 needs approval", body: "is waiting for price approval.", source: "so_amendment", createdAt: ago(5),
+      approval: { kind: "so", state, by: null, byMe: false, at: null, companyId: 1, docId: "amd-1", docNo: "ZZTEST-SO-1", ...over } });
+  const opened = new Set(["a"]);
+
+  it("opened but not decided stays in To do and says so", () => {
+    expect(group({ system: [ask("waiting")] }).todo[0]).toMatchObject({ status: null, late: true, link: { to: "/scm/amendments/amd-1", companyId: 1 } });
+    const g = group({ system: [ask("waiting")], systemAcks: opened });
+    expect(g.updates).toHaveLength(0);
+    expect(g.todo[0].status).toBe("You opened this. Not decided yet.");
+  });
+
+  it("decided by someone else is a new update with their name, even if never opened", () => {
+    const g = group({ system: [ask("approved", { by: "ZZTEST Ben", at: ago(1) })] });
+    expect(g.todo).toHaveLength(0);
+    expect(g.newUpdates).toBe(1);
+    expect(g.updates[0]).toMatchObject({ status: "Approved by ZZTEST Ben", detail: "", late: false, at: ago(1) });
+  });
+
+  it("decided by the reader is an old update", () => {
+    const g = group({ system: [ask("rejected", { by: "ZZTEST Mei", byMe: true, at: ago(0) })], systemAcks: opened });
+    expect(g.newUpdates).toBe(0);
+    expect(g.updates[0].status).toBe("Rejected by you");
+  });
+
+  it.each([["withdrawn", "Withdrawn"], ["moved", "Passed to another approver"], ["sent_back", "Sent back to draft"], ["handled", "All handled"]] as const)(
+    "%s leaves To do", (state, words) => {
+      const g = group({ system: [ask(state)] });
+      expect(g.todo).toHaveLength(0);
+      expect(g.updates[0].status).toBe(words);
+    });
 });

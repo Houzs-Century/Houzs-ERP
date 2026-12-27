@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { hrRequestNotice, type HrRequestNotice } from "../components/systemNoticeLink";
+import { hrRequestNotice, type HrRequestNotice, type SystemNoticeLink } from "../components/systemNoticeLink";
+import type { NoticeApproval } from "../components/useAnnouncementBanner";
 import { TODO_ROWS, UPDATE_ROWS, type NoticeRow } from "../components/notificationGroups";
 import { useNotificationGroups } from "../hooks/useNotificationGroups";
 import { cn } from "../lib/utils";
@@ -11,6 +12,7 @@ type Props = {
   onOpenProject: (id: number) => void;
   onOpenAnnouncement: (id: string) => void;
   onOpenHrRequest: (notice: HrRequestNotice) => void;
+  onOpenApproval: (approval: NoticeApproval, link: SystemNoticeLink) => void;
 };
 
 const TITLE = "block text-[14px] font-[650] leading-[1.4] text-ink";
@@ -34,6 +36,7 @@ function RowText({ row }: { row: NoticeRow }) {
       </span>
       <span className={TITLE}>{row.title}</span>
       {row.detail && <span className="block whitespace-pre-wrap break-words text-[12.5px] leading-[1.45] text-ink-secondary">{row.detail}</span>}
+      {row.status && <span className="text-[12.5px] font-[650] text-ink-secondary">{row.status}</span>}
     </span>
   );
 }
@@ -57,7 +60,7 @@ function Nothing({ title, hint }: { title: string; hint: string }) {
 }
 
 /** The phone's one page for every notice, in the same two groups as the bell on the computer. */
-export function MobileInbox({ onBack, onOpenProject, onOpenAnnouncement, onOpenHrRequest }: Props) {
+export function MobileInbox({ onBack, onOpenProject, onOpenAnnouncement, onOpenHrRequest, onOpenApproval }: Props) {
   const groups = useNotificationGroups();
   const lang = useMobileLang();
   const [allTodo, setAllTodo] = useState(false);
@@ -69,7 +72,7 @@ export function MobileInbox({ onBack, onOpenProject, onOpenAnnouncement, onOpenH
     if (!row.notice) return row;
     const text = localizeAnnouncement(row.notice, lang);
     if (!text.isTranslated) return row;
-    return { ...row, title: text.title, detail: row.kind === "system" ? text.body : row.detail };
+    return { ...row, title: text.title, detail: row.kind === "system" && row.detail ? text.body : row.detail };
   };
 
   const openerOf = (row: NoticeRow): (() => void) | null => {
@@ -78,7 +81,10 @@ export function MobileInbox({ onBack, onOpenProject, onOpenAnnouncement, onOpenH
     if (!notice) return null;
     if (row.kind === "announcement") return () => onOpenAnnouncement(notice.id);
     const hr = hrRequestNotice(notice.source);
-    return hr ? () => { groups.markRead(row); onOpenHrRequest(hr); } : null;
+    if (hr) return () => { groups.markRead(row); onOpenHrRequest(hr); };
+    const { approval } = notice;
+    const { link } = row;
+    return approval && link ? () => { groups.markRead(row); onOpenApproval(approval, link); } : null;
   };
 
   const todoRow = (raw: NoticeRow) => {
