@@ -20,6 +20,7 @@ import { resolveSellPriceSenAsOf, resolvePendingSellPriceAfter } from '../lib/pr
 import type { Env, Variables } from '../env';
 import { categorySwapAllowed } from '../shared/category-swap';
 import { PRODUCT_CODE_CASCADE } from '../lib/product-code-rename';
+import { renameCompanyLotConsumptions } from '../lib/company-lot-consumptions';
 import { findRenameBindingConflicts, renameConflictReason, renameTakenReason } from '../lib/product-code-rename-conflicts';
 import { moveModelCategory, planModelCategoryMoves, type ImportModelMove } from '../lib/model-category-move';
 import { ensureModelForSku, modelCodeForSku } from '../lib/ensure-model-for-sku';
@@ -874,7 +875,9 @@ export const patchMfgProductHandler = async (c: AppContext) => {
           co.companyId,
         );
         if (t.kind) q = q.eq('material_kind', 'mfg_product');
-        const { error: cErr, count } = await q;
+        const { error: cErr, count } = t.table === 'inventory_lot_consumptions'
+          ? await renameCompanyLotConsumptions(supabase, co.companyId, oldCode, newCode)
+          : await q;
         if (cErr) {
           if (/does not exist/i.test(cErr.message)) continue;
           if (cErr.code === '23505') {

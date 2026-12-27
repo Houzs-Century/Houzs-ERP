@@ -105,6 +105,7 @@ describePg('execIdRestamp against real Postgres (savepoints + a real partial uni
     await admin.unsafe(`
       CREATE TABLE "${SCHEMA}".inventory_lots (
         id uuid PRIMARY KEY,
+        company_id int NOT NULL DEFAULT 2,
         qty_remaining int NOT NULL DEFAULT 0
       )`);
     /* The documented shape of uq_inv_mov_do_source: partial over DO-source
@@ -139,13 +140,13 @@ describePg('execIdRestamp against real Postgres (savepoints + a real partial uni
     await mov(R4, REAL, 'P4', 5); // real bucket-P4 movement with a DIFFERENT qty
     await mov(D6, DEAD1, 'P4', 9); // collides on the index with R4, but qty differs — NOT a twin
     await admin.unsafe(`INSERT INTO "${SCHEMA}".inventory_lots (id, qty_remaining) VALUES ($1, 3)`, [LOT1]);
-    const cons = (id: string, docId: string, movementId: string | null, lotId: string | null = null) =>
+    const cons = (id: string, docId: string, movementId: string | null, lotId: string = LOT1) =>
       admin.unsafe(
         `INSERT INTO "${SCHEMA}".inventory_lot_consumptions (id, company_id, qty_consumed, source_doc_type, source_doc_no, source_doc_id, movement_id, lot_id)
-         VALUES ($1, 2, 2, 'DO', '2990-DO-TEST-1', $2, $3, $4)`,
+         VALUES ($1, 1, 2, 'DO', '2990-DO-TEST-1', $2, $3, $4)`,
         [id, docId, movementId, lotId],
       );
-    await cons(C1, DEAD1, D1, LOT1); // the duplicate's consumption — deleting it must RESTORE LOT1
+    await cons(C1, DEAD1, D1); // the duplicate's consumption — deleting it must RESTORE LOT1
     await cons(C2, DEAD1, D2);
     await cons(C5, DEAD1, null);
   });
