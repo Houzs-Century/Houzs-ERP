@@ -39,7 +39,7 @@ const RESPONSE: ProjectSalesBillsResponse = {
   ],
   persons: [
     { key: "rep:12", name: "Melvin Tan", sales_rep_id: 12, rep_user_id: 102, count: 1, amount_sen: 499900, opened_count: 0, opened_sen: 0, not_opened_count: 1, not_opened_sen: 499900, other_event_count: 0 },
-    { key: "rep:11", name: "Jason Lee", sales_rep_id: 11, rep_user_id: 101, count: 1, amount_sen: 650000, opened_count: 1, opened_sen: 650000, not_opened_count: 0, not_opened_sen: 0, other_event_count: 0 },
+    { key: "rep:11", name: "Jukal Len", sales_rep_id: 11, rep_user_id: 101, count: 1, amount_sen: 650000, opened_count: 1, opened_sen: 650000, not_opened_count: 0, not_opened_sen: 0, other_event_count: 0 },
   ],
   totals: { count: 2, amount_sen: 1149900, opened_count: 1, opened_sen: 650000, not_opened_count: 1, not_opened_sen: 499900, other_event_count: 0 },
   report_activity_ids: [5],

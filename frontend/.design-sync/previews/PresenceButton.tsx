@@ -52,8 +52,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return json({
       user: {
         id: 1,
-        email: "nico@houzscentury.com",
-        name: "Nico",
+        email: "nite@houzscentury.com",
+        name: "Nite",
         role_id: 1,
         role_name: "Super Admin",
         status: "active",
@@ -67,13 +67,13 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.includes("/api/presence"))
     return json({
       active: [
-        member(4, "Farra Aziz", "Sales Executive", 20_000, "/orders/SO-2990-2607-022"),
+        member(4, "Fofen Aziz", "Sales Executive", 20_000, "/orders/SO-2990-2607-022"),
         member(7, "Wei Jian", "Logistics Coordinator", 70_000, "/delivery-planning"),
-        member(11, "Aina Rahman", "Service Admin", 95_000, "/assr"),
+        member(11, "Ahos Rahman", "Service Admin", 95_000, "/assr"),
       ],
       away: [
-        member(9, "Melissa Tan", "Finance Manager", 5 * 60_000, "/po"),
-        member(15, "Hafiz Rahim", "Warehouse Lead", 9 * 60_000, "/team"),
+        member(9, "Masalak Tan", "Finance Manager", 5 * 60_000, "/po"),
+        member(15, "Hages Rahim", "Warehouse Lead", 9 * 60_000, "/team"),
       ],
       count: 3,
       window_seconds: 120,

@@ -40,14 +40,14 @@ const row = (date: string, sen: string, ind: string, desc: string, ref: string) 
 const ANY_DAY = [
   HEAD,
   row('20260901', '000000000705426', 'CR', 'Cr Adv-Interbank GIRO', 'DMS A3 (FOR GHL) 161320P226260901 /GHL/6600030486'),
-  row('20260902', '000000000500000', 'DR', 'CIB Instant Transfer', 'LOO WEN WEI Claim'),
+  row('20260902', '000000000500000', 'DR', 'CIB Instant Transfer', 'LUT WUT WOM Claim'),
 ].join('\n');
 /* The month-end statement: the same two as Hong Leong prints them at month end,
    and one movement the export never carried. */
 const MONTH_END = [
   HEAD,
   row('20260901', '000000000705426', 'CR', 'Cr Adv-Interbank GIRO at KLM', '161320P226260901 /GHL/6600030486 DMS A3 (FOR GHL)'),
-  row('20260902', '000000000500000', 'DR', 'CIB Instant Transfer at DIO', 'Claim LOO WEN WEI 20260902HLBBMYKL010OCB90268183'),
+  row('20260902', '000000000500000', 'DR', 'CIB Instant Transfer at DIO', 'Claim LUT WUT WOM 20260902HLBBMYKL010OCB90268183'),
   row('20260930', '000000000002500', 'DR', 'SERVICE CHARGE', 'BCHARGE9'),
 ].join('\n');
 

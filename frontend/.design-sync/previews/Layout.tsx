@@ -84,8 +84,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
           to_value: null,
           note: "SO-2990-0417 approved — release to warehouse.",
           user_id: 9,
-          user_name: "Melissa Tan",
-          user_email: "melissa@houzscentury.com",
+          user_name: "Masalak Tan",
+          user_email: "masalak@houzscentury.com",
           user_profile_pic_r2_key: null,
           created_at: minsAgo(18),
           project_start_date: "2026-07-17",
@@ -101,8 +101,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return json({
       active: [
         { id: 1, email: "hello@houzscentury.com", name: "Nick Ho", role_id: 1, role_name: "Managing Director", last_seen_at: new Date().toISOString(), is_self: true },
-        { id: 4, email: "farra@houzscentury.com", name: "Farra Aziz", role_id: 3, role_name: "Sales Executive", last_seen_at: new Date().toISOString(), is_self: false },
-        { id: 7, email: "weijian@houzscentury.com", name: "Wei Jian", role_id: 5, role_name: "Logistics Coordinator", last_seen_at: new Date().toISOString(), is_self: false },
+        { id: 4, email: "fofen@houzscentury.com", name: "Fofen Aziz", role_id: 3, role_name: "Sales Executive", last_seen_at: new Date().toISOString(), is_self: false },
+        { id: 7, email: "wunujak@houzscentury.com", name: "Wei Jian", role_id: 5, role_name: "Logistics Coordinator", last_seen_at: new Date().toISOString(), is_self: false },
       ],
       count: 3,
       window_seconds: 120,
@@ -166,8 +166,8 @@ function DemoPage() {
           Recent Activity
         </div>
         <ul className="mt-2 space-y-1.5 text-[12px] text-ink-secondary">
-          <li>Melissa Tan approved SO-2990-0417 — released to warehouse.</li>
-          <li>Aina Rahman closed service case ASSR-0231 (recliner mechanism).</li>
+          <li>Masalak Tan approved SO-2990-0417 — released to warehouse.</li>
+          <li>Ahos Rahman closed service case ASSR-0231 (recliner mechanism).</li>
           <li>Wei Jian dispatched Trip #88 — 4 drops, Klang Valley South.</li>
         </ul>
       </div>

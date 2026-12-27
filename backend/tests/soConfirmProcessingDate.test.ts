@@ -90,8 +90,8 @@ function world(dates: { proc: string | null; deliv: string | null }) {
     c.set('supabase' as never, client() as never);
     c.set('companyId' as never, CO as never);
     c.set('companyCode' as never, 'HC' as never);
-    c.set('user' as never, { id: 'u1', user_metadata: { name: 'Mei Ting' } } as never);
-    c.set('houzsUser' as never, { id: 9, name: 'Mei Ting', permissions_set: new Set(['*']) } as never);
+    c.set('user' as never, { id: 'u1', user_metadata: { name: 'Mut Tibu' } } as never);
+    c.set('houzsUser' as never, { id: 9, name: 'Mut Tibu', permissions_set: new Set(['*']) } as never);
     await next();
   });
   app.patch('/mfg-sales-orders/:docNo/status', patchMfgSalesOrderStatusHandler as never);

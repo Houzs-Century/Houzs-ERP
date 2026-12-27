@@ -130,7 +130,7 @@ describe('tasks and routines', () => {
 
 describe("To do's Payment requests drawer", () => {
   const REQ = {
-    id: 'pr-1', request_no: 'HC-PRQ-2611-001', requested_by: 9, requested_by_name: 'Jason Tan', payee_name: 'MLE EVENTS SDN BHD',
+    id: 'pr-1', request_no: 'HC-PRQ-2611-001', requested_by: 9, requested_by_name: 'Jukal Tel', payee_name: 'MLE EVENTS SDN BHD',
     amount_sen: 50_000, due_date: null, purpose: 'Booth rental 50%', project_id: null, bank_name: 'Maybank', bank_account_no: '5123 4567 8820',
     bank_account_name: 'MLE EVENTS SDN BHD', status: 'SUBMITTED', pv_id: null, finance_note: null, decided_by: null, decided_at: null,
     created_at: '2026-10-30T02:00:00Z', updated_at: '2026-10-30T02:00:00Z', stage: 'SUBMITTED', voucher: null, refund_source_doc_no: null,
@@ -158,6 +158,6 @@ describe("To do's Payment requests drawer", () => {
     fireEvent.change(within(drawer).getByLabelText('Why HC-PRQ-2611-001 goes back'), { target: { value: 'Attach the invoice, please' } });
     fireEvent.click(within(drawer).getByText('Send back'));
     await waitFor(() => expect(mockedFetch).toHaveBeenCalledWith('/payment-requests/pr-1/return', expect.objectContaining({ method: 'POST' })));
-    expect(await within(drawer).findByText(/sent back · Jason sees why/)).toBeTruthy();
+    expect(await within(drawer).findByText(/sent back · Jukal sees why/)).toBeTruthy();
   });
 });

@@ -115,7 +115,7 @@ describe("a movement's fingerprint — the same transaction however the bank pri
     const base = { bookedOn: '2026-08-03', amountSen: 143300, description: 'Instant Transfer', reference: 'RACHEL NG' };
     expect(movementFingerprint({ ...base, bookedOn: '2026-08-04' })).not.toBe(movementFingerprint(base));
     expect(movementFingerprint({ ...base, amountSen: 143301 })).not.toBe(movementFingerprint(base));
-    expect(movementFingerprint({ ...base, reference: 'RACHEL TAN' })).not.toBe(movementFingerprint(base));
+    expect(movementFingerprint({ ...base, reference: 'RIPULE TEL' })).not.toBe(movementFingerprint(base));
   });
 });
 

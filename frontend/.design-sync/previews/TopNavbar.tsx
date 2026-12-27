@@ -40,8 +40,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return json({
       user: {
         id: 4,
-        email: "farra@houzscentury.com",
-        name: "Farra Aziz",
+        email: "fofen@houzscentury.com",
+        name: "Fofen Aziz",
         role_id: 3,
         role_name: "Sales Executive",
         status: "active",
@@ -65,8 +65,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
           to_value: null,
           note: "SO-2990-0417 approved by Director — release to warehouse.",
           user_id: 9,
-          user_name: "Melissa Tan",
-          user_email: "melissa@houzscentury.com",
+          user_name: "Masalak Tan",
+          user_email: "masalak@houzscentury.com",
           user_profile_pic_r2_key: null,
           created_at: minsAgo(18),
           project_start_date: "2026-07-17",
@@ -86,10 +86,10 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.includes("/api/presence"))
     return json({
       active: [
-        { id: 4, email: "farra@houzscentury.com", name: "Farra Aziz", role_id: 3, role_name: "Sales Executive", last_seen_at: new Date().toISOString(), is_self: true },
-        { id: 7, email: "weijian@houzscentury.com", name: "Wei Jian", role_id: 5, role_name: "Logistics Coordinator", last_seen_at: new Date().toISOString(), is_self: false },
-        { id: 11, email: "aina@houzscentury.com", name: "Aina Rahman", role_id: 6, role_name: "Service Admin", last_seen_at: new Date().toISOString(), is_self: false },
-        { id: 9, email: "melissa@houzscentury.com", name: "Melissa Tan", role_id: 4, role_name: "Finance Manager", last_seen_at: new Date().toISOString(), is_self: false },
+        { id: 4, email: "fofen@houzscentury.com", name: "Fofen Aziz", role_id: 3, role_name: "Sales Executive", last_seen_at: new Date().toISOString(), is_self: true },
+        { id: 7, email: "wunujak@houzscentury.com", name: "Wei Jian", role_id: 5, role_name: "Logistics Coordinator", last_seen_at: new Date().toISOString(), is_self: false },
+        { id: 11, email: "ahos@houzscentury.com", name: "Ahos Rahman", role_id: 6, role_name: "Service Admin", last_seen_at: new Date().toISOString(), is_self: false },
+        { id: 9, email: "masalak@houzscentury.com", name: "Masalak Tan", role_id: 4, role_name: "Finance Manager", last_seen_at: new Date().toISOString(), is_self: false },
       ],
       count: 4,
       window_seconds: 120,

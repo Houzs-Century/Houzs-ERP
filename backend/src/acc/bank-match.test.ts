@@ -585,7 +585,7 @@ describe('the obvious entry for a movement', () => {
     { jeNo: 'JE-1', entryDate: '2026-06-06', sourceType: 'PV', sourceDocNo: 'HPV-2606-023', debitSen: 0, creditSen: 4500000, partyName: 'NAVINDER SINGH GILL' },
     { jeNo: 'JE-2', entryDate: '2026-06-03', sourceType: 'PV', sourceDocNo: 'HPV-2606-003', debitSen: 0, creditSen: 287212, partyName: 'Internal transfer to 310-0030' },
     { jeNo: 'JE-3', entryDate: '2026-06-10', sourceType: 'PV', sourceDocNo: 'HPV-2606-008', debitSen: 0, creditSen: 100000, partyName: 'VIVIAN CHOW WAI MAN' },
-    { jeNo: 'JE-4', entryDate: '2026-06-11', sourceType: 'PV', sourceDocNo: 'HPV-2606-009', debitSen: 0, creditSen: 100000, partyName: 'LOO WEN WEI' },
+    { jeNo: 'JE-4', entryDate: '2026-06-11', sourceType: 'PV', sourceDocNo: 'HPV-2606-009', debitSen: 0, creditSen: 100000, partyName: 'LUT WUT WOM' },
   ];
   const mv = (over: Partial<{ bookedOn: string; amountSen: number; description: string; reference: string | null }> = {}) => ({
     bookedOn: '2026-06-06', amountSen: -4500000, description: 'CIB Instant Transfer at DIO', reference: "Rental - Jun'26 PARVEEN AND NAVINDER", ...over,
@@ -678,7 +678,7 @@ describe('the voucher a bank line names', () => {
 
   it('reads formal and Draft numbers out of the words, with or without the company prefix', () => {
     expect(voucherNumbersIn('Fund Trf fr CA to CA-Internet(B) 10-0015 0017 0026 2990-HPV-2610-018 HOUZS VENTURE HOLDING')).toEqual(['2990-HPV-2610-018']);
-    expect(voucherNumbersIn('CIB Instant Transfer at DIO SHOWROOM_DECO 2990-Draft-2610-006 LOO WEN WEI 20261030HLBBMYKL')).toEqual(['2990-DRAFT-2610-006']);
+    expect(voucherNumbersIn('CIB Instant Transfer at DIO SHOWROOM_DECO 2990-Draft-2610-006 LUT WUT WOM 20261030HLBBMYKL')).toEqual(['2990-DRAFT-2610-006']);
     expect(voucherNumbersIn('DUITNOW PAYPRX DR MPV-2609-012 INVOICE JULY 2026')).toEqual(['MPV-2609-012']);
     expect(voucherNumbersIn('Instant Transfer YEAP KAR CHUN Yeap Kar Chun')).toEqual([]);
   });
@@ -690,9 +690,9 @@ describe('the voucher a bank line names', () => {
 
   it('reads the Draft number a payment went out under through to the number the voucher took at Checked', () => {
     const former = new Map([['2990-DRAFT-2610-006', ['2990-HPV-2610-009']]]);
-    expect(voucherEntryFor(mv('2026-10-30', -1802079, 'CIB Instant Transfer at DIO', 'SHOWROOM_DECO 2990-Draft-2610-006 LOO WEN WEI 20261030HLBBMYKL'), LEDGER, new Set(), former))
+    expect(voucherEntryFor(mv('2026-10-30', -1802079, 'CIB Instant Transfer at DIO', 'SHOWROOM_DECO 2990-Draft-2610-006 LUT WUT WOM 20261030HLBBMYKL'), LEDGER, new Set(), former))
       .toMatchObject({ jeNo: '2990-JE-2610-0447', daysApart: 24 });
-    expect(voucherEntryFor(mv('2026-10-30', -1802079, 'CIB Instant Transfer at DIO', 'SHOWROOM_DECO 2990-Draft-2610-006 LOO WEN WEI'), LEDGER, new Set())).toBeNull();
+    expect(voucherEntryFor(mv('2026-10-30', -1802079, 'CIB Instant Transfer at DIO', 'SHOWROOM_DECO 2990-Draft-2610-006 LUT WUT WOM'), LEDGER, new Set())).toBeNull();
   });
 
   it('takes the number as Maybank prints it, without the company prefix', () => {

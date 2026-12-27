@@ -41,8 +41,8 @@ describe('withoutFrozenHeaderFields', () => {
   });
 
   it('a stored value with surrounding whitespace never reaches the direct PATCH', () => {
-    const seeded = { debtorName: 'MR LIM ', address1: '26, JLN BU4/9 BANDAR UTAMA ', note: '' };
-    const outgoing = { debtorName: 'MR LIM ', address1: '26, JLN BU4/9 BANDAR UTAMA ', note: '' };
+    const seeded = { debtorName: 'MR LIM ', address1: '61, JLN BU8/4 BANDAR UTAMA ', note: '' };
+    const outgoing = { debtorName: 'MR LIM ', address1: '61, JLN BU8/4 BANDAR UTAMA ', note: '' };
     expect(diffHeaderPayload(seeded, withoutFrozenHeaderFields(outgoing))).toEqual({});
   });
 

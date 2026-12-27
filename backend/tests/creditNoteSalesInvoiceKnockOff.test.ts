@@ -60,7 +60,7 @@ function harness(perms: readonly string[] = KEYS) {
       /* Tan Ah Kow, a walk-in on the shared cash debtor, RM 1,000 down on RM 5,000. */
       order('HC-SO-2610-001', '300-C002', 'Tan Ah Kow', { total_revenue_sen: 500_000 }),
       /* Another walk-in on the same code. */
-      order('HC-SO-2610-002', '300-C002', 'Lee Mei Ling', { total_revenue_sen: 200_000 }),
+      order('HC-SO-2610-002', '300-C002', 'Len Mut Lifi', { total_revenue_sen: 200_000 }),
       /* A Tan Ah Kow with no code at all — another AR party. */
       order('HC-SO-2610-003', null, 'Tan Ah Kow', { total_revenue_sen: 80_000 }),
       /* One customer by id, named two ways on two orders. */
@@ -73,7 +73,7 @@ function harness(perms: readonly string[] = KEYS) {
     ],
     sales_invoices: [
       invoice('si-tan', 'HC-SI-2610-001', 'HC-SO-2610-001', '300-C002', 'Tan Ah Kow', 500_000),
-      invoice('si-lee', 'HC-SI-2610-002', 'HC-SO-2610-002', '300-C002', 'Lee Mei Ling', 200_000),
+      invoice('si-lee', 'HC-SI-2610-002', 'HC-SO-2610-002', '300-C002', 'Len Mut Lifi', 200_000),
       invoice('si-tan-nocode', 'HC-SI-2610-003', 'HC-SO-2610-003', null, 'Tan Ah Kow', 80_000),
       invoice('si-ami-1', 'HC-SI-2610-004', 'HC-SO-2610-004', null, 'Siti Aminah', 300_000, { invoice_date: '2026-10-06' }),
       invoice('si-ami-2', 'HC-SI-2610-005', 'HC-SO-2610-005', null, 'Siti Aminah binti Ali', 100_000, { invoice_date: '2026-10-07' }),
@@ -127,7 +127,7 @@ describe("a new note's table — the customer's open invoices, by their AR party
     const { req } = harness();
     const fresh = await req('/credit-notes/knock-off?so=HC-SO-2610-001');
     expect(fresh.status, JSON.stringify(fresh.body)).toBe(200);
-    /* Not Lee Mei Ling's (same code, another name), not the no-code Tan's, not the draft. */
+    /* Not Len Mut Lifi's (same code, another name), not the no-code Tan's, not the draft. */
     expect(table(fresh.body)).toEqual([['HC-SI-2610-001', 400_000, 0]]);
     expect((fresh.body.rows as Row[])[0]).toMatchObject({ kind: 'SI', invoiceRef: 'HC-SO-2610-001', totalSen: 500_000 });
   });
@@ -148,7 +148,7 @@ describe("a new note's table — the customer's open invoices, by their AR party
 
   test('one customer: the same code, and the same name unless the code is a customer id', () => {
     expect(sameCustomer({ code: '300-C002', name: 'Tan Ah Kow' }, { code: '300-C002', name: ' tan  ah kow' })).toBe(true);
-    expect(sameCustomer({ code: '300-C002', name: 'Tan Ah Kow' }, { code: '300-C002', name: 'Lee Mei Ling' })).toBe(false);
+    expect(sameCustomer({ code: '300-C002', name: 'Tan Ah Kow' }, { code: '300-C002', name: 'Len Mut Lifi' })).toBe(false);
     expect(sameCustomer({ code: null, name: 'Tan Ah Kow' }, { code: '300-C002', name: 'Tan Ah Kow' })).toBe(false);
     expect(sameCustomer({ code: AMINAH, name: 'Siti Aminah' }, { code: AMINAH, name: 'Siti Aminah binti Ali' })).toBe(true);
     expect(sameCustomer({ code: null, name: '' }, { code: null, name: '' })).toBe(false);

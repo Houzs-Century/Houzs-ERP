@@ -75,7 +75,7 @@ export const StackedOnCanvas = () => (
       </p>
     </Section>
     <Section title="Technician" actions={<HeaderButton onClick={() => {}}>Reassign</HeaderButton>}>
-      <div className="text-[12.5px] text-ink">Hafiz Rahman · Klang Valley team</div>
+      <div className="text-[12.5px] text-ink">Hages Rahman · Klang Valley team</div>
     </Section>
   </div>
 );

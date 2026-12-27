@@ -218,8 +218,8 @@ test("a label followed by its own build in brackets is a TITLE — the bracket w
      every live spelling missed it and the label was counted as pieces ON TOP
      of the build it names. Three PROCEEDED company-1 orders read one whole
      seat larger than the book ordered on 2026-09-08 — SO-009335 (MRS ONG,
-     IN_PRODUCTION), SO-010458 (JACK GUN, READY_TO_SHIP) and SO-011114
-     (TAN RU YI, IN_PRODUCTION). Every string below is verbatim from the
+     IN_PRODUCTION), SO-010458 (JOPO GIR, READY_TO_SHIP) and SO-011114
+     (TEL RE YA, IN_PRODUCTION). Every string below is verbatim from the
      committed book snapshot. */
 
   // SO-009335 DtlKey 639683 — trailing residue after the bracket.

@@ -17,7 +17,7 @@ export const MainPlusAside = () => (
         <Section title="Case timeline">
           <ul className="space-y-1.5 text-[12px] text-ink-secondary">
             <li><span className="font-mono text-ink-muted">02 Jul</span> — ASSR-0231 opened by Tan Wei Ming</li>
-            <li><span className="font-mono text-ink-muted">03 Jul</span> — Hafiz Rahman assigned, parts ordered</li>
+            <li><span className="font-mono text-ink-muted">03 Jul</span> — Hages Rahman assigned, parts ordered</li>
             <li><span className="font-mono text-ink-muted">05 Jul</span> — Visit scheduled, PM slot</li>
           </ul>
         </Section>

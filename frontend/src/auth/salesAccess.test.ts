@@ -133,7 +133,7 @@ describe("canCreateEvent / canSeeSoloOrganizer follow the tick", () => {
     for (const user of [
       u({ role_name: "BD Exec", position_name: "Operation Executive" }),
       u({ role_name: "Owner", position_name: "Owner", permissions: ["*"] }),
-      u({ email: "WeiSiang329@gmail.com", role_name: "Super Admin", position_name: "Managing Director" }),
+      u({ email: "weisiang329@gmail.com", role_name: "Super Admin", position_name: "Managing Director" }),
     ]) {
       expect(canCreateEvent(user)).toBe(false);
       expect(canSeeSoloOrganizer(user)).toBe(false);

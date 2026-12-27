@@ -42,7 +42,7 @@ describe('the Malaysian forms a slip is actually written in still work', () => {
   });
 
   test('the 11-digit 011 form the prompt warns about (doubled digits kept)', () => {
-    expect(slipPhone('01137166720')).toBe('+601137166720');
+    expect(slipPhone('01155501220')).toBe('+601155501220');
   });
 
   test('already carrying the country code, with or without the plus', () => {

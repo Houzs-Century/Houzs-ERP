@@ -16,7 +16,7 @@ vi.mock("../../hooks/useQuery", () => ({
         ? {
             domain: "houzscentury.com",
             address: null,
-            suggestion: "kelly.wong",
+            suggestion: "kebal.woma",
             department,
             request,
             departments: [
@@ -44,8 +44,8 @@ describe("HC-0157 A claim my address", () => {
     department = { id: 1, name: "Sales Department" };
     nav();
     expect(screen.getByText("Department: Sales Department (from the Org Chart)")).toBeTruthy();
-    fireEvent.click(screen.getByText("Ask for kelly.wong@houzscentury.com"));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/mail-center/claim", { localPart: "kelly.wong", departmentId: null }));
+    fireEvent.click(screen.getByText("Ask for kebal.woma@houzscentury.com"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/mail-center/claim", { localPart: "kebal.woma", departmentId: null }));
   });
 
   it("someone with no department must pick one first, and a bad name is explained", async () => {
@@ -63,8 +63,8 @@ describe("HC-0157 A claim my address", () => {
   });
 
   it("matches the server's rule for the name", () => {
-    for (const ok of ["kelly", "kelly.wong", "k-w_2"]) expect(localPartProblem(ok)).toBeNull();
-    for (const bad of ["k", "kelly wong", ".kelly", "kelly-", "a..b", "x@y"]) expect(localPartProblem(bad)).not.toBeNull();
+    for (const ok of ["kelly", "kebal.woma", "k-w_2"]) expect(localPartProblem(ok)).toBeNull();
+    for (const bad of ["k", "kebal woma", ".kelly", "kelly-", "a..b", "x@y"]) expect(localPartProblem(bad)).not.toBeNull();
   });
 
   it("a waiting request shows instead of the form", () => {

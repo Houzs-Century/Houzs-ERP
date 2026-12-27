@@ -28,32 +28,32 @@ const bill = (over: Partial<BillRow> & { line: number; ref_token: string }): Bil
   };
 };
 const ATTENDEES: AttendeeRow[] = [
-  { sales_rep_id: 11, rep_name: "Jason Lee", user_name: "Jason Lee", rep_user_id: 101 },
+  { sales_rep_id: 11, rep_name: "Jukal Len", user_name: "Jukal Len", rep_user_id: 101 },
   { sales_rep_id: 12, rep_name: "Melvin Tan", user_name: null, rep_user_id: 102 },
-  { sales_rep_id: 13, rep_name: "Mei Ting", user_name: "Mei Ting Wong", rep_user_id: 103 },
-  { sales_rep_id: 14, rep_name: "Shi Ting", user_name: null, rep_user_id: 104 },
+  { sales_rep_id: 13, rep_name: "Mut Tibu", user_name: "Mut Tibu Wong", rep_user_id: 103 },
+  { sales_rep_id: 14, rep_name: "Sar Tibu", user_name: null, rep_user_id: 104 },
 ];
 
 describe("canSaveSalesReport", () => {
   test("the Owner position and the two named accounts, nobody else outside the open Sales tiers", () => {
     expect(canSaveSalesReport({ position_name: "Owner", email: "hello@houzscentury.com" }, null)).toBe(true);
-    expect(canSaveSalesReport({ position_name: "Managing Director", email: "WeiSiang329@gmail.com" }, null)).toBe(true);
+    expect(canSaveSalesReport({ position_name: "Managing Director", email: "weisiang329@gmail.com" }, null)).toBe(true);
     expect(canSaveSalesReport({ position_name: "Operation Executive", email: "ummuaimanlm@gmail.com" }, null)).toBe(true);
     expect(canSaveSalesReport({ position_name: "Super Admin", email: "nico@houzs.com" }, null)).toBe(false);
     expect(canSaveSalesReport({ position_name: "Finance Executive", email: "fin@houzs.com" }, null)).toBe(false);
     expect(canSaveSalesReport(null, null)).toBe(false);
   });
-  test("every Sales Director (position OR role) passes on every event; a Sales Person only where they stand", () => {
+  test("every Sales Director (position OR role) passes on every event; a Sales Acchouzs only where they stand", () => {
     expect(canSaveSalesReport({ position_name: "Sales Director", role_name: "Sales Director", email: "yzhe212@gmail.com" }, null)).toBe(true);
     expect(canSaveSalesReport({ position_name: "Sales Director", role_name: null, email: "anothersd@houzs.com" }, null)).toBe(true);
     expect(canSaveSalesReport({ position_name: "Sales Manager", role_name: "Sales Director", email: "sm@houzs.com" }, null)).toBe(true);
-    expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Sales Person", email: "jason@houzs.com" }, null)).toBe(false);
-    expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Sales Person", email: "jason@houzs.com" }, new Set(["other@houzs.com"]))).toBe(false);
-    expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Sales Person", email: "Jason@houzs.com" }, new Set(["jason@houzs.com"]))).toBe(true);
-    expect(canSaveSalesReport({ position_name: "Super Admin", role_name: "Super Admin", email: "VianWaiMan@gmail.com" }, null)).toBe(true);
+    expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Sales Acchouzs", email: "jukal@houzs.com" }, null)).toBe(false);
+    expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Sales Acchouzs", email: "jukal@houzs.com" }, new Set(["other@houzs.com"]))).toBe(false);
+    expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Sales Acchouzs", email: "Jukal@houzs.com" }, new Set(["jukal@houzs.com"]))).toBe(true);
+    expect(canSaveSalesReport({ position_name: "Super Admin", role_name: "Super Admin", email: "vianwaiman@gmail.com" }, null)).toBe(true);
     expect(canSaveSalesReport({ position_name: "Sales Executive", role_name: "Position Preview", email: "newjoiner@houzs.com" }, null)).toBe(false);
   });
-  test("Loo Wen Wei by email and the Finance Manager position pass; neither widens to Super Admin (owner 2026-11-26)", () => {
+  test("Lut Wut Wom by email and the Finance Manager position pass; neither widens to Super Admin (owner 2026-11-26)", () => {
     expect(canSaveSalesReport({ position_name: "Super Admin", email: "wenwei4046@gmail.com" }, null)).toBe(true);
     expect(canSaveSalesReport({ position_name: "Finance Manager", email: "chew.acchouzs@gmail.com" }, null)).toBe(true);
     expect(canSaveSalesReport({ position_name: "Super Admin", email: "nico@houzs.com" }, null)).toBe(false);
@@ -121,12 +121,12 @@ describe("collectReport", () => {
     expect(r.bills).toEqual([]);
   });
 
-  test("a paste counts from the event's own people; a Sales Person from another event does not", () => {
+  test("a paste counts from the event's own people; a Sales Acchouzs from another event does not", () => {
     const r = collectReport([
       /* Peter — Sales Director (position) — counts via the open Sales tier (owner 2026-11-09). */
       note(1, "1. HC2001 RM100 CH", { author_email: "yzhe212@gmail.com", author_position: "Sales Director", author_role: "Sales Director" }),
-      note(2, "1. HC2002 RM200 Anthony", { author_email: "anthony@houzs.com", author_position: "Sales Executive", author_role: "Sales Person" }),
-      note(3, "1. HC2003 RM300 Random", { author_email: "random@houzs.com", author_position: "Sales Executive", author_role: "Sales Person" }),
+      note(2, "1. HC2002 RM200 Anthony", { author_email: "anthony@houzs.com", author_position: "Sales Executive", author_role: "Sales Acchouzs" }),
+      note(3, "1. HC2003 RM300 Random", { author_email: "random@houzs.com", author_position: "Sales Executive", author_role: "Sales Acchouzs" }),
       note(4, "1. HC2004 RM400 Driver", { author_email: "driver@houzs.com", author_position: "Driver", author_role: "Driver" }),
     ], "2026-10-09", new Set(["anthony@houzs.com"]));
     expect(r.bills.map((b) => b.ref_token).sort()).toEqual(["HC2001", "HC2002"]);
@@ -186,13 +186,13 @@ describe("indexOrdersByToken / matchBill", () => {
 
 describe("resolveAttendee", () => {
   test("exact, then first-name, then a word, then initials; ambiguity resolves to nobody", () => {
-    expect(resolveAttendee("Jason Lee", ATTENDEES)?.sales_rep_id).toBe(11);
-    expect(resolveAttendee("jason", ATTENDEES)?.sales_rep_id).toBe(11);
+    expect(resolveAttendee("Jukal Len", ATTENDEES)?.sales_rep_id).toBe(11);
+    expect(resolveAttendee("jukal", ATTENDEES)?.sales_rep_id).toBe(11);
     expect(resolveAttendee("Melvin", ATTENDEES)?.sales_rep_id).toBe(12);
-    expect(resolveAttendee("Mei Ting", ATTENDEES)?.sales_rep_id).toBe(13);
+    expect(resolveAttendee("Mut Tibu", ATTENDEES)?.sales_rep_id).toBe(13);
     expect(resolveAttendee("Wong", ATTENDEES)?.sales_rep_id).toBe(13);
-    expect(resolveAttendee("Ting", ATTENDEES)).toBeNull();
-    const withChea = [...ATTENDEES, { sales_rep_id: 15, rep_name: "Chea Huan", user_name: null, rep_user_id: 105 }];
+    expect(resolveAttendee("Tibu", ATTENDEES)).toBeNull();
+    const withChea = [...ATTENDEES, { sales_rep_id: 15, rep_name: "Cubo Heme", user_name: null, rep_user_id: 105 }];
     expect(resolveAttendee("CH", withChea)?.sales_rep_id).toBe(15);
     expect(resolveAttendee("ST", withChea)?.sales_rep_id).toBe(14);
     expect(resolveAttendee("MT", withChea)).toBeNull();
@@ -203,15 +203,15 @@ describe("resolveAttendee", () => {
 });
 
 describe("matchBills + summarizeBills", () => {
-  test("totals per event and per person, with the not-opened sum the chip shows in red", () => {
+  test("totals per event and per acchouzs, with the not-opened sum the chip shows in red", () => {
     const orders = [
       order({ doc_no: "HC-SO-1", customer_so_no: "HC8993" }),
       order({ doc_no: "HC-SO-2", customer_so_no: "HC8995", project_id: 345 }),
     ];
     const bills = [
-      bill({ line: 1, ref_token: "HC8993", amount_sen: 650000, salesperson_name: "Jason" }),
+      bill({ line: 1, ref_token: "HC8993", amount_sen: 650000, salesperson_name: "Jukal" }),
       bill({ line: 2, ref_token: "HC8994", amount_sen: 499900, salesperson_name: "Melvin" }),
-      bill({ line: 3, ref_token: "HC8995", amount_sen: 200000, salesperson_name: "Jason" }),
+      bill({ line: 3, ref_token: "HC8995", amount_sen: 200000, salesperson_name: "Jukal" }),
       bill({ line: 4, ref_token: "HC8996", amount_sen: 120000, salesperson_name: "Adrian" }),
       bill({ line: 5, ref_token: "HC8997", amount_sen: 50000, salesperson_name: null }),
     ];
@@ -235,7 +235,7 @@ describe("matchBills + summarizeBills", () => {
       ["Melvin Tan", 12, 499900, 0, 0],
       ["Adrian", null, 120000, 0, 0],
       ["(no name)", null, 50000, 0, 0],
-      ["Jason Lee", 11, 0, 850000, 1],
+      ["Jukal Len", 11, 0, 850000, 1],
     ]);
     expect(persons[3]!.rep_user_id).toBe(101);
   });

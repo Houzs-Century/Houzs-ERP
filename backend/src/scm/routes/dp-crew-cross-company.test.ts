@@ -51,7 +51,7 @@ function world(deliveryOrders: Row[], crew: Row[] = []) {
     delivery_order_items: [],
     delivery_orders: deliveryOrders,
     delivery_order_crew: crew,
-    drivers: [{ id: 'drv-1', name: 'SHAMSUL', ic_number: '930428-10-5331', phone: '011-3192 8090', vehicle: null, company_id: HOUZS }],
+    drivers: [{ id: 'drv-1', name: 'SHAMSUL', ic_number: '900101-14-5011', phone: '011-3192 8090', vehicle: null, company_id: HOUZS }],
     helpers: [],
     lorries: [{ id: 'lor-1', plate: 'VQE9058', company_id: HOUZS }],
     trip_stops: [],
@@ -101,7 +101,7 @@ describe('Delivery Planning crew on a 2990 order, caller switched to Houzs', () 
     const crew = await boardCrew(a, '2990-SO-2610-009');
     expect(crew).toMatchObject({
       driver_1_name: 'SHAMSUL',
-      driver_1_ic: '930428-10-5331',
+      driver_1_ic: '900101-14-5011',
       driver_1_contact: '+601131928090',
       lorry_plate: 'VQE9058',
     });
@@ -136,7 +136,7 @@ describe('Delivery Planning crew stays on its own delivery order', () => {
     expect((await rows()).map((o) => o.delivery_orders.map((d) => d.id))).toEqual([['do-zz-older'], ['do-aa-newer']]);
 
     expect((await putCrew(a, 'do-aa-newer', { driver1Id: 'drv-1' })).status).toBe(200);
-    expect((await rows()).map((o) => o.crew?.driver_1_ic ?? null)).toEqual([null, '930428-10-5331']);
+    expect((await rows()).map((o) => o.crew?.driver_1_ic ?? null)).toEqual([null, '900101-14-5011']);
   });
 });
 

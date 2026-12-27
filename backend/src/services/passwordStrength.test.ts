@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { validatePasswordStrength } from './passwordStrength';
 
-const USERNAME_PASSWORD = 'Weisiang329-Strong!';
+const USERNAME_PASSWORD = 'Xx-sample.person1-2026';
 
 describe('validatePasswordStrength — the email rule only exists if the email arrives', () => {
   it('refuses a password built from the email local-part', () => {
-    const res = validatePasswordStrength(USERNAME_PASSWORD, 'weisiang329@gmail.com');
+    const res = validatePasswordStrength(USERNAME_PASSWORD, 'sample.person1@gmail.com');
     expect(res.ok).toBe(false);
     expect(res.ok === false && res.error).toBe("Password can't contain your email name");
   });

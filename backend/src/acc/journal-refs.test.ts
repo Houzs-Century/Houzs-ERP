@@ -37,14 +37,14 @@ const world = (over: Record<string, Row[]> = {}) => fakeSb({
   sales_invoices: [{ company_id: CO, invoice_number: '2990-SI-2609-001', so_doc_no: '2990-SO-2608-067', debtor_name: 'NG KAH YEE' }],
   acc_deposit_invoices: [{ company_id: CO, di_number: '2990-DI-2606-001', so_doc_no: '2990-SO-2606-014', party_name: 'Ah Meng' }],
   acc_credit_notes: [{ company_id: CO, note_number: '2990-CN-2609-001', so_doc_no: '2990-SO-2608-067', party_name: 'NG KAH YEE' }],
-  payment_vouchers: [{ company_id: CO, pv_number: '2990-HPV-2608-017', payee_name: 'LOO WEN WEI', refund_source_doc_no: null }, { company_id: CO, pv_number: '2990-HPV-2606-025', payee_name: 'THE CONTS', refund_source_doc_no: '2990-HRF-2606-001' }],
+  payment_vouchers: [{ company_id: CO, pv_number: '2990-HPV-2608-017', payee_name: 'LUT WUT WOM', refund_source_doc_no: null }, { company_id: CO, pv_number: '2990-HPV-2606-025', payee_name: 'THE CONTS', refund_source_doc_no: '2990-HRF-2606-001' }],
   ...over,
 });
 
 const ENTRIES = [
   { jeNo: 'JE-1', sourceType: 'SOPAY', sourceDocNo: 'pay-1', partyName: null, notes: 'Payment received (transfer) — 2990-SO-2606-014' },
   { jeNo: 'JE-2', sourceType: 'SOPAY', sourceDocNo: 'pay-2', partyName: null, notes: null },
-  { jeNo: 'JE-3', sourceType: 'PV', sourceDocNo: '2990-HPV-2608-017', partyName: 'LOO WEN WEI', notes: null },
+  { jeNo: 'JE-3', sourceType: 'PV', sourceDocNo: '2990-HPV-2608-017', partyName: 'LUT WUT WOM', notes: null },
   { jeNo: 'JE-4', sourceType: 'SETTLEBANK', sourceDocNo: 'SETTLEBANK-60-54', partyName: null, notes: 'HLB payout received 2026-08-26 — 1499.00' },
   { jeNo: 'JE-5', sourceType: 'SOPAY_REVERSAL', sourceDocNo: 'pay-1', partyName: null, notes: 'Reversal of JE-1 — payment on 2990-SO-2606-014 deleted' },
   { jeNo: 'JE-6', sourceType: 'SOPAY', sourceDocNo: 'pay-gone', partyName: null, notes: 'a payment the tables no longer hold' },
@@ -78,7 +78,7 @@ describe('resolveJournalRefs', () => {
     const at = (je: string) => r.refs.get(je);
     expect(at('JE-1')).toEqual({ reference: '2990-SO-2606-014', who: 'Ah Meng', doc: '2990-SO-2606-014', doc2: null });
     expect(at('JE-2')).toEqual({ reference: '2990DraftOR-2608-003 · 2990-SO-2608-067', who: 'NG KAH YEE', doc: '2990DraftOR-2608-003', doc2: '2990-SO-2608-067' });
-    expect(at('JE-3')).toEqual({ reference: '2990-HPV-2608-017', who: 'LOO WEN WEI', doc: '2990-HPV-2608-017', doc2: null });
+    expect(at('JE-3')).toEqual({ reference: '2990-HPV-2608-017', who: 'LUT WUT WOM', doc: '2990-HPV-2608-017', doc2: null });
     expect(at('JE-4')).toEqual({ reference: 'HLB payout 2026/08/26', who: 'HLB', doc: 'HLB payout 2026/08/26', doc2: 'HLB-77123' });
     expect(at('JE-5')).toEqual({ reference: '2990-SO-2606-014', who: 'Ah Meng', doc: '2990-SO-2606-014', doc2: null });
     expect(at('JE-6')).toEqual({ reference: 'pay-gone', who: 'a payment the tables no longer hold', doc: 'pay-gone', doc2: null });

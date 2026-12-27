@@ -8,21 +8,21 @@ import {
 
 describe('soAgentToStamp', () => {
   test('a create with a salesperson stamps the salesperson NAME', () => {
-    expect(soAgentToStamp(undefined, 'Chang Shi Ting')).toBe('Chang Shi Ting');
+    expect(soAgentToStamp(undefined, 'Cowar Sar Tibu')).toBe('Cowar Sar Tibu');
   });
 
   test('an explicitly supplied agent still wins over the salesperson', () => {
-    expect(soAgentToStamp('KINGSLEY', 'Chang Shi Ting')).toBe('KINGSLEY');
+    expect(soAgentToStamp('KINGSLEY', 'Cowar Sar Tibu')).toBe('KINGSLEY');
   });
 
   test('a blank supplied agent is not a supplied agent', () => {
-    expect(soAgentToStamp('', 'Chang Shi Ting')).toBe('Chang Shi Ting');
-    expect(soAgentToStamp('   ', 'Chang Shi Ting')).toBe('Chang Shi Ting');
+    expect(soAgentToStamp('', 'Cowar Sar Tibu')).toBe('Cowar Sar Tibu');
+    expect(soAgentToStamp('   ', 'Cowar Sar Tibu')).toBe('Cowar Sar Tibu');
   });
 
   test('both sides are trimmed, so the stored spelling is the sent spelling', () => {
     expect(soAgentToStamp('  KINGSLEY ', null)).toBe('KINGSLEY');
-    expect(soAgentToStamp(null, '  Chang Shi Ting  ')).toBe('Chang Shi Ting');
+    expect(soAgentToStamp(null, '  Cowar Sar Tibu  ')).toBe('Cowar Sar Tibu');
   });
 
   test('neither source leaves the column NULL rather than empty', () => {
@@ -31,7 +31,7 @@ describe('soAgentToStamp', () => {
   });
 
   test('a non-string body.agent is ignored, not stringified', () => {
-    expect(soAgentToStamp(42, 'Chang Shi Ting')).toBe('Chang Shi Ting');
+    expect(soAgentToStamp(42, 'Cowar Sar Tibu')).toBe('Cowar Sar Tibu');
     expect(soAgentToStamp({ name: 'X' }, null)).toBeNull();
   });
 });
@@ -51,8 +51,8 @@ describe('readStaffAgentName', () => {
   });
 
   test('resolves the staff row to its display name', async () => {
-    const sb = staffSb([{ id: 'staff-1', name: 'Chang Shi Ting' }]);
-    expect(await readStaffAgentName(sb, 'staff-1')).toBe('Chang Shi Ting');
+    const sb = staffSb([{ id: 'staff-1', name: 'Cowar Sar Tibu' }]);
+    expect(await readStaffAgentName(sb, 'staff-1')).toBe('Cowar Sar Tibu');
   });
 
   test('no id is not a lookup — a blank one must never reach .eq()', async () => {
@@ -76,9 +76,9 @@ describe('readStaffAgentName', () => {
   });
 
   test('readStaffForStamp carries the venue off the SAME row', async () => {
-    const sb = staffSb([{ id: 'staff-1', name: 'Chang Shi Ting', venue_id: 'venue-7' }]);
+    const sb = staffSb([{ id: 'staff-1', name: 'Cowar Sar Tibu', venue_id: 'venue-7' }]);
     expect(await readStaffForStamp(sb, 'staff-1')).toEqual({
-      name: 'Chang Shi Ting', venueId: 'venue-7',
+      name: 'Cowar Sar Tibu', venueId: 'venue-7',
     });
     const noVenue = staffSb([{ id: 'staff-2', name: 'Admin' }]);
     expect(await readStaffForStamp(noVenue, 'staff-2')).toEqual({ name: 'Admin', venueId: null });

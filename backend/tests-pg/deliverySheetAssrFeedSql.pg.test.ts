@@ -71,7 +71,7 @@ async function resetFixture(s: Sql): Promise<void> {
     VALUES
       -- All three own-team legs, dated → 3 legs. Its S/O carries the leg key;
       -- complaint date / ref / PO fill cols D / E / AA (Farra parity).
-      ('ASSR/2609-010', 'SO-9010', 1, 'In Progress', 'Wendy', '60127712155', 'KL WAREHOUSE', 'LUCAS', 'HC-DO-2609-050',
+      ('ASSR/2609-010', 'SO-9010', 1, 'In Progress', 'Wendy', '60125550111', 'KL WAREHOUSE', 'LUCAS', 'HC-DO-2609-050',
        '12 Jalan Satu', 'Taman Dua', NULL, 'Selangor', 'own', '2026-09-20', 'customer', '2026-09-21',
        'own', '2026-09-25', NULL, NULL, '2026-09-10 00:00:00+00', '2026-09-01', 'REF010', 'PO-010'),
       -- Only own-team pickup dated → 1 leg. Native-order doc_no (HC-SO-...); no PO.

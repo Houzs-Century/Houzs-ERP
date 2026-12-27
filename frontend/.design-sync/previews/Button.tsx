@@ -35,7 +35,7 @@ export const InContext = () => (
   <div className="flex w-[26rem] items-center justify-between rounded-lg border border-border bg-surface p-3 shadow-stone">
     <div>
       <div className="font-mono text-[11px] text-ink-secondary">SO-2990-0417</div>
-      <div className="text-[13px] font-semibold text-ink">Farra Aziz — RM 4,280.00</div>
+      <div className="text-[13px] font-semibold text-ink">Fofen Aziz — RM 4,280.00</div>
     </div>
     <div className="flex items-center gap-2">
       <Button variant="ghost">Cancel</Button>

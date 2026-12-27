@@ -8,7 +8,7 @@ import type { CreditNote } from '../../../vendor/scm/lib/credit-note-queries';
 const TODAY = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
 
 const note = (over: Partial<CreditNote>): CreditNote => ({
-  id: 'n1', note_number: 'HC-CN-2611-001', kind: 'CN', party_type: 'CUSTOMER', party_code: '300-C001', party_name: 'TAN MEI LING',
+  id: 'n1', note_number: 'HC-CN-2611-001', kind: 'CN', party_type: 'CUSTOMER', party_code: '300-C001', party_name: 'TEL MUT LIFI',
   supplier_id: null, debtor_id: null, so_doc_no: 'HC-SO-2611-004', sales_invoice_id: null, ap_invoice_id: null, purchase_invoice_id: null,
   source_doc_no: 'DR-2611-001', note_date: '2026-11-02', total_sen: 15_000, reason: 'Scratched leg', notes: null, status: 'DRAFT', je_no: null,
   created_at: '2026-11-02T00:00:00Z', created_by: 'Chew', posted_at: null, cancelled_at: null, ...over,

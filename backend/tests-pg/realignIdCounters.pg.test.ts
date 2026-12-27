@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { splitSqlStatements } from '../scripts/lib/split-sql.mjs';
 
 /* Team > Members > Save failed with "Something went wrong processing that
- * request." (James Lee Jun Ji, 2026-10-21): rows written into sales_reps with
+ * request." (Jebem Len Jun Ji, 2026-10-21): rows written into sales_reps with
  * explicit ids left its id counter behind the table, so the roster INSERT that
  * PATCH /api/users/:id runs for a Sales member raised duplicate key. The
  * migration moves such counters forward and adds the roster row the failed
@@ -56,7 +56,7 @@ const FIXTURE = `
   INSERT INTO public.departments VALUES (1, 'Sales Department'), (2, 'Operations');
   INSERT INTO public.users (id, name, email, status, department_id) VALUES
     (101, 'Kris', 'kris@example.com', 'active', 1),
-    (167, 'James Lee Jun Ji', 'james@example.com', 'invited', 1),
+    (167, 'Jebem Len Jun Ji', 'james@example.com', 'invited', 1),
     (168, '', 'blank@example.com', 'active', 1),
     (169, 'Ops Person', 'ops@example.com', 'active', 2),
     (170, 'Gone', 'gone@example.com', 'disabled', 1);
@@ -137,7 +137,7 @@ describePg('realign id counters + the roster row a failed member save never wrot
       SELECT code, name, email, user_id, status, archived_at FROM public.sales_reps
        WHERE user_id IN (167, 168, 169, 170) ORDER BY user_id`;
     expect(reps.map((r) => [Number(r.user_id), r.code, r.name, r.status, r.archived_at])).toEqual([
-      [167, 'SR-006', 'James Lee Jun Ji', 'active', null],
+      [167, 'SR-006', 'Jebem Len Jun Ji', 'active', null],
       // A blank name falls back to the email, as `user.name || user.email` does.
       [168, 'SR-007', 'blank@example.com', 'active', null],
     ]);

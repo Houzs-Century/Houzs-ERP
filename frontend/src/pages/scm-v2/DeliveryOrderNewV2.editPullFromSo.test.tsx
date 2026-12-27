@@ -32,7 +32,7 @@ const SO = "HC-SO-011007";
 const DOO = {
   id: "do-1", do_number: "HC-DO-2610-240", status: "LOADED", so_doc_no: SO,
   debtor_name: "MR CHOW", debtor_code: "", phone: "+6596515013", email: "",
-  address1: "BLK 682 B JURONG WEST CENTRAL 1", address2: "", customer_state: "", city: "Jurong West",
+  address1: "BAS 136 B JIMEBO WILU CIBEPAK 5", address2: "", customer_state: "", city: "Jurong West",
   postcode: "642682", sales_location: "KL WAREHOUSE", do_date: "2026-10-17", driver_name: "",
   vehicle: "", expected_delivery_at: "2026-10-23", customer_delivery_date: "2026-10-23",
   note: "", salesperson_id: "", has_children: false,
@@ -74,7 +74,7 @@ const posts = () => authedFetch.mock.calls.filter(
   ([u, i]) => u === "/delivery-orders-mfg/do-1/items" && (i as RequestInit | undefined)?.method === "POST",
 );
 const pull = async () => {
-  await waitFor(() => expect(screen.getByDisplayValue("BLK 682 B JURONG WEST CENTRAL 1")).toBeTruthy());
+  await waitFor(() => expect(screen.getByDisplayValue("BAS 136 B JIMEBO WILU CIBEPAK 5")).toBeTruthy());
   await userEvent.click(screen.getByRole("button", { name: "From Sales Order" }));
   await userEvent.click(screen.getByRole("button", { name: "Pull from SO" }));
 };
@@ -82,7 +82,7 @@ const pull = async () => {
 describe("DeliveryOrderNewV2 edit — Pull from SO (HC-0146)", () => {
   it("does not touch the lines until the operator pulls", async () => {
     mount();
-    await waitFor(() => expect(screen.getByDisplayValue("BLK 682 B JURONG WEST CENTRAL 1")).toBeTruthy());
+    await waitFor(() => expect(screen.getByDisplayValue("BAS 136 B JIMEBO WILU CIBEPAK 5")).toBeTruthy());
     expect(authedFetch.mock.calls.some(([u]) => String(u).startsWith("/delivery-orders-mfg/deliverable-so-lines"))).toBe(false);
   });
 

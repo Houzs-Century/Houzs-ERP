@@ -97,11 +97,11 @@ function realisticRegion(): PackingRegionRow {
         ? item(`XAM-1S-${n}`, 'sofa', 1, { rack: 'Rack 15', po: 'HC-PO-2611-021' })
         : item(n % 2 ? 'BF-Q-OAK' : 'BF-K-WAL', 'bedframe', 1, { rack: `Rack ${7 + n}`, po: `HC-PO-2611-01${n}`, variants: { colourLabel: 'Natural Oak', divanHeight: '12"' } }),
       item('PIL-STD', 'accessories', 2, { rack: 'Rack 12', po: 'HC-PO-2610-088' }),
-    ], { customer_name: ['LIAW TECK CHAI', 'JOAN YIING', 'PHOON JIA YEONG', 'SHAIRUIMIE MOHAMAD NOOR', 'FAUZIAH BINTI BAKAR', 'MOHAMAD FAIZAL B. ABDULLAH', 'TAN AH KOW', 'LIM MEI LING', 'RAJESH KUMAR'][i] });
+    ], { customer_name: ['LIAW TECK CHAI', 'JOAN YIING', 'PEBOT JAM YAKIS', 'SUHAFONAFA MARAHUN NUMO', 'FAMISOS BINTI BOGOR', 'MARAHUN FUZOBA B. ABDULLAH', 'TAN AH KOW', 'LAT MUT LIFI', 'RAJESH KUMAR'][i] });
   }));
 }
 
-const LONG_NAME = 'MOHAMAD FAIZAL BIN ABDULLAH @ AHMAD ZULKARNAIN ENTERPRISE SDN BHD (KAJANG BRANCH)';
+const LONG_NAME = 'MARAHUN FUZOBA BIN ABDULLAH @ AHMAD ZULKARNAIN ENTERPRISE SDN BHD (KAJANG BRANCH)';
 const LONG_DESC = 'SOFA ZANOTTI 3-SEATER WITH LEFT HAND FACING CHAISE AND STORAGE OTTOMAN, PREMIUM TECH FABRIC';
 
 function stressRegion(): PackingRegionRow {
@@ -188,7 +188,7 @@ describe('the region sheet', () => {
     expect(has(spans, 'CUST')).toBe(false);
     expect(has(spans, 'Not arranged')).toBe(true);
     expect(spans.some((s) => s.text.includes('PART B') || s.text.includes('LOAD BY CUSTOMER'))).toBe(false);
-    const so = spans.findIndex((s) => s.text.includes('Customer 3 · PHOON JIA YEONG'));
+    const so = spans.findIndex((s) => s.text.includes('Customer 3 · PEBOT JAM YAKIS'));
     expect(so).toBeGreaterThanOrEqual(0);
     expect(spans.slice(so, so + 4).some((s) => s.text.includes('Lorry VJK 8821'))).toBe(true);
   });

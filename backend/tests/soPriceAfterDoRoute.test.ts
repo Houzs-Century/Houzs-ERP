@@ -80,7 +80,7 @@ beforeEach(() => {
   tables = {
     mfg_sales_orders: [{
       doc_no: DOC, company_id: 1, status: 'DELIVERED', processing_date: '2026-08-06',
-      salesperson_id: 9, version: 4, phone: '+60162336952', debtor_name: 'CHEW WEE LAU', email: 'chew@example.com',
+      salesperson_id: 9, version: 4, phone: '+60165550100', debtor_name: 'CAGE WUM LON', email: 'chew@example.com',
       address1: '1 Jalan Satu', postcode: '62000', city: 'Putrajaya', customer_state: 'Putrajaya', customer_delivery_date: '2026-10-02',
       edit_lease_token: 'lease-1', edit_lease_expires_at: future(), edit_lease_user_id: 9,
     }],

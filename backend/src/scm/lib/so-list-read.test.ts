@@ -166,7 +166,7 @@ describe('the Sales Order list predicate set', () => {
     ];
     const more = {
       mfg_sales_orders: [{ doc_no: 'C', company_id: 1, linked_ac_docno: 'SO-AC-9' }],
-      staff: [{ id: 'aaaaaaaa-0000-0000-0000-000000000001', name: 'ALICE TAN' }],
+      staff: [{ id: 'aaaaaaaa-0000-0000-0000-000000000001', name: 'AJUPI TEL' }],
       warehouses: [{ id: 'wh-1', company_id: 1, code: 'BALAKONG', name: 'Balakong Warehouse' }, { id: 'wh-2', company_id: 2, code: 'BALAKONG', name: 'Other company' }],
     };
     const s = 'doc_no:asc';
@@ -174,7 +174,7 @@ describe('the Sales Order list predicate set', () => {
     expect(await docNos(rows, params({ cols: { reference: ['R-1'] }, sort: s }), 1, more)).toEqual(['A', 'B']);
     expect(await docNos(rows, params({ cols: { reference: ['—'] }, sort: s }), 1, more)).toEqual(['B', 'C']);
     expect(await docNos(rows, params({ cols: { venue: ['SUTERA MALL'] }, sort: s }), 1, more)).toEqual(['A']);
-    expect(await docNos(rows, params({ cols: { salesperson: ['ALICE TAN'] }, sort: s }), 1, more)).toEqual(['A']);
+    expect(await docNos(rows, params({ cols: { salesperson: ['AJUPI TEL'] }, sort: s }), 1, more)).toEqual(['A']);
     expect(await docNos(rows, params({ cols: { salesperson: ['NICO'] }, sort: s }), 1, more)).toEqual(['B']);
     expect(await docNos(rows, params({ cols: { sales_location: ['BALAKONG'] }, sort: s }), 1, more)).toEqual(['A', 'C']);
   });

@@ -18,10 +18,10 @@ const json = (body: unknown) =>
 
 const MEMBERS = [
   { id: 1, email: "hello@houzscentury.com", name: "Nick Ho", role_id: 1, role_name: "Managing Director", last_seen_at: new Date().toISOString(), is_self: false },
-  { id: 4, email: "farra@houzscentury.com", name: "Farra Aziz", role_id: 3, role_name: "Sales Executive", last_seen_at: new Date().toISOString(), is_self: true },
-  { id: 7, email: "weijian@houzscentury.com", name: "Wei Jian", role_id: 5, role_name: "Logistics Coordinator", last_seen_at: new Date().toISOString(), is_self: false },
-  { id: 11, email: "aina@houzscentury.com", name: "Aina Rahman", role_id: 6, role_name: "Service Admin", last_seen_at: new Date().toISOString(), is_self: false },
-  { id: 9, email: "melissa@houzscentury.com", name: "Melissa Tan", role_id: 4, role_name: "Finance Manager", last_seen_at: new Date().toISOString(), is_self: false },
+  { id: 4, email: "fofen@houzscentury.com", name: "Fofen Aziz", role_id: 3, role_name: "Sales Executive", last_seen_at: new Date().toISOString(), is_self: true },
+  { id: 7, email: "wunujak@houzscentury.com", name: "Wei Jian", role_id: 5, role_name: "Logistics Coordinator", last_seen_at: new Date().toISOString(), is_self: false },
+  { id: 11, email: "ahos@houzscentury.com", name: "Ahos Rahman", role_id: 6, role_name: "Service Admin", last_seen_at: new Date().toISOString(), is_self: false },
+  { id: 9, email: "masalak@houzscentury.com", name: "Masalak Tan", role_id: 4, role_name: "Finance Manager", last_seen_at: new Date().toISOString(), is_self: false },
 ];
 
 const realFetch = window.fetch.bind(window);
@@ -33,8 +33,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return json({
       user: {
         id: 4,
-        email: "farra@houzscentury.com",
-        name: "Farra Aziz",
+        email: "fofen@houzscentury.com",
+        name: "Fofen Aziz",
         role_id: 3,
         role_name: "Sales Executive",
         status: "active",

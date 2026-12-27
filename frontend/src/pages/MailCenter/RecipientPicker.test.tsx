@@ -13,7 +13,7 @@ const person = (id: number, name: string, email: string, position = "", departme
 });
 
 const dir: MailDirectory = {
-  me: person(1, "Tan Mei Ling", "tan.ling@houzscentury.com"),
+  me: person(1, "Tel Mut Lifi", "tan.ling@houzscentury.com"),
   department: [
     person(2, "Lim Wei Jie", "lim.jie@houzscentury.com", "Sales Executive"),
     { key: "mailbox:sales@houzscentury.com", userId: null, name: "Sales team", email: "sales@houzscentury.com", position: "Shared mailbox", department: "Sales" },

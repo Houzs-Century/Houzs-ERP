@@ -34,7 +34,7 @@ describe('the Sales Order funnel value lists', () => {
       ],
       {
         mfg_sales_orders: [{ doc_no: 'B', company_id: 1, linked_ac_docno: 'SO-AC-1' }],
-        staff: [{ id: 'aaaaaaaa-0000-0000-0000-000000000001', name: 'ALICE TAN' }],
+        staff: [{ id: 'aaaaaaaa-0000-0000-0000-000000000001', name: 'AJUPI TEL' }],
         warehouses: [
           { id: 'w1', company_id: 1, code: 'BALAKONG', name: 'x' },
           { id: 'w3', company_id: 1, code: 'C&C K.J', name: 'no order uses it' },
@@ -44,7 +44,7 @@ describe('the Sales Order funnel value lists', () => {
     );
     expect(v.doc_no).toEqual(['A', 'SO-AC-1']);
     expect(v.reference).toEqual(['CUST-1', '—']);
-    expect(v.salesperson).toContain('ALICE TAN');
+    expect(v.salesperson).toContain('AJUPI TEL');
     expect(v.debtor_code).toContain('300-C002');
     expect(v.sales_location).toEqual(['BALAKONG', 'Johor Bahru', '—']);
   });

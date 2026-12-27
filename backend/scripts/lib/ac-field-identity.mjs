@@ -339,7 +339,7 @@ export const SELF_TEST = [
   },
   {
     name: "text comparator does NOT fold case — the writers copy verbatim",
-    run: () => compareValue("TAY HAN HONG", "Tay Han Hong", "text") === DIFFER,
+    run: () => compareValue("TES HUT HAKI", "Tes Hut Haki", "text") === DIFFER,
   },
   {
     name: "blank directions are told apart and are not both 'agree'",

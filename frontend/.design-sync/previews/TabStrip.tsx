@@ -58,7 +58,7 @@ export const InContext = () => {
   const [tab, setTab] = useState("deliveries");
   return (
     <div className="w-[28rem] rounded-lg border border-border bg-surface px-4 pt-3 shadow-stone">
-      <div className="mb-2 text-[13px] font-semibold text-ink">SO-2990-0417 — Farra Aziz</div>
+      <div className="mb-2 text-[13px] font-semibold text-ink">SO-2990-0417 — Fofen Aziz</div>
       <TabStrip
         value={tab}
         onChange={setTab}

@@ -121,7 +121,7 @@ describe("planBulkImport", () => {
     const plan = planBulkImport(
       [
         row(
-          { name: "Khalid", empNo: "HC0009", icNumber: "660120-08-5365", bankName: "Maybank", bankAccount: "164", epfEnabled: true },
+          { name: "Khalid", empNo: "HC0009", icNumber: "900101-14-5005", bankName: "Maybank", bankAccount: "164", epfEnabled: true },
           { accountEmail: "khalid@x.com", provided: ["name", "icNumber", "bankName", "bankAccount", "epfEnabled"] },
         ),
         row(
@@ -140,7 +140,7 @@ describe("planBulkImport", () => {
     expect(plan.create).toEqual([]);
     expect(plan.errors).toEqual([]);
     expect(plan.update).toEqual([
-      { index: 0, employeeId: 1, empNo: "EMP-001", name: "Khalid", patch: { name: "Khalid", icNumber: "660120-08-5365", bankName: "Maybank", bankAccount: "164", epfEnabled: true } },
+      { index: 0, employeeId: 1, empNo: "EMP-001", name: "Khalid", patch: { name: "Khalid", icNumber: "900101-14-5005", bankName: "Maybank", bankAccount: "164", epfEnabled: true } },
       { index: 1, employeeId: 2, empNo: "EMP-002", name: "Sagor", patch: { name: "Sagor", passportNumber: "B00381966", nationality: "Bangladeshi" } },
     ]);
   });

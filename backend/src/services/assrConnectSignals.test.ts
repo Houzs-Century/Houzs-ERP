@@ -26,7 +26,7 @@ const envWith = (row: CaseRow, fail = false) =>
     },
   }) as unknown as Env;
 
-const CASE = { assr_no: 'ASSR/2612-004', customer_name: 'JONG HIN FATT', phone: '+60123456789' };
+const CASE = { assr_no: 'ASSR/2612-004', customer_name: 'JIMA HES FUTO', phone: '+60123456789' };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -38,7 +38,7 @@ describe('Service Case stage signals to Houzs Connect', () => {
     await signalServiceCase(envWith(CASE), 7, 'leg_completed');
     expect(postConnectContact).toHaveBeenCalledTimes(1);
     expect(vi.mocked(postConnectContact).mock.calls[0][1]).toEqual({
-      phone: '+60123456789', name: 'JONG HIN FATT', automation: 'Service Leg Completed',
+      phone: '+60123456789', name: 'JIMA HES FUTO', automation: 'Service Leg Completed',
       attributes: { assr_no: 'ASSR/2612-004' },
     });
   });

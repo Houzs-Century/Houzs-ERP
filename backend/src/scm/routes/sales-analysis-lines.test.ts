@@ -6,7 +6,7 @@ import type { Env, Variables } from '../env';
 
 const order = (doc_no: string, company_id: number, extra: Record<string, unknown> = {}) => ({
   doc_no, company_id, so_date: '2026-10-03', status: 'CONFIRMED', on_hold: false, venue: '2990s PJ',
-  customer_id: 'cust-1', debtor_name: 'Tan Mei Ling', phone: '012-3456789', customer_race: 'Chinese',
+  customer_id: 'cust-1', debtor_name: 'Tel Mut Lifi', phone: '012-3456789', customer_race: 'Chinese',
   customer_birthday: '1990-10-05', customer_gender: 'Female', customer_state: 'Selangor', city: 'Petaling Jaya',
   total_margin_sen: 99999, ...extra,
 });
@@ -84,7 +84,7 @@ describe('GET /sales-analysis/lines', () => {
     expect(body.lines).toContainEqual(expect.objectContaining({
       docNo: '2990-SO-1', category: 'MATTRESS', model: 'AKKA-FIRM', sizeCode: 'K', sizeLabel: '6FT', totalSen: 149000,
       venue: '2990s PJ', race: 'Chinese', gender: 'Female', state: 'Selangor', age: 35,
-      customerName: 'Tan Mei Ling', city: 'Petaling Jaya',
+      customerName: 'Tel Mut Lifi', city: 'Petaling Jaya',
     }));
   });
 

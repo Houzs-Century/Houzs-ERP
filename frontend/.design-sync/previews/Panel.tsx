@@ -19,7 +19,7 @@ export const SalesOrderDocument = () => (
   >
     <PanelSection title="Order">
       <FieldRow label="Customer">Akemi Furniture Sdn Bhd</FieldRow>
-      <FieldRow label="Salesperson">Farra Aziz</FieldRow>
+      <FieldRow label="Salesperson">Fofen Aziz</FieldRow>
       <FieldRow label="Doc no" mono>SO-2990-0417</FieldRow>
       <FieldRow label="Total" mono>RM 18,540.00</FieldRow>
       <FieldRow label="Status"><Badge tone="success">Synced</Badge></FieldRow>
@@ -42,7 +42,7 @@ export const CompactWidth = () => (
   >
     <PanelSection title="Service case" accent="bg-err">
       <FieldRow label="Customer">Tan Wei Ming</FieldRow>
-      <FieldRow label="Technician">Hafiz Rahman</FieldRow>
+      <FieldRow label="Technician">Hages Rahman</FieldRow>
       <FieldRow label="SLA"><Badge tone="error">2 days over</Badge></FieldRow>
     </PanelSection>
   </Panel>

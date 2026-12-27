@@ -27,8 +27,8 @@ import { compareOfficial, officialOwedFields, officialOwedUpdates } from '../src
 
 const CO = 1;
 const PV_KEYS = ['scm.payment_voucher.create', 'scm.payment_voucher.write', 'scm.payment_voucher.post', 'scm.payment_voucher.cancel'];
-const JAMES = { id: 22, name: 'James Seow', perms: ['scm.payment_request.create'] };
-const KAR = { id: 23, name: 'Kar Jiun', perms: ['scm.payment_request.create'] };
+const JAMES = { id: 22, name: 'Jebem Sela', perms: ['scm.payment_request.create'] };
+const KAR = { id: 23, name: 'Kul Jeva', perms: ['scm.payment_request.create'] };
 const FINANCE = { id: 9, name: 'Chew', perms: PV_KEYS };
 
 const acct = (code: string, name: string, type: string, over: Row = {}): Row => ({
@@ -518,7 +518,7 @@ describe('a payment on a proforma owes its official invoice', () => {
 
     /* Finance's list: received, to check — with the request and who asked. */
     const list = await fin('/official-docs');
-    expect(list.body.rows).toEqual([expect.objectContaining({ kind: 'PV', id: pvId, state: 'RECEIVED', request: { id: req.id, requestNo: req.no, requestedBy: 'James Seow' } })]);
+    expect(list.body.rows).toEqual([expect.objectContaining({ kind: 'PV', id: pvId, state: 'RECEIVED', request: { id: req.id, requestNo: req.no, requestedBy: 'Jebem Sela' } })]);
     expect((await fin(`/official-docs/PV/${pvId}`, 'POST', { state: 'CHECKED', note: 'Balance RM 500 paid separately' })).status).toBe(200);
     expect((await fin('/official-docs')).body.rows).toEqual([]);
     expect((await fin('/official-docs?all=1')).body.rows).toEqual([expect.objectContaining({ id: pvId, state: 'CHECKED', note: 'Balance RM 500 paid separately' })]);

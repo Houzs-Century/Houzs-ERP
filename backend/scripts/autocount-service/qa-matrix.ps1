@@ -129,8 +129,8 @@ Record "0 health" "PASS" ("book=" + $h.json.book + " builtAt=" + $h.json.builtAt
 Head "1  create the sales order (two lines)"
 $r = Call '/create-so' @{
   DocNo = $SO; DocDate = (Get-Date).ToString('yyyy-MM-dd')
-  DebtorCode = $Debtor; DebtorName = "ERP QA MATRIX"; Agent = $Agent; SalesLocation = $Location
-  Description = "ERP QA MATRIX - CANCEL ME"
+  DebtorCode = $Debtor; DebtorName = "EHO QE MOTALA"; Agent = $Agent; SalesLocation = $Location
+  Description = "EHO QE MOTALA - CANCEL ME"
   Details = @(
     @{ ItemCode = $ItemCode; Qty = 2; UnitPrice = 10; Location = $Location; Desc2 = "LINE ONE" },
     @{ ItemCode = $ItemCode; Qty = 3; UnitPrice = 20; Location = $Location; Desc2 = "LINE TWO" }
@@ -299,8 +299,8 @@ else {
 $SO2 = "$SO-B"
 $r2 = Call '/create-so' @{
   DocNo = $SO2; DocDate = (Get-Date).ToString('yyyy-MM-dd')
-  DebtorCode = $Debtor; DebtorName = "ERP QA MATRIX B"; Agent = $Agent; SalesLocation = $Location
-  Description = "ERP QA MATRIX SECOND SO - CANCEL ME"
+  DebtorCode = $Debtor; DebtorName = "EHO QE MOTALA B"; Agent = $Agent; SalesLocation = $Location
+  Description = "EHO QE MOTALA SECOND SO - CANCEL ME"
   Details = @( @{ ItemCode = $ItemCode; Qty = 5; UnitPrice = 30; Location = $Location; Desc2 = "SO-B LINE" } )
 }
 if ($r2.status -ne 200 -or -not $r2.json.ok) {
@@ -317,8 +317,8 @@ if ($r2.status -ne 200 -or -not $r2.json.ok) {
   $SO3 = "$SO-C"
   $r3 = Call '/create-so' @{
     DocNo = $SO3; DocDate = (Get-Date).ToString('yyyy-MM-dd')
-    DebtorCode = $Debtor; DebtorName = "ERP QA MATRIX C"; Agent = $Agent; SalesLocation = $Location
-    Description = "ERP QA MATRIX THIRD SO - CANCEL ME"
+    DebtorCode = $Debtor; DebtorName = "EHO QE MOTALA C"; Agent = $Agent; SalesLocation = $Location
+    Description = "EHO QE MOTALA THIRD SO - CANCEL ME"
     Details = @( @{ ItemCode = $ItemCode; Qty = 6; UnitPrice = 40; Location = $Location; Desc2 = "SO-C LINE" } )
   }
   if ($r3.status -ne 200 -or -not $r3.json.ok) { Record "5b-multi third SO" "FAIL" ("status=" + $r3.status + " " + $r3.raw); $SO3 = $null }

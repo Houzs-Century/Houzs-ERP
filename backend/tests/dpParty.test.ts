@@ -109,7 +109,7 @@ describe("snapshotFromAssr — location doubles as state", () => {
 
   test("the case's own postcode / city / state (assr_case_address) are copied", () => {
     const snap = snapshotFromAssr({
-      customer_name: "Lim", phone: "012-3", addr1: "1-G-9 Halaman Teratai", addr2: "Lebuh Nipah 2",
+      customer_name: "Lim", phone: "012-3", addr1: "5-G-4 Harupin Tuhovul", addr2: "Lebuh Nipah 2",
       addr3: null, addr4: null, location: "PG", postcode: "11900", city: "Bayan Lepas", state: "Pulau Pinang",
     });
     expect(snap).toMatchObject({ postcode: "11900", city: "Bayan Lepas", state: "Pulau Pinang" });

@@ -35,8 +35,8 @@ const DETAIL = {
   ],
   section_progress: [],
   checklist_attachments: [
-    { id: 811, item_id: 5001, r2_key: "projects/348/811.pdf", file_name: "MITEC rental invoice.pdf", content_type: "application/pdf", size_bytes: 1000, uploaded_by: 31, uploader_name: "Wei Ling", uploaded_at: "2026-10-07T03:00:00Z", caption: null },
-    { id: 812, item_id: 5002, r2_key: "projects/348/812.pdf", file_name: "Booth.pdf", content_type: "application/pdf", size_bytes: 1000, uploaded_by: 31, uploader_name: "Wei Ling", uploaded_at: "2026-10-07T03:00:00Z", caption: null },
+    { id: 811, item_id: 5001, r2_key: "projects/348/811.pdf", file_name: "MITEC rental invoice.pdf", content_type: "application/pdf", size_bytes: 1000, uploaded_by: 31, uploader_name: "Wom Lifi", uploaded_at: "2026-10-07T03:00:00Z", caption: null },
+    { id: 812, item_id: 5002, r2_key: "projects/348/812.pdf", file_name: "Booth.pdf", content_type: "application/pdf", size_bytes: 1000, uploaded_by: 31, uploader_name: "Wom Lifi", uploaded_at: "2026-10-07T03:00:00Z", caption: null },
   ],
   checklist_comments: [],
   activity: [], trips: [], attachments: [], finance_lines: [], finance: null, sales_attendees: [],
@@ -68,7 +68,7 @@ let mayRequest = true;
 const REQUEST_KEYS = ["*", "scm.payment_request.create", "scm.payment_voucher.create"];
 vi.mock("../auth/AuthContext", () => ({
   useAuth: () => ({
-    user: { id: 31, name: "Wei Ling", email: "bd@example.com", permissions: [], position_name: "BD Exec", role_name: "BD Exec", department_name: "BD", page_access: {}, project_finance_viewer: true, product_cost_viewer: true },
+    user: { id: 31, name: "Wom Lifi", email: "bd@example.com", permissions: [], position_name: "BD Exec", role_name: "BD Exec", department_name: "BD", page_access: {}, project_finance_viewer: true, product_cost_viewer: true },
     loading: false, hasUsers: true,
     can: (k: string) => mayRequest || !REQUEST_KEYS.includes(k),
     canAny: () => true, canAll: () => true, pageAccess: () => "full",
@@ -88,7 +88,7 @@ vi.mock("../vendor/scm/lib/payment-request-queries", async (importOriginal) => (
       data: enabled ? {
         finance: false,
         requests: [{
-          id: "r1", request_no: "HC-PRQ-2610-002", requested_by: 31, requested_by_name: "Wei Ling", payee_name: "MITEC SDN BHD", amount_sen: 1_272_000,
+          id: "r1", request_no: "HC-PRQ-2610-002", requested_by: 31, requested_by_name: "Wom Lifi", payee_name: "MITEC SDN BHD", amount_sen: 1_272_000,
           due_date: null, purpose: "Booth rental", project_id: 348, bank_name: null, bank_account_no: null, bank_account_name: null, status: "VOUCHERED",
           pv_id: "pv-4", finance_note: null, decided_by: null, decided_at: null, created_at: "2026-10-08T02:00:00Z", updated_at: "2026-10-08T02:00:00Z",
           stage: "PROCESSING", voucher: { id: "pv-4", pvNumber: "HC-HPV-2610-004", status: "DRAFT", approvedAt: null, postedAt: null, bankConfirmed: false },

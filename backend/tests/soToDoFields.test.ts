@@ -23,8 +23,8 @@ const nativeSo: Record<string, unknown> = {
   doc_no: "SO-2607-014",
   company_id: 1,
   debtor_code: "C-0042",
-  debtor_name: "Tan Mei Ling",
-  agent: "Lim Wei Siang",
+  debtor_name: "Tel Mut Lifi",
+  agent: "Lat Wom Sulam",
   salesperson_id: "9f1c2d3e-0000-4000-8000-00000000abcd",
   address1: "12 Jalan Bukit Bintang",
   address2: "Unit 8-3, Menara Suria",
@@ -63,7 +63,7 @@ const mirroredSo: Record<string, unknown> = {
 describe("soHeaderToDoSource — every field the owner listed arrives", () => {
   test("customer identity + contact", () => {
     const s = soHeaderToDoSource(nativeSo);
-    expect(s.customerName).toBe("Tan Mei Ling");
+    expect(s.customerName).toBe("Tel Mut Lifi");
     expect(s.debtorCode).toBe("C-0042");
     expect(s.phone).toBe("0123456789");
     expect(s.email).toBe("meiling@example.com");
@@ -77,7 +77,7 @@ describe("soHeaderToDoSource — every field the owner listed arrives", () => {
   });
 
   test("salesperson prefers the readable agent, falls back to the id", () => {
-    expect(soHeaderToDoSource(nativeSo).salesperson).toBe("Lim Wei Siang");
+    expect(soHeaderToDoSource(nativeSo).salesperson).toBe("Lat Wom Sulam");
     const noAgent = { ...nativeSo, agent: null };
     expect(soHeaderToDoSource(noAgent).salesperson).toBe(
       "9f1c2d3e-0000-4000-8000-00000000abcd",

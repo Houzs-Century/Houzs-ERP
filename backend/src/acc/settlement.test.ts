@@ -196,7 +196,7 @@ describe("card money keyed under another bank, by the report's own reference", (
       { doc_no: 'SO-cancelled', company_id: 1, debtor_name: 'Gone', status: 'CANCELLED' },
     ],
     sales_invoices: [{ id: 'inv-1', company_id: 1, invoice_number: 'INV-1', debtor_name: 'Siti' }],
-    staff: [{ id: 's1', name: 'Kah Wai' }],
+    staff: [{ id: 's1', name: 'Kur Was' }],
     acc_previous_payment_records: [{ id: 1, company_id: 1, payment_source: 'SOPAY', payment_id: 'previous' }],
   });
 
@@ -209,7 +209,7 @@ describe("card money keyed under another bank, by the report's own reference", (
     expect(r.otherBank.map((x) => [x.source, x.id, x.keyedUnder]).sort()).toEqual([
       ['SIPAY', 'si', 'HLB'], ['SOPAY', 'moved', 'MBB'], ['SOPAY', 'public', 'Public'], ['SOPAY', 'zeros', 'GHL'],
     ]);
-    expect(r.otherBank.find((x) => x.id === 'public')).toMatchObject({ docNo: 'SO-public', customerName: 'Ah Meng', salesperson: 'Kah Wai', merchantProvider: 'Public' });
+    expect(r.otherBank.find((x) => x.id === 'public')).toMatchObject({ docNo: 'SO-public', customerName: 'Ah Meng', salesperson: 'Kur Was', merchantProvider: 'Public' });
     expect(r.otherBank.find((x) => x.id === 'si')).toMatchObject({ docNo: 'INV-1', customerName: 'Siti' });
   });
 

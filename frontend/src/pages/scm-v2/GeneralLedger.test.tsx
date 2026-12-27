@@ -46,7 +46,7 @@ const REPORT: LedgerReport = {
   blocks: [{
     code: '310-0010', name: 'CASH AT BANK - MAYBANK', type: 'ASSET', openingSen: 100_000,
     lines: [
-      { lineId: 'l1', date: '2026-08-10', jeNo: '2990-JE-2608-0002', jeId: 'je-2', journal: 'BANK', counter: { code: '900-A001', name: 'ADVERTISEMENT', more: 0 }, doc: '2990-HPV-2608-017', doc2: null, description: 'Facebook ads August — LOO WEN WEI', who: 'LOO WEN WEI', debitSen: 0, creditSen: 30_000, balanceSen: 70_000, reversal: '' },
+      { lineId: 'l1', date: '2026-08-10', jeNo: '2990-JE-2608-0002', jeId: 'je-2', journal: 'BANK', counter: { code: '900-A001', name: 'ADVERTISEMENT', more: 0 }, doc: '2990-HPV-2608-017', doc2: null, description: 'Facebook ads August — LUT WUT WOM', who: 'LUT WUT WOM', debitSen: 0, creditSen: 30_000, balanceSen: 70_000, reversal: '' },
       { lineId: 'l2', date: '2026-08-12', jeNo: '2990-JE-2608-0003', jeId: 'je-3', journal: 'SALES', counter: { code: '300-0000', name: 'ACCOUNT RECEIVEABLE', more: 1 }, doc: '2990-SI-2608-001', doc2: '2990-SO-2608-067', description: 'Sales invoice 2990-SI-2608-001 — NG KAH YEE', who: 'NG KAH YEE', debitSen: 200_000, creditSen: 0, balanceSen: 270_000, reversal: '' },
     ],
     debitSen: 200_000, creditSen: 30_000, closingSen: 270_000,

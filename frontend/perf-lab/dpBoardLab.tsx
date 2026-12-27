@@ -18,7 +18,7 @@ import type { PlanningOrder } from "../src/vendor/scm/lib/delivery-planning-quer
 
 const STATES = ["PENDING_DELIVERY", "PENDING_SCHEDULE", "OVERDUE", "DELIVERED"] as const;
 const REGIONS = ["CN", "NT", "ST", "EM", "SG"] as const;
-const NAMES = ["Tan Ah Kow", "Lim Mei Ling", "Muthu Raj", "Siti Aminah", "Wong Kar Wai", "Lee Chong Wei"];
+const NAMES = ["Tan Ah Kow", "Lat Mut Lifi", "Muthu Raj", "Siti Aminah", "Wong Kar Wai", "Lee Chong Wei"];
 
 function day(offset: number): string {
   const d = new Date(Date.UTC(2026, 10, 10 + offset));

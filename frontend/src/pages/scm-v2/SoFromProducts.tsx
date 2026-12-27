@@ -59,9 +59,9 @@ const pick = <T,>(arr: T[], i: number): T => arr[((i % arr.length) + arr.length)
 
 const CUSTOMERS = [
   'Teoh Ghee Hock', 'Vijaya Lakshmi', 'Syafiq bin Rahman', 'Ong Hui Fang', 'Daniel Tan Jia Hao',
-  'Priya a/p Ramasamy', 'Chong Kah Wai', 'Nurul Aisyah binti Razak', 'Heng Yong Sheng', 'Lim Mei Ling',
+  'Priya a/p Ramasamy', 'Chong Kah Wai', 'Netak Ajojot binti Razak', 'Heng Yong Sheng', 'Lat Mut Lifi',
   'Arjun Nair', 'Siti Khadijah', 'Wong Zhi Hao', 'Farah Iskandar', 'Goh Beng Choo',
-  'Rajesh Kumar', 'Tan Wei Jie', 'Nor Aziah binti Yusof', 'Lee Chin Hwa', 'Muthu Samy',
+  'Rajesh Kumar', 'Tel Wom Jel', 'Nor Aziah binti Yusof', 'Lee Chin Hwa', 'Muthu Samy',
 ];
 const COLOURS = ['Mocha', 'Charcoal', 'Beige', 'Grey', 'Navy', 'Cream', 'Latte'];
 const FABRICS = ['BF-16', 'BF-22', 'PC151-01', 'FB-09', 'LN-31'];

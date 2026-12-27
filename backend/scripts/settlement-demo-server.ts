@@ -271,13 +271,13 @@ const seed = () => ({
   mfg_sales_orders: [
     ['SO-2608-001', 'Tan Ah Seng'], ['SO-2608-002', 'Siti Rahman'],
     ['SO-2608-003', 'Lim Boon Huat'], ['SO-2608-004', 'Kedai Perabot Jaya'],
-    ['SO-2608-005', 'Kedai Perabot Jaya'], ['SO-2607-088', 'Wong Mei Ling'],
+    ['SO-2608-005', 'Kedai Perabot Jaya'], ['SO-2607-088', 'Woma Mut Lifi'],
     ['SO-2608-010', 'Raj Kumar'], ['SO-2608-011', 'Nurul Aina'],
     ['SO-2608-020', 'Chong Wei Ming'], ['SO-2608-021', 'Faridah Hassan'],
     ['SO-2608-022', 'Kedai Tilam Sejahtera'], ['SO-2608-023', 'Ng Choon Hoe'],
-    ['SO-2608-030', 'Ooi Sze Ling'], ['SO-2608-040', 'Chan Wai Keong'],
+    ['SO-2608-030', 'Ooi Sal Lifi'], ['SO-2608-040', 'Chan Wai Keong'],
     ['SO-2608-041', 'Nurhaliza Yusof'], ['SO-2608-042', 'Lim Chee Keong'],
-    ['SO-2608-043', 'Sarah Abdullah'], ['SO-2607-088', 'Wong Mei Ling'],
+    ['SO-2608-043', 'Sarah Abdullah'], ['SO-2607-088', 'Woma Mut Lifi'],
     ['SO-2608-060', 'Tan Mei Fong'], ['SO-2608-061', 'Tan Mei Fong'],
   ].map(([doc_no, customer_name]) => ({ doc_no, customer_name, customer_phone: null, company_id: CO })),
   sales_invoices: [

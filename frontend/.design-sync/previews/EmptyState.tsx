@@ -13,7 +13,7 @@ export const WithDescriptionAndCta = () => (
   <div className="w-[26rem]">
     <EmptyState
       message="No service cases assigned to you."
-      description="New ASSR cases appear here as soon as dispatch assigns a technician."
+      description="New ASSR cases appear here as soon as dugiduka assigns a technician."
       cta={{ label: "Browse unassigned cases", onClick: () => {} }}
     />
   </div>

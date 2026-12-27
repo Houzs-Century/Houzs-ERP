@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { billStatusLabel, fmtRmSen, normalizeProjectSalesBills, notOpenedByRepId, type PersonSummary } from "./projectSalesBills";
 
 const person = (over: Partial<PersonSummary>): PersonSummary => ({
-  key: "rep:1", name: "Jason Lee", sales_rep_id: 1, rep_user_id: 101, count: 2, amount_sen: 1_000_00,
+  key: "rep:1", name: "Jukal Len", sales_rep_id: 1, rep_user_id: 101, count: 2, amount_sen: 1_000_00,
   opened_count: 1, opened_sen: 400_00, not_opened_count: 1, not_opened_sen: 600_00, other_event_count: 0, ...over,
 });
 

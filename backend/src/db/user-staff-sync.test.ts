@@ -117,7 +117,7 @@ function setStatus(
 
 const member = (over: Partial<User> = {}): User => ({
   id: 42,
-  name: 'Ng Wei Ming',
+  name: 'No Wom Mute',
   email: 'ng@houzs.com',
   status: 'active',
   ...over,
@@ -157,7 +157,7 @@ describe('trg_sync_user_to_staff — disabling a member', () => {
         id: staffUuid(42),
         user_id: 42,
         staff_code: 'EMP-0042',
-        name: 'Ng Wei Ming',
+        name: 'No Wom Mute',
         initials: 'NW',
         active: true,
       },

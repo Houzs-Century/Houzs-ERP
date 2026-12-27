@@ -132,12 +132,12 @@ async function resetFixture(s: Sql): Promise<void> {
       line_no integer, created_at timestamptz NOT NULL DEFAULT now()
     );
 
-    INSERT INTO scm.staff VALUES ('${SP1}', 'Lim Yau Wei');
+    INSERT INTO scm.staff VALUES ('${SP1}', 'Lat Yot Wom');
     INSERT INTO scm.mfg_sales_orders
       (doc_no, linked_ac_docno, company_id, so_date, ref, branding, debtor_name, phone, sales_location, agent, salesperson_id,
        local_total_sen, remark2, status, updated_at, postcode, city, customer_state, address3)
     VALUES
-      ('HC-SO-013495', 'SO-013495', 1, '2026-08-20', 'HC12481', 'AKEMI', 'Wendy', '60127712155', 'KL WAREHOUSE', '', '${SP1}',
+      ('HC-SO-013495', 'SO-013495', 1, '2026-08-20', 'HC12481', 'AKEMI', 'Wendy', '60125550111', 'KL WAREHOUSE', '', '${SP1}',
        500000, NULL, 'CONFIRMED', '2026-09-01 00:00:00+00', '43300', 'Seri Kembangan', 'Selangor', NULL),
       ('HC-SO-2609-078', 'HC-SO-2609-078', 1, '2026-09-02', NULL, 'NONE', 'Dickson', '6582888243', 'SRW WAREHOUSE', 'SALLY', NULL,
        300000, 'READY (PARTIAL)', 'DELIVERED', '2026-09-02 00:00:00+00', NULL, NULL, NULL, 'SINGAPORE 123456'),
@@ -233,7 +233,7 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
     expect(so!.shipout_date).toBe('2026-09-10');
     expect(toSheetRecord(so!, []).ShipoutDate).toBe('2026-09-10');
     expect(so!.po_numbers).toBe('PO-2609-001');
-    expect(so!.salesperson_name).toBe('Lim Yau Wei');
+    expect(so!.salesperson_name).toBe('Lat Yot Wom');
     expect(so!.so_date).toBe('2026-08-20');
   });
 

@@ -28,7 +28,7 @@ const REGION_OF: Record<string, string> = {
   Selangor: 'r-kl', 'Kuala Lumpur': 'r-kl', 'Negeri Sembilan': 'r-kl', Johor: 'r-s', Melaka: 'r-s', 'Pulau Pinang': 'r-n',
   Perak: 'r-n', Kedah: 'r-n', Pahang: 'r-e', Sabah: 'r-em', Sarawak: 'r-em', Singapore: 'r-sg',
 };
-const NAMES = ['Tan Wei Ming', 'Siti Nurhaliza', 'Lim Kah Hoe', 'Muthu Raj', 'Chong Mei Ling', 'Ahmad Faizal', 'Wong Siew Lan', 'Nur Aisyah'];
+const NAMES = ['Tan Wei Ming', 'Siti Nurhaliza', 'Lim Kah Hoe', 'Muthu Raj', 'Chong Mei Ling', 'Ateha Fuzoba', 'Wong Siew Lan', 'Nur Aisyah'];
 const STREETS = ['Jalan SS 2/24', 'Lorong Bukit Bintang 3', 'Jalan Ampang Hilir', 'Persiaran Gurney 12', 'Jalan Tun Razak', 'Jalan Setia Prima U13/S'];
 const GROUPS: Array<[string, string]> = [['SOFA', 'SF'], ['SOFA', 'SF'], ['BEDFRAME', 'BF'], ['MATTRESS', 'MT'], ['ACCESSORY', 'AC'], ['ACCESSORY', 'AC'], ['SERVICE', 'SV']];
 const VENUES = ['Mid Valley Exhibition Centre', 'Sunway Pyramid Convention', 'KLCC Hall 4', 'Penang Spice Arena', 'Setia City Convention Centre'];

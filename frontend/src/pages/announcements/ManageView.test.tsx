@@ -31,7 +31,7 @@ const RECEIPTS: AcksData = {
   total: 6,
   ackedCount: 3,
   acked: [
-    { id: 5, name: "Ahmad Faizal", email: "a@x", departmentId: 2, departmentName: "Warehouse", positionName: "Storekeeper", ackedAt: "2026-09-04T10:00:00Z" },
+    { id: 5, name: "Ateha Fuzoba", email: "a@x", departmentId: 2, departmentName: "Warehouse", positionName: "Storekeeper", ackedAt: "2026-09-04T10:00:00Z" },
     { id: 6, name: "Wong Kah Seng", email: "w@x", departmentId: 1, departmentName: "Sales", positionName: "Sales Director", ackedAt: "2026-09-04T10:00:00Z" },
     { id: 7, name: "Farah Nadia", email: "f@x", departmentId: 3, departmentName: "Finance", positionName: "Account Executive", ackedAt: null },
   ],

@@ -101,7 +101,7 @@ const dr = (id: string, returnNumber: string, over: Record<string, unknown> = {}
   local_total_sen: 697000,
   bedframe_sen: 125050,
   total_cost_sen: 400000,
-  ac_agent: "MEI TING",
+  ac_agent: "MUT TIBU",
   lines: [line(`${id}-l1`), line(`${id}-l2`, { item_code: "HOK-LONG PILLOW", qty_returned: 2, unit_price_sen: 175025, discount_sen: 0, line_total_sen: 350050, location: "KL" })],
   ...over,
 });
@@ -109,7 +109,7 @@ const dr = (id: string, returnNumber: string, over: Record<string, unknown> = {}
 const all = [
   dr("d-1", "HC-DR-2608-0001"),
   dr("d-2", "HC-DR-2608-0002", { status: "CANCELLED" }),
-  dr("d-3", "HC-DR-2608-0003", { debtor_name: "Swee Jia Wei" }),
+  dr("d-3", "HC-DR-2608-0003", { debtor_name: "Sapo Jam Wom" }),
 ];
 
 const mount = (url: string) =>
@@ -165,7 +165,7 @@ describe("Delivery Returns list: the ONE Export", () => {
     expect(body.map((r) => cell(r, "Item Code"))).toEqual([
       "HOK-5530 SOFA", "HOK-LONG PILLOW", "HOK-5530 SOFA", "HOK-LONG PILLOW", "HOK-5530 SOFA", "HOK-LONG PILLOW",
     ]);
-    expect(cell(body[0]!, "Agent")).toBe("MEI TING");
+    expect(cell(body[0]!, "Agent")).toBe("MUT TIBU");
     expect(cell(body[0]!, "Doc Date")).toBe("2026-08-18");
     expect(cell(body[1]!, "Location")).toBe("KL");
     expect(cell(body[2]!, "Cancelled")).toBe("Yes");
@@ -175,9 +175,9 @@ describe("Delivery Returns list: the ONE Export", () => {
 
   it("follows the tab and the search across every return, not the screen read", async () => {
     h.rows = [all[2]!];
-    const beyond = dr("d-4", "HC-DR-2608-0004", { debtor_name: "Swee Jia Wei" });
+    const beyond = dr("d-4", "HC-DR-2608-0004", { debtor_name: "Sapo Jam Wom" });
     h.authed.mockImplementation(async () => ({ deliveryReturns: [...all, beyond], total: 4, lineCount: 8, truncated: false }));
-    const { body, cell } = await exportNow("/scm/delivery-returns?status=open&q=swee");
+    const { body, cell } = await exportNow("/scm/delivery-returns?status=open&q=sapo");
     expect([...new Set(body.map((r) => cell(r, "Doc No")))]).toEqual(["HC-DR-2608-0003", "HC-DR-2608-0004"]);
   });
 

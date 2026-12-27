@@ -273,7 +273,7 @@ describe('buildLorryRoutes — per-lorry numbered route + surfaced unlocated sto
     expect(unlocated).toEqual([{ ref: 'B', label: 'B · HC-DO-9 · pg0791', reason: 'Address could not be located' }]);
   });
   const jobDocs: FleetDocRow[] = [
-    toFleetDocRow(order({ so_doc_no: 'HC-SO-1', trip_id: 't1', trip_stop_no: 1, time_range: '9am-11am', debtor_name: 'Jack Gun' }), 'scheduled', CLOCK, null),
+    toFleetDocRow(order({ so_doc_no: 'HC-SO-1', trip_id: 't1', trip_stop_no: 1, time_range: '9am-11am', debtor_name: 'Jopo Gir' }), 'scheduled', CLOCK, null),
     toFleetDocRow(order({
       row_type: 'assr', so_doc_no: 'ASSR/2610-054#delivery', assr_id: 1, job_kind: 'delivery',
       ref: 'ASSR/2610-054', trip_id: null, trip_stop_no: null, time_range: '2pm-4pm', delivery_orders: [], local_total_sen: 0,

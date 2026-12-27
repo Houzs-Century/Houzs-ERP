@@ -77,7 +77,7 @@ const HEAD: FeedHeadRow = {
   customer_so_no: "HC12481",
   branding: "AKEMI",
   debtor_name: "Wendy",
-  phone: "60127712155",
+  phone: "60125550111",
   sales_location: "KL WAREHOUSE",
   agent: "LUCAS",
   salesperson_name: null,
@@ -861,7 +861,7 @@ const ASSR: AssrFeedRow = {
   status: "In Progress",
   stage: "pending_supplier_pickup",
   customer_name: "Wendy",
-  phone: "60127712155",
+  phone: "60125550111",
   location: "KL WAREHOUSE",
   sales_agent: "LUCAS",
   delivery_order: "HC-DO-2609-050",
@@ -895,7 +895,7 @@ describe("toAssrLegRecords — one own-team leg per set date, in the sheet's rec
     // Farra parity: col D complaint date, col E "<ref>-<word>", col F the word, col AA the PO.
     expect(by.INSPECT).toMatchObject({
       DocNo: "SO-2609-012-INSPECTION", ErpDocNo: "ASSR/2609-012", Remark2: "SERVICE INSPECTION",
-      SalesExemptionExpiryDate: "2026-09-20", TransferTo: "ASSR/2609-012", DebtorName: "Wendy", Phone1: "60127712155",
+      SalesExemptionExpiryDate: "2026-09-20", TransferTo: "ASSR/2609-012", DebtorName: "Wendy", Phone1: "60125550111",
       SalesLocation: "KL", SalesAgent: "LUCAS", Region: "WEST", Status: "PENDING", Ready: false,
       DocDate: "2026-09-10", Ref: "REF012-INSPECTION", SOUDF_BRANDING: "INSPECTION", SOUDF_ToPONo: "PO-012",
       InvAddr1: "12 Jalan Satu", InvAddr4: "Selangor", Total: 0, SOUDF_BALANCE: 0, LastModified: ASSR.last_modified_text,
@@ -943,9 +943,9 @@ describe("toAssrLegRecords — one own-team leg per set date, in the sheet's rec
   });
 
   test("a case with its own postcode / city / state prints like an SO and never names a part twice", () => {
-    const row = { ...ASSR, addr1: "1-G-9 Halaman Teratai", addr2: "Lebuh Nipah 2", addr3: null, addr4: null,
+    const row = { ...ASSR, addr1: "5-G-4 Harupin Tuhovul", addr2: "Lebuh Nipah 2", addr3: null, addr4: null,
       case_postcode: "11900", case_city: "Bayan Lepas", case_state: "Pulau Pinang", so_postcode: "47300", so_city: "Petaling Jaya", so_state: "Selangor" };
-    expect(toAssrLegRecords(row)[0]).toMatchObject({ InvAddr1: "1-G-9 Halaman Teratai", InvAddr2: "Lebuh Nipah 2", InvAddr3: "11900 Bayan Lepas", InvAddr4: "Penang" });
+    expect(toAssrLegRecords(row)[0]).toMatchObject({ InvAddr1: "5-G-4 Harupin Tuhovul", InvAddr2: "Lebuh Nipah 2", InvAddr3: "11900 Bayan Lepas", InvAddr4: "Penang" });
     const old = { ...row, addr2: "Lebuh Nipah 2", addr3: "11900 Bayan Lepas" };
     expect(toAssrLegRecords(old)[0]).toMatchObject({ InvAddr3: "11900 Bayan Lepas", InvAddr4: "Penang" });
   });
@@ -1180,7 +1180,7 @@ describe("scm.sheet_sync_usage — the endpoint counter", () => {
  * never re-sent it and a phone corrected in the ERP stayed stale on the sheet
  * row the sheet's own linkage had made. /assr-contacts carries every open case. */
 describe("GET /assr-contacts", () => {
-  const UNDATED: AssrFeedRow = { ...ASSR, phone: "+60 1111888517", inspection_visit_at: null, pickup_by: null, customer_pickup_at: null, delivery_by: null, do_date: null };
+  const UNDATED: AssrFeedRow = { ...ASSR, phone: "+60 1155501550", inspection_visit_at: null, pickup_by: null, customer_pickup_at: null, delivery_by: null, do_date: null };
 
   test("a case with no own-team dated leg still sends its contact cells, keyed for every leg row it could own", () => {
     expect(toAssrLegRecords(UNDATED)).toEqual([]);
@@ -1188,7 +1188,7 @@ describe("GET /assr-contacts", () => {
       AssrNo: "ASSR/2609-012",
       Keys: ["SO-2609-012-INSPECTION", "SO-2609-012-PICKUP", "SO-2609-012-SERVICE"],
       DebtorName: "Wendy",
-      Phone1: "+60 1111888517",
+      Phone1: "+60 1155501550",
       InvAddr1: "12 Jalan Satu",
       InvAddr2: "Taman Dua",
       InvAddr3: null,
@@ -1207,7 +1207,7 @@ describe("GET /assr-contacts", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
     expect(body.cases).toBe(1);
-    expect(body.records.map((r: any) => r.Phone1)).toEqual(["+60 1111888517"]);
+    expect(body.records.map((r: any) => r.Phone1)).toEqual(["+60 1155501550"]);
     expect(body.next_since).toBe(ASSR.last_modified_text);
     const feed = seen.find((s) => /FROM assr_cases/.test(s.sql))!;
     expect(feed.binds).toEqual(["2026-09-01 00:00:00", 100]);

@@ -177,7 +177,7 @@ describe("error tracking — what leaves the building", () => {
     expect(redactText(pg)).toContain("Key (phone)=([redacted])");
     expect(redactText(pg)).not.toContain("0123456789");
 
-    expect(redactText("failed to email lim.wei.siang@houzscentury.com")).toBe("failed to email [email]");
+    expect(redactText("failed to email lat.wom.sulam@houzscentury.com")).toBe("failed to email [email]");
     expect(redactText("IC 880101-14-5523 not found")).toBe("IC [number] not found");
 
     // Short numbers survive — they are what makes an error readable at all.

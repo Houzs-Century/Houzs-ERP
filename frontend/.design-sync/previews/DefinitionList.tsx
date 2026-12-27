@@ -10,7 +10,7 @@ export const Canonical = () => (
       items={[
         { label: "SO no", value: "SO-2990-0417", mono: true },
         { label: "Customer", value: "Akemi Furniture Sdn Bhd" },
-        { label: "Salesperson", value: "Farra Aziz" },
+        { label: "Salesperson", value: "Fofen Aziz" },
         { label: "Confirmed", value: "12 Jun 2026" },
       ]}
     />
@@ -55,7 +55,7 @@ export const InsideSection = () => (
         items={[
           { label: "Case no", value: "ASSR-0231", mono: true },
           { label: "Customer", value: "Tan Wei Ming" },
-          { label: "Technician", value: "Hafiz Rahman" },
+          { label: "Technician", value: "Hages Rahman" },
           { label: "SLA", value: <Badge tone="error">2 days over</Badge> },
         ]}
       />

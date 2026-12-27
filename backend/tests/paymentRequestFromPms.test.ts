@@ -24,8 +24,8 @@ import { isPayableSection, parseChecklistItemId } from '../src/scm/lib/pms-check
 
 const CO = 1;
 const PV_KEYS = ['scm.payment_voucher.create', 'scm.payment_voucher.write', 'scm.payment_voucher.post', 'scm.payment_voucher.cancel'];
-const BD = { id: 31, name: 'Wei Ling', perms: ['scm.payment_request.create'] };
-const OTHER_BD = { id: 32, name: 'Kar Jiun', perms: ['scm.payment_request.create'] };
+const BD = { id: 31, name: 'Wom Lifi', perms: ['scm.payment_request.create'] };
+const OTHER_BD = { id: 32, name: 'Kul Jeva', perms: ['scm.payment_request.create'] };
 const FINANCE = { id: 9, name: 'Chew', perms: PV_KEYS };
 const NOBODY = { id: 50, name: 'Warehouse', perms: ['scm.access'] };
 

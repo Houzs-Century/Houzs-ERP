@@ -7,7 +7,7 @@ import { FieldRow, PanelSection, Badge } from "autocount-sync-frontend";
 export const Canonical = () => (
   <div className="w-72 space-y-2.5">
     <FieldRow label="Customer">Akemi Furniture Sdn Bhd</FieldRow>
-    <FieldRow label="Salesperson">Farra Aziz</FieldRow>
+    <FieldRow label="Salesperson">Fofen Aziz</FieldRow>
     <FieldRow label="Outlet">Setia Alam Showroom</FieldRow>
   </div>
 );
@@ -36,7 +36,7 @@ export const InsidePanelSection = () => (
     <PanelSection title="Service case">
       <FieldRow label="Case no" mono>ASSR-0231</FieldRow>
       <FieldRow label="Customer">Tan Wei Ming</FieldRow>
-      <FieldRow label="Technician">Hafiz Rahman</FieldRow>
+      <FieldRow label="Technician">Hages Rahman</FieldRow>
       <FieldRow label="Status"><Badge tone="warning">Awaiting parts</Badge></FieldRow>
     </PanelSection>
   </div>

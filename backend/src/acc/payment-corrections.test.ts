@@ -269,16 +269,16 @@ describe('who first recorded the payment', () => {
   it('an ADD row that names nobody defers to the collector on the payment row, keeping the ADD row\'s day', () => {
     const { rows } = paymentCorrectionsReport([audit()], customers, lookup({
       addsByPayment: new Map([['pay-1', { by: null, on: '2026-08-29T06:00:00Z' }]]),
-      paymentsById: new Map([['pay-1', { by: 'Wei How', on: '2026-08-29T06:00:01Z' }]]),
+      paymentsById: new Map([['pay-1', { by: 'Wom Huk', on: '2026-08-29T06:00:01Z' }]]),
     }));
-    expect(rows[0]).toMatchObject({ recordedBy: 'Wei How', recordedOn: '2026-08-29T06:00:00Z' });
+    expect(rows[0]).toMatchObject({ recordedBy: 'Wom Huk', recordedOn: '2026-08-29T06:00:00Z' });
   });
 
   it('a payment whose ADD row predates the tagging is read off the payment row itself', () => {
     const { rows } = paymentCorrectionsReport([audit()], customers, lookup({
-      paymentsById: new Map([['pay-1', { by: 'Wei How', on: '2026-08-29T06:00:01Z' }]]),
+      paymentsById: new Map([['pay-1', { by: 'Wom Huk', on: '2026-08-29T06:00:01Z' }]]),
     }));
-    expect(rows[0]).toMatchObject({ recordedBy: 'Wei How', recordedOn: '2026-08-29T06:00:01Z' });
+    expect(rows[0]).toMatchObject({ recordedBy: 'Wom Huk', recordedOn: '2026-08-29T06:00:01Z' });
   });
 
   it('a tagged row nothing can be read for is recorder unknown, never a guess', () => {

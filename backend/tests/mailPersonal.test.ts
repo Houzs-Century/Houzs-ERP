@@ -120,9 +120,9 @@ describe("the default address", () => {
 
 describe("A1: a new member gets their own mailbox", () => {
   test("provisioning creates the owned mailbox, waiting at the mail host until mail arrives", async () => {
-    const id = await user("Tan Mei Ling", readerRole);
+    const id = await user("Tel Mut Lifi", readerRole);
     const address = await provisionPersonalMailbox(liveEnv, id);
-    expect(address).toBe(`tan.ling@${domain}`);
+    expect(address).toBe(`tel.lifi@${domain}`);
     const row = await env.DB.prepare(`SELECT assigned_user_id, mail_host_status FROM email_addresses WHERE address = ?`)
       .bind(address)
       .first<{ assigned_user_id: number; mail_host_status: string }>();

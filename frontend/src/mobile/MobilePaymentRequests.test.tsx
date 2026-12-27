@@ -10,7 +10,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 type Req = Record<string, unknown>;
 const base = (over: Req): Req => ({
-  id: 'r1', request_no: 'HC-PRQ-2609-001', requested_by: 22, requested_by_name: 'James Seow', payee_name: 'MLE EVENTS SDN BHD',
+  id: 'r1', request_no: 'HC-PRQ-2609-001', requested_by: 22, requested_by_name: 'Jebem Sela', payee_name: 'MLE EVENTS SDN BHD',
   amount_sen: 850_000, due_date: '2026-09-15', purpose: 'Booth F1 rental', project_id: 348, bank_name: 'Maybank',
   bank_account_no: '5123', bank_account_name: null, status: 'SUBMITTED', pv_id: null, finance_note: null,
   decided_by: null, decided_at: null, created_at: '2026-09-10T02:00:00Z', updated_at: '2026-09-10T02:00:00Z', stage: 'SUBMITTED', voucher: null,
@@ -148,7 +148,7 @@ describe('MobilePaymentRequests', () => {
   });
 
   test('Finance returns a waiting request with the note the prompt demands', async () => {
-    requests = [base({ requested_by: 40, requested_by_name: 'Luis Teo' })];
+    requests = [base({ requested_by: 40, requested_by_name: 'Loga Tem' })];
     isFinance = true; returnMutate.mockClear();
     render(<MobilePaymentRequests onBack={() => undefined} />);
     fireEvent.click(screen.getByText('MLE EVENTS SDN BHD').closest('button')!);

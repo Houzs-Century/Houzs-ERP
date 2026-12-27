@@ -117,7 +117,7 @@ describePg('the order feed carries the brand a bill is for', () => {
          'AUSTIN INTERNATIONAL CONVENTION CENTRE', 'MEGAHOME', 'AKEMI', '2026-09-25', '2026-09-27', 'confirmed', 1, 1);
 
       INSERT INTO scm.staff (id, name, staff_code, user_id)
-        VALUES ('00000000-0000-0000-0000-0000000000f1', 'Luis Teo', 'EMP-27', 91);
+        VALUES ('00000000-0000-0000-0000-0000000000f1', 'Loga Tem', 'EMP-27', 91);
       INSERT INTO scm.mfg_sales_orders (doc_no, salesperson_id, company_id, so_date, branding, local_total_sen, venue, project_id, fair_match) VALUES
         ('HC-SO-BEDFRAME', '00000000-0000-0000-0000-0000000000f1', 1, DATE '2026-09-21', 'BEDFRAME', 160000, 'MVEC SOUTHKEY', NULL, 'UNMATCHED'),
         ('HC-SO-BOOTH', '00000000-0000-0000-0000-0000000000f1', 1, DATE '2026-09-25', 'BEDFRAME', 100000,

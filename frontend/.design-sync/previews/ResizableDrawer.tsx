@@ -51,7 +51,7 @@ export const ScheduleTrip = () => (
     <div className="h-[500px] space-y-4 p-5">
       <Field label="Driver" value="Wei Jian" />
       <Field label="Lorry" value="WXY 8123 — 3-ton box" />
-      <Field label="Crew" value="Aiman + Hafiz" />
+      <Field label="Crew" value="Aiman + Hages" />
       <div className="grid grid-cols-2 gap-3">
         <Field label="Window from" value="09:30" />
         <Field label="Window to" value="12:00" />

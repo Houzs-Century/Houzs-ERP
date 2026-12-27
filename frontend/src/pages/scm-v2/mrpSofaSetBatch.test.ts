@@ -15,7 +15,7 @@ const SUPPLIER = { supplierId: 's1', code: 'HK', name: 'HOOKKA', isMain: true };
 const set = (over: Partial<SofaSet>): SofaSet => ({
   warehouseId: 'W1', warehouseCode: 'KL', warehouseName: 'KL WAREHOUSE',
   soItemId: 'si', soDocNo: '2990-SO-2610-005', lineNo: 1, createdAt: '2026-10-03T00:00:00Z',
-  debtorName: 'LEE HONG SENG', customerState: 'Selangor', soDate: '2026-10-03',
+  debtorName: 'LEN HAKI SISE', customerState: 'Selangor', soDate: '2026-10-03',
   deliveryDate: '2026-10-30', processingDate: '2026-10-03', orderByDate: '2026-10-10',
   itemCode: 'XAMMAR-1A(LHF)', description: 'XAMMAR', variantLabel: 'EZ-001 Pearl / SEAT 24',
   modules: [], colour: 'EZ-001', qty: 1, orderedQty: 0, shortageQty: 1,

@@ -87,7 +87,7 @@ const BUCKET_DETAIL = {
       debtor_name: "Tan Wei Ming",
       doc_date: "2025-05-02",
       local_total: 6180,
-      sales_agent: "Farra",
+      sales_agent: "Fofen",
       region: "Klang Valley",
     },
     {
@@ -115,7 +115,7 @@ const BUCKET_DETAIL = {
     {
       id: 231,
       assr_no: "ASSR-0231",
-      customer_name: "Nurul Aina",
+      customer_name: "Nurul Ahos",
       po_amount: 480,
       anchor_date: "2025-05-21",
       supplier_name: "Panasonic Malaysia",

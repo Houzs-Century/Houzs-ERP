@@ -44,8 +44,8 @@ describe('consignment list quick-view drawers', () => {
       <ConsignmentReturnDrawer
         row={{
           id: 'cr1', return_number: 'HC-CR-2610-001', do_doc_no: 'HC-CN-2610-001', return_date: '2026-10-06',
-          debtor_code: 'C001', debtor_name: 'NORHAWANI HASHIM', salesperson_id: null, sales_location: 'KL',
-          ref: null, customer_so_no: 'HC12457', branding: null, venue: null, phone: '0193641577', email: null,
+          debtor_code: 'C001', debtor_name: 'NIFUGOJEK HULOYA', salesperson_id: null, sales_location: 'KL',
+          ref: null, customer_so_no: 'HC12457', branding: null, venue: null, phone: '0195550177', email: null,
           customer_type: null, building_type: null, address1: '20 JLN 7/6', address2: null, customer_state: 'Selangor',
           customer_country: null, city: 'Bandar Baru Bangi', postcode: '43650', reason: 'Damaged',
           local_total_sen: 150000, status: 'RECEIVED', currency: 'MYR', note: null,
@@ -57,7 +57,7 @@ describe('consignment list quick-view drawers', () => {
     );
     expect(screen.getByText('HC-CR-2610-001')).toBeTruthy();
     expect(screen.getByText('HC-CN-2610-001')).toBeTruthy();
-    expect(screen.getAllByText('NORHAWANI HASHIM').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('NIFUGOJEK HULOYA').length).toBeGreaterThan(0);
     expect(screen.getByText('MAT-001')).toBeTruthy();
     expect(screen.getByText('Received')).toBeTruthy();
     expect(screen.getByText('Cancel Return')).toBeTruthy();

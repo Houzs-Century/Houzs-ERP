@@ -7,7 +7,7 @@ const save = async (_v: string | null) => {};
 
 export const TextField = () => (
   <div className="w-72">
-    <InlineEdit label="Customer PIC" value="Farra Aziz" onSave={save} placeholder="Name…" />
+    <InlineEdit label="Customer PIC" value="Fofen Aziz" onSave={save} placeholder="Name…" />
   </div>
 );
 

@@ -31,7 +31,7 @@ export const SalesOrderDetail = () => (
       breadcrumbs={[{ label: "Sales Orders", to: "/orders" }, { label: "SO-2990-0417" }]}
       eyebrow="Sales Order · SO-2990-0417"
       title="Akemi Furniture Sdn Bhd"
-      description="Confirmed 12 Jun 2026 · Setia Alam Showroom · Farra Aziz"
+      description="Confirmed 12 Jun 2026 · Setia Alam Showroom · Fofen Aziz"
       actions={
         <>
           <HeaderButton onClick={() => {}}>Print</HeaderButton>

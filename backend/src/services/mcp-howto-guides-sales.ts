@@ -34,7 +34,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
       { label: "Email", required: false, format: "Email address", validation: "Optional; must be a valid email if filled.", example: "tanahkow@example.com" },
       { label: "Ref No.", required: false, format: "Text", validation: "Optional. The customer's own PO / SO number; goes to AutoCount Ref.", example: "PO-7781" },
       { label: "Customer Type", required: false, format: "Dropdown", validation: "Optional.", example: "Walk-in" },
-      { label: "Salesperson", required: true, format: "Dropdown", validation: "Defaults to you. Only users with scm.so.attribute_other (admin / Sales Director) can pick someone else. A confirmed order needs a salesperson.", example: "Lee Mei Ling (S012)" },
+      { label: "Salesperson", required: true, format: "Dropdown", validation: "Defaults to you. Only users with scm.so.attribute_other (admin / Sales Director) can pick someone else. A confirmed order needs a salesperson.", example: "Len Mut Lifi (S012)" },
       { label: "Fair", required: true, format: "Dropdown of fairs (place + organizer + dates), or Others to pick a place", validation: "A confirmed Houzs order needs a fair, or the No fair tick. The list covers fairs running on the order date or closed in the last 4 weeks. A venue is required to confirm.", example: "MIDVALLEY — ABC EXPO (13/08 - 17/08)" },
       { label: "Fair Day", required: false, format: "Dropdown of the event's days", validation: "Shown once an event is picked. Required on a confirmed save that picks or changes an event.", example: "15/08" },
       { label: "Building Type", required: false, format: "Dropdown", validation: "Optional.", example: "Condominium" },
@@ -345,7 +345,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
     sidebar: "Supply Chain > Transportation > Delivery Planning",
     fields: [
       { label: "Trip date", required: true, format: "Date", validation: "The lorry-day the stops are put on.", example: "08/01/2027" },
-      { label: "Driver", required: false, format: "Dropdown", validation: "Optional (can stay Unassigned).", example: "Ahmad Faizal" },
+      { label: "Driver", required: false, format: "Dropdown", validation: "Optional (can stay Unassigned).", example: "Ateha Fuzoba" },
       { label: "Lorry", required: false, format: "Dropdown", validation: "Optional (can stay Unassigned).", example: "VBK 1234" },
     ],
     steps: [
@@ -376,7 +376,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
       { mistake: "Looking for a delivered order in the working tabs.", fix: "Use the Delivered tab." },
     ],
     workedExample:
-      "Logistics opens Delivery Planning, clicks Pending Schedule and region KL/SEL, ticks Tan Ah Kow's HC-SO-2611-045 and two other orders, clicks Actions, Schedule, sets Trip date 08/01/2027, driver Ahmad Faizal, lorry VBK 1234, clicks Propose times + route and Apply to 3. Next morning she ticks the three again, Actions, transfers them to Delivery Order and confirms.",
+      "Logistics opens Delivery Planning, clicks Pending Schedule and region KL/SEL, ticks Tan Ah Kow's HC-SO-2611-045 and two other orders, clicks Actions, Schedule, sets Trip date 08/01/2027, driver Ateha Fuzoba, lorry VBK 1234, clicks Propose times + route and Apply to 3. Next morning she ticks the three again, Actions, transfers them to Delivery Order and confirms.",
     related: ["so-create", "do-create", "flow-sales"],
     nextStep: "do-create",
     contact: "Logistics supervisor.",
@@ -405,7 +405,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
     fields: [
       { label: "Qty to Deliver", required: true, format: "Number per picked line", validation: "1 up to the remaining (undelivered) quantity.", example: "1" },
       { label: "DO date", required: false, format: "Date", validation: "Defaults to today.", example: "08/01/2027" },
-      { label: "Driver", required: false, format: "Text", validation: "Optional.", example: "Ahmad Faizal" },
+      { label: "Driver", required: false, format: "Text", validation: "Optional.", example: "Ateha Fuzoba" },
       { label: "Vehicle", required: false, format: "Text", validation: "Optional.", example: "VBK 1234" },
       { label: "Note", required: false, format: "Text", validation: "Optional.", example: "Call before arriving" },
     ],
@@ -439,7 +439,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
       { mistake: "Creating a confirmed DO before the goods arrive.", fix: "Use Save as Draft (or Convert to DO Draft) and confirm after the goods are received." },
     ],
     workedExample:
-      "Office opens Delivery Orders, arrow, New from Sales Order, searches HC-SO-2611-045, ticks the sofa line with Qty to Deliver 1, clicks Continue with 1 line, sets Driver Ahmad Faizal and Vehicle VBK 1234 and clicks Create Delivery Order. Stock of the sofa drops by 1 and Tan Ah Kow gets the DO email.",
+      "Office opens Delivery Orders, arrow, New from Sales Order, searches HC-SO-2611-045, ticks the sofa line with Qty to Deliver 1, clicks Continue with 1 line, sets Driver Ateha Fuzoba and Vehicle VBK 1234 and clicks Create Delivery Order. Stock of the sofa drops by 1 and Tan Ah Kow gets the DO email.",
     related: ["delivery-planning", "si-create", "pdf-print", "delivery-return", "flow-sales"],
     nextStep: "si-create",
     contact: "Office / delivery order admin.",
@@ -651,7 +651,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
       { mistake: "Invoicing straight from the sales order when a delivery exists.", fix: "Invoice from the Delivery Order so delivered and invoiced quantities stay matched." },
     ],
     workedExample:
-      "Tan Ah Kow orders a RM 3,280.00 sofa with a RM 500.00 deposit (HC-SO-2611-045). In December the salesperson sets Processing Date 20/12/2026 and Delivery Date 05/01/2027. The Purchaser's PO arrives; the order reaches Pending Schedule. Logistics schedules it on trip TRIP-2701-004 for 08/01/2027. Office creates DO-2701-018 and prints it; driver Ahmad Faizal delivers and takes the POD photo. Accounts create the invoice for RM 3,280.00 (Partially Paid), and Finance records the RM 2,780.00 balance, making it Paid.",
+      "Tan Ah Kow orders a RM 3,280.00 sofa with a RM 500.00 deposit (HC-SO-2611-045). In December the salesperson sets Processing Date 20/12/2026 and Delivery Date 05/01/2027. The Purchaser's PO arrives; the order reaches Pending Schedule. Logistics schedules it on trip TRIP-2701-004 for 08/01/2027. Office creates DO-2701-018 and prints it; driver Ateha Fuzoba delivers and takes the POD photo. Accounts create the invoice for RM 3,280.00 (Partially Paid), and Finance records the RM 2,780.00 balance, making it Paid.",
     related: ["so-create", "so-edit", "delivery-planning", "do-create", "si-create", "pdf-print", "receipt-record", "po-from-so"],
     nextStep: null,
     contact: "Sales Director for sales questions, Logistics supervisor for delivery, Finance for invoices and payments.",

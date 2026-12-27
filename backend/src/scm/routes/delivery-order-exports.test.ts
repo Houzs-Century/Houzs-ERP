@@ -28,7 +28,7 @@ const dOrder = (over: Row = {}): Row => {
   return {
     id: `do-${String(seq).padStart(5, '0')}`, company_id: 1, do_number: `HC-DO-${String(seq).padStart(6, '0')}`,
     linked_ac_docno: `DO-${String(seq).padStart(6, '0')}`, do_date: '2026-09-01', status: 'DELIVERED', on_hold: false,
-    debtor_code: null, debtor_name: 'ALICE TAN', ref: null, so_doc_no: 'HC-SO-013389', customer_delivery_date: '2026-09-05',
+    debtor_code: null, debtor_name: 'AJUPI TEL', ref: null, so_doc_no: 'HC-SO-013389', customer_delivery_date: '2026-09-05',
     driver_name: null, vehicle: null, warehouse_id: null, sales_location: 'KL', salesperson_id: null, agent: 'NICO', ...over,
   };
 };
