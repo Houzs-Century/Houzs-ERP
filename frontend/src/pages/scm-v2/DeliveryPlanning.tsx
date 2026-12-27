@@ -64,6 +64,7 @@ import {
 } from '../../vendor/scm/lib/delivery-planning-queries';
 import { useDrivers } from '../../vendor/scm/lib/drivers-queries';
 import { useLorries } from '../../vendor/scm/lib/lorries-queries';
+import { useMayReadScmArea } from '../../hooks/peopleReads';
 import { useAuth } from '../../auth/AuthContext';
 import { canOperateDeliveryOrders } from '../../auth/salesAccess';
 
@@ -196,8 +197,9 @@ export const DeliveryPlanning = () => {
 
   const sched = useScheduleDelivery();
   const addAssrLeg = useAddAssrLeg();
-  const { data: drivers = [] } = useDrivers();
-  const { data: lorries = [] } = useLorries();
+  const mayReadFleet = useMayReadScmArea('scm.transportation.drivers');
+  const { data: drivers = [] } = useDrivers({ enabled: mayReadFleet });
+  const { data: lorries = [] } = useLorries({ enabled: mayReadFleet });
 
   const addTripLikeRow = (row: PlanningOrder) => {
     if (!isAssr(row) || !row.job_kind) return;
