@@ -142,6 +142,13 @@
   --hz-dk-expired-text: rgb(var(--hz-expired-text));
   --hz-dk-primary-line: #2c5a53;
   --hz-dk-err-line: #6a3434;
+  --hz-dk-warning-line: color-mix(in srgb, rgb(var(--hz-warning-text)) 32%, rgb(var(--hz-surface)));
+  --hz-dk-learning: rgb(var(--hz-learning));
+  --hz-dk-learning-soft: rgb(var(--hz-learning-soft));
+  --hz-dk-learning-line: color-mix(in srgb, rgb(var(--hz-learning)) 32%, rgb(var(--hz-surface)));
+  --hz-dk-bg-clear: rgb(var(--hz-bg) / 0);
+  --hz-dk-scrim: rgba(0, 0, 0, 0.25);
+  --hz-dk-mark-purple-ink: #d3a2e0;
   --hz-dk-secondary-a: #6fb59f;
   --hz-dk-festive-b: #e8836f;
 
@@ -258,6 +265,7 @@
   --hz-accent-ink: 20 60 44;
 }
 :root[data-theme="dark"] .hz-mail {
+  --hz-bg: 14 18 16;
   --hz-primary: 96 178 148;
   --hz-primary-soft: 22 48 40;
   --hz-primary-ink: 168 220 200;

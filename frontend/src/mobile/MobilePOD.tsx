@@ -428,7 +428,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
           problemOpen ? (
             <div style={{ display: "flex", gap: 8 }}>
               <button type="button" className="btn-ghost" disabled={busy} onClick={() => { setFailOn(false); setIssueDraft(EMPTY_ISSUE_DRAFT); setActionError(null); }} style={{ flex: 1 }}>Back</button>
-              <button type="button" className="btn" disabled={busy} onClick={() => { void sendProblem(); }} style={{ flex: 1, background: "var(--red)", opacity: busy ? 0.6 : 1 }}>
+              <button type="button" className="btn" disabled={busy} onClick={() => { void sendProblem(); }} style={{ flex: 1, background: "#b23a3a", opacity: busy ? 0.6 : 1 }}>
                 {busy ? "Sending…" : flowOn ? "Send to Operation" : "Record not delivered"}
               </button>
             </div>
@@ -437,7 +437,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
               <button type="button" className="btn" disabled={busy} onClick={() => { void confirmDelivered(); }} style={{ flex: 2, opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}>
                 {busy ? "Working…" : flowOn ? "Delivered" : issueOn ? "Confirm delivered with issue →" : "Confirm delivered →"}
               </button>
-              <button type="button" className="btn" disabled={busy} onClick={openFail} style={{ flex: 1, background: "var(--red)", opacity: busy ? 0.6 : 1 }}>
+              <button type="button" className="btn" disabled={busy} onClick={openFail} style={{ flex: 1, background: "#b23a3a", opacity: busy ? 0.6 : 1 }}>
                 {flowOn ? "Problem" : "Not delivered"}
               </button>
             </div>

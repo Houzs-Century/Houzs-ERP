@@ -175,7 +175,7 @@ export function MobileMileageCapture({ onBack }: { onBack: () => void }) {
               {done.plate} · {done.km.toLocaleString()} km
             </div>
             {done.flagged && (
-              <div style={{ marginTop: 10, fontSize: 11.5, color: "var(--warn, #9a6b00)" }}>
+              <div style={{ marginTop: 10, fontSize: 11.5, color: "var(--warn, var(--hz-dk-warning-text, #9a6b00))" }}>
                 This is a large jump from the last reading — it has been flagged for the office to review.
               </div>
             )}
@@ -355,7 +355,7 @@ export function MobileMileageCapture({ onBack }: { onBack: () => void }) {
                 />
                 )}
               </label>
-              <div style={{ flex: 1, borderRadius: 13, minHeight: 70, background: (mode === "breakdown" ? bdFiles.length : photoFile) ? "linear-gradient(135deg,#d7ded6,#c7d0c4)" : "linear-gradient(135deg,#eceee9,#e3e6e0)" }} />
+              <div style={{ flex: 1, borderRadius: 13, minHeight: 70, background: (mode === "breakdown" ? bdFiles.length : photoFile) ? "linear-gradient(135deg,var(--hz-dk-border-strong, #d7ded6),var(--hz-dk-border-strong, #c7d0c4))" : "linear-gradient(135deg,var(--hz-dk-surface-dim, #eceee9),var(--hz-dk-surface-dim, #e3e6e0))" }} />
             </div>
             {mode === "mileage" && photoFile && <div style={{ fontSize: 10.5, color: "var(--mut)", marginTop: 6 }} className="tnum">{photoFile.name}</div>}
             {mode === "breakdown" && bdFiles.map((f, i) => (

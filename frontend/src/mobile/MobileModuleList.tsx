@@ -173,7 +173,7 @@ function Avatar({ seed, size = 40 }: { seed: string; size?: number }) {
     <span
       style={{
         width: size, height: size, flex: "none", borderRadius: "50%",
-        background: "#15161a", color: "#d8a85a", fontSize: 13, fontWeight: 800,
+        background: "#15161a", color: "var(--hz-dk-accent, #d8a85a)", fontSize: 13, fontWeight: 800,
         display: "flex", alignItems: "center", justifyContent: "center",
       }}
     >
@@ -385,14 +385,14 @@ export function MobileModuleList({
           </div>
           {onNew && (
             <button onClick={onNew} className="iconbtn" aria-label={`New ${config.title}`}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
             </button>
           )}
         </div>
 
         <div className="hdr-row" style={{ marginTop: 11 }}>
           <div className="searchbar">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={config.placeholder ?? `Search ${config.title.toLowerCase()}`} />
           </div>
           <SearchProgress active={searchTransition.isSearching} label="Searching…" />

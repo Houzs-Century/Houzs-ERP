@@ -374,7 +374,7 @@ function RequestList({ tab, onTab, search, onSearch, onOpen }: {
         ))}
       </div>
       <div className="searchbar">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
         <input type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search my requests" aria-label="Search my requests" />
       </div>
       {shown.length === 0 && <div className="empty"><div className="empty-s">{TAB_EMPTY[tab]}</div></div>}

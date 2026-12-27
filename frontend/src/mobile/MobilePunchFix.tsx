@@ -23,7 +23,7 @@ const timeLabel = (c: { reqInMin: number | null; reqOutMin: number | null }) => 
   const o = c.reqOutMin == null ? "?" : `${minToHhmm(c.reqOutMin % 1440)}${c.reqOutMin >= 1440 ? " (+1)" : ""}`;
   return `${i} - ${o}`;
 };
-const STATUS_TONE: Record<PcStatus, string> = { PENDING: "var(--warn, #9a6b00)", APPROVED: "var(--green)", REJECTED: "var(--red)" };
+const STATUS_TONE: Record<PcStatus, string> = { PENDING: "var(--warn, var(--hz-dk-warning-text, #9a6b00))", APPROVED: "var(--green)", REJECTED: "var(--red)" };
 const STATUS_TEXT: Record<PcStatus, string> = { PENDING: "Waiting for your supervisor", APPROVED: "Approved", REJECTED: "Rejected" };
 
 export function PunchFixBody({ part = "all", focusId = null }: { part?: "all" | "approve"; focusId?: number | null }) {
@@ -37,7 +37,7 @@ export function PunchFixBody({ part = "all", focusId = null }: { part?: "all" | 
   const [err, setErr] = useState<string | null>(null);
 
   const reload = () => void qc.invalidateQueries({ queryKey: ["attendance", "punch-fix"] });
-  const input: React.CSSProperties = { width: "100%", minHeight: 38, padding: "6px 10px", fontSize: 14, borderRadius: 8, border: "1px solid var(--border, #d0d0d0)", background: "var(--app-bg)", color: "var(--ink)" };
+  const input: React.CSSProperties = { width: "100%", minHeight: 38, padding: "6px 10px", fontSize: 14, borderRadius: 8, border: "1px solid var(--border, var(--hz-dk-border, #d0d0d0))", background: "var(--app-bg)", color: "var(--ink)" };
 
   async function add() {
     setErr(null);

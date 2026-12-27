@@ -76,9 +76,9 @@ type Announcement = {
 };
 
 const APPROVAL_CHIP: Record<"DRAFT" | "PENDING_APPROVAL" | "REJECTED", { label: string; bg: string; fg: string }> = {
-  DRAFT: { label: "Draft", bg: "#eceee9", fg: "#767b6e" },
-  PENDING_APPROVAL: { label: "Pending approval", bg: "#fff1d6", fg: "#8a5a00" },
-  REJECTED: { label: "Rejected", bg: "#fbe4e1", fg: "#a3271b" },
+  DRAFT: { label: "Draft", bg: "var(--hz-dk-surface-dim, #eceee9)", fg: "var(--hz-dk-ink-muted, #767b6e)" },
+  PENDING_APPROVAL: { label: "Pending approval", bg: "var(--hz-dk-warning-bg, #fff1d6)", fg: "var(--hz-dk-warning-text, #8a5a00)" },
+  REJECTED: { label: "Rejected", bg: "var(--hz-dk-err-bg, #fbe4e1)", fg: "var(--hz-dk-err, #a3271b)" },
 };
 function ApprovalChip({ ann }: { ann: Announcement }) {
   if (ann.voidedAt) return <span className="spill" style={{ background: "var(--hz-dk-surface-2, #eceee9)", color: "var(--hz-c-ink-muted)", textDecoration: "line-through" }}>Voided</span>;
@@ -118,19 +118,19 @@ const CATEGORY_LABEL: Record<string, string> = {
 };
 
 const CAT_COLOR: Record<string, string> = {
-  General: "#475569",
-  HR: "#7a5c86",
-  Operations: "#0e7490",
-  Sales: "#15803d",
-  Policy: "#b45309",
-  Management: "#a16a2e",
-  Warning: "#b45309",
-  SOP: "#0e7490",
-  Learning: "#7a5c86",
+  General: "var(--hz-dk-learning, #475569)",
+  HR: "var(--hz-dk-learning, #7a5c86)",
+  Operations: "var(--hz-dk-primary, #0e7490)",
+  Sales: "var(--hz-dk-synced, #15803d)",
+  Policy: "var(--hz-dk-accent, #b45309)",
+  Management: "var(--hz-dk-accent, #a16a2e)",
+  Warning: "var(--hz-dk-accent, #b45309)",
+  SOP: "var(--hz-dk-primary, #0e7490)",
+  Learning: "var(--hz-dk-learning, #7a5c86)",
 };
 
 const catLabel = (a: Announcement) => CATEGORY_LABEL[a.category] ?? a.category ?? "General";
-const catColor = (a: Announcement) => CAT_COLOR[catLabel(a)] ?? "#475569";
+const catColor = (a: Announcement) => CAT_COLOR[catLabel(a)] ?? "var(--hz-dk-learning, #475569)";
 
 const dm = (d: string | null | undefined) => formatDate(d);
 
@@ -167,7 +167,7 @@ function companyScopeLabel(ids: number[] | undefined, companies: Company[]): str
 function CompanyChip({ ann, companies }: { ann: Announcement; companies: Company[] }) {
   if (companies.length <= 1) return null;
   return (
-    <span className="spill" style={{ background: "var(--hz-dk-surface-2, #eef1ec)", color: "#556052" }}>
+    <span className="spill" style={{ background: "var(--hz-dk-surface-2, #eef1ec)", color: "var(--hz-dk-ink-secondary, #556052)" }}>
       {companyScopeLabel(ann.targetCompanyIds, companies)}
     </span>
   );
@@ -247,11 +247,11 @@ function Receipts({ ann }: { ann: Announcement }) {
           <div style={{ width: `${pct}%`, height: "100%", background: "#2f8a5b", borderRadius: 6 }} />
         </div>
         {rows.map((p) => (
-          <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 0", borderTop: "1px solid #eceee9" }}>
+          <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 0", borderTop: "1px solid var(--hz-dk-border-subtle, #eceee9)" }}>
             <span style={{ flex: 1, fontSize: 12.5, color: "var(--hz-c-ink)" }}>{p.name}</span>
             {p.read ? (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 600, color: "var(--hz-c-synced)" }}>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2f8a5b" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-synced, #2f8a5b)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
                 Read
               </span>
             ) : (
@@ -463,7 +463,7 @@ export function MobileAnnouncements({ onBack, initialOpenId, onOpenNotifications
       <header className="hdr">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 9 }}>
           <span onClick={onBack} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-primary)", cursor: "pointer" }}>
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
             Menu
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -474,9 +474,9 @@ export function MobileAnnouncements({ onBack, initialOpenId, onOpenNotifications
               className="tinybtn"
               style={{ position: "relative", background: "var(--hz-c-surface)", display: "flex", alignItems: "center", justifyContent: "center", padding: "6px 9px" }}
             >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></svg>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></svg>
               {todoCount > 0 && (
-                <span style={{ position: "absolute", top: -5, right: -5, minWidth: 16, height: 16, padding: "0 4px", borderRadius: 9, background: "var(--red)", color: "#fff", fontSize: 10, fontWeight: 800, lineHeight: "16px", textAlign: "center", boxSizing: "border-box" }}>
+                <span style={{ position: "absolute", top: -5, right: -5, minWidth: 16, height: 16, padding: "0 4px", borderRadius: 9, background: "#b23a3a", color: "#fff", fontSize: 10, fontWeight: 800, lineHeight: "16px", textAlign: "center", boxSizing: "border-box" }}>
                   {todoCount > 9 ? "9+" : todoCount}
                 </span>
               )}
@@ -492,7 +492,7 @@ export function MobileAnnouncements({ onBack, initialOpenId, onOpenNotifications
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div className="scr-title">Announcements</div>
           {pendingCount > 0 && (
-            <span aria-label={`${pendingCount} pending`} style={{ borderRadius: 999, background: "var(--red)", color: "#fff", padding: "2px 9px", fontSize: 11, fontWeight: 700 }}>
+            <span aria-label={`${pendingCount} pending`} style={{ borderRadius: 999, background: "#b23a3a", color: "#fff", padding: "2px 9px", fontSize: 11, fontWeight: 700 }}>
               {pendingCount}
             </span>
           )}
@@ -600,7 +600,7 @@ function NoticeCard({
   const col = catColor(a);
   return (
     <div
-      style={{ display: "flex", flexDirection: "column", gap: 10, background: "var(--hz-c-surface)", border: `1px solid ${unread ? "#bcdcd7" : "#e3e6e0"}`, borderLeft: inlineAck ? `3px solid ${col}` : undefined, borderRadius: 13, padding: "12px 13px", fontFamily: "inherit" }}
+      style={{ display: "flex", flexDirection: "column", gap: 10, background: "var(--hz-c-surface)", border: `1px solid ${unread ? "var(--hz-dk-primary-line, #bcdcd7)" : "var(--hz-dk-border, #e3e6e0)"}`, borderLeft: inlineAck ? `3px solid ${col}` : undefined, borderRadius: 13, padding: "12px 13px", fontFamily: "inherit" }}
     >
     <button
       onClick={onOpen}
@@ -623,7 +623,7 @@ function NoticeCard({
         </span>
         {na > 0 && (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 6, fontSize: 10.5, color: "var(--hz-c-ink-soft)" }}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8 12 17a4 4 0 0 1-6-6l9-9a3 3 0 0 1 4 4l-9 9" /></svg>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8 12 17a4 4 0 0 1-6-6l9-9a3 3 0 0 1 4 4l-9 9" /></svg>
             {na} attachment{na > 1 ? "s" : ""}
           </span>
         )}
@@ -635,7 +635,7 @@ function NoticeCard({
           type="button"
           onClick={inlineAck.onAck}
           disabled={inlineAck.acking}
-          style={{ flex: 1, height: 44, borderRadius: 10, border: "none", background: col, color: "#fff", fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: inlineAck.acking ? "default" : "pointer", opacity: inlineAck.acking ? 0.6 : 1 }}
+          style={{ flex: 1, height: 44, borderRadius: 10, border: "none", background: col, color: "var(--hz-dk-bg, #fff)", fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: inlineAck.acking ? "default" : "pointer", opacity: inlineAck.acking ? 0.6 : 1 }}
         >
           {inlineAck.acking ? "Marking…" : inlineAck.label}
         </button>
@@ -840,7 +840,7 @@ function Detail({
       <div className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 40 }}>
         <div id="ann-d-meta" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10, alignItems: "center" }}>
           <CatChip ann={ann} />
-          {ann.docType && ann.docType !== "ANN" && <span className="spill" style={{ background: "var(--hz-dk-surface-2, #eceee9)", color: "#4b5046" }}>{ann.docType}</span>}
+          {ann.docType && ann.docType !== "ANN" && <span className="spill" style={{ background: "var(--hz-dk-surface-2, #eceee9)", color: "var(--hz-dk-ink-secondary, #4b5046)" }}>{ann.docType}</span>}
           {(canManage || canApprove) && <ApprovalChip ann={ann} />}
           {canManage && approval === "APPROVED" && <StatusChip ann={ann} />}
           <CompanyChip ann={ann} companies={companies} />
@@ -851,7 +851,7 @@ function Detail({
           {ann.refNo ? `${ann.refNo} · ` : ""}Posted by {byLine(ann)}
         </div>
         {approval === "REJECTED" && ann.rejectReason && (canManage || canApprove) && (
-          <div style={{ fontSize: 12, color: "#a3271b", marginTop: 6 }}>Sent back: {ann.rejectReason}</div>
+          <div style={{ fontSize: 12, color: "var(--hz-dk-err, #a3271b)", marginTop: 6 }}>Sent back: {ann.rejectReason}</div>
         )}
         {ann.voidedAt && (canManage || canApprove) && (
           <div style={{ fontSize: 12, color: "var(--hz-c-ink-muted)", marginTop: 6 }}>Voided: {ann.voidReason ?? "no reason recorded"}</div>
@@ -866,7 +866,7 @@ function Detail({
         {loc.isTranslated && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 10.5, fontWeight: 700, color: "var(--hz-c-ink-muted)", background: "var(--hz-c-surface-2)", border: "1px solid var(--hz-c-border-subtle)", borderRadius: 999, padding: "4px 9px", lineHeight: 1.5 }}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#767b6e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 8 6 6" /><path d="m4 14 6-6 2-3" /><path d="M2 5h12" /><path d="M7 2h1" /><path d="m22 22-5-10-5 10" /><path d="M14 18h6" /></svg>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-muted, #767b6e)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 8 6 6" /><path d="m4 14 6-6 2-3" /><path d="M2 5h12" /><path d="M7 2h1" /><path d="m22 22-5-10-5 10" /><path d="M14 18h6" /></svg>
               {t("ann.autoTranslated")}
             </span>
             <button
@@ -1165,8 +1165,8 @@ function Compose({
       </header>
 
       <div className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 40 }}>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 9, background: "var(--hz-c-accent-soft)", border: "1px solid #e8dcc5", borderRadius: 11, padding: "10px 11px", marginBottom: 14 }}>
-          <svg width="15" height="15" style={{ flex: "none", marginTop: 1 }} viewBox="0 0 24 24" fill="none" stroke="#a16a2e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6Z" /></svg>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 9, background: "var(--hz-c-accent-soft)", border: "1px solid var(--hz-dk-warning-line, #e8dcc5)", borderRadius: 11, padding: "10px 11px", marginBottom: 14 }}>
+          <svg width="15" height="15" style={{ flex: "none", marginTop: 1 }} viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #a16a2e)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6Z" /></svg>
           <div style={{ fontSize: 11, color: "var(--hz-c-accent-ink)", lineHeight: 1.5 }}>
             <b>Publishing rights:</b> Management, HR &amp; department leads. You're posting as <b>{poster}</b>. Every notice goes live only once an approver signs it off.
           </div>
@@ -1213,7 +1213,7 @@ function Compose({
           </label>
         </div>
         {(nextRefNo || nextReason) && (
-          <div style={{ fontSize: 11.5, color: "#5b6159", margin: "0 2px 12px", lineHeight: 1.45 }} data-testid="ref-no-preview">
+          <div style={{ fontSize: 11.5, color: "var(--hz-dk-ink-muted, #5b6159)", margin: "0 2px 12px", lineHeight: 1.45 }} data-testid="ref-no-preview">
             {nextRefNo ? (
               <>Number on approval: <b style={{ fontFamily: "ui-monospace, SFMono-Regular, monospace", color: "var(--ink)" }}>{nextRefNo}</b></>
             ) : (
@@ -1424,7 +1424,7 @@ function PickerBox({ empty, children }: { empty: string | null; children: React.
 
 function CheckRow({ label, sub, checked, onToggle }: { label: string; sub?: string; checked: boolean; onToggle: () => void }) {
   return (
-    <label style={{ display: "flex", alignItems: "center", gap: 11, padding: "10px 12px", cursor: "pointer", borderTop: "1px solid #eceee9" }}>
+    <label style={{ display: "flex", alignItems: "center", gap: 11, padding: "10px 12px", cursor: "pointer", borderTop: "1px solid var(--hz-dk-border-subtle, #eceee9)" }}>
       <input type="checkbox" checked={checked} onChange={onToggle} style={{ width: 18, height: 18, accentColor: "var(--brand)", flex: "none" }} />
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>

@@ -304,7 +304,7 @@ function RequestDetailScreen({ id, onBack, onEdit, onBalance }: { id: string; on
           {/* 申请一定要有: the last file stays — attach the right one first. */}
           {mayAttach && (files.data?.files ?? []).length > 1 && (
             <button type="button" onClick={() => remove.mutate({ id: r.id, fileId: f.id })} disabled={remove.isPending}
-              style={{ border: "none", background: "none", color: "#a33", fontSize: 12 }}>Remove</button>
+              style={{ border: "none", background: "none", color: "var(--hz-dk-err, #a33)", fontSize: 12 }}>Remove</button>
           )}
         </div>
       ))}
@@ -442,7 +442,7 @@ function RequestFormScreen({ initial, onBack, onDone }: { initial: PaymentReques
           {files.map((f, i) => (
             <div key={`${f.name}-${i}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--hz-c-surface)", borderRadius: 10, fontSize: 12.5 }}>
               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
-              <button type="button" onClick={() => void takeFiles(files.filter((_, k) => k !== i))} style={{ border: "none", background: "none", color: "#a33", fontSize: 12 }}>Remove</button>
+              <button type="button" onClick={() => void takeFiles(files.filter((_, k) => k !== i))} style={{ border: "none", background: "none", color: "var(--hz-dk-err, #a33)", fontSize: 12 }}>Remove</button>
             </div>
           ))}
           <div style={{ display: "flex", gap: 8 }}>

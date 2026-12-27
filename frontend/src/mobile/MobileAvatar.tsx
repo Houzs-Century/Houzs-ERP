@@ -109,7 +109,7 @@ export function MobileAvatarEditor({
           onClick={() => void run(pic.remove, "Profile picture removed")}
           style={{
             position: "absolute", left: 0, bottom: -22, width: "100%", background: "none",
-            border: "none", padding: 0, fontSize: 10, fontWeight: 700, color: "#d8a85a",
+            border: "none", padding: 0, fontSize: 10, fontWeight: 700, color: "var(--hz-dk-accent, #d8a85a)",
             fontFamily: "inherit", cursor: "pointer",
           }}
         >

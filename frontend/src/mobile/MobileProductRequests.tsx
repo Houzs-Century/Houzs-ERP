@@ -134,7 +134,7 @@ function RequestListScreen({ onBack, onNew, onOpen, filter, onFilter, search, on
         ))}
       </div>
       <div className="searchbar" style={{ flex: "none" }}>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
         <input type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search PDR no., status, PCO or PO no." aria-label="Search product requests" />
       </div>
       {body()}
@@ -328,7 +328,7 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
           <button type="button" onClick={() => void viewFile(f.id, f.file_name)} style={{ flex: 1, textAlign: "left", border: "none", background: "none", color: "var(--brand-d)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.file_name}</button>
           {mayRemoveFile && (
             <button type="button" onClick={() => removeFile.mutate({ id: r.id, fileId: f.id })} disabled={removeFile.isPending}
-              style={{ border: "none", background: "none", color: "#a33", fontSize: 12 }}>Remove</button>
+              style={{ border: "none", background: "none", color: "var(--hz-dk-err, #a33)", fontSize: 12 }}>Remove</button>
           )}
         </div>
       ))}
@@ -505,7 +505,7 @@ function RequestFormScreen({ initial, onBack, onDone }: { initial: ProductReques
             <div key={`${f.name}-${i}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--hz-c-surface)", borderRadius: 10, fontSize: 12.5 }}>
               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
               <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setPendingFiles((prev) => prev.filter((_, j) => j !== i))}
-                style={{ border: "none", background: "none", color: "#a33", fontSize: 12 }}>Remove</button>
+                style={{ border: "none", background: "none", color: "var(--hz-dk-err, #a33)", fontSize: 12 }}>Remove</button>
             </div>
           ))}
           <input ref={pickRef} type="file" accept={PV_FILE_ACCEPT} multiple style={{ display: "none" }} aria-label="Pick files to attach"

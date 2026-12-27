@@ -18,10 +18,10 @@ import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 const TONE: Record<ProblemTone, { bg: string; ink: string }> = {
-  green: { bg: "rgba(22,105,95,.08)", ink: "#11564e" },
-  blue: { bg: "rgba(37,99,235,.08)", ink: "#1d4ed8" },
-  orange: { bg: "rgba(194,65,12,.09)", ink: "#9a3412" },
-  amber: { bg: "rgba(161,106,46,.1)", ink: "#7a4f1f" },
+  green: { bg: "rgba(22,105,95,.08)", ink: "var(--hz-dk-primary, #11564e)" },
+  blue: { bg: "rgba(37,99,235,.08)", ink: "var(--hz-dk-learning, #1d4ed8)" },
+  orange: { bg: "rgba(194,65,12,.09)", ink: "var(--hz-dk-err, #9a3412)" },
+  amber: { bg: "rgba(161,106,46,.1)", ink: "var(--hz-dk-warning-text, #7a4f1f)" },
 };
 
 function ProblemCard({ p, focused, canSettle, onOpenSo, onOpenCase, onNewCase }: {

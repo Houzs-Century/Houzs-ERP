@@ -25,7 +25,7 @@ export function MobileSoLockBanner({ status, overridden, overridePending, onOver
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 11 }}>
       {showLock && (
-        <div data-testid="so-lock-banner" style={{ ...BOX, background: overridden ? "rgba(184,51,31,0.06)" : "rgba(232,107,58,0.08)", border: `1px solid ${overridden ? "#B8331F" : "var(--c-orange, #e86b3a)"}`, color: "#8a4a24" }}>
+        <div data-testid="so-lock-banner" style={{ ...BOX, background: overridden ? "rgba(184,51,31,0.06)" : "rgba(232,107,58,0.08)", border: `1px solid ${overridden ? "var(--hz-dk-err, #B8331F)" : "var(--c-orange, #e86b3a)"}`, color: "var(--hz-dk-accent, #8a4a24)" }}>
           <span>
             {overridden
               ? <strong>Edit-lock overridden — changes are tracked in the status timeline.</strong>
@@ -42,7 +42,7 @@ export function MobileSoLockBanner({ status, overridden, overridePending, onOver
         </div>
       )}
       {afterDo.on && (
-        <div data-testid="so-after-do-notice" style={{ ...BOX, background: "rgba(31,92,72,0.06)", border: "1px solid #c9d6cf", color: "#1f3d33" }}>
+        <div data-testid="so-after-do-notice" style={{ ...BOX, background: "rgba(31,92,72,0.06)", border: "1px solid var(--hz-dk-border, #c9d6cf)", color: "var(--hz-dk-ink, #1f3d33)" }}>
           <span><strong>Edit after DO.</strong> {afterDoNoticeText(afterDo)}</span>
           {afterDo.openTargets.length > 1 && (
             <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>

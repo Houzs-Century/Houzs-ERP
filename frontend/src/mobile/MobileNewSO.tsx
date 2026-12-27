@@ -1847,8 +1847,8 @@ export function MobileNewSO({
         ) : (
           <>
             {fromScan && (
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 9, marginBottom: 11, padding: "10px 12px", background: "var(--hz-dk-surface-2, #eaf2f0)", border: "1px solid #cfe1dc", borderRadius: 12 }}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none", marginTop: 1 }}><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" /><circle cx="12" cy="13" r="3" /></svg>
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 9, marginBottom: 11, padding: "10px 12px", background: "var(--hz-dk-surface-2, #eaf2f0)", border: "1px solid var(--hz-dk-primary-line, #cfe1dc)", borderRadius: 12 }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none", marginTop: 1 }}><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" /><circle cx="12" cy="13" r="3" /></svg>
                 <div style={{ fontSize: 11.5, color: "var(--hz-c-primary)", lineHeight: 1.5 }}>
                   Prefilled from your scan. Review every field marked <b>Scanned</b>, correct anything the reader missed, then create the order.
                 </div>
@@ -1858,9 +1858,9 @@ export function MobileNewSO({
             <MigratedReadonlyBanner header={migHeader} rounded={12} />
             {isEdit && !migratedLocked && <MobileSoLockBanner status={soStatus} overridden={unlockOverride} overridePending={overrideLock.isPending} onOverride={(reason) => overrideLock.mutate({ docNo: docNo ?? "", status: soStatus, reason }, { onSuccess: () => setUnlockOverride(true) })} onRelock={() => setUnlockOverride(false)} afterDo={afterDo} afterDoTargetId={afterDoTargetId} onPickTarget={setAfterDoTargetId} />}
             {!migratedLocked && procLocked && !amendmentMode && (
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 9, marginBottom: 11, padding: "10px 12px", background: "var(--hz-dk-warning-bg, #fbf3e6)", border: "1px solid #ecd9b6", borderRadius: 12 }}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#a16a2e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none", marginTop: 1 }}><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
-                <div style={{ fontSize: 11.5, color: "#8a5a22", lineHeight: 1.5 }}>
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 9, marginBottom: 11, padding: "10px 12px", background: "var(--hz-dk-warning-bg, #fbf3e6)", border: "1px solid var(--hz-dk-warning-line, #ecd9b6)", borderRadius: 12 }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #a16a2e)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none", marginTop: 1 }}><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                <div style={{ fontSize: 11.5, color: "var(--hz-dk-accent, #8a5a22)", lineHeight: 1.5 }}>
                   This order&apos;s processing date has passed, so it is now on order to the supplier. Line items and the delivery <b>State / City / Postcode</b> are locked. You can still update the rest of the customer details, address lines and note.
                 </div>
               </div>
@@ -2098,8 +2098,8 @@ export function MobileNewSO({
               <div className="card-h"><span className="card-t">Line items</span><span className="card-sub">{`${lines.length} ${lines.length === 1 ? "line" : "lines"}`}</span></div>
               <div className="card-b" style={{ display: "flex", flexDirection: "column", gap: 9 }}>
                 {amendmentMode && (
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: 8, background: "rgba(232,107,58,0.08)", border: "1px solid var(--c-orange, #e86b3a)", borderRadius: 10, padding: "9px 11px", fontSize: 11, color: "#8a4a24", lineHeight: 1.45 }}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c66a34" strokeWidth="2" strokeLinecap="round" style={{ flexShrink: 0, marginTop: 1 }}><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: 8, background: "rgba(232,107,58,0.08)", border: "1px solid var(--c-orange, #e86b3a)", borderRadius: 10, padding: "9px 11px", fontSize: 11, color: "var(--hz-dk-accent, #8a4a24)", lineHeight: 1.45 }}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #c66a34)" strokeWidth="2" strokeLinecap="round" style={{ flexShrink: 0, marginTop: 1 }}><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
                     <span>{AMENDMENT_MODE_BANNER}</span>
                   </div>
                 )}
@@ -2524,7 +2524,7 @@ function LineCard({
     /* Owner 2026-07-04 — hairline borders (--line2 #eceee9); the old
        rgba(34,31,32,.12) dividers read visually heavy on the phone. */
     <div style={{ border: "1px solid var(--hz-dk-border-subtle, #eceee9)", borderRadius: 11, overflow: "hidden" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--hz-c-surface-2)", borderBottom: "1px solid #eceee9" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--hz-c-surface-2)", borderBottom: "1px solid var(--hz-dk-border-subtle, #eceee9)" }}>
         <span style={{ width: 19, height: 19, flex: "none", borderRadius: 6, background: "var(--hz-c-primary)", color: "#fff", fontSize: 10.5, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{index + 1}</span>
         <button
           type="button"
@@ -2560,7 +2560,7 @@ function LineCard({
               <span style={{ fontSize: 16, fontWeight: 600, color: "var(--hz-c-ink-soft)" }}>Pick a product{"…"}</span>
             )}
           </span>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><polyline points="9 6 15 12 9 18" /></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><polyline points="9 6 15 12 9 18" /></svg>
         </button>
         {removable && <span onClick={onRemove} style={{ fontSize: 14, color: "var(--hz-c-ink-soft)", cursor: "pointer", padding: "0 2px" }}>{"✕"}</span>}
       </div>
@@ -2710,7 +2710,7 @@ function LineCard({
             title="Attach a reference photo"
             style={{ width: 46, flex: "none", alignSelf: "flex-end", height: 38, border: "1px solid var(--hz-c-border)", borderRadius: 9, background: "var(--hz-c-surface-2)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
           >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" /><circle cx="12" cy="13" r="3" /></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" /><circle cx="12" cy="13" r="3" /></svg>
           </button>
         </div>
 
@@ -2853,7 +2853,7 @@ function SpecialOrderSheet({ line, pools, showPrices, onChange, onClose }: {
                   background: on ? "var(--hz-c-primary-soft)" : "var(--hz-c-surface)", borderRadius: 11, padding: "11px 12px",
                 }}
               >
-                <input type="checkbox" checked={on} onChange={() => toggleSpecial(a.code)} style={{ width: 18, height: 18, flex: "none", accentColor: "#16695f" }} />
+                <input type="checkbox" checked={on} onChange={() => toggleSpecial(a.code)} style={{ width: 18, height: 18, flex: "none", accentColor: "var(--hz-dk-primary, #16695f)" }} />
                 <span style={{ flex: 1, minWidth: 0, color: "var(--hz-c-ink)", fontWeight: 600 }}>{a.label}</span>
                 {showPrices && a.sellingPriceSen !== 0 && (
                   <span className="money" style={{ fontSize: 12, color: "var(--hz-c-ink-muted)", flex: "none" }}>+{fmtSharedSen(a.sellingPriceSen)}</span>
@@ -2863,7 +2863,7 @@ function SpecialOrderSheet({ line, pools, showPrices, onChange, onClose }: {
           })}
           {ghostPicks.map((c) => (
             <label key={c} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, cursor: "pointer", border: "1px solid rgba(34,31,32,.12)", background: "var(--hz-c-surface)", borderRadius: 11, padding: "11px 12px" }}>
-              <input type="checkbox" checked onChange={() => toggleSpecial(c)} style={{ width: 18, height: 18, flex: "none", accentColor: "#16695f" }} />
+              <input type="checkbox" checked onChange={() => toggleSpecial(c)} style={{ width: 18, height: 18, flex: "none", accentColor: "var(--hz-dk-primary, #16695f)" }} />
               <span style={{ flex: 1, minWidth: 0, color: "var(--hz-c-ink)" }}>{String((v.specialLabels as string[] | undefined)?.[pickedSpecials.indexOf(c)] ?? c)}</span>
               <span style={{ fontSize: 11, color: "var(--hz-c-ink-soft)", flex: "none" }}>not in model</span>
             </label>
@@ -2893,7 +2893,7 @@ function SpecialOrderSheet({ line, pools, showPrices, onChange, onClose }: {
             )),
           )}
 
-          <div style={{ borderTop: "1px dashed #d6d9d2", paddingTop: 11, marginTop: 2 }}>
+          <div style={{ borderTop: "1px dashed var(--hz-dk-border, #d6d9d2)", paddingTop: 11, marginTop: 2 }}>
             <button
               type="button"
               onClick={() => setCustomOpen((o) => !o)}
@@ -2936,7 +2936,7 @@ function SpecialOrderSheet({ line, pools, showPrices, onChange, onClose }: {
                   <button
                     type="button"
                     onClick={() => setVar({ extraAddonNote: "", extraAddonAmountRM: 0 })}
-                    style={{ alignSelf: "flex-start", fontSize: 12, fontWeight: 600, color: "var(--hz-c-err)", background: "transparent", border: "1px solid #e3d2cf", borderRadius: 9, padding: "6px 12px", cursor: "pointer", fontFamily: "inherit" }}
+                    style={{ alignSelf: "flex-start", fontSize: 12, fontWeight: 600, color: "var(--hz-c-err)", background: "transparent", border: "1px solid var(--hz-dk-err-line, #e3d2cf)", borderRadius: 9, padding: "6px 12px", cursor: "pointer", fontFamily: "inherit" }}
                   >
                     Clear custom order
                   </button>

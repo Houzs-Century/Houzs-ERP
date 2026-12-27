@@ -42,8 +42,8 @@ export function MobileAssrCategoryChips({
               fontFamily: "inherit",
               cursor: disabled ? "default" : "pointer",
               opacity: disabled ? 0.5 : 1,
-              border: `1px solid ${on ? "#16695f" : "#e3e6e0"}`,
-              background: on ? "rgba(22,105,95,0.10)" : "#fff",
+              border: `1px solid ${on ? "var(--hz-dk-primary, #16695f)" : "var(--hz-dk-border, #e3e6e0)"}`,
+              background: on ? "rgba(22,105,95,0.10)" : "var(--hz-dk-surface, #fff)",
               color: on ? "var(--hz-c-primary)" : "var(--hz-c-ink-muted)",
             }}
           >

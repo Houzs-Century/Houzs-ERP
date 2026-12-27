@@ -31,7 +31,7 @@ export function SoTopCard({ delivery, late, total, paid, balance, phone, onAddPa
           </div>
           <div style={{ textAlign: "right", minWidth: 0 }}>
             <div className="fld-l">Balance</div>
-            <div className="money" style={{ fontSize: 17, fontWeight: 800, color: "#b23a3a" }}>{balance}</div>
+            <div className="money" style={{ fontSize: 17, fontWeight: 800, color: "var(--hz-dk-err, #b23a3a)" }}>{balance}</div>
           </div>
         </div>
         <div className="money" style={{ fontSize: 11.5, color: "var(--mut)", marginTop: 4 }}>Total {total} · Paid {paid}</div>

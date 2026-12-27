@@ -70,16 +70,16 @@ export function humanize(s: string): string {
 }
 
 const ROLE_COLOR: Record<string, string> = {
-  BD: "#7a5c86",
-  PURCHASER: "#a16a2e",
-  DRIVER: "#2a6f9e",
-  "SALES PIC": "#16695f",
-  SALES: "#16695f",
-  LOGISTIC: "#2f8a5b",
+  BD: "var(--hz-dk-learning, #7a5c86)",
+  PURCHASER: "var(--hz-dk-accent, #a16a2e)",
+  DRIVER: "var(--hz-dk-learning, #2a6f9e)",
+  "SALES PIC": "var(--hz-dk-primary, #16695f)",
+  SALES: "var(--hz-dk-primary, #16695f)",
+  LOGISTIC: "var(--hz-dk-synced, #2f8a5b)",
   // Shared sales+driver deliverables (the Defect List pair, owner 2026-07-29).
-  "SALES PIC & DRIVER": "#16695f",
+  "SALES PIC & DRIVER": "var(--hz-dk-primary, #16695f)",
 };
-export const roleColor = (label: string) => ROLE_COLOR[label.toUpperCase()] ?? "#767b6e";
+export const roleColor = (label: string) => ROLE_COLOR[label.toUpperCase()] ?? "var(--hz-dk-ink-muted, #767b6e)";
 // Owner 2026-07-15: badges should read sentence-case ("Purchaser", "Driver",
 // "Sales PIC") instead of shouting all-caps — but keep genuine acronyms
 // (BD, PIC) uppercase, matching how the app writes them elsewhere.
@@ -149,7 +149,7 @@ export function BigFilePreview({
           <R2Thumb r2Key={media.r2_key} style={{ width: "100%", height, borderRadius: 10, border: "1px solid var(--hz-c-border-subtle)" }} />
         ) : (
           <div className="ph" style={{ height: 92, borderRadius: 10, border: "1px solid var(--hz-c-border-subtle)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--hz-c-ink-muted)", background: "rgba(255,255,255,.85)", border: "1px solid var(--hz-c-border)", borderRadius: 7, padding: "3px 9px" }}>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--hz-c-ink-muted)", background: "var(--hz-dk-surface-2, rgba(255,255,255,.85))", border: "1px solid var(--hz-c-border)", borderRadius: 7, padding: "3px 9px" }}>
               {(media.content_type === "application/pdf" ? "PDF" : "FILE")} · tap to view
             </span>
           </div>
@@ -200,7 +200,7 @@ export function UploadGlyph() {
 
 export function RemarkStrip({ label = "Remark", text }: { label?: string; text: string }) {
   return (
-    <div style={{ background: "var(--hz-dk-surface-2, #faf9f5)", borderLeft: "3px solid #d8a85a", borderRadius: 7, padding: "7px 10px", fontSize: 11.5, lineHeight: 1.45, color: "var(--hz-c-ink-secondary)", marginTop: 6, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+    <div style={{ background: "var(--hz-dk-surface-2, #faf9f5)", borderLeft: "3px solid var(--hz-dk-warning-line, #d8a85a)", borderRadius: 7, padding: "7px 10px", fontSize: 11.5, lineHeight: 1.45, color: "var(--hz-c-ink-secondary)", marginTop: 6, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
       <b style={{ color: "var(--hz-c-accent)" }}>{label}:</b> {text}
     </div>
   );
@@ -332,10 +332,10 @@ export function ReviewButtons({
   return (
     <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
       {rs !== "approved" && (
-        <button className="tinybtn" style={{ flex: 1, background: "var(--hz-c-synced-bg)", borderColor: "#bcdcd7", color: "var(--hz-c-synced)" }} disabled={busy} onClick={(e) => { e.stopPropagation(); void review("approve"); }}>Approve</button>
+        <button className="tinybtn" style={{ flex: 1, background: "var(--hz-c-synced-bg)", borderColor: "var(--hz-dk-primary-line, #bcdcd7)", color: "var(--hz-c-synced)" }} disabled={busy} onClick={(e) => { e.stopPropagation(); void review("approve"); }}>Approve</button>
       )}
       {rs !== "rejected" && (
-        <button className="tinybtn" style={{ flex: 1, background: "var(--hz-dk-err-bg, #f7e7e5)", borderColor: "#e6c9c6", color: "#a13a34" }} disabled={busy} onClick={(e) => { e.stopPropagation(); void review("reject"); }}>Reject</button>
+        <button className="tinybtn" style={{ flex: 1, background: "var(--hz-dk-err-bg, #f7e7e5)", borderColor: "var(--hz-dk-err-line, #e6c9c6)", color: "var(--hz-dk-err, #a13a34)" }} disabled={busy} onClick={(e) => { e.stopPropagation(); void review("reject"); }}>Reject</button>
       )}
     </div>
   );
@@ -365,8 +365,8 @@ export function ReviewBadge({
   }
   return (
     <span className="rbadge" style={{
-      background: rs === "approved" ? "var(--hz-c-synced-bg)" : rs === "rejected" ? "#f7e7e5" : "var(--hz-c-warning-bg)",
-      color: rs === "approved" ? "var(--hz-c-synced)" : rs === "rejected" ? "#a13a34" : "var(--hz-c-warning-text)",
+      background: rs === "approved" ? "var(--hz-c-synced-bg)" : rs === "rejected" ? "var(--hz-dk-err-bg, #f7e7e5)" : "var(--hz-c-warning-bg)",
+      color: rs === "approved" ? "var(--hz-c-synced)" : rs === "rejected" ? "var(--hz-dk-err, #a13a34)" : "var(--hz-c-warning-text)",
     }}>{humanize(rs).toUpperCase()}</span>
   );
 }
@@ -547,7 +547,7 @@ export function SalesDocsCard({
                 {/* Review decision (owner 2026-07-29): green approved ·
                     red rejected · amber pending — travels with the block. */}
                 <ReviewBadge reviewStatus={rItem.review_status} item={rItem} hasFiles={t.files.length > 0} />
-                <span className="rbadge" style={{ background: hasContent ? "var(--hz-c-synced-bg)" : "#f0f1ed", color: hasContent ? "var(--hz-c-synced)" : "var(--hz-c-ink-soft)" }}>
+                <span className="rbadge" style={{ background: hasContent ? "var(--hz-c-synced-bg)" : "var(--hz-dk-surface-2, #f0f1ed)", color: hasContent ? "var(--hz-c-synced)" : "var(--hz-c-ink-soft)" }}>
                   {t.remarkTile || (t.remarkWithFiles && t.files.length === 0)
                     ? (hasContent ? "DONE" : "NONE")
                     : (hasContent ? `${t.files.length} FILE${t.files.length === 1 ? "" : "S"}` : "NONE")}
@@ -588,7 +588,7 @@ export function SalesDocsCard({
                       className="tinybtn"
                       disabled={busy}
                       aria-label={`Remove ${a.file_name || "record"}`}
-                      style={{ color: "#a13a34" }}
+                      style={{ color: "var(--hz-dk-err, #a13a34)" }}
                       onClick={() => void removeChecklistAttachment(a, { confirm, notify, setBusy, reload })}
                     >
                       ×

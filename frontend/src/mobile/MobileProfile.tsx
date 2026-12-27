@@ -350,7 +350,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
             <div className="scr-title">Profile</div>
           </div>
           <button type="button" className="iconbtn" onClick={() => setScreen("personal")} aria-label="Personal details">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#414539" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19 12a7 7 0 0 0-.1-1l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L14.5 2h-5l-.3 2.6a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L5 11a7 7 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.3 2.4h5l.3-2.6a7 7 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6Z" /></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-secondary, #414539)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19 12a7 7 0 0 0-.1-1l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L14.5 2h-5l-.3 2.6a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L5 11a7 7 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.3 2.4h5l.3-2.6a7 7 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6Z" /></svg>
           </button>
         </div>
       </header>
@@ -365,7 +365,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
                 name={name}
                 email={user?.email}
                 size={58}
-                style={{ background: "var(--hz-c-primary)", border: "2px solid rgba(216,168,90,.5)", color: "#d8a85a" }}
+                style={{ background: "#16695f", border: "2px solid rgba(216,168,90,.5)", color: "#d8a85a" }}
               />
               <MobileAvatarEditor hasImage={user?.profile_pic_r2_key} onChanged={reload} />
             </div>
@@ -373,7 +373,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
               <div style={{ fontSize: 19, fontWeight: 800, color: "#fff", lineHeight: 1.15 }}>{name}</div>
               <div style={{ fontSize: 12.5, color: "rgba(231,234,228,.82)", marginTop: 3 }}>{roleLine}</div>
               {staffCode && (
-                <div className="money" style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".08em", color: "#d8a85a", marginTop: 6 }}>{"STAFF · " + staffCode}</div>
+                <div className="money" style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".08em", color: "var(--hz-dk-accent, #d8a85a)", marginTop: 6 }}>{"STAFF · " + staffCode}</div>
               )}
             </div>
           </div>
@@ -381,7 +381,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 9, marginTop: 13 }}>
           <StatTile value={mtdOrders.toLocaleString("en-US")} label="Orders MTD" />
-          <StatTile value={mtdSales} label="Sales MTD" color="#a16a2e" />
+          <StatTile value={mtdSales} label="Sales MTD" color="var(--hz-dk-accent, #a16a2e)" />
           <StatTile value={openCases.toLocaleString("en-US")} label="Open cases" />
         </div>
 
@@ -435,7 +435,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
         <button type="button" className="btn-danger" style={{ marginTop: 16 }} onClick={doLogout}>Log out</button>
         <button type="button" className="btn-ghost" style={{ marginTop: 8 }} onClick={() => void doLogoutEverywhere()}>Sign out of all devices</button>
         <MobileAccountRemoval />
-        <div className="money" style={{ textAlign: "center", fontSize: 10, color: "#a4a99c", marginTop: 12 }}>{appFooterLabel()} · Mobile v1.0</div>
+        <div className="money" style={{ textAlign: "center", fontSize: 10, color: "var(--hz-dk-ink-soft, #a4a99c)", marginTop: 12 }}>{appFooterLabel()} · Mobile v1.0</div>
       </div>
     </div>
   );
@@ -480,10 +480,10 @@ function Item({ icon, label, right, onClick, first, badge }: { icon: keyof typeo
     <button
       type="button"
       onClick={onClick}
-      style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", background: "none", border: "none", borderTop: first ? "none" : "1px solid #e3e6e0", padding: "12px 13px", cursor: "pointer", fontFamily: "inherit" }}
+      style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", background: "none", border: "none", borderTop: first ? "none" : "1px solid var(--hz-dk-border, #e3e6e0)", padding: "12px 13px", cursor: "pointer", fontFamily: "inherit" }}
     >
       <span style={{ width: 34, height: 34, flex: "none", borderRadius: 9, background: "var(--hz-c-surface-2)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{ROW_ICONS[icon]}</svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{ROW_ICONS[icon]}</svg>
       </span>
       <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600, color: "var(--hz-c-ink)" }}>{label}</span>
       {badge != null && badge > 0 && (
@@ -492,7 +492,7 @@ function Item({ icon, label, right, onClick, first, badge }: { icon: keyof typeo
         </span>
       )}
       {right && <span style={{ fontSize: 12, color: "var(--hz-c-ink-soft)" }}>{right}</span>}
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c2c6bd" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 6 6 6-6 6" /></svg>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #c2c6bd)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 6 6 6-6 6" /></svg>
     </button>
   );
 }
@@ -807,7 +807,7 @@ function LanguageScreen({ onBack }: { onBack: () => void }) {
               style={{
                 display: "flex", alignItems: "center", gap: 12, width: "100%",
                 padding: "14px 14px", background: "none", border: "none",
-                borderTop: i === 0 ? "none" : "1px solid #e3e6e0",
+                borderTop: i === 0 ? "none" : "1px solid var(--hz-dk-border, #e3e6e0)",
                 fontFamily: "inherit", textAlign: "left", cursor: "pointer",
               }}
             >
@@ -967,20 +967,20 @@ function HelpScreen({ onBack }: { onBack: () => void }) {
             <span style={{ display: "block", fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>Email support</span>
             <span style={{ display: "block", fontSize: 11, color: "var(--muted)" }}>operation@houzscentury.com</span>
           </span>
-          <span style={{ color: "#c2c6bd" }}>{"›"}</span>
+          <span style={{ color: "var(--hz-dk-ink-soft, #c2c6bd)" }}>{"›"}</span>
         </a>
         <a
           href="tel:+60327108800"
           style={{ display: "flex", alignItems: "center", gap: 12, background: "var(--hz-c-surface)", border: "1px solid var(--line)", borderRadius: 13, padding: "13px 14px", textDecoration: "none" }}
         >
           <span style={{ width: 34, height: 34, flex: "none", borderRadius: 9, background: "var(--hz-c-accent-soft)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a16a2e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3-8.6A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.6a2 2 0 0 1-.5 2.1L8 9.5a16 16 0 0 0 6 6l1.1-1.1a2 2 0 0 1 2.1-.5c.8.3 1.7.5 2.6.6a2 2 0 0 1 1.7 2Z" /></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #a16a2e)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3-8.6A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.6a2 2 0 0 1-.5 2.1L8 9.5a16 16 0 0 0 6 6l1.1-1.1a2 2 0 0 1 2.1-.5c.8.3 1.7.5 2.6.6a2 2 0 0 1 1.7 2Z" /></svg>
           </span>
           <span style={{ flex: 1 }}>
             <span style={{ display: "block", fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>Call operations</span>
             <span className="money" style={{ display: "block", fontSize: 11, color: "var(--muted)" }}>+60 3-2710 8800</span>
           </span>
-          <span style={{ color: "#c2c6bd" }}>{"›"}</span>
+          <span style={{ color: "var(--hz-dk-ink-soft, #c2c6bd)" }}>{"›"}</span>
         </a>
       </div>
 
@@ -989,14 +989,14 @@ function HelpScreen({ onBack }: { onBack: () => void }) {
         {["Creating a Sales Order", "Scanning order slips (OCR)", "Logging a service case"].map((g, i) => (
           <div
             key={g}
-            style={{ display: "flex", alignItems: "center", gap: 11, width: "100%", padding: "12px 13px", borderTop: i === 0 ? "none" : "1px solid #e3e6e0" }}
+            style={{ display: "flex", alignItems: "center", gap: 11, width: "100%", padding: "12px 13px", borderTop: i === 0 ? "none" : "1px solid var(--hz-dk-border, #e3e6e0)" }}
           >
             <span style={{ flex: 1, fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>{g}</span>
-            <span style={{ color: "#c2c6bd" }}>{"›"}</span>
+            <span style={{ color: "var(--hz-dk-ink-soft, #c2c6bd)" }}>{"›"}</span>
           </div>
         ))}
       </div>
-      <div className="money" style={{ textAlign: "center", fontSize: 10, color: "#a4a99c", marginTop: 14 }}>{appFooterLabel()} · Mobile</div>
+      <div className="money" style={{ textAlign: "center", fontSize: 10, color: "var(--hz-dk-ink-soft, #a4a99c)", marginTop: 14 }}>{appFooterLabel()} · Mobile</div>
     </SubScreen>
   );
 }
