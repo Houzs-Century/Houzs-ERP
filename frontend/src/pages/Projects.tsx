@@ -60,7 +60,7 @@ import { InlineEdit } from "../components/InlineEdit";
 import { StatCard } from "../components/StatCard";
 import { DashboardGrid } from "../components/Dashboard";
 import { useQuery, type QueryState } from "../hooks/useQuery";
-import { usePeopleNames } from "../hooks/peopleReads";
+import { useMayReadScmArea, usePeopleNames } from "../hooks/peopleReads";
 import { useSearchResultTransition } from "../hooks/useServerSearch";
 import { useToast } from "../hooks/useToast";
 import { saveProjectPatch } from "./projects/saveProjectPatch";
@@ -2093,9 +2093,11 @@ function ProjectTeamSection({
   toast: ReturnType<typeof useToast>;
 }) {
   const dialog = useDialog();
+  const { can } = useAuth();
   const repsQ = useQuery<{ data: SalesRepBrief[]; others?: StaffBrief[] }>("/api/projects/sales-rep-options",
     () => api.get(`/api/projects/sales-rep-options`),
-    []
+    [],
+    { enabled: can("projects.write") },
   );
   // Alphabetical by NAME (owner 2026-07-28) — was code order (SR-004, SR-005…);
   // the SR-xxx code is just a stable id and does NOT need to be renumbered.
@@ -5866,7 +5868,9 @@ function LogisticsCrewSection({
   const [drivers, setDrivers] = useState<CrewMember[]>([]);
   const [helpers, setHelpers] = useState<CrewMember[]>([]);
   const [refError, setRefError] = useState<string | null>(null);
+  const mayReadFleet = useMayReadScmArea("scm.transportation.drivers");
   useEffect(() => {
+    if (!mayReadFleet) return;
     let live = true;
     const fail = (e: unknown) => {
       if (!live) return;
@@ -5890,7 +5894,7 @@ function LogisticsCrewSection({
       .then((r) => { if (live) setHelpers((r.helpers ?? []).map(helperToCrew).filter((m) => m.name).sort(byName)); })
       .catch(() => { if (live) setHelpers([]); });
     return () => { live = false; };
-  }, []);
+  }, [mayReadFleet]);
   const createOutsourceCrew = async (kind: CrewKind, name: string, phone: string): Promise<CrewMember> => {
     if (kind === "driver") {
       const r = await api.post<{ driver: FleetDriverRow }>("/api/scm/drivers", { name, phone, inHouse: false });
@@ -5920,6 +5924,11 @@ function LogisticsCrewSection({
         </span>
       }
     >
+      {!mayReadFleet && !readOnly && (
+        <p className="mb-3 text-[12px] text-ink-muted">
+          Your account cannot list fleet drivers, helpers or lorries, so those choices are empty.
+        </p>
+      )}
       {refError && (
         <div
           role="alert"

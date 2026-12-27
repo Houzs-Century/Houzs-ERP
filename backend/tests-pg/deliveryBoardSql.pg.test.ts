@@ -345,7 +345,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(total, `${Math.round(total / 1000)} kB: ${perTable.join(', ')}`).toBeLessThanOrEqual(BAND_BYTES);
   }, 300_000);
 
-  test('counts_only on a production-size board: the same counts as the board, from at most 830 kB of query results', async () => {
+  test('counts_only on a production-size board: the same counts as the board, from at most 831 kB of query results', async () => {
     await seed(client, {});
     await client.unsafe(WORLD_DB_DDL);
     await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, deliveryBoardWorld());
@@ -365,11 +365,12 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(r.status).toBe(200);
     expect(warnings).toEqual([]);
     const byRegion = (r.body as Body).counts_by_region!;
+    /* 831: the service-case leg rule needs sub_status to count a pickup (PR #6941). */
     expect(byRegion.ALL).toEqual({ ALL: 4062, PENDING_DELIVERY: 360, PENDING_SCHEDULE: 1069, OVERDUE: 161, DELIVERED: 2472 }); // #6649: a Service Case leg is never Overdue; #6655: confirmed fairs only, from the week before; 301 more rows from one row per delivery order, 133 undated Balance rows in Pending Schedule (owner 2026-12-22)
     for (const region of Object.keys(byRegion)) {
       const full = await runBoard(deliveryPlanningBoardHandler, 'office', region === 'ALL' ? '' : `?region=${region}`, 'sql', deliveryBoardWorld(), undefined, db);
       expect([region, byRegion[region]]).toEqual([region, (full.body as Body).counts]);
     }
-    expect(bytes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(830_000);
+    expect(bytes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(831_000);
   }, 120_000);
 });

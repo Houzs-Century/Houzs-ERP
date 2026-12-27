@@ -8,6 +8,7 @@ import { mergeColumnOrder } from "../../../lib/mergeColumnOrder";
 import type { GridColumn } from "../../../components/DataGridCompat";
 
 let grid: GridColumn<PlanningOrder>[] = [];
+vi.mock("../../../hooks/peopleReads", () => ({ useMayReadScmArea: () => true }));
 vi.mock("../../../components/DataGridCompat", () => ({
   DataGridCompat: ({ rows, columns }: { rows: PlanningOrder[]; columns: GridColumn<PlanningOrder>[] }) => {
     grid = columns;

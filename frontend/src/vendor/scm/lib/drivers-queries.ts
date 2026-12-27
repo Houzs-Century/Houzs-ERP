@@ -45,12 +45,13 @@ export type NewDriver = {
   emergencyContactPhone?: string | null;
 };
 
-export function useDrivers(opts?: { includeInactive?: boolean }) {
+export function useDrivers(opts?: { includeInactive?: boolean; enabled?: boolean }) {
   return useQuery({
     queryKey: ['drivers', opts?.includeInactive ?? false],
     queryFn: () => authedFetch<{ drivers: DriverRow[] }>(
       `/drivers${opts?.includeInactive ? '?active=false' : ''}`,
     ).then((r) => r.drivers),
+    enabled: opts?.enabled ?? true,
     staleTime: 60_000,
   });
 }

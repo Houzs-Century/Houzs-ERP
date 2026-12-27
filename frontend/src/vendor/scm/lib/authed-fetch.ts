@@ -194,15 +194,22 @@ async function confirmNotReady(raw: string): Promise<boolean> {
 export function soHasPoMessage(raw: string): string {
   const body = JSON.parse(raw.slice(raw.indexOf('{'))) as {
     poNumbers?: string[];
-    lines?: Array<{ itemCode: string | null; soDocNo: string | null; poNumber: string; assignedTo?: string[] | null; coversThisSo?: boolean | null }>;
+    lines?: Array<{
+      itemCode: string | null; soDocNo: string | null; poNumber: string; assignedTo?: string[] | null; coversThisSo?: boolean | null;
+      orderedQty?: number | null; receivedQty?: number | null;
+    }>;
     assignmentError?: string | null;
   };
+  const isReceived = (l: { orderedQty?: number | null; receivedQty?: number | null }): boolean =>
+    (l.orderedQty ?? 0) > 0 && (l.receivedQty ?? 0) >= (l.orderedQty ?? 0);
   /* Each PO says where MRP is sending it NOW (owner 2026-11-19): a PO MRP has given
      to another order is not this order's any more - the line is short again. */
   const byLine = new Map<string, string[]>();
   for (const l of body.lines ?? []) {
     const k = [l.itemCode, l.soDocNo && `(${l.soDocNo})`].filter(Boolean).join(' ') || 'A line';
-    const where = l.assignedTo == null
+    const where = isReceived(l)
+      ? ' - already received, nothing more is coming from it'
+      : l.assignedTo == null
       ? ''
       : l.coversThisSo
         ? ' - still coming for this order'
@@ -216,11 +223,18 @@ export function soHasPoMessage(raw: string): string {
   const all = body.lines ?? [];
   const known = all.length > 0 && all.every((l) => l.assignedTo != null);
   const stillHere = all.some((l) => l.coversThisSo === true);
+  const allReceived = all.length > 0 && all.every(isReceived);
+  if (allReceived) {
+    return `This order's PO (${pos}) has already been received, so nothing more is coming from it.\n\n${lines}\n\n`
+      + 'Check that the goods are still in stock before ordering again, so nothing is ordered twice.\n\nCreate a new PO for these lines?';
+  }
   const head = !known
     ? `This order already has a PO (${pos}).${body.assignmentError ? ` We could not check where its goods are going (${body.assignmentError}).` : ''}`
     : stillHere
       ? `This order already has a PO (${pos}), and some of its goods are still coming for this order.`
-      : `This order had a PO before (${pos}), but those goods were given to other orders that are ahead in the queue. Nothing is coming for this order now, so it needs a new PO.`;
+      : all.some(isReceived)
+        ? `This order had a PO before (${pos}). Part of it was received into stock (lines below); the rest went to other orders that are ahead in the queue.`
+        : `This order had a PO before (${pos}), but those goods were given to other orders that are ahead in the queue. Nothing is coming for this order now, so it needs a new PO.`;
   const warn = known && !stillHere
     ? 'Check the lines below so nothing is ordered twice.'
     : 'Be careful: a new PO for goods that are still coming would order the same goods twice.';
