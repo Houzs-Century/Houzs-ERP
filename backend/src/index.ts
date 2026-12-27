@@ -1098,36 +1098,6 @@ export default {
           }).catch((e) => console.error("[scan-so weekly distill]", e)),
         );
       }
-    } else if (event.cron === "20 2 * * *") {
-      if (!isAutoCountSyncDisabled(env)) {
-        ctx.waitUntil(
-          track("do-mirror", () => runDoMirrorSync(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron do-mirror] ${r.message}`))
-            .catch((e) => console.error("[cron do-mirror]", e))
-        );
-      }
-    } else if (event.cron === "40 2 * * *") {
-      if (!isAutoCountSyncDisabled(env)) {
-        ctx.waitUntil((async () => {
-          await track("po-docs-pull", () => runPODocsPull(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron po-docs-pull] ${r.message}`))
-            .catch((e) => console.error("[cron po-docs-pull]", e));
-          await track("po-pull", () => runPOPull(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron po-pull] ${r.message}`))
-            .catch((e) => console.error("[cron po-pull]", e));
-        })());
-      }
-    } else if (event.cron === "0 3 * * *") {
-      if (!isAutoCountSyncDisabled(env)) {
-        ctx.waitUntil((async () => {
-          await track("ac-snapshot-so", () => runSOSnapshot(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron ac-snapshot-so] ${r.message}`))
-            .catch((e) => console.error("[cron ac-snapshot-so]", e));
-          await track("ac-snapshot-po", () => runPOSnapshot(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron ac-snapshot-po] ${r.message}`))
-            .catch((e) => console.error("[cron ac-snapshot-po]", e));
-        })());
-      }
     } else if (event.cron === "10 2 * * *") {
       /* 10:10 MYT, apart from the 10:00 batch, whose run was cut off part-way on each of the 14 days before (owner 2026-12-21).
          One after another: an order is delivered before the catch-ups look for its invoice. No new order is started after

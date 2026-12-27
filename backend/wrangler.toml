@@ -33,7 +33,16 @@ VELOCITY_CUSTOMER_ID = "23318492750001"
 # gated by this flag and was returning 503 ("AutoCount sync is currently off").
 # This re-opens INBOUND READS only. Write-back stays OFF (separate control
 # AUTOCOUNT_WRITES_DISABLED = true in services/autocount.ts) — no ERP -> AutoCount.
-AUTOCOUNT_SYNC_DISABLED = "false"
+# DISABLED "true" 2026-12-27 at owner request — AutoCount is RETIRED ("AutoCount
+# 其实我都没有连接了啊，AutoCount 的整个东西都可以洗掉了"). Measured before this
+# flip: the AutoCount host has answered nothing since September (DO mirror's
+# newest LastModified 2026-09-01; both ac_snapshot_runs rows "getAll HTTP 530",
+# 26/27 Sep; write-back app_config flag already 'off'). The four nightly pulls
+# this gates (do-mirror 02:20, po-docs-pull + po-pull 02:40, ac-snapshot-so/po
+# + backfill 03:00) would only log failures against a dead host. The on-demand
+# ASSR pull POST /assr/resync-so answers 503 while this is "true" — it cannot
+# succeed against the dead host either. Flip to "false" + redeploy to resume.
+AUTOCOUNT_SYNC_DISABLED = "true"
 # Stock posts in ONE database transaction (scm/lib/stock-post-tx.ts):
 #   GRN_POST_MODE: GRN post (status, recount, landed allocation, stock IN)
 #   DO_SHIP_MODE:  DO ship / confirm (status, stock OUT, rack STOCK_OUT) and DO cancel (status, stock reversal)
@@ -339,9 +348,6 @@ crons = [
   "*/30 * * * *",
   "0 2 * * *",
   "10 2 * * *",
-  "20 2 * * *",
-  "40 2 * * *",
-  "0 3 * * *",
   "5 16 * * *"
 ]
 
