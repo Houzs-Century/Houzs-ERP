@@ -203,6 +203,14 @@ export function validateTierPrices(raw: unknown, ownTier: string | null): PosCom
   return out;
 }
 
+/** A save from a POS page older than the two thick leather levels does not name them:
+ *  what is stored there stays (2990 owner 2026-12-27). A page that knows them names
+ *  every level, empty where it is blank. */
+const keepUnnamedLeather = (raw: unknown, next: PosComboTierPrices, stored: PosComboTierPrices | null): PosComboTierPrices => {
+  const kept = (['PRICE_HTL', 'PRICE_FTL'] as const).filter((tier) => !(tier in (raw as object)) && stored?.[tier]);
+  return { ...next, ...Object.fromEntries(kept.map((tier) => [tier, stored?.[tier]])) };
+};
+
 const OLDER_POS_PAGE_MUST_REFRESH = 'Combo prices are now kept under Price 2. Refresh this page, then save again.';
 
 const pricedAtSomeTier = (selling: Record<string, number | null>, tiers: PosComboTierPrices): boolean =>
@@ -291,8 +299,9 @@ export const posSofaCombosEditHandler = async (c: AppContext) => {
     ? (o.selling_prices_by_height ?? {})
     : validatePricesByHeight(body.sellingPricesByHeight);
   if (!selling) return c.json({ error: 'selling_prices_by_height_invalid' }, 400);
-  const tierPrices = body.tierPrices === undefined ? (o.tier_prices ?? {}) : validateTierPrices(body.tierPrices, o.tier);
-  if (!tierPrices) return c.json({ error: 'tier_prices_invalid', message: OLDER_POS_PAGE_MUST_REFRESH }, 400);
+  const sentTierPrices = body.tierPrices === undefined ? (o.tier_prices ?? {}) : validateTierPrices(body.tierPrices, o.tier);
+  if (!sentTierPrices) return c.json({ error: 'tier_prices_invalid', message: OLDER_POS_PAGE_MUST_REFRESH }, 400);
+  const tierPrices = body.tierPrices === undefined ? sentTierPrices : keepUnnamedLeather(body.tierPrices, sentTierPrices, o.tier_prices);
   if (!pricedAtSomeTier(selling, tierPrices)) {
     return c.json({ error: 'selling_prices_all_null', message: 'At least one height needs a selling price' }, 400);
   }

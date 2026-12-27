@@ -113,7 +113,8 @@ class Query {
 
 function fakeSb(store: Record<string, Row[]>) {
   const ids = { n: 0 };
-  return { from: (table: string) => new Query(store, table, ids) };
+  const from = (table: string) => new Query(store, table, ids);
+  return { from, schema: () => ({ from }) };
 }
 
 const DOC = 'HC-SO-2608-901';
@@ -370,6 +371,55 @@ describe('applySoAmendment — an approved RM 0 is a price, not a missing price'
     await apply(store, null);
 
     expect(lineOf(store).unit_price_sen).toBe(CATALOGUE_SEN);
+  });
+});
+
+describe('applySoAmendment — a 2990 bedframe is sold at its fabric\'s own price (2990 owner 2026-12-27)', () => {
+  const PRICED = { PRICE_4: { sellingPriceSen: 299000 } };
+  const bedframes = (over: { prices?: object; line?: Partial<Row> } = {}) => {
+    const store = baseStore();
+    for (const table of ['mfg_sales_orders', 'mfg_sales_order_items']) for (const r of store[table]!) r.company_id = 2;
+    return Object.assign(store, {
+      companies: [{ id: 2, code: '2990' }],
+      mfg_products: [product({ code: 'ARIA-K', name: 'ARIA KING', company_id: 2, category: 'BEDFRAME', sell_price_sen: 169000, pos_tier_prices: over.prices ?? PRICED })],
+      fabric_trackings: [['BF-01', 'PRICE_2'], ['FL-1', 'PRICE_4'], ['FTL-1', 'PRICE_FTL']].map(([fabric_code, tier]) => ({ id: fabric_code, company_id: 2, fabric_code, is_active: true, sofa_price_tier: 'PRICE_2', pos_bedframe_price_tier: tier })),
+      fabric_colours: [],
+      mfg_sales_order_items: [soLine({ company_id: 2, item_code: 'ARIA-K', item_group: 'bedframe', unit_price_sen: 169000, total_sen: 169000, variants: { fabricCode: 'BF-01' }, ...over.line })],
+    });
+  };
+  const add = (fabricCode: string, over: Partial<Row> = {}) => specLine({
+    id: 'al-add', sales_order_item_id: null, change_type: 'ADD', new_item_code: 'ARIA-K', new_variants: { fabricCode, bedframePriceTier: 'PRICE_1' }, old_snapshot: null, ...over,
+  });
+  const added = (store: Record<string, Row[]>) => store.mfg_sales_order_items!.find((r) => r.id !== 'L1');
+
+  it('an ADDED one with no price asked takes the price of its fabric, and says at which level', async () => {
+    const store = bedframes();
+    store.so_amendment_lines = [add('FL-1')];
+    await apply(store);
+    expect(added(store)).toMatchObject({ unit_price_sen: 299000, variants: { fabricCode: 'FL-1', bedframePriceTier: 'PRICE_4' } });
+  });
+
+  it('an ADDED one with no price there is refused, never added at RM 0; an approved price stands', async () => {
+    const store = bedframes();
+    store.so_amendment_lines = [add('FTL-1')];
+    await expect(apply(store)).rejects.toMatchObject({ name: 'AmendmentRefusal', body: { error: 'not_priced', itemCode: 'ARIA-K', level: 'PRICE_FTL', message: expect.stringContaining('no price in this fabric (Price 6 FTL)') } });
+    expect(added(store)).toBeUndefined();
+    store.so_amendment_lines = [add('FTL-1', { new_unit_price_sen: 350000 })];
+    await apply(store);
+    expect(added(store)).toMatchObject({ unit_price_sen: 350000, variants: { bedframePriceTier: 'PRICE_FTL' } });
+  });
+
+  it('the level moves with the fabric, and stays through any other change', async () => {
+    const store = bedframes();
+    store.so_amendment_lines = [specLine({ new_item_code: 'ARIA-K', new_variants: { fabricCode: 'FL-1', bedframePriceTier: 'PRICE_1' }, new_unit_price_sen: 299000 })];
+    await apply(store);
+    expect(lineOf(store).variants).toEqual({ fabricCode: 'FL-1', bedframePriceTier: 'PRICE_4' });
+
+    const sold = bedframes({ line: { variants: { fabricCode: 'FL-1' } } });
+    sold.so_amendment_lines = [specLine({ new_item_code: 'ARIA-K', new_variants: { fabricCode: 'FL-1', legHeight: '6"', bedframePriceTier: 'PRICE_FTL' } })];
+    await apply(sold);
+    expect(lineOf(sold)).toMatchObject({ unit_price_sen: 169000, variants: { fabricCode: 'FL-1', legHeight: '6"' } });
+    expect((lineOf(sold).variants as Row).bedframePriceTier).toBeUndefined();
   });
 });
 

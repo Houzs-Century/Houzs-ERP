@@ -86,6 +86,8 @@ import { AMENDMENT_LINE_AFTER_DO, AMENDMENT_PRICE_AFTER_DO, AmendmentRefusal, pl
 import { isPoLineOverReceived } from './qty-cap';
 import { SO_IDENTITY_LOCK_COLS } from '../shared/so-identity-lock';
 import { clearOldTownLines } from './so-address-on-save';
+import { lineNotPriced } from './not-priced';
+import { sameGoods, soldTier, withSoldTier } from './sofa-fabric-change';
 
 function soAmendmentFieldKinds(
   lines: Array<{ change_type: string; new_item_code: string | null; new_variants: Record<string, unknown> | null; new_qty: number | null; new_unit_price_sen: number | null; old_snapshot: Record<string, unknown> | null }>,
@@ -505,6 +507,8 @@ export async function applySoAmendment(
         unitPriceSen: Number(diff.new_unit_price_sen ?? 0),
         variants: (variants as MfgItemForRecompute['variants']) ?? null,
       }, cachedConfig, soCompanyId, { trustOperatorSelling: addLineTrust, asOf: ruleTwo ? changeDay : soAsOf });
+      const notPriced = lineNotPriced(rec);
+      if (notPriced) throw new AmendmentRefusal({ ...notPriced, message: notPriced.reason });
 
       const unit = rec.unit_price_sen;
       const lineTotal = qty * unit;
@@ -554,7 +558,7 @@ export async function applySoAmendment(
         total_sen:            lineTotal,
         total_inc_sen:        lineTotal,
         balance_sen:          lineTotal,
-        variants,
+        variants: itemGroup === 'bedframe' && variants ? withSoldTier(itemGroup, variants, rec.price_tier) : variants,
         unit_cost_sen:        unitCost,
         line_cost_sen:        lineCost,
         line_margin_sen:      lineTotal - lineCost,
@@ -721,11 +725,18 @@ export async function applySoAmendment(
       if (prod) specDescription = (prod.name ?? '').trim() || null;
     }
 
+    /* 2990 owner 2026-12-27: a bedframe's price level moves with its fabric or SKU, and
+       is the server's to say, as on a direct edit. */
+    const before = { item_code: String(row.item_code ?? ''), variants: (row.variants as Record<string, unknown> | null) ?? null };
+    const soldVariants = itemGroup === 'bedframe' && variants
+      ? withSoldTier(itemGroup, variants, sameGoods(before, { item_code: itemCode, variants }) ? soldTier(itemGroup, before.variants) : rec.price_tier)
+      : variants;
+
     const { error: updErr } = await sb.from('mfg_sales_order_items').update({
       item_code:               itemCode,
       ...(codeMoved ? { item_group: itemGroup } : {}),
       qty,
-      variants,
+      variants: soldVariants,
       unit_price_sen:        unit,
       total_sen:             lineTotal,
       total_inc_sen:         lineTotal,

@@ -6978,17 +6978,20 @@
   },
   "PATCH /api/scm/fabric-tracking/pos-sofa-tier": {
    "body": [
+    "category",
     "ids",
     "tier"
    ],
    "types": {
+    "category": "string",
     "ids": "array",
     "tier": "string"
    },
    "tier": "high",
-   "reason": "it changes the price 2990 sells sofas at",
+   "reason": "it changes the price 2990 sells sofas or bedframes at",
    "review": "fabric-tier",
    "reviewShows": [
+    "category",
     "ids",
     "tier"
    ],

@@ -83,7 +83,7 @@ function fixture(): DataSet {
       // company 2 (2990) — the pos_active spine member, carries the embed + seat heights
       {
         id: 'x1', code: 'X-1', name: '2990 A', category: 'SOFA', status: 'ACTIVE', pos_active: true, company_id: 2,
-        model_id: 'xm1', base_model: 'XB1', sell_price_sen: 200000, pwp_price_sen: 180000, retail_product_id: null,
+        model_id: 'xm1', base_model: 'XB1', sell_price_sen: 200000, pwp_price_sen: 180000, pos_tier_prices: { PRICE_4: { sellingPriceSen: 299000 } }, retail_product_id: null,
         seat_height_prices: [{ height: 'S', priceSen: 50000, sellingPriceSen: 70000, tier: 'PRICE_1' }],
       },
       // company 2 — ACTIVE but pos_active=false (excluded from spine, kept by modelId)
@@ -179,11 +179,11 @@ describe('GET /pos-pools/mfg-catalog, ?slim=1 selects only what the web catalogu
 describe('GET /pos-pools/mfg-catalog: every field the POS reads, each Model read once', () => {
   const model = '{"id":"xm1","name":"XM One","model_code":"XM1","photo_url":"/product-models/xm1/photo/k.jpg","active":true,"allowed_options":{"sizes":["Q"]}}';
   const x1 = '{"id":"x1","code":"X-1","name":"2990 A","category":"SOFA","description":null,"branding":null,"size_label":null,"size_code":null,' +
-    '"sell_price_sen":200000,"pwp_price_sen":180000,"seat_height_prices":[{"height":"S","sellingPriceSen":70000,"tier":"PRICE_1"}],"included_addons":null,' +
+    '"sell_price_sen":200000,"pwp_price_sen":180000,"pos_tier_prices":{"PRICE_4":{"sellingPriceSen":299000}},"seat_height_prices":[{"height":"S","sellingPriceSen":70000,"tier":"PRICE_1"}],"included_addons":null,' +
     '"base_model":"XB1","model_id":"xm1","retail_product_id":null,"status":"ACTIVE","pos_active":true,"product_models":' + model + '}';
   const sibling = (id: string, code: string, name: string, price: number, status: string) =>
     `{"id":"${id}","code":"${code}","name":"${name}","category":"SOFA","description":null,"branding":null,"size_label":null,"size_code":null,` +
-    `"sell_price_sen":${price},"pwp_price_sen":null,"seat_height_prices":null,"included_addons":null,` +
+    `"sell_price_sen":${price},"pwp_price_sen":null,"pos_tier_prices":null,"seat_height_prices":null,"included_addons":null,` +
     `"base_model":"XB1","model_id":"xm1","retail_product_id":null,"status":"${status}","pos_active":false,"product_models":${model}}`;
   const x2 = sibling('x2', 'X-2', '2990 hidden', 210000, 'ACTIVE');
   const x3 = sibling('x3', 'X-3', '2990 discontinued', 205000, 'INACTIVE');

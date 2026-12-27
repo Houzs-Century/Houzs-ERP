@@ -66,7 +66,7 @@ type AppContext = Context<{ Bindings: Env; Variables: Variables }>;
 
 export const MFG_CATALOG_SKU_COLS =
   'id, code, name, category, description, branding, size_label, size_code, ' +
-  'sell_price_sen, pwp_price_sen, seat_height_prices, included_addons, ' +
+  'sell_price_sen, pwp_price_sen, pos_tier_prices, seat_height_prices, included_addons, ' +
   'base_model, model_id, retail_product_id, status, pos_active';
 
 export const MFG_CATALOG_MODEL_COLS = 'id, name, model_code, photo_url, active, allowed_options';
