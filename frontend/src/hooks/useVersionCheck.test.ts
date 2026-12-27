@@ -4,35 +4,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { latestBuildIdFrom, useVersionCheck } from "./useVersionCheck";
 
 describe("useVersionCheck build-id parsing", () => {
-  const html = (buildId: string, entry: string) =>
-    `<!doctype html><html><head>` +
-    `<meta name="houzs-build-id" content="${buildId}">` +
-    `<link rel="modulepreload" href="/assets3/react-vendor-CNN4Jg4e.js">` +
-    `<script type="module" crossorigin src="${entry}"></script>` +
-    `</head><body></body></html>`;
-
-  it("reads the per-deploy meta stamp, regardless of assetsDir or chunk name", () => {
-    expect(latestBuildIdFrom(html("mucdr5ss", "/assets3/rolldown-runtime-BHe.js"))).toBe("mucdr5ss");
-    expect(latestBuildIdFrom(html("mucbr8iy", "/assets3/rolldown-runtime-BHe.js"))).toBe("mucbr8iy");
-    expect(latestBuildIdFrom(html("xyz789", "/assets9/rolldown-runtime-BHe.js"))).toBe("xyz789");
+  it("reads the build id", () => {
+    expect(latestBuildIdFrom('{"version":"mucdr5ss"}')).toBe("mucdr5ss");
   });
 
-  it("returns null when the html carries no build stamp", () => {
-    expect(latestBuildIdFrom(`<script type="module" src="/src/main.tsx"></script>`)).toBeNull();
-    expect(latestBuildIdFrom("<!doctype html><html><body>nothing</body></html>")).toBeNull();
-  });
-
-  it("does not confuse a modulepreload hash for the build id", () => {
-    expect(latestBuildIdFrom(html("mucdr5ss", "/assets3/initial-app-Dkp.js"))).toBe("mucdr5ss");
+  it("never reads anything else as a new build", () => {
+    // A site without the file answers with the app's own page.
+    expect(latestBuildIdFrom('<!doctype html><meta name="houzs-build-id" content="mucdr5ss">')).toBeNull();
+    for (const body of ["", "null", "{}", '{"version":""}', '{"version":5}']) expect(latestBuildIdFrom(body)).toBeNull();
   });
 });
 
 describe("useVersionCheck detection window", () => {
   const BOOT_ID = "boot0000";
-  const indexHtml = (buildId: string) =>
-    `<!doctype html><html><head><meta name="houzs-build-id" content="${buildId}">` +
-    `<script type="module" crossorigin src="/assets3/rolldown-runtime-BHe.js"></script>` +
-    `</head><body></body></html>`;
+  const versionFile = (version: string) => JSON.stringify({ version });
   const fetchMock = vi.fn();
   let bootMeta: HTMLMetaElement;
   let lastUpdateReady = false;
@@ -51,7 +36,7 @@ describe("useVersionCheck detection window", () => {
     document.head.appendChild(bootMeta);
     fetchMock.mockReset().mockResolvedValue({
       ok: true,
-      text: async () => indexHtml(BOOT_ID),
+      text: async () => versionFile(BOOT_ID),
     });
     vi.stubGlobal("fetch", fetchMock);
   });
@@ -116,11 +101,12 @@ describe("useVersionCheck detection window", () => {
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
-  it("flags updateReady when only the <meta> id changed (stable entry chunk)", async () => {
-    fetchMock.mockResolvedValue({ ok: true, text: async () => indexHtml("newbuild9") });
+  it("flags updateReady when a newer build is live, from the small file and not the page", async () => {
+    fetchMock.mockResolvedValue({ ok: true, text: async () => versionFile("newbuild9") });
     render(createElement(Harness, { routeKey: "/scm/sales-orders" }));
     await flush();
 
     expect(lastUpdateReady).toBe(true);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/^\/version\.json\?/);
   });
 });

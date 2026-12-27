@@ -162,6 +162,11 @@ export default defineConfig(({ mode }) => {
       // on build, so dev (which doesn't register the SW) is unaffected.
       {
         name: "build-id-meta",
+        // The same id on its own, for open tabs that ask every minute whether a
+        // newer build is live (hooks/useVersionCheck.ts).
+        generateBundle() {
+          this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ version: buildId }) });
+        },
         transformIndexHtml() {
           return [
             { tag: "meta", attrs: { name: "houzs-build-id", content: buildId }, injectTo: "head-prepend" as const },

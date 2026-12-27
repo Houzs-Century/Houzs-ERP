@@ -1,16 +1,17 @@
 
 import { useEffect, useRef, useState } from "react";
-import { BUILD_ID_META, readBuildId } from "../lib/buildId";
+import { readBuildId } from "../lib/buildId";
 
-
-/** The build id stamped into a served index.html's <meta name="houzs-build-id">,
-    or null when the html carries no stamp (never treat a stampless page as a new
-    build). Exported for the unit test — a silent regression here is the whole
-    failure mode, so it is pinned directly. */
-export function latestBuildIdFrom(html: string): string | null {
-  const tag = html.match(new RegExp(`<meta[^>]*\\bname=["']${BUILD_ID_META}["'][^>]*>`, "i"))?.[0];
-  const content = tag?.match(/\bcontent=["']([^"']*)["']/i)?.[1]?.trim();
-  return content ? content : null;
+/** The build id in version.json, or null when the answer is anything else: a site
+    without the file answers with the app's own page, which must never read as a
+    new build. Exported for the unit test. */
+export function latestBuildIdFrom(body: string): string | null {
+  try {
+    const version = (JSON.parse(body) as { version?: unknown } | null)?.version;
+    return typeof version === "string" && version.trim() ? version.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 function bootBuildId(): string | null {
@@ -24,7 +25,7 @@ export interface VersionCheckOptions {
   intervalMs?: number;
 }
 
-/** Poll the deployed index.html for a changed entry chunk. Returns
+/** Poll the deployed version.json for a new build id. Returns
     `updateReady` once a newer build is live; the caller decides when to reload
     (we never reload from under the operator). Pauses while the tab is hidden.
 
@@ -35,7 +36,7 @@ export interface VersionCheckOptions {
     were poor, and the audit caught five 404-then-reload "flashes" in a single
     session. Sixty seconds plus a check on every navigation narrows that window
     to about one click, and each check is one small same-origin GET of
-    index.html. Cost, since nobody measured it before: an operator making N
+    version.json. Cost, since nobody measured it before: an operator making N
     navigations in a minute now issues N+1 of those GETs instead of 0.2. */
 export function useVersionCheck(
   { routeKey, intervalMs = 60_000 }: VersionCheckOptions,
@@ -51,7 +52,7 @@ export function useVersionCheck(
     const check = async () => {
       if (stopped || document.hidden || updateReady) return;
       try {
-        const res = await fetch(`/index.html?_=${Date.now()}`, { cache: "no-store" });
+        const res = await fetch(`/version.json?_=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) return;
         const latest = latestBuildIdFrom(await res.text());
         if (latest && latest !== boot) {
