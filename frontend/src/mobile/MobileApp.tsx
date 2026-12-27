@@ -26,7 +26,7 @@ import { MobileModuleList, MODULE_CONFIGS, FORM_MEMBERS_EDIT } from "./MobileMod
 import { MobileInvitations } from "./MobileInvitations";
 import { mobileDestinationMatches, resolveMobileRoute, type MobileDestination, type MobileRoute } from "./mobileRoute";
 import { CLOSED_PAGE } from "../lib/closedPage";
-import { openToRole } from "./reviewAccount";
+import { menuOpenToRole, openToRole } from "./reviewAccount";
 import { menuForJob, staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
 import { computerAddress } from "./computerAddress";
 import { FullPageContext } from "./FullPageButton";
@@ -541,9 +541,9 @@ function MobileAppInner() {
   const visibleDestinations = [...menuGroups.flatMap((g) => g.items), ...profileOrgItems];
   const allKnownDestinations = [...MOBILE_MENU_GROUPS.flatMap((g) => g.items), ...PROFILE_ORG_ITEMS];
   const computerMenu = NAV_TABS.map(makeNavFilter({ user, can, pageAccess })).filter((t): t is NavTab => t !== null);
-  const fullMenu = menuForJob(withStaffPages<MobileDestination>(menuGroups, staffPageGroups(computerMenu, allKnownDestinations)), {
+  const fullMenu = menuOpenToRole(user?.role_name, menuForJob(withStaffPages<MobileDestination>(menuGroups, staffPageGroups(computerMenu, allKnownDestinations)), {
     onTheRoad: user?.position_policy?.cohort === "restricted",
-  });
+  }));
 
   const address = useLocation();
   const here = `${address.pathname}${address.search}${address.hash}`;
