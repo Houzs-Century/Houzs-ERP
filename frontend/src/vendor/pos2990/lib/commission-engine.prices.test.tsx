@@ -19,7 +19,8 @@ vi.mock('./commission-api', () => ({
   useLockedState: () => loaded(null),
   useKpiOrderCredits: () => loaded(api.data.credits),
 }));
-vi.mock('./queries', () => ({ useMfgCatalog: () => loaded(api.data.catalog) }));
+vi.mock('./queries', () => ({ useMfgCatalog: () => ({ ...loaded(api.data.catalog), dataUpdatedAt: api.data.catalogAt }) }));
+vi.mock('./last-answer', () => ({ isLastAnswer: (at: unknown) => at === 'the last visit' }));
 vi.mock('./kpi-rule-targets-queries', () => ({ useKpiTargets: () => api.data.targets }));
 
 import { useCommissionReport } from './commission-engine';
@@ -162,4 +163,16 @@ describe('upgrade prices in the commission', () => {
     expect(String(result.current.error)).toMatch(message);
     expect(result.current.report).toBeNull();
   });
+});
+
+// The POS opens with the catalogue of the last visit (last-answer.ts). A payout is not worked out by it.
+it('waits for today’s catalogue', async () => {
+  api.data.catalogAt = 'the last visit';
+  const { result, rerender } = run();
+  await waitFor(() => expect(api.authedFetch.mock.calls.some(([path]) => path.startsWith('/mfg-sales-orders/lines-batch'))).toBe(true));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(result.current).toMatchObject({ isLoading: true, report: null, error: null });
+  api.data.catalogAt = 'just now';
+  rerender();
+  await waitFor(() => expect(result.current.report).not.toBeNull());
 });

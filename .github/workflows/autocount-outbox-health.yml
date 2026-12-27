@@ -33,10 +33,11 @@ name: AutoCount write-back queue — health (read-only)
 #
 # 01:00 UTC = 09:00 in Kuala Lumpur, so a night-time outage is on screen before
 # the first document of the day is raised.
+#
+# AutoCount was retired on 27 Dec 2026, so this runs by hand only.
+
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 1 * * *"
 
 # Deliberately NOT in the deploy concurrency group: this touches nothing and
 # must never queue behind — or displace — a release.
