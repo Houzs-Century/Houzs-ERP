@@ -20,9 +20,9 @@ const describePg = url ? describe : describe.skip;
 const DB = 'fleet_driver_sync_trigger';
 const migrationsDir = fileURLToPath(new URL('../src/db/migrations-pg/', import.meta.url));
 
-async function applyMigration(sql: Sql): Promise<void> {
-  const files = (await readdir(migrationsDir)).filter((f) => f.endsWith('_fix_fleet_sync_user_to_tms.sql'));
-  if (files.length !== 1) throw new Error(`expected one *_fix_fleet_sync_user_to_tms.sql, found ${files.length}`);
+async function applyMigration(sql: Sql, suffix: string): Promise<void> {
+  const files = (await readdir(migrationsDir)).filter((f) => f.endsWith(suffix));
+  if (files.length !== 1) throw new Error(`expected one *${suffix}, found ${files.length}`);
   const stmts = splitSqlStatements(await readFile(join(migrationsDir, files[0]!), 'utf8')) as string[];
   await sql.begin(async (tx) => { for (const s of stmts) await tx.unsafe(s); });
 }
@@ -105,7 +105,7 @@ describePg('Fleet driver sync trigger (scm.sync_user_to_tms)', () => {
 
   beforeEach(async () => {
     await a.unsafe(FIXTURE);
-    await applyMigration(a);
+    await applyMigration(a, '_fix_fleet_sync_user_to_tms.sql');
   });
 
   test('an outsource transporter keeps a Fleet row (in_house=false, active)', async () => {
@@ -147,5 +147,60 @@ describePg('Fleet driver sync trigger (scm.sync_user_to_tms)', () => {
     // Disabling the account (person left) is what retires the Fleet row.
     await a`UPDATE public.users SET status = 'disabled' WHERE id = 4`;
     expect((await driver(4))!.active).toBe(false);
+  });
+
+  describe('helper full name and short name (20261226T1200)', () => {
+    const helper = async (userId: number) =>
+      (await a<Array<{ name: string; full_name: string | null; contact: string | null }>>`
+        SELECT name, full_name, contact FROM scm.helpers WHERE user_id = ${userId}`)[0];
+    const full = () => applyMigration(a, '_scm_helpers_full_name.sql');
+
+    test('backfills from the account and leaves an unlinked helper blank', async () => {
+      await a`INSERT INTO public.users (id, name, position_id) VALUES (10, 'SOWKAT ALI', 4), (11, 'MD MONIR', 4)`;
+      await a`UPDATE scm.helpers SET name = 'Ali' WHERE user_id = 10`;
+      await a`UPDATE scm.helpers SET name = 'Md Monir' WHERE user_id = 11`;
+      await a`INSERT INTO scm.helpers (helper_code, name) VALUES ('HLP-X', 'RAHIM')`;
+      await full();
+      expect(await helper(10)).toMatchObject({ name: 'Ali', full_name: 'SOWKAT ALI' });
+      expect(await helper(11)).toMatchObject({ name: 'Md Monir', full_name: 'Md Monir' });
+      expect(await a`SELECT full_name FROM scm.helpers WHERE helper_code = 'HLP-X'`).toMatchObject([{ full_name: null }]);
+    });
+
+    test('an account edit keeps the short name; a rename moves only the full name', async () => {
+      await full();
+      await a`INSERT INTO public.users (id, name, position_id) VALUES (12, 'SOWKAT ALI', 4)`;
+      expect(await helper(12)).toMatchObject({ name: 'SOWKAT ALI', full_name: 'SOWKAT ALI' });
+      await a`UPDATE scm.helpers SET name = 'Ali', full_name = 'Sowkat Ali' WHERE user_id = 12`;
+      await a`UPDATE public.users SET phone = '+60199' WHERE id = 12`;
+      expect(await helper(12)).toMatchObject({ name: 'Ali', full_name: 'Sowkat Ali', contact: '+60199' });
+      await a`UPDATE public.users SET name = 'SOWKAT ALI KHAN' WHERE id = 12`;
+      expect(await helper(12)).toMatchObject({ name: 'Ali', full_name: 'SOWKAT ALI KHAN' });
+    });
+
+    test('a helper never shortened follows the account rename', async () => {
+      await full();
+      await a`INSERT INTO public.users (id, name, position_id) VALUES (13, 'MONIR', 4)`;
+      await a`UPDATE public.users SET name = 'MOHAMMAD MONIR' WHERE id = 13`;
+      expect(await helper(13)).toMatchObject({ name: 'MOHAMMAD MONIR', full_name: 'MOHAMMAD MONIR' });
+    });
+  });
+
+  test('a driver keeps the short name through account edits; helpers keep theirs too (20261226T1230)', async () => {
+    await a`INSERT INTO public.users (id, name, phone, position_id) VALUES (20, 'ABD KHALID BIN TA ARIF', '+60111', 1)`;
+    await a`UPDATE scm.drivers SET name = 'Khalid' WHERE user_id = 20`;
+    await applyMigration(a, '_scm_helpers_full_name.sql');
+    await applyMigration(a, '_scm_drivers_full_name.sql');
+    const row = async (t: 'drivers' | 'helpers', id: number) =>
+      (await a`SELECT name, full_name FROM ${a(`scm.${t}`)} WHERE user_id = ${id}`)[0];
+    expect(await row('drivers', 20)).toEqual({ name: 'Khalid', full_name: 'ABD KHALID BIN TA ARIF' });
+    await a`UPDATE public.users SET phone = '+60222' WHERE id = 20`;
+    expect(await row('drivers', 20)).toEqual({ name: 'Khalid', full_name: 'ABD KHALID BIN TA ARIF' });
+    await a`UPDATE public.users SET name = 'ABD KHALID' WHERE id = 20`;
+    expect(await row('drivers', 20)).toEqual({ name: 'Khalid', full_name: 'ABD KHALID' });
+    await a`INSERT INTO public.users (id, name, position_id) VALUES (21, 'MCF 3084', 2), (22, 'SOWKAT ALI', 4)`;
+    expect(await row('drivers', 21)).toEqual({ name: 'MCF 3084', full_name: 'MCF 3084' });
+    await a`UPDATE scm.helpers SET name = 'Ali' WHERE user_id = 22`;
+    await a`UPDATE public.users SET phone = '+60333' WHERE id = 22`;
+    expect(await row('helpers', 22)).toEqual({ name: 'Ali', full_name: 'SOWKAT ALI' });
   });
 });

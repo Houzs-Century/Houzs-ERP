@@ -407,6 +407,7 @@ export type TripChange = {
 export type TripRowOut = {
   id: number;
   source: "SHEET" | "PLANNING" | "MANUAL";
+  origin?: "DO" | "PROJECT" | "JOB" | null;
   tripDate: string;
   docNo: string;
   transferTo: string;

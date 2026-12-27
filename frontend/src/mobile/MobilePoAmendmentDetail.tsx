@@ -325,7 +325,7 @@ export function MobilePoAmendmentDetail({
         {!isPending && !error && amendment && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {status === "REJECTED" && (
-              <div className="card" style={{ padding: 12, borderColor: "#e6cccc" }}>
+              <div className="card" style={{ padding: 12, borderColor: "var(--hz-dk-err-line, #e6cccc)" }}>
                 <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--red)" }}>
                   {amendment.resolution === "WITHDRAWN" ? "Withdrawn by the requester." : "Rejected — the PO keeps its prior revision."}
                 </div>

@@ -83,6 +83,17 @@ describe("the prompt says where MRP is sending each PO now (owner 2026-11-19)", 
     expect(msg).toContain("Be careful");
     expect(msg).toContain("would order the same goods twice");
   });
+  test("a received PO is described as stock, never as 'not given to any order yet' (2990-PO-2611-131)", () => {
+    const hr = { itemCode: "ANNSA-HEADREST", soDocNo: "2990-SO-2609-030", poNumber: "2990-PO-2611-131", assignedTo: [], coversThisSo: false, orderedQty: 1, receivedQty: 1 };
+    const msg = `409 ${JSON.stringify({ error: "so_has_po", poNumbers: ["2990-PO-2611-131"], lines: [
+      { ...hr, itemCode: "ANNSA-2S" }, hr, hr,
+    ] })}`;
+    const text = soHasPoMessage(msg);
+    expect(text.startsWith("This order's PO (2990-PO-2611-131) has already been received, so nothing more is coming from it.")).toBe(true);
+    expect(text).toContain("Ordered on 2990-PO-2611-131 - already received, nothing more is coming from it");
+    expect(text).not.toContain("not given to any order yet");
+    expect(text).not.toContain("given to other orders");
+  });
   test("an unread assignment keeps the prompt and says so", () => {
     const msg = soHasPoMessage(body([{ itemCode: "X", soDocNo: "S", poNumber: "P", assignedTo: null, coversThisSo: null }], { assignmentError: "mrp_load_failed" }));
     expect(msg).toContain("We could not check where its goods are going (mrp_load_failed)");

@@ -3,6 +3,7 @@ import { Hono, type Context } from "hono";
 import type { Env } from "../types";
 import type { AuthUser } from "../services/auth";
 import { fileTypeOf } from "../lib/file-content";
+import { isStoreReviewAccount } from "../services/storeReviewGate";
 
 const app = new Hono<{ Bindings: Env }>();
 type Ctx = Context<{ Bindings: Env }>;
@@ -19,6 +20,9 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const NOT_CONNECTED = "IT Support is not connected on this system yet. Please tell IT directly for now.";
 const UNREACHABLE = "IT Support could not be reached. Please try again in a moment.";
 const NOT_FOUND = "That IT request could not be found.";
+const REMOVAL_TITLE = "Account removal request";
+const REMOVAL_OPEN = "open,in_progress,on_hold,testing,waiting_reporter";
+const REMOVAL_FAILED = "IT Support did not answer. Your request was not sent.";
 
 type Hub = { base: string; key: string; reporterId: string };
 
@@ -103,6 +107,55 @@ async function checkedFiles(files: File[]): Promise<{ files: File[] } | { refusa
   }
   return { files: checked };
 }
+
+async function openRemovalSince(hub: Hub): Promise<string | null> {
+  const res = await hubFetch(hub, `/tickets?status=${REMOVAL_OPEN}`);
+  const body = (await res.json()) as { tickets?: { title?: string; created_at?: string }[] };
+  if (!res.ok || !Array.isArray(body.tickets)) throw new Error(`hub answered ${res.status}`);
+  return body.tickets.find((t) => t.title === REMOVAL_TITLE)?.created_at ?? null;
+}
+
+function removalFailed(c: Ctx, err: unknown) {
+  console.warn("[it-support] account removal:", err instanceof Error ? err.message : String(err));
+  return c.json({ error: REMOVAL_FAILED }, 502);
+}
+
+app.get("/account-removal", async (c) => {
+  if (isStoreReviewAccount(c.env, c.get("user") as AuthUser)) return c.json({ sentAt: null });
+  const hub = hubFor(c);
+  if (hub instanceof Response) return hub;
+  try {
+    return c.json({ sentAt: await openRemovalSince(hub) });
+  } catch (err) {
+    return removalFailed(c, err);
+  }
+});
+
+app.post("/account-removal", async (c) => {
+  if (isStoreReviewAccount(c.env, c.get("user") as AuthUser)) return c.json({ sentAt: new Date().toISOString() }, 201);
+  const hub = hubFor(c);
+  if (hub instanceof Response) return hub;
+  const user = c.get("user") as AuthUser;
+  if (user.impersonator) return c.json({ error: "Stop signing in as this member first. Only they can ask for their account to be removed." }, 403);
+  try {
+    const open = await openRemovalSince(hub);
+    if (open) return c.json({ sentAt: open });
+    const name = user.name?.trim() || user.email;
+    const out = new FormData();
+    out.set("title", REMOVAL_TITLE);
+    out.set("description", `${name} (${user.email}) asks for their Houzs ERP account to be removed. Please contact them. Nothing has been deleted or switched off.`);
+    out.set("type", "development");
+    out.set("priority", "medium");
+    out.set("reporter_name", name);
+    out.set("reporter_email", user.email);
+    if (user.department_name) out.set("reporter_department", user.department_name);
+    const res = await hubFetch(hub, "/tickets", { method: "POST", body: out });
+    if (!res.ok) throw new Error(`hub answered ${res.status}`);
+    return c.json({ sentAt: new Date().toISOString() }, 201);
+  } catch (err) {
+    return removalFailed(c, err);
+  }
+});
 
 app.get("/status", (c) => {
   const hub = hubFor(c);

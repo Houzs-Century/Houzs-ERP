@@ -32,6 +32,8 @@
    test deliberately — they are proven in production, and switching them would
    silently change which rows are swept on any row whose item company disagrees
    with its header's. Prove that set is empty before unifying them. */
+import { companyClause } from './consumption-company.mjs';
+
 export const ARMS = [
   { name: "SO", t: "scm.mfg_sales_order_items", ex: "SELECT 1 FROM scm.mfg_sales_orders h WHERE h.doc_no = i.doc_no AND h.company_id = $1" },
   { name: "PO", t: "scm.purchase_order_items", ex: "SELECT 1 FROM scm.purchase_orders h WHERE h.id = i.purchase_order_id AND h.company_id = $1" },
@@ -250,7 +252,7 @@ export const repointVariantKey = async (client, co, from, to) => Promise.all((aw
   const r = await client.unsafe(
     `UPDATE ${arm.t}
         SET ${arm.c} = replace(${arm.c}, 'fabriccode=' || $2, 'fabriccode=' || $3)
-      WHERE company_id = $1
+      WHERE ${companyClause(arm.t, '$1')}
         AND ('|' || COALESCE(${arm.c}, '') || '|') LIKE ('%|fabriccode=' || $2 || '|%')`,
     [co, String(from).toLowerCase(), String(to).toLowerCase()]);
   return { arm: arm.name, n: r.count };

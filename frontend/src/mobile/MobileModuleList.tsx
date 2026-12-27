@@ -385,14 +385,14 @@ export function MobileModuleList({
           </div>
           {onNew && (
             <button onClick={onNew} className="iconbtn" aria-label={`New ${config.title}`}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
             </button>
           )}
         </div>
 
         <div className="hdr-row" style={{ marginTop: 11 }}>
           <div className="searchbar">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={config.placeholder ?? `Search ${config.title.toLowerCase()}`} />
           </div>
           <SearchProgress active={searchTransition.isSearching} label="Searching…" />
@@ -693,7 +693,8 @@ export const FORM_DRIVERS: FormSchema = {
   updatePath: (id) => `/drivers/${encodeURIComponent(id)}`,
   idKey: "id",
   fields: [
-    { key: "name", label: "Name", type: "text", required: true },
+    { key: "fullName", label: "Full name", type: "text", placeholder: "As on the IC or passport" },
+    { key: "name", label: "Short name (shown on the boards)", type: "text", required: true },
     { key: "phone", label: "Phone", type: "tel", required: true, placeholder: "01X-XXX XXXX" },
     { key: "icNumber", label: "IC Number", type: "text" },
     { key: "vehicle", label: "Vehicle", type: "text", placeholder: "e.g. Lorry 3-tonne" },
@@ -1081,7 +1082,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     primary: (r) => r.name,
     secondary: (r) => join(r.driver_code, formatPhone(r.phone), r.vehicle),
     right: (r) => (r.in_house ? "In-house" : "Outsource"),
-    search: (r) => join(r.name, r.driver_code, r.phone, r.vehicle),
+    search: (r) => join(r.name, r.full_name, r.driver_code, r.phone, r.vehicle),
     pill: (r) => (pick(r, "inHouse", "in_house") ? "In-house" : "Outsource"),
     variant: "person",
     avatar: (r) => r.name ?? "",
@@ -1090,6 +1091,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
       [(r) => formatPhone(pick(r, "phone")) || "—", "Phone"],
       [(r) => pick(r, "driverCode", "driver_code") ?? "—", "Code"],
       [(r) => pick(r, "vehicle") ?? "—", "Vehicle"],
+      [(r) => pick(r, "fullName", "full_name") ?? "—", "Full name"],
     ],
     sorts: [{ key: "name", label: "Name", cmp: (a, b) => byStr(a.name, b.name) }],
     form: FORM_DRIVERS,
@@ -1104,11 +1106,12 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     primary: (r) => r.name,
     secondary: (r) => join(r.helper_code, r.contact),
     right: (r) => (r.in_house ? "In-house" : "Outsource"),
-    search: (r) => join(r.name, r.helper_code, r.contact),
+    search: (r) => join(r.name, r.full_name, r.helper_code, r.contact),
     pill: (r) => (pick(r, "inHouse", "in_house") ? "In-house" : "Outsource"),
     fields: [
       [(r) => pick(r, "contact") ?? "—", "Contact"],
       [(r) => pick(r, "helperCode", "helper_code") ?? "—", "Code"],
+      [(r) => pick(r, "fullName", "full_name") ?? "—", "Full name"],
     ],
     sorts: [{ key: "name", label: "Name", cmp: (a, b) => byStr(a.name, b.name) }],
   },

@@ -249,8 +249,9 @@ describe("dedup upsert", () => {
     expect(rows.length).toBe(2);
     expect(rows[0].dedup_hash).toBe(rows[1].dedup_hash);
 
+    const admin = await seedUser(["*"]);
     const sum = await SELF.fetch("https://test.local/api/client-errors/summary?days=7", {
-      headers: ADMIN,
+      headers: { Authorization: admin.bearer },
     });
     expect(sum.status).toBe(200);
     const json = (await sum.json()) as {
@@ -276,15 +277,22 @@ describe("dedup upsert", () => {
 });
 
 describe("GET /summary — super-admin only", () => {
-  test("a real staff user without '*' gets 403; the wildcard admin gets 200", async () => {
+  test("a staff user without '*' and the shared service key get 403; a '*' admin gets 200", async () => {
     const staff = await seedUser(["projects.read"]);
     const denied = await SELF.fetch("https://test.local/api/client-errors/summary", {
       headers: { Authorization: staff.bearer },
     });
     expect(denied.status).toBe(403);
 
-    const ok = await SELF.fetch("https://test.local/api/client-errors/summary", {
+    // The shared service key reads two smoke-check paths only (serviceKeyScope.ts).
+    const viaKey = await SELF.fetch("https://test.local/api/client-errors/summary", {
       headers: ADMIN,
+    });
+    expect(viaKey.status).toBe(403);
+
+    const admin = await seedUser(["*"]);
+    const ok = await SELF.fetch("https://test.local/api/client-errors/summary", {
+      headers: { Authorization: admin.bearer },
     });
     expect(ok.status).toBe(200);
   });

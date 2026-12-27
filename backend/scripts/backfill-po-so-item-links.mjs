@@ -166,7 +166,7 @@ try {
            AND m.batch_no IS NOT NULL
            AND m.source_doc_id IS NOT NULL
       ), con AS (
-        SELECT DISTINCT l.batch_no AS po_number, c.company_id, c.source_doc_id AS do_id,
+        SELECT DISTINCT l.batch_no AS po_number, l.company_id, c.source_doc_id AS do_id,
                c.item_code
           FROM scm.inventory_lot_consumptions c
           JOIN scm.inventory_lots l ON l.id = c.lot_id

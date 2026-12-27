@@ -350,3 +350,43 @@ describe("/api/it-support", () => {
     expect((await app.request("/api/it-support/attachments/12")).status).toBe(502);
   });
 });
+
+describe("/api/it-support/account-removal", () => {
+  function removalHub(): { reporter: string | null; title: unknown; name: unknown; created_at: string }[] {
+    const filed: { reporter: string | null; title: unknown; name: unknown; created_at: string }[] = [];
+    vi.stubGlobal("fetch", async (_url: unknown, init: RequestInit = {}) => {
+      const reporter = new Headers(init.headers).get("X-Reporter-Id");
+      if (init.method === "POST") {
+        const form = init.body as FormData;
+        filed.push({ reporter, title: form.get("title"), name: form.get("reporter_name"), created_at: "2026-12-27T01:00:00.000Z" });
+        return json({ code: "HC-0001" }, 201);
+      }
+      return json({ tickets: filed.filter((f) => f.reporter === reporter) });
+    });
+    return filed;
+  }
+  const send = (user: unknown) =>
+    appAs(user).request("/api/it-support/account-removal?user=99", { method: "POST", body: JSON.stringify({ reporter_name: "Boss" }) });
+
+  test("filed as the session's person, one open at a time", async () => {
+    const filed = removalHub();
+    expect((await send(AINA)).status).toBe(201);
+    const again = await send(AINA);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ sentAt: "2026-12-27T01:00:00.000Z" });
+    expect(filed).toEqual([{ reporter: "42", title: "Account removal request", name: "Aina", created_at: "2026-12-27T01:00:00.000Z" }]);
+  });
+
+  test("refused while signed in as someone else", async () => {
+    const filed = removalHub();
+    expect((await send({ ...AINA, impersonator: { id: 1 } })).status).toBe(403);
+    expect(filed).toEqual([]);
+  });
+
+  test("a hub that does not answer is a failure, not a sent request", async () => {
+    fakeHub(() => Promise.reject(new Error("network")));
+    const res = await send(AINA);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "IT Support did not answer. Your request was not sent." });
+  });
+});

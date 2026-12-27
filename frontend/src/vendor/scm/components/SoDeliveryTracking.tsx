@@ -15,6 +15,8 @@ import {
 
 const MAPS_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? "";
 const TEAL = "rgb(22,105,95)";
+const TEAL_TEXT = "var(--hz-dk-primary-ink, rgb(22,105,95))";
+const MUTED_TEXT = "var(--hz-dk-ink-secondary, rgb(65,69,57))";
 const AMBER = "rgb(161,106,46)";
 const BLUE = "#2563eb";
 const MAX_FIT_ZOOM = 16;
@@ -218,7 +220,7 @@ function Legend({ earlier, color }: { earlier: boolean; color: string }) {
 
 function Status({ live, stale, road, nowMs, short, head }: { live: LiveDo; stale: boolean; road: ReturnType<typeof useRoad>; nowMs: number; short: boolean; head: boolean }) {
   const label = !head ? null : <div className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.18em] text-ink-muted">Estimated arrival</div>;
-  const big = (t: string, muted = false) => !head ? null : <div className="mt-0.5 text-[24px] font-bold" style={{ color: muted ? "rgb(65,69,57)" : TEAL }}>{t}</div>;
+  const big = (t: string, muted = false) => !head ? null : <div className="mt-0.5 text-[24px] font-bold" style={{ color: muted ? MUTED_TEXT : TEAL_TEXT }}>{t}</div>;
   const posAge = live.position ? minutesSince(live.position.recordedAt, nowMs) : 0;
   if (stale) {
     return (
@@ -285,7 +287,7 @@ function SheetRow({ l, many, nowMs, faded, picked, onPick }: { l: MapLorry; many
           aria-pressed={picked}
           onClick={onPick ?? undefined}
           className="mb-1 flex min-h-[44px] w-full cursor-pointer items-center gap-2 rounded-md px-1.5 text-left text-[12px] font-semibold text-ink"
-          style={{ background: picked ? "rgb(241,245,249)" : undefined }}
+          style={{ background: picked ? "var(--hz-dk-surface-2, rgb(241,245,249))" : undefined }}
         >
           <span className="inline-block h-2.5 w-2.5 flex-none rounded-full" style={{ background: l.color }} />
           <span className="min-w-0 flex-1 truncate">{[l.d.doNumber ?? "DO", l.d.lorry?.plate ? `Lorry ${l.d.lorry.plate}` : null].filter(Boolean).join(" · ")}</span>
@@ -319,9 +321,9 @@ function FullMap({ docNo, dos, nowMs, onClose }: { docNo: string; dos: TrackedDo
   const center = first ? { lat: first.lat, lng: first.lng } : { lat: 3.139, lng: 101.6869 };
   const age = one?.live.position ? minutesSince(one.live.position.recordedAt, nowMs) : 0;
   return createPortal(
-    <div role="dialog" aria-label={`Map for ${docNo}`} className="fixed inset-0 z-[1000] flex flex-col bg-white">
+    <div role="dialog" aria-label={`Map for ${docNo}`} className="fixed inset-0 z-[1000] flex flex-col bg-surface text-ink">
       <div className="flex h-16 flex-none items-center gap-2.5 border-b border-border px-3">
-        <button type="button" aria-label="Close map" onClick={onClose} className="flex h-9 w-9 flex-none items-center justify-center rounded-full border border-border bg-white"><X size={18} /></button>
+        <button type="button" aria-label="Close map" onClick={onClose} className="flex h-9 w-9 flex-none items-center justify-center rounded-full border border-border bg-surface"><X size={18} /></button>
         <div className="min-w-0">
           <div className="flex items-center gap-2"><span className="text-[15px] font-bold text-ink">{docNo}</span>{one ? <Chip k={chipOf(one.d)} /> : null}</div>
           {sub ? <div className="truncate text-[12px] text-ink-muted">{sub}</div> : null}
@@ -339,7 +341,7 @@ function FullMap({ docNo, dos, nowMs, onClose }: { docNo: string; dos: TrackedDo
           </span>
         ) : null}
       </div>
-      <div className="relative -mt-4 flex max-h-[45%] flex-none flex-col rounded-t-2xl bg-white px-4 pb-4 pt-2.5" style={{ boxShadow: "0 -2px 12px rgba(0,0,0,0.12)", paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
+      <div className="relative -mt-4 flex max-h-[45%] flex-none flex-col rounded-t-2xl bg-surface px-4 pb-4 pt-2.5" style={{ boxShadow: "0 -2px 12px rgba(0,0,0,0.12)", paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
         <div className="mx-auto mb-2.5 h-1 w-9 flex-none rounded bg-border" />
         <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto overflow-x-hidden pr-2">
           {lorries.map((l) => <SheetRow key={l.d.doId} l={l} many={many} nowMs={nowMs} faded={isFaded(l.d.doId)} picked={picked === l.d.doId} onPick={pickers.get(l.d.doId) ?? null} />)}
@@ -378,7 +380,7 @@ function RowEta({ d, live, nowMs }: { d: TrackedDo; live: LiveDo; nowMs: number 
   } else if (live.customer && !road.isError) big = "…";
   return (
     <div className="flex-none text-right">
-      <div className="text-[17px] font-bold leading-tight" style={{ color: muted ? "rgb(65,69,57)" : TEAL }}>{big}</div>
+      <div className="text-[17px] font-bold leading-tight" style={{ color: muted ? MUTED_TEXT : TEAL_TEXT }}>{big}</div>
       {small ? <div className="text-[11px] text-ink-muted">{small}</div> : null}
     </div>
   );
@@ -396,7 +398,7 @@ function DoDetail({ d, nowMs, today, mapsOk }: { d: TrackedDo; nowMs: number; to
   if (!live) body = <div className="text-[13px] text-ink-secondary">{closedLine(d, today)}</div>;
   else if (!live.position) {
     body = (
-      <div className="rounded-md border px-3 py-2.5 text-[13px] text-ink-secondary" style={{ background: "rgb(246,241,233)", borderColor: "rgb(229,214,190)" }}>
+      <div className="rounded-md border px-3 py-2.5 text-[13px] text-ink-secondary" style={{ background: "var(--hz-dk-warning-bg, rgb(246,241,233))", borderColor: "var(--hz-dk-warning-line, rgb(229,214,190))" }}>
         <b className="font-semibold text-ink">Arriving soon.</b> The lorry’s live position is not available right now. This section updates by itself.
       </div>
     );
@@ -421,7 +423,7 @@ function DoRow({ d, color, nowMs, today, mapsOk, first, expanded, onToggle }: {
         {color ? <span className="inline-block h-2.5 w-2.5 flex-none rounded-full" style={{ background: color }} /> : null}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[14px] font-semibold" style={{ color: TEAL }}>{d.doNumber ?? "DO"}</span>
+            <span className="text-[14px] font-semibold" style={{ color: TEAL_TEXT }}>{d.doNumber ?? "DO"}</span>
             <Chip k={chipOf(d)} />
           </div>
           <div className="mt-1 truncate text-[12px] text-ink-muted">{rowLine(d, today)}</div>

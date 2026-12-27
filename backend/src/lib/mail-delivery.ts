@@ -29,6 +29,8 @@ export function failureReason(outboxStatus: string | null, lastError: string | n
 
 interface PendingDeliveryRow {
   id: string;
+  thread_id: string;
+  company_id: number | null;
   provider_id: string;
   subject: string | null;
   to_addresses: string | null;
@@ -60,7 +62,7 @@ async function noticeBounce(env: Env, row: PendingDeliveryRow): Promise<void> {
     category: "WARNING",
     title: `Email bounced: ${subject}`,
     body: `Your email${recipients ? ` to ${recipients}` : ""} could not be delivered. Check the address in Mail Center and send it again.`,
-    source: "mail_bounce",
+    source: `mail_bounce:${row.company_id ?? ""}:${row.thread_id}`,
   });
 }
 
@@ -74,7 +76,7 @@ export async function refreshOutboundDelivery(
   const finalPlaceholders = FINAL_DELIVERY_EVENTS.map(() => "?").join(", ");
   const rows = await db
     .prepare(
-      `SELECT m.id, COALESCE(m.provider_message_id, o.provider_id) AS provider_id,
+      `SELECT m.id, m.thread_id, m.company_id, COALESCE(m.provider_message_id, o.provider_id) AS provider_id,
               m.subject, m.to_addresses, m.sent_by_user_id, m.delivery_status
          FROM email_messages m
          LEFT JOIN email_outbox o ON o.id = m.outbox_id

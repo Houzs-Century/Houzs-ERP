@@ -1,235 +1,193 @@
-import { useMemo, useState } from "react";
-import { api } from "../api/client";
-import { relativeTime, parseDate, todayInAppTz } from "../lib/utils";
-import {
-  useNotifications,
-  type NotificationItem,
-} from "../hooks/useNotifications";
+import { useState } from "react";
+import { hrRequestNotice, type HrRequestNotice, type SystemNoticeLink } from "../components/systemNoticeLink";
+import type { NoticeApproval } from "../components/useAnnouncementBanner";
+import { TODO_ROWS, UPDATE_ROWS, type NoticeRow } from "../components/notificationGroups";
+import { useNotificationGroups } from "../hooks/useNotificationGroups";
+import { cn } from "../lib/utils";
+import { localizeAnnouncement, useMobileLang } from "./mobileI18n";
 import "./mobile.css";
 
-function ActivityIcon({ action }: { action: string }) {
-  const common = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "#16695f", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
-  switch (action) {
-    case "stage_change":
-      return <svg {...common}><path d="M3 3v18h18" /><path d="m19 9-5 5-4-4-3 3" /></svg>;
-    case "created":
-      return <svg {...common}><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></svg>;
-    case "checklist_status":
-    case "checklist_add":
-    case "checklist_remove":
-      return <svg {...common}><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>;
-    case "finance_edit":
-      return <svg {...common}><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /></svg>;
-    case "archived":
-    case "restored":
-      return <svg {...common}><rect x="3" y="4" width="18" height="4" rx="1" /><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4" /></svg>;
-    case "note":
-      return <svg {...common}><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" /></svg>;
-    default:
-      return <svg {...common}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></svg>;
-  }
-}
+type Props = {
+  onBack: () => void;
+  onOpenProject: (id: number) => void;
+  onOpenAnnouncement: (id: string) => void;
+  onOpenHrRequest: (notice: HrRequestNotice) => void;
+  onOpenApproval: (approval: NoticeApproval | null, link: SystemNoticeLink) => void;
+};
 
-function activityLine(a: NotificationItem): string {
-  const who = a.user_name ? `${a.user_name} · ` : "";
-  switch (a.action) {
-    case "note":
-      return `${who}${a.note || "…"}`;
-    case "stage_change":
-      return `${who}Stage ${a.from_value || "?"} → ${a.to_value || "?"}`;
-    case "created":
-      return `${who}Created the project`;
-    case "checklist_status":
-      return `${who}${a.note || "Updated checklist"}`;
-    case "checklist_add":
-      return `${who}Added a checklist item`;
-    case "checklist_remove":
-      return `${who}Removed a checklist item`;
-    case "finance_edit":
-      return `${who}Updated finance`;
-    case "archived":
-      return `${who}Archived the project`;
-    case "restored":
-      return `${who}Restored the project`;
-    default:
-      return `${who}${a.action}${a.note ? ` · ${a.note}` : ""}`;
-  }
-}
+const TITLE = "block text-[14px] font-[650] leading-[1.4] text-ink";
+const LINK = "border-0 bg-transparent text-[13px] font-[650] text-primary disabled:text-ink-muted";
+const SECTION = "flex min-h-[44px] items-center gap-2 border-b border-border-subtle bg-surface-2 px-[15px] text-[13px] font-bold text-ink";
+const PLAIN_BUTTON = "block w-full border-0 bg-transparent p-0 text-left";
 
-/**
- * Mobile Inbox (notifications feed). Presentation ported VERBATIM from the
- * owner's mobile design prototype (`#inbox` section + `renderInbox`) using the
- * design system classes now in mobile.css (`.hdr` `.ey` `.card` `.scroll`),
- * wired to the shared NotificationsProvider — the same unread activity rows the
- * desktop bell popover and /notifications page show.
- *
- * "Mark all read" mirrors the desktop chat behaviour: there is no bulk
- * endpoint, so we POST /api/projects/:id/read for every project that still
- * carries an unread count (the same call ProjectChat makes on mount), then
- * reload the feed.
- */
-export function MobileInbox({
-  onOpen,
-  onBack,
-}: {
-  onOpen?: (item: NotificationItem) => void;
-  onBack?: () => void;
-}) {
-  const { feed, totalUnread, unreadByProject, loadFailed, reload, markAllRead } = useNotifications();
-  const [marking, setMarking] = useState(false);
-
-  const { today, earlier } = useMemo(() => {
-    const t = todayInAppTz();
-    const isToday = (iso: string) => {
-      const d = parseDate(iso);
-      if (!d) return false;
-      return (
-        new Intl.DateTimeFormat("en-CA", {
-          timeZone: "Asia/Kuala_Lumpur",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-        }).format(d) === t
-      );
-    };
-    const today: NotificationItem[] = [];
-    const earlier: NotificationItem[] = [];
-    for (const item of feed) (isToday(item.created_at) ? today : earlier).push(item);
-    return { today, earlier };
-  }, [feed]);
-
-  const [markError, setMarkError] = useState<string | null>(null);
-  const markAll = async () => {
-    if (marking) return;
-    setMarking(true);
-    setMarkError(null);
-    try {
-      const { ok, failed } = await markAllRead();
-      if (failed > 0) {
-        setMarkError(
-          ok > 0
-            ? `Marked ${ok}, but ${failed} couldn't be marked read. Pull to refresh and try again.`
-            : "Couldn't mark these read. Pull to refresh and try again.",
-        );
-      }
-    } catch (e) {
-      setMarkError(e instanceof Error ? e.message : "Couldn't mark these read.");
-    } finally {
-      setMarking(false);
-    }
-  };
-
+function RowText({ row }: { row: NoticeRow }) {
   return (
-    <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
-      <header className="hdr">
-        {onBack && (
-          <button onClick={onBack} className="back" style={{ marginBottom: 7 }}>
-            <span className="chev">{"‹"}</span> Menu
-          </button>
-        )}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <div className="eyebrow">Activity</div>
-            <div className="scr-title">Inbox</div>
-          </div>
-          <button
-            onClick={markAll}
-            disabled={marking || totalUnread === 0}
-            style={{
-              display: "flex", alignItems: "center", gap: 5, height: 34, padding: "0 12px",
-              border: "1px solid var(--hz-c-border)", borderRadius: 9, background: "var(--hz-c-surface-2)", color: "var(--hz-c-ink-secondary)",
-              fontFamily: "inherit", fontSize: 12, fontWeight: 700,
-              cursor: marking || totalUnread === 0 ? "default" : "pointer",
-              opacity: totalUnread === 0 ? 0.5 : 1,
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
-            {marking ? "Marking…" : "Mark all read"}
-          </button>
-        </div>
-        {markError && (
-          <div style={{ marginTop: 8, fontSize: 11.5, lineHeight: 1.35, color: "var(--red, var(--hz-c-err))" }}>
-            {markError}
-          </div>
-        )}
-      </header>
+    <span className="flex min-w-0 flex-col gap-[3px]">
+      <span className="flex items-center gap-1.5">
+        <span
+          className={cn(
+            "rounded-full px-[7px] py-px text-[9.5px] font-bold uppercase tracking-[.05em]",
+            row.labelCls ?? "border border-border bg-surface-dim text-ink-secondary",
+          )}
+        >
+          {row.label}
+        </span>
+        <span className={cn("ml-auto shrink-0 text-[11px]", row.late ? "font-[650] text-err" : "text-ink-muted")}>{row.when}</span>
+      </span>
+      <span className={TITLE}>{row.title}</span>
+      {row.detail && <span className="block whitespace-pre-wrap break-words text-[12.5px] leading-[1.45] text-ink-secondary">{row.detail}</span>}
+      {row.status && <span className="text-[12.5px] font-[650] text-ink-secondary">{row.status}</span>}
+    </span>
+  );
+}
 
-      <div className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 120 }}>
-        {feed.length === 0 && loadFailed ? (
-          <div className="empty">
-            <div className="empty-t">We couldn't load your notifications.</div>
-            <div className="empty-s">This is not the same as having none. Pull down to try again.</div>
-          </div>
-        ) : feed.length === 0 ? (
-          <div className="empty">
-            <div className="empty-t">You're all caught up.</div>
-            <div className="empty-s">New activity shows up here.</div>
-          </div>
-        ) : (
-          <>
-            {today.length > 0 && (
-              <div>
-                <div className="ey" style={{ color: "var(--hz-c-ink-muted)", margin: "0 2px 9px" }}>Today</div>
-                <div className="card" style={{ overflow: "hidden", marginBottom: 14 }}>
-                  {today.map((item, i) => (
-                    <Row key={item.id} item={item} first={i === 0} unread={(unreadByProject[item.project_id] ?? 0) > 0} onOpen={onOpen} />
-                  ))}
-                </div>
-              </div>
-            )}
-            {earlier.length > 0 && (
-              <div>
-                <div className="ey" style={{ color: "var(--hz-c-ink-muted)", margin: "0 2px 9px" }}>Earlier</div>
-                <div className="card" style={{ overflow: "hidden" }}>
-                  {earlier.map((item, i) => (
-                    <Row key={item.id} item={item} first={i === 0} unread={(unreadByProject[item.project_id] ?? 0) > 0} onOpen={onOpen} />
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </div>
+function ShowAll({ total, limit, open, onToggle }: { total: number; limit: number; open: boolean; onToggle: () => void }) {
+  if (total <= limit) return null;
+  return (
+    <button type="button" onClick={onToggle} aria-expanded={open} className="min-h-[46px] w-full border-0 border-b border-solid border-border-subtle bg-surface text-[13px] font-[650] text-primary">
+      {open ? "Show fewer" : `Show all ${total}`}
+    </button>
+  );
+}
+
+function Nothing({ title, hint }: { title: string; hint: string }) {
+  return (
+    <div className="border-b border-border-subtle bg-surface px-[15px] py-6 text-center text-[12.5px] text-ink-secondary">
+      <b className="mb-0.5 block text-[13.5px] text-ink">{title}</b>
+      {hint}
     </div>
   );
 }
 
-function Row({
-  item, first, unread, onOpen,
-}: {
-  item: NotificationItem;
-  first: boolean;
-  unread: boolean;
-  onOpen?: (item: NotificationItem) => void;
-}) {
-  const title = item.project_name || item.project_code || "Project";
-  return (
-    <button
-      onClick={() => onOpen?.(item)}
-      style={{
-        display: "flex", alignItems: "center", gap: 11, width: "100%", textAlign: "left",
-        background: "none", border: "none", borderTop: first ? "none" : "1px solid #e3e6e0",
-        padding: "11px 13px", cursor: onOpen ? "pointer" : "default", fontFamily: "inherit",
-      }}
-    >
-      <span style={{ width: 8, height: 8, flex: "none", borderRadius: "50%", background: "#b23a3a", visibility: unread ? "visible" : "hidden" }} />
-      <span style={{ width: 32, height: 32, flex: "none", borderRadius: 9, background: "var(--hz-c-surface-2)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <ActivityIcon action={item.action} />
-      </span>
-      <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontSize: 13, fontWeight: unread ? 800 : 600, color: "var(--hz-c-ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {title}
-          {item.brand && (
-            <span className="money" style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 400, color: "var(--hz-c-ink-soft)" }}>{item.brand}</span>
+/** The phone's one page for every notice, in the same two groups as the bell on the computer. */
+export function MobileInbox({ onBack, onOpenProject, onOpenAnnouncement, onOpenHrRequest, onOpenApproval }: Props) {
+  const groups = useNotificationGroups();
+  const lang = useMobileLang();
+  const [allTodo, setAllTodo] = useState(false);
+  const [allUpdates, setAllUpdates] = useState(false);
+  const { todo, updates, otherProjects, newUpdates, loading, loadFailed, actionError } = groups;
+  const known = !loading && !loadFailed;
+
+  const inReaderLanguage = (row: NoticeRow): NoticeRow => {
+    if (!row.notice) return row;
+    const text = localizeAnnouncement(row.notice, lang);
+    if (!text.isTranslated) return row;
+    return { ...row, title: text.title, detail: row.kind === "system" && row.detail ? text.body : row.detail };
+  };
+
+  const openerOf = (row: NoticeRow): (() => void) | null => {
+    const { projectId, notice } = row;
+    if (projectId != null) return () => onOpenProject(projectId);
+    if (!notice) return null;
+    if (row.kind === "announcement") return () => onOpenAnnouncement(notice.id);
+    const hr = hrRequestNotice(notice.source);
+    if (hr) return () => { groups.markRead(row); onOpenHrRequest(hr); };
+    const { approval } = notice;
+    const { link } = row;
+    if (!link || (!approval && !/^\/(projects|mail-center)\//.test(link.to))) return null;
+    return () => {
+      if (!row.openKeeps) groups.markRead(row);
+      onOpenApproval(approval ?? null, link);
+    };
+  };
+
+  const todoRow = (raw: NoticeRow) => {
+    const row = inReaderLanguage(raw);
+    const open = openerOf(row);
+    const human = row.kind === "announcement";
+    const action = human ? "Acknowledge" : open ? "Open" : "Mark read";
+    return (
+      <div key={row.key} className="grid grid-cols-[auto_1fr] gap-2.5 border-b border-border-subtle bg-surface px-[15px] py-3">
+        <span className="mt-1.5 h-[7px] w-[7px] rounded-full bg-err" />
+        <div className="min-w-0">
+          {open ? <button type="button" onClick={open} className={PLAIN_BUTTON}><RowText row={row} /></button> : <RowText row={row} />}
+          <button
+            type="button"
+            onClick={() => (action === "Open" && open ? open() : groups.markRead(row))}
+            aria-label={`${action}: ${row.fullTitle}`}
+            className={cn(
+              "mt-2 min-h-[44px] rounded-md border border-solid border-primary px-4 text-[13px] font-bold",
+              row.late ? "bg-primary text-white" : "bg-surface text-primary",
+            )}
+          >
+            {action}
+          </button>
+          {row.openKeeps && open && (
+            <button type="button" onClick={() => groups.markRead(row)} aria-label={`Mark read: ${row.fullTitle}`} className={cn(LINK, "ml-3 min-h-[44px]")}>Mark read</button>
           )}
-        </span>
-        <span style={{ display: "block", fontSize: 11.5, color: "var(--hz-c-ink-muted)", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {activityLine(item)}
-        </span>
-      </span>
-      <span className="money" style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", flex: "none" }} title={item.created_at}>
-        {relativeTime(item.created_at)}
-      </span>
-    </button>
+        </div>
+      </div>
+    );
+  };
+
+  const updateRow = (raw: NoticeRow) => {
+    const row = inReaderLanguage(raw);
+    const open = openerOf(row);
+    const tap = open || row.unread ? () => { groups.markRead(row); open?.(); } : null;
+    const cls = cn("grid w-full grid-cols-[auto_1fr] gap-2.5 border-0 border-b border-solid border-border-subtle px-[15px] py-3 text-left", row.unread ? "bg-primary-soft" : "bg-surface");
+    const content = (
+      <>
+        <span className={cn("mt-1.5 h-[7px] w-[7px] rounded-full", row.unread ? "bg-primary" : "bg-border")} />
+        <RowText row={row} />
+      </>
+    );
+    return tap
+      ? <button key={row.key} type="button" onClick={tap} className={cls}>{content}</button>
+      : <div key={row.key} className={cls}>{content}</div>;
+  };
+
+  const waiting = <div className="border-b border-border-subtle bg-surface py-6 text-center text-[12.5px] text-ink-muted">Loading…</div>;
+
+  return (
+    <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
+      <header className="hdr">
+        <button type="button" onClick={onBack} className="back" style={{ marginBottom: 7 }}>
+          <span className="chev">{"‹"}</span> Back
+        </button>
+        <div className="scr-title">Notifications</div>
+      </header>
+
+      <div className="scroll hz-scroll" style={{ paddingBottom: 120 }}>
+        {loadFailed && (
+          <div role="alert" className="flex items-center gap-2.5 bg-err-bg px-[15px] text-[12.5px] text-ink">
+            <span className="py-3">Some notifications could not be loaded.</span>
+            <button type="button" onClick={groups.reload} className={cn(LINK, "ml-auto min-h-[44px] whitespace-nowrap")}>Try again</button>
+          </div>
+        )}
+        {actionError && <div role="alert" className="bg-err-bg px-[15px] py-3 text-[12.5px] text-ink">{actionError}</div>}
+
+        <section aria-label="To do">
+          <div className={SECTION}>
+            To do
+            {todo.length > 0 && <span className="rounded-full px-[7px] py-px text-[10.5px] text-white" style={{ background: "#b23a3a" }}>{todo.length}</span>}
+          </div>
+          {(allTodo ? todo : todo.slice(0, TODO_ROWS)).map(todoRow)}
+          {todo.length === 0 && loading && waiting}
+          {todo.length === 0 && known && <Nothing title="Nothing to do" hint="Approvals and notices to confirm show here." />}
+          <ShowAll total={todo.length} limit={TODO_ROWS} open={allTodo} onToggle={() => setAllTodo((v) => !v)} />
+        </section>
+
+        <section aria-label="Updates">
+          <div className={SECTION}>
+            Updates
+            {newUpdates > 0 && <span className="font-semibold text-ink-muted">{newUpdates} new</span>}
+            {newUpdates > 0 && (
+              <button type="button" onClick={groups.markUpdatesRead} disabled={groups.markingUpdates} className={cn(LINK, "ml-auto min-h-[44px]")}>
+                {groups.markingUpdates ? "Marking…" : "Mark updates read"}
+              </button>
+            )}
+          </div>
+          {(allUpdates ? updates : updates.slice(0, UPDATE_ROWS)).map(updateRow)}
+          {otherProjects > 0 && (allUpdates || updates.length <= UPDATE_ROWS) && (
+            <div className="border-b border-border-subtle bg-surface py-3 text-center text-[12.5px] text-ink-secondary">
+              {otherProjects} more {otherProjects === 1 ? "project has" : "projects have"} new updates
+            </div>
+          )}
+          {updates.length === 0 && loading && waiting}
+          {updates.length === 0 && otherProjects === 0 && known && <Nothing title="No updates yet" hint="News about your projects and cases shows here." />}
+          <ShowAll total={updates.length} limit={UPDATE_ROWS} open={allUpdates} onToggle={() => setAllUpdates((v) => !v)} />
+        </section>
+      </div>
+    </div>
   );
 }

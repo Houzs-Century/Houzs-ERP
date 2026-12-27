@@ -24,7 +24,7 @@ const LABEL: React.CSSProperties = {
   fontSize: 9, fontWeight: 700, letterSpacing: ".1em", textTransform: "uppercase", color: "var(--hz-c-ink-soft)",
 };
 const MUTED: React.CSSProperties = { fontSize: 12, color: "var(--hz-c-ink-soft)" };
-const TONE_COLOR = { red: "#b42318", green: "#2f8a5b", amber: "#8a4e0e", grey: "#9aa093" } as const;
+const TONE_COLOR = { red: "var(--hz-dk-err, #b42318)", green: "var(--hz-dk-synced, #2f8a5b)", amber: "var(--hz-dk-warning-text, #8a4e0e)", grey: "var(--hz-dk-ink-soft, #9aa093)" } as const;
 
 export function MobilePmsSalesBills({ query }: { query: MobileProjectSalesBillsQuery }) {
   const data = query.data;
@@ -69,7 +69,7 @@ export function MobilePmsSalesBills({ query }: { query: MobileProjectSalesBillsQ
           {bills.map((b, i) => {
             const st = billStatusLabel(b.match);
             return (
-              <div key={b.key} style={{ padding: "9px 12px", borderTop: i === 0 ? "none" : "1px solid #eceee9" }}>
+              <div key={b.key} style={{ padding: "9px 12px", borderTop: i === 0 ? "none" : "1px solid var(--hz-dk-border-subtle, #eceee9)" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <span className="money" style={{ fontSize: 12, fontWeight: 700, color: "var(--hz-c-ink)" }}>{b.ref_raw}</span>
                   <span style={{ flex: 1, minWidth: 60, fontSize: 12, color: "var(--hz-c-ink-secondary)" }}>{b.salesperson_name || "—"}</span>

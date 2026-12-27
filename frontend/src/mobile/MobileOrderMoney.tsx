@@ -70,9 +70,9 @@ export function ConvertSourceField({ sources: listed, into, value, onChange }: {
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4 }}>
         <ConvertOrderSearch picker={picker} into={into} onPick={(src) => { onChange(src.docNo, src.movableSen); }} onEnter={() => void addAnother()}
           ariaLabel="Another order" placeholder="Another order: number, customer or phone" className="fld-i" />
-        <button type="button" className="btn" disabled={picker.busy} onClick={() => void addAnother()}>Add</button>
+        <button type="button" className="btn" style={{ flex: "none", width: "auto", padding: "7px 16px" }} disabled={picker.busy} onClick={() => void addAnother()}>Add</button>
       </div>
-      {picker.note && <div style={{ fontSize: 10.5, color: 'var(--c-danger, #a33)', marginTop: 3 }}>{picker.note}</div>}
+      {picker.note && <div style={{ fontSize: 10.5, color: 'var(--c-danger, var(--hz-dk-err, #a33))', marginTop: 3 }}>{picker.note}</div>}
       <div style={{ fontSize: 10.5, color: "var(--mut2)", marginTop: 3 }}>
         Money already paid on that order moves here — its paid date and collector stay as they were.
       </div>

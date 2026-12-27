@@ -19,7 +19,7 @@ vi.mock("./AuthContext", () => ({
 vi.mock("../hooks/useBranding", () => ({ useBranding: () => ({ companyName: "Houzs", companyCode: "HOUZS" }) }));
 vi.mock("../components/AmbientSnow", () => ({ AmbientSnow: () => null }));
 vi.mock("../components/CompanyMark", () => ({ CompanyMark: () => null }));
-vi.mock("../mobile/useIsMobile", () => ({ useIsMobile: () => false }));
+vi.mock("../mobile/useIsMobile", () => ({ useIsMobile: () => false, useShellIsMobile: () => false }));
 
 import { ForcedPasswordChangeScreen } from "./AuthScreens";
 import { AuthGate } from "./AuthGate";

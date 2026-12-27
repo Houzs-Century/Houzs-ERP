@@ -128,9 +128,95 @@ export function planPoRelinks(sources: readonly RelinkSource[], candidates: read
   return moves;
 }
 
+const poOpen = (status: string | null | undefined): boolean => linkedPoUnits(status ?? null, 1, 0) > 0;
+
+/** A PO line (direct link) or allocation slice pointing at a cancelled sales line. */
+export type RelinkPoRow = Omit<RelinkSource, 'key' | 'sofa'> & {
+  poStatus: string | null; purchaseLocationId: string | null; receivedQty: number;
+  itemCode: string; itemGroup: string | null; variants: unknown; warehouseId: string | null;
+};
+export type RelinkSkipReason = 'partly-received' | 'po-not-open' | 'blank-variant' | 'sofa-set-incomplete';
+export type RelinkSkip = { row: RelinkPoRow; reason: RelinkSkipReason };
+
+/** Which PO rows may move, and why each other one may not. Only a row nothing has
+ *  been received against on an open PO moves; a sofa only when no part of its
+ *  cancelled set is held back. */
+export function relinkSourcesOf(
+  rows: readonly RelinkPoRow[],
+  isSofa: (itemCode: string | null, itemGroup: string | null) => boolean,
+): { sources: RelinkSource[]; skipped: RelinkSkip[] } {
+  const blockedSets = new Set<string>();
+  const skipped: RelinkSkip[] = [];
+  const keyed: Array<{ row: RelinkPoRow; source: RelinkSource }> = [];
+  for (const r of rows) {
+    if (!(r.receivedQty <= 0 && poOpen(r.poStatus))) {
+      blockedSets.add(sofaSetKey(r.fromDocNo, r.itemCode));
+      skipped.push({ row: r, reason: r.receivedQty > 0 ? 'partly-received' : 'po-not-open' });
+      continue;
+    }
+    const key = relinkKey(r.itemCode, r.itemGroup, r.variants, r.warehouseId ?? r.purchaseLocationId);
+    const sofa = isSofa(r.itemCode, r.itemGroup);
+    if (!key || r.qty <= 0) {
+      if (sofa) blockedSets.add(sofaSetKey(r.fromDocNo, r.itemCode));
+      skipped.push({ row: r, reason: 'blank-variant' });
+      continue;
+    }
+    const { ref, kind, poItemId, poId, poNumber, qty, fromSoItemId, fromDocNo } = r;
+    keyed.push({ row: r, source: { ref, kind, poItemId, poId, poNumber, qty, fromSoItemId, fromDocNo, key, sofa } });
+  }
+  const sources: RelinkSource[] = [];
+  for (const { row, source } of keyed) {
+    if (source.sofa && blockedSets.has(sofaSetKey(source.fromDocNo, source.key.split('|')[0] ?? ''))) skipped.push({ row, reason: 'sofa-set-incomplete' });
+    else sources.push(source);
+  }
+  return { sources, skipped };
+}
+
+/** Sofa when the product master says SOFA or the line's group names it. */
+export function relinkIsSofa(category: string | null | undefined, itemGroup: string | null): boolean {
+  return String(category ?? '').toUpperCase() === 'SOFA' || String(itemGroup ?? '').toUpperCase().includes('SOFA');
+}
+
+/** A live sales line as a relink candidate needs it. */
+export type RelinkSoLine = {
+  id: string; doc_no: string; item_code: string | null; item_group: string | null; variants: unknown;
+  qty: number | null; warehouse_id: string | null;
+  so: { customer_delivery_date: string | null; amended_delivery_date: string | null; customer_state: string | null; sales_location: string | null } | null;
+  dos?: Array<{ qty: number | null; do: { status: string | null } | Array<{ status: string | null }> | null }> | null;
+};
+
+/** A live line as a candidate: its warehouse (its own, else its order's), what it
+ *  still needs after delivered DOs, its delivery date and sofa set. */
+export function relinkCandidateOf(l: RelinkSoLine, masters: SoWarehouseMasters, sofa: boolean, hasPo: boolean): RelinkCandidate {
+  const so = l.so;
+  const wh = resolveLineWarehouseId(l.warehouse_id, so, masters);
+  const owed = stillOwedOf(l);
+  return {
+    id: String(l.id), docNo: String(l.doc_no),
+    key: relinkKey(l.item_code, l.item_group, l.variants, wh) ?? `__nomatch__|${l.id}`,
+    need: Math.max(0, Number.isFinite(owed) ? owed : 0),
+    deliveryDate: so ? effectiveSoDelivery({ customer_delivery_date: so.customer_delivery_date, amended_delivery_date: so.amended_delivery_date }) : null,
+    hasPo,
+    sofa,
+    setKey: sofa ? sofaSetKey(String(l.doc_no), String(l.item_code ?? '')) : '',
+  };
+}
+
+/** Splits written moves into those that stay and those to put back: a target line
+ *  now holding more PO units than the move's own goes back (a sofa set as a whole). */
+export function relinkGiveBack(landed: readonly RelinkMove[], heldAfter: ReadonlyMap<string, number>): { kept: RelinkMove[]; back: RelinkMove[] } {
+  const groupOf = (s: RelinkSource): string => (s.sofa ? sofaSetKey(s.fromDocNo, s.key.split('|')[0] ?? '') : s.ref);
+  const over = new Set(landed.filter((m) => (heldAfter.get(m.toSoItemId) ?? 0) > m.source.qty).map((m) => groupOf(m.source)));
+  return { kept: landed.filter((m) => !over.has(groupOf(m.source))), back: landed.filter((m) => over.has(groupOf(m.source))) };
+}
+
+/** The PO history note for one move. */
+export function relinkAuditNote(fromDocNo: string, qty: number, toDocNo: string): string {
+  return `Sales Order ${fromDocNo} was cancelled; ${qty} unit(s) of this PO not yet received now serve Sales Order ${toDocNo}.`;
+}
+
 type One<T> = T | T[] | null | undefined;
 const one = <T>(v: One<T>): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
-const poOpen = (status: string | null | undefined): boolean => linkedPoUnits(status ?? null, 1, 0) > 0;
 
 type PoHead = { id: string; po_number: string; status: string | null; purchase_location_id: string | null };
 type PoLineRow = {
@@ -200,29 +286,29 @@ export async function relinkOpenPoOfCancelledLines(
   if (dlErr) throw new Error(`relink cancelled line read failed: ${dlErr.message}`);
   const docOf = new Map(deadLines.map((l) => [String(l.id), String(l.doc_no)]));
 
-  const notArrived = (r: PoLineRow): boolean => Number(r.received_qty ?? 0) <= 0 && poOpen(one(r.po)?.status);
-  const blockedSets = new Set<string>();
-  const blockIfNot = (r: PoLineRow, soItemId: string | null): boolean => {
-    if (notArrived(r)) return false;
-    if (soItemId) blockedSets.add(sofaSetKey(docOf.get(soItemId) ?? '', String(r.item_code)));
-    return true;
-  };
-  type Pending = Omit<RelinkSource, 'key' | 'sofa'> & { row: PoLineRow };
-  const pending: Pending[] = [];
-  for (const r of directRows) {
-    if (slicedLineIds.has(String(r.id)) || blockIfNot(r, r.so_item_id)) continue;
+  const asRow = (r: PoLineRow, ref: string, kind: 'line' | 'slice', qty: number, soItemId: string): RelinkPoRow => {
     const po = one(r.po)!;
-    pending.push({ ref: String(r.id), kind: 'line', poItemId: String(r.id), poId: String(po.id), poNumber: String(po.po_number), qty: Math.max(0, Number(r.qty ?? 0)), fromSoItemId: String(r.so_item_id), fromDocNo: docOf.get(String(r.so_item_id)) ?? '', row: r });
+    return {
+      ref, kind, poItemId: String(r.id), poId: String(po.id), poNumber: String(po.po_number), qty: Math.max(0, qty),
+      fromSoItemId: soItemId, fromDocNo: docOf.get(soItemId) ?? '',
+      poStatus: po.status, purchaseLocationId: po.purchase_location_id, receivedQty: Number(r.received_qty ?? 0),
+      itemCode: String(r.item_code), itemGroup: r.item_group, variants: r.variants, warehouseId: r.warehouse_id,
+    };
+  };
+  const poRows: RelinkPoRow[] = [];
+  for (const r of directRows) {
+    if (slicedLineIds.has(String(r.id))) continue;
+    poRows.push(asRow(r, String(r.id), 'line', Number(r.qty ?? 0), String(r.so_item_id)));
   }
   for (const s of sliceRows) {
     const r = poLineById.get(String(s.purchase_order_item_id));
-    if (!r || !s.so_item_id || blockIfNot(r, s.so_item_id)) continue;
-    const po = one(r.po)!;
-    pending.push({ ref: String(s.id), kind: 'slice', poItemId: String(r.id), poId: String(po.id), poNumber: String(po.po_number), qty: Math.max(0, Number(s.qty)), fromSoItemId: String(s.so_item_id), fromDocNo: docOf.get(String(s.so_item_id)) ?? '', row: r });
+    if (!r || !s.so_item_id) continue;
+    poRows.push(asRow(r, String(s.id), 'slice', Number(s.qty), String(s.so_item_id)));
   }
+  const pending = poRows.filter((r) => r.receivedQty <= 0 && poOpen(r.poStatus));
   if (pending.length === 0) return [];
 
-  const codes = [...new Set(pending.map((p) => String(p.row.item_code)))];
+  const codes = [...new Set(pending.map((p) => p.itemCode))];
   const [{ data: whRows, error: whErr }, { data: stateRows, error: stErr }, { data: prodRows, error: prErr }] = await Promise.all([
     co(sb.from('warehouses').select('id, code, name')),
     co(sb.from('state_warehouse_mappings').select('state, warehouse_id')),
@@ -230,23 +316,10 @@ export async function relinkOpenPoOfCancelledLines(
   ]);
   if (whErr || stErr || prErr) throw new Error(`relink master read failed: ${(whErr ?? stErr ?? prErr).message}`);
   const masters: SoWarehouseMasters = { warehouses: whRows ?? [], stateMappings: stateRows ?? [] };
-  const catOf = new Map(((prodRows ?? []) as Array<{ code: string; category: string | null }>).map((p) => [p.code, String(p.category ?? '').toUpperCase()]));
-  const isSofa = (code: string | null, group: string | null): boolean =>
-    catOf.get(String(code ?? '')) === 'SOFA' || String(group ?? '').toUpperCase().includes('SOFA');
+  const catOf = new Map(((prodRows ?? []) as Array<{ code: string; category: string | null }>).map((p) => [p.code, p.category]));
+  const isSofa = (code: string | null, group: string | null): boolean => relinkIsSofa(catOf.get(String(code ?? '')), group);
 
-  const sources: RelinkSource[] = [];
-  for (const p of pending) {
-    const wh = p.row.warehouse_id ?? one(p.row.po)?.purchase_location_id ?? null;
-    const key = relinkKey(p.row.item_code, p.row.item_group, p.row.variants, wh);
-    const sofa = isSofa(p.row.item_code, p.row.item_group);
-    if (!key || p.qty <= 0) {
-      if (sofa) blockedSets.add(sofaSetKey(p.fromDocNo, String(p.row.item_code)));
-      continue;
-    }
-    const { row: _row, ...rest } = p;
-    sources.push({ ...rest, key, sofa });
-  }
-  const movable = sources.filter((s) => !s.sofa || !blockedSets.has(sofaSetKey(s.fromDocNo, s.key.split('|')[0] ?? '')));
+  const movable = relinkSourcesOf(poRows, isSofa).sources;
   if (movable.length === 0) return [];
 
   const { data: candByCode, error: cErr } = await chunkIn<SoLineRow>(codes, (batch, from, to) =>
@@ -263,20 +336,8 @@ export async function relinkOpenPoOfCancelledLines(
     candRows = [...candRows, ...liveOf(setRows ?? []).filter((l) => !seen.has(String(l.id)))];
   }
   const poQty = await loadLinkedPoQty(sb, RELINK_COMPANY_ID, candRows.map((l) => String(l.id)));
-  const candidates: RelinkCandidate[] = candRows.map((l) => {
-    const so = one(l.so);
-    const wh = resolveLineWarehouseId(l.warehouse_id, so, masters);
-    const sofa = isSofa(l.item_code, l.item_group);
-    return {
-      id: String(l.id), docNo: String(l.doc_no),
-      key: relinkKey(l.item_code, l.item_group, l.variants, wh) ?? `__nomatch__|${l.id}`,
-      need: Math.max(0, Number.isFinite(stillOwedOf(l)) ? stillOwedOf(l) : 0),
-      deliveryDate: so ? effectiveSoDelivery({ customer_delivery_date: so.customer_delivery_date, amended_delivery_date: so.amended_delivery_date }) : null,
-      hasPo: (poQty.get(String(l.id)) ?? 0) > 0,
-      sofa,
-      setKey: sofa ? sofaSetKey(String(l.doc_no), String(l.item_code ?? '')) : '',
-    };
-  });
+  const candidates = candRows.map((l) =>
+    relinkCandidateOf({ ...l, so: one(l.so) }, masters, isSofa(l.item_code, l.item_group), (poQty.get(String(l.id)) ?? 0) > 0));
 
   const tableOf = (s: RelinkSource) => (s.kind === 'line' ? 'purchase_order_items' : 'purchase_order_item_allocations');
   const landed: RelinkMove[] = [];
@@ -288,23 +349,19 @@ export async function relinkOpenPoOfCancelledLines(
     if (wrote?.length) landed.push(m);
   }
   const after = await loadLinkedPoQty(sb, RELINK_COMPANY_ID, landed.map((m) => m.toSoItemId));
-  const groupOf = (s: RelinkSource): string => (s.sofa ? sofaSetKey(s.fromDocNo, s.key.split('|')[0] ?? '') : s.ref);
-  const giveBack = new Set(landed.filter((m) => (after.get(m.toSoItemId) ?? 0) > m.source.qty).map((m) => groupOf(m.source)));
-  const made: RelinkMove[] = [];
-  for (const m of landed) {
+  const { kept, back } = relinkGiveBack(landed, after);
+  for (const { source: s, toSoItemId } of back) {
+    const { error } = await co(sb.from(tableOf(s)).update({ so_item_id: s.fromSoItemId })).eq('id', s.ref).eq('so_item_id', toSoItemId);
+    if (error) throw new Error(`relink give-back failed (${s.poNumber}): ${error.message}`);
+  }
+  for (const m of kept) {
     const s = m.source;
-    if (giveBack.has(groupOf(s))) {
-      const { error } = await co(sb.from(tableOf(s)).update({ so_item_id: s.fromSoItemId })).eq('id', s.ref).eq('so_item_id', m.toSoItemId);
-      if (error) throw new Error(`relink give-back failed (${s.poNumber}): ${error.message}`);
-      continue;
-    }
-    made.push(m);
     await recordEntityAudit(sb, {
       entityType: 'PURCHASE_ORDER', entityId: s.poId, entityDocNo: s.poNumber, action: 'UPDATE', actor,
       companyId: RELINK_COMPANY_ID, source: 'system',
-      note: `Sales Order ${s.fromDocNo} was cancelled; ${s.qty} unit(s) of this PO not yet received now serve Sales Order ${m.toDocNo}.`,
+      note: relinkAuditNote(s.fromDocNo, s.qty, m.toDocNo),
       fieldChanges: [fieldChange(s.kind === 'line' ? 'soItemId' : 'allocation.soItemId', s.fromSoItemId, m.toSoItemId)!],
     });
   }
-  return made;
+  return kept;
 }

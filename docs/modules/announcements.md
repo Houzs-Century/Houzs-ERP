@@ -15,6 +15,24 @@ pop-up, bell and inbox on desktop and mobile.
   shells, **never** the pop-up. A new producer needs only to pick a
   non-NULL `source`; the bell slice is `source IS NOT NULL` with no
   whitelist.
+- Bell, Notifications page and phone page (owner 2026-12-27) show two groups
+  from one rule, `noticeTodo.ts` in `frontend/src/components`: **To do**
+  (requests waiting on the reader, unread must-acknowledge posts) and
+  **Updates** (everything else, project activity one row per project). The red
+  number counts To do only; "Mark updates read" never touches To do; 3 days or
+  overdue shows red. A new producer whose notice asks for a decision is added
+  to that file, otherwise it lands in Updates.
+- A To do notice follows **the thing it asks about**, not the ack: approvals
+  (sales / purchase order change, cancellation, backdated payment, product
+  request, voucher, HR request, announcement, AI Connector) and work to finish
+  (late service case, delivery problem, lorry breakdown, trade finance, email
+  to acknowledge, team acknowledgement). `source` = `<tag>:<company>:<id>`;
+  `lib/noticeDecisions.ts` reads the record on every bell read. Undecided = To do, even past `expires_at`; the ack only
+  means "opened". Decided, withdrawn or passed on = Updates for 7 days with who
+  decided. A new To do notice needs its record in that query, and a route
+  that finishes one belongs in `middleware/noticeDecided.ts`. Not followed:
+  failed email (opened = done), sales report (own Mark read) and the
+  supervisor's email chase (the supervisor cannot open that email).
 - Human-notice approval: `DRAFT` → `PENDING_APPROVAL` → `APPROVED` (published
   and numbered) or `REJECTED` (reason required; submitter can resubmit).
   Only `APPROVED` is ever delivered — `deliverableNow()` is the single
@@ -151,8 +169,8 @@ pop-up, bell and inbox on desktop and mobile.
   `announcementModel.ts`); shared components
   `frontend/src/components/AnnouncementBanner.tsx`,
   `useAnnouncementBanner.ts`, `announcementCategory.ts`,
-  `NotificationBell.tsx` (+ its lazy `NotificationBellPopover.tsx`), `AnnouncementDashboard.tsx`,
+  `NotificationBell.tsx` (+ its lazy `NotificationBellPopover.tsx`), `NoticeGroupsView.tsx`, `AnnouncementDashboard.tsx`,
   `AnnouncementRichEditor.tsx`, `AnnouncementRichBody.tsx`;
   `frontend/src/lib/announcementStatus.ts`.
 - Mobile: `frontend/src/mobile/MobileAnnouncements.tsx`,
-  `MobileAnnouncementPopup.tsx`, `useAnnouncementUnread.ts`.
+  `MobileAnnouncementPopup.tsx`, `MobileInbox.tsx` (Notifications), `useAnnouncementUnread.ts`.

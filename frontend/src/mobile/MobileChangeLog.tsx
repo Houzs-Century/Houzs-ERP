@@ -186,7 +186,7 @@ export function MobileChangeLog({ onBack }: { onBack: () => void }) {
         {q.error && (
           <div
             style={{
-              border: "1px solid var(--danger, #b91c1c)", borderRadius: 10,
+              border: "1px solid var(--danger, var(--hz-dk-err, #b91c1c))", borderRadius: 10,
               padding: 11, fontSize: 12, marginBottom: 12,
             }}
           >

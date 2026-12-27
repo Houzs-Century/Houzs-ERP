@@ -59,7 +59,7 @@ export function PayCard({ pay, staff, convertSources, onChange, onRemove }: { pa
   return (
     /* Owner 2026-07-04 — hairline borders, matching the LineCard. */
     <div style={{ border: "1px solid var(--hz-dk-border-subtle, #eceee9)", borderRadius: 11, overflow: "hidden" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--hz-c-surface-2)", borderBottom: "1px solid #eceee9" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--hz-c-surface-2)", borderBottom: "1px solid var(--hz-dk-border-subtle, #eceee9)" }}>
         <span style={{ fontSize: 9, fontWeight: 700, color: "var(--hz-c-ink-muted)", textTransform: "uppercase", letterSpacing: ".06em" }}>Method</span>
         <select className="fld-i" style={{ flex: 1, fontWeight: 600 }} value={pay.method} onChange={(e) => onChange({ method: e.target.value })}>
           {methodOpts.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -132,9 +132,9 @@ export function PayCard({ pay, staff, convertSources, onChange, onRemove }: { pa
               title={pay.slipName || "Attach a payment slip"}
               style={{
                 width: "100%", boxSizing: "border-box", height: 38, borderRadius: 9, cursor: "pointer", fontFamily: "inherit", fontSize: 11.5, fontWeight: 700,
-                border: pay.slipPhase === "done" ? "1px solid #bcdcd7" : "1px solid #d6d9d2",
-                background: pay.slipPhase === "done" ? "#e1efed" : "#f4f6f3",
-                color: pay.slipPhase === "done" ? "#16695f" : "#414539",
+                border: pay.slipPhase === "done" ? "1px solid var(--hz-dk-primary-line, #bcdcd7)" : "1px solid var(--hz-dk-border, #d6d9d2)",
+                background: pay.slipPhase === "done" ? "var(--hz-dk-primary-soft, #e1efed)" : "var(--hz-dk-surface-2, #f4f6f3)",
+                color: pay.slipPhase === "done" ? "var(--hz-dk-primary, #16695f)" : "var(--hz-dk-ink-secondary, #414539)",
                 display: "flex", alignItems: "center", justifyContent: "center", gap: 6, overflow: "hidden",
               }}
             >

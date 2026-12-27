@@ -328,6 +328,7 @@ export function requestCancelHandler(docType: CancelDocType) {
 
     await audit(c, docType, doc, 'SUBMIT_FOR_APPROVAL', reason.reason, null);
     await notifyCancelRequest(c.env, 'raised', {
+      requestId: String((created as { id?: unknown }).id ?? '') || null,
       docType, docNumber: doc.number, reason: reason.reason, companyId,
       requesterUserId: actor.id, requesterName: actor.name, actorUserId: actor.id,
     });
@@ -381,6 +382,7 @@ export function approveCancelHandler(docType: CancelDocType) {
     const signed = `level ${level} of ${levelsFor(docType)} approved`;
     await audit(c, docType, doc, 'APPROVE', remark.remark ? `${signed} — ${remark.remark}` : signed, null);
     await notifyCancelRequest(c.env, final ? 'approved' : 'level1', {
+      requestId: open.id,
       docType, docNumber: doc.number, reason: String(open.reason ?? ''), remark: remark.remark, companyId,
       requesterUserId: Number(open.requested_by) || null, requesterName: (open.requested_by_name as string | null) ?? null,
       actorUserId: actor.id, actorName: actor.name,
@@ -420,6 +422,7 @@ export function rejectCancelHandler(docType: CancelDocType) {
 
     await audit(c, docType, doc, 'REJECT', reason.reason, null);
     await notifyCancelRequest(c.env, 'rejected', {
+      requestId: open.id,
       docType, docNumber: doc.number, reason: reason.reason, companyId,
       requesterUserId: Number(open.requested_by) || null, requesterName: (open.requested_by_name as string | null) ?? null,
       actorUserId: actor.id, actorName: actor.name,

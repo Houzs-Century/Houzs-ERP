@@ -10,6 +10,7 @@ import {
   type DeliveryProblem, type NoPhotoDelivery,
 } from '../../vendor/scm/lib/delivery-problem-queries';
 import { useProblemDecisions } from './use-problem-decisions';
+import { useRowInView } from '../../lib/rowInView';
 import { cn } from '../../lib/utils';
 import { Chip, primaryBtn, secondaryBtn } from './fleet/ui';
 
@@ -22,6 +23,8 @@ export const DriverProblems = () => {
   const view: View = params.get('view') === 'done' ? 'done' : 'open';
   const list = useDeliveryProblems(view);
   const data = list.data;
+  const focusId = params.get('problem');
+  useRowInView(focusId, !!data);
   const reasons = useDeliveryProblemConfig(true).data?.reasons ?? null;
   const [caseFor, setCaseFor] = useState<string | null>(null);
   return (
@@ -57,7 +60,7 @@ export const DriverProblems = () => {
           {g.byProblem.map((b) => (
             <div key={b.code} className="space-y-2">
               <h3 className="border-l-2 border-primary pl-2 text-[12.5px] font-semibold text-ink-secondary">{`${b.label} (${b.problems.length})`}</h3>
-              {b.problems.map((p) => <ProblemRow key={p.id} p={p} canSettle={data.canSettle} onOpenCase={() => setCaseFor(p.id)} />)}
+              {b.problems.map((p) => <ProblemRow key={p.id} p={p} focused={p.id === focusId} canSettle={data.canSettle} onOpenCase={() => setCaseFor(p.id)} />)}
             </div>
           ))}
         </section>
@@ -68,12 +71,12 @@ export const DriverProblems = () => {
   );
 };
 
-function ProblemRow({ p, canSettle, onOpenCase }: { p: DeliveryProblem; canSettle: boolean; onOpenCase: () => void }) {
+function ProblemRow({ p, focused, canSettle, onOpenCase }: { p: DeliveryProblem; focused: boolean; canSettle: boolean; onOpenCase: () => void }) {
   const { can, busy, doLabel, countDelivered, reschedule } = useProblemDecisions(p, canSettle);
   const chip = problemChip(p);
 
   return (
-    <div data-testid="driver-problem" className="rounded-xl border border-border bg-surface px-4 py-3">
+    <div data-testid="driver-problem" data-request-id={p.id} className={cn('rounded-xl border px-4 py-3', focused ? 'border-primary bg-primary-soft' : 'border-border bg-surface')}>
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
         {p.doId ? <Link to={`/scm/delivery-orders/${p.doId}`} className="font-semibold text-primary">{doLabel}</Link> : <span className="font-semibold">{doLabel}</span>}
         <Chip tone={chip.tone}>{chip.text}</Chip>

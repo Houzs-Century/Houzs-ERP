@@ -9,7 +9,13 @@ import { CrewPinForm, crewCodeInput } from "./CrewPinForm";
 beforeEach(() => {
   pinLogin.mockReset();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const inApp = (answer: unknown) => vi.stubGlobal("Capacitor", { isNativePlatform: () => answer });
+const tick = () => screen.getByRole("checkbox", { name: "Remember me" }) as HTMLInputElement;
 
 describe("crewCodeInput — EMP- is fixed, so it can never be typed twice", () => {
   it.each([
@@ -34,7 +40,7 @@ describe("CrewPinForm", () => {
     render(<CrewPinForm onTotp={vi.fn()} onBack={vi.fn()} />);
     fill("EMP-0042", "4829 13");
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(pinLogin).toHaveBeenCalledWith("EMP-0042", "482913"));
+    await waitFor(() => expect(pinLogin).toHaveBeenCalledWith("EMP-0042", "482913", false));
   });
 
   it("stays disabled until the PIN has 6 digits", () => {
@@ -58,6 +64,28 @@ describe("CrewPinForm", () => {
     render(<CrewPinForm onTotp={onTotp} onBack={vi.fn()} />);
     fill("42", "482913");
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(onTotp).toHaveBeenCalledWith("ch-1"));
+    await waitFor(() => expect(onTotp).toHaveBeenCalledWith("ch-1", false));
+  });
+
+  it.each([
+    ["in a browser", undefined, false],
+    ["in the phone app", true, true],
+    ["when the page only claims to be the app", "true", false],
+  ])("Remember me %s", (_name, answer, ticked) => {
+    if (answer !== undefined) inApp(answer);
+    render(<CrewPinForm onTotp={vi.fn()} onBack={vi.fn()} />);
+    expect(tick().checked).toBe(ticked);
+  });
+
+  it("sends the choice the member made", async () => {
+    inApp(true);
+    pinLogin.mockResolvedValue({ kind: "totp", challenge: "ch-2" });
+    const onTotp = vi.fn();
+    render(<CrewPinForm onTotp={onTotp} onBack={vi.fn()} />);
+    fireEvent.click(tick());
+    fill("42", "482913");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(onTotp).toHaveBeenCalledWith("ch-2", false));
+    expect(pinLogin).toHaveBeenCalledWith("EMP-42", "482913", false);
   });
 });

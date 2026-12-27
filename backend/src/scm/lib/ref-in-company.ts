@@ -24,33 +24,42 @@ const unreadable = (what: string): RefCheck => ({
   status: 500,
 });
 
+export const WAREHOUSE_NOT_IN_COMPANY = {
+  error: "warehouse_not_in_company",
+  message: "That warehouse doesn't belong to this company, so nothing was saved. Pick one of this company's warehouses.",
+};
+
 /**
- * The WAREHOUSE this body field names must be one of the ACTIVE company's.
+ * Every WAREHOUSE a request names for stock must belong to the company the
+ * document is booked under. Stock lands wherever the id points, and the
+ * service-role client never evaluates a policy.
  *
- * Unscoped, `body.warehouseId` let one company snapshot a count sheet against
- * the other's warehouse (stock-takes), and post a manual stock ADJUSTMENT into
- * it (inventory-adjustments) — an inventory_movements row and a lot in someone
- * else's books, written by a service-role client that never evaluates a policy.
+ * No warehouse is shared between companies for stock: one building is one row
+ * per company (docs/modules/warehouses.md).
  *
- * @param companyId the ACTIVE company, from requireActiveCompanyId. REQUIRED
- *   and positional, for the reason scopeToCompanyId states: an optional company
- *   silently means "every company" to whoever forgets it.
+ * @param warehouseIds the id, or ids, the request names; blanks are skipped.
+ * @param companyId the DOCUMENT's company (the source order's on a conversion,
+ *   else the active one). `null` = companies unresolved (single-company mode):
+ *   nothing to compare against, as isCrossCompanySource does.
  */
 export async function assertWarehouseInCompany(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sb: any,
-  warehouseId: string | null | undefined,
-  companyId: number,
+  warehouseIds: unknown,
+  companyId: number | null,
 ): Promise<RefCheck> {
-  if (!warehouseId) return OK;
+  const ids = [...new Set((Array.isArray(warehouseIds) ? warehouseIds : [warehouseIds])
+    .filter(Boolean)
+    .map(String))];
+  if (ids.length === 0 || companyId == null) return OK;
   const { data, error } = await sb
     .from("warehouses")
     .select("id")
-    .eq("id", warehouseId)
-    .eq("company_id", companyId)
-    .maybeSingle();
+    .in("id", ids)
+    .eq("company_id", companyId);
   if (error) return unreadable("warehouse");
-  if (!data) return { ok: false, body: NOT_THIS_COMPANY, status: 404 };
+  const own = new Set(((data ?? []) as Array<{ id: string }>).map((w) => String(w.id).toLowerCase()));
+  if (!ids.every((id) => own.has(id.toLowerCase()))) return { ok: false, body: WAREHOUSE_NOT_IN_COMPANY, status: 404 };
   return OK;
 }
 

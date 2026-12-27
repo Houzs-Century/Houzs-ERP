@@ -1,4 +1,5 @@
 import { rowPartOf, rowRefOf, soRowTarget } from "../../../shared/src/lib/fleet-day/row-target";
+import { formatPhone } from "@2990s/shared/phone";
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
 import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import { transferPendingSentence } from "../vendor/scm/lib/transfer-pending";
@@ -222,11 +223,11 @@ const trackState = (o: BoardRow, isToday: boolean): TrackState => {
 };
 
 const STATE_COLORS: Record<TrackState, [string, string]> = {
-  done: ["#e2f0e9", "#2f8a5b"],
-  late: ["#f8eaea", "#b23a3a"],
-  arrived: ["#e1efed", "#0c3f39"],
-  otw: ["#e1efed", "#0c3f39"],
-  sched: ["#f6efd9", "#8a6a2e"],
+  done: ["var(--hz-dk-synced-bg, #e2f0e9)", "var(--hz-dk-synced, #2f8a5b)"],
+  late: ["var(--hz-dk-err-bg, #f8eaea)", "var(--hz-dk-err, #b23a3a)"],
+  arrived: ["var(--hz-dk-primary-soft, #e1efed)", "var(--hz-dk-primary-ink, #0c3f39)"],
+  otw: ["var(--hz-dk-primary-soft, #e1efed)", "var(--hz-dk-primary-ink, #0c3f39)"],
+  sched: ["var(--hz-dk-warning-bg, #f6efd9)", "var(--hz-dk-accent, #8a6a2e)"],
 };
 const STATE_LABELS: Record<TrackState, string> = {
   done: "Delivered",
@@ -443,7 +444,7 @@ export function MobileDeliveryPlanning({
               height="17"
               viewBox="0 0 24 24"
               fill="none"
-              stroke="#16695f"
+              stroke="var(--hz-dk-primary, #16695f)"
               strokeWidth="2"
               strokeLinecap="round"
             >
@@ -479,7 +480,7 @@ export function MobileDeliveryPlanning({
               marginTop: 11,
               padding: "9px 11px",
               background: "var(--brand-bg)",
-              border: "1px solid #cfe2dd",
+              border: "1px solid var(--hz-dk-primary-line, #cfe2dd)",
               borderRadius: 11,
             }}
           >
@@ -691,7 +692,7 @@ function MetaChip({ children }: { children: ReactNode }) {
       style={{
         fontSize: 10,
         fontWeight: 700,
-        color: "#5c6156",
+        color: "var(--hz-dk-ink-secondary, #5c6156)",
         background: "var(--hz-dk-surface-2, #f0f1ed)",
         border: "1px solid var(--line)",
         padding: "3px 8px",
@@ -730,17 +731,17 @@ function JobTypeChip({ o }: { o: BoardRow }) {
 }
 
 const SUBSTATUS_TONE: Record<string, string> = {
-  "Pending Pickup": "#767b6e",
-  "Done Shipout": "#2f5d4f",
-  "Arrives EM Warehouse": "#2f5d4f",
-  "Done Delivered": "#2e7d32",
-  Confirm: "#2f5d4f",
-  "House Not Ready": "#0c3f39",
-  "Request Hold": "#0c3f39",
+  "Pending Pickup": "var(--hz-dk-ink-muted, #767b6e)",
+  "Done Shipout": "var(--hz-dk-primary, #2f5d4f)",
+  "Arrives EM Warehouse": "var(--hz-dk-primary, #2f5d4f)",
+  "Done Delivered": "var(--hz-dk-synced, #2e7d32)",
+  Confirm: "var(--hz-dk-primary, #2f5d4f)",
+  "House Not Ready": "var(--hz-dk-primary-ink, #0c3f39)",
+  "Request Hold": "var(--hz-dk-primary-ink, #0c3f39)",
 };
 
 function SubstatusChip({ value }: { value: string }) {
-  const tone = SUBSTATUS_TONE[value] ?? "#767b6e";
+  const tone = SUBSTATUS_TONE[value] ?? "var(--hz-dk-ink-muted, #767b6e)";
   return (
     <span
       style={{
@@ -775,6 +776,8 @@ function DaysLeftChip({ days, done }: { days: number | null; done: boolean }) {
   );
 }
 
+const telOf = (phone: string | null): string => (phone || "").replace(/[^0-9+]/g, "");
+
 function StopCard({
   o,
   seq,
@@ -798,6 +801,7 @@ function StopCard({
   const timeWindow = (o.time_range && o.time_range.trim()) || "";
   const addr = (o.address && o.address.trim()) || "";
   const pc = (o.postcode && o.postcode.trim()) || "";
+  const phoneTel = telOf(o.phone);
 
   return (
     <div
@@ -829,9 +833,8 @@ function StopCard({
               fontSize: 14,
               fontWeight: 800,
               color: "var(--ink)",
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
+              lineHeight: 1.3,
+              overflowWrap: "anywhere",
             }}
           >
             {cust}
@@ -840,42 +843,39 @@ function StopCard({
             {subId}
           </div>
         </div>
-        {timeWindow ? (
-          <span
-            className="tnum"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              fontSize: 11.5,
-              fontWeight: 800,
-              padding: "5px 10px",
-              borderRadius: 9,
-              background: chipBg,
-              color: chipFg,
-              whiteSpace: "nowrap",
-              flex: "none",
-            }}
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke={chipFg}
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="12" r="9"></circle>
-              <path d="M12 7v5l3 2"></path>
-            </svg>
-            {timeWindow}
-          </span>
-        ) : (
-          <StopPill o={o} isToday={isToday} />
-        )}
       </div>
+      {timeWindow && (
+        <span
+          className="tnum"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 5,
+            fontSize: 11.5,
+            fontWeight: 800,
+            padding: "5px 10px",
+            borderRadius: 9,
+            background: chipBg,
+            color: chipFg,
+            marginTop: 9,
+          }}
+        >
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke={chipFg}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 7v5l3 2"></path>
+          </svg>
+          {timeWindow}
+        </span>
+      )}
       <div
         style={{
           display: "flex",
@@ -889,7 +889,7 @@ function StopCard({
           <span
             data-testid="transfer-pending-marker"
             title={transferPendingSentence(o.transfer_pending)}
-            style={{ fontSize: 10, fontWeight: 800, color: "#8a5a00", background: "rgba(180,120,20,0.14)", padding: "3px 8px", borderRadius: 7, whiteSpace: "nowrap" }}
+            style={{ fontSize: 10, fontWeight: 800, color: "var(--hz-dk-warning-text, #8a5a00)", background: "rgba(180,120,20,0.14)", padding: "3px 8px", borderRadius: 7, whiteSpace: "nowrap" }}
           >
             Transfer not received
           </span>
@@ -950,6 +950,40 @@ function StopCard({
           </span>
         </div>
       )}
+      {phoneTel && (
+        <a
+          href={`tel:${phoneTel}`}
+          aria-label={`Call ${cust}, ${formatPhone(o.phone)}`}
+          onClick={(e) => e.stopPropagation()}
+          className="tnum"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            minHeight: 36,
+            margin: "1px 0 -8px",
+            fontSize: 12.5,
+            fontWeight: 700,
+            color: "var(--brand)",
+            textDecoration: "none",
+          }}
+        >
+          <svg
+            width="14"
+            height="14"
+            style={{ flex: "none" }}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="var(--gold)"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3-8.6A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.6a2 2 0 0 1-.5 2.1L8 11a16 16 0 0 0 6 6l1.6-1.2a2 2 0 0 1 2.1-.5c.8.3 1.7.5 2.6.6a2 2 0 0 1 1.7 2Z"></path>
+          </svg>
+          {formatPhone(o.phone)}
+        </a>
+      )}
       {!fullyPaid && (
         <div
           style={{
@@ -959,7 +993,7 @@ function StopCard({
             marginTop: 11,
             padding: "9px 11px",
             background: "var(--hz-c-accent-soft)",
-            border: "1px solid #e8dcc5",
+            border: "1px solid var(--hz-dk-warning-line, #e8dcc5)",
             borderRadius: 10,
           }}
         >
@@ -969,14 +1003,14 @@ function StopCard({
               fontWeight: 700,
               textTransform: "uppercase",
               letterSpacing: ".06em",
-              color: "#8a6a2e",
+              color: "var(--hz-dk-accent, #8a6a2e)",
             }}
           >
             Balance to collect
           </span>
           <span
             className="tnum"
-            style={{ fontSize: 16, fontWeight: 800, color: "#8a4b12" }}
+            style={{ fontSize: 16, fontWeight: 800, color: "var(--hz-dk-warning-text, #8a4b12)" }}
           >
             {fmtSen(bal)}
           </span>
@@ -1106,7 +1140,7 @@ function PdPhotoGroup({
             height="20"
             viewBox="0 0 24 24"
             fill="none"
-            stroke="#16695f"
+            stroke="var(--hz-dk-primary, #16695f)"
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -1166,7 +1200,7 @@ function PdAttach({
           height="22"
           viewBox="0 0 24 24"
           fill="none"
-          stroke="#16695f"
+          stroke="var(--hz-dk-primary, #16695f)"
           strokeWidth="1.8"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -1224,7 +1258,7 @@ function StopDetail({
   const fullyPaid = bal <= 0;
   const eff = dm(effDateOf(order));
   const timeWindow = (order.time_range && order.time_range.trim()) || "";
-  const phoneTel = (order.phone || "").replace(/[^0-9+]/g, "");
+  const phoneTel = telOf(order.phone);
   const nav = navLinks(order.address, order.postcode);
   const startAt = hhmm(order.departure_at || order.arrival_at);
   const arriveAt = hhmm(order.arrival_at);
@@ -1445,7 +1479,7 @@ function StopDetail({
               gap: 9,
               padding: "10px 12px",
               background: "var(--hz-c-err-bg)",
-              border: "1px solid #eccccc",
+              border: "1px solid var(--hz-dk-err-line, #eccccc)",
               borderRadius: 11,
               marginBottom: 12,
             }}
@@ -1456,7 +1490,7 @@ function StopDetail({
               style={{ flex: "none" }}
               viewBox="0 0 24 24"
               fill="none"
-              stroke="#b23a3a"
+              stroke="var(--hz-dk-err, #b23a3a)"
               strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -1465,7 +1499,7 @@ function StopDetail({
               <path d="M12 8v4M12 16h.01"></path>
             </svg>
             <div
-              style={{ fontSize: 11.5, color: "#8a2b2b", lineHeight: 1.4 }}
+              style={{ fontSize: 11.5, color: "var(--hz-dk-err, #8a2b2b)", lineHeight: 1.4 }}
             >
               {timeWindow ? (
                 <>
@@ -1506,7 +1540,7 @@ function StopDetail({
                 height="15"
                 viewBox="0 0 24 24"
                 fill="none"
-                stroke="#16695f"
+                stroke="var(--hz-dk-primary, #16695f)"
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -1563,7 +1597,7 @@ function StopDetail({
                 height="15"
                 viewBox="0 0 24 24"
                 fill="none"
-                stroke="#16695f"
+                stroke="var(--hz-dk-primary, #16695f)"
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -1663,7 +1697,7 @@ function StopDetail({
               height="16"
               viewBox="0 0 24 24"
               fill="none"
-              stroke="#16695f"
+              stroke="var(--hz-dk-primary, #16695f)"
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -1732,7 +1766,7 @@ function StopDetail({
               gap: 9,
               padding: "11px 12px",
               background: "var(--hz-c-accent-soft)",
-              border: "1px solid #e8dcc5",
+              border: "1px solid var(--hz-dk-warning-line, #e8dcc5)",
               borderRadius: 11,
               marginBottom: 12,
             }}
@@ -1743,7 +1777,7 @@ function StopDetail({
               style={{ flex: "none", marginTop: 1 }}
               viewBox="0 0 24 24"
               fill="none"
-              stroke="#8a4b12"
+              stroke="var(--hz-dk-warning-text, #8a4b12)"
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -1757,7 +1791,7 @@ function StopDetail({
                   fontWeight: 800,
                   textTransform: "uppercase",
                   letterSpacing: ".05em",
-                  color: "#8a4b12",
+                  color: "var(--hz-dk-warning-text, #8a4b12)",
                 }}
               >
                 Disposal required
@@ -1765,7 +1799,7 @@ function StopDetail({
               <div
                 style={{
                   fontSize: 12,
-                  color: "#6a4a1e",
+                  color: "var(--hz-dk-warning-text, #6a4a1e)",
                   marginTop: 2,
                   lineHeight: 1.4,
                 }}
@@ -1866,7 +1900,7 @@ function StopDetail({
               justifyContent: "space-between",
               padding: "12px 14px",
               background: "var(--hz-c-accent-soft)",
-              border: "1px solid #e8dcc5",
+              border: "1px solid var(--hz-dk-warning-line, #e8dcc5)",
               borderRadius: 12,
             }}
           >
@@ -1876,14 +1910,14 @@ function StopDetail({
                 fontWeight: 700,
                 textTransform: "uppercase",
                 letterSpacing: ".06em",
-                color: "#8a6a2e",
+                color: "var(--hz-dk-accent, #8a6a2e)",
               }}
             >
               Balance to collect
             </span>
             <span
               className="tnum"
-              style={{ fontSize: 19, fontWeight: 800, color: "#8a4b12" }}
+              style={{ fontSize: 19, fontWeight: 800, color: "var(--hz-dk-warning-text, #8a4b12)" }}
             >
               {fmtSen(bal)}
             </span>
@@ -2019,8 +2053,8 @@ function TrackStep({
   border?: boolean;
   check?: boolean;
 }) {
-  const bg = tone === "green" ? "#e2f0e9" : "#e1efed";
-  const fg = tone === "green" ? "#2f8a5b" : "#0c3f39";
+  const bg = tone === "green" ? "var(--hz-dk-synced-bg, #e2f0e9)" : "var(--hz-dk-primary-soft, #e1efed)";
+  const fg = tone === "green" ? "var(--hz-dk-synced, #2f8a5b)" : "var(--hz-dk-primary-ink, #0c3f39)";
   return (
     <div
       style={{
@@ -2028,7 +2062,7 @@ function TrackStep({
         alignItems: "center",
         gap: 10,
         padding: "11px 0",
-        borderTop: border ? "1px solid #eceee9" : undefined,
+        borderTop: border ? "1px solid var(--hz-dk-border-subtle, #eceee9)" : undefined,
       }}
     >
       <span
@@ -2099,7 +2133,7 @@ function TrackButton({
   icon: "arrow" | "pin" | "camera";
   primary?: boolean;
 }) {
-  const stroke = primary ? "#fff" : "#16695f";
+  const stroke = primary ? "#fff" : "var(--hz-dk-primary, #16695f)";
   return (
     <button
       onClick={onClick}

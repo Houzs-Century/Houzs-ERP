@@ -29,10 +29,10 @@ const TONE_BG: Record<VpTone, string> = {
 };
 
 const TONE_INK: Record<VpTone, string> = {
-  good: "#11564e",
-  bad: "#8f2222",
-  wait: "#7a4f1f",
-  off: "#5f6459",
+  good: "var(--hz-dk-primary, #11564e)",
+  bad: "var(--hz-dk-err, #8f2222)",
+  wait: "var(--hz-dk-warning-text, #7a4f1f)",
+  off: "var(--hz-dk-ink-muted, #5f6459)",
 };
 
 const TABS: ReadonlyArray<{ id: VpRowStatus | "all"; label: string }> = [
@@ -262,7 +262,7 @@ export function MobileVenturePortalFeed({ onBack }: { onBack: () => void }) {
                   {s.feed.enabled ? (
                     <button
                       className="btn"
-                      style={{ marginTop: 8, background: "var(--hz-c-surface)", color: "#8f2222", border: "1px solid rgba(176,42,42,.35)" }}
+                      style={{ marginTop: 8, background: "var(--hz-c-surface)", color: "var(--hz-dk-err, #8f2222)", border: "1px solid rgba(176,42,42,.35)" }}
                       disabled={actions.busy === "scope"}
                       onClick={() => void actions.saveScope(false, [])}
                     >

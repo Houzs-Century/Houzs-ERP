@@ -692,7 +692,7 @@ export const ACTION_TITLES: Record<string, ActionTitle> = {
   "PATCH /api/scm/fabric-tracking/:id/supplier-code": "Change the supplier code of fabric {x}",
   "PATCH /api/scm/fabric-tracking/:id/tier": "Change the price level of fabric {x}",
   "POST /api/scm/fabric-tracking/bulk-upsert": "Add or update many fabrics at once",
-  "PATCH /api/scm/fabric-tracking/pos-sofa-tier": "Change the POS sofa price level of fabrics",
+  "PATCH /api/scm/fabric-tracking/pos-sofa-tier": "Change the POS sofa or bedframe price level of fabrics",
   "POST /api/scm/free-item-campaigns": "Create a new free item campaign",
   "DELETE /api/scm/free-item-campaigns/:id": "Delete free item campaign {x}",
   "PATCH /api/scm/free-item-campaigns/:id": onOff("free item campaign {x}"),

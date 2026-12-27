@@ -39,6 +39,7 @@ import { fmtDate, fmtDateTime } from "../../../shared/src/vendor/shared/format";
 import { formatCurrency } from "../lib/utils";
 import { todayMyt } from "../vendor/scm/lib/dates";
 import { PDF_COMPRESS } from "../../../shared/src/vendor/scm/lib/pdf-options";
+import { deliverPdfBlob } from "../vendor/scm/lib/pdf-common";
 
 export type ShareMode = "contractor" | "brand" | "region";
 
@@ -473,7 +474,7 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
         if (i > 0) doc.addPage("a4", orient(p));
         drawPlanPage(doc, p);
       });
-      doc.save(`${fileStem(manifest.brand)} display floorplans ${monthLabel}.pdf`);
+      deliverPdfBlob(doc.output("blob"), `${fileStem(manifest.brand)} display floorplans ${monthLabel}.pdf`, "save");
     } catch {
       setExportError(EXPORT_FAIL);
     } finally {

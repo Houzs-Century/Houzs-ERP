@@ -19,6 +19,7 @@ import { issueSessionPass, sessionSigningSecret } from "./session-pass";
 import { sidFor, revokeSession } from "./session-revocation";
 import { positionGrantsWildcard } from "./positionPolicy";
 import { policyRowFromDb, type PositionPolicyRow } from "./positionPolicyRows";
+import { addStoreReviewReads } from "./storeReviewRole";
 
 
 const PBKDF2_ITERATIONS = 100_000;
@@ -116,6 +117,11 @@ const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
  *  session rows outright. */
 export const REMEMBER_TTL_SECONDS = 60 * 60 * 24 * 365;
 
+/** A ticked sign-in on a phone: fixed from the sign-in, never renewed by use. */
+export const PHONE_REMEMBER_TTL_SECONDS = 60 * 60 * 24 * 30;
+/** A crew PIN sign-in without the tick. */
+export const CREW_SHORT_TTL_SECONDS = 60 * 60 * 12;
+
 export const AUTHZ_ENVELOPE_VERSION = 12;
 
 export type SessionOrigin = "pos" | "pos_ai" | "field" | "password_change";
@@ -160,6 +166,7 @@ export interface AuthUser {
   can_view_other_sales?: boolean;
   impersonator?: { id: number; email: string | null; name: string | null } | null;
   acting_staff_name?: string | null;
+  session_expires_at?: string | null;
 }
 
 /** Mint a session. `origin` defaults to undefined -> NULL = an ordinary
@@ -193,6 +200,19 @@ export async function createSession(
   return token;
 }
 
+/** The session an office password sign-in opens. `remember` and `phoneApp` are
+ *  the client's own wishes and only choose how long its own session lasts. */
+export function createPasswordSession(env: Env, userId: number, remember: boolean, phoneApp: boolean): Promise<string> {
+  if (!remember) return createSession(env, userId);
+  if (phoneApp) return createSession(env, userId, undefined, PHONE_REMEMBER_TTL_SECONDS);
+  return createSession(env, userId, undefined, REMEMBER_TTL_SECONDS, REMEMBER_TTL_SECONDS);
+}
+
+/** The session a crew PIN sign-in opens. */
+export function createFieldSession(env: Env, userId: number, remember: boolean): Promise<string> {
+  return createSession(env, userId, SESSION_ORIGIN_FIELD, remember ? PHONE_REMEMBER_TTL_SECONDS : CREW_SHORT_TTL_SECONDS);
+}
+
 async function rehashLegacySession(env: Env, stored: string | null, key: string): Promise<void> {
   if (!stored || isStoredTokenKey(stored)) return;
   try {
@@ -207,18 +227,21 @@ async function renewRollingSession(
   token: string,
   expiresAt: string | null,
   renewSeconds: number | null,
-): Promise<void> {
-  if (!renewSeconds || renewSeconds <= 0 || !expiresAt) return;
+): Promise<string | null> {
+  if (!renewSeconds || renewSeconds <= 0 || !expiresAt) return expiresAt;
   const remainingMs = Date.parse(expiresAt) - Date.now();
-  if (!Number.isFinite(remainingMs)) return;
-  if (remainingMs > (renewSeconds * 1000) / 2) return;
+  if (!Number.isFinite(remainingMs)) return expiresAt;
+  if (remainingMs > (renewSeconds * 1000) / 2) return expiresAt;
+  const renewed = isoIn(renewSeconds);
   try {
     await env.DB.prepare(`UPDATE sessions SET expires_at = ? WHERE token IN (?, ?)`)
-      .bind(isoIn(renewSeconds), ...(await storedTokenPair(token)))
+      .bind(renewed, ...(await storedTokenPair(token)))
       .run();
   } catch (e) {
     console.warn("[auth] rolling session renewal failed", e);
+    return expiresAt;
   }
+  return renewed;
 }
 
 /**
@@ -426,6 +449,7 @@ async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
   });
   const pageAccess: Record<string, AccessLevel> = memberAccess.pageAccess;
   const scmL2Configured = memberAccess.scmL2Configured;
+  addStoreReviewReads(row.role_name, permissions, permissionsSet, pageAccess);
 
   // Actions matrix (owner 2026-08-22): the position's operational capability
   // rows ride the session envelope. A `*` caller skips the load — the guard
@@ -591,7 +615,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
     return null;
   }
 
-  await renewRollingSession(env, token, authority.expires_at, authority.renew_seconds ?? null);
+  const expiresAt = await renewRollingSession(env, token, authority.expires_at, authority.renew_seconds ?? null);
   await rehashLegacySession(env, authority.stored_token ?? null, tokenPair[0]);
 
   const authzFingerprint = buildAuthzFingerprint(
@@ -601,6 +625,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
 
   if (cached && cachedIdentityMatches(cached, authority, authzFingerprint)) {
     cached.session_origin = authority.origin;
+    cached.session_expires_at = expiresAt;
     applySessionAuditFacts(cached, authority);
     if (fallbackEnabled) rememberSessionLiveness(token, cached);
     return cached;
@@ -656,6 +681,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
 
   const user = await hydrateAuthUser(env, row);
   user.authz_fingerprint = authzFingerprint;
+  user.session_expires_at = expiresAt;
   applySessionAuditFacts(user, authority);
   await setCachedUser(env, token, user);
   if (fallbackEnabled) rememberSessionLiveness(token, user);

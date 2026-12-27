@@ -21,6 +21,7 @@ const {
   vpKickSweepAgain,
 } = await import('./venture-portal-outbox');
 const { resetFeedFlagCache } = await import('./venture-portal-feed-flag');
+const { resetDemoCompanyCache } = await import('../../services/demoCompany');
 
 type Row = Record<string, unknown>;
 
@@ -952,5 +953,24 @@ describe('kicking the drain', () => {
     expect(outbox(currentSb).filter((r) => r.status === 'skipped'))
       .toHaveLength(VP_DRAIN_BATCH * VP_KICK_MAX_SWEEPS);
     expect(outbox(currentSb).filter((r) => r.status === 'pending')).toHaveLength(25);
+  });
+});
+
+describe('the app-store demo company', () => {
+  test('its order is parked as skipped and never posted', async () => {
+    resetDemoCompanyCache();
+    const sb = withBuilder(db({ flag: 'all', orders: [{ doc_no: 'HC-SO-013403', company_id: 9, so_date: '2026-09-01' }] }), [payloadFor('HC-SO-013403')]);
+    currentSb = sb;
+    const fetchImpl = vi.fn();
+    const demoEnv = {
+      STORE_REVIEW_COMPANY_CODE: 'DEMO',
+      DB: { prepare: () => ({ bind: () => ({ first: async () => ({ id: 9 }) }) }) },
+    } as unknown as Parameters<typeof drainVenturePortalOutbox>[0];
+
+    const r = await drainVenturePortalOutbox(demoEnv, 25, fetchImpl as unknown as typeof fetch);
+
+    expect(r.outOfScope).toBe(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(outbox(sb)[0].status).toBe('skipped');
   });
 });

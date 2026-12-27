@@ -23,6 +23,7 @@
 
 import { FullPageButton } from "./FullPageButton";
 import { useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { activeOptions, maintPickerValues } from "@2990s/shared";
 import {
   AMENDMENT_STATUS, APPLICATION_LABEL, REQUEST_STATUS, REQUEST_TYPE_LABEL, amendLinesText, useDecideProductRequestAmendment, useProductRequestAmendments, type ProductRequestAmendment, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
@@ -49,13 +50,13 @@ import { openLoadedTab } from "../lib/openLoadedTab";
 type View = { t: "list" } | { t: "new" } | { t: "edit"; req: ProductRequest } | { t: "detail"; id: string };
 type Filter = "all" | "waiting" | "approved" | "closed";
 
-export function MobileProductRequests({ onBack }: { onBack: () => void }) {
-  const [view, setView] = useState<View>({ t: "list" });
+export function MobileProductRequests({ onBack, openId }: { onBack: () => void; openId: string | null }) {
+  const [view, setView] = useState<View>(openId ? { t: "detail", id: openId } : { t: "list" });
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   if (view.t === "new") return <RequestFormScreen initial={null} onBack={() => setView({ t: "list" })} onDone={(id) => setView({ t: "detail", id })} />;
   if (view.t === "edit") return <RequestFormScreen initial={view.req} onBack={() => setView({ t: "detail", id: view.req.id })} onDone={(id) => setView({ t: "detail", id })} />;
-  if (view.t === "detail") return <RequestDetailScreen id={view.id} onBack={() => setView({ t: "list" })} onEdit={(req) => setView({ t: "edit", req })} />;
+  if (view.t === "detail") return <RequestDetailScreen id={view.id} onBack={openId ? onBack : () => setView({ t: "list" })} onEdit={(req) => setView({ t: "edit", req })} />;
   return <RequestListScreen onBack={onBack} onNew={() => setView({ t: "new" })} onOpen={(id) => setView({ t: "detail", id })}
     filter={filter} onFilter={setFilter} search={search} onSearch={setSearch} />;
 }
@@ -133,7 +134,7 @@ function RequestListScreen({ onBack, onNew, onOpen, filter, onFilter, search, on
         ))}
       </div>
       <div className="searchbar" style={{ flex: "none" }}>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
         <input type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search PDR no., status, PCO or PO no." aria-label="Search product requests" />
       </div>
       {body()}
@@ -327,7 +328,7 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
           <button type="button" onClick={() => void viewFile(f.id, f.file_name)} style={{ flex: 1, textAlign: "left", border: "none", background: "none", color: "var(--brand-d)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.file_name}</button>
           {mayRemoveFile && (
             <button type="button" onClick={() => removeFile.mutate({ id: r.id, fileId: f.id })} disabled={removeFile.isPending}
-              style={{ border: "none", background: "none", color: "#a33", fontSize: 12 }}>Remove</button>
+              style={{ border: "none", background: "none", color: "var(--hz-dk-err, #a33)", fontSize: 12 }}>Remove</button>
           )}
         </div>
       ))}
@@ -359,6 +360,7 @@ function RequestFormScreen({ initial, onBack, onDone }: { initial: ProductReques
   const upload = useUploadProductRequestFile();
   const notify = useNotify();
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  useUnsavedWork(pendingFiles.length > 0);
   const pickRef = useRef<HTMLInputElement>(null);
   const [v, setV] = useState<Omit<ProductRequestInput, "lines">>(() => ({
     requestType: initial?.request_type ?? "NEW_PRODUCT",
@@ -503,7 +505,7 @@ function RequestFormScreen({ initial, onBack, onDone }: { initial: ProductReques
             <div key={`${f.name}-${i}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--hz-c-surface)", borderRadius: 10, fontSize: 12.5 }}>
               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
               <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setPendingFiles((prev) => prev.filter((_, j) => j !== i))}
-                style={{ border: "none", background: "none", color: "#a33", fontSize: 12 }}>Remove</button>
+                style={{ border: "none", background: "none", color: "var(--hz-dk-err, #a33)", fontSize: 12 }}>Remove</button>
             </div>
           ))}
           <input ref={pickRef} type="file" accept={PV_FILE_ACCEPT} multiple style={{ display: "none" }} aria-label="Pick files to attach"

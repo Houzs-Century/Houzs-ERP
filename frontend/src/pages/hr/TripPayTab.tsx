@@ -16,7 +16,7 @@ import { TRIP_EVENT_LABEL, TRIP_EVENT_TYPES, TRIP_JOB_LABEL, TRIP_JOB_TYPES, isF
 import { Field, Pill, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
 import { HrPageHeader } from "./HrPageHeader";
 import { HR, rmFromSen, senFromRm, useTripPay, type TripPersonPay, type TripRowOut } from "./hrApi";
-import { CheckCell, PlanningCell, PlanningSection, TRIP_FILTERS, notInHr, planningText, problemText, redNamesText, type TripFilter } from "./tripPlanning";
+import { CheckCell, PlanningCell, PlanningSection, TRIP_FILTERS, notInHr, originText, planningText, problemText, redNamesText, type TripFilter } from "./tripPlanning";
 import { TripRatesDrawer } from "./TripRatesDrawer";
 
 const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
@@ -150,13 +150,14 @@ export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove, ch
       label: "Doc No.",
       getValue: (r) => r.docNo,
       render: (r) => (
-        <span className="inline-flex items-center gap-1">
+        <span className="inline-flex items-center gap-1 group-data-[wrap]/cell:flex-wrap">
           {r.docNo}
           {r.hrEdited && <Pill tone="muted">Edited</Pill>}
         </span>
       ),
     },
     { key: "planning", label: "Delivery Planning", getValue: planningText, render: (r) => <PlanningCell r={r} canEdit={canEdit} busy={busy} choose={choose} open={setEditing} /> },
+    { key: "origin", label: "Comes from", getValue: originText, render: originText },
     { key: "why", label: "To fix", defaultHidden: true, getValue: problemText, render: problemText },
     { key: "transferTo", label: "Transfer To", defaultHidden: true, getValue: (r) => r.transferTo, render: (r) => r.transferTo },
     { key: "refNo", label: "Ref No.", defaultHidden: true, getValue: (r) => r.refNo, render: (r) => r.refNo },
@@ -166,7 +167,7 @@ export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove, ch
       getValue: (r) => TRIP_JOB_LABEL[r.jobType],
       render: (r) =>
         canEdit ? (
-          <select className="h-6 rounded border border-border bg-surface px-1 text-[11px]" value={r.jobType} disabled={busy} aria-label="Job type" onClick={(e) => e.stopPropagation()} onChange={(e) => setJobType(r, e.target.value as TripJobType)}>
+          <select className="h-6 max-w-full rounded border border-border bg-surface px-1 text-[11px]" value={r.jobType} disabled={busy} aria-label="Job type" onClick={(e) => e.stopPropagation()} onChange={(e) => setJobType(r, e.target.value as TripJobType)}>
             {TRIP_JOB_TYPES.map((k) => (
               <option key={k} value={k}>
                 {TRIP_JOB_LABEL[k]}
@@ -186,7 +187,7 @@ export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove, ch
       label: "Driver",
       getValue: (r) => [r.driver1.name, r.driver2.name].filter(Boolean).join(", "),
       render: (r) => (
-        <span className="inline-flex gap-1">
+        <span className="inline-flex gap-1 group-data-[wrap]/cell:flex-wrap">
           <NameCell p={r.driver1} matched={r.matched.driver1} />
           {r.driver2.name && <NameCell p={r.driver2} matched={r.matched.driver2} />}
         </span>
@@ -197,7 +198,7 @@ export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove, ch
       label: "Helper",
       getValue: (r) => [r.helper1.name, r.helper2.name].filter(Boolean).join(", "),
       render: (r) => (
-        <span className="inline-flex gap-1">
+        <span className="inline-flex gap-1 group-data-[wrap]/cell:flex-wrap">
           <NameCell p={r.helper1} matched={r.matched.helper1} />
           {r.helper2.name && <NameCell p={r.helper2} matched={r.matched.helper2} />}
         </span>
@@ -208,7 +209,6 @@ export function buildRowCols({ canEdit, busy, setJobType, setEditing, remove, ch
     { key: "outstation", label: "Outstation", align: "right", getValue: (r) => r.pay.outstationSen, exportValue: (r) => moneyRm(r.pay.outstationSen), exportFormat: "money", render: (r) => money(r.pay.outstationSen), total: (rows) => fmtSen(rows.reduce((s, r) => s + r.pay.outstationSen, 0)) },
     { key: "overnight", label: "Overnight", align: "right", getValue: (r) => r.pay.overnightSen, exportValue: (r) => moneyRm(r.pay.overnightSen), exportFormat: "money", render: (r) => money(r.pay.overnightSen), total: (rows) => fmtSen(rows.reduce((s, r) => s + r.pay.overnightSen, 0)) },
     { key: "run", label: "Date and Lorry", defaultHidden: true, getValue: runKey, exportValue: (r) => `${formatDate(r.tripDate)} ${r.lorryPlate}`.trim(), render: (r) => `${formatDate(r.tripDate)} ${r.lorryPlate}` },
-    { key: "source", label: "Source", defaultHidden: true, getValue: (r) => SOURCE[r.source], render: (r) => SOURCE[r.source] },
     {
       key: "actions",
       label: "",
@@ -463,7 +463,7 @@ export function TripPayTab() {
         <>
           {showing === "problems" && problems.length > 0 && (
             <div className="rounded-md border border-border bg-surface px-3 py-2 text-[11.5px] text-ink-secondary">
-              {problems.length} of {allRows.length} trips need a look, grouped by what is wrong. Open a pill for what to do, or All trips for the rest.
+              {problems.length} of {allRows.length} trips need a look, grouped by what is wrong. Comes from is the record to open and compare. Open a pill for what to do, or All trips for the rest.
             </div>
           )}
           {active && (

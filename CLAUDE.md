@@ -73,3 +73,14 @@ Loaded into every session, so it stays short. Adding a rule means removing or me
 - The C# AutoCount service compiles locally (`backend/scripts/autocount-service/build-local.ps1`). Compiling is not deploying: the office host swaps via `deploy-on-host.ps1`.
 - Test UI changes in the browser before saying done.
 - Confirm before destructive operations (force push, dropping tables, deleting branches).
+
+## UI 控件规则（参考 Instagram @ux.amish，已按本项目调整）
+Owner 说"加 dropdown"时，先判断该用哪种控件，并用一句话说明原因。先用已有组件，没有才新建。
+- 2–4 个固定选项 → Segmented control，全部显示（已有几个 `Segmented`，例如 `pages/scm-v2/reports/reportParts.tsx`；不要再写新版本）
+- 5 个以上，或会持续增加（SKU、客户、供应商）→ 可打字搜索的下拉：`SearchableSelect` 或 `SearchCombo`（`vendor/scm/components`）。5–10 个也要能搜索，owner 2026-07-27 决定
+- 可选多个 → Multi-select，已选项显示为 chips（选用户：`components/UserMultiSelect`；选供应商：`MultiSupplierPicker`）
+- 可自由输入、只需要建议 → Autocomplete
+- 行或单据操作 → ⋯ Menu（`components/RowActionsMenu`），Delete 放最后并用红色
+- 右键 → Context menu（`lib/rowMenu.ts`），只当辅助，不能是唯一入口
+- 搜索全部功能 → Command palette（Ctrl+K / ⌘K），只在 owner 要求时才做，不能取代看得见的按钮；在 `GlobalSearchPalette` 上扩展
+- 必做：处理 loading、无结果、加载失败；支持键盘；手机上容易点选

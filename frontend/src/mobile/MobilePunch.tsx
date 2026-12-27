@@ -15,6 +15,7 @@ import { OvertimeBody } from "./MobileOvertime";
 import { LeaveBody } from "./MobileLeave";
 import { PunchFixBody } from "./MobilePunchFix";
 import { requestParam } from "../lib/rowInView";
+import { inPhoneApp } from "../lib/nativeSession";
 import "./mobile.css";
 
 type Side = { clock: string; geo: "IN" | "OUT" | "NONE" | null; siteName: string | null; distanceM: number | null; source: string | null } | null;
@@ -124,7 +125,7 @@ export function MobilePunch({ onBack, initialView, focusId }: { onBack: () => vo
       if (r.already) setResult({ tone: "ok", text: "You are already clocked in." });
       else if (r.location.geo === "OUT" && r.location.distanceM != null) {
         setResult({ tone: "warn", text: `${verb} as outstation: you are ${distanceLabel(r.location.distanceM)} from ${r.location.siteName ?? "the site"}. HR will see this.` });
-      } else if (!loc) setResult({ tone: "warn", text: `${verb} as outstation, without your location. Turn on location for this browser next time.` });
+      } else if (!loc) setResult({ tone: "warn", text: `${verb} as outstation, without your location. Turn on location for this ${inPhoneApp() ? "app" : "browser"} next time.` });
       else setResult({ tone: "ok", text: `${verb}${place}.` });
       void meQ.refetch();
     } catch (e) {
@@ -190,9 +191,9 @@ export function MobilePunch({ onBack, initialView, focusId }: { onBack: () => vo
             {mySites.length > 0 && (
               <div className="card" style={{ padding: 12, marginTop: 10, fontSize: 12.5 }}>
                 {liveLoc && liveLoc.distanceM != null ? (
-                  <div style={{ color: liveLoc.geo === "IN" ? "var(--green)" : "var(--warn, #9a6b00)" }}>
+                  <div style={{ color: liveLoc.geo === "IN" ? "var(--green)" : "var(--warn, var(--hz-dk-warning-text, #9a6b00))" }}>
                     You are {distanceLabel(liveLoc.distanceM)} from {liveLoc.siteName ?? "the site"}
-                    {liveLoc.geo === "IN" ? " - in range." : " - too far to clock in, move closer."}
+                    {liveLoc.geo === "IN" ? " - in range." : " - outside the site. Your punch may be marked outstation."}
                   </div>
                 ) : (
                   <div style={{ color: "var(--mut)" }}>
@@ -205,7 +206,7 @@ export function MobilePunch({ onBack, initialView, focusId }: { onBack: () => vo
             {result && (
               <div
                 className="card"
-                style={{ padding: 12, marginTop: 10, fontSize: 13, color: result.tone === "err" ? "var(--red)" : result.tone === "warn" ? "var(--warn, #9a6b00)" : "var(--green)" }}
+                style={{ padding: 12, marginTop: 10, fontSize: 13, color: result.tone === "err" ? "var(--red)" : result.tone === "warn" ? "var(--warn, var(--hz-dk-warning-text, #9a6b00))" : "var(--green)" }}
               >
                 {result.text}
               </div>

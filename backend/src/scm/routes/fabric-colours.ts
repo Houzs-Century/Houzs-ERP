@@ -25,7 +25,7 @@ import { escapeForOr } from "../lib/postgrest-search";
 import { loadProductAndModel } from "../lib/allowed-options-check";
 import { fabricAllowedByPool } from "../shared/fabric-pool";
 import { posOwnsSellingCombos } from "../lib/pos-sofa-combos";
-import { sofaFabricTiersOf, type SofaFabricTiers } from "../lib/sofa-fabric-tiers";
+import { fabricPriceLevelsOf, levelForPos, type FabricPriceLevels, type PricedByFabric } from "../lib/sofa-fabric-tiers";
 import type { Env, Variables } from "../env";
 
 export const fabricColours = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -207,15 +207,15 @@ fabricColours.get("/", async (c) => {
      「它只要有启用，就有打开」. docs/bugs/0818. */
   let retiredCodes = new Set<string>();
   let cardNames = new Map<string, string>();
-  let sofaTiers: SofaFabricTiers | null = null;
+  let levels: FabricPriceLevels | null = null;
   {
-    let trk = supabase.from("fabric_trackings").select("fabric_code, fabric_description, is_active, sofa_price_tier, pos_sofa_price_tier");
+    let trk = supabase.from("fabric_trackings").select("fabric_code, fabric_description, is_active, sofa_price_tier, pos_sofa_price_tier, pos_bedframe_price_tier");
     trk = scopeToCompany(trk, c);
     const { data: trkRows, error: trkErr } = await trk;
     if (!trkErr) {
       retiredCodes = retiredByCode(trkRows ?? [], "fabric_code", "is_active");
       cardNames = cardNameByCode(trkRows ?? []);
-      if (await posOwnsSellingCombos(supabase, c)) sofaTiers = sofaFabricTiersOf(trkRows, []);
+      if (await posOwnsSellingCombos(supabase, c)) levels = fabricPriceLevelsOf(trkRows, []);
     }
   }
 
@@ -233,6 +233,8 @@ fabricColours.get("/", async (c) => {
     if (!lookupError) pool = model?.allowed_options?.fabrics ?? null;
   }
 
+  const levelOf = (kind: PricedByFabric, code: unknown) =>
+    levelForPos(levels?.[kind].byCode.get(String(code ?? "").trim()), c.req.query("priceLevels"));
   const colours = coloursOnOffer(
     (data ?? []) as Record<string, unknown>[],
     { retiredSeries, retiredCodes, pool },
@@ -244,8 +246,10 @@ fabricColours.get("/", async (c) => {
     label: r.label ?? null,
     cardName: cardNames.get(String(r.colourId ?? r.colour_id ?? "").trim()) ?? null,
     swatchHex: r.swatchHex ?? r.swatch_hex ?? null,
-    /* The Price 1-4 the 2990 POS sells a sofa in this colour at (owner 2026-12-25). */
-    sofaPriceTier: sofaTiers?.byCode.get(String(r.colourId ?? r.colour_id ?? "").trim()) ?? null,
+    /* The levels the 2990 POS sells a sofa and a bedframe in this colour at
+       (2990 owner 2026-12-25, 2026-12-27). */
+    sofaPriceTier: levelOf("SOFA", r.colourId ?? r.colour_id),
+    bedframePriceTier: levelOf("BEDFRAME", r.colourId ?? r.colour_id),
     active: (r.active ?? true) as boolean,
     sortOrder: r.sortOrder ?? r.sort_order ?? 0,
   }));

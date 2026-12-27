@@ -48,6 +48,18 @@ export type BannerTranslations = {
   bn?: BannerTranslationPair | null;
 } | null;
 
+export type NoticeApproval = {
+  kind: "so" | "po" | "cancel" | "backdate" | "product" | "pv" | "hr"
+    | "post" | "case" | "problem" | "breakdown" | "tf" | "mail" | "team" | "ai";
+  state: "waiting" | "approved" | "rejected" | "withdrawn" | "moved" | "sent_back" | "cancelled" | "handled";
+  by: string | null;
+  byMe: boolean;
+  at: string | null;
+  companyId: number | null;
+  docId: string | null;
+  docNo: string | null;
+};
+
 export type BannerAnnouncement = {
   id: string;
   title: string;
@@ -62,6 +74,7 @@ export type BannerAnnouncement = {
   attachments?: AnnAttachment[];
   mediaLayout?: AnnMediaLayout;
   translations?: BannerTranslations;
+  approval?: NoticeApproval | null;
 };
 
 export type BannerResponse = {
@@ -132,6 +145,8 @@ export type UseAnnouncementBanner = {
   mustAcknowledge: boolean;
   canPostpone: (a: BannerAnnouncement) => boolean;
   notices: BannerAnnouncement[];
+  loading: boolean;
+  loadFailed: boolean;
   addressedIds: ReadonlySet<string>;
   ackedIds: ReadonlySet<string>;
   postponedIds: ReadonlySet<string>;
@@ -160,7 +175,7 @@ export function useAnnouncementBanner(options?: {
     () => new Set(dismissedThisSession),
   );
 
-  const { data } = useQuery({
+  const { data, isPending, isError } = useQuery({
     queryKey: announcementFeedKey(scope),
     queryFn: () =>
       api.get<BannerResponse>(`/api/announcements/banner?scope=${scope}`),
@@ -304,6 +319,8 @@ export function useAnnouncementBanner(options?: {
     mustAcknowledge,
     canPostpone,
     notices: rows,
+    loading: !!user?.id && isPending,
+    loadFailed: isError,
     addressedIds,
     ackedIds,
     postponedIds: dismissed,

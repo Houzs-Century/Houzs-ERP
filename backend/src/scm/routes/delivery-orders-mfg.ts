@@ -53,7 +53,7 @@ import { shippedDoSpecRefusal } from '../lib/do-spec-lock-check';
 import { doSpecLocked } from '../shared/do-spec-lock';
 import { doAddressRefusal } from '../shared/do-address-limit';
 import { addressCheck, sameCheckedAddress } from '../lib/address-check';
-import { returnDoUnitsAtCost, returnedAsInRow, describeFailedReturns, splitReturnByBatch, noteForDoLine, DO_RAISE_NOTES, type DoStockMove, type DoUnitReturn, type LineHolding } from '../lib/do-resync-return';
+import { returnDoUnitsAtCost, returnedAsInRow, describeFailedReturns, splitReturnByBatch, noteForDoLine, DO_RAISE_NOTES, DO_RETURN_NOTES, DO_REVERSE_NOTES, type DoStockMove, type DoUnitReturn, type LineHolding } from '../lib/do-resync-return';
 import { canonicalVariantKey, computeVariantKey, isServiceLine, effectiveSoDelivery, type VariantAttrs } from '../shared';
 import { pickRackPlacements, type RackPlacementRow } from '../lib/doc-rack-sync';
 import { loadIncomingLines, subtractOutstanding, allocateExpectedBatches } from '../lib/do-live-allocator';
@@ -115,7 +115,7 @@ import {
   type SofaSetPoConflict,
 } from '../lib/ship-commitment';
 import { loadSofaBatchStock, sofaStockKey } from '../lib/sofa-set-coverage';
-import { buildDoReversalRows } from '../lib/do-reversal';
+import { doCancelReturns } from '../lib/do-reversal';
 import { resolveDoLineWarehouses, resolveDoLineStock, ownWarehouseLegs, doShipFromWarehouseId } from '../lib/do-line-warehouses';
 import { resolveHardBoundCostBatches, costBatchNoteText, type CostBatchMode, type CostBatchNote } from '../lib/hard-bound-cost-batch';
 import { doWarehouseLabels } from '../lib/do-warehouse-labels';
@@ -1242,7 +1242,7 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
     }
   }
 
-  const { handled, failed } = await returnDoUnitsAtCost(sb, deliveryOrderId, returns, performedBy ?? null, editedLineId);
+  const { handled, failed } = await returnDoUnitsAtCost(sb, deliveryOrderId, returns, performedBy ?? null, noteForDoLine(DO_RETURN_NOTES, editedLineId));
   const rpcHandled = handled.map(returnedAsInRow);
   if (failed.length > 0) writes.length = 0;
 
@@ -1314,11 +1314,11 @@ async function reverseInventoryCore(sb: any, deliveryOrderId: string, performedB
         dropshipBatchedHandled = true;
       } else if (!(dsErr.message ?? '').includes('fn_reverse_dropship_do_out')) {
         /* eslint-disable-next-line no-console */
-        console.error('[dropship] cancel reversal fn failed (falling back to batched IN):', dsErr.message);
+        console.error('[dropship] cancel reversal fn failed (returning each bucket to its exact lots instead):', dsErr.message);
       }
     } catch (e) {
       /* eslint-disable-next-line no-console */
-      console.error('[dropship] cancel reversal fn exception (falling back to batched IN):', e);
+      console.error('[dropship] cancel reversal fn exception (returning each bucket to its exact lots instead):', e);
     }
   }
 
@@ -1334,22 +1334,17 @@ async function reverseInventoryCore(sb: any, deliveryOrderId: string, performedB
         nonDropshipHandled = true;
       } else if (!(rvErr.message ?? '').includes('fn_reverse_do_out')) {
         /* eslint-disable-next-line no-console */
-        console.error('[do-cancel] reversal fn failed (falling back to ADJUSTMENT):', rvErr.message);
+        console.error('[do-cancel] reversal fn failed (returning each bucket to its exact lots instead):', rvErr.message);
       }
     } catch (e) {
       /* eslint-disable-next-line no-console */
-      console.error('[do-cancel] reversal fn exception (falling back to ADJUSTMENT):', e);
+      console.error('[do-cancel] reversal fn exception (returning each bucket to its exact lots instead):', e);
     }
   }
 
-  const sel = 'movement_type, warehouse_id, item_code, variant_key, batch_no, qty, total_cost_sen, product_name';
-  let movsRes = await sb.from('inventory_movements').select(sel)
+  const sel = 'movement_type, warehouse_id, item_code, variant_key, batch_no, qty, correction_seq';
+  const movsRes = await sb.from('inventory_movements').select(sel)
     .eq('source_doc_type', 'DO').eq('source_doc_id', deliveryOrderId);
-  if (movsRes.error && (movsRes.error.message ?? '').includes('batch_no')) {
-    movsRes = await sb.from('inventory_movements')
-      .select('movement_type, warehouse_id, item_code, variant_key, qty, total_cost_sen, product_name')
-      .eq('source_doc_type', 'DO').eq('source_doc_id', deliveryOrderId);
-  }
   if (movsRes.error) {
     const reason = movsRes.error.message ?? 'unknown';
     /* docs/bugs/README.md "A failed read taken as an absence", audit H4: an unread
@@ -1371,45 +1366,35 @@ async function reverseInventoryCore(sb: any, deliveryOrderId: string, performedB
     } catch { }
     return done([`DO reversal skipped: the DO stock movements could not be read (${reason})`]);
   }
-  const movs = movsRes.data;
-
-  const movements = buildDoReversalRows(movs ?? [], {
-    deliveryOrderId,
-    doNo,
-    performedBy,
-    dropshipBatchedHandled,
-    nonDropshipHandled,
-  });
-  if (movements.length > 0) {
-    const companyId = (doHeader as { company_id?: number | null } | null)?.company_id ?? null;
-    const wrote = await writeMovements(sb, movements, companyId);
-    if (!wrote.ok) {
-      const reason = wrote.reason ?? 'unknown';
-      /* eslint-disable-next-line no-console */
-      console.error(`[do-reverse] reversal movements FAILED for DO ${deliveryOrderId}: ${reason}`);
-      try {
-        await recordEntityAudit(sb, {
-          entityType: 'DELIVERY_ORDER',
-          entityId: deliveryOrderId,
-          entityDocNo: (doHeader as { do_number?: string | null } | null)?.do_number ?? null,
-          action: 'RECOUNT_FAILED',
-          companyId,
-          source: 'reverseInventoryForDo',
-          note:
-            `DO cancelled but the reversing movements were NOT written (${movements.length} row(s)): ${reason}. ` +
-            `The shipped stock is still deducted until /inventory/reconcile or a re-cancel repairs it.`,
-        });
-      } catch { }
-      return done([`DO reversal movements failed: ${reason}`]);
-    }
-    return { errors: [], written: movements };
-  }
-  return done([]);
+  /* Owner decision 2026-12-02 (4A): every unit goes back into the lot it came
+     from. A bucket that cannot be returned exactly writes nothing. */
+  const returns = doCancelReturns(movsRes.data ?? [], { dropshipBatchedHandled, nonDropshipHandled });
+  if (returns.length === 0) return done([]);
+  const { handled, failed } = await returnDoUnitsAtCost(sb, deliveryOrderId, returns, performedBy ?? null, DO_REVERSE_NOTES);
+  const written = handled.map(returnedAsInRow);
+  if (failed.length === 0) return { errors: [], written };
+  const reason = describeFailedReturns(failed);
+  /* eslint-disable-next-line no-console */
+  console.error(`[do-reverse] DO ${deliveryOrderId}: stock could not be returned to its lots: ${reason}`);
+  try {
+    await recordEntityAudit(sb, {
+      entityType: 'DELIVERY_ORDER',
+      entityId: deliveryOrderId,
+      entityDocNo: (doHeader as { do_number?: string | null } | null)?.do_number ?? null,
+      action: 'RECOUNT_FAILED',
+      companyId: (doHeader as { company_id?: number | null } | null)?.company_id ?? null,
+      source: 'reverseInventoryForDo',
+      note:
+        `DO cancelled but ${failed.length} bucket(s) could not be returned to the lots they came from, so nothing was written for them: ${reason}. ` +
+        `That stock is still deducted until a re-cancel or /inventory/reconcile repairs it.`,
+    });
+  } catch { }
+  return { errors: [`DO reversal: stock could not be returned to its original lots (${reason})`], written };
 }
 
 export async function reverseInventoryForDo(sb: any, deliveryOrderId: string, performedBy: string): Promise<string[]> {
   const core = await reverseInventoryCore(sb, deliveryOrderId, performedBy);
-  if (core.errors.length === 0 && (core.written?.length ?? 0) > 0) await reconcileUncostedAfterIn(sb, core.written, performedBy);
+  if ((core.written?.length ?? 0) > 0) await reconcileUncostedAfterIn(sb, core.written, performedBy);
   return core.errors;
 }
 
@@ -1444,6 +1429,7 @@ export async function doLineConsumedQty(sb: any, doItemId: string): Promise<numb
 
 export { soDeliverableRemaining, type DeliverableLine } from '../lib/so-deliverable-remaining';
 import { soDeliverableRemaining, soDeliveredCounts, type DeliverableLine, type DeliverableCount } from '../lib/so-deliverable-remaining';
+import { assertWarehouseInCompany } from '../lib/ref-in-company';
 
 export type SoLineDelivery = { doNumber: string; qty: number; status: string };
 export async function soLineDeliveries(
@@ -1983,6 +1969,10 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
     }
   }
 
+  {
+    const whCheck = await assertWarehouseInCompany(sb, [body.warehouseId, ...items.map((it) => it.warehouseId)], activeCompanyId(c) ?? null);
+    if (!whCheck.ok) { markIdempotencyNoWrite(c); return c.json(whCheck.body, whCheck.status); }
+  }
   const headerWarehouseId = (body.warehouseId as string | undefined) ?? null;
   const stockLines = items.map((it, idx) => ({
     lineRef: String(idx),
@@ -2413,6 +2403,11 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
     .map((id) => remainingMap.get(id)!)
     .sort((a, b) => a.docNo.localeCompare(b.docNo) || (a.lineSeq - b.lineSeq) || a.soItemId.localeCompare(b.soItemId));
   const firstSoDocNo = sortedPicks[0]!.docNo;
+
+  {
+    const whCheck = await assertWarehouseInCompany(sb, body.warehouseId, doCompanyId ?? null);
+    if (!whCheck.ok) { markIdempotencyNoWrite(c); return c.json(whCheck.body, whCheck.status); }
+  }
 
   const headerWarehouseId = (body.warehouseId as string | undefined) ?? null;
   const stockLines = sortedPicks.map((line) => ({

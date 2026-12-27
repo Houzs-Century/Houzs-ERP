@@ -79,6 +79,18 @@ describe('a POS combo priced at more than one fabric tier', () => {
     expect(saved[0]!.tier_prices).toEqual({});
   });
 
+  // 2990 owner 2026-12-27: HTL and FTL are levels of their own, and a page opened before does not know them.
+  it('an edit from a page that does not name the thick leathers keeps what they are priced at', async () => {
+    const thick = { PRICE_HTL: { selling_prices_by_height: { 24: 470000 }, pwp_prices_by_height: {} }, PRICE_FTL: { selling_prices_by_height: { 24: 690000 }, pwp_prices_by_height: {} } };
+    const at = (sen: number | null) => ({ sellingPricesByHeight: { 24: sen }, pwpPricesByHeight: { 24: null } });
+    const kept = app(stored({ tier_prices: { ...stored().tier_prices, ...thick } }));
+    await kept.send('PUT', '/c1', { effectiveFrom: '2026-12-27', tierPrices: { PRICE_3: at(420000), PRICE_4: at(null) } });
+    expect(kept.saved[0]!.tier_prices).toEqual({ PRICE_3: { selling_prices_by_height: { 24: 420000 }, pwp_prices_by_height: { 24: null } }, ...thick });
+    const named = app(stored({ tier_prices: thick }));
+    await named.send('PUT', '/c1', { effectiveFrom: '2026-12-27', tierPrices: { PRICE_HTL: at(480000), PRICE_FTL: at(null) } });
+    expect(named.saved[0]!.tier_prices).toEqual({ PRICE_HTL: { selling_prices_by_height: { 24: 480000 }, pwp_prices_by_height: { 24: null } } });
+  });
+
   it.each([
     [null], [[]], ['PRICE_4'], [{ PRICE_5: { sellingPricesByHeight: {} } }], [{ PRICE_4: null }],
     [{ PRICE_4: { sellingPricesByHeight: { 24: -1 } } }], [{ PRICE_2: { sellingPricesByHeight: { 24: 1 } } }],

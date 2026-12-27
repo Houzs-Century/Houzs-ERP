@@ -39,12 +39,12 @@ export function MobileForecastLines({ projectId, layers, canWrite, reload }: {
     }
   }
   const totalRow = (key: keyof DetailForecast["totals"], label: string, t: LayeredTotal) => (
-    <div key={key} style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "8px 12px", borderTop: "1px solid #eceee9", background: "var(--hz-c-surface-2)" }}>
+    <div key={key} style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "8px 12px", borderTop: "1px solid var(--hz-dk-border-subtle, #eceee9)", background: "var(--hz-c-surface-2)" }}>
       <span style={{ flex: 1, fontSize: 12, fontWeight: 700, color: "var(--hz-c-ink)" }}>
         {label}
         {t.estimated && <span style={{ marginLeft: 5, fontSize: 9, fontWeight: 600, color: "var(--hz-c-ink-soft)" }}>{ESTIMATE_NOTE}</span>}
       </span>
-      <span className="money" style={{ fontSize: 12, fontWeight: 800, color: key === "gross_profit" || key === "net_profit" ? (t.amount >= 0 ? "#2f8a5b" : "#b23a3a") : "var(--hz-c-ink)" }}>{formatCurrency(t.amount)}</span>
+      <span className="money" style={{ fontSize: 12, fontWeight: 800, color: key === "gross_profit" || key === "net_profit" ? (t.amount >= 0 ? "var(--hz-dk-synced, #2f8a5b)" : "var(--hz-dk-err, #b23a3a)") : "var(--hz-c-ink)" }}>{formatCurrency(t.amount)}</span>
     </div>
   );
 
@@ -60,7 +60,7 @@ export function MobileForecastLines({ projectId, layers, canWrite, reload }: {
               type="button"
               disabled={!canWrite || busy}
               onClick={() => { setEditing(open ? null : k); setDraft(l.forecast != null ? String(l.forecast) : ""); setError(null); }}
-              style={{ display: "flex", width: "100%", alignItems: "baseline", gap: 8, padding: "8px 12px", borderTop: i === 0 ? "none" : "1px solid #eceee9", background: "transparent", textAlign: "left", cursor: canWrite ? "pointer" : "default" }}
+              style={{ display: "flex", width: "100%", alignItems: "baseline", gap: 8, padding: "8px 12px", borderTop: i === 0 ? "none" : "1px solid var(--hz-dk-border-subtle, #eceee9)", background: "transparent", textAlign: "left", cursor: canWrite ? "pointer" : "default" }}
               aria-label={`${FORECAST_LINE_LABELS[k]} ${formatCurrency(l.amount)}`}
             >
               <span style={{ flex: 1, fontSize: 12, color: "var(--hz-c-ink-secondary)" }}>{FORECAST_LINE_LABELS[k]}</span>
@@ -76,7 +76,7 @@ export function MobileForecastLines({ projectId, layers, canWrite, reload }: {
                   type="text" inputMode="decimal" autoFocus value={draft} disabled={busy}
                   onChange={(e) => setDraft(e.target.value)}
                   placeholder="Forecast (RM)" aria-label="Forecast amount"
-                  style={{ flex: 1, minWidth: 110, padding: "6px 8px", borderRadius: 8, border: "1px solid #ccc", fontSize: 13 }}
+                  style={{ flex: 1, minWidth: 110, padding: "6px 8px", borderRadius: 8, border: "1px solid var(--hz-dk-border, #ccc)", fontSize: 13 }}
                 />
                 <button type="button" className="tinybtn" disabled={busy} onClick={() => {
                   const p = parseForecastInput(draft);
@@ -84,7 +84,7 @@ export function MobileForecastLines({ projectId, layers, canWrite, reload }: {
                   void run(k, p.amount);
                 }}>Save</button>
                 {l.forecast != null && <button type="button" className="tinybtn" disabled={busy} onClick={() => void run(k, null)}>Clear</button>}
-                {error && <div role="alert" style={{ width: "100%", fontSize: 11, color: "#b23a3a" }}>{error}</div>}
+                {error && <div role="alert" style={{ width: "100%", fontSize: 11, color: "var(--hz-dk-err, #b23a3a)" }}>{error}</div>}
               </div>
             )}
           </div>

@@ -270,10 +270,11 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
   pictures; `ledger-` / `payment-` files need the finance / payment right; a `slips/`
   key only when filed as a phase photo. A phase photo or public schedule / plan file
   must sit in that event's own folder, with a type the upload route takes.
-- Project activity ALERTS (bell number, browser pop-up, list dots: `GET /api/notifications?unread=1`, `unread_by_project`, `total_unread`) reach only people ON the project (PIC, sales attending, setup / dismantle driver or helper by id or crew name, checklist item owner), plus every project for a role that names `projects.manage` (`*` alone is not the desk). `alertProjectsCondition` in `routes/notifications.ts`; reading the project and its activity is not narrowed. The phone reads the same feed (`NotificationsProvider` in `auth/AuthGate.tsx`, around both shells): Profile > Inbox, its red number and the Profile tab's; a row opens the project.
+- Project activity ALERTS (bell Updates, browser pop-up, list dots: `GET /api/notifications?unread=1`, `unread_by_project`, `total_unread`) reach only people ON the project (PIC, sales attending, setup / dismantle driver or helper by id or crew name, checklist item owner), plus every project for a role that names `projects.manage` (`*` alone is not the desk). `alertProjectsCondition` in `routes/notifications.ts`; reading the project and its activity is not narrowed. The phone reads the same feed (`NotificationsProvider` in `auth/AuthGate.tsx`, around both shells): Profile > Notifications, under Updates; a row opens the project.
 
 ## Gotchas
 
+- `project_checklist.due_offset_days` is bigint: cast it to integer in date arithmetic. Spec-strip saves go through `pages/projects/saveProjectPatch.ts`, which shows the refusal and reloads.
 - Calendar/list filters persist so a project round-trip does not lose them.
   Desktop calendar + list use `useStickyFilters` (URL ↔ sessionStorage, keyed
   `filters:<page>:u<user>:c<company>`); the **key allow-list must include every

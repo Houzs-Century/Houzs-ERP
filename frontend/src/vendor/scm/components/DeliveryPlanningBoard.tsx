@@ -57,6 +57,7 @@ import { SearchCombo } from "./SearchCombo";
 import { crewToCopy, seatsForTarget, type CrewSeats } from "../lib/crew-paste";
 import { useLocalities, postcodeIndex, postcodeLabel } from "../lib/localities-queries";
 import { crewComboOptions, crewComboValue, latestDoId, KEEP_CURRENT } from "../lib/dispatch-cell";
+import { useMayReadScmArea } from "../../../hooks/peopleReads";
 import { useDeliveryRowMarks, rowMarkTint, useBulkSetRowMark, useBulkClearRowMark, ROW_MARK_PALETTE } from "../lib/delivery-row-mark";
 import { useAmendReasonOptions } from "../lib/delivery-amend-reasons-queries";
 import { myStateLabel } from '../lib/canonical-state';
@@ -883,7 +884,7 @@ export function DeliveryPlanningBoard({
   const assignCrew = useAssignDoCrew();
   const updateTrip = useUpdateTrip();
   const dpCrew = useDpCrew();
-  const helpers = useHelpers().data ?? [];
+  const helpers = useHelpers({ enabled: useMayReadScmArea('scm.transportation.drivers') }).data ?? [];
   const amendReasonOptions = useAmendReasonOptions();
   const localities = useLocalities().data;
   const pcIndex = useMemo(() => postcodeIndex(localities ?? []), [localities]);

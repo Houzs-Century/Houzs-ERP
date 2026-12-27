@@ -16,6 +16,7 @@ import { AmbientSnow } from "../components/AmbientSnow";
 import { consumeCorrelated, correlatedFetch } from "../lib/requestCorrelation";
 import { readRememberedEmail } from "../lib/rememberedEmail";
 import { todayMyt } from "../vendor/scm/lib/dates";
+import { PRIVACY_POLICY_URL } from "../lib/privacyPolicy";
 
 
 const LOGO_WORDMARK_SRC = "/logo-wordmark.png";
@@ -206,9 +207,15 @@ export function LoginScreen() {
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [crew, setCrew] = useState(false);
+  const [crewRemember, setCrewRemember] = useState<boolean | null>(null);
+  const onCrewTotp = (c: string, keep: boolean) => {
+    setCrewRemember(keep);
+    setChallenge(c);
+  };
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    setCrewRemember(null);
     setErr(null);
     setBusy(true);
     try {
@@ -226,7 +233,7 @@ export function LoginScreen() {
     setErr(null);
     setBusy(true);
     try {
-      await verifyTotpLogin(challenge!, code.trim(), crew ? true : remember);
+      await verifyTotpLogin(challenge!, code.trim(), crewRemember ?? remember);
     } catch (e: any) {
       setErr(e?.message || "That code didn't work — try the current code or a backup code.");
     } finally {
@@ -283,7 +290,7 @@ export function LoginScreen() {
         title="Staff code and PIN"
         subtitle="For drivers and helpers. Opens the delivery and project crew screens."
       >
-        <CrewPinForm onTotp={setChallenge} onBack={() => setCrew(false)} />
+        <CrewPinForm onTotp={onCrewTotp} onBack={() => setCrew(false)} />
       </AuthShell>
     );
   }
@@ -352,6 +359,11 @@ export function LoginScreen() {
           >
             Driver or helper? Sign in with staff code and PIN
           </button>
+        </div>
+        <div className="text-center">
+          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="text-[11px] text-ink-muted underline underline-offset-2 hover:text-accent">
+            Privacy policy
+          </a>
         </div>
       </form>
     </AuthShell>

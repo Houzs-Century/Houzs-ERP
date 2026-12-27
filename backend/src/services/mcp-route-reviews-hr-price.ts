@@ -3,6 +3,7 @@ import type { DocRead } from "./mcp-get-document";
 import type { ReviewPair, ReviewResult } from "./mcp-route-reviews";
 import { inLine as show } from "./mcp-shown";
 import { POS_COMBO_COMPANY_CODE } from "../scm/lib/pos-sofa-combos";
+import { PRICE_LEVEL_NAME } from "../scm/lib/sofa-fabric-tiers";
 import { ORDINARY_SOFA_TIER, SOFA_PRICE_TIERS } from "../scm/shared/sofa-combo-pricing";
 import { fmtDate } from "../../../shared/src/vendor/shared/format";
 
@@ -68,20 +69,28 @@ export async function reviewLateDay(deps: Deps, body: Obj, company: string | nul
 
 const MOST_FABRICS = 60;
 const tierWord = (code: unknown): string | null => {
-  const at = SOFA_PRICE_TIERS.findIndex((t) => t === code);
-  return at < 0 ? null : `Price ${at + 1}`;
+  const tier = SOFA_PRICE_TIERS.find((t) => t === code);
+  return tier ? PRICE_LEVEL_NAME[tier] : null;
 };
 
-const tierNow = (f: Obj): string => {
+const sofaTierNow = (f: Obj): string => {
   const own = tierWord(f.pos_sofa_price_tier);
   if (own) return own;
   const houzs = tierWord(f.sofa_price_tier);
   return houzs ? `${houzs} (taken from the Houzs fabric list)` : `${tierWord(ORDINARY_SOFA_TIER)} (the usual price, nothing is set)`;
 };
 
+const FABRIC_PRICED = {
+  SOFA: { one: "sofa", many: "Sofas", column: "pos_sofa_price_tier", now: sofaTierNow },
+  BEDFRAME: { one: "bedframe", many: "Bedframes", column: "pos_bedframe_price_tier", now: (f: Obj) => tierWord(f.pos_bedframe_price_tier) ?? `${sofaTierNow(f)}, as its sofas` },
+} as const;
+
 /** Every fabric by code and name with the tier it sells at now: the route itself takes only record ids. */
 export async function reviewFabricTier(deps: Deps, body: Obj, company: string | null): Promise<ReviewResult> {
-  if (company !== POS_COMBO_COMPANY_CODE) return refuse(`sofas are priced by fabric for ${POS_COMBO_COMPANY_CODE} only, so ask for it with company ${POS_COMBO_COMPANY_CODE}`);
+  if (company !== POS_COMBO_COMPANY_CODE) return refuse(`sofas and bedframes are priced by fabric for ${POS_COMBO_COMPANY_CODE} only, so ask for it with company ${POS_COMBO_COMPANY_CODE}`);
+  const category = body.category === undefined ? "SOFA" : body.category;
+  if (category !== "SOFA" && category !== "BEDFRAME") return refuse("the category must be SOFA or BEDFRAME");
+  const what = FABRIC_PRICED[category];
   const ids = Array.isArray(body.ids) ? [...new Set(body.ids.filter((x): x is string => typeof x === "string" && x !== ""))] : [];
   if (!ids.length || !Array.isArray(body.ids) || ids.length !== body.ids.length) return refuse("each fabric must be given once, by the ID the fabric list shows");
   if (ids.length > MOST_FABRICS) return refuse(`${ids.length} fabrics are too many to show you on one card. Ask for ${MOST_FABRICS} or fewer at a time`);
@@ -93,19 +102,19 @@ export async function reviewFabricTier(deps: Deps, body: Obj, company: string | 
   const missing = ids.filter((x) => !all.has(x)).length;
   if (missing) return refuse(`${missing} of the ${ids.length} fabrics ${missing === 1 ? "is" : "are"} not in this company's fabric list`);
   const rows = ids.map((x) => obj(all.get(x)));
-  const same = rows.filter((f) => f.pos_sofa_price_tier === body.tier).length;
-  if (same === rows.length) return refuse(`${rows.length === 1 ? "this fabric already sells" : "these fabrics already sell"} at ${to}`);
+  const same = rows.filter((f) => f[what.column] === body.tier).length;
+  if (same === rows.length) return refuse(`${rows.length === 1 ? "this fabric already sells" : "these fabrics already sell"} ${what.one}s at ${to}`);
   return {
     ok: true,
     lines: [
       `Fabrics: ${rows.length}`,
-      `Sofas in ${rows.length === 1 ? "this fabric" : "these fabrics"} sell at ${to} on the 2990 till from now on. An order already made keeps its price unless somebody changes the sofa or its fabric on it.`,
+      `${what.many} in ${rows.length === 1 ? "this fabric" : "these fabrics"} sell at ${to} on the 2990 till from now on, and one with no price there cannot be sold in it. An order already made keeps its price unless somebody changes the ${what.one} or its fabric on it.`,
     ],
     pairs: rows.map((f) => ({
       field: `${show(f.fabric_code)}${f.fabric_description && f.fabric_description !== f.fabric_code ? `, ${show(f.fabric_description)}` : ""}`,
-      before: tierNow(f),
+      before: what.now(f),
       after: to,
     })),
-    pin: JSON.stringify(rows.map((f) => [f.id, f.pos_sofa_price_tier ?? null, f.sofa_price_tier ?? null])),
+    pin: JSON.stringify([category, rows.map((f) => [f.id, f.pos_bedframe_price_tier ?? null, f.pos_sofa_price_tier ?? null, f.sofa_price_tier ?? null])]),
   };
 }

@@ -113,7 +113,7 @@ export function MobileSkuPicker({
 
         <div style={{ padding: "0 14px 10px", display: "flex", flexDirection: "column", gap: 9, flex: "none" }}>
           <div className="searchbar">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
             <input
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
@@ -171,7 +171,7 @@ export function MobileSkuPicker({
                   }}
                   style={{
                     textAlign: "left", width: "100%", boxSizing: "border-box",
-                    border: `1px solid ${isOn ? "#0c3f39" : "rgba(34,31,32,.12)"}`, borderRadius: 11,
+                    border: `1px solid ${isOn ? "var(--hz-dk-primary-ink, #0c3f39)" : "rgba(34,31,32,.12)"}`, borderRadius: 11,
                     background: isOn ? "var(--hz-dk-surface-2, #f0f6f2)" : "var(--hz-c-surface)",
                     padding: "10px 12px", cursor: "pointer", fontFamily: "inherit",
                     display: "flex", alignItems: "center", gap: 10,
@@ -182,7 +182,7 @@ export function MobileSkuPicker({
                       aria-hidden
                       style={{
                         flex: "none", width: 18, height: 18, borderRadius: 5,
-                        border: `1.6px solid ${isOn ? "#0c3f39" : "rgba(34,31,32,.28)"}`,
+                        border: `1.6px solid ${isOn ? "var(--hz-dk-primary-ink, #0c3f39)" : "rgba(34,31,32,.28)"}`,
                         background: isOn ? "#0c3f39" : "var(--hz-c-surface)",
                         display: "flex", alignItems: "center", justifyContent: "center",
                       }}

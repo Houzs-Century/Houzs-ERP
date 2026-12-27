@@ -5,7 +5,12 @@ import { hasPermission } from "../services/permissions";
 import { baseKeyOf, isThumbKey, THUMB_MAX_BYTES, thumbKeyFor } from "../services/photoThumbs";
 import { isSalesDirectorUser } from "../services/pmsAccess";
 import type { AuthUser } from "../services/auth";
-import { activeCompanyId, allowedCompanyIds } from "../scm/lib/companyScope";
+import { resolveDatabaseUrl } from "../db/pg";
+import { getSupabaseService } from "../db/supabase";
+import { tfRepaymentOwed } from "../scm/lib/tf-due-reads";
+import { todayMyt } from "../scm/lib/my-time";
+import { loadNoticeFacts, seenAsItStands, settleNotices, type NoticeFact } from "../lib/noticeDecisions";
+import { activeCompanyId, allowedCompaniesSql, allowedCompanyIds } from "../scm/lib/companyScope";
 import {
   CONFIG_CACHE_TTL_SECONDS,
   bannerCacheKey,
@@ -39,6 +44,7 @@ import {
   audienceOf,
   callerDivision,
   categoryRequiresAck,
+  deliverableButForExpiry,
   deliverableNow,
   divisionEq,
   isVoided,
@@ -549,7 +555,14 @@ app.get("/banner", async (c) => {
   // against in JS pass companyCanSee(allowed) at the filter below — a receipt
   // for a notice the caller's companies cannot see never reaches the payload.
   const feed = bannerFeedQuery(systemOnly, user.id, new Date().toISOString());
-  const [res, ackRes, myReminders] = await Promise.all([
+  const now = Date.now();
+  const factsRead = systemOnly && resolveDatabaseUrl(c.env)
+    ? loadNoticeFacts(c.env.DB, user.id, now, allowedCompaniesSql(c, "f.co"), (co) => tfRepaymentOwed(getSupabaseService(c.env), co, todayMyt())).catch((e: unknown) => {
+        console.error("[banner] notice decisions failed:", e instanceof Error ? e.message : String(e));
+        return null;
+      })
+    : Promise.resolve([] as NoticeFact[]);
+  const [res, ackRes, myReminders, facts] = await Promise.all([
     c.env.DB
       .prepare(feed.sql)
       .bind(...feed.binds)
@@ -567,12 +580,27 @@ app.get("/banner", async (c) => {
         ackedAt?: string | null;
       }>(),
     loadUserReminders(c.env, user.id),
+    factsRead,
   ]);
-  const division = await callerDivision(c.env, user.id);
-  const active = (res.results ?? []).filter(
+  const { approvals, repeated } = settleNotices(facts ?? [], { id: user.id, name: user.name ?? null });
+  const inFeed = new Set((res.results ?? []).map((r) => r.id));
+  const kept = [...approvals.keys()].filter((id) => !inFeed.has(id));
+  const [division, keptRows] = await Promise.all([
+    callerDivision(c.env, user.id),
+    kept.length === 0
+      ? Promise.resolve([] as AnnouncementRow[])
+      : c.env.DB
+          // company-scope: ids come from loadNoticeFacts (allowedCompaniesSql); the rows still pass companyCanSee below.
+          .prepare(`SELECT * FROM announcements WHERE id IN (${kept.map(() => "?").join(",")}) ORDER BY created_at DESC`)
+          .bind(...kept)
+          .all<AnnouncementRow>()
+          .then((r) => r.results ?? []),
+  ]);
+  const active = [...(res.results ?? []), ...keptRows].filter(
     (r) =>
       (systemOnly ? !!r.source : !r.source) &&
-      deliverableNow(r) &&
+      !repeated.has(r.id) &&
+      (approvals.has(r.id) ? deliverableButForExpiry(r) : deliverableNow(r)) &&
       companyCanSee(r, allowed) &&
       userCanSee(
         r,
@@ -590,6 +618,11 @@ app.get("/banner", async (c) => {
   }
   const ackedIds: string[] = [];
   for (const r of active) {
+    const approval = approvals.get(r.id);
+    if (approval) {
+      if (seenAsItStands(approval, ackedAtById.has(r.id) ? (ackedAtById.get(r.id) ?? "") : null)) ackedIds.push(r.id);
+      continue;
+    }
     if (!ackedAtById.has(r.id)) continue;
     const ackedAt = ackedAtById.get(r.id) ?? null;
     const remindedAt = laterOf(r.remindedAt ?? r.reminded_at ?? null, myReminders.get(r.id) ?? null);
@@ -602,10 +635,11 @@ app.get("/banner", async (c) => {
     data: (await withNames(c.env, active)).map((p) => ({
       ...p,
       remindedAt: laterOf(p.remindedAt, myReminders.get(p.id) ?? null),
+      ...(systemOnly ? { approval: approvals.get(p.id) ?? null } : {}),
     })),
     ackedIds,
   };
-  if (cacheKey) {
+  if (cacheKey && facts !== null) {
     const fill = (async () => {
       try {
         await c.env.SESSION_CACHE?.put(cacheKey, JSON.stringify(payload), {
@@ -1208,7 +1242,8 @@ app.post("/:id/ack", async (c) => {
   }
   const id = c.req.param("id");
   const row = await getScopedAnnouncement(c, id);
-  if (!row || !deliverableNow(row)) {
+  const machine = !!row?.source;
+  if (!row || !(machine ? deliverableButForExpiry(row) : deliverableNow(row))) {
     return c.json({ success: true, acked: false });
   }
   const annCompanyId = row.companyId ?? row.company_id ?? null;
@@ -1216,7 +1251,7 @@ app.post("/:id/ack", async (c) => {
   await c.env.DB.prepare(
     `INSERT INTO announcement_acks (announcement_id, user_id, acked_at${stampCo ? ", company_id" : ""})
      VALUES (?, ?, ?${stampCo ? ", ?" : ""})
-     ON CONFLICT (announcement_id, user_id) DO NOTHING`,
+     ON CONFLICT (announcement_id, user_id) ${machine ? "DO UPDATE SET acked_at = excluded.acked_at" : "DO NOTHING"}`,
   )
     .bind(id, user.id, new Date().toISOString(), ...(stampCo ? [annCompanyId] : []))
     .run();

@@ -91,7 +91,7 @@ import {
 import { collectBatchClaims, openBucketStock, drawBucketStock } from '../lib/batch-claimed-stock';
 import { loadSofaBatchStock } from '../lib/sofa-set-coverage';
 import { loadDraftDoLineIds } from '../lib/draft-do-lines';
-import { planSofaSets, type SofaPlan, type SofaSetLine, type SofaSetPoSupply } from '../lib/sofa-set-plan';
+import { planSofaSets, type SofaPlan, type SofaReceipt, type SofaSetLine, type SofaSetPoSupply } from '../lib/sofa-set-plan';
 import { WH_NONE, composite, loadCommittedShipments } from '../lib/committed-shipments';
 import { paginateAll, paginateAfter, chunkIn, PAGE, type PagedResult } from '../lib/paginate-all';
 import { isDocumentHeld } from '../lib/document-hold';
@@ -295,6 +295,7 @@ type SofaSet = {
   poSupplierName: string | null;
   batchNo: string | null;
   stockDsNo: string | null;
+  receivedDraws: Array<{ variantKey: string; qty: number }>;
   suppliers: Array<{ supplierId: string; code: string; name: string; isMain: boolean }>;
 };
 
@@ -321,6 +322,42 @@ const isDeadLinkedLine = (l: LinkedSoLine | undefined): boolean => {
   const so = Array.isArray(l.so) ? l.so[0] : l.so;
   return l.cancelled === true || SO_DONE.has(String(so?.status ?? '').toUpperCase());
 };
+
+async function loadSofaReceipts(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client computeMrp takes
+  sb: any,
+  scoped: <Q>(q: Q) => Q,
+  soItemIds: string[],
+): Promise<Map<string, SofaReceipt[]>> {
+  const out = new Map<string, SofaReceipt[]>();
+  if (soItemIds.length === 0) return out;
+  const { data, error } = await chunkIn<{ so_item_id: string; received_qty: number | null; po: { po_number: string } | null }>(
+    [...new Set(soItemIds)],
+    (batch, from, to) => scoped(sb
+      .from('purchase_order_items')
+      .select('so_item_id, received_qty, po:purchase_orders!inner ( po_number )'))
+      .in('so_item_id', batch)
+      .gt('received_qty', 0)
+      .order('id')
+      .range(from, to),
+  );
+  if (error) throw new Error(`mrp_load_failed: ${error.message}`);
+  for (const r of data) {
+    if (!r.po) continue;
+    const id = String(r.so_item_id);
+    out.set(id, [...(out.get(id) ?? []), { poNumber: r.po.po_number, qty: Number(r.received_qty ?? 0) }]);
+  }
+  return out;
+}
+
+function unshippedReceipts(receipts: SofaReceipt[], shipped: number): SofaReceipt[] {
+  let spent = Math.max(0, shipped);
+  return receipts.map((r) => {
+    const used = Math.min(spent, r.qty);
+    spent -= used;
+    return { poNumber: r.poNumber, qty: r.qty - used };
+  }).filter((r) => r.qty > 0);
+}
 
 async function loadDeadSoLinks(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client computeMrp takes
@@ -1428,7 +1465,7 @@ export async function computeMrp(
           need -= Math.min(incoming.qty, need);
         }
         const bound = bindByLine.get(d.id);
-        sofaPlanByLine.set(d.id, { fromStock, need, poNumber, poEta, poSupplierId, batchNo: bound && bound.qtyReady > 0 ? bound.batchNo : poNumber });
+        sofaPlanByLine.set(d.id, { fromStock, need, poNumber, poEta, poSupplierId, batchNo: bound && bound.qtyReady > 0 ? bound.batchNo : poNumber, receivedDraws: [] });
       }
     }
   }
@@ -1439,12 +1476,14 @@ export async function computeMrp(
        rule, its four arms and the lock carve live in lib/sofa-set-plan.ts;
        this block only hands it the engine's lines, lots and PO supply. */
     const setLines: SofaSetLine[] = [];
+    const receipts = await loadSofaReceipts(sb, scoped, [...sofaByKey.values()].flatMap((b) => b.rows.filter((d) => !sofaBound(d)).map((d) => d.id)));
     for (const [k, bucket] of sofaByKey) {
       for (const d of bucket.rows) {
         if (sofaBound(d)) continue;
         setLines.push({
           soItemId: d.id, docNo: d.doc_no, bucketKey: k, whId: bucket.whId, code: bucket.code, vkey: bucket.vkey,
           need: effQtyOf(d), lockedBatchNo: lockOf(d), delivery: claimKeyOf(d),
+          received: unshippedReceipts(receipts.get(d.id) ?? [], d.qty - effQtyOf(d)),
         });
       }
     }
@@ -1479,7 +1518,7 @@ export async function computeMrp(
       const prod = prodByCode.get(d.item_code);
       const setDelivery = deliveryOf(d);
       const plan = sofaPlanByLine.get(d.id)
-        ?? { fromStock: 0, need: eff, poNumber: null, poEta: null, poSupplierId: null, batchNo: null };
+        ?? { fromStock: 0, need: eff, poNumber: null, poEta: null, poSupplierId: null, batchNo: null, receivedDraws: [] };
       const need = plan.need;
       const ordered = eff - need;
 
@@ -1519,6 +1558,7 @@ export async function computeMrp(
         poSupplierId: plan.poSupplierId,
         poSupplierName: plan.poSupplierId ? (supplierNameById.get(plan.poSupplierId) ?? null) : null,
         batchNo: plan.batchNo,
+        receivedDraws: plan.receivedDraws,
         stockDsNo: plan.fromStock > 0 ? dsOfLine(plan.batchNo ?? lockOf(d)) : null,
         suppliers: suppliersByCode.get(d.item_code) ?? [],
       });
@@ -1633,7 +1673,12 @@ export function mrpStockAssignment(result: MrpResult): Map<string, MrpStockAssig
     }
   }
   for (const s of result.sofaSets) {
-    add(s.warehouseId, s.itemCode, s.variantKey, s.stockQty, s.soDocNo, s.deliveryDate);
+    let exact = s.stockQty;
+    for (const d of s.receivedDraws) {
+      add(s.warehouseId, s.itemCode, d.variantKey, d.qty, s.soDocNo, s.deliveryDate);
+      exact -= d.qty;
+    }
+    add(s.warehouseId, s.itemCode, s.variantKey, exact, s.soDocNo, s.deliveryDate);
   }
   for (const bucket of map.values()) {
     bucket.claims.sort((a, b) => {

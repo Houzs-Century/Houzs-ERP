@@ -81,7 +81,7 @@ export function MobileScanInvoice({
 
       <div className="scroll" style={{ padding: 14, paddingBottom: 120 }}>
         {error && (
-          <div style={{ background: "var(--hz-dk-err-bg, #fbe9e7)", color: "#b23c17", borderRadius: 10, padding: "9px 12px", fontSize: 12.5, marginBottom: 12 }}>{error}</div>
+          <div style={{ background: "var(--hz-dk-err-bg, #fbe9e7)", color: "var(--hz-dk-err, #b23c17)", borderRadius: 10, padding: "9px 12px", fontSize: 12.5, marginBottom: 12 }}>{error}</div>
         )}
 
         <input ref={cameraRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }}
@@ -113,8 +113,8 @@ export function MobileScanInvoice({
                 const ok = done && !!j.linkedDocNo;
                 const bad = j.status === "error" || (done && !j.linkedDocNo);
                 return (
-                  <div key={j.id} style={{ border: "1px solid #e7e2d6", borderRadius: 10, padding: "10px 12px", background: "var(--hz-c-surface)" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 700, color: bad ? "#b23c17" : "var(--hz-c-ink)" }}>
+                  <div key={j.id} style={{ border: "1px solid var(--hz-dk-warning-line, #e7e2d6)", borderRadius: 10, padding: "10px 12px", background: "var(--hz-c-surface)" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 700, color: bad ? "var(--hz-dk-err, #b23c17)" : "var(--hz-c-ink)" }}>
                       <span>
                         {isActivePiJob(j) && "Reading invoice…"}
                         {ok && `Draft ${j.linkedDocNo}`}

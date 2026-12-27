@@ -1,11 +1,11 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Env } from "../../types";
 import { getDb } from "../../db/client";
-import { companies, hr_employees, hr_trip_row_changes, hr_trip_rows, hr_trip_sync_state } from "../../db/schema";
+import { companies, hr_trip_row_changes, hr_trip_rows, hr_trip_sync_state } from "../../db/schema";
 import { tripMonthBounds, tripMonthOf } from "../../scm/shared/hr-trip-pay";
 import { dropOutstationAutoOt } from "./hr-ot-outstation";
-import { planningDiff, type Comparable, type TripChange, type TripChangeKind } from "./hr-trip-planning";
-import { changedSourceDays, planningRows, rowHrEdited, tripMonthLocked, tripPaySisterCompanies, type Person, type SourceRow } from "./hr-trip-store";
+import { planningDiff, type Comparable, type FindEmployee, type TripChange, type TripChangeKind } from "./hr-trip-planning";
+import { changedSourceDays, companyPeople, nameIndex, planningRows, rowHrEdited, tripMonthLocked, tripPaySisterCompanies, type SourceRow } from "./hr-trip-store";
 
 type Db = ReturnType<typeof getDb>;
 type RowRecord = typeof hr_trip_rows.$inferSelect;
@@ -90,7 +90,7 @@ export type SyncPlan = {
  *  what Planning says of an HR-edited one is noted beside it. A row never compared
  *  before is noted whatever its day. `noted` writes what Planning says beside the
  *  row and leaves the row as it is. Pure. */
-export function planSync(stored: ReadonlyArray<StoredRow>, source: ReadonlyArray<SourceRow>, days: ReadonlySet<string> | null): SyncPlan {
+export function planSync(stored: ReadonlyArray<StoredRow>, source: ReadonlyArray<SourceRow>, days: ReadonlySet<string> | null, employeeOf?: FindEmployee): SyncPlan {
   const inDays = (d: unknown) => days == null || days.has(String(d));
   const plan: SyncPlan = { inserts: [], updates: [], noted: [], flag: [], unflag: [] };
   const storedBy = new Map<string, StoredRow>();
@@ -111,10 +111,10 @@ export function planSync(stored: ReadonlyArray<StoredRow>, source: ReadonlyArray
       continue;
     }
     if (!removed && !edited && !same) {
-      plan.updates.push({ id: cur.id, row: s, changes: planningDiff(cur as Comparable, s) });
+      plan.updates.push({ id: cur.id, row: s, changes: planningDiff(cur as Comparable, s, false, employeeOf) });
       continue;
     }
-    if (!removed && (before == null || !sameContent(before, s))) plan.noted.push({ id: cur.id, row: s, changes: before == null ? [] : planningDiff(before, s) });
+    if (!removed && (before == null || !sameContent(before, s))) plan.noted.push({ id: cur.id, row: s, changes: before == null ? [] : planningDiff(before, s, false, employeeOf) });
     if (cur.source_missing_at != null) plan.unflag.push(cur.id);
   }
   for (const [ref, cur] of storedBy) {
@@ -125,21 +125,6 @@ export function planSync(stored: ReadonlyArray<StoredRow>, source: ReadonlyArray
 }
 
 export type SyncResult = { month: string; skipped: "locked" | "pasted" | null; days: number; added: number; updated: number; flagged: number };
-
-async function companyPeople(db: Db, companyId: number): Promise<Person[]> {
-  return db
-    .select({
-      id: hr_employees.id,
-      empNo: hr_employees.emp_no,
-      name: hr_employees.name,
-      tripNames: hr_employees.trip_names,
-      userId: hr_employees.user_id,
-      joinDate: hr_employees.join_date,
-      resignedOn: hr_employees.resigned_on,
-    })
-    .from(hr_employees)
-    .where(eq(hr_employees.company_id, companyId));
-}
 
 async function writeSyncPlan(db: Db, companyId: number, month: string, plan: SyncPlan, by: number | null): Promise<void> {
   const now = new Date().toISOString();
@@ -208,7 +193,7 @@ export async function syncTripMonth(
     }
     days = selectSyncDays({ first, last, yesterday: opts.yesterday, changed, stored: stored.filter((r) => r.source === "PLANNING"), source });
   }
-  const plan = planSync(stored, source, days);
+  const plan = planSync(stored, source, days, nameIndex(people));
   await writeSyncPlan(db, companyId, month, plan, opts.by);
   return { month, skipped: null, days: days ? days.size : -1, added: plan.inserts.length, updated: plan.updates.length, flagged: plan.flag.length };
 }

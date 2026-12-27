@@ -23,6 +23,10 @@
 /sw.js
   Cache-Control: public, max-age=0, must-revalidate
 
+# Read every minute by open tabs to notice a new build (src/hooks/useVersionCheck.ts).
+/version.json
+  Cache-Control: no-store
+
 # The list of hashed files this deployment carries (scripts/retain-previous-assets.mjs).
 # The NEXT deploy reads it to decide which old chunks to keep; a cached copy would
 # make it forget the build right before it. Exact path, no wildcard.

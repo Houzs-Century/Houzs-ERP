@@ -11,6 +11,7 @@ import { minToHhmm } from "../vendor/shared/hr-pay-rules";
 import { todayMyt } from "../vendor/scm/lib/dates";
 import { DateField } from "../vendor/scm/components/DateField";
 import { focusCard, useRowInView } from "../lib/rowInView";
+import { useRequestReview } from "./useRequestReview";
 import "./mobile.css";
 
 type OtStatus = "PENDING" | "CONFIRMED" | "REJECTED";
@@ -27,11 +28,11 @@ const hoursLabel = (c: { startMin: number; endMin: number }) => {
   const mm = m % 60;
   return mm ? `${h}h ${mm}m` : `${h}h`;
 };
-const STATUS_TONE: Record<OtStatus, string> = { PENDING: "var(--warn, #9a6b00)", CONFIRMED: "var(--green)", REJECTED: "var(--red)" };
+const STATUS_TONE: Record<OtStatus, string> = { PENDING: "var(--warn, var(--hz-dk-warning-text, #9a6b00))", CONFIRMED: "var(--green)", REJECTED: "var(--red)" };
 const STATUS_TEXT: Record<OtStatus, string> = { PENDING: "Waiting for your supervisor", CONFIRMED: "Confirmed", REJECTED: "Rejected" };
 const SourceTag = ({ source }: { source?: OtSource }) =>
   source === "AUTO" ? (
-    <span style={{ fontSize: 10, fontWeight: 600, color: "var(--mut)", border: "1px solid var(--border, #d0d0d0)", borderRadius: 6, padding: "1px 5px" }}>From your punch</span>
+    <span style={{ fontSize: 10, fontWeight: 600, color: "var(--mut)", border: "1px solid var(--border, var(--hz-dk-border, #d0d0d0))", borderRadius: 6, padding: "1px 5px" }}>From your punch</span>
   ) : null;
 
 export function OvertimeBody({ focusId = null }: { focusId?: number | null }) {
@@ -45,7 +46,7 @@ export function OvertimeBody({ focusId = null }: { focusId?: number | null }) {
   const [err, setErr] = useState<string | null>(null);
 
   const reload = () => void qc.invalidateQueries({ queryKey: ["attendance", "ot"] });
-  const input: React.CSSProperties = { width: "100%", minHeight: 38, padding: "6px 10px", fontSize: 14, borderRadius: 8, border: "1px solid var(--border, #d0d0d0)", background: "var(--app-bg)", color: "var(--ink)" };
+  const input: React.CSSProperties = { width: "100%", minHeight: 38, padding: "6px 10px", fontSize: 14, borderRadius: 8, border: "1px solid var(--border, var(--hz-dk-border, #d0d0d0))", background: "var(--app-bg)", color: "var(--ink)" };
 
   async function add() {
     setErr(null);
@@ -71,14 +72,17 @@ export function OvertimeBody({ focusId = null }: { focusId?: number | null }) {
       setErr(e instanceof Error && e.message ? e.message : "Could not delete that overtime. Please try again.");
     }
   }
+  const { sendingId, review: sendReview } = useRequestReview();
   async function review(id: number, decision: "confirm" | "reject") {
-    setErr(null);
-    try {
-      await api.post(`/api/attendance/ot/${id}/review`, { decision, reason: "" });
-      reload();
-    } catch (e) {
-      setErr(e instanceof Error && e.message ? e.message : "Could not update that overtime. Please try again.");
-    }
+    await sendReview(id, decision === "reject" ? "Reject this overtime?" : null, async (reason) => {
+      setErr(null);
+      try {
+        await api.post(`/api/attendance/ot/${id}/review`, { decision, reason });
+        reload();
+      } catch (e) {
+        setErr(e instanceof Error && e.message ? e.message : "Could not update that overtime. Please try again.");
+      }
+    });
   }
 
   const data = q.data;
@@ -155,10 +159,10 @@ export function OvertimeBody({ focusId = null }: { focusId?: number | null }) {
               </div>
               <div style={{ color: "var(--mut)", marginTop: 2, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><span>{formatDate(c.workDate)} · {windowLabel(c)}{c.note ? ` · ${c.note}` : ""}</span> <SourceTag source={c.source} /></div>
               <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                <button type="button" className="btn" onClick={() => void review(c.id, "confirm")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
-                  Confirm
+                <button type="button" className="btn" disabled={sendingId !== null} onClick={() => void review(c.id, "confirm")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
+                  {sendingId === c.id ? "Working..." : "Confirm"}
                 </button>
-                <button type="button" className="btn-ghost" onClick={() => void review(c.id, "reject")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
+                <button type="button" className="btn-ghost" disabled={sendingId !== null} onClick={() => void review(c.id, "reject")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
                   Reject
                 </button>
               </div>

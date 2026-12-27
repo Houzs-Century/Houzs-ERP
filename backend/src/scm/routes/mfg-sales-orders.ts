@@ -15,7 +15,7 @@ import { checkPaymentSlipDate } from '../shared/payment-slip-date';
 import { checkPaymentSlip } from '../shared/payment-slip-required';
 import {
   splitSofaCode,
-  buildVariantSummary, matchComboBuild, type SofaPriceTier,
+  buildVariantSummary, matchComboBuild, bedframePriceAt, type SofaPriceTier,
   oneShotSofaCode, oneShotSimpleCode, remarkSlug,
   fabricTierAddon,
   validateFreeGiftClaims, buildFreeGiftTriggers,
@@ -194,15 +194,17 @@ import {
   loadModelDefaultGifts,
   loadModelSofaModulePrices,
   loadModelSofaModuleCostRows,
+  loadLineSellingBasis,
   loadSofaSellingBasis,
   loadActiveFreeItemCampaigns,
   type MfgItemForRecompute,
   type RecomputedLine,
+  type SellingBasis,
   type SofaModuleCostRowLite,
-  type SofaSellingBasis,
 } from '../lib/mfg-pricing-recompute';
-import { loadSofaFabricTiers, sofaTierOfLine } from '../lib/sofa-fabric-tiers';
-import { sofaFabricChange, soldSofaTier, spreadOverBuild, withSoldSofaTier } from '../lib/sofa-fabric-change';
+import { loadFabricPriceLevels, priceLevelOfLine } from '../lib/sofa-fabric-tiers';
+import { bedframeFabricChange, sameGoods, sofaFabricChange, soldTier, spreadOverBuild, withSoldTier } from '../lib/sofa-fabric-change';
+import { lineNotPriced } from '../lib/not-priced';
 import {
   checkAllowedOptions,
   variantsForEditCheck,
@@ -292,6 +294,7 @@ import { registerDebtorSearchRoutes } from './mfg-sales-orders/debtor-search';
 import { linesUnreadableBody } from '../lib/failed-read-refusal'; import { readFailure } from '../lib/read-failure'; import { readOverrideLineCost } from '../lib/so-override-cost';
 import { stepClock } from '../../lib/step-timing';
 import { NOT_A_PICTURE, pictureTypeOf } from '../../lib/file-content';
+import { assertWarehouseInCompany } from '../lib/ref-in-company';
 
 export const mfgSalesOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
 mfgSalesOrders.use('*', supabaseAuth);
@@ -1647,6 +1650,9 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     if (freeText.length > 0) return c.json(freeTextSoLineResponse(freeText), 409);
   }
 
+  const lineWh = await assertWarehouseInCompany(sb, items.map((it) => it.warehouseId), companyId ?? null);
+  if (!lineWh.ok) return c.json(lineWh.body, lineWh.status);
+
   for (let i = 0; i < items.length; i++) {
     const badQty = invalidQtyResponse(items[i]?.qty, items[i]?.itemCode, i);
     if (badQty) return c.json(badQty, 422);
@@ -1912,6 +1918,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
   const lineProducts = items.map((it) => productRowByCode.get(String(it.itemCode ?? '').trim()) ?? null);
   const accessoryOrder = validateSofaAccessoryOrder(items, lineProducts);
   if (!accessoryOrder.ok) return c.json({ error: 'sofa_accessories_invalid', reason: accessoryOrder.reason }, 400);
+  const priceLevels = lineProducts.some((p) => p?.category === 'SOFA' || p?.category === 'BEDFRAME') ? await loadFabricPriceLevels(sb, c) : null;
   /* Owner 2026-06-03 (migration 0144) — resolve the REAL customer identity
      (find-or-create by name + phone) and stamp it on the SO. Phone is validated
      above so the key is always complete. Best-effort: an unexpected RPC error
@@ -2040,7 +2047,8 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
       )) { reject("sofa build doesn't match the voucher's reward compartment"); continue; }
       grantSofaComboIds = rewardComboIds;
     } else {
-      const pwpPrice = Math.round(Number(product.pwp_price_sen ?? 0));
+      const level = priceLevelOfLine(priceLevels, prodCat, it.variants);
+      const pwpPrice = level ? bedframePriceAt(product, level).pwpSen : Math.round(Number(product.pwp_price_sen ?? 0));
       const isPromo = String(cRow.type ?? 'pwp') === 'promo';
       if (!isPromo && !(pwpPrice > 0)) { reject('this SKU has no PWP price set (SKU Master)'); continue; }
       const elig = (cRow.eligible_reward_model_ids as string[] | null) ?? [];
@@ -2220,7 +2228,6 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     sb, items.map((it) => (it.variants as { fabricCode?: string } | null)?.fabricCode ?? null), activeCompanyId(c));
   const sellingTiersByFabricId = await loadFabricSellingTiersByIds(
     sb, items.map((it) => (it.variants as { fabricId?: string } | null)?.fabricId ?? null), activeCompanyId(c));
-  const sofaFabricTiers = lineProducts.some((p) => p?.category === 'SOFA') ? await loadSofaFabricTiers(sb, c) : null;
   const sofaModulePricesMemo = new Map<string, ReturnType<typeof loadModelSofaModulePrices>>();
   const sofaModuleCostRowsMemo = new Map<string, Promise<SofaModuleCostRowLite[] | null>>();
   const createPosTablet = await isPosTabletCaller(c);
@@ -2232,7 +2239,8 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     const fabricId = ((it.variants as { fabricId?: string } | null)?.fabricId ?? '').trim();
     const fabric = fabricCode ? (fabricRowByCode.get(fabricCode) ?? null) : null;
     const sellingTiers = fabricId ? (sellingTiersByFabricId.get(fabricId) ?? null) : null;
-    let sofaSelling: SofaSellingBasis | null = null;
+    const tier = priceLevelOfLine(priceLevels, product?.category, it.variants);
+    let selling: SellingBasis | null = tier && { prices: null, tier };
     let sofaModuleCostRows: SofaModuleCostRowLite[] | null = null;
     if (product?.category === 'SOFA') {
       const depth = String((it.variants as { depth?: unknown } | null)?.depth ?? '24');
@@ -2249,7 +2257,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
         sofaModuleCostRowsMemo.set(costKey, pendingCost);
       }
       const [prices, costRows] = await Promise.all([pending, pendingCost]);
-      sofaSelling = prices && { prices, tier: sofaTierOfLine(sofaFabricTiers, it.variants) };
+      selling = { prices, tier };
       sofaModuleCostRows = costRows;
     }
     const draft: MfgItemForRecompute = {
@@ -2262,13 +2270,18 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     };
     const pwpBaseSen = pwpBaseByIdx.get(idx) ?? freeGiftBaseByIdx.get(idx) ?? null;
     const pwpSofaComboIds = pwpSofaByIdx.get(idx) ?? null;
-    return recomputeFromSnapshot(draft, product, fabric, cachedConfig, cachedCombos, sofaSelling, sellingTiers, cachedFabricAddonConfig, pwpBaseSen, pwpSofaComboIds, cachedSpecialAddons, sofaModuleCostRows, cachedModelOverrides, cachedCompartmentOverrides, erpLineTrust(createPosTablet, Number(it.unitPriceSen ?? 0), it.zeroPriceIntended, false));
+    return recomputeFromSnapshot(draft, product, fabric, cachedConfig, cachedCombos, selling, sellingTiers, cachedFabricAddonConfig, pwpBaseSen, pwpSofaComboIds, cachedSpecialAddons, sofaModuleCostRows, cachedModelOverrides, cachedCompartmentOverrides, erpLineTrust(createPosTablet, Number(it.unitPriceSen ?? 0), it.zeroPriceIntended, false));
   }));
   items.forEach((it, idx) => {
-    if (it.variants && lineProducts[idx]?.category === 'SOFA') {
-      it.variants = withSoldSofaTier(it.variants as Record<string, unknown>, recomputes[idx]?.sofa_price_tier ?? null);
-    }
+    if (it.variants) it.variants = withSoldTier(lineProducts[idx]?.category, it.variants as Record<string, unknown>, recomputes[idx]?.price_tier ?? null);
   });
+  const unpricedIdx = createPosTablet || body.asDraft !== true ? recomputes.findIndex((r, i) => Boolean(r?.unpriced) && !freeItemByIdx.has(i)) : -1;
+  if (unpricedIdx >= 0) {
+    await rollbackPwpClaims();
+    /* noWrite: once the price is set (2990 owner 2026-12-27: a blank one is not for sale),
+       the same order must go through under the same key. No voucher is held by now. */
+    return { ...c.json({ ...lineNotPriced(recomputes[unpricedIdx]), lineIdx: unpricedIdx }, 409), noWrite: true };
+  }
   for (const [idx, rewardIds] of pwpSofaByIdx) {
     if (!(recomputes[idx]?.sofaComboIds ?? []).some((id) => rewardIds.includes(id))) {
       await rollbackPwpClaims();
@@ -5376,6 +5389,8 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
      sales_location first, then State). It used to read the State ALONE, so a
      line added to an order located any other way landed NULL and could never
      allocate — 2990-SO-2608-045's hand-added pillow (docs/bugs/0541). */
+  const addLineWh = await assertWarehouseInCompany(sb, it.warehouseId, activeCompanyId(c) ?? null);
+  if (!addLineWh.ok) return refuseWithoutWriting(c, addLineWh.body, addLineWh.status);
   const addLineWarehouseId = (it.warehouseId as string | null | undefined)
     ?? resolveSoWarehouseId(
       {
@@ -5444,18 +5459,10 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
     loadModelFabricTierOverrides(sb),
     loadCompartmentFabricTierOverrides(sb),
   ]);
-  const [sofaSellingLite, sofaModuleCostRowsLite] = productLite?.category === 'SOFA'
-    ? await Promise.all([
-        loadSofaSellingBasis(
-          sb,
-          c,
-          productLite.base_model,
-          String((variantsObj as { depth?: unknown } | null)?.depth ?? '24'),
-          variantsObj,
-        ),
-        loadModelSofaModuleCostRows(sb, productLite.base_model, activeCompanyId(c)),
-      ])
-    : [null, null];
+  const [sellingLite, sofaModuleCostRowsLite] = await Promise.all([
+    loadLineSellingBasis(sb, c, productLite, String((variantsObj as { depth?: unknown } | null)?.depth ?? '24'), variantsObj),
+    productLite?.category === 'SOFA' ? loadModelSofaModuleCostRows(sb, productLite.base_model, activeCompanyId(c)) : null,
+  ]);
   const addLineFreeItemCampaignId = String((it.freeItemCampaignId as string | null | undefined) ?? '').trim();
   const addLinePwpCodeEarly = String((variantsObj as { pwpCode?: string | null } | null)?.pwpCode ?? '').trim();
   if (addLineFreeItemCampaignId && addLinePwpCodeEarly) {
@@ -5494,7 +5501,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
         category:      productLite?.category ?? '',
         model_id:      productLite?.model_id ?? null,
         base_model:    productLite?.base_model ?? null,
-        pwp_price_sen: productLite?.pwp_price_sen ?? null,
+        pwp_price_sen: sellingLite?.tier ? bedframePriceAt(productLite, sellingLite.tier).pwpSen : productLite?.pwp_price_sen ?? null,
       },
       customerId:    (header.customer_id as string | null) ?? null,
       ownerStaffId:  addLineOwnerStaffId,
@@ -5557,7 +5564,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
     fabricLite,
     cachedConfig,
     sofaCombosLite,
-    sofaSellingLite,
+    sellingLite,
     sellingTiersLite,
     fabricAddonConfigLite,
     addLinePwpBaseSen,
@@ -5568,9 +5575,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
     compartmentOverridesLite,
     erpLineTrust(addLinePosTablet, Number(it.unitPriceSen ?? 0), it.zeroPriceIntended, false),
   );
-  if (it.variants && productLite?.category === 'SOFA') {
-    it.variants = withSoldSofaTier(it.variants as Record<string, unknown>, recomputed.sofa_price_tier);
-  }
+  if (it.variants) it.variants = withSoldTier(productLite?.category, it.variants as Record<string, unknown>, recomputed.price_tier);
   /* Pricing trust boundary (Owner 2026-05-31, see isPosTabletCaller). POS tablet
      roles are drift-rejected + take the server price; Backend / office authors
      set the selling price freely.
@@ -5578,6 +5583,11 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
      line (unit will be forced to 0 below; client always submits 0, so there is
      no meaningful drift to gate on — and the cap check already enforced qty). */
   const posTablet = await isPosTabletCaller(c);
+  const notPriced = addLineFreeItem ? null : lineNotPriced(recomputed);
+  if (notPriced) {
+    if (addLinePwpClaimed) await rollbackSinglePwpClaim(sb, addLinePwpClaimed);
+    return c.json(notPriced, 409);
+  }
   if (posTablet && recomputed.drift && !addLineFreeItem) {
     if (addLinePwpClaimed) await rollbackSinglePwpClaim(sb, addLinePwpClaimed);
     return c.json({
@@ -5662,6 +5672,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
         ? { ...(stripFreeItem(it.variants) as Record<string, unknown> | null ?? {}), freeItem: addLineFreeItem }
         : ((stripFreeItem(it.variants) as Record<string, unknown> | null) ?? null),
     ),
+    remark: soLineRemark({ remark: it.remark, variants: it.variants }),
     unit_cost_sen: unitCost,
     line_cost_sen: lineCost,
     line_margin_sen: lineTotal - lineCost,
@@ -5684,7 +5695,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
     Array.isArray(addLineCells) && addLineCells.length > 0 &&
     productLite.base_model
   ) {
-    if (!sofaSellingLite && productLite.base_model) {
+    if (!sellingLite?.prices && productLite.base_model) {
       // eslint-disable-next-line no-console
       console.warn(`[so-add-line] no module prices for ${productLite.base_model} — sofa split uses equal weights`);
     }
@@ -5732,9 +5743,6 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
           leg_price_sen:           i === 0 ? (recomputed.leg_price_sen ?? 0) : 0,
           special_order_price_sen: i === 0 ? (recomputed.special_order_sen ?? 0) : 0,
           custom_specials:         recomputed.custom_specials ?? null,
-          remark: typeof sharedVariants.remark === 'string' && (sharedVariants.remark as string).trim() !== ''
-            ? (sharedVariants.remark as string).trim()
-            : null,
         };
       });
       /* Owner 2026-07-23 — auto-derive branding from product catalog on the
@@ -5927,6 +5935,10 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
     itemId,
   ).maybeSingle();
   if (!prev) return c.json({ error: 'not_found' }, 404);
+  if (it.warehouseId !== prev.warehouse_id) {
+    const lineWh = await assertWarehouseInCompany(sb, it.warehouseId, activeCompanyId(c) ?? null);
+    if (!lineWh.ok) return c.json(lineWh.body, lineWh.status);
+  }
   let afterDoSetSiQty: number | null = null;
   if (afterDoProduct) {
     const qtyChanging = it.qty !== undefined && Number(it.qty) !== Number(prev.qty);
@@ -5965,6 +5977,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   const discount = it.discountSen !== undefined ? Number(it.discountSen) : prev.discount_sen;
 
   let recomputedPatch: RecomputedLine | null = null;
+  let keepsSoldPrice = false;
   const itemCodeAfter = it.itemCode !== undefined ? String(it.itemCode) : prev.item_code;
   const prevIsAccessoryComboParent = !!(prev.variants as Record<string, unknown> | null)?.sofaAccessoryGroupKey;
   if (prevIsAccessoryComboParent
@@ -5976,9 +5989,10 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
     return c.json({ error: 'sofa_combo_accessory_locked', reason: 'An accessory included in a sofa combo keeps its SKU and quantity. Add extra accessories as a new line.' }, 409);
   }
   if (it.variants !== undefined) {
-    const next = withSoldSofaTier(
+    const next = withSoldTier(
+      prev.item_group,
       (it.variants && typeof it.variants === 'object' && !Array.isArray(it.variants) ? it.variants : {}) as Record<string, unknown>,
-      soldSofaTier(prev.variants as Record<string, unknown> | null),
+      soldTier(prev.item_group, prev.variants as Record<string, unknown> | null),
     );
     delete next.sofaComboIncluded;
     delete next.sofaAccessoryGroupKey;
@@ -6057,18 +6071,10 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
       loadModelFabricTierOverrides(sb),
       loadCompartmentFabricTierOverrides(sb),
     ]);
-    const [sofaSellingPatch, sofaModuleCostRowsPatch] = prodLite?.category === 'SOFA'
-      ? await Promise.all([
-          loadSofaSellingBasis(
-            sb,
-            c,
-            prodLite.base_model,
-            String((variantsAfter as { depth?: unknown } | null)?.depth ?? '24'),
-            variantsAfter,
-          ),
-          loadModelSofaModuleCostRows(sb, prodLite.base_model, activeCompanyId(c)),
-        ])
-      : [null, null];
+    const [sellingPatch, sofaModuleCostRowsPatch] = await Promise.all([
+      loadLineSellingBasis(sb, c, prodLite, String((variantsAfter as { depth?: unknown } | null)?.depth ?? '24'), variantsAfter),
+      prodLite?.category === 'SOFA' ? loadModelSofaModuleCostRows(sb, prodLite.base_model, activeCompanyId(c)) : null,
+    ]);
     recomputedPatch = recomputeFromSnapshot(
       {
         itemCode:       itemCodeAfter,
@@ -6081,7 +6087,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
       fabLite,
       cfg,
       sofaCombosPatch,
-      sofaSellingPatch,
+      sellingPatch,
       sellingTiersPatch,
       fabricAddonConfigPatch,
       null,
@@ -6092,6 +6098,10 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
       compartmentOverridesPatch,
       patchTrust,
     );
+    const newGoods = !sameGoods(prev, { item_code: itemCodeAfter, variants: variantsAfter as Record<string, unknown> | null });
+    const notPriced = posTablet && !isFreeItemLine(prev.variants) && !prevIsReward && !prevIsAccessoryComboParent ? lineNotPriced(recomputedPatch) : null;
+    if (notPriced && newGoods) return c.json(notPriced, 409);
+    keepsSoldPrice = notPriced !== null;
     if (!isFreeItemLine(prev.variants) && !prevIsReward && !prevIsAccessoryComboParent && !prevIsIncludedAccessory && posTablet && recomputedPatch.drift) {
       return c.json({
         error:    'pricing_drift',
@@ -6102,8 +6112,8 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
         breakdown: recomputedPatch.breakdown,
       }, 400);
     }
-    if (it.variants && recomputedPatch.sofa_price_tier && !prevIsReward && !prevIsAccessoryComboParent) {
-      it.variants = withSoldSofaTier(it.variants as Record<string, unknown>, recomputedPatch.sofa_price_tier);
+    if (it.variants && recomputedPatch.price_tier && !prevIsReward && !prevIsAccessoryComboParent && (posTablet ? !keepsSoldPrice : newGoods)) {
+      it.variants = withSoldTier(prodLite?.category, it.variants as Record<string, unknown>, recomputedPatch.price_tier);
     }
   }
   const unit = (isFreeItemLine(prev.variants) || prevIsIncludedAccessory)
@@ -6112,7 +6122,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
        pwpBaseSen on the edit path) would reset it to full retail and the
        Backend, not being a POS tablet, would save that silently — turning a
        RM490 加购 into RM990 with no warning (Loo 2026-06-28). */
-    : (prevIsReward || prevIsAccessoryComboParent)
+    : (prevIsReward || prevIsAccessoryComboParent || keepsSoldPrice)
     ? prev.unit_price_sen
     : unitAfterLineEdit(recomputedPatch ? recomputedPatch.unit_price_sen : clientUnit, prev.unit_price_sen, patchTrust);
   if (!Number.isFinite(discount) || discount < 0 || discount > qty * unit) {
@@ -6540,24 +6550,28 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
   const costDeltaSen = after.unit_cost_sen - before.unit_cost_sen;
 
   const isFreeItemGrandfathered = isFreeItemLine(prevVariants) || isStoredIncludedSofaAccessory(prev);
-  /* 2990 owner 2026-12-25: a sofa sells at its fabric's own Price 1-4, so a new
-     fabric moves the WHOLE build, on top of the line's own add-ons above. */
-  const fabricChange = category === 'SOFA' && ('fabricCode' in patch || 'fabricId' in patch)
+  /* 2990 owner 2026-12-25: a sofa sells at its fabric's own Price 1-6, so a new
+     fabric moves the WHOLE build, on top of the line's own add-ons above. A bedframe
+     the same (owner 2026-12-27). */
+  const newFabric = 'fabricCode' in patch || 'fabricId' in patch;
+  const fabricChange = newFabric && category === 'SOFA'
     ? await sofaFabricChange(sb, c, {
         baseModel: prodLite?.base_model ?? null,
         lines: buildRows.length > 0 ? buildRows : [{ item_code: prev.item_code, variants: prevVariants }],
         before: prevVariants,
         after: nextVariants,
       })
-    : null;
-  if (fabricChange && !fabricChange.ok) return c.json({ error: fabricChange.error, reason: fabricChange.reason }, 409);
-  const buildDeltaSen = fabricChange && !isFreeItemGrandfathered ? fabricChange.deltaSen : 0;
+    : newFabric && category === 'BEDFRAME'
+      ? await bedframeFabricChange(sb, c, { itemCode: prev.item_code, product: prodLite, before: prevVariants, after: nextVariants })
+      : null;
+  if (fabricChange && !fabricChange.ok && !isFreeItemGrandfathered) return c.json(fabricChange.refusal, 409);
+  const buildDeltaSen = fabricChange?.ok && !isFreeItemGrandfathered ? fabricChange.deltaSen : 0;
+  const asSold = (v: Record<string, unknown>) => (fabricChange?.ok ? withSoldTier(category, v, fabricChange.soldAt) : v);
   const buildUnitById = new Map<string, number>();
   if (buildDeltaSen !== 0 && buildRows.length > 1) {
     const units = spreadOverBuild(buildRows.map((r) => Number(r.unit_price_sen)), buildDeltaSen);
     buildRows.forEach((r, i) => buildUnitById.set(r.id, units[i]!));
   }
-  const persistedVariants = fabricChange ? withSoldSofaTier(nextVariants, fabricChange.soldAt) : nextVariants;
   /* The total floor that stood here (Loo 2026-06-11) is GONE — owner ruling,
      relayed 2026-08-18. A TBC edit may lower the line. */
   const qty = Number(prev.qty);
@@ -6583,7 +6597,7 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
   const newTotal = (qty * newUnit) - prevDiscount;
   const newUnitCost = Math.max(0, Number(prev.unit_cost_sen ?? 0) + costDeltaSen);
   const { error: upErr } = await sb.from('mfg_sales_order_items').update({
-    variants: persistedVariants,
+    variants: asSold(nextVariants),
     description2: buildVariantSummary(String(prev.item_group ?? ''), nextVariants) || null,
     unit_price_sen: newUnit,
     total_sen: newTotal,
@@ -6616,7 +6630,7 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
       const moved = buildRows.find((r) => r.id === row.id && buildUnitById.has(r.id));
       const movedTotal = moved ? Number(moved.qty) * buildUnitById.get(moved.id)! - Number(moved.discount_sen ?? 0) : 0;
       const { error: rowErr } = await sb.from('mfg_sales_order_items').update({
-        variants: fabricChange ? withSoldSofaTier(merged, fabricChange.soldAt) : merged,
+        variants: asSold(merged),
         description2: buildVariantSummary('sofa', merged) || null,
         ...(moved ? {
           unit_price_sen: buildUnitById.get(moved.id)!,
@@ -6960,17 +6974,20 @@ export async function tbcSwapCommandHandler(c: any, sb: any): Promise<Response> 
         loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
         loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null, activeCompanyId(c)),
       ]);
+      const selling = await loadLineSellingBasis(sb, c, rp, '24', v);
       const rec = recomputeFromSnapshot(
         { itemCode: line.item_code, itemGroup: String(line.item_group ?? 'others'), qty: Number(line.qty), unitPriceSen: 0, variants: v as MfgItemForRecompute['variants'] },
-        rp, rfab, cfgX, null, null, rtiers, addonCfgX, null, null, specialDefsX, null, modelOverridesX, compartmentOverridesX,
+        rp, rfab, cfgX, null, selling, rtiers, addonCfgX, null, null, specialDefsX, null, modelOverridesX, compartmentOverridesX,
       );
+      const notPriced = lineNotPriced(rec);
+      if (notPriced) return c.json(notPriced, 409);
       const revertUnit = rec.unit_price_sen > 0 ? rec.unit_price_sen : Number(line.unit_price_sen);
       const lqty = Number(line.qty);
       const ldisc = Number(line.discount_sen ?? 0);
       const lTotal = (lqty * revertUnit) - ldisc;
       const lCost = Number(line.unit_cost_sen ?? 0);
       const { error } = await sb.from('mfg_sales_order_items').update({
-        variants: v,
+        variants: withSoldTier(line.item_group, v, rec.price_tier),
         description2: buildVariantSummary(String(line.item_group ?? ''), v) || null,
         unit_price_sen: revertUnit,
         total_sen: lTotal,
@@ -7143,7 +7160,7 @@ async function planSofaRewardRevert(
     loadModelFabricTierOverrides(sb),
     loadCompartmentFabricTierOverrides(sb),
   ]);
-  if (!prodLite || !sofaSelling) return { ok: false };
+  if (!prodLite || !sofaSelling.prices) return { ok: false };
   const pricingVariants: Record<string, unknown> = { ...leadV, cells };
   delete pricingVariants.pwp; delete pricingVariants.pwpCode; delete pricingVariants.pwpTriggerLabel;
   delete pricingVariants.buildKey; delete pricingVariants.cellIndex;
@@ -7164,7 +7181,7 @@ async function planSofaRewardRevert(
   });
   if (!split || split.length !== lines.length) return { ok: false };
   const updates: SofaRewardRevertUpdate[] = lines.map((l, i) => {
-    const v = withSoldSofaTier(l.variants, rec.sofa_price_tier);
+    const v = withSoldTier('SOFA', l.variants, rec.price_tier);
     delete v.pwp; delete v.pwpCode; delete v.pwpTriggerLabel;
     const unitSenI = split[i]!.unitPriceSen;
     const lqty = Number(l.qty);
@@ -7316,6 +7333,8 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
     specialDefs, moduleCostRows, modelOverridesSwap, compartmentOverridesSwap,
   );
   const posTablet = await isPosTabletCaller(c);
+  const notPriced = posTablet || clientUnit === 0 ? lineNotPriced(recomputed) : null;
+  if (notPriced) return c.json(notPriced, 409);
   if (posTablet && recomputed.drift && !rewardCtx) {
     return c.json({
       error: 'pricing_drift',
@@ -7352,7 +7371,7 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
     newVariants.pwpCode = rewardCtx.code;
   }
 
-  const persistVariants = canonicalizeVariants('sofa', withSoldSofaTier(newVariants, recomputed.sofa_price_tier));
+  const persistVariants = canonicalizeVariants('sofa', withSoldTier('SOFA', newVariants, recomputed.price_tier));
 
   const split = splitSofaBuildIntoModuleLines({
     baseModel: prodLite.base_model ?? null,
@@ -7639,17 +7658,20 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
         loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
         loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null, activeCompanyId(c)),
       ]);
+      const selling = await loadLineSellingBasis(sb, c, rp, '24', v);
       const rec = recomputeFromSnapshot(
         { itemCode: line.item_code, itemGroup: String(line.item_group ?? 'others'), qty: Number(line.qty), unitPriceSen: 0, variants: v as MfgItemForRecompute['variants'] },
-        rp, rfab, cfg, null, null, rtiers, fabricAddonCfg, null, null, specialDefs, null, modelOverridesSwap, compartmentOverridesSwap,
+        rp, rfab, cfg, null, selling, rtiers, fabricAddonCfg, null, null, specialDefs, null, modelOverridesSwap, compartmentOverridesSwap,
       );
+      const notPriced = lineNotPriced(rec);
+      if (notPriced) return c.json(notPriced, 409);
       const revertUnit = rec.unit_price_sen > 0 ? rec.unit_price_sen : Number(line.unit_price_sen);
       const lqty = Number(line.qty);
       const ldisc = Number(line.discount_sen ?? 0);
       const lTotal = (lqty * revertUnit) - ldisc;
       const lCost = Number(line.unit_cost_sen ?? 0);
       const { error } = await sb.from('mfg_sales_order_items').update({
-        variants: v,
+        variants: withSoldTier(line.item_group, v, rec.price_tier),
         description2: buildVariantSummary(String(line.item_group ?? ''), v) || null,
         unit_price_sen: revertUnit,
         total_sen: lTotal,

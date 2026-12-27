@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { orderLineIdentity } from "@2990s/shared";
 import { invalidateDoShared, invalidateInventoryShared, invalidateSoShared } from "./sharedInvalidate";
@@ -141,6 +142,8 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
 
   const delivered = h ? isDelivered(h.status) : false;
   const cancelled = h ? isCancelled(h.status) : false;
+  const unsent = hasSignature || deliveredCount > 0 || photos.photos.some((p) => p.status !== "done");
+  useUnsavedWork(!delivered && unsent);
 
   const confirmDelivered = async () => {
     if (busy || !doId || !h || !canComplete) return;
@@ -425,7 +428,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
           problemOpen ? (
             <div style={{ display: "flex", gap: 8 }}>
               <button type="button" className="btn-ghost" disabled={busy} onClick={() => { setFailOn(false); setIssueDraft(EMPTY_ISSUE_DRAFT); setActionError(null); }} style={{ flex: 1 }}>Back</button>
-              <button type="button" className="btn" disabled={busy} onClick={() => { void sendProblem(); }} style={{ flex: 1, background: "var(--red)", opacity: busy ? 0.6 : 1 }}>
+              <button type="button" className="btn" disabled={busy} onClick={() => { void sendProblem(); }} style={{ flex: 1, background: "#b23a3a", opacity: busy ? 0.6 : 1 }}>
                 {busy ? "Sending…" : flowOn ? "Send to Operation" : "Record not delivered"}
               </button>
             </div>
@@ -434,7 +437,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
               <button type="button" className="btn" disabled={busy} onClick={() => { void confirmDelivered(); }} style={{ flex: 2, opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}>
                 {busy ? "Working…" : flowOn ? "Delivered" : issueOn ? "Confirm delivered with issue →" : "Confirm delivered →"}
               </button>
-              <button type="button" className="btn" disabled={busy} onClick={openFail} style={{ flex: 1, background: "var(--red)", opacity: busy ? 0.6 : 1 }}>
+              <button type="button" className="btn" disabled={busy} onClick={openFail} style={{ flex: 1, background: "#b23a3a", opacity: busy ? 0.6 : 1 }}>
                 {flowOn ? "Problem" : "Not delivered"}
               </button>
             </div>
@@ -460,6 +463,8 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
     </div>
   );
 }
+
+const SIGNATURE_PAPER = "#ffffff";
 
 function SignaturePad({ canvasRef, onChange, clearNonce }: {
   canvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
@@ -501,7 +506,10 @@ function SignaturePad({ canvasRef, onChange, clearNonce }: {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const ratio = window.devicePixelRatio || 1;
+    const sx = rect.width ? canvas.width / ratio / rect.width : 1;
+    const sy = rect.height ? canvas.height / ratio / rect.height : 1;
+    return { x: (e.clientX - rect.left) * sx, y: (e.clientY - rect.top) * sy };
   };
 
   const start = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -527,7 +535,7 @@ function SignaturePad({ canvasRef, onChange, clearNonce }: {
   const end = () => { drawing.current = false; last.current = null; };
 
   return (
-    <div style={{ background: "var(--hz-c-surface)", border: "1px solid var(--line)", borderRadius: 13, padding: 14, position: "relative", height: 120 }}>
+    <div style={{ background: SIGNATURE_PAPER, border: "1px solid var(--line)", borderRadius: 13, padding: 14, position: "relative", height: 120 }}>
       <canvas
         ref={canvasRef}
         onPointerDown={start}

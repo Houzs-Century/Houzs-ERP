@@ -6,9 +6,9 @@ type Row = Record<string, unknown>;
 
 function app(over: Row = {}) {
   const fabrics: Row[] = [
-    { id: 'MONZA_FL_113', company_id: 2, sofa_price_tier: 'PRICE_4', pos_sofa_price_tier: null },
-    { id: 'MONZA_FL_295', company_id: 2, sofa_price_tier: 'PRICE_4', pos_sofa_price_tier: null },
-    { id: 'MONZA_FL_113', company_id: 1, sofa_price_tier: 'PRICE_4', pos_sofa_price_tier: null },
+    { id: 'MONZA_FL_113', company_id: 2, sofa_price_tier: 'PRICE_4', pos_sofa_price_tier: null, pos_bedframe_price_tier: null },
+    { id: 'MONZA_FL_295', company_id: 2, sofa_price_tier: 'PRICE_4', pos_sofa_price_tier: null, pos_bedframe_price_tier: null },
+    { id: 'MONZA_FL_113', company_id: 1, sofa_price_tier: 'PRICE_4', pos_sofa_price_tier: null, pos_bedframe_price_tier: null },
   ];
   const from = () => {
     let patch: Row = {};
@@ -50,7 +50,16 @@ describe('PATCH /fabric-tracking/pos-sofa-tier', () => {
     ]);
   });
 
+  it('sets a bedframe\'s level apart from a sofa\'s, each of the six', async () => {
+    const { fabrics, send } = app();
+    expect((await send({ ids: ['MONZA_FL_113'], tier: 'PRICE_FTL', category: 'BEDFRAME' })).status).toBe(200);
+    expect((await send({ ids: ['MONZA_FL_113'], tier: 'PRICE_HTL', category: 'SOFA' })).status).toBe(200);
+    expect(fabrics.map((f) => [f.pos_sofa_price_tier, f.pos_bedframe_price_tier])).toEqual([['PRICE_HTL', 'PRICE_FTL'], [null, null], [null, null]]);
+  });
+
   it.each([
+    ['a category that is not priced by fabric', { ids: ['MONZA_FL_113'], tier: 'PRICE_1', category: 'MATTRESS' }, {}, 400],
+    ['an empty category', { ids: ['MONZA_FL_113'], tier: 'PRICE_1', category: null }, {}, 400],
     ['a tier that does not exist', { ids: ['MONZA_FL_113'], tier: 'PRICE_5' }, {}, 400],
     ['no fabric', { ids: [], tier: 'PRICE_1' }, {}, 400],
     ['a fabric that is not 2990\'s', { ids: ['NOPE'], tier: 'PRICE_1' }, {}, 404],
@@ -59,6 +68,6 @@ describe('PATCH /fabric-tracking/pos-sofa-tier', () => {
   ])('refuses %s', async (_what, body, over, status) => {
     const { fabrics, send } = app(over);
     expect((await send(body)).status).toBe(status);
-    expect(fabrics.every((f) => f.pos_sofa_price_tier === null)).toBe(true);
+    expect(fabrics.every((f) => f.pos_sofa_price_tier === null && f.pos_bedframe_price_tier === null)).toBe(true);
   });
 });

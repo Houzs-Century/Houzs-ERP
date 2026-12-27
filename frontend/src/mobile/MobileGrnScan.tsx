@@ -1,5 +1,6 @@
 
 import { useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { useQuery } from "@tanstack/react-query";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
 import { compressAllForOcr } from "../vendor/shared/image-compress";
@@ -22,6 +23,7 @@ type EnqueueResp = { job_id: string; status: string };
 
 export function MobileGrnScan({ onBack, onOpenGrn }: { onBack: () => void; onOpenGrn: (grnId: string) => void }) {
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [enqueuedJobIds, setEnqueuedJobIds] = useState<string[]>([]);
@@ -82,7 +84,7 @@ export function MobileGrnScan({ onBack, onOpenGrn }: { onBack: () => void; onOpe
 
   const btn = (primary: boolean): React.CSSProperties => ({
     height: 48, padding: "0 22px", borderRadius: 12,
-    border: primary ? "none" : "1px solid #16695f",
+    border: primary ? "none" : "1px solid var(--hz-dk-primary, #16695f)",
     background: primary ? "var(--hz-c-primary)" : "var(--hz-c-surface)", color: primary ? "#fff" : "var(--hz-c-primary)",
     fontFamily: "inherit", fontSize: 14, fontWeight: 700, cursor: "pointer",
   });
@@ -103,7 +105,7 @@ export function MobileGrnScan({ onBack, onOpenGrn }: { onBack: () => void; onOpe
 
       <div className="scroll" style={{ padding: 14, paddingBottom: 120 }}>
         {error && (
-          <div style={{ background: "var(--hz-dk-err-bg, #fdecec)", color: "#a33", borderRadius: 10, padding: "10px 12px", fontSize: 12.5, marginBottom: 12 }}>{error}</div>
+          <div style={{ background: "var(--hz-dk-err-bg, #fdecec)", color: "var(--hz-dk-err, #a33)", borderRadius: 10, padding: "10px 12px", fontSize: 12.5, marginBottom: 12 }}>{error}</div>
         )}
 
         <input ref={camInputRef} type="file" accept={ACCEPT} capture="environment" style={{ display: "none" }}
@@ -117,7 +119,7 @@ export function MobileGrnScan({ onBack, onOpenGrn }: { onBack: () => void; onOpe
               <div key={`${f.name}-${i}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--hz-c-surface)", borderRadius: 10, marginBottom: 6, fontSize: 12.5 }}>
                 <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
                 {!submitting && (
-                  <button onClick={() => setFiles((cur) => cur.filter((_, k) => k !== i))} style={{ border: "none", background: "none", color: "#a33", fontSize: 12, cursor: "pointer" }}>Remove</button>
+                  <button onClick={() => setFiles((cur) => cur.filter((_, k) => k !== i))} style={{ border: "none", background: "none", color: "var(--hz-dk-err, #a33)", fontSize: 12, cursor: "pointer" }}>Remove</button>
                 )}
               </div>
             ))}
@@ -147,7 +149,7 @@ export function MobileGrnScan({ onBack, onOpenGrn }: { onBack: () => void; onOpe
               const active = isActiveJob(j);
               const done = j.status === "done";
               const needsReview = done && !j.linkedDocNo;
-              const color = done ? (needsReview ? "#a16a2e" : "#16695f") : j.status === "error" ? "#a33" : "#767b6e";
+              const color = done ? (needsReview ? "var(--hz-dk-accent, #a16a2e)" : "var(--hz-dk-primary, #16695f)") : j.status === "error" ? "var(--hz-dk-err, #a33)" : "var(--hz-dk-ink-muted, #767b6e)";
               const label = active ? (j.status === "running" ? "Reading…" : "Queued") : done ? (needsReview ? "Review" : "Draft") : j.status === "error" ? "Failed" : j.status;
               return (
                 <div key={j.id} style={{ display: "flex", gap: 10, padding: "10px 12px", background: "var(--hz-c-surface)", borderRadius: 10, marginBottom: 6 }}>

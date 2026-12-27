@@ -39,8 +39,9 @@ export function splitPoolDraw(lots: readonly PoolLot[], qty: number, ownDocNo: s
   return [...byBatch].map(([batch_no, q]) => ({ batch_no, qty: q }));
 }
 
-/** A past pool draw was written against the document batch it took from; for
-    the document's own bucket arithmetic it belongs to the null-batch line. */
-export function asPoolBuckets<T extends { batch_no: string | null; qty: number }>(moved: readonly T[], ownDocNo: string | null): T[] {
-  return moved.map((m) => (Number(m.qty) < 0 && m.batch_no != null && inDocPool(m.batch_no, ownDocNo) ? { ...m, batch_no: null } : m));
+/** A past pool draw, and a row putting one back, were written against the
+    document batch drawn from; for the document's own bucket arithmetic they
+    belong to the null-batch line. */
+export function asPoolBuckets<T extends { batch_no: string | null; qty: number; reverses_movement_id?: string | null }>(moved: readonly T[], ownDocNo: string | null): T[] {
+  return moved.map((m) => ((Number(m.qty) < 0 || m.reverses_movement_id) && m.batch_no != null && inDocPool(m.batch_no, ownDocNo) ? { ...m, batch_no: null } : m));
 }

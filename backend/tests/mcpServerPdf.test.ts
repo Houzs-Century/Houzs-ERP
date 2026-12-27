@@ -45,7 +45,7 @@ function fixtureReader(over: { json?: Record<string, unknown | Fail>; branding?:
     "/api/branding": over.branding ?? BRANDING,
     "/api/scm/mfg-sales-orders/HC-SO-099001": SO,
     "/api/scm/mfg-sales-orders/HC-SO-099001/payments": PAYMENTS,
-    "/api/scm/fabric-tracking": FABRICS,
+    "/api/scm/fabric-tracking/lite": FABRICS,
     "/api/scm/mfg-products/categories": { categories: [{ code: "SOFA", name: "Sofa", isActive: true }, { code: "MATTRESS", name: "Mattress", isActive: true }] },
     [`/api/scm/mfg-purchase-orders/${PO_ID}`]: PO,
     "/api/scm/inventory/warehouses?includeInactive=true": { warehouses: [{ id: "wh-1", code: "WH-KL", location: "Lot 5, Jalan Gudang, 47100 Puchong" }] },

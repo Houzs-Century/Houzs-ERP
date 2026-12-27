@@ -6,9 +6,10 @@ import { normalizePhone } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { activeCompanyId } from '../lib/companyScope';
+import { fleetRowFor, fleetRowsFor, refuseOwnJobsRosterWrites } from '../lib/fleet-personal-fields';
 import { carrierLinkForInsert, resolveCarrierLink } from '../lib/threepl-link';
 import { nextCode, CODE_PREFIX } from '../lib/fleet-code-mint';
-import { normalizeIc, INVALID_IC, NAME_MAX } from '../lib/fleet-crew-fields';
+import { fullNameOf, nameTooLong, normalizeIc, INVALID_IC, NAME_MAX } from '../lib/fleet-crew-fields';
 import { driverProfilePatch } from '../lib/driver-profile-fields';
 import { avatarCacheControl } from '../../lib/avatar-cache';
 import { NOT_A_PICTURE, pictureTypeOf } from '../../lib/file-content';
@@ -22,8 +23,9 @@ async function mintDriverCode(sb: { from: (t: string) => any }): Promise<string>
 
 export const drivers = new Hono<{ Bindings: Env; Variables: Variables }>();
 drivers.use('*', supabaseAuth);
+drivers.use('*', refuseOwnJobsRosterWrites);
 
-const COLS = 'id, driver_code, name, phone, ic_number, vehicle, in_house, threepl_company_id, active, created_at, warehouse_id, photo_r2_key, license_no, license_expiry, address, emergency_contact_name, emergency_contact_phone';
+const COLS = 'id, driver_code, name, full_name, phone, ic_number, vehicle, in_house, threepl_company_id, active, created_at, warehouse_id, photo_r2_key, license_no, license_expiry, address, emergency_contact_name, emergency_contact_phone';
 
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -39,7 +41,7 @@ export const listDriversHandler = async (c: Ctx) => {
   if (onlyActive) q = q.eq('active', true);
   const { data, error } = await q;
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-  return c.json({ drivers: data ?? [] });
+  return c.json({ drivers: await fleetRowsFor(sb, c.get('houzsUser') ?? null, 'drivers', data ?? []) });
 };
 
 export const createDriverHandler = async (c: Ctx) => {
@@ -49,7 +51,9 @@ export const createDriverHandler = async (c: Ctx) => {
   const name = String(body.name ?? '').trim();
   const phone = String(body.phone ?? '').trim();
   if (!name) return c.json({ error: 'name_required' }, 400);
-  if (name.length > NAME_MAX) return c.json({ error: 'name_too_long', reason: `Keep the name under ${NAME_MAX} characters.` }, 400);
+  if (name.length > NAME_MAX) return c.json(nameTooLong('short name'), 400);
+  const fullName = fullNameOf(body.fullName);
+  if (fullName && fullName.length > NAME_MAX) return c.json(nameTooLong('full name'), 400);
   if (!phone) return c.json({ error: 'phone_required' }, 400);
 
   const normalizedPhone = normalizePhone(phone);
@@ -78,6 +82,7 @@ export const createDriverHandler = async (c: Ctx) => {
   const row = {
     company_id: activeCompanyId(c),
     name,
+    full_name: fullName,
     phone: normalizedPhone,
     ic_number: icNumber,
     vehicle: (body.vehicle as string) ?? null,
@@ -92,7 +97,7 @@ export const createDriverHandler = async (c: Ctx) => {
     const driverCode = suppliedCode || await mintDriverCode(sb);
     const { data, error } = await sb.from('drivers')
       .insert({ ...row, driver_code: driverCode }).select(COLS).single();
-    if (!error) return c.json({ driver: data }, 201);
+    if (!error) return c.json({ driver: await fleetRowFor(sb, c.get('houzsUser') ?? null, 'drivers', data) }, 201);
     if (error.code === '42501') return c.json({ error: 'forbidden', reason: error.message }, 403);
     if (error.code !== '23505') return c.json({ error: 'insert_failed', reason: error.message }, 500);
     if (suppliedCode) return c.json({ error: 'duplicate_code' }, 409);
@@ -130,8 +135,13 @@ export const patchDriverHandler = async (c: Ctx) => {
   if (typeof updates.name === 'string') {
     const n = updates.name.trim();
     if (!n) return c.json({ error: 'name_required' }, 400);
-    if (n.length > NAME_MAX) return c.json({ error: 'name_too_long', reason: `Keep the name under ${NAME_MAX} characters.` }, 400);
+    if (n.length > NAME_MAX) return c.json(nameTooLong('short name'), 400);
     updates.name = n;
+  }
+  if (body.fullName !== undefined) {
+    const full = fullNameOf(body.fullName);
+    if (full && full.length > NAME_MAX) return c.json(nameTooLong('full name'), 400);
+    updates.full_name = full;
   }
   if (body.phone !== undefined) {
     const normalized = normalizePhone(String(body.phone ?? ''));
@@ -176,7 +186,7 @@ export const patchDriverHandler = async (c: Ctx) => {
   const sb = c.get('supabase');
   const { data, error } = await sb.from('drivers').update(updates).eq('id', id).select(COLS).single();
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
-  return c.json({ driver: data });
+  return c.json({ driver: await fleetRowFor(sb, c.get('houzsUser') ?? null, 'drivers', data) });
 };
 
 export const getDriverPhotoHandler = async (c: Ctx) => {

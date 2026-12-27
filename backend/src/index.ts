@@ -14,6 +14,7 @@ import scmApp from "./scm";
 import { publicScmImages } from "./scm/routes/public-images";
 import { idempotency } from "./middleware/idempotency";
 import { requestLog } from "./middleware/requestLog";
+import { watchOutsideCalls } from "./lib/outside-calls";
 import { captureError, describeErrorForLog } from "./services/errorTracking";
 import assr from "./routes/assr";
 import logs from "./routes/logs";
@@ -165,6 +166,8 @@ import assistant from "./routes/assistant";
 import { caseTrack } from "./middleware/caseTrack";
 import { supplierTrack } from "./middleware/supplierTrack";
 import { dbInject, withPgDb } from "./middleware/db";
+import { noticeDecided } from "./middleware/noticeDecided";
+import { storeReviewDemoOnly, storeReviewGate } from "./services/storeReviewGate";
 import { companyContext } from "./middleware/companyContext";
 import { publicDoScan } from "./routes/publicDoScan";
 import { printPreviewUpload, publicPrintPreview, sweepExpiredPrintPreviews } from "./routes/printPreview";
@@ -213,9 +216,10 @@ import { runDoMirrorSync } from "./services/doMirror";
 import { runPOPull, runPODocsPull } from "./services/po";
 import { runSOSnapshot, runPOSnapshot } from "./services/acSnapshot";
 import { isAutoCountSyncDisabled } from "./services/autocount";
-import { jobTracker, purgeOldJobRuns } from "./services/jobRuns";
+import { jobTracker, markStaleJobRuns, purgeOldJobRuns } from "./services/jobRuns";
 import { pruneFailedLogins } from "./services/failedLogins";
 import { bustProjectOverviewOnWrite } from "./routes/lib/project-overview-bust";
+import { healthDb } from "./services/healthDb";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -279,6 +283,7 @@ app.use(
 
 app.use("*", servedFiles);
 app.use("*", dbInject);
+app.use("*", storeReviewGate);
 
 app.get("/", (c) => c.json({ ok: true, service: "autocount-sync-api" }));
 // `sha` is the commit this Worker was built from — the deploy-watchdog compares
@@ -304,6 +309,7 @@ app.get("/health", (c) => {
     rest_key_ref: claims.ref,
   });
 });
+app.get("/health/db", healthDb);
 
 app.route("/api/auth", authRoutes);
 app.route("/api/mcp/brief", mcpBriefPublic);
@@ -362,6 +368,7 @@ app.route("/api/public/print-preview", publicPrintPreview);
 app.use("/api/*", auth);
 
 app.use("/api/*", companyContext);
+app.use("/api/*", storeReviewDemoOnly);
 
 app.use("/api/*", idempotency);
 
@@ -370,6 +377,7 @@ for (const path of POLLED_LIST_PATHS) app.use(path, pollEtag);
 app.route("/api/connect/payments", connectPayments);
 app.route("/api/print-preview", printPreviewUpload);
 
+app.use("/api/assr/*", noticeDecided);
 app.use("/api/assr/*", inboxBustAfterWrite);
 app.use("/api/projects/*", inboxBustAfterWrite);
 app.use("/api/projects/*", venturePortalKick());
@@ -422,6 +430,7 @@ setFleetDayDispatch((c, req) => {
 
 app.route("/api/push", pushDevices);
 app.route("/api/it-support", itSupport);
+app.use("/api/mcp-admin/*", noticeDecided);
 app.route("/api/mcp-admin/wrong-answers", mcpWrongAnswers);
 app.route("/api/mcp-admin", mcpAdminRoutes);
 app.route("/api/record-reads", mcpRecordReads);
@@ -458,6 +467,7 @@ app.route("/api/pos-admin", posAdmin);
 // everything; a narrow hr.attendance.read reaches only the Attendance reads
 // (default-deny, see requireHrRead). Every write checks hr.employees.manage
 // inside. Salaries, so not under the SCM umbrella.
+app.use("/api/hr/*", noticeDecided);
 app.use("/api/hr/*", requireHrRead);
 app.route("/api/hr", hrEmployees);
 app.route("/api/hr", hrAttendance);
@@ -470,11 +480,13 @@ app.route("/api/hr", hrKpi);
 app.route("/api/hr", hrShifts);
 // The phone punch clock (HC-0125): any signed-in account, answered only for
 // the employee linked to it, so NOT behind the hr.employees.* gate above.
+app.use("/api/attendance/*", noticeDecided);
 app.route("/api/attendance", attendance);
 app.route("/api/sales", sales);
 app.route("/api/finance", finance);
 app.route("/api/stockitems", stockItems);
 app.route("/api/fleet", fleet);
+app.use("/api/fleet-maintenance/*", noticeDecided);
 app.route("/api/fleet-maintenance", fleetWorkOrderPhotos);
 app.route("/api/fleet-maintenance", fleetPlanService);
 app.route("/api/fleet-maintenance", fleetOffRoad);
@@ -495,6 +507,7 @@ app.route("/api/mail-center", mailSenders);
 app.route("/api/mail-center", mailUnassigned);
 app.route("/api/mail-center", mailAliases);
 app.route("/api/mail-center", mailCenter);
+app.use("/api/announcements/*", noticeDecided);
 app.route("/api/announcements", announcements);
 app.route("/api/announcements", announcementReceipts);
 app.route("/api/announcements", announcementApproval);
@@ -505,6 +518,7 @@ app.route("/api/projects-print", projectsPrint);
 app.route("/api/search", search);
 app.route("/api/assr-print", assrPrint);
 
+app.use("/api/scm/*", noticeDecided);
 app.use("/api/scm/*", requireScmAccess);
 app.route("/api/scm", scmApp);
 
@@ -562,8 +576,12 @@ setMcpApp(app as unknown as Parameters<typeof setMcpApp>[0]);
 export { app };
 
 export default {
-  fetch: (request: Request, env: Env, ctx: ExecutionContext) => app.fetch(request, withStagingFiles(env), ctx),
+  fetch: (request: Request, env: Env, ctx: ExecutionContext) => {
+    watchOutsideCalls(env);
+    return app.fetch(request, withStagingFiles(env), ctx);
+  },
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    watchOutsideCalls(env);
     env = withPgDb(withStagingFiles(env));
     const track = jobTracker(env);
     if (event.cron === "* * * * *") {
@@ -1002,27 +1020,6 @@ export default {
           .then((r) => console.log(r ? `[cron ai-usage-hub] sent ${r.days} day(s), ${r.rows} row(s)` : "[cron ai-usage-hub] not set up"))
           .catch((e) => console.error("[cron ai-usage-hub]", e))
       );
-      if (!isAutoCountSyncDisabled(env)) {
-        ctx.waitUntil(
-          track("do-mirror", () => runDoMirrorSync(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron do-mirror] ${r.message}`))
-            .catch((e) => console.error("[cron do-mirror]", e))
-        );
-        ctx.waitUntil(
-          track("po-docs-pull", () => runPODocsPull(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron po-docs-pull] ${r.message}`))
-            .then(() => track("po-pull", () => runPOPull(env, "SCHEDULED")))
-            .then((r) => console.log(`[cron po-pull] ${r.message}`))
-            .catch((e) => console.error("[cron po-pull]", e))
-        );
-        ctx.waitUntil(
-          track("ac-snapshot-so", () => runSOSnapshot(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron ac-snapshot-so] ${r.message}`))
-            .then(() => track("ac-snapshot-po", () => runPOSnapshot(env, "SCHEDULED")))
-            .then((r) => console.log(`[cron ac-snapshot-po] ${r.message}`))
-            .catch((e) => console.error("[cron ac-snapshot]", e))
-        );
-      }
       // Trade finance repayments due today or overdue (owner 2026-12-17: 日期到的时候会跳提醒，
       // 要去做 PV): one bell note per company to whoever makes payment vouchers.
       ctx.waitUntil(
@@ -1080,6 +1077,13 @@ export default {
           ).run();
           console.log("[cron ar-aging-refresh] refreshed scm.mv_ar_aging");
         }).catch((e) => console.error("[cron ar-aging-refresh]", e)),
+      );
+      ctx.waitUntil(
+        track("job-runs-sweep", () => markStaleJobRuns(env))
+          .then((n) => {
+            if (n) console.log(`[cron job-runs-sweep] marked ${n} unfinished run(s) as failed`);
+          })
+          .catch((e) => console.error("[cron job-runs-sweep]", e)),
       );
       ctx.waitUntil(
         track("job-runs-retention", () => purgeOldJobRuns(env))
@@ -1244,6 +1248,7 @@ export default {
     }
   },
   async queue(batch: MessageBatch<ScanQueueMessage>, env: Env, _ctx: ExecutionContext) {
+    watchOutsideCalls(env);
     env = withPgDb(withStagingFiles(env));
     for (const msg of batch.messages) {
       const body = msg.body;

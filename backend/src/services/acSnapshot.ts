@@ -2,6 +2,7 @@
 import type { Env, ACSalesOrder, ACPurchaseOrderDoc } from "../types";
 import { AutoCountClient, dateOnly, routeRegion } from "./autocount";
 import { writeLog } from "./logger";
+import { runSOBackfill } from "./acSnapshotBackfill";
 
 export type SnapshotKind = "SO" | "PO";
 
@@ -57,9 +58,20 @@ async function recordRun(
     .run();
 }
 
+function sinceArgument(lastModified: string | null): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(lastModified ?? "");
+  if (!m) return null;
+  const day = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - 2));
+  return `${day.toISOString().slice(0, 10)}${m[4]}`;
+}
+
 /**
- * Full Sales Order snapshot via /SalesOrder/getAll — every order, including
- * the ones routeRegion() rejects.
+ * Sales Order snapshot, including the orders routeRegion() rejects. An empty
+ * table is filled from /SalesOrder/getAll; after that only /SalesOrder/getSince
+ * is read, because the whole book does not fit in one Worker run. A scheduled
+ * run then backfills older orders one bounded slice at a time, and a backfill
+ * error is reported in the message without failing the run.
+ * An older `snapshot_at` does not mean AutoCount stopped returning the order.
  */
 export async function runSOSnapshot(
   env: Env,
@@ -74,6 +86,27 @@ export async function runSOSnapshot(
   let stored = 0;
   let failed = 0;
   let batch: unknown[][] = [];
+  let unstored = new Set<string>();
+
+  const toRow = (o: ACSalesOrder): unknown[] => [
+    String(o.DocNo),
+    dateOnly(o.DocDate),
+    o.Ref ?? null,
+    o.SOUDF_BRANDING ?? null,
+    o.DebtorName ?? null,
+    o.SalesLocation ?? null,
+    o.SalesAgent ?? null,
+    o.SOUDF_VENUE ?? null,
+    num(o.Total),
+    num(o.SOUDF_BALANCE),
+    o.Remark2 ?? null,
+    o.TransferTo ?? null,
+    o.SOUDF_ToPONo ?? null,
+    o.LastModified ?? null,
+    routeRegion(o),
+    JSON.stringify(o),
+    snapshotAt,
+  ];
 
   const flush = async () => {
     if (batch.length === 0) return;
@@ -110,40 +143,46 @@ export async function runSOSnapshot(
       stored += rows.length;
     } catch (err) {
       failed += rows.length;
+      for (const r of rows) unstored.add(String(r[0]));
       console.error(`[ac-snapshot-so][${rid}] batch failed (${rows.length} rows)`, err);
     }
   };
 
   try {
-    const data = await client.getAll();
+    const newest = await env.DB.prepare(
+      `SELECT max(last_modified) AS last_modified FROM ac_snapshot_sales_orders`
+    ).first<{ last_modified: string | null }>();
+    const since = sinceArgument(newest?.last_modified ?? null);
+    const data = since ? await client.getSince(since) : await client.getAll();
 
     for (const o of data as ACSalesOrder[]) {
       fetched++;
       if (!o?.DocNo) continue;
-      batch.push([
-        String(o.DocNo),
-        dateOnly(o.DocDate),
-        o.Ref ?? null,
-        o.SOUDF_BRANDING ?? null,
-        o.DebtorName ?? null,
-        o.SalesLocation ?? null,
-        o.SalesAgent ?? null,
-        o.SOUDF_VENUE ?? null,
-        num(o.Total),
-        num(o.SOUDF_BALANCE),
-        o.Remark2 ?? null,
-        o.TransferTo ?? null,
-        o.SOUDF_ToPONo ?? null,
-        o.LastModified ?? null,
-        routeRegion(o),
-        JSON.stringify(o),
-        snapshotAt,
-      ]);
+      batch.push(toRow(o));
       if (batch.length >= FLUSH_AT) await flush();
     }
     await flush();
 
-    const message = `SO snapshot: fetched=${fetched} stored=${stored} failed=${failed}`;
+    let message = `SO snapshot: fetched=${fetched} stored=${stored} failed=${failed} since=${since ?? "all"}`;
+    const incremental = { stored, failed };
+    if (triggerType === "SCHEDULED" && failed === 0) {
+      const store = async (orders: ACSalesOrder[]) => {
+        unstored = new Set();
+        for (const o of orders) {
+          batch.push(toRow(o));
+          if (batch.length >= FLUSH_AT) await flush();
+        }
+        await flush();
+        return unstored;
+      };
+      try {
+        message += `; ${await runSOBackfill(env, client, store)}`;
+      } catch (err) {
+        message += `; backfill failed: ${(err as Error).message || String(err)}`;
+        console.error(`[ac-snapshot-so][${rid}] backfill failed`, err);
+      }
+    }
+    ({ stored, failed } = incremental);
     const result: SnapshotResult = { kind: "SO", fetched, stored, failed, snapshotAt, message };
     await writeLog(env, {
       requestId: rid,

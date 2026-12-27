@@ -75,26 +75,30 @@ import { FullPageButton } from "./FullPageButton";
 import { MobileCaseLinks } from "./MobileCaseLinks";
 
 
-const INK = "#11140f";
-const INK_SEC = "#3f463a";
-const MUTED = "#767b6e";
-const TEAL = "#16695f";
-const TEAL_DK = "#0c3f39";
-const BROWN = "#a16a2e";
-const BROWN_SOFT = "#f6efd9";
-const BROWN_FG = "#8a6a2e";
-const GREEN = "#2f8a5b";
+const INK = "var(--hz-dk-ink, #11140f)";
+const INK_SEC = "var(--hz-dk-ink-secondary, #3f463a)";
+const MUTED = "var(--hz-dk-ink-muted, #767b6e)";
+const TEAL = "var(--hz-dk-primary, #16695f)";
+const TEAL_DK = "var(--hz-dk-primary-ink, #0c3f39)";
+const BROWN = "var(--hz-dk-accent, #a16a2e)";
+const BROWN_SOFT = "var(--hz-dk-warning-bg, #f6efd9)";
+const BROWN_FG = "var(--hz-dk-accent, #8a6a2e)";
+const GREEN = "var(--hz-dk-synced, #2f8a5b)";
 const OK_BG = "var(--hz-dk-synced-bg, #e2f0e9)";
-const WARN = "#B76B00";
+const WARN = "var(--hz-dk-accent, #B76B00)";
 const WARN_BG = "rgba(183,107,0,0.12)";
-const RED = "#b23a3a";
+const RED = "var(--hz-dk-err, #b23a3a)";
 const ERR_BG = "rgba(178,58,58,0.08)";
-const GREY = "#9aa093";
-const BLUE = "#1F3A8A";
-const LINE = "#d6d9d2";
+const GREY = "var(--hz-dk-ink-soft, #9aa093)";
+const BLUE = "var(--hz-dk-learning, #1F3A8A)";
+const LINE = "var(--hz-dk-border, #d6d9d2)";
 const LINE_SOFT = "rgba(34,31,32,0.10)";
-const DIM = "#e3e6e0";
+const DIM = "var(--hz-dk-border, #e3e6e0)";
 const FIELD_BG = "var(--hz-dk-surface-2, #f4f6f3)";
+const TEAL_FILL = "#16695f";
+const BROWN_FILL = "#a16a2e";
+const GREEN_FILL = "#2f8a5b";
+const RED_FILL = "#b23a3a";
 
 type MStage = { key: string; label: string; long: string; owner: string };
 const toMStage = (s: AssrStageDef): MStage => ({ key: s.key, label: s.short, long: s.long, owner: s.owner });
@@ -141,7 +145,7 @@ const hoursToDeadline = (r: Any): number | null => {
 
 type SlaTone = "breach" | "risk" | "ok" | "done";
 const SLA_TONE: Record<SlaTone, { fg: string; bg: string }> = {
-  breach: { fg: RED, bg: "#f8eaea" },
+  breach: { fg: RED, bg: "var(--hz-dk-err-bg, #f8eaea)" },
   risk: { fg: WARN, bg: WARN_BG },
   ok: { fg: GREEN, bg: OK_BG },
   done: { fg: GREY, bg: FIELD_BG },
@@ -418,14 +422,14 @@ function CaseList({
                 style={{
                   display: "inline-flex", alignItems: "center", gap: 6, flex: "none",
                   padding: "7px 13px", borderRadius: 999, cursor: "pointer",
-                  border: `1px solid ${on ? TEAL : LINE_SOFT}`,
-                  background: on ? TEAL : "var(--hz-c-surface)", color: on ? "#fff" : INK_SEC,
+                  border: `1px solid ${on ? TEAL_FILL : LINE_SOFT}`,
+                  background: on ? TEAL_FILL : "var(--hz-c-surface)", color: on ? "#fff" : INK_SEC,
                   fontSize: 12.5, fontWeight: 600, fontFamily: "inherit",
                 }}
               >
                 {c.label}
                 {badge != null && (
-                  <span style={{ fontSize: 11, fontWeight: 700, padding: "0 6px", borderRadius: 999, background: on ? "rgba(255,255,255,0.22)" : FIELD_BG, color: on ? "#fff" : MUTED }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, padding: "0 6px", borderRadius: 999, background: on ? "var(--hz-dk-scrim, rgba(255,255,255,0.22))" : FIELD_BG, color: on ? "#fff" : MUTED }}>
                     {badge}
                   </span>
                 )}
@@ -866,7 +870,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
                     onClick={() => { if (!dis && !active) patchCase({ verification_outcome: o.value }, "Couldn't save verification"); }}
                     disabled={dis}
                     className="tinybtn"
-                    style={active ? { background: TEAL, borderColor: TEAL, color: "#fff" } : undefined}
+                    style={active ? { background: TEAL_FILL, borderColor: TEAL_FILL, color: "#fff" } : undefined}
                   >
                     {o.label}
                   </button>
@@ -1183,7 +1187,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
                                 style={{
                                   fontSize: 10, fontWeight: 600, padding: "4px 9px", borderRadius: 999, fontFamily: "inherit",
                                   border: "none", cursor: "pointer",
-                                  background: on ? "rgba(47,138,91,0.14)" : isc ? BROWN : FIELD_BG,
+                                  background: on ? "rgba(47,138,91,0.14)" : isc ? BROWN_FILL : FIELD_BG,
                                   color: on ? GREEN : isc ? "#fff" : GREY,
                                 }}
                               >
@@ -1221,7 +1225,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
                   const st: "done" | "current" | "future" = si < curStageIdx ? "done" : si === curStageIdx ? "current" : "future";
                   const h = historyByStage[s.key];
                   const open = openStageEffective === s.key;
-                  const dot = st === "done" ? GREEN : st === "current" ? BROWN : DIM;
+                  const dot = st === "done" ? GREEN_FILL : st === "current" ? BROWN_FILL : DIM;
                   return (
                     <div key={s.key} style={{ background: "var(--hz-c-surface)", borderRadius: 12, border: `1px solid ${open ? (st === "current" ? BROWN : "rgba(34,31,32,0.20)") : LINE_SOFT}`, marginBottom: 8, overflow: "hidden" }}>
                       <button
@@ -1241,9 +1245,9 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
                         {st === "done" && (
                           <span style={{ fontSize: 10.5, color: GREEN, fontWeight: 600 }}>{h?.skipped ? "Skipped" : dm(get(h ?? {}, "exitedAt", "exited_at", "enteredAt", "entered_at"))}</span>
                         )}
-                        {st === "current" && <span style={{ fontSize: 9.5, fontWeight: 700, color: "#fff", background: BROWN, padding: "2px 7px", borderRadius: 999 }}>CURRENT</span>}
+                        {st === "current" && <span style={{ fontSize: 9.5, fontWeight: 700, color: "#fff", background: BROWN_FILL, padding: "2px 7px", borderRadius: 999 }}>CURRENT</span>}
                         {st === "future" && <span style={{ fontSize: 10.5, color: GREY }}>Not started</span>}
-                        <span style={{ color: "#c2c6bd", fontSize: 15, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }}>›</span>
+                        <span style={{ color: "var(--hz-dk-ink-soft, #c2c6bd)", fontSize: 15, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }}>›</span>
                       </button>
                       {open && (
                         <div style={{ padding: "0 13px 12px" }}>
@@ -1286,7 +1290,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
                         </div>
                       </div>
                       <MobileCaseDocChips c={c as Record<string, unknown>} />
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 0 9px", borderBottom: "1px solid #f1f0ea", marginTop: 4 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 0 9px", borderBottom: "1px solid var(--hz-dk-border-subtle, #f1f0ea)", marginTop: 4 }}>
                         <div style={{ minWidth: 0 }}>
                           <div className="money" style={{ fontSize: 8.5, letterSpacing: ".1em", textTransform: "uppercase", color: GREY, fontWeight: 600 }}>Phone</div>
                           <div className="money" style={{ fontSize: 13, fontWeight: 600, color: INK, marginTop: 3 }}>{formatPhone(get(c, "phone", "customerPhone", "customer_phone")) || "—"}</div>
@@ -1368,7 +1372,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
                   <span
                     onClick={(e) => { e.preventDefault(); e.stopPropagation(); const el = document.getElementById(`svc-note-${id}`); el?.focus(); }}
                     className="tinybtn"
-                    style={{ background: BROWN, borderColor: BROWN, color: "#fff" }}
+                    style={{ background: BROWN_FILL, borderColor: BROWN_FILL, color: "#fff" }}
                   >
                     + Add note
                   </span>
@@ -1407,7 +1411,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
                   <button
                     onClick={() => noteDraft.trim() && addNote.mutate({ note: noteDraft.trim(), category: noteAudience })}
                     disabled={!noteDraft.trim() || addNote.isPending}
-                    style={{ flex: "none", padding: "0 14px", borderRadius: 9, border: "none", background: noteDraft.trim() ? BROWN : "#c9c1b4", color: "#fff", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: noteDraft.trim() ? "pointer" : "default" }}
+                    style={{ flex: "none", padding: "0 14px", borderRadius: 9, border: "none", background: noteDraft.trim() ? BROWN_FILL : "var(--hz-dk-border-strong, #c9c1b4)", color: "#fff", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: noteDraft.trim() ? "pointer" : "default" }}
                   >
                     {addNote.isPending ? "…" : "Add"}
                   </button>
@@ -1427,7 +1431,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
                 {timeline.rows.length ? timeline.rows.map((row) => {
                   const [toneBackground, toneColor] = TIMELINE_TONE_COLORS[row.status?.tone ?? "grey"];
                   return (
-                    <div key={row.id} style={{ display: "flex", gap: 10, padding: "10px 0", borderTop: "1px solid #eceee9" }}>
+                    <div key={row.id} style={{ display: "flex", gap: 10, padding: "10px 0", borderTop: "1px solid var(--hz-dk-border-subtle, #eceee9)" }}>
                       <span style={{ width: 9, height: 9, flex: "none", borderRadius: "50%", border: `2px solid ${row.isEscalation ? RED : TEAL}`, marginTop: 4 }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: "flex", gap: 8, fontSize: 10.5, color: GREY }}>
@@ -1456,7 +1460,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
         <div style={{
           position: "absolute", left: 12, right: 12, bottom: "calc(env(safe-area-inset-bottom) + 86px)", zIndex: 20,
           display: "flex", gap: 9, alignItems: "stretch",
-          background: "rgba(255,255,255,0.94)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+          background: "var(--hz-dk-surface-2, rgba(255,255,255,0.94))", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
           border: `1px solid ${LINE}`, borderRadius: 16, padding: 9,
           boxShadow: "0 14px 34px -14px rgba(17,24,16,0.4)",
         }}>
@@ -1490,7 +1494,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
                 onClick={() => (nextStage?.key === "completed" ? setCloseOpen(true) : setAdvOpen(true))}
                 disabled={busy || isArchived || !nextStage}
                 style={{
-                  flex: 1, height: 42, borderRadius: 11, border: "none", background: TEAL, color: "#fff",
+                  flex: 1, height: 42, borderRadius: 11, border: "none", background: TEAL_FILL, color: "#fff",
                   fontFamily: "inherit", fontWeight: 700, fontSize: 14, cursor: "pointer",
                   opacity: busy || isArchived || !nextStage ? 0.55 : 1,
                 }}
@@ -1507,7 +1511,7 @@ function CaseDetail({ id, backLabel, onBack, onRaiseExchangePo }: { id: number; 
           <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 0 14px", flexWrap: "wrap" }}>
             <span style={{ padding: "7px 13px", borderRadius: 10, fontSize: 13, fontWeight: 700, background: FIELD_BG, color: INK_SEC }}>{prettyStage(stageOf(c))}</span>
             <span style={{ color: GREY, fontSize: 15 }}>›</span>
-            <span style={{ padding: "7px 13px", borderRadius: 10, fontSize: 13, fontWeight: 700, background: TEAL, color: "#fff" }}>{nextStage.long}</span>
+            <span style={{ padding: "7px 13px", borderRadius: 10, fontSize: 13, fontWeight: 700, background: TEAL_FILL, color: "#fff" }}>{nextStage.long}</span>
           </div>
           <div style={{ fontSize: 12.5, color: MUTED, marginBottom: 16 }}>
             Next-stage owner: <b style={{ color: INK_SEC }}>{nextStage.owner}</b>. The customer portal reflects the change immediately.
@@ -1634,7 +1638,7 @@ function CloseCaseSheet({ busy, onClose, onConfirm }: {
               aria-label={`${n} star${n > 1 ? "s" : ""}`}
               style={{ border: "none", background: "none", padding: 5, cursor: "pointer", lineHeight: 0 }}
             >
-              <svg width="26" height="26" viewBox="0 0 24 24" fill={filled ? "#fbbf24" : "none"} stroke={filled ? "#fbbf24" : GREY} strokeWidth="1.6" strokeLinejoin="round">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill={filled ? "var(--hz-dk-accent, #fbbf24)" : "none"} stroke={filled ? "var(--hz-dk-accent, #fbbf24)" : GREY} strokeWidth="1.6" strokeLinejoin="round">
                 <path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
               </svg>
             </button>
@@ -1653,7 +1657,7 @@ function CloseCaseSheet({ busy, onClose, onConfirm }: {
       <button
         className="btn"
         disabled={busy}
-        style={{ background: RED, opacity: busy ? 0.6 : 1 }}
+        style={{ background: RED_FILL, opacity: busy ? 0.6 : 1 }}
         onClick={() => onConfirm(rating || null, notes.trim())}
       >
         Confirm close
@@ -1893,12 +1897,12 @@ function NewCaseSheet({ report, onClose, onOpen }: { report: ServiceCaseDraft | 
                     {soQuery.trim().length >= 2 && (
                       <div style={{ marginTop: 5, border: `1px solid ${DIM}`, borderRadius: 10, overflow: "hidden", maxHeight: 190, overflowY: "auto" }} className="hz-scroll">
                         {soLoading && <div style={{ fontSize: 11, color: GREY, padding: "9px 11px" }}>Searching…</div>}
-                        {!soLoading && (soError || !soResults.length) && <div style={{ fontSize: 11, color: soError ? "#b42318" : GREY, padding: "9px 11px" }}>{soError ?? "No matching sales orders."}</div>}
+                        {!soLoading && (soError || !soResults.length) && <div style={{ fontSize: 11, color: soError ? "var(--hz-dk-err, #b42318)" : GREY, padding: "9px 11px" }}>{soError ?? "No matching sales orders."}</div>}
                         {soResults.map((hit, i) => (
                           <button
                             key={String(get(hit, "docNo", "doc_no")) + i}
                             onClick={() => pickSo(hit)}
-                            style={{ display: "block", width: "100%", textAlign: "left", border: "none", borderTop: i ? "1px solid #eceee9" : "none", background: "var(--hz-c-surface)", padding: "9px 11px", cursor: "pointer" }}
+                            style={{ display: "block", width: "100%", textAlign: "left", border: "none", borderTop: i ? "1px solid var(--hz-dk-border-subtle, #eceee9)" : "none", background: "var(--hz-c-surface)", padding: "9px 11px", cursor: "pointer" }}
                           >
                             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                               <span className="money" style={{ fontSize: 12, fontWeight: 700, color: INK }}>{String(get(hit, "docNo", "doc_no"))}</span>
@@ -2112,7 +2116,7 @@ function NewCaseSheet({ report, onClose, onOpen }: { report: ServiceCaseDraft | 
               onClick={() => valid && create.mutate()}
               disabled={!valid || create.isPending}
               className="btn"
-              style={{ background: valid ? TEAL : "#c9c1b4", cursor: valid ? "pointer" : "default" }}
+              style={{ background: valid ? TEAL_FILL : "var(--hz-dk-border-strong, #c9c1b4)", cursor: valid ? "pointer" : "default" }}
             >
               {create.isPending
                 ? uploadProgress
@@ -2162,7 +2166,7 @@ function Acc({
 
 function KV({ label, value, multiline, mono }: { label: string; value: string; multiline?: boolean; mono?: boolean }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderTop: `1px solid #f4f5f2` }}>
+    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0", borderTop: `1px solid var(--hz-dk-border-subtle, #f4f5f2)` }}>
       <span style={{ fontSize: 11, color: MUTED, flex: "none" }}>{label}</span>
       <span className={mono ? "money" : undefined} style={{ fontSize: 12.5, fontWeight: 600, color: INK, textAlign: multiline ? "left" : "right", whiteSpace: multiline ? "pre-line" : "nowrap", overflow: "hidden", textOverflow: multiline ? undefined : "ellipsis", lineHeight: multiline ? 1.45 : undefined }}>{value}</span>
     </div>
@@ -2203,7 +2207,7 @@ function StageSubChip({ c, stage, busy, disabled, patchCase }: {
               onClick={() => { if (!disabled && !active) patchCase({ sub_status: o.key }, "Couldn't switch sub-status"); }}
               disabled={disabled || busy}
               className="tinybtn"
-              style={active ? { background: BROWN, borderColor: BROWN, color: "#fff" } : undefined}
+              style={active ? { background: BROWN_FILL, borderColor: BROWN_FILL, color: "#fff" } : undefined}
             >
               {o.label}
             </button>
@@ -2217,11 +2221,11 @@ function StageSubChip({ c, stage, busy, disabled, patchCase }: {
 const TIMELINE_ROLE_ORDER: readonly TimelineRole[] = ["system", "service", "customer", "supplier", "sales"];
 
 const TIMELINE_TONE_COLORS: Record<TimelineTone, [string, string]> = {
-  blue: ["#e0f2fe", "#075985"],
-  purple: ["#ede9fe", "#5b21b6"],
+  blue: ["var(--hz-dk-learning-soft, #e0f2fe)", "var(--hz-dk-learning, #075985)"],
+  purple: ["var(--hz-dk-learning-soft, #ede9fe)", "var(--hz-dk-learning, #5b21b6)"],
   green: [OK_BG, GREEN],
   amber: [BROWN_SOFT, BROWN_FG],
-  red: ["#fbe9e9", RED],
+  red: ["var(--hz-dk-err-bg, #fbe9e9)", RED],
   grey: [FIELD_BG, INK_SEC],
 };
 
@@ -2371,7 +2375,7 @@ function EditableAcc({
                 onClick={save}
                 disabled={busy}
                 className="tinybtn"
-                style={{ flex: 1, padding: 9, background: TEAL, borderColor: TEAL, color: "#fff", opacity: busy ? 0.6 : 1 }}
+                style={{ flex: 1, padding: 9, background: TEAL_FILL, borderColor: TEAL_FILL, color: "#fff", opacity: busy ? 0.6 : 1 }}
               >
                 {busy ? "Saving…" : "Save"}
               </button>
@@ -2454,7 +2458,7 @@ function EditRow({
     return (
       <div
         onClick={start}
-        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "6px 0", borderTop: `1px solid #f4f5f2`, cursor: disabled ? "default" : "pointer" }}
+        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "6px 0", borderTop: `1px solid var(--hz-dk-border-subtle, #f4f5f2)`, cursor: disabled ? "default" : "pointer" }}
       >
         <span style={{ fontSize: 11, color: MUTED, flex: "none" }}>{label}</span>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
@@ -2467,7 +2471,7 @@ function EditRow({
     );
   }
   return (
-    <div style={{ padding: "6px 0", borderTop: `1px solid #f4f5f2` }}>
+    <div style={{ padding: "6px 0", borderTop: `1px solid var(--hz-dk-border-subtle, #f4f5f2)` }}>
       <div className="fld-l" style={{ marginBottom: 4 }}>{label}</div>
       {type === "textarea" ? (
         <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} className="fld-i" style={{ resize: "none", width: "100%", boxSizing: "border-box" }} />
@@ -2483,7 +2487,7 @@ function EditRow({
       )}
       <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
         <button onClick={() => setEditing(false)} disabled={busy} className="tinybtn" style={{ flex: 1 }}>Cancel</button>
-        <button onClick={save} disabled={busy} className="tinybtn" style={{ flex: 1, background: TEAL, borderColor: TEAL, color: "#fff", opacity: busy ? 0.6 : 1 }}>
+        <button onClick={save} disabled={busy} className="tinybtn" style={{ flex: 1, background: TEAL_FILL, borderColor: TEAL_FILL, color: "#fff", opacity: busy ? 0.6 : 1 }}>
           {busy ? "Saving…" : "Save"}
         </button>
       </div>
@@ -2516,7 +2520,7 @@ function RootCauseField({ value, busy, onSave }: { value: any; busy: boolean; on
             onClick={() => onSave(draft.trim())}
             disabled={busy}
             className="tinybtn"
-            style={{ flex: "none", background: TEAL, borderColor: TEAL, color: "#fff", opacity: busy ? 0.6 : 1 }}
+            style={{ flex: "none", background: TEAL_FILL, borderColor: TEAL_FILL, color: "#fff", opacity: busy ? 0.6 : 1 }}
           >
             {busy ? "…" : "Save"}
           </button>
@@ -2845,7 +2849,7 @@ function MobileSupplierPick({ c, onChanged, notify, disabled }: { c: Any; onChan
               <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Supplier name *" className="fld-i" style={{ width: "100%", boxSizing: "border-box" }} />
               <input value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="Creditor code (optional)" className="fld-i money" style={{ width: "100%", boxSizing: "border-box", marginTop: 6 }} />
               <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 8 }}>
-                <button disabled={busy} onClick={createAndAssign} style={{ border: "none", borderRadius: 9, background: TEAL, color: "#fff", fontSize: 12, fontWeight: 700, padding: "8px 12px", cursor: "pointer", opacity: busy ? 0.6 : 1 }}>
+                <button disabled={busy} onClick={createAndAssign} style={{ border: "none", borderRadius: 9, background: TEAL_FILL, color: "#fff", fontSize: 12, fontWeight: 700, padding: "8px 12px", cursor: "pointer", opacity: busy ? 0.6 : 1 }}>
                   {busy ? "Saving…" : "Create & link"}
                 </button>
                 <button onClick={() => setAdding(false)} style={{ border: "none", background: "none", color: GREY, fontSize: 11, cursor: "pointer", padding: 0 }}>Back to search</button>
@@ -2920,7 +2924,7 @@ function AttachThumb({ att, onArchive, onVisibility }: { att: Any; onArchive: ()
           onClick={(e) => { e.stopPropagation(); onVisibility(!visible); }}
           aria-label={visible ? "Hide from customer" : "Show to customer"}
           title={visible ? "Hide from customer" : "Show to customer"}
-          style={{ position: "absolute", top: 3, left: 3, height: 20, padding: "0 7px", borderRadius: 10, border: "none", background: visible ? "rgba(17,20,15,.55)" : TEAL, color: "#fff", fontSize: 9, fontWeight: 800, lineHeight: "20px", cursor: "pointer" }}
+          style={{ position: "absolute", top: 3, left: 3, height: 20, padding: "0 7px", borderRadius: 10, border: "none", background: visible ? "rgba(17,20,15,.55)" : TEAL_FILL, color: "#fff", fontSize: 9, fontWeight: 800, lineHeight: "20px", cursor: "pointer" }}
         >
           {visible ? "Hide" : "Show"}
         </button>

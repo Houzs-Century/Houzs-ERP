@@ -72,7 +72,7 @@ const SOFA: ProductRowLite = {
   code: 'MODEL-A-3S', category: 'SOFA', base_price_sen: null, price1_sen: null, cost_price_sen: null,
   seat_height_prices: null, base_model: 'MODEL-A', sell_price_sen: null,
 };
-const SOFA_SELLING = { prices: { base: { '3S': 300000, CNR: 150000, '2A(RHF)': 250000 }, tiers: {} }, tier: 'PRICE_1' as const };
+const SOFA_SELLING = { prices: { base: {}, tiers: { PRICE_2: { '3S': 300000, CNR: 150000, '2A(RHF)': 250000 } } }, tier: 'PRICE_2' as const };
 
 const runBuild = (moduleIds: string[], clientSen: number) =>
   recomputeFromSnapshot(

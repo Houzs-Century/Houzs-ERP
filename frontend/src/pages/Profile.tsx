@@ -1,6 +1,8 @@
 import { rememberDevice } from "../auth/devicePass";
 import { useState, useEffect, useRef } from "react";
 import { SignOutEverywhereButton } from "./SignOutEverywhereButton";
+import { AccountRemovalSection } from "./AccountRemovalSection";
+import { PRIVACY_POLICY_URL } from "../lib/privacyPolicy";
 import { User as UserIcon, KeyRound, LogOut, Bell, Camera, Trash2, ShieldCheck } from "lucide-react";
 import { PageHeader } from "../components/Layout";
 import { Button } from "../components/Button";
@@ -231,6 +233,12 @@ export function Profile() {
           </div>
         </div>
       </section>
+
+      <AccountRemovalSection />
+
+      <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="inline-block text-[12px] text-ink-muted underline underline-offset-2 hover:text-accent">
+        Privacy policy
+      </a>
     </div>
   );
 }

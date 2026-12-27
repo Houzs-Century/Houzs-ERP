@@ -6,10 +6,10 @@ import { formatPhone } from "../../../shared/src/vendor/shared/phone";
 import { type Any, cellEllipsis, get } from "./assr-case-fields";
 import "./mobile.css";
 
-const INK = "#11140f";
-const MUTED = "#767b6e";
-const GREY = "#9aa093";
-const DIM = "#e3e6e0";
+const INK = "var(--hz-dk-ink, #11140f)";
+const MUTED = "var(--hz-dk-ink-muted, #767b6e)";
+const GREY = "var(--hz-dk-ink-soft, #9aa093)";
+const DIM = "var(--hz-dk-border, #e3e6e0)";
 
 export type SoHit = Any;
 
@@ -53,7 +53,7 @@ export function SoSearchField({ value, onChange }: { value: string; onChange: (v
             <button
               key={String(get(hit, "docNo", "doc_no")) + i}
               onMouseDown={(e) => { e.preventDefault(); onChange(String(get(hit, "docNo", "doc_no") ?? "")); setFocused(false); }}
-              style={{ display: "block", width: "100%", textAlign: "left", border: "none", borderTop: i ? "1px solid #eceee9" : "none", background: "var(--hz-c-surface)", padding: "9px 11px", cursor: "pointer" }}
+              style={{ display: "block", width: "100%", textAlign: "left", border: "none", borderTop: i ? "1px solid var(--hz-dk-border-subtle, #eceee9)" : "none", background: "var(--hz-c-surface)", padding: "9px 11px", cursor: "pointer" }}
             >
               <div className="money" style={{ fontSize: 12, fontWeight: 700, color: INK }}>{String(get(hit, "docNo", "doc_no"))}</div>
               <div style={{ fontSize: 11, color: MUTED, ...cellEllipsis }}>{String(get(hit, "debtorName", "debtor_name") ?? "—")}{get(hit, "phone") ? ` · ${formatPhone(get(hit, "phone"))}` : ""}</div>

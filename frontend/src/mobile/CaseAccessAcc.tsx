@@ -3,9 +3,9 @@ import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { useChoice } from "../vendor/scm/components/ChoiceDialog";
 
-const INK = "#11140f";
-const TEAL_DK = "#0c3f39";
-const BROWN = "#a16a2e";
+const INK = "var(--hz-dk-ink, #11140f)";
+const TEAL_DK = "var(--hz-dk-primary-ink, #0c3f39)";
+const BROWN = "var(--hz-dk-accent, #a16a2e)";
 
 type AccessRow = { user_id?: number; userId?: number; user_name?: string | null; userName?: string | null };
 
@@ -84,7 +84,7 @@ export function CaseAccessAcc({
       </summary>
       <div className="pbody">
         {accessRows.length === 0 ? (
-          <div style={{ fontSize: 12, color: "#8a8f98", padding: "2px 0" }}>
+          <div style={{ fontSize: 12, color: "var(--hz-dk-ink-soft, #8a8f98)", padding: "2px 0" }}>
             No extra access. Salesperson and PIC keep their own access.
           </div>
         ) : (

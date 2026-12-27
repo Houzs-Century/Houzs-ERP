@@ -47,17 +47,13 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "fair-reconcile": DAY,
   "fair-claim": DAY,
   sla: DAY,
-  "do-mirror": DAY,
-  "po-docs-pull": DAY,
-  "po-pull": DAY,
-  "ac-snapshot-so": DAY,
-  "ac-snapshot-po": DAY,
   "assr-digest": DAY,
   "tf-due-reminders": DAY,
   "client-errors": DAY,
   "idempotency-sweep": DAY,
   "ar-aging-refresh": DAY,
   "job-runs-retention": DAY,
+  "job-runs-sweep": DAY,
   "failed-logins-retention": DAY,
   "hr-trip-sync": DAY,
   "stock-close": DAY,
@@ -78,6 +74,13 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "google-cache-expiry": DAY,
 };
 
+/** Jobs that no longer run on a schedule. Their old job_runs rows stay as history, but a job that will never run again
+ *  can never recover, so its last failure would keep System Health and the IT Hub critical for good. The AutoCount five
+ *  were retired on 2026-12-27 (#6917); proj-reminders became a notice in the app on 2026-12-25 (#6856). */
+export const RETIRED_JOBS: ReadonlySet<string> = new Set([
+  "do-mirror", "po-docs-pull", "po-pull", "ac-snapshot-so", "ac-snapshot-po", "proj-reminders",
+]);
+
 /** Jobs the database runs itself (pg_cron) that write their own job_runs row (owner 2026-12-17). */
 export const DB_CRON_JOBS = ["google-cache-expiry"] as const;
 
@@ -86,6 +89,10 @@ export const DB_CRON_JOBS = ["google-cache-expiry"] as const;
 export function missedAfterMin(cadenceMin: number): number {
   return cadenceMin >= DAY ? cadenceMin + 120 : cadenceMin * 2.5;
 }
+
+/** A slow run must also lose this much real time, so a sub-second job does not
+ *  flag on a blip. Same floor as Carres. */
+export const SLOW_MIN_EXCESS_MS = 30_000;
 
 /** A cron run is cut at 15 minutes, so an older one still marked running is dead. */
 export const RUN_LIMIT_MIN = 15;
@@ -115,9 +122,10 @@ export function classifyJob(f: JobFacts): { verdict: Verdict; reason: string } {
   }
   if (
     f.lastDurationMs != null && f.median7dMs != null && f.median7dMs > 0 &&
-    f.samples7d >= 20 && f.lastDurationMs > 3 * f.median7dMs
+    f.samples7d >= 20 && f.lastDurationMs > 3 * f.median7dMs &&
+    f.lastDurationMs - f.median7dMs > SLOW_MIN_EXCESS_MS
   ) {
-    return { verdict: "warning", reason: `Slow: last run took over 3x its 7-day median` };
+    return { verdict: "warning", reason: `Slow: last run took over 3x its 7-day median and over 30 s longer` };
   }
   if (f.failures24h > 0) {
     return { verdict: "warning", reason: `${f.failures24h} failed run(s) in 24h; last run ${f.lastStatus === "ok" ? "ok" : "not finished yet"}` };

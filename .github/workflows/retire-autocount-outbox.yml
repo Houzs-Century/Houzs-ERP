@@ -1,0 +1,41 @@
+# One-time retirement sweep of scm.autocount_outbox (owner decision 2026-12-27:
+# AutoCount is retired). Archives every still-open write-back row so the health
+# page's "AutoCount write-back" queue stops counting documents that can never
+# be delivered. plan (default) only reads and lists; apply needs the confirm
+# phrase. Script: backend/scripts/retire-autocount-outbox.mjs (its header has
+# the REVERSAL and RE-RUN notes).
+name: Retire AutoCount outbox (one-time)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "plan (read-only list) or apply"
+        required: true
+        default: "plan"
+        type: choice
+        options: [plan, apply]
+      confirm:
+        description: "type RETIRE-AUTOCOUNT-OUTBOX for apply"
+        required: false
+        default: ""
+
+concurrency:
+  group: retire-autocount-outbox
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm --prefix backend ci --omit=dev
+      - name: Run the sweep
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MODE: ${{ inputs.mode }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: node backend/scripts/retire-autocount-outbox.mjs

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useRowInView } from "../lib/rowInView";
 import { Bot, Copy, RefreshCw } from "lucide-react";
 import { api } from "../api/client";
 import { Button } from "../components/Button";
@@ -247,6 +248,9 @@ function ErrorBox({ err }: { err: string | null }) {
 
 function AdminAccess({ ov, reload }: { ov: Overview; reload: () => void }) {
   const [pick, setPick] = useState("");
+  const [params] = useSearchParams();
+  const focusId = params.get("request");
+  useRowInView(focusId, true);
   const { busy, err, act } = useAct(reload);
   return (
     <>
@@ -271,7 +275,7 @@ function AdminAccess({ ov, reload }: { ov: Overview; reload: () => void }) {
         ) : (
           <ul className="divide-y divide-border">
             {ov.requests.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+              <li key={r.id} data-request-id={r.id} className={cn("flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5", r.id === focusId && "bg-primary-soft")}>
                 <div>
                   <div className="font-medium text-ink">{r.name}</div>
                   <div className="text-xs text-ink-muted">

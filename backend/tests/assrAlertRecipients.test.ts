@@ -57,7 +57,7 @@ async function mailsWritten(): Promise<number> {
 }
 
 async function escalationTargets(): Promise<number[]> {
-  return noticeTargets(`source = 'service_case_sla'`);
+  return noticeTargets(`source LIKE 'service_case_sla::%'`);
 }
 
 beforeEach(async () => {
@@ -137,7 +137,7 @@ async function noticeTargets(where: string, ...binds: string[]): Promise<number[
 /** One case's alert, found by its number and the event's label in the title. */
 async function alertTargets(assrNo: string, label: string): Promise<number[]> {
   return noticeTargets(
-    `source = 'service_case_sla' AND title LIKE ? AND title LIKE ?`,
+    `source LIKE 'service_case_sla::%' AND title LIKE ? AND title LIKE ?`,
     `%${assrNo} %`,
     `%${label}%`,
   );
@@ -145,7 +145,7 @@ async function alertTargets(assrNo: string, label: string): Promise<number[]> {
 
 async function alertTitles(label: string): Promise<string[]> {
   const rows = await env.DB.prepare(
-    `SELECT title FROM announcements WHERE source = 'service_case_sla' AND title LIKE ?`
+    `SELECT title FROM announcements WHERE source LIKE 'service_case_sla::%' AND title LIKE ?`
   )
     .bind(`%${label}%`)
     .all<{ title: string }>();
@@ -254,7 +254,7 @@ describe("SLA alert recipients", () => {
     await runSlaEscalation(env);
     expect(await escalationTargets()).toEqual([ASSIGNEE_ID]);
 
-    await env.DB.exec(`DELETE FROM announcements WHERE source = 'service_case_sla'`);
+    await env.DB.exec(`DELETE FROM announcements WHERE source LIKE 'service_case_sla::%'`);
     await env.DB.prepare(`UPDATE users SET assr_email_muted = 1 WHERE id = ?`).bind(ASSIGNEE_ID).run();
     await env.DB.exec(`UPDATE assr_cases SET escalated_at = NULL WHERE id = 82`);
     await runSlaEscalation(env);
@@ -293,9 +293,9 @@ describe("SLA alert recipients", () => {
     const titles = await alertTitles("SLA breach");
     expect(titles).toHaveLength(1);
     expect(titles[0]).toContain("3 service cases");
-    expect(await noticeTargets(`source = 'service_case_sla'`)).toEqual([MANAGER_ID]);
+    expect(await noticeTargets(`source LIKE 'service_case_sla::%'`)).toEqual([MANAGER_ID]);
     const body = await env.DB.prepare(
-      `SELECT body FROM announcements WHERE source = 'service_case_sla'`
+      `SELECT body FROM announcements WHERE source LIKE 'service_case_sla::%'`
     ).all<{ body: string }>();
     for (const id of [21, 22, 23]) expect(body.results?.[0]?.body).toContain(`ASSR/ALERT-${id}`);
   });
@@ -306,7 +306,7 @@ describe("SLA alert recipients", () => {
     }
     await env.DB.exec(`UPDATE assr_cases SET deadline_at = datetime('now', '-2 days') WHERE id IN (31, 32)`);
     await runSlaEscalation(env);
-    const rows = await env.DB.prepare(`SELECT title, body FROM announcements WHERE source = 'service_case_sla'`)
+    const rows = await env.DB.prepare(`SELECT title, body FROM announcements WHERE source LIKE 'service_case_sla::%'`)
       .all<{ title: string; body: string }>();
     expect(rows.results).toHaveLength(1);
     expect(rows.results![0].title).toContain("2 service cases");

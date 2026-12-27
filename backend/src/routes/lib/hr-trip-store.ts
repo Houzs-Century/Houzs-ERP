@@ -52,6 +52,21 @@ export async function tripRatesResolver(db: Db, companyId: number): Promise<(ymd
 
 export type Person = { id: number; empNo: string; name: string; tripNames: string | null; userId: number | null; joinDate: string | null; resignedOn: string | null };
 
+export async function companyPeople(db: Db, companyId: number): Promise<Person[]> {
+  return db
+    .select({
+      id: hr_employees.id,
+      empNo: hr_employees.emp_no,
+      name: hr_employees.name,
+      tripNames: hr_employees.trip_names,
+      userId: hr_employees.user_id,
+      joinDate: hr_employees.join_date,
+      resignedOn: hr_employees.resigned_on,
+    })
+    .from(hr_employees)
+    .where(eq(hr_employees.company_id, companyId));
+}
+
 const wordsOf = (name: string) => normName(name).split(" ").sort().join(" ");
 
 /** Name -> employee: the sheet names HR typed on the employee, then the full name, then
@@ -137,18 +152,7 @@ export async function loadTripMonth(db: Db, companyId: number, month: string, to
       .from(hr_trip_rows)
       .where(and(eq(hr_trip_rows.company_id, companyId), eq(hr_trip_rows.trip_month, month), isNull(hr_trip_rows.removed_at)))
       .orderBy(asc(hr_trip_rows.trip_date), asc(hr_trip_rows.id)),
-    db
-      .select({
-        id: hr_employees.id,
-        empNo: hr_employees.emp_no,
-        name: hr_employees.name,
-        tripNames: hr_employees.trip_names,
-        userId: hr_employees.user_id,
-        joinDate: hr_employees.join_date,
-        resignedOn: hr_employees.resigned_on,
-      })
-      .from(hr_employees)
-      .where(eq(hr_employees.company_id, companyId)),
+    companyPeople(db, companyId),
     db
       .select({ d: hr_public_holidays.holiday_date })
       .from(hr_public_holidays)

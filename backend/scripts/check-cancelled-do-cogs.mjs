@@ -121,7 +121,7 @@ async function main() {
   const C = `"${ident(consSchema)}"."inventory_lot_consumptions"`;
   const D = `"${ident(doSchema)}"."delivery_orders"`;
   const dropSel = hasDropship ? "COALESCE(d.is_dropship, false)" : "false";
-  const coSel = hasConsCompany ? "c.company_id" : "NULL::int AS company_id";
+  const coSel = hasConsCompany ? "l.company_id" : "NULL::int AS company_id";
   const doNoSel = doNoCol ? `d."${ident(doNoCol)}"::text` : "d.id::text";
 
   notice(`schemas: inventory_lot_consumptions=${consSchema}  delivery_orders=${doSchema}`);
@@ -141,9 +141,10 @@ async function main() {
            SUM(c.total_cost_sen) AS cogs_sen
       FROM ${C} c
       JOIN ${D} d ON d.id::text = c.source_doc_id::text
+      JOIN "${ident(consSchema)}"."inventory_lots" l ON l.id = c.lot_id
      WHERE c.source_doc_type = 'DO'
        AND UPPER(COALESCE(d.status::text,'')) = 'CANCELLED'
-     GROUP BY d.id::text, ${doNoSel}, ${dropSel}${hasConsCompany ? ", c.company_id" : ""}
+     GROUP BY d.id::text, ${doNoSel}, ${dropSel}${hasConsCompany ? ", l.company_id" : ""}
      ORDER BY SUM(c.total_cost_sen) DESC, d.id::text`);
 
   const nonDropship = rows.filter((r) => r.is_dropship !== true);

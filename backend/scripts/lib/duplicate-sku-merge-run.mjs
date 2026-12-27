@@ -8,6 +8,8 @@
 //
 // NO SHEBANG: imported by the Worker.
 
+import { companyFragment } from './consumption-company.mjs';
+
 const kindClause = (sql, c) => (c.kind ? sql`AND material_kind::text = 'mfg_product'` : sql``);
 
 export async function readMergeColumns(sql, cascade) {
@@ -37,7 +39,7 @@ export async function readMergeWorld(sql, { co, pairs, cascade, cols }) {
     const rows = await sql`
       SELECT ${sql(c.col)} AS code, ${hasId ? sql`id::text` : sql`NULL::text`} AS id
         FROM ${sql(`scm.${c.table}`)}
-       WHERE company_id = ${co} AND ${sql(c.col)} = ANY(ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(drops)}::text::jsonb))) ${kindClause(sql, c)}`;
+       WHERE ${companyFragment(sql, c.table, co)} AND ${sql(c.col)} = ANY(ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(drops)}::text::jsonb))) ${kindClause(sql, c)}`;
     for (const code of new Set(rows.map((r) => r.code))) {
       const mine = rows.filter((r) => r.code === code);
       refs.push({ table: c.table, col: c.col, code, rows: mine.length, hasId });
@@ -124,12 +126,12 @@ export async function applyMerge(sql, { co, plan, world, cascade, audit }) {
           const staying = world.ids.get(`${r.table}.${r.col}|${p.drop}`).length - ids.length;
           const done = await tx`
             UPDATE ${tx(`scm.${r.table}`)} SET ${tx(r.col)} = ${p.keep}
-             WHERE company_id = ${co} AND ${tx(r.col)} = ${p.drop} AND id::text = ANY(ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::text::jsonb))) ${kindClause(tx, c)}
+             WHERE ${companyFragment(tx, r.table, co)} AND ${tx(r.col)} = ${p.drop} AND id::text = ANY(ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::text::jsonb))) ${kindClause(tx, c)}
             RETURNING id`;
           if (done.length !== ids.length) throw new Error(`scm.${r.table}: re-keyed ${done.length} of ${ids.length} - a row changed since the plan`);
           const [left] = await tx`
             SELECT COUNT(*)::int AS n FROM ${tx(`scm.${r.table}`)}
-             WHERE company_id = ${co} AND ${tx(r.col)} = ${p.drop} ${kindClause(tx, c)}`;
+             WHERE ${companyFragment(tx, r.table, co)} AND ${tx(r.col)} = ${p.drop} ${kindClause(tx, c)}`;
           if (left.n !== staying) throw new Error(`scm.${r.table}: ${left.n} row(s) still carry "${p.drop}" after the re-key, planned ${staying}`);
           n += done.length;
         }
@@ -181,7 +183,7 @@ export async function verifyMerge(v, { co, committed, world }) {
   for (const p of committed) {
     for (const r of p.rekey) {
       const ids = rekeyIds(world, p, r);
-      const rows = await v`SELECT id::text AS id, ${v(r.col)} AS code FROM ${v(`scm.${r.table}`)} WHERE company_id = ${co} AND id::text = ANY(ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::text::jsonb)))`;
+      const rows = await v`SELECT id::text AS id, ${v(r.col)} AS code FROM ${v(`scm.${r.table}`)} WHERE ${companyFragment(v, r.table, co)} AND id::text = ANY(ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::text::jsonb)))`;
       for (const row of rows) if (row.code !== p.keep) problems.push(`scm.${r.table} ${row.id} carries "${row.code}", wanted "${p.keep}"`);
       if (rows.length !== ids.length) problems.push(`scm.${r.table}: ${ids.length - rows.length} re-keyed row(s) are gone`);
     }

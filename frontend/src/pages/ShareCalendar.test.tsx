@@ -28,7 +28,7 @@ vi.mock("jspdf", () => ({
     setFontSize() {}
     text(s: string) { pdf.pages[pdf.pages.length - 1].texts.push(s); }
     addImage(_d: string, format: string) { pdf.pages[pdf.pages.length - 1].images.push(format); }
-    save(name: string) { pdf.saved.push(name); }
+    output() { return new Blob(["pdf"], { type: "application/pdf" }); }
   },
 }));
 
@@ -44,6 +44,10 @@ vi.mock("../lib/xlsx-runtime", () => ({
 }));
 
 beforeEach(() => {
+  URL.createObjectURL = vi.fn(() => "blob:zztest");
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    if (this.isConnected && this.download.endsWith(".pdf")) pdf.saved.push(this.download);
+  });
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("createImageBitmap", async () => ({ width: 600, height: 900, close() {} }));
   sheets.length = 0;

@@ -632,7 +632,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
           </div>
         )}
         {detail.error && (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--red-bg)", border: "1px solid #e6cccc", borderRadius: 12, padding: "11px 13px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--red-bg)", border: "1px solid var(--hz-dk-err-line, #e6cccc)", borderRadius: 12, padding: "11px 13px" }}>
             <span style={{ fontSize: 12, color: "var(--red)", fontWeight: 600 }}>Couldn't load this order</span>
             <button onClick={() => detail.refetch()} style={{ border: "none", background: "transparent", color: "var(--red)", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Retry</button>
           </div>
@@ -655,18 +655,18 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                 header, whenever the SO is still a draft. Pairs with the amber
                 Draft pill in the header (StatusPill below). */}
             {ph === "draft" && (
-              <div role="status" style={{ display: "flex", alignItems: "flex-start", gap: 9, background: "var(--amber-bg, var(--hz-c-warning-bg))", border: "1px solid #e0cf9e", borderRadius: 12, padding: "11px 13px", marginBottom: 12 }}>
+              <div role="status" style={{ display: "flex", alignItems: "flex-start", gap: 9, background: "var(--amber-bg, var(--hz-c-warning-bg))", border: "1px solid var(--hz-dk-warning-line, #e0cf9e)", borderRadius: 12, padding: "11px 13px", marginBottom: 12 }}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--amber, #8a6a2e)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, marginTop: 1 }}><path d="M12 9v4" /><path d="M12 17h.01" /><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /></svg>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--amber, #8a6a2e)" }}>Draft — not confirmed</div>
-                  <div style={{ fontSize: 11.5, color: "#6d5626", marginTop: 2, lineHeight: 1.45 }}><MobileSoDraftHint /></div>
+                  <div style={{ fontSize: 11.5, color: "var(--hz-dk-warning-text, #6d5626)", marginTop: 2, lineHeight: 1.45 }}><MobileSoDraftHint /></div>
                 </div>
               </div>
             )}
 
             {hardLocked ? (
-              <div data-testid={migratedLocked ? "so-migrated-readonly-banner" : "so-locked-banner"} style={{ display: "flex", alignItems: "flex-start", gap: 8, background: "rgba(232,107,58,0.08)", border: "1px solid var(--c-orange, #e86b3a)", borderRadius: 10, padding: "9px 11px", marginBottom: 12, fontSize: 11, color: "#8a4a24", lineHeight: 1.45 }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c66a34" strokeWidth="2" strokeLinecap="round"><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+              <div data-testid={migratedLocked ? "so-migrated-readonly-banner" : "so-locked-banner"} style={{ display: "flex", alignItems: "flex-start", gap: 8, background: "rgba(232,107,58,0.08)", border: "1px solid var(--c-orange, #e86b3a)", borderRadius: 10, padding: "9px 11px", marginBottom: 12, fontSize: 11, color: "var(--hz-dk-accent, #8a4a24)", lineHeight: 1.45 }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #c66a34)" strokeWidth="2" strokeLinecap="round"><rect x="4" y="10" width="16" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
                 {migratedLocked ? soMigratedReason(h)
                   : processingLocked ? "Locked — the processing date has passed and this order was proceeded. Line items can't be edited."
                   : hasChildren
@@ -674,8 +674,8 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                   : "Locked — this order has moved past editing. Line items can't be edited."}
               </div>
             ) : amendmentEligible ? (
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 8, background: "rgba(232,107,58,0.08)", border: "1px solid var(--c-orange, #e86b3a)", borderRadius: 10, padding: "9px 11px", marginBottom: 12, fontSize: 11, color: "#8a4a24", lineHeight: 1.45 }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c66a34" strokeWidth="2" strokeLinecap="round" style={{ flexShrink: 0, marginTop: 1 }}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /><path d="m10.5 13-2.5 2.5 2.5 2.5" /><path d="m13.5 13 2.5 2.5-2.5 2.5" /></svg>
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 8, background: "rgba(232,107,58,0.08)", border: "1px solid var(--c-orange, #e86b3a)", borderRadius: 10, padding: "9px 11px", marginBottom: 12, fontSize: 11, color: "var(--hz-dk-accent, #8a4a24)", lineHeight: 1.45 }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #c66a34)" strokeWidth="2" strokeLinecap="round" style={{ flexShrink: 0, marginTop: 1 }}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /><path d="m10.5 13-2.5 2.5 2.5 2.5" /><path d="m13.5 13 2.5 2.5-2.5 2.5" /></svg>
                 {hasOpenAmendment
                   ? "On order to the supplier — an amendment is pending (see below). Line changes are locked until it's confirmed or rejected."
                   : "On order to the supplier. Tap Edit to request a line-item amendment — the coordinator and supplier confirm it before the order is revised."}
@@ -686,19 +686,19 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
             {hasOpenAmendment && openAmendment && (
               <div style={{ display: "flex", flexDirection: "column", gap: 9, background: "rgba(214,158,46,0.14)", border: "1px solid rgba(214,158,46,0.55)", borderRadius: 12, padding: "11px 13px", marginBottom: 12 }}>
                 <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8a6a2e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><path d="M3 3v5h5" /><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" /><path d="M12 7v5l4 2" /></svg>
-                  <span style={{ fontSize: 12.5, fontWeight: 700, color: "#6d5626" }}>Amendment {openAmendment.amendment_no || "—"} pending</span>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #8a6a2e)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><path d="M3 3v5h5" /><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" /><path d="M12 7v5l4 2" /></svg>
+                  <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--hz-dk-warning-text, #6d5626)" }}>Amendment {openAmendment.amendment_no || "—"} pending</span>
                   <AmendmentStatusPill status={openAmendment.status} />
                   <button
                     type="button"
                     onClick={() => setViewingAmendmentId(openAmendment.id)}
-                    style={{ marginLeft: "auto", border: "none", background: "transparent", padding: 0, cursor: "pointer", color: "#a25a2a", fontFamily: "inherit", fontSize: 12, fontWeight: 700, textDecoration: "underline" }}
+                    style={{ marginLeft: "auto", border: "none", background: "transparent", padding: 0, cursor: "pointer", color: "var(--hz-dk-accent, #a25a2a)", fontFamily: "inherit", fontSize: 12, fontWeight: 700, textDecoration: "underline" }}
                   >
                     View changes
                   </button>
                 </div>
                 {amendmentLane != null && isPairHeld(openAmendment) && (
-                  <div data-testid="date-pair-status" style={{ fontSize: 11.5, lineHeight: 1.45, color: "#6d5626" }}>
+                  <div data-testid="date-pair-status" style={{ fontSize: 11.5, lineHeight: 1.45, color: "var(--hz-dk-warning-text, #6d5626)" }}>
                     {pairWaitingText(amendmentLane)}. Nothing changes on the order until both are approved.
                   </div>
                 )}
@@ -714,7 +714,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                   </button>
                 )}
                 {amendmentLane != null && openAmendment.status === "REQUESTED" && !canApproveLane && !isPairHeld(openAmendment) && (
-                  <div style={{ fontSize: 11.5, lineHeight: 1.45, color: "#6d5626" }}>
+                  <div style={{ fontSize: 11.5, lineHeight: 1.45, color: "var(--hz-dk-warning-text, #6d5626)" }}>
                     Waiting for {AMENDMENT_APPROVER_LABEL[soAmendmentApprover(amendmentLane)]} — one signature applies it.
                   </div>
                 )}
@@ -747,7 +747,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                     PO page; mobile has no PO editor, so the gate lives here. */}
                 {amendmentLane == null && openAmendment.status === "SO_APPROVED" && (
                   <>
-                    <div style={{ fontSize: 11.5, lineHeight: 1.45, color: "#6d5626", background: "rgba(214,158,46,0.12)", border: "1px solid rgba(214,158,46,0.4)", borderRadius: 9, padding: "8px 10px" }}>
+                    <div style={{ fontSize: 11.5, lineHeight: 1.45, color: "var(--hz-dk-warning-text, #6d5626)", background: "rgba(214,158,46,0.12)", border: "1px solid rgba(214,158,46,0.4)", borderRadius: 9, padding: "8px 10px" }}>
                       The Sales Order is revised{boundPo?.po_number ? <> but <strong>{boundPo.po_number}</strong> is NOT</> : ", but its purchase order is NOT"} — the supplier is still working to the old version until the PO revision is approved too.
                     </div>
                     {canApprovePo && (
@@ -765,7 +765,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                 )}
                 {amendmentLane == null && openAmendment.status === "PO_APPROVED" && (
                   <>
-                    <div style={{ fontSize: 11.5, lineHeight: 1.45, color: "#6d5626" }}>
+                    <div style={{ fontSize: 11.5, lineHeight: 1.45, color: "var(--hz-dk-warning-text, #6d5626)" }}>
                       The PO is revised. Mark it sent, then download the Revised PO from the bound PO for the supplier.
                     </div>
                     {boundPo && openPage && (
@@ -793,7 +793,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                     onClick={() => void handleReject()}
                     disabled={rejectAmendment.isPending}
                     className="money"
-                    style={{ border: "1px solid #e0bcbc", background: "var(--hz-c-err-bg)", color: "var(--hz-c-err)", fontFamily: "inherit", fontSize: 12, fontWeight: 700, borderRadius: 9, padding: "9px 11px", cursor: "pointer", opacity: rejectAmendment.isPending ? 0.5 : 1 }}
+                    style={{ border: "1px solid var(--hz-dk-err-line, #e0bcbc)", background: "var(--hz-c-err-bg)", color: "var(--hz-c-err)", fontFamily: "inherit", fontSize: 12, fontWeight: 700, borderRadius: 9, padding: "9px 11px", cursor: "pointer", opacity: rejectAmendment.isPending ? 0.5 : 1 }}
                   >
                     {rejectAmendment.isPending ? "Rejecting…" : "Reject amendment"}
                   </button>
@@ -898,7 +898,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                     <div className="money" style={{ fontSize: 13, fontWeight: 700, color: "var(--hz-c-primary-ink)" }}>RM {rm(lineTotalSen(it))}</div>
                     <div className="money" style={{ fontSize: 11, color: "var(--mut)" }}>RM {rm(it.unit_price_sen ?? 0)} {"×"}{it.qty ?? 0}</div>
                     {isFoc ? (
-                      <span style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: ".3px", color: "var(--hz-c-accent)", background: "var(--hz-dk-warning-bg, #f6ecd9)", border: "1px solid #e6d3ad", borderRadius: 5, padding: "1px 5px" }}>FOC</span>
+                      <span style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: ".3px", color: "var(--hz-c-accent)", background: "var(--hz-dk-warning-bg, #f6ecd9)", border: "1px solid var(--hz-dk-warning-line, #e6d3ad)", borderRadius: 5, padding: "1px 5px" }}>FOC</span>
                     ) : discountSen > 0 ? (
                       <div className="money" style={{ fontSize: 10.5, color: "var(--hz-c-err)" }}>Disc RM {rm(discountSen)}</div>
                     ) : null}
@@ -1004,9 +1004,9 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
               <RoField label={DELIVER_BEFORE_LABEL} value={<MobileDeliverBefore text={dl(h.customer_deliver_by_date)} late={isAfterDeliverBefore(shownDeliveryDate(h), h.customer_deliver_by_date)} style={null} />} mono />
               <RoField label="Sales location" value={val(h.sales_location ?? h.customer_state)} />
               {(h.note ?? "").trim() ? (
-                <div style={{ marginTop: 2, border: "1px solid #e0cf9e", background: "var(--amber-bg, var(--hz-c-warning-bg))", borderRadius: 10, padding: "10px 12px" }}>
+                <div style={{ marginTop: 2, border: "1px solid var(--hz-dk-warning-line, #e0cf9e)", background: "var(--amber-bg, var(--hz-c-warning-bg))", borderRadius: 10, padding: "10px 12px" }}>
                   <div style={{ fontSize: 9, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--amber, #8a6a2e)" }}>Note</div>
-                  <p style={{ margin: "4px 0 0", fontSize: 12.5, lineHeight: 1.5, color: "#6d5626", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{h.note}</p>
+                  <p style={{ margin: "4px 0 0", fontSize: 12.5, lineHeight: 1.5, color: "var(--hz-dk-warning-text, #6d5626)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{h.note}</p>
                 </div>
               ) : null}
             </div></div>
@@ -1374,7 +1374,7 @@ function StatusPill({ status }: { status: string | null }) {
   const p = phase(status);
   const cls = p === "draft" ? "b-amber" : p === "cancelled" ? "b-red" : "b-brand";
   const label = p === "draft" ? "Draft" : p === "cancelled" ? "Cancelled" : "Submitted";
-  return <span className={`badge ${cls}`} style={p === "draft" ? { border: "1px solid #e0cf9e" } : undefined}>{label}</span>;
+  return <span className={`badge ${cls}`} style={p === "draft" ? { border: "1px solid var(--hz-dk-warning-line, #e0cf9e)" } : undefined}>{label}</span>;
 }
 
 const AMENDMENT_STATUS_LABEL: Record<string, string> = {
@@ -1390,10 +1390,10 @@ function AmendmentStatusPill({ status }: { status: string }) {
   const label = AMENDMENT_STATUS_LABEL[s] ?? (s ? s.replace(/_/g, " ").toLowerCase() : "—");
   const tone =
     s === "REJECTED"
-      ? { bg: "#f8eaea", fg: "#b23a3a" }
+      ? { bg: "var(--hz-dk-err-bg, #f8eaea)", fg: "var(--hz-dk-err, #b23a3a)" }
       : s === "SO_APPROVED" || s === "PO_APPROVED" || s === "SENT"
-      ? { bg: "#e1efed", fg: "#0c3f39" }
-      : { bg: "#f6efd9", fg: "#8a6a2e" };
+      ? { bg: "var(--hz-dk-primary-soft, #e1efed)", fg: "var(--hz-dk-primary-ink, #0c3f39)" }
+      : { bg: "var(--hz-dk-warning-bg, #f6efd9)", fg: "var(--hz-dk-accent, #8a6a2e)" };
   return (
     <span className="money" style={{ display: "inline-block", fontSize: 10, fontWeight: 800, letterSpacing: ".04em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 999, background: tone.bg, color: tone.fg }}>
       {label}
@@ -1613,7 +1613,7 @@ function AmendmentDiffSheet({ amendmentId, onClose }: { amendmentId: string; onC
             <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
               {headerDiffs.map((d) => (
                 <div key={d.key} style={{ border: "1px solid var(--line2, var(--hz-c-border-subtle))", borderRadius: 11, overflow: "hidden" }}>
-                  <div style={{ padding: "7px 11px", background: "var(--hz-c-surface-2)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: "#5c6156" }}>{d.label}</div>
+                  <div style={{ padding: "7px 11px", background: "var(--hz-c-surface-2)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--hz-dk-ink-secondary, #5c6156)" }}>{d.label}</div>
                   <AmRoutingChips kinds={[soHeaderFieldKind(d.key) as AmendmentFieldKind]} />
                   <div style={{ display: "flex", gap: 0 }}>
                     <div style={{ flex: 1, minWidth: 0, padding: "9px 11px", borderRight: "1px solid var(--line2, #e3e6e0)" }}>
@@ -1635,7 +1635,7 @@ function AmendmentDiffSheet({ amendmentId, onClose }: { amendmentId: string; onC
                 const unrenderedAll = [...new Set([...unrendered.from, ...unrendered.to])];
                 return (
                   <div key={l.id} style={{ border: "1px solid var(--line2, var(--hz-c-border-subtle))", borderRadius: 11, overflow: "hidden" }}>
-                    <div style={{ padding: "7px 11px", background: "var(--hz-c-surface-2)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: "#5c6156" }}>{amendmentChangeLabel(l.change_type)}</div>
+                    <div style={{ padding: "7px 11px", background: "var(--hz-c-surface-2)", fontSize: 10.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--hz-dk-ink-secondary, #5c6156)" }}>{amendmentChangeLabel(l.change_type)}</div>
                     <AmRoutingChips kinds={amendmentLineFieldKinds(l)} />
                     <div style={{ display: "flex", gap: 0 }}>
                       <div style={{ flex: 1, minWidth: 0, padding: "9px 11px", borderRight: "1px solid var(--line2, #e3e6e0)" }}>
@@ -1683,7 +1683,7 @@ function AmendmentDiffSheet({ amendmentId, onClose }: { amendmentId: string; onC
                       </div>
                     </div>
                     {unrenderedAll.length > 0 && (
-                      <div style={{ borderTop: "1px solid var(--line2, #e3e6e0)", background: "rgba(214,158,46,0.12)", padding: "7px 11px", fontSize: 10.5, lineHeight: 1.4, color: "#6d5626" }}>
+                      <div style={{ borderTop: "1px solid var(--line2, #e3e6e0)", background: "rgba(214,158,46,0.12)", padding: "7px 11px", fontSize: 10.5, lineHeight: 1.4, color: "var(--hz-dk-warning-text, #6d5626)" }}>
                         This line also carries {unrenderedAll.join(", ")}, which the summary above cannot display. Open the Sales Order to check the full specification before approving.
                       </div>
                     )}

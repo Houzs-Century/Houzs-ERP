@@ -49,6 +49,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
+import { companyClause } from './lib/consumption-company.mjs';
 import { computeVariantKey } from '../src/scm/shared/variant-key.ts';
 import { parseSofa, pieceSuffix } from './lib/parse-sofa.mjs';
 
@@ -113,7 +114,7 @@ async function findPo(ref) {
 /** Rows in a bucket, per BASE table that carries variant_key. */
 async function stockUnder(itemCode, key) {
   const one = async (table) => Number((await sql.unsafe(
-    `SELECT count(*)::int AS n FROM scm.${table} WHERE company_id = $1 AND item_code = $2 AND coalesce(variant_key, '') = $3`,
+    `SELECT count(*)::int AS n FROM scm.${table} WHERE ${companyClause(table, '$1')} AND item_code = $2 AND coalesce(variant_key, '') = $3`,
     [CO, itemCode, key],
   ))[0]?.n ?? 0);
   return {
@@ -349,7 +350,7 @@ try {
         for (const table of ['inventory_lots', 'inventory_movements', 'inventory_lot_consumptions']) {
           const res = await t.unsafe(
             `UPDATE scm.${table} SET variant_key = $1
-              WHERE company_id = $2 AND item_code = $3 AND coalesce(variant_key, '') = $4`,
+              WHERE ${companyClause(table, '$2')} AND item_code = $3 AND coalesce(variant_key, '') = $4`,
             [p.newKey, CO, p.itemCode, p.oldKey],
           );
           stockRows += Number(res.count ?? 0);
@@ -371,7 +372,7 @@ try {
         if (nowKey !== p.newKey) bad.push(`${p.poNumber} ${p.itemCode}: the line keys as ${JSON.stringify(nowKey)}, wanted ${JSON.stringify(p.newKey)}`);
         for (const table of ['inventory_lots', 'inventory_movements', 'inventory_lot_consumptions']) {
           const left = Number((await check.unsafe(
-            `SELECT count(*)::int AS n FROM scm.${table} WHERE company_id = $1 AND item_code = $2 AND coalesce(variant_key, '') = $3`,
+            `SELECT count(*)::int AS n FROM scm.${table} WHERE ${companyClause(table, '$1')} AND item_code = $2 AND coalesce(variant_key, '') = $3`,
             [CO, p.itemCode, p.oldKey],
           ))[0]?.n ?? 0);
           if (left) bad.push(`${p.poNumber} ${p.itemCode}: ${left} ${table} row(s) still in the old bucket`);

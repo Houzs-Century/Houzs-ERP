@@ -8,6 +8,7 @@ import { useIdleSessionFilter } from "../hooks/useIdleSessionFilter";
 import { HOUZS_COMPANY_CODE, shortCompanyName } from "../lib/branding";
 import { compareCalendarEvents } from "../lib/calendarSort";
 import { todayMyt } from "../vendor/scm/lib/dates";
+import { openToRole } from "./reviewAccount";
 import { projectMatchesCalendarFilters } from "../pages/projects/calendarModel";
 import { CalendarSearchStrip, useCalendarSearch } from "../pages/projects/CalendarSearchStrip";
 import { type CalendarMatch, matchStart, monthPeriod, pickAdjacentMatch } from "../pages/projects/calendarSearch";
@@ -73,14 +74,14 @@ const MONTHS = [
 const WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 
 const STATUS_COLOR: Record<string, string> = {
-  confirmed: "#2f8a5b",
-  pending: "#cf9a2e",
-  cancelled: "#b23a3a",
+  confirmed: "var(--hz-dk-synced, #2f8a5b)",
+  pending: "var(--hz-dk-accent, #cf9a2e)",
+  cancelled: "var(--hz-dk-err, #b23a3a)",
 };
-const TASK_COLOR = "#a16a2e";
-const HOLIDAY_COLOR = "#7a5c86";
-const statusColor = (s: string | null) => STATUS_COLOR[(s ?? "").toLowerCase()] ?? "#5a6b7a";
-const OVERDUE_COLOR = "#b23a3a";
+const TASK_COLOR = "var(--hz-dk-accent, #a16a2e)";
+const HOLIDAY_COLOR = "var(--hz-dk-learning, #7a5c86)";
+const statusColor = (s: string | null) => STATUS_COLOR[(s ?? "").toLowerCase()] ?? "var(--hz-dk-ink-muted, #5a6b7a)";
+const OVERDUE_COLOR = "var(--hz-dk-err, #b23a3a)";
 
 const ownerInitials = (name: string | null): string =>
   (name || "").split(/\s+/).filter(Boolean).slice(0, 2).map((s) => s[0]).join("").toUpperCase();
@@ -170,7 +171,8 @@ export function MobileCalendar({
   const todayIso = todayMyt();
   const today = { year: Number(todayIso.slice(0, 4)), month: Number(todayIso.slice(5, 7)) - 1, day: Number(todayIso.slice(8, 10)) };
 
-  const { pageAccess } = useAuth();
+  const { pageAccess, user } = useAuth();
+  const openProject = openToRole(user?.role_name, "/projects") ? onOpenProject : undefined;
   const canViewCalendar = pageAccess("projects.calendar") !== "none";
   const branding = useBranding();
   const isHouzsBrand = branding.companyCode === HOUZS_COMPANY_CODE;
@@ -447,7 +449,7 @@ export function MobileCalendar({
       <header className="hdr">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ lineHeight: 1 }}>
-            <div style={{ fontSize: 14, fontWeight: 800, color: "#15161a" }}>{brandMark}</div>
+            <div style={{ fontSize: 14, fontWeight: 800, color: "var(--hz-dk-ink, #15161a)" }}>{brandMark}</div>
             <div style={{ fontSize: 7.5, fontWeight: 700, letterSpacing: ".28em", color: "var(--brand)", marginTop: 2 }}>{brandEyebrow}</div>
           </div>
           <button
@@ -457,7 +459,7 @@ export function MobileCalendar({
             title="Search"
             style={{ fontFamily: "inherit" }}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#414539" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-secondary, #414539)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
           </button>
         </div>
       </header>
@@ -551,7 +553,7 @@ export function MobileCalendar({
 
         {!isLoading && !error && !(noMatches && searchQ.trim()) && (
           <div ref={gridWrapRef}>
-            <MonthGrid weeks={weeks} byDay={byDay} expand={expand} onExpandAll={() => {}} onOpenDay={setDaySheet} empty={events.length === 0} onOpen={onOpenProject} focusProjectId={flash?.id ?? focusProjectId} todayDay={todayDay} />
+            <MonthGrid weeks={weeks} byDay={byDay} expand={expand} onExpandAll={() => {}} onOpenDay={setDaySheet} empty={events.length === 0} onOpen={openProject} focusProjectId={flash?.id ?? focusProjectId} todayDay={todayDay} />
           </div>
         )}
       </div>
@@ -563,7 +565,7 @@ export function MobileCalendar({
           day={daySheet}
           events={byDay[daySheet] ?? []}
           onClose={() => setDaySheet(null)}
-          onOpen={(id) => { setDaySheet(null); onOpenProject?.(id); }}
+          onOpen={openProject && ((id) => { setDaySheet(null); openProject(id); })}
         />
       )}
     </div>
@@ -690,7 +692,7 @@ function DaySheet({ year, month, day, events, onClose, onOpen }: {
   day: number;
   events: CalEvent[];
   onClose: () => void;
-  onOpen: (projectId: number) => void;
+  onOpen?: (projectId: number) => void;
 }) {
   const weekday = new Date(year, month, day).toLocaleDateString("en-GB", { weekday: "long" });
   const heading = `${weekday} · ${ddmmyyyy(year, month, day)}`;
@@ -711,9 +713,9 @@ function DaySheet({ year, month, day, events, onClose, onOpen }: {
         </div>
         <div className="sheet-scroll" style={{ gap: 9 }}>
           {holidays.length > 0 && (
-            <div style={{ borderRadius: 10, border: "1px solid #c9cbe3", background: "var(--hz-dk-surface-2, #ecedf6)", padding: "9px 12px" }}>
-              <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: "#474d79" }}>Public holiday</div>
-              <div style={{ fontSize: 12.5, color: "#474d79", marginTop: 2 }}>{holidays.map((h) => h.label).join(", ")}</div>
+            <div style={{ borderRadius: 10, border: "1px solid var(--hz-dk-learning-line, #c9cbe3)", background: "var(--hz-dk-surface-2, #ecedf6)", padding: "9px 12px" }}>
+              <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--hz-dk-learning, #474d79)" }}>Public holiday</div>
+              <div style={{ fontSize: 12.5, color: "var(--hz-dk-learning, #474d79)", marginTop: 2 }}>{holidays.map((h) => h.label).join(", ")}</div>
             </div>
           )}
           {items.length === 0 ? (
@@ -723,8 +725,8 @@ function DaySheet({ year, month, day, events, onClose, onOpen }: {
               <div
                 key={`${e.key}-${i}`}
                 className="card"
-                onClick={() => onOpen(e.projectId)}
-                style={{ padding: "11px 13px", borderLeft: `4px solid ${e.kind === "task" && e.overdue ? OVERDUE_COLOR : e.color}`, cursor: "pointer" }}
+                onClick={onOpen && (() => onOpen(e.projectId))}
+                style={{ padding: "11px 13px", borderLeft: `4px solid ${e.kind === "task" && e.overdue ? OVERDUE_COLOR : e.color}`, cursor: onOpen ? "pointer" : "default" }}
               >
                 {/* Owner 2026-07-29: the day-sheet is where the full event name
                     is meant to be READ — the month-grid bars can't fit it in a
@@ -733,7 +735,7 @@ function DaySheet({ year, month, day, events, onClose, onOpen }: {
                 <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
                   <span style={{ fontSize: 13.5, fontWeight: 800, color: e.kind === "task" && e.overdue ? "var(--red)" : "var(--ink)", lineHeight: 1.35, overflowWrap: "anywhere", minWidth: 0 }}>{e.label}</span>
                   {e.status && (
-                    <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".08em", textTransform: "uppercase", padding: "3px 9px", borderRadius: 20, background: `color-mix(in srgb, ${e.color} 16%, white)`, color: "var(--brand-d)", flex: "none" }}>{e.status}</span>
+                    <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".08em", textTransform: "uppercase", padding: "3px 9px", borderRadius: 20, background: `color-mix(in srgb, ${e.color} 16%, var(--hz-dk-surface, white))`, color: "var(--brand-d)", flex: "none" }}>{e.status}</span>
                   )}
                 </div>
                 {(e.sub || e.organizer || (e.kind === "task" && e.initials)) && (

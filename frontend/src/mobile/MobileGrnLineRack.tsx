@@ -85,7 +85,7 @@ function SplitRow({ grnId, header, line, onSaved }: { grnId: string; header: Hea
             </button>
           </span>
         ))}
-        <span style={{ fontSize: 11.5, color: split.remaining > 0 ? "#8a5a00" : "var(--hz-c-primary)" }}>
+        <span style={{ fontSize: 11.5, color: split.remaining > 0 ? "var(--hz-dk-warning-text, #8a5a00)" : "var(--hz-c-primary)" }}>
           {split.remaining > 0 ? `${split.remaining} of ${qtyAccepted} not on a rack yet` : `All ${qtyAccepted} on racks`}
         </span>
       </div>
@@ -237,7 +237,7 @@ function RackScanPanel({ racks, onRack, onClose }: {
         </button>
       </div>
       {scanner.cameraError && <div role="alert" style={{ fontSize: 11.5, color: "var(--hz-c-err)" }}>{scanner.cameraError}</div>}
-      {refusal && <div role="status" style={{ fontSize: 11.5, color: "#8a5a00" }}>{refusal}</div>}
+      {refusal && <div role="status" style={{ fontSize: 11.5, color: "var(--hz-dk-warning-text, #8a5a00)" }}>{refusal}</div>}
     </div>
   );
 }

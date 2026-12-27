@@ -136,10 +136,10 @@ export function MobileFairReport({ onBack }: { onBack: () => void }) {
           </div>
           <span style={{ marginLeft: "auto" }}><FullPageButton /></span>
           <button onClick={() => setSheetOpen(true)} className="iconbtn" style={{ position: "relative", width: "auto", padding: "0 12px", gap: 6, fontFamily: "inherit", fontSize: 12.5, fontWeight: 700, color: "var(--ink2)" }} aria-label="Filters">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#414539" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18M6 12h12M10 19h4" /></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-secondary, #414539)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18M6 12h12M10 19h4" /></svg>
             Filters
             {activeFilterCount > 0 && (
-              <span style={{ background: "var(--gold)", color: "#fff", fontSize: 9, fontWeight: 800, borderRadius: 999, minWidth: 15, height: 15, display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "0 4px" }}>{activeFilterCount}</span>
+              <span style={{ background: "#a16a2e", color: "#fff", fontSize: 9, fontWeight: 800, borderRadius: 999, minWidth: 15, height: 15, display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "0 4px" }}>{activeFilterCount}</span>
             )}
           </button>
         </div>
@@ -169,7 +169,7 @@ export function MobileFairReport({ onBack }: { onBack: () => void }) {
           </div>
         )}
         {errorInfo && (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--red-bg)", border: "1px solid #e6cccc", borderRadius: 12, padding: "11px 13px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--red-bg)", border: "1px solid var(--hz-dk-err-line, #e6cccc)", borderRadius: 12, padding: "11px 13px" }}>
             <span style={{ fontSize: 12, color: "var(--red)", fontWeight: 600 }}>{errorInfo.message}</span>
             {!errorInfo.denied && (
               <button onClick={() => q.refetch()} style={{ border: "none", background: "transparent", color: "var(--red)", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Retry</button>
@@ -199,7 +199,7 @@ export function MobileFairReport({ onBack }: { onBack: () => void }) {
             )}
             {data.stage === "pnl" && (data.meta.needs_project ? (
               <div className="empty">
-                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#c2c6bd" strokeWidth="1.6"><path d="M4 4h16v4H4zM4 10h16v10H4z" /></svg>
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #c2c6bd)" strokeWidth="1.6"><path d="M4 4h16v4H4zM4 10h16v10H4z" /></svg>
                 <div className="empty-t">Pick a fair</div>
                 <div className="empty-s">Choose a Project / Fair in Filters to see its P&amp;L.</div>
               </div>
@@ -211,7 +211,7 @@ export function MobileFairReport({ onBack }: { onBack: () => void }) {
             ))}
             {rowCount === 0 && data.stage !== "pnl" && (
               <div className="empty">
-                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#c2c6bd" strokeWidth="1.6"><path d="M4 4h16v4H4zM4 10h16v10H4z" /></svg>
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #c2c6bd)" strokeWidth="1.6"><path d="M4 4h16v4H4zM4 10h16v10H4z" /></svg>
                 <div className="empty-t">No records</div>
                 <div className="empty-s">No confirmed orders match the current filters.</div>
               </div>
@@ -550,7 +550,7 @@ function FairDetail({ docNo, onBack }: { docNo: string; onBack: () => void }) {
       <div className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 40 }}>
         {q.isLoading && <div style={{ fontSize: 13, color: "var(--mut)", padding: "8px 2px" }}>Loading…</div>}
         {q.isError && (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--red-bg)", border: "1px solid #e6cccc", borderRadius: 12, padding: "11px 13px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--red-bg)", border: "1px solid var(--hz-dk-err-line, #e6cccc)", borderRadius: 12, padding: "11px 13px" }}>
             <span style={{ fontSize: 12, color: "var(--red)", fontWeight: 600 }}>Couldn't load this order</span>
             <button onClick={() => q.refetch()} style={{ border: "none", background: "transparent", color: "var(--red)", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Retry</button>
           </div>
@@ -563,7 +563,7 @@ function FairDetail({ docNo, onBack }: { docNo: string; onBack: () => void }) {
               <span>{d.venue ? `${d.venue} · ` : ""}{formatDate(d.so_date)}</span>
             </div>
             {d.project && (
-              <div style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 11, background: "var(--amber-bg)", border: "1px solid #ecdcb4", borderRadius: 10, padding: "9px 12px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 11, background: "var(--amber-bg)", border: "1px solid var(--hz-dk-warning-line, #ecdcb4)", borderRadius: 10, padding: "9px 12px" }}>
                 <span style={{ fontSize: 8.5, fontWeight: 800, textTransform: "uppercase", letterSpacing: ".05em", color: "var(--gold)" }}>Project / Fair</span>
                 <span style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>{d.project}</span>
               </div>
@@ -651,7 +651,7 @@ function FairDetail({ docNo, onBack }: { docNo: string; onBack: () => void }) {
 
 function Fig({ k, v, hi }: { k: string; v: string; hi?: boolean }) {
   return (
-    <div className="card" style={{ padding: "10px 11px", ...(hi ? { background: "linear-gradient(180deg,var(--hz-c-surface),var(--green-bg))", borderColor: "#cfe4e0" } : null) }}>
+    <div className="card" style={{ padding: "10px 11px", ...(hi ? { background: "linear-gradient(180deg,var(--hz-c-surface),var(--green-bg))", borderColor: "var(--hz-dk-primary-line, #cfe4e0)" } : null) }}>
       <div style={{ fontSize: 8.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".03em", color: "var(--mut)" }}>{k}</div>
       <div className="money" style={{ fontSize: 15, fontWeight: 800, marginTop: 4, color: hi ? "var(--green)" : "var(--ink)" }}>{v}</div>
     </div>
@@ -669,7 +669,7 @@ function FlowStep({ node, label, no, sub, done }: { node: string; label: string;
   return (
     <div style={{ display: "flex", gap: 12, alignItems: "stretch" }}>
       <div style={{ flex: "none", width: 28, height: 28, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 800, background: done ? "var(--green-bg)" : "var(--hz-c-surface)", color: done ? "var(--green)" : "var(--mut2)", border: done ? "2px solid var(--green)" : "2px dashed var(--mut2)" }}>{node}</div>
-      <div style={{ flex: 1, background: done ? "var(--hz-dk-surface-2, #f2f8f6)" : "var(--hz-c-surface)", border: done ? "1px solid #cfe4e0" : "1px dashed var(--line-card)", borderRadius: 11, padding: "9px 12px" }}>
+      <div style={{ flex: 1, background: done ? "var(--hz-dk-surface-2, #f2f8f6)" : "var(--hz-c-surface)", border: done ? "1px solid var(--hz-dk-primary-line, #cfe4e0)" : "1px dashed var(--line-card)", borderRadius: 11, padding: "9px 12px" }}>
         <div style={{ fontSize: 9, fontWeight: 800, textTransform: "uppercase", letterSpacing: ".05em", color: "var(--mut)" }}>{label}</div>
         <div className="money" style={{ fontSize: 13, fontWeight: 700, color: done ? "var(--brand-d)" : "var(--mut2)", marginTop: 2 }}>{no}</div>
         <div style={{ fontSize: 11, color: "var(--mut)", marginTop: 1 }}>{sub}</div>

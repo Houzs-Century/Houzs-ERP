@@ -113,7 +113,7 @@ describe('phone queues', () => {
       row('a', 14, { lane: 'DELIVERY', so_ref: 'MR TAN / SUNWAY' }),
       row('b', 13, { lane: 'LINES', so_ref: null, so_customer_so_no: null }),
     ];
-    render(<MobileAmendments onBack={() => {}} onOpen={() => {}} />);
+    render(<MobileAmendments focusId={null} onBack={() => {}} onOpen={() => {}} />);
     const cards = [...document.querySelectorAll('.amd')];
     expect(cards[0]?.textContent).toContain('Logistic');
     expect(cards[0]?.textContent).toContain('Ref MR TAN / SUNWAY');
