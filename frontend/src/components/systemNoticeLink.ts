@@ -1,7 +1,25 @@
 
+import type { NoticeApproval } from './useAnnouncementBanner';
+
 export type SystemNoticeLink = { to: string; companyId: number | null };
 
-/** Where a machine notice opens: a voucher approval reminder (`pv_approval:<company>[:<id>]`) the voucher or the checked ones; a trade finance repayment reminder (`tf_due:<company>`) a new payment voucher; the morning brief (`ai_brief`) the AI Connector page with the brief open; a leave, make-up punch or overtime notice that request. */
+const APPROVAL_PAGE: Partial<Record<NoticeApproval['kind'], string>> = {
+  so: '/scm/amendments/',
+  po: '/scm/po-amendments/',
+  cancel: '/scm/cancel-requests?request=',
+  backdate: '/scm/payment-backdate-requests?request=',
+  product: '/scm/product-requests?request=',
+};
+
+/** The page of the document an approval notice asks about, or its row in the list where it has no page. Null for the kinds whose source already says it. */
+export function approvalLink(a: NoticeApproval | null | undefined): SystemNoticeLink | null {
+  const page = a && APPROVAL_PAGE[a.kind];
+  if (!page || !a.docId) return null;
+  const decided = a.state !== 'waiting' && (a.kind === 'cancel' || a.kind === 'backdate') ? '&scope=all' : '';
+  return { to: `${page}${encodeURIComponent(a.docId)}${decided}`, companyId: a.companyId };
+}
+
+/** Where a machine notice opens: a voucher approval reminder (`pv_approval:<company>:<id>`, or `pv_approval:<company>::<id>,<id>` for several) the voucher or the checked ones; a trade finance repayment reminder (`tf_due:<company>`) a new payment voucher; the morning brief (`ai_brief`) the AI Connector page with the brief open; a leave, make-up punch or overtime notice that request. */
 export function systemNoticeLink(source: string | null | undefined): SystemNoticeLink | null {
   const [tag, company = '', id = ''] = String(source ?? '').split(':');
   const companyId = /^\d{1,9}$/.test(company) ? Number(company) : null;

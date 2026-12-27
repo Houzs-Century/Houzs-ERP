@@ -9,10 +9,11 @@
 // 2026-10-07: 「需要右侧打开」); double-clicking a row opens the Sales Order.
 // ----------------------------------------------------------------------------
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fmtDate, fmtDateTime, fmtMoneySen } from '../../../../shared/src/vendor/shared/format';
 import { DataGridCompat, type GridColumn } from '../../components/DataGridCompat';
+import { focusFirst } from '../../lib/rowInView';
 import { PageHeader } from '../../components/Layout';
 import { FilterPills } from '../../components/FilterPills';
 import { PAYMENT_METHOD_CODE_TO_VALUE } from '../../vendor/scm/lib/payment-methods';
@@ -41,6 +42,7 @@ export const PaymentBackdateRequests = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const scope = searchParams.get('scope') === 'all' ? 'all' : 'open';
+  const focusId = searchParams.get('request');
   const setScope = (s: string) => {
     const next = new URLSearchParams(searchParams);
     if (s === 'open') next.delete('scope'); else next.set('scope', s);
@@ -50,7 +52,8 @@ export const PaymentBackdateRequests = () => {
   const q = useBackdateInbox(scope);
   const { run, busy } = useBackdateDecisions();
   const myId = Number(useHouzsAuth().user?.id);
-  const [quickId, setQuickId] = useState<string | null>(null);
+  const [quickId, setQuickId] = useState<string | null>(focusId);
+  useEffect(() => { if (focusId) setQuickId(focusId); }, [focusId]);
 
   const columns = useMemo<GridColumn<BackdateRequestRow>[]>(() => [
     {
@@ -121,7 +124,7 @@ export const PaymentBackdateRequests = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the action closures read the latest hooks on click; the column set itself is static
   ], [busy, myId]);
 
-  const rows = q.data?.requests ?? [];
+  const rows = focusFirst(q.data?.requests ?? [], focusId, (r) => r.id);
   const openCount = rows.filter((r) => r.status === 'REQUESTED').length;
   const quick = quickId ? (rows.find((r) => r.id === quickId) ?? null) : null;
 
@@ -159,7 +162,10 @@ export const PaymentBackdateRequests = () => {
           groupBanner={false}
           onRowClick={(r) => setQuickId(r.id)}
           onRowDoubleClick={(r) => navigate(backdateRequestOrderPath(r))}
-          rowStyle={(r) => (r.status === 'REQUESTED' ? undefined : { opacity: 0.6, filter: 'grayscale(0.4)' })}
+          rowStyle={(r) => ({
+            ...(r.status === 'REQUESTED' ? {} : { opacity: 0.6, filter: 'grayscale(0.4)' }),
+            ...(r.id === focusId ? { outline: '2px solid var(--c-burnt)', outlineOffset: '-2px' } : {}),
+          })}
           isLoading={q.isLoading}
           emptyMessage={scope === 'open' ? 'Nothing is waiting for approval.' : 'No backdate requests yet.'}
         />

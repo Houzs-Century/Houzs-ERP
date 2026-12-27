@@ -34,7 +34,8 @@ import { MobileMenuSheet } from "./MobileMenuSheet";
 import { useItSupportConnected, withoutUnconnectedItSupport } from "../hooks/useItSupportConnected";
 import { useItSupportUnread } from "../hooks/useAmendmentApprovals";
 import { useTodoCount } from "../hooks/useTodoCount";
-import { inItsCompany, opensElsewhere, type HrRequestNotice } from "../components/systemNoticeLink";
+import { inItsCompany, opensElsewhere, type HrRequestNotice, type SystemNoticeLink } from "../components/systemNoticeLink";
+import type { NoticeApproval } from "../components/useAnnouncementBanner";
 import { getActiveCompanyId } from "../lib/activeCompany";
 import type { FlowDocNav, FlowNav } from "./relationship-map-model";
 import type { SearchNav } from "./MobileSearch";
@@ -106,10 +107,10 @@ type Tab = "orders" | "service" | "calendar" | "profile";
 type Screen =
   | { t: "tab" }
   | { t: "search" }
-  | { t: "so-detail"; docNo: string }
-  | { t: "amendments" }
+  | { t: "so-detail"; docNo: string; fromInbox?: true }
+  | { t: "amendments"; focusId?: string; fromInbox?: true }
   | { t: "po-amendments" }
-  | { t: "po-amendment-detail"; id: string }
+  | { t: "po-amendment-detail"; id: string; fromInbox?: true }
   | { t: "so-maintenance" }
   | { t: "fair-report" }
   | { t: "autocount-sync" }
@@ -134,13 +135,13 @@ type Screen =
   | { t: "pod"; docNo: string; companyCode?: string | null; from?: "delivery-planning" | "delivery-planning-driver" }
   | { t: "mileage-capture" }
   /* Punch In / Out (HC-0125) — the employee's own clock; phone-only path. */
-  | { t: "punch"; view?: "leave" | "fix" | "ot"; focusId?: number }
+  | { t: "punch"; view?: "leave" | "fix" | "ot"; focusId?: number; fromInbox?: true }
   | { t: "racks" }
   | { t: "dead-stock" }
   | { t: "ds-detail"; dsNo: string }
   /* 申请付款 (owner 2026-09-30) — a PIC asks Finance to pay a bill, photo and all. */
   | { t: "payment-requests" }
-  | { t: "product-requests" }
+  | { t: "product-requests"; openId?: string; fromInbox?: true }
   | { t: "service"; startNew?: boolean; opened?: { id: number; backLabel: string; returnTo: Screen } }
   | { t: "delivery-planning"; completedDoNumber?: string | null }
   | { t: "delivery-planning-driver"; completedDoNumber: string | null }
@@ -558,7 +559,7 @@ function MobileAppInner() {
     },
   });
   const screenKey = JSON.stringify(screen);
-  const back = () => leave({ t: "tab" });
+  const back = () => ("fromInbox" in screen && screen.fromInbox ? setScreen({ t: "inbox" }) : leave({ t: "tab" }));
   const leaveUrlDeadEnd = () => {
     navigate("/", { replace: true });
     setScreen({ t: "tab" });
@@ -570,7 +571,16 @@ function MobileAppInner() {
     const view = n.kind === "punch" ? "fix" : n.kind;
     const link = { to: `/hr/punch?view=${view}&request=${n.id}`, companyId: n.companyId };
     if (opensElsewhere(link, getActiveCompanyId())) return window.location.assign(inItsCompany(link));
-    setScreen({ t: "punch", view, focusId: n.id });
+    setScreen({ t: "punch", view, focusId: n.id, fromInbox: true });
+  };
+
+  const openApproval = (a: NoticeApproval, link: SystemNoticeLink) => {
+    if (opensElsewhere(link, getActiveCompanyId())) return window.location.assign(inItsCompany(link));
+    if (a.kind === "so" && a.docNo) return setScreen({ t: "so-detail", docNo: a.docNo, fromInbox: true });
+    if (a.kind === "po" && a.docId) return setScreen({ t: "po-amendment-detail", id: a.docId, fromInbox: true });
+    if (a.kind === "cancel" && a.docId) return setScreen({ t: "amendments", focusId: a.docId, fromInbox: true });
+    if (a.kind === "product" && a.docId) return setScreen({ t: "product-requests", openId: a.docId, fromInbox: true });
+    openFullPage(link.to);
   };
 
   const openCaseFrom = (backLabel: string) => (id: number) =>
@@ -669,9 +679,9 @@ function MobileAppInner() {
   let overlay: ReactNode = null;
   if (screen.t === "search") overlay = <MobileSearch onBack={back} onNavigate={onSearchNavigate} />;
   else if (screen.t === "so-detail") overlay = <MobileSODetail docNo={screen.docNo} onBack={back} onEdit={(d) => setScreen({ t: "new-so", mode: "edit", docNo: d })} onAddLine={(d) => setScreen({ t: "new-so", mode: "edit", docNo: d, addLine: true })} flowNav={flowNav} onConvert={(convertFrom) => setScreen({ t: "new-so", mode: "new", convertFrom })} />;
-  else if (screen.t === "amendments") overlay = <MobileAmendments onBack={back} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} />;
+  else if (screen.t === "amendments") overlay = <MobileAmendments onBack={back} focusId={screen.focusId ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} />;
   else if (screen.t === "po-amendments") overlay = <MobilePoAmendments onBack={back} onOpen={(id) => setScreen({ t: "po-amendment-detail", id })} onOpenSo={(doc) => setScreen({ t: "so-detail", docNo: doc })} />;
-  else if (screen.t === "po-amendment-detail") overlay = <MobilePoAmendmentDetail amendmentId={screen.id} onBack={() => setScreen({ t: "po-amendments" })} />;
+  else if (screen.t === "po-amendment-detail") overlay = <MobilePoAmendmentDetail amendmentId={screen.id} onBack={screen.fromInbox ? openNotifications : () => setScreen({ t: "po-amendments" })} />;
   else if (screen.t === "so-maintenance") {
     overlay = !capability(user, "scm.maintenance.open") ? (
       <TabLocked title="SO Maintenance" />
@@ -801,7 +811,7 @@ function MobileAppInner() {
   else if (screen.t === "dead-stock") overlay = <MobileDeadStock onBack={back} onOpen={(dsNo) => setScreen({ t: "ds-detail", dsNo })} />;
   else if (screen.t === "ds-detail") overlay = <MobileDsDetail dsNo={screen.dsNo} onBack={back} />;
   else if (screen.t === "payment-requests") overlay = <MobilePaymentRequests onBack={back} />;
-  else if (screen.t === "product-requests") overlay = <MobileProductRequests onBack={back} />;
+  else if (screen.t === "product-requests") overlay = <MobileProductRequests onBack={back} openId={screen.openId ?? null} />;
   else if (screen.t === "stock-transfer-new") {
     const backToCard = () => setScreen({ t: "module-detail", key: screen.key, row: screen.row, title: screen.title });
     overlay = <MobileStockTransferNew onBack={backToCard} onCreated={backToCard} />;
@@ -906,6 +916,7 @@ function MobileAppInner() {
       onOpenProject={(id) => setScreen({ t: "pms", projectId: id })}
       onOpenAnnouncement={(id) => setScreen({ t: "announcement", id })}
       onOpenHrRequest={openHrRequest}
+      onOpenApproval={openApproval}
     />
   );
   else if (screen.t === "locked") overlay = <UrlLocked label={screen.label} onHome={leaveUrlDeadEnd} />;

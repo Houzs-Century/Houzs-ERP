@@ -60,6 +60,7 @@ function shortReason(reason: string | null | undefined): string {
 export type CancelNotifyOpts = {
   docType: CancelNotifyDocType;
   docNumber: string;
+  requestId: string | null;
   reason?: string | null;
   remark?: string | null;
   companyId?: number | string | null;
@@ -98,7 +99,7 @@ export async function notifyCancelRequest(env: Env, event: CancelNotifyEvent, op
           level === 1
             ? `A request to cancel ${noun} ${opts.docNumber} was raised${raisedBy ? ` by ${raisedBy}` : ""} and is waiting for your ${levelWord}approval.${tail}`
             : `Level 1 has approved cancelling ${noun} ${opts.docNumber}${byText}. It is now waiting for your level-2 approval.${tail}${remarkTail}`,
-        source: SOURCE,
+        source: opts.requestId ? `${SOURCE}:${opts.companyId ?? ""}:${opts.requestId}` : SOURCE,
       });
       return;
     }

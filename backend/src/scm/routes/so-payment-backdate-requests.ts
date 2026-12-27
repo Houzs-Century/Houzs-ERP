@@ -217,6 +217,7 @@ soPaymentBackdateRequests.post('/:docNo/payment-backdate-requests', async (c: An
     note: `${fmtSen(p.amountSen)} dated ${p.paidAt.slice(0, 10)} — ${p.reason}`,
   });
   await notifyBackdateRequest(c.env, 'raised', {
+    requestId: String((created as { id?: unknown }).id ?? '') || null,
     docNo, amount: fmtSen(p.amountSen), slipDate: p.paidAt.slice(0, 10), reason: p.reason,
     companyId: co.companyId, requesterUserId: actor.id, requesterName: actor.name, actorUserId: actor.id,
   });
@@ -372,6 +373,7 @@ paymentBackdateInbox.post('/:id/approve', async (c: AnyCtx) => {
   // eslint-disable-next-line no-console
   if (linkErr) console.error(`[backdate-request] ${r.id} booked payment ${paymentId} but not linked: ${linkErr.message}`);
   await notifyBackdateRequest(c.env, 'approved', {
+    requestId: String(r.id),
     docNo: r.so_doc_no, amount: fmtSen(Number(r.amount_sen)), slipDate: String(r.paid_at).slice(0, 10),
     companyId: r.company_id, requesterUserId: Number(r.requested_by), actorUserId: actor.id, actorName: actor.name,
   });
@@ -396,6 +398,7 @@ paymentBackdateInbox.post('/:id/reject', async (c: AnyCtx) => {
     note: `${fmtSen(Number(r.amount_sen))} dated ${String(r.paid_at).slice(0, 10)} — ${note}`,
   });
   await notifyBackdateRequest(c.env, 'rejected', {
+    requestId: String(r.id),
     docNo: r.so_doc_no, amount: fmtSen(Number(r.amount_sen)), slipDate: String(r.paid_at).slice(0, 10), reason: note,
     companyId: r.company_id, requesterUserId: Number(r.requested_by), actorUserId: actor.id, actorName: actor.name,
   });

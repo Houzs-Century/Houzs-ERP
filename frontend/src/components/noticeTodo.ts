@@ -33,6 +33,9 @@ export function waitsOnReader(n: { source?: string | null; title: string }): boo
   return ALWAYS_TODO.has(tag) || (TODO_BY_TITLE[tag]?.test(n.title) ?? false);
 }
 
-/** To do until the reader confirms it: a post that must be acknowledged, or a machine notice that waits on them. */
-export const isTodo = (n: BannerAnnouncement, kind: "announcement" | "system"): boolean =>
-  kind === "announcement" ? requiresAcknowledgement(n) : waitsOnReader(n);
+/** An approval is To do until its document is decided; a post that must be acknowledged, or another machine notice that waits on the reader, until they confirm it. */
+export const isTodo = (n: BannerAnnouncement, kind: "announcement" | "system", acked: boolean): boolean =>
+  n.approval ? n.approval.state === "waiting" : !acked && (kind === "announcement" ? requiresAcknowledgement(n) : waitsOnReader(n));
+
+export const hasWaitingApproval = (feed: { data?: BannerAnnouncement[] } | undefined): boolean =>
+  feed?.data?.some((n) => n.approval?.state === "waiting") ?? false;

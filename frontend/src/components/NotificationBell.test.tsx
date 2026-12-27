@@ -145,6 +145,22 @@ describe("NotificationBell — system notices section", () => {
     expect(screen.getByRole("button", { name: "Notifications · 1 to do" })).toBeTruthy();
   });
 
+  it("opening an approval records it as opened and keeps it in the red number", async () => {
+    const ask = { ...SYSTEM_PAYLOAD.data[0], id: "ann-amd", title: "SO amendment ZZTEST-A1 needs approval", source: "so_amendment",
+      approval: { kind: "so", state: "waiting", by: null, byMe: false, at: null, companyId: 1, docId: "amd-1", docNo: "ZZTEST-SO-1" } };
+    const acked: string[] = [];
+    apiGet.mockImplementation((url: string) => Promise.resolve(url.includes("scope=system") ? { success: true, data: [ask], ackedIds: [...acked] } : { success: true, data: [], ackedIds: [] }));
+    apiPost.mockImplementation((url: string) => { acked.push(url.split("/")[3]!); return Promise.resolve({ success: true }); });
+    renderBell();
+    await openBell();
+    const link = await screen.findByRole("link", { name: "Open" }).catch(() => screen.getByText("Open"));
+    fireEvent.click(link);
+    await waitFor(() => expect(apiPost).toHaveBeenCalledWith("/api/announcements/ann-amd/ack"));
+    expect(screen.getByRole("button", { name: "Notifications · 1 to do" })).toBeTruthy();
+    await openBell();
+    expect(await screen.findByText("You opened this. Not decided yet.")).toBeTruthy();
+  });
+
   it("says so and brings the request back when Mark read fails", async () => {
     withRequest();
     apiPost.mockRejectedValue(new Error("down"));

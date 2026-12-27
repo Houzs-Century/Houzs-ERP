@@ -23,6 +23,7 @@ import {
   approveIsFinal,
   useCancelRequestActions,
 } from "../vendor/scm/lib/use-cancel-request-actions";
+import { focusCard, useRowInView } from "../lib/rowInView";
 import { useRefreshApprovalBadges } from "../hooks/useAmendmentApprovals";
 import { MobileRefundApprovals } from "./MobileRefundApprovals";
 import { useAuth as useHouzsAuth } from "../auth/AuthContext";
@@ -90,9 +91,11 @@ const cardDangerBtn: React.CSSProperties = { ...cardBtn, borderColor: "var(--red
 
 export function MobileAmendments({
   onBack,
+  focusId,
   onOpen,
 }: {
   onBack: () => void;
+  focusId: string | null;
   onOpen: (docNo: string) => void;
 }) {
   const [chip, setChip] = useState<string>("all");
@@ -113,6 +116,7 @@ export function MobileAmendments({
     () => (chip === "all" ? allRows : allRows.filter((r) => r.bucket === chip)),
     [allRows, chip],
   );
+  useRowInView(focusId, !isLoading && !!cancels.data);
   const openCount = useMemo(() => allRows.filter((r) => r.bucket === "REQUESTED").length, [allRows]);
 
   const body = (r: AmendmentQueueRow) => {
@@ -157,7 +161,7 @@ export function MobileAmendments({
   };
 
   const cancelCard = (r: AmendmentQueueRow, row: CancelRequestRow) => (
-    <div key={r.key} className="amd" style={{ textAlign: "left" }}>
+    <div key={r.key} data-request-id={row.id} className="amd" style={{ textAlign: "left", ...focusCard(row.id === focusId) }}>
       <div onClick={() => onOpen(row.doc_key)}>{body(r)}</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
         {viewerCanApprove(row, viewer) && (

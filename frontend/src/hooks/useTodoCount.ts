@@ -25,7 +25,7 @@ export function useTodoCount(): { total: number; system: number } {
   const human = useAnnouncementBanner({ scope: "human" });
   const { data } = useSystemNotices();
   const acked = new Set(data?.ackedIds ?? []);
-  const system = (data?.data ?? []).filter((n) => !acked.has(n.id) && isTodo(n, "system")).length;
-  const posts = human.notices.filter((n) => !human.ackedIds.has(n.id) && isTodo(n, "announcement")).length;
+  const system = (data?.data ?? []).filter((n) => isTodo(n, "system", acked.has(n.id))).length;
+  const posts = human.notices.filter((n) => isTodo(n, "announcement", human.ackedIds.has(n.id))).length;
   return { total: posts + system, system };
 }

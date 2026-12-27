@@ -32,6 +32,7 @@ export type BackdateNotifyEvent = "raised" | "approved" | "rejected";
 
 export type BackdateNotifyOpts = {
   docNo: string;
+  requestId: string | null;
   amount: string;
   slipDate: string;
   reason?: string | null;
@@ -73,7 +74,7 @@ export async function notifyBackdateRequest(env: Env, event: BackdateNotifyEvent
         category: "GENERAL",
         title: `${opts.docNo} — backdated payment needs approval`,
         body: `A payment of ${what} has a slip older than 14 days and was sent for approval${by ? ` by ${by}` : ""}.${reason ? ` Reason: ${reason}` : ""}`,
-        source: SOURCE,
+        source: opts.requestId ? `${SOURCE}:${opts.companyId ?? ""}:${opts.requestId}` : SOURCE,
       });
       return;
     }
