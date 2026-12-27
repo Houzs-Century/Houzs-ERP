@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { hasWorkInProgress, watchFields, watchForWorkFinished } from "./workInProgress";
+import { headStartFailed } from "../lib/lazyPage";
 
 /** True on phone / tablet-portrait — on TOUCH DEVICES only. A desktop/laptop
  *  (fine primary pointer, non-mobile UA) stays on the PC version at ANY window
@@ -38,15 +38,34 @@ export function useShellIsMobile(): boolean {
   const live = useIsMobile();
   const holdable = isTouchDevice() && readForcedOverride() == null;
   const [shell, setShell] = useState(live);
-  useEffect(() => (holdable ? watchFields() : undefined), [holdable]);
+  const [work, setWork] = useState<typeof import("./workInProgress") | null>(null);
+  useEffect(() => {
+    if (!holdable) return;
+    let stop: (() => void) | null = null;
+    let gone = false;
+    void import("./workInProgress").then((loaded) => {
+      if (gone) return;
+      stop = loaded.watchFields();
+      setWork(loaded);
+    }).catch(headStartFailed);
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [holdable]);
   useEffect(() => {
     if (shell === live) return;
+    if (!holdable) {
+      setShell(live);
+      return;
+    }
+    if (!work) return;
     const follow = () => {
-      if (!holdable || !hasWorkInProgress()) setShell(live);
+      if (!work.hasWorkInProgress()) setShell(live);
     };
     follow();
-    return holdable ? watchForWorkFinished(follow) : undefined;
-  }, [live, shell, holdable]);
+    return work.watchForWorkFinished(follow);
+  }, [live, shell, holdable, work]);
   return holdable ? shell : live;
 }
 
