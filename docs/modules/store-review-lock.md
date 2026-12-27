@@ -61,7 +61,8 @@ one case, and the calendar events. All are `GET`.
 **Request account removal** answers this account as sent and stores and sends
 nothing.
 
-The phone menu shows this role only the pages that open (`mobile/reviewAccount.ts`).
+The phone menu shows this role only the pages that open (`mobile/reviewAccount.ts`),
+filtered after the computer menu's pages and the overviews are added to it.
 
 The user always comes from the session, never from a header or the body.
 `backend/tests/storeReviewLock.test.ts` asks every registered route with the
