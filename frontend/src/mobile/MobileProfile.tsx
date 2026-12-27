@@ -43,6 +43,7 @@ import {
   useBrowserNotificationPermission,
   useBrowserNotificationPreference,
 } from "../lib/browserNotificationPreference";
+import { MobileAccountRemoval } from "./MobileAccountRemoval";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { MobileAvatar, MobileAvatarEditor } from "./MobileAvatar";
 import { MobileTwoFactorCard } from "./MobileTwoFactorCard";
@@ -433,6 +434,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
 
         <button type="button" className="btn-danger" style={{ marginTop: 16 }} onClick={doLogout}>Log out</button>
         <button type="button" className="btn-ghost" style={{ marginTop: 8 }} onClick={() => void doLogoutEverywhere()}>Sign out of all devices</button>
+        <MobileAccountRemoval />
         <div className="money" style={{ textAlign: "center", fontSize: 10, color: "#a4a99c", marginTop: 12 }}>{appFooterLabel()} · Mobile v1.0</div>
       </div>
     </div>
