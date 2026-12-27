@@ -34,6 +34,16 @@ function settle(): void {
   }, 0);
 }
 
+/**
+ * Counts a download somebody waits for in the page's time; a head start is not
+ * counted. React asks for the code while it draws, before the phone shell has
+ * named the new screen (a layout effect), hence one step later.
+ */
+export function countedDownload<T>(download: Promise<T>): Promise<T> {
+  const ended = Promise.resolve().then(countAsRequest);
+  return download.finally(() => ended.then((end) => end()));
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same constraint React.lazy itself uses
 export function lazyPage<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
@@ -50,12 +60,7 @@ export function lazyPage<T extends ComponentType<any>>(
     });
     return p;
   };
-  /* For the page timings. A head start is not counted, only a download somebody waits for. React asks for it while it
-     draws, before the phone shell has named the new screen (a layout effect), hence one step later. */
-  const render = (): Promise<{ default: T }> => {
-    const ended = Promise.resolve().then(countAsRequest);
-    return load().finally(() => ended.then((end) => end()));
-  };
+  const render = (): Promise<{ default: T }> => countedDownload(load());
   return Object.assign(lazy(render), { preload: load });
 }
 
