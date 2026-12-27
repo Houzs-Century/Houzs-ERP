@@ -19,7 +19,8 @@ import { VpBrandPromptBridge } from "../vendor/scm/components/VpBrandPromptBridg
 import { registerDialogService } from "../vendor/scm/lib/dialog-service";
 import { invalidateSoShared } from "./sharedInvalidate";
 import { useApplyHtmlLang } from "./mobileI18n";
-import { openPhoneScreen, phoneScreenName } from "../lib/pageSpeedApp";
+import { openPhoneScreen } from "../lib/pageSpeedStart";
+import { phoneScreenName } from "../lib/phoneScreenName";
 import { useAnnouncementUnread } from "./useAnnouncementUnread";
 import { MobileCrashBoundary } from "./MobileCrashBoundary";
 import { IosInstallGuide } from "../components/IosInstallGuide";

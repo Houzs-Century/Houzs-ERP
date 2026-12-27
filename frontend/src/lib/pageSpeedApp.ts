@@ -5,16 +5,10 @@ import { companyHeader } from "./activeCompany";
 import { readAuthToken, subscribeAuthTokenChange } from "./authToken";
 import { startPageSpeed, type PageSpeedRow } from "./pageSpeed";
 import { correlatedFetch, onRequestStarted } from "./requestCorrelation";
+import type { EarlyScreen } from "./pageSpeedStart";
 
 let speed: ReturnType<typeof startPageSpeed> | null = null;
 let firstPhoneScreenIsTheLoad = false;
-
-/** One name per kind of phone screen: never a document number, a row or a person. */
-export function phoneScreenName(screen: { t: string; key?: string; kind?: string }, tab: string, path: string): string {
-  if (screen.t === "staff-page") return `phone:staff-page${path}`;
-  const which = screen.t === "tab" ? tab : (screen.key ?? screen.kind);
-  return which ? `phone:${screen.t}/${which}` : `phone:${screen.t}`;
-}
 
 function sender(): (rows: PageSpeedRow[]) => void {
   const pages = import("./pageSpeedPages");
@@ -43,14 +37,14 @@ function sender(): (rows: PageSpeedRow[]) => void {
 }
 
 /**
- * Call once at boot, before React renders. No-ops on dev builds and on the
- * pages.dev hosts (staging and previews). The phone shell does not change the
- * address between screens, so it names its own with `openPhoneScreen`. Signing
- * out empties the sums, so they never go out under the next person's name.
+ * Starts the meter. `pageSpeedStart.ts` calls it once the app is up, with the
+ * phone screen that opened in the meantime. The phone shell does not change the
+ * address between screens, so it names its own. Signing out empties the sums, so
+ * they never go out under the next person's name.
  */
-export function installPageSpeed(o: { phoneShell: () => boolean }): void {
-  if (speed || !import.meta.env.PROD || window.location.hostname.endsWith(".pages.dev")) return;
-  firstPhoneScreenIsTheLoad = o.phoneShell() && Boolean(readAuthToken());
+export function startMeter(o: { phoneShell: () => boolean; signedInAtBoot: boolean }, opened: EarlyScreen | null): void {
+  if (speed) return;
+  firstPhoneScreenIsTheLoad = o.phoneShell() && o.signedInAtBoot;
   subscribeAuthTokenChange(() => {
     firstPhoneScreenIsTheLoad = false;
     speed?.flush(false);
@@ -61,16 +55,19 @@ export function installPageSpeed(o: { phoneShell: () => boolean }): void {
     pageOf: (path) =>
       o.phoneShell() || !readAuthToken() || appSurfaceForPath(path) !== "staff" ? null : path,
   });
+  if (opened) {
+    if (!opened.first) firstPhoneScreenIsTheLoad = false;
+    openPhoneScreen(opened.name, opened.at);
+  }
   onRequestStarted(speed.requestStarted);
 }
 
 /**
- * Call from a layout effect, so it runs before the screen's own reads start.
  * The first screen counts from the page load, unless the tab was hidden or
  * someone signed in between: that time is not the page's.
  */
-export function openPhoneScreen(name: string): void {
+export function openPhoneScreen(name: string, at?: number): void {
   if (!speed || document.hidden) return;
-  speed.openPage(name, firstPhoneScreenIsTheLoad && visibleThroughout(0) ? 0 : undefined);
+  speed.openPage(name, firstPhoneScreenIsTheLoad && visibleThroughout(0) ? 0 : at);
   firstPhoneScreenIsTheLoad = false;
 }

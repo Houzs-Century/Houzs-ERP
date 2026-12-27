@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { phoneScreenName } from "./pageSpeedApp";
+import { phoneScreenName } from "./phoneScreenName";
 import { staffPagePattern, toPatternRows } from "./pageSpeedPages";
 import { correlatedFetch, onRequestStarted } from "./requestCorrelation";
 
@@ -39,16 +39,18 @@ describe("phoneScreenName", () => {
 });
 
 describe("openPhoneScreen", () => {
-  async function boot(phoneShell: boolean) {
+  async function boot(phoneShell: boolean, before: string[] = []) {
     vi.resetModules();
     vi.stubEnv("PROD", true);
     localStorage.setItem("auth:token", "test-token");
     const openPage = vi.fn();
     const flush = vi.fn();
     vi.doMock("./pageSpeed", () => ({ startPageSpeed: () => ({ openPage, flush, requestStarted: () => () => {} }) }));
-    const app = await import("./pageSpeedApp");
-    app.installPageSpeed({ phoneShell: () => phoneShell });
-    return { ...app, openPage, flush };
+    const { installPageSpeed, openPhoneScreen } = await import("./pageSpeedStart");
+    const ready = installPageSpeed({ phoneShell: () => phoneShell });
+    for (const name of before) openPhoneScreen(name);
+    await ready;
+    return { openPhoneScreen, openPage, flush };
   }
 
   afterEach(() => {
@@ -64,6 +66,14 @@ describe("openPhoneScreen", () => {
     openPhoneScreen("phone:tab/orders");
     openPhoneScreen("phone:search");
     expect(openPage.mock.calls).toEqual([["phone:tab/orders", 0], ["phone:search", undefined]]);
+  });
+
+  test("a screen that opened before the meter was there is still timed, from the right moment", async () => {
+    const one = await boot(true, ["phone:tab/orders"]);
+    expect(one.openPage.mock.calls).toEqual([["phone:tab/orders", 0]]);
+    const two = await boot(true, ["phone:tab/orders", "phone:search"]);
+    expect(two.openPage.mock.calls).toEqual([["phone:search", expect.any(Number)]]);
+    expect(two.openPage.mock.calls[0][1]).toBeGreaterThan(0);
   });
 
   test("time on the sign-in screen or on the computer layout is not the first screen's", async () => {
@@ -109,6 +119,19 @@ test("only patterns are sent: ids are merged away and unlisted paths are dropped
     row("phone:staff-page/scm/grns/:id", 7),
     row("phone:tab/orders", 9),
   ]);
+});
+
+test("requests still out when the meter arrives are handed to it, finished ones are not", async () => {
+  vi.resetModules();
+  const fresh = await import("./requestCorrelation");
+  const done = fresh.countAsRequest();
+  const out = fresh.countAsRequest();
+  done();
+  const seen: string[] = [];
+  fresh.onRequestStarted(() => { seen.push("start"); return () => seen.push("end"); });
+  expect(seen).toEqual(["start"]);
+  out();
+  expect(seen).toEqual(["start", "end"]);
 });
 
 test("the meter hears every request start and end, except the reports' own", async () => {

@@ -1,7 +1,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
-import { prepareImageForUpload } from "./imagePipeline";
 
 /** Avatars render small; 1000px is generous. Shared by every upload surface. */
 export const PROFILE_PIC_MAX_DIMENSION = 1000;
@@ -85,6 +84,7 @@ export function useProfilePicture(onChanged: () => Promise<void> | void): Profil
       if (!rawFile.type.startsWith("image/")) return "Pick an image file";
       setBusy(true);
       try {
+        const { prepareImageForUpload } = await import("./imagePipeline");
         const { file } = await prepareImageForUpload(rawFile, {
           maxDimension: PROFILE_PIC_MAX_DIMENSION,
           wantThumb: false,
