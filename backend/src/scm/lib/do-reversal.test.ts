@@ -1,125 +1,56 @@
 import { describe, expect, test } from 'vitest';
-import { buildDoReversalRows, type DoReversalMovement } from './do-reversal';
+import { doCancelReturns, type DoReversalMovement } from './do-reversal';
 
-const ctx = (over: Partial<Parameters<typeof buildDoReversalRows>[1]> = {}) => ({
-  deliveryOrderId: 'do-1',
-  doNo: 'DO-2607-001',
-  performedBy: 'user-1',
+const ctx = (over: Partial<Parameters<typeof doCancelReturns>[1]> = {}) => ({
   dropshipBatchedHandled: false,
   nonDropshipHandled: false,
   ...over,
 });
 
-const out = (over: Partial<DoMov> = {}): DoReversalMovement => ({
+const out = (over: Partial<DoReversalMovement> = {}): DoReversalMovement => ({
   movement_type: 'OUT', warehouse_id: 'wh-1', item_code: 'CHAIR-A',
-  variant_key: '', batch_no: null, qty: 5, total_cost_sen: 1000, product_name: 'Chair A',
+  variant_key: '', batch_no: null, qty: 5, correction_seq: null,
   ...over,
 });
-type DoMov = DoReversalMovement;
 
-describe('buildDoReversalRows — SQL fn already handled the DO', () => {
+describe('doCancelReturns - SQL fn already handled the DO', () => {
   test('non-drop-ship: nonDropshipHandled skips EVERY bucket (fn_reverse_do_out did it)', () => {
-    const rows = buildDoReversalRows(
-      [out({ batch_no: null }), out({ batch_no: 'DYE-77', item_code: 'SOFA-X' })],
-      ctx({ nonDropshipHandled: true }),
-    );
-    expect(rows).toEqual([]);
+    expect(doCancelReturns([out(), out({ batch_no: 'DYE-77', item_code: 'SOFA-X' })], ctx({ nonDropshipHandled: true }))).toEqual([]);
   });
 
   test('drop-ship: dropshipBatchedHandled skips only BATCHED buckets, keeps plain', () => {
-    const rows = buildDoReversalRows(
-      [
-        out({ batch_no: 'DYE-77', item_code: 'SOFA-X', qty: 2, total_cost_sen: 400 }),
-        out({ batch_no: null, item_code: 'CHAIR-A', qty: 5, total_cost_sen: 1000 }),
-      ],
+    const rows = doCancelReturns(
+      [out({ batch_no: 'DYE-77', item_code: 'SOFA-X', qty: 2 }), out({ item_code: 'CHAIR-A', qty: 5 })],
       ctx({ dropshipBatchedHandled: true }),
     );
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ item_code: 'CHAIR-A', movement_type: 'ADJUSTMENT' });
+    expect(rows).toEqual([{ warehouse_id: 'wh-1', item_code: 'CHAIR-A', variant_key: '', batch_no: null, qty: 5, correction_seq: 1 }]);
   });
 });
 
-describe('buildDoReversalRows — legacy fallback (SQL fn absent / errored)', () => {
-  test('plain bucket -> positive ADJUSTMENT at average consumed cost, no batch_no', () => {
-    const rows = buildDoReversalRows([out({ qty: 4, total_cost_sen: 1000 })], ctx());
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      movement_type: 'ADJUSTMENT',
-      item_code: 'CHAIR-A',
-      qty: 4,
-      unit_cost_sen: 250,
-      source_doc_type: 'ADJUSTMENT',
-      source_doc_id: 'do-1',
-      source_doc_no: 'DO-2607-001',
-    });
-    expect('batch_no' in rows[0]).toBe(false);
+describe('doCancelReturns - exact-lot returns when the SQL fn did not run (4A)', () => {
+  test('a batched bucket keeps its batch; nothing is averaged or un-batched', () => {
+    const rows = doCancelReturns([out({ item_code: 'SOFA-X', batch_no: 'DYE-77', qty: 3 })], ctx());
+    expect(rows).toEqual([{ warehouse_id: 'wh-1', item_code: 'SOFA-X', variant_key: '', batch_no: 'DYE-77', qty: 3, correction_seq: 1 }]);
   });
 
-  test('sofa (batched) bucket -> reversing IN carrying the exact batch_no', () => {
-    const rows = buildDoReversalRows(
-      [out({ item_code: 'SOFA-X', batch_no: 'DYE-77', qty: 3, total_cost_sen: 999 })],
+  test('an edited DO nets OUT minus its own IN per bucket, and takes the next correction number', () => {
+    const rows = doCancelReturns([out({ qty: 5 }), out({ movement_type: 'IN', qty: 2, correction_seq: 1 })], ctx());
+    expect(rows).toEqual([expect.objectContaining({ qty: 3, correction_seq: 2 })]);
+  });
+
+  test('a bucket fully returned before cancel (net 0) is not returned again', () => {
+    expect(doCancelReturns([out({ qty: 5 }), out({ movement_type: 'IN', qty: 5, correction_seq: 1 })], ctx())).toEqual([]);
+  });
+
+  test('two batches of one (product, variant) get distinct correction numbers', () => {
+    const rows = doCancelReturns(
+      [out({ item_code: 'SOFA-X', batch_no: 'B1', qty: 1 }), out({ item_code: 'SOFA-X', batch_no: 'B2', qty: 2 })],
       ctx(),
     );
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      movement_type: 'IN',
-      item_code: 'SOFA-X',
-      batch_no: 'DYE-77',
-      qty: 3,
-      unit_cost_sen: 333,
-    });
+    expect(rows.map((r) => [r.batch_no, r.qty, r.correction_seq])).toEqual([['B1', 1, 1], ['B2', 2, 2]]);
   });
 
-  test('average cost rounds (out_total_cost / out_qty)', () => {
-    const rows = buildDoReversalRows([out({ qty: 3, total_cost_sen: 1000 })], ctx());
-    expect(rows[0].unit_cost_sen).toBe(333);
-  });
-
-  test('an edited DO nets OUT minus its own IN deltas per bucket', () => {
-    const rows = buildDoReversalRows(
-      [
-        out({ qty: 5, total_cost_sen: 1000 }),
-        out({ movement_type: 'IN', qty: 2, total_cost_sen: 0 }),
-      ],
-      ctx(),
-    );
-    expect(rows).toHaveLength(1);
-    expect(rows[0].qty).toBe(3);
-  });
-
-  test('a bucket fully returned before cancel (net_out = 0) writes no row', () => {
-    const rows = buildDoReversalRows(
-      [out({ qty: 5 }), out({ movement_type: 'IN', qty: 5 })],
-      ctx(),
-    );
-    expect(rows).toEqual([]);
-  });
-
-  test('plain and sofa buckets of the same DO are reversed independently', () => {
-    const rows = buildDoReversalRows(
-      [
-        out({ item_code: 'CHAIR-A', batch_no: null, qty: 4, total_cost_sen: 800 }),
-        out({ item_code: 'SOFA-X', batch_no: 'DYE-77', qty: 2, total_cost_sen: 500 }),
-      ],
-      ctx(),
-    );
-    expect(rows).toHaveLength(2);
-    const chair = rows.find((r) => r.item_code === 'CHAIR-A');
-    const sofa = rows.find((r) => r.item_code === 'SOFA-X');
-    expect(chair).toMatchObject({ movement_type: 'ADJUSTMENT', unit_cost_sen: 200 });
-    expect(sofa).toMatchObject({ movement_type: 'IN', batch_no: 'DYE-77', unit_cost_sen: 250 });
-  });
-
-  test('no movements -> no rows (nothing to reverse)', () => {
-    expect(buildDoReversalRows([], ctx())).toEqual([]);
-  });
-
-  test('drop-ship fallback (fn errored): batched bucket still gets a legacy IN', () => {
-    const rows = buildDoReversalRows(
-      [out({ item_code: 'SOFA-X', batch_no: 'DYE-77', qty: 2, total_cost_sen: 400 })],
-      ctx({ dropshipBatchedHandled: false }),
-    );
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ movement_type: 'IN', batch_no: 'DYE-77' });
+  test('no movements -> nothing to return', () => {
+    expect(doCancelReturns([], ctx())).toEqual([]);
   });
 });
