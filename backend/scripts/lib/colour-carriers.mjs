@@ -43,6 +43,7 @@
      blob      a whole jsonb document searched as text — used for history. */
 
 import { ARMS, VKEY_ARMS, COLOUR_ALIASES } from './fabric-write.mjs';
+import { companyClause } from './consumption-company.mjs';
 
 /** The alias chain the app treats as ONE fabric axis. Order matters only for
  *  reporting; a row is dirty if ANY of them names the code.
@@ -176,7 +177,7 @@ export async function resolveCarriers(sql, carriers = CARRIERS) {
  *  resolveCarriers (it needs `hasCompany`). Returns the postgres.js result, so
  *  the caller destructures `[{ n }]` exactly as the census always has. */
 export function countCarrier(sql, carrier, code, companyId) {
-  const co = carrier.hasCompany ? `company_id = ${companyId} AND ` : '';
+  const co = carrier.hasCompany ? `${companyClause(carrier.table, companyId)} AND ` : '';
   const esc = likeEscape(code);
   let where;
   switch (carrier.kind) {

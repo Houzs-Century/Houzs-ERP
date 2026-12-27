@@ -24,7 +24,7 @@ const PAIRS = [{ from: 'KN01', to: 'EM-09' }, { from: 'KN07', to: 'EM-02' }];
 const TABLES = [
   'fabric_colours', 'fabric_library', 'fabric_trackings', 'hr_item_kpi', 'product_models', 'product_request_lines',
   'mfg_sales_order_items', 'mfg_sales_orders', 'purchase_order_items', 'purchase_orders',
-  'purchase_consignment_order_items', 'inventory_movements', 'inventory_lots', 'pos_carts', 'upgrade_price_changes',
+  'purchase_consignment_order_items', 'inventory_movements', 'inventory_lots', 'inventory_lot_consumptions', 'pos_carts', 'upgrade_price_changes',
 ];
 
 let admin: Sql;
@@ -71,6 +71,7 @@ async function reset(sql: Sql): Promise<void> {
       id serial PRIMARY KEY, company_id bigint NOT NULL, tag text, variant_key text, variants jsonb, description2 text);
     CREATE TABLE scm.inventory_lots (id serial PRIMARY KEY, company_id bigint NOT NULL, tag text, variant_key text);
     CREATE TABLE scm.pos_carts (id serial PRIMARY KEY, company_id bigint NOT NULL, lines jsonb);
+    CREATE TABLE scm.inventory_lot_consumptions (id serial PRIMARY KEY, lot_id int NOT NULL, company_id bigint NOT NULL, variant_key text);
 
     CREATE TABLE scm.upgrade_price_changes (
       company_id bigint NOT NULL, kind text NOT NULL, ref text NOT NULL, starts_on date NOT NULL, changes jsonb NOT NULL,
@@ -124,6 +125,8 @@ async function seed(sql: Sql): Promise<void> {
       (${CO}, 'sand', 'fabriccode=kn07|seatheight=28|legheight=6"'),
       (${CO}, 'longer', 'fabriccode=kn011|seatheight=28'),
       (${OTHER}, 'theirs', 'fabriccode=kn07|seatheight=28|legheight=6"');
+    INSERT INTO scm.inventory_lot_consumptions (lot_id, company_id, variant_key) VALUES
+      (1, ${OTHER}, 'fabriccode=kn07'), (3, ${OTHER}, 'fabriccode=kn07');
     INSERT INTO scm.inventory_movements (company_id, tag, variant_key) VALUES
       (${CO}, 'sand', 'fabriccode=kn07|seatheight=28|legheight=6"'),
       (${CO}, 'aegean-only', 'fabriccode=kn01'),
@@ -178,6 +181,7 @@ describePg('rename-fabric-codes against PostgreSQL', () => {
       'scm.purchase_consignment_order_items.description2': 1,
       'scm.inventory_lots.variant_key': 1,
       'scm.inventory_movements.variant_key': 2,
+      'scm.inventory_lot_consumptions.variant_key': 1,
       'scm.product_request_lines.fabric_code': 1,
       'scm.hr_item_kpi.ref': 2,
       'scm.fabric_trackings.fabric_code': 2,
@@ -287,6 +291,10 @@ describePg('rename-fabric-codes against PostgreSQL', () => {
       { tag: 'sand', variant_key: 'fabriccode=em-02|seatheight=28|legheight=6"' },
       { tag: 'aegean-only', variant_key: 'fabriccode=em-09' },
       { tag: 'theirs', variant_key: 'fabriccode=kn01|seatheight=30' },
+    ]);
+    expect(await admin`SELECT lot_id, variant_key FROM scm.inventory_lot_consumptions ORDER BY id`).toEqual([
+      { lot_id: 1, variant_key: 'fabriccode=em-02' },
+      { lot_id: 3, variant_key: 'fabriccode=kn07' },
     ]);
   });
 

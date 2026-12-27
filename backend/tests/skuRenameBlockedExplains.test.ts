@@ -19,6 +19,8 @@ class FakeQuery {
   select() { return this; }
   limit() { return this; }
   order() { return this; }
+  range() { return this; }
+  filter(col: string, _op: 'in', list: string) { return this.in(col, [...list.matchAll(/"((?:[^"\\]|\\.)*)"|([^(),"]+)/g)].map((m) => m[1] ?? m[2])); }
   update(p: Row) { this.op = 'update'; this.patch = p; return this; }
   insert(p: Row | Row[]) { this.op = 'insert'; this.inserted = Array.isArray(p) ? p : [p]; return this; }
   eq(col: string, val: unknown) { this.preds.push((r) => String(r[col]) === String(val)); return this; }

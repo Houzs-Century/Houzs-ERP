@@ -19,6 +19,7 @@
 import { canonicalVariantKey, computeVariantKey, isServiceLine, type VariantAttrs } from '../shared';
 import { scopeToCompanyIdOrOpen } from './companyScope';
 import { classifyLots, traceDoShipmentSources } from './source-po-trace';
+import { readCompanyLotConsumptions } from './company-lot-consumptions';
 import { poOfBatch } from './stock-source-doc';
 import { canonicalBucketCompany } from './binding-mode';
 import { loadGrnRacksForPos } from './do-shipped-from-grn';
@@ -76,11 +77,20 @@ export async function planDoShippedFrom(
   const lines = lineData as LineRow[];
   if (!lines.some((l) => !l.shipped_from)) return { lines, stamps: new Map(), open: new Map() };
 
-  const { data: consData, error: consErr } = await scopeToCompanyIdOrOpen(
-    sb.from('inventory_lot_consumptions').select('lot_id, item_code, variant_key, qty_consumed')
-      .eq('source_doc_type', 'DO').eq('source_doc_id', deliveryOrderId), companyId);
-  if (consErr) return null;
-  const cons = (consData ?? []) as Array<{ lot_id: string; item_code: string | null; variant_key: string | null; qty_consumed: number | null }>;
+  let cons: Array<{ lot_id: string; item_code: string | null; variant_key: string | null; qty_consumed: number | null }>;
+  if (companyId == null) {
+    const all = await sb.from('inventory_lot_consumptions').select('lot_id, item_code, variant_key, qty_consumed')
+      .eq('source_doc_type', 'DO').eq('source_doc_id', deliveryOrderId);
+    if (all.error) return null;
+    cons = (all.data ?? []) as typeof cons;
+  } else {
+    try {
+      cons = await readCompanyLotConsumptions(sb, companyId, 'lot_id, item_code, variant_key, qty_consumed',
+        'source_doc_id', [deliveryOrderId], (q) => q.eq('source_doc_type', 'DO'));
+    } catch {
+      return null;
+    }
+  }
   const lotClass = await classifyLots(sb, cons.map((r) => r.lot_id));
   const idOf = (vk: string | null): string => (canonicalBucketCompany(companyId) ? canonicalVariantKey(vk) : (vk ?? ''));
   const poUnits = cons.map((r) => {
