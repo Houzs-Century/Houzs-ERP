@@ -8,6 +8,7 @@ import { useIdleSessionFilter } from "../hooks/useIdleSessionFilter";
 import { HOUZS_COMPANY_CODE, shortCompanyName } from "../lib/branding";
 import { compareCalendarEvents } from "../lib/calendarSort";
 import { todayMyt } from "../vendor/scm/lib/dates";
+import { openToRole } from "./reviewAccount";
 import { projectMatchesCalendarFilters } from "../pages/projects/calendarModel";
 import { CalendarSearchStrip, useCalendarSearch } from "../pages/projects/CalendarSearchStrip";
 import { type CalendarMatch, matchStart, monthPeriod, pickAdjacentMatch } from "../pages/projects/calendarSearch";
@@ -170,7 +171,8 @@ export function MobileCalendar({
   const todayIso = todayMyt();
   const today = { year: Number(todayIso.slice(0, 4)), month: Number(todayIso.slice(5, 7)) - 1, day: Number(todayIso.slice(8, 10)) };
 
-  const { pageAccess } = useAuth();
+  const { pageAccess, user } = useAuth();
+  const openProject = openToRole(user?.role_name, "/projects") ? onOpenProject : undefined;
   const canViewCalendar = pageAccess("projects.calendar") !== "none";
   const branding = useBranding();
   const isHouzsBrand = branding.companyCode === HOUZS_COMPANY_CODE;
@@ -551,7 +553,7 @@ export function MobileCalendar({
 
         {!isLoading && !error && !(noMatches && searchQ.trim()) && (
           <div ref={gridWrapRef}>
-            <MonthGrid weeks={weeks} byDay={byDay} expand={expand} onExpandAll={() => {}} onOpenDay={setDaySheet} empty={events.length === 0} onOpen={onOpenProject} focusProjectId={flash?.id ?? focusProjectId} todayDay={todayDay} />
+            <MonthGrid weeks={weeks} byDay={byDay} expand={expand} onExpandAll={() => {}} onOpenDay={setDaySheet} empty={events.length === 0} onOpen={openProject} focusProjectId={flash?.id ?? focusProjectId} todayDay={todayDay} />
           </div>
         )}
       </div>
@@ -563,7 +565,7 @@ export function MobileCalendar({
           day={daySheet}
           events={byDay[daySheet] ?? []}
           onClose={() => setDaySheet(null)}
-          onOpen={(id) => { setDaySheet(null); onOpenProject?.(id); }}
+          onOpen={openProject && ((id) => { setDaySheet(null); openProject(id); })}
         />
       )}
     </div>
@@ -690,7 +692,7 @@ function DaySheet({ year, month, day, events, onClose, onOpen }: {
   day: number;
   events: CalEvent[];
   onClose: () => void;
-  onOpen: (projectId: number) => void;
+  onOpen?: (projectId: number) => void;
 }) {
   const weekday = new Date(year, month, day).toLocaleDateString("en-GB", { weekday: "long" });
   const heading = `${weekday} · ${ddmmyyyy(year, month, day)}`;
@@ -723,8 +725,8 @@ function DaySheet({ year, month, day, events, onClose, onOpen }: {
               <div
                 key={`${e.key}-${i}`}
                 className="card"
-                onClick={() => onOpen(e.projectId)}
-                style={{ padding: "11px 13px", borderLeft: `4px solid ${e.kind === "task" && e.overdue ? OVERDUE_COLOR : e.color}`, cursor: "pointer" }}
+                onClick={onOpen && (() => onOpen(e.projectId))}
+                style={{ padding: "11px 13px", borderLeft: `4px solid ${e.kind === "task" && e.overdue ? OVERDUE_COLOR : e.color}`, cursor: onOpen ? "pointer" : "default" }}
               >
                 {/* Owner 2026-07-29: the day-sheet is where the full event name
                     is meant to be READ — the month-grid bars can't fit it in a
