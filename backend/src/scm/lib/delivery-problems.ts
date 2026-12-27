@@ -20,6 +20,7 @@
 
 import type { Env } from '../env';
 import { postPersonalNotice } from '../../services/personalNotice';
+import { demoCompanyCheck } from '../../services/demoCompany';
 import { rosterCompaniesSql } from '../../lib/announcementAudience';
 import { ASSR_TERMINAL_STAGES, assrOpenStageSql } from '../../services/assrStages';
 import { loadProblemReasons, problemReasonLabel, type ProblemReason } from './delivery-problem-reasons';
@@ -142,6 +143,7 @@ export async function notifyDeliveryProblem(
   },
 ): Promise<void> {
   try {
+    if ((await demoCompanyCheck(env, p.companyId)) !== 'real') return;
     const userIds = (await problemRecipients(env, p.companyId)).filter((id) => id !== p.reporterId);
     if (userIds.length === 0) return;
     let reporter: string | null = null;

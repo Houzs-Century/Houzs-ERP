@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Env } from '../env';
 import { getSupabaseService } from '../../db/supabase';
 import { isFeedEnabled, readFeedScope, type FeedScope } from './venture-portal-feed-flag';
+import { demoCompanyId } from '../../services/demoCompany';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
 type ScmClient = SupabaseClient<any, any, any>;
@@ -250,18 +251,22 @@ export async function drainVenturePortalOutbox(
     wantedOld = new Set((wantedData as string[] | null) ?? []);
   }
 
+  const demoId = await demoCompanyId(env);
+  if (demoId === 'unknown') return { skipped: 'scope_read_failed', ...zero };
+
   const summary = { ...zero };
   const deliverable: VpOutboxRow[] = [];
   for (const row of rows) {
     const so = soByDoc.get(row.doc_no);
     if (so) {
       const tooOld = isTooOld(so) && !wantedOld.has(row.doc_no);
-      if (!inScope(scope, so.company_id) || tooOld) {
+      const demo = demoId !== null && Number(so.company_id) === demoId;
+      if (demo || !inScope(scope, so.company_id) || tooOld) {
         await sb
           .from('venture_portal_outbox')
           .update({
             status: 'skipped',
-            last_error: tooOld ? `dated before vp.since (${cfg.since})` : 'company not enabled for the feed',
+            last_error: demo ? 'demo company' : tooOld ? `dated before vp.since (${cfg.since})` : 'company not enabled for the feed',
             updated_at: new Date().toISOString(),
           })
           .eq('id', row.id);

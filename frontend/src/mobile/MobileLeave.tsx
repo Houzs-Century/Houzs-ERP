@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { formatDate } from "../lib/utils";
@@ -28,6 +29,7 @@ export function LeaveBody({ focusId = null }: { focusId?: number | null }) {
   const [reason, setReason] = useState("");
   const [amountRm, setAmountRm] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 

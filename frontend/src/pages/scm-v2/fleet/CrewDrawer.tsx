@@ -30,6 +30,7 @@ type Props = {
 export function CrewDrawer({ kind, person, lorries, warehouses, carriers, leave, onClose }: Props) {
   const [editing, setEditing] = useState(person === null);
   const role = kind === "driver" ? "Driver" : "Helper";
+  const blank = person?.personalHidden ? "Hidden" : "Not recorded";
   const carrierName = (id: string) => carriers.find((c) => c.id === id)?.name ?? null;
   return (
     <ResizableDrawer onClose={onClose} storageKey="fleet-crew-drawer" defaultWidth={520} ariaLabel={person ? `${role} ${person.name}` : `New ${kind}`}
@@ -58,15 +59,15 @@ export function CrewDrawer({ kind, person, lorries, warehouses, carriers, leave,
                 ["Full name", person.fullName || "Not recorded"],
                 ["Short name", person.name],
                 ["Phone", person.phone ? formatPhone(person.phone) : "Not recorded"],
-                ["IC number", person.ic || "Not recorded"],
+                ["IC number", person.ic || blank],
                 ...(kind === "driver" ? [
                   ["Vehicle", person.vehicle || "—"] as [string, string],
-                  ["Licence no.", person.licenseNo || "Not recorded"] as [string, string],
-                  ["Licence expiry", person.licenseExpiry ? fmtDate(person.licenseExpiry) : "Not recorded"] as [string, string],
-                  ["Address", person.address || "Not recorded"] as [string, string],
+                  ["Licence no.", person.licenseNo || blank] as [string, string],
+                  ["Licence expiry", person.licenseExpiry ? fmtDate(person.licenseExpiry) : blank] as [string, string],
+                  ["Address", person.address || blank] as [string, string],
                   ["Emergency contact", person.emergencyName || person.emergencyPhone
                     ? `${person.emergencyName || "—"}${person.emergencyPhone ? ` · ${person.emergencyPhone}` : ""}`
-                    : "Not recorded"] as [string, string],
+                    : blank] as [string, string],
                 ] : []),
                 ["Works for", employerLabel(person, carrierName)],
                 ["Works from", warehouses.find((w) => w.id === person.warehouseId)?.name ?? "Not set"],

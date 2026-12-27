@@ -61,6 +61,7 @@ export async function signalBalancePaidBestEffort(
     const res = await postConnectContact(
       connect,
       buildBalancePaid(phone, String(h.debtor_name ?? ''), companyCode ? String(companyCode).toUpperCase() : null),
+      p.companyId,
       { expectTrigger: false },
     );
     if (!res.ok) console.error(`[so.connect-signal] balance paid failed (${p.docNo}): ${res.error}`);

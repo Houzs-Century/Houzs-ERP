@@ -51,7 +51,6 @@ import { warehouseLabel } from "../vendor/scm/lib/warehouse-label";
 import { useLocalities, countryForState } from "../vendor/scm/lib/localities-queries";
 import {
   useAddressCascade, pickState, pickCity, pickPostcode,
-  cityPlaceholder, postcodePlaceholder,
 } from "../vendor/scm/lib/address-cascade";
 import { useDebtorSearch, type DebtorSuggestion } from "../vendor/scm/lib/sales-order-queries";
 import { useDebouncedValue } from "../vendor/scm/lib/hooks";
@@ -259,7 +258,7 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
       ))}
       {field("City", (
         <SearchableSelect className="cal-sel" ariaLabel="City" value={form.city} disabled={lockedKey("city") || loc.isLoading}
-          placeholder={loc.isLoading ? "Loading…" : cityPlaceholder(form.state)}
+          placeholder={loc.isLoading ? "Loading…" : "Pick city"}
           onChange={(next) => set(pickCity(locRows, triple, next))}
           options={withCurrent(cities, form.city).map((v) => ({ value: v, label: v }))} />
       ))}
@@ -271,7 +270,7 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
         onCascadePick={(next) => set(pickPostcode(locRows, triple, next))}
         onResolve={(r) => set({ address1: r.address, ...(r.state && r.city ? { state: r.state, city: r.city } : {}) })}
         postcodeChoices={withCurrent(postcodes, form.postcode)}
-        placeholder={loc.isLoading ? "Loading…" : postcodePlaceholder(form.state, form.city)}
+        placeholder={loc.isLoading ? "Loading…" : "Pick postcode"}
         disabled={lockedKey("postcode") || loc.isLoading}
         classes={{ field: "st-fld", label: "st-fl", select: "cal-sel", input: "cal-sel" }}
       />

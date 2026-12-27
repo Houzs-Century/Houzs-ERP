@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { useMayReadMembers } from "../hooks/peopleReads";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -18,7 +19,7 @@ import {
 import { MobileVirtualList } from "./MobileVirtualList";
 import { AnnouncementRichBody } from "../components/AnnouncementRichBody";
 import { CATEGORY_META, docTypeForCategory, readCategory, requiresAcknowledgement } from "../components/announcementCategory";
-import { hrRequestNotice, type HrRequestNotice } from "../components/systemNoticeLink";
+import { useTodoCount } from "../hooks/useTodoCount";
 import { AnnouncementRichEditor } from "../components/AnnouncementRichEditor";
 import { richTextToPlain } from "../lib/announcementRichText";
 import { useIdempotencyKey } from "../lib/idempotency";
@@ -298,7 +299,11 @@ const BUCKETS: Array<{ value: Bucket; label: string }> = [
   { value: "USER", label: "People" },
 ];
 
-export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () => void; onOpenHrRequest?: (notice: HrRequestNotice) => void }) {
+export function MobileAnnouncements({ onBack, initialOpenId, onOpenNotifications }: {
+  onBack: () => void;
+  initialOpenId: string | null;
+  onOpenNotifications: () => void;
+}) {
   const { can, user } = useAuth();
   const lang = useMobileLang();
   // A Sales Director may compose (owner rule 2026-07-15) even without the
@@ -313,11 +318,11 @@ export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () =
   const seesLedger = canCreate || canApprove;
   const qc = useQueryClient();
 
-  const [view, setView] = useState<"list" | "detail" | "compose" | "notifications">("list");
+  const [view, setView] = useState<"list" | "detail" | "compose">(initialOpenId ? "detail" : "list");
   const [filter, setFilter] = useState<"pending" | "all" | "sop">("all");
   const [ackingId, setAckingId] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [openFrom, setOpenFrom] = useState<"list" | "notifications">("list");
+  const [openId, setOpenId] = useState<string | null>(initialOpenId);
+  const todoCount = useTodoCount().total;
 
   const { data, isLoading, error } = useQuery({
     // Human-authored posts only — the persistent list mirrors the desktop
@@ -333,15 +338,6 @@ export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () =
     enabled: seesLedger,
     staleTime: 30_000,
   });
-  // System notices (scan / service-case) — the ACTIONABLE per-user notices the
-  // list above excludes. Surfaced via the header bell so they still reach phone
-  // users (owner 2026-07-20 B2). Same /banner shape + ack model as the list.
-  const systemQ = useQuery({
-    queryKey: announcementFeedKey("system"),
-    queryFn: () => api.get<BannerResponse>("/api/announcements/banner?scope=system"),
-    staleTime: 30_000,
-  });
-
   const deptsQ = useQuery({
     queryKey: ["mobile-ann-depts"],
     queryFn: () => api.get<{ departments: Dept[] }>("/api/departments"),
@@ -383,20 +379,18 @@ export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () =
   const list = seesLedger ? (ledgerQ.data?.data ?? []) : readerList;
   const listLoading = seesLedger ? ledgerQ.isLoading : isLoading;
   const listError = seesLedger ? ledgerQ.error : error;
-  const systemList = systemQ.data?.data ?? [];
   const readerIds = useMemo(
     () => new Set(readerList.map((a) => a.id)),
     [readerList],
   );
   const [localAcked, setLocalAcked] = useState<Set<string>>(new Set());
   const ackedIds = useMemo(() => {
-    const s = new Set<string>([...(data?.ackedIds ?? []), ...(systemQ.data?.ackedIds ?? [])]);
+    const s = new Set<string>(data?.ackedIds ?? []);
     for (const id of localAcked) s.add(id);
     return s;
-  }, [data?.ackedIds, systemQ.data?.ackedIds, localAcked]);
-  const systemUnread = systemList.reduce((n, a) => (ackedIds.has(a.id) ? n : n + 1), 0);
+  }, [data?.ackedIds, localAcked]);
 
-  const open = [...list, ...systemList].find((a) => a.id === openId) ?? null;
+  const open = [...list, ...readerList].find((a) => a.id === openId) ?? null;
 
   const isPendingForMe = (a: Announcement) =>
     readerIds.has(a.id) && !ackedIds.has(a.id) && requiresAcknowledgement({ category: readCategory(a.category), requireAck: a.requireAck ?? null });
@@ -431,6 +425,8 @@ export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () =
     qc.invalidateQueries({ queryKey: ["announcement-acks", id] });
   };
 
+  const leaveDetail = () => (initialOpenId ? onBack() : setView("list"));
+
   if (view === "compose" && canCreate) {
     return (
       <Compose
@@ -456,65 +452,9 @@ export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () =
         acked={ackedIds.has(open.id)}
         onAcked={() => markAcked(open.id)}
         onChanged={refreshFeeds}
-        onRemoved={() => { refreshFeeds(); setOpenId(null); setView(openFrom); }}
-        onBack={() => setView(openFrom)}
+        onRemoved={() => { refreshFeeds(); setOpenId(null); leaveDetail(); }}
+        onBack={leaveDetail}
       />
-    );
-  }
-
-  if (view === "notifications") {
-    return (
-      <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
-        <header className="hdr">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 9 }}>
-            <span onClick={() => setView("list")} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-primary)", cursor: "pointer" }}>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
-              Announcements
-            </span>
-            <span />
-          </div>
-          <div className="scr-title">Notifications</div>
-        </header>
-        <div className="scroll hz-scroll" style={{ padding: 12, paddingBottom: 120 }}>
-          {systemQ.isLoading && <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
-          {systemQ.error && <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>Couldn't load notifications. Pull down to try again.</div>}
-          {!systemQ.isLoading && !systemQ.error && (
-            systemList.length > 0 ? (
-              <MobileVirtualList
-                items={systemList}
-                getKey={(a) => a.id}
-                estimateHeight={72}
-                gap={9}
-                renderItem={(a) => (
-                  <NoticeCard
-                    a={a}
-                    unread={!ackedIds.has(a.id)}
-                    showStatus={false}
-                    lang={lang}
-                    companies={companies}
-                    onOpen={() => {
-                      const hr = hrRequestNotice(a.source);
-                      if (hr && onOpenHrRequest) {
-                        void ackInline(a);
-                        onOpenHrRequest(hr);
-                        return;
-                      }
-                      setOpenId(a.id);
-                      setOpenFrom("notifications");
-                      setView("detail");
-                    }}
-                  />
-                )}
-              />
-            ) : (
-              <div className="empty">
-                <div className="empty-t">You're all caught up</div>
-                <div className="empty-s">New service cases and scan results appear here.</div>
-              </div>
-            )
-          )}
-        </div>
-      </div>
     );
   }
 
@@ -522,24 +462,22 @@ export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () =
     <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
       <header className="hdr">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 9 }}>
-          {onBack ? (
-            <span onClick={onBack} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-primary)", cursor: "pointer" }}>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
-              Menu
-            </span>
-          ) : <span />}
+          <span onClick={onBack} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-primary)", cursor: "pointer" }}>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
+            Menu
+          </span>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <FullPageButton />
             <button
-              onClick={() => setView("notifications")}
-              aria-label={systemUnread > 0 ? `Notifications, ${systemUnread} unread` : "Notifications"}
+              onClick={onOpenNotifications}
+              aria-label={todoCount > 0 ? `Notifications, ${todoCount} to do` : "Notifications"}
               className="tinybtn"
               style={{ position: "relative", background: "var(--hz-c-surface)", display: "flex", alignItems: "center", justifyContent: "center", padding: "6px 9px" }}
             >
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></svg>
-              {systemUnread > 0 && (
+              {todoCount > 0 && (
                 <span style={{ position: "absolute", top: -5, right: -5, minWidth: 16, height: 16, padding: "0 4px", borderRadius: 9, background: "var(--red)", color: "#fff", fontSize: 10, fontWeight: 800, lineHeight: "16px", textAlign: "center", boxSizing: "border-box" }}>
-                  {systemUnread > 9 ? "9+" : systemUnread}
+                  {todoCount > 9 ? "9+" : todoCount}
                 </span>
               )}
             </button>
@@ -614,7 +552,6 @@ export function MobileAnnouncements({ onBack, onOpenHrRequest }: { onBack?: () =
                     companies={companies}
                     onOpen={() => {
                       setOpenId(a.id);
-                      setOpenFrom("list");
                       setView("detail");
                     }}
                     inlineAck={
@@ -1081,6 +1018,7 @@ function Compose({
   const [body, setBody] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [photoLayout, setPhotoLayout] = useState<PhotoLayout | "">("");
   const [videoLayout, setVideoLayout] = useState<VideoLayout>("1x1");
   const [saving, setSaving] = useState(false);

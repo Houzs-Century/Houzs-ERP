@@ -28,9 +28,11 @@ export function MobileLogin() {
   const [code, setCode] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [crew, setCrew] = useState(false);
+  const [crewRemember, setCrewRemember] = useState<boolean | null>(null);
 
   async function onSignIn() {
     if (busy) return;
+    setCrewRemember(null);
     setErr(null); setBusy(true);
     try {
       const res = await login(email.trim(), password, remember);
@@ -45,7 +47,7 @@ export function MobileLogin() {
     if (busy || !challenge) return;
     setErr(null); setBusy(true);
     try {
-      await verifyTotpLogin(challenge, code.trim(), remember);
+      await verifyTotpLogin(challenge, code.trim(), crewRemember ?? remember);
     } catch (e) {
       setErr(e instanceof Error && e.message ? e.message : "That code didn't work — try the current code or a backup code.");
       setBusy(false);
@@ -68,8 +70,8 @@ export function MobileLogin() {
       <div className="hz-glow hz-glow-b" style={{ position: "absolute", left: -90, bottom: -30, width: 220, height: 220, borderRadius: "50%", background: "radial-gradient(circle,rgba(161,106,46,.22),transparent 70%)", pointerEvents: "none" }} />
       <AmbientSnow />
 
-      <div style={{ position: "relative", zIndex: 1, height: "100%", display: "flex", flexDirection: "column", justifyContent: "center", padding: "34px 28px", maxWidth: 460, margin: "0 auto" }}>
-        <div className="appicon hz-lg-item" style={{ ...delay(0), width: 70, height: 70, borderRadius: 20, background: "linear-gradient(160deg,#23242a,#0e0f12)", marginBottom: 22, boxShadow: "inset 0 0 0 1px rgba(216,168,90,.16)" }}>
+      <div style={{ position: "relative", zIndex: 1, height: "100%", overflowY: "auto", display: "flex", flexDirection: "column", padding: "34px 28px", maxWidth: 460, margin: "0 auto" }}>
+        <div className="appicon hz-lg-item" style={{ ...delay(0), width: 70, height: 70, flexShrink: 0, marginTop: "auto", borderRadius: 20, background: "linear-gradient(160deg,#23242a,#0e0f12)", marginBottom: 22, boxShadow: "inset 0 0 0 1px rgba(216,168,90,.16)" }}>
           {isHouzsHost ? (
             <img src="/logo-hc-mark.png" alt={loginCompanyName} style={{ width: 36, height: 36, objectFit: "contain", filter: "brightness(0) invert(1)" }} />
           ) : (
@@ -84,7 +86,7 @@ export function MobileLogin() {
 
         {!challenge && crew ? (
           <div className="hz-lg-item" style={{ ...delay(3), marginTop: 18, background: "var(--hz-c-surface)", borderRadius: 14, padding: 16 }}>
-            <CrewPinForm onTotp={(c) => { setChallenge(c); setCrew(false); }} onBack={() => setCrew(false)} />
+            <CrewPinForm onTotp={(c, keep) => { setCrewRemember(keep); setChallenge(c); setCrew(false); }} onBack={() => setCrew(false)} />
           </div>
         ) : !challenge ? (
           <>
@@ -135,7 +137,7 @@ export function MobileLogin() {
         ) : (
           <>
             <div className="hz-lg-item" style={{ ...delay(3), marginTop: 18 }}>
-              <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="text" autoComplete="one-time-code" autoCapitalize="characters" autoCorrect="off" aria-label="Authentication code" autoFocus
+              <input className="fld-big" value={code} onChange={(e) => setCode(e.target.value)} inputMode="text" autoComplete="one-time-code" autoCapitalize="characters" autoCorrect="off" aria-label="Authentication code" autoFocus
                 onKeyDown={(e) => { if (e.key === "Enter") onVerify(); }} style={{ ...inputStyle, textAlign: "center", letterSpacing: ".2em", fontSize: 20 }} placeholder="123456" />
             </div>
             {err && <div style={{ marginTop: 12, fontSize: 12.5, color: "#f3b0a6", background: "rgba(226,75,74,.12)", border: "1px solid rgba(226,75,74,.3)", borderRadius: 10, padding: "9px 12px" }}>{err}</div>}
@@ -151,7 +153,7 @@ export function MobileLogin() {
           <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".14em", textTransform: "uppercase", color: "rgba(231,234,228,.4)" }}>{isHouzsHost ? "Houzs ERP" : `${loginCompanyName} ERP`}</span>
           <span style={{ flex: 1, height: 1, background: "rgba(231,234,228,.12)" }} />
         </div>
-        <div className="hz-lg-item" style={{ ...delay(6), textAlign: "center", fontSize: 11, color: "rgba(231,234,228,.45)", marginTop: 12, lineHeight: 1.5 }}>
+        <div className="hz-lg-item" style={{ ...delay(6), textAlign: "center", fontSize: 11, color: "rgba(231,234,228,.45)", marginTop: 12, marginBottom: "auto", lineHeight: 1.5 }}>
           Your home screen is tailored to your position once you sign in.
           <br />
           <a href="https://houzs-it.github.io/houzs-mobile/privacy/houzs-erp.html" target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", padding: "8px 12px", color: "inherit", textDecoration: "underline" }}>Privacy policy</a>

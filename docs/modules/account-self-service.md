@@ -8,8 +8,21 @@ What a signed-in member can change about their OWN account — display name, pas
 - `POST /api/auth/me/password` `{current, next}` — verifies the current password and signs out every OTHER session; the caller stays signed in.
 - `POST /api/auth/logout-all` — "Sign out of all devices" (Profile, both surfaces): ends every session of the caller, this one included. Refused while signed in as someone else. AI apps are disconnected separately (AI Connector, "My connected apps"; the phone shows it under AI Approvals).
 - `GET /api/totp/status`, `POST /api/totp/setup` (returns a PENDING enrolment, enables nothing), `POST /api/totp/enable` `{code}` (returns backup codes — the only time they're ever sent), `POST /api/totp/disable` `{code}` (a current 6-digit code or a backup code, server-verified).
+- `GET`/`POST /api/it-support/account-removal` — "Request account removal" (Profile, both surfaces): files an IT ticket titled `Account removal request` as the caller; one open at a time per company hub key; refused while signed in as someone else. Deletes, disables and signs out nothing.
 - `PUT`/`DELETE /api/users/me/profile-pic`, and `GET /api/users/:id/profile-pic` for any user (this is what renders a teammate's avatar).
 - Both desktop and mobile share the exact same logic through two modules — `useTotpEnrollment()` (the whole TOTP state machine) and `useProfilePicUrl()`/`useProfilePicture()` (photo fetch, compress, upload, delete, and the size limits). Neither surface owns a second copy of an endpoint, a limit, or a gate. A capability added to only one surface is the defect this module exists to prevent — add it to the shared module first, render it twice.
+
+## How long a sign-in lasts
+
+The server decides (`createPasswordSession` / `createFieldSession` in `backend/src/services/auth.ts`); `remember` and `app` from the client are wishes, only an exact `true` counts.
+
+| sign-in | "Remember me" ticked | not ticked |
+| --- | --- | --- |
+| email and password, inside the phone app | 30 days from the sign-in, not renewed | 7 days |
+| email and password, any browser | a year, renewed by use | 7 days |
+| staff code and PIN (ticked by default in the app only) | 30 days from the sign-in | 12 hours |
+
+A two-step challenge and the session a required password change re-issues keep the same choice. A signed pass and the outage fallback never outlast their session.
 
 ## Rules that must not break
 

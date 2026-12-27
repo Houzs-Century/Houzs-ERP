@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { api } from "../api/client";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { useQuery } from "../hooks/useQuery";
@@ -1155,6 +1156,7 @@ function MailReply({
   const [text, setText] = useState("");
   const [from, setFrom] = useState(thread?.mailboxAddress || "");
   const [files, setFiles] = useState<OutboundAttachment[]>([]);
+  useUnsavedWork(files.length > 0);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [needsAck, setNeedsAck] = useState(false);
@@ -1387,6 +1389,7 @@ function MailCompose({
   const [cc, setCc] = useState("");
   const [bcc, setBcc] = useState("");
   const [files, setFiles] = useState<OutboundAttachment[]>([]);
+  useUnsavedWork(files.length > 0);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [fromOverride, setFromOverride] = useState("");
   const from =

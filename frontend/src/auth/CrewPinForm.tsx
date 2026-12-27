@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "./AuthContext";
+import { inPhoneApp } from "../lib/nativeSession";
 
 
 export const CREW_LOGIN_PREFIX = "EMP-";
@@ -16,12 +17,13 @@ export function CrewPinForm({
   onTotp,
   onBack,
 }: {
-  onTotp: (challenge: string) => void;
+  onTotp: (challenge: string, remember: boolean) => void;
   onBack: () => void;
 }) {
   const { pinLogin } = useAuth();
   const [code, setCode] = useState("");
   const [pin, setPin] = useState("");
+  const [remember, setRemember] = useState(() => inPhoneApp());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const ready = /^\d/.test(code) && pin.length === CREW_PIN_LENGTH && !busy;
@@ -32,8 +34,8 @@ export function CrewPinForm({
     setErr(null);
     setBusy(true);
     try {
-      const res = await pinLogin(`${CREW_LOGIN_PREFIX}${code}`, pin);
-      if (res.kind === "totp") onTotp(res.challenge);
+      const res = await pinLogin(`${CREW_LOGIN_PREFIX}${code}`, pin, remember);
+      if (res.kind === "totp") onTotp(res.challenge, remember);
     } catch (e) {
       setPin("");
       setErr(e instanceof Error && e.message ? e.message : "Could not sign in. Try again.");
@@ -43,7 +45,7 @@ export function CrewPinForm({
   }
 
   const box =
-    "h-11 w-full rounded-md border border-border bg-surface px-3 text-[15px] text-ink outline-none focus:border-accent";
+    "h-11 w-full rounded-md border border-border bg-surface px-3 text-[16px] text-ink outline-none focus:border-accent";
 
   return (
     <form onSubmit={submit} className="space-y-4" aria-label="Crew sign-in">
@@ -52,7 +54,7 @@ export function CrewPinForm({
           Staff code
         </label>
         <div className="flex items-stretch">
-          <span className="flex items-center rounded-l-md border border-r-0 border-border bg-surface-2 px-3 font-mono text-[15px] text-ink-secondary">
+          <span className="flex items-center rounded-l-md border border-r-0 border-border bg-surface-2 px-3 font-mono text-[16px] text-ink-secondary">
             {CREW_LOGIN_PREFIX}
           </span>
           <input
@@ -89,6 +91,15 @@ export function CrewPinForm({
           Forgot your PIN? Ask the office to set a new one.
         </div>
       </div>
+      <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] text-ink-muted">
+        <input
+          type="checkbox"
+          checked={remember}
+          onChange={(e) => setRemember(e.target.checked)}
+          className="h-4 w-4 accent-accent"
+        />
+        Remember me
+      </label>
       {err && (
         <div role="alert" className="text-[11px] text-err">
           {err}

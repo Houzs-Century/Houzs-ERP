@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { orderLineIdentity } from "@2990s/shared";
 import { invalidateDoShared, invalidateInventoryShared, invalidateSoShared } from "./sharedInvalidate";
@@ -141,6 +142,8 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
 
   const delivered = h ? isDelivered(h.status) : false;
   const cancelled = h ? isCancelled(h.status) : false;
+  const unsent = hasSignature || deliveredCount > 0 || photos.photos.some((p) => p.status !== "done");
+  useUnsavedWork(!delivered && unsent);
 
   const confirmDelivered = async () => {
     if (busy || !doId || !h || !canComplete) return;
@@ -501,7 +504,10 @@ function SignaturePad({ canvasRef, onChange, clearNonce }: {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const ratio = window.devicePixelRatio || 1;
+    const sx = rect.width ? canvas.width / ratio / rect.width : 1;
+    const sy = rect.height ? canvas.height / ratio / rect.height : 1;
+    return { x: (e.clientX - rect.left) * sx, y: (e.clientY - rect.top) * sy };
   };
 
   const start = (e: React.PointerEvent<HTMLCanvasElement>) => {

@@ -62,8 +62,6 @@ import {
   pickState,
   pickCity,
   pickPostcode,
-  cityPlaceholder,
-  postcodePlaceholder,
 } from "../vendor/scm/lib/address-cascade";
 import { StatePicker } from "../vendor/scm/components/StatePicker"; import { TransportFeeField } from "../vendor/scm/components/TransportFeeField";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
@@ -2030,10 +2028,10 @@ export function MobileNewSO({
                 </Field>
                 <div style={{ display: "flex", gap: 9 }}>
                   <Field label="Country" style={{ flex: 1 }}>
-                    <div className="fld-ro">{country}</div>
+                    <div className="fld-ro" style={{ fontSize: 16, padding: "6px 9px", lineHeight: 1.3 }}>{country}</div>
                   </Field>
                   <Field label="Sales Location" style={{ flex: 1 }}>
-                    <div className="fld-ro">{salesLocation || (state ? "Not mapped" : "Pick a state")}</div>
+                    <div className="fld-ro" style={{ fontSize: 16, padding: "6px 9px", lineHeight: 1.3 }}>{salesLocation || (state ? "Not mapped" : "Pick a state")}</div>
                   </Field>
                 </div>
               </div>
@@ -2064,7 +2062,7 @@ export function MobileNewSO({
                           ariaLabel="City"
                           value={city}
                           disabled={(addressIdentityLocked && !afterDo.headerOpen) || cityChoices.length === 0}
-                          placeholder={cityChoices.length === 0 ? "No cities seeded" : cityPlaceholder(state)}
+                          placeholder={cityChoices.length === 0 ? "No cities seeded" : "Pick city"}
                           onChange={onCityChange}
                           options={cityChoices.map((c) => ({ value: c, label: c }))}
                         />
@@ -2077,7 +2075,7 @@ export function MobileNewSO({
                               ariaLabel="Postcode"
                               value={postcode}
                               disabled={(addressIdentityLocked && !afterDo.headerOpen) || postcodeChoices.length === 0}
-                              placeholder={postcodeChoices.length === 0 ? "No postcodes seeded" : postcodePlaceholder(state, city)}
+                              placeholder={postcodeChoices.length === 0 ? "No postcodes seeded" : "Pick postcode"}
                               onChange={onPostcodeChange}
                               options={postcodeChoices.map((p) => ({ value: p, label: p }))}
                             />)}
@@ -2559,7 +2557,7 @@ function LineCard({
                 {lineIdentity({ code: line.itemCode, description: line.name }).primary}
               </span>
             ) : (
-              <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--hz-c-ink-soft)" }}>Pick a product{"…"}</span>
+              <span style={{ fontSize: 16, fontWeight: 600, color: "var(--hz-c-ink-soft)" }}>Pick a product{"…"}</span>
             )}
           </span>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><polyline points="9 6 15 12 9 18" /></svg>

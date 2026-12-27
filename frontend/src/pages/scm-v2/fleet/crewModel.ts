@@ -19,6 +19,7 @@ export type CrewPerson = {
   // a helper carries blanks. photoKey is the R2 marker, not the bytes.
   photoKey: string | null; licenseNo: string; licenseExpiry: string; address: string;
   emergencyName: string; emergencyPhone: string;
+  personalHidden: boolean;
 };
 
 export const driverAsCrew = (d: DriverRow): CrewPerson => ({
@@ -26,12 +27,14 @@ export const driverAsCrew = (d: DriverRow): CrewPerson => ({
   inHouse: (d.inHouse ?? d.in_house) !== false, carrierId: d.threepl_company_id ?? null, warehouseId: d.warehouse_id ?? null, active: d.active,
   photoKey: d.photo_r2_key ?? null, licenseNo: d.license_no ?? "", licenseExpiry: d.license_expiry ?? "",
   address: d.address ?? "", emergencyName: d.emergency_contact_name ?? "", emergencyPhone: d.emergency_contact_phone ?? "",
+  personalHidden: d.personal_hidden === true,
 });
 
 export const helperAsCrew = (h: HelperRow): CrewPerson => ({
   id: h.id, code: h.helper_code, name: h.name, fullName: h.full_name ?? "", phone: h.contact ?? "", ic: h.ic_number ?? "", vehicle: "",
   inHouse: (h.inHouse ?? h.in_house) !== false, carrierId: h.threepl_company_id ?? null, warehouseId: h.warehouse_id ?? null, active: h.active,
   photoKey: null, licenseNo: "", licenseExpiry: "", address: "", emergencyName: "", emergencyPhone: "",
+  personalHidden: h.personal_hidden === true,
 });
 
 /** Who employs them, as the one select shows it: in-house, outsource with no company, or a 3PL company id. */

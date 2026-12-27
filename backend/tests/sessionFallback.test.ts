@@ -154,6 +154,13 @@ describe("bounded short-TTL session-revocation fallback (switch ON)", () => {
     expect(sessionLivenessFallback(token)).toBeNull();
   });
 
+  test("the fallback never serves a session past its own expiry", async () => {
+    await warmLiveness();
+    const hour = 3_600_000;
+    expect(sessionLivenessFallback(token, Date.now(), 2 * hour)?.id).toBe(userId);
+    expect(sessionLivenessFallback(token, Date.now() + hour + 1_000, 2 * hour)).toBeNull();
+  });
+
   test("DB down + fresh cache → the request is allowed from the fallback", async () => {
     const warmed = await warmLiveness();
 
