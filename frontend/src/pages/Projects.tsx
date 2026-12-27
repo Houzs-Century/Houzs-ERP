@@ -63,6 +63,7 @@ import { useQuery, type QueryState } from "../hooks/useQuery";
 import { usePeopleNames } from "../hooks/peopleReads";
 import { useSearchResultTransition } from "../hooks/useServerSearch";
 import { useToast } from "../hooks/useToast";
+import { saveProjectPatch } from "./projects/saveProjectPatch";
 import { useDialog } from "../hooks/useDialog";
 import { Skeleton, ListSkeleton } from "../components/Skeleton";
 import { EmptyState } from "../components/EmptyState";
@@ -1747,29 +1748,16 @@ function ProjectDetailContent({
   const canAssignPeople = fullAccess && can("projects.write");
   const canEditAttending = canAssignPeople;
 
-  async function patch(body: Record<string, any>) {
-    const res = await api.patch<{ shifted_tasks?: number; delta_days?: number }>(
-      `/api/projects/${id}`,
-      body
-    );
-    if (res?.shifted_tasks && res.shifted_tasks > 0) {
-      const days = res.delta_days ?? 0;
-      const direction = days > 0 ? "forward" : "back";
-      toast.success(
-        `Shifted ${res.shifted_tasks} task${res.shifted_tasks === 1 ? "" : "s"} ` +
-          `${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"} ${direction}`
-      );
-    }
-    detail.reload();
-    onUpdated();
-  }
+  const patch = (body: Record<string, any>) =>
+    saveProjectPatch(id, body, toast, () => {
+      detail.reload();
+      onUpdated();
+    });
 
   async function transition(stage: ProjectStage) {
     setTransitioning(true);
     try {
       await patch({ stage });
-    } catch (e: any) {
-      toast.error(e?.message || "Transition failed");
     } finally {
       setTransitioning(false);
     }
@@ -1904,8 +1892,6 @@ function ProjectDetailContent({
                   setTransitioning(true);
                   try {
                     await patch({ status: next });
-                  } catch (e: any) {
-                    toast.error(e?.message || "Failed to update status");
                   } finally {
                     setTransitioning(false);
                   }

@@ -529,7 +529,7 @@ async function redateChecklistFromOffsets(
   }
   const r = await env.DB.prepare(
     `UPDATE project_checklist
-        SET due_date = to_char((?::date + due_offset_days), 'YYYY-MM-DD'),
+        SET due_date = to_char((?::date + due_offset_days::integer), 'YYYY-MM-DD'),
             updated_at = datetime('now')
       WHERE project_id = ?
         AND due_offset_days IS NOT NULL
