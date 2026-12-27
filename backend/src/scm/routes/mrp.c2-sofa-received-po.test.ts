@@ -44,7 +44,7 @@ const soLine = (id: string, code: string, lineNo: number): Row => ({
   warehouse_id: KL, line_delivery_date: null, line_no: lineNo, created_at: '2026-09-20T00:39:19Z',
   cancelled: false, allocated_batch_no: null, stock_status: 'READY', stock_qty_ready: 1,
   so: {
-    debtor_name: 'LEE BING YUAN', status: 'READY_TO_SHIP', so_date: '2026-09-20',
+    debtor_name: 'TEST CUSTOMER', status: 'READY_TO_SHIP', so_date: '2026-09-20',
     customer_delivery_date: '2026-12-29', processing_date: '2026-11-20', customer_state: null,
   },
 });
