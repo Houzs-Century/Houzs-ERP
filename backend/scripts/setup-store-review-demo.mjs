@@ -29,7 +29,8 @@
    last equal to the value set on the Worker (DEMO): the script cannot read the
    Worker, and a different code there lets demo documents leave the ERP.
    The address is never printed: the
-   log of a workflow in this repository is public.
+   log of a workflow in this repository is public. On run-script.yml it comes
+   from the Actions secret STORE_REVIEW_EMAIL, never from the `env` input.
 
    RE-RUN: safe, no duplicates. Every row is looked up first. The dates of
    DEMO-SO-1, DEMO-DO-1 and DEMO-TRIP-1 are set to today (an amended delivery
@@ -314,8 +315,22 @@ async function main() {
   }
 }
 
+function publicMessage(text) {
+  let out = String(text).toLowerCase().split(EMAIL).join('<address>');
+  try {
+    const { hostname, username } = new URL(DSN);
+    const [, ref] = decodeURIComponent(username).split('.');
+    for (const part of [hostname, ref]) {
+      if (part) out = out.split(part.toLowerCase()).join('<database>');
+    }
+  } catch {
+    return 'details withheld: DATABASE_URL does not read as a URL';
+  }
+  return out;
+}
+
 main().catch((e) => {
   const where = [e.code, e.table_name, e.column_name, e.constraint_name].filter(Boolean).join(' ');
-  console.error(`FAILED ${where} ${String(e.message).toLowerCase().split(EMAIL).join('<address>')}`);
+  console.error(`FAILED ${where} ${publicMessage(e.message)}`);
   process.exit(1);
 });

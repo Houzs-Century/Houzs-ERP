@@ -10,7 +10,9 @@ makes it.
 | `STORE_REVIEW_EMAIL` | the login held to the list below (trimmed, any letter case) | matches nobody |
 | `STORE_REVIEW_COMPANY_CODE` | the demo company whose documents are never sent anywhere (`DEMO`) | matches nothing |
 
-Neither value belongs in this repository or in `wrangler.toml`.
+Neither value belongs in this repository or in `wrangler.toml`. Set both as
+Worker **secrets**: `wrangler.toml` has no `keep_vars`, so a deploy removes a
+plain variable typed into the dashboard.
 
 ## The account: deny by default
 
@@ -126,20 +128,49 @@ delivery's status: after a reviewer has completed it, it still shows as done.
 
 1. Deploy this code.
 2. Set the two Worker settings.
-3. `backend/scripts/setup-store-review-demo.mjs`, `MODE=plan` first, then
-   `MODE=apply`. It needs `DATABASE_URL`, `STORE_REVIEW_EMAIL` and
-   `STORE_REVIEW_COMPANY_CODE=DEMO`, and stops if the code differs. Check the
-   Worker setting says the same: the script cannot read it. Its tests run it on
-   a throwaway local database holding only the tables it touches
+3. **Finish Houzs Connect's set-up first** (its double-click,
+   `scripts/store-review-setup.command` in `houzs-connect`), or at least have both
+   `STORE_REVIEW_EMAIL` and `STORE_REVIEW_COMPANY_CODE` set on Connect's Worker.
+   Do this before the plan and apply below, which create the `DEMO` company.
+   Without them, Connect's next copy from the ERP creates `DEMO` there, adds every
+   staff member who has all companies to it, and copies the review account in as
+   an ordinary read-only member with no Connect lock: that login would open
+   Connect unlocked once its password is set. Use the same address in both.
+4. `backend/scripts/setup-store-review-demo.mjs`, `MODE=plan` first, then
+   `MODE=apply`, run from Actions, **Run a backend script on production**
+   (`run-script.yml`). First add the Actions secret `STORE_REVIEW_EMAIL`
+   (Production environment) holding the same address as the Worker setting.
+   **Never type the address into the `env` input**: the public log prints it.
+
+   | input | plan | apply |
+   | --- | --- | --- |
+   | `script` | `setup-store-review-demo.mjs` | the same |
+   | `mode` | `plan` | `apply` |
+   | `confirm` | empty | `CREATE THE STORE REVIEW DEMO` |
+   | `env` | `STORE_REVIEW_COMPANY_CODE=DEMO` | the same |
+
+   The script stops if the code differs. It cannot read the Worker, so check
+   that both Worker settings say the same as what it was given. Its tests run it
+   on a throwaway local database holding only the tables it touches
    (`tests-pg/storeReviewDemoSetup.pg.test.ts`).
-4. Press **Forgot password** for that address and set the password from the
-   mail. No mail arrives if the password reset email switch is off. Then sign in
-   as it in a desktop browser, open the developer tools' Network tab and look at
-   any call outside the list (for example notifications): it must be **403** with
-   code `store_review_scope`. A 200 means the lock is not on: disable the account.
-5. The same script with `STEP=retire-driver`, so the Fleet driver row the login
+5. Press **Forgot password** for that address and set the password from the
+   mail. The login is still `invited`, so the mail is an **invitation** ("You're
+   invited to ...", good for 14 days), not a password reset. It is sent only if
+   all of these hold: the address is a mailbox somebody can read; the Worker has
+   `RESEND_API_KEY`; Settings, Email has the master switch, **Password reset
+   emails** and **Team member invitations** on; and the email limit was not hit
+   in the last hour. The demo company setting does not hold it. With the
+   invitations switch off the page still says it was sent: the Email log then
+   shows `channel disabled`. No Email log row at all means the link was not made
+   (Worker log: `forgot-password send failed`). Then sign in as it in a desktop browser, open the
+   developer tools' Network tab and look at any call outside the list (for
+   example notifications): it must be **403** with code `store_review_scope`. A
+   200 means the lock is not on: disable the account.
+6. The same script with `env` set to
+   `STORE_REVIEW_COMPANY_CODE=DEMO;STEP=retire-driver` (`plan`, then `apply`
+   with the same `confirm`), so the Fleet driver row the login
    was given leaves the real pickers. Until then that row is visible to staff.
-6. Sign in on a phone and walk the delivery and punch screens.
+7. Sign in on a phone and walk the delivery and punch screens.
 
 Do not invite this account from the Team screen: it puts a new member in Houzs
 Century unless another company is picked. Keep the position Outsource
