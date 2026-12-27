@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DB } from "../db/client";
 import { readJobs, type JobRow } from "./healthMeasures";
-import { JOB_CADENCE_MIN } from "./jobHealth";
+import { JOB_CADENCE_MIN, RETIRED_JOBS } from "./jobHealth";
 import {
   JOB_ALERT_COOLDOWN_MS, jobAlertBody, jobAlertTitle, jobFromAlertTitle, pickJobAlerts,
 } from "./jobFailureAlerts";
@@ -73,5 +73,16 @@ describe("job classification reuse", () => {
     expect(critical).toEqual(["mrp-snapshot", "so-pull", "stock-close"]);
     const alerted = pickJobAlerts(jobs, new Map(), new Map(), NOW).map((j) => j.job).sort();
     expect(alerted).toEqual(critical);
+  });
+
+  it("a retired job's last failure is neither shown nor alerted, and no scheduled job is on the retired list", async () => {
+    const failed = (name: string) => ({
+      job: name, started_at: new Date(NOW - 12 * H).toISOString(), status: "error", error: "Last run failed",
+      duration_ms: 1000, runs_24h: 1, failures_24h: 1, median_ms: 1000, samples_7d: 3,
+    });
+    const jobs = await readJobs(fakeDb([...RETIRED_JOBS, "stock-close"].map(failed)), NOW);
+    expect(jobs.filter((j) => RETIRED_JOBS.has(j.job))).toEqual([]);
+    expect(jobs.filter((j) => j.verdict === "critical").map((j) => j.job)).toEqual(["stock-close"]);
+    expect(Object.keys(JOB_CADENCE_MIN).filter((name) => RETIRED_JOBS.has(name))).toEqual([]);
   });
 });
