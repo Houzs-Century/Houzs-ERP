@@ -54,7 +54,7 @@ export const requestLog: MiddlewareHandler<{ Bindings: Env }> = async (c, next) 
   } catch {
   }
   const path = redactLogPath(new URL(c.req.url).pathname);
-  if (path === "/health") return;
+  if (path === "/health" || path === "/health/db") return;
   const uid = c.get("user")?.id ?? "-";
   console.log(`[req] ${c.req.method} ${path} ${c.res.status} ${ms}ms id=${id} user=${uid}`);
 

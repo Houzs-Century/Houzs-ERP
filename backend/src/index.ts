@@ -218,6 +218,7 @@ import { isAutoCountSyncDisabled } from "./services/autocount";
 import { jobTracker, markStaleJobRuns, purgeOldJobRuns } from "./services/jobRuns";
 import { pruneFailedLogins } from "./services/failedLogins";
 import { bustProjectOverviewOnWrite } from "./routes/lib/project-overview-bust";
+import { healthDb } from "./services/healthDb";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -307,6 +308,7 @@ app.get("/health", (c) => {
     rest_key_ref: claims.ref,
   });
 });
+app.get("/health/db", healthDb);
 
 app.route("/api/auth", authRoutes);
 app.route("/api/mcp/brief", mcpBriefPublic);
