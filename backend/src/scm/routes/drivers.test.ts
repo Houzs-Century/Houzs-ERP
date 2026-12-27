@@ -60,6 +60,7 @@ function harness(opts: { drivers?: Row[]; companyId?: number; bucket?: ReturnTyp
     c.set('supabase', sb as unknown as Variables['supabase']);
     c.set('companyId', (opts.companyId ?? 1) as Variables['companyId']);
     c.set('user', { id: 'u1' } as unknown as Variables['user']);
+    c.set('houzsUser', { id: 1, permissions: ['*'] });
     await next();
   });
   app.get('/drivers', listDriversHandler);

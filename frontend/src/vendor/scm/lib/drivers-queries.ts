@@ -24,6 +24,7 @@ export type DriverRow = {
   address?: string | null;
   emergency_contact_name?: string | null;
   emergency_contact_phone?: string | null;
+  personal_hidden?: boolean;
 };
 
 export type NewDriver = {
