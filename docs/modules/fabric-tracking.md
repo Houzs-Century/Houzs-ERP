@@ -19,7 +19,7 @@ The fabric COST ledger and per-context price tiers. Backs the Fabric Converter t
 ## Permissions
 
 - `GET /fabric-tracking` (full read) is gated on `scm.procurement.products`.
-- `GET /fabric-tracking/lite` is deliberately open to the sales/consignment order-line pickers (`openReadPaths`) — it carries no cost or stock, only what's needed to pick a fabric.
+- `GET /fabric-tracking/lite` is deliberately open to the sales/consignment order-line pickers (`openReadPaths`) — it carries no cost or stock, only what's needed to pick a fabric. Printed supplier and customer documents read it too, for the supplier code and description, so no Products right is needed to print.
 
 ## Rules that must not break
 
