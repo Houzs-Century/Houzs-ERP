@@ -74,6 +74,13 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "google-cache-expiry": DAY,
 };
 
+/** Jobs that no longer run on a schedule. Their old job_runs rows stay as history, but a job that will never run again
+ *  can never recover, so its last failure would keep System Health and the IT Hub critical for good. The AutoCount five
+ *  were retired on 2026-12-27 (#6917); proj-reminders became a notice in the app on 2026-12-25 (#6856). */
+export const RETIRED_JOBS: ReadonlySet<string> = new Set([
+  "do-mirror", "po-docs-pull", "po-pull", "ac-snapshot-so", "ac-snapshot-po", "proj-reminders",
+]);
+
 /** Jobs the database runs itself (pg_cron) that write their own job_runs row (owner 2026-12-17). */
 export const DB_CRON_JOBS = ["google-cache-expiry"] as const;
 
