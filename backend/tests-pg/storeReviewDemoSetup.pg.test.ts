@@ -23,6 +23,8 @@ const SCRIPT = fileURLToPath(new URL('../scripts/setup-store-review-demo.mjs', i
 const migrationsDir = fileURLToPath(new URL('../src/db/migrations-pg/', import.meta.url));
 const EMAIL = 'reviewer@example.com';
 
+// NOT NULL without a default, foreign key and enum as production has them (read 2026-12-28): a column the script
+// leaves out must fail here, not on the live run.
 const FIXTURE = `
   DROP SCHEMA IF EXISTS scm CASCADE;
   DROP SCHEMA IF EXISTS public CASCADE;
@@ -30,17 +32,18 @@ const FIXTURE = `
   CREATE SCHEMA scm;
 
   CREATE TABLE public.companies (id serial PRIMARY KEY, code text NOT NULL UNIQUE, name text NOT NULL, is_active integer);
-  CREATE TABLE public.roles (id serial PRIMARY KEY, name text NOT NULL UNIQUE, description text, permissions text NOT NULL);
+  CREATE TABLE public.roles (id serial PRIMARY KEY, name text NOT NULL UNIQUE, description text, permissions text NOT NULL,
+    is_system bigint NOT NULL, scope_to_pic bigint NOT NULL);
   CREATE TABLE public.departments (id serial PRIMARY KEY, name text);
   CREATE TABLE public.positions (id serial PRIMARY KEY, name text NOT NULL);
   CREATE TABLE public.users (
-    id serial PRIMARY KEY, email text, name text NOT NULL, phone text, ic_number text,
-    role_id integer, position_id integer, department_id integer, email_alias text,
+    id serial PRIMARY KEY, email text NOT NULL, name text NOT NULL, phone text, ic_number text,
+    role_id integer NOT NULL, position_id integer, department_id integer, email_alias text,
     password_hash text, status text NOT NULL, invited_at text);
-  CREATE TABLE public.user_companies (user_id integer, company_id integer);
-  CREATE TABLE public.assr_cases (company_id integer, assr_no text, doc_no text, status text, stage text,
+  CREATE TABLE public.user_companies (user_id integer NOT NULL, company_id integer NOT NULL);
+  CREATE TABLE public.assr_cases (company_id integer, assr_no text NOT NULL, doc_no text NOT NULL, status text, stage text NOT NULL,
     priority text, complained_date text, customer_name text, complaint_issue text, created_by integer);
-  CREATE TABLE public.projects (company_id integer, code text, name text, stage text, start_date text,
+  CREATE TABLE public.projects (company_id integer, code text, name text NOT NULL, stage text NOT NULL, start_date text,
     end_date text, venue text, created_by integer);
 
   CREATE SEQUENCE scm.driver_code_seq;
@@ -49,29 +52,33 @@ const FIXTURE = `
     name text, phone text, ic_number text, in_house boolean, active boolean, company_id bigint);
   CREATE TABLE scm.helpers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id integer, helper_code text,
     name text, contact text, ic_number text, in_house boolean, active boolean, company_id bigint);
-  CREATE TABLE scm.warehouses (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id bigint, code text,
-    name text, is_active boolean);
-  CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, so_date date, debtor_name text,
+  CREATE TYPE scm.warehouse_type AS ENUM ('warehouse', 'showroom', 'display', 'service', 'others', 'loan');
+  CREATE TABLE scm.warehouses (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id bigint, code text NOT NULL,
+    name text NOT NULL, type scm.warehouse_type NOT NULL, is_active boolean);
+  CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, so_date date, debtor_name text NOT NULL,
     status text, address1 text, city text, currency text, line_count integer, customer_delivery_date date,
     amended_delivery_date date, open_to_all boolean DEFAULT false);
-  CREATE TABLE scm.mfg_sales_order_items (company_id bigint, doc_no text, line_no integer, item_code text,
-    item_group text, description text, qty numeric);
+  CREATE TABLE scm.mfg_sales_order_items (company_id bigint, doc_no text NOT NULL, line_no integer, item_code text NOT NULL,
+    item_group text NOT NULL, description text, qty numeric);
+  CREATE TABLE scm.staff (id uuid PRIMARY KEY);
+  INSERT INTO scm.staff VALUES ('00000000-0000-4000-8000-000000000001');
   CREATE TABLE scm.delivery_orders (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id bigint,
-    do_number text UNIQUE, so_doc_no text, debtor_name text, do_date date, status text, address1 text, city text,
+    do_number text NOT NULL UNIQUE, so_doc_no text, debtor_name text NOT NULL,
+    created_by uuid NOT NULL REFERENCES scm.staff(id), do_date date, status text, address1 text, city text,
     currency text, warehouse_id uuid, expected_delivery_at date, customer_delivery_date date,
     amended_delivery_date date, phone text, email text);
-  CREATE TABLE scm.delivery_order_items (company_id bigint, delivery_order_id uuid, line_no integer,
-    item_code text, item_group text, description text, qty numeric, uom text);
-  CREATE TABLE scm.delivery_order_crew (company_id bigint, do_id uuid, driver_1_id uuid, driver_1_name text,
+  CREATE TABLE scm.delivery_order_items (company_id bigint, delivery_order_id uuid NOT NULL, line_no integer,
+    item_code text NOT NULL, item_group text, description text, qty integer NOT NULL, uom text);
+  CREATE TABLE scm.delivery_order_crew (company_id bigint, do_id uuid NOT NULL, driver_1_id uuid, driver_1_name text,
     driver_2_id uuid, helper_1_id uuid, helper_2_id uuid);
-  CREATE TABLE scm.trips (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id bigint, trip_no text UNIQUE,
-    trip_date date, driver_id uuid, helper_1_id uuid, helper_2_id uuid, warehouse_id uuid, status text,
+  CREATE TABLE scm.trips (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id bigint, trip_no text NOT NULL UNIQUE,
+    trip_date date NOT NULL, driver_id uuid, helper_1_id uuid, helper_2_id uuid, warehouse_id uuid, status text,
     is_outsourced boolean NOT NULL DEFAULT false);
-  CREATE TABLE scm.trip_stops (company_id bigint, trip_id uuid, stop_no integer, stop_type text, do_id uuid,
+  CREATE TABLE scm.trip_stops (company_id bigint, trip_id uuid NOT NULL, stop_no integer, stop_type text, do_id uuid,
     customer_name text, address text);
 
   INSERT INTO public.positions (name) VALUES ('Outsource Transporter'), ('Sales');
-  INSERT INTO public.roles (name, permissions) VALUES ('Staff', '["x"]');
+  INSERT INTO public.roles (name, permissions, is_system, scope_to_pic) VALUES ('Staff', '["x"]', 0, 0);
 
   -- Another company and everything of its own that must not move.
   INSERT INTO public.companies (code, name, is_active) VALUES ('HOUZS', 'Invented Trading', 1);
@@ -79,8 +86,8 @@ const FIXTURE = `
   INSERT INTO public.user_companies VALUES (1, 1);
   INSERT INTO scm.mfg_sales_orders (doc_no, company_id, so_date, debtor_name, status, customer_delivery_date)
     VALUES ('ZZ-SO-1', 1, '2020-01-01', 'Invented Customer', 'CONFIRMED', '2020-01-02');
-  INSERT INTO scm.delivery_orders (company_id, do_number, do_date, status, customer_delivery_date)
-    VALUES (1, 'ZZ-DO-1', '2020-01-01', 'LOADED', '2020-01-02');
+  INSERT INTO scm.delivery_orders (company_id, do_number, debtor_name, created_by, do_date, status, customer_delivery_date)
+    VALUES (1, 'ZZ-DO-1', 'Invented Customer', '00000000-0000-4000-8000-000000000001', '2020-01-01', 'LOADED', '2020-01-02');
   INSERT INTO scm.trips (company_id, trip_no, trip_date, status) VALUES (1, 'ZZ-TRIP-1', '2020-01-02', 'PLANNED');
 `;
 

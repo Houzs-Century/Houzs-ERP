@@ -52,6 +52,8 @@ const CODE = 'DEMO';
 const ROLE = 'Store Review';
 const POSITION = 'outsource transporter';
 const EMP_NO = 'DEMO-EMP-1';
+// The seeded system staff row, the creator of documents no person made (SCM_SYSTEM_STAFF_ID in staffCompanyScope.ts).
+const SYSTEM_STAFF = '00000000-0000-4000-8000-000000000001';
 
 if (!DSN || !EMAIL.includes('@')) { console.error('need DATABASE_URL and STORE_REVIEW_EMAIL'); process.exit(2); }
 if (String(process.env.STORE_REVIEW_COMPANY_CODE ?? '').trim().toUpperCase() !== CODE) {
@@ -94,8 +96,8 @@ async function setup(tx) {
 
   let [role] = await tx`SELECT id, permissions FROM public.roles WHERE name = ${ROLE}`;
   if (!role) {
-    [role] = await tx`INSERT INTO public.roles (name, description, permissions)
-      VALUES (${ROLE}, 'App store review login. No permissions.', '[]') RETURNING id, permissions`;
+    [role] = await tx`INSERT INTO public.roles (name, description, permissions, is_system, scope_to_pic)
+      VALUES (${ROLE}, 'App store review login. No permissions.', '[]', 0, 0) RETURNING id, permissions`;
     say('role created');
   }
   if (role.permissions !== '[]') throw new Error('the Store Review role has permissions; it must have none');
@@ -136,8 +138,8 @@ async function setup(tx) {
 
   let [warehouse] = await tx`SELECT id FROM scm.warehouses WHERE company_id = ${co} AND code = 'DEMO-WH'`;
   if (!warehouse) {
-    [warehouse] = await tx`INSERT INTO scm.warehouses (company_id, code, name, is_active)
-      VALUES (${co}, 'DEMO-WH', 'Demo Warehouse', true) RETURNING id`;
+    [warehouse] = await tx`INSERT INTO scm.warehouses (company_id, code, name, type, is_active)
+      VALUES (${co}, 'DEMO-WH', 'Demo Warehouse', 'warehouse', true) RETURNING id`;
   }
 
   const today = tx`(now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date`;
@@ -186,9 +188,9 @@ async function setup(tx) {
   if (!order) {
     [order] = await tx`INSERT INTO scm.delivery_orders
       (company_id, do_number, so_doc_no, debtor_name, do_date, status, address1, city, currency, warehouse_id,
-       expected_delivery_at, customer_delivery_date)
+       expected_delivery_at, customer_delivery_date, created_by)
       VALUES (${co}, 'DEMO-DO-1', 'DEMO-SO-1', ${customer}, ${today}, 'LOADED', ${address}, 'Demo Town', 'MYR',
-              ${warehouse.id}, ${today}, ${today})
+              ${warehouse.id}, ${today}, ${today}, ${SYSTEM_STAFF})
       RETURNING id, company_id`;
     await tx`INSERT INTO scm.delivery_order_items (company_id, delivery_order_id, line_no, item_code, item_group, description, qty, uom)
       VALUES (${co}, ${order.id}, 0, 'DEMO-ITEM-1', 'accessory', 'Demo Cushion', 1, 'UNIT')`;
