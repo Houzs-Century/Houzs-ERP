@@ -237,12 +237,12 @@ const STATE_LABELS: Record<TrackState, string> = {
 };
 const seqBgFor = (st: TrackState): string =>
   st === "done"
-    ? "var(--hz-dk-synced, #2f8a5b)"
+    ? "#2f8a5b"
     : st === "late"
-      ? "var(--hz-dk-err, #b23a3a)"
+      ? "#b23a3a"
       : st === "sched"
-        ? "var(--hz-dk-primary, #16695f)"
-        : "var(--hz-dk-primary-ink, #0c3f39)";
+        ? "#16695f"
+        : "#0c3f39";
 
 export function MobileDeliveryPlanning({
   onBack,

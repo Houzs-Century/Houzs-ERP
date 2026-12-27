@@ -159,7 +159,7 @@ export function MobileInbox({ onBack, onOpenProject, onOpenAnnouncement, onOpenH
         <section aria-label="To do">
           <div className={SECTION}>
             To do
-            {todo.length > 0 && <span className="rounded-full bg-err px-[7px] py-px text-[10.5px] text-white">{todo.length}</span>}
+            {todo.length > 0 && <span className="rounded-full px-[7px] py-px text-[10.5px] text-white" style={{ background: "#b23a3a" }}>{todo.length}</span>}
           </div>
           {(allTodo ? todo : todo.slice(0, TODO_ROWS)).map(todoRow)}
           {todo.length === 0 && loading && waiting}

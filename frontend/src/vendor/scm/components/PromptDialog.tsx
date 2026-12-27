@@ -50,7 +50,7 @@ const inputStyle: CSSProperties = {
 };
 const errStyle: CSSProperties = {
   fontFamily: 'var(--font-sans)', fontSize: 'var(--fs-12, 12px)',
-  color: 'var(--c-danger, #c0392b)', margin: 'var(--space-2) 0 0',
+  color: 'var(--c-danger, var(--hz-dk-err, #c0392b))', margin: 'var(--space-2) 0 0',
 };
 const actions: CSSProperties = { display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-4)' };
 const btnBase: CSSProperties = {

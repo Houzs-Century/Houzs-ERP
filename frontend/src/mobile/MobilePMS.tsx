@@ -1047,7 +1047,7 @@ function ProjectDetailView({
             {dm(p.start_date)} – {dm(p.end_date)}
             {p.booth_no ? (
               <>
-                <span style={{ color: "var(--hz-dk-ink-secondary, #5c6156)", fontWeight: 400, margin: "0 7px" }}>|</span>
+                <span style={{ color: "#5c6156", fontWeight: 400, margin: "0 7px" }}>|</span>
                 Booth {p.booth_no}
               </>
             ) : null}
@@ -1059,7 +1059,7 @@ function ProjectDetailView({
           aria-expanded={metaExpanded}
           onClick={() => setMetaExpanded((v) => !v)}
           style={{
-            fontSize: 11.5, color: "var(--hz-dk-ink-soft, #8c968a)", marginTop: 5,
+            fontSize: 11.5, color: "#8c968a", marginTop: 5,
             ...(metaExpanded
               ? { whiteSpace: "normal" as const, wordBreak: "break-all" as const }
               : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const }),
@@ -2362,7 +2362,7 @@ function TaskRow({
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 12, fontWeight: 600, color: "var(--hz-c-ink)" }}>{it.title}</div>
           {it.role_label && c && roleLabelParts(it.role_label).map((part) => (
-            <span key={part} className="rbadge" style={{ background: `${roleColor(part)}1f`, color: roleColor(part), marginTop: 4, marginRight: 4, display: "inline-flex" }}>{formatRoleLabel(part)}</span>
+            <span key={part} className="rbadge" style={{ background: `color-mix(in srgb, ${roleColor(part)} 12%, transparent)`, color: roleColor(part), marginTop: 4, marginRight: 4, display: "inline-flex" }}>{formatRoleLabel(part)}</span>
           ))}
         </div>
         {opts.map(([v, label]) => {
@@ -2419,7 +2419,7 @@ function TaskRow({
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 12, fontWeight: 600, color: na ? "var(--hz-c-ink-soft)" : "var(--hz-c-ink)", textDecoration: na ? "line-through" : "none" }}>{it.title}</div>
         {it.role_label && c && roleLabelParts(it.role_label).map((part) => (
-          <span key={part} className="rbadge" style={{ background: `${roleColor(part)}1f`, color: roleColor(part), marginTop: 4, marginRight: 4, display: "inline-flex" }}>{formatRoleLabel(part)}</span>
+          <span key={part} className="rbadge" style={{ background: `color-mix(in srgb, ${roleColor(part)} 12%, transparent)`, color: roleColor(part), marginTop: 4, marginRight: 4, display: "inline-flex" }}>{formatRoleLabel(part)}</span>
         ))}
       </div>
       {it.due_date && <span style={{ fontSize: 9.5, color: "var(--hz-c-ink-soft)", whiteSpace: "nowrap" }}>{dm(it.due_date)}</span>}
@@ -3275,11 +3275,11 @@ function FloorPlans({
             2026-07-23: sales/SD/mgt/BD only). */}
         <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
           {([
-            { key: "Display", label: "Display floor plan", files: displayPlanFiles, atts: displayPlanAtts, badge: "PLAN", bg: "var(--hz-dk-warning-bg, #f3ece0)", col: "#a16a2e", item: displayItem, task: displayItem },
-            { key: "3D Design", label: "3D Design", files: threeDFiles, atts: threeDAtts, badge: "3D", bg: "var(--hz-dk-learning-soft, #e9e6f4)", col: "#5b4b8a", item: threeDItem, task: threeDItem },
-            { key: "2D Design", label: "2D Design", files: twoDFiles, atts: twoDAtts, badge: "2D", bg: "var(--hz-dk-learning-soft, #e2ecf5)", col: "#2f5c8a", item: twoDItem, task: twoDItem },
-            { key: "Unfilled", label: "Unfilled plan", files: unfilledFiles, atts: unfilledAtts, badge: "DRAFT", bg: "var(--hz-dk-warning-bg, #f6efd9)", col: "#6e4d12", item: undefined, task: blankItem },
-            { key: "Filled", label: "Filled plan", files: filledFiles, atts: filledAtts, badge: "PLACED", bg: "var(--hz-dk-synced-bg, #e2f0e9)", col: "#2f8a5b", item: undefined, task: filledItem },
+            { key: "Display", label: "Display floor plan", files: displayPlanFiles, atts: displayPlanAtts, badge: "PLAN", bg: "var(--hz-dk-warning-bg, #f3ece0)", col: "var(--hz-dk-accent, #a16a2e)", item: displayItem, task: displayItem },
+            { key: "3D Design", label: "3D Design", files: threeDFiles, atts: threeDAtts, badge: "3D", bg: "var(--hz-dk-learning-soft, #e9e6f4)", col: "var(--hz-dk-learning, #5b4b8a)", item: threeDItem, task: threeDItem },
+            { key: "2D Design", label: "2D Design", files: twoDFiles, atts: twoDAtts, badge: "2D", bg: "var(--hz-dk-learning-soft, #e2ecf5)", col: "var(--hz-dk-learning, #2f5c8a)", item: twoDItem, task: twoDItem },
+            { key: "Unfilled", label: "Unfilled plan", files: unfilledFiles, atts: unfilledAtts, badge: "DRAFT", bg: "var(--hz-dk-warning-bg, #f6efd9)", col: "var(--hz-dk-warning-text, #6e4d12)", item: undefined, task: blankItem },
+            { key: "Filled", label: "Filled plan", files: filledFiles, atts: filledAtts, badge: "PLACED", bg: "var(--hz-dk-synced-bg, #e2f0e9)", col: "var(--hz-dk-synced, #2f8a5b)", item: undefined, task: filledItem },
           ] as const).filter((t) => floorPlanTileVisible(t.key, { crewPlanView, hidePlanTiles })).map((t) => {
             const files = t.files;
             // Display / 3D / 2D are reviewable (owner 2026-07-29); the

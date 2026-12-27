@@ -70,7 +70,7 @@ function FlagButton({ amendment, canSign, variant }: FlagProps) {
   const saved = (amendment?.lane_flag_note ?? "").trim();
   if (variant === "mobile" && saved) {
     return (
-      <div style={{ fontSize: 11.5, lineHeight: 1.45, color: "#8a5a00" }}>
+      <div style={{ fontSize: 11.5, lineHeight: 1.45, color: "var(--hz-dk-warning-text, #8a5a00)" }}>
         Passed here by the other approver: "{saved}"
       </div>
     );
@@ -112,7 +112,7 @@ function FlagButton({ amendment, canSign, variant }: FlagProps) {
         type="button"
         onClick={() => void handleFlag()}
         disabled={flagLane.isPending}
-        style={{ border: "1px solid #e6d3a8", background: "var(--hz-dk-warning-bg, #fbf3df)", color: "#8a5a00", fontFamily: "inherit", fontSize: 12, fontWeight: 700, borderRadius: 9, padding: "9px 11px", cursor: "pointer", opacity: flagLane.isPending ? 0.5 : 1 }}
+        style={{ border: "1px solid var(--hz-dk-warning-line, #e6d3a8)", background: "var(--hz-dk-warning-bg, #fbf3df)", color: "var(--hz-dk-warning-text, #8a5a00)", fontFamily: "inherit", fontSize: 12, fontWeight: 700, borderRadius: 9, padding: "9px 11px", cursor: "pointer", opacity: flagLane.isPending ? 0.5 : 1 }}
       >
         {label}
       </button>

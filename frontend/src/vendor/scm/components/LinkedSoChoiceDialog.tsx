@@ -21,9 +21,9 @@ const card: CSSProperties = {
 };
 const title: CSSProperties = { fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 'var(--fs-18, 18px)', color: 'var(--c-ink)', margin: '0 0 var(--space-2)' };
 const text: CSSProperties = { fontFamily: 'var(--font-sans)', fontSize: 'var(--fs-13)', color: 'var(--c-ink)', lineHeight: 1.5, margin: '0 0 var(--space-3)' };
-const warn: CSSProperties = { ...text, color: 'var(--c-danger, #c0392b)', fontWeight: 700 };
+const warn: CSSProperties = { ...text, color: 'var(--c-danger, var(--hz-dk-err, #c0392b))', fontWeight: 700 };
 const item: CSSProperties = { ...text, border: '1px solid var(--line)', borderRadius: 'var(--radius-md)', padding: 'var(--space-2) var(--space-3)', margin: '0 0 var(--space-2)' };
-const muted: CSSProperties = { color: 'var(--c-ink-2, #666)' };
+const muted: CSSProperties = { color: 'var(--c-ink-2, var(--hz-dk-ink-muted, #666))' };
 const actions: CSSProperties = { display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', flexWrap: 'wrap', marginTop: 'var(--space-4)' };
 const btn: CSSProperties = {
   fontFamily: 'var(--font-button)', fontSize: 'var(--fs-13)', fontWeight: 700,
@@ -51,7 +51,7 @@ export const LinkedSoChoiceDialog = ({ lines, onChoose }: LinkedSoChoiceDialogPr
             <div><strong>{l.soDocNo}</strong> - {l.itemCode}{l.description && l.description !== l.itemCode ? ` (${l.description})` : ''}</div>
             <div><span style={muted}>Sales Order now:</span> {l.soSpec}</div>
             <div><span style={muted}>Purchase order new:</span> {l.poSpec}</div>
-            {!l.canUpdate && l.blockedReason && <div style={{ color: 'var(--c-danger, #c0392b)' }}>Cannot amend: {l.blockedReason}</div>}
+            {!l.canUpdate && l.blockedReason && <div style={{ color: 'var(--c-danger, var(--hz-dk-err, #c0392b))' }}>Cannot amend: {l.blockedReason}</div>}
           </div>
         ))}
         {canUpdate && <p style={text}>An amendment goes through the normal Sales Order approval. The price is worked out again when it is approved.</p>}

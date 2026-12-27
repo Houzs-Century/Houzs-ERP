@@ -139,7 +139,7 @@ const byLine = (a: Announcement) => a.createdByName?.trim() || "Management";
 function CatChip({ ann }: { ann: Announcement }) {
   const col = catColor(ann);
   return (
-    <span className="spill" style={{ background: `${col}1f`, color: col }}>
+    <span className="spill" style={{ background: `color-mix(in srgb, ${col} 12%, transparent)`, color: col }}>
       {catLabel(ann)}
     </span>
   );
@@ -606,7 +606,7 @@ function NoticeCard({
       onClick={onOpen}
       style={{ display: "flex", alignItems: "flex-start", gap: 11, width: "100%", textAlign: "left", background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit" }}
     >
-      <span style={{ width: 36, height: 36, flex: "none", borderRadius: 10, background: `${col}1f`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <span style={{ width: 36, height: 36, flex: "none", borderRadius: 10, background: `color-mix(in srgb, ${col} 12%, transparent)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={col} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1Z" /><path d="M16 8a4 4 0 0 1 0 8" /></svg>
       </span>
       <span style={{ flex: 1, minWidth: 0 }}>

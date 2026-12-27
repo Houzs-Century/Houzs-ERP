@@ -96,9 +96,9 @@ function MapCard({ card, nav, onClose }: { card: MobileMapCard; nav?: FlowNav; o
         {card.label}{card.floating ? " ~" : ""}
         {open && <span style={{ color: "var(--hz-c-primary)", fontWeight: 600, marginLeft: 6 }}>{"›"}</span>}
       </div>
-      {facts && <div data-testid="map-card-facts" style={{ fontSize: 11, color: "var(--hz-c-ink-soft)", marginTop: 2 }}>{facts}</div>}
+      {facts && <div data-testid="map-card-facts" style={{ fontSize: 11, color: "var(--hz-dk-ink-muted, var(--hz-c-ink-soft))", marginTop: 2 }}>{facts}</div>}
       {card.fromLabels.length > 0 && (
-        <div className="money" style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", marginTop: 2 }}>
+        <div className="money" style={{ fontSize: 10, color: "var(--hz-dk-ink-muted, var(--hz-c-ink-soft))", marginTop: 2 }}>
           From {card.fromLabels.join(", ")}{card.partial ? " · partial" : ""}
         </div>
       )}

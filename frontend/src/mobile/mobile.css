@@ -165,7 +165,7 @@
 .hz-m .disc:hover { box-shadow: 0 18px 32px -8px rgba(18,87,78,.68),0 3px 8px rgba(17,24,16,.24),inset 0 1px 0 rgba(255,255,255,.4),inset 0 -3px 8px rgba(6,42,37,.35); }
 .hz-m .disc:active { transform: translateY(-15px) scale(.93); }
 .hz-m .disc:active svg { transform: rotate(90deg); }
-.hz-m .avatar { width: 22px; height: 22px; border-radius: 50%; background: #15161a; color: var(--hz-dk-accent, #d8a85a); font-size: 9px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.hz-m .avatar { width: 22px; height: 22px; border-radius: 50%; background: #15161a; color: #d8a85a; font-size: 9px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 .hz-m .fab { position: absolute; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 88px); z-index: 31; width: 48px; height: 48px; border-radius: 50%; background: #16695f; border: none; box-shadow: 0 12px 32px -12px rgba(17,24,16,.45); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 
 /* ---- menu sheet ---- */

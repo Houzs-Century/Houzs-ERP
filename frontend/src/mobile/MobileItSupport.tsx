@@ -44,7 +44,7 @@ function FileTile({ file, onRemove }: { file: File; onRemove: () => void }) {
         </div>
       )}
       <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove}
-        style={{ position: "absolute", top: -7, right: -7, width: 24, height: 24, borderRadius: 12, border: "none", background: "var(--ink)", color: "#fff", fontSize: 15, lineHeight: 1, padding: 0 }}>
+        style={{ position: "absolute", top: -7, right: -7, width: 24, height: 24, borderRadius: 12, border: "none", background: "var(--ink)", color: "var(--card)", fontSize: 15, lineHeight: 1, padding: 0 }}>
         ×
       </button>
     </div>
