@@ -21,7 +21,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await env.DB.exec(`DELETE FROM email_messages`);
-  await env.DB.exec(`DELETE FROM announcements WHERE source = 'mail_bounce'`);
+  await env.DB.exec(`DELETE FROM announcements WHERE source LIKE 'mail_bounce:%'`);
   const message = (id: string, providerId: string | null, createdAt: string, status: string | null) =>
     env.DB.prepare(
       `INSERT INTO email_messages (id, thread_id, direction, subject, to_addresses, sent_by_user_id, provider_message_id, created_at, delivery_status)
@@ -49,7 +49,7 @@ async function statusOf(id: string): Promise<string | null> {
 }
 
 async function bounceNotices(): Promise<Array<{ title: string; target_user_ids: string }>> {
-  const rows = await env.DB.prepare(`SELECT title, target_user_ids FROM announcements WHERE source = 'mail_bounce'`).all<{ title: string; target_user_ids: string }>();
+  const rows = await env.DB.prepare(`SELECT title, target_user_ids FROM announcements WHERE source LIKE 'mail_bounce:%'`).all<{ title: string; target_user_ids: string }>();
   return rows.results;
 }
 

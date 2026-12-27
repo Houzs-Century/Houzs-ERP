@@ -99,7 +99,7 @@ beforeEach(async () => {
   for (const t of ["email_messages", "email_threads", "email_thread_reads", "email_message_acks", "email_outbox", "email_log"]) {
     await env.DB.exec(`DELETE FROM ${t}`);
   }
-  await env.DB.exec(`DELETE FROM announcements WHERE source IN ('mail_ack', 'mail_ack_escalation')`);
+  await env.DB.exec(`DELETE FROM announcements WHERE source LIKE 'mail_ack%'`);
 });
 
 afterEach(() => {
@@ -220,7 +220,7 @@ describe("A3: needs acknowledgement", () => {
     // The mailbox belongs to the sender, who is never asked; the customer is not staff.
     expect(owed.results.map((r) => Number(r.user_id))).toEqual([ids.recipient]);
 
-    const notice = await env.DB.prepare(`SELECT target_user_ids FROM announcements WHERE source = 'mail_ack'`).first<{
+    const notice = await env.DB.prepare(`SELECT target_user_ids FROM announcements WHERE source LIKE 'mail_ack::%'`).first<{
       target_user_ids: string;
     }>();
     expect(JSON.parse(notice?.target_user_ids ?? "[]")).toEqual([ids.recipient]);
@@ -265,9 +265,9 @@ describe("A3: needs acknowledgement", () => {
     const run = await runMailAckEscalation(liveEnv, later);
     expect(run).toMatchObject({ chased: 1, people: 1, supervisors: 1 });
     const chases = await env.DB.prepare(
-      `SELECT source, target_user_ids FROM announcements WHERE source IN ('mail_ack', 'mail_ack_escalation') AND title NOT LIKE 'Please acknowledge%' ORDER BY source`,
+      `SELECT source, target_user_ids FROM announcements WHERE source LIKE 'mail_ack%' AND title NOT LIKE 'Please acknowledge%' ORDER BY source`,
     ).all<{ source: string; target_user_ids: string }>();
-    expect(chases.results.map((r) => [r.source, JSON.parse(r.target_user_ids)])).toEqual([
+    expect(chases.results.map((r) => [r.source.split("::")[0], JSON.parse(r.target_user_ids)])).toEqual([
       ["mail_ack", [ids.recipient]],
       ["mail_ack_escalation", [ids.manager]],
     ]);

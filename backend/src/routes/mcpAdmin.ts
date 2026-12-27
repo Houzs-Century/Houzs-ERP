@@ -104,7 +104,7 @@ app.post("/me/request", async (c) => {
         category: "GENERAL",
         title: `${u.name} asked to use the AI Connector`,
         body: "Approve or reject on System > AI Connector (read-only access to the ERP from Claude / ChatGPT, with their own permissions).",
-        source: "ai_connector",
+        source: `ai_connector::${id}`,
       });
     }
   } catch (e) {

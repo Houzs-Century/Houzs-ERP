@@ -30,6 +30,10 @@ describe("settleNotices", () => {
     expect([...approvals.keys()]).toEqual(["new", "other"]);
     expect([...repeated]).toEqual(["old"]);
   });
+
+  it("a notice tied to no company says so", () => {
+    expect(one({ kind: "breakdown", co: null }).companyId).toBeNull();
+  });
 });
 
 describe("seenAsItStands", () => {
@@ -56,10 +60,14 @@ describe("decidesNotice", () => {
     ["POST", "/api/scm/payment-backdate-requests/r1/approve"], ["POST", "/api/scm/product-requests/r1/reject"],
     ["PATCH", "/api/scm/product-requests/r1"], ["POST", "/api/scm/payment-vouchers/p1/approve"],
     ["POST", "/api/attendance/leave/4/review"], ["DELETE", "/api/attendance/ot/4"], ["PUT", "/api/hr/overtime/4"],
+    ["POST", "/api/scm/payment-vouchers"], ["POST", "/api/scm/delivery-problems/p1/rescheduled"], ["PATCH", "/api/fleet-maintenance/breakdowns/b1"],
+    ["PATCH", "/api/assr/7"], ["POST", "/api/assr"], ["POST", "/api/assr/7/transition"], ["POST", "/api/assr/bulk/archive"],
+    ["POST", "/api/announcements/a1/reject"], ["POST", "/api/mcp-admin/admin/requests/r1/approve"], ["POST", "/api/mcp-admin/admin/access"],
   ])("%s %s", (method, path) => expect(decidesNotice(method, path)).toBe(true));
 
   it.each([
     ["GET", "/api/scm/so-amendments/a1/approve-so"], ["POST", "/api/attendance/punch"],
     ["PATCH", "/api/scm/payment-vouchers/p1"], ["POST", "/api/scm/mfg-sales-orders"],
+    ["POST", "/api/assr/7/comments"], ["POST", "/api/announcements/a1/ack"],
   ])("not %s %s", (method, path) => expect(decidesNotice(method, path)).toBe(false));
 });

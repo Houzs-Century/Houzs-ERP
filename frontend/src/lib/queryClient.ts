@@ -65,7 +65,7 @@ export function isQuietWrite(path: string): boolean {
 onApiWrite((path) => {
   if (isQuietWrite(path)) return;
   invalidateReadCache("/api");
-  if (!path.startsWith("/api/announcements")) refreshWaitingApprovals();
+  if (!/^\/api\/announcements\/[^/]+\/ack$/.test(path)) refreshWaitingApprovals();
   void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === "uq" });
 });
 

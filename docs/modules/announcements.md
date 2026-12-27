@@ -22,13 +22,17 @@ pop-up, bell and inbox on desktop and mobile.
   number counts To do only; "Mark updates read" never touches To do; 3 days or
   overdue shows red. A new producer whose notice asks for a decision is added
   to that file, otherwise it lands in Updates.
-- An approval notice (sales / purchase order change, cancellation, backdated
-  payment, product request, payment voucher, leave / punch / overtime) follows
-  its **document**, not the ack: `lib/noticeDecisions.ts` reads the document on
-  every bell read. Undecided = To do, even past `expires_at`; the ack only
+- A To do notice follows **the thing it asks about**, not the ack: approvals
+  (sales / purchase order change, cancellation, backdated payment, product
+  request, voucher, HR request, announcement, AI Connector) and work to finish
+  (late service case, delivery problem, lorry breakdown, trade finance, email
+  to acknowledge, team acknowledgement). `source` = `<tag>:<company>:<id>`;
+  `lib/noticeDecisions.ts` reads the record on every bell read. Undecided = To do, even past `expires_at`; the ack only
   means "opened". Decided, withdrawn or passed on = Updates for 7 days with who
-  decided. A new approval notice needs its document in that query, and a route
-  that decides one belongs in `middleware/noticeDecided.ts`.
+  decided. A new To do notice needs its record in that query, and a route
+  that finishes one belongs in `middleware/noticeDecided.ts`. Not followed:
+  failed email (opened = done), sales report (own Mark read) and the
+  supervisor's email chase (the supervisor cannot open that email).
 - Human-notice approval: `DRAFT` → `PENDING_APPROVAL` → `APPROVED` (published
   and numbered) or `REJECTED` (reason required; submitter can resubmit).
   Only `APPROVED` is ever delivered — `deliverableNow()` is the single

@@ -49,12 +49,13 @@ export type BannerTranslations = {
 } | null;
 
 export type NoticeApproval = {
-  kind: "so" | "po" | "cancel" | "backdate" | "product" | "pv" | "hr";
+  kind: "so" | "po" | "cancel" | "backdate" | "product" | "pv" | "hr"
+    | "post" | "case" | "problem" | "breakdown" | "tf" | "mail" | "team" | "ai";
   state: "waiting" | "approved" | "rejected" | "withdrawn" | "moved" | "sent_back" | "cancelled" | "handled";
   by: string | null;
   byMe: boolean;
   at: string | null;
-  companyId: number;
+  companyId: number | null;
   docId: string | null;
   docNo: string | null;
 };
