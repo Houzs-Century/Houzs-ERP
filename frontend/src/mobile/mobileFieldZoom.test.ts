@@ -20,15 +20,29 @@ describe("phone fields are 16px, so iPhone Safari does not zoom in on focus", ()
 
   it.each([
     ["an input with no type", `<input class="fld-i">`],
-    ["a small inline size", `<input style="font-size: 12px">`],
     ["a text input", `<input type="text" class="fld-i">`],
     ["a date input", `<input type="date" class="fld-i">`],
     ["the search bar", `<div class="searchbar"><input></div>`],
-    ["a select", `<select class="cal-sel" style="font-size: 12px"></select>`],
+    ["a select", `<select class="cal-sel"></select>`],
     ["a textarea", `<textarea class="fld-i"></textarea>`],
     ["a rich-text editor", `<div contenteditable="true"></div>`],
   ])("%s", (_name, html) => {
     expect(sizeOf(html)).toBe("16px");
+  });
+
+  it.each([
+    ["an input", `<input style="font-size: 12px">`],
+    ["a select", `<select style="font-size: 12px"></select>`],
+    ["a textarea", `<textarea style="font-size: 12px"></textarea>`],
+  ])("overrides a small inline size on %s", (_name, html) => {
+    sizeOf(html);
+    const field = document.querySelector("input, select, textarea");
+    const winning = [...document.styleSheets]
+      .flatMap((sheet) => [...sheet.cssRules])
+      .filter((rule): rule is CSSStyleRule => "selectorText" in rule)
+      .filter((rule) => rule.style.getPropertyPriority("font-size") === "important")
+      .filter((rule) => field?.matches(rule.selectorText));
+    expect(winning.map((rule) => rule.style.getPropertyValue("font-size"))).toEqual(["16px"]);
   });
 
   it("keeps a field that is deliberately larger", () => {
