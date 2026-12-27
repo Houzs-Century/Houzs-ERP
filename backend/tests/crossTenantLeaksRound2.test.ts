@@ -542,8 +542,8 @@ describe("assertWarehouseInCompany", () => {
   const sb = (row: unknown, error?: string) => ({
     from() { return this; },
     select() { return this; },
-    eq() { return this; },
-    maybeSingle() { return Promise.resolve({ data: row, error: error ? { message: error } : null }); },
+    in() { return this; },
+    eq() { return Promise.resolve({ data: row ? [row] : [], error: error ? { message: error } : null }); },
   }) as any;
 
   test("REFUSES a warehouse the active company does not own, with 404", async () => {
@@ -553,7 +553,7 @@ describe("assertWarehouseInCompany", () => {
       expect(out.status).toBe(404);
       // Same answer as "no such warehouse": confirming someone else's id exists
       // is itself a leak.
-      expect(out.body.error).toBe("not_found_in_company");
+      expect(out.body.error).toBe("warehouse_not_in_company");
     }
   });
 

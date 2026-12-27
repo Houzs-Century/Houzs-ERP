@@ -21,7 +21,7 @@ import {
   sortSoLinesByGroupRank,
 } from '../shared/so-line-display';
 import { resolvePoBatchByItem } from './grns';
-import { assertSourceLinesInCompany } from '../lib/ref-in-company';
+import { assertSourceLinesInCompany, assertWarehouseInCompany } from '../lib/ref-in-company';
 import { assertLinkedLineItemsMatch } from '../lib/line-link-item-identity';
 import { findUnlinkedPrLines, unlinkedReturnResponse } from '../lib/return-unlinked-lines';
 import { unlinkedEditRefusal, unlinkedScanRefusal } from '../lib/unlinked-line-edit-guard';
@@ -456,7 +456,7 @@ purchaseReturns.post('/', async (c) => {
      (header grnId AND every line's grn_item_id, via isCrossCompanySource), and
      the only by-id write is the ROLLBACK of the header this handler inserted
      moments earlier. Verified 2026-08-13. */
-  const refuse = (status: 400 | 404 | 409 | 500, bodyOut: object) => { markIdempotencyNoWrite(c); return c.json(bodyOut, status); };
+  const refuse = (status: 400 | 404 | 409 | 500 | 503, bodyOut: object) => { markIdempotencyNoWrite(c); return c.json(bodyOut, status); };
   let body: Record<string, unknown>;
   try { body = (await c.req.json()) as Record<string, unknown>; } catch { return refuse(400, { error: 'invalid_json' }); }
   if (body.status === 'DRAFT') return refuse(400, { error: 'draft_status_not_supported', message: 'DRAFT was removed in migration 0078 — PRs post immediately on create.' });
@@ -500,6 +500,8 @@ purchaseReturns.post('/', async (c) => {
   }
 
   const sb = c.get('supabase'); const user = c.get('user');
+  const whCheck = await assertWarehouseInCompany(sb, repairWarehouseId, activeCompanyId(c) ?? null);
+  if (!whCheck.ok) return refuse(whCheck.status, whCheck.body);
 
   if (body.grnId) {
     const { data: srcGrn, error: srcErr } = await sb.from('grns')

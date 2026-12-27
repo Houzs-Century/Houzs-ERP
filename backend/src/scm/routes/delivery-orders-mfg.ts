@@ -1429,6 +1429,7 @@ export async function doLineConsumedQty(sb: any, doItemId: string): Promise<numb
 
 export { soDeliverableRemaining, type DeliverableLine } from '../lib/so-deliverable-remaining';
 import { soDeliverableRemaining, soDeliveredCounts, type DeliverableLine, type DeliverableCount } from '../lib/so-deliverable-remaining';
+import { assertWarehouseInCompany } from '../lib/ref-in-company';
 
 export type SoLineDelivery = { doNumber: string; qty: number; status: string };
 export async function soLineDeliveries(
@@ -1968,6 +1969,10 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
     }
   }
 
+  {
+    const whCheck = await assertWarehouseInCompany(sb, [body.warehouseId, ...items.map((it) => it.warehouseId)], activeCompanyId(c) ?? null);
+    if (!whCheck.ok) { markIdempotencyNoWrite(c); return c.json(whCheck.body, whCheck.status); }
+  }
   const headerWarehouseId = (body.warehouseId as string | undefined) ?? null;
   const stockLines = items.map((it, idx) => ({
     lineRef: String(idx),
@@ -2398,6 +2403,11 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
     .map((id) => remainingMap.get(id)!)
     .sort((a, b) => a.docNo.localeCompare(b.docNo) || (a.lineSeq - b.lineSeq) || a.soItemId.localeCompare(b.soItemId));
   const firstSoDocNo = sortedPicks[0]!.docNo;
+
+  {
+    const whCheck = await assertWarehouseInCompany(sb, body.warehouseId, doCompanyId ?? null);
+    if (!whCheck.ok) { markIdempotencyNoWrite(c); return c.json(whCheck.body, whCheck.status); }
+  }
 
   const headerWarehouseId = (body.warehouseId as string | undefined) ?? null;
   const stockLines = sortedPicks.map((line) => ({

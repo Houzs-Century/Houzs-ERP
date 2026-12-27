@@ -47,6 +47,7 @@ import {
   stampDrListSoDocNo,
   type DrLineHeader,
 } from '../lib/delivery-return-list-read';
+import { assertWarehouseInCompany } from '../lib/ref-in-company';
 
 export const deliveryReturns = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryReturns.use('*', supabaseAuth);
@@ -509,6 +510,8 @@ export const createDeliveryReturnHandler = async (c: Context<{ Bindings: Env; Va
   }
 
   const sb = c.get('supabase'); const user = c.get('user');
+  const whCheck = await assertWarehouseInCompany(sb, body.warehouseId, activeCompanyId(c) ?? null);
+  if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
 
   {
     const codeCheck = await validateItemCodes(sb, items.map((it) => it.itemCode as string | null | undefined), activeCompanyId(c));
