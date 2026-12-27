@@ -132,8 +132,8 @@ go through `/api/scm/grns`.
   insert refuses (`relocate_failed`, warehouse unchanged); a failed header save
   after it moves the stock back (`relocate_stranded` if that also fails). The OUT
   names the GRN's own receipt (empties exactly its lot); both rows carry that lot's
-  batch and the IN its exact cost; a unit no receipt lot accounts for is refused
-  (`409 receipt_lot_not_found`); the GRN's placements on old-warehouse racks come off and
+  batch and the IN its exact cost; a unit no longer in that lot (used, or not
+  traceable) refuses the change (`409 goods_already_moved`); the GRN's placements on old-warehouse racks come off and
   line rack choices there are cleared (`lib/grn-relocation.ts`).
 - Service/freight lines never create inventory movements (goods lines only); their
   amount is pooled and spread across goods lines by the header's `allocation_method`.
