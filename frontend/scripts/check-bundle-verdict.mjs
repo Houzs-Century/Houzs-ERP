@@ -24,6 +24,7 @@ import {
   evaluateAll,
   formatResult,
   explainResult,
+  sameChunkRaw,
 } from "./lib/bundle-verdict.mjs";
 
 const CEILING = 1800 * KB;
@@ -182,4 +183,13 @@ test("evaluateAll passes a docs-only PR on an over-budget main across every metr
   ]);
   assert.equal(failed, false);
   assert.equal(results[1].reason, REASON.OVER_ON_MAIN);
+});
+
+test("the largest chunk is compared with its own base chunk when a hash has a dash", () => {
+  const base = [
+    { name: "xlsx-B_4xT-Ei.js", raw: 483969 },
+    { name: "xlsx-7xcWkwLw.js", raw: 300 },
+  ];
+  assert.equal(sameChunkRaw(base, "xlsx-BV6mEfyn.js"), 483969);
+  assert.equal(sameChunkRaw(base, "jspdf-AAAAAAAA.js"), null);
 });

@@ -103,7 +103,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "n
 import { gzipSync } from "node:zlib";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KB, evaluateAll, formatResult, explainResult, VERDICT, REASON } from "./lib/bundle-verdict.mjs";
+import { KB, chunkKey, sameChunkRaw, evaluateAll, formatResult, explainResult, VERDICT, REASON } from "./lib/bundle-verdict.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIST = join(HERE, "..", "dist");
@@ -396,10 +396,6 @@ function readInitialChunks(dir, assetsName = resolveAssetsDirName(dir)) {
 // Chunk file names carry a content hash, so they are useless as a key across two
 // builds. Strip the hash so `Projects-a1b2c3d4.js` on main and
 // `Projects-99887766.js` on the PR are recognised as the same chunk.
-function chunkKey(name) {
-  return name.replace(/-[A-Za-z0-9_]{8,}\.js$/, ".js");
-}
-
 function measure(dir) {
   // Resolved per directory, not from the top-level constant: `--dist` and the
   // baseline build can come from a different commit, and during the assets ->
@@ -489,8 +485,7 @@ if (baselinePath) {
 // exists, else main's largest.
 function baselineLargestRaw() {
   if (!baseline?.chunks) return baseline?.largestRaw ?? null;
-  const same = baseline.chunks.find((c) => c.key === chunkKey(current.largestName));
-  return same ? same.raw : baseline.largestRaw;
+  return sameChunkRaw(baseline.chunks, current.largestName) ?? baseline.largestRaw;
 }
 
 console.log(`\nBundle size report (${assetsDir}/*.js)\n`);
