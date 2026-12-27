@@ -11,7 +11,12 @@ function recorder(failOn: RegExp) {
     if (failOn.test(text)) { aborted = true; return Promise.reject(new Error('fn_reverse_do_out refused')); }
     return Promise.resolve([{ n: 1, movement_id: 'm-new' }]);
   };
-  return { sql: { unsafe } as unknown as Parameters<typeof pgTransactionSupabase>[0], statements };
+  const savepoint = async (run: (inner: { unsafe: typeof unsafe }) => PromiseLike<unknown>) => {
+    statements.push('SAVEPOINT driver');
+    try { return await run({ unsafe }); }
+    catch (e) { await unsafe('ROLLBACK TO SAVEPOINT driver'); throw e; }
+  };
+  return { sql: { unsafe, savepoint } as unknown as Parameters<typeof pgTransactionSupabase>[0], statements };
 }
 
 describe('stock RPCs run under their own savepoint inside runScmPgCommand (DO cancel fallback, 4A)', () => {

@@ -2,7 +2,7 @@ import {
   soEditLeaseRefusal, soEditLeaseTakeoverAllowed, type SoEditLeaseRefusal,
 } from './so-edit-lease';
 import { inheritAuditSession } from '../../services/audit-session';
-import type { Sql } from 'postgres';
+import type { Sql, TransactionSql } from 'postgres';
 import { parsePgrestInList } from './pgrest-in-list';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
 import { recordStep } from '../../lib/step-timing';
@@ -42,21 +42,13 @@ async function serialOnTransaction<T>(sql: Sql, operation: () => Promise<T>): Pr
 
 /** A stock RPC whose failure the caller handles (a DO cancel falls back from
  *  fn_reverse_do_out to fn_return_do_units_at_cost) must not abort the whole
- *  transaction, so it runs under its own savepoint like every table statement. */
-export async function rpcUnderSavepoint<T>(sql: Sql, run: () => Promise<T>): Promise<T> {
+ *  transaction. It has to be the driver's own savepoint: postgres.js rejects a
+ *  begin() at its end for any query that failed in it, even one a hand-written
+ *  ROLLBACK TO SAVEPOINT had already recovered. */
+export async function rpcUnderSavepoint<T>(sql: Sql, run: (inner: Sql) => PromiseLike<T>): Promise<T> {
   return serialOnTransaction(sql, async () => {
     await settleScmStatements(sql);
-    const savepoint = `scm_rpc_${++savepointSequence}`;
-    await sql.unsafe(`SAVEPOINT ${savepoint}`);
-    try {
-      const out = await run();
-      await sql.unsafe(`RELEASE SAVEPOINT ${savepoint}`);
-      return out;
-    } catch (error) {
-      await sql.unsafe(`ROLLBACK TO SAVEPOINT ${savepoint}`);
-      await sql.unsafe(`RELEASE SAVEPOINT ${savepoint}`);
-      throw error;
-    }
+    return await (sql as unknown as TransactionSql).savepoint(async (inner) => await run(inner as unknown as Sql)) as T;
   });
 }
 
@@ -456,9 +448,9 @@ export const pgTransactionSupabase = (sql: Sql) => ({
     }
     if (name === 'fn_reverse_do_out' || name === 'fn_reverse_dropship_do_out') {
       try {
-        const rows = await rpcUnderSavepoint(sql, () => (name === 'fn_reverse_do_out'
-          ? sql.unsafe('SELECT scm.fn_reverse_do_out($1::uuid, $2::uuid, $3::boolean) AS n', [args.p_do_id, args.p_performed_by ?? null, args.p_batched_only === true] as never[])
-          : sql.unsafe('SELECT scm.fn_reverse_dropship_do_out($1::uuid, $2::uuid) AS n', [args.p_do_id, args.p_performed_by ?? null] as never[])));
+        const rows = await rpcUnderSavepoint(sql, (inner) => (name === 'fn_reverse_do_out'
+          ? inner.unsafe('SELECT scm.fn_reverse_do_out($1::uuid, $2::uuid, $3::boolean) AS n', [args.p_do_id, args.p_performed_by ?? null, args.p_batched_only === true] as never[])
+          : inner.unsafe('SELECT scm.fn_reverse_dropship_do_out($1::uuid, $2::uuid) AS n', [args.p_do_id, args.p_performed_by ?? null] as never[])));
         return { data: (rows as Array<{ n?: number }>)[0]?.n ?? 0, error: null };
       } catch (e) {
         return { data: null, error: { message: e instanceof Error ? e.message : String(e) } };
@@ -466,7 +458,7 @@ export const pgTransactionSupabase = (sql: Sql) => ({
     }
     if (name === 'fn_return_do_units_at_cost') {
       try {
-        const rows = await rpcUnderSavepoint(sql, () => sql.unsafe(
+        const rows = await rpcUnderSavepoint(sql, (inner) => inner.unsafe(
           'SELECT * FROM scm.fn_return_do_units_at_cost($1::uuid, $2::uuid, $3::text, $4::text, $5::text, $6::integer, $7::integer, $8::uuid, $9::text)',
           [args.p_do_id, args.p_warehouse_id, args.p_product_code, args.p_variant_key ?? '', args.p_batch_no ?? null,
             args.p_qty, args.p_correction_seq ?? null, args.p_performed_by ?? null, args.p_notes ?? null] as never[],
