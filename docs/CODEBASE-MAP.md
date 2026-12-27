@@ -108,9 +108,9 @@ suite a gate now, not its presence in this sequence.
   `/portal`, `/reset` and `/invite` bypass the staff `AuthGate` entirely, so public
   pages never download the dashboard bundle. Also the canonical-domain redirect and
   the view-as token hand-off.
-- `src/auth/AuthScreens.tsx` — where the two surfaces split: `useIsMobile()` decides
-  whether the desktop `<App/>` route tree mounts or the mobile shell does. Read §7
-  before assuming a page exists on both.
+- `src/auth/AuthGate.tsx` — where the two surfaces split: `useShellIsMobile()` decides
+  whether the desktop `<App/>` route tree mounts or the mobile shell does, and a touch
+  device keeps that answer until reload so folding or rotating loses no work. Read §7.
 - `src/App.tsx` — the entire desktop route table plus the guard components
   (`Guard`, `PageGuard`, `ScmGuard`, and the purpose-built ones). Every page is
   `React.lazy`. Guards are documented in place; the docblocks explain WHY a cohort
@@ -321,8 +321,8 @@ duplicate `public.lorries` once; this module does NOT repeat that.
 
 ## 7. Desktop and mobile are two surfaces over one logic layer
 
-The phone does not render the desktop tree. `useIsMobile()` in
-`auth/AuthScreens.tsx` mounts `mobile/MobileApp.tsx` INSTEAD of `<App/>`, and
+The phone does not render the desktop tree. `useShellIsMobile()` in
+`auth/AuthGate.tsx` mounts `mobile/MobileApp.tsx` INSTEAD of `<App/>`, and
 `MobileApp` is a `useState` screen machine, not a router — `mobile/mobileRoute.ts`
 is what maps a URL onto a mobile destination, and its header explains what happens
 when that mapping is missing (every URL used to render the Sales Orders list under

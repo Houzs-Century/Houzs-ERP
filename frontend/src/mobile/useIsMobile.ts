@@ -29,6 +29,18 @@ export function useIsMobile(breakpoint = 1024): boolean {
   return mobile;
 }
 
+/** Which SHELL the page shows. On a touch device the answer given when the page
+ *  opened is kept until it is closed or reloaded: rotating, unfolding or resizing
+ *  split view across the breakpoint would otherwise swap the whole tree and throw
+ *  away what was typed, chosen or photographed. A mouse browser and the
+ *  `?mobile=` override answer exactly as useIsMobile does. Layout choices inside
+ *  a shell keep using useIsMobile, which follows the width. */
+export function useShellIsMobile(): boolean {
+  const live = useIsMobile();
+  const [opened] = useState(() => ({ mobile: live, held: isTouchDevice() }));
+  return opened.held && readForcedOverride() == null ? opened.mobile : live;
+}
+
 function isTouchDevice(): boolean {
   try {
     return (

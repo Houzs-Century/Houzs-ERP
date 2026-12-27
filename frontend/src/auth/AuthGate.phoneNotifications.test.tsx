@@ -14,7 +14,7 @@ vi.mock("../api/client", async (orig) => ({
   ...(await orig<typeof import("../api/client")>()),
   api: { get, post, put: vi.fn(), patch: vi.fn(), del: vi.fn(), putBinary: vi.fn(), fetchBlobUrl: vi.fn() },
 }));
-vi.mock("../mobile/useIsMobile", () => ({ useIsMobile: () => isPhone.current, isMobileViewportNow: () => isPhone.current }));
+vi.mock("../mobile/useIsMobile", () => ({ useIsMobile: () => isPhone.current, useShellIsMobile: () => isPhone.current, isMobileViewportNow: () => isPhone.current }));
 vi.mock("./AuthContext", () => ({
   useAuth: () => ({
     user: { id: 7, name: "Worker", permissions: [], permissions_set: new Set(), capabilities: [] },

@@ -147,6 +147,22 @@ describe("MobilePOD — the customer's signature reaches the payload", () => {
     expect(String(body.signatureData).length).toBeGreaterThan(2000);
   });
 
+  it("ink lands under the finger after the pad is widened by unfolding", () => {
+    const { container } = wrap();
+    const canvas = pad(container);
+    canvas.width = 300;
+    canvas.height = 64;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 64 } as DOMRect);
+    ctx2d.moveTo.mockClear();
+    ctx2d.lineTo.mockClear();
+
+    fireEvent(canvas, new MouseEvent("pointerdown", { bubbles: true, clientX: 400, clientY: 20 }));
+    fireEvent(canvas, new MouseEvent("pointermove", { bubbles: true, clientX: 500, clientY: 30 }));
+
+    expect(ctx2d.moveTo).toHaveBeenCalledWith(200, 20);
+    expect(ctx2d.lineTo).toHaveBeenCalledWith(250, 30);
+  });
+
   it("an untouched pad sends NO signature key at all", async () => {
     const { container } = wrap();
     expect(pad(container)).toBeTruthy();
