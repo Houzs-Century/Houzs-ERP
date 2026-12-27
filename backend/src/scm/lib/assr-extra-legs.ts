@@ -93,7 +93,7 @@ export function assrExtraLegsSql(c: CompanyScopeCtx, recentClosedSince: string):
 export function synthExtraLegCase(row: AssrExtraLegRow): AssrBoardUnionRow {
   const base: AssrBoardUnionRow = {
     id: row.id, assr_no: row.assr_no, company_id: row.company_id, doc_no: row.doc_no,
-    status: row.status, stage: null, customer_name: row.customer_name, phone: row.phone, location: null,
+    status: row.status, stage: null, sub_status: null, customer_name: row.customer_name, phone: row.phone, location: null,
     customer_pickup_at: null, inspection_visit_at: null, inspection_by: null, do_date: null,
     delivery_by: null, pickup_by: null, pickup_pic: null, actual_pickup_at: null,
     actual_inspection_at: null, actual_delivery_at: null,
