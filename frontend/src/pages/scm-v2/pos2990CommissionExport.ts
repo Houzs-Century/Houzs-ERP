@@ -6,9 +6,10 @@
 //     says the same), the total;
 //   · the details: each salesperson's orders and a manager's override, closing on
 //     their summary line, and their KPI items rule by rule with the orders behind
-//     them; the changes to closed periods' orders paid here, when there are any.
+//     them; the delivery fees not collected and the changes to closed periods'
+//     orders paid here, when there are any.
 // Excel: a sheet each. PDF: the summary, each salesperson from a new page with
-// the period on it, then the changes. The file can be the summary alone. A closed
+// the period on it, then the fees and the changes. The file can be the summary alone. A closed
 // period exports its stored figures, as the page shows them. Pure: the page hands
 // it what it shows; eventCommissionXlsx / eventCommissionPdf lay it out, as for
 // Event Commission.
@@ -140,9 +141,41 @@ const carryTab = (closed: boolean): string => (closed ? 'Changes paid from earli
 export const POS2990_HOW_PAID = 'The percentage is paid on Products: goods less delivery, service lines and the add-on of anything that earned a KPI item, '
   + 'which earns a fixed amount instead.';
 
+const FEE_TITLE = 'Delivery fee deductions';
+type FeeOrder = { person: Person; order: CommissionOrderRow; centi: number; reason: string };
+const feeOrdersOf = (view: CommissionTabView): FeeOrder[] =>
+  peopleOf(view).flatMap((person) => person.row.orders.flatMap((order) =>
+    (order.deliveryFee ? [{ person, order, centi: order.deliveryFee.centi, reason: order.deliveryFee.reason }] : [])))
+    .sort((a, b) => a.order.docNo.localeCompare(b.order.docNo));
+
+/** The orders whose delivery fee was not collected (owner 2026-12-23): product sales before it, the fee taken off, after it. */
+function feeBlock(view: CommissionTabView): EcBlock | null {
+  const fees = feeOrdersOf(view);
+  if (fees.length === 0) return null;
+  const taken = fees.reduce((s, f) => s + f.centi, 0);
+  const after = fees.reduce((s, f) => s + f.order.productsCenti, 0);
+  return {
+    title: FEE_TITLE,
+    note: 'The delivery fee was not collected on these orders, so it is taken off the salesperson\'s Products and counted as Service. The orders themselves are unchanged.',
+    columns: [text('Order'), day('SO date'), text('Salesperson'), money('Products before'), money('Deduction'), money('Products after'), text('Why')],
+    rows: [
+      ...fees.map((f): EcRow => ({
+        kind: 'row',
+        cells: [f.order.docNo, f.order.soDate, f.person.name, rm(f.order.productsCenti + f.centi), rm(-f.centi), rm(f.order.productsCenti), f.reason],
+      })),
+      { kind: 'total', cells: [`Total · ${countText(fees.length, 'order')}`, null, null, rm(after + taken), rm(-taken), rm(after), null] },
+    ],
+  };
+}
+
 function whatToKnow(view: CommissionTabView, part: EcPart): string[] {
   const t = view.totals;
   const notes: string[] = [];
+  const fees = feeOrdersOf(view);
+  if (fees.length > 0) {
+    notes.push(`Products is RM ${fmtRm(fees.reduce((s, f) => s + f.centi, 0))} lower for the delivery fee not collected on ${countText(fees.length, 'order')}, counted as Service instead`
+      + `${part === 'full' ? ` (listed under ${FEE_TITLE})` : ''}.`);
+  }
   if (t.carriedCenti !== 0) {
     const amount = `RM ${fmtRm(Math.abs(t.carriedCenti))}`;
     const listed = part === 'full' && view.report.carry ? ` (listed under ${carryTitle(view.closed !== null)})` : '';
@@ -292,7 +325,7 @@ export const pos2990Meta = (input: Pos2990ExportInput): Array<{ label: string; v
 export const pos2990FileBase = (report: Pick<CommissionReport, 'from' | 'to'>, part: EcPart): string =>
   `2990-commission-${report.from}-to-${report.to}${part === 'summary' ? '-summary' : ''}`;
 
-/** Excel: Summary; with the details, Orders, KPI items and the changes after a close, a sheet each (a sheet with no line is left out).
+/** Excel: Summary; with the details, Orders, KPI items the delivery fees not collected and the changes after a close, a sheet each (a sheet with no line is left out).
     Each sheet's table starts at its header, so the header is the last of the rows that stay put. */
 export function pos2990Sheets(input: Pos2990ExportInput): EcSheet[] {
   const { view, part } = input;
@@ -308,16 +341,18 @@ export function pos2990Sheets(input: Pos2990ExportInput): EcSheet[] {
   const listed = people.filter(hasDetails);
   const closed = view.closed !== null;
   const kpi = kpiSheetBlock(listed);
+  const fees = feeBlock(view);
   const carry = carryBlock(view);
   return [
     summary, oneTable('Orders', 'orders by salesperson', ordersSheetBlock(listed, closed)),
     ...(kpi ? [oneTable('KPI items', 'KPI items by salesperson', kpi)] : []),
+    ...(fees ? [oneTable(FEE_TITLE, 'delivery fee deductions', fees)] : []),
     ...(carry ? [oneTable(carryTab(closed), carryTitle(closed).toLowerCase(), carry)] : []),
   ];
 }
 
 /** PDF: the summary, what to know of it above its table so a page never holds notes alone; then each salesperson
-    from a new page, and last the changes after a close. */
+    from a new page, and last the delivery fees not collected and the changes after a close. */
 export function pos2990Sections(input: Pos2990ExportInput): EcSection[] {
   const { view, part } = input;
   const people = peopleOf(view);
@@ -325,9 +360,11 @@ export function pos2990Sections(input: Pos2990ExportInput): EcSection[] {
   const bySalesperson: EcBlock = { ...bySalespersonBlock(view, people), title: '', note: whatToKnow(view, part).join('\n') || null };
   const summary: EcSection = { heading: null, newPage: false, blocks: levels ? [bySalesperson, levels] : [bySalesperson], notes: [] };
   if (part === 'summary') return [summary];
+  const fees = feeBlock(view);
   const carry = carryBlock(view);
   return [
     summary, ...people.filter(hasDetails).map((p) => personSection(p, view)),
+    ...(fees ? [{ heading: fees.title, newPage: true, blocks: [{ ...fees, title: '' }], notes: [] }] : []),
     ...(carry ? [{ heading: carry.title, newPage: true, blocks: [{ ...carry, title: '' }], notes: [] }] : []),
   ];
 }

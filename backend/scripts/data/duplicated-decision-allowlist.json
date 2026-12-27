@@ -2042,18 +2042,18 @@
     },
     {
       "check": "D1",
-      "key": "CANCELLED,DRAFT,ON_HOLD|backend/src/scm/shared/hr-commission.ts frontend/src/vendor/pos2990/lib/commission-revenue.ts frontend/src/vendor/pos2990/shared/hr-commission.ts",
+      "key": "CANCELLED,DRAFT,ON_HOLD|backend/src/scm/shared/hr-commission.ts frontend/src/vendor/pos2990/shared/hr-commission.ts frontend/src/vendor/pos2990/shared/pos/commission-revenue.ts",
       "why": "TWO SCHEMES by the owner's pick B (2026-12-09): Houzs's own commission engine (backend/src/scm/shared/hr-commission.ts) and 2990's, which is a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. The two 2990 homes are the POS's own pair. Which order statuses earn commission is decided per company; a divergence is a business choice, not a rule missed at one place."
     },
     {
       "check": "D1",
-      "key": "ACCESSORIES,BEDFRAME,MATTRESS_SOFA,OTHERS|frontend/src/vendor/pos2990/lib/commission-revenue-queries.ts frontend/src/vendor/pos2990/lib/commission-revenue.ts",
+      "key": "ACCESSORIES,BEDFRAME,MATTRESS_SOFA,OTHERS|frontend/src/vendor/pos2990/shared/pos/commission-orders.ts frontend/src/vendor/pos2990/shared/pos/commission-revenue.ts",
       "why": "The revenue split 2990's POS report shows; both homes are a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here."
     },
     {
       "check": "D1",
-      "key": "CATEGORY,FABRIC,PRODUCT,SPECIAL|backend/src/scm/routes/hr.ts frontend/src/vendor/pos2990/components/opex/KpiRuleDrawer.tsx",
-      "why": "The KPI rule kinds of two schemes (owner pick B, 2026-12-09): Houzs's HR route (backend/src/scm/routes/hr.ts) and 2990's rule drawer, a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. 2990's rules are saved by 2990's API, never by hr.ts, so the lists answer for different companies."
+      "key": "CATEGORY,FABRIC,PRODUCT,SPECIAL|backend/src/scm/routes/hr.ts frontend/src/vendor/pos2990/shared/pos/kpi-rule-targets.ts",
+      "why": "The KPI rule kinds of two schemes (owner pick B, 2026-12-09): Houzs's HR route (backend/src/scm/routes/hr.ts) and 2990's rule picker, a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. 2990's rules are saved by 2990's API, never by hr.ts, so the lists answer for different companies."
     },
     {
       "check": "D2",

@@ -116,6 +116,10 @@
 }
 .footGroup { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .footError { flex-basis: 100%; }
+@media (max-width: 767px) {
+  .panelHead { padding-top: calc(var(--edge-top) + 8px); }
+  .panelFoot { padding-bottom: calc(var(--edge-bottom) + 4px); }
+}
 
 .section { display: flex; flex-direction: column; gap: var(--space-3); }
 .sectionTitle {

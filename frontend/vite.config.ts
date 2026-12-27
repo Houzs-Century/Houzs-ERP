@@ -127,6 +127,12 @@ export default defineConfig(({ mode }) => {
           ),
         },
         {
+          find: /^@2990s\/shared\/pos\/(.+)$/,
+          replacement: `${fileURLToPath(
+            new URL("./src/vendor/pos2990/shared/pos", import.meta.url)
+          )}/$1.ts`,
+        },
+        {
           find: /^@2990s\/shared$/,
           replacement: fileURLToPath(
             new URL("../shared/src/vendor/shared/index.ts", import.meta.url)
