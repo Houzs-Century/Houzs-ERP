@@ -128,7 +128,15 @@ delivery's status: after a reviewer has completed it, it still shows as done.
 
 1. Deploy this code.
 2. Set the two Worker settings.
-3. `backend/scripts/setup-store-review-demo.mjs`, `MODE=plan` first, then
+3. **Finish Houzs Connect's set-up first** (its double-click,
+   `scripts/store-review-setup.command` in `houzs-connect`), or at least have both
+   `STORE_REVIEW_EMAIL` and `STORE_REVIEW_COMPANY_CODE` set on Connect's Worker.
+   Do this before the plan and apply below, which create the `DEMO` company.
+   Without them, Connect's next copy from the ERP creates `DEMO` there, adds every
+   staff member who has all companies to it, and copies the review account in as
+   an ordinary read-only member with no Connect lock: that login would open
+   Connect unlocked once its password is set. Use the same address in both.
+4. `backend/scripts/setup-store-review-demo.mjs`, `MODE=plan` first, then
    `MODE=apply`, run from Actions, **Run a backend script on production**
    (`run-script.yml`). First add the Actions secret `STORE_REVIEW_EMAIL`
    (Production environment) holding the same address as the Worker setting.
@@ -145,7 +153,7 @@ delivery's status: after a reviewer has completed it, it still shows as done.
    that both Worker settings say the same as what it was given. Its tests run it
    on a throwaway local database holding only the tables it touches
    (`tests-pg/storeReviewDemoSetup.pg.test.ts`).
-4. Press **Forgot password** for that address and set the password from the
+5. Press **Forgot password** for that address and set the password from the
    mail. The login is still `invited`, so the mail is an **invitation** ("You're
    invited to ...", good for 14 days), not a password reset. It is sent only if
    all of these hold: the address is a mailbox somebody can read; the Worker has
@@ -158,11 +166,11 @@ delivery's status: after a reviewer has completed it, it still shows as done.
    developer tools' Network tab and look at any call outside the list (for
    example notifications): it must be **403** with code `store_review_scope`. A
    200 means the lock is not on: disable the account.
-5. The same script with `env` set to
+6. The same script with `env` set to
    `STORE_REVIEW_COMPANY_CODE=DEMO;STEP=retire-driver` (`plan`, then `apply`
    with the same `confirm`), so the Fleet driver row the login
    was given leaves the real pickers. Until then that row is visible to staff.
-6. Sign in on a phone and walk the delivery and punch screens.
+7. Sign in on a phone and walk the delivery and punch screens.
 
 Do not invite this account from the Team screen: it puts a new member in Houzs
 Century unless another company is picked. Keep the position Outsource
