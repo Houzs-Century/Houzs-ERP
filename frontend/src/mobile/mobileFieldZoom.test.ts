@@ -21,7 +21,7 @@ describe("phone fields are 16px, so iPhone Safari does not zoom in on focus", ()
   it.each([
     ["an input with no type", `<input class="fld-i">`],
     ["a text input", `<input type="text" class="fld-i">`],
-    ["a date input", `<input type="date" class="fld-i">`],
+    ["a native picker", `<input type="time" class="fld-i">`],
     ["the search bar", `<div class="searchbar"><input></div>`],
     ["a select", `<select class="cal-sel"></select>`],
     ["a textarea", `<textarea class="fld-i"></textarea>`],
