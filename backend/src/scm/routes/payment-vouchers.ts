@@ -976,7 +976,7 @@ export const postPaymentVoucherHandler = async (c: any) => {
     if (r.status === 'account_invalid') {
       return c.json({
         error: 'account_invalid',
-        message: `Not posted: ${r.reason}. Fix the account in the Chart of Accounts, or Reject this voucher back to Draft and change the account, then approve it again.`,
+        message: `Not posted: ${r.reason}. Reject this voucher back to Draft, change the account, then approve it again.`,
         reason: r.reason,
       }, 409);
     }

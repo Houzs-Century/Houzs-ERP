@@ -133,6 +133,7 @@ describe('a chart refusal at posting is a sentence, not a server fault', () => {
     expect(body.error).toBe('account_invalid');
     expect(body.message).toContain('310-0100 is a parent header');
     expect(body.message).toContain('approve it again');
+    expect(body.message.length).toBeLessThan(200);
     expect(tables.journal_entries).toHaveLength(0);
   });
 });
