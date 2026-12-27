@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { abortableDelay, combineAbortSignals } from "./abort";
+import { abortableDelay, combineAbortSignals, retryWaitMs } from "./abort";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -7,6 +7,16 @@ afterEach(() => {
 });
 
 describe("abort utilities", () => {
+  test("screens that failed together do not ask again together", () => {
+    for (const attempt of [0, 1, 2, 3]) {
+      const waits = Array.from({ length: 200 }, () => retryWaitMs(attempt));
+      const base = 600 + attempt * 1200;
+      expect(Math.min(...waits)).toBeGreaterThanOrEqual(base * 0.75);
+      expect(Math.max(...waits)).toBeLessThanOrEqual(base * 1.5);
+      expect(Math.max(...waits) - Math.min(...waits)).toBeGreaterThan(base * 0.5);
+    }
+  });
+
   test("either caller or deadline aborts the combined signal", () => {
     const caller = new AbortController();
     const deadline = new AbortController();

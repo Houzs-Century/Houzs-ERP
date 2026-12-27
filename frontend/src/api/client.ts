@@ -17,7 +17,7 @@ import {
   requestIdFromError,
   requestIdFromResponse,
 } from "../lib/requestCorrelation";
-import { abortableDelay, abortReason, combineAbortSignals } from "../lib/abort";
+import { abortableDelay, abortReason, combineAbortSignals, retryWaitMs } from "../lib/abort";
 import { openLoadedTab } from "../lib/openLoadedTab";
 
 export { requestIdFromError } from "../lib/requestCorrelation";
@@ -362,17 +362,17 @@ async function request<T>(path: string, opts?: RequestInit): Promise<T> {
           continue;
         }
         if (e.status === 503 && method === "GET" && attempt < retries) {
-          await abortableDelay(600 + attempt * 1200, opts?.signal);
+          await abortableDelay(retryWaitMs(attempt), opts?.signal);
           continue;
         }
         if (isColdPool503(e) && method !== "GET" && attempt < COLD_POOL_RETRIES) {
-          await abortableDelay(600 + attempt * 1200, opts?.signal);
+          await abortableDelay(retryWaitMs(attempt), opts?.signal);
           continue;
         }
         throw e;
       }
       if (attempt < retries) {
-        await abortableDelay(600 + attempt * 1200, opts?.signal);
+        await abortableDelay(retryWaitMs(attempt), opts?.signal);
         continue;
       }
       if (!isGet) {
