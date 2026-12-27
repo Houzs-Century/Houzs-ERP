@@ -20,6 +20,7 @@
 
 export const DO_RETURN_NOTES = 'Resync: line qty reduced / line deleted (shipped DO).';
 export const DO_RAISE_NOTES = 'Resync: line qty increased / line added (shipped DO).';
+export const DO_REVERSE_NOTES = 'Delivery order reversed - stock returned to shelf.';
 
 const DO_LINE_TAG = /\[DO line ([^\]]+)\]/;
 /** A movement's note, naming the DO line whose edit caused it. */
@@ -88,7 +89,7 @@ export function splitReturnByBatch(
  *  matches a function by its argument names; one wrong name is "function not
  *  found", which is how this call failed for three months. Pinned by
  *  tests/doResyncReturnContract.test.ts against the latest migration. */
-export function returnAtCostArgs(doId: string, r: DoUnitReturn, performedBy: string | null, editedLineId: string | null): Record<string, unknown> {
+export function returnAtCostArgs(doId: string, r: DoUnitReturn, performedBy: string | null, notes: string): Record<string, unknown> {
   return {
     p_do_id: doId,
     p_warehouse_id: r.warehouse_id,
@@ -98,20 +99,20 @@ export function returnAtCostArgs(doId: string, r: DoUnitReturn, performedBy: str
     p_qty: r.qty,
     p_correction_seq: r.correction_seq,
     p_performed_by: performedBy ?? null,
-    p_notes: noteForDoLine(DO_RETURN_NOTES, editedLineId),
+    p_notes: notes,
   };
 }
 
 /** Return each bucket's units at original lot cost. Buckets are independent, so
  *  one failure does not stop the rest. Never throws. */
 export async function returnDoUnitsAtCost(
-  sb: any, doId: string, returns: DoUnitReturn[], performedBy: string | null, editedLineId: string | null,
+  sb: any, doId: string, returns: DoUnitReturn[], performedBy: string | null, notes: string,
 ): Promise<{ handled: DoUnitReturn[]; failed: Array<{ ret: DoUnitReturn; reason: string }> }> {
   const handled: DoUnitReturn[] = [];
   const failed: Array<{ ret: DoUnitReturn; reason: string }> = [];
   for (const r of returns) {
     try {
-      const { error } = await sb.rpc('fn_return_do_units_at_cost', returnAtCostArgs(doId, r, performedBy, editedLineId));
+      const { error } = await sb.rpc('fn_return_do_units_at_cost', returnAtCostArgs(doId, r, performedBy, notes));
       if (error) failed.push({ ret: r, reason: error.message ?? 'unknown' });
       else handled.push(r);
     } catch (e) {

@@ -106,6 +106,23 @@ export function pairReversalRows<T extends PairableRow>(rows: ReadonlyArray<T>, 
   return out;
 }
 
+/** The document's own additions, each cut to what its lot still holds (by
+ *  movement id), so pairReversalRows never names units already used. A
+ *  movement with no entry in `lotLeft` is left as it is. */
+export function capAdditions(docMoves: ReadonlyArray<DocMove>, lotLeft: ReadonlyMap<string, number>): DocMove[] {
+  const named = new Map<string, number>();
+  for (const m of docMoves) {
+    if (m.reverses_movement_id) named.set(m.reverses_movement_id, (named.get(m.reverses_movement_id) ?? 0) + Math.abs(Number(m.qty) || 0));
+  }
+  return docMoves.map((m) => {
+    const left = lotLeft.get(m.id);
+    if (m.reverses_movement_id || directionOf(m) !== 'add' || left === undefined) return m;
+    const already = named.get(m.id) ?? 0;
+    const unnamed = Math.max(0, Math.abs(Number(m.qty) || 0) - already);
+    return { ...m, qty: already + Math.min(unnamed, Math.max(0, left)) };
+  });
+}
+
 /** The document's own movements, for pairReversalRows. null = the read failed. */
 export async function loadDocMoves(
   sb: Db, args: { sourceDocTypes: ReadonlyArray<string>; docId: string; companyId: number | null },

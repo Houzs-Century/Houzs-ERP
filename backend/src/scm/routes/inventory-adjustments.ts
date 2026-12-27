@@ -30,7 +30,8 @@
 //   GET    /:id/cancel-preview, POST /:id/cancel, POST /:id/reopen  (stock-adjustment-cancel.ts)
 //
 // EDIT writes one signed ADJUSTMENT per (item, variant, batch) bucket whose net
-// changed (new net - what the document already moved), not a reverse-all +
+// changed (new net - what the document already moved), naming the movements
+// it undoes (owner decision 2026-12-02, 4A), not a reverse-all +
 // re-post: the trigger never sees an intermediate state, and a bucket the edit
 // did not touch gets no movement. A bucket that would take out more than it
 // holds is refused before anything is written.
@@ -66,6 +67,8 @@ import {
   type Bucket,
   type BucketDelta,
 } from '../lib/stock-adjustment-doc';
+import { adjustmentDeltaRows, ownLotsLeft, ownLotShortMessage } from '../lib/adjustment-reversal';
+import type { DocMove } from '../lib/reversal-pairing';
 import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
 import { heldGoods, heldOrderOf, type HeldGoods } from '../lib/ds-held-goods';
 import { isDsBatch, mintDsNumbers, insertDsTags, voidDsTagsOf, syncDsTagQty, dsHeldRefusal, planDsSlots, isBulkDsCategory, loadDsCategories } from '../lib/dead-stock-tags';
@@ -130,7 +133,7 @@ export async function splitPooled(db: ScopedDb, c: Ctx, warehouseId: string, row
   if (pooling === false) return rows;
   const out: MovementRow[] = [];
   for (const r of rows) {
-    if (r.qty >= 0 || r.batch_no != null) { out.push(r); continue; }
+    if (r.qty >= 0 || r.batch_no != null || r.reverses_movement_id) { out.push(r); continue; }
     // eslint-disable-next-line no-await-in-loop -- one read per no-batch write-off line
     const lots = await poolLots(db, c, warehouseId, { item_code: r.item_code, variant_key: r.variant_key, batch_no: null });
     for (const d of splitPoolDraw(lots, -r.qty, pooling)) out.push({ ...r, batch_no: d.batch_no, qty: -d.qty });
@@ -167,7 +170,10 @@ export async function performerStaffId(c: Ctx & { get(k: 'houzsUser'): unknown; 
   return staffId ?? (c.get('user') as { id: string }).id;
 }
 
-export type MovementRow = Record<string, unknown> & { movement_type: 'ADJUSTMENT'; warehouse_id: string; item_code: string; variant_key: string; qty: number };
+export type MovementRow = Record<string, unknown> & {
+  movement_type: 'ADJUSTMENT'; warehouse_id: string; item_code: string; variant_key: string; qty: number;
+  batch_no: string | null; reverses_movement_id?: string | null;
+};
 
 async function lineRefusal(c: Ctx, companyId: number, warehouseId: string, lines: readonly AdjustmentLine[]): Promise<{ error: string; message: string } | null> {
   const foreign = foreignBatchError(lines, companyDocPrefix(c), [BASE_COMPANY_CODE, MIRRORED_COMPANY_CODE].map(docPrefixForCode));
@@ -577,7 +583,8 @@ inventoryAdjustments.patch('/:id', async (c) => {
   let lines: AdjustmentLine[] = [];
   let oldLines: Array<{ id: string; item_code: string; qty: number; reason_code: string | null; product_name: string | null; variants: Record<string, unknown> | null; description2: string | null }> = [];
   let deltas: BucketDelta[] = [];
-  let moved: Array<{ item_code: string; variant_key: string | null; batch_no: string | null; qty: number; unit_cost_sen: number | null }> = [];
+  let moved: Array<DocMove & { batch_no: string | null; unit_cost_sen: number | null }> = [];
+  let docMoves: DocMove[] = [];
   const costs = new Map<string, number>();
   let dsBefore: Set<string> = new Set();
   const pooling: Pooling = stampsDocBatch(co.companyId) ? header.adjustment_no : false;
@@ -607,10 +614,11 @@ inventoryAdjustments.patch('/:id', async (c) => {
     oldLines = ol as unknown as typeof oldLines;
 
     const { data: mv, error: mvErr } = await db.from('inventory_movements', companyScope(c))
-      .select('item_code, variant_key, batch_no, qty, unit_cost_sen')
+      .select('id, movement_type, warehouse_id, item_code, variant_key, batch_no, qty, unit_cost_sen, created_at, reverses_movement_id')
       .eq('source_doc_type', 'ADJUSTMENT')
       .eq('source_doc_id', id);
     if (mvErr) return c.json({ error: 'load_failed', reason: mvErr.message }, 500);
+    docMoves = mv as unknown as DocMove[];
     moved = pooling === false ? mv as unknown as typeof moved : asPoolBuckets(mv as unknown as typeof moved, pooling);
 
     stampDocBatch(lines, header.adjustment_no, moved, co.companyId);
@@ -643,7 +651,9 @@ inventoryAdjustments.patch('/:id', async (c) => {
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
 
   const performedBy = await performerStaffId(c);
-  const deltaMovements: MovementRow[] = deltas.map((d) => {
+  const lotLeft = await ownLotsLeft(c.get('supabase'), co.companyId, docMoves);
+  if (lotLeft instanceof Error) return c.json(linesUnreadableBody('the lots this adjustment created', 'edited', lotLeft), 503);
+  const planned = adjustmentDeltaRows(deltas, (d, qty): MovementRow => {
     const k = bucketKeyOf(d.bucket);
     const src = lines.find((l) => bucketKeyOf(l) === k);
     return {
@@ -655,8 +665,8 @@ inventoryAdjustments.patch('/:id', async (c) => {
       description2: src?.description2 ?? null,
       batch_no: d.bucket.batch_no,
       product_name: src?.product_name ?? oldLines.find((o) => o.item_code === d.bucket.item_code)?.product_name ?? null,
-      qty: d.delta,
-      unit_cost_sen: d.delta > 0 ? costs.get(k) ?? 0 : 0,
+      qty,
+      unit_cost_sen: qty > 0 ? costs.get(k) ?? 0 : 0,
       source_doc_type: 'ADJUSTMENT',
       source_doc_id: header.id,
       source_doc_no: header.adjustment_no,
@@ -664,11 +674,12 @@ inventoryAdjustments.patch('/:id', async (c) => {
       notes: `Edited ${header.adjustment_no}: ${d.oldNet > 0 ? '+' : ''}${d.oldNet} -> ${d.newNet > 0 ? '+' : ''}${d.newNet}`,
       performed_by: performedBy,
     };
-  });
+  }, docMoves, lotLeft);
+  if (planned.short) return c.json({ error: 'goods_already_moved', message: ownLotShortMessage(planned.short, header.adjustment_no) }, 409);
 
   let movements: MovementRow[];
   try {
-    movements = await splitPooled(db, c, header.warehouse_id, deltaMovements, pooling);
+    movements = await splitPooled(db, c, header.warehouse_id, planned.rows, pooling);
   } catch (e) {
     return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }
@@ -726,5 +737,5 @@ inventoryAdjustments.patch('/:id', async (c) => {
   }
 
   const { data: after } = await db.from('stock_adjustments', companyScope(c)).select(HEADER).eq('id', id).maybeSingle();
-  return c.json({ adjustment: after, movedBuckets: movements.length, rackErrors: rackErrors.length ? rackErrors : undefined });
+  return c.json({ adjustment: after, movedBuckets: deltas.length, rackErrors: rackErrors.length ? rackErrors : undefined });
 });
