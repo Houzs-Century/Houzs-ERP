@@ -35,6 +35,8 @@
 //      with "amend 2990-PO-2607-018" — a PO carrying a module this customer
 //      never ordered;
 //   4. else every module is SHORT: order the whole set, on one PO.
+// Before arms 2 to 4, when no one batch covers the set, a line stands on what
+// its own PO received (the allocator's fallback); see planOnReceived.
 // Sets already LOCKED by the allocator (allocated_batch_no on every line,
 // batch still covering) keep their batch before anyone else walks — the same
 // carve computeMrp section 4c gives section 7, in set form.
@@ -58,7 +60,11 @@ export type SofaSetLine = {
   need: number;
   lockedBatchNo: string | null;
   delivery: string | null;
+  received: ReadonlyArray<SofaReceipt>;
 };
+
+/** Units received on a PO line raised for this SO line and not shipped since. */
+export type SofaReceipt = { poNumber: string; qty: number };
 
 /** One open PO line's supply in a bucket — mrp.ts's PoSupply shape. */
 export type SofaSetPoSupply = { poNumber: string; eta: string | null; qtyLeft: number; supplierId: string | null };
@@ -74,6 +80,7 @@ export type SofaPlan = {
   poEta: string | null;
   poSupplierId: string | null;
   batchNo: string | null;
+  receivedDraws: Array<{ variantKey: string; qty: number }>;
 };
 
 const byDateAsc = (a: string | null, b: string | null): number => {
@@ -162,9 +169,9 @@ export function planSofaSets(
     const ids = poRaisedFor.get(batch);
     return !!ids && set.some((l) => ids.has(l.soItemId));
   };
-  const chooseBatch = (set: SofaSetLine[]): Fit | null => {
+  const chooseBatch = (set: SofaSetLine[], only: ReadonlySet<string> | null): Fit | null => {
     const mods = modulesOf(set);
-    const fits = candidates().map((b) => fitOf(b, mods)).filter((f) => f.covered > 0);
+    const fits = candidates().filter((b) => !only || only.has(b)).map((b) => fitOf(b, mods)).filter((f) => f.covered > 0);
     const stockOnly = fits.filter((f) => f.stockOnly);
     if (stockOnly.length > 0) {
       return stockOnly.sort((a, b) => receivedAt(a.batch).localeCompare(receivedAt(b.batch)) || a.batch.localeCompare(b.batch))[0]!;
@@ -182,7 +189,7 @@ export function planSofaSets(
   const planSet = (set: SofaSetLine[], fit: Fit | null): void => {
     for (const l of set) {
       if (!fit) {
-        planByLine.set(l.soItemId, { fromStock: 0, need: l.need, poNumber: null, poEta: null, poSupplierId: null, batchNo: null });
+        planByLine.set(l.soItemId, { fromStock: 0, need: l.need, poNumber: null, poEta: null, poSupplierId: null, batchNo: null, receivedDraws: [] });
         continue;
       }
       let need = l.need;
@@ -204,8 +211,59 @@ export function planSofaSets(
         poEta: fit.stockOnly ? null : fit.eta,
         poSupplierId: fit.stockOnly ? null : fit.supplierId,
         batchNo: fit.batch,
+        receivedDraws: [],
       });
     }
+  };
+  /* The 2990 allocator's `dedicatedReady` fallback (so-stock-allocation.ts): a
+     line stands on what its own PO received, whatever variant the lot carries,
+     counting only units still in that PO's open lots (2990-SO-2609-030). */
+  type Draw = { qty: number; batch: string; variants: Array<{ variantKey: string; qty: number }> };
+  const drawReceived = (l: SofaSetLine, remaining: Map<string, number>): Draw | null => {
+    if (!l.whId) return null;
+    const draw: Draw = { qty: 0, batch: '', variants: [] };
+    for (const r of l.received) {
+      const prefix = sofaStockKey(l.whId, r.poNumber, l.code, '');
+      const exact = prefix + l.vkey;
+      const keys = [...remaining.keys()].filter((k) => k.startsWith(prefix))
+        .sort((a, b) => Number(b === exact) - Number(a === exact) || a.localeCompare(b));
+      let left = Math.min(r.qty, l.need - draw.qty);
+      for (const k of keys) {
+        const have = remaining.get(k) ?? 0;
+        const take = Math.min(have, left);
+        if (take <= 0) continue;
+        remaining.set(k, have - take);
+        left -= take;
+        draw.qty += take;
+        draw.batch ||= r.poNumber;
+        draw.variants.push({ variantKey: k.slice(prefix.length), qty: take });
+      }
+    }
+    return draw.qty > 0 ? draw : null;
+  };
+  const planOnReceived = (set: SofaSetLine[], fit: Fit | null): boolean => {
+    const trial = new Map(lots.remaining);
+    const draws = new Map<string, Draw>();
+    for (const l of set) {
+      const d = drawReceived(l, trial);
+      if (d) draws.set(l.soItemId, d);
+    }
+    const rest = set.map((l) => ({ ...l, need: l.need - (draws.get(l.soItemId)?.qty ?? 0) })).filter((l) => l.need > 0);
+    if (draws.size === 0 || (fit?.full && rest.length > 0)) return false;
+    for (const [k, v] of trial) lots.remaining.set(k, v);
+    if (rest.length > 0) {
+      const own = new Set([...draws.values()].map((d) => d.batch));
+      for (const b of candidates()) if (raisedForSet(b, set)) own.add(b);
+      planSet(rest, chooseBatch(rest, own));
+    }
+    for (const l of set) {
+      const d = draws.get(l.soItemId);
+      if (!d) continue;
+      const p = planByLine.get(l.soItemId)
+        ?? { fromStock: 0, need: 0, poNumber: null, poEta: null, poSupplierId: null, batchNo: null, receivedDraws: [] };
+      planByLine.set(l.soItemId, { ...p, fromStock: p.fromStock + d.qty, batchNo: p.batchNo ?? d.batch, receivedDraws: d.variants });
+    }
+    return true;
   };
   const setDelivery = (set: SofaSetLine[]): string | null =>
     set.reduce<string | null>((min, l) => (byDateAsc(l.delivery, min) < 0 ? l.delivery : min), null);
@@ -225,7 +283,8 @@ export function planSofaSets(
   }
   for (const [key, set] of orderedSets) {
     if (planned.has(key)) continue;
-    planSet(set, chooseBatch(set));
+    const fit = chooseBatch(set, null);
+    if (fit?.stockOnly || !planOnReceived(set, fit)) planSet(set, fit);
   }
   return planByLine;
 }
