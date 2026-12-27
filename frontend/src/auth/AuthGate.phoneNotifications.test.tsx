@@ -68,11 +68,11 @@ afterEach(() => {
 });
 
 describe("the phone app gets the same notices as the computer", () => {
-  it("lists the unread project notices in the Inbox and marks them all read", async () => {
+  it("lists the unread project notices under Updates and marks them read", async () => {
     mount("/activity-inbox");
     expect(await screen.findByText("Penang Fair", {}, { timeout: 8000 })).toBeTruthy();
-    expect(screen.queryByText("You're all caught up.")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: /mark all read/i }));
+    expect(screen.queryByText("No updates yet")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /mark updates read/i }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/projects/77/read", {}));
   });
 
@@ -82,10 +82,15 @@ describe("the phone app gets the same notices as the computer", () => {
     await waitFor(() => expect(post.mock.calls.some(([u]) => u === "/api/projects/77/read")).toBe(true), { timeout: 8000 });
   });
 
-  it("shows the number on the Profile tab and on its Inbox row", async () => {
+  it("counts what waits on the reader on the Profile tab and its Notifications row, not project news", async () => {
+    const notice = { id: "ann-2", title: "SO amendment ZZTEST-A1 needs approval", body: "", source: "so_amendment", createdAt: "2026-12-01T02:00:00Z", category: "GENERAL" };
+    get.mockImplementation((u: string) => {
+      if (u.startsWith("/api/notifications")) return Promise.resolve({ feed: [row], unread_by_project: { 77: 6 }, total_unread: 6 });
+      return u.includes("scope=system") ? Promise.resolve({ data: [notice], ackedIds: [] }) : new Promise(() => {});
+    });
     mount("/profile");
-    expect(await screen.findByRole("button", { name: "Profile, 6 unread" }, { timeout: 8000 })).toBeTruthy();
-    expect((await screen.findByText("Inbox")).closest("div, button")?.parentElement?.textContent).toContain("6");
+    expect(await screen.findByRole("button", { name: "Profile, 1 unread" }, { timeout: 8000 })).toBeTruthy();
+    expect((await screen.findByText("Notifications", {}, { timeout: 8000 })).closest("div, button")?.parentElement?.textContent).toContain("1");
   });
 
   it("does not keep asking while the phone is in the background", async () => {
@@ -105,7 +110,7 @@ describe("the phone app gets the same notices as the computer", () => {
     );
     mount("/announcements");
     await userEvent.click(await screen.findByRole("button", { name: /^Notifications/ }, { timeout: 8000 }));
-    await userEvent.click(await screen.findByText("Leave to approve: Ali", {}, { timeout: 8000 }));
+    await userEvent.click(await screen.findByText("Ali", {}, { timeout: 8000 }));
     await waitFor(() => expect(get).toHaveBeenCalledWith("/api/attendance/leave"), { timeout: 8000 });
     expect(post).toHaveBeenCalledWith("/api/announcements/ann-1/ack");
   });

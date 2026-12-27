@@ -1,6 +1,7 @@
 import { rememberDevice } from "../auth/devicePass";
 import { useState, useEffect, useRef } from "react";
 import { SignOutEverywhereButton } from "./SignOutEverywhereButton";
+import { AccountRemovalSection } from "./AccountRemovalSection";
 import { User as UserIcon, KeyRound, LogOut, Bell, Camera, Trash2, ShieldCheck } from "lucide-react";
 import { PageHeader } from "../components/Layout";
 import { Button } from "../components/Button";
@@ -231,6 +232,8 @@ export function Profile() {
           </div>
         </div>
       </section>
+
+      <AccountRemovalSection />
     </div>
   );
 }

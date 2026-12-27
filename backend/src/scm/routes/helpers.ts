@@ -5,6 +5,7 @@ import { normalizePhone } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { activeCompanyId } from '../lib/companyScope';
+import { fleetRowFor, fleetRowsFor, refuseOwnJobsRosterWrites } from '../lib/fleet-personal-fields';
 import { carrierLinkForInsert, resolveCarrierLink } from '../lib/threepl-link';
 import { nextCode, CODE_PREFIX } from '../lib/fleet-code-mint';
 import { fullNameOf, nameTooLong, normalizeIc, INVALID_IC, NAME_MAX } from '../lib/fleet-crew-fields';
@@ -16,6 +17,7 @@ async function mintHelperCode(sb: { from: (t: string) => any }): Promise<string>
 
 export const helpers = new Hono<{ Bindings: Env; Variables: Variables }>();
 helpers.use('*', supabaseAuth);
+helpers.use('*', refuseOwnJobsRosterWrites);
 
 const COLS = 'id, helper_code, name, full_name, contact, ic_number, in_house, threepl_company_id, active, created_at, warehouse_id';
 
@@ -31,7 +33,7 @@ helpers.get('/', async (c) => {
   if (onlyActive) q = q.eq('active', true);
   const { data, error } = await q;
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-  return c.json({ helpers: data ?? [] });
+  return c.json({ helpers: await fleetRowsFor(sb, c.get('houzsUser') ?? null, 'helpers', data ?? []) });
 });
 
 helpers.post('/', async (c) => {
@@ -78,7 +80,7 @@ helpers.post('/', async (c) => {
     const helperCode = suppliedCode || await mintHelperCode(sb);
     const { data, error } = await sb.from('helpers')
       .insert({ ...row, helper_code: helperCode }).select(COLS).single();
-    if (!error) return c.json({ helper: data }, 201);
+    if (!error) return c.json({ helper: await fleetRowFor(sb, c.get('houzsUser') ?? null, 'helpers', data) }, 201);
     if (error.code === '42501') return c.json({ error: 'forbidden', reason: error.message }, 403);
     if (error.code !== '23505') return c.json({ error: 'insert_failed', reason: error.message }, 500);
     if (suppliedCode) return c.json({ error: 'duplicate_code' }, 409);
@@ -169,7 +171,7 @@ helpers.patch('/:id', async (c) => {
   const sb = c.get('supabase');
   const { data, error } = await sb.from('helpers').update(updates).eq('id', id).select(COLS).single();
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
-  return c.json({ helper: data });
+  return c.json({ helper: await fleetRowFor(sb, c.get('houzsUser') ?? null, 'helpers', data) });
 });
 
 export default helpers;

@@ -90,7 +90,7 @@ describe('session-pass — issue and rebuild the authorization envelope', () => 
 
   /* A field was dropped from the pass twice (#4339, #6458). Required<> fails typecheck here until a new AuthUser field is filled; toEqual fails until the pass carries it. Profile counters stay out on purpose (authUserFromPass JSDoc). */
   test('every AuthUser field but the profile counters survives the pass round trip', async () => {
-    type ProfileCounters = 'joined_at' | 'last_login_at' | 'points_balance' | 'gifting_balance' | 'current_streak' | 'profile_pic_r2_key';
+    type ProfileCounters = 'session_expires_at' | 'joined_at' | 'last_login_at' | 'points_balance' | 'gifting_balance' | 'current_streak' | 'profile_pic_r2_key';
     const full: Required<Omit<AuthUser, ProfileCounters>> = {
       ...(USER as Omit<AuthUser, ProfileCounters>),
       email_alias: 'tan.alias@houzs.com',
@@ -166,5 +166,22 @@ describe('tryPassAuth — verify + bind-to-token + revocation on the request pat
     const pass = await issueSessionPass(USER, SECRET, NOW, await sidFor(token));
     const env = { SESSION_SIGNING_KEY: SECRET, SESSION_CACHE: fakeKV() };
     expect(await tryPassAuth(env, pass, token, NOW + SESSION_PASS_TTL_MS + 1)).toBeNull();
+  });
+});
+
+describe('a pass never outlasts its session', () => {
+  const expOf = async (session_expires_at: string | null) => {
+    const pass = await issueSessionPass({ ...USER, session_expires_at }, SECRET, NOW, 'sid');
+    const r = await verifySessionToken(pass, SECRET, NOW);
+    return r.ok ? r.claims.exp : null;
+  };
+
+  test('ends with a session that has less than eight hours left', async () => {
+    expect(await expOf(new Date(NOW + 60_000).toISOString())).toBe(NOW + 60_000);
+  });
+
+  test('keeps the eight hours when the session lasts longer, or says nothing', async () => {
+    expect(await expOf(new Date(NOW + 30 * 86_400_000).toISOString())).toBe(NOW + SESSION_PASS_TTL_MS);
+    expect(await expOf(null)).toBe(NOW + SESSION_PASS_TTL_MS);
   });
 });

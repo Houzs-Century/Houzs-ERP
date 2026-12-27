@@ -1,6 +1,7 @@
 import type { PositionPolicyRow } from "../../services/positionPolicyRows";
 import { createMiddleware } from "hono/factory";
 import type { User } from "@supabase/supabase-js";
+import type { AuthUser } from "../../services/auth";
 import type { Env, Variables } from "../env";
 import { getSupabaseService } from "../../db/supabase";
 import { auditSessionOf, bindAuditSession, bindAuditUser, type AuditSessionSource } from "../../services/audit-session";
@@ -26,6 +27,9 @@ export const supabaseAuth = createMiddleware<{ Bindings: Env; Variables: Variabl
       position_policy?: PositionPolicyRow | null;
       can_create_projects?: boolean;
       can_view_other_sales?: boolean;
+      page_access?: AuthUser["page_access"];
+      scm_l2_configured?: boolean;
+      scm_finance_configured?: boolean;
     } | undefined;
     c.set(
       "houzsUser",
@@ -43,6 +47,9 @@ export const supabaseAuth = createMiddleware<{ Bindings: Env; Variables: Variabl
             position_policy: hu.position_policy ?? null,
             can_create_projects: hu.can_create_projects === true,
             can_view_other_sales: hu.can_view_other_sales === true,
+            page_access: hu.page_access,
+            scm_l2_configured: hu.scm_l2_configured,
+            scm_finance_configured: hu.scm_finance_configured,
           }
         : undefined,
     );

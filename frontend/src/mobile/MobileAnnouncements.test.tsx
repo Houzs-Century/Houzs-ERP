@@ -127,7 +127,7 @@ function mountWith(rows: Row[]) {
   return render(
     <QueryClientProvider client={qc}>
       <PromptProvider>
-        <MobileAnnouncements />
+        <MobileAnnouncements onBack={() => {}} initialOpenId={null} onOpenNotifications={() => {}} />
       </PromptProvider>
     </QueryClientProvider>,
   );
