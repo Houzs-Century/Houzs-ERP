@@ -8,8 +8,7 @@ describe("useVersionCheck build-id parsing", () => {
     expect(latestBuildIdFrom('{"version":"mucdr5ss"}')).toBe("mucdr5ss");
   });
 
-  it("never reads anything else as a new build", () => {
-    // A site without the file answers with the app's own page.
+  it("never reads anything else as a new build, such as the page a site without the file answers with", () => {
     expect(latestBuildIdFrom('<!doctype html><meta name="houzs-build-id" content="mucdr5ss">')).toBeNull();
     for (const body of ["", "null", "{}", '{"version":""}', '{"version":5}']) expect(latestBuildIdFrom(body)).toBeNull();
   });
