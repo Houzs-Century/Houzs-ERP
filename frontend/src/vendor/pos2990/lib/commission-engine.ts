@@ -32,6 +32,7 @@ import {
   useCommissionProfiles, useKpiOrderCredits, useLockedState, usePayoutPeriod, useShowroomTargets,
 } from './commission-api';
 import { useCommissionRevenue } from './commission-revenue-queries';
+import { isLastAnswer } from './last-answer';
 import { useMfgCatalog } from './queries';
 import { useUpgradePrices } from './upgrade-prices';
 import { useKpiTargets } from './kpi-rule-targets-queries';
@@ -74,8 +75,10 @@ export function useCommissionReport(from: string, to: string) {
   const lockedQ = useLockedState();
   const creditsQ = useKpiOrderCredits();
 
-  // The catalogue is already cached by the rest of the POS.
+  // The catalogue is already cached by the rest of the POS. A payout waits for today's:
+  // the one this device was told the last time is not an answer yet.
   const catalogQ = useMfgCatalog();
+  const catalog = isLastAnswer(catalogQ.dataUpdatedAt) ? undefined : catalogQ.data;
   const pricesQ = useUpgradePrices();
   /* What to CALL each rule (EMBRACE, not EM) and whether its refs still exist.
      Display only: it never gates the payout, so it is not in isLoading — a
@@ -116,7 +119,7 @@ export function useCommissionReport(from: string, to: string) {
     configQ.isLoading || profilesQ.isLoading || kpiQ.isLoading || levelsQ.isLoading
     || targetsQ.isLoading || revenueQ.isLoading || closedQ.isLoading || lockedQ.isLoading || creditsQ.isLoading
     || (!!carry && lockedRevenueQ.isLoading) || linesLoading
-    || (needLines && (pricesQ.isLoading || catalogQ.isLoading));
+    || (needLines && (pricesQ.isLoading || (!catalog && !catalogQ.error)));
 
   /* A failed read of ANY input is an error, never a quiet zero: an empty KPI
      rule list and a failed KPI read must not produce the same payout. The lock
@@ -127,7 +130,7 @@ export function useCommissionReport(from: string, to: string) {
     configQ.error ?? profilesQ.error ?? kpiQ.error ?? levelsQ.error ?? targetsQ.error
     ?? revenueQ.error ?? closedQ.error ?? lockedQ.error ?? creditsQ.error
     ?? (carry ? lockedRevenueQ.error : null) ?? linesError
-    ?? (needLines ? pricesQ.error ?? (catalogQ.data ? null : catalogQ.error) : null)
+    ?? (needLines ? pricesQ.error ?? (catalog ? null : catalogQ.error) : null)
     ?? shortRead(revenueQ.data, carry ? lockedRevenueQ.data : null);
   const report: CommissionReport | null = useMemo(() => {
     if (isLoading || error) return null;
@@ -142,7 +145,7 @@ export function useCommissionReport(from: string, to: string) {
       credits: creditsQ.data ?? [],
       locked: carry ? { baselines, orders: lockedOrders, changed: changedLocked } : null,
       lines: new Map(lineQs.flatMap((q) => (q.data ?? []).map((o) => [o.docNo, o.lines] as const))),
-      catalog: catalogQ.data ?? [],
+      catalog: catalog ?? [],
       prices: pricesQ.data?.prices ?? [],
       naming: targets,
     });
@@ -151,7 +154,7 @@ export function useCommissionReport(from: string, to: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isLoading, error, configQ.data, profilesQ.data, levelsQ.data, targetsQ.data,
-    catalogQ.data, pricesQ.data, activeItems, orders, from, to,
+    catalog, pricesQ.data, activeItems, orders, from, to,
     targets.options, targets.ready, carry, lockedOrders, changedLocked, baselines, creditsQ.data,
   ]);
 

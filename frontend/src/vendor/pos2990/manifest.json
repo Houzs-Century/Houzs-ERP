@@ -165,7 +165,7 @@
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-engine.ts",
       "source": "apps/pos/src/lib/commission-engine.ts",
-      "sha256": "954c6a5f978907629364108a0493fe2719c058d61fc6c4c8e890b81f93ddbb19"
+      "sha256": "d0d40b6823328ebba8d21901da9ddcebd272dcfa31d1cd8a59c5e9f94669c002"
     },
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-engine.test.ts",
@@ -175,7 +175,7 @@
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-engine.prices.test.tsx",
       "source": "apps/pos/src/lib/commission-engine.prices.test.tsx",
-      "sha256": "a70cf4bc594576fac848daa5fc1713883c28cfad6721b0d6204eaa5eade03f50"
+      "sha256": "3e3c57773ad3ca31e072ceeade699d4e74f48f9bd07750bc2695bd7ed04f9275"
     },
     {
       "path": "frontend/src/vendor/pos2990/lib/upgrade-prices.ts",
