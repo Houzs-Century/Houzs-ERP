@@ -62,6 +62,15 @@ type CapacitorGlobal = {
 const cap = (): CapacitorGlobal | undefined =>
   (globalThis as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
 
+/** True inside the Capacitor phone app. */
+export function inPhoneApp(): boolean {
+  try {
+    return cap()?.isNativePlatform?.() === true;
+  } catch {
+    return false;
+  }
+}
+
 const plugin = (): BiometricPlugin | undefined => {
   try {
     if (cap()?.isNativePlatform?.() !== true) return undefined;

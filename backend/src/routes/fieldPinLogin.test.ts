@@ -33,6 +33,7 @@ function fakeEnv(member: Member | null) {
   const kv = new Map<string, string>();
   const attempts: AttemptStore = new Map();
   const sessions: { userId: number; origin: string | null }[] = [];
+  const lifetimes: { expiresAt: string; renew: number | null }[] = [];
   const DB = {
     prepare(sql: string) {
       let args: unknown[] = [];
@@ -58,7 +59,10 @@ function fakeEnv(member: Member | null) {
             member.failed_count = 0;
             member.locked_until = null;
           }
-          if (sql.startsWith("INSERT INTO sessions")) sessions.push({ userId: args[1] as number, origin: args[3] as string | null });
+          if (sql.startsWith("INSERT INTO sessions")) {
+            sessions.push({ userId: args[1] as number, origin: args[3] as string | null });
+            lifetimes.push({ expiresAt: args[2] as string, renew: args[4] as number | null });
+          }
           return { meta: {} };
         },
       };
@@ -75,6 +79,7 @@ function fakeEnv(member: Member | null) {
       },
     },
     sessions,
+    lifetimes,
     attempts,
     kv,
   };
@@ -208,5 +213,44 @@ describe("POST /api/auth/pin-login", () => {
     const f = fakeEnv(await crew());
     expect((await attempt(f.env, "abc", "482913")).status).toBe(400);
     expect((await attempt(f.env, "42", "4829")).status).toBe(400);
+  });
+});
+
+describe("POST /api/auth/pin-login — how long the sign-in lasts", () => {
+  async function sessionLifetime(remember: unknown) {
+    const f = fakeEnv(await crew());
+    const res = await app.request(
+      "/pin-login",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login: "42", pin: "482913", remember }) },
+      f.env as unknown as import("../types").Env,
+    );
+    expect(res.status).toBe(200);
+    return f.lifetimes[0];
+  }
+
+  it.each([
+    [true, 30 * 24],
+    [false, 12],
+    [undefined, 12],
+    ["true", 12],
+    [1, 12],
+  ])("remember=%s gives %s hours, never renewed", async (remember, hours) => {
+    const s = await sessionLifetime(remember);
+    expect(Math.abs(Date.parse(s.expiresAt) - (Date.now() + hours * 3_600_000))).toBeLessThan(60_000);
+    expect(s.renew).toBeNull();
+  });
+
+  it.each([
+    [true, "42:1:field"],
+    [false, "42:0:field"],
+  ])("the two-step challenge carries remember=%s", async (remember, stored) => {
+    const f = fakeEnv(await crew("482913", { totp_enabled: 1 }));
+    const res = await app.request(
+      "/pin-login",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login: "42", pin: "482913", remember }) },
+      f.env as unknown as import("../types").Env,
+    );
+    const body = (await res.json()) as { challenge: string };
+    expect(f.kv.get(`2fa:${body.challenge}`)).toBe(stored);
   });
 });
