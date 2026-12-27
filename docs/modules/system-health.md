@@ -11,6 +11,7 @@ Admin-only diagnostic and manual-refresh surface for integrations that normally 
 
 ## Rules that must not break
 
+- Public `GET /health/db` (`services/healthDb.ts`, asked by the IT Hub) needs no sign-in and answers only `{ok, db_ms}`, 200 or 503 (8 s limit): both Postgres over Hyperdrive (`select now()`, never cached) and Supabase REST must answer. Never add an error text, name or count to the reply.
 - `POST /autocount/so-pull?mode=all` must never be used in production — it exceeds the Worker's resource limits on this book's order volume and 503s. Use `mode=filtered` (default, incremental) or `?since=YYYY-MM-DD` for a backfill.
 - A stale `pull_checkpoint` only advances when a pull run has zero failed rows — one permanently-failing row freezes it forever; a backfill does not fix that, it only papers over it.
 - Compute the session-signing presence flag via `sessionSigningSecret(env)`, never `!!env.SESSION_SIGNING_KEY` — the helper also rejects a key under 16 characters.
