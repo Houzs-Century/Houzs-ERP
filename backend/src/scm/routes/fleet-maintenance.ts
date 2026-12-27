@@ -1381,7 +1381,7 @@ fleetMaintenance.post("/vehicles/:id/breakdowns", requireHouzsPerm("fleet.write"
         category: "WARNING",
         title: `Breakdown: ${plate} grounded, ${hrDates(today, today)}`,
         body: `${plate} has a critical breakdown${body.faultType ? ` (${String(body.faultType).trim()})` : ""} and cannot dispatch. ${affectedTrips.length} trip(s) affected. Assign a replacement lorry or 3PL.`,
-        source: "fleet_breakdown",
+        source: `fleet_breakdown::${inserted.id}`,
       });
     } catch (e) {
       console.error("[fleet-breakdown] notify failed:", (e as Error).message);

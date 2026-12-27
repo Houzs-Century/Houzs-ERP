@@ -65,7 +65,7 @@ function TodoRow({ row, preview, onRead, onNavigate }: { row: NoticeRow; preview
   const target = targetOf(row);
   const human = row.kind === "announcement";
   const open = () => {
-    if (!human) onRead();
+    if (!human && !row.openKeeps) onRead();
     onNavigate();
   };
   const button = cn(
@@ -83,7 +83,12 @@ function TodoRow({ row, preview, onRead, onNavigate }: { row: NoticeRow; preview
           : <span className={TITLE}>{row.title}</span>}
       />
       {target && !human
-        ? <OpenLink target={target} onClick={open} className={button}>Open</OpenLink>
+        ? (
+          <span className="flex flex-col items-end justify-center gap-1.5">
+            <OpenLink target={target} onClick={open} className={button}>Open</OpenLink>
+            {row.openKeeps && <button type="button" onClick={onRead} aria-label={`Mark read: ${row.fullTitle}`} className={LINK}>Mark read</button>}
+          </span>
+        )
         : <button type="button" onClick={onRead} aria-label={`${human ? "Acknowledge" : "Mark read"}: ${row.fullTitle}`} className={button}>{human ? "Acknowledge" : "Mark read"}</button>}
     </div>
   );

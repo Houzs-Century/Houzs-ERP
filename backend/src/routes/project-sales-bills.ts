@@ -259,7 +259,7 @@ async function notifyWrongFair(c: Ctx, db: Db, project: ProjectRow, matched: rea
       category: "WARNING",
       title: `Sales order on the wrong event — ${project.name}`,
       body: `The sales report for ${project.name} lists these orders, but each is linked to a different event:\n${lines.map((l) => `· ${l}`).join("\n")}\nPlease amend the fair on the order so the event's sales read right.`,
-      source: MISMATCH_SOURCE,
+      source: `${MISMATCH_SOURCE}:${activeCompanyId(c) ?? ""}:${project.id}`,
     });
     notified += 1;
   }

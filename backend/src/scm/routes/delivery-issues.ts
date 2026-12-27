@@ -78,6 +78,7 @@ doDeliveryIssues.post('/:id/delivery-issue', async (c) => {
     if (!r.ok) return c.json({ error: r.error, reason: r.reason }, r.status);
     if (flow) {
       await notifyDeliveryProblem(c.env, {
+        issueId: r.issue.id,
         companyId: h.company_id, doNumber: h.do_number, soDocNo: h.so_doc_no, customer: h.debtor_name,
         kinds: parsed.kinds, reasons: flow.reasons, note: parsed.note,
         reporterId: Number(c.get('houzsUser')?.id) || null, holds,

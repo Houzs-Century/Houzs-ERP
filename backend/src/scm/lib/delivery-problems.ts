@@ -137,7 +137,7 @@ export function problemNotice(p: {
 export async function notifyDeliveryProblem(
   env: Env,
   p: {
-    companyId: number | null; doNumber: string | null; soDocNo: string | null; customer: string | null;
+    issueId: string; companyId: number | null; doNumber: string | null; soDocNo: string | null; customer: string | null;
     kinds: readonly string[]; reasons: readonly ProblemReason[]; note: string | null;
     reporterId: number | null; holds: boolean;
   },
@@ -156,7 +156,7 @@ export async function notifyDeliveryProblem(
       doNumber: p.doNumber, soDocNo: p.soDocNo, customer: p.customer, note: p.note, reporter, holds: p.holds,
       labels: p.kinds.map((k) => problemReasonLabel(k, p.reasons)),
     });
-    await postPersonalNotice(env, { userIds, category: 'WARNING', source: PROBLEM_NOTICE_SOURCE, expiresDays: 7, ...notice });
+    await postPersonalNotice(env, { userIds, category: 'WARNING', source: `${PROBLEM_NOTICE_SOURCE}:${p.companyId ?? ""}:${p.issueId}`, expiresDays: 7, ...notice });
   } catch (e) {
     // eslint-disable-next-line no-console -- best-effort notice: the log is the trail
     console.error('[delivery-problem] notice not sent:', (e as Error).message);

@@ -218,6 +218,7 @@ import { isAutoCountSyncDisabled } from "./services/autocount";
 import { jobTracker, markStaleJobRuns, purgeOldJobRuns } from "./services/jobRuns";
 import { pruneFailedLogins } from "./services/failedLogins";
 import { bustProjectOverviewOnWrite } from "./routes/lib/project-overview-bust";
+import { healthDb } from "./services/healthDb";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -307,6 +308,7 @@ app.get("/health", (c) => {
     rest_key_ref: claims.ref,
   });
 });
+app.get("/health/db", healthDb);
 
 app.route("/api/auth", authRoutes);
 app.route("/api/mcp/brief", mcpBriefPublic);
@@ -373,6 +375,7 @@ for (const path of POLLED_LIST_PATHS) app.use(path, pollEtag);
 app.route("/api/connect/payments", connectPayments);
 app.route("/api/print-preview", printPreviewUpload);
 
+app.use("/api/assr/*", noticeDecided);
 app.use("/api/assr/*", inboxBustAfterWrite);
 app.use("/api/projects/*", inboxBustAfterWrite);
 app.use("/api/projects/*", venturePortalKick());
@@ -424,6 +427,7 @@ setFleetDayDispatch((c, req) => {
 
 app.route("/api/push", pushDevices);
 app.route("/api/it-support", itSupport);
+app.use("/api/mcp-admin/*", noticeDecided);
 app.route("/api/mcp-admin/wrong-answers", mcpWrongAnswers);
 app.route("/api/mcp-admin", mcpAdminRoutes);
 app.route("/api/record-reads", mcpRecordReads);
@@ -479,6 +483,7 @@ app.route("/api/sales", sales);
 app.route("/api/finance", finance);
 app.route("/api/stockitems", stockItems);
 app.route("/api/fleet", fleet);
+app.use("/api/fleet-maintenance/*", noticeDecided);
 app.route("/api/fleet-maintenance", fleetWorkOrderPhotos);
 app.route("/api/fleet-maintenance", fleetPlanService);
 app.route("/api/fleet-maintenance", fleetOffRoad);
@@ -499,6 +504,7 @@ app.route("/api/mail-center", mailSenders);
 app.route("/api/mail-center", mailUnassigned);
 app.route("/api/mail-center", mailAliases);
 app.route("/api/mail-center", mailCenter);
+app.use("/api/announcements/*", noticeDecided);
 app.route("/api/announcements", announcements);
 app.route("/api/announcements", announcementReceipts);
 app.route("/api/announcements", announcementApproval);

@@ -114,7 +114,7 @@ export async function notifyApprovers(env: Env, row: AnnouncementRow, actor: Act
     category: "GENERAL",
     title: `Approval needed: ${title}`,
     body: `${actorLabel(actor)} submitted "${title}" for approval. Open Announcements → Manage → Pending approval to approve or reject it.`,
-    source: APPROVAL_NOTICE_SOURCE,
+    source: `${APPROVAL_NOTICE_SOURCE}::${String(row.id)}`,
     expiresDays: 14,
   });
   return targets;

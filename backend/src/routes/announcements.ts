@@ -6,6 +6,9 @@ import { baseKeyOf, isThumbKey, THUMB_MAX_BYTES, thumbKeyFor } from "../services
 import { isSalesDirectorUser } from "../services/pmsAccess";
 import type { AuthUser } from "../services/auth";
 import { resolveDatabaseUrl } from "../db/pg";
+import { getSupabaseService } from "../db/supabase";
+import { tfRepaymentOwed } from "../scm/lib/tf-due-reads";
+import { todayMyt } from "../scm/lib/my-time";
 import { loadNoticeFacts, seenAsItStands, settleNotices, type NoticeFact } from "../lib/noticeDecisions";
 import { activeCompanyId, allowedCompaniesSql, allowedCompanyIds } from "../scm/lib/companyScope";
 import {
@@ -554,7 +557,7 @@ app.get("/banner", async (c) => {
   const feed = bannerFeedQuery(systemOnly, user.id, new Date().toISOString());
   const now = Date.now();
   const factsRead = systemOnly && resolveDatabaseUrl(c.env)
-    ? loadNoticeFacts(c.env.DB, user.id, now, allowedCompaniesSql(c, "f.co")).catch((e: unknown) => {
+    ? loadNoticeFacts(c.env.DB, user.id, now, allowedCompaniesSql(c, "f.co"), (co) => tfRepaymentOwed(getSupabaseService(c.env), co, todayMyt())).catch((e: unknown) => {
         console.error("[banner] notice decisions failed:", e instanceof Error ? e.message : String(e));
         return null;
       })

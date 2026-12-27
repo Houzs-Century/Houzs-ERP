@@ -63,7 +63,7 @@ export async function requestAcks(
     category: "GENERAL",
     title: `Please acknowledge: ${notice.subject}`,
     body: `${notice.senderName} asked you to acknowledge this email. Open Mail Center, To acknowledge.`,
-    source: "mail_ack",
+    source: `mail_ack::${messageRowId}`,
   });
 }
 
@@ -196,7 +196,7 @@ export async function runMailAckEscalation(env: Env, now = Date.now()): Promise<
         category: "WARNING",
         title: `Overdue acknowledgement: ${subject}`,
         body: `${m.from_name || "A colleague"} is still waiting for your acknowledgement. Open Mail Center, To acknowledge.`,
-        source: "mail_ack",
+        source: `mail_ack::${m.id}`,
       });
       const byManager = new Map<number, string[]>();
       for (const u of owing.results) {

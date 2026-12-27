@@ -139,10 +139,29 @@ describe("an approval follows its document, not the click", () => {
     expect(g.updates[0].status).toBe("Rejected by you");
   });
 
-  it.each([["withdrawn", "Withdrawn"], ["moved", "Passed to another approver"], ["sent_back", "Sent back to draft"], ["handled", "All handled"]] as const)(
+  it.each([["withdrawn", "Withdrawn"], ["moved", "Passed to another approver"], ["sent_back", "Sent back to draft"], ["handled", "Handled"]] as const)(
     "%s leaves To do", (state, words) => {
       const g = group({ system: [ask(state)] });
       expect(g.todo).toHaveLength(0);
       expect(g.updates[0].status).toBe(words);
     });
+
+  it.each([
+    ["case", "No longer overdue"], ["problem", "Handled by ZZTEST Ben"], ["breakdown", "Repair case closed"], ["tf", "Repayment voucher made"],
+    ["mail", "Acknowledged by you"], ["team", "Everyone acknowledged"], ["pv", "All handled"],
+  ] as const)("a finished %s says what was done", (kind, words) => {
+    const by = kind === "problem" || kind === "mail" ? "ZZTEST Ben" : null;
+    expect(group({ system: [ask("handled", { kind, by, byMe: kind === "mail" })] }).updates[0].status).toBe(words);
+  });
+
+  it("a thing nobody decides is not done yet, rather than not decided", () => {
+    expect(group({ system: [ask("waiting", { kind: "breakdown" })], systemAcks: opened }).todo[0].status).toBe("You opened this. Not done yet.");
+  });
+
+  it("only a sales report notice keeps its own Mark read next to Open", () => {
+    const report = notice({ id: "r", title: "ZZTEST Fair: 2 sales orders are under another event", source: "sales_report_fair_mismatch:1:12" });
+    expect(group({ system: [report] }).todo[0]).toMatchObject({ openKeeps: true, link: { to: "/projects/12", companyId: 1 } });
+    expect(group({ system: [report], systemAcks: new Set(["r"]) }).todo).toHaveLength(0);
+    expect(group({ system: [ask("waiting")] }).todo[0].openKeeps).toBe(false);
+  });
 });

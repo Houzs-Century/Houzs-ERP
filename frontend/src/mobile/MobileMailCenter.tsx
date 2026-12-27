@@ -209,7 +209,7 @@ const fmtBytes = (n: number): string => {
 };
 
 /** Mail Center — folders, mailbox switcher, search, thread reader + compose. */
-export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
+export function MobileMailCenter({ onBack, initialOpenId }: { onBack?: () => void; initialOpenId: string | null }) {
   const { user } = useAuth();
   const [folder, setFolder] = useState<Folder>("inbox");
   const [mailbox, setMailbox] = useState<string>("all");
@@ -217,7 +217,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
   const myAddress = vis?.myAddress ?? null;
   const [q, setQ] = useState("");
   const [labelFilter, setLabelFilter] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialOpenId);
   const [compose, setCompose] = useState<{ mode: ComposeMode } | null>(null);
 
   const { data: addresses } = useQuery<MailAddress[]>("/api/mail-center/addresses", () => api.get("/api/mail-center/addresses"), []);
@@ -399,6 +399,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
         colorMap={colorMap}
         catalog={labelCatalog ?? []}
         onBack={() => {
+          if (initialOpenId && onBack) return onBack();
           setOpenId(null);
           reload();
         }}

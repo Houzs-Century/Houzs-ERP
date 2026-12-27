@@ -34,7 +34,7 @@ afterEach(() => {
 
 async function mount(at: string) {
   lastAt.current = at;
-  render(<MobileMailCenter />);
+  render(<MobileMailCenter initialOpenId={null} />);
   await act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); });
   await screen.findByText("Quote request");
 }

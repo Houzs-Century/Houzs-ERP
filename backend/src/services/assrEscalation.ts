@@ -71,12 +71,12 @@ export async function runSlaEscalation(env: Env): Promise<{ escalated: number }>
 
 async function tellOverdue(
   env: Env,
-  rows: { assr_no: string; deadline_at: string; customer_name: string | null; stage: string; assignee_user_id: number | null }[],
+  rows: { id: number; assr_no: string; deadline_at: string; customer_name: string | null; stage: string; assignee_user_id: number | null }[],
   now: string,
 ): Promise<void> {
   const managers = (await loadAssrManagers(env)).map((m) => m.id);
   const directManagerOf = new Map<number, number | null>();
-  const groups = new Map<string, { userIds: number[]; cases: string[]; lines: string[] }>();
+  const groups = new Map<string, { userIds: number[]; ids: number[]; cases: string[]; lines: string[] }>();
 
   for (const row of rows) {
     let userIds = managers;
@@ -88,7 +88,8 @@ async function tellOverdue(
     }
     if (userIds.length === 0) continue;
     const key = [...userIds].sort((a, b) => a - b).join(",");
-    const group = groups.get(key) ?? { userIds, cases: [], lines: [] };
+    const group = groups.get(key) ?? { userIds, ids: [], cases: [], lines: [] };
+    group.ids.push(row.id);
     group.cases.push(row.assr_no);
     group.lines.push(
       `${row.assr_no}${row.customer_name ? ` (${row.customer_name})` : ""}, ${assrStageLabel(row.stage)}, was due ${fmtDate(row.deadline_at)}.`,
@@ -105,7 +106,7 @@ async function tellOverdue(
         ? `${g.cases.length} service cases are more than 24 hours overdue, ${fmtDate(now)}`
         : `${g.cases[0]} is more than 24 hours overdue`,
       body: `${g.lines.join(" ")} Open Service Cases in the menu to act on ${many ? "them" : "it"}.`,
-      source: "service_case_sla",
+      source: `service_case_sla::late:${g.ids.join(",")}`,
     });
   }
 }

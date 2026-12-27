@@ -12,7 +12,7 @@ type Props = {
   onOpenProject: (id: number) => void;
   onOpenAnnouncement: (id: string) => void;
   onOpenHrRequest: (notice: HrRequestNotice) => void;
-  onOpenApproval: (approval: NoticeApproval, link: SystemNoticeLink) => void;
+  onOpenApproval: (approval: NoticeApproval | null, link: SystemNoticeLink) => void;
 };
 
 const TITLE = "block text-[14px] font-[650] leading-[1.4] text-ink";
@@ -84,7 +84,11 @@ export function MobileInbox({ onBack, onOpenProject, onOpenAnnouncement, onOpenH
     if (hr) return () => { groups.markRead(row); onOpenHrRequest(hr); };
     const { approval } = notice;
     const { link } = row;
-    return approval && link ? () => { groups.markRead(row); onOpenApproval(approval, link); } : null;
+    if (!link || (!approval && !/^\/(projects|mail-center)\//.test(link.to))) return null;
+    return () => {
+      if (!row.openKeeps) groups.markRead(row);
+      onOpenApproval(approval ?? null, link);
+    };
   };
 
   const todoRow = (raw: NoticeRow) => {
@@ -108,6 +112,9 @@ export function MobileInbox({ onBack, onOpenProject, onOpenAnnouncement, onOpenH
           >
             {action}
           </button>
+          {row.openKeeps && open && (
+            <button type="button" onClick={() => groups.markRead(row)} aria-label={`Mark read: ${row.fullTitle}`} className={cn(LINK, "ml-3 min-h-[44px]")}>Mark read</button>
+          )}
         </div>
       </div>
     );

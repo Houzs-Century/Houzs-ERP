@@ -24,6 +24,7 @@ export type NoticeRow = {
   unread: boolean;
   notice: BannerAnnouncement | null;
   link: SystemNoticeLink | null;
+  openKeeps: boolean;
   projectId: number | null;
 };
 
@@ -113,13 +114,25 @@ const DECIDED: Record<Exclude<NoticeApproval["state"], "waiting">, string> = {
   moved: "Passed to another approver",
   sent_back: "Sent back to draft",
   cancelled: "Cancelled",
-  handled: "All handled",
+  handled: "Handled",
 };
 
+const HANDLED: Partial<Record<NoticeApproval["kind"], string>> = {
+  pv: "All handled",
+  case: "No longer overdue",
+  breakdown: "Repair case closed",
+  tf: "Repayment voucher made",
+  mail: "Acknowledged",
+  team: "Everyone acknowledged",
+};
+
+const HAS_DECISION: ReadonlySet<NoticeApproval["kind"]> = new Set(["so", "po", "cancel", "backdate", "product", "pv", "hr", "post", "ai"]);
+
 export function approvalStatus(a: NoticeApproval, opened: boolean): string | null {
-  if (a.state === "waiting") return opened ? "You opened this. Not decided yet." : null;
+  if (a.state === "waiting") return opened ? `You opened this. Not ${HAS_DECISION.has(a.kind) ? "decided" : "done"} yet.` : null;
+  const word = (a.state === "handled" && HANDLED[a.kind]) || DECIDED[a.state];
   const by = a.byMe ? "you" : a.by;
-  return by ? `${DECIDED[a.state]} by ${by}` : DECIDED[a.state];
+  return by ? `${word} by ${by}` : word;
 }
 
 const timeOf = (at: string | null) => parseDate(at)?.getTime() ?? 0;
@@ -153,6 +166,7 @@ function noticeRow(n: BannerAnnouncement, kind: "announcement" | "system", acked
     unread: !acked,
     notice: n,
     link: human ? null : approvalLink(approval) ?? systemNoticeLink(n.source),
+    openKeeps: todo && tagOf(n.source) === "sales_report_fair_mismatch",
     projectId: null,
     todo,
   };
@@ -182,6 +196,7 @@ function projectRows(feed: NotificationItem[], unreadByProject: Record<number, n
       unread: true,
       notice: null,
       link: null,
+      openKeeps: false,
       projectId: item.project_id,
     };
   });
