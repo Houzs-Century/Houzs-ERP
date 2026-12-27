@@ -6,6 +6,7 @@ import { normalizePhone } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { activeCompanyId } from '../lib/companyScope';
+import { fleetRowsFor } from '../lib/fleet-personal-fields';
 import { carrierLinkForInsert, resolveCarrierLink } from '../lib/threepl-link';
 import { nextCode, CODE_PREFIX } from '../lib/fleet-code-mint';
 import { fullNameOf, nameTooLong, normalizeIc, INVALID_IC, NAME_MAX } from '../lib/fleet-crew-fields';
@@ -39,7 +40,7 @@ export const listDriversHandler = async (c: Ctx) => {
   if (onlyActive) q = q.eq('active', true);
   const { data, error } = await q;
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-  return c.json({ drivers: data ?? [] });
+  return c.json({ drivers: await fleetRowsFor(sb, c.get('houzsUser') ?? null, 'drivers', data ?? []) });
 };
 
 export const createDriverHandler = async (c: Ctx) => {

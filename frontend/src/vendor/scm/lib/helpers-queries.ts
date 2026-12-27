@@ -15,6 +15,7 @@ export type HelperRow = {
   created_at: string;
   threepl_company_id?: string | null;
   warehouse_id?: string | null;
+  personal_hidden?: boolean;
 };
 
 export type NewHelper = {
