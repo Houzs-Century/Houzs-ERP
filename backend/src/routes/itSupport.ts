@@ -140,7 +140,7 @@ app.post("/account-removal", async (c) => {
     const name = user.name?.trim() || user.email;
     const out = new FormData();
     out.set("title", REMOVAL_TITLE);
-    out.set("description", `${name} (${user.email}) asks for their Houzs ERP account and data to be removed. Please answer within 30 days. Nothing has been deleted or switched off.`);
+    out.set("description", `${name} (${user.email}) asks for their Houzs ERP account to be removed. Please contact them. Nothing has been deleted or switched off.`);
     out.set("type", "development");
     out.set("priority", "medium");
     out.set("reporter_name", name);

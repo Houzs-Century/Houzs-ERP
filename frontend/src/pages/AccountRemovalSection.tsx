@@ -26,7 +26,7 @@ export function AccountRemovalSection() {
         <div>
           <h2 className="text-[10px] font-semibold uppercase tracking-brand text-ink-muted">Account removal</h2>
           <div role="status" className="mt-1 text-[12px] text-ink-secondary">
-            {sentAt ? accountRemovalSent(sentAt) : "Ask IT to remove your account and data."}
+            {sentAt ? accountRemovalSent(sentAt) : "Ask IT to remove your account."}
           </div>
           {error && <div role="alert" className="mt-1 text-[12px] text-err">{error}</div>}
         </div>

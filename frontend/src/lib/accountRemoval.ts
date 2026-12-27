@@ -7,15 +7,14 @@ export const ACCOUNT_REMOVAL_TITLE = "Request account removal";
 
 /** What the person is told before sending. Must agree with the public privacy page. */
 export const ACCOUNT_REMOVAL_TEXT = [
-  "Your request goes to the company's IT team, who will answer within 30 days.",
-  "If your account is removed, your sign-in will be closed.",
-  "Some records (payroll, attendance, orders, signed documents) must be kept by law or for the accounts. They are then no longer used.",
-  "Asking does not end your job. Nothing changes until IT acts on it.",
+  "Your request goes to the company's IT team, who will contact you.",
+  "The company removes your account and the personal details it no longer needs.",
+  "Records the law requires the company to keep are kept until that period ends.",
 ].join("\n\n");
 
 /** The line shown once a request is open. */
 export const accountRemovalSent = (at: string): string =>
-  `Request sent on ${formatDate(at)}. IT will answer within 30 days.`;
+  `Request sent on ${formatDate(at)}. IT will contact you.`;
 
 const URL_PATH = "/api/it-support/account-removal";
 
