@@ -33,6 +33,7 @@ import type { Env } from '../env';
 import { getSupabaseService } from '../../db/supabase';
 import { readFeedScope, type FeedScope } from './venture-portal-feed-flag';
 import { classifyVpResponse, readVpConfig } from './venture-portal-outbox';
+import { demoCompanyId, type DemoCompanyEnv } from '../../services/demoCompany';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
 export type ScmClient = SupabaseClient<any, any, any>;
@@ -270,13 +271,15 @@ export function inScope(scope: FeedScope, companyId: number): boolean {
 
 /** The companies a scope covers. `all` is every company the ERP knows; null
  *  means the list could not be read, which is not the same as "none". */
-export async function companiesFor(sb: ScmClient, scope: Exclude<FeedScope, 'off'>): Promise<number[] | null> {
-  if (scope !== 'all') return [...scope];
+export async function companiesFor(env: DemoCompanyEnv, sb: ScmClient, scope: Exclude<FeedScope, 'off'>): Promise<number[] | null> {
+  const demoId = await demoCompanyId(env);
+  if (demoId === 'unknown') return null;
+  if (scope !== 'all') return scope.filter((id) => id !== demoId);
   const { data, error } = await sb.schema('public').from('companies').select('id').order('id', { ascending: true });
   if (error) return null;
   return ((data as { id: number | string }[] | null) ?? [])
     .map((r) => Number(r.id))
-    .filter((n) => Number.isInteger(n) && n > 0);
+    .filter((n) => Number.isInteger(n) && n > 0 && n !== demoId);
 }
 
 /** The portal's own word for what it did, kept as JSON when it is JSON. */
@@ -393,7 +396,7 @@ export async function pushVenturePortalCatalogue(
     return { skipped: 'catalogue_url_unknown', companies: [] };
   }
 
-  const companies = await companiesFor(sb, scope);
+  const companies = await companiesFor(env, sb, scope);
   if (companies === null) return { skipped: 'companies_read_failed', companies: [] };
   if (!companies.length) return { companies: [] };
 

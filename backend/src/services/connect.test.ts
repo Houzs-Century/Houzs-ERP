@@ -425,7 +425,7 @@ describe('postConnectContact', () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
-    const r = await postConnectContact(env, contact);
+    const r = await postConnectContact(env, contact, 1);
 
     expect(r).toEqual({ ok: true, httpCode: 200, error: null });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
@@ -436,7 +436,7 @@ describe('postConnectContact', () => {
 
   it('a 200 whose `triggered` list is empty is a FAILURE naming the automation (nothing was sent)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: true, contactId: 'c1', triggered: [], runs: [] }), { status: 200 })));
-    const r = await postConnectContact(env, { ...contact, automation: 'Balance Reminder' });
+    const r = await postConnectContact(env, { ...contact, automation: 'Balance Reminder' }, 1);
     expect(r.ok).toBe(false);
     expect(r.httpCode).toBe(200);
     expect(r.error).toContain('Balance Reminder');
@@ -445,22 +445,22 @@ describe('postConnectContact', () => {
 
   it('a 200 that triggered a run is a success; a body without `triggered` is trusted', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: true, triggered: ['New Delivery Follow-up'] }), { status: 200 })));
-    expect((await postConnectContact(env, contact)).ok).toBe(true);
+    expect((await postConnectContact(env, contact, 1)).ok).toBe(true);
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', { status: 200 })));
-    expect((await postConnectContact(env, contact)).ok).toBe(true);
+    expect((await postConnectContact(env, contact, 1)).ok).toBe(true);
     expect(connectUntriggeredReason('not json', 'X')).toBeNull();
     expect(connectUntriggeredReason('{"triggered":[]}', 'Driver Info')).toContain('Driver Info');
   });
 
   it('a SYNC (expectTrigger false) treats an empty `triggered` as SUCCESS — it upserted the fields, sent nothing', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: true, contactId: 'c1', triggered: [], runs: [] }), { status: 200 })));
-    const r = await postConnectContact(env, { ...contact, automation: CONNECT_SYNC_AUTOMATION }, { expectTrigger: false });
+    const r = await postConnectContact(env, { ...contact, automation: CONNECT_SYNC_AUTOMATION }, 1, { expectTrigger: false });
     expect(r).toEqual({ ok: true, httpCode: 200, error: null });
   });
 
   it('a non-2xx response is a failure carrying the body text', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('unauthorized', { status: 401 })));
-    const r = await postConnectContact(env, contact);
+    const r = await postConnectContact(env, contact, 1);
     expect(r.ok).toBe(false);
     expect(r.httpCode).toBe(401);
     expect(r.error).toContain('unauthorized');
@@ -470,7 +470,7 @@ describe('postConnectContact', () => {
     vi.stubGlobal('fetch', vi.fn(async () => {
       throw new Error('network down');
     }));
-    const r = await postConnectContact(env, contact);
+    const r = await postConnectContact(env, contact, 1);
     expect(r).toEqual({ ok: false, httpCode: null, error: 'network down' });
   });
 });

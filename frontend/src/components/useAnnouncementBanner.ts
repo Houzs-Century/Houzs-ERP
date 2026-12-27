@@ -73,7 +73,6 @@ export type BannerAnnouncement = {
   attachments?: AnnAttachment[];
   mediaLayout?: AnnMediaLayout;
   translations?: BannerTranslations;
-  /** Bell only: what became of the document this approval notice asks about. */
   approval?: NoticeApproval | null;
 };
 

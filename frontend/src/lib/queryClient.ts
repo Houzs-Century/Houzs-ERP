@@ -27,7 +27,6 @@ export function isDocumentDetailKey(key: readonly unknown[]): boolean {
 
 const BELL_KEY = ["announcements-feed", "system"];
 
-/** A write may have decided something the bell still lists as waiting. */
 function refreshWaitingApprovals(): void {
   if (hasWaitingApproval(queryClient.getQueryData(BELL_KEY))) void queryClient.invalidateQueries({ queryKey: BELL_KEY });
 }

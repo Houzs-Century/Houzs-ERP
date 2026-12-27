@@ -17,7 +17,6 @@ export type NoticeRow = {
   title: string;
   fullTitle: string;
   detail: string;
-  /** What the reader should know about its state: opened but not decided, or who decided it. */
   status: string | null;
   at: string | null;
   when: string;

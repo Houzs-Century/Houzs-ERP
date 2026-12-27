@@ -155,7 +155,6 @@ const sameName = (a: string | null, b: string | null) =>
 
 export type SettledNotices = {
   approvals: Map<string, NoticeApproval>;
-  /** An older notice about the same document and step: only the newest is shown. */
   repeated: Set<string>;
 };
 

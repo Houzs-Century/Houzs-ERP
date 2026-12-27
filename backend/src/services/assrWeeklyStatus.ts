@@ -134,7 +134,7 @@ export async function runWeeklyServiceCaseStatus(env: Env): Promise<WeeklyStatus
     );
     let res;
     try {
-      res = await postConnectContact(env, contact);
+      res = await postConnectContact(env, contact, c.company_id);
     } catch (e) {
       console.error(`[assr-weekly-status] send threw (${assrNo}): ${(e as Error).message}`);
       result.failed++;

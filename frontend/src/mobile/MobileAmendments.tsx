@@ -95,7 +95,6 @@ export function MobileAmendments({
   onOpen,
 }: {
   onBack: () => void;
-  /** The cancellation request a notice pointed at. */
   focusId: string | null;
   onOpen: (docNo: string) => void;
 }) {

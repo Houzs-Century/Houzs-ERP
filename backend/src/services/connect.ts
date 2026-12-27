@@ -1,3 +1,4 @@
+import { demoCompanyCheck, type DemoCompanyEnv } from './demoCompany';
 import { salesOrderRefOf } from '../../../shared/src/lib/customer-ref';
 
 /** The Connect automation the delivery follow-up triggers, matched BY NAME.
@@ -33,7 +34,7 @@ export const CONNECT_BALANCE_PAID_AUTOMATION = 'Balance Paid';
  *  automation this name, or a sync would start sending. */
 export const CONNECT_SYNC_AUTOMATION = '__erp_contact_sync__';
 
-export interface ConnectConfig {
+export interface ConnectConfig extends DemoCompanyEnv {
   CONNECT_WEBHOOK_URL?: string;
   CONNECT_WEBHOOK_KEY?: string;
 }
@@ -350,8 +351,14 @@ export function connectUntriggeredReason(bodyText: string, automation: string): 
 export async function postConnectContact(
   env: ConnectConfig,
   contact: ConnectContact,
+  company: number | string | null,
   opts?: { expectTrigger?: boolean },
 ): Promise<ConnectResult> {
+  const demo = await demoCompanyCheck(env, company);
+  if (demo !== 'real') {
+    const error = demo === 'demo' ? 'Nothing is sent for the demo company.' : 'Not sent: the company could not be checked.';
+    return { ok: false, httpCode: null, error };
+  }
   const base = String(env.CONNECT_WEBHOOK_URL ?? '').replace(/\/+$/, '');
   try {
     const res = await fetch(`${base}/api/webhooks/erp`, {
