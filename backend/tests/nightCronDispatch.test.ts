@@ -1,4 +1,6 @@
-/* The night AutoCount reads each own a cron slot, and the second of a pair runs when the first fails (2026-12-26). */
+/* AutoCount is retired (owner 2026-12-27): the three night-read slots are gone from
+   scheduled() and wrangler.toml. This file now guards the retirement — firing the old
+   cron strings must run nothing, with the sync flag in either position. */
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const ran = vi.hoisted(() => [] as string[]);
@@ -30,13 +32,9 @@ async function fire(cron: string, vars: Record<string, string> = {}) {
   await Promise.all(pending);
 }
 
-const slots: Array<[string, string[]]> = [
-  ['20 2 * * *', ['do-mirror']],
-  ['40 2 * * *', ['po-docs-pull', 'po-pull']],
-  ['0 3 * * *', ['ac-snapshot-so', 'ac-snapshot-po']],
-];
+const retired = ['20 2 * * *', '40 2 * * *', '0 3 * * *'];
 
-describe('the night AutoCount slots', () => {
+describe('the retired night AutoCount slots', () => {
   beforeEach(() => {
     ran.length = 0;
     failing.clear();
@@ -44,19 +42,13 @@ describe('the night AutoCount slots', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  test.each(slots)('%s runs its own jobs, in turn, and no others', async (cron, jobs) => {
+  test.each(retired)('%s runs nothing', async (cron) => {
     await fire(cron);
-    expect(ran).toEqual(jobs);
+    expect(ran).toEqual([]);
   });
 
-  test.each(slots.slice(1))('%s still runs the second job when the first throws', async (cron, jobs) => {
-    failing.add(jobs[0]!);
-    await fire(cron);
-    expect(ran).toEqual(jobs);
-  });
-
-  test.each(slots)('%s does nothing while AutoCount sync is switched off', async (cron) => {
-    await fire(cron, { AUTOCOUNT_SYNC_DISABLED: 'true' });
+  test.each(retired)('%s runs nothing even with the sync flag back on', async (cron) => {
+    await fire(cron, { AUTOCOUNT_SYNC_DISABLED: 'false' });
     expect(ran).toEqual([]);
   });
 });
