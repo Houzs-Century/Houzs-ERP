@@ -30,12 +30,13 @@ export type NewHelper = {
   warehouseId?: string | null;
 };
 
-export function useHelpers(opts?: { includeInactive?: boolean }) {
+export function useHelpers(opts?: { includeInactive?: boolean; enabled?: boolean }) {
   return useQuery({
     queryKey: ['helpers', opts?.includeInactive ?? false],
     queryFn: () => authedFetch<{ helpers: HelperRow[] }>(
       `/helpers${opts?.includeInactive ? '?active=false' : ''}`,
     ).then((r) => r.helpers),
+    enabled: opts?.enabled ?? true,
     staleTime: 60_000,
   });
 }

@@ -160,7 +160,7 @@ export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
   const itConnected = useItSupportConnected();
 
   const wanted: Record<ApprovalBadgeSource, boolean> = {
-    "amendment-approvals": enabled,
+    "amendment-approvals": enabled && mayReadScmArea(user, can, pageAccess, "scm.sales.orders"),
     "po-amendment-approvals": enabled && mayReadScmArea(user, can, pageAccess, "scm.procurement.po"),
     "payment-backdate-approvals":
       enabled && (can("scm.payment.backdate") || can("scm.payment.backdate.approve")),

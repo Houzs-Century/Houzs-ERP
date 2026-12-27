@@ -9,13 +9,14 @@ vi.mock("../api/client", () => ({ api: { get: (path: string) => apiGet(path) } }
 const perms = new Set<string>();
 vi.mock("../auth/AuthContext", () => ({
   useAuth: () => ({
-    user: { id: 7, page_access: supplyChain ? { "scm.procurement.po": "view" } : {} },
+    user: { id: 7, page_access: supplyChain ? { "scm.procurement.po": "view" } : {}, position_name: salesPosition },
     can: (p: string) => perms.has(p),
     pageAccess: () => "view",
   }),
 }));
 let hubConnected = false;
 let supplyChain = true;
+let salesPosition: string | undefined;
 vi.mock("./useItSupportConnected", () => ({ useItSupportConnected: () => hubConnected }));
 
 const { useApprovalBadgeCounts, useMeetingsUnread, AMENDMENT_APPROVALS_KEY, MEETINGS_UNREAD_KEY } = await import("./useAmendmentApprovals");
@@ -33,6 +34,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   perms.clear();
   supplyChain = true;
+  salesPosition = undefined;
   hubConnected = false;
   apiGet.mockReset();
 });
@@ -62,12 +64,15 @@ describe("sidebar counts", () => {
     expect(client.getQueryData(AMENDMENT_APPROVALS_KEY)).toEqual({ count: 3 });
   });
 
-  test("the PO amendment count is not asked for without Supply Chain access", async () => {
+  test("the amendment counts are not asked for without Supply Chain access", async () => {
     supplyChain = false;
-    apiGet.mockResolvedValue({ counts: { "amendment-approvals": 1 } });
+    perms.add("scm.payment_voucher.create");
+    apiGet.mockResolvedValue({ counts: { "payment-requests-waiting": 1, "finance-todo": 0 } });
     const { result } = renderHook(() => useApprovalBadgeCounts(), { wrapper: wrap(client) });
-    await waitFor(() => expect(result.current["amendment-approvals"]).toBe(1));
-    expect(apiGet.mock.calls.map((c) => c[0])).toEqual(["/api/badge-counts?sources=amendment-approvals"]);
+    await waitFor(() => expect(result.current["payment-requests-waiting"]).toBe(1));
+    expect(apiGet.mock.calls.map((c) => c[0])).toEqual([
+      "/api/badge-counts?sources=payment-requests-waiting,finance-todo",
+    ]);
   });
 
   test("a writer invalidating one count re-reads that count alone", async () => {
