@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "./AuthContext";
+import { inPhoneApp } from "../lib/nativeSession";
 
 
 export const CREW_LOGIN_PREFIX = "EMP-";
@@ -16,12 +17,13 @@ export function CrewPinForm({
   onTotp,
   onBack,
 }: {
-  onTotp: (challenge: string) => void;
+  onTotp: (challenge: string, remember: boolean) => void;
   onBack: () => void;
 }) {
   const { pinLogin } = useAuth();
   const [code, setCode] = useState("");
   const [pin, setPin] = useState("");
+  const [remember, setRemember] = useState(() => inPhoneApp());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const ready = /^\d/.test(code) && pin.length === CREW_PIN_LENGTH && !busy;
@@ -32,8 +34,8 @@ export function CrewPinForm({
     setErr(null);
     setBusy(true);
     try {
-      const res = await pinLogin(`${CREW_LOGIN_PREFIX}${code}`, pin);
-      if (res.kind === "totp") onTotp(res.challenge);
+      const res = await pinLogin(`${CREW_LOGIN_PREFIX}${code}`, pin, remember);
+      if (res.kind === "totp") onTotp(res.challenge, remember);
     } catch (e) {
       setPin("");
       setErr(e instanceof Error && e.message ? e.message : "Could not sign in. Try again.");
@@ -89,6 +91,15 @@ export function CrewPinForm({
           Forgot your PIN? Ask the office to set a new one.
         </div>
       </div>
+      <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] text-ink-muted">
+        <input
+          type="checkbox"
+          checked={remember}
+          onChange={(e) => setRemember(e.target.checked)}
+          className="h-4 w-4 accent-accent"
+        />
+        Remember me
+      </label>
       {err && (
         <div role="alert" className="text-[11px] text-err">
           {err}

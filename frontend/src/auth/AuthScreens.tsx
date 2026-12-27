@@ -206,9 +206,15 @@ export function LoginScreen() {
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [crew, setCrew] = useState(false);
+  const [crewRemember, setCrewRemember] = useState<boolean | null>(null);
+  const onCrewTotp = (c: string, keep: boolean) => {
+    setCrewRemember(keep);
+    setChallenge(c);
+  };
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    setCrewRemember(null);
     setErr(null);
     setBusy(true);
     try {
@@ -226,7 +232,7 @@ export function LoginScreen() {
     setErr(null);
     setBusy(true);
     try {
-      await verifyTotpLogin(challenge!, code.trim(), crew ? true : remember);
+      await verifyTotpLogin(challenge!, code.trim(), crewRemember ?? remember);
     } catch (e: any) {
       setErr(e?.message || "That code didn't work — try the current code or a backup code.");
     } finally {
@@ -283,7 +289,7 @@ export function LoginScreen() {
         title="Staff code and PIN"
         subtitle="For drivers and helpers. Opens the delivery and project crew screens."
       >
-        <CrewPinForm onTotp={setChallenge} onBack={() => setCrew(false)} />
+        <CrewPinForm onTotp={onCrewTotp} onBack={() => setCrew(false)} />
       </AuthShell>
     );
   }
