@@ -5,13 +5,13 @@ import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { GUARD_COUNT_SQL, SEAT_COUNTS_SQL } from '../scripts/lib/retail-price-sentinel.mjs';
 import { posComboToEngine, type PosComboRow } from '../src/scm/lib/pos-sofa-combos';
-import { SOFA_PRICE_TIERS, comboAtPwpPrices, computeSofaSellingAtTier, sofaModulePriceBookFromSkus, type Cell, type MfgSeatHeightPrice } from '../src/scm/shared';
+import { SOFA_PRICE_TIERS, comboAtPwpPrices, computeSofaSellingAtTier, sofaModulePriceBookFromSkus, type Cell, type MfgSeatHeightPrice, type SofaPriceTier } from '../src/scm/shared';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
 
 /* mig *_scm_2990_sofa_prices_to_price_2 against real Postgres, with the retail
  * lock and the combo guard it has to get past. Every price it moves is somebody's
  * sofa, so besides the rows themselves the fixture is priced by the real engine
- * before and after, in every fabric. */
+ * before and after, at every level. */
 const url = process.env.TEST_DATABASE_URL ?? '';
 const describePg = url ? describe : describe.skip;
 const migrationsDir = fileURLToPath(new URL('../src/db/migrations-pg/', import.meta.url));
@@ -98,17 +98,17 @@ const LAYOUTS: Cell[][] = [
   [{ id: 'a', moduleId: '2A(LHF)', x: 0, y: 0, rot: 0 }, { id: 'b', moduleId: 'L(RHF)', x: 158, y: 0, rot: 0 }],
   [{ id: 'a', moduleId: 'L(RHF)', x: 0, y: 0, rot: 0 }],
 ];
-/** What every layout, seat height, fabric tier and voucher is charged. */
-async function charged(): Promise<Record<string, number>> {
+/** What every layout, seat height and voucher is charged at each level. */
+async function charged(): Promise<Record<SofaPriceTier, Record<string, number>>> {
   const ours = (await skus()).filter((r) => Number(r.company_id) === 2 && r.code.startsWith('ANNSA'));
   const rows = (await combos()).filter((r) => Number(r.company_id) === 2).map(posComboToEngine);
-  const out: Record<string, number> = {};
+  const out = Object.fromEntries(SOFA_PRICE_TIERS.map((tier) => [tier, {}])) as Record<SofaPriceTier, Record<string, number>>;
   for (const height of ['24', '28']) {
     const book = sofaModulePriceBookFromSkus(ours.map((r) => ({ code: r.code, sellPriceSen: null, seatHeightPrices: r.seat_height_prices })), 'ANNSA', height);
     for (const tier of SOFA_PRICE_TIERS) {
       LAYOUTS.forEach((cells, i) => {
         for (const voucher of [false, true]) {
-          out[`${height} ${tier} layout ${i}${voucher ? ' voucher' : ''}`] = computeSofaSellingAtTier(cells, height, book, voucher ? rows.map(comboAtPwpPrices) : rows, tier).total;
+          out[tier][`${height} layout ${i}${voucher ? ' voucher' : ''}`] = computeSofaSellingAtTier(cells, height, book, voucher ? rows.map(comboAtPwpPrices) : rows, tier).total;
         }
       });
     }
@@ -190,16 +190,17 @@ describePg('2990\'s usual sofa prices move from Price 1 to Price 2', () => {
     expect((await combos())[0]).toMatchObject({ tier: 'PRICE_2', selling_prices_by_height: { 24: null, DEFAULT: 499000 }, tier_prices: {} });
   });
 
-  test('no sofa sells for a different price, in any fabric, with or without a voucher', async () => {
+  test('a sofa sells at Price 2 for what it did at Price 1, with or without a voucher, and nothing else moves', async () => {
     // Every module at Price 1 only, as 2990's were on the day.
     await admin.unsafe(`UPDATE scm.mfg_products SET seat_height_prices = $1::text::jsonb WHERE id = '2-ANNSA-L(RHF)'`,
       [JSON.stringify([p1('24', 190000), p1('28', 200000), { height: '24', tier: 'PRICE_2', sellingPriceSen: null }])]);
     await save({ selling_prices_by_height: { 24: 380000, 28: 390000 }, pwp_prices_by_height: { 24: 299000 } });
     const before = await charged();
-    expect(before).toMatchObject({ '24 PRICE_1 layout 0': 380000, '24 PRICE_2 layout 0 voucher': 299000, '28 PRICE_4 layout 0': 700000, '28 PRICE_2 layout 1': 200000 });
+    expect(before.PRICE_1).toMatchObject({ '24 layout 0': 380000, '24 layout 0 voucher': 299000, '28 layout 1': 200000 });
     await apply();
     expect((await skus()).find((r) => r.id === '2-ANNSA-L(RHF)')!.seat_height_prices).toEqual([p1('24', null), p1('28', null), p2('24', 190000), p2('28', 200000)]);
-    expect(await charged()).toEqual(before);
+    const nothing = Object.fromEntries(Object.keys(before.PRICE_1).map((key) => [key, 0]));
+    expect(await charged()).toEqual({ ...before, PRICE_1: nothing, PRICE_2: before.PRICE_1 });
   });
 
   test('leaves the combo guard on and its two writers working', async () => {

@@ -65,8 +65,8 @@ describe("the late minutes card", () => {
 });
 
 describe("the POS sofa price level card", () => {
-  const data: { tier: string | null } = { tier: null };
-  const page = () => ({ fabrics: [{ id: "f-1", fabric_code: "ZZTEST-01", fabric_description: "ZZTEST Linen", sofa_price_tier: "PRICE_2", pos_sofa_price_tier: data.tier }] });
+  const data: { tier: string | null; bedframe: string | null } = { tier: null, bedframe: null };
+  const page = () => ({ fabrics: [{ id: "f-1", fabric_code: "ZZTEST-01", fabric_description: "ZZTEST Linen", sofa_price_tier: "PRICE_2", pos_sofa_price_tier: data.tier, pos_bedframe_price_tier: data.bedframe }] });
   const path = "/api/scm/fabric-tracking/pos-sofa-tier";
   const send = (tier: string) => ({ ids: ["f-1"], tier });
 
@@ -74,14 +74,25 @@ describe("the POS sofa price level card", () => {
     data.tier = null;
     const card = await world(page).ask("PATCH", path, send("PRICE_4"), "2990");
     expect(card.ok, card.text).toBe(true);
-    for (const piece of ["ZZTEST-01", "ZZTEST Linen", "Price 4", "2990 till"]) expect(card.text).toContain(piece);
+    for (const piece of ["ZZTEST-01", "ZZTEST Linen", "Price 5 (FL)", "Sofas in this fabric", "2990 till"]) expect(card.text).toContain(piece);
+  });
+
+  it("says bedframes when it is their level, and where it comes from while nobody set it", async () => {
+    Object.assign(data, { tier: "PRICE_3", bedframe: null });
+    const card = await world(page).ask("PATCH", path, { ...send("PRICE_FTL"), category: "BEDFRAME" }, "2990");
+    expect(card.ok, card.text).toBe(true);
+    for (const piece of ["Bedframes in this fabric sell at Price 6 (FTL)", "Price 3 (HL), as its sofas -> Price 6 (FTL)", "unless somebody changes the bedframe"]) expect(card.text).toContain(piece);
+    expect(card.text).not.toMatch(/Sofas in/);
+    data.bedframe = "PRICE_FTL";
+    expect((await world(page).ask("PATCH", path, { ...send("PRICE_FTL"), category: "BEDFRAME" }, "2990")).text).toContain("already sells bedframes at Price 6 (FTL)");
+    expect((await world(page).ask("PATCH", path, { ...send("PRICE_FTL"), category: "MATTRESS" }, "2990")).text).toContain("must be SOFA or BEDFRAME");
   });
 
   it("refuses when the fabric already sells at that level", async () => {
     data.tier = "PRICE_4";
     const card = await world(page).ask("PATCH", path, send("PRICE_4"), "2990");
     expect(card.ok).toBe(false);
-    expect(card.text).toContain("already sells at Price 4");
+    expect(card.text).toContain("already sells sofas at Price 5 (FL)");
   });
 
   it("does not run when the level changed after the card was made", async () => {

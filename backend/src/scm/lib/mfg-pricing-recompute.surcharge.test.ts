@@ -58,7 +58,7 @@ const sofa: ProductRowLite = {
 };
 
 const SOFA_CELLS = [{ id: 'c1', moduleId: 'A1', x: 0, y: 0, rot: 0 }];
-const SOFA_SELLING = { prices: { base: { A1: 200000 }, tiers: {} }, tier: 'PRICE_1' as const };
+const SOFA_SELLING = { prices: { base: {}, tiers: { PRICE_2: { A1: 200000 } } }, tier: 'PRICE_2' as const };
 
 const line = (
   itemCode: string, itemGroup: string, variants: Record<string, unknown>, clientSen = 0,

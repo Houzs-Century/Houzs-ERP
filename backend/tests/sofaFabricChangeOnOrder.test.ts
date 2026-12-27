@@ -1,48 +1,8 @@
 import { Hono } from 'hono';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { SCM_SYSTEM_STAFF_ID } from '../src/scm/middleware/auth';
 import { tbcUpdateCommandHandler } from '../src/scm/routes/mfg-sales-orders';
-
-type Row = Record<string, any>;
-
-/** In-memory PostgREST: enough of it for one tbc-update, jsonb `->>` filters included. */
-class Query {
-  private tests: Array<(row: Row) => boolean> = [];
-  private patch: Row | null = null;
-  private added: Row[] | null = null;
-  constructor(private rows: Row[]) {}
-  private where(test: (row: Row) => boolean) { this.tests.push(test); return this; }
-  select() { return this; }
-  order() { return this; }
-  limit() { return this; }
-  lte() { return this; }
-  range() { return this; }
-  or() { return this; }
-  not() { return this; }
-  eq(col: string, value: unknown) { return this.where((r) => String(r[col]) === String(value)); }
-  neq(col: string, value: unknown) { return this.where((r) => String(r[col]) !== String(value)); }
-  is(col: string, value: unknown) { return this.where((r) => (r[col] ?? null) === value); }
-  in(col: string, values: unknown[]) { return this.where((r) => values.map(String).includes(String(r[col]))); }
-  filter(col: string, _op: string, value: unknown) {
-    const [json, key] = col.split('->>');
-    return this.where((r) => String(r[json!]?.[key!] ?? '') === String(value));
-  }
-  update(patch: Row) { this.patch = patch; return this; }
-  insert(rows: Row | Row[]) { this.added = [rows].flat(); return this; }
-  upsert(rows: Row | Row[]) { return this.insert(rows); }
-  private run() {
-    if (this.added) { this.rows.push(...this.added); return this.added; }
-    const hit = this.rows.filter((r) => this.tests.every((t) => t(r)));
-    if (this.patch) for (const r of hit) Object.assign(r, this.patch);
-    return hit;
-  }
-  maybeSingle() { return Promise.resolve({ data: this.run()[0] ?? null, error: null }); }
-  single() { return this.maybeSingle(); }
-  then(ok: (v: unknown) => unknown, no?: (e: unknown) => unknown) {
-    const data = this.run();
-    return Promise.resolve({ data, error: null, count: data.length }).then(ok, no);
-  }
-}
+import { memoryPgrest, type Row } from './lib/memory-pgrest';
 
 const seat = (tier: string, sellingPriceSen: number) => ({ height: '24', tier, sellingPriceSen });
 const module_ = (code: string, price2: number, price4: number | null, price1: number | null = null): Row => ({
@@ -80,7 +40,7 @@ function order(lines: Row[], tables: Record<string, Row[]> = {}) {
     ],
     ...tables,
   };
-  const sb = { from: (table: string) => new Query(db[table] ||= []), rpc: vi.fn(async () => ({ data: null, error: null })) };
+  const sb = memoryPgrest(db);
   const app = new Hono();
   app.use('*', async (c, next) => {
     for (const [key, value] of Object.entries({
@@ -148,15 +108,49 @@ describe('a new fabric on a sofa already ordered', () => {
     expect(total(lines)).toBe(430000);
   });
 
-  it('a Price 1 fabric with no prices of its own costs what an ordinary one does, and is remembered as one', async () => {
+  it('refuses a fabric at a level where the sofa has no price, and changes nothing', async () => {
     const lines = ordinary();
-    expect((await order(lines)('VELVET-1')).status).toBe(200);
-    expect(units(lines)).toEqual([240000, 190000]);
-    for (const l of lines) expect(l.variants.sofaPriceTier).toBeUndefined();
-    // Price 1 gets prices later: this sofa was not sold at them.
+    const before = structuredClone(lines);
+    expect(await order(lines)('VELVET-1')).toEqual({
+      status: 409,
+      body: {
+        error: 'not_priced', itemCode: 'ANNSA-2A(LHF)', level: 'PRICE_1', modules: ['2A(LHF)', 'L(RHF)'],
+        reason: '2A(LHF) and L(RHF) have no price in this fabric (Price 1) at 24", so this sofa cannot be sold in it. Choose another fabric, or set the price in SKU Master.',
+      },
+    });
+    expect(lines).toEqual(before);
     const mfg_products = [module_('ANNSA-2A(LHF)', 240000, 500000, 200000), module_('ANNSA-L(RHF)', 190000, 400000, 150000)];
-    expect((await order(lines, { mfg_products })('MONZA FL 113')).status).toBe(200);
+    expect((await order(lines, { mfg_products })('VELVET-1')).status).toBe(200);
+    expect(total(lines)).toBe(350000);
+    for (const l of lines) expect(l.variants.sofaPriceTier).toBe('PRICE_1');
+  });
+
+  it('refuses any other level once the one it was sold at has lost its price, but not another colour of its own', async () => {
+    const lines = [line('a', '2A(LHF)', 0, 0, 500000, leather), line('b', 'L(RHF)', 1, 158, 400000, leather)];
+    const mfg_products = [module_('ANNSA-2A(LHF)', 240000, 500000), module_('ANNSA-L(RHF)', 190000, null)];
+    const res = await order(lines, { mfg_products })('EM-01');
+    expect(res).toMatchObject({ status: 409, body: { error: 'not_priced', level: 'PRICE_4', modules: ['L(RHF)'] } });
+    expect(res.body.reason).toMatch(/^L\(RHF\) has no price at Price 5 \(FL\) at 24" any more/);
     expect(total(lines)).toBe(900000);
+    expect((await order(lines, { mfg_products })('MONZA FL 295')).status).toBe(200);
+    expect(total(lines)).toBe(900000);
+  });
+
+  it('an order from before the thick leathers had levels is still full leather, dearer than half thick', async () => {
+    const at = (code: string, sen: number): Row => ({
+      ...module_(code, sen, null), seat_height_prices: [seat('PRICE_2', sen), seat('PRICE_HTL', sen * 2), seat('PRICE_4', sen * 3), seat('PRICE_FTL', sen * 4)],
+    });
+    const thick = (id: string, fabric_code: string, pos_sofa_price_tier: string): Row => ({ id, company_id: 2, fabric_code, is_active: true, sofa_price_tier: 'PRICE_4', pos_sofa_price_tier });
+    const tables = {
+      mfg_products: [at('ANNSA-2A(LHF)', 240000), at('ANNSA-L(RHF)', 190000)],
+      fabric_trackings: [thick('3', 'MONZA FL 113', 'PRICE_4'), thick('6', 'MONZA HTL 1', 'PRICE_HTL'), thick('7', 'MONZA FTL 1', 'PRICE_FTL')],
+    };
+    const lines = [line('a', '2A(LHF)', 0, 0, 720000, leather), line('b', 'L(RHF)', 1, 158, 570000, leather)];
+    expect(await order(lines, tables)('MONZA HTL 1')).toMatchObject({ status: 200, body: { deltaSen: -430000 } });
+    expect(total(lines)).toBe(430000 * 2);
+    for (const l of lines) expect(l.variants.sofaPriceTier).toBe('PRICE_HTL');
+    expect(await order(lines, tables)('MONZA FTL 1')).toMatchObject({ status: 200, body: { deltaSen: 860000 } });
+    expect(total(lines)).toBe(430000 * 4);
   });
 
   it('a combo moves between its own two prices', async () => {
@@ -188,10 +182,110 @@ describe('a new fabric on a sofa already ordered', () => {
     expect(units(lines)).toEqual([200000, 180000]);
   });
 
+  it('moves such a set between the set\'s own two prices, and refuses once either is gone', async () => {
+    const set = { sofaAccessoryGroupKey: 'build-1', sofaAccessories: [{ id: 'p', modelId: 'cushion', cellId: 'gone' }] };
+    const sold = (over: Row = {}) => [line('a', '2A(LHF)', 0, 0, 200000, { ...set, ...over }), line('b', 'L(RHF)', 1, 158, 180000, { ...set, ...over })];
+    const priced = combo({ accessories: [{ modelId: 'cushion', qty: 1 }], tier_prices: { PRICE_4: { selling_prices_by_height: { 24: 800000 }, pwp_prices_by_height: {} } } });
+    const lines = sold();
+    expect((await order(lines, { pos_sofa_combos: [priced] })('MONZA FL 113')).status).toBe(200);
+    expect(total(lines)).toBe(800000);
+    for (const l of lines) expect(l.variants).toMatchObject({ sofaPriceTier: 'PRICE_4', sofaAccessoryGroupKey: 'build-1' });
+    const res = await order(lines, { pos_sofa_combos: [{ ...priced, tier_prices: {} }] })('EM-01');
+    expect(res).toMatchObject({ status: 409, body: { error: 'sofa_set_not_priced_in_fabric' } });
+    expect(res.body.reason).toContain('no longer has the price it was sold at');
+    expect(total(lines)).toBe(800000);
+  });
+
+  it('two sets in one sofa move together', async () => {
+    const pieces = [['2A(LHF)', 0], ['1A(RHF)', 158], ['2NA', 253], ['L(RHF)', 395]] as const;
+    const lines = pieces.map(([code, x], i) => line(`${i}`, code, i, x, 125000));
+    const priced = (id: string, modules: string[][], two: number, four: number) =>
+      combo({ id, modules, selling_prices_by_height: { 24: two }, tier_prices: { PRICE_4: { selling_prices_by_height: { 24: four }, pwp_prices_by_height: {} } } });
+    const tables = {
+      mfg_products: pieces.map(([code]) => ({ ...module_(`ANNSA-${code}`, 0, null), seat_height_prices: [] })),
+      pos_sofa_combos: [priced('one', [['2A(LHF)'], ['1A(RHF)']], 300000, 700000), priced('two', [['2NA'], ['L(RHF)']], 200000, 500000)],
+    };
+    expect((await order(lines, tables)('MONZA FL 113', '0')).status).toBe(200);
+    expect(total(lines)).toBe(1200000);
+  });
+
   it('refuses a cheaper fabric when a module line\'s discount no longer fits', async () => {
     const lines = [line('a', '2A(LHF)', 0, 0, 500000, leather), line('b', 'L(RHF)', 1, 158, 400000, leather, { discount_sen: 350000 })];
     expect(await order(lines)('EM-01')).toMatchObject({ status: 422, body: { error: 'discount_exceeds_new_price', discount: 350000 } });
     expect(units(lines)).toEqual([500000, 400000]);
+  });
+});
+
+describe('a new fabric on a bedframe already ordered', () => {
+  const PRICES = { PRICE_4: { sellingPriceSen: 299000, pwpPriceSen: 249000 }, PRICE_3: { sellingPriceSen: 209000 } };
+  const king = (over: Row = {}): Row => ({
+    code: 'ARIA-K', company_id: 2, category: 'BEDFRAME', status: 'ACTIVE', base_model: 'aria', model_id: null,
+    sell_price_sen: 169000, pwp_price_sen: 149000, pos_tier_prices: PRICES, seat_height_prices: null, ...over,
+  });
+  const bed = (unit: number, variants: Row = {}, over: Row = {}): Row => ({
+    ...line('a', '', 0, 0, unit), item_code: 'ARIA-K', item_group: 'bedframe', variants: { fabricId: 'BF', fabricCode: 'BF-01', divanHeight: '10"', ...variants }, ...over,
+  });
+  const fabric = (id: string, fabric_code: string, pos_bedframe_price_tier: string | null, sofa_price_tier = 'PRICE_2'): Row =>
+    ({ id, company_id: 2, fabric_code, is_active: true, sofa_price_tier, pos_bedframe_price_tier });
+  const fabric_trackings = [
+    fabric('1', 'BF-01', 'PRICE_2', 'PRICE_4'), fabric('2', 'BF-02', 'PRICE_2'), fabric('3', 'MONZA FL 113', null, 'PRICE_4'), fabric('4', 'HL-1', 'PRICE_3'), fabric('5', 'FTL-1', 'PRICE_FTL'),
+  ];
+  const change = (lines: Row[], to: string, tables: Record<string, Row[]> = {}) => order(lines, { mfg_products: [king()], fabric_trackings, ...tables })(to);
+
+  it('moves by the difference between the two levels\' prices, and leaves its add-ons on top once', async () => {
+    const lines = [bed(169000 + 30000)];
+    expect(await change(lines, 'MONZA FL 113')).toMatchObject({ status: 200, body: { deltaSen: 130000, unitPriceSen: 329000 } });
+    expect(lines[0]).toMatchObject({ unit_price_sen: 329000, total_sen: 329000, variants: { fabricCode: 'MONZA FL 113', bedframePriceTier: 'PRICE_4' } });
+    expect(lines[0]!.variants.sofaPriceTier).toBeUndefined();
+    expect(lines[0]!.description2).not.toContain('PRICE');
+    expect(await change(lines, 'HL-1')).toMatchObject({ status: 200, body: { deltaSen: -90000 } });
+    expect(await change(lines, 'BF-02')).toMatchObject({ status: 200, body: { deltaSen: -40000 } });
+    expect(lines[0]).toMatchObject({ unit_price_sen: 199000 });
+    expect(lines[0]!.variants.bedframePriceTier).toBeUndefined();
+  });
+
+  it('gives nothing back for a level it was not sold at', async () => {
+    const lines = [bed(169000, { fabricId: 'MONZA-FL', fabricCode: 'MONZA FL 113' })];
+    expect(await change(lines, 'BF-01')).toMatchObject({ status: 200, body: { deltaSen: 0 } });
+  });
+
+  it('another colour of its level costs nothing, priced or not', async () => {
+    expect(await change([bed(150000)], 'BF-02', { mfg_products: [king({ sell_price_sen: 0 })] })).toMatchObject({ status: 200, body: { deltaSen: 0 } });
+  });
+
+  it('refuses a level with no price, and one it was sold at that has none any more', async () => {
+    const lines = [bed(169000)];
+    const before = structuredClone(lines);
+    expect(await change(lines, 'FTL-1')).toEqual({
+      status: 409,
+      body: {
+        error: 'not_priced', itemCode: 'ARIA-K', level: 'PRICE_FTL',
+        reason: 'ARIA-K has no price in this fabric (Price 6 FTL), so this bedframe cannot be sold in it. Choose another fabric, or set the price in SKU Master.',
+      },
+    });
+    expect(lines).toEqual(before);
+    const leatherBed = [bed(299000, { fabricId: 'MONZA-FL', fabricCode: 'MONZA FL 113', bedframePriceTier: 'PRICE_4' })];
+    const res = await change(leatherBed, 'BF-01', { mfg_products: [king({ pos_tier_prices: {} })] });
+    expect(res).toMatchObject({ status: 409, body: { error: 'not_priced', level: 'PRICE_4' } });
+    expect(res.body.reason).toContain('the level this bedframe was sold at');
+  });
+
+  it('a voucher reward moves between its PWP prices, and one with none is refused', async () => {
+    const reward = { pwp: true, pwpCode: 'PW-1' };
+    const pwp_codes = [{ code: 'PW-1', company_id: 2, type: 'pwp' }];
+    const lines = [bed(149000, reward)];
+    expect(await change(lines, 'MONZA FL 113', { pwp_codes })).toMatchObject({ status: 200, body: { deltaSen: 100000 } });
+    const res = await change([bed(149000, reward)], 'HL-1', { pwp_codes });
+    expect(res).toMatchObject({ status: 409, body: { error: 'not_priced', level: 'PRICE_3' } });
+    expect(res.body.reason).toContain('no PWP price');
+  });
+
+  it('a free promo reward and a free item stay free, whatever the fabric has', async () => {
+    const promo = [bed(0, { pwp: true, pwpCode: 'PM-1' })];
+    expect(await change(promo, 'FTL-1', { mfg_products: [king({ pwp_price_sen: 0 })], pwp_codes: [{ code: 'PM-1', company_id: 2, type: 'promo' }] }))
+      .toMatchObject({ status: 200, body: { deltaSen: 0, unitPriceSen: 0 } });
+    expect(promo[0]!.variants.bedframePriceTier).toBe('PRICE_FTL');
+    expect(await change([bed(0, { freeItem: { campaignId: 'c', campaignName: 'Free bed' } })], 'FTL-1')).toMatchObject({ status: 200, body: { unitPriceSen: 0 } });
   });
 });
 
