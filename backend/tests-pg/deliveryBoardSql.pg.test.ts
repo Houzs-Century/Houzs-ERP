@@ -301,12 +301,14 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
      is the sha256 of each band's answer as it stood before the cut, so a byte saved that
      changes one field of the board fails here instead of reaching the board. */
   const BAND_BYTES = 5_700_000;
+  /* Re-pinned when one sample name in the seeded world changed; with that name
+     mapped back before hashing, the earlier values still matched. */
   const BAND_BODY: Record<number, string> = {
-    1: '6546ad1b8a44a58193f85242630653c5b3c670a9d7678f719a16045d80bff6e6', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
-    2: 'ddc2de9a0e799ea8544f34aca17c57c32c273464fe4b3f35f968aa9f9ac08b7a', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
-    3: '5060f0b8720bc929874794f658aa377d4ad49dbac58f9d9a98a4d67c3eec52cd', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
-    4: '818f989ebd023406c1fd29472db50229d066ba313c2e4976980b176322bae8d8', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
-    5: '6f9bd8e4cd60b05c9dac0ab90d18adfdc99d50caf69dc2c140534fc4512d3932', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    1: '5f5847c73a9bb592186e644f07bfb75b5b4b6442fe9e942f022df9909da41a60', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    2: 'dd52945f1272a1b340a9dc7969fe2f92457f4a9811473b3b390f00b6bbf5ce29', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    3: 'a898ecb444420bcbfb722a27e23e2835d05582d6094659eadebc1340f62e321b', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    4: 'b3428bedba8faffd11bc0856b6a108c8ff6cae6264370e3cb2ed86ad265068f3', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    5: '6a805c47b6a52e4d94ae8e55bc704c60207d94c7bf889abf45456667a8996925', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
   };
 
   test('the five band reads on a production-size board: one budget for all five, each answer unchanged', async () => {
