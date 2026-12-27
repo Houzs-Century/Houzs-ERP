@@ -1,4 +1,5 @@
 import { rowPartOf, rowRefOf, soRowTarget } from "../../../shared/src/lib/fleet-day/row-target";
+import { formatPhone } from "@2990s/shared/phone";
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
 import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import { transferPendingSentence } from "../vendor/scm/lib/transfer-pending";
@@ -775,6 +776,8 @@ function DaysLeftChip({ days, done }: { days: number | null; done: boolean }) {
   );
 }
 
+const telOf = (phone: string | null): string => (phone || "").replace(/[^0-9+]/g, "");
+
 function StopCard({
   o,
   seq,
@@ -798,6 +801,7 @@ function StopCard({
   const timeWindow = (o.time_range && o.time_range.trim()) || "";
   const addr = (o.address && o.address.trim()) || "";
   const pc = (o.postcode && o.postcode.trim()) || "";
+  const phoneTel = telOf(o.phone);
 
   return (
     <div
@@ -829,9 +833,8 @@ function StopCard({
               fontSize: 14,
               fontWeight: 800,
               color: "var(--ink)",
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
+              lineHeight: 1.3,
+              overflowWrap: "anywhere",
             }}
           >
             {cust}
@@ -840,42 +843,39 @@ function StopCard({
             {subId}
           </div>
         </div>
-        {timeWindow ? (
-          <span
-            className="tnum"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              fontSize: 11.5,
-              fontWeight: 800,
-              padding: "5px 10px",
-              borderRadius: 9,
-              background: chipBg,
-              color: chipFg,
-              whiteSpace: "nowrap",
-              flex: "none",
-            }}
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke={chipFg}
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="12" r="9"></circle>
-              <path d="M12 7v5l3 2"></path>
-            </svg>
-            {timeWindow}
-          </span>
-        ) : (
-          <StopPill o={o} isToday={isToday} />
-        )}
       </div>
+      {timeWindow && (
+        <span
+          className="tnum"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 5,
+            fontSize: 11.5,
+            fontWeight: 800,
+            padding: "5px 10px",
+            borderRadius: 9,
+            background: chipBg,
+            color: chipFg,
+            marginTop: 9,
+          }}
+        >
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke={chipFg}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 7v5l3 2"></path>
+          </svg>
+          {timeWindow}
+        </span>
+      )}
       <div
         style={{
           display: "flex",
@@ -949,6 +949,40 @@ function StopCard({
             ) : null}
           </span>
         </div>
+      )}
+      {phoneTel && (
+        <a
+          href={`tel:${phoneTel}`}
+          aria-label={`Call ${cust}, ${formatPhone(o.phone)}`}
+          onClick={(e) => e.stopPropagation()}
+          className="tnum"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            minHeight: 36,
+            margin: "1px 0 -8px",
+            fontSize: 12.5,
+            fontWeight: 700,
+            color: "var(--brand)",
+            textDecoration: "none",
+          }}
+        >
+          <svg
+            width="14"
+            height="14"
+            style={{ flex: "none" }}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="var(--gold)"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3-8.6A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.6a2 2 0 0 1-.5 2.1L8 11a16 16 0 0 0 6 6l1.6-1.2a2 2 0 0 1 2.1-.5c.8.3 1.7.5 2.6.6a2 2 0 0 1 1.7 2Z"></path>
+          </svg>
+          {formatPhone(o.phone)}
+        </a>
       )}
       {!fullyPaid && (
         <div
@@ -1224,7 +1258,7 @@ function StopDetail({
   const fullyPaid = bal <= 0;
   const eff = dm(effDateOf(order));
   const timeWindow = (order.time_range && order.time_range.trim()) || "";
-  const phoneTel = (order.phone || "").replace(/[^0-9+]/g, "");
+  const phoneTel = telOf(order.phone);
   const nav = navLinks(order.address, order.postcode);
   const startAt = hhmm(order.departure_at || order.arrival_at);
   const arriveAt = hhmm(order.arrival_at);
