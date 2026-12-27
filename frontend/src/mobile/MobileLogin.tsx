@@ -153,6 +153,8 @@ export function MobileLogin() {
         </div>
         <div className="hz-lg-item" style={{ ...delay(6), textAlign: "center", fontSize: 11, color: "rgba(231,234,228,.45)", marginTop: 12, lineHeight: 1.5 }}>
           Your home screen is tailored to your position once you sign in.
+          <br />
+          <a href="https://houzs-it.github.io/houzs-mobile/privacy/houzs-erp.html" target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", padding: "8px 12px", color: "inherit", textDecoration: "underline" }}>Privacy policy</a>
         </div>
       </div>
     </div>
