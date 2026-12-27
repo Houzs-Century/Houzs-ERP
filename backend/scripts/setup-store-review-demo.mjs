@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* The demo company, the app-store review login and one invented delivery.
+/* The demo company, the app-store review login and a few invented records.
    Runbook: docs/modules/store-review-lock.md. NOT to be run before the lock is
    deployed and both Worker settings are set.
 
@@ -7,8 +7,9 @@
                          (status invited, no password, position Outsource
                          Transporter, company DEMO only), then one warehouse,
                          one Sales Order, one Delivery Order crewed to that
-                         user and one trip with one stop. Every value is
-                         invented; no phone, no email, no lorry.
+                         user and one trip with one stop, one service case and one
+                         calendar event. Every value is invented; no phone, no
+                         email, no lorry.
    STEP=retire-driver    after the password is set: the Fleet driver row the
                          account was given goes inactive, so it leaves the real
                          pickers. The driver's own job list does not read
@@ -128,6 +129,33 @@ async function setup(tx) {
     say('Sales Order DEMO-SO-1 created');
   }
 
+  // Open to everybody who can read the company's orders, so the reviewer sees it.
+  await tx`UPDATE scm.mfg_sales_orders SET open_to_all = true
+    WHERE doc_no = 'DEMO-SO-1' AND company_id = ${co} AND open_to_all IS NOT TRUE`;
+
+  // The reviewer sees only cases it opened, so the login is the case's creator.
+  let [serviceCase] = await tx`SELECT company_id FROM public.assr_cases WHERE assr_no = 'DEMO-ASSR-1'`;
+  if (!serviceCase) {
+    [serviceCase] = await tx`INSERT INTO public.assr_cases
+      (company_id, assr_no, doc_no, status, stage, priority, complained_date, customer_name, complaint_issue, created_by)
+      VALUES (${co}, 'DEMO-ASSR-1', 'DEMO-SO-1', 'Open', 'pending_review', 'normal', ${today}::text, ${customer},
+              'Demo: a cushion seam has come loose', ${user.id})
+      RETURNING company_id`;
+    say('service case DEMO-ASSR-1 created');
+  }
+  if (Number(serviceCase.company_id) !== Number(co)) throw new Error('DEMO-ASSR-1 exists in another company');
+
+  // A year long, so the calendar is not empty at a later review.
+  let [event] = await tx`SELECT company_id FROM public.projects WHERE code = 'DEMO-EVENT-1'`;
+  if (!event) {
+    [event] = await tx`INSERT INTO public.projects (company_id, code, name, stage, start_date, end_date, venue, created_by)
+      VALUES (${co}, 'DEMO-EVENT-1', 'Demo Furniture Fair', 'setup', ${today}::text, (${today} + 365)::text,
+              'Demo Hall', ${user.id})
+      RETURNING company_id`;
+    say('calendar event DEMO-EVENT-1 created');
+  }
+  if (Number(event.company_id) !== Number(co)) throw new Error('DEMO-EVENT-1 exists in another company');
+
   let [order] = await tx`SELECT id, company_id FROM scm.delivery_orders WHERE do_number = 'DEMO-DO-1'`;
   if (!order) {
     [order] = await tx`INSERT INTO scm.delivery_orders
@@ -177,10 +205,19 @@ async function verify(db) {
               JOIN scm.delivery_order_crew k ON k.do_id = o.id
               JOIN scm.drivers d ON d.id = k.driver_1_id
               JOIN public.companies c ON c.id = o.company_id
-             WHERE d.user_id = ${a.id} AND c.code = ${CODE} AND o.phone IS NULL AND o.email IS NULL) AS own_orders`;
+             WHERE d.user_id = ${a.id} AND c.code = ${CODE} AND o.phone IS NULL AND o.email IS NULL) AS own_orders,
+           (SELECT count(*)::int FROM scm.mfg_sales_orders s JOIN public.companies c ON c.id = s.company_id
+             WHERE s.doc_no = 'DEMO-SO-1' AND c.code = ${CODE} AND s.open_to_all) AS demo_orders,
+           (SELECT count(*)::int FROM public.assr_cases k JOIN public.companies c ON c.id = k.company_id
+             WHERE k.assr_no = 'DEMO-ASSR-1' AND c.code = ${CODE} AND k.created_by = ${a.id}) AS demo_cases,
+           (SELECT count(*)::int FROM public.projects p JOIN public.companies c ON c.id = p.company_id
+             WHERE p.code = 'DEMO-EVENT-1' AND c.code = ${CODE}) AS demo_events`;
   if (rows.driver_active === null) wrong.push('no driver row');
   if (STEP === 'retire-driver' && rows.driver_active !== false) wrong.push('the driver row is still active');
   if (rows.own_orders < 1) wrong.push('no DEMO delivery order without phone or email is crewed to the login');
+  if (STEP === 'setup' && (rows.demo_orders < 1 || rows.demo_cases < 1 || rows.demo_events < 1)) {
+    wrong.push('the demo Sales Order, service case or calendar event is missing');
+  }
   return wrong;
 }
 

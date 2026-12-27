@@ -12,6 +12,7 @@ const { api } = vi.hoisted(() => ({
 vi.mock("../api/client", () => ({ api }));
 
 import { MobilePunch } from "./MobilePunch";
+import { DialogProvider } from "../hooks/useDialog";
 
 const SITE = { id: 1, name: "KL WAREHOUSE", lat: 3.026318, lng: 101.733977, radiusM: 100 };
 const ME = {
@@ -46,7 +47,7 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-const show = () => render(<QueryClientProvider client={new QueryClient()}><MobilePunch onBack={() => {}} /></QueryClientProvider>);
+const show = () => render(<DialogProvider><QueryClientProvider client={new QueryClient()}><MobilePunch onBack={() => {}} /></QueryClientProvider></DialogProvider>);
 
 describe("punch screen — live distance to the site", () => {
   it("inside the radius: shows the site and 'in range'", async () => {
@@ -55,10 +56,10 @@ describe("punch screen — live distance to the site", () => {
     expect(screen.getByText(/in range/)).toBeTruthy();
   });
 
-  it("outside the radius: shows the distance and 'too far'", async () => {
+  it("outside the radius: shows the distance and that they are outside the site", async () => {
     geoCoord = { lat: 3.05, lng: 101.75 };
     show();
-    await waitFor(() => expect(screen.getByText(/too far to clock in/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/outside the site\. Your punch may be marked outstation/)).toBeTruthy());
     expect(screen.getByText(/from KL WAREHOUSE/)).toBeTruthy();
   });
 

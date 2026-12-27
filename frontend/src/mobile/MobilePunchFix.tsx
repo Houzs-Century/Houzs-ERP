@@ -11,6 +11,7 @@ import { minToHhmm } from "../vendor/shared/hr-pay-rules";
 import { todayMyt } from "../vendor/scm/lib/dates";
 import { DateField } from "../vendor/scm/components/DateField";
 import { focusCard, useRowInView } from "../lib/rowInView";
+import { useRequestReview } from "./useRequestReview";
 import "./mobile.css";
 
 type PcStatus = "PENDING" | "APPROVED" | "REJECTED";
@@ -63,14 +64,17 @@ export function PunchFixBody({ part = "all", focusId = null }: { part?: "all" | 
       setErr(e instanceof Error && e.message ? e.message : "Could not delete that request. Please try again.");
     }
   }
+  const { sendingId, review: sendReview } = useRequestReview();
   async function review(id: number, decision: "approve" | "reject") {
-    setErr(null);
-    try {
-      await api.post(`/api/attendance/punch-fix/${id}/review`, { decision, reason: "" });
-      reload();
-    } catch (e) {
-      setErr(e instanceof Error && e.message ? e.message : "Could not update that request. Please try again.");
-    }
+    await sendReview(id, decision === "reject" ? "Reject this make-up punch?" : null, async (reason) => {
+      setErr(null);
+      try {
+        await api.post(`/api/attendance/punch-fix/${id}/review`, { decision, reason });
+        reload();
+      } catch (e) {
+        setErr(e instanceof Error && e.message ? e.message : "Could not update that request. Please try again.");
+      }
+    });
   }
 
   const data = q.data;
@@ -150,10 +154,10 @@ export function PunchFixBody({ part = "all", focusId = null }: { part?: "all" | 
               </div>
               <div style={{ color: "var(--mut)", marginTop: 2 }}>{formatDate(c.workDate)}{c.reason ? ` · ${c.reason}` : ""}</div>
               <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                <button type="button" className="btn" onClick={() => void review(c.id, "approve")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
-                  Approve
+                <button type="button" className="btn" disabled={sendingId !== null} onClick={() => void review(c.id, "approve")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
+                  {sendingId === c.id ? "Working..." : "Approve"}
                 </button>
-                <button type="button" className="btn-ghost" onClick={() => void review(c.id, "reject")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
+                <button type="button" className="btn-ghost" disabled={sendingId !== null} onClick={() => void review(c.id, "reject")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
                   Reject
                 </button>
               </div>

@@ -8,6 +8,7 @@ import { DateField } from "../vendor/scm/components/DateField";
 import { fmtRm } from "../pages/hr/hrApi";
 import { LEAVE_URL, LeaveAttachmentLinks, LeaveFilePicker, leaveDraftProblem, leaveGroups, leaveLabel, submitLeave, type LeaveItem, type LeaveOption } from "../pages/hr/leaveShared";
 import { focusCard, useRowInView } from "../lib/rowInView";
+import { useRequestReview } from "./useRequestReview";
 import "./mobile.css";
 
 type LeaveType = LeaveOption;
@@ -66,14 +67,17 @@ export function LeaveBody({ focusId = null }: { focusId?: number | null }) {
       setErr(e instanceof Error && e.message ? e.message : "Could not delete that request. Please try again.");
     }
   }
+  const { sendingId, review: sendReview } = useRequestReview();
   async function review(id: number, decision: "approve" | "reject") {
-    setErr(null);
-    try {
-      await api.post(`${LEAVE_URL}/${id}/review`, { decision, reason: "" });
-      reload();
-    } catch (e) {
-      setErr(e instanceof Error && e.message ? e.message : "Could not update that request. Please try again.");
-    }
+    await sendReview(id, decision === "reject" ? "Reject this leave request?" : null, async (reason) => {
+      setErr(null);
+      try {
+        await api.post(`${LEAVE_URL}/${id}/review`, { decision, reason });
+        reload();
+      } catch (e) {
+        setErr(e instanceof Error && e.message ? e.message : "Could not update that request. Please try again.");
+      }
+    });
   }
 
   const data = q.data;
@@ -185,10 +189,10 @@ export function LeaveBody({ focusId = null }: { focusId?: number | null }) {
               <div style={{ color: "var(--mut)", marginTop: 2 }}>{typeLabel(c)}{c.reason ? ` · ${c.reason}` : ""}</div>
               <div style={{ marginTop: 4 }}><LeaveAttachmentLinks item={c} className="btn-ghost" onError={setErr} /></div>
               <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                <button type="button" className="btn" onClick={() => void review(c.id, "approve")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
-                  Approve
+                <button type="button" className="btn" disabled={sendingId !== null} onClick={() => void review(c.id, "approve")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
+                  {sendingId === c.id ? "Working..." : "Approve"}
                 </button>
-                <button type="button" className="btn-ghost" onClick={() => void review(c.id, "reject")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
+                <button type="button" className="btn-ghost" disabled={sendingId !== null} onClick={() => void review(c.id, "reject")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
                   Reject
                 </button>
               </div>

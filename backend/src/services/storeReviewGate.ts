@@ -1,14 +1,24 @@
 import type { MiddlewareHandler } from "hono";
 import type { Env } from "../types";
+import { demoCompanyCode } from "./demoCompany";
 import { MCP_TOKEN_PREFIX } from "./mcp-store";
 import { storedTokenPair } from "./storedToken";
+import { STORE_REVIEW_ROLE } from "./storeReviewRole";
+
+export { STORE_REVIEW_ROLE };
 
 /**
  * The app-store review account (named by the STORE_REVIEW_EMAIL Worker setting)
  * is deny-by-default: it may call what is listed here and nothing else. Its
  * password is handed to strangers, and much of the ERP (drivers, helpers,
  * lorries, GPS, announcements) is shared by all companies, so the demo company
- * alone does not isolate it. `:x` is one path segment.
+ * alone does not isolate it. `:num` is digits; any other `:x` is one path segment.
+ *
+ * The account-removal request is listed because the handler answers it and
+ * stores nothing. The Sales Order, service case and calendar reads are of
+ * invented demo records, also held to the demo company by storeReviewDemoOnly.
+ * The order number is spelled out: `:x` there would also open the other reads
+ * under /mfg-sales-orders/.
  */
 export const STORE_REVIEW_ALLOWED: readonly string[] = [
   "GET /api/auth/status",
@@ -21,6 +31,8 @@ export const STORE_REVIEW_ALLOWED: readonly string[] = [
   "GET /api/auth/reset/:token",
   "POST /api/auth/reset/:token",
   "GET /api/companies",
+  "GET /api/it-support/account-removal",
+  "POST /api/it-support/account-removal",
 
   "GET /api/scm/delivery-planning",
   "GET /api/scm/delivery-planning/:docNo/lines",
@@ -61,16 +73,21 @@ export const STORE_REVIEW_ALLOWED: readonly string[] = [
   "GET /api/attendance/ot",
   "GET /api/attendance/punch-fix",
   "GET /api/attendance/leave",
+
+  "GET /api/scm/mfg-sales-orders",
+  "GET /api/scm/mfg-sales-orders/DEMO-SO-1",
+  "GET /api/scm/mfg-sales-orders/DEMO-SO-1/payments",
+  "GET /api/assr",
+  "GET /api/assr/:num",
+  "GET /api/projects/calendar/events",
 ];
+
+const DEMO_READ_PREFIXES = ["/api/scm/mfg-sales-orders", "/api/assr", "/api/projects/calendar/events"];
 
 const ALLOWED = STORE_REVIEW_ALLOWED.map((entry) => {
   const [method, path] = entry.split(" ");
-  return { method, re: new RegExp(`^${path.replace(/:[A-Za-z]+/g, "[^/]+")}$`) };
+  return { method, re: new RegExp(`^${path.replace(/:num/g, "\\d+").replace(/:[A-Za-z]+/g, "[^/]+")}$`) };
 });
-
-/** The role `setup-store-review-demo.mjs` gives the account. Whoever holds it is
- *  held too, so a changed address or setting does not open the ERP. */
-export const STORE_REVIEW_ROLE = "Store Review";
 
 /** The signed-in user, as the session has it. */
 export type ReviewPrincipal = { email: string | null; role_name: string | null };
@@ -99,7 +116,7 @@ export function isPreAuthPath(path: string): boolean {
   return !path.startsWith("/api/") || PRE_AUTH_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 }
 
-export const STORE_REVIEW_MESSAGE = "This account can only use the delivery and attendance screens.";
+export const STORE_REVIEW_MESSAGE = "The demo account cannot open or change this.";
 
 export function storeReviewEmail(env: Pick<Env, "STORE_REVIEW_EMAIL">): string | null {
   return String(env.STORE_REVIEW_EMAIL ?? "").trim().toLowerCase() || null;
@@ -184,4 +201,20 @@ export const storeReviewGate: MiddlewareHandler<{ Bindings: Env }> = async (c, n
   const refused = storeReviewRefusal(c.env, who, c.req.method, c.req.path);
   if (refused) return c.json(refused.body, refused.status);
   return next();
+};
+
+/**
+ * Behind companyContext in index.ts. A demo read is served only while the review
+ * account's companies are the demo company and nothing else; anything else,
+ * including a company list that could not be read, is refused.
+ */
+export const storeReviewDemoOnly: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
+  const user = c.get("user") as unknown as ReviewPrincipal | undefined;
+  if (!user || !isStoreReviewAccount(c.env, user)) return next();
+  const path = c.req.path;
+  if (!DEMO_READ_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))) return next();
+  const code = demoCompanyCode(c.env);
+  const allowed = c.get("allowedCompanyIds");
+  if (code && c.get("companyCode")?.toUpperCase() === code && allowed?.length === 1 && allowed[0] === c.get("companyId")) return next();
+  return c.json({ error: STORE_REVIEW_MESSAGE, code: "store_review_scope" }, 403);
 };

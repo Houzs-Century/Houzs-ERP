@@ -21,13 +21,14 @@ const { apiGet, apiPostForm } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPostForm
 vi.mock("../api/client", () => ({ api: { get: apiGet, postForm: apiPostForm, post: vi.fn(), del: vi.fn(), fetchBlobUrl: vi.fn() } }));
 
 import { LeaveBody } from "./MobileLeave";
+import { DialogProvider } from "../hooks/useDialog";
 
 const show = () => {
   apiGet.mockResolvedValue(DATA);
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <DialogProvider><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <LeaveBody />
-    </QueryClientProvider>,
+    </QueryClientProvider></DialogProvider>,
   );
 };
 

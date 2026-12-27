@@ -19,6 +19,7 @@ import { issueSessionPass, sessionSigningSecret } from "./session-pass";
 import { sidFor, revokeSession } from "./session-revocation";
 import { positionGrantsWildcard } from "./positionPolicy";
 import { policyRowFromDb, type PositionPolicyRow } from "./positionPolicyRows";
+import { addStoreReviewReads } from "./storeReviewRole";
 
 
 const PBKDF2_ITERATIONS = 100_000;
@@ -448,6 +449,7 @@ async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
   });
   const pageAccess: Record<string, AccessLevel> = memberAccess.pageAccess;
   const scmL2Configured = memberAccess.scmL2Configured;
+  addStoreReviewReads(row.role_name, permissions, permissionsSet, pageAccess);
 
   // Actions matrix (owner 2026-08-22): the position's operational capability
   // rows ride the session envelope. A `*` caller skips the load — the guard

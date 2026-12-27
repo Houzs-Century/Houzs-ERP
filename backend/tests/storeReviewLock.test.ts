@@ -24,6 +24,7 @@ vi.mock("../src/services/auth", async (original) => ({
 
 const { app } = await import("../src/index");
 const { auth } = await import("../src/middleware/auth");
+const { default: itSupport } = await import("../src/routes/itSupport");
 const gate = await import("../src/services/storeReviewGate");
 const { demoCompanyCheck, resetDemoCompanyCache } = await import("../src/services/demoCompany");
 const { postConnectContact } = await import("../src/services/connect");
@@ -133,8 +134,10 @@ describe("every mount in index.ts", () => {
   it("has a real route behind every allowed line", () => {
     for (const entry of gate.STORE_REVIEW_ALLOWED) {
       const [method, path] = entry.split(" ");
+      /* A spelled-out order number is served by the route's `:docNo`. */
+      const wanted = concrete(path).replace("DEMO-SO-1", "x");
       const hit = routes().some(
-        (r) => r.method === method && concrete(r.path).replace(/\/+$/, "") === concrete(path),
+        (r) => r.method === method && concrete(r.path).replace(/\/+$/, "") === wanted,
       );
       expect(hit, entry).toBe(true);
     }
@@ -238,6 +241,23 @@ describe("every mount in index.ts", () => {
       .filter((r) => !["ALL", "GET", "HEAD", "OPTIONS"].includes(r.method) && !gate.isPreAuthPath(concrete(r.path)))
       .map((r) => `${r.method} ${r.path}`);
     expect(missed).toEqual([]);
+  });
+});
+
+describe("request account removal", () => {
+  it("answers the review account as sent, and calls nothing outside", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const small = new Hono<{ Bindings: Env }>();
+    small.use("/api/*", auth);
+    small.route("/api/it-support", itSupport);
+    const read = await call(small, locked(), "GET", "/api/it-support/account-removal");
+    expect(await read.json()).toEqual({ sentAt: null });
+    const sent = await call(small, locked(), "POST", "/api/it-support/account-removal");
+    expect(sent.status).toBe(201);
+    expect(Date.parse(((await sent.json()) as { sentAt: string }).sentAt)).not.toBeNaN();
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });
 

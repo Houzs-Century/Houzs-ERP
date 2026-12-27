@@ -43,6 +43,7 @@ import {
   useBrowserNotificationPermission,
   useBrowserNotificationPreference,
 } from "../lib/browserNotificationPreference";
+import { PRIVACY_POLICY_URL } from "../lib/privacyPolicy";
 import { MobileAccountRemoval } from "./MobileAccountRemoval";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { MobileAvatar, MobileAvatarEditor } from "./MobileAvatar";
@@ -404,12 +405,9 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
         <div className="card" style={{ overflow: "hidden" }}>
           <Item icon="users" label="Personal details" onClick={() => setScreen("personal")} first />
           <Item icon="lock" label="Password & security" onClick={() => setScreen("security")} />
-          <Item
-            icon="mega"
-            label="Notification settings"
-            right={browserNotificationPermission === "unsupported" ? "Unavailable" : notifOn ? "On" : "Off"}
-            onClick={() => setScreen("notif")}
-          />
+          {browserNotificationPermission !== "unsupported" && (
+            <Item icon="mega" label="Notification settings" right={notifOn ? "On" : "Off"} onClick={() => setScreen("notif")} />
+          )}
           <Item icon="list" label="Language" right={LANG_LABELS[activeLang]} onClick={() => setScreen("language")} />
           <Item icon="list" label="Appearance" right={THEME_LABELS[themePref]} onClick={() => setScreen("appearance")} />
           {showTeam && <Item icon="users" label="My Team" onClick={() => setScreen("team")} />}
@@ -430,6 +428,9 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
         <div className="ey" style={{ color: "var(--hz-c-ink-muted)", margin: "18px 2px 9px" }}>App</div>
         <div className="card" style={{ overflow: "hidden" }}>
           <Item icon="shield" label="Help & Support" onClick={() => setScreen("help")} first />
+          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" style={{ display: "block", borderTop: "1px solid #e3e6e0", padding: "15px 13px", fontSize: 13.5, fontWeight: 600, color: "var(--hz-c-ink)", textDecoration: "none" }}>
+            Privacy policy
+          </a>
         </div>
 
         <button type="button" className="btn-danger" style={{ marginTop: 16 }} onClick={doLogout}>Log out</button>
@@ -774,7 +775,7 @@ function NotificationsScreen({ onBack, enabled, permission }: {
         </label>
       </div>
       <div style={{ fontSize: 11, color: "var(--hz-c-ink-soft)", marginTop: 11, textAlign: "center", lineHeight: 1.5 }}>
-        This is the same browser-banner switch shown on desktop. Notification categories are not configurable yet.
+        This is the same browser-banner switch shown on desktop.
       </div>
     </SubScreen>
   );

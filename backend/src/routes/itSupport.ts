@@ -3,6 +3,7 @@ import { Hono, type Context } from "hono";
 import type { Env } from "../types";
 import type { AuthUser } from "../services/auth";
 import { fileTypeOf } from "../lib/file-content";
+import { isStoreReviewAccount } from "../services/storeReviewGate";
 
 const app = new Hono<{ Bindings: Env }>();
 type Ctx = Context<{ Bindings: Env }>;
@@ -120,6 +121,7 @@ function removalFailed(c: Ctx, err: unknown) {
 }
 
 app.get("/account-removal", async (c) => {
+  if (isStoreReviewAccount(c.env, c.get("user") as AuthUser)) return c.json({ sentAt: null });
   const hub = hubFor(c);
   if (hub instanceof Response) return hub;
   try {
@@ -130,6 +132,7 @@ app.get("/account-removal", async (c) => {
 });
 
 app.post("/account-removal", async (c) => {
+  if (isStoreReviewAccount(c.env, c.get("user") as AuthUser)) return c.json({ sentAt: new Date().toISOString() }, 201);
   const hub = hubFor(c);
   if (hub instanceof Response) return hub;
   const user = c.get("user") as AuthUser;

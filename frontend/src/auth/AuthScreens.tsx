@@ -16,6 +16,7 @@ import { AmbientSnow } from "../components/AmbientSnow";
 import { consumeCorrelated, correlatedFetch } from "../lib/requestCorrelation";
 import { readRememberedEmail } from "../lib/rememberedEmail";
 import { todayMyt } from "../vendor/scm/lib/dates";
+import { PRIVACY_POLICY_URL } from "../lib/privacyPolicy";
 
 
 const LOGO_WORDMARK_SRC = "/logo-wordmark.png";
@@ -358,6 +359,11 @@ export function LoginScreen() {
           >
             Driver or helper? Sign in with staff code and PIN
           </button>
+        </div>
+        <div className="text-center">
+          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="text-[11px] text-ink-muted underline underline-offset-2 hover:text-accent">
+            Privacy policy
+          </a>
         </div>
       </form>
     </AuthShell>

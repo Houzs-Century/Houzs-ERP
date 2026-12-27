@@ -26,6 +26,7 @@ import { MobileModuleList, MODULE_CONFIGS, FORM_MEMBERS_EDIT } from "./MobileMod
 import { MobileInvitations } from "./MobileInvitations";
 import { mobileDestinationMatches, resolveMobileRoute, type MobileDestination, type MobileRoute } from "./mobileRoute";
 import { CLOSED_PAGE } from "../lib/closedPage";
+import { openToRole } from "./reviewAccount";
 import { menuForJob, staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
 import { computerAddress } from "./computerAddress";
 import { FullPageContext } from "./FullPageButton";
@@ -530,11 +531,11 @@ function MobileAppInner() {
   const firstTab: Tab = canOrders ? "orders" : canService ? "service" : canCalendar ? "calendar" : "profile";
 
   const menuGroups = MOBILE_MENU_GROUPS
-    .map((g) => ({ group: g.group, items: g.items.filter((it) => (it.capability ? capability(user, it.capability) : (it.alwaysShow || allowed(it.gateVia ?? it.to)))) }))
+    .map((g) => ({ group: g.group, items: g.items.filter((it) => openToRole(user?.role_name, it.to) && (it.capability ? capability(user, it.capability) : (it.alwaysShow || allowed(it.gateVia ?? it.to)))) }))
     .filter((g) => g.items.length > 0);
 
   const profileOrgItems = PROFILE_ORG_ITEMS.filter((it) =>
-    it.capability ? capability(user, it.capability) : (it.alwaysShow || allowed(it.gateVia ?? it.to)),
+    openToRole(user?.role_name, it.to) && (it.capability ? capability(user, it.capability) : (it.alwaysShow || allowed(it.gateVia ?? it.to))),
   );
 
   const visibleDestinations = [...menuGroups.flatMap((g) => g.items), ...profileOrgItems];
@@ -945,6 +946,44 @@ function MobileAppInner() {
     </>
   );
 
+  const tabs = [
+    canOrders && (
+      <button key="orders" className={`tab${tab === "orders" ? " on" : ""}`} onClick={() => setTab("orders")}>
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h7l4 4v14H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" /><path d="M14 3v4h4" /><path d="M9.5 12.5h5M9.5 16h3" /></svg>
+        <span className="tl">Orders</span>
+      </button>
+    ),
+    canService && (
+      <button key="service" className={`tab${tab === "service" ? " on" : ""}`} onClick={() => setTab("service")}>
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M15.3 7.3a3.8 3.8 0 0 1-4.9 4.9l-5.1 5.1a1.8 1.8 0 0 1-2.6-2.6l5.1-5.1a3.8 3.8 0 0 1 4.9-4.9l-2.3 2.3a1 1 0 0 0 0 1.4l1.2 1.2a1 1 0 0 0 1.4 0Z" /></svg>
+        <span className="tl">Service</span>
+      </button>
+    ),
+    canCalendar && (
+      <button key="calendar" className={`tab${tab === "calendar" ? " on" : ""}`} onClick={() => setTab("calendar")}>
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M8 3v4M16 3v4M3.5 10h17" /></svg>
+        <span className="tl">Calendar</span>
+      </button>
+    ),
+    (
+      <button
+        key="profile"
+        className={`tab${tab === "profile" ? " on" : ""}`}
+        onClick={() => setTab("profile")}
+        aria-label={profileUnread > 0 ? `Profile, ${profileUnread} unread` : "Profile"}
+      >
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.7" /><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0" /></svg>
+        {profileUnread > 0 && (
+          <span aria-hidden style={{ position: "absolute", top: 4, left: "calc(50% + 5px)", minWidth: 16, height: 16, padding: "0 4px", borderRadius: 8, background: "#c0392b", color: "#fff", fontSize: 10, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1, boxSizing: "border-box" }}>
+            {profileUnread > 9 ? "9+" : profileUnread}
+          </span>
+        )}
+        <span className="tl">Profile</span>
+      </button>
+    ),
+  ].filter(Boolean);
+  const leftTabs = Math.floor(tabs.length / 2);
+
   return (
     <div className="hz-m" style={{ position: "fixed", inset: 0, background: "var(--app-bg)", display: "flex", flexDirection: "column" }}>
       <UnloadedNotice placement="phone" />
@@ -979,36 +1018,13 @@ function MobileAppInner() {
 
       <div className="navwrap">
         <nav className="tabbar">
-          <button className={`tab${tab === "orders" ? " on" : ""}`} onClick={() => setTab("orders")}>
-            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h7l4 4v14H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" /><path d="M14 3v4h4" /><path d="M9.5 12.5h5M9.5 16h3" /></svg>
-            <span className="tl">Orders</span>
-          </button>
-          <button className={`tab${tab === "service" ? " on" : ""}`} onClick={() => setTab("service")}>
-            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M15.3 7.3a3.8 3.8 0 0 1-4.9 4.9l-5.1 5.1a1.8 1.8 0 0 1-2.6-2.6l5.1-5.1a3.8 3.8 0 0 1 4.9-4.9l-2.3 2.3a1 1 0 0 0 0 1.4l1.2 1.2a1 1 0 0 0 1.4 0Z" /></svg>
-            <span className="tl">Service</span>
-          </button>
+          <div className="tab-side">{tabs.slice(0, leftTabs)}</div>
           <div className="tab-center">
             <button className="disc" onClick={() => setMenuOpen((s) => !s)} aria-label="Menu">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="2" /><rect x="13.5" y="3" width="7.5" height="7.5" rx="2" /><rect x="3" y="13.5" width="7.5" height="7.5" rx="2" /><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" /></svg>
             </button>
           </div>
-          <button className={`tab${tab === "calendar" ? " on" : ""}`} onClick={() => setTab("calendar")}>
-            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M8 3v4M16 3v4M3.5 10h17" /></svg>
-            <span className="tl">Calendar</span>
-          </button>
-          <button
-            className={`tab${tab === "profile" ? " on" : ""}`}
-            onClick={() => setTab("profile")}
-            aria-label={profileUnread > 0 ? `Profile, ${profileUnread} unread` : "Profile"}
-          >
-            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.7" /><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0" /></svg>
-            {profileUnread > 0 && (
-              <span aria-hidden style={{ position: "absolute", top: 4, left: "calc(50% + 5px)", minWidth: 16, height: 16, padding: "0 4px", borderRadius: 8, background: "#c0392b", color: "#fff", fontSize: 10, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1, boxSizing: "border-box" }}>
-                {profileUnread > 9 ? "9+" : profileUnread}
-              </span>
-            )}
-            <span className="tl">Profile</span>
-          </button>
+          <div className="tab-side">{tabs.slice(leftTabs)}</div>
         </nav>
       </div>
 

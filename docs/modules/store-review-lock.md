@@ -21,9 +21,10 @@ removed or mistyped. Do not give the role to anybody else, and do not rename it.
 
 The list is `STORE_REVIEW_ALLOWED` in `backend/src/services/storeReviewGate.ts`:
 sign in, me, sign out, forgot password and the invite or reset link, own
-companies, and the calls behind the phone's delivery run, job stop, proof of
-delivery, trip location and Punch In / Out. Everything else answers 403 with
-code `store_review_scope`, so a route added later is shut without being listed.
+companies, the calls behind the phone's delivery run, job stop, proof of
+delivery, trip location and Punch In / Out, the account removal request, and the
+read-only demo records below. Everything else answers 403 with code
+`store_review_scope`, so a route added later is shut without being listed.
 
 It is checked in these places:
 
@@ -41,6 +42,25 @@ If the gate cannot look the account up, it answers 503 to a change on a route
 mounted before the sign-in middleware (`PRE_AUTH_PREFIXES`) and lets every other
 request on to `middleware/auth.ts`.
 
+### Read-only demo records
+
+The Sales Order list, `DEMO-SO-1` and its payments, the Service Cases list and
+one case, and the calendar events. All are `GET`.
+
+- `storeReviewDemoOnly` (after `companyContext` in `index.ts`) refuses them
+  unless the account's companies are exactly the company
+  `STORE_REVIEW_COMPANY_CODE` names. Unset, or a company list that could not be
+  read, refuses.
+- `addStoreReviewReads` (`services/storeReviewRole.ts`) adds the two job rights
+  those screens ask for to the signed-in user. The stored role stays empty.
+- Order numbers are spelled out in the list, so `/mine`, `/customer-search` and
+  the other reads beside them stay shut.
+
+**Request account removal** answers this account as sent and stores and sends
+nothing.
+
+The phone menu shows this role only the pages that open (`mobile/reviewAccount.ts`).
+
 The user always comes from the session, never from a header or the body.
 `backend/tests/storeReviewLock.test.ts` asks every registered route with the
 review account's session and fails if one outside the list answers anything but
@@ -56,7 +76,8 @@ and announcements are shared by all companies.
 ### What looks empty or refuses for this account
 
 Notifications and announcements, IT Support, menu counters, the Profile tab's
-staff, sales and service-case figures, the postcode area label on delivery stops,
+staff, sales and service-case figures, the filters above the calendar, an order's
+history tabs, the postcode area label on delivery stops,
 and company branding. Password change, sign out everywhere, two-step setup,
 and applying for or cancelling overtime, leave or a punch correction are
 refused. Not walked through in a browser.
