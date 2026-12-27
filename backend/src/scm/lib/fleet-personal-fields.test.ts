@@ -67,7 +67,7 @@ function harness(who: Caller) {
     const body = (await res.json()) as Record<string, Array<Record<string, unknown>>>;
     return new Map(body[key]!.map((r) => [String(r.id), r]));
   };
-  return { rows };
+  return { rows, app, sb };
 }
 
 const DRIVER_FIELDS = ['ic_number', 'license_no', 'license_expiry', 'address', 'emergency_contact_name', 'emergency_contact_phone'];
@@ -106,6 +106,55 @@ describe.each(ROUTES)('GET $path ($key)', ({ path, key, own, other, fields }) =>
     const rows = await harness(who).rows(path, key);
     for (const field of fields) expect(rows.get(other)![field]).toBeTruthy();
     expect(rows.get(other)!.personal_hidden).toBeUndefined();
+  });
+});
+
+const WRITES = [
+  { path: '/drivers', key: 'driver', table: 'drivers', other: 'b' },
+  { path: '/helpers', key: 'helper', table: 'helpers', other: 'd' },
+] as const;
+
+const send = (app: ReturnType<typeof harness>['app'], method: string, path: string, body: object) =>
+  app.request(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, {} as Env);
+
+const newRow = { name: 'New Person', phone: '+60100000002', contact: '+60100000002' };
+
+describe.each(WRITES)('saving on $path', ({ path, key, table, other }) => {
+  it.each<[string, Caller]>([
+    ['view', caller('view', OUTSOURCE)],
+    ['edit', caller('edit', OUTSOURCE)],
+    ['a position the area matrix does not decide', caller('view', { ...OUTSOURCE, scm_l2_configured: false })],
+  ])('is refused for a caller limited to their own jobs (%s), and nothing changes', async (_why, who) => {
+    const { app, sb } = harness(who);
+    const before = JSON.stringify(sb.tables[table]);
+    for (const [method, url] of [['PATCH', `${path}/${other}`], ['POST', path]] as const) {
+      const res = await send(app, method, url, { active: true, ...newRow });
+      expect(res.status, `${method} ${url}`).toBe(403);
+      expect(await res.text()).not.toContain('IC-');
+    }
+    expect(JSON.stringify(sb.tables[table])).toBe(before);
+  });
+
+  it('answers a caller who may not write the area without the personal fields', async () => {
+    const res = await send(harness(caller('view')).app, 'PATCH', `${path}/${other}`, { active: true });
+    expect(res.status).toBe(200);
+    const row = ((await res.json()) as Record<string, Record<string, unknown>>)[key]!;
+    expect(row.ic_number).toBeNull();
+    expect(row.personal_hidden).toBe(true);
+  });
+
+  it('answers a maintainer with the whole row', async () => {
+    const res = await send(harness(caller('edit')).app, 'PATCH', `${path}/${other}`, { active: true });
+    expect(res.status).toBe(200);
+    const row = ((await res.json()) as Record<string, Record<string, unknown>>)[key]!;
+    expect(row.ic_number).toBe(`IC-${other}`);
+  });
+});
+
+describe('a driver photo', () => {
+  it('cannot be replaced by a caller limited to their own jobs', async () => {
+    const res = await harness(caller('edit', OUTSOURCE)).app.request('/drivers/b/photo', { method: 'POST', body: 'x' }, {} as Env);
+    expect(res.status).toBe(403);
   });
 });
 

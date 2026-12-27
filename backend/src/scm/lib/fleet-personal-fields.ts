@@ -1,6 +1,7 @@
+import type { MiddlewareHandler } from 'hono';
 import { scmAreaWritable } from '../middleware/area-guard';
 import { resolveDeliveryScope } from './deliveryScope';
-import type { Variables } from '../env';
+import type { Env, Variables } from '../env';
 
 const PERSONAL: Record<'drivers' | 'helpers', readonly string[]> = {
   drivers: [
@@ -9,6 +10,30 @@ const PERSONAL: Record<'drivers' | 'helpers', readonly string[]> = {
   ],
   helpers: ['ic_number', 'icNumber'],
 };
+
+/** Someone limited to their own jobs does not change the roster: a save answers
+ *  with the person's row, and the area guard alone admits a position the matrix
+ *  does not decide. */
+export const refuseOwnJobsRosterWrites: MiddlewareHandler<{ Bindings: Env; Variables: Variables }> = async (c, next) => {
+  if (c.req.method === 'GET' || c.req.method === 'HEAD') return next();
+  const scope = await resolveDeliveryScope(c.get('supabase'), c.get('houzsUser') ?? null);
+  if (scope.mode !== 'all') {
+    return c.json({ error: 'own_jobs_only', reason: 'Only the office can change driver and helper records.' }, 403);
+  }
+  return next();
+};
+
+/** One saved row, as `fleetRowsFor` would list it to this caller. */
+export async function fleetRowFor(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client, untyped like every route helper
+  sb: any,
+  caller: Variables['houzsUser'] | null,
+  table: 'drivers' | 'helpers',
+  row: object,
+): Promise<Record<string, unknown>> {
+  const [out] = await fleetRowsFor(sb, caller, table, [row]);
+  return out!;
+}
 
 /**
  * Driver / helper roster rows as this caller may read them. Someone who may
