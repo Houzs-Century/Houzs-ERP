@@ -92,6 +92,7 @@ refused. Not walked through in a browser.
 | Venture Portal order feed | `drainVenturePortalOutbox` |
 | Venture Portal catalogue, attendance, commission, retail | `companiesFor` |
 | Delivery-problem notice to the Operation desks | `notifyDeliveryProblem` |
+| Attendance to the HR system (HRIS) | `runHrisAttendancePush` (`routes/lib/hr-hris-push.ts`) |
 
 If the setting is on and the company list cannot be read, the sender holds the
 message back and records why.
@@ -100,6 +101,27 @@ Not held, because the review account cannot reach them: other in-app notices and
 the lorry reminders pushed to phones (the demo data has no lorry). Anyone given
 the DEMO company besides this account is outside what was checked.
 
+## The review account's employee record
+
+Punch In / Out answers only for an ACTIVE employee linked to the account in the
+active company. The setup script inserts one in DEMO (`DEMO-EMP-1`, pay 0, no
+statutory flags, no department) and never changes an employee already linked.
+The HR screens filter on the active company (Trip Pay for Houzs also reads
+2990, not DEMO), so it shows in DEMO only. The HRIS attendance push reads every company, so it
+leaves the demo company out; while `STORE_REVIEW_COMPANY_CODE` is unset it
+leaves nothing out.
+
+HR's "add employees from ERP accounts" list is not filtered by company. Do not
+pick Store Reviewer there for another company: the script then stops.
+
+## Before each submission
+
+**Run the setup script again shortly before each submission** (`STEP=setup`,
+`MODE=plan`, then `MODE=apply`). It moves `DEMO-SO-1`, `DEMO-DO-1` and
+`DEMO-TRIP-1` to today; the phone's run sheet shows the current month only, so an
+older delivery disappears from it. It adds no second copy and does not reset the
+delivery's status: after a reviewer has completed it, it still shows as done.
+
 ## Setting it up, in order
 
 1. Deploy this code.
@@ -107,8 +129,9 @@ the DEMO company besides this account is outside what was checked.
 3. `backend/scripts/setup-store-review-demo.mjs`, `MODE=plan` first, then
    `MODE=apply`. It needs `DATABASE_URL`, `STORE_REVIEW_EMAIL` and
    `STORE_REVIEW_COMPANY_CODE=DEMO`, and stops if the code differs. Check the
-   Worker setting says the same: the script cannot read it. It has not been run
-   against any database.
+   Worker setting says the same: the script cannot read it. Its tests run it on
+   a throwaway local database holding only the tables it touches
+   (`tests-pg/storeReviewDemoSetup.pg.test.ts`).
 4. Press **Forgot password** for that address and set the password from the
    mail. No mail arrives if the password reset email switch is off. Then sign in
    as it in a desktop browser, open the developer tools' Network tab and look at
