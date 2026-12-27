@@ -11,11 +11,13 @@ const ME = 5;
 const NOW = Date.parse('2026-12-27T00:00:00Z');
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
+const DROP = `DROP TABLE IF EXISTS public.announcements, public.users, public.hr_leave_requests, public.hr_punch_corrections, public.hr_ot_claims,
+    scm.so_amendments, scm.po_amendments, scm.document_cancel_requests, scm.so_payment_backdate_requests,
+    scm.product_requests, scm.payment_vouchers, scm.staff CASCADE;`;
+
 const DDL = `
   CREATE SCHEMA IF NOT EXISTS scm;
-  DROP TABLE IF EXISTS public.announcements, public.users, public.hr_leave_requests, public.hr_punch_corrections, public.hr_ot_claims,
-    scm.so_amendments, scm.po_amendments, scm.document_cancel_requests, scm.so_payment_backdate_requests,
-    scm.product_requests, scm.payment_vouchers, scm.staff CASCADE;
+  ${DROP}
   CREATE TABLE public.announcements (id text PRIMARY KEY, title text, body text, source text, is_active integer DEFAULT 1,
     target_type text DEFAULT 'USER_IDS', target_user_ids text, created_at text, expires_at text);
   CREATE TABLE public.users (id integer PRIMARY KEY, name text);
@@ -112,7 +114,10 @@ describePg('what became of the document behind each approval notice (real Postgr
     }
     facts = new Map((await read(ME, ' AND f.co IN (1)')).map((f) => [f.nid, f]));
   });
-  afterAll(async () => { await client?.end(); });
+  afterAll(async () => {
+    await client?.unsafe(DROP);
+    await client?.end();
+  });
 
   test.each([
     ['so-wait', 'waiting'], ['so-moved', 'moved'], ['so-ok', 'approved'], ['so-other', 'approved'], ['so-mine', 'rejected'],
