@@ -5,11 +5,14 @@
 
    STEP=setup (default)  company DEMO, the empty role "Store Review", the user
                          (status invited, no password, position Outsource
-                         Transporter, company DEMO only), then one warehouse,
-                         one Sales Order, one Delivery Order crewed to that
-                         user and one trip with one stop, one service case and one
-                         calendar event. Every value is invented; no phone, no
-                         email, no lorry.
+                         Transporter, company DEMO only), one employee record in
+                         DEMO linked to that user (no pay, no statutory flags),
+                         so Punch In / Out opens, then one warehouse, one Sales
+                         Order, one Delivery Order crewed to that user and one
+                         trip with one stop, one service case and one calendar
+                         event. Every value is invented; no phone, no email, no
+                         lorry. A later run moves the Sales Order, Delivery Order
+                         and trip to today: run it shortly before a submission.
    STEP=retire-driver    after the password is set: the Fleet driver row the
                          account was given goes inactive, so it leaves the real
                          pickers. The driver's own job list does not read
@@ -28,10 +31,16 @@
    The address is never printed: the
    log of a workflow in this repository is public.
 
-   RE-RUN: safe. Every row is looked up first and left as it is when present.
+   RE-RUN: safe, no duplicates. Every row is looked up first. The dates of
+   DEMO-SO-1, DEMO-DO-1 and DEMO-TRIP-1 are set to today (an amended delivery
+   date on them is cleared); status, proof of delivery and every other row are
+   left as they are. An employee already linked to the login is never changed.
    It stops without writing when the address belongs to an account that is not
-   the one this script makes (another role, or any company besides DEMO). */
+   the one this script makes (another role, or any company besides DEMO), when
+   the login is linked to an employee of another company, or when a demo number
+   is taken by a record that is not the script's. */
 import postgres from 'postgres';
+import { pgSslMode } from './lib/pg-ssl-mode.mjs';
 
 const DSN = process.env.DATABASE_URL;
 const EMAIL = String(process.env.STORE_REVIEW_EMAIL ?? '').trim().toLowerCase();
@@ -41,6 +50,7 @@ const CONFIRM_PHRASE = 'CREATE THE STORE REVIEW DEMO';
 const CODE = 'DEMO';
 const ROLE = 'Store Review';
 const POSITION = 'outsource transporter';
+const EMP_NO = 'DEMO-EMP-1';
 
 if (!DSN || !EMAIL.includes('@')) { console.error('need DATABASE_URL and STORE_REVIEW_EMAIL'); process.exit(2); }
 if (String(process.env.STORE_REVIEW_COMPANY_CODE ?? '').trim().toUpperCase() !== CODE) {
@@ -109,6 +119,20 @@ async function setup(tx) {
   const [driver] = await tx`SELECT id FROM scm.drivers WHERE user_id = ${user.id}`;
   if (!driver) throw new Error('the staff-account sync made no Fleet driver row for the login');
 
+  // The punch clock needs an employee row for this account in DEMO. Only ever
+  // inserted: a record that is already there belongs to whoever edits it in HR.
+  const linked = await tx`SELECT company_id FROM public.hr_employees WHERE user_id = ${user.id}`;
+  if (linked.some((e) => Number(e.company_id) !== Number(co))) {
+    throw new Error('the review login is linked to an employee outside DEMO; unlink it in HR first. Nothing changed');
+  }
+  if (!linked.length) {
+    const [taken] = await tx`SELECT id FROM public.hr_employees WHERE company_id = ${co} AND upper(emp_no) = ${EMP_NO}`;
+    if (taken) throw new Error(`employee ${EMP_NO} exists in DEMO and is not linked to the review login; nothing changed`);
+    await tx`INSERT INTO public.hr_employees (company_id, emp_no, name, user_id, position, join_date)
+      VALUES (${co}, ${EMP_NO}, 'Store Reviewer', ${user.id}, 'Demo Driver', (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date)`;
+    say(`employee ${EMP_NO} created and linked to the login`);
+  }
+
   let [warehouse] = await tx`SELECT id FROM scm.warehouses WHERE company_id = ${co} AND code = 'DEMO-WH'`;
   if (!warehouse) {
     [warehouse] = await tx`INSERT INTO scm.warehouses (company_id, code, name, is_active)
@@ -119,7 +143,8 @@ async function setup(tx) {
   const customer = 'Demo Customer';
   const address = '1 Example Street';
 
-  const [so] = await tx`SELECT doc_no FROM scm.mfg_sales_orders WHERE doc_no = 'DEMO-SO-1'`;
+  let [so] = await tx`SELECT company_id FROM scm.mfg_sales_orders WHERE doc_no = 'DEMO-SO-1'`;
+  if (so && Number(so.company_id) !== Number(co)) throw new Error('DEMO-SO-1 exists in another company');
   if (!so) {
     await tx`INSERT INTO scm.mfg_sales_orders
       (company_id, doc_no, so_date, debtor_name, status, address1, city, currency, line_count, customer_delivery_date)
@@ -172,7 +197,8 @@ async function setup(tx) {
   }
   if (Number(order.company_id) !== Number(co)) throw new Error('DEMO-DO-1 exists in another company');
 
-  let [trip] = await tx`SELECT id FROM scm.trips WHERE trip_no = 'DEMO-TRIP-1'`;
+  let [trip] = await tx`SELECT id, company_id FROM scm.trips WHERE trip_no = 'DEMO-TRIP-1'`;
+  if (trip && Number(trip.company_id) !== Number(co)) throw new Error('DEMO-TRIP-1 exists in another company');
   if (!trip) {
     [trip] = await tx`INSERT INTO scm.trips (company_id, trip_no, trip_date, driver_id, warehouse_id, status)
       VALUES (${co}, 'DEMO-TRIP-1', ${today}, ${driver.id}, ${warehouse.id}, 'IN_PROGRESS') RETURNING id`;
@@ -180,6 +206,31 @@ async function setup(tx) {
       VALUES (${co}, ${trip.id}, 1, 'DELIVERY', ${order.id}, ${customer}, ${address})`;
     say('trip DEMO-TRIP-1 created');
   }
+
+  await moveToToday(tx, co, driver.id, today);
+}
+
+/** The phone's run sheet shows the current month only. Each statement names the
+ *  DEMO company and this script's own number, customer or crew; one that does
+ *  not match exactly one row stops the run with nothing kept. */
+async function moveToToday(tx, co, driverId, today) {
+  const orders = await tx`UPDATE scm.mfg_sales_orders
+    SET so_date = ${today}, customer_delivery_date = ${today}, amended_delivery_date = NULL
+    WHERE doc_no = 'DEMO-SO-1' AND company_id = ${co} AND debtor_name = 'Demo Customer'
+    RETURNING doc_no`;
+  const deliveries = await tx`UPDATE scm.delivery_orders o
+    SET do_date = ${today}, expected_delivery_at = ${today}, customer_delivery_date = ${today}, amended_delivery_date = NULL
+    WHERE o.do_number = 'DEMO-DO-1' AND o.company_id = ${co}
+      AND EXISTS (SELECT 1 FROM scm.delivery_order_crew k WHERE k.do_id = o.id AND k.driver_1_id = ${driverId})
+    RETURNING o.id, o.status::text AS status`;
+  const trips = await tx`UPDATE scm.trips SET trip_date = ${today}
+    WHERE trip_no = 'DEMO-TRIP-1' AND company_id = ${co} AND driver_id = ${driverId}
+    RETURNING id`;
+  if (orders.length !== 1 || deliveries.length !== 1 || trips.length !== 1) {
+    throw new Error('DEMO-SO-1, DEMO-DO-1 or DEMO-TRIP-1 is no longer the script\'s own record; nothing changed');
+  }
+  say('demo delivery dated today');
+  if (deliveries[0].status !== 'LOADED') say(`note: DEMO-DO-1 is ${deliveries[0].status}; the script does not reset it`);
 }
 
 async function retireDriver(tx) {
@@ -218,11 +269,27 @@ async function verify(db) {
   if (STEP === 'setup' && (rows.demo_orders < 1 || rows.demo_cases < 1 || rows.demo_events < 1)) {
     wrong.push('the demo Sales Order, service case or calendar event is missing');
   }
+  if (STEP === 'setup') {
+    const employees = await db`SELECT e.status, c.code FROM public.hr_employees e
+      JOIN public.companies c ON c.id = e.company_id WHERE e.user_id = ${a.id}`;
+    if (employees.length !== 1 || employees[0].code !== CODE || employees[0].status !== 'ACTIVE') {
+      wrong.push('the login does not have exactly one ACTIVE employee record, in DEMO');
+    }
+    const [dated] = await db`
+      WITH t AS (SELECT (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date::text AS d)
+      SELECT (SELECT count(*)::int FROM scm.mfg_sales_orders s JOIN public.companies c ON c.id = s.company_id, t
+               WHERE s.doc_no = 'DEMO-SO-1' AND c.code = ${CODE} AND left(s.customer_delivery_date::text, 10) = t.d) AS so,
+             (SELECT count(*)::int FROM scm.delivery_orders o JOIN public.companies c ON c.id = o.company_id, t
+               WHERE o.do_number = 'DEMO-DO-1' AND c.code = ${CODE} AND left(o.customer_delivery_date::text, 10) = t.d) AS delivery,
+             (SELECT count(*)::int FROM scm.trips r JOIN public.companies c ON c.id = r.company_id, t
+               WHERE r.trip_no = 'DEMO-TRIP-1' AND c.code = ${CODE} AND left(r.trip_date::text, 10) = t.d) AS trip`;
+    if (dated.so !== 1 || dated.delivery !== 1 || dated.trip !== 1) wrong.push('the demo delivery is not dated today');
+  }
   return wrong;
 }
 
 async function main() {
-  const sql = postgres(DSN, { ssl: 'require', prepare: false, max: 1 });
+  const sql = postgres(DSN, { ssl: pgSslMode(DSN), prepare: false, max: 1 });
   say(`step=${STEP} mode=${APPLY ? 'APPLY' : 'PLAN (rolled back)'}`);
   try {
     await sql.begin(async (tx) => {
@@ -237,7 +304,7 @@ async function main() {
     await sql.end({ timeout: 5 });
   }
 
-  const fresh = postgres(DSN, { ssl: 'require', prepare: false, max: 1 });
+  const fresh = postgres(DSN, { ssl: pgSslMode(DSN), prepare: false, max: 1 });
   try {
     const wrong = await verify(fresh);
     if (wrong.length) throw new Error(`committed, but the read-back is wrong: ${wrong.join('; ')}`);
