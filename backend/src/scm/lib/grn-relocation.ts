@@ -40,9 +40,6 @@ type OutPiece = RelocLine & { batch_no: string | null; reverses_movement_id?: st
 /** The batch, exact unit cost and unused units of the lot(s) a receipt created. */
 export type ReceiptLot = { costSen: number; batchNo: string | null; left: number };
 
-/** A reversal that was itself reversed (a relocation put back after the header
- *  save failed) took nothing, so both rows drop out and the receipt it named
- *  counts in full again. */
 function withoutUndone(moves: ReadonlyArray<DocMove>): DocMove[] {
   const reversals = new Set(moves.filter((m) => m.reverses_movement_id).map((m) => m.id));
   const gone = new Set<string>();
