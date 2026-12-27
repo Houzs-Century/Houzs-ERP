@@ -26,8 +26,12 @@
 // ----------------------------------------------------------------------------
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { KpiQtyTier } from '@2990s/shared/hr-commission';
+import type { HrFlagType, HrTier, KpiQtyTier } from '@2990s/shared/hr-commission';
 import type { OrderBaseline } from '@2990s/shared/hr-commission-carry';
+import type {
+  CommissionConfigWire, CommissionKpiItem, CommissionOverrideLevel, CommissionProfile, DeliveryFeeDeduction,
+  LockedState, PayoutPeriod, ShowroomTargetWire,
+} from '@2990s/shared/pos/commission-wire';
 import { bearerToken } from './apiClient';
 import { COMMISSION_API_URL, correlatedFetch } from './commission-api-url';
 
@@ -35,100 +39,12 @@ export type { KpiQtyTier };
 
 const API_URL: string | undefined = COMMISSION_API_URL;
 
-export type HrTier = 'sales' | 'manager';
-export type HrOverrideMode = 'showroom' | 'chain';
-export type HrFlagType = 'product' | 'category' | 'fabric' | 'special';
-
-export interface CommissionConfigWire {
-  baseBps: number;
-  personalKpiThresholdCenti: number;
-  personalKpiBonusBps: number;
-  showroomKpiThresholdCenti: number;
-  showroomKpiBonusBps: number;
-  overrideBaseBps: number;
-  overrideKpiBonusBps: number;
-  overrideMode: HrOverrideMode;
-  updatedAt?: string;
-}
-
-export interface CommissionProfile {
-  id: string;
-  staffId: string;
-  staffName: string;
-  staffCode: string;
-  tier: HrTier;
-  showroomId: string;
-  showroomName: string;
-  active: boolean;
-  /** 0228 — false = this person's sales stay out of their showroom's group total. */
-  countsTowardGroup: boolean;
-}
-
-/** 0228 — a showroom's own group target. No row = the scheme target. */
-export interface ShowroomTargetWire {
-  showroomId: string;
-  showroomName: string;
-  thresholdCenti: number;
-  updatedByName: string | null;
-  updatedAt: string | null;
-}
-
-/** What the next open period compares orders with (GET /payout/locked). */
-export interface LockedState {
-  /** First day of the period that pays the changes; null while nothing is locked. */
-  landsOn: string | null;
-  locks: { from: string; to: string }[];
-  /** The dates whose orders are re-read; null when no lock recorded orders. */
-  readFrom: string | null;
-  readTo: string | null;
-  baselines: OrderBaseline[];
-}
-
-export interface CommissionKpiItem {
-  id: string;
-  flagType: HrFlagType;
-  ref: string;
-  /** 0227 — everything the rule pays on when more than `ref` (a fabric series
-   *  over several library ids). [] = just `ref`. */
-  refs: string[];
-  label: string;
-  /** Base amount per order — all a rule without tiers ever pays. */
-  bonusCenti: number;
-  /** 0227 — quantity steps above the base, ascending (owner 2026-11-15). [] = flat. */
-  qtyTiers: KpiQtyTier[];
-  /** THE OPTION (Loo 2026-08-31). False = earn the fixed amount INSTEAD of the
-   *  percentage on the flagged portion. True = earn both, and the amount also
-   *  still counts toward the RM 100k / RM 400k gates. */
-  countsAsRevenue: boolean;
-  /** YYYY-MM-DD; the rule pays only on SOs dated on or after it. Null = always. */
-  effectiveFrom: string | null;
-  active: boolean;
-}
-
-export interface CommissionOverrideLevel {
-  id: string;
-  level: number;
-  rateBps: number;
-  label: string;
-  active: boolean;
-}
-
-export interface PayoutPeriod {
-  id: string;
-  from: string;
-  to: string;
-  revision: number;
-  status: string;
-  engineVersion: string;
-  totalCenti: number;
-  rowCount: number;
-  rows: unknown[];
-  closedByName: string | null;
-  closedAt: string | null;
-  reopenedByName: string | null;
-  reopenedAt: string | null;
-  reopenReason: string | null;
-}
+/* What the API sends is @2990s/shared/pos/commission-wire: the AI Connector reads the same. */
+export type { HrFlagType, HrTier } from '@2990s/shared/hr-commission';
+export type {
+  CommissionConfigWire, CommissionKpiItem, CommissionOverrideLevel, CommissionProfile, DeliveryFeeDeduction,
+  HrOverrideMode, LockedState, PayoutPeriod, ShowroomTargetWire,
+} from '@2990s/shared/pos/commission-wire';
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   if (!API_URL) throw new Error('VITE_API_URL is not set');
@@ -255,6 +171,11 @@ export function useClearShowroomTarget() {
     onSuccess: invalidate(qc),
   });
 }
+
+/** Read with the orders it changes (commission-revenue-queries.ts), not by a
+ *  screen: orders shown without it would look right and pay too much. */
+export const fetchDeliveryFeeDeductions = (): Promise<DeliveryFeeDeduction[]> =>
+  call<{ deductions: DeliveryFeeDeduction[] }>('/delivery-fee-deductions').then((r) => r.deductions);
 
 export function useCommissionKpiItems() {
   return useQuery({

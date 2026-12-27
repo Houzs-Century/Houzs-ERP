@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({ authedFetch: vi.fn(), data: {} as Record<string,
 vi.mock('./apiClient', () => ({ authedFetch: api.authedFetch, bearerToken: vi.fn() }));
 const loaded = (data: unknown) => ({ data, isLoading: false, error: null });
 vi.mock('./commission-api', () => ({
+  fetchDeliveryFeeDeductions: async () => api.data.deductions,
   useCommissionConfig: () => loaded(api.data.config),
   useCommissionProfiles: () => loaded(api.data.profiles),
   useCommissionKpiItems: () => loaded(api.data.rules),
@@ -23,7 +24,7 @@ vi.mock('./kpi-rule-targets-queries', () => ({ useKpiTargets: () => api.data.tar
 import { useCommissionReport } from './commission-engine';
 
 Object.assign(api.data, {
-  none: [],
+  none: [], deductions: [],
   config: {
     baseBps: 100, personalKpiThresholdCenti: 10_000_000, personalKpiBonusBps: 50,
     showroomKpiThresholdCenti: 40_000_000, showroomKpiBonusBps: 50,
@@ -80,6 +81,28 @@ const run = () => {
 };
 
 beforeEach(() => { api.authedFetch.mockReset().mockImplementation(async (path: string) => read(path)); });
+
+/* Owner 2026-12-23: commission and every target use the figure after a delivery
+   fee not collected has been taken off, and a close records it. */
+describe('a delivery fee not collected', () => {
+  it('lowers the person, the group, the commission and the record of a close', async () => {
+    const { result: before } = run();
+    await waitFor(() => expect(before.current.report).not.toBeNull());
+    api.data.deductions = [{ docNo: 'A', amountCenti: 25_000, reason: 'Delivery fee not collected' }];
+    const { result: after } = run();
+    await waitFor(() => expect(after.current.report).not.toBeNull());
+    api.data.deductions = [];
+    const [b, a] = [before, after].map((r) => r.current.report!.showrooms[0]!);
+    expect(b!.showroomGoodsCenti - a!.showroomGoodsCenti).toBe(25_000);
+    expect(b!.rows[0]!.personalGoodsCenti - a!.rows[0]!.personalGoodsCenti).toBe(25_000);
+    expect(b!.rows[0]!.personalCommissionCenti - a!.rows[0]!.personalCommissionCenti).toBe(250);
+    // The fixed KPI amounts and the KPI exclusion are not touched.
+    expect(a!.rows[0]!.itemKpiCenti).toBe(b!.rows[0]!.itemKpiCenti);
+    const order = a!.rows[0]!.orders.find((o) => o.docNo === 'A')!;
+    expect(order).toMatchObject({ productsCenti: 225_000, serviceCenti: 25_000, totalCenti: 300_000, deliveryFee: { centi: 25_000 } });
+    expect(after.current.report!.baselines.find((x) => x.docNo === 'A')!.goodsCenti).toBe(275_000);
+  });
+});
 
 describe('upgrade prices in the commission', () => {
   it('takes out of each order the prices of its own day', async () => {

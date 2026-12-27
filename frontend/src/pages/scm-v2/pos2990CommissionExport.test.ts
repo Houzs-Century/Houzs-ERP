@@ -253,6 +253,33 @@ describe("2990's Commission export: the details", () => {
   });
 });
 
+describe("2990's Commission export: delivery fees not collected", () => {
+  const charged = {
+    ...fabricSeller,
+    orders: [{ ...fabricSeller.orders[0]!, deliveryFee: { centi: 250_00, reason: 'Delivery fee not collected' } }, fabricSeller.orders[1]!],
+  };
+  const withFee = (part: Pos2990ExportInput['part']) => input(part, { report: { ...oneShowroom([charged, manager]), carry: null } });
+
+  test('Excel lists each order: product sales before, the fee taken off, after, and why; the orders sheet shows the same after', () => {
+    const sheets = pos2990Sheets(withFee('full'));
+    expect(sheets.map((s) => s.name)).toEqual(['Summary', 'Orders', 'KPI items', 'Delivery fee deductions']);
+    const fees = sheet(sheets, 'Delivery fee deductions').blocks[0]!;
+    expect(fees.columns.map((c) => c.label)).toEqual(['Order', 'SO date', 'Salesperson', 'Products before', 'Deduction', 'Products after', 'Why']);
+    expect(fees.rows.map((r) => r.cells)).toEqual([
+      ['SO-001', '2026-11-20', 'Staff A', 1_250, -250, 1_000, 'Delivery fee not collected'],
+      ['Total · 1 order', null, null, 1_250, -250, 1_000, null],
+    ]);
+    expect(rowOf(sheet(sheets, 'Orders').blocks[0]!, 'SO-001').cells[2]).toBe(1_000);
+  });
+
+  test('the summary says how much, also when it is the whole file; the PDF gives the list a page', () => {
+    const said = 'Products is RM 250.00 lower for the delivery fee not collected on 1 order, counted as Service instead';
+    expect(sheet(pos2990Sheets(withFee('full')), 'Summary').notes[1]).toBe(`${said} (listed under Delivery fee deductions).`);
+    expect(sheet(pos2990Sheets(withFee('summary')), 'Summary').notes[1]).toBe(`${said}.`);
+    expect(pos2990Sections(withFee('full')).at(-1)).toMatchObject({ heading: 'Delivery fee deductions', newPage: true });
+  });
+});
+
 describe("2990's Commission export: a closed period", () => {
   test('says it is closed and its revision, calls the changes what it paid, and marks a close without its order list', () => {
     const lean = { ...fabricSeller, orders: [], kpiDetail: [] };
