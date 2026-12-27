@@ -14,6 +14,9 @@ out of `gh run view`.
 > only; the names, phones and addresses listed in `backend/scripts/lib/ac-customer-columns.json` are
 > empty. An import that creates orders needs a full cut: export with `OUT_DIR` set to a folder outside
 > the repository, then run the importer with `AC_CUT_DIR` set to that folder.
+> A note cell matching `backend/scripts/lib/ac-note-places.json` is empty too, and a few free-text cells
+> are shorter than the book's. Read a sync dry-run for those before applying it: a blank never erases, a
+> shorter text shows as a difference.
 
 ## 0. Read this before you read anything else
 

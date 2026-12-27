@@ -1,0 +1,4 @@
+{
+  "columns": ["UDF_Note", "Remark2", "Remark3", "Remark4"],
+  "pattern": "\\b(JALAN|JLN|LORONG|LRG|TAMAN|TMN|PERSIARAN|LEBUH|KAMPUNG|APARTMENT|CONDOMINIUM|CONDO|RESIDENSI|RESIDENCE|BLOK|BLOCK|BLK|UNIT NO)\\b|(?<![\\d-])\\d{5}[ ,]+(?!DEPOSIT|PAID|BAL)[A-Z]{4}|\\b(MR|MS|MRS|MDM|ENCIK|PUAN|CIK)\\b\\.?\\s+[A-Z]{2}|@[\\w-]+\\."
+}
