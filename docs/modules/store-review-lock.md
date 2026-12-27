@@ -76,8 +76,8 @@ and announcements are shared by all companies.
 ### What looks empty or refuses for this account
 
 Notifications and announcements, IT Support, menu counters, the Profile tab's
-staff, sales and service-case figures, the filters above the calendar, an order's
-history tabs, the postcode area label on delivery stops,
+staff, sales and service-case figures, the filters above the calendar, the project
+behind a calendar event (the event does not open), an order's history tabs, the postcode area label on delivery stops,
 and company branding. Password change, sign out everywhere, two-step setup,
 and applying for or cancelling overtime, leave or a punch correction are
 refused. Not walked through in a browser.
