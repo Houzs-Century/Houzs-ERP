@@ -49,12 +49,12 @@ export async function loadAssrManagers(env: Env): Promise<AssrManager[]> {
   return (managers.results ?? []).map((m) => ({ id: Number(m.id) }));
 }
 
+const NOTICE_STAGE: Record<Event, string> = { stage_entered: "half", half_time: "half", approaching_breach: "approaching", breach: "breach" };
+
 /**
  * Runs the alert scanner. Wired on the 30-minute cron slot in
  * src/index.ts. Returns counts so the cron log shows progress.
  */
-const NOTICE_STAGE: Record<Event, string> = { stage_entered: "half", half_time: "half", approaching_breach: "approaching", breach: "breach" };
-
 export async function runAssrAlerts(
   env: Env
 ): Promise<{ half: number; approaching: number; breach: number; cases_scanned: number }> {
