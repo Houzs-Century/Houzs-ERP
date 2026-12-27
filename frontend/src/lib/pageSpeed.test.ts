@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { createPageSpeed, startPageSpeed, type PageSpeedRow } from "./pageSpeed";
+import { afterPaintOrWait, createPageSpeed, FRAME_WAIT_MS, startPageSpeed, type PageSpeedRow } from "./pageSpeed";
 
 function rig() {
   let clock = 0, id = 0;
@@ -156,4 +156,17 @@ test("in the browser: a click to another page is timed, a filter in the address 
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   }
+});
+
+test("a window that is not drawn goes on after a short wait, and a drawn one goes on once", () => {
+  const frames: (() => void)[] = [], timers: { run: () => void; ms: number }[] = [];
+  const run = vi.fn();
+  const wait = () => afterPaintOrWait((f) => frames.push(f), (f, ms) => timers.push({ run: f, ms }), run);
+  wait();
+  expect(run).not.toHaveBeenCalled();
+  expect(timers[0].ms).toBe(FRAME_WAIT_MS);
+  timers[0].run();
+  expect(run).toHaveBeenCalledTimes(1);
+  frames[0](); frames[1]();
+  expect(run).toHaveBeenCalledTimes(1);
 });

@@ -35,6 +35,25 @@ export type PageSpeedDeps = {
   clearTimer: (timer: unknown) => void;
 };
 
+/** How long to wait for the browser to draw before going on without it. */
+export const FRAME_WAIT_MS = 250;
+
+/**
+ * Runs `run` once: after the next drawn frame, or after FRAME_WAIT_MS when none
+ * comes. A window that is not being drawn (covered by another) gets no frame and
+ * is not always called hidden, so an ordinary page was written down as stuck.
+ */
+export function afterPaintOrWait(
+  frame: (run: () => void) => unknown,
+  setTimer: (run: () => void, ms: number) => unknown,
+  run: () => void,
+) {
+  let ran = false;
+  const once = () => { if (!ran) { ran = true; run(); } };
+  frame(() => frame(once));
+  setTimer(once, FRAME_WAIT_MS);
+}
+
 export function createPageSpeed(deps: PageSpeedDeps) {
   const sums = new Map<string, PageSpeedRow>();
   let opening: Opening | null = null;
@@ -152,7 +171,8 @@ export function startPageSpeed(o: {
     send: (rows, leaving) => quietly(() => o.send(rows, leaving)),
     isPhone: o.isPhone,
     now: () => performance.now(),
-    afterPaint: (run) => requestAnimationFrame(() => requestAnimationFrame(run)),
+    // eslint-disable-next-line houzs/no-imperative-timers -- one short wait for a window that is not being drawn
+    afterPaint: (run) => afterPaintOrWait((f) => requestAnimationFrame(f), (f, ms) => window.setTimeout(f, ms), run),
     // eslint-disable-next-line houzs/no-imperative-timers -- the meter's quiet period and give-up limit, both cleared by it
     setTimer: (run, ms) => window.setTimeout(run, ms),
     clearTimer: (timer) => window.clearTimeout(timer as number),

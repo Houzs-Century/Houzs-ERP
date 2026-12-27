@@ -55,6 +55,9 @@ export function onRequestStarted(listener: () => () => void): void {
   requestStarted = listener;
 }
 
+/** Counts something a screen waits for that is not a request of its own, such as the download of its code. */
+export const countAsRequest = (): (() => void) => requestStarted?.() ?? (() => undefined);
+
 /** Fetch one physical attempt. Call it again for a retry to mint a fresh id. */
 export async function correlatedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const clientRequestId = createRequestId();

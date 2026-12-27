@@ -1,4 +1,5 @@
 import { lazy, isValidElement, type ComponentType, type LazyExoticComponent, type ReactNode } from "react";
+import { countAsRequest } from "./requestCorrelation";
 
 /**
  * `React.lazy` that can be told to start downloading BEFORE it renders.
@@ -49,7 +50,13 @@ export function lazyPage<T extends ComponentType<any>>(
     });
     return p;
   };
-  return Object.assign(lazy(load), { preload: load });
+  /* For the page timings. A head start is not counted, only a download somebody waits for. React asks for it while it
+     draws, before the phone shell has named the new screen (a layout effect), hence one step later. */
+  const render = (): Promise<{ default: T }> => {
+    const ended = Promise.resolve().then(countAsRequest);
+    return load().finally(() => ended.then((end) => end()));
+  };
+  return Object.assign(lazy(render), { preload: load });
 }
 
 /** Resolves once no page chunk is loading (next macrotask when none is), or
