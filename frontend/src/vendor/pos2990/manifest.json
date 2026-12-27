@@ -62,7 +62,7 @@
     {
       "path": "frontend/src/vendor/pos2990/shared/pos/commission-order-rows.ts",
       "source": "packages/shared/src/pos/commission-order-rows.ts",
-      "sha256": "83c6bb434ea46edf05a851e084a5d476378854171b72c55d5e5a45c4f9e00104"
+      "sha256": "f2df0bba50e146f2b7b864493eb10ac905c189b23fde7660d248da8fa7970bd0"
     },
     {
       "path": "frontend/src/vendor/pos2990/shared/pos/commission-orders.ts",
@@ -72,7 +72,7 @@
     {
       "path": "frontend/src/vendor/pos2990/shared/pos/commission-report.ts",
       "source": "packages/shared/src/pos/commission-report.ts",
-      "sha256": "5aee85f41c2be6e7284ac856cb47cc56f6622110b1bbe712c29322253b03a6dc",
+      "sha256": "84e3a144316b82817e8291a8c8537c37611ea42f41c7a412d892805664a145b7",
       "replace": [
         {
           "pos": "from '../fabric-tier-addon'",
@@ -106,7 +106,7 @@
     {
       "path": "frontend/src/vendor/pos2990/shared/pos/commission-wire.ts",
       "source": "packages/shared/src/pos/commission-wire.ts",
-      "sha256": "8ab826d83f5af476bfc5f4736ce8212925ab225a97f2caa80156544e8944118c"
+      "sha256": "c0d2ac4e05c3a22e1708b3c00f45d3befd4f0bdd7854f5a36d65113b2cbfe538"
     },
     {
       "path": "frontend/src/vendor/pos2990/shared/pos/fabric-series-groups.ts",
@@ -146,7 +146,7 @@
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-api.ts",
       "source": "apps/pos/src/lib/commission-api.ts",
-      "sha256": "cd668f3b6cc28f669217b5f03dc029e0e972c7382e4a0938ccc87613c9e5d07f",
+      "sha256": "4a05aeeac62d633be275dcd330bdd05deba0ecda663e69802caf997bdcf5a4c2",
       "replace": [
         {
           "pos": "import { bearerToken } from './apiClient';",
@@ -165,7 +165,7 @@
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-engine.ts",
       "source": "apps/pos/src/lib/commission-engine.ts",
-      "sha256": "c11fcdb3632df808428d937c0d36b33210040a7ce9281da8f03a7d5b2ace62ca"
+      "sha256": "954c6a5f978907629364108a0493fe2719c058d61fc6c4c8e890b81f93ddbb19"
     },
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-engine.test.ts",
@@ -175,7 +175,7 @@
     {
       "path": "frontend/src/vendor/pos2990/lib/commission-engine.prices.test.tsx",
       "source": "apps/pos/src/lib/commission-engine.prices.test.tsx",
-      "sha256": "923268961fb884443f11d18d7fb8644bac7db34c458027408a437018729c68da"
+      "sha256": "a70cf4bc594576fac848daa5fc1713883c28cfad6721b0d6204eaa5eade03f50"
     },
     {
       "path": "frontend/src/vendor/pos2990/lib/upgrade-prices.ts",
@@ -290,7 +290,7 @@
     {
       "path": "frontend/src/vendor/pos2990/components/opex/CommissionTab.tsx",
       "source": "apps/pos/src/components/opex/CommissionTab.tsx",
-      "sha256": "da15e9643bc6b2239bc30ce7b91ab71377b6d9ec7c030d2575cde60775fff70d"
+      "sha256": "5c1165b179164213746f0d73857fc1cfcd288e11a5db3fd6ec0fee0d1614bc25"
     },
     {
       "path": "frontend/src/vendor/pos2990/components/opex/CommissionTab.test.tsx",

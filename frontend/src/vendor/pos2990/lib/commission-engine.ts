@@ -29,7 +29,7 @@ import type { CommissionKpiItem } from '@2990s/shared/pos/commission-wire';
 import { authedFetch } from './apiClient';
 import {
   useCommissionConfig, useCommissionKpiItems, useCommissionOverrideLevels,
-  useCommissionProfiles, useLockedState, usePayoutPeriod, useShowroomTargets,
+  useCommissionProfiles, useKpiOrderCredits, useLockedState, usePayoutPeriod, useShowroomTargets,
 } from './commission-api';
 import { useCommissionRevenue } from './commission-revenue-queries';
 import { useMfgCatalog } from './queries';
@@ -72,6 +72,7 @@ export function useCommissionReport(from: string, to: string) {
   const revenueQ = useCommissionRevenue(from, to);
   const closedQ = usePayoutPeriod(from, to);
   const lockedQ = useLockedState();
+  const creditsQ = useKpiOrderCredits();
 
   // The catalogue is already cached by the rest of the POS.
   const catalogQ = useMfgCatalog();
@@ -113,7 +114,7 @@ export function useCommissionReport(from: string, to: string) {
 
   const isLoading =
     configQ.isLoading || profilesQ.isLoading || kpiQ.isLoading || levelsQ.isLoading
-    || targetsQ.isLoading || revenueQ.isLoading || closedQ.isLoading || lockedQ.isLoading
+    || targetsQ.isLoading || revenueQ.isLoading || closedQ.isLoading || lockedQ.isLoading || creditsQ.isLoading
     || (!!carry && lockedRevenueQ.isLoading) || linesLoading
     || (needLines && (pricesQ.isLoading || catalogQ.isLoading));
 
@@ -124,7 +125,7 @@ export function useCommissionReport(from: string, to: string) {
      item, and no Model's own fabric price is found. */
   const error =
     configQ.error ?? profilesQ.error ?? kpiQ.error ?? levelsQ.error ?? targetsQ.error
-    ?? revenueQ.error ?? closedQ.error ?? lockedQ.error
+    ?? revenueQ.error ?? closedQ.error ?? lockedQ.error ?? creditsQ.error
     ?? (carry ? lockedRevenueQ.error : null) ?? linesError
     ?? (needLines ? pricesQ.error ?? (catalogQ.data ? null : catalogQ.error) : null)
     ?? shortRead(revenueQ.data, carry ? lockedRevenueQ.data : null);
@@ -138,6 +139,7 @@ export function useCommissionReport(from: string, to: string) {
       levels: levelsQ.data ?? [],
       targets: targetsQ.data ?? [],
       orders,
+      credits: creditsQ.data ?? [],
       locked: carry ? { baselines, orders: lockedOrders, changed: changedLocked } : null,
       lines: new Map(lineQs.flatMap((q) => (q.data ?? []).map((o) => [o.docNo, o.lines] as const))),
       catalog: catalogQ.data ?? [],
@@ -150,7 +152,7 @@ export function useCommissionReport(from: string, to: string) {
   }, [
     isLoading, error, configQ.data, profilesQ.data, levelsQ.data, targetsQ.data,
     catalogQ.data, pricesQ.data, activeItems, orders, from, to,
-    targets.options, targets.ready, carry, lockedOrders, changedLocked, baselines,
+    targets.options, targets.ready, carry, lockedOrders, changedLocked, baselines, creditsQ.data,
   ]);
 
   return { report, closed: closedQ.data ?? null, locked, isLoading, error };

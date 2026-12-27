@@ -617,6 +617,9 @@ const OrderRows = ({ orders }: { orders: CommissionOrderRow[] }) => {
                 {KIND_LABEL[o.carried]} after a close
               </span></>
             )}
+            {o.kpiCredit && (
+              <> <span className={`${styles.chip} ${styles.chipOff}`} title={o.kpiCredit}>KPI only</span></>
+            )}
             {o.deliveryFee && (
               <> <span className={`${styles.chip} ${styles.chipOff}`} title={o.deliveryFee.reason}>
                 {signedSen(-o.deliveryFee.centi)} delivery fee

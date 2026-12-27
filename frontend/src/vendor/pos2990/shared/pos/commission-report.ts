@@ -28,7 +28,7 @@ import {
 } from './commission-kpi-units';
 import { buildOrderRows, type CommissionOrderRow, type OrderRowInput } from './commission-order-rows';
 import { LINES_CHUNK, chunkDocNos, type CommissionOrder, type CommissionRevenue } from './commission-orders';
-import type { CommissionConfigWire, CommissionKpiItem, CommissionOverrideLevel, CommissionProfile, HrOverrideMode, LockedState } from './commission-wire';
+import type { CommissionConfigWire, CommissionKpiItem, CommissionOverrideLevel, CommissionProfile, HrOverrideMode, KpiOrderCredit, LockedState } from './commission-wire';
 import { describeKpiRule, type KpiTargetOptions } from './kpi-rule-targets';
 import { upgradePricesOn, type DatedUpgradePrices } from './upgrade-price-days';
 
@@ -155,6 +155,8 @@ export interface CommissionInputs {
   targets: ReadonlyArray<{ showroomId: string; thresholdCenti: number }>;
   /** This period's own orders. */
   orders: CommissionOrder[];
+  /** Every KPI credited to a named order (0239); the period's are picked here. */
+  credits: readonly KpiOrderCredit[];
   /** Set for the period that pays the changes since the latest lock (carryRange):
    *  what the locks recorded, the same orders today, and those that changed. */
   locked: { baselines: ReadonlyMap<string, OrderBaseline>; orders: CommissionOrder[]; changed: CommissionOrder[] } | null;
@@ -222,6 +224,19 @@ export function commissionReport(input: CommissionInputs): CommissionReport {
     addOrderUnits(tallies, f.staffId, f.docNo, f.kpiUnits, flagByKey);
   }
 
+  /* ── credited orders (0239) ────────────────────────────────────────────
+     The KPI only, in the period of its credit date. Not in `own`, so a lock
+     does not record it: the next period would take it back as an order that
+     left. Skipped where the rule already counted the order. */
+  const credits = input.credits.filter((k) =>
+    k.creditedOn >= from && k.creditedOn <= to
+    && !own.some((f) => f.docNo === k.docNo && f.kpiUnits[k.kpiItemId]));
+  for (const k of credits) {
+    if (addOrderUnits(tallies, k.staffId, k.docNo, { [k.kpiItemId]: 1 }, flagByKey) > 0) {
+      warnings.push(`${k.docNo} is credited with a KPI item that is no longer active, so it is not paid here.`);
+    }
+  }
+
   /* ── v5 carry ─────────────────────────────────────────────────────────── */
   let carry: CommissionCarry | null = null;
   let carriedRecord: OrderBaseline[] = [];
@@ -286,6 +301,14 @@ export function commissionReport(input: CommissionInputs): CommissionReport {
     excludedCenti: own[i]?.excludedCenti ?? 0,
     totalCenti: o.totalCenti, goodsKnown: o.goodsKnown, carried: null, deliveryFee: o.deliveryFee,
   }));
+  for (const k of credits) {
+    // Listed for its KPI alone; its goods are in the period of its SO date.
+    if (orders.some((o) => o.docNo === k.docNo)) continue;
+    addInput(k.staffId, {
+      docNo: k.docNo, soDate: null, goodsCenti: 0, excludedCenti: 0,
+      totalCenti: null, goodsKnown: false, carried: null, kpiCredit: k.reason,
+    });
+  }
   const lockedSoDate = new Map((input.locked?.orders ?? []).map((o) => [o.docNo, o.soDate]));
   for (const ch of carry?.changes ?? []) {
     addInput(ch.staffId, {

@@ -50,6 +50,17 @@ export interface DeliveryFeeDeduction {
   reason: string;
 }
 
+/** 0239 — an item KPI credited to one named order its rule does not reach, paid
+ *  in the period that contains `creditedOn`. */
+export interface KpiOrderCredit {
+  docNo: string;
+  kpiItemId: string;
+  staffId: string;
+  /** YYYY-MM-DD */
+  creditedOn: string;
+  reason: string;
+}
+
 /** What the next open period compares orders with (GET /payout/locked). */
 export interface LockedState {
   /** First day of the period that pays the changes; null while nothing is locked. */

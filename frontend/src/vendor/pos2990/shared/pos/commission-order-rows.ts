@@ -38,6 +38,9 @@ export interface CommissionOrderRow {
   /** The delivery fee not collected that Products is already less of. Absent on
    *  an order without one, and on a period closed before 0235. */
   deliveryFee?: DeliveryFeeTaken | null;
+  /** Why an order of another period is listed: only its KPI is credited here
+   *  (0239). Absent on every other row. */
+  kpiCredit?: string;
 }
 
 export interface OrderRowInput {
@@ -51,6 +54,7 @@ export interface OrderRowInput {
   goodsKnown: boolean;
   carried: CarriedChange['kind'] | null;
   deliveryFee?: DeliveryFeeTaken | null;
+  kpiCredit?: string;
 }
 
 /**
@@ -111,5 +115,6 @@ export const buildOrderRows = (
     commissionCenti: shares[i] ?? 0,
     carried: o.carried,
     ...(o.deliveryFee ? { deliveryFee: o.deliveryFee } : {}),
+    ...(o.kpiCredit ? { kpiCredit: o.kpiCredit } : {}),
   }));
 };
