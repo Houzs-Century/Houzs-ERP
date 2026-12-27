@@ -47,10 +47,6 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "fair-reconcile": DAY,
   "fair-claim": DAY,
   sla: DAY,
-  // do-mirror / po-docs-pull / po-pull / ac-snapshot-so / ac-snapshot-po left
-  // the roster 2026-12-27: AutoCount is retired (AUTOCOUNT_SYNC_DISABLED =
-  // "true" in wrangler.toml — the dated trail is there), so their silence is
-  // the decision working, not a missed run. Put them back when the flag flips.
   "assr-digest": DAY,
   "tf-due-reminders": DAY,
   "client-errors": DAY,
