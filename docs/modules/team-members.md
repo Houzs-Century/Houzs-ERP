@@ -123,7 +123,7 @@ For drivers and helpers with no usable email (issue #5459 R3).
   PBKDF2 via `hashPassword`, compared with `verifyPassword` (constant-time).
   The PIN is never returned or logged. Obvious PINs (one digit repeated, a run)
   are refused at set time.
-- **Sign-in:** `POST /api/auth/pin-login {login, pin}` (`routes/fieldPinLogin.ts`).
+- **Sign-in:** `POST /api/auth/pin-login {login, pin, remember}` (`routes/fieldPinLogin.ts`).
   5 wrong PINs lock the account for 15 minutes on the `field_pins` row (holds
   when KV is down; a new PIN lifts it; audited `auth.field_pin.locked`). KV
   speed bumps: 5 per staff code and 30 per IP per 15 minutes. Failures go to
@@ -156,7 +156,7 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   `/api/*` path behind the gate, on both the signed-pass and DB paths. `/api/auth/*`
   is outside the gate, so `GET /me` (returns `password_change_required: true`),
   `POST /logout` and `POST /me/password` work; `PATCH /me` refuses it.
-- **The change:** `POST /api/auth/me/password {current, next, remember}`. With the
+- **The change:** `POST /api/auth/me/password {current, next, remember, app}`. With the
   flag set, `next` must differ from `current`. Success clears the flag; from a
   restricted session it ends EVERY session the member holds and returns a fresh
   ordinary `token` (+ `session_pass`). A redeemed reset link (`POST /api/auth/reset/:token`)

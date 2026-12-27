@@ -68,8 +68,10 @@ export async function issueSessionPass(
   nowMs: number,
   sid: string | null,
 ): Promise<string> {
+  const sessionEndsMs = Date.parse(user.session_expires_at ?? '');
+  const passEndsMs = nowMs + SESSION_PASS_TTL_MS;
   const claims: SessionPassClaims = {
-    exp: nowMs + SESSION_PASS_TTL_MS,
+    exp: Number.isFinite(sessionEndsMs) ? Math.min(passEndsMs, sessionEndsMs) : passEndsMs,
     v: SESSION_PASS_CLAIMS_VERSION,
     sid,
     uid: user.id,

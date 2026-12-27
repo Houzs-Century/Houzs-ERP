@@ -11,6 +11,18 @@ What a signed-in member can change about their OWN account — display name, pas
 - `PUT`/`DELETE /api/users/me/profile-pic`, and `GET /api/users/:id/profile-pic` for any user (this is what renders a teammate's avatar).
 - Both desktop and mobile share the exact same logic through two modules — `useTotpEnrollment()` (the whole TOTP state machine) and `useProfilePicUrl()`/`useProfilePicture()` (photo fetch, compress, upload, delete, and the size limits). Neither surface owns a second copy of an endpoint, a limit, or a gate. A capability added to only one surface is the defect this module exists to prevent — add it to the shared module first, render it twice.
 
+## How long a sign-in lasts
+
+The server decides (`createPasswordSession` / `createFieldSession` in `backend/src/services/auth.ts`); `remember` and `app` from the client are wishes, only an exact `true` counts.
+
+| sign-in | "Remember me" ticked | not ticked |
+| --- | --- | --- |
+| email and password, inside the phone app | 30 days from the sign-in, not renewed | 7 days |
+| email and password, any browser | a year, renewed by use | 7 days |
+| staff code and PIN (ticked by default in the app only) | 30 days from the sign-in | 12 hours |
+
+A two-step challenge and the session a required password change re-issues keep the same choice. A signed pass and the outage fallback never outlast their session.
+
 ## Rules that must not break
 
 - A device that signed in to an account before keeps its own count of wrong tries (`login-device:<id>`), apart from the count for the address. The server hands it a signed pass (`device` in the sign-in answer, `services/devicePass.ts`); the pass ends when the password changes.
