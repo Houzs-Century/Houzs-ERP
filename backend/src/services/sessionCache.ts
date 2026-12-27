@@ -192,7 +192,8 @@ export function sessionLivenessFallback(
   sessionLivenessConsultations += 1;
   const entry = sessionLiveness.get(token);
   if (!entry) return null;
-  if (now - entry.ts >= ttlMs) {
+  const sessionEndsMs = Date.parse(entry.user.session_expires_at ?? "");
+  if (now - entry.ts >= ttlMs || now >= sessionEndsMs) {
     sessionLiveness.delete(token);
     return null;
   }

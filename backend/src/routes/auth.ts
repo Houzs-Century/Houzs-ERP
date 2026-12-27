@@ -3,6 +3,8 @@ import type { Env } from "../types";
 import {
   hashPassword,
   verifyPassword,
+  createFieldSession,
+  createPasswordSession,
   createSession,
   mintSessionPass,
   deleteSession,
@@ -11,8 +13,6 @@ import {
   generateToken,
   isoIn,
   timingSafeEqualStr,
-  REMEMBER_TTL_SECONDS,
-  SESSION_ORIGIN_FIELD,
   SESSION_ORIGIN_PASSWORD_CHANGE,
   PASSWORD_CHANGE_SESSION_TTL_SECONDS,
 } from "../services/auth";
@@ -113,13 +113,14 @@ const SIGN_IN_DOWN = "Sign-in is temporarily unavailable. Try again shortly.";
 const CHECK_DOWN = "We could not check that just now. Please try again in a moment.";
 
 app.post("/login", async (c) => {
-  const body = await c.req.json<{ email: string; password: string; remember?: boolean; device?: string }>();
+  const body = await c.req.json<{ email: string; password: string; remember?: boolean; app?: boolean; device?: string }>();
   /* "Remember me on this device" (owner 2026-09-02). A ticked box mints a
      ROLLING session that renews on use, so the device never signs itself out;
      an unticked one keeps the fixed 7-day session. The flag is a preference,
      not a permission — it can only choose between two lifetimes this endpoint
      already grants the caller after a correct password. */
   const remember = body.remember === true;
+  const phoneApp = body.app === true;
   if (!body.email || !body.password) {
     return c.json({ error: "email and password are required" }, 400);
   }
@@ -183,7 +184,7 @@ app.post("/login", async (c) => {
     }
     const challenge = generateToken();
     try {
-      await kv.put(`2fa:${challenge}`, remember ? `${user.id}:1` : String(user.id), {
+      await kv.put(`2fa:${challenge}`, remember ? `${user.id}:${phoneApp ? "app" : "1"}` : String(user.id), {
         expirationTtl: TOTP_CHALLENGE_TTL_SECONDS,
       });
     } catch (e) {
@@ -198,9 +199,7 @@ app.post("/login", async (c) => {
     .run();
   await auditLogin(c, user.id, email, "password");
   if (user.password_change_required_at) return passwordChangeLoginResponse(c, user.id);
-  const token = remember
-    ? await createSession(c.env, user.id, undefined, REMEMBER_TTL_SECONDS, REMEMBER_TTL_SECONDS)
-    : await createSession(c.env, user.id);
+  const token = await createPasswordSession(c.env, user.id, remember, phoneApp);
   const sessionPass = await mintSessionPass(c.env, token, Date.now());
   return c.json({ token, user_id: user.id, staffId: await lookupStaffId(c.env, user.id), device: await devicePassFor(c.env.DB, user.id), ...(sessionPass ? { session_pass: sessionPass } : {}) });
 });
@@ -289,7 +288,7 @@ app.post("/totp/login", async (c) => {
 
   const [userIdPart, rememberPart, doorPart] = String(userIdRaw).split(":");
   const userId = parseInt(userIdPart, 10);
-  const remember = rememberPart === "1";
+  const remember = rememberPart === "1" || rememberPart === "app";
   const fieldDoor = doorPart === "field";
 
   const row = await c.env.DB.prepare(
@@ -340,10 +339,8 @@ app.post("/totp/login", async (c) => {
   await auditLogin(c, userId, null, fieldDoor ? "field PIN + 2FA" : "password + 2FA");
   if (!fieldDoor && row.password_change_required_at) return passwordChangeLoginResponse(c, userId);
   const token = fieldDoor
-    ? await createSession(c.env, userId, SESSION_ORIGIN_FIELD)
-    : remember
-      ? await createSession(c.env, userId, undefined, REMEMBER_TTL_SECONDS, REMEMBER_TTL_SECONDS)
-      : await createSession(c.env, userId);
+    ? await createFieldSession(c.env, userId, remember)
+    : await createPasswordSession(c.env, userId, remember, rememberPart === "app");
   const sessionPass = await mintSessionPass(c.env, token, Date.now());
   return c.json({ token, user_id: userId, staffId: await lookupStaffId(c.env, userId), device: fieldDoor ? null : await devicePassFor(c.env.DB, userId), ...(sessionPass ? { session_pass: sessionPass } : {}) });
 });
@@ -816,7 +813,7 @@ app.patch("/me", async (c) => {
 app.post("/me/password", async (c) => {
   const auth = await requireAuthed(c);
   if ("error" in auth) return c.json({ error: auth.error }, 401);
-  const body = await c.req.json<{ current: string; next: string; remember?: boolean }>();
+  const body = await c.req.json<{ current: string; next: string; remember?: boolean; app?: boolean }>();
   if (!body.current || !body.next) {
     return c.json({ error: "current and next are required" }, 400);
   }
@@ -855,10 +852,7 @@ app.post("/me/password", async (c) => {
     await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`)
       .bind(auth.user.id)
       .run();
-    const remember = body.remember === true;
-    const token = remember
-      ? await createSession(c.env, auth.user.id, undefined, REMEMBER_TTL_SECONDS, REMEMBER_TTL_SECONDS)
-      : await createSession(c.env, auth.user.id);
+    const token = await createPasswordSession(c.env, auth.user.id, body.remember === true, body.app === true);
     const sessionPass = await mintSessionPass(c.env, token, Date.now());
     return c.json({ ok: true, token, device: await devicePassFor(c.env.DB, auth.user.id), ...(sessionPass ? { session_pass: sessionPass } : {}) });
   }

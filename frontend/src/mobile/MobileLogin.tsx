@@ -28,9 +28,11 @@ export function MobileLogin() {
   const [code, setCode] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [crew, setCrew] = useState(false);
+  const [crewRemember, setCrewRemember] = useState<boolean | null>(null);
 
   async function onSignIn() {
     if (busy) return;
+    setCrewRemember(null);
     setErr(null); setBusy(true);
     try {
       const res = await login(email.trim(), password, remember);
@@ -45,7 +47,7 @@ export function MobileLogin() {
     if (busy || !challenge) return;
     setErr(null); setBusy(true);
     try {
-      await verifyTotpLogin(challenge, code.trim(), remember);
+      await verifyTotpLogin(challenge, code.trim(), crewRemember ?? remember);
     } catch (e) {
       setErr(e instanceof Error && e.message ? e.message : "That code didn't work — try the current code or a backup code.");
       setBusy(false);
@@ -84,7 +86,7 @@ export function MobileLogin() {
 
         {!challenge && crew ? (
           <div className="hz-lg-item" style={{ ...delay(3), marginTop: 18, background: "var(--hz-c-surface)", borderRadius: 14, padding: 16 }}>
-            <CrewPinForm onTotp={(c) => { setChallenge(c); setCrew(false); }} onBack={() => setCrew(false)} />
+            <CrewPinForm onTotp={(c, keep) => { setCrewRemember(keep); setChallenge(c); setCrew(false); }} onBack={() => setCrew(false)} />
           </div>
         ) : !challenge ? (
           <>
