@@ -12,6 +12,7 @@ import {
 import { storedValueWords } from "../lib/storedValueWords";
 import { createPortal } from "react-dom";
 import { TableLoadError } from "./TableLoadError";
+import { DataTableMessageRow } from "./DataTableMessageRow";
 import { scrollPanelNearRow } from "./dataTableScrollToRow";
 import {
   Download, Upload, Search, ArrowUp, ArrowDown, ChevronsUpDown, ChevronRight, LayoutList,
@@ -2242,24 +2243,14 @@ function DataTableInner<T, L>({
             <tbody ref={tbodyRef}>
               {effectiveLoading && <TableSkeleton rows={8} cols={totalColSpan} />}
               {!effectiveLoading && error && (
-                <tr>
-                  <td
-                    colSpan={totalColSpan}
-                    className="px-3 py-14 text-center text-sm text-err"
-                  >
-                    <TableLoadError error={String(error)} />
-                  </td>
-                </tr>
+                <DataTableMessageRow colSpan={totalColSpan} scale={fit.fitScale} className="py-14 text-err">
+                  <TableLoadError error={String(error)} />
+                </DataTableMessageRow>
               )}
               {!effectiveLoading && !error && sortedRows && sortedRows.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={totalColSpan}
-                    className="px-3 py-20 text-center text-sm text-ink-muted"
-                  >
-                    {emptyContent}
-                  </td>
-                </tr>
+                <DataTableMessageRow colSpan={totalColSpan} scale={fit.fitScale} className="py-20 text-ink-muted">
+                  {emptyContent}
+                </DataTableMessageRow>
               )}
               {canVirtualize && vStart > 0 && (
                 <tr aria-hidden>
