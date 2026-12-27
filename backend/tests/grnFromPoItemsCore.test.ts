@@ -146,6 +146,7 @@ const poItems = (): Row[] => [
 
 const tables = (): Record<string, Row[]> => ({
   purchase_order_items: poItems(), grns: [], grn_items: [], inventory_movements: [],
+  warehouses: [{ id: 'wh1', company_id: CO_A }, { id: 'wh2', company_id: CO_A }, { id: 'wh9', company_id: CO_B }],
 });
 
 describe('createDraftGrnsFromPoItemsCore — creates a DRAFT, never posts stock', () => {

@@ -23,6 +23,7 @@ const sb = fakeSb({
   purchase_order_items: [],
   grns: [],
   app_config: [],
+  warehouses: [{ id: 'loc-1', company_id: 1 }],
   entity_audit_log: [],
 });
 

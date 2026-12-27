@@ -13,6 +13,7 @@ import { todayMyt } from './my-time';
 import { normalizeAllocationMethod } from './landed-allocation';
 import { assertForeignRatePostable } from './fx-guard';
 import { effectiveDelivery } from '../shared';
+import { assertWarehouseInCompany } from './ref-in-company';
 
 export type GrnFromPoItemsContext = {
   req: { json(): Promise<unknown> };
@@ -95,6 +96,9 @@ export async function createDraftGrnsFromPoItemsCore(
       return { ok: false, status: 409, body: { error: 'po_not_receivable', poItemId: p.poItemId, status: row.po.status, onHold: isDocumentHeld(row.po) } };
     }
   }
+
+  const whCheck = await assertWarehouseInCompany(sb, picks.map((p) => byId.get(p.poItemId)!.po.purchase_location_id), activeCompanyId(c) ?? null);
+  if (!whCheck.ok) return { ok: false, status: whCheck.status, body: whCheck.body };
 
   const pf = await assertAuditWritable(sb, { entityType: 'GRN', action: 'CREATE', companyId: activeCompanyId(c) });
   if (!pf.ok) return { ok: false, status: 409, body: auditUnavailableBody() as unknown as Record<string, unknown> };

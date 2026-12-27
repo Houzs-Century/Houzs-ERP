@@ -55,7 +55,7 @@ import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   isCrossCompanySource, crossCompanyConversionBlocked, crossCompanySourceRefusal,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 
-import { assertSourceLinesInCompany } from '../lib/ref-in-company';
+import { assertSourceLinesInCompany, assertWarehouseInCompany } from '../lib/ref-in-company';
 import { assertPoLinesFromSupplier } from '../lib/grn-po-supplier';
 import { parseLineNumbers, invalidLineNumberBody } from '../shared/line-numbers';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
@@ -991,8 +991,6 @@ grns.post('/', async (c) => {
     }
   }
 
-  let grnNumber = await nextNumber(sb, 'GRN', 'grns', 'grn_number', c);
-
   {
     const x = await crossCompanySourceRefusal(sb, c, 'purchase_orders', [(body.purchaseOrderId as string | undefined) ?? null], 'po_number');
     if (x && 'loadError' in x) return refuseWithoutWriting(c, { error: 'load_failed', reason: x.loadError }, 500);
@@ -1029,6 +1027,9 @@ grns.post('/', async (c) => {
   if (!headerWarehouseId) {
     return refuseWithoutWriting(c, { error: 'warehouse_required', message: 'Select a warehouse to receive the goods into.' }, 400);
   }
+  const whCheck = await assertWarehouseInCompany(sb, headerWarehouseId, activeCompanyId(c) ?? null);
+  if (!whCheck.ok) return refuseWithoutWriting(c, whCheck.body, whCheck.status);
+  let grnNumber = await nextNumber(sb, 'GRN', 'grns', 'grn_number', c);
 
   const pf = await assertAuditWritable(sb, { entityType: 'GRN', action: 'CREATE', companyId: activeCompanyId(c) });
   if (!pf.ok) return refuseWithoutWriting(c, auditUnavailableBody(), 409);
@@ -1202,6 +1203,8 @@ export const createGrnFromPosHandler = async (c: Context<{ Bindings: Env; Variab
   if (!batchWarehouseId) {
     return refuseWithoutWriting(c, { error: 'warehouse_required', message: 'These purchase orders have no single receive-into warehouse. Set the warehouse on the PO lines, or receive them per warehouse.' }, 400);
   }
+  const whCheck = await assertWarehouseInCompany(sb, batchWarehouseId, activeCompanyId(c) ?? null);
+  if (!whCheck.ok) return refuseWithoutWriting(c, whCheck.body, whCheck.status);
 
   const pf = await assertAuditWritable(sb, { entityType: 'GRN', action: 'CREATE', companyId: activeCompanyId(c) });
   if (!pf.ok) return refuseWithoutWriting(c, auditUnavailableBody(), 409);
@@ -1707,6 +1710,11 @@ grns.patch('/:id', async (c) => {
     .select(`${GRN_AUDIT_SELECT}, migrated_no_stock`).eq('id', id), co.companyId).maybeSingle();
   if (!beforeRow) return refuseWithoutWriting(c, NOT_THIS_COMPANY, 404);
   const before = (beforeRow ?? {}) as unknown as Record<string, unknown>;
+
+  if (body.warehouseId !== before.warehouse_id) {
+    const whCheck = await assertWarehouseInCompany(sb, body.warehouseId, co.companyId);
+    if (!whCheck.ok) return refuseWithoutWriting(c, whCheck.body, whCheck.status);
+  }
 
   /* Header inherited-field lock (owner 2026-08-20, §8 GAP-1; grn-inherited-lock.ts):
      supplier + costing basis freeze once a live PI/PR exists. Runs before the

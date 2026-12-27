@@ -18,6 +18,8 @@ import {
   pos_terminals,
 } from "../db/schema";
 import { requireActiveCompanyId } from "../scm/lib/companyScope";
+import { assertWarehouseInCompany } from "../scm/lib/ref-in-company";
+import { getSupabaseService } from "../db/supabase";
 import { hashPassword } from "../services/auth";
 import { internalEan13 } from "../scm/shared/ean13";
 import { POS_SETTINGS_GROUPS, normalizePosSettings, normalizePosSettingsGroup, receiptNoFormatProblem, type PosSettingsGroup } from "../scm/shared/pos-settings";
@@ -81,6 +83,13 @@ async function audit(db: Db, companyId: number, c: Ctx, entity: string, entityId
 }
 
 
+async function warehouseRefusal(c: Ctx, companyId: number, sent: unknown) {
+  const id = str(sent);
+  if (!id) return null;
+  const check = await assertWarehouseInCompany(getSupabaseService(c.env), id, companyId);
+  return check.ok ? null : c.json(check.body, check.status);
+}
+
 type LabelRow = { product_id: string; code: string; name: string; category: string | null; factory_barcode: string | null; sell_price_sen: number | null; total: number };
 
 async function labelRows(db: Db, companyId: number, opts: { search: string; missingOnly: boolean; ids: string[]; page: number; pageSize: number }): Promise<LabelRow[]> {
@@ -130,6 +139,8 @@ posAdmin.put("/settings/:group", async (c) => {
   const fmtProblem = typeof fmt === "string" ? receiptNoFormatProblem(fmt) : null;
   if (fmtProblem) return c.json({ error: "receipt_no_format_invalid", message: fmtProblem }, 400);
   const value = normalizePosSettingsGroup(group, body.value);
+  const whRefused = await warehouseRefusal(c, co.companyId, (value as { pos_store_warehouse_id?: unknown }).pos_store_warehouse_id);
+  if (whRefused) return whRefused;
   const db = getDb(c.env);
   await db
     .insert(pos_settings)
@@ -233,6 +244,8 @@ posAdmin.post("/items", async (c) => {
   const body = await c.req.json<ItemBody>().catch(() => ({} as ItemBody));
   const productId = str(body.product_id);
   if (!productId) return c.json({ error: "product_required" }, 400);
+  const whRefused = await warehouseRefusal(c, co.companyId, body.stock_source_warehouse_id);
+  if (whRefused) return whRefused;
   const db = getDb(c.env);
   const fact = (await skuFactsByIds(db, co.companyId, [productId])).get(productId);
   if (!fact) return c.json({ error: "Not found" }, 404);
@@ -256,6 +269,8 @@ posAdmin.patch("/items/:id", async (c) => {
   const id = intParam(c, "id");
   if (!id) return c.json({ error: "invalid_id" }, 400);
   const body = await c.req.json<ItemBody>().catch(() => ({} as ItemBody));
+  const whRefused = await warehouseRefusal(c, co.companyId, body.stock_source_warehouse_id);
+  if (whRefused) return whRefused;
   const db = getDb(c.env);
   const res = await db.update(pos_items).set({ ...itemPatchFrom(body), updated_at: nowIso() }).where(and(eq(pos_items.id, id), eq(pos_items.company_id, co.companyId))).returning({ id: pos_items.id });
   if (res.length === 0) return c.json({ error: "Not found" }, 404);
@@ -571,6 +586,8 @@ posAdmin.put("/events/:projectId", async (c) => {
   const db = getDb(c.env);
   const proj = await db.execute<{ id: number }>(sql`SELECT id FROM projects WHERE id = ${projectId} AND company_id = ${co.companyId} AND archived_at IS NULL`);
   if (proj.length === 0) return c.json({ error: "Not found" }, 404);
+  const whRefused = await warehouseRefusal(c, co.companyId, body.stock_source_warehouse_id);
+  if (whRefused) return whRefused;
   const values = {
     catalog_scope: catalogScopeSent(body.catalog_scope),
     stock_source_warehouse_id: body.stock_source_warehouse_id === undefined ? undefined : str(body.stock_source_warehouse_id),
