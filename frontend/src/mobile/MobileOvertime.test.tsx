@@ -8,6 +8,7 @@ const { api } = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn(), del: vi.
 vi.mock("../api/client", () => ({ api }));
 
 import { OvertimeBody } from "./MobileOvertime";
+import { DialogProvider } from "../hooks/useDialog";
 
 const MINE = [
   { id: 1, workDate: "2026-11-20", startMin: 1230, endMin: 1290, note: "rushed an order", status: "PENDING", rejectReason: null },
@@ -22,7 +23,7 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-const show = () => render(<QueryClientProvider client={new QueryClient()}><OvertimeBody /></QueryClientProvider>);
+const show = () => render(<DialogProvider><QueryClientProvider client={new QueryClient()}><OvertimeBody /></QueryClientProvider></DialogProvider>);
 
 describe("Overtime on the phone", () => {
   it("a worker sees the report form and their claims, not the confirm list", async () => {

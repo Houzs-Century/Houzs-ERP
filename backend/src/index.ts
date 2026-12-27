@@ -166,7 +166,7 @@ import { caseTrack } from "./middleware/caseTrack";
 import { supplierTrack } from "./middleware/supplierTrack";
 import { dbInject, withPgDb } from "./middleware/db";
 import { noticeDecided } from "./middleware/noticeDecided";
-import { storeReviewGate } from "./services/storeReviewGate";
+import { storeReviewDemoOnly, storeReviewGate } from "./services/storeReviewGate";
 import { companyContext } from "./middleware/companyContext";
 import { publicDoScan } from "./routes/publicDoScan";
 import { printPreviewUpload, publicPrintPreview, sweepExpiredPrintPreviews } from "./routes/printPreview";
@@ -365,6 +365,7 @@ app.route("/api/public/print-preview", publicPrintPreview);
 app.use("/api/*", auth);
 
 app.use("/api/*", companyContext);
+app.use("/api/*", storeReviewDemoOnly);
 
 app.use("/api/*", idempotency);
 

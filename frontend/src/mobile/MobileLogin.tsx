@@ -12,6 +12,7 @@ import {
   shortCompanyName,
 } from "../lib/branding";
 import "./mobile.css";
+import { PRIVACY_POLICY_URL } from "../lib/privacyPolicy";
 
 /** Mobile login — 1:1 with the owner's design: dark surface, drifting aurora
  *  glows, ambient snow particles, staggered entrance. Wired to the real auth:
@@ -156,7 +157,7 @@ export function MobileLogin() {
         <div className="hz-lg-item" style={{ ...delay(6), textAlign: "center", fontSize: 11, color: "rgba(231,234,228,.45)", marginTop: 12, marginBottom: "auto", lineHeight: 1.5 }}>
           Your home screen is tailored to your position once you sign in.
           <br />
-          <a href="https://houzs-it.github.io/houzs-mobile/privacy/houzs-erp.html" target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", padding: "8px 12px", color: "inherit", textDecoration: "underline" }}>Privacy policy</a>
+          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", padding: "8px 12px", color: "inherit", textDecoration: "underline" }}>Privacy policy</a>
         </div>
       </div>
     </div>

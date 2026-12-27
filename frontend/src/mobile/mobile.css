@@ -157,6 +157,7 @@
 .hz-m .tab.on::before { content: ""; position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: 48px; height: 28px; border-radius: 10px; background: linear-gradient(160deg,rgba(30,128,113,.16),rgba(22,105,95,.1)); box-shadow: inset 0 0 0 1px rgba(22,105,95,.08); z-index: 0; transition: opacity .24s ease; }
 .hz-m .tab.on svg { transform: translateY(-1px) scale(1.06); }
 .hz-m .tab:active svg { transform: scale(.86); }
+.hz-m .tab-side { flex: 2; min-width: 0; display: flex; align-items: stretch; }
 .hz-m .tab-center { flex: 1; display: flex; align-items: flex-end; justify-content: center; position: relative; }
 .hz-m .disc { position: relative; transform: translateY(-15px); width: 54px; height: 54px; border-radius: 50%; background: radial-gradient(circle at 50% 32%,#22907f,#12564d 72%); border: 3px solid #fff; box-shadow: 0 14px 26px -8px rgba(18,87,78,.6),0 3px 8px rgba(17,24,16,.22),inset 0 1px 0 rgba(255,255,255,.35),inset 0 -3px 8px rgba(6,42,37,.35); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform .22s cubic-bezier(.34,1.4,.5,1), box-shadow .22s ease; }
 .hz-m .disc::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 1.5px solid rgba(30,128,113,.22); opacity: .9; }

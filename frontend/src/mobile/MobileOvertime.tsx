@@ -11,6 +11,7 @@ import { minToHhmm } from "../vendor/shared/hr-pay-rules";
 import { todayMyt } from "../vendor/scm/lib/dates";
 import { DateField } from "../vendor/scm/components/DateField";
 import { focusCard, useRowInView } from "../lib/rowInView";
+import { useRequestReview } from "./useRequestReview";
 import "./mobile.css";
 
 type OtStatus = "PENDING" | "CONFIRMED" | "REJECTED";
@@ -71,14 +72,17 @@ export function OvertimeBody({ focusId = null }: { focusId?: number | null }) {
       setErr(e instanceof Error && e.message ? e.message : "Could not delete that overtime. Please try again.");
     }
   }
+  const { sendingId, review: sendReview } = useRequestReview();
   async function review(id: number, decision: "confirm" | "reject") {
-    setErr(null);
-    try {
-      await api.post(`/api/attendance/ot/${id}/review`, { decision, reason: "" });
-      reload();
-    } catch (e) {
-      setErr(e instanceof Error && e.message ? e.message : "Could not update that overtime. Please try again.");
-    }
+    await sendReview(id, decision === "reject" ? "Reject this overtime?" : null, async (reason) => {
+      setErr(null);
+      try {
+        await api.post(`/api/attendance/ot/${id}/review`, { decision, reason });
+        reload();
+      } catch (e) {
+        setErr(e instanceof Error && e.message ? e.message : "Could not update that overtime. Please try again.");
+      }
+    });
   }
 
   const data = q.data;
@@ -155,10 +159,10 @@ export function OvertimeBody({ focusId = null }: { focusId?: number | null }) {
               </div>
               <div style={{ color: "var(--mut)", marginTop: 2, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><span>{formatDate(c.workDate)} · {windowLabel(c)}{c.note ? ` · ${c.note}` : ""}</span> <SourceTag source={c.source} /></div>
               <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                <button type="button" className="btn" onClick={() => void review(c.id, "confirm")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
-                  Confirm
+                <button type="button" className="btn" disabled={sendingId !== null} onClick={() => void review(c.id, "confirm")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
+                  {sendingId === c.id ? "Working..." : "Confirm"}
                 </button>
-                <button type="button" className="btn-ghost" onClick={() => void review(c.id, "reject")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
+                <button type="button" className="btn-ghost" disabled={sendingId !== null} onClick={() => void review(c.id, "reject")} style={{ flex: 1, minHeight: 36, fontSize: 13 }}>
                   Reject
                 </button>
               </div>

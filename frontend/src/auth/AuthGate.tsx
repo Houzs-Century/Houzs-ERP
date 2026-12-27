@@ -10,6 +10,7 @@ import {
   shortCompanyName,
 } from "../lib/branding";
 import { useShellIsMobile } from "../mobile/useIsMobile";
+import { phoneOnlyInApp } from "../mobile/phoneOnlyInApp";
 import { useLocation } from "react-router-dom";
 
 const MobileApp = lazyPage(() =>
@@ -74,7 +75,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // The mobile build exists ONLY for HOUZS (the owner's phone design). 2990 (and
   // any other company) has no mobile UI, so on the 2990 host we fall back to the
   // desktop app even on phones — "2990 手机关闭".
-  const mobileEnabled = mobileShellEnabled(isMobile);
+  const mobileEnabled = mobileShellEnabled(isMobile || phoneOnlyInApp(user));
 
   const [hash, setHash] = useState(() => window.location.hash);
   useEffect(() => {
