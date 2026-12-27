@@ -61,7 +61,7 @@ export function AddressCheckListDialog({ created, rows, onClose }: { created: nu
               <div style={{ flex: '1 1 260px' }}>
                 <b>{row.docNo}</b> <span style={{ opacity: 0.7 }}>Postcode field: {`${row.check.postcode} ${row.check.city}`.trim()}</span>
                 <div><CheckedAddress check={row.check} /></div>
-                {failed[row.docNo] && <div role="alert" style={{ color: 'var(--c-danger, #c0392b)' }}>{failed[row.docNo]}</div>}
+                {failed[row.docNo] && <div role="alert" style={{ color: 'var(--c-danger, var(--hz-dk-err, #c0392b))' }}>{failed[row.docNo]}</div>}
               </div>
               {done[row.docNo] ? <b>{done[row.docNo]} created</b> : (
                 <>

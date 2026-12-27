@@ -112,7 +112,7 @@ export function ConvertOrderSearch({ picker, into, onPick, onEnter, ariaLabel, p
           }}
         >
           {status && (
-            <div style={{ padding: '8px 12px', color: status.failed ? 'var(--c-danger, #a33)' : 'var(--fg-muted, #777)' }}>{status.text}</div>
+            <div style={{ padding: '8px 12px', color: status.failed ? 'var(--c-danger, var(--hz-dk-err, #a33))' : 'var(--fg-muted, #777)' }}>{status.text}</div>
           )}
           {hits.map((h, i) => (
             <div

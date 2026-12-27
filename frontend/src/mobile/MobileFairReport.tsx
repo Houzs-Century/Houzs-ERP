@@ -139,7 +139,7 @@ export function MobileFairReport({ onBack }: { onBack: () => void }) {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-secondary, #414539)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18M6 12h12M10 19h4" /></svg>
             Filters
             {activeFilterCount > 0 && (
-              <span style={{ background: "var(--gold)", color: "#fff", fontSize: 9, fontWeight: 800, borderRadius: 999, minWidth: 15, height: 15, display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "0 4px" }}>{activeFilterCount}</span>
+              <span style={{ background: "#a16a2e", color: "#fff", fontSize: 9, fontWeight: 800, borderRadius: 999, minWidth: 15, height: 15, display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "0 4px" }}>{activeFilterCount}</span>
             )}
           </button>
         </div>
@@ -540,7 +540,7 @@ function FairDetail({ docNo, onBack }: { docNo: string; onBack: () => void }) {
         <DetailHeadBtn onBack={onBack} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="money" style={{ fontSize: 14, fontWeight: 700 }}>{d?.so_no ?? docNo}</div>
-          <div style={{ fontSize: 10.5, color: "var(--hz-dk-ink-soft, #9fb0a8)", marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <div style={{ fontSize: 10.5, color: "#9fb0a8", marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {d?.order_form ? `Order Form ${d.order_form} · ` : ""}Sales Order
           </div>
         </div>

@@ -87,7 +87,7 @@ const inputStyle: CSSProperties = {
 };
 const errStyle: CSSProperties = {
   fontFamily: 'var(--font-sans)', fontSize: 'var(--fs-12, 12px)',
-  color: 'var(--c-danger, #c0392b)', margin: 'var(--space-2) 0 0',
+  color: 'var(--c-danger, var(--hz-dk-err, #c0392b))', margin: 'var(--space-2) 0 0',
 };
 const laneBox: CSSProperties = {
   border: '1px solid var(--line)', borderRadius: 'var(--radius-md)',
@@ -149,7 +149,7 @@ export const AmendmentSubmitDialog = ({ ask, onConfirm, onCancel }: AmendmentSub
             </span>
           ))}
           {lanes.length > 1 && (
-            <span style={{ color: 'var(--c-ink-muted, #6b6f66)' }}>
+            <span style={{ color: 'var(--c-ink-muted, var(--hz-dk-ink-muted, #6b6f66))' }}>
               {lanes.length} desks are involved, so this is raised as {lanes.length} amendments, one per approver.
             </span>
           )}

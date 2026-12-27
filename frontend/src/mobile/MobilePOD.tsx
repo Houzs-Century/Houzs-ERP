@@ -464,6 +464,8 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
   );
 }
 
+const SIGNATURE_PAPER = "#ffffff";
+
 function SignaturePad({ canvasRef, onChange, clearNonce }: {
   canvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
   onChange: (hasSignature: boolean) => void;
@@ -533,7 +535,7 @@ function SignaturePad({ canvasRef, onChange, clearNonce }: {
   const end = () => { drawing.current = false; last.current = null; };
 
   return (
-    <div style={{ background: "var(--hz-c-surface)", border: "1px solid var(--line)", borderRadius: 13, padding: 14, position: "relative", height: 120 }}>
+    <div style={{ background: SIGNATURE_PAPER, border: "1px solid var(--line)", borderRadius: 13, padding: 14, position: "relative", height: 120 }}>
       <canvas
         ref={canvasRef}
         onPointerDown={start}

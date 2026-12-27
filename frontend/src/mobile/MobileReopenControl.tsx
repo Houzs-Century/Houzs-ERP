@@ -12,6 +12,7 @@ const INK = "var(--hz-dk-ink, #11140f)";
 const MUTED = "var(--hz-dk-ink-muted, #767b6e)";
 const LINE = "var(--hz-dk-border, #d6d9d2)";
 const TEAL = "var(--hz-dk-primary, #0f6d63)";
+const TEAL_FILL = "#0f6d63";
 
 const inp: React.CSSProperties = { width: "100%", boxSizing: "border-box", padding: "9px 11px", border: `1px solid ${LINE}`, borderRadius: 9, fontSize: 14, marginTop: 4 };
 
@@ -88,7 +89,7 @@ export function MobileReopenControl({
                   <button
                     onClick={submit}
                     disabled={busy || !complaint.trim()}
-                    style={{ flex: 2, height: 44, border: "none", borderRadius: 11, background: TEAL, color: "#fff", fontWeight: 700, fontSize: 14, opacity: busy || !complaint.trim() ? 0.55 : 1 }}
+                    style={{ flex: 2, height: 44, border: "none", borderRadius: 11, background: TEAL_FILL, color: "#fff", fontWeight: 700, fontSize: 14, opacity: busy || !complaint.trim() ? 0.55 : 1 }}
                   >
                     {busy ? "Reopening…" : "Reopen case"}
                   </button>

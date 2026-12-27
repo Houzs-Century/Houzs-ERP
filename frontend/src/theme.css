@@ -149,6 +149,7 @@
   --hz-dk-bg-clear: rgb(var(--hz-bg) / 0);
   --hz-dk-scrim: rgba(0, 0, 0, 0.25);
   --hz-dk-mark-purple-ink: #d3a2e0;
+  --hz-dk-mark-blue-ink: #8cbcf0;
   --hz-dk-secondary-a: #6fb59f;
   --hz-dk-festive-b: #e8836f;
 
@@ -220,7 +221,14 @@
     --hz-err-bg: 248 234 234;
     --hz-warning-bg: 246 239 217;
     --hz-warning-text: 110 77 18;
+    --hz-learning: 31 58 138;
+    --hz-learning-soft: 230 234 245;
     --hz-row-hover: 255 255 255;
+  }
+  /* Fixed light inks: on paper they go back to the dark ones they stand for. */
+  :root[data-theme="dark"] {
+    --hz-dk-mark-purple-ink: #7b3f78;
+    --hz-dk-mark-blue-ink: #0284c7;
   }
 }
 
@@ -236,6 +244,11 @@
   --gold: rgb(var(--hz-accent));
   --green: rgb(var(--hz-synced));
   --green-bg: rgb(var(--hz-synced-bg));
+  /* The shared request tables colour "Paid" and "Approved" with these two names
+     and a dark green fallback, which a dark card swallows. Phone only: desktop
+     pills put the same names on a pale fill. */
+  --c-green: rgb(var(--hz-synced));
+  --c-green-deep: rgb(var(--hz-synced));
   --amber: #e0a84a;
   --amber-bg: rgb(var(--hz-warning-bg));
   --red: rgb(var(--hz-err));

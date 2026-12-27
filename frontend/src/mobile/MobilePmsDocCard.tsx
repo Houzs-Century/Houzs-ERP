@@ -540,7 +540,7 @@ export function SalesDocsCard({
                     logistic) see WHO owns each deliverable — the task's
                     role chip, same colours as the old tasklist rows. */}
                 {showRoleTags && (t.item?.role_label ?? "").trim() && roleLabelParts(t.item!.role_label!).map((part) => (
-                  <span key={part} className="rbadge" style={{ background: `${roleColor(part)}1f`, color: roleColor(part) }}>
+                  <span key={part} className="rbadge" style={{ background: `color-mix(in srgb, ${roleColor(part)} 12%, transparent)`, color: roleColor(part) }}>
                     {formatRoleLabel(part)}
                   </span>
                 ))}

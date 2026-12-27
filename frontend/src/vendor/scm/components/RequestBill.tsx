@@ -17,7 +17,7 @@ const box = (tone: 'note' | 'warn' | 'read'): React.CSSProperties => ({
   lineHeight: 1.6,
   border: tone === 'warn' ? '1px solid var(--c-festive-b, #B8331F)' : tone === 'read' ? 'none' : '1px dashed var(--line, #d8d4cc)',
   color: tone === 'warn' ? 'var(--c-festive-b, #B8331F)' : tone === 'read' ? 'var(--c-secondary-a, #2F5D4F)' : 'inherit',
-  background: tone === 'warn' ? 'var(--c-cream, #faf8f3)' : tone === 'read' ? 'var(--c-secondary-a-soft, #EAF3EE)' : 'transparent',
+  background: tone === 'warn' ? 'var(--c-cream, #faf8f3)' : tone === 'read' ? 'var(--c-secondary-a-soft, var(--hz-dk-synced-bg, #EAF3EE))' : 'transparent',
 });
 
 /** "No. MLE-0925 · 2026/09/01 · total RM 8,500.00" — a dash where nothing was read. */

@@ -173,7 +173,7 @@ function Avatar({ seed, size = 40 }: { seed: string; size?: number }) {
     <span
       style={{
         width: size, height: size, flex: "none", borderRadius: "50%",
-        background: "#15161a", color: "var(--hz-dk-accent, #d8a85a)", fontSize: 13, fontWeight: 800,
+        background: "#15161a", color: "#d8a85a", fontSize: 13, fontWeight: 800,
         display: "flex", alignItems: "center", justifyContent: "center",
       }}
     >

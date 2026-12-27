@@ -70,7 +70,7 @@ export function DocumentFlowModal({ type, id, open, onClose }: Props) {
         aria-label="Relationship Map"
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: 'white', borderRadius: 10, boxShadow: '0 24px 64px rgba(0,0,0,0.3)',
+          background: 'var(--hz-dk-surface, #fff)', borderRadius: 10, boxShadow: '0 24px 64px rgba(0,0,0,0.3)',
           width: '100%', maxWidth: 1360, maxHeight: 'calc(100vh - 8vh)', display: 'flex', flexDirection: 'column', minWidth: 0,
         }}
       >
@@ -88,7 +88,7 @@ export function DocumentFlowModal({ type, id, open, onClose }: Props) {
               <button
                 type="button"
                 onClick={() => setExpanded(groups.length > 0 ? new Set([...expanded, ...groups]) : new Set())}
-                style={{ font: 'inherit', fontSize: 12, border: '1px solid var(--c-line)', background: 'white', borderRadius: 999, padding: '4px 12px', cursor: 'pointer' }}
+                style={{ font: 'inherit', fontSize: 12, border: '1px solid var(--c-line)', background: 'var(--hz-dk-surface, #fff)', borderRadius: 999, padding: '4px 12px', cursor: 'pointer' }}
               >
                 {groups.length > 0 ? 'Show all' : 'Group again'}
               </button>
@@ -99,7 +99,7 @@ export function DocumentFlowModal({ type, id, open, onClose }: Props) {
 
         <div style={{ flex: 1, overflow: 'auto', padding: 16, background: 'var(--c-cream)', display: 'flex', minHeight: 'min(460px, 60vh)' }}>
           {isLoading && <div style={{ color: 'var(--fg-muted)', padding: 40, textAlign: 'center', margin: 'auto' }}>Loading map...</div>}
-          {isError && <div style={{ color: '#9f1239', padding: 40, textAlign: 'center', margin: 'auto' }}>Could not load the relationship map.</div>}
+          {isError && <div style={{ color: 'var(--hz-dk-err, #9f1239)', padding: 40, textAlign: 'center', margin: 'auto' }}>Could not load the relationship map.</div>}
           {empty && (
             <div data-testid="flow-graph-empty" style={{ color: 'var(--fg-muted)', padding: 40, textAlign: 'center', margin: 'auto', maxWidth: 420 }}>
               No other document is linked to this one yet.
@@ -112,7 +112,7 @@ export function DocumentFlowModal({ type, id, open, onClose }: Props) {
           )}
         </div>
         {degraded.length > 0 && (
-          <div style={{ padding: '8px 18px', borderTop: '1px solid var(--c-line)', fontSize: 12, color: '#9f1239' }}>
+          <div style={{ padding: '8px 18px', borderTop: '1px solid var(--c-line)', fontSize: 12, color: 'var(--hz-dk-err, #9f1239)' }}>
             Part of the map could not be read ({degraded.join(', ')}); links from that part may be missing.
           </div>
         )}
@@ -134,7 +134,7 @@ export function DocumentFlowModal({ type, id, open, onClose }: Props) {
                     style={{
                       display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer',
                       border: '1px solid var(--c-line)', borderRadius: 8, padding: '6px 10px',
-                      background: 'white', fontFamily: 'inherit',
+                      background: 'var(--hz-dk-surface, #fff)', fontFamily: 'inherit',
                     }}
                   >
                     <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--c-ink)' }}>

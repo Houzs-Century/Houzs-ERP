@@ -374,7 +374,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
               <div style={{ fontSize: 19, fontWeight: 800, color: "#fff", lineHeight: 1.15 }}>{name}</div>
               <div style={{ fontSize: 12.5, color: "rgba(231,234,228,.82)", marginTop: 3 }}>{roleLine}</div>
               {staffCode && (
-                <div className="money" style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".08em", color: "var(--hz-dk-accent, #d8a85a)", marginTop: 6 }}>{"STAFF · " + staffCode}</div>
+                <div className="money" style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".08em", color: "#d8a85a", marginTop: 6 }}>{"STAFF · " + staffCode}</div>
               )}
             </div>
           </div>
