@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { useMayReadMembers } from "../hooks/peopleReads";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -1017,6 +1018,7 @@ function Compose({
   const [body, setBody] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [photoLayout, setPhotoLayout] = useState<PhotoLayout | "">("");
   const [videoLayout, setVideoLayout] = useState<VideoLayout>("1x1");
   const [saving, setSaving] = useState(false);

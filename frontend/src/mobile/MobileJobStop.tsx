@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { JOB_PROGRESS_KEY } from "../vendor/scm/lib/job-progress-queries";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
@@ -53,6 +54,7 @@ export function MobileJobStop({ jobRef, seq, showSoNote, onBack, onDone }: {
     upload: (file) => uploadFieldPhoto({ file, context: photoContext }),
     restore: ctx && !done ? serverFieldPhotoRestore(photoContext) : null,
   });
+  useUnsavedWork(photos.photos.some((p) => p.status !== "done"));
 
   const refresh = async () => {
     await Promise.all([

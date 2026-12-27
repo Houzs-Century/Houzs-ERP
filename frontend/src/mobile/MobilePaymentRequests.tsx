@@ -27,6 +27,7 @@
 
 import { FullPageButton } from "./FullPageButton";
 import { useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import {
   NO_EVENT_REASON_MIN, STAGE, answerText, awaitsFinance, fetchPaymentRequestFileBlobUrl, financeWorking, hasInstalments, isRefundRequest, mayAskBalance, pctOf, refundApprovalText, requestPaid, stageLabel,
   useCreatePaymentRequest, useDeletePaymentRequestFile, usePaymentRequest, usePaymentRequestFiles, usePaymentRequests, useRequestBalance, useReturnPaymentRequest, useUpdatePaymentRequest,
@@ -329,6 +330,7 @@ function RequestFormScreen({ initial, onBack, onDone }: { initial: PaymentReques
   const camRef = useRef<HTMLInputElement>(null);
   const libRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [error, setError] = useState<string | null>(null);
   const [v, setV] = useState<PaymentRequestInput>(() => ({
     payeeName: initial?.payee_name ?? "",
@@ -498,6 +500,7 @@ function BalanceScreen({ request, onBack, onDone }: { request: PaymentRequest; o
   const [dueDate, setDueDate] = useState<string | null>(null);
   const [purpose, setPurpose] = useState(`Balance — ${request.purpose.replace(/^Balance — /, "")}`);
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [error, setError] = useState<string | null>(null);
   const busy = balance.isPending || official.isPending;
   const pctValue = (() => { const n = Number(pct); return pct.trim() !== "" && Number.isFinite(n) && n > 0 && n <= 100 ? n : null; })();
