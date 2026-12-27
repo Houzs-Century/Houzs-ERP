@@ -274,6 +274,7 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
 
 ## Gotchas
 
+- `project_checklist.due_offset_days` is bigint: cast it to integer in date arithmetic. Spec-strip saves go through `pages/projects/saveProjectPatch.ts`, which shows the refusal and reloads.
 - Calendar/list filters persist so a project round-trip does not lose them.
   Desktop calendar + list use `useStickyFilters` (URL ↔ sessionStorage, keyed
   `filters:<page>:u<user>:c<company>`); the **key allow-list must include every

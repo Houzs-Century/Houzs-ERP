@@ -973,6 +973,13 @@ export const postPaymentVoucherHandler = async (c: any) => {
     ).concat(pvBankChargeLines(pv, feeSen)),
   });
   if (!r.ok) {
+    if (r.status === 'account_invalid') {
+      return c.json({
+        error: 'account_invalid',
+        message: `Not posted: ${r.reason}. Fix the account in the Chart of Accounts, or Reject this voucher back to Draft and change the account, then approve it again.`,
+        reason: r.reason,
+      }, 409);
+    }
     if (r.status === 'je_insert_failed') return c.json({ error: 'je_insert_failed', reason: r.reason }, 500);
     if (r.status === 'lines_insert_failed') return c.json({ error: 'lines_insert_failed', reason: r.reason }, 500);
     return c.json({ error: 'post_failed', reason: r.reason ?? r.status }, 500);

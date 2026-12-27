@@ -59,9 +59,18 @@ export function formatReportedStack(err: unknown): string | undefined {
   return `${stack.slice(0, Math.max(0, MAX_STACK - suffix.length))}${suffix}`.trim();
 }
 
+const EXTENSION_FRAME = /(chrome|moz|safari-web)-extension:\/\//;
+
+/** A stack whose every frame is a browser extension is not this app failing. */
+export function isExtensionOnly(stack: string | undefined): boolean {
+  const frames = (stack ?? "").split("\n").filter((l) => /:\d+:\d+\)?\s*$/.test(l));
+  return frames.length > 0 && frames.every((l) => EXTENSION_FRAME.test(l));
+}
+
 function enqueue(message: string, stack: string | undefined): void {
   const msg = (message || "").trim().slice(0, MAX_MESSAGE);
   if (!msg) return;
+  if (isExtensionOnly(stack)) return;
   if (IGNORED.some((re) => re.test(msg))) return;
   if (sessionCount >= SESSION_CAP) return;
 
