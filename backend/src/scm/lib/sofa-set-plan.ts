@@ -36,7 +36,9 @@
 //      never ordered;
 //   4. else every module is SHORT: order the whole set, on one PO.
 // Before arms 2 to 4, when no one batch covers the set, a line stands on what
-// its own PO received (the allocator's fallback); see planOnReceived.
+// its own PO received, whatever variant the lot carries, counting only units
+// still in that PO's open lots (the 2990 allocator's `dedicatedReady` fallback,
+// so-stock-allocation.ts; 2990-SO-2609-030).
 // Sets already LOCKED by the allocator (allocated_batch_no on every line,
 // batch still covering) keep their batch before anyone else walks — the same
 // carve computeMrp section 4c gives section 7, in set form.
@@ -215,9 +217,6 @@ export function planSofaSets(
       });
     }
   };
-  /* The 2990 allocator's `dedicatedReady` fallback (so-stock-allocation.ts): a
-     line stands on what its own PO received, whatever variant the lot carries,
-     counting only units still in that PO's open lots (2990-SO-2609-030). */
   type Draw = { qty: number; batch: string; variants: Array<{ variantKey: string; qty: number }> };
   const drawReceived = (l: SofaSetLine, remaining: Map<string, number>): Draw | null => {
     if (!l.whId) return null;
