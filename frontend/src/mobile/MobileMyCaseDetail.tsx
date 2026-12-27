@@ -56,13 +56,13 @@ interface CaseDetailResponse {
   activity?: Row[];
 }
 
-const INK = "#11140f";
-const INK_SEC = "#3f463a";
-const MUTED = "#767b6e";
-const TEAL = "#16695f";
-const BROWN_SOFT = "#f6efd9";
-const BROWN_FG = "#8a6a2e";
-const GREY = "#9aa093";
+const INK = "var(--hz-dk-ink, #11140f)";
+const INK_SEC = "var(--hz-dk-ink-secondary, #3f463a)";
+const MUTED = "var(--hz-dk-ink-muted, #767b6e)";
+const TEAL = "var(--hz-dk-primary, #16695f)";
+const BROWN_SOFT = "var(--hz-dk-warning-bg, #f6efd9)";
+const BROWN_FG = "var(--hz-dk-accent, #8a6a2e)";
+const GREY = "var(--hz-dk-ink-soft, #9aa093)";
 const LINE_SOFT = "rgba(34,31,32,0.10)";
 
 const read = (r: Row, ...keys: string[]): unknown => {

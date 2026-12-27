@@ -7,12 +7,12 @@ import {
 
 function dotColour(status: CaptureStatus): string {
   switch (status) {
-    case 'tracking': return '#15803d';
-    case 'requesting': return '#d97706';
+    case 'tracking': return 'var(--hz-dk-synced, #15803d)';
+    case 'requesting': return 'var(--hz-dk-accent, #d97706)';
     case 'denied':
     case 'unavailable':
-    case 'error': return '#b91c1c';
-    default: return '#9ca3af';
+    case 'error': return 'var(--hz-dk-err, #b91c1c)';
+    default: return 'var(--hz-dk-ink-soft, #9ca3af)';
   }
 }
 
@@ -42,8 +42,8 @@ export function MobileTrackingBanner() {
         gap: 8,
         marginTop: 11,
         padding: '9px 11px',
-        background: capture.status === 'tracking' ? '#ecfdf3' : '#fff7ed',
-        border: `1px solid ${capture.status === 'tracking' ? '#bbf7d0' : '#fed7aa'}`,
+        background: capture.status === 'tracking' ? 'var(--hz-dk-synced-bg, #ecfdf3)' : 'var(--hz-dk-warning-bg, #fff7ed)',
+        border: `1px solid ${capture.status === 'tracking' ? 'var(--hz-dk-primary-line, #bbf7d0)' : 'var(--hz-dk-warning-line, #fed7aa)'}`,
         borderRadius: 11,
       }}
     >
@@ -58,7 +58,7 @@ export function MobileTrackingBanner() {
           boxShadow: capture.status === 'tracking' ? '0 0 0 3px rgba(21,128,61,0.15)' : 'none',
         }}
       />
-      <div style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: '#374151', lineHeight: 1.4 }}>
+      <div style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: 'var(--hz-dk-ink-secondary, #374151)', lineHeight: 1.4 }}>
         {label(capture.status)}
         {activeTrip?.trip_no ? (
           <span style={{ color: 'var(--mut)' }}> · {activeTrip.trip_no}</span>

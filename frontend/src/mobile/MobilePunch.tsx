@@ -190,7 +190,7 @@ export function MobilePunch({ onBack, initialView, focusId }: { onBack: () => vo
             {mySites.length > 0 && (
               <div className="card" style={{ padding: 12, marginTop: 10, fontSize: 12.5 }}>
                 {liveLoc && liveLoc.distanceM != null ? (
-                  <div style={{ color: liveLoc.geo === "IN" ? "var(--green)" : "var(--warn, #9a6b00)" }}>
+                  <div style={{ color: liveLoc.geo === "IN" ? "var(--green)" : "var(--warn, var(--hz-dk-warning-text, #9a6b00))" }}>
                     You are {distanceLabel(liveLoc.distanceM)} from {liveLoc.siteName ?? "the site"}
                     {liveLoc.geo === "IN" ? " - in range." : " - too far to clock in, move closer."}
                   </div>
@@ -205,7 +205,7 @@ export function MobilePunch({ onBack, initialView, focusId }: { onBack: () => vo
             {result && (
               <div
                 className="card"
-                style={{ padding: 12, marginTop: 10, fontSize: 13, color: result.tone === "err" ? "var(--red)" : result.tone === "warn" ? "var(--warn, #9a6b00)" : "var(--green)" }}
+                style={{ padding: 12, marginTop: 10, fontSize: 13, color: result.tone === "err" ? "var(--red)" : result.tone === "warn" ? "var(--warn, var(--hz-dk-warning-text, #9a6b00))" : "var(--green)" }}
               >
                 {result.text}
               </div>

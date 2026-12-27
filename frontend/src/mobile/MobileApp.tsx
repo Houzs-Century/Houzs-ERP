@@ -480,7 +480,7 @@ function MobileScreenFallback() {
     >
       <div
         className="animate-pulse"
-        style={{ width: 120, height: 12, borderRadius: 6, background: "var(--border, #d8d5c8)" }}
+        style={{ width: 120, height: 12, borderRadius: 6, background: "var(--border, var(--hz-dk-border-strong, #d8d5c8))" }}
       />
     </div>
   );
@@ -757,7 +757,7 @@ function MobileAppInner() {
         onClick={() => setScreen({ t: "grn-scan", key: k, title: screen.title })}
         style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", justifyContent: "center", height: 44, borderRadius: 12, border: "1px solid var(--hz-c-primary)", background: "var(--hz-c-surface)", color: "var(--hz-c-primary)", fontFamily: "inherit", fontSize: 13.5, fontWeight: 700, cursor: "pointer", marginBottom: 12 }}
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M3 12h18" /></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M3 12h18" /></svg>
         Scan delivery order
       </button>
     ) : undefined;

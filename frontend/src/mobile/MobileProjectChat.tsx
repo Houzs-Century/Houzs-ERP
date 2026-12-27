@@ -188,7 +188,7 @@ export function MobileProjectChat({
                     flexDirection: "column",
                     gap: 2,
                     padding: "10px 12px",
-                    borderTop: i === 0 ? "none" : "1px solid #eceee9",
+                    borderTop: i === 0 ? "none" : "1px solid var(--hz-dk-border-subtle, #eceee9)",
                     alignItems: mine ? "flex-end" : "flex-start",
                   }}
                 >
@@ -242,7 +242,7 @@ export function MobileProjectChat({
                   fontSize: 13,
                   color: "var(--hz-c-ink)",
                   background: "var(--hz-dk-synced-bg, #e5f4ec)",
-                  border: "1px dashed #bcdcd7",
+                  border: "1px dashed var(--hz-dk-primary-line, #bcdcd7)",
                   borderRadius: 10,
                   padding: "8px 11px",
                   maxWidth: "88%",
@@ -290,7 +290,7 @@ export function MobileProjectChat({
                 padding: 0,
                 borderRadius: 10,
                 color: "var(--hz-c-primary)",
-                borderColor: "#bcdcd7",
+                borderColor: "var(--hz-dk-primary-line, #bcdcd7)",
               }}
             >
               <Send size={16} />
@@ -302,7 +302,7 @@ export function MobileProjectChat({
           <div style={{ fontSize: 11, color: "var(--hz-c-err)", marginTop: 6 }}>{failed}</div>
         )}
         {notice && !failed && (
-          <div style={{ fontSize: 11, color: "#8a4e0e", marginTop: 6 }}>{notice}</div>
+          <div style={{ fontSize: 11, color: "var(--hz-dk-warning-text, #8a4e0e)", marginTop: 6 }}>{notice}</div>
         )}
       </div>
     </details>

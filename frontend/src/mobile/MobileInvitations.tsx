@@ -29,7 +29,7 @@ const SMALL_BTN: CSSProperties = {
 };
 
 const DANGER_BTN: CSSProperties = {
-  border: "1.5px solid #f0d4d4",
+  border: "1.5px solid var(--hz-dk-err-line, #f0d4d4)",
   background: "var(--hz-c-surface)",
   color: "var(--hz-c-err)",
   fontSize: 11.5,

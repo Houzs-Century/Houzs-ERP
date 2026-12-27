@@ -13,10 +13,10 @@ import {
 } from "../pages/projects/defectReviewer";
 
 const TONE_STYLE: Record<DefectActionTone | "fresh", { border: string; color: string; activeBg: string }> = {
-  done: { border: "#bcdcd7", color: "var(--hz-c-synced)", activeBg: "var(--hz-c-synced-bg)" },
-  escalate: { border: "#e6bcbc", color: "#b4362f", activeBg: "#f7e3e3" },
-  progress: { border: "#e6d2a0", color: "#a9771a", activeBg: "var(--hz-c-warning-bg)" },
-  fresh: { border: "#e6d2a0", color: "var(--hz-c-warning-text)", activeBg: "var(--hz-c-warning-bg)" },
+  done: { border: "var(--hz-dk-primary-line, #bcdcd7)", color: "var(--hz-c-synced)", activeBg: "var(--hz-c-synced-bg)" },
+  escalate: { border: "var(--hz-dk-err-line, #e6bcbc)", color: "var(--hz-dk-err, #b4362f)", activeBg: "var(--hz-dk-err-bg, #f7e3e3)" },
+  progress: { border: "var(--hz-dk-warning-line, #e6d2a0)", color: "var(--hz-dk-accent, #a9771a)", activeBg: "var(--hz-c-warning-bg)" },
+  fresh: { border: "var(--hz-dk-warning-line, #e6d2a0)", color: "var(--hz-c-warning-text)", activeBg: "var(--hz-c-warning-bg)" },
 };
 
 function statusTone(status: string): DefectActionTone | "fresh" {
@@ -122,7 +122,7 @@ export function DefectFileActions({
     <div style={{ paddingLeft: wide ? 0 : 2 }}>
       {wide ? (
         (model || reason) && (
-          <div style={{ background: "var(--hz-dk-surface-2, #faf9f5)", borderLeft: "3px solid #d8a85a", borderRadius: 7, padding: "7px 10px", fontSize: 11.5, lineHeight: 1.45, color: "var(--hz-c-ink-secondary)", marginTop: 6, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+          <div style={{ background: "var(--hz-dk-surface-2, #faf9f5)", borderLeft: "3px solid var(--hz-dk-warning-line, #d8a85a)", borderRadius: 7, padding: "7px 10px", fontSize: 11.5, lineHeight: 1.45, color: "var(--hz-c-ink-secondary)", marginTop: 6, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
             {model && <div><b style={{ color: "var(--hz-c-accent)" }}>Model:</b> {model}</div>}
             {reason && <div><b style={{ color: "var(--hz-c-accent)" }}>Reason:</b> {reason}</div>}
           </div>
@@ -132,9 +132,9 @@ export function DefectFileActions({
           <div style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 4 }}>
             <DefectThumb r2Key={att.r2_key} contentType={att.content_type} />
             {(model || reason) && (
-              <div style={{ fontSize: 11.5, color: "#6b6f63", minWidth: 0, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-                {model && <div><b style={{ color: "#8c968a" }}>Model:</b> {model}</div>}
-                {reason && <div><b style={{ color: "#8c968a" }}>Reason:</b> {reason}</div>}
+              <div style={{ fontSize: 11.5, color: "var(--hz-dk-ink-muted, #6b6f63)", minWidth: 0, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                {model && <div><b style={{ color: "var(--hz-dk-ink-soft, #8c968a)" }}>Model:</b> {model}</div>}
+                {reason && <div><b style={{ color: "var(--hz-dk-ink-soft, #8c968a)" }}>Reason:</b> {reason}</div>}
               </div>
             )}
           </div>
@@ -163,12 +163,12 @@ export function DefectFileActions({
           <textarea className="fld-i" value={remark} disabled={saving} rows={2} onChange={(e) => setRemark(e.target.value)} placeholder="Add a remark (optional)…" style={{ fontSize: 12, padding: "5px 8px", resize: "vertical" }} />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, marginTop: 4 }}>
             <button className="tinybtn" disabled={saving} onClick={() => { setDraft(null); setRemark(""); }}>Cancel</button>
-            <button className="tinybtn" disabled={saving} style={{ background: "#11140f", borderColor: "#11140f", color: "#fff" }} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</button>
+            <button className="tinybtn" disabled={saving} style={{ background: "#11140f", borderColor: "var(--hz-dk-ink, #11140f)", color: "#fff" }} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</button>
           </div>
         </div>
       )}
       {list.length > 0 && (
-        <div style={{ marginTop: 6, borderTop: "1px solid #eceee9", paddingTop: 6, display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ marginTop: 6, borderTop: "1px solid var(--hz-dk-border-subtle, #eceee9)", paddingTop: 6, display: "flex", flexDirection: "column", gap: 6 }}>
           {[...list].reverse().map((a) => (
             <div key={a.id}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -178,7 +178,7 @@ export function DefectFileActions({
                 </>); })()}
                 <span style={{ fontSize: 10.5, color: "var(--hz-c-ink-soft)" }}>{a.user_name || "—"} · {ts(a.created_at)}</span>
               </div>
-              {a.remark && <div style={{ fontSize: 11.5, color: "#6b6f63", marginLeft: 12, marginTop: 2, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{a.remark}</div>}
+              {a.remark && <div style={{ fontSize: 11.5, color: "var(--hz-dk-ink-muted, #6b6f63)", marginLeft: 12, marginTop: 2, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{a.remark}</div>}
             </div>
           ))}
         </div>

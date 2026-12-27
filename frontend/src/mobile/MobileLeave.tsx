@@ -17,7 +17,7 @@ type LrPending = LrItem & { employeeName: string; empNo: string };
 type LrData = { types: LeaveType[]; canApprove: boolean; mine: LrItem[]; pending: LrPending[] };
 
 const rangeLabel = (c: { startDate: string; endDate: string }) => (c.startDate === c.endDate ? formatDate(c.startDate) : `${formatDate(c.startDate)} - ${formatDate(c.endDate)}`);
-const STATUS_TONE: Record<LrStatus, string> = { PENDING: "var(--warn, #9a6b00)", APPROVED: "var(--green)", REJECTED: "var(--red)" };
+const STATUS_TONE: Record<LrStatus, string> = { PENDING: "var(--warn, var(--hz-dk-warning-text, #9a6b00))", APPROVED: "var(--green)", REJECTED: "var(--red)" };
 const STATUS_TEXT: Record<LrStatus, string> = { PENDING: "Waiting for your supervisor", APPROVED: "Approved", REJECTED: "Rejected" };
 
 export function LeaveBody({ focusId = null }: { focusId?: number | null }) {
@@ -34,7 +34,7 @@ export function LeaveBody({ focusId = null }: { focusId?: number | null }) {
   const [err, setErr] = useState<string | null>(null);
 
   const reload = () => void qc.invalidateQueries({ queryKey: ["attendance", "leave"] });
-  const input: React.CSSProperties = { width: "100%", minHeight: 38, padding: "6px 10px", fontSize: 14, borderRadius: 8, border: "1px solid var(--border, #d0d0d0)", background: "var(--app-bg)", color: "var(--ink)" };
+  const input: React.CSSProperties = { width: "100%", minHeight: 38, padding: "6px 10px", fontSize: 14, borderRadius: 8, border: "1px solid var(--border, var(--hz-dk-border, #d0d0d0))", background: "var(--app-bg)", color: "var(--ink)" };
 
   async function add() {
     setErr(null);

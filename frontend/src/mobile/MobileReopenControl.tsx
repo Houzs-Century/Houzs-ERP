@@ -8,10 +8,10 @@ import { createPortal } from "react-dom";
 import { api } from "../api/client";
 import { REOPEN_STAGE_OPTIONS } from "../vendor/scm/lib/assr/reopen";
 
-const INK = "#11140f";
-const MUTED = "#767b6e";
-const LINE = "#d6d9d2";
-const TEAL = "#0f6d63";
+const INK = "var(--hz-dk-ink, #11140f)";
+const MUTED = "var(--hz-dk-ink-muted, #767b6e)";
+const LINE = "var(--hz-dk-border, #d6d9d2)";
+const TEAL = "var(--hz-dk-primary, #0f6d63)";
 
 const inp: React.CSSProperties = { width: "100%", boxSizing: "border-box", padding: "9px 11px", border: `1px solid ${LINE}`, borderRadius: 9, fontSize: 14, marginTop: 4 };
 

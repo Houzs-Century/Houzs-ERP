@@ -20,26 +20,26 @@ import {
   returnNotePath,
 } from "../vendor/scm/lib/assr/returns";
 
-const INK = "#11140f";
-const MUTED = "#767b6e";
-const LINE = "#d6d9d2";
-const BLUE = "#1F3A8A";
-const SECTION_BG = "#e8efe9";
-const SECTION_INK = "#1d5a3a";
+const INK = "var(--hz-dk-ink, #11140f)";
+const MUTED = "var(--hz-dk-ink-muted, #767b6e)";
+const LINE = "var(--hz-dk-border, #d6d9d2)";
+const BLUE = "var(--hz-dk-learning, #1F3A8A)";
+const SECTION_BG = "var(--hz-dk-surface-dim, #e8efe9)";
+const SECTION_INK = "var(--hz-dk-synced, #1d5a3a)";
 
 const lbl: CSSProperties = { fontSize: 11, color: MUTED, display: "block", margin: "8px 0 3px" };
 const inp: CSSProperties = { width: "100%", boxSizing: "border-box", padding: "10px", border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 16, fontFamily: "inherit" };
 const pair: CSSProperties = { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 };
 const tab = (active: boolean): CSSProperties => ({
   minHeight: 40, padding: "6px 12px", borderRadius: 8, fontSize: 12.5, fontWeight: 700, fontFamily: "inherit",
-  border: `1px solid ${active ? BLUE : LINE}`, background: active ? "#eef1fb" : "#fff", color: active ? BLUE : INK,
+  border: `1px solid ${active ? BLUE : LINE}`, background: active ? "var(--hz-dk-learning-soft, #eef1fb)" : "var(--hz-dk-surface, #fff)", color: active ? BLUE : INK,
 });
 
 export function MobileSectionHead({ title, badge }: { title: string; badge: string | null }): ReactElement {
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: SECTION_BG, color: SECTION_INK, borderRadius: 8, padding: "8px 10px", margin: "14px 0 8px", fontSize: 11.5, fontWeight: 800, letterSpacing: ".04em", textTransform: "uppercase" }}>
       <span>{title}</span>
-      {badge ? <span style={{ background: "#fff", borderRadius: 999, padding: "2px 8px", fontSize: 10.5, textTransform: "none" }}>{badge}</span> : null}
+      {badge ? <span style={{ background: "var(--hz-dk-surface, #fff)", borderRadius: 999, padding: "2px 8px", fontSize: 10.5, textTransform: "none" }}>{badge}</span> : null}
     </div>
   );
 }

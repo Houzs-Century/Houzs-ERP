@@ -27,11 +27,11 @@ const hoursLabel = (c: { startMin: number; endMin: number }) => {
   const mm = m % 60;
   return mm ? `${h}h ${mm}m` : `${h}h`;
 };
-const STATUS_TONE: Record<OtStatus, string> = { PENDING: "var(--warn, #9a6b00)", CONFIRMED: "var(--green)", REJECTED: "var(--red)" };
+const STATUS_TONE: Record<OtStatus, string> = { PENDING: "var(--warn, var(--hz-dk-warning-text, #9a6b00))", CONFIRMED: "var(--green)", REJECTED: "var(--red)" };
 const STATUS_TEXT: Record<OtStatus, string> = { PENDING: "Waiting for your supervisor", CONFIRMED: "Confirmed", REJECTED: "Rejected" };
 const SourceTag = ({ source }: { source?: OtSource }) =>
   source === "AUTO" ? (
-    <span style={{ fontSize: 10, fontWeight: 600, color: "var(--mut)", border: "1px solid var(--border, #d0d0d0)", borderRadius: 6, padding: "1px 5px" }}>From your punch</span>
+    <span style={{ fontSize: 10, fontWeight: 600, color: "var(--mut)", border: "1px solid var(--border, var(--hz-dk-border, #d0d0d0))", borderRadius: 6, padding: "1px 5px" }}>From your punch</span>
   ) : null;
 
 export function OvertimeBody({ focusId = null }: { focusId?: number | null }) {
@@ -45,7 +45,7 @@ export function OvertimeBody({ focusId = null }: { focusId?: number | null }) {
   const [err, setErr] = useState<string | null>(null);
 
   const reload = () => void qc.invalidateQueries({ queryKey: ["attendance", "ot"] });
-  const input: React.CSSProperties = { width: "100%", minHeight: 38, padding: "6px 10px", fontSize: 14, borderRadius: 8, border: "1px solid var(--border, #d0d0d0)", background: "var(--app-bg)", color: "var(--ink)" };
+  const input: React.CSSProperties = { width: "100%", minHeight: 38, padding: "6px 10px", fontSize: 14, borderRadius: 8, border: "1px solid var(--border, var(--hz-dk-border, #d0d0d0))", background: "var(--app-bg)", color: "var(--ink)" };
 
   async function add() {
     setErr(null);

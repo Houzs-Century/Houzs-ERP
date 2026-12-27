@@ -217,21 +217,21 @@ const CHECK = (
 );
 
 const CAMERA = (
-  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
     <circle cx="12" cy="13" r="3" />
   </svg>
 );
 
 const CAMERA_SM = (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
     <circle cx="12" cy="13" r="3" />
   </svg>
 );
 
 const UPLOAD_SM = (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
     <path d="M17 8l-5-5-5 5" />
     <path d="M12 3v13" />
@@ -294,8 +294,8 @@ function ShotPreview({ shot, alt }: { shot: Shot; alt: string }) {
   if (isPdfShot(shot)) {
     return (
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 5, background: "var(--hz-dk-surface-2, #eef1ec)", padding: 8, boxSizing: "border-box" }}>
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5c6156" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>
-        <span style={{ fontSize: 10, fontWeight: 700, color: "#5c6156", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{shot.file.name}</span>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-secondary, #5c6156)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>
+        <span style={{ fontSize: 10, fontWeight: 700, color: "var(--hz-dk-ink-secondary, #5c6156)", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{shot.file.name}</span>
         <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: ".1em", color: "var(--hz-c-ink-soft)" }}>PDF</span>
       </div>
     );
@@ -313,7 +313,7 @@ function JobPill({ status }: { status: string }) {
   if (status === "running") {
     return (
       <span style={{ ...base, background: "var(--hz-dk-primary-soft, #e3efed)", color: "var(--hz-c-primary)" }}>
-        <span style={{ width: 10, height: 10, borderRadius: "50%", border: "2px solid rgba(22,105,95,.3)", borderTopColor: "#16695f", animation: "hzSpin .8s linear infinite" }} />
+        <span style={{ width: 10, height: 10, borderRadius: "50%", border: "2px solid rgba(22,105,95,.3)", borderTopColor: "var(--hz-dk-primary, #16695f)", animation: "hzSpin .8s linear infinite" }} />
         Reading…
       </span>
     );
@@ -841,7 +841,7 @@ export function MobileScan({
         {unavailable ? (
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", padding: "34px 12px 8px" }}>
             <div style={{ width: 64, height: 64, borderRadius: "50%", background: "var(--hz-dk-warning-bg, #f4ecdf)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#a16a2e" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #a16a2e)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
             </div>
             <div style={{ fontSize: 17, fontWeight: 800, color: "var(--hz-c-ink)", marginBottom: 8 }}>Scan isn't available yet</div>
             <div style={{ fontSize: 12.5, color: "var(--hz-c-ink-muted)", lineHeight: 1.55, maxWidth: 280 }}>
@@ -874,7 +874,7 @@ export function MobileScan({
                     const rowStyle: CSSProperties = {
                       display: "flex", alignItems: "flex-start", gap: 9, width: "100%",
                       padding: "10px 12px", background: "none", border: "none",
-                      borderTop: i === 0 ? "none" : "1px solid #eef0ec",
+                      borderTop: i === 0 ? "none" : "1px solid var(--hz-dk-border-subtle, #eef0ec)",
                       textAlign: "left", fontFamily: "inherit", cursor: tappable ? "pointer" : "default",
                     };
                     const body = (
@@ -904,7 +904,7 @@ export function MobileScan({
                           {createdAt ? hhmm(createdAt) : ""}
                         </span>
                         {tappable && (
-                          <span style={{ flex: "none", color: "#c2c6bd", fontSize: 16, lineHeight: 1, paddingTop: 3 }}>{"›"}</span>
+                          <span style={{ flex: "none", color: "var(--hz-dk-ink-soft, #c2c6bd)", fontSize: 16, lineHeight: 1, paddingTop: 3 }}>{"›"}</span>
                         )}
                       </>
                     );
@@ -974,7 +974,7 @@ export function MobileScan({
                   {multiOrder && !submitting && (
                     <button
                       onClick={() => removeOrder(order.id)}
-                      style={{ display: "flex", alignItems: "center", gap: 4, height: 26, padding: "0 10px", borderRadius: 999, border: "1px solid #f0d4d4", background: "var(--hz-c-surface)", color: "var(--hz-c-err)", fontFamily: "inherit", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+                      style={{ display: "flex", alignItems: "center", gap: 4, height: 26, padding: "0 10px", borderRadius: 999, border: "1px solid var(--hz-dk-err-line, #f0d4d4)", background: "var(--hz-c-surface)", color: "var(--hz-c-err)", fontFamily: "inherit", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
                     >
                       {"×"} Remove order
                     </button>
@@ -1062,15 +1062,15 @@ export function MobileScan({
                     number; "Create anyway" re-queues it (force=1); retaking or
                     removing a photo also clears it. */}
                 {orderErrors[order.id] && (
-                  <div style={{ marginTop: 10, background: "var(--hz-c-accent-soft)", border: "1px solid #e8dcc5", borderRadius: 11, padding: "10px 12px", fontSize: 12, color: "#6a4a1e", lineHeight: 1.5 }}>
+                  <div style={{ marginTop: 10, background: "var(--hz-c-accent-soft)", border: "1px solid var(--hz-dk-warning-line, #e8dcc5)", borderRadius: 11, padding: "10px 12px", fontSize: 12, color: "var(--hz-dk-warning-text, #6a4a1e)", lineHeight: 1.5 }}>
                     <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                      <svg width="15" height="15" style={{ flex: "none", marginTop: 1 }} viewBox="0 0 24 24" fill="none" stroke="#a16a2e" strokeWidth="2"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
+                      <svg width="15" height="15" style={{ flex: "none", marginTop: 1 }} viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #a16a2e)" strokeWidth="2"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
                       <span>{orderErrors[order.id]}</span>
                     </div>
                     <button
                       onClick={() => void createAnyway(order.id)}
                       disabled={forcingId === order.id}
-                      style={{ marginTop: 9, height: 34, width: "100%", border: "1px solid #a16a2e", borderRadius: 9, background: forcingId === order.id ? "var(--hz-dk-warning-bg, #efe6d6)" : "#a16a2e", color: forcingId === order.id ? "var(--hz-c-accent)" : "#fff", fontSize: 12, fontWeight: 700, fontFamily: "inherit", cursor: forcingId === order.id ? "default" : "pointer" }}
+                      style={{ marginTop: 9, height: 34, width: "100%", border: "1px solid var(--hz-dk-accent, #a16a2e)", borderRadius: 9, background: forcingId === order.id ? "var(--hz-dk-warning-bg, #efe6d6)" : "#a16a2e", color: forcingId === order.id ? "var(--hz-c-accent)" : "#fff", fontSize: 12, fontWeight: 700, fontFamily: "inherit", cursor: forcingId === order.id ? "default" : "pointer" }}
                     >
                       {forcingId === order.id ? "Creating…" : "Create anyway"}
                     </button>
@@ -1087,8 +1087,8 @@ export function MobileScan({
               <span style={{ fontSize: 18, lineHeight: 1 }}>{"+"}</span> Add order
             </button>
 
-            <div style={{ display: "flex", alignItems: "flex-start", gap: 9, background: "var(--hz-c-accent-soft)", border: "1px solid #e8dcc5", borderRadius: 11, padding: 11, marginTop: 12, fontSize: 11, color: "#6a4a1e", lineHeight: 1.5 }}>
-              <svg width="15" height="15" style={{ flex: "none", marginTop: 1 }} viewBox="0 0 24 24" fill="none" stroke="#a16a2e" strokeWidth="2"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 9, background: "var(--hz-c-accent-soft)", border: "1px solid var(--hz-dk-warning-line, #e8dcc5)", borderRadius: 11, padding: 11, marginTop: 12, fontSize: 11, color: "var(--hz-dk-warning-text, #6a4a1e)", lineHeight: 1.5 }}>
+              <svg width="15" height="15" style={{ flex: "none", marginTop: 1 }} viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #a16a2e)" strokeWidth="2"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
               <span>
                 We read {multiOrder ? "each slip" : "the slip"} and save {multiOrder ? "a draft order per slip" : "a draft order"} to Orders in the background. Open {multiOrder ? "each draft" : "the draft"} from Orders to review every field, correct anything the reader missed, then finalise.
               </span>
@@ -1117,13 +1117,13 @@ export function MobileScan({
 
             {submitting && (
               <div style={{ marginTop: 16, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, fontSize: 12, color: "var(--hz-c-ink-muted)" }}>
-                <span style={{ width: 14, height: 14, borderRadius: "50%", border: "2px solid rgba(22,105,95,.3)", borderTopColor: "#16695f", animation: "hzSpin .8s linear infinite" }} />
+                <span style={{ width: 14, height: 14, borderRadius: "50%", border: "2px solid rgba(22,105,95,.3)", borderTopColor: "var(--hz-dk-primary, #16695f)", animation: "hzSpin .8s linear infinite" }} />
                 Uploading — the reading finishes in the background.
               </div>
             )}
 
             {error && (
-              <div style={{ marginTop: 16, background: "var(--hz-c-err-bg)", border: "1px solid #f0d4d4", borderRadius: 11, padding: "11px 13px", fontSize: 12, color: "var(--hz-c-err)", lineHeight: 1.5 }}>
+              <div style={{ marginTop: 16, background: "var(--hz-c-err-bg)", border: "1px solid var(--hz-dk-err-line, #f0d4d4)", borderRadius: 11, padding: "11px 13px", fontSize: 12, color: "var(--hz-c-err)", lineHeight: 1.5 }}>
                 {error}
               </div>
             )}

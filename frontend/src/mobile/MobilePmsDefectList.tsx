@@ -160,11 +160,11 @@ function DefectThumb({
 function toneBorderFg(tone: DefectActionTone): { border: string; fg: string } {
   switch (tone) {
     case "done":
-      return { border: "#bcdcd7", fg: "var(--hz-c-synced)" };
+      return { border: "var(--hz-dk-primary-line, #bcdcd7)", fg: "var(--hz-c-synced)" };
     case "escalate":
-      return { border: "#e6bcbc", fg: "#b4362f" };
+      return { border: "var(--hz-dk-err-line, #e6bcbc)", fg: "var(--hz-dk-err, #b4362f)" };
     case "progress":
-      return { border: "#e6cfa0", fg: "#9a6b12" };
+      return { border: "var(--hz-dk-warning-line, #e6cfa0)", fg: "var(--hz-dk-accent, #9a6b12)" };
   }
 }
 
@@ -173,7 +173,7 @@ function badgeTint(status: string | null): { bg: string; fg: string } {
   if (stage === "resolved") return { bg: "var(--hz-c-synced-bg)", fg: "var(--hz-c-synced)" };
   if (stage === "fresh" || (status ?? "").toLowerCase() === "in_progress")
     return { bg: "var(--hz-c-warning-bg)", fg: "var(--hz-c-warning-text)" };
-  return { bg: "#f7e3e3", fg: "#b4362f" };
+  return { bg: "var(--hz-dk-err-bg, #f7e3e3)", fg: "var(--hz-dk-err, #b4362f)" };
 }
 
 export function MobilePmsDefectList({
@@ -292,7 +292,7 @@ export function MobilePmsDefectList({
 
         <div className="hdr-row" style={{ marginTop: 10 }}>
           <div className="searchbar">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search event · booth · organizer" />
           </div>
         </div>
@@ -358,7 +358,7 @@ export function MobilePmsDefectList({
           <div key={g.project_id} className="card" style={{ marginBottom: 12 }}>
             <div
               className="card-b"
-              style={{ padding: "10px 12px", borderBottom: "1px solid #f0f1ed", display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}
+              style={{ padding: "10px 12px", borderBottom: "1px solid var(--hz-dk-border-subtle, #f0f1ed)", display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}
             >
               <span
                 role={onOpenProject ? "button" : undefined}
@@ -385,11 +385,11 @@ export function MobilePmsDefectList({
                 const editing = draft?.attId === r.attachment_id;
                 const tint = badgeTint(latest);
                 return (
-                  <div key={r.attachment_id} style={{ display: "flex", gap: 10, padding: "11px 12px", borderTop: "1px solid #f4f5f1" }}>
+                  <div key={r.attachment_id} style={{ display: "flex", gap: 10, padding: "11px 12px", borderTop: "1px solid var(--hz-dk-border-subtle, #f4f5f1)" }}>
                     <DefectThumb r2Key={r.r2_key} contentType={r.content_type} onOpen={() => setLightbox(idx)} />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       {(model || reason) && (
-                        <div style={{ background: "var(--hz-dk-surface-2, #faf9f5)", borderLeft: "3px solid #d8a85a", borderRadius: 7, padding: "6px 9px", fontSize: 11.5, lineHeight: 1.45, color: "var(--hz-c-ink-secondary)", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                        <div style={{ background: "var(--hz-dk-surface-2, #faf9f5)", borderLeft: "3px solid var(--hz-dk-warning-line, #d8a85a)", borderRadius: 7, padding: "6px 9px", fontSize: 11.5, lineHeight: 1.45, color: "var(--hz-c-ink-secondary)", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
                           {model && <div><b style={{ color: "var(--hz-c-accent)" }}>Model:</b> {model}</div>}
                           {reason && <div><b style={{ color: "var(--hz-c-accent)" }}>Reason:</b> {reason}</div>}
                         </div>
@@ -408,7 +408,7 @@ export function MobilePmsDefectList({
                         )}
                       </div>
                       {r.latest_remark && (
-                        <div style={{ fontSize: 11.5, color: "#6b6f63", marginTop: 3, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                        <div style={{ fontSize: 11.5, color: "var(--hz-dk-ink-muted, #6b6f63)", marginTop: 3, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
                           {r.latest_remark}
                         </div>
                       )}
@@ -446,7 +446,7 @@ export function MobilePmsDefectList({
                               Mark {defectActionLabel(draft.status)}
                             </span>
                             <button className="tinybtn" disabled={saving} onClick={() => { setDraft(null); setRemark(""); }}>Cancel</button>
-                            <button className="tinybtn" disabled={saving} style={{ background: "#11140f", borderColor: "#11140f", color: "#fff" }} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</button>
+                            <button className="tinybtn" disabled={saving} style={{ background: "#11140f", borderColor: "var(--hz-dk-ink, #11140f)", color: "#fff" }} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</button>
                           </div>
                         </div>
                       )}
