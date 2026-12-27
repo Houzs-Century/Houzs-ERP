@@ -251,7 +251,7 @@ export async function sendDeliveryMessageForDocs(
       phone, String(groupRows[0]?.debtor_name ?? ''), orders, companyProfile, sendCtx,
     );
 
-    const result = await postConnectContact(c.env, contact);
+    const result = await postConnectContact(c.env, contact, companyId);
 
     const batchId = crypto.randomUUID();
     try {
@@ -368,7 +368,7 @@ export async function syncContactsForDocs(
       companyCode: companyId != null ? codeByCompany.get(companyId)?.toUpperCase() ?? null : null,
       callbackUrl,
     });
-    const result = await postConnectContact(c.env, contact, { expectTrigger: false });
+    const result = await postConnectContact(c.env, contact, companyId, { expectTrigger: false });
 
     const batchId = crypto.randomUUID();
     try {

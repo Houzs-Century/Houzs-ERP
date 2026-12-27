@@ -33,6 +33,7 @@ import type { Env, Variables } from '../env';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { normalizePhone } from '../shared/phone';
 import { nextCode, CODE_PREFIX } from '../lib/fleet-code-mint';
+import { fleetRowsFor } from '../lib/fleet-personal-fields';
 import {
   scopeToCompany,
   scopeToCompanyId,
@@ -205,9 +206,10 @@ threeplCompanies.get('/:id/fleet', async (c) => {
     sb.from('lorries').select('id, plate, type, capacity_m3, length_ft, width_ft, height_ft, active')
       .eq('threepl_company_id', id).order('plate'),
   ]);
+  const caller = c.get('houzsUser') ?? null;
   return c.json({
-    drivers: drivers.data ?? [],
-    helpers: helpers.data ?? [],
+    drivers: await fleetRowsFor(sb, caller, 'drivers', drivers.data ?? []),
+    helpers: await fleetRowsFor(sb, caller, 'helpers', helpers.data ?? []),
     lorries: lorries.data ?? [],
   });
 });

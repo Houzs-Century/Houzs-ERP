@@ -384,6 +384,8 @@ POST,/api/hr/working-hours,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requi
 DELETE,/api/hr/working-hours/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-labor.ts
 PATCH,/api/hr/working-hours/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-labor.ts
 GET,/api/inbox,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/inbox.ts
+GET,/api/it-support/account-removal,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/itSupport.ts
+POST,/api/it-support/account-removal,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/itSupport.ts
 GET,/api/it-support/attachments/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/itSupport.ts
 GET,/api/it-support/status,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/itSupport.ts
 GET,/api/it-support/tickets,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/itSupport.ts

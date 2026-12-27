@@ -52,6 +52,10 @@ export type Env = {
   PURCHASE_RETURN_MODE?: string;
   AC_SYNC_URL?: string;
   AC_SYNC_KEY?: string;
+  /** App-store review account and its demo company (docs/modules/store-review-lock.md).
+   *  Absent matches nobody and nothing. */
+  STORE_REVIEW_EMAIL?: string;
+  STORE_REVIEW_COMPANY_CODE?: string;
   DASHBOARD_API_KEY: string;
   CONNECT_SERVICE_TOKEN: string;
   HRIS_ATTENDANCE_KEY?: string;

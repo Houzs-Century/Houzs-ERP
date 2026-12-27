@@ -2,13 +2,22 @@
 import { useEffect } from "react";
 
 const holders = new Set<symbol>();
+const releaseListeners = new Set<() => void>();
+
+/** Run `listener` each time a hold is released, until the returned stop runs. */
+export function onUnsavedWorkReleased(listener: () => void): () => void {
+  releaseListeners.add(listener);
+  return () => {
+    releaseListeners.delete(listener);
+  };
+}
 
 /** Hold "unsaved work" until the returned release runs. Idempotent release. */
 export function holdUnsavedWork(): () => void {
   const token = Symbol("unsaved-work");
   holders.add(token);
   return () => {
-    holders.delete(token);
+    if (holders.delete(token)) releaseListeners.forEach((listener) => listener());
   };
 }
 

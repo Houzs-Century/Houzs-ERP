@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { LifeBuoy, Paperclip } from "lucide-react";
 import { api } from "../api/client";
 import { formatDateTime, relativeTime } from "../lib/utils";
@@ -90,6 +91,7 @@ function NewRequest({ onSent }: { onSent: (code: string) => void }) {
   const [kind, setKind] = useState("bug");
   const [urgency, setUrgency] = useState("medium");
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -164,6 +166,7 @@ function OneRequest({ code }: { code: string }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [busy, setBusy] = useState<"" | "reply" | "confirm" | "file">("");
   const [error, setError] = useState<string | null>(null);
   const path = `/api/it-support/tickets/${encodeURIComponent(code)}`;

@@ -47,6 +47,7 @@ import { revokeUserTokens } from "../services/mcp-store";
 import { cancelResetLinks } from "../services/passwordResetLinks";
 import { recordFailedLogin, recordRateLimitedOnce } from "../services/failedLogins";
 import { writeAudit } from "../services/audit";
+import { storeReviewRefusal } from "../services/storeReviewGate";
 import { provisionPersonalMailbox } from "../lib/mail-provision";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -620,6 +621,7 @@ app.post("/logout", async (c) => {
 
 app.post("/logout-all", async (c) => {
   const auth = await requireAuthed(c);
+  if ("refused" in auth) return c.json(auth.refused, 403);
   if ("error" in auth) return c.json({ error: "Please sign in again." }, 401);
   if (auth.user.impersonator) {
     return c.json({ error: "Stop signing in as this member first. Only they can sign out their own devices." }, 403);
@@ -784,11 +786,14 @@ async function requireAuthed(c: any) {
   if (!token) return { error: "Unauthorized" as const, token: "" };
   const user = await getUserBySession(c.env, token);
   if (!user || user.session_origin === SESSION_ORIGIN_POS_AI) return { error: "Unauthorized" as const, token: "" };
+  const refused = storeReviewRefusal(c.env, user, c.req.method, c.req.path);
+  if (refused) return { error: refused.body.error, refused: refused.body, token: "" };
   return { user, token };
 }
 
 app.patch("/me", async (c) => {
   const auth = await requireAuthed(c);
+  if ("refused" in auth) return c.json(auth.refused, 403);
   if ("error" in auth) return c.json({ error: auth.error }, 401);
   if (auth.user.session_origin === SESSION_ORIGIN_PASSWORD_CHANGE) {
     return c.json({ error: "Please choose a new password before continuing.", code: "password_change_required" }, 403);
@@ -812,6 +817,7 @@ app.patch("/me", async (c) => {
 
 app.post("/me/password", async (c) => {
   const auth = await requireAuthed(c);
+  if ("refused" in auth) return c.json(auth.refused, 403);
   if ("error" in auth) return c.json({ error: auth.error }, 401);
   const body = await c.req.json<{ current: string; next: string; remember?: boolean; app?: boolean }>();
   if (!body.current || !body.next) {

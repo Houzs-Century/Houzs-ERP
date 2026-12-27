@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificationBell } from "./NotificationBell";
@@ -10,7 +10,7 @@ import { NotificationBell } from "./NotificationBell";
    ride the pop-up banner — the desktop home for them is THIS bell, reading the
    /banner?scope=system slice the mobile bell already reads. These tests pin
    the delivery contract: an un-acked system notice is listed and counted, an
-   acked one is neither, and Mark read records the same POST /:id/ack the other
+   acked one is not counted, and Mark read records the same POST /:id/ack the other
    surfaces record and settles the row immediately.
    ──────────────────────────────────────────────────────────────────────────── */
 
@@ -30,7 +30,7 @@ vi.mock("../api/client", () => ({
 }));
 
 vi.mock("../auth/AuthContext", () => ({
-  useAuth: () => ({ user: { id: 505 } }),
+  useAuth: () => ({ user: { id: 505 }, can: () => true }),
 }));
 
 vi.mock("../lib/storageIdentity", () => ({ identityStorageKey: () => null }));
@@ -63,6 +63,7 @@ vi.mock("../hooks/useNotifications", () => ({
     feed: [],
     unreadByProject: {},
     totalUnread: 3,
+    loading: false,
     loadFailed: false,
     reload: vi.fn(),
     markAllRead: vi.fn(async () => ({ ok: 0, failed: 0 })),
@@ -80,9 +81,16 @@ vi.mock("react-router-dom", () => ({
 
 vi.mock("./Avatar", () => ({ Avatar: () => null }));
 
+const withRequest = () =>
+  apiGet.mockImplementation((url: string) =>
+    Promise.resolve(url.includes("scope=system")
+      ? { ...SYSTEM_PAYLOAD, data: [...SYSTEM_PAYLOAD.data, { ...SYSTEM_PAYLOAD.data[0], id: "ann-ask", title: "SO amendment ZZTEST-A1 needs approval", source: "so_amendment" }] }
+      : { success: true, data: [], ackedIds: [] }),
+  );
+
 async function openBell() {
   fireEvent.click(screen.getByRole("button", { name: /Notifications/ }));
-  await screen.findByRole("tab", { name: /System/ });
+  await screen.findByRole("region", { name: "Updates" });
 }
 
 function renderBell() {
@@ -112,43 +120,50 @@ describe("NotificationBell — system notices section", () => {
     cleanup();
   });
 
-  it("asks for the BELL slice, lists un-acked system notices, and counts them into the badge", async () => {
+  it("lists a new case under Updates and leaves the red number to requests", async () => {
     renderBell();
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Notifications · 4 unread" }),
-      ).toBeTruthy(),
-    );
-    expect(apiGet).toHaveBeenCalledWith("/api/announcements/banner?scope=system");
-
     await openBell();
-    expect(screen.getByRole("tab", { name: /System/ })).toBeTruthy();
-    expect(screen.getByText("Service case")).toBeTruthy();
-    expect(screen.getByText("New service case ASSR/HC/2608/001")).toBeTruthy();
-    expect(screen.queryByText("Sales order saved")).toBeNull();
+    expect(apiGet).toHaveBeenCalledWith("/api/announcements/banner?scope=system");
+    const updates = screen.getByRole("region", { name: "Updates" });
+    expect(await within(updates).findByText("New service case ASSR/HC/2608/001")).toBeTruthy();
+    expect(within(updates).getByText("1 new")).toBeTruthy();
+    expect(screen.getByText("Nothing to do")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Notifications" })).toBeTruthy();
   });
 
-  it("Mark read acks the notice server-side and settles the row + badge immediately", async () => {
+  it("counts a request, and Mark updates read leaves it alone", async () => {
+    withRequest();
     renderBell();
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Notifications · 4 unread" }),
-      ).toBeTruthy(),
-    );
-
+    await waitFor(() => expect(screen.getByRole("button", { name: "Notifications · 1 to do" })).toBeTruthy());
     await openBell();
-    fireEvent.click(screen.getByRole("button", { name: /Mark read/ }));
+    const todo = screen.getByRole("region", { name: "To do" });
+    expect(within(todo).getByText("SO amendment ZZTEST-A1")).toBeTruthy();
 
-    await waitFor(() =>
-      expect(apiPost).toHaveBeenCalledWith("/api/announcements/ann-case/ack"),
+    fireEvent.click(screen.getByRole("button", { name: "Mark updates read" }));
+    await waitFor(() => expect(apiPost).toHaveBeenCalledWith("/api/announcements/ann-case/ack"));
+    expect(apiPost).not.toHaveBeenCalledWith("/api/announcements/ann-ask/ack");
+    expect(screen.getByRole("button", { name: "Notifications · 1 to do" })).toBeTruthy();
+  });
+
+  it("says so and brings the request back when Mark read fails", async () => {
+    withRequest();
+    apiPost.mockRejectedValue(new Error("down"));
+    renderBell();
+    await openBell();
+    fireEvent.click(await screen.findByRole("button", { name: /^Mark read/ }));
+    expect(await screen.findByText(/could not be marked as read/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Notifications · 1 to do" })).toBeTruthy());
+  });
+
+  it("does not claim there is nothing when a source failed", async () => {
+    apiGet.mockImplementation((url: string) =>
+      url.includes("scope=system") ? Promise.reject(new Error("down")) : Promise.resolve({ success: true, data: [], ackedIds: [] }),
     );
-    expect(screen.queryByText("New service case ASSR/HC/2608/001")).toBeNull();
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Notifications · 3 unread" }),
-      ).toBeTruthy(),
-    );
+    renderBell();
+    await openBell();
+    expect(await screen.findByText("Some notifications could not be loaded.")).toBeTruthy();
+    expect(screen.queryByText("Nothing to do")).toBeNull();
+    expect(screen.queryByText("No updates yet")).toBeNull();
   });
 });
 

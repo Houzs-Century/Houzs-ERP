@@ -82,11 +82,6 @@
       "why": "A SQL comment inside a template literal, so it is invisible to the stripper and to every user; it describes a computed column, not an empty state."
     },
     {
-      "file": "frontend/src/components/NotificationBellPopover.tsx",
-      "text": "Nothing new. You're caught up.",
-      "why": "Per-user notification feed, and the arm above it now renders the failed-poll case separately — useNotifications exposes loadFailed and all three consumers consult it. No document chain hangs on this sentence."
-    },
-    {
       "file": "frontend/src/lib/autocountOutbox.test.ts",
       "text": "expect(h.text).not.toContain(\"Everything is in AutoCount\");",
       "why": "A test asserting the claim is ABSENT. Quoting a claim in order to forbid it is the opposite of making it."
@@ -167,29 +162,9 @@
       "why": "Branch 4: names each Purchase Order and its status, and fires only when verifiedComplete counted its lines at zero with serverRowCount 0. A claim about a named document the server measured."
     },
     {
-      "file": "frontend/src/mobile/MobileAnnouncements.tsx",
-      "text": "<div className=\"empty-t\">You're all caught up</div>",
-      "why": "Rendered only under !systemQ.isLoading && !systemQ.error, so a failed read shows the error arm instead. An announcement feed, not outstanding work."
-    },
-    {
       "file": "frontend/src/mobile/MobileDeliveryPlanning.tsx",
       "text": "await notify({ title: \"Nothing to deliver\", body: \"Every line on this order is already delivered.\" });",
       "why": "Shown on the server's already_delivered refusal for ONE named sales order, not on an empty list render — the server read that order and answered about it."
-    },
-    {
-      "file": "frontend/src/mobile/MobileInbox.tsx",
-      "text": "<div className=\"empty-t\">You're all caught up.</div>",
-      "why": "The arm directly above renders the failed-poll case from useNotifications' loadFailed, so this branch only runs on a read that answered."
-    },
-    {
-      "file": "frontend/src/pages/Notifications.tsx",
-      "text": ": \"You're caught up\"}",
-      "why": "The header subtitle, and its own ternary tests loadFailed && feed.length === 0 first, so a failed poll reads Couldn't load instead."
-    },
-    {
-      "file": "frontend/src/pages/Notifications.tsx",
-      "text": "Nothing new. You're caught up.",
-      "why": "Reached only after the loadFailed arm above it has been ruled out; the failed read renders its own panel with a Retry button."
     },
     {
       "file": "frontend/src/vendor/scm/lib/convert-not-ready.ts",
@@ -340,11 +315,6 @@
       "file": "frontend/src/vendor/pos2990/shared/hr-commission.v5.test.ts",
       "text": "expect(carriedChanges(baselinesOf([p1, p2]), new Map()), 'P3 has nothing left to take').toEqual([]);",
       "why": "A test assertion message in a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. It names what the carry maths must return for an order already taken back; no screen shows it."
-    },
-    {
-      "file": "frontend/src/auth/AuthGate.phoneNotifications.test.tsx",
-      "text": "expect(screen.queryByText(\"You're all caught up.\")).toBeNull();",
-      "why": "A test asserting the claim is ABSENT while notices are waiting. Quoting a claim in order to forbid it is the opposite of making it."
     }
   ]
 }

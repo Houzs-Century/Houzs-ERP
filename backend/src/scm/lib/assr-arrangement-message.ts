@@ -244,7 +244,7 @@ export async function sendAssrArrangement(
         resetConversation: OPENER_KINDS.has(kind),
       },
     );
-    const result = await postConnectContact(c.env, contact);
+    const result = await postConnectContact(c.env, contact, row.company_id ?? null);
 
     try {
       await sb.from('wa_message_log').insert({

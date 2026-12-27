@@ -60,6 +60,7 @@ vi.mock("../vendor/scm/lib/delivery-order-queries", async (importOriginal) => {
   };
 });
 
+import { hasUnsavedWork } from "../lib/unsavedWork";
 import { MobilePOD } from "./MobilePOD";
 
 const DRAWN_PNG = `data:image/png;base64,${"QUJDRA".repeat(700)}`;
@@ -145,6 +146,34 @@ describe("MobilePOD — the customer's signature reaches the payload", () => {
     expect(body.podKey).toBe("slips/2026/10/pod-test.jpg");
     expect(body.signatureData).toBe(DRAWN_PNG);
     expect(String(body.signatureData).length).toBeGreaterThan(2000);
+  });
+
+  it("ink lands under the finger after the pad is widened by unfolding", () => {
+    const { container } = wrap();
+    const canvas = pad(container);
+    canvas.width = 300;
+    canvas.height = 64;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 64 } as DOMRect);
+    ctx2d.moveTo.mockClear();
+    ctx2d.lineTo.mockClear();
+
+    fireEvent(canvas, new MouseEvent("pointerdown", { bubbles: true, clientX: 400, clientY: 20 }));
+    fireEvent(canvas, new MouseEvent("pointermove", { bubbles: true, clientX: 500, clientY: 30 }));
+
+    expect(ctx2d.moveTo).toHaveBeenCalledWith(200, 20);
+    expect(ctx2d.lineTo).toHaveBeenCalledWith(250, 30);
+  });
+
+  it("counts a drawn signature as work that must not be thrown away", () => {
+    const { container, unmount } = wrap();
+    const here = { pathname: "/", search: "" };
+    expect(hasUnsavedWork(here)).toBe(false);
+    fireEvent.pointerDown(pad(container), { clientX: 12, clientY: 20, pointerId: 1 });
+    fireEvent.pointerMove(pad(container), { clientX: 40, clientY: 30, pointerId: 1 });
+    fireEvent.pointerUp(pad(container), { pointerId: 1 });
+    expect(hasUnsavedWork(here)).toBe(true);
+    unmount();
+    expect(hasUnsavedWork(here)).toBe(false);
   });
 
   it("an untouched pad sends NO signature key at all", async () => {
