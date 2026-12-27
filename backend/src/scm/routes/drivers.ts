@@ -22,7 +22,8 @@ async function mintDriverCode(sb: { from: (t: string) => any }): Promise<string>
 }
 
 export const drivers = new Hono<{ Bindings: Env; Variables: Variables }>();
-drivers.use('*', supabaseAuth, refuseOwnJobsRosterWrites);
+drivers.use('*', supabaseAuth);
+drivers.use('*', refuseOwnJobsRosterWrites);
 
 const COLS = 'id, driver_code, name, full_name, phone, ic_number, vehicle, in_house, threepl_company_id, active, created_at, warehouse_id, photo_r2_key, license_no, license_expiry, address, emergency_contact_name, emergency_contact_phone';
 

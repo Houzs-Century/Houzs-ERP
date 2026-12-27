@@ -16,7 +16,8 @@ async function mintHelperCode(sb: { from: (t: string) => any }): Promise<string>
 }
 
 export const helpers = new Hono<{ Bindings: Env; Variables: Variables }>();
-helpers.use('*', supabaseAuth, refuseOwnJobsRosterWrites);
+helpers.use('*', supabaseAuth);
+helpers.use('*', refuseOwnJobsRosterWrites);
 
 const COLS = 'id, helper_code, name, full_name, contact, ic_number, in_house, threepl_company_id, active, created_at, warehouse_id';
 
