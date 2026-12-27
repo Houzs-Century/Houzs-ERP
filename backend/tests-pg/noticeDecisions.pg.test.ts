@@ -56,7 +56,7 @@ const DDL = `
 `;
 
 const DATA = `
-  INSERT INTO public.users VALUES (5, 'ZZTEST Mei', 'mei@zztest.invalid'), (6, 'ZZTEST Ben', 'ben@zztest.invalid'), (7, 'ZZTEST Gone', NULL, NULL, 'disabled');
+  INSERT INTO public.users VALUES (5, 'ZZTEST Mei', 'mei@zztest.invalid', NULL, 'active'), (6, 'ZZTEST Ben', 'ben@zztest.invalid', NULL, 'active'), (7, 'ZZTEST Gone', NULL, NULL, 'disabled');
   INSERT INTO public.announcements (id, title, approval_status, reviewed_by, reviewed_at, voided_at) VALUES
     ('ann-p', 'ZZTEST one', 'PENDING_APPROVAL', NULL, NULL, NULL), ('ann-r', 'ZZTEST two', 'REJECTED', 6, '2026-12-22T00:00:00.000Z', NULL),
     ('ann-v', 'ZZTEST three', 'APPROVED', 6, '2026-12-22T00:00:00.000Z', '2026-12-23T00:00:00.000Z'), ('ann-t', 'ZZTEST four', 'APPROVED', NULL, NULL, NULL);
@@ -64,8 +64,8 @@ const DATA = `
   INSERT INTO public.assr_cases VALUES (71, 1, 'ZZ-ASSR-71', 'pending_review', NULL, '2026-12-01', NULL), (72, 1, 'ZZ-ASSR-72', 'completed', NULL, '2026-12-01', '2026-12-25 01:00:00'),
     (73, 1, 'ZZ-ASSR-73', 'pending_review', NULL, '2027-02-01', NULL), (74, 1, 'ZZ-ASSR-74', 'pending_review', '2026-12-25 01:00:00', '2026-12-01', NULL);
   INSERT INTO public.assr_stage_history VALUES (81, 71, '2026-12-10 00:00:00', NULL, 3), (82, 71, '2026-12-01 00:00:00', '2026-12-25 02:00:00', 3);
-  INSERT INTO public.email_threads VALUES ('th-out', 1, 'ben@zztest.invalid'), ('th-in', 2, 'mei@zztest.invalid');
-  INSERT INTO public.email_messages VALUES ('em-1', 1, 'th-out', 'outbound', '<zz-1>', '2026-12-20T00:00:00Z'), ('em-2', 2, 'th-in', 'inbound', '<zz-1>', '2026-12-20T00:00:01Z'),
+  INSERT INTO public.email_threads VALUES ('th-out', 1, 'ben@zztest.invalid'), ('th-in', 1, 'mei@zztest.invalid');
+  INSERT INTO public.email_messages VALUES ('em-1', 1, 'th-out', 'outbound', '<zz-1>', '2026-12-20T00:00:00Z'), ('em-2', 1, 'th-in', 'inbound', '<zz-1>', '2026-12-20T00:00:01Z'),
     ('em-3', 1, 'th-out', 'outbound', '<zz-3>', '2026-12-20T00:00:00Z');
   INSERT INTO public.email_message_acks VALUES ('em-1', 5, NULL), ('em-3', 5, '2026-12-24T00:00:00.000Z');
   INSERT INTO public.mcp_access_requests VALUES ('mcpr_1', 'pending', NULL, NULL), ('mcpr_2', 'approved', 5, '2026-12-24T00:00:00Z');
@@ -200,7 +200,7 @@ describePg('what became of the document behind each approval notice (real Postgr
     expect(facts.get('s-some')).toMatchObject({ doc: null });
     expect(facts.get('d-done')).toMatchObject({ doc: id(92), uid: 6, who: 'ZZTEST Ben' });
     expect(facts.get('l-wait')).toMatchObject({ doc: id(99), co: null });
-    expect(facts.get('m-wait')).toMatchObject({ doc: 'th-in', co: 2 });
+    expect(facts.get('m-wait')).toMatchObject({ doc: 'th-in', co: 1 });
     expect(facts.get('m-done')).toMatchObject({ doc: null, uid: ME });
     expect(facts.get('e-wait')).toMatchObject({ doc: 'ann-t' });
   });
