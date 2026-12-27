@@ -137,7 +137,7 @@ export function MobileLogin() {
         ) : (
           <>
             <div className="hz-lg-item" style={{ ...delay(3), marginTop: 18 }}>
-              <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="text" autoComplete="one-time-code" autoCapitalize="characters" autoCorrect="off" aria-label="Authentication code" autoFocus
+              <input className="fld-big" value={code} onChange={(e) => setCode(e.target.value)} inputMode="text" autoComplete="one-time-code" autoCapitalize="characters" autoCorrect="off" aria-label="Authentication code" autoFocus
                 onKeyDown={(e) => { if (e.key === "Enter") onVerify(); }} style={{ ...inputStyle, textAlign: "center", letterSpacing: ".2em", fontSize: 20 }} placeholder="123456" />
             </div>
             {err && <div style={{ marginTop: 12, fontSize: 12.5, color: "#f3b0a6", background: "rgba(226,75,74,.12)", border: "1px solid rgba(226,75,74,.3)", borderRadius: 10, padding: "9px 12px" }}>{err}</div>}

@@ -45,7 +45,7 @@ export function CrewPinForm({
   }
 
   const box =
-    "h-11 w-full rounded-md border border-border bg-surface px-3 text-[15px] text-ink outline-none focus:border-accent";
+    "h-11 w-full rounded-md border border-border bg-surface px-3 text-[16px] text-ink outline-none focus:border-accent";
 
   return (
     <form onSubmit={submit} className="space-y-4" aria-label="Crew sign-in">
@@ -54,7 +54,7 @@ export function CrewPinForm({
           Staff code
         </label>
         <div className="flex items-stretch">
-          <span className="flex items-center rounded-l-md border border-r-0 border-border bg-surface-2 px-3 font-mono text-[15px] text-ink-secondary">
+          <span className="flex items-center rounded-l-md border border-r-0 border-border bg-surface-2 px-3 font-mono text-[16px] text-ink-secondary">
             {CREW_LOGIN_PREFIX}
           </span>
           <input

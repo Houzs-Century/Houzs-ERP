@@ -272,7 +272,7 @@ export function MobileMileageCapture({ onBack }: { onBack: () => void }) {
               <>
             <div className="fld-l" style={{ marginBottom: 8 }}>Odometer reading (km)</div>
             <input
-              className="fld"
+              className="fld fld-big"
               value={odometer}
               onChange={(e) => setOdometer(e.target.value)}
               inputMode="numeric"
