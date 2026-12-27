@@ -1,16 +1,23 @@
 # Store review lock
 
 Apple and Google need a sign-in that shows invented data only. Two Worker
-settings turn this on. **While both are absent nothing changes for anybody.**
+settings turn this on. **While both are absent nothing changes for anybody who
+does not hold the `Store Review` role**, and nobody does until the setup script
+makes it.
 
 | setting | names | absent |
 | --- | --- | --- |
-| `STORE_REVIEW_EMAIL` | the one login that is held to the list below (trimmed, any letter case) | matches nobody |
+| `STORE_REVIEW_EMAIL` | the login held to the list below (trimmed, any letter case) | matches nobody |
 | `STORE_REVIEW_COMPANY_CODE` | the demo company whose documents are never sent anywhere (`DEMO`) | matches nothing |
 
 Neither value belongs in this repository or in `wrangler.toml`.
 
 ## The account: deny by default
+
+Held: the login the setting names, **and whoever has the `Store Review` role**.
+The role keeps the account locked if its address or the setting is later changed,
+removed or mistyped. Do not give the role to anybody else, and do not rename it.
+**Disable the account before changing its address, its role or the setting.**
 
 The list is `STORE_REVIEW_ALLOWED` in `backend/src/services/storeReviewGate.ts`:
 sign in, me, sign out, forgot password and the invite or reset link, own
@@ -18,13 +25,21 @@ companies, and the calls behind the phone's delivery run, job stop, proof of
 delivery, trip location and Punch In / Out. Everything else answers 403 with
 code `store_review_scope`, so a route added later is shut without being listed.
 
-It is checked twice:
+It is checked in these places:
 
 - `storeReviewGate`, registered in `index.ts` ahead of every mount, which also
   holds the route groups mounted before the sign-in middleware (`/api/auth`
   account changes, `/api/mcp`, `/api/pos`, `/api/totp` and the rest).
 - `middleware/auth.ts`, on the user it has verified (session pass, session and
   AI Connector token).
+- `requireAuthed` in `routes/auth.ts` (own name, password, sign out everywhere),
+  which holds the role even with the setting removed. With it removed the gate
+  reads nothing, so `/api/mcp` and `/api/pos` sign-in are then held only where
+  they pass through the two checks above.
+
+If the gate cannot look the account up, it answers 503 to a change on a route
+mounted before the sign-in middleware (`PRE_AUTH_PREFIXES`) and lets every other
+request on to `middleware/auth.ts`.
 
 The user always comes from the session, never from a header or the body.
 `backend/tests/storeReviewLock.test.ts` asks every registered route with the
@@ -69,10 +84,15 @@ the DEMO company besides this account is outside what was checked.
 1. Deploy this code.
 2. Set the two Worker settings.
 3. `backend/scripts/setup-store-review-demo.mjs`, `MODE=plan` first, then
-   `MODE=apply`. It needs `DATABASE_URL` and `STORE_REVIEW_EMAIL`. It has not
-   been run against any database.
+   `MODE=apply`. It needs `DATABASE_URL`, `STORE_REVIEW_EMAIL` and
+   `STORE_REVIEW_COMPANY_CODE=DEMO`, and stops if the code differs. Check the
+   Worker setting says the same: the script cannot read it. It has not been run
+   against any database.
 4. Press **Forgot password** for that address and set the password from the
-   mail. No mail arrives if the password reset email switch is off.
+   mail. No mail arrives if the password reset email switch is off. Then sign in
+   as it in a desktop browser, open the developer tools' Network tab and look at
+   any call outside the list (for example notifications): it must be **403** with
+   code `store_review_scope`. A 200 means the lock is not on: disable the account.
 5. The same script with `STEP=retire-driver`, so the Fleet driver row the login
    was given leaves the real pickers. Until then that row is visible to staff.
 6. Sign in on a phone and walk the delivery and punch screens.

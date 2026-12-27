@@ -5,13 +5,16 @@ import { fakeSb } from "../src/scm/lib/fake-postgrest";
 
 const REVIEWER = "reviewer@example.com";
 const STAFF = "staff@example.com";
+/* The review account after someone changed its address: only the role says so. */
+const MOVED = "moved@example.com";
 
 /* The auth middleware's own session read, faked: the token names the person. */
 vi.mock("../src/services/auth", async (original) => ({
   ...(await original<typeof import("../src/services/auth")>()),
   getUserBySession: async (_env: unknown, token: string) => ({
     id: token === "review-token" ? 2 : 3,
-    email: token === "review-token" ? REVIEWER : STAFF,
+    email: token === "review-token" ? REVIEWER : token === "moved-token" ? MOVED : STAFF,
+    role_name: token === "staff-token" ? "Staff" : "Store Review",
     name: "Invented",
     status: "active",
     permissions: [],
@@ -52,8 +55,9 @@ function fakeDb(answer: Answer) {
 /* Sessions are looked up by the hashed and the raw token; the raw one is the second bind. */
 const sessions: Answer = (sql, args) => {
   if (!sql.includes("FROM sessions")) return null;
-  if (args[1] === "review-token") return { email: REVIEWER };
-  if (args[1] === "staff-token") return { email: STAFF };
+  if (args[1] === "review-token") return { email: REVIEWER, role_name: "Store Review" };
+  if (args[1] === "moved-token") return { email: MOVED, role_name: "Store Review" };
+  if (args[1] === "staff-token") return { email: STAFF, role_name: "Staff" };
   return null;
 };
 
@@ -90,13 +94,21 @@ describe("who the setting names", () => {
     for (const env of [{}, { STORE_REVIEW_EMAIL: "" }, { STORE_REVIEW_EMAIL: "   " }]) {
       expect(gate.isStoreReviewEmail(env, "")).toBe(false);
       expect(gate.isStoreReviewEmail(env, REVIEWER)).toBe(false);
-      expect(gate.storeReviewRefusal(env, REVIEWER, "GET", "/api/users")).toBeNull();
+      expect(gate.storeReviewRefusal(env, { email: REVIEWER, role_name: "Staff" }, "GET", "/api/users")).toBeNull();
     }
   });
 
   it("is compared trimmed and lower-cased", () => {
     expect(gate.isStoreReviewEmail({ STORE_REVIEW_EMAIL: " Reviewer@Example.com " }, "REVIEWER@EXAMPLE.COM")).toBe(true);
     expect(gate.isStoreReviewEmail({ STORE_REVIEW_EMAIL: REVIEWER }, STAFF)).toBe(false);
+  });
+
+  it("also holds whoever has the Store Review role, whatever the setting says", () => {
+    const moved = { email: MOVED, role_name: "Store Review" };
+    for (const env of [{}, { STORE_REVIEW_EMAIL: "reviwer@example.com" }, { STORE_REVIEW_EMAIL: REVIEWER }]) {
+      expect(gate.storeReviewRefusal(env, moved, "GET", "/api/users")?.body.code).toBe("store_review_scope");
+      expect(gate.storeReviewRefusal(env, moved, "GET", "/api/companies")).toBeNull();
+    }
   });
 
   it("leaves the database alone while the setting is absent", async () => {
@@ -183,15 +195,49 @@ describe("every mount in index.ts", () => {
     expect((await call(small, locked(), "POST", "/api/users", { authorization: "" })).status).toBe(200);
   });
 
-  it("holds a change back when the account cannot be looked up", async () => {
+  it("holds the role with a misspelt setting, on the routes before the sign-in check too", async () => {
+    const env = envWith({ STORE_REVIEW_EMAIL: "reviwer@example.com" });
+    for (const [method, path] of [["POST", "/api/auth/me/password"], ["POST", "/api/mcp"], ["GET", "/api/users"]]) {
+      const res = await call(app, env, method, path, { authorization: "Bearer moved-token" });
+      expect(res.status, `${method} ${path}`).toBe(403);
+    }
+  });
+
+  it("holds the role's account changes with the setting removed", async () => {
+    for (const [method, path] of [
+      ["PATCH", "/api/auth/me"],
+      ["POST", "/api/auth/me/password"],
+      ["POST", "/api/auth/logout-all"],
+      ["GET", "/api/users"],
+    ]) {
+      const res = await call(app, envWith({}), method, path, { authorization: "Bearer moved-token" });
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(((await res.json()) as { code?: string }).code).toBe("store_review_scope");
+    }
+  });
+
+  it("when the account cannot be looked up, holds only what the sign-in check will not see", async () => {
     const small = new Hono<{ Bindings: Env }>();
     small.use("*", gate.storeReviewGate);
-    small.post("/api/users", (c) => c.json({ reached: true }));
+    small.post("*", (c) => c.json({ reached: true }));
     const broken = locked(() => {
       throw new Error("down");
     });
-    const res = await call(small, broken, "POST", "/api/users", { authorization: "Bearer never-seen" });
-    expect(res.status).toBe(503);
+    const headers = { authorization: "Bearer never-seen" };
+    expect((await call(small, broken, "POST", "/api/users", headers)).status).toBe(200);
+    for (const path of ["/api/auth/me/password", "/api/pos/pin-login", "/api/mcp"]) {
+      expect((await call(small, broken, "POST", path, headers)).status, path).toBe(503);
+    }
+  });
+
+  it("counts every change route mounted before the sign-in middleware as before it", () => {
+    const signIn = app.routes.findIndex((r) => r.handler === auth);
+    expect(signIn).toBeGreaterThan(-1);
+    const missed = app.routes
+      .slice(0, signIn)
+      .filter((r) => !["ALL", "GET", "HEAD", "OPTIONS"].includes(r.method) && !gate.isPreAuthPath(concrete(r.path)))
+      .map((r) => `${r.method} ${r.path}`);
+    expect(missed).toEqual([]);
   });
 });
 
@@ -208,13 +254,17 @@ describe("the sign-in middleware applies the same refusal", () => {
   });
 
   it("changes nothing while the setting is absent", async () => {
-    expect((await call(small, envWith({}), "GET", "/api/users")).status).toBe(200);
+    const res = await call(small, envWith({}), "GET", "/api/users", { authorization: "Bearer staff-token" });
+    expect(res.status).toBe(200);
   });
 });
 
 describe("no company mailbox for the review account", () => {
   it("makes none, and writes nothing", async () => {
     const { db, seen } = fakeDb(() => ({ name: "Store Reviewer", email_alias: null, email: REVIEWER }));
+    const moved = fakeDb(() => ({ name: "Store Reviewer", email_alias: null, email: MOVED, role_name: "Store Review" }));
+    expect(await provisionPersonalMailbox({ DB: moved.db } as unknown as Env, 2)).toBeNull();
+    expect(moved.seen).toHaveLength(1);
     const env = { DB: db, STORE_REVIEW_EMAIL: REVIEWER } as unknown as Env;
     expect(await provisionPersonalMailbox(env, 2)).toBeNull();
     expect(await provisionPersonalMailbox(env, 2, "asked@example.com")).toBeNull();

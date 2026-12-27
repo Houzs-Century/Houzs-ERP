@@ -21,7 +21,10 @@
    MODE=apply needs CONFIRM="CREATE THE STORE REVIEW DEMO", commits, then reads
    the result back on a second connection and checks what it says.
 
-   Needs DATABASE_URL and STORE_REVIEW_EMAIL. The address is never printed: the
+   Needs DATABASE_URL, STORE_REVIEW_EMAIL and STORE_REVIEW_COMPANY_CODE, the
+   last equal to the value set on the Worker (DEMO): the script cannot read the
+   Worker, and a different code there lets demo documents leave the ERP.
+   The address is never printed: the
    log of a workflow in this repository is public.
 
    RE-RUN: safe. Every row is looked up first and left as it is when present.
@@ -39,6 +42,10 @@ const ROLE = 'Store Review';
 const POSITION = 'outsource transporter';
 
 if (!DSN || !EMAIL.includes('@')) { console.error('need DATABASE_URL and STORE_REVIEW_EMAIL'); process.exit(2); }
+if (String(process.env.STORE_REVIEW_COMPANY_CODE ?? '').trim().toUpperCase() !== CODE) {
+  console.error(`need STORE_REVIEW_COMPANY_CODE=${CODE}, the same value the Worker setting holds`);
+  process.exit(2);
+}
 if (!['setup', 'retire-driver'].includes(STEP)) { console.error('STEP must be setup or retire-driver'); process.exit(2); }
 if (APPLY && process.env.CONFIRM !== CONFIRM_PHRASE) {
   console.error(`MODE=apply requires CONFIRM="${CONFIRM_PHRASE}"`);

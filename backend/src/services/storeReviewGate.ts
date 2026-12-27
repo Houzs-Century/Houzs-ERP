@@ -68,6 +68,37 @@ const ALLOWED = STORE_REVIEW_ALLOWED.map((entry) => {
   return { method, re: new RegExp(`^${path.replace(/:[A-Za-z]+/g, "[^/]+")}$`) };
 });
 
+/** The role `setup-store-review-demo.mjs` gives the account. Whoever holds it is
+ *  held too, so a changed address or setting does not open the ERP. */
+export const STORE_REVIEW_ROLE = "Store Review";
+
+/** The signed-in user, as the session has it. */
+export type ReviewPrincipal = { email: string | null; role_name: string | null };
+
+/** Route groups mounted ahead of the sign-in middleware in index.ts (`:x` as
+ *  above). Behind it the refusal is applied again, so only these cannot wait for it. */
+export const PRE_AUTH_PREFIXES = [
+  "/api/auth",
+  "/api/mcp",
+  "/api/survey",
+  "/api/track",
+  "/api/portal",
+  "/api/supplier-portal",
+  "/api/threepl",
+  "/api/mail-center/inbound",
+  "/api/sync",
+  "/api/pos",
+  "/api/pos-device",
+  "/api/assr-form-intake",
+  "/api/delivery-sheet",
+  "/api/chat-callback",
+  "/api/public",
+];
+
+export function isPreAuthPath(path: string): boolean {
+  return !path.startsWith("/api/") || PRE_AUTH_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
+}
+
 export const STORE_REVIEW_MESSAGE = "This account can only use the delivery and attendance screens.";
 
 export function storeReviewEmail(env: Pick<Env, "STORE_REVIEW_EMAIL">): string | null {
@@ -79,71 +110,78 @@ export function isStoreReviewEmail(env: Pick<Env, "STORE_REVIEW_EMAIL">, email: 
   return named !== null && String(email ?? "").trim().toLowerCase() === named;
 }
 
+export function isStoreReviewAccount(env: Pick<Env, "STORE_REVIEW_EMAIL">, who: ReviewPrincipal): boolean {
+  return who.role_name === STORE_REVIEW_ROLE || isStoreReviewEmail(env, who.email);
+}
+
 export function storeReviewAllows(method: string, path: string): boolean {
   const verb = method === "HEAD" ? "GET" : method;
   const clean = path.length > 1 ? path.replace(/\/+$/, "") : path;
   return ALLOWED.some((a) => a.method === verb && a.re.test(clean));
 }
 
-/** `email` is the signed-in user's, read from the session by the caller. */
+/** `who` is the signed-in user, read from the session by the caller. */
 export function storeReviewRefusal(
   env: Pick<Env, "STORE_REVIEW_EMAIL">,
-  email: string | null | undefined,
+  who: ReviewPrincipal | null,
   method: string,
   path: string,
 ): { status: 403; body: { error: string; code: string } } | null {
-  if (!isStoreReviewEmail(env, email) || storeReviewAllows(method, path)) return null;
+  if (!who || !isStoreReviewAccount(env, who) || storeReviewAllows(method, path)) return null;
   return { status: 403, body: { error: STORE_REVIEW_MESSAGE, code: "store_review_scope" } };
 }
 
 const CACHE_MS = 60_000;
 const CACHE_MAX = 2000;
-const emailByToken = new Map<string, { at: number; email: string | null }>();
+const userByToken = new Map<string, { at: number; who: ReviewPrincipal }>();
 
 async function sha256Hex(value: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function emailBehindToken(env: Env, token: string): Promise<string | null> {
+async function userBehindToken(env: Env, token: string): Promise<ReviewPrincipal | null> {
   const [key, raw] = await storedTokenPair(token);
-  const hit = emailByToken.get(key);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.email;
+  const hit = userByToken.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.who;
   const row = token.startsWith(MCP_TOKEN_PREFIX)
     ? await env.DB.prepare(
-        "SELECT u.email AS email FROM mcp_tokens t JOIN users u ON u.id = t.user_id WHERE t.access_hash = ?",
+        "SELECT u.email AS email, r.name AS role_name FROM mcp_tokens t JOIN users u ON u.id = t.user_id LEFT JOIN roles r ON r.id = u.role_id WHERE t.access_hash = ?",
       )
         .bind(await sha256Hex(token))
-        .first<{ email: string | null }>()
+        .first<ReviewPrincipal>()
     : await env.DB.prepare(
-        "SELECT u.email AS email FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token IN (?, ?)",
+        "SELECT u.email AS email, r.name AS role_name FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN roles r ON r.id = u.role_id WHERE s.token IN (?, ?)",
       )
         .bind(key, raw)
-        .first<{ email: string | null }>();
-  if (emailByToken.size >= CACHE_MAX) emailByToken.clear();
-  const email = row?.email ?? null;
-  if (row) emailByToken.set(key, { at: Date.now(), email });
-  return email;
+        .first<ReviewPrincipal>();
+  if (!row) return null;
+  if (userByToken.size >= CACHE_MAX) userByToken.clear();
+  userByToken.set(key, { at: Date.now(), who: row });
+  return row;
 }
 
 /**
  * Registered ahead of every mount in index.ts, so the route groups that sit
  * before the sign-in middleware are held too. `middleware/auth.ts` applies the
  * same refusal again to the user it has verified.
+ *
+ * Without the setting it reads nothing; the role is then held by
+ * `middleware/auth.ts` and `requireAuthed` (routes/auth.ts).
  */
 export const storeReviewGate: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
   if (storeReviewEmail(c.env) === null || storeReviewAllows(c.req.method, c.req.path)) return next();
   const token = /^Bearer\s+(.+)$/i.exec(c.req.header("Authorization") ?? "")?.[1]?.trim();
   if (!token) return next();
-  let email: string | null;
+  let who: ReviewPrincipal | null;
   try {
-    email = await emailBehindToken(c.env, token);
+    who = await userBehindToken(c.env, token);
   } catch (e) {
     console.error("[store-review] account lookup failed:", (e as Error).message);
-    if (c.req.method === "GET" || c.req.method === "HEAD") return next();
+    if (c.req.method === "GET" || c.req.method === "HEAD" || !isPreAuthPath(c.req.path)) return next();
     return c.json({ error: "Could not check this request just now. Try again." }, 503);
   }
-  const refused = storeReviewRefusal(c.env, email, c.req.method, c.req.path);
+  const refused = storeReviewRefusal(c.env, who, c.req.method, c.req.path);
   if (refused) return c.json(refused.body, refused.status);
   return next();
 };
