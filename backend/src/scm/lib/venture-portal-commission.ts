@@ -102,7 +102,7 @@ export async function pushVenturePortalCommission(
     return { skipped: 'commission_url_unknown', companies: [] };
   }
 
-  const companies = await companiesFor(sb, scope);
+  const companies = await companiesFor(env, sb, scope);
   if (companies === null) return { skipped: 'companies_read_failed', companies: [] };
   if (!companies.length) return { companies: [] };
 

@@ -54,7 +54,7 @@ export async function pushVenturePortalRetail(env: Env, fetchImpl: typeof fetch 
     return { skipped: 'retail_url_unknown', companies: [] };
   }
 
-  const companies = await companiesFor(sb, scope);
+  const companies = await companiesFor(env, sb, scope);
   if (companies === null) return { skipped: 'companies_read_failed', companies: [] };
 
   const { data: stateData, error: stateErr } = await sb
