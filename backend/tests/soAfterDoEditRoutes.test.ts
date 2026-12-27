@@ -172,6 +172,16 @@ describe('adding a charge line after the DO', () => {
     expect(doLine).toMatchObject({ delivery_order_id: 'do-1', so_item_id: soLine!.id, qty: 1, unit_price_sen: 8000, line_total_sen: 8000 });
   });
 
+  test.each([
+    ['the desktop Add Line shape', { remark: ' 7011DC-LS ', variants: {} }],
+    ['an older phone, remark in variants only', { variants: { remark: '7011DC-LS' } }],
+  ])('the new line keeps its remark, on the SO and on the DO: %s', async (_shape, sent) => {
+    const res = await call('POST', '/items', { itemCode: 'SVC-STORAGE', itemGroup: 'service', qty: 1, unitPriceSen: 8000, afterDo: true, ...sent });
+    expect(res.status).toBe(201);
+    expect(tables.mfg_sales_order_items.find((l) => l.item_code === 'SVC-STORAGE')?.remark).toBe('7011DC-LS');
+    expect(tables.delivery_order_items.find((l) => l.item_code === 'SVC-STORAGE')?.notes).toBe('7011DC-LS');
+  });
+
   test('with two open DOs the caller must pick one, and the pick is honoured', async () => {
     tables.delivery_orders.push({ id: 'do-2', do_number: 'HC-DO-2610-020', so_doc_no: DOC, status: 'LOADED', company_id: 1 });
     const unpicked = await call('POST', '/items', { itemCode: 'SVC-STORAGE', qty: 1, afterDo: true });

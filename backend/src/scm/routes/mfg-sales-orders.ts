@@ -5662,6 +5662,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
         ? { ...(stripFreeItem(it.variants) as Record<string, unknown> | null ?? {}), freeItem: addLineFreeItem }
         : ((stripFreeItem(it.variants) as Record<string, unknown> | null) ?? null),
     ),
+    remark: soLineRemark({ remark: it.remark, variants: it.variants }),
     unit_cost_sen: unitCost,
     line_cost_sen: lineCost,
     line_margin_sen: lineTotal - lineCost,
@@ -5732,9 +5733,6 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
           leg_price_sen:           i === 0 ? (recomputed.leg_price_sen ?? 0) : 0,
           special_order_price_sen: i === 0 ? (recomputed.special_order_sen ?? 0) : 0,
           custom_specials:         recomputed.custom_specials ?? null,
-          remark: typeof sharedVariants.remark === 'string' && (sharedVariants.remark as string).trim() !== ''
-            ? (sharedVariants.remark as string).trim()
-            : null,
         };
       });
       /* Owner 2026-07-23 — auto-derive branding from product catalog on the
