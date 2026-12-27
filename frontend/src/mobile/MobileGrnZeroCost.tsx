@@ -154,7 +154,7 @@ export function MobileGrnZeroCostSheet({ grnId, refusal, onClose, onPosted }: {
                   inputMode="decimal"
                   value={d.price}
                   disabled={d.ack || submit.isPending}
-                  placeholder="From the supplier's goods-received document"
+                  placeholder="From the supplier's document"
                   onChange={(e) => patchDecision(k, { price: e.target.value })}
                   style={{ ...inputStyle, opacity: d.ack ? 0.5 : 1 }}
                 />
