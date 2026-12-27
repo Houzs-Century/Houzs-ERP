@@ -36,7 +36,7 @@ async function withServer(stale, callback, entryCache = ENTRY_CACHE, swCache = "
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
     if (path === "/" || path === "/scm/sales-orders") {
       response.writeHead(200, { "content-type": "text/html", "cache-control": "max-age=0" });
-      response.end(stale ? index.replace(entry, "/assets/stale-entry.js") : index);
+      response.end(stale ? index.replace(`src="${entry}"`, `src="/assets/stale-entry.js"`) : index);
       return;
     }
     if (path === "/sw.js") {
