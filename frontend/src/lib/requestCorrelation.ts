@@ -47,11 +47,32 @@ export function correlateError(error: unknown, requestId: unknown): Error {
   return correlated;
 }
 
+const OWN_REPORT = /\/api\/(client-errors|page-speed)$/;
+type End = () => void;
+let requestStarted: (() => End) | null = null;
+const beforeTheMeter = new Set<{ end?: End }>();
+
+/** The page-speed meter's way to learn when a request starts and ends. It loads after the app: what is out by then is handed to it. */
+export function onRequestStarted(listener: () => End): void {
+  requestStarted = listener;
+  for (const request of beforeTheMeter) request.end = listener();
+  beforeTheMeter.clear();
+}
+
+/** Counts something a screen waits for: a request, or the download of its code. Call the answer when it is over. */
+export function countAsRequest(): End {
+  if (requestStarted) return requestStarted();
+  const request: { end?: End } = {};
+  beforeTheMeter.add(request);
+  return () => { beforeTheMeter.delete(request); request.end?.(); };
+}
+
 /** Fetch one physical attempt. Call it again for a retry to mint a fresh id. */
 export async function correlatedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const clientRequestId = createRequestId();
   const headers = new Headers(init.headers);
   headers.set("X-Request-Id", clientRequestId);
+  const ended = OWN_REPORT.test(String(input instanceof Request ? input.url : input)) ? undefined : countAsRequest();
   try {
     const response = await fetch(input, { ...init, headers });
     responseClientIds.set(response, clientRequestId);
@@ -59,6 +80,8 @@ export async function correlatedFetch(input: RequestInfo | URL, init: RequestIni
     return response;
   } catch (error) {
     throw correlateError(error, clientRequestId);
+  } finally {
+    ended?.();
   }
 }
 

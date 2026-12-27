@@ -1,0 +1,73 @@
+import { api, visibleThroughout } from "../api/client";
+import { appSurfaceForPath } from "../routing/appSurface";
+import { isMobileViewportNow } from "../mobile/useIsMobile";
+import { companyHeader } from "./activeCompany";
+import { readAuthToken, subscribeAuthTokenChange } from "./authToken";
+import { startPageSpeed, type PageSpeedRow } from "./pageSpeed";
+import { correlatedFetch, onRequestStarted } from "./requestCorrelation";
+import type { EarlyScreen } from "./pageSpeedStart";
+
+let speed: ReturnType<typeof startPageSpeed> | null = null;
+let firstPhoneScreenIsTheLoad = false;
+
+function sender(): (rows: PageSpeedRow[]) => void {
+  const pages = import("./pageSpeedPages");
+  const unsent = (e: unknown) => console.debug("page timings not sent", e);
+  pages.catch(unsent);
+  return (rows) => {
+    const token = readAuthToken();
+    if (!token) return;
+    void pages
+      .then(async ({ toPatternRows }) => {
+        const named = toPatternRows(rows);
+        if (named.length === 0) return;
+        await correlatedFetch(`${api.baseUrl}/api/page-speed`, {
+          method: "POST",
+          keepalive: true,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            ...companyHeader(),
+          },
+          body: JSON.stringify({ rows: named }),
+        });
+      })
+      .catch(unsent);
+  };
+}
+
+/**
+ * Starts the meter. `pageSpeedStart.ts` calls it once the app is up, with the
+ * phone screen that opened in the meantime. The phone shell does not change the
+ * address between screens, so it names its own. Signing out empties the sums, so
+ * they never go out under the next person's name.
+ */
+export function startMeter(o: { phoneShell: () => boolean; signedInAtBoot: boolean }, opened: EarlyScreen | null): void {
+  if (speed) return;
+  firstPhoneScreenIsTheLoad = o.phoneShell() && o.signedInAtBoot;
+  subscribeAuthTokenChange(() => {
+    firstPhoneScreenIsTheLoad = false;
+    speed?.flush(false);
+  });
+  speed = startPageSpeed({
+    send: sender(),
+    isPhone: () => isMobileViewportNow(),
+    pageOf: (path) =>
+      o.phoneShell() || !readAuthToken() || appSurfaceForPath(path) !== "staff" ? null : path,
+  });
+  if (opened) {
+    if (!opened.first) firstPhoneScreenIsTheLoad = false;
+    openPhoneScreen(opened.name, opened.at);
+  }
+  onRequestStarted(speed.requestStarted);
+}
+
+/**
+ * The first screen counts from the page load, unless the tab was hidden or
+ * someone signed in between: that time is not the page's.
+ */
+export function openPhoneScreen(name: string, at?: number): void {
+  if (!speed || document.hidden) return;
+  speed.openPage(name, firstPhoneScreenIsTheLoad && visibleThroughout(0) ? 0 : at);
+  firstPhoneScreenIsTheLoad = false;
+}

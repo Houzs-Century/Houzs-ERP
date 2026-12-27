@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Play, FileText, File as FileIcon, Download } from "lucide-react";
 import { api } from "../api/client";
-import { loadThumbFirst } from "../lib/imagePipeline";
+import { loadThumbFirst } from "../lib/thumbs";
 import { MediaLightbox, type MediaItem } from "./MediaLightbox";
 import { cn } from "../lib/utils";
 
