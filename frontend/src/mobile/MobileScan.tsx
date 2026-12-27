@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { useQuery } from "@tanstack/react-query";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
 import { useAuth } from "../auth/AuthContext";
@@ -401,6 +402,7 @@ export function MobileScan({
 }) {
   const { user } = useAuth();
   const [orders, setOrders] = useState<OrderDraft[]>(() => [newOrder()]);
+  useUnsavedWork(orders.some((o) => o.front !== null || o.payShots.length > 0));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [orderErrors, setOrderErrors] = useState<Record<string, string>>({});

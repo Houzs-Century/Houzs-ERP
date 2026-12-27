@@ -109,8 +109,9 @@ suite a gate now, not its presence in this sequence.
   pages never download the dashboard bundle. Also the canonical-domain redirect and
   the view-as token hand-off.
 - `src/auth/AuthGate.tsx` — where the two surfaces split: `useShellIsMobile()` decides
-  whether the desktop `<App/>` route tree mounts or the mobile shell does, and a touch
-  device keeps that answer until reload so folding or rotating loses no work. Read §7.
+  whether the desktop `<App/>` route tree mounts or the mobile shell does. It follows the
+  width; on a touch device it waits while something is in progress (`mobile/workInProgress.ts`;
+  a screen holding a picked file or signature declares it with `useUnsavedWork`). Read §7.
 - `src/App.tsx` — the entire desktop route table plus the guard components
   (`Guard`, `PageGuard`, `ScmGuard`, and the purpose-built ones). Every page is
   `React.lazy`. Guards are documented in place; the docblocks explain WHY a cohort

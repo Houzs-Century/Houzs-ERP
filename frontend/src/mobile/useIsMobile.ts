@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { hasWorkInProgress, watchFields, watchForWorkFinished } from "./workInProgress";
 
 /** True on phone / tablet-portrait — on TOUCH DEVICES only. A desktop/laptop
  *  (fine primary pointer, non-mobile UA) stays on the PC version at ANY window
@@ -29,16 +30,24 @@ export function useIsMobile(breakpoint = 1024): boolean {
   return mobile;
 }
 
-/** Which SHELL the page shows. On a touch device the answer given when the page
- *  opened is kept until it is closed or reloaded: rotating, unfolding or resizing
- *  split view across the breakpoint would otherwise swap the whole tree and throw
- *  away what was typed, chosen or photographed. A mouse browser and the
- *  `?mobile=` override answer exactly as useIsMobile does. Layout choices inside
- *  a shell keep using useIsMobile, which follows the width. */
+/** Which SHELL the page shows. It follows the width like useIsMobile, except that
+ *  on a touch device the current shell is kept while swapping it would lose work
+ *  (./workInProgress); it follows as soon as that work is finished. A mouse
+ *  browser and the `?mobile=` override answer exactly as useIsMobile does. */
 export function useShellIsMobile(): boolean {
   const live = useIsMobile();
-  const [opened] = useState(() => ({ mobile: live, held: isTouchDevice() }));
-  return opened.held && readForcedOverride() == null ? opened.mobile : live;
+  const holdable = isTouchDevice() && readForcedOverride() == null;
+  const [shell, setShell] = useState(live);
+  useEffect(() => (holdable ? watchFields() : undefined), [holdable]);
+  useEffect(() => {
+    if (shell === live) return;
+    const follow = () => {
+      if (!holdable || !hasWorkInProgress()) setShell(live);
+    };
+    follow();
+    return holdable ? watchForWorkFinished(follow) : undefined;
+  }, [live, shell, holdable]);
+  return holdable ? shell : live;
 }
 
 function isTouchDevice(): boolean {

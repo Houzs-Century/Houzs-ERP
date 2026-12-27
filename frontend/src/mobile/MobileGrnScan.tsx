@@ -1,5 +1,6 @@
 
 import { useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { useQuery } from "@tanstack/react-query";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
 import { compressAllForOcr } from "../vendor/shared/image-compress";
@@ -22,6 +23,7 @@ type EnqueueResp = { job_id: string; status: string };
 
 export function MobileGrnScan({ onBack, onOpenGrn }: { onBack: () => void; onOpenGrn: (grnId: string) => void }) {
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [enqueuedJobIds, setEnqueuedJobIds] = useState<string[]>([]);

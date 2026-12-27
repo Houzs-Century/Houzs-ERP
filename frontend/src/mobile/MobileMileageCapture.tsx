@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { uploadSlipFull, ALLOWED_SLIP_MIMES } from "../vendor/scm/lib/slip";
@@ -41,6 +42,7 @@ export function MobileMileageCapture({ onBack }: { onBack: () => void }) {
   const [bdDrivable, setBdDrivable] = useState(false);
   const [bdDesc, setBdDesc] = useState("");
   const [bdFiles, setBdFiles] = useState<File[]>([]);
+  useUnsavedWork(photoFile !== null || bdFiles.length > 0);
   const [bdDone, setBdDone] = useState<{ plate: string; grounded: boolean; trips: number; mediaFailed: string | null } | null>(null);
 
   const vehicles = dashQ.data?.vehicles ?? [];

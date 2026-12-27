@@ -1,5 +1,6 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, fireEvent, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { holdUnsavedWork } from "../lib/unsavedWork";
 import { useIsMobile, useShellIsMobile } from "./useIsMobile";
 
 const resize = (width: number) => {
@@ -12,35 +13,110 @@ const device = (width: number, touch: boolean) => {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: touch && query === "(pointer: coarse)" }));
 };
 
+const add = (html: string) => {
+  const holder = document.createElement("div");
+  holder.innerHTML = html;
+  document.body.appendChild(holder);
+  return holder;
+};
+
+const type = (el: HTMLInputElement, value: string) => {
+  act(() => el.focus());
+  fireEvent.input(el, { target: { value } });
+};
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  document.body.innerHTML = "";
   sessionStorage.clear();
   window.history.replaceState(null, "", "/");
 });
 
 describe("useShellIsMobile", () => {
-  it("keeps the phone shell while a touch device is unfolded or rotated wide and back", () => {
-    device(744, true);
-    const { result } = renderHook(() => ({ shell: useShellIsMobile(), layout: useIsMobile() }));
-    expect(result.current).toEqual({ shell: true, layout: true });
-    resize(1133);
-    expect(result.current).toEqual({ shell: true, layout: false });
-    resize(744);
-    expect(result.current).toEqual({ shell: true, layout: true });
+  it("gives the phone app to a touch device that opened wide and was turned upright with nothing in progress", () => {
+    device(1280, true);
+    const { result } = renderHook(() => useShellIsMobile());
+    expect(result.current).toBe(false);
+    resize(800);
+    expect(result.current).toBe(true);
   });
 
-  it("keeps the computer shell when a touch device that opened wide is narrowed", () => {
-    device(1376, true);
+  it("gives the computer app to a touch device that opened upright and was turned sideways with nothing in progress", () => {
+    device(744, true);
     const { result } = renderHook(() => useShellIsMobile());
-    resize(507);
+    resize(1133);
     expect(result.current).toBe(false);
   });
 
-  it("decides again on the next page load", () => {
+  it("keeps the tree while a field holds typed text, and follows once it is emptied", async () => {
     device(744, true);
-    renderHook(() => useShellIsMobile()).unmount();
-    device(1133, true);
-    expect(renderHook(() => useShellIsMobile()).result.current).toBe(false);
+    const { result } = renderHook(() => ({ shell: useShellIsMobile(), layout: useIsMobile() }));
+    const input = add("<input />").querySelector("input")!;
+    type(input, "Tan");
+    act(() => input.blur());
+    resize(1133);
+    expect(result.current).toEqual({ shell: true, layout: false });
+
+    type(input, "");
+    expect(result.current.shell).toBe(true);
+    await act(async () => input.blur());
+    expect(result.current.shell).toBe(false);
+  });
+
+  it("keeps the computer tree while a form field was changed, until the form is gone", async () => {
+    device(1376, true);
+    const { result } = renderHook(() => useShellIsMobile());
+    const form = add('<input type="checkbox" />');
+    fireEvent.click(form.querySelector("input")!);
+    resize(507);
+    expect(result.current).toBe(false);
+    await act(async () => form.remove());
+    expect(result.current).toBe(true);
+  });
+
+  it("is not held by a field that was only focused, nor by search text", () => {
+    device(744, true);
+    const { result } = renderHook(() => useShellIsMobile());
+    const form = add('<input id="a" value="seeded" /><input id="b" type="search" />');
+    act(() => form.querySelector<HTMLInputElement>("#a")!.focus());
+    type(form.querySelector<HTMLInputElement>("#b")!, "sofa");
+    resize(1133);
+    expect(result.current).toBe(false);
+  });
+
+  it.each([
+    '<div class="sheet-bd"></div>',
+    '<div role="dialog"></div>',
+    '<div role="alertdialog"></div>',
+  ])("keeps the tree while %s is open, and follows once it closes", async (html) => {
+    device(744, true);
+    const { result } = renderHook(() => useShellIsMobile());
+    const sheet = add(html);
+    resize(1133);
+    expect(result.current).toBe(true);
+    await act(async () => sheet.remove());
+    expect(result.current).toBe(false);
+  });
+
+  it.each([
+    '<div aria-hidden="true" role="dialog"></div>',
+    '<aside role="dialog" class="translate-x-full"></aside>',
+  ])("is not held by a drawer that stays mounted while closed: %s", (html) => {
+    device(744, true);
+    const { result } = renderHook(() => useShellIsMobile());
+    add(html);
+    resize(1133);
+    expect(result.current).toBe(false);
+  });
+
+  it("keeps the tree while a screen declares unsaved work, such as a picked photo", async () => {
+    device(744, true);
+    const { result } = renderHook(() => useShellIsMobile());
+    const release = holdUnsavedWork();
+    resize(1133);
+    expect(result.current).toBe(true);
+    await act(async () => release());
+    expect(result.current).toBe(false);
   });
 
   it("leaves a mouse browser on the computer shell at any width", () => {

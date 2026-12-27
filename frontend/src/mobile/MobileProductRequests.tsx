@@ -23,6 +23,7 @@
 
 import { FullPageButton } from "./FullPageButton";
 import { useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { activeOptions, maintPickerValues } from "@2990s/shared";
 import {
   AMENDMENT_STATUS, APPLICATION_LABEL, REQUEST_STATUS, REQUEST_TYPE_LABEL, amendLinesText, useDecideProductRequestAmendment, useProductRequestAmendments, type ProductRequestAmendment, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
@@ -359,6 +360,7 @@ function RequestFormScreen({ initial, onBack, onDone }: { initial: ProductReques
   const upload = useUploadProductRequestFile();
   const notify = useNotify();
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  useUnsavedWork(pendingFiles.length > 0);
   const pickRef = useRef<HTMLInputElement>(null);
   const [v, setV] = useState<Omit<ProductRequestInput, "lines">>(() => ({
     requestType: initial?.request_type ?? "NEW_PRODUCT",
