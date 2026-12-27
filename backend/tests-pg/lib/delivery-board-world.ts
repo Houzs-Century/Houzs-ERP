@@ -198,7 +198,7 @@ export const WORLD_DB_DDL = `
   CREATE TABLE public.users (id bigint PRIMARY KEY, name text);
   CREATE TABLE public.lorries (id bigint PRIMARY KEY, plate text);
   CREATE TABLE public.assr_cases (
-    id bigint PRIMARY KEY, assr_no text, company_id bigint, doc_no text, status text, stage text, customer_name text, phone text,
+    id bigint PRIMARY KEY, assr_no text, company_id bigint, doc_no text, status text, stage text, sub_status text, customer_name text, phone text,
     location text, customer_pickup_at text, inspection_visit_at text, inspection_by text, do_date text, delivery_by text,
     pickup_by text, pickup_pic text, actual_pickup_at text, actual_inspection_at text, actual_delivery_at text,
     pickup_cancelled_at text, inspection_cancelled_at text, delivery_cancelled_at text, sched_pickup_date text,
