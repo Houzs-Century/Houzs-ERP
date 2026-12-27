@@ -2,6 +2,10 @@ import { describe, expect, test, vi } from 'vitest';
 import type { Sql } from 'postgres';
 import { pgTransactionSupabase, settleScmStatements } from '../src/scm/lib/pg-supabase-transaction';
 
+/** The driver's own savepoint, which the tolerated inserts run inside. */
+const withSavepoint = <T extends object>(fake: T): Sql =>
+  ({ ...fake, savepoint: (run: (inner: T) => unknown) => run(fake) }) as unknown as Sql;
+
 describe('SCM PostgreSQL transaction adapter', () => {
   test('encodes JSON arrays as JSON while preserving native PostgreSQL arrays', async () => {
     const unsafe = vi.fn(async (text: string) => text.startsWith('INSERT') ? [{ id: 'line-1' }] : []);
@@ -54,7 +58,7 @@ describe('SCM PostgreSQL transaction adapter', () => {
       if (text.startsWith('INSERT')) throw new Error('duplicate key value violates unique constraint');
       return [];
     });
-    const sb = pgTransactionSupabase({ unsafe } as unknown as Sql);
+    const sb = pgTransactionSupabase(withSavepoint({ unsafe }));
 
     const result = await sb.from('pwp_codes').insert({ code: 'DUPLICATE' });
     expect(result.error?.message).toMatch(/duplicate key/);
@@ -67,7 +71,7 @@ describe('SCM PostgreSQL transaction adapter', () => {
       return [];
     });
     const json = vi.fn((value: unknown) => ({ value, type: 3802 }));
-    const sb = pgTransactionSupabase({ unsafe, json } as unknown as Sql);
+    const sb = pgTransactionSupabase(withSavepoint({ unsafe, json }));
 
     const inserted = await sb.from('sync_command').insert({
       idempotency_key: 'same-decision',

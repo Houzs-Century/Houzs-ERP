@@ -33,7 +33,7 @@ import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
 import { canViewScmFinance } from '../lib/houzs-perms';
 import { SO_ITEM_FINANCE_KEYS } from '../lib/finance-keys';
 import { sourceUnitCostByItemId } from '../lib/source-cost';
-import { assertSourceLinesInCompany } from '../lib/ref-in-company';
+import { assertSourceLinesInCompany, assertWarehouseInCompany } from '../lib/ref-in-company';
 import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-bucket-key';
 import { loanWarehouseId, loanUnitsShort, syncLoanLeg } from '../lib/loan-warehouse';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
@@ -605,6 +605,8 @@ consignmentNotes.post('/', async (c) => {
   let items = (body.items as Array<Record<string, unknown>> | undefined) ?? [];
 
   const sb = c.get('supabase'); const user = c.get('user');
+  const whCheck = await assertWarehouseInCompany(sb, body.warehouseId, activeCompanyId(c) ?? null);
+  if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
 
   if (items.length > 0) {
     const codeCheck = await validateItemCodes(sb, items.map((it) => it.itemCode as string | null | undefined), activeCompanyId(c));

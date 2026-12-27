@@ -24,6 +24,7 @@ One building is one `scm.warehouses` record PER COMPANY with the same `code` (KL
 
 ## Rules that must not break
 
+- A warehouse id a request names for stock (document headers and lines, state routing, POS stock source) must be the document company's own row: `assertWarehouseInCompany` (`lib/ref-in-company.ts`), refused `404 warehouse_not_in_company` before anything is written; an edit checks only a CHANGED id. One building is one row per company (same `code`), so no row is shared for stock.
 - Set `type`, never `is_showroom` directly — a trigger overwrites `is_showroom` from `type` on every insert/update, so a raw update of the flag alone is silently reverted.
 - Every read and write on `scm.warehouses` (and racks) must be company-scoped — an unscoped query can promote, demote or delete another company's default warehouse.
 - The NON-SELLING warehouse set (`{showroom, display, service}`) lives in exactly one module (`non-selling-warehouse.ts`) — import it, never re-declare it; a duplicate declaration fails the build.

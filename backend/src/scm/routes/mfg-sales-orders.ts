@@ -294,6 +294,7 @@ import { registerDebtorSearchRoutes } from './mfg-sales-orders/debtor-search';
 import { linesUnreadableBody } from '../lib/failed-read-refusal'; import { readFailure } from '../lib/read-failure'; import { readOverrideLineCost } from '../lib/so-override-cost';
 import { stepClock } from '../../lib/step-timing';
 import { NOT_A_PICTURE, pictureTypeOf } from '../../lib/file-content';
+import { assertWarehouseInCompany } from '../lib/ref-in-company';
 
 export const mfgSalesOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
 mfgSalesOrders.use('*', supabaseAuth);
@@ -1648,6 +1649,9 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     const freeText = findFreeTextSoLines(items);
     if (freeText.length > 0) return c.json(freeTextSoLineResponse(freeText), 409);
   }
+
+  const lineWh = await assertWarehouseInCompany(sb, items.map((it) => it.warehouseId), companyId ?? null);
+  if (!lineWh.ok) return c.json(lineWh.body, lineWh.status);
 
   for (let i = 0; i < items.length; i++) {
     const badQty = invalidQtyResponse(items[i]?.qty, items[i]?.itemCode, i);
@@ -5385,6 +5389,8 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
      sales_location first, then State). It used to read the State ALONE, so a
      line added to an order located any other way landed NULL and could never
      allocate — 2990-SO-2608-045's hand-added pillow (docs/bugs/0541). */
+  const addLineWh = await assertWarehouseInCompany(sb, it.warehouseId, activeCompanyId(c) ?? null);
+  if (!addLineWh.ok) return refuseWithoutWriting(c, addLineWh.body, addLineWh.status);
   const addLineWarehouseId = (it.warehouseId as string | null | undefined)
     ?? resolveSoWarehouseId(
       {
@@ -5929,6 +5935,10 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
     itemId,
   ).maybeSingle();
   if (!prev) return c.json({ error: 'not_found' }, 404);
+  if (it.warehouseId !== prev.warehouse_id) {
+    const lineWh = await assertWarehouseInCompany(sb, it.warehouseId, activeCompanyId(c) ?? null);
+    if (!lineWh.ok) return c.json(lineWh.body, lineWh.status);
+  }
   let afterDoSetSiQty: number | null = null;
   if (afterDoProduct) {
     const qtyChanging = it.qty !== undefined && Number(it.qty) !== Number(prev.qty);
