@@ -5,6 +5,7 @@ import { tryPassAuth } from "../services/session-pass";
 import { hasPermission } from "../services/permissions";
 import { serviceKeyAllows, type ServiceKey } from "../services/serviceKeyScope";
 import { MCP_TOKEN_PREFIX } from "../services/mcp-store";
+import { storeReviewRefusal } from "../services/storeReviewGate";
 import { MCP_ACTION_HEADER, MCP_INNER_HEADER, admitMcpWrite, isMcpInner, recallVerified } from "../services/mcp-inner";
 import { classifyPath, isReplyThreadRead, MCP_REPLY_READ_HEADER } from "../services/mcp-access";
 import { mcpIdentity, type McpIdentity } from "../routes/mcp";
@@ -196,6 +197,8 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
     }
     const id = recallVerified<McpIdentity>(token, Date.now()) ?? (await mcpIdentity(c.env, token));
     if (!id) return c.json({ error: "Your session has expired. Please sign in again." }, 401);
+    const reviewRefused = storeReviewRefusal(c.env, id.user, c.req.method, path);
+    if (reviewRefused) return c.json(reviewRefused.body, reviewRefused.status);
     if (!isRead && !admitMcpWrite({ method: c.req.method, path, actionId, tokenId: id.tokenId, now: Date.now() })) {
       return c.json({ error: "The AI Connector is read-only." }, 403);
     }
@@ -224,7 +227,7 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
 
   const passUser = await tryPassAuth(c.env, c.req.header("X-Session-Pass") || "", token, Date.now());
   if (passUser) {
-    const refused = fieldSessionRefusal(passUser, path) ?? passwordChangeSessionRefusal(passUser) ?? posAiSessionRefusal(passUser, c.req.method, path);
+    const refused = storeReviewRefusal(c.env, passUser, c.req.method, path) ?? fieldSessionRefusal(passUser, path) ?? passwordChangeSessionRefusal(passUser) ?? posAiSessionRefusal(passUser, c.req.method, path);
     if (refused) return c.json(refused.body, refused.status);
     c.set("authPath", "pass");
     c.set("user", withAuditVia(passUser));
@@ -238,7 +241,7 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
   if (!user) {
     return c.json({ error: "Your session has expired. Please sign in again." }, 401);
   }
-  const refused = fieldSessionRefusal(user, path) ?? passwordChangeSessionRefusal(user) ?? posAiSessionRefusal(user, c.req.method, path);
+  const refused = storeReviewRefusal(c.env, user, c.req.method, path) ?? fieldSessionRefusal(user, path) ?? passwordChangeSessionRefusal(user) ?? posAiSessionRefusal(user, c.req.method, path);
   if (refused) return c.json(refused.body, refused.status);
   /* RE-ISSUE THE PASS HERE, because reaching this line means the caller has no
      usable one — and until now the only way to get one was to LOG IN AGAIN.

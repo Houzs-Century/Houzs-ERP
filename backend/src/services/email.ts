@@ -4,6 +4,7 @@ import {
   shortCompanyName,
   HOUZS_COMPANY_CODE,
 } from "./branding";
+import { demoCompanyCheck } from "./demoCompany";
 
 
 /**
@@ -228,9 +229,13 @@ export function emailProblem(result: SendResult): string | null {
   if (isQuotaRefusal(result.reason ?? null)) return "The company's email limit is used up for now.";
   if (result.reason === "channel disabled") return "This kind of email is switched off in Settings, Email.";
   if (result.reason === "missing or invalid recipient") return "That is not a complete email address.";
+  if (result.reason === "demo company") return "Nothing is sent for the demo company.";
+  if (result.reason === "company not checked") return "The company could not be checked, so nothing was sent.";
   if (result.status === "skipped") return "Email is not set up in this ERP.";
   return "The email service did not accept it.";
 }
+
+const ACCOUNT_MAIL: ReadonlySet<EmailPurpose> = new Set<EmailPurpose>(["member_invite", "password_reset"]);
 
 export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult> {
   const toList = recipientList(opts.to);
@@ -249,6 +254,15 @@ export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult
     const result: SendResult = { status: "skipped", reason: "channel disabled" };
     await logEmail(env, opts, result);
     return result;
+  }
+
+  if (!ACCOUNT_MAIL.has(opts.purpose)) {
+    const demo = await demoCompanyCheck(env, opts.companyCode ?? null);
+    if (demo !== "real") {
+      const result: SendResult = { status: "skipped", reason: demo === "demo" ? "demo company" : "company not checked" };
+      await logEmail(env, opts, result);
+      return result;
+    }
   }
 
   if (!env.RESEND_API_KEY) {
