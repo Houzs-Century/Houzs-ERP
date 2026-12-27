@@ -29,4 +29,10 @@ describe('soLineRemark (gap review P7: desktop New SO line remark was dropped)',
     const src = readFileSync(new URL('../src/scm/routes/mfg-sales-orders.ts', import.meta.url), 'utf8');
     expect(src).toMatch(/remark: soLineRemark\(it\),/);
   });
+
+  it('is what add-line writes, and a sofa split does not replace it', () => {
+    const src = readFileSync(new URL('../src/scm/routes/mfg-sales-orders.ts', import.meta.url), 'utf8');
+    const addLine = src.slice(src.indexOf("mfgSalesOrders.post('/:docNo/items', "), src.indexOf("mfgSalesOrders.patch('/:docNo/items/:itemId', "));
+    expect(addLine.match(/\bremark: .*/g)).toEqual(['remark: soLineRemark(it),']);
+  });
 });

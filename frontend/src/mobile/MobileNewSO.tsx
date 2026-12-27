@@ -338,6 +338,7 @@ function buildItemBody(l: LineItem, datePinned = false): Record<string, unknown>
     unitPriceSen: toSen(l.price),
     ...zeroPriceClaim(toSen(l.price), l.priceAuthored === true),
     lineDeliveryDate: l.ddate || null, lineDeliveryDateOverridden: datePinned,
+    remark: l.remark.trim(),
     ...(Object.keys(variants).length ? { variants } : {}),
   };
 }
@@ -1421,6 +1422,7 @@ export function MobileNewSO({
     ...zeroPriceClaim(toSen(l.price), l.priceAuthored === true),
     ...(deferLineDateToHeader({ storedProcessingDate: origProcDate, overridden: ddateOverrides.has(l.key) }) ? {} : { lineDeliveryDate: l.ddate || null, lineDeliveryDateOverridden: datePinned(l) }),
     variants: buildVariants(l),
+    remark: l.remark.trim(),
   });
 
   const canonJson = (o: unknown): string => {
@@ -1439,6 +1441,7 @@ export function MobileNewSO({
     if (l.name.trim() !== (snap.description ?? "").trim()) return true;
     if (!deferLineDateToHeader({ storedProcessingDate: origProcDate, overridden: ddateOverrides.has(l.key) }) && (l.ddate || "") !== ((snap.line_delivery_date ?? "").slice(0, 10))) return true;
     if (canonJson(buildVariants(l)) !== canonJson(snap.variants ?? {})) return true;
+    if (l.remark.trim() !== storedLineRemark(snap.remark, snap.variants).trim()) return true;
     return false;
   };
 
