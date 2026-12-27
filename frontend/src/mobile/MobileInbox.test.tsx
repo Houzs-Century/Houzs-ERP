@@ -35,6 +35,18 @@ describe("MobileInbox approvals", () => {
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ docId: "r-1" }), { to: "/scm/payment-backdate-requests?request=r-1", companyId: 1 });
   });
 
+  it("a sales report notice opens its project and is cleared only by Mark read", () => {
+    state.system = [{ id: "r", title: "ZZTEST Fair: 2 sales orders are under another event", body: "b", createdAt: new Date().toISOString(), remindedAt: null, category: "WARNING", source: "sales_report_fair_mismatch:1:12" }];
+    markRead.mockClear();
+    const open = vi.fn();
+    render(<MobileInbox onBack={vi.fn()} onOpenProject={vi.fn()} onOpenAnnouncement={vi.fn()} onOpenHrRequest={vi.fn()} onOpenApproval={open} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Open: / }));
+    expect(open).toHaveBeenCalledWith(null, { to: "/projects/12", companyId: 1 });
+    expect(markRead).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^Mark read: / }));
+    expect(markRead).toHaveBeenCalledTimes(1);
+  });
+
   it("a decided request shows who decided it", () => {
     show(approval("approved", "ZZTEST Ben"));
     expect(screen.getByText("Nothing to do")).toBeTruthy();

@@ -90,7 +90,7 @@ describe("people lists for someone who may not read member records", () => {
 
 describe("the phone mail thread", () => {
   it("lists who a mail can be given to", async () => {
-    render(<MobileMailCenter />, { wrapper: wrap });
+    render(<MobileMailCenter initialOpenId={null} />, { wrapper: wrap });
     fireEvent.click(await screen.findByText("Quotation"));
     expect(await screen.findByRole("option", { name: "Aina" })).toBeTruthy();
     expect(asked()).not.toContain("/api/users");

@@ -13,7 +13,7 @@ const HOUR = 3_600_000;
 
 async function escalationNotices() {
   const res = await env.DB.prepare(
-    `SELECT title, body, target_user_ids FROM announcements WHERE source = 'ack_escalation' ORDER BY created_at ASC, id ASC`,
+    `SELECT title, body, target_user_ids FROM announcements WHERE source LIKE 'ack_escalation::%' ORDER BY created_at ASC, id ASC`,
   ).all<{ title: string; body: string; target_user_ids: string }>();
   return res.results;
 }

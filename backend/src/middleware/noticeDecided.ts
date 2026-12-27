@@ -12,6 +12,15 @@ const DECIDES = [
   /^\/api\/scm\/payment-vouchers\/[^/]+\/(check|approve|reject|withdraw|post|cancel)$/,
   /^\/api\/attendance\/(ot|punch-fix|leave)\/[^/]+(\/review)?$/,
   /^\/api\/hr\/overtime(\/|$)/,
+  /^\/api\/scm\/payment-vouchers$/,
+  /^\/api\/scm\/delivery-problems\/[^/]+\/(count-delivered|rescheduled)$/,
+  /^\/api\/fleet-maintenance\/breakdowns\/[^/]+$/,
+  /^\/api\/assr$/,
+  /^\/api\/assr\/\d+(\/(transition|archive|unarchive|reopen))?$/,
+  /^\/api\/assr\/bulk\/(archive|unarchive)$/,
+  /^\/api\/announcements\/[^/]+\/reject$/,
+  /^\/api\/mcp-admin\/admin\/requests\/[^/]+\/(approve|reject)$/,
+  /^\/api\/mcp-admin\/admin\/access$/,
 ];
 
 export const decidesNotice = (method: string, path: string): boolean =>

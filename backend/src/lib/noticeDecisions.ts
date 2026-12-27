@@ -1,16 +1,18 @@
 import { LANE_NOTICE_LABEL } from "../services/amendmentNotify";
+import { assrOpenStageSql } from "../services/assrStages";
 
 export type ApprovalState =
   | "waiting" | "approved" | "rejected" | "withdrawn" | "moved" | "sent_back" | "cancelled" | "handled";
 
-/** What became of the document an approval notice asks about, as the bell reads it. */
+/** What became of the thing a To do notice asks about, as the bell reads it. */
 export type NoticeApproval = {
-  kind: "so" | "po" | "cancel" | "backdate" | "product" | "pv" | "hr";
+  kind: "so" | "po" | "cancel" | "backdate" | "product" | "pv" | "hr"
+    | "post" | "case" | "problem" | "breakdown" | "tf" | "mail" | "team" | "ai";
   state: ApprovalState;
   by: string | null;
   byMe: boolean;
   at: string | null;
-  companyId: number;
+  companyId: number | null;
   docId: string | null;
   docNo: string | null;
 };
@@ -19,7 +21,7 @@ export type NoticeFact = {
   nid: string;
   kind: NoticeApproval["kind"];
   dupe: string;
-  co: number;
+  co: number | null;
   doc: string | null;
   no: string | null;
   state: ApprovalState;
@@ -30,7 +32,8 @@ export type NoticeFact = {
 
 type FactDb = { prepare(q: string): { bind(...a: unknown[]): { all<T>(): Promise<{ results?: T[] }> } } };
 
-const TAGS = ["so_amendment", "po_amendment", "document_cancel", "payment_backdate", "product_request", "pv_approval", "hr_request"];
+const TAGS = ["so_amendment", "po_amendment", "document_cancel", "payment_backdate", "product_request", "pv_approval", "hr_request",
+  "announcement_approval", "service_case_sla", "delivery_problem", "fleet_breakdown", "tf_due", "mail_ack", "ack_escalation", "ai_connector"];
 const KEEP_DECIDED_DAYS = 7;
 const MAX_NOTICES = 300;
 
@@ -44,7 +47,86 @@ const hrSql = (kind: "leave" | "punch" | "ot", table: string) => `
     FROM mine m LEFT JOIN public.${table} d ON d.id::text = m.p5 AND d.company_id::text = m.p2
    WHERE m.tag = 'hr_request' AND m.p3 = '${kind}' AND m.p4 = 'do'`;
 
-/** One row per approval notice of one reader, with the state of its document. The reader's id is ?1, now ?2, the oldest decision still shown ?3. */
+const doneSql = (waiting: string) => `CASE WHEN ${waiting} THEN 'waiting' ELSE 'handled' END`;
+const caseOpenSql = `c.archived_at IS NULL AND ${assrOpenStageSql("c")}`;
+const onlyOne = (column: string) => `CASE WHEN count(*) = 1 THEN min(${column}) END`;
+
+const caseSql = (kinds: string, join: string, late: string, doneAt: string) => `
+  SELECT m.id, 'case', m.source, CASE WHEN count(DISTINCT c.company_id) = 1 THEN min(c.company_id)::int END,
+         ${onlyOne("c.id::text")}, ${onlyOne("c.assr_no")}, ${doneSql(`bool_or(${caseOpenSql} AND ${late})`)},
+         NULL::int, NULL::text, max(${doneAt})::timestamptz
+    FROM mine m
+    JOIN LATERAL unnest(string_to_array(m.p4, ',')) v(id) ON true
+    ${join}
+   WHERE m.tag = 'service_case_sla' AND m.p3 IN (${kinds})
+   GROUP BY m.id, m.source`;
+
+const HANDLED_SQL = [
+  `SELECT m.id, 'post', m.p3, NULL::int, m.p3, NULL::text,
+         CASE WHEN d.id IS NULL THEN 'withdrawn' WHEN d.voided_at IS NOT NULL THEN 'cancelled'
+              WHEN d.approval_status = 'PENDING_APPROVAL' THEN 'waiting' WHEN d.approval_status = 'REJECTED' THEN 'rejected'
+              WHEN d.approval_status = 'DRAFT' THEN 'withdrawn' ELSE 'approved' END,
+         COALESCE(d.voided_by, d.reviewed_by)::int, NULL::text, COALESCE(d.voided_at, d.reviewed_at)::timestamptz
+    FROM mine m LEFT JOIN public.announcements d ON d.id = m.p3
+   WHERE m.tag = 'announcement_approval' AND m.p3 <> ''`,
+  caseSql(
+    "'half', 'approaching', 'breach'",
+    "JOIN public.assr_stage_history h ON h.id::text = v.id JOIN public.assr_cases c ON c.id = h.assr_id",
+    `h.exited_at IS NULL AND h.target_days > 0 AND h.entered_at::timestamptz + interval '1 day' * h.target_days::float8
+       * CASE m.p3 WHEN 'half' THEN 0.5 WHEN 'approaching' THEN 0.8 ELSE 1 END <= (?2::text)::timestamptz`,
+    "h.exited_at",
+  ),
+  caseSql(
+    "'late'",
+    "JOIN public.assr_cases c ON c.id::text = v.id",
+    "c.deadline_at IS NOT NULL AND left(c.deadline_at, 10) < left(?2::text, 10)",
+    "c.closed_at",
+  ),
+  `SELECT m.id, 'problem', m.source, d.company_id::int, d.id::text, d.do_number,
+         ${doneSql(`d.resolution IS NULL AND (d.assr_case_id IS NULL OR d.holds_invoice AND NOT ${assrOpenStageSql("c")})`)},
+         d.resolved_by::int, NULL::text, d.resolved_at
+    FROM mine m
+    JOIN scm.delivery_issues d ON d.id::text = m.p3
+    LEFT JOIN public.assr_cases c ON c.id = d.assr_case_id
+   WHERE m.tag = 'delivery_problem'`,
+  `SELECT m.id, 'breakdown', m.source, NULL::int, d.lorry_id::text, NULL::text, ${doneSql("d.status <> 'RESOLVED'")},
+         NULL::int, NULL::text, d.recovery_time
+    FROM mine m JOIN scm.lorry_breakdown_cases d ON d.id::text = m.p3
+   WHERE m.tag = 'fleet_breakdown'`,
+  `SELECT m.id, 'tf', m.source, m.p2::int, NULL::text, NULL::text, 'waiting', NULL::int, NULL::text, NULL::timestamptz
+    FROM mine m WHERE m.tag = 'tf_due' AND m.p2 ~ '^[0-9]{1,9}$' AND m.expires_at > ?2::text`,
+  `SELECT m.id, 'mail', m.source, COALESCE(o.company_id, e.company_id)::int, o.id, NULL::text, ${doneSql("k.acked_at IS NULL")},
+         k.user_id::int, NULL::text, k.acked_at::timestamptz
+    FROM mine m
+    JOIN public.email_message_acks k ON k.message_id = m.p3 AND k.user_id::text = ?1::text
+    JOIN public.email_messages e ON e.id = m.p3
+    LEFT JOIN LATERAL (SELECT t.id, t.company_id FROM public.email_messages x
+            JOIN public.email_threads t ON t.id = x.thread_id
+            JOIN public.users me ON me.id = k.user_id
+           WHERE x.direction = 'inbound' AND x.message_id = e.message_id
+             AND (lower(t.mailbox_address) IN (lower(me.email), lower(me.email_alias))
+                  OR EXISTS (SELECT 1 FROM public.email_addresses a
+                              WHERE a.active = 1 AND a.assigned_user_id = me.id AND lower(a.address) = lower(t.mailbox_address)))
+           ORDER BY x.created_at LIMIT 1) o ON true
+   WHERE m.tag = 'mail_ack'`,
+  `SELECT m.id, 'team', m.source, NULL::int, d.id, NULL::text,
+         ${doneSql("d.is_active = 1 AND d.voided_at IS NULL AND (d.expires_at IS NULL OR d.expires_at > ?2::text OR d.category = 'SOP') AND t.pending > 0")},
+         NULL::int, NULL::text, CASE WHEN t.pending = 0 THEN t.last_ack::timestamptz END
+    FROM mine m
+    JOIN public.announcements d ON d.id = m.p3
+    JOIN LATERAL (SELECT count(*) FILTER (WHERE k.user_id IS NULL) AS pending, max(k.acked_at) AS last_ack
+            FROM unnest(string_to_array(m.p4, ',')) v(id)
+            JOIN public.users w ON w.id::text = v.id AND w.status = 'active'
+            LEFT JOIN public.announcement_acks k ON k.announcement_id = m.p3 AND k.user_id = w.id) t ON true
+   WHERE m.tag = 'ack_escalation'`,
+  `SELECT m.id, 'ai', m.source, NULL::int, d.id, NULL::text,
+         CASE d.status WHEN 'pending' THEN 'waiting' WHEN 'rejected' THEN 'rejected' ELSE 'approved' END,
+         d.decided_by::int, NULL::text, d.decided_at
+    FROM mine m JOIN public.mcp_access_requests d ON d.id = m.p3
+   WHERE m.tag = 'ai_connector'`,
+];
+
+/** One row per To do notice of one reader, with the state of its document. The reader's id is ?1, now ?2, the oldest decision still shown ?3. */
 export const noticeFactsSql = (companySql: string): string => `
 WITH mine AS (
   SELECT a.id, a.title, a.body, a.source, a.created_at::timestamptz AS sent, a.expires_at,
@@ -131,23 +213,41 @@ WITH mine AS (
   UNION ALL ${hrSql("leave", "hr_leave_requests")}
   UNION ALL ${hrSql("punch", "hr_punch_corrections")}
   UNION ALL ${hrSql("ot", "hr_ot_claims")}
+  UNION ALL ${HANDLED_SQL.join("\n  UNION ALL ")}
 )
 SELECT f.nid, f.kind, f.dupe, f.co, f.doc, f.no, f.state, f.uid, COALESCE(f.who, u.name) AS who,
        to_char(f.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at
   FROM facts f
   JOIN mine m ON m.id = f.nid
   LEFT JOIN public.users u ON u.id = f.uid
- WHERE (f.state = 'waiting' OR m.expires_at IS NULL OR m.expires_at > ?2::text OR f.at > (?3::text)::timestamptz)${companySql}
+ WHERE (f.state = 'waiting' OR m.expires_at IS NULL OR m.expires_at > ?2::text OR f.at > (?3::text)::timestamptz)
+   AND (f.co IS NULL OR (true${companySql}))
  ORDER BY m.sent DESC, f.nid
  LIMIT ${MAX_NOTICES}`;
 
-/** The reader's approval notices, newest first. */
-export async function loadNoticeFacts(db: FactDb, userId: number, now: number, companySql: string): Promise<NoticeFact[]> {
+/** The reader's To do notices, newest first. `tfOwed` answers whether a company still has a trade finance repayment to make; a reminder it cannot answer for is left out. */
+export async function loadNoticeFacts(
+  db: FactDb, userId: number, now: number, companySql: string, tfOwed: (companyId: number) => Promise<boolean>,
+): Promise<NoticeFact[]> {
   const res = await db
     .prepare(noticeFactsSql(companySql))
     .bind(String(userId), new Date(now).toISOString(), new Date(now - KEEP_DECIDED_DAYS * 86_400_000).toISOString())
     .all<NoticeFact>();
-  return res.results ?? [];
+  const facts = res.results ?? [];
+  const companies = [...new Set(facts.filter((f) => f.kind === "tf").map((f) => Number(f.co)))];
+  const owed = new Map<number, boolean>();
+  await Promise.all(companies.map(async (co) => {
+    try {
+      owed.set(co, await tfOwed(co));
+    } catch (e) {
+      console.error(`[notices] trade finance of company ${co} not read:`, e instanceof Error ? e.message : String(e));
+    }
+  }));
+  return facts.flatMap((f): NoticeFact[] => {
+    if (f.kind !== "tf") return [f];
+    const still = owed.get(Number(f.co));
+    return still === undefined ? [] : [{ ...f, state: still ? "waiting" : "handled" }];
+  });
 }
 
 const sameName = (a: string | null, b: string | null) =>
@@ -164,7 +264,7 @@ export function settleNotices(facts: NoticeFact[], reader: { id: number; name: s
   const repeated = new Set<string>();
   const seen = new Set<string>();
   for (const f of facts) {
-    const key = `${f.kind}:${f.co}:${f.dupe}`;
+    const key = `${f.kind}:${f.co ?? ""}:${f.dupe}`;
     if (seen.has(key)) {
       repeated.add(f.nid);
       continue;
@@ -178,7 +278,7 @@ export function settleNotices(facts: NoticeFact[], reader: { id: number; name: s
       by,
       byMe: !open && (f.uid != null ? Number(f.uid) === reader.id : sameName(by, reader.name)),
       at: f.state === "waiting" ? null : f.at,
-      companyId: Number(f.co),
+      companyId: f.co == null ? null : Number(f.co),
       docId: f.doc,
       docNo: f.no,
     });

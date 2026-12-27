@@ -93,7 +93,7 @@ async function listIds(as: User): Promise<string[]> {
 /** System notices posted to one person by the flow (the bell slice). */
 async function bellFor(userId: number): Promise<Array<{ title: string; category: string }>> {
   const res = await env.DB.prepare(
-    "SELECT title, category, target_user_ids FROM announcements WHERE source = 'announcement_approval' ORDER BY created_at",
+    "SELECT title, category, target_user_ids FROM announcements WHERE source LIKE 'announcement_approval%' ORDER BY created_at",
   ).all<{ title: string; category: string; target_user_ids: string }>();
   return res.results
     .filter((r) => (JSON.parse(r.target_user_ids) as number[]).includes(userId))

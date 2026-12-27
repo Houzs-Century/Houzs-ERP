@@ -776,7 +776,7 @@ export const GENERAL_SCREENS: ScreenPage[] = [
   {
     path: "/notifications",
     title: "Notifications",
-    purpose: "All your notices in the same two groups as the bell: To do (requests waiting on you and announcements to acknowledge) and Updates (news on cases, documents and projects). Open on an approval goes to its document; it stays in To do until somebody decides it, then moves to Updates with who decided. The red number on the bell counts To do only. On the phone: Profile > Notifications.",
+    purpose: "All your notices in the same two groups as the bell: To do (requests waiting on you and announcements to acknowledge) and Updates (news on cases, documents and projects). Open goes to the document, case, email or project itself; it stays in To do until it is really decided or handled, then moves to Updates with who did it. A sales report notice is cleared with its own Mark read. The red number on the bell counts To do only. On the phone: Profile > Notifications.",
     sidebar: null,
     gate: { kind: "perm", any: ["projects.read"] },
     keywords: ["notifications", "bell", "alerts", "通知", "pemberitahuan"],

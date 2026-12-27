@@ -53,6 +53,8 @@ export async function loadAssrManagers(env: Env): Promise<AssrManager[]> {
  * Runs the alert scanner. Wired on the 30-minute cron slot in
  * src/index.ts. Returns counts so the cron log shows progress.
  */
+const NOTICE_STAGE: Record<Event, string> = { stage_entered: "half", half_time: "half", approaching_breach: "approaching", breach: "breach" };
+
 export async function runAssrAlerts(
   env: Env
 ): Promise<{ half: number; approaching: number; breach: number; cases_scanned: number }> {
@@ -101,7 +103,7 @@ export async function runAssrAlerts(
 
   const counts = { half: 0, approaching: 0, breach: 0, cases_scanned: open.length };
   const nowMs = Date.now();
-  const notices: { userIds: number[]; event: Event; assrNo: string; line: string }[] = [];
+  const notices: { userIds: number[]; event: Event; historyId: number; assrNo: string; line: string }[] = [];
   const fired: { row: (typeof open)[number]; mask: number; elapsedDays: number }[] = [];
 
   for (const r of open) {
@@ -141,6 +143,7 @@ export async function runAssrAlerts(
         notices.push({
           userIds: [...tellThese],
           event: ev,
+          historyId: r.history_id,
           assrNo: r.assr_no,
           line:
             `${r.assr_no}` +
@@ -157,15 +160,16 @@ export async function runAssrAlerts(
     if (firedMask !== r.alerts_fired) fired.push({ row: r, mask: firedMask, elapsedDays });
   }
 
-  const oneNoticePerRecipientSetAndEvent = new Map<string, { userIds: number[]; event: Event; lines: string[]; assrNos: string[] }>();
+  const oneNoticePerRecipientSetAndEvent = new Map<string, { userIds: number[]; event: Event; lines: string[]; assrNos: string[]; historyIds: number[] }>();
   for (const n of notices) {
     const key = `${n.event}|${[...n.userIds].sort((a, b) => a - b).join(",")}`;
     const g = oneNoticePerRecipientSetAndEvent.get(key);
     if (g) {
       g.lines.push(n.line);
       g.assrNos.push(n.assrNo);
+      g.historyIds.push(n.historyId);
     } else {
-      oneNoticePerRecipientSetAndEvent.set(key, { userIds: n.userIds, event: n.event, lines: [n.line], assrNos: [n.assrNo] });
+      oneNoticePerRecipientSetAndEvent.set(key, { userIds: n.userIds, event: n.event, lines: [n.line], assrNos: [n.assrNo], historyIds: [n.historyId] });
     }
   }
   for (const g of oneNoticePerRecipientSetAndEvent.values()) {
@@ -180,7 +184,7 @@ export async function runAssrAlerts(
         `${EVENT_LABEL[g.event]} on ${many ? `${g.lines.length} service cases` : "a service case"}: ` +
         g.lines.join(" ") +
         ` Open Service Cases to act on ${many ? "them" : "it"}.`,
-      source: "service_case_sla",
+      source: `service_case_sla::${NOTICE_STAGE[g.event]}:${g.historyIds.join(",")}`,
     });
   }
   for (const { row, mask, elapsedDays } of fired) {

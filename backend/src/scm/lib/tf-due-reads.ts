@@ -1,7 +1,7 @@
 import type { getSupabaseService } from '../../db/supabase';
 import { wholeRead } from '../../acc/ledger-reads';
 import { withoutReversalPairs } from '../../acc/reversal-pairs';
-import { openTfDues, type OpenTfDue, type TfDue, type TfRepayment } from '../../acc/tf-due';
+import { openTfDues, tfDuesToRepayNow, type OpenTfDue, type TfDue, type TfRepayment } from '../../acc/tf-due';
 import { isFacilityAccount } from '../../acc/trade-finance-forecast';
 import { scopeToCompanyId } from './companyScope';
 import { chunkIn, paginateAll } from './paginate-all';
@@ -101,4 +101,11 @@ export async function loadOpenTfDues(sb: TfDueClient, companyId: number, asOf: s
   const paid = await readRepayments(sb, companyId, facility.codes, asOf);
   if (!paid.ok) return paid;
   return { ok: true, dues: openTfDues(dues.dues, paid.repayments, asOf) };
+}
+
+/** Is a repayment due today or overdue still without its voucher? Throws when it cannot be read. */
+export async function tfRepaymentOwed(sb: TfDueClient, companyId: number, today: string): Promise<boolean> {
+  const open = await loadOpenTfDues(sb, companyId, today);
+  if (!open.ok) throw new Error(open.reason);
+  return tfDuesToRepayNow(open.dues).length > 0;
 }

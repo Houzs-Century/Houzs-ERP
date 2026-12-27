@@ -116,7 +116,7 @@ type Screen =
   | { t: "autocount-sync" }
   | { t: "venture-portal-feed" }
   | { t: "change-log" }
-  | { t: "driver-problems"; view?: "open" | "done" }
+  | { t: "driver-problems"; view?: "open" | "done"; focusId?: string; fromInbox?: true }
   | { t: "new-so"; mode: "new" | "edit" | "edit-draft"; docNo?: string; scanPrefill?: MobileScanPrefill; addLine?: boolean; convertFrom?: MobileConvertPrefill; loaner?: { kind: "cn" | "co"; key: string } }
   | { t: "scan" }
   | { t: "scan-pi" }
@@ -149,7 +149,7 @@ type Screen =
   | { t: "last-mile-board" }
   | { t: "pms"; projectId?: number }
   | { t: "pms-defects" }
-  | { t: "mail" }
+  | { t: "mail"; openId?: string; fromInbox?: true }
   | { t: "roles" }
   | { t: "titles" }
   | { t: "announcements" }
@@ -574,8 +574,16 @@ function MobileAppInner() {
     setScreen({ t: "punch", view, focusId: n.id, fromInbox: true });
   };
 
-  const openApproval = (a: NoticeApproval, link: SystemNoticeLink) => {
+  const openApproval = (a: NoticeApproval | null, link: SystemNoticeLink) => {
     if (opensElsewhere(link, getActiveCompanyId())) return window.location.assign(inItsCompany(link));
+    const project = /^\/projects\/(\d+)$/.exec(link.to);
+    if (project) return setScreen({ t: "pms", projectId: Number(project[1]) });
+    const thread = /^\/mail-center(?:\/(.+))?$/.exec(link.to);
+    if (thread) return setScreen({ t: "mail", openId: thread[1], fromInbox: true });
+    if (!a) return openFullPage(link.to);
+    if ((a.kind === "post" || a.kind === "team") && a.docId) return setScreen({ t: "announcement", id: a.docId });
+    if (a.kind === "case") return setScreen(a.docId ? { t: "service", opened: { id: Number(a.docId), backLabel: "Notifications", returnTo: { t: "inbox" } } } : { t: "service" });
+    if (a.kind === "problem" && a.docId) return setScreen({ t: "driver-problems", view: a.at ? "done" : "open", focusId: a.docId, fromInbox: true });
     if (a.kind === "so" && a.docNo) return setScreen({ t: "so-detail", docNo: a.docNo, fromInbox: true });
     if (a.kind === "po" && a.docId) return setScreen({ t: "po-amendment-detail", id: a.docId, fromInbox: true });
     if (a.kind === "cancel" && a.docId) return setScreen({ t: "amendments", focusId: a.docId, fromInbox: true });
@@ -712,7 +720,7 @@ function MobileAppInner() {
     const mayRead = can("*") || can("scm.venture_portal.read") || can("settings.manage");
     overlay = !mayRead ? <TabLocked title="Venture Portal Feed" /> : <MobileVenturePortalFeed onBack={back} />;
   }
-  else if (screen.t === "driver-problems") overlay = <MobileDriverProblems view={screen.view ?? "open"} onView={(view) => setScreen({ t: "driver-problems", view })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenCase={canService ? openCaseFrom("Delivery Problems") : null} />;
+  else if (screen.t === "driver-problems") overlay = <MobileDriverProblems view={screen.view ?? "open"} focusId={screen.focusId ?? null} onView={(view) => setScreen({ ...screen, view })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenCase={canService ? openCaseFrom("Delivery Problems") : null} />;
   else if (screen.t === "new-so") overlay = <MobileNewSO mode={screen.mode} docNo={screen.docNo} scanPrefill={screen.scanPrefill} convertFrom={screen.convertFrom} loaner={screen.loaner} openAddLine={screen.addLine === true} onBack={back} onSaved={(d) => setScreen({ t: "so-detail", docNo: d })} />;
   else if (screen.t === "scan") overlay = <MobileScan onBack={back} onDrafted={onScanDrafted} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
   else if (screen.t === "scan-pi") overlay = <MobileScanInvoice onBack={back} onOpenPi={() => setScreen({ t: "module", key: "purchase-invoices", title: "Purchase Invoices" })} />;
@@ -902,7 +910,7 @@ function MobileAppInner() {
       onOpenProject={(id) => setScreen({ t: "pms", projectId: id })}
     />
   );
-  else if (screen.t === "mail") overlay = <MobileMailCenter onBack={back} />;
+  else if (screen.t === "mail") overlay = <MobileMailCenter key={screen.openId} onBack={back} initialOpenId={screen.openId ?? null} />;
   else if (screen.t === "roles") overlay = can("roles.read") ? <MobileRoles onBack={back} /> : <TabLocked title="Roles" />;
   else if (screen.t === "titles") overlay = can("users.read") ? <MobileTitles onBack={back} /> : <TabLocked title="Titles" />;
   else if (screen.t === "announcements") overlay = <MobileAnnouncements onBack={back} initialOpenId={null} onOpenNotifications={openNotifications} />;
