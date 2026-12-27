@@ -80,6 +80,7 @@ export async function sendServiceCaseReceivedAck(env: Env, c: AssrAckCase): Prom
     const res = await postConnectContact(
       env,
       buildServiceCaseReceived(phone, String(c.customerName ?? ""), String(c.soNo ?? ""), c.assrNo),
+      c.companyCode,
     );
     if (!res.ok) {
       console.error(`[assr.create] Connect ack failed (${c.assrNo}): ${res.error}`);

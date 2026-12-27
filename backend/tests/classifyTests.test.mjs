@@ -240,6 +240,8 @@ const MUST_GATE_MERGE = [
   "tests/sofaComboAccessories.test.ts",
   "tests/sofaLengthPieces.test.ts",
   "tests/migrationNumbers.test.ts",
+  /* The app-store review account's password is handed to strangers: a route that slips past its allow-list must stop the merge. */
+  "tests/storeReviewLock.test.ts",
   /* A bucket holding a label that is not in the enum makes the tab 500 AND its
      count fall silently to 0 — 37 delivery orders were unreachable in
      production on 2026-08-17 with every number on screen looking settled. It is

@@ -1,0 +1,82 @@
+# Store review lock
+
+Apple and Google need a sign-in that shows invented data only. Two Worker
+settings turn this on. **While both are absent nothing changes for anybody.**
+
+| setting | names | absent |
+| --- | --- | --- |
+| `STORE_REVIEW_EMAIL` | the one login that is held to the list below (trimmed, any letter case) | matches nobody |
+| `STORE_REVIEW_COMPANY_CODE` | the demo company whose documents are never sent anywhere (`DEMO`) | matches nothing |
+
+Neither value belongs in this repository or in `wrangler.toml`.
+
+## The account: deny by default
+
+The list is `STORE_REVIEW_ALLOWED` in `backend/src/services/storeReviewGate.ts`:
+sign in, me, sign out, forgot password and the invite or reset link, own
+companies, and the calls behind the phone's delivery run, job stop, proof of
+delivery, trip location and Punch In / Out. Everything else answers 403 with
+code `store_review_scope`, so a route added later is shut without being listed.
+
+It is checked twice:
+
+- `storeReviewGate`, registered in `index.ts` ahead of every mount, which also
+  holds the route groups mounted before the sign-in middleware (`/api/auth`
+  account changes, `/api/mcp`, `/api/pos`, `/api/totp` and the rest).
+- `middleware/auth.ts`, on the user it has verified (session pass, session and
+  AI Connector token).
+
+The user always comes from the session, never from a header or the body.
+`backend/tests/storeReviewLock.test.ts` asks every registered route with the
+review account's session and fails if one outside the list answers anything but
+the refusal. It runs in the required check.
+
+Accepting the invite gives this account **no company mailbox**
+(`provisionPersonalMailbox`).
+
+A screen that needs a new call for this account: add the line to the list, and
+ask first what shared rows the answer carries. Drivers, helpers, lorries, GPS
+and announcements are shared by all companies.
+
+### What looks empty or refuses for this account
+
+Notifications and announcements, IT Support, menu counters, the Profile tab's
+staff, sales and service-case figures, the postcode area label on delivery stops,
+and company branding. Password change, sign out everywhere, two-step setup,
+and applying for or cancelling overtime, leave or a punch correction are
+refused. Not walked through in a browser.
+
+## The demo company: nothing is sent
+
+| channel | where it is held |
+| --- | --- |
+| WhatsApp through Connect | `postConnectContact` (`services/connect.ts`) |
+| Email other than a member invite or password reset | `sendEmail` (`services/email.ts`) |
+| AutoCount write-back | `dispatchOne` (`scm/lib/autocount-outbox.ts`): the row is marked skipped |
+| Venture Portal order feed | `drainVenturePortalOutbox` |
+| Venture Portal catalogue, attendance, commission, retail | `companiesFor` |
+| Delivery-problem notice to the Operation desks | `notifyDeliveryProblem` |
+
+If the setting is on and the company list cannot be read, the sender holds the
+message back and records why.
+
+Not held, because the review account cannot reach them: other in-app notices and
+the lorry reminders pushed to phones (the demo data has no lorry). Anyone given
+the DEMO company besides this account is outside what was checked.
+
+## Setting it up, in order
+
+1. Deploy this code.
+2. Set the two Worker settings.
+3. `backend/scripts/setup-store-review-demo.mjs`, `MODE=plan` first, then
+   `MODE=apply`. It needs `DATABASE_URL` and `STORE_REVIEW_EMAIL`. It has not
+   been run against any database.
+4. Press **Forgot password** for that address and set the password from the
+   mail. No mail arrives if the password reset email switch is off.
+5. The same script with `STEP=retire-driver`, so the Fleet driver row the login
+   was given leaves the real pickers. Until then that row is visible to staff.
+6. Sign in on a phone and walk the delivery and punch screens.
+
+Do not invite this account from the Team screen: it puts a new member in Houzs
+Century unless another company is picked. Keep the position Outsource
+Transporter: it keeps the account out of the default staff list.

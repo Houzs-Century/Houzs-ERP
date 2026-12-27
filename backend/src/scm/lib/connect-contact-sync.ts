@@ -219,7 +219,7 @@ export async function runScheduledConnectSync(
       companyCode: companyId != null ? codeByCompany.get(companyId) ?? null : null,
       callbackUrl,
     });
-    const result = await postConnectContact(env, contact, { expectTrigger: false });
+    const result = await postConnectContact(env, contact, companyId, { expectTrigger: false });
     const batchId = crypto.randomUUID();
     const groupDocs = groupRows.map((r) => String(r.doc_no));
     try {

@@ -165,6 +165,7 @@ import assistant from "./routes/assistant";
 import { caseTrack } from "./middleware/caseTrack";
 import { supplierTrack } from "./middleware/supplierTrack";
 import { dbInject, withPgDb } from "./middleware/db";
+import { storeReviewGate } from "./services/storeReviewGate";
 import { companyContext } from "./middleware/companyContext";
 import { publicDoScan } from "./routes/publicDoScan";
 import { printPreviewUpload, publicPrintPreview, sweepExpiredPrintPreviews } from "./routes/printPreview";
@@ -279,6 +280,7 @@ app.use(
 
 app.use("*", servedFiles);
 app.use("*", dbInject);
+app.use("*", storeReviewGate);
 
 app.get("/", (c) => c.json({ ok: true, service: "autocount-sync-api" }));
 // `sha` is the commit this Worker was built from — the deploy-watchdog compares
