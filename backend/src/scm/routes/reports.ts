@@ -18,7 +18,7 @@ import { LOCATION_MAP } from '../../services/autocount-master-maps';
 import { salesJdDenial } from '../../services/salesJdAccess';
 import { resolveSalesScopeIds } from '../lib/salesScope';
 import { SO_FINANCE_KEYS, SO_ITEM_FINANCE_KEYS } from '../lib/finance-keys';
-import { soPaidSen, soPaidInputsOf } from '../shared/so-outstanding';
+import { signedBalanceSen, soPaidSen, soPaidInputsOf } from '../shared/so-outstanding';
 import {
   parseStage, parseDateBasis, dayInWindow, fairReportAccess, fairSoMoney, depositByTender, paymentMethodsUsed,
   belowDeposit, fairBalanceSen, doCostTotal, siCostTotal, siGoodsTotals, marginPct, resolveDateWindow,
@@ -67,7 +67,7 @@ reports.get('/sales-order-detail-listing', async (c) => {
       .select(`
         id, doc_no, line_date, debtor_code, debtor_name, agent, item_group, item_code,
         description, description2, uom, location, qty, unit_price_sen, discount_sen,
-        total_sen, tax_sen, total_inc_sen, balance_sen, payment_status, venue,
+        total_sen, tax_sen, total_inc_sen, venue,
         branding, remark, cancelled, variants, created_at,
         unit_cost_sen, line_cost_sen, line_margin_sen,
         divan_height_inches, leg_height_inches, custom_specials,
@@ -76,7 +76,7 @@ reports.get('/sales-order-detail-listing', async (c) => {
           phone, address1, address2, address3, address4,
           currency, status, remark2, remark3, remark4, note,
           sales_exemption_expiry, approval_code,
-          local_total_sen, balance_sen, deposit_sen,
+          local_total_sen, deposit_sen,
           mattress_sofa_sen, bedframe_sen, accessories_sen, others_sen, service_sen,
           mattress_sofa_cost_sen, bedframe_cost_sen, accessories_cost_sen, others_cost_sen, service_cost_sen,
           total_cost_sen, total_margin_sen, margin_pct_basis,
@@ -97,6 +97,7 @@ reports.get('/sales-order-detail-listing', async (c) => {
     } else {
       q = q.order('line_date', { ascending: false });
     }
+    q = q.order('doc_no', { ascending: false }).order('line_no', { ascending: true, nullsFirst: false }).order('id');
     return q.range(pFrom, pTo);
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
@@ -127,7 +128,7 @@ reports.get('/sales-order-detail-listing', async (c) => {
       .from('mfg_sales_order_payments')
       .select('so_doc_no, amount_sen, paid_at, account_sheet, approval_code, collected_by')
       .in('so_doc_no', batch), c)
-      .range(pFrom, pTo));
+      .order('id').range(pFrom, pTo));
     if (payErr) return c.json({ error: 'load_failed', reason: payErr.message }, 500);
     for (const p of paymentTotals ?? []) {
       const row = p as {
@@ -191,7 +192,11 @@ reports.get('/sales-order-detail-listing', async (c) => {
       flat.currency = h.currency ?? 'MYR';
       flat.status   = h.status   ?? null;
       flat.customer_delivery_date = h.customer_delivery_date ?? null;
-      flat.paid_total_sen = paidByDoc.get(r.doc_no) ?? 0;
+      const paidSen = paidByDoc.get(r.doc_no) ?? 0;
+      const totalSen = Number(h.local_total_sen ?? 0);
+      flat.paid_total_sen = paidSen;
+      const live = !['DRAFT', 'CANCELLED'].includes(String(h.status ?? '').toUpperCase());
+      flat.balance_sen = live && totalSen > 0 ? signedBalanceSen(totalSen, paidSen) : 0;
       const variantsObj = (r.variants ?? null) as Record<string, unknown> | null;
       const vStr = (k: string): string | null => {
         const v = variantsObj?.[k];
@@ -231,6 +236,12 @@ reports.get('/sales-order-detail-listing', async (c) => {
       if (deliveryDateTo   && (!dd || dd > deliveryDateTo))   return false;
       return true;
     });
+
+  const balanceShown = new Set<unknown>();
+  for (const r of rows) {
+    if (balanceShown.has(r.doc_no)) r.balance_sen = null;
+    balanceShown.add(r.doc_no);
+  }
 
   gateReportFinance(c, rows);
 
