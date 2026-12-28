@@ -48,7 +48,9 @@ copy in `frontend/src/vendor/shared/hr-trip-pay.ts`), `backend/src/routes/lib/hr
 - Stops of our own lorry runs in the month (outsourced and cancelled runs, cancelled DOs
   left out); crew from the DO's crew record, else the run's; crew matched to employees
   by user id, else by name (`trip_names`, then the full name, then the same words in
-  another order when that fits one employee only; a different spelling stays unmatched).
+  another order when that fits one employee only, then the short or full name on the
+  employee's own Fleet driver / helper row; a name two Fleet rows of different logins
+  carry, or a different spelling, stays unmatched).
 - Delivery orders (`deliveryOrderRows`): SO deliveries reach Last Mile through the DO
   crew record, not trip stops, so each DO our own lorries ran is a Delivery order row
   (`source_ref` `do:<id>`): date = the day Last Mile shows it on the lorry (`doRunDate`:
