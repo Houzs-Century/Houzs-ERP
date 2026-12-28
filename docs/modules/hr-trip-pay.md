@@ -56,7 +56,7 @@ copy in `frontend/src/vendor/shared/hr-trip-pay.ts`), `backend/src/routes/lib/hr
   DO's driver; a seat with no master id keeps the typed name), crew size from that crew.
   Counted: shipped (not DRAFT / CANCELLED), a lorry on the crew. Left out: drop-ship, a
   3PL charge on the DO, an outsourced lorry (`is_internal` false), and a DO a live trip
-  stop carries (the stop is its row).
+  stop carries (the stop is its row), and a postage DO, which is not the SO's newest DO either.
 - Projects module Setup / Dismantle (`projects.setup_start_at` / `dismantle_start_at`,
   date = first 10 characters, company-scoped): one row per lorry of the phase's crew JSON
   (`setup_crew` / `dismantle_crew`), names matched by name; no crew = the legacy single

@@ -91,7 +91,7 @@ async function resetFixture(s: Sql): Promise<void> {
       do_date date, updated_at timestamptz NOT NULL DEFAULT now(),
       ctn text, em_delivery_status text, consignment_no text, vessel_voyage text,
       etd_port_klang date, eta_arriving_port text, arrives_em_warehouse_date date,
-      bs_delivery_date date, esb_remarks text, bs_remarks text
+      bs_delivery_date date, esb_remarks text, bs_remarks text, delivery_type text
     );
     CREATE TABLE scm.mfg_sales_order_items (
       id uuid PRIMARY KEY, doc_no text NOT NULL, item_group text, item_code text, stock_status text NOT NULL DEFAULT 'PENDING',
@@ -546,7 +546,12 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
         ('HC-DO-WB-1b', 'HC-SO-WB-1', 'CANCELLED', '2026-10-09', NULL, NULL),
         ('HC-DO-WB-2x', 'HC-SO-WB-2', 'CANCELLED', '2026-10-02', NULL, NULL),
         ('2990-DO-WB-3', '2990-SO-WB-3', 'LOADED', '2026-10-03', NULL, NULL);
+      INSERT INTO scm.delivery_orders (do_number, so_doc_no, status, do_date, ctn, delivery_type) VALUES
+        ('HC-DO-WB-1p', 'HC-SO-WB-1', 'LOADED', '2026-10-15', 'PARCEL', 'POSTAGE'),
+        ('HC-DO-WB-2p', 'HC-SO-WB-2', 'LOADED', '2026-10-15', 'PARCEL', 'POSTAGE');
+      UPDATE scm.delivery_orders SET ctn = '7' WHERE do_number = 'HC-DO-WB-1a';
     `);
+    const sheetCtn = async () => (await sql.unsafe(toPgPlaceholders(feedFullByDocNosSql(2)), [1, 'HC-SO-WB-1', 'HC-SO-WB-2'] as never[]) as unknown as Array<{ doc_no: string; ctn: string | null }>).map((r) => [r.doc_no, r.ctn]).sort();
     try {
       const sqlText = toPgPlaceholders(emTransporterUpdateSql(3));
       // One row each: WB-1 (has a live DO), WB-2 (only a cancelled DO -> skipped),
@@ -563,6 +568,8 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
       const hit = (await sql.unsafe(sqlText, binds as never[])) as unknown as Array<{ sheet_doc_no: string; so_doc_no: string }>;
       // Only WB-1 is written: WB-2 has no live DO, 2990 is another company.
       expect(hit.map((r) => r.sheet_doc_no)).toEqual(['SO-WB-1']);
+      expect(await sheetCtn()).toEqual([['HC-SO-WB-1', '7'], ['HC-SO-WB-2', null]]);
+      expect(await sql`SELECT consignment_no FROM scm.delivery_orders WHERE delivery_type = 'POSTAGE'`).toEqual([{ consignment_no: null }, { consignment_no: null }]);
       const [do1] = await sql`SELECT consignment_no, vessel_voyage, etd_port_klang::text AS etd, eta_arriving_port, arrives_em_warehouse_date::text AS arr, em_delivery_status, esb_remarks, bs_delivery_date::text AS bsd, bs_remarks FROM scm.delivery_orders WHERE do_number = 'HC-DO-WB-1a'`;
       expect(do1).toEqual({
         consignment_no: 'NEW-CONSIGN', vessel_voyage: 'DANUM 9', etd: '2026-10-20', eta_arriving_port: 'KK PORT',

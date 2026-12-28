@@ -1,3 +1,4 @@
+import { isPostageDo, lorryDosOnly } from './delivery-type';
 import { effectiveSoDelivery } from '../shared';
 import { doHasArrived } from '../shared/do-shipped-states';
 import { scopeToAllowedCompanies, type CompanyScopeCtx } from './companyScope';
@@ -7,8 +8,8 @@ import { paginateAll } from './paginate-all';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client, untyped like every route helper
 type Sb = any;
 
-export type LiveDo = { id: string; do_number: string | null; so_doc_no: string | null; company_id: number | null; status: string | null; amended_delivery_date: string | null; delivered_at: string | null; do_date: string | null };
-const LIVE_DO_COLS = 'id, do_number, so_doc_no, company_id, status, amended_delivery_date, delivered_at, do_date';
+export type LiveDo = { id: string; do_number: string | null; so_doc_no: string | null; company_id: number | null; status: string | null; amended_delivery_date: string | null; delivered_at: string | null; do_date: string | null; delivery_type: string | null };
+const LIVE_DO_COLS = 'id, do_number, so_doc_no, company_id, status, amended_delivery_date, delivered_at, do_date, delivery_type';
 
 /** One delivery order within the caller's granted companies, or null. */
 export async function grantedDo(c: CompanyScopeCtx, sb: Sb, doId: string): Promise<LiveDo | null> {
@@ -17,11 +18,11 @@ export async function grantedDo(c: CompanyScopeCtx, sb: Sb, doId: string): Promi
   return (data as LiveDo | null) ?? null;
 }
 
-/** An order's delivery orders that are not cancelled, oldest first. */
-export async function liveDosOfSo(c: CompanyScopeCtx, sb: Sb, soDocNo: string): Promise<LiveDo[]> {
+/** An order's delivery orders that are not cancelled, oldest first: its lorry DOs, or its postage DOs too. */
+export async function liveDosOfSo(c: CompanyScopeCtx, sb: Sb, soDocNo: string, kinds: 'lorry' | 'both'): Promise<LiveDo[]> {
   const { data, error } = await scopeToAllowedCompanies(sb.from('delivery_orders').select(LIVE_DO_COLS).eq('so_doc_no', soDocNo), c).order('created_at').order('id');
   if (error) throw new Error(error.message);
-  return ((data ?? []) as LiveDo[]).filter((d) => String(d.status ?? '').toUpperCase() !== 'CANCELLED');
+  return ((data ?? []) as LiveDo[]).filter((d) => String(d.status ?? '').toUpperCase() !== 'CANCELLED' && (kinds === 'both' || !isPostageDo(d)));
 }
 
 /** The sales order's delivery date (amended, else the customer's), or null. */
@@ -45,7 +46,7 @@ function dayKept(d: LiveDo, newest: boolean, soDate: string | null): string | nu
  *  with it - all of them when only the Balance moves, else the ones that already arrived. A sole delivery order
  *  drops its own date instead, so the order's new date shows. Returns the delivery orders that follow the new date. */
 export async function settleDosBeforeSoDate(c: CompanyScopeCtx, sb: Sb, soDocNo: string, balanceOnly: boolean): Promise<LiveDo[]> {
-  const live = await liveDosOfSo(c, sb, soDocNo);
+  const live = await liveDosOfSo(c, sb, soDocNo, 'lorry');
   if (!balanceOnly && live.length === 1) {
     if (live[0]!.amended_delivery_date) await setOwnDate(c, sb, live[0]!.id, null);
     return live;
@@ -65,7 +66,7 @@ export async function settleDosBeforeSoDate(c: CompanyScopeCtx, sb: Sb, soDocNo:
 /** Live delivery orders with their own date that `keep` accepts, across the granted companies: their order numbers. */
 export async function soDocsByDoOwnDate(c: CompanyScopeCtx, sb: Sb, narrow: (q: Sb) => Sb, keep: (date: string) => boolean): Promise<{ docs: string[]; error: { message: string } | null }> {
   const { data, error } = await paginateAll<{ so_doc_no: string | null; amended_delivery_date: string | null }>((from, to) =>
-    narrow(scopeToAllowedCompanies(sb.from('delivery_orders').select('so_doc_no, amended_delivery_date').neq('status', 'CANCELLED').not('amended_delivery_date', 'is', null), c)).order('id').range(from, to));
+    narrow(lorryDosOnly<Sb>(scopeToAllowedCompanies(sb.from('delivery_orders').select('so_doc_no, amended_delivery_date').neq('status', 'CANCELLED').not('amended_delivery_date', 'is', null), c))).order('id').range(from, to));
   if (error) return { docs: [], error };
   return { docs: [...new Set((data ?? []).filter((d) => d.so_doc_no && keep(String(d.amended_delivery_date).slice(0, 10))).map((d) => String(d.so_doc_no)))], error: null };
 }
@@ -76,7 +77,7 @@ export async function ownDatesByDoc(c: CompanyScopeCtx, sb: Sb, docs: readonly s
   if (docs.length === 0) return { dates, error: null };
   const wanted = new Set(docs);
   const { data, error } = await paginateAll<{ so_doc_no: string | null; amended_delivery_date: string | null }>((from, to) =>
-    scopeToAllowedCompanies(sb.from('delivery_orders').select('id, so_doc_no, amended_delivery_date').neq('status', 'CANCELLED'), c).order('created_at').order('id').range(from, to));
+    lorryDosOnly<Sb>(scopeToAllowedCompanies(sb.from('delivery_orders').select('id, so_doc_no, amended_delivery_date').neq('status', 'CANCELLED'), c)).order('created_at').order('id').range(from, to));
   if (error) return { dates, error };
   for (const d of data ?? []) {
     const doc = d.so_doc_no ?? '';

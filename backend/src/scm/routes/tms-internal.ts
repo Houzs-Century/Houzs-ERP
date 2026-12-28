@@ -9,13 +9,16 @@ import { stockTxOver } from '../lib/stock-post-tx';
 import { createPostageDrafts, type PostageDraftDeps, type PostageDraftRules } from '../lib/tms-postage-drafts';
 import { isUuid, parsePostageDrafts, type PostageParcel } from '../lib/tms-postage-drafts-parse';
 import { repeatedPostageDrafts } from '../lib/tms-postage-repeat';
-import { checkDoStockAvailability, finishDoShips, loadSoHeaderForConversion, resolveShipCommitments, shipDoInTx } from './delivery-orders-mfg';
+import { checkDoStockAvailability, finishDoShips, loadSoHeaderForConversion, resolveShipCommitments, returnDoRacksOnCancel, reverseInventoryCore, shipDoInTx } from './delivery-orders-mfg';
 import { confirmPostageDos, parseConfirmPostage } from '../lib/tms-postage-confirm';
 import { markPostagePickedUp, parsePickedUp } from '../lib/tms-postage-picked-up';
+import { cancelPostageDo, parseCancel } from '../lib/tms-postage-cancel';
+import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { maybeSendDeliveryOrderEmail } from '../lib/do-email';
 import { parseDoIds, readPostageDoLines } from '../lib/tms-postage-do-lines';
 import { readCompanyWarehouses } from '../lib/tms-warehouses';
 import { readSoPostageDos } from '../lib/tms-so-postage-dos';
+import { parseTmsAlert, raiseTmsAlert } from '../lib/tms-alerts';
 
 /** What every /internal/tms handler knows about the call. */
 export type TmsInternalVars = {
@@ -171,4 +174,32 @@ tmsInternal.post('/delivery-orders/:doId/picked-up', async (c) => {
     emailCustomer: (sb, id) => maybeSendDeliveryOrderEmail(sb, c.env, id),
   }, doId, parsed.pickedUpAt);
   return done.ok ? c.json(done.result) : tmsError(c, done.status, done.error, done.message);
+});
+
+tmsInternal.post('/delivery-orders/:doId/cancel', async (c) => {
+  const doId = c.req.param('doId').toLowerCase();
+  if (!isUuid(doId)) return tmsError(c, 400, 'invalid_body', 'The DO id is not a UUID');
+  const parsed = parseCancel(jsonOf(await c.req.text()));
+  if (!parsed.ok) return tmsError(c, 400, 'invalid_body', parsed.message);
+  const url = resolveDatabaseUrl(c.env);
+  if (!url) return tmsError(c, 503, 'database_unavailable', 'The database is not available. Nothing was cancelled');
+  const done = await cancelPostageDo({
+    sb: getSupabaseService(c.env),
+    runTx: stockTxOver(getSql(url)),
+    companyId: c.get('companyId'),
+    actor: c.get('actor'),
+    rules: {
+      reverseStock: reverseInventoryCore,
+      settleReturnedCost: reconcileUncostedAfterIn,
+      returnRacks: (tx, id, doNumber, by, companyId) => returnDoRacksOnCancel(tx, id, doNumber, by, companyId, 'cancel'),
+    },
+  }, doId, parsed.reason);
+  return done.ok ? c.json(done.result) : tmsError(c, done.status, done.error, done.message);
+});
+
+tmsInternal.post('/alerts', async (c) => {
+  const parsed = parseTmsAlert(jsonOf(await c.req.text()));
+  if (!parsed.ok) return tmsError(c, 400, 'invalid_body', parsed.message);
+  const result = await raiseTmsAlert(c.env, getSupabaseService(c.env), c.get('companyId'), parsed.alert);
+  return result ? c.json(result) : tmsError(c, 404, 'not_found_in_company', 'This company has no such delivery order.');
 });

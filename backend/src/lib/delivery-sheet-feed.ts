@@ -12,6 +12,7 @@
  * Kept free of Hono so the SQL runs in tests-pg against real Postgres and the
  * mapper runs in a plain unit test.
  */
+import { lorryDoSql } from "../scm/lib/delivery-type";
 import { LOCATION_MAP } from "../services/autocount-master-maps";
 import { bookSpellingOrOwn, resolveAcAgent } from "../services/autocount-writeback";
 import { soStreetTail, soTownLines } from "../services/autocount-address-fit";
@@ -155,7 +156,7 @@ const FEED_BASE_SQL = `
                  FROM scm.delivery_orders GROUP BY so_doc_no) dos ON dos.so_doc_no = so.doc_no
     LEFT JOIN LATERAL (SELECT d2.ctn, d2.em_delivery_status FROM scm.delivery_orders d2
                         WHERE d2.so_doc_no = so.doc_no
-                          AND upper(COALESCE(d2.status::text, '')) NOT IN ('DRAFT', 'CANCELLED')
+                          AND upper(COALESCE(d2.status::text, '')) NOT IN ('DRAFT', 'CANCELLED') AND ${lorryDoSql("d2")}
                         ORDER BY d2.do_date DESC NULLS LAST, d2.id DESC LIMIT 1) ldo ON TRUE
     LEFT JOIN (SELECT i.doc_no, string_agg(DISTINCT po.po_number, ', ') AS po_numbers
                  FROM scm.mfg_sales_order_items i
@@ -344,7 +345,7 @@ v2 AS (
     JOIN LATERAL (
       SELECT dd.id FROM scm.delivery_orders dd
        WHERE dd.so_doc_no = so.so_doc_no
-         AND upper(COALESCE(dd.status::text, '')) NOT IN ('DRAFT', 'CANCELLED')
+         AND upper(COALESCE(dd.status::text, '')) NOT IN ('DRAFT', 'CANCELLED') AND ${lorryDoSql("dd")}
        ORDER BY dd.do_date DESC NULLS LAST, dd.id DESC LIMIT 1
     ) d2 ON TRUE
 ),

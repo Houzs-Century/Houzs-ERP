@@ -62,6 +62,13 @@ describe('an SO with a parcel still on its way (Houzs-TMS D3)', () => {
     expect(statuses(sb)).toEqual({ [no(1)]: 'DELIVERED' });
   });
 
+  test.each([['POSTAGE', 'DELIVERED'], ['LORRY', 'SHIPPED'], [null, 'SHIPPED']])('another DO of type %s with a later day: the SO is %s today', async (type, status) => {
+    const sb = world([{ n: 1, day: '2026-12-18' }]);
+    parcel(sb, 'DELIVERED', { delivery_type: type, do_date: '2026-12-30', customer_delivery_date: '2026-12-30' });
+    await deliverDueShippedOrders(sb, TODAY, null, ALL);
+    expect(statuses(sb)).toEqual({ [no(1)]: status });
+  });
+
   test('the parcel is under another SO but carries goods of this one', async () => {
     const sb = world([{ n: 1, day: '2026-12-18' }]);
     parcel(sb, 'IN_TRANSIT', { so_doc_no: no(7) });

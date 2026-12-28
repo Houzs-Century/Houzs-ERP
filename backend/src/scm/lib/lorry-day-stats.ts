@@ -12,6 +12,7 @@
    orders a lorry carried.
 
    company-scope: the shared fleet's runs, read whole like lorry-day-runs.ts. */
+import { lorryDosOnly } from './delivery-type';
 import type { SupabaseClient as SupabaseClientGeneric } from '@supabase/supabase-js';
 import { chunkIn, paginateAll } from './paginate-all';
 import { kmFromFixes, myDayWindow, oneTracker, type Fix } from './lorry-km';
@@ -108,7 +109,7 @@ async function loadStopTaps(sb: SupabaseClient, refs: readonly string[], withWin
   type Row = { id: string; so_doc_no: string; status: string | null; time_range?: string | null; departure_at: string | null; arrival_at: string | null; delivered_at: string | null };
   const cols = `id, so_doc_no, status, departure_at, arrival_at, delivered_at${withWindow ? ', time_range' : ''}`;
   const dos = await need('dos', chunkIn<Row>([...refs], (b, lo, hi) =>
-    sb.from('delivery_orders').select<string, Row>(cols).in('so_doc_no', b).order('id').range(lo, hi)));
+    lorryDosOnly(sb.from('delivery_orders').select<string, Row>(cols).in('so_doc_no', b)).order('id').range(lo, hi)));
   const taps = new Map<string, StopTaps>();
   for (const d of dos) {
     const st = (d.status ?? '').toUpperCase();

@@ -15,6 +15,7 @@
    company-scope: the lorry fleet is one shared master across companies and a lorry's
    day is one physical run, so the run is read across companies and kept under the
    company most of its orders belong to. */
+import { lorryDosOnly } from './delivery-type';
 import type { SupabaseClient as SupabaseClientGeneric } from '@supabase/supabase-js';
 import { chunkIn } from './paginate-all';
 import { googleCacheCutoff, isPastGoogleWindow } from './google-cache-expiry';
@@ -170,13 +171,13 @@ export async function loadDayRuns(sb: SupabaseClient, env: Env, date: string): P
       sb.from('trip_stops').select('trip_id, do_id, stop_no').in('trip_id', b).order('trip_id').range(from, to)));
 
   const tripDoIds = [...new Set(stopRows.map((s) => s.do_id).filter((x): x is string => !!x))];
-  const tripDos = await need('tripDos', chunkIn<{ id: string; so_doc_no: string | null }>(tripDoIds, (b, from, to) => sb.from('delivery_orders').select('id, so_doc_no').in('id', b).order('id').range(from, to)));
+  const tripDos = await need('tripDos', chunkIn<{ id: string; so_doc_no: string | null }>(tripDoIds, (b, from, to) => lorryDosOnly(sb.from('delivery_orders').select('id, so_doc_no').in('id', b)).order('id').range(from, to)));
   const docByDo = new Map(tripDos.map((d) => [d.id, d.so_doc_no ?? '']));
   const { data: dueRows, error: dErr } = await sb.from('mfg_sales_orders').select('doc_no')
     .neq('status', 'DRAFT').neq('status', 'CANCELLED')
     .or(`amended_delivery_date.eq.${date},and(amended_delivery_date.is.null,customer_delivery_date.eq.${date})`);
   fail('sales orders due', dErr);
-  const { data: ownRows, error: oErr } = await sb.from('delivery_orders').select('so_doc_no').eq('amended_delivery_date', date).neq('status', 'CANCELLED');
+  const { data: ownRows, error: oErr } = await lorryDosOnly(sb.from('delivery_orders').select('so_doc_no').eq('amended_delivery_date', date).neq('status', 'CANCELLED'));
   fail('delivery orders due', oErr);
   const dueDocs = new Set(((dueRows ?? []) as Array<{ doc_no: string }>).map((r) => String(r.doc_no)));
   const candidates = new Set([...dueDocs, ...((ownRows ?? []) as Array<{ so_doc_no: string | null }>).map((r) => r.so_doc_no ?? '')].filter(Boolean));
@@ -187,7 +188,7 @@ export async function loadDayRuns(sb: SupabaseClient, env: Env, date: string): P
     sb.from('mfg_sales_orders').select('doc_no, company_id, status, address1, address2, postcode, customer_state, customer_country').in('doc_no', b).order('doc_no').range(from, to)));
   const soByDoc = new Map(soRows.filter((r) => !['DRAFT', 'CANCELLED'].includes(String(r.status))).map((r) => [String(r.doc_no), r]));
   const allDos = await need('allDos', chunkIn<RunDo>(docNos, (b, from, to) =>
-    sb.from('delivery_orders').select('id, so_doc_no, time_range, status, amended_delivery_date').in('so_doc_no', b).order('id').range(from, to)));
+    lorryDosOnly(sb.from('delivery_orders').select('id, so_doc_no, time_range, status, amended_delivery_date').in('so_doc_no', b)).order('id').range(from, to)));
   const latestDo = new Map<string, RunDo>();
   for (const d of allDos) latestDo.set(d.so_doc_no, d);
   const dueDos = dosDueOn(allDos, candidates, dueDocs, date);

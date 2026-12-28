@@ -11,6 +11,7 @@ import { loadBoardHeadSql, loadSoBoardMapsSql } from './delivery-board-sql';
 import { loadSoBoardMapsRest, type SoBoardMaps, type SoBoardHeader } from './delivery-board-maps';
 import { assembleSoOrders, type SoHeaderRow, type SoRowCtx } from './delivery-board-so-rows';
 import { kickOffBoardReads } from './delivery-planning-board-reads';
+import { sosGoneByPost } from './so-gone-by-post';
 import { planningPoNosByDoc } from './planning-po-nos';
 import type { Env, Variables } from '../env';
 
@@ -60,7 +61,7 @@ export async function loadBoardHead(
   if (whErr) return { stage: 'warehouses', err: whErr };
   const own = band && band !== 'invalid' ? await soDocsByDoOwnDate(c, sb, (q) => q, (d) => bandOf(d, today) === band.band) : { docs: [], error: null };
   if (own.error) return { stage: 'delivery_orders', err: own.error };
-  const { data: soRowsRaw, error: soErr } = await paginateAll<SoHeaderRow>((from, to) => bandFilter(onlyDocsFilter(
+  const { data: soRowsRead, error: soErr } = await paginateAll<SoHeaderRow>((from, to) => bandFilter(onlyDocsFilter(
     scopeToAllowedCompanies(
       sb.from('mfg_sales_orders')
         .select('doc_no, company_id, debtor_code, debtor_name, phone, status, delivery_state, agent, salesperson_id, venue, customer_state, customer_country, customer_delivery_date, sales_exemption_expiry, amend_date_from_customer, amended_delivery_date, amend_reason, amend_reason_from_customer, processing_date, so_date, address1, address2, postcode, building_type, local_total_sen, balance_sen, possession_date, house_type, replacement_disposal, referral, ref, customer_so_no, delivery_message_status, disposal_request, dp_remark, linked_ac_docno, customer_deliver_by_date, note')
@@ -72,10 +73,15 @@ export async function loadBoardHead(
     ).range(from, to), onlyDocs), band, today, orDocs(own.docs)),
   ); lap('dp-so-headers');
   if (soErr) return { stage: 'sales_orders', err: soErr };
-  const deliveredDocs = countDeliveredOnly ? (soRowsRaw ?? []).filter((r) => String(r.status ?? '').toUpperCase() === 'DELIVERED').map((r) => String(r.doc_no ?? '')) : [];
+  let soRowsRaw = soRowsRead ?? [];
+  try {
+    const byPost = await sosGoneByPost(c, sb, soRowsRaw.map((r) => String(r.doc_no ?? '')).filter(Boolean)); lap('dp-by-post');
+    soRowsRaw = soRowsRaw.filter((r) => !byPost.has(String(r.doc_no ?? '')));
+  } catch (err) { return { stage: 'postage_orders', err }; }
+  const deliveredDocs = countDeliveredOnly ? soRowsRaw.filter((r) => String(r.status ?? '').toUpperCase() === 'DELIVERED').map((r) => String(r.doc_no ?? '')) : [];
   const doDates = await ownDatesByDoc(c, sb, deliveredDocs);
   if (doDates.error) return { stage: 'delivery_orders', err: doDates.error };
-  return { ok: { regionCfg, whRows: whRows ?? [], soRowsRaw: soRowsRaw ?? [], deliveredDoDates: doDates.dates } };
+  return { ok: { regionCfg, whRows: whRows ?? [], soRowsRaw, deliveredDoDates: doDates.dates } };
 }
 
 export function kickOffRestBoardReads(

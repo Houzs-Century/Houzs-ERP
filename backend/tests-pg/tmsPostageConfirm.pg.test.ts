@@ -8,11 +8,12 @@ import { splitSqlStatements } from '../scripts/lib/split-sql.mjs';
 import { stockTxOver } from '../src/scm/lib/stock-post-tx';
 import { savedDoLockRefusal } from '../src/scm/lib/postage-goods-lock';
 import { confirmPostageDos, type ConfirmPostageDeps } from '../src/scm/lib/tms-postage-confirm';
+import { cancelPostageDo } from '../src/scm/lib/tms-postage-cancel';
 import { markPostagePickedUp } from '../src/scm/lib/tms-postage-picked-up';
-import { shipDoInTx } from '../src/scm/routes/delivery-orders-mfg';
+import { returnDoRacksOnCancel, reverseInventoryCore, shipDoInTx } from '../src/scm/routes/delivery-orders-mfg';
 import { autocommitClient } from './lib/autocommit-client';
 
-/** Contract endpoints 5 and 9 on real Postgres: the over-delivery guard of the migrations, and two calls at the same moment. */
+/** Contract endpoints 5, 7 and 9 on real Postgres: the over-delivery guard of the migrations, and two calls at the same moment. */
 const url = process.env.TEST_DATABASE_URL ?? '';
 const describePg = url ? describe : describe.skip;
 const DB = 'tms_postage_confirm';
@@ -29,6 +30,7 @@ const deps = (): ConfirmPostageDeps => ({
 });
 const statuses = async () => (await sql`SELECT status FROM scm.delivery_orders ORDER BY id`).map((r) => r.status);
 const units = async () => Number((await sql`SELECT sum(qty) AS n FROM scm.inventory_balances WHERE item_code = 'PILLOW'`)[0]!.n);
+const inLots = async () => Number((await sql`SELECT sum(qty_remaining) AS n FROM scm.inventory_lots`)[0]!.n);
 const outs = async () => Number((await sql`SELECT count(*) AS n FROM scm.inventory_movements WHERE movement_type = 'OUT'`)[0]!.n);
 
 async function addDo(n: number, soItem: number, qty: number) {
@@ -37,7 +39,7 @@ async function addDo(n: number, soItem: number, qty: number) {
 }
 async function stock(qty: number) {
   await sql`INSERT INTO scm.inventory_movements (company_id, movement_type, warehouse_id, item_code, variant_key, qty) VALUES (1, 'IN', ${WH}, 'PILLOW', '', ${qty})`;
-  await sql`INSERT INTO scm.inventory_lots (company_id, warehouse_id, item_code, variant_key, qty_remaining) VALUES (1, ${WH}, 'PILLOW', '', ${qty})`;
+  await sql`INSERT INTO scm.inventory_lots (company_id, warehouse_id, item_code, variant_key, qty_received, qty_remaining) VALUES (1, ${WH}, 'PILLOW', '', ${qty}, ${qty})`;
 }
 
 describePg('confirmPostageDos on Postgres', () => {
@@ -59,20 +61,23 @@ describePg('confirmPostageDos on Postgres', () => {
       CREATE TABLE scm.mfg_sales_order_items (id uuid PRIMARY KEY, company_id bigint, doc_no text, item_code text, item_group text, qty integer NOT NULL, cancelled boolean DEFAULT false, warehouse_id uuid, allocated_batch_no text);
       CREATE TABLE scm.delivery_orders (id uuid PRIMARY KEY, do_number text, company_id bigint, status text NOT NULL, on_hold boolean NOT NULL DEFAULT false, delivery_type text, so_doc_no text, warehouse_id uuid, courier_tracking_no text, courier_order_ref text, courier_status text,
         is_dropship boolean DEFAULT false, migrated_no_stock boolean DEFAULT false, updated_at timestamptz, dispatched_at timestamptz, delivered_at timestamptz);
-      CREATE TABLE scm.delivery_order_items (id uuid PRIMARY KEY, delivery_order_id uuid, company_id bigint, so_item_id uuid, item_code text, item_group text, description text, qty integer, variants jsonb, rack_id uuid, committed_po_batch_no text);
-      CREATE TABLE scm.delivery_returns (id uuid PRIMARY KEY, status text);
+      CREATE TABLE scm.delivery_order_items (id uuid PRIMARY KEY, delivery_order_id uuid, company_id bigint, so_item_id uuid, item_code text, item_group text, description text, qty integer, variants jsonb, rack_id uuid, committed_po_batch_no text, shipped_from jsonb);
+      CREATE TABLE scm.delivery_returns (id uuid PRIMARY KEY, status text, delivery_order_id uuid);
       CREATE TABLE scm.delivery_return_items (id uuid PRIMARY KEY, delivery_return_id uuid, do_item_id uuid, qty_returned integer);
       CREATE TABLE scm.consignment_delivery_order_items (id uuid PRIMARY KEY, so_item_id uuid, item_code text, qty integer, consignment_delivery_order_id uuid);
+      CREATE TABLE scm.sales_invoices (id uuid PRIMARY KEY, status text, delivery_order_id uuid);
+      CREATE TABLE scm.sales_invoice_items (id uuid PRIMARY KEY, sales_invoice_id uuid, do_item_id uuid);
       CREATE TABLE scm.warehouses (id uuid PRIMARY KEY, code text, company_id bigint, is_default boolean, is_loan boolean DEFAULT false);
       CREATE TABLE scm.warehouse_racks (id uuid PRIMARY KEY, rack text, warehouse_id uuid, company_id bigint, reserved boolean, status text, updated_at timestamptz);
-      CREATE TABLE scm.warehouse_rack_items (id uuid PRIMARY KEY, rack_id uuid, item_code text, variant_key text, qty integer, stocked_in_date date, company_id bigint);
+      CREATE TABLE scm.warehouse_rack_items (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), rack_id uuid NOT NULL REFERENCES scm.warehouse_racks (id) ON DELETE CASCADE, item_code text, variant_key text, product_name text, source_doc_no text, qty integer CHECK (qty < 100), stocked_in_date date, notes text, company_id bigint);
       CREATE TABLE scm.warehouse_rack_movements (id bigserial PRIMARY KEY, company_id bigint, movement_type text, rack_id uuid, rack_label text, warehouse_id uuid, item_code text, variant_key text, product_name text, source_doc_no text, quantity integer, reason text, performed_by text);
       CREATE TABLE scm.mfg_products (code text, category text, company_id bigint);
       CREATE TABLE scm.purchase_order_items (id uuid PRIMARY KEY, so_item_id uuid, item_code text, purchase_order_id uuid, received_qty integer);
       CREATE TABLE scm.purchase_orders (id uuid PRIMARY KEY, po_number text, status text);
-      CREATE TABLE scm.inventory_lots (id bigserial PRIMARY KEY, company_id bigint, warehouse_id uuid, item_code text, variant_key text, batch_no text, qty_remaining integer);
-      CREATE TABLE scm.inventory_movements (id bigserial PRIMARY KEY, company_id bigint, movement_type text NOT NULL, warehouse_id uuid, item_code text, variant_key text, product_name text, qty integer,
-        unit_cost_sen bigint, batch_no text, movement_date date, source_doc_type text, source_doc_id uuid, source_doc_no text, performed_by text, notes text, correction_seq integer);
+      CREATE TABLE scm.inventory_lots (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id bigint, warehouse_id uuid, item_code text, variant_key text, batch_no text, qty_received integer, qty_remaining integer, movement_id uuid);
+      CREATE TABLE scm.inventory_lot_consumptions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), movement_id uuid, lot_id uuid, qty_consumed integer);
+      CREATE TABLE scm.inventory_movements (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id bigint, movement_type text NOT NULL, warehouse_id uuid, item_code text, variant_key text, product_name text, qty integer,
+        unit_cost_sen bigint, batch_no text, movement_date date, source_doc_type text, source_doc_id uuid, source_doc_no text, performed_by text, notes text, correction_seq integer, total_cost_sen bigint);
       CREATE VIEW scm.inventory_balances AS SELECT warehouse_id, item_code, variant_key, sum(CASE WHEN movement_type = 'OUT' THEN -qty ELSE qty END) AS qty, company_id FROM scm.inventory_movements GROUP BY 1, 2, 3, 5;
       CREATE TABLE scm.entity_audit_log (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), entity_type text, entity_id text, entity_doc_no text, company_id bigint, action text, actor_id uuid, actor_name_snapshot text,
         field_changes jsonb, status_snapshot text, source text, note text, session_id text, ip text, user_agent text, created_at timestamptz DEFAULT now());
@@ -80,6 +85,8 @@ describePg('confirmPostageDos on Postgres', () => {
       BEGIN
         IF NEW.movement_type = 'OUT' THEN
           PERFORM 1 FROM scm.inventory_lots WHERE warehouse_id = NEW.warehouse_id AND item_code = NEW.item_code AND qty_remaining > 0 FOR UPDATE;
+          INSERT INTO scm.inventory_lot_consumptions (movement_id, lot_id, qty_consumed)
+            SELECT NEW.id, id, least(qty_remaining, NEW.qty) FROM scm.inventory_lots WHERE warehouse_id = NEW.warehouse_id AND item_code = NEW.item_code AND qty_remaining > 0;
           UPDATE scm.inventory_lots SET qty_remaining = greatest(0, qty_remaining - NEW.qty) WHERE warehouse_id = NEW.warehouse_id AND item_code = NEW.item_code;
           PERFORM pg_sleep(0.2);
         END IF;
@@ -88,6 +95,9 @@ describePg('confirmPostageDos on Postgres', () => {
       CREATE TRIGGER take_lot AFTER INSERT ON scm.inventory_movements FOR EACH ROW EXECUTE FUNCTION scm.take_lot();`).simple();
     const guard = (await readdir(migrations)).filter((f) => f.endsWith('_scm_so_line_over_delivery_guard.sql'));
     for (const s of splitSqlStatements(await readFile(join(migrations, guard[0]!), 'utf8')) as string[]) await sql.unsafe(s);
+    const reversal = (splitSqlStatements(await readFile(join(migrations, '0307_item_code_unify.sql'), 'utf8')) as string[]).filter((s) => s.includes('FUNCTION scm.fn_reverse_do_out('));
+    if (reversal.length !== 1) throw new Error(`expected one fn_reverse_do_out, found ${reversal.length}`);
+    await sql.unsafe(reversal[0]!);
   });
 
   afterAll(async () => {
@@ -97,7 +107,7 @@ describePg('confirmPostageDos on Postgres', () => {
   });
 
   beforeEach(async () => {
-    await sql.unsafe('TRUNCATE scm.delivery_orders, scm.delivery_order_items, scm.mfg_sales_order_items, scm.inventory_movements, scm.inventory_lots, scm.entity_audit_log, scm.warehouses').simple();
+    await sql.unsafe('TRUNCATE scm.delivery_orders, scm.delivery_order_items, scm.mfg_sales_order_items, scm.inventory_movements, scm.inventory_lots, scm.inventory_lot_consumptions, scm.entity_audit_log, scm.warehouses, scm.warehouse_racks, scm.warehouse_rack_items, scm.warehouse_rack_movements').simple();
     await sql`INSERT INTO scm.warehouses (id, code, company_id, is_default) VALUES (${WH}, 'KL', 1, true)`;
     await sql`INSERT INTO scm.mfg_sales_order_items (id, company_id, doc_no, item_code, item_group, qty, warehouse_id) VALUES (${id(1)}, 1, 'SO-1', 'PILLOW', 'accessory', 2, ${WH}), (${id(2)}, 1, 'SO-2', 'PILLOW', 'accessory', 2, ${WH})`;
   });
@@ -198,6 +208,97 @@ describePg('confirmPostageDos on Postgres', () => {
       await confirmPostageDos(deps(), [id(10)]);
       expect(await pickedUp(11)).toMatchObject({ ok: false, status: 503, error: 'not_moved' });
       expect([await statuses(), await units(), await outs()]).toEqual([['LOADED', 'DRAFT'], 7, 1]);
+    });
+  });
+
+  describe('endpoint 7, the parcel is cancelled', () => {
+    const cancel = (n: number) => cancelPostageDo({
+      ...deps(), rules: { reverseStock: reverseInventoryCore, settleReturnedCost: async () => null, returnRacks: (tx, doId, doNumber, by, companyId) => returnDoRacksOnCancel(tx, doId, doNumber, by, companyId, 'cancel') },
+    }, id(n), 'Customer changed the address');
+    const onRack = async () => Number((await sql`SELECT sum(qty) AS n FROM scm.warehouse_rack_items`)[0]!.n);
+    async function rack(qty: number) {
+      await sql`INSERT INTO scm.warehouse_racks (id, rack, warehouse_id, company_id, reserved) VALUES (${id(801)}, 'A-01', ${WH}, 1, false)`;
+      await sql`INSERT INTO scm.warehouse_rack_items (rack_id, item_code, variant_key, qty, stocked_in_date, company_id) VALUES (${id(801)}, 'PILLOW', '', ${qty}, '2026-12-01', 1)`;
+    }
+
+    test('goods taken off a rack go back on it once, also when two cancels come at the same moment', async () => {
+      await stock(5);
+      await rack(5);
+      await addDo(10, 1, 2);
+      await confirmPostageDos(deps(), [id(10)]);
+      expect(await onRack()).toBe(3);
+      await sql`UPDATE scm.delivery_order_items SET shipped_from = ${sql.json({ item_code: 'PILLOW', pos: [], racks: [] })}`;
+      await Promise.all([cancel(10), cancel(10)]);
+      await cancel(10);
+      expect([await statuses(), await units(), await onRack()]).toEqual([['CANCELLED'], 5, 5]);
+      expect((await sql`SELECT jsonb_typeof(shipped_from) AS kind, shipped_from::text LIKE '%cancel%' AS noted FROM scm.delivery_order_items`)[0]).toEqual({ kind: 'object', noted: true });
+    });
+
+    test('the rack was deleted after the parcel emptied it: Cancelled, stock back, the return on file', async () => {
+      await stock(2);
+      await rack(2);
+      await addDo(10, 1, 2);
+      await confirmPostageDos(deps(), [id(10)]);
+      await sql`DELETE FROM scm.warehouse_racks`;
+      expect(await cancel(10)).toMatchObject({ ok: true, result: { status: 'CANCELLED' } });
+      expect([await statuses(), await units(), await onRack()]).toEqual([['CANCELLED'], 2, 0]);
+      expect((await sql`SELECT quantity, rack_label FROM scm.warehouse_rack_movements WHERE movement_type = 'STOCK_IN'`).map((r) => ({ ...r }))).toEqual([{ quantity: 2, rack_label: 'A-01' }]);
+    });
+
+    test('the rack cannot take the goods back: still Confirmed, no stock moved, the TMS asks again', async () => {
+      await stock(5);
+      await rack(5);
+      await addDo(10, 1, 2);
+      await confirmPostageDos(deps(), [id(10)]);
+      await sql`UPDATE scm.warehouse_rack_movements SET quantity = 100`;
+      expect(await cancel(10)).toMatchObject({ ok: false, status: 503, error: 'not_cancelled' });
+      expect([await statuses(), await units(), await inLots(), await onRack()]).toEqual([['LOADED'], 3, 3, 3]);
+    });
+
+    test('Confirmed, then cancelled twice: stock back once, both history rows', async () => {
+      await stock(5);
+      await addDo(10, 1, 2);
+      await confirmPostageDos(deps(), [id(10)]);
+      expect(await units()).toBe(3);
+      expect(await cancel(10)).toMatchObject({ ok: true, result: { status: 'CANCELLED', alreadyDone: false } });
+      expect(await cancel(10)).toMatchObject({ ok: true, result: { status: 'CANCELLED', alreadyDone: true } });
+      expect([await statuses(), await units(), await inLots()]).toEqual([['CANCELLED'], 5, 5]);
+      expect((await sql`SELECT status_snapshot FROM scm.entity_audit_log ORDER BY created_at`).map((r) => r.status_snapshot)).toEqual(['LOADED', 'CANCELLED']);
+    });
+
+    test('two cancels at the same moment: stock back once', async () => {
+      await stock(5);
+      await addDo(10, 1, 2);
+      await confirmPostageDos(deps(), [id(10)]);
+      expect((await Promise.all([cancel(10), cancel(10)])).map((r) => r.ok)).toEqual([true, true]);
+      expect([await statuses(), await units(), await inLots()]).toEqual([['CANCELLED'], 5, 5]);
+    });
+
+    test('confirmed and cancelled at the same moment: Cancelled in the end, all stock there', async () => {
+      await stock(5);
+      await addDo(10, 1, 2);
+      const [cancelled] = await Promise.all([cancel(10), confirmPostageDos(deps(), [id(10)])]);
+      expect(cancelled).toMatchObject({ ok: true });
+      expect([await statuses(), await units(), await inLots()]).toEqual([['CANCELLED'], 5, 5]);
+    });
+
+    test('collected and cancelled at the same moment: one wins, and the stock fits it', async () => {
+      await stock(5);
+      await addDo(10, 1, 2);
+      await confirmPostageDos(deps(), [id(10)]);
+      const [cancelled, collected] = await Promise.all([cancel(10), markPostagePickedUp({ ...deps(), emailCustomer: async () => null }, id(10), '2026-12-22T03:15:00.000Z')]);
+      expect([cancelled.ok, collected.ok].filter(Boolean)).toHaveLength(1);
+      expect([await statuses(), await units(), await inLots()]).toEqual(cancelled.ok ? [['CANCELLED'], 5, 5] : [['IN_TRANSIT'], 3, 3]);
+    });
+
+    test('goods of a cancelled parcel are free for another DO', async () => {
+      await stock(2);
+      await addDo(10, 1, 2);
+      await addDo(11, 2, 2);
+      await sql`UPDATE scm.delivery_orders SET courier_order_ref = 'R-10' WHERE id = ${id(10)}`;
+      expect(await savedDoLockRefusal(deps().sb, 1, id(11))).not.toBeNull();
+      await cancel(10);
+      expect(await savedDoLockRefusal(deps().sb, 1, id(11))).toBeNull();
     });
   });
 });
