@@ -45,9 +45,9 @@ export function reorderableRuns(
   });
 }
 
-/** Each run's shorter order, by plate key. `legsByPlate`: its road distances, a string or null = none to be had (the
- *  string says why), so the straight-line estimate; no entry = still asking, so no suggestion yet. PURE. */
-export function suggestionsByPlate(runs: readonly ReorderableRun[], legsByPlate: ReadonlyMap<string, LegKm | string | null>): Map<string, PlateSuggestion> {
+/** Each run's shorter order, by plate key. `legsByPlate`: its road distances, a string = none to be had (it
+ *  says why), so the straight-line estimate; no entry = still asking, so no suggestion yet. PURE. */
+export function suggestionsByPlate(runs: readonly ReorderableRun[], legsByPlate: ReadonlyMap<string, LegKm | string>): Map<string, PlateSuggestion> {
   return new Map(runs.flatMap((r) => {
     const road = legsByPlate.get(r.plateKey);
     if (road === undefined) return [];
@@ -215,7 +215,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-[12px]">
-            <span className="rounded-full bg-surface-dim px-2.5 py-0.5 font-semibold text-ink-secondary">{suggestion.byRoad ? 'Road distance' : suggestion.estimateWhy ? `Estimate: ${suggestion.estimateWhy}` : 'Estimate'}</span>
+            <span className="rounded-full bg-surface-dim px-2.5 py-0.5 font-semibold text-ink-secondary">{suggestion.byRoad ? 'Road distance' : `Estimate: ${suggestion.estimateWhy}`}</span>
             <span className={`rounded-full px-2.5 py-0.5 font-semibold ${suggestion.suggested.late === 0 ? 'bg-surface-dim text-ink-secondary' : 'bg-err-bg text-err'}`}>
               {suggestion.suggested.late === 0 ? 'No stop is late for its slot' : `${suggestion.suggested.late} late for their slot`}
               {suggestion.current.late === suggestion.suggested.late ? '' : ` (was ${suggestion.current.late})`}
