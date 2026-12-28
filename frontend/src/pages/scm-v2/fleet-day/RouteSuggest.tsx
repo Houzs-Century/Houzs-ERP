@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import type { MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
-import { mytClock, windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
-import { DEFAULT_DEPART_MIN, FUEL, canReorder, drivenRun, fuelOf, straightLineKm, suggestRun, type DrivenRun, type LegKm, type PlanStop, type RouteSuggestion, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
+import { mytClock } from '../../../vendor/scm/lib/delivery-stop-status';
+import { DEFAULT_DEPART_MIN, FUEL, canReorder, drivenRun, fuelOf, straightLineKm, suggestRun, type DrivenRun, type LegKm, type PlanStop, type RouteSuggestion } from '../../../vendor/scm/lib/route-suggest';
 import { useApproveStopOrder, useRecordRouteDecision, type RouteEstimate } from '../../../vendor/scm/lib/trips-queries';
 import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { formatCurrency } from '../../../lib/utils';
@@ -45,9 +45,9 @@ export function reorderableRuns(
   });
 }
 
-/** Each run's shorter order, by plate key. `legsByPlate`: its road distances, a string or null = none to be had (the
- *  string says why), so the straight-line estimate; no entry = still asking, so no suggestion yet. PURE. */
-export function suggestionsByPlate(runs: readonly ReorderableRun[], legsByPlate: ReadonlyMap<string, LegKm | string | null>): Map<string, PlateSuggestion> {
+/** Each run's shorter order, by plate key. `legsByPlate`: its road distances, a string = none to be had (it
+ *  says why), so the straight-line estimate; no entry = still asking, so no suggestion yet. PURE. */
+export function suggestionsByPlate(runs: readonly ReorderableRun[], legsByPlate: ReadonlyMap<string, LegKm | string>): Map<string, PlateSuggestion> {
   return new Map(runs.flatMap((r) => {
     const road = legsByPlate.get(r.plateKey);
     if (road === undefined) return [];
@@ -82,6 +82,11 @@ export const savingOf = (s: PlateSuggestion | undefined): { km: number; byRoad: 
 
 const kmText = (km: number) => fmtKm(km * 1000);
 const clock = (min: number) => { const h = Math.floor(min / 60) % 24; return `${h % 12 || 12}:${String(Math.round(min % 60)).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+
+const lateText = (now: number, after: number): string => {
+  const was = now !== after ? ` (was ${now})` : after > 0 ? ' (same as now)' : '';
+  return `${after === 0 ? 'No stop is late for its slot' : after === 1 ? '1 stop late for its slot' : `${after} stops late for their slots`}${was}`;
+};
 
 /** A message for each customer whose stop moved, for the office to send by hand. PURE. */
 export function customerDrafts(run: LorryRun, suggestion: RouteSuggestion, date: string): Array<{ ref: string; customer: string; phone: string | null; time: string; atMin: number; order: FleetDocRow['order']; text: string }> {
@@ -141,30 +146,29 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
   };
   const stopLine = (ref: string) => {
     const d = run.docs.find((x) => x.soDocNo === ref);
-    const end = windowEndMinutes(d?.order.time_range);
     const now = suggestion.current;
     const next = suggestion.suggested;
-    const isLate = (min: number) => end != null && min > end;
     const wasNo = now.order.indexOf(ref) + 1;
     const newNo = next.order.indexOf(ref) + 1;
-    const eta = next.etaMin.get(ref)!;
-    const etaNow = now.etaMin.get(ref)!;
+    const arrive = next.arriveMin.get(ref)!;
+    const start = next.etaMin.get(ref)!;
     const reached = suggestion.driven?.atMin.get(ref);
     return (
       <li key={ref} className={`flex flex-col gap-1.5 p-3 sm:flex-row sm:items-center sm:gap-4 ${wasNo === newNo ? '' : 'bg-synced-bg/25'}`}>
         <div className="flex items-baseline gap-2 sm:w-24 sm:shrink-0 sm:flex-col sm:gap-0">
-          <span data-part className="text-[13.5px] font-bold text-ink">Stop {newNo}</span>
-          <span data-part className="text-[12px] text-ink-secondary">{wasNo === newNo ? 'same as now' : `was stop ${wasNo}`}</span>
+          <span className="text-[13.5px] font-bold text-ink">Stop {newNo}</span>
+          <span className="text-[12px] text-ink-secondary">{wasNo === newNo ? 'same as now' : `was stop ${wasNo}`}</span>
         </div>
         <div className="min-w-0 flex-1">
-          <div data-part className="truncate font-mono text-[12.5px] font-semibold text-ink">{ref}</div>
-          {d?.customer && <div data-part className="truncate text-[12.5px] text-ink-secondary">{d.customer}</div>}
+          <div className="truncate font-mono text-[12.5px] font-semibold text-ink">{d && d.rowType !== 'so' ? d.codeLine || ref : ref}</div>
+          {d?.customer && <div className="truncate text-[12.5px] text-ink-secondary">{d.customer}</div>}
           <div className="text-[12px] text-ink-secondary">{d?.slotLabel ? `Slot ${d.slotLabel}` : 'No slot'}</div>
         </div>
         <div className="flex flex-wrap items-baseline gap-x-2 text-[12.5px] tabular-nums text-ink-secondary sm:block sm:text-right">
-          <div data-part>{kmText(next.legKmTo.get(ref)!)} drive</div>
-          <div data-part className={`text-[13.5px] font-bold ${isLate(eta) ? 'text-err' : 'text-ink'}`}>Arrive {clock(eta)}</div>
-          <div data-part className={isLate(etaNow) ? 'text-err' : undefined}>was {clock(etaNow)}</div>
+          <div>{kmText(next.legKmTo.get(ref)!)} drive</div>
+          <div className={`text-[13.5px] font-bold ${next.lateRefs.has(ref) ? 'text-err' : 'text-ink'}`}>Arrive {clock(arrive)}</div>
+          <div className={now.lateRefs.has(ref) ? 'text-err' : undefined}>was {clock(now.arriveMin.get(ref)!)}</div>
+          {start > arrive && <div>Slot opens {clock(start)}</div>}
           {reached != null && <div className={suggestion.driven!.lateRefs.has(ref) ? 'font-semibold text-err' : undefined}>Reached {clock(reached)} as stop {suggestion.driven!.order.indexOf(ref) + 1}</div>}
         </div>
       </li>
@@ -185,7 +189,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
           </button>
         )}
       </div>
-      <p className="select-all text-[12px] text-ink-secondary">{m.text}</p>
+      <p className={`text-[12px] text-ink-secondary ${done ? 'select-all' : ''}`}>{m.text}</p>
       {done && sendOn && <SendNewTime order={m.order} customer={m.customer} date={date} time={m.time} atMin={m.atMin} />}
     </div>
   ));
@@ -234,10 +238,9 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-[12px]">
-            <span className="rounded-full bg-surface-dim px-2.5 py-0.5 font-semibold text-ink-secondary">{suggestion.byRoad ? 'Road distance' : suggestion.estimateWhy ? `Estimate: ${suggestion.estimateWhy}` : 'Estimate'}</span>
+            <span className="rounded-full bg-surface-dim px-2.5 py-0.5 font-semibold text-ink-secondary">{suggestion.byRoad ? 'Road distance' : `Estimate: ${suggestion.estimateWhy}`}</span>
             <span className={`rounded-full px-2.5 py-0.5 font-semibold ${suggestion.suggested.late === 0 ? 'bg-surface-dim text-ink-secondary' : 'bg-err-bg text-err'}`}>
-              {suggestion.suggested.late === 0 ? 'No stop is late for its slot' : `${suggestion.suggested.late} late for their slot`}
-              {suggestion.current.late === suggestion.suggested.late ? '' : ` (was ${suggestion.current.late})`}
+              {lateText(suggestion.current.late, suggestion.suggested.late)}
             </span>
             {suggestion.driven && (
               <span className="rounded-full bg-surface-dim px-2.5 py-0.5 text-ink-secondary tabular-nums">
@@ -264,7 +267,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
             <details className="text-[12px] text-ink-secondary">
               <summary className="cursor-pointer py-3 font-medium sm:py-1 hover:text-ink">Preview the customer messages ({drafts.length}): nothing is sent</summary>
               <div className="mt-1 space-y-2.5">
-                <p>{sendOn ? 'After you approve, a customer is told only when you press Send, with the Driver Info WhatsApp and this new time.' : 'Sending to customers is switched off. After you approve, you can copy a message.'}</p>
+                <p>{sendOn ? 'After you approve, a customer is told only when you press Send, with the Driver Info WhatsApp and this new time.' : 'Approving sends nothing. After you approve, you can copy a message.'}</p>
                 {messages}
               </div>
             </details>

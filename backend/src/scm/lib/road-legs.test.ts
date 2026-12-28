@@ -114,7 +114,7 @@ describe('roadLegs', () => {
 
   it('a Google error or no key gives the reason', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })));
-    expect(await roadLegs(env, [A, B], quotaDb(true), memory())).toEqual({ ok: false, reason: 'Routes API HTTP 500' });
+    expect(await roadLegs(env, [A, B], quotaDb(true), memory())).toEqual({ ok: false, reason: 'Google Maps did not answer' });
     const sb = quotaDb(true);
     expect(await roadLegs({}, [A, B], sb, memory())).toMatchObject({ ok: false });
     expect(sb.rpc).not.toHaveBeenCalled();

@@ -28,10 +28,16 @@ export const keptLegs = (kv: KVNamespace | undefined): LegStore => {
 
 type RoadLegs = { ok: true; metres: number[][] } | { ok: false; reason: string };
 
+const unanswered = (detail: string): RoadLegs => {
+  console.warn(`[road-legs] ${detail}`);
+  return { ok: false, reason: 'Google Maps did not answer' };
+};
+
 type Element = { originIndex?: number; destinationIndex?: number; status?: { code?: number }; condition?: string; distanceMeters?: number };
 
 /** Road metres from every point to every other. Google is asked only for pairs the store does not have, after the
- *  free allowance has room for them. Never throws; anything short of a full set is ok:false. */
+ *  free allowance has room for them. Never throws; anything short of a full set is ok:false, with a reason fit for
+ *  the screen (Google's own error text goes to the log). */
 export async function roadLegs(env: { GOOGLE_MAPS_API_KEY?: string }, points: readonly Point[], sb: RpcClient, store: LegStore): Promise<RoadLegs> {
   const apiKey = env.GOOGLE_MAPS_API_KEY;
   if (!apiKey) return { ok: false, reason: 'Google Maps is not set up' };
@@ -76,11 +82,11 @@ export async function roadLegs(env: { GOOGLE_MAPS_API_KEY?: string }, points: re
       return null;
     }));
     const reason = failed.find((r) => r != null);
-    if (reason) return { ok: false, reason };
+    if (reason) return unanswered(reason);
   }
 
   const metres = keys.map((from) => keys.map((to) => legs.get(legKey(from, to))));
-  if (metres.some((row) => row.includes(undefined))) return { ok: false, reason: 'Routes API: a pair is missing from the reply' };
+  if (metres.some((row) => row.includes(undefined))) return unanswered('Routes API: a pair is missing from the reply');
   if (metres.some((row) => row.includes(null))) return { ok: false, reason: 'no road between two of the stops' };
   return { ok: true, metres: metres as number[][] };
 }
