@@ -15,6 +15,11 @@ vi.mock("../lib/so-live-lorries", async (orig) => ({
   useSoLiveLorries: () => ({ data, isLoading: false, isError: false, error: null }),
 }));
 
+vi.mock("../lib/so-parcels", async (orig) => ({
+  ...(await orig<typeof import("../lib/so-parcels")>()),
+  useSoParcels: () => ({ data: [], isError: false, error: null }),
+}));
+
 const { SoDeliveryTrackingCard } = await import("./SoDeliveryTracking");
 
 describe("SoDeliveryTrackingCard show / hide", () => {
