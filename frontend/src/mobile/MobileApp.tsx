@@ -3,7 +3,7 @@ import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { canOperateDeliveryOrders, canDriverCompleteDelivery, canOperateSalesInvoices, canOperateGoodsReceipts, canOperatePurchaseOrders, canViewFairReport, isSalesDirectorUser, canChangeProjectCreators } from "../auth/salesAccess";
+import { canOperateDeliveryOrders, canDriverCompleteDelivery, canOperateSalesInvoices, canOperateGoodsReceipts, canOperatePurchaseOrders, canViewFairReport, isSalesDirectorUser, canChangeProjectCreators, canManageCourier } from "../auth/salesAccess";
 import { memberEditFormFor, memberInviteFormFor } from "./member-invite-form";
 import { supplierFormFor } from "./supplier-form";
 import { capability, type CapabilityKey } from "../auth/capabilities";
@@ -673,7 +673,7 @@ function MobileAppInner() {
     overlay = !mayRead ? <TabLocked title="Venture Portal Feed" /> : <MobileVenturePortalFeed onBack={back} />;
   }
   else if (screen.t === "driver-problems") overlay = <MobileDriverProblems view={screen.view ?? "open"} onView={(view) => setScreen({ t: "driver-problems", view })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenCase={canService ? openCaseFrom("Delivery Problems") : null} />;
-  else if (screen.t === "courier-shipment") overlay = <MobileCourierShipment tab={screen.tab} job={screen.job} canBook={canOperateDeliveryOrders(user, can, pageAccess)} onView={(tab, job) => setScreen({ t: "courier-shipment", tab, job })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenDo={(id) => setScreen({ t: "module-detail", key: "delivery-orders-mfg", row: { id }, title: MODULE_CONFIGS["delivery-orders-mfg"].title, returnTo: screen })} />;
+  else if (screen.t === "courier-shipment") overlay = <MobileCourierShipment tab={screen.tab} job={screen.job} canBook={canManageCourier(user)} onView={(tab, job) => setScreen({ t: "courier-shipment", tab, job })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenDo={(id) => setScreen({ t: "module-detail", key: "delivery-orders-mfg", row: { id }, title: MODULE_CONFIGS["delivery-orders-mfg"].title, returnTo: screen })} />;
   else if (screen.t === "new-so") overlay = <MobileNewSO mode={screen.mode} docNo={screen.docNo} scanPrefill={screen.scanPrefill} convertFrom={screen.convertFrom} loaner={screen.loaner} openAddLine={screen.addLine === true} onBack={back} onSaved={(d) => setScreen({ t: "so-detail", docNo: d })} />;
   else if (screen.t === "scan") overlay = <MobileScan onBack={back} onDrafted={onScanDrafted} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
   else if (screen.t === "scan-pi") overlay = <MobileScanInvoice onBack={back} onOpenPi={() => setScreen({ t: "module", key: "purchase-invoices", title: "Purchase Invoices" })} />;

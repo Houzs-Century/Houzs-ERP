@@ -306,6 +306,17 @@ export function canRevertDelivery(user: AuthUser | null | undefined): boolean {
 }
 
 /**
+ * May this user create SPX orders? Mirrors the TMS, which is the boundary: the
+ * Courier manage tick (scm.do.courier_manage) or `*`, never Sales staff, and DO
+ * access does not count. This only decides whether the controls SHOW.
+ */
+export function canManageCourier(user: AuthUser | null | undefined): boolean {
+  if ((user?.permissions ?? []).includes("*")) return true;
+  if (isSalesStaff(user)) return false;
+  return (user?.position_capabilities ?? []).includes("scm.do.courier_manage");
+}
+
+/**
  * May this user ACKNOWLEDGE a stock transfer (confirm the goods arrived at the
  * receiving warehouse)? Mirrors the server gate (scm/lib/transfer-acknowledge.ts).
  */

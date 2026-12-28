@@ -8,11 +8,11 @@ import type { BookingJob, BookingResult } from '../../vendor/scm/lib/courier-boo
 import type { ReadySo } from '../../vendor/scm/lib/spx-parcels';
 import { parcel } from '../../vendor/scm/lib/courier-parcels.fixture';
 
-const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), erp: vi.fn(), notify: vi.fn(), csv: vi.fn(), access: 'full' }));
+const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), erp: vi.fn(), notify: vi.fn(), csv: vi.fn(), ticks: [] as string[] }));
 vi.mock('../../lib/csv', async (orig) => ({ ...(await orig<typeof import('../../lib/csv')>()), downloadCSV: h.csv }));
 vi.mock('../../lib/tmsClient', () => ({ tms: { get: h.get, post: h.post } }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: h.erp }));
-vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: () => false, pageAccess: () => h.access }) }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: { permissions: ['scm.access'], position_capabilities: h.ticks }, can: () => false, pageAccess: () => 'full' }) }));
 vi.mock('../../components/Layout', () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
 vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: h.notify, serviceConfirm: async () => true }));
 
@@ -67,7 +67,7 @@ beforeEach(() => {
   couriers = [{ code: 'SPX', name: 'SPX', pickupSlots: SLOTS, problem: null }];
   job = jobOf(result('d1', {}));
   created = async () => ({ parcels: [{ index: 0, doId: 'd1', doNumber: 'HC-DO-d1', detailsSaved: true }] });
-  h.access = 'full';
+  h.ticks = ['scm.do.courier_manage'];
   h.notify.mockReset();
   h.erp.mockReset().mockImplementation(async (path: string) => (path.endsWith('/postage-ready')
     ? { salesOrders: ready } : { deliveryOrder: { warehouse_id: 'wh-PG' }, items: [{ line_total_sen: 5000 }, { line_total_sen: 200 }] }));
@@ -230,8 +230,8 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Ord
 });
 
 describe('the first tab', () => {
-  it('shows the list but no way to book to staff who may only view DOs', async () => {
-    h.access = 'view';
+  it('shows the list but no way to book to staff with Courier view only, even when they may edit DOs', async () => {
+    h.ticks = ['scm.do.courier_view'];
     drafts = [draft({ doId: 'd1', doNumber: 'HC-DO-d1' })];
     desktop();
     await screen.findByText('SO-1');

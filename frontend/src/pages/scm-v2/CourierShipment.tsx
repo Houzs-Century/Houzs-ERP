@@ -6,7 +6,7 @@ import { PageHeader } from '../../components/Layout';
 import { TabStrip } from '../../components/TabStrip';
 import { useDebouncedSearchTerm } from '../../hooks/useServerSearch';
 import { useAuth } from '../../auth/AuthContext';
-import { canOperateDeliveryOrders } from '../../auth/salesAccess';
+import { canManageCourier } from '../../auth/salesAccess';
 import { cn } from '../../lib/utils';
 import {
   COURIER_EMPTY, COURIER_TABS, PICKUP_FAILED_HELP, SO_NUMBERS_INCOMPLETE, courierTabOf, fetchAllParcels, groupedParcelName, otherSos, pageCount, parcelFee,
@@ -138,8 +138,8 @@ export function CourierShipment() {
   const { list, counts, pageGone } = useCourierParcels({ tab, search: requestTerm, page });
   const { data } = list;
   const ready = useReadyTab(requestTerm);
-  const { user, can, pageAccess } = useAuth();
-  const canBook = canOperateDeliveryOrders(user, can, pageAccess);
+  const { user } = useAuth();
+  const canBook = canManageCourier(user);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [exporting, setExporting] = useState(false);
 
