@@ -59,7 +59,7 @@ const world = (over: Record<string, Row[]> = {}) => fakeSb(
 
 const CARD = {
   source: 'SOPAY' as const, paymentId: 'p1', companyId: CO, companyCode: '2990',
-  docNo: '2990-SO-2609-001', method: 'merchant', amountSen: 100000, paidAt: '2026-07-05', createdBy: 'Sales', own: null,
+  docNo: '2990-SO-2609-001', method: 'merchant', amountSen: 100000, paidAt: '2026-07-05', createdBy: 'Sales', customerCarriedOver: null,
 };
 
 describe('birth', () => {

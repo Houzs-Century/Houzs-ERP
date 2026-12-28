@@ -59,7 +59,7 @@ export async function insertSiPaymentRow(sb: any, p: SiPaymentRowInput) {
           source: 'SIPAY', paymentId, companyId: p.companyId, companyCode: code,
           docNo: p.salesInvoiceId, method: p.method, amountSen: p.amountSen,
           paidAt: String(p.paidAt ?? '').slice(0, 10) || null, createdBy: p.createdBy ?? null,
-          own: null,
+          customerCarriedOver: null,
         });
       }
     } catch (e) {

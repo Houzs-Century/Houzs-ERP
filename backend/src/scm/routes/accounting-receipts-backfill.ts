@@ -199,7 +199,7 @@ export const receiptsBackfillRun = async (c: Ctx) => {
   for (const r of missing.rows) {
     const made = await createReceiptForPayment(sb, {
       source: 'SOPAY', paymentId: r.id, companyId: co.companyId, companyCode: code,
-      docNo: r.docNo, method: r.method, amountSen: r.amountSen, paidAt: r.paidAt || null, createdBy: r.createdBy, own: null,
+      docNo: r.docNo, method: r.method, amountSen: r.amountSen, paidAt: r.paidAt || null, createdBy: r.createdBy, customerCarriedOver: null,
     });
     if (made.ok) created += 1; else failed.push({ paymentId: r.id, docNo: r.docNo, reason: made.reason });
   }

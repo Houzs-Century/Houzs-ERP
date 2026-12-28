@@ -55,8 +55,7 @@ export type ReceiptPaymentInput = {
   amountSen: number;
   paidAt: string | null;
   createdBy?: string | null;
-  /** The customer details typed on the receipt this one replaces; null for a new payment's. */
-  own: ReceiptOwnDetails | null;
+  customerCarriedOver: ReceiptOwnDetails | null;
 };
 
 async function digitsOf(sb: any, companyId: number): Promise<number> {
@@ -233,7 +232,9 @@ export async function createReceiptForPayment(
       payment_id: p.paymentId,
       doc_no: p.docNo,
       customer_name: customerName,
-      ...(p.own ? { customer_phone: p.own.phone, customer_address: p.own.address, customer_email: p.own.email } : {}),
+      ...(p.customerCarriedOver ? {
+        customer_phone: p.customerCarriedOver.phone, customer_address: p.customerCarriedOver.address, customer_email: p.customerCarriedOver.email,
+      } : {}),
       method: p.method,
       amount_sen: p.amountSen,
       paid_at: p.paidAt,
@@ -394,7 +395,7 @@ export async function ensureReceiptForPayment(
     amountSen: Number(pay.amount_sen ?? 0),
     paidAt: String(pay.paid_at ?? '').slice(0, 10) || null,
     createdBy: (pay.created_by as string | null) ?? null,
-    own: null,
+    customerCarriedOver: null,
   });
 }
 
@@ -508,7 +509,7 @@ export async function followPaymentEdit(
     source: p.source, paymentId: p.paymentId, companyId: p.companyId, companyCode,
     docNo: r.doc_no, customerName: r.customer_name, method: p.next.method,
     amountSen: p.next.amountSen, paidAt: p.next.paidAt, createdBy: p.actor,
-    own: { phone: r.customer_phone, address: r.customer_address, email: r.customer_email },
+    customerCarriedOver: { phone: r.customer_phone, address: r.customer_address, email: r.customer_email },
   });
   if (!made.ok) return { ok: false, reason: `${r.or_number} cancelled, but its replacement was not issued: ${made.reason}` };
   let to = made.orNumber;

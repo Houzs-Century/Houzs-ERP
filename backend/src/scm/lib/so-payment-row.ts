@@ -121,7 +121,7 @@ async function draftReceiptBestEffort(sb: any, row: Record<string, unknown>, whe
       source: 'SOPAY', paymentId, companyId, companyCode: code,
       docNo: String(r.so_doc_no ?? ''), method: String(r.method ?? ''), amountSen: Number(r.amount_sen ?? 0),
       paidAt: String(r.paid_at ?? '').slice(0, 10) || null, createdBy: r.created_by == null ? null : String(r.created_by),
-      own: null,
+      customerCarriedOver: null,
     });
   } catch (e) {
     // eslint-disable-next-line no-console
