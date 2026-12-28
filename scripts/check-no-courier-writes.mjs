@@ -15,6 +15,7 @@ const CODE_EXT = /\.(ts|tsx|mts|js|mjs|cjs)$/;
 const TEST_FILE = /\.test\.|[\\/]tests?[\\/]|[\\/]__tests__[\\/]/;
 const COURIER = /\bcourier_[a-z0-9_]+/i;
 const COURIER_KEY = /\bcourier_[a-z0-9_]+["']?\s*:|\bcourier[A-Z]\w*\s*:/;
+const CAPABILITY_KEY = /'scm\.do\.courier_(?:view|manage)'/g;
 const READ_OK = /--[ \t]*courier-read-ok:[ \t]*\S/;
 
 function lineOf(text, index) {
@@ -48,10 +49,10 @@ export function scanCode(text) {
   return findings;
 }
 
-/** Every line of a migration that names a courier_* column outside a comment. */
+/** Every line of a migration that names a courier_* column outside a comment; the two D10 permission keys are not columns. */
 export function scanMigration(text) {
   return text.split("\n").flatMap((raw, i) => {
-    const code = raw.replace(/--.*$/, "");
+    const code = raw.replace(/--.*$/, "").replace(CAPABILITY_KEY, "''");
     if (!COURIER.test(code) || READ_OK.test(raw)) return [];
     return [{ line: i + 1, why: "a migration names a courier column (the TMS migrates these)" }];
   });
@@ -70,6 +71,9 @@ const PROBES = [
   ["migration", "-- the TMS owns courier_status\nALTER TABLE scm.delivery_orders ADD COLUMN delivery_type text;", 0],
   ["migration", "CREATE VIEW v AS SELECT courier_status FROM scm.delivery_orders; -- courier-read-ok: report view", 0],
   ["migration", "CREATE VIEW v AS SELECT courier_status FROM scm.delivery_orders; -- courier-read-ok:", 1],
+  ["migration", "SELECT p.id, 'scm.do.courier_manage' FROM public.positions p", 0],
+  ["migration", "UPDATE scm.delivery_orders SET courier_status = 'scm.do.courier_view';", 1],
+  ["migration", "ALTER TABLE scm.delivery_orders ADD COLUMN courier_manage text;", 1],
 ];
 
 /** Probes that give the wrong verdict; empty when the matchers work. */
