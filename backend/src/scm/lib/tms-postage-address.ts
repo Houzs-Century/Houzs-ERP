@@ -18,7 +18,8 @@ export type SoAddress = {
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v : null);
 
-const DO_ADDRESS_LINE_MAX = 150;
+/** The longest address line a DO takes. */
+export const DO_ADDRESS_LINE_MAX = 150;
 
 const namesOnlyAnotherPostcode = (head: SoHead): boolean => {
   const own = text(head.postcode)?.trim();
@@ -83,6 +84,6 @@ export function addressHeadOf(parcel: PostageParcel, parcelIndex: number, docNos
   ];
   if (missing.length > 0) return refuse(409, 'contact_missing', `${to.soNumber} has no ${missing.join(', ')}. Add it on the SO first.`, { parcelIndex });
   const long = [to.address1, to.address2].findIndex((line) => (line?.length ?? 0) > DO_ADDRESS_LINE_MAX);
-  if (long >= 0) return refuse(409, 'address_too_long', `Address line ${long + 1} of ${to.soNumber} is over ${DO_ADDRESS_LINE_MAX} characters. Shorten it first.`, { parcelIndex });
+  if (long >= 0) return refuse(409, 'address_too_long', `Address line ${long + 1} of ${to.soNumber} is over ${DO_ADDRESS_LINE_MAX} characters. Shorten it on the SO first.`, { parcelIndex });
   return { ok: true, head };
 }

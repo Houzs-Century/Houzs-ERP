@@ -8,7 +8,7 @@ import { resolveDeliveryScope } from './deliveryScope';
 import { chunkIn } from './paginate-all';
 import { addressLocks } from './postage-address-locks';
 import { asHouzs, docsInPostagePlanning } from './postage-planning-rows';
-import { parcelAddressText, withParcelAddress, type ParcelAddress, type TypedAddress } from './postage-parcel-address';
+import { parcelAddressText, parcelLineTooLong, withParcelAddress, type ParcelAddress, type TypedAddress } from './postage-parcel-address';
 import { problemOf, readPostageSos, type PostageSo, type ReadyLine } from './postage-ready-sos';
 import { deriveCountryFromState } from './sales-doc-derive';
 import { applySoScope } from './salesScope';
@@ -136,7 +136,7 @@ export async function convertToPostage(c: Ctx, companyId: number, docNos: string
     const s = byDoc.get(docNo);
     const address = addresses.get(docNo) ?? null;
     const refusal = !s ? `${docNo} ${NOT_HERE}`
-      : s.refusal ?? (address && !locks.delivered.has(docNo) ? `${docNo} ${NOT_PARCEL_ONLY}` : problemOf(docNo, withParcelAddress(s.head, address), s.lines));
+      : s.refusal ?? (address && !locks.delivered.has(docNo) ? `${docNo} ${NOT_PARCEL_ONLY}` : (address && parcelLineTooLong(docNo, address)) ?? problemOf(docNo, withParcelAddress(s.head, address), s.lines));
     return { docNo, refusal, before: { at: null, address: null }, after: { at, address } };
   }));
 }

@@ -1,3 +1,5 @@
+import { DO_ADDRESS_LINE_MAX } from './tms-postage-address';
+
 type SoHead = Record<string, unknown>;
 
 /** The address staff typed in Convert to postage for an SO that already has a DO or invoice. */
@@ -21,6 +23,12 @@ export function parseParcelAddresses(raw: unknown, docNos: readonly string[]): M
     out.set(docNo, { address1: part('address1'), address2: part('address2') || null, city: part('city'), postcode: part('postcode'), state: part('state') });
   }
   return out;
+}
+
+/** PURE. Why a DO cannot take this typed address, or null. */
+export function parcelLineTooLong(docNo: string, own: TypedAddress): string | null {
+  const long = [own.address1, own.address2].findIndex((line) => (line?.length ?? 0) > DO_ADDRESS_LINE_MAX);
+  return long < 0 ? null : `Address line ${long + 1} of ${docNo} is over ${DO_ADDRESS_LINE_MAX} characters. Shorten it first.`;
 }
 
 /** PURE. The SO header a parcel is made from: the SO's own, with the parcel address in place of the SO's address when there is one. */
