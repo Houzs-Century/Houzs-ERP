@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useAuth } from "./AuthContext";
 import { inPhoneApp } from "../lib/nativeSession";
+import { NotOpenedError, signInStepMessage } from "./loginErrors";
+import { SignInError } from "./SignInError";
+import { useSignInStep } from "./useSignInStep";
 
 
 export const CREW_LOGIN_PREFIX = "EMP-";
@@ -24,24 +27,22 @@ export function CrewPinForm({
   const [code, setCode] = useState("");
   const [pin, setPin] = useState("");
   const [remember, setRemember] = useState(() => inPhoneApp());
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const ready = /^\d/.test(code) && pin.length === CREW_PIN_LENGTH && !busy;
+  const { busy, err, accepted, run, edited } = useSignInStep();
+  const ready = (accepted || (/^\d/.test(code) && pin.length === CREW_PIN_LENGTH)) && !busy;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!ready) return;
-    setErr(null);
-    setBusy(true);
-    try {
-      const res = await pinLogin(`${CREW_LOGIN_PREFIX}${code}`, pin, remember);
-      if (res.kind === "totp") onTotp(res.challenge, remember);
-    } catch (e) {
-      setPin("");
-      setErr(e instanceof Error && e.message ? e.message : "Could not sign in. Try again.");
-    } finally {
-      setBusy(false);
-    }
+    await run(
+      async () => {
+        const res = await pinLogin(`${CREW_LOGIN_PREFIX}${code}`, pin, remember);
+        if (res.kind === "totp") onTotp(res.challenge, remember);
+      },
+      (e) => {
+        if (!(e instanceof NotOpenedError)) setPin("");
+        return signInStepMessage(e, "Could not sign in. Try again.");
+      },
+    );
   }
 
   const box =
@@ -65,7 +66,10 @@ export function CrewPinForm({
             autoComplete="username"
             placeholder="0042"
             value={code}
-            onChange={(e) => setCode(crewCodeInput(e.target.value))}
+            onChange={(e) => {
+              setCode(crewCodeInput(e.target.value));
+              edited();
+            }}
             autoFocus
             required
           />
@@ -84,7 +88,10 @@ export function CrewPinForm({
           autoComplete="current-password"
           placeholder="••••••"
           value={pin}
-          onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, CREW_PIN_LENGTH))}
+          onChange={(e) => {
+            setPin(e.target.value.replace(/\D/g, "").slice(0, CREW_PIN_LENGTH));
+            edited();
+          }}
           required
         />
         <div className="mt-1 text-[11px] text-ink-muted">
@@ -100,17 +107,13 @@ export function CrewPinForm({
         />
         Remember me
       </label>
-      {err && (
-        <div role="alert" className="text-[11px] text-err">
-          {err}
-        </div>
-      )}
+      {err && <SignInError>{err}</SignInError>}
       <button
         type="submit"
         disabled={!ready}
         className="h-11 w-full rounded-md bg-accent text-[14px] font-medium text-white disabled:opacity-50"
       >
-        {busy ? "Signing in…" : "Sign in"}
+        {busy ? "Signing in…" : accepted ? "Try again" : "Sign in"}
       </button>
       <div className="text-center">
         <button

@@ -30,6 +30,32 @@ export const SIGN_IN_FAILED = "Email or password is incorrect.";
 export function signInErrorMessage(e: unknown): string {
   const status = (e as { status?: number } | null | undefined)?.status;
   if (status === 401) return SIGN_IN_FAILED;
-  const msg = e instanceof Error ? e.message : "";
-  return msg || "We couldn't sign you in. Please check your connection and try again.";
+  return signInStepMessage(e, "We couldn't sign you in. Please check your connection and try again.");
+}
+
+export const CANT_REACH_ERP = "Can't reach the ERP. Check your internet, then sign in again.";
+export const SIGN_IN_NOT_KEPT = "We couldn't sign you in. Please sign in again.";
+
+export function gotNoAnswer(e: unknown): boolean {
+  return (e as { noAnswer?: boolean } | null | undefined)?.noAnswer === true;
+}
+
+export function signInStepMessage(e: unknown, fallback: string): string {
+  if (gotNoAnswer(e)) return CANT_REACH_ERP;
+  return e instanceof Error && e.message ? e.message : fallback;
+}
+
+export function resetLinkErrorMessage(e: unknown): string {
+  return gotNoAnswer(e)
+    ? "The link was not sent. Check your internet, then try again."
+    : "The link was not sent. Please try again in a few minutes.";
+}
+
+export type SignInProof = "password" | "PIN" | "code";
+
+export class NotOpenedError extends Error {
+  readonly notOpened = true;
+  constructor(proof: SignInProof) {
+    super(`Your ${proof} is correct, but the ERP did not open. Please try again.`);
+  }
 }

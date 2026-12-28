@@ -190,6 +190,10 @@ class HttpError extends Error {
   }
 }
 
+export class NoAnswerError extends Error {
+  readonly noAnswer = true;
+}
+
 const UPLOAD_TIMEOUT_MS = 120_000;
 const BINARY_GET_TIMEOUT_MS = 60_000;
 const INLINE_SAFE_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "video/mp4", "video/webm", "video/quicktime"]);
@@ -377,7 +381,7 @@ async function request<T>(path: string, opts?: RequestInit): Promise<T> {
       }
       if (!isGet) {
         throw correlateError(
-          new Error(
+          new NoAnswerError(
             hasIdemKey
               ? "That took too long, so we couldn't confirm whether it saved. Please retry this same action once; its safety key will check the original request instead of creating a duplicate."
               : "That took too long and we couldn't confirm whether it saved. Please refresh and check before trying again — saving twice may create a duplicate.",
@@ -386,7 +390,7 @@ async function request<T>(path: string, opts?: RequestInit): Promise<T> {
         );
       }
       throw correlateError(
-        new Error("Network error — the server took too long to respond. Please try again."),
+        new NoAnswerError("Network error — the server took too long to respond. Please try again."),
         requestId,
       );
     } finally {
