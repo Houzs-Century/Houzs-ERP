@@ -7,9 +7,9 @@ import { computeKpi, KPI_WEEKS, type KpiMetricDef, type KpiRating, type KpiRole,
 import { errText } from "../pos-admin/posAdminUi";
 import { HrPageHeader, hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { Bar, HrTablePage, Person, Tag, type HrCol, type HrStat } from "./HrTablePage";
-import { defaultPayScale, KpiCopyPanel, type KpiCopyPerson } from "./KpiCopyPanel";
+import { defaultPayScale, KpiCopyPanel, leaverNote, paidSen, type KpiCopyPerson } from "./KpiCopyPanel";
 import { KpiSettings } from "./KpiSettings";
-import { confirmKpiReview, saveKpiReview, seedKpiDefault, unconfirmKpiReview, useEmployees, useKpiConfig, useKpiReview, useKpiReviews, type KpiMetric, type KpiReviewRow, type KpiTier } from "./hrApi";
+import { confirmKpiReview, saveKpiReview, seedKpiDefault, unconfirmKpiReview, useEmployees, useKpiConfig, useKpiReview, useKpiReviews, type Employee, type KpiMetric, type KpiPerson, type KpiReviewRow, type KpiTier } from "./hrApi";
 
 const WEEKS = Array.from({ length: KPI_WEEKS }, (_, i) => i + 1);
 const keyOf = (week: number, metricId: number) => `${week}-${metricId}`;
@@ -28,7 +28,7 @@ function metricAvgX100(scores: KpiRating[], metricId: number): number | null {
   return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
 }
 
-type Row = { id: number; name: string; empNo: string; position: string; final100: number | null; tierLabel: string | null; status: "DRAFT" | "CONFIRMED" | null; amountSen: number | null; metric100: Map<number, number | null> };
+type Row = { id: number; name: string; empNo: string; position: string; note: string | null; final100: number | null; tierLabel: string | null; status: "DRAFT" | "CONFIRMED" | null; amountSen: number | null; metric100: Map<number, number | null> };
 
 export function KpiTab() {
   const toast = useToast();
@@ -56,18 +56,23 @@ export function KpiTab() {
     return m;
   }, [reviews.data]);
 
+  const people = useMemo(() => new Map((reviews.data?.people ?? []).map((p) => [p.employeeId, p])), [reviews.data]);
+  const staff = useMemo(() => (employees.data?.employees ?? []).filter((e) => people.has(e.id) || reviewByEmp.has(e.id)), [employees.data, people, reviewByEmp]);
+
   const rows: Row[] = useMemo(() => {
-    const active = (employees.data?.employees ?? []).filter((e) => e.status === "ACTIVE");
-    return active.map((e) => {
+    return staff.map((e) => {
+      const person = people.get(e.id) ?? null;
       const review = reviewByEmp.get(e.id) ?? null;
       const scores = review?.scores ?? [];
       const live = computeKpi(metricDefs, scores, tierDefs, review?.role ?? defaultPayScale(e.position));
-      const amountSen = review?.status === "CONFIRMED" ? review.amountSen : live.finalX100 === null ? null : live.amountSen;
+      const fullSen = review?.status === "CONFIRMED" ? review.amountSen : live.finalX100 === null ? null : live.amountSen;
+      const amountSen = fullSen === null ? null : person ? paidSen(fullSen, person.share) : 0;
+      const note = person ? leaverNote(e.resignedOn, person.share) : "Not on this month's payroll";
       const metric100 = new Map<number, number | null>();
       for (const m of metrics) metric100.set(m.id, to100(metricAvgX100(scores, m.id)));
-      return { id: e.id, name: e.name, empNo: e.empNo, position: e.position || "—", final100: to100(live.finalX100), tierLabel: live.tierLabel, status: review?.status ?? null, amountSen, metric100 };
+      return { id: e.id, name: e.name, empNo: e.empNo, position: e.position || "—", note, final100: to100(live.finalX100), tierLabel: live.tierLabel, status: review?.status ?? null, amountSen, metric100 };
     });
-  }, [employees.data, reviewByEmp, metrics, metricDefs, tierDefs]);
+  }, [staff, people, reviewByEmp, metrics, metricDefs, tierDefs]);
 
   const scored = rows.filter((r) => r.final100 !== null);
   const avg = scored.length ? Math.round(scored.reduce((s, r) => s + (r.final100 ?? 0), 0) / scored.length) : null;
@@ -91,7 +96,7 @@ export function KpiTab() {
   ];
 
   const columns: HrCol<Row>[] = [
-    { key: "emp", label: "Employee", getValue: (r) => `${r.name} ${r.empNo}`, render: (r) => <Person name={r.name} sub={r.empNo} /> },
+    { key: "emp", label: "Employee", getValue: (r) => `${r.name} ${r.empNo}`, render: (r) => <span><Person name={r.name} sub={r.empNo} />{r.note && <span className="mt-0.5 block text-[11px] text-ink-muted">{r.note}</span>}</span> },
     { key: "pos", label: "Position", getValue: (r) => r.position, render: (r) => <Tag tone="info">{r.position}</Tag> },
     {
       key: "allowance",
@@ -177,7 +182,7 @@ export function KpiTab() {
         footer={() => <>Team average <span className="font-semibold text-ink">{avg ?? "—"}</span> / 100 · KPI allowance <span className="font-semibold text-ink">{fmtSen(confirmedSen)}</span> confirmed, <span className="font-semibold text-ink">{fmtSen(draftSen)}</span> in draft</>}
       />
       {editEmp !== null && config.data && (
-        <KpiScoreDrawer employeeId={editEmp} period={period} metrics={metrics} tiers={tiers} reviewByEmp={reviewByEmp} canManage={canManage} onClose={() => setEditEmp(null)} onSaved={() => reviews.reload()} />
+        <KpiScoreDrawer employeeId={editEmp} period={period} metrics={metrics} tiers={tiers} staff={staff} people={people} reviewByEmp={reviewByEmp} canManage={canManage} onClose={() => setEditEmp(null)} onSaved={() => reviews.reload()} />
       )}
       {showSettings && config.data && (
         <ResizableDrawer onClose={() => setShowSettings(false)} title="KPI weights & tiers" subtitle="The metrics, their weights, and the payout tiers" storageKey="hr-kpi-settings" defaultWidth={600}>
@@ -191,18 +196,19 @@ export function KpiTab() {
 const inp = "w-14 rounded-md border border-border bg-surface-2 px-1 py-1 text-center text-[12px] text-ink focus:border-primary focus:outline-none";
 const sel = "h-8 rounded-md border border-border bg-surface-2 px-2 text-[12px] text-ink focus:border-primary focus:outline-none";
 
-function KpiScoreDrawer({ employeeId, period, metrics, tiers, reviewByEmp, canManage, onClose, onSaved }: {
+function KpiScoreDrawer({ employeeId, period, metrics, tiers, staff, people, reviewByEmp, canManage, onClose, onSaved }: {
   employeeId: number;
   period: string;
   metrics: KpiMetric[];
   tiers: KpiTier[];
+  staff: Employee[];
+  people: Map<number, KpiPerson>;
   reviewByEmp: Map<number, KpiReviewRow>;
   canManage: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const toast = useToast();
-  const employees = useEmployees();
   const review = useKpiReview(employeeId, period);
   const [pickedRole, setRole] = useState<KpiRole | null>(null);
   const [copying, setCopying] = useState(false);
@@ -237,8 +243,9 @@ function KpiScoreDrawer({ employeeId, period, metrics, tiers, reviewByEmp, canMa
       if (Number.isFinite(n)) ratingList.push({ week: w, metricId: m.id, ratingX100: Math.round(n * 100) });
     }
   }
-  const active = (employees.data?.employees ?? []).filter((e) => e.status === "ACTIVE");
-  const emp = active.find((e) => e.id === employeeId);
+  const emp = staff.find((e) => e.id === employeeId);
+  const share = people.get(employeeId)?.share ?? null;
+  const note = leaverNote(emp?.resignedOn ?? null, share);
   const role = pickedRole ?? defaultPayScale(emp?.position);
   const computed = computeKpi(metricDefs, ratingList, tierDefs, role);
 
@@ -256,7 +263,7 @@ function KpiScoreDrawer({ employeeId, period, metrics, tiers, reviewByEmp, canMa
       const id = await save();
       if (id === null) return;
       const r = await confirmKpiReview(id);
-      toast.success(r.amountSen > 0 ? `Confirmed: ${r.tierLabel ?? ""} ${fmtSen(r.amountSen)}` : `Confirmed: ${r.tierLabel ?? "no payout"}`);
+      toast.success(r.amountSen > 0 ? `Confirmed: ${r.tierLabel ?? ""} ${fmtSen(paidSen(r.amountSen, share))}` : `Confirmed: ${r.tierLabel ?? "no payout"}`);
       review.reload();
       onSaved();
     } catch (e) { toast.error(errText(e, "Could not confirm the KPI.")); } finally { setBusy(false); }
@@ -268,14 +275,16 @@ function KpiScoreDrawer({ employeeId, period, metrics, tiers, reviewByEmp, canMa
   }
 
   if (copying) {
-    const people = active.filter((e) => e.id !== employeeId).map((e): KpiCopyPerson => {
+    const others = staff.flatMap((e): KpiCopyPerson[] => {
+      const person = people.get(e.id);
+      if (!person || e.id === employeeId) return [];
       const theirs = reviewByEmp.get(e.id) ?? null;
-      return { id: e.id, name: e.name, empNo: e.empNo, position: e.position || "—", role: theirs?.role ?? defaultPayScale(e.position), status: theirs?.status ?? null };
+      return [{ id: e.id, name: e.name, empNo: e.empNo, position: e.position || "—", role: theirs?.role ?? defaultPayScale(e.position), status: theirs?.status ?? null, share: person.share, note: leaverNote(e.resignedOn, person.share) }];
     });
     return (
       <KpiCopyPanel
         from={`${emp?.name ?? "this person"} · ${monthLabel(period)} · score ${fmtScore(computed.finalX100)}${computed.tierLabel ? ` · ${computed.tierLabel}` : ""}`}
-        people={people}
+        people={others}
         amountFor={(r) => computeKpi(metricDefs, ratingList, tierDefs, r).amountSen}
         save={(id, r) => saveKpiReview({ employeeId: id, period, role: r, scores: ratingList })}
         onSaved={onSaved}
@@ -295,7 +304,7 @@ function KpiScoreDrawer({ employeeId, period, metrics, tiers, reviewByEmp, canMa
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-[12px] text-ink-secondary">Score <span className="font-mono font-semibold text-ink">{fmtScore(computed.finalX100)}</span></span>
           <span className="text-[12px] text-ink-secondary">Grade <span className="font-semibold text-ink">{computed.tierLabel ?? "—"}</span></span>
-          <span className="text-[12px] text-ink-secondary">Pays <span className="font-money font-semibold text-accent">{fmtSen(computed.amountSen)}</span></span>
+          <span className="text-[12px] text-ink-secondary">Pays <span className="font-money font-semibold text-accent">{fmtSen(paidSen(computed.amountSen, share))}</span></span>
           <span className="ml-auto flex gap-2">
             {canManage && <button type="button" className={hrSecondaryBtn} disabled={busy || locked || computed.finalX100 === null} onClick={() => setCopying(true)}>Copy to others</button>}
             {confirmed ? (
@@ -320,6 +329,7 @@ function KpiScoreDrawer({ employeeId, period, metrics, tiers, reviewByEmp, canMa
           </label>
           {confirmed && <Tag tone="ok">Confirmed</Tag>}
           {locked && <Tag tone="warn">Payroll locked</Tag>}
+          {note && <span className="text-[12px] text-ink-muted">{note}</span>}
         </div>
 
         <div className="thin-scroll overflow-x-auto rounded-xl border border-border">

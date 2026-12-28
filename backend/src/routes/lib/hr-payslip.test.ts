@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_PAY_RULES } from "../../scm/shared/hr-pay-rules";
 import { advanceInstallmentForMonth } from "../../scm/shared/hr-advance-installment";
 import { variablePayWindow } from "../../scm/shared/hr-payroll";
-import { advancePayrollMonth, buildPayslip, firstPayrollPeriod, onPayroll, penaltyPeriod, type PayslipEmployee } from "./hr-payslip";
+import { advancePayrollMonth, buildPayslip, firstPayrollPeriod, onPayroll, payrollPeople, penaltyPeriod, type PayslipEmployee } from "./hr-payslip";
 
 const cal = (period: string) => variablePayWindow(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0, "");
 const CONFIRMED = "9999-12-31";
@@ -265,6 +265,30 @@ describe("onPayroll", () => {
     expect(on("2026-12-23", "", "ACTIVE", "2026-12")).toBe(false);
     expect(on("2026-12-23", "", "ACTIVE", "2027-01")).toBe(true);
     expect(on("2026-12-23", "2026-12-28", "RESIGNED", "2026-12")).toBe(true);
+  });
+});
+
+describe("payrollPeople", () => {
+  const people = (period: string) =>
+    payrollPeople(
+      [
+        { id: 1, status: "ACTIVE", joinDate: "2024-01-01", resignedOn: "" },
+        { id: 2, status: "RESIGNED", joinDate: "2024-01-01", resignedOn: "2026-12-16" },
+        { id: 3, status: "ACTIVE", joinDate: "2026-12-23", resignedOn: "" },
+      ],
+      period,
+      22,
+    );
+
+  test("a leaver stays on the month they left, on the share their slip pays", () => {
+    expect(people("2026-12")).toEqual([
+      { employeeId: 1, share: null },
+      { employeeId: 2, share: { days: 24, of: 30 } },
+    ]);
+  });
+
+  test("the month after, the leaver is gone and someone who joined after the cycle ended is on", () => {
+    expect(people("2027-01").map((p) => p.employeeId)).toEqual([1, 3]);
   });
 });
 

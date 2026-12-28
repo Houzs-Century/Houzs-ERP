@@ -3,7 +3,7 @@
  * production pieces (efficiency allowance). Tested without a database.
  * Phase 5 adds the trip month's commission and trip allowances, the monthly
  * allowances and the backpay deduction. */
-import { computeMonthlyPay, daysInclusive, effectiveSalaryBetween, statutoryFor, type MonthlyPay, type PayWindow } from "../../scm/shared/hr-payroll";
+import { computeMonthlyPay, daysInclusive, effectiveSalaryBetween, statutoryFor, variablePayWindow, type MonthlyPay, type PayWindow } from "../../scm/shared/hr-payroll";
 import { resolvePcb, type PcbCategory, type PcbStatus } from "../../scm/shared/hr-pcb";
 import type { PayRulesConfig } from "../../scm/shared/hr-pay-rules";
 import type { TripPay } from "../../scm/shared/hr-trip-pay";
@@ -103,6 +103,20 @@ export function leaverAllowanceShare(e: Pick<PayslipEmployee, "joinDate" | "resi
   if (e.resignedOn === "" || e.resignedOn > window.to) return null;
   const from = e.joinDate > window.from ? e.joinDate : window.from;
   return { days: daysInclusive(from, e.resignedOn), of: daysInclusive(fullCycle.from, fullCycle.to) };
+}
+
+/** Everyone on a month's payroll. `share` is the part of a fixed monthly allowance a leaver's slip pays; null pays it in full. */
+export function payrollPeople(
+  employees: ReadonlyArray<{ id: number; status: string; joinDate: string; resignedOn: string }>,
+  period: string,
+  cutoffDay: number,
+): { employeeId: number; share: { days: number; of: number } | null }[] {
+  const [year, month] = period.split("-").map(Number);
+  const cycle = variablePayWindow(year, month, cutoffDay, "");
+  return employees.flatMap((e) => {
+    const window = variablePayWindow(year, month, cutoffDay, e.resignedOn);
+    return onPayroll(e, e.status, period, window) ? [{ employeeId: e.id, share: leaverAllowanceShare(e, window, cycle) }] : [];
+  });
 }
 
 export function buildPayslip(input: {
