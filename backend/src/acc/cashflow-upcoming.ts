@@ -10,7 +10,10 @@
 //   · costs, instalments and Capex & financing, account by account: the month's
 //     figure less what was paid on the account and the bills in hand due this
 //     month. A payment of a bill that is not this month's (past due, or due
-//     later) takes nothing off, so paying any bill never moves Month total;
+//     later) takes nothing off, so paying any bill never moves Month total. In
+//     a month that is typed only, the company's operating expense line stands
+//     for the costs with no figure of their own: what the month spent on them,
+//     the bills owed when it began aside, comes off that line;
 //   · purchases: each supplier's planned figure less its bills of the month that
 //     are paid or due in it (`purchasesStillPlanned`, which the later months'
 //     purchases of this month take too);
@@ -31,25 +34,28 @@ import { spreadSen, type CashLeg, type ReceiptKind } from './cashflow-pnl-foreca
 export type ActualRow = { key: string; code: string | null; group?: { id: string }; totalSen: number };
 export type MonthSoFar = { receipts: readonly ActualRow[]; payments: readonly ActualRow[] };
 
+/** The account a typed month keeps its other costs on, and the costs it stands for where the month has no figure for them. */
+export type GeneralCosts = { code: string; covers: ReadonlySet<string> };
+
+/** `otherDebtorCode`: the other debtors' control, where other income invoiced and paid reads. `then` / `now`: the bills owed when
+    the month began, and those owed now. `pnl`: the Forecast P&L as cash, the month's purchases as still planned. `typed`: the
+    Capex & financing table and the instalments. `general`: null when an account with no figure is forecast to cost nothing. */
 export type UpcomingInput = {
   currentYm: string;
   today: string;
   arCode: string;
-  /** The other debtors' control: other income invoiced and paid reads there. */
   otherDebtorCode: string;
   ap: { code: string; name: string };
   purchaseCodes: ReadonlySet<string>;
-  /** The bills owed when the month began, and those owed now. */
   then: readonly DueBill[];
   now: readonly DueBill[];
   orders: readonly OpenOrder[];
   soFar: MonthSoFar;
-  /** The Forecast P&L as cash, the month's purchases as still planned. */
   pnl: readonly CashLeg[];
   payroll: readonly CashLeg[];
-  /** The Capex & financing table and the instalments. */
   typed: readonly CashLeg[];
   tf: readonly CashLeg[];
+  general: GeneralCosts | null;
 };
 
 export type Upcoming = { legs: CashLeg[]; passed: { orders: number; sen: number } };
@@ -58,7 +64,6 @@ const plus = (m: Map<string, number>, key: string, sen: number): void => { m.set
 const total = (legs: readonly CashLeg[]): number => legs.reduce((n, l) => n + l.sen, 0);
 const onItsAccounts = (b: DueBill, sen: number): Array<{ code: string; sen: number }> => spreadSen(sen, b.parts.map((p) => ({ code: p.code, weight: p.sen })));
 
-/** What moved on each account so far, the transfers between the company's own accounts aside. */
 function movedByAccount(rows: readonly ActualRow[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const r of rows) if (r.code !== null && !r.key.startsWith('XFER:')) plus(out, r.code, r.totalSen);
@@ -67,14 +72,13 @@ function movedByAccount(rows: readonly ActualRow[]): Map<string, number> {
 
 const billKey = (b: DueBill): string => `${b.supplierCode ?? ''}|${b.kind}|${b.docNo}`;
 
-/** What was paid this month on the bills that are not this month's, on the accounts they were bought on. */
-function paidOnOtherBills(a: Pick<UpcomingInput, 'currentYm' | 'then' | 'now'>): Map<string, number> {
+function paidOnBillsOwed(a: Pick<UpcomingInput, 'then' | 'now'>, which: (b: DueBill) => boolean): Map<string, number> {
   const owed = new Map<string, number>();
   for (const b of a.now) plus(owed, billKey(b), b.sen);
   const out = new Map<string, number>();
   for (const b of a.then) {
     const paid = b.sen - (owed.get(billKey(b)) ?? 0);
-    if (paid <= 0 || billMonth(b).ym === a.currentYm) continue;
+    if (paid <= 0 || !which(b)) continue;
     for (const p of onItsAccounts(b, paid)) plus(out, p.code, p.sen);
   }
   return out;
@@ -84,7 +88,6 @@ type Words = { moved: string; inHand: string };
 const PAID: Words = { moved: 'paid so far', inHand: 'of bills still to pay' };
 const RECEIVED: Words = { moved: 'received so far', inHand: 'of open orders still to deliver' };
 
-/** The rest of a figure forecast for the month, shared back over its legs: nothing once it has all moved or is in hand. */
 function stillExpected(legs: readonly CashLeg[], movedSen: number, inHandSen: number, words: Words): CashLeg[] {
   const planned = total(legs);
   const left = planned - movedSen - inHandSen;
@@ -139,9 +142,19 @@ export function upcomingLegs(a: UpcomingInput): Upcoming {
   const isPurchase = (l: CashLeg): boolean => a.purchaseCodes.has(l.code);
   const money = pnl.filter((l) => l.group == null);
   const costs = [...money.filter((l) => l.flow === 'out' && !isPurchase(l)), ...typed.filter((l) => l.flow === 'out')];
-  const otherBills = paidOnOtherBills(a);
-  const costsLeft = [...byAccount(costs)].flatMap(([code, legs]) =>
-    stillExpected(legs, Math.max(0, (paid.get(code) ?? 0) - (otherBills.get(code) ?? 0)), inHand.get(code) ?? 0, PAID));
+  const paidBesides = (code: string, onBills: ReadonlyMap<string, number>): number => Math.max(0, (paid.get(code) ?? 0) - (onBills.get(code) ?? 0));
+  const onOtherMonthsBills = paidOnBillsOwed(a, (b) => billMonth(b).ym !== a.currentYm);
+  const onAnyBill = paidOnBillsOwed(a, () => true);
+  const figured = new Set(costs.map((l) => l.code));
+  const withoutFigure = new Set([...(a.general?.covers ?? [])].filter((code) => !figured.has(code)));
+  const spentWithoutFigure = [...withoutFigure].reduce((n, code) => n + paidBesides(code, onAnyBill), 0);
+  const inHandWithoutFigure = total(bills.filter((l) => l.key === l.code && l.fromYm === a.currentYm && withoutFigure.has(l.code)));
+  const costsLeft = [...byAccount(costs)].flatMap(([code, legs]) => {
+    const own = paidBesides(code, onOtherMonthsBills);
+    if (code !== a.general?.code) return stillExpected(legs, own, inHand.get(code) ?? 0, PAID);
+    const words = spentWithoutFigure > 0 ? { ...PAID, moved: `${PAID.moved} (${fmtSen(spentWithoutFigure)} of it on costs with no figure of their own)` } : PAID;
+    return stillExpected(legs, own + spentWithoutFigure, (inHand.get(code) ?? 0) + inHandWithoutFigure, words);
+  });
   const fundingLeft = [...byAccount(typed.filter((l) => l.flow === 'in'))].flatMap(([code, legs]) => stillExpected(legs, received.get(code) ?? 0, 0, RECEIVED));
 
   const onAccounts = (legs: readonly CashLeg[], moved: ReadonlyMap<string, number>, more: string[]): number =>

@@ -91,7 +91,6 @@ export function forecastColumns(months: StatementColumn[], forecast: CashFlowFor
   return out;
 }
 
-/** A forecast's report with its balances run from `opening`. */
 function openedAt(r: RpReport, opening: number): RpReport {
   const closing = opening + r.totals.receiptsTotalSen - r.totals.paymentsTotalSen;
   const col = r.columns[0]?.code ?? 'FORECAST';

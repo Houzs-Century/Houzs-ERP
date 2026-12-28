@@ -639,7 +639,6 @@ describe('the P&L forecast', () => {
       ] },
     ] },
   ];
-  /* July still running, as at the 24th: RM 200.00 of an order and RM 150.00 of a bill still to come, one order left out. */
   const upcoming = (): RpReport => fc('2026-07', [
     { kind: 'category', id: 'side:in', label: 'RECEIPTS', flow: 'in', totalLabel: 'Total receipts', amountSen: 20000, pct: 100, cells: { FORECAST: 20000 }, sd: { settlementSen: 20000, depositSen: 0 }, children: [
       { kind: 'category', id: 'in:sec:CURRENT ASSETS', label: 'CURRENT ASSETS', amountSen: 20000, pct: 100, cells: { FORECAST: 20000 }, sd: { settlementSen: 20000, depositSen: 0 }, children: [
@@ -709,8 +708,8 @@ describe('the P&L forecast', () => {
     const both = screen.getByRole('region', { name: 'Entries of 601-0003 · PURCHASE OF SOFA' });
     expect(both.textContent).toContain('Jul 2026 Month total · 2 entries');
     const rows = within(both).getAllByRole('row').map((tr) => tr.textContent);
-    expect(rows.some((t) => t?.includes('2026/07/15') && t.includes('PV-3') && t.includes('FOSHAN CHAIRS') && t.includes('400.00'))).toBe(true);
-    expect(rows.some((t) => t?.includes('Still to come') && t.includes('API-0009') && t.includes('Sample Sofa Works') && t.includes('due 2026-07-30') && t.includes('150.00'))).toBe(true);
+    expect(rows.some((t) => t.includes('2026/07/15') && t.includes('PV-3') && t.includes('FOSHAN CHAIRS') && t.includes('400.00'))).toBe(true);
+    expect(rows.some((t) => t.includes('Still to come') && t.includes('API-0009') && t.includes('Sample Sofa Works') && t.includes('due 2026-07-30') && t.includes('150.00'))).toBe(true);
   });
 
   /* Owner 2026-12-28 「我记得我原本这里有数额的，为什么不见了」: the column came out blank and nothing said why. */

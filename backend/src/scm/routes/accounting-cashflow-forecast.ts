@@ -89,7 +89,8 @@ import { billMonth, buildDocsLegs, lessBillsCounted, owedBills, type DueBill, ty
 import {
   instalmentLegs, isInstalmentAccount, monthlyInstalments, openingBillLegs, paidOutByAccount, payrollLegs, supersededByBooks, type BookLine,
 } from '../../acc/cashflow-opening-forecast';
-import { purchasesStillPlanned, upcomingLegs, type MonthSoFar } from '../../acc/cashflow-upcoming';
+import { purchasesStillPlanned, upcomingLegs, type GeneralCosts, type MonthSoFar } from '../../acc/cashflow-upcoming';
+import { loadPerformanceSettings } from '../../acc/performance-pnl';
 import {
   DEFAULT_TENOR_DAYS, defaultRateBp, isFacilityAccount, lenderOf, openDraws, supplierDues, tfPlan,
   type Dues, type FacilityLine, type Off, type OpenDraw, type TfMonth,
@@ -150,6 +151,8 @@ export type ForecastMonthReport = {
   card: { takingsSen: number; transitSen: number; codes: string[] };
 };
 
+/** `current`: the running month — the bank as it stands on `asAt` and what is still to come before the month's end; `passed`: the
+    open orders left out for a delivery date gone by. Null when the range ends before the month. */
 export type CashFlowForecastPayload = {
   from: string; to: string; currentMonth: string;
   months: Array<{ month: string; future: boolean; report: ForecastMonthReport }>;
@@ -174,8 +177,6 @@ export type CashFlowForecastPayload = {
     payrollMonth: string; payrollSen: number;
     instalments: number; instalmentSen: number;
   } | null;
-  /** The running month: the bank as it stands on `asAt` and what is still to come before the month's end; `passed`: the
-      open orders left out for a delivery date gone by. Null when the range ends before the month. */
   current: { month: string; asAt: string; balanceSen: number; upcoming: ForecastMonthReport; passed: { orders: number; sen: number } } | null;
 };
 
@@ -629,8 +630,7 @@ type Basis = {
   flaggedIds: Set<string>; salaryCodes: Set<string>; costAccrual: ReadonlyMap<string, string>; built: ReturnType<typeof buildPnlCashLegs>; nameOf: (code: string) => string;
   inputLegs: CashLeg[]; currentMonth: string; controls: string[]; supplierTermOf: (code: string | null) => TermInfo; purchaseCodes: Set<string>;
   instalmentLegs: CashLeg[]; instalmentsPerMonth: Map<string, number>; collection: CollectionRead;
-  /** Why the Forecast P&L's worked-out figures, asked for, were not read: the grid is then only what is typed. */
-  unread: string | null;
+  workedOutUnread: string | null; typedOnly: boolean;
 };
 
 /** What a caller holds already: the counted forecast as it stood on `today`, parts and all, and the
@@ -689,20 +689,20 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
     receiptMix: receipts.mix, chart, byId, byCode, flaggedIds: new Set(built.flagged), salaryCodes, costAccrual, built, nameOf, inputLegs, currentMonth, controls, supplierTermOf,
     purchaseCodes: new Set(accs.accounts.filter(isPurchaseAccount).map((a) => a.code)),
     instalmentsPerMonth: instalments.perMonth, collection,
-    unread: env && !grid.auto.ok ? `the Forecast P&L's worked-out figures were not read (${grid.auto.reason})` : null,
+    typedOnly: grid.stored.autoFill[currentMonth] === false,
+    workedOutUnread: env && !grid.auto.ok ? `the Forecast P&L's worked-out figures were not read (${grid.auto.reason})` : null,
     instalmentLegs: instalmentLegs({ months: shownMonths(currentMonth), perMonth: instalments.perMonth, keyed: inputs.months, nameOf, measured: win }),
   };
 }
 
 type ActualMonth = MonthSoFar & { closingSen: number };
 
-/** The running month's money as its Actual column reads it, by account, and the bank it leaves. */
 async function loadActualMonth(sb: Sb, companyId: number, layoutIds: number[], a: { from: string; to: string; rpLayout: Resolved; roles: Basis['roles'] }): Promise<({ ok: true } & ActualMonth) | Fail> {
   const r = await buildReceiptsPayments(companyId, { from: a.from, to: a.to, byParty: false, wanted: [] }, {
     ...rpDbSources(sb, companyId, layoutIds), layout: () => Promise.resolve(a.rpLayout), roles: () => Promise.resolve(a.roles),
   });
   if (!r.ok) return { ok: false, reason: `the Cash Flow from ${a.from} to ${a.to}: ${r.reason}` };
-  return { ok: true, receipts: r.report.receipts, payments: r.report.payments, closingSen: r.report.totals.closingTotalSen ?? 0 };
+  return { ok: true, receipts: r.report.receipts, payments: r.report.payments, closingSen: r.report.totals.closingTotalSen };
 }
 
 export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], from: string, to: string, today: string, byParty: boolean): Promise<{ ok: true; payload: CashFlowForecastPayload } | Fail> {
@@ -710,7 +710,7 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
   const counted = loadCountedForecast(env, sb, companyId, today, { at: booksTo, need: 'parts' });
   const b = await forecastBasis(env, sb, companyId, dbSources(sb, companyId, layoutIds, null), today, counted, layoutIds);
   if (!b.ok) return b;
-  if (b.unread) return { ok: false, reason: b.unread };
+  if (b.workedOutUnread) return { ok: false, reason: b.workedOutUnread };
   const { win, roles, master, chart, byId, flaggedIds, built, nameOf, inputLegs, currentMonth, controls, supplierTermOf, rpLayout, purchaseCodes } = b;
   const accs = { accounts: b.accounts };
   const grid = { grid: b.grid, suppliers: b.suppliers, purchases: b.purchases, soFar: b.soFar };
@@ -721,22 +721,29 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
 
   let facts: DocsFacts | null = null;
   let actual: ActualMonth | null = null;
+  let general: GeneralCosts | null = null;
   let tf: { facilities: TfFacilityPayload[]; legs: CashLeg[]; interestCodes: Set<string> } = { facilities: [], legs: [], interestCodes: new Set() };
   let books: { legs: CashLeg[]; payroll: CashLeg[]; summary: NonNullable<CashFlowForecastPayload['books']> } | null = null;
   if (to >= currentMonth) {
-    const [got, payroll, moved] = await Promise.all([
+    const [got, payroll, moved, opex] = await Promise.all([
       loadDocsFacts(sb, companyId, { owedAsOf: booksTo, currentMonth, controls, nameOf, termOf: supplierTermOf }),
       loadPayroll(sb, companyId, { salaryCodes: b.salaryCodes, currentYm: currentMonth, chart, controls }),
       loadActualMonth(sb, companyId, layoutIds, { from: `${currentMonth}-01`, to: booksTo, rpLayout, roles }),
+      loadPerformanceSettings(sb, companyId),
     ]);
     if (!got.ok) return got;
     if (!payroll.ok) return payroll;
     if (!moved.ok) return moved;
+    if (!opex.ok) return { ok: false, reason: `the operating expense setting: ${opex.reason}` };
     facts = got;
     actual = moved;
     const t = await buildTf(sb, companyId, { booksTo, openAsOf: booksTo, currentMonth, chart, master, nowBills: got.now, ...grid, accounts: accs.accounts });
     if (!t.ok) return t;
     tf = t;
+    if (b.typedOnly) {
+      const isOtherCost = (x: ForecastAccount): boolean => blockOfSection(x.section) === 'expenses' && !b.salaryCodes.has(x.code) && !t.interestCodes.has(x.code);
+      general = { code: opex.settings.account, covers: new Set(b.accounts.filter(isOtherCost).map((x) => x.code)) };
+    }
     const opening = openingBillLegs({ currentYm: currentMonth, lastYm: addMonthsYm(currentMonth, FORECAST_MONTHS_AHEAD), ap: control(roles.AP), then: got.then, now: got.now });
     for (const code of opening.flaggedSuppliers) {
       const s = b.byCode.get(code);
@@ -776,7 +783,7 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
   const upcoming = facts === null || actual === null ? null : upcomingLegs({
     currentYm: currentMonth, today, arCode: roles.AR, otherDebtorCode: roles.AR_OTHER, ap: control(roles.AP), purchaseCodes,
     then: facts.then, now: facts.now, orders: facts.orders.live, soFar: actual,
-    pnl: stillPlanned, payroll: books?.payroll ?? [], typed: [...inputLegs, ...b.instalmentLegs], tf: tf.legs,
+    pnl: stillPlanned, payroll: books?.payroll ?? [], typed: [...inputLegs, ...b.instalmentLegs], tf: tf.legs, general,
   });
   const mixTotal = receipts.mix.reduce((s, m) => s + m.weight, 0);
   return {
@@ -1101,7 +1108,7 @@ export async function buildBalanceSheetForecast(env: Env | null, sb: Sb, company
     forecastBasis(env, sb, companyId, src, today, shared?.counted ?? null, layoutIds), buildBalanceSheet(src, companyId, start), src.layout('balance_sheet'),
   ]);
   if (!b.ok) return b;
-  if (b.unread && shared === null) return { ok: false, reason: b.unread };
+  if (b.workedOutUnread && shared === null) return { ok: false, reason: b.workedOutUnread };
   if (!sheet.ok) return { ok: false, reason: `balance sheet: ${sheet.reason}` };
   if (!laid.ok) return { ok: false, reason: laid.reason };
   const { currentMonth, chart, roles } = b;

@@ -25,7 +25,7 @@ const row = (code: string, totalSen: number, over: Partial<ActualRow> = {}): Act
 const order = (docNo: string, deliveryDate: string | null, balanceSen: number): OpenOrder => ({ docNo, soDate: '2026-11-02', customer: `Customer ${docNo}`, customerCode: null, balanceSen, deliveryDate });
 const run = (over: Partial<UpcomingInput>) => upcomingLegs({
   currentYm: C, today: '2026-12-28', arCode: '300-0000', otherDebtorCode: '305-0000', ap: AP, purchaseCodes: new Set(['601-0001']),
-  then: [], now: [], orders: [], soFar: { receipts: [], payments: [] }, pnl: [], payroll: [], typed: [], tf: [], ...over,
+  then: [], now: [], orders: [], soFar: { receipts: [], payments: [] }, pnl: [], payroll: [], typed: [], tf: [], general: null, ...over,
 });
 const lines = (legs: readonly CashLeg[]) => legs.map((l) => [l.key, l.ref, l.sen]);
 const sum = (legs: readonly CashLeg[]): number => legs.reduce((n, l) => n + (l.flow === 'in' ? l.sen : -l.sen), 0);
@@ -78,6 +78,20 @@ describe('the costs of the running month', () => {
       ['in', '460-0002', 50_000, 'Estimate: RM 700.00 for the month, less RM 200.00 received so far · keyed'],
       ['out', '202-1000', 5_000, 'Estimate: RM 50.00 for the month, nothing paid so far · keyed'],
     ]);
+  });
+
+  test("a typed month's operating expense line stands for the costs with no figure: what the month spent on them comes off it, the bills owed when it began aside", () => {
+    const OPEX = '900-O001';
+    const owedBefore = bill('API-6', '2026-11-20', 20_000, '900-A015');
+    const billOfTheMonth = bill('API-7', '2026-12-10', 6_000, '900-S001', { dueDate: '2026-12-30' });
+    const books = {
+      pnl: [leg(RENT, 30_000), leg(OPEX, 90_000)], then: [owedBefore], now: [billOfTheMonth],
+      soFar: { receipts: [], payments: [row(RENT, 10_000), row('900-A015', 25_000), row(OPEX, 12_000), row('202-2000', 9_000)] },
+    };
+    const { legs } = run({ ...books, general: { code: OPEX, covers: new Set([OPEX, RENT, '900-A015', '900-S001']) } });
+    expect(lines(legs)).toEqual([['900-S001', 'API-7', 6_000], [RENT, null, 20_000], [OPEX, null, 67_000]]);
+    expect(legs[2]!.note).toBe('Estimate: RM 900.00 for the month, less RM 170.00 paid so far (RM 50.00 of it on costs with no figure of their own) and RM 60.00 of bills still to pay · Dec 2026 Forecast P&L');
+    expect(lines(run(books).legs)).toEqual([['900-S001', 'API-7', 6_000], [RENT, null, 20_000], [OPEX, null, 78_000]]);
   });
 });
 

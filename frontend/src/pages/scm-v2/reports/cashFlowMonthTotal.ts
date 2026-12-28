@@ -12,7 +12,6 @@ import type { RpReport, RpRow } from '../../../vendor/scm/lib/rp-report-queries'
 
 const COLUMN = { code: 'MONTH', name: 'Month total' };
 
-/** `b`'s items added to `a`'s by id; one `a` lacks is placed after the item before it in `b`. */
 function addedById<T>(a: readonly T[], b: readonly T[], idOf: (x: T) => string, add: (x: T, y: T) => T): T[] {
   const out = [...a];
   let last = -1;
@@ -34,7 +33,6 @@ const addNode = (a: LaidNode, b: LaidNode): LaidNode => ({
 const addRow = (a: RpRow, b: RpRow): RpRow => ({ ...a, totalSen: a.totalSen + b.totalSen });
 const rowKey = (r: RpRow): string => r.key;
 
-/** A line of the one column there is: its share of its side, no figure per bank account. */
 const onOneColumn = (n: LaidNode, base: number | null): LaidNode => ({
   ...n, cells: { [COLUMN.code]: n.amountSen }, pct: n.kind === 'subtotal' ? null : pctOf(n.amountSen, base), children: n.children.map((k) => onOneColumn(k, base)),
 });

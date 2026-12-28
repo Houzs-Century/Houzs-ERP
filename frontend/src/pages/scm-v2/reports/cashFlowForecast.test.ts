@@ -24,7 +24,6 @@ const forecast = (o: Partial<CashFlowForecast> = {}): CashFlowForecast => ({
   collection: { from: '2026-11', measured: null, months: [], fairs: false, reason: null }, current: null,
   ...o,
 });
-/* November running, the bank at 5,080 on the 24th: 300 still to come in, 420 still to go out. */
 const running = (o: Partial<NonNullable<CashFlowForecast['current']>> = {}): NonNullable<CashFlowForecast['current']> => ({
   month: '2026-11', asAt: '2026-11-24', balanceSen: 5_080, upcoming: report(0, 300, 420), passed: { orders: 0, sen: 0 }, ...o,
 });

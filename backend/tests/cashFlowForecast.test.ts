@@ -637,6 +637,28 @@ describe('the Orders & bills column', () => {
     });
   }
 
+  test('a typed month pays its costs with no figure out of the operating expense line the Performance setting names; a month of worked-out figures does not', async () => {
+    const stillToPay = async (month: Row, settings: Row[]): Promise<number | undefined> => {
+      clearCashFlowForecastCache();
+      const base = running(false);
+      const direct = (no: string, code: string, sen: number): Row[] => [
+        gl(no, '2026-11-18', code, sen, 0, { source_type: 'PV', source_doc_no: no }), gl(no, '2026-11-18', '310-0001', 0, sen, { source_type: 'PV', source_doc_no: no }),
+      ];
+      const { app } = harness(undefined, [], {
+        ...base,
+        accounts: [...base.accounts!, acc('900-O001', 'OPERATING EXPENSE', 'EXPENSE', 'EXPENSES'), acc('900-A015', 'MARKETING', 'EXPENSE', 'EXPENSES')],
+        acc_company_settings: settings,
+        acc_forecast_pnl: FORECAST.map((r) => (r.month === '2026-11' && r.company_id === CO ? { ...r, ...month, lines: { ...(r.lines as object), '900-O001': { amtSen: 800_000 } } } : { ...r })),
+        v_gl_entries: [...base.v_gl_entries!, ...direct('PV-21', '900-A015', 50_000), ...direct('PV-22', '900-S100', 30_000)],
+      });
+      return (await get(app, 'from=2026-11&to=2026-11')).current!.upcoming.payments.find((r) => r.key === '900-O001')?.totalSen;
+    };
+    const named = (account: string): Row[] => [{ company_id: CO, performance_opex_account: account }];
+    expect(await stillToPay({}, named('900-O001'))).toBe(800_000 - 50_000);
+    expect(await stillToPay({}, named('0'))).toBe(800_000);
+    expect(await stillToPay({ auto_fill: true }, named('900-O001'))).toBe(800_000);
+  });
+
   /* Step 5 (2026-11-24): the trade-finance plan. The facility drew 1,000.00 when the books began, 2,000.00 in
      September and 500.00 in November; October's repayment of 1,500.00 paid the oldest first, its interest
      10.00 on the loan-interest account. Alpha is the supplier the facility pays. */
