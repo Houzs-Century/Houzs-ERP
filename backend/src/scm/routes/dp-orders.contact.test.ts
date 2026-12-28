@@ -5,6 +5,7 @@ vi.mock('../middleware/auth', () => ({
   supabaseAuth: async (_c: unknown, next: () => Promise<void>) => { await next(); },
 }));
 
+import type { Env, Variables } from '../env';
 import { dpOrders } from './dp-orders';
 
 const STORED = {
@@ -29,13 +30,13 @@ function app() {
     };
     return q;
   };
-  const a = new Hono();
+  const a = new Hono<{ Bindings: Env; Variables: Variables }>();
   a.use('*', async (c, next) => {
-    c.set('supabase' as never, { from } as never);
-    c.set('companyId' as never, 1 as never);
+    c.set('supabase', { from } as unknown as Variables['supabase']);
+    c.set('companyId', 1);
     await next();
   });
-  a.route('/dp-orders', dpOrders as unknown as Hono);
+  a.route('/dp-orders', dpOrders);
   return a;
 }
 
