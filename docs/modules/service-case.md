@@ -128,6 +128,7 @@ follows the new SLA at once.
 - **Escalation is an in-app notice** (`assrEscalation.ts`, more than 24 h past
   the deadline): the assignee AND the assignee's direct manager; no active,
   unmuted assignee = `loadAssrManagers`. One notice per set of people per run.
+- **Weekly status WhatsApp** (`assrWeeklyStatus.ts`, Monday 10:00 MYT, switch `scm.assr_weekly_status` = off / pilot / on): one message per open case with a phone, unless the customer was contacted in the last 7 days. Contacted = a delivery or service message Connect accepted, or the customer's own answer. The silent contact sync, a failed send and this job's own message do not count.
 - `order_pos` (read-only, merged: the SO's raised purchase orders) must never
   be confused with `po_no` (the case's own service PO — hand-edited or
   `generate-po`, refuses once set).

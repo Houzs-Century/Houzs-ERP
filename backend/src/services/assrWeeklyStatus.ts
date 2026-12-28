@@ -9,9 +9,10 @@
 // Scope (owner's choice): a case is eligible when it is OPEN (not completed /
 // voided / archived), has a phone, AND the customer was NOT WhatsApp'd in the
 // last 7 days — so a customer we already contacted this week (delivery, service
-// arrangement, reminder …) is not pinged again. The weekly-status send itself is
-// EXCLUDED from that "contacted this week" test, or it would suppress its own
-// next run and the update would land only every other week.
+// arrangement, reminder …) is not pinged again. Contacted = CONTACT_SOURCES: a
+// message Connect accepted, or the customer's own answer. The log also holds rows
+// that never reached the customer (the half-hourly contact sync, a staff pick on
+// the board, a failed send) and this job's own sends; none of those count.
 //
 // Ships DARK. scm.app_config 'scm.assr_weekly_status' gates it:
 //   · 'off' (default) — no-op.
@@ -50,6 +51,7 @@ export function friendlyStatus(stage: string | null | undefined): string {
 type Mode = "off" | "pilot" | "on";
 
 const SOURCE = "assr-weekly-status";
+const CONTACT_SOURCES = ["delivery-planning", "chat-callback"];
 
 async function readMode(env: Env): Promise<{ mode: Mode; pilotPhones: Set<string> }> {
   const row = await env.DB.prepare(
@@ -113,7 +115,8 @@ export async function runWeeklyServiceCaseStatus(env: Env): Promise<WeeklyStatus
     const q = await env.DB.prepare(
       `SELECT DISTINCT phone FROM scm.wa_message_log
         WHERE created_at > now() - interval '7 days'
-          AND source <> '${SOURCE}'
+          AND success = true
+          AND source IN (${CONTACT_SOURCES.map((s) => `'${s}'`).join(", ")})
           AND phone IN (${chunk.map(() => "?").join(", ")})`,
     )
       .bind(...chunk)
