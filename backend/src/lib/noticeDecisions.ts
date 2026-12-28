@@ -225,13 +225,17 @@ SELECT f.nid, f.kind, f.dupe, f.co, f.doc, f.no, f.state, f.uid, COALESCE(f.who,
  ORDER BY m.sent DESC, f.nid
  LIMIT ${MAX_NOTICES}`;
 
-/** The reader's To do notices, newest first. `tfOwed` answers whether a company still has a trade finance repayment to make; a reminder it cannot answer for is left out. */
+/** The reader's To do notices, newest first. `tfOwed` answers whether a company still has a trade finance repayment to make; a reminder it cannot answer for is left out.
+ *  The reader and the dates are written into the query, not bound: with binds Postgres planned without knowing the reader and
+ *  joined row by row (over 25 s on prod for a reader with 1,201 notices; 0.5 s with the values written in). */
 export async function loadNoticeFacts(
   db: FactDb, userId: number, now: number, companySql: string, tfOwed: (companyId: number) => Promise<boolean>,
 ): Promise<NoticeFact[]> {
+  if (!Number.isSafeInteger(userId)) throw new Error("notice facts: reader id is not a whole number");
+  const values = [String(userId), new Date(now).toISOString(), new Date(now - KEEP_DECIDED_DAYS * 86_400_000).toISOString()];
   const res = await db
-    .prepare(noticeFactsSql(companySql))
-    .bind(String(userId), new Date(now).toISOString(), new Date(now - KEEP_DECIDED_DAYS * 86_400_000).toISOString())
+    .prepare(noticeFactsSql(companySql).replace(/\?([123])/g, (_, n) => `'${values[Number(n) - 1]}'`))
+    .bind()
     .all<NoticeFact>();
   const facts = res.results ?? [];
   const companies = [...new Set(facts.filter((f) => f.kind === "tf").map((f) => Number(f.co)))];

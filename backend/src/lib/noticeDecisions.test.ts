@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decidesNotice } from "../middleware/noticeDecided";
-import { seenAsItStands, settleNotices, type NoticeFact } from "./noticeDecisions";
+import { loadNoticeFacts, seenAsItStands, settleNotices, type NoticeFact } from "./noticeDecisions";
 
 const READER = { id: 7, name: "ZZTEST Mei" };
 const fact = (over: Partial<NoticeFact>): NoticeFact => ({
@@ -8,6 +8,28 @@ const fact = (over: Partial<NoticeFact>): NoticeFact => ({
   state: "waiting", uid: null, who: null, at: null, ...over,
 });
 const one = (over: Partial<NoticeFact>) => settleNotices([fact(over)], READER).approvals.get("n1")!;
+
+describe("loadNoticeFacts", () => {
+  const read = async (userId: number) => {
+    const seen = { sql: "", binds: [] as unknown[] };
+    const db = { prepare: (q: string) => ({ bind: (...a: unknown[]) => ({ all: async () => { seen.sql = q; seen.binds = a; return { results: [] }; } }) }) };
+    await loadNoticeFacts(db, userId, Date.UTC(2026, 11, 28), "", async () => false);
+    return seen;
+  };
+
+  it("sends the reader and the dates written into the query, so the database plans for that reader", async () => {
+    const { sql, binds } = await read(84);
+    expect(binds).toEqual([]);
+    expect(sql).not.toMatch(/\?\d/);
+    expect(sql).toContain("LIKE '%,' || '84'::text || ',%'");
+    expect(sql).toContain("'2026-12-28T00:00:00.000Z'");
+    expect(sql).toContain("'2026-12-21T00:00:00.000Z'");
+  });
+
+  it("refuses a reader id that is not a whole number", async () => {
+    await expect(read(Number("1 OR 1=1"))).rejects.toThrow();
+  });
+});
 
 describe("settleNotices", () => {
   it("a waiting document has no decider, whatever the row carries", () => {
