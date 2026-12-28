@@ -19,8 +19,9 @@
 // dues — a bill the books still owe (step 4's: on its plan, due date or term,
 // past due in the current month) or, from the current month on, its figure or
 // its part of a Forecast P&L purchase line after the supplier's term (the
-// current month's less what it billed in it already) — is drawn in its month
-// unless unticked, and repaid a tenor later with its interest. No limit (D3).
+// current month's less what it billed in it already), less its rebates there —
+// is drawn in its month unless unticked, and repaid a tenor later with its
+// interest. No limit (D3).
 // The drawdown sits on the facility as money in; the bills it pays stay where
 // they are, so the month nets to nothing and the cash leaves at repayment.
 // Pure: no reads.
@@ -100,7 +101,8 @@ export type Due = { billSen: number; forecastSen: number };
 export type Dues = Record<string, Record<string, Due>>;
 
 /** The chosen suppliers' dues by month: an owed bill in its month (past due in
-    the current one), a Forecast P&L figure in its month; nothing past `lastYm`. */
+    the current one), a Forecast P&L figure in its month, below zero for a rebate
+    off it; nothing past `lastYm`. */
 export function supplierDues(o: {
   currentYm: string; lastYm: string; chosen: ReadonlySet<string>;
   bills: ReadonlyArray<{ supplierId: string; ym: string; sen: number }>;
@@ -108,13 +110,13 @@ export function supplierDues(o: {
 }): Dues {
   const out: Dues = {};
   const add = (id: string, ym: string, sen: number, part: keyof Due): void => {
-    if (!o.chosen.has(id) || !(sen > 0)) return;
+    if (!o.chosen.has(id) || sen === 0) return;
     const at = ym < o.currentYm ? o.currentYm : ym;
     if (at > o.lastYm) return;
     const cell = ((out[id] ??= {})[at] ??= { billSen: 0, forecastSen: 0 });
     cell[part] += sen;
   };
-  for (const b of o.bills) add(b.supplierId, b.ym, b.sen, 'billSen');
+  for (const b of o.bills) if (b.sen > 0) add(b.supplierId, b.ym, b.sen, 'billSen');
   for (const f of o.forecast) if (f.ym >= o.currentYm) add(f.supplierId, f.ym, f.sen, 'forecastSen');
   return out;
 }

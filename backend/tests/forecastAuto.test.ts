@@ -21,6 +21,7 @@ const PROFILE: LineProfile = {
   salesWeights: { '500-0001': 600, '509-0000': 500, '511-0000': -100 },
   bp: { '601-0001': 4000, '900-C001': 1000 },
   averageSen: { '900-R001': 30_000, '590-0000': 5_000 },
+  rebates: [],
 };
 
 const base: AutoInputs = {
@@ -147,12 +148,12 @@ describe('the forecast as it counts', () => {
       '2026-05': { '900-R001': { amtSen: 9 } },
       '2026-06': { '500-0001': { amtSen: 50_000 } },
     };
-    const e = effectiveForecast(typed, { '2026-05': false }, {}, base, ACCS);
+    const e = effectiveForecast(typed, { '2026-05': false }, {}, base, ACCS, {}, NO_PURCHASES);
     expect(Object.keys(e.grid).sort()).toEqual(['2026-03', '2026-04', '2026-05', '2026-06']);
     expect(e.grid['2026-03']).toEqual({ '900-R001': { amtSen: 7 } });
     expect(e.grid['2026-05']).toEqual({ '900-R001': { amtSen: 9 } });
     expect(e.autoMonths).toEqual(['2026-04', '2026-06']);
-    const off = effectiveForecast({}, { '2026-04': false }, {}, base, ACCS);
+    const off = effectiveForecast({}, { '2026-04': false }, {}, base, ACCS, {}, NO_PURCHASES);
     expect(off.autoMonths).toEqual(['2026-05', '2026-06']);
     expect(off.grid['2026-04']).toBeUndefined();
     expect(monthFigures(e.grid['2026-04']!, {}, ACCS, NO_PURCHASES).salesSen).toBe(59_300);
@@ -161,14 +162,14 @@ describe('the forecast as it counts', () => {
 
   test('without the worked-out figures the grid is what is typed', () => {
     const typed = { '2026-05': { '900-R001': { amtSen: 9 } } };
-    expect(effectiveForecast(typed, {}, {}, null, ACCS)).toEqual({ grid: typed, revenue: null, autoMonths: [], timedSales: {} });
+    expect(effectiveForecast(typed, {}, {}, null, ACCS, {}, NO_PURCHASES)).toEqual({ grid: typed, revenue: null, autoMonths: [], timedSales: {}, rebates: {} });
   });
 });
 
 describe('the profile, from the window of the books', () => {
   test('sales weights, cost lines in basis points of the sales (a negative one too), commission follows, stock left out, averages by sign', () => {
     const p = lineProfile({
-      accounts: ACCS, months: 3, follows: new Set(['900-C001']),
+      accounts: ACCS, months: 3, follows: new Set(['900-C001']), rebates: [],
       drByAccount: { '500-0001': -600, '509-0000': -500, '511-0000': 100, '600-0001': 9_999, '601-0001': 400, '610-0001': -10, '900-C001': 100, '900-R001': 90, '590-0000': -30 },
     });
     expect(p.salesWeights).toEqual({ '500-0001': 600, '509-0000': 500, '511-0000': -100 });
@@ -179,7 +180,7 @@ describe('the profile, from the window of the books', () => {
   });
 
   test('no sales in the window: what would move with them takes its average instead', () => {
-    const p = lineProfile({ accounts: ACCS, months: 3, follows: new Set(['900-C001']), drByAccount: { '601-0001': 300, '900-C001': 30 } });
+    const p = lineProfile({ accounts: ACCS, months: 3, follows: new Set(['900-C001']), drByAccount: { '601-0001': 300, '900-C001': 30 }, rebates: [] });
     expect(p.bp).toEqual({});
     expect(p.averageSen).toEqual({ '601-0001': 100, '900-C001': 10 });
   });

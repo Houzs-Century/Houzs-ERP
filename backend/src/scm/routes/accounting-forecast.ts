@@ -62,14 +62,14 @@ import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import { fairStandIns, loadFairSetup, loadSellsAtFairs } from '../lib/forecast-fairs';
 import { fairForecastByMonth } from '../../services/fairForecastMonths';
-import { averageWindow, forecastAverages, forecastBetween, salesShares, teamAverages } from '../lib/forecast-averages';
+import { averageWindow, forecastAverages, forecastBetween, rebatesOnCost, salesShares, teamAverages } from '../lib/forecast-averages';
 import { actualColumnsOver, forecastColumns, performanceColumnsOver, tripChargesOver, type ActualColumns } from './acc-departments';
 import { keptFor, loadAutoInputs } from '../lib/forecast-auto';
 import { loadPast, onListed, savePast, validatePast } from '../lib/forecast-past';
 import type { Env } from '../../types';
 import {
   driversOf, effectiveForecast, validateAutoFill, validateDrivers,
-  type AutoInputs, type DriverGrid, type EffectiveForecast, type ForecastDrivers, type TimedSales,
+  type AutoInputs, type DriverGrid, type ForecastDrivers, type MonthRebate, type TimedSales,
 } from '../shared/forecast-auto';
 import {
   FORECAST_MONTH_RE, NO_PURCHASES, blockOfSection, isPurchaseAccount, isPurchaseOfChart, isSalesAccount, monthFigures, sortedMonths, standInCodes, validateDepartments, validateGrid,
@@ -178,14 +178,13 @@ export async function loadGrid(sb: Sb, companyId: number): Promise<StoredForecas
 /** The worked-out forecast's inputs as read, or why they could not be. */
 export type AutoRead = { ok: true; inputs: AutoInputs } | { ok: false; reason: string };
 
-type ForecastRead = { ok: true; accounts: ForecastAccount[]; stored: Extract<StoredForecast, { ok: true }>; auto: AutoRead; company: EffectiveForecast };
+type ForecastRead = { ok: true; accounts: ForecastAccount[]; stored: Extract<StoredForecast, { ok: true }>; auto: AutoRead };
 async function readForecast(env: Env | null, sb: Sb, companyId: number, today: string): Promise<ForecastRead | { ok: false; reason: string }> {
   const [accs, stored] = await Promise.all([loadForecastAccounts(sb, companyId), loadGrid(sb, companyId)]);
   if (!accs.ok) return { ok: false, reason: `forecast accounts: ${accs.reason}` };
   if (!stored.ok) return { ok: false, reason: `forecast: ${stored.reason}` };
   const auto: AutoRead = env ? await loadAutoInputs(env, sb, companyId, accs.accounts, today) : { ok: false, reason: 'not read here' };
-  const company = effectiveForecast(stored.grid, stored.autoFill, stored.drivers, auto.ok ? auto.inputs : null, accs.accounts);
-  return { ok: true, accounts: accs.accounts, stored, auto, company };
+  return { ok: true, accounts: accs.accounts, stored, auto };
 }
 
 /** The Department P&L's Actual over the 3 whole months before `today`'s, read at most once a minute. */
@@ -212,36 +211,41 @@ export function departmentSharesOf(p: ActualColumns, accounts: ForecastAccount[]
 }
 
 /** The forecast as every report counts it (owner 2026-12-18): what is typed, over the worked-out figures in the
-    months that take them; for a month whose sales are worked out, its deposits and the rest. With no `env` (or
-    when the worked-out figures cannot be read) it is what is typed, and `auto` says why. What is typed for one
-    department is in it (owner 2026-12-21), so every report follows a department's page; how a line is split is
-    read only when something is, and the forecast is not counted without it. */
+    months that take them; for a month whose sales are worked out, its deposits and the rest; and the suppliers'
+    rebates in each worked-out month. With no `env` (or when the worked-out figures cannot be read) it is what is
+    typed, and `auto` says why. What is typed for one department is in it (owner 2026-12-21), so every report
+    follows a department's page; how a line is split is read only when something is, and the forecast is not
+    counted without it. */
 export type CountedForecast = {
   ok: true; accounts: ForecastAccount[]; stored: Extract<StoredForecast, { ok: true }>; auto: AutoRead;
   grid: ForecastGrid; suppliers: SupplierGrid; purchases: SupplierPurchases; soFar: SupplierPurchases; timedSales: Record<string, TimedSales>;
+  rebates: Record<string, MonthRebate[]>;
 } | { ok: false; reason: string };
 
 /** What a reader wants of the purchase lines' suppliers: each one's part, or the lines' totals alone, which a part moves only
-    while a supplier is typed (with none typed, nothing is read). `at`: the parts are by what was bought over the 3 whole
-    months before this day's month (`purchases`); `soFar`: what was bought in that month up to the day. */
+    while a supplier is typed or gives a rebate (with neither, nothing is read). `at`: the parts are by what was bought over
+    the 3 whole months before this day's month (`purchases`); `soFar`: what was bought in that month up to the day. */
 export type SuppliersAsked = { at: string; need: 'parts' | 'totals' };
 
 export async function loadCountedForecast(env: Env | null, sb: Sb, companyId: number, today: string, asked: SuppliersAsked): Promise<CountedForecast> {
   const [read, early] = await Promise.all([readForecast(env, sb, companyId, today), asked.need === 'parts' ? loadBought(sb, companyId, asked.at) : null]);
   if (!read.ok) return read;
-  const { accounts, stored, auto, company } = read;
-  const bought = early ?? (Object.keys(stored.suppliers).length > 0 ? await loadBought(sb, companyId, asked.at) : null);
+  const { accounts, stored, auto } = read;
+  const inputs = auto.ok ? auto.inputs : null;
+  const byPart = Object.keys(stored.suppliers).length > 0 || (inputs?.profile.rebates.length ?? 0) > 0;
+  const bought = early ?? (byPart ? await loadBought(sb, companyId, asked.at) : null);
   if (bought && !bought.ok) return { ok: false, reason: `forecast by supplier: ${bought.reason}` };
   const boughtOver = (months: string[]): SupplierPurchases => (bought ? supplierPurchases(bought.master, bought.bills, accounts, months) : NO_PURCHASES);
-  let counted = company;
+  const purchases = boughtOver(averageWindow(asked.at).months);
+  let counted = effectiveForecast(stored.grid, stored.autoFill, stored.drivers, inputs, accounts, stored.suppliers, purchases);
   if (Object.keys(stored.departments).length > 0) {
     const cols = await actualColumns(sb, companyId, today);
     if (!cols.ok) return { ok: false, reason: `forecast by department: ${cols.reason}` };
-    counted = withDepartments(company, stored.grid, stored.departments, stored.suppliers, auto.ok ? auto.inputs : null, accounts, departmentSharesOf(cols.read, accounts, []));
+    counted = withDepartments(counted, stored.grid, stored.departments, stored.suppliers, inputs, accounts, purchases, departmentSharesOf(cols.read, accounts, []));
   }
   return {
-    ok: true, accounts, stored, auto, grid: counted.grid, suppliers: stored.suppliers, timedSales: counted.timedSales,
-    purchases: boughtOver(averageWindow(asked.at).months), soFar: boughtOver([asked.at.slice(0, 7)]),
+    ok: true, accounts, stored, auto, grid: counted.grid, suppliers: stored.suppliers, timedSales: counted.timedSales, rebates: counted.rebates,
+    purchases, soFar: boughtOver([asked.at.slice(0, 7)]),
   };
 }
 
@@ -534,8 +538,9 @@ export const forecastFairsHandler = async (c: Ctx): Promise<Response> => {
 /** The Performance view's departments (owner 2026-12-11: 「是不是可以用这数据算回forecast performance
     的每个department的pnl？」, his A, then 「做」): the Department P&L's Performance over the 3 whole
     months before this one (MYT), each department's month-average of every line the fairs do not
-    carry, where a keyed line with no average goes, and the charges between departments
-    (lib/forecast-averages.ts), and G&A's HQ teams at theirs. A company that does not sell at fairs has no Performance
+    carry, where a keyed line with no average goes, the suppliers' rebates against the mattress and
+    sofa cost, and the charges between departments (lib/forecast-averages.ts), and G&A's HQ teams at
+    theirs. A company that does not sell at fairs has no Performance
     view: null. */
 export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
   if (!hasHouzsPerm(c, READ_PERM)) return c.json(NO_READ, 403);
@@ -554,6 +559,8 @@ export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
   const replaced = standInCodes(fairStandIns(accs.accounts, setup));
   const selling = p.columns.find((x) => x.key === p.selling);
   const avg = forecastAverages({ months: p.months, columns: p.columns, carried: new Set(accs.accounts.map((a) => a.code)), replaced });
+  const rebates = selling ? rebatesOnCost(p.months, selling, p.rebates) : [];
+  const rebated = new Set(rebates.flatMap((r) => r.lines.map((l) => l.id)));
   const departments: ForecastDepartments = {
     months: p.months,
     columns: p.labels,
@@ -561,9 +568,10 @@ export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
     setupDismantle: p.setupDismantle ? 'setupDismantle' : null,
     lines: avg.lines,
     homes: Object.fromEntries(accs.accounts.filter((a) => !replaced.has(a.code)).map((a) => [a.code, p.homeOf(a.code)] as const)),
-    figures: avg.figures,
+    figures: avg.figures.filter((x) => !rebated.has(x.id)),
     between: forecastBetween(p.rated, p.between, p.months),
     salesShares: selling ? salesShares(p.months, selling) : {},
+    rebates,
   };
   return c.json({ departments, teams: teamAverages(p.teams, p.months) });
 };

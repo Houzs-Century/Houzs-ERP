@@ -1,4 +1,8 @@
-import { blockOfSection, forecastSalesSen, isSalesAccount, type ForecastAccount, type ForecastGrid, type ForecastLines } from './forecast-pnl';
+import {
+  blockOfSection, forecastSalesSen, isSalesAccount, monthFigures, ownOf,
+  type ForecastAccount, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierLines, type SupplierPurchases,
+} from './forecast-pnl';
+import { workRebates, type RebateTerms, type WorkedRebates } from './forecast-rebates';
 
 /** A month's typed drivers on the Forecast P&L (owner 2026-12-18): each one, when typed, replaces the figure worked out for it. */
 export type ForecastDrivers = { newOrdersSen: number | null; depositBp: number | null; undatedBp: number | null };
@@ -30,9 +34,14 @@ export type AutoHistory = {
   openBook: { datedSen: Record<string, number>; undatedSen: number; receivedNotBookedSen: number };
 };
 
+/** A supplier's rebates on a line of other income: the line its credit notes are booked on (`account`) and the purchase lines
+    its goods are on (`goods`). */
+export type LineRebate = RebateTerms & { supplierId: string; account: string; goods: string[] };
+
 /** How each line follows the sales over the window: the sales lines' weights, the lines that move with the sales in
-    basis points of them (cost of goods, commission, merchandise), every other line's monthly average in sen. */
-export type LineProfile = { salesWeights: Record<string, number>; bp: Record<string, number>; averageSen: Record<string, number> };
+    basis points of them (cost of goods, commission, merchandise), every other line's monthly average in sen; and the
+    suppliers' rebates, which follow what is bought from each: their own credit notes are in no average. */
+export type LineProfile = { salesWeights: Record<string, number>; bp: Record<string, number>; averageSen: Record<string, number>; rebates: LineRebate[] };
 
 /** Where a month's new orders come from: the Performance view's sales, or the window's monthly average. */
 export type NewOrdersFrom = 'performance' | 'average';
@@ -79,8 +88,15 @@ export type AutoRevenue = {
 /** A month whose sales are worked out, as money: the deposits, and the rest. */
 export type TimedSales = { depositSen: number; balanceSen: number };
 
-/** The grid as it counts: what is typed, the worked-out figures under it in the months that take them. */
-export type EffectiveForecast = { grid: ForecastGrid; revenue: AutoRevenue | null; autoMonths: string[]; timedSales: Record<string, TimedSales> };
+/** A supplier's rebates in a worked-out month: `on`, the purchase line most of its goods are on (null: none bought), and
+    `lineSen`, the whole of their line with nothing typed on it, its average and every rebate on it. */
+export type MonthRebate = LineRebate & WorkedRebates & { on: string | null; lineSen: number };
+
+/** The grid as it counts: what is typed, the worked-out figures under it in the months that take them; `rebates`: the
+    suppliers' rebates in those months, whether their line is typed or not. */
+export type EffectiveForecast = {
+  grid: ForecastGrid; revenue: AutoRevenue | null; autoMonths: string[]; timedSales: Record<string, TimedSales>; rebates: Record<string, MonthRebate[]>;
+};
 
 const BP = 10000;
 const round = (v: number): number => Math.sign(v) * Math.round(Math.abs(v));
@@ -206,32 +222,64 @@ export function autoLines(salesSen: number, profile: LineProfile, withSales: boo
 export const salesTyped = (typed: ForecastLines, accounts: readonly ForecastAccount[]): boolean =>
   accounts.some((a) => isSalesAccount(a) && hasOwn(typed, a.code));
 
-/** A month as it counts: the worked-out lines with what is typed over them. Typed sales stand alone, and the lines
-    that move with the sales follow them. */
+/** A month as it counts, the suppliers' rebates apart (withRebates): the worked-out lines with what is typed over them. Typed
+    sales stand alone, and the lines that move with the sales follow them. */
 export function effectiveMonth(typed: ForecastLines, autoSalesSen: number, profile: LineProfile, accounts: ForecastAccount[]): ForecastLines {
   const own = salesTyped(typed, accounts);
   const salesSen = own ? forecastSalesSen(typed, accounts) : autoSalesSen;
   return { ...autoLines(salesSen, profile, !own, salesHome(accounts)), ...typed };
 }
 
+/** The suppliers' rebates of a worked-out month (owner 2026-12-28), each on what the month's purchase lines buy from the
+    supplier (monthFigures' suppliers, typed or shared out), put on its line of other income beside the line's average; a line
+    that is typed stays as typed. The display discount is no part of them: the books keep it in the cost of goods. */
+export function withRebates(
+  lines: ForecastLines, typed: ForecastLines, profile: LineProfile, suppliers: SupplierLines, accounts: ForecastAccount[], purchases: SupplierPurchases,
+): { lines: ForecastLines; rebates: MonthRebate[] } {
+  if (profile.rebates.length === 0) return { lines, rebates: [] };
+  const goods = new Set(profile.rebates.flatMap((r) => r.goods));
+  const bought = monthFigures(lines, suppliers, accounts.filter((a) => isSalesAccount(a) || goods.has(a.code)), purchases).lines;
+  const worked = profile.rebates.map((r) => {
+    const parts = bought.filter((l) => r.goods.includes(l.code))
+      .flatMap((l) => l.bySupplier.filter((s) => s.supplierId === r.supplierId).map((s) => ({ code: l.code, sen: s.amountSen })))
+      .sort((a, b) => b.sen - a.sen);
+    return { ...r, ...workRebates(r, sum(parts.map((x) => x.sen))), on: parts[0]?.code ?? null };
+  });
+  const rebates = worked.map((r): MonthRebate => ({
+    ...r, lineSen: (ownOf(profile.averageSen, r.account) ?? 0) + sum(worked.filter((x) => x.account === r.account).map((x) => x.sponsorSen + x.salesSen)),
+  }));
+  const out: ForecastLines = { ...lines };
+  for (const { account, lineSen } of rebates) {
+    if (hasOwn(typed, account)) continue;
+    if (lineSen === 0) delete out[account];
+    else out[account] = { amtSen: lineSen };
+  }
+  return { lines: out, rebates };
+}
+
 /** The forecast as it counts: every worked-out month that takes the worked-out figures (a month switched off keeps only
-    what is typed), the typed months besides, and, for a month whose sales are worked out, its sales as money. */
+    what is typed), the typed months besides, and, for a month whose sales are worked out, its sales as money. `suppliers` and
+    `purchases`: what is typed for the purchase lines' suppliers and what was bought from each, for the rebates. */
 export function effectiveForecast(
   typed: ForecastGrid, autoFill: Readonly<Record<string, boolean>>, drivers: DriverGrid, inputs: AutoInputs | null, accounts: ForecastAccount[],
+  suppliers: SupplierGrid, purchases: SupplierPurchases,
 ): EffectiveForecast {
   const grid: ForecastGrid = { ...typed };
-  if (!inputs) return { grid, revenue: null, autoMonths: [], timedSales: {} };
+  if (!inputs) return { grid, revenue: null, autoMonths: [], timedSales: {}, rebates: {} };
   const revenue = autoRevenue(inputs, drivers);
   const autoMonths: string[] = [];
   const timedSales: Record<string, TimedSales> = {};
+  const rebates: Record<string, MonthRebate[]> = {};
   for (const r of revenue.months) {
     if (hasOwn(autoFill, r.month) && autoFill[r.month] === false) continue;
-    const lines = hasOwn(typed, r.month) ? typed[r.month]! : {};
-    grid[r.month] = effectiveMonth(lines, r.revenueSen, inputs.profile, accounts);
+    const lines = ownOf(typed, r.month) ?? {};
+    const month = withRebates(effectiveMonth(lines, r.revenueSen, inputs.profile, accounts), lines, inputs.profile, ownOf(suppliers, r.month) ?? {}, accounts, purchases);
+    grid[r.month] = month.lines;
+    if (month.rebates.length > 0) rebates[r.month] = month.rebates;
     autoMonths.push(r.month);
     if (!salesTyped(lines, accounts)) timedSales[r.month] = { depositSen: r.depositSen, balanceSen: r.revenueSen - r.depositSen };
   }
-  return { grid, revenue, autoMonths, timedSales };
+  return { grid, revenue, autoMonths, timedSales, rebates };
 }
 
 /** Whether a line is a stock count (opening or closing stock): no figure of the forecast's. */
@@ -239,8 +287,11 @@ export const isStockLine = (a: Pick<ForecastAccount, 'section' | 'name'>): boole
   blockOfSection(a.section) === 'costOfSales' && /\bSTOCKS?\b/i.test(a.name);
 
 /** The profile from the window's books: `drByAccount` is each line's debit less credit over the `months` months of the
-    window; `follows` names the commission and merchandise lines, which move with the sales like the cost of goods. */
-export function lineProfile(p: { accounts: readonly ForecastAccount[]; months: number; drByAccount: Readonly<Record<string, number>>; follows: ReadonlySet<string> }): LineProfile {
+    window, the credit notes `rebates` stand for left out; `follows` names the commission and merchandise lines, which move
+    with the sales like the cost of goods. */
+export function lineProfile(p: {
+  accounts: readonly ForecastAccount[]; months: number; drByAccount: Readonly<Record<string, number>>; follows: ReadonlySet<string>; rebates: LineRebate[];
+}): LineProfile {
   const dr = (code: string): number => (hasOwn(p.drByAccount, code) ? p.drByAccount[code]! : 0);
   const salesWeights: Record<string, number> = {};
   for (const a of p.accounts) if (isSalesAccount(a) && dr(a.code) !== 0) salesWeights[a.code] = -dr(a.code);
@@ -258,7 +309,7 @@ export function lineProfile(p: { accounts: readonly ForecastAccount[]; months: n
     const avg = round((block === 'otherIncome' ? -v : v) / Math.max(p.months, 1));
     if (avg !== 0) averageSen[a.code] = avg;
   }
-  return { salesWeights, bp, averageSen };
+  return { salesWeights, bp, averageSen, rebates: p.rebates };
 }
 
 const DRIVER_KEYS: ReadonlyArray<keyof ForecastDrivers> = ['newOrdersSen', 'depositBp', 'undatedBp'];

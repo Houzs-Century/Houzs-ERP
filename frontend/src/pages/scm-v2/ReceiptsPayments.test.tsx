@@ -561,6 +561,7 @@ describe('the P&L forecast', () => {
     receiptMix: [{ kind: 'DEP', months: 0, pct: 70 }, { kind: 'BAL', months: 1, pct: 30 }],
     flagged: [{ id: 's1', code: '400-S001', name: 'Sample Sofa Works' }],
     nonCash: [],
+    rebated: [],
     docs: null,
     tf: null,
     collection: { from: '2026-07', measured: null, months: [], fairs: false, reason: null },

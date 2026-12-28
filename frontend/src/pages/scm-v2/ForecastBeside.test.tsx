@@ -53,7 +53,7 @@ const INPUTS: AutoInputs = {
     openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 },
   },
   newOrders: { '2026-12': 10_000_000, '2027-01': 10_000_000 }, newOrdersFrom: 'average',
-  profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 6000 }, averageSen: { '900-S001': 1_000_000 } },
+  profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 6000 }, averageSen: { '900-S001': 1_000_000 }, rebates: [] },
 };
 const SUPPLIERS: ForecastResponse['supplierList'] = [
   { id: 'sup-a', code: '400-A001', name: 'Alpha Trading', active: true, recent: ['601-0003'] },
