@@ -81,6 +81,10 @@ export const RETIRED_JOBS: ReadonlySet<string> = new Set([
   "do-mirror", "po-docs-pull", "po-pull", "ac-snapshot-so", "ac-snapshot-po", "proj-reminders",
 ]);
 
+/** Jobs scheduled() starts only while AutoCount sync is on. While AUTOCOUNT_SYNC_DISABLED is "true" they are off on
+ *  purpose, so their silence is not a missed run; System Health checks them again once the switch is back on. */
+export const AUTOCOUNT_SYNC_JOBS: ReadonlySet<string> = new Set(["so-pull"]);
+
 /** Jobs the database runs itself (pg_cron) that write their own job_runs row (owner 2026-12-17). */
 export const DB_CRON_JOBS = ["google-cache-expiry"] as const;
 
