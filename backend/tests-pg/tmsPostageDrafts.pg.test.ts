@@ -52,11 +52,12 @@ describePg('createPostageDrafts on Postgres', () => {
     await sql.unsafe(`
       CREATE SCHEMA IF NOT EXISTS scm;
       DO $$ BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-      DROP TABLE IF EXISTS scm.delivery_order_items, scm.delivery_orders, scm.mfg_sales_order_items, scm.mfg_sales_orders, scm.warehouses, scm.delivery_return_items, scm.delivery_returns, scm.consignment_delivery_order_items, scm.mfg_products, scm.entity_audit_log, scm.doc_number_counters CASCADE;
+      DROP TABLE IF EXISTS scm.delivery_order_items, scm.delivery_orders, scm.mfg_sales_order_items, scm.mfg_sales_orders, scm.so_amendments, scm.warehouses, scm.delivery_return_items, scm.delivery_returns, scm.consignment_delivery_order_items, scm.mfg_products, scm.entity_audit_log, scm.doc_number_counters CASCADE;
       DROP TYPE IF EXISTS scm.delivery_type CASCADE;
       CREATE TYPE scm.delivery_type AS ENUM ('LORRY', 'POSTAGE');
       CREATE TABLE scm.warehouses (id uuid PRIMARY KEY, code text, name text, type text, company_id bigint, is_default boolean, is_loan boolean DEFAULT false);
       CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, status text, on_hold boolean DEFAULT false, customer_delivery_date date, amended_delivery_date date, postage_converted_at timestamptz DEFAULT now(), ${cols(SO_TEXT, 'text')});
+      CREATE TABLE scm.so_amendments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), so_doc_no text, company_id bigint, status text, header_changes jsonb);
       CREATE TABLE scm.mfg_sales_order_items (
         id uuid PRIMARY KEY, doc_no text, company_id bigint, warehouse_id uuid, cancelled boolean DEFAULT false, item_code text, item_group text, stock_status text DEFAULT 'READY', description text, description2 text, uom text,
         variants jsonb, custom_specials jsonb, line_suffix text, photo_urls text[] DEFAULT '{}', allocated_batch_no text, created_at timestamptz DEFAULT now(), ${cols(LINE_NUMBERS, 'integer DEFAULT 0')});
@@ -79,12 +80,12 @@ describePg('createPostageDrafts on Postgres', () => {
   });
 
   afterAll(async () => {
-    await sql.unsafe(`DROP TABLE IF EXISTS scm.delivery_order_items, scm.delivery_orders, scm.mfg_sales_order_items, scm.mfg_sales_orders, scm.warehouses, scm.delivery_return_items, scm.delivery_returns, scm.consignment_delivery_order_items, scm.mfg_products, scm.entity_audit_log CASCADE; DROP TYPE IF EXISTS scm.delivery_type CASCADE`).simple();
+    await sql.unsafe(`DROP TABLE IF EXISTS scm.delivery_order_items, scm.delivery_orders, scm.mfg_sales_order_items, scm.mfg_sales_orders, scm.so_amendments, scm.warehouses, scm.delivery_return_items, scm.delivery_returns, scm.consignment_delivery_order_items, scm.mfg_products, scm.entity_audit_log CASCADE; DROP TYPE IF EXISTS scm.delivery_type CASCADE`).simple();
     await sql.end({ timeout: 5 });
   });
 
   beforeEach(async () => {
-    await sql.unsafe('TRUNCATE scm.delivery_order_items, scm.delivery_orders, scm.mfg_sales_order_items, scm.mfg_sales_orders, scm.warehouses, scm.entity_audit_log').simple();
+    await sql.unsafe('TRUNCATE scm.delivery_order_items, scm.delivery_orders, scm.mfg_sales_order_items, scm.mfg_sales_orders, scm.so_amendments, scm.warehouses, scm.entity_audit_log').simple();
     await sql`INSERT INTO scm.warehouses (id, code, company_id, is_default) VALUES (${WH}, 'KL', 1, true)`;
     await sql`INSERT INTO scm.mfg_sales_orders (doc_no, company_id, status, debtor_code, debtor_name, address1, phone, postcode) VALUES ('SO-1', 1, 'CONFIRMED', 'C-1', 'Tan', '12 Jalan ABC', '0123456789', '40000'), ('SO-2', 1, 'CONFIRMED', 'C-1', 'Tan', '12 Jln ABC', '0123456789', '40100')`;
     for (const [n, code] of [[1, 'CHAIR-1'], [2, 'CHAIR-2'], [3, 'BOOM']] as const) {
@@ -101,6 +102,14 @@ describePg('createPostageDrafts on Postgres', () => {
       { id: await postageDraftId(1, KEY, 0), status: 'DRAFT', delivery_type: 'POSTAGE', local_total_sen: 2000, line_count: 1 },
       { id: await postageDraftId(1, KEY, 1), status: 'DRAFT', delivery_type: 'POSTAGE', local_total_sen: 1000, line_count: 1 },
     ]);
+  });
+
+  test('an address change still waiting for approval stops the parcel, an applied one does not', async () => {
+    await sql`INSERT INTO scm.so_amendments (so_doc_no, company_id, status, header_changes) VALUES ('SO-1', 1, 'REQUESTED', ${sql.json({ postcode: '81300' })})`;
+    expect(await createPostageDrafts(deps(KEY), [parcel([1, 1])])).toMatchObject({ ok: false, status: 409, body: { error: 'so_not_deliverable' } });
+    expect(await counts()).toEqual({ dos: 0, lines: 0, history: 0 });
+    await sql`UPDATE scm.so_amendments SET status = 'SO_APPROVED'`;
+    expect(await createPostageDrafts(deps(KEY), [parcel([1, 1])])).toMatchObject({ ok: true });
   });
 
   test('the database refuses the second parcel\'s line: the first parcel\'s DO is gone too', async () => {

@@ -7,7 +7,7 @@ import { deliverableDocNos } from './deliverable-docs-sql';
 import { deliverableSoLines, type PickerLine } from './deliverable-so-lines';
 import { isSmallGoods } from './delivery-invoice-flow';
 import { chunkIn, paginateAll } from './paginate-all';
-import { sosWithAddressChangeWaiting } from './postage-address-locks';
+import { addressChangeWaits, sosWithAddressChangeWaiting } from './postage-address-locks';
 import { applySoScope } from './salesScope';
 import { SO_CONVERT_HEADER } from './so-to-do-fields';
 import { addressHeadOf, soAddressOf } from './tms-postage-address';
@@ -104,7 +104,7 @@ export async function readPostageSos(
     const why = blocked.get(soNumber);
     const short = left.find(({ l }) => l.notReady !== null)?.l;
     const stop = why ? `${soNumber} is ${why}.`
-      : changing.has(soNumber) ? `A new name, phone or address of ${soNumber} waits for approval in SO Amendments.`
+      : changing.has(soNumber) ? addressChangeWaits(soNumber)
       : short ? `${short.description?.trim() || short.itemCode} is not ready. ${short.notReady!.reason}` : null;
     sos.set(soNumber, { head, lines, stop, closed: why !== undefined && why !== 'on hold', problem: problemOf(soNumber, head, lines) });
   }

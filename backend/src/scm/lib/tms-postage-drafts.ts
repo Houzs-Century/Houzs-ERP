@@ -13,6 +13,7 @@ import { compactChanges, fieldChange, recordEntityAudit } from './entity-audit';
 import { todayMyt } from './my-time';
 import { loadNonSellingWarehouses } from './non-selling-warehouse';
 import { chunkIn } from './paginate-all';
+import { addressChangeWaits, sosWithAddressChangeWaiting } from './postage-address-locks';
 import { convertedSos } from './postage-converted';
 import { soDeliverableRemaining, type DeliverableLine } from './so-deliverable-remaining';
 import { firstUndeliverableSo, soNotDeliverableResponse } from './source-document-gates';
@@ -182,6 +183,10 @@ export async function createPostageDrafts(deps: PostageDraftDeps, parcels: reado
   if (!converted) return unread('the SO');
   const notConverted = docNos.find((docNo) => !converted.has(docNo));
   if (notConverted) return refuse(409, 'so_not_deliverable', `${notConverted} is not converted to postage. Convert it in Postage Planning first.`);
+  const changing = await sosWithAddressChangeWaiting(sb, companyId, docNos);
+  if (!changing) return unread('the SO amendments');
+  const waiting = docNos.find((docNo) => changing.has(docNo));
+  if (waiting) return refuse(409, 'so_not_deliverable', addressChangeWaits(waiting));
 
   const taken = await takenByDos(sb, companyId, itemIds, ids);
   if (!taken) return unread('the DOs of these SO lines');

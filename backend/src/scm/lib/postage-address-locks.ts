@@ -21,6 +21,9 @@ export async function addressLocks(sb: Sb, companyId: number, docNos: string[]):
   return { delivered: new Set([...dos.data, ...invoices.data].map((d) => d.so_doc_no)), ordered: new Set(pos.map((l) => l.so.doc_no)) };
 }
 
+/** Why an SO in `sosWithAddressChangeWaiting` cannot go by post yet. */
+export const addressChangeWaits = (soNumber: string): string => `A new name, phone or address of ${soNumber} waits for approval in SO Amendments.`;
+
 /** The SOs with an amendment not applied yet that changes the name, phone or address a parcel would use. Null when they cannot be read. */
 export async function sosWithAddressChangeWaiting(sb: Sb, companyId: number, docNos: string[]): Promise<Set<string> | null> {
   const open = await chunkIn<{ so_doc_no: string; header_changes: Record<string, unknown> | null }>(docNos, (batch, from, to) =>
