@@ -12,7 +12,7 @@ import { isScmFinanceArea, scmAreaEnforced } from "./auth/scmAreaEnforced";
 import { PageGuard } from "./auth/PageGuard";
 import { ROUTE_ALIASES } from "./lib/routeAliases";
 import { AliasRedirect, FoldRedirect } from "./routing/AliasRedirect";
-import { Forbidden } from "./pages/Forbidden";
+import { Forbidden } from "./pages/ForbiddenLazy";
 import { GlobalSearchProvider } from "./components/GlobalSearch";
 import { BrowserPushSink } from "./components/BrowserPushSink";
 import { AnnouncementBanner } from "./components/AnnouncementBanner";
