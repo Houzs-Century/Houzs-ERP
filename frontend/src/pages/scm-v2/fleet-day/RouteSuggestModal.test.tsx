@@ -184,12 +184,27 @@ describe('RouteSuggestModal', () => {
   test('each stop says its number, order, km to drive there and arrival, against now', () => {
     const byKm = suggestionsByPlate(reorderableRuns([run], points, () => ({ lat: 3, lng: 101.5 })), new Map([['VQE9058', (a: { lng: number }, b: { lng: number }) => Math.abs(a.lng - b.lng) * 100]])).get('VQE9058')!;
     render(<RouteSuggestModal run={{ ...run, docs: run.docs.map((d) => ({ ...d, customer: `Customer ${d.soDocNo}` })) }} suggestion={byKm} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
-    const stops = screen.getAllByRole('listitem').map((li) => [...li.querySelectorAll('[data-part]')].map((x) => x.textContent));
+    const stops = screen.getAllByRole('listitem').map((li) => li.textContent);
     expect(stops).toEqual([
-      ['Stop 1', 'was stop 2', 'NEAR', 'Customer NEAR', '10.0 km drive', 'Arrive 9:00 AM', 'was 10:26 AM'],
-      ['Stop 2', 'was stop 1', 'FAR', 'Customer FAR', '20.0 km drive', 'Arrive 10:04 AM', 'was 9:21 AM'],
-      ['Stop 3', 'same as now', 'MID', 'Customer MID', '10.0 km drive', 'Arrive 10:51 AM', 'was 11:13 AM'],
+      'Stop 1was stop 2NEARCustomer NEARSlot 9am-6pm10.0 km driveArrive 8:47 AMwas 10:26 AMSlot opens 9:00 AM',
+      'Stop 2was stop 1FARCustomer FARSlot 9am-6pm20.0 km driveArrive 10:04 AMwas 9:21 AM',
+      'Stop 3same as nowMIDCustomer MIDSlot 9am-6pm10.0 km driveArrive 10:51 AMwas 11:13 AM',
     ]);
+  });
+
+  test('a DP job shows its own number, not the internal key', () => {
+    const dp = { ...doc('FAR', 1), rowType: 'dp', codeLine: 'DP-2612-001' } as FleetDocRow;
+    render(<RouteSuggestModal run={{ ...run, docs: [dp, ...run.docs.slice(1)] }} suggestion={suggestion} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByText('DP-2612-001')).toBeTruthy();
+  });
+
+  test.each([
+    [0, 0, 'No stop is late for its slot'],
+    [1, 1, '1 stop late for its slot (same as now)'],
+    [2, 1, '1 stop late for its slot (was 2)'],
+  ])('late now %i, late after %i: %s', (now, after, text) => {
+    render(<RouteSuggestModal run={run} suggestion={{ ...suggestion, current: { ...suggestion.current, late: now }, suggested: { ...suggestion.suggested, late: after } }} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByText(text)).toBeTruthy();
   });
 
   test('an estimate says why there is no road distance', () => {
