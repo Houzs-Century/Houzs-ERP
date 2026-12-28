@@ -22,13 +22,12 @@ import {
   DOC_TABLE_HEAD_STYLES, DOC_TABLE_STYLES, deliverPdf, drawHeader, ensurePdfCjkFont, fmtDocStamp, type PdfAction,
 } from './pdf-common';
 import { fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
-import { sheetText, sheetWithTotalsBelow, type ReportSheet, type SheetRow, type SheetRowKind, type SheetTable } from './report-sheet';
+import { headCells, headingsOf, sheetText, sheetWithTotalsBelow, type ReportSheet, type SheetRow, type SheetRowKind, type SheetTable } from './report-sheet';
 import { PDF_COMPRESS } from '../../../../../shared/src/vendor/scm/lib/pdf-options';
 
 /** A printed column: which sheet columns it carries (an amount and the % beside it), whether
-    a rule follows it, the heading it shares with the columns beside it, and the columns it
-    stays on one sheet of paper with. */
-export type PrintedColumn = { label: string; cols: number[]; edge: boolean; group?: string; printTogether?: string; align?: 'left' | 'right' };
+    a rule follows it, the heading it shares with the columns beside it and the one over that. */
+export type PrintedColumn = { label: string; cols: number[]; edge: boolean; group?: string; over?: string; align?: 'left' | 'right' };
 
 /** The columns as printed: a % that rides beside an amount merges into its cell. */
 export const printedColumns = (t: SheetTable): PrintedColumn[] => {
@@ -40,7 +39,7 @@ export const printedColumns = (t: SheetTable): PrintedColumn[] => {
       if (c.edge) last.edge = true;
       return;
     }
-    out.push({ label: c.label, cols: [i], edge: Boolean(c.edge), ...(c.group ? { group: c.group } : {}), ...(c.printTogether ? { printTogether: c.printTogether } : {}), ...(c.align ? { align: c.align } : {}) });
+    out.push({ label: c.label, cols: [i], edge: Boolean(c.edge), ...(c.group ? { group: c.group } : {}), ...(c.over ? { over: c.over } : {}), ...(c.align ? { align: c.align } : {}) });
   });
   return out;
 };
@@ -52,9 +51,10 @@ export type PrintedCell = string | { content: string; colSpan?: number; rowSpan?
 /** The table exactly as printed — pure, so a test reads it without a PDF.
     `head` is the columns' names; `headRows` the header as printed — that one row, or,
     where columns share a heading (the Cash Flow's month over Settlement | Deposit), the
-    headings over their columns and the names under them. `body` is each cell's text (an
-    amount alone where a % rides beside it; a figure running across columns, centred, as
-    one cell); `beside` is that %, drawn small and grey to the amount's right, or null. */
+    headings over their columns, outermost first, and the names under them. `body` is each
+    cell's text (an amount alone where a % rides beside it; a figure running across columns,
+    centred, as one cell); `beside` is that %, drawn small and grey to the amount's right,
+    or null. */
 export function printedTable(t: SheetTable, fmt: (sen: number) => string = fmtSenPlain): {
   head: string[]; headRows: PrintedCell[][]; body: PrintedCell[][]; beside: Array<Array<string | null>>; printed: PrintedColumn[];
 } {
@@ -86,17 +86,17 @@ export function printedTable(t: SheetTable, fmt: (sen: number) => string = fmtSe
 }
 
 function groupedHead(printed: PrintedColumn[], name = ''): PrintedCell[][] {
-  const top: PrintedCell[] = [{ content: name, rowSpan: 2 }];
-  const under: PrintedCell[] = [];
-  printed.forEach((p, i) => {
-    if (!p.group) { top.push({ content: p.label, rowSpan: 2 }); return; }
-    under.push(p.label);
-    if (printed[i - 1]?.group === p.group) return;
-    let n = 1;
-    while (printed[i + n]?.group === p.group) n += 1;
-    top.push({ content: p.group, colSpan: n, styles: { halign: 'center' } });
-  });
-  return [top, under];
+  const headings = printed.map(headingsOf);
+  const rows = headCells(headings);
+  return rows.map((cells, level): PrintedCell[] => [
+    ...(level === 0 ? [{ content: name, rowSpan: rows.length }] : []),
+    ...cells.flatMap((cell, i): PrintedCell[] => {
+      if (!cell) return [];
+      if (!cell.own) return [{ content: headings[i]![level]!, colSpan: cell.across, styles: { halign: 'center' } }];
+      const { label } = printed[i]!;
+      return [cell.down > 1 ? { content: label, rowSpan: cell.down } : label];
+    }),
+  ]);
 }
 
 export type PrintedStyle = { bold: boolean; italic: boolean; soft: boolean; fill: [number, number, number] | null; rule: number };
@@ -173,7 +173,7 @@ export const shareRoom = (needs: number[], room: number): number[] | null => {
 type Span = { from: number; to: number };
 function blocksOf(t: SheetTable, printed: PrintedColumn[], needs: number[], room: number): Span[] {
   const run = printed.map((p) => t.rows.some((r) => Object.entries(r.spans ?? {}).some(([at, n]) => p.cols[0]! > Number(at) && p.cols[0]! < Number(at) + (n ?? 1))));
-  const together = printed.map((p) => p.printTogether ?? p.group);
+  const together = printed.map((p) => headingsOf(p).at(0));
   const kept = together.map((mine, i) => i > 0 && mine !== undefined && mine === together[i - 1]);
   const cut = ({ from, to }: Span, joined: (i: number) => boolean): Span[] => {
     const out: Span[] = [];
@@ -188,7 +188,7 @@ function blocksOf(t: SheetTable, printed: PrintedColumn[], needs: number[], room
 }
 
 /** The parts a table's columns print in, as few as the room allows and as even as they can be: the columns under one
-    heading, or told to print together, on one part unless they alone outgrow the paper, those a figure runs across always. */
+    outermost heading on one part unless they alone outgrow the paper, those a figure runs across always. */
 export function columnParts(t: SheetTable, needs: number[], room: number): Span[] {
   const blocks = blocksOf(t, printedColumns(t), needs, room);
   const pack = (cap: number): Span[] => {

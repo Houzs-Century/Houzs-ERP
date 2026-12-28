@@ -13,6 +13,9 @@ export type StatementView = 'single' | 'month';
     table names them. */
 export type ColumnTint = 'upcoming' | 'total' | 'orders' | 'forecast' | 'difference';
 
+/** A heading over columns that share it. */
+export type ColumnHeading = { key: string; label: string; sub?: string };
+
 export type StatementColumn = {
   key: string;
   label: string;
@@ -21,17 +24,25 @@ export type StatementColumn = {
   from: string;
   to: string;
   pct: boolean;
-  group?: { key: string; label: string; sub?: string };
+  group?: ColumnHeading;
+  /** The heading over `group`'s: the Cash Flow's month over its Actual | Upcoming | Month total | P&L forecast, each over
+      Settlement | Deposit (owner 2026-12-28 「帮我把月份这样放，我比较容易看的出哪里一些是12月的」). On paper its columns
+      stay on one sheet. */
+  over?: ColumnHeading;
   /** A small coloured mark before the column's name, so two columns of one heading tell
       apart at a glance (the Cash Flow's Settlement petrol, Deposit gold — owner 2026-11-10;
       the forecast's Actual petrol, Upcoming gold, Month total dark, Orders & bills blue, P&L forecast purple). */
   mark?: 'petrol' | 'gold' | 'ink' | 'blue' | 'violet';
   tint?: ColumnTint;
-  printTogether?: string;
   noDrill?: boolean;
 };
 
 export type StatementLine = MonthlyLine;
+
+/** The headings over a column, outermost first. */
+export const headingsOver = (c: StatementColumn): ColumnHeading[] => [c.over, c.group].filter((h) => h !== undefined);
+/** The same in words: "Dec 2026 · Actual". */
+export const headingWords = (c: StatementColumn): string => headingsOver(c).map((h) => h.label).join(' · ');
 
 /** "Oct 2026" — a month as a column names it. */
 export const monthName = (iso: string): string =>

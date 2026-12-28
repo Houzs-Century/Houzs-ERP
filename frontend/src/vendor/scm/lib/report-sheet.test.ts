@@ -8,10 +8,31 @@ import { describe, expect, it } from 'vitest';
 import type { LaidNode } from './report-layout';
 import type { FlatLine, MonthColumn, MonthlyLine } from './report-monthly';
 import type { RpReport } from './rp-report-queries';
-import { cashFlowTable, exportFileName, monthlyTable, rowsWithTotalsBelow, sheetText, statementColumnsTable, statementTable } from './report-sheet';
+import { cashFlowTable, exportFileName, headCells, monthlyTable, rowsWithTotalsBelow, sheetText, statementColumnsTable, statementTable } from './report-sheet';
 
 const acc = (code: string, label: string, amountSen: number, pct: number | null): LaidNode =>
   ({ kind: 'account', id: `acc:${code}`, label, code, key: code, amountSen, pct, children: [] });
+
+describe('the cells of a header', () => {
+  const read = (headings: string[][]) => headCells(headings).map((row) => row.map((c) => (c ? `${c.own ? 'name' : 'heading'} ${c.across}x${c.down}` : null)));
+  it('no headings: one row of names', () => {
+    expect(read([[], []])).toEqual([['name 1x1', 'name 1x1']]);
+    expect(read([])).toEqual([[]]);
+  });
+  it('one heading over the columns that share it; a column without one stands both rows', () => {
+    expect(read([[], ['Oct'], ['Oct'], ['Sep']])).toEqual([
+      ['name 1x2', 'heading 2x1', null, 'heading 1x1'],
+      [null, 'name 1x1', 'name 1x1', 'name 1x1'],
+    ]);
+  });
+  it('two headings: the month over everything of it, and two months side by side with one kind each keep that name apart', () => {
+    expect(read([[], ['Jan', 'Forecast'], ['Jan', 'Forecast'], ['Dec', 'Forecast'], ['Dec', 'Forecast'], ['Dec', 'Actual'], ['Nov']])).toEqual([
+      ['name 1x3', 'heading 2x1', null, 'heading 3x1', null, null, 'heading 1x1'],
+      [null, 'heading 2x1', null, 'heading 2x1', null, 'heading 1x1', 'name 1x2'],
+      [null, 'name 1x1', 'name 1x1', 'name 1x1', 'name 1x1', 'name 1x1', null],
+    ]);
+  });
+});
 
 describe('a statement as a table', () => {
   it('turns the screen\'s lines into rows of amount and %; a block title carries no figure', () => {
@@ -151,10 +172,10 @@ describe('the Cash Flow\'s Settlement / Deposit columns as a table (owner 2026-1
     expect(t.rows[0]!.spans).toBeUndefined();
     expect(t.rows[2]).toMatchObject({ cells: [5_000, 2.5, 5_000, ''], spans: { 2: 2 } });
   });
-  it('columns kept on one sheet of paper stay marked, the % beside each too', () => {
-    const t = statementColumnsTable([{ key: '2026-10:S', label: 'Settlement', pct: true, group: 'Oct 2026 · Actual', printTogether: '2026-10' }], []);
+  it('a column keeps the heading over its own, the % beside it too', () => {
+    const t = statementColumnsTable([{ key: '2026-10:S', label: 'Settlement', pct: true, group: 'Actual', over: 'Oct 2026' }], []);
     expect(t.columns).toEqual([
-      { label: 'Settlement', kind: 'amount', group: 'Oct 2026 · Actual', printTogether: '2026-10' }, { label: '%', kind: 'pct', beside: true, edge: undefined, group: 'Oct 2026 · Actual', printTogether: '2026-10' },
+      { label: 'Settlement', kind: 'amount', group: 'Actual', over: 'Oct 2026' }, { label: '%', kind: 'pct', beside: true, edge: undefined, group: 'Actual', over: 'Oct 2026' },
     ]);
   });
   it('an open group\'s merged cells move with its figures to its Total row; its bare title has none', () => {
