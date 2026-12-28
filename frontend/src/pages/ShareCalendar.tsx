@@ -25,9 +25,9 @@
 //
 // Owner 2026-09-08. Viewers navigate month by month (the owner removed the
 // month/week toggle on 2026-09-09); there is no filter, no search, nothing
-// editable. The list is re-read every minute so a
-// change in the ERP shows up without a reload. A killed link gets the same
-// "not valid" screen an unknown one does.
+// editable. The list is re-read every 5 minutes and on Refresh, and the page
+// says when it was read. A killed link gets the same "not valid" screen an
+// unknown one does.
 //
 // Deliberately self-contained: its own tiny grid, no import from the giant
 // Projects.tsx calendar, so the public bundle stays small.
@@ -85,6 +85,8 @@ type PlanEvent = {
 type PlanManifest = { brand: string; generatedAt: string; events: PlanEvent[] };
 type PlanPage = { ev: PlanEvent; format: "JPEG" | "PNG" | "WEBP"; buf: ArrayBuffer; size: { w: number; h: number } | null };
 
+const LINK_INVALID = "This link is not valid. Please ask Houzs for a current link.";
+const LOAD_FAIL = "Could not load the schedule just now. Please try again in a moment.";
 const EXPORT_FAIL = "Could not prepare the export just now. Please try again in a moment.";
 
 const apiBase = (): string =>
@@ -115,7 +117,7 @@ const SUBTITLE: Record<ShareMode, string> = {
   brand: "Confirmed events for your brand",
   region: "All confirmed events in this region",
 };
-const POLL_MS = 60_000;
+const POLL_MS = 5 * 60_000;
 const DAY = 86400000;
 
 function parseDay(s: string | null): Date | null {
@@ -252,6 +254,10 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
     [mode, token],
   );
   const [data, setData] = useState<ShareData | null>(null);
+  const [readAt, setReadAt] = useState<Date | null>(null);
+  const reads = useRef({ started: 0, shown: 0 });
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const today = useMemo(() => parseDay(todayMyt()) ?? new Date(), []);
@@ -273,34 +279,31 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
     return () => document.removeEventListener("mousedown", onDown);
   }, [menuOpen]);
 
-  const load = useCallback(
-    async (silent: boolean) => {
-      if (!silent) {
-        setLoading(true);
-        setError(null);
-      }
-      try {
-        const res = await correlatedFetch(base);
-        if (!res.ok) {
-          if (!silent) {
-            setError(
-              res.status === 404
-                ? "This link is not valid. Please ask Houzs for a current link."
-                : "Could not load the schedule just now. Please try again in a moment.",
-            );
-          }
-          return;
-        }
-        const body = (await res.json()) as ShareData;
+  const load = useCallback(async (): Promise<string | null> => {
+    const readNo = ++reads.current.started;
+    const startedAt = new Date();
+    try {
+      const res = await correlatedFetch(base);
+      if (!res.ok) return res.status === 404 ? LINK_INVALID : LOAD_FAIL;
+      const body = (await res.json()) as ShareData;
+      if (readNo > reads.current.shown) {
+        reads.current.shown = readNo;
         setData(body);
-      } catch {
-        if (!silent) setError("Could not load the schedule just now. Please try again in a moment.");
-      } finally {
-        if (!silent) setLoading(false);
+        setReadAt(startedAt);
+        setRefreshError(null);
       }
-    },
-    [base],
-  );
+      return null;
+    } catch {
+      return LOAD_FAIL;
+    }
+  }, [base]);
+
+  async function refresh() {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshError(await load());
+    setRefreshing(false);
+  }
 
   useEffect(() => {
     if (!token) {
@@ -308,8 +311,12 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
       setError("This link is missing its code.");
       return;
     }
-    void load(false);
-    const id = window.setInterval(() => void load(true), POLL_MS);
+    void (async () => {
+      setLoading(true);
+      setError(await load());
+      setLoading(false);
+    })();
+    const id = window.setInterval(() => void load(), POLL_MS);
     return () => window.clearInterval(id);
   }, [token, load]);
 
@@ -517,6 +524,13 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
           <p className="mt-0.5 text-[12px] text-gray-500 dark:text-gray-400">
             {SUBTITLE[mode]} · {eventCount} total · view-only
           </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-gray-500 dark:text-gray-400">
+            <span>Last read {fmtDateTime(readAt)}</span>
+            <button type="button" onClick={() => void refresh()} aria-disabled={refreshing} className={`${navBtn} px-3 font-semibold aria-disabled:opacity-60`}>
+              {refreshing ? "Refreshing…" : "Refresh"}
+            </button>
+          </div>
+          {refreshError ? <p role="alert" className="mt-1 text-[12px] text-red-700 dark:text-red-300">Not refreshed, this is still the earlier list. {refreshError}</p> : null}
         </div>
 
         {/* Owner 2026-09-09: the export sits on the navigation row, at the right

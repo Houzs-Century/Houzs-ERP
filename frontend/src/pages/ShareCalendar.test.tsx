@@ -5,7 +5,7 @@
  * what each page SHOWS and ASKS FOR, so a regression that made the contractor
  * page fetch money, or the brand export lose its Confidential footer, is red.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ShareCalendar } from "./ShareCalendar";
@@ -288,5 +288,98 @@ describe("ShareCalendar", () => {
     fetchMock.mockImplementation(() => json({ error: "unknown_link" }, 404));
     render(<ShareCalendar mode="brand" />);
     expect(await screen.findByText(/not valid/i)).toBeTruthy();
+  });
+});
+
+describe("ShareCalendar re-reading", () => {
+  const MINUTE = 60_000;
+  const flush = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const list = (venue: string) => json({ contractor: "DREAM ART (M) SDN BHD", exportScope: "month", events: [{ ...event, venue }] });
+  const refreshButton = () => screen.getByRole("button", { name: "Refresh" });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-23T06:05:00Z"));
+    window.history.pushState({}, "", `/c/${TOKEN}`);
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(() => list("OLD HALL"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    fetchMock.mockReset();
+  });
+
+  it.each(["contractor", "brand", "region"] as const)("%s: asks again after 5 minutes, not before", async (mode) => {
+    render(<ShareCalendar mode={mode} />);
+    await flush(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await flush(5 * MINUTE - 1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await flush(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Last read 2026/12/23 14:10")).toBeTruthy();
+  });
+
+  it("Refresh reads at once and moves the shown time", async () => {
+    render(<ShareCalendar mode="contractor" />);
+    await flush(0);
+    expect(screen.getByText("Last read 2026/12/23 14:05")).toBeTruthy();
+    await flush(2 * MINUTE);
+    fetchMock.mockImplementation(() => list("NEW HALL"));
+    refreshButton().focus();
+    fireEvent.click(refreshButton());
+    fireEvent.click(screen.getByRole("button", { name: "Refreshing…" }));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await flush(0);
+    expect(screen.getByText(/NEW HALL/)).toBeTruthy();
+    expect(screen.getByText("Last read 2026/12/23 14:07")).toBeTruthy();
+    expect(document.activeElement).toBe(refreshButton());
+  });
+
+  it.each([
+    ["the server fails", () => json({}, 500), /Could not load the schedule/],
+    ["the network is down", () => Promise.reject(new TypeError("offline")), /Could not load the schedule/],
+    ["the link was killed", () => json({ error: "unknown_link" }, 404), /not valid/],
+  ])("a Refresh that fails because %s says so and keeps the old list and time, until a read works", async (_why, answer, message) => {
+    render(<ShareCalendar mode="contractor" />);
+    await flush(0);
+    await flush(2 * MINUTE);
+    fetchMock.mockImplementation(answer);
+    fireEvent.click(refreshButton());
+    await flush(0);
+    expect(screen.getByRole("alert").textContent).toMatch(message);
+    expect(screen.getByText(/OLD HALL/)).toBeTruthy();
+    expect(screen.getByText("Last read 2026/12/23 14:05")).toBeTruthy();
+    fetchMock.mockImplementation(() => list("NEW HALL"));
+    await flush(3 * MINUTE);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Last read 2026/12/23 14:10")).toBeTruthy();
+  });
+
+  it("an automatic read still in flight cannot put its older list over the refreshed one", async () => {
+    render(<ShareCalendar mode="contractor" />);
+    await flush(0);
+    let answerSlowRead: (res: Response) => void = () => {};
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answerSlowRead = resolve; }));
+    await flush(5 * MINUTE);
+    await flush(MINUTE);
+    fetchMock.mockImplementation(() => list("NEW HALL"));
+    fireEvent.click(refreshButton());
+    await flush(0);
+    answerSlowRead(await list("STALE HALL"));
+    await flush(0);
+    expect(screen.getByText(/NEW HALL/)).toBeTruthy();
+    expect(screen.queryByText(/STALE HALL/)).toBeNull();
+    expect(screen.getByText("Last read 2026/12/23 14:11")).toBeTruthy();
+  });
+
+  it("another month shows at once from the list already read, without asking again", async () => {
+    fetchMock.mockImplementation(() => json({ contractor: "DREAM ART (M) SDN BHD", events: [{ ...event, venue: "MARCH HALL", startDate: "2027-03-15", endDate: "2027-03-15" }] }));
+    render(<ShareCalendar mode="contractor" />);
+    await flush(0);
+    expect(screen.queryByText(/MARCH HALL/)).toBeNull();
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByLabelText("Next month"));
+    expect(screen.getByText(/MARCH HALL/)).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
