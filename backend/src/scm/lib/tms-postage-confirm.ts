@@ -80,7 +80,7 @@ async function judge(deps: ConfirmPostageDeps, ids: readonly string[]): Promise<
 }
 
 const flipTo = (deps: ConfirmPostageDeps, v: Verdict) => flipPostageDo({
-  doId: v.doId, doNumber: v.doNumber, companyId: deps.companyId, actor: deps.actor, from: 'DRAFT', to: 'LOADED', dispatchedAt: null, unlessHeld: true,
+  doId: v.doId, doNumber: v.doNumber, companyId: deps.companyId, actor: deps.actor, from: 'DRAFT', to: 'LOADED', dispatchedAt: null, delivered: null, unlessHeld: true,
   note: 'Courier order made: confirmed, stock out',
 });
 

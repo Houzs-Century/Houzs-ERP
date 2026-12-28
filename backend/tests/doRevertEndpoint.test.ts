@@ -390,4 +390,11 @@ describe('DO revert — undo a wrong Delivered', () => {
     expect(b.salesOrder).toBe('still_delivered');
     expect(tables.mfg_sales_orders[0].status).toBe('DELIVERED');
   });
+
+  test('a parcel of the same sales order that arrived does not keep it DELIVERED', async () => {
+    const otherDo = { id: 'do-2', do_number: 'DO-2', company_id: 1, status: 'DELIVERED', so_doc_no: 'SO-1', customer_delivered_date: null, delivery_type: 'POSTAGE' };
+    const { app, tables } = revertApp({ doStatus: 'DELIVERED', soStatus: 'DELIVERED', otherDo });
+    expect((await bodyOf(await revert(app, 'DISPATCHED'))).salesOrder).toBe('stepped_back');
+    expect(tables.mfg_sales_orders[0].status).toBe('SHIPPED');
+  });
 });

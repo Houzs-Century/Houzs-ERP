@@ -66,7 +66,7 @@ type Moved = { ok: true; written: Written } | { ok: false; reason: string; detai
 
 function move(deps: PostageCancelDeps, d: DoRow, reason: string): Promise<Moved> {
   const flip: DoShipFlip = flipPostageDo({
-    doId: d.id, doNumber: d.do_number, companyId: deps.companyId, actor: deps.actor, from: d.status, to: 'CANCELLED', dispatchedAt: null, unlessHeld: false,
+    doId: d.id, doNumber: d.do_number, companyId: deps.companyId, actor: deps.actor, from: d.status, to: 'CANCELLED', dispatchedAt: null, delivered: null, unlessHeld: false,
     note: `Parcel cancelled: ${reason}`,
   });
   return deps.runTx(async (tx): Promise<Moved> => {

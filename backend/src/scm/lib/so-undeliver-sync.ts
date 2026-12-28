@@ -1,6 +1,7 @@
-import { DO_NOT_DELIVERED_IN_LIST, doHasArrived } from '../shared/do-shipped-states';
+import { DO_NOT_DELIVERED_IN_LIST } from '../shared/do-shipped-states';
 import { advanceSoGeneration } from './so-generation';
 import { recordSoAudit } from './so-audit';
+import { goodsArrived, type GoodsCarrier } from './so-goods-arrived';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout the SCM libs */
 type Db = any;
@@ -11,13 +12,6 @@ export type SoUndeliverOutcome =
   | 'still_delivered'
   | 'conflict'
   | 'read_failed';
-
-/** Pure: does any live DO of the order still say the delivery happened? */
-export function anyDoStillDelivered(
-  dos: Array<{ status: string | null; customer_delivered_date: string | null }>,
-): boolean {
-  return dos.some((d) => doHasArrived(d.status) || !!d.customer_delivered_date);
-}
 
 export async function stepSoBackFromDelivered(
   sb: Db,
@@ -30,11 +24,11 @@ export async function stepSoBackFromDelivered(
   if ((so as { status?: string | null } | null)?.status !== 'DELIVERED') return 'not_delivered';
 
   const { data: dos, error: doErr } = await sb.from('delivery_orders')
-    .select('status, customer_delivered_date')
+    .select('status, customer_delivered_date, delivery_type')
     .eq('so_doc_no', p.soDocNo).eq('company_id', p.companyId)
     .not('status', 'in', DO_NOT_DELIVERED_IN_LIST);
   if (doErr) return 'read_failed';
-  if (anyDoStillDelivered((dos ?? []) as Array<{ status: string | null; customer_delivered_date: string | null }>)) {
+  if (goodsArrived((dos ?? []) as GoodsCarrier[], [])) {
     return 'still_delivered';
   }
 

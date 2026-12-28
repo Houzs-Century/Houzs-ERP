@@ -30,27 +30,35 @@ export type PostagePickedUp =
   | { ok: true; result: PostageMoveResult }
   | { ok: false; status: 404 | 409 | 503; error: string; message: string };
 
-type DoRow = { id: string; do_number: string; so_doc_no: string | null; status: string; delivery_type: string; courier_tracking_no: string | null; dispatched_at: string | null; delivered_at: string | null };
+/** What the moves of a postage DO read of it. */
+export type PostageDoRow = { id: string; do_number: string; so_doc_no: string | null; status: string; delivery_type: string; courier_tracking_no: string | null; dispatched_at: string | null; delivered_at: string | null; customer_delivered_date: string | null };
 
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-const TRIES = 3;
+export const MOVE_TRIES = 3;
+
+/** One UTC time of a request body, as the database keeps it; null when it is missing or not a real time. */
+export function utcTimeIn(body: unknown, field: string): string | null {
+  const raw = typeof body === 'object' && body !== null ? (body as Record<string, unknown>)[field] : undefined;
+  const at = typeof raw === 'string' && UTC_TIME.test(raw) ? new Date(raw) : null;
+  const iso = at && !Number.isNaN(at.getTime()) ? at.toISOString() : null;
+  return iso && iso.slice(0, 19) === String(raw).slice(0, 19) ? iso : null;
+}
 
 /** The body of contract endpoint 5: when the courier collected the parcel, in UTC. */
 export function parsePickedUp(body: unknown): { ok: true; pickedUpAt: string } | { ok: false; message: string } {
-  const raw = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).pickedUpAt : undefined;
-  const at = typeof raw === 'string' && UTC_TIME.test(raw) ? new Date(raw) : null;
-  const iso = at && !Number.isNaN(at.getTime()) ? at.toISOString() : null;
-  if (!iso || iso.slice(0, 19) !== String(raw).slice(0, 19)) return { ok: false, message: 'pickedUpAt must be a UTC time such as 2026-12-22T03:15:00.000Z' };
-  return { ok: true, pickedUpAt: iso };
+  const pickedUpAt = utcTimeIn(body, 'pickedUpAt');
+  return pickedUpAt ? { ok: true, pickedUpAt } : { ok: false, message: 'pickedUpAt must be a UTC time such as 2026-12-22T03:15:00.000Z' };
 }
 
-async function readDo({ sb, companyId }: PostagePickedUpDeps, doId: string): Promise<DoRow | null> {
-  const { data, error } = await scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, so_doc_no, status, delivery_type, courier_tracking_no, dispatched_at, delivered_at').eq('id', doId), companyId).maybeSingle();
+/** The DO of this company, or null. A failed read throws. */
+export async function readPostageDo({ sb, companyId }: PostagePickedUpDeps, doId: string): Promise<PostageDoRow | null> {
+  const { data, error } = await scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, so_doc_no, status, delivery_type, courier_tracking_no, dispatched_at, delivered_at, customer_delivered_date').eq('id', doId), companyId).maybeSingle();
   if (error) throw new Error(`Could not read the DO: ${error.message}`);
-  return data as DoRow | null;
+  return data as PostageDoRow | null;
 }
 
-function refusalOf(d: DoRow | null): Extract<PostagePickedUp, { ok: false }> | null {
+/** Why the courier's news cannot move this DO; null when it can. */
+export function courierMoveRefusal(d: PostageDoRow | null): Extract<PostagePickedUp, { ok: false }> | null {
   if (!d) return { ok: false, status: 404, error: 'not_found_in_company', message: 'This company has no such delivery order.' };
   if (d.delivery_type !== 'POSTAGE') return { ok: false, status: 409, error: 'not_postage', message: `${d.do_number} is not a postage DO.` };
   if (d.status === 'CANCELLED') return { ok: false, status: 409, ...cancelledRefusal(d.do_number) };
@@ -58,25 +66,29 @@ function refusalOf(d: DoRow | null): Extract<PostagePickedUp, { ok: false }> | n
   return null;
 }
 
-async function move(deps: PostagePickedUpDeps, d: DoRow, pickedUpAt: string): Promise<{ ok: true } | { ok: false; reason: string; detail?: string }> {
+async function move(deps: PostagePickedUpDeps, d: PostageDoRow, pickedUpAt: string): Promise<{ ok: true } | { ok: false; reason: string; detail?: string }> {
   const waiting = !doCountsAsDelivered(d.status);
   const flip = flipPostageDo({
-    doId: d.id, doNumber: d.do_number, companyId: deps.companyId, actor: deps.actor, from: d.status, to: 'IN_TRANSIT', dispatchedAt: pickedUpAt, unlessHeld: false,
+    doId: d.id, doNumber: d.do_number, companyId: deps.companyId, actor: deps.actor, from: d.status, to: 'IN_TRANSIT', dispatchedAt: pickedUpAt, delivered: null, unlessHeld: false,
     note: waiting ? 'Courier collected the parcel before it was confirmed: stock out' : 'Courier collected the parcel',
   });
   return waiting ? deps.rules.shipInTx(deps.runTx, d.id, SCM_SYSTEM_STAFF_ID, flip) : deps.runTx(flip);
 }
 
-async function afterPickup(deps: PostagePickedUpDeps, d: DoRow, shipWork: boolean): Promise<void> {
-  const { sb, companyId } = deps;
-  await deps.emailCustomer(sb, d.id);
+/** Every SO with goods in this parcel. A failed read throws. */
+export async function soNumbersOfParcel({ sb, companyId }: PostagePickedUpDeps, d: PostageDoRow): Promise<string[]> {
   const lines = await paginateAll<{ delivery_order_id: string; so_item_id: string | null }>((from, to) =>
     scopeToCompanyId(sb.from('delivery_order_items').select('delivery_order_id, so_item_id'), companyId).eq('delivery_order_id', d.id).order('id').range(from, to));
   if (lines.error || lines.truncated || !lines.data) throw new Error('Could not read the DO lines');
   const members = await soNumbersOfDos(sb, companyId, [d], lines.data);
   if (!members.ok) throw new Error(members.message);
-  await syncSoDeliveredFromDo(sb as unknown as Parameters<typeof syncSoDeliveredFromDo>[0], members.byDo.get(d.id) ?? [], SCM_SYSTEM_STAFF_ID);
-  if (shipWork) await deps.rules.finishShips(sb, [{ deliveryOrderId: d.id, companyId, wroteOut: true }]);
+  return members.byDo.get(d.id) ?? [];
+}
+
+async function afterPickup(deps: PostagePickedUpDeps, d: PostageDoRow, shipWork: boolean): Promise<void> {
+  await deps.emailCustomer(deps.sb, d.id);
+  await syncSoDeliveredFromDo(deps.sb as unknown as Parameters<typeof syncSoDeliveredFromDo>[0], await soNumbersOfParcel(deps, d), SCM_SYSTEM_STAFF_ID);
+  if (shipWork) await deps.rules.finishShips(deps.sb, [{ deliveryOrderId: d.id, companyId: deps.companyId, wroteOut: true }]);
 }
 
 /**
@@ -91,9 +103,9 @@ async function afterPickup(deps: PostagePickedUpDeps, d: DoRow, shipWork: boolea
  * response again while the parcel is on its way: a call cut off may not have done it.
  */
 export async function markPostagePickedUp(deps: PostagePickedUpDeps, doId: string, pickedUpAt: string): Promise<PostagePickedUp> {
-  for (let left = TRIES; left > 0; left -= 1) {
-    const d = await readDo(deps, doId);
-    const refusal = refusalOf(d);
+  for (let left = MOVE_TRIES; left > 0; left -= 1) {
+    const d = await readPostageDo(deps, doId);
+    const refusal = courierMoveRefusal(d);
     if (refusal || !d) return refusal!;
     const arrived = doHasArrived(d.status);
     const alreadyDone = arrived || d.status === 'IN_TRANSIT';
