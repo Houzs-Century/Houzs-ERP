@@ -288,8 +288,7 @@ export const ReceiptsPaymentsTab = () => {
   const periodText = monthly ? `${monthName(span.from)} – ${monthName(span.to)} · ${months} months` : `${fmtDate(r.from)} – ${fmtDate(r.to)}`;
   const layoutWord = head?.layout.stored ? ' · on the saved layout' : '';
   const splitWord = view === 'split' ? ' · each month Settlement | Deposit as the layout splits each group or line' : '';
-  const forecastWord = !forecastOn || !fq.data ? ''
-    : fq.data.current ? ' · this month Actual | Upcoming | Month total | P&L forecast, a later one Orders & bills | P&L forecast' : ' · each month Actual | P&L forecast';
+  const forecastWord = forecastOn && fq.data ? ' · with the forecasts' : '';
   useReportSubtitle(r.usable ? `${periodText} · every bank and cash account · ${rowsWord} · % of the side's total${splitWord}${forecastWord}${layoutWord}` : 'Pick dates.');
 
   const entriesFor = (l: StatementLine, col: StatementColumn | null): { entries: DrillEntry[]; label: string } => {
