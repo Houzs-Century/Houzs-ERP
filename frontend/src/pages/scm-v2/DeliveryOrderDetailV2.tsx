@@ -22,6 +22,7 @@ import {
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { DoCrewAssign, type DoCrewSnapshot } from "./DoCrewAssign";
+import { doCourierLockReason } from "../../vendor/shared/do-header-lock";
 import { NextStepNote } from "../../components/NextStepNote";
 import {
   doAdvanceBlockReason,
@@ -92,6 +93,7 @@ import { rackHeading, shortRackLabels } from "../../vendor/scm/lib/rack-label";
 type DoLifecycle = "shipped" | "invoiced" | "returned";
 
 type DoHeader = HoldFields & {
+  courier_lock?: string | null;
   id: string;
   do_number: string;
   so_doc_no: string | null;
@@ -711,6 +713,7 @@ export function DeliveryOrderDetailV2() {
     if (deliveryOrder) void cancelDo(deliveryOrder.id, deliveryOrder.do_number);
   };
   const doStatusUpper = (deliveryOrder?.status || "").toUpperCase();
+  const courierLock = doCourierLockReason(deliveryOrder);
   const revertPlan: { to: "DISPATCHED" | "LOADED" | "DRAFT"; label: string; body: string } | null =
     doHasArrived(doStatusUpper)
       ? { to: "DISPATCHED", label: "Undo delivered", body: "Moves the delivery order back to Loaded (on the lorry). No stock moves. The proof-of-delivery photos and signature stay on the order. A Problem the driver pressed that was counted as delivered goes back to Operation to decide. Refused while an invoice or a delivery return is on it, or while an issue reported after delivery is not handled." }
@@ -1104,7 +1107,9 @@ export function DeliveryOrderDetailV2() {
                 variant="danger"
                 icon={<XCircle size={14} />}
                 onClick={doCancel}
-                disabled={cancelPending}
+                disabled={cancelPending || courierLock !== null}
+                title={courierLock ?? undefined}
+                aria-describedby={courierLock ? "do-courier-reason" : undefined}
               >
                 Cancel DO
               </Button>
@@ -1176,6 +1181,7 @@ export function DeliveryOrderDetailV2() {
             <div className="flex max-w-[420px] flex-col items-end gap-0.5 text-right">
               <NextStepNote id="do-advance-reason" reason={advanceReason} />
               <NextStepNote id="do-si-reason" reason={siReason} />
+              <NextStepNote id="do-courier-reason" reason={isCancelled ? null : courierLock} />
             </div>
           )}
           </div>

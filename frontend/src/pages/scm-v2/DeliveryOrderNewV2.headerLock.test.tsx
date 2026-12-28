@@ -95,3 +95,27 @@ describe("DeliveryOrderNewV2 edit — a DO with a live Sales Invoice (owner ruli
     for (const v of ["Alice", "1 Jalan Lama", "a@x.test", "old note", "Ali"]) expect(byValue(v).disabled, v).toBe(false);
   });
 });
+
+describe("DeliveryOrderNewV2 edit — a postage DO with a courier order (Houzs-TMS D17)", () => {
+  const REASON = "DO-2609-001 has a courier order (MY123). Cancel the courier order first.";
+
+  it("says why, disables what is in the parcel, and saves the rest", async () => {
+    detail = { ...DOO, status: "DRAFT", has_children: false, courier_lock: REASON };
+    mount();
+    await waitFor(() => expect(byValue("1 Jalan Lama")).toBeTruthy());
+    expect(screen.getAllByText(REASON).length).toBeGreaterThan(0);
+    for (const v of ["Alice", "1 Jalan Lama"]) expect(byValue(v).disabled, `${v} should be locked`).toBe(true);
+    for (const v of ["a@x.test", "old note"]) expect(byValue(v).disabled, `${v} should stay open`).toBe(false);
+    expect((screen.getByRole("button", { name: "From Sales Order" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTitle("Remove this line") as HTMLButtonElement).disabled).toBe(true);
+
+    await userEvent.clear(byValue("old note"));
+    await userEvent.type(screen.getByPlaceholderText(/Internal notes/), "call first");
+    await userEvent.click(screen.getAllByRole("button", { name: "Save changes" })[0]);
+    const patched = () => authedFetch.mock.calls.find(([u, i]) => u === "/delivery-orders-mfg/do-1" && (i as RequestInit | undefined)?.method === "PATCH");
+    await waitFor(() => expect(patched()).toBeTruthy());
+    const body = JSON.parse(String((patched()![1] as RequestInit).body));
+    expect(body.note).toBe("call first");
+    for (const key of ["debtorName", "phone", "address1", "address2", "customerState", "city", "postcode"]) expect(body).not.toHaveProperty(key);
+  });
+});

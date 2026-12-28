@@ -120,6 +120,7 @@ import { loadDoLineSoFacts } from '../lib/do-line-so-facts';
 import { isMigratedNoStock } from '../lib/migrated-no-stock';
 import { doConfirmPreflight } from '../lib/do-confirm-preflight';
 import { postageLockRefusal, savedDoLockRefusal, shippedDoLockRefusal } from '../lib/postage-goods-lock';
+import { changesParcelLine, changesRecipient, courierGuard, courierLockNotice, courierLockRefusal, writeDoGoodsLine, type ParcelLine, type Db as CourierDb } from '../lib/postage-courier-lock';
 import { currentDocNoByKey, type CurrentEvent } from '../lib/current-doc';
 import { doLifecycleFrom, type DoLifecycle, type DoLifecycleSi, type DoLifecycleDr } from '../lib/do-lifecycle';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
@@ -1815,7 +1816,8 @@ deliveryOrdersMfg.get('/:id', async (c) => {
       return c.json({ error: 'not_found' }, 404);
     }
   }
-  const [{ count: drCount }, { count: siCount }] = await Promise.all([
+  const detailCo = activeCompanyId(c);
+  const [{ count: drCount }, { count: siCount }, courierLock] = await Promise.all([
     sb.from('delivery_returns')
       .select('id', { head: true, count: 'exact' })
       .eq('delivery_order_id', id)
@@ -1824,6 +1826,7 @@ deliveryOrdersMfg.get('/:id', async (c) => {
       .select('id', { head: true, count: 'exact' })
       .eq('delivery_order_id', id)
       .neq('status', 'CANCELLED'),
+    detailCo == null ? null : courierLockNotice(sb, detailCo, id),
   ]);
   const lifecycleByDo = await computeDoLifecycle(sb, [id]);
   const { data: crew, error: crewErr } = await sb.from('delivery_order_crew')
@@ -1832,6 +1835,7 @@ deliveryOrdersMfg.get('/:id', async (c) => {
   const deliveryOrder = {
     ...(h.data as unknown as Record<string, unknown>),
     has_children: (drCount ?? 0) > 0 || (siCount ?? 0) > 0,
+    courier_lock: courierLock,
     lifecycle_state: lifecycleByDo.get(id) ?? 'shipped',
     crew: crew ?? null,
   };
@@ -2865,14 +2869,22 @@ deliveryOrdersMfg.patch('/:id', async (c) => {
     }), 409);
   }
 
+  const recipientChanged = isPostageDo(before) && changesRecipient(updates, before);
+  const courier = recipientChanged ? await courierGuard(sb, co.companyId, id, 'edit') : null;
+  if (courier?.refusal) return c.json(courier.refusal.body, courier.refusal.status);
+
   let writtenSo = false;
   let soMirrorError: string | null = null;
   let mirrorSoDocNo: string | null = null;
 
   if (Object.keys(updates).length > 1) {
-    const { data, error } = await scopeToCompanyId(sb.from('delivery_orders').update(updates).eq('id', id), co.companyId).select('id, so_doc_no').maybeSingle();
+    const write = scopeToCompanyId(sb.from('delivery_orders').update(updates).eq('id', id), co.companyId);
+    const { data, error } = await (courier ? courier.whileUnlocked(write) : write).select('id, so_doc_no').maybeSingle();
     if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
-    if (!data) return c.json(NOT_THIS_COMPANY, 404);
+    if (!data) {
+      const late = await courier?.missed();
+      return late ? c.json(late.body, late.status) : c.json(NOT_THIS_COMPANY, 404);
+    }
     mirrorSoDocNo = (data as { soDocNo?: string | null; so_doc_no?: string | null }).soDocNo
       ?? (data as { so_doc_no?: string | null }).so_doc_no ?? null;
 
@@ -3004,6 +3016,11 @@ const addOneDeliveryOrderItem = async (c: Context<{ Bindings: Env; Variables: Va
     itemGroup: (it.itemGroup as string | null) ?? null,
     itemCode: (it.itemCode as string | null) ?? null,
   });
+  const doCompanyId = (header as { company_id: number }).company_id;
+  if (!addIsService) {
+    const locked = await courierLockRefusal(sb, doCompanyId, [id], 'edit');
+    if (locked) return c.json(locked.body, locked.status);
+  }
   if (addWarehouseId && !addIsService) {
     const stockLines = [{
       itemCode: String(it.itemCode ?? ''),
@@ -3108,7 +3125,10 @@ const addOneDeliveryOrderItem = async (c: Context<{ Bindings: Env; Variables: Va
   if (!soIdc.ok) return c.json(soIdc.body, soIdc.status);
   const addPhotos = await loadCarriedSoLinePhotos(sb, [it as { soItemId?: unknown }], (q) => scopeToCompany(q, c));
   const row = buildItemRow(id, it, nextLineNo, addCommitments.get('add') ?? null, addPhotos);
-  const { data, error } = await sb.from('delivery_order_items').insert({ ...row, company_id: activeCompanyId(c) }).select(ITEM).single();
+  const insertLine = (db: CourierDb) => db.from('delivery_order_items').insert({ ...row, company_id: activeCompanyId(c) }).select(ITEM).single();
+  const inserted = addIsService ? { ...(await insertLine(sb)), refusal: null } : await writeDoGoodsLine<Record<string, unknown>>(c.env, sb, doCompanyId, id, insertLine);
+  if (inserted.refusal) return c.json(inserted.refusal.body, inserted.refusal.status);
+  const { data, error } = inserted;
   if (isSoLineOverDelivered(error)) return c.json({ error: 'over_remaining', message: 'Add qty exceeds remaining on the linked Sales Order line.', soItemId: it.soItemId ?? null, reason: error?.message }, 409);
   if (error) return c.json({ error: 'insert_failed', reason: error.message }, 500);
   if (dropShipped) {
@@ -3191,9 +3211,27 @@ deliveryOrdersMfg.patch('/:id/items/:itemId', async (c) => {
   if (childLock) return c.json(childLock, 409);
 
   const { data: prev } = await scopeToCompanyId(sb.from('delivery_order_items')
-    .select('qty, unit_price_sen, discount_sen, unit_cost_sen, item_code, item_group, description, uom, variants, notes, so_item_id, line_total_sen, rack_id, line_delivery_date, committed_po_batch_no, committed_variant_key, committed_batch_strict')
+    .select('delivery_order_id, qty, unit_price_sen, discount_sen, unit_cost_sen, item_code, item_group, description, uom, variants, notes, so_item_id, line_total_sen, rack_id, line_delivery_date, committed_po_batch_no, committed_variant_key, committed_batch_strict')
     .eq('id', itemId), co.companyId).maybeSingle();
   if (!prev) return c.json(NOT_THIS_COMPANY, 404);
+  const lineDoId = (prev.delivery_order_id as string | null) ?? id;
+  const goodsBefore: ParcelLine = {
+    itemCode: prev.item_code as string | null, itemGroup: prev.item_group as string | null, description: prev.description as string | null,
+    uom: prev.uom as string | null, variants: prev.variants, qty: Number(prev.qty), warehouseId: null,
+  };
+  const parcelChanged = changesParcelLine(goodsBefore, {
+    itemCode: (it.itemCode !== undefined ? it.itemCode : prev.item_code) as string | null,
+    itemGroup: (it.itemGroup !== undefined ? it.itemGroup : prev.item_group) as string | null,
+    description: (it.description !== undefined ? it.description : prev.description) as string | null,
+    uom: (it.uom !== undefined ? it.uom : prev.uom) as string | null,
+    variants: it.variants !== undefined ? it.variants : prev.variants,
+    qty: it.qty !== undefined ? Number(it.qty) : Number(prev.qty), warehouseId: null,
+  });
+  const courier = await courierGuard(sb, co.companyId, lineDoId, 'edit');
+  if (parcelChanged && courier.refusal) return c.json(courier.refusal.body, courier.refusal.status);
+  if (!parcelChanged && courier.postage) {
+    for (const key of ['itemCode', 'itemGroup', 'description', 'uom', 'variants']) delete it[key];
+  }
   if (it.variants !== undefined && prev.so_item_id && variantTrackedCompany(co.companyId)
     && !doSpecLocked((own as { status: string | null }).status)) {
     try {
@@ -3365,7 +3403,10 @@ deliveryOrdersMfg.patch('/:id/items/:itemId', async (c) => {
     updates['description2'] = buildVariantSummary(String(effGroup ?? ''), effVariants ?? null) || null;
   }
 
-  const { error } = await scopeToCompanyId(sb.from('delivery_order_items').update(updates).eq('id', itemId), co.companyId);
+  const updateLine = (db: typeof sb) => scopeToCompanyId(db.from('delivery_order_items').update(updates).eq('id', itemId), co.companyId);
+  const saved = parcelChanged ? await writeDoGoodsLine(c.env, sb, co.companyId, lineDoId, updateLine) : { ...(await updateLine(sb)), refusal: null };
+  if (saved.refusal) return c.json(saved.refusal.body, saved.refusal.status);
+  const { error } = saved;
   if (isSoLineOverDelivered(error)) return c.json({ error: 'over_remaining', message: 'New qty exceeds the most this line can deliver for the linked Sales Order line.', soItemId: prev.so_item_id ?? null, reason: error?.message }, 409);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
 
@@ -3426,14 +3467,19 @@ deliveryOrdersMfg.delete('/:id/items/:itemId', async (c) => {
   }
 
   const { data: doomedRow } = await scopeToCompanyId(sb.from('delivery_order_items')
-    .select('item_code, description, qty, unit_price_sen, discount_sen, line_total_sen')
+    .select('delivery_order_id, item_code, item_group, description, qty, unit_price_sen, discount_sen, line_total_sen')
     .eq('id', itemId), co.companyId).maybeSingle();
   if (!doomedRow) return c.json(NOT_THIS_COMPANY, 404);
   const doomed = (doomedRow ?? {}) as Record<string, unknown>;
 
   const retire = await retiredLineOf(sb, 'delivery_order_items', itemId);
 
-  const { error } = await scopeToCompanyId(sb.from('delivery_order_items').delete().eq('id', itemId), co.companyId);
+  const deleteLine = (db: typeof sb) => scopeToCompanyId(db.from('delivery_order_items').delete().eq('id', itemId), co.companyId);
+  const gone = isServiceLine({ itemGroup: (doomed.item_group as string | null) ?? null, itemCode: (doomed.item_code as string | null) ?? null })
+    ? { ...(await deleteLine(sb)), refusal: null }
+    : await writeDoGoodsLine(c.env, sb, co.companyId, (doomed.delivery_order_id as string | null) ?? id, deleteLine);
+  if (gone.refusal) return c.json(gone.refusal.body, gone.refusal.status);
+  const { error } = gone;
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
 
   {
@@ -3597,6 +3643,8 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
     return c.json({ error: 'postage_waits_for_courier', reason: 'This is a postage Delivery Order. It is confirmed by itself once the courier has the order and gives a tracking number.' }, 409);
   }
 
+  const courier = toStatus === 'CANCELLED' && isPostageDo(cur) ? await courierGuard(sb, scopeCompanyId, id, 'cancel') : null;
+  if (courier?.refusal) return c.json(courier.refusal.body, courier.refusal.status);
   if (toStatus === 'CANCELLED') {
     const childLock = await doHasDownstream(sb, id);
     if (childLock) return c.json(childLock, 409);
@@ -3689,9 +3737,10 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
   let shippedAtomically = false;
   let reversedInTx: DoReverseCore | null = null;
   if (toStatus === 'CANCELLED') {
-    const flip = (db: any): Promise<DoCancelFlipResult> => scopeToCompanyId(db.from('delivery_orders')
+    const cancelWrite = (db: typeof sb) => scopeToCompanyId(db.from('delivery_orders')
       .update({ status: toStatus, ...ts, ...tsNum, ...tsJson })
-      .eq('id', id), scopeCompanyId).neq('status', 'CANCELLED')
+      .eq('id', id), scopeCompanyId).neq('status', 'CANCELLED');
+    const flip = (db: any): Promise<DoCancelFlipResult> => (courier ? courier.whileUnlocked(cancelWrite(db)) : cancelWrite(db))
       .select('id, status').maybeSingle()
       .then((r: unknown) => r as DoCancelFlipResult, (e: { message: string; code?: string }) => ({ data: null, error: e }));
     const cancelTx = DO_STOCK_OUT_STATUSES.has((prevStatus ?? '').toUpperCase()) ? stockTxFor(c.env, 'DO_SHIP_MODE') : null;
@@ -3708,6 +3757,8 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
     if (dbLock) return c.json(dbLock, 409);
     if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
     if (!updated) {
+      const late = await courier?.missed();
+      if (late) return c.json(late.body, late.status);
       return c.json({ deliveryOrder: { id, status: 'CANCELLED' } });
     }
     data = updated as { id: string; status: string };

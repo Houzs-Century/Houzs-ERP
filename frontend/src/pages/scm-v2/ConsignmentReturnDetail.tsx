@@ -434,7 +434,7 @@ export const ConsignmentReturnDetail = () => {
                   onRemove={cb?.onRemove ?? (() => removeEditingLine(it.id))}
                   canRemove={!isLocked}
                               variantsRequired={false}
-                              specLockedReason={null}
+                              specLockedReason={null} qtyLocked={false}
                               lineDateLocked={false}
                               seedSofaLegDefault={false}
                               attachOptions={null}

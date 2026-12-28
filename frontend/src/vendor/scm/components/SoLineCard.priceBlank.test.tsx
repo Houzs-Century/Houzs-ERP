@@ -53,7 +53,7 @@ function Harness({ initial }: { initial: Draft }) {
       isEditing
       variantsRequired
       seedSofaLegDefault
-      specLockedReason={null}
+      specLockedReason={null} qtyLocked={false}
       lineDateLocked={false}
       attachOptions={null}
     />

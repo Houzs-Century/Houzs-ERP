@@ -105,7 +105,7 @@ describe("MobileDoHeaderEdit — an open delivery order", () => {
     const expected = buildDoHeaderBody(
       { ...seedDoHeaderForm(DOO, "2026-09-14"), address1: "9 Jalan Baru", driver: "Abu" },
       [{ id: "sp-1", name: "Sam" }, { id: "sp-2", name: "Tina" }],
-      { locked: false },
+      { locked: false, courierLocked: false },
     );
     expect(bodyOf(header[0])).toEqual(JSON.parse(JSON.stringify(expected)));
   });
@@ -163,5 +163,22 @@ describe("MobileDoHeaderEdit — who may edit", () => {
     expect(await screen.findByText(/cannot edit delivery orders/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
     expect(patches()).toHaveLength(0);
+  });
+});
+
+describe("MobileDoHeaderEdit — a postage DO with a courier order (Houzs-TMS D17)", () => {
+  it("says why, disables the recipient, and leaves the note open", async () => {
+    detail = { ...DOO, courier_lock: "DO-2609-001 has a courier order (MY123). Cancel the courier order first." };
+    const { onSaved } = mount();
+    await waitFor(() => expect(input("Address line 1").value).toBe("1 Jalan Lama"));
+    expect(screen.getByText(/has a courier order \(MY123\)/)).toBeTruthy();
+    expect(input("Address line 1").disabled).toBe(true);
+    expect(input("Customer name").disabled).toBe(true);
+    expect(input("Note").disabled).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const body = bodyOf(patches().find((c) => c.url === "/delivery-orders-mfg/do-1")!);
+    expect(body).not.toHaveProperty("address1");
+    expect(body).toHaveProperty("note");
   });
 });

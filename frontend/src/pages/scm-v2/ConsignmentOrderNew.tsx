@@ -883,7 +883,7 @@ export const ConsignmentOrderNew = () => {
               canRemove={lines.length > 1}
               inheritVariantsByCategory={inheritVariantsByCategory}
               variantsRequired={!!processingDate}
-              specLockedReason={null}
+              specLockedReason={null} qtyLocked={false}
               lineDateLocked={false}
               seedSofaLegDefault={true}
               attachOptions={null}

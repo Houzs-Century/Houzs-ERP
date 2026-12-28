@@ -40,7 +40,7 @@ import {
   DO_HEADER_LOCKED_NOTICE,
   type DoHeaderForm,
 } from "../vendor/scm/lib/do-header-form";
-import { doHeaderLocked, isDoHeaderKeyLocked } from "../vendor/shared/do-header-lock";
+import { doCourierLockReason, doHeaderLocked, isDoCourierKeyLocked, isDoHeaderKeyLocked } from "../vendor/shared/do-header-lock";
 import { cascadeLineDeliveryDate } from "../vendor/scm/lib/line-delivery-date-cascade";
 import { usePickableStaff } from "../vendor/scm/lib/admin-queries";
 import { useSoDropdownOptions, optionsOrFallback } from "../vendor/scm/lib/so-dropdown-options-queries";
@@ -93,7 +93,8 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
   const detail = detailQ.data as { deliveryOrder?: Record<string, unknown>; items?: ItemRow[] } | undefined;
   const doo = detail?.deliveryOrder;
   const locked = doHeaderLocked(doo);
-  const lockedKey = (bodyKey: string) => isDoHeaderKeyLocked(bodyKey, locked);
+  const courierLock = doCourierLockReason(doo);
+  const lockedKey = (bodyKey: string) => isDoHeaderKeyLocked(bodyKey, locked) || isDoCourierKeyLocked(bodyKey, courierLock !== null);
 
   const [seed, setSeed] = useState<DoHeaderForm | null>(null);
   const [form, setForm] = useState<DoHeaderForm | null>(null);
@@ -125,7 +126,7 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
   const debtorInputRef = useRef<HTMLInputElement>(null);
   const [showDebtorSuggest, setShowDebtorSuggest] = useState(false);
   const debounced = useDebouncedValue(form?.customerName ?? "", 200);
-  const debtorQ = useDebtorSearch(debounced.trim().length >= 2 && !locked ? debounced.trim() : "");
+  const debtorQ = useDebtorSearch(debounced.trim().length >= 2 && !lockedKey("debtorName") ? debounced.trim() : "");
   const debtorSuggestions: DebtorSuggestion[] = (debtorQ.data?.debtors ?? []).filter(
     (d) => (d.debtor_name ?? "").toLowerCase() !== (form?.customerName ?? "").trim().toLowerCase(),
   );
@@ -163,7 +164,7 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
           .filter((l, i) => l !== rows[i] && l.id)
           .map((l) => updateItem.mutateAsync({ id, itemId: l.id, lineDeliveryDate: l.lineDeliveryDate ?? "", lineDeliveryDateOverridden: false })));
       }
-      await updateHeader.mutateAsync({ id, ...buildDoHeaderBody(form, salesStaff, { locked }) });
+      await updateHeader.mutateAsync({ id, ...buildDoHeaderBody(form, salesStaff, { locked, courierLocked: courierLock !== null }) });
       invalidateMobileLists(qc);
       void notify({ title: "Delivery order updated" });
       allowLeave();
@@ -213,6 +214,7 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
         </button>
       }>
       {locked && <div className="st-warn" role="status" style={{ flex: "none" }}>{DO_HEADER_LOCKED_NOTICE}</div>}
+      {courierLock && <div className="st-warn" role="status" style={{ flex: "none" }}>{courierLock}</div>}
 
       {section("Customer")}
       {field("Customer name", (
@@ -222,7 +224,7 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
             onChange={(e) => { set({ customerName: e.target.value, debtorCode: "" }); setShowDebtorSuggest(true); }}
             onFocus={() => setShowDebtorSuggest(true)}
             onBlur={() => setTimeout(() => setShowDebtorSuggest(false), 150)} />
-          <DebtorSuggestList anchorRef={debtorInputRef} open={showDebtorSuggest && !locked} suggestions={debtorSuggestions}
+          <DebtorSuggestList anchorRef={debtorInputRef} open={showDebtorSuggest && !lockedKey("debtorName")} suggestions={debtorSuggestions}
             onPick={(d) => { set({ debtorCode: d.debtor_code ?? "", customerName: d.debtor_name ?? "", ...(d.phone ? { phone: d.phone } : {}) }); setShowDebtorSuggest(false); }}
             classes={{ list: "z-50 m-0 max-h-[260px] list-none overflow-auto rounded-lg border border-border bg-surface py-1 text-[13px] shadow-lg", item: "cursor-pointer px-3 py-2 text-ink hover:bg-canvas", code: "text-[11px] text-ink-muted" }} />
         </>

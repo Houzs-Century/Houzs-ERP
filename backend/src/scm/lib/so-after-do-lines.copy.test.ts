@@ -57,6 +57,7 @@ const deps = (): AfterDoLineDeps => ({
   resyncInventoryForDo: vi.fn(async () => undefined),
   restampDoActualCost: vi.fn(async () => undefined),
   performedBy: 'test',
+  env: null,
 });
 
 describe('propagateLineEditAfterDo — on the production table shape', () => {
@@ -79,5 +80,19 @@ describe('propagateLineEditAfterDo — on the production table shape', () => {
     expect(d.resyncInventoryForDo).toHaveBeenCalledWith(sb, 'do-1', 'test');
     expect(tables.sales_invoice_items[0]).toMatchObject({ unit_price_sen: 998900, line_total_sen: 998900 });
     expect(tables.sales_invoices[0].local_total_sen).toBe(998900);
+  });
+
+  test('a postage DO that got a courier order after the check keeps its line, and the answer names it', async () => {
+    const tables = store();
+    Object.assign(tables.delivery_orders[0]!, { delivery_type: 'POSTAGE', courier_order_ref: 'HC-DO-1' });
+    tables.mfg_sales_order_items[0]!.qty = 3;
+    const d = deps();
+    const r = await propagateLineEditAfterDo(fakeSb(tables, PRODUCTION_SHAPE), { companyId: 1, actor: null, soDocNo: 'HC-SO-1' }, {
+      soItemId: 'so-line-1', doLine: { id: 'do-line-1', delivery_order_id: 'do-1', qty: 1 },
+      target: { id: 'do-1', do_number: 'HC-DO-1', status: 'LOADED', locked: false }, siLines: [], setSiQty: null, deps: d,
+    });
+    expect(r.doCopyFailed).toEqual(['HC-DO-1']);
+    expect(tables.delivery_order_items[0]!.qty).toBe(1);
+    expect(d.resyncInventoryForDo).not.toHaveBeenCalled();
   });
 });

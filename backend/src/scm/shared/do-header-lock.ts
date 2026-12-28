@@ -150,3 +150,27 @@ export function doLockedHeaderChanges(
     .map((f) => f.col)
     .filter((col) => col in updates && !sameDoHeaderValue(col, updates[col], before[col]));
 }
+
+/** The recipient the courier was given: frozen while a postage DO has a courier order (Houzs-TMS decision D17). */
+export const DO_COURIER_LOCK_COLS: ReadonlySet<string> = new Set([
+  'debtor_name', 'phone', 'address1', 'address2', 'city', 'state', 'customer_state', 'postcode', 'customer_country',
+]);
+
+const DO_COURIER_LOCK_BODY_KEYS: ReadonlySet<string> =
+  new Set(DO_HEADER_LOCKED_FIELDS.filter((f) => DO_COURIER_LOCK_COLS.has(f.col)).flatMap((f) => [...f.body]));
+
+/** True when this PATCH body key may not be edited while the courier has the order. */
+export function isDoCourierKeyLocked(bodyKey: string, courierLocked: boolean): boolean {
+  return courierLocked && DO_COURIER_LOCK_BODY_KEYS.has(bodyKey);
+}
+
+/** Why a postage DO cannot be edited, as GET /delivery-orders-mfg/:id says it (`courier_lock`); null when it can. */
+export function doCourierLockReason(deliveryOrder: { courier_lock?: unknown } | null | undefined): string | null {
+  const reason = deliveryOrder?.courier_lock;
+  return typeof reason === 'string' && reason ? reason : null;
+}
+
+/** The recipient columns this patch genuinely CHANGES. */
+export function courierLockedHeaderChanges(updates: Record<string, unknown>, before: Record<string, unknown>): string[] {
+  return doLockedHeaderChanges(updates, before).filter((col) => DO_COURIER_LOCK_COLS.has(col));
+}

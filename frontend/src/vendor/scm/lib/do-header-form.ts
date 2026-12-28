@@ -16,7 +16,7 @@
  * fields, so they cannot have changed, and re-sending a stored value in an older
  * format would only invite a false refusal.
  * ------------------------------------------------------------------------- */
-import { stripLockedDoHeaderKeys } from '../../shared/do-header-lock';
+import { isDoCourierKeyLocked, stripLockedDoHeaderKeys } from '../../shared/do-header-lock';
 
 export interface DoHeaderForm {
   customerName: string;
@@ -86,7 +86,7 @@ export function seedDoHeaderForm(doo: Record<string, unknown>, today: string): D
 export function buildDoHeaderBody(
   f: DoHeaderForm,
   salesStaff: ReadonlyArray<{ id: string; name: string }>,
-  opts: { locked: boolean },
+  opts: { locked: boolean; courierLocked: boolean },
 ): Record<string, unknown> {
   const body = {
     debtorName: f.customerName,
@@ -116,7 +116,7 @@ export function buildDoHeaderBody(
     note: f.note,
     customerSoNo: f.customerSoRef,
   };
-  return stripLockedDoHeaderKeys(body, opts.locked);
+  return Object.fromEntries(Object.entries(stripLockedDoHeaderKeys(body, opts.locked)).filter(([key]) => !isDoCourierKeyLocked(key, opts.courierLocked)));
 }
 
 /** The explanation a locked DO shows above its form. */

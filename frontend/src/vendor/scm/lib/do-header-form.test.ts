@@ -27,7 +27,7 @@ describe('seedDoHeaderForm', () => {
 describe('buildDoHeaderBody', () => {
   it('an open DO sends every header field, with agent derived from the salesperson', () => {
     const f = { ...seedDoHeaderForm(DOO, '2026-09-14'), salespersonId: 'sp-2' };
-    const b = buildDoHeaderBody(f, STAFF, { locked: false });
+    const b = buildDoHeaderBody(f, STAFF, { locked: false, courierLocked: false });
     expect(b).toMatchObject({
       debtorName: 'Alice', phone: '+60123456789', address1: '1 Jalan', customerState: 'Selangor',
       driverName: 'Ali', salespersonId: 'sp-2', agent: 'Tina', note: 'n', customerDeliveryDate: '2026-09-02',
@@ -35,7 +35,7 @@ describe('buildDoHeaderBody', () => {
   });
 
   it('a LOCKED DO sends only the fields that stay open (owner ruling 2026-09-14)', () => {
-    const b = buildDoHeaderBody(seedDoHeaderForm(DOO, '2026-09-14'), STAFF, { locked: true });
+    const b = buildDoHeaderBody(seedDoHeaderForm(DOO, '2026-09-14'), STAFF, { locked: true, courierLocked: false });
     expect(Object.keys(b).sort()).toEqual(['driverName', 'expectedDeliveryAt', 'vehicle']);
   });
 });

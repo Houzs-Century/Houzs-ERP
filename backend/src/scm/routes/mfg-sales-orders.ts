@@ -223,7 +223,7 @@ import {
 } from '../shared/so-processing-date';
 import { ATTRIBUTE_OTHER_REFUSAL, SO_IDENTITY_LOCK_COLS, changedIdentityLockCols, salespersonReattributed } from '../shared/so-identity-lock';
 import { SO_EDIT_AFTER_DO_PERMISSION, SO_EDIT_PRICE_AFTER_DO_PERMISSION, SO_EDIT_LINES_AFTER_DO_PERMISSION, SO_AFTER_DO_CUSTOMER_COLS, AFTER_DO_INVOICED, AFTER_DO_PRICE_FORBIDDEN, AFTER_DO_PRICE_NOT_DELIVERED, AFTER_DO_LINES_FORBIDDEN, afterDoPriceReturnedRefusal, AFTER_DO_SERVICE_ONLY, afterDoBlockedCols, afterDoFieldsRefusal, afterDoHeaderRefusal, afterDoTargetLockedRefusal, pickAfterDoTarget, type AfterDoTarget } from '../shared/so-after-do-edit';
-import { openAfterDo, readAfterDoTargets, catalogSaysService, copyCustomerDetailsToDos, addChargeLineToDo, readDoLinesOfSoLine, copyChargeLineToDo, copyLinePriceToDos, copyLinePriceToInvoices, type DoLineOfSoLine } from '../lib/so-after-do';
+import { openAfterDo, readAfterDoTargets, catalogSaysService, copyCustomerDetailsToDos, recipientLockRefusal, addChargeLineToDo, readDoLinesOfSoLine, copyChargeLineToDo, copyLinePriceToDos, copyLinePriceToInvoices, type DoLineOfSoLine } from '../lib/so-after-do';
 import { planAmendmentChargeAdds } from '../lib/so-amendment-charge-do';
 import { openProductLineAfterDo, openProductLineRemove, afterDoQtyChangeAllowed, propagateLineEditAfterDo, propagateLineRemoveAfterDo, AFTER_DO_LINE_NOT_SETTLED, type AfterDoLineDeps, type OpenProductLineOk } from '../lib/so-after-do-lines';
 import { canonicalizeVariants } from '../shared/so-variant-rule';
@@ -261,6 +261,7 @@ import { deriveDisplayBrandingRowByDoc } from '../lib/so-display-branding';
 import { mintMonthlyDocNo, insertWithDocNoRetry, companyCodeById } from '../lib/doc-no';
 import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { soLineEditLockRefusal } from '../lib/postage-goods-lock';
+import { changesParcelLine, courierLockRefusal } from '../lib/postage-courier-lock';
 import { soLineDeliveries, computeSoLifecycle, soCurrentDocNo, soLineShippedSources, resyncInventoryForDo, restampDoActualCost } from './delivery-orders-mfg';
 import { soLineReadySourcePos } from '../lib/source-po-trace';
 import { boundSoLineIds, soLineBoundPoNumbers } from '../lib/so-converted-po';
@@ -4872,6 +4873,8 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
       if (lock && afterDo && lock.error === 'so_has_downstream') {
         const blocked = afterDoBlockedCols(changedLocked);
         if (blocked.length > 0) return c.json(afterDoFieldsRefusal(blocked), 409);
+        const courier = await recipientLockRefusal(sb, afterDo.companyId, changedLocked, afterDo.targets);
+        if (courier) return c.json(courier.body, courier.status);
         afterDoCopyCols = changedLocked;
       } else if (lock) {
         return c.json({
@@ -5924,6 +5927,14 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   const qty = it.qty !== undefined ? Number(it.qty) : prev.qty;
   if (afterDoProduct) {
     const codeAfter = it.itemCode !== undefined ? String(it.itemCode) : prev.item_code;
+    const line = { itemCode: prev.item_code, itemGroup: prev.item_group, description: prev.description, uom: prev.uom, variants: prev.variants, qty: Number(afterDoProduct.doLine.qty), warehouseId: prev.warehouse_id ?? null };
+    const parcelChanged = changesParcelLine(line, {
+      itemCode: codeAfter, itemGroup: it.itemGroup !== undefined ? (it.itemGroup as string | null) : line.itemGroup, qty,
+      description: it.description !== undefined ? (it.description as string | null) : line.description, uom: it.uom !== undefined ? (it.uom as string | null) : line.uom,
+      variants: it.variants !== undefined ? it.variants : line.variants, warehouseId: it.warehouseId !== undefined ? ((it.warehouseId as string | null) || null) : line.warehouseId,
+    });
+    const courier = parcelChanged ? await courierLockRefusal(sb, afterDoProduct.companyId, [afterDoProduct.target.id], 'edit') : null;
+    if (courier) return c.json(courier.body, courier.status);
     const held = await soLineEditLockRefusal(sb, afterDoProduct.companyId, afterDoProduct.target.id, itemId,
       { itemCode: prev.item_code, itemGroup: prev.item_group, warehouseId: prev.warehouse_id ?? null, qty: Number(afterDoProduct.doLine.qty) },
       { itemCode: codeAfter, itemGroup: it.itemGroup !== undefined ? (it.itemGroup as string | null) : prev.item_group, warehouseId: it.warehouseId !== undefined ? (it.warehouseId as string | null) : (prev.warehouse_id ?? null), qty });
@@ -6245,7 +6256,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   }
 
   if (afterDoProduct) {
-    const deps: AfterDoLineDeps = { resyncInventoryForDo, restampDoActualCost, performedBy: user?.id ?? '' };
+    const deps: AfterDoLineDeps = { resyncInventoryForDo, restampDoActualCost, performedBy: user?.id ?? '', env: c.env };
     const r = await propagateLineEditAfterDo(
       sb,
       { companyId: afterDoProduct.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo },
@@ -6321,7 +6332,7 @@ mfgSalesOrders.delete('/:docNo/items/:itemId', async (c) => {
 
   const removeLater = await openDirectChangeWindow(c, sb, docNo);
   if (afterDoRemove) {
-    const deps: AfterDoLineDeps = { resyncInventoryForDo, restampDoActualCost, performedBy: user?.id ?? '' };
+    const deps: AfterDoLineDeps = { resyncInventoryForDo, restampDoActualCost, performedBy: user?.id ?? '', env: c.env };
     const who = { companyId: afterDoRemove.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo };
     const r = await propagateLineRemoveAfterDo(sb, who, { doLine: afterDoRemove.doLine, target: afterDoRemove.target, siLines: afterDoRemove.siLines, deps });
     if (!r.ok) return c.json(r.body, r.status);
