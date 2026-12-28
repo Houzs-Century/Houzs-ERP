@@ -31,6 +31,11 @@ describe('dayPlanRows', () => {
     expect([...r.noDeliveryOrder].sort()).toEqual(['SO-BAL', 'SO-DRAFT', 'SO-NONE']);
   });
 
+  it('plans both companies\' orders at one building together', () => {
+    const r = dayPlanRows([row('SO-1'), row('SO-B', { warehouse_id: 'W9', warehouse_name: 'BALAKONG ' })], DAY);
+    expect(r.warehouses).toEqual([{ id: 'W1', ids: ['W1', 'W9'], label: 'Balakong', docNos: ['SO-1', 'SO-B'] }]);
+  });
+
   it('keeps warehouses apart, busiest first, a split order once', () => {
     const r = dayPlanRows([
       row('SO-P', { warehouse_id: 'W2', warehouse_name: 'Penang' }),

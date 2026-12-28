@@ -1,6 +1,7 @@
 import type { AssignLorry } from './fleet-assign';
 import { loadDriverLeave, isDriverOnLeave, isHelperOnLeave } from './driver-availability';
 import { loadAvailableLorries } from './fleet-availability';
+import { sameBuilding } from './lorry-warehouses';
 
 type Named = { id: string; name: string };
 type LorryLink = { id: string; warehouse_ids: string[] | null; usual_driver_id: string | null; usual_helper_id: string | null };
@@ -23,19 +24,21 @@ export async function loadDayFleet(
   sb: any,
   { date, depotWarehouseId }: { date: string; depotWarehouseId: string | null },
 ): Promise<{ ok: true; fleet: DayFleet } | { ok: false; reason: string }> {
-  const [avail, linksR, tripsR, driversR, helpersR, leave] = await Promise.all([
+  const [avail, linksR, tripsR, driversR, helpersR, buildingsR, leave] = await Promise.all([
     loadAvailableLorries(sb, { depotWarehouseId: null, today: date }),
     sb.from('lorries').select('id, warehouse_ids, usual_driver_id, usual_helper_id').eq('active', true).eq('is_internal', true),
     sb.from('trips').select('lorry_id, driver_id, helper_1_id, helper_2_id').eq('trip_date', date).neq('status', 'CANCELLED'),
     sb.from('drivers').select('id, name, vehicle').eq('active', true).eq('in_house', true),
     sb.from('helpers').select('id, name').eq('active', true),
+    sb.from('warehouses').select('id, name'),
     loadDriverLeave(sb, { from: date, to: date }),
   ]);
   const links = (linksR.data ?? []) as LorryLink[];
-  const failed = [linksR, tripsR, driversR, helpersR].find((r) => r.error)?.error.message
+  const failed = [linksR, tripsR, driversR, helpersR, buildingsR].find((r) => r.error)?.error.message
     ?? (avail.length === 0 && links.length > 0 ? 'the lorries could not be read' : null);
   if (failed) return { ok: false, reason: failed };
 
+  const depotRecords = depotWarehouseId ? sameBuilding(buildingsR.data ?? [])(depotWarehouseId) : [];
   const trips = (tripsR.data ?? []) as BusyTrip[];
   const busyLorries = new Set(trips.map((t) => t.lorry_id));
   const busyDrivers = new Set(trips.map((t) => t.driver_id));
@@ -51,7 +54,7 @@ export async function loadDayFleet(
   for (const l of avail) {
     const link = linkOf.get(l.id);
     const serves = link?.warehouse_ids ?? [];
-    if (depotWarehouseId && serves.length > 0 && !serves.includes(depotWarehouseId)) continue;
+    if (depotWarehouseId && serves.length > 0 && !serves.some((id) => depotRecords.includes(id))) continue;
     const busy = busyLorries.has(l.id);
     const driver = drivers.find((d) => d.id === link?.usual_driver_id) ?? drivers.find((d) => plateKey(d.vehicle) === plateKey(l.plate));
     const away = !driver ? 'no own driver is set for this lorry'

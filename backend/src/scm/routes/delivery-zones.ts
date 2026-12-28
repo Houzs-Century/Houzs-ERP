@@ -321,7 +321,7 @@ async function loadAndPack(
     .eq('active', true)
     .eq('is_internal', true)
     .order('plate');
-  if (depotWarehouseId) lq = lq.or(`warehouse_ids.eq.{},warehouse_ids.cs.{${depotWarehouseId}}`);
+  if (depotWarehouseId && !onlyLorryIds) lq = lq.or(`warehouse_ids.eq.{},warehouse_ids.cs.{${depotWarehouseId}}`);
   const { data: lorryRows, error: lorryErr } = await lq;
   if (lorryErr) return { ok: false, status: 500, error: 'load_failed', reason: lorryErr.message };
   const lorries: PackLorry[] = ((lorryRows ?? []) as Array<Record<string, unknown>>).filter((l) => !onlyLorryIds || onlyLorryIds.has(String(l.id))).map((l) => {

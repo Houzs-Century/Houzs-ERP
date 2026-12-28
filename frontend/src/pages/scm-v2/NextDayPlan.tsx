@@ -49,7 +49,7 @@ export function NextDayPlan({ date, onDate, onClose, orders, loaded, sched, driv
   const { data: helpers = [] } = useHelpers();
   const leave = useDriverLeave();
   const locks = useDayLocks({ from: date, to: date });
-  const locked = (locks.data ?? []).some((l) => l.warehouseId === null || l.warehouseId === depot?.id);
+  const locked = (locks.data ?? []).some((l) => l.warehouseId === null || depot?.ids.includes(l.warehouseId));
 
   const crewOf = (t: AssignedTrip): Crew => ({ lorryId: t.lorryId, driverId: t.driverId, helperId: t.helperId, ...picked[t.key] });
 
@@ -66,7 +66,7 @@ export function NextDayPlan({ date, onDate, onClose, orders, loaded, sched, driv
     let saved = 0;
     const stops = t.sequence?.sequence ?? t.stops.map((s, i) => ({ ref: s.ref, order: i + 1, etaOffsetS: undefined, legDistanceM: undefined, legDurationS: undefined }));
     for (const s of stops) {
-      for (const row of day.rows.filter((o) => o.so_doc_no === s.ref && o.warehouse_id === depot?.id)) {
+      for (const row of day.rows.filter((o) => o.so_doc_no === s.ref && depot?.ids.includes(o.warehouse_id ?? ''))) {
         try {
           const res = await sched.mutateAsync({
             ...soRowTarget(row), tripDate: date, lorryId: crew.lorryId,

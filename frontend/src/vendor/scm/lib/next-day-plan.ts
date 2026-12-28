@@ -3,7 +3,8 @@ import type { AssignedTrip } from './delivery-zones-queries';
 import type { PlanningOrder } from './delivery-planning-queries';
 import { warehouseLabel } from './warehouse-label';
 
-export type PlanWarehouse = { id: string; label: string; docNos: string[] };
+/** One building. Each company keeps its own record of it, so `ids` can hold more than one; `id` is the first seen. */
+export type PlanWarehouse = { id: string; ids: string[]; label: string; docNos: string[] };
 
 /** `rows` are dated for the day and on no trip yet; `warehouses` are their orders by warehouse, the busiest first.
  *  `noDeliveryOrder` are planned too, but their run cannot be saved until each has a live delivery order, because
@@ -16,7 +17,7 @@ export type DayPlanRows = {
   onLorry: number;
 };
 
-const uniq = (docs: readonly string[]): string[] => [...new Set(docs)].sort();
+const uniq = (values: readonly string[]): string[] => [...new Set(values)].sort();
 
 /** The sales-order deliveries a planner has dated for `date`, with what still stands in the way. */
 export function dayPlanRows(orders: readonly PlanningOrder[], date: string): DayPlanRows {
@@ -27,8 +28,9 @@ export function dayPlanRows(orders: readonly PlanningOrder[], date: string): Day
   const byWarehouse = new Map<string, PlanWarehouse>();
   for (const o of rows) {
     const id = o.warehouse_id ?? '';
-    const w = byWarehouse.get(id) ?? { id, label: warehouseLabel({ code: o.warehouse_code, name: o.warehouse_name }) ?? id, docNos: [] };
-    byWarehouse.set(id, { ...w, docNos: uniq([...w.docNos, o.so_doc_no]) });
+    const building = o.warehouse_name?.trim().toUpperCase() || id;
+    const w = byWarehouse.get(building) ?? { id, ids: [], label: warehouseLabel({ code: o.warehouse_code, name: o.warehouse_name }) ?? id, docNos: [] };
+    byWarehouse.set(building, { ...w, ids: uniq([...w.ids, id]), docNos: uniq([...w.docNos, o.so_doc_no]) });
   }
   return {
     rows,

@@ -16,9 +16,11 @@ function fakeDb(tables: Record<string, Row[]>, failing: string | null) {
   const from = (table: string) => {
     const eqs: Row = {};
     const q: Record<string, unknown> = {};
-    for (const m of ['select', 'gte', 'lte', 'in', 'neq', 'order', 'or', 'is', 'range', 'filter']) q[m] = () => q;
+    for (const m of ['select', 'gte', 'lte', 'in', 'neq', 'order', 'is', 'range', 'filter']) q[m] = () => q;
     q.eq = (col: string, v: unknown) => { eqs[col] = v; return q; };
-    const rows = () => (tables[table] ?? []).filter((r) => Object.entries(eqs).every(([k, v]) => !(k in r) || r[k] === v));
+    let serves: string | undefined;
+    q.or = (f: string) => { serves = /warehouse_ids\.cs\.\{(.+?)\}/.exec(f)?.[1]; return q; };
+    const rows = () => (tables[table] ?? []).filter((r) => !serves || (r.warehouse_ids as string[]).includes(serves)).filter((r) => Object.entries(eqs).every(([k, v]) => !(k in r) || r[k] === v));
     q.maybeSingle = () => Promise.resolve({ data: rows()[0] ?? null, error: null });
     q.then = (ok: (r: unknown) => unknown) => Promise.resolve(
       table === failing ? { data: null, error: { message: `${table} is down` } } : { data: rows(), error: null },
@@ -84,6 +86,13 @@ describe('POST /delivery-zones/sequence-assign with dayPlan', () => {
     expect(r.trips[0]!.sequence!.sequence.map((s) => [s.ref, s.order])).toEqual([['SO-NEAR', 1], ['SO-FAR', 2]]);
     expect(travelTimeMatrix).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('uses a lorry linked to the other company\'s record of the same building', async () => {
+    const twin = '22222222-2222-4222-8222-222222222222';
+    const warehouses = [...BASE.warehouses!, { ...BASE.warehouses![0], id: twin }];
+    const r = await (await plan({ warehouses }, { body: { depotWarehouseId: twin } })).json() as Reply;
+    expect(r.trips.map((t) => t.lorryId)).toEqual(['L1']);
   });
 
   it('leaves out a lorry that already has a run that day, and says so', async () => {
