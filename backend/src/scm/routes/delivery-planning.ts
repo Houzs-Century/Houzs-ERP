@@ -1668,17 +1668,19 @@ async function scheduleOntoTrip(
     let address: string | null = null;
     let tripWarehouseId: string | null = p.warehouseId ?? null;
     let orderDate: string | null = null;
+    let doCompanyId: number | null = null;
 
     if (type === 'do') {
       doId = id;
       const { data: doRow } = await sb.from('delivery_orders')
-        .select('so_doc_no, amended_delivery_date, local_total_sen, debtor_name, address1, address2, warehouse_id').eq('id', id).maybeSingle();
+        .select('so_doc_no, amended_delivery_date, local_total_sen, debtor_name, address1, address2, warehouse_id, company_id').eq('id', id).maybeSingle();
       if (doRow) {
         const r = doRow as Record<string, unknown>;
         revenueSen = Number((r.localTotalSen ?? r.local_total_sen) ?? 0);
         customerName = (r.debtorName ?? r.debtor_name ?? null) as string | null;
         address = [r.address1, r.address2].filter(Boolean).join(', ') || null;
         if (!tripWarehouseId) tripWarehouseId = (r.warehouseId ?? r.warehouse_id ?? null) as string | null;
+        doCompanyId = Number(r.companyId ?? r.company_id) || null;
         orderDate = dateOrNull(r.amended_delivery_date as string | null) ?? (r.so_doc_no ? await soDateOf(c, sb, String(r.so_doc_no)) : null);
       }
     } else {
@@ -1688,7 +1690,8 @@ async function scheduleOntoTrip(
       if (soRow) {
         const r = soRow as Record<string, unknown>;
         soId = null;
-        doId = await latestLiveDoIdForSo(sb, (await soCompanyWithinGrants(c, id)) ?? activeCompanyId(c) ?? null, id);
+        doCompanyId = (await soCompanyWithinGrants(c, id)) ?? activeCompanyId(c) ?? null;
+        doId = await latestLiveDoIdForSo(sb, doCompanyId, id);
         orderDate = dateOrNull((r.amended_delivery_date ?? r.customer_delivery_date ?? null) as string | null);
         revenueSen = Number((r.localTotalSen ?? r.local_total_sen) ?? 0);
         customerName = (r.debtorName ?? r.debtor_name ?? null) as string | null;
@@ -1798,7 +1801,7 @@ async function scheduleOntoTrip(
       }
     }
 
-    await applyScheduleCrew(sb, tripIdStr, p, user?.id ?? null);
+    await applyScheduleCrew(sb, tripIdStr, p, user?.id ?? null, doId && doCompanyId ? { id: doId, companyId: doCompanyId } : null);
 
     const { data: tNo } = await sb.from('trips').select('id, trip_no').eq('id', tripIdStr).maybeSingle();
     const tr = tNo as { id?: string; trip_no?: string; tripNo?: string } | null;

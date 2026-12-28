@@ -664,6 +664,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
     carriers,
     unassigned: [
       ...ctx.unzoned.map((u) => ({ key: null as string | null, date: null as string | null, group: null as string | null, orders: [u.ref], reason: u.reason })),
+      ...ctx.result.unassigned.map((u) => ({ key: null, date: null, group: null, orders: [u.ref], reason: u.reason })),
       ...assigned.unassigned,
     ],
   });

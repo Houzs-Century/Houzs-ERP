@@ -128,7 +128,9 @@ export function NextDayPlan({ date, onDate, onClose, orders, loaded, sched, driv
               </section>
             ))}
             {r.overflow.map((o) => <Left key={o.key} title={`Left over: ${o.reason}`} docs={o.orders} />)}
-            {r.unassigned.map((u) => <Left key={`${u.key}${u.orders.join()}`} title={`Not planned: ${u.reason}`} docs={u.orders} />)}
+            {[...new Set(r.unassigned.map((u) => u.reason))].map((reason) => (
+              <Left key={reason} title={`Not planned: ${reason}`} docs={r.unassigned.filter((u) => u.reason === reason).flatMap((u) => u.orders)} />
+            ))}
             <Left title="Lorries not used" docs={r.excludedLorries.map((l) => `${l.plate} (${l.status})`)} />
           </>
         )}

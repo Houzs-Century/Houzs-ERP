@@ -52,7 +52,7 @@ type Reply = {
   trips: Array<{ lorryId: string; driverName: string | null; driverNote: string | null; helperName: string | null; date: string; sequence: { sequence: Array<{ ref: string; order: number }> } | null }>;
   overflow: Array<{ orders: string[]; reason: string }>;
   excludedLorries: Array<{ plate: string; status: string }>;
-  unassigned: Array<{ orders: string[] }>;
+  unassigned: Array<{ orders: string[]; reason: string }>;
 };
 
 async function plan(tables: Record<string, Row[]>, over: { body?: Row; failing?: string; mapsKey?: string }) {
@@ -124,6 +124,12 @@ describe('POST /delivery-zones/sequence-assign with dayPlan', () => {
     expect(r.trips.map((t) => t.date)).toEqual([DATE]);
     expect(r.overflow).toHaveLength(1);
     expect(r.overflow[0]).toMatchObject({ date: DATE, reason: 'own lorries are full on this day' });
+  });
+
+  it('names every order when the warehouse has no own lorry', async () => {
+    const r = await (await plan({ lorries: [] }, {})).json() as Reply;
+    expect(r.trips).toEqual([]);
+    expect(r.unassigned.flatMap((u) => u.orders).sort()).toEqual(['SO-FAR', 'SO-NEAR']);
   });
 
   it('a failed read of the day\'s runs is an error, never a plan that double-books', async () => {
