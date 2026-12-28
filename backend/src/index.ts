@@ -170,6 +170,7 @@ import { noticeDecided } from "./middleware/noticeDecided";
 import { storeReviewDemoOnly, storeReviewGate } from "./services/storeReviewGate";
 import { companyContext } from "./middleware/companyContext";
 import { publicDoScan } from "./routes/publicDoScan";
+import { tmsForward } from "./routes/tmsForward";
 import { printPreviewUpload, publicPrintPreview, sweepExpiredPrintPreviews } from "./routes/printPreview";
 import { publicContractorCalendar } from "./routes/publicContractorCalendar";
 import { publicBrandCalendar } from "./routes/publicBrandCalendar";
@@ -364,6 +365,7 @@ app.route("/api/public/brand-calendar", publicBrandCalendar);
 app.route("/api/public/region-calendar", publicRegionCalendar);
 app.route("/api/public/meetings", publicMeetings);
 app.route("/api/public/print-preview", publicPrintPreview);
+app.use("/api/tms/*", tmsForward);
 
 app.use("/api/*", auth);
 

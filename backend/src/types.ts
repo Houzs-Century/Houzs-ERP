@@ -92,6 +92,7 @@ export type Env = {
   SYNC_SECRET?: string;
   TMS_SERVICE_TOKEN?: string;
   TMS?: Fetcher;
+  TMS_API?: Fetcher;
   ERP_SERVICE_TOKEN?: string;
   IT_HUB_URL?: string;
   IT_HUB_AI_USAGE_COMPANY?: string;
