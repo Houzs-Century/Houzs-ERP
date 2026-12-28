@@ -6,6 +6,7 @@ import type { PlanningOrder, PlanningResponse } from './delivery-planning-querie
 export const POSTAGE_TAB = 'POSTAGE';
 export const POSTAGE_TAB_LABEL = 'Postage Planning';
 export const POSTAGE_TAB_HELP = 'Accessories-only SOs, sent by courier (SPX).';
+export const CONVERT_HELP = 'Convert to postage skips the customer reply.';
 export const POSTAGE_KEY = ['delivery-planning', 'postage'] as const;
 
 export type PostageItem = { itemCode: string; description: string | null; qty: number; valueSen: number };

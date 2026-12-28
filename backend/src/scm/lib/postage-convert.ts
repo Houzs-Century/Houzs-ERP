@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
 import type { Env, Variables } from '../env';
+import { soProcessingLocked } from '../routes/mfg-sales-orders';
 import { activeCompanyId, scopeToCompanyId } from './companyScope';
 import { mapBounded } from './concurrency';
 import { resolveDeliveryScope } from './deliveryScope';
@@ -11,19 +12,23 @@ import { readPostageSos, type ReadyLine } from './postage-ready-sos';
 import { applySoScope } from './salesScope';
 import { recordSoAudit } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
+import { soPoLocked } from './so-po-lock';
 import { deferAllocationRecompute } from './stock-allocation-job';
 import { soAddressOf, type SoAddress } from './tms-postage-address';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 type Unread = { ok: false; what: string };
 
-/** One SO in the Convert to postage panel. `refusal`: it cannot be converted. `problem`: what to correct first. `addressLocked`: why the address cannot be changed. */
+/** One SO in the Convert to postage panel. `refusal`: it cannot be converted. `problem`: what to correct first. `addressLocked`: why the address cannot be changed.
+ *  `byAmendment`: an address change is an SO amendment, as on the SO form. `foldedLines`: lines 3 and 4 of the SO are shown inside line 2. */
 export type ConvertCheck = SoAddress & {
   version: number;
   items: Array<Pick<ReadyLine, 'itemCode' | 'description' | 'qty'>>;
   refusal: string | null;
   problem: string | null;
   addressLocked: string | null;
+  byAmendment: boolean;
+  foldedLines: boolean;
 };
 export type ConvertAnswer = { ok: true; done: string[]; refused: Array<{ soNumber: string; message: string }> };
 
@@ -56,6 +61,8 @@ export async function checkConversion(c: Ctx, companyId: number, docNos: string[
       ...soAddressOf(so.head), version: Number(so.head.version ?? 1),
       items: so.lines.map(({ itemCode, description, qty }) => ({ itemCode, description, qty })),
       refusal: inTab.ok.has(docNo) ? so.stop : `${docNo} ${NOT_HERE}`, problem: so.problem, addressLocked: locked,
+      byAmendment: locked === null && (soProcessingLocked(so.head as { processing_date?: string | null; status: string | null }) || await soPoLocked(sb, docNo)),
+      foldedLines: [so.head.address3, so.head.address4].some((v) => typeof v === 'string' && v.trim() !== ''),
     };
   });
   return { ok: true, salesOrders };

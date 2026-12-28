@@ -31,6 +31,7 @@ let drafts: Parcel[];
 let couriers: unknown[];
 let job: BookingJob;
 let created: () => Promise<unknown>;
+let refusedBack: Array<{ soNumber: string; message: string }>;
 
 const Where = () => { const at = useLocation(); return <output data-testid="where">{at.pathname}{at.search}</output>; };
 const wrap = (node: React.ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>);
@@ -42,7 +43,7 @@ function Phone() {
   const [view, setView] = useState<{ tab: CourierTab; job: string | null } | null>({ tab: 'ready', job: null });
   return (
     <>
-      {view && <MobileCourierShipment tab={view.tab} job={view.job} canBook onView={(tab, j) => setView({ tab, job: j })} onBack={() => {}} onOpenSo={() => {}} onOpenDo={() => {}} />}
+      {view && <MobileCourierShipment tab={view.tab} job={view.job} canBook canMoveBack onView={(tab, j) => setView({ tab, job: j })} onBack={() => {}} onOpenSo={() => {}} onOpenDo={() => {}} />}
       <button type="button" onClick={() => setView(null)}>Leave</button><output data-testid="where">{view?.tab ?? '/elsewhere'}</output>
     </>
   );
@@ -68,8 +69,9 @@ beforeEach(() => {
   job = jobOf(result('d1', {}));
   created = async () => ({ parcels: [{ index: 0, doId: 'd1', doNumber: 'HC-DO-d1', detailsSaved: true }] });
   h.ticks = ['scm.do.courier_manage'];
+  refusedBack = [];
   h.notify.mockReset();
-  h.erp.mockReset().mockImplementation(async (path: string) => (path.endsWith('/postage-ready')
+  h.erp.mockReset().mockImplementation(async (path: string) => (path.endsWith('/undo') ? { done: [], refused: refusedBack } : path.endsWith('/postage-ready')
     ? { salesOrders: ready } : { deliveryOrder: { warehouse_id: 'wh-PG' }, items: [{ line_total_sen: 5000 }, { line_total_sen: 200 }] }));
   h.get.mockReset().mockImplementation(async (path: string) => {
     if (path === '/couriers') return { couriers };
@@ -82,6 +84,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Orders on the %s', (_name, open) => {
+  it('moves a converted SO back to Postage Planning, and says so when the server refuses', async () => {
+    open();
+    fireEvent.click(await screen.findByLabelText('Move SO-1 back'));
+    await waitFor(() => expect(h.erp).toHaveBeenCalledWith('/delivery-orders-mfg/postage-convert/undo', { method: 'POST', body: JSON.stringify({ soNumbers: ['SO-1'] }) }));
+    expect(h.notify).not.toHaveBeenCalled();
+    refusedBack = [{ soNumber: 'SO-1', message: 'SO-1 is being edited by someone else.' }];
+    await waitFor(() => expect(screen.getByLabelText<HTMLButtonElement>('Move SO-1 back').disabled).toBe(false));
+    fireEvent.click(screen.getByLabelText('Move SO-1 back'));
+    await waitFor(() => expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ body: 'SO-1 is being edited by someone else.' })));
+  });
   it('makes the drafts, books them with the slot picked, and shows the created orders', async () => {
     open();
     await toStep2();

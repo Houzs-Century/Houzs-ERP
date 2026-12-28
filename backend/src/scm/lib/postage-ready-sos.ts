@@ -74,7 +74,7 @@ export async function readPostageSos(
     blockedSos(sb, companyId, docNos),
     takenByDos(sb, companyId, itemIds, []),
     chunkIn<SoHead>(docNos, (batch, from, to) =>
-      applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select<string, SoHead>(`${SO_CONVERT_HEADER}, version`), companyId), salespeople).in('doc_no', batch).order('doc_no').range(from, to)),
+      applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select<string, SoHead>(`${SO_CONVERT_HEADER}, version, status, processing_date`), companyId), salespeople).in('doc_no', batch).order('doc_no').range(from, to)),
     chunkIn<{ id: string; warehouse_id: string | null }>(itemIds, (batch, from, to) =>
       scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, warehouse_id'), companyId).in('id', batch).order('id').range(from, to)),
     readCompanyWarehouses(sb, companyId),

@@ -6,7 +6,7 @@ import { PageHeader } from '../../components/Layout';
 import { TabStrip } from '../../components/TabStrip';
 import { useDebouncedSearchTerm } from '../../hooks/useServerSearch';
 import { useAuth } from '../../auth/AuthContext';
-import { canManageCourier } from '../../auth/salesAccess';
+import { canManageCourier, canOperateDeliveryOrders } from '../../auth/salesAccess';
 import { cn } from '../../lib/utils';
 import {
   COURIER_EMPTY, COURIER_TABS, PICKUP_FAILED_HELP, SO_NUMBERS_INCOMPLETE, courierTabOf, fetchAllParcels, groupedParcelName, otherSos, pageCount, parcelFee,
@@ -140,7 +140,7 @@ export function CourierShipment() {
   const { list, counts, pageGone } = useCourierParcels({ tab, search: requestTerm, page });
   const { data } = list;
   const ready = useReadyTab(requestTerm);
-  const { user } = useAuth();
+  const { user, can, pageAccess } = useAuth();
   const canBook = canManageCourier(user);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [exporting, setExporting] = useState(false);
@@ -205,7 +205,7 @@ export function CourierShipment() {
             <Download size={13} />{exporting ? 'Exporting...' : 'Export'}
           </button>
         </div>
-        {tab === 'ready' ? <div className="space-y-3"><SpxReadyTab tab={ready} search={requestTerm} booking={booking} canBook={canBook} /></div> : <div className={cn('overflow-x-auto rounded-lg border border-border bg-surface shadow-stone', list.isPlaceholderData && 'opacity-60')}>
+        {tab === 'ready' ? <div className="space-y-3"><SpxReadyTab tab={ready} search={requestTerm} booking={booking} canBook={canBook} canMoveBack={canOperateDeliveryOrders(user, can, pageAccess)} /></div> : <div className={cn('overflow-x-auto rounded-lg border border-border bg-surface shadow-stone', list.isPlaceholderData && 'opacity-60')}>
           <table className="w-full border-separate border-spacing-0">
             <thead><tr>{columnsOf(tab).map((c) => <th key={c} className={TH}>{c}</th>)}</tr></thead>
             <tbody>

@@ -180,6 +180,6 @@ export const pageCount = (list: Pick<ParcelList, 'totalSalesOrders' | 'pageSize'
 export const PICKUP_FAILED_HELP = 'When SPX tries again and picks a parcel up, it moves to In Transit by itself. After 2 failed pickups, contact the SPX account manager.';
 export const SO_NUMBERS_INCOMPLETE = 'The ERP did not answer in time, so a parcel with goods of several SOs may show only one of them.';
 export const COURIER_EMPTY: Record<CourierTab, string> = {
-  ready: 'No SO can go by courier now. An SO is listed here when only accessories are left to deliver and all of them are in stock.',
+  ready: 'No SO can go by courier now. An SO is listed here after it is converted to postage in Delivery Planning, Postage Planning.',
   created: 'No parcels with an SPX order yet.', 'pickup-failed': 'No failed pickups.', all: 'No parcels yet.',
 };

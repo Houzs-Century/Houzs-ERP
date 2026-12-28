@@ -143,7 +143,7 @@ it('the day map keeps an order a lorry delivers to', async () => {
 });
 
 describe('Convert to postage', () => {
-  type Check = { soNumber: string; address2: string | null; refusal: string | null; problem: string | null; addressLocked: string | null; items: Row[]; version: number };
+  type Check = { soNumber: string; address2: string | null; refusal: string | null; problem: string | null; addressLocked: string | null; byAmendment: boolean; foldedLines: boolean; items: Row[]; version: number };
   type Answer = { status: number; done?: string[]; refused?: Array<{ soNumber: string; message: string }>; salesOrders?: Check[]; message?: string };
   const ADDRESS = { debtor_code: 'C-1', address1: '12 Jalan ABC', address2: 'Taman Satu', address3: 'Shah Alam', address4: '40000 Selangor', city: 'Shah Alam', version: 4, salesperson_id: 'rep-1', access_staff_ids: ['rep-1'] };
   const ready = (docNo: string, extra: Row = {}) => { so(docNo, { ...ADDRESS, ...extra }); item(`i-${docNo}`, docNo, 'accessory', 2, { warehouse_id: 'wh-a' }); };
@@ -210,6 +210,13 @@ describe('Convert to postage', () => {
     expect(list.find((s) => s.soNumber === 'SO-1')).toMatchObject({ address2: 'Taman Satu', version: 4, refusal: null, problem: null, addressLocked: null, items: [{ qty: 2 }] });
     expect(list.find((s) => s.soNumber === 'SO-2')).toMatchObject({ refusal: null, addressLocked: expect.stringMatching(/already has a DO/) });
     expect((await ask('GET', '/convert', ['SO-1'], { companyId: 2 })).salesOrders![0]!.addressLocked).toMatch(/Switch to Houzs Century/);
+  });
+
+  it('says when an address change needs an amendment: the processing date has passed', async () => {
+    ready('SO-1', { processing_date: '2026-01-05' });
+    ready('SO-2', { address3: null, address4: null, processing_date: null });
+    const list = (await ask('GET', '/convert', ['SO-1', 'SO-2'])).salesOrders!;
+    expect(list.map((s) => [s.soNumber, s.byAmendment, s.foldedLines]).sort()).toEqual([['SO-1', true, true], ['SO-2', false, false]]);
   });
 
   it('refuses a driver, another company, an empty list, and an undo of an SO that is not converted', async () => {

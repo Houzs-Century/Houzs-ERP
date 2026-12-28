@@ -39,7 +39,7 @@ import { itDetailOf } from '../../vendor/scm/lib/authed-fetch';
 import { useDeliveryRowMarks, type RowMarkColour } from '../../vendor/scm/lib/delivery-row-mark';
 import { useBandedBoard, useBoardCounts, sumDelivered } from '../../vendor/scm/lib/delivery-board-bands';
 import { BoardLoadStatus, stillLoadingMessage } from '../../vendor/scm/components/BoardLoadStatus';
-import { POSTAGE_TAB, POSTAGE_TAB_HELP, usePostagePlanning } from '../../vendor/scm/lib/postage-planning';
+import { CONVERT_HELP, POSTAGE_TAB, POSTAGE_TAB_HELP, usePostagePlanning } from '../../vendor/scm/lib/postage-planning';
 import { DeliveryStateTabs } from '../../vendor/scm/components/DeliveryStateTabs';
 import { PostagePlanningTab } from './PostagePlanningTab';
 import { useDeliveryRowOrder, useSetRowOrder, orderComparator, mergeShownOrder } from '../../vendor/scm/lib/delivery-row-order';
@@ -466,7 +466,7 @@ export const DeliveryPlanning = () => {
         eyebrow="Delivery"
         title="Delivery Planning"
         description={onPostageTab
-          ? `${POSTAGE_TAB_HELP} Tick them and send Postage Confirm.`
+          ? `${POSTAGE_TAB_HELP} Tick them and send Postage Confirm.${canConvertToDo ? ` ${CONVERT_HELP}` : ''}`
           : `Orders that need delivering · grouped by region (customer state) · ${counts.ALL} in ${activeRegionLabel}. Accessories-only SOs are in the Postage Planning tab.`}
         primaryAction={
           <span style={{ display: 'inline-flex', flexWrap: 'wrap', maxWidth: '100%', gap: 'var(--space-2)' }}>
@@ -614,7 +614,7 @@ export const DeliveryPlanning = () => {
         <>
           <DeliveryStateTabs active={activeState} counts={counts} postageCount={postageCount} onChange={setState} />
           <RegionChips regionTabs={regionTabs} activeRegion={activeRegion} onRegionChange={setRegion} />
-          <PostagePlanningTab rows={postageRows} error={postage.error} onRetry={() => void postage.refetch()} ticked={postageSel} onTick={setPostageSel} />
+          <PostagePlanningTab rows={postageRows} error={postage.error} onRetry={() => void postage.refetch()} ticked={postageSel} onTick={setPostageSel} canConvert={canConvertToDo} />
         </>
       )}
       {!onPostageTab && <DeliveryPlanningBoard

@@ -3,7 +3,10 @@ import { Link } from 'react-router-dom';
 import { fmtSen } from '@2990s/shared';
 import { cn } from '../../lib/utils';
 import { addressStatus, itemsCount, searchPostage, shipToPostage, type PostageRow } from '../../vendor/scm/lib/postage-planning';
+import { MOST_CONVERTED } from '../../vendor/scm/lib/postage-convert';
 import { itemsText } from '../../vendor/scm/lib/spx-parcels';
+import { ConvertToPostageDrawer } from './ConvertToPostageDrawer';
+import { primaryBtn } from './fleet/ui';
 
 const TH = 'whitespace-nowrap border-b-2 border-border bg-surface-dim px-3 py-2 text-left text-[11.5px] font-semibold leading-tight text-ink';
 const TD = 'border-b border-border-subtle px-3 py-2 align-middle text-[13px] leading-tight text-ink';
@@ -15,10 +18,11 @@ const COLUMNS = ['Address Status', 'SO No.', 'Customer', 'Ship to', 'Items', 'Va
 const Two = ({ top, sub }: { top: ReactNode; sub: ReactNode }) => <div className="whitespace-nowrap"><div className="font-medium">{top}</div><div className={SMALL}>{sub}</div></div>;
 
 /** Postage Planning: the SOs with only accessories left to deliver. `rows` null = not loaded yet. */
-export function PostagePlanningTab({ rows, error, onRetry, ticked, onTick }: {
+export function PostagePlanningTab({ rows, error, onRetry, ticked, onTick, canConvert }: {
   rows: readonly PostageRow[] | null; error: Error | null; onRetry: () => void;
-  ticked: ReadonlySet<string>; onTick: (next: ReadonlySet<string>) => void;
+  ticked: ReadonlySet<string>; onTick: (next: ReadonlySet<string>) => void; canConvert: boolean;
 }) {
+  const [converting, setConverting] = useState<readonly string[] | null>(null);
   const [search, setSearch] = useState('');
   const shown = searchPostage(rows ?? [], search);
   const numbers = shown.map((o) => o.so_doc_no);
@@ -71,9 +75,14 @@ export function PostagePlanningTab({ rows, error, onRetry, ticked, onTick }: {
         <div className="sticky bottom-4 z-20 mx-auto flex w-fit max-w-full flex-wrap items-center gap-4 rounded-lg border border-border bg-surface px-4 py-2.5 shadow-slab">
           <span className="text-[13px] font-semibold text-ink">{selected.length} selected</span>
           <span className="text-[12.5px] text-ink-secondary">Total Amount <b className="text-ink">{fmtSen(selected.reduce((sum, o) => sum + o.items_left_sen, 0))}</b></span>
+          {canConvert && (
+            <button type="button" className={primaryBtn} disabled={selected.length > MOST_CONVERTED} title={selected.length > MOST_CONVERTED ? `Pick up to ${MOST_CONVERTED} SOs` : undefined}
+              onClick={() => setConverting(selected.map((o) => o.so_doc_no))}>Convert to postage ({selected.length})</button>
+          )}
           <button type="button" className="text-[12.5px] font-semibold text-ink-secondary underline" onClick={() => onTick(new Set())}>Clear</button>
         </div>
       )}
+      {converting && <ConvertToPostageDrawer soNumbers={converting} onClose={() => setConverting(null)} onDone={() => { setConverting(null); onTick(new Set()); }} />}
     </div>
   );
 }

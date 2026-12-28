@@ -22,7 +22,7 @@ export type Courier = { code: string; name: string; pickupSlots: PickupSlot[]; p
 export type BookingRequest = { courier: 'SPX' | null; pickupSlot: PickupSlot | null; parcels: Array<{ doId: string; details: ParcelDetails | null }> };
 type CreatedDrafts = { parcels: Array<{ index: number; doId: string; doNumber: string; detailsSaved: boolean }> };
 
-const READY_KEY = ['mfg-delivery-orders', 'postage-ready'] as const;
+export const READY_KEY = ['mfg-delivery-orders', 'postage-ready'] as const;
 const jobKey = (jobId: string | null) => ['courier-booking', jobId] as const;
 const ASK_AGAIN_MS = 3_000;
 const TOO_LONG_MS = 10 * 60_000;

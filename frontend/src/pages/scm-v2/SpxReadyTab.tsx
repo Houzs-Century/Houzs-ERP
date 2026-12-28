@@ -4,6 +4,7 @@ import { fmtSen } from '@2990s/shared';
 import { cn } from '../../lib/utils';
 import { COURIER_EMPTY, parcelPlace, parcelWeight, shipTo, type Parcel } from '../../vendor/scm/lib/courier-parcels';
 import { BOOKING_TOO_LONG, bookingWords, draftResult, NOT_CONFIRMED_BY_CUSTOMER, ordersWord, type Booking, type ReadyTab } from '../../vendor/scm/lib/courier-booking';
+import { MOVE_BACK, useMoveBack } from '../../vendor/scm/lib/postage-convert';
 import { itemsText, shipToReady, valueOf, type ReadySo } from '../../vendor/scm/lib/spx-parcels';
 import { CreateSpxOrders, RedBox, RetrySpxOrders } from './SpxOrderDrawers';
 import { primaryBtn, secondaryBtn } from './fleet/ui';
@@ -48,7 +49,8 @@ const Row = ({ look, box, cells }: { look: keyof typeof ROW; box: ReactNode; cel
 );
 
 /** "Address confirmed": SOs to make parcels from, and draft postage DOs that still need an SPX order. */
-export function SpxReadyTab({ tab, search, booking, canBook }: { tab: ReadyTab; search: string; booking: Booking; canBook: boolean }) {
+export function SpxReadyTab({ tab, search, booking, canBook, canMoveBack }: { tab: ReadyTab; search: string; booking: Booking; canBook: boolean; canMoveBack: boolean }) {
+  const { moveBack, moving } = useMoveBack();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [creating, setCreating] = useState<readonly ReadySo[] | null>(null);
   const [retrying, setRetrying] = useState<readonly Parcel[] | null>(null);
@@ -92,7 +94,10 @@ export function SpxReadyTab({ tab, search, booking, canBook }: { tab: ReadyTab; 
               <Row key={s.soNumber} look={s.problem === null && ticked.has(s.soNumber) ? 'ticked' : 'plain'}
                 box={canBook && <input type="checkbox" aria-label={`Select ${s.soNumber}`} disabled={s.problem !== null} checked={s.problem === null && ticked.has(s.soNumber)} onChange={(e) => tick([s.soNumber], e.target.checked)} />}
                 cells={[
-                  <span className={cn(PILL, 'bg-warning-bg text-warning-text')}>{NOT_CONFIRMED_BY_CUSTOMER}</span>,
+                  <>
+                    <span className={cn(PILL, 'bg-warning-bg text-warning-text')}>{NOT_CONFIRMED_BY_CUSTOMER}</span>
+                    {canMoveBack && <button type="button" className="mt-1 block text-[11.5px] font-semibold text-ink-secondary underline disabled:opacity-50" aria-label={`Move ${s.soNumber} back`} disabled={moving !== null || booking.busy} onClick={() => void moveBack(s.soNumber)}>{MOVE_BACK}</button>}
+                  </>,
                   <SoLink soNumber={s.soNumber} />,
                   <div className="whitespace-nowrap"><div className="font-medium">{s.customerName}</div><div className={SMALL}>{s.phone}</div></div>,
                   shipToReady(s),
