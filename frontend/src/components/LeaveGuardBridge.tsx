@@ -4,6 +4,7 @@ import { useDialog } from "../hooks/useDialog";
 import {
   confirmLeaving,
   leaveGuardActive,
+  placePinned,
   setLeaveGuardAsker,
   setLeaveGuardBack,
   shouldBlockUnload,
@@ -61,7 +62,7 @@ export function LeaveGuardBridge() {
       const from = here.current.index;
       const to = historyIndex();
       if (from === null || to === null || to === from) return;
-      if (!leavesPlace(here.current, window.location)) return;
+      if (!placePinned() && !leavesPlace(here.current, window.location)) return;
       e.stopImmediatePropagation();
       const delta = to - from;
       window.history.go(-delta);

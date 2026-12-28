@@ -19,8 +19,10 @@ import {
 } from "../lib/requestCorrelation";
 import { abortableDelay, abortReason, combineAbortSignals, retryWaitMs } from "../lib/abort";
 import { openLoadedTab } from "../lib/openLoadedTab";
+import { NOTHING_SAVED, sendWhenSignedIn, tokenRefused, writesPaused } from "../lib/sessionHold";
 
 export { requestIdFromError } from "../lib/requestCorrelation";
+export { onUnauthorized } from "../lib/sessionHold";
 
 const baseUrl =
   (import.meta.env.VITE_API_URL as string) ||
@@ -50,13 +52,6 @@ export const passStore = {
 function passHeader(): Record<string, string> {
   const p = readAuthPass();
   return p ? { "X-Session-Pass": p } : {};
-}
-
-type UnauthorizedListener = () => void;
-const unauthorizedListeners = new Set<UnauthorizedListener>();
-export function onUnauthorized(fn: UnauthorizedListener): () => void {
-  unauthorizedListeners.add(fn);
-  return () => unauthorizedListeners.delete(fn);
 }
 
 type ForbiddenListener = (message: string) => void;
@@ -209,6 +204,7 @@ async function binaryFetch(
   init: RequestInit,
   timeoutMs: number,
 ): Promise<Response> {
+  if (init.method && writesPaused()) throw new Error(NOTHING_SAVED);
   const caller = init.signal;
   try {
     return await correlatedFetch(url, {
@@ -268,11 +264,7 @@ async function handleResponse<T>(
     //      a pre-auth 401 loop in flight, that race killed every sign-in
     //      within milliseconds, which presented as "login succeeds, app never
     //      enters" while sessions piled up server-side.
-    const invalidatesCurrentSession =
-      sentToken !== "" && sentToken === tokenStore.get();
-    if (!isAuthProbe && invalidatesCurrentSession) {
-      for (const fn of unauthorizedListeners) fn();
-    }
+    if (!isAuthProbe) tokenRefused(sentToken);
   }
   if (!res.ok) {
     let body = "";
@@ -319,7 +311,13 @@ export function visibleThroughout(startedAt: number): boolean {
   return lastHiddenAt < startedAt;
 }
 
-async function request<T>(path: string, opts?: RequestInit): Promise<T> {
+function request<T>(path: string, opts?: RequestInit): Promise<T> {
+  const send = () => sendRequest<T>(path, opts);
+  if (path.startsWith("/api/auth/")) return send();
+  return sendWhenSignedIn(path, (opts?.method || "GET").toUpperCase() === "GET", send);
+}
+
+async function sendRequest<T>(path: string, opts?: RequestInit): Promise<T> {
   const token = tokenStore.get();
   const method = (opts?.method || "GET").toUpperCase();
   const retries = method === "GET" ? GET_RETRIES : 0;

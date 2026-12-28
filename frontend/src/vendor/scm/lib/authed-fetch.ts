@@ -10,6 +10,7 @@ import {
   zeroCostRefusalText,
 } from './zero-cost-refusal';
 import { readAuthToken, readAuthPass } from '../../../lib/authToken';
+import { sendWhenSignedIn } from '../../../lib/sessionHold';
 import {
   consumeCorrelated,
   correlateError,
@@ -306,7 +307,12 @@ async function confirmShortStock(raw: string): Promise<boolean> {
   }
 }
 
-export async function authedFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export function authedFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const isRead = !init?.method || String(init.method).toUpperCase() === 'GET';
+  return sendWhenSignedIn(`scm:${path}`, isRead, () => sendAuthed<T>(path, init));
+}
+
+async function sendAuthed<T>(path: string, init?: RequestInit): Promise<T> {
   const token = readAuthToken();
   const pass = readAuthPass();
   if (!token) throw new Error('Your session has expired — please sign in again.');

@@ -1,5 +1,6 @@
 
 import { absorbSessionPass } from "./authToken";
+import { endIfRefused } from "./sessionHold";
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$/;
 
@@ -77,6 +78,7 @@ export async function correlatedFetch(input: RequestInfo | URL, init: RequestIni
     const response = await fetch(input, { ...init, headers });
     responseClientIds.set(response, clientRequestId);
     absorbSessionPass(response);
+    if (response.status === 401) await endIfRefused(response, headers.get("Authorization"));
     return response;
   } catch (error) {
     throw correlateError(error, clientRequestId);

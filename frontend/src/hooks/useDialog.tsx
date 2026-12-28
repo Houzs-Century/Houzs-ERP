@@ -70,7 +70,7 @@ type PendingItem =
       resolve: (v: string | null) => void;
     };
 
-export function DialogProvider({ children }: { children: ReactNode }) {
+export function DialogProvider({ children, container }: { children: ReactNode; container?: HTMLElement }) {
   const [queue, setQueue] = useState<PendingItem[]>([]);
   const counter = useRef(0);
 
@@ -112,7 +112,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
         typeof document !== "undefined" &&
         createPortal(
           <DialogShell key={top.id} item={top} onClose={dismiss} />,
-          document.body
+          container ?? document.body
         )}
     </DialogContext.Provider>
   );

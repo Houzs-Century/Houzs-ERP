@@ -2,6 +2,7 @@ import { useEffect, useState, lazy, type ReactNode } from "react";
 import { LazySlot } from "../components/LazySlot";
 import { NotificationsProvider } from "../hooks/useNotifications";
 import { headStartFailed, lazyPage } from "../lib/lazyPage";
+import { setTypedTextCheck } from "../lib/unsavedWork";
 import { useAuth } from "./AuthContext";
 import {
   HOUZS_COMPANY_CODE,
@@ -33,8 +34,12 @@ export function preloadMobileApp(): void {
 const AiConnect = lazyPage(() => import("../pages/AiConnect").then((m) => ({ default: m.AiConnect })));
 const AiConnector = lazyPage(() => import("../pages/AiConnector").then((m) => ({ default: m.AiConnector })));
 
-const MobileLogin = lazy(() =>
+const MobileLogin = lazyPage(() =>
   import("../mobile/MobileLogin").then((m) => ({ default: m.MobileLogin })),
+);
+
+const SessionCover = lazyPage(() =>
+  import("./SessionCover").then((m) => ({ default: m.SessionCover })),
 );
 
 const LoginScreen = lazy(() =>
@@ -68,15 +73,49 @@ function AuthSplash() {
   );
 }
 
+const COVER_READY_AFTER_MS = 10_000;
+
 export function AuthGate({ children }: { children: ReactNode }) {
-  const { user, loading, hasUsers } = useAuth();
-  const isMobile = useShellIsMobile();
-  const { pathname, search } = useLocation();
+  const { user, ended } = useAuth();
   // The mobile build exists ONLY for HOUZS (the owner's phone design). 2990 (and
   // any other company) has no mobile UI, so on the 2990 host we fall back to the
   // desktop app even on phones — "2990 手机关闭".
-  const mobileEnabled = mobileShellEnabled(isMobile || phoneOnlyInApp(user));
+  const phone = mobileShellEnabled(useShellIsMobile() || phoneOnlyInApp(user));
+  const signedIn = user !== null;
+  useEffect(() => {
+    if (!signedIn) return;
+    let gone = false;
+    let stopWatching: (() => void) | null = null;
+    const timer = setTimeout(() => {
+      void SessionCover.preload().catch(headStartFailed);
+      if (phone) void MobileLogin.preload().catch(headStartFailed);
+      void import("../mobile/workInProgress").then((work) => {
+        if (gone) return;
+        stopWatching = work.watchFields();
+        setTypedTextCheck(work.hasTypedFormText);
+      }).catch(headStartFailed);
+    }, COVER_READY_AFTER_MS);
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+      stopWatching?.();
+    };
+  }, [signedIn, phone]);
+  return (
+    <>
+      <Gate mobileEnabled={phone}>{children}</Gate>
+      {ended && (
+        <LazySlot resetKey="session-cover" fallback={<div className="fixed inset-0 z-[2147483000] bg-sidebar" />}>
+          <SessionCover Phone={phone ? MobileLogin : null} />
+        </LazySlot>
+      )}
+    </>
+  );
+}
 
+function Gate({ mobileEnabled, children }: { mobileEnabled: boolean; children: ReactNode }) {
+  const { user, loading, hasUsers, ended } = useAuth();
+  const { pathname, search } = useLocation();
   const [hash, setHash] = useState(() => window.location.hash);
   useEffect(() => {
     const onHash = () => setHash(window.location.hash);
@@ -124,7 +163,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (user.password_change_required) {
+  if (user.password_change_required && !ended) {
     return (
       <LazySlot resetKey={slotKey("password-change")} fallback={<AuthSplash />}>
         <ForcedPasswordChangeScreen />

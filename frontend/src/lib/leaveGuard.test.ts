@@ -4,6 +4,7 @@ import {
   confirmLeaving,
   holdLeaveGuard,
   leaveGuardActive,
+  pinPlace,
   resetLeaveGuardForTests,
   setLeaveGuardAsker,
   shouldBlockUnload,
@@ -25,6 +26,21 @@ describe("leavesPlace", () => {
     expect(leavesPlace(from, { pathname: "/scm/credit-notes", search: "" })).toBe(true);
     expect(leavesPlace(from, { pathname: "/scm/credit-notes", search: "?form=new&type=debit" })).toBe(false);
     release();
+  });
+});
+
+describe("while the sign-in covers the page", () => {
+  it("nothing leaves the page and nobody is asked; closing the browser tab stays free", async () => {
+    const ask = vi.fn(async () => true);
+    setLeaveGuardAsker(ask);
+    const release = pinPlace();
+    expect(leaveGuardActive()).toBe(true);
+    expect(await confirmLeaving()).toBe(false);
+    expect(shouldBlockUnload()).toBe(false);
+    release();
+    expect(ask).not.toHaveBeenCalled();
+    expect(leaveGuardActive()).toBe(false);
+    expect(await confirmLeaving()).toBe(true);
   });
 });
 
