@@ -45,8 +45,8 @@ const DEPTS: ForecastDepartments = {
   lines: { '900-S001': { exhibition: 300_000, operation: 500_000, ga: 200_000 }, '900-W001': { operation: 400_000 } },
   homes: { '590-0000': 'ga', '900-S001': 'none', '900-W001': 'operation', '900-N001': 'logistics', '950-0000': 'ga' },
   figures: [
-    { id: 'rebate:S1:sponsor', label: 'S1 sponsor rebate (estimate)', block: 'otherIncome', column: 'exhibition', averageSen: 25_000 },
-    { id: 'rebate:S1:sponsor', label: 'S1 sponsor rebate (estimate)', block: 'otherIncome', column: 'operation', averageSen: 75_000 },
+    { id: 'estimate:S1', label: 'S1 estimate', block: 'otherIncome', column: 'exhibition', averageSen: 25_000 },
+    { id: 'estimate:S1', label: 'S1 estimate', block: 'otherIncome', column: 'operation', averageSen: 75_000 },
   ],
   between: [
     { id: 'charge:ga', label: 'G&A', payer: 'exhibition', payee: 'ga', bp: 800, averageSen: 0 },
@@ -54,6 +54,7 @@ const DEPTS: ForecastDepartments = {
     { id: 'charge:trips', label: 'Trips', payer: 'setupDismantle', payee: 'logistics', bp: null, averageSen: 40_000 },
   ],
   salesShares: { cogs_matt_sofa: 3000, cogs_bedframe: 1200, commission: 1333.3333, merchandise: 200 },
+  rebates: [],
 };
 const LINES: ForecastLines = { '950-0000': { bp: 200 } };
 const TOTAL_KEYS = ['tradingIncomeSen', 'costOfSalesSen', 'grossProfitSen', 'otherIncomeSen', 'expensesSen', 'profitBeforeTaxSen', 'taxationSen', 'netProfitSen'] as const;
@@ -116,9 +117,9 @@ describe('a figure typed for one department', () => {
   });
 
   test('an estimate that is no account: typed for a department, the other part stays', () => {
-    const got = month({ 'fig:rebate:S1:sponsor': { exhibition: { bp: 100 } } });
-    expect(got.figure('rebate:S1:sponsor', 'exhibition')).toEqual([102_000, 'percent', 25_000]);
-    expect(got.figure('rebate:S1:sponsor')).toEqual([177_000, 'percent', 100_000]);
+    const got = month({ 'fig:estimate:S1': { exhibition: { bp: 100 } } });
+    expect(got.figure('estimate:S1', 'exhibition')).toEqual([102_000, 'percent', 25_000]);
+    expect(got.figure('estimate:S1')).toEqual([177_000, 'percent', 100_000]);
     addsUp(got);
   });
 
@@ -185,7 +186,7 @@ describe('typed on All departments', () => {
     expect(shareOut(DEPTS, 'fair:rental', { bp: 450 })).toEqual({ exhibition: { bp: 450 } });
     expect(shareOut(DEPTS, 'fair:transport_setup_dismantle', { amtSen: 900 })).toEqual({ setupDismantle: { amtSen: 900 } });
     expect(shareOut({ ...DEPTS, setupDismantle: null }, 'fair:transport_setup_dismantle', { amtSen: 900 })).toEqual({ exhibition: { amtSen: 900 } });
-    expect(shareOut(DEPTS, 'fig:rebate:S1:sponsor', { amtSen: 1_000 })).toEqual({ exhibition: { amtSen: 250 }, operation: { amtSen: 750 } });
+    expect(shareOut(DEPTS, 'fig:estimate:S1', { amtSen: 1_000 })).toEqual({ exhibition: { amtSen: 250 }, operation: { amtSen: 750 } });
   });
 
   test('zero is given out as zero to each of them', () => {
@@ -214,7 +215,7 @@ describe('the name of a line', () => {
   test('reads back to what it names, and nothing else does', () => {
     for (const l of FAIR_LINES) expect(lineOfId(LINE_ID.fair(l.key))).toEqual({ kind: 'fair', line: l });
     expect(lineOfId(LINE_ID.account('900-S001'))).toEqual({ kind: 'account', code: '900-S001' });
-    expect(lineOfId(LINE_ID.figure('rebate:S1:sponsor'))).toEqual({ kind: 'figure', id: 'rebate:S1:sponsor' });
+    expect(lineOfId(LINE_ID.figure('estimate:S1'))).toEqual({ kind: 'figure', id: 'estimate:S1' });
     for (const id of ['', 'fair', 'fair:', 'fair:nothing', 'acc:', 'total:expenses', 'between:charge:ga', ':x']) expect(lineOfId(id), id).toBeNull();
   });
 });

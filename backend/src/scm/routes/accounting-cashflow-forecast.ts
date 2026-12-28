@@ -57,7 +57,10 @@
 // and its Forecast P&L sales times the settlement rate, both measured from the
 // actual Cash Flow over the 3 complete months before today or typed for the
 // month; a company selling at fairs pays the fairs' costs from the Performance
-// view, each on its own delay. Before it, the receipts mix below.
+// view, each on its own delay. Before it, the receipts mix below. A supplier's
+// rebates in the Forecast P&L's other income are never received (owner
+// 2026-12-28): the supplier is paid that much less for the month's purchases,
+// here, in what trade finance draws for it and in the Forecast Balance Sheet.
 //
 // The timings are measured over the 3 complete months before today: the
 // customers' receipts against their order month (imported and converted
@@ -84,7 +87,7 @@ import { codesUnder, layOutBlock, layOutCashFlow, type LaidNode, type LayoutItem
 import { loadOrderPaymentFacts, paymentKinds } from '../../acc/order-payment-kind';
 import { STAFF_COST_CATEGORY_ID } from '../../acc/dashboard';
 import {
-  FORECAST_MONTHS_AHEAD, addMonthsYm, buildPnlCashLegs, forecastMonths, isNonCashName, measuredWindow, monthsBetween, parseTermMonths, receiptMixOf,
+  FORECAST_MONTHS_AHEAD, addMonthsYm, buildPnlCashLegs, forecastMonths, isNonCashName, measuredWindow, monthsBetween, parseTermMonths, rebatesOff, receiptMixOf,
   type CashLeg, type ReceiptMix, type TermInfo,
 } from '../../acc/cashflow-pnl-forecast';
 import { billMonth, buildDocsLegs, lessBillsCounted, owedBills, type DueBill, type OpenOrder, type OwedBill } from '../../acc/cashflow-docs-forecast';
@@ -114,13 +117,14 @@ import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import { buildBalanceSheet, dbSources, type BalanceSheetReport, type ReportSources } from './accounting-reports';
 import { FC_PROFIT, bsDeltas, capReceipts, cumulate, forecastSheet, type Accrual, type BsMove, type Side, type StartSheet } from '../../acc/forecast-balance-sheet';
 import { buildReceiptsPayments, cashFlowLines, rpDbSources, type RpEntry, type RpRow } from './accounting-rp';
-import { loadCountedForecast, loadSupplierMaster, type SupplierMasterRow } from './accounting-forecast';
+import { loadCountedForecast, loadSupplierMaster, type CountedForecast, type SupplierMasterRow } from './accounting-forecast';
 import { RATES_TABLE, loadCollectionPlan, loadMeasured, loadTypedRates, type CollectionRead } from './accounting-cashflow-rates';
 import { validateTypedRates, type CollectedMonth, type MeasuredCollection, type TypedRates } from '../../acc/cashflow-collection';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 type Sb = Parameters<typeof resolveRoles>[0];
 type Fail = { ok: false; reason: string };
+type Rebates = Extract<CountedForecast, { ok: true }>['rebates'];
 
 const READ_PERM = 'scm.payment_voucher.post';
 const WRITE_PERM = 'scm.payment_voucher.write';
@@ -154,7 +158,8 @@ export type ForecastMonthReport = {
 };
 
 /** `current`: the running month — the bank as it stands on `asAt` and what is still to come before the month's end; `passed`: the
-    open orders left out for a delivery date gone by. Null when the range ends before the month. */
+    open orders left out for a delivery date gone by. Null when the range ends before the month. `rebated`: the suppliers whose
+    rebates, other income of the Forecast P&L, come off what they are paid. */
 export type CashFlowForecastPayload = {
   from: string; to: string; currentMonth: string;
   months: Array<{ month: string; future: boolean; report: ForecastMonthReport }>;
@@ -163,6 +168,7 @@ export type CashFlowForecastPayload = {
   collection: { from: string; measured: MeasuredCollection | null; months: CollectedMonth[]; fairs: boolean; reason: string | null };
   flagged: Array<{ id: string; code: string; name: string }>;
   nonCash: Array<{ code: string; name: string }>;
+  rebated: string[];
   docs: {
     months: Array<{ month: string; future: boolean; report: ForecastMonthReport }>;
     asAt: string;
@@ -566,7 +572,7 @@ async function loadFacilityBooks(sb: Sb, companyId: number, codes: string[], mon
 async function buildTf(sb: Sb, companyId: number, a: {
   booksTo: string; currentMonth: string; chart: Chart; master: SupplierMasterRow[]; nowBills: DueBill[];
   openAsOf: string;
-  grid: ForecastGrid; suppliers: SupplierGrid; accounts: ForecastAccount[]; purchases: SupplierPurchases; soFar: SupplierPurchases;
+  grid: ForecastGrid; suppliers: SupplierGrid; accounts: ForecastAccount[]; purchases: SupplierPurchases; soFar: SupplierPurchases; rebates: Rebates;
 }): Promise<{ ok: true; facilities: TfFacilityPayload[]; legs: CashLeg[]; interestCodes: Set<string> } | Fail> {
   if (a.chart.facilities.length === 0) return { ok: true, facilities: [], legs: [], interestCodes: new Set() };
   const codes = a.chart.facilities.map((f) => f.code);
@@ -589,10 +595,15 @@ async function buildTf(sb: Sb, companyId: number, a: {
     return s ? [{ supplierId: String(s.id), ym: billMonth(b).ym, sen: b.sen }] : [];
   });
   const billedAlready = (S: string, code: string, id: string): number => (S === a.currentMonth ? ownOf(boughtFrom(a.soFar, code), id) ?? 0 : 0);
-  const forecastDues = Object.keys(a.grid).filter((S) => S >= a.currentMonth).flatMap((S) =>
-    monthFigures(a.grid[S] ?? {}, a.suppliers[S] ?? {}, a.accounts, a.purchases).lines.flatMap((l) =>
-      l.bySupplier.filter((x) => x.supplierId !== OTHER_SUPPLIER)
-        .map((x) => ({ supplierId: x.supplierId, ym: addMonthsYm(S, termMonths(x.supplierId)), sen: x.amountSen - billedAlready(S, l.code, x.supplierId) }))));
+  const forecastDues = Object.keys(a.grid).filter((S) => S >= a.currentMonth).flatMap((S) => {
+    const { lines } = monthFigures(a.grid[S] ?? {}, a.suppliers[S] ?? {}, a.accounts, a.purchases);
+    const due = (supplierId: string, sen: number) => ({ supplierId, ym: addMonthsYm(S, termMonths(supplierId)), sen });
+    return [
+      ...lines.flatMap((l) => l.bySupplier.filter((x) => x.supplierId !== OTHER_SUPPLIER)
+        .map((x) => due(x.supplierId, Math.max(0, x.amountSen - billedAlready(S, l.code, x.supplierId))))),
+      ...rebatesOff(lines, a.rebates[S] ?? []).map((r) => due(r.supplierId, -r.sen)),
+    ];
+  });
   const everyone = new Set([...billDues, ...forecastDues].map((d) => d.supplierId));
   const allDues = supplierDues({ currentYm: a.currentMonth, lastYm, chosen: everyone, bills: billDues, forecast: forecastDues });
   const linesOf = (code: string): FacilityLine[] => (books.lines.get(code) ?? []).filter((l) => l.date <= a.openAsOf);
@@ -626,7 +637,7 @@ async function buildTf(sb: Sb, companyId: number, a: {
 
 type Resolved = Extract<Awaited<ReturnType<typeof resolveLayout>>, { ok: true }>;
 type Basis = {
-  win: { from: string; to: string }; accounts: ForecastAccount[]; grid: ForecastGrid; suppliers: SupplierGrid; purchases: SupplierPurchases; soFar: SupplierPurchases;
+  win: { from: string; to: string }; accounts: ForecastAccount[]; grid: ForecastGrid; suppliers: SupplierGrid; purchases: SupplierPurchases; soFar: SupplierPurchases; rebates: Rebates;
   rpLayout: Resolved; pnlLayout: Resolved; roles: Awaited<ReturnType<typeof resolveRoles>>; master: SupplierMasterRow[];
   receiptMix: ReceiptMix; chart: Chart; byId: Map<string, SupplierMasterRow>; byCode: Map<string, SupplierMasterRow>;
   flaggedIds: Set<string>; salaryCodes: Set<string>; costAccrual: ReadonlyMap<string, string>; built: ReturnType<typeof buildPnlCashLegs>; nameOf: (code: string) => string;
@@ -672,7 +683,7 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
   const salaryCodes = new Set(codesUnder(blockOf(pnlLayout.layout.blocks, 'expenses'), STAFF_COST_CATEGORY_ID));
   const costAccrual = depositCostAccruals(roles);
   const built = buildPnlCashLegs({
-    grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, timedSales: grid.timedSales, accounts: accs.accounts, arCode: roles.AR,
+    grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, timedSales: grid.timedSales, rebates: grid.rebates, accounts: accs.accounts, arCode: roles.AR,
     receiptMix: receipts.mix,
     supplierTerm: (id) => termOf(byId.get(id)),
     supplierName: (id) => String(byId.get(id)?.name ?? `Unknown supplier (${id})`),
@@ -687,7 +698,8 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
   const controls = [roles.AP, roles.AP_OTHER].filter((c) => c !== '');
   const supplierTermOf = (code: string | null): TermInfo => termOf(code == null ? undefined : byCode.get(code));
   return {
-    ok: true, win, accounts: accs.accounts, grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, soFar: grid.soFar, rpLayout, pnlLayout, roles, master: master.rows,
+    ok: true, win, accounts: accs.accounts, grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, soFar: grid.soFar, rebates: grid.rebates,
+    rpLayout, pnlLayout, roles, master: master.rows,
     receiptMix: receipts.mix, chart, byId, byCode, flaggedIds: new Set(built.flagged), salaryCodes, costAccrual, built, nameOf, inputLegs, currentMonth, controls, supplierTermOf,
     purchaseCodes: new Set(accs.accounts.filter(isPurchaseAccount).map((a) => a.code)),
     instalmentsPerMonth: instalments.perMonth, collection,
@@ -722,7 +734,7 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
   if (actual && !actual.ok) return actual;
   const { win, roles, master, chart, byId, flaggedIds, built, nameOf, inputLegs, currentMonth, controls, supplierTermOf, rpLayout, purchaseCodes } = b;
   const accs = { accounts: b.accounts };
-  const grid = { grid: b.grid, suppliers: b.suppliers, purchases: b.purchases, soFar: b.soFar };
+  const grid = { grid: b.grid, suppliers: b.suppliers, purchases: b.purchases, soFar: b.soFar, rebates: b.rebates };
   const receipts = { mix: b.receiptMix };
   const tree = blockOf(rpLayout.layout.blocks, 'accounts');
   const control = (code: string): { code: string; name: string } => ({ code, name: nameOf(code) });
@@ -802,6 +814,7 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
         .map((s) => ({ id: String(s.id), code: String(s.code), name: String(s.name ?? s.code) }))
         .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })),
       nonCash: built.nonCash,
+      rebated: [...new Set(Object.values(b.rebates).flat().flatMap((r) => (r.on !== null && r.sponsorSen + r.salesSen !== 0 ? [r.label] : [])))].sort(),
       docs,
       tf: tf.facilities.length === 0 ? null : {
         facilities: tf.facilities.map((f) => ({
@@ -1026,7 +1039,7 @@ export const tfGetHandler = async (c: Ctx): Promise<Response> => {
     if (!got.ok) return c.json({ error: 'load_failed', reason: got.reason }, 500);
     nowBills = got.bills;
   }
-  const t = await buildTf(sb, co.companyId, { booksTo: today, openAsOf: today, currentMonth, chart, master: master.rows, nowBills, grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, soFar: grid.soFar, accounts: accs.accounts });
+  const t = await buildTf(sb, co.companyId, { booksTo: today, openAsOf: today, currentMonth, chart, master: master.rows, nowBills, grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, soFar: grid.soFar, rebates: grid.rebates, accounts: accs.accounts });
   if (!t.ok) return c.json({ error: 'load_failed', reason: t.reason }, 500);
   const payload: TfPayload = {
     currentMonth, shown: shownMonths(currentMonth), facilities: t.facilities,
@@ -1119,7 +1132,7 @@ export async function buildBalanceSheetForecast(env: Env | null, sb: Sb, company
   const { currentMonth, chart, roles } = b;
   const facts = await loadDocsFacts(sb, companyId, { owedAsOf: today, currentMonth, controls: b.controls, nameOf: b.nameOf, termOf: b.supplierTermOf });
   if (!facts.ok) return facts;
-  const tf = await buildTf(sb, companyId, { booksTo: today, openAsOf: start, currentMonth, chart, master: b.master, nowBills: facts.now, grid: b.grid, suppliers: b.suppliers, purchases: b.purchases, soFar: b.soFar, accounts: b.accounts });
+  const tf = await buildTf(sb, companyId, { booksTo: today, openAsOf: start, currentMonth, chart, master: b.master, nowBills: facts.now, grid: b.grid, suppliers: b.suppliers, purchases: b.purchases, soFar: b.soFar, rebates: b.rebates, accounts: b.accounts });
   if (!tf.ok) return tf;
 
   const lastFigure = Object.keys(b.grid).sort().at(-1) ?? '';
@@ -1144,6 +1157,7 @@ export async function buildBalanceSheetForecast(env: Env | null, sb: Sb, company
       else if (accrualCode && l.block === 'expenses' && b.salaryCodes.has(l.code)) a.salariesSen += l.amountSen;
       else if (isNonCashName(l.name) && !STOCK_LINE.test(l.name)) a.depnSen += l.amountSen;
     }
+    for (const r of rebatesOff(f.lines, b.rebates[ym] ?? [])) a.purchasesSen -= r.sen;
     accruals[ym] = a;
   }
   const depositCostOn = Object.values(accruals).flatMap((a) => a.neverPaid)[0]?.on;

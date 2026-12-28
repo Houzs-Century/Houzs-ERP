@@ -20,6 +20,9 @@
 //     lately, a month later;
 //   · salaries — the P&L layout's Salary & related lines — the month after
 //     (they are accrued at month end and paid the next month);
+//   · a supplier's rebates, in the figure of a line of other income, are credit
+//     notes, never received (owner 2026-12-28): they come off what the supplier
+//     is paid for the month's purchases, after the same term;
 //   · every other cost, other income and taxation in its own month;
 //   · non-cash lines (depreciation, amortisation, write-offs, stock, and a cost
 //     the books only accrue: the deposit cost) are left out and named.
@@ -35,9 +38,9 @@
 import { shareByWeight } from './product-profit';
 import {
   OTHER_SUPPLIER, blockOfSection, isPurchaseAccount, monthFigures,
-  type ForecastAccount, type ForecastGrid, type SupplierGrid, type SupplierPurchases,
+  type ForecastAccount, type ForecastGrid, type ForecastLine, type SupplierGrid, type SupplierPurchases,
 } from '../scm/shared/forecast-pnl';
-import type { TimedSales } from '../scm/shared/forecast-auto';
+import type { MonthRebate, TimedSales } from '../scm/shared/forecast-auto';
 import { FAIR_COST_KEYS, FAIR_COST_LAG, fairCostLabel, pctText, type CollectedMonth, type CollectionPlan } from './cashflow-collection';
 
 export type TermInfo = { months: number; flagged: boolean };
@@ -146,6 +149,7 @@ export type PnlCashInput = {
   suppliers: SupplierGrid;
   purchases: SupplierPurchases;
   timedSales: Readonly<Record<string, TimedSales>>;
+  rebates: Readonly<Record<string, readonly MonthRebate[]>>;
   accounts: ForecastAccount[];
   arCode: string;
   receiptMix: ReceiptMix;
@@ -173,6 +177,16 @@ function collectedOf(plan: CollectionPlan | null, S: string, salesSen: number): 
     newOrdersSen, onTypedSales, depositBp: r.depositBp, depositTyped: r.depositTyped, depositSen: Math.round((newOrdersSen * r.depositBp) / 10_000),
     salesSen, settlementBp: r.settlementBp, settlementTyped: r.settlementTyped, settlementSen: Math.round((salesSen * r.settlementBp) / 10_000),
   };
+}
+
+/** The suppliers' rebates in a month's figures, each off what the supplier is paid on the purchase line `on`: its share of
+    its line of other income, worked out or typed over. */
+export function rebatesOff(lines: readonly ForecastLine[], rebates: readonly MonthRebate[]): Array<{ supplierId: string; label: string; account: string; on: string; sen: number }> {
+  return rebates.flatMap(({ supplierId, label, account, on, sponsorSen, salesSen, lineSen }) => {
+    const figure = lines.find((l) => l.code === account)?.amountSen ?? 0;
+    const sen = lineSen === 0 ? 0 : Math.round((figure * (sponsorSen + salesSen)) / lineSen);
+    return on === null || sen === 0 ? [] : [{ supplierId, label, account, on, sen }];
+  });
 }
 
 /** Every stored forecast month as cash legs, with the lines left out as
@@ -212,6 +226,7 @@ export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCas
       });
     }
     const fairsHere = fairs && input.collection && S >= input.collection.from && S <= fairs.through ? fairs : null;
+    const off = rebatesOff(f.lines, input.rebates[S] ?? []);
     for (const l of f.lines) {
       if (l.block === 'tradingIncome' || l.amountSen === 0) continue;
       const a = byCode.get(l.code);
@@ -238,7 +253,14 @@ export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCas
         leg(addMonthsYm(S, 1), l.amountSen, l.name, null, `${from} · paid the month after`);
         continue;
       }
-      leg(S, l.amountSen, l.name, null, from);
+      leg(S, l.amountSen - off.filter((r) => r.account === l.code).reduce((s, r) => s + r.sen, 0), l.name, null, from);
+    }
+    for (const r of off) {
+      const term = input.supplierTerm(r.supplierId);
+      legs.push({
+        ym: addMonthsYm(S, term.months), fromYm: S, ref: null, source: 'pnl', flow: 'out', code: r.on, key: r.on, name: byCode.get(r.on)?.name ?? r.on, sen: -r.sen,
+        party: input.supplierName(r.supplierId), who: { kind: 'supplier', code: input.supplierCode(r.supplierId) }, note: `${from} · ${r.label}'s rebates, off what it is paid ${monthWords(term.months)}`,
+      });
     }
     if (fairsHere) legs.push(...fairCostLegs(fairsHere, S, f.lines));
   }
