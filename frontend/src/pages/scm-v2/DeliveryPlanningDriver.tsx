@@ -40,6 +40,7 @@ export function DeliveryPlanningDriver() {
   ) : (
     <div style={column}>
       <MobileDeliveryPlanning
+        onPostage={null}
         showSoNote={false}
         onBack={() => navigate("/scm")}
         completedDoNumber={completedDoNumber}

@@ -46,7 +46,8 @@ export function accessoryOnlySos(lines: readonly PickerLine[]): Map<string, Pick
   return new Map([...bySo].filter(([, own]) => own.every((l) => isSmallGoods(l) && l.notReady === null)));
 }
 
-const valueOf = (l: PickerLine, qty: number): number =>
+/** What `qty` of an order line is worth, with its share of the line discount. */
+export const valueOf = (l: PickerLine, qty: number): number =>
   Math.max(0, qty * l.unitPriceSen - lineDiscountShare(l.discountSen, l.qty, l.qty - l.remaining, qty));
 
 function problemOf(soNumber: string, head: SoHead, lines: readonly ReadyLine[]): string | null {

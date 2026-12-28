@@ -120,6 +120,7 @@ import { echoTripCrew, echoAssrCrew } from '../lib/trip-crew-echo';
 import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, takeAssrLegOffRun, assrLegHasDriver, staleRunOfDo, assignDoCrew, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
 import { isPostageDo, lorryDosOnly, postageRefusal } from '../lib/delivery-type';
 import { linesNotPosted, sosGoneByPost } from '../lib/so-gone-by-post';
+import { sosOnlyToPost } from '../lib/postage-planning';
 import { grantedDo, orDocs, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate } from '../lib/do-own-date';
 import { countDeliveredPerDo } from '../lib/delivery-board-split';
 import { linesOfRow } from '../lib/delivery-row-lines';
@@ -139,9 +140,9 @@ deliveryPlanning.use('*', supabaseAuth);
 export type { Region } from '../lib/delivery-board-regions';
 
 export type DeliveryState = 'PENDING_DELIVERY' | 'PENDING_SCHEDULE' | 'OVERDUE' | 'DELIVERED';
-const DELIVERY_STATES: DeliveryState[] = ['PENDING_DELIVERY', 'PENDING_SCHEDULE', 'OVERDUE', 'DELIVERED'];
+export const DELIVERY_STATES: DeliveryState[] = ['PENDING_DELIVERY', 'PENDING_SCHEDULE', 'OVERDUE', 'DELIVERED'];
 
-function daysBetween(fromISO: string, toISO: string | null | undefined): number | null {
+export function daysBetween(fromISO: string, toISO: string | null | undefined): number | null {
   if (!toISO) return null;
   const a = new Date(`${fromISO}T00:00:00Z`).getTime();
   const b = new Date(`${String(toISO).slice(0, 10)}T00:00:00Z`).getTime();
@@ -331,7 +332,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   const maps = mapsRes.ok;
 
   const codeMap = companyCodeMap(c);
-  const rowCtx = { today, showSoNote: scope.mode === 'all', codeMap, deliveryStates: DELIVERY_STATES, deriveState: derivePlanningState, daysLeft: daysBetween };
+  const rowCtx = { today, want: 'lorry' as const, showSoNote: scope.mode === 'all', codeMap, deliveryStates: DELIVERY_STATES, deriveState: derivePlanningState, daysLeft: daysBetween };
   const orders: Array<ReturnType<typeof assembleSoOrders>[number] & { transfer_pending?: string }> = assembleSoOrders(soRows, maps, { ...rowCtx, regionCfg, whCode, whName });
   if (!countsOnly) {
     const waiting = await boardOrdersAwaitingTransfer(c, () => coverageMrp(sb, c, null, Date.now));
@@ -752,7 +753,11 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   const regionsOfRow = (r: { doc_no: string | null; company_id: number | null; customer_state: string | null; customer_country: string | null }) =>
     regionsWithDining(stateToRegionsFromConfig(regionCfg, r.customer_state, r.customer_country), skippedDining.get(diningDocKey(r.company_id, r.doc_no)) ?? []);
   addSkippedDelivered(dateRange ? skippedDelivered.filter((r) => inBoardDateRange(effectiveSoDelivery(r), dateRange)) : skippedDelivered, regionsOfRow, regionParam, counts, slice.deliveredByRegion);
-  if (countsOnly) return c.json({ counts_by_region: countsByRegion(scopedOrders.filter((o) => inBoardDateRange(o.effective_delivery_date, dateRange)), skippedDelivered.filter((r) => inBoardDateRange(effectiveSoDelivery(r), dateRange)), regionCfg.regions.map((r) => r.key), (o, k) => matchesRegion(o, k, regionCfg.validCodes), regionsOfRow, emptyCounts), regions: regionCfg.regions });
+  if (countsOnly) {
+    const postage = assembleSoOrders(soRows, maps, { ...rowCtx, want: 'postage', regionCfg, whCode, whName });
+    const postageIn = (k: string) => postage.filter((o) => matchesRegion(o, k, regionCfg.validCodes)).length;
+    return c.json({ postage_by_region: Object.fromEntries(['ALL', ...regionCfg.regions.map((r) => r.key)].map((k) => [k, postageIn(k)])), counts_by_region: countsByRegion(scopedOrders.filter((o) => inBoardDateRange(o.effective_delivery_date, dateRange)), skippedDelivered.filter((r) => inBoardDateRange(effectiveSoDelivery(r), dateRange)), regionCfg.regions.map((r) => r.key), (o, k) => matchesRegion(o, k, regionCfg.validCodes), regionsOfRow, emptyCounts), regions: regionCfg.regions });
+  }
   return c.json({ orders: slice.orders, counts, regions: regionCfg.regions, ...(slice.deliveredByRegion ? { delivered_by_region: slice.deliveredByRegion } : {}), ...(band ? { band: { band: band.band, page: band.page, page_count: plan.pageCount } } : {}) });
 };
 deliveryPlanning.get('/', deliveryPlanningBoardHandler);
@@ -799,7 +804,7 @@ deliveryPlanning.get('/geo', async (c) => {
   const regionCfg = withDiningRegion(await loadRegionConfig(sb));
 
   type GeoSoRow = {
-    doc_no: string | null; docNo?: string | null; company_id: number | null; companyId?: number | null;
+    doc_no: string | null; docNo?: string | null; company_id: number | null; companyId?: number | null; status: string | null;
     debtor_name: string | null; debtorName?: string | null;
     customer_state: string | null; customerState?: string | null;
     customer_country: string | null; customerCountry?: string | null;
@@ -812,7 +817,7 @@ deliveryPlanning.get('/geo', async (c) => {
   const { data: soRowsRaw, error: soErr } = await paginateAll<GeoSoRow>((from, to) =>
     scopeToAllowedCompanies(
       sb.from('mfg_sales_orders')
-        .select('doc_no, company_id, debtor_name, customer_state, customer_country, address1, address2, postcode, local_total_sen')
+        .select('doc_no, company_id, status, debtor_name, customer_state, customer_country, address1, address2, postcode, local_total_sen')
         .neq('status', 'DRAFT')
         .neq('status', 'CANCELLED')
         .or(`amended_delivery_date.eq.${date},and(amended_delivery_date.is.null,customer_delivery_date.eq.${date})${orDocs(own.docs)}`)
@@ -839,6 +844,10 @@ deliveryPlanning.get('/geo', async (c) => {
   const byPost = await sosGoneByPost(c, sb, docNos).catch((e: Error) => e);
   if (byPost instanceof Error) return c.json({ error: 'load_failed', reason: byPost.message }, 500);
   docNos = docNos.filter((dn) => !byPost.has(dn));
+
+  const waiting = await sosOnlyToPost(c, sb, dayRows.map((r) => ({ docNo: String(r.docNo ?? r.doc_no ?? ''), companyId: r.companyId ?? r.company_id, status: r.status }))).catch((e: Error) => e);
+  if (waiting instanceof Error) return c.json({ error: 'load_failed', reason: waiting.message }, 500);
+  docNos = docNos.filter((dn) => !waiting.has(dn));
 
   const scope = await resolveDeliveryScope(sb, c.get('houzsUser'));
   if (scope.mode !== 'all' && docNos.length > 0) {

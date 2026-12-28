@@ -9,6 +9,7 @@ import { pickDisplayCrew } from '../routes/delivery-planning-fields';
 import { stateToRegionsFromConfig, regionsWithDining, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from './delivery-board-regions';
 import type { SoBoardMaps } from './delivery-board-maps';
 import { balanceUndated, partFacts, soRowParts } from './delivery-board-split';
+import { leftGoesByPost } from './postage-planning';
 import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 export type SoHeaderRow = {
@@ -40,6 +41,7 @@ type DeliveryState = 'PENDING_DELIVERY' | 'PENDING_SCHEDULE' | 'OVERDUE' | 'DELI
 
 export type SoRowCtx = {
   today: string;
+  want: 'lorry' | 'postage';
   /** False for a driver / helper board: the SO note is for the office only (owner 2026-12-22). */
   showSoNote: boolean;
   regionCfg: RegionConfig;
@@ -98,7 +100,13 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
     const warehouseIds = [...(m.warehousesByDoc.get(docNo) ?? new Set<string>())];
     const primaryWh = warehouseIds[0] ?? null;
 
-    return soRowParts(docNo, status, m).map((part) => {
+    const byPost = leftGoesByPost({
+      companyCode: x.codeMap.get(Number(r.company_id)) ?? null, status,
+      accessoriesLeft: m.accessoriesLeftDocs.has(docNo), lorryDos: m.doByDoc.get(docNo) ?? [],
+    });
+    const wanted = soRowParts(docNo, status, m).filter((part) => (byPost && part.split !== 'do') === (x.want === 'postage'));
+
+    return wanted.map((part) => {
     const { exec, trip, dpNo } = partFacts(docNo, part, m);
     const { dos } = part;
     const crew = pickDisplayCrew(dos.map((d) => d.id), (id) => m.crewByDo.get(id) ?? m.typedCrewByDo.get(id) ?? null, (cr) => !!cr.driver_1_name);
@@ -167,7 +175,7 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       house_type: r.houseType ?? r.house_type ?? null,
       replacement_disposal: r.replacementDisposal ?? r.replacement_disposal ?? null,
       referral: r.referral ?? null,
-      delivery_message_status: undated ? null : r.deliveryMessageStatus ?? r.delivery_message_status ?? null,
+      delivery_message_status: undated && x.want === 'lorry' ? null : r.deliveryMessageStatus ?? r.delivery_message_status ?? null,
       disposal_request: r.disposalRequest ?? r.disposal_request ?? null,
       dp_remark: r.dpRemark ?? r.dp_remark ?? null,
       so_note: x.showSoNote ? (r.note?.trim() || null) : null,

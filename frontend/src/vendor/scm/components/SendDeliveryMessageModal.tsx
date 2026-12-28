@@ -193,9 +193,10 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
   const groups = new Map<string, PlanningOrder[]>();
   const noPhone: PlanningOrder[] = [];
   const twoDates = docsOnTwoDates(rows);
-  const undatedDocs = uniqDocs(rows.filter(isUndatedBalance));
+  const needsDate = (r: PlanningOrder) => kind !== 'postage' && isUndatedBalance(r);
+  const undatedDocs = uniqDocs(rows.filter(needsDate));
   for (const r of rows) {
-    if (isUndatedBalance(r)) continue;
+    if (needsDate(r)) continue;
     if (twoDates.has(r.so_doc_no)) continue;
     const key = phoneKey(r.phone) && (r.row_type === 'assr' ? r.so_doc_no : phoneKey(r.phone));
     if (!key) { noPhone.push(r); continue; }

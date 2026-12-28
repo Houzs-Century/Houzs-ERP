@@ -60,6 +60,7 @@ function lineProps(specLockedReason: string | null, variants: Record<string, unk
     isEditing: true,
     variantsRequired: false,
     specLockedReason,
+    qtyLocked: false,
     lineDateLocked: false,
     seedSofaLegDefault: false,
     attachOptions: null,

@@ -481,7 +481,7 @@ export const ConsignmentReturnNew = () => {
               onRemove={() => dropLine(line.rid)}
               canRemove={lines.length > 1}
               variantsRequired={false}
-              specLockedReason={null}
+              specLockedReason={null} qtyLocked={false}
               lineDateLocked={false}
               seedSofaLegDefault={false}
               attachOptions={null}

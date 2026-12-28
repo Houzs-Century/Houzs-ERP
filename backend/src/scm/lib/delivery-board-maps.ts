@@ -5,6 +5,7 @@ import { scopeToCompany } from './companyScope';
 import { noteDegradedRead } from './read-failure';
 import { normCategory, type ReadinessLine } from './so-readiness';
 import { attachLineCategories } from './so-readiness-category';
+import { accessoriesLeftDocs } from './postage-planning';
 import { draftQtyByDoc, lessDraftPostage } from './so-gone-by-post';
 import { soPoLockedMany } from './so-po-lock';
 import { loadAcExemptionExpiryByDoc } from './ac-exemption-expiry';
@@ -48,6 +49,7 @@ export type SoBoardMaps = ItemMaps & DoMaps & {
   deliveredByDoc: Map<string, number>;
   remainingByDoc: Map<string, number>;
   draftedByDoc: Map<string, number>;
+  accessoriesLeftDocs: Set<string>;
   dpNoByDoc: Map<string, string>;
   tripByDoc: Map<string, BoardTrip>;
   dpNoByDo: Map<string, string>;
@@ -327,5 +329,5 @@ export async function loadSoBoardMapsRest(
   const poNosRes = await input.poNosByDocP;
   if ('err' in poNosRes) throw poNosRes.err; lap('dp-po-nos');
   const acExpiryByDoc = await loadAcExemptionExpiryByDoc(sb, c, soRows); lap('dp-ac-exemption');
-  return { ok: { liveBalanceByDoc, ...items, deliveredByDoc, remainingByDoc, draftedByDoc, ...dos, ...stops, ...crew, poLockedDocs, poNosByDoc: poNosRes.ok, acExpiryByDoc } };
+  return { ok: { liveBalanceByDoc, ...items, deliveredByDoc, remainingByDoc, draftedByDoc, accessoriesLeftDocs: accessoriesLeftDocs(dRes.ok.leftLines, postRes.ok.postage), ...dos, ...stops, ...crew, poLockedDocs, poNosByDoc: poNosRes.ok, acExpiryByDoc } };
 }

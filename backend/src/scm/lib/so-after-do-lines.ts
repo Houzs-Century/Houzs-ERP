@@ -32,6 +32,7 @@ import { recomputeSiPaid } from './si-order-deposit';
 import { resyncSiRevenue } from './post-si-revenue';
 import { enqueueEdit } from './autocount-outbox';
 import { recordEntityAudit, compactChanges, fieldChange, type AuditActor } from './entity-audit';
+import { changesParcelLine, courierLockRefusal, writeDoGoodsLine, type ParcelLine } from './postage-courier-lock';
 import { openAfterDo, readDoLinesOfSoLine, type DoLineOfSoLine } from './so-after-do';
 import {
   afterDoPriceReturnedRefusal, AFTER_DO_LINE_NOT_SETTLED,
@@ -51,7 +52,13 @@ export type AfterDoLineDeps = {
   resyncInventoryForDo: (sb: Db, deliveryOrderId: string, performedBy: string) => Promise<unknown>;
   restampDoActualCost: (sb: Db, deliveryOrderId: string) => Promise<void>;
   performedBy: string;
+  env: Parameters<typeof writeDoGoodsLine>[0];
 };
+
+const parcelOf = (l: Record<string, unknown>): ParcelLine => ({
+  itemCode: (l.item_code as string | null) ?? null, itemGroup: (l.item_group as string | null) ?? null, description: (l.description as string | null) ?? null,
+  uom: (l.uom as string | null) ?? null, variants: l.variants ?? null, qty: Number(l.qty ?? 0), warehouseId: null,
+});
 
 const AFTER_DO_LINE_NOT_ON_DO: AfterDoRefusal = {
   error: 'after_do_line_not_on_do',
@@ -260,13 +267,16 @@ export async function propagateLineEditAfterDo(
   const soLine = so as SoLineShape;
 
   const { data: beforeDo, error: beforeDoErr } = await scopeToCompanyId(
-    sb.from('delivery_order_items').select('item_code, qty, unit_price_sen, discount_sen').eq('id', doLine.id), who.companyId,
+    sb.from('delivery_order_items').select('item_code, item_group, description, uom, variants, qty, unit_price_sen, discount_sen').eq('id', doLine.id), who.companyId,
   ).maybeSingle();
   const patch = doLinePatchFromSoLine(soLine);
-  const { error: doErr } = await scopeToCompanyId(
-    sb.from('delivery_order_items').update(patch).eq('id', doLine.id), who.companyId,
+  const updateLine = (db: Db) => scopeToCompanyId(
+    db.from('delivery_order_items').update(patch).eq('id', doLine.id), who.companyId,
   );
-  if (doErr) { doCopyFailed.push(label); return { doCopyFailed, siCopyFailed }; }
+  const saved = !beforeDoErr && beforeDo && !changesParcelLine(parcelOf(beforeDo as Record<string, unknown>), parcelOf(patch))
+    ? { ...(await updateLine(sb)), refusal: null }
+    : await writeDoGoodsLine(deps.env, sb, who.companyId, target.id, updateLine);
+  if (saved.refusal || saved.error) { doCopyFailed.push(label); return { doCopyFailed, siCopyFailed }; }
 
   await deps.resyncInventoryForDo(sb, target.id, deps.performedBy);
   await deps.restampDoActualCost(sb, target.id);
@@ -323,9 +333,12 @@ const removeEmptiesSi = (invoiceNo: string): AfterDoRefusal => ({
 export async function propagateLineRemoveAfterDo(
   sb: Db, who: Who,
   args: { doLine: DoLineOfSoLine; target: AfterDoTarget; siLines: ReadonlyArray<SiLineRow>; deps: AfterDoLineDeps },
-): Promise<{ ok: true; doCopyFailed: string[]; siCopyFailed: string[] } | { ok: false; status: 409; body: AfterDoRefusal }> {
+): Promise<{ ok: true; doCopyFailed: string[]; siCopyFailed: string[] } | { ok: false; status: 409 | 503; body: AfterDoRefusal }> {
   const { doLine, target, siLines, deps } = args;
   const label = target.do_number ?? target.id;
+
+  const locked = await courierLockRefusal(sb, who.companyId, [target.id], 'edit');
+  if (locked) return { ok: false, status: locked.status, body: locked.body };
 
   const { data: doRows, error: doErr } = await scopeToCompanyId(
     sb.from('delivery_order_items').select('id').eq('delivery_order_id', target.id), who.companyId,
@@ -367,8 +380,9 @@ export async function propagateLineRemoveAfterDo(
     await enqueueEdit(sb, { companyId: who.companyId, docType: 'IV', docId: head.sales_invoice_id, newLineIds: [], createdBy: who.actor?.id ?? null });
   }
 
-  const { error: doDelErr } = await scopeToCompanyId(sb.from('delivery_order_items').delete().eq('id', doLine.id), who.companyId);
-  if (doDelErr) { doCopyFailed.push(label); return { ok: true, doCopyFailed, siCopyFailed }; }
+  const gone = await writeDoGoodsLine(deps.env, sb, who.companyId, target.id, (db: Db) => scopeToCompanyId(db.from('delivery_order_items').delete().eq('id', doLine.id), who.companyId));
+  if (gone.refusal) return { ok: false, status: gone.refusal.status, body: gone.refusal.body };
+  if (gone.error) { doCopyFailed.push(label); return { ok: true, doCopyFailed, siCopyFailed }; }
   await deps.resyncInventoryForDo(sb, target.id, deps.performedBy);
   await deps.restampDoActualCost(sb, target.id);
   await recomputeDoTotals(sb, target.id);

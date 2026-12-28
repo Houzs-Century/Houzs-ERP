@@ -57,13 +57,15 @@ import { AddressPostcodeField } from "../../vendor/scm/components/AddressPostcod
 import { sortByText } from "../../vendor/scm/lib/sort-options";
 
 const ADDRESS_SELECT_CLS =
-  "h-10 w-full rounded-lg border border-border bg-surface px-3 pr-8 text-[13.5px] text-ink outline-none focus:border-primary";
+  "h-10 w-full disabled:opacity-50 rounded-lg border border-border bg-surface px-3 pr-8 text-[13.5px] text-ink outline-none focus:border-primary";
 import { splitE164, combineE164 } from "../../../../shared/src/vendor/shared/phone";
 import { DateField } from "../../vendor/scm/components/DateField";
 import { fmtDate } from "../../../../shared/src/vendor/shared/format";
 import { warehouseLabel } from "../../vendor/scm/lib/warehouse-label";
-import { buildDoHeaderBody, seedDoHeaderForm, DO_HEADER_LOCKED_NOTICE } from "../../vendor/scm/lib/do-header-form";
-import { doHeaderLocked, isDoHeaderKeyLocked } from "../../vendor/shared/do-header-lock";
+import { buildDoHeaderBody, seedDoHeaderForm, DO_HEADER_LOCKED_NOTICE, type DoHeaderForm } from "../../vendor/scm/lib/do-header-form";
+import { lockedDoLineBody } from "../../vendor/scm/lib/do-line-body";
+import { isServiceLine } from "../../vendor/shared/service-sku";
+import { doCourierLockReason, doHeaderLocked, isDoCourierKeyLocked, isDoHeaderKeyLocked } from "../../vendor/shared/do-header-lock";
 import { lineDiscountShare } from "../../vendor/shared/line-discount-share";
 import { afterCreatePath, sourceDocPath } from "../../lib/returnToSource";
 import {
@@ -504,10 +506,12 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
      contact and commercial fields. ONE rule (vendor/shared/do-header-lock.ts), the
      server's own; `lk(bodyKey)` disables exactly what the PATCH would refuse. */
   const headerLocked = !!editId && doHeaderLocked((doDetail.data as { deliveryOrder?: { has_children?: unknown } } | undefined)?.deliveryOrder);
-  const lk = (bodyKey: string) => isDoHeaderKeyLocked(bodyKey, headerLocked);
+  const courierLock = editId ? doCourierLockReason((doDetail.data as { deliveryOrder?: { courier_lock?: unknown } } | undefined)?.deliveryOrder) : null;
+  const lk = (bodyKey: string) => isDoHeaderKeyLocked(bodyKey, headerLocked) || isDoCourierKeyLocked(bodyKey, courierLock !== null);
+  const goodsLocked = (l: DoDraftLine) => courierLock !== null && Boolean(l.itemId) && !isServiceLine({ itemCode: l.itemCode, itemGroup: l.itemGroup });
   /* Owner 2026-11-10 (shared/do-spec-lock.ts): once shipped, a saved line keeps
      its product and spec. The card disables those fields and says why; the save
-     never sends them, so a qty edit cannot re-bucket the line. */
+     sends them only when edited before the lock, so a qty edit cannot re-bucket the line. */
   const specLockedReason = editId && doSpecLocked((doDetail.data as { deliveryOrder?: { status?: string | null } } | undefined)?.deliveryOrder?.status ?? null)
     ? DO_SPEC_LOCKED_MESSAGE : null;
   const createDo = useCreateMfgDeliveryOrder();
@@ -582,6 +586,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
   const [stashSeeded, setStashSeeded] = useState(false);
   const [editSeeded, setEditSeeded] = useState(false);
   const originalLinesRef = useRef<Map<string, string>>(new Map());
+  const headerSeedRef = useRef<DoHeaderForm | null>(null);
 
   useEffect(() => {
     if (!flash) return;
@@ -754,6 +759,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
     if (!doo) return;
     setEditSeeded(true);
     const f = seedDoHeaderForm(doo, todayMyt());
+    headerSeedRef.current = f;
     setCustomerName(f.customerName); setDebtorCode(f.debtorCode); setCustomerSoRef(f.customerSoRef);
     setPhone(f.phone); setEmail(f.email); setCustomerType(f.customerType); setSalespersonId(f.salespersonId);
     setAddr1(f.address1); setAddr2(f.address2); setState(f.state); setCity(f.city); setPostcode(f.postcode);
@@ -851,7 +857,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
     address1: addr1, address2: addr2, state, city, postcode, salesLocation,
     ecName, ecRelationship, ecPhone, doDate, driver, vehicle, buildingType, venue, branding,
     expectedDate, customerDelDate, note,
-  }, salesStaff, { locked: headerLocked });
+  }, salesStaff, { locked: headerLocked, courierSeed: courierLock !== null ? headerSeedRef.current : null });
 
   const validLines = () => lines.filter((l) => l.itemCode.trim() || l.description.trim());
 
@@ -939,8 +945,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
         if (l.itemId) {
           const orig = originalLinesRef.current.get(l.itemId);
           if (orig !== JSON.stringify(body)) {
-            const send: Record<string, unknown> = { ...body };
-            if (specLockedReason) { delete send.itemCode; delete send.itemGroup; delete send.variants; }
+            const send: Record<string, unknown> = (specLockedReason || courierLock) && orig ? lockedDoLineBody(body, orig) : body;
             ops.push(updateItem.mutateAsync({ id: editId, itemId: l.itemId, ...send }));
           }
         } else {
@@ -1046,11 +1051,17 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
               {DO_HEADER_LOCKED_NOTICE}
             </div>
           )}
+          {courierLock && (
+            <div role="status" className="mt-3 rounded-md border border-warning-text/25 bg-warning-bg px-3.5 py-2.5 text-[12.5px] text-warning-text">
+              {courierLock}
+            </div>
+          )}
           <div className="flex flex-shrink-0 flex-nowrap items-center gap-2">
             <Button
               variant="ghost"
               icon={<RefreshCw size={14} />}
               onClick={() => setSoPickerOpen(true)}
+              disabled={courierLock !== null}
               className="whitespace-nowrap"
             >
               From Sales Order
@@ -1389,11 +1400,12 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
                 draft={line}
                 onChange={(patch) => updateLine(line.rid, patch)}
                 onRemove={() => removeLine(line.rid)}
-                canRemove={lines.length > 1}
+                canRemove={lines.length > 1 && !goodsLocked(line)}
                 inheritVariantsByCategory={inheritVariantsByCategory}
                 onAddProducts={addProducts}
                 variantsRequired={false}
-                specLockedReason={line.itemId ? specLockedReason : null}
+                specLockedReason={line.itemId ? courierLock ?? specLockedReason : null}
+                qtyLocked={goodsLocked(line)}
                 lineDateLocked={false}
                 seedSofaLegDefault={false}
                 attachOptions={null}
@@ -1402,7 +1414,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
           </div>
 
           <div className="mt-4 flex items-center justify-between">
-            <AddLineButton variant="ghost" onClick={addLine} />
+            <AddLineButton variant="ghost" onClick={addLine} disabled={courierLock !== null} />
             <div className="text-right">
               <div className="font-mono text-[10px] font-semibold uppercase tracking-brand text-ink-muted">
                 Total items

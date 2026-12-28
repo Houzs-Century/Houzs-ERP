@@ -48,6 +48,7 @@ import { useHelpers, type HelperRow } from '../lib/helpers-queries';
 import { type UntickAction } from '../lib/dp-untick-after';
 import { useStaffLookup } from '../../../hooks/useStaffLookup';
 import styles from './DeliveryPlanningBoard.module.css';
+import { DeliveryStateTabs } from './DeliveryStateTabs';
 import { DateField } from "./DateField";
 import { SuggestionReasonCell } from './SuggestionReasonCell';
 import { suggestDeliveryDates, suggestionReason } from '../lib/suggest-delivery-date';
@@ -280,8 +281,6 @@ export function RegionChips({ regionTabs, activeRegion, onRegionChange }: {
     </div>
   );
 }
-
-const STATE_TABS = DELIVERY_STATES;
 
 type SchedMutation = ReturnType<typeof useScheduleDelivery>;
 
@@ -762,6 +761,7 @@ type ContextMenuItems = GridContextMenuItem[];
 
 export type DeliveryBoardStateTabs = {
   activeState: string;
+  postageCount: number | null;
   onStateChange: (state: string) => void;
 };
 
@@ -1661,46 +1661,7 @@ export function DeliveryPlanningBoard({
   return (
     <div className="space-y-4">
       {viewsBar}
-      {stateTabs && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-border pb-0.5">
-          {([{ key: 'ALL' as const, label: 'All' },
-             ...STATE_TABS.map((s) => ({ key: s, label: DELIVERY_STATE_LABEL[s] }))]
-          ).map((t) => {
-            const active = activeState === t.key;
-            const overdue = t.key === 'OVERDUE';
-            return (
-              <button
-                key={t.key}
-                type="button"
-                className={[
-                  'inline-flex h-[34px] items-center gap-2 whitespace-nowrap border-b-2 px-3 text-[12px] font-semibold transition-colors duration-150',
-                  overdue
-                    ? 'text-err'
-                    : active
-                      ? 'text-primary-ink'
-                      : 'text-ink-muted hover:text-ink',
-                  active
-                    ? (overdue ? 'border-err' : 'border-primary-ink')
-                    : 'border-transparent',
-                ].join(' ')}
-                onClick={() => stateTabs.onStateChange(t.key)}
-              >
-                {t.label}
-                <span
-                  className={[
-                    'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-[5px] font-mono text-[11px] font-bold tabular-nums',
-                    active
-                      ? (overdue ? 'bg-err/10 text-err' : 'bg-primary-soft text-primary-ink')
-                      : 'bg-surface-dim text-ink-muted',
-                  ].join(' ')}
-                >
-                  {counts[t.key] ?? 0}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {stateTabs && <DeliveryStateTabs active={activeState} counts={counts} postageCount={stateTabs.postageCount} onChange={stateTabs.onStateChange} />}
 
       {stateTabs && activeState === 'PENDING_SCHEDULE' && (
         <div className="text-[12px] text-ink-muted">

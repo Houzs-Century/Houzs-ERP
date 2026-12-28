@@ -600,7 +600,7 @@ export const ConsignmentOrderDetail = () => {
                   itemId={it.id}
                   isEditing
                   variantsRequired={!!header.processing_date}
-                  specLockedReason={null}
+                  specLockedReason={null} qtyLocked={false}
                   lineDateLocked={false}
                   seedSofaLegDefault={true}
                   attachOptions={null}
@@ -616,7 +616,7 @@ export const ConsignmentOrderDetail = () => {
                 onRemove={cancelAddLine}
                 canRemove
                 variantsRequired={!!header.processing_date}
-                specLockedReason={null}
+                specLockedReason={null} qtyLocked={false}
                 lineDateLocked={false}
                 seedSofaLegDefault={true}
                 attachOptions={null}

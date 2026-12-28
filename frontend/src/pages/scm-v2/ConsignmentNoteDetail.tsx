@@ -459,7 +459,7 @@ export const ConsignmentNoteDetail = () => {
                   onRemove={cb?.onRemove ?? (() => removeEditingLine(it.id))}
                   canRemove={!isLocked}
                               variantsRequired={false}
-                              specLockedReason={null}
+                              specLockedReason={null} qtyLocked={false}
                               lineDateLocked={false}
                               seedSofaLegDefault={false}
                               attachOptions={null}
@@ -474,7 +474,7 @@ export const ConsignmentNoteDetail = () => {
                               onRemove={cancelAddLine}
                               canRemove={true}
                               variantsRequired={false}
-                              specLockedReason={null}
+                              specLockedReason={null} qtyLocked={false}
                               lineDateLocked={false}
                               seedSofaLegDefault={false}
                               attachOptions={null}

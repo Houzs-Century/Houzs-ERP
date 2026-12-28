@@ -67,6 +67,7 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
 {
   "deliveryOrder": {
     "company_id": 1,
+    "courier_lock": null,
     "crew": null,
     "customer_deliver_by_date": null,
     "do_number": "DO-2611-007",

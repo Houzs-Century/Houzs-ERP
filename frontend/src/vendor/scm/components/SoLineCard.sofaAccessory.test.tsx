@@ -61,7 +61,7 @@ function renderArmRest(isEditing: boolean, lineDateLocked = false) {
       itemId="line-ar01"
       isEditing={isEditing}
       variantsRequired
-      specLockedReason={null}
+      specLockedReason={null} qtyLocked={false}
       lineDateLocked={lineDateLocked}
       seedSofaLegDefault
       attachOptions={null}

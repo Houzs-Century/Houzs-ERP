@@ -168,7 +168,7 @@ export function useBandedBoard(opts: { state: 'ALL' | 'OPEN'; first: BandNo }): 
 export function useBoardCounts(enabled: boolean) {
   return useQuery({
     queryKey: ['delivery-planning', 'counts'],
-    queryFn: () => runBoardRequest(COUNTS_PRIORITY, () => authedFetch<{ counts_by_region: Record<string, PlanningCounts> }>('/delivery-planning?counts_only=1')),
+    queryFn: () => runBoardRequest(COUNTS_PRIORITY, () => authedFetch<{ counts_by_region: Record<string, PlanningCounts>; postage_by_region?: Record<string, number> }>('/delivery-planning?counts_only=1')),
     enabled,
     staleTime: 30_000,
   });

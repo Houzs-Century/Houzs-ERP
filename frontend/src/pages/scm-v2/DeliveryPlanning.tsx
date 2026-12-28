@@ -21,6 +21,7 @@ import { phoneKey } from '../../vendor/scm/lib/driver-info-send';
 import { planBulkMessageStatus, TO_SEND_DRIVER_INFO } from '../../vendor/scm/lib/bulk-message-status';
 import {
   DeliveryPlanningBoard,
+  RegionChips,
   regionTabsFrom,
   isDp,
   isAssr,
@@ -38,6 +39,9 @@ import { itDetailOf } from '../../vendor/scm/lib/authed-fetch';
 import { useDeliveryRowMarks, type RowMarkColour } from '../../vendor/scm/lib/delivery-row-mark';
 import { useBandedBoard, useBoardCounts, sumDelivered } from '../../vendor/scm/lib/delivery-board-bands';
 import { BoardLoadStatus, stillLoadingMessage } from '../../vendor/scm/components/BoardLoadStatus';
+import { POSTAGE_TAB, POSTAGE_TAB_HELP, usePostagePlanning } from '../../vendor/scm/lib/postage-planning';
+import { DeliveryStateTabs } from '../../vendor/scm/components/DeliveryStateTabs';
+import { PostagePlanningTab } from './PostagePlanningTab';
 import { useDeliveryRowOrder, useSetRowOrder, orderComparator, mergeShownOrder } from '../../vendor/scm/lib/delivery-row-order';
 import { compareByDeliverySlot } from '../../vendor/scm/lib/delivery-date-group';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
@@ -276,7 +280,11 @@ export const DeliveryPlanning = () => {
   const needsDelivered = activeState === 'ALL' || activeState === 'DELIVERED';
   const boardRefresh = useBoardRefresh({ changeFeed: true, countsState: needsDelivered ? 'ALL' : 'OPEN' });
   const bands = useBandedBoard({ state: needsDelivered ? 'ALL' : 'OPEN', first: 1 });
-  const serverCounts = useBoardCounts(true).data?.counts_by_region;
+  const boardCounts = useBoardCounts(true).data;
+  const serverCounts = boardCounts?.counts_by_region;
+  const onPostageTab = activeState === POSTAGE_TAB;
+  const postage = usePostagePlanning(onPostageTab);
+  const [postageSel, setPostageSel] = useState<ReadonlySet<string>>(new Set());
   const isLoading = bands.firstLoading;
   const error = bands.parts.length === 0 && bands.failed ? bands.failed.error : null;
 
@@ -342,6 +350,13 @@ export const DeliveryPlanning = () => {
     return { ...c, DELIVERED: delivered, ALL: c.ALL + delivered };
   }, [allOrders, serverCounts, bands.complete, bands.parts, activeRegion, regionKeys, needsDelivered]);
 
+  const postageRows = useMemo(
+    () => (postage.data ? filterOrdersByRegion(postage.data.rows, activeRegion, regionKeys) : null),
+    [postage.data, activeRegion, regionKeys],
+  );
+  const postageCount = postageRows?.length ?? boardCounts?.postage_by_region?.[regionKeys.has(activeRegion) ? activeRegion : 'ALL'] ?? null;
+  const postageTicked = (postageRows ?? []).filter((o) => postageSel.has(o.so_doc_no));
+
   const selectedOrders = useMemo<PlanningOrder[]>(() => {
     return allOrders.filter((o) => o.row_type === 'so' && sel.has(rowIdOf(o)));
   }, [allOrders, sel]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -381,11 +396,12 @@ export const DeliveryPlanning = () => {
   const [postponing, setPostponing] = useState(false);
   /* Untick what went out; failed / skipped rows stay ticked to retry (HC-0197:
      a sent row that left a status-filtered view stayed ticked and counted). */
-  const untickSent = (sentRows: PlanningOrder[]) => setSel((p) => {
-    const n = new Set(p);
-    for (const o of sentRows) n.delete(rowIdOf(o));
-    return n;
-  });
+  const untickSent = (sentRows: PlanningOrder[]) => {
+    const without = (p: ReadonlySet<string>, keys: string[]) => new Set([...p].filter((k) => !keys.includes(k)));
+    setSel((p) => without(p, sentRows.map(rowIdOf)));
+    setPostageSel((p) => without(p, sentRows.map((o) => o.so_doc_no)));
+    if (sendKind === 'postage') void postage.refetch();
+  };
   const sendPostponeDirect = async () => {
     const ticked = allOrders.filter((o) => o.row_type === 'so' && sel.has(rowIdOf(o)));
     if ((ticked.length === 0 && selectedAssrRows.length === 0) || postponing) return;
@@ -449,9 +465,23 @@ export const DeliveryPlanning = () => {
       <PageHeader
         eyebrow="Delivery"
         title="Delivery Planning"
-        description={`Orders that need delivering · grouped by region (customer state) · ${counts.ALL} in ${activeRegionLabel}`}
+        description={onPostageTab
+          ? `${POSTAGE_TAB_HELP} Tick them and send Postage Confirm.`
+          : `Orders that need delivering · grouped by region (customer state) · ${counts.ALL} in ${activeRegionLabel}. Accessories-only SOs are in the Postage Planning tab.`}
         primaryAction={
           <span style={{ display: 'inline-flex', flexWrap: 'wrap', maxWidth: '100%', gap: 'var(--space-2)' }}>
+            {onPostageTab ? (
+              <Button
+                variant="primary"
+                style={{ background: '#1D9E75', borderColor: '#1D9E75' }}
+                disabled={postageTicked.length === 0}
+                title={postageTicked.length === 0 ? 'Tick the orders to message first' : 'Ask the customers to confirm the postage address on WhatsApp'}
+                onClick={() => { setSendKind('postage'); setSendingRows(postageTicked); }}
+              >
+                <MessageSquare size={16} strokeWidth={1.75} />
+                Send Postage Confirm ({postageTicked.length})
+              </Button>
+            ) : (
             <div ref={sendMenuAnchorRef}>
               <Button
                 variant="primary"
@@ -544,7 +574,7 @@ export const DeliveryPlanning = () => {
                             <MessageSquare size={14} strokeWidth={1.75} /> One Time Send Now
                             <ChevronDown size={13} strokeWidth={1.75} style={{ marginLeft: 'auto', transform: oneTimeOpen ? 'rotate(180deg)' : 'none' }} />
                           </span>
-                          <span style={{ display: 'block', marginLeft: 22, fontSize: 'var(--fs-12, 11px)', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>Pick one: postpone, driver info, balance, reminders, postage, thanks, East Malaysia</span>
+                          <span style={{ display: 'block', marginLeft: 22, fontSize: 'var(--fs-12, 11px)', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>Pick one: postpone, driver info, balance, reminders, thanks, East Malaysia</span>
                         </button>
                         {oneTimeOpen && ([
                           ['postpone', 'Postpone', 'Move the date - reads the order reason and new date'],
@@ -554,7 +584,6 @@ export const DeliveryPlanning = () => {
                           ['reminder_1', 'Reminder 1', 'No reply yet - first nudge'],
                           ['reminder_2', 'Reminder 2', 'No reply yet - second nudge'],
                           ['reminder_3', 'Reminder 3', 'No reply yet - final nudge'],
-                          ['postage', 'Postage Confirm', 'Confirm the postage address'],
                           ['delivery_completed', 'Delivery Completed', 'Thank-you after delivery'],
                           ['eastmy_prep', 'EM Prep Notice', 'East Malaysia - prep notice + confirm delivery details'],
                           ['eastmy_shipped', 'EM Shipped', 'East Malaysia - shipped; reads Consignment + ETA from the row'],
@@ -566,6 +595,7 @@ export const DeliveryPlanning = () => {
                 </AnchoredMenu>
               )}
             </div>
+            )}
             <Button variant="primary" onClick={() => setShowNewDp(true)}>
               <Plus size={16} strokeWidth={1.75} />
               New DP Order
@@ -578,9 +608,16 @@ export const DeliveryPlanning = () => {
         }
       />
 
-      <BoardLoadStatus updatedAt={bands.updatedAt} bands={bands} onRefresh={boardRefresh.refreshNow} />
+      {!onPostageTab && <BoardLoadStatus updatedAt={bands.updatedAt} bands={bands} onRefresh={boardRefresh.refreshNow} />}
       <JobDetailPanel target={jobPanel} onClose={() => setJobPanel(null)} />
-      <DeliveryPlanningBoard
+      {onPostageTab && (
+        <>
+          <DeliveryStateTabs active={activeState} counts={counts} postageCount={postageCount} onChange={setState} />
+          <RegionChips regionTabs={regionTabs} activeRegion={activeRegion} onRegionChange={setRegion} />
+          <PostagePlanningTab rows={postageRows} error={postage.error} onRetry={() => void postage.refetch()} ticked={postageSel} onTick={setPostageSel} />
+        </>
+      )}
+      {!onPostageTab && <DeliveryPlanningBoard
         orders={allOrders}
         emptyMessage={stillLoadingMessage(bands, 'No orders need delivering in this view.')}
         resetFilters={{ active: activeState !== 'ALL' || activeRegion !== 'ALL', onReset: resetView }}
@@ -599,7 +636,7 @@ export const DeliveryPlanning = () => {
         onRegionChange={setRegion}
         isLoading={isLoading}
         error={error}
-        stateTabs={{ activeState, onStateChange: setState }}
+        stateTabs={{ activeState, postageCount, onStateChange: setState }}
         selectedKeys={sel}
         onToggle={(k) => setSel((p) => {
           const n = new Set(p);
@@ -729,7 +766,7 @@ export const DeliveryPlanning = () => {
               ];
           return [mark, crewHistory, { divider: true }, ...rest];
         }}
-      />
+      />}
 
       {(showNewDp || newTransferId) && (
         <NewDpOrderDrawer

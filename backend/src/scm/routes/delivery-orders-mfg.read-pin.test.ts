@@ -247,7 +247,7 @@ describe('soDeliverableRemaining — pinned', () => {
     const docs = ['SO-A', 'SO-B', 'SO-C'];
     const full = await soDeliverableRemaining(fakeSb(world(), []), docs);
     const counts = await soDeliveredCounts(fakeSb(world(), []), docs);
-    expect([...counts.entries()]).toEqual([...full.entries()].map(([id, l]) => [id, { soItemId: id, docNo: l.docNo, itemCode: l.itemCode, qty: l.qty, delivered: l.delivered, returned: l.returned, remaining: l.remaining }]));
+    expect([...counts.entries()]).toEqual([...full.entries()].map(([id, l]) => [id, { soItemId: id, docNo: l.docNo, itemCode: l.itemCode, itemGroup: l.itemGroup, qty: l.qty, delivered: l.delivered, returned: l.returned, remaining: l.remaining }]));
   });
 
   it('a refused embedded read falls back to the two-step read and answers the same', async () => {
