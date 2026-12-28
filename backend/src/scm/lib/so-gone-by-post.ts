@@ -71,21 +71,56 @@ export async function sosGoneByPost(c: CompanyScopeCtx, sb: Sb, docNos: readonly
   return new Set(docs.filter((d) => !byLorry.has(d) && !left.has(d)));
 }
 
-/** Goods of these orders on postage DOs still in draft, per order: they wait for the courier, not for a lorry. Throws on a failed read. */
-export async function draftPostageQtyByDoc(c: CompanyScopeCtx, sb: Sb, docNos: readonly string[]): Promise<Map<string, number>> {
-  const lines = await rows<{ qty: number | null; item: One<{ doc_no: string; cancelled: boolean | null }> }>([...new Set(docNos)], (batch, from, to) =>
+type Draft = { qty: number | null; item: One<{ doc_no: string; cancelled: boolean | null }>; parent: Parent };
+
+/** Goods of these orders on DOs still in draft, per order: what waits for the courier, and what waits for a lorry. Throws on a failed read. */
+export async function draftQtyByDoc(c: CompanyScopeCtx, sb: Sb, docNos: readonly string[]): Promise<{ postage: Map<string, number>; lorry: Map<string, number> }> {
+  const lines = await rows<Draft>([...new Set(docNos)], (batch, from, to) =>
     scopeToAllowedCompanies(sb.from('delivery_order_items')
       .select('id, qty, item:mfg_sales_order_items!inner(doc_no, cancelled), parent:delivery_orders!inner(status, delivery_type)'), c)
-      .in('item.doc_no', batch).eq('item.cancelled', false).eq('parent.delivery_type', 'POSTAGE').eq('parent.status', 'DRAFT').order('id').range(from, to));
-  const out = new Map<string, number>();
+      .in('item.doc_no', batch).eq('item.cancelled', false).eq('parent.status', 'DRAFT').order('id').range(from, to));
+  const out = { postage: new Map<string, number>(), lorry: new Map<string, number>() };
   for (const l of lines) {
     const doc = one(l.item)?.doc_no;
-    if (doc) out.set(doc, (out.get(doc) ?? 0) + Number(l.qty ?? 0));
+    const kind = isPostageDo(one(l.parent)!) ? out.postage : out.lorry;
+    if (doc) kind.set(doc, (kind.get(doc) ?? 0) + Number(l.qty ?? 0));
   }
   return out;
 }
 
-/** Take the goods waiting on draft postage DOs out of what is left to bring. */
-export function lessDraftPostage(remainingByDoc: ReadonlyMap<string, number>, drafted: ReadonlyMap<string, number>): Map<string, number> {
-  return new Map([...remainingByDoc].map(([doc, qty]) => [doc, qty - (drafted.get(doc) ?? 0)]));
+/** Take the goods waiting on draft postage DOs out of what is left to bring. Two drafts may cover the same goods, so
+ *  what a lorry DO in draft holds always stays left. */
+export function lessDraftPostage(remainingByDoc: ReadonlyMap<string, number>, postage: ReadonlyMap<string, number>, lorry: ReadonlyMap<string, number>): Map<string, number> {
+  return new Map([...remainingByDoc].map(([doc, qty]) => [doc, Math.max(qty - (postage.get(doc) ?? 0), Math.min(qty, lorry.get(doc) ?? 0))]));
+}
+
+/** An order's lines without the goods a postage DO took: what one row of the whole order has for a lorry. Goods that came
+ *  back count as left, and what a lorry DO holds always stays. An order gone wholly by courier answers its lines unchanged.
+ *  Throws on a failed read. */
+export async function linesNotPosted<T extends { id: string; qty: number | null }>(c: CompanyScopeCtx, sb: Sb, lines: readonly T[]): Promise<T[]> {
+  const doLines = await rows<DoLine>(lines.map((l) => l.id), (batch, from, to) => scopeToAllowedCompanies(sb.from('delivery_order_items')
+    .select('id, so_item_id, qty, parent:delivery_orders!inner(status, delivery_type)'), c)
+    .in('so_item_id', batch).neq('parent.status', 'CANCELLED').order('id').range(from, to));
+  const posted = doLines.filter((l) => isPostageDo(one(l.parent)!));
+  if (posted.length === 0) return [...lines];
+  const back = await rows<Return>(posted.map((l) => l.id), (batch, from, to) => scopeToAllowedCompanies(sb.from('delivery_return_items')
+    .select('do_item_id, qty_returned, parent:delivery_returns(status)'), c).in('do_item_id', batch).order('id').range(from, to));
+  const gone = new Map<string, number>();
+  const onLorry = new Map<string, number>();
+  const soItemOf = new Map(posted.map((l) => [l.id, l.so_item_id]));
+  for (const l of doLines) {
+    const kind = isPostageDo(one(l.parent)!) ? gone : onLorry;
+    kind.set(l.so_item_id, (kind.get(l.so_item_id) ?? 0) + Number(l.qty ?? 0));
+  }
+  for (const r of back) {
+    const soItemId = r.do_item_id ? soItemOf.get(r.do_item_id) : undefined;
+    if (soItemId && live(one(r.parent))) gone.set(soItemId, (gone.get(soItemId) ?? 0) - Number(r.qty_returned ?? 0));
+  }
+  const left = lines.flatMap((l) => {
+    const taken = gone.get(l.id) ?? 0;
+    const all = Number(l.qty ?? 0);
+    const qty = Math.max(all - taken, Math.min(all, onLorry.get(l.id) ?? 0));
+    return taken <= 0 ? [l] : qty > 0 ? [{ ...l, qty }] : [];
+  });
+  return left.length > 0 ? left : [...lines];
 }

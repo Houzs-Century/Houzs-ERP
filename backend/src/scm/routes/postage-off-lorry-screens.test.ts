@@ -165,6 +165,11 @@ test('the Delivery Planning board: no row for an order gone wholly by courier, o
   expect(postageBoardOf(r.body.orders as Row[])).toEqual(POSTAGE_BOARD);
 });
 
+test('the goods a board row opens to, without those a courier took', async () => {
+  const r = await call(deliveryPlanning, '/SO-1/lines');
+  expect((r.body as unknown as { items: Row[] }).items.map((i) => i.id)).toEqual([`soi-${L}`, `soi-${N}`]);
+});
+
 describe('the latest DO of an order, for a lorry', () => {
   test('is never the newer postage DO', async () => {
     expect(await latestLiveDoIdForSo(fakeSb(tables), 1, 'SO-1')).toBe(N);
@@ -208,6 +213,17 @@ describe('the server refuses to put a postage DO on a lorry', () => {
     expect(rows('trip_stops')).toEqual([]);
     for (const id of [L, N]) expect((await call(trips, `/${T1}/stops`, 'POST', { doId: id })).body.error).not.toBe('postage_do');
     expect(rows('trip_stops').map((s) => s.do_id)).toEqual([L, N]);
+  });
+
+  test('adding a trip stop by the order number, once the order went wholly by courier', async () => {
+    const add = () => call(trips, `/${T1}/stops`, 'POST', { soDocNo: 'SO-1' });
+    expect((await add()).status).toBe(201);
+    tables.trip_stops = [];
+    tables.delivery_orders = mine('delivery_orders');
+    tables.delivery_order_items = rows('delivery_order_items').filter((i) => i.delivery_order_id === P);
+    tables.mfg_sales_order_items = rows('mfg_sales_order_items').filter((i) => i.id === `soi-${P}`);
+    expect(await add()).toMatchObject({ status: 409, body: { error: 'postage_do', message: 'SO-1 goes by courier, so it cannot be put on a trip.' } });
+    expect(rows('trip_stops')).toEqual([]);
   });
 
   test('moving a stop to another lorry', async () => {

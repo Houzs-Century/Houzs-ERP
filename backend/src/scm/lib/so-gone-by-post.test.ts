@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from './fake-postgrest';
 import type { CompanyScopeCtx } from './companyScope';
-import { draftPostageQtyByDoc, lessDraftPostage, sosGoneByPost } from './so-gone-by-post';
+import { draftQtyByDoc, lessDraftPostage, linesNotPosted, sosGoneByPost } from './so-gone-by-post';
 
 const ctx = { get: (k: string) => (k === 'allowedCompanyIds' ? [1] : k === 'companyId' ? 1 : undefined) } as unknown as CompanyScopeCtx;
 type Do = { id: string; so: string; type: string | null; status?: string; goods: Array<[line: string, qty: number]> };
@@ -73,7 +73,32 @@ test('only goods on DRAFT postage DOs are taken out of what is left to bring', a
     { id: 'P1', so: 'SO-1', type: 'POSTAGE', status: 'DRAFT', goods: [['a', 1]] }, { id: 'P2', so: 'SO-1', type: 'POSTAGE', status: 'LOADED', goods: [['a', 1]] },
     { id: 'L', so: 'SO-1', type: 'LORRY', status: 'DRAFT', goods: [['a', 1]] }, { id: 'N', so: 'SO-1', type: null, status: 'DRAFT', goods: [['a', 1]] },
   ]);
-  const drafted = await draftPostageQtyByDoc(ctx, sb, ['SO-1']);
-  expect(drafted).toEqual(new Map([['SO-1', 1]]));
-  expect(lessDraftPostage(new Map([['SO-1', 4], ['SO-2', 3]]), drafted)).toEqual(new Map([['SO-1', 3], ['SO-2', 3]]));
+  const { postage, lorry } = await draftQtyByDoc(ctx, sb, ['SO-1']);
+  expect([postage, lorry]).toEqual([new Map([['SO-1', 1]]), new Map([['SO-1', 2]])]);
+  expect(lessDraftPostage(new Map([['SO-1', 4], ['SO-2', 3]]), postage, lorry)).toEqual(new Map([['SO-1', 3], ['SO-2', 3]]));
+});
+
+test('goods on a draft postage DO and on a draft lorry DO too stay left for the lorry', () => {
+  const one = new Map([['SO-1', 1]]);
+  expect(lessDraftPostage(one, one, one)).toEqual(one);
+  expect(lessDraftPostage(one, one, new Map())).toEqual(new Map([['SO-1', 0]]));
+});
+
+describe('the goods of a row of the whole order', () => {
+  const lines = [{ id: 'sofa', qty: 1 }, { id: 'a', qty: 3 }];
+  const items: Parameters<typeof world>[0] = [['sofa', 'SO-1', 1], ['a', 'SO-1', 3]];
+  const parcel = (qty: number, over: Partial<Do> = {}): Do => ({ id: 'P', so: 'SO-9', type: 'POSTAGE', goods: [['a', qty]], ...over });
+  const lorry = (type: string | null, a: number): Do => ({ id: 'L', so: 'SO-1', type, status: 'DRAFT', goods: [['sofa', 1], ...(a ? [['a', a] as [string, number]] : [])] });
+
+  test.each(['LORRY', null])('leave out what a parcel took, never what a DO of type %s holds', async (type) => {
+    expect(await linesNotPosted(ctx, world(items, [lorry(type, 0), parcel(3)]), lines)).toEqual([{ id: 'sofa', qty: 1 }]);
+    expect(await linesNotPosted(ctx, world(items, [lorry(type, 0), parcel(2)]), lines)).toEqual([{ id: 'sofa', qty: 1 }, { id: 'a', qty: 1 }]);
+    expect(await linesNotPosted(ctx, world(items, [lorry(type, 2), parcel(3, { status: 'DRAFT' })]), lines)).toEqual([{ id: 'sofa', qty: 1 }, { id: 'a', qty: 2 }]);
+    expect(await linesNotPosted(ctx, world(items, [lorry(type, 1)]), lines)).toEqual(lines);
+  });
+
+  test('a cancelled parcel took nothing, and goods that came back are to be brought again', async () => {
+    expect(await linesNotPosted(ctx, world(items, [parcel(3, { status: 'CANCELLED' })]), lines)).toEqual(lines);
+    expect(await linesNotPosted(ctx, world(items, [parcel(3)], [['P:a', 1, 'RECEIVED']]), lines)).toEqual([{ id: 'sofa', qty: 1 }, { id: 'a', qty: 1 }]);
+  });
 });

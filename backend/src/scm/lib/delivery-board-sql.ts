@@ -151,8 +151,9 @@ SELECT
      FROM dos t WHERE ${lorryDoSql('t')} AND ($2::boolean OR upper(coalesce(t.status::text, '')) <> 'CANCELLED')) AS dos,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM (SELECT id, so_doc_no, status FROM dos WHERE NOT (${lorryDoSql('dos')})) t) AS postage_dos,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM (
-     SELECT i.doc_no, sum(l.qty) AS qty FROM scm.delivery_order_items l JOIN scm.delivery_orders d ON d.id = l.delivery_order_id JOIN items i ON i.line_id = l.so_item_id
-      WHERE NOT (${lorryDoSql('d')}) AND upper(d.status::text) = 'DRAFT' GROUP BY i.doc_no) t) AS postage_drafted,
+     SELECT i.doc_no, coalesce(sum(l.qty) FILTER (WHERE NOT (${lorryDoSql('d')})), 0) AS postage, coalesce(sum(l.qty) FILTER (WHERE ${lorryDoSql('d')}), 0) AS lorry
+       FROM scm.delivery_order_items l JOIN scm.delivery_orders d ON d.id = l.delivery_order_id JOIN items i ON i.line_id = l.so_item_id
+      WHERE upper(d.status::text) = 'DRAFT' GROUP BY i.doc_no HAVING bool_or(NOT (${lorryDoSql('d')}))) t) AS postage_drafted,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM (
      SELECT d.so_doc_no, sum(l.qty) AS qty FROM scm.delivery_order_items l JOIN dos d ON d.id = l.delivery_order_id
       WHERE upper(d.status::text) = 'DRAFT' AND ${lorryDoSql('d')} GROUP BY d.so_doc_no) t) AS drafted,
@@ -208,7 +209,7 @@ type DataRow = {
   products: BoardProductRow[];
   dos: DeliveryOrderExecRow[];
   postage_dos: Array<{ id: string; so_doc_no: string | null; status: string | null }>;
-  postage_drafted: Array<{ doc_no: string; qty: number | string | null }>;
+  postage_drafted: Array<{ doc_no: string; postage: number | string; lorry: number | string }>;
   drafted: Array<{ so_doc_no: string | null; qty: number | string | null }>;
   linked: Array<{ id: string; so_item_id: string | null; qty: number | null; parent_status: string | null; has_parent: boolean }>;
   unlinked: Array<{ id: string; delivery_order_id: string; item_code: string | null; qty: number | null }>;
@@ -346,7 +347,8 @@ export async function loadSoBoardMapsSql(
   }
   const items = foldItems(row.items, row.products);
   const { deliveredByDoc, remainingByDoc: notShipped } = foldDeliverable({ ...row, dos: [...row.dos, ...row.postage_dos] });
-  const remainingByDoc = lessDraftPostage(notShipped, new Map(row.postage_drafted.map((d) => [d.doc_no, Number(d.qty ?? 0)])));
+  const draftQty = (kind: 'postage' | 'lorry') => new Map(row.postage_drafted.map((d) => [d.doc_no, Number(d[kind])]));
+  const remainingByDoc = lessDraftPostage(notShipped, draftQty('postage'), draftQty('lorry'));
   const dos = foldDos(byRank(row.dos, chunkRank(docNos), (d) => d.so_doc_no));
   const draftedByDoc = new Map(row.drafted.map((d) => [String(d.so_doc_no ?? ''), Number(d.qty ?? 0)]));
   const live = new Set(dos.doIds);

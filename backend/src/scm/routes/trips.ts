@@ -1,5 +1,6 @@
 
 import { isPostageDo, lorryDosOnly, postageRefusal } from '../lib/delivery-type';
+import { sosGoneByPost } from '../lib/so-gone-by-post';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono, type Context } from 'hono';
 import { syncTripCrewToDos } from '../lib/trip-crew-sync';
@@ -1169,6 +1170,9 @@ trips.post('/:id/stops', async (c) => {
       if (address == null) address = [dual<string>(r, 'address1'), dual<string>(r, 'address2')].filter(Boolean).join(', ') || null;
     }
   } else if (p.soDocNo) {
+    const byPost = await sosGoneByPost(c, sb, [p.soDocNo]).catch((e: Error) => e);
+    if (byPost instanceof Error) return c.json({ error: 'load_failed', reason: byPost.message }, 500);
+    if (byPost.has(p.soDocNo)) return c.json(postageRefusal([p.soDocNo], 'be put on a trip'), 409);
     const { data: soRow } = await scopeToAllowedCompanies(sb.from('mfg_sales_orders')
       .select('id, local_total_sen, debtor_name, address1, address2').eq('doc_no', p.soDocNo), c).maybeSingle();
     if (soRow) {

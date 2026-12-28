@@ -89,7 +89,8 @@ export const fixtureD1 = {
 };
 
 /** Adds open orders whose goods go by courier: wholly (SO-POST, and SO-POST-2 in the same parcel), beside a lorry DO
- *  (SO-MIX, with one more pillow in a draft parcel), not yet all (SO-LEFT), and come back (SO-BACK). SO-NULL has a DO with an empty delivery type. */
+ *  (SO-MIX, with one more pillow in a draft parcel), not yet all (SO-LEFT), and come back (SO-BACK). SO-NULL has a DO with an empty delivery type. SO-BOTH has a sofa posted
+ *  and a pillow on a draft parcel and on a draft lorry DO too. */
 export function withPostageOrders(tables: Record<string, Row[]>): Record<string, Row[]> {
   const order = (doc: string) => ({ ...so(doc, 'CONFIRMED', '2026-11-15'), delivery_state: 'PENDING_SCHEDULE' });
   const item = (doc: string, n: number, code: string, qty: number): Row => ({ ...line(doc), id: `li-${doc}-${n}`, item_code: code, item_group: code === 'SOFA-1' ? 'SOFA' : 'ACCESSORY', qty, line_no: n, company_id: 1 });
@@ -99,20 +100,23 @@ export function withPostageOrders(tables: Record<string, Row[]>): Record<string,
   });
   const [early, late] = ['2026-02-01T00:00:00.000Z', '2026-03-01T00:00:00.000Z'];
   const added: Record<string, Row[]> = {
-    mfg_sales_orders: ['SO-POST', 'SO-POST-2', 'SO-MIX', 'SO-LEFT', 'SO-BACK', 'SO-NULL'].map(order),
+    mfg_sales_orders: ['SO-POST', 'SO-POST-2', 'SO-MIX', 'SO-LEFT', 'SO-BACK', 'SO-NULL', 'SO-BOTH'].map(order),
     mfg_sales_order_items: [
       item('SO-POST', 1, 'PILLOW', 2), item('SO-POST-2', 1, 'PILLOW', 1), item('SO-MIX', 1, 'SOFA-1', 1), item('SO-MIX', 2, 'PILLOW', 3),
       item('SO-LEFT', 1, 'SOFA-1', 1), item('SO-LEFT', 2, 'PILLOW', 1), item('SO-BACK', 1, 'PILLOW', 1), item('SO-NULL', 1, 'SOFA-1', 1),
+      item('SO-BOTH', 1, 'SOFA-1', 1), item('SO-BOTH', 2, 'PILLOW', 1),
     ],
     delivery_orders: [
       ship('p-post', 'SO-POST', 'LOADED', 'POSTAGE', early), ship('l-mix', 'SO-MIX', 'LOADED', 'LORRY', early), ship('p-mix', 'SO-MIX', 'DRAFT', 'POSTAGE', late),
       ship('p-left', 'SO-LEFT', 'LOADED', 'POSTAGE', early), ship('p-back', 'SO-BACK', 'LOADED', 'POSTAGE', early), ship('l-null', 'SO-NULL', 'LOADED', null, early),
+      ship('p-both', 'SO-BOTH', 'LOADED', 'POSTAGE', early), ship('p-both-2', 'SO-BOTH', 'DRAFT', 'POSTAGE', early), ship('l-both', 'SO-BOTH', 'DRAFT', 'LORRY', late),
     ],
     delivery_order_items: [
       goods('p-post', 'LOADED', 'POSTAGE', 'li-SO-POST-1', 'PILLOW', 2), goods('p-post', 'LOADED', 'POSTAGE', 'li-SO-POST-2-1', 'PILLOW', 1),
       goods('l-mix', 'LOADED', 'LORRY', 'li-SO-MIX-1', 'SOFA-1', 1), goods('p-mix', 'DRAFT', 'POSTAGE', 'li-SO-MIX-2', 'PILLOW', 1),
       goods('p-left', 'LOADED', 'POSTAGE', 'li-SO-LEFT-2', 'PILLOW', 1), goods('p-back', 'LOADED', 'POSTAGE', 'li-SO-BACK-1', 'PILLOW', 1),
       goods('l-null', 'LOADED', null, 'li-SO-NULL-1', 'SOFA-1', 1),
+      goods('p-both', 'LOADED', 'POSTAGE', 'li-SO-BOTH-1', 'SOFA-1', 1), goods('p-both-2', 'DRAFT', 'POSTAGE', 'li-SO-BOTH-2', 'PILLOW', 1), goods('l-both', 'DRAFT', 'LORRY', 'li-SO-BOTH-2', 'PILLOW', 1),
     ],
     delivery_returns: [{ id: 'ret-back', status: 'RECEIVED' }],
     delivery_return_items: [{ id: 'ri-back', delivery_return_id: 'ret-back', do_item_id: 'dl-p-back-li-SO-BACK-1', qty_returned: 1, company_id: 1, parent: { status: 'RECEIVED' } }],
@@ -123,10 +127,10 @@ export function withPostageOrders(tables: Record<string, Row[]>): Record<string,
 }
 
 /** The delivery orders the board shows for the orders `withPostageOrders` adds: order, delivery orders on its rows, goods left for a lorry. */
-export const POSTAGE_BOARD = { 'SO-BACK': [[null, 1]], 'SO-LEFT': [[null, 1]], 'SO-MIX': [['DO-l-mix', 2], [null, 2]], 'SO-NULL': [['DO-l-null', 0]] };
+export const POSTAGE_BOARD = { 'SO-BACK': [[null, 1]], 'SO-LEFT': [[null, 1]], 'SO-MIX': [['DO-l-mix', 2], [null, 2]], 'SO-NULL': [['DO-l-null', 0]], 'SO-BOTH': [['DO-l-both', 1]] };
 export function postageBoardOf(orders: ReadonlyArray<Record<string, unknown>>): Record<string, unknown[][]> {
   const out: Record<string, unknown[][]> = {};
-  for (const o of orders) if (/^SO-(POST|MIX|LEFT|BACK|NULL)/.test(String(o.so_doc_no))) (out[String(o.so_doc_no)] ??= []).push([(o.delivery_orders as Array<{ do_number: string }>).map((d) => d.do_number).join() || null, o.remaining_qty]);
+  for (const o of orders) if (/^SO-(POST|MIX|LEFT|BACK|NULL|BOTH)/.test(String(o.so_doc_no))) (out[String(o.so_doc_no)] ??= []).push([(o.delivery_orders as Array<{ do_number: string }>).map((d) => d.do_number).join() || null, o.remaining_qty]);
   return out;
 }
 

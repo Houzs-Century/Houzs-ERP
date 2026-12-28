@@ -119,7 +119,7 @@ import { dateOrNull } from '../lib/date-coerce';
 import { echoTripCrew, echoAssrCrew } from '../lib/trip-crew-echo';
 import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, takeAssrLegOffRun, assrLegHasDriver, staleRunOfDo, assignDoCrew, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
 import { isPostageDo, lorryDosOnly, postageRefusal } from '../lib/delivery-type';
-import { sosGoneByPost } from '../lib/so-gone-by-post';
+import { linesNotPosted, sosGoneByPost } from '../lib/so-gone-by-post';
 import { grantedDo, orDocs, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate } from '../lib/do-own-date';
 import { countDeliveredPerDo } from '../lib/delivery-board-split';
 import { linesOfRow } from '../lib/delivery-row-lines';
@@ -1066,8 +1066,7 @@ deliveryPlanning.get('/:docNo/lines', async (c) => {
     .order('created_at', { ascending: true });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const part = (c.req.query('part') ?? '').trim();
-  if (!part) return c.json({ items: items ?? [] });
-  const own = await linesOfRow(c, sb, docNo, part, items ?? []).catch((e: Error) => e.message);
+  const own = await (part ? linesOfRow(c, sb, docNo, part, items) : linesNotPosted(c, sb, items)).catch((e: Error) => e.message);
   if (typeof own === 'string') return c.json({ error: 'load_failed', reason: own }, 500);
   return c.json({ items: own });
 });

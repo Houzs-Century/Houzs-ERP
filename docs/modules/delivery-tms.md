@@ -79,7 +79,7 @@ Dates and state
 
 Postage DOs (spx-03)
 - Nothing about the company's lorries reads a DO with `delivery_type` POSTAGE: the board, trips, packing and loading lists, capacity, live lorry, on time, own-fleet and 3PL cost. Read through `lorryDosOnly` / `lorryDoSql` (`lib/delivery-type.ts`); an empty type is a lorry DO, so never write a plain "not equal POSTAGE".
-- An SO whose goods all go by courier has no board row (`so-gone-by-post.ts`, the same rule as `by_post` in `BOARD_HEAD_SQL`): goods on a postage DO, no lorry DO, nothing left over. Otherwise it shows its lorry DOs and the goods left, less those on a draft postage DO.
+- An SO whose goods all go by courier has no board row (`so-gone-by-post.ts`, the same rule as `by_post` in `BOARD_HEAD_SQL`): goods on a postage DO, no lorry DO, nothing left over. Otherwise it shows its lorry DOs and the goods left, less those on a draft postage DO that no draft lorry DO holds too; the goods a row opens to leave out what was posted (`linesNotPosted`). A trip stop by SO number and the delivery agent's load plans follow the same rule.
 
 Region and zone
 - Region comes from `customer_state` (fallback `customer_country`), normalised (`normState`), mapped via `scm.delivery_planning_regions` + `scm.state_delivery_regions`; unmapped -> KL if configured else first active; empty config -> fallback KL/SEL, Northern, Southern, East Coast, EM. Same function for all four row types. Postcode never decides region.
