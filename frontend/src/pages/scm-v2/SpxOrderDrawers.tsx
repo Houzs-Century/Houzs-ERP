@@ -17,7 +17,7 @@ const INPUT = 'h-9 rounded-md border bg-surface px-2.5 text-[13px] text-ink outl
 const TH = 'border-b border-border px-3 py-2 text-left text-[11.5px] font-semibold text-ink';
 const TD = 'border-b border-border-subtle px-3 py-2 align-top text-[12.5px] text-ink';
 
-const Drawer = ({ title, onClose, footer, children }: { title: string; onClose: () => void; footer: ReactNode; children: ReactNode }) => createPortal(
+export const Drawer = ({ title, onClose, footer, children }: { title: string; onClose: () => void; footer: ReactNode; children: ReactNode }) => createPortal(
   <ResizableDrawer onClose={onClose} title={title} ariaLabel={title} storageKey="spx-orders-width" defaultWidth={720} minWidth={560} footer={<div className="flex items-center justify-end gap-2">{footer}</div>}>
     <div className="space-y-3 p-4">{children}</div>
   </ResizableDrawer>, document.body);
