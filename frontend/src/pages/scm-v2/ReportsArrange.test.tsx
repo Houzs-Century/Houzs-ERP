@@ -7,7 +7,10 @@
      • Undo back to exactly the layout there was; a save refused puts the row back and says why;
      • who may not arrange has no grip, is told nothing of it and the layout is not even read; nor on a phone, nor while
        Layout is open;
-     • a report read on a layout saved later than this browser's, by somebody else, is shown on that one;
+     • a report read on a layout saved later than this browser's, by somebody else, is shown on that one, and one put back to
+       the chart's own is read again;
+     • its rows stand in the layout's order, whichever of its columns has them; where the layout is not read, one that comes to
+       nothing in the Total stands where the months alone put it;
      • the Cash Flow: with its forecasts, by debtor / creditor, in Total and its Excel, and a line taking the Settlement /
        Deposit split of the group it goes into; a department's showrooms; the Balance Sheet's forecast months, and its first
        move, when no layout is saved yet, which says what that means.
@@ -58,7 +61,7 @@ const TREES: Record<'pnl' | 'balance_sheet' | 'rp', Layout> = {
       ],
     },
   },
-  balance_sheet: { version: 1, blocks: { assets: [group('bank', [account('310-0010'), account('310-0020')]), group('owed', [account('330-0000')]), account('320-0000')], liabilities: [account('400-0000')], equity: [account('100-0000')] } },
+  balance_sheet: { version: 1, blocks: { assets: [group('bank', [account('310-0010'), account('310-0020')]), group('owed', [account('330-0000')]), account('320-0000'), account('325-0000')], liabilities: [account('400-0000')], equity: [account('100-0000')] } },
   rp: {
     version: 1,
     blocks: {
@@ -66,7 +69,7 @@ const TREES: Record<'pnl' | 'balance_sheet' | 'rp', Layout> = {
         group('in', [group('customers', [account('300-0000', 'in')]), account('590-0000', 'in')], { flow: 'in' }),
         group('out', [
           group('purchases', [account('601-0001', 'out')], { split: { settlement: 1, deposit: 0 } }), group('office', [account('900-A004', 'out'), account('900-S100', 'out')], { split: { settlement: 0, deposit: 1 } }),
-          account('900-P001', 'out'),
+          account('900-P001', 'out'), account('900-T005', 'out'),
         ], { flow: 'out' }),
         { kind: 'subtotal', id: 'net', label: 'Net cash' },
         group('funding', [account('350-0000', 'net')], { flow: 'in' }),
@@ -95,7 +98,8 @@ const total = (lines: LaidLine[]) => lines.reduce((sum, l) => sum + l.amountSen,
 const PNL_BOOKS: Books = {
   '500-0001': ['SALES', 900_000, 800_000, 700_000, 600_000], '601-0001': ['PURCHASES', 400_000, 300_000, 350_000, 200_000], '599-0000': ['SUNDRY INCOME', 1_000, 0, 2_000, 0],
   '900-A004': ['ADVERTISEMENT', 6_000, 2_500, 0, 4_000], '900-B003': ['BOOTH SET UP', 0, 85_000, 0, 0], '900-D100': ['DIRECTOR', 41_000, 41_000, 41_000, 41_000], '900-P001': ['PRINTING', 0, 0, 5_000, 0],
-  '900-R004': ['WAREHOUSE', 18_000, 18_000, 18_000, 18_000], '900-R009': ['SHOWROOM', 22_000, 0, 0, 22_000], '900-S100': ['SALARY', 51_000, 52_000, 53_000, 0], '900-U014': ['UPKEEP OF LORRY', 0, 2_000, 0, 0],
+  '900-R004': ['WAREHOUSE', 18_000, 18_000, 18_000, 18_000], '900-R009': ['SHOWROOM', 22_000, 0, 0, 22_000], '900-S100': ['SALARY', 51_000, 52_000, 53_000, 0],
+  '900-T009': ['TOLL', 0, 700, 0, -700], '900-U014': ['UPKEEP OF LORRY', 0, 2_000, 0, 0],
 };
 const EXPENSES = Object.keys(PNL_BOOKS).filter((c) => c.startsWith('900-'));
 const pnl = (from: string, to: string, codes = EXPENSES) => {
@@ -116,13 +120,13 @@ const pnl = (from: string, to: string, codes = EXPENSES) => {
 };
 
 const BALANCES: Books = {
-  '310-0010': ['BANK ONE', 500, 100, 100, 100], '310-0020': ['BANK TWO', 90, 0, 0, 0], '320-0000': ['CASH', 0, 40, 0, 0], '330-0000': ['STOCK', 300, 0, 60, 0],
+  '310-0010': ['BANK ONE', 500, 100, 100, 100], '310-0020': ['BANK TWO', 90, 0, 0, 0], '320-0000': ['CASH', 0, 0, 40, 0], '325-0000': ['DEPOSITS PAID', 8, 0, -8, 0], '330-0000': ['STOCK', 300, 0, 60, 0],
   '340-0000': ['PREPAID', 0, 0, 70, 0], '400-0000': ['CREDITORS', 200, 10, 20, 30], '410-0000': ['ACCRUALS', 0, 5, 5, 5], '100-0000': ['CAPITAL', 600, 0, 0, 0],
 };
 const balance = (asOf: string) => {
   const kept = on('balance_sheet');
   const block = (b: string, codes: string[]) => linesOf(BALANCES, codes, '2026-09', asOf);
-  const by = { assets: block('assets', ['310-0010', '310-0020', '320-0000', '330-0000', '340-0000']), liabilities: block('liabilities', ['400-0000', '410-0000']), equity: block('equity', ['100-0000']) };
+  const by = { assets: block('assets', ['310-0010', '310-0020', '320-0000', '325-0000', '330-0000', '340-0000']), liabilities: block('liabilities', ['400-0000', '410-0000']), equity: block('equity', ['100-0000']) };
   const base = total(by.assets);
   return {
     ...by,
@@ -134,7 +138,7 @@ const balance = (asOf: string) => {
 const IN: Books = { '300-0000': ['ACCOUNT RECEIVABLE', 700, 600, 500, 400], '590-0000': ['OTHER INCOME', 0, 7, 0, 0], '350-0000': ['RELATED COMPANY', 90, 0, 0, 0] };
 const OUT: Books = {
   '350-0000': ['RELATED COMPANY', 0, 30, 0, 0], '601-0001': ['PURCHASES', 300, 0, 200, 100], '900-A004': ['ADVERTISEMENT', 6, 5, 0, 4], '900-P001': ['PRINTING', 0, 0, 8, 0],
-  '900-S100': ['SALARY', 51, 52, 53, 54], '900-U014': ['UPKEEP OF LORRY', 0, 2, 0, 0],
+  '900-S100': ['SALARY', 51, 52, 53, 54], '900-T005': ['TRAVELLING', 0, 3, 0, -3], '900-U014': ['UPKEEP OF LORRY', 0, 2, 0, 0],
 };
 const cash = (from: string, to: string, party: boolean, refs: boolean, scale = 1) => {
   const { blocks, stored, asOf } = on('rp');
@@ -171,8 +175,8 @@ const cashForecast = (party: boolean): CashFlowForecast => {
 };
 
 const leavesOf = (nodes: LaidNode[]): LaidNode[] => nodes.flatMap((n) => (n.kind === 'account' ? [n] : leavesOf(n.children)));
-const againOn = <B extends string>(tree: Record<B, unknown>): Record<B, LaidNode[]> => Object.fromEntries(Object.entries(tree).map(([block, nodes]) => {
-  const leaves = leavesOf(nodes as LaidNode[]);
+const againOn = <B extends string>(tree: Record<B, unknown>, without: string[] = []): Record<B, LaidNode[]> => Object.fromEntries(Object.entries(tree).map(([block, nodes]) => {
+  const leaves = leavesOf(nodes as LaidNode[]).filter((n) => !without.includes(n.code ?? ''));
   const lines = leaves.filter((n) => n.code).sort((a, b) => (a.code! < b.code! ? -1 : 1)).map((n): LaidLine => ({ code: n.code!, name: '', label: n.label, key: n.key ?? n.code!, amountSen: n.amountSen, cells: n.cells! }));
   return [block, [...layOutBlock(on('pnl').blocks[block] ?? [], lines, 1, null), ...leaves.filter((n) => !n.code)]];
 })) as Record<B, LaidNode[]>;
@@ -238,7 +242,7 @@ const answer = async (path: string, init?: { method?: string; body?: string }): 
   if (path.startsWith('/accounting/forecast/fairs?')) return FAIRS;
   const world = sells === 'fairs' ? { ...fixture, plan: { ...fixture.plan, showrooms: null } } : showrooms;
   if (path.startsWith('/acc-events/departments/plan?')) return world.plan;
-  if (path.startsWith('/acc-events/departments/all?')) return { ...fixture.all, layoutAsOf: on('pnl').asOf, blocks: againOn(fixture.all.blocks) };
+  if (path.startsWith('/acc-events/departments/all?')) return { ...fixture.all, layoutAsOf: on('pnl').asOf, blocks: againOn(fixture.all.blocks, from.slice(0, 7) === to.slice(0, 7) ? ['900-B003'] : ['900-T005']) };
   if (path.startsWith('/acc-events/departments/dept?')) return department((world as unknown as Record<string, { tree: object }>)[said.get('d')!]!);
   throw new Error(`unexpected read ${path}`);
 };
@@ -296,17 +300,40 @@ const opened = async (page: Pick<Page, 'open' | 'line' | 'group'>) => {
   await act(async () => {});
 };
 const printed = (): Array<[id: string, text: string]> => [...document.querySelectorAll<HTMLElement>('tbody tr[data-row]')].map((tr) => [tr.dataset.row!, [...tr.children].map((c) => c.textContent).join(' | ')]);
+const NOTHING_IN_THE_TOTAL = /900-T005|900-T009|325-0000/;
+const samePageWithoutTheLayout = (rows: ReturnType<typeof printed>, want: ReturnType<typeof printed>) => {
+  expect([...rows].sort()).toEqual([...want].sort());
+  const sure = (list: typeof rows) => list.filter(([id]) => !NOTHING_IN_THE_TOTAL.test(id));
+  expect(sure(rows)).toEqual(sure(want));
+};
+const allRead = async () => {
+  for (let i = 0; i < 2; i += 1) {
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    await act(async () => {});
+  }
+};
 const readAgain = async () => {
   const before = asked.length;
   await act(async () => { await client.invalidateQueries(); });
-  await waitFor(() => expect(client.isFetching()).toBe(0));
-  await act(async () => {});
+  await allRead();
   expect(asked.length).toBeGreaterThan(before);
 };
 const figuresRead = (page: Page) => asked.filter((a) => page.figures.test(a));
 const laidByTheServer = () => client.getQueryCache().findAll({ predicate: (q) => /^(report-(pnl|bs|rp)|acc-events)/.test(String(q.queryKey[0])) && q.queryKey[2] !== 'plan' });
 const layoutsAsked = () => asked.filter((a) => a.includes('/layout?'));
+const keysOf = (items: readonly LayoutItem[]): string[] => items.flatMap((it) => (it.kind === 'category' ? [it.id, ...keysOf(it.children)] : [it.kind === 'account' ? `acc:${it.code}` : it.id]));
+const inTheLayoutsOrder = (page: Page) => {
+  const keys = keysOf(server.layouts[page.report]!.tree.blocks[BLOCK[page.report]]!);
+  const there = rowIds().map((id) => id.replace(/^(blk:|expenses[|:]|(in|out|net):(?=acc:))/, '')).filter((id) => keys.includes(id));
+  expect(there.length).toBeGreaterThan(5);
+  expect(there).toEqual(keys.filter((k) => there.includes(k)));
+};
 const outline = (report: Page['report']) => shape(server.layouts[report]!.tree.blocks[BLOCK[report]]!);
+const reset = async (report: ReportKey) => {
+  const { result } = renderHook(() => useResetReportLayout(report), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  await act(async () => { await result.current.mutateAsync(); });
+  await allRead();
+};
 const notified = () => notify.mock.calls.map(([o]) => o as { title: string; body: string });
 const HINT = /^Drag .* saves at once, for /;
 
@@ -341,6 +368,24 @@ describe.each(Object.entries(PAGES))('%s', (_name, page) => {
     await readAgain();
     expect(printed()).toEqual(after);
     expect(server.puts).toHaveLength(1);
+  });
+
+  test("its rows stand in the layout's order, whichever month has them, also once moved", async () => {
+    await opened(page);
+    inTheLayoutsOrder(page);
+    await drag(page.group, page.before, 0.1);
+    inTheLayoutsOrder(page);
+  });
+
+  test("back to the chart's own layout, which is no later one, it is read again on it", async () => {
+    await opened(page);
+    const before = printed();
+    await drag(page.line, page.above, 0.2);
+    const reads = figuresRead(page).length;
+    await reset(page.report);
+    expect(printed()).toEqual(before);
+    expect(figuresRead(page).length).toBeGreaterThan(reads);
+    expect(screen.getByText(/No layout is saved yet/)).toBeTruthy();
   });
 
   test('a whole group goes before another with all it holds, then back by Undo to exactly the layout there was', async () => {
@@ -394,7 +439,7 @@ describe.each(Object.entries(PAGES))('%s', (_name, page) => {
     auth.arrange = false;
     asked = [];
     await opened(page);
-    expect(printed()).toEqual(asArranger);
+    samePageWithoutTheLayout(printed(), asArranger);
     expect(draggable()).toEqual([]);
     expect(screen.queryByText(HINT)).toBeNull();
     expect(layoutsAsked()).toEqual([]);
@@ -410,7 +455,7 @@ describe.each(Object.entries(PAGES))('%s', (_name, page) => {
     server.layouts[page.report] = { tree: theirs, at: '2026-12-15T03:59:00.000Z' };
     const askedFor = layoutsAsked().length;
     await act(async () => { await client.invalidateQueries({ predicate: (q) => !String(q.queryKey[0]).includes('layout') }); });
-    await waitFor(() => expect(client.isFetching()).toBe(0));
+    await allRead();
     expect(layoutsAsked()).toHaveLength(askedFor + 1);
     const there = printed();
     await readAgain();
@@ -418,7 +463,7 @@ describe.each(Object.entries(PAGES))('%s', (_name, page) => {
     server.unread = true;
     server.layouts[page.report] = { tree: TREES[page.report], at: '2026-12-15T03:59:30.000Z' };
     await readAgain();
-    expect(printed()).toEqual(first);
+    samePageWithoutTheLayout(printed(), first);
     expect(draggable()).toEqual([]);
     server.unread = false;
     server.layouts[page.report] = { tree: theirs, at: '2026-12-15T03:59:45.000Z' };
@@ -451,7 +496,7 @@ describe('the Cash Flow', () => {
     expect(totalThenEachMonth('out:acc:900-P001').slice(0, 5)).toEqual(['0.08', '', '', '', '0.08']);
     await drag('out:acc:900-A004', 'total:blk:out', 0.2);
     expect(totalThenEachMonth('out:acc:900-A004').filter(Boolean)).toEqual(['0.15', 'both 0.04', 'both 0.05', 'both 0.06']);
-    expect(rowIds().slice(rowIds().indexOf('out:acc:900-S100'), rowIds().indexOf('total:blk:out') + 1)).toEqual(['out:acc:900-S100', 'total:office', 'out:acc:900-A004', 'total:blk:out']);
+    expect(rowIds().slice(rowIds().indexOf('out:acc:900-S100'), rowIds().indexOf('total:blk:out') + 1)).toEqual(['out:acc:900-S100', 'total:office', 'out:acc:900-T005', 'out:acc:900-A004', 'total:blk:out']);
     const there = printed();
     await readAgain();
     expect(printed()).toEqual(there);
@@ -470,7 +515,7 @@ describe('the Cash Flow', () => {
     const there = printed();
     await readAgain();
     expect(printed()).toEqual(there);
-    expect(outline('rp')).toEqual([{ in: [{ customers: ['300-0000'] }, '590-0000'] }, { funding: ['350-0000'] }, 'net', { out: [{ purchases: ['601-0001'] }, { office: ['900-A004', '900-S100'] }, '900-P001'] }]);
+    expect(outline('rp')).toEqual([{ in: [{ customers: ['300-0000'] }, '590-0000'] }, { funding: ['350-0000'] }, 'net', { out: [{ purchases: ['601-0001'] }, { office: ['900-A004', '900-S100'] }, '900-P001', '900-T005'] }]);
   });
 
   test('with its forecasts: every column of it follows, and it is read once', async () => {
@@ -481,14 +526,17 @@ describe('the Cash Flow', () => {
     const before = new Map(printed());
     await drag('out:acc:900-P001', 'out:acc:900-S100', 0.2);
     await drag('office', 'purchases', 0.1);
+    await drag('out:acc:900-S100', 'total:blk:out', 0.5);
     expect(rowIds().slice(rowIds().indexOf('blk:out'), rowIds().indexOf('total:blk:out') + 1)).toEqual([
-      'blk:out', 'office', 'out:acc:900-A004', 'out:acc:900-P001', 'out:acc:900-S100', 'total:office', 'purchases', 'out:acc:601-0001', 'total:blk:out',
+      'blk:out', 'office', 'out:acc:900-A004', 'out:acc:900-P001', 'total:office', 'purchases', 'out:acc:601-0001', 'out:acc:900-T005', 'out:acc:900-S100', 'total:blk:out',
     ]);
-    for (const id of ['out:acc:900-S100', 'out:acc:601-0001', 'net:surplus', 'bal:closing']) expect(printed().find(([x]) => x === id)![1]).toBe(before.get(id));
+    for (const id of ['out:acc:900-T005', 'out:acc:601-0001', 'net:surplus', 'bal:closing']) expect(printed().find(([x]) => x === id)![1]).toBe(before.get(id));
     expect(asked.filter((a) => a.includes('cash-flow-forecast'))).toHaveLength(1);
     const there = printed();
     await readAgain();
     expect(printed()).toEqual(there);
+    await reset('rp');
+    expect(new Map(printed())).toEqual(before);
   });
 
   test("by debtor / creditor a customer is no line to hold; what is let go behind the customers goes behind their account", async () => {
@@ -533,6 +581,8 @@ describe('the Cash Flow', () => {
     await drag('office', 'purchases', 0.1);
     expect(bar()).not.toBeNull();
     press('Layout');
+    press('Layout');
+    expect(draggable()).toContain('office');
     expect(bar()).toBeNull();
   });
 
@@ -572,7 +622,7 @@ describe('the Balance Sheet', () => {
     await waitFor(() => expect(rowIds()).toContain('owed'));
     expect(await screen.findByText(NONE)).toBeTruthy();
     await drag('acc:340-0000', 'owed', 0.1);
-    expect(outline('balance_sheet')).toEqual([{ bank: ['310-0010', '310-0020'] }, '340-0000', { owed: ['330-0000'] }, '320-0000']);
+    expect(outline('balance_sheet')).toEqual([{ bank: ['310-0010', '310-0020'] }, '340-0000', { owed: ['330-0000'] }, '320-0000', '325-0000']);
     expect(screen.queryByText(NONE)).toBeNull();
     expect(screen.getByText(HINT)).toBeTruthy();
     const there = printed();
@@ -586,12 +636,15 @@ describe('the Balance Sheet', () => {
     fireEvent.click(await screen.findByRole('switch', { name: 'Forecast' }));
     await waitFor(() => expect(screen.getAllByRole('columnheader').some((h) => /^Jan 2027/.test(h.textContent))).toBe(true));
     await act(async () => {});
+    const before = printed();
     await drag('acc:320-0000', 'acc:310-0020', 0.2);
     expect(rowIds().slice(0, 6)).toEqual(['blk:assets', 'bank', 'acc:310-0010', 'acc:320-0000', 'acc:310-0020', 'total:bank']);
     expect(asked.filter((a) => a.includes('balance-sheet-forecast'))).toHaveLength(1);
     const there = printed();
     await readAgain();
     expect(printed()).toEqual(there);
+    await reset('balance_sheet');
+    expect(printed()).toEqual(before);
   });
 });
 
@@ -608,18 +661,4 @@ test("a department's showrooms: the ticked ones' figures go with the line", asyn
   const there = printed();
   await readAgain();
   expect(printed()).toEqual(there);
-});
-
-test("back to the chart's own layout, which is no later one, the report is read again on it", async () => {
-  const page = PAGES['the P&L by month']!;
-  await opened(page);
-  const before = printed();
-  await drag(page.line, page.above, 0.2);
-  const reads = figuresRead(page).length;
-  const { result } = renderHook(() => useResetReportLayout('pnl'), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
-  await act(async () => { await result.current.mutateAsync(); });
-  await waitFor(() => expect(client.isFetching()).toBe(0));
-  expect(printed()).toEqual(before);
-  expect(figuresRead(page).length).toBeGreaterThan(reads);
-  expect(screen.getByText(/No layout is saved yet/)).toBeTruthy();
 });

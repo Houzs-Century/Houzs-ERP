@@ -55,7 +55,7 @@ describe("lines in the layout's order", () => {
   const acc = (code: string, depth: number, more: Partial<StatementLine> = {}) => line(`acc:${code}`, depth, { code, ...more });
 
   test("each group's own lines, the account it stands for first; what no layout places keeps its place", () => {
-    const layout: Layout = { version: 1, blocks: { expenses: [group('pay', [at('900-S001'), at('900-S002')], { code: '900-S000' }), at('900-A001'), group('office', [at('900-U001')])] } };
+    const layout: Layout = { version: 1, blocks: { expenses: [group('pay', [at('900-S001'), at('900-S002')], { code: '900-S000' }), at('900-A001'), group('office', [at('900-U001')]), group('unseen', [at('900-X001'), at('900-X002')], { hiddenFor: [1] })] } };
     const lines = [
       line('blk:expenses', 0, { kind: 'block' }), line('fairs:expenses', 1, { kind: 'category' }), line('fair:rental', 2),
       line('office', 1, { kind: 'category' }), acc('900-U001', 2), acc('900-A001', 1),

@@ -5,11 +5,11 @@
    group in itself; and that whatever is held anywhere lands where the mark said, as deep as it said. */
 import { describe, expect, test } from 'vitest';
 import { lineOfId, type ForecastAccount } from '../../../vendor/shared/forecast-pnl';
-import { accountKey, withMove, type Layout, type LayoutItem } from '../../../vendor/scm/lib/report-layout';
+import { accountKey, withMove, type Flow, type Layout, type LayoutItem } from '../../../vendor/scm/lib/report-layout';
 import { forecastBlocks } from '../forecastRows';
 import { forecastTableRows } from '../forecastTable';
 import type { GridRow } from './FinanceGrid';
-import { heldRow, laidRows as laidRowsOf, spotAt, type DropSpot, type LaidRow } from './layoutDrop';
+import { heldRow, laidRows as laidRowsOf, spotAt, type DropSpot, type LaidRow, type TableRow } from './layoutDrop';
 import { gridRows, withGrips } from './tableRows';
 
 const COMPANY = 1;
@@ -211,5 +211,62 @@ describe('what the mark says is where it lands', () => {
       else expect(prev, said).toBe(row);
     }
     expect(landed).toBeGreaterThan(from.block === 'expenses' ? 30 : 3);
+  });
+});
+
+describe('on the Cash Flow', () => {
+  const at = (code: string, flow: Flow): LayoutItem => ({ kind: 'account', code, flow });
+  const section = (id: string, flow: 'in' | 'out', children: LayoutItem[], more: object = {}): LayoutItem => ({ kind: 'category', id, label: id, flow, children, ...more });
+  const CASH: Layout = {
+    version: 1,
+    blocks: {
+      accounts: [
+        section('in', 'in', [at('590-0000', 'in')]), { kind: 'subtotal', id: 'sum', label: 'Sum' }, section('out', 'out', [at('900-A001', 'out')]),
+        section('funding', 'in', [at('350-0000', 'net')]), section('unseen', 'in', [at('351-0000', 'net')], { hiddenFor: [COMPANY] }),
+      ],
+    },
+  };
+  const top = (id: string): TableRow => ({ id, depth: 0, label: id, node: id.replace(/^blk:/, ''), line: null });
+  const money = (id: string): TableRow => { const [flow, , code] = id.split(':') as [Flow, string, string]; return { id, depth: 1, label: code, node: id, line: { code, flow, part: false } }; };
+  const rows = [
+    top('blk:in'), money('in:acc:590-0000'), top('sum'), top('blk:out'), money('out:acc:900-A001'), top('blk:funding'), money('net:acc:350-0000'),
+    top('blk:unassigned:in'), money('in:acc:351-0000'), money('in:acc:591-0000'), top('blk:unassigned:out'), money('out:acc:351-0000'), money('out:acc:900-X001'),
+  ];
+  const there = laidRowsOf('rp', rows, CASH, { names: new Map(), parties: false });
+  const to = (held: string, over: string, part = 0.5): DropSpot | null => spotAt(there, CASH, heldRow(there, held)!, over, part, () => true);
+  const OUT_OF_IT = { to: 'unassigned', mark: 'on', depth: 0 };
+
+  test('a section goes before another by its title and behind it by its total, on either side of a subtotal, and last by the title of what is unassigned', () => {
+    for (const part of [0.1, 0.9]) {
+      expect(to('blk:funding', 'blk:out', part)).toEqual({ to: before('out'), mark: 'above', depth: 0 });
+      expect(to('blk:in', 'total:blk:out', part)).toEqual({ to: before('funding'), mark: 'below', depth: 0 });
+      for (const side of ['in', 'out']) expect(to('blk:in', `blk:unassigned:${side}`, part)).toEqual({ to: END, mark: 'above', depth: 0 });
+      expect(to('blk:in', 'total:blk:unassigned:in', part)).toBeNull();
+      expect(to('blk:in', 'out:acc:900-A001', part)).toBeNull();
+    }
+    expect(to('blk:funding', 'sum', 0.2)).toEqual({ to: before('sum'), mark: 'above', depth: 0 });
+    expect(to('blk:funding', 'sum', 0.8)).toEqual({ to: before('out'), mark: 'below', depth: 0 });
+    expect(to('sum', 'blk:funding', 0.8)).toEqual({ to: before('funding'), mark: 'above', depth: 0 });
+  });
+
+  test('a line leaves the layout by the Unassigned its own money is in, one of both by either; never beside a subtotal', () => {
+    expect(to('in:acc:590-0000', 'blk:unassigned:in')).toEqual(OUT_OF_IT);
+    expect(to('in:acc:590-0000', 'blk:unassigned:out')).toBeNull();
+    expect(to('in:acc:590-0000', 'out:acc:900-X001')).toBeNull();
+    expect(to('out:acc:900-A001', 'blk:unassigned:out')).toEqual(OUT_OF_IT);
+    expect(to('out:acc:900-A001', 'blk:unassigned:in')).toBeNull();
+    expect(to('out:acc:900-A001', 'in:acc:591-0000')).toBeNull();
+    for (const side of ['in', 'out']) expect(to('net:acc:350-0000', `blk:unassigned:${side}`)).toEqual(OUT_OF_IT);
+    for (const part of [0.1, 0.9]) expect(to('in:acc:590-0000', 'sum', part)).toBeNull();
+  });
+
+  test('a line of both placed in a section this company does not show is two under Unassigned, either of them the one line it is', () => {
+    const placed = at('351-0000', 'net');
+    for (const id of ['in:acc:351-0000', 'out:acc:351-0000']) expect(heldRow(there, id)).toMatchObject({ kind: 'loose', item: placed });
+    expect(heldRow(there, 'in:acc:591-0000')).toMatchObject({ kind: 'loose', item: at('591-0000', 'in') });
+    const spotOf = to('out:acc:351-0000', 'net:acc:350-0000', 0.2)!;
+    expect(withMove(CASH, { block: 'accounts', item: placed, to: spotOf.to })!.blocks.accounts!.slice(3)).toEqual([
+      section('funding', 'in', [placed, at('350-0000', 'net')]), section('unseen', 'in', [], { hiddenFor: [COMPANY] }),
+    ]);
   });
 });
