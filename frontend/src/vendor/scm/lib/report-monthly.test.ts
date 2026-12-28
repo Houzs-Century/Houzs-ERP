@@ -64,6 +64,14 @@ describe('mergeColumns', () => {
     expect(merged[2]!.cells).toEqual({ '2026-09': { amountSen: -15, pct: null }, '2026-08': { amountSen: 15, pct: null } });
   });
 
+  test('a line or a group only a later column has never splits a group: what follows in the group it goes behind stays in it', () => {
+    const merged = mergeColumns([
+      { key: 'actual', lines: [line('blk', 0, 0, 'block'), line('pay', 3, 1, 'category'), line('a', 1, 2), line('b', 1, 2), line('c', 1, 2), line('z', 5), line('tot', 8, 0, 'total')] },
+      { key: 'forecast', lines: [line('blk', 0, 0, 'block'), line('pay', 1, 1, 'category'), line('a', 1, 2), line('office', 2, 1, 'category'), line('d', 2, 2), line('tot', 3, 0, 'total'), line('net', 3, 0, 'net')] },
+    ]);
+    expect(merged.map((l) => l.id)).toEqual(['blk', 'pay', 'a', 'b', 'c', 'office', 'd', 'z', 'tot', 'net']);
+  });
+
   test('a first line a later column adds goes to the top; no columns is no lines', () => {
     const merged = mergeColumns([{ key: 'a', lines: [line('x', 1)] }, { key: 'b', lines: [line('y', 2), line('x', 1)] }]);
     expect(merged.map((l) => l.id)).toEqual(['y', 'x']);
@@ -107,6 +115,36 @@ describe('each report as lines', () => {
     const withTax = pnlLines({ ...r, taxation: [{}], layout: { ...r.layout, taxation: [acc('950-0000', 3_000, 3)] }, totals: { ...r.totals, profitBeforeTaxSen: 28_000, taxationSen: 3_000, netProfitSen: 25_000 } });
     expect(withTax.map((l) => l.id)).toContain('net:pbt');
     expect(withTax.map((l) => l.id)).toContain('tot:taxation');
+  });
+
+  const rest = (...kids: LaidNode[]): LaidNode => ({ ...cat('unassigned', 'Unassigned', kids), kind: 'unassigned' });
+  const printed = (lines: FlatLine[][]) => mergeColumns(lines.map((l, i) => ({ key: String(i), lines: l }))).map((l) => [l.label, ...Object.values(l.cells).map((c) => c?.amountSen)]);
+
+  test('the P&L: each block has an Unassigned of its own, its accounts under it, in one column and in several', () => {
+    const month = (sales: number, rent: number, fee: number) => pnlLines({
+      layout: { baseSen: sales, tradingIncome: [rest(acc('501-0000', sales))], costOfSales: [], otherIncome: [rest(acc('590-0000', rent))], expenses: [rest(acc('900-A001', fee))], taxation: [] },
+      totals: { tradingIncomeSen: sales, costOfSalesSen: 0, grossProfitSen: sales, otherIncomeSen: rent, expensesSen: fee, netProfitSen: sales + rent - fee },
+    });
+    const rows = printed([month(300, 30, 20), month(100, 10, 5)]);
+    expect(rows).toEqual([
+      ['Trading income', 0, 0], ['Unassigned', 300, 100], ['501-0000 — 501-0000', 300, 100], ['Total income', 300, 100],
+      ['Cost of sales', 0, 0], ['Total cost of sales', 0, 0], ['GROSS PROFIT', 300, 100],
+      ['Other income', 0, 0], ['Unassigned', 30, 10], ['590-0000 — 590-0000', 30, 10], ['Total other income', 30, 10],
+      ['Expenses', 0, 0], ['Unassigned', 20, 5], ['900-A001 — 900-A001', 20, 5], ['Total expenses', 20, 5], ['NET PROFIT', 310, 105],
+    ]);
+    expect(printed([month(300, 30, 20)])).toEqual(rows.map(([label, first]) => [label, first]));
+  });
+
+  test('the balance sheet: each block has an Unassigned of its own too', () => {
+    const lines = balanceSheetLines({
+      layout: { baseSen: 90, assets: [rest(acc('310-0010', 90))], liabilities: [rest(acc('400-0000', 60))], equity: [rest(acc('100-0000', 30))] },
+      totals: { assetsSen: 90, liabilitiesSen: 60, equitySen: 30, earningsSen: 0, checkSen: 0 },
+    });
+    expect(printed([lines]).slice(0, 12)).toEqual([
+      ['Assets', 0], ['Unassigned', 90], ['310-0010 — 310-0010', 90], ['Total assets', 90],
+      ['Liabilities', 0], ['Unassigned', 60], ['400-0000 — 400-0000', 60], ['Total liabilities', 60],
+      ['Equity', 0], ['Unassigned', 30], ['100-0000 — 100-0000', 30], ['Total equity', 30],
+    ]);
   });
 
   test('the balance sheet: three blocks, earnings, the balanced line — every % of that column\'s total assets', () => {

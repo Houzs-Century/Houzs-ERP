@@ -97,6 +97,7 @@ import { ReportMessage, ReportSwitch } from './reports/reportParts';
 import { monthName } from './reports/statementColumns';
 import { useForecastCompare } from './useForecastCompare';
 import type { ForecastGridState } from './useForecastGrid';
+import type { LayoutMoves } from './reports/useLayoutMoves';
 import f from './reports/Forecast.module.css';
 
 const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : 'That was not accepted.');
@@ -220,13 +221,14 @@ type Props = {
   typed: ForecastDraft;
   grid: ForecastGridState;
   blocks: readonly ForecastBlock[];
+  arrange: LayoutMoves;
   split: ReturnType<typeof useForecastActualDepartments>;
   tools: ForecastTools;
   unread: ReturnType<typeof useUnread>;
   say: (text: string) => void;
 };
 
-export function ForecastActual({ read, typed, grid, blocks, split: splitRead, tools, unread, say }: Props) {
+export function ForecastActual({ read, typed, grid, blocks, arrange, split: splitRead, tools, unread, say }: Props) {
   const save = useSaveForecast();
   const ask = useReplaceAsk();
   const canType = useAuth().can('scm.payment_voucher.write');
@@ -668,7 +670,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
   const alert = refusal && (refusal.unread === null || refusal.unread in unread.unread) ? refusal.message : null;
   return (
     <ForecastSheet
-      title="Forecast P&L" view={performance ? 'Actual' : null} words={WORDS} fileBase="forecast-pnl" salesSub="forecast, by sales invoices" tools={tools}
+      title="Forecast P&L" view={performance ? 'Actual' : null} words={WORDS} fileBase="forecast-pnl" salesSub="forecast, by sales invoices" tools={tools} arrange={arrange}
       department={{ dept, label: deptLabel, selling, choices, choose, hint: shares ? [departmentHint(dept, canType), canType && !all ? 'It counts in All departments and in every report that reads this forecast.' : ''].filter(Boolean).join(' ') : unsplit }}
       every={months} months={sheetMonths} views={table} columns={columns} rows={rows} split={shares} note={noteOf(averagedOver, purchases.months, performance)}
       extra={(

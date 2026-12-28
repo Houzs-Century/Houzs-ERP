@@ -837,7 +837,7 @@ describe('a supplier\'s rebates, estimated in the Exhibition\'s Performance P&L 
   test('the P&L\'s layout places them as it does an account; one it does not place is under Unassigned; the figures are the same (owner 2026-12-28)', async () => {
     const ids = { sponsor: 'rebate:400-R001:sponsor', sales: 'rebate:400-R001:sales', display: 'rebate:400-R001:display' };
     const placed = rebates([RULE]);
-    placed.tables.acc_report_layouts.push({ report: 'pnl', updated_at: null, updated_by: 'T', tree: { version: 1, blocks: {
+    placed.tables.acc_report_layouts.push({ report: 'pnl', updated_at: '2026-09-14T10:00:00Z', updated_by: 'T', tree: { version: 1, blocks: {
       tradingIncome: [], costOfSales: [], expenses: [], taxation: [],
       otherIncome: [{ kind: 'category', id: 'cat:reb', label: 'Supplier rebates', children: [{ kind: 'account', code: ids.sales }, { kind: 'account', code: ids.sponsor }] }],
     } } });
@@ -847,6 +847,7 @@ describe('a supplier\'s rebates, estimated in the Exhibition\'s Performance P&L 
       [`/departments/all?dbasis=performance${SEP_AND}`, (b: any) => b.blocks, 'total'],
     ] as const) {
       const [on, off] = [await harness(placed).get(path), await harness(rebates([RULE])).get(path)];
+      expect(on.body.layoutAsOf, path).toBe('2026-09-14T10:00:00Z');
       const [group, spare] = treeOf(on.body).otherIncome;
       expect(shapeOf([group]), path).toEqual([{ 'Supplier rebates': [ids.sales, ids.sponsor] }]);
       expect(group.cells[at], path).toBe(SALES + SPONSOR);

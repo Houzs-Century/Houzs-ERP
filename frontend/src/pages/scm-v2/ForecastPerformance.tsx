@@ -52,6 +52,7 @@ import { figuresOver, forecastColumns, forecastTableRows, monthsWithin } from '.
 import type { GridRow } from './reports/FinanceGrid';
 import { ReportMessage } from './reports/reportParts';
 import { monthName } from './reports/statementColumns';
+import type { LayoutMoves } from './reports/useLayoutMoves';
 import f from './reports/Forecast.module.css';
 
 /** The hover text of a fairs' line: the accounts it stands in for. */
@@ -98,12 +99,13 @@ export type PerformanceProps = {
   accounts: ForecastAccount[];
   purchases: SupplierPurchases;
   blocksWith: (figures: readonly ForecastFigure[]) => ForecastBlock[];
+  arrange: LayoutMoves;
   tools: ForecastTools;
   unread: ReturnType<typeof useUnread>;
   say: (text: string) => void;
 };
 
-export function ForecastPerformance({ actual, accounts, purchases, blocksWith, tools, unread, say }: PerformanceProps) {
+export function ForecastPerformance({ actual, accounts, purchases, blocksWith, arrange, tools, unread, say }: PerformanceProps) {
   const today = todayMyt().slice(0, 7);
   const gridMonths = useMemo(() => [...new Set([...Object.keys(actual.grid), ...Object.keys(actual.departments)])].sort(), [actual]);
   const range = useMemo(() => performanceRange(gridMonths, today), [gridMonths, today]);
@@ -268,7 +270,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, t
   });
   return (
     <ForecastSheet
-      title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools}
+      title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools} arrange={arrange}
       department={{ dept, label: deptLabel, selling, choices, choose, hint: departmentHint(dept, canType) }}
       every={months} months={shown} views={views} columns={columns} rows={rows} split={depts}
       note={noteOf(depts.months.length > 0 ? windowName(depts.months) : null, depts.columns.find((c) => c.key === depts.selling)?.label ?? null)}

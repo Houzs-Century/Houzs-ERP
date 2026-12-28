@@ -47,7 +47,7 @@ export type ForecastResponse = {
   autoFill?: Record<string, boolean>;
   auto?: ForecastAuto;
   accounts: ForecastAccount[];
-  layout: { stored: boolean; blocks: Record<string, LayoutItem[]> };
+  layout: { stored: boolean; asOf?: string; blocks: Record<string, LayoutItem[]> };
   supplierList?: ForecastSupplier[];
   purchases?: SupplierPurchases;
   sellsAtFairs?: boolean;

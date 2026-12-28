@@ -94,6 +94,11 @@
 }
 .chev:hover { background: var(--fin-rule); }
 .leaf { flex: none; width: 18px; }
+/* A name that is dragged (`moves`): its grip in the margin, under the mouse. */
+.moves { cursor: grab; }
+.grip { position: absolute; inset: 0 auto 0 2px; display: grid; place-items: center; width: 12px; color: var(--fin-muted); opacity: 0; }
+tr:hover > .moves > .grip { opacity: 1; }
+@media (hover: none) { .grip { opacity: 0.6; } }
 
 /* ── Row dresses ── */
 .rowPlain:hover, .rowGroup:hover { background: var(--hz-dk-primary-soft, #f6faf9); }

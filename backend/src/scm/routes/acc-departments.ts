@@ -720,6 +720,7 @@ export const departmentsAllHandler = async (c: any): Promise<Response> => {
     months: r.months,
     columns: columns.map((key) => ({ key, label: columnLabel(key) })),
     ...view,
+    layoutAsOf: laid.asOf,
     base: Object.fromEntries(ctx.charges.map((m) => [m.month, m.baseSen] as const)),
     betweenRows: ctx.between,
     unassigned: { label: NONE_LABEL, lines: unassignedOf(ctx.split) },
@@ -962,6 +963,7 @@ export const departmentViewHandler = async (c: any): Promise<Response> => {
   }) : null;
   return c.json({
     from: r.from, to: r.to, label: columnLabel(dept), rates: ratesOf(setup), selling: onOwnSales ? dept : setup.plan.selling, ...view,
+    layoutAsOf: laid.asOf,
     betweenRows: input.between.filter((x) => x.payer === dept || x.payee === dept),
     merchandiseAccounts: selling || onOwnSales ? setup.chargeAccounts.merchandise : [],
     rebateRules: selling ? setup.supplierRebates : null,

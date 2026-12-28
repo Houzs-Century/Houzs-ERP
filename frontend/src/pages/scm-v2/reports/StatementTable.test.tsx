@@ -94,6 +94,7 @@ function Table({ showPct = true, showCodes = true, onCategoryFigure = vi.fn() }:
         widthsKey="month" head="Account" columns={COLS} lines={LINES} shown={linesVisible(LINES, 'all', tree.open)}
         level="all" tree={tree} showPct={showPct} showCodes={showCodes} finalId="net:net" onCategoryFigure={onCategoryFigure}
         note="A note." drillKey="k" ariaLabel="P&L"
+        drag={null}
       />
     </MemoryRouter>
   );
@@ -307,7 +308,7 @@ function Grid({ columns, lines }: { columns: StatementColumn[]; lines: Statement
   const tree = useReportTree('all');
   return (
     <MemoryRouter>
-      <StatementTable widthsKey="cf-split" head="Account" columns={columns} lines={lines} shown={lines} level="all" tree={tree} showPct showCodes drillKey="k" ariaLabel="Cash flow" />
+      <StatementTable widthsKey="cf-split" head="Account" columns={columns} lines={lines} shown={lines} level="all" tree={tree} showPct showCodes drillKey="k" ariaLabel="Cash flow" drag={null} />
     </MemoryRouter>
   );
 }
@@ -364,6 +365,7 @@ describe('a figure that is an estimate (owner 2026-12-02: 如果没有amount的�
             widthsKey="month" head="Account" columns={COLS} lines={LINES} shown={linesVisible(LINES, 'all', tree.open)}
             level="all" tree={tree} showPct showCodes drillKey="k" ariaLabel="P&L"
             estimateOf={(l, c) => (c.key === '2026-10' ? estimateText(ADVERT_NOV, l) : null)}
+            drag={null}
           />
         </MemoryRouter>
       );

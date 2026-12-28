@@ -34,6 +34,10 @@
 // under its row, a figure that column's; the lines carry "Open in General
 // ledger ›". A category's figure opens the ledger on every account under it.
 //
+// DRAGGED (owner 2026-12-28: 「我希望houzs的报表特别是cash flow， pnl都要能拖」): a line or
+// a group is dragged by its name to where it should stand, saved at once on the same
+// layout, with Undo (reports/useLayoutMoves); the page lays what it has read again.
+//
 // EXPORTS (owner 2026-09-19: 我这页显示什么就要 export 什么): Excel, PDF and Print
 // carry the statement as shown — these columns, the lines at this level, the %
 // beside or not — through the shared report sheet.
@@ -60,7 +64,9 @@ import {
 } from './reports/reportParts';
 import { StatementSkeleton, StatementTable, StockNotClosed } from './reports/StatementTable';
 import { ESTIMATE_NOTE, estimateText, type PnlEstimate } from './reports/pnlEstimates';
+import { statementOn } from './reports/laidAgain';
 import { CodesSwitch, LevelTool, MONTH_OPTIONS, levelWord, sheetTable, useColumnReads, useOpenLedger, useShowCodes } from './reports/statementTools';
+import { IN_ITS_BLOCK, dragHint, useReportDrag } from './reports/useLayoutMoves';
 import {
   balanceColumns, columnsSpan, monthName, pnlColumns, statementLines,
   type StatementColumn, type StatementLine, type StatementView,
@@ -99,9 +105,16 @@ const VIEWS: ReadonlyArray<{ value: StatementView; label: string }> = [
 
 const layoutWord = (stored: boolean | undefined): string =>
   stored ? ' · on the saved layout' : '';
+const eachOf = <T, U>(byKey: Partial<Record<string, T>>, of: (d: T) => U): Partial<Record<string, U>> =>
+  Object.fromEntries(Object.entries(byKey).flatMap(([k, d]) => (d === undefined ? [] : [[k, of(d)]])));
+
+const MORE = 'New groups, names and what each company shows are under Layout.';
+const PNL_DRAG = { parties: false, hint: dragHint(IN_ITS_BLOCK, 'every company and the Forecast P&L', MORE), shownBy: 'the Forecast P&L' };
+const BS_DRAG = { parties: false, hint: dragHint(IN_ITS_BLOCK, 'every company', MORE), shownBy: null };
 
 type PnlLayout = {
   stored: boolean;
+  asOf?: string;
   baseSen: number | null;
   tradingIncome: LaidNode[]; costOfSales: LaidNode[]; otherIncome: LaidNode[]; expenses: LaidNode[]; taxation: LaidNode[];
 };
@@ -138,10 +151,12 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
     [r.usable, r.from, r.to, r.today, view, months],
   );
   const reads = useColumnReads<PnlResponse>(columns, (c) => ['report-pnl', c.from, c.to], (c) => fetchPnl(c.from, c.to));
-  const lines = useMemo(() => statementLines(columns, Object.fromEntries(Object.entries(reads.byKey).map(([k, d]) => [k, pnlLines(d!)]))), [columns, reads.byKey]);
+  const drag = useReportDrag('pnl', Object.values(reads.byKey).map((d) => d?.layout.asOf), { ...PNL_DRAG, paused: editing });
+  const byKey = eachOf(reads.byKey, (d) => statementOn(d, drag.later(d.layout.asOf)));
+  const lines = drag.ordered(statementLines(columns, eachOf(byKey, pnlLines)));
   const depth = monthlyDepth(lines);
   const shown = linesVisible(lines, level, tree.open);
-  const head = reads.byKey[columns[0]?.key ?? ''];
+  const head = byKey[columns[0]?.key ?? ''];
   const stored = head?.layout.stored;
   const span = columnsSpan(columns);
   const anyEstimate = columns.some((c) => (reads.byKey[c.key]?.estimates?.length ?? 0) > 0);
@@ -171,7 +186,7 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
   return (
     <>
       <ReportHeaderActions>
-        <ReportExports sheet={sheet} fileBase={fileBase} onLayout={canArrange ? () => setEditing((v) => !v) : undefined} layoutOn={editing} />
+        <ReportExports sheet={sheet} fileBase={fileBase} onLayout={canArrange ? () => { setEditing((v) => !v); drag.moves.settle(); } : undefined} layoutOn={editing} />
       </ReportHeaderActions>
       <ReportToolbar>
         <FinanceDateRange />
@@ -211,6 +226,7 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
           drillKey={`${view}|${r.from}|${r.to}|${months}`}
           ariaLabel="P&L"
           estimateOf={estimateOf}
+          drag={drag.table}
         />
       )}
     </>
@@ -219,6 +235,7 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
 
 type BsLayout = {
   stored: boolean;
+  asOf?: string;
   baseSen: number | null;
   assets: LaidNode[]; liabilities: LaidNode[]; equity: LaidNode[];
 };
@@ -267,14 +284,16 @@ export const BalanceSheetTab = () => {
   const forecastOn = forecast && view === 'month';
   const fq = useBalanceSheetForecast<BsResponse>(forecastOn);
   const shownCols = useMemo(() => (forecastOn && fq.data ? bsForecastColumns(columns, fq.data) : columns), [forecastOn, fq.data, columns]);
-  const byKey = useMemo(() => ({
+  const asRead: Partial<Record<string, BsResponse>> = {
     ...reads.byKey,
     ...(forecastOn && fq.data ? Object.fromEntries(fq.data.months.map((m) => [fbKey(m.month), m.report])) : {}),
-  }), [reads.byKey, forecastOn, fq.data]);
-  const lines = useMemo(() => statementLines(shownCols, Object.fromEntries(Object.entries(byKey).flatMap(([k, d]) => (d ? [[k, balanceSheetLines(d)]] : [])))), [shownCols, byKey]);
+  };
+  const drag = useReportDrag('balance_sheet', Object.values(asRead).map((d) => d?.layout.asOf), { ...BS_DRAG, paused: editing });
+  const byKey = eachOf(asRead, (d) => statementOn(d, drag.later(d.layout.asOf)));
+  const lines = drag.ordered(statementLines(shownCols, eachOf(byKey, balanceSheetLines)));
   const depth = monthlyDepth(lines);
   const shown = linesVisible(lines, level, tree.open);
-  const head = reads.byKey[columns[0]?.key ?? ''];
+  const head = byKey[columns[0]?.key ?? ''];
   const stored = head?.layout.stored;
   const span = columnsSpan(columns);
 
@@ -293,7 +312,7 @@ export const BalanceSheetTab = () => {
   return (
     <>
       <ReportHeaderActions>
-        <ReportExports sheet={sheet} fileBase={fileBase} onLayout={canArrange ? () => setEditing((v) => !v) : undefined} layoutOn={editing} />
+        <ReportExports sheet={sheet} fileBase={fileBase} onLayout={canArrange ? () => { setEditing((v) => !v); drag.moves.settle(); } : undefined} layoutOn={editing} />
       </ReportHeaderActions>
       <ReportToolbar>
         <ReportTool label="As at">
@@ -335,6 +354,7 @@ export const BalanceSheetTab = () => {
           note={`Every line’s % is of total assets, on both sides. Click an account’s name or a figure for its lines in that month.${forecastOn && fq.data ? ` ${bsForecastNote(fq.data)}` : ''}`}
           drillKey={`${view}|${asAt}|${months}|${forecastOn}`}
           ariaLabel="Balance sheet"
+          drag={drag.table}
         />
       )}
     </>

@@ -8,6 +8,8 @@ export type ForecastRow =
   | { kind: 'category'; id: string; depth: number; label: string; codes: string[] }
   | { kind: 'account'; id: string; depth: number; account: ForecastAccount }
   | { kind: 'figure'; id: string; depth: number; label: string };
+/** The group of what the layout does not place, as `layBlock` names it. */
+export const UNASSIGNED = 'unassigned';
 export type ForecastBlock = { key: ForecastBlockKey; title: string; rows: ForecastRow[]; codes: string[] };
 
 /** The company P&L's blocks as it names them, each with the total it comes to. */
@@ -52,7 +54,7 @@ export function layBlock(
   const rows = walk(items, 1);
   const codes = [...[...byCode.keys()].sort((a, b) => a.localeCompare(b)), ...byId.keys()];
   const rest = codes.filter((c) => !placed.has(c));
-  if (rest.length > 0) rows.push({ kind: 'category', id: 'unassigned', depth: 1, label: 'Unassigned', codes: rest }, ...rest.flatMap((c) => take(c, 2)));
+  if (rest.length > 0) rows.push({ kind: 'category', id: UNASSIGNED, depth: 1, label: 'Unassigned', codes: rest }, ...rest.flatMap((c) => take(c, 2)));
   return { rows, codes };
 }
 

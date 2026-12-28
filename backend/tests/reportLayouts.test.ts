@@ -335,4 +335,16 @@ describe('the P&L on its layout', () => {
     expect(b.layout.expenses[0]!.pct).toBeNull();
     expect(b.layout.expenses[0]!.children.every((n) => n.pct === null)).toBe(true);
   });
+
+  test('it says when its layout was saved, or, on the chart\'s own, when it was read: a page holding a later one lays it again (owner 2026-12-28)', async () => {
+    const asOf = async (layouts: Row[]) => {
+      const b = (await (await harness({ gl: WORLD, layouts }).app.request('/accounting/reports/pnl?from=2026-08-01&to=2026-08-31')).json()) as { layout: { asOf: string } };
+      return b.layout.asOf;
+    };
+    expect(await asOf([{ report: 'pnl', tree: marketing(), updated_at: '2026-09-14T10:00:00Z', updated_by: 'T' }])).toBe('2026-09-14T10:00:00Z');
+    const before = new Date().toISOString();
+    for (const layouts of [[], [{ report: 'pnl', tree: marketing(), updated_at: null, updated_by: 'T' }], [{ report: 'rp', tree: marketing(), updated_at: '2026-09-14T10:00:00Z', updated_by: 'T' }]]) {
+      expect((await asOf(layouts)) >= before).toBe(true);
+    }
+  });
 });

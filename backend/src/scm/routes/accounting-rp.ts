@@ -61,7 +61,7 @@ import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { resolveRoles, type RoleCodes } from '../../acc/rules';
 import { cashLines, netBefore, wholeRead, type CashLine } from '../../acc/ledger-reads';
 import { countsInTheBooks, withoutReversalPairs } from '../../acc/reversal-pairs';
-import { cashFlowHomes, layOutCashFlow, type LaidLine, type LaidNode, type SplitTo } from '../../acc/report-layout';
+import { cashFlowHomes, layOutCashRows, type CashFlowRow, type LaidNode, type SplitTo } from '../../acc/report-layout';
 import {
   goodsParts, loadGroupPurchaseAccounts, loadOpeningBillGoods, loadOpeningPlaces, loadSupplierBillAccounts, openingBillHome, placeOf,
   type GoodsParts, type OpeningPlace, type PlaceAccount, type StoredPlace,
@@ -82,14 +82,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export type RpGlLine = Omit<CashLine, 'line_id'>;
 type GlLine = RpGlLine;
 
-export type RpRow = {
-  key: string; code: string | null; name: string; cells: Record<string, number>; totalSen: number;
-  group?: { id: string; label: string };
-  /** The Settlement / Deposit column the row's money goes to whatever its category says
-      (a customer's order payment by its kind, a refund to Deposit — owner 2026-11-09). */
-  splitTo?: SplitTo;
-  category?: string;
-};
+export type RpRow = CashFlowRow;
 export type RpEntry = {
   jeNo: string; entryDate: string; sourceType: string | null; sourceDocNo: string | null;
   narration: string | null; party: string | null; side: 'R' | 'P'; rowKey: string; column: string; sen: number;
@@ -103,7 +96,7 @@ export type RpReport = {
   columns: Array<{ code: string; name: string }>;
   opening: Record<string, number>;
   receipts: RpRow[]; payments: RpRow[];
-  layout?: { stored: boolean; tree: LaidNode[]; inSen: number; outSen: number };
+  layout?: { stored: boolean; asOf: string; tree: LaidNode[]; inSen: number; outSen: number };
   totals: RpTotals | Record<string, never>;
   entries: RpEntry[];
   /** The card money the bank has not received (owner 2026-09-28). */
@@ -704,12 +697,8 @@ export async function buildReceiptsPayments(companyId: number, q: RpQuery, src: 
     codes: clearingCodes,
   };
 
-  /* A transfer between two of the report's own columns is neither cash in nor out
-     (owner 2026-11-05: 完全不显示): off the tree, kept in the rows and the per-column
-     balances. A transfer to an account left out of the columns still shows. */
-  const ownTransfer = (r: RpRow) => r.key.startsWith('XFER:') && r.code !== null && colSet.has(r.code);
-  const cf = layOutCashFlow(tree, cashFlowLines(receiptRows.filter((r) => !ownTransfer(r))), cashFlowLines(paymentRows.filter((r) => !ownTransfer(r))), companyId);
-  const layout = { stored: laid.stored, tree: cf.nodes, inSen: cf.inSen, outSen: cf.outSen };
+  const cf = layOutCashRows(tree, { columns, receipts: receiptRows, payments: paymentRows }, companyId);
+  const layout = { stored: laid.stored, asOf: laid.asOf, tree: cf.nodes, inSen: cf.inSen, outSen: cf.outSen };
   const ac = src.autoCountReceipts ? await src.autoCountReceipts(from, to) : { ok: true as const, payments: [] };
   if (!ac.ok) return { ok: false, reason: ac.reason };
   const autoCount: RpAutoCount = ac.payments.length === 0 ? NO_AUTOCOUNT : {
@@ -771,18 +760,3 @@ export const receiptsPaymentsReport = async (c: any): Promise<Response> => {
   if (docs && !docs.ok) return c.json({ error: 'load_failed', reason: docs.reason }, 500);
   return c.json(docs ? { ...r.report, docTotals: docs.totals } : r.report);
 };
-
-/** One side's rows as lines for the tree: a coded row sits where its code
-    sits (a control account by party, or a transfer, as several rows under
-    one code); a row with no account (supplier advances) is keyed by its own
-    key, which no tree places, so it prints under Unassigned. */
-export function cashFlowLines(rows: RpRow[]): LaidLine[] {
-  return rows.map((r) => ({
-    code: r.code ?? r.key, key: r.key, name: r.name,
-    label: r.key === r.code ? `${r.code} · ${r.name}` : r.name,
-    amountSen: r.totalSen, cells: { ...r.cells },
-    ...(r.group ? { group: r.group } : {}),
-    ...(r.splitTo ? { splitTo: r.splitTo } : {}),
-    ...(r.category ? { category: r.category } : {}),
-  }));
-}

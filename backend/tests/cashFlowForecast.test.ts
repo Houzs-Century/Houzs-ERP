@@ -153,6 +153,21 @@ beforeEach(() => { clearCashFlowForecastCache(); vi.useFakeTimers({ toFake: ['Da
 afterEach(() => { vi.useRealTimers(); });
 
 describe('GET /accounting/reports/cash-flow-forecast', () => {
+  test('each of its reports says when the layout it is laid on was saved, the Balance Sheet of the forecast its own (owner 2026-12-28)', async () => {
+    const { app } = harness(undefined, [], { acc_report_layouts: [
+      { report: 'rp', tree: RP_TREE, updated_at: '2026-11-20T10:00:00Z', updated_by: 'T' },
+      { report: 'pnl', tree: PNL_TREE, updated_at: '2026-11-21T10:00:00Z', updated_by: 'T' },
+      { report: 'balance_sheet', tree: { version: 1, blocks: { assets: [], liabilities: [], equity: [] } }, updated_at: '2026-11-22T10:00:00Z', updated_by: 'T' },
+    ] });
+    const b = await get(app, 'from=2026-10&to=2026-11');
+    const reports = [...b.months.map((m) => m.report), ...b.docs!.months.map((m) => m.report), b.current!.upcoming];
+    expect(reports.length).toBeGreaterThan(4);
+    expect([...new Set(reports.map((r) => r.layout.asOf))]).toEqual(['2026-11-20T10:00:00Z']);
+    const sheets = ((await (await app.request('/accounting/reports/balance-sheet-forecast')).json()) as BsForecastPayload).months;
+    expect(sheets.length).toBeGreaterThan(0);
+    expect([...new Set(sheets.map((m) => m.report.layout.asOf))]).toEqual(['2026-11-22T10:00:00Z']);
+  });
+
   test("the statements' key; a range of months, from on or before to", async () => {
     expect((await harness(['scm.payment_voucher.write']).app.request('/accounting/reports/cash-flow-forecast?from=2026-11&to=2026-11')).status).toBe(403);
     const { app } = harness();

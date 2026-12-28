@@ -44,6 +44,7 @@ const { fetchMock, xlsx } = vi.hoisted(() => ({
   xlsx: vi.fn(async (_sheet: unknown, _name: string): Promise<void> => undefined),
 }));
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: xlsx }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ can: () => true }) }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
   authedFetch: (path: string, init?: RequestInit) => fetchMock(path, init),
 }));
