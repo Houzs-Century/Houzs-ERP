@@ -40,7 +40,7 @@ export type FindEmployee = (name: string) => number | null;
 
 /** What `to` says differently from `from`, as HR would read it. A person link is
  *  listed only when the name on the seat is the same; `ignoreUnlinked` skips a
- *  link one side does not have (HR retyping a name clears it). Two spellings that
+ *  link one side does not have (a name typed or pasted may have none). Two spellings that
  *  `employeeOf` finds the same employee for are no change (owner 2026-12-26). The lorry run and
  *  the venue matter to Setup / Dismantle only. Pure. */
 export function planningDiff(from: Comparable, to: Comparable, ignoreUnlinked = false, employeeOf: FindEmployee = () => null): TripChange[] {
