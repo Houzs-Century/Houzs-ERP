@@ -332,7 +332,7 @@ describe('GET /delivery-planning — the ASSR / DP / project sub-boards union on
       delivery_order_items: [],
       delivery_orders: [],
       dp_orders: [{
-        id: 5, company_id: 1, dp_no: 'DP-1', job_type: 'SETUP', party_name: 'Setup Co', contact_phone: '012',
+        id: 5, company_id: 1, dp_no: 'DP-1', job_type: 'SETUP', party_name: 'Setup Co', contact_name: '012-345 6789', contact_phone: null,
         address1: 'Jln Setup', address2: null, address3: null, address4: null, city: 'KL', postcode: '50000',
         state: 'Selangor', requested_date: '2026-09-08', status: 'PENDING', trip_id: null,
         so_doc_no: null, assr_case_id: null, do_id: null,
@@ -363,6 +363,7 @@ describe('GET /delivery-planning — the ASSR / DP / project sub-boards union on
     expect(byType('so').map((o) => o.so_doc_no)).toEqual(['HC-SO-2608-001']);
     expect(byType('assr')).toHaveLength(1);
     expect(byType('dp').map((o) => o.dp_no)).toEqual(['DP-1']);
+    expect(byType('dp')[0]).toMatchObject({ phone: '+60123456789', address: 'Jln Setup, KL, 50000, Selangor' });
     expect(byType('dp').map((o) => (o as unknown as { dp_from_name: string | null }).dp_from_name)).toEqual(['KL Warehouse']);
     expect(byType('project').map((o) => o.so_doc_no)).toEqual(['PRJ:10#SETUP']);
     expect(byType('project').map((o) => o.branding)).toEqual(['AKEMI']);

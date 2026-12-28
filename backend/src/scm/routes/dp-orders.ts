@@ -39,6 +39,7 @@ import { clearTripLorry, setTripCrew } from '../lib/trip-crew-sync';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { dpLorryBlockReason } from '../lib/dp-lorry-block';
 import { normalizePhone } from '../shared/phone';
+import { dpContact } from '../lib/dp-contact';
 import {
   resolveDeliveryScope, scopeMatchesAssignment,
   type CrewAssignment, type DeliveryScope,
@@ -411,8 +412,7 @@ dpOrders.post('/', async (c) => {
     workshop_id: p.workshopId ?? null,
     work_order_id: p.workOrderId ?? null,
     party_name: merged.party_name ?? null,
-    contact_name: merged.contact_name ?? null,
-    contact_phone: normDpPhone(merged.contact_phone),
+    ...dpContact({ contact_name: merged.contact_name, contact_phone: normDpPhone(merged.contact_phone) }),
     address1: merged.address1 ?? null, address2: merged.address2 ?? null,
     address3: merged.address3 ?? null, address4: merged.address4 ?? null,
     city: merged.city ?? null, postcode: merged.postcode ?? null, state: merged.state ?? null,
@@ -458,6 +458,7 @@ dpOrders.get('/', async (c) => {
   const scope = await resolveDeliveryScope(sb, c.get('houzsUser'));
   const rows = (data ?? []) as Array<Record<string, unknown> & DpRowLike>;
   await fillDpRowsPostcode(sb, rows);
+  for (const r of rows) Object.assign(r, dpContact(r));
 
   /* Sales context off the source SO (owner 2026-08-19, parity with the planning
      board's Salesperson / Venue / Processing Date / Total Amount columns): an
@@ -592,7 +593,7 @@ dpOrders.patch('/:id', async (c) => {
 
   const { data: curData, error: curErr } = await scopeToCompanyId(
     sb.from('dp_orders').select(
-      'status, job_type, trip_stop_id, party_name, address1, address2, address3, address4, city, postcode, state, from_address1, from_address2, from_city, from_postcode, from_state',
+      'status, job_type, trip_stop_id, party_name, contact_name, contact_phone, address1, address2, address3, address4, city, postcode, state, from_address1, from_address2, from_city, from_postcode, from_state',
     ).eq('id', id),
     co.companyId,
   ).maybeSingle();
@@ -607,6 +608,7 @@ dpOrders.patch('/:id', async (c) => {
   }
   const merged = { ...cur, ...updates };
   const touched = (cols: string[]) => cols.some((k) => updates[k] !== undefined);
+  if (touched(['contact_name', 'contact_phone'])) Object.assign(updates, dpContact(merged));
   Object.assign(updates, await detectedPostcodeCols(sb, [
     ...(touched(ADDRESSISH) ? [{ fields: dpDestFields(merged), cols: DEST_COLS }] : []),
     ...(touched(FROM_ADDRESSISH) && cur.job_type === 'TRANSFER' ? [{ fields: dpFromFields(merged), cols: FROM_COLS }] : []),
@@ -652,7 +654,7 @@ dpOrders.get('/:id', async (c) => {
   if (denied) return denied;
   const row = data as Record<string, unknown>;
   await fillDpRowsPostcode(sb, [row]);
-  return c.json({ dpOrder: row });
+  return c.json({ dpOrder: { ...row, ...dpContact(row) } });
 });
 
 dpOrders.post('/:id/cancel', async (c) => {

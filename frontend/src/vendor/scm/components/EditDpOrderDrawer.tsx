@@ -191,7 +191,7 @@ export const EditDpOrderDrawer = ({ row, onClose }: { row: DpOrderRow; onClose: 
           </label>
           <div style={row2}>
             <label style={fieldRow}>
-              <div className={styles.eyebrow} style={{ marginBottom: 'var(--space-1)' }}>Contact</div>
+              <div className={styles.eyebrow} style={{ marginBottom: 'var(--space-1)' }}>Contact person</div>
               <input className={styles.searchInput} style={inputStyle} value={form.contactName} onChange={(e) => set('contactName', e.target.value)} />
             </label>
             <label style={fieldRow}>
