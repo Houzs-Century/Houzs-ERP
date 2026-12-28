@@ -28,61 +28,31 @@
 // typed their own (forecastReplaceAsk.ts). Saved as each box is left; a typed box
 // is coloured, and emptied it goes back to the figure above.
 // ----------------------------------------------------------------------------
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import {
-  FAIR_LINES, LINE_ID, costRebates, fairColumn, nextMonth, ownOf, standInCodes, typedOn,
-  type DepartmentGrid, type FairForecast, type FairLineDef, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastBlockKey, type ForecastGrid, type SupplierGrid,
-  type SupplierPurchases,
+  FAIR_LINES, LINE_ID, costRebates, fairColumn, standInCodes, typedOn,
+  type FairForecast, type FairLineDef, type FairStandIns, type ForecastAccount, type ForecastBlockKey, type SupplierPurchases,
 } from '../../vendor/shared/forecast-pnl';
 import type { RebateKind } from '../../vendor/shared/forecast-rebates';
 import { useForecastDepartments, useForecastFairs, useForecastTyped, useTypeForecast } from '../../vendor/scm/lib/forecast-queries';
-import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
 import type { DrillRow } from './DepartmentPnlLines';
 import { ForecastSheet } from './ForecastSheet';
 import { SourcePanel, linesBehind, sourceRow, tableSources } from './ForecastSource';
 import { useForecastDepartment, type ForecastTools, type useUnread } from './ForecastTools';
-import { ForecastTypedBox, type TypeFigure } from './ForecastTypedBox';
+import { hasFigure, typedRow, useTypeOver, type TypedTableLine } from './ForecastTypedRow';
 import { fmtBp, windowName, type ActualLine } from './forecastActualView';
 import {
-  ALL_DEPARTMENTS, boxText, departmentChoices, departmentHint, departmentMonths, pctOfSales, typedByDepartments, typingOf, viewOf,
-  type BoxKind, type MonthView, type ShownFigure,
+  ALL_DEPARTMENTS, departmentChoices, departmentHint, departmentMonths, performanceMonths, performanceRange, viewOf, type MonthView, type OnActual, type ShownFigure,
 } from './forecastPerformanceView';
-import { useReplaceAsk } from './forecastReplaceAsk';
 import type { ForecastBlock } from './forecastRows';
-import { figuresOver, forecastColumns, forecastTableRows, lineCells, monthsWithin } from './forecastTable';
+import { figuresOver, forecastColumns, forecastTableRows, monthsWithin } from './forecastTable';
 import type { GridRow } from './reports/FinanceGrid';
 import { ReportMessage } from './reports/reportParts';
 import { monthName } from './reports/statementColumns';
 import f from './reports/Forecast.module.css';
-
-const MONTHS_AHEAD = 11;
-const SERVER_MONTHS_MAX = 24;
-const plus = (m: string, n: number): string => {
-  let x = m;
-  for (let i = 0; i < n; i += 1) x = nextMonth(x);
-  return x;
-};
-
-/** The months the fairs are read for: from this month (or the grid's first, if earlier)
-    to a year ahead (or the grid's last, if later), 24 at most. */
-export function performanceRange(gridMonths: readonly string[], today: string): { from: string; to: string } {
-  const first = gridMonths[0];
-  const last = gridMonths[gridMonths.length - 1];
-  const from = first && first < today ? first : today;
-  const ahead = plus(today, MONTHS_AHEAD);
-  const to = last && last > ahead ? last : ahead;
-  const cap = plus(from, SERVER_MONTHS_MAX - 1);
-  return { from, to: to > cap ? cap : to };
-}
-
-/** The months the view shows: those on the grid or typed in and those with a fair, inside the range, in order. */
-export function performanceMonths(keyed: readonly string[], fairs: readonly FairMonth[], range: { from: string; to: string }): string[] {
-  const all = new Set([...keyed, ...fairs.filter((m) => m.events > 0).map((m) => m.month)]);
-  return [...all].filter((m) => m >= range.from && m <= range.to).sort();
-}
 
 /** The hover text of a fairs' line: the accounts it stands in for. */
 export const standInTitle = (line: FairLineDef, standIns: FairStandIns): string => {
@@ -113,7 +83,6 @@ const KEYED = 'As keyed on Actual.';
 const FAIR_HOW: Record<'actual' | 'forecast' | 'last_event', string> = {
   actual: "The fair's own figure.", forecast: "The fair's typed forecast.", last_event: "The actual of the last fair with the same organiser, venue and brand.",
 };
-const hasFigure = (x: ShownFigure | undefined): x is ShownFigure => x !== undefined && (x.amountSen !== 0 || x.typed !== null);
 
 type MonthRebate = ReturnType<typeof costRebates>[number];
 /** How one line of a supplier's rebates is worked out for a month whose mattress & sofa cost is `costSen`. */
@@ -124,10 +93,8 @@ export function rebateSays(r: MonthRebate, kind: RebateKind, costSen: number, ov
   return `${fmtBp(bp)}% of ${fmtSenPlain(baseSen)}, the part of its goods the rebate is given on. ${goods}`;
 }
 
-type Props = {
-  grid: ForecastGrid;
-  sup: SupplierGrid;
-  departments: DepartmentGrid;
+export type PerformanceProps = {
+  actual: OnActual;
   accounts: ForecastAccount[];
   purchases: SupplierPurchases;
   blocks: ForecastBlock[];
@@ -136,9 +103,9 @@ type Props = {
   say: (text: string) => void;
 };
 
-export function ForecastPerformance({ grid, sup, departments, accounts, purchases, blocks, tools, unread, say }: Props) {
+export function ForecastPerformance({ actual, accounts, purchases, blocks, tools, unread, say }: PerformanceProps) {
   const today = todayMyt().slice(0, 7);
-  const gridMonths = useMemo(() => [...new Set([...Object.keys(grid), ...Object.keys(departments)])].sort(), [grid, departments]);
+  const gridMonths = useMemo(() => [...new Set([...Object.keys(actual.grid), ...Object.keys(actual.departments)])].sort(), [actual]);
   const range = useMemo(() => performanceRange(gridMonths, today), [gridMonths, today]);
   const q = useForecastFairs(range.from, range.to, true);
   const sellsAtFairs = q.data?.sellsAtFairs === true;
@@ -152,10 +119,10 @@ export function ForecastPerformance({ grid, sup, departments, accounts, purchase
   const replaced = useMemo(() => standInCodes(standIns), [standIns]);
   const months = useMemo(() => performanceMonths([...gridMonths, ...Object.keys(typed ?? {})], q.data?.months ?? [], range), [gridMonths, typed, q.data, range]);
   const byMonth = useMemo(
-    () => (depts && typed ? departmentMonths(months, grid, sup, departments, accounts, purchases, q.data?.months ?? [], replaced, depts, typed) : {}),
-    [months, grid, sup, departments, accounts, purchases, q.data, replaced, depts, typed],
+    () => (depts && typed ? departmentMonths(months, actual, accounts, purchases, q.data?.months ?? [], replaced, depts, typed) : {}),
+    [months, actual, accounts, purchases, q.data, replaced, depts, typed],
   );
-  const choices = useMemo(() => departmentChoices(Object.values(byMonth)), [byMonth]);
+  const choices = useMemo(() => departmentChoices(Object.values(byMonth), []), [byMonth]);
   const { dept, label: deptLabel, choose } = useForecastDepartment(choices);
   const all = dept === ALL_DEPARTMENTS;
   const views = useMemo<Record<string, MonthView | undefined>>(
@@ -170,21 +137,7 @@ export function ForecastPerformance({ grid, sup, departments, accounts, purchase
     [shown, linesAt, showEmpty, accounts, replaced],
   );
 
-  const now = useRef({ depts, typed, dept });
-  useEffect(() => { now.current = { depts, typed, dept }; });
-  const ask = useReplaceAsk();
-  const onType = useCallback<TypeFigure>((month, line, name, cell) => {
-    const { depts: split, typed: before, dept: on } = now.current;
-    if (!split || !before) return;
-    const theirs = on === ALL_DEPARTMENTS ? typedByDepartments(split, before, month, line) : {};
-    ask({ line: name, month, theirs, columns: split.columns, by: cell }, () => {
-      const figure = `${name}, ${monthName(month)}`;
-      void type(typingOf(split, now.current.typed ?? before, on, month, line, cell)).then(
-        () => say(cell ? `${figure}: saved` : `${figure}: back to the system's figure`),
-        writeFailedAs(`${figure} was not saved`),
-      );
-    });
-  }, [ask, type, say]);
+  const onType = useTypeOver(depts, typed, type, say);
 
   if (q.isError) return <ReportMessage tone="error">{q.error instanceof Error && q.error.message ? q.error.message : 'The fairs could not be read.'}</ReportMessage>;
   if (!q.data) return <ReportMessage>Reading the fairs…</ReportMessage>;
@@ -209,30 +162,10 @@ export function ForecastPerformance({ grid, sup, departments, accounts, purchase
     const whose = all ? ` for ${depts.columns.filter((c) => c.key in cells).map((c) => c.label).join(', ')}` : '';
     return `Typed${whose}. The system's figure is ${fmtSenPlain(x.systemSen)}.${typing ? ' Empty the box to go back to it.' : ''}`;
   };
-  type Line = { id: string; name: string; at: (m: string) => ShownFigure | undefined; averages: (m: string) => boolean; income: boolean; says: (m: string) => string | null; detail: GridRow['detail'] };
-  const figureRow = ({ id, name, at, averages, income, says, detail }: Line): Omit<GridRow, 'id' | 'label'> => ({
-    ...lineCells(scopes, (m) => at(m)?.amountSen ?? 0, salesOf, (m) => {
-      const x = at(m);
-      const sen = hasFigure(x) ? x.amountSen : null;
-      const avg = sen !== null && !x?.typed && averages(m);
-      const title = x?.typed ? typedSays(m, id, x, canType) : avg ? averaged : sen !== null ? says(m) : null;
-      const look = x?.typed ? 'typed' as const : avg ? 'average' as const : null;
-      if (!canType) return { sen, look, title, boxes: null };
-      const box = (kind: BoxKind) => {
-        const cellKey = `performance ${m} ${id} ${dept} ${kind}`;
-        return (
-          <ForecastTypedBox cellKey={cellKey} month={m} line={id} name={name} kind={kind} income={income} amountSen={x?.amountSen ?? 0} bp={x?.bp ?? null} typed={x?.typed ?? null}
-            rest={boxText(kind, x, salesOf(m))} averaged={avg} title={[monthName(m), title].filter(Boolean).join('. ')} unread={ownOf(unread.unread, cellKey) ?? null}
-            onType={onType} onUnread={unread.keep} />
-        );
-      };
-      return {
-        sen, look, title: null,
-        boxes: <>{box('amount')}{tools.showPct && (income ? <span className={f.share}>{sen === null ? '' : pctOfSales(sen, salesOf(m))}</span> : box('percent'))}</>,
-      };
-    }),
-    zeroShows: shown.some((m) => { const x = at(m); return x?.amountSen === 0 && x.typed !== null; }),
-    detail,
+  type Line = Pick<TypedTableLine, 'id' | 'name' | 'income' | 'at' | 'averaged' | 'detail'> & { from: (m: string) => string | null };
+  const figureRow = ({ from, ...line }: Line): Omit<GridRow, 'id' | 'label'> => typedRow({ scopes, shown, showPct: tools.showPct, unread, onType }, {
+    ...line, on: dept, typing: canType, base: salesOf, pctSays: null,
+    says: (m, x) => (x.typed ? typedSays(m, line.id, x, canType) : line.averaged(m) ? averaged : from(m)),
   });
   const panel = (title: string, rowsOf: (m: string) => DrillRow[], has: (m: string) => boolean, ask: Parameters<typeof SourcePanel>[0]['ask']): GridRow['detail'] => (key, close) =>
     (monthsOf(key).some(has) ? <SourcePanel title={title} sub={sources.sub(key)} ask={ask} onClose={close} rows={() => monthsOf(key).filter(has).flatMap(rowsOf)} /> : null);
@@ -255,7 +188,7 @@ export function ForecastPerformance({ grid, sup, departments, accounts, purchase
   const fairLine = (l: FairLineDef): GridRow => ({
     id: LINE_ID.fair(l.key), label: l.label,
     ...figureRow({
-      id: LINE_ID.fair(l.key), name: l.label, at: (m) => fairAt(m, l.key), averages: () => false, income: l.block === 'tradingIncome', says: () => standInTitle(l, standIns),
+      id: LINE_ID.fair(l.key), name: l.label, at: (m) => fairAt(m, l.key), averaged: () => false, income: l.block === 'tradingIncome', from: () => standInTitle(l, standIns),
       detail: panel(l.label, fairRows(l), (m) => hasFigure(fairAt(m, l.key)), null),
     }),
   });
@@ -284,9 +217,9 @@ export function ForecastPerformance({ grid, sup, departments, accounts, purchase
     const id = LINE_ID.account(a.code);
     const usual = shown.map((m) => lineAt(m, a.code)).find((l) => l?.keyed === 'average' && l.typed === null);
     return figureRow({
-      id, name, at: (m) => lineAt(m, a.code), averages: (m) => lineAt(m, a.code)?.keyed === 'average', income: false, says: () => KEYED,
+      id, name, at: (m) => lineAt(m, a.code), averaged: (m) => lineAt(m, a.code)?.keyed === 'average', income: false, from: () => KEYED,
       detail: panel(name, partsRows(id, name, (_m, x) => (x.keyed === 'average' ? averaged : KEYED), (d) => d.lines.find((l) => l.code === a.code)), (m) => hasFigure(lineAt(m, a.code)),
-        usual ? linesBehind({ basis: 'performance', dept, block: usual.block, key: a.code, months: depts.months }) : null),
+        usual ? linesBehind({ basis: 'performance', dept, block: usual.block, key: a.code, months: depts.months, places: null }) : null),
     });
   };
   const costOf = (m: string): number => fairAt(m, 'cogs_matt_sofa')?.amountSen ?? 0;
@@ -304,9 +237,9 @@ export function ForecastPerformance({ grid, sup, departments, accounts, purchase
       return {
         id, label,
         ...figureRow({
-          id, name: label, at: (m) => figureAt(m, own), averages: () => rebate === null, income: false, says: (m) => rebate?.(m) ?? null,
+          id, name: label, at: (m) => figureAt(m, own), averaged: () => rebate === null, income: false, from: (m) => rebate?.(m) ?? null,
           detail: panel(label, partsRows(id, label, (m) => rebate?.(m) ?? averaged, (d) => d.figures.find((x) => x.id === own)), (m) => hasFigure(figureAt(m, own)),
-            linesBehind({ basis: 'performance', dept, block: key, key: own, months: depts.months })),
+            linesBehind({ basis: 'performance', dept, block: key, key: own, months: depts.months, places: null })),
         }),
       };
     });
@@ -326,15 +259,16 @@ export function ForecastPerformance({ grid, sup, departments, accounts, purchase
     }), (m) => fairs.some((p) => p.month === m), null),
   };
 
+  const selling = dept === depts.selling;
   const rows = shown.length === 0 ? [] : forecastTableRows({
-    dept: all ? null : { name: deptLabel ?? dept, selling: dept === depts.selling },
+    dept: all ? null : { name: deptLabel ?? dept, selling },
     scopes, views, blocks, showCodes: tools.showCodes, source: fairsStarting, ...sources,
     shows: (code) => codes.has(code), line: accountRow, apart: (key) => ({ first: fairGroup(key), last: figureRows(key) }),
   });
   return (
     <ForecastSheet
       title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools}
-      department={{ dept, label: deptLabel, choices, choose, hint: departmentHint(dept, canType) }}
+      department={{ dept, label: deptLabel, selling, choices, choose, hint: departmentHint(dept, canType) }}
       every={months} months={shown} views={views} columns={columns} rows={rows} split={depts}
       note={noteOf(depts.months.length > 0 ? windowName(depts.months) : null, depts.columns.find((c) => c.key === depts.selling)?.label ?? null)}
       extra={canType ? <button type="button" className={f.toggle} onClick={() => setShowEmpty((x) => !x)}>{showEmpty ? 'Hide empty lines' : 'Show empty lines'}</button> : null}

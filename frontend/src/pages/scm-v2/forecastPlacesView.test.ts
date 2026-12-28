@@ -1,0 +1,111 @@
+/* What the Forecast's Performance view says of a company told apart by place (owner 2026-12-28), with made-up figures. Pinned:
+   where a line may be typed — the sales on a product's line, for a place that sells, any other line anywhere; what each % is
+   of; what a sales figure says, typed or at its average, and what typing does to it, in a month kept to what is typed too;
+   what a cost or any other line says: typed here, on All departments or on Actual, or its average; what the bar says of each
+   choice; the months switched off, named. */
+import { describe, expect, test } from 'vitest';
+import { typedOn, type ForecastAccount, type TypedLine } from '../../vendor/shared/forecast-pnl';
+import { placeSalesCodes } from '../../vendor/shared/forecast-places';
+import type { ActualLine } from './forecastActualView';
+import { ALL_DEPARTMENTS } from './forecastPerformanceView';
+import { PLACES, PLACE_ACCOUNTS, PLACE_DEPTS } from './forecastPlaces.testutil';
+import { isAveraged, keptToTyped, mayType, pctOfWhat, placeHint, placeSays } from './forecastPlacesView';
+
+const account = (code: string): ForecastAccount => PLACE_ACCOUNTS.find((a) => a.code === code)!;
+const [SOFA, DEPOSITS, GOODS, ADS] = ['500-0003', '509-0000', '601-0003', '900-A014'].map(account) as [ForecastAccount, ForecastAccount, ForecastAccount, ForecastAccount];
+const OVER = 'Sep 2026 – Nov 2026';
+const line = (over: Partial<ActualLine>): ActualLine =>
+  ({ code: 'x', name: 'x', section: 'x', block: 'expenses', amountSen: 100, bp: null, basisSen: 0, keyed: 'average', bySupplier: [], typed: null, systemSen: 0, ...over });
+const says = (over: Partial<Parameters<typeof placeSays>[0]>): string =>
+  placeSays({ line: line({}), account: ADS, on: '11', cells: {}, onActual: {}, typedAt: new Set(), auto: true, over: OVER, columns: PLACE_DEPTS.columns, canType: true, ...over });
+const TYPED = { typed: 'amount', systemSen: 30_000 } as const;
+
+test('the sales are typed on a product’s line, for a place that sells; any other line for any column or the company', () => {
+  const products = placeSalesCodes(PLACES);
+  const at = (a: ForecastAccount) => [ALL_DEPARTMENTS, 'exhibition', '12', 'others', 'ga'].map((on) => mayType(a, on, PLACES, products));
+  expect(at(SOFA)).toEqual([false, true, true, false, false]);
+  expect(at(DEPOSITS)).toEqual([false, false, false, false, false]);
+  expect([at(GOODS), at(ADS)]).toEqual([Array(5).fill(true), Array(5).fill(true)]);
+});
+
+test('a % is of the place’s own sales, a purchase line’s of the product’s there; elsewhere of the company’s', () => {
+  const at = (a: ForecastAccount) => ['11', ALL_DEPARTMENTS, 'others'].map((on) => pctOfWhat(a, on, PLACES));
+  expect(at(ADS)).toEqual(['% of its own sales', null, "% of the company's sales"]);
+  expect(at(GOODS)).toEqual(['% of the sales of the product here: 500-0003', "% of the product's sales: 500-0003", "% of the product's sales: 500-0003"]);
+});
+
+describe('a sales figure', () => {
+  const sofa = (over: Partial<Parameters<typeof placeSays>[0]>) => says({ account: SOFA, ...over });
+
+  test('at a place: its orders’ average, or typed, and what typing does', () => {
+    expect(sofa({})).toBe(`The orders taken here, averaged over ${OVER}. Once any sales are typed here for the month, only what is typed counts here.`);
+    expect(sofa({ line: line(TYPED) })).toBe('Typed. With no sales typed here for the month, they are back at their 3-month average.');
+    expect([sofa({ canType: false }), sofa({ line: line(TYPED), canType: false })]).toEqual([`The orders taken here, averaged over ${OVER}.`, 'Typed.']);
+  });
+
+  test('in a month switched off on Actual one place typed is enough to leave every average out', () => {
+    expect(sofa({ auto: false })).toBe(`The orders taken here, averaged over ${OVER}. Once any place's sales are typed for the month, only what is typed counts: Auto is off on Actual.`);
+    expect(sofa({ auto: false, line: line(TYPED) })).toBe('Typed.');
+  });
+
+  test('on All departments: whose is typed, and that the others stand at their averages', () => {
+    const all = (over: Partial<Parameters<typeof placeSays>[0]>) => sofa({ on: ALL_DEPARTMENTS, ...over });
+    expect(all({})).toBe(`The places added up: the orders taken at each, averaged over ${OVER}.`);
+    expect(all({ typedAt: new Set(['12', 'exhibition']) })).toBe(`The places added up: as typed for Exhibition, South; the orders taken at any other, averaged over ${OVER}.`);
+    expect(all({ typedAt: new Set(['12']), auto: false })).toBe('The places added up, as typed for each.');
+  });
+});
+
+describe('any other figure', () => {
+  test('typed: here, for single places, or over the company’s; and what an emptied box goes back to', () => {
+    const both: TypedLine = { all: { amtSen: 1 }, 11: { bp: 2 } };
+    expect(says({ line: line(TYPED) })).toBe('Typed. Empty the box to go back to 300.00.');
+    expect(says({ line: line({ ...TYPED, systemSen: 0 }) })).toBe('Typed. Empty the box to take it off.');
+    expect(says({ line: line(TYPED), canType: false })).toBe('Typed, over 300.00.');
+    const all = { on: ALL_DEPARTMENTS, line: line(TYPED) };
+    expect(says({ ...all, cells: { 11: { bp: 2 }, ga: { amtSen: 1 } } })).toBe('Typed for North, G&A. Empty the box to go back to 300.00.');
+    expect(says({ ...all, cells: { all: { amtSen: 1 } } })).toBe('Typed. Empty the box to go back to 300.00.');
+    expect(says({ ...all, cells: both })).toBe('Typed for North, over the figure typed on All departments. Empty the box to take both off.');
+    expect(says({ ...all, cells: both, canType: false })).toBe('Typed for North, over the figure typed on All departments.');
+    expect(says({ on: '12', cells: both })).toBe('Its part of the figure typed on All departments.');
+  });
+
+  test('not typed: its average, the cost of what is typed for a product, or what Actual has', () => {
+    const usual = `Its monthly average over ${OVER}, not keyed on Actual.`;
+    const typedAt = new Set(['12']);
+    expect([says({}), says({ typedAt }), says({ account: GOODS }), says({ account: GOODS, typedAt })]).toEqual([usual, usual, usual, usual]);
+    expect(says({ account: GOODS, on: '12', typedAt })).toBe(`The cost of the sales typed here for the product, at the share of its sales it was over ${OVER}.`);
+    expect(says({ account: GOODS, on: ALL_DEPARTMENTS, typedAt }))
+      .toBe(`The places added up: the cost of the sales typed, at the share of them it was over ${OVER}; any other place's monthly average.`);
+    const keyed = line({ keyed: 'percent' });
+    expect(says({ line: keyed })).toBe(`Its part of what is keyed on Actual, by each one's usual share over ${OVER}.`);
+    expect(says({ line: keyed, account: GOODS })).toBe("Its part of what is keyed on Actual, by each place's sales of the product.");
+    expect(says({ line: keyed, onActual: { 11: { amtSen: 1 } } })).toBe('As keyed on Actual for this department.');
+    expect([says({ line: keyed, on: ALL_DEPARTMENTS }), says({ line: line({ keyed: 'suppliers' }), on: ALL_DEPARTMENTS })]).toEqual(['As keyed on Actual.', 'As keyed on Actual, for its suppliers.']);
+  });
+
+  test('it stands at an average only while nothing is typed on All departments over it', () => {
+    const typed = { '2026-12': { 'acc:900-A014': { all: { amtSen: 1 } } } };
+    expect([isAveraged(line({}), {}), isAveraged(line({ keyed: 'percent' }), {}), isAveraged(line({}), typedOn(typed, '2026-12', 'acc:900-A014')), isAveraged(undefined, {})]).toEqual([true, false, false, false]);
+  });
+});
+
+test('what the department bar says of the choice, to someone who may type and to someone who may not', () => {
+  const [all, place, others, ga] = [ALL_DEPARTMENTS, '11', 'others', 'ga'].map((on) => [placeHint(on, PLACES, true), placeHint(on, PLACES, false)]);
+  expect(all).toEqual([
+    "All departments is the places and departments added up. Type each place's sales under the product's line; any other figure typed here is the company's, given out to them.",
+    'The company: its places and departments added up.',
+  ]);
+  expect(place).toEqual([
+    'Typed for this place only: it sells what is typed here, or its 3-month average while nothing is. Every % is of its own sales.',
+    'Its own sales, its part of every line and what it pays the other departments. Every % is of its own sales.',
+  ]);
+  expect(others).toEqual(["What names no place. Typed for it only. Every % is of the company's sales.", "What names no place. Every % is of the company's sales."]);
+  expect(ga![0]).toBe('Typed for this department only.');
+});
+
+test('the months switched off on Actual are named; none, nothing said', () => {
+  expect(keptToTyped(['2026-12', '2027-01'], { '2027-01': true })).toBeNull();
+  expect(keptToTyped(['2026-12', '2027-01', '2027-02'], { '2026-12': false, '2027-02': false, '2027-03': false }))
+    .toBe("Auto is off on Actual for Dec 2026, Feb 2027: only what is typed counts there, on Actual or here. Their sales stand at the averages until any place's are typed.");
+});

@@ -43,11 +43,14 @@ export type LineRebate = RebateTerms & { supplierId: string; account: string; go
     suppliers' rebates, which follow what is bought from each: their own credit notes are in no average. */
 export type LineProfile = { salesWeights: Record<string, number>; bp: Record<string, number>; averageSen: Record<string, number>; rebates: LineRebate[] };
 
-/** Where a month's new orders come from: the Performance view's sales, or the window's monthly average. */
-export type NewOrdersFrom = 'performance' | 'average';
+/** Where a month's new orders come from: the Performance view's sales, the same place by place (a company that sells in its
+    showrooms: what is typed for a place, the window's monthly average of one with none), or that average alone. */
+export type NewOrdersFrom = 'performance' | 'places' | 'average';
 
 /** Everything the worked-out forecast is made from but what is typed: the current month and the share of it still to
-    come, the window (the 3 finished months), the months worked out, the history, each month's new orders, the profile. */
+    come, the window (the 3 finished months), the months worked out, the history, each month's new orders, the profile.
+    `typedSales`: the sales typed for the places on the Performance view alone, month → sales account → sen; a month with
+    none is absent (newOrdersIn). */
 export type AutoInputs = {
   current: string;
   remainingFraction: number;
@@ -56,6 +59,7 @@ export type AutoInputs = {
   history: AutoHistory;
   newOrders: Record<string, number>;
   newOrdersFrom: NewOrdersFrom;
+  typedSales: Record<string, Record<string, number>>;
   profile: LineProfile;
 };
 
@@ -92,10 +96,11 @@ export type TimedSales = { depositSen: number; balanceSen: number };
     `lineSen`, the whole of their line with nothing typed on it, its average and every rebate on it. */
 export type MonthRebate = LineRebate & WorkedRebates & { on: string | null; lineSen: number };
 
-/** The grid as it counts: what is typed, the worked-out figures under it in the months that take them; `rebates`: the
-    suppliers' rebates in those months, whether their line is typed or not. */
+/** The grid as it counts: what is typed, the worked-out figures under it in the months that take them; `salesOnly`: the
+    months kept to what is typed that take their worked-out sales alone, the places' sales being typed on the Performance
+    view; `rebates`: the suppliers' rebates in the worked-out months, whether their line is typed or not. */
 export type EffectiveForecast = {
-  grid: ForecastGrid; revenue: AutoRevenue | null; autoMonths: string[]; timedSales: Record<string, TimedSales>; rebates: Record<string, MonthRebate[]>;
+  grid: ForecastGrid; revenue: AutoRevenue | null; autoMonths: string[]; salesOnly: string[]; timedSales: Record<string, TimedSales>; rebates: Record<string, MonthRebate[]>;
 };
 
 const BP = 10000;
@@ -144,10 +149,17 @@ export function lagShares(lagSen: AutoHistory['lagSen']): { lagBp: LagBp; undate
   };
 }
 
+/** A month's new orders with none typed on it: in a month kept to what is typed (`autoFill` false), the sales typed for its
+    places alone, once there are any. */
+export function newOrdersIn(i: Pick<AutoInputs, 'newOrders' | 'typedSales'>, autoFill: Readonly<Record<string, boolean>>, month: string): number {
+  const alone = ownOf(autoFill, month) === false ? ownOf(i.typedSales, month) : undefined;
+  return Math.max(alone ? sum(Object.values(alone)) : i.newOrders[month] ?? 0, 0);
+}
+
 /** Each worked-out month's sales (owner 2026-12-18): the month's new orders times the deposit share, what the books took
     this month from earlier orders, the open orders due that month, a share of what the orders with no delivery date owe,
     and the balances of the forecast's own new orders by the usual delivery spread. A typed driver wins. */
-export function autoRevenue(i: AutoInputs, drivers: DriverGrid): AutoRevenue {
+export function autoRevenue(i: AutoInputs, drivers: DriverGrid, autoFill: Readonly<Record<string, boolean>>): AutoRevenue {
   const depositBp = depositRateBp(i.window, i.history);
   const undatedBp = undatedRateBp(i.window, i.history);
   const { lagBp, undatedShareBp } = lagShares(i.history.lagSen);
@@ -159,7 +171,7 @@ export function autoRevenue(i: AutoInputs, drivers: DriverGrid): AutoRevenue {
   const months = i.horizon.map((month, at): AutoRevenueMonth => {
     const typed = hasOwn(drivers, month) ? drivers[month]! : NO_DRIVERS;
     const isCurrent = month === i.current;
-    const newOrdersSen = typed.newOrdersSen ?? Math.max(i.newOrders[month] ?? 0, 0);
+    const newOrdersSen = typed.newOrdersSen ?? newOrdersIn(i, autoFill, month);
     const dBp = typed.depositBp ?? depositBp ?? 0;
     const uBp = typed.undatedBp ?? undatedBp ?? 0;
     const depositSen = round((newOrdersSen * dBp) / BP);
@@ -258,28 +270,41 @@ export function withRebates(
 }
 
 /** The forecast as it counts: every worked-out month that takes the worked-out figures (a month switched off keeps only
-    what is typed), the typed months besides, and, for a month whose sales are worked out, its sales as money. `suppliers` and
-    `purchases`: what is typed for the purchase lines' suppliers and what was bought from each, for the rebates. */
+    what is typed), the typed months besides, and, for a month whose sales are worked out, its sales as money. A month
+    switched off with its places' sales typed on the Performance view and none here takes its worked-out sales, on the
+    products as they are typed there (owner 2026-12-28: 「actual forecast应该是根据我houzs的actual forecast算法一样去填」).
+    `suppliers` and `purchases`: what is typed for the purchase lines' suppliers and what was bought from each, for the
+    rebates. */
 export function effectiveForecast(
   typed: ForecastGrid, autoFill: Readonly<Record<string, boolean>>, drivers: DriverGrid, inputs: AutoInputs | null, accounts: ForecastAccount[],
   suppliers: SupplierGrid, purchases: SupplierPurchases,
 ): EffectiveForecast {
   const grid: ForecastGrid = { ...typed };
-  if (!inputs) return { grid, revenue: null, autoMonths: [], timedSales: {}, rebates: {} };
-  const revenue = autoRevenue(inputs, drivers);
+  if (!inputs) return { grid, revenue: null, autoMonths: [], salesOnly: [], timedSales: {}, rebates: {} };
+  const revenue = autoRevenue(inputs, drivers, autoFill);
   const autoMonths: string[] = [];
+  const salesOnly: string[] = [];
   const timedSales: Record<string, TimedSales> = {};
   const rebates: Record<string, MonthRebate[]> = {};
   for (const r of revenue.months) {
-    if (hasOwn(autoFill, r.month) && autoFill[r.month] === false) continue;
     const lines = ownOf(typed, r.month) ?? {};
+    const own = salesTyped(lines, accounts);
+    if (ownOf(autoFill, r.month) === false) {
+      const placed = ownOf(inputs.typedSales, r.month);
+      if (own || !placed) continue;
+      const sales = splitSales(r.revenueSen, placed, salesHome(accounts));
+      grid[r.month] = { ...lines, ...Object.fromEntries(Object.entries(sales).map(([code, sen]) => [code, { amtSen: sen }])) };
+      salesOnly.push(r.month);
+      timedSales[r.month] = { depositSen: r.depositSen, balanceSen: r.revenueSen - r.depositSen };
+      continue;
+    }
     const month = withRebates(effectiveMonth(lines, r.revenueSen, inputs.profile, accounts), lines, inputs.profile, ownOf(suppliers, r.month) ?? {}, accounts, purchases);
     grid[r.month] = month.lines;
     if (month.rebates.length > 0) rebates[r.month] = month.rebates;
     autoMonths.push(r.month);
-    if (!salesTyped(lines, accounts)) timedSales[r.month] = { depositSen: r.depositSen, balanceSen: r.revenueSen - r.depositSen };
+    if (!own) timedSales[r.month] = { depositSen: r.depositSen, balanceSen: r.revenueSen - r.depositSen };
   }
-  return { grid, revenue, autoMonths, timedSales, rebates };
+  return { grid, revenue, autoMonths, salesOnly, timedSales, rebates };
 }
 
 /** Whether a line is a stock count (opening or closing stock): no figure of the forecast's. */

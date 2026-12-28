@@ -73,6 +73,7 @@ const INPUTS: AutoInputs = {
   },
   newOrders: { '2026-11': 3_000_000, '2026-12': 2_000_000 },
   newOrdersFrom: 'performance',
+  typedSales: {},
   profile: { salesWeights: {}, bp: {}, averageSen: {}, rebates: [] },
 };
 const row = (key: string, totalSen: number, group?: string): Row => ({ key, code: '300-0000', name: key, cells: {}, totalSen, ...(group ? { group: { id: group, label: group } } : {}) });
@@ -228,7 +229,7 @@ describe('the Cash Flow forecast from the current month on', () => {
   });
 });
 
-describe("a company without the Performance view (owner 2026-12-22: 「我现在有手打sales吗？有的话就跟着手打这些」)", () => {
+describe("a company that does not sell at fairs (owner 2026-12-22: 「我现在有手打sales吗？有的话就跟着手打这些」)", () => {
   test('a month whose sales are typed takes them as its new orders; typed New orders win; a month without typed sales keeps the 3-month average', async () => {
     autoRead.mockResolvedValue({
       ok: true,
@@ -249,6 +250,26 @@ describe("a company without the Performance view (owner 2026-12-22: 「我现在
     expect(rowsOf(p, '2026-12', 'receipts')).toEqual([['DEP', 1_272_000]]);
     const nov = p.months.find((m) => m.month === '2026-11')!.report.entries;
     expect(nov.find((e) => e.rowKey === '300-0000:DEP:FC')!.narration).toBe("Nov 2026 Forecast P&L sales · deposit · 63.6% of the month's typed sales, as its new orders");
+  });
+
+  test("a company selling in its showrooms takes the sales typed for its places as the new orders, over those typed on Actual (owner 2026-12-28)", async () => {
+    autoRead.mockResolvedValue({
+      ok: true,
+      inputs: {
+        ...INPUTS, newOrdersFrom: 'places', horizon: ['2026-11', '2026-12', '2027-01'], newOrders: { '2026-11': 3_000_000, '2026-12': 7_600_000, '2027-01': 2_000_000 },
+        /* December is kept to what is typed: its typed places alone. January is worked out: another place's average beside the typed 15,000.00. */
+        typedSales: { '2026-12': { '500-0003': 7_000_000 }, '2027-01': { '500-0003': 1_500_000 } },
+      },
+    });
+    const sales = { '500-0003': { amtSen: 5_000_000 } };
+    const { app } = harness(undefined, [], ['2026-11', '2026-12'].map((month) => ({ company_id: CO, month, lines: sales, suppliers: {}, auto_fill: false })));
+    const p = await get(app, 'from=2026-11&to=2026-11');
+    expect(p.collection.months.map((m) => [m.month, m.newOrdersSen, m.onTypedSales, m.salesSen])).toEqual([
+      ['2026-11', 5_000_000, true, 5_000_000], ['2026-12', 7_000_000, false, 5_000_000],
+      /* Worked out: December's new orders, delivered the month after. */
+      ['2027-01', 2_000_000, false, 7_000_000],
+    ]);
+    expect(p.collection.fairs).toBe(false);
   });
 
   test('a company selling at fairs keeps the Performance view as its new orders, its sales typed or not', async () => {

@@ -1,4 +1,3 @@
-import { activeCompanySql } from './companyScope';
 import { loadAllFairs, type FairDb } from './fair-binding';
 import { chunkIn, paginateAll } from './paginate-all';
 import { loadCompanyShowrooms } from './showroom-project';
@@ -16,13 +15,13 @@ export type Showrooms = { units: ShowroomUnit[]; unitOf: ReadonlyMap<number, str
 const failed = (what: string, r: { error: { message: string } | null; truncated: boolean }): string | null =>
   (r.error ? `${what}: ${r.error.message}` : r.truncated ? `${what}: more rows than one read takes` : null);
 
-/** The company's showrooms and fairs (public.projects, through env.DB), or null when it has no Showroom project: its
-    Showroom stays one (lib/department-showrooms.ts). `c` is the route's context. */
-export async function loadShowroomsOf(c: any, companyId: number): Promise<{ ok: true; at: Showrooms | null } | { ok: false; reason: string }> {
-  const db = c.env?.DB as (D1Database & FairDb) | undefined;
+/** The company's showrooms and fairs (public.projects, through `env.DB`), or null when it has no Showroom project: its
+    Showroom stays one (lib/department-showrooms.ts). */
+export async function loadShowroomsOf(env: { DB?: unknown } | undefined, companyId: number): Promise<{ ok: true; at: Showrooms | null } | { ok: false; reason: string }> {
+  const db = env?.DB as (D1Database & FairDb) | undefined;
   if (!db) return { ok: false, reason: 'the projects are not reachable from here' };
   try {
-    const [all, fairs] = await Promise.all([loadCompanyShowrooms(db, companyId), loadAllFairs(db, activeCompanySql(c, 'p.company_id'))]);
+    const [all, fairs] = await Promise.all([loadCompanyShowrooms(db, companyId), loadAllFairs(db, ` AND p.company_id = ${companyId}`)]);
     const { units, unitOf } = unitsOf(all);
     if (units.length === 1) return { ok: true, at: null };
     const showrooms = all.filter((s) => s.live);

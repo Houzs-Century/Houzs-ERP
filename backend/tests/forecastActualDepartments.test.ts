@@ -65,7 +65,7 @@ const AUTO: AutoInputs = {
     revenueByOrderMonth: [{ month: '2026-09', orderMonth: '2026-09', sen: 50 }], ordersByMonth: { '2026-09': 100 }, poolOwedAtStart: {}, lagSen: {},
     openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 },
   },
-  newOrders: { '2027-01': 20_000, '2027-02': 0 }, newOrdersFrom: 'average',
+  newOrders: { '2027-01': 20_000, '2027-02': 0 }, newOrdersFrom: 'average', typedSales: {},
   profile: { salesWeights: { '500-0001': 100, '503-0000': 5, '511-0000': -5 }, bp: { '601-0001': 4000, '900-C001': 1000 }, averageSen: { '590-0000': 200, '900-S001': 1_000 }, rebates: [] },
 };
 const TOTAL_KEYS = ['tradingIncomeSen', 'costOfSalesSen', 'grossProfitSen', 'otherIncomeSen', 'expensesSen', 'profitBeforeTaxSen', 'taxationSen', 'netProfitSen'] as const;
@@ -312,6 +312,27 @@ describe('a worked-out month', () => {
     addsUp(got, w.reports('2027-01'));
     expect(got.total.lines.map((l) => [l.code, l.amountSen])).toEqual([['900-S001', 900]]);
   });
+
+  describe("switched off with its places' sales typed on Performance, it takes its worked-out sales (owner 2026-12-28)", () => {
+    const placed: AutoInputs = { ...AUTO, newOrdersFrom: 'places', typedSales: { '2027-01': { '500-0001': 20_000 } } };
+    const off = { inputs: placed, typed: { '2027-01': { '900-S001': { amtSen: 1_000 } } }, autoFill: { '2027-01': false } };
+
+    test('with a department typing any other line they stand; what is typed for it counts beside them', () => {
+      const w = world({ ...off, departments: { '2027-01': { '900-S001': { ga: { amtSen: 900 } } } } });
+      const got = w.month('2027-01');
+      addsUp(got, w.reports('2027-01'));
+      expect([got.total.salesSen, byLine(got, '900-S001')]).toEqual([10_000, { exhibition: 300, operation: 500, ga: 900 }]);
+      expect([w.counted.salesOnly, w.counted.timedSales['2027-01']]).toEqual([['2027-01'], { depositSen: 10_000, balanceSen: 0 }]);
+    });
+
+    test('a department typing a sales line: what is typed counts, as in any month switched off', () => {
+      const w = world({ ...off, departments: { '2027-01': { '500-0001': { ga: { amtSen: 4_000 } } } } });
+      const got = w.month('2027-01');
+      addsUp(got, w.reports('2027-01'));
+      expect([got.total.salesSen, byLine(got, '500-0001')]).toEqual([4_000, { ga: 4_000 }]);
+      expect([w.counted.salesOnly, w.counted.timedSales['2027-01']]).toEqual([[], undefined]);
+    });
+  });
 });
 
 /* The month's bedding purchases are worked out at 4,000, three quarters of them from the supplier, whose rebate is 10%. */
@@ -387,7 +408,7 @@ describe('what may be typed for one department', () => {
 /* A line Finance typed for one department on Actual is Finance's figure for that department on Performance too, as a line
    typed for the company already is. */
 describe("Performance's departments", () => {
-  const PERF: ForecastDepartments = { ...SHARES, setupDismantle: null, figures: [], salesShares: {}, rebates: [] };
+  const PERF: ForecastDepartments = { ...SHARES, setupDismantle: null, figures: [], salesShares: {}, rebates: [], places: null };
   const fairs = { month: HAND, events: 1, estimated: 0, amounts: { sales: 50_000 } };
   const month = (lines: ForecastLines, own: DepartmentLines, suppliers = {}) => departmentMonthFigures(lines, suppliers, own, ACCS, NO_PURCHASES, fairs, new Set(['500-0001']), PERF, {});
   const of = (got: ReturnType<typeof month>, code: string) => Object.fromEntries(got.departments.flatMap((d) => d.lines.filter((l) => l.code === code).map((l) => [d.key, [l.amountSen, l.keyed]])));

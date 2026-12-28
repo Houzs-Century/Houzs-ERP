@@ -191,7 +191,7 @@ const planBody = (setup: Setup, at: Showrooms | null) => ({
 /** The company's showrooms told apart in Performance (owner 2026-12-16), or null: Actual, a company selling at fairs, one with no Showroom project. */
 async function showroomsFor(c: any, companyId: number, setup: Setup, basis: DeptBasis): Promise<{ ok: true; at: Showrooms | null } | { ok: false; res: Response }> {
   if (basis !== 'performance' || !sellsInShowrooms(setup.plan)) return { ok: true, at: null };
-  const r = await loadShowroomsOf(c, companyId);
+  const r = await loadShowroomsOf(c.env, companyId);
   return r.ok ? r : { ok: false, res: fail(c, 'showrooms', r.reason) };
 }
 
@@ -748,10 +748,13 @@ export type PerformanceColumns = {
   teams: GaTeams['parts'];
   rebates: Array<Pick<RebateRead, 'rule' | 'months'>>;
 };
-const teamPartsOf = (ctx: Ctx): GaTeams['parts'] => {
+const gaTeamsOf = (ctx: Ctx, layout: LayoutItem[]): GaTeams => {
   const { byCode, payroll } = chartOf(ctx.setup.chart);
-  return gaTeams({ months: ctx.r.months, legs: ctx.legs, chart: byCode, payroll, plan: ctx.setup.plan, layout: [] }).parts;
+  const { placed } = ctx;
+  const legs = placed ? ctx.legs.filter((l) => placed.place(l.accountCode, l, 'ga').dept === 'ga') : ctx.legs;
+  return gaTeams({ months: ctx.r.months, legs, chart: byCode, payroll, plan: ctx.setup.plan, layout });
 };
+const teamPartsOf = (ctx: Ctx): GaTeams['parts'] => gaTeamsOf(ctx, []).parts;
 export async function performanceColumnsOver(c: any, companyId: number, from: string, to: string): Promise<{ ok: true; read: PerformanceColumns } | { ok: false; res: Response }> {
   const sb = c.get('supabase');
   const setup = await loadSetup(sb, companyId);
@@ -784,6 +787,67 @@ export async function performanceColumnsOver(c: any, companyId: number, from: st
       rebates: (ctx.rebates ?? []).map(({ rule, months }) => ({ rule, months })),
     },
   };
+}
+
+/** The same for a company that sells in its showrooms and at fairs (owner 2026-12-28, forecast-place-averages.ts): the
+    selling department told apart into Exhibition, each Showroom project and what names none, each place's orders its sales
+    and cost; `sell`, those that sell, and the rates as that one department pays them. Null with no Showroom project. */
+export type PlaceColumns = {
+  months: string[];
+  columns: Array<{ key: string; label: string; lines: DeptLines }>;
+  sell: string[];
+  selling: DeptKey;
+  rated: BetweenRow[];
+  homeOf: (code: string) => string;
+  service: string[];
+  teams: GaTeams['parts'];
+};
+const placeKeysOf = (setup: Setup, at: Showrooms) => ({
+  columns: [...columnsOf(setup, at), 'none' as const].flatMap((dept): Array<{ dept: DeptColumn; unit: string | null; key: string; label: string }> => (dept === setup.plan.selling
+    ? at.units.map((u) => ({ dept, unit: u.key, ...u }))
+    : [{ dept, unit: null, key: dept, label: columnLabel(dept) }])),
+  sell: ['exhibition', ...at.units.map((u) => u.key).filter((key) => key !== OTHERS)],
+});
+export async function placeColumnsOver(c: any, companyId: number, from: string, to: string): Promise<{ ok: true; read: PlaceColumns | null } | { ok: false; res: Response }> {
+  const sb = c.get('supabase');
+  const setup = await loadSetup(sb, companyId);
+  if (!setup.ok) return { ok: false, res: fail(c, setup.what, setup.reason) };
+  const show = await showroomsFor(c, companyId, setup, 'performance');
+  if (!show.ok) return show;
+  const { at } = show;
+  if (!at) return { ok: true, read: null };
+  const r: Range = { from, to, months: monthsBetween(from, to) };
+  const ids = allowedIds(c);
+  const src = withoutStock(dbSources(sb, companyId, ids, null));
+  const read = await readColumns(c, companyId, ids, src, setup, r, 'performance', { rebates: false, trips: false, booth: false, showrooms: at });
+  if (!read.ok) return read;
+  const { ctx } = read.read;
+  const { byCode } = chartOf(setup.chart);
+  const moved = movedOf(setup);
+  const homeOf = (code: string): string => {
+    const keptTo = setup.showroomAccounts.get(code);
+    if (keptTo !== undefined) return at.unitOf.get(keptTo) ?? OTHERS;
+    const home = moved.has(code) ? 'setupDismantle' : deptOfAccount(byCode.get(code), setup.plan) ?? 'none';
+    return home === setup.plan.selling ? OTHERS : home;
+  };
+  const { columns, sell } = placeKeysOf(setup, at);
+  return {
+    ok: true,
+    read: {
+      months: r.months, columns: columns.map(({ dept, unit, key, label }) => ({ key, label, lines: deptLines(linesInput(ctx, dept, null, unit)) })), sell,
+      selling: setup.plan.selling, rated: ratedRows(setup, 'performance'), homeOf, service: [...setup.service].sort(), teams: teamPartsOf(ctx),
+    },
+  };
+}
+/** What that view may be typed for: its columns, and those among them that sell. */
+export async function placeKeys(c: any, companyId: number): Promise<{ ok: true; places: { keys: string[]; sell: string[] } | null } | { ok: false; reason: string }> {
+  const setup = await loadSetup(c.get('supabase'), companyId);
+  if (!setup.ok) return { ok: false, reason: `${setup.what}: ${setup.reason}` };
+  const show = await loadShowroomsOf(c.env, companyId);
+  if (!show.ok) return { ok: false, reason: `showrooms: ${show.reason}` };
+  if (!show.at) return { ok: true, places: null };
+  const { columns, sell } = placeKeysOf(setup, show.at);
+  return { ok: true, places: { keys: columns.map((x) => x.key), sell } };
 }
 
 /** The Department P&L's Actual over whole months as All reads it, for the Forecast P&L's Actual by department (owner
@@ -886,13 +950,7 @@ export const departmentViewHandler = async (c: any): Promise<Response> => {
   if (!read.ok) return read.res;
   const { ctx, trips } = read.read;
   const { placed } = ctx;
-  const { byCode, payroll } = chartOf(setup.chart);
-  const ga = dept === 'ga'
-    ? gaTeams({
-      months: r.months, legs: placed ? ctx.legs.filter((l) => placed.place(l.accountCode, l, 'ga').dept === 'ga') : ctx.legs,
-      chart: byCode, payroll, plan: setup.plan, layout: expenseLayout(laid.layout.blocks),
-    })
-    : null;
+  const ga = dept === 'ga' ? gaTeamsOf(ctx, expenseLayout(laid.layout.blocks)) : null;
   const input = linesInput(ctx, dept, ga, null);
   const onOwnSales = placed?.charges.get(dept) ?? null;
   const layout = laid.layout.blocks;

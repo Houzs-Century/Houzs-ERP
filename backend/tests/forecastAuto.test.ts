@@ -49,6 +49,7 @@ const base: AutoInputs = {
   },
   newOrders: { '2026-04': 100_000, '2026-05': 100_000, '2026-06': 100_000 },
   newOrdersFrom: 'performance',
+  typedSales: {},
   profile: PROFILE,
 };
 const DRIVERS = { '2026-06': { newOrdersSen: 200_000, depositBp: null, undatedBp: 2_000 } };
@@ -79,7 +80,7 @@ describe('the rates, from the 3 finished months', () => {
 });
 
 describe('each worked-out month', () => {
-  const r = autoRevenue(base, DRIVERS);
+  const r = autoRevenue(base, DRIVERS, {});
   const at = (m: string) => r.months.find((x) => x.month === m)!;
 
   test('the current month: deposits on the whole month, what was booked from earlier orders, open orders due, half the undated share', () => {
@@ -104,7 +105,7 @@ describe('each worked-out month', () => {
     const empty = autoRevenue({
       ...base,
       history: { revenueByOrderMonth: [], ordersByMonth: {}, poolOwedAtStart: {}, lagSen: {}, openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 } },
-    }, { '2026-04': NO_DRIVERS });
+    }, { '2026-04': NO_DRIVERS }, {});
     expect(empty.depositBp).toBeNull();
     expect(empty.undatedBp).toBeNull();
     expect(empty.months.map((m) => m.revenueSen)).toEqual([0, 100_000, 100_000]);
@@ -160,9 +161,36 @@ describe('the forecast as it counts', () => {
     expect(e.timedSales).toEqual({ '2026-04': { depositSen: 50_000, balanceSen: 9_300 } });
   });
 
+  describe("a month kept to what is typed whose places' sales are typed on Performance (owner 2026-12-28: 「actual forecast应该是根据我houzs的actual forecast算法一样去填」)", () => {
+    const placed: AutoInputs = { ...base, newOrdersFrom: 'places', typedSales: { '2026-05': { '500-0001': 30_000, '509-0000': 10_000 } } };
+    const RENT = { '900-R001': { amtSen: 9 }, '601-0001': { bp: 5_000 } };
+
+    test('takes its worked-out sales, its new orders the typed ones alone, on the products as they are typed there, and nothing else worked out', () => {
+      const e = effectiveForecast({ '2026-05': RENT }, { '2026-05': false }, {}, placed, ACCS, {}, NO_PURCHASES);
+      expect(e.revenue?.months.map((r) => r.newOrdersSen)).toEqual([100_000, 40_000, 100_000]);
+      expect(e.grid['2026-05']).toEqual({ ...RENT, '500-0001': { amtSen: 26_587 }, '509-0000': { amtSen: 8_863 } });
+      expect(e.salesOnly).toEqual(['2026-05']);
+      expect(e.autoMonths).toEqual(['2026-04', '2026-06']);
+      expect(e.timedSales['2026-05']).toEqual({ depositSen: 20_000, balanceSen: 15_450 });
+    });
+
+    test('sales typed on Actual still win there, and a month with none typed on Performance stays as typed', () => {
+      const own = { ...RENT, '500-0001': { amtSen: 80_000 } };
+      expect(effectiveForecast({ '2026-05': own }, { '2026-05': false }, {}, placed, ACCS, {}, NO_PURCHASES)).toMatchObject({ grid: { '2026-05': own }, salesOnly: [] });
+      expect(effectiveForecast({ '2026-06': RENT }, { '2026-06': false }, {}, placed, ACCS, {}, NO_PURCHASES)).toMatchObject({ grid: { '2026-06': RENT }, salesOnly: [] });
+    });
+
+    test('a worked-out month is worked out as ever, its new orders the ones given', () => {
+      const e = effectiveForecast({ '2026-05': RENT }, {}, {}, placed, ACCS, {}, NO_PURCHASES);
+      expect(e.revenue?.months.map((r) => r.newOrdersSen)).toEqual([100_000, 100_000, 100_000]);
+      expect([e.salesOnly, e.autoMonths.includes('2026-05')]).toEqual([[], true]);
+      expect(e.grid).toEqual(effectiveForecast({ '2026-05': RENT }, {}, {}, { ...placed, typedSales: {} }, ACCS, {}, NO_PURCHASES).grid);
+    });
+  });
+
   test('without the worked-out figures the grid is what is typed', () => {
     const typed = { '2026-05': { '900-R001': { amtSen: 9 } } };
-    expect(effectiveForecast(typed, {}, {}, null, ACCS, {}, NO_PURCHASES)).toEqual({ grid: typed, revenue: null, autoMonths: [], timedSales: {}, rebates: {} });
+    expect(effectiveForecast(typed, {}, {}, null, ACCS, {}, NO_PURCHASES)).toEqual({ grid: typed, revenue: null, autoMonths: [], salesOnly: [], timedSales: {}, rebates: {} });
   });
 });
 

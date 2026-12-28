@@ -1210,9 +1210,9 @@ describe("GET /accounting/forecast/departments — the Forecast's 3-month averag
     expect(d.salesShares).toEqual({ cogs_bedframe: 4000, merchandise: 200 });
   });
 
-  test("a company that sells in its showroom has no Performance view; the statements' right only", async () => {
+  test("a company that sells in its showrooms has no Performance view while it has no Showroom project; the statements' right only", async () => {
     const shop = world({ acc_department_settings: [{ company_id: CO, ga_share_bp: 800, plan: SHOP_PLAN }] });
-    expect((await harness(shop).get('/forecast/departments')).body).toEqual({ departments: null });
+    expect((await harness(shop, undefined, NO_PROJECTS).get('/forecast/departments')).body).toEqual({ departments: null });
     expect((await harness(forecastWorld(), ['scm.access']).get('/forecast/departments')).status).toBe(403);
   });
 });
@@ -1347,7 +1347,7 @@ describe("GET /accounting/forecast/actual-departments — the Forecast's Actual 
 
     const [page, shares] = [(await h.get('/forecast')).body, (await h.get('/forecast/actual-departments')).body.departments];
     expect(page.departments).toEqual(departments);
-    const counted = withDepartments({ grid: page.months, revenue: null, autoMonths: [], timedSales: {}, rebates: {} }, page.months, page.departments, {}, null, page.accounts, page.purchases, shares);
+    const counted = withDepartments({ grid: page.months, revenue: null, autoMonths: [], salesOnly: [], timedSales: {}, rebates: {} }, page.months, page.departments, {}, null, page.accounts, page.purchases, shares);
     const got = actualDepartmentMonth(counted.grid['2026-12']!, {}, departments['2026-12'], counted.usual['2026-12']!, page.accounts, page.purchases, shares);
     expect(after[0].totals).toEqual(got.total.totals);
     for (const k of TOTAL_KEYS) expect(got.departments.reduce((n, x) => n + x.totals[k], 0), k).toBe(after[0].totals[k]);

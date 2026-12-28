@@ -28,7 +28,9 @@
 // from the last 3 finished months. New orders, the deposit % and the
 // no-delivery-date % are typed over there like any line; Auto on a month's head
 // switches it off. A supplier's rebates follow what is bought from it that month
-// (owner 2026-12-28), typed or shared out above.
+// (owner 2026-12-28), typed or shared out above. A company that sells in its
+// showrooms takes the sales typed for each place on Performance as its new orders
+// (the same day), a month switched off its sales from them alone.
 //
 // By department (owner 2026-12-21: 然后actual P&L 也要有department P&L，总之
 // forecast performance P&L有的actual这里也要有哦): All departments, the departments
@@ -76,14 +78,16 @@ import { ForecastSheet } from './ForecastSheet';
 import { SourcePanel, linesBehind, sourceRow, tableSources } from './ForecastSource';
 import { useForecastDepartment, type ForecastTools, type useUnread } from './ForecastTools';
 import {
-  actualByDepartment, companyAlone, fmtBp, keptAt, lineBoxes, lineTitle, pastSupplierTitle, pastTitle, supplierHow, supplierTitle, windowName, workedOut, type ActualLine,
+  actualByDepartment, companyAlone, fmtBp, keptAt, lineBoxes, lineTitle, pastSupplierTitle, pastTitle, supplierHow, supplierTitle, windowName, workedOut, workedSales, type ActualLine,
 } from './forecastActualView';
 import { COMPARE_LEGEND, DIFFERENCE_TITLE, actualKey, columnOf, compareColumns, keptTitle, pastMonths } from './forecastCompare';
 import {
   draftToSave, figuresAt, onGrid, typedIn, withAuto, withCellUnder, withDriver, withLineTyped, withMonthAdded, withPast, withoutMonth, withoutPast,
   type ForecastDraft, type TypedFigures,
 } from './forecastDraft';
-import { ALL_DEPARTMENTS, ASK_A_NUMBER, departmentChoices, departmentHint, pctOfSales, viewOf, type BoxKind, type MonthView } from './forecastPerformanceView';
+import {
+  ALL_DEPARTMENTS, ASK_A_NUMBER, departmentChoices, departmentHint, pctOfSales, performanceOn, viewOf, type BoxKind, type MonthView, type PerformanceOn,
+} from './forecastPerformanceView';
 import { useReplaceAsk, type Replacing } from './forecastReplaceAsk';
 import type { ForecastBlock } from './forecastRows';
 import { TOTAL, forecastColumns, forecastTableRows, groupsOver, lineCells, monthsWithin } from './forecastTable';
@@ -149,9 +153,9 @@ export function supplierRowsFor(code: string, list: readonly ForecastSupplier[],
   return added || withFigure.has(OTHER_SUPPLIER) ? [...rows, OTHER_ROW] : rows;
 }
 
-const noteOf = (window: readonly string[], bought: readonly string[]): string => 'From this month on, every month is worked out by itself: its sales from the orders (How sales are worked out), '
+const noteOf = (window: readonly string[], bought: readonly string[], performance: PerformanceOn | null): string => 'From this month on, every month is worked out by itself: its sales from the orders (How sales are worked out), '
   + 'the cost of goods, commission and merchandise at their share of the sales over the last 3 finished months, a supplier’s rebates by its terms on what is bought from it that month, every other line at its 3-month average. '
-  + 'Whatever is typed wins, a line or a driver; untick Auto on a month to keep it to what is typed. '
+  + `Whatever is typed wins, a line or a driver; untick Auto on a month to keep it to what is typed${performance === 'places' ? ' (its sales still follow those typed for the places on Performance)' : ''}. `
   + 'Sales lines take an amount; every other line takes a % of that month’s sales — a purchase line, of its own group’s sales — or an amount. '
   + 'Type in either box: the one you typed is kept and the other shows what it implies, in grey. '
   + `A purchase line is shared out to its suppliers by what was bought from each over ${windowName(bought)} (the arrow in front of it opens them), and the Cash Flow pays each after its payment term. `
@@ -172,6 +176,7 @@ const COMPANY_HINT = 'Months, suppliers and how the sales are worked out are the
 const WHOLE_HINT = 'Whole range only shows: pick By month to type.';
 const NEW_ORDERS_TITLE = {
   performance: "The month's new orders: the Performance view's sales (the fairs' forecasts, or what is typed there).",
+  places: "The month's new orders: the Performance view's sales, what is typed there for a showroom or Exhibition, or its orders' average over the last 3 finished months.",
   average: "The month's new orders: the average of the last 3 finished months' orders.",
 } as const;
 const AUTO_HOW = {
@@ -243,7 +248,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
 
   const shares = splitRead.data?.departments ?? null;
   const byDept = useMemo(() => (shares ? actualByDepartment(held, base, typed, inputs, accounts, purchases, shares) : null), [held, base, typed, inputs, accounts, purchases, shares]);
-  const choices = useMemo(() => departmentChoices(Object.values(byDept?.months ?? {})), [byDept]);
+  const choices = useMemo(() => departmentChoices(Object.values(byDept?.months ?? {}), []), [byDept]);
   const { dept, label: deptLabel, asked, choose } = useForecastDepartment(choices);
   const all = dept === ALL_DEPARTMENTS;
   const editable = canType && all;
@@ -265,12 +270,17 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     return linesOf([...new Set([...held, ...beside.forecasts.keys()])], (m) => monthAt(m)?.total.lines ?? []);
   }, [held, byDept, beside.forecasts, linesAt]);
   const backAt = useMemo(() => new Map([...beside.forecasts].flatMap(([m, { now, kept }]) => (now && kept ? [[m, keptAt(kept, now.total.salesSen, split)] as const] : []))), [beside.forecasts, split]);
-  const autoMonths = useMemo(() => new Map(base.autoMonths.flatMap((m) => base.revenue?.months.filter((r) => r.month === m).map((r) => [m, r] as const) ?? [])), [base]);
+  const autoMonths = useMemo(
+    () => new Map((base.revenue?.months ?? []).filter((r) => base.autoMonths.includes(r.month) || ownOf(inputs?.typedSales, r.month) !== undefined).map((r) => [r.month, r] as const)),
+    [base, inputs],
+  );
   const timedSales = byDept?.timedSales ?? base.timedSales;
   const rebates = byDept?.rebates ?? base.rebates;
   const workedAt = useMemo(
-    () => new Map(inputs ? [...autoMonths].map(([m, r]) => [m, workedOut(r.revenueSen, views[m]?.salesSen ?? 0, inputs.profile, rebates[m] ?? [], inputs.window, accounts)] as const) : []),
-    [inputs, autoMonths, views, rebates, accounts],
+    () => new Map(inputs ? [...autoMonths].map(([m, r]) => [m, base.autoMonths.includes(m)
+      ? workedOut(r.revenueSen, views[m]?.salesSen ?? 0, inputs.profile, rebates[m] ?? [], inputs.window, accounts)
+      : workedSales(r.revenueSen, ownOf(inputs.typedSales, m) ?? {}, accounts)] as const) : []),
+    [inputs, base, autoMonths, views, rebates, accounts],
   );
 
   const gone = (key: string): boolean => key < current && columnOf(key).kind === 'forecast';
@@ -534,7 +544,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     const { kind, month } = columnOf(key);
     if (kind === 'actual') {
       const line = lineOf(key, a.code);
-      const ask = line ? linesBehind({ basis: 'actual', dept, block: line.block, key: a.code, months: [month] }) : null;
+      const ask = line ? linesBehind({ basis: 'actual', dept, block: line.block, key: a.code, months: [month], places: null }) : null;
       return ask ? <DeptLinesPanel title={name} sub={`${monthName(month)} · booked`} ask={ask} onClose={close} /> : null;
     }
     if (!live(key)) return null;
@@ -542,7 +552,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     if (own.length === 0) return null;
     const usual = own.find(({ m, line }) => line.keyed !== 'suppliers' && boxesOf(m, a.code).typed === null);
     return (
-      <SourcePanel title={name} sub={sources.sub(key)} onClose={close} ask={usual ? linesBehind({ basis: 'actual', dept, block: usual.line.block, key: a.code, months: averagedOver }) : null}
+      <SourcePanel title={name} sub={sources.sub(key)} onClose={close} ask={usual ? linesBehind({ basis: 'actual', dept, block: usual.line.block, key: a.code, months: averagedOver, places: null }) : null}
         rows={() => own.flatMap(({ m, line }) => (all && line.keyed === 'suppliers'
           ? line.bySupplier.map((s) => sourceRow({
             id: `${m}:${s.supplierId}`, month: m, sen: s.amountSen, account: name, text: s.supplierId === OTHER_SUPPLIER ? OTHER_ROW.name : supplierList.find((x) => x.id === s.supplierId)?.name ?? s.supplierId,
@@ -639,9 +649,11 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     ],
   } : null;
 
+  const performance = performanceOn(read);
+  const selling = dept === shares?.selling;
   const sheetMonths = compared && shown.length === 0 ? beside.past.map((p) => p.month) : shown;
   const rows = sheetMonths.length === 0 || waiting ? [] : forecastTableRows({
-    dept: all ? null : { name: deptLabel ?? dept, selling: dept === shares?.selling },
+    dept: all ? null : { name: deptLabel ?? dept, selling },
     scopes, views: table, blocks, showCodes: tools.showCodes, source, ...sources,
     groupDetail: (block, title, codes) => forLive(sources.groupDetail(block, title, codes)),
     chargeDetail: (id, title) => forLive(sources.chargeDetail(id, title)),
@@ -655,9 +667,9 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
   const alert = refusal && (refusal.unread === null || refusal.unread in unread.unread) ? refusal.message : null;
   return (
     <ForecastSheet
-      title="Forecast P&L" view={read.sellsAtFairs ? 'Actual' : null} words={WORDS} fileBase="forecast-pnl" salesSub="forecast, by sales invoices" tools={tools}
-      department={{ dept, label: deptLabel, choices, choose, hint: shares ? [departmentHint(dept, canType), canType && !all ? 'It counts in All departments and in every report that reads this forecast.' : ''].filter(Boolean).join(' ') : unsplit }}
-      every={months} months={sheetMonths} views={table} columns={columns} rows={rows} split={shares} note={noteOf(averagedOver, purchases.months)}
+      title="Forecast P&L" view={performance ? 'Actual' : null} words={WORDS} fileBase="forecast-pnl" salesSub="forecast, by sales invoices" tools={tools}
+      department={{ dept, label: deptLabel, selling, choices, choose, hint: shares ? [departmentHint(dept, canType), canType && !all ? 'It counts in All departments and in every report that reads this forecast.' : ''].filter(Boolean).join(' ') : unsplit }}
+      every={months} months={sheetMonths} views={table} columns={columns} rows={rows} split={shares} note={noteOf(averagedOver, purchases.months, performance)}
       extra={(
         <>
           {beside.offered && <ReportSwitch on={beside.on} onChange={beside.setOn}>Actual beside</ReportSwitch>}

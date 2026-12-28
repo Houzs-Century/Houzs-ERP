@@ -169,6 +169,34 @@ export type PerformanceReport = {
 
 const pct = (part: number, whole: number): number | null => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null);
 
+/** What `live` orders sold and cost by product group: a cancelled line counts for nothing, a delivery fee written on the order
+    alone is Service's, and Others is there only with something in it. `lines` may hold other orders'. */
+export function groupsOfOrders(live: readonly PerfOrder[], lines: readonly PerfLine[]): PerformanceGroup[] {
+  const liveDocs = new Set(live.map((o) => o.doc_no));
+  const at = new Map<PerformanceGroupKey, { lines: number; salesSen: number; cogsSen: number }>(
+    PERFORMANCE_GROUPS.map((g) => [g.key, { lines: 0, salesSen: 0, cogsSen: 0 }]),
+  );
+  const hasFeeLine = new Set<string>();
+  for (const l of lines) {
+    if (!liveDocs.has(l.doc_no) || l.cancelled === true) continue;
+    const a = at.get(performanceGroupOf(l))!;
+    const cost = soLineCostSen(l);
+    a.lines += 1;
+    a.salesSen += Number(l.total_sen ?? 0);
+    a.cogsSen += cost;
+    if (isDeliveryFeeServiceCode(l.item_code)) hasFeeLine.add(l.doc_no);
+  }
+  for (const o of live) {
+    if (!hasFeeLine.has(o.doc_no) && Number(o.delivery_fee_sen ?? 0) > 0) at.get('service')!.salesSen += Number(o.delivery_fee_sen);
+  }
+  return PERFORMANCE_GROUPS
+    .map((g) => {
+      const a = at.get(g.key)!;
+      return { key: g.key, label: g.label, lines: a.lines, salesSen: a.salesSen, cogsSen: a.cogsSen, gpSen: a.salesSen - a.cogsSen, gpPct: pct(a.salesSen - a.cogsSen, a.salesSen) };
+    })
+    .filter((g) => g.key !== 'others' || g.lines > 0 || g.salesSen !== 0 || g.cogsSen !== 0);
+}
+
 export function buildPerformanceReport(p: {
   from: string; to: string;
   orders: PerfOrder[]; lines: PerfLine[]; expenses: PerfExpense[];
@@ -182,36 +210,12 @@ export function buildPerformanceReport(p: {
   const excludedDraft = p.orders.filter((o) => String(o.status) === 'DRAFT').length;
   const excludedCancelled = p.orders.filter((o) => String(o.status) === 'CANCELLED').length;
   const live = p.orders.filter((o) => !SO_NOT_AN_ORDER.has(String(o.status)));
-  const liveDocs = new Set(live.map((o) => o.doc_no));
-
-  const at = new Map<PerformanceGroupKey, { lines: number; salesSen: number; cogsSen: number }>(
-    PERFORMANCE_GROUPS.map((g) => [g.key, { lines: 0, salesSen: 0, cogsSen: 0 }]),
-  );
-  const hasFeeLine = new Set<string>();
-  for (const l of p.lines) {
-    if (!liveDocs.has(l.doc_no) || l.cancelled === true) continue;
-    const a = at.get(performanceGroupOf(l))!;
-    const cost = soLineCostSen(l);
-    a.lines += 1;
-    a.salesSen += Number(l.total_sen ?? 0);
-    a.cogsSen += cost;
-    if (isDeliveryFeeServiceCode(l.item_code)) hasFeeLine.add(l.doc_no);
-  }
-  for (const o of live) {
-    if (!hasFeeLine.has(o.doc_no) && Number(o.delivery_fee_sen ?? 0) > 0) at.get('service')!.salesSen += Number(o.delivery_fee_sen);
-  }
-
-  const groups: PerformanceGroup[] = PERFORMANCE_GROUPS
-    .map((g) => {
-      const a = at.get(g.key)!;
-      return { key: g.key, label: g.label, lines: a.lines, salesSen: a.salesSen, cogsSen: a.cogsSen, gpSen: a.salesSen - a.cogsSen, gpPct: pct(a.salesSen - a.cogsSen, a.salesSen) };
-    })
-    .filter((g) => g.key !== 'others' || g.lines > 0 || g.salesSen !== 0 || g.cogsSen !== 0);
+  const groups = groupsOfOrders(live, p.lines);
 
   const salesSen = groups.reduce((s, g) => s + g.salesSen, 0);
   const cogsSen = groups.reduce((s, g) => s + g.cogsSen, 0);
   const gpSen = salesSen - cogsSen;
-  const serviceSalesSen = at.get('service')!.salesSen;
+  const serviceSalesSen = groups.find((g) => g.key === 'service')!.salesSen;
   const salesExServiceSen = salesSen - serviceSalesSen;
 
   const opexSen = Math.round((salesExServiceSen * p.settings.rateBp) / 10000);

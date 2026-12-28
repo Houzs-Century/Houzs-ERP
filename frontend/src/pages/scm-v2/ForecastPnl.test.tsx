@@ -10,8 +10,10 @@
    company that sells at fairs, Actual | Performance, Performance the fairs'
    forecasts with Finance's other lines, else their 3-month average, by
    department — here as someone who may not type sees it; typing over it is
-   ForecastPerformance.test.tsx; the page is not left with something typed and
-   not saved without asking. The server half is backend/tests/
+   ForecastPerformance.test.tsx; for one that sells in its showrooms (owner
+   2026-12-28) Performance is by place (ForecastPlaces.test.tsx) and a month
+   switched off on Actual takes its sales from the ones typed there; the page is
+   not left with something typed and not saved without asking. The server half is backend/tests/
    forecastPnl.test.ts, forecastPerformance.test.ts and forecastDepartments.test.ts. */
 import type { ReactElement } from 'react';
 import { act, fireEvent, render as renderBare, screen, waitFor, within } from '@testing-library/react';
@@ -22,6 +24,7 @@ import { DialogProvider } from '../../hooks/useDialog';
 import { allowNextUnload, resetLeaveGuardForTests } from '../../lib/leaveGuard';
 import type { ForecastActualDepartmentsResponse, ForecastDepartmentsResponse, ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
 import type { AutoInputs } from '../../vendor/shared/forecast-auto';
+import { PLACE_ACCOUNTS, PLACE_DEPTS } from './forecastPlaces.testutil';
 import { cellAt, figures, months, row, shares } from './forecastTable.testutil';
 import f from './reports/Forecast.module.css';
 
@@ -55,7 +58,7 @@ const fairs = { data: undefined as ForecastFairsResponse | undefined, asked: [] 
 const NO_AVERAGES: ForecastDepartmentsResponse = {
   departments: {
     months: ['2026-09', '2026-10', '2026-11'], columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'ga', label: 'G&A' }], selling: 'exhibition', setupDismantle: null,
-    lines: {}, homes: { '900-S001': 'ga', '900-A001': 'ga' }, figures: [], between: [], salesShares: {}, rebates: [],
+    lines: {}, homes: { '900-S001': 'ga', '900-A001': 'ga' }, figures: [], between: [], salesShares: {}, rebates: [], places: null,
   },
 };
 const depts = { data: NO_AVERAGES as ForecastDepartmentsResponse | undefined, asked: [] as unknown[][] };
@@ -307,7 +310,7 @@ describe('a month worked out by itself', () => {
       openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 },
     },
     newOrders: { '2026-12': 10_000_000, '2027-01': 10_000_000 },
-    newOrdersFrom: 'average',
+    newOrdersFrom: 'average', typedSales: {},
     profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 6000 }, averageSen: { '900-S001': 1_000_000 }, rebates: [] },
   };
   const AUTO: ForecastResponse = { ...DATA, months: {}, auto: { ok: true, inputs: INPUTS } };
@@ -375,6 +378,27 @@ describe('a month worked out by itself', () => {
     render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
     expect(screen.getByText('The months could not be worked out (the books: timeout). Only what is typed shows.')).toBeTruthy();
     expect(screen.queryByText('How sales are worked out')).toBeNull();
+  });
+
+  /* Owner 2026-12-28: 「actual forecast应该是根据我houzs的actual forecast算法一样去填」. */
+  test("a month switched off with its places' sales typed on Performance takes its sales from them, and nothing else by itself; typed here, those stand", () => {
+    const inputs: AutoInputs = { ...INPUTS, newOrdersFrom: 'places', typedSales: { '2026-12': { '500-0003': 8_000_000 } } };
+    state.data = { ...AUTO, sellsInShowrooms: true, months: { '2026-12': { '900-S001': { amtSen: 1_500_000 } } }, autoFill: { '2026-12': false }, auto: { ok: true, inputs } };
+    render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+    expect((screen.getByLabelText('Work out Dec 2026') as HTMLInputElement).checked).toBe(false);
+    const orders = screen.getByLabelText('2026-12 new orders amount') as HTMLInputElement;
+    expect([orders.placeholder, orders.title]).toEqual([
+      '80,000.00',
+      "The month's new orders: the Performance view's sales, what is typed there for a showroom or Exhibition, or its orders' average over the last 3 finished months. Type to replace.",
+    ]);
+    expect(months('total:auto')).toEqual(['40,000.00', '90,000.00']);
+    const sales = amount('2026-12', '500-0003');
+    expect([sales.value, sales.placeholder, sales.title]).toEqual(['', '40,000.00', "Its part of the sales worked out above, by the products' sales typed on Performance."]);
+    expect([amount('2026-12', '601-0003').placeholder, amount('2027-01', '601-0003').placeholder]).toEqual(['', '54,000.00']);
+    expect(months('net')).toEqual(['25,000.00', '26,000.00']);
+    key(sales, '70000');
+    expect([sales.value, sales.title]).toEqual(['70,000.00', "Typed. The system's figure is 40,000.00. Empty the month's sales lines to go back to it."]);
+    expect([cellAt('total:auto', '2026-12').className.includes('lookAverage'), months('total:auto'), months('net')[0]]).toEqual([true, ['40,000.00', '90,000.00'], '55,000.00']);
   });
 });
 
@@ -573,6 +597,22 @@ describe('Forecast Actual | Performance', () => {
     expect(fairs.asked).toEqual([]);
   });
 
+  /* Owner 2026-12-28: 「我认为2990 也是有forecast actual和 performance」. */
+  test('a company that sells in its showrooms has the two views, Performance by place, and no fair is read', () => {
+    auth.write = true;
+    state.data = { ...DATA, sellsAtFairs: false, sellsInShowrooms: true, accounts: PLACE_ACCOUNTS, months: { '2026-12': DATA.months['2026-09']! } };
+    depts.data = { departments: PLACE_DEPTS };
+    render(<MemoryRouter initialEntries={['/scm/forecast?fbasis=performance']}><ForecastPnl /></MemoryRouter>);
+    expect(screen.getByRole('table', { name: 'Forecast P&L, Performance' })).toBeTruthy();
+    expect(screen.getByText("The sales typed for each showroom and Exhibition, with Finance's other lines; what is not typed is at its 3-month average. By department.")).toBeTruthy();
+    expect(fairs.asked).toEqual([]);
+    const view = within(screen.getByRole('group', { name: 'Forecast view' }));
+    expect(view.getByRole('button', { name: 'Performance' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(view.getByRole('button', { name: 'Actual' }));
+    expect(amount('2026-12', '500-0003').value).toBe('100,000.00');
+    expect(screen.getByText(/untick Auto on a month to keep it to what is typed \(its sales still follow those typed for the places on Performance\)\./)).toBeTruthy();
+  });
+
   test('Actual is the grid; pressing Performance opens the fairs\' view and reads the fairs from this month a year ahead', () => {
     auth.write = true;
     state.data = PERF_DATA;
@@ -653,7 +693,7 @@ describe('Forecast Actual | Performance', () => {
         { id: 'charge:logistics', label: 'Logistics charge', payer: 'operation', payee: 'logistics', bp: 300, averageSen: 0 },
         { id: 'charge:trips', label: 'Fair trips', payer: 'exhibition', payee: 'logistics', bp: null, averageSen: 50_000 },
       ],
-      salesShares: {},
+      salesShares: {}, places: null,
       rebates: [{
         supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1250, salesTiers: [], sponsorOnBp: 8000, salesOnBp: 0, costBp: 1250, displayBp: 0,
         lines: [{ id: 'rebate:400-R001:sponsor', label: 'Supplier rebate (estimate)', kind: 'sponsor' }],

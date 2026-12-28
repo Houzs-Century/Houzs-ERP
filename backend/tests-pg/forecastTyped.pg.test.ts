@@ -5,7 +5,8 @@ import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { splitSqlStatements } from '../scripts/lib/split-sql.mjs';
 import { pgTransactionSupabase, settleScmStatements } from '../src/scm/lib/pg-supabase-transaction';
-import { loadTyped, saveTyped, type TypedChange } from '../src/scm/routes/accounting-forecast-performance';
+import { loadTyped } from '../src/scm/lib/forecast-typed';
+import { saveTyped, type TypedChange } from '../src/scm/routes/accounting-forecast-performance';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
 
 /* owner 2026-12-15: Finance types over the Forecast P&L's Performance view. The table comes from

@@ -139,9 +139,10 @@ export type CollectedMonth = {
   salesSen: number; settlementBp: number; settlementTyped: boolean; settlementSen: number;
 };
 
-/** The months whose deposits stand on their own sales (owner 2026-12-22, 「有的话就跟着手打这些」), for a company without
-    the Forecast Performance: each month of `horizon` with a sales line typed, for the company or for one department, and
-    no New orders typed (those win). Its Forecast P&L sales then stand for its new orders. */
+/** The months whose deposits stand on their own sales (owner 2026-12-22, 「有的话就跟着手打这些」), for a company that sells
+    in its showrooms: each month of `horizon` with a sales line typed on Actual, for the company or for one department, and
+    no new orders typed (`newOrdersTyped`: as New orders, or as the places' sales on Performance; those win). Its Forecast
+    P&L sales then stand for its new orders. */
 export function typedSalesMonths(p: {
   horizon: readonly string[]; typed: ForecastGrid; departments: DepartmentGrid; salesCodes: ReadonlySet<string>; newOrdersTyped: (month: string) => boolean;
 }): Set<string> {
