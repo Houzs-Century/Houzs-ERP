@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import type { MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
-import { mytClock, windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
-import { DEFAULT_DEPART_MIN, FUEL, canReorder, drivenRun, fuelOf, straightLineKm, suggestRun, type DrivenRun, type LegKm, type PlanStop, type RouteSuggestion, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
+import { mytClock } from '../../../vendor/scm/lib/delivery-stop-status';
+import { DEFAULT_DEPART_MIN, FUEL, canReorder, drivenRun, fuelOf, straightLineKm, suggestRun, type DrivenRun, type LegKm, type PlanStop, type RouteSuggestion } from '../../../vendor/scm/lib/route-suggest';
 import { useApproveStopOrder, useRecordRouteDecision, type RouteEstimate } from '../../../vendor/scm/lib/trips-queries';
 import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { formatCurrency } from '../../../lib/utils';
@@ -83,20 +83,10 @@ export const savingOf = (s: PlateSuggestion | undefined): { km: number; byRoad: 
 const kmText = (km: number) => fmtKm(km * 1000);
 const clock = (min: number) => { const h = Math.floor(min / 60) % 24; return `${h % 12 || 12}:${String(Math.round(min % 60)).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 
-const fuelText = (k: number) => { const f = fuelOf(k); return `${f.litres.toFixed(1)} L · ${formatCurrency(f.rm)}`; };
-
-/** The compare rows: now (the office's order), suggested, and driven so far (the real order; '–' where the lorry has
- *  nothing to show yet, and for driving time and the trip home, which only the full run has). PURE. */
-export function compareRows(now: RunPlan, next: RunPlan, driven: DrivenRun | null): Array<{ label: string; now: string; next: string; driven: string; better: boolean | null }> {
-  const row = (label: string, a: number, b: number, fmt: (v: number) => string, d: string) => ({ label, now: fmt(a), next: fmt(b), driven: d, better: a === b ? null : b < a });
-  return [
-    row('Distance', now.km, next.km, kmText, driven ? kmText(driven.km) : '–'),
-    row('Driving', now.driveMin, next.driveMin, fmtMinutes, '–'),
-    row('Back at warehouse', now.backMin, next.backMin, clock, '–'),
-    row('Stops after their slot', now.late, next.late, String, driven ? String(driven.lateRefs.size) : '–'),
-    row('Fuel', now.km, next.km, fuelText, driven ? fuelText(driven.km) : '–'),
-  ];
-}
+const lateText = (now: number, after: number): string => {
+  const was = now !== after ? ` (was ${now})` : after > 0 ? ' (same as now)' : '';
+  return `${after === 0 ? 'No stop is late for its slot' : after === 1 ? '1 stop late for its slot' : `${after} stops late for their slots`}${was}`;
+};
 
 /** A message for each customer whose stop moved, for the office to send by hand. PURE. */
 export function customerDrafts(run: LorryRun, suggestion: RouteSuggestion, date: string): Array<{ ref: string; customer: string; phone: string | null; time: string; atMin: number; order: FleetDocRow['order']; text: string }> {
@@ -141,13 +131,11 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
     closeRef.current?.focus();
     return () => { if (opener?.isConnected) opener.focus(); };
   }, []);
-  const moved = new Set(suggestion.changes.map((c) => c.ref));
   const saved = suggestion.current.km - suggestion.suggested.km;
   const savedMin = Math.max(0, suggestion.current.driveMin - suggestion.suggested.driveMin);
   const nowFuel = fuelOf(suggestion.current.km);
   const nextFuel = fuelOf(suggestion.suggested.km);
   const savedFuelRm = Math.max(0, nowFuel.rm - nextFuel.rm);
-  const hasDriven = suggestion.driven != null;
   const apply = () => {
     const tripId = run.trip?.id;
     if (!tripId) return;
@@ -156,26 +144,35 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
       { onSuccess: () => { setDone(true); onApplied(); } },
     );
   };
-  const orderBadge = (ref: string) => {
-    const oldPos = suggestion.current.order.indexOf(ref) + 1;
-    const newPos = suggestion.suggested.order.indexOf(ref) + 1;
-    if (moved.has(ref) && oldPos !== newPos) {
-      return (
-        <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-synced/40 bg-synced-bg px-2 py-0.5 font-mono text-[11px] font-bold text-primary-ink tabular-nums">
-          #{oldPos} -&gt; #{newPos}
-        </span>
-      );
-    }
+  const stopLine = (ref: string) => {
+    const d = run.docs.find((x) => x.soDocNo === ref);
+    const now = suggestion.current;
+    const next = suggestion.suggested;
+    const wasNo = now.order.indexOf(ref) + 1;
+    const newNo = next.order.indexOf(ref) + 1;
+    const arrive = next.arriveMin.get(ref)!;
+    const start = next.etaMin.get(ref)!;
+    const reached = suggestion.driven?.atMin.get(ref);
     return (
-      <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-dim px-2 py-0.5 font-mono text-[11px] text-ink-secondary tabular-nums">
-        #{newPos} stays
-      </span>
+      <li key={ref} className={`flex flex-col gap-1.5 p-3 sm:flex-row sm:items-center sm:gap-4 ${wasNo === newNo ? '' : 'bg-synced-bg/25'}`}>
+        <div className="flex items-baseline gap-2 sm:w-24 sm:shrink-0 sm:flex-col sm:gap-0">
+          <span className="text-[13.5px] font-bold text-ink">Stop {newNo}</span>
+          <span className="text-[12px] text-ink-secondary">{wasNo === newNo ? 'same as now' : `was stop ${wasNo}`}</span>
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-mono text-[12.5px] font-semibold text-ink">{d && d.rowType !== 'so' ? d.codeLine || ref : ref}</div>
+          {d?.customer && <div className="truncate text-[12.5px] text-ink-secondary">{d.customer}</div>}
+          <div className="text-[12px] text-ink-secondary">{d?.slotLabel ? `Slot ${d.slotLabel}` : 'No slot'}</div>
+        </div>
+        <div className="flex flex-wrap items-baseline gap-x-2 text-[12.5px] tabular-nums text-ink-secondary sm:block sm:text-right">
+          <div>{kmText(next.legKmTo.get(ref)!)} drive</div>
+          <div className={`text-[13.5px] font-bold ${next.lateRefs.has(ref) ? 'text-err' : 'text-ink'}`}>Arrive {clock(arrive)}</div>
+          <div className={now.lateRefs.has(ref) ? 'text-err' : undefined}>was {clock(now.arriveMin.get(ref)!)}</div>
+          {start > arrive && <div>Slot opens {clock(start)}</div>}
+          {reached != null && <div className={suggestion.driven!.lateRefs.has(ref) ? 'font-semibold text-err' : undefined}>Reached {clock(reached)} as stop {suggestion.driven!.order.indexOf(ref) + 1}</div>}
+        </div>
+      </li>
     );
-  };
-  const stopEta = (p: RunPlan, ref: string, end: number | null) => {
-    const m = p.etaMin.get(ref);
-    if (m == null) return '–';
-    return <span className={end != null && m > end ? 'font-semibold text-err' : undefined}>{clock(m)}</span>;
   };
   return createPortal(
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-ink/30 p-0 sm:items-center sm:p-4" onClick={() => { if (!done) close(); }}>
@@ -207,12 +204,12 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
             <div className="rounded-lg border border-border bg-surface-2 p-2.5 sm:p-3">
               <div className="text-[11px] text-ink-secondary">Distance saved</div>
               <div className="mt-0.5 font-mono text-[15px] font-bold tabular-nums text-primary-ink sm:text-[18px]">{kmText(saved)}</div>
-              <div className="mt-0.5 hidden truncate font-mono text-[11px] tabular-nums text-ink-secondary sm:block">{kmText(suggestion.current.km)} -&gt; {kmText(suggestion.suggested.km)}</div>
+              <div className="mt-0.5 hidden truncate font-mono text-[11px] tabular-nums text-ink-secondary sm:block">{kmText(suggestion.suggested.km)} (was {kmText(suggestion.current.km)})</div>
             </div>
             <div className="rounded-lg border border-border bg-surface-2 p-2.5 sm:p-3">
               <div className="text-[11px] text-ink-secondary">Driving saved</div>
               <div className="mt-0.5 font-mono text-[15px] font-bold tabular-nums text-primary-ink sm:text-[18px]">{savedMin > 0 ? fmtMinutes(savedMin) : 'Same'}</div>
-              <div className="mt-0.5 hidden truncate font-mono text-[11px] tabular-nums text-ink-secondary sm:block">Back {clock(suggestion.suggested.backMin)}</div>
+              <div className="mt-0.5 hidden truncate font-mono text-[11px] tabular-nums text-ink-secondary sm:block">Back at warehouse {clock(suggestion.suggested.backMin)}</div>
             </div>
             <div className="rounded-lg border border-border bg-surface-2 p-2.5 sm:p-3">
               <div className="text-[11px] text-ink-secondary">Est. fuel saved</div>
@@ -224,82 +221,18 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
           <div className="flex flex-wrap items-center gap-2 text-[12px]">
             <span className="rounded-full bg-surface-dim px-2.5 py-0.5 font-semibold text-ink-secondary">{suggestion.byRoad ? 'Road distance' : `Estimate: ${suggestion.estimateWhy}`}</span>
             <span className={`rounded-full px-2.5 py-0.5 font-semibold ${suggestion.suggested.late === 0 ? 'bg-surface-dim text-ink-secondary' : 'bg-err-bg text-err'}`}>
-              {suggestion.suggested.late === 0 ? '0 stops after slot' : `${suggestion.suggested.late} after slot`}
-              {suggestion.current.late === suggestion.suggested.late ? ' (same as now)' : ` (was ${suggestion.current.late})`}
+              {lateText(suggestion.current.late, suggestion.suggested.late)}
             </span>
-            {hasDriven ? (
+            {suggestion.driven && (
               <span className="rounded-full bg-surface-dim px-2.5 py-0.5 text-ink-secondary tabular-nums">
-                Driven so far: {suggestion.driven!.order.length} reached · {kmText(suggestion.driven!.km)}
+                Driven so far: {suggestion.driven.order.length} reached · {kmText(suggestion.driven.km)}
               </span>
-            ) : (
-              <span className="text-[11.5px] text-ink-secondary">Not departed yet — driven column shows after first arrival.</span>
             )}
           </div>
 
-          <div className="hidden overflow-x-auto rounded-lg border border-border sm:block">
-            <table className="w-full text-[12.5px]">
-              <thead className="bg-surface-2">
-                <tr className="font-mono text-[10px] uppercase tracking-brand text-ink-secondary">
-                  <th className="px-3 py-2 text-left font-semibold">Order</th>
-                  <th className="px-3 py-2 text-left font-semibold">Stop</th>
-                  <th className="px-3 py-2 text-left font-semibold">Slot</th>
-                  <th className="px-3 py-2 text-right font-semibold">Now ETA</th>
-                  <th className="px-3 py-2 text-right font-semibold">Suggested ETA</th>
-                  {hasDriven && <th className="px-3 py-2 text-right font-semibold">Driven</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {suggestion.suggested.order.map((ref) => {
-                  const d = run.docs.find((x) => x.soDocNo === ref);
-                  const end = windowEndMinutes(d?.order.time_range);
-                  const drivenAt = suggestion.driven?.atMin.get(ref);
-                  return (
-                    <tr key={ref} className={`border-t border-border-subtle ${moved.has(ref) ? 'bg-surface-2/50 font-semibold text-ink' : 'text-ink-secondary'}`}>
-                      <td className="px-3 py-2.5">{orderBadge(ref)}</td>
-                      <td className="max-w-[220px] truncate px-3 py-2.5">{d?.customer || ref}</td>
-                      <td className="px-3 py-2.5"><span className="rounded bg-surface-dim px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">{d?.slotLabel || 'no slot'}</span></td>
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-ink-secondary">{stopEta(suggestion.current, ref, end)}</td>
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">{stopEta(suggestion.suggested, ref, end)}</td>
-                      {hasDriven && (
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                          {drivenAt == null ? '–' : <span className={suggestion.driven!.lateRefs.has(ref) ? 'font-semibold text-err' : undefined}>#{suggestion.driven!.order.indexOf(ref) + 1} · {clock(drivenAt)}</span>}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="space-y-2 sm:hidden">
-            {suggestion.suggested.order.map((ref) => {
-              const d = run.docs.find((x) => x.soDocNo === ref);
-              const end = windowEndMinutes(d?.order.time_range);
-              const drivenAt = suggestion.driven?.atMin.get(ref);
-              const isMoved = moved.has(ref);
-              return (
-                <div
-                  key={ref}
-                  className={`space-y-1 rounded-lg border p-3 ${isMoved ? 'border-synced/50 bg-synced-bg/25' : 'border-border bg-surface'}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    {orderBadge(ref)}
-                    <span className="rounded bg-surface-dim px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">{d?.slotLabel || 'no slot'}</span>
-                  </div>
-                  <div className={`truncate text-[13.5px] ${isMoved ? 'font-semibold text-ink' : 'text-ink-secondary'}`}>{d?.customer || ref}</div>
-                  <div className="text-[12px] tabular-nums text-ink-secondary">
-                    Now {stopEta(suggestion.current, ref, end)} <span className={isMoved ? 'font-semibold text-ink' : undefined}>-&gt; Suggested {stopEta(suggestion.suggested, ref, end)}</span>
-                  </div>
-                  {drivenAt != null && (
-                    <div className={`text-[11.5px] tabular-nums ${suggestion.driven!.lateRefs.has(ref) ? 'font-semibold text-err' : 'text-ink-secondary'}`}>
-                      Driven: #{suggestion.driven!.order.indexOf(ref) + 1} · {clock(drivenAt)}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <ol aria-label="Stops in the new order" className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border">
+            {suggestion.suggested.order.map(stopLine)}
+          </ol>
 
           {done && (
             <div className="space-y-2.5 rounded-lg border border-synced/40 bg-surface-2 p-3.5">
