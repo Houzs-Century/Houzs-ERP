@@ -72,4 +72,12 @@ describe("a stop card shows who the customer is", () => {
     expect(screen.queryByRole("link", { name: /^Call/ })).toBeNull();
     expect(document.querySelectorAll(".card .badge").length).toBe(1);
   });
+
+  it("opens navigation with the town, not only the street and postcode", async () => {
+    orders = [stop({ address: "1 JLN SU 26, SERING UKANG", postcode: "68000", city: "Ampang", customer_state: "Selangor" })];
+    mount();
+    fireEvent.click(await screen.findByText("Cust A"));
+    const waze = await screen.findByRole("link", { name: "Waze" });
+    expect(new URL(waze.getAttribute("href") ?? "").searchParams.get("q")).toBe("1 JLN SU 26, SERING UKANG, 68000 Ampang, Selangor");
+  });
 });

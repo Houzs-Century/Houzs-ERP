@@ -162,6 +162,9 @@ describe('positional rows (pooler egress, 3 Dec)', () => {
       { id: 'a1', qty: 3, branding: null }, { id: 'b1', qty: 0, branding: 'X' },
     ]);
   });
+  it("carries the city, which the driver's navigation buttons need", () => {
+    expect(SO_LIST).toContain('city');
+  });
   it('no wide row set sends its key names', () => {
     expect(BOARD_HEAD_SQL).not.toMatch(/row_to_json|json_build_object/);
     expect(BOARD_DATA_SQL).not.toMatch(/json_build_object|to_jsonb/);
