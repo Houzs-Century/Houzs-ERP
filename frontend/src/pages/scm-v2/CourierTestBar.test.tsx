@@ -78,6 +78,24 @@ describe.each([['desktop', CourierTestBar], ['phone', MobileCourierTestBar]] as 
     expect((screen.getByLabelText('Parcel') as HTMLSelectElement).value).toBe('a');
   });
 
+  it('keeps the parcel it sent when that parcel leaves the list', async () => {
+    const show = open(LIST);
+    send();
+    await screen.findByText('Test message sent for HC-DO-A: Picked up.');
+    show({ ...LIST, salesOrders: [LIST.salesOrders[2]!] });
+    pick('Status', 'DELIVERED');
+    send();
+    await screen.findByText('Test message sent for HC-DO-A: Delivered.');
+    expect(h.post).toHaveBeenLastCalledWith('/test/parcels/status', { doId: 'a', status: 'DELIVERED' }, { idempotencyKey: null });
+  });
+
+  it('keeps the parcel on screen once a status is picked, when the list comes back in another order', () => {
+    const show = open(LIST);
+    pick('Status', 'DELIVERED');
+    show({ ...LIST, salesOrders: [...LIST.salesOrders].reverse() });
+    expect((screen.getByLabelText('Parcel') as HTMLSelectElement).value).toBe('a');
+  });
+
   it('shows why the TMS refused, and no success', async () => {
     h.post.mockRejectedValue(new Error('This delivery order has no test parcel.'));
     open(LIST);
