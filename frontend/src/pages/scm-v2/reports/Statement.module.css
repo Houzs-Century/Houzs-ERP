@@ -34,6 +34,10 @@
    and the columns' own names on the row under it, a size smaller. */
 .headGroup { padding-bottom: 5px; border-bottom-color: var(--fin-rule); }
 .headPart { padding-top: 5px; font-size: 11px; font-weight: 600; color: var(--fin-detail); }
+/* What a month's columns are (Actual | Upcoming | …), between its name and Settlement | Deposit. */
+.headKind { padding-top: 5px; padding-bottom: 5px; border-bottom-color: var(--fin-rule); }
+/* A month's name stays in sight while its columns go by, beside the frozen account column. */
+.headGroup .headLabel { flex: none; position: sticky; left: calc(var(--st-name, 0px) + 10px); right: 10px; }
 .handle {
   position: absolute; top: 0; bottom: 0; right: -5px; width: 10px; z-index: 3; cursor: col-resize;
 }
@@ -86,6 +90,7 @@
 .band { background-image: linear-gradient(var(--fin-band), var(--fin-band)); }
 /* A firm rule where a month ends, a faint dashed one between its two columns. */
 .groupRule { border-right-color: var(--fin-line); }
+.monthRule { border-right: 2px solid var(--fin-muted); }
 .partRule { border-right: 1px dashed var(--fin-rule); }
 /* The month's name underlined across its two columns. */
 .tableGrouped .headGroup::after {

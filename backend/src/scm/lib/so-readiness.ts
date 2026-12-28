@@ -52,21 +52,13 @@
 // ----------------------------------------------------------------------------
 
 import { isServiceLine } from '../shared';
+import { normCategory } from './set-count';
 
 export const MAIN_CATEGORY_ORDER = ['BEDFRAME', 'SOFA', 'MATTRESS'] as const;
 
 export const MAIN_CATEGORIES = new Set<string>(MAIN_CATEGORY_ORDER);
 
-/** Normalise a free-text item_group to one of the known buckets. */
-export function normCategory(raw: string | null | undefined): string {
-  const g = (raw ?? '').trim().toUpperCase();
-  if (g.includes('BEDFRAME')) return 'BEDFRAME';
-  if (g.includes('SOFA'))     return 'SOFA';
-  if (g.includes('MATTRESS')) return 'MATTRESS';
-  if (g.includes('ACCESSOR')) return 'ACCESSORY';
-  if (g.includes('SERVICE'))  return 'SERVICE';
-  return 'OTHERS';
-}
+export { normCategory };
 
 export type ReadinessLine = {
   item_group: string | null;

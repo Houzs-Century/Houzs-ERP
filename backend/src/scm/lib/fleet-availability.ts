@@ -42,6 +42,7 @@ export interface AvailableLorry {
   layer: CapacityLayer;
   driverId: string | null;
   driverName: string | null;
+  papersExpire: string | null;
 }
 
 type Row = Record<string, unknown>;
@@ -54,15 +55,15 @@ function dual<T = unknown>(r: Row, camel: string, snake: string): T | undefined 
  * status. `depotWarehouseId` null → every depot's fleet. `today` is MYT date.
  *
  * The `sb` client is the scm-scoped PostgREST client (c.get('supabase')). A
- * missing maintenance table (fresh env) degrades that signal to "no rows", never
- * a throw — availability then reflects only the signals that ARE present, which
- * is the safe direction (a lorry is dispatchable unless something grounds it).
+ * failed read degrades that signal to "no rows", never a throw — availability then
+ * reflects only the signals that ARE present — and `error` says what failed.
+ * `papersExpire` is the first day a current document runs out; the lorry may not go out after it.
  */
 export async function loadAvailableLorries(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sb: any,
   opts: { depotWarehouseId?: string | null; today: string },
-): Promise<AvailableLorry[]> {
+): Promise<{ lorries: AvailableLorry[]; error: string | null }> {
   const { today } = opts;
 
   let lq = sb.from('lorries')
@@ -71,13 +72,13 @@ export async function loadAvailableLorries(
     .eq('is_internal', true)
     .order('plate');
   if (opts.depotWarehouseId) lq = lq.eq('warehouse_id', opts.depotWarehouseId);
-  const { data: lorryRows } = await lq;
+  const { data: lorryRows, error: lorryError } = await lq;
   const lorries = (lorryRows ?? []) as Row[];
-  if (lorries.length === 0) return [];
+  if (lorries.length === 0) return { lorries: [], error: lorryError?.message ?? null };
 
   const ids = lorries.map((l) => String(l.id));
 
-  const [driversR, vaultR, maintR, svcR, plansR, mileageR, breakdownR] = await Promise.allSettled([
+  const reads = await Promise.allSettled([
     sb.from('drivers').select('vehicle, id, name').eq('active', true),
     sb.from('lorry_compliance_documents').select('lorry_id, doc_type, expiry_date, issue_date, result').in('lorry_id', ids),
     sb.from('lorry_maintenance').select('lorry_id, reason').lte('unavailable_from', today).gte('unavailable_to', today).in('lorry_id', ids),
@@ -86,6 +87,8 @@ export async function loadAvailableLorries(
     sb.from('lorry_mileage_readings').select('lorry_id, odometer_km, reading_date').in('lorry_id', ids).order('reading_date', { ascending: false }),
     sb.from('lorry_breakdown_cases').select('lorry_id, severity, status, still_drivable').neq('status', 'RESOLVED').in('lorry_id', ids),
   ] as const);
+  const [driversR, vaultR, maintR, svcR, plansR, mileageR, breakdownR] = reads;
+  const failures = reads.flatMap((r) => (r.status === 'rejected' ? [String(r.reason)] : r.value?.error ? [String(r.value.error.message)] : []));
   const rows = (r: PromiseSettledResult<{ data?: Row[] | null }>): Row[] =>
     r.status === 'fulfilled' ? ((r.value?.data ?? []) as Row[]) : [];
 
@@ -141,7 +144,7 @@ export async function loadAvailableLorries(
     if (isCaseGrounding({ severity, status, stillDrivable: dual<boolean | null>(b, 'stillDrivable', 'still_drivable') ?? true })) breakdownByLorry.set(lid, true);
   }
 
-  return lorries.map((l): AvailableLorry => {
+  const available = lorries.map((l): AvailableLorry => {
     const id = String(l.id);
     const plate = String(l.plate ?? '');
     const vaultRows = vaultByLorry.get(id) ?? [];
@@ -196,6 +199,8 @@ export async function loadAvailableLorries(
       layer,
       driverId: paired?.id ?? null,
       driverName: paired?.name ?? null,
+      papersExpire: statusDocs.flatMap((d) => d.expiryDate ?? []).sort()[0] ?? null,
     };
   });
+  return { lorries: available, error: failures[0] ?? null };
 }

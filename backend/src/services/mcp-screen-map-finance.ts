@@ -630,7 +630,7 @@ export const FINANCE_SCREENS: ScreenPage[] = [
   {
     path: "/scm/receipts/official/:id",
     title: "Official receipt",
-    purpose: "One official receipt for a customer payment: amount, method, sales order / invoice, payment journal and trail.",
+    purpose: "One official receipt for a customer payment: who it is from, amount, method, sales order / invoice, payment journal and trail.",
     sidebar: null,
     gate: ACC,
     keywords: ["official receipt page", "OR detail", "正式收据"],
@@ -638,6 +638,8 @@ export const FINANCE_SCREENS: ScreenPage[] = [
     tabs: [],
     actions: [
       act("Confirm money", "button", "Draft only: the money arrived; it turns formal and takes its official number.", "Anyone who sees official receipts", "Receipt becomes formal"),
+      act("Edit customer", "button", "Draft or formal: change the customer's Name, Phone, Address and Email on this receipt alone. The order, its other receipts, the amount and the journal stay as they are.", "Anyone who sees official receipts", "none until saved"),
+      act("Save", "button", "In Edit customer: saves the details; the page and the print show them, and the Trail says who changed what.", "Anyone who sees official receipts", "This receipt's customer details; no journal"),
       act("Print", "button", "Prints the receipt.", PAGE, "none"),
     ],
     detail: "basic",

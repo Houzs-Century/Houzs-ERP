@@ -12,7 +12,7 @@
 // ----------------------------------------------------------------------------
 
 import type { CellObject } from 'write-excel-file/browser';
-import { sheetWithTotalsBelow, type ReportSheet, type SheetColumn, type SheetRow, type SheetRowKind, type SheetTable } from './report-sheet';
+import { headCells, headingsOf, sheetWithTotalsBelow, type ReportSheet, type SheetColumn, type SheetRow, type SheetRowKind, type SheetTable } from './report-sheet';
 import { XLSX_FONT } from './xlsx-font';
 
 type Cell = CellObject | null;
@@ -73,26 +73,25 @@ const headerCell = (label: string, align: 'left' | 'center' | 'right'): Cell =>
   ({ value: label, type: String, fontWeight: 'bold', align, bottomBorderStyle: 'thin', bottomBorderColor: INK });
 
 /** A table's header: one row of names; or, where columns share a heading (the Cash Flow's
-    month over Settlement | Deposit), the headings merged over their columns on a first row
-    and the columns' own names under them — a column without a heading stands both rows tall. */
+    month over Settlement | Deposit), the headings merged over their columns, outermost first,
+    and the columns' own names under them — a column without a heading stands every row tall. */
 export function headerRows(t: SheetTable): Row[] {
-  const name = t.labelHeader ?? '';
-  if (!t.columns.some((c) => c.group)) return [[headerCell(name, 'left'), ...t.columns.map((c) => headerCell(c.label, c.align ?? 'right'))]];
-  const top: Row = [{ ...headerCell(name, 'left'), rowSpan: 2 }];
-  const under: Row = [null];
-  t.columns.forEach((c, i) => {
-    if (!c.group) { top.push({ ...headerCell(c.label, c.align ?? 'right'), rowSpan: 2 }); under.push(null); return; }
-    under.push(headerCell(c.label, c.align ?? 'right'));
-    if (t.columns[i - 1]?.group === c.group) { top.push(null); return; }
-    let n = 1;
-    while (t.columns[i + n]?.group === c.group) n += 1;
-    top.push({ ...headerCell(c.group, 'center'), ...(n > 1 ? { columnSpan: n } : {}) });
-  });
-  return [top, under];
+  const headings = t.columns.map(headingsOf);
+  const rows = headCells(headings);
+  const tall = (down: number): { rowSpan?: number } => (down > 1 ? { rowSpan: down } : {});
+  return rows.map((cells, level): Row => [
+    level === 0 ? { ...headerCell(t.labelHeader ?? '', 'left'), ...tall(rows.length) } : null,
+    ...cells.map((cell, i): Cell => {
+      if (!cell) return null;
+      const c = t.columns[i]!;
+      if (cell.own) return { ...headerCell(c.label, c.align ?? 'right'), ...tall(cell.down) };
+      return { ...headerCell(headings[i]![level]!, 'center'), ...(cell.across > 1 ? { columnSpan: cell.across } : {}) };
+    }),
+  ]);
 }
 
 /** How many rows the first table's header takes — what stays put under the title. */
-export const headRowsOf = (sheet: ReportSheet): number => (sheet.tables[0]?.columns.some((c) => c.group) ? 2 : 1);
+export const headRowsOf = (sheet: ReportSheet): number => headCells((sheet.tables[0]?.columns ?? []).map(headingsOf)).length;
 
 /** The whole sheet as write-excel-file's matrix — pure, so a test reads it without a workbook. */
 export function sheetMatrix(given: ReportSheet): SheetData {

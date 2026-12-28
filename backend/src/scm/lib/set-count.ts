@@ -7,6 +7,17 @@ export type SetLineCategory =
   | 'SERVICE'
   | 'OTHERS';
 
+/** A product category or an order line's item group, as one of the set-count categories. */
+export function normCategory(raw: string | null | undefined): SetLineCategory {
+  const g = (raw ?? '').trim().toUpperCase();
+  if (g.includes('BEDFRAME')) return 'BEDFRAME';
+  if (g.includes('SOFA')) return 'SOFA';
+  if (g.includes('MATTRESS')) return 'MATTRESS';
+  if (g.includes('ACCESSOR')) return 'ACCESSORY';
+  if (g.includes('SERVICE')) return 'SERVICE';
+  return 'OTHERS';
+}
+
 export interface SetLine {
   category: SetLineCategory | string;
   qty?: number | string | null;

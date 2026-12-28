@@ -1,6 +1,7 @@
 /* The Cash Flow tab (owner 2026-09-06/07, named 2026-09-18), in the owner's
-   Claude Design (batch 6, step 4): Total for every money account by default,
-   the Accounts picker adding an account's own column beside it, the tree's top
+   Claude Design (batch 6, step 4): opening on Settlement / Deposit (owner
+   2026-12-28); Total for every money account, the Accounts picker adding an
+   account's own column beside it, the tree's top
    categories as sections with their own subtotal names, a running subtotal as
    a bold line, the unassigned groups last, then Cash surplus / (deficit),
    Balance b/f and Balance c/f, each split into Bank and Card; rows in the owner's
@@ -140,6 +141,9 @@ const at = (url = JULY) => render(
     <MemoryRouter initialEntries={[url]}><ReceiptsPaymentsTab /></MemoryRouter>
   </QueryClientProvider>,
 );
+const showView = (name: 'Total' | 'By month' | 'Settlement / Deposit') =>
+  fireEvent.click(within(screen.getByRole('group', { name: 'Columns' })).getByRole('button', { name }));
+const atTotal = () => { at(); showView('Total'); };
 const heads = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
 const pick = (code: string) => {
   fireEvent.click(screen.getByRole('button', { name: /^Total (only|\+)/ }));
@@ -159,6 +163,29 @@ beforeEach(() => {
 });
 
 describe('the Cash Flow tab', () => {
+  afterEach(() => { shownReport.value = null; });
+
+  /* Owner 2026-12-28: 「我希望cash flow 我打开都是settleement/deposit 先」. */
+  test('opens on Settlement / Deposit over the last six months; Total is read only once it is picked', async () => {
+    at();
+    await waitFor(() => expect(heads().slice(0, 4)).toEqual(['Account', 'Total6 months%', 'Jul 2026', 'Jun 2026']));
+    expect(heads().filter((h) => h === 'Settlement%')).toHaveLength(6);
+    expect(lastRead.value).toBe('|||false');
+    showView('Total');
+    expect(heads()).toEqual(['Account', 'TotalEvery bank and cash account%']);
+    expect(lastRead.value).toBe('2026-07-01|2026-07-31||false');
+  });
+
+  test('a company with no bank or cash account is told so as the page opens, and in Total', async () => {
+    shownReport.value = { ...report, columns: [] };
+    at();
+    expect(await screen.findByText('This company has no active bank or cash account.')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Cash flow' })).toBeNull();
+    showView('Total');
+    expect(screen.getByText('This company has no active bank or cash account.')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Cash flow' })).toBeNull();
+  });
+
   test('the chart asks for the cash series', async () => {
     at();
     await screen.findByRole('table', { name: 'Cash flow' });
@@ -167,15 +194,14 @@ describe('the Cash Flow tab', () => {
 
   test('a report the server refused says why, for the total and for the months', async () => {
     refused.value = new Error('Choose a shorter period or fewer accounts.');
-    at();
+    atTotal();
     expect(screen.getByRole('alert').textContent).toBe('The report did not load. Choose a shorter period or fewer accounts.');
-    fireEvent.click(screen.getByRole('button', { name: 'By month' }));
+    showView('By month');
     expect((await screen.findByText(/column\(s\) did not load/)).textContent).toMatch(/^\d+ column\(s\) did not load\. Choose a shorter period or fewer accounts\.$/);
   });
 
-  test('Total alone by default, the Accounts picker adds an account’s own column; receipts above payments, each section its own subtotal name, the foot and the card memo lines', () => {
-    at();
-    /* Total alone by default (owner 2026-09-18: default 看 total). */
+  test('Total alone until the Accounts picker adds an account’s own column; receipts above payments, each section its own subtotal name, the foot and the card memo lines', () => {
+    atTotal();
     expect(heads()).toEqual(['Account', 'TotalEvery bank and cash account%']);
     expect(screen.getByRole('button', { name: 'Total only' })).toBeTruthy();
     pick('310-0010');
@@ -215,7 +241,7 @@ describe('the Cash Flow tab', () => {
   });
 
   test('a figure opens the entries behind it under its row — a category’s, every row under it; the rows toggle changes the read; a column never narrows it', () => {
-    at();
+    atTotal();
     pick('310-0010');
     fireEvent.click(screen.getByRole('button', { name: '601-0003 · PURCHASE OF SOFA · 310-0010' }));
     const sofa = screen.getByRole('region', { name: 'Entries of 601-0003 · PURCHASE OF SOFA' });
@@ -234,7 +260,7 @@ describe('the Cash Flow tab', () => {
   });
 
   test('Excel, PDF and Print carry the report, its picked columns and its fold (owner 2026-09-19: 显示什么就 export 什么)', async () => {
-    at();
+    atTotal();
     fireEvent.click(screen.getByRole('button', { name: 'PDF' }));
     await waitFor(() => expect(pdf).toHaveBeenCalledTimes(1));
     const [sheet, opts] = pdf.mock.calls[0]! as [Sheet, { fileName: string; action: string }];
@@ -258,7 +284,7 @@ describe('the Cash Flow tab', () => {
 
   test('By month: Total leftmost then each month, one read per column; the picker steps aside', async () => {
     at();
-    fireEvent.click(within(screen.getByRole('group', { name: 'Columns' })).getByRole('button', { name: 'By month' }));
+    showView('By month');
     expect(screen.queryByRole('button', { name: /^Total (only|\+)/ })).toBeNull();
     fireEvent.click(within(screen.getByRole('group', { name: 'Months' })).getByRole('button', { name: '3' }));
     await waitFor(() => expect(heads()).toEqual(['Account', 'Total3 months%', 'Jul 2026%', 'Jun 2026%', 'May 2026%']));
@@ -278,7 +304,7 @@ describe('the Cash Flow tab', () => {
   });
 
   test('L1 folds the rows to their categories; the Layout button opens the editor', () => {
-    at();
+    atTotal();
     fireEvent.click(within(screen.getByRole('group', { name: 'Levels' })).getByRole('button', { name: 'L1' }));
     expect(screen.queryByText('PURCHASE OF SOFA')).toBeNull();
     expect(screen.getByText('Purchases').closest('tr')!.textContent).toContain('400.00');
@@ -317,7 +343,7 @@ describe('Settlement / Deposit on the Cash Flow', () => {
   afterEach(() => { shownReport.value = null; });
   const openSplit = async () => {
     at();
-    fireEvent.click(within(screen.getByRole('group', { name: 'Columns' })).getByRole('button', { name: 'Settlement / Deposit' }));
+    showView('Settlement / Deposit');
     fireEvent.click(within(screen.getByRole('group', { name: 'Months' })).getByRole('button', { name: '3' }));
     await waitFor(() => expect(heads()).toEqual(['Account', 'Total3 months%', 'Jul 2026', 'Jun 2026', 'May 2026', 'Settlement%', 'Deposit%', 'Settlement%', 'Deposit%', 'Settlement%', 'Deposit%']));
   };
@@ -412,9 +438,10 @@ describe('Settlement / Deposit on the Cash Flow', () => {
     });
 
     test('not in the Total or By month views, which never ask for it', async () => {
-      at();
+      atTotal();
+      columnPaths.length = 0;
       expect(screen.queryByText(DOC_TOTALS_LABEL)).toBeNull();
-      fireEvent.click(within(screen.getByRole('group', { name: 'Columns' })).getByRole('button', { name: 'By month' }));
+      showView('By month');
       fireEvent.click(within(screen.getByRole('group', { name: 'Months' })).getByRole('button', { name: '3' }));
       await waitFor(() => expect(heads()).toEqual(['Account', 'Total3 months%', 'Jul 2026%', 'Jun 2026%', 'May 2026%']));
       expect(screen.queryByText(DOC_TOTALS_LABEL)).toBeNull();
@@ -476,7 +503,7 @@ describe('AutoCount money on the Cash Flow', () => {
 
   test('it prints right below the customer receipts’ own total, grey, and Total receipts does not count it', () => {
     shownReport.value = withAutoCount;
-    at();
+    atTotal();
     const memo = screen.getByText(memoText).closest('tr')!;
     expect(memo.getAttribute('data-kind')).toBe('memo');
     expect(memo.textContent).toContain('546,086.00');
@@ -488,7 +515,7 @@ describe('AutoCount money on the Cash Flow', () => {
 
   test('its figure opens the payments AutoCount recorded', () => {
     shownReport.value = withAutoCount;
-    at();
+    atTotal();
     fireEvent.click(screen.getByRole('button', { name: `${memoText} · Total` }));
     const region = screen.getByRole('region', { name: `Entries of ${memoText}` });
     expect(region.textContent).toContain('Total · 2 entries');
@@ -499,7 +526,7 @@ describe('AutoCount money on the Cash Flow', () => {
 
   test('PDF carries it as the screen shows it', async () => {
     shownReport.value = withAutoCount;
-    at();
+    atTotal();
     fireEvent.click(screen.getByRole('button', { name: 'PDF' }));
     await waitFor(() => expect(pdf).toHaveBeenCalledTimes(1));
     const [sheet] = pdf.mock.calls[0]! as [Sheet];
@@ -513,14 +540,14 @@ describe('AutoCount money on the Cash Flow', () => {
   test('By month: each month’s own figure, the line where the Total view has it', async () => {
     shownReport.value = withAutoCount;
     at();
-    fireEvent.click(within(screen.getByRole('group', { name: 'Columns' })).getByRole('button', { name: 'By month' }));
+    showView('By month');
     await waitFor(() => expect(screen.getAllByText(memoText).length).toBeGreaterThan(0));
     expect(screen.getByText(memoText).closest('tr')!.textContent).toContain('546,086.00');
     shownReport.value = null;
   });
 
   test('no AutoCount money, no line', () => {
-    at();
+    atTotal();
     expect(screen.queryByText(memoText)).toBeNull();
   });
 });
@@ -783,11 +810,10 @@ describe('the P&L forecast', () => {
     pick('Months', '3');
     fireEvent.click(screen.getByRole('switch', { name: 'Forecast' }));
     const parts = ['Settlement', 'Deposit'];
-    const months = [
-      'Aug 2026 · Orders & bills', 'Aug 2026 · P&L forecast', 'Jul 2026 · Actual', 'Jul 2026 · Upcoming', 'Jul 2026 · Month total', 'Jul 2026 · P&L forecast',
-      'Jun 2026 · Actual', 'Jun 2026 · P&L forecast', 'May 2026 · Actual', 'May 2026 · P&L forecast',
-    ];
-    await waitFor(() => expect(heads()).toEqual(['Account', 'Total3 months%', ...months, ...months.flatMap(() => parts.map((p) => `${p}%`))]));
+    const kinds = ['Orders & bills', 'P&L forecast', 'Actual', 'Upcoming', 'Month total', 'P&L forecast', 'Actual', 'P&L forecast', 'Actual', 'P&L forecast'];
+    /* Owner 2026-12-28 「帮我把月份这样放」: the month once, over everything of it. */
+    await waitFor(() => expect(heads()).toEqual([...MONTH_HEADS, ...kinds, ...kinds.flatMap(() => parts.map((p) => `${p}%`))]));
+    expect(screen.getAllByRole('columnheader').slice(2, 6).map((h) => h.getAttribute('colspan'))).toEqual(['4', '8', '4', '4']);
     const sales = rowCells('Forecast sales').slice(1).map((td) => [td.textContent, td.getAttribute('colspan')]).filter(([text]) => text !== '');
     expect(sales).toEqual([['100.00100.0%', '2'], ['100.0033.3%', null], ['200.0066.7%', null]]);
     const open = rowCells('Open orders (balance on delivery)').slice(1).map((td) => [td.textContent, td.getAttribute('colspan')]).filter(([text]) => text !== '');
@@ -812,12 +838,12 @@ describe('the P&L forecast', () => {
     const [xs, name] = xlsx.mock.calls[0]! as [ReportSheet, string];
     expect(name).toBe('cash-flow-settlement-deposit-forecast-2026-05-2026-07.xlsx');
     expect(xs.subtitle).toContain('Settlement / Deposit with the forecasts');
-    expect(xs.tables[0]!.columns.slice(2, 22).filter((c) => c.label !== '%').map((c) => [c.group, c.label, c.printTogether])).toEqual([
-      ['Aug 2026 · Orders & bills', 'Settlement', '2026-08'], ['Aug 2026 · Orders & bills', 'Deposit', '2026-08'],
-      ['Aug 2026 · P&L forecast', 'Settlement', '2026-08'], ['Aug 2026 · P&L forecast', 'Deposit', '2026-08'],
-      ['Jul 2026 · Actual', 'Settlement', '2026-07'], ['Jul 2026 · Actual', 'Deposit', '2026-07'],
-      ['Jul 2026 · Upcoming', 'Settlement', '2026-07'], ['Jul 2026 · Upcoming', 'Deposit', '2026-07'],
-      ['Jul 2026 · Month total', 'Settlement', '2026-07'], ['Jul 2026 · Month total', 'Deposit', '2026-07'],
+    expect(xs.tables[0]!.columns.slice(2, 22).filter((c) => c.label !== '%').map((c) => [c.over, c.group, c.label])).toEqual([
+      ['Aug 2026', 'Orders & bills', 'Settlement'], ['Aug 2026', 'Orders & bills', 'Deposit'],
+      ['Aug 2026', 'P&L forecast', 'Settlement'], ['Aug 2026', 'P&L forecast', 'Deposit'],
+      ['Jul 2026', 'Actual', 'Settlement'], ['Jul 2026', 'Actual', 'Deposit'],
+      ['Jul 2026', 'Upcoming', 'Settlement'], ['Jul 2026', 'Upcoming', 'Deposit'],
+      ['Jul 2026', 'Month total', 'Settlement'], ['Jul 2026', 'Month total', 'Deposit'],
     ]);
   });
 

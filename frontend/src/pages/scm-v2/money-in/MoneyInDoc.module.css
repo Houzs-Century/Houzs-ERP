@@ -15,6 +15,7 @@
 /* ── The head ── */
 .head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; padding: 8px 0 18px; border-bottom: 1px solid var(--line); }
 .headMain { flex: 1; min-width: 0; }
+@media (max-width: 640px) { .headMain { flex-basis: 100%; } }
 .kind { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .kindRule { width: 24px; height: 1px; background: #a16a2e; }
 .kindText { font-size: 10px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: var(--hz-c-accent); }
@@ -34,7 +35,7 @@
 }
 .partyRow { display: grid; grid-template-columns: minmax(0, 1fr) 250px; }
 @media (max-width: 640px) { .partyRow { grid-template-columns: minmax(0, 1fr); } }
-.party { min-width: 0; padding: 18px 20px; }
+.party { min-width: 0; padding: 18px 20px; overflow-wrap: anywhere; }
 .label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .partyName { margin-top: 6px; font-size: 17px; font-weight: 600; }
 .partyLine { font-size: 12.5px; line-height: 1.55; color: var(--detail); }
@@ -80,7 +81,7 @@
 .act { font-size: 13px; font-weight: 600; }
 .actUndo { color: var(--hz-dk-err, #a83434); }
 .who { margin-top: 1px; font-size: 12px; color: var(--muted); }
-.stepNote { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: var(--hz-dk-warning-bg, #f7f1e3); color: var(--hz-dk-accent-ink, #7a5a1e); font-size: 12px; }
+.stepNote { margin-top: 6px; padding: 6px 8px; border-radius: 6px; overflow-wrap: anywhere; background: var(--hz-dk-warning-bg, #f7f1e3); color: var(--hz-dk-accent-ink, #7a5a1e); font-size: 12px; }
 
 /* Loading, refused, not found. */
 .state { padding: 40px 0; text-align: center; font-size: 13px; color: var(--muted); }

@@ -140,11 +140,13 @@ describe("one secret, the companies of its number", () => {
     expect(record()).toMatch(/\.eq\("company_id",\s*companyId\)/);
   });
 
-  test("each order is recorded under its own company, Service Cases under HOUZS", () => {
+  test("each order and each Service Case is recorded under its own company", () => {
     const src = route();
     expect(src).toMatch(/companyId:\s*t\.companyId,/);
-    expect(src).toMatch(/const company = keyCompanies\[0\]/);
-    expect(src).toMatch(/recordAssrChatTap\(c\.env,\s*sb,\s*\{\s*companyId:\s*company\.id/);
+    expect(src).toMatch(
+      /recordAssrChatTap\(c\.env,\s*sb,\s*\{\s*companyIds:\s*orderCompanyIds\.length\s*\?\s*orderCompanyIds\s*:\s*null,/,
+    );
+    expect(src).not.toMatch(/keyCompanies\[0\]|CHAT_KEY_COMPANIES\[0\]/);
   });
 
   test("a DP number is looked up in the key's companies too, and only when no order has that ref", () => {
@@ -230,8 +232,8 @@ describe("a lost answer is an error, not a 200", () => {
   test("the insert failure is returned, not swallowed", () => {
     // The record module THROWS on a failed insert; the route turns that into
     // a 500 log_failed. The send path logs best-effort because the WhatsApp
-    // had already left. Here the row IS the delivery: answering 200 would stop
-    // chat retrying and the customer's answer would be gone for good.
+    // had already left. Here the row IS the delivery: chat calls once and never
+    // retries, so the 500 in its run log is the only trace of a lost answer.
     expect(record()).toMatch(/insErr[\s\S]{0,160}throw new ChatTapLogFailed/);
     expect(route()).toMatch(/ChatTapLogFailed[\s\S]{0,200}log_failed[\s\S]{0,120}500/);
   });
@@ -264,11 +266,14 @@ describe("a Service Case tap records, it does not schedule (HC-0171)", () => {
     }
   });
 
-  test("the case lookup carries the callback's company", () => {
+  test("the case lookup carries the key's companies, the tap row and its duplicate probe the case's own", () => {
     const src = assr();
     const idx = src.indexOf("export async function recordAssrChatTap");
     expect(idx).toBeGreaterThan(-1);
-    expect(src.slice(idx, idx + 900)).toContain("AND company_id = ?");
+    const body = src.slice(idx);
+    expect(body.slice(0, 900)).toContain("AND company_id IN (");
+    expect(body).toMatch(/dupeQuery\.eq\('company_id',\s*row\.company_id\)/);
+    expect(body).toMatch(/company_id:\s*row\.company_id \?\? null,/);
   });
 
   test("the timeline line is written before the log row that marks the tap handled", () => {

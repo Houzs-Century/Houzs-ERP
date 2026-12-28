@@ -2,19 +2,28 @@
 // accounting-receipts — the Official Receipts surface (GL redesign item 9).
 // The receipts themselves are born inside the payment writers and formalised
 // by the money-confirmation hooks (acc/receipts.ts); this file is the screen's
-// three doors: list them, fetch-or-heal one for a payment (the print button's
-// path), and the MANUAL confirm — the owner's 客户催收据 route: he verified
-// the slip himself, the receipt goes formal now, recon links up later.
+// doors: list them, fetch-or-heal one for a payment (the print button's path),
+// the MANUAL confirm — the owner's 客户催收据 route: he verified the slip
+// himself, the receipt goes formal now, recon links up later — and the customer
+// details of one receipt, changed on that receipt alone (owner 2026-12-28).
 // ----------------------------------------------------------------------------
 
+import type { Context } from 'hono';
+import type { Env, Variables } from '../env';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
-import { ensureReceiptForPayment, formaliseReceipt, loadReceiptParties, withReceiptParty } from '../../acc/receipts';
+import { ensureReceiptForPayment, formaliseReceipt, loadReceiptParties, readReceiptParties, receiptPartyOf, withReceiptParty } from '../../acc/receipts';
+import { receiptCustomerEdit, type ReceiptCustomerBody, type ReceiptCustomerPatch } from '../../acc/receipt-customer';
 import { rebankTxFor } from '../../acc/rebank-transaction';
 import { resolveRoles } from '../../acc/rules';
 import { companyCodeById } from '../lib/doc-no';
+import { auditUnavailableBody, recordEntityAudit } from '../lib/entity-audit';
+import { runScmPgCommand } from '../lib/pg-supabase-transaction';
 import { paginateAll } from '../lib/paginate-all';
 import { monthRange } from './accounting-receipts-check';
+
+type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
+type Tx = Parameters<Parameters<typeof runScmPgCommand>[1]>[0];
 
 const requirePerm = (c: any): boolean =>
   hasHouzsPerm(c, 'scm.payment_voucher.post') || hasHouzsPerm(c, 'scm.sales_order.write');
@@ -30,7 +39,7 @@ export const receiptsList = async (c: any): Promise<Response> => {
   const range = month ? monthRange(month) : null;
   if (month && !range) return c.json({ error: 'bad_month', message: 'Which month? YYYY-MM.' }, 400);
 
-  const COLS = 'id, or_number, status, payment_source, payment_id, doc_no, customer_name, method, amount_sen, paid_at, channel_account_code, issued_at, issued_by, created_at, cancelled_at, cancelled_by, cancel_reason';
+  const COLS = 'id, or_number, status, payment_source, payment_id, doc_no, customer_name, customer_phone, customer_address, customer_email, method, amount_sen, paid_at, channel_account_code, issued_at, issued_by, created_at, cancelled_at, cancelled_by, cancel_reason';
   const scoped = (q: any) => (status === 'DRAFT' || status === 'FORMAL' || status === 'CANCELLED' ? q.eq('status', status) : q);
   /* Each row carries its customer's name, phone and address for the batch print (owner 2026-11-09). */
   const withParties = async (rows: Array<Record<string, unknown>>) => {
@@ -72,7 +81,7 @@ export const receiptDetail = async (c: Parameters<typeof receiptsList>[0]): Prom
   const fail = (what: string, reason: string) => c.json({ error: 'load_failed', reason: `${what}: ${reason}` }, 500);
 
   const { data: row, error } = await sb.from('acc_official_receipts')
-    .select('id, or_number, status, payment_source, payment_id, doc_no, customer_name, method, amount_sen, paid_at, channel_account_code, issued_at, issued_by, created_at, created_by, cancelled_at, cancelled_by, cancel_reason, replaced_by_id')
+    .select('id, or_number, status, payment_source, payment_id, doc_no, customer_name, customer_phone, customer_address, customer_email, method, amount_sen, paid_at, channel_account_code, issued_at, issued_by, created_at, created_by, cancelled_at, cancelled_by, cancel_reason, replaced_by_id')
     .eq('company_id', co.companyId).eq('id', id).maybeSingle();
   if (error) return fail('receipt', error.message);
   if (!row) return c.json({ error: 'not_found', message: 'That receipt is not in the company you are working in.' }, 404);
@@ -127,9 +136,12 @@ export const receiptDetail = async (c: Parameters<typeof receiptsList>[0]): Prom
     }
   }
 
+  const read = await readReceiptParties(sb, co.companyId, [r]);
+  if (!read.ok) return fail('customer details', read.reason);
   const ref = (x: unknown) => { const v = x as { id: number; or_number: string; status: string } | null; return v ? { id: v.id, orNumber: v.or_number, status: v.status } : null; };
   return c.json({
-    receipt: withReceiptParty(r, await loadReceiptParties(sb, co.companyId, [r])),
+    receipt: withReceiptParty(r, read.parties),
+    orderCustomer: receiptPartyOf(r, read.parties),
     replacedBy: ref(next.data),
     replaces: ref(prev.data),
     paymentJournal: je ? { id: je.id, jeNo: je.je_no, reversed: je.reversed === true } : null,
@@ -181,4 +193,55 @@ export const receiptFormalise = async (c: any): Promise<Response> => {
     return c.json({ error: r.status, message: r.reason }, r.status === 'bank_letter_missing' || r.status === 'cancelled' || r.status === 'payment_reconciled' ? 409 : r.status === 'not_found' ? 404 : 500);
   }
   return c.json({ ok: true, orNumber: r.orNumber, already: r.already === true });
+};
+
+type ReceiptRow = Required<ReceiptCustomerPatch> & { id: number; or_number: string; status: string; payment_source: string; doc_no: string | null };
+
+/** What ONE receipt says of its customer (owner 2026-12-28: 只改这张收据), and who changed it from what to what, in
+ *  one transaction. A value somebody else has changed since it was read here is not written over. */
+export async function saveReceiptCustomer(c: Ctx, tx: Tx, companyId: number, id: number, body: ReceiptCustomerBody): Promise<Response> {
+  const got = await tx.from('acc_official_receipts')
+    .select('id, or_number, status, payment_source, doc_no, customer_name, customer_phone, customer_address, customer_email')
+    .eq('company_id', companyId).eq('id', id).maybeSingle();
+  const r = got.data as ReceiptRow | null;
+  if (got.error) return c.json({ error: 'load_failed', message: 'This receipt could not be read, so nothing was saved. Please try again.' }, 500);
+  if (!r) return c.json({ error: 'not_found', message: 'That receipt is not in the company you are working in.' }, 404);
+  if (r.status === 'CANCELLED') return c.json({ error: 'cancelled', message: 'This receipt is cancelled, so its customer details stay as they are.' }, 409);
+  const read = await readReceiptParties(tx, companyId, [r]);
+  if (!read.ok) return c.json({ error: 'load_failed', message: 'The order of this receipt could not be read, so nothing was saved. Please try again.' }, 500);
+
+  const now = withReceiptParty(r, read.parties);
+  const edit = receiptCustomerEdit(
+    { name: now.customer_name, phone: now.phone, addressLines: now.address_lines, email: now.email },
+    receiptPartyOf(r, read.parties), body,
+  );
+  if (!edit.ok) return c.json({ error: edit.error, message: edit.message }, 400);
+  const columns = Object.keys(edit.patch) as Array<keyof ReceiptCustomerPatch>;
+  if (columns.length === 0) return c.json({ ok: true, unchanged: true });
+
+  const write = tx.from('acc_official_receipts').update(edit.patch).eq('company_id', companyId).eq('id', id).neq('status', 'CANCELLED');
+  const guarded = columns.reduce((q, col) => (r[col] === null ? q.is(col, null) : q.eq(col, r[col])), write);
+  const saved = await guarded.select('id').maybeSingle();
+  if (saved.error) throw new Error(saved.error.message);
+  if (!saved.data) {
+    return c.json({ error: 'changed_meanwhile', message: 'Someone else changed this receipt just now, so nothing was saved. Go back, open it again and check it first.' }, 409);
+  }
+  const trail = await recordEntityAudit(tx as unknown as Variables['supabase'], {
+    entityType: 'OFFICIAL_RECEIPT', entityId: String(id), entityDocNo: r.or_number, action: 'UPDATE',
+    actor: c.get('houzsUser'), companyId, statusSnapshot: r.status, fieldChanges: edit.changes,
+  });
+  return trail.recorded ? c.json({ ok: true }) : c.json(auditUnavailableBody(), 409);
+}
+
+/** PATCH /accounting/receipts/:id/customer { name?, phone?, address?, email? } — a field left out is not touched. */
+export const receiptCustomerSave = async (c: Ctx): Promise<Response> => {
+  if (!requirePerm(c)) return c.json({ error: "You don't have permission to change receipts." }, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id)) return c.json({ error: 'bad_id' }, 400);
+  let body: ReceiptCustomerBody | null;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const typed: ReceiptCustomerBody = { name: body?.name, phone: body?.phone, address: body?.address, email: body?.email };
+  return runScmPgCommand(c, (tx) => saveReceiptCustomer(c, tx, co.companyId, id, typed));
 };

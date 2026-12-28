@@ -197,14 +197,15 @@ describe('a figure never breaks over lines (owner 2026-12-21, the Cash Flow with
     }
   });
 
-  it('columns told to stay together do, each under its own heading, and a figure running across keeps its place on a later part', () => {
-    const halves = (m: string, basis: string): SheetColumn[] => ['Settlement', 'Deposit'].map((label) => ({ label, kind: 'amount' as const, group: `${m} ${basis}`, printTogether: m }));
+  const halves = (m: string, basis: string): SheetColumn[] => ['Settlement', 'Deposit'].map((label) => ({ label, kind: 'amount' as const, group: basis, over: m }));
+
+  it('the columns under one month stay together, each under its own heading, and a figure running across keeps its place on a later part', () => {
     const columns = [...TOTAL, ...Array.from({ length: 8 }, (_, i) => [...halves(`Month ${i + 1}`, 'Actual'), ...halves(`Month ${i + 1}`, 'P&L forecast')]).flat()];
     const t = tableOf(columns);
     t.rows[3] = { ...t.rows[3]!, spans: Object.fromEntries(Array.from({ length: 16 }, (_, i) => [2 + i * 2, 2])) };
     const { tables } = layOnPaper(sheetOf(t), ruler);
     expect(tables.length).toBeGreaterThan(1);
-    const kept = tables.map((p) => [...new Set(p.table.columns.map((c) => c.printTogether).filter(Boolean))]);
+    const kept = tables.map((p) => [...new Set(p.table.columns.map((c) => c.over).filter(Boolean))]);
     expect(kept.flat()).toEqual(Array.from({ length: 8 }, (_, i) => `Month ${i + 1}`));
     const later = tables[1]!.table;
     expect(later.rows[3]!.spans).toEqual(Object.fromEntries(Array.from({ length: later.columns.length / 2 }, (_, i) => [i * 2, 2])));
@@ -228,6 +229,15 @@ describe('a figure never breaks over lines (owner 2026-12-21, the Cash Flow with
     expect(paper.heads).toEqual([
       [['', 1, 'left'], ['Total', 1, 'right'], ['Jan 2027', 1, 'right'], ['Dec 2026', 3, 'center']],
       [['P&L forecast', 1, 'right'], ['Actual', 1, 'right'], ['Orders & bills', 1, 'right'], ['P&L forecast', 1, 'right']],
+    ]);
+  });
+
+  it("the PDF: a month over its Actual, Upcoming …, each over Settlement | Deposit, prints on the top row over all of them (owner 2026-12-28)", async () => {
+    await generateReportPdf(sheetOf(tableOf([...TOTAL, ...halves('Jan 2027', 'P&L forecast'), ...halves('Dec 2026', 'Actual'), ...halves('Dec 2026', 'P&L forecast')])), { fileName: 'months.pdf' });
+    expect(paper.heads).toEqual([
+      [['', 1, 'left'], ['Total', 1, 'right'], ['Jan 2027', 2, 'center'], ['Dec 2026', 4, 'center']],
+      [['P&L forecast', 2, 'center'], ['Actual', 2, 'center'], ['P&L forecast', 2, 'center']],
+      Array.from({ length: 3 }, () => [['Settlement', 1, 'right'], ['Deposit', 1, 'right']]).flat(),
     ]);
   });
 
