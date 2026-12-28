@@ -110,10 +110,12 @@ it('the tab counts leave these orders out of All and count them apart', async ()
   expect(r.counts_by_region.ALL!.ALL).toBe((await call('/board')).orders.length);
 });
 
-it('a driver gets no Postage Planning rows', async () => {
+it('a driver gets no Postage Planning rows and no number', async () => {
   so('SO-1'); item('a', 'SO-1', 'accessory');
   tables.drivers!.push({ id: 'drv', user_id: 77 });
-  expect((await call('/postage', { id: 77, name: 'Ali', position_name: 'Driver', permissions_set: new Set(['scm.transportation.drivers.view']) })).rows).toEqual([]);
+  const driver = { id: 77, name: 'Ali', position_name: 'Driver', permissions_set: new Set(['scm.transportation.drivers.view']) };
+  expect((await call('/postage', driver)).rows).toEqual([]);
+  expect(await call('/board?counts_only=1', driver)).not.toHaveProperty('postage_by_region');
 });
 
 it('the day map keeps an order a lorry delivers to', async () => {
