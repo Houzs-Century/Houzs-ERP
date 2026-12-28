@@ -72,6 +72,7 @@ export const CAPABILITY_KEYS = [
   "org.salesDirector",
   "pos.marketing",
   "scm.config.write",
+  "scm.courierSettings.open",
   "scm.finance.view",
   "scm.maintenance.open",
   "scm.money.move",

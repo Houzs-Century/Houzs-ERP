@@ -61,6 +61,7 @@ import {
 import { moneyWriteDenial, resolvePositionPolicy, type MoneyWriteCaller } from "./positionPolicy";
 import { fairReportAccess, FAIR_STAGES } from "../scm/lib/fair-report";
 import { canOpenOrderCosts } from "./orderCostAccess";
+import { hasPositionCapability } from "./positionCapabilities";
 
 /**
  * The caller shape a capability predicate may read. Structurally satisfied by
@@ -78,6 +79,7 @@ export interface CapabilityCaller {
   position_name?: string | null;
   department_name?: string | null;
   position_policy?: PositionPolicyRow | null;
+  position_capabilities?: ReadonlyArray<string>;
 }
 
 function asAuthUser(u: CapabilityCaller): AuthUser {
@@ -116,12 +118,21 @@ function canWriteScmConfigFor(u: CapabilityCaller): boolean {
   );
 }
 
+/** Mirrors who the TMS lets read its courier settings (Houzs-TMS docs/decisions.md D10). */
+function canOpenCourierSettingsFor(u: CapabilityCaller): boolean {
+  if (hasPermission(granted(u), "*")) return true;
+  if (isSalesUser(asAuthUser(u))) return false;
+  return canWriteScmConfigFor(u) || hasPositionCapability(u, "scm.do.courier_manage");
+}
+
 function isDirectorFor(u: CapabilityCaller): boolean {
   return isDirectorUser(asAuthUser(u));
 }
 
 const PREDICATES = {
   "scm.config.write": canWriteScmConfigFor,
+
+  "scm.courierSettings.open": canOpenCourierSettingsFor,
 
   "scm.finance.view": (u: CapabilityCaller): boolean => isFinanceViewer(asAuthUser(u)),
 

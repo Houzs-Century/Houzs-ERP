@@ -574,7 +574,7 @@ const APP_ROUTES = (
         <Route
           path="/settings"
           element={
-            <PageGuard page="settings" minLevel="full">
+            <PageGuard page="settings" minLevel="full" allowCapability="scm.courierSettings.open">
               <Settings />
             </PageGuard>
           }

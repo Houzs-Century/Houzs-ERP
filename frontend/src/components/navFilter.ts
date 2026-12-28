@@ -72,7 +72,8 @@ export function makeNavVisible({ user, can, pageAccess }: NavFilterCtx) {
       (!!t.showForSalesDirector && isSalesDirectorUser(user)) ||
       (!!t.showForDirector && isDirectorUser(user)) ||
       (!!t.showForSalesRep && isSalesNonDirector(user)) ||
-      (!!t.salesRepOnly && isSalesNonDirector(user));
+      (!!t.salesRepOnly && isSalesNonDirector(user)) ||
+      (!!t.showForCapability && capability(user, t.showForCapability));
     if (!salesBypass) {
       if (t.perm && !can(t.perm)) return false;
       if (t.anyPerm || t.anyAccess) {

@@ -366,12 +366,12 @@ export const GENERAL_SCREENS: ScreenPage[] = [
   {
     path: "/settings",
     title: "Settings",
-    purpose: "System configuration for admins: AutoCount connection test, sync status and retries, email notification switches, company branding printed on documents, the document-type registry, and the activity log of every sync and scheduled job.",
+    purpose: "System configuration for admins: AutoCount connection test, sync status and retries, email notification switches, company branding printed on documents, the document-type registry, the courier settings, and the activity log of every sync and scheduled job. A person who may change SCM settings but has no settings page access sees only the Courier tab.",
     sidebar: "Settings",
     gate: { kind: "page", page: "settings", minLevel: "full" },
     keywords: ["settings", "configuration", "branding", "email settings", "设置", "配置", "tetapan"],
-    sections: ["Filtered (cron)", "Full Refresh", "Email Notifications", "Company Identity"],
-    tabs: ["Connection", "Sync", "Email", "Branding", "Documents", "Activity Log"],
+    sections: ["Filtered (cron)", "Full Refresh", "Email Notifications", "Company Identity", "Whole company", "Warehouses"],
+    tabs: ["Connection", "Sync", "Email", "Branding", "Documents", "Courier", "Activity Log"],
     actions: [
       act("Connection", "tab", "Shows the API URL and status of the AutoCount middleware link.", "settings page access full.", "none"),
       act("Test Connection", "button", "Checks the Worker can reach the AutoCount middleware.", "settings page access full.", "none"),
@@ -386,6 +386,7 @@ export const GENERAL_SCREENS: ScreenPage[] = [
       act("Upload", "button", "Uploads a company or print logo; shows Replace once set, and Remove deletes it.", "settings page access full.", "Changes printed logos."),
       act("Documents", "tab", "The document-type registry behind reference numbers and the attachment-required-before-submit rule per type.", "settings page access full.", "none"),
       act("New type", "button", "Adds a document type (code and label) with \"Add type\" (POST /api/document-types); the row switches toggle Active and Attachment required before submit.", "settings page access full.", "Changes numbering / submit rules."),
+      act("Courier", "tab", "How long a failed courier booking is tried again (Whole company, Save), and per warehouse the sender on the parcel label and the SPX delivery man (Set up or Edit, then Save).", "Courier manage reads; SCM settings right changes.", "Changes the sender printed on new parcels and the retry time."),
       act("Activity Log", "tab", "Execution history of every sync and scheduled job; filter by type (Pull, Push, Overdue, PO, ASSR) and status (Synced, Failed, Skipped).", "settings page access full.", "none"),
     ],
     detail: "full",

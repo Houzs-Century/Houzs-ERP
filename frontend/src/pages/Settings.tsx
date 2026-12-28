@@ -14,6 +14,7 @@ import { useDialog } from "../hooks/useDialog";
 import { pageSizePreference, useIdentityPreference } from "../hooks/useIdentityPreference";
 import { useStickyFilters } from "../hooks/useStickyFilters";
 import { useAuth } from "../auth/AuthContext";
+import { usePageAccess } from "../auth/PageGuard";
 import { api, buildQuery } from "../api/client";
 import { invalidate } from "../api/cache";
 import { relativeTime } from "../lib/utils";
@@ -29,9 +30,10 @@ import {
 } from "../lib/branding";
 import type { SyncStatusResponse, Paginated, ExecutionLog } from "../types";
 import { correlatedFetch } from "../lib/requestCorrelation";
+import { CourierTab } from "./settings/CourierTab";
 import { DocumentTypesTab } from "./settings/DocumentTypesTab";
 
-type SettingsTab = "connection" | "sync" | "email" | "branding" | "documents" | "logs";
+type SettingsTab = "connection" | "sync" | "email" | "branding" | "documents" | "courier" | "logs";
 
 const SETTINGS_KEYS = ["tab"] as const;
 
@@ -45,8 +47,9 @@ export function Settings() {
   const [params, setParams] = useStickyFilters("settings", SETTINGS_KEYS);
 
   const raw = params.get("tab") as SettingsTab | null;
+  const seesAllTabs = usePageAccess("settings") === "full";
   const active: SettingsTab =
-    raw && ["connection", "sync", "email", "branding", "documents", "logs"].includes(raw)
+    !seesAllTabs ? "courier" : raw && ["connection", "sync", "email", "branding", "documents", "courier", "logs"].includes(raw)
       ? raw
       : "connection";
 
@@ -56,7 +59,7 @@ export function Settings() {
     setParams(p, { replace: true });
   }
 
-  const status = useQuery<SyncStatusResponse>("/api/sync/status", () => api.get("/api/sync/status"));
+  const status = useQuery<SyncStatusResponse>("/api/sync/status", () => api.get("/api/sync/status"), [], { enabled: seesAllTabs });
 
   const tabs: TabOption<SettingsTab>[] = [
     { value: "connection", label: "Connection" },
@@ -64,6 +67,7 @@ export function Settings() {
     { value: "email", label: "Email" },
     { value: "branding", label: "Branding" },
     { value: "documents", label: "Documents" },
+    { value: "courier", label: "Courier" },
     { value: "logs", label: "Activity Log" },
   ];
 
@@ -93,6 +97,10 @@ export function Settings() {
       description:
         "The document-type registry behind reference numbers ([DEPT]-[TYPE]-[YYMM]-[NNNN]) and the attachment-required-before-submit policy per type.",
     },
+    courier: {
+      title: "Courier",
+      description: "Who sends the parcels from each warehouse, and how long a failed booking is tried again.",
+    },
     logs: {
       title: "Activity Log",
       description: "Execution history across every sync and scheduled job.",
@@ -104,7 +112,7 @@ export function Settings() {
       <TabStrip<SettingsTab>
         value={active}
         onChange={setTab}
-        options={tabs}
+        options={tabs.filter((t) => seesAllTabs || t.value === "courier")}
       />
 
       <PageHeader
@@ -120,6 +128,7 @@ export function Settings() {
       {active === "email" && <EmailTab />}
       {active === "branding" && <BrandingTab />}
       {active === "documents" && <DocumentTypesTab />}
+      {active === "courier" && <CourierTab />}
       {active === "logs" && <ActivityLog />}
 
       {/* Third-party asset attribution (owner 2026-07-24: keep the Icons8
