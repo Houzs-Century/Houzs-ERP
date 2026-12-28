@@ -507,7 +507,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
   const headerLocked = !!editId && doHeaderLocked((doDetail.data as { deliveryOrder?: { has_children?: unknown } } | undefined)?.deliveryOrder);
   const courierLock = editId ? doCourierLockReason((doDetail.data as { deliveryOrder?: { courier_lock?: unknown } } | undefined)?.deliveryOrder) : null;
   const lk = (bodyKey: string) => isDoHeaderKeyLocked(bodyKey, headerLocked) || isDoCourierKeyLocked(bodyKey, courierLock !== null);
-  const goodsLocked = (l: Pick<SoLineDraft, "itemCode" | "itemGroup">) => courierLock !== null && !isServiceLine({ itemCode: l.itemCode, itemGroup: l.itemGroup });
+  const goodsLocked = (l: DoDraftLine) => courierLock !== null && Boolean(l.itemId) && !isServiceLine({ itemCode: l.itemCode, itemGroup: l.itemGroup });
   /* Owner 2026-11-10 (shared/do-spec-lock.ts): once shipped, a saved line keeps
      its product and spec. The card disables those fields and says why; the save
      never sends them, so a qty edit cannot re-bucket the line. */
@@ -943,7 +943,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
           const orig = originalLinesRef.current.get(l.itemId);
           if (orig !== JSON.stringify(body)) {
             const send: Record<string, unknown> = { ...body };
-            if (specLockedReason || goodsLocked(l)) { delete send.itemCode; delete send.itemGroup; delete send.variants; }
+            if (specLockedReason) { delete send.itemCode; delete send.itemGroup; delete send.variants; }
             ops.push(updateItem.mutateAsync({ id: editId, itemId: l.itemId, ...send }));
           }
         } else {
@@ -1402,7 +1402,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
                 inheritVariantsByCategory={inheritVariantsByCategory}
                 onAddProducts={addProducts}
                 variantsRequired={false}
-                specLockedReason={goodsLocked(line) ? courierLock : line.itemId ? specLockedReason : null}
+                specLockedReason={line.itemId ? courierLock ?? specLockedReason : null}
                 qtyLocked={goodsLocked(line)}
                 lineDateLocked={false}
                 seedSofaLegDefault={false}

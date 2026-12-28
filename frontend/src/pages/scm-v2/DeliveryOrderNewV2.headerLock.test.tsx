@@ -40,14 +40,17 @@ const DOO = {
   note: "old note", salesperson_id: "", has_children: true,
 };
 let detail: Record<string, unknown> = DOO;
+const MATTRESS = { id: "it-1", item_code: "MAT-1", item_group: "mattress", description: "Mattress", qty: 1 };
+let items: Array<Record<string, unknown>> = [MATTRESS];
 
 beforeEach(() => {
   detail = { ...DOO };
+  items = [MATTRESS];
   authedFetch.mockReset();
   authedFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     if (method === "GET" && url === "/delivery-orders-mfg/do-1") {
-      return { deliveryOrder: detail, items: [{ id: "it-1", item_code: "MAT-1", item_group: "mattress", description: "Mattress", qty: 1 }] };
+      return { deliveryOrder: detail, items };
     }
     if (url.startsWith("/staff/pickable")) return { staff: [] };
     if (url.startsWith("/localities")) return { localities: [] };
@@ -117,5 +120,15 @@ describe("DeliveryOrderNewV2 edit — a postage DO with a courier order (Houzs-T
     const body = JSON.parse(String((patched()![1] as RequestInit).body));
     expect(body.note).toBe("call first");
     for (const key of ["debtorName", "phone", "address1", "address2", "customerState", "city", "postcode"]) expect(body).not.toHaveProperty(key);
+  });
+
+  it("keeps the product of a charge line, so it cannot turn into goods, while its quantity stays open", async () => {
+    detail = { ...DOO, status: "DRAFT", has_children: false, courier_lock: REASON };
+    items = [MATTRESS, { id: "it-2", item_code: "SVC-TRANSPORT", item_group: "service", description: "Transport", qty: 3 }];
+    mount();
+    const product = await screen.findByRole("button", { name: "Transport" });
+    expect((product as HTMLButtonElement).disabled).toBe(true);
+    expect(byValue("3").disabled).toBe(false);
+    expect(screen.getAllByTitle("Remove this line").map((b) => (b as HTMLButtonElement).disabled)).toEqual([true, false]);
   });
 });

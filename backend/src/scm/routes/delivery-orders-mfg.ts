@@ -3229,9 +3229,9 @@ deliveryOrdersMfg.patch('/:id/items/:itemId', async (c) => {
   });
   const courier = await courierGuard(sb, co.companyId, lineDoId, 'edit');
   if (parcelChanged && courier.refusal) return c.json(courier.refusal.body, courier.refusal.status);
-  if (!parcelChanged && courier.postage) {
-    for (const key of ['itemCode', 'itemGroup', 'description', 'uom', 'variants']) delete it[key];
-  }
+  const goodsKeys = isServiceLine(goodsBefore) ? [] : ['itemCode', 'itemGroup', 'description', 'uom', 'variants'];
+  if (courier.postage && courier.refusal) for (const key of goodsKeys) delete it[key];
+  const viaParcel = parcelChanged || ((courier.postage || courier.refusal !== null) && goodsKeys.some((key) => it[key] !== undefined));
   if (it.variants !== undefined && prev.so_item_id && variantTrackedCompany(co.companyId)
     && !doSpecLocked((own as { status: string | null }).status)) {
     try {
@@ -3404,7 +3404,7 @@ deliveryOrdersMfg.patch('/:id/items/:itemId', async (c) => {
   }
 
   const updateLine = (db: typeof sb) => scopeToCompanyId(db.from('delivery_order_items').update(updates).eq('id', itemId), co.companyId);
-  const saved = parcelChanged ? await writeDoGoodsLine(c.env, sb, co.companyId, lineDoId, updateLine) : { ...(await updateLine(sb)), refusal: null };
+  const saved = viaParcel ? await writeDoGoodsLine(c.env, sb, co.companyId, lineDoId, updateLine) : { ...(await updateLine(sb)), refusal: null };
   if (saved.refusal) return c.json(saved.refusal.body, saved.refusal.status);
   const { error } = saved;
   if (isSoLineOverDelivered(error)) return c.json({ error: 'over_remaining', message: 'New qty exceeds the most this line can deliver for the linked Sales Order line.', soItemId: prev.so_item_id ?? null, reason: error?.message }, 409);

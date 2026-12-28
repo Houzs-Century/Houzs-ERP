@@ -1,4 +1,4 @@
-import { computeVariantKey, isServiceLine, type VariantAttrs } from '../shared';
+import { VARIANT_SPEC_FIELDS, computeVariantKey, isServiceLine, normaliseTypographicQuotes, type VariantAttrs } from '../shared';
 import { courierLockedHeaderChanges } from '../shared/do-header-lock';
 import { chunkIn } from './paginate-all';
 import { scopeToCompanyId } from './companyScope';
@@ -36,16 +36,16 @@ function lockMessage(d: PostageDo, change: Change): string {
   if (hasLeft(d)) {
     return change === 'cancel'
       ? `${name} has left with the courier, so it can no longer be cancelled.`
-      : `${name} has left with the courier, so its customer, address, items, quantities and warehouse can no longer change.`;
+      : `${name} has left with the courier, so its customer, address, goods and warehouse can no longer change.`;
   }
   if (!d.courier_tracking_no) {
     return change === 'cancel'
       ? `${name} is being booked with the courier, so it cannot be cancelled now. Wait for the courier's answer, then cancel the courier order.`
-      : `${name} is being booked with the courier, so its customer, address, items, quantities and warehouse cannot change. Wait for the courier's answer, then cancel the courier order first.`;
+      : `${name} is being booked with the courier, so its customer, address, goods and warehouse cannot change. Wait for the courier's answer, then cancel the courier order first.`;
   }
   return change === 'cancel'
     ? `${name} has a courier order (${d.courier_tracking_no}), so it cannot be cancelled here. Cancel the courier order first; that cancels this delivery order too.`
-    : `${name} has a courier order (${d.courier_tracking_no}), so its customer, address, items, quantities and warehouse cannot change. Cancel the courier order first, then make a new postage delivery order.`;
+    : `${name} has a courier order (${d.courier_tracking_no}), so its customer, address, goods and warehouse cannot change. Cancel the courier order first, then make a new postage DO.`;
 }
 
 const refuse = (d: PostageDo, change: Change): CourierLockRefusal => {
@@ -160,12 +160,17 @@ export type ParcelLine = {
 
 const text = (v: string | null): string => (v ?? '').trim();
 const isGoods = (l: ParcelLine): boolean => !isServiceLine({ itemGroup: l.itemGroup, itemCode: l.itemCode });
-const specOf = (l: ParcelLine): string => computeVariantKey(l.itemGroup, (l.variants ?? null) as VariantAttrs | null);
+const specOf = (l: ParcelLine): string => {
+  const variants = (l.variants ?? {}) as Record<string, unknown>;
+  const fields = VARIANT_SPEC_FIELDS.filter((f) => f !== 'specials').map((f) => normaliseTypographicQuotes(String(variants[f] ?? '')).trim().toLowerCase());
+  return [computeVariantKey(l.itemGroup, variants as VariantAttrs), ...fields].join('|');
+};
 
 /** True when the edit changes what is in the parcel or where it leaves from. A charge line is not in the parcel; price, notes and dates do not reach it. */
 export function changesParcelLine(before: ParcelLine, after: ParcelLine): boolean {
   if (!isGoods(before) && !isGoods(after)) return false;
-  return text(before.itemCode) !== text(after.itemCode)
+  return isGoods(before) !== isGoods(after)
+    || text(before.itemCode) !== text(after.itemCode)
     || before.qty !== after.qty
     || text(before.description) !== text(after.description)
     || (text(before.uom) || 'UNIT') !== (text(after.uom) || 'UNIT')

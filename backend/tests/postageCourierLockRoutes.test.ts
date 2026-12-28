@@ -130,7 +130,7 @@ describe('a postage DO with a courier order (Houzs-TMS D17)', () => {
   test('says the parcel has left once the courier has it', async () => {
     head().status = 'IN_TRANSIT';
     const r = await call('PATCH', '/do-1', { address1: '9 Jalan Baru' });
-    expect(r.json.message).toBe('HC-DO-1 has left with the courier, so its customer, address, items, quantities and warehouse can no longer change.');
+    expect(r.json.message).toBe('HC-DO-1 has left with the courier, so its customer, address, goods and warehouse can no longer change.');
   });
 
   test('keeps notes, prices, line remarks and charge lines editable, in a full re-send of the form', async () => {
@@ -141,6 +141,46 @@ describe('a postage DO with a courier order (Houzs-TMS D17)', () => {
     expect((await call('PATCH', '/do-1/items/charge', { qty: 2 })).status).toBe(200);
     expect((await call('DELETE', '/do-1/items/charge')).status).toBe(200);
     expect(race.transactions).toBe(0);
+  });
+
+  test('a new colour of an accessory is a change to the parcel, though its stock key has no colour', async () => {
+    line('goods')!.variants = { fabricCode: 'PC151-01', colourLabel: 'Sand' };
+    const same = await call('PATCH', '/do-1/items/goods', { variants: { fabricCode: 'pc151-01 ', colourLabel: 'Sand', fabricSupplierCode: 'KN390-1' }, unitPriceSen: 90 });
+    expect(same.status).toBe(200);
+    expect(line('goods')).toMatchObject({ unit_price_sen: 90, variants: { fabricCode: 'PC151-01' } });
+    const r = await call('PATCH', '/do-1/items/goods', { variants: { fabricCode: 'PC151-02', colourLabel: 'Pearl' } });
+    expect(r).toMatchObject({ status: 409, json: LOCKED });
+    expect(line('goods')!.variants).toEqual({ fabricCode: 'PC151-01', colourLabel: 'Sand' });
+  });
+
+  test('a free draft stores what it is sent, even when the parcel stays the same', async () => {
+    free();
+    line('goods')!.variants = { fabricCode: 'PC151-01', colourLabel: 'Sand' };
+    expect((await call('PATCH', '/do-1/items/goods', { variants: { fabricCode: 'PC151-01', colourLabel: 'Pearl' } })).status).toBe(200);
+    expect(line('goods')!.variants).toEqual({ fabricCode: 'PC151-01', colourLabel: 'Pearl' });
+    race.inTx = claim;
+    expect(await call('PATCH', '/do-1/items/goods', { variants: { fabricCode: 'PC151-01', colourLabel: 'Sand' } })).toMatchObject({ status: 409, json: { error: 'courier_order_exists' } });
+    expect(line('goods')!.variants).toEqual({ fabricCode: 'PC151-01', colourLabel: 'Pearl' });
+  });
+
+  test('the text of a charge line is stored, not dropped', async () => {
+    expect((await call('PATCH', '/do-1/items/charge', { description: 'Transport to Sabah' })).status).toBe(200);
+    expect(line('charge')!.description).toBe('Transport to Sabah');
+    expect(await call('PATCH', '/do-1/items/charge', { itemCode: 'PILLOW', itemGroup: 'accessory', unitPriceSen: 100 })).toMatchObject({ status: 409, json: LOCKED });
+    expect(line('charge')).toMatchObject({ item_code: 'SVC-TRANSPORT', unit_price_sen: 500 });
+  });
+
+  test.each([
+    ['a courier order', { status: 'LOADED' }],
+    ['a booking on its way', { courier_tracking_no: null }],
+    ['a parcel that left', { status: 'IN_TRANSIT' }],
+  ])('says why for %s in under 200 characters, the most a screen shows (humanApiError)', async (_what, state) => {
+    Object.assign(head(), { do_number: '2990-DO-2612-0001', courier_tracking_no: 'SPXMY01234567890123456', ...state });
+    for (const [path, body] of [['/do-1', { address1: '9 Jalan Baru' }], ['/do-1/status', { status: 'CANCELLED', reason: 'x' }]] as const) {
+      const r = await call('PATCH', path, body);
+      expect(r).toMatchObject({ status: 409, json: { error: 'courier_order_exists', message: expect.stringContaining('2990-DO-2612-0001') } });
+      expect(String(r.json.message).length).toBeLessThan(200);
+    }
   });
 
   test('a line cannot be reached through another DO', async () => {
