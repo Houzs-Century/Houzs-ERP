@@ -153,7 +153,7 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
   const reads = useColumnReads<PnlResponse>(columns, (c) => ['report-pnl', c.from, c.to], (c) => fetchPnl(c.from, c.to));
   const drag = useReportDrag('pnl', Object.values(reads.byKey).map((d) => d?.layout.asOf), { ...PNL_DRAG, paused: editing });
   const byKey = eachOf(reads.byKey, (d) => statementOn(d, drag.later(d.layout.asOf)));
-  const lines = statementLines(columns, eachOf(byKey, pnlLines));
+  const lines = drag.ordered(statementLines(columns, eachOf(byKey, pnlLines)));
   const depth = monthlyDepth(lines);
   const shown = linesVisible(lines, level, tree.open);
   const head = byKey[columns[0]?.key ?? ''];
@@ -290,7 +290,7 @@ export const BalanceSheetTab = () => {
   };
   const drag = useReportDrag('balance_sheet', Object.values(asRead).map((d) => d?.layout.asOf), { ...BS_DRAG, paused: editing });
   const byKey = eachOf(asRead, (d) => statementOn(d, drag.later(d.layout.asOf)));
-  const lines = statementLines(shownCols, eachOf(byKey, balanceSheetLines));
+  const lines = drag.ordered(statementLines(shownCols, eachOf(byKey, balanceSheetLines)));
   const depth = monthlyDepth(lines);
   const shown = linesVisible(lines, level, tree.open);
   const head = byKey[columns[0]?.key ?? ''];

@@ -228,7 +228,7 @@ export const PnlSideBySideTab = () => {
   const sides = views.filter((v) => v !== 'forecast' || got.some((x) => x.forecast));
   const columns = sideBySideColumns(sides, periods, on);
   const legend = sideBySideLegend(sides, on);
-  const lines = perfMode ? pf.lines : reads.length > 0 && sides.length > 0 ? sideBySideLines(reads, sides) : [];
+  const lines = perfMode ? pf.lines : reads.length > 0 && sides.length > 0 ? drag.ordered(sideBySideLines(reads, sides)) : [];
   const shown = linesVisible(lines, level, tree.open);
   const estimatesOf = new Map(reads.map((x) => [keyIn(x.period, 'actual'), x.data.estimates ?? []]));
   const perfOf = new Map(perfReads.map((x) => [keyIn(x.period, 'performance'), x.perf]));

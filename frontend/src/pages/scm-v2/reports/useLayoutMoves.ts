@@ -9,6 +9,8 @@ import {
 import { GRID_PHONE_WIDTH } from './FinanceGrid';
 import type { Later, LayoutFor } from './laidAgain';
 import type { Chart } from './layoutDrop';
+import type { StatementLine } from './statementColumns';
+import { inLayoutOrder } from './tableRows';
 
 type Moved = { label: string; back: LayoutMove };
 const time = (at: string | null | undefined): number => (at ? Date.parse(at) : 0);
@@ -71,8 +73,9 @@ const NOT_SAVED_YET = 'No layout is saved yet: from the first move on, an accoun
 /** A report's rows dragged on its own page (owner 2026-12-28: 「我希望houzs的报表特别是cash flow， pnl都要能拖」), by whoever may
  *  arrange it, not on a phone. `laidAt`: when the layout of each read on the page was saved (its `asOf`); `later` gives the one
  *  such a read is to be laid on again, null where it stands as it came, so a move reads no figure again. While a read is on a
- *  layout later than the one known here, somebody else's, nothing is dragged and the layout is read again. `parties`: the table
- *  names every debtor and creditor. `paused`: Layout is open. */
+ *  layout later than the one known here, somebody else's, nothing is dragged and the layout is read again. `ordered` puts a
+ *  statement's lines, its columns merged, in the layout's order. `parties`: the table names every debtor and creditor. `paused`:
+ *  Layout is open. */
 export function useReportDrag(report: ReportKey, laidAt: ReadonlyArray<string | undefined>, { parties, paused, hint, shownBy }: DragOn) {
   const phone = useIsMobile(GRID_PHONE_WIDTH);
   const companyId = getActiveCompanyId();
@@ -89,7 +92,8 @@ export function useReportDrag(report: ReportKey, laidAt: ReadonlyArray<string | 
 
   const now = useMemo<LayoutFor | null>(() => (kept && companyId !== null ? { layout, companyId } : null), [kept, layout, companyId]);
   const later = useCallback<Later>((asOf) => (saving || time(savedAt) > time(asOf) ? now : null), [saving, savedAt, now]);
+  const ordered = useCallback((lines: StatementLine[]) => (now && !behind ? inLayoutOrder(report, lines, now.layout) : lines), [report, now, behind]);
   const table: TableDrag | null = may && kept && !behind && !paused
     ? { report, moves, chart: { names, parties }, hint: savedAt === null ? `${hint} ${NOT_SAVED_YET}` : hint, shownBy } : null;
-  return { moves, later, table };
+  return { moves, later, ordered, table };
 }

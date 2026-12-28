@@ -282,7 +282,7 @@ export const ReceiptsPaymentsTab = () => {
   const shownColumns = view === 'total' ? totalColumns : view === 'split' ? splitCols : monthCols;
   const docsLine = view === 'split' ? docTotalsLine(columns, byKey) : null;
   const monthLines = (): StatementLine[] => {
-    const merged = cashFlowMonthLines(monthCols, allByKey);
+    const merged = drag.ordered(cashFlowMonthLines(monthCols, allByKey));
     return byParty ? partiesInOrder(merged) : merged;
   };
   const lines = view === 'total'

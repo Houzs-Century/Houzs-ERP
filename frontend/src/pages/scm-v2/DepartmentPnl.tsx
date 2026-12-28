@@ -162,12 +162,14 @@ function DepartmentPages({ plan, current, basis, picker }: {
   const op = useDepartmentsOperation(from, to, sheetView);
   const q = kind === 'all' ? all : sheetView ? op : page ? dept : plan;
   const drag = useReportDrag('pnl', [all.data, ...eachMonth.data, dept.data].map((d) => d?.layoutAsOf), DRAG);
-  const { later } = drag;
+  const { later, ordered } = drag;
   const laid = useMemo(() => {
     if (!all.data || !isAllLaidOut(all.data)) return null;
     const on = (p: DepartmentsAll) => allDepartmentsOn(p, later(p.layoutAsOf));
-    return months ? allLinesBy([{ key: ALL_TOTAL, p: on(all.data) }, ...months.map((m) => ({ key: m.column.key, p: on(m.p) }))]) : allLines(on(all.data));
-  }, [all.data, months, later]);
+    if (!months) return allLines(on(all.data));
+    const byMonth = allLinesBy([{ key: ALL_TOTAL, p: on(all.data) }, ...months.map((m) => ({ key: m.column.key, p: on(m.p) }))]);
+    return { ...byMonth, lines: ordered(byMonth.lines) };
+  }, [all.data, months, later, ordered]);
   const monthsPending = allMonths.length > 1 && !eachMonth.complete && eachMonth.error == null;
   const deptReady = dept.data != null && Array.isArray(dept.data.between) && (!units || dept.data.showrooms != null);
   const deptOn = useMemo(() => (dept.data && deptReady ? departmentOn(dept.data, later(dept.data.layoutAsOf)) : null), [dept.data, deptReady, later]);

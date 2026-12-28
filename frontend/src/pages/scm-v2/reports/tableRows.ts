@@ -8,9 +8,9 @@
 // ----------------------------------------------------------------------------
 
 import { isRebateKey } from '../../../vendor/shared/forecast-rebates';
-import { nameWithoutCode, type Flow } from '../../../vendor/scm/lib/report-layout';
+import { nameWithoutCode, type Flow, type Layout, type LayoutItem, type ReportKey } from '../../../vendor/scm/lib/report-layout';
 import type { GridRow } from './FinanceGrid';
-import { UNASSIGNED, heldRow, type LaidRow, type TableRow } from './layoutDrop';
+import { UNASSIGNED, heldRow, laidRows, type LaidRow, type TableRow } from './layoutDrop';
 import type { StatementLine } from './statementColumns';
 
 const isPart = (key: string, code: string): boolean => key.startsWith(`${code}:`);
@@ -51,3 +51,36 @@ export const dropId = (l: Pick<StatementLine, 'id'> & { totalOf?: string }): str
   if (l.totalOf) return `total:${l.totalOf}`;
   return l.id.startsWith('tot:') ? `total:blk:${l.id.slice('tot:'.length)}` : l.id;
 };
+
+type Twig = { line: StatementLine; rank: number | null; under: Twig[] };
+const inOrder = (twigs: readonly Twig[]): StatementLine[] => {
+  const ranked = twigs.filter((t) => t.rank !== null).sort((a, b) => a.rank! - b.rank!);
+  let next = 0;
+  return twigs.map((t) => (t.rank === null ? t : ranked[next++]!)).flatMap((t) => [t.line, ...inOrder(t.under)]);
+};
+
+/** A statement's lines, several columns merged into one list, in the order of the layout they are laid on. A line one column
+    alone has was put behind the line before it there, which among those only the others have may be a place off: a row let
+    go between two rows would not stand between them. What the layout does not place keeps its own place. */
+export function inLayoutOrder(report: ReportKey, lines: readonly StatementLine[], layout: Layout): StatementLine[] {
+  const ranks = new Map<LayoutItem, number>();
+  const walk = (items: readonly LayoutItem[]): void => {
+    for (const it of items) { ranks.set(it, ranks.size); if (it.kind === 'category') walk(it.children); }
+  };
+  Object.values(layout.blocks).forEach(walk);
+  const laid = laidRows(report, statementRows(lines), layout, null);
+  const rankOf = (l: StatementLine): number | null => {
+    const r = laid.get(l.id.replace(/^tot:/, 'blk:'));
+    if (r?.kind === 'own') return -1;
+    return r && 'item' in r && r.kind !== 'loose' ? ranks.get(r.item) ?? null : null;
+  };
+  const top: Twig[] = [];
+  const over: Array<{ depth: number; under: Twig[] }> = [{ depth: -1, under: top }];
+  for (const line of lines) {
+    while (over.at(-1)!.depth >= line.depth) over.pop();
+    const twig: Twig = { line, rank: rankOf(line), under: [] };
+    over.at(-1)!.under.push(twig);
+    over.push({ depth: line.depth, under: twig.under });
+  }
+  return inOrder(top);
+}

@@ -7,7 +7,7 @@
 // server adds the departments up, this lays the lines out.
 // ----------------------------------------------------------------------------
 
-import type { MonthlyCell, MonthlyLine } from '../../vendor/scm/lib/report-monthly';
+import { putBehind, type MonthlyCell, type MonthlyLine } from '../../vendor/scm/lib/report-monthly';
 import type { AllTotals, DepartmentsAll, DeptBlock, DeptNode } from '../../vendor/scm/lib/department-queries';
 
 /** The Total's key among All's figures. */
@@ -96,8 +96,7 @@ export function allLinesBy(reads: ReadonlyArray<{ key: string; p: DepartmentsAll
       if (!line) {
         line = { ...l, cells: {} };
         at.set(l.id, line);
-        const after = prev === null ? -1 : lines.findIndex((x) => x.id === prev);
-        lines.splice(after + 1, 0, line);
+        putBehind(lines, prev, line);
       }
       const cell = l.cells[ALL_TOTAL];
       if (cell) line.cells[key] = cell;

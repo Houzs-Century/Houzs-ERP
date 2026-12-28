@@ -64,6 +64,14 @@ describe('mergeColumns', () => {
     expect(merged[2]!.cells).toEqual({ '2026-09': { amountSen: -15, pct: null }, '2026-08': { amountSen: 15, pct: null } });
   });
 
+  test('a line or a group only a later column has never splits a group: what follows in the group it goes behind stays in it', () => {
+    const merged = mergeColumns([
+      { key: 'actual', lines: [line('blk', 0, 0, 'block'), line('pay', 3, 1, 'category'), line('a', 1, 2), line('b', 1, 2), line('c', 1, 2), line('z', 5), line('tot', 8, 0, 'total')] },
+      { key: 'forecast', lines: [line('blk', 0, 0, 'block'), line('pay', 1, 1, 'category'), line('a', 1, 2), line('office', 2, 1, 'category'), line('d', 2, 2), line('tot', 3, 0, 'total'), line('net', 3, 0, 'net')] },
+    ]);
+    expect(merged.map((l) => l.id)).toEqual(['blk', 'pay', 'a', 'b', 'c', 'office', 'd', 'z', 'tot', 'net']);
+  });
+
   test('a first line a later column adds goes to the top; no columns is no lines', () => {
     const merged = mergeColumns([{ key: 'a', lines: [line('x', 1)] }, { key: 'b', lines: [line('y', 2), line('x', 1)] }]);
     expect(merged.map((l) => l.id)).toEqual(['y', 'x']);

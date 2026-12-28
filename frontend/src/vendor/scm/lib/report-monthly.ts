@@ -98,12 +98,20 @@ export const treeLines = (nodes: LaidNode[], depth = 1): FlatLine[] =>
 export const fixedLine = (id: string, label: string, kind: FlatLine['kind'], amountSen: number, pct: number | null): FlatLine =>
   ({ id, label, kind, depth: 0, amountSen, pct });
 
+/** Puts a line one column alone has into the merged list: behind the line before it in that column, and behind the rest of
+ *  the group that line stands in where the new one stands outside it. */
+export function putBehind<L extends { id: string; depth: number }>(merged: L[], prevId: string | null, line: L): void {
+  let at = merged.findIndex((x) => x.id === prevId) + 1;
+  while (at > 0 && at < merged.length && merged[at]!.depth > line.depth) at += 1;
+  merged.splice(at, 0, line);
+}
+
 /**
  * Merge the columns' lines into one list: the union by id, every line kept
  * where its own column first had it. The spine is the first column (the
  * cumulative range, which carries whatever any month carried unless it
- * cancelled out); a line another column has and the spine lacks is placed
- * right after the nearest line before it that the merged list already holds.
+ * cancelled out); a line another column has and the spine lacks goes
+ * behind the line before it there (`putBehind`).
  */
 export function mergeColumns(columns: Array<{ key: string; lines: FlatLine[] }>): MonthlyLine[] {
   const out: MonthlyLine[] = [];
@@ -115,8 +123,7 @@ export function mergeColumns(columns: Array<{ key: string; lines: FlatLine[] }>)
       if (!line) {
         line = { id: l.id, label: l.label, kind: l.kind, depth: l.depth, cells: {}, ...(l.drill ? { drill: true } : {}), ...(l.code ? { code: l.code } : {}), ...(l.caption ? { caption: l.caption } : {}), ...(l.totalLabel ? { totalLabel: l.totalLabel } : {}) };
         at.set(l.id, line);
-        const after = prevId ? out.findIndex((x) => x.id === prevId) : -1;
-        out.splice(after + 1, 0, line);
+        putBehind(out, prevId, line);
       }
       line.cells[col.key] = { amountSen: l.amountSen, pct: l.pct, ...(l.sd ? { sd: l.sd } : {}) };
       prevId = l.id;
