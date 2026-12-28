@@ -227,15 +227,24 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Ord
     expect(sent('/parcels/book')[0]![1]).toEqual({ courier: 'SPX', pickupSlot: SLOTS[0], parcels: [{ doId: 'd1', details: {
       returnWarehouseId: 'wh-PG', weightG: 2000, lengthMm: null, widthMm: null, heightMm: null, declaredValueSen: 5200 } }] });
   });
+
+  it('says where to correct an address SPX refused, and not when SPX was only out of reach', async () => {
+    drafts = [draft({ doId: 'd1', doNumber: 'HC-DO-d1', lastError: { kind: 'DATA', message: 'SPX does not deliver to this postcode.' } }),
+      draft({ doId: 'd2', doNumber: 'HC-DO-d2', lastError: { kind: 'SYSTEM', message: 'SPX cannot be reached.' } })];
+    open();
+    await screen.findByText(/SPX cannot be reached\./);
+    expect(screen.getAllByText('If the address or phone is wrong, correct it on the DO, then press Retry.')).toHaveLength(1);
+  });
 });
 
 describe('the first tab', () => {
   it('shows the list but no way to book to staff with Courier view only, even when they may edit DOs', async () => {
     h.ticks = ['scm.do.courier_view'];
-    drafts = [draft({ doId: 'd1', doNumber: 'HC-DO-d1' })];
+    drafts = [draft({ doId: 'd1', doNumber: 'HC-DO-d1', lastError: { kind: 'DATA', message: 'Refused.' } })];
     desktop();
     await screen.findByText('SO-1');
     await screen.findByText('HC-DO-d1');
+    expect(screen.queryByText(/then press Retry/)).toBeNull();
     expect(screen.queryByLabelText('Select SO-1')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Retry/ })).toBeNull();
   });

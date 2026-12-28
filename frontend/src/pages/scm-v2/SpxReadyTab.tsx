@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { fmtSen } from '@2990s/shared';
 import { cn } from '../../lib/utils';
 import { COURIER_EMPTY, parcelPlace, parcelWeight, shipTo, type Parcel } from '../../vendor/scm/lib/courier-parcels';
-import { BOOKING_TOO_LONG, bookingWords, draftResult, NOT_CONFIRMED_BY_CUSTOMER, ordersWord, type Booking, type ReadyTab } from '../../vendor/scm/lib/courier-booking';
+import { BOOKING_TOO_LONG, bookingWords, correctOnDo, draftResult, NOT_CONFIRMED_BY_CUSTOMER, ordersWord, type Booking, type ReadyTab } from '../../vendor/scm/lib/courier-booking';
 import { itemsText, shipToReady, valueOf, type ReadySo } from '../../vendor/scm/lib/spx-parcels';
 import { CreateSpxOrders, RedBox, RetrySpxOrders } from './SpxOrderDrawers';
 import { primaryBtn, secondaryBtn } from './fleet/ui';
@@ -83,7 +83,7 @@ export function SpxReadyTab({ tab, search, booking, canBook }: { tab: ReadyTab; 
                 <><Link to={`/scm/delivery-orders/${p.doId}`} className={LINK}>{p.doNumber}</Link><div className={SMALL}>{[parcelPlace(p), parcelWeight(p).text].filter((t) => t !== null && t !== '-').join(', ')}</div></>,
                 '-',
                 <div className="flex items-center gap-2">
-                  <span className={cn('w-[190px] text-[12px]', p.lastError ? 'text-err' : 'text-ink-muted')}>{draftResult(p, booking.busy)}</span>
+                  <span className={cn('w-[190px] text-[12px]', p.lastError ? 'text-err' : 'text-ink-muted')}>{draftResult(p, booking.busy)}{canBook && correctOnDo(p) && <span className="block text-ink-muted">{correctOnDo(p)}</span>}</span>
                   {canBook && <button type="button" className={secondaryBtn} aria-label={`Retry ${p.doNumber}`} disabled={booking.busy} onClick={() => setRetrying([p])}>Retry</button>}
                 </div>,
               ]} />

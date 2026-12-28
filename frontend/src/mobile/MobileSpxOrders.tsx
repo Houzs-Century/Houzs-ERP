@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { fmtSen } from '@2990s/shared';
 import { COURIER_EMPTY, otherSos, parcelWeight, shipTo, type Parcel } from '../vendor/scm/lib/courier-parcels';
 import {
-  BOOKING_TOO_LONG, NOT_CONFIRMED_BY_CUSTOMER, bookingWords, draftResult, ordersWord, useCreateDrafts, useRetryDrafts, useSlotChoice,
+  BOOKING_TOO_LONG, NOT_CONFIRMED_BY_CUSTOMER, bookingWords, correctOnDo, draftResult, ordersWord, useCreateDrafts, useRetryDrafts, useSlotChoice,
   type Booking, type ReadyTab, type SlotChoice,
 } from '../vendor/scm/lib/courier-booking';
 import {
@@ -230,6 +230,7 @@ export function MobileSpxReady({ tab, search, booking, canBook, onOpenSo, onOpen
           <div style={{ fontSize: 14, fontWeight: 700 }}>{p.customerName}</div>
           <div style={MUTED}>{[p.soNumbers.join(', '), shipTo(p), parcelWeight(p).text].filter((t) => t !== '' && t !== '-').join(', ')}</div>
           <div style={{ fontSize: 12.5, margin: '4px 0', color: p.lastError ? RED : 'var(--mut)' }}>{draftResult(p, booking.busy)}</div>
+          {canBook && correctOnDo(p) && <div style={MUTED}>{correctOnDo(p)}</div>}
           {canBook && <button type="button" style={LINK} aria-label={`Retry ${p.doNumber}`} disabled={booking.busy} onClick={() => setRetrying([p])}>Retry</button>}
         </section>
       ))}
