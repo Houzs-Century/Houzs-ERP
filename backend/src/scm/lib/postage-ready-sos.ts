@@ -7,6 +7,7 @@ import { deliverableDocNos } from './deliverable-docs-sql';
 import { deliverableSoLines, type PickerLine } from './deliverable-so-lines';
 import { isSmallGoods } from './delivery-invoice-flow';
 import { chunkIn } from './paginate-all';
+import { applySoScope } from './salesScope';
 import { SO_CONVERT_HEADER } from './so-to-do-fields';
 import { addressHeadOf, soAddressOf } from './tms-postage-address';
 import { blockedSos } from './tms-postage-check';
@@ -60,9 +61,9 @@ export type ReadySosResult = { ok: true; salesOrders: ReadySo[] } | { ok: false;
 /**
  * The SOs staff can send by courier now, newest number first: every undelivered good is an accessory with stock set
  * aside, and none is taken by a DRAFT DO. The TMS checks the same rules again when it makes the drafts.
- * `salespeople` is the caller's sales scope, null for everyone's orders.
+ * `salespeople` is the caller's sales scope, null for everyone's orders: their own SOs, SOs shared with them, and open ones.
  */
-export async function postageReadySos(sb: Sb, c: CompanyScopeCtx, sql: () => Sql, companyId: number, salespeople: readonly string[] | null): Promise<ReadySosResult> {
+export async function postageReadySos(sb: Sb, c: CompanyScopeCtx, sql: () => Sql, companyId: number, salespeople: string[] | null): Promise<ReadySosResult> {
   const open = await deliverableDocNos(c, sb, sql);
   if ('error' in open) return { ok: false, what: 'the SOs' };
   if (open.docNos.length === 0) return { ok: true, salesOrders: [] };
@@ -75,7 +76,7 @@ export async function postageReadySos(sb: Sb, c: CompanyScopeCtx, sql: () => Sql
     blockedSos(sb, companyId, docNos),
     takenByDos(sb, companyId, itemIds, []),
     chunkIn<SoHead>(docNos, (batch, from, to) =>
-      scopeToCompanyId(sb.from('mfg_sales_orders').select<string, SoHead>(SO_CONVERT_HEADER), companyId).in('doc_no', batch).order('doc_no').range(from, to)),
+      applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select<string, SoHead>(SO_CONVERT_HEADER), companyId), salespeople).in('doc_no', batch).order('doc_no').range(from, to)),
     chunkIn<{ id: string; warehouse_id: string | null }>(itemIds, (batch, from, to) =>
       scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, warehouse_id'), companyId).in('id', batch).order('id').range(from, to)),
     readCompanyWarehouses(sb, companyId),
@@ -88,7 +89,7 @@ export async function postageReadySos(sb: Sb, c: CompanyScopeCtx, sql: () => Sql
   const nameOf = new Map(warehouses.warehouses.map((w) => [w.id, w.name]));
 
   const salesOrders = heads.data
-    .filter((h) => !blocked.has(String(h.doc_no)) && (salespeople === null || salespeople.includes(String(h.salesperson_id))))
+    .filter((h) => !blocked.has(String(h.doc_no)))
     .map((head): ReadySo => {
       const soNumber = String(head.doc_no);
       const lines = candidates.get(soNumber)!.flatMap((l): ReadyLine[] => {

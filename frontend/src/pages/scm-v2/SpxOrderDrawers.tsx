@@ -98,6 +98,7 @@ function SlotFields({ choice, locked }: { choice: SlotChoice; locked: boolean })
         <label><span className={LABEL}>Pickup time slot (from SPX)</span>
           <select className={cn(INPUT, 'mt-1 block border-border')} disabled={locked} value={slotKey(slot)} onChange={(e) => choice.pick(e.target.value)}>{slotsOn(slots, slotDay(slot)).map((s) => <option key={slotKey(s)} value={slotKey(s)}>{slotHours(s)}</option>)}</select></label>
       </div>
+      {choice.pickedIsGone && <p role="alert" className="mt-1.5 text-[12.5px] font-semibold text-err">SPX no longer offers the slot you picked. The earliest one is picked now, please check it.</p>}
       <p className="mt-1.5 text-[12px] text-ink-muted">Pre-filled with the earliest slot SPX offers. The person creating the order picks the slot.</p>
     </div>
   );
@@ -111,7 +112,7 @@ const Table = ({ head, children }: { head: string[]; children: ReactNode }) => (
 export function CreateSpxOrders({ sos, booking, onClose, onCreated }: { sos: readonly ReadySo[]; booking: Booking; onClose: () => void; onCreated: () => void }) {
   const [plans, setPlans] = useState(() => plansFor(sos));
   const [step, setStep] = useState<1 | 2>(1);
-  const choice = useSlotChoice();
+  const choice = useSlotChoice(step === 2);
   const { create, creating, error, unsure } = useCreateDrafts(booking.book, onCreated);
   const problem = plansProblem(plans);
   const parcels = plannedParcels(plans);
@@ -141,7 +142,7 @@ export function CreateSpxOrders({ sos, booking, onClose, onCreated }: { sos: rea
       <button type="button" className={primaryBtn} disabled={creating || slot === null} onClick={() => create({ plans, slot: slot! })}>{creating ? 'Creating...' : `Create SPX Orders (${parcels.length})`}</button>
     </>}>
       <div className={LABEL}>Step 2 of 2 - pickup slot. SPX is booked only when you press Create SPX Orders.</div>
-      <SlotFields choice={choice} locked={creating || unsure} />
+      <SlotFields choice={choice} locked={creating} />
       {error && <RedBox><b>{unsure ? 'We do not know yet whether the postage DOs were made.' : 'Nothing was created.'}</b> {error.message}</RedBox>}
       <Table head={['Parcel', 'Ship to', 'From', 'Weight', 'Value']}>
         {parcels.map(({ so, plan, place }) => {
@@ -168,7 +169,7 @@ export function CreateSpxOrders({ sos, booking, onClose, onCreated }: { sos: rea
 
 /** Books draft postage DOs again, with a pickup slot, and with the weight when it was never saved. */
 export function RetrySpxOrders({ parcels, booking, onClose }: { parcels: readonly Parcel[]; booking: Booking; onClose: () => void }) {
-  const choice = useSlotChoice();
+  const choice = useSlotChoice(true);
   const [measures, setMeasures] = useState<ReadonlyMap<string, Measures>>(() => new Map(parcels.filter((p) => p.weightG === null).map((p) => [p.doId, { kg: '', size: ['', '', ''] as const }])));
   const { send, sending, error } = useRetryDrafts(booking.book, onClose);
   const wrong = [...measures.values()].some((m) => 'problem' in measured(m));

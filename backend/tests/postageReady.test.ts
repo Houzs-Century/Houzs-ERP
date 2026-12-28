@@ -16,7 +16,7 @@ let missing: Record<string, string[]> = {};
 const so = (docNo: string, extra: Row = {}): Row => ({
   doc_no: docNo, company_id: 1, status: 'CONFIRMED', on_hold: false, debtor_code: 'C-1', debtor_name: 'Tan Mei Ling', phone: '0123456789',
   address1: '12 Jalan ABC', address2: null, address3: null, address4: null, city: 'Shah Alam', customer_state: 'Selangor', postcode: '40000',
-  salesperson_id: 'rep-1', processing_date: '2026-12-20', ...extra,
+  salesperson_id: 'rep-1', access_staff_ids: ['rep-1'], open_to_all: false, processing_date: '2026-12-20', ...extra,
 });
 const item = (id: string, docNo: string, extra: Row = {}): Row => ({
   id, doc_no: docNo, company_id: 1, item_code: `PIL-${id}`, item_group: 'accessory', description: `Pillow ${id}`, qty: 3, unit_price_sen: 1000,
@@ -96,11 +96,13 @@ describe('GET /delivery-orders-mfg/postage-ready', () => {
     tables.mfg_sales_order_items![0]!.warehouse_id = null;
     expect((await ask()).json.salesOrders[0]!.problem).toBe('PIL-a on SO-1 has no warehouse. Pick one on the SO first.');
   });
-  it('shows a salesperson only their own SOs', async () => {
-    tables.mfg_sales_orders!.push(so('SO-2', { salesperson_id: 'rep-2' }));
-    tables.mfg_sales_order_items!.push(item('b', 'SO-2'));
+  it('shows a salesperson their own SOs, those shared with them and those open to all', async () => {
+    tables.mfg_sales_orders!.push(
+      so('SO-2', { salesperson_id: 'rep-2', access_staff_ids: ['rep-2'] }), so('SO-3', { access_staff_ids: ['rep-1', 'rep-2'] }), so('SO-4', { open_to_all: true }),
+    );
+    tables.mfg_sales_order_items!.push(item('b', 'SO-2'), item('c', 'SO-3'), item('d', 'SO-4'));
     scope.ids = ['rep-2'];
-    expect(await numbers()).toEqual(['SO-2']);
+    expect(await numbers()).toEqual(['SO-4', 'SO-3', 'SO-2']);
   });
   it('refuses without a company, and says so when a read fails', async () => {
     expect((await ask(null)).status).toBe(409);

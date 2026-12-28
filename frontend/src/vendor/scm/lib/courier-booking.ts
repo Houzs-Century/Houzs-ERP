@@ -60,27 +60,33 @@ export function useReadyTab(search: string) {
   };
 }
 
-/** SPX and the pickup slots it offers now, earliest first. */
-export const useSpxSlots = () => useQuery({
+const useSpxSlots = (enabled: boolean) => useQuery({
+  enabled,
   queryKey: ['couriers'],
   queryFn: ({ signal }) => tms.get<{ couriers: Courier[] }>('/couriers', { signal }).then((r) => r.couriers.find((c) => c.code === 'SPX') ?? null),
   staleTime: 60_000,
   retry: retryUnlessClientError,
 });
 
-/** The pickup slot of the form: the earliest one until staff pick another. */
-export function useSlotChoice() {
-  const spx = useSpxSlots();
+/**
+ * The pickup slot of the form: the earliest one until staff pick another. SPX is asked when the slot is `needed`, and there
+ * is no slot while it is asked. `pickedIsGone`: SPX no longer offers the picked slot, so the earliest one took its place.
+ */
+export function useSlotChoice(needed: boolean) {
+  const spx = useSpxSlots(needed);
   const [picked, setPicked] = useState<string | null>(null);
-  const slots = spx.data?.pickupSlots ?? [];
-  const slot = slots.find((s) => slotKey(s) === picked) ?? slots.at(0) ?? null;
+  const loading = spx.isPending || spx.isFetching;
+  const slots = loading || spx.isError ? [] : spx.data?.pickupSlots ?? [];
+  const pickedNow = slots.find((s) => slotKey(s) === picked);
+  const slot = pickedNow ?? slots.at(0) ?? null;
   const why = (): string | null => {
-    if (spx.isPending || slot !== null) return null;
-    if (spx.data === undefined) return spx.error.message;
-    return spx.data === null ? 'SPX is not switched on for this company.' : spx.data.problem ?? 'SPX offers no pickup slot now.';
+    if (loading || slot !== null) return null;
+    if (spx.isError) return spx.error.message;
+    return !spx.data ? 'SPX is not switched on for this company.' : spx.data.problem ?? 'SPX offers no pickup slot now.';
   };
   return {
-    slots, slot, loading: spx.isPending, problem: why(),
+    slots, slot, loading, problem: why(),
+    pickedIsGone: picked !== null && slot !== null && pickedNow === undefined,
     reload: () => void spx.refetch(),
     pick: (key: string) => setPicked(key),
     pickDay: (day: string) => setPicked(slotsOn(slots, day).map(slotKey).at(0) ?? null),
@@ -96,6 +102,18 @@ function useRefreshLists() {
   };
 }
 
+function useStillOpen() {
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
+  return () => open.current;
+}
+
+const mayHaveGoneThrough = (e: unknown): boolean => (e as { transient?: unknown } | null)?.transient === true;
+const erpRefusedTheDrafts = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === 'parcels_refused';
+
 /**
  * Orders the pickup of draft postage DOs and follows the booking. The page holds `jobId`, so the results outlive the form.
  * `tooLong`: no end after 10 minutes. The TMS goes on by itself, and booking again is safe.
@@ -104,13 +122,14 @@ function useRefreshLists() {
 export function useBooking(jobId: string | null, setJobId: (jobId: string | null) => void, onAllBooked: () => void) {
   const qc = useQueryClient();
   const refreshLists = useRefreshLists();
+  const stillOpen = useStillOpen();
   const started = useRef<string | null>(null);
   const [since, setSince] = useState({ jobId, at: Date.now() });
   if (since.jobId !== jobId) setSince({ jobId, at: Date.now() });
 
   const job = useQuery({
     queryKey: jobKey(jobId),
-    queryFn: ({ signal }) => tms.get<BookingJob>(`/parcels/bookings/${jobId}`, { signal }),
+    queryFn: ({ signal }) => tms.get<BookingJob>(`/parcels/bookings/${encodeURIComponent(jobId!)}`, { signal }),
     enabled: jobId !== null,
     refetchInterval: ({ state }) => (state.data?.finishedAt || (state.status === 'error' && state.data === undefined) ? false : ASK_AGAIN_MS),
     retry: retryUnlessClientError,
@@ -118,11 +137,12 @@ export function useBooking(jobId: string | null, setJobId: (jobId: string | null
   const book = useMutation({
     mutationFn: (request: BookingRequest) => tms.post<BookingJob>('/parcels/book', request, { idempotencyKey: null }),
     onSuccess: (now) => {
-      started.current = now.jobId;
       qc.setQueryData(jobKey(now.jobId), now);
+      if (!stillOpen()) return;
+      started.current = now.jobId;
       setJobId(now.jobId);
     },
-    onError: writeFailedAs('The SPX booking was not started. The draft postage DOs are kept'),
+    onError: (e) => writeFailedAs(`${mayHaveGoneThrough(e) ? 'We do not know yet whether the SPX booking started' : 'The SPX booking was not started'}. The draft postage DOs are kept`)(e),
     onSettled: refreshLists,
   });
 
@@ -152,15 +172,16 @@ export function useBooking(jobId: string | null, setJobId: (jobId: string | null
 }
 export type Booking = ReturnType<typeof useBooking>;
 
-const mayHaveGoneThrough = (e: unknown): boolean => (e as { transient?: unknown } | null)?.transient === true;
-
 /**
  * Makes the draft postage DOs, then books them. The key stays while nobody knows whether the drafts were made, and `unsure`
- * keeps the form as it was, so the same press never makes a second set. Any other refusal made nothing and gets a new key.
+ * keeps the form as it was, so the same press never makes a second set. After that only the ERP's own refusal proves that nothing was made. A refusal
+ * that made nothing gets a new key.
  */
 export function useCreateDrafts(book: Booking['book'], onCreated: () => void) {
   const refreshLists = useRefreshLists();
+  const stillOpen = useStillOpen();
   const [key, setKey] = useState(newIdempotencyKey);
+  const [unsure, setUnsure] = useState(false);
   const create = useMutation({
     mutationFn: async ({ plans, slot }: { plans: readonly SoPlan[]; slot: PickupSlot }) => {
       const parcels: NewParcel[] = newParcels(plans);
@@ -172,17 +193,21 @@ export function useCreateDrafts(book: Booking['book'], onCreated: () => void) {
       onCreated();
     },
     onError: (e) => {
-      if (!mayHaveGoneThrough(e)) setKey(newIdempotencyKey());
+      const unknown = mayHaveGoneThrough(e) || (unsure && !erpRefusedTheDrafts(e));
+      setUnsure(unknown);
+      if (!unknown) setKey(newIdempotencyKey());
       refreshLists();
+      if (!stillOpen()) writeFailedAs(unknown ? 'We do not know yet whether the postage DOs were made' : 'The SPX orders were not created')(e);
     },
   });
-  return { create: create.mutate, creating: create.isPending, error: create.error, unsure: mayHaveGoneThrough(create.error) };
+  return { create: create.mutate, creating: create.isPending, error: create.error, unsure };
 }
 
 type DoForPost = { deliveryOrder: { warehouse_id: string | null }; items: Array<{ line_total_sen: number | null }> };
 
 /** Books drafts again. A draft whose weight was never saved needs it now, with the warehouse and value its DO has. */
 export function useRetryDrafts(book: Booking['book'], onSent: () => void) {
+  const stillOpen = useStillOpen();
   const send = useMutation({
     mutationFn: async ({ parcels, measures, slot }: { parcels: readonly Parcel[]; measures: ReadonlyMap<string, Measures>; slot: PickupSlot }): Promise<BookingRequest> => ({
       courier: 'SPX',
@@ -202,6 +227,7 @@ export function useRetryDrafts(book: Booking['book'], onSent: () => void) {
       book(request);
       onSent();
     },
+    onError: (e) => { if (!stillOpen()) writeFailedAs('The SPX orders were not booked again')(e); },
   });
   return { send: send.mutate, sending: send.isPending, error: send.error };
 }

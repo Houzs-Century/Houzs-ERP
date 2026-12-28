@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CourierTab, Parcel } from '../../vendor/scm/lib/courier-parcels';
@@ -32,14 +32,22 @@ let couriers: unknown[];
 let job: BookingJob;
 let created: () => Promise<unknown>;
 
-const Where = () => <output data-testid="where">{useLocation().search}</output>;
+const Where = () => { const at = useLocation(); return <output data-testid="where">{at.pathname}{at.search}</output>; };
 const wrap = (node: React.ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>);
-const desktop = () => wrap(<MemoryRouter initialEntries={['/scm/courier-shipment']}><CourierShipment /><Where /></MemoryRouter>);
+const leave = () => fireEvent.click(screen.getByText('Leave'));
+const desktop = () => {
+  wrap(<MemoryRouter initialEntries={['/scm/courier-shipment']}><Routes><Route path="/scm/courier-shipment" element={<CourierShipment />} /><Route path="*" element={null} /></Routes><Link to="/elsewhere">Leave</Link><Where /></MemoryRouter>);
+};
 function Phone() {
-  const [view, setView] = useState<{ tab: CourierTab; job: string | null }>({ tab: 'ready', job: null });
-  return <><MobileCourierShipment tab={view.tab} job={view.job} canBook onView={(tab, j) => setView({ tab, job: j })} onBack={() => {}} onOpenSo={() => {}} onOpenDo={() => {}} /><output data-testid="where">{view.tab}</output></>;
+  const [view, setView] = useState<{ tab: CourierTab; job: string | null } | null>({ tab: 'ready', job: null });
+  return (
+    <>
+      {view && <MobileCourierShipment tab={view.tab} job={view.job} canBook onView={(tab, j) => setView({ tab, job: j })} onBack={() => {}} onOpenSo={() => {}} onOpenDo={() => {}} />}
+      <button type="button" onClick={() => setView(null)}>Leave</button><output data-testid="where">{view?.tab ?? '/elsewhere'}</output>
+    </>
+  );
 }
-const phone = () => wrap(<Phone />);
+const phone = () => { wrap(<Phone />); };
 
 const sent = (path: string) => h.post.mock.calls.filter(([p]) => p === path);
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -116,14 +124,19 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Ord
     press('Create SPX Orders (1)');
     expect(await screen.findByText(/The ERP gave no answer\./)).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Back' }).disabled).toBe(true);
-    created = async () => { throw Object.assign(new Error('SO-1 is on hold.'), { transient: false }); };
+    created = async () => { throw Object.assign(new Error('We could not renew your sign-in.'), { transient: false }); };
+    press('Create SPX Orders (1)');
+    expect(await screen.findByText(/We could not renew your sign-in\./)).toBeTruthy();
+    expect(screen.queryByText('Nothing was created.')).toBeNull();
+    created = async () => { throw Object.assign(new Error('SO-1 is on hold.'), { transient: false, code: 'parcels_refused' }); };
     press('Create SPX Orders (1)');
     expect(await screen.findByText(/SO-1 is on hold\./)).toBeTruthy();
+    expect(screen.getByText('Nothing was created.')).toBeTruthy();
     press('Create SPX Orders (1)');
-    await waitFor(() => expect(sent('/parcels')).toHaveLength(3));
+    await waitFor(() => expect(sent('/parcels')).toHaveLength(4));
     const keys = sent('/parcels').map((c) => c[2].idempotencyKey);
-    expect(keys[0]).toBe(keys[1]);
-    expect(keys[2]).not.toBe(keys[1]);
+    expect(new Set(keys.slice(0, 3)).size).toBe(1);
+    expect(keys[3]).not.toBe(keys[2]);
     expect(sent('/parcels/book')).toHaveLength(0);
   });
   it('shows why each parcel failed, stays on the tab, and finishes what SPX already has without a slot', async () => {
@@ -137,6 +150,53 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Ord
     press('Try again now');
     await waitFor(() => expect(sent('/parcels/book')).toHaveLength(2));
     expect(sent('/parcels/book')[1]![1]).toEqual({ courier: null, pickupSlot: null, parcels: [{ doId: 'd2', details: null }] });
+  });
+  it('asks SPX for slots only when the slot is picked, and says so when the picked one is gone', async () => {
+    const now = vi.spyOn(Date, 'now');
+    open();
+    fireEvent.click(await screen.findByLabelText('Select SO-1'));
+    press('Create SPX Orders (1)');
+    expect(h.get.mock.calls.some(([p]) => p === '/couriers')).toBe(false);
+    type('Weight of parcel 1 of SO-1 (kg)', '1.5');
+    press('Next: pickup and fee');
+    await screen.findByRole('option', { name: '10:00 - 13:00' });
+    press('Back');
+    couriers = [{ code: 'SPX', name: 'SPX', pickupSlots: SLOTS.slice(1), problem: null }];
+    now.mockReturnValue(new Date().getTime() + 120_000);
+    press('Next: pickup and fee');
+    await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>('Pickup date').value).toBe('2026/12/30'));
+    expect(screen.queryByText(/no longer offers the slot/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Pickup date'), { target: { value: '2026/12/30' } });
+    press('Back');
+    couriers = [{ code: 'SPX', name: 'SPX', pickupSlots: SLOTS.slice(0, 1), problem: null }];
+    now.mockReturnValue(new Date().getTime() + 240_000);
+    press('Next: pickup and fee');
+    expect(await screen.findByText(/SPX no longer offers the slot you picked\./)).toBeTruthy();
+    now.mockRestore();
+  });
+  it('books on without moving staff who left the page', async () => {
+    let answer: (made: unknown) => void = () => {};
+    created = () => new Promise((resolve) => { answer = resolve; });
+    open();
+    await toStep2();
+    press('Create SPX Orders (1)');
+    await screen.findByRole('button', { name: 'Creating...' });
+    leave();
+    answer({ parcels: [{ index: 0, doId: 'd1', doNumber: 'HC-DO-d1', detailsSaved: true }] });
+    await waitFor(() => expect(sent('/parcels/book')).toHaveLength(1));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/elsewhere'));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/elsewhere'));
+  });
+  it('tells staff who left the page why the drafts were refused', async () => {
+    let refuse: (e: Error) => void = () => {};
+    created = () => new Promise((_resolve, reject) => { refuse = reject; });
+    open();
+    await toStep2();
+    press('Create SPX Orders (1)');
+    await screen.findByRole('button', { name: 'Creating...' });
+    leave();
+    refuse(new Error('SO-1 is on hold.'));
+    await waitFor(() => expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'The SPX orders were not created', body: 'SO-1 is on hold.' })));
   });
   it('says why there is no pickup slot, and does not book', async () => {
     couriers = [{ code: 'SPX', name: 'SPX', pickupSlots: [], problem: 'SPX did not answer.' }];
@@ -199,5 +259,12 @@ describe('the first tab', () => {
     await toStep2();
     press('Create SPX Orders (1)');
     await waitFor(() => expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'The SPX booking was not started. The draft postage DOs are kept', body: 'Network error.' })));
+  });
+  it('does not say that a booking did not start when its answer was lost', async () => {
+    h.post.mockImplementation(async (path: string) => { if (path === '/parcels') return created(); throw Object.assign(new Error('No answer.'), { transient: true }); });
+    desktop();
+    await toStep2();
+    press('Create SPX Orders (1)');
+    await waitFor(() => expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'We do not know yet whether the SPX booking started. The draft postage DOs are kept' })));
   });
 });

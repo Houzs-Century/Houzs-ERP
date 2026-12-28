@@ -97,6 +97,7 @@ function SlotFields({ choice, locked }: { choice: SlotChoice; locked: boolean })
         <label className="fld"><span className="fld-l">Time slot (from SPX)</span>
           <select className="fld-i" disabled={locked} value={slotKey(slot)} onChange={(e) => choice.pick(e.target.value)}>{slotsOn(slots, slotDay(slot)).map((s) => <option key={slotKey(s)} value={slotKey(s)}>{slotHours(s)}</option>)}</select></label>
       </div>
+      {choice.pickedIsGone && <div role="alert" style={{ fontSize: 12.5, fontWeight: 600, color: RED, marginTop: 6 }}>SPX no longer offers the slot you picked. The earliest one is picked now, please check it.</div>}
       <div style={{ ...MUTED, marginTop: 4 }}>Pre-filled with the earliest slot SPX offers.</div>
     </div>
   );
@@ -105,7 +106,7 @@ function SlotFields({ choice, locked }: { choice: SlotChoice; locked: boolean })
 function CreateSheet({ sos, booking, onClose, onCreated }: { sos: readonly ReadySo[]; booking: Booking; onClose: () => void; onCreated: () => void }) {
   const [plans, setPlans] = useState(() => plansFor(sos));
   const [step, setStep] = useState<1 | 2>(1);
-  const choice = useSlotChoice();
+  const choice = useSlotChoice(step === 2);
   const { create, creating, error, unsure } = useCreateDrafts(booking.book, onCreated);
   const problem = plansProblem(plans);
   const parcels = plannedParcels(plans);
@@ -131,7 +132,7 @@ function CreateSheet({ sos, booking, onClose, onCreated }: { sos: readonly Ready
       <button type="button" className="btn" style={{ flex: 2, ...(creating || slot === null ? { opacity: 0.5 } : {}) }} disabled={creating || slot === null} onClick={() => create({ plans, slot: slot! })}>{creating ? 'Creating...' : `Create SPX Orders (${parcels.length})`}</button>
     </>}>
       <div style={MUTED}>Step 2 of 2. SPX is booked only when you press Create SPX Orders.</div>
-      <SlotFields choice={choice} locked={creating || unsure} />
+      <SlotFields choice={choice} locked={creating} />
       {error && <Alert><b>{unsure ? 'We do not know yet whether the postage DOs were made.' : 'Nothing was created.'}</b> {error.message}</Alert>}
       {parcels.map(({ so, plan, place }) => {
         const lines = linesOf(so, plan);
@@ -153,7 +154,7 @@ function CreateSheet({ sos, booking, onClose, onCreated }: { sos: readonly Ready
 }
 
 function RetrySheet({ parcels, booking, onClose }: { parcels: readonly Parcel[]; booking: Booking; onClose: () => void }) {
-  const choice = useSlotChoice();
+  const choice = useSlotChoice(true);
   const [measures, setMeasures] = useState<ReadonlyMap<string, Measures>>(() => new Map(parcels.filter((p) => p.weightG === null).map((p) => [p.doId, { kg: '', size: ['', '', ''] as const }])));
   const { send, sending, error } = useRetryDrafts(booking.book, onClose);
   const { slot } = choice;
