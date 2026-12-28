@@ -229,6 +229,8 @@ describe('what Actual has', () => {
     await draw();
     expect(screen.getByText(/^Auto is off on Actual for Dec 2026: only what is typed counts there/)).toBeTruthy();
     expect([beddingAt(), sofaAt()]).toEqual([['', '', ''], ['', '100,000.00', '']]);
+    expect(cellAt('acc:500-0003', '2026-12').title).toBe('The places added up, as typed for each.');
+    expect(box(`2026-12 ${SOFA}, North amount`).title).toBe('Dec 2026. Typed.');
     expect([dec('total:tradingIncome'), pair('2026-12 601-0003 · PURCHASE SOFA'), dec('acc:900-A014'), dec('acc:900-R048'), dec('net')]).toEqual(['100,000.00', ['55,000.00', '55.0%'], '7,000.00', '', '38,000.00']);
     expect(months('total:tradingIncome')[1]).toBe('204,000.00');
     expect(figures('acc:900-R048').slice(0, 3)).toEqual(['88,000.00', '', '8,000.00']);
