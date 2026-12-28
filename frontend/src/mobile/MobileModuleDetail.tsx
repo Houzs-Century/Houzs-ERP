@@ -37,6 +37,7 @@ import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { usePrompt } from "../vendor/scm/components/PromptDialog";
 import { actionDoneNotice, askActionReason, DO_CANCEL_PROMPT, PO_CANCEL_PROMPT, type ActVariant, type DocAction } from "./doc-actions";
 import { postageCancelReason, postageStatusReason } from "../vendor/shared/do-header-lock";
+import { doHasArrived } from "../vendor/shared/do-shipped-states";
 import { POSTAGE_HELD_TOLD } from "../vendor/scm/lib/postage-held";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { MemberAccountActions } from "./MemberAccountActions";
@@ -1177,7 +1178,7 @@ function DocActionFooter({ moduleKey, id, header, invalidate, onPOD, onDeleted }
   const mayPostGrn = useMayPostGrn();
   const mayAckTransfer = useMayAckTransfer();
   const courierNote = courierStatusNote(moduleKey, header, mayOperate);
-  const podEnabled = !!onPOD && mayOperate && courierNote === null;
+  const podEnabled = !!onPOD && mayOperate && (courierNote === null || doHasArrived(header?.status));
   const statusActions = useMemo(() => statusActionsFor(moduleKey, id, header, mayOperate, mayPostGrn, mayAckTransfer), [moduleKey, id, header, mayOperate, mayPostGrn, mayAckTransfer]);
   const canPay = offersRecordPayment(moduleKey, header);
 
@@ -1367,7 +1368,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
   const mayPostGrn = useMayPostGrn();
   const mayAckTransfer = useMayAckTransfer();
   const courierNote = courierStatusNote(moduleKey, header, mayOperate);
-  const podEnabled = !!onPOD && mayOperate && courierNote === null;
+  const podEnabled = !!onPOD && mayOperate && (courierNote === null || doHasArrived(header?.status));
   const hasStatusActions = !!id && (statusActionsFor(moduleKey, id, header, mayOperate, mayPostGrn, mayAckTransfer).length > 0 || offersRecordPayment(moduleKey, header) || piPaymentHint(moduleKey, header) !== null || courierNote !== null);
   const hasFooter = hasStatusActions || podEnabled;
   const invalidate = () => { void qc.invalidateQueries({ queryKey: ["mobile-module-detail", map.path, id] }); };

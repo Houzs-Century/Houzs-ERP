@@ -41,6 +41,12 @@ describe("a postage DO on the phone: only the courier moves it", () => {
     for (const b of [step, "Cancel", "Proof of Delivery"]) expect(button(b)).toBeNull();
   });
 
+  it("a delivered one keeps the POD screen, where a problem after delivery is reported", async () => {
+    await open("DELIVERED", {});
+    expect(await screen.findByRole("button", { name: "Proof of Delivery" })).toBeTruthy();
+    expect(button("Cancel")).toBeNull();
+  });
+
   it("a draft never sent to the courier can only be cancelled", async () => {
     await open("DRAFT", {});
     expect(await screen.findByText(/confirmed by itself/)).toBeTruthy();
