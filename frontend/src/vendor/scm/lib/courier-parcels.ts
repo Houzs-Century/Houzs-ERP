@@ -44,11 +44,16 @@ export type ParcelList = {
   soNumbersComplete: boolean;
 };
 
+export type ParcelTone = 'green' | 'amber' | 'red' | 'blue' | 'grey';
+
+const TONES: Record<CourierStatus, ParcelTone> = {
+  BOOKED: 'amber', PACKED: 'blue', IN_TRANSIT: 'blue', DELIVERING: 'blue', DELIVERED: 'green', PROBLEM: 'red', CANCELLED: 'grey',
+};
+
 export type CourierTab = 'created' | 'pickup-failed' | 'all';
 
 export const COURIER_TABS: ReadonlyArray<{ value: CourierTab; label: string; statuses: readonly ParcelStatusFilter[] }> = [
-  // eslint-disable-next-line houzs/no-restricted-syntax -- the courier's statuses in the TMS contract, not DO statuses
-  { value: 'created', label: 'SPX order created', statuses: ['BOOKED', 'PACKED', 'IN_TRANSIT', 'DELIVERING', 'DELIVERED', 'PROBLEM'] },
+  { value: 'created', label: 'SPX order created', statuses: (Object.keys(TONES) as CourierStatus[]).filter((s) => s !== 'CANCELLED') },
   { value: 'pickup-failed', label: 'Pickup failed', statuses: ['PICKUP_FAILED'] },
   { value: 'all', label: 'All', statuses: [] },
 ];
@@ -106,12 +111,6 @@ export async function fetchAllParcels(tab: CourierTab, search: string): Promise<
     if (list.salesOrders.length === 0 || page * list.pageSize >= list.totalSalesOrders) return [...parcels.values()];
   }
 }
-
-export type ParcelTone = 'green' | 'amber' | 'red' | 'blue' | 'grey';
-
-const TONES: Record<CourierStatus, ParcelTone> = {
-  BOOKED: 'amber', PACKED: 'blue', IN_TRANSIT: 'blue', DELIVERING: 'blue', DELIVERED: 'green', PROBLEM: 'red', CANCELLED: 'grey',
-};
 
 /** The pill of a parcel: the courier's words, or that there is no courier order yet. */
 export function parcelPill(p: Pick<Parcel, 'status' | 'statusLabel'>): { text: string; tone: ParcelTone } {
