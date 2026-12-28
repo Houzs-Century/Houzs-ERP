@@ -597,7 +597,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
     if (!canRoute) {
       routeReason = 'GOOGLE_MAPS_API_KEY not set — trip is crewed and grouped, no computed route';
     } else if (!depotOut) {
-      routeReason = 'depot could not be geocoded — set the warehouse address to sequence the route';
+      routeReason = 'The warehouse address was not found on the map, so these stops are not in driving order. Check the address in Warehouses.';
     } else {
       const hits = await geocodeStops(sb, c.env, stops);
       ungeocoded.push(...hits.ungeocoded);
@@ -606,7 +606,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
         return hit ? [{ ref: s.ref, lat: hit.lat, lng: hit.lng, serviceMinutes: s.serviceMinutes, earliestMin: timeToMinutes(s.earliestTime), latestMin: timeToMinutes(s.latestTime) }] : [];
       });
       if (geocoded.length === 0) {
-        routeReason = 'no stop on this trip could be geocoded';
+        routeReason = 'No address on this run was found on the map, so these stops are not in driving order.';
       } else {
         const merged = mergeStops(geocoded, (g) => addressKey(ctx.enrich.get(g.ref)!.zone, soAddressParts(ctx.soByDoc.get(g.ref)!)));
         const points: LatLngPoint[] = [{ lat: depotOut.lat, lng: depotOut.lng }, ...merged.stops.map((g) => ({ lat: g.lat, lng: g.lng }))];

@@ -48,6 +48,6 @@ export function runReasons(t: AssignedTrip): string[] {
     `${t.plate} has no run that day and can go out. These orders fill ${t.sets} set${t.sets === 1 ? '' : 's'}${room}.`,
     t.driverName ? `${t.driverName} is this lorry's usual driver and is not on leave.` : `No driver suggested: ${t.driverNote ?? 'none is free'}. Pick one before you apply.`,
     ...(t.sequence ? ['Stops with an earlier time limit come first, then the nearest one. Distances and times are estimates.'] : []),
-    ...(t.ungeocoded.length > 0 ? [`Address not found on the map, so place these stops yourself: ${t.ungeocoded.join(', ')}.`] : []),
+    ...(t.ungeocoded.length > 0 ? [`Address not found on the map, so these stops go last: ${t.ungeocoded.join(', ')}.`] : []),
   ];
 }

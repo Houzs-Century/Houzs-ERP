@@ -70,6 +70,18 @@ describe('NextDayPlan', () => {
     expect(notify.mock.calls[0]![0]).toMatchObject({ title: 'Run saved', tone: 'info' });
   });
 
+  it('puts a stop whose address is not on the map last on the lorry, instead of leaving it off', async () => {
+    const trip = { ...PLAN.trips[0]!, ungeocoded: ['SO-1'], sequence: { ...PLAN.trips[0]!.sequence, sequence: [stop('SO-2', 1)] } };
+    authedFetch.mockImplementation((path: string) => Promise.resolve(
+      path === '/delivery-zones/sequence-assign' ? { ...PLAN, trips: [trip] } : { locks: [], leave: [], helpers: [] },
+    ));
+    const save = show({});
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply this run' }));
+    await waitFor(() => expect(notify).toHaveBeenCalled());
+    expect(save.mock.calls.map(([v]) => [v.id, v.stopNo])).toEqual([['SO-2', 1], ['SO-1', 2]]);
+    expect(notify.mock.calls[0]![0].body).toContain('2 of 2 stops');
+  });
+
   it('plans an order with no delivery order, but its run cannot be applied yet', async () => {
     const save = show({ orders: [order('SO-1', { delivery_orders: [] }), order('SO-2', {})] });
     const button = await screen.findByRole('button', { name: 'Apply this run' });

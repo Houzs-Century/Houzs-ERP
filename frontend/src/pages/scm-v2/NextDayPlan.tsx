@@ -64,7 +64,10 @@ export function NextDayPlan({ date, onDate, onClose, orders, loaded, sched, driv
     setApplying(t.key);
     const failed: string[] = [];
     let saved = 0;
-    const stops = t.sequence?.sequence ?? t.stops.map((s, i) => ({ ref: s.ref, order: i + 1, etaOffsetS: undefined, legDistanceM: undefined, legDurationS: undefined }));
+    const routed = t.sequence?.sequence ?? [];
+    const unrouted = t.stops.filter((s) => !routed.some((r) => r.ref === s.ref))
+      .map((s, i) => ({ ref: s.ref, order: routed.length + i + 1, etaOffsetS: undefined, legDistanceM: undefined, legDurationS: undefined }));
+    const stops = [...routed, ...unrouted];
     for (const s of stops) {
       for (const row of day.rows.filter((o) => o.so_doc_no === s.ref && depot?.ids.includes(o.warehouse_id ?? ''))) {
         try {

@@ -58,6 +58,6 @@ describe('runReasons', () => {
   it('says why there is no driver and which address was not found', () => {
     const r = runReasons({ ...trip, driverName: null, driverNote: 'Driver One is on leave', sequence: null, ungeocoded: ['SO-9'] });
     expect(r[1]).toBe('No driver suggested: Driver One is on leave. Pick one before you apply.');
-    expect(r[2]).toBe('Address not found on the map, so place these stops yourself: SO-9.');
+    expect(r[2]).toBe('Address not found on the map, so these stops go last: SO-9.');
   });
 });
