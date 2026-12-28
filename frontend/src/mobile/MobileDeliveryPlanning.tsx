@@ -41,6 +41,8 @@ import { LEG_LABEL } from "../vendor/scm/lib/delivery-job";
 import { useLocalities, postcodeIndex, postcodeLabel } from "../vendor/scm/lib/localities-queries";
 import { isEastMalaysiaOrSingaporeStop } from "../vendor/scm/lib/last-mile";
 import { isDispatched } from "./runSheetDispatch";
+import { runSheetDrivers } from "./runSheetDrivers";
+import { useDrivers } from "../vendor/scm/lib/drivers-queries";
 import { isSetupDismantleJob } from "./setupDismantleJob";
 import { runSheetTieBreak, timeSlotEndMin } from "./runSheetOrder";
 import { instantToMytLocal, mytDayOfValue, todayMyt } from "../vendor/scm/lib/dates";
@@ -290,13 +292,14 @@ export function MobileDeliveryPlanning({
      the rows the server already returned, so a driver (whose rows are only their
      own jobs, resolveDeliveryScope) gets a single name and no filter. */
   const [driverFilter, setDriverFilter] = useState("");
-  const driverNames = useMemo(
-    () => [...new Set(allOrders.filter(isDispatched).map((o) => o.crew?.driver).filter(Boolean) as string[])].sort(),
-    [allOrders],
-  );
+  const crewDrivers = useMemo(() => [...new Set(allOrders.filter(isDispatched).map((o) => o.crew?.driver))], [allOrders]);
+  const { data: fleet } = useDrivers({ enabled: crewDrivers.filter(Boolean).length > 1 });
+  const driversOf = useMemo(() => runSheetDrivers(fleet ?? []), [fleet]);
+  const driverChoices = useMemo(() => driversOf.choices(crewDrivers), [driversOf, crewDrivers]);
+  const pickedDriver = driversOf.keyOf(driverFilter);
   const shownOrders = useMemo(
-    () => (driverFilter ? allOrders.filter((o) => o.crew?.driver === driverFilter) : allOrders),
-    [allOrders, driverFilter],
+    () => (pickedDriver ? allOrders.filter((o) => driversOf.keyOf(o.crew?.driver) === pickedDriver) : allOrders),
+    [allOrders, driversOf, pickedDriver],
   );
 
   const { todayKey, tomorrowKey } = useMemo(() => ({ todayKey: todayMyt(), tomorrowKey: todayMyt(1) }), []);
@@ -579,15 +582,15 @@ export function MobileDeliveryPlanning({
             </button>
           ))}
         </div>
-        {driverNames.length > 1 && (
+        {driverChoices.length > 1 && (
           <select
             aria-label="Filter by driver"
-            value={driverFilter}
+            value={driverChoices.find((d) => d.key === pickedDriver)?.label ?? ""}
             onChange={(e) => setDriverFilter(e.target.value)}
             style={{ marginTop: 9, width: "100%", height: 34, borderRadius: 8, border: "1px solid var(--line)", padding: "0 8px", fontSize: 13, background: "var(--hz-c-surface)" }}
           >
             <option value="">All drivers</option>
-            {driverNames.map((n) => <option key={n} value={n}>{n}</option>)}
+            {driverChoices.map((d) => <option key={d.key} value={d.label}>{d.label}</option>)}
           </select>
         )}
       </header>
