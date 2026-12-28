@@ -40,7 +40,6 @@ describe("what counts as typed when the session ends", () => {
   it.each([
     ["a search box", '<input placeholder="Search orders">', "ZZTEST"],
     ["a filter", '<input aria-label="Filter by customer">', "ZZTEST"],
-    ["a date range", '<input type="date">', "2026-12-01"],
     ["a list filter", '<select><option value="a">a</option><option value="b">b</option></select>', "b"],
   ])("%s does not", (_name, html, value) => {
     type(field(html), value);

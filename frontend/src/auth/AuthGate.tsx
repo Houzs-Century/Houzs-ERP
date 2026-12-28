@@ -86,6 +86,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (!signedIn) return;
     let gone = false;
     let stopWatching: (() => void) | null = null;
+    // eslint-disable-next-line houzs/no-imperative-timers -- a real delay, cleared below: the sign-in cover is fetched after the first page has had the connection to itself
     const timer = setTimeout(() => {
       void SessionCover.preload().catch(headStartFailed);
       if (phone) void MobileLogin.preload().catch(headStartFailed);
