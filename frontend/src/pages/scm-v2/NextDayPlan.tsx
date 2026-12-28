@@ -160,7 +160,7 @@ export function NextDayPlan({ date, onDate, onClose, orders, loaded, failed, sch
         ) : !r ? <p role="status">Working out the lorries...</p>
         : (
           <>
-            {r.trips.length === 0 && <p>No own lorry is free for these orders.</p>}
+            {r.trips.length === 0 && <p>No run could be made for these orders. The reasons are below.</p>}
             {r.trips.map((t) => (
               <section key={t.key} aria-label={`Run for ${t.plate}`} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                 <AssignTripCard trip={t} eff={crewOf(t)} lorries={lorries.filter((l) => l.id === t.lorryId || !r.excludedLorries.some((x) => x.id === l.id))} drivers={drivers} helpers={helpers} leaveRows={leave.data}
