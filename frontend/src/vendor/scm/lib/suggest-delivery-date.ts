@@ -116,15 +116,14 @@ export function suggestDeliveryDates(rows: readonly PlanningOrder[], today: stri
     const near = span(0, RUN_WINDOW).map((i) => addDays(anchor, onAim ? -i : i));
     const run = near.find((d) => jobsOn(d) > 0 && usable(d));
     const spread = [...(onAim ? span(0, EARLIER_DAYS).map((i) => -i) : []), ...span(onAim ? 1 : 0, LATER_DAYS)].map((i) => addDays(anchor, i));
-    const free = run ? -1 : spread.findIndex(usable);
-    const date = run ?? spread[free] ?? null;
+    const date = run ?? spread.find(usable) ?? null;
 
     const atAnchor = check(anchor);
     const blocked = atAnchor.ok ? null : { date: anchor, why: atAnchor.why, view: atAnchor.view };
     const chosen = date ? check(date) : null;
     const kind: SuggestionKind = date == null ? 'no_room' : run ? 'joins_run' : date !== anchor ? 'moved' : onAim ? 'on_expiry' : aim ? 'expiry_passed' : 'no_expiry';
     out.set(rowRefOf(o), {
-      ...base, date, kind, blocked, passedOver: Math.max(0, free - 1), regionLoad: date ? jobsOn(date) : 0, room: chosen?.view ?? null,
+      ...base, date, kind, blocked, passedOver: date && !run ? Math.max(0, spread.indexOf(date) - 1) : 0, regionLoad: date ? jobsOn(date) : 0, room: chosen?.view ?? null,
       roomChecked: room == null || (date != null && date > room.to) ? 'no' : chosen != null && chosen.view == null ? 'transporter' : 'yes',
     });
     if (date) book(o, date);
