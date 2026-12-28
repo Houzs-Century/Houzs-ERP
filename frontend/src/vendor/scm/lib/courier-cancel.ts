@@ -1,13 +1,15 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { tms } from '../../../lib/tmsClient';
 import { mayHaveGoneThrough, useRefreshLists } from './courier-booking';
 import type { Parcel } from './courier-parcels';
+import { refreshAfterDoStatus } from './delivery-order-queries';
 import { serviceNotify } from './dialog-service';
 import { writeFailedAs } from './mutation-error';
 
 export type CancelResult = { doId: string; doNumber: string; result: 'CANCELLED' | 'NOT_CANCELLED' | 'PENDING'; message: string | null };
 
 export const REASON_MAX = 500;
+export const CANCEL_ONE_ONLY = 'To cancel, tick one parcel that SPX has not collected.';
 export const CANCEL_STEPS = [
   'SPX is asked to cancel first.',
   'When SPX confirms, the postage DO is cancelled and its stock goes back.',
@@ -38,6 +40,7 @@ export function cancelWords({ doNumber, result, message }: CancelResult): { titl
  * `onAnswered` runs when the TMS answered; after a failure the form stays, and pressing again is safe.
  */
 export function useCancelParcel(onAnswered: () => void) {
+  const qc = useQueryClient();
   const refreshLists = useRefreshLists();
   const cancel = useMutation({
     mutationFn: async ({ parcel, reason }: { parcel: Pick<Parcel, 'doId' | 'doNumber'>; reason: string }) =>
@@ -47,7 +50,10 @@ export function useCancelParcel(onAnswered: () => void) {
       onAnswered();
     },
     onError: (e, { parcel }) => writeFailedAs(mayHaveGoneThrough(e) ? `We do not know yet whether ${parcel.doNumber} was cancelled` : `${parcel.doNumber} was not cancelled`)(e),
-    onSettled: refreshLists,
+    onSettled: (_result, _error, { parcel }) => {
+      refreshLists();
+      refreshAfterDoStatus(qc, parcel.doId);
+    },
   });
   return { cancel: cancel.mutate, cancelling: cancel.isPending };
 }

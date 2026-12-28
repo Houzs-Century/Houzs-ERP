@@ -292,7 +292,8 @@ export function doStatusInBandTitle(status: string): string {
   return `DO ${word}, but stock was NOT deducted`;
 }
 
-function refreshAfterDoStatus(qc: ReturnType<typeof useQueryClient>, id: string) {
+/** Every screen that shows a DO's status, its stock or its SO loads again. */
+export function refreshAfterDoStatus(qc: ReturnType<typeof useQueryClient>, id: string) {
   void qc.invalidateQueries({ queryKey: ['mfg-delivery-orders'] });
   void qc.invalidateQueries({ queryKey: ['mfg-delivery-order-detail', id] });
   void qc.invalidateQueries({ queryKey: ['inventory'] });
