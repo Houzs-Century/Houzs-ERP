@@ -1,59 +1,31 @@
 // ----------------------------------------------------------------------------
 // report-layout — the layout a Finance report is drawn on (owner 2026-09-14,
 // docs/bugs/0911: 我想要有 level，父子 account 分层 … 我要能自己调动排版，然后能自己加大
-// categories … 做公用然后选要不要，类似 chart of account). The shapes mirror the
-// server's acc/report-layout.ts; the reads and writes go to
-// /accounting/reports/layout; the pure operations below are what the editor
-// does to a tree between opening it and pressing Save — every one returns a
-// NEW layout and leaves the one it was given alone.
+// categories … 做公用然后选要不要，类似 chart of account). What a layout is and how a
+// report is laid on it is vendor/shared/report-laying.ts, the server's own; the reads
+// and writes go to /accounting/reports/layout; the pure operations below are what the
+// editor and a row dragged on a report do to a tree — every one returns a NEW layout
+// and leaves the one it was given alone.
 // ----------------------------------------------------------------------------
 
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  SPLIT_MAX_PART, type CashSplit, type Flow, type LaidNode, type Layout, type LayoutCategory, type LayoutItem, type Side,
+} from '../../shared/report-laying';
 import { authedFetch } from './authed-fetch';
 import { DEPARTMENT_READS } from './department-queries';
 import { writeFailedAs } from './mutation-error';
+
+export {
+  SPLIT_MAX_PART, laidDepth, pctOf,
+  type CashSplit, type Flow, type LaidNode, type Layout, type LayoutAccount, type LayoutCategory, type LayoutItem, type LayoutSubtotal, type SettleDeposit, type Side,
+} from '../../shared/report-laying';
 
 export type ReportKey = 'pnl' | 'balance_sheet' | 'performance' | 'rp';
 
 export const REPORT_TITLES: Record<ReportKey, string> = {
   pnl: 'P&L', balance_sheet: 'Balance sheet', performance: 'Performance P&L', rp: 'Cash flow',
 };
-
-/** Cash Flow: which way a line reads — money in, money out, or in − out. */
-export type Flow = 'in' | 'out' | 'net';
-/** Cash Flow: a top category's side — it feeds Total Cash In or Total Cash Out. */
-export type Side = 'in' | 'out';
-
-export type LayoutAccount = {
-  kind: 'account';
-  code: string;
-  flow?: Flow;
-  /** Cash Flow only: the line's own Settlement / Deposit parts (owner 2026-11-25); absent = its group's. */
-  split?: CashSplit;
-};
-export type LayoutCategory = {
-  kind: 'category';
-  id: string;
-  label: string;
-  code?: string;
-  hiddenFor?: number[];
-  flow?: Side;
-  totalLabel?: string;
-  split?: CashSplit;
-  children: LayoutItem[];
-};
-/** Owner 2026-11-09 (his Receipt & Payment workbook: each month Settlement | Deposit, some
-    groups a third and two thirds): a Cash Flow group's money in whole parts — {1, 0} all
-    Settlement, {0, 1} all Deposit, {1, 2} a third Settlement and two thirds Deposit. Each
-    part 0–99, never both 0 (the server's rule, acc/report-layout.ts). */
-export type CashSplit = { settlement: number; deposit: number };
-export const SPLIT_MAX_PART = 99;
-/** A line's figure in the Settlement and the Deposit columns; absent = not split (one figure). */
-export type SettleDeposit = { settlementSen: number; depositSen: number };
-/** Cash Flow only: a running-sum line at the top level — everything above it, In less Out. */
-export type LayoutSubtotal = { kind: 'subtotal'; id: string; label: string };
-export type LayoutItem = LayoutAccount | LayoutCategory | LayoutSubtotal;
-export type Layout = { version: 1; blocks: Record<string, LayoutItem[]> };
 
 export type LayoutBlockDef = { key: string; title: string; sections: string[] };
 export type LayoutAccountRow = {
@@ -71,22 +43,6 @@ export type ReportLayoutResponse = {
   layout: Layout;
   companies: LayoutCompany[];
   accounts: LayoutAccountRow[];
-};
-
-/** A block of the report as the server laid the period on the tree. */
-export type LaidNode = {
-  kind: 'category' | 'account' | 'unassigned' | 'subtotal';
-  id: string;
-  label: string;
-  code?: string;
-  key?: string;
-  amountSen: number;
-  pct: number | null;
-  cells?: Record<string, number>;
-  flow?: Flow;
-  totalLabel?: string;
-  sd?: SettleDeposit;
-  children: LaidNode[];
 };
 
 /** The keys of every line under a node — a category's drill-down is all of its rows. */
@@ -205,47 +161,45 @@ export const useSaveReportLayout = (report: ReportKey) => {
 };
 
 const CHANGED_MEANWHILE = 'The layout was changed since this page read it. The page now shows it as it is saved: drag again if a line is not where you want it.';
-/** Saves one move on the P&L's layout as the server has it now, so a page open for long puts nobody's change back; moves go
-    one at a time, in the order they were made. The answer is kept as this browser's read of the layout: the Forecast P&L
-    lays its own rows on it, with none of its figures read again; what the server lays is read when it is next opened. */
-export const useMoveOnPnlLayout = () => {
+const READS_LAID_ON: Record<ReportKey, ReadonlyArray<readonly string[]>> = {
+  pnl: [['report-pnl'], ['report-pnl-views'], DEPARTMENT_READS], balance_sheet: [['report-bs'], ['report-bs-forecast']], performance: [], rp: [['report-rp'], ['report-rp-forecast']],
+};
+/** Saves one move on a report's layout as the server has it now, so a page open for long puts nobody's change back; moves go
+    one at a time, in the order they were made. The answer is kept as this browser's read of the layout: a page lays the rows
+    it has read on it itself, with none of its figures read again. */
+export const useMoveOnLayout = (report: ReportKey) => {
   const qc = useQueryClient();
-  const read = layoutRead('pnl');
+  const read = layoutRead(report);
   return useMutation({
-    scope: { id: 'report-layout-pnl' },
+    scope: { id: `report-layout-${report}` },
     mutationFn: async (move: LayoutMove) => {
       const now = await qc.fetchQuery({ ...read, staleTime: 0 });
       const next = withMove(now.layout, move);
       if (!next) throw new Error(CHANGED_MEANWHILE);
-      return putLayout('pnl', next);
+      return putLayout(report, next);
     },
     onSuccess: ({ stored, layout, updatedAt, updatedBy }) => {
       qc.setQueryData<ReportLayoutResponse>(read.queryKey, (d) => d && { ...d, stored, layout, updatedAt, updatedBy });
-      for (const queryKey of [['report-pnl'], DEPARTMENT_READS]) void qc.invalidateQueries({ queryKey, refetchType: 'none' });
+      for (const queryKey of READS_LAID_ON[report]) void qc.invalidateQueries({ queryKey, refetchType: 'none' });
     },
     onError: writeFailedAs('The move was not saved'),
   });
 };
 
+/** Back to the chart's own layout, which no page can tell is the later one: everything laid is read again. */
 export const useResetReportLayout = (report: ReportKey) => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => authedFetch<SaveResponse>(`/accounting/reports/layout?report=${report}`, { method: 'DELETE' }),
-    onSuccess: () => readAgain(qc, report),
+    onSuccess: () => {
+      readAgain(qc, report);
+      for (const queryKey of READS_LAID_ON[report]) void qc.invalidateQueries({ queryKey });
+    },
   });
 };
 
 
-/** % of a base, one decimal, null when there is no base — the server's rounding. */
-export const pctOf = (sen: number, baseSen: number | null): number | null =>
-  baseSen === null || baseSen === 0 ? null : Math.round((sen / baseSen) * 1000) / 10;
-
 export const fmtPct = (pct: number | null): string => (pct === null ? '—' : `${pct.toFixed(1)}%`);
-
-/** How deep a laid-out tree goes (1 = only top-level rows) — the L1..Ln buttons. */
-export const laidDepth = (nodes: LaidNode[]): number =>
-  nodes.reduce((d, n) => Math.max(d, 1 + (n.children.length > 0 ? laidDepth(n.children) : 0)), 0);
-
 
 /** One key per item: a category or a subtotal by its id, an account by its
     code — and on the Cash Flow by its direction too, since one account may

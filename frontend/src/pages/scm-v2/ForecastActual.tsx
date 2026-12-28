@@ -97,7 +97,7 @@ import { ReportMessage, ReportSwitch } from './reports/reportParts';
 import { monthName } from './reports/statementColumns';
 import { useForecastCompare } from './useForecastCompare';
 import type { ForecastGridState } from './useForecastGrid';
-import type { ForecastLayout } from './useForecastLayout';
+import type { LayoutMoves } from './reports/useLayoutMoves';
 import f from './reports/Forecast.module.css';
 
 const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : 'That was not accepted.');
@@ -221,7 +221,7 @@ type Props = {
   typed: ForecastDraft;
   grid: ForecastGridState;
   blocks: readonly ForecastBlock[];
-  arrange: ForecastLayout;
+  arrange: LayoutMoves;
   split: ReturnType<typeof useForecastActualDepartments>;
   tools: ForecastTools;
   unread: ReturnType<typeof useUnread>;

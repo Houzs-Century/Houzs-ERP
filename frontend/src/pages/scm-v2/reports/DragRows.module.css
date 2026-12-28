@@ -1,4 +1,4 @@
-/* Rows of the Forecast P&L dragged by their names (ForecastArrange.tsx), on the Finance tokens the report shell carries. */
+/* A Finance report's rows dragged by their names (DragRows.tsx), on the Finance tokens the report shell carries. */
 .rows { min-width: 0; }
 .rows tr[data-held] { opacity: 0.45; }
 

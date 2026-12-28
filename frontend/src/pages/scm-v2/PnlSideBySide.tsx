@@ -22,7 +22,8 @@
 //
 // Actual's rows are the P&L's (GET /accounting/reports/pnl-views lays the Forecast
 // on its tree). A view the reader may not open is left out, as the bar leaves
-// it out.
+// it out. A line or a group is dragged by its name to where it should stand on the
+// P&L's one layout (owner 2026-12-28; reports/useLayoutMoves).
 // ----------------------------------------------------------------------------
 
 import { useMemo, useState } from 'react';
@@ -32,6 +33,7 @@ import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { mergeColumns, monthlyDepth, pnlLines } from '../../vendor/scm/lib/report-monthly';
 import { linesVisible } from '../../vendor/scm/lib/report-layout';
 import { statementColumnsTable, type ReportSheet } from '../../vendor/scm/lib/report-sheet';
+import { useForecast } from '../../vendor/scm/lib/forecast-queries';
 import { usePnlViews, type PnlViewsPayload } from '../../vendor/scm/lib/pnl-views-queries';
 import { ALL_TOTAL } from './departmentPnlAllLines';
 import type { PerformanceOn } from './forecastPerformanceView';
@@ -48,7 +50,9 @@ import { StatementSkeleton, StatementTable } from './reports/StatementTable';
 import { ESTIMATE_NOTE, deptEstimateText, estimateText } from './reports/pnlEstimates';
 import { monthName, monthsSpanned, type ColumnTint, type StatementColumn, type StatementLine } from './reports/statementColumns';
 import { ColumnLegend, type LegendItem } from './reports/ColumnLegend';
+import { viewsOn } from './reports/laidAgain';
 import { CodesSwitch, LevelTool, linesWithCodes, useShowCodes } from './reports/statementTools';
+import { IN_ITS_BLOCK, dragHint, useReportDrag } from './reports/useLayoutMoves';
 import { useReportRange } from './reports/useReportRange';
 
 type ColumnLook = { label: string; sub: string; mark: NonNullable<StatementColumn['mark']>; tint: ColumnTint | null };
@@ -171,6 +175,10 @@ const PERF_NOTE: Record<PerformanceOn, string> = {
     + 'Each % is of that view’s own sales; the difference is Performance less Forecast Performance.',
 };
 const MONTH_NOTE = ' By month: the Total over the months, then each month, newest first.';
+const DRAG = {
+  parties: false, paused: false, shownBy: 'the Forecast P&L',
+  hint: dragHint(IN_ITS_BLOCK, 'every company and the Forecast P&L', 'New groups, names and what each company shows are under Layout, on Actual alone.'),
+};
 
 export const PnlSideBySideTab = () => {
   const r = useReportRange();
@@ -208,9 +216,11 @@ export const PnlSideBySideTab = () => {
     + `${enough ? ` · ${labels(views)} side by side` : ''}${show === 'month' ? ' · by month' : ''}`);
 
   const q = usePnlViews(periods, enough && !perfMode);
-  const pf = usePerfVsForecast(periods, enough && perfMode);
+  const fc = useForecast(enough && perfMode);
+  const drag = useReportDrag('pnl', [...q.data.map((d) => d?.layoutAsOf), fc.data?.layout.asOf], DRAG);
+  const pf = usePerfVsForecast(periods, enough && perfMode, drag.later);
   const on = pf.on ?? 'fairs';
-  const reads = !perfMode && q.complete ? periods.map((p, i) => ({ period: p.key, label: p.label, data: q.data[i]! })) : [];
+  const reads = !perfMode && q.complete ? periods.map((p, i) => ({ period: p.key, label: p.label, data: viewsOn(q.data[i]!, drag.later(q.data[i]!.layoutAsOf)) })) : [];
   const perfReads = perfMode ? pf.reads ?? [] : [];
   const got = perfMode
     ? perfReads.map((x, i) => ({ period: x.period, label: periods[i]!.label, forecast: x.forecast != null }))
@@ -288,6 +298,7 @@ export const PnlSideBySideTab = () => {
           drillKey={`${show}|${span.from}|${span.to}|${sides.join(',')}`}
           ariaLabel="All departments, views side by side"
           estimateOf={estimateOf}
+          drag={drag.table}
         />
       )}
     </>

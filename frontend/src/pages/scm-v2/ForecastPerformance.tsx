@@ -52,7 +52,7 @@ import { figuresOver, forecastColumns, forecastTableRows, monthsWithin } from '.
 import type { GridRow } from './reports/FinanceGrid';
 import { ReportMessage } from './reports/reportParts';
 import { monthName } from './reports/statementColumns';
-import type { ForecastLayout } from './useForecastLayout';
+import type { LayoutMoves } from './reports/useLayoutMoves';
 import f from './reports/Forecast.module.css';
 
 /** The hover text of a fairs' line: the accounts it stands in for. */
@@ -99,7 +99,7 @@ export type PerformanceProps = {
   accounts: ForecastAccount[];
   purchases: SupplierPurchases;
   blocksWith: (figures: readonly ForecastFigure[]) => ForecastBlock[];
-  arrange: ForecastLayout;
+  arrange: LayoutMoves;
   tools: ForecastTools;
   unread: ReturnType<typeof useUnread>;
   say: (text: string) => void;

@@ -44,6 +44,9 @@
 // Collection rates (owner 2026-12-22): a button beside them opens the Deposit % and
 // Settlement % the P&L forecast brings the customers' money in by from the current
 // month on, measured and typed (reports/CollectionRatesDialog).
+// A section, a group or a line is dragged by its name (owner 2026-12-28: 「我希望houzs的
+// 报表特别是cash flow， pnl都要能拖」; reports/useLayoutMoves): the page lays every
+// report it has read again, its forecasts' too, and reads none of them again.
 // ----------------------------------------------------------------------------
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -72,6 +75,8 @@ import { MONTH_COUNTS, columnsSpan, headingWords, monthColumns, monthName, type 
 import { docTotalsLine, splitColumns, splitLines, splitPctBase } from './reports/cashFlowSplit';
 import { forecastColumns, forecastLegend, forecastNote, isForecastKey, isMonthTotalKey, partiesInOrder, rollForecast } from './reports/cashFlowForecast';
 import { ColumnLegend } from './reports/ColumnLegend';
+import { cashFlowOn, cashForecastOn } from './reports/laidAgain';
+import { dragHint, useReportDrag } from './reports/useLayoutMoves';
 import { useCashFlowForecast } from '../../vendor/scm/lib/cash-flow-forecast-queries';
 import { CapexFinancingDialog } from './reports/CapexFinancingDialog';
 import { TradeFinanceDialog } from './reports/TradeFinanceDialog';
@@ -253,15 +258,20 @@ export const ReceiptsPaymentsTab = () => {
       };
     }),
   });
-  const byKey: Partial<Record<string, RpReport>> = {};
-  columns.forEach((c, i) => { const d = monthReads[i]?.data; if (d) byKey[c.key] = d; });
   const forecastOn = forecast && monthly;
   const periodKeys = columns.filter((c) => c.kind === 'period').map((c) => c.key);
   const fq = useCashFlowForecast(forecastOn ? (periodKeys[periodKeys.length - 1] ?? '') : '', forecastOn ? (periodKeys[0] ?? '') : '', byParty);
+  const forecastReports = fq.data ? [...fq.data.months, ...(fq.data.docs?.months ?? [])].map((m) => m.report) : [];
+  const drag = useReportDrag('rp', [q.data, ...monthReads.map((x) => x.data), fq.data?.current?.upcoming, ...forecastReports].map((x) => x?.layout.asOf), {
+    parties: byParty, paused: editing, hint: DRAG_HINT, shownBy: null,
+  });
+  const onLayout = (x: RpReport): RpReport => cashFlowOn(x, drag.later(x.layout.asOf));
+  const byKey: Partial<Record<string, RpReport>> = {};
+  columns.forEach((c, i) => { const d = monthReads[i]?.data; if (d) byKey[c.key] = onLayout(d); });
   const fcColumns = useMemo(() => (forecastOn && fq.data ? forecastColumns(columns, fq.data) : null), [forecastOn, fq.data, columns]);
-  const allByKey: Partial<Record<string, RpReport>> = forecastOn && fq.data ? { ...byKey, ...rollForecast(fq.data, byKey) } : byKey;
+  const allByKey: Partial<Record<string, RpReport>> = forecastOn && fq.data ? { ...byKey, ...rollForecast(cashForecastOn(fq.data, drag.later), byKey) } : byKey;
 
-  const report = q.data;
+  const report = q.data && onLayout(q.data);
   const codes = useMemo(() => (report ? report.columns.map((c) => c.code).filter((c) => ticked.includes(c)) : []), [report, ticked]);
   const totalColumns: StatementColumn[] = useMemo(() => [
     ...codes.map((code): StatementColumn => ({ key: code, label: code, sub: report?.columns.find((c) => c.code === code)?.name ?? '', kind: 'period', from: r.from, to: r.to, pct: false })),
@@ -335,7 +345,7 @@ export const ReceiptsPaymentsTab = () => {
   return (
     <>
       <ReportHeaderActions>
-        <ReportExports sheet={sheet} fileBase={fileBase} onLayout={canArrange ? () => setEditing((v) => !v) : undefined} layoutOn={editing} />
+        <ReportExports sheet={sheet} fileBase={fileBase} onLayout={canArrange ? () => { setEditing((v) => !v); drag.moves.settle(); } : undefined} layoutOn={editing} />
       </ReportHeaderActions>
       <ReportToolbar>
         <FinanceDateRange />
@@ -424,6 +434,7 @@ export const ReceiptsPaymentsTab = () => {
           ].filter(Boolean).join(' ')}
           drillKey={`${view}|${r.from}|${r.to}|${byParty}|${months}|${codes.join(',')}|${forecastOn}`}
           ariaLabel="Cash flow"
+          drag={drag.table}
         />
       )}
     </>
@@ -431,6 +442,8 @@ export const ReceiptsPaymentsTab = () => {
 };
 
 const STRONG = new Set(['net:surplus']);
+const DRAG_HINT = dragHint('a section, a group or a line by its name to move it', 'every company',
+  'In another group a line takes that group’s Settlement / Deposit split, unless it has one of its own. New groups, names and what each company shows are under Layout.');
 const SPLIT_NOTE = 'Each month in Settlement and Deposit as the layout splits each group or line (Layout); a customer’s payment is the Settlement when it completes the order on a later day than the first payment, else a Deposit. A line not split prints one figure across its month. Each % is of its month’s side total, as By month (a receipt of Total Cash In, a payment of the payments), so a line’s Settlement % and Deposit % add up to its By month %. Click a Total, or a figure across a month, for the entries behind it.';
 const PCT_NOTE = '% beside each receipt is of the receipts, beside each payment of the payments; the surplus’s is of the receipts. Click a figure for the entries behind it.';
 

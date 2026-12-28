@@ -11,7 +11,7 @@
      • what is held is no text for a box; what cannot be moved, a sorted table, one with Layout open over it, and someone who
        may not arrange have no grip, and a phone, where nothing is dragged, does not speak of it;
      • near the top or the foot of the window, or of a list that scrolls by itself, it scrolls.
-   Which place is which is forecastDrop.test.ts; the layout's arithmetic vendor/scm/lib/report-layout.test.ts. */
+   Which place is which is reports/layoutDrop.test.ts; the layout's arithmetic vendor/scm/lib/report-layout.test.ts. */
 import { act, createEvent, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -39,7 +39,7 @@ vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p
 import { scrollWhileDragging } from './dragScroll';
 import { ForecastPnl } from './ForecastPnl';
 import { figures, row, rowIds } from './forecastTable.testutil';
-import { useForecastLayout } from './useForecastLayout';
+import { useForecastLayout } from './reports/useLayoutMoves';
 
 const REBATE = 'rebate:400-R001:sponsor';
 const MONTHS: ForecastResponse['months'] = {

@@ -8,10 +8,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
+import type { CashFlowRow } from '../../shared/report-laying';
 import { flattenLaid, leafKeys, type LaidNode } from './report-layout';
 
 export type RpColumn = { code: string; name: string };
-export type RpRow = { key: string; code: string | null; name: string; cells: Record<string, number>; totalSen: number };
+export type RpRow = CashFlowRow;
 export type RpEntry = {
   jeNo: string; entryDate: string; sourceType: string | null; sourceDocNo: string | null;
   narration: string | null; party: string | null; side: 'R' | 'P'; rowKey: string; column: string; sen: number;
@@ -32,7 +33,7 @@ export type RpReport = {
       names, running subtotals, and the unassigned groups last; a figure per
       column on every row and category, % of the side's total. inSen − outSen
       is always receipts − payments. */
-  layout: { stored: boolean; tree: LaidNode[]; inSen: number; outSen: number };
+  layout: { stored: boolean; asOf?: string; tree: LaidNode[]; inSen: number; outSen: number };
   /** The card money the bank has not received (owner 2026-09-28): what was swiped on
       the card-machine clearing accounts in the period (the settlement module's own
       movements aside) and what those accounts still hold at the period's end. Since

@@ -4,12 +4,13 @@
    part of each row as a place, for a line and for a group; nothing where it would change nothing, in another block, or a
    group in itself; and that whatever is held anywhere lands where the mark said, as deep as it said. */
 import { describe, expect, test } from 'vitest';
-import type { ForecastAccount } from '../../vendor/shared/forecast-pnl';
-import { accountKey, withMove, type Layout, type LayoutItem } from '../../vendor/scm/lib/report-layout';
-import { heldRow, laidRows, spotAt, withGrips, type DropSpot } from './forecastDrop';
-import { forecastBlocks } from './forecastRows';
-import { forecastTableRows } from './forecastTable';
-import type { GridRow } from './reports/FinanceGrid';
+import { lineOfId, type ForecastAccount } from '../../../vendor/shared/forecast-pnl';
+import { accountKey, withMove, type Layout, type LayoutItem } from '../../../vendor/scm/lib/report-layout';
+import { forecastBlocks } from '../forecastRows';
+import { forecastTableRows } from '../forecastTable';
+import type { GridRow } from './FinanceGrid';
+import { heldRow, laidRows as laidRowsOf, spotAt, type DropSpot, type LaidRow } from './layoutDrop';
+import { gridRows, withGrips } from './tableRows';
 
 const COMPANY = 1;
 const REBATE = 'rebate:400-R001:sponsor';
@@ -46,6 +47,11 @@ const [STAFF, HQ, FAIRS, LOOSE] = ['expenses:cat:staff', 'expenses:cat:hq', 'exp
 
 const flat = (rows: readonly GridRow[], depth = 0, parent: string | null = null): Array<{ id: string; depth: number; parent: string | null; row: GridRow }> =>
   rows.flatMap((row) => [{ id: row.id, depth, parent, row }, ...flat(row.kids ?? [], depth + 1, row.id)]);
+const codeOf = (id: string): string | null => {
+  const at = lineOfId(id);
+  return at?.kind === 'account' ? at.code : at?.kind === 'figure' ? at.id : null;
+};
+const laidRows = (rows: readonly GridRow[], layout: Layout): ReadonlyMap<string, LaidRow> => laidRowsOf('pnl', gridRows(rows, codeOf), layout, null);
 const laid = laidRows(rowsOf(LAYOUT), LAYOUT);
 const spot = (held: string, over: string, part: number, open = true): DropSpot | null => spotAt(laid, LAYOUT, heldRow(laid, held)!, over, part, () => open);
 const before = (key: string) => ({ kind: 'before' as const, key });

@@ -52,7 +52,7 @@ export type GridRowKind = 'row' | 'group' | 'block' | 'sub' | 'strong' | 'final'
 /** A row, or a group with its `kids` (`totalLabel`: its total row's name while it stands open, null for none, its one row
     printing the same). `under`: rows of its own one step in, under a line that keeps its figures; the page opens and closes
     them with what stands before the name (`lead`). `screenOnly`: in no file and not on the printed table. `moves`: the page
-    lets it be dragged by its name to another place (ForecastArrange.tsx), as long as the table is not sorted. */
+    lets it be dragged by its name to another place (DragRows.tsx), as long as the table is not sorted. */
 export type GridRow = {
   id: string;
   label: string;
@@ -83,6 +83,8 @@ export type GridFold = { level: Level; open: Readonly<Record<string, boolean>>; 
 
 /** A touch screen narrower than this reads the table as FinanceGridPhone.tsx draws it: no widths, no menus, nothing dragged. */
 export const GRID_PHONE_WIDTH = 700;
+/** How far from the row's edge a name of this depth begins. */
+export const gridNameAt = (depth: number): number => 16 + depth * 18;
 const NAME = '__name';
 const isNode = (v: GridValue): v is GridNode => v != null && typeof v === 'object' && 'node' in v;
 const isDressed = (v: GridValue): v is GridFigure => v != null && typeof v === 'object' && 'sen' in v;
@@ -358,7 +360,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
       const two = r.capBelow && r.cap && isTitle;
       const moves = r.moves && isTitle && !sort;
       return (
-        <td key={NAME} data-col={NAME} colSpan={span > 1 ? span : undefined} className={`${s.cell} ${s.name} ${fz.cls} ${moves ? s.moves : ''}`} style={{ ...fz.style, paddingLeft: 16 + depth * 18 }}
+        <td key={NAME} data-col={NAME} colSpan={span > 1 ? span : undefined} className={`${s.cell} ${s.name} ${fz.cls} ${moves ? s.moves : ''}`} style={{ ...fz.style, paddingLeft: gridNameAt(depth) }}
           draggable={moves}>
           {moves && <span className={s.grip} data-screen="" aria-hidden><GripVertical size={12} strokeWidth={2} /></span>}
           <span className={s.nameInner}>

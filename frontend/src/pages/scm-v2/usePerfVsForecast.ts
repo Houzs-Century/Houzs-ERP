@@ -19,6 +19,7 @@ import { draftOf } from './forecastDraft';
 import { figureLines, performanceOn, type PerformanceOn } from './forecastPerformanceView';
 import { forecastBlocks } from './forecastRows';
 import { forecastSideOf, monthsIn, perfVsForecastLines, type PerfForecastRead } from './perfVsForecastLines';
+import type { Later } from './reports/laidAgain';
 
 /** `on`: what the Forecast's Performance view is made on, null for a company with no such view, undefined until that is
  *  read; `reads` each period's two sides, null until every read is in. */
@@ -29,8 +30,9 @@ export type PerfVsForecast = {
   error: unknown;
 };
 
-/** The periods' reads (each `from`/`to` whole months), only while `enabled`. */
-export function usePerfVsForecast(periods: ReadonlyArray<{ key: string | null; from: string; to: string }>, enabled: boolean): PerfVsForecast {
+/** The periods' reads (each `from`/`to` whole months), only while `enabled`; the rows are on the forecast's layout, or on the one
+ *  `later` than it that the page's rows have been dragged to. */
+export function usePerfVsForecast(periods: ReadonlyArray<{ key: string | null; from: string; to: string }>, enabled: boolean, later: Later): PerfVsForecast {
   const fc = useForecast(enabled);
   const sells = fc.data ? performanceOn(fc.data) : undefined;
   const reading = enabled && sells != null;
@@ -62,8 +64,9 @@ export function usePerfVsForecast(periods: ReadonlyArray<{ key: string | null; f
   const lines = useMemo(() => {
     const d = depts.data?.departments;
     if (!reads || !fc.data || !d) return [];
-    return perfVsForecastLines(reads, forecastBlocks(fc.data.accounts, figureLines(d), fc.data.layout.blocks, companyId), standIns, d.places);
-  }, [reads, fc.data, standIns, depts.data, companyId]);
+    const { layout } = later(fc.data.layout.asOf) ?? fc.data;
+    return perfVsForecastLines(reads, forecastBlocks(fc.data.accounts, figureLines(d), layout.blocks, companyId), standIns, d.places);
+  }, [reads, fc.data, standIns, depts.data, companyId, later]);
 
   return { on, reads, lines, error: fc.error ?? fairs.error ?? depts.error ?? typed.error ?? all.error ?? null };
 }

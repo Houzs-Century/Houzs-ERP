@@ -142,6 +142,7 @@ export const TrialBalanceTab = () => {
           note="Double-click an account, or press its name, for its lines this month to the day."
           drillKey={asAt}
           ariaLabel="Trial balance"
+          drag={null}
         />
       )}
       {opened && <TbLinesDrawer code={opened.code} name={opened.name} asAt={asAt} onClose={() => setOpened(null)} />}

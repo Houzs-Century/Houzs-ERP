@@ -21,6 +21,7 @@ import { StatementTable, StockNotClosed } from './reports/StatementTable';
 import { ESTIMATE_NOTE, boothText, deptEstimateText, releaseText, standInText } from './reports/pnlEstimates';
 import type { StatementColumn, StatementLine } from './reports/statementColumns';
 import { linesWithCodes } from './reports/statementTools';
+import type { TableDrag } from './reports/useLayoutMoves';
 import { fmtMoney } from './reports/FinanceGrid';
 import { ALL_TOTAL, type AllLaidOut } from './departmentPnlAllLines';
 import { BASIS_WORDS, notAsBooked, pctText, spanText, whole, withEstimateMeta } from './departmentPnlParts';
@@ -46,8 +47,8 @@ function TotalOnOrders({ title, orders, onClose }: { title: string; orders: bool
 /** A month's column and the read its figures come from (By month). */
 export type AllMonth = { column: StatementColumn; p: DepartmentsAll };
 
-export function AllView({ p, months, laid, level, showPct, showCodes, period }: {
-  p: DepartmentsAll; months: readonly AllMonth[] | null; laid: AllLaidOut; level: Level; showPct: boolean; showCodes: boolean; period: string;
+export function AllView({ p, months, laid, level, showPct, showCodes, period, drag }: {
+  p: DepartmentsAll; months: readonly AllMonth[] | null; laid: AllLaidOut; level: Level; showPct: boolean; showCodes: boolean; period: string; drag: TableDrag | null;
 }) {
   const tree = useReportTree(level);
   const words = BASIS_WORDS[p.basis];
@@ -140,6 +141,7 @@ export function AllView({ p, months, laid, level, showPct, showCodes, period }: 
         note={`${anyEstimate ? `${ESTIMATE_NOTE} ` : ''}${note} Each % is of the company's sales in its column. Pick a department above for the lines behind its figures.`}
         drillKey={`${p.basis}|${p.from}|${p.to}|${months ? 'months' : 'single'}`}
         ariaLabel="Department P&L, all departments"
+        drag={drag}
       />
     </>
   );

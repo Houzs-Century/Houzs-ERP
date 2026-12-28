@@ -27,6 +27,7 @@ export type PnlViewSide = {
 export type PnlViewsPayload = {
   from: string; to: string;
   months: string[];
+  layoutAsOf?: string;
   actual: PnlViewSide;
   estimates?: Array<{ code: string; name: string; ym: string; sen: number; fromYm: string; partly: boolean; release: { standIn: string[] } | null }>;
   performance: PnlViewSide;
