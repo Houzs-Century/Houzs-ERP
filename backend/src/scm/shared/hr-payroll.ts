@@ -52,7 +52,6 @@ export function daysInclusive(from: string, to: string): number {
 
 const NO_HOLIDAYS: ReadonlySet<string> = new Set<string>();
 
-/** Working days from one date to another, both included; 0 when the range is empty. */
 function workingDaysBetween(from: string, to: string, holidays: ReadonlySet<string>): number {
   let n = 0;
   for (let ymd = from; ymd <= to; ymd = addDays(ymd, 1)) if (isWorkingDay(ymd, holidays)) n++;
@@ -133,7 +132,6 @@ export type MonthlyPay = {
   hourRateSen: number;
   fullSalarySen: number;
   absenceDeductionSen: number;
-  /** A leaver's paid days after the cycle's cut-off, Sundays left out. */
   daysAfterCycle: number;
   daysAfterCyclePaySen: number;
   shortHours: number;
@@ -146,15 +144,15 @@ export type MonthlyPay = {
   grossSen: number;
 };
 
+/** One employee's month. cycle is the full pay cycle the monthly salary pays for; window is that cycle as this employee is
+ *  paid, so a leaver's ends on the termination date and the days past the cycle (Sundays left out) are daysAfterCycle. */
 export function computeMonthlyPay(input: {
   employee: PayEmployee;
   year: number;
   month: number;
   days: ReadonlyArray<{ date: string; hours: number }>;
   holidays: ReadonlySet<string>;
-  /** The full pay cycle the monthly salary pays for. */
   cycle: PayWindow;
-  /** The cycle as this employee is paid: a leaver's ends on the termination date. */
   window: PayWindow;
   absenceThrough: string;
   shortHours: number;
