@@ -118,7 +118,6 @@ function canWriteScmConfigFor(u: CapabilityCaller): boolean {
   );
 }
 
-/** Mirrors who the TMS lets read its courier settings (Houzs-TMS docs/decisions.md D10). */
 function canOpenCourierSettingsFor(u: CapabilityCaller): boolean {
   if (hasPermission(granted(u), "*")) return true;
   if (isSalesUser(asAuthUser(u))) return false;
