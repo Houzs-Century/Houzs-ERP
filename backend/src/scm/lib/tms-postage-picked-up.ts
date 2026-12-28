@@ -76,7 +76,7 @@ async function move(deps: PostagePickedUpDeps, d: PostageDoRow, pickedUpAt: stri
 }
 
 /** Every SO with goods in this parcel. A failed read throws. */
-export async function soNumbersOfParcel({ sb, companyId }: PostagePickedUpDeps, d: PostageDoRow): Promise<string[]> {
+export async function soNumbersOfParcel({ sb, companyId }: Pick<PostagePickedUpDeps, 'sb' | 'companyId'>, d: Pick<PostageDoRow, 'id' | 'so_doc_no'>): Promise<string[]> {
   const lines = await paginateAll<{ delivery_order_id: string; so_item_id: string | null }>((from, to) =>
     scopeToCompanyId(sb.from('delivery_order_items').select('delivery_order_id, so_item_id'), companyId).eq('delivery_order_id', d.id).order('id').range(from, to));
   if (lines.error || lines.truncated || !lines.data) throw new Error('Could not read the DO lines');

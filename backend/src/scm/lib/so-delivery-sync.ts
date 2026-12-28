@@ -292,7 +292,7 @@ export async function syncSoDeliveredFromDo(
       // SO is DELIVERED now, and the delivered-message + invoice fire. Merely
       // LOADED / in-transit coverage is only SHIPPED; the daily local sweep (or
       // the EM sheet sync) delivers it later.
-      const anyDoDelivered = await soGoodsArrived(sb, docNo, carriers);
+      const anyDoDelivered = soCompanyId != null && await soGoodsArrived(sb, docNo, soCompanyId, carriers);
 
       let target: string | null = null;
       if (fullyCovered && canAdvance) {

@@ -174,6 +174,20 @@ describe('POST /internal/tms/delivery-orders/:doId/delivered', () => {
     });
   });
 
+  test('staff have the SO open for editing: 503 so_not_checked, and the repeat after that finishes it', async () => {
+    Object.assign(tables.mfg_sales_orders![0]!, { edit_lease_token: 'staff', edit_lease_expires_at: new Date(Date.now() + 60_000).toISOString() });
+    expect(await delivered(id(10))).toMatchObject({ status: 503, json: { error: 'so_not_checked' } });
+    expect([theDo().status, soStatus('SO-1')]).toEqual(['DELIVERED', 'SHIPPED']);
+    Object.assign(tables.mfg_sales_orders![0]!, { edit_lease_token: null, edit_lease_expires_at: null });
+    expect(await delivered(id(10))).toMatchObject({ status: 200, json: { alreadyDone: true, soDelivered: true } });
+  });
+
+  test('staff undid a wrong Delivered, then it arrives: the pickup time stays', async () => {
+    Object.assign(theDo(), { status: 'DISPATCHED' });
+    expect(await delivered(id(10))).toEqual({ status: 200, json: answer });
+    expect(theDo()).toMatchObject({ status: 'DELIVERED', dispatched_at: PICKED, delivered_at: AT });
+  });
+
   test('Confirmed, the pickup was missed: Delivered with both times, one email, no stock', async () => {
     Object.assign(theDo(), { status: 'LOADED', dispatched_at: null });
     expect(await delivered(id(10))).toEqual({ status: 200, json: { ...answer, dispatchedAt: AT } });

@@ -53,6 +53,7 @@ import { recordEntityAudit, compactChanges, fieldChange } from '../lib/entity-au
 import { hasPositionCapability } from '../../services/positionCapabilities';
 import { requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { stepSoBackFromDelivered, type SoUndeliverOutcome } from '../lib/so-undeliver-sync';
+import { soNumbersOfParcel } from '../lib/tms-postage-picked-up';
 import { POD_SET_COLUMNS, CLEARED_POD_SET, archivePodAttempt, dropPodAttempt, type PodSet } from '../lib/do-pod-attempts';
 import { reopenCountedProblems, undeliverReports, type ProblemIssueRow } from '../lib/delivery-problems';
 
@@ -102,14 +103,14 @@ export const revertDeliveryOrderHandler = async (
   if (!co.ok) return c.json(co.refusal, 409);
   const { data: doRow, error: doErr } = await scopeToCompanyId(
     sb.from('delivery_orders')
-      .select(`id, do_number, status, company_id, so_doc_no, delivered_at, signed_at, customer_delivered_date, ${POD_SET_COLUMNS}`)
+      .select(`id, do_number, status, company_id, so_doc_no, delivery_type, delivered_at, signed_at, customer_delivered_date, ${POD_SET_COLUMNS}`)
       .eq('id', id),
     co.companyId,
   ).maybeSingle();
   if (doErr) return c.json({ error: 'load_failed', reason: doErr.message }, 500);
   if (!doRow) return c.json(NOT_THIS_COMPANY, 404);
   const row = doRow as {
-    do_number?: string | null; status?: string | null; company_id?: number | null; so_doc_no?: string | null;
+    do_number?: string | null; status?: string | null; company_id?: number | null; so_doc_no?: string | null; delivery_type?: string | null;
     delivered_at?: string | null; signed_at?: string | null; customer_delivered_date?: string | null;
   } & PodSet;
   const from = String(row.status ?? '').toUpperCase();
@@ -212,17 +213,27 @@ export const revertDeliveryOrderHandler = async (
 
   let salesOrder: SoUndeliverOutcome | undefined;
   if (undeliver) {
+    const parcel = row.delivery_type === 'POSTAGE';
+    const headerSo = row.so_doc_no ?? null;
+    let soDocNos: Array<string | null> = [headerSo];
     try {
-      salesOrder = await stepSoBackFromDelivered(sb, {
-        soDocNo: row.so_doc_no ?? null, companyId, actorId: performedBy, doNumber: doNo,
-      });
+      if (parcel) soDocNos = await soNumbersOfParcel({ sb, companyId }, { id, so_doc_no: headerSo });
     } catch (e) {
-      salesOrder = 'read_failed';
-      /* eslint-disable-next-line no-console */
-      console.error('[do-revert] so step-back failed:', e);
+      warnings.push(`The sales orders of ${doNo} could not be read; check that each one is back from Delivered.`);
+      console.error('[do-revert] sales orders of the parcel not read:', e);
     }
-    if (salesOrder === 'read_failed' || salesOrder === 'conflict') {
-      warnings.push(`The sales order ${row.so_doc_no ?? ''} could not be moved back from Delivered (${salesOrder}); check it.`);
+    for (const soDocNo of soDocNos) {
+      let outcome: SoUndeliverOutcome;
+      try {
+        outcome = await stepSoBackFromDelivered(sb, { soDocNo, companyId, actorId: performedBy, doNumber: doNo, parcel });
+      } catch (e) {
+        outcome = 'read_failed';
+        console.error('[do-revert] so step-back failed:', e);
+      }
+      if (outcome === 'read_failed' || outcome === 'conflict') {
+        warnings.push(`The sales order ${soDocNo ?? ''} could not be moved back from Delivered (${outcome}); check it.`);
+      }
+      if (salesOrder === undefined || soDocNo === headerSo) salesOrder = outcome;
     }
   }
 

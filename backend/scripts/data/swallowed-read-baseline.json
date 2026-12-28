@@ -174,7 +174,7 @@
       "catches": 0
     },
     "backend/src/scm/lib/so-delivery-sync.ts": {
-      "reads": 5,
+      "reads": 2,
       "catches": 0
     },
     "backend/src/scm/lib/so-list-rows.ts": {
