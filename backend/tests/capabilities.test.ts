@@ -119,6 +119,11 @@ const GATES: Record<CapabilityKey, (u: CapabilityCaller) => boolean> = {
       department_name: u.department_name ?? null,
     }).flags.canWriteConfig,
 
+  // Houzs-TMS src/auth/access.ts, READ_SETTINGS
+  "scm.courierSettings.open": (u) =>
+    hasPermission(u.permissions_set ?? u.permissions ?? [], "*") ||
+    (!isSalesUser(asAuthUser(u)) && (GATES["scm.config.write"](u) || (u.position_capabilities ?? []).includes("scm.do.courier_manage"))),
+
   // houzs-perms.canViewScmFinance
   "scm.finance.view": (u) => isFinanceViewer(asAuthUser(u)),
 

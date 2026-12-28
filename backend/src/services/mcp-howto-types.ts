@@ -1,6 +1,6 @@
 import type { AuthUser } from "./auth";
 import { hasPermission } from "./permissions";
-import { hasCapability } from "./capabilities";
+import { hasCapability, type CapabilityKey } from "./capabilities";
 import { meetsLevel, type AccessLevel } from "./pageAccess";
 import { scmAreaReadable } from "../scm/middleware/area-guard";
 import ROUTE_GUARDS from "./mcp-route-guards.json";
@@ -13,7 +13,7 @@ import ROUTE_GUARDS from "./mcp-route-guards.json";
 export type HowtoGate =
   | { kind: "open" }
   | { kind: "scm"; area: string; allowSales?: boolean; allowDirector?: boolean; allowSalesDirector?: boolean }
-  | { kind: "page"; page: string; minLevel?: "partial" | "full"; allowSales?: boolean; allowSalesDirector?: boolean }
+  | { kind: "page"; page: string; minLevel?: "partial" | "full"; allowSales?: boolean; allowSalesDirector?: boolean; allowCapability?: CapabilityKey }
   | { kind: "perm"; any: string[]; anyAccess?: string[]; allowSales?: boolean }
   | { kind: "deliveryReturns" }
   | { kind: "fairReport" }
@@ -78,7 +78,8 @@ export function gatePasses(gate: HowtoGate, u: AuthUser): boolean {
     case "page": {
       if (meetsLevel(pageLevel(u, gate.page), gate.minLevel ?? "partial")) return true;
       if (gate.allowSales && sales()) return true;
-      return Boolean(gate.allowSalesDirector && hasCapability(u, "org.salesDirector"));
+      if (gate.allowSalesDirector && hasCapability(u, "org.salesDirector")) return true;
+      return Boolean(gate.allowCapability && hasCapability(u, gate.allowCapability));
     }
     case "perm":
       if (gate.allowSales && sales()) return true;

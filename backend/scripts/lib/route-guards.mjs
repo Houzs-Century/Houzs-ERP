@@ -47,6 +47,8 @@ export function gateOfSegment(seg) {
     const min = attr(page, "minLevel");
     if (min) g.minLevel = min;
     for (const f of ["allowSales", "allowSalesDirector"]) if (flag(page, f)) g[f] = true;
+    const capability = attr(page, "allowCapability");
+    if (capability) g.allowCapability = capability;
     return g;
   }
   const guard = tagOf(seg, "Guard");
