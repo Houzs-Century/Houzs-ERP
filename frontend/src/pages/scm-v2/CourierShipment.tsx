@@ -57,12 +57,12 @@ function ParcelRow({ p, tab, soNumber, inGroup }: { p: Parcel; tab: CourierTab; 
         {!inGroup && <><div className="font-medium">{p.customerName}</div><Note red={false}>{shipTo(p)}</Note></>}
       </td>
       <td className={TD}><Link to={`/scm/delivery-orders/${p.doId}`} className={LINK}>{p.doNumber}</Link></td>
-      <td className={cn(TD, 'font-mono text-[#d23c1d]')}>{p.trackingNo ?? '-'}</td>
+      <td className={TD}>{p.trackingNo ? <span className="font-mono text-[#d23c1d]">{p.trackingNo}</span> : '-'}</td>
       {tab !== 'pickup-failed' && <td className={TD}>{weight.text}{weight.note && <Note red={false}>{weight.note}</Note>}</td>}
-      <td className={cn(TD, 'whitespace-normal')}>
+      <td className={TD}>
         <span className={cn('inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider', PILL[pill.tone])}>{pill.text}</span>
         {p.statusAt && <Note red={false}>{fmtDateTime(p.statusAt)}</Note>}
-        {p.lastError && <div className="w-[230px]"><Note red>{p.lastError.message}</Note></div>}
+        {p.lastError && <div className="w-[230px] whitespace-normal"><Note red>{p.lastError.message}</Note></div>}
       </td>
       {tab === 'pickup-failed'
         ? <td className={TD}>{slotText(p.pickupSlot)}</td>
@@ -186,7 +186,7 @@ export function CourierShipment() {
               })}
               {(!data || data.salesOrders.length === 0) && (
                 <tr><td colSpan={columnsOf(tab).length} className="px-3 py-10 text-center text-[13px] text-ink-muted">
-                  {list.isPending ? 'Loading parcels...' : !data ? 'No parcels to show.' : search ? 'No parcel matches this search.' : COURIER_EMPTY[tab]}
+                  {list.isPending ? 'Loading parcels...' : !data ? 'The parcels are not loaded.' : search ? 'No parcel matches this search.' : COURIER_EMPTY[tab]}
                 </td></tr>
               )}
             </tbody>
