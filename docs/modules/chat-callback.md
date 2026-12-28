@@ -41,7 +41,7 @@ Delivery Planning's Send Message (`POST /api/scm/delivery-messages/send`) posts 
 ## Permissions
 
 - No session, no user, no permission key — mounted PRE-AUTH (above the global `/api/*` auth middleware), because chat's servers have neither a staff session nor a company header to offer.
-- Authenticated instead by a single shared secret, `X-Chat-Key` against the `CHAT_CALLBACK_KEY` Worker secret — constant-time compare, a fixed failure delay, and a per-IP rate limiter. The secret speaks for the companies whose messages go out on the Houzs WhatsApp number: HOUZS and 2990 for Sales Order taps (2990's delivery messages use the same number; before HC-0200 every 2990 tap 404'd), HOUZS only for Service Case taps. Each order is recorded under its own `company_id`. An unset secret refuses every request outright rather than letting an empty header match an empty value.
+- Authenticated instead by a single shared secret, `X-Chat-Key` against the `CHAT_CALLBACK_KEY` Worker secret — constant-time compare, a fixed failure delay, and a per-IP rate limiter. The secret speaks for the companies whose messages go out on the Houzs WhatsApp number: HOUZS and 2990, for Sales Order taps and Service Case taps alike (2990's delivery messages use the same number; before HC-0200 every 2990 tap 404'd). Each order and each service case is recorded under its own `company_id`. An unset secret refuses every request outright rather than letting an empty header match an empty value.
 
 ## Rules that must not break
 
@@ -50,7 +50,7 @@ Delivery Planning's Send Message (`POST /api/scm/delivery-messages/send`) posts 
 - `callback_id` must be sanitised to `[A-Za-z0-9_-]` before it is interpolated into the duplicate-detection `LIKE` probe — an unfiltered wildcard character would silently widen the match.
 - The duplicate probe must be scoped to both this company AND `source = 'chat-callback'` — otherwise an outbound delivery-planning send could be mistaken for a duplicate inbound reply.
 - If the duplicate-check read itself fails, the handler must answer 500, never treat the row as absent — an unbound read error otherwise reads as "not a duplicate" and writes the customer's answer twice.
-- An insert failure here must answer 500, not a soft-fail 200 — unlike the outbound send path (which logs best-effort because the WhatsApp message has already left), the row here IS the record of the customer's answer; a 200 with nothing written stops chat's retry and loses the answer for good.
+- An insert failure here must answer 500, not a soft-fail 200 — unlike the outbound send path (which logs best-effort because the WhatsApp message has already left), the row here IS the record of the customer's answer; a 200 with nothing written would hide the loss: chat calls once and never retries, so the failed status in its run log is the only trace.
 - `POST /api/scm/delivery-messages/statuses` must keep filtering to `source = 'delivery-planning'` when taking the latest message per document — without it, an answered (inbound) row being newer than its outbound send would make every answered message misreport itself as freshly sent.
 
 ## Gotchas
