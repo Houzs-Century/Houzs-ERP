@@ -49,9 +49,9 @@ const FIXTURE = `
   CREATE SEQUENCE scm.driver_code_seq;
   CREATE SEQUENCE scm.helper_code_seq;
   CREATE TABLE scm.drivers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id integer, driver_code text,
-    name text, phone text, ic_number text, in_house boolean, active boolean, company_id bigint);
+    name text, full_name text, phone text, ic_number text, in_house boolean, active boolean, company_id bigint);
   CREATE TABLE scm.helpers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id integer, helper_code text,
-    name text, contact text, ic_number text, in_house boolean, active boolean, company_id bigint);
+    name text, full_name text, contact text, ic_number text, in_house boolean, active boolean, company_id bigint);
   CREATE TYPE scm.warehouse_type AS ENUM ('warehouse', 'showroom', 'display', 'service', 'others', 'loan');
   CREATE TABLE scm.warehouses (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id bigint, code text NOT NULL,
     name text NOT NULL, type scm.warehouse_type NOT NULL, is_active boolean);
