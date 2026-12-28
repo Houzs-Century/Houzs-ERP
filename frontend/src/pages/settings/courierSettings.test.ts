@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }));
-vi.mock("../../lib/tmsClient", () => ({ tms: { get, put } }));
+vi.mock("../../lib/tmsClient", async (original) => ({ ...(await original<typeof import("../../lib/tmsClient")>()), tms: { get, put } }));
 
+import { TmsError } from "../../lib/tmsClient";
 import {
   ChangedMeanwhile, formOf, formProblems, readMinutes, saveRetryMinutes, saveWarehouse, type WarehouseCourierSettings,
 } from "./courierSettings";
@@ -34,9 +35,25 @@ describe("formProblems", () => {
     expect(formProblems({ ...formOf(PG), senderPostcode: "1190" })).toEqual({ senderPostcode: "The postcode must be 5 digits." });
   });
 
+  it("says when a detail is too long instead of cutting it", () => {
+    expect(formProblems({ ...formOf(PG), senderAddress: "a".repeat(256) })).toEqual({});
+    expect(formProblems({ ...formOf(PG), senderAddress: "a".repeat(270) })).toEqual({ senderAddress: "Use at most 256 characters. This has 270." });
+  });
+
   it("wants the delivery man's name and phone together", () => {
     expect(Object.keys(formProblems({ ...formOf(PG), deliveryManName: " " }))).toEqual(["deliveryManName"]);
     expect(Object.keys(formProblems({ ...formOf(PG), deliveryManPhone: "" }))).toEqual(["deliveryManPhone"]);
+  });
+});
+
+describe("a save whose first read gets no answer", () => {
+  it.each([
+    ["company", () => saveRetryMinutes({ bookingRetryMinutes: 60, updatedAt: null }, 90)],
+    ["warehouse", () => saveWarehouse(PG, { ...formOf(PG), senderPostcode: "11950" })],
+  ])("%s: is known not to have saved", async (_what, save) => {
+    get.mockRejectedValue(new TmsError("Network error.", { status: null, code: null, transient: true }));
+    await expect(save()).rejects.toMatchObject({ transient: false, message: expect.stringContaining("before anything was sent") });
+    expect(put).not.toHaveBeenCalled();
   });
 });
 

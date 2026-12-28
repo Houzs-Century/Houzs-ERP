@@ -71,6 +71,11 @@ describe("CourierTab", () => {
     expect(put).not.toHaveBeenCalled();
   });
 
+  it("does not let the browser cut a pasted detail", async () => {
+    const dialog = await openPenang();
+    for (const box of within(dialog).getAllByRole("textbox")) expect((box as HTMLInputElement).maxLength).toBe(-1);
+  });
+
   it("keeps the dialog open with the TMS's reason when a save is refused", async () => {
     const dialog = await openPenang();
     put.mockRejectedValue(new TmsError("Sender phone is not a Malaysian number.", { status: 400, code: "invalid_body", transient: false }));
@@ -92,7 +97,9 @@ describe("CourierTab", () => {
     warehouses = [...EMPTY, { ...PG, deliveryMan: { name: "Siti", phone: "0198765432" } }];
     type(within(dialog).getByLabelText("Postcode"), "11950");
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    fireEvent.click(await within(dialog).findByRole("button", { name: "Load the new details" }));
+    const load = await within(dialog).findByRole("button", { name: "Load the new details" });
+    expect((load as HTMLButtonElement).type).toBe("button");
+    fireEvent.click(load);
     expect((within(dialog).getAllByLabelText("Name")[1] as HTMLInputElement).value).toBe("Siti");
     expect((within(dialog).getByLabelText("Postcode") as HTMLInputElement).value).toBe("11900");
     expect(put).not.toHaveBeenCalled();

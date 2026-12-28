@@ -1,6 +1,9 @@
-import { tms } from "../../lib/tmsClient";
+import { tms, TmsError } from "../../lib/tmsClient";
 
 const RETRY_MINUTES = { least: 30, most: 1440 } as const;
+const LONGEST: Record<Exclude<keyof WarehouseForm, "senderPostcode">, number> = {
+  senderName: 64, senderPhone: 30, senderAddress: 256, deliveryManName: 64, deliveryManPhone: 30,
+};
 
 /** What the company sets for itself. The TMS may add fields; a save sends back the ones this page does not know. */
 export interface CompanyCourierSettings {
@@ -94,9 +97,10 @@ export function sameForm(a: WarehouseForm, b: WarehouseForm): boolean {
   return (Object.keys(left) as Array<keyof WarehouseForm>).every((field) => left[field] === right[field]);
 }
 
-/** What is missing in the form, by field. The TMS checks the phone numbers and says what is wrong with them. */
+/** What is missing or too long in the form, by field. The TMS checks the phone numbers and says what is wrong with them. */
 export function formProblems(form: WarehouseForm): FormProblems {
-  const { senderName, senderPhone, senderAddress, senderPostcode, deliveryManName, deliveryManPhone } = trimmed(form);
+  const details = trimmed(form);
+  const { senderName, senderPhone, senderAddress, senderPostcode, deliveryManName, deliveryManPhone } = details;
   const problems: FormProblems = {};
   if (!senderName) problems.senderName = "Enter the sender's name.";
   if (!senderPhone) problems.senderPhone = "Enter the sender's phone.";
@@ -104,12 +108,25 @@ export function formProblems(form: WarehouseForm): FormProblems {
   if (!/^\d{5}$/.test(senderPostcode)) problems.senderPostcode = "The postcode must be 5 digits.";
   if (deliveryManPhone && !deliveryManName) problems.deliveryManName = "Enter a name too, or clear the phone.";
   if (deliveryManName && !deliveryManPhone) problems.deliveryManPhone = "Enter a phone too, or clear the name.";
+  for (const field of Object.keys(LONGEST) as Array<keyof typeof LONGEST>) {
+    const { length } = details[field];
+    if (length > LONGEST[field]) problems[field] = `Use at most ${LONGEST[field]} characters. This has ${length}.`;
+  }
   return problems;
+}
+
+async function readBeforeSaving<T>(reading: Promise<T>): Promise<T> {
+  try {
+    return await reading;
+  } catch (error) {
+    if (!(error instanceof TmsError) || !error.transient) throw error;
+    throw new TmsError("The connection was lost before anything was sent. Please try again.", { status: error.status, code: error.code, transient: false });
+  }
 }
 
 /** Saves the retry time over the settings as they are now, unless somebody changed that time since `opened`. */
 export async function saveRetryMinutes(opened: CompanyCourierSettings, minutes: number): Promise<CompanyCourierSettings> {
-  const latest = await getCompanySettings(null);
+  const latest = await readBeforeSaving(getCompanySettings(null));
   if (latest.bookingRetryMinutes === minutes && latest.updatedAt !== null) return latest;
   if (latest.bookingRetryMinutes !== opened.bookingRetryMinutes) {
     throw new ChangedMeanwhile(`This was changed to ${latest.bookingRetryMinutes} minutes after you opened the page.`, latest);
@@ -120,7 +137,7 @@ export async function saveRetryMinutes(opened: CompanyCourierSettings, minutes: 
 
 /** Saves one warehouse, unless somebody changed it since `opened`. */
 export async function saveWarehouse(opened: WarehouseCourierSettings, form: WarehouseForm): Promise<WarehouseCourierSettings> {
-  const latest = (await getWarehouseSettings(null)).find(({ warehouseId }) => warehouseId === opened.warehouseId);
+  const latest = (await readBeforeSaving(getWarehouseSettings(null))).find(({ warehouseId }) => warehouseId === opened.warehouseId);
   if (!latest) throw new Error("This warehouse is no longer in the list. Please refresh the page.");
   if (sameForm(formOf(latest), form)) return latest;
   if (!sameForm(formOf(latest), formOf(opened))) {

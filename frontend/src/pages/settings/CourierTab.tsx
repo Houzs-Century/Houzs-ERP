@@ -61,7 +61,7 @@ function SaveFailed({ error, onLoadLatest }: { error: unknown; onLoadLatest: () 
   return (
     <Notice
       title={unsure ? "Not confirmed." : "Not saved."}
-      action={error instanceof ChangedMeanwhile ? <Button variant="secondary" onClick={onLoadLatest}>Load the new details</Button> : null}
+      action={error instanceof ChangedMeanwhile ? <Button type="button" variant="secondary" onClick={onLoadLatest}>Load the new details</Button> : null}
     >
       {wordsOf(error)}
     </Notice>
@@ -285,27 +285,27 @@ function WarehouseDialog({ warehouse, onStored, onClose }: { warehouse: Warehous
         {save.isError && <SaveFailed error={save.error} onLoadLatest={loadLatest} />}
         <fieldset className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
           <legend className="mb-3 text-[12px] font-semibold text-ink">Sender on the label</legend>
-          <Field label="Name" maxLength={64} {...input("senderName")} />
-          <Field label="Phone" type="tel" maxLength={30} {...input("senderPhone")} />
-          <Field label="Address" multiline maxLength={256} {...input("senderAddress")} />
-          <Field label="Postcode" inputMode="numeric" maxLength={5} {...input("senderPostcode")} />
+          <Field label="Name" {...input("senderName")} />
+          <Field label="Phone" type="tel" {...input("senderPhone")} />
+          <Field label="Address" multiline {...input("senderAddress")} />
+          <Field label="Postcode" inputMode="numeric" {...input("senderPostcode")} />
         </fieldset>
         <fieldset className="grid gap-x-4 gap-y-3 border-t border-border-subtle pt-4 sm:grid-cols-2">
           <legend className="float-left mb-3 w-full text-[12px] font-semibold text-ink sm:col-span-2">SPX delivery man <span className="font-normal text-ink-muted">(optional)</span></legend>
-          <Field label="Name" maxLength={64} {...input("deliveryManName")} />
-          <Field label="Phone" type="tel" maxLength={30} {...input("deliveryManPhone")} />
+          <Field label="Name" {...input("deliveryManName")} />
+          <Field label="Phone" type="tel" {...input("deliveryManPhone")} />
         </fieldset>
       </form>
     </Panel>
   );
 }
 
-function Field({ id, label, value, problem, disabled, onChange, maxLength, multiline = false, type = "text", inputMode }: {
+function Field({ id, label, value, problem, disabled, onChange, multiline = false, type = "text", inputMode }: {
   id: string; label: string; value: string; problem: string | null; disabled: boolean; onChange: (value: string) => void;
-  maxLength: number; multiline?: boolean; type?: "text" | "tel"; inputMode?: "numeric";
+  multiline?: boolean; type?: "text" | "tel"; inputMode?: "numeric";
 }) {
   const shared = {
-    id, value, disabled, maxLength, "aria-invalid": problem !== null, "aria-describedby": problem ? `${id}-problem` : undefined,
+    id, value, disabled, "aria-invalid": problem !== null, "aria-describedby": problem ? `${id}-problem` : undefined,
     className: cn(FIELD, multiline ? "resize-y py-2" : "h-9", problem ? "border-err" : "border-border"),
   };
   return (

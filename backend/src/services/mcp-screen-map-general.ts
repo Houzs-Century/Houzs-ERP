@@ -368,7 +368,7 @@ export const GENERAL_SCREENS: ScreenPage[] = [
     title: "Settings",
     purpose: "System configuration for admins: AutoCount connection test, sync status and retries, email notification switches, company branding printed on documents, the document-type registry, the courier settings, and the activity log of every sync and scheduled job. A person who may change SCM settings but has no settings page access sees only the Courier tab.",
     sidebar: "Settings",
-    gate: { kind: "page", page: "settings", minLevel: "full" },
+    gate: { kind: "page", page: "settings", minLevel: "full", allowCapability: "scm.courierSettings.open" },
     keywords: ["settings", "configuration", "branding", "email settings", "设置", "配置", "tetapan"],
     sections: ["Filtered (cron)", "Full Refresh", "Email Notifications", "Company Identity", "Whole company", "Warehouses"],
     tabs: ["Connection", "Sync", "Email", "Branding", "Documents", "Courier", "Activity Log"],
