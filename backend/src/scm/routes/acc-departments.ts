@@ -528,7 +528,7 @@ type RebateRead = { rule: SupplierRebateRule; months: RebateMonth[]; displayLine
 async function rebatesOf(sb: any, companyId: number, setup: Setup, r: Range): Promise<{ ok: true; reads: RebateRead[] } | Failed> {
   const reads: RebateRead[] = [];
   for (const rule of setup.supplierRebates) {
-    const got = await loadRebateInputs(sb, companyId, rule, r.from, r.to);
+    const got = await loadRebateInputs(sb, companyId, rule, r.from, r.to, true);
     if (!got.ok) return { ok: false, what: `${rule.label} rebates`, reason: got.reason };
     reads.push({
       rule,
@@ -746,6 +746,7 @@ export type PerformanceColumns = {
   homeOf: (code: string) => DeptColumn;
   labels: Array<{ key: DeptColumn; label: string }>;
   teams: GaTeams['parts'];
+  rebates: Array<Pick<RebateRead, 'rule' | 'months'>>;
 };
 const teamPartsOf = (ctx: Ctx): GaTeams['parts'] => {
   const { byCode, payroll } = chartOf(ctx.setup.chart);
@@ -780,6 +781,7 @@ export async function performanceColumnsOver(c: any, companyId: number, from: st
       homeOf: (code) => (moved.has(code) ? 'setupDismantle' : deptOfAccount(byCode.get(code), setup.plan) ?? 'none'),
       labels: [...keys, 'none' as const].map((key) => ({ key, label: columnLabel(key) })),
       teams: teamPartsOf(ctx),
+      rebates: (ctx.rebates ?? []).map(({ rule, months }) => ({ rule, months })),
     },
   };
 }

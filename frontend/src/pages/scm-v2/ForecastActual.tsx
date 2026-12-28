@@ -27,7 +27,8 @@
 // from the orders, part by part in "How sales are worked out", every other line
 // from the last 3 finished months. New orders, the deposit % and the
 // no-delivery-date % are typed over there like any line; Auto on a month's head
-// switches it off.
+// switches it off. A supplier's rebates follow what is bought from it that month
+// (owner 2026-12-28), typed or shared out above.
 //
 // By department (owner 2026-12-21: 然后actual P&L 也要有department P&L，总之
 // forecast performance P&L有的actual这里也要有哦): All departments, the departments
@@ -149,7 +150,7 @@ export function supplierRowsFor(code: string, list: readonly ForecastSupplier[],
 }
 
 const noteOf = (window: readonly string[], bought: readonly string[]): string => 'From this month on, every month is worked out by itself: its sales from the orders (How sales are worked out), '
-  + 'the cost of goods, commission and merchandise at their share of the sales over the last 3 finished months, every other line at its 3-month average. '
+  + 'the cost of goods, commission and merchandise at their share of the sales over the last 3 finished months, a supplier’s rebates by its terms on what is bought from it that month, every other line at its 3-month average. '
   + 'Whatever is typed wins, a line or a driver; untick Auto on a month to keep it to what is typed. '
   + 'Sales lines take an amount; every other line takes a % of that month’s sales — a purchase line, of its own group’s sales — or an amount. '
   + 'Type in either box: the one you typed is kept and the other shows what it implies, in grey. '
@@ -236,7 +237,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
   const horizon = useMemo(() => new Set(inputs?.horizon ?? []), [inputs]);
   const today = todayMyt();
   const current = today.slice(0, 7);
-  const base = useMemo(() => effectiveForecast(typed.grid, typed.autoFill, typed.drivers, inputs, accounts), [typed, inputs, accounts]);
+  const base = useMemo(() => effectiveForecast(typed.grid, typed.autoFill, typed.drivers, inputs, accounts, typed.sup, purchases), [typed, inputs, accounts, purchases]);
   const held = useMemo(() => [...new Set([typed.grid, typed.sup, typed.departments].flatMap((g) => Object.keys(g)).concat([...horizon]))].sort(), [typed, horizon]);
   const months = useMemo(() => held.filter((m) => m >= current), [held, current]);
 
@@ -266,9 +267,10 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
   const backAt = useMemo(() => new Map([...beside.forecasts].flatMap(([m, { now, kept }]) => (now && kept ? [[m, keptAt(kept, now.total.salesSen, split)] as const] : []))), [beside.forecasts, split]);
   const autoMonths = useMemo(() => new Map(base.autoMonths.flatMap((m) => base.revenue?.months.filter((r) => r.month === m).map((r) => [m, r] as const) ?? [])), [base]);
   const timedSales = byDept?.timedSales ?? base.timedSales;
+  const rebates = byDept?.rebates ?? base.rebates;
   const workedAt = useMemo(
-    () => new Map(inputs ? [...autoMonths].map(([m, r]) => [m, workedOut(r.revenueSen, views[m]?.salesSen ?? 0, inputs.profile, inputs.window, accounts)] as const) : []),
-    [inputs, autoMonths, views, accounts],
+    () => new Map(inputs ? [...autoMonths].map(([m, r]) => [m, workedOut(r.revenueSen, views[m]?.salesSen ?? 0, inputs.profile, rebates[m] ?? [], inputs.window, accounts)] as const) : []),
+    [inputs, autoMonths, views, rebates, accounts],
   );
 
   const gone = (key: string): boolean => key < current && columnOf(key).kind === 'forecast';

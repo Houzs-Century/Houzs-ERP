@@ -13,9 +13,10 @@
 import { describe, expect, test } from 'vitest';
 import {
   displayPoLines, displayPoWorking, isDisplayDiscountLine, parseSupplierRebates, readSupplierRebateRules, rebateFigures,
-  rebateLineKind, rebateMonths, rebateWorking, tierBp,
+  rebateLineKind, rebateMonths, rebateWorking,
   type RebateDisplayNote, type RebatePoLine, type RebatePurchaseLine, type SupplierRebateRule,
 } from './supplier-rebates';
+import { tierBp } from '../shared/forecast-rebates';
 
 const RULE: SupplierRebateRule = {
   supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1200, namedWords: ['ALPHA', 'BETA'], accessoryWords: ['PILLOW'],

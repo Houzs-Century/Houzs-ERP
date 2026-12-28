@@ -67,12 +67,13 @@ const AUTO: AutoInputs = {
   profile: {
     salesWeights: { '500-0001': 1_000, '503-0000': 50, '511-0000': -30 }, bp: { '601-0001': 3921.5, '900-C001': 980.4 },
     averageSen: { '590-0000': 20_000, '900-S001': 100_000, '950-0000': 7_003 },
+    rebates: [],
   },
 };
 const keptOf = (typed: Partial<PastTyped>): DepartmentMonth => {
   const t = { lines: {}, suppliers: {}, departments: {}, ...typed };
-  const base = effectiveForecast({ [OCT]: t.lines }, {}, {}, AUTO, ACCS);
-  const got = withDepartments(base, { [OCT]: t.lines }, { [OCT]: t.departments }, { [OCT]: t.suppliers }, AUTO, ACCS, SHARES);
+  const base = effectiveForecast({ [OCT]: t.lines }, {}, {}, AUTO, ACCS, { [OCT]: t.suppliers }, BOUGHT);
+  const got = withDepartments(base, { [OCT]: t.lines }, { [OCT]: t.departments }, { [OCT]: t.suppliers }, AUTO, ACCS, BOUGHT, SHARES);
   return actualDepartmentMonth(got.grid[OCT]!, t.suppliers, t.departments, got.usual[OCT] ?? {}, ACCS, BOUGHT, SHARES);
 };
 const KEPT = keptOf({});
