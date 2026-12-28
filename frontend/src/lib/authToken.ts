@@ -6,6 +6,7 @@ export const AUTH_TOKEN_KEY = "auth:token";
  *  the token's DB path. */
 export const AUTH_PASS_KEY = "auth:pass";
 const LOCAL_TOKEN_SUPPRESSED_KEY = "auth:local-token-suppressed";
+const SIGNED_OUT_KEY = "auth:signed-out";
 
 export type AuthTokenChangeSource = "same-tab" | "storage";
 type AuthTokenListener = (token: string, source: AuthTokenChangeSource) => void;
@@ -55,6 +56,20 @@ export function authTokenIsPersistent(): boolean {
   }
 }
 
+export function markSignedOut(): void {
+  try {
+    if (authTokenIsPersistent()) localStorage.setItem(SIGNED_OUT_KEY, "1");
+  } catch {}
+}
+
+export function wasSignedOut(): boolean {
+  try {
+    return localStorage.getItem(SIGNED_OUT_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** Store a token in exactly one backing store, then notify session-scoped caches. */
 export function writeAuthToken(token: string, persistent = true): void {
   try {
@@ -62,6 +77,7 @@ export function writeAuthToken(token: string, persistent = true): void {
       localStorage.setItem(AUTH_TOKEN_KEY, token);
       sessionStorage.removeItem(AUTH_TOKEN_KEY);
       sessionStorage.removeItem(LOCAL_TOKEN_SUPPRESSED_KEY);
+      localStorage.removeItem(SIGNED_OUT_KEY);
     } else {
       sessionStorage.setItem(AUTH_TOKEN_KEY, token);
       sessionStorage.setItem(LOCAL_TOKEN_SUPPRESSED_KEY, "1");

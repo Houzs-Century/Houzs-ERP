@@ -3,6 +3,8 @@ import { hasUnsavedWork, onUnsavedWorkReleased } from "../lib/unsavedWork";
 const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 const NOT_WORK = /^(hidden|submit|button|reset|image|search|file)$/;
 const OVERLAYS = '.sheet-bd, [role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open]';
+const TYPED = /^(text|number|tel|email|url)$/;
+const LOOKUP = /^\s*(search|filter|find)/i;
 const SHUT = '[aria-hidden="true"], [hidden], .translate-x-full';
 
 const fields = new Map<HTMLElement, { before: string; edited: boolean }>();
@@ -52,10 +54,22 @@ export function watchFields(): () => void {
   };
 }
 
-function hasTypedText(): boolean {
+function isFormText(el: HTMLElement): boolean {
+  if (el instanceof HTMLSelectElement) return false;
+  if (el instanceof HTMLInputElement && !TYPED.test(el.type)) return false;
+  return !LOOKUP.test(el.getAttribute("placeholder") || el.getAttribute("aria-label") || "");
+}
+
+/** True when a field of a form, not a search box or a filter, holds new text. */
+export function hasTypedFormText(): boolean {
+  return hasTypedText(isFormText);
+}
+
+function hasTypedText(counts: (el: HTMLElement) => boolean = () => true): boolean {
   let typed = false;
   fields.forEach(({ before, edited }, el) => {
     if (!el.isConnected) fields.delete(el);
+    else if (!counts(el)) return;
     else if (valueOf(el) !== before || (edited && el === document.activeElement)) typed = true;
   });
   return typed;

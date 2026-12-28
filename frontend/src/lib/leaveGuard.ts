@@ -6,6 +6,18 @@ let asker: Asker | null = null;
 let onBack: ((e: PopStateEvent) => void) | null = null;
 let pending: Promise<boolean> | null = null;
 let unloadAllowed = false;
+let pinned = false;
+
+export function pinPlace(): () => void {
+  pinned = true;
+  return () => {
+    pinned = false;
+  };
+}
+
+export function placePinned(): boolean {
+  return pinned;
+}
 
 /** Hold the guard until the returned release runs. Idempotent release. */
 export function holdLeaveGuard(params: readonly string[] = []): () => void {
@@ -17,7 +29,7 @@ export function holdLeaveGuard(params: readonly string[] = []): () => void {
 }
 
 export function leaveGuardActive(): boolean {
-  return holders.size > 0;
+  return pinned || holders.size > 0;
 }
 
 /** The bridge registers how to ask (the app's confirm dialog). */
@@ -46,6 +58,7 @@ export function setLeaveGuardBack(fn: ((e: PopStateEvent) => void) | null): void
  * to ask, so the move goes through rather than hanging.
  */
 export async function confirmLeaving(): Promise<boolean> {
+  if (pinned) return false;
   if (holders.size === 0 || asker === null) return true;
   pending ??= asker().finally(() => {
     pending = null;
@@ -76,4 +89,5 @@ export function resetLeaveGuardForTests(): void {
   onBack = null;
   pending = null;
   unloadAllowed = false;
+  pinned = false;
 }
