@@ -68,6 +68,8 @@ describe('NextDayPlan', () => {
       { type: 'so', id: 'SO-1', tripDate: DAY, lorryId: 'L1', driverId: 'D1', helper1Id: 'H1', stopNo: 2, etaOffsetS: 1200, legDistanceM: 2000, legDurationS: 600, tripId: 'T1' },
     ]);
     expect(notify.mock.calls[0]![0]).toMatchObject({ title: 'Run saved', tone: 'info' });
+    await waitFor(() => expect(planCalls()).toHaveLength(2));
+    expect(JSON.parse(planCalls()[1]![1].body).soDocNos).toEqual(['SO-3']);
   });
 
   it('puts a stop whose address is not on the map last on the lorry, instead of leaving it off', async () => {

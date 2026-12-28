@@ -5,6 +5,7 @@ import { Modal } from '../../vendor/scm/components/Modal';
 import { DateField } from '../../vendor/scm/components/DateField';
 import { SearchableSelect } from '../../vendor/scm/components/SearchableSelect';
 import { Button } from '../../components/Button';
+import { LoadFailed } from '../../components/LoadFailed';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { useHelpers } from '../../vendor/scm/lib/helpers-queries';
 import type { DriverRow } from '../../vendor/scm/lib/drivers-queries';
@@ -48,12 +49,14 @@ export function NextDayPlan({ date, onDate, onClose, orders, loaded, failed, sch
   const [warehouse, setWarehouse] = useState<string | null>(null);
   const [picked, setPicked] = useState<Record<string, Partial<Crew>>>({});
   const [applying, setApplying] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string[]>([]);
   const [unsaved, setUnsaved] = useState<RunMissingStops[]>([]);
 
   const day = useMemo(() => dayPlanRows(orders, date), [orders, date]);
   const depot = day.warehouses.find((w) => w.id === warehouse) ?? day.warehouses.at(0) ?? null;
   const past = date < todayIso();
-  const plan = useDayPlan(date, depot?.id ?? null, loaded && !past ? depot?.docNos ?? [] : [], applying !== null);
+  const toPlan = depot?.docNos.filter((d) => !saved.includes(d)) ?? [];
+  const plan = useDayPlan(date, depot?.id ?? null, loaded && !past ? toPlan : [], applying !== null);
   const { data: helpers = [] } = useHelpers();
   const leave = useDriverLeave();
   const locks = useDayLocks({ from: date, to: date });
@@ -89,7 +92,8 @@ export function NextDayPlan({ date, onDate, onClose, orders, loaded, failed, sch
       ...prev.map((u) => ({ ...u, stops: u.stops.filter((s) => !savedRefs.includes(s.ref) && !run.stops.includes(s)) })).filter((u) => u.stops.length > 0),
       ...(tripId && left.length > 0 ? [{ ...run, stops: left, tripId }] : []),
     ]);
-    setPicked(({ [key]: _saved, ...rest }) => rest);
+    setSaved((prev) => [...prev, ...savedRefs]);
+    setPicked(({ [key]: _applied, ...rest }) => rest);
     setApplying(null);
     void notify({
       title: failed.length > 0 ? 'Some stops were not saved' : 'Run saved',
@@ -150,11 +154,9 @@ export function NextDayPlan({ date, onDate, onClose, orders, loaded, failed, sch
       {past ? <p>This date has passed. Pick today or a later day.</p>
         : failed && !loaded ? <p role="alert">Some orders could not be loaded, so no plan was made. Close this and refresh the board.</p>
         : !loaded ? <p role="status">Loading the orders...</p>
-        : !depot ? <p>No order dated {fmtDate(date)} is waiting for a lorry.</p>
+        : toPlan.length === 0 ? <p>No order dated {fmtDate(date)} is waiting for a lorry.</p>
         : plan.isError ? (
-          <p role="alert">The plan could not be made: {plan.error.message}{' '}
-            <button type="button" onClick={() => void plan.refetch()} style={{ textDecoration: 'underline' }}>Try again</button>
-          </p>
+          <LoadFailed text={`The plan could not be made: ${plan.error.message}`} onRetry={() => void plan.refetch()} />
         ) : !r ? <p role="status">Working out the lorries...</p>
         : (
           <>

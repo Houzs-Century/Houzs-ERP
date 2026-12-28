@@ -99,6 +99,11 @@ function normPlate(p: string | null | undefined): string {
   return String(p ?? '').trim().toUpperCase().replace(/\s+/g, '');
 }
 
+/** A group no own lorry takes, and why. */
+export const overflowOf = (g: AssignGroup, reason: string): OverflowGroup => ({
+  key: g.key, date: g.date, group: g.group, orders: g.orders, sets: g.sets, revenueSen: g.revenueSen, reason,
+});
+
 /**
  * Greedily assign a lorry + driver + helper to each group. PURE — deterministic
  * for a given input (groups are processed in the order given; the caller sorts
@@ -129,7 +134,7 @@ export function assignFleet(input: {
 
   if (eligible.length === 0) {
     for (const g of groups) {
-      overflow.push({ key: g.key, date: g.date, group: g.group, orders: g.orders, sets: g.sets, revenueSen: g.revenueSen, reason: 'no dispatchable own-fleet lorry — assign a 3PL carrier' });
+      overflow.push(overflowOf(g, 'no dispatchable own-fleet lorry — assign a 3PL carrier'));
     }
     return { assignments, unassigned, overflow, excludedLorries };
   }
@@ -159,18 +164,18 @@ export function assignFleet(input: {
     const withSlot = eligible.filter((l) => loadOf(g.date, l.id).groups < maxTrips);
 
     if (withSlot.length === 0) {
-      overflow.push({ key: g.key, date: g.date, group: g.group, orders: g.orders, sets: g.sets, revenueSen: g.revenueSen, reason: 'own fleet is full for this day — assign a 3PL carrier' });
+      overflow.push(overflowOf(g, 'own fleet is full for this day — assign a 3PL carrier'));
       continue;
     }
 
     const fits = (l: AssignLorry) => !exceeds(g, ceilingsFor(l, config));
-    const roomy = withSlot.filter(fits);
-    if (config.leaveOver && roomy.length === 0 && eligible.some(fits)) {
-      overflow.push({ key: g.key, date: g.date, group: g.group, orders: g.orders, sets: g.sets, revenueSen: g.revenueSen, reason: 'the own lorries still free that day are too small' });
+    const pool = config.leaveOver && eligible.some(fits) ? withSlot.filter(fits) : withSlot;
+    if (pool.length === 0) {
+      overflow.push(overflowOf(g, 'the own lorries still free that day are too small'));
       continue;
     }
 
-    const ranked = [...(config.leaveOver && roomy.length > 0 ? roomy : withSlot)].sort((a, b) => {
+    const ranked = [...pool].sort((a, b) => {
       if (preferred) {
         if (a.id === preferred.id && b.id !== preferred.id) return -1;
         if (b.id === preferred.id && a.id !== preferred.id) return 1;

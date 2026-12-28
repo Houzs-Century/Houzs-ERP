@@ -1,4 +1,5 @@
 import { todayMyt } from './my-time';
+import type { PackLorry } from './capacity-pack';
 import type { AssignDriver, AssignHelper, AssignLorry } from './fleet-assign';
 import { loadDriverLeave, isDriverOnLeave, isHelperOnLeave } from './driver-availability';
 import { loadAvailableLorries } from './fleet-availability';
@@ -12,12 +13,12 @@ type BusyTrip = { lorry_id: string | null; driver_id: string | null; helper_1_id
 /** `lorries` = the warehouse's own lorries; one that cannot take a new run that day is not dispatchable and its
  *  `status` says why. `noDriver` = why a lorry has no driver suggested. `depotId` = the record of the depot's
  *  building that its lorries are linked to, so the run starts where they are kept. `drivers` and `helpers` = who may
- *  stand in for a lorry's own crew. `packOnly` = the only lorries to fill; null = every lorry of the warehouse. */
+ *  stand in for a lorry's own crew. `packLorries` = the only lorries to fill; null = every lorry of the warehouse. */
 export type RunFleet = {
   lorries: AssignLorry[];
   drivers: AssignDriver[];
   helpers: AssignHelper[];
-  packOnly: ReadonlySet<string> | null;
+  packLorries: PackLorry[] | null;
   noDriver: Map<string, string>;
   depotId: string | null;
 };
@@ -59,7 +60,7 @@ export async function loadDayFleet(
     const serves = link?.warehouse_ids ?? [];
     if (depotWarehouseId && serves.length > 0 && !serves.some((id) => depotRecords.includes(id))) continue;
     const busy = busyLorries.has(l.id);
-    const driver = drivers.find((d) => d.id === link?.usual_driver_id) ?? drivers.find((d) => normPlate(d.vehicle) === normPlate(l.plate));
+    const driver = drivers.find((d) => d.id === link?.usual_driver_id) ?? drivers.find((d) => d.vehicle && normPlate(d.vehicle) === normPlate(l.plate));
     const away = !driver ? 'no own driver is set for this lorry'
       : isDriverOnLeave(leave.ranges, driver.id, date) ? `${driver.name} is on leave`
       : busyDrivers.has(driver.id) ? `${driver.name} is already on another lorry` : null;
@@ -75,8 +76,7 @@ export async function loadDayFleet(
       usualHelper: helperFree ? { id: helper.id, name: helper.name } : null,
     });
   }
-  const packOnly = new Set(lorries.filter((l) => l.dispatchable).map((l) => l.id));
-  return { ok: true, fleet: { lorries, drivers: [], helpers: [], packOnly, noDriver, depotId } };
+  return { ok: true, fleet: { lorries, drivers: [], helpers: [], packLorries: lorries.filter((l) => l.dispatchable), noDriver, depotId } };
 }
 
 /** The own fleet as it stands today, any active driver or helper standing in. */
@@ -84,21 +84,25 @@ export async function loadTodayFleet(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same loose client as the sibling fleet loaders
   sb: any,
   depotWarehouseId: string | null,
-): Promise<{ ok: true; fleet: RunFleet }> {
-  const { lorries } = await loadAvailableLorries(sb, { depotWarehouseId, today: todayMyt() });
-  const { data: drivers } = await sb.from('drivers').select('id, name, vehicle').eq('active', true);
-  const { data: helpers } = await sb.from('helpers').select('id, name').eq('active', true);
+): Promise<{ ok: true; fleet: RunFleet } | { ok: false; reason: string }> {
+  const [avail, driversR, helpersR] = await Promise.all([
+    loadAvailableLorries(sb, { depotWarehouseId, today: todayMyt() }),
+    sb.from('drivers').select('id, name, vehicle').eq('active', true),
+    sb.from('helpers').select('id, name').eq('active', true),
+  ]);
+  const failed = avail.error ?? driversR.error?.message ?? helpersR.error?.message;
+  if (failed) return { ok: false, reason: failed };
   return {
     ok: true,
     fleet: {
-      lorries: lorries.map((l) => ({
+      lorries: avail.lorries.map((l) => ({
         id: l.id, plate: l.plate, dispatchable: l.dispatchable, status: l.statusLabel,
         maxSets: l.maxSets, maxRevenueSen: l.maxRevenueSen, layer: l.layer,
         driverId: l.driverId, driverName: l.driverName, usualHelper: null,
       })),
-      drivers: ((drivers ?? []) as Array<Named & { vehicle: string | null }>).map((d) => ({ id: d.id, name: d.name, vehiclePlate: d.vehicle })),
-      helpers: (helpers ?? []) as Named[],
-      packOnly: null,
+      drivers: ((driversR.data ?? []) as Array<Named & { vehicle: string | null }>).map((d) => ({ id: d.id, name: d.name, vehiclePlate: d.vehicle })),
+      helpers: (helpersR.data ?? []) as Named[],
+      packLorries: null,
       noDriver: new Map(),
       depotId: depotWarehouseId,
     },

@@ -1,3 +1,4 @@
+import { buildingKey } from '../../../../../shared/src/lib/fleet-day/building-key';
 import { latestLiveDoId } from '../../../../../shared/src/lib/fleet-day/lorry-cards';
 import type { AssignedTrip } from './delivery-zones-queries';
 import type { PlanningOrder } from './delivery-planning-queries';
@@ -25,16 +26,20 @@ export function dayPlanRows(orders: readonly PlanningOrder[], date: string): Day
   const open = day.filter((o) => !o.trip_id && o.arrangement_stage !== 'TIME_ARRANGED');
   const hasDo = (o: PlanningOrder) => (o.split_part ? o.split_part === 'do' && !!o.row_do_id : latestLiveDoId(o) !== null);
   const rows = open.filter((o) => o.warehouse_id);
-  const byWarehouse = new Map<string, PlanWarehouse>();
+  const buildings = new Map<string, PlanningOrder[]>();
   for (const o of rows) {
-    const id = o.warehouse_id ?? '';
-    const building = o.warehouse_name?.trim().toUpperCase() || id;
-    const w = byWarehouse.get(building) ?? { id, ids: [], label: warehouseLabel({ code: o.warehouse_code, name: o.warehouse_name }) ?? id, docNos: [] };
-    byWarehouse.set(building, { ...w, ids: uniq([...w.ids, id]), docNos: uniq([...w.docNos, o.so_doc_no]) });
+    const key = buildingKey(o.warehouse_id ?? '', o.warehouse_name);
+    buildings.set(key, [...(buildings.get(key) ?? []), o]);
   }
+  const warehouses = [...buildings.values()].map((group): PlanWarehouse => ({
+    id: group[0].warehouse_id ?? '',
+    ids: uniq(group.map((o) => o.warehouse_id ?? '')),
+    label: warehouseLabel({ code: group[0].warehouse_code, name: group[0].warehouse_name }) ?? group[0].warehouse_id ?? '',
+    docNos: uniq(group.map((o) => o.so_doc_no)),
+  }));
   return {
     rows,
-    warehouses: [...byWarehouse.values()].sort((a, b) => b.docNos.length - a.docNos.length || a.label.localeCompare(b.label)),
+    warehouses: warehouses.sort((a, b) => b.docNos.length - a.docNos.length || a.label.localeCompare(b.label)),
     noDeliveryOrder: new Set(rows.filter((o) => !hasDo(o)).map((o) => o.so_doc_no)),
     noWarehouse: uniq(open.filter((o) => !o.warehouse_id).map((o) => o.so_doc_no)),
     onLorry: uniq(day.filter((o) => !open.includes(o)).map((o) => o.so_doc_no)).length,

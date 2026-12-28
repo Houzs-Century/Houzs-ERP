@@ -28,8 +28,7 @@ import { buildPlanBody, planWithQuota } from '../lib/geoapify-plan';
 import { timeToMinutes, minutesToTime } from '../lib/propose-route';
 import { buildSequenceProposal, type SequenceStopInput } from '../lib/sequence-stops';
 import { addressKey, mergePackOrders, expandPack, mergeStops, expandSequence, expandRefs } from '../lib/same-address';
-import { loadAvailableLorries } from '../lib/fleet-availability';
-import { assignFleet, type AssignGroup } from '../lib/fleet-assign';
+import { assignFleet, overflowOf, type AssignGroup } from '../lib/fleet-assign';
 import { loadDriverLeave } from '../lib/driver-availability';
 import { loadDayFleet, loadTodayFleet } from '../lib/day-plan-fleet';
 import { estimateMatrix } from '../lib/estimate-matrix';
@@ -254,13 +253,42 @@ const soAddressParts = (row: Record<string, unknown>) => ({
   country: (row.customerCountry ?? row.customer_country ?? null) as string | null,
 });
 
+async function loadDepotPackLorries(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same loose client as loadAndPack
+  sb: any,
+  depotWarehouseId: string | null,
+): Promise<{ ok: true; lorries: PackLorry[] } | { ok: false; reason: string }> {
+  let lq = sb.from('lorries')
+    .select('id, plate, active, is_internal, warehouse_id, max_sets, max_revenue_sen, capacity_layer')
+    .eq('active', true)
+    .eq('is_internal', true)
+    .order('plate');
+  if (depotWarehouseId) lq = lq.or(`warehouse_ids.eq.{},warehouse_ids.cs.{${depotWarehouseId}}`);
+  const { data: lorryRows, error: lorryErr } = await lq;
+  if (lorryErr) return { ok: false, reason: lorryErr.message };
+  const lorries = ((lorryRows ?? []) as Array<Record<string, unknown>>).map((row): PackLorry => {
+    const layerRaw = String((row.capacityLayer ?? row.capacity_layer ?? 'SETS')).toUpperCase();
+    const layer: CapacityLayer = (CAP_LAYERS.has(layerRaw) ? layerRaw : 'SETS') as CapacityLayer;
+    const ms = row.maxSets ?? row.max_sets;
+    const mr = row.maxRevenueSen ?? row.max_revenue_sen;
+    return {
+      id: String(row.id),
+      plate: String(row.plate ?? ''),
+      maxSets: ms == null ? null : Number(ms),
+      maxRevenueSen: mr == null ? null : Number(mr),
+      layer,
+    };
+  });
+  return { ok: true, lorries };
+}
+
 async function loadAndPack(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   c: any,
-  params: { soDocNos: string[]; depotWarehouseId: string | null; startDate: string; defaultMaxSets: number; defaultMaxRevenueSen: number; onlyLorryIds: ReadonlySet<string> | null },
+  params: { soDocNos: string[]; depotWarehouseId: string | null; startDate: string; defaultMaxSets: number; defaultMaxRevenueSen: number; lorries: PackLorry[] | null },
 ): Promise<{ ok: true; ctx: PackContext } | { ok: false; status: 500; error: string; reason: string }> {
   const sb = c.get('supabase');
-  const { soDocNos, depotWarehouseId, startDate, defaultMaxSets, defaultMaxRevenueSen, onlyLorryIds } = params;
+  const { soDocNos, depotWarehouseId, startDate, defaultMaxSets, defaultMaxRevenueSen } = params;
 
   const { data: mapRows } = await paginateAll<MapRow>((from, to) =>
     scopeToCompany(sb.from('delivery_zone_postcodes').select(MAP_COLS), c).order('id').range(from, to),
@@ -317,28 +345,9 @@ async function loadAndPack(
     linesByDoc.set(dn, arr);
   }
 
-  let lq = sb.from('lorries')
-    .select('id, plate, active, is_internal, warehouse_id, max_sets, max_revenue_sen, capacity_layer')
-    .eq('active', true)
-    .eq('is_internal', true)
-    .order('plate');
-  if (depotWarehouseId && !onlyLorryIds) lq = lq.or(`warehouse_ids.eq.{},warehouse_ids.cs.{${depotWarehouseId}}`);
-  const { data: lorryRows, error: lorryErr } = await lq;
-  if (lorryErr) return { ok: false, status: 500, error: 'load_failed', reason: lorryErr.message };
-  const lorries: PackLorry[] = ((lorryRows ?? []) as Array<Record<string, unknown>>).filter((l) => !onlyLorryIds || onlyLorryIds.has(String(l.id))).map((l) => {
-    const row = l;
-    const layerRaw = String((row.capacityLayer ?? row.capacity_layer ?? 'SETS')).toUpperCase();
-    const layer: CapacityLayer = (CAP_LAYERS.has(layerRaw) ? layerRaw : 'SETS') as CapacityLayer;
-    const ms = row.maxSets ?? row.max_sets;
-    const mr = row.maxRevenueSen ?? row.max_revenue_sen;
-    return {
-      id: String(row.id),
-      plate: String(row.plate ?? ''),
-      maxSets: ms == null ? null : Number(ms),
-      maxRevenueSen: mr == null ? null : Number(mr),
-      layer,
-    };
-  });
+  const own = params.lorries ? { ok: true as const, lorries: params.lorries } : await loadDepotPackLorries(sb, depotWarehouseId);
+  if (!own.ok) return { ok: false, status: 500, error: 'load_failed', reason: own.reason };
+  const { lorries } = own;
 
   const orders: PackOrder[] = [];
   const unzoned: Array<{ ref: string; debtorName: string | null; reason: string }> = [];
@@ -391,7 +400,7 @@ deliveryZones.post('/propose', async (c) => {
   const defaultMaxSets = parsed.data.defaultMaxSets ?? DEFAULT_CAPACITY.defaultMaxSets;
   const defaultMaxRevenueSen = parsed.data.defaultMaxRevenueSen ?? DEFAULT_CAPACITY.defaultMaxRevenueSen;
 
-  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets, defaultMaxRevenueSen, onlyLorryIds: null });
+  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets, defaultMaxRevenueSen, lorries: null });
   if (!packed.ok) return c.json({ error: packed.error, reason: packed.reason }, packed.status);
   const { ctx } = packed;
 
@@ -451,8 +460,9 @@ async function geocodeDepot(sb: Sb, env: Env, depotWarehouseId: string): Promise
 async function geocodeStops(sb: Sb, env: Env, stops: ReadonlyArray<{ ref: string; address: string }>) {
   const found = new Map<string, { lat: number; lng: number }>();
   const ungeocoded: string[] = [];
-  for (const s of stops) {
-    const hit = s.address.trim() ? await geocodeAddressCached(sb, env, s.address) : null;
+  const hits = await Promise.all(stops.map((s) => (s.address.trim() ? geocodeAddressCached(sb, env, s.address) : null)));
+  for (const [i, s] of stops.entries()) {
+    const hit = hits[i];
     if (hit) found.set(s.ref, { lat: hit.lat, lng: hit.lng });
     else ungeocoded.push(s.ref);
   }
@@ -498,7 +508,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
   if (!read.ok) return c.json({ error: 'load_failed', reason: read.reason }, 500);
   const { fleet } = read;
 
-  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets, defaultMaxRevenueSen, onlyLorryIds: fleet.packOnly });
+  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets, defaultMaxRevenueSen, lorries: fleet.packLorries });
   if (!packed.ok) return c.json({ error: packed.error, reason: packed.reason }, packed.status);
   const { ctx } = packed;
 
@@ -517,7 +527,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
     });
   }
   groups.sort((a, b) => (b.sets - a.sets) || (b.revenueSen - a.revenueSen) || a.key.localeCompare(b.key));
-  const pastDay = dayPlan ? groups.filter((g) => g.date !== startDate) : [];
+  const onDay = (g: AssignGroup) => !dayPlan || g.date === startDate;
 
   const groupDates = groups.map((g) => g.date).filter((d) => ISO_DATE.test(d));
   const leaveFrom = groupDates.length ? groupDates.reduce((m, d) => (d < m ? d : m), groupDates[0]) : startDate;
@@ -536,7 +546,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
     .filter((l) => !depotWarehouseId || l.warehouseId == null || l.warehouseId === depotWarehouseId);
 
   const assigned = assignFleet({
-    groups: groups.filter((g) => !pastDay.includes(g)),
+    groups: groups.filter(onDay),
     lorries: fleet.lorries,
     drivers: fleet.drivers,
     helpers: fleet.helpers,
@@ -644,7 +654,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
     excludedHelpers,
     overflow: [
       ...assigned.overflow,
-      ...pastDay.map((g) => ({ key: g.key, date: startDate, group: g.group, orders: g.orders, sets: g.sets, revenueSen: g.revenueSen, reason: 'own lorries are full on this day' })),
+      ...groups.filter((g) => !onDay(g)).map((g) => overflowOf({ ...g, date: startDate }, 'own lorries are full on this day')),
     ],
     carriers,
     unassigned: [
@@ -668,7 +678,7 @@ deliveryZones.post('/geoapify-plan', async (c) => {
   const startDate = parsed.data.startDate ?? todayMY();
   const refuse = (reason: string) => c.json({ configured: true, ok: false, reason });
 
-  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets: parsed.data.defaultMaxSets ?? DEFAULT_CAPACITY.defaultMaxSets, defaultMaxRevenueSen: parsed.data.defaultMaxRevenueSen ?? DEFAULT_CAPACITY.defaultMaxRevenueSen, onlyLorryIds: null });
+  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets: parsed.data.defaultMaxSets ?? DEFAULT_CAPACITY.defaultMaxSets, defaultMaxRevenueSen: parsed.data.defaultMaxRevenueSen ?? DEFAULT_CAPACITY.defaultMaxRevenueSen, lorries: null });
   if (!packed.ok) return c.json({ error: packed.error, reason: packed.reason }, packed.status);
   const { ctx } = packed;
   if (!depotWarehouseId) return refuse('pick a depot warehouse to plan from');

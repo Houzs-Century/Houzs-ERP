@@ -166,6 +166,10 @@ describe('POST /delivery-zones/sequence-assign with dayPlan', () => {
     expect((await plan({}, { failing: 'trips' })).status).toBe(500);
   });
 
+  it('without dayPlan a failed read of the drivers is an error too', async () => {
+    expect((await plan({}, { failing: 'drivers', body: { dayPlan: false } })).status).toBe(500);
+  });
+
   it('without dayPlan the road matrix is still asked for', async () => {
     travelTimeMatrix.mockResolvedValue({ configured: true, ok: false, reason: 'x', durationSeconds: [], distanceMetres: [] });
     await plan({}, { body: { dayPlan: false } });

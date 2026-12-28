@@ -128,9 +128,8 @@ export function useProposeDelivery() {
 }
 
 
-/** `dayPlan` = plan `startDate` only, with the own lorries and crew still free that day and estimated roads. */
 export type SequenceAssignBody = {
-  soDocNos: string[];
+  soDocNos: readonly string[];
   depotWarehouseId?: string | null;
   startDate?: string;
   departTime?: string;
@@ -139,6 +138,7 @@ export type SequenceAssignBody = {
   maxTripsPerLorryPerDay?: number;
 };
 
+/** `dayPlan` = plan `startDate` only, with the own lorries and crew still free that day and estimated roads. */
 export type SequenceAssignRequest = SequenceAssignBody & { dayPlan: boolean };
 
 export type AssignedSequenceStop = {
@@ -241,7 +241,7 @@ export function useDayPlan(date: string, depotWarehouseId: string | null, soDocN
     queryKey: ['delivery-day-locks', 'day-plan', date, depotWarehouseId, soDocNos.join(',')],
     enabled: soDocNos.length > 0 && depotWarehouseId != null && !paused,
     queryFn: () => authedFetch<SequenceAssignResponse>('/delivery-zones/sequence-assign', {
-      method: 'POST', body: JSON.stringify({ soDocNos, depotWarehouseId, startDate: date, dayPlan: true } satisfies Omit<SequenceAssignRequest, 'soDocNos'> & { soDocNos: readonly string[] }),
+      method: 'POST', body: JSON.stringify({ soDocNos, depotWarehouseId, startDate: date, dayPlan: true } satisfies SequenceAssignRequest),
     }),
     placeholderData: (prev) => (paused ? prev : undefined),
     staleTime: 60_000,
