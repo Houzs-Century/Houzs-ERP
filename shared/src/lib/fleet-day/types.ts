@@ -227,4 +227,4 @@ export type FleetDayResponse = {
 };
 
 /** The driver master fields the lorry cards read (a subset of the /drivers row). */
-export type FleetDayDriver = { id: string; phone: string; ic_number: string | null };
+export type FleetDayDriver = { id: string; name: string; full_name?: string | null; phone: string; ic_number: string | null };

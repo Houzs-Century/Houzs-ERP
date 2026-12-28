@@ -82,7 +82,7 @@ export async function ownServiceAndProjectRowKeys(
   projectCrewById: ReadonlyMap<number, ProjectCrewRow>,
   scope: { driverIds: ReadonlySet<string>; helperIds: ReadonlySet<string>; lorryPlates?: ReadonlySet<string> },
   userId: number,
-  userName: string | null,
+  crewNames: readonly string[],
   rows: Array<{ row_type: string; so_doc_no: string; assr_id?: number | null; job_kind?: string | null; dp_job_type?: string | null }>,
 ): Promise<Set<string>> {
   const own = new Set<string>();
@@ -123,7 +123,7 @@ export async function ownServiceAndProjectRowKeys(
     const phasesById = new Map<number, ReadonlyArray<'setup' | 'dismantle'>>();
     for (const id of ids) {
       const crew = projectCrewById.get(id);
-      phasesById.set(id, crew ? userPhasesOfProject(crew, userId, userName) : []);
+      phasesById.set(id, crew ? userPhasesOfProject(crew, userId, crewNames) : []);
     }
     for (const r of projectRows) {
       const [id, leg] = r.so_doc_no.slice(4).split('#');

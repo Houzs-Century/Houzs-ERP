@@ -83,6 +83,7 @@ import { loadPeopleNames } from "../services/peopleNames";
 import { refuseForeignChild, refuseForeignProject, refuseProjectFileKey } from "./lib/project-company-gate";
 import { isProjectPhaseKey } from "../lib/served-file";
 import { calendarCrewScope } from "./lib/calendar-visibility";
+import { crewNamesOfUser } from "../services/crewNames";
 import { masterPostcodeError } from "../scm/shared/master-postcode-rule";
 import { readMarkStamp } from "./notifications";
 import { NOT_A_LOGO, NOT_A_PICTURE, pictureTypeOf } from "../lib/file-content";
@@ -1009,6 +1010,7 @@ app.get("/", requirePageAccess("projects.list"), async (c) => {
       pendingSalesAttending = true;
     } else if (r === "manager") pendingTitle = "Agreement / Quotation";
   }
+  const assignedToMe = !pendingDefectReview && (isCrewScopedUser(user) || c.req.query("assigned_to_me") === "1");
   const result = await listProjects(c.env, {
     company_id: activeCompanyId(c),
     with_pnl: !financeHiddenForUser(user),
@@ -1059,14 +1061,8 @@ app.get("/", requirePageAccess("projects.list"), async (c) => {
     // The defect-review lane (Storekeeper Supervisor, owner 2026-08-07) is NOT
     // crew-caged: skip the forced assigned-to-me filter so Shukor sees every
     // event with a fresh defect, not only the ones he is crewed on.
-    assigned_user_id:
-      !pendingDefectReview && (isCrewScopedUser(user) || c.req.query("assigned_to_me") === "1")
-        ? user?.id
-        : undefined,
-    assigned_user_name:
-      !pendingDefectReview && (isCrewScopedUser(user) || c.req.query("assigned_to_me") === "1")
-        ? user?.name ?? undefined
-        : undefined,
+    assigned_user_id: assignedToMe ? user?.id : undefined,
+    assigned_crew_names: assignedToMe ? await crewNamesOfUser(c.env, user?.id ?? null, user?.name ?? null) : undefined,
     // Crew list cards show the caller's own due pending tasks (owner
     // 2026-07-21): drivers/helpers/storekeepers all work the DRIVER-badged
     // items, so every crew caller gets the DRIVER titles attached per row.
@@ -4428,7 +4424,7 @@ app.get("/calendar/events", requirePageAccess("projects.calendar"), async (c) =>
   const to = c.req.query("to");
   if (!from || !to) return c.json({ error: "from & to required (YYYY-MM-DD)" }, 400);
 
-  const { scopeWhere, scopeBinds } = calendarCrewScope(c);
+  const { scopeWhere, scopeBinds } = await calendarCrewScope(c);
   const coSql = activeCompanySql(c, "p.company_id");
 
   const projects = await c.env.DB.prepare(

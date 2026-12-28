@@ -58,7 +58,7 @@ class FakeQuery {
 
 /* env.DB (the public-schema shim): answers the three reads the route makes and
    records every statement it runs. */
-function fakeDb(state: { project?: Row; assr?: Row; checklist?: Row[] }, ran: string[]) {
+function fakeDb(state: { project?: Row; assr?: Row; checklist?: Row[]; drivers: Row[] }, ran: string[]) {
   return {
     prepare(sql: string) {
       let args: unknown[] = [];
@@ -75,6 +75,7 @@ function fakeDb(state: { project?: Row; assr?: Row; checklist?: Row[] }, ran: st
           if (/FROM project_phase_photos/.test(sql)) return { results: ran.filter((r) => r.startsWith('INSERT INTO project_phase_photos')).map((r) => ({ r2_key: JSON.parse(r.split(' :: ')[1]!)[2] })) };
           if (/FROM assr_attachments/.test(sql)) return { results: (assrSvc.saveAttachment.mock.calls as unknown as unknown[][]).filter((cl) => cl[1] === args[0]).map((cl) => ({ r2_key: cl[2] })) };
           if (/FROM project_checklist/.test(sql)) return { results: (state.checklist ?? []).filter((r) => r.status !== 'done') };
+          if (/FROM scm\.drivers/.test(sql)) return { results: state.drivers.filter((r) => r.user_id === args[0]) };
           if (/FROM users/.test(sql)) return { results: args.filter((id) => id === 7).map((id) => ({ id, name: 'Faslie' })) };
           return { results: [] };
         },
@@ -126,7 +127,7 @@ function app(opts: { caps?: string[]; tripDriver?: string; project?: Row; assr?:
       id: 7, name: 'Faslie', position_name: 'Driver', department_name: 'Operation',
       permissions_set: new Set<string>(), position_capabilities: opts.caps ?? ['scm.do.dispatch'],
     }) as never);
-    (c.env as Row) = { ...(c.env as Row | undefined), DB: fakeDb({ project: opts.project, assr: opts.assr, checklist: opts.checklist }, ran) };
+    (c.env as Row) = { ...(c.env as Row | undefined), DB: fakeDb({ project: opts.project, assr: opts.assr, checklist: opts.checklist, drivers: tables.drivers! }, ran) };
     await next();
   });
   a.route('/', deliveryJobProgress);
@@ -166,6 +167,16 @@ describe('who may run a job', () => {
     const { a } = app({ project });
     expect((await post(a, '/project/9/SETUP/depart')).status).toBe(200);
     expect((await post(a, '/project/9/DISMANTLE/depart')).status).toBe(403);
+  });
+
+  test('a project leg crewed under the short Fleet name is still that driver job', async () => {
+    const project = { id: 9, dismantle_crew: JSON.stringify({ drivers: [{ name: 'Zed' }] }) };
+    const caller = { id: 7, name: 'ZEDEKIAH BIN EXAMPLE', position_name: 'Driver', department_name: 'Operation', permissions_set: new Set<string>(), position_capabilities: ['scm.do.dispatch'] };
+    const drivers = [{ id: 'drv-7', user_id: 7, name: 'Zed', full_name: 'Zedekiah Bin Example' }];
+    const { a } = app({ project, caller, drivers });
+    expect((await post(a, '/project/9/DISMANTLE/arrive')).status).toBe(200);
+    const { a: other } = app({ project, caller, drivers: [{ id: 'drv-7', user_id: 7, name: 'Yan', full_name: 'Zedekiah Bin Example' }] });
+    expect((await post(other, '/project/9/DISMANTLE/arrive')).status).toBe(403);
   });
 
   // owner 2026-11-28, one phone per lorry: a 3PL lorry account PODs a project
