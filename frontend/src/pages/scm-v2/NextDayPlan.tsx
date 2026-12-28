@@ -15,7 +15,7 @@ import { dayPlanRows, runReasons } from '../../vendor/scm/lib/next-day-plan';
 import { soRowTarget } from '../../../../shared/src/lib/fleet-day/row-target';
 import { todayIso } from '../../lib/tableHighlight';
 import { AssignTripCard, type LorryOpt } from './delivery-propose-ui';
-import { Segmented } from './reports/reportParts';
+import { Segmented } from '../fleet/FleetUi';
 
 type Crew = { lorryId: string | null; driverId: string | null; helperId: string | null };
 

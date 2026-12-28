@@ -99,15 +99,6 @@ export function platekey(plate: string | null | undefined): string {
 
 const unitsOf = (o: PlanningOrder): number => o.delivered_qty + o.remaining_qty;
 
-/** The latest live (non-draft/cancelled) DO id for an order — the POD/crew target. */
-export function latestLiveDoId(o: Pick<PlanningOrder, 'delivery_orders'>): string | null {
-  const live = o.delivery_orders.filter((d) => {
-    const s = d.status.toUpperCase();
-    return s !== 'DRAFT' && s !== 'CANCELLED';
-  });
-  return live.length > 0 ? live[live.length - 1]!.id : null;
-}
-
 /** One board row -> a doc row, given its already-computed stop status + the clock. */
 export function toFleetDocRow(o: PlanningOrder, status: StopStatus, clock: DayClock, progress: JobProgress | null): FleetDocRow {
   const slotEnd = windowEndMinutes(o.time_range);

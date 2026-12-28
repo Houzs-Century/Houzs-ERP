@@ -32,3 +32,12 @@ export function isTargetRow(o: RowPart & Pick<PlanningOrder, 'row_type'>, t: SoR
   if (t.type === 'do') return o.row_do_id === t.id;
   return o.so_doc_no === t.id && (!t.balanceOnly || o.split_part === 'balance');
 }
+
+/** The latest live (non-draft/cancelled) DO id for an order — the POD/crew target. */
+export function latestLiveDoId(o: Pick<PlanningOrder, 'delivery_orders'>): string | null {
+  const live = o.delivery_orders.filter((d) => {
+    const s = d.status.toUpperCase();
+    return s !== 'DRAFT' && s !== 'CANCELLED';
+  });
+  return live.length > 0 ? live[live.length - 1]!.id : null;
+}

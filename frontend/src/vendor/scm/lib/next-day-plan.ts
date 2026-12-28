@@ -1,5 +1,5 @@
 import { buildingKey } from '../../../../../shared/src/lib/fleet-day/building-key';
-import { latestLiveDoId } from '../../../../../shared/src/lib/fleet-day/lorry-cards';
+import { latestLiveDoId } from '../../../../../shared/src/lib/fleet-day/row-target';
 import type { AssignedTrip } from './delivery-zones-queries';
 import type { PlanningOrder } from './delivery-planning-queries';
 import { warehouseLabel } from './warehouse-label';
