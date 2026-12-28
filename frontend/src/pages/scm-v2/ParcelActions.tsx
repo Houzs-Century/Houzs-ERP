@@ -7,9 +7,9 @@ import { Drawer } from './SpxOrderDrawers';
 import { cn } from '../../lib/utils';
 import { dangerBtn, primaryBtn, secondaryBtn } from './fleet/ui';
 
-function CancelSpxOrder({ parcel, onClose, onAnswered }: { parcel: Parcel; onClose: () => void; onAnswered: () => void }) {
+function CancelSpxOrder({ parcel, onClose, onAnswered, onMaybeCancelled }: { parcel: Parcel; onClose: () => void; onAnswered: () => void; onMaybeCancelled: (doId: string) => void }) {
   const [reason, setReason] = useState('');
-  const { cancel, cancelling } = useCancelParcel(onAnswered);
+  const { cancel, cancelling } = useCancelParcel({ onAnswered, onMaybeCancelled });
   const facts = [
     ['Postage DO', <b key="do" className="font-mono">{parcel.doNumber}</b>],
     ['SO', [...parcel.soNumbers, parcel.customerName].join(', ')],
@@ -64,12 +64,12 @@ export function ParcelActionBar({ ticks, printing }: { ticks: ParcelTicks; print
       {selected.length > 0 && (
         <div className="sticky bottom-4 z-20 mx-auto mt-3 flex w-fit items-center gap-4 rounded-lg border border-border bg-surface px-4 py-2.5 shadow-slab">
           <span className="text-[13px] font-semibold text-ink">{selected.length} selected</span>
-          <button type="button" className={dangerBtn} disabled={one === null} title={one === null ? CANCEL_ONE_ONLY : undefined} onClick={() => setCancelling(one)}>Cancel SPX order</button>
+          <button type="button" className={dangerBtn} disabled={one === null || printing.printing} title={one === null ? CANCEL_ONE_ONLY : undefined} onClick={() => setCancelling(one)}>Cancel SPX order</button>
           <button type="button" className={primaryBtn} disabled={printing.printing || labels.length === 0 || tooMany} title={tooMany ? TOO_MANY_LABELS : undefined} onClick={() => printing.print(labels.map((p) => p.doId))}>{printing.printing ? 'Getting labels...' : `Print labels (${labels.length})`}</button>
           <button type="button" className="text-[12.5px] font-semibold text-ink-secondary underline" onClick={ticks.clear}>Clear</button>
         </div>
       )}
-      {cancelling && <CancelSpxOrder parcel={cancelling} onClose={() => setCancelling(null)} onAnswered={() => { setCancelling(null); ticks.clear(); }} />}
+      {cancelling && <CancelSpxOrder parcel={cancelling} onClose={() => setCancelling(null)} onMaybeCancelled={printing.forgetFilesWith} onAnswered={() => { setCancelling(null); ticks.clear(); }} />}
     </>
   );
 }

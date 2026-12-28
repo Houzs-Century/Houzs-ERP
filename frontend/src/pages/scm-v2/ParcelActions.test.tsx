@@ -125,6 +125,25 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('printing label
     expect(screen.queryByText(/ready to print/)).toBeNull();
   });
 
+  it('does not print the label of a parcel again after its cancel, nor cancel it while the label is on its way', async () => {
+    let arrive: (labels: unknown) => void = () => {};
+    h.post.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; })).mockResolvedValueOnce({ doId: 'a', doNumber: 'DO-A', result: 'CANCELLED', message: null });
+    open(true);
+    await screen.findByText('DO-A');
+    fireEvent.click(box('DO-A'));
+    fireEvent.click(button('Print labels (1)'));
+    await screen.findByText('Getting labels...');
+    expect(button(CANCEL).disabled).toBe(true);
+    arrive({ files: [{ courier: 'SPX', contentType: 'application/pdf', base64: btoa('%PDF'), doIds: ['a'] }], notPrinted: [] });
+    await screen.findByText('Print again');
+    fireEvent.click(box('DO-A'));
+    fireEvent.click(button(CANCEL));
+    fireEvent.change(await screen.findByPlaceholderText('Why is this order cancelled?'), { target: { value: 'Wrong address' } });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: CANCEL }));
+    await waitFor(() => expect(h.notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'SPX order cancelled' })));
+    expect(screen.queryByText('Print again')).toBeNull();
+  });
+
   it('keeps the ticks when the labels could not be loaded', async () => {
     h.post.mockRejectedValue(new Error('Network error.'));
     open(true);
@@ -140,7 +159,7 @@ it.each([['desktop', ParcelActionBar], ['phone', MobileParcelActionBar]] as cons
   const print = vi.fn();
   const bar = (n: number) => {
     const selected = Array.from({ length: n }, (_x, i) => parcel({ doId: `d${i}` }));
-    return <Bar ticks={{ selected, canTick: () => true, allTicked: () => true, toggle: () => {}, clear: () => {} }} printing={{ print, printing: false, labels: null, printFile: () => {}, clear: () => {} }} />;
+    return <Bar ticks={{ selected, canTick: () => true, allTicked: () => true, toggle: () => {}, clear: () => {} }} printing={{ print, printing: false, labels: null, printFile: () => {}, clear: () => {}, forgetFilesWith: () => {} }} />;
   };
   const { rerender } = wrap(bar(101));
   expect(button('Print labels (101)').disabled).toBe(true);

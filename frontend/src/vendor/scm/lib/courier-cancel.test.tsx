@@ -40,14 +40,15 @@ describe('the words of an answer', () => {
 
 describe('cancelling', () => {
   const onAnswered = vi.fn();
+  const onMaybeCancelled = vi.fn();
   let invalidated: ReturnType<typeof vi.spyOn>;
   const hook = () => {
     const client = new QueryClient();
     invalidated = vi.spyOn(client, 'invalidateQueries');
-    return renderHook(() => useCancelParcel(onAnswered), { wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+    return renderHook(() => useCancelParcel({ onAnswered, onMaybeCancelled }), { wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
   };
   const press = (result: ReturnType<typeof hook>['result']) => act(() => { result.current.cancel({ parcel: { doId: 'a', doNumber: 'HC-DO-A' }, reason: '  Wrong address ' }); });
-  beforeEach(() => { h.post.mockReset(); h.notify.mockReset(); onAnswered.mockReset(); });
+  beforeEach(() => { h.post.mockReset(); h.notify.mockReset(); onAnswered.mockReset(); onMaybeCancelled.mockReset(); });
 
   it('sends the trimmed reason, tells the answer, closes the form and loads the lists, the DO, its SO and the stock again', async () => {
     h.post.mockResolvedValue(answer({}));
@@ -66,6 +67,7 @@ describe('cancelling', () => {
     press(hook().result);
     await waitFor(() => expect(h.notify).toHaveBeenCalledExactlyOnceWith({ title, body: 'Please try again.', tone: 'error' }));
     expect(onAnswered).not.toHaveBeenCalled();
+    expect(onMaybeCancelled).toHaveBeenCalledTimes(transient ? 1 : 0);
     expect(invalidated).toHaveBeenCalledWith({ queryKey: ['courier-parcels'] });
   });
 });

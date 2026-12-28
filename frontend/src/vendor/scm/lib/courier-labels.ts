@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { tms } from '../../../lib/tmsClient';
-import { useStillOpen } from './courier-booking';
+import { mayHaveGoneThrough, useStillOpen } from './courier-booking';
 import { canCancelParcel } from './courier-cancel';
 import type { Parcel } from './courier-parcels';
 import { serviceConfirm, serviceNotify } from './dialog-service';
@@ -22,6 +22,13 @@ export const canPrintLabel = (p: Pick<Parcel, 'doStatus' | 'status' | 'trackingN
 /** Whether staff can tick a parcel: there is something to do with it. */
 export const canTickParcel = (p: Parcel): boolean => canPrintLabel(p) || canCancelParcel(p);
 export const TOO_MANY_LABELS = `At most ${LABELS_MAX} labels at a time. Untick some parcels.`;
+
+const NO_ANSWER = 'No label arrived. Nothing was changed, so it is safe to print again.';
+
+function whyNoLabel(e: unknown): string {
+  if (mayHaveGoneThrough(e) && (e as { code?: unknown }).code == null) return NO_ANSWER;
+  return e instanceof Error ? e.message : 'The label could not be loaded.';
+}
 
 const askLabels = (doIds: readonly string[], printAnyway: boolean) => tms.post<Labels>('/parcels/labels', { doIds, printAnyway }, { idempotencyKey: null });
 export const nameOf = (p: Pick<NotPrinted, 'doNumber'>): string => p.doNumber ?? 'A postage DO';
@@ -53,7 +60,7 @@ export async function getLabels(doIds: readonly string[], ask: (parcels: readonl
     const second = await askLabels(doubtful.map((p) => p.doId), true);
     return { files: [...first.files, ...second.files], notPrinted: [...others, ...second.notPrinted] };
   } catch (e) {
-    const message = e instanceof Error ? e.message : 'The label could not be loaded.';
+    const message = whyNoLabel(e);
     return { files: first.files, notPrinted: [...others, ...doubtful.map((p) => ({ ...p, message }))] };
   }
 }
@@ -85,7 +92,8 @@ export function labelWords({ files, notPrinted }: Labels) {
   };
 }
 
-/** Prints the labels of ticked parcels. The first file opens by itself; `labels` stays for the box above the list until staff close it. */
+/** Prints the labels of ticked parcels. The first file opens by itself; `labels` stays for the box above the list until staff
+ * close it, or `forgetFilesWith` takes it away for a parcel that may be cancelled. */
 export function usePrintLabels(onReady: () => void) {
   const stillOpen = useStillOpen();
   const [labels, setLabels] = useState<Labels | null>(null);
@@ -101,7 +109,7 @@ export function usePrintLabels(onReady: () => void) {
       onReady();
       if (now.files.length > 0) printLabelFile(now, 0);
     },
-    onError: writeFailedAs('The labels were not printed'),
+    onError: (e) => writeFailedAs('The labels were not printed')(new Error(whyNoLabel(e))),
   });
   return {
     print: (doIds: readonly string[]) => get.mutate(doIds),
@@ -109,6 +117,7 @@ export function usePrintLabels(onReady: () => void) {
     labels,
     printFile: (index: number) => { if (labels) printLabelFile(labels, index); },
     clear: () => setLabels(null),
+    forgetFilesWith: (doId: string) => setLabels((was) => (was?.files.some((f) => f.doIds.includes(doId)) ? null : was)),
   };
 }
 

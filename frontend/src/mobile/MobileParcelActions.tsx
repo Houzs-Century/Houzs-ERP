@@ -8,9 +8,9 @@ import { Sheet } from './MobileSpxOrders';
 const RED = 'var(--red, #b8331f)';
 const LINK = { background: 'none', border: 0, padding: 0, minHeight: 32, color: 'var(--mut)', fontWeight: 700, fontSize: 12.5, fontFamily: 'inherit', textDecoration: 'underline' } as const;
 
-function CancelSheet({ parcel, onClose, onAnswered }: { parcel: Parcel; onClose: () => void; onAnswered: () => void }) {
+function CancelSheet({ parcel, onClose, onAnswered, onMaybeCancelled }: { parcel: Parcel; onClose: () => void; onAnswered: () => void; onMaybeCancelled: (doId: string) => void }) {
   const [reason, setReason] = useState('');
-  const { cancel, cancelling } = useCancelParcel(onAnswered);
+  const { cancel, cancelling } = useCancelParcel({ onAnswered, onMaybeCancelled });
   const stop = cancelling || reason.trim() === '';
   return (
     <Sheet title="Cancel SPX order" onClose={() => { if (!cancelling) onClose(); }} footer={<>
@@ -65,14 +65,14 @@ export function MobileParcelActionBar({ ticks, printing }: { ticks: ParcelTicks;
             {selected.length} selected<button type="button" style={LINK} onClick={ticks.clear}>Clear</button>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn-ghost" style={{ flex: 1, color: RED, ...(one === null ? { opacity: 0.5 } : {}) }} disabled={one === null} onClick={() => setCancelling(one)}>Cancel SPX order</button>
+            <button type="button" className="btn-ghost" style={{ flex: 1, color: RED, ...(one === null || printing.printing ? { opacity: 0.5 } : {}) }} disabled={one === null || printing.printing} onClick={() => setCancelling(one)}>Cancel SPX order</button>
             <button type="button" className="btn" style={{ flex: 1, ...(stop ? { opacity: 0.5 } : {}) }} disabled={stop} onClick={() => printing.print(labels.map((p) => p.doId))}>{printing.printing ? 'Getting labels...' : `Print labels (${labels.length})`}</button>
           </div>
           {tooMany && <div style={{ fontSize: 11.5, color: RED, marginTop: 6 }}>{TOO_MANY_LABELS}</div>}
           {one === null && <div style={{ fontSize: 11.5, color: 'var(--mut)', marginTop: 6 }}>{CANCEL_ONE_ONLY}</div>}
         </footer>
       )}
-      {cancelling && <CancelSheet parcel={cancelling} onClose={() => setCancelling(null)} onAnswered={() => { setCancelling(null); ticks.clear(); }} />}
+      {cancelling && <CancelSheet parcel={cancelling} onClose={() => setCancelling(null)} onMaybeCancelled={printing.forgetFilesWith} onAnswered={() => { setCancelling(null); ticks.clear(); }} />}
     </>
   );
 }

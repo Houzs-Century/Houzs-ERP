@@ -96,6 +96,30 @@ describe('printing labels', () => {
     expect(onReady).not.toHaveBeenCalled();
   });
 
+  it('says that nothing was changed when no answer came, not that something may be saved', async () => {
+    const lost = Object.assign(new Error('We could not confirm whether it saved. Please refresh and check before trying again.'), { transient: true, code: null });
+    const body = 'No label arrived. Nothing was changed, so it is safe to print again.';
+    h.post.mockRejectedValueOnce(lost);
+    print(hook(), 'a');
+    await waitFor(() => expect(h.notify).toHaveBeenCalledExactlyOnceWith({ title: 'The labels were not printed', body, tone: 'error' }));
+    h.post.mockResolvedValueOnce(labels([], [maybe('b')])).mockRejectedValueOnce(lost);
+    h.confirm.mockResolvedValue(true);
+    const at = hook();
+    print(at, 'b');
+    await waitFor(() => expect(at.result.current.labels?.notPrinted).toMatchObject([{ doId: 'b', message: body }]));
+  });
+
+  it('forgets the files when one of their parcels may be cancelled, and only then', async () => {
+    h.post.mockResolvedValue(labels([file('a', 'b')], [no('c')]));
+    const at = hook();
+    print(at, 'a', 'b', 'c');
+    await waitFor(() => expect(at.result.current.labels).not.toBeNull());
+    act(() => at.result.current.forgetFilesWith('c'));
+    expect(at.result.current.labels).not.toBeNull();
+    act(() => at.result.current.forgetFilesWith('b'));
+    expect(at.result.current.labels).toBeNull();
+  });
+
   it('prints nothing after staff left the page, and says so', async () => {
     let arrive: (l: Labels) => void = () => {};
     h.post.mockReturnValue(new Promise<Labels>((resolve) => { arrive = resolve; }));
