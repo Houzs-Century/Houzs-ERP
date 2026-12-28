@@ -13,7 +13,7 @@ export type PostageMove = {
   companyId: number;
   actor: string;
   from: string;
-  to: 'LOADED' | 'IN_TRANSIT';
+  to: 'LOADED' | 'IN_TRANSIT' | 'CANCELLED';
   dispatchedAt: string | null;
   unlessHeld: boolean;
   note: string;
