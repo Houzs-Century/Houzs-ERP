@@ -1,3 +1,6 @@
+import { NoAnswerError } from "../api/client";
+import { NotOpenedError } from "./notOpened";
+
 /* The ONE place the sign-in failure wording lives. Desktop (AuthScreens) and
    mobile (MobileLogin) both read from here — the two screens previously carried
    their own copy of the string and had already drifted in wording.
@@ -36,26 +39,20 @@ export function signInErrorMessage(e: unknown): string {
 export const CANT_REACH_ERP = "Can't reach the ERP. Check your internet, then sign in again.";
 export const SIGN_IN_NOT_KEPT = "We couldn't sign you in. Please sign in again.";
 
-export function gotNoAnswer(e: unknown): boolean {
-  return (e as { noAnswer?: boolean } | null | undefined)?.noAnswer === true;
+export function canOpenAgain(e: unknown): boolean {
+  return e instanceof NotOpenedError && !e.ended;
 }
 
 export function signInStepMessage(e: unknown, fallback: string): string {
-  if (gotNoAnswer(e)) return CANT_REACH_ERP;
+  if (e instanceof NoAnswerError) return CANT_REACH_ERP;
+  if (e instanceof NotOpenedError) {
+    return e.ended ? SIGN_IN_NOT_KEPT : `Your ${e.proof} is correct, but the ERP did not open. Please try again.`;
+  }
   return e instanceof Error && e.message ? e.message : fallback;
 }
 
 export function resetLinkErrorMessage(e: unknown): string {
-  return gotNoAnswer(e)
+  return e instanceof NoAnswerError
     ? "The link was not sent. Check your internet, then try again."
     : "The link was not sent. Please try again in a few minutes.";
-}
-
-export type SignInProof = "password" | "PIN" | "code";
-
-export class NotOpenedError extends Error {
-  readonly notOpened = true;
-  constructor(proof: SignInProof) {
-    super(`Your ${proof} is correct, but the ERP did not open. Please try again.`);
-  }
 }

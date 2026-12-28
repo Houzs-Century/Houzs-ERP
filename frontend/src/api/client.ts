@@ -190,9 +190,7 @@ class HttpError extends Error {
   }
 }
 
-export class NoAnswerError extends Error {
-  readonly noAnswer = true;
-}
+export class NoAnswerError extends Error {}
 
 const UPLOAD_TIMEOUT_MS = 120_000;
 const BINARY_GET_TIMEOUT_MS = 60_000;

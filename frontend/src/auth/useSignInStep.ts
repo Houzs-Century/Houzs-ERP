@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "./AuthContext";
-import { NotOpenedError, SIGN_IN_NOT_KEPT } from "./loginErrors";
+import { canOpenAgain, SIGN_IN_NOT_KEPT } from "./loginErrors";
 
 export function useSignInStep() {
   const { retryOpen } = useAuth();
@@ -26,7 +26,7 @@ export function useSignInStep() {
       }
     } catch (e) {
       setErr(describe(e));
-      setAccepted(e instanceof NotOpenedError);
+      setAccepted(canOpenAgain(e));
     } finally {
       setBusy(false);
     }

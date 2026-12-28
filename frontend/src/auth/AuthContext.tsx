@@ -8,8 +8,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, tokenStore, passStore, onUnauthorized } from "../api/client";
-import { gotNoAnswer, NotOpenedError, SIGN_IN_NOT_KEPT, type SignInProof } from "./loginErrors";
+import { api, NoAnswerError, tokenStore, passStore, onUnauthorized } from "../api/client";
+import { NotOpenedError, type SignInProof } from "./notOpened";
 import { clearAll as clearApiCache } from "../api/cache";
 import { queryClient } from "../lib/queryClient";
 import { clearQuerySnapshots } from "../lib/query-persist";
@@ -113,7 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setState((prev) => ({ ...prev, user: null, loading: false, openFailed: false }));
           return "ended";
         }
-        if (attempt < 2 && (starting || !gotNoAnswer(e))) {
+        if (attempt < 2 && (starting || !(e instanceof NoAnswerError))) {
           await new Promise((r) => setTimeout(r, 1500));
           continue;
         }
@@ -136,8 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const openAfterSignIn = useCallback(
     async (proof: SignInProof) => {
       const opened = await fetchMe();
-      if (opened === "failed") throw new NotOpenedError(proof);
-      if (opened === "ended") throw new Error(SIGN_IN_NOT_KEPT);
+      if (opened !== "open") throw new NotOpenedError(proof, opened === "ended");
       await fetchStatus();
     },
     [fetchMe, fetchStatus],

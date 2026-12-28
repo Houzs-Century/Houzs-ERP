@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "./AuthContext";
 import { inPhoneApp } from "../lib/nativeSession";
-import { NotOpenedError, signInStepMessage } from "./loginErrors";
+import { canOpenAgain, signInStepMessage } from "./loginErrors";
 import { SignInError } from "./SignInError";
 import { useSignInStep } from "./useSignInStep";
 
@@ -39,7 +39,7 @@ export function CrewPinForm({
         if (res.kind === "totp") onTotp(res.challenge, remember);
       },
       (e) => {
-        if (!(e instanceof NotOpenedError)) setPin("");
+        if (!canOpenAgain(e)) setPin("");
         return signInStepMessage(e, "Could not sign in. Try again.");
       },
     );
