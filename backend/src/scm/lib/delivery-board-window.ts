@@ -24,6 +24,7 @@
       applyDeliveryRowScope still decides per row on the latest DO afterwards, so this
       is a superset and their board is byte-identical.
    No band and no counts_only = the whole board, as before, for every other caller. */
+import { lorryDosOnly } from './delivery-type';
 import type { Context } from 'hono';
 import { paginateAll, inList } from './paginate-all';
 import { splitDeliveredForOpen } from './delivery-board-slice';
@@ -117,7 +118,7 @@ async function ownSoDocs(
   ].join(',');
   const [byHeader, byCrew] = await Promise.all([
     drivers.length
-      ? paginateAll<{ so_doc_no: string | null }>((from, to) => sb.from('delivery_orders').select('so_doc_no').in('driver_id', drivers).order('id').range(from, to))
+      ? paginateAll<{ so_doc_no: string | null }>((from, to) => lorryDosOnly(sb.from('delivery_orders').select('so_doc_no').in('driver_id', drivers)).order('id').range(from, to))
       : Promise.resolve({ data: [], error: null }),
     paginateAll<{ do_id: string | null }>((from, to) => sb.from('delivery_order_crew').select('do_id').or(seats).order('do_id').range(from, to)),
   ]);
@@ -128,7 +129,7 @@ async function ownSoDocs(
   for (let i = 0; i < doIds.length; i += 100) {
     const batch = doIds.slice(i, i + 100);
     const { data, error } = await paginateAll<{ so_doc_no: string | null }>((from, to) =>
-      sb.from('delivery_orders').select('so_doc_no').in('id', batch).order('id').range(from, to));
+      lorryDosOnly(sb.from('delivery_orders').select('so_doc_no').in('id', batch)).order('id').range(from, to));
     if (error) return { err: error };
     for (const d of data ?? []) if (d.so_doc_no) docs.add(String(d.so_doc_no));
   }
@@ -153,7 +154,7 @@ async function ownSoDocsByPlate(
   for (let i = 0; i < docNos.length; i += 100) {
     const batch = docNos.slice(i, i + 100);
     const { data, error } = await paginateAll<{ id: string | null; so_doc_no: string | null }>((from, to) =>
-      sb.from('delivery_orders').select('id, so_doc_no').in('so_doc_no', batch).order('id').range(from, to));
+      lorryDosOnly(sb.from('delivery_orders').select('id, so_doc_no').in('so_doc_no', batch)).order('id').range(from, to));
     if (error) return { err: error };
     for (const d of data ?? []) if (d.id && d.so_doc_no) docByDoId.set(String(d.id), String(d.so_doc_no));
   }

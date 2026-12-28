@@ -11,6 +11,7 @@ import { derivePlanningState, type DeliveryState } from '../../scm/routes/delive
 import { loadAcExemptionExpiryByDoc } from '../../scm/lib/ac-exemption-expiry';
 import { soExemptionExpiryOf } from '../../scm/lib/so-exemption-expiry';
 import { soDeliveredCounts } from '../../scm/lib/so-deliverable-remaining';
+import { draftQtyByDoc, lessDraftPostage, sosGoneByPost } from '../../scm/lib/so-gone-by-post';
 import { readAgentSetting, type ConfigParamRule } from '../agent-console';
 import {
   loadRegionConfig,
@@ -155,9 +156,12 @@ async function loadDeliverySnapshot(sb: any): Promise<DeliverySnapshot> {
       .range(from, to),
   );
   if (soErr) throw new Error(`delivery-agent pool load failed: ${soErr.message}`);
-  const soRows = (soRowsRaw ?? []).filter(
+  const planned = (soRowsRaw ?? []).filter(
     (r) => r.customer_delivery_date != null || r.processing_date != null,
   );
+  const everyCompany = { get: () => undefined };
+  const byPost = await sosGoneByPost(everyCompany, sb, planned.map((r) => s(r.doc_no)).filter(Boolean));
+  const soRows = planned.filter((r) => !byPost.has(s(r.doc_no)));
   const docNos = soRows.map((r) => s(r.doc_no)).filter(Boolean);
   if (docNos.length === 0) return { today, regionCfg, pool: [] };
 
@@ -188,14 +192,16 @@ async function loadDeliverySnapshot(sb: any): Promise<DeliverySnapshot> {
   if (catErr) throw new Error(`delivery-agent product category load failed: ${catErr.message}`);
 
   const deliveredByDoc = new Map<string, number>();
-  const remainingByDoc = new Map<string, number>();
+  const notShipped = new Map<string, number>();
   const deliverableMap = await soDeliveredCounts(sb, docNos);
   for (const line of deliverableMap.values()) {
     deliveredByDoc.set(line.docNo, (deliveredByDoc.get(line.docNo) ?? 0) + line.delivered);
-    remainingByDoc.set(line.docNo, (remainingByDoc.get(line.docNo) ?? 0) + line.remaining);
+    notShipped.set(line.docNo, (notShipped.get(line.docNo) ?? 0) + line.remaining);
   }
+  const drafted = await draftQtyByDoc(everyCompany, sb, docNos);
+  const remainingByDoc = lessDraftPostage(notShipped, drafted.postage, drafted.lorry);
 
-  const acExpiryByDoc = await loadAcExemptionExpiryByDoc(sb, { get: () => undefined }, soRows);
+  const acExpiryByDoc = await loadAcExemptionExpiryByDoc(sb, everyCompany, soRows);
 
   const pool: PoolSo[] = soRows.map((r) => {
     const docNo = s(r.doc_no);

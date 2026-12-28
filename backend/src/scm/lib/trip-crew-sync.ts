@@ -8,6 +8,7 @@
    hold, and a crew edit on Delivery Planning wrote one DO and never the trip, so
    the two drifted and the phone (scoped by the trip for DP / Service Case legs,
    by the DO crew for orders) showed different people the same stop. */
+import { lorryDosOnly } from './delivery-type';
 import { normalizePhone } from '../shared/phone';
 import { scopeToAllowedCompanies, scopeToCompanyId, scopeToCompanyIdOrOpen, type CompanyScopeCtx } from './companyScope';
 import { resolveCrewSeats } from './crew-seats';
@@ -22,11 +23,11 @@ export type CrewSeats = {
   lorryId: string | null;
 };
 
-/** The latest live DO of a sales order (anything but cancelled — a draft DO is
+/** The latest live lorry DO of a sales order (anything but cancelled — a draft DO is
  *  what the board's crew cells write to as well), or null. */
 export async function latestLiveDoIdForSo(sb: Sb, companyId: number | null, soDocNo: string): Promise<string | null> {
-  const q = sb.from('delivery_orders').select('id, status').eq('so_doc_no', soDocNo)
-    .neq('status', 'CANCELLED').order('created_at', { ascending: false }).limit(1);
+  const q = lorryDosOnly<Sb>(sb.from('delivery_orders').select('id, status').eq('so_doc_no', soDocNo)
+    .neq('status', 'CANCELLED')).order('created_at', { ascending: false }).limit(1);
   const { data, error } = await scopeToCompanyIdOrOpen(q, companyId);
   if (error) throw new Error(error.message);
   return ((data ?? []) as Array<{ id: string }>)[0]?.id ?? null;
@@ -123,7 +124,7 @@ export async function syncTripCrewToDos(sb: Sb, tripId: string, exceptDoId: stri
   const doIds = [...new Set(((stops ?? []) as Array<{ do_id: string | null }>).map((x) => x.do_id).filter((x): x is string => !!x && x !== exceptDoId))];
   if (!doIds.length) return 0;
   const { data: own, error: oErr } = await scopeToCompanyId(
-    sb.from('delivery_orders').select('id, status').in('id', doIds).not('status', 'in', '("CANCELLED")'), companyId,
+    lorryDosOnly<Sb>(sb.from('delivery_orders').select('id, status').in('id', doIds).not('status', 'in', '("CANCELLED")')), companyId,
   );
   if (oErr) throw new Error(oErr.message);
   const live = ((own ?? []) as Array<{ id: string }>).map((d) => d.id);

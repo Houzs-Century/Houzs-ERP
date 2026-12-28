@@ -16,6 +16,7 @@ import type { Context } from 'hono';
 import { chunkIn, paginateAll } from './paginate-all';
 import { boardDeliverableByDoc } from './board-deliverable';
 import { scopeToAllowedCompanies } from './companyScope';
+import { lorryDosOnly } from './delivery-type';
 import { assrBoardBandSql, assrBoardUnionSql, type AssrBoardUnionRow } from './assr-board-scope';
 import { assrExtraLegsSql, type AssrExtraLegRow } from './assr-extra-legs';
 import { PROJECT_VENUE_COLS, PROJECT_VENUE_JOIN } from './project-venue-join';
@@ -54,9 +55,9 @@ export function kickOffBoardReads(
     (e) => ({ err: e } as const),
   );
   const doRowsReadP = chunkIn<DeliveryOrderExecRow>(docNos, (batch, from, to) =>
-    sb.from('delivery_orders')
+    lorryDosOnly(sb.from('delivery_orders')
       .select(!display ? 'id, so_doc_no, status, amended_delivery_date' : 'id, do_number, so_doc_no, status, driver_id, driver_name, vehicle, delivery_state, customer_delivery_date, do_date, delivered_at, pod_r2_key, pod_lat, time_range, time_confirmed, arrival_at, departure_at, shipout_date, amended_delivery_date, customer_delivered_date, eta_arriving_port, delivery_substatus, arrives_em_warehouse_date, em_delivery_status, consignment_no, vessel_voyage, etd_port_klang, bs_delivery_date, esb_remarks, bs_remarks, ctn, em_delivered_date')
-      .in('so_doc_no', batch).order('created_at').order('id').range(from, to),
+      .in('so_doc_no', batch)).order('created_at').order('id').range(from, to),
   );
   return { liveBalanceReadP, itemRowsReadP, deliverableReadP, doRowsReadP };
 }

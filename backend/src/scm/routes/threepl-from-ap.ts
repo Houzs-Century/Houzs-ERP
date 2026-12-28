@@ -24,6 +24,7 @@
 // on top of the tab's own area). A 2990 DO is matched too — Houzs delivers for
 // 2990 and bills it back (owner 2026-10-23) — and shows its company.
 // ----------------------------------------------------------------------------
+import { isPostageDo, postageRefusal } from '../lib/delivery-type';
 import {
   requireActiveCompanyId, scopeToCompanyId, allowedCompanyIds, activeCompanySql, companyCodeMap,
 } from '../lib/companyScope';
@@ -209,8 +210,10 @@ export const confirmApBillHandler = async (c: any) => {
   if (cErr) return c.json({ error: 'load_failed', reason: cErr.message }, 500);
   if (!carrier) return c.json({ error: 'carrier_not_found', message: 'That 3PL is not in the company you are working in.' }, 404);
 
-  const live = await chunkIn<Row>(doIds, (b, from, to) => (deps.sb.from('delivery_orders').select('id, status') as any).in('company_id', [...deps.allowedIds]).in('id', b).range(from, to));
+  const live = await chunkIn<Row>(doIds, (b, from, to) => (deps.sb.from('delivery_orders').select('id, do_number, status, delivery_type') as any).in('company_id', [...deps.allowedIds]).in('id', b).range(from, to));
   if (live.error) return c.json({ error: 'load_failed', reason: live.error.message }, 500);
+  const byPost = live.data.filter(isPostageDo);
+  if (byPost.length) return c.json(postageRefusal(byPost.map((d) => str(d.do_number)), 'have a 3PL fee'), 409);
   const liveIds = new Set(live.data.filter((d) => d.status !== 'CANCELLED').map((d) => String(d.id)));
   const gone = doIds.filter((id) => !liveIds.has(id));
   if (gone.length) return c.json({ error: 'do_not_found', message: `${gone.length} delivery order(s) are cancelled or not yours to see.` }, 409);

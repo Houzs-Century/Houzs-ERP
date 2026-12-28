@@ -13,6 +13,7 @@
 //   POST /:id/count-delivered, /:id/rescheduled   (scm.do.problems)
 // ----------------------------------------------------------------------------
 
+import { lorryDosOnly } from '../lib/delivery-type';
 import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
@@ -156,10 +157,10 @@ deliveryProblems.get('/', async (c) => {
   let noPhoto: Array<{ doId: string; doNumber: string | null; soDocNo: string | null; customer: string | null; deliveredDay: string | null }> = [];
   const from = loaded.flow.settings.enabled ? loaded.flow.settings.fromDate : null;
   if (!done && from) {
-    const { data: np, error: e } = await sb.from('delivery_orders')
+    const { data: np, error: e } = await lorryDosOnly(sb.from('delivery_orders')
       .select('id, do_number, so_doc_no, debtor_name, customer_delivered_date, delivered_at')
       .eq('company_id', co.companyId).in('status', ['SIGNED', 'DELIVERED']).is('pod_r2_key', null)
-      .gte('delivered_at', `${from}T00:00:00+08:00`)
+      .gte('delivered_at', `${from}T00:00:00+08:00`))
       .order('delivered_at', { ascending: false }).limit(100);
     if (e) return c.json({ error: 'load_failed', reason: e.message }, 500);
     const npRows = (np ?? []) as Array<{ id: string; do_number: string | null; so_doc_no: string | null; debtor_name: string | null; customer_delivered_date: string | null; delivered_at: string | null }>;

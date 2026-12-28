@@ -1,3 +1,4 @@
+import { lorryDosOnly } from './delivery-type';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { chunkIn, paginateAll } from './paginate-all';
@@ -8,6 +9,7 @@ import { offPeninsula } from './lorry-day-runs';
 import { regionOf } from '../shared/logistic-region';
 import { SO_DELIVERED_OR_BEYOND } from '../shared/so-deliverable-states';
 import type { SwrBuild } from './kv-swr';
+import { sosGoneByPost } from './so-gone-by-post';
 import { latestLiveDo, onTimeSummary, promisedDateOf, type OnTimeOrderIn } from './on-time-delivery';
 
 type Row = Record<string, unknown>;
@@ -26,8 +28,8 @@ export async function buildOnTime(c: Context<{ Bindings: Env; Variables: Variabl
   const warehouseId = /^[0-9a-f-]{36}$/i.test(wq) ? wq : null;
   const fail = (what: string, e: { message: string }): SwrBuild => ({ ok: false, status: 500, body: { error: 'load_failed', reason: `${what}: ${e.message}` } });
 
-  const delivered = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('delivery_orders')
-    .select('so_doc_no').eq('status', 'DELIVERED').gte('delivered_at', addDays(from, -1)).lt('delivered_at', addDays(to, 2)), c).order('id').range(f, t));
+  const delivered = await paginateAll<Row>((f, t) => scopeToCompany(lorryDosOnly(sb.from('delivery_orders')
+    .select('so_doc_no').eq('status', 'DELIVERED').gte('delivered_at', addDays(from, -1)).lt('delivered_at', addDays(to, 2))), c).order('id').range(f, t));
   if (delivered.error) return fail('delivered orders', delivered.error);
   const last = to < today ? to : addDays(today, -1);
   const promised = last < from ? { data: [] as Row[], error: null } : await paginateAll<Row>((f, t) => scopeToCompany(sb.from('mfg_sales_orders')
@@ -43,13 +45,16 @@ export async function buildOnTime(c: Context<{ Bindings: Env; Variables: Variabl
     const k = String(r.so_doc_no);
     failedDays.set(k, [...(failedDays.get(k) ?? []), mytDateOf(String(r.reported_at))]);
   }
-  const docNos = [...new Set([...(delivered.data ?? []), ...(promised.data ?? [])].map((r) => str(r.so_doc_no ?? r.doc_no)).filter((x): x is string => !!x).concat([...failedDays.keys()]))];
+  const dueOrDone = [...new Set([...(delivered.data ?? []), ...(promised.data ?? [])].map((r) => str(r.so_doc_no ?? r.doc_no)).filter((x): x is string => !!x).concat([...failedDays.keys()]))];
+  const byPost = await sosGoneByPost(c, sb, dueOrDone).catch((e: Error) => e);
+  if (byPost instanceof Error) return fail('orders sent by courier', byPost);
+  const docNos = dueOrDone.filter((d) => !byPost.has(d));
 
   const sos = await chunkIn<Row>(docNos, (b, f, t) => scopeToCompany(sb.from('mfg_sales_orders')
     .select('doc_no, debtor_name, status, amended_delivery_date, customer_delivery_date, customer_state, customer_country').in('doc_no', b), c).order('doc_no').range(f, t));
   if (sos.error) return fail('sales orders', sos.error);
-  const dos = await chunkIn<Row>(docNos, (b, f, t) => scopeToCompany(sb.from('delivery_orders')
-    .select('id, so_doc_no, status, created_at, delivered_at, driver_name, vehicle, warehouse_id, amended_delivery_date').in('so_doc_no', b), c).order('id').range(f, t));
+  const dos = await chunkIn<Row>(docNos, (b, f, t) => scopeToCompany(lorryDosOnly(sb.from('delivery_orders')
+    .select('id, so_doc_no, status, created_at, delivered_at, driver_name, vehicle, warehouse_id, amended_delivery_date').in('so_doc_no', b)), c).order('id').range(f, t));
   if (dos.error) return fail('delivery orders', dos.error);
   const dosOf = new Map<string, Array<{ id: string; status: string | null; created_at: string | null; row: Row }>>();
   for (const d of dos.data) {

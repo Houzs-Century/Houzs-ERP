@@ -8,6 +8,7 @@
    owe money (the sheet's "Overdue balance > 30 days"), and DOs never closed
    or carrying no cost.
    Company scope: every read is scoped to the active company. */
+import { lorryDosOnly } from '../lib/delivery-type';
 import type { LorryJobDetail, LorryJobKind } from '../shared/logistic-region';
 import { loadProjectJobs } from './lorry-capacity';
 import { Hono, type Context } from 'hono';
@@ -149,10 +150,10 @@ async function buildLogisticOverview(c: Context<{ Bindings: Env; Variables: Vari
   const qFrom = c.req.query('from'); const qTo = c.req.query('to');
   const pFrom = qFrom && ISO.test(qFrom) ? qFrom : `${today.slice(0, 7)}-01`;
   const pTo = qTo && ISO.test(qTo) ? qTo : today;
-  const periodDos = await paginateAll<Row>((f, t) => scopeToCompany(byWh(sb.from('delivery_orders')
+  const periodDos = await paginateAll<Row>((f, t) => scopeToCompany(byWh(lorryDosOnly(sb.from('delivery_orders')
     .select('id, do_number, so_doc_no, debtor_name, status, do_date, local_total_sen, state, customer_state, vehicle')
     .gte('do_date', pFrom).lte('do_date', pTo)
-    .in('status', [...DO_STOCK_OUT_STATES])), c).order('id').range(f, t));
+    .in('status', [...DO_STOCK_OUT_STATES]))), c).order('id').range(f, t));
   if (periodDos.error) return fail('delivery orders in the period', periodDos.error);
   const doIds = (periodDos.data ?? []).map((d) => String(d.id));
   const crew = await chunkIn<Row>(doIds, (b, f, t) => scopeToCompany(sb.from('delivery_order_crew')

@@ -1,3 +1,4 @@
+import { lorryDoSql } from "../../scm/lib/delivery-type";
 import { DO_ARRIVED_STATES } from "../../scm/shared/do-shipped-states";
 import { buildVariantSummary } from "../../scm/shared/variant-summary";
 import { normCategory, summariseReadiness, type ReadinessLine } from "../../scm/lib/so-readiness";
@@ -69,7 +70,7 @@ export const DO_JOBS = `${FLEET}
   SELECT d.id::text AS key, d.so_doc_no, d.do_number, d.debtor_name,
          d.address1, d.address2, d.city, d.state, d.postcode, d.phone,
          s.customer_delivery_date::text AS customer_date, COALESCE(d.amended_delivery_date, s.amended_delivery_date)::text AS planned_date,
-         (d.amended_delivery_date IS NOT NULL OR EXISTS (SELECT 1 FROM scm.delivery_orders o WHERE o.so_doc_no = d.so_doc_no AND o.company_id = d.company_id AND o.id <> d.id AND upper(o.status::text) <> 'CANCELLED')
+         (d.amended_delivery_date IS NOT NULL OR EXISTS (SELECT 1 FROM scm.delivery_orders o WHERE o.so_doc_no = d.so_doc_no AND o.company_id = d.company_id AND o.id <> d.id AND upper(o.status::text) <> 'CANCELLED' AND ${lorryDoSql("o")})
           OR EXISTS (SELECT 1 FROM scm.mfg_sales_order_items i WHERE i.doc_no = d.so_doc_no AND i.company_id = d.company_id AND i.cancelled = false
                       AND i.qty > coalesce((SELECT sum(l.qty) FROM scm.delivery_order_items l JOIN scm.delivery_orders p ON p.id = l.delivery_order_id
                                              WHERE l.so_item_id = i.id AND upper(p.status::text) <> 'CANCELLED'), 0))) AS split,
@@ -88,7 +89,7 @@ export const DO_JOBS = `${FLEET}
     LEFT JOIN scm.mfg_sales_orders s ON s.doc_no = d.so_doc_no AND s.company_id = d.company_id
     LEFT JOIN scm.mfg_sales_orders_with_payment_totals pt ON pt.doc_no = s.doc_no AND pt.company_id = s.company_id
     LEFT JOIN public.sales_orders ac ON ac.doc_no = NULLIF(trim(s.linked_ac_docno), '') AND ac.company_id = s.company_id
-   WHERE d.company_id = $2 AND upper(d.status::text) <> 'CANCELLED'
+   WHERE d.company_id = $2 AND upper(d.status::text) <> 'CANCELLED' AND ${lorryDoSql("d")}
      AND ((c.id IS NOT NULL AND ${ON_FLEET_CREW}) OR ${ON_FLEET_TRIP})`;
 
 const INCOMING = `(SELECT json_agg(json_build_object('po', t.po_number, 'eta', t.eta) ORDER BY t.po_number)::text FROM (
