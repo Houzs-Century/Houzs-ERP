@@ -189,6 +189,18 @@ describe('the layout editor', () => {
     expect(shape(saved().blocks.expenses!)).toEqual([{ 'acc:900-0000': [{ 'acc:900-A002': ['900-A014', '900-A001'] }] }]);
   });
 
+  test('dragged and let go as the mouse reaches a row, before it moves on it, the row still drops there', async () => {
+    saveAsync.mockClear();
+    draw();
+    fireEvent.dragStart(rowOf('900-A001'));
+    expect(fireEvent.dragEnter(rowOf('900-A014'))).toBe(false);
+    fireEvent.drop(rowOf('900-A014'));
+    expect(fireEvent.dragEnter(rowOf('900-A014'))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saveAsync).toHaveBeenCalledTimes(1));
+    expect(shape(saved().blocks.expenses!)).toEqual([{ 'acc:900-0000': [{ 'acc:900-A002': ['900-A001', '900-A014'] }] }]);
+  });
+
   test('a category below the top names its own Total line, and Save sends it', async () => {
     saveAsync.mockClear();
     draw();

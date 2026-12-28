@@ -48,7 +48,7 @@ const noteOf = (over: string): string =>
 const NONE: ReadonlySet<string> = new Set();
 const reason = (e: unknown, otherwise: string): string => (e instanceof Error && e.message ? e.message : otherwise);
 
-export function ForecastPlaces({ actual, accounts, purchases, blocksWith, tools, unread, say }: PerformanceProps) {
+export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrange, tools, unread, say }: PerformanceProps) {
   const today = todayMyt().slice(0, 7);
   const dq = useForecastDepartments(true);
   const tq = useForecastTyped(true);
@@ -157,7 +157,7 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, tools,
   });
   return (
     <ForecastSheet
-      title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools}
+      title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools} arrange={arrange}
       department={{ dept, label: deptLabel, selling, choices, choose, hint: placeHint(dept, places, canType) }}
       every={months} months={shown} views={views} columns={columns} rows={rows} split={depts} note={noteOf(over)}
       extra={canType ? <button type="button" className={f.toggle} onClick={() => setShowEmpty((x) => !x)}>{showEmpty ? 'Hide empty lines' : 'Show empty lines'}</button> : null}

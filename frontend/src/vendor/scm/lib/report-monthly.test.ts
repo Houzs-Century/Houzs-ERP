@@ -109,6 +109,36 @@ describe('each report as lines', () => {
     expect(withTax.map((l) => l.id)).toContain('tot:taxation');
   });
 
+  const rest = (...kids: LaidNode[]): LaidNode => ({ ...cat('unassigned', 'Unassigned', kids), kind: 'unassigned' });
+  const printed = (lines: FlatLine[][]) => mergeColumns(lines.map((l, i) => ({ key: String(i), lines: l }))).map((l) => [l.label, ...Object.values(l.cells).map((c) => c?.amountSen)]);
+
+  test('the P&L: each block has an Unassigned of its own, its accounts under it, in one column and in several', () => {
+    const month = (sales: number, rent: number, fee: number) => pnlLines({
+      layout: { baseSen: sales, tradingIncome: [rest(acc('501-0000', sales))], costOfSales: [], otherIncome: [rest(acc('590-0000', rent))], expenses: [rest(acc('900-A001', fee))], taxation: [] },
+      totals: { tradingIncomeSen: sales, costOfSalesSen: 0, grossProfitSen: sales, otherIncomeSen: rent, expensesSen: fee, netProfitSen: sales + rent - fee },
+    });
+    const rows = printed([month(300, 30, 20), month(100, 10, 5)]);
+    expect(rows).toEqual([
+      ['Trading income', 0, 0], ['Unassigned', 300, 100], ['501-0000 — 501-0000', 300, 100], ['Total income', 300, 100],
+      ['Cost of sales', 0, 0], ['Total cost of sales', 0, 0], ['GROSS PROFIT', 300, 100],
+      ['Other income', 0, 0], ['Unassigned', 30, 10], ['590-0000 — 590-0000', 30, 10], ['Total other income', 30, 10],
+      ['Expenses', 0, 0], ['Unassigned', 20, 5], ['900-A001 — 900-A001', 20, 5], ['Total expenses', 20, 5], ['NET PROFIT', 310, 105],
+    ]);
+    expect(printed([month(300, 30, 20)])).toEqual(rows.map(([label, first]) => [label, first]));
+  });
+
+  test('the balance sheet: each block has an Unassigned of its own too', () => {
+    const lines = balanceSheetLines({
+      layout: { baseSen: 90, assets: [rest(acc('310-0010', 90))], liabilities: [rest(acc('400-0000', 60))], equity: [rest(acc('100-0000', 30))] },
+      totals: { assetsSen: 90, liabilitiesSen: 60, equitySen: 30, earningsSen: 0, checkSen: 0 },
+    });
+    expect(printed([lines]).slice(0, 12)).toEqual([
+      ['Assets', 0], ['Unassigned', 90], ['310-0010 — 310-0010', 90], ['Total assets', 90],
+      ['Liabilities', 0], ['Unassigned', 60], ['400-0000 — 400-0000', 60], ['Total liabilities', 60],
+      ['Equity', 0], ['Unassigned', 30], ['100-0000 — 100-0000', 30], ['Total equity', 30],
+    ]);
+  });
+
   test('the balance sheet: three blocks, earnings, the balanced line — every % of that column\'s total assets', () => {
     const r = {
       layout: { baseSen: 101_000, assets: [cat('sec:CURRENT ASSETS', 'CURRENT ASSETS', [acc('310-0010', 91_000, 90.1), acc('330-0000', 10_000, 9.9)], 100)], liabilities: [acc('400-0000', 60_000, 59.4)], equity: [] },

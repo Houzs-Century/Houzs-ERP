@@ -8,12 +8,14 @@ import { NO_PURCHASES } from '../../vendor/shared/forecast-pnl';
 import { useBooksToast } from './books/BooksToast';
 import { ReportMessage, Segmented } from './reports/reportParts';
 import { ForecastActual } from './ForecastActual';
+import { MovedBar } from './ForecastArrange';
 import { ForecastPerformance } from './ForecastPerformance';
 import { ForecastPlaces } from './ForecastPlaces';
 import { performanceOn, type PerformanceOn } from './forecastPerformanceView';
 import { forecastBlocks, type ForecastBlock, type ForecastFigure } from './forecastRows';
 import { useForecastTools, useUnread } from './ForecastTools';
 import { useForecastGrid } from './useForecastGrid';
+import { useForecastLayout } from './useForecastLayout';
 import f from './reports/Forecast.module.css';
 
 /** In the Finance report shell (batch 6 §4.3), under Reports › Plan. The address names the view: `fbasis=performance`, else
@@ -44,6 +46,7 @@ function ForecastViews() {
   const tools = useForecastTools();
   const grid = useForecastGrid(q.data);
   const unread = useUnread(toast.say);
+  const arrange = useForecastLayout(q.data?.layout);
   useLeaveGuard(grid.dirty || Object.keys(unread.unread).length > 0, null);
   const performance = q.data ? performanceOn(q.data) : null;
   const basis = basisOf(params, performance !== null);
@@ -55,9 +58,8 @@ function ForecastViews() {
   }, { replace: true });
   const companyId = getActiveCompanyId();
   const accounts = useMemo(() => q.data?.accounts ?? [], [q.data]);
-  const blocksWith = useCallback(
-    (figures: readonly ForecastFigure[]): ForecastBlock[] => forecastBlocks(accounts, figures, q.data?.layout.blocks ?? {}, companyId), [accounts, q.data, companyId],
-  );
+  const { layout } = arrange;
+  const blocksWith = useCallback((figures: readonly ForecastFigure[]): ForecastBlock[] => forecastBlocks(accounts, figures, layout.blocks, companyId), [accounts, layout, companyId]);
   const blocks = useMemo(() => blocksWith([]), [blocksWith]);
 
   if (q.isError) return <ReportMessage tone="error">{q.error instanceof Error && q.error.message ? q.error.message : 'The forecast could not be read.'}</ReportMessage>;
@@ -75,8 +77,9 @@ function ForecastViews() {
       )}
       {toast.node}
       {basis === 'performance'
-        ? <Performance actual={typed} accounts={accounts} purchases={q.data.purchases ?? NO_PURCHASES} blocksWith={blocksWith} tools={tools} unread={unread} say={toast.say} />
-        : <ForecastActual read={q.data} typed={typed} grid={grid} blocks={blocks} split={split} tools={tools} unread={unread} say={toast.say} />}
+        ? <Performance actual={typed} accounts={accounts} purchases={q.data.purchases ?? NO_PURCHASES} blocksWith={blocksWith} arrange={arrange} tools={tools} unread={unread} say={toast.say} />
+        : <ForecastActual read={q.data} typed={typed} grid={grid} blocks={blocks} arrange={arrange} split={split} tools={tools} unread={unread} say={toast.say} />}
+      <MovedBar arrange={arrange} />
     </>
   );
 }

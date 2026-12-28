@@ -10,6 +10,8 @@
 
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
+import { DEPARTMENT_READS } from './department-queries';
+import { writeFailedAs } from './mutation-error';
 
 export type ReportKey = 'pnl' | 'balance_sheet' | 'performance' | 'rp';
 
@@ -176,14 +178,15 @@ const sameFigures = (a: TotalsBelowLine['cells'], b: TotalsBelowLine['cells']): 
   [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => figureOf(a[k]) === figureOf(b[k]));
 
 
-export const useReportLayout = (report: ReportKey, enabled = true) => useQuery({
-  queryKey: ['report-layout', report],
+const layoutRead = (report: ReportKey) => ({
+  queryKey: ['report-layout', report] as const,
   queryFn: () => authedFetch<ReportLayoutResponse>(`/accounting/reports/layout?report=${report}`),
-  enabled,
-  staleTime: 30_000,
 });
+export const useReportLayout = (report: ReportKey, enabled = true) => useQuery({ ...layoutRead(report), enabled, staleTime: 30_000 });
 
 type SaveResponse = { ok: boolean; stored: boolean; layout: Layout; updatedAt: string | null; updatedBy: string | null };
+const putLayout = (report: ReportKey, layout: Layout) =>
+  authedFetch<SaveResponse>(`/accounting/reports/layout?report=${report}`, { method: 'PUT', body: JSON.stringify({ layout }) });
 
 const REPORT_QUERY_KEYS: Record<ReportKey, readonly string[]> = {
   pnl: ['report-pnl', 'forecast-pnl'], balance_sheet: ['report-bs'], performance: ['report-performance'], rp: ['report-rp'],
@@ -196,9 +199,31 @@ const readAgain = (qc: QueryClient, report: ReportKey) => {
 export const useSaveReportLayout = (report: ReportKey) => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (layout: Layout) =>
-      authedFetch<SaveResponse>(`/accounting/reports/layout?report=${report}`, { method: 'PUT', body: JSON.stringify({ layout }) }),
+    mutationFn: (layout: Layout) => putLayout(report, layout),
     onSuccess: () => readAgain(qc, report),
+  });
+};
+
+const CHANGED_MEANWHILE = 'The layout was changed since this page read it. The page now shows it as it is saved: drag again if a line is not where you want it.';
+/** Saves one move on the P&L's layout as the server has it now, so a page open for long puts nobody's change back; moves go
+    one at a time, in the order they were made. The answer is kept as this browser's read of the layout: the Forecast P&L
+    lays its own rows on it, with none of its figures read again; what the server lays is read when it is next opened. */
+export const useMoveOnPnlLayout = () => {
+  const qc = useQueryClient();
+  const read = layoutRead('pnl');
+  return useMutation({
+    scope: { id: 'report-layout-pnl' },
+    mutationFn: async (move: LayoutMove) => {
+      const now = await qc.fetchQuery({ ...read, staleTime: 0 });
+      const next = withMove(now.layout, move);
+      if (!next) throw new Error(CHANGED_MEANWHILE);
+      return putLayout('pnl', next);
+    },
+    onSuccess: ({ stored, layout, updatedAt, updatedBy }) => {
+      qc.setQueryData<ReportLayoutResponse>(read.queryKey, (d) => d && { ...d, stored, layout, updatedAt, updatedBy });
+      for (const queryKey of [['report-pnl'], DEPARTMENT_READS]) void qc.invalidateQueries({ queryKey, refetchType: 'none' });
+    },
+    onError: writeFailedAs('The move was not saved'),
   });
 };
 
@@ -355,6 +380,31 @@ export function unplaceAccount(layout: Layout, block: string, code: string, flow
   if (!hit || hit.item.kind !== 'account') return layout;
   hit.list.splice(hit.index, 1);
   return next;
+}
+
+/** The place right behind an item: before the one that follows it, or the end of the group (or the block) it stands in; null
+    for an item the tree does not hold. An item put there goes behind it; the item itself put there again stands where it did. */
+export function placeBehind(layout: Layout, block: string, key: string): DropTarget | null {
+  const walk = (items: LayoutItem[], end: DropTarget): DropTarget | null => {
+    for (const [i, it] of items.entries()) {
+      const next = items.at(i + 1);
+      if (itemKey(it) === key) return next ? { kind: 'before', key: itemKey(next) } : end;
+      const under = it.kind === 'category' ? walk(it.children, { kind: 'into', categoryId: it.id }) : null;
+      if (under) return under;
+    }
+    return null;
+  };
+  return walk(layout.blocks[block] ?? [], { kind: 'end' });
+}
+
+/** An item dragged in its block: to a place in the tree, or, an account, out of it to Unassigned. */
+export type LayoutMove = { block: string; item: LayoutItem; to: DropTarget | 'unassigned' };
+/** The layout with the move made; null where it changes nothing or cannot be made: a group under itself, a place that is gone. */
+export function withMove(layout: Layout, { block, item, to }: LayoutMove): Layout | null {
+  let next = layout;
+  if (to !== 'unassigned') next = placeItem(layout, block, item, to);
+  else if (item.kind === 'account') next = unplaceAccount(layout, block, item.code, item.flow);
+  return JSON.stringify(next) === JSON.stringify(layout) ? null : next;
 }
 
 const placedCodes = (items: LayoutItem[], into = new Set<string>()): Set<string> => {

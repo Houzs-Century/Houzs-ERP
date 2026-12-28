@@ -218,6 +218,7 @@ export type DeptLinesAsk = {
 };
 
 const KEY = ['acc-events', 'departments'] as const;
+export { KEY as DEPARTMENT_READS };
 
 export const deptLinesQuery = (ask: DeptLinesAsk): string => {
   const q = new URLSearchParams({ view: ask.view, dbasis: ask.basis, from: ask.from, to: ask.to, block: ask.block });

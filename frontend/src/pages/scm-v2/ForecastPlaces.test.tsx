@@ -10,6 +10,7 @@
      • a month with Auto off on Actual counts only what is typed, and the page says which;
      • a figure opens the places it adds up, and the booked lines of the months averaged under the department they are in;
      • the files hold the places as the page does, a place's named after it;
+     • a line is dragged by its name here too, a product with its places, no place by itself;
      • no Showroom project yet: said, no table; someone who may not write sees no box.
    The arithmetic is backend/tests/forecastPlaces.test.ts, the words forecastPlacesView.test.ts. */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -109,6 +110,15 @@ describe('the sales, place by place', () => {
     expect(months('total:tradingIncome')).toEqual(Array.from({ length: 12 }, () => '204,000.00'));
     expect(pair(`2026-12 ${ADS}`)).toEqual(['8,000.00', '3.9%']);
     expect(asked.filter((p) => p.includes('/fairs'))).toEqual([]);
+  });
+
+  test('a line is dragged by its name here too: a product with its places, no place by itself, on a place\'s own page as well', async () => {
+    await draw();
+    const held = () => [...document.querySelectorAll<HTMLElement>('tr[data-row] > td')].filter((td) => td.draggable).map((td) => td.closest<HTMLElement>('tr')!.dataset.row!);
+    expect(held().filter((id) => id.startsWith('acc:50'))).toEqual(['acc:500-0001', 'acc:500-0003', 'acc:503-0000']);
+    expect(held()).toContain('acc:900-A014');
+    department('North');
+    expect(held()).toContain('acc:500-0003');
   });
 
   test('typed for one place: it sells that alone, any other its average; the cost of goods and the total follow at once', async () => {

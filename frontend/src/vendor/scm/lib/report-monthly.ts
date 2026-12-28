@@ -142,12 +142,15 @@ type PnlLike = {
 /** % of a base, one decimal, null when the base is nothing — the server's rounding (report-layout `pctOf`). */
 export const pctOfBase = (sen: number, base: number | null): number | null => (base === null || base === 0 ? null : Math.round((sen / base) * 1000) / 10);
 
-/** The P&L as the screen prints it: block, its tree, its total; gross; … net. */
+const blockTree = (key: string, nodes: LaidNode[]): FlatLine[] => treeLines(nodes).map((l) => (l.kind === 'unassigned' ? { ...l, id: `${l.id}:${key}` } : l));
+
+/** The P&L as the screen prints it: block, its tree, its total; gross; … net. Every block's Unassigned has an id of its own:
+    the columns are merged by the lines' ids (`mergeColumns`), and two blocks' under one id would be one line. */
 export const pnlLines = (r: PnlLike): FlatLine[] => {
   const b = r.layout.baseSen;
   const block = (key: string, title: string, nodes: LaidNode[], totalLabel: string, totalSen: number): FlatLine[] => [
     fixedLine(`blk:${key}`, title, 'block', 0, null),
-    ...treeLines(nodes),
+    ...blockTree(key, nodes),
     fixedLine(`tot:${key}`, totalLabel, 'total', totalSen, pctOfBase(totalSen, b)),
   ];
   const t = r.totals;
@@ -175,7 +178,7 @@ export const balanceSheetLines = (r: BsLike): FlatLine[] => {
   const b = r.layout.baseSen;
   const block = (key: string, title: string, nodes: LaidNode[], totalLabel: string, totalSen: number): FlatLine[] => [
     fixedLine(`blk:${key}`, title, 'block', 0, null),
-    ...treeLines(nodes),
+    ...blockTree(key, nodes),
     fixedLine(`tot:${key}`, totalLabel, 'total', totalSen, pctOfBase(totalSen, b)),
   ];
   const t = r.totals;

@@ -6,8 +6,8 @@ import { describe, expect, test } from 'vitest';
 import {
   accountKey, addCategory, addSubtotal, blockOfKey, categoryIds, flattenLaid, fmtPct, foldsChildren, folderOpen, itemKey, laidDepth, leafKeys, linesVisible, moveWithinSiblings, newCategoryId, newSubtotalId, pctOf, placeItem,
   removeCategory, removeSubtotal, renameCategory, setAccountFlow, setAccountSplit, setCategoryFlow, setCategorySplit, setCategoryTick, setTotalLabel, splitChoice, splitOfChoice, splitPart, splitWord,
-  unplaceAccount, unplacedAccounts,
-  type LaidNode, type Layout, type LayoutAccountRow, type LayoutBlockDef, type LayoutCategory, type LayoutItem,
+  placeBehind, unplaceAccount, unplacedAccounts, withMove,
+  type DropTarget, type LaidNode, type Layout, type LayoutAccountRow, type LayoutBlockDef, type LayoutCategory, type LayoutItem, type LayoutMove,
 } from './report-layout';
 
 const layout = (): Layout => ({
@@ -113,6 +113,62 @@ describe('placing an item', () => {
     expect(blockOfKey(layout(), accountKey('900-A014'))).toBe('expenses');
     expect(blockOfKey(layout(), accountKey('501-0000'))).toBe('tradingIncome');
     expect(blockOfKey(layout(), 'cat:none')).toBeNull();
+  });
+});
+
+describe('a move made straight on a report, and taken back', () => {
+  const FEE: LayoutItem = { kind: 'account', code: '900-A001' };
+  const OFFICE: LayoutItem = { kind: 'account', code: '900-O001' };
+  const group = (l: Layout, id: string): LayoutItem => [...l.blocks.expenses!, ...(l.blocks.expenses![0] as LayoutCategory).children].find((it) => itemKey(it) === id)!;
+  const moved = (item: LayoutItem, to: LayoutMove['to'], l = layout()) => { const next = withMove(l, { block: 'expenses', item, to }); return next && shape(next.blocks.expenses!); };
+
+  test('the place right behind an item: before the next one, else the end of its group, else of the block; none for one the block does not hold', () => {
+    const behind = (key: string, block = 'expenses') => placeBehind(layout(), block, key);
+    expect(behind(accountKey('900-A001'))).toEqual({ kind: 'before', key: 'acc:900-A002' });
+    expect(behind(accountKey('900-A014'))).toEqual({ kind: 'into', categoryId: 'acc:900-A002' });
+    expect(behind('acc:900-A002')).toEqual({ kind: 'into', categoryId: 'acc:900-0000' });
+    expect(behind('acc:900-0000')).toEqual({ kind: 'before', key: accountKey('900-O001') });
+    expect(behind(accountKey('900-O001'))).toEqual({ kind: 'end' });
+    expect(behind(accountKey('501-0000'))).toBeNull();
+    expect(behind(accountKey('900-O001'), 'taxation')).toBeNull();
+  });
+
+  test('an account goes to a place in the tree or out of it, a group to a place alone; the given tree is untouched', () => {
+    const before = layout();
+    const snapshot = JSON.stringify(before);
+    expect(moved(FEE, { kind: 'into', categoryId: 'acc:900-A002' }, before)).toEqual([{ 'acc:900-0000': [{ 'acc:900-A002': ['900-A014', '900-A001'] }] }, '900-O001']);
+    expect(moved(FEE, 'unassigned', before)).toEqual([{ 'acc:900-0000': [{ 'acc:900-A002': ['900-A014'] }] }, '900-O001']);
+    expect(moved({ kind: 'account', code: '900-H010' }, { kind: 'before', key: accountKey('900-O001') }, before)).toEqual([
+      { 'acc:900-0000': ['900-A001', { 'acc:900-A002': ['900-A014'] }] }, '900-H010', '900-O001',
+    ]);
+    expect(moved(group(before, 'acc:900-A002'), { kind: 'end' }, before)).toEqual([{ 'acc:900-0000': ['900-A001'] }, '900-O001', { 'acc:900-A002': ['900-A014'] }]);
+    expect(JSON.stringify(before)).toBe(snapshot);
+  });
+
+  test('nothing to save where it changes nothing or cannot be made', () => {
+    const l = layout();
+    expect(moved(FEE, { kind: 'before', key: 'acc:900-A002' })).toBeNull();
+    expect(moved(OFFICE, { kind: 'end' })).toBeNull();
+    expect(moved({ kind: 'account', code: '900-H010' }, 'unassigned')).toBeNull();
+    expect(moved(FEE, { kind: 'before', key: accountKey('900-X999') })).toBeNull();
+    expect(moved(FEE, { kind: 'into', categoryId: 'cat:gone' })).toBeNull();
+    expect(moved(group(l, 'acc:900-0000'), { kind: 'into', categoryId: 'acc:900-A002' }, l)).toBeNull();
+    expect(moved(group(l, 'acc:900-A002'), 'unassigned', l)).toBeNull();
+  });
+
+  test('whatever was moved anywhere, put back behind where it stood is the tree as it was', () => {
+    const l = layout();
+    const items: LayoutItem[] = [FEE, OFFICE, { kind: 'account', code: '900-A014' }, group(l, 'acc:900-0000'), group(l, 'acc:900-A002')];
+    const places: Array<LayoutMove['to']> = [
+      'unassigned', { kind: 'end' }, ...items.map((it): DropTarget => ({ kind: 'before', key: itemKey(it) })),
+      ...['acc:900-0000', 'acc:900-A002'].map((categoryId): DropTarget => ({ kind: 'into', categoryId })),
+    ];
+    const taken = items.flatMap((item) => places.flatMap((to) => {
+      const next = withMove(l, { block: 'expenses', item, to });
+      return next ? [withMove(next, { block: 'expenses', item, to: placeBehind(l, 'expenses', itemKey(item))! })] : [];
+    }));
+    expect(taken.length).toBeGreaterThan(15);
+    for (const back of taken) expect(back).toEqual(l);
   });
 });
 

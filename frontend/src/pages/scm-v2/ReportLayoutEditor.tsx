@@ -40,14 +40,13 @@ import {
   type SplitChoice,
 } from '../../vendor/scm/lib/report-layout';
 import { isRebateKey } from '../../vendor/shared/forecast-rebates';
+import { scrollWhileDragging } from './dragScroll';
 import { InPlaceOfReport } from './reports/reportParts';
 import tokens from './finance/finance-ui.module.css';
 import s from './ReportLayoutEditor.module.css';
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
 const sideWord = (side: Side): string => (side === 'in' ? 'In' : 'Out');
-const EDGE_PX = 56;
-const STEP_PX = 18;
 
 type Drag = { block: string; item: LayoutItem; key: string };
 type Rename = { id: string; label: string; total: string | null };
@@ -83,16 +82,7 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
 
   useEffect(() => {
     if (!drag) return;
-    const onOver = (e: DragEvent) => {
-      const el = scrollRef.current;
-      const r = el?.getBoundingClientRect();
-      if (el && r && el.scrollHeight > el.clientHeight) {
-        if (e.clientY < r.top + EDGE_PX) el.scrollTop -= STEP_PX;
-        else if (e.clientY > r.bottom - EDGE_PX) el.scrollTop += STEP_PX;
-      }
-      if (e.clientY < EDGE_PX) window.scrollBy(0, -STEP_PX);
-      else if (e.clientY > window.innerHeight - EDGE_PX) window.scrollBy(0, STEP_PX);
-    };
+    const onOver = (e: DragEvent) => scrollWhileDragging(e, scrollRef.current);
     document.addEventListener('dragover', onOver);
     return () => document.removeEventListener('dragover', onOver);
   }, [drag]);
@@ -135,15 +125,19 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
     setDrag(null);
     setOver(null);
   };
-  const dragProps = (block: string, target: DropTarget, key: string) => ({
-    onDragOver: (e: React.DragEvent) => {
+  const dragProps = (block: string, target: DropTarget, key: string) => {
+    const onOver = (e: React.DragEvent) => {
       if (!drag || drag.block !== block) return;
       e.preventDefault();
       if (over !== key) setOver(key);
-    },
-    onDragLeave: () => { if (over === key) setOver(null); },
-    onDrop: (e: React.DragEvent) => { e.preventDefault(); drop(target, block); },
-  });
+    };
+    return {
+      onDragEnter: onOver,
+      onDragOver: onOver,
+      onDragLeave: () => { if (over === key) setOver(null); },
+      onDrop: (e: React.DragEvent) => { e.preventDefault(); drop(target, block); },
+    };
+  };
   const startDrag = (block: string, item: LayoutItem, key: string) => ({
     draggable: true,
     onDragStart: () => setDrag({ block, item, key }),
