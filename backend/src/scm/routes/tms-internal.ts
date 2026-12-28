@@ -16,6 +16,7 @@ import { maybeSendDeliveryOrderEmail } from '../lib/do-email';
 import { parseDoIds, readPostageDoLines } from '../lib/tms-postage-do-lines';
 import { readCompanyWarehouses } from '../lib/tms-warehouses';
 import { readSoPostageDos } from '../lib/tms-so-postage-dos';
+import { parseTmsAlert, raiseTmsAlert } from '../lib/tms-alerts';
 
 /** What every /internal/tms handler knows about the call. */
 export type TmsInternalVars = {
@@ -171,4 +172,11 @@ tmsInternal.post('/delivery-orders/:doId/picked-up', async (c) => {
     emailCustomer: (sb, id) => maybeSendDeliveryOrderEmail(sb, c.env, id),
   }, doId, parsed.pickedUpAt);
   return done.ok ? c.json(done.result) : tmsError(c, done.status, done.error, done.message);
+});
+
+tmsInternal.post('/alerts', async (c) => {
+  const parsed = parseTmsAlert(jsonOf(await c.req.text()));
+  if (!parsed.ok) return tmsError(c, 400, 'invalid_body', parsed.message);
+  const result = await raiseTmsAlert(c.env, getSupabaseService(c.env), c.get('companyId'), parsed.alert);
+  return result ? c.json(result) : tmsError(c, 404, 'not_found_in_company', 'This company has no such delivery order.');
 });

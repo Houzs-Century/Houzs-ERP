@@ -67,12 +67,17 @@ async function readLastAlerts(env: Env): Promise<Map<string, number>> {
   return out;
 }
 
+/** Who hears about a system failure: IT, whatever company it happened in. */
+export async function itAlertRecipients(env: Env): Promise<number[]> {
+  return (await usersOnDeskFor(env, "it.view", { companyId: null })).userIds;
+}
+
 export async function runJobFailureAlerts(env: Env, nowMs: number): Promise<{ critical: number; alerted: string[] }> {
   const db = getDb(env);
   const [jobs, lastOk, lastAlert] = await Promise.all([readJobs(db, nowMs), readLastOk(db), readLastAlerts(env)]);
   const due = pickJobAlerts(jobs, lastOk, lastAlert, nowMs);
   if (due.length) {
-    const { userIds } = await usersOnDeskFor(env, "it.view", { companyId: null });
+    const userIds = await itAlertRecipients(env);
     for (const j of due) {
       await postPersonalNotice(env, { userIds, category: "WARNING", source: JOB_ALERT_SOURCE, title: jobAlertTitle(j.job), body: jobAlertBody(j) });
     }
