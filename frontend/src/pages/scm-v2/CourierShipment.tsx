@@ -14,7 +14,10 @@ import {
   type CourierTab, type Parcel, type ParcelTone, type SalesOrderParcels,
 } from '../../vendor/scm/lib/courier-parcels';
 import { canFinishNow, readyRows, useBooking, useReadyTab, type Booking, type ReadyRow } from '../../vendor/scm/lib/courier-booking';
+import { canTickParcel, usePrintLabels } from '../../vendor/scm/lib/courier-labels';
+import { useParcelTicks, type ParcelTicks } from '../../vendor/scm/lib/courier-ticks';
 import { serviceNotify } from '../../vendor/scm/lib/dialog-service';
+import { LabelResultBox, ParcelActionBar } from './ParcelActions';
 import { isTestSite } from '../../vendor/scm/lib/courier-test';
 import { CourierTestBar } from './CourierTestBar';
 import { BookingResultBox, SpxReadyTab } from './SpxReadyTab';
@@ -48,13 +51,18 @@ const PICKUP_FAILED_COLUMNS = ['SO No.', 'Customer', 'Postage DO', 'Tracking No.
 const PARCEL_COLUMNS = ['SO No.', 'Customer', 'Postage DO', 'Tracking No.', 'Weight', 'Status', 'Fee est. / charged'];
 const columnsOf = (tab: CourierTab) => (tab === 'pickup-failed' ? PICKUP_FAILED_COLUMNS : PARCEL_COLUMNS);
 
-function ParcelRow({ p, tab, soNumber, inGroup, booking }: { p: Parcel; tab: CourierTab; soNumber: string | null; inGroup: boolean; booking: Booking | null }) {
+const TickBox = ({ name, parcels, ticks }: { name: string; parcels: readonly Parcel[]; ticks: ParcelTicks }) => (
+  <input type="checkbox" aria-label={`Select ${name}`} disabled={!parcels.some(ticks.canTick)} checked={ticks.allTicked(parcels)} onChange={() => ticks.toggle(parcels)} />
+);
+
+function ParcelRow({ p, tab, soNumber, inGroup, booking, ticks }: { ticks: ParcelTicks | null; p: Parcel; tab: CourierTab; soNumber: string | null; inGroup: boolean; booking: Booking | null }) {
   const pill = parcelPill(p);
   const fee = parcelFee(p);
   const weight = parcelWeight(p);
   const others = otherSos(p, soNumber);
   return (
-    <tr data-testid="parcel-row" className={parcelIsRed(p) ? 'bg-err/5' : 'bg-surface hover:bg-surface-dim'}>
+    <tr data-testid="parcel-row" className={parcelIsRed(p) ? 'bg-err/5' : ticks?.allTicked([p]) ? 'bg-primary-soft' : 'bg-surface hover:bg-surface-dim'}>
+      {ticks && <td className={cn(TD, 'w-9')}><TickBox name={p.doNumber} parcels={[p]} ticks={ticks} /></td>}
       <td className={cn(TD, inGroup && 'pl-9')}>
         {inGroup ? <span className="text-ink-secondary">{groupedParcelName(p)}</span> : <SoLink soNumber={soNumber} />}
         {others.length > 0 && <Note red={false}>With {others.join(', ')}</Note>}
@@ -78,13 +86,14 @@ function ParcelRow({ p, tab, soNumber, inGroup, booking }: { p: Parcel; tab: Cou
   );
 }
 
-function SoRows({ so, tab, folded, onFold, booking }: { so: SalesOrderParcels; tab: CourierTab; folded: boolean; onFold: () => void; booking: Booking | null }) {
+function SoRows({ so, tab, folded, onFold, booking, ticks }: { ticks: ParcelTicks | null; so: SalesOrderParcels; tab: CourierTab; folded: boolean; onFold: () => void; booking: Booking | null }) {
   const [first] = so.parcels;
-  if (so.parcels.length === 1) return <ParcelRow p={first!} tab={tab} soNumber={so.soNumber} inGroup={false} booking={booking} />;
+  if (so.parcels.length === 1) return <ParcelRow p={first!} tab={tab} soNumber={so.soNumber} inGroup={false} booking={booking} ticks={ticks} />;
   const Chevron = folded ? ChevronRight : ChevronDown;
   return (
     <>
       <tr data-testid="so-row" className={folded && so.parcels.some(parcelIsRed) ? 'bg-err/10' : 'bg-surface-dim'}>
+        {ticks && <td className={cn(TD, 'w-9')}><TickBox name={`all parcels of ${so.soNumber ?? 'this group'}`} parcels={so.parcels} ticks={ticks} /></td>}
         <td colSpan={columnsOf(tab).length} className={TD}>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <button type="button" aria-expanded={!folded} aria-label={`${folded ? 'Show' : 'Hide'} the parcels of ${so.soNumber ?? 'this group'}`} onClick={onFold} className="-ml-1 rounded p-0.5 text-primary">
@@ -98,7 +107,7 @@ function SoRows({ so, tab, folded, onFold, booking }: { so: SalesOrderParcels; t
           </div>
         </td>
       </tr>
-      {!folded && so.parcels.map((p) => <ParcelRow key={p.doId} p={p} tab={tab} soNumber={so.soNumber} inGroup booking={booking} />)}
+      {!folded && so.parcels.map((p) => <ParcelRow key={p.doId} p={p} tab={tab} soNumber={so.soNumber} inGroup booking={booking} ticks={ticks} />)}
     </>
   );
 }
@@ -142,6 +151,10 @@ export function CourierShipment() {
   const ready = useReadyTab(requestTerm);
   const { user, can, pageAccess } = useAuth();
   const canBook = canManageCourier(user);
+  const onScreen = data?.salesOrders.flatMap((s) => s.parcels) ?? [];
+  const allTicks = useParcelTicks(tab, onScreen, canTickParcel);
+  const printing = usePrintLabels(allTicks.clear);
+  const ticks = canBook ? allTicks : null;
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [exporting, setExporting] = useState(false);
 
@@ -178,13 +191,14 @@ export function CourierShipment() {
 
   const rows = tab === 'ready' ? ready.count : data?.totalSalesOrders ?? null;
   const rowsText = rows === null ? '' : `${rows.toLocaleString('en-MY')} ${tab === 'ready' ? 'row' : 'SO'}${rows === 1 ? '' : 's'}`;
-  const red = data?.salesOrders.flatMap((s) => s.parcels).filter(parcelIsRed).length ?? 0;
+  const red = onScreen.filter(parcelIsRed).length;
   return (
     <div className="space-y-4">
       <PageHeader eyebrow="Delivery" title="Courier Shipment" description="Accessories sales orders sent by courier. Tick the SOs that are ready, then create the SPX orders." />
       <TabStrip<CourierTab> value={tab} onChange={(t) => update({ tab: t, page: null })}
         options={COURIER_TABS.map((t) => ({ value: t.value, label: t.label, ...(count(t.value) === null ? {} : { count: count(t.value)! }) }))} />
       <BookingResultBox booking={booking} />
+      <LabelResultBox printing={printing} />
       {canBook && tab !== 'ready' && isTestSite(window.location.hostname) && <CourierTestBar list={data} />}
       {tab === 'pickup-failed' && <Box tone="red"><b>SPX could not collect these parcels.</b> {PICKUP_FAILED_HELP}</Box>}
       {tab !== 'pickup-failed' && red > 0 && (
@@ -207,20 +221,21 @@ export function CourierShipment() {
         </div>
         {tab === 'ready' ? <div className="space-y-3"><SpxReadyTab tab={ready} search={requestTerm} booking={booking} canBook={canBook} canMoveBack={canOperateDeliveryOrders(user, can, pageAccess)} /></div> : <div className={cn('overflow-x-auto rounded-lg border border-border bg-surface shadow-stone', list.isPlaceholderData && 'opacity-60')}>
           <table className="w-full border-separate border-spacing-0">
-            <thead><tr>{columnsOf(tab).map((c) => <th key={c} className={TH}>{c}</th>)}</tr></thead>
+            <thead><tr>{ticks && <th className={TH}><TickBox name="all parcels on this page" parcels={onScreen} ticks={ticks} /></th>}{columnsOf(tab).map((c) => <th key={c} className={TH}>{c}</th>)}</tr></thead>
             <tbody>
               {data?.salesOrders.map((so) => {
                 const key = so.soNumber ?? so.parcels[0]!.doId;
-                return <Fragment key={key}><SoRows so={so} tab={tab} folded={folded.has(key)} onFold={() => fold(key)} booking={canBook ? booking : null} /></Fragment>;
+                return <Fragment key={key}><SoRows so={so} tab={tab} folded={folded.has(key)} onFold={() => fold(key)} booking={canBook ? booking : null} ticks={ticks} /></Fragment>;
               })}
               {(!data || data.salesOrders.length === 0) && (
-                <tr><td colSpan={columnsOf(tab).length} className="px-3 py-10 text-center text-[13px] text-ink-muted">
+                <tr><td colSpan={columnsOf(tab).length + (ticks ? 1 : 0)} className="px-3 py-10 text-center text-[13px] text-ink-muted">
                   {list.isPending ? 'Loading parcels...' : !data ? 'The parcels are not loaded.' : search ? 'No parcel matches this search.' : COURIER_EMPTY[tab]}
                 </td></tr>
               )}
             </tbody>
           </table>
         </div>}
+        {ticks && tab !== 'ready' && <ParcelActionBar ticks={ticks} printing={printing} />}
         {pages !== null && pages > 1 && (
           <div className="mt-3 flex items-center justify-end gap-3 text-[12.5px] text-ink-secondary">
             <button type="button" className={secondaryBtn} disabled={page <= 1} onClick={() => update({ page: String(page - 1) })}>Previous</button>

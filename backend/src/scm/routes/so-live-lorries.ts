@@ -1,5 +1,5 @@
 import { lorryDosOnly } from '../lib/delivery-type';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
 import { scopeToCompany } from '../lib/companyScope';
@@ -9,6 +9,7 @@ import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { myDayWindow, oneTracker, type Fix } from '../lib/lorry-km';
 import { roadTrack } from '../lib/gps-road-track';
 import { edgeChunkCache } from '../lib/gps-road-cache';
+import { readSoParcels } from '../lib/so-parcels';
 import { composeAddress, geocodeAddressCached } from '../lib/geocode';
 import {
   doTrackState, earlierStops, lorryStartedAt, unloadLeftMin, unloadRuleMin,
@@ -56,17 +57,34 @@ type DoOut = {
   live: LiveOut | null;
 };
 
+async function visibleSo(c: Context<{ Bindings: Env; Variables: Variables }>, docNo: string): Promise<{ companyId: number } | { refused: Response }> {
+  const sb = c.get('supabase');
+  const so = await scopeToCompany(sb.from('mfg_sales_orders').select('doc_no, company_id, salesperson_id, access_staff_ids, open_to_all').eq('doc_no', docNo), c).maybeSingle();
+  if (so.error) return { refused: c.json({ error: 'load_failed', reason: so.error.message }, 500) };
+  if (!so.data) return { refused: c.json({ error: 'not_found' }, 404) };
+  const head = so.data as { company_id: number; salesperson_id: number | string | null; access_staff_ids: string[] | null; open_to_all: boolean | null };
+  const hidden = await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), { salespersonId: head.salesperson_id, accessStaffIds: head.access_staff_ids, openToAll: head.open_to_all });
+  return hidden ? { refused: c.json({ error: 'not_found' }, 404) } : { companyId: head.company_id };
+}
+
+soLiveLorries.get('/:docNo/parcels', async (c) => {
+  const docNo = c.req.param('docNo');
+  const so = await visibleSo(c, docNo);
+  if ('refused' in so) return so.refused;
+  try {
+    return c.json({ parcels: await readSoParcels(c.get('supabase'), c.env, so.companyId, docNo) });
+  } catch (e) {
+    return c.json({ error: 'load_failed', reason: (e as Error).message }, 500);
+  }
+});
+
 soLiveLorries.get('/:docNo/live-lorries', async (c) => {
   // company-scope: the SO is read through scopeToCompany and its DOs by its company_id; the lorry, its other stops and its GPS are the UNIFIED FLEET (lorries.ts:132), and only their points leave this handler.
   const sb = c.get('supabase');
   const docNo = c.req.param('docNo');
-  const so = await scopeToCompany(sb.from('mfg_sales_orders').select('doc_no, company_id, salesperson_id, access_staff_ids, open_to_all').eq('doc_no', docNo), c).maybeSingle();
-  if (so.error) return c.json({ error: 'load_failed', reason: so.error.message }, 500);
-  if (!so.data) return c.json({ error: 'not_found' }, 404);
-  const head = so.data as { company_id: number; salesperson_id: number | string | null; access_staff_ids: string[] | null; open_to_all: boolean | null };
-  if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), { salespersonId: head.salesperson_id, accessStaffIds: head.access_staff_ids, openToAll: head.open_to_all })) {
-    return c.json({ error: 'not_found' }, 404);
-  }
+  const so = await visibleSo(c, docNo);
+  if ('refused' in so) return so.refused;
+  const head = { company_id: so.companyId };
 
   try {
     const today = todayMyt();

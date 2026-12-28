@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { APIProvider, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
-import { ChevronDown, Map as MapIcon, RefreshCw, X } from "lucide-react";
+import { ChevronDown, Map as MapIcon, RefreshCw, Truck, X } from "lucide-react";
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import { LORRY_BOX_PX, lorryBoxUrl, lorryBoxView, lorryTagText } from "../lib/lorry-icon";
 import { FLEET_LINE, dashOf, type LineStyle } from "../lib/last-mile-map-model";
@@ -12,6 +12,9 @@ import {
   DIRECTIONS_POLL_MS, STALE_AFTER_MIN, aboutDuration, arrivalMinutes, closedLine, minutesSince,
   inMiddle, progressStep, rowLine, shortDuration, stopsBefore, useSoLiveLorries, type LiveDo, type MapPoint, type TrackedDo,
 } from "../lib/so-live-lorries";
+import { useSoParcels, type SoParcel } from "../lib/so-parcels";
+import { ParcelsNotOnMap, SoParcelRow } from "./SoParcelRow";
+import { TrackProgress } from "./TrackProgress";
 
 const MAPS_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? "";
 const TEAL = "rgb(22,105,95)";
@@ -50,22 +53,6 @@ function crewLine(d: TrackedDo): string {
 }
 
 const STEPS = ["Scheduled", "On the way", "Arrived", "Delivered"];
-function Progress({ at }: { at: number }) {
-  return (
-    <div className="relative">
-      <div className="absolute left-[12.5%] right-[12.5%] top-[6px] h-[2px] bg-border" />
-      <div className="absolute left-[12.5%] top-[6px] h-[2px]" style={{ width: `${(at / 3) * 75}%`, background: TEAL }} />
-      <div className="relative flex">
-        {STEPS.map((s, i) => (
-          <div key={s} className="flex w-1/4 flex-col items-center">
-            <div className="h-3 w-3 rounded-full border-2" style={{ background: i <= at ? TEAL : "#fff", borderColor: i <= at ? TEAL : "rgb(208,212,204)" }} />
-            <div className={`mt-1 text-[11px] ${i === at ? "font-semibold text-ink" : "text-ink-muted"}`}>{s}</div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function useRoad(d: TrackedDo, live: LiveDo, stale: boolean) {
   const routes = useMapsLibrary("routes");
@@ -297,7 +284,7 @@ function SheetRow({ l, many, nowMs, faded, picked, onPick }: { l: MapLorry; many
   );
 }
 
-function FullMap({ docNo, dos, nowMs, onClose }: { docNo: string; dos: TrackedDo[]; nowMs: number; onClose: () => void }) {
+function FullMap({ docNo, dos, parcels, nowMs, onClose }: { docNo: string; dos: TrackedDo[]; parcels: readonly SoParcel[]; nowMs: number; onClose: () => void }) {
   const tracked = useSoLiveLorries(docNo, true);
   const lorries = useMemo<MapLorry[]>(() => onTheRoad(dos)
     .map((d, i) => {
@@ -343,6 +330,7 @@ function FullMap({ docNo, dos, nowMs, onClose }: { docNo: string; dos: TrackedDo
         <div className="mx-auto mb-2.5 h-1 w-9 flex-none rounded bg-border" />
         <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto overflow-x-hidden pr-2">
           {lorries.map((l) => <SheetRow key={l.d.doId} l={l} many={many} nowMs={nowMs} faded={isFaded(l.d.doId)} picked={picked === l.d.doId} onPick={pickers.get(l.d.doId) ?? null} />)}
+          <ParcelsNotOnMap parcels={parcels} />
         </div>
         <Legend earlier={lorries.some((l) => !l.stale && l.live.earlier.length > 0)} color={one ? one.color : "#4b5563"} />
       </div>
@@ -351,13 +339,13 @@ function FullMap({ docNo, dos, nowMs, onClose }: { docNo: string; dos: TrackedDo
   );
 }
 
-function SoFullMap({ docNo, dos, nowMs }: { docNo: string; dos: TrackedDo[]; nowMs: number }) {
+function SoFullMap({ docNo, dos, parcels, nowMs }: { docNo: string; dos: TrackedDo[]; parcels: readonly SoParcel[]; nowMs: number }) {
   const [isOpen, , close] = useFullMap(docNo);
   const [failed, setFailed] = useState(false);
   if (!isOpen || !MAPS_KEY || failed) return null;
   return (
     <APIProvider apiKey={MAPS_KEY} onError={() => setFailed(true)}>
-      <FullMap docNo={docNo} dos={dos} nowMs={nowMs} onClose={close} />
+      <FullMap docNo={docNo} dos={dos} parcels={parcels} nowMs={nowMs} onClose={close} />
     </APIProvider>
   );
 }
@@ -406,18 +394,19 @@ function DoDetail({ d, nowMs, today, mapsOk }: { d: TrackedDo; nowMs: number; to
     <div className="flex flex-col gap-3 pb-4">
       {crewLine(d) ? <div className="text-[12px] text-ink-muted">{crewLine(d)}</div> : null}
       {body}
-      {live || d.state === "before" ? <Progress at={progressStep(d)} /> : null}
+      {live || d.state === "before" ? <TrackProgress steps={STEPS} at={progressStep(d)} /> : null}
     </div>
   );
 }
 
-function DoRow({ d, color, nowMs, today, mapsOk, first, expanded, onToggle }: {
-  d: TrackedDo; color: string | null; nowMs: number; today: string; mapsOk: boolean; first: boolean; expanded: boolean; onToggle: () => void;
+function DoRow({ d, color, icon, nowMs, today, mapsOk, first, expanded, onToggle }: {
+  d: TrackedDo; color: string | null; icon: boolean; nowMs: number; today: string; mapsOk: boolean; first: boolean; expanded: boolean; onToggle: () => void;
 }) {
   const live = d.state === "live" && d.live?.position ? d.live : null;
   return (
     <div className={first ? "" : "border-t border-border-subtle"}>
       <button type="button" aria-expanded={expanded} onClick={onToggle} className="flex min-h-[60px] w-full cursor-pointer items-center gap-3 py-3.5 text-left">
+        {icon ? <Truck size={18} className="flex-none text-ink-muted" /> : null}
         {color ? <span className="inline-block h-2.5 w-2.5 flex-none rounded-full" style={{ background: color }} /> : null}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -438,40 +427,47 @@ function onTheRoad(dos: TrackedDo[]): TrackedDo[] {
   return dos.filter((d) => d.state === "live" && !!d.live?.position);
 }
 
-function Rows({ docNo, dos, nowMs, mapsOk }: { docNo: string; dos: TrackedDo[]; nowMs: number; mapsOk: boolean }) {
-  const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
+function Rows({ docNo, dos, parcels, nowMs, mapsOk }: { docNo: string; dos: TrackedDo[]; parcels: readonly SoParcel[]; nowMs: number; mapsOk: boolean }) {
+  const [chosen, setChosen] = useState<Readonly<Record<string, boolean>>>({});
   const today = todayMY();
+  const only = dos.length + parcels.length === 1;
   const road = onTheRoad(dos);
   const colorOf = (d: TrackedDo) => {
     const i = road.indexOf(d);
     return road.length > 1 && i >= 0 ? LORRY_COLORS[i % LORRY_COLORS.length] : null;
   };
-  const toggle = (id: string) => setFlipped((f) => {
-    const next = new Set(f);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
+  const isOpen = (id: string) => chosen[id] ?? only;
+  const toggle = (id: string) => setChosen({ ...chosen, [id]: !isOpen(id) });
   return (
     <>
       {dos.map((d, i) => (
         <DoRow
-          key={d.doId} d={d} color={colorOf(d)} nowMs={nowMs} today={today} mapsOk={mapsOk} first={i === 0}
-          expanded={(dos.length === 1) !== flipped.has(d.doId)} onToggle={() => toggle(d.doId)}
+          key={d.doId} d={d} color={colorOf(d)} icon={parcels.length > 0} nowMs={nowMs} today={today} mapsOk={mapsOk} first={i === 0}
+          expanded={isOpen(d.doId)} onToggle={() => toggle(d.doId)}
         />
       ))}
-      {road.length > 0 ? <SoFullMap docNo={docNo} dos={dos} nowMs={nowMs} /> : null}
+      {parcels.map((p, i) => (
+        <SoParcelRow key={p.doId} p={p} first={dos.length + i === 0} expanded={isOpen(p.doId)} onToggle={() => toggle(p.doId)} />
+      ))}
+      {road.length > 0 ? <SoFullMap docNo={docNo} dos={dos} parcels={parcels} nowMs={nowMs} /> : null}
     </>
   );
 }
 
 function Body({ docNo }: { docNo: string }) {
   const q = useSoLiveLorries(docNo, false);
+  const parcels = useSoParcels(docNo);
   const [failed, setFailed] = useState(false);
   if (q.isLoading) return <div className="text-[13px] text-ink-muted">Loading deliveries…</div>;
   if (q.isError) return <div className="text-[13px] text-ink-muted">Delivery tracking could not load: {(q.error as Error).message}</div>;
   const nowMs = Date.parse(q.data!.now);
   const mapsOk = !!MAPS_KEY && !failed;
-  const rows = <Rows docNo={docNo} dos={q.data!.dos} nowMs={nowMs} mapsOk={mapsOk} />;
+  const rows = (
+    <>
+      <Rows docNo={docNo} dos={q.data!.dos} parcels={parcels.data ?? []} nowMs={nowMs} mapsOk={mapsOk} />
+      {parcels.isError && !parcels.data ? <div className="text-[13px] text-ink-muted">The SPX parcels could not load: {parcels.error.message}</div> : null}
+    </>
+  );
   return mapsOk ? <APIProvider apiKey={MAPS_KEY} onError={() => setFailed(true)}>{rows}</APIProvider> : rows;
 }
 
@@ -490,11 +486,12 @@ function MapButton({ docNo }: { docNo: string }) {
   );
 }
 
-/** Mobile SO page: the "Delivery tracking" card; hidden when the SO has no DO. One Map button in the header opens every lorry of the SO on one map. */
+/** Mobile SO page: the "Delivery tracking" card; lorry DOs and SPX parcels; hidden when the SO has neither. One Map button in the header opens every lorry of the SO on one map. */
 export function SoDeliveryTrackingCard({ docNo }: { docNo: string }) {
   const [open, setOpen] = useLocalStorage<boolean>("so-delivery-tracking-open", true, undefined, (v) => v !== false);
   const q = useSoLiveLorries(docNo, false);
-  if (q.data && q.data.dos.length === 0) return null;
+  const parcels = useSoParcels(docNo);
+  if (q.data?.dos.length === 0 && parcels.data?.length === 0) return null;
   const hasMap = !!MAPS_KEY && onTheRoad(q.data?.dos ?? []).length > 0;
   return (
     <div className="card">
