@@ -26,11 +26,11 @@ import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
-import { computePeriod, lockedPeriods, payslipRow, periodBounds } from "./lib/hr-payroll-store";
+import { computePeriod, cutoffDayResolver, lockedPeriods, payslipRow, periodBounds } from "./lib/hr-payroll-store";
 import { payRulesResolver } from "./lib/hr-attendance-store";
 import { variablePayWindow } from "../scm/shared/hr-payroll";
 import { advanceInstallmentForMonth, advanceRemainingAfterMonth } from "../scm/shared/hr-advance-installment";
-import { penaltyPeriod, type AllowanceLine } from "./lib/hr-payslip";
+import { advancePayrollMonth, penaltyPeriod, type AllowanceLine } from "./lib/hr-payslip";
 import { mintPenaltyNo } from "./lib/hr-penalty-no";
 import { claimFromCounter } from "../services/documentRefs";
 import type { TripCommission, TripPayLine } from "../scm/shared/hr-trip-pay";
@@ -101,7 +101,10 @@ export function slipOut(r: SlipRow) {
     bankName: r.bank_name,
     bankAccount: r.bank_account,
     detail: r.detail as {
+      payPeriod?: { from: string; to: string };
       absentDates: string[];
+      daysAfterCycle?: number;
+      daysAfterCyclePaySen?: number;
       paidLeaveDates?: string[];
       otDays: { date: string; hours: number; kind: string }[];
       advanceDates: string[];
@@ -163,11 +166,22 @@ hrPayroll.post("/payroll/generate", async (c) => {
 });
 
 async function setAdvancesSettled(db: Db, companyId: number, period: string, settled: boolean) {
-  const { first, last } = periodBounds(period);
+  const { last, year, month } = periodBounds(period);
+  const from = month === 1 ? `${year - 1}-12-01` : `${year}-${String(month - 1).padStart(2, "0")}-01`;
+  const [advances, cutoffDayOf] = await Promise.all([
+    db
+      .select({ id: hr_advances.id, date: hr_advances.advance_date, join_date: hr_employees.join_date, resigned_on: hr_employees.resigned_on })
+      .from(hr_advances)
+      .innerJoin(hr_employees, eq(hr_employees.id, hr_advances.employee_id))
+      .where(and(eq(hr_advances.company_id, companyId), gte(hr_advances.advance_date, from), lte(hr_advances.advance_date, last))),
+    cutoffDayResolver(db, companyId),
+  ]);
+  const ids = advances.filter((a) => advancePayrollMonth(a.date, { joinDate: a.join_date ?? "", resignedOn: a.resigned_on ?? "" }, cutoffDayOf) === period).map((a) => a.id);
+  if (!ids.length) return;
   await db
     .update(hr_advances)
     .set({ status: settled ? "SETTLED" : "UNSETTLED", settled_period: settled ? period : null, updated_at: new Date().toISOString() })
-    .where(and(eq(hr_advances.company_id, companyId), gte(hr_advances.advance_date, first), lte(hr_advances.advance_date, last)));
+    .where(and(eq(hr_advances.company_id, companyId), inArray(hr_advances.id, ids)));
 }
 
 async function postPenalties(db: Db, companyId: number, period: string, post: boolean) {
@@ -252,17 +266,19 @@ hrPayroll.get("/advances", async (c) => {
   const period = c.req.query("period") ?? todayMyt().slice(0, 7);
   if (!PERIOD.test(period)) return c.json({ error: "bad_period", message: "Pick a month." }, 400);
   const { first, last } = periodBounds(period);
-  const rows = await getDb(c.env)
-    .select({ a: hr_advances, emp_no: hr_employees.emp_no, name: hr_employees.name })
+  const db = getDb(c.env);
+  const cutoffDayOf = await cutoffDayResolver(db, co.companyId);
+  const rows = await db
+    .select({ a: hr_advances, emp_no: hr_employees.emp_no, name: hr_employees.name, join_date: hr_employees.join_date, resigned_on: hr_employees.resigned_on })
     .from(hr_advances)
     .innerJoin(hr_employees, eq(hr_employees.id, hr_advances.employee_id))
     .where(and(eq(hr_advances.company_id, co.companyId), lte(hr_advances.advance_date, last)))
     .orderBy(desc(hr_advances.advance_date), asc(hr_employees.emp_no));
   const advances = rows
-    .map(({ a, emp_no, name }) => {
+    .map(({ a, emp_no, name, join_date, resigned_on }) => {
       const amountSen = Number(a.amount_sen);
       const installmentSen = a.installment_sen == null ? null : Number(a.installment_sen);
-      const month = a.advance_date.slice(0, 7);
+      const month = advancePayrollMonth(a.advance_date, { joinDate: join_date ?? "", resignedOn: resigned_on ?? "" }, cutoffDayOf);
       return {
         id: a.id,
         employeeId: a.employee_id,

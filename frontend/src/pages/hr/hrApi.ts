@@ -243,7 +243,10 @@ export type Payslip = {
   bankName: string | null;
   bankAccount: string | null;
   detail: {
+    payPeriod?: { from: string; to: string };
     absentDates: string[];
+    daysAfterCycle?: number;
+    daysAfterCyclePaySen?: number;
     paidLeaveDates?: string[];
     otDays: { date: string; hours: number; kind: string }[];
     advanceDates: string[];

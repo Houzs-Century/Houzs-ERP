@@ -2,12 +2,13 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_PAY_RULES, normalizePayRules } from "./hr-pay-rules";
 
 const FLAT_PRE_BANDS_RULES = normalizePayRules({});
-import { absenceCutoffYmd, computeMonthlyPay, daysInclusive, effectiveSalaryForMonth, statutoryFor, variablePayWindow, type PayEmployee } from "./hr-payroll";
+import { absenceCutoffYmd, computeMonthlyPay, daysInclusive, effectiveSalaryBetween, statutoryFor, variablePayWindow, type PayEmployee } from "./hr-payroll";
 import { residentPcbSen, resolvePcb } from "./hr-pcb";
 
 const deepavali = new Set(["2026-10-20"]);
 const monthly: PayEmployee = { payMode: "MONTHLY", salarySen: 260000, dailyRateSen: 0, workingDaysPerMonth: 26, workingHoursPerDay: 9, otMultiplier: 1.5, joinDate: "", resignedOn: "" };
 const OCT = { from: "2026-10-01", to: "2026-10-31" };
+const DEC = variablePayWindow(2026, 12, 22, "");
 const CONFIRMED = "9999-12-31";
 
 function october(skip: string[], extra: Record<string, number>) {
@@ -55,7 +56,7 @@ describe("computeMonthlyPay on the 23rd-to-22nd cycle", () => {
     }
     return days;
   };
-  const base = { year: 2026, month: 12, holidays: new Set<string>(), shortHours: 0, rulesOn: () => FLAT_PRE_BANDS_RULES, absenceThrough: CONFIRMED, halfPaidLeave: null };
+  const base = { year: 2026, month: 12, cycle: DEC, holidays: new Set<string>(), shortHours: 0, rulesOn: () => FLAT_PRE_BANDS_RULES, absenceThrough: CONFIRMED, halfPaidLeave: null };
 
   test("December pays overtime and docks absences from 23 Nov to 22 Dec, and nothing outside it", () => {
     const p = computeMonthlyPay({
@@ -71,7 +72,7 @@ describe("computeMonthlyPay on the 23rd-to-22nd cycle", () => {
     expect(p.basicEarnedSen).toBe(260000 - p.dayRateSen);
   });
 
-  test("a joiner loses the calendar month's days before joining, not the cycle days of the month before", () => {
+  test("a joiner loses the cycle's working days before joining, from the 23rd of the month before", () => {
     const p = computeMonthlyPay({
       ...base,
       employee: { ...monthly, joinDate: "2026-12-10" },
@@ -79,10 +80,29 @@ describe("computeMonthlyPay on the 23rd-to-22nd cycle", () => {
       days: worked("2026-12-10", "2026-12-22", []),
       confirmedOtHoursByDate: null,
     });
-    expect(p.absentDates).toEqual(["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-07", "2026-12-08", "2026-12-09"]);
+    expect(p.absentDates).toEqual([
+      "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-30",
+      "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-07", "2026-12-08", "2026-12-09",
+    ]);
+    expect(p.basicEarnedSen).toBe(260000 - 15 * p.dayRateSen);
   });
 
-  test("a leaver's basic stops at the termination date for the rest of the calendar month", () => {
+  test("someone who joined on the 23rd is paid a full month in the next payroll, nothing docked for the days before the 1st", () => {
+    const p = computeMonthlyPay({
+      ...base,
+      year: 2027,
+      month: 1,
+      employee: { ...monthly, joinDate: "2026-12-23" },
+      cycle: variablePayWindow(2027, 1, 22, ""),
+      window: variablePayWindow(2027, 1, 22, ""),
+      days: worked("2026-12-23", "2027-01-22", []),
+      confirmedOtHoursByDate: null,
+    });
+    expect(p.absentDates).toEqual([]);
+    expect(p.basicEarnedSen).toBe(260000);
+  });
+
+  test("a leaver's basic stops at the termination date for the rest of the cycle", () => {
     const p = computeMonthlyPay({
       ...base,
       employee: { ...monthly, resignedOn: "2026-12-16" },
@@ -90,10 +110,27 @@ describe("computeMonthlyPay on the 23rd-to-22nd cycle", () => {
       days: worked("2026-11-23", "2026-12-16", []),
       confirmedOtHoursByDate: null,
     });
-    expect(p.absentDays).toBe(13);
-    expect(p.absentDates[0]).toBe("2026-12-17");
-    expect(p.absentDates[12]).toBe("2026-12-31");
-    expect(p.basicEarnedSen).toBe(260000 - 13 * p.dayRateSen);
+    expect(p.absentDates).toEqual(["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-21", "2026-12-22"]);
+    expect(p.daysAfterCycle).toBe(0);
+    expect(p.basicEarnedSen).toBe(260000 - 5 * p.dayRateSen);
+  });
+
+  test("a leaver after the 22nd gets the full month plus the days up to the termination date, public holiday included", () => {
+    const leaver = {
+      ...base,
+      employee: { ...monthly, resignedOn: "2026-12-28" },
+      holidays: new Set(["2026-12-25"]),
+      window: variablePayWindow(2026, 12, 22, "2026-12-28"),
+      confirmedOtHoursByDate: null,
+    };
+    const p = computeMonthlyPay({ ...leaver, days: worked("2026-11-23", "2026-12-28", ["2026-12-25"]) });
+    expect(p.absentDates).toEqual([]);
+    expect(p.daysAfterCycle).toBe(5);
+    expect(p.daysAfterCyclePaySen).toBe(5 * p.dayRateSen);
+    expect(p.basicEarnedSen).toBe(260000 + 5 * p.dayRateSen);
+    const missed = computeMonthlyPay({ ...leaver, days: worked("2026-11-23", "2026-12-28", ["2026-12-24", "2026-12-25"]) });
+    expect(missed.absentDates).toEqual(["2026-12-24"]);
+    expect(missed.basicEarnedSen).toBe(260000 + 4 * p.dayRateSen);
   });
 });
 
@@ -105,7 +142,7 @@ describe("computeMonthlyPay", () => {
       month: 10,
       days: october(["2026-10-05", "2026-10-06"], { "2026-10-07": 1.5, "2026-10-11": 4 }),
       holidays: deepavali,
-      window: OCT, absenceThrough: CONFIRMED,
+      cycle: OCT, window: OCT, absenceThrough: CONFIRMED,
       shortHours: 1.5,
       rulesOn: () => FLAT_PRE_BANDS_RULES,
       confirmedOtHoursByDate: null, halfPaidLeave: null,
@@ -122,7 +159,7 @@ describe("computeMonthlyPay", () => {
   });
 
   test("a paid half-day leave with no hours logged docks the other half day only", () => {
-    const base = { employee: monthly, year: 2026, month: 10, holidays: deepavali, window: OCT, absenceThrough: CONFIRMED, shortHours: 0, rulesOn: () => FLAT_PRE_BANDS_RULES, confirmedOtHoursByDate: null };
+    const base = { employee: monthly, year: 2026, month: 10, holidays: deepavali, cycle: OCT, window: OCT, absenceThrough: CONFIRMED, shortHours: 0, rulesOn: () => FLAT_PRE_BANDS_RULES, confirmedOtHoursByDate: null };
     const p = computeMonthlyPay({ ...base, days: october(["2026-10-05"], {}), halfPaidLeave: new Set(["2026-10-05"]) });
     expect(p.absentDays).toBe(0);
     expect(p.halfAbsentDates).toEqual(["2026-10-05"]);
@@ -134,19 +171,19 @@ describe("computeMonthlyPay", () => {
 
   test("absences wait for the cutoff; days after resigning dock at once", () => {
     const base = { employee: monthly, year: 2026, month: 10, holidays: deepavali, shortHours: 0, rulesOn: () => FLAT_PRE_BANDS_RULES, confirmedOtHoursByDate: null, halfPaidLeave: null };
-    const early = computeMonthlyPay({ ...base, days: october(["2026-10-21"], {}), window: OCT, absenceThrough: "2026-10-19" });
+    const early = computeMonthlyPay({ ...base, days: october(["2026-10-21"], {}), cycle: OCT, window: OCT, absenceThrough: "2026-10-19" });
     expect(early.absentDays).toBe(0);
     const resigned = computeMonthlyPay({
       ...base,
       employee: { ...monthly, resignedOn: "2026-10-28" },
       days: october(["2026-10-29", "2026-10-30", "2026-10-31"], {}),
-      window: OCT, absenceThrough: "2026-10-19",
+      cycle: OCT, window: OCT, absenceThrough: "2026-10-19",
     });
     expect(resigned.absentDates).toEqual(["2026-10-29", "2026-10-30", "2026-10-31"]);
   });
 
   test("a leaver is paid up to and including the termination date, and nothing after it", () => {
-    const base = { year: 2026, month: 10, holidays: deepavali, shortHours: 0, rulesOn: () => FLAT_PRE_BANDS_RULES, window: OCT, absenceThrough: CONFIRMED, halfPaidLeave: null };
+    const base = { year: 2026, month: 10, holidays: deepavali, shortHours: 0, rulesOn: () => FLAT_PRE_BANDS_RULES, cycle: OCT, window: OCT, absenceThrough: CONFIRMED, halfPaidLeave: null };
     const leaver = { ...monthly, resignedOn: "2026-10-15" };
     const after = ["2026-10-16", "2026-10-17", "2026-10-19", "2026-10-21", "2026-10-22", "2026-10-23", "2026-10-24", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31"];
     const clean = computeMonthlyPay({ ...base, employee: leaver, days: october(after, {}), confirmedOtHoursByDate: new Map([["2026-10-15", 2]]) });
@@ -173,7 +210,7 @@ describe("computeMonthlyPay", () => {
       month: 10,
       days: [{ date: "2026-10-22", hours: 9.2 }, { date: "2026-10-20", hours: 5 }],
       holidays: deepavali,
-      window: OCT, absenceThrough: "",
+      cycle: OCT, window: OCT, absenceThrough: "",
       shortHours: 0,
       rulesOn: () => FLAT_PRE_BANDS_RULES,
       confirmedOtHoursByDate: null, halfPaidLeave: null,
@@ -190,7 +227,7 @@ describe("computeMonthlyPay", () => {
       month: 10,
       days: [{ date: "2026-10-21", hours: 9 }, { date: "2026-10-22", hours: 9 }],
       holidays: deepavali,
-      window: OCT, absenceThrough: CONFIRMED,
+      cycle: OCT, window: OCT, absenceThrough: CONFIRMED,
       shortHours: 0,
       rulesOn: () => FLAT_PRE_BANDS_RULES,
       confirmedOtHoursByDate: null, halfPaidLeave: null,
@@ -205,7 +242,7 @@ describe("computeMonthlyPay", () => {
       month: 10,
       days: [{ date: "2026-10-22", hours: 9.9 }, { date: "2026-10-23", hours: 9 }],
       holidays: deepavali,
-      window: OCT, absenceThrough: "",
+      cycle: OCT, window: OCT, absenceThrough: "",
       shortHours: 0,
       rulesOn: () => FLAT_PRE_BANDS_RULES,
       confirmedOtHoursByDate: new Map([["2026-10-23", 2]]), halfPaidLeave: null,
@@ -222,7 +259,7 @@ describe("computeMonthlyPay", () => {
       month: 10,
       days: [],
       holidays: deepavali,
-      window: OCT, absenceThrough: "",
+      cycle: OCT, window: OCT, absenceThrough: "",
       shortHours: 0,
       rulesOn: () => FLAT_PRE_BANDS_RULES,
       confirmedOtHoursByDate: new Map([["2026-10-22", 1]]), halfPaidLeave: null,
@@ -233,7 +270,7 @@ describe("computeMonthlyPay", () => {
 });
 
 describe("Sunday and public holiday overtime under the banded rules (owner 2026-12-19)", () => {
-  const base = { employee: monthly, year: 2026, month: 10, holidays: deepavali, window: OCT, absenceThrough: CONFIRMED, shortHours: 0, rulesOn: () => DEFAULT_PAY_RULES, halfPaidLeave: null };
+  const base = { employee: monthly, year: 2026, month: 10, holidays: deepavali, cycle: OCT, window: OCT, absenceThrough: CONFIRMED, shortHours: 0, rulesOn: () => DEFAULT_PAY_RULES, halfPaidLeave: null };
   const days = october([], { "2026-10-11": 9, "2026-10-20": 10 });
   test("logged Sunday / holiday hours pay nothing until a supervisor confirms them", () => {
     const p = computeMonthlyPay({ ...base, days, confirmedOtHoursByDate: new Map() });
@@ -258,9 +295,9 @@ describe("Sunday and public holiday overtime under the banded rules (owner 2026-
   });
 });
 
-describe("effectiveSalaryForMonth", () => {
-  test("a raise mid-month is weighted by working days", () => {
-    const s = effectiveSalaryForMonth([{ effectiveFrom: "2026-01-01", basicSalarySen: 260000 }, { effectiveFrom: "2026-10-16", basicSalarySen: 286000 }], 0, 2026, 10, deepavali);
+describe("effectiveSalaryBetween", () => {
+  test("a raise part-way is weighted by working days", () => {
+    const s = effectiveSalaryBetween([{ effectiveFrom: "2026-01-01", basicSalarySen: 260000 }, { effectiveFrom: "2026-10-16", basicSalarySen: 286000 }], 0, "2026-10-01", "2026-10-31", deepavali);
     expect(s).toBe(273000);
   });
 });

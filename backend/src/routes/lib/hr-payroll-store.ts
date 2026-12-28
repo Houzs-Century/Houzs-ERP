@@ -28,7 +28,7 @@ import type { PcbCategory } from "../../scm/shared/hr-pcb";
 import { payRulesResolver } from "./hr-attendance-store";
 import { shiftRulesResolver } from "./hr-shift-store";
 import { attendanceAllowance, attendanceDayFraction, type AttendanceAllowanceDay } from "./hr-attendance-allowance";
-import { buildPayslip, onPayroll, type AllowanceKind, type PayslipFigures } from "./hr-payslip";
+import { advancePayrollMonth, buildPayslip, onPayroll, type AllowanceKind, type PayslipFigures } from "./hr-payslip";
 import { loadTripMonth } from "./hr-trip-store";
 import { todayMyt } from "../../scm/lib/my-time";
 
@@ -43,6 +43,12 @@ export function periodBounds(period: string): { first: string; last: string; yea
 export async function lockedPeriods(db: Db, companyId: number): Promise<Set<string>> {
   const rows = await db.selectDistinct({ period: hr_payslips.period }).from(hr_payslips).where(and(eq(hr_payslips.company_id, companyId), ne(hr_payslips.status, "DRAFT")));
   return new Set(rows.map((r) => r.period));
+}
+
+/** The day each payroll month's pay cycle ends on, from the company's pay rules. */
+export async function cutoffDayResolver(db: Db, companyId: number): Promise<(period: string) => number> {
+  const rulesOn = await payRulesResolver(db, companyId);
+  return (p) => rulesOn(periodBounds(p).last).variablePayCutoffDay;
 }
 
 export async function computePeriod(db: Db, companyId: number, period: string, today: string, onlyEmployeeId: number | null = null): Promise<PayslipFigures[]> {
@@ -144,7 +150,9 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
     : [];
   const holidaySet = new Set(holidays.map((h) => h.d));
   const through = absenceCutoffYmd(today, rulesOn(today).absenceGraceWorkingDays, holidaySet);
-  const cutoffDay = rulesOn(last).variablePayCutoffDay;
+  const cutoffDayOf = (p: string) => rulesOn(periodBounds(p).last).variablePayCutoffDay;
+  const cutoffDay = cutoffDayOf(period);
+  const cycle = variablePayWindow(year, month, cutoffDay, "");
   const inWindow = (w: { from: string; to: string }, ymd: string) => ymd >= w.from && ymd <= w.to;
   const by = <T extends { employee_id: number }>(rows: T[]) => {
     const m = new Map<number, T[]>();
@@ -184,9 +192,9 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
   const ytdBy = new Map(ytd.map((y) => [y.employee_id, { remunerationSen: Number(y.rem), epfSen: Number(y.epf), pcbSen: Number(y.pcb) }]));
 
   return employees
-    .filter(({ e }) => onPayroll({ joinDate: e.join_date ?? "", resignedOn: e.resigned_on ?? "" }, e.status, period))
-    .map(({ e, department }) => {
-      const window = variablePayWindow(year, month, cutoffDay, e.resigned_on ?? "");
+    .map((r) => ({ ...r, dates: { joinDate: r.e.join_date ?? "", resignedOn: r.e.resigned_on ?? "" }, window: variablePayWindow(year, month, cutoffDay, r.e.resigned_on ?? "") }))
+    .filter(({ e, dates, window }) => onPayroll(dates, e.status, period, window))
+    .map(({ e, department, dates, window }) => {
       return buildPayslip({
         employee: {
           id: e.id,
@@ -199,8 +207,7 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
           workingDaysPerMonth: e.working_days_per_month,
           workingHoursPerDay: Number(e.working_hours_per_day),
           otMultiplier: Number(e.ot_multiplier),
-          resignedOn: e.resigned_on ?? "",
-          joinDate: e.join_date ?? "",
+          ...dates,
           paymentMethod: e.payment_method as "TRANSFER" | "CASH",
           bankName: e.bank_name ?? "",
           bankAccount: e.bank_account ?? "",
@@ -216,12 +223,13 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
         salaryHistory: (histBy.get(e.id) ?? []).map((h) => ({ effectiveFrom: h.effective_from, basicSalarySen: Number(h.salary) })),
         days: (hoursBy.get(e.id) ?? []).map((h) => ({ date: h.date, hours: Number(h.hours) })),
         holidays: holidaySet,
+        cycle,
         window,
         absenceThrough: through,
         shortHours: (dockBy.get(e.id) ?? []).filter((d) => inWindow(window, d.date)).reduce((s, d) => s + Number(d.hours), 0),
         rulesOn,
         advances: (advBy.get(e.id) ?? [])
-          .map((a) => ({ date: a.date, amountSen: advanceInstallmentForMonth(a.date.slice(0, 7), a.installment == null ? null : Number(a.installment), Number(a.amount), period) }))
+          .map((a) => ({ date: a.date, amountSen: advanceInstallmentForMonth(advancePayrollMonth(a.date, dates, cutoffDayOf), a.installment == null ? null : Number(a.installment), Number(a.amount), period) }))
           .filter((a) => a.amountSen > 0),
         penaltySen: penBy.get(e.id) ?? 0,
         paidLeave: new Set((leaveBy.get(e.id) ?? []).map((l) => l.date)),
@@ -290,7 +298,10 @@ export function payslipRow(companyId: number, period: string, s: PayslipFigures,
     bank_name: s.bankName,
     bank_account: s.bankAccount,
     detail: {
+      payPeriod: s.payPeriod,
       absentDates: p.absentDates,
+      daysAfterCycle: p.daysAfterCycle,
+      daysAfterCyclePaySen: p.daysAfterCyclePaySen,
       paidLeaveDates: p.paidLeaveDates,
       halfAbsentDates: p.halfAbsentDates,
       otDays: p.otDays,
