@@ -39,7 +39,7 @@ vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (
 vi.mock('./ReportLayoutEditor', () => ({ ReportLayoutEditor: () => <div role="dialog" aria-label="Layout">editor</div> }));
 
 import { row, rowIds } from './forecastTable.testutil';
-import { bar, drag, draggable, inTheWindow, lift, mouse, nameOf, shape, undo } from './reports/dragRows.testutil';
+import { bar, drag, draggable, drop, inTheWindow, lift, mouse, nameOf, settled, shape, undo } from './reports/dragRows.testutil';
 import { DepartmentPnlTab } from './DepartmentPnl';
 import { PnlSideBySideTab } from './PnlSideBySide';
 import { ReceiptsPaymentsTab } from './ReceiptsPayments';
@@ -76,7 +76,7 @@ const TREES: Record<'pnl' | 'balance_sheet' | 'rp', Layout> = {
 };
 
 type Kept = { tree: Layout; at: string | null };
-const server = { layouts: {} as Record<string, Kept>, puts: [] as Array<[string, Layout]>, refuse: null as Error | null };
+const server = { layouts: {} as Record<string, Kept>, puts: [] as Array<[string, Layout]>, refuse: null as Error | null, gate: null as Promise<void> | null, unread: false };
 let asked: string[];
 const on = (report: ReportKey) => {
   const { tree, at } = server.layouts[report]!;
@@ -203,6 +203,7 @@ const answer = async (path: string, init?: { method?: string; body?: string }): 
   const [from, to] = [said.get('from') ?? '', said.get('to') ?? ''];
   const [, report] = LAYOUT.exec(path) ?? [];
   if (report && init?.method === 'PUT') {
+    await server.gate;
     if (server.refuse) throw server.refuse;
     const { layout } = JSON.parse(init.body!) as { layout: Layout };
     server.puts.push([report, layout]);
@@ -214,6 +215,7 @@ const answer = async (path: string, init?: { method?: string; body?: string }): 
     return { ok: true, stored: false, layout: TREES[report as 'pnl'], updatedAt: null, updatedBy: null };
   }
   if (report) {
+    if (server.unread) throw new Error('No answer.');
     const { tree, at } = server.layouts[report]!;
     const names = Object.entries({ ...PNL_BOOKS, ...BALANCES, ...IN, ...OUT }).map(([code, [name]]) => ({ code, name, section: '', type: '' }));
     return { report, blocks: [], stored: at !== null, updatedAt: at, updatedBy: null, layout: tree, companies: [], accounts: names };
@@ -250,7 +252,7 @@ const draw = (address: string, page: ReactNode) => {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-15T04:00:00Z'));
-  Object.assign(server, { layouts: Object.fromEntries(Object.entries(TREES).map(([k, tree]) => [k, { tree, at: '2026-12-01T00:00:00.000Z' }])), puts: [], refuse: null });
+  Object.assign(server, { layouts: Object.fromEntries(Object.entries(TREES).map(([k, tree]) => [k, { tree, at: '2026-12-01T00:00:00.000Z' }])), puts: [], refuse: null, gate: null, unread: false });
   auth.arrange = true;
   sells = 'fairs';
   asked = [];
@@ -302,6 +304,7 @@ const readAgain = async () => {
   expect(asked.length).toBeGreaterThan(before);
 };
 const figuresRead = (page: Page) => asked.filter((a) => page.figures.test(a));
+const laidByTheServer = () => client.getQueryCache().findAll({ predicate: (q) => /^(report-(pnl|bs|rp)|acc-events)/.test(String(q.queryKey[0])) && q.queryKey[2] !== 'plan' });
 const layoutsAsked = () => asked.filter((a) => a.includes('/layout?'));
 const outline = (report: Page['report']) => shape(server.layouts[report]!.tree.blocks[BLOCK[report]]!);
 const notified = () => notify.mock.calls.map(([o]) => o as { title: string; body: string });
@@ -313,7 +316,16 @@ describe.each(Object.entries(PAGES))('%s', (_name, page) => {
     const before = new Map(printed());
     const ids = rowIds();
     const reads = figuresRead(page);
-    await drag(page.line, page.above, 0.2);
+    let saveIt = () => {};
+    server.gate = new Promise((done) => { saveIt = done; });
+    lift(page.line);
+    expect(mouse('dragOver', nameOf(page.above), 0.2)).toBe(true);
+    await drop(page.above, 0.2);
+    expect(bar()).toBe('Saving the move…');
+    const atOnce = printed();
+    await act(async () => { saveIt(); });
+    await settled();
+    expect(printed()).toEqual(atOnce);
     const left = ids.filter((id) => id !== page.line);
     const want = [...left.slice(0, left.indexOf(page.above)), page.line, ...left.slice(left.indexOf(page.above))];
     expect(rowIds()).toEqual(want);
@@ -325,6 +337,7 @@ describe.each(Object.entries(PAGES))('%s', (_name, page) => {
     expect(server.puts.map(([report]) => report)).toEqual([page.report]);
     expect(layoutsAsked()).toEqual([`GET /accounting/reports/layout?report=${page.report}`, `GET /accounting/reports/layout?report=${page.report}`, `PUT /accounting/reports/layout?report=${page.report}`]);
     expect(bar()).toMatch(/ moved\. Saved for every company/);
+    expect(laidByTheServer().map((q) => q.state.isInvalidated)).toEqual(laidByTheServer().map(() => true));
     await readAgain();
     expect(printed()).toEqual(after);
     expect(server.puts).toHaveLength(1);
@@ -359,6 +372,19 @@ describe.each(Object.entries(PAGES))('%s', (_name, page) => {
     expect(bar()).toBeNull();
   });
 
+  test('let go on the middle of a folded group it goes last in it; on the title of an open one, first', async () => {
+    await opened(page);
+    await drag(page.line, page.into, 0.5);
+    expect(rowIds()[rowIds().indexOf(page.into) + 1]).toBe(page.line);
+    await undo();
+    fireEvent.click(within(row(page.into)).getAllByRole('button')[0]!);
+    expect(rowIds()).not.toContain(page.above);
+    await drag(page.line, page.into, 0.5);
+    expect(rowIds()).not.toContain(page.line);
+    fireEvent.click(within(row(page.into)).getAllByRole('button')[0]!);
+    expect(rowIds()[rowIds().indexOf(`total:${page.into}`) - 1]).toBe(page.line);
+  });
+
   test('someone who may not arrange it sees the report as it comes: no grip, not a word of it, the layout not read', async () => {
     await opened(page);
     const asArranger = printed();
@@ -376,16 +402,26 @@ describe.each(Object.entries(PAGES))('%s', (_name, page) => {
     expect(mouse('dragOver', nameOf(page.above), 0.2)).toBe(false);
   });
 
-  test("read on a layout somebody else has saved since, it stands on that one, and is dragged on from there", async () => {
+  test("read on a layout somebody else has saved since, it stands on that one; not dragged until that one is read here, then on from there", async () => {
     await opened(page);
+    const first = printed();
     const theirs = JSON.parse(JSON.stringify(server.layouts[page.report]!.tree)) as Layout;
     theirs.blocks[BLOCK[page.report]]!.reverse();
     server.layouts[page.report] = { tree: theirs, at: '2026-12-15T03:59:00.000Z' };
-    const first = layoutsAsked().length;
+    const askedFor = layoutsAsked().length;
     await act(async () => { await client.invalidateQueries({ predicate: (q) => !String(q.queryKey[0]).includes('layout') }); });
     await waitFor(() => expect(client.isFetching()).toBe(0));
-    expect(layoutsAsked()).toHaveLength(first + 1);
+    expect(layoutsAsked()).toHaveLength(askedFor + 1);
     const there = printed();
+    await readAgain();
+    expect(printed()).toEqual(there);
+    server.unread = true;
+    server.layouts[page.report] = { tree: TREES[page.report], at: '2026-12-15T03:59:30.000Z' };
+    await readAgain();
+    expect(printed()).toEqual(first);
+    expect(draggable()).toEqual([]);
+    server.unread = false;
+    server.layouts[page.report] = { tree: theirs, at: '2026-12-15T03:59:45.000Z' };
     await readAgain();
     expect(printed()).toEqual(there);
     await drag(page.line, page.above, 0.2);
@@ -494,6 +530,24 @@ describe('the Cash Flow', () => {
     expect(screen.queryByText(HINT)).toBeNull();
     press('Layout');
     expect(draggable()).toEqual(all);
+    await drag('office', 'purchases', 0.1);
+    expect(bar()).not.toBeNull();
+    press('Layout');
+    expect(bar()).toBeNull();
+  });
+
+  test('money both ways on one line, let go on Unassigned, is its money in and its money out again; back in a group, one line', async () => {
+    await show();
+    const net = totalThenEachMonth('net:acc:350-0000');
+    await drag('net:acc:350-0000', 'blk:unassigned:out', 0.5);
+    expect(rowIds()).not.toContain('net:acc:350-0000');
+    expect(totalThenEachMonth('in:acc:350-0000')[0]).toBe('0.90');
+    expect(totalThenEachMonth('out:acc:350-0000')[0]).toBe('0.30');
+    const there = printed();
+    await readAgain();
+    expect(printed()).toEqual(there);
+    await undo();
+    expect(totalThenEachMonth('net:acc:350-0000')).toEqual(net);
   });
 
   test('on a phone nothing is dragged, it is not told of and the layout is not read', async () => {
