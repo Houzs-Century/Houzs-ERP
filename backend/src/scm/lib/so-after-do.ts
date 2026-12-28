@@ -10,6 +10,7 @@ import { recomputeSiPaid } from './si-order-deposit';
 import { resyncSiRevenue } from './post-si-revenue';
 import { isPostageDo } from './delivery-type';
 import { changesRecipient, courierGuard, courierLockRefusal, type CourierLockRefusal } from './postage-courier-lock';
+import { PARCEL_ADDRESS_PARTS } from './postage-parcel-address';
 import { recordEntityAudit, compactChanges, fieldChange, type AuditActor } from './entity-audit';
 import { normalizePhone } from '../shared/phone';
 import { isServiceCategory } from '../shared/service-sku';
@@ -98,7 +99,7 @@ export async function catalogSaysService(sb: Db, itemCode: string, companyId: nu
   return isServiceCategory((data as { category?: string | null } | null)?.category ?? null);
 }
 
-const PARCEL_ADDRESS_COLS: ReadonlySet<string> = new Set(['address1', 'address2', 'city', 'postcode']);
+const PARCEL_ADDRESS_COLS: ReadonlySet<string> = new Set(PARCEL_ADDRESS_PARTS);
 
 type Who = { companyId: number; actor: AuditActor | null; soDocNo: string };
 
