@@ -120,22 +120,21 @@ describe('RouteSuggestModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  test('hides the Driven column before any stop is reached and shows savings cards', () => {
+  test('before any stop is reached there is no driven line, and the savings cards show', () => {
     render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
     expect(screen.getByText('Distance saved')).toBeTruthy();
     expect(screen.getByText('Driving saved')).toBeTruthy();
     expect(screen.getByText('Est. fuel saved')).toBeTruthy();
-    expect(screen.queryByRole('columnheader', { name: 'Driven' })).toBeNull();
-    expect(screen.getByText(/Not departed yet/)).toBeTruthy();
+    expect(screen.queryByText(/Reached/)).toBeNull();
   });
 
-  test('shows the Driven column once at least one stop has been reached', () => {
+  test('a stop the lorry has reached says when, and as which stop', () => {
     const withDriven = {
       ...suggestion,
       driven: { order: ['FAR'], km: 20, atMin: new Map([['FAR', 10 * 60 + 15]]), lateRefs: new Set<string>() },
     };
     render(<RouteSuggestModal run={run} suggestion={withDriven} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
-    expect(screen.getByRole('columnheader', { name: 'Driven' })).toBeTruthy();
+    expect(screen.getByText('Reached 10:15 AM as stop 1')).toBeTruthy();
     expect(screen.getByText(/Driven so far: 1 reached/)).toBeTruthy();
   });
 
@@ -180,6 +179,17 @@ describe('RouteSuggestModal', () => {
     rerender(<RouteSuggestModal run={run} suggestion={{ ...suggestion, byRoad: true }} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
     expect(screen.getByText('Road distance')).toBeTruthy();
     expect(screen.getByText(/Road km from Google Maps/)).toBeTruthy();
+  });
+
+  test('each stop says its number, order, km to drive there and arrival, against now', () => {
+    const byKm = suggestionsByPlate(reorderableRuns([run], points, () => ({ lat: 3, lng: 101.5 })), new Map([['VQE9058', (a: { lng: number }, b: { lng: number }) => Math.abs(a.lng - b.lng) * 100]])).get('VQE9058')!;
+    render(<RouteSuggestModal run={{ ...run, docs: run.docs.map((d) => ({ ...d, customer: `Customer ${d.soDocNo}` })) }} suggestion={byKm} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
+    const stops = screen.getAllByRole('listitem').map((li) => [...li.querySelectorAll('[data-part]')].map((x) => x.textContent));
+    expect(stops).toEqual([
+      ['Stop 1', 'was stop 2', 'NEAR', 'Customer NEAR', '10.0 km drive', 'Arrive 9:00 AM', 'was 10:26 AM'],
+      ['Stop 2', 'was stop 1', 'FAR', 'Customer FAR', '20.0 km drive', 'Arrive 10:04 AM', 'was 9:21 AM'],
+      ['Stop 3', 'same as now', 'MID', 'Customer MID', '10.0 km drive', 'Arrive 10:51 AM', 'was 11:13 AM'],
+    ]);
   });
 
   test('an estimate says why there is no road distance', () => {

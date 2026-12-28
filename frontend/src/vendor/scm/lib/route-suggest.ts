@@ -14,8 +14,8 @@ export const straightLineKm: LegKm = (a, b) => km(a, b) * LIVE_ETA.roadFactor;
 
 /** A run worked out over the given leg distances: the live-ETA town speed, a flat stay per stop,
  *  the lorry waits for a window to open. `etaMin` = when the crew can start at the stop (arrival, or the slot's start if
- *  earlier); `late` = stops started after their window's end. */
-export type RunPlan = { order: string[]; km: number; driveMin: number; late: number; lateRefs: Set<string>; etaMin: Map<string, number>; backMin: number };
+ *  earlier); `legKmTo` = km driven into the stop; `late` = stops started after their window's end. */
+export type RunPlan = { order: string[]; km: number; driveMin: number; late: number; lateRefs: Set<string>; etaMin: Map<string, number>; legKmTo: Map<string, number>; backMin: number };
 
 /** The run order a suggestion would write: each moved stop's new stop number. */
 export type StopNoChange = { ref: string; stopNo: number };
@@ -42,9 +42,11 @@ export function planFrom(start: MapLatLng, home: MapLatLng, stops: readonly Plan
   let dist = 0;
   const lateRefs = new Set<string>();
   const etaMin = new Map<string, number>();
+  const legKmTo = new Map<string, number>();
   for (const s of stops) {
     const leg = legKm(from, s);
     dist += leg;
+    legKmTo.set(s.ref, leg);
     const arrive = clock + (leg / LIVE_ETA.avgKmh) * 60;
     const start = Math.max(arrive, slotStartMinutes(s.timeRange) ?? arrive);
     etaMin.set(s.ref, Math.round(start));
@@ -56,7 +58,7 @@ export function planFrom(start: MapLatLng, home: MapLatLng, stops: readonly Plan
   const back = legKm(from, home);
   dist += back;
   clock += (back / LIVE_ETA.avgKmh) * 60;
-  return { order: stops.map((s) => s.ref), km: dist, driveMin: Math.round((dist / LIVE_ETA.avgKmh) * 60), late: lateRefs.size, lateRefs, etaMin, backMin: Math.round(clock) };
+  return { order: stops.map((s) => s.ref), km: dist, driveMin: Math.round((dist / LIVE_ETA.avgKmh) * 60), late: lateRefs.size, lateRefs, etaMin, legKmTo, backMin: Math.round(clock) };
 }
 
 function mayMove(stops: readonly PlanStop[]): boolean[] {
