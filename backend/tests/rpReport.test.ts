@@ -343,7 +343,7 @@ describe('refs=1: the sales invoices and sales orders of the period, beside the 
     const plain = await fetchReport(harness(sb), JULY_QS);
     const { docTotals, ...rest } = await fetchReport(harness(sb), `${JULY_QS}&refs=1`) as Report & { docTotals?: unknown };
     expect(docTotals).toBeDefined();
-    expect(rest).toEqual(plain);
+    expect(rest).toEqual({ ...plain, layout: { ...plain.layout, asOf: expect.any(String) } });
   });
 
   test('without refs=1 the answer carries none and the sales invoices are not read', async () => {

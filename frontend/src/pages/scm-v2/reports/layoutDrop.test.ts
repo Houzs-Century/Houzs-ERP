@@ -26,6 +26,7 @@ const line = (code: string): LayoutItem => ({ kind: 'account', code });
 const LAYOUT: Layout = {
   version: 1,
   blocks: {
+    tradingIncome: [], costOfSales: [], taxation: [],
     otherIncome: [{ kind: 'category', id: 'cat:reb', label: 'Rebates', children: [line(REBATE), line('590-0000')] }, line('591-0000')],
     expenses: [
       {

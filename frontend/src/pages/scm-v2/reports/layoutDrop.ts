@@ -43,9 +43,6 @@ export type MovableRow = Extract<LaidRow, { item: LayoutItem }>;
 
 /** The group of what a layout does not place, as the laid tree names it. */
 export const UNASSIGNED = 'unassigned';
-const BLOCKS: Record<ReportKey, readonly string[]> = {
-  pnl: ['tradingIncome', 'costOfSales', 'otherIncome', 'expenses', 'taxation'], balance_sheet: ['assets', 'liabilities', 'equity'], performance: ['otherIncome', 'expenses'], rp: ['accounts'],
-};
 const CASH = 'accounts';
 
 const lineKey = (code: string, flow: Flow | null): string => (flow === null ? code : `${flow}:${code}`);
@@ -84,7 +81,7 @@ export function laidRows(report: ReportKey, rows: readonly TableRow[], layout: L
     const at = { block, depth: 0, rows: [r.id] };
     const under = { depth: 0, group: null, own: null, side: null, loose: false, known: true };
     if (!cash) {
-      if (!BLOCKS[report].includes(r.node)) return { ...under, known: false };
+      if (!Object.hasOwn(layout.blocks, r.node)) return { ...under, known: false };
       block = r.node;
       index = indexOf(layout.blocks[block] ?? [], false);
       printed = new Map();
