@@ -592,7 +592,7 @@ describe('the Orders & bills column', () => {
     expect(f).toMatchObject({
       code: '460-0009', lender: 'SAMPLE BANK', tenorSet: null, rateSet: null, tenorDays: 60, rateBp: 67, defaultRateBp: 67,
       interest: { code: '900-L004', name: 'LOAN INTEREST' }, owedNowSen: 200_000, suppliers: ['sup-a'], off: {},
-      open: [{ date: '2026-09-14', sen: 150_000 }, { date: '2026-11-05', sen: 50_000 }],
+      open: [{ date: '2026-09-14', sen: 150_000, due: null }, { date: '2026-11-05', sen: 50_000, due: null }],
     });
     /* Every supplier's dues, the chosen one's drawn: Alpha's planned bill and its NET 60 figure; Beta's
        bill and opening balance (no term: a month after), its figure and its part of December's bedding; Cedar's
@@ -626,6 +626,53 @@ describe('the Orders & bills column', () => {
     expect(fpNov.payments.filter((r) => r.key === '900-L004').map((r) => r.totalSen)).toEqual([1_005]);
     expect(fpNov.entries.find((e) => e.rowKey === '460-0009')).toMatchObject({ sourceType: 'FORECAST_TF', party: 'SAMPLE BANK', narration: 'drawn 2026-09-14, repaid 2 months after' });
     expect(b.months.find((m) => m.month === '2027-03')!.report.payments.find((r) => r.key === '460-0009')?.totalSen).toBe(3_000_000);
+  });
+
+  /* Owner 2026-12-21: a draw whose voucher has a due date typed is repaid on it, with the interest typed there. */
+  test("a due date typed on the voucher a draw paid moves its repayment there, in the table, both forecasts and the Forecast Balance Sheet; a cancelled voucher's and another company's do not", async () => {
+    const pv = (id: string, over: Row): Row => ({
+      id, company_id: CO, pv_number: id.toUpperCase(), payee_name: 'Alpha Trading', credit_account_code: '310-0060', voucher_date: '2026-11-05',
+      tf_due_date: '2026-12-29', tf_interest_sen: null, total_sen: 50_000, exchange_rate: 1, status: 'POSTED', ...over,
+    });
+    const plain = tfTables();
+    const { app } = harness(undefined, [], {
+      ...plain,
+      payment_vouchers: [
+        ...(plain.payment_vouchers ?? []),
+        pv('pv-sep', { voucher_date: '2026-09-14', total_sen: 200_000, tf_due_date: '2027-01-15' }),
+        pv('pv-nov', { voucher_date: '2026-11-06', tf_interest_sen: 480 }),
+        pv('pv-void', { tf_due_date: '2027-02-10', status: 'CANCELLED' }),
+        pv('pv-other', { company_id: 2, tf_due_date: '2027-03-10' }),
+      ],
+    });
+    const f = ((await (await app.request('/accounting/reports/cash-flow-forecast/tf')).json()) as TfPayload).facilities[0]!;
+    expect(f.owedNowSen).toBe(200_000);
+    expect(f.open).toEqual([
+      { date: '2026-09-14', sen: 150_000, due: { date: '2027-01-15', interestSen: null, pvNumber: 'PV-SEP' } },
+      { date: '2026-11-05', sen: 50_000, due: { date: '2026-12-29', interestSen: 480, pvNumber: 'PV-NOV' } },
+    ]);
+    expect(f.schedule.slice(0, 5).map((m) => [m.ym, m.drawSen, m.repaySen, m.interestSen, m.owedSen])).toEqual([
+      ['2026-11', 0, 0, 0, 200_000],
+      ['2026-12', 900_000, 50_000, 480, 1_050_000],
+      ['2027-01', 3_000_000, 150_000, 1_005, 3_900_000],
+      ['2027-02', 0, 900_000, 6_030, 3_000_000],
+      ['2027-03', 0, 3_000_000, 20_100, 0],
+    ]);
+
+    const b = await get(app, 'from=2026-09&to=2026-11');
+    for (const months of [b.months, b.docs!.months]) {
+      const paid = (ym: string) => months.find((m) => m.month === ym)!.report.entries.filter((e) => e.side === 'P' && ['460-0009', '900-L004'].includes(e.rowKey)).map((e) => [e.rowKey, e.sen, e.narration]);
+      expect(paid('2026-11')).toEqual([]);
+      expect(paid('2026-12')).toEqual([
+        ['460-0009', 50_000, 'drawn 2026-11-05, due 2026-12-29 as typed on PV-NOV'],
+        ['900-L004', 480, 'interest on it · drawn 2026-11-05, due 2026-12-29 as typed on PV-NOV'],
+      ]);
+    }
+
+    /* From October's month-end the facility owes September's draw until January; December adds the planned 9,000.00. */
+    const sheets = ((await (await app.request('/accounting/reports/balance-sheet-forecast')).json()) as BsForecastPayload).months.map((m) => m.report);
+    expect(sheets.map((r) => r.liabilities.find((l) => l.code === '460-0009')?.amountSen)).toEqual([150_000, 1_050_000]);
+    expect(sheets[1]!.totals.checkSen).toBe(sheets[0]!.totals.checkSen);
   });
 
   test("this month's dues: the bills it has entered and the rest of its forecast part, never both for the same purchase", async () => {

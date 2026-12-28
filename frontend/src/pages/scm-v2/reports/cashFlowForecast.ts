@@ -149,7 +149,7 @@ function tfNote(t: NonNullable<CashFlowForecast['tf']>): string[] {
   const parts = t.facilities.map((x) => {
     const n = Math.round(x.tenorDays / 30);
     const plan = x.suppliers.length > 0 ? `; its planned draws pay ${named(x.suppliers)}` : '';
-    return `Trade finance (${x.lender}): ${rm(x.owedNowSen)} owed today, each draw repaid ${n === 1 ? 'a month' : `${n} months`} after it with ${(x.rateBp / 100).toFixed(2)}% interest per draw${plan}.`;
+    return `Trade finance (${x.lender}): ${rm(x.owedNowSen)} owed today, each draw repaid on the due date typed on its payment voucher, else ${n === 1 ? 'a month' : `${n} months`} after it, with the interest typed there, else ${(x.rateBp / 100).toFixed(2)}% of the draw${plan}.`;
   });
   if (t.interestLeftOut.length > 0) parts.push(`The Forecast P&L's ${t.interestLeftOut.map((l) => `${l.code} ${l.name}`).join(', ')} is left out: the interest comes with each repayment.`);
   return parts;

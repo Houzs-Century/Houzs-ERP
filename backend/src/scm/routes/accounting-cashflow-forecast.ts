@@ -63,6 +63,7 @@ import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
+import { readTfDues } from '../lib/tf-due-reads';
 import { resolveRoles } from '../../acc/rules';
 import { depositCostAccruals } from '../../acc/deposit-cost';
 import { legsByParty, type PartyControls } from '../../acc/cash-flow-parties';
@@ -82,6 +83,7 @@ import {
   DEFAULT_TENOR_DAYS, defaultRateBp, isFacilityAccount, lenderOf, openDraws, supplierDues, tfPlan,
   type Dues, type FacilityLine, type Off, type OpenDraw, type TfMonth,
 } from '../../acc/trade-finance-forecast';
+import { openTfDues } from '../../acc/tf-due';
 import { ageEntries } from '../../acc/aging';
 import { loadApAging } from '../../acc/aging-load';
 import { wholeRead } from '../../acc/ledger-reads';
@@ -550,11 +552,13 @@ async function buildTf(sb: Sb, companyId: number, a: {
 }): Promise<{ ok: true; facilities: TfFacilityPayload[]; legs: CashLeg[]; interestCodes: Set<string> } | Fail> {
   if (a.chart.facilities.length === 0) return { ok: true, facilities: [], legs: [], interestCodes: new Set() };
   const codes = a.chart.facilities.map((f) => f.code);
-  const [books, plans] = await Promise.all([
+  const [books, plans, typed] = await Promise.all([
     loadFacilityBooks(sb, companyId, codes, a.chart.money, a.today),
     sb.from('acc_tf_plans').select('account_code, tenor_days, rate_bp, suppliers, off').eq('company_id', companyId),
+    readTfDues(sb, companyId, a.today),
   ]);
   if (!books.ok) return books;
+  if (!typed.ok) return { ok: false, reason: `trade finance due dates: ${typed.reason}` };
   if (plans.error) return { ok: false, reason: `trade finance plans: ${failed(plans.error)}` };
   const planOf = new Map(((plans.data ?? []) as Array<{ account_code: string; tenor_days: number | null; rate_bp: number | null; suppliers: unknown; off: unknown }>).map((p) => [p.account_code, p]));
   const byId = new Map(a.master.map((s) => [String(s.id), s]));
@@ -573,6 +577,8 @@ async function buildTf(sb: Sb, companyId: number, a: {
         .map((x) => ({ supplierId: x.supplierId, ym: addMonthsYm(S, termMonths(x.supplierId)), sen: x.amountSen - billedAlready(S, l.code, x.supplierId) }))));
   const everyone = new Set([...billDues, ...forecastDues].map((d) => d.supplierId));
   const allDues = supplierDues({ currentYm: a.currentMonth, lastYm, chosen: everyone, bills: billDues, forecast: forecastDues });
+  const linesOf = (code: string): FacilityLine[] => (books.lines.get(code) ?? []).filter((l) => l.date <= a.openAsOf);
+  const owed = openTfDues(typed.dues, codes.flatMap(linesOf).map((l) => ({ date: l.date, amountSen: l.debitSen, ref: '' })), a.today);
   const facilities: TfFacilityPayload[] = [];
   const legs: CashLeg[] = [];
   const interestCodes = new Set<string>();
@@ -586,7 +592,7 @@ async function buildTf(sb: Sb, companyId: number, a: {
     const ic = books.interestCode.get(f.code);
     const interest = ic ? { code: ic, name: a.chart.names.get(ic) ?? ic } : null;
     if (interest) interestCodes.add(interest.code);
-    const open = openDraws((books.lines.get(f.code) ?? []).filter((l) => l.date <= a.openAsOf));
+    const open = openDraws(linesOf(f.code), owed, tenorDays);
     const chosen = ids(plan?.suppliers).filter((id) => byId.has(id));
     const off = offOf(plan?.off);
     const dues: Dues = Object.fromEntries(chosen.flatMap((id) => { const found = (allDues as Partial<Dues>)[id]; return found ? [[id, found]] : []; }));
