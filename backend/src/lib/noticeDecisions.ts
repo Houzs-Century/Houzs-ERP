@@ -30,12 +30,13 @@ export type NoticeFact = {
   at: string | null;
 };
 
-type FactDb = { prepare(q: string): { bind(...a: unknown[]): { all<T>(): Promise<{ results?: T[] }> } } };
+type FactDb = Pick<D1Database, "prepare" | "batch">;
 
 const TAGS = ["so_amendment", "po_amendment", "document_cancel", "payment_backdate", "product_request", "pv_approval", "hr_request",
   "announcement_approval", "service_case_sla", "delivery_problem", "fleet_breakdown", "tf_due", "mail_ack", "ack_escalation", "ai_connector"];
 const KEEP_DECIDED_DAYS = 7;
 const MAX_NOTICES = 300;
+const TIME_LIMIT_SQL = "SET LOCAL statement_timeout = '5s'";
 
 const laneLabelSql = `CASE d.lane ${Object.entries(LANE_NOTICE_LABEL).map(([lane, label]) => `WHEN '${lane}' THEN '${label}'`).join(" ")} END`;
 
@@ -131,12 +132,21 @@ export const noticeFactsSql = (companySql: string): string => `
 WITH mine AS (
   SELECT a.id, a.title, a.body, a.source, a.created_at::timestamptz AS sent, a.expires_at,
          split_part(a.source, ':', 1) AS tag, split_part(a.source, ':', 2) AS p2, split_part(a.source, ':', 3) AS p3,
-         split_part(a.source, ':', 4) AS p4, split_part(a.source, ':', 5) AS p5
+         split_part(a.source, ':', 4) AS p4, split_part(a.source, ':', 5) AS p5,
+         CASE split_part(a.source, ':', 1)
+              WHEN 'so_amendment' THEN substring(a.title FROM '^SO amendment (.+) needs ')
+              WHEN 'po_amendment' THEN substring(a.title FROM '^PO amendment (.+) needs confirmation$')
+              WHEN 'document_cancel' THEN substring(a.title FROM ' ([^ ]+) — cancellation needs ')
+              WHEN 'payment_backdate' THEN substring(a.title FROM '^(.+) — backdated payment needs approval$')
+              WHEN 'product_request' THEN substring(a.title FROM '^(.+) — product request needs approval$') END AS no,
+         CASE split_part(a.source, ':', 1)
+              WHEN 'so_amendment' THEN substring(a.title FROM ' needs (approval|Purchaser OK)$')
+              WHEN 'document_cancel' THEN COALESCE(substring(a.title FROM 'needs (level-[12]) approval$'), 'level-1') END AS ask
     FROM public.announcements a
    WHERE a.is_active = 1 AND a.target_type = 'USER_IDS'
      AND split_part(a.source, ':', 1) IN (${TAGS.map((t) => `'${t}'`).join(", ")})
      AND ',' || translate(COALESCE(a.target_user_ids, ''), '[] ', '') || ',' LIKE '%,' || ?1::text || ',%'
-), facts AS (
+), facts AS MATERIALIZED (
   SELECT m.id AS nid, 'so' AS kind, m.title AS dupe, d.company_id::int AS co, d.id::text AS doc, d.so_doc_no AS no,
          CASE WHEN d.status::text = 'REQUESTED' AND d.pair_approved_at IS NULL THEN
                 CASE WHEN m.ask = 'Purchaser OK' THEN CASE WHEN d.purchaser_ok_at IS NULL THEN 'waiting' ELSE 'approved' END
@@ -149,13 +159,12 @@ WITH mine AS (
          CASE WHEN d.status::text = 'REJECTED' THEN COALESCE(d.rejected_at, d.updated_at)
               WHEN m.ask = 'Purchaser OK' AND d.purchaser_ok_at IS NOT NULL THEN d.purchaser_ok_at
               ELSE COALESCE(d.pair_approved_at, d.so_approved_at, d.updated_at) END AS at
-    FROM (SELECT mine.*, substring(title FROM '^SO amendment (.+) needs ') AS no, substring(title FROM ' needs (approval|Purchaser OK)$') AS ask
-            FROM mine WHERE tag = 'so_amendment') m
+    FROM mine m
     JOIN scm.so_amendments d ON d.amendment_no = m.no
     LEFT JOIN scm.staff s ON s.id = CASE WHEN d.status::text = 'REJECTED' THEN d.rejected_by
          WHEN m.ask = 'Purchaser OK' AND d.purchaser_ok_at IS NOT NULL THEN d.purchaser_ok_by
          ELSE COALESCE(d.pair_approved_by, d.so_approved_by) END
-   WHERE m.ask IS NOT NULL
+   WHERE m.tag = 'so_amendment' AND m.ask IS NOT NULL
   UNION ALL
   SELECT m.id, 'po', m.title, d.company_id::int, d.id::text, d.po_number,
          CASE WHEN d.status::text = 'REQUESTED' THEN 'waiting' WHEN d.resolution = 'WITHDRAWN' THEN 'withdrawn'
@@ -163,7 +172,7 @@ WITH mine AS (
          s.user_id::int, s.name,
          CASE WHEN d.status::text = 'REJECTED' THEN COALESCE(d.rejected_at, d.updated_at) ELSE COALESCE(d.approved_at, d.updated_at) END
     FROM mine m
-    JOIN scm.po_amendments d ON d.amendment_no = substring(m.title FROM '^PO amendment (.+) needs confirmation$')
+    JOIN scm.po_amendments d ON d.amendment_no = m.no
     LEFT JOIN scm.staff s ON s.id = CASE WHEN d.status::text = 'REJECTED' THEN d.rejected_by ELSE d.approved_by END
    WHERE m.tag = 'po_amendment'
   UNION ALL
@@ -173,12 +182,11 @@ WITH mine AS (
          (CASE WHEN m.ask = 'level-2' AND d.l2_at IS NOT NULL THEN d.l2_by WHEN m.ask <> 'level-2' AND d.l1_at IS NOT NULL THEN d.l1_by ELSE d.rejected_by END)::int,
          CASE WHEN m.ask = 'level-2' AND d.l2_at IS NOT NULL THEN d.l2_by_name WHEN m.ask <> 'level-2' AND d.l1_at IS NOT NULL THEN d.l1_by_name ELSE d.rejected_by_name END,
          CASE WHEN m.ask = 'level-2' AND d.l2_at IS NOT NULL THEN d.l2_at WHEN m.ask <> 'level-2' AND d.l1_at IS NOT NULL THEN d.l1_at ELSE COALESCE(d.rejected_at, d.updated_at) END
-    FROM (SELECT mine.*, substring(title FROM ' ([^ ]+) — cancellation needs ') AS no,
-                 COALESCE(substring(title FROM 'needs (level-[12]) approval$'), 'level-1') AS ask
-            FROM mine WHERE tag = 'document_cancel' AND title LIKE '%— cancellation needs %approval') m
+    FROM mine m
     JOIN LATERAL (SELECT r.* FROM scm.document_cancel_requests r
            WHERE r.doc_number = m.no AND CASE WHEN m.p3 <> '' THEN r.id::text = m.p3 ELSE r.requested_at <= m.sent + interval '1 minute' END
            ORDER BY r.requested_at DESC LIMIT 1) d ON true
+   WHERE m.tag = 'document_cancel' AND m.title LIKE '%— cancellation needs %approval'
   UNION ALL
   SELECT m.id, 'backdate', d.id::text, d.company_id::int, d.id::text, d.so_doc_no,
          CASE d.status WHEN 'REQUESTED' THEN 'waiting' ELSE lower(d.status) END,
@@ -186,7 +194,7 @@ WITH mine AS (
          CASE WHEN d.status = 'WITHDRAWN' THEN NULL ELSE d.decided_by_name END, COALESCE(d.decided_at, d.updated_at)
     FROM mine m
     JOIN LATERAL (SELECT r.* FROM scm.so_payment_backdate_requests r
-           WHERE r.so_doc_no = substring(m.title FROM '^(.+) — backdated payment needs approval$')
+           WHERE r.so_doc_no = m.no
              AND CASE WHEN m.p3 <> '' THEN r.id::text = m.p3 ELSE r.requested_at <= m.sent + interval '1 minute' END
            ORDER BY r.requested_at DESC LIMIT 1) d ON true
    WHERE m.tag = 'payment_backdate'
@@ -195,7 +203,7 @@ WITH mine AS (
          CASE WHEN d.status = 'REQUESTED' THEN 'waiting' WHEN d.status IN ('REJECTED', 'WITHDRAWN') THEN lower(d.status) ELSE 'approved' END,
          NULL::int, CASE WHEN d.status = 'WITHDRAWN' THEN NULL ELSE d.decided_by END, COALESCE(d.decided_at, d.updated_at)
     FROM mine m
-    JOIN scm.product_requests d ON d.request_no = substring(m.title FROM '^(.+) — product request needs approval$')
+    JOIN scm.product_requests d ON d.request_no = m.no
    WHERE m.tag = 'product_request'
   UNION ALL
   SELECT m.id, 'pv', m.source, max(d.company_id)::int, CASE WHEN m.p3 <> '' THEN m.p3 END, NULL::text,
@@ -225,15 +233,19 @@ SELECT f.nid, f.kind, f.dupe, f.co, f.doc, f.no, f.state, f.uid, COALESCE(f.who,
  ORDER BY m.sent DESC, f.nid
  LIMIT ${MAX_NOTICES}`;
 
+const isStatementTimeout = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "57014";
+
 /** The reader's To do notices, newest first. `tfOwed` answers whether a company still has a trade finance repayment to make; a reminder it cannot answer for is left out. */
 export async function loadNoticeFacts(
   db: FactDb, userId: number, now: number, companySql: string, tfOwed: (companyId: number) => Promise<boolean>,
 ): Promise<NoticeFact[]> {
-  const res = await db
-    .prepare(noticeFactsSql(companySql))
-    .bind(String(userId), new Date(now).toISOString(), new Date(now - KEEP_DECIDED_DAYS * 86_400_000).toISOString())
-    .all<NoticeFact>();
-  const facts = res.results ?? [];
+  const binds = [String(userId), new Date(now).toISOString(), new Date(now - KEEP_DECIDED_DAYS * 86_400_000).toISOString()];
+  const read = () => db.batch([db.prepare(TIME_LIMIT_SQL), db.prepare(noticeFactsSql(companySql)).bind(...binds)]);
+  const [, rows] = await read().catch((e: unknown) => {
+    if (isStatementTimeout(e)) throw e;
+    return read();
+  });
+  const facts = [...(rows as unknown as NoticeFact[])];
   const companies = [...new Set(facts.filter((f) => f.kind === "tf").map((f) => Number(f.co)))];
   const owed = new Map<number, boolean>();
   await Promise.all(companies.map(async (co) => {
