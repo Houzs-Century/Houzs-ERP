@@ -7,6 +7,7 @@ import { allowedCompanyIds, isRestrictedToNoCompany, scopeToCompany } from '../l
 import { deriveSetCount, normCategory, type SetLine } from '../lib/set-count';
 import { loadAvailableLorries, type AvailableLorry } from '../lib/fleet-availability';
 import { loadDownWindows, type DownWindow } from '../lib/lorry-down-days';
+import { sameBuilding } from '../lib/lorry-warehouses';
 import { loadDriverLeave } from '../lib/driver-availability';
 import { todayMyt } from '../lib/my-time';
 
@@ -79,20 +80,22 @@ export async function dayRoomHandler(c: Context<{ Bindings: Env; Variables: Vari
   };
 
   try {
-    const [sets, fleet, serves, down, leave, drivers, locks] = await Promise.all([
+    const [sets, fleet, serves, buildings, down, leave, drivers, locks] = await Promise.all([
       readSets(),
       loadAvailableLorries(sb, { depotWarehouseId: null, today }),
       sb.from('lorries').select('id, warehouse_ids').eq('active', true).eq('is_internal', true),
+      sb.from('warehouses').select('id, name'),
       loadDownWindows(sb, from, to, today),
       loadDriverLeave(sb, { from, to }),
       sb.from('drivers').select('id').eq('active', true).eq('in_house', true),
       scopeToCompany(sb.from('delivery_day_locks').select('warehouse_id, delivery_date'), c).gte('delivery_date', from).lte('delivery_date', to),
     ]);
-    const failed = serves.error?.message ?? down.error ?? drivers.error?.message ?? locks.error?.message
+    const failed = serves.error?.message ?? buildings.error?.message ?? down.error ?? drivers.error?.message ?? locks.error?.message
       ?? (fleet.length === 0 && (serves.data ?? []).length > 0 ? 'the lorries could not be read' : null);
     if (failed) return c.json({ error: 'load_failed', reason: failed }, 500);
 
-    const servesOf = new Map((serves.data ?? []).map((l: { id: string; warehouse_ids: string[] | null }) => [l.id, l.warehouse_ids ?? []]));
+    const recordsOf = sameBuilding(buildings.data ?? []);
+    const servesOf = new Map((serves.data ?? []).map((l: { id: string; warehouse_ids: string[] | null }) => [l.id, [...new Set((l.warehouse_ids ?? []).flatMap(recordsOf))]]));
     const inHouse = new Set((drivers.data ?? []).map((d: { id: string }) => d.id));
     const lorries: RoomLorry[] = fleet.map((l) => ({
       plate: l.plate,
