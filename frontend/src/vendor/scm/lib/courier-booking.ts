@@ -102,7 +102,7 @@ export function useRefreshLists() {
   };
 }
 
-function useStillOpen() {
+export function useStillOpen() {
   const open = useRef(false);
   useEffect(() => {
     open.current = true;

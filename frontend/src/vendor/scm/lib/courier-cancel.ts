@@ -38,18 +38,24 @@ export function cancelWords({ doNumber, result, message }: CancelResult): { titl
 /**
  * Cancels one parcel: at SPX, then its DO. Every end is told in a dialog, also when staff have left the page.
  * `onAnswered` runs when the TMS answered; after a failure the form stays, and pressing again is safe.
+ * `onMaybeCancelled` runs unless it is certain that the parcel was not cancelled.
  */
-export function useCancelParcel(onAnswered: () => void) {
+export function useCancelParcel({ onAnswered, onMaybeCancelled }: { onAnswered: () => void; onMaybeCancelled: (doId: string) => void }) {
   const qc = useQueryClient();
   const refreshLists = useRefreshLists();
   const cancel = useMutation({
     mutationFn: async ({ parcel, reason }: { parcel: Pick<Parcel, 'doId' | 'doNumber'>; reason: string }) =>
       tms.post<CancelResult>('/parcels/cancel', { doId: parcel.doId, reason: reason.trim() }, { idempotencyKey: null }),
-    onSuccess: (result) => {
+    onSuccess: (result, { parcel }) => {
       void serviceNotify(cancelWords(result));
+      if (result.result !== 'NOT_CANCELLED') onMaybeCancelled(parcel.doId);
       onAnswered();
     },
-    onError: (e, { parcel }) => writeFailedAs(mayHaveGoneThrough(e) ? `We do not know yet whether ${parcel.doNumber} was cancelled` : `${parcel.doNumber} was not cancelled`)(e),
+    onError: (e, { parcel }) => {
+      const unknown = mayHaveGoneThrough(e);
+      if (unknown) onMaybeCancelled(parcel.doId);
+      writeFailedAs(unknown ? `We do not know yet whether ${parcel.doNumber} was cancelled` : `${parcel.doNumber} was not cancelled`)(e);
+    },
     onSettled: (_result, _error, { parcel }) => {
       refreshLists();
       refreshAfterDoStatus(qc, parcel.doId);

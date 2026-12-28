@@ -6,19 +6,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CourierTab, ParcelList, SalesOrderParcels } from '../../vendor/scm/lib/courier-parcels';
 import { parcel } from '../../vendor/scm/lib/courier-parcels.fixture';
 
-const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), notify: vi.fn(), ticks: [] as string[] }));
+const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), notify: vi.fn(), confirm: vi.fn(), pdf: vi.fn(), ticks: [] as string[] }));
 vi.mock('../../lib/tmsClient', () => ({ tms: { get: h.get, post: h.post } }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: async () => ({ salesOrders: [] }) }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: { permissions: ['scm.access'], position_capabilities: h.ticks }, can: () => false, pageAccess: () => 'full' }) }));
 vi.mock('../../components/Layout', () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
-vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: h.notify }));
+vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: h.notify, serviceConfirm: h.confirm }));
+vi.mock('../../vendor/scm/lib/pdf-common', () => ({ deliverPdfBlob: h.pdf }));
 
 import { CourierShipment } from './CourierShipment';
+import { ParcelActionBar } from './ParcelActions';
+import { MobileParcelActionBar } from '../../mobile/MobileParcelActions';
 import { MobileCourierShipment } from '../../mobile/MobileCourierShipment';
 
 const SOS: SalesOrderParcels[] = [
   { soNumber: 'SO-1', parcels: [parcel({ doId: 'a', doNumber: 'DO-A', parcelCount: 2, soNumbers: ['SO-1'] }), parcel({ doId: 'b', doNumber: 'DO-B', parcelNo: 2, parcelCount: 2, soNumbers: ['SO-1'] })] },
   { soNumber: 'SO-2', parcels: [parcel({ doId: 'c', doNumber: 'DO-C', soNumbers: ['SO-2'], status: 'DELIVERED', statusLabel: 'Delivered' })] },
+  { soNumber: 'SO-3', parcels: [parcel({ doId: 'd', doNumber: 'DO-D', soNumbers: ['SO-3'], status: 'CANCELLED', doStatus: 'CANCELLED', statusLabel: 'Cancelled' })] },
 ];
 let salesOrders: SalesOrderParcels[];
 
@@ -40,7 +44,7 @@ const CANCEL = 'Cancel SPX order';
 beforeEach(() => {
   salesOrders = SOS;
   h.get.mockReset().mockImplementation(async (): Promise<ParcelList> => ({ salesOrders, page: 1, pageSize: 50, totalSalesOrders: salesOrders.length, soNumbersComplete: true }));
-  h.post.mockReset(); h.notify.mockReset();
+  h.post.mockReset(); h.notify.mockReset(); h.confirm.mockReset(); h.pdf.mockReset();
 });
 afterEach(cleanup);
 
@@ -99,12 +103,79 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('cancelling a p
   });
 });
 
-it('ticks a whole SO on the desktop, without the parcels that cannot be cancelled', async () => {
+describe.each([['desktop', desktop], ['phone', phone]] as const)('printing labels on the %s', (_, open) => {
+  it('sends the ticked parcels, opens the print dialog and lists each parcel without a label', async () => {
+    const shown = vi.fn();
+    Object.assign(Element.prototype, { scrollIntoView: shown });
+    h.post.mockResolvedValue({ files: [{ courier: 'SPX', contentType: 'application/pdf', base64: btoa('%PDF'), doIds: ['a'] }], notPrinted: [{ doId: 'c', doNumber: 'DO-C', message: 'SPX has no label for it.', canPrintAnyway: false }] });
+    open(true);
+    await screen.findByText('DO-A');
+    fireEvent.click(box('DO-A'));
+    fireEvent.click(box('DO-C'));
+    fireEvent.click(button('Print labels (2)'));
+    expect(await screen.findByText('1 label ready to print, 1 without a label.')).toBeTruthy();
+    expect(h.post).toHaveBeenCalledExactlyOnceWith('/parcels/labels', { doIds: ['a', 'c'], printAnyway: false }, { idempotencyKey: null });
+    expect(screen.getByText(/SPX has no label for it\./)).toBeTruthy();
+    expect(h.pdf).toHaveBeenCalledOnce();
+    expect(shown).toHaveBeenCalledOnce();
+    expect(screen.queryByText('2 selected')).toBeNull();
+    fireEvent.click(button('Print again'));
+    expect(h.pdf).toHaveBeenCalledTimes(2);
+    fireEvent.click(button('Close'));
+    expect(screen.queryByText(/ready to print/)).toBeNull();
+  });
+
+  it('does not print the label of a parcel again after its cancel, nor cancel it while the label is on its way', async () => {
+    let arrive: (labels: unknown) => void = () => {};
+    h.post.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; })).mockResolvedValueOnce({ doId: 'a', doNumber: 'DO-A', result: 'CANCELLED', message: null });
+    open(true);
+    await screen.findByText('DO-A');
+    fireEvent.click(box('DO-A'));
+    fireEvent.click(button('Print labels (1)'));
+    await screen.findByText('Getting labels...');
+    expect(button(CANCEL).disabled).toBe(true);
+    arrive({ files: [{ courier: 'SPX', contentType: 'application/pdf', base64: btoa('%PDF'), doIds: ['a'] }], notPrinted: [] });
+    await screen.findByText('Print again');
+    fireEvent.click(box('DO-A'));
+    fireEvent.click(button(CANCEL));
+    fireEvent.change(await screen.findByPlaceholderText('Why is this order cancelled?'), { target: { value: 'Wrong address' } });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: CANCEL }));
+    await waitFor(() => expect(h.notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'SPX order cancelled' })));
+    expect(screen.queryByText('Print again')).toBeNull();
+  });
+
+  it('keeps the ticks when the labels could not be loaded', async () => {
+    h.post.mockRejectedValue(new Error('Network error.'));
+    open(true);
+    await screen.findByText('DO-A');
+    fireEvent.click(box('DO-A'));
+    fireEvent.click(button('Print labels (1)'));
+    await waitFor(() => expect(h.notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'The labels were not printed', body: 'Network error.' })));
+    expect(button('Print labels (1)').disabled).toBe(false);
+  });
+});
+
+it.each([['desktop', ParcelActionBar], ['phone', MobileParcelActionBar]] as const)('prints at most 100 labels at a time on the %s', (_, Bar) => {
+  const print = vi.fn();
+  const bar = (n: number) => {
+    const selected = Array.from({ length: n }, (_x, i) => parcel({ doId: `d${i}` }));
+    return <Bar ticks={{ selected, canTick: () => true, allTicked: () => true, toggle: () => {}, clear: () => {} }} printing={{ print, printing: false, labels: null, printFile: () => {}, clear: () => {}, forgetFilesWith: () => {} }} />;
+  };
+  const { rerender } = wrap(bar(101));
+  expect(button('Print labels (101)').disabled).toBe(true);
+  rerender(<QueryClientProvider client={new QueryClient()}>{bar(100)}</QueryClientProvider>);
+  fireEvent.click(button('Print labels (100)'));
+  expect(print.mock.calls[0]![0]).toHaveLength(100);
+});
+
+it('ticks a whole SO on the desktop, without the parcels that have nothing to do', async () => {
   desktop(true);
   await screen.findByText('DO-A');
   fireEvent.click(box('all parcels of SO-1'));
   expect(screen.getByText('2 selected')).toBeTruthy();
   fireEvent.click(box('all parcels on this page'));
-  expect(screen.queryByText('2 selected')).toBeNull();
-  expect(box('DO-C').disabled).toBe(true);
+  expect(screen.getByText('3 selected')).toBeTruthy();
+  fireEvent.click(box('all parcels on this page'));
+  expect(screen.queryByText('3 selected')).toBeNull();
+  expect(box('DO-D').disabled).toBe(true);
 });
