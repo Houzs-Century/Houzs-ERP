@@ -115,7 +115,7 @@ describe('suggestionReason (the Reason column text)', () => {
 
 const WH = 'wh-main';
 const lorry = (extra: Partial<DayRoomResponse['lorries'][number]> = {}): DayRoomResponse['lorries'][number] =>
-  ({ plate: 'TST 1', warehouseIds: [WH], maxSets: 10, maxRevenueSen: null, layer: 'SETS', off: [], ...extra });
+  ({ plate: 'TST 1', warehouseIds: [WH], maxSets: 10, maxRevenueSen: null, off: [], ...extra });
 const facts = (extra: Partial<DayRoomResponse> = {}): DayRoomResponse =>
   ({ from: '2026-12-12', to: '2027-02-01', sets: {}, lorries: [lorry()], drivers: 1, leave: [], locks: [], ...extra });
 const inMain = (doc: string, extra: Partial<PlanningOrder> = {}) => pending(doc, { warehouse_id: WH, local_total_sen: 0, ...extra });
@@ -136,11 +136,16 @@ describe('suggestDeliveryDates: lorry room, locked days and leave', () => {
     expect(['A', 'B', 'C'].map((d) => s.get(d)?.passedOver)).toEqual([0, 0, 1]);
   });
 
-  it('skips a locked day, for all warehouses or for its own, not for another warehouse', () => {
+  it('counts only days from tomorrow as passed over', () => {
+    const lock = (n: number) => ({ date: `2026-12-${n}`, warehouseIds: [WH] });
+    const s = suggestDeliveryDates([inMain('A', { sales_exemption_expiry: '2026-12-13' })], TODAY, facts({ locks: [lock(12), lock(13)] }));
+    expect(s.get('A')).toMatchObject({ date: '2026-12-14', passedOver: 1 });
+  });
+
+  it('skips a day its own warehouse is locked, not one another warehouse is', () => {
     const order = inMain('A', { sales_exemption_expiry: '2026-12-20' });
-    const withLock = (warehouseId: string | null) => suggestDeliveryDates([order], TODAY, facts({ locks: [{ date: '2026-12-20', warehouseId }] })).get('A');
-    expect(withLock(null)).toMatchObject({ date: '2026-12-19', kind: 'moved', blocked: { why: 'locked' } });
-    expect(withLock(WH)).toMatchObject({ date: '2026-12-19' });
+    const withLock = (warehouseId: string) => suggestDeliveryDates([order], TODAY, facts({ locks: [{ date: '2026-12-20', warehouseIds: [warehouseId] }] })).get('A');
+    expect(withLock(WH)).toMatchObject({ date: '2026-12-19', kind: 'moved', blocked: { why: 'locked' } });
     expect(withLock('wh-other')).toMatchObject({ date: '2026-12-20', blocked: null });
   });
 
@@ -148,7 +153,7 @@ describe('suggestDeliveryDates: lorry room, locked days and leave', () => {
     const s = suggestDeliveryDates([
       inMain('A', { sales_exemption_expiry: '2026-12-20' }),
       dated('RUN', '2026-12-19'),
-    ], TODAY, facts({ locks: [{ date: '2026-12-19', warehouseId: null }] }));
+    ], TODAY, facts({ locks: [{ date: '2026-12-19', warehouseIds: [WH] }] }));
     expect(s.get('A')).toMatchObject({ date: '2026-12-20', kind: 'on_expiry' });
   });
 
@@ -163,7 +168,7 @@ describe('suggestDeliveryDates: lorry room, locked days and leave', () => {
 
   it('a value limit closes a day the set limit would leave open', () => {
     const booked = inMain('BOOKED', { region: 'NORTHERN', amended_delivery_date: '2026-12-12', delivery_state: 'PENDING_DELIVERY', local_total_sen: 90 });
-    const s = suggestDeliveryDates([booked, inMain('A', { local_total_sen: 20 })], TODAY, facts({ lorries: [lorry({ layer: 'BOTH', maxRevenueSen: 100 })] }));
+    const s = suggestDeliveryDates([booked, inMain('A', { local_total_sen: 20 })], TODAY, facts({ lorries: [lorry({ maxRevenueSen: 100 })] }));
     expect(s.get('A')).toMatchObject({ date: '2026-12-13', blocked: { why: 'full_value' } });
   });
 
@@ -172,6 +177,9 @@ describe('suggestDeliveryDates: lorry room, locked days and leave', () => {
   });
 
   it('an order on two rows of one day takes its room once', () => {
+    const balance = inMain('BIG', { row_key: 'BIG#BALANCE', region: 'NORTHERN' });
+    const onDo = inMain('BIG', { row_key: 'BIG', region: 'NORTHERN', amended_delivery_date: '2026-12-12', delivery_state: 'PENDING_DELIVERY' });
+    expect(suggestDeliveryDates([onDo, balance], TODAY, facts({ sets: { BIG: 6 } })).get('BIG#BALANCE')).toMatchObject({ date: '2026-12-12' });
     const half = (n: string) => inMain('SPLIT', { row_key: `SPLIT#${n}`, region: 'NORTHERN', amended_delivery_date: '2026-12-12', delivery_state: 'PENDING_DELIVERY' });
     expect(suggestDeliveryDates([half('1'), half('2'), inMain('A')], TODAY, facts({ sets: { SPLIT: 5, A: 5 } })).get('A')).toMatchObject({ date: '2026-12-12' });
   });
@@ -213,8 +221,8 @@ describe('planAcceptDates', () => {
     const rows = [pending('A'), pending('SPLIT', { row_key: 'SPLIT#1', split_part: 'do', row_do_id: 'do-1' }), pending('NO_STOCK', { is_main_ready: false }), dated('RUN', '2026-12-12')];
     expect(planAcceptDates(rows, suggestDeliveryDates(rows, TODAY, null))).toEqual({
       saves: [
-        { ref: 'A', docNo: 'A', date: '2026-12-12', target: { type: 'so', id: 'A' } },
-        { ref: 'SPLIT#1', docNo: 'SPLIT', date: '2026-12-12', target: { type: 'do', id: 'do-1' } },
+        { docNo: 'A', date: '2026-12-12', target: { type: 'so', id: 'A' } },
+        { docNo: 'SPLIT', date: '2026-12-12', target: { type: 'do', id: 'do-1' } },
       ],
       noDate: 2,
     });

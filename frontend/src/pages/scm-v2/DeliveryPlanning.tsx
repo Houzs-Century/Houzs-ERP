@@ -337,7 +337,7 @@ export const DeliveryPlanning = () => {
   }, [activeState, activeRegion, regionsLoaded, regionTabs, params, setParams, linkedFilters]);
 
   const fetchedOrders = bands.orders;
-  const dateSuggestions = useDateSuggestions(fetchedOrders, bands.complete && (activeState === 'ALL' || activeState === 'PENDING_SCHEDULE'));
+  const dateSuggestions = useDateSuggestions(fetchedOrders, bands.complete && (activeState === 'ALL' || activeState === 'PENDING_SCHEDULE'), bands.failed != null);
   const regionKeys = useMemo(() => new Set(regionTabs.map((r) => r.key)), [regionTabs]);
   const allOrders = useMemo<PlanningOrder[]>(
     () => filterOrdersByRegion(fetchedOrders, activeRegion, regionKeys),

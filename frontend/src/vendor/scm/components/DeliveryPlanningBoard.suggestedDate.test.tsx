@@ -48,7 +48,7 @@ const order = (o: Partial<PlanningOrder>): PlanningOrder => o as unknown as Plan
 const tomorrow = new Date(Date.now() + 8 * 3600_000 + 86_400_000).toISOString().slice(0, 10);
 
 const PENDING = order({ row_type: "so", so_doc_no: "SO-1", region: "KL", delivery_state: "PENDING_SCHEDULE", delivery_message_status: null,
-  amended_delivery_date: null, is_main_ready: true, sales_exemption_expiry: "2026-01-05", arrangement_stage: "PENDING_DATE" });
+  amended_delivery_date: null, is_main_ready: true, sales_exemption_expiry: "2026-01-05", arrangement_stage: "PENDING_DATE", warehouse_id: "wh" });
 const NO_STOCK = order({ ...PENDING, so_doc_no: "SO-2", is_main_ready: false });
 const MESSAGED = order({ ...PENDING, so_doc_no: "SO-3", delivery_message_status: "Pending customer reply" });
 
@@ -105,9 +105,9 @@ describe("Suggested Delivery Date + Reason columns (DP item 6, owner 2026-12-11)
     schedule.mockClear();
     const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
     const later = new Date(Date.parse(tomorrow) + 86_400_000).toISOString().slice(0, 10);
-    const facts: DayRoomResponse = { from: tomorrow, to: "2099-01-01", sets: { "SO-1": 2 }, drivers: 1, leave: [], locks: [{ warehouseId: null, date: tomorrow }],
-      lorries: [{ plate: "TST 1", warehouseIds: [], maxSets: 10, maxRevenueSen: null, layer: "SETS", off: [] }] };
-    render(<Harness initialState="PENDING_SCHEDULE" orders={[PENDING]} dateSuggestions={{ byRow: suggestDeliveryDates([PENDING], today, facts), checking: false }} />);
+    const facts: DayRoomResponse = { from: tomorrow, to: "2099-01-01", sets: { "SO-1": 2 }, drivers: 1, leave: [], locks: [{ warehouseIds: ["wh"], date: tomorrow }],
+      lorries: [{ plate: "TST 1", warehouseIds: [], maxSets: 10, maxRevenueSen: null, off: [] }] };
+    render(<Harness initialState="PENDING_SCHEDULE" orders={[PENDING]} dateSuggestions={{ byRow: suggestDeliveryDates([PENDING], today, facts), waitingFor: null }} />);
     fireEvent.click(within(cell("SO-1", "suggested_reason")).getByRole("button"));
     const dialog = screen.getByRole("dialog");
     expect(cell("SO-1", "suggested_reason").contains(dialog)).toBe(false);
@@ -119,10 +119,15 @@ describe("Suggested Delivery Date + Reason columns (DP item 6, owner 2026-12-11)
   });
 
   test("while the room is being read the row says so and shows no date", () => {
-    render(<Harness initialState="PENDING_SCHEDULE" orders={[PENDING, MESSAGED]} dateSuggestions={{ byRow: new Map(), checking: true }} />);
+    render(<Harness initialState="PENDING_SCHEDULE" orders={[PENDING, MESSAGED]} dateSuggestions={{ byRow: new Map(), waitingFor: "room" }} />);
     expect(cell("SO-1", "suggested_reason").textContent).toBe("Checking lorry room...");
     expect(cell("SO-1", "suggested_delivery_date").textContent).toBe("—");
     expect(cell("SO-3", "suggested_reason").textContent).toBe("");
+  });
+
+  test("when part of the board could not load the row says so", () => {
+    render(<Harness initialState="PENDING_SCHEDULE" orders={[PENDING]} dateSuggestions={{ byRow: new Map(), waitingFor: "orders" }} />);
+    expect(cell("SO-1", "suggested_reason").textContent).toBe("Some orders did not load. Retry above the table.");
   });
 
   test("without a room check there is no Accept button", () => {

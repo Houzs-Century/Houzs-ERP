@@ -117,7 +117,7 @@ import { loadLorryDepots } from '../lib/lorry-depots';
 import { dateOrNull } from '../lib/date-coerce';
 import { echoTripCrew, echoAssrCrew } from '../lib/trip-crew-echo';
 import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, takeAssrLegOffRun, assrLegHasDriver, staleRunOfDo, assignDoCrew, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
-import { grantedDo, orDocs, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate, writeSoOrRestoreDo } from '../lib/do-own-date';
+import { grantedDo, orDocs, plannedDateOf, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate, writeSoOrRestoreDo } from '../lib/do-own-date';
 import { countDeliveredPerDo } from '../lib/delivery-board-split';
 import { linesOfRow } from '../lib/delivery-row-lines';
 import { pgrestIn } from '../lib/pgrest-in-list';
@@ -1510,11 +1510,11 @@ export const scheduleDeliveryHandler = async (c: Context<{ Bindings: Env; Variab
     ? 'doc_no, customer_delivery_date, amended_delivery_date, amend_date_from_customer, delivery_state, status'
     : 'id, do_number, customer_delivery_date, amended_delivery_date, delivery_state, status';
 
-  if (p.onlyIfUndated && !balanceOnly) {
-    const now = ownDo ? { data: ownDo, error: null }
-      : await scopeToAllowedCompanies(sb.from('mfg_sales_orders').select('amended_delivery_date').eq('doc_no', id), c).maybeSingle();
-    if (now.error) return c.json({ error: 'load_failed', reason: now.error.message }, 500);
-    const dated = (now.data as { amended_delivery_date?: string | null } | null)?.amended_delivery_date;
+  if (p.onlyIfUndated) {
+    const soDocNo = ownDo ? ownDo.so_doc_no : id;
+    const ofOrder = soDocNo ? await plannedDateOf(c, sb, soDocNo, balanceOnly) : null;
+    if (type === 'so' && ofOrder === undefined) return c.json({ error: 'not_found' }, 404);
+    const dated = ownDo?.amended_delivery_date ?? ofOrder;
     if (dated) return c.json({ error: 'already_dated', reason: `This order already has a delivery date (${String(dated).slice(0, 10)}). Refresh the board to see it.` }, 409);
   }
 

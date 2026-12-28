@@ -133,6 +133,28 @@ describe('accepting a suggested date never replaces a date someone already set',
     expect((await w.move({ onlyIfUndated: true })).status).toBe(200);
     expect(w.sb.tables.mfg_sales_orders?.[0]).toMatchObject({ amended_delivery_date: NEW_DAY });
   });
+  it('refuses when the order has none but its delivery order was given its own date, and leaves that date', async () => {
+    const w = world([dO('a', 1, { amended_delivery_date: '2027-01-02' })], [], { amended_delivery_date: null });
+    const r = await w.move({ onlyIfUndated: true });
+    expect(r).toMatchObject({ status: 409, body: { error: 'already_dated' } });
+    expect(String(r.body.reason)).toContain('2027-01-02');
+    expect(w.sb.tables.delivery_orders?.[0]).toMatchObject({ amended_delivery_date: '2027-01-02' });
+    expect(w.sb.tables.mfg_sales_orders?.[0]).toMatchObject({ amended_delivery_date: null, version: 1 });
+  });
+  it('a Balance that got a date meanwhile is refused; one whose order date is still a delivery order\'s is saved', async () => {
+    const dated = world([dO('a', 1, { amended_delivery_date: '2026-12-10' })], []);
+    expect(await dated.move({ onlyIfUndated: true, balanceOnly: true })).toMatchObject({ status: 409, body: { error: 'already_dated' } });
+    expect(dated.sb.tables.mfg_sales_orders?.[0]).toMatchObject({ amended_delivery_date: '2026-12-20' });
+    const undated = world([dO('a', 1)], []);
+    expect((await undated.move({ onlyIfUndated: true, balanceOnly: true })).status).toBe(200);
+    expect(undated.sb.tables.mfg_sales_orders?.[0]).toMatchObject({ amended_delivery_date: NEW_DAY });
+    expect(undated.sb.tables.delivery_orders?.[0]).toMatchObject({ amended_delivery_date: '2026-12-20' });
+  });
+  it('an order of a company the caller is not granted is not found, and nothing is written', async () => {
+    const w = world([], [], { company_id: 2, amended_delivery_date: null });
+    expect((await w.move({ onlyIfUndated: true })).status).toBe(404);
+    expect(w.sb.tables.mfg_sales_orders?.[0]).toMatchObject({ amended_delivery_date: null, version: 1 });
+  });
   it('without the flag a dated order still moves, as typing in the Delivery Date cell does', async () => {
     const w = world([], []);
     expect((await w.move()).status).toBe(200);

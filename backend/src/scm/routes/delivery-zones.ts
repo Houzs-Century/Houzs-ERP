@@ -21,7 +21,7 @@ import {
   type ZonePrefixRule,
 } from '../lib/zone-classify';
 import { deriveSetCount, normCategory, type SetLineCategory } from '../lib/set-count';
-import { packProposals, type PackOrder, type PackLorry, type CapacityLayer } from '../lib/capacity-pack';
+import { packProposals, type PackOrder, type PackLorry, type CapacityLayer, DEFAULT_CAPACITY } from '../lib/capacity-pack';
 import { composeAddress, geocodeAddressCached } from '../lib/geocode';
 import { travelTimeMatrix, type LatLngPoint } from '../lib/maps';
 import { buildPlanBody, planWithQuota } from '../lib/geoapify-plan';
@@ -385,8 +385,8 @@ deliveryZones.post('/propose', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body', issues: parsed.error.issues }, 400);
   const { soDocNos, depotWarehouseId } = parsed.data;
   const startDate = parsed.data.startDate ?? todayMY();
-  const defaultMaxSets = parsed.data.defaultMaxSets ?? 10;
-  const defaultMaxRevenueSen = parsed.data.defaultMaxRevenueSen ?? 3_000_000;
+  const defaultMaxSets = parsed.data.defaultMaxSets ?? DEFAULT_CAPACITY.defaultMaxSets;
+  const defaultMaxRevenueSen = parsed.data.defaultMaxRevenueSen ?? DEFAULT_CAPACITY.defaultMaxRevenueSen;
 
   const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets, defaultMaxRevenueSen });
   if (!packed.ok) return c.json({ error: packed.error, reason: packed.reason }, packed.status);
@@ -486,8 +486,8 @@ deliveryZones.post('/sequence-assign', async (c) => {
   const startDate = parsed.data.startDate ?? todayMY();
   const departTime = parsed.data.departTime ?? '09:00';
   const departMin = timeToMinutes(departTime) ?? 9 * 60;
-  const defaultMaxSets = parsed.data.defaultMaxSets ?? 10;
-  const defaultMaxRevenueSen = parsed.data.defaultMaxRevenueSen ?? 3_000_000;
+  const defaultMaxSets = parsed.data.defaultMaxSets ?? DEFAULT_CAPACITY.defaultMaxSets;
+  const defaultMaxRevenueSen = parsed.data.defaultMaxRevenueSen ?? DEFAULT_CAPACITY.defaultMaxRevenueSen;
 
   const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets, defaultMaxRevenueSen });
   if (!packed.ok) return c.json({ error: packed.error, reason: packed.reason }, packed.status);
@@ -510,7 +510,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
   groups.sort((a, b) => (b.sets - a.sets) || (b.revenueSen - a.revenueSen) || a.key.localeCompare(b.key));
 
   const today = todayMY();
-  const availLorries = await loadAvailableLorries(sb, { depotWarehouseId: depotWarehouseId ?? null, today });
+  const { lorries: availLorries } = await loadAvailableLorries(sb, { depotWarehouseId: depotWarehouseId ?? null, today });
   const { data: driverRows } = await sb.from('drivers').select('id, name, vehicle').eq('active', true);
   const { data: helperRows } = await sb.from('helpers').select('id, name').eq('active', true);
   const drivers = ((driverRows ?? []) as Array<Record<string, unknown>>).map((d) => ({
@@ -667,7 +667,7 @@ deliveryZones.post('/geoapify-plan', async (c) => {
   const startDate = parsed.data.startDate ?? todayMY();
   const refuse = (reason: string) => c.json({ configured: true, ok: false, reason });
 
-  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets: parsed.data.defaultMaxSets ?? 10, defaultMaxRevenueSen: parsed.data.defaultMaxRevenueSen ?? 3_000_000 });
+  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets: parsed.data.defaultMaxSets ?? DEFAULT_CAPACITY.defaultMaxSets, defaultMaxRevenueSen: parsed.data.defaultMaxRevenueSen ?? DEFAULT_CAPACITY.defaultMaxRevenueSen });
   if (!packed.ok) return c.json({ error: packed.error, reason: packed.reason }, packed.status);
   const { ctx } = packed;
   if (!depotWarehouseId) return refuse('pick a depot warehouse to plan from');
