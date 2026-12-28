@@ -46,6 +46,8 @@
 // the same tree. The page adds the two into Month total, where both forecasts'
 // next month opens. The books are read through the month's last day, as the page
 // asks its Actual: a voucher dated a few days ahead is paid, not still to pay.
+// That Actual is read beside the forecast's own reads, without the card payouts
+// and AutoCount's receipts, which only name the parts of a row.
 // The current month in `months` and `docs` stays as at its 1st (the Dashboard
 // compares the month with it); a later month of `months` pays the bills owed
 // now, and the current month's purchases less what it paid of them already.
@@ -697,20 +699,27 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
 
 type ActualMonth = MonthSoFar & { closingSen: number };
 
-async function loadActualMonth(sb: Sb, companyId: number, layoutIds: number[], a: { from: string; to: string; rpLayout: Resolved; roles: Basis['roles'] }): Promise<({ ok: true } & ActualMonth) | Fail> {
-  const r = await buildReceiptsPayments(companyId, { from: a.from, to: a.to, byParty: false, wanted: [] }, {
-    ...rpDbSources(sb, companyId, layoutIds), layout: () => Promise.resolve(a.rpLayout), roles: () => Promise.resolve(a.roles),
+async function loadActualMonth(sb: Sb, companyId: number, layoutIds: number[], from: string, to: string): Promise<({ ok: true } & ActualMonth) | Fail> {
+  const r = await buildReceiptsPayments(companyId, { from, to, byParty: false, wanted: [] }, {
+    ...rpDbSources(sb, companyId, layoutIds),
+    cardPayouts: () => Promise.resolve({ ok: true, facts: { matches: [], rows: [], batches: [], receipts: [] } }),
+    autoCountReceipts: () => Promise.resolve({ ok: true, payments: [] }),
   });
-  if (!r.ok) return { ok: false, reason: `the Cash Flow from ${a.from} to ${a.to}: ${r.reason}` };
+  if (!r.ok) return { ok: false, reason: `the Cash Flow from ${from} to ${to}: ${r.reason}` };
   return { ok: true, receipts: r.report.receipts, payments: r.report.payments, closingSen: r.report.totals.closingTotalSen };
 }
 
 export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], from: string, to: string, today: string, byParty: boolean): Promise<{ ok: true; payload: CashFlowForecastPayload } | Fail> {
-  const booksTo = monthEnd(today.slice(0, 7));
+  const thisMonth = today.slice(0, 7);
+  const booksTo = monthEnd(thisMonth);
   const counted = loadCountedForecast(env, sb, companyId, today, { at: booksTo, need: 'parts' });
-  const b = await forecastBasis(env, sb, companyId, dbSources(sb, companyId, layoutIds, null), today, counted, layoutIds);
+  const [b, actual] = await Promise.all([
+    forecastBasis(env, sb, companyId, dbSources(sb, companyId, layoutIds, null), today, counted, layoutIds),
+    to >= thisMonth ? loadActualMonth(sb, companyId, layoutIds, `${thisMonth}-01`, booksTo) : null,
+  ]);
   if (!b.ok) return b;
   if (b.workedOutUnread) return { ok: false, reason: b.workedOutUnread };
+  if (actual && !actual.ok) return actual;
   const { win, roles, master, chart, byId, flaggedIds, built, nameOf, inputLegs, currentMonth, controls, supplierTermOf, rpLayout, purchaseCodes } = b;
   const accs = { accounts: b.accounts };
   const grid = { grid: b.grid, suppliers: b.suppliers, purchases: b.purchases, soFar: b.soFar };
@@ -720,27 +729,23 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
   const parties: PartyControls | null = byParty ? { ar: control(roles.AR), ap: control(roles.AP), apOther: control(roles.AP_OTHER) } : null;
 
   let facts: DocsFacts | null = null;
-  let actual: ActualMonth | null = null;
   let general: GeneralCosts | null = null;
   let tf: { facilities: TfFacilityPayload[]; legs: CashLeg[]; interestCodes: Set<string> } = { facilities: [], legs: [], interestCodes: new Set() };
   let books: { legs: CashLeg[]; payroll: CashLeg[]; summary: NonNullable<CashFlowForecastPayload['books']> } | null = null;
   if (to >= currentMonth) {
-    const [got, payroll, moved, opex] = await Promise.all([
+    const [got, payroll, opex] = await Promise.all([
       loadDocsFacts(sb, companyId, { owedAsOf: booksTo, currentMonth, controls, nameOf, termOf: supplierTermOf }),
       loadPayroll(sb, companyId, { salaryCodes: b.salaryCodes, currentYm: currentMonth, chart, controls }),
-      loadActualMonth(sb, companyId, layoutIds, { from: `${currentMonth}-01`, to: booksTo, rpLayout, roles }),
-      loadPerformanceSettings(sb, companyId),
+      b.typedOnly ? loadPerformanceSettings(sb, companyId) : null,
     ]);
     if (!got.ok) return got;
     if (!payroll.ok) return payroll;
-    if (!moved.ok) return moved;
-    if (!opex.ok) return { ok: false, reason: `the operating expense setting: ${opex.reason}` };
+    if (opex && !opex.ok) return { ok: false, reason: `the operating expense setting: ${opex.reason}` };
     facts = got;
-    actual = moved;
     const t = await buildTf(sb, companyId, { booksTo, openAsOf: booksTo, currentMonth, chart, master, nowBills: got.now, ...grid, accounts: accs.accounts });
     if (!t.ok) return t;
     tf = t;
-    if (b.typedOnly) {
+    if (opex) {
       const isOtherCost = (x: ForecastAccount): boolean => blockOfSection(x.section) === 'expenses' && !b.salaryCodes.has(x.code) && !t.interestCodes.has(x.code);
       general = { code: opex.settings.account, covers: new Set(b.accounts.filter(isOtherCost).map((x) => x.code)) };
     }

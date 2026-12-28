@@ -592,13 +592,14 @@ describe('the Orders & bills column', () => {
       pv_allocations: made.map(([no, , , b, sen]) => ({ id: `al-${no}`, company_id: CO, pv_id: no.toLowerCase(), pi_id: b.pi ?? null, ap_invoice_id: b.api ?? null, amount_sen: sen, applied_sen: sen, from_advance: false })),
     };
   };
-  const reading = async (paid: boolean, q = '') => {
+  const readingOf = async (tables: Record<string, Row[]>, q: string) => {
     clearCashFlowForecastCache();
-    const { app } = harness(undefined, [], running(paid));
+    const { app } = harness(undefined, [], tables);
     const forecast = await get(app, `from=2026-10&to=2026-11${q}`);
     const actual = (await (await app.request(`/accounting/reports/receipts-payments?from=2026-11-01&to=2026-11-30${q}`)).json()) as RpReport;
     return { forecast, actual, current: forecast.current! };
   };
+  const reading = (paid: boolean, q = '') => readingOf(running(paid), q);
   const byRow = (...reports: Array<Pick<RpReport, 'receipts' | 'payments'>>): Record<string, number> => {
     const at: Record<string, number> = {};
     for (const [side, r] of reports.flatMap((x) => [...x.receipts.map((r) => ['in', r] as const), ...x.payments.map((r) => ['out', r] as const)])) at[`${side} ${r.key}`] = (at[`${side} ${r.key}`] ?? 0) + r.totalSen;
@@ -617,6 +618,25 @@ describe('the Orders & bills column', () => {
       ['FORECAST_BILL', 'API-0', 200_000, 'due 2026-11-05'],
       ['FORECAST', '2026-11', 300_000, 'Estimate: RM 5,000.00 for the month, less RM 2,000.00 of bills still to pay · Nov 2026 Forecast P&L'],
     ]);
+  });
+
+  test('card money is received on the day of the swipe, whatever the bank has paid out of it yet', async () => {
+    const base = running(false);
+    const swipe = { source_type: 'SOPAY', source_doc_no: 'p21' };
+    const { actual, current } = await readingOf({
+      ...base,
+      mfg_sales_orders: [...base.mfg_sales_orders!, order('SO-21', '2026-11-18', 250_000, '2027-03-01', { local_total_sen: 400_000 })],
+      mfg_sales_order_payments: [...base.mfg_sales_order_payments!, pay('p21', 'SO-21', '2026-11-18', 150_000, { method: 'merchant' })],
+      v_gl_entries: [...base.v_gl_entries!, gl('SP-1', '2026-11-18', '326-0000', 150_000, 0, swipe), gl('SP-1', '2026-11-18', '300-0000', 0, 150_000, swipe)],
+      acc_settlement_matches: [{ id: 1, company_id: CO, payment_source: 'SOPAY', payment_id: 'p21', settlement_row_id: 1 }],
+      acc_settlement_rows: [{ id: 1, company_id: CO, batch_id: 1, confirmed_at: '2026-11-19T03:00:00Z' }],
+      acc_settlement_batches: [{ id: 1, company_id: CO, stated_net_sen: 150_000, net_sen: 150_000 }],
+      acc_settlement_receipts: [{ id: 1, company_id: CO, batch_id: 1, received_on: '2026-11-20', amount_sen: 60_000, charge_sen: 0, je_no: 'JE-1' }],
+    }, '');
+    expect(actual.receipts.map((r) => [r.key, r.totalSen])).toEqual([['300-0000:DEP:CARD-BANK', 60_000], ['300-0000:DEP:CARD-MATCHED', 90_000]]);
+    expect(current.balanceSen).toBe(actual.totals.closingTotalSen);
+    expect(current.balanceSen).toBe(9_000_000 - 300_000 + 150_000);
+    expect(rows(current.upcoming).in).toEqual([['300-0000:DEP:FC', 'Forecast sales', 6_000_000 - 150_000], ['300-0000:BAL:ORD', 'Open orders (balance on delivery)', 60_000]]);
   });
 
   for (const [page, q] of [['by account', ''], ['by debtor / creditor', '&party=1']] as const) {
