@@ -74,6 +74,13 @@ describe('sending a DP delivery with no Sales Order', () => {
     expect(db.wa_message_log.map((r) => r.doc_no)).toEqual([KEY_A]);
   });
 
+  it('sends to a phone that was typed into Contact, with Phone left empty', async () => {
+    stubFetch();
+    const res = await sendDeliveryMessageForDocs(ctx(fakeSb(tables([dpRow({ contact_name: '+60 12-345 6789', contact_phone: null })]))), [KEY_A], 'delivery', {});
+    expect(res.skipped).toEqual([]);
+    expect(res.sent[0]!.phone).toBe('+60123456789');
+  });
+
   it('puts one customer\'s Sales Order and DP delivery in one message', async () => {
     const posted = stubFetch();
     const res = await sendDeliveryMessageForDocs(ctx(fakeSb(tables([dpRow()]))), ['HC-SO-001', KEY_A], 'delivery', {});

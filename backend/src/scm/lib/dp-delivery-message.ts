@@ -6,6 +6,7 @@ import { CHAT_MESSAGE_STATUS } from '../../lib/chat-request-patch';
 import { logChatTap, type ChatTapInput, type ChatTapResult } from '../../lib/chat-callback-record';
 import { loadAssrChatState } from './assr-arrangement-message';
 import { scopeToAllowedCompanies, scopeToCompanyIdOrOpen } from './companyScope';
+import { dpContact } from './dp-contact';
 import type { MessageKind } from './delivery-message-kinds';
 import type { StatusNotMoved } from './delivery-message-status';
 
@@ -65,12 +66,13 @@ export async function loadDpMessageRows(
     const key = dpRowKey(row.id);
     const skip = dpSkipReason(row, kind);
     if (skip) { out.skipReasons.set(key, skip); continue; }
+    const contact = dpContact(row);
     out.rows.push({
       doc_no: key,
       message_ref: text(row.dp_no),
       ref: text(row.dp_no),
-      debtor_name: text(row.party_name) || text(row.contact_name),
-      phone: row.contact_phone,
+      debtor_name: text(row.party_name) || text(contact.contact_name),
+      phone: contact.contact_phone,
       branding: null,
       company_id: row.company_id,
       customer_delivery_date: row.requested_date,
