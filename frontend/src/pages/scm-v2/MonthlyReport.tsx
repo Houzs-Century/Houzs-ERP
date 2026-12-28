@@ -150,7 +150,7 @@ export function MonthlyReport<T>({ report, title, withCumulative, fetchColumn, l
         </Button>
       </div>
       {loading && <div style={soft}>Working the months out…</div>}
-      {failed > 0 && <div style={{ fontSize: 'var(--fs-13)', color: 'var(--c-danger, #a33)' }}>{failed} column(s) did not load — pick the month again to retry.</div>}
+      {failed > 0 && <div style={{ fontSize: 'var(--fs-13)', color: 'var(--c-danger, #a33)' }}>{failed} column(s) did not load — pick the month once more.</div>}
       {lines.length > 0 && (
         <div style={{ ...card, padding: 0, overflowX: 'auto' }}>
           <table style={{ borderCollapse: 'collapse', fontSize: 'var(--fs-13)', minWidth: '100%' }}>

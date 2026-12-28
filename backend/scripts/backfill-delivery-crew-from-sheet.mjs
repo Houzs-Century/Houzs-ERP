@@ -11,10 +11,9 @@
    (driver_1_name, driver_1_ic, driver_1_contact, driver_2_name, helper_1_name,
    helper_2_name, lorry_plate) — the exact columns this script writes.
 
-   SOURCE. data/delivery-crew-from-sheet.json — 303 sheet rows that carry any
-   crew (lorry / driver / helper). Captured once from the three regional tabs;
-   each row is keyed by the sheet's Doc. No. (the AutoCount document number).
-   The file is the audit trail: every value written is visible in the PR.
+   SOURCE. The file named by CREW_FILE — sheet rows that carry any crew (lorry /
+   driver / helper), each keyed by the sheet's Doc. No. (the AutoCount document
+   number). It holds staff details, so it lives outside this repository.
 
    WHAT IT WRITES. For each row it resolves the sheet key -> the SO
    (coalesce(linked_ac_docno, doc_no)) -> that SO's non-cancelled delivery
@@ -66,7 +65,8 @@ if (APPLY && process.env.CONFIRM !== CONFIRM_PHRASE) {
   process.exit(2);
 }
 
-const ROWS = JSON.parse(readFileSync(new URL('./data/delivery-crew-from-sheet.json', import.meta.url), 'utf8'));
+if (!process.env.CREW_FILE) { bad('need CREW_FILE: the path of the sheet rows, kept outside this repository'); process.exit(2); }
+const ROWS = JSON.parse(readFileSync(process.env.CREW_FILE, 'utf8'));
 
 const clean = (s) => { const t = (s ?? '').trim(); return t === '' ? null : t; };
 const cleanIc = (s) => { const t = clean(s); return t && t.toUpperCase() !== 'N/A' ? t : null; };

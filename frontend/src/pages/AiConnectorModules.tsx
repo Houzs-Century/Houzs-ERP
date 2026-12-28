@@ -29,7 +29,7 @@ export function ModuleSwitches({ rows, master, busy, onToggle }: { rows: ModuleR
   return (
     <div className="space-y-2 border-t border-border px-4 py-3 sm:px-5">
       <p className="text-[13px] text-ink-secondary">
-        ERP changes by module, each off until you turn it on. They also need the switch above{master ? "" : " (now off)"}. High-risk covers cancels, voids, money, users and access, and mass sends: the person confirms in the chat, then approves it themselves on the ERP list on this page. Deleting or removing anything, sign-in, this page, webhooks, public links and file uploads are never possible.
+        ERP changes by module, each off until you turn it on. They also need the switch above{master ? "" : " (now off)"}. High-risk covers cancels, voids, removals, attached files, money, users and access, and mass sends: the person confirms in the chat, then approves it themselves on the ERP list on this page. Sign-in, this page, webhooks and public links are never possible.
       </p>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[28rem] text-sm">
@@ -199,7 +199,7 @@ export function SwitchPlan({ plan, busy, onApply, onPreset, onMain }: { plan: Pl
             </label>
           </div>
           <p className="text-xs text-ink-secondary">
-            <b className="text-ink">Off</b> read only. <b className="text-ink">Normal</b> changes after a yes in the chat. <b className="text-err">+ High-risk</b> cancel, void, price, pay, approve, access, bulk: also needs the person&apos;s own Approve in the ERP. Nothing is ever deleted through the AI; sign-in, passwords and this page can never be changed.
+            <b className="text-ink">Off</b> read only. <b className="text-ink">Normal</b> changes after a yes in the chat. <b className="text-err">+ High-risk</b> cancel, void, remove, attach a file, price, pay, approve, access, bulk: also needs the person&apos;s own Approve in the ERP. Sign-in, passwords and this page can never be changed by the AI.
           </p>
           {groups.map(([name, rows]) => (
             <div key={name}>

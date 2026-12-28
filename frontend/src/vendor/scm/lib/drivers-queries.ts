@@ -6,6 +6,7 @@ export type DriverRow = {
   id: string;
   driver_code: string;
   name: string;
+  full_name?: string | null;
   phone: string;
   ic_number: string | null;
   vehicle: string | null;
@@ -23,12 +24,14 @@ export type DriverRow = {
   address?: string | null;
   emergency_contact_name?: string | null;
   emergency_contact_phone?: string | null;
+  personal_hidden?: boolean;
 };
 
 export type NewDriver = {
   threeplCompanyId?: string | null;
   driverCode?: string;
   name: string;
+  fullName?: string | null;
   phone: string;
   icNumber?: string;
   vehicle?: string;
@@ -42,12 +45,13 @@ export type NewDriver = {
   emergencyContactPhone?: string | null;
 };
 
-export function useDrivers(opts?: { includeInactive?: boolean }) {
+export function useDrivers(opts?: { includeInactive?: boolean; enabled?: boolean }) {
   return useQuery({
     queryKey: ['drivers', opts?.includeInactive ?? false],
     queryFn: () => authedFetch<{ drivers: DriverRow[] }>(
       `/drivers${opts?.includeInactive ? '?active=false' : ''}`,
     ).then((r) => r.drivers),
+    enabled: opts?.enabled ?? true,
     staleTime: 60_000,
   });
 }

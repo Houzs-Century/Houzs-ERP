@@ -20,6 +20,11 @@ describe("effectiveStatusFilter", () => {
     }
   });
 
+  it("reads a status typed in small letters", () => {
+    expect(effectiveStatusFilter("in_production")).toBe("IN_PRODUCTION");
+    expect(effectiveStatusFilter(" delivered ")).toBe("DELIVERED");
+  });
+
   it("passes the OTHER sentinel through so the Other pill still opens", () => {
     expect(effectiveStatusFilter("OTHER")).toBe("OTHER");
   });

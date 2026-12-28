@@ -20,21 +20,22 @@ export const COMPANY_ACCOUNT_KEYS: Readonly<Record<string, string>> = {
 };
 
 const GL_CODE = /^[A-Za-z0-9][A-Za-z0-9-]{0,19}$/;
+const EMPTY: ReadonlySet<string> = new Set();
 const MAX_DEPTH = 8;
 
-function firstBankKey(v: unknown, allowTop: string | null, at = "", depth = 0): string | null {
+function firstBankKey(v: unknown, allowTop: ReadonlySet<string>, at = "", depth = 0): string | null {
   if (depth > MAX_DEPTH || v === null || typeof v !== "object") return null;
   if (Array.isArray(v)) {
     for (const [i, x] of v.entries()) {
-      const hit = firstBankKey(x, null, `${at}[${i}]`, depth + 1);
+      const hit = firstBankKey(x, EMPTY, `${at}[${i}]`, depth + 1);
       if (hit) return hit;
     }
     return null;
   }
   for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
     const here = at ? `${at}.${k}` : k;
-    if (isBankKey(k) && !(depth === 0 && k === allowTop)) return here;
-    const hit = firstBankKey(x, null, here, depth + 1);
+    if (isBankKey(k) && !(depth === 0 && allowTop.has(k))) return here;
+    const hit = firstBankKey(x, EMPTY, here, depth + 1);
     if (hit) return hit;
   }
   return null;
@@ -44,7 +45,10 @@ function firstBankKey(v: unknown, allowTop: string | null, at = "", depth = 0): 
 export function bankRefusal(route: CatalogRoute, body: unknown): string | null {
   const rk = `${route.method} ${route.path}`;
   const allow = Object.prototype.hasOwnProperty.call(COMPANY_ACCOUNT_KEYS, rk) ? COMPANY_ACCOUNT_KEYS[rk] : null;
-  const hit = firstBankKey(body, allow);
+  /* Owner 2026-12-22 (银行资料): on the routes he opened by name - a customer refund, the bank details printed on
+     invoices - the bank keys his own card lists are allowed; everywhere else the fence stands. */
+  const opened = route.opened ? (route.opensKeys ?? []).filter(isBankKey) : [];
+  const hit = firstBankKey(body, new Set([...(allow ? [allow] : []), ...opened]));
   if (hit) return `${hit} cannot be sent through the AI: bank names, account numbers, IBAN / SWIFT and bank references are only entered by the person in the ERP.`;
   if (allow && body && typeof body === "object" && allow in body) {
     const v = (body as Record<string, unknown>)[allow];
@@ -105,10 +109,10 @@ export const isSettingsRoute = (route: CatalogRoute): boolean => SETTINGS_PATH.t
 /** The settings fence, at propose and again at confirm: only allowlisted settings routes, only allowlisted keys. */
 export function settingsRefusal(route: CatalogRoute, params: Record<string, string>): string | null {
   if (!isSettingsRoute(route)) return null;
-  const why = "a setting outside the AI allowlist (sign-in, access, attendance checks, email, bank files and the AI Connector's own switches are never changed through it). Change it in the ERP.";
+  const why = "a setting the AI may not change. Sign-in, access, attendance checks, email, bank files and the AI Connector's own switches are changed only by a person in the ERP.";
   const k = `${route.method} ${route.path}`;
   const spec = Object.prototype.hasOwnProperty.call(SETTINGS_ALLOWLIST, k) ? SETTINGS_ALLOWLIST[k] : undefined;
-  if (!spec || SETTINGS_NEVER.test(route.path)) return `${route.method} ${route.path} is ${why}`;
+  if (!spec || SETTINGS_NEVER.test(route.path)) return `this is ${why}`;
   const values = Object.values(params);
   if (spec.keys && !values.every((v) => spec.keys?.includes(v) && !SETTINGS_NEVER.test(v))) return `The setting "${values.join("/").slice(0, 60)}" is ${why}`;
   return null;

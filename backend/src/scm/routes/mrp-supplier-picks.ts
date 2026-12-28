@@ -25,7 +25,7 @@ export const mrpSupplierPicks = new Hono<{ Bindings: Env; Variables: Variables }
 mrpSupplierPicks.use('*', supabaseAuth);
 
 const TABLE = 'mrp_line_supplier_picks';
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const putSchema = z.object({ supplierId: uuid });
 
 type PickRow = { so_item_id: string; supplier_id: string };

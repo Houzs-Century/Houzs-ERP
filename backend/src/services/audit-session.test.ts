@@ -3,7 +3,9 @@ import {
   auditActorLabel,
   auditSessionFor,
   auditSessionOf,
+  auditUserFor,
   bindAuditSession,
+  bindAuditUser,
   inheritAuditSession,
   scmAuditSessionColumns,
 } from './audit-session';
@@ -61,6 +63,15 @@ describe('audit-session: who really acted', () => {
     expect(auditSessionFor(sb)).toBe(s);
     expect(auditSessionFor(tx)).toBe(s);
     expect(auditSessionFor({})).toBeNull();
+  });
+
+  test('the login id behind the request rides along, and a login-as session gives the real operator', () => {
+    const [sb, tx, as, none] = [{}, {}, {}, {}];
+    bindAuditUser(sb, { id: 7 });
+    inheritAuditSession(sb, tx);
+    bindAuditUser(as, { id: 7, impersonator: OWNER });
+    bindAuditUser(none, { id: 0 });
+    expect([sb, tx, as, none].map(auditUserFor)).toEqual([7, 7, 1, null]);
   });
 });
 

@@ -83,6 +83,13 @@ export const LATE_ORDERS_ROW = 'Past delivery date, not paid';
 export const LATE_BILLS_ROW = 'Supplier bills past due';
 const SETTLEMENT = { id: 'BAL' as const, label: 'Settlement' };
 
+/** An open order's balance coming in in `ym`, on the debtor control's Settlement; one whose delivery date has passed on its own row. */
+export const orderCashLeg = (ym: string, o: OpenOrder, late: boolean, arCode: string): CashLeg => ({
+  ym, fromYm: o.soDate.slice(0, 7), ref: o.docNo, source: 'order', flow: 'in', code: arCode,
+  key: `${arCode}:BAL:${late ? 'LATE' : 'ORD'}`, name: late ? LATE_ORDERS_ROW : ORDERS_ROW, group: SETTLEMENT,
+  sen: o.balanceSen, party: o.customer, who: { kind: 'customer', code: o.customerCode }, note: `delivery ${String(o.deliveryDate)}${late ? ', passed' : ''} · balance on delivery`,
+});
+
 /** A bill paid in `ym`: one past its time on the creditor control's own row; otherwise on the accounts
     it was bought on, as an actual supplier payment reads (the control when it names none). */
 /** Each forecast cost less the bills already counted on its account that month (owner 2026-11-24): a bill laid on
@@ -139,11 +146,6 @@ export function buildDocsLegs(input: DocsForecastInput): DocsForecast {
   const legs: CashLeg[] = [];
   const flagged = new Set<string>();
 
-  const orderLeg = (ym: string, o: OpenOrder, late: boolean): CashLeg => ({
-    ym, fromYm: o.soDate.slice(0, 7), ref: o.docNo, source: 'order', flow: 'in', code: arCode,
-    key: `${arCode}:BAL:${late ? 'LATE' : 'ORD'}`, name: late ? LATE_ORDERS_ROW : ORDERS_ROW, group: SETTLEMENT,
-    sen: o.balanceSen, party: o.customer, who: { kind: 'customer', code: o.customerCode }, note: `delivery ${String(o.deliveryDate)}${late ? ', passed' : ''} · balance on delivery`,
-  });
   const billLegs = (ym: string, b: DueBill, late: boolean): CashLeg[] => {
     const when = billMonth(b);
     if (when.byTerm && b.term.flagged) flagged.add(b.supplier);
@@ -152,7 +154,7 @@ export function buildDocsLegs(input: DocsForecastInput): DocsForecast {
 
   for (const o of input.baseline.orders) {
     const ym = deliveryYm(o);
-    if (ym != null && ym <= currentYm && o.balanceSen > 0) legs.push(orderLeg(currentYm, o, ym < currentYm));
+    if (ym != null && ym <= currentYm && o.balanceSen > 0) legs.push(orderCashLeg(currentYm, o, ym < currentYm, arCode));
   }
   for (const b of input.baseline.bills) {
     const ym = billMonth(b).ym;
@@ -176,7 +178,7 @@ export function buildDocsLegs(input: DocsForecastInput): DocsForecast {
       continue;
     }
     if (ym > lastYm) { beyond.orders += 1; beyond.orderSen += o.balanceSen; continue; }
-    if (later(ym)) { reach(ym); legs.push(orderLeg(ym, o, false)); }
+    if (later(ym)) { reach(ym); legs.push(orderCashLeg(ym, o, false, arCode)); }
   }
   for (const b of input.live.bills) {
     if (b.sen <= 0) continue;

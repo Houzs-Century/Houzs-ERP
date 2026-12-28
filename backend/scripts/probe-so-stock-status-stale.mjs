@@ -54,6 +54,7 @@ import { SO_TERMINAL_STATES } from "../src/scm/shared/so-terminal-states.ts";
 /* The bracket arithmetic is SHARED with check-golive-parity.mjs, which needs the
    same answer to say honestly which system is behind on a disagreement. One copy. */
 import { onHandByBucket, classifyStockLines, stalenessBracket } from "./lib/so-stock-staleness.mjs";
+import { detail } from "./lib/public-log-rows.mjs";
 
 /* SO_TERMINAL_STATES is an ARRAY, not a Set — the query below spreads it into a
    text[]. Membership needs a Set. */
@@ -152,7 +153,7 @@ async function main() {
   for (const c of lower) byDoc.set(c.doc_no, (byDoc.get(c.doc_no) ?? 0) + 1);
   const worst = [...byDoc.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 15);
   if (worst.length === 0) note("  none");
-  for (const [doc, n] of worst) note(`  ${doc}: ${n} line(s)`);
+  for (const [doc, n] of worst) detail(`  ${doc}: ${n} line(s)`);
 
   /* 4. The repair machinery's own state. A DEAD row means allocation has
         STOPPED and stays stopped until a human clears it — that is not a
@@ -165,7 +166,7 @@ async function main() {
   if (q.length === 0) note("  queue: EMPTY (no repair pending — before this PR, also what a dropped request looks like)");
   for (const r of q) {
     note(`  queue ${r.job_key}: state=${r.state ?? "PENDING"} attempts=${r.attempts} deferrals=${r.deferrals ?? 0} requested_at=${r.requested_at?.toISOString?.() ?? r.requested_at}`);
-    if (r.last_error) note(`    last_error: ${String(r.last_error).slice(0, 300)}`);
+    if (r.last_error) detail(`    last_error: ${String(r.last_error).slice(0, 300)}`);
     if (String(r.state ?? "") === "DEAD") note("    ^^ DEAD LETTER: allocation has stopped system-wide and needs a human.");
   }
   const lk = await sql`SELECT lock_key, locked_by, locked_until FROM scm.stock_allocation_recompute_lock`;

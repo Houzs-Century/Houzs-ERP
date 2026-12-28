@@ -203,7 +203,7 @@ describe("A7: a failed send with an attachment is retried with it", () => {
       liveEnv,
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, queued: true });
+    expect(await res.json()).toMatchObject({ ok: true, queued: true, limitReached: false });
 
     const view = await app.request(
       `/api/mail-center/threads/${first.threadId}`,
@@ -232,6 +232,25 @@ describe("A7: a failed send with an attachment is retried with it", () => {
     // The retried send's Message-ID is picked up through the outbox row.
     reply(200, { id: "prov-retry-1", message_id: "<resend-retry-1@houzscentury.com>" });
     expect(await backfillOutboundMessageIds(env.DB, liveEnv, null, 10)).toBe(1);
+  });
+
+  test("a send held back by the email limit says so to the sender", async () => {
+    const first = await inbound("<cust-limit@example.com>");
+    reply(429, { name: "daily_quota_exceeded", message: "You have exceeded your daily email sending quota." });
+    const res = await app.request(
+      `/api/mail-center/threads/${first.threadId}/reply`,
+      authed({ text: "Noted.", fromAddress: MAILBOX }),
+      liveEnv,
+    );
+    expect(await res.json()).toMatchObject({ ok: true, queued: true, limitReached: true });
+    const view = await app.request(
+      `/api/mail-center/threads/${first.threadId}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+      liveEnv,
+    );
+    const detail = (await view.json()) as { messages: Array<{ direction: string; deliveryStatus: string | null }> };
+    expect(detail.messages.find((m) => m.direction === "outbound")?.deliveryStatus).toBe("held");
+    await env.DB.exec(`DELETE FROM email_outbox`);
   });
 
   test("a send that fails with no retry possible is still an error, and nothing is recorded", async () => {

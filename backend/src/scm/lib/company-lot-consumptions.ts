@@ -5,17 +5,17 @@ import { pgrestIn } from './pgrest-in-list';
 
 /**
  * Lot consumption rows whose LOT belongs to `companyId`, read by `column` (a
- * document id or a lot id). The company boundary is the lot's company_id, not the
- * consumption row's: scm.fn_consume_fifo inserts its rows without company_id, so an
- * un-batched 2990 stock-out or transfer draw carries the HOUZS column default and a
- * `company_id = 2` filter on the consumption table misses it (2990-DO-2612-023).
+ * document id, a lot id or an item code). The company boundary is the lot's
+ * company_id, not the consumption row's: until migration 20261227T1200 the FIFO
+ * functions inserted without company_id, so 2990 draws made before it carry the
+ * HOUZS column default until they are repaired (2990-DO-2612-023).
  * A row whose lot is another company's is dropped. Throws on a failed read.
  */
 export async function readCompanyLotConsumptions<T extends { lot_id: string }>(
   sb: any,
   companyId: number,
   cols: string,
-  column: 'source_doc_id' | 'lot_id',
+  column: 'source_doc_id' | 'lot_id' | 'item_code',
   values: readonly string[],
   extra: ((q: any) => any) | null,
 ): Promise<T[]> {
@@ -33,4 +33,24 @@ export async function readCompanyLotConsumptions<T extends { lot_id: string }>(
   if (lots.error) throw new Error(`inventory_lots: ${lots.error.message}`);
   const own = new Set(lots.data.map((l) => l.id));
   return cons.data.filter((c) => own.has(c.lot_id));
+}
+
+/** The SKU rename's leg on the consumption ledger: rows whose LOT is this company's. */
+export async function renameCompanyLotConsumptions(
+  sb: any, companyId: number, from: string, to: string,
+): Promise<{ error: { message: string; code?: string } | null; count: number }> {
+  let count = 0;
+  try {
+    const rows = await readCompanyLotConsumptions<{ id: string; lot_id: string }>(sb, companyId, 'id, lot_id', 'item_code', [from], null);
+    for (let i = 0; i < rows.length; i += 200) {
+      // company-scope: these ids were read above through their LOT's company; the row's own company_id is the value that can be wrong.
+      const res = await sb.from('inventory_lot_consumptions').update({ item_code: to }, { count: 'exact' })
+        .in('id', rows.slice(i, i + 200).map((r) => r.id)).eq('item_code', from);
+      if (res.error) return { error: res.error, count };
+      count += res.count ?? 0;
+    }
+  } catch (e) {
+    return { error: { message: e instanceof Error ? e.message : String(e) }, count };
+  }
+  return { error: null, count };
 }

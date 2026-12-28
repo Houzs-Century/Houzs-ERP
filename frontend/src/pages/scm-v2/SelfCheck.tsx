@@ -274,7 +274,7 @@ export function UnbookedRowCheck({ p, onToast }: { p: UnbookedPayments; onToast:
           contextMenu={(r) => { const href = linkOf(r); return href ? [{ label: `Open ${r.docNo}`, onClick: () => open(href) }] : []; }}
         />
       )}
-      {dry.isError && <Result tone="late">The dry run could not run: {dry.error instanceof Error ? dry.error.message : String(dry.error)}</Result>}
+      {dry.isError && <Result tone="late">The test run could not start: {dry.error instanceof Error ? dry.error.message : String(dry.error)}</Result>}
       {dry.data && !book.data && (
         <Result tone="calm">
           Dry run: {plural(dry.data.scanned, 'unbooked payment', 'unbooked payments')} put through the gate, nothing written{dry.data.rows.length > 0 ? `: ${summary(dry.data)}.` : '.'}
@@ -300,7 +300,7 @@ export function UnbookedRowCheck({ p, onToast }: { p: UnbookedPayments; onToast:
         <div className={s.acts}>
           {bookable
             ? <Act primary label={`Book ${plural(bookable.scanned, 'payment', 'payments')}`} onClick={() => setConfirming(true)} />
-            : <Act label={dry.isPending ? 'Asking the gate…' : 'Why? (dry run)'} busy={dry.isPending} onClick={() => dry.mutate()} />}
+            : <Act label={dry.isPending ? 'Checking…' : 'Why? (test run)'} busy={dry.isPending} onClick={() => dry.mutate()} />}
         </div>
       )}
     </CheckRow>
@@ -393,7 +393,7 @@ export function CancelledRowCheck({ q }: { q: ReturnType<typeof useCancelledWith
       tag={rows.length > 0 ? { label: plural(rows.length, 'order', 'orders'), tone: 'late', dot: true } : { label: 'Clean', tone: 'info' }} bad={rows.length > 0}>
       {rows.length > 0 && (
         <>
-          <div className={s.note}>Refund and Convert are on the order’s money panel. Double-click a row to open the order.</div>
+          <div className={s.note}>Refund and Convert are on the order’s money panel.</div>
           <DataTable<CancelledOrder>
             tableId="selfcheck-cancelled" embedded freezeHeight="off" emptyLabel="Nothing here."
             columns={columns} rows={rows} getRowKey={(r) => r.docNo}

@@ -29,17 +29,17 @@ const TONE_BG: Record<VpTone, string> = {
 };
 
 const TONE_INK: Record<VpTone, string> = {
-  good: "#11564e",
-  bad: "#8f2222",
-  wait: "#7a4f1f",
-  off: "#5f6459",
+  good: "var(--hz-dk-primary, #11564e)",
+  bad: "var(--hz-dk-err, #8f2222)",
+  wait: "var(--hz-dk-warning-text, #7a4f1f)",
+  off: "var(--hz-dk-ink-muted, #5f6459)",
 };
 
 const TABS: ReadonlyArray<{ id: VpRowStatus | "all"; label: string }> = [
   { id: "failed", label: "Not delivered" },
   { id: "pending", label: "Waiting" },
   { id: "sent", label: "Delivered" },
-  { id: "skipped", label: "Out of scope" },
+  { id: "skipped", label: "Not sent" },
   { id: "all", label: "Everything" },
 ];
 
@@ -262,7 +262,7 @@ export function MobileVenturePortalFeed({ onBack }: { onBack: () => void }) {
                   {s.feed.enabled ? (
                     <button
                       className="btn"
-                      style={{ marginTop: 8, background: "var(--hz-c-surface)", color: "#8f2222", border: "1px solid rgba(176,42,42,.35)" }}
+                      style={{ marginTop: 8, background: "var(--hz-c-surface)", color: "var(--hz-dk-err, #8f2222)", border: "1px solid rgba(176,42,42,.35)" }}
                       disabled={actions.busy === "scope"}
                       onClick={() => void actions.saveScope(false, [])}
                     >
@@ -277,7 +277,7 @@ export function MobileVenturePortalFeed({ onBack }: { onBack: () => void }) {
 
             <div className="card" style={{ padding: 13, marginBottom: 12 }}>
               <div style={{ fontSize: 13.5, fontWeight: 800, marginBottom: 3 }}>Connection</div>
-              <Hint>The API key is generated here and shown once.</Hint>
+              <Hint>The access key is made here and shown once.</Hint>
 
               <div style={{ marginTop: 11 }}>
                 <Label>Receiver address</Label>
@@ -300,7 +300,7 @@ export function MobileVenturePortalFeed({ onBack }: { onBack: () => void }) {
                   disabled={!canManage}
                   onChange={(e) => setSinceDraft(e.target.value)}
                 />
-                <Hint>Leave empty to send every order in scope, however old.</Hint>
+                <Hint>Leave empty to send every order, however old.</Hint>
               </div>
 
               {canManage ? (
@@ -315,7 +315,7 @@ export function MobileVenturePortalFeed({ onBack }: { onBack: () => void }) {
               ) : null}
 
               <div style={{ marginTop: 13 }}>
-                <Label>API key</Label>
+                <Label>Access key</Label>
                 <div
                   style={{
                     fontFamily: "ui-monospace, monospace",
@@ -383,8 +383,8 @@ export function MobileVenturePortalFeed({ onBack }: { onBack: () => void }) {
                     {actions.busy === "generate"
                       ? "Generating"
                       : s.connection.secret.set
-                        ? "Generate a new API key"
-                        : "Generate API key"}
+                        ? "Make a new access key"
+                        : "Make access key"}
                   </button>
                   <button
                     className="btn"
@@ -400,7 +400,7 @@ export function MobileVenturePortalFeed({ onBack }: { onBack: () => void }) {
 
             {canManage ? (
               <div className="card" style={{ padding: 13, marginBottom: 12 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 800, marginBottom: 3 }}>The queue</div>
+                <div style={{ fontSize: 13.5, fontWeight: 800, marginBottom: 3 }}>Waiting list</div>
                 <Hint>
                   A save sends its own order; a sweep every five minutes collects anything left over, up to{" "}
                   {s.queue.batch} at a time.

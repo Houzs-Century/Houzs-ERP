@@ -349,7 +349,7 @@ export function planSurplusCorrection({ qtyReceived, consumed, qtyRemaining, ref
  *  This rule rebuilds the link where the family's own arithmetic PROVES it,
  *  per (company, warehouse, product) family across ALL sibling variant keys:
  *    movements: OUT / negative-ADJUSTMENT rows with consumption shortfall
- *               s = ABS(qty) - alreadyConsumed > 0, oldest first
+ *               s = ABS(qty) - alreadyConsumed - returnedQty > 0, oldest first
  *    lots:      rows with conservation deficit d = received - consumed -
  *               remaining > 0, oldest first
  *  GUARDS — the family is refused wholesale unless ALL hold:
@@ -375,7 +375,7 @@ export function planFamilyReconstruction({ movements = [], lots = [] }) {
   const shorts = movements
     .map((m) => ({
       ...m,
-      shortfall: Math.abs(Number(m.qty ?? 0)) - Number(m.alreadyConsumed ?? 0),
+      shortfall: Math.abs(Number(m.qty ?? 0)) - Number(m.alreadyConsumed ?? 0) - Number(m.returnedQty ?? 0),
     }))
     .filter((m) => m.shortfall > 0)
     .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.movementId < b.movementId ? -1 : 1));

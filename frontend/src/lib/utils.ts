@@ -76,6 +76,13 @@ export function relativeTime(d: string | null | undefined): string {
   const now = new Date();
   const diffMs = now.getTime() - date.getTime();
   const sec = Math.floor(diffMs / 1000);
+  if (sec <= -60) {
+    const ahead = -Math.ceil(sec / 60);
+    if (ahead < 60) return `in ${ahead}m`;
+    if (ahead < 24 * 60) return `in ${Math.floor(ahead / 60)}h`;
+    if (ahead < 7 * 24 * 60) return `in ${Math.floor(ahead / (24 * 60))}d`;
+    return fmtDate(date);
+  }
   if (sec < 5) return "just now";
   if (sec < 60) return `${sec}s ago`;
   const min = Math.floor(sec / 60);

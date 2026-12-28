@@ -109,6 +109,8 @@
 import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
+import { pgSslMode } from "./lib/pg-ssl-mode.mjs";
+import { doOutReturnedSql, shortOf } from "./lib/do-out-returned-sql.mjs";
 import {
   classifyMovementRelabel,
   projectRelabelledDrift,
@@ -166,7 +168,7 @@ const ident = (s) => {
   return s;
 };
 
-const pg = postgres(url, { ssl: "require", prepare: false, max: 1 });
+const pg = postgres(url, { ssl: pgSslMode(url), prepare: false, max: 1 });
 
 const pad = (s, n) => String(s).padEnd(n);
 const rm = (sen) => (sen == null ? "-" : `RM${(Number(sen) / 100).toFixed(2)}`);
@@ -230,7 +232,7 @@ async function main() {
   const coSel = byCompany ? "company_id" : "NULL::int AS company_id";
   const coGrp = byCompany ? ", company_id" : "";
 
-  // ── Candidate buckets: every bucket whose Σ(OUT qty) ≠ Σ(consumed qty).
+  // ── Candidate buckets: every bucket whose Σ(OUT qty less units a DO gave back) ≠ Σ(consumed qty).
   //    This is the repairable lens — the uncosted-OUT set the detector reports.
   const allBuckets = await pg.unsafe(`
     WITH out_mov AS (
@@ -239,13 +241,13 @@ async function main() {
              m.item_code,
              COALESCE(m.variant_key,'') AS variant_key,
              MAX(m.product_name) AS product_name,
-             SUM(m.qty) AS out_qty,
+             SUM(m.qty) - SUM(COALESCE(r.returned_qty,0)) AS out_qty,
              SUM(COALESCE(c.costed_qty,0)) AS costed_qty
         FROM ${M} m
         LEFT JOIN (
           SELECT movement_id, SUM(qty_consumed) AS costed_qty
             FROM ${C} GROUP BY movement_id
-        ) c ON c.movement_id = m.id
+        ) c ON c.movement_id = m.id LEFT JOIN (${doOutReturnedSql(M, C)}) r ON r.movement_id = m.id
        WHERE m.movement_type = 'OUT'
        GROUP BY m.warehouse_id, m.item_code, COALESCE(m.variant_key,'')${byCompany ? ", m.company_id" : ""}
     )
@@ -283,7 +285,8 @@ async function main() {
       (SELECT COALESCE(SUM(qty_remaining),0) FROM ${L}, b
         WHERE warehouse_id::text = b.wh AND item_code = b.pc
           AND COALESCE(variant_key,'') = b.vk${byCompany ? " AND company_id = b.co" : ""}) AS lot_qty,
-      (SELECT COALESCE(SUM(qty),0) FROM ${M}, b
+      (SELECT COALESCE(SUM(qty - COALESCE(r.returned_qty,0)),0)
+         FROM ${M} m LEFT JOIN (${doOutReturnedSql(M, C)}) r ON r.movement_id = m.id, b
         WHERE movement_type = 'OUT' AND warehouse_id::text = b.wh AND item_code = b.pc
           AND COALESCE(variant_key,'') = b.vk${byCompany ? " AND company_id = b.co" : ""}) AS out_qty,
       (SELECT COALESCE(SUM(total_cost_sen),0) FROM ${M}, b
@@ -671,17 +674,16 @@ async function runBasisCost() {
            m.item_code, m.product_name, COALESCE(m.variant_key,'') AS variant_key,
            m.batch_no, m.unit_cost_sen, m.total_cost_sen, m.created_at,
            m.source_doc_id::text AS do_id, m.source_doc_no,
-           COALESCE(c.cons, 0)::int AS consumed
+           COALESCE(c.cons, 0)::int AS consumed, COALESCE(r.returned_qty, 0) AS returned
       FROM ${M} m
-      LEFT JOIN (SELECT movement_id, SUM(qty_consumed) AS cons FROM ${C} GROUP BY movement_id) c
-        ON c.movement_id = m.id
+      LEFT JOIN (SELECT movement_id, SUM(qty_consumed) AS cons FROM ${C} GROUP BY movement_id) c ON c.movement_id = m.id LEFT JOIN (${doOutReturnedSql(M, C)}) r ON r.movement_id = m.id
      WHERE m.movement_type = 'OUT' AND m.source_doc_type = 'DO' AND m.source_doc_id::text = ANY($1)
      ORDER BY m.created_at, m.id`, [doIds]);
-  const shortTargets = targets.filter((t) => Math.abs(Number(t.qty)) - Number(t.consumed) > 0);
+  const shortTargets = targets.filter((t) => shortOf(t) > 0);
   notice(`OUT movements on the named DOs: ${targets.length}; still uncosted (shortfall > 0): ${shortTargets.length}`);
   for (const t of targets) {
-    const shortfall = Math.abs(Number(t.qty)) - Number(t.consumed);
-    notice(`  movement ${t.id}  ${doById.get(t.do_id)?.do_number ?? t.source_doc_no}  ${t.item_code} "${t.variant_key}" qty=${t.qty} consumed=${t.consumed} shortfall=${shortfall}${shortfall === 0 ? "  (already fully costed — idempotent skip)" : ""}`);
+    const shortfall = shortOf(t);
+    notice(`  movement ${t.id}  ${doById.get(t.do_id)?.do_number ?? t.source_doc_no}  ${t.item_code} "${t.variant_key}" qty=${t.qty} consumed=${t.consumed} returned=${t.returned} shortfall=${shortfall}${shortfall === 0 ? "  (already fully costed — idempotent skip)" : ""}`);
   }
   if (shortTargets.length === 0) {
     notice("Every OUT on the named DOs is already fully costed — nothing to do. (Idempotent.)");
@@ -705,7 +707,7 @@ async function runBasisCost() {
   const affectedDoNumbers = new Set();
   let seededUnits = 0, seededCostSen = 0, refusedBuckets = 0;
   for (const b of bucketsMap.values()) {
-    const shortfall = b.targets.reduce((a, t) => a + (Math.abs(Number(t.qty)) - Number(t.consumed)), 0);
+    const shortfall = b.targets.reduce((a, t) => a + shortOf(t), 0);
     notice("");
     notice(`----- bucket ${b.itemCode} "${b.variantKey}" co=${b.companyId} wh=${b.warehouseId} — named shortfall ${shortfall} unit(s) -----`);
 
@@ -726,16 +728,15 @@ async function runBasisCost() {
     // verification below is the hard guard; this is the visible evidence.
     const others = await pg.unsafe(`
       SELECT m.id::text AS id, m.qty, m.source_doc_no, m.created_at,
-             COALESCE(c.cons, 0)::int AS consumed
+             COALESCE(c.cons, 0)::int AS consumed, COALESCE(r.returned_qty, 0) AS returned
         FROM ${M} m
-        LEFT JOIN (SELECT movement_id, SUM(qty_consumed) AS cons FROM ${C} GROUP BY movement_id) c
-          ON c.movement_id = m.id
+        LEFT JOIN (SELECT movement_id, SUM(qty_consumed) AS cons FROM ${C} GROUP BY movement_id) c ON c.movement_id = m.id LEFT JOIN (${doOutReturnedSql(M, C)}) r ON r.movement_id = m.id
        WHERE m.movement_type = 'OUT' AND m.source_doc_type = 'DO'
          AND m.warehouse_id::text = $1 AND m.item_code = $2 AND COALESCE(m.variant_key,'') = $3
          AND m.company_id = $4 AND NOT (m.id::text = ANY($5))
        ORDER BY m.created_at, m.id`,
       [b.warehouseId, b.itemCode, b.variantKey, b.companyId, b.targets.map((t) => t.id)]);
-    const otherShort = others.filter((o) => Math.abs(Number(o.qty)) - Number(o.consumed) > 0);
+    const otherShort = others.filter((o) => shortOf(o) > 0);
     if (otherShort.length > 0) {
       notice(`  bucket also holds ${otherShort.length} OTHER uncosted DO OUT(s) — listed for the verification below:`);
       for (const o of otherShort) notice(`    movement ${o.id}  ${o.source_doc_no}  qty=${o.qty} consumed=${o.consumed}  at ${o.created_at?.toISOString?.() ?? o.created_at}`);
@@ -770,7 +771,7 @@ async function runBasisCost() {
     const basisCol = basis.source === "PO" ? ` (${poCands.find((p) => p.po_number === basis.docNo)?.cost_col ?? "unit_price_sen"})` : " (IN movement landed unit_cost_sen)";
     notice(`  BASIS per unit: ${basis.unitCostSen} sen = ${rm(basis.unitCostSen)}  from ${basis.source} ${basis.docNo}${basisCol}${basis.skippedZeroCost ? `; ${basis.skippedZeroCost} newer zero-cost candidate(s) skipped` : ""}`);
     for (const t of b.targets) {
-      const sf = Math.abs(Number(t.qty)) - Number(t.consumed);
+      const sf = shortOf(t);
       notice(`    -> ${doById.get(t.do_id)?.do_number}  movement ${t.id}: ${sf} unit(s) x ${rm(basis.unitCostSen)} = ${rm(sf * basis.unitCostSen)}`);
     }
 
@@ -809,7 +810,7 @@ async function runBasisCost() {
            WHERE m.id::text = ANY($1)`, [[...targetIds]]);
         const stillShort = stamped.filter((s) => {
           const t = b.targets.find((x) => x.id === s.id);
-          return Math.abs(Number(t.qty)) - Number(s.consumed) > 0;
+          return shortOf({ ...t, consumed: s.consumed }) > 0;
         });
         const problems = [];
         if (reconciled !== shortfall) problems.push(`fn reconciled ${reconciled} unit(s), expected ${shortfall}`);
@@ -994,10 +995,9 @@ async function runReconstruct() {
       const movs = await pg.unsafe(`
         SELECT m.id::text AS id, m.movement_type, m.qty, COALESCE(m.variant_key,'') AS variant_key,
                m.total_cost_sen, m.created_at, m.source_doc_type, m.source_doc_id::text AS source_doc_id,
-               m.source_doc_no, COALESCE(c.cons,0)::int AS consumed, COALESCE(c.cons_cost,0)::bigint AS consumed_cost
+               m.source_doc_no, COALESCE(c.cons,0)::int AS consumed, COALESCE(c.cons_cost,0)::bigint AS consumed_cost, COALESCE(r.returned_qty, 0) AS returned
           FROM ${M} m
-          LEFT JOIN (SELECT movement_id, SUM(qty_consumed)::int AS cons, COALESCE(SUM(total_cost_sen), 0)::bigint AS cons_cost FROM ${C} GROUP BY movement_id) c
-            ON c.movement_id = m.id
+          LEFT JOIN (SELECT movement_id, SUM(qty_consumed)::int AS cons, COALESCE(SUM(total_cost_sen), 0)::bigint AS cons_cost FROM ${C} GROUP BY movement_id) c ON c.movement_id = m.id LEFT JOIN (${doOutReturnedSql(M, C)}) r ON r.movement_id = m.id
          WHERE (m.movement_type = 'OUT' OR (m.movement_type = 'ADJUSTMENT' AND m.qty < 0))
            AND m.warehouse_id::text = $1 AND m.item_code = $2${byCompany ? " AND m.company_id = $3" : ""}
            /* A CANCELLED DO's OUTs are NOT a shortfall to repair. The cancel
@@ -1026,7 +1026,7 @@ async function runReconstruct() {
         movs,
         plan: planFamilyReconstruction({
           movements: movs.map((m) => ({
-            movementId: m.id, qty: m.qty, alreadyConsumed: m.consumed,
+            movementId: m.id, qty: m.qty, alreadyConsumed: m.consumed, returnedQty: m.returned,
             alreadyConsumedCostSen: Number(m.consumed_cost ?? 0),
             totalCostSen: m.total_cost_sen, createdAt: m.created_at?.toISOString?.() ?? String(m.created_at),
           })),
@@ -1107,16 +1107,15 @@ async function runReconstruct() {
              ORDER BY l.received_at, l.id FOR UPDATE OF l`,
             [deficitPlan.plan.deficits.map((d) => d.lotId)]);
           const freshMovs = await sql.unsafe(`
-            SELECT m.id::text AS id, m.qty, m.total_cost_sen, m.created_at, COALESCE(c.cons,0)::int AS consumed, COALESCE(c.cons_cost,0)::bigint AS consumed_cost
+            SELECT m.id::text AS id, m.qty, m.total_cost_sen, m.created_at, COALESCE(c.cons,0)::int AS consumed, COALESCE(c.cons_cost,0)::bigint AS consumed_cost, COALESCE(r.returned_qty, 0) AS returned
               FROM ${M} m
-              LEFT JOIN (SELECT movement_id, SUM(qty_consumed)::int AS cons, COALESCE(SUM(total_cost_sen),0)::bigint AS cons_cost FROM ${C} GROUP BY movement_id) c
-                ON c.movement_id = m.id
+              LEFT JOIN (SELECT movement_id, SUM(qty_consumed)::int AS cons, COALESCE(SUM(total_cost_sen),0)::bigint AS cons_cost FROM ${C} GROUP BY movement_id) c ON c.movement_id = m.id LEFT JOIN (${doOutReturnedSql(M, C)}) r ON r.movement_id = m.id
              WHERE (m.movement_type = 'OUT' OR (m.movement_type = 'ADJUSTMENT' AND m.qty < 0))
                AND m.warehouse_id::text = $1 AND m.item_code = $2${byCompany ? " AND m.company_id = $3" : ""}
              ORDER BY m.created_at, m.id`,
             byCompany ? [f.warehouseId, f.itemCode, f.companyId] : [f.warehouseId, f.itemCode]);
           const fresh = planFamilyReconstruction({
-            movements: freshMovs.map((m) => ({ movementId: m.id, qty: m.qty, alreadyConsumed: m.consumed, alreadyConsumedCostSen: Number(m.consumed_cost ?? 0), totalCostSen: m.total_cost_sen, createdAt: m.created_at?.toISOString?.() ?? String(m.created_at) })),
+            movements: freshMovs.map((m) => ({ movementId: m.id, qty: m.qty, alreadyConsumed: m.consumed, returnedQty: m.returned, alreadyConsumedCostSen: Number(m.consumed_cost ?? 0), totalCostSen: m.total_cost_sen, createdAt: m.created_at?.toISOString?.() ?? String(m.created_at) })),
             lots: freshLots.map((l) => ({ lotId: l.lot_id, qtyReceived: l.qty_received, qtyRemaining: l.qty_remaining, consumed: l.consumed, unitCostSen: l.unit_cost_sen, receivedAt: l.received_at?.toISOString?.() ?? String(l.received_at) })),
           });
           if (fresh.verdict !== "reconstruct" || JSON.stringify(fresh.pairs) !== JSON.stringify(deficitPlan.plan.pairs)) {

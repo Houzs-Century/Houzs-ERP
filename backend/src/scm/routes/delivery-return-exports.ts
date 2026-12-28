@@ -21,6 +21,7 @@
 import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
+import { auditExport } from '../lib/export-audit';
 import { resolveSalesScopeIds } from '../lib/salesScope';
 import { canViewAllSales, canViewScmFinance } from '../lib/houzs-perms';
 import { buildDeliveryReturnExportRows, readDeliveryReturnListFilters } from '../lib/delivery-return-list-read';
@@ -38,4 +39,5 @@ export async function deliveryReturnExportRowsHandler(c: Ctx) {
 
 export const deliveryReturnExports = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryReturnExports.use('*', supabaseAuth);
+deliveryReturnExports.use('/export/rows', auditExport('delivery_return'));
 deliveryReturnExports.get('/export/rows', deliveryReturnExportRowsHandler);

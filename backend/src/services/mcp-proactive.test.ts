@@ -3,18 +3,18 @@ import { redactMoney } from "./mcp-access";
 import { buildDataGaps, gapCustomersNoPhone, gapProducts, gapsSinceArg, GAPS_SINCE_DEFAULT, gapSoNoDeliveryDate, gapUnappliedPayments } from "./mcp-data-gaps";
 import {
   ALERT_THRESHOLDS,
-  alertEmail,
+  alertNotice,
   briefDue,
-  briefEmail,
+  briefContent,
+  briefNotice,
   debounceSince,
   DEFAULT_PREFS,
-  escapeHtml,
   freshAlerts,
   isMondayMyt,
   mytClock,
   parseBriefPrefs,
   poAlerts,
-  rowLine,
+  briefLine,
   slaAlerts,
   soAlerts,
   stockAlerts,
@@ -88,55 +88,41 @@ const BRIEF = {
   notAvailable: ["You don't have access to service cases."],
 };
 
-describe("brief email: briefEmail", () => {
-  const base = { name: "Lee Wei", today, origin, unsubscribeUrl: `${origin}/api/mcp/brief/unsubscribe/tok`, settingsUrl: `${origin}/ai-connector` };
+describe("the brief on the page: briefContent", () => {
+  const base = { today, origin };
 
-  it("shows counts, the first lines with ERP links, what is hidden, and the unsubscribe link", () => {
-    const m = briefEmail({ ...base, brief: BRIEF, gaps: null });
-    expect(m.items).toBe(9);
-    expect(m.subject).toBe("Your ERP brief, 2026/11/27: 9 to look at");
-    expect(m.html).toContain("Good morning, Lee");
-    expect(m.html).toContain("Purchase order amendments to approve: <strong>2</strong>");
-    expect(m.html).toContain(`href="${origin}/scm/sales-orders/SO-1"`);
-    expect(m.html).toContain("and 5 more");
-    expect(m.html).toContain("overdue</span>");
-    expect(m.html).toContain("You don&#39;t have access to service cases.");
-    expect(m.html).toContain(`href="${origin}/api/mcp/brief/unsubscribe/tok"`);
-    expect(m.html).not.toContain("Data gaps (every Monday)");
+  it("carries counts, the first lines with ERP addresses, and what is hidden", () => {
+    const c = briefContent({ ...base, brief: BRIEF, gaps: null });
+    expect(c.items).toBe(9);
+    expect(c.waiting).toEqual([{ title: "Purchase order amendments to approve", count: 2 }]);
+    expect(c.sections[0]).toMatchObject({ count: 7, extra: "1 overdue" });
+    expect(c.sections[0]!.lines[0]).toMatchObject({ label: "SO-1", path: "/scm/sales-orders/SO-1", overdue: true });
+    expect(c.notes).toEqual(["You don't have access to service cases."]);
+    expect(c.gaps).toBeNull();
   });
 
-  it("escapes ERP text and never links outside the ERP", () => {
-    const m = briefEmail({ ...base, brief: BRIEF, gaps: null });
-    expect(m.html).not.toContain("<script>");
-    expect(m.html).toContain("Tan &lt;script&gt;");
-    expect(m.html).not.toContain("evil.example");
-    expect(escapeHtml(`<a href="x">'&`)).toBe("&lt;a href=&quot;x&quot;&gt;&#39;&amp;");
+  it("never links outside the ERP", () => {
+    expect(briefContent({ ...base, brief: BRIEF, gaps: null }).sections[0]!.lines[1]!.path).toBeNull();
   });
 
-  it("says all clear when nothing is waiting", () => {
-    const m = briefEmail({ ...base, brief: { today, waitingForYou: [], sections: [] }, gaps: null });
-    expect(m.items).toBe(0);
-    expect(m.subject).toContain("all clear");
-    expect(m.html).toContain("Nothing due, overdue or waiting for you right now.");
-  });
-
-  it("appends the Monday data gaps with values and links", () => {
+  it("carries the data gaps with values and addresses", () => {
     const gaps = {
       gaps: [{ title: "Supplier payments not matched to a bill", count: 12, valueRm: 4600000, note: "Match them.", top: [{ supplier: "Acme", unappliedRm: 1200.5, documents: 3 }], url: `${origin}/scm/accounting?tab=ap` }],
-      clean: [],
       notAvailable: ["You don't have access to customers."],
     };
-    const m = briefEmail({ ...base, brief: BRIEF, gaps });
-    expect(m.html).toContain("Data gaps (every Monday)");
-    expect(m.html).toContain("RM 4,600,000.00");
-    expect(m.html).toContain("RM 1,200.50");
-    expect(m.html).toContain("You don&#39;t have access to customers.");
+    const c = briefContent({ ...base, brief: BRIEF, gaps });
+    expect(c.gaps![0]).toMatchObject({ extra: "RM 4,600,000.00", listPath: "/scm/accounting?tab=ap" });
+    expect(c.gaps![0]!.lines[0]!.text).toContain("RM 1,200.50");
+    expect(c.notes).toContain("You don't have access to customers.");
   });
 
-  it("rowLine renders the label first, then the facts", () => {
-    expect(rowLine({ po: "PO-9", supplier: "Acme", valueRm: 10, url: `${origin}/scm/purchase-orders/1` }, origin)).toBe(
-      `<a href="${origin}/scm/purchase-orders/1" style="color:#1d4ed8;text-decoration:none;font-weight:600">PO-9</a> &middot; Acme &middot; RM 10.00`,
-    );
+  it("briefLine puts the label first, then the facts", () => {
+    expect(briefLine({ po: "PO-9", supplier: "Acme", valueRm: 10, url: `${origin}/scm/purchase-orders/1` }, origin)).toEqual({ label: "PO-9", path: "/scm/purchase-orders/1", text: "Acme, RM 10.00", overdue: false });
+  });
+
+  it("the notice names the day and says where to go", () => {
+    expect(briefNotice(today, 9)).toEqual({ title: "Your morning brief is ready, 2026/11/27", body: "9 item(s) to look at. Open AI Connector in the menu to read it." });
+    expect(briefNotice(today, 0).body).toContain("Nothing due");
   });
 });
 
@@ -184,14 +170,14 @@ describe("alerts: debounce", () => {
   const t = ALERT_THRESHOLDS;
   const a = (key: string): Alert => ({ key, kind: "so_overdue", label: key, detail: "", url: `${origin}/x` });
 
-  it("drops keys already emailed in the window and duplicates in one run", () => {
+  it("drops keys already told in the window and duplicates in one run", () => {
     const out = freshAlerts([a("k1"), a("k2"), a("k2"), a("k3")], new Set(["k1"]), t);
     expect(out.map((x) => x.key)).toEqual(["k2", "k3"]);
   });
 
-  it("caps one email at maxLinesPerEmail", () => {
+  it("caps one check at maxLinesPerCheck", () => {
     const many = Array.from({ length: 40 }, (_, i) => a(`k${i}`));
-    expect(freshAlerts(many, new Set(), t)).toHaveLength(t.maxLinesPerEmail);
+    expect(freshAlerts(many, new Set(), t)).toHaveLength(t.maxLinesPerCheck);
   });
 
   it("the window covers today and the days before it (so never twice a day)", () => {
@@ -199,11 +185,8 @@ describe("alerts: debounce", () => {
     expect(debounceSince(today, { ...t, repeatAfterDays: 1 })).toBe(today);
   });
 
-  it("alert email groups by kind with links", () => {
-    const m = alertEmail({ name: "X", alerts: [a("k1"), { ...a("s1"), kind: "sla" }], origin, unsubscribeUrl: `${origin}/u`, settingsUrl: `${origin}/s` });
-    expect(m.subject).toBe("ERP alert: 2 items need attention");
-    expect(m.html).toContain("Sales orders that just became overdue");
-    expect(m.html).toContain("Service cases that just passed their deadline");
+  it("an alert notice names its item and the menu screen", () => {
+    expect(alertNotice({ ...a("s1"), kind: "sla", detail: "Tan, deadline passed" })).toEqual({ title: "Service case passed its deadline: s1", body: "s1: Tan, deadline passed. Open Service Cases in the menu." });
   });
 });
 

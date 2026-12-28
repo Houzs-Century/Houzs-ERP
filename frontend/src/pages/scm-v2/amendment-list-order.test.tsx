@@ -149,7 +149,7 @@ describe('phone amendment queues', () => {
     [...document.querySelectorAll('.amd .sono')].map((el) => el.textContent.replace(`${prefix}-`, ''));
 
   test('SO queue opens with Requested on top', () => {
-    render(<MobileAmendments onBack={() => {}} onOpen={() => {}} />);
+    render(<MobileAmendments focusId={null} onBack={() => {}} onOpen={() => {}} />);
     expect(cardIds('SO')).toEqual(EXPECTED);
   });
 

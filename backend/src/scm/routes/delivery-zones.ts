@@ -219,7 +219,7 @@ deliveryZones.delete('/:id', async (c) => {
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const proposeSchema = z.object({
   soDocNos: z.array(z.string().trim().min(1)).min(1).max(2000),
-  depotWarehouseId: z.string().uuid().nullable().optional(),
+  depotWarehouseId: z.guid().nullable().optional(),
   startDate: z.string().regex(ISO_DATE).optional(),
   defaultMaxSets: z.number().int().min(1).max(1000).optional(),
   defaultMaxRevenueSen: z.number().int().min(1).optional(),
@@ -422,7 +422,7 @@ deliveryZones.post('/propose', async (c) => {
 
 const sequenceAssignSchema = z.object({
   soDocNos: z.array(z.string().trim().min(1)).min(1).max(2000),
-  depotWarehouseId: z.string().uuid().nullable().optional(),
+  depotWarehouseId: z.guid().nullable().optional(),
   startDate: z.string().regex(ISO_DATE).optional(),
   departTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'departTime must be HH:MM').optional(),
   defaultMaxSets: z.number().int().min(1).max(1000).optional(),
@@ -739,7 +739,7 @@ deliveryZones.get('/locks', async (c) => {
 
 const lockSchema = z.object({
   deliveryDate: z.string().regex(ISO_DATE),
-  warehouseId: z.string().uuid().nullable().optional(),
+  warehouseId: z.guid().nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
 });
 

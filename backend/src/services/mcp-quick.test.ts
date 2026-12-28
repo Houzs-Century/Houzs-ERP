@@ -150,7 +150,7 @@ describe("AI Connector quick answers", () => {
 
   it("the tool list: quick answers first, reads read-only, only the action tools write, the instructions point at them", () => {
     const slotTools = TOOL_REGISTRY.tools;
-    expect(MCP_TOOLS.map((t) => t.name)).toEqual(["sales_summary", "delivery_summary", "search", "fetch", "whoami", "list_modules", "list_endpoints", "erp_get", "document_flow", "change_history", "get_document", "get_file", "get_export", "get_pdf", "propose_meeting", "propose_email", "propose_mail_reply", "propose_note", "confirm_action", "cancel_action", ...ROUTE_TOOLS.map((t) => t.name), ...READ_EXTRA_TOOLS.map((t) => t.name), ...ROUND3_TOOLS.map((t) => t.name), "metric_definition", ...HOWTO_TOOLS.map((t) => t.name), ...SCREEN_TOOLS.map((t) => t.name), "show_me", "report_wrong_answer", ...slotTools.map((t) => t.name)]);
+    expect(MCP_TOOLS.map((t) => t.name)).toEqual(["sales_summary", "delivery_summary", "search", "fetch", "whoami", "list_modules", "list_write_actions", "list_endpoints", "erp_get", "document_flow", "change_history", "get_document", "get_file", "get_export", "get_pdf", "propose_meeting", "propose_email", "propose_mail_reply", "propose_note", "confirm_action", "cancel_action", ...ROUTE_TOOLS.map((t) => t.name), ...READ_EXTRA_TOOLS.map((t) => t.name), ...ROUND3_TOOLS.map((t) => t.name), "metric_definition", ...HOWTO_TOOLS.map((t) => t.name), ...SCREEN_TOOLS.map((t) => t.name), "show_me", "report_wrong_answer", ...slotTools.map((t) => t.name)]);
     const writers = ["propose_meeting", "propose_email", "propose_mail_reply", "propose_note", "confirm_action", "cancel_action", "report_wrong_answer", ...ROUTE_TOOLS.map((t) => t.name).filter((n) => n !== "pending_approvals")];
     for (const t of MCP_TOOLS.filter((x) => !slotTools.some((t) => t.name === x.name))) expect(t.annotations.readOnlyHint).toBe(!writers.includes(t.name));
     for (const t of slotTools) {
@@ -164,5 +164,14 @@ describe("AI Connector quick answers", () => {
     for (const name of ["sales_summary", "delivery_summary", "search", "fetch", "document_flow", "get_document", "get_file", "get_pdf", "confirm_action", "pending_approvals", ...ROUND3_TOOLS.map((t) => t.name)]) expect(MCP_INSTRUCTIONS).toContain(name);
     for (const path of ["/api/users", "/api/fleet/staff", "/api/scm/drivers", "/api/scm/helpers", "/api/scm/scan-so/salespeople"]) expect(MCP_INSTRUCTIONS).toContain(path);
     expect(MAX_RESULT_CHARS).toBe(100_000);
+  });
+});
+
+describe("delivery summary for someone who sees only their own money", () => {
+  it("carries counts and no amount at all", () => {
+    const out = summariseDelivery({ from: "2026-12-01", to: "2026-12-07", prev: { from: "2026-11-24", to: "2026-11-30" } } as unknown as Parameters<typeof summariseDelivery>[0], { moneyScope: "own", period: { doCount: 3 }, doNotClosed: { count: 1 } }, { period: { doCount: 2 } }, null);
+    expect(JSON.stringify(out)).not.toMatch(/Rm"|changePct/);
+    expect(out.deliveryOrders).toBe(3);
+    expect(out.note).toContain("Delivery counts only");
   });
 });

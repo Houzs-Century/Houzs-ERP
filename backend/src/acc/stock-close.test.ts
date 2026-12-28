@@ -84,7 +84,7 @@ describe('the movement reads page past the PostgREST row ceiling (docs/bugs/0447
 
   test('1,072 dateless rows all count, not the first 1,000', async () => {
     expect(await stockValueAsOf(ceiled(dateless(1072)), CO, '2026-08-31')).toEqual({ ok: true, valueSen: 107_200 });
-    const loaded = await loadOwnedMovementsUpTo(ceiled(dateless(1072)), CO, '2026-08-31', true);
+    const loaded = await loadOwnedMovementsUpTo(ceiled(dateless(1072)), CO, '2026-08-31');
     expect(loaded.ok && loaded.rows.length).toBe(1072);
   });
 

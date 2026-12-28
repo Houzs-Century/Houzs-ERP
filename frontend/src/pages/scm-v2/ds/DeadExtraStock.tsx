@@ -336,7 +336,7 @@ export function DeadExtraStock() {
       const tags = (await Promise.all(made.map((id) => authedFetch<{ tags: DsTag[] }>(`/dead-stock/tags?doc=${encodeURIComponent(id)}`).then((r) => r.tags)))).flat();
       void dsPrint.print(tags);
     }
-    if (errors.length) void notify({ title: 'Some lines were not saved', body: `${errors.join('\n')}\nEverything else was saved. Tick the rest again and retry.`, tone: 'error' });
+    if (errors.length) void notify({ title: 'Some lines were not saved', body: `${errors.join('\n')}\nEverything else was saved. Tick the rest again and save.`, tone: 'error' });
   };
   const whyText = (r: DeadRow) => whyTooltip(extraOf(r).why).replace(/\n/g, '; ');
   const exportView = () => void writeLineExportFile(exportMatrix((shown ?? rows).flatMap(leaves), whyText), 'Dead stock', `dead-extra-stock-${todayMyt()}.xlsx`,
@@ -572,7 +572,7 @@ export function DeadExtraStock() {
           onToggleAll: (keys, allSelected) => setTicked((s) => { const n = new Set(s); for (const k of keys) { if (allSelected) n.delete(k); else n.add(k); } return n; }),
           isDisabled: (id) => all.some((r) => rowKey(r) === id && ((r.kind === 'piece' && r.p.consignment) || (r.kind === 'ds' && r.t.status === 'SHIPPED'))),
         }}
-        mobileCard={{ primary: 'item', cells: ['number', 'warehouse', 'rack', 'qty', 'value', 'condition', 'reason', 'set', 'actions'], layout: 'grid-2' }}
+        mobileCard={{ primary: 'item', sub: 'warehouse', cells: ['qty', 'value', 'idle', 'rack'] }}
         expandable={{ childRows, rowKey: (r) => (r.kind === 'set' ? rowKey(r) : '') }}
         toolbarExtra={(
           <>

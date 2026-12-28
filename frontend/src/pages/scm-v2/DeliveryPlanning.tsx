@@ -47,10 +47,12 @@ import { compareByDeliverySlot } from '../../vendor/scm/lib/delivery-date-group'
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { useNotReadyChoice } from '../../vendor/scm/components/NotReadyChoiceDialog';
+import { AddressCheckListDialog } from '../../vendor/scm/components/AddressCheckListDialog';
 import { convertSummary } from '../../vendor/scm/lib/convert-not-ready';
 import { transferToLabel } from '../../lib/convertScope';
 import {
   useConvertSosToDo,
+  type ConvertNeedsAddress,
   useCancelDpOrder,
   useScheduleDelivery,
   useAddAssrLeg,
@@ -66,6 +68,7 @@ import {
 } from '../../vendor/scm/lib/delivery-planning-queries';
 import { useDrivers } from '../../vendor/scm/lib/drivers-queries';
 import { useLorries } from '../../vendor/scm/lib/lorries-queries';
+import { useMayReadScmArea } from '../../hooks/peopleReads';
 import { useAuth } from '../../auth/AuthContext';
 import { canOperateDeliveryOrders } from '../../auth/salesAccess';
 
@@ -172,6 +175,7 @@ export const DeliveryPlanning = () => {
   };
   const convertSos = useConvertSosToDo();
   const notReadyChoice = useNotReadyChoice();
+  const [addressChecks, setAddressChecks] = useState<{ created: number; rows: ConvertNeedsAddress[] } | null>(null);
 
   const updateFields = useUpdateDeliveryFields();
   const [settingStatus, setSettingStatus] = useState(false);
@@ -197,8 +201,9 @@ export const DeliveryPlanning = () => {
 
   const sched = useScheduleDelivery();
   const addAssrLeg = useAddAssrLeg();
-  const { data: drivers = [] } = useDrivers();
-  const { data: lorries = [] } = useLorries();
+  const mayReadFleet = useMayReadScmArea('scm.transportation.drivers');
+  const { data: drivers = [] } = useDrivers({ enabled: mayReadFleet });
+  const { data: lorries = [] } = useLorries({ enabled: mayReadFleet });
 
   const addTripLikeRow = (row: PlanningOrder) => {
     if (!isAssr(row) || !row.job_kind) return;
@@ -225,7 +230,9 @@ export const DeliveryPlanning = () => {
       const res = await convertSos.mutateAsync({ docNos: wanted, chooseNotReady: notReadyChoice.ask });
       if (res.cancelled) return;
       setSel(new Set());
-      notify(convertSummary(res));
+      if (res.needsAddress.length > 0) setAddressChecks({ created: res.converted.length, rows: res.needsAddress });
+      const onlyChecks = res.needsAddress.length > 0 && res.skipped.length + res.failed.length + res.leftNotReady.length === 0;
+      if (!onlyChecks) notify(convertSummary(res));
     } catch (e) {
       notify({ title: 'Transfer failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
     }
@@ -449,8 +456,8 @@ export const DeliveryPlanning = () => {
         if (res.failed.length) parts.push(`Failed ${res.failed.length}: ${res.failed.map((f) => `${f.phone} (${f.error})`).join('; ')}.`);
         if (res.skipped.length) parts.push(`Skipped ${res.skipped.length}: ${res.skipped.map((sk) => `${sk.docNo} (${SKIP_LABEL[sk.reason] ?? sk.reason})`).join(', ')}.`);
         void notify({
-          title: res.failed.length ? 'Sync finished with failures' : res.synced.length ? 'Contacts synced to Connect' : 'Nothing synced',
-          body: parts.join(' ') || 'Nothing to sync.',
+          title: res.failed.length ? 'Some contacts were not sent' : res.synced.length ? 'Contacts sent to Connect' : 'Nothing was sent',
+          body: parts.join(' ') || 'Nothing to send.',
           tone: res.failed.length ? 'error' : 'info',
         });
         setSel(new Set());
@@ -462,12 +469,13 @@ export const DeliveryPlanning = () => {
   return (
     <div className="space-y-4">
       {notReadyChoice.dialog}
+      {addressChecks && <AddressCheckListDialog created={addressChecks.created} rows={addressChecks.rows} onClose={() => setAddressChecks(null)} />}
       <PageHeader
         eyebrow="Delivery"
         title="Delivery Planning"
         description={onPostageTab
           ? `${POSTAGE_TAB_HELP} Tick them and send Postage Confirm.${canConvertToDo ? ` ${CONVERT_HELP}` : ''}`
-          : `Orders that need delivering · grouped by region (customer state) · ${counts.ALL} in ${activeRegionLabel}. Accessories-only SOs are in the Postage Planning tab.`}
+          : `${counts.ALL} in ${activeRegionLabel}. Accessories-only SOs are in the Postage Planning tab.`}
         primaryAction={
           <span style={{ display: 'inline-flex', flexWrap: 'wrap', maxWidth: '100%', gap: 'var(--space-2)' }}>
             {onPostageTab ? (

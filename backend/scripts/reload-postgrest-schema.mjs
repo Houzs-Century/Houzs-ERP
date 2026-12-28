@@ -33,6 +33,7 @@
 //   lives at the PostgREST HTTP layer, which this repo's CI cannot reach (no
 //   SUPABASE_SERVICE_ROLE_KEY in any Actions scope). A human must confirm the
 //   live SO list shows orders again.
+import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 

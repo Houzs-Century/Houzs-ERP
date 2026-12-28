@@ -5,7 +5,7 @@ import { departmentParts } from './forecast-departments';
 import { splitByWeights } from './forecast-pnl';
 
 describe('the forecast by department works out the same on both sides', () => {
-  test.each(['forecast-departments.ts', 'forecast-pnl.ts'])('backend/src/scm/shared/%s is byte-identical to the copy here', (file) => {
+  test.each(['forecast-departments.ts', 'forecast-pnl.ts', 'forecast-rebates.ts'])('backend/src/scm/shared/%s is byte-identical to the copy here', (file) => {
     const norm = (p: string) => readFileSync(resolve(process.cwd(), p, file), 'utf8').replace(/\r\n/g, '\n');
     const server = norm('../backend/src/scm/shared');
     expect(server.length).toBeGreaterThan(500);

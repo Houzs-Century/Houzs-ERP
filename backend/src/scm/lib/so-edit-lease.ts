@@ -125,6 +125,9 @@ export const activeSoEditLease = (row: SoEditLeaseRow | null | undefined): strin
  * NEWER save and releasing it would strip that save's protection. Version CAS
  * still decides who may write.
  */
+/** The one header a sales-order line write must carry to hold the order's edit lock. */
+export const SO_EDIT_LEASE_HEADER = "X-SO-Edit-Lease";
+
 export function soHeaderLeaseIntent(
   body: Record<string, unknown>,
   row: (SoEditLeaseRow & { edit_lease_user_id?: number | string | null }) | null | undefined,

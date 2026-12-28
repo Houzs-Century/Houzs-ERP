@@ -1,6 +1,7 @@
 ﻿
 import { ConsignmentSourceCard } from "../../vendor/scm/components/ConsignmentSourceCard";
 import { LoanerOutCard } from "../../vendor/scm/components/LoanerCards";
+import { useBlurDismiss } from "../../hooks/useBlurDismiss";
 import type { SourceChain } from '../../lib/sourceChain';
 import {
   forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
@@ -80,7 +81,7 @@ import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { passesSoffioReminder } from '../../vendor/scm/lib/soffio-reminder';
 import { SoLockBanner } from './SoLockBanner';
 import { SaveFailedBanner } from './SaveFailedBanner';
-import { soAfterDoMode, soPriceAfterDoOn, soLinesAfterDoOn, afterDoEditableLine, afterDoProductLineEditable, afterDoFeeLineEditable, afterDoHeaderFields, afterDoEditFields, afterDoAddFields, afterDoCopyProblem, type AfterDoSave } from '../../vendor/scm/lib/so-after-do-client';
+import { soAfterDoMode, soPriceAfterDoOn, soLinesAfterDoOn, afterDoEditableLine, afterDoProductLineEditable, afterDoFeeLineEditable, afterDoHeaderFields, afterDoReserveFields, reservedConfirmFields, afterDoEditFields, afterDoAddFields, afterDoCopyProblem, type AfterDoSave } from '../../vendor/scm/lib/so-after-do-client';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { AMENDMENT_APPROVER_LABEL, soAmendmentApprover } from '../../vendor/scm/lib/amendment-approver';
@@ -603,6 +604,7 @@ export const SalesOrderDetail = () => {
 
   const amendKeyRef = useRef<string | null>(null);
   const activeLineLeaseRef = useRef<string | null>(null);
+  const addressAnswerRef = useRef<{ confirmAddress?: true }>({});
   const endEditSession = () => {
     amendKeyRef.current = null;
     activeLineLeaseRef.current = null;
@@ -745,13 +747,18 @@ export const SalesOrderDetail = () => {
     const leaseToken = hasLineWrites
       ? (activeLineLeaseRef.current ??= newIdempotencyKey())
       : null;
+    addressAnswerRef.current = {};
     const reserveHeader = leaseToken
       ? updateHeader.mutateAsync({
           docNo: header.doc_no,
           reserveLineWrites: true,
           lineWriteLeaseToken: leaseToken,
           version: loadedVersionRef.current,
-        }).then((result) => { loadedVersionRef.current = soVersionAfter(result, loadedVersionRef.current); })
+          ...afterDoReserveFields(afterDoRef.current, handle.getHeaderPatch()),
+        }).then((result) => {
+          loadedVersionRef.current = soVersionAfter(result, loadedVersionRef.current);
+          addressAnswerRef.current = reservedConfirmFields(result);
+        })
       : Promise.resolve();
 
     await reserveHeader
@@ -989,6 +996,7 @@ export const SalesOrderDetail = () => {
           ...patch,
           ...soSaveEndFields(lineLease),
           ...afterDoHeaderFields(afterDoRef.current, patch),
+          ...addressAnswerRef.current,
           version: loadedVersionRef.current,
           ...(Object.keys(__verify).length ? { __verify } : {}),
         },
@@ -1990,7 +1998,7 @@ export const SalesOrderDetail = () => {
       {paymentRetryDrafts.length > 0 && (
         <div className={styles.bannerWarn} role="status">
           This order exists, but {paymentRetryDrafts.length} payment row{paymentRetryDrafts.length === 1 ? '' : 's'} were not confirmed saved.
-          The rows below are a temporary retry copy; save each payment to confirm it on the server.
+          A copy is kept below for now; save each payment to confirm it on the server.
         </div>
       )}
       <PaymentsTable
@@ -2162,6 +2170,7 @@ type CustomerCardHandle = {
     oldSnapshot: SoAmendmentHeaderChanges;
   };
   hasDirectHeaderChanges: () => boolean;
+  getHeaderPatch: () => Record<string, unknown>;
   fairDayKeys: () => Record<string, string | null>;
 };
 
@@ -2196,6 +2205,7 @@ const CustomerCardInner = forwardRef<CustomerCardHandle, CustomerCardProps>(({
 }, ref) => {
   const notify = useNotify();
   const localities = useLocalities();
+  const afterBlur = useBlurDismiss();
   const localityRows = useMemo(() => localities.data ?? [], [localities.data]);
   const staffQ = usePickableStaff({ onlySales: true, include: [header.salesperson_id] });
   const staffList = (staffQ.data ?? []).filter((s) => s.active);
@@ -2551,6 +2561,7 @@ const CustomerCardInner = forwardRef<CustomerCardHandle, CustomerCardProps>(({
     getLockedHeaderChanges: () =>
       buildAmendmentHeaderChanges(lockedHeaderNow, lockedHeaderOriginal),
     hasDirectHeaderChanges: () => hasHeaderChanges(directHeaderPatch()),
+    getHeaderPatch: () => diffHeaderPayload(originalPayloadRef.current, buildPayload()),
     fairDayKeys: () => fairDayCheck(buildPayload(), originalPayloadRef.current),
   }));
 
@@ -2577,7 +2588,7 @@ const CustomerCardInner = forwardRef<CustomerCardHandle, CustomerCardProps>(({
                 disabled={customerDisabled}
                 onChange={(e) => { set('customerName', e.target.value); setShowSuggest(true); }}
                 onFocus={() => setShowSuggest(true)}
-                onBlur={() => setTimeout(() => setShowSuggest(false), 150)}
+                onBlur={() => afterBlur(() => setShowSuggest(false))}
               />
               <DebtorSuggestList
                 anchorRef={custInputRef}
@@ -3178,7 +3189,7 @@ const SupplierConfirmForm = ({
         <label className={styles.field} style={{ gridColumn: 'span 2' }}>
           <span className={styles.fieldLabel}>Attachment key (optional)</span>
           <input className={styles.fieldInput} value={attachmentKey}
-            placeholder="R2 object key, if any"
+            placeholder="Attachment file name, if any"
             onChange={(e) => setAttachmentKey(e.target.value)} />
         </label>
         <label className={styles.field} style={{ gridColumn: 'span 4' }}>

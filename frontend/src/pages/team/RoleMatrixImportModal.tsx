@@ -182,7 +182,7 @@ function Notices({ parsed }: { parsed: ParsedImport }) {
   if (parsed.ignoredColumns.length > 0)
     notes.push({ tone: "info", text: `Unmatched role columns were ignored: ${parsed.ignoredColumns.join(", ")}.` });
   if (parsed.unknownKeys.length > 0)
-    notes.push({ tone: "info", text: `Keys this build doesn't have were skipped: ${parsed.unknownKeys.join(", ")}.` });
+    notes.push({ tone: "info", text: `Permissions this system does not have were skipped: ${parsed.unknownKeys.join(", ")}.` });
   if (parsed.badCells.length > 0)
     notes.push({
       tone: "warn",

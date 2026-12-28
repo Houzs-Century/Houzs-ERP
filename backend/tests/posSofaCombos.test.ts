@@ -7,6 +7,8 @@ import {
   posSofaCombosRetireHandler,
 } from '../src/scm/routes/pos-sofa-combos';
 import { sofaCombosPosHandler } from '../src/scm/routes/pos-pools';
+import { loadCompanyActiveSofaCombos } from '../src/scm/routes/sales-analysis';
+import { classifySofaBuild } from '../src/scm/shared/sales-analysis';
 import {
   loadComboModulesById,
   loadLiveCombosByIds,
@@ -136,6 +138,19 @@ describe('GET /pos-pools/sofa-combos — 2990 reads its POS table, company 1 unc
     });
   });
 
+  test('2990 at Price 2: as stored for a POS that asks, and under Price 1 as well for one from before the move', async () => {
+    const rows = data();
+    const leather = { selling_prices_by_height: { 24: 299000 }, pwp_prices_by_height: {} };
+    rows.pos_sofa_combos = rows.pos_sofa_combos!.map((r) => ({ ...r, tier: 'PRICE_2', tier_prices: { PRICE_4: leather } }));
+    const read = async (query: string) => ((await json(await ctxApp(fakeSupabase(rows), { companyId: 2 }).request(`/sofa-combos${query}`))).rules as Row[])[0]!;
+    const own = { sellingPricesByHeight: { 24: 149000, 28: 149000 }, pwpPricesByHeight: { 24: 99000 } };
+    const dearer = { PRICE_4: { sellingPricesByHeight: { 24: 299000 }, pwpPricesByHeight: {} } };
+    expect(await read('?ordinaryTier=PRICE_2')).toMatchObject({ id: 'p1', tier: 'PRICE_2', ...own, tierPrices: dearer });
+    expect((await read('?ordinaryTier=PRICE_2')).tierPrices).toEqual(dearer);
+    expect(await read('')).toMatchObject({ id: 'p1', tier: 'PRICE_1', ...own });
+    expect((await read('')).tierPrices).toEqual({ ...dearer, PRICE_2: own });
+  });
+
   test('2990 without companyCode in context (headless) resolves the code from companies', async () => {
     const res = await ctxApp(fakeSupabase(data()), { companyId: 2, companyCode: null }).request('/sofa-combos');
     expect(((await json(res)).rules as Row[]).map((r) => r.id)).toEqual(['p1']);
@@ -185,7 +200,7 @@ describe('POS combo writes go through the DB functions, as the real caller', () 
     });
     const res = await ctxApp(sb, { companyId: 2 }).request('/sofa-combos', {
       method: 'POST',
-      body: JSON.stringify({ baseModel: 'Xammar', modules: [['1A(RHF)', '1A(LHF)'], ['2A(LHF)', '2A(RHF)']], tier: 'PRICE_1',
+      body: JSON.stringify({ baseModel: 'Xammar', modules: [['1A(RHF)', '1A(LHF)'], ['2A(LHF)', '2A(RHF)']], tier: 'PRICE_2',
         sellingPricesByHeight: { 24: 249000, 28: null }, effectiveFrom: '2026-09-27', notes: 'n' }),
     });
     expect(res.status).toBe(201);
@@ -197,7 +212,7 @@ describe('POS combo writes go through the DB functions, as the real caller', () 
     expect(call.args.p_row).toMatchObject({
       base_model: 'Xammar',
       modules: [['1A(LHF)', '1A(RHF)'], ['2A(LHF)', '2A(RHF)']],
-      tier: 'PRICE_1',
+      tier: 'PRICE_2',
       selling_prices_by_height: { 24: 249000, 28: null },
       pwp_prices_by_height: {},
       effective_from: '2026-09-27',
@@ -294,10 +309,13 @@ describe('POS combo writes go through the DB functions, as the real caller', () 
     expect((await ctxApp(miss, { companyId: 2 }).request('/sofa-combos/nope', { method: 'DELETE' })).status).toBe(404);
   });
 
-  test('history returns every version of one scope, retired included, from the POS table only', async () => {
-    const sb = fakeSupabase(data());
-    const res = await ctxApp(sb, { companyId: 2 }).request(`/sofa-combos/history?baseModel=Xammar&tier=PRICE_1&modules=${encodeURIComponent('[["1S"]]')}`);
-    expect(((await json(res)).rules as Row[]).map((r) => r.id)).toEqual(['p1', 'p1-old']);
+  test('history returns every version of one set, retired included, whatever tier each was kept under', async () => {
+    const rows = data();
+    rows.pos_sofa_combos!.find((r) => r.id === 'p1')!.tier = 'PRICE_2';
+    for (const tier of ['PRICE_1', 'PRICE_2']) {
+      const res = await ctxApp(fakeSupabase(rows), { companyId: 2 }).request(`/sofa-combos/history?baseModel=Xammar&tier=${tier}&modules=${encodeURIComponent('[["1S"]]')}`);
+      expect(((await json(res)).rules as Row[]).map((r) => r.id)).toEqual(['p1', 'p1-old']);
+    }
   });
 });
 
@@ -316,6 +334,15 @@ describe('selling loaders', () => {
     const rows = await loadSellingSofaCombos(fakeSupabase(data()), ctx(1, 'HOUZS'));
     expect(rows.map((r) => r.id)).toEqual(['h1']);
     expect(rows[0]!.pricesByHeight).toEqual({ S: 900, M: 700 });
+  });
+
+  test('sales analysis knows a sold 2990 combo whatever fabric tier it is priced at', async () => {
+    const rows = data();
+    rows.pos_sofa_combos = rows.pos_sofa_combos!.map((r) => ({ ...r, tier: 'PRICE_2' }));
+    const { combos } = await loadCompanyActiveSofaCombos(fakeSupabase(rows), ctx(2, '2990'));
+    const sold = { baseModel: 'XAMMAR', moduleCodes: ['1S'], tier: 'PRICE_1' as const, height: '24', soDate: '2026-07-01', isPwp: false };
+    expect(classifySofaBuild(sold, combos).sofaClass).toBe('combo');
+    expect(classifySofaBuild({ ...sold, moduleCodes: ['1A(LHF)'] }, combos).sofaClass).toBe('custom');
   });
 
   test('a failed POS read throws instead of pricing a-la-carte', async () => {

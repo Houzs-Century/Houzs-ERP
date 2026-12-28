@@ -17,6 +17,7 @@
 import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
+import { auditExport } from '../lib/export-audit';
 import { readPiListFilters } from '../lib/pi-list-read';
 import { readPiExportRows } from '../lib/pi-export-rows';
 
@@ -31,4 +32,5 @@ export async function piExportRowsHandler(c: Ctx) {
 
 export const purchaseInvoiceExports = new Hono<{ Bindings: Env; Variables: Variables }>();
 purchaseInvoiceExports.use('*', supabaseAuth);
+purchaseInvoiceExports.use('/export/rows', auditExport('purchase_invoice'));
 purchaseInvoiceExports.get('/export/rows', piExportRowsHandler);

@@ -60,10 +60,6 @@ export function deliverPdf(
   filename: string,
   action: PdfAction = 'save',
 ): void {
-  if (action === 'save') {
-    doc.save(filename);
-    return;
-  }
   deliverPdfBlob(doc.output('blob'), filename, action);
 }
 

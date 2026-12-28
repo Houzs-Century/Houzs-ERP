@@ -3,7 +3,9 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { CrewPinForm } from "./CrewPinForm";
 import { useAuth } from "./AuthContext";
-import { signInErrorMessage } from "./loginErrors";
+import { resetLinkErrorMessage, signInErrorMessage, signInStepMessage } from "./loginErrors";
+import { SignInError } from "./SignInError";
+import { useSignInStep, useTryOpenAgain } from "./useSignInStep";
 import { Button } from "../components/Button";
 import { cn } from "../lib/utils";
 import { api } from "../api/client";
@@ -16,6 +18,7 @@ import { AmbientSnow } from "../components/AmbientSnow";
 import { consumeCorrelated, correlatedFetch } from "../lib/requestCorrelation";
 import { readRememberedEmail } from "../lib/rememberedEmail";
 import { todayMyt } from "../vendor/scm/lib/dates";
+import { PRIVACY_POLICY_URL } from "../lib/privacyPolicy";
 
 
 const LOGO_WORDMARK_SRC = "/logo-wordmark.png";
@@ -192,7 +195,7 @@ function PasswordInput(
 }
 
 export function LoginScreen() {
-  const { login, verifyTotpLogin } = useAuth();
+  const { login, verifyTotpLogin, openFailed, signInAsSomeoneElse } = useAuth();
   // Remember the account: pre-fill the last email that signed in on THIS device
   // (owner: "remember me remember 不到我的户口"). Only the email is stored, never
   // the password — so the operator doesn't retype their account every time.
@@ -201,38 +204,34 @@ export function LoginScreen() {
   });
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const { busy, err, accepted, run, startOver, edited } = useSignInStep();
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [crew, setCrew] = useState(false);
+  const [crewRemember, setCrewRemember] = useState<boolean | null>(null);
+  const onCrewTotp = (c: string, keep: boolean) => {
+    setCrewRemember(keep);
+    setChallenge(c);
+  };
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setErr(null);
-    setBusy(true);
-    try {
+    setCrewRemember(null);
+    await run(async () => {
       const res = await login(email, password, remember);
       if (res.kind === "totp") setChallenge(res.challenge);
-    } catch (e: any) {
-      setErr(signInErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    }, signInErrorMessage);
   }
 
   async function submitCode(e: React.FormEvent) {
     e.preventDefault();
-    setErr(null);
-    setBusy(true);
-    try {
-      await verifyTotpLogin(challenge!, code.trim());
-    } catch (e: any) {
-      setErr(e?.message || "That code didn't work — try the current code or a backup code.");
-    } finally {
-      setBusy(false);
-    }
+    await run(
+      () => verifyTotpLogin(challenge!, code.trim(), crewRemember ?? remember),
+      (e) => signInStepMessage(e, "That code didn't work — try the current code or a backup code."),
+    );
   }
+
+  if (openFailed) return <CantReachScreen onOtherAccount={signInAsSomeoneElse} />;
 
   if (challenge) {
     return (
@@ -248,15 +247,18 @@ export function LoginScreen() {
               inputMode="text"
               autoComplete="one-time-code"
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => {
+                setCode(e.target.value);
+                edited();
+              }}
               placeholder="123456"
               required
               autoFocus
             />
           </div>
-          {err && <div className="text-[11px] text-err">{err}</div>}
+          {err && <SignInError>{err}</SignInError>}
           <Button variant="brass" className="w-full" disabled={busy}>
-            {busy ? "Verifying…" : "Verify"}
+            {busy ? "Verifying…" : accepted ? "Try again" : "Verify"}
           </Button>
           <div className="text-center">
             <button
@@ -264,7 +266,7 @@ export function LoginScreen() {
               onClick={() => {
                 setChallenge(null);
                 setCode("");
-                setErr(null);
+                startOver();
               }}
               className="text-[11px] text-ink-muted underline-offset-2 hover:text-accent hover:underline"
             >
@@ -283,7 +285,7 @@ export function LoginScreen() {
         title="Staff code and PIN"
         subtitle="For drivers and helpers. Opens the delivery and project crew screens."
       >
-        <CrewPinForm onTotp={setChallenge} onBack={() => setCrew(false)} />
+        <CrewPinForm onTotp={onCrewTotp} onBack={() => setCrew(false)} />
       </AuthShell>
     );
   }
@@ -302,7 +304,10 @@ export function LoginScreen() {
             name="email"
             autoComplete="username"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              edited();
+            }}
             placeholder="you@houzscentury.com"
             required
             autoFocus={!email}
@@ -314,7 +319,10 @@ export function LoginScreen() {
             name="password"
             autoComplete="current-password"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              edited();
+            }}
             placeholder="••••••••"
             required
             autoFocus={!!email}
@@ -337,15 +345,15 @@ export function LoginScreen() {
             </a>
           </div>
         </div>
-        {err && <div className="text-[11px] text-err">{err}</div>}
+        {err && <SignInError>{err}</SignInError>}
         <Button variant="brass" className="w-full" disabled={busy}>
-          {busy ? "Signing in…" : "Sign In"}
+          {busy ? "Signing in…" : accepted ? "Try again" : "Sign In"}
         </Button>
         <div className="text-center">
           <button
             type="button"
             onClick={() => {
-              setErr(null);
+              startOver();
               setCrew(true);
             }}
             className="text-[11px] text-ink-muted underline-offset-2 hover:text-accent hover:underline"
@@ -353,7 +361,37 @@ export function LoginScreen() {
             Driver or helper? Sign in with staff code and PIN
           </button>
         </div>
+        <div className="text-center">
+          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="text-[11px] text-ink-muted underline underline-offset-2 hover:text-accent">
+            Privacy policy
+          </a>
+        </div>
       </form>
+    </AuthShell>
+  );
+}
+
+function CantReachScreen({ onOtherAccount }: { onOtherAccount: () => void }) {
+  const { busy, tryAgain } = useTryOpenAgain();
+  return (
+    <AuthShell
+      eyebrow="No connection"
+      title="Can't reach the ERP"
+      subtitle="You are still signed in. Check your internet, then try again."
+    >
+      <Button type="button" variant="brass" className="w-full" disabled={busy} onClick={() => void tryAgain()}>
+        {busy ? "Trying…" : "Try again"}
+      </Button>
+      <div className="mt-3 text-center">
+        <button
+          type="button"
+          onClick={onOtherAccount}
+          className="px-2 py-1 text-[12.5px] text-ink-secondary underline underline-offset-2 hover:text-accent"
+        >
+          Sign in with another account
+        </button>
+      </div>
+      <p className="mt-3 text-center text-[12px] text-ink-secondary">If this keeps happening, let IT know.</p>
     </AuthShell>
   );
 }
@@ -361,23 +399,24 @@ export function LoginScreen() {
 export function ForgotPasswordScreen() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [mailOut, setMailOut] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    setErr(null);
     setBusy(true);
     try {
-      await api.post("/api/auth/forgot-password", {
+      const res = await api.post<{ notice?: string }>("/api/auth/forgot-password", {
         email: email.toLowerCase().trim(),
       });
-    } catch {
-      // silent-write-ok: anti-enumeration. The endpoint always answers ok and
-      // the confirmation below is conditional ("If an account exists for …"),
-      // so telling this apart from success would leak whether the address is
-      // registered.
+      setMailOut(res.notice ?? null);
+      setSent(true);
+    } catch (e) {
+      setErr(resetLinkErrorMessage(e));
     } finally {
       setBusy(false);
-      setSent(true);
     }
   }
 
@@ -385,8 +424,8 @@ export function ForgotPasswordScreen() {
     return (
       <AuthShell
         eyebrow="Password Reset"
-        title="Check your email"
-        subtitle={`If an account exists for ${email || "that address"}, we've sent a reset link. It expires in 1 hour.`}
+        title={mailOut ? "No email sent" : "Check your email"}
+        subtitle={mailOut ?? `If an account exists for ${email || "that address"}, we've sent a reset link. It expires in 1 hour.`}
       >
         <a
           href="#"
@@ -417,6 +456,7 @@ export function ForgotPasswordScreen() {
             autoFocus
           />
         </div>
+        {err && <SignInError>{err}</SignInError>}
         <Button variant="brass" className="w-full" disabled={busy}>
           {busy ? "Sending…" : "Send reset link"}
         </Button>
@@ -597,6 +637,12 @@ export function BootstrapScreen() {
   );
 }
 
+function deadInviteText(status: number): string {
+  if (status === 409) return "This invitation has already been used. Sign in with your email and password.";
+  if (status === 410) return "This invitation has expired. Ask for a new link with your email address.";
+  return "This link no longer works. A newer invitation may have been sent, so check your latest email, or ask for a new link.";
+}
+
 export function AcceptInviteScreen() {
   const { acceptInvite } = useAuth();
   const navigate = useNavigate();
@@ -612,6 +658,7 @@ export function AcceptInviteScreen() {
   const [meta, setMeta] = useState<{ email: string; role_name: string } | null>(
     null
   );
+  const [dead, setDead] = useState<string | null>(null);
 
   useEffect(() => {
     let t = routeToken ? decodeURIComponent(routeToken) : "";
@@ -623,7 +670,10 @@ export function AcceptInviteScreen() {
     setToken(t);
     correlatedFetch(`${baseUrl}/api/auth/invite/${encodeURIComponent(t)}`)
       .then(async (r) => {
-        if (!r.ok) return;
+        if (!r.ok) {
+          if (r.status === 404 || r.status === 409 || r.status === 410) setDead(deadInviteText(r.status));
+          return;
+        }
         const d = await consumeCorrelated(r, () => r.json() as Promise<{
           email: string;
           name: string | null;
@@ -655,6 +705,21 @@ export function AcceptInviteScreen() {
     }
   }
 
+  if (dead) {
+    return (
+      <AuthShell eyebrow="Join Workspace" title="Link unavailable" subtitle={dead}>
+        <div className="space-y-3">
+          <Button variant="brass" className="w-full" onClick={() => window.location.assign("/")}>
+            Go to sign in
+          </Button>
+          <Button variant="secondary" className="w-full" onClick={() => window.location.assign("/#forgot")}>
+            Send me a new link
+          </Button>
+        </div>
+      </AuthShell>
+    );
+  }
+
   return (
     <AuthShell
       eyebrow="Join Workspace"
@@ -662,7 +727,7 @@ export function AcceptInviteScreen() {
       subtitle={
         meta
           ? `You've been invited to join as ${meta.role_name}. Set your name and password to continue.`
-          : "Paste the invitation token you were given and set your password."
+          : "Open the link in your invitation email, then set your name and password."
       }
     >
       <form onSubmit={submit} className="space-y-4">
@@ -680,11 +745,11 @@ export function AcceptInviteScreen() {
           </div>
         ) : (
           <div>
-            <FieldLabel>Invitation Token</FieldLabel>
+            <FieldLabel>Invitation code</FieldLabel>
             <TextInput
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              placeholder="paste your token"
+              placeholder="the end of your invitation link"
               className="font-mono text-[11px]"
               required
               autoFocus

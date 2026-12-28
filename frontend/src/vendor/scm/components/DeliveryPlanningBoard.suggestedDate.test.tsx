@@ -7,6 +7,7 @@ import { DeliveryPlanningBoard, type DeliveryPlanningBoardProps } from "./Delive
 import type { PlanningOrder } from "../lib/delivery-planning-queries";
 import type { GridColumn } from "../../../components/DataGridCompat";
 
+vi.mock("../../../hooks/peopleReads", () => ({ useMayReadScmArea: () => true }));
 vi.mock("../../../components/DataGridCompat", () => ({
   DataGridCompat: ({ rows, columns }: { rows: PlanningOrder[]; columns: GridColumn<PlanningOrder>[] }) => (
     <table><tbody>{rows.map((r) => (

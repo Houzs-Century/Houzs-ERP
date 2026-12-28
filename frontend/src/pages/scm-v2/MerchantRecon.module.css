@@ -79,3 +79,8 @@
 .grid td.seam {
   border-left: 2px solid var(--c-ink);
 }
+
+/* Phone: a wide table scrolls inside its own box instead of pushing the page. */
+@media (max-width: 640px) {
+  .grid { display: block; overflow-x: auto; }
+}

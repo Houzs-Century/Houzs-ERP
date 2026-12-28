@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_screens_without_server:
+        description: "Publish the screens even if the server release fails (urgent screen fix only)"
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-${{ github.ref }}
@@ -35,7 +40,10 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
+      backend_proved: ${{ steps.proved.outputs.backend_proved }}
+      frontend_proved: ${{ steps.proved.outputs.frontend_proved }}
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       last_backend_sha: ${{ steps.released.outputs.sha }}
@@ -161,42 +169,43 @@ jobs:
               - 'shared/**'
               - '.github/workflows/deploy.yml'
 
-  # The deploy used to run `npm test` inline, unsharded: 201 files, one at a
-  # time (fileParallelism:false + maxWorkers:1, deliberate — see
-  # backend/vitest.config.mts on the workerd RPC starvation cliff). Measured on
-  # four consecutive releases: the backend job took 19m35s - 21m38s, and the
-  # test step was most of it. ci.yml already shards the SAME command four ways
-  # on every PR; the deploy just never did.
-  #
-  # Same command, same shard count, same runner image — only the fan-out is new.
-  # The shard count comes from strategy.job-total, so changing the matrix here
-  # cannot silently disagree with the slicing, exactly as ci.yml does it.
-  #
-  # THE LIGHT SUITE RAN FOUR TIMES HERE, and nobody had asked it to (found
-  # 2026-09-15, docs/ci-fast-lane.md). `npm test` is
-  # `vitest run --config vitest.light.config.mts && vitest run`, and npm appends
-  # `-- --shard=i/4` to the LAST command only — the trap
-  # backend/tests/scaleRealSchemaContract.test.mjs describes for ci.yml. So each
-  # of the four shards ran ALL 811 light files (112-152s each, deploy run
-  # 34874575924's logs) before its quarter of the workers suite. Same files now,
-  # run once: `backend-light-tests` runs the light project whole, this matrix
-  # shards the workers project, and `backend` asserts BOTH succeeded.
+      - name: Which tests did this exact commit already pass in the merge queue?
+        id: proved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-tests-proved.mjs
+
+  # The merge queue runs both suites on the commit it then puts on main, so a release
+  # repeats a suite only when that proof is missing (2026-12-26: the repeat was most of a
+  # release's 11 minutes). One leg then still runs and answers `success`, so the checks
+  # below stay as strict as they were: skipped or failed never publishes.
   backend-light-tests:
     needs: changes
     if: ${{ github.ref == 'refs/heads/main' && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.last_backend_sha == '') }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.changes.outputs.backend_proved == 'true' && '[1]' || '[1,2,3,4]') }}
     defaults:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - if: ${{ needs.changes.outputs.backend_proved == 'true' }}
+        working-directory: .
+        run: echo "This commit passed these tests in the merge queue."
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        uses: actions/checkout@v7
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: backend/package-lock.json
-      - run: npm ci
-      - run: npm run test:light
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        run: npm ci
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        run: npm run test:light -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   backend-tests:
     needs: changes
@@ -211,16 +220,23 @@ jobs:
       # is worth the extra minute.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(needs.changes.outputs.backend_proved == 'true' && '[1]' || '[1,2,3,4,5]') }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - if: ${{ needs.changes.outputs.backend_proved == 'true' }}
+        working-directory: .
+        run: echo "This commit passed these tests in the merge queue."
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        uses: actions/checkout@v7
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: backend/package-lock.json
-      - run: npm ci
-      - run: npm run test:workers -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        run: npm ci
+      - if: ${{ needs.changes.outputs.backend_proved != 'true' }}
+        run: npm run test:workers -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   backend:
     needs: [changes, backend-light-tests, backend-tests]
@@ -420,22 +436,52 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: ${{ fromJSON(needs.changes.outputs.frontend_proved == 'true' && '[1]' || '[1,2,3,4,5]') }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - if: ${{ needs.changes.outputs.frontend_proved == 'true' }}
+        working-directory: .
+        run: echo "This commit passed these tests in the merge queue."
+      - if: ${{ needs.changes.outputs.frontend_proved != 'true' }}
+        uses: actions/checkout@v7
+      - if: ${{ needs.changes.outputs.frontend_proved != 'true' }}
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npx vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - if: ${{ needs.changes.outputs.frontend_proved != 'true' }}
+        run: npm ci
+      - if: ${{ needs.changes.outputs.frontend_proved != 'true' }}
+        run: npx vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  # SCREENS GO OUT ONLY BEHIND A RELEASED SERVER. The rule is decided here and
+  # nowhere else (scripts/lib/release-gate.mjs, tested per result combination).
+  # `!cancelled()` because a skipped or failed server job must still be judged.
+  screens-gate:
+    needs: [changes, backend, frontend-tests]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.gate.outputs.publish }}
+      server_released: ${{ steps.gate.outputs.server_released }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - id: gate
+        run: node scripts/release-gate.mjs
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          SERVER_CHANGED: ${{ needs.changes.outputs.backend }}
+          LAST_SERVER_SHA: ${{ needs.changes.outputs.last_backend_sha }}
+          SERVER_RESULT: ${{ needs.backend.result }}
+          SCREENS_TESTS_RESULT: ${{ needs.frontend-tests.result }}
+          SCREENS_RELEASE: ${{ needs.changes.outputs.frontend_release }}
+          PUBLISH_WITHOUT_SERVER: ${{ inputs.publish_screens_without_server }}
 
   frontend:
-    needs: [changes, frontend-tests]
-    # `!= 'false'`, not `== 'true'`: if the decision step produced nothing at all
-    # the frontend still publishes. Only an explicit "nothing unreleased" skips.
-    if: ${{ github.ref == 'refs/heads/main' && needs.changes.outputs.frontend_release != 'false' }}
+    needs: [changes, frontend-tests, screens-gate]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.screens-gate.outputs.publish == 'true' }}
     # Publish the latest frontend whenever anything since the LAST SUCCESSFUL
     # frontend deploy could change it (see `frontend_release` in `changes`).
     # GitHub collapses queued runs during a burst of merges; a per-push path diff
@@ -550,16 +596,19 @@ jobs:
   # time, commented on rather than duplicated, closed by hand when the release
   # is actually out.
   #
-  # `failure()` ONLY — not `cancelled()`. A cancelled run is the concurrency
-  # queue collapsing a superseded push, which is normal and must not page.
+  # A cancelled RUN is the concurrency queue collapsing a superseded push, which
+  # is normal and must not page: the gate is skipped then. A server that was not
+  # released for any other reason reaches here through the gate.
   notify-failed-release:
-    needs: [changes, backend, frontend-tests, frontend]
+    needs: [changes, backend, frontend-tests, screens-gate, frontend]
     if: >-
       ${{ always() && github.ref == 'refs/heads/main'
       && (needs.changes.result == 'failure'
       || needs.backend.result == 'failure'
       || needs.frontend-tests.result == 'failure'
-      || needs.frontend.result == 'failure') }}
+      || needs.frontend.result == 'failure'
+      || needs.screens-gate.result == 'failure'
+      || needs.screens-gate.outputs.server_released == 'false') }}
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -574,6 +623,7 @@ jobs:
           FRONTEND: ${{ needs.frontend.result }}
           FRONTEND_TESTS: ${{ needs.frontend-tests.result }}
           CHANGES: ${{ needs.changes.result }}
+          SCREENS_GATE: ${{ needs.screens-gate.result }}
           # From the event, NOT `git log` — this job deliberately has no
           # checkout (it must be able to run when the build itself is broken).
           SUBJECT: ${{ github.event.head_commit.message || github.sha }}
@@ -594,6 +644,7 @@ jobs:
           | backend | \`${BACKEND}\` |
           | frontend tests | \`${FRONTEND_TESTS}\` |
           | frontend | \`${FRONTEND}\` |
+          | screens gate | \`${SCREENS_GATE}\` |
           | run | ${RUN_URL} |
 
           **What a failure means, per job:**
@@ -602,6 +653,9 @@ jobs:
             migrations did NOT apply. Production is running older code. Check
             whether it failed before or after \`pg-migrate\`; a failure after it
             means the schema moved without the code.
+          - **backend \`skipped\` with screens gate \`failure\`** — something
+            before the server release failed (usually a backend test), so neither
+            the server nor the screens were released.
           - **frontend tests \`failure\`** — a test shard failed, so the
             frontend job was skipped and nothing was published. The live site is
             the previous build.

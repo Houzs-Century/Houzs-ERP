@@ -1,5 +1,6 @@
 
 import type { R2Bucket } from '@cloudflare/workers-types';
+import { pictureTypeOf } from '../lib/file-content';
 
 export const THUMB_SUFFIX = '.thumb';
 
@@ -52,8 +53,14 @@ export async function putOptionalThumb(
   }
   const key = thumbKeyFor(mainKey);
   try {
-    await bucket.put(key, await part.arrayBuffer(), {
-      httpMetadata: { contentType: part.type },
+    const bytes = await part.arrayBuffer();
+    const pictureType = await pictureTypeOf(bytes);
+    if (!pictureType) {
+      console.warn(`[photo-thumbs] ignoring a thumb that is not a picture for ${mainKey}`);
+      return null;
+    }
+    await bucket.put(key, bytes, {
+      httpMetadata: { contentType: pictureType },
       ...(customMetadata ? { customMetadata } : {}),
     });
     return key;

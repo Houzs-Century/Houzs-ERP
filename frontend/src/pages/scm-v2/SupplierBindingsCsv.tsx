@@ -577,7 +577,7 @@ export const ImportBindingsDialog = ({
           <p style={{ fontSize: 'var(--fs-12)', color: 'var(--hz-c-ink-muted)', marginBottom: 'var(--space-3)' }}>
             Upload a CSV or Excel file (exported via <strong>Export Bindings</strong>, or the
             worklist columns <code>internal_code / supplier_sku / price_rm</code>). Both the
-            <strong> long</strong> and legacy <strong>wide</strong> layouts are detected
+            <strong> long</strong> and the old <strong>wide</strong> layouts are detected
             automatically. Rows matching an existing binding are <strong>updated</strong>;
             unknown <code>internal_code</code>s are <strong>created</strong>. Preview shows
             exactly what will be created and updated before anything is written.

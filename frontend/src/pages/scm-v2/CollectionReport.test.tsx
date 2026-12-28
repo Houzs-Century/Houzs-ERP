@@ -329,7 +329,7 @@ describe('the Collection & merchant tab, Deposit and Balance', () => {
     fireEvent.change(screen.getByLabelText('Threshold'), { target: { value: '60' } });
     expect(lastPath.value).toMatch(/\|60\|$/);
     fireEvent.change(screen.getByLabelText('Threshold'), { target: { value: 'other' } });
-    fireEvent.change(screen.getByLabelText('Deposit threshold percent'), { target: { value: '35' } });
+    fireEvent.change(screen.getByLabelText('Deposit percent to reach'), { target: { value: '35' } });
     expect(lastPath.value).toMatch(/\|35\|$/);
     expect(within(screen.getByLabelText('Salesman')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Every salesman', 'Seller One', 'Seller Two']);
     fireEvent.change(screen.getByLabelText('Salesman'), { target: { value: 'B' } });

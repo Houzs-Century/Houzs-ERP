@@ -99,10 +99,10 @@ export const scanSupplierCreditNoteHandler = async (c: any): Promise<Response> =
     }
     if (apiRows.length > 0) {
       const { data: lines, error: lErr } = await sb.from('ap_invoice_lines')
-        .select('ap_invoice_id, description').eq('company_id', co.companyId).in('ap_invoice_id', apiRows.map((r) => r.id));
+        .select('invoice_id, description').eq('company_id', co.companyId).in('invoice_id', apiRows.map((r) => r.id));
       if (lErr) return c.json({ error: 'load_failed', reason: lErr.message }, 500);
       for (const l of (lines ?? []) as Row[]) {
-        const k = String(l.ap_invoice_id);
+        const k = String(l.invoice_id);
         itemsBy.set(k, [...(itemsBy.get(k) ?? []), String(l.description ?? '')]);
       }
     }

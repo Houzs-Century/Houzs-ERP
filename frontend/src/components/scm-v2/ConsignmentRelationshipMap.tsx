@@ -20,7 +20,7 @@ export function ConsignmentRelationshipMapButton({ type, id, docLabel }: Props) 
         onClick={() => setOpen(true)}
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 6, height: 36, padding: '0 14px',
-          borderRadius: 999, border: '1px solid var(--c-line)', background: 'white',
+          borderRadius: 999, border: '1px solid var(--c-line)', background: 'var(--hz-dk-surface, #fff)',
           color: 'var(--c-ink)', font: 'inherit', cursor: 'pointer',
         }}
       >

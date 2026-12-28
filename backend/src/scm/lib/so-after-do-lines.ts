@@ -49,7 +49,7 @@ export type Who = { companyId: number; actor: AuditActor | null; soDocNo: string
 /** The DO stock / cost helpers the DO route owns, injected so this lib never
  *  imports a route module (and so a test can stub them). */
 export type AfterDoLineDeps = {
-  resyncInventoryForDo: (sb: Db, deliveryOrderId: string, performedBy: string) => Promise<unknown>;
+  resyncInventoryForDo: (sb: Db, deliveryOrderId: string, performedBy: string, editedLineId: string | null) => Promise<unknown>;
   restampDoActualCost: (sb: Db, deliveryOrderId: string) => Promise<void>;
   performedBy: string;
   env: Parameters<typeof writeDoGoodsLine>[0];
@@ -278,7 +278,7 @@ export async function propagateLineEditAfterDo(
     : await writeDoGoodsLine(deps.env, sb, who.companyId, target.id, updateLine);
   if (saved.refusal || saved.error) { doCopyFailed.push(label); return { doCopyFailed, siCopyFailed }; }
 
-  await deps.resyncInventoryForDo(sb, target.id, deps.performedBy);
+  await deps.resyncInventoryForDo(sb, target.id, deps.performedBy, doLine.id);
   await deps.restampDoActualCost(sb, target.id);
   await recomputeDoTotals(sb, target.id);
   const bp = (beforeDoErr ? {} : (beforeDo ?? {})) as Record<string, unknown>;
@@ -383,7 +383,7 @@ export async function propagateLineRemoveAfterDo(
   const gone = await writeDoGoodsLine(deps.env, sb, who.companyId, target.id, (db: Db) => scopeToCompanyId(db.from('delivery_order_items').delete().eq('id', doLine.id), who.companyId));
   if (gone.refusal) return { ok: false, status: gone.refusal.status, body: gone.refusal.body };
   if (gone.error) { doCopyFailed.push(label); return { ok: true, doCopyFailed, siCopyFailed }; }
-  await deps.resyncInventoryForDo(sb, target.id, deps.performedBy);
+  await deps.resyncInventoryForDo(sb, target.id, deps.performedBy, doLine.id);
   await deps.restampDoActualCost(sb, target.id);
   await recomputeDoTotals(sb, target.id);
   await recordEntityAudit(sb, {

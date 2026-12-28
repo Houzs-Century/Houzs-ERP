@@ -35,6 +35,7 @@
 //
 // Exit 0 for every legitimate answer (including "ambiguous, wrote nothing");
 // non-zero only for an unreachable DB or malformed input.
+import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 
@@ -113,7 +114,7 @@ try {
     notice(
       `staff rows matching '${lookup}': ${staff.length ? "" : "NONE"}` +
         staff
-          .map((r) => `${r.name} [${r.staff_code}] id=${r.id} user_id=${r.user_id ?? "NONE"} active=${r.active} has_pin=${r.has_pin} pin_format=${pinFormat(r.pin_hash)}`)
+          .map((r) => `id=${r.id} user_id=${r.user_id ?? "NONE"} active=${r.active} has_pin=${r.has_pin} pin_format=${pinFormat(r.pin_hash)}`)
           .join(" | "),
     );
     notice(
@@ -152,7 +153,7 @@ try {
         `'${m}': ${rows.length} match(es), ${linked.length} with a linked Houzs user — ambiguous, wrote nothing. ` +
           `Candidates: ` +
           rows
-            .map((r) => `${r.name} [${r.staff_code}] id=${r.id} user_id=${r.user_id ?? "NONE"} has_pin=${r.has_pin}`)
+            .map((r) => `id=${r.id} user_id=${r.user_id ?? "NONE"} has_pin=${r.has_pin}`)
             .join(" | ") +
           `. Re-run with the staff uuid as 'match'.`,
       );
@@ -161,14 +162,14 @@ try {
 
     const t = linked[0];
     if (dryRun) {
-      notice(`'${m}': DRY RUN — would set PIN for ${t.name} [${t.staff_code}] id=${t.id} (has_pin=${t.has_pin}).`);
+      notice(`'${m}': DRY RUN — would set PIN for id=${t.id} (has_pin=${t.has_pin}).`);
       continue;
     }
     await pg`
       INSERT INTO scm.pos_pins (staff_id, pin_hash, updated_at)
       VALUES (${t.id}, ${pin_hash}, now())
       ON CONFLICT (staff_id) DO UPDATE SET pin_hash = EXCLUDED.pin_hash, updated_at = now()`;
-    notice(`'${m}': PIN ${t.has_pin ? "REPLACED" : "SET"} for ${t.name} [${t.staff_code}] id=${t.id}.`);
+    notice(`'${m}': PIN ${t.has_pin ? "REPLACED" : "SET"} for id=${t.id}.`);
   }
 } finally {
   await pg.end({ timeout: 5 });

@@ -61,6 +61,7 @@ import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 
 import { verdictFor, isOneToOne, VERDICTS, runSelfTest } from "./lib/transfer-counter-verdict.mjs";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SNAP = path.join(here, "data", "ac-convert-edges.json.gz");
@@ -345,7 +346,7 @@ try {
     out(`          book quantity is zero      ${String(t.book_qty_zero).padStart(6)}  no fraction to compare`);
     out(`          ERP quantity is zero       ${String(t.erp_qty_zero).padStart(6)}  no fraction to compare`);
     out(`        of the compared groups ${oneToOne.total} are 1:1 (no decomposition); ${oneToOne.agree} of those agree exactly`);
-    for (const m of notInBookEx) out(`          key not in the book: ${m}`);
+    for (const m of notInBookEx) detail(`          key not in the book: ${m}`);
 
     axisRows.push({ id: a.id, compared: groups.length, ...t, unkeyed, keyNotInBook });
   }
@@ -368,9 +369,9 @@ try {
     for (const [k, rs] of byDoc) {
       if (shown++ >= SHOW) break;
       const [axis, docNo] = k.split("|");
-      out(`        ${axis}  ${docNo}  (${rs.length} line group(s))`);
+      detail(`        ${axis}  ${docNo}  (${rs.length} line group(s))`);
       for (const r of rs.slice(0, 4)) {
-        out(`            ${String(r.erpItem || r.itemKey).padEnd(24)} book ${fmtQ(r.bookTransfered)} of ${fmtQ(r.bookQty)}`
+        detail(`            ${String(r.erpItem || r.itemKey).padEnd(24)} book ${fmtQ(r.bookTransfered)} of ${fmtQ(r.bookQty)}`
           + `  |  ERP ${fmtQ(r.erpCounter)} of ${fmtQ(r.erpQty)} over ${r.rows} row(s)  [key ${r.key}]`);
       }
     }
@@ -411,7 +412,7 @@ try {
         const h = bookHdr[t].get(d);
         out(`        BOOK ${t} ${d} ${h?.docDate ?? ""}${h?.cancelled ? " CANCELLED" : ""} - ${lines.length} line(s)`);
         for (const l of lines) {
-          out(`          key ${String(l.dtlKey).padEnd(9)} ${String(l.itemKey).padEnd(26)} qty ${fmtQ(l.qty).padStart(6)}`
+          detail(`          key ${String(l.dtlKey).padEnd(9)} ${String(l.itemKey).padEnd(26)} qty ${fmtQ(l.qty).padStart(6)}`
             + ` | transfered ${l.transferedQty == null ? "-" : fmtQ(l.transferedQty)}`
             + ` | poTransfered ${l.transferedPoQty == null ? "-" : fmtQ(l.transferedPoQty)}`
             + ` | from ${l.fromDocType || "-"} ${l.fromDocNo || "-"} ${l.fromSoDtlKey || ""}`);
@@ -429,7 +430,7 @@ try {
       if (erpDo.length) {
         out(`        ERP delivery order ${erpDo[0].doc} (linked_ac_docno = ${d}) - ${erpDo.length} row(s)`);
         for (const r of erpDo) {
-          out(`          row ${String(r.id).padEnd(9)} ${String(r.item_code).padEnd(26)} qty ${String(r.qty).padStart(6)}`
+          detail(`          row ${String(r.id).padEnd(9)} ${String(r.item_code).padEnd(26)} qty ${String(r.qty).padStart(6)}`
             + ` | so_item_id ${r.so_item_id ?? "NULL"} | key ${r.k ?? "NULL"}`);
         }
         const parents = await pg`
@@ -449,7 +450,7 @@ try {
          WHERE o.company_id = ${CO} AND o.linked_ac_docno = ${d}
          GROUP BY o.doc_no, o.status`;
       for (const r of erpSo) {
-        out(`        ERP sales order ${r.doc_no} (${r.status}): ${r.lines} line(s), ${r.keyed} carrying an AutoCount key`);
+        detail(`        ERP sales order ${r.doc_no} (${r.status}): ${r.lines} line(s), ${r.keyed} carrying an AutoCount key`);
       }
       if (!erpDo.length && !erpSo.length) out("        the ERP carries no document stamped with this AutoCount number");
     }

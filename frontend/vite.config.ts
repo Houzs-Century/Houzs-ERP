@@ -127,21 +127,19 @@ export default defineConfig(({ mode }) => {
           ),
         },
         {
+          find: /^@2990s\/shared\/pos\/(.+)$/,
+          replacement: `${fileURLToPath(
+            new URL("./src/vendor/pos2990/shared/pos", import.meta.url)
+          )}/$1.ts`,
+        },
+        {
           find: /^@2990s\/shared$/,
           replacement: fileURLToPath(
             new URL("../shared/src/vendor/shared/index.ts", import.meta.url)
           ),
         },
-        // NOTE on 'react-router': the vendored 2990 pages import router bits
-        // (useNavigate/useParams/Navigate) from the bare 'react-router'
-        // specifier. No alias is needed — react-router v6.30 is already present
-        // in node_modules as react-router-dom's own dependency and re-exports
-        // those same hooks. (An earlier alias to react-router-dom broke the
-        // build by rewriting react-router-dom's INTERNAL self-imports.)
       ],
-      // Force a single React/ReactDOM instance. The vendored 2990 modules
-      // import router bits from the bare 'react-router' specifier, and as the
-      // vendored graph grew Vite's dev dep-optimizer began splitting React into
+      // Force a single React/ReactDOM instance. As the vendored 2990 graph grew, Vite's dev dep-optimizer began splitting React into
       // two copies (symptom: "Invalid hook call" / useContext-of-null from
       // react-router's useNavigate). dedupe pins everything to one copy.
       dedupe: [
@@ -164,6 +162,11 @@ export default defineConfig(({ mode }) => {
       // on build, so dev (which doesn't register the SW) is unaffected.
       {
         name: "build-id-meta",
+        // The same id on its own, for open tabs that ask every minute whether a
+        // newer build is live (hooks/useVersionCheck.ts).
+        generateBundle() {
+          this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ version: buildId }) });
+        },
         transformIndexHtml() {
           return [
             { tag: "meta", attrs: { name: "houzs-build-id", content: buildId }, injectTo: "head-prepend" as const },

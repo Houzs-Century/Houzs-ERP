@@ -60,8 +60,10 @@ import { InlineEdit } from "../components/InlineEdit";
 import { StatCard } from "../components/StatCard";
 import { DashboardGrid } from "../components/Dashboard";
 import { useQuery, type QueryState } from "../hooks/useQuery";
+import { useMayReadScmArea, usePeopleNames } from "../hooks/peopleReads";
 import { useSearchResultTransition } from "../hooks/useServerSearch";
 import { useToast } from "../hooks/useToast";
+import { saveProjectPatch } from "./projects/saveProjectPatch";
 import { useDialog } from "../hooks/useDialog";
 import { Skeleton, ListSkeleton } from "../components/Skeleton";
 import { EmptyState } from "../components/EmptyState";
@@ -388,7 +390,6 @@ export function Projects() {
         <PageHeader
           eyebrow="Operations · Projects"
           title="Projects"
-          description="Pick a section — list, calendar, finances or maintenance."
         />
         <HubGrid
           cards={hubCards.map((c) => ({
@@ -1131,7 +1132,6 @@ function ProjectsListView() {
       <PageHeader
         eyebrow="Operations · Projects"
         title="Project List"
-        description="Exhibitions and solo events — lifecycle, checklist, logistics, finance"
         secondaryActions={
           can("projects.manage")
             ? [
@@ -1495,6 +1495,7 @@ function ProjectsListView() {
             },
           }}
           columns={columns}
+          mobileCard={{ primary: "name", state: "stage", sub: "pic_name", cells: ["start_date", "end_date", "state", "booth_no"] }}
           rows={rows}
           loading={list.loading || searchTransition.isSearching}
           error={list.error}
@@ -1608,8 +1609,7 @@ function ProjectsFinancesView() {
   // P&L by month / quarter / year is the trend on Project Overview.
   return (
     <div>
-      <PageHeader eyebrow="Operations · Projects · Project Overview" title="Project Overview"
-        description="Sales, costs and profit of every event in the period — from the keyed books, or from the Sales Orders until an event is settled." />
+      <PageHeader eyebrow="Operations · Projects · Project Overview" title="Project Overview" />
       <ProjectOverviewPage />
     </div>
   );
@@ -1697,11 +1697,6 @@ function ProjectDetailContent({
   const salesGate = useCanViewProjectSales();
   const billsQ = useProjectSalesBills(id, salesGate.canViewSales);
   const notOpenedByRep = notOpenedByRepId(billsQ.data?.persons ?? []);
-  const usersQ = useQuery<{ id: number; name: string }[]>("/api/users#unwrapped",
-    () => api.get<any>("/api/users").then((r: any) => r.users ?? r.data ?? r ?? []),
-    []
-  );
-  const users = usersQ.data ?? [];
   // Defect action timeline (owner 2026-07-29) — who may stamp Ongoing/Done on
   // defect uploads: the purchaser (Sim), BD, and wildcard/manage admins.
   const defectActionsValue = useMemo(
@@ -1730,11 +1725,8 @@ function ProjectDetailContent({
   const p = detail.data?.project;
   const detailName = p ? shownProjectName({ ...p, event_type_slug: eventTypes.find((t) => t.id === p.event_type_id)?.slug ?? null }, canSeeSoloOrganizer(user)) : null; // solo organizer masked outside BD/Owner/weisiang (owner 2026-09-18)
 
-  const picUsersQ = useQuery<{ users: Array<{ id: number; name: string | null; email: string; phone?: string | null }> }>("/api/users?department=:",
-    () => api.get(`/api/users?department=${encodeURIComponent("Sales")}`),
-    []
-  );
-  const picUsers = picUsersQ.data?.users ?? [];
+  const directory = usePeopleNames("projects");
+  const picUsers = directory.people.filter((u) => /sales/i.test(u.department_name ?? ""));
   const checklist = detail.data?.checklist ?? [];
   const activity = detail.data?.activity ?? [];
   const trips = detail.data?.trips ?? [];
@@ -1756,29 +1748,16 @@ function ProjectDetailContent({
   const canAssignPeople = fullAccess && can("projects.write");
   const canEditAttending = canAssignPeople;
 
-  async function patch(body: Record<string, any>) {
-    const res = await api.patch<{ shifted_tasks?: number; delta_days?: number }>(
-      `/api/projects/${id}`,
-      body
-    );
-    if (res?.shifted_tasks && res.shifted_tasks > 0) {
-      const days = res.delta_days ?? 0;
-      const direction = days > 0 ? "forward" : "back";
-      toast.success(
-        `Shifted ${res.shifted_tasks} task${res.shifted_tasks === 1 ? "" : "s"} ` +
-          `${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"} ${direction}`
-      );
-    }
-    detail.reload();
-    onUpdated();
-  }
+  const patch = (body: Record<string, any>) =>
+    saveProjectPatch(id, body, toast, () => {
+      detail.reload();
+      onUpdated();
+    });
 
   async function transition(stage: ProjectStage) {
     setTransitioning(true);
     try {
       await patch({ stage });
-    } catch (e: any) {
-      toast.error(e?.message || "Transition failed");
     } finally {
       setTransitioning(false);
     }
@@ -1913,8 +1892,6 @@ function ProjectDetailContent({
                   setTransitioning(true);
                   try {
                     await patch({ status: next });
-                  } catch (e: any) {
-                    toast.error(e?.message || "Failed to update status");
                   } finally {
                     setTransitioning(false);
                   }
@@ -1993,7 +1970,6 @@ function ProjectDetailContent({
                 sectionProgress={detail.data?.section_progress ?? []}
                 attachments={detail.data?.checklist_attachments ?? []}
                 comments={detail.data?.checklist_comments ?? []}
-                users={users}
                 canTick={can("projects.write") || can("projects.checklist.tick")}
                 canManage={can("projects.write")}
                 addItemOpen={addItemOpen}
@@ -2045,7 +2021,7 @@ function ProjectDetailContent({
                 project={p}
                 attendees={detail.data?.sales_attendees ?? []}
                 picUsers={picUsers}
-                picUsersLoading={picUsersQ.loading}
+                picUsersLoading={directory.loading}
                 canEditPic={canAssignPeople}
                 canEditAttending={canEditAttending}
                 notOpenedByRep={notOpenedByRep}
@@ -2104,7 +2080,7 @@ function ProjectTeamSection({
   project: ProjectDetail["project"];
   attendees: SalesAttendee[];
   notOpenedByRep: Map<number, number>;
-  picUsers: Array<{ id: number; name: string | null; email: string }>;
+  picUsers: Array<{ id: number; name: string }>;
   picUsersLoading: boolean;
   /** Owner 2026-07-18: may this user (re)assign the PIC — open to every
    *  projects.write holder EXCEPT the Sales Director. */
@@ -2117,9 +2093,11 @@ function ProjectTeamSection({
   toast: ReturnType<typeof useToast>;
 }) {
   const dialog = useDialog();
+  const { can } = useAuth();
   const repsQ = useQuery<{ data: SalesRepBrief[]; others?: StaffBrief[] }>("/api/projects/sales-rep-options",
     () => api.get(`/api/projects/sales-rep-options`),
-    []
+    [],
+    { enabled: can("projects.write") },
   );
   // Alphabetical by NAME (owner 2026-07-28) — was code order (SR-004, SR-005…);
   // the SR-xxx code is just a stable id and does NOT need to be renumbered.
@@ -2238,12 +2216,12 @@ function ProjectTeamSection({
               {p.pic_id != null && p.pic_name &&
                 !picUsers.some((u) => u.id === p.pic_id) && (
                   <option value={p.pic_id}>
-                    {p.pic_name} (out of scope)
+                    {p.pic_name} (not on your list)
                   </option>
                 )}
               {picUsers.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.name || u.email}
+                  {u.name}
                 </option>
               ))}
             </select>
@@ -3226,7 +3204,6 @@ export function TasklistSections({
   sectionProgress,
   attachments,
   comments,
-  users,
   canTick,
   canManage,
   addItemOpen,
@@ -3248,7 +3225,6 @@ export function TasklistSections({
   sectionProgress: SectionProgress[];
   attachments: TaskAttachment[];
   comments: ChecklistComment[];
-  users: { id: number; name: string }[];
   canTick: boolean;
   canManage: boolean;
   addItemOpen: boolean;
@@ -5892,7 +5868,9 @@ function LogisticsCrewSection({
   const [drivers, setDrivers] = useState<CrewMember[]>([]);
   const [helpers, setHelpers] = useState<CrewMember[]>([]);
   const [refError, setRefError] = useState<string | null>(null);
+  const mayReadFleet = useMayReadScmArea("scm.transportation.drivers");
   useEffect(() => {
+    if (!mayReadFleet) return;
     let live = true;
     const fail = (e: unknown) => {
       if (!live) return;
@@ -5916,7 +5894,7 @@ function LogisticsCrewSection({
       .then((r) => { if (live) setHelpers((r.helpers ?? []).map(helperToCrew).filter((m) => m.name).sort(byName)); })
       .catch(() => { if (live) setHelpers([]); });
     return () => { live = false; };
-  }, []);
+  }, [mayReadFleet]);
   const createOutsourceCrew = async (kind: CrewKind, name: string, phone: string): Promise<CrewMember> => {
     if (kind === "driver") {
       const r = await api.post<{ driver: FleetDriverRow }>("/api/scm/drivers", { name, phone, inHouse: false });
@@ -5946,6 +5924,11 @@ function LogisticsCrewSection({
         </span>
       }
     >
+      {!mayReadFleet && !readOnly && (
+        <p className="mb-3 text-[12px] text-ink-muted">
+          Your account cannot list fleet drivers, helpers or lorries, so those choices are empty.
+        </p>
+      )}
       {refError && (
         <div
           role="alert"
@@ -6775,7 +6758,7 @@ function FinanceLedgerSection({
           kind: "cost",
           category,
           amount: nextAmount,
-          description: `${ledgerCategoryLabel(category)} (snapshot)`,
+          description: `${ledgerCategoryLabel(category)} (copy)`,
           r2_key: withReceipt?.r2_key ?? undefined,
           file_name: withReceipt?.file_name ?? undefined,
           mime_type: withReceipt?.mime_type ?? undefined,

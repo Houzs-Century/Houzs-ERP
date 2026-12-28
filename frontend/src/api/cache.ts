@@ -88,7 +88,7 @@ export function clearAll(): void {
   invalidate("/api");
 }
 
-const ALSO_INVALIDATES: Record<string, string> = { "/api/project-sales-bills": "/api/projects" };
+const ALSO_INVALIDATES: Record<string, string> = { "/api/project-sales-bills": "/api/projects", "/api/projects": "/api/notifications" };
 
 const writeListeners = new Set<(path: string) => void>();
 export function onApiWrite(fn: (path: string) => void): () => void {

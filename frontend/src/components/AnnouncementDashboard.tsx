@@ -14,10 +14,9 @@ import {
 } from "./announcementCategory";
 import { useAnnouncementBanner, type BannerAnnouncement } from "./useAnnouncementBanner";
 import { ackRateBarCls } from "../pages/announcements/announcementModel";
-import { fmtDate } from "../../../shared/src/vendor/shared/format";
+import { fmtDayMonth } from "../../../shared/src/vendor/shared/format";
 
 
-const EYEBROW = "font-mono text-[10px] font-bold uppercase tracking-wider";
 const MAX_VISIBLE = 3;
 
 function firstLine(body: string): string {
@@ -58,19 +57,19 @@ export function AnnouncementBannerStack() {
               className={cn("relative overflow-hidden rounded-lg border bg-surface shadow-stone", meta.borderCls)}
             >
               <span className={cn("absolute left-0 top-0 h-full w-[3px]", meta.railCls)} />
-              <div className="flex items-start gap-3.5 py-3.5 pl-5 pr-4">
+              <div className="flex flex-wrap items-start gap-3.5 py-3.5 pl-5 pr-4 sm:flex-nowrap">
                 <div className={cn("grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full", meta.chipCls)}>
                   <Icon size={15} />
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-[5px]">
-                  <div className="flex items-center gap-[7px]">
+                  <div className="flex flex-wrap items-center gap-x-[7px] gap-y-0.5">
                     <span className={cn("text-[10px] font-bold uppercase tracking-[.08em]", meta.textCls)}>
                       {meta.label}
                     </span>
                     <span className="h-[3px] w-[3px] rounded-full bg-border" />
                     <span className="font-mono text-[10.5px] text-ink-secondary">{when}</span>
                     {requiresAcknowledgement(a) && (
-                      <span className="text-[10px] text-ink-muted">· requires acknowledgement</span>
+                      <span className="text-[10px] text-ink-muted">· please confirm you have read it</span>
                     )}
                   </div>
                   <span className="text-[14.5px] font-[680] leading-[1.35] text-ink">{a.title}</span>
@@ -80,18 +79,18 @@ export function AnnouncementBannerStack() {
                     </span>
                   )}
                 </div>
-                <div className="flex w-[150px] shrink-0 flex-col gap-[7px]">
+                <div className="flex w-full shrink-0 flex-row-reverse gap-2 sm:w-[150px] sm:flex-col sm:gap-[7px]">
                   <button
                     type="button"
                     onClick={() => void ack(a)}
-                    className={cn("h-[34px] rounded-lg text-[12.5px] font-bold", meta.solidCls)}
+                    className={cn("h-11 flex-1 rounded-lg text-[13px] font-bold sm:h-[34px] sm:flex-none sm:text-[12.5px]", meta.solidCls)}
                   >
                     {meta.ctaLabel}
                   </button>
                   <button
                     type="button"
                     onClick={() => view(a)}
-                    className="h-8 rounded-lg border border-border bg-surface text-[11.5px] font-[650] text-ink-secondary hover:bg-surface-dim"
+                    className="h-11 flex-1 rounded-lg border border-border bg-surface text-[13px] font-[650] text-ink-secondary hover:bg-surface-dim sm:h-8 sm:flex-none sm:text-[11.5px]"
                   >
                     {secondaryLabel(category)}
                   </button>
@@ -113,22 +112,22 @@ export function AnnouncementBannerStack() {
               <button
                 type="button"
                 onClick={() => setExpandedId(a.id)}
-                className="min-w-0 flex-1 truncate text-left text-[13px] font-[650] text-ink hover:text-primary"
+                className="min-h-[44px] min-w-0 flex-1 truncate text-left text-[13px] font-[650] text-ink hover:text-primary sm:min-h-0"
               >
                 {a.title}
               </button>
-              <span className="shrink-0 font-mono text-[10.5px] text-ink-muted">{relativeTime(a.createdAt)}</span>
+              <span className="hidden shrink-0 font-mono text-[10.5px] text-ink-muted sm:inline">{relativeTime(a.createdAt)}</span>
               <button
                 type="button"
                 onClick={() => void ack(a)}
-                className={cn("h-[30px] shrink-0 rounded-md px-3 text-[11.5px] font-bold", meta.solidCls)}
+                className={cn("hidden h-[30px] shrink-0 rounded-md px-3 text-[11.5px] font-bold sm:block", meta.solidCls)}
               >
                 {meta.ctaLabel}
               </button>
               <button
                 type="button"
                 onClick={() => view(a)}
-                className="h-[30px] shrink-0 rounded-md border border-border bg-surface px-2.5 text-[11.5px] font-[650] text-ink-secondary hover:bg-surface-dim"
+                className="hidden h-[30px] shrink-0 rounded-md border border-border bg-surface px-2.5 text-[11.5px] font-[650] text-ink-secondary hover:bg-surface-dim sm:block"
               >
                 {secondaryLabel(category)}
               </button>
@@ -139,14 +138,14 @@ export function AnnouncementBannerStack() {
       {hidden > 0 && (
         <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface px-4 py-[9px]">
           <span className="text-[11.5px] text-ink-muted">
-            {hidden} more {hidden === 1 ? "notice" : "notices"} collapsed
+            {hidden} more {hidden === 1 ? "notice" : "notices"} to read
           </span>
           <button
             type="button"
             onClick={() => setShowAll(true)}
-            className="text-[11.5px] font-[650] text-primary hover:underline"
+            className="min-h-[40px] text-[12.5px] font-[650] text-primary hover:underline sm:min-h-0 sm:text-[11.5px]"
           >
-            Expand
+            Show them
           </button>
         </div>
       )}
@@ -170,6 +169,7 @@ type TeamPendingResponse = {
   data?: { reports: number; pending: TeamPendingRow[]; overdueAfterHours?: number };
 };
 
+const STATE_WORD: Record<TeamPendingRow["state"], string> = { overdue: "Late", reminded: "Reminded", pending: "Not yet" };
 const STATE_CLS: Record<TeamPendingRow["state"], string> = {
   overdue: "bg-err-bg text-err",
   reminded: "bg-warning-bg text-warning-text",
@@ -200,7 +200,7 @@ export function AckTrendCard() {
     enabled ? api.get<AckTrendResponse>("/api/announcements/ack-trend") : Promise.resolve(null),
   );
   const data = q.data?.data;
-  if (!enabled || !data) return null;
+  if (!enabled || !data || data.summary.notices === 0) return null;
   const s = data.summary;
   return (
     <div
@@ -208,7 +208,7 @@ export function AckTrendCard() {
       data-testid="ack-trend"
     >
       <div className="flex items-baseline justify-between">
-        <span className={cn(EYEBROW, "text-ink-secondary")}>Ack rate · last {data.days} days</span>
+        <span className="text-[13px] font-semibold text-ink">Notices confirmed as read · last {data.days} days</span>
         <span
           className={cn(
             "font-money text-[12.5px] font-bold",
@@ -218,7 +218,7 @@ export function AckTrendCard() {
           {s.pct == null ? "—" : `${s.pct}%`}
         </span>
       </div>
-      <div className="grid h-[120px] grid-cols-6 items-end gap-2" role="img" aria-label="Acknowledgement rate by 5-day period">
+      <div className="grid h-[120px] grid-cols-6 items-end gap-2" role="img" aria-label="Share confirmed as read, every five days">
         {data.buckets.map((b) => (
           <div key={b.start} className="flex h-full flex-col items-center justify-end gap-1">
             <span className="font-money text-[10.5px] font-bold text-ink-secondary">
@@ -228,17 +228,15 @@ export function AckTrendCard() {
               <div
                 className={cn("w-full rounded-sm", b.pct == null ? "bg-transparent" : ackRateBarCls(b.pct))}
                 style={{ height: b.pct == null ? 0 : `${Math.max(b.pct, 3)}%` }}
-                title={b.notices === 0 ? "No notice posted in these five days" : `${b.notices} notice${b.notices === 1 ? "" : "s"} · ${b.acked} of ${b.total} acknowledged`}
+                title={b.notices === 0 ? "No notice posted in these five days" : `${b.notices} notice${b.notices === 1 ? "" : "s"} · ${b.acked} of ${b.total} confirmed`}
               />
             </div>
-            <span className="font-mono text-[9px] text-ink-muted">{fmtDate(b.start)}</span>
+            <span className="whitespace-nowrap text-[10px] tabular-nums text-ink-muted">{fmtDayMonth(b.start)}</span>
           </div>
         ))}
       </div>
       <span className="text-[11.5px] leading-[1.5] text-ink-secondary">
-        {s.notices === 0
-          ? `No notice you can manage was posted in the last ${data.days} days — the bars fill as notices are posted.`
-          : `${s.notices} notice${s.notices === 1 ? "" : "s"} posted · ${s.acked} of ${s.total} acknowledgements received (${s.pct ?? 0}%).`}
+        {`${s.notices} notice${s.notices === 1 ? "" : "s"} posted · ${s.acked} of ${s.total} confirmed`}
       </span>
     </div>
   );
@@ -253,7 +251,7 @@ export function TeamPendingCard() {
   );
   const [reminding, setReminding] = useState(false);
   const data = q.data?.data;
-  if (!data || data.reports === 0) return null;
+  if (!data || data.pending.length === 0) return null;
 
   const rows = data.pending;
   const people = new Set(rows.map((r) => r.userId)).size;
@@ -263,7 +261,7 @@ export function TeamPendingCard() {
   async function remindAll() {
     const ok = await dialog.confirm({
       title: "Remind your team",
-      message: `Re-pop ${noticeIds.length === 1 ? "the notice" : `${noticeIds.length} notices`} for everyone who has not acknowledged? People who already did are unaffected.`,
+      message: `Show ${noticeIds.length === 1 ? "the notice" : `the ${noticeIds.length} notices`} again to everyone who has not confirmed? People who confirmed see nothing.`,
       confirmLabel: "Remind",
     });
     if (!ok) return;
@@ -285,21 +283,13 @@ export function TeamPendingCard() {
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface px-4 py-[15px] shadow-stone">
       <div className="flex items-baseline justify-between">
-        <span className={cn(EYEBROW, "text-ink-secondary")}>My team's pending</span>
+        <span className="text-[13px] font-semibold text-ink">Your team: notices not confirmed yet</span>
         <span
-          className={cn(
-            "font-money text-[12.5px] font-bold",
-            people > 0 ? "text-warning-text" : "text-synced",
-          )}
+          className="font-money text-[12.5px] font-bold text-warning-text"
         >
           {people} of {data.reports}
         </span>
       </div>
-      <span className="text-[12px] leading-[1.55] text-ink-secondary">
-        {people === 0
-          ? `No unacknowledged mandatory notice found for your ${data.reports} direct ${data.reports === 1 ? "report" : "reports"} — checked against live notices addressed to them. If you expected one, confirm it is live and targets their department or them.`
-          : `${data.reports} ${data.reports === 1 ? "person reports" : "people report"} to you. These have not acknowledged a mandatory notice.`}
-      </span>
       {rows.length > 0 && (
         <div className="flex flex-col gap-2">
           {rows.map((r) => (
@@ -320,7 +310,7 @@ export function TeamPendingCard() {
                   STATE_CLS[r.state],
                 )}
               >
-                {r.state}
+                {STATE_WORD[r.state]}
               </span>
             </div>
           ))}

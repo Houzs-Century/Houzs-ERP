@@ -4,17 +4,17 @@ import { PodPhotoThumb } from "../components/assr/PodPhotoThumb";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { cellEllipsis } from "./assr-case-fields";
 
-const INK = "#11140f";
-const INK_SEC = "#4a5046";
-const GREY = "#9aa093";
-const DIM = "#e3e6e0";
+const INK = "var(--hz-dk-ink, #11140f)";
+const INK_SEC = "var(--hz-dk-ink-secondary, #4a5046)";
+const GREY = "var(--hz-dk-ink-soft, #9aa093)";
+const DIM = "var(--hz-dk-border, #e3e6e0)";
 const FIELD_BG = "var(--hz-dk-surface-2, #f4f6f3)";
 
 const STATUS_STYLE: Record<ServiceTripStatus, { background: string; color: string }> = {
-  completed: { background: "#dcf3e4", color: "#17603a" },
-  scheduled: { background: "var(--hz-c-primary-soft)", color: "#0c3f39" },
-  cancelled: { background: "#eceee9", color: "#7b8175" },
-  pending: { background: "#fbefd2", color: "#8a5a0a" },
+  completed: { background: "var(--hz-dk-synced-bg, #dcf3e4)", color: "var(--hz-dk-synced, #17603a)" },
+  scheduled: { background: "var(--hz-c-primary-soft)", color: "var(--hz-dk-primary-ink, #0c3f39)" },
+  cancelled: { background: "var(--hz-dk-surface-dim, #eceee9)", color: "var(--hz-dk-ink-muted, #7b8175)" },
+  pending: { background: "var(--hz-dk-warning-bg, #fbefd2)", color: "var(--hz-dk-warning-text, #8a5a0a)" },
 };
 
 function Cell({ label, value, wide }: { label: string; value: string | null; wide?: boolean }) {

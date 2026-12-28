@@ -13,7 +13,8 @@
    ForecastPerformance.test.tsx; the page is not left with something typed and
    not saved without asking. The server half is backend/tests/
    forecastPnl.test.ts, forecastPerformance.test.ts and forecastDepartments.test.ts. */
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { act, fireEvent, render as renderBare, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter, Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { LeaveGuardBridge } from '../../components/LeaveGuardBridge';
@@ -22,6 +23,7 @@ import { allowNextUnload, resetLeaveGuardForTests } from '../../lib/leaveGuard';
 import type { ForecastActualDepartmentsResponse, ForecastDepartmentsResponse, ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
 import type { AutoInputs } from '../../vendor/shared/forecast-auto';
 import { cellAt, figures, months, row, shares } from './forecastTable.testutil';
+import f from './reports/Forecast.module.css';
 
 const DATA: ForecastResponse = {
   months: {
@@ -53,7 +55,7 @@ const fairs = { data: undefined as ForecastFairsResponse | undefined, asked: [] 
 const NO_AVERAGES: ForecastDepartmentsResponse = {
   departments: {
     months: ['2026-09', '2026-10', '2026-11'], columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'ga', label: 'G&A' }], selling: 'exhibition', setupDismantle: null,
-    lines: {}, homes: { '900-S001': 'ga', '900-A001': 'ga' }, figures: [], between: [], salesShares: {},
+    lines: {}, homes: { '900-S001': 'ga', '900-A001': 'ga' }, figures: [], between: [], salesShares: {}, rebates: [],
   },
 };
 const depts = { data: NO_AVERAGES as ForecastDepartmentsResponse | undefined, asked: [] as unknown[][] };
@@ -77,19 +79,26 @@ vi.mock('../../vendor/scm/lib/forecast-queries', () => ({
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
 vi.mock('./useForecastCompare', () => ({
   useForecastCompare: () => ({
-    on: false, setOn: () => {}, offered: false, shows: false, past: [], views: {}, says: () => null, revenue: new Map(), current: null,
+    on: false, setOn: () => {}, offered: false, shows: false, past: [], forecasts: new Map(), views: {}, says: () => null, revenue: new Map(), current: null,
     others: () => ({}), teams: () => null, newOrders: () => null, waiting: false, problem: null,
   }),
 }));
 const xlsx = vi.fn(async (..._a: unknown[]) => {});
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
 const { ForecastPnl } = await import('./ForecastPnl');
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: DialogProvider });
 
 const amount = (m: string, code: string) => screen.getByLabelText(`${m} ${code} amount`) as HTMLInputElement;
 const percent = (m: string, code: string) => screen.getByLabelText(`${m} ${code} percent`) as HTMLInputElement;
 const key = (el: HTMLInputElement, value: string) => { fireEvent.focus(el); fireEvent.change(el, { target: { value } }); fireEvent.blur(el); };
 
-beforeEach(() => { auth.write = true; mutate.mockReset(); state.data = DATA; fairs.data = undefined; fairs.asked = []; depts.data = NO_AVERAGES; depts.asked = []; });
+const WHILE_SEPTEMBER_IS_AHEAD = new Date('2026-08-15T04:00:00Z');
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(WHILE_SEPTEMBER_IS_AHEAD);
+  auth.write = true; mutate.mockReset(); state.data = DATA; fairs.data = undefined; fairs.asked = []; depts.data = NO_AVERAGES; depts.asked = [];
+  return () => { vi.useRealTimers(); };
+});
 
 describe('the Forecast P&L page', () => {
   test('lays the accounts on the tree, reads the saved cells and the implied figures, and hides the empty lines', () => {
@@ -299,7 +308,7 @@ describe('a month worked out by itself', () => {
     },
     newOrders: { '2026-12': 10_000_000, '2027-01': 10_000_000 },
     newOrdersFrom: 'average',
-    profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 6000 }, averageSen: { '900-S001': 1_000_000 } },
+    profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 6000 }, averageSen: { '900-S001': 1_000_000 }, rebates: [] },
   };
   const AUTO: ForecastResponse = { ...DATA, months: {}, auto: { ok: true, inputs: INPUTS } };
   beforeEach(() => { state.data = AUTO; });
@@ -401,6 +410,17 @@ describe('a purchase line split by supplier', () => {
     expect([amount('2026-09', '601-0003').value, figures('gross')]).toEqual(['45,000.00', ['55,000.00']]);
     fireEvent.click(screen.getByLabelText('Show the suppliers of 601-0003'));
     expect(under()).toHaveLength(5);
+  });
+
+  test("every box that can be typed in shows its edge, whatever stands in it; the suppliers' sum, to read, has none", () => {
+    render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+    const edged = (el: HTMLInputElement) => el.classList.contains(f.boxOpen!);
+    const boxes = [...document.querySelectorAll<HTMLInputElement>('table input[data-cell]')];
+    expect(boxes.filter((b) => !b.readOnly && !edged(b)).map((b) => b.dataset.cell)).toEqual([]);
+    expect(boxes.filter((b) => b.readOnly).map((b) => [b.dataset.cell, edged(b)])).toEqual([['2026-09 601-0003 amount', false], ['2026-09 601-0003 percent', false]]);
+    const standing = (el: HTMLInputElement) => [el.value, el.placeholder];
+    expect([sup('2026-09', '601-0003', 'Alpha Trading', 'amount'), sup('2026-09', '601-0003', 'Alpha Trading', 'percent'), sup('2026-09', '601-0003', 'Cedar Works', 'amount')].map(standing))
+      .toEqual([['30,000.00', '30,000.00'], ['', '30.0%'], ['', '']]);
   });
 
   test("open, it lists the active suppliers that billed it lately, the keyed ones and Other, and offers the company's other active suppliers", () => {
@@ -542,17 +562,14 @@ describe('Forecast Actual | Performance', () => {
   beforeEach(() => { auth.write = false; });
   const atPerformance = () => render(<MemoryRouter initialEntries={['/scm/forecast?fbasis=performance']}><ForecastPnl /></MemoryRouter>);
 
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-12-03T04:00:00Z'));
-    return () => { vi.useRealTimers(); };
-  });
+  beforeEach(() => { vi.setSystemTime(new Date('2026-12-03T04:00:00Z')); });
 
   test('a company that does not sell at fairs keeps the one view, whatever the address says', () => {
     auth.write = true;
+    state.data = { ...DATA, months: { '2026-12': DATA.months['2026-09']! } };
     render(<MemoryRouter initialEntries={['/scm/forecast?fbasis=performance']}><ForecastPnl /></MemoryRouter>);
     expect(screen.queryByRole('group', { name: 'Forecast view' })).toBeNull();
-    expect(screen.getByLabelText('2026-09 500-0003 amount')).toBeTruthy();
+    expect(screen.getByLabelText('2026-12 500-0003 amount')).toBeTruthy();
     expect(fairs.asked).toEqual([]);
   });
 
@@ -615,7 +632,7 @@ describe('Forecast Actual | Performance', () => {
   /* By department (owner 2026-12-11: 「是不是可以用这数据算回forecast performance 的每个department的
      pnl？」, his A: the lines not keyed take their 3-month average, a typed line wins). Made up:
      900-S001 is 3/4 Operation's and 1/4 G&A's, 900-W001 (not keyed) Operation's and Logistics',
-     900-A001 has no average and is G&A's; a supplier's rebate is Exhibition's figure; the
+     900-A001 has no average and is G&A's; a supplier's rebate is Exhibition's, by the month's mattress & sofa cost; the
      charges between departments are of the fairs' sales. */
   const WITH_AVERAGES: ForecastResponse = {
     ...PERF_DATA,
@@ -629,7 +646,7 @@ describe('Forecast Actual | Performance', () => {
       setupDismantle: null,
       lines: { '900-S001': { operation: 1_500_000, ga: 500_000 }, '900-W001': { operation: 600_000, logistics: 200_000 } },
       homes: { '900-S001': 'ga', '900-A001': 'ga', '900-W001': 'operation' },
-      figures: [{ id: 'rebate:s1:volume', label: 'Supplier rebate (estimate)', block: 'otherIncome', column: 'exhibition', averageSen: 100_000 }],
+      figures: [],
       between: [
         { id: 'charge:ga', label: 'G&A share', payer: 'exhibition', payee: 'ga', bp: 600, averageSen: 0 },
         { id: 'charge:operation', label: 'Operation charge', payer: 'exhibition', payee: 'operation', bp: 700, averageSen: 0 },
@@ -637,6 +654,10 @@ describe('Forecast Actual | Performance', () => {
         { id: 'charge:trips', label: 'Fair trips', payer: 'exhibition', payee: 'logistics', bp: null, averageSen: 50_000 },
       ],
       salesShares: {},
+      rebates: [{
+        supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1250, salesTiers: [], sponsorOnBp: 8000, salesOnBp: 0, costBp: 1250, displayBp: 0,
+        lines: [{ id: 'rebate:400-R001:sponsor', label: 'Supplier rebate (estimate)', kind: 'sponsor' }],
+      }],
     },
   };
   const AVG_TITLE = 'Its monthly average over Sep 2026 – Nov 2026, not keyed on Actual.';
@@ -655,9 +676,9 @@ describe('Forecast Actual | Performance', () => {
     expect(months('acc:900-S001')).toEqual(['20,000.00', '20,000.00']);
     expect(within(row('acc:900-S001')).getAllByTitle(AVG_TITLE)).toHaveLength(1);
     expect(months('acc:900-A001')).toEqual(['10,000.00', '']);
-    expect(months('fig:rebate:s1:volume')).toEqual(['1,000.00', '1,000.00']);
+    expect(months('fig:rebate:400-R001:sponsor')).toEqual(['1,000.00', '']);
     expect(months('total:expenses')).toEqual(['73,000.00', '28,000.00']);
-    expect(months('net')).toEqual(['48,000.00', '23,000.00']);
+    expect(months('net')).toEqual(['48,000.00', '22,000.00']);
     expect(row('between')).toBeNull();
     expect(screen.getByText(/else its monthly average over Sep 2026 – Nov 2026 in the Department P&L's Performance/)).toBeTruthy();
   });
@@ -682,7 +703,7 @@ describe('Forecast Actual | Performance', () => {
     expect(months('fair:sales')).toEqual(['200,000.00', '50,000.00']);
     expect(months('between:charge:trips')).toEqual(['(500.00)', '(500.00)']);
     expect(screen.getByText('Fair trips (3-month average)')).toBeTruthy();
-    expect(months('net')).toEqual(['59,500.00', '44,000.00']);
+    expect(months('net')).toEqual(['59,500.00', '43,000.00']);
   });
 
   test('the address names the department', () => {

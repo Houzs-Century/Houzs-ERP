@@ -3,15 +3,18 @@ import type { Env } from "../types";
 import { getUserBySession, timingSafeEqualStr, type AuthUser, mintSessionPassFor } from "../services/auth";
 import { tryPassAuth } from "../services/session-pass";
 import { hasPermission } from "../services/permissions";
+import { serviceKeyAllows, type ServiceKey } from "../services/serviceKeyScope";
 import { MCP_TOKEN_PREFIX } from "../services/mcp-store";
+import { storeReviewRefusal } from "../services/storeReviewGate";
 import { MCP_ACTION_HEADER, MCP_INNER_HEADER, admitMcpWrite, isMcpInner, recallVerified } from "../services/mcp-inner";
-import { classifyPath } from "../services/mcp-access";
+import { classifyPath, isReplyThreadRead, MCP_REPLY_READ_HEADER } from "../services/mcp-access";
 import { mcpIdentity, type McpIdentity } from "../routes/mcp";
 import { AI_CONNECTOR_VIA, MCP_SESSION_ORIGIN } from "../services/audit-session";
 import { hasScmUmbrella } from "../services/scmUmbrella";
 import { canViewItPages } from "../services/itAccess";
 import { isSalesDirectorUser, isSalesUser, isDirectorUser } from "../services/pmsAccess";
 import { FIELD_SESSION_REFUSAL, fieldSessionAllowsPath, isFieldPinEligible } from "../services/fieldPin";
+import { POS_AI_SESSION_REFUSAL, SESSION_ORIGIN_POS_AI, posAiSessionAllows } from "../services/posAiSession";
 import {
   fullAccessMap,
   meetsLevel,
@@ -58,7 +61,8 @@ declare module "hono" {
 /**
  * Auth middleware. Accepts either:
  *   - Bearer <session-token>  → validated against the sessions table
- *   - Bearer <DASHBOARD_API_KEY> → legacy shared key, treated as service user
+ *   - Bearer <DASHBOARD_API_KEY> or <CONNECT_SERVICE_TOKEN> → service user, held
+ *     to services/serviceKeyScope.ts on every request
  *
  * On success the user (with their permissions) is attached to the
  * Hono context as `c.get("user")`. Routes can then call
@@ -151,6 +155,20 @@ export function passwordChangeSessionRefusal(
   };
 }
 
+/** The 2990's AI Connector's session (services/posAiSession.ts) opens the 2990's POS's own doors and no other. */
+export function posAiSessionRefusal(
+  user: Pick<AuthUser, "session_origin">,
+  method: string,
+  path: string,
+): { status: 403; body: { error: string; code: string } } | null {
+  if (user.session_origin !== SESSION_ORIGIN_POS_AI || posAiSessionAllows(method, path)) return null;
+  return { status: 403, body: { error: POS_AI_SESSION_REFUSAL, code: "pos_ai_session_scope" } };
+}
+
+/** What that session does is recorded as done through an AI Connector, like the ERP's own (owner 2026-12-13). */
+const withAuditVia = (user: AuthUser): AuthUser & { audit_via?: string } =>
+  user.session_origin === SESSION_ORIGIN_POS_AI ? { ...user, audit_via: AI_CONNECTOR_VIA } : user;
+
 export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
   const path = new URL(c.req.url).pathname;
   if (PUBLIC_API_PREFIXES.some((p) => path === p || path.startsWith(p + "/"))) {
@@ -169,7 +187,8 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
       return c.json({ error: "AI Connector tokens only work through the connector." }, 403);
     }
     const isRead = c.req.method === "GET" || c.req.method === "HEAD";
-    if (isRead && !classifyPath(path).ok) {
+    const replyRead = c.req.method === "GET" && c.req.header(MCP_REPLY_READ_HEADER) === "1" && isReplyThreadRead(path);
+    if (isRead && !replyRead && !classifyPath(path).ok) {
       return c.json({ error: "That part of the ERP is not available through the AI connector." }, 403);
     }
     const actionId = c.req.header(MCP_ACTION_HEADER);
@@ -178,6 +197,8 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
     }
     const id = recallVerified<McpIdentity>(token, Date.now()) ?? (await mcpIdentity(c.env, token));
     if (!id) return c.json({ error: "Your session has expired. Please sign in again." }, 401);
+    const reviewRefused = storeReviewRefusal(c.env, id.user, c.req.method, path);
+    if (reviewRefused) return c.json(reviewRefused.body, reviewRefused.status);
     if (!isRead && !admitMcpWrite({ method: c.req.method, path, actionId, tokenId: id.tokenId, now: Date.now() })) {
       return c.json({ error: "The AI Connector is read-only." }, 403);
     }
@@ -190,10 +211,14 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
     return;
   }
 
-  if (
-    (c.env.DASHBOARD_API_KEY && timingSafeEqualStr(token, c.env.DASHBOARD_API_KEY)) ||
-    (c.env.CONNECT_SERVICE_TOKEN && timingSafeEqualStr(token, c.env.CONNECT_SERVICE_TOKEN))
-  ) {
+  const serviceKey: ServiceKey | null =
+    c.env.CONNECT_SERVICE_TOKEN && timingSafeEqualStr(token, c.env.CONNECT_SERVICE_TOKEN) ? "connect"
+    : c.env.DASHBOARD_API_KEY && timingSafeEqualStr(token, c.env.DASHBOARD_API_KEY) ? "shared"
+    : null;
+  if (serviceKey) {
+    const allowed = serviceKeyAllows(serviceKey, c.req.method, path);
+    console.log(`[service-key] ${serviceKey} ${c.req.method} ${path} ${allowed ? "allowed" : "refused"}`);
+    if (!allowed) return c.json({ error: "This service key cannot do that. Sign in as a person.", code: "service_key_scope" }, 403);
     c.set("user", SERVICE_USER);
     c.set("userId", (SERVICE_USER as any).id ?? null);
     await next();
@@ -202,10 +227,10 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
 
   const passUser = await tryPassAuth(c.env, c.req.header("X-Session-Pass") || "", token, Date.now());
   if (passUser) {
-    const refused = fieldSessionRefusal(passUser, path) ?? passwordChangeSessionRefusal(passUser);
+    const refused = storeReviewRefusal(c.env, passUser, c.req.method, path) ?? fieldSessionRefusal(passUser, path) ?? passwordChangeSessionRefusal(passUser) ?? posAiSessionRefusal(passUser, c.req.method, path);
     if (refused) return c.json(refused.body, refused.status);
     c.set("authPath", "pass");
-    c.set("user", passUser);
+    c.set("user", withAuditVia(passUser));
     c.set("userId", passUser.id);
     c.set("sessionOrigin", passUser.session_origin ?? undefined);
     await next();
@@ -216,7 +241,7 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
   if (!user) {
     return c.json({ error: "Your session has expired. Please sign in again." }, 401);
   }
-  const refused = fieldSessionRefusal(user, path) ?? passwordChangeSessionRefusal(user);
+  const refused = storeReviewRefusal(c.env, user, c.req.method, path) ?? fieldSessionRefusal(user, path) ?? passwordChangeSessionRefusal(user) ?? posAiSessionRefusal(user, c.req.method, path);
   if (refused) return c.json(refused.body, refused.status);
   /* RE-ISSUE THE PASS HERE, because reaching this line means the caller has no
      usable one — and until now the only way to get one was to LOG IN AGAIN.
@@ -241,7 +266,7 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
   if (reissued) c.header("X-Session-Pass", reissued);
 
   c.set("authPath", "session-db");
-  c.set("user", user);
+  c.set("user", withAuditVia(user));
   c.set("userId", user.id);
   c.set("sessionOrigin", user.session_origin ?? undefined);
   await next();

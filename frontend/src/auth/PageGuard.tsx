@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useAuth } from "./AuthContext";
-import { Forbidden } from "../pages/Forbidden";
+import { Forbidden } from "../pages/ForbiddenLazy";
 import { ACCESS_RANK, type AccessLevel } from "../types";
 import { capability, type CapabilityKey } from "./capabilities";
 

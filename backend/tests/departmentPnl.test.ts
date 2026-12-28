@@ -43,6 +43,7 @@ import {
 } from '../src/scm/routes/accounting-forecast';
 import { clearAutoCache } from '../src/scm/lib/forecast-auto';
 import { actualDepartmentMonth, withDepartments } from '../src/scm/shared/forecast-departments';
+import { NO_PURCHASES, departmentMonthFigures } from '../src/scm/shared/forecast-pnl';
 import type { ReleaseRead } from '../src/acc/commission-estimate';
 
 /* The commission release's read, made up where a test sets it (the real one works out the Event Commission). */
@@ -877,6 +878,27 @@ describe('a supplier\'s rebates, estimated in the Exhibition\'s Performance P&L 
     expect(sb.tables.acc_department_settings[0]!.supplier_rebates).toBeNull();
   });
 
+  /* Owner 2026-12-28. July to September sold 600,000.00 of mattresses and sofas at cost: a forecast month of that cost gives
+     back September's own estimates, one of half of it half the purchases. */
+  test("the Forecast's Performance view: its bills and terms against the mattress & sofa cost of the 3 months, in none of the averages", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-10-15T04:00:00Z'));
+      const sb = rebates([RULE]);
+      const sold = (item_group: string, line_cost_sen: number): Row => ({ company_id: CO, doc_no: 'HC-SO-1', item_group, item_code: item_group, qty: 1, total_sen: 2 * line_cost_sen, unit_cost_sen: line_cost_sen, line_cost_sen, cancelled: false });
+      sb.tables.mfg_sales_order_items.push(sold('MATTRESS', 50_000_000), sold('SOFA', 10_000_000));
+      const { status, body } = await harness(sb, undefined, NO_PROJECTS).get('/forecast/departments');
+      expect(status, JSON.stringify(body)).toBe(200);
+      const d = body.departments;
+      expect(d.rebates).toMatchObject([{ supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1200, salesTiers: RULE.salesTiers, costBp: 6500 }]);
+      expect(d.rebates[0].lines.map((l: any) => [l.id, l.kind])).toEqual([['rebate:400-R001:sponsor', 'sponsor'], ['rebate:400-R001:sales', 'sales'], ['rebate:400-R001:display', 'display']]);
+      expect(d.figures).toEqual([]);
+      const month = (cost: number) => departmentMonthFigures({}, {}, {}, [], NO_PURCHASES, { month: '2027-01', events: 1, estimated: 0, amounts: { sales: 100_000_000, cogs_matt_sofa: cost } }, new Set(), d, {}).total.figures.map((f) => f.amountSen);
+      expect(month(60_000_000)).toEqual([SPONSOR, SALES, DISPLAY]);
+      expect(month(30_000_000)).toEqual([SPONSOR / 2, 790_000, DISPLAY / 2]);
+    } finally { vi.useRealTimers(); }
+  });
+
   /* The supplier's own credit notes (owner 2026-12-10: 「可以，做吧」): SPONSORSHIP is the selling
      department's in the books; on orders the estimate stands in for what the rule's supplier
      credited, so its notes are not counted a second time. Another supplier's note stays. */
@@ -1325,7 +1347,7 @@ describe("GET /accounting/forecast/actual-departments — the Forecast's Actual 
 
     const [page, shares] = [(await h.get('/forecast')).body, (await h.get('/forecast/actual-departments')).body.departments];
     expect(page.departments).toEqual(departments);
-    const counted = withDepartments({ grid: page.months, revenue: null, autoMonths: [], timedSales: {} }, page.months, page.departments, {}, null, page.accounts, shares);
+    const counted = withDepartments({ grid: page.months, revenue: null, autoMonths: [], timedSales: {}, rebates: {} }, page.months, page.departments, {}, null, page.accounts, page.purchases, shares);
     const got = actualDepartmentMonth(counted.grid['2026-12']!, {}, departments['2026-12'], counted.usual['2026-12']!, page.accounts, page.purchases, shares);
     expect(after[0].totals).toEqual(got.total.totals);
     for (const k of TOTAL_KEYS) expect(got.departments.reduce((n, x) => n + x.totals[k], 0), k).toBe(after[0].totals[k]);

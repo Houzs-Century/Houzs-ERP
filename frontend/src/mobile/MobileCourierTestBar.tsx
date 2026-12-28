@@ -1,7 +1,7 @@
 import type { ParcelList } from '../vendor/scm/lib/courier-parcels';
 import { NO_TEST_PARCEL, TEST_PROBLEMS, TEST_STEPS, useCourierTest } from '../vendor/scm/lib/courier-test';
 
-const BAR = { border: '1px dashed #a16a2e', borderRadius: 12, background: '#f6eedb', color: '#7a4f1f', padding: '11px 12px', marginBottom: 12, fontSize: 12.5 } as const;
+const BAR = { border: '1px dashed var(--hz-dk-accent, #a16a2e)', borderRadius: 12, background: 'var(--hz-dk-warning-bg, #f6eedb)', color: 'var(--hz-dk-warning-text, #7a4f1f)', padding: '11px 12px', marginBottom: 12, fontSize: 12.5 } as const;
 
 /** The phone twin of pages/scm-v2/CourierTestBar.tsx. */
 export function MobileCourierTestBar({ list }: { list: ParcelList | undefined }) {

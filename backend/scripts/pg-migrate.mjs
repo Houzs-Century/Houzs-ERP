@@ -12,6 +12,7 @@
 //   node scripts/pg-migrate.mjs            # apply pending
 //   node scripts/pg-migrate.mjs --dry-run  # list pending, change nothing
 //   node scripts/pg-migrate.mjs --verify-only # require an already-clean tracker
+import "./lib/public-log-guard.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";

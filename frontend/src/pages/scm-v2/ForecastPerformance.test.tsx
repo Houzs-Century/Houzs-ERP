@@ -7,9 +7,12 @@
        All departments follows, coloured, naming whose it is;
      • it shows at once, before the save is back; a typed Sales moves what follows it;
      • emptied: back to the system's figure, on All departments for every department;
+     • on All departments it asks before what departments typed themselves goes (owner 2026-12-23, asked 「在 All 填的数会盖掉
+       部门自己填的数，要先跳提醒吗？」: 「加提醒」), and sends nothing until then; a figure typed there itself is not asked about;
      • what is no number is sent nowhere and stays in red until corrected or Esc; nothing changed, nothing sent;
      • a refused save puts the figure back and says which and why; two saves go one after the other;
      • a line with no figure is typed from Show empty lines; a month only typed in is shown;
+     • a supplier's rebate follows the month's mattress & sofa cost, typed or the fairs' (owner 2026-12-28); a figure typed wins;
      • the page is not left without asking while a box is being typed in or stands in red; a figure saved asks nothing;
      • someone who may not write sees the typed figures and no box.
    What each box's text means is forecastPerformanceView.test.ts; the arithmetic backend/tests/forecastTyped.test.ts. */
@@ -18,6 +21,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { DialogProvider } from '../../hooks/useDialog';
 import { withTyping, type ForecastDepartmentsResponse, type ForecastFairsResponse, type ForecastResponse, type ForecastTyping } from '../../vendor/scm/lib/forecast-queries';
 import { typedOn, type ForecastAccount, type TypedGrid } from '../../vendor/shared/forecast-pnl';
 
@@ -30,6 +34,8 @@ const auth = { write: true };
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
 
 import { leaveGuardActive } from '../../lib/leaveGuard';
+import { costRebates } from '../../vendor/shared/forecast-pnl';
+import { rebateSays } from './ForecastPerformance';
 import { ForecastPnl } from './ForecastPnl';
 import { cellAt, figures, row, shares } from './forecastTable.testutil';
 import f from './reports/Forecast.module.css';
@@ -56,9 +62,13 @@ const DEPTS: ForecastDepartmentsResponse = {
     selling: 'exhibition', setupDismantle: null,
     lines: { '900-S001': { operation: 1_500_000, ga: 500_000 } },
     homes: { '900-S001': 'ga', '900-A001': 'ga' },
-    figures: [{ id: 'rebate:s1:volume', label: 'Supplier rebate (estimate)', block: 'otherIncome', column: 'exhibition', averageSen: 100_000 }],
+    figures: [],
     between: [{ id: 'charge:ga', label: 'G&A share', payer: 'exhibition', payee: 'ga', bp: 600, averageSen: 0 }],
     salesShares: {},
+    rebates: [{
+      supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1250, salesTiers: [], sponsorOnBp: 8000, salesOnBp: 0, costBp: 1250, displayBp: 0,
+      lines: [{ id: 'rebate:400-R001:sponsor', label: 'Supplier rebate (estimate)', kind: 'sponsor' }],
+    }],
   },
 };
 
@@ -98,7 +108,7 @@ beforeEach(() => {
 
 const page = (search = '') => render(
   <MemoryRouter initialEntries={[`/scm/forecast?fbasis=performance${search}`]}>
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ForecastPnl /></QueryClientProvider>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><DialogProvider><ForecastPnl /></DialogProvider></QueryClientProvider>
   </MemoryRouter>,
 );
 const draw = async (search = '') => { page(search); await screen.findByRole('table', { name: /^Forecast P&L, Performance/ }); };
@@ -113,7 +123,21 @@ const type = (label: string, value: string) => {
   fireEvent.keyDown(el, { key: 'Enter' });
 };
 const decOf = (id: string) => figures(id)[1];
+const asks = () => screen.queryByText(/^(Replace|Clear) the departments' own figures\?$/)?.nextElementSibling?.textContent ?? null;
+const reply = async (name: string) => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); expect(asks()).toBeNull(); };
 const department = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Department' })).getByRole('button', { name }));
+
+test("how each of a supplier's rebates is worked out for a month's cost, a tier not reached at 0%", () => {
+  const [r] = costRebates([{
+    supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1200, salesTiers: [{ fromSen: 3_000_000, bp: 200 }], sponsorOnBp: 9000, salesOnBp: 8000, costBp: 5000, displayBp: 450, lines: [],
+  }], 8_000_000);
+  const goods = "REBATE CO's goods this month: 50% of the mattress & sofa cost of 80,000.00, 40,000.00, as over Sep 2026 – Nov 2026.";
+  const says = (kind: 'sponsor' | 'sales' | 'display') => rebateSays(r!, kind, 8_000_000, 'Sep 2026 – Nov 2026');
+  expect(says('sponsor')).toBe(`12% of 36,000.00, the part of its goods the rebate is given on. ${goods}`);
+  expect(says('sales')).toBe(`2% of 32,000.00, the part of its goods the rebate is given on. ${goods}`);
+  expect(says('display')).toBe(`4.5% of its goods, as the display discounts on its POs were. ${goods}`);
+  expect(rebateSays({ ...r!, salesBp: 0 }, 'sales', 8_000_000, 'x')).toMatch(/^0% of 32,000\.00, /);
+});
 
 describe('typing over the Performance view', () => {
   test('a box for RM and one for % on every line, RM alone on the sales; the rest is worked out', async () => {
@@ -179,16 +203,73 @@ describe('typing over the Performance view', () => {
     await waitFor(() => expect(sent).toEqual([{ month: '2026-12', line: 'fair:sales', cells: { exhibition: { amtSen: 10_000_000 } } }]));
   });
 
+  /* Owner 2026-12-28. */
+  test("a supplier's rebate follows the month's mattress & sofa cost, typed or moved by the sales, and says how; a figure typed wins, and emptied goes back", async () => {
+    const REBATE = '2026-12 Supplier rebate (estimate)';
+    const how = (cost: string, goods: string, base: string) =>
+      `Dec 2026. 12.5% of ${base}, the part of its goods the rebate is given on. REBATE CO's goods this month: 12.5% of the mattress & sofa cost of ${cost}, ${goods}, as over Sep 2026 – Nov 2026.`;
+    await draw();
+    expect([pair(REBATE), box(`${REBATE} amount`).title]).toEqual([['1,000.00', '0.5%'], how('80,000.00', '10,000.00', '8,000.00')]);
+    expect([box(`${REBATE} amount`), box(`${SALARY} amount`)].map((x) => x.classList.contains(f.averaged!))).toEqual([false, true]);
+    type('2026-12 Cost of goods: mattress & sofa amount', '160000');
+    expect([pair(REBATE), box(`${REBATE} amount`).title]).toEqual([['2,000.00', '1.0%'], how('160,000.00', '20,000.00', '16,000.00')]);
+    expect(coloured(REBATE)).toEqual([false, false]);
+    type('2026-12 Cost of goods: mattress & sofa amount', '');
+    type('2026-12 Sales amount', '100000');
+    expect(pair(REBATE)).toEqual(['500.00', '0.5%']);
+    type(`${REBATE} amount`, '750');
+    expect([pair(REBATE), coloured(REBATE)]).toEqual([['750.00', '0.8%'], [true, false]]);
+    expect(box(`${REBATE} amount`).title).toBe("Dec 2026. Typed for Exhibition. The system's figure is 500.00. Empty the box to go back to it.");
+    type(`${REBATE} amount`, '');
+    expect([pair(REBATE), coloured(REBATE)]).toEqual([['500.00', '0.5%'], [false, false]]);
+    await waitFor(() => expect(sent.map((x) => x.line)).toEqual(['fair:cogs_matt_sofa', 'fair:cogs_matt_sofa', 'fair:sales', 'fig:rebate:400-R001:sponsor', 'fig:rebate:400-R001:sponsor']));
+  });
+
   test('emptied on All departments: every department’s typed figure goes, whoever it was typed for', async () => {
     stored = { '2026-12': { 'acc:900-S001': { exhibition: { amtSen: 100 }, ga: { bp: 500 } }, 'acc:900-A001': { ga: { amtSen: 1 } } } };
     await draw();
     expect(coloured(SALARY)).toEqual([true, true]);
     type(`${SALARY} percent`, '');
+    expect(asks()).toBe('900-S001 · SALARY, Dec 2026\n\nExhibition: 1.00\nG&A: 5.0%\n\nEmptying the box on All departments takes these off too.');
+    await reply('Clear them');
     expect(pair(SALARY)).toEqual(['20,000.00', '10.0%']);
     expect(coloured(SALARY)).toEqual([false, false]);
     expect(await screen.findByText("900-S001 · SALARY, Dec 2026: back to the system's figure")).toBeTruthy();
     expect(sent).toEqual([{ month: '2026-12', line: 'acc:900-S001', cells: { exhibition: null, ga: null } }]);
     expect(stored).toEqual({ '2026-12': { 'acc:900-A001': { ga: { amtSen: 1 } } } });
+  });
+
+  test('typed on All departments over what a department typed: nothing is sent or shown until it is agreed to', async () => {
+    stored = { '2026-12': { 'acc:900-S001': { operation: { amtSen: 1_000_000 } } } };
+    await draw();
+    type(`${SALARY} amount`, '30000');
+    expect(asks()).toBe('900-S001 · SALARY, Dec 2026\n\nOperation: 10,000.00\n\n30,000.00 typed on All departments takes their place, shared out to the departments by their usual share.');
+    expect([pair(SALARY), leaveGuardActive()]).toEqual([['15,000.00', '7.5%'], true]);
+    await reply('Keep theirs');
+    expect([pair(SALARY), leaveGuardActive(), sent]).toEqual([['15,000.00', '7.5%'], false, []]);
+    type(`${SALARY} amount`, '30000');
+    await reply('Replace them');
+    expect(pair(SALARY)).toEqual(['30,000.00', '15.0%']);
+    await waitFor(() => expect(sent).toEqual([{ month: '2026-12', line: 'acc:900-S001', cells: { operation: { amtSen: 2_250_000 }, ga: { amtSen: 750_000 } } }]));
+  });
+
+  test('a figure typed on All departments itself, typed over or emptied there, is not asked about; nor a line of one department', async () => {
+    stored = { '2026-12': { 'fair:sales': { exhibition: { amtSen: 10_000_000 } } } };
+    await draw();
+    type(`${SALARY} percent`, '15');
+    type(`${SALARY} amount`, '40000');
+    type(`${SALARY} amount`, '');
+    type('2026-12 Sales amount', '90000');
+    expect(asks()).toBeNull();
+    await waitFor(() => expect(sent.map((x) => [x.line, x.cells])).toEqual([
+      ['acc:900-S001', { operation: { bp: 1125 }, ga: { bp: 375 } }],
+      ['acc:900-S001', { operation: { amtSen: 3_000_000 }, ga: { amtSen: 1_000_000 } }],
+      ['acc:900-S001', { operation: null, ga: null }],
+      ['fair:sales', { exhibition: { amtSen: 9_000_000 } }],
+    ]));
+    department('G&A');
+    type(`${SALARY} amount`, '100');
+    expect(asks()).toBeNull();
   });
 
   test('no number: in red with what to enter, sent nowhere; corrected it is saved, Esc puts the figure back', async () => {
@@ -239,9 +320,12 @@ describe('typing over the Performance view', () => {
     stored = { '2026-12': { 'acc:900-S001': { ga: { amtSen: 1_000_000 } } } };
     await draw();
     expect(box(`${SALARY} amount`).value).toBe('25,000.00');
-    answer = async () => { throw new Error('900-S001 is not a line of the forecast.'); };
+    let refuse = () => {};
+    answer = () => new Promise((_, reject) => { refuse = () => reject(new Error('900-S001 is not a line of the forecast.')); });
     type(`${SALARY} amount`, '99');
+    await reply('Replace them');
     expect(box(`${SALARY} amount`).value).toBe('99.00');
+    refuse();
     await waitFor(() => expect(notify).toHaveBeenCalledWith({ title: '900-S001 · SALARY, Dec 2026 was not saved', body: '900-S001 is not a line of the forecast.', tone: 'error' }));
     expect(box(`${SALARY} amount`).value).toBe('25,000.00');
     expect(screen.queryByRole('status')).toBeNull();

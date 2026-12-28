@@ -78,7 +78,7 @@ function shortReason(reason: string | null | undefined): string {
 
 export type SoAmendmentLane = "LINES" | "DELIVERY" | "PRICE" | "LINE_ADDREMOVE";
 
-const LANE_NOTICE_LABEL: Record<SoAmendmentLane, string> = {
+export const LANE_NOTICE_LABEL: Record<SoAmendmentLane, string> = {
   LINES: "product lines",
   DELIVERY: "delivery / customer info",
   PRICE: "price",

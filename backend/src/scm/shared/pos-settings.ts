@@ -37,9 +37,7 @@ export type GeneralSettings = {
   receipt_no_format: string;
   alert_pending_days: number;
   alert_event_end_days: number;
-  alert_email: string;
   heartbeat_minutes: number;
-  daily_summary_email: boolean;
   customer_field: "OPTIONAL" | "HIDDEN";
   pos_store_warehouse_id: string | null;
   return_window: "EVENT" | "SAME_DAY";
@@ -91,9 +89,7 @@ export function posSettingsDefaults(): PosSettings {
       receipt_no_format: "{TERM}-{000000}",
       alert_pending_days: 3,
       alert_event_end_days: 3,
-      alert_email: "hello@houzscentury.com",
       heartbeat_minutes: 5,
-      daily_summary_email: false,
       customer_field: "OPTIONAL",
       pos_store_warehouse_id: null,
       return_window: "EVENT",

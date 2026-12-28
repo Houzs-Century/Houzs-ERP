@@ -11,6 +11,7 @@
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,7 +31,7 @@ vi.mock("../../api/client", () => ({
 }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success, error }) }));
 
-import { EditMemberPanel } from "../Team";
+import { EditMemberPanel, MemberDetail } from "../Team";
 import { editMemberOffers, editMemberPatchFor } from "./editMemberScope";
 import { SCOPED_DIRECTOR_EDITABLE_MEMBER_FIELDS } from "../../mobile/member-invite-form";
 import { stripComments } from "../../auth/sourceScan.testutil";
@@ -178,6 +179,31 @@ describe("classic Edit Member panel, scoped Sales Director", () => {
     mount(true, { ...MEMBER, status: "invited" });
     expect(screen.queryByRole("button", { name: /Resend invitation/ })).toBeNull();
     expect(screen.getByRole("button", { name: /Enable account/ })).toBeTruthy();
+  });
+
+  test("a disabled account can be enabled by an admin only", () => {
+    mount(true, { ...MEMBER, status: "disabled" });
+    expect(screen.queryByRole("button", { name: /Enable account/ })).toBeNull();
+    cleanup();
+    mount(false, { ...MEMBER, status: "disabled" });
+    expect(screen.getByRole("button", { name: /Enable account/ })).toBeTruthy();
+  });
+
+  test.each([
+    ["disabled", false, false],
+    ["disabled", true, true],
+    ["active", false, true],
+  ])("the member page: %s account, admin %s, status button shown %s", (status, admin, shown) => {
+    const none = () => {};
+    Element.prototype.scrollIntoView = none;
+    render(
+      <QueryClientProvider client={new QueryClient()}><MemoryRouter>
+        <MemberDetail user={{ ...MEMBER, status } as TeamMember} members={[BOSS]} departments={DEPARTMENTS} canManage={admin} canEditScoped
+          onBack={none} onOpenMember={none} onEdit={none} onSendReset={none} onResendInvite={none} onToggleStatus={none} onRemove={none} />
+      </MemoryRouter></QueryClientProvider>,
+    );
+    expect(screen.getByRole("button", { name: /Edit member/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /(Enable|Disable) account/ }) !== null).toBe(shown);
   });
 
   test("a Save sends only fields PATCH /api/users/:id applies for that caller", async () => {

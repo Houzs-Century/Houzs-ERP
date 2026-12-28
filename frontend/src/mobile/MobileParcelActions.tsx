@@ -15,7 +15,7 @@ function CancelSheet({ parcel, onClose, onAnswered, onMaybeCancelled }: { parcel
   return (
     <Sheet title="Cancel SPX order" onClose={() => { if (!cancelling) onClose(); }} footer={<>
       <button type="button" className="btn-ghost" style={{ flex: 1 }} disabled={cancelling} onClick={onClose}>Keep the order</button>
-      <button type="button" className="btn" style={{ flex: 1, background: RED, ...(stop ? { opacity: 0.5 } : {}) }} disabled={stop} onClick={() => cancel({ parcel, reason })}>{cancelling ? 'Asking SPX...' : 'Cancel SPX order'}</button>
+      <button type="button" className="btn" style={{ flex: 1, background: '#b23a3a', ...(stop ? { opacity: 0.5 } : {}) }} disabled={stop} onClick={() => cancel({ parcel, reason })}>{cancelling ? 'Asking SPX...' : 'Cancel SPX order'}</button>
     </>}>
       <div style={{ fontSize: 13, lineHeight: 1.6 }}>
         <b>{parcel.doNumber}</b>, {parcelPill(parcel).text}
@@ -24,7 +24,7 @@ function CancelSheet({ parcel, onClose, onAnswered, onMaybeCancelled }: { parcel
       </div>
       <label className="fld"><span className="fld-l">Reason (required)</span>
         <textarea className="fld-i" rows={3} maxLength={REASON_MAX} value={reason} disabled={cancelling} placeholder="Why is this order cancelled?" style={{ height: 'auto', padding: 10 }} onChange={(e) => setReason(e.target.value)} /></label>
-      <div style={{ border: '1px solid var(--line)', borderRadius: 12, background: 'var(--card)', padding: '11px 12px', fontSize: 12.5, lineHeight: 1.5, color: '#7a4f1f' }}>
+      <div style={{ border: '1px solid var(--line)', borderRadius: 12, background: 'var(--card)', padding: '11px 12px', fontSize: 12.5, lineHeight: 1.5, color: 'var(--hz-dk-warning-text, #7a4f1f)' }}>
         <b>What happens:</b><ol style={{ margin: 0, paddingLeft: 18, listStyle: 'decimal' }}>{CANCEL_STEPS.map((s) => <li key={s}>{s}</li>)}</ol>
       </div>
     </Sheet>
@@ -37,10 +37,10 @@ export function MobileLabelResult({ printing }: { printing: LabelPrinting }) {
   if (printing.labels === null) return null;
   const { title, hint, buttons, problems } = labelWords(printing.labels);
   return (
-    <div ref={box} role="status" style={{ border: `1px solid ${problems.length > 0 ? '#a16a2e' : 'var(--teal)'}`, borderRadius: 12, background: 'var(--card)', padding: '11px 12px', marginBottom: 10, fontSize: 12.5, lineHeight: 1.5 }}>
+    <div ref={box} role="status" style={{ border: `1px solid ${problems.length > 0 ? 'var(--hz-dk-accent, #a16a2e)' : 'var(--teal)'}`, borderRadius: 12, background: 'var(--card)', padding: '11px 12px', marginBottom: 10, fontSize: 12.5, lineHeight: 1.5 }}>
       <b>{title}</b>
       {hint && <div>{hint}</div>}
-      {problems.map((p) => <div key={p.doId} style={{ color: '#7a4f1f' }}><b>{p.name}</b>: {p.text}</div>)}
+      {problems.map((p) => <div key={p.doId} style={{ color: 'var(--hz-dk-warning-text, #7a4f1f)' }}><b>{p.name}</b>: {p.text}</div>)}
       <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: 18 }}>
         {buttons.map((name, i) => <button key={name} type="button" style={{ ...LINK, color: 'var(--teal)' }} onClick={() => printing.printFile(i)}>{name}</button>)}
         <button type="button" style={LINK} onClick={printing.clear}>Close</button>

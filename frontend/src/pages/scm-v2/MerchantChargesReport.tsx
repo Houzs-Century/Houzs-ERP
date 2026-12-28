@@ -232,7 +232,7 @@ export const MerchantChargesTab = ({ viewTool }: { viewTool: ReactNode }) => {
         <ReportTool label="Lines"><Segmented options={LINES} value={lines} onChange={setLines} label="Lines" /></ReportTool>
       </ReportToolbar>
       {!r.usable && <ReportMessage>Pick dates.</ReportMessage>}
-      {r.usable && q.isError && <ReportMessage tone="error">The report did not load — adjust the months to retry.</ReportMessage>}
+      {r.usable && q.isError && <ReportMessage tone="error">The report did not load — change the months to try again.</ReportMessage>}
       {r.usable && !q.isError && <ReportTiles label="Merchant charges figures" tiles={tiles} pending={!d} />}
       {chartWin && r.usable && <ChargesChart win={chartWin} acquirer={acquirer} confirmedOnly={lines === 'confirmed'} />}
       {r.usable && q.isLoading && <div className={`skeleton ${mc.card}`} style={{ height: 240 }} aria-busy="true" aria-label="Working the months out" />}

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { Suspense, type ReactNode } from "react";
+import { Suspense, useLayoutEffect, type ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
 import { lazyPage, preloadElementChunks, whenPageChunksSettled } from "./lazyPage";
+import { onRequestStarted } from "./requestCorrelation";
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -34,6 +35,33 @@ describe("lazyPage", () => {
     await expect(Page.preload()).rejects.toThrow(/dynamically imported/);
     await expect(Page.preload()).resolves.toEqual({ default: Hello });
     expect(factory).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the page timings", () => {
+  it("count the download a screen waits for, on the screen that is opening, and no head start", async () => {
+    const seen: string[] = [];
+    let open = "the old screen";
+    onRequestStarted(() => {
+      const mine = open;
+      seen.push(`start ${mine}`);
+      return () => seen.push(`end ${mine}`);
+    });
+    const code = deferred<{ default: typeof Hello }>();
+    const Page = lazyPage(() => code.promise);
+    void Page.preload();
+    await Promise.resolve();
+    expect(seen).toEqual([]);
+    const Shell = () => {
+      useLayoutEffect(() => { open = "the new screen"; }, []);
+      return <Suspense fallback={null}><Page /></Suspense>;
+    };
+    render(<Shell />);
+    await vi.waitFor(() => expect(seen).toEqual(["start the new screen"]));
+    code.resolve({ default: Hello });
+    expect(await screen.findByText("hello")).toBeTruthy();
+    expect(seen).toEqual(["start the new screen", "end the new screen"]);
+    onRequestStarted(() => () => undefined);
   });
 });
 

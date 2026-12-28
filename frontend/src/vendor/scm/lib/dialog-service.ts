@@ -7,6 +7,7 @@ export type ConfirmOpts = {
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  preferCancel?: boolean;
 };
 
 type ConfirmFn = (opts: ConfirmOpts) => Promise<boolean>;

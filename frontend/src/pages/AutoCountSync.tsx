@@ -808,7 +808,6 @@ export function AutoCountSync() {
       <PageHeader
         eyebrow="System · AutoCount"
         title="AutoCount Sync"
-        description="Every document this company has sent to AutoCount, whether it arrived, and — when it did not — what happened and what to do about it."
         actions={
           <Button
             variant="secondary"

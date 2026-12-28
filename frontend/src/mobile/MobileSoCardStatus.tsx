@@ -3,12 +3,12 @@ import { fmtSen } from "../lib/scm";
 import type { SoCardHeadline, SoCardLine, SoCardPayment, SoCardServiceKind, SoCardTone } from "../vendor/scm/lib/so-card-status";
 
 const TONE: Record<SoCardTone | "blue", { bg: string; fg: string }> = {
-  green: { bg: "#e2f0e9", fg: "#236b46" },
-  amber: { bg: "#f6efd9", fg: "#7a5c22" },
-  red: { bg: "#f8eaea", fg: "#b23a3a" },
-  teal: { bg: "#e3efed", fg: "#16695f" },
-  grey: { bg: "#eef0ec", fg: "#5a5f53" },
-  blue: { bg: "#e3ecf7", fg: "#2a5a9a" },
+  green: { bg: "var(--hz-dk-synced-bg, #e2f0e9)", fg: "var(--hz-dk-synced, #236b46)" },
+  amber: { bg: "var(--hz-dk-warning-bg, #f6efd9)", fg: "var(--hz-dk-warning-text, #7a5c22)" },
+  red: { bg: "var(--hz-dk-err-bg, #f8eaea)", fg: "var(--hz-dk-err, #b23a3a)" },
+  teal: { bg: "var(--hz-dk-primary-soft, #e3efed)", fg: "var(--hz-dk-primary, #16695f)" },
+  grey: { bg: "var(--hz-dk-surface-2, #eef0ec)", fg: "var(--hz-dk-ink-secondary, #5a5f53)" },
+  blue: { bg: "var(--hz-dk-learning-soft, #e3ecf7)", fg: "var(--hz-dk-learning, #2a5a9a)" },
 };
 
 const MESSAGE_ICON: Record<SoCardTone, ReactNode> = {
@@ -38,8 +38,8 @@ export function SoCardCustomerLine({ message }: { message: SoCardLine }) {
     <div data-testid="so-card-customer" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, borderLeft: `3px solid ${fg}`, paddingLeft: 8 }}>
       <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={fg} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}>{MESSAGE_ICON[message.tone]}</svg>
       <div style={{ minWidth: 0 }}>
-        <span style={{ display: "block", fontSize: 9, fontWeight: 700, letterSpacing: ".08em", color: "#666b5f" }}>CUSTOMER</span>
-        <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: "#2b2e27", marginTop: 1 }}>{message.text}</span>
+        <span style={{ display: "block", fontSize: 9, fontWeight: 700, letterSpacing: ".08em", color: "var(--hz-dk-ink-muted, #666b5f)" }}>CUSTOMER</span>
+        <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: "var(--hz-dk-ink, #2b2e27)", marginTop: 1 }}>{message.text}</span>
       </div>
     </div>
   );
@@ -70,7 +70,7 @@ export function SoCardPaymentRow({ payment }: { payment: SoCardPayment }) {
   if (payment.kind === "partial") {
     return (
       <div data-testid="so-card-payment" style={{ marginTop: 9 }}>
-        <div style={{ width: "100%", height: 5, borderRadius: 3, background: "#c5cabf", overflow: "hidden" }}>
+        <div style={{ width: "100%", height: 5, borderRadius: 3, background: "var(--hz-dk-border-strong, #c5cabf)", overflow: "hidden" }}>
           <div style={{ width: `${payment.ratio * 100}%`, height: 5, borderRadius: 3, background: "#c9a548" }} />
         </div>
         <span style={{ display: "block", marginTop: 5, fontSize: 10, fontWeight: 700, lineHeight: "12px", color: TONE.amber.fg, whiteSpace: "nowrap" }}>{fmtSen(payment.paidSen)} of {fmtSen(payment.totalSen)} paid</span>

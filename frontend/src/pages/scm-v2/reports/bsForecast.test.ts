@@ -4,7 +4,7 @@ import type { BsForecast } from '../../../vendor/scm/lib/bs-forecast-queries';
 import type { StatementColumn } from './statementColumns';
 
 const f = (o: Partial<BsForecast<unknown>> = {}): BsForecast<unknown> => ({
-  start: '2026-10-31', currentMonth: '2026-11', accrual: null, receipts: { orders: 0, sen: 0, capSen: 0, countedSen: 0 },
+  start: '2026-10-31', currentMonth: '2026-11', accrual: null, depositCostAccrual: null, receipts: { orders: 0, sen: 0, capSen: 0, countedSen: 0 },
   months: [{ month: '2026-11', report: {} }, { month: '2026-12', report: {} }], ...o,
 });
 const cols: StatementColumn[] = [
@@ -30,6 +30,8 @@ describe('the forecast beside the month-ends', () => {
   it('the note: where it starts, what moves it, the order balances counted or not', () => {
     expect(bsForecastNote(f())).toContain('Forecast: from the actual sheet at the end of Oct 2026, each month moved by the Forecast P&L — its sales owed by customers, its purchases owed to suppliers, its depreciation');
     expect(bsForecastNote(f({ accrual: { code: '410-0010', name: 'ACCRUAL - SALARIES' } }))).toContain('its salaries owed on 410-0010 ACCRUAL - SALARIES and paid the month after');
+    expect(bsForecastNote(f({ depositCostAccrual: { code: '410-0080', name: 'ACCRUAL - COST OF GOOD SOLD' } })))
+      .toContain('its purchases owed to suppliers, its deposit cost owed on 410-0080 ACCRUAL - COST OF GOOD SOLD and never paid, its depreciation');
     expect(bsForecastNote(f({ receipts: { orders: 2, sen: 150_000, capSen: 100_000, countedSen: 100_000 } })))
       .toContain("Open orders' balances at the start: RM 1,500.00 on 2 orders; RM 1,000.00 counted as they are delivered — never beyond the debtors on the start sheet.");
     expect(bsForecastNote(f({ receipts: { orders: 2, sen: 150_000, capSen: 0, countedSen: 0 } }))).toContain('are not counted: the debtors on the start sheet were not above zero.');

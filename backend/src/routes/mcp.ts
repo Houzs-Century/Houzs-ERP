@@ -24,13 +24,14 @@ import type { Env } from "../types";
 import { visitorIp } from "../middleware/rateLimit";
 import { getUserById, type AuthUser } from "../services/auth";
 import { hasPermission } from "../services/permissions";
-import { actionRoute, armAction, disarmAction, MCP_ACTION_HEADER, MCP_INNER_HEADER, mcpInnerSecret, recallVerified, rememberVerified } from "../services/mcp-inner";
+import { NOT_SENT, OUTCOME_UNKNOWN, readRefusalText, repeatedAnswer } from "../services/mcp-outcome";
+import { fmtDateTime } from "../scm/shared/format";
+import { actionRoute, armAction, disarmAction, innerWriteHeaders, MCP_ACTION_HEADER, MCP_INNER_HEADER, mcpInnerSecret, recallVerified, rememberVerified } from "../services/mcp-inner";
 import {
   ACTIONS_OFF,
   actionOutcome,
   flowAnchorFromId,
   flowAnchorFromSearch,
-  MAX_CONFIRMED_PER_DAY,
   TOOL_FAILED,
   PENDING_TTL_MS,
   pdfKind,
@@ -50,15 +51,16 @@ import { creditNotePdf, deliveryOrderPdf, deliveryReturnPdf, grnPdf, paymentVouc
 import { MAX_TEXT_CHARS, runGetDocument, runGetFile, type GetDocumentDeps } from "../services/mcp-get-document";
 import { EXPORT_ROUTES, runGetExport } from "../services/mcp-get-export";
 import { filePart, fileUri, partArg, type FileItem, type ImageItem, type ResourceItem } from "../services/mcp-file-parts";
-import { deliverySummaryReads, docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, resolveWindow, salesSummaryReads, searchResults, type Window } from "../services/mcp-quick";
+import { deliverySummaryReads, docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, salesSummaryReads, searchResults, type Window } from "../services/mcp-quick";
 import { METRIC_DEFINITION_TOOL, METRIC_RULE, metricDefinition, withMetricsResult } from "../services/mcp-metrics";
 import { maskingReads } from "../services/mcp-masked-money";
-import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
+import { classifyPath, DATA_NOTICE, MCP_REPLY_READ_HEADER, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
 import {
   claimPendingAction,
   peekPendingAction,
+  storedConfirmation,
+  recentTwin,
   markAwaitingApproval,
-  confirmedLastDay,
   connectionLive,
   dropClickTokens,
   consumeCode,
@@ -83,10 +85,13 @@ import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../services/mcp-a
 import { BULK_TOOL } from "../services/mcp-bulk";
 import { BULK_ROWS_PER_ACTION, bulkRunStore } from "../services/mcp-bulk-store";
 import { retryChange, type RetryOutcome } from "../services/mcp-retry";
-import { answerCacheKey, cachedAnswer, cacheTtlFor, chargeExtraReads, oauthThrottled, personSubject, RATE_LIMITED_NOTE, RATE_PER_DAY, RATE_PER_MINUTE, rateLimitRefusal } from "../services/mcp-ratelimit";
+import { answerCacheKey, cachedAnswer, cacheTtlFor, chargeExtraReads, oauthThrottled, personSubject, RATE_LIMITED_NOTE, RATE_PER_MINUTE, rateLimitRefusal } from "../services/mcp-ratelimit";
 import { writeAudit } from "../services/audit";
 import { AI_CONNECTOR_VIA } from "../services/audit-session";
+import { listWriteActions, WRITE_LIST_DEFINITION, WRITE_LIST_TOOL } from "../services/mcp-write-list";
 import { actionSwitches, moduleSwitches, type ActionSwitches } from "../services/mcp-store";
+import { filedMail, OUTSIDE_NOT_YET, outsideRecipients } from "../services/mcpOutsideMail";
+import { checkReadAlarm, sizeOf } from "../services/mcpReadAlarm";
 import { caseIdFrom, caseIdFromList, isActionKind, kindAllowed, kindOffText, pickThread, proposeMailReply, proposeNote, THREAD_ID_RE, WRITE_TOOLS, writeOutcome, type WriteKind, type WriteProposal } from "../services/mcp-write-actions";
 import { ROLE_PROMPTS, rolePromptText, visibleRolePrompts, visibleTools, withOutputSchemas, withStructured } from "../services/mcp-round4c";
 import { CACHEABLE_TOOLS, isRound3Tool, ROUND3_INSTRUCTIONS, ROUND3_TOOLS, runRound3Tool } from "../services/mcp-round3";
@@ -95,9 +100,13 @@ import { HOWTO_INSTRUCTIONS, HOWTO_PROMPTS, HOWTO_TOOLS, howtoPromptText, isHowt
 import { isScreenTool, runScreenTool, SCREEN_INSTRUCTIONS, SCREEN_PROMPTS, SCREEN_TOOLS, screenPromptText } from "../services/mcp-screen";
 import { annotatedSvg, resolveShot, SHOW_ME_TOOL, showMeText } from "../services/mcp-show-me";
 import { confirmRouteAction, filedForApproval, isRouteRow, needsErpApproval, ROUTE_ACTION_KIND, WRITE_MODULES, type RouteWriteDeps } from "../services/mcp-route-writes";
+import { RESCHEDULE_TOOL } from "../services/mcp-reschedule";
 import { isRouteTool, ROUTE_TOOLS, routeToolVisible, runRouteTool } from "../services/mcp-route-tools";
 import { isReadExtraTool, READ_EXTRA_TOOLS, runReadExtra } from "../services/mcp-read-extra";
 import { gapsSinceArg, SINCE_PROP } from "../services/mcp-data-gaps";
+import { readToolArgs, type ArgsRead } from "../services/mcp-args";
+import { resolveSummaryWindow } from "../services/mcp-period";
+import { scmAreaReadable } from "../scm/middleware/area-guard";
 import { assrCustomerCopyPdf } from "../services/mcp-assr-pdf";
 import { registerApprovalTools } from "../services/mcp-tools-approvals";
 import { registerProactiveTools } from "../services/mcp-tools-proactive";
@@ -111,7 +120,8 @@ import { ROUTE_KIND } from "../services/mcp-inner";
 import { clientVersionOf, errorClassOf, questionOf, reportWrongAnswer, WRONG_ANSWER_TOOL, type HubConfig } from "../services/mcp-wrong-answer";
 import { feedbackStore } from "../services/mcp-store";
 import { GLOSSARY } from "../services/mcp-howto-glossary";
-import { defaultCompanyCodeForHost } from "../middleware/companyContext";
+import { defaultCompanyCodeForHost, STRICT_COMPANY_HEADER, NO_SUCH_COMPANY } from "../middleware/companyContext";
+import { handOff } from "../services/mcp-chat-card";
 import { proposeUndo, recordAiChange, UNDO_TOKEN_ID, type UndoOutcome } from "../services/mcp-undo";
 
 type HonoEnv = { Bindings: Env };
@@ -328,18 +338,24 @@ Only when no quick answer fits: list_modules, then list_endpoints for a module, 
 Two companies share the ERP: HOUZS (default) and 2990 (the 2990's POS). Pass company "2990" to sales_summary, delivery_summary, search, fetch or erp_get for 2990 data, if this person may see it.
 Money in the ERP is integer sen (RM x 100) unless a field says RM. Dates are Malaysia time.
 If a call says "not available to your role" or "You don't have permission", tell the person they do not have permission for that data.
-ACTIONS: every change goes propose -> the person confirms -> confirm_action, and runs as the signed-in person with exactly their ERP permissions, logged under their name. Meetings, email, Mail Center replies and service-case notes: propose_meeting, propose_email, propose_mail_reply, propose_note. Any other ERP change: a named tool when one fits (propose_so_update, propose_production_date, propose_customer_price, propose_service_case_update, propose_delivery_planning, propose_do_confirm, propose_po_supplier_date), else propose_change {method, path, body} with the route's real path and only the fields it reads. APPROVALS: pending_approvals lists what waits for the person's decision (SO / PO cancel requests and amendments, announcements, HR penalties, sales change requests, backdated payments, mail address requests); approve / reject {kind, id, reason} prepare one decision the same way. Show the person the summary word for word (every field before -> after) and ask them to confirm. Only call confirm_action after they explicitly say yes in their own reply. A high-risk change (cancel, void, money, users and access, mass send) is not finished from the chat: confirm_action puts it on the person's approval list in the ERP, where they press Approve themselves. Nothing is ever deleted or removed through the connector. Sign-in, the connector's own settings, webhooks, public links and file uploads are never possible. If a tool says a change is switched off, tell them their admin has not turned it on.
+ACTIONS: every change goes propose -> the person confirms -> confirm_action, and runs as the signed-in person with exactly their ERP permissions, logged under their name. Meetings, email, Mail Center replies and service-case notes: propose_meeting, propose_email, propose_mail_reply, propose_note. Any other ERP change: a named tool when one fits (propose_so_update, propose_production_date, propose_customer_price, propose_service_case_update, propose_delivery_planning, propose_reschedule for new delivery dates or message statuses on several orders at once, propose_do_confirm, propose_po_supplier_date), else propose_change {method, path, body} with the route's real path and only the fields it reads (list_write_actions has every path, its fields, and why a closed one is closed). TAKING SOMETHING AWAY (a delete, or a row off a list) is always high-risk: propose_change with method DELETE, or with removes_rows true where the route replaces a list, and the card lists the row that goes before anyone approves. Never a password or a PIN in the body: the person types it on the approval card in the ERP. APPROVALS: pending_approvals lists what waits for the person's decision (SO / PO cancel requests and amendments, announcements, HR penalties, sales change requests, backdated payments, mail address requests); approve / reject {kind, id, reason} prepare one decision the same way. Show the person the summary word for word (every field before -> after) and ask them to confirm. Only call confirm_action after they explicitly say yes in their own reply. A high-risk change (cancel, void, money, users and access, mass send), and an email or reply to anyone outside the company, is not finished from the chat: confirm_action puts it on the person's approval list in the ERP, where they press Approve themselves. A photo or PDF goes on a record only through propose_attachment or propose_line_photo. Sign-in, the connector's own settings, webhooks and public links are never possible. If a tool says a change is switched off, tell them their admin has not turned it on.
 WRONG NUMBER: when the person says a number they see in the ERP disagrees with a number you gave, call report_wrong_answer {question, mcp_value, staff_value, metric_id?, call_id?, note?} once. It files an IT ticket (no confirmation needed, nothing in the ERP changes); tell them the ticket number it returns. If it says IT must set the hub key, tell them exactly that.
 ${HOWTO_INSTRUCTIONS}
 ${SCREEN_INSTRUCTIONS}`;
 
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 const actionHint = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
+const NOT_YET: Record<string, string> = {
+  meeting: "Nothing is booked yet. Say yes here to book it.",
+  email: "Nothing is sent yet. Say yes here to send it.",
+  mail_reply: "Nothing is sent yet. Say yes here to send it.",
+  note: "Nothing is saved yet. Say yes here to save it.",
+};
 const CONFIRM_RULE = "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes.";
 const COMPANY_PARAM = { type: "string", enum: ["HOUZS", "2990"], description: "Which company's data (default HOUZS)" };
 const PART_PARAM = { type: "integer", minimum: 1, description: "Which part of a file over 10 MB (1..N, default 1); the reply says how many parts there are" };
 const PERIOD_PROPS = {
-  period: { type: "string", description: "YYYY-MM, YYYY-Qn or YYYY. Default: this month (to today)." },
+  period: { type: "string", description: "today | week | month (default, the 1st to today) | last_month | quarter | year, or YYYY-MM, YYYY-Qn or YYYY." },
   from: { type: "string", description: "YYYY-MM-DD; with to, instead of period." },
   to: { type: "string", description: "YYYY-MM-DD; with from, instead of period." },
   company: COMPANY_PARAM,
@@ -350,7 +366,7 @@ const BUILT_IN_TOOLS = [
     name: "sales_summary",
     title: "Sales summary (quick answer)",
     description:
-      "Sales for a month, quarter, year or date range in ONE call: orders and sales (RM), change vs the same days of the previous period, by showroom, brand, salesperson and state, daily figures, top models and a 6-month trend. Same numbers as the Sales Report.",
+      "Sales for a month, quarter, year or date range in ONE call: orders and sales (RM), change vs the same days of the previous period, by showroom, brand, salesperson and state, daily figures, top models and a 6-month trend. Same numbers as the Sales Report. These are orders taken; revenue posted in the books is company_report (finance access).",
     inputSchema: { type: "object", properties: PERIOD_PROPS, additionalProperties: false },
     annotations: readOnly,
   },
@@ -378,6 +394,7 @@ const BUILT_IN_TOOLS = [
   },
   { name: "whoami", title: "Who am I connected as", description: "The ERP account this connection uses and its position.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: readOnly },
   { name: "list_modules", title: "List ERP modules", description: "The ERP modules (API path prefixes) with how many read endpoints each has. Use when no quick answer fits.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: readOnly },
+  WRITE_LIST_DEFINITION,
   {
     name: "list_endpoints",
     title: "List read endpoints",
@@ -535,7 +552,7 @@ const BUILT_IN_TOOLS = [
   {
     name: "confirm_action",
     title: "Do a confirmed action",
-    description: "Do the action prepared by a propose_* tool (book the meeting, send the email or the reply, add the note, save the ERP change). ONLY after the person has seen the summary and explicitly said yes. Each confirmationId works once, within 10 minutes. A high-risk change is not done here: it goes on the person's approval list in the ERP, and only their Approve click there runs it. Nothing is ever deleted or removed through the connector.",
+    description: "Do the action prepared by a propose_* tool (book the meeting, send the email or the reply, add the note, save the ERP change). ONLY after the person has seen the summary and explicitly said yes. Each confirmationId works once, within 10 minutes. A high-risk change, and an email or reply to anyone outside the company, is not done here: it goes on the person's approval list in the ERP, and only their Approve click there runs it. Something is taken away only when the card the person saw says so.",
     inputSchema: { type: "object", properties: { confirmationId: { type: "string" } }, required: ["confirmationId"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
@@ -583,23 +600,31 @@ const innerReads = new WeakMap<Context<HonoEnv>, number>();
 async function innerCall(c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown } | null): Promise<Response> {
   return innerCallAs(callerOf(c), token, pathWithQuery, company, write);
 }
-async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown; upload?: { target: UploadTarget; file: UploadSpec } } | null): Promise<Response> {
+async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown; upload?: { target: UploadTarget; file: UploadSpec }; lease?: string | null } | null): Promise<Response> {
   if (!appRef) throw new Error("MCP app not initialised");
   const headers: Record<string, string> = { authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret(), accept: "application/json" };
+  headers[STRICT_COMPANY_HEADER] = "1";
   if (company) headers["X-Company-Id"] = company;
   if (!write) return appRef.fetch(new Request(k.origin + pathWithQuery, { method: "GET", headers }), k.env, k.ctx);
-  headers[MCP_ACTION_HEADER] = write.actionId;
   if (write.upload) {
     const u = uploadBody(write.upload.target, write.upload.file);
-    if (u.contentType) headers["content-type"] = u.contentType;
+    Object.assign(headers, innerWriteHeaders({ actionId: write.actionId, lease: write.lease ?? null, contentType: u.contentType ?? null }));
     return appRef.fetch(new Request(k.origin + uploadAddress(write.upload.target, pathWithQuery, write.upload.file), { method: write.method, headers, body: u.body }), k.env, k.ctx);
   }
-  headers["content-type"] = "application/json";
+  Object.assign(headers, innerWriteHeaders({ actionId: write.actionId, lease: write.lease ?? null, contentType: "application/json" }));
   return appRef.fetch(new Request(k.origin + pathWithQuery, { method: write.method, headers, body: JSON.stringify(write.body) }), k.env, k.ctx);
 }
 const innerGet = (c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null) => {
   innerReads.set(c, (innerReads.get(c) ?? 0) + 1);
   return innerCall(c, token, pathWithQuery, company, null);
+};
+const replyThreadGet = async (c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null): Promise<Response> => {
+  innerReads.set(c, (innerReads.get(c) ?? 0) + 1);
+  if (!appRef) throw new Error("MCP app not initialised");
+  const k = callerOf(c);
+  const headers: Record<string, string> = { authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret(), [MCP_REPLY_READ_HEADER]: "1", [STRICT_COMPANY_HEADER]: "1", accept: "application/json" };
+  if (company) headers["X-Company-Id"] = company;
+  return appRef.fetch(new Request(k.origin + pathWithQuery, { method: "GET", headers }), k.env, k.ctx);
 };
 
 export type ReadValue =
@@ -630,7 +655,8 @@ export async function readAs(k: InnerCaller, token: string, rawPath: string, que
   const res = await innerCallAs(k, token, target, company, null);
   const ctype = res.headers.get("content-type") ?? "";
   if (res.status === 401 || res.status === 403) {
-    return { ok: false, status: res.status, message: "Not available to your role: you do not have permission for this in the ERP.", note: "no permission", target };
+    const other = ctype.includes("json") && ((await res.json()) as { error?: unknown } | null)?.error === NO_SUCH_COMPANY;
+    return { ok: false, status: res.status, message: other ? `${NO_SUCH_COMPANY}${company ? ` (${company})` : ""}. Nothing was read from another company instead.` : "Not available to your role: you do not have permission for this in the ERP.", note: other ? "no such company" : "no permission", target };
   }
   if (!ctype.includes("json")) {
     return { ok: false, status: res.status, message: `This endpoint returns a file (${ctype || "unknown type"}), not data. Open it in the ERP instead.`, note: "non-json", target };
@@ -644,7 +670,7 @@ export async function readAs(k: InnerCaller, token: string, rawPath: string, que
   }
   if (res.status >= 400) {
     const msg = body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string" ? (body as { error: string }).error : `HTTP ${res.status}`;
-    return { ok: false, status: res.status, message: res.status >= 500 ? TOOL_FAILED : `The ERP answered: ${msg}`, note: msg.slice(0, 120), target };
+    return { ok: false, status: res.status, message: res.status >= 500 ? TOOL_FAILED : `The ERP answered: ${readRefusalText(res.status, body)}`, note: msg.slice(0, 120), target };
   }
   const { value: noSecrets, removed } = redactSecrets(body);
   const who = recallVerified<McpIdentity>(token, Date.now())?.user ?? (await mcpIdentity(k.env, token))?.user ?? null;
@@ -749,8 +775,26 @@ export async function readAllPagesEndpoint(
   return { result: text(note + out), status: 200, note: `all_pages: ${r.pagesRead} pages, ${r.rows.length} rows`, target: `${target} [all_pages]` };
 }
 
+const PROPOSES = /^(propose_|approve$|reject$)/;
 const companyArg = (args: Record<string, unknown>): string | null =>
   typeof args.company === "string" && /^[A-Za-z0-9]{1,12}$/.test(args.company) ? args.company : null;
+
+function namedCompanies(args: Record<string, unknown>): string[] {
+  const inside = [args.steps, args.changes].flatMap((v) => (Array.isArray(v) ? v : []));
+  const codes = [args, ...inside].flatMap((v: unknown) => {
+    const one = v && typeof v === "object" ? (v as { company?: unknown }).company : null;
+    return typeof one === "string" || typeof one === "number" ? [String(one).trim().slice(0, 12)] : [];
+  });
+  return [...new Set(codes.filter(Boolean))];
+}
+
+async function barredCompany(db: Env["DB"], userId: number, named: readonly string[]): Promise<string | null> {
+  for (const code of named) {
+    const got = await reporterCompany(db, userId, code, "");
+    if (got?.toLowerCase() !== code.toLowerCase()) return code.replace(/[^\w-]/g, "") || "unnamed";
+  }
+  return null;
+}
 
 type Outcome = { result: ToolResult; status: number; note: string; target: string };
 
@@ -760,7 +804,7 @@ function quick(target: string, main: ReadValue, summary: () => unknown): Outcome
 }
 
 const valueOf = (r: ReadValue): unknown => (r.ok ? r.value : null);
-const BAD_WINDOW = "Give period as YYYY-MM, YYYY-Qn or YYYY (not in the future), or from and to as YYYY-MM-DD (from before to, at most 400 days).";
+const BAD_WINDOW = "Give period as today, week, month, last_month, quarter, year, YYYY-MM, YYYY-Qn or YYYY (not in the future), or from and to as YYYY-MM-DD (from before to, at most 400 days).";
 
 async function salesSummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null): Promise<Outcome> {
   const m = maskingReads((p: string, q: Record<string, unknown> | undefined) => readValue(c, token, p, q, company));
@@ -1006,10 +1050,11 @@ async function proposeTool(c: Context<HonoEnv>, id: Identity, token: string, kin
     p = proposeEmail(args, body.senders.map(String), id.user.email);
   }
   if (!p.ok) return { result: text(p.error, true), status: 400, note: p.error.slice(0, 120), target };
-  const confirmationId = await createPendingAction(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind, payload: { company, body: p.payload }, summary: p.logLine, ttlMs: PENDING_TTL_MS });
+  const outside = outsideRecipients(kind, p.payload).length > 0;
+  const confirmationId = await createPendingAction(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind, payload: { company, body: p.payload, ...(outside ? { summary: p.summary } : {}) }, summary: p.logLine, ttlMs: PENDING_TTL_MS });
   target = `propose ${p.logLine}`;
   return {
-    result: text(JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, summary: p.summary, next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." })),
+    result: text(JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, summary: `${p.summary}\n${outside ? OUTSIDE_NOT_YET : NOT_YET[kind]}`, next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." })),
     status: 200,
     note: "",
     target,
@@ -1031,7 +1076,7 @@ async function threadIdFor(c: Context<HonoEnv>, token: string, args: Record<stri
   if (given) return THREAD_ID_RE.test(given) ? { ok: true, id: given } : { ok: false, out: { result: text("That is not a Mail Center thread id.", true), status: 400, note: "", target } };
   const q = typeof args.thread_search === "string" ? args.thread_search.trim().slice(0, 100) : "";
   if (q.length < 2) return { ok: false, out: { result: text("Give thread_id, or thread_search (subject, sender name or email) to find the email.", true), status: 400, note: "", target } };
-  const res = await innerGet(c, token, `/api/mail-center/threads?${new URLSearchParams({ q, page: "1", pageSize: "6" }).toString()}`, company);
+  const res = await replyThreadGet(c, token, `/api/mail-center/threads?${new URLSearchParams({ q, page: "1", pageSize: "6" }).toString()}`, company);
   if (res.status === 401 || res.status === 403) return { ok: false, out: { result: text("Not available to your role: you may not use the Mail Center.", true), status: res.status, note: "no permission", target } };
   const list = res.ok ? await jsonOrNull(res, "mail threads") : null;
   if (!res.ok || list === null) return { ok: false, out: { result: text(`Your Mail Center could not be searched (HTTP ${res.status}).`, true), status: 502, note: "threads unreadable", target } };
@@ -1047,7 +1092,7 @@ async function proposeWriteTool(c: Context<HonoEnv>, id: Identity, token: string
   if (kind === "mail_reply") {
     const tid = await threadIdFor(c, token, args, company);
     if (!tid.ok) return tid.out;
-    const [det, snd] = await Promise.all([innerGet(c, token, `/api/mail-center/threads/${encodeURIComponent(tid.id)}`, company), innerGet(c, token, "/api/mail-center/compose/senders", company)]);
+    const [det, snd] = await Promise.all([replyThreadGet(c, token, `/api/mail-center/threads/${encodeURIComponent(tid.id)}`, company), innerGet(c, token, "/api/mail-center/compose/senders", company)]);
     if (det.status === 401 || det.status === 403) return { result: text("Not available to your role: you may not use the Mail Center.", true), status: det.status, note: "no permission", target };
     if (det.status === 404) return { result: text("That email is not in your Mail Center mailboxes.", true), status: 404, note: "thread not found", target };
     const detail = det.ok ? await jsonOrNull(det, "mail thread") : null;
@@ -1070,33 +1115,55 @@ async function proposeWriteTool(c: Context<HonoEnv>, id: Identity, token: string
     p = proposeNote(args, det.value);
   }
   if (!p.ok) return { result: text(p.error, true), status: 400, note: p.error.slice(0, 120), target };
-  const confirmationId = await createPendingAction(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind, payload: { company, body: p.payload, id: p.id, entity: p.entity }, summary: p.logLine, ttlMs: PENDING_TTL_MS });
+  const outside = outsideRecipients(kind, p.payload).length > 0;
+  const confirmationId = await createPendingAction(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind, payload: { company, body: p.payload, id: p.id, entity: p.entity, ...(outside ? { summary: p.summary } : {}) }, summary: p.logLine, ttlMs: PENDING_TTL_MS });
   target = `propose ${p.logLine}`;
   return {
-    result: text(JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, summary: p.summary, next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." })),
+    result: text(JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, summary: `${p.summary}\n${outside ? OUTSIDE_NOT_YET : NOT_YET[kind]}`, next: "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes." })),
     status: 200,
     note: "",
     target,
   };
 }
 
-const UNKNOWN_CONFIRMATION = "That confirmation is unknown, expired (10 minutes), already used, or belongs to another connection. Propose it again.";
+const UNKNOWN_CONFIRMATION = "Houzs ERP has no confirmation with that id for you on this connection. Nothing was done now. If you are not sure whether the change was made, read the record before proposing anything.";
 
-async function confirmTool(c: Context<HonoEnv>, id: Identity, token: string, confirmationId: string): Promise<Outcome> {
+async function repeatedConfirmation(c: Context<HonoEnv>, id: Identity, confirmationId: string, target: string): Promise<Outcome | null> {
+  const stored = confirmationId ? await storedConfirmation(c.env.DB, confirmationId, id.tokenId, id.user.id) : null;
+  if (!stored) return null;
+  const o = repeatedAnswer(stored, fmtDateTime);
+  return { result: text(o.text, o.isError), status: o.isError ? 409 : 200, note: `repeat of ${stored.outcome || "expired"}`, target };
+}
+
+/** confirm_action: the person said yes in the chat. A high-risk change is only filed for their Approve in the ERP. */
+export async function confirmTool(c: Context<HonoEnv>, id: Identity, token: string, confirmationId: string): Promise<Outcome> {
+  const sent = { yes: false };
+  try {
+    return await confirmOnce(c, id, token, confirmationId, sent);
+  } catch (e) {
+    console.warn("[mcp] confirm_action failed:", e instanceof Error ? e.message : String(e));
+    return { result: text(sent.yes ? OUTCOME_UNKNOWN : NOT_SENT, true), status: 500, note: "tool failed", target: "confirm" };
+  }
+}
+
+async function confirmOnce(c: Context<HonoEnv>, id: Identity, token: string, confirmationId: string, sent: { yes: boolean }): Promise<Outcome> {
   let target = "confirm";
   if (!confirmationId) return { result: text("Give the confirmationId from the propose_* tool.", true), status: 400, note: "", target };
   const sw: ActionSwitches = await actionSwitches(c.env.DB);
   if (!sw.master) return { result: text(ACTIONS_OFF, true), status: 403, note: "actions off", target };
-  if ((await confirmedLastDay(c.env.DB, id.user.id)) >= MAX_CONFIRMED_PER_DAY) {
-    return { result: text(`You have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.`, true), status: 429, note: "daily limit", target };
-  }
   const peek = await peekPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id);
   if (peek && isRouteRow(peek) && needsErpApproval(peek) && (await markAwaitingApproval(c.env.DB, peek.id, id.tokenId, id.user.id))) {
     const o = filedForApproval(routeDeps(c, id, token), peek);
     return { result: text(o.text, o.isError), status: o.status, note: o.note, target: o.target };
   }
+  if (peek && outsideRecipients(peek.kind, peek.payload.body).length > 0 && (await markAwaitingApproval(c.env.DB, peek.id, id.tokenId, id.user.id))) {
+    const o = filedMail(`${originOf(c)}/ai-connector?approvals=1`, typeof peek.payload.summary === "string" ? peek.payload.summary : peek.summary);
+    return { result: text(o.text), status: o.status, note: o.note, target: `confirm ${peek.summary}`.slice(0, 200) };
+  }
   const row = await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "confirmed", false);
   if (!row) {
+    const again = await repeatedConfirmation(c, id, confirmationId, target);
+    if (again) return again;
     await writeAudit(c.env, {
       action: "ai_connector.confirm_refused",
       entityType: "ai_connector",
@@ -1110,37 +1177,44 @@ async function confirmTool(c: Context<HonoEnv>, id: Identity, token: string, con
   }
   target = `confirm ${row.summary}`;
   if (isRouteRow(row)) {
-    const o = await confirmRouteAction(routeDeps(c, id, token), row, id.clientId, false);
+    const deps = routeDeps(c, id, token);
+    const o = await confirmRouteAction({ ...deps, write: (...a) => ((sent.yes = true), deps.write(...a)) }, row, id.clientId, false);
     return { result: text(o.text, o.isError), status: o.status, note: o.note, target: o.target };
   }
+  return runKind(callerOf(c), id, token, row, sw, sent, "confirmed by the person");
+}
+
+async function runKind(k: InnerCaller, id: Identity, token: string, row: PendingAction, sw: ActionSwitches, sent: { yes: boolean }, how: string): Promise<Outcome> {
+  const target = `confirm ${row.summary}`;
   const kind = isActionKind(row.kind) ? row.kind : null;
   if (kind && !kindAllowed(kind, sw)) {
-    await finishPendingAction(c.env.DB, row.id, "failed", "switched off");
+    await finishPendingAction(k.env.DB, row.id, "failed", "switched off");
     return { result: text(kindOffText(kind, sw), true), status: 403, note: "actions off", target };
   }
   const route = kind ? actionRoute(kind, typeof row.payload.id === "string" ? row.payload.id : null) : null;
   if (!route || !kind) {
-    await finishPendingAction(c.env.DB, row.id, "failed", "unknown kind");
+    await finishPendingAction(k.env.DB, row.id, "failed", "unknown kind");
     return { result: text("That action cannot be done.", true), status: 400, note: "unknown kind", target };
   }
   const company = typeof row.payload.company === "string" ? row.payload.company : null;
+  sent.yes = true;
   armAction(row.id, kind, id.tokenId, route.method, route.path, Date.now());
   let res: Response;
   try {
-    res = await innerCall(c, token, route.path, company, { actionId: row.id, method: route.method, body: row.payload.body });
+    res = await innerCallAs(k, token, route.path, company, { actionId: row.id, method: route.method, body: row.payload.body });
   } finally {
     disarmAction(row.id);
   }
   const body: unknown = await jsonOrNull(res, `confirm ${kind}`);
   const out = kind === "meeting" || kind === "email" ? actionOutcome(kind, res.status, body) : writeOutcome(kind, res.status, body);
-  await finishPendingAction(c.env.DB, row.id, out.ok ? "done" : "failed", out.ok ? `HTTP ${res.status}` : out.text);
+  await finishPendingAction(k.env.DB, row.id, out.ok ? "done" : "failed", out.ok || res.status >= 500 ? `HTTP ${res.status}` : out.text);
   if (out.ok) {
     const entity = (row.payload.entity ?? null) as { type?: unknown; id?: unknown } | null;
-    await writeAudit(c.env, {
+    await writeAudit(k.env, {
       action: `ai_connector.action.${kind}`,
       entityType: typeof entity?.type === "string" ? entity.type : kind,
       entityId: typeof entity?.id === "string" ? entity.id : row.id,
-      summary: `Through the AI Connector (confirmed by the person): ${row.summary}`.slice(0, 500),
+      summary: `Through the AI Connector (${how}): ${row.summary}`.slice(0, 500),
       meta: { confirmationId: row.id, clientId: id.clientId, status: res.status },
       actorId: id.user.id,
       actorEmail: id.user.email,
@@ -1159,12 +1233,13 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
     },
     switches: async () => ({ master: (await actionSwitches(k.env.DB)).master, modules: await moduleSwitches(k.env.DB, WRITE_MODULES) }),
     createPending: (payload, summary, ttlMs) => createPendingAction(k.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind: ROUTE_ACTION_KIND, payload, summary, ttlMs }),
+    twin: (payload) => recentTwin(k.env.DB, id.user.id, payload, Date.now()),
     finish: (rowId, outcome, note) => finishPendingAction(k.env.DB, rowId, outcome, note),
-    write: async (actionId, method, path, body, company, upload) => {
+    write: async (actionId, method, path, body, company, upload, lease) => {
       armAction(actionId, upload ? UPLOAD_KIND : ROUTE_KIND, id.tokenId, method, path, Date.now());
       let res: Response;
       try {
-        res = await innerCallAs(k, token, path, company, { actionId, method, body, upload });
+        res = await innerCallAs(k, token, path, company, { actionId, method, body, upload, lease: lease ?? null });
       } finally {
         disarmAction(actionId);
       }
@@ -1212,16 +1287,12 @@ export type ApprovedRun = { ok: boolean; status: number; text: string; more?: bo
  * action ONCE as that person, through a connector token minted for this click and revoked after it, with the
  * same switch, permission and stale-record checks as any confirm. The audit row says via ai-connector.
  */
-export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number, continuing = false): Promise<ApprovedRun> {
+export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number, continuing = false, typed?: string): Promise<ApprovedRun> {
   const db = k.env.DB;
   const close = async (note: string): Promise<void> => {
     if (!continuing) await finishPendingAction(db, row.id, "failed", note);
   };
   const owner = forOwner ?? userId;
-  if (!continuing && (await confirmedLastDay(db, owner)) > MAX_CONFIRMED_PER_DAY) {
-    await close("daily limit");
-    return { ok: false, status: 429, text: `Not done: you have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.` };
-  }
   if (!row.tokenId || !(await connectionLive(db, row.tokenId, owner))) {
     await close("connection revoked");
     return { ok: false, status: 403, text: continuing ? "Not continued: the AI app that proposed this was disconnected. The rows that ran stay as they are." : "Not done: the AI app that proposed this was disconnected. Nothing was changed." };
@@ -1237,7 +1308,13 @@ export async function runApprovedAction(k: InnerCaller, userId: number, row: Pen
       await close("no connector access");
       return { ok: false, status: 403, text: "Not done: your AI Connector access is off or your account is inactive." };
     }
-    const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true, attachment, forOwner);
+    if (!isRouteRow(row)) {
+      const sw = await actionSwitches(db);
+      if (!sw.master || owner !== userId) return { ok: false, status: 403, text: "Not sent: AI actions are switched off, or this is not your own email." };
+      const sent = await runKind(k, id, tok.accessToken, row, sw, { yes: false }, "approved by the person in the ERP");
+      return { ok: !sent.result.isError, status: sent.status, text: sent.result.content[0]?.text ?? "" };
+    }
+    const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true, attachment, forOwner, typed);
     return { ok: !o.isError, status: o.status, text: o.text, ...(o.more ? { more: true } : {}) };
   } finally {
     await dropClickTokens(db, tok.tokenId, APPROVAL_CLIENT_ID);
@@ -1287,14 +1364,10 @@ export function continueBulkAs(k: InnerCaller, userId: number, row: PendingActio
 
 /**
  * The person's Approve of an undo prepared in the ERP: as runApprovedAction, without an AI connection (none
- * proposed it), with the same daily limit, switch, permission and stale-record checks.
+ * proposed it), with the same switch, permission and stale-record checks.
  */
 export async function runApprovedUndo(k: InnerCaller, userId: number, row: PendingAction): Promise<{ ok: boolean; status: number; text: string }> {
   const db = k.env.DB;
-  if ((await confirmedLastDay(db, userId)) > MAX_CONFIRMED_PER_DAY) {
-    await finishPendingAction(db, row.id, "failed", "daily limit");
-    return { ok: false, status: 429, text: `Not done: you have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.` };
-  }
   const refused = { ok: false, status: 403, text: NO_CONNECTOR_ACCESS };
   return asClickToken(k, userId, refused, async (deps) => {
     const o = await confirmRouteAction(deps, row, APPROVAL_CLIENT_ID, true);
@@ -1308,13 +1381,13 @@ export async function runApprovedUndo(k: InnerCaller, userId: number, row: Pendi
  * the single Approve, Approve all (routes/mcpAdmin-approvals.ts) and the delegate approve still to come (#6617),
  * so an undo is never run as a plain route write. A delegate's forOwner does not apply to an undo row.
  */
-export function runApprovedRow(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number): Promise<ApprovedRun> {
-  return row.tokenId === UNDO_TOKEN_ID ? runApprovedUndo(k, userId, row) : runApprovedAction(k, userId, row, attachment, forOwner);
+export function runApprovedRow(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number, typed?: string): Promise<ApprovedRun> {
+  return row.tokenId === UNDO_TOKEN_ID ? runApprovedUndo(k, userId, row) : runApprovedAction(k, userId, row, attachment, forOwner, false, typed);
 }
 
-async function cancelTool(c: Context<HonoEnv>, id: Identity, confirmationId: string): Promise<Outcome> {
+export async function cancelTool(c: Context<HonoEnv>, id: Identity, confirmationId: string): Promise<Outcome> {
   const row = confirmationId ? await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "cancelled", true) : null;
-  if (!row) return { result: text(UNKNOWN_CONFIRMATION, true), status: 404, note: "unknown or used", target: "cancel" };
+  if (!row) return (await repeatedConfirmation(c, id, confirmationId, "cancel")) ?? { result: text(UNKNOWN_CONFIRMATION, true), status: 404, note: "unknown or used", target: "cancel" };
   return { result: text("Cancelled. Nothing was booked, sent or written."), status: 200, note: "", target: `cancel ${row.summary}` };
 }
 
@@ -1345,9 +1418,10 @@ async function showMeTool(c: Context<HonoEnv>, args: Record<string, unknown>): P
   return { result: text(JSON.stringify(showMeText(hit, origin, true))), status: 200, note: "", target: `show_me ${hit.page} ${hit.label}`.slice(0, 200), image: { type: "image", data: b64, mimeType: "image/webp" }, annotated };
 }
 
-const extraReads = (tool: string, reads: number): number => (tool === BULK_TOOL ? Math.ceil(reads / BULK_ROWS_PER_ACTION) : reads);
+/** Inner reads charged to the minute limit after a call: a bulk proposal or a scheduler's sitting counts one per 10 records, or its own confirm would be refused in the same minute (owner 2026-12-25). */
+export const extraReads = (tool: string, reads: number): number => (tool === BULK_TOOL || tool === RESCHEDULE_TOOL ? Math.ceil(reads / BULK_ROWS_PER_ACTION) : reads);
 
-async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult | { content: (ToolResult["content"][number] | ImageItem | ResourceItem)[]; isError?: boolean }> {
+async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: string, rawArgs: unknown): Promise<ToolResult | { content: (ToolResult["content"][number] | ImageItem | ResourceItem)[]; isError?: boolean }> {
   const t0 = Date.now();
   const readsBefore = innerReads.get(c) ?? 0;
   let status = 200;
@@ -1358,15 +1432,28 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   let attached: Attached = [];
   let question: string | null = null;
   let metricIds: string[] | null = null;
-  const company = companyArg(args);
+  let known = MCP_TOOLS.find((t) => t.name === name);
+  const read: ArgsRead = known ? readToolArgs(known, rawArgs) : { ok: true, args: {} };
+  const args: Record<string, unknown> = read.ok ? read.args : {};
+  let company = companyArg(args);
   const tag = company ? `[${company}] ` : "";
   try {
     const overLimit = await rateLimitRefusal(c.env.DB, personSubject(id.user.id), t0, 1);
     const cacheKey = CACHEABLE_TOOLS.has(name) ? answerCacheKey(id.user.id, company, name, args) : "";
-    if (overLimit) {
+    if (!overLimit && !company && PROPOSES.test(name)) company = await reporterCompany(c.env.DB, id.user.id, null, "");
+    const barred = overLimit ? null : await barredCompany(c.env.DB, id.user.id, namedCompanies(args));
+    if (barred) {
+      result = text(`${NO_SUCH_COMPANY} (${barred}). Nothing was looked up or changed, and no other company was used instead.`, true);
+      status = 403;
+      note = "no such company";
+    } else if (overLimit) {
       result = text(overLimit, true);
       status = 429;
       note = RATE_LIMITED_NOTE;
+    } else if (!read.ok) {
+      result = text(read.message, true);
+      status = 400;
+      note = "bad arguments";
     } else if (isHowtoTool(name)) {
       ({ result, status, note, target } = runHowtoTool({ user: id.user, origin: originOf(c) }, name, args));
     } else if (name === "show_me") {
@@ -1383,7 +1470,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       attached = o.attached ?? [];
       target = tag + o.target + ("cached" in o ? " (cached)" : "");
     } else if (name === "sales_summary" || name === "delivery_summary") {
-      const w = resolveWindow(args, myToday());
+      const w = resolveSummaryWindow(args, myToday());
       if (!w) {
         result = text(BAD_WINDOW, true);
         status = 400;
@@ -1443,7 +1530,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       ({ status, note } = o);
       target = tag + o.target;
     } else if (name === "metric_definition") {
-      const o = metricDefinition(args);
+      const o = metricDefinition(args, scmAreaReadable(id.user, "scm.finance.accounting"));
       result = text(JSON.stringify(o.body));
       ({ note, target } = o);
     } else if (isReadExtraTool(name)) {
@@ -1474,13 +1561,18 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
           actions: { meetingsAndEmail: sw.master, mailReplies: kindAllowed("mail_reply", sw), serviceCaseNotes: kindAllowed("note", sw) },
           erpChanges: Object.fromEntries(Object.entries(mods).map(([m, v]) => [m, !sw.master || !v.on ? "off" : v.high ? "on, including high-risk" : "on (normal changes only)"])),
           limits: {
-            toolCalls: `${RATE_PER_MINUTE} a minute and ${RATE_PER_DAY} per 24 hours per person (every tool)`,
-            confirmedActions: `${MAX_CONFIRMED_PER_DAY} confirmed actions per 24 hours per person, all kinds together (a high-risk change counts once, a bulk change once per 10 rows)`,
+            toolCalls: `${RATE_PER_MINUTE} a minute per person (every tool); no limit per day`,
+            confirmedActions: "no limit: as many confirmed actions a day as the person approves",
             confirmation: `${PENDING_TTL_MS / 60_000} minutes, single use, this connection and this person only`,
-            allPages: `erp_get all_pages: true reads page 1, 2, 3 ... up to ${ALL_PAGES_MAX_ROWS} rows / 40 pages as one lookup; export_excel up to 5,000 rows; no other tool pages`,
+            allPages: `erp_get all_pages: true reads page 1, 2, 3 ... up to ${ALL_PAGES_MAX_ROWS} rows / 40 pages in one call; export_excel up to 5,000 rows; no other tool pages. Every page read counts as one of the ${RATE_PER_MINUTE} a minute`,
           },
         }),
       );
+    } else if (name === WRITE_LIST_TOOL) {
+      const out = listWriteActions({ user: id.user, actions: await actionSwitches(c.env.DB), modules: await moduleSwitches(c.env.DB, WRITE_MODULES) }, args);
+      target = out.target;
+      result = text(out.text, out.isError);
+      if (out.isError) status = 400;
     } else if (name === "list_modules") {
       result = text(JSON.stringify({ readOnly: true, modules: moduleCatalog(mcpAppRoutes()), tip: "Call list_endpoints with a prefix, then erp_get. A module you may not open answers 'not available to your role'." }));
     } else if (name === "list_endpoints") {
@@ -1522,18 +1614,23 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
     note = "tool failed";
   }
   if (status !== 429) await chargeExtraReads(c.env.DB, personSubject(id.user.id), t0, extraReads(name, (innerReads.get(c) ?? 0) - readsBefore));
-  result = withDataNotice(withStructured(name, result));
+  if (name.startsWith("propose_") || name === "confirm_action") {
+    const plain = handOff({ text: result.content[0]?.text ?? "", isError: !!result.isError, note });
+    result = { ...result, content: [{ type: "text", text: plain.text }, ...(plain.assistant ? [{ type: "text" as const, text: plain.assistant }] : []), ...result.content.slice(1)] };
+  }
+  result = withStructured(name, result);
+  const extra: Attached = result.isError ? [] : [...(image ? [image] : []), ...attached];
   const done = logCall(c.env.DB, {
     tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target, status, ok: !result.isError, note, ms: Date.now() - t0,
     questionRedacted: question ?? (questionOf(args) || null), metricIds, errorClass: errorClassOf(status, !result.isError, note), clientVersion: clientVersionOf(c.req.header("user-agent")),
   });
+  const after = Promise.all([done, checkReadAlarm(c.env, id.user, sizeOf([...result.content, ...extra]))]);
   try {
-    c.executionCtx.waitUntil(done);
+    c.executionCtx.waitUntil(after);
   } catch {
-    await done;
+    await after;
   }
-  const extra: Attached = result.isError ? [] : [...(image ? [image] : []), ...attached];
-  return extra.length ? { ...result, content: [...result.content, ...extra] } : result;
+  return withDataNotice({ ...result, content: [...result.content, ...extra] });
 }
 
 /** The company whose hub key files the person's tickets, picked the way middleware/companyContext.ts picks the active company for an inner call. */
@@ -1606,7 +1703,7 @@ async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: Rp
         return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, sw, TOOL_REGISTRY.isWrite).filter((t) => routeToolVisible(t.name, sw.master, mods)) });
       }
     case "tools/call":
-      return reply(await callTool(c, id, token, String(m.params?.name ?? ""), (m.params?.arguments as Record<string, unknown> | undefined) ?? {}));
+      return reply(await callTool(c, id, token, String(m.params?.name ?? ""), m.params?.arguments));
     case "resources/list":
       return reply({ resources: [] });
     case "prompts/list":

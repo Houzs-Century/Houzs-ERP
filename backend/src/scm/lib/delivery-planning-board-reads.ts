@@ -166,7 +166,7 @@ export type ProjectBoardRow = ProjectCrewRow & {
   dismantle_driver_name: string | null; dismantle_lorry_plate: string | null;
 };
 
-const ASSR_COUNT_COLS = ['assr_no', 'status', 'stage', 'closed_at', 'archived_at',
+const ASSR_COUNT_COLS = ['assr_no', 'status', 'stage', 'sub_status', 'closed_at', 'archived_at',
   'pickup_by', 'pickup_pic', 'customer_pickup_at', 'sched_pickup_date', 'actual_pickup_at', 'pickup_cancelled_at',
   'inspection_by', 'inspection_visit_at', 'sched_inspection_date', 'actual_inspection_at', 'inspection_cancelled_at',
   'delivery_by', 'do_date', 'sched_delivery_date', 'actual_delivery_at', 'delivery_cancelled_at',

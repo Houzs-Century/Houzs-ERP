@@ -298,14 +298,6 @@
    "ownerCol": "houzs_user_id",
    "companyCol": "company_id"
   },
-  "so-scan-samples": {
-   "db": "sb",
-   "table": "so_scan_samples",
-   "cols": [
-    "id"
-   ],
-   "scope": "none"
-  },
   "threepl-bill-lines": {
    "db": "sb",
    "table": "threepl_bill_lines",
@@ -1009,6 +1001,14 @@
    "scope": "active",
    "check": "scmConfigWrite"
   },
+  "lorry-work-order-parts": {"db": "sb", "table": "lorry_work_order_parts", "cols": ["work_order_id", "id"], "scope": "none"},
+  "lorry-compliance-attachments": {"db": "sb", "table": "lorry_compliance_attachments", "cols": ["id"], "scope": "none"},
+  "project-forecast": {"db": "sql", "table": "project_forecast", "cols": ["project_id", "line_key"], "scope": "active", "check": "financeViewer"},
+  "table-layouts-own": {"db": "sql", "table": "table_layouts", "cols": ["table_key"], "scope": "owner", "ownerCol": "user_id", "companyCol": "company_id", "ownerIn": "active", "live": ["name"]},
+  "sofa-combo-live": {"db": "sb", "table": "sofa_combo_pricing", "cols": ["id"], "scope": "active", "live": ["deleted_at"], "check": "scmConfigWrite"},
+  "project-checklist-attachments-live": {"db": "sql", "table": "project_checklist_attachments", "cols": ["id"], "scope": "active", "rowScope": {"kind": "projectCrew", "col": "item_id", "via": {"table": "project_checklist", "fk": "project_id"}}, "live": ["archived_at"]},
+  "daily-bank-skips": {"db": "sb", "table": "acc_daily_bank_voucher_skips", "cols": ["pv_id"], "scope": "active", "live": ["unticked_at"], "perm": ["scm.payment_voucher.post"]},
+  "compartment-fabric-tier-overrides": {"db": "sb", "table": "compartment_fabric_tier_overrides", "cols": ["compartment_id"], "scope": "active", "check": "scmConfigWrite"},
   "sofa-combo-pricing": {
    "db": "sb",
    "table": "sofa_combo_pricing",
@@ -1060,6 +1060,11 @@
    "perm": [
     "scm.payment_voucher.post"
    ]
-  }
+  },
+  "mailboxes": {"db": "sql", "table": "email_addresses", "cols": ["id"], "scope": "active", "check": "mailAdmin", "show": ["id", "address", "label", "assigned_user_name", "assigned_dept", "assigned_position", "active"]},
+  "pos-cashiers": {"db": "sql", "table": "pos_cashiers", "cols": ["id"], "scope": "active", "perm": ["pos.manage"], "show": ["id", "code", "name", "phone", "working_hours_note", "role", "active", "updated_at"]},
+  "departments": {"db": "sql", "table": "departments", "cols": ["id"], "scope": "none", "show": ["id", "name", "code", "description", "color", "headcount_target", "sort_order"]},
+  "positions": {"db": "sql", "table": "positions", "cols": ["id"], "scope": "none", "show": ["id", "name", "sort_order", "active"]},
+  "lorry-off-road": {"db": "sb", "table": "lorry_maintenance", "cols": ["id"], "scope": "none", "show": ["id", "lorry_id", "unavailable_from", "unavailable_to", "reason"]}
  }
 }

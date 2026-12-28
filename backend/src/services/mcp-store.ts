@@ -6,6 +6,7 @@
 // and what was looked up. Tables: migration 20261125T2200_mcp_connector.sql.
 // Tokens are stored as SHA-256 hashes only.
 // ---------------------------------------------------------------------------
+import type { StoredConfirmation } from "./mcp-outcome";
 import { actionWeight } from "./mcp-bulk-store";
 import type { Env } from "../types";
 import type { FeedbackStore } from "./mcp-wrong-answer";
@@ -306,6 +307,7 @@ export async function revokeToken(db: Db, tokenId: string, userId: number | null
 }
 
 export async function revokeUserTokens(db: Db, userId: number): Promise<number> {
+  await db.prepare("UPDATE mcp_oauth_codes SET used = 1 WHERE user_id = ? AND used = 0").bind(userId).run();
   const r = await db
     .prepare("UPDATE mcp_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL RETURNING id")
     .bind(new Date().toISOString(), userId)
@@ -484,6 +486,47 @@ export async function peekPendingAction(db: Db, id: string, tokenId: string, use
   return r ? pendingFromRow(r) : null;
 }
 
+const stamp = (v: unknown): string => (v instanceof Date ? v.toISOString() : v === null || v === undefined ? "" : String(v));
+
+/** This person's own confirmation on this connection, whatever became of it. Anyone else's reads as null, exactly like one that never existed. */
+export async function storedConfirmation(db: Db, id: string, tokenId: string, userId: number): Promise<StoredConfirmation | null> {
+  const r = await db
+    .prepare("SELECT outcome, outcome_note, used_at, expires_at FROM mcp_pending_actions WHERE id = ? AND token_id = ? AND user_id = ?")
+    .bind(id, tokenId, userId)
+    .first<Record<string, unknown>>();
+  return r ? { outcome: str(r, "outcome"), note: str(r, "outcome_note"), usedAt: stamp(r.used_at), expiresAt: stamp(r.expires_at) } : null;
+}
+
+/** How far back a new record is compared with the ones the person already sent through the AI. */
+export const TWIN_WINDOW_MS = 60 * 60 * 1000;
+
+const withKeysInOneOrder = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(withKeysInOneOrder) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, withKeysInOneOrder(x)])) : v;
+
+export type TwinRead = { state: "none" } | { state: "sent"; at: string } | { state: "unread" };
+
+/** Whether this person sent the very same change (method, path, company and values) through the AI within the last hour. Refused ones do not count; one whose result is not known does. Only the fields compared are read, never a stored file. */
+export async function recentTwin(db: Db, userId: number, payload: Record<string, unknown>, now: number): Promise<TwinRead> {
+  try {
+    const r = await db
+      .prepare(
+        `SELECT payload_json::jsonb ->> 'body' AS body, payload_json::jsonb ->> 'company' AS company, used_at FROM mcp_pending_actions
+          WHERE user_id = ? AND kind = 'route' AND used_at > ? AND (outcome IN ('done', 'confirmed', 'approved') OR (outcome = 'failed' AND outcome_note LIKE 'HTTP 5%'))
+            AND payload_json::jsonb ->> 'method' = ? AND payload_json::jsonb ->> 'path' = ?
+          ORDER BY used_at DESC LIMIT 100`,
+      )
+      .bind(userId, new Date(now - TWIN_WINDOW_MS).toISOString(), String(payload.method), String(payload.path))
+      .all<Record<string, unknown>>();
+    const key = (company: string, body: unknown): string => JSON.stringify([company, withKeysInOneOrder(body ?? null)]);
+    const want = key(String(payload.company ?? ""), payload.body);
+    const hit = r.results.find((x) => key(str(x, "company"), JSON.parse(str(x, "body") || "null")) === want);
+    return hit ? { state: "sent", at: stamp(hit.used_at) } : { state: "none" };
+  } catch (e) {
+    console.warn("[mcp] same-record check failed:", e instanceof Error ? e.message : String(e));
+    return { state: "unread" };
+  }
+}
+
 /** Outcome of a high-tier action waiting on the person's own click in the ERP. */
 export const AWAITING_APPROVAL = "awaiting_approval";
 
@@ -547,6 +590,28 @@ export async function takeAwaitingApproval(db: Db, id: string, userId: number, o
   return r ? pendingFromRow(r) : null;
 }
 
+/**
+ * The file bytes of one of this person's own cards, for showing them the photo before they approve it. Their own
+ * row only, and no decision is taken: this is a read (owner 2026-12-24).
+ */
+export async function pendingFileRow(db: Db, id: string, userId: number): Promise<{ fileName: string; mime: string; b64: string } | null> {
+  const r = await db
+    .prepare("SELECT payload_json FROM mcp_pending_actions WHERE id = ? AND user_id = ? AND kind = 'route'")
+    .bind(id, userId)
+    .first<Record<string, unknown>>();
+  if (!r) return null;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(String(r.payload_json ?? "{}"));
+  } catch {
+    return null;
+  }
+  const p = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+  const u = p.upload && typeof p.upload === "object" ? (p.upload as Record<string, unknown>) : {};
+  const b64 = typeof u.b64 === "string" ? u.b64 : "";
+  return b64 ? { fileName: typeof u.fileName === "string" ? u.fileName : "file", mime: typeof u.mime === "string" ? u.mime : "", b64 } : null;
+}
+
 /** How a confirmed action ended ('done' / 'failed'), for the admin page. */
 export async function finishPendingAction(db: Db, id: string, outcome: "done" | "failed" | "escalated", note: string): Promise<void> {
   await db.prepare("UPDATE mcp_pending_actions SET outcome = ?, outcome_note = ? WHERE id = ?").bind(outcome, note.slice(0, 300), id).run();
@@ -560,15 +625,6 @@ export async function openBulkChange(db: Db, id: string, userId: number, sinceMs
     .first<Record<string, unknown>>();
   const row = r ? pendingFromRow(r) : null;
   return row?.payload.bulk === true ? row : null;
-}
-
-/** What this person confirmed in the last 24 hours, as the daily cap counts it: one per change, one per 10 rows of a bulk change. */
-export async function confirmedLastDay(db: Db, userId: number): Promise<number> {
-  const r = await db
-    .prepare("SELECT COALESCE(SUM(weight), 0) AS n FROM mcp_pending_actions WHERE user_id = ? AND used_at > ? AND outcome NOT IN ('cancelled', 'escalated', 'rejected')")
-    .bind(userId, new Date(Date.now() - 24 * 3600_000).toISOString())
-    .first<Record<string, unknown>>();
-  return Number(str(r ?? {}, "n") || 0);
 }
 
 

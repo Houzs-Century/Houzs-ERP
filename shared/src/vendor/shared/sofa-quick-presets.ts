@@ -22,7 +22,7 @@
 // config.
 // ----------------------------------------------------------------------------
 
-import type { SofaPriceTier } from './sofa-combo-pricing';
+import type { MfgFabricTier } from './mfg-pricing';
 
 export type SofaQuickPreset = {
   id: string;
@@ -30,7 +30,7 @@ export type SofaQuickPreset = {
   modules: string[];
   sortOrder?: number;
   active?: boolean;
-  defaultTier?: SofaPriceTier;
+  defaultTier?: MfgFabricTier;
 };
 
 /** Migration-period fallback: the 11 hardcoded ids that used to live in

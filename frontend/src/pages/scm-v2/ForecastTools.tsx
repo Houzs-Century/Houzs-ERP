@@ -8,6 +8,7 @@ import { ReportSwitch, ReportTool, ReportToolbar, Segmented } from './reports/re
 import { CodesSwitch, LevelTool, useShowCodes } from './reports/statementTools';
 import { useReportTree, type Level } from './ReportLayoutTree';
 import { MODES, type Mode } from './departmentPnlParts';
+import { BESIDE, pastMonths } from './forecastCompare';
 import { ALL_DEPARTMENTS, ASK_A_NUMBER } from './forecastPerformanceView';
 import { monthsWithin } from './forecastTable';
 import f from './reports/Forecast.module.css';
@@ -17,7 +18,8 @@ const PRESETS: readonly RangePresetKey[] = ['wholeMonth', 'nextMonth', 'wholeQua
 
 /** The Department P&L's tools on the forecast (owner 2026-12-21), the same on both its views and every department: the
  *  months shown (`from` and `to` are days, both empty for every month), added up or month by month, the % beside, the codes,
- *  how far the groups stand open. The address keeps the first three; `reveal` brings a month of a department into view. */
+ *  how far the groups stand open. The address keeps the first three; `reveal` brings a month of a department into view, one
+ *  gone by before `current` with Actual beside it. */
 export type ForecastTools = {
   from: string; to: string; setRange: (from: string, to: string) => void;
   mode: Mode; setMode: (mode: Mode) => void;
@@ -25,7 +27,7 @@ export type ForecastTools = {
   showCodes: boolean; setShowCodes: (on: boolean) => void;
   level: Level; setLevel: (level: Level) => void;
   fold: GridFold;
-  reveal: (month: string, dept: string) => void;
+  reveal: (month: string, dept: string, current: string) => void;
 };
 export function useForecastTools(): ForecastTools {
   const [params, setParams] = useSearchParams();
@@ -44,7 +46,11 @@ export function useForecastTools(): ForecastTools {
     mode: params.get('fm') === 'whole' ? 'single' : 'months', setMode: (mode) => put({ fm: mode === 'single' ? 'whole' : null }),
     showPct: params.get('fpct') !== '0', setShowPct: (on) => put({ fpct: on ? null : '0' }),
     showCodes, setShowCodes, level, setLevel, fold: { level, open, toggle },
-    reveal: (month, dept) => put({ fm: null, fdept: dept === ALL_DEPARTMENTS ? null : dept, ...(monthsWithin([month], from, to).length > 0 ? {} : { ffrom: null, fto: null }) }),
+    reveal: (month, dept, current) => {
+      const gone = month < current;
+      const inView = (gone ? pastMonths(current, from, to) : monthsWithin([month], from, to)).includes(month);
+      put({ fm: null, fdept: dept === ALL_DEPARTMENTS ? null : dept, ...(gone ? { [BESIDE]: null } : {}), ...(inView ? {} : { ffrom: gone ? `${month}-01` : null, fto: null }) });
+    },
   };
 }
 

@@ -154,7 +154,7 @@ describe('mfg PO create — cross-company SO line link', () => {
   });
 
   test("A cannot create a PO linked to B's SO line, and B's po_qty_picked stays 0", async () => {
-    const t = { mfg_sales_order_items: soItems() };
+    const t = { mfg_sales_order_items: soItems(), warehouses: [{ id: 'wh-1', company_id: CO_A }] };
     const res = await jsonPost(harness(t, CO_A).app, '/mfg-pos', body('so-b'));
     expect(res.status).toBe(404);
     expect((await res.json() as Row).error).toBe('so_line_not_found');

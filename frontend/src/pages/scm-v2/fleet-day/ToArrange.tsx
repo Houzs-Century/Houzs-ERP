@@ -10,6 +10,8 @@ import type { DriverRow } from '../../../vendor/scm/lib/drivers-queries';
 import type { HelperRow } from '../../../vendor/scm/lib/helpers-queries';
 import { slotLabelOf } from '../../../vendor/scm/lib/fleet-day-cards';
 import { latestLiveDoId } from './board-data';
+import { DayListMessage } from './Panels';
+import type { DayLoad } from './useLastMileDay';
 import { addressOnce } from '../../../vendor/scm/lib/address-once';
 import { jobRefOf, LEG_LABEL } from '../../../vendor/scm/lib/delivery-job';
 import { toArrangeActionOf, toArrangeNeedsLorry, toArrangeSlotTarget, type ToArrangeNames } from './to-arrange-assign';
@@ -38,9 +40,11 @@ export function toArrangeDocNo(o: Pick<PlanningOrder, 'row_type' | 'so_doc_no' |
  *  crew and an optional custom slot. Service-case legs, DP jobs and project
  *  setup / dismantle jobs with no lorry are assigned the same way. */
 export function ToArrangeTab({
-  orders, date, drivers, helpers, lorries, salespersonOf, onAssigned,
+  orders, load, onRetry, date, drivers, helpers, lorries, salespersonOf, onAssigned,
 }: {
   orders: PlanningOrder[];
+  load: DayLoad;
+  onRetry: () => void;
   date: string;
   drivers: DriverRow[];
   helpers: HelperRow[];
@@ -156,7 +160,9 @@ export function ToArrangeTab({
       </div>
 
       {orders.length === 0 ? (
-        <div className="rounded-md border border-border bg-surface p-4 text-center text-[12.5px] text-ink-muted">Every order due this day is on a lorry.</div>
+        <div className="rounded-md border border-border bg-surface p-2">
+          <DayListMessage load={load} empty="Every order due this day is on a lorry." failed="Couldn't load this day's orders. Some may still need a lorry." onRetry={onRetry} />
+        </div>
       ) : (
         <div className="overflow-x-auto rounded-md border border-border bg-surface">
           <table className="w-full border-collapse">

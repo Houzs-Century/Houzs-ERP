@@ -18,8 +18,8 @@ const LABEL: React.CSSProperties = {
 };
 const MUTED: React.CSSProperties = { fontSize: 12, color: "var(--hz-c-ink-soft)" };
 function pillStyle(status: PosReceiptStatus): React.CSSProperties {
-  if (status === "VOID") return { background: "var(--hz-dk-err-bg, #f9dede)", color: "#9b2c2c" };
-  if (status === "RETURN") return { background: "var(--hz-dk-surface-2, #dbeefb)", color: "#0b6b8f" };
+  if (status === "VOID") return { background: "var(--hz-dk-err-bg, #f9dede)", color: "var(--hz-dk-err, #9b2c2c)" };
+  if (status === "RETURN") return { background: "var(--hz-dk-surface-2, #dbeefb)", color: "var(--hz-dk-learning, #0b6b8f)" };
   return { background: "var(--hz-dk-synced-bg, #d9f0e4)", color: "var(--hz-c-primary)" };
 }
 
@@ -57,13 +57,13 @@ export function MobilePmsPosSales({ query }: { query: ReturnType<typeof useMobil
         </div>
       )}
       {isPending && <div style={MUTED}>Loading POS sales…</div>}
-      {error && <div style={{ ...MUTED, color: "#9b2c2c" }}>{error instanceof Error ? error.message : "Could not load POS sales."}</div>}
-      {data && rows.length === 0 && <div style={MUTED}>No POS sales yet. Bills appear once a booth terminal syncs.</div>}
+      {error && <div style={{ ...MUTED, color: "var(--hz-dk-err, #9b2c2c)" }}>{error instanceof Error ? error.message : "Could not load POS sales."}</div>}
+      {data && rows.length === 0 && <div style={MUTED}>No POS sales yet. Bills appear once a booth till sends them.</div>}
       {rows.map((r) => {
         const status = posReceiptStatusLabel(r);
         const isOpen = open === r.id;
         return (
-          <div key={r.id} style={{ borderTop: "1px solid #e6e8e1", padding: "6px 0" }} onClick={() => setOpen(isOpen ? null : r.id)}>
+          <div key={r.id} style={{ borderTop: "1px solid var(--hz-dk-border, #e6e8e1)", padding: "6px 0" }} onClick={() => setOpen(isOpen ? null : r.id)}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
               <span className="mono" style={{ fontWeight: 700, color: "var(--hz-c-primary)" }}>{r.receipt_no}</span>
               <span style={{ ...pillStyle(status), fontSize: 9, fontWeight: 700, borderRadius: 999, padding: "1px 6px" }}>{status}</span>
@@ -85,11 +85,11 @@ export function MobilePmsPosSales({ query }: { query: ReturnType<typeof useMobil
                       <span className="mono" style={{ color: "var(--hz-c-ink-soft)" }}>{l.item_code}</span> {l.description}
                     </span>
                     <span className="mono">{l.qty} {l.uom}</span>
-                    <span className="mono" style={{ color: l.disc_label !== "--" ? "#8a4e0e" : "var(--hz-c-ink-soft)" }}>{l.disc_label}</span>
+                    <span className="mono" style={{ color: l.disc_label !== "--" ? "var(--hz-dk-warning-text, #8a4e0e)" : "var(--hz-c-ink-soft)" }}>{l.disc_label}</span>
                     <span className="money">{fmtSen(l.amount_sen)}</span>
                   </div>
                 ))}
-                {status === "VOID" && <div style={{ color: "#9b2c2c" }}>Void: {r.void_reason || "no reason"}</div>}
+                {status === "VOID" && <div style={{ color: "var(--hz-dk-err, #9b2c2c)" }}>Void: {r.void_reason || "no reason"}</div>}
               </div>
             )}
           </div>

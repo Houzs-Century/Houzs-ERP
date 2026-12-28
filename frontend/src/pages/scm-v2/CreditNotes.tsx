@@ -122,6 +122,8 @@ const DEBIT_HINT: Record<NoteSide, string> = {
   AP: 'Supplier DN: we owe the supplier more — a bill of its own kind, paid through an AP Payment.',
 };
 
+const PHONE_LINES = 'max-sm:block max-sm:[&_thead]:hidden max-sm:[&_tbody]:block max-sm:[&_tr]:block max-sm:[&_td]:block max-sm:[&_td]:!min-w-0 max-sm:[&_td]:!text-left max-sm:[&_td[data-label]]:before:block max-sm:[&_td[data-label]]:before:content-[attr(data-label)] max-sm:[&_input:not([type=number])]:!w-full max-sm:[&_input:not([type=number])]:!min-w-0';
+
 function SegTabs<T extends string>({ label, tabs, value, onChange }: { label: string; tabs: Array<{ key: T; text: string }>; value: T; onChange: (key: T) => void }) {
   return (
     <div role="tablist" aria-label={label} style={{ display: 'inline-flex', border: '1px solid var(--border-weak, #e3e1da)', borderRadius: 6, overflow: 'hidden' }}>
@@ -295,7 +297,7 @@ export const CreditNotes = ({ side = 'AR' }: { side?: NoteSide }) => {
   return (
     <div className="space-y-4">
       <PageHeader eyebrow={side === 'AP' ? 'Finance · Money out' : 'Finance · Money in'} title={page.title}
-        description={page.description}
+        info={page.description}
         actions={side === 'AP' && view !== 'debit' ? (
           <>
             <input ref={scanRef} type="file" multiple accept={PV_FILE_ACCEPT} style={{ display: 'none' }} aria-label="Supplier credit note pages"
@@ -656,23 +658,23 @@ export const NoteForm = ({ mode, id, kinds, initial, scan, scanFiles, inline = f
           </Field>
         </div>
 
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }} className={PHONE_LINES}>
           <thead><tr><th style={th}>Description</th><th style={th}>{v.kind === 'OCN' ? 'Account (each line names one)' : 'Account (blank = the kind\'s default)'}</th>{withEvents && <th style={th}>Event</th>}{fromReturn && <th style={{ ...th, textAlign: 'right' }}>Units</th>}<th style={{ ...th, textAlign: 'right' }}>Amount (RM)</th><th style={th} /></tr></thead>
           <tbody>
             {v.lines.map((l) => (
               <tr key={l.rid}>
-                <td style={td}><input data-upper value={l.description} onChange={(e) => setLine(l.rid, { description: e.target.value })} aria-label={`Line ${l.rid} description`} style={{ ...input, minWidth: 220 }} /></td>
-                <td style={td}><AccountSelect accounts={leaves} value={l.accountCode} onChange={(code) => setLine(l.rid, { accountCode: code })} placeholder={blankAccount} /></td>
+                <td style={td} data-label="Description"><input data-upper value={l.description} onChange={(e) => setLine(l.rid, { description: e.target.value })} aria-label={`Line ${l.rid} description`} style={{ ...input, minWidth: 220 }} /></td>
+                <td style={td} data-label="Account"><AccountSelect accounts={leaves} value={l.accountCode} onChange={(code) => setLine(l.rid, { accountCode: code })} placeholder={blankAccount} /></td>
                 {/* The event the line's money is for (owner 2026-10-22). Credited
                     against an AP invoice, a blank line takes the invoice's. */}
                 {withEvents && (
-                  <td style={{ ...td, minWidth: 220 }}>
+                  <td style={{ ...td, minWidth: 220 }} data-label="Event">
                     <EventSelect value={l.projectId} around={v.noteDate || null} onChange={(id) => setLine(l.rid, { projectId: id })}
                       placeholder={v.creditedDoc?.kind === 'API' ? '— the AP invoice’s event —' : '— No event —'} aria-label={`Line ${l.rid} event`} />
                   </td>
                 )}
                 {fromReturn && (
-                  <td style={{ ...td, ...num }}>
+                  <td style={{ ...td, ...num }} data-label="Units">
                     {l.ret ? (
                       <input type="number" min={1} max={l.ret.maxQty ?? undefined} step={1} value={l.ret.qty} disabled={l.ret.maxQty == null}
                         onChange={(e) => setReturnQty(l, Math.max(1, Math.min(l.ret?.maxQty ?? Infinity, Math.floor(Number(e.target.value) || 1))))}
@@ -681,7 +683,7 @@ export const NoteForm = ({ mode, id, kinds, initial, scan, scanFiles, inline = f
                     {l.ret?.maxQty != null && <div style={soft}>of {l.ret.maxQty}</div>}
                   </td>
                 )}
-                <td style={{ ...td, ...num }}><input type="text" inputMode="decimal" value={l.amountRm} onChange={(e) => setLine(l.rid, { amountRm: e.target.value })} aria-label={`Line ${l.rid} amount`} style={{ ...input, minWidth: 120, textAlign: 'right' }} /></td>
+                <td style={{ ...td, ...num }} data-label="Amount (RM)"><input type="text" inputMode="decimal" value={l.amountRm} onChange={(e) => setLine(l.rid, { amountRm: e.target.value })} aria-label={`Line ${l.rid} amount`} style={{ ...input, minWidth: 120, textAlign: 'right' }} /></td>
                 <td style={td}>
                   {v.lines.length > 1 && (
                     <button type="button" onClick={() => setV({ ...v, lines: v.lines.filter((x) => x.rid !== l.rid) })} aria-label={`Remove line ${l.rid}`} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--fg-muted)' }}><X size={14} /></button>

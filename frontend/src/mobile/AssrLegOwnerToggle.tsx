@@ -1,10 +1,10 @@
 import { useOptimisticChoice } from "../hooks/useOptimisticChoice";
 
-const INK_SEC = "#3f463a";
-const BROWN = "#a16a2e";
-const BROWN_SOFT = "#f6efd9";
-const BROWN_FG = "#8a6a2e";
-const LINE = "#d6d9d2";
+const INK_SEC = "var(--hz-dk-ink-secondary, #3f463a)";
+const BROWN = "var(--hz-dk-accent, #a16a2e)";
+const BROWN_SOFT = "var(--hz-dk-warning-bg, #f6efd9)";
+const BROWN_FG = "var(--hz-dk-accent, #8a6a2e)";
+const LINE = "var(--hz-dk-border, #d6d9d2)";
 
 export type LegOwnerOption = { v: string; label: string };
 

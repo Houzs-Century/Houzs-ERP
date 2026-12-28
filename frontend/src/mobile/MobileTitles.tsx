@@ -140,7 +140,7 @@ function TitleList({
                         letterSpacing: ".06em",
                         textTransform: "uppercase",
                         color: p.source === "row" ? "var(--teal)" : "var(--mut)",
-                        background: p.source === "row" ? "#e4f1ef" : "#efece4",
+                        background: p.source === "row" ? "var(--hz-dk-primary-soft, #e4f1ef)" : "var(--hz-dk-warning-bg, #efece4)",
                         borderRadius: 999,
                         padding: "2px 6px",
                       }}

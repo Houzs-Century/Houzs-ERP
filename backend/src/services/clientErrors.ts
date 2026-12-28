@@ -1,102 +1,30 @@
 import type { Env } from "../types";
-import { sendEmail, publicUrl } from "./email";
-
-
-const DIGEST_TO = "hello@houzscentury.com";
+import { todayMyt } from "../scm/lib/my-time";
+import { fmtDate } from "../scm/shared/format";
+import { postPersonalNotice } from "./personalNotice";
+import { usersOnDeskFor } from "./permissionHolders";
 
 const RETENTION_DAYS = 90;
 
-interface DigestRow {
-  message: string;
-  route: string;
-  build_id: string;
-  n: number;
-  affected_users: number;
-  last_seen_at: string;
-}
-
-function escapeHtml(s: string): string {
-  return String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-export function clientErrorDigestHtml(p: {
-  rows: DigestRow[];
-  totalErrors: number;
-  totalOccurrences: number;
-  link: string;
-}): string {
-  const tr = p.rows
-    .map(
-      (r) =>
-        `<tr>` +
-        `<td style="padding:6px 10px;border-bottom:1px solid #eee;color:#222;max-width:320px;word-break:break-word">${escapeHtml(r.message)}</td>` +
-        `<td style="padding:6px 10px;border-bottom:1px solid #eee;color:#555;font-family:monospace;font-size:12px">${escapeHtml(r.route || "-")}</td>` +
-        `<td style="padding:6px 10px;border-bottom:1px solid #eee;color:#222;text-align:right;font-weight:600">${r.n}</td>` +
-        `<td style="padding:6px 10px;border-bottom:1px solid #eee;color:#222;text-align:right">${r.affected_users}</td>` +
-        `</tr>`,
-    )
-    .join("");
-  return `
-    <div style="font-family:system-ui,Segoe UI,Roboto,sans-serif;max-width:640px;margin:0 auto;padding:24px;color:#222">
-      <h2 style="margin:0 0 4px">Client errors -- last 24 hours</h2>
-      <p style="margin:0 0 16px;color:#777">${p.totalErrors} distinct error(s), ${p.totalOccurrences} occurrence(s). Top ${p.rows.length} by count:</p>
-      <table style="border-collapse:collapse;width:100%">
-        <thead>
-          <tr style="text-align:left;color:#777;font-size:12px;text-transform:uppercase">
-            <th style="padding:6px 10px;border-bottom:2px solid #ddd">Message</th>
-            <th style="padding:6px 10px;border-bottom:2px solid #ddd">Route</th>
-            <th style="padding:6px 10px;border-bottom:2px solid #ddd;text-align:right">Count</th>
-            <th style="padding:6px 10px;border-bottom:2px solid #ddd;text-align:right">Users</th>
-          </tr>
-        </thead>
-        <tbody>${tr}</tbody>
-      </table>
-      <p style="margin:24px 0">
-        <a href="${escapeHtml(p.link)}"
-           style="display:inline-block;padding:12px 22px;background:#a16a2e;color:#fff;border-radius:6px;text-decoration:none;font-weight:600">
-          Open System Health
-        </a>
-      </p>
-      <p style="color:#777;font-size:12px">
-        Automated daily digest from the self-hosted client error reporter. Stacks
-        and per-user detail are in the client_errors table / System Health page.
-      </p>
-    </div>`;
-}
-
+/**
+ * Daily: one in-app notice to the IT desk when the last 24 hours had screen
+ * crashes (count and the three worst screens), then the retention sweep.
+ */
 export async function runClientErrorDigest(
   env: Env,
-): Promise<{ sent: number; errors: number; occurrences: number; purged: number }> {
+): Promise<{ told: number; occurrences: number; purged: number }> {
   const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
   const res = await env.DB.prepare(
-    `SELECT MAX(message) AS message,
-            MAX(route) AS route,
-            MAX(build_id) AS build_id,
-            SUM(count) AS n,
-            COUNT(DISTINCT user_id) AS affected_users,
-            MAX(last_seen_at) AS last_seen_at
+    `SELECT route, SUM(count) AS n
        FROM client_errors
       WHERE last_seen_at >= ?
-      GROUP BY dedup_hash
-      ORDER BY n DESC
-      LIMIT 10`,
+      GROUP BY route
+      ORDER BY n DESC`,
   )
     .bind(cutoff)
-    .all<DigestRow & { n: number | string; affected_users: number | string }>();
-
-  const rows: DigestRow[] = (res.results ?? []).map((r) => ({
-    message: String(r.message ?? ""),
-    route: String(r.route ?? ""),
-    build_id: String(r.build_id ?? ""),
-    n: Number(r.n),
-    affected_users: Number(r.affected_users),
-    last_seen_at: String(r.last_seen_at ?? ""),
-  }));
+    .all<{ route: string | null; n: number | string }>();
+  const screens = (res.results ?? []).map((r) => ({ route: r.route || "unknown screen", n: Number(r.n) }));
 
   let purged = 0;
   try {
@@ -109,38 +37,25 @@ export async function runClientErrorDigest(
     console.error("[client-errors] retention sweep failed", e);
   }
 
-  if (rows.length === 0) return { sent: 0, errors: 0, occurrences: 0, purged };
+  const occurrences = screens.reduce((sum, r) => sum + r.n, 0);
+  if (occurrences === 0) return { told: 0, occurrences, purged };
 
-  let errors = rows.length;
-  let occurrences = rows.reduce((s, r) => s + r.n, 0);
-  try {
-    const tot = await env.DB.prepare(
-      `SELECT COUNT(DISTINCT dedup_hash) AS e, SUM(count) AS o
-         FROM client_errors WHERE last_seen_at >= ?`,
-    )
-      .bind(cutoff)
-      .first<{ e: number | string; o: number | string }>();
-    if (tot) {
-      errors = Number(tot.e) || errors;
-      occurrences = Number(tot.o) || occurrences;
-    }
-  } catch {
-  }
+  const day = todayMyt();
+  const already = await env.DB.prepare(
+    `SELECT id FROM announcements WHERE source = 'screen_crashes' AND created_at >= ? LIMIT 1`,
+  )
+    .bind(new Date(`${day}T00:00:00+08:00`).toISOString())
+    .first<{ id: string }>();
+  const { userIds } = already ? { userIds: [] } : await usersOnDeskFor(env, "it.view");
+  if (userIds.length === 0) return { told: 0, occurrences, purged };
 
-  const subject = `[Houzs ERP] Client errors -- ${errors} distinct, ${occurrences} occurrence(s) in 24h`;
-  const html = clientErrorDigestHtml({
-    rows,
-    totalErrors: errors,
-    totalOccurrences: occurrences,
-    link: publicUrl(env, "/system-health"),
+  const worst = screens.slice(0, 3).map((r) => `${r.route} (${r.n} time(s))`).join(", ");
+  await postPersonalNotice(env, {
+    userIds,
+    category: "WARNING",
+    title: `Screen crashes, ${fmtDate(day)}`,
+    body: `${occurrences} screen crash(es) in the last 24 hours. Most on: ${worst}. Open System Health in the menu to see them.`,
+    source: "screen_crashes",
   });
-
-  const result = await sendEmail(env, {
-    to: DIGEST_TO,
-    subject,
-    html,
-    purpose: "client_error_digest",
-  });
-
-  return { sent: result.status === "sent" ? 1 : 0, errors, occurrences, purged };
+  return { told: userIds.length, occurrences, purged };
 }

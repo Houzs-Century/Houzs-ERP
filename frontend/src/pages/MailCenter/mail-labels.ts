@@ -51,6 +51,6 @@ export function chipStyle(color: string): {
   const b = int & 0xff;
   return {
     backgroundColor: `rgba(${r}, ${g}, ${b}, 0.12)`,
-    color: `#${m[1]}`,
+    color: `color-mix(in srgb, var(--hz-dk-ink, #${m[1]}) 45%, #${m[1]})`,
   };
 }

@@ -37,7 +37,7 @@ export function ForecastGridBox({ kind, typed, shows, counts, amountOnly, label,
   return (
     <input
       type="text" inputMode="decimal" aria-label={label} aria-invalid={bad} data-cell={cellKey} title={bad ? ASK_A_NUMBER : title ?? undefined}
-      className={`${f.box} ${kind === 'percent' ? f.pctBox : f.fill} ${look}`}
+      className={`${f.box} ${f.boxOpen} ${kind === 'percent' ? f.pctBox : f.fill} ${look}`}
       value={text ?? unread ?? rest} placeholder={shows === null ? '' : inPlace(kind, shows)}
       onClick={(e) => { if (text === null) e.currentTarget.select(); }}
       onChange={(e) => setText(e.target.value)}

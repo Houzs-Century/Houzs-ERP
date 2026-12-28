@@ -1,6 +1,6 @@
 
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ImagePlus, Save, Store, Trash2, Wand2, X, Power, PowerOff } from 'lucide-react';
 import { LazySlot } from '../../components/LazySlot';
@@ -325,7 +325,7 @@ export const ProductModelDetail = ({
                 <X {...ICON} /> Close
               </button>
             ) : (
-              <Link to="/scm/product-models" className={BACK_LINK}>
+              <Link data-phone-title="" to="/scm/product-models" className={BACK_LINK}>
                 <ArrowLeft {...ICON} /> Product Models
               </Link>
             )}

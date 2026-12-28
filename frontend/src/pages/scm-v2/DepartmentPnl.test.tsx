@@ -133,7 +133,7 @@ describe('All departments', () => {
     expect(figures(table, 'NET PROFIT')).toEqual(['(3,375.00)']);
     expect(within(table).queryByText('G&A — 5% of sales excluding service')).toBeNull();
     expect(within(table).queryByText('Total charges between departments')).toBeNull();
-    expect(screen.queryByText(/Closing stock is what the shelves hold now/)).toBeNull();
+    expect(screen.queryByText(/Stock is not closed for this period yet/)).toBeNull();
     expect(screen.getByText(/No department yet: 900-U014 · UPKEEP OF LORI - VRH 9058 \(200\.00\) — .* until then it is in the Total but in no department\./)).toBeTruthy();
     const tiles = screen.getByRole('group', { name: 'All departments totals' });
     expect(within(tiles).getByText('43,000')).toBeTruthy();

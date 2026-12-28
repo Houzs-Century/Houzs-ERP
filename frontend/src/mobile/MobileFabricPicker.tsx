@@ -55,7 +55,7 @@ export function MobileFabricPicker({ itemCode, fabricSeries, current, onPick, on
 
         <div style={{ padding: "0 14px 10px", flex: "none" }}>
           <div className="searchbar">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Type 2+ chars — fabric code or colour" autoFocus />
           </div>
         </div>
@@ -97,7 +97,7 @@ export function MobileFabricPicker({ itemCode, fabricSeries, current, onPick, on
                       {fabricColourMeta(series, c.colourId, c.label)}
                     </span>
                   </span>
-                  {on && <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><path d="M20 6 9 17l-5-5" /></svg>}
+                  {on && <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><path d="M20 6 9 17l-5-5" /></svg>}
                 </button>
               );
             })
@@ -121,13 +121,13 @@ export function FabricField({ value, colourLabel, invalid, onOpen }: {
         style={{
           textAlign: "left", fontFamily: "inherit", cursor: "pointer", display: "flex",
           alignItems: "center", gap: 8, background: "var(--hz-c-surface)",
-          ...(invalid ? { borderColor: "#b23a3a", boxShadow: "0 0 0 2px rgba(178,58,58,.12)" } : null),
+          ...(invalid ? { borderColor: "var(--hz-dk-err, #b23a3a)", boxShadow: "0 0 0 2px rgba(178,58,58,.12)" } : null),
         }}
       >
         <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: value ? "var(--hz-c-ink)" : "var(--hz-c-ink-soft)", fontWeight: value ? 700 : 400 }}>
           {value ? (name ? `${value} — ${name}` : value) : "Select fabric…"}
         </span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
       </button>
     </Field>
   );

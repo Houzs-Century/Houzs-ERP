@@ -116,6 +116,28 @@ beforeEach(() => { tables = world(); });
 const post = (app: Hono, path: string, body?: unknown) =>
   app.request(path, { method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) });
 
+describe('a chart refusal at posting is a sentence, not a server fault', () => {
+  test('an account that became a header answers 409 and says what to do', async () => {
+    tables.payment_voucher_lines = [{ pv_id: 'pv-1', line_no: 1, description: 'bank', debit_account_code: '310-0100', amount_sen: 50_000 }];
+    tables.accounts = [
+      { company_id: CO, account_code: '330-0000', parent_code: null, is_active: true },
+      { company_id: CO, account_code: '310-0100', parent_code: null, is_active: true },
+      { company_id: CO, account_code: '310-0061', parent_code: '310-0100', is_active: true },
+    ];
+    const app = makeApp(tables, FULL);
+    await post(app, '/pv/pv-1/submit');
+    await post(app, '/pv/pv-1/check');
+    const res = await post(app, '/pv/pv-1/approve');
+    expect(res.status).toBe(409);
+    const body = await res.json() as { error: string; message: string };
+    expect(body.error).toBe('account_invalid');
+    expect(body.message).toContain('310-0100 is a parent header');
+    expect(body.message).toContain('approve it again');
+    expect(body.message.length).toBeLessThan(200);
+    expect(tables.journal_entries).toHaveLength(0);
+  });
+});
+
 describe('the cycle moves the marks and writes the trail', () => {
   test('prepare stamps who; check stamps the first yes; approve stamps the second AND walks into post', async () => {
     const app = makeApp(tables, FULL);

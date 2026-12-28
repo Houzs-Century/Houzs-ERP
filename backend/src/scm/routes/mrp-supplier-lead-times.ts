@@ -33,12 +33,12 @@ export const mrpSupplierLeadTimes = new Hono<{ Bindings: Env; Variables: Variabl
 mrpSupplierLeadTimes.use('*', supabaseAuth);
 
 const putSchema = z.object({
-  supplierId: z.string().uuid(),
+  supplierId: z.guid(),
   category: z.string().regex(LEAD_CATEGORY_RE),
   leadDays: z.number().int().min(0),
 });
 const deleteSchema = z.object({
-  supplierId: z.string().uuid(),
+  supplierId: z.guid(),
   category: z.string().regex(LEAD_CATEGORY_RE),
 });
 

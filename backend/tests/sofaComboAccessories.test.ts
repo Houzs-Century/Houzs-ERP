@@ -135,8 +135,8 @@ describe('inclusive combo price on a sofa group', () => {
   ];
   const pricing = (overrides: Partial<SofaProductPricing> = {}): SofaProductPricing => ({
     compartments: [
-      { compartmentId: '2NA', active: true, priceSen: 75_000 },
-      { compartmentId: '1NA', active: true, priceSen: 20_000 },
+      { compartmentId: '2NA', active: true, priceSen: 75_000, tierPricesSen: { PRICE_1: 75_000 } },
+      { compartmentId: '1NA', active: true, priceSen: 20_000, tierPricesSen: { PRICE_1: 20_000 } },
     ], bundles: [], reclinerUpgradeSen: 0, combos: [combo()],
     baseModel: '8210', fabricTier: 'PRICE_1', accessories: [piece('one'), piece('two'), piece('extra')],
     ...overrides,
@@ -146,7 +146,7 @@ describe('inclusive combo price on a sofa group', () => {
     const result = computeSofaPrice(cells, '24', pricing());
     expect(result.total).toBe(132_575);
     expect(result.groups[0]).toMatchObject({
-      basis: 'combo', comboId: 'inclusive', comboPrice: 112_575,
+      basis: 'combo', comboIds: ['inclusive'], comboPrice: 112_575,
       comboSubsetALaCarte: 125_100, comboExtrasALaCarte: 20_000,
       comboMatchedCellIds: ['a'], comboMatchedAccessoryIds: ['one', 'two'],
     });

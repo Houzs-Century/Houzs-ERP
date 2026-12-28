@@ -36,8 +36,8 @@ export function MobilePmsSalesOrders({
   let gap: { text: string; color: string } | null = null;
   if (s?.notOpenedRm != null) {
     const pct = s.notOpenedPct != null ? ` (${Math.abs(s.notOpenedPct)}%)` : "";
-    if (s.notOpenedRm > 0) gap = { text: `Not yet opened ${formatCurrency(s.notOpenedRm)}${pct}`, color: "#8a4e0e" };
-    else if (s.notOpenedRm < 0) gap = { text: `Orders exceed final total by ${formatCurrency(-s.notOpenedRm)}${pct}`, color: "#0b6b8f" };
+    if (s.notOpenedRm > 0) gap = { text: `Not yet opened ${formatCurrency(s.notOpenedRm)}${pct}`, color: "var(--hz-dk-warning-text, #8a4e0e)" };
+    else if (s.notOpenedRm < 0) gap = { text: `Orders exceed final total by ${formatCurrency(-s.notOpenedRm)}${pct}`, color: "var(--hz-dk-learning, #0b6b8f)" };
     else gap = { text: "Opened orders match the final total", color: "var(--hz-c-primary)" };
   }
 
@@ -67,7 +67,7 @@ export function MobilePmsSalesOrders({
       {isPending ? (
         <div style={MUTED}>Loading sales orders…</div>
       ) : error ? (
-        <div style={{ fontSize: 12, color: "#b42318" }}>{error instanceof Error ? error.message : "Could not load sales orders."}</div>
+        <div style={{ fontSize: 12, color: "var(--hz-dk-err, #b42318)" }}>{error instanceof Error ? error.message : "Could not load sales orders."}</div>
       ) : rows.length === 0 ? (
         <div style={MUTED}>No sales orders linked to this event were found in the SO module.</div>
       ) : (
@@ -75,7 +75,7 @@ export function MobilePmsSalesOrders({
           {rows.map((r, i) => (
             <div
               key={r.doc_no}
-              style={{ padding: "9px 12px", borderTop: i === 0 ? "none" : "1px solid #eceee9" }}
+              style={{ padding: "9px 12px", borderTop: i === 0 ? "none" : "1px solid var(--hz-dk-border-subtle, #eceee9)" }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <Link
@@ -89,7 +89,7 @@ export function MobilePmsSalesOrders({
               </div>
               <div style={{ ...MUTED, fontSize: 11, marginTop: 2 }}>
                 {r.so_date ? formatDate(r.so_date) : "—"} · {r.ref || "no ref"} · {r.salesperson_name || "—"} · {soStatusLabel(r.status)}
-                {r.balance_sen > 0 && <span style={{ color: "#8a4e0e" }}> · balance {fmtSen(r.balance_sen)}</span>}
+                {r.balance_sen > 0 && <span style={{ color: "var(--hz-dk-warning-text, #8a4e0e)" }}> · balance {fmtSen(r.balance_sen)}</span>}
               </div>
             </div>
           ))}

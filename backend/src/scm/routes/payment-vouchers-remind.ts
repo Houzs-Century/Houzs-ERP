@@ -39,7 +39,7 @@ type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 export const REMIND_EVERY_MS = 60 * 60_000;
 const MAX_IDS = 200;
 /** The bell's tag for these notes. `pv_approval:<company>:<voucher>` opens the
-    voucher; `pv_approval:<company>` opens the checked vouchers
+    voucher; `pv_approval:<company>::<voucher>,<voucher>` opens the checked vouchers
     (frontend components/systemNoticeLink.ts reads it back). */
 export const PV_REMIND_SOURCE = 'pv_approval';
 const APPROVE_KEY = 'scm.payment_voucher.approve';
@@ -100,7 +100,7 @@ export function remindNotice(sender: string, companyId: number, pvs: Pv[]): { ti
   return {
     title: `${sender} asks you to approve ${pvs.length} payment vouchers · ${fmtSen(total)}`,
     body: `${lines.join('\n')}\nOpen the checked vouchers to approve & post.`,
-    source: `${PV_REMIND_SOURCE}:${companyId}`,
+    source: `${PV_REMIND_SOURCE}:${companyId}::${pvs.map((pv) => pv.id).join(',')}`,
   };
 }
 

@@ -9,6 +9,7 @@ import { supabaseAuth } from '../middleware/auth';
 import { canWriteScmConfig } from '../lib/houzs-perms';
 import { activeCompanyId, scopeToCompany,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
+import { patchOf } from '../lib/patch-schema';
 import type { Env, Variables } from '../env';
 
 type AppCtx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -35,7 +36,7 @@ const createSchema = z.object({
   type:                    z.enum(['pwp', 'promo']).default('pwp'),
   active:                  z.boolean().default(true),
 });
-const patchSchema = createSchema.partial();
+const patchSchema = patchOf(createSchema);
 
 function sofaTriggerXorError(
   cat: string | undefined,

@@ -33,7 +33,7 @@ function Thumb({ docNo, itemId, photoKey, onOpen }: {
           display: "inline-flex", alignItems: "center", justifyContent: "center",
           border: "1px solid var(--line2, var(--hz-c-border-subtle))", background: "var(--hz-c-surface-2)",
           fontSize: 10, fontWeight: 700,
-          color: error ? "#b4443a" : "var(--mut2, var(--hz-c-ink-soft))",
+          color: error ? "var(--hz-dk-err, #b4443a)" : "var(--mut2, var(--hz-c-ink-soft))",
         }}
       >
         {error ? "err" : "…"}

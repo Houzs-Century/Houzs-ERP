@@ -25,6 +25,8 @@
    RE-RUN: inert. A charged DO OUT has no shortfall left; a repaired IN has reverses_movement_id set. */
 import postgres from 'postgres';
 import { lotsAboveBalance } from './lib/stock-lots-above-balance.mjs';
+import { doOutReturnedSql } from './lib/do-out-returned-sql.mjs';
+import { pgSslMode } from './lib/pg-ssl-mode.mjs';
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error('need DATABASE_URL'); process.exit(2); }
@@ -40,7 +42,7 @@ if (APPLY && process.env.CONFIRM !== CONFIRM_PHRASE) {
   process.exit(2);
 }
 
-const sql = postgres(DSN, { ssl: 'require', prepare: false, max: 1 });
+const sql = postgres(DSN, { ssl: pgSslMode(DSN), prepare: false, max: 1 });
 
 /** Positions above balance holding a live, non-drop-ship, short DO OUT — the function's own guard set. */
 const DO_BUCKETS = `
@@ -54,9 +56,11 @@ const DO_BUCKETS = `
             FROM pl LEFT JOIN pm USING (warehouse_id, item_code, vk) WHERE pl.lq > GREATEST(COALESCE(pm.bal, 0), 0)),
   shorts AS (
     SELECT m.warehouse_id, m.item_code, COALESCE(m.variant_key, '') AS vk, m.source_doc_no,
-           abs(m.qty) - COALESCE((SELECT sum(c.qty_consumed) FROM scm.inventory_lot_consumptions c WHERE c.movement_id = m.id), 0) AS short
+           abs(m.qty) - COALESCE((SELECT sum(c.qty_consumed) FROM scm.inventory_lot_consumptions c WHERE c.movement_id = m.id), 0)
+             - COALESCE(r.returned_qty, 0) AS short
       FROM scm.inventory_movements m
       JOIN scm.delivery_orders d ON d.id = m.source_doc_id
+      LEFT JOIN (${doOutReturnedSql()}) r ON r.movement_id = m.id
      WHERE m.company_id = $1 AND m.movement_type = 'OUT' AND m.source_doc_type = 'DO'
        AND COALESCE(d.is_dropship, FALSE) = FALSE AND UPPER(COALESCE(d.status::text, '')) <> 'CANCELLED')
   SELECT t.warehouse_id::text AS warehouse_id, w.code AS wh, t.item_code, t.vk, t.bal::int AS bal, t.lq::int AS lq,
@@ -179,7 +183,7 @@ async function main() {
   }
   await sql.end({ timeout: 5 });
 
-  const check = postgres(DSN, { ssl: 'require', prepare: false, max: 1 });
+  const check = postgres(DSN, { ssl: pgSslMode(DSN), prepare: false, max: 1 });
   try {
     note(`\n=== VERIFIED ON A FRESH CONNECTION ===`);
     const overAfter = (await check.unsafe(OVER_OPENED, [CO])).filter((r) => judgeOver(r) === null);

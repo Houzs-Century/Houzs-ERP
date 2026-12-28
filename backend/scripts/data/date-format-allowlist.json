@@ -83,11 +83,6 @@
       "why": "Renders the WEEKDAY NAME only of the Malaysian route day (todayMyt key read at UTC midnight with timeZone UTC, so no device zone can move it); the date beside it comes from fmtDate."
     },
     {
-      "file": "frontend/src/mobile/MobileInbox.tsx",
-      "text": "new Intl.DateTimeFormat(\"en-CA\", {",
-      "why": "ISO VALUE PRODUCER, not a display: en-CA renders YYYY-MM-DD, which is what the date input / API payload wants. Storage stays ISO and is outside this rule. (Separate known bug, unchanged here: en-CA reads the DEVICE clock, so a machine outside GMT+8 produces the wrong Malaysian day — todayMY() is the timezone-stable fix.)"
-    },
-    {
       "file": "frontend/src/mobile/MobileServiceCase.tsx",
       "text": "<EditRow label=\"Scheduled pickup date (ETA)\" type=\"date\" value={get(c, \"customerPickupAt\", \"customer_pickup_at\")} busy={busy} disabled={dis} onSave={(v) => patchCase({ customer_pickup_at: v }, \"Couldn't save pickup date\")} />",
       "why": "A type=\"date\" PROP on a wrapper component (InlineEdit / EditRow / TextInput / Field / RMLikeInput), not a native input. Each of those renders <DateField> for this branch, so the display is DD/MM/YYYY on every machine."
@@ -114,8 +109,13 @@
     },
     {
       "file": "frontend/src/pages/Overview.tsx",
-      "text": "const dateLabel = `${now.toLocaleDateString(\"en-GB\", { weekday: \"long\" })} ${fmtDate(now)}`.toUpperCase();",
+      "text": "<OverviewHero caption={`${now.toLocaleDateString(\"en-GB\", { weekday: \"long\" })}, ${fmtDate(now)}`}>",
       "why": "Renders the WEEKDAY NAME only; the date beside it comes from fmtDate. A weekday is a word by design and carries no day/month ambiguity."
+    },
+    {
+      "file": "frontend/src/pages/Overview.tsx",
+      "text": "<h1 className=\"mt-1 font-display text-[20px] font-semibold leading-tight sm:text-[26px]\">{greeting(now.getHours())}, {name}</h1>",
+      "why": "Picks Good morning / afternoon / evening from the hour on the person's own device. No date is written."
     },
     {
       "file": "frontend/src/pages/projects/calendarParts.tsx",
@@ -386,6 +386,11 @@
       "file": "backend/src/scm/lib/api-quota.ts",
       "text": "const pacificDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' });",
       "why": "Not shown to anyone: it builds the YYYY-MM-DD part of a quota counter key (scm.api_quota_usage.counter) on the US-Pacific day, because Google resets its free Maps quota at US-Pacific midnight."
+    },
+    {
+      "file": "backend/src/services/assrAlerts.ts",
+      "text": "const utcDay = new Date().toISOString().slice(0, 10);",
+      "why": "Not shown to anyone: the SQL lower bound for announcements.created_at, stored as UTC ISO text. The digest runs at 02:00 and 02:30 UTC, so the UTC day and the Malaysia day are the same date there."
     }
   ]
 }

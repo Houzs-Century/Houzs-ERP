@@ -272,3 +272,9 @@
   cursor: pointer;
 }
 .backBtn:hover { background: var(--c-cream); }
+
+/* Repeated after the base rules above, which come later than the first phone block and were winning. */
+@media (max-width: 600px) {
+  .dateRangeRow { grid-template-columns: minmax(0, 1fr); }
+  .filterGridSpan2 { grid-column: auto; }
+}

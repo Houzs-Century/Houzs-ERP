@@ -72,7 +72,7 @@ export async function execIdRestamp(sql, plan, { commit = false, schema = "scm" 
         const consRows = await tx.unsafe(
           `SELECT id::text AS id, source_doc_id::text AS doc_id, movement_id::text AS movement_id
              FROM ${K}
-            WHERE company_id = $1 AND source_doc_type = $2 AND source_doc_no = $3
+            WHERE lot_id IN (SELECT id FROM "${schema}"."inventory_lots" WHERE company_id = $1) AND source_doc_type = $2 AND source_doc_no = $3
               AND source_doc_id::text = ANY($4)
             ORDER BY id`,
           [p.companyId, p.docType, p.docNo, danglingIds],

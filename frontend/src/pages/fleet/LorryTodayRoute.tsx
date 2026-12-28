@@ -149,7 +149,7 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
         />
       ) : (
         <p className="rounded-xl border border-dashed border-[#d9d3c6] px-3 py-2.5 text-[13px] text-ink-muted">
-          The map needs VITE_GOOGLE_MAPS_API_KEY. The facts and stop list still work.
+          The map is not set up yet. Ask IT to add the Google Maps key. The facts and stop list still work.
         </p>
       )}
       {track?.dropsError && <p className="text-[12.5px] text-err">Drop points could not load: {track.dropsError}</p>}

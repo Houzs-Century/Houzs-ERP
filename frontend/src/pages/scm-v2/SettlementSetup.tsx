@@ -72,7 +72,6 @@ export const SettlementSetup = () => {
       <PageHeader
         eyebrow="Finance · Setup"
         title="Recon setup"
-        description="Merchants, banks, statements and voucher numbers"
         actions={(
           <Button variant="secondary" size="sm" onClick={() => navigate('/scm/merchant-recon')}>
             <ArrowLeft {...ICON} /> Merchant reports
@@ -601,7 +600,7 @@ const BankStatementsCard = () => {
         <span className={css.title}>Bank statements</span>
         <span className={sp.cardSub}>Which of this company’s accounts take a statement file, and how each file reads</span>
         <span className={sp.grow} />
-        <button type="button" className={sp.btn} onClick={() => { setError(null); setForm({ ...EMPTY_CONFIG, editing: false }); }}>
+        <button type="button" className={sp.btn} disabled={!cfgQ.data} onClick={() => { setError(null); setForm({ ...EMPTY_CONFIG, editing: false }); }}>
           <Plus size={14} /> Add account
         </button>
       </div>
@@ -737,7 +736,7 @@ const BankRulesCard = () => {
           <thead>
             <tr>
               <th>Acquirer</th>
-              <th>Pattern · regex, any case</th>
+              <th>Text to look for (capitals do not matter)</th>
               <th>Looks in</th>
               <th>Order</th>
               <th>Active</th>

@@ -3,8 +3,16 @@ import { describe, expect, test, vi } from 'vitest';
 
 let source: Record<string, unknown> | undefined;
 let isError = false;
+let perms: string[] = ['*'];
+const reads = vi.fn();
+vi.mock('../../../auth/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 3 }, can: (p: string) => perms.includes('*') || perms.includes(p), pageAccess: () => 'none' }),
+}));
 vi.mock('../lib/payment-voucher-queries', () => ({
-  useRefundSource: () => ({ data: source ? { source } : undefined, isError, isLoading: false }),
+  useRefundSource: () => {
+    reads();
+    return { data: source ? { source } : undefined, isError, isLoading: false };
+  },
 }));
 
 import { RefundsLine } from './RefundsLine';
@@ -32,5 +40,14 @@ describe('RefundsLine', () => {
     source = undefined; isError = true;
     const second = render(<RefundsLine docNo="2990-SO-2607-003" />);
     expect(second.container.innerHTML).toBe('');
+  });
+
+  test('does not ask for refunds for someone outside Supply Chain, whom the read refuses', () => {
+    perms = [];
+    reads.mockClear();
+    const { container } = render(<RefundsLine docNo="2990-SO-2607-004" />);
+    expect(container.innerHTML).toBe('');
+    expect(reads).not.toHaveBeenCalled();
+    perms = ['*'];
   });
 });

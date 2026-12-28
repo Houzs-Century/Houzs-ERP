@@ -68,7 +68,7 @@ describe('the session pass for the TMS', () => {
 
   it('is version 6 and names the companies and the settings right', async () => {
     const pass = await mintSessionPassFor(envWith(granted), USER, TOKEN, NOW);
-    expect(await claimsOf(pass ?? '')).toMatchObject({ v: 6, companies: [HOUZS, C2990], scm_config_writer: false });
+    expect(await claimsOf(pass ?? '')).toMatchObject({ v: 7, companies: [HOUZS, C2990], scm_config_writer: false });
   });
 
   it('gives the settings right to whoever the ERP gives it', async () => {

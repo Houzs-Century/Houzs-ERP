@@ -25,7 +25,9 @@
  * allowed() resolves, so phone and desktop are gated by one declaration.
  * ------------------------------------------------------------------------- */
 
+import { FullPageButton } from "./FullPageButton";
 import { useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import {
   NO_EVENT_REASON_MIN, STAGE, answerText, awaitsFinance, fetchPaymentRequestFileBlobUrl, financeWorking, hasInstalments, isRefundRequest, mayAskBalance, pctOf, refundApprovalText, requestPaid, stageLabel,
   useCreatePaymentRequest, useDeletePaymentRequestFile, usePaymentRequest, usePaymentRequestFiles, usePaymentRequests, useRequestBalance, useReturnPaymentRequest, useUpdatePaymentRequest,
@@ -255,7 +257,7 @@ function RequestDetailScreen({ id, onBack, onEdit, onBalance }: { id: string; on
       )}
       {finance && awaitsFinance(r) && (
         <div style={{ fontSize: 11.5, color: "var(--mut)" }}>
-          {refund ? "Approve it on the computer — Payment Requests › Make refund voucher." : "Answer it on the computer — Payment Requests › Make voucher or Make AP invoice."}
+          {refund ? "Approve it with Make refund voucher." : "Answer it with Make voucher or Make AP invoice."} <FullPageButton to="/scm/payment-requests" />
         </div>
       )}
       {refund && row("Refund on", r.refund_source_doc_no)}
@@ -302,7 +304,7 @@ function RequestDetailScreen({ id, onBack, onEdit, onBalance }: { id: string; on
           {/* 申请一定要有: the last file stays — attach the right one first. */}
           {mayAttach && (files.data?.files ?? []).length > 1 && (
             <button type="button" onClick={() => remove.mutate({ id: r.id, fileId: f.id })} disabled={remove.isPending}
-              style={{ border: "none", background: "none", color: "#a33", fontSize: 12 }}>Remove</button>
+              style={{ border: "none", background: "none", color: "var(--hz-dk-err, #a33)", fontSize: 12 }}>Remove</button>
           )}
         </div>
       ))}
@@ -328,6 +330,7 @@ function RequestFormScreen({ initial, onBack, onDone }: { initial: PaymentReques
   const camRef = useRef<HTMLInputElement>(null);
   const libRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [error, setError] = useState<string | null>(null);
   const [v, setV] = useState<PaymentRequestInput>(() => ({
     payeeName: initial?.payee_name ?? "",
@@ -439,7 +442,7 @@ function RequestFormScreen({ initial, onBack, onDone }: { initial: PaymentReques
           {files.map((f, i) => (
             <div key={`${f.name}-${i}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--hz-c-surface)", borderRadius: 10, fontSize: 12.5 }}>
               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
-              <button type="button" onClick={() => void takeFiles(files.filter((_, k) => k !== i))} style={{ border: "none", background: "none", color: "#a33", fontSize: 12 }}>Remove</button>
+              <button type="button" onClick={() => void takeFiles(files.filter((_, k) => k !== i))} style={{ border: "none", background: "none", color: "var(--hz-dk-err, #a33)", fontSize: 12 }}>Remove</button>
             </div>
           ))}
           <div style={{ display: "flex", gap: 8 }}>
@@ -497,6 +500,7 @@ function BalanceScreen({ request, onBack, onDone }: { request: PaymentRequest; o
   const [dueDate, setDueDate] = useState<string | null>(null);
   const [purpose, setPurpose] = useState(`Balance — ${request.purpose.replace(/^Balance — /, "")}`);
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [error, setError] = useState<string | null>(null);
   const busy = balance.isPending || official.isPending;
   const pctValue = (() => { const n = Number(pct); return pct.trim() !== "" && Number.isFinite(n) && n > 0 && n <= 100 ? n : null; })();

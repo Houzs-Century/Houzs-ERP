@@ -12,24 +12,33 @@ const bill = (docNo: string, date: string, sen: number, over: Partial<DueBill> =
   plannedOn: null, term: { months: 1, flagged: false }, parts: [{ code: '601-0001', name: 'PURCHASES', sen }], ...over,
 });
 
-describe('the bills owed when the month began', () => {
-  test('each in its month on the accounts it was bought on; one past its time in the current month on its own row; beyond the last month left out', () => {
+describe('the bills owed', () => {
+  test("in the current month those owed when it began, each on the accounts it was bought on, one past its time on its own row; in a later month those owed now, the current month's own bills left to its purchases and costs", () => {
+    const owedThen = [
+      bill('B-1', '2026-09-10', 30_000, { dueDate: '2026-10-10' }),
+      bill('B-2', '2026-11-20', 40_000),
+      bill('B-3', '2026-11-25', 50_000, { plannedOn: '2027-01-15' }),
+      bill('B-4', '2026-11-28', 60_000, { dueDate: '2027-04-30' }),
+      bill('B-5', '2026-11-29', 0),
+      bill('B-6', '2026-11-30', 70_000, { supplierCode: '400-S002', term: { months: 1, flagged: true }, parts: [] }),
+      bill('B-7', '2026-11-30', 80_000, { dueDate: '2027-01-31' }),
+    ];
     const { legs, flaggedSuppliers } = openingBillLegs({
-      currentYm: '2026-12', lastYm: '2027-02', ap: AP,
-      bills: [
+      currentYm: '2026-12', lastYm: '2027-02', ap: AP, then: owedThen,
+      now: [
         bill('B-1', '2026-09-10', 30_000, { dueDate: '2026-10-10' }),
-        bill('B-2', '2026-11-20', 40_000),
         bill('B-3', '2026-11-25', 50_000, { plannedOn: '2027-01-15' }),
         bill('B-4', '2026-11-28', 60_000, { dueDate: '2027-04-30' }),
-        bill('B-5', '2026-11-29', 0),
-        bill('B-6', '2026-11-30', 70_000, { supplierCode: '400-S002', term: { months: 1, flagged: true }, parts: [] }),
+        bill('B-7', '2026-11-30', 20_000, { dueDate: '2027-01-31' }),
+        bill('B-8', '2026-12-05', 90_000),
       ],
     });
     expect(legs.map((l) => [l.ym, l.ref, l.key, l.name, l.sen, l.source, l.note])).toEqual([
       ['2026-12', 'B-1', '400-0000:LATE', 'Supplier bills past due', 30_000, 'bill', 'due 2026-10-10 · past due'],
       ['2026-12', 'B-2', '601-0001', 'PURCHASES', 40_000, 'bill', 'a month after the bill'],
-      ['2027-01', 'B-3', '601-0001', 'PURCHASES', 50_000, 'bill', 'planned for 2027-01-15'],
       ['2026-12', 'B-6', '400-0000', 'TRADE CREDITORS', 70_000, 'bill', 'a month after the bill (no payment term set)'],
+      ['2027-01', 'B-3', '601-0001', 'PURCHASES', 50_000, 'bill', 'planned for 2027-01-15'],
+      ['2027-01', 'B-7', '601-0001', 'PURCHASES', 20_000, 'bill', 'due 2027-01-31'],
     ]);
     expect(flaggedSuppliers).toEqual(['400-S002']);
   });

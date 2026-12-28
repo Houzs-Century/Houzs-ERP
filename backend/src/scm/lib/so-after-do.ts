@@ -15,7 +15,7 @@ import { recordEntityAudit, compactChanges, fieldChange, type AuditActor } from 
 import { normalizePhone } from '../shared/phone';
 import { isServiceCategory } from '../shared/service-sku';
 import { DO_COURIER_LOCK_COLS } from '../shared/do-header-lock';
-import { AFTER_DO_FORBIDDEN, AFTER_DO_NO_DO, SO_AFTER_DO_CUSTOMER_COLS, doHeaderPatchFromSo, doLineDiscountShares, type AfterDoTarget } from '../shared/so-after-do-edit';
+import { AFTER_DO_FORBIDDEN, AFTER_DO_NO_DO, SO_AFTER_DO_CUSTOMER_COLS, doHeaderPatchFromSo, doKeepsOldAddress2, doLineDiscountShares, soDoAddress2, isSoAddressCol, type AfterDoTarget } from '../shared/so-after-do-edit';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout the SCM libs */
 type Db = any;
@@ -114,45 +114,56 @@ export async function recipientLockRefusal(sb: Db, companyId: number, changedCol
 
 /** Copy the SAVED order's customer details onto each target DO. Returns the DO
  *  numbers whose write failed, so the route can say so instead of claiming both
- *  documents agree. An order with its own parcel address (`postage_address`, owner
- *  2026-12-28) sends no address to its postage DOs: those keep the parcel's. */
+ *  documents agree. `oldTownCleared` names the SO lines this save blanked itself
+ *  (`clearOldTownLines`): that alone never replaces a line 2 typed on the DO, only
+ *  one that is still a copy of the order. An order with its own parcel address
+ *  (`postage_address`, owner 2026-12-28) sends no address to its postage DOs:
+ *  those keep the parcel's. */
 export async function copyCustomerDetailsToDos(
   sb: Db,
   who: Who,
   soRow: Record<string, unknown>,
   changedCols: ReadonlyArray<string>,
+  soBefore: Record<string, unknown>,
   targets: ReadonlyArray<AfterDoTarget>,
+  addressConfirmed: boolean,
+  oldTownCleared: ReadonlyArray<string>,
 ): Promise<string[]> {
-  const patch = doHeaderPatchFromSo(soRow, changedCols);
+  const soWithoutOldTown = { ...soBefore, ...Object.fromEntries(oldTownCleared.map((col) => [col, null])) };
+  const patch = doHeaderPatchFromSo(soRow, changedCols, soWithoutOldTown, addressConfirmed);
   for (const col of ['phone', 'emergency_contact_phone']) {
     if (typeof patch[col] === 'string') patch[col] = normalizePhone(patch[col] as string) ?? patch[col];
   }
   coerceEmptyDates(patch);
-  const allCols = Object.keys(patch);
-  if (allCols.length === 0) return [];
+  const addressEdited = changedCols.some(isSoAddressCol);
+  if (Object.keys(patch).length === 0 && !addressEdited) return [];
+  const readCols = [...new Set([...Object.keys(patch), 'address2', 'delivery_type'])];
   const failed: string[] = [];
   for (const t of targets) {
     const { data: before, error: beforeErr } = await scopeToCompanyId(
-      sb.from('delivery_orders').select([...allCols, 'delivery_type'].join(', ')).eq('id', t.id), who.companyId,
+      sb.from('delivery_orders').select(readCols.join(', ')).eq('id', t.id), who.companyId,
     ).maybeSingle();
     if (beforeErr) { failed.push(t.do_number ?? t.id); continue; }
-    const ownAddress = soRow.postage_address != null && isPostageDo((before ?? {}) as { delivery_type?: string | null });
-    const cols = ownAddress ? allCols.filter((col) => !PARCEL_ADDRESS_COLS.has(col)) : allCols;
-    if (cols.length === 0) continue;
-    const mine = Object.fromEntries(cols.map((col) => [col, patch[col]]));
-    const courier = changesRecipient(mine, (before ?? {}) as Record<string, unknown>) ? await courierGuard(sb, who.companyId, t.id, 'edit') : null;
-    if (courier?.refusal) { failed.push(t.do_number ?? t.id); continue; }
-    const write = scopeToCompanyId(
-      sb.from('delivery_orders').update({ ...mine, updated_at: new Date().toISOString() }).eq('id', t.id), who.companyId,
-    );
-    const { data: written, error } = await (courier ? courier.whileUnlocked(write as any) as typeof write : write).select('id');
-    if (error || (written ?? []).length === 0) { failed.push(t.do_number ?? t.id); continue; }
     const prev = (before ?? {}) as Record<string, unknown>;
+    const stillCopy = oldTownCleared.length > 0 && (prev.address2 ?? null) === soDoAddress2(soBefore);
+    const copied: Record<string, unknown> = stillCopy || doKeepsOldAddress2(prev.address2, soRow, changedCols, soBefore)
+      ? { ...patch, address2: soDoAddress2(soRow) } : patch;
+    const ownAddress = soRow.postage_address != null && isPostageDo(prev as { delivery_type?: string | null });
+    const write = ownAddress ? Object.fromEntries(Object.entries(copied).filter(([col]) => !PARCEL_ADDRESS_COLS.has(col))) : copied;
+    const cols = Object.keys(write);
+    if (cols.length === 0) continue;
+    const courier = changesRecipient(write, prev) ? await courierGuard(sb, who.companyId, t.id, 'edit') : null;
+    if (courier?.refusal) { failed.push(t.do_number ?? t.id); continue; }
+    const update = scopeToCompanyId(
+      sb.from('delivery_orders').update({ ...write, updated_at: new Date().toISOString() }).eq('id', t.id), who.companyId,
+    );
+    const { data: written, error } = await (courier ? courier.whileUnlocked(update as any) as typeof update : update).select('id');
+    if (error || (written ?? []).length === 0) { failed.push(t.do_number ?? t.id); continue; }
     await recordEntityAudit(sb, {
       entityType: 'DELIVERY_ORDER', entityId: t.id, entityDocNo: t.do_number, action: 'UPDATE',
       actor: who.actor, companyId: who.companyId, statusSnapshot: t.status,
       note: `Customer details copied from ${who.soDocNo} (edit after DO)`,
-      fieldChanges: compactChanges(cols.map((col) => fieldChange(col, prev[col] ?? null, mine[col] ?? null))),
+      fieldChanges: compactChanges(cols.map((col) => fieldChange(col, prev[col] ?? null, write[col] ?? null))),
     });
     await queueDoEdit(sb, who, t.id);
   }

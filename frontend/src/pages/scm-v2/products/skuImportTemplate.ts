@@ -1,6 +1,7 @@
-import type { SheetData } from 'write-excel-file';
+import type { SheetData } from 'write-excel-file/browser';
 import { loadedProductCategories } from '../../../vendor/scm/lib/product-categories-store';
 import type { BatchImportResult } from '../../../vendor/scm/lib/mfg-products-queries';
+import { XLSX_FONT } from '../../../vendor/scm/lib/xlsx-font';
 
 type TemplateCol = { key: string; required: boolean; note: string; width: number };
 
@@ -34,7 +35,7 @@ export function skuTemplateSheets(cols: TemplateCol[]): [SheetData, SheetData] {
       { value: c.note, type: String, wrap: true },
     ]),
     [],
-    [{ value: 'Fill sheet SKUs only. A blank cell never clears a saved value. Up to 500 SKUs per file.', type: String, span: 3 }],
+    [{ value: 'Fill sheet SKUs only. A blank cell never clears a saved value. Up to 500 SKUs per file.', type: String, columnSpan: 3 }],
   ];
   return [skus, guide];
 }
@@ -52,11 +53,10 @@ export function savedSummary(r: Pick<BatchImportResult, 'upserted' | 'created'>)
 
 export async function downloadSkuImportTemplate(sofaSizes: string[]): Promise<void> {
   const cols = skuTemplateColumns(sofaSizes);
-  const writeXlsxFile = (await import('write-excel-file')).default;
-  await writeXlsxFile(skuTemplateSheets(cols), {
-    fileName: 'SKU-import-template.xlsx',
-    sheets: ['SKUs', 'How to fill'],
-    columns: [cols.map((c) => ({ width: c.width })), [{ width: 16 }, { width: 20 }, { width: 80 }]],
-    stickyRowsCount: 1,
-  });
+  const writeXlsxFile = (await import('write-excel-file/browser')).default;
+  const [skus, guide] = skuTemplateSheets(cols);
+  await writeXlsxFile([
+    { data: skus, sheet: 'SKUs', columns: cols.map((c) => ({ width: c.width })), stickyRowsCount: 1 },
+    { data: guide, sheet: 'How to fill', columns: [{ width: 16 }, { width: 20 }, { width: 80 }], stickyRowsCount: 1 },
+  ], XLSX_FONT).toFile('SKU-import-template.xlsx');
 }

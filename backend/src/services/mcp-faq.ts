@@ -18,6 +18,7 @@ import { SO_TAB_STATUSES } from "../scm/lib/so-tab-statuses";
 import { DO_ARRIVED_STATES } from "../scm/shared/do-shipped-states";
 import { SO_TERMINAL_STATES } from "../scm/shared/so-terminal-states";
 import { addDays, poDueDate } from "./mcp-brief";
+import { resolvePeriod } from "./mcp-period";
 import { rm, myToday } from "./mcp-quick";
 import { daysBetween } from "./mcp-quick2";
 import type { R3Ctx, R3Outcome, R3Read } from "./mcp-round3";
@@ -127,9 +128,9 @@ async function poOverdue(ctx: R3Ctx): Promise<R3Outcome> {
 /**
  * Received POs in the window (by the day they were fully received) against their
  * ORIGINAL expected date, per supplier; plus each supplier's open POs already
- * past their date. `since` = the window's first day.
+ * past their date. `since` and `until` = the window's first and last day.
  */
-export function summariseSupplierLateness(received: readonly Obj[], open: readonly Obj[], since: string, today: string) {
+export function summariseSupplierLateness(received: readonly Obj[], open: readonly Obj[], since: string, until: string, today: string) {
   const acc = new Map<string, { received: number; late: number; daysLate: number; openOverdue: number }>();
   const get = (name: string) => {
     const g = acc.get(name) ?? { received: 0, late: 0, daysLate: 0, openOverdue: 0 };
@@ -140,7 +141,7 @@ export function summariseSupplierLateness(received: readonly Obj[], open: readon
   for (const p of received) {
     const got = str(p.received_at).slice(0, 10);
     const promised = str(p.expected_at).slice(0, 10);
-    if (!got || got < since || got > today || !promised) continue;
+    if (!got || got < since || got > until || !promised) continue;
     counted += 1;
     const g = get(str(obj(p.supplier).name) || "(no supplier)");
     g.received += 1;
@@ -168,7 +169,7 @@ export function summariseSupplierLateness(received: readonly Obj[], open: readon
     .sort((a, b) => b.lateDeliveries + b.openPosPastDate - (a.lateDeliveries + a.openPosPastDate) || b.avgDaysLate - a.avgDaysLate);
   return {
     from: since,
-    to: today,
+    to: until,
     note: "A delivery counts as late when the PO's received date (received_at, stamped when its last goods arrived) is after its original expected date. avgDaysLate is over the late ones only. openPosPastDate = POs still not received and past the supplier's latest date.",
     receivedPosInWindow: counted,
     lateDeliveries: suppliers.reduce((n, s) => n + s.lateDeliveries, 0),
@@ -178,16 +179,18 @@ export function summariseSupplierLateness(received: readonly Obj[], open: readon
 
 async function supplierLateness(ctx: R3Ctx, args: Obj): Promise<R3Outcome> {
   const today = myToday(new Date(ctx.now));
-  const thisMonth = str(args.period) === "this_month";
-  const since = thisMonth ? `${today.slice(0, 7)}-01` : addDays(today, -89);
-  const target = `supplier-lateness:${since}..${today}`;
+  const asked = str(args.period) || "90d";
+  const window = asked === "90d" ? { from: addDays(today, -89), to: today } : resolvePeriod({ period: asked === "this_month" ? "month" : asked }, today);
+  if (!window) return { result: { content: [{ type: "text", text: "period is 90d, month, this_month or last_month." }], isError: true }, status: 400, note: "", target: "supplier-lateness:bad period" };
+  const since = window.from;
+  const target = `supplier-lateness:${since}..${window.to}`;
   const poFrom = addDays(since, -120);
   const [received, open] = await Promise.all([
     pagedRows(ctx, "/api/scm/mfg-purchase-orders", "purchaseOrders", { status: "received", from: poFrom, to: today, sort: "po_date:desc" }, 20),
     pagedRows(ctx, "/api/scm/mfg-purchase-orders", "purchaseOrders", { status: "outstanding", sort: "po_date:asc" }, 10),
   ]);
   if (!received.ok) return refused(received.r, target, "purchase orders");
-  const out = summariseSupplierLateness(received.rows, open.ok ? open.rows : [], since, today);
+  const out = summariseSupplierLateness(received.rows, open.ok ? open.rows : [], since, window.to, today);
   return answer({ ...out, ...(received.truncated ? { cut: "More than 2,000 received POs in the window; the first 2,000 are counted." } : {}) }, target);
 }
 
@@ -424,8 +427,8 @@ export const FAQ_TOOLS = [
   {
     name: "supplier_lateness",
     title: "Which suppliers are late most often (quick answer)",
-    description: "Late deliveries per supplier: POs received after their expected date (count, average days late, on-time %) and open POs past their date. period: \"90d\" (default, the last 90 days) or \"this_month\".",
-    inputSchema: { type: "object", properties: { period: { type: "string", enum: ["90d", "this_month"] }, company: COMPANY }, additionalProperties: false },
+    description: "Late deliveries per supplier: POs received after their expected date (count, average days late, on-time %) and open POs past their date. period: \"90d\" (default, the last 90 days), \"month\" (this month to date, also \"this_month\") or \"last_month\".",
+    inputSchema: { type: "object", properties: { period: { type: "string", enum: ["90d", "month", "this_month", "last_month"] }, company: COMPANY }, additionalProperties: false },
     annotations: readOnly,
   },
   { name: "payables_summary", title: "How much we owe suppliers (quick answer)", description: "Unpaid supplier bills from the formal AP aging: total, aged 0-30 / 31-60 / 61-90 / over 90 days, per supplier, past due and due this week. Finance access only.", inputSchema: noArgs, annotations: readOnly },

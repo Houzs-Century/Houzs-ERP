@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { JOB_PROGRESS_KEY } from "../vendor/scm/lib/job-progress-queries";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
@@ -44,7 +45,7 @@ export function MobileJobStop({ jobRef, seq, showSoNote, onBack, onDone }: {
   const people = q.data?.people ?? {};
   const who = (id: unknown) => (id == null ? null : people[String(id)] || null);
   const ctx = q.data?.context;
-  const nav = navLinks(str(ctx?.address), null);
+  const nav = navLinks({ address: str(ctx?.address), postcode: null, city: null, state: jobRef.sourceType === "assr" ? null : str(ctx?.state) });
   const done = !!progress?.completed_at;
   const photoContext = fieldPhotoContext({ kind: "job", key: jobKey(jobRef) });
   const photos = useFieldPhotos({
@@ -53,6 +54,7 @@ export function MobileJobStop({ jobRef, seq, showSoNote, onBack, onDone }: {
     upload: (file) => uploadFieldPhoto({ file, context: photoContext }),
     restore: ctx && !done ? serverFieldPhotoRestore(photoContext) : null,
   });
+  useUnsavedWork(photos.photos.some((p) => p.status !== "done"));
 
   const refresh = async () => {
     await Promise.all([

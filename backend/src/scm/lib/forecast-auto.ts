@@ -3,6 +3,7 @@ import { averageWindow } from './forecast-averages';
 import { loadFairSetup } from './forecast-fairs';
 import { paginateAll } from './paginate-all';
 import { readAutoHistory } from './forecast-auto-read';
+import { loadLineRebates, type LineRebates } from './forecast-line-rebates';
 import { fairForecastByMonth, fairSalesAsAt } from '../../services/fairForecastMonths';
 import { lineProfile, monthsFrom, type AutoInputs } from '../shared/forecast-auto';
 import { LINE_ID, blockOfSection, isSalesAccount, type FairMonth, type ForecastAccount } from '../shared/forecast-pnl';
@@ -75,8 +76,8 @@ export function keptFor<T extends { ok: boolean }>(key: string, read: () => Prom
   return got;
 }
 
-/** What the worked-out forecast is made from for the company on `today`: the books' and the fairs' reads are kept a
-    minute, the setup and the Performance view's typed figures read each time. A failed read says why. */
+/** What the worked-out forecast is made from for the company on `today`: the books', the fairs' and the suppliers' rebates'
+    reads are kept a minute, the setup and the Performance view's typed figures read each time. A failed read says why. */
 export async function loadAutoInputs(env: Env, sb: Sb, companyId: number, accounts: ForecastAccount[], today: string): Promise<Read<{ inputs: AutoInputs }>> {
   try {
     const window = averageWindow(today);
@@ -84,14 +85,19 @@ export async function loadAutoInputs(env: Env, sb: Sb, companyId: number, accoun
     const horizon = monthsFrom(current, AUTO_MONTHS);
     const salesCodes = accounts.filter(isSalesAccount).map((a) => a.code);
     const plCodes = accounts.filter((a) => blockOfSection(a.section) !== null).map((a) => a.code);
-    const [setup, read] = await Promise.all([
-      loadFairSetup(sb, companyId),
+    const setupRead = loadFairSetup(sb, companyId);
+    const [setup, read, rebates] = await Promise.all([
+      setupRead,
       keptFor(`books|${companyId}|${today}|${plCodes.join(',')}|${salesCodes.join(',')}`, () => readAutoHistory(env, {
         companyId, window: window.months, current, today, asAt: null, windowTo: window.to, salesCodes, plCodes,
       })),
+      setupRead.then((s) => (s.ok && s.rebateRules.length > 0
+        ? keptFor(`rebates|${companyId}|${today}|${plCodes.join(',')}|${JSON.stringify([s.rebateRules, s.accessories])}`, () => rebatesOver(sb, companyId, s, accounts, window))
+        : NO_REBATES)),
     ]);
     if (!setup.ok) return setup;
     if (!read.ok) return { ok: false, reason: `the books: ${read.reason}` };
+    if (!rebates.ok) return rebates;
     let newOrders = averageNewOrders(horizon, window.months, read.history.ordersByMonth);
     if (setup.sellsAtFairs) {
       const [fairs, typed] = await Promise.all([
@@ -102,7 +108,7 @@ export async function loadAutoInputs(env: Env, sb: Sb, companyId: number, accoun
       if (!typed.ok) return typed;
       newOrders = performanceNewOrders(horizon, fairs.months, typed.byMonth);
     }
-    return { ok: true, inputs: inputsOf({ today, window: window.months, horizon, setup, read, newOrders, accounts }) };
+    return { ok: true, inputs: inputsOf({ today, window: window.months, horizon, setup, read, rebates, newOrders, accounts }) };
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : String(e) };
   }
@@ -110,14 +116,24 @@ export async function loadAutoInputs(env: Env, sb: Sb, companyId: number, accoun
 
 type Setup = Extract<Awaited<ReturnType<typeof loadFairSetup>>, { ok: true }>;
 type History = Extract<Awaited<ReturnType<typeof readAutoHistory>>, { ok: true }>;
+type Window = { from: string; to: string; months: string[] };
+
+const NO_REBATES: Read<LineRebates> = { ok: true, rebates: [], drByAccount: {} };
+async function rebatesOver(sb: Sb, companyId: number, setup: Setup, accounts: ForecastAccount[], window: Window): Promise<Read<LineRebates>> {
+  const got = await loadLineRebates(sb, companyId, { rules: setup.rebateRules, accounts, accessories: setup.accessories, window });
+  return got.ok ? got : { ok: false, reason: `the suppliers' rebates: ${got.reason}` };
+}
+
 function inputsOf(p: {
-  today: string; window: string[]; horizon: string[]; setup: Setup; read: History; newOrders: Record<string, number>; accounts: ForecastAccount[];
+  today: string; window: string[]; horizon: string[]; setup: Setup; read: History; rebates: LineRebates; newOrders: Record<string, number>; accounts: ForecastAccount[];
 }): AutoInputs {
   const follows = new Set([...p.setup.pmsRows.filter((r) => r.pms_row === 'commission').map((r) => r.account_code), ...p.setup.merchandise]);
+  const drByAccount = { ...p.read.drByAccount };
+  for (const [code, sen] of Object.entries(p.rebates.drByAccount)) drByAccount[code] = (drByAccount[code] ?? 0) - sen;
   return {
     current: p.today.slice(0, 7), remainingFraction: remainingFraction(p.today), window: p.window, horizon: p.horizon, history: p.read.history,
     newOrders: p.newOrders, newOrdersFrom: p.setup.sellsAtFairs ? 'performance' : 'average',
-    profile: lineProfile({ accounts: p.accounts, months: p.window.length, drByAccount: p.read.drByAccount, follows }),
+    profile: lineProfile({ accounts: p.accounts, months: p.window.length, drByAccount, follows, rebates: p.rebates.rebates }),
   };
 }
 
@@ -128,25 +144,27 @@ function inputsOf(p: {
     date are today's (no history is kept of either), so one cancelled since that day is not in its open book. A failed read
     says why. */
 export async function loadAutoInputsAsAt(
-  env: Env, sb: Sb, companyId: number, accounts: ForecastAccount[], month: string, window: { to: string; months: string[] },
+  env: Env, sb: Sb, companyId: number, accounts: ForecastAccount[], month: string, window: Window,
 ): Promise<Read<{ inputs: AutoInputs }>> {
   try {
     const asAt = `${month}-01`;
     const salesCodes = accounts.filter(isSalesAccount).map((a) => a.code);
     const plCodes = accounts.filter((a) => blockOfSection(a.section) !== null).map((a) => a.code);
-    const [setup, read] = await Promise.all([
-      loadFairSetup(sb, companyId),
-      readAutoHistory(env, { companyId, window: window.months, current: month, today: asAt, asAt, windowTo: window.to, salesCodes, plCodes }),
-    ]);
+    const setup = await loadFairSetup(sb, companyId);
     if (!setup.ok) return setup;
+    const [read, rebates] = await Promise.all([
+      readAutoHistory(env, { companyId, window: window.months, current: month, today: asAt, asAt, windowTo: window.to, salesCodes, plCodes }),
+      rebatesOver(sb, companyId, setup, accounts, window),
+    ]);
     if (!read.ok) return { ok: false, reason: `the books: ${read.reason}` };
+    if (!rebates.ok) return rebates;
     let newOrders = averageNewOrders([month], window.months, read.history.ordersByMonth);
     if (setup.sellsAtFairs) {
       const fairs = await fairSalesAsAt(env, companyId, month, asAt);
       if (!fairs.ok) return { ok: false, reason: `the fairs: ${fairs.reason}` };
       newOrders = { [month]: fairs.sen };
     }
-    return { ok: true, inputs: inputsOf({ today: asAt, window: window.months, horizon: [month], setup, read, newOrders, accounts }) };
+    return { ok: true, inputs: inputsOf({ today: asAt, window: window.months, horizon: [month], setup, read, rebates, newOrders, accounts }) };
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : String(e) };
   }

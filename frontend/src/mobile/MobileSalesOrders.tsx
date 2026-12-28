@@ -17,7 +17,6 @@ import { getBrandingCompanyCode } from "../lib/branding";
 import { resolveSoLocation } from "../lib/soLocation";
 import { formatDate } from "../lib/utils";
 import { SearchProgress } from "../components/SearchProgress";
-import { SearchScopeHint } from "../components/SearchScopeHint";
 import { SourcePosRowMobile } from "./source-chips";
 import { poCellChips } from "../lib/soPoChips";
 import { useEnrichedSoListRows } from "../vendor/scm/lib/sales-order-queries";
@@ -29,6 +28,7 @@ import { soDatePresetRange, soTodayYmd } from "../vendor/shared/so-list-filter-m
 import { MobileSoFilterSheet } from "./MobileSoFilterSheet";
 import { shownDeliveryDate, splitDeliveryDates } from "../vendor/scm/lib/shown-delivery-date";
 import { todayMyt } from "../vendor/scm/lib/dates";
+import { statusLabel } from "../../../shared/src/vendor/scm/lib/status-pill";
 import { soCardCustomerMessage, soCardHeadline, soCardPayment, soCardPlanningTag, soCardService, type SoCardFacts } from "../vendor/scm/lib/so-card-status";
 import { SoCardCustomerLine, SoCardHeadlineStrip, SoCardPaymentRow, SoCardPlanningChip, SoCardServiceChips, soCardServicePillStyle } from "./MobileSoCardStatus";
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
@@ -123,6 +123,7 @@ const RANGES: [Range, string][] = [
   ["next-month", "Next month"], ["this-year", "This year"],
 ];
 const PAGE_SIZE = 30;
+const CLEAR_BTN = { width: "auto", height: 44, margin: "12px auto 0", padding: "0 22px", fontSize: 13.5 };
 /* The same windows the desktop SO filter uses, counted from today in Malaysia —
    not the phone's own clock and zone (owner 2026-11-09). */
 function rangeToDates(range: Range): { from?: string; to?: string } {
@@ -409,35 +410,27 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
               </button>
             ) : (
               <button onClick={() => setSelectMode(true)} className="iconbtn" aria-label="Select orders" title="Select drafts to confirm">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#414539" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-secondary, #414539)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
               </button>
             )}
             {!selectMode && (
               <button onClick={onScan} aria-label="Scan slip" className="iconbtn">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" /><circle cx="12" cy="13" r="3" /></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" /><circle cx="12" cy="13" r="3" /></svg>
               </button>
             )}
           </div>
         </div>
         <div className="hdr-row" style={{ marginTop: 11 }}>
           <div className="searchbar">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4-4" /></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4-4" /></svg>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customer · phone · SO · reference" />
           </div>
           <SearchProgress active={searchTransition.isSearching} label="Searching…" />
           <button onClick={() => setFilterOpen(true)} className="iconbtn" style={{ position: "relative" }} aria-label="Filter by status">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#414539" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18M6 12h12M10 19h4" /></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-secondary, #414539)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18M6 12h12M10 19h4" /></svg>
             {filterActive && <span style={{ position: "absolute", top: -3, right: -3, width: 9, height: 9, borderRadius: "50%", background: "var(--gold)", border: "1.5px solid var(--hz-c-surface)" }} />}
           </button>
         </div>
-        <SearchScopeHint
-          scope="server"
-          searching={searchTransition.isSearching}
-          countPending={isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale}
-          resultCount={totalCount}
-          term={q}
-          className="mt-1 px-1"
-        />
       </header>
 
       <div ref={scrollRef} className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 120 }}>
@@ -470,7 +463,7 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
           </div>
         )}
         {error && (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--red-bg)", border: "1px solid #e6cccc", borderRadius: 12, padding: "11px 13px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--red-bg)", border: "1px solid var(--hz-dk-err-line, #e6cccc)", borderRadius: 12, padding: "11px 13px" }}>
             <span style={{ fontSize: 12, color: "var(--red)", fontWeight: 600 }}>Couldn't load orders</span>
             <button onClick={() => refetch()} style={{ border: "none", background: "transparent", color: "var(--red)", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Retry</button>
           </div>
@@ -509,14 +502,14 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
                   </div>
                   {warehouse && (
                     <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, marginTop: 4, fontSize: 11.5, fontWeight: 600, color: "var(--ink2)" }}>
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a16a2e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><path d="M3 21V8l9-5 9 5v13" /><path d="M7 21v-8h10v8" /></svg>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #a16a2e)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><path d="M3 21V8l9-5 9 5v13" /><path d="M7 21v-8h10v8" /></svg>
                       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{warehouse}</span>
                     </div>
                   )}
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, fontSize: 11, color: "var(--ink2)" }}>
                     <span style={{ color: "var(--mut2)", fontWeight: 600 }}>Processing</span>
                     <span className="money" style={{ fontWeight: 600 }}>{dm(r.processing_date)}</span>
-                    <span style={{ color: "#c2c6bd" }}>&rarr;</span>
+                    <span style={{ color: "var(--hz-dk-ink-soft, #c2c6bd)" }}>&rarr;</span>
                     <span style={{ color: "var(--mut2)", fontWeight: 600 }}>{scheduled === null ? "Delivery" : "Scheduled"}</span>
                     <span className="money" style={{ fontWeight: 600 }}>{dm(shownDeliveryDate(r))}</span>
                   </div>
@@ -568,9 +561,25 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
             )}
             {!rows.length && (
               <div className="empty">
-                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#c2c6bd" strokeWidth="1.6"><path d="M4 4h16v4H4zM4 10h16v10H4z" /></svg>
-                <div className="empty-t">No sales orders</div>
-                <div className="empty-s">No orders in this range. Tap + to create one.</div>
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #c2c6bd)" strokeWidth="1.6"><path d="M4 4h16v4H4zM4 10h16v10H4z" /></svg>
+                {debouncedQ.trim() ? (
+                  <>
+                    <div className="empty-t">No orders match your search</div>
+                    <div className="empty-s">Check the spelling, or clear the search.</div>
+                    <button type="button" className="btn-ghost" style={CLEAR_BTN} onClick={() => setQ("")}>Clear search</button>
+                  </>
+                ) : filterActive ? (
+                  <>
+                    <div className="empty-t">No orders match these filters</div>
+                    <div className="empty-s">Change the filters, or clear them.</div>
+                    <button type="button" className="btn-ghost" style={CLEAR_BTN} onClick={() => { soFilters.clear(); setRange("all"); }}>Clear filters</button>
+                  </>
+                ) : (
+                  <>
+                    <div className="empty-t">No sales orders</div>
+                    <div className="empty-s">Tap + to create one.</div>
+                  </>
+                )}
               </div>
             )}
           </>
@@ -620,7 +629,7 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
                 onClick={() => { setFabOpen(false); onNew(); }}
                 style={{ justifyContent: "flex-start", gap: 10 }}
               >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><circle cx="9" cy="21" r="1" /><circle cx="20" cy="21" r="1" /><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" /></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><circle cx="9" cy="21" r="1" /><circle cx="20" cy="21" r="1" /><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" /></svg>
                 <span className="ml">New Sales Order</span>
               </button>
               <button
@@ -628,7 +637,7 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
                 onClick={() => { setFabOpen(false); onNewCase?.(); }}
                 style={{ justifyContent: "flex-start", gap: 10 }}
               >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a16a2e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z" /></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #a16a2e)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z" /></svg>
                 <span className="ml">New Service Case</span>
               </button>
             </div>
@@ -646,8 +655,8 @@ function StatusPill({ status }: { status: string | null }) {
     s === "CANCELLED" ? "b-red" :
     s === "CONFIRMED" ? "b-green" :
     "b-brand";
-  const label = status ? status.charAt(0).toUpperCase() + status.slice(1).toLowerCase() : "—";
-  return <span className={`badge ${cls}`} style={{ flex: "none", ...(s === "DRAFT" ? { border: "1px solid #e0cf9e" } : null) }}>{label}</span>;
+  const label = status?.includes("_") ? statusLabel("so", status) : status ? status.charAt(0).toUpperCase() + status.slice(1).toLowerCase() : "—";
+  return <span className={`badge ${cls}`} style={{ flex: "none", ...(s === "DRAFT" ? { border: "1px solid var(--hz-dk-warning-line, #e0cf9e)" } : null) }}>{label}</span>;
 }
 
 function BrandPill({ brand, row, serviceDone }: { brand: string; row: SoRow; serviceDone: boolean | null }) {

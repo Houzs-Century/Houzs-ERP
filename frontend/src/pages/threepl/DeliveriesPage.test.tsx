@@ -57,4 +57,55 @@ describe("3PL deliveries page", () => {
     await waitFor(() => expect(screen.getByText(`DO-1: delivery date set to ${formatDate("2026-12-30")}`)).toBeTruthy());
     expect(calls.at(-1)).toEqual({ url: expect.stringContaining("/api/threepl/deliveries/date"), body: { key: "do-1", date: "2026-12-30" } });
   });
+
+  function portal(pdf: () => Response) {
+    const urls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      urls.push(String(url));
+      return String(url).endsWith("/pdf") ? pdf() : new Response(JSON.stringify({ rows: [job()] }), { status: 200 });
+    });
+    return urls;
+  }
+
+  it("downloads the Delivery Order from its row without opening the row", async () => {
+    const urls = portal(() => new Response("%PDF-", { status: 200, headers: { "Content-Type": "application/pdf" } }));
+    const saved: string[] = [];
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:do", revokeObjectURL: () => undefined }));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push(`${this.download} ${this.href}`); });
+    render(<DeliveriesPage onExpired={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Download DO-1" }));
+    await waitFor(() => expect(saved).toEqual(["DO-1.pdf blob:do"]));
+    expect(urls.at(-1)).toContain("/api/threepl/deliveries/do-1/pdf");
+    expect(screen.queryByText("Proof of delivery")).toBeNull();
+  });
+
+  it("says why a Delivery Order could not be downloaded, and lets them try again", async () => {
+    let tries = 0;
+    portal(() => (++tries === 1 ? new Response(JSON.stringify({ error: "Delivery not found." }), { status: 404 }) : new Response("%PDF-", { status: 200 })));
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:do", revokeObjectURL: () => undefined }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    render(<DeliveriesPage onExpired={() => undefined} />);
+    const button = await screen.findByRole("button", { name: "Download DO-1" });
+    fireEvent.click(button);
+    expect(await screen.findByText("DO-1: Delivery not found.")).toBeTruthy();
+    expect(button).toHaveProperty("disabled", false);
+    fireEvent.click(button);
+    await waitFor(() => expect(click).toHaveBeenCalledOnce());
+    expect(screen.queryByText("DO-1: Delivery not found.")).toBeNull();
+  });
+
+  it("offers the same download inside the opened row, where a phone shows it", async () => {
+    portal(() => new Response("%PDF-", { status: 200 }));
+    render(<DeliveriesPage onExpired={() => undefined} />);
+    fireEvent.click(await screen.findByText("Tan"));
+    expect(screen.getAllByRole("button", { name: "Download DO-1" })).toHaveLength(2);
+  });
+
+  it("goes back to sign-in when the session ended", async () => {
+    portal(() => new Response(JSON.stringify({ error: "Please sign in again." }), { status: 401 }));
+    const onExpired = vi.fn();
+    render(<DeliveriesPage onExpired={onExpired} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Download DO-1" }));
+    await waitFor(() => expect(onExpired).toHaveBeenCalledOnce());
+  });
 });

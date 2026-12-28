@@ -32,6 +32,7 @@
 // inputs but the page never seeds or persists them (display-only, harmless).
 // ----------------------------------------------------------------------------
 
+import { warehouseDeliverTo } from '../../vendor/scm/lib/warehouse-deliver-to';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DELIVER_BEFORE_LABEL, poHeaderDeliverBeforeLate, poLineDeliverBeforeLate } from '../../vendor/scm/lib/deliver-before';
@@ -409,10 +410,7 @@ export const PurchaseOrderDetail = () => {
     const wh = (warehousesQTop.data ?? []).find((w) => w.id === po.purchase_location_id);
     const headerForPdf = {
       ...po,
-      // Owner 2026-07-24: DELIVER TO shows the warehouse CODE only (was the
-      // dual "code · name", which read as a duplicated warehouse name).
-      purchase_location_name: wh ? wh.code : null,
-      delivery_address: wh?.location ?? null,
+      ...warehouseDeliverTo(wh),
       your_ref_no:      (po as unknown as { your_ref_no?: string | null }).your_ref_no      ?? null,
       source_so_doc_no: (po as unknown as { source_so_doc_no?: string | null }).source_so_doc_no ?? null,
     };
@@ -1131,7 +1129,7 @@ export const PurchaseOrderDetail = () => {
             {driftActionable ? (
               <span>
                 ⚠ <strong>{driftCount}</strong> line{driftCount === 1 ? "'s" : 's'} source SO changed after this
-                PO was raised. Check the red notes below, sync the specs, then <strong>re-send to the
+                PO was raised. Check the red notes below, bring the new specs over, then <strong>re-send to the
                 supplier</strong> — otherwise the factory keeps building to the old spec.
               </span>
             ) : (
@@ -1576,7 +1574,7 @@ const SupplierCard = ({
 
 function InfoCell({ label, value }: { label: string; value: string | null | undefined }) {
   return (
-    <div>
+    <div className={value ? undefined : "max-md:!hidden"}>
       <div style={{
         fontSize: "var(--fs-11)",
         textTransform: "uppercase",
@@ -1611,7 +1609,7 @@ const PoRevisionsTab = ({ poId, currency }: { poId: string; currency: string }) 
         ) : revisions.length === 0 ? (
           <p className={styles.muted}>
             No prior revisions — this Purchase Order hasn't been amended yet. Approved
-            amendments snapshot the previous version here.
+            amendments keep a copy of the earlier version here.
           </p>
         ) : (
           <table className={styles.table}>
@@ -1637,7 +1635,7 @@ const PoRevisionsTab = ({ poId, currency }: { poId: string; currency: string }) 
                           color: 'var(--c-burnt)', fontWeight: 600, fontSize: 'var(--fs-13)',
                           textDecoration: 'underline',
                         }}>
-                        {isOpen ? 'Hide snapshot' : 'View snapshot'}
+                        {isOpen ? 'Hide earlier version' : 'View earlier version'}
                       </button>
                       {isOpen && (
                         <PoRevisionSnapshot snapshot={r.snapshot} currency={currency} />

@@ -9,6 +9,7 @@ import {
   Table as TableIcon,
   X as XIcon,
   Pencil,
+  ChevronRight,
 } from "lucide-react";
 import { PageHeader } from "../../components/Layout";
 import { StatCard } from "../../components/StatCard";
@@ -17,6 +18,8 @@ import { DataTable, type Column } from "../../components/DataTable";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { PullToRefresh } from "../../components/PullToRefresh";
+import { AcknowledgeTransferButton } from "../../components/AcknowledgeTransferButton";
+import { StockTransferLinesExpansion } from "../../components/StockTransferLinesExpansion";
 import { useStaffLookup } from "../../hooks/useStaffLookup";
 import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";
 import {
@@ -87,6 +90,50 @@ function ViewToggle({ value, onChange }: { value: "table" | "cards"; onChange: (
   );
 }
 
+function TransferCard({ r, onOpen }: { r: StockTransferRow; onOpen: (r: StockTransferRow) => void }) {
+  const [open, setOpen] = useState(false);
+  const st = statusFor(r.status);
+  return (
+    <div className="group relative self-start overflow-hidden rounded-lg border border-border bg-surface shadow-stone transition-all duration-200 hover:border-primary/40 hover:shadow-slab">
+      <button
+        type="button"
+        onClick={() => onOpen(r)}
+        className="block w-full px-4 pt-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/30"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className={cn("font-mono text-[12.5px] font-semibold text-ink", cancelledDocNoClass(r.status))}>{r.transfer_no}</span>
+          <Badge tone={st.tone} size="xs">{st.label}</Badge>
+        </div>
+        <div className="mt-2 flex items-center gap-2 text-[13.5px] font-semibold text-ink">
+          <Warehouse size={13} className="text-ink-muted" />
+          <span className="truncate">{fromWarehouseOf(r)}</span>
+          <ArrowRight size={12} className="shrink-0 text-primary" />
+          <span className="truncate">{toWarehouseOf(r)}</span>
+        </div>
+        <div className="mt-1 text-[11.5px] text-ink-muted">{fmtDate(r.transfer_date)}</div>
+      </button>
+      <div className="mx-4 mt-3 flex min-h-[52px] items-center justify-between gap-2 border-t border-border-subtle py-3">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={`${open ? "Hide" : "Show"} items of ${r.transfer_no}`}
+          onClick={() => setOpen((v) => !v)}
+          className="inline-flex items-center gap-1.5 rounded py-1 pr-2 text-[12px] font-semibold text-ink-secondary hover:text-primary"
+        >
+          <ChevronRight size={14} className={cn("transition-transform", open && "rotate-90")} aria-hidden />
+          Items · {r.line_count ?? "—"}
+        </button>
+        <AcknowledgeTransferButton transfer={r} />
+      </div>
+      {open && (
+        <div className="mx-4 border-t border-border-subtle pb-2">
+          <StockTransferLinesExpansion id={r.id} layout="compact" />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CardsGrid({ rows, onOpen }: { rows: StockTransferRow[]; onOpen: (r: StockTransferRow) => void }) {
   if (rows.length === 0) {
     return (
@@ -100,36 +147,7 @@ function CardsGrid({ rows, onOpen }: { rows: StockTransferRow[]; onOpen: (r: Sto
   }
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-      {rows.map((r) => {
-        const st = statusFor(r.status);
-        return (
-          <button
-            key={r.id}
-            type="button"
-            onClick={() => onOpen(r)}
-            className="group relative overflow-hidden rounded-lg border border-border bg-surface px-4 py-4 text-left shadow-stone transition-all duration-200 hover:-translate-y-px hover:border-primary/40 hover:shadow-slab focus:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className={cn("font-mono text-[12.5px] font-semibold text-ink", cancelledDocNoClass(r.status))}>{r.transfer_no}</span>
-              <span className="flex items-center gap-1.5">
-                {isAwaitingAcknowledgement(r) && <Badge tone="warning" size="xs">To acknowledge</Badge>}
-                <Badge tone={st.tone} size="xs">{st.label}</Badge>
-              </span>
-            </div>
-            <div className="mt-2 flex items-center gap-2 text-[13.5px] font-semibold text-ink">
-              <Warehouse size={13} className="text-ink-muted" />
-              <span className="truncate">{fromWarehouseOf(r)}</span>
-              <ArrowRight size={12} className="shrink-0 text-primary" />
-              <span className="truncate">{toWarehouseOf(r)}</span>
-            </div>
-            <div className="mt-1 text-[11.5px] text-ink-muted">{fmtDate(r.transfer_date)}</div>
-            <div className="mt-3.5 flex items-end justify-between border-t border-border-subtle pt-3">
-              <div className="font-mono text-[9.5px] font-semibold uppercase tracking-brand text-ink-muted">Lines</div>
-              <span className="font-money text-[15px] font-bold text-ink">{r.line_count ?? "—"}</span>
-            </div>
-          </button>
-        );
-      })}
+      {rows.map((r) => <TransferCard key={r.id} r={r} onOpen={onOpen} />)}
     </div>
   );
 }
@@ -306,7 +324,7 @@ export function StockTransfersListV2() {
       getValue: (r) => receiptOf(r),
       render: (r) => (
         isAwaitingAcknowledgement(r)
-          ? <Badge tone="warning" size="xs">To acknowledge</Badge>
+          ? <AcknowledgeTransferButton transfer={r} />
           : <span className="truncate text-[12.5px] text-ink-secondary" title={receiptOf(r) || undefined}>{receiptOf(r) || "—"}</span>
       ),
     },
@@ -364,7 +382,7 @@ export function StockTransfersListV2() {
     <PullToRefresh onRefresh={onPullToRefresh}>
       <div className="mb-3 flex items-start justify-between gap-3 md:hidden">
         <div className="min-w-0">
-          <h1 className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">Stock Transfers</h1>
+          <h1 data-phone-title="" className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">Stock Transfers</h1>
           <div className="mt-0.5 text-[12.5px] text-ink-muted">
             {stats.total} transfer{stats.total === 1 ? "" : "s"} · {stats.lines} lines
           </div>
@@ -375,7 +393,7 @@ export function StockTransfersListV2() {
         <PageHeader
           eyebrow="Warehouse"
           title="Stock Transfers"
-          description="Every warehouse-to-warehouse stock movement. Atomic: posted on create, cancel reverses the movement."
+          info="Every warehouse-to-warehouse stock movement. Atomic: posted on create, cancel reverses the movement."
           primaryAction={
             <Button variant="primary" icon={<Plus size={14} />} onClick={goNew}>
               New Transfer
@@ -424,6 +442,10 @@ export function StockTransfersListV2() {
             getRowKey={(r) => r.id}
             getRowClassName={(r) => cancelledRowClass(r.status)}
             onRowClick={goDetail}
+            expandable={{
+              render: (r) => <StockTransferLinesExpansion id={r.id} layout="wide" />,
+              rowKey: (r) => r.id,
+            }}
             contextMenu={transferContextMenu}
             exportName="stock-transfers"
             emptyLabel={filtersActive ? "No transfers match — try Reset layout." : "No stock transfers yet."}

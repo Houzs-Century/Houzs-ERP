@@ -153,15 +153,13 @@ describe('multi-company active + one grant is unchanged', () => {
   });
 });
 
-// ── (b′) grant-read BLIP still fails OPEN (a transient error is not a lockout) ─
-describe('multi-company active + grant read error stays fail-OPEN', () => {
-  test('user_companies unreadable -> ALL companies, not [] (never lock out on a blip)', async () => {
+// ── (b′) a failed grant read is "try again", never every company, never a sign-out ─
+describe('multi-company active + grant read error', () => {
+  test('user_companies unreadable -> 503 with a sentence', async () => {
     const env = fakeEnv({ companies: COMPANIES, grants: 'throw' });
-    const body = await (
-      await buildApp(U_ZERO, DOS).request('/echo', { headers: { host: 'erp.houzscentury.com' } }, env as never)
-    ).json() as Row;
-    expect(body.allowedCompanyIds).toEqual([CO_A, CO_B]); // fail OPEN on a read error
-    expect(body.companyId).toBe(CO_A);
+    const res = await buildApp(U_ZERO, DOS).request('/dos', { headers: { host: 'erp.houzscentury.com' } }, env as never);
+    expect(res.status).toBe(503);
+    expect((await res.json() as Row).error).toBe('Your companies could not be read just now. Please try again in a moment.');
   });
 });
 

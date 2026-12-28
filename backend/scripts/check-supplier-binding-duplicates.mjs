@@ -9,6 +9,7 @@
 //
 // SELECT only. No DDL, no writes, no transaction. Exits 0 for every answer;
 // only an unreachable database or a query error exits non-zero.
+import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
 
 const DSN = process.env.DATABASE_URL;

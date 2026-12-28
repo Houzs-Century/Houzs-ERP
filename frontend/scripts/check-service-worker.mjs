@@ -36,10 +36,19 @@ if (!version || !/^houzs-erp-v\d+-[a-z0-9]+$/i.test(version)) {
 const handlers = new Map();
 let cachedResponse = null;
 let cachePutCount = 0;
+let cacheNames = [];
+let assetFiles = [];
+const opened = [];
+const deleted = [];
 const cache = {
   match: async () => cachedResponse?.clone() ?? undefined,
   put: async () => {
     cachePutCount += 1;
+  },
+  keys: async () => assetFiles,
+  delete: async (file) => {
+    deleted.push(file);
+    return true;
   },
 };
 const context = {
@@ -50,9 +59,15 @@ const context = {
   Response,
   URL,
   caches: {
-    open: async () => cache,
-    keys: async () => [],
-    delete: async () => true,
+    open: async (name) => {
+      opened.push(name);
+      return cache;
+    },
+    keys: async () => cacheNames,
+    delete: async (name) => {
+      deleted.push(name);
+      return true;
+    },
   },
   console,
   fetch: async () => {
@@ -142,6 +157,10 @@ if (!(poisonedChunk instanceof Response) || poisonedChunk.status !== 504) {
 }
 
 // API and cross-origin reads belong to the page/browser, never this cache.
+if (await dispatch(new Request("https://erp.houzscentury.com/version.json?_=1")) !== undefined) {
+  console.error("[service-worker] the new-version check must reach the server.");
+  process.exit(1);
+}
 if (await dispatch(new Request("https://erp.houzscentury.com/api/orders")) !== undefined) {
   console.error("[service-worker] a same-origin API read was intercepted.");
   process.exit(1);
@@ -229,6 +248,37 @@ if (!(missedPreview instanceof Response) || missedPreview.status !== 404) {
       missedPreview instanceof Response ? missedPreview.status : "no response"
     } instead of an honest 404 — the app shell can reach a PDF tab.`,
   );
+  process.exit(1);
+}
+
+// A release keeps the hashed program files each person already has, drops the
+// previous release's shell, and trims the oldest files past the limit.
+const chunkUrl = "https://erp.houzscentury.com/assets3/SalesOrdersList-C9Qa-R37.js";
+opened.length = 0;
+let asked = 0;
+cachedResponse = new Response("export const kept = 1;", { headers: { "content-type": "application/javascript" } });
+context.fetch = async () => {
+  asked += 1;
+  throw new TypeError("offline");
+};
+const keptChunk = await dispatch(new Request(chunkUrl));
+if (!(await keptChunk.text()).includes("kept") || asked !== 0) {
+  console.error("[service-worker] a hashed file already on the device was asked for again.");
+  process.exit(1);
+}
+const assetCache = opened[0];
+if (!assetCache || assetCache.includes(version)) {
+  console.error(`[service-worker] hashed files live in a cache a release empties (${assetCache}).`);
+  process.exit(1);
+}
+cacheNames = [`${version}-shell`, "houzs-erp-v1-old-shell", assetCache, "houzs-print-preview"];
+assetFiles = Array.from({ length: 1003 }, (_, i) => `file-${i}`);
+deleted.length = 0;
+let activated;
+handlers.get("activate")({ waitUntil: (work) => { activated = work; } });
+await activated;
+if (deleted.join() !== "houzs-erp-v1-old-shell,file-0,file-1,file-2") {
+  console.error(`[service-worker] activating a release removed the wrong things: ${deleted.join() || "nothing"}`);
   process.exit(1);
 }
 

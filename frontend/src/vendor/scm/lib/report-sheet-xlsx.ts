@@ -11,8 +11,13 @@
 // `write-excel-file` is loaded lazily so it never touches the first bundle.
 // ----------------------------------------------------------------------------
 
-import type { Cell, Row, SheetData } from 'write-excel-file';
-import { sheetWithTotalsBelow, type ReportSheet, type SheetColumn, type SheetRow, type SheetRowKind, type SheetTable } from './report-sheet';
+import type { CellObject } from 'write-excel-file/browser';
+import { headCells, headingsOf, sheetWithTotalsBelow, type ReportSheet, type SheetColumn, type SheetRow, type SheetRowKind, type SheetTable } from './report-sheet';
+import { XLSX_FONT } from './xlsx-font';
+
+type Cell = CellObject | null;
+type Row = Cell[];
+type SheetData = Row[];
 
 const INK = '#11140f';
 const SOFT = '#8a8578';
@@ -33,7 +38,7 @@ export const kindStyle = (kind: SheetRowKind): Partial<Cell & object> => {
   switch (kind) {
     case 'block': return { fontWeight: 'bold', fontSize: 11 };
     case 'category': return { fontWeight: 'bold' };
-    case 'unassigned': return { fontStyle: 'italic', color: SOFT };
+    case 'unassigned': return { fontStyle: 'italic', textColor: SOFT };
     case 'total': return { fontWeight: 'bold', backgroundColor: TOTAL_FILL, topBorderStyle: 'thin', topBorderColor: RULE };
     case 'net': return { fontWeight: 'bold', backgroundColor: NET_FILL, topBorderStyle: 'medium', topBorderColor: INK };
     default: return {};
@@ -41,9 +46,9 @@ export const kindStyle = (kind: SheetRowKind): Partial<Cell & object> => {
 };
 
 const figure = (col: SheetColumn, v: number | string | null, style: object): Cell => {
-  if (v === null) return { value: '-', type: String, align: col.align ?? 'right', color: SOFT, ...style };
+  if (v === null) return { value: '-', type: String, align: col.align ?? 'right', textColor: SOFT, ...style };
   if (typeof v === 'string' || col.kind === 'text') return { value: String(v), type: String, ...(col.align ? { align: col.align } : {}), ...style };
-  if (col.kind === 'pct') return { value: v / 100, type: Number, format: PCT_FORMAT, align: 'right', color: SOFT, ...style };
+  if (col.kind === 'pct') return { value: v / 100, type: Number, format: PCT_FORMAT, align: 'right', textColor: SOFT, ...style };
   return { value: v / 100, type: Number, format: AMOUNT_FORMAT, align: 'right', ...style };
 };
 
@@ -53,14 +58,14 @@ const figure = (col: SheetColumn, v: number | string | null, style: object): Cel
 export const rowCells = (r: SheetRow, columns: SheetColumn[]): Row => {
   const style = kindStyle(r.kind);
   const label: Cell = { value: r.label, type: String, indent: r.depth, ...style };
-  if (r.cells.length === 0) return [{ ...label, span: columns.length + 1 }];
+  if (r.cells.length === 0) return [{ ...label, columnSpan: columns.length + 1 }];
   const covered = new Set<number>();
   columns.forEach((_, i) => { for (let k = 1; k < (r.spans?.[i] ?? 1); k += 1) covered.add(i + k); });
   return [label, ...columns.map((c, i): Cell => {
     if (covered.has(i)) return null;
     const cell = figure(c, r.cells[i] ?? null, style);
     const n = Math.min(r.spans?.[i] ?? 1, columns.length - i);
-    return n > 1 ? { ...cell, span: n, align: 'center' } : cell;
+    return n > 1 ? { ...cell, columnSpan: n, align: 'center' } : cell;
   })];
 };
 
@@ -68,44 +73,43 @@ const headerCell = (label: string, align: 'left' | 'center' | 'right'): Cell =>
   ({ value: label, type: String, fontWeight: 'bold', align, bottomBorderStyle: 'thin', bottomBorderColor: INK });
 
 /** A table's header: one row of names; or, where columns share a heading (the Cash Flow's
-    month over Settlement | Deposit), the headings merged over their columns on a first row
-    and the columns' own names under them — a column without a heading stands both rows tall. */
+    month over Settlement | Deposit), the headings merged over their columns, outermost first,
+    and the columns' own names under them — a column without a heading stands every row tall. */
 export function headerRows(t: SheetTable): Row[] {
-  const name = t.labelHeader ?? '';
-  if (!t.columns.some((c) => c.group)) return [[headerCell(name, 'left'), ...t.columns.map((c) => headerCell(c.label, c.align ?? 'right'))]];
-  const top: Row = [{ ...headerCell(name, 'left'), rowSpan: 2 }];
-  const under: Row = [null];
-  t.columns.forEach((c, i) => {
-    if (!c.group) { top.push({ ...headerCell(c.label, c.align ?? 'right'), rowSpan: 2 }); under.push(null); return; }
-    under.push(headerCell(c.label, c.align ?? 'right'));
-    if (t.columns[i - 1]?.group === c.group) { top.push(null); return; }
-    let n = 1;
-    while (t.columns[i + n]?.group === c.group) n += 1;
-    top.push({ ...headerCell(c.group, 'center'), ...(n > 1 ? { span: n } : {}) });
-  });
-  return [top, under];
+  const headings = t.columns.map(headingsOf);
+  const rows = headCells(headings);
+  const tall = (down: number): { rowSpan?: number } => (down > 1 ? { rowSpan: down } : {});
+  return rows.map((cells, level): Row => [
+    level === 0 ? { ...headerCell(t.labelHeader ?? '', 'left'), ...tall(rows.length) } : null,
+    ...cells.map((cell, i): Cell => {
+      if (!cell) return null;
+      const c = t.columns[i]!;
+      if (cell.own) return { ...headerCell(c.label, c.align ?? 'right'), ...tall(cell.down) };
+      return { ...headerCell(headings[i]![level]!, 'center'), ...(cell.across > 1 ? { columnSpan: cell.across } : {}) };
+    }),
+  ]);
 }
 
 /** How many rows the first table's header takes — what stays put under the title. */
-export const headRowsOf = (sheet: ReportSheet): number => (sheet.tables[0]?.columns.some((c) => c.group) ? 2 : 1);
+export const headRowsOf = (sheet: ReportSheet): number => headCells((sheet.tables[0]?.columns ?? []).map(headingsOf)).length;
 
 /** The whole sheet as write-excel-file's matrix — pure, so a test reads it without a workbook. */
 export function sheetMatrix(given: ReportSheet): SheetData {
   const sheet = sheetWithTotalsBelow(given);
   const width = 1 + Math.max(1, ...sheet.tables.map((t) => t.columns.length));
   const rows: SheetData = [
-    [{ value: sheet.title, type: String, fontWeight: 'bold', fontSize: 14, span: width }],
-    [{ value: sheet.subtitle, type: String, color: SOFT, span: width }],
+    [{ value: sheet.title, type: String, fontWeight: 'bold', fontSize: 14, columnSpan: width }],
+    [{ value: sheet.subtitle, type: String, textColor: SOFT, columnSpan: width }],
   ];
   sheet.tables.forEach((t) => {
     rows.push([]);
-    if (t.title) rows.push([{ value: t.title, type: String, fontWeight: 'bold', fontSize: 12, span: width }]);
+    if (t.title) rows.push([{ value: t.title, type: String, fontWeight: 'bold', fontSize: 12, columnSpan: width }]);
     rows.push(...headerRows(t));
     for (const r of t.rows) rows.push(rowCells(r, t.columns));
   });
   if (sheet.notes && sheet.notes.length > 0) {
     rows.push([]);
-    for (const n of sheet.notes) rows.push([{ value: n, type: String, color: SOFT, span: width }]);
+    for (const n of sheet.notes) rows.push([{ value: n, type: String, textColor: SOFT, columnSpan: width }]);
   }
   return rows;
 }
@@ -125,12 +129,11 @@ export const sheetName = (title: string): string => title.replace(/[\\/?*[\]:]/g
 
 /** Write the sheet and hand it to the browser as a download. */
 export async function downloadReportXlsx(sheet: ReportSheet, fileName: string): Promise<void> {
-  const writeXlsxFile = (await import('write-excel-file')).default;
+  const writeXlsxFile = (await import('write-excel-file/browser')).default;
   await writeXlsxFile(sheetMatrix(sheet), {
-    fileName,
     sheet: sheetName(sheet.title),
     columns: columnWidths(sheet),
     stickyRowsCount: 3 + (sheet.tables[0]?.title ? 1 : 0) + headRowsOf(sheet),
     stickyColumnsCount: 1,
-  });
+  }, XLSX_FONT).toFile(fileName);
 }

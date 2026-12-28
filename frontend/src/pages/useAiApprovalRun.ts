@@ -15,14 +15,13 @@ export type Outcome = { id?: string; ok: boolean; text: string; failed: { title:
 
 const BASE = "/api/mcp-admin/me/approvals";
 const KEEP_OPEN = "Keep this page open.";
-const LIMIT = /reached the limit of/;
 const PARTLY = /^Partly done/;
 const textOf = (e: unknown): string => (e instanceof Error ? e.message : "The ERP did not answer.");
 const first = (t: string): string => t.split("\n")[0];
 
-/** "120 of 500 rows have run so far." as numbers for the progress bar. */
+/** "120 of 500 rows have run so far.", or a job's "1 of 3 steps ...", as numbers for the progress bar. */
 export function rowsSoFar(message: string): { done: number; total: number } | null {
-  const m = /^(\d+) of (\d+) rows/.exec(message);
+  const m = /^(\d+) of (\d+) (?:rows|steps|changes)/.exec(message);
   return m ? { done: Number(m[1]), total: Number(m[2]) } : null;
 }
 
@@ -74,12 +73,13 @@ export function useAiApprovalRun() {
   );
 
   const decide = useCallback(
-    (it: { id: string; attach?: ApprovalAttach; forOwner?: unknown }, decision: Decision) =>
+    (it: { id: string; attach?: ApprovalAttach; forOwner?: unknown }, decision: Decision, typed?: string) =>
       exclusive(decision === "approve" ? `Approving. ${KEEP_OPEN}` : "Rejecting.", async () => {
         const base = it.forOwner ? `${BASE}/delegated` : BASE;
         const url = `${base}/${encodeURIComponent(it.id)}/${decision}`;
         const pdfBase64 = decision === "approve" && it.attach ? await approvalPdf(it.attach) : undefined;
-        const r = pdfBase64 ? await api.post<Ran>(url, { pdfBase64 }) : await api.post<Ran>(url);
+        const sent = { ...(pdfBase64 ? { pdfBase64 } : {}), ...(decision === "approve" && typed ? { typed } : {}) };
+        const r = Object.keys(sent).length ? await api.post<Ran>(url, sent) : await api.post<Ran>(url);
         const text = await toEnd(base, it.id, r, (m) => setWorking({ id: it.id, text: `Approving. ${m} ${KEEP_OPEN}`, ...rowsSoFar(m) }));
         return { ok: !PARTLY.test(text), text, failed: [] };
       }, it.id),
@@ -92,7 +92,6 @@ export function useAiApprovalRun() {
         const failed: Outcome["failed"] = [];
         const verb = decision === "approve" ? "Approving" : "Rejecting";
         let tried = 0;
-        let stopped = "";
         for (const it of items) {
           setWorking({ id: it.id, text: `${verb} ${tried + 1} of ${items.length}. ${KEEP_OPEN}`, done: tried, total: items.length });
           const done = tried;
@@ -105,13 +104,9 @@ export function useAiApprovalRun() {
           } catch (e) {
             failed.push({ title: it.title, message: `${textOf(e)} Look at it in the list before you try again.` });
           }
-          if (failed.some((f) => LIMIT.test(f.message)) && tried < items.length) {
-            stopped = ` Stopped at the daily limit: ${items.length - tried} left waiting.`;
-            break;
-          }
         }
         const good = tried - failed.length;
-        return { ok: failed.length === 0, text: `${decision === "approve" ? "Approved and done" : "Rejected"}: ${good} of ${items.length}.${stopped}`, failed };
+        return { ok: failed.length === 0, text: `${decision === "approve" ? "Approved and done" : "Rejected"}: ${good} of ${items.length}.`, failed };
       }),
     [exclusive, toEnd],
   );

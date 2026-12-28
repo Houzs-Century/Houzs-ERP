@@ -1,11 +1,11 @@
 /**
- * node --test backend/scripts/lib/line-photo-census.test.mjs
+ * npx vitest run --config vitest.light.config.mts scripts/lib/line-photo-census.test.mjs
  *
  * Zero dependencies, so it runs on a bare checkout.
  * NO SHEBANG — see the header of line-photo-keys.mjs.
  */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from "vitest";
 
 import { compareCensus, missingDtlKeyFile } from './line-photo-census.mjs';
 

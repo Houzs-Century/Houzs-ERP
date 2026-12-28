@@ -645,7 +645,7 @@ function ReadingPane({
               This notice requires acknowledgement
             </span>
             <span className="text-[11.5px] text-ink-muted">
-              Your name and timestamp are recorded for the poster.
+              The person who posted it sees your name and the time.
             </span>
           </div>
           <div className="ml-auto flex gap-2">

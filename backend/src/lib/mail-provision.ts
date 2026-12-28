@@ -1,6 +1,7 @@
 import type { Env } from "../types";
 import { getBranding } from "../services/branding";
 import { resolveDatabaseUrl } from "../db/pg";
+import { isStoreReviewAccount } from "../services/storeReviewGate";
 
 // Auto-provision a member's PERSONAL Mail Center mailbox when their email_alias
 // is set/changed to a company-domain address (owner: "成员设 alias 就自动建箱").
@@ -373,10 +374,12 @@ export async function provisionPersonalMailbox(
   userId: number,
   requested?: string,
 ): Promise<string | null> {
-  const user = await env.DB.prepare(`SELECT name, email_alias FROM users WHERE id = ? LIMIT 1`)
+  const user = await env.DB.prepare(`SELECT u.name, u.email_alias, u.email, r.name AS role_name
+       FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1`)
     .bind(userId)
-    .first<{ name: string | null; email_alias: string | null }>();
+    .first<{ name: string | null; email_alias: string | null; email: string | null; role_name: string | null }>();
   if (!user) return null;
+  if (isStoreReviewAccount(env, user)) return null;
   const current = user.email_alias?.trim().toLowerCase() || null;
   let next: string | null;
   if (requested) {

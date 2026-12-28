@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addMonthsYm, buildPnlCashLegs, forecastMonths, measuredWindow, monthsBetween, parseTermMonths, receiptMixOf, spreadSen,
+  addMonthsYm, buildPnlCashLegs, forecastMonths, measuredWindow, monthsBetween, parseTermMonths, rebatesOff, receiptMixOf, spreadSen,
   type CashLeg, type PnlCashInput,
 } from './cashflow-pnl-forecast';
-import { NO_PURCHASES, type ForecastAccount, type SupplierPurchases } from '../scm/shared/forecast-pnl';
+import { NO_PURCHASES, monthFigures, type ForecastAccount, type ForecastGrid, type SupplierPurchases } from '../scm/shared/forecast-pnl';
+import type { MonthRebate } from '../scm/shared/forecast-auto';
 import { ratesOf, type CollectionPlan } from './cashflow-collection';
 import { PAYMENT_TERMS } from '../scm/shared/pick-lists';
 
@@ -62,6 +63,7 @@ const ACC: ForecastAccount[] = [
   { code: '601-0003', name: 'PURCHASE OF SOFA', section: 'COST OF GOODS SOLD', type: 'EXPENSE', purchase: true },
   { code: '601-0001', name: 'PURCHASES OF BEDDING', section: 'COST OF GOODS SOLD', type: 'EXPENSE', purchase: true },
   { code: '615-0000', name: 'CARRIAGE INWARDS', section: 'COST OF GOODS SOLD', type: 'EXPENSE' },
+  { code: '619-0000', name: 'COST OF PURCHASE BASED ON DEPOSIT (34%)', section: 'COST OF GOODS SOLD', type: 'EXPENSE' },
   { code: '620-0001', name: 'STOCKS AT THE END OF YEAR - CUSTOMER', section: 'COST OF GOODS SOLD', type: 'EXPENSE' },
   { code: '590-0000', name: 'RENT RECEIVED', section: 'OTHER INCOMES', type: 'INCOME' },
   { code: '900-S100', name: 'STAFF SALARIES & OVERTIME', section: 'EXPENSES', type: 'EXPENSE' },
@@ -71,12 +73,13 @@ const ACC: ForecastAccount[] = [
 ];
 const TERMS: Record<string, string | null> = { 'sup-a': 'NET 30', 'sup-b': null, 'sup-c': 'COD', 'sup-d': 'NET 60' };
 const input = (o: Partial<PnlCashInput> = {}): PnlCashInput => ({
-  grid: {}, suppliers: {}, purchases: NO_PURCHASES, timedSales: {}, accounts: ACC, arCode: '300-0000',
+  grid: {}, suppliers: {}, purchases: NO_PURCHASES, timedSales: {}, rebates: {}, accounts: ACC, arCode: '300-0000',
   receiptMix: [{ kind: 'DEP', months: 0, weight: 60 }, { kind: 'BAL', months: 1, weight: 40 }],
   supplierTerm: (id) => parseTermMonths(TERMS[id] ?? null),
   supplierName: (id) => `Supplier ${id.slice(4).toUpperCase()}`,
   supplierCode: (id) => `400-${id.slice(4).toUpperCase()}001`,
   salaryCodes: new Set(['900-S100']),
+  neverPaidCodes: new Set(['619-0000']),
   collection: null,
   ...o,
 });
@@ -179,6 +182,50 @@ describe('the Forecast P&L as cash', () => {
     ]);
     expect(r.nonCash).toEqual([{ code: '620-0001', name: 'STOCKS AT THE END OF YEAR - CUSTOMER' }, { code: '900-D001', name: 'DEPRECIATION OF FURNITURE' }]);
     expect(r.legs.find((l) => l.key === '900-S100')!.note).toBe('Dec 2026 Forecast P&L · paid the month after');
+  });
+
+  /* Owner 2026-12-24: 「拿掉」. */
+  it('the deposit cost, which the books accrue and never pay, moves no money however it is typed; left out and named', () => {
+    const lines = { '500-0003': { amtSen: 10_000_000 }, '900-R001': { amtSen: 500_000 } };
+    const without = buildPnlCashLegs(input({ grid: { '2026-12': lines } }));
+    expect(without.nonCash).toEqual([]);
+    for (const cell of [{ amtSen: 70_000 }, { amtSen: -70_000 }, { bp: 340 }]) {
+      const r = buildPnlCashLegs(input({ grid: { '2026-12': { ...lines, '619-0000': cell } } }));
+      expect(r.legs, JSON.stringify(cell)).toEqual(without.legs);
+      expect(r.nonCash).toEqual([{ code: '619-0000', name: 'COST OF PURCHASE BASED ON DEPOSIT (34%)' }]);
+    }
+  });
+
+  /* Owner 2026-12-28. Supplier D's rebates on 5,000.00 of bedding are 620.00, on a line of other income whose other bookings
+     come to 800.00 a month. */
+  const REBATE: MonthRebate = {
+    supplierCode: '400-D001', label: 'REBATE CO', sponsorBp: 1200, salesTiers: [{ fromSen: 300_000, bp: 200 }], sponsorOnBp: 9000, salesOnBp: 8000,
+    supplierId: 'sup-d', account: '590-0000', goods: ['601-0001'],
+    goodsSen: 500_000, sponsorBaseSen: 450_000, sponsorSen: 54_000, salesBaseSen: 400_000, salesBp: 200, salesSen: 8_000, on: '601-0001', lineSen: 142_000,
+  };
+  const month = (income: number, over: Partial<MonthRebate> = {}) => buildPnlCashLegs(input({
+    grid: { '2026-12': { '590-0000': { amtSen: income } } }, suppliers: { '2026-12': { '601-0001': { 'sup-d': { amtSen: 500_000 } } } }, rebates: { '2026-12': [{ ...REBATE, ...over }] },
+  }));
+
+  it("a supplier's rebates in a line of other income are never received: the rest of the line comes in, and the supplier is paid that much less when the month's purchases are", () => {
+    const r = month(142_000);
+    expect(r.legs.map((l) => [l.ym, l.flow, l.key, l.sen, l.party])).toEqual([
+      ['2027-02', 'out', '601-0001', 500_000, 'Supplier D'],
+      ['2026-12', 'in', '590-0000', 80_000, 'RENT RECEIVED'],
+      ['2027-02', 'out', '601-0001', -62_000, 'Supplier D'],
+    ]);
+    expect(r.legs[2]).toMatchObject({ fromYm: '2026-12', source: 'pnl', code: '601-0001', name: 'PURCHASES OF BEDDING', who: { kind: 'supplier', code: '400-D001' }, note: "Dec 2026 Forecast P&L · REBATE CO's rebates, off what it is paid 2 months later" });
+    expect(month(142_000, { supplierId: 'sup-c' }).legs[2]).toMatchObject({ ym: '2026-12', note: "Dec 2026 Forecast P&L · REBATE CO's rebates, off what it is paid the same month" });
+  });
+
+  it('a figure typed on the line carries the rebates at their share of it; typed at nothing, or with nothing bought, none come off', () => {
+    const off = (r: ReturnType<typeof month>) => r.legs.slice(1).map((l) => [l.flow, l.key, l.sen]);
+    expect(off(month(71_000))).toEqual([['in', '590-0000', 40_000], ['out', '601-0001', -31_000]]);
+    expect(off(month(0))).toEqual([]);
+    const nothingBought = { goodsSen: 0, sponsorBaseSen: 0, sponsorSen: 0, salesBaseSen: 0, salesBp: 0, salesSen: 0, on: null };
+    expect(off(month(80_000, { ...nothingBought, lineSen: 80_000 }))).toEqual([['in', '590-0000', 80_000]]);
+    const grid: ForecastGrid[string] = { '590-0000': { amtSen: 9_000 } };
+    expect(rebatesOff(monthFigures(grid, {}, ACC, NO_PURCHASES).lines, [{ ...REBATE, ...nothingBought, lineSen: 0 }])).toEqual([]);
   });
 
   it('a month with nothing keyed moves no money', () => {

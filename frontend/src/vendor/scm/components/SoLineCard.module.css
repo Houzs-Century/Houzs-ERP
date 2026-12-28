@@ -58,6 +58,30 @@
   }
 }
 
+.cell { display: contents; }
+.cellLabel { display: none; }
+
+/* Phone: one line becomes a stacked form so nothing is typed off screen. */
+@media (max-width: 640px) {
+  .row { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .row > .lineNo { grid-area: 1 / 1; text-align: left; }
+  .row > .pickerWrap { grid-area: 2 / 1 / auto / -1; min-width: 0; }
+  .row > .pickerWrap + input { grid-area: 3 / 1 / auto / -1; }
+  .row > .cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; align-self: start; }
+  .row > .cell:nth-of-type(2) { grid-area: 4 / 1 / auto / span 2; }
+  .row > .cell:nth-of-type(3) { grid-area: 4 / 3 / auto / -1; }
+  .row > .cell:nth-of-type(4) { grid-area: 5 / 1 / auto / -1; }
+  .row > .cell:nth-of-type(5) { grid-area: 6 / 1 / auto / -1; }
+  .row > .amount { grid-area: 7 / 1 / auto / -1; text-align: right; font-size: var(--fs-18, 18px); }
+  .row > .badge { grid-area: 1 / 2 / auto / span 3; justify-self: start; }
+  .row > :last-child { grid-area: 1 / 6; justify-self: end; }
+  .row .cellLabel { display: block; font-size: 11px; font-weight: 600; color: var(--fg-muted); }
+  .row input { min-height: 40px; font-size: 16px; }
+  /* The picked-product button sets its height inline. */
+  .row > .pickerWrap > button { min-height: 40px !important; font-size: 16px; }
+  .trashBtn { min-width: 40px; min-height: 40px; }
+}
+
 .lineNo {
   font-family: var(--font-sans);
   font-size: var(--fs-12);

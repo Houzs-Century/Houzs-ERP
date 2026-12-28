@@ -21,10 +21,20 @@ export function pacificPeriods(now: Date): { day: string; month: string } {
 const GOOGLE_MATRIX_MONTH_CAP = 9000;
 const GOOGLE_MATRIX_DAY_CAP = 320;
 
+const matrixItems = (elements: number, { day, month }: { day: string; month: string }): QuotaItem[] => [
+  { counter: `google_matrix:month:${month}`, units: elements, cap: GOOGLE_MATRIX_MONTH_CAP },
+  { counter: `google_matrix:day:${day}`, units: elements, cap: GOOGLE_MATRIX_DAY_CAP },
+];
+
 export function googleMatrixReserve(sb: RpcClient, elements: number, now: Date): Promise<boolean> {
-  const { day, month } = pacificPeriods(now);
-  return reserveQuota(sb, [
-    { counter: `google_matrix:month:${month}`, units: elements, cap: GOOGLE_MATRIX_MONTH_CAP },
-    { counter: `google_matrix:day:${day}`, units: elements, cap: GOOGLE_MATRIX_DAY_CAP },
-  ]);
+  return reserveQuota(sb, matrixItems(elements, pacificPeriods(now)));
+}
+
+const ROUTE_LEGS_DAY_CAP = 200;
+
+/** Room in the shared matrix allowance for the Last Mile road distances, which may use at most 200 of the day's 320
+ *  so opening the board cannot stop the trip planners. */
+export function routeLegsReserve(sb: RpcClient, elements: number, now: Date): Promise<boolean> {
+  const periods = pacificPeriods(now);
+  return reserveQuota(sb, [...matrixItems(elements, periods), { counter: `route_legs:day:${periods.day}`, units: elements, cap: ROUTE_LEGS_DAY_CAP }]);
 }

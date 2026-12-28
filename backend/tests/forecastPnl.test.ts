@@ -50,6 +50,10 @@ function harness(perms: string[] = ['scm.payment_voucher.post', 'scm.payment_vou
 }
 const put = (app: Hono, body: unknown) => app.request('/accounting/forecast', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
+/* October 2026 is the month running, so no month these tests type is gone by (those are forecastPast.test.ts). */
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-10-05T04:00:00Z')); });
+afterEach(() => { vi.useRealTimers(); });
+
 const OCT = { '500-0003': { amtSen: 8_000_000 }, '500-0001': { amtSen: 2_000_000 }, '601-0003': { bp: 5500 }, '615-0000': { amtSen: 100_000 }, '900-T003': { bp: 120 }, '950-0000': { bp: 300 } };
 const NOV = { '500-0003': { amtSen: 9_000_000 }, '601-0003': { bp: 5500 } };
 

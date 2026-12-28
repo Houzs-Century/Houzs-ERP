@@ -3,7 +3,7 @@ import {
   type DepartmentGrid, type DepartmentLines, type DepartmentMonth, type ForecastAccount, type ForecastDepartments, type ForecastGrid, type ForecastLine, type ForecastLines,
   type SupplierFigure, type SupplierGrid, type SupplierLines, type SupplierPurchases, type TypedMark,
 } from './forecast-pnl';
-import { effectiveMonth, salesHome, salesTyped, splitSales, type AutoInputs, type EffectiveForecast, type LineProfile } from './forecast-auto';
+import { effectiveMonth, salesHome, salesTyped, splitSales, withRebates, type AutoInputs, type EffectiveForecast, type LineProfile, type MonthRebate } from './forecast-auto';
 
 /** How Actual is split by department (owner 2026-12-21: 「然后actual P&L 也要有department P&L」): the Department P&L's
     Actual over the last 3 whole months. Per account a month's average in sen by department, the department an account
@@ -32,12 +32,18 @@ export function departmentParts(amountSen: number, averages: PartsSen | undefine
 const usualParts = (d: DepartmentShares, code: string, amountSen: number): PartsSen =>
   departmentParts(amountSen, ownOf(d.lines, code), ownOf(d.homes, code) ?? NO_DEPARTMENT);
 
-type MonthIn = {
+/** A month to count: what is typed on it for the company, for single departments and for suppliers, the sales and the profile
+    it is worked out from (null: it is not), what was bought from each supplier, and how a line is split by department. */
+export type MonthIn = {
   typed: ForecastLines; cells: DepartmentLines; suppliers: SupplierLines;
   worked: { salesSen: number; profile: LineProfile } | null;
-  accounts: ForecastAccount[]; d: DepartmentShares;
+  accounts: ForecastAccount[]; purchases: SupplierPurchases; d: DepartmentShares;
 };
-function monthWithDepartments({ typed, cells, suppliers, worked, accounts, d }: MonthIn): { lines: ForecastLines; usual: Record<string, PartsSen>; salesReplaced: boolean } {
+/** The month's lines with what is typed for single departments in them, and its suppliers' rebates on the purchase lines as
+    they then count; `usual`: each line typed for one, by department before that. */
+export function monthWithDepartments({ typed, cells, suppliers, worked, accounts, purchases, d }: MonthIn): {
+  lines: ForecastLines; usual: Record<string, PartsSen>; salesReplaced: boolean; rebates: MonthRebate[];
+} {
   const usual: Record<string, PartsSen> = {};
   const withTyped = (code: string, parts: PartsSen, basisSen: number): { amtSen: number } => {
     usual[code] = parts;
@@ -57,14 +63,18 @@ function monthWithDepartments({ typed, cells, suppliers, worked, accounts, d }: 
   }
   const lines = worked ? effectiveMonth(own, worked.salesSen, worked.profile, accounts) : own;
   const salesSen = forecastSalesSen(lines, accounts);
-  for (const a of accounts) {
-    if (isSalesAccount(a) || !ownOf(cells, a.code)) continue;
-    if (Object.keys(typedSuppliers(suppliers, a)).length > 0) continue;
-    const basisSen = basisSalesSen(lines, a, salesSen);
-    const cell = ownOf(lines, a.code);
-    lines[a.code] = withTyped(a.code, usualParts(d, a.code, cell ? workOut(cell, basisSen).amountSen : 0), basisSen);
-  }
-  return { lines, usual, salesReplaced };
+  const typeOver = (into: ForecastLines, a: ForecastAccount): void => {
+    if (isSalesAccount(a) || !ownOf(cells, a.code) || Object.keys(typedSuppliers(suppliers, a)).length > 0) return;
+    const basisSen = basisSalesSen(into, a, salesSen);
+    const cell = ownOf(into, a.code);
+    into[a.code] = withTyped(a.code, usualParts(d, a.code, cell ? workOut(cell, basisSen).amountSen : 0), basisSen);
+  };
+  const rebated = new Set(worked?.profile.rebates.map((r) => r.account));
+  for (const a of accounts) if (!rebated.has(a.code)) typeOver(lines, a);
+  if (!worked) return { lines, usual, salesReplaced, rebates: [] };
+  const month = withRebates(lines, own, worked.profile, suppliers, accounts, purchases);
+  for (const a of accounts) if (rebated.has(a.code)) typeOver(month.lines, a);
+  return { lines: month.lines, usual, salesReplaced, rebates: month.rebates };
 }
 
 /** The forecast as it counts with what is typed for single departments in it (owner 2026-12-21: a figure typed on a
@@ -73,18 +83,20 @@ function monthWithDepartments({ typed, cells, suppliers, worked, accounts, d }: 
     sales line has its typed sales alone, as a typed sales line does for the company, and the lines that move with the
     sales follow. A line with a supplier typed that month stays its suppliers' sum. A month with none typed is untouched. */
 export function withDepartments(
-  base: EffectiveForecast, typed: ForecastGrid, departments: DepartmentGrid, suppliers: SupplierGrid, inputs: AutoInputs | null, accounts: ForecastAccount[], d: DepartmentShares,
+  base: EffectiveForecast, typed: ForecastGrid, departments: DepartmentGrid, suppliers: SupplierGrid, inputs: AutoInputs | null, accounts: ForecastAccount[],
+  purchases: SupplierPurchases, d: DepartmentShares,
 ): DepartmentForecast {
-  const out: DepartmentForecast = { ...base, grid: { ...base.grid }, timedSales: { ...base.timedSales }, usual: {} };
+  const out: DepartmentForecast = { ...base, grid: { ...base.grid }, timedSales: { ...base.timedSales }, rebates: { ...base.rebates }, usual: {} };
   for (const [month, cells] of Object.entries(departments)) {
     if (Object.keys(cells).length === 0) continue;
     const revenue = base.autoMonths.includes(month) ? base.revenue?.months.find((r) => r.month === month) : undefined;
     const got = monthWithDepartments({
       typed: ownOf(typed, month) ?? {}, cells, suppliers: ownOf(suppliers, month) ?? {},
-      worked: revenue && inputs ? { salesSen: revenue.revenueSen, profile: inputs.profile } : null, accounts, d,
+      worked: revenue && inputs ? { salesSen: revenue.revenueSen, profile: inputs.profile } : null, accounts, purchases, d,
     });
     out.grid[month] = got.lines;
     out.usual[month] = got.usual;
+    if (got.rebates.length > 0) out.rebates[month] = got.rebates;
     if (got.salesReplaced) delete out.timedSales[month];
   }
   return out;

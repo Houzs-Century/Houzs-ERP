@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMayReadMembers } from "../hooks/peopleReads";
 import { Plus } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { PageHeader } from "../components/Layout";
@@ -69,8 +70,9 @@ export function Announcements() {
   const items = useMemo(() => listQ.data?.data ?? [], [listQ.data]);
   const inboxItems = useMemo(() => items.filter((a) => isApproved(a) && !isVoided(a)), [items]);
 
+  const mayReadMembers = useMayReadMembers();
   const usersQ = useQuery<{ users: TeamMember[] }>("/api/users", () => api.get("/api/users"), [], {
-    enabled: canWrite,
+    enabled: canWrite && mayReadMembers,
   });
   const deptsQ = useQuery<{ departments: Department[] }>(
     "/api/departments",
@@ -105,13 +107,20 @@ export function Announcements() {
   const banner = useAnnouncementBanner({ scope: "human" });
 
   const [searchParams] = useSearchParams();
-  const [mode, setMode] = useState<Mode>(() => (searchParams.get("view") === "register" ? "register" : "read"));
-  const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("id"));
+  const [mode, setMode] = useState<Mode>("read");
+  const askedId = searchParams.get("id");
+  const askedView = searchParams.get("view");
+  const [selectedId, setSelectedId] = useState<string | null>(askedId);
   const [filter, setFilter] = useState<InboxFilter>("all");
   const [search, setSearch] = useState("");
 
   useEffect(() => {
-    if (selectedId && items.some((a) => a.id === selectedId)) return;
+    if (askedId) setSelectedId(askedId);
+    setMode(askedView === "register" ? "register" : askedView === "manage" && canOpenManage ? "manage" : "read");
+  }, [askedId, askedView, canOpenManage]);
+
+  useEffect(() => {
+    if (selectedId && (selectedId === askedId || items.some((a) => a.id === selectedId))) return;
     if (items.length === 0) return;
     const b = bucketInbox({
       items,
@@ -123,7 +132,7 @@ export function Announcements() {
     });
     const first = b.pending.length > 0 ? b.pending[0] : b.recent.length > 0 ? b.recent[0] : items[0];
     setSelectedId(first.id);
-  }, [items, selectedId, banner.addressedIds, banner.ackedIds, currentUserId]);
+  }, [items, selectedId, askedId, banner.addressedIds, banner.ackedIds, currentUserId]);
 
   const selected = selectedId ? items.find((a) => a.id === selectedId) ?? null : null;
 

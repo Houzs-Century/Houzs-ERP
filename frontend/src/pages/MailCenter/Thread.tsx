@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
 import { useQuery } from "../../hooks/useQuery";
+import { usePeopleNames } from "../../hooks/peopleReads";
 import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../hooks/useToast";
 import { useDialog } from "../../hooks/useDialog";
 import { useBranding } from "../../hooks/useBranding";
 import { cn } from "../../lib/utils";
 import { pickDefaultFromAddress } from "./mail-from-default";
-import { deliveryLabel, deliveryTone, sentToast, type DeliveryStatus, type DeliveryTone } from "./mail-delivery";
+import { deliveryLabel, deliveryTone, announceSent, type DeliveryStatus, type DeliveryTone } from "./mail-delivery";
 
 const DELIVERY_TONE_CLASSES: Record<DeliveryTone, string> = {
   bad: "bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300",
@@ -79,12 +80,6 @@ import {
   Paperclip,
 } from "lucide-react";
 import { fmtDateTime } from "../../../../shared/src/vendor/shared/format";
-
-type UserOption = {
-  id: number;
-  email: string;
-  name: string | null;
-};
 
 type MailMessage = {
   id: string;
@@ -173,11 +168,7 @@ export function MailThread({ id: idProp, embedded = false }: MailThreadProps = {
     [url],
   );
 
-  const { data: usersResp } = useQuery<{ users: UserOption[] }>("/api/users",
-    () => api.get("/api/users"),
-    [],
-  );
-  const users = usersResp?.users ?? [];
+  const { people: users } = usePeopleNames("mail");
   const { data: labelCatalog } = useQuery<MailLabel[]>("/api/mail-center/labels",
     () => api.get("/api/mail-center/labels"),
     [],
@@ -392,7 +383,7 @@ export function MailThread({ id: idProp, embedded = false }: MailThreadProps = {
     if (!text || badRecipient || parseRecipients(to).length === 0) return;
     setSending(true);
     try {
-      const res = await api.post<{ queued?: boolean }>(`${url}/reply`, {
+      const res = await api.post<{ queued?: boolean; limitReached?: boolean }>(`${url}/reply`, {
         text,
         to: parseRecipients(to),
         cc: parseRecipients(cc),
@@ -407,7 +398,7 @@ export function MailThread({ id: idProp, embedded = false }: MailThreadProps = {
       setNeedsAck(false);
       setFiles([]);
       setAttachError(null);
-      toast.success(sentToast(res.queued, "Reply sent."));
+      announceSent(toast, res, "Reply sent.");
       reload();
     } catch (e: any) {
       const hit = alreadyRepliedFrom(e);
@@ -446,7 +437,7 @@ export function MailThread({ id: idProp, embedded = false }: MailThreadProps = {
     if (!id || assigning) return;
     const picked = users.find((u) => String(u.id) === userId);
     const assignedToUserId = userId ? Number(userId) : null;
-    const assignedToName = picked ? picked.name || picked.email : null;
+    const assignedToName = picked ? picked.name : null;
     setAssigning(true);
     try {
       const ok = await patchThreadAssignment(
@@ -652,7 +643,7 @@ export function MailThread({ id: idProp, embedded = false }: MailThreadProps = {
                   <option value="">Unassigned</option>
                   {users.map((u) => (
                     <option key={u.id} value={String(u.id)}>
-                      {u.name || u.email}
+                      {u.name}
                     </option>
                   ))}
                 </select>

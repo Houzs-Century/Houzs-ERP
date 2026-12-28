@@ -3,6 +3,7 @@ import { Hono, type Context } from 'hono';
 import { getSupabaseService } from '../../db/supabase';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
+import { NOT_A_PICTURE, pictureTypeOf } from '../../lib/file-content';
 import { todayMyt } from '../lib/my-time';
 import { scopeToCompany } from '../lib/companyScope';
 import { bumpConfigVersion } from '../../services/configCache';
@@ -138,11 +139,14 @@ sofaCompartmentPhotos.post('/:code/photo', async (c) => {
 
   const ext = file.type ? photoExtFromMime(file.type) : null;
   if (!ext) {
-    return c.json({ error: 'unsupported_type', expected: 'image/jpeg | image/png | image/webp | image/svg+xml', got: file.type }, 400);
+    return c.json({ error: 'unsupported_type', expected: 'image/jpeg | image/png | image/webp', got: file.type }, 400);
   }
   if (file.size > PHOTO_MAX_BYTES) {
     return c.json({ error: 'file_too_large', maxBytes: PHOTO_MAX_BYTES, got: file.size }, 400);
   }
+
+  const pictureType = await pictureTypeOf(file);
+  if (!pictureType) return c.json({ error: 'unsupported_type', reason: NOT_A_PICTURE }, 400);
 
   const u = c.get('user');
   if (!u?.id) return c.json({ error: 'auth_required' }, 401);
@@ -152,7 +156,7 @@ sofaCompartmentPhotos.post('/:code/photo', async (c) => {
 
   try {
     await c.env.SO_ITEM_PHOTOS.put(photoKey, file.stream(), {
-      httpMetadata:   { contentType: file.type },
+      httpMetadata:   { contentType: pictureType },
       customMetadata: { compartmentCode: code, uploadedBy: u.id },
     });
   } catch (e) {

@@ -8,7 +8,8 @@ import {
   OPEN_UP_TO,
   PAIRS_SHOWN,
   rowProblems,
-  summaryLine,
+  NEW_RECORD,
+  summaryLines,
   useAiApprovals,
   useApprovalView,
   useDelegatedApprovals,
@@ -17,8 +18,11 @@ import {
   type ApprovalItem,
   type ApprovalListView,
 } from "../pages/AiConnectorApprovals";
+import { ApprovalOrders } from "../pages/ApprovalOrders";
+import { MobileConnectedApps } from "./MobileConnectedApps";
+import { ApprovalPhoto } from "../pages/ApprovalPhoto";
 import { downloadBulkExcel } from "../pages/aiApprovalExcel";
-import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
+import { fieldText, moduleText, noteLines, outcomeBadge, plainText, resultText, valueText } from "../pages/aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "../pages/useAiApprovalRun";
 
 const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
@@ -26,7 +30,8 @@ const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
   running: { text: "Running", cls: "b-brand" },
   stopped: { text: "Stopped part way", cls: "b-red" },
   done: { text: "Done", cls: "b-green" },
-  failed: { text: "ERP refused", cls: "b-red" },
+  failed: { text: "Approved, but not done", cls: "b-red" },
+  check: { text: "Not known, check in ERP", cls: "b-red" },
   rejected: { text: "Rejected", cls: "b-grey" },
   expired: { text: "Expired", cls: "b-grey" },
 };
@@ -43,35 +48,51 @@ const EMPTY: Record<ApprovalFilter, string> = {
 
 function Details({ it }: { it: ApprovalItem }) {
   const [all, setAll] = useState(false);
-  const pairs = all ? it.pairs : it.pairs.slice(0, PAIRS_SHOWN);
+  const pairs = it.orders ? [] : all ? it.pairs : it.pairs.slice(0, PAIRS_SHOWN);
   const problems = rowProblems(it);
   const notes = noteLines(it.lines, it.company);
   return (
     <>
+      {it.file && (
+        <div style={{ marginTop: 8 }}>
+          <ApprovalPhoto it={it} />
+        </div>
+      )}
+      {it.orders && (
+        <div style={{ marginTop: 10 }}>
+          <ApprovalOrders orders={it.orders} />
+        </div>
+      )}
       {pairs.map((p, i) => (
         <div key={i} style={{ borderTop: "1px solid var(--line2)", marginTop: 8, paddingTop: 6, fontSize: 12.5 }}>
           <div style={{ color: "var(--mut2)", fontWeight: 700, overflowWrap: "anywhere" }}>{fieldText(p.field)}</div>
-          <div style={{ color: "var(--mut)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Before: {valueText(p.field, p.before)}</div>
-          <div style={{ color: "var(--ink)", fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>After: {valueText(p.field, p.after)}</div>
+          {p.before !== NEW_RECORD && <div style={{ color: "var(--mut)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Before: {valueText(p.field, p.before)}</div>}
+          <div style={{ color: "var(--ink)", fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            {p.before === NEW_RECORD ? "" : "After: "}
+            {valueText(p.field, p.after)}
+          </div>
         </div>
       ))}
-      {pairs.length < it.pairs.length && (
+      {!it.orders && pairs.length < it.pairs.length && (
         <button type="button" className="btn-ghost" style={{ ...HALF, marginTop: 8 }} onClick={() => setAll(true)}>
           Show all {it.pairs.length} changes
         </button>
       )}
       {problems.length > 0 && <div style={{ ...SMALL, marginTop: 8, color: "var(--red)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{problems.join("\n")}</div>}
-      {notes.length > 0 && <div style={{ ...SMALL, marginTop: 8, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notes.join("\n")}</div>}
+      {notes.length > 0 && <div style={{ ...SMALL, marginTop: 8, maxHeight: 288, overflowY: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notes.join("\n")}</div>}
     </>
   );
 }
 
 function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiApprovalRun; now: number; startOpen: boolean; tick?: { on: boolean; toggle: () => void } }) {
   const [clicked, setClicked] = useState<boolean | null>(null);
+  const [typed, setTyped] = useState("");
+  const typedOk = !it.typed || new RegExp(it.typed.rule).test(typed);
   const open = clicked ?? startOpen;
-  const st = STATE[it.state];
+  const badge = outcomeBadge(it.state, it.result);
+  const st = badge ? { text: badge, cls: badge === "Approved, but not done" ? "b-red" : "b-amber" } : STATE[it.state];
   const Chevron = open ? ChevronDown : ChevronRight;
-  const line = summaryLine(it);
+  const lines = summaryLines(it);
   const own = !it.forOwner;
   const note = noteFor(run, it.id);
   const result = resultText(it.result, it.state === "done");
@@ -93,20 +114,33 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
         <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}>
           <span className={`badge ${st.cls}`}>{st.text}</span>
           {it.tier === "high" && <span className="badge b-red">High-risk</span>}
+          {it.bulk?.job && <span className="badge b-brand">One piece of work, {it.bulk.total} step{it.bulk.total === 1 ? "" : "s"}</span>}
           {it.module && <span className="badge b-grey">{moduleText(it.module)}</span>}
           {it.company && <span className="badge b-grey">{it.company}</span>}
           {it.forOwner && <span className="badge b-brand">For {it.forOwner.name}</span>}
         </div>
-        {line && (!open || it.bulk) && <div style={{ ...SMALL, marginTop: 6, ...(it.bulk ? {} : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{line}</div>}
+        {(!open || it.bulk) &&
+          lines.map((l, i) => (
+            <div key={i} className="line-clamp-3" style={{ ...SMALL, marginTop: i ? 2 : 8, fontSize: 13, color: "var(--ink)", overflowWrap: "anywhere" }}>
+              {l}
+            </div>
+          ))}
         {it.blocked && <div style={{ ...SMALL, marginTop: 8 }}>You can&apos;t approve this: it needs {it.blocked}, which you don&apos;t have. Its values are not shown to you. You can still reject it.</div>}
         {open && <Details it={it} />}
         {note && <div style={{ ...SMALL, marginTop: 8, fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: run.working ? "var(--ink)" : "var(--red)" }}>{plainText(note)}</div>}
         {it.state === "waiting" ? (
           <>
             <div style={{ ...SMALL, marginTop: 8, color: "var(--mut2)" }}>Expires in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</div>
+            {it.typed && (
+              <label style={{ display: "block", marginTop: 8 }}>
+                <span style={{ ...SMALL, fontWeight: 700 }}>{it.typed.label}, typed by you</span>
+                <input type="password" inputMode={it.typed.rule.includes("0-9") ? "numeric" : "text"} autoComplete="new-password" value={typed} onChange={(e) => setTyped(e.target.value)} className="fld-i" style={{ marginTop: 4 }} />
+                <span style={{ ...SMALL, color: "var(--mut2)" }}>The AI never sees it, and it is not kept here.</span>
+              </label>
+            )}
             <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
               {!it.blocked && (
-                <button type="button" className="btn" style={{ padding: 11 }} disabled={run.busy} onClick={() => void run.decide(it, "approve")}>
+                <button type="button" className="btn" style={{ padding: 11 }} disabled={run.busy || !typedOk} onClick={() => void run.decide(it, "approve", typed || undefined)}>
                   Approve
                 </button>
               )}
@@ -303,6 +337,7 @@ export function MobileAiApprovals({ onBack }: { onBack: () => void }) {
             ))}
           </>
         )}
+        <MobileConnectedApps />
       </div>
     </div>
   );

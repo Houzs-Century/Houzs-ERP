@@ -96,7 +96,7 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { Env } from '../types';
-import { checkRateLimit, clientIp } from '../middleware/rateLimit';
+import { checkRateLimit, clientIp, visitorIp } from '../middleware/rateLimit';
 import { getSupabaseService } from '../db/supabase';
 import { SCM_SYSTEM_STAFF_ID } from '../scm/middleware/auth';
 import { scopeToCompanyId } from '../scm/lib/companyScope';
@@ -525,11 +525,20 @@ type BatchLine = {
   message?: string;
 };
 
+const WRONG_CODES_PER_ADDRESS = 30;
+const WRONG_CODES_ALL = 600;
+const TOO_MANY_WRONG = 'Too many unknown QR codes. Please wait a few minutes and scan again.';
+
+async function tooManyWrongCodes(c: Context<{ Bindings: Env }>): Promise<boolean> {
+  const own = await checkRateLimit(c, 'do_scan_miss', visitorIp(c), WRONG_CODES_PER_ADDRESS, WINDOW_SEC);
+  return !!(own ?? (await checkRateLimit(c, 'do_scan_miss_all', 'all', WRONG_CODES_ALL, WINDOW_SEC)));
+}
+
 const TRIP_IN_BATCH_REASON =
   'This is a packing list, not a delivery order. Open it on its own to move the whole run at once.';
 
 publicDoScan.post('/batch/lookup', async (c) => {
-  const limited = await checkRateLimit(c, 'do_scan_read', clientIp(c), READ_MAX, WINDOW_SEC);
+  const limited = await checkRateLimit(c, 'do_scan_read', visitorIp(c), READ_MAX, WINDOW_SEC);
   if (limited) return limited;
 
   const body = (await c.req.json().catch(() => ({}))) as { tokens?: unknown };
@@ -538,6 +547,7 @@ publicDoScan.post('/batch/lookup', async (c) => {
 
   const sb = getSupabaseService(c.env);
   const lines: BatchLine[] = [];
+  let heldBack = 0;
   for (const token of parsed.tokens) {
     const found = await resolveScanToken(sb, token);
     if (found.status === 'read_failed') {
@@ -549,9 +559,11 @@ publicDoScan.post('/batch/lookup', async (c) => {
       continue;
     }
     if (found.status === 'unknown') {
+      const tooMany = await tooManyWrongCodes(c);
+      if (tooMany) heldBack += 1;
       lines.push({
         token, doNumber: null, status: null, step: null,
-        blockReason: 'Unknown or expired QR code. Ask the office for a freshly printed delivery order.',
+        blockReason: tooMany ? TOO_MANY_WRONG : 'Unknown or expired QR code. Ask the office for a freshly printed delivery order.',
         outcome: 'UNKNOWN',
       });
       continue;
@@ -574,11 +586,12 @@ publicDoScan.post('/batch/lookup', async (c) => {
       blockReason: summary.blockReason,
     });
   }
+  if (heldBack > 0 && heldBack === lines.length) return c.json({ error: TOO_MANY_WRONG }, 429);
   return c.json({ kind: 'batch', lines });
 });
 
 publicDoScan.post('/batch/advance', async (c) => {
-  const ipLimited = await checkRateLimit(c, 'do_scan_write', clientIp(c), WRITE_MAX, WINDOW_SEC);
+  const ipLimited = await checkRateLimit(c, 'do_scan_write', visitorIp(c), WRITE_MAX, WINDOW_SEC);
   if (ipLimited) return ipLimited;
 
   const body = (await c.req.json().catch(() => ({}))) as { tokens?: unknown; to?: unknown };
@@ -624,10 +637,11 @@ publicDoScan.post('/batch/advance', async (c) => {
       continue;
     }
     if (found.status === 'unknown') {
+      const tooMany = await tooManyWrongCodes(c);
       lines.push({
         token, doNumber: null, status: null, step: null, blockReason: null,
-        outcome: 'UNKNOWN',
-        message: 'Unknown or expired QR code. Ask the office for a freshly printed delivery order.',
+        outcome: tooMany ? 'BLOCKED' : 'UNKNOWN',
+        message: tooMany ? TOO_MANY_WRONG : 'Unknown or expired QR code. Ask the office for a freshly printed delivery order.',
       });
       continue;
     }
@@ -674,7 +688,7 @@ publicDoScan.get('/:token', async (c) => {
   const token = (c.req.param('token') || '').trim();
   if (!DO_SCAN_TOKEN_RE.test(token)) return unknownToken(c);
 
-  const limited = await checkRateLimit(c, 'do_scan_read', clientIp(c), READ_MAX, WINDOW_SEC);
+  const limited = await checkRateLimit(c, 'do_scan_read', visitorIp(c), READ_MAX, WINDOW_SEC);
   if (limited) return limited;
 
   const sb = getSupabaseService(c.env);
@@ -693,7 +707,7 @@ publicDoScan.post('/:token/advance', async (c) => {
   const token = (c.req.param('token') || '').trim();
   if (!DO_SCAN_TOKEN_RE.test(token)) return unknownToken(c);
 
-  const ipLimited = await checkRateLimit(c, 'do_scan_write', clientIp(c), WRITE_MAX, WINDOW_SEC);
+  const ipLimited = await checkRateLimit(c, 'do_scan_write', visitorIp(c), WRITE_MAX, WINDOW_SEC);
   if (ipLimited) return ipLimited;
   const tokenLimited = await checkRateLimit(c, 'do_scan_doc', token, PER_TOKEN_MAX, WINDOW_SEC);
   if (tokenLimited) return tokenLimited;

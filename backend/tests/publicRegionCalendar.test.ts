@@ -17,6 +17,8 @@
 //
 // The database is a fake of the D1-shaped binding keyed on the SQL text.
 // ----------------------------------------------------------------------------
+import { storedTokenKey } from "../src/services/storedToken";
+import { runAttemptSql, type AttemptStore } from "./lib/fakeAuthAttempts";
 import { describe, expect, test, beforeEach } from "vitest";
 import { publicRegionCalendar } from "../src/routes/publicRegionCalendar";
 import type { Env } from "../src/types";
@@ -46,9 +48,9 @@ function run(sql: string, args: unknown[]): Row[] {
   const table = tableOf(sql);
   touched.push(table);
   if (table === "region_share_tokens") {
-    if (args[0] === TOKEN) return [{ region: "sabah-sarawak", revoked_at: null }];
+    if (args[0] === TOKEN) return [{ region: "sabah-sarawak", revoked_at: null, created_at: new Date().toISOString() }];
     if (args[0] === REVOKED) return [{ region: "sabah-sarawak", revoked_at: "2026-12-01 00:00:00" }];
-    if (args[0] === STALE) return [{ region: "no-such-region", revoked_at: null }];
+    if (args[0] === STALE) return [{ region: "no-such-region", revoked_at: null, created_at: new Date().toISOString() }];
     return [];
   }
   if (table === "projects") {
@@ -86,6 +88,7 @@ function run(sql: string, args: unknown[]): Row[] {
   throw new Error(`unexpected table ${table}`);
 }
 
+const attempts: AttemptStore = new Map();
 let kvStore = new Map<string, string>();
 const kv = {
   get: async (key: string) => kvStore.get(key) ?? null,
@@ -96,7 +99,7 @@ function fakeEnv(): Env {
   const DB = {
     prepare: (sql: string) => ({
       bind: (...args: unknown[]) => ({
-        first: async () => run(sql, args)[0] ?? null,
+        first: async () => { const counted = runAttemptSql(attempts, sql, args); return counted !== undefined ? counted : (run(sql, args)[0] ?? null); },
         all: async () => ({ results: run(sql, args) }),
         run: async () => { run(sql, args); return { success: true }; },
       }),
@@ -118,6 +121,7 @@ const get = (path: string) => publicRegionCalendar.request(path, {}, fakeEnv());
 
 beforeEach(() => {
   kvStore = new Map();
+  attempts.clear();
   touched = [];
   bucketGets = [];
   exportLog = [];
@@ -131,9 +135,9 @@ beforeEach(() => {
     { ...base, id: 6, state: "Sabah", contractor: "JH CONTRACTOR", status: "confirmed", archived_at: "2026-11-01", brand: "AKEMI", venue: "OLD", booth_no: "E9", start_date: "2026-12-11", end_date: "2026-12-13" },
   ];
   phasePhotos = [
-    { id: 900, project_id: 1, phase: "schedule", r2_key: "projects/1/schedule.png", caption: "handbook.png", content_type: "image/png" },
+    { id: 900, project_id: 1, phase: "schedule", r2_key: "project-phase-photos/1/schedule/a.png", caption: "handbook.png", content_type: "image/png" },
     { id: 901, project_id: 1, phase: "setup", r2_key: "projects/1/setup.jpg", caption: "setup.jpg", content_type: "image/jpeg" },
-    { id: 950, project_id: 5, phase: "schedule", r2_key: "projects/5/schedule.png", caption: "selangor.png", content_type: "image/png" },
+    { id: 950, project_id: 5, phase: "schedule", r2_key: "project-phase-photos/5/schedule/a.png", caption: "selangor.png", content_type: "image/png" },
   ];
   checklist = [
     { id: 10, project_id: 1, title: "Display Floor Plan" },
@@ -222,7 +226,7 @@ describe("region calendar export", () => {
     expect(body.rows.map((r) => r.venue)).toEqual(["SICC", "BCCK"]);
     expect(body.rows.every((r) => !("totalSales" in r))).toBe(true);
     expect(touched).not.toContain("project_finance");
-    expect(exportLog).toEqual([{ kind: "state", subject: "sabah-sarawak", token: TOKEN, ip: expect.any(String), row_count: 2 }]);
+    expect(exportLog).toEqual([{ kind: "state", subject: "sabah-sarawak", token: await storedTokenKey(TOKEN), ip: expect.any(String), row_count: 2 }]);
   });
 
   test("a malformed month is a bad request", async () => {
@@ -236,13 +240,13 @@ describe("region calendar rate limit behind the same-origin proxy", () => {
   const proxied = (visitor: string) => from({ "CF-Connecting-IP": PROXY_HOP, "X-Houzs-Client-IP": visitor });
 
   test("one visitor using up the limit does not lock every other visitor out", async () => {
-    kvStore.set("rl:region_share_read:203.0.113.9", "300");
+    attempts.set("rl:region_share_read:203.0.113.9", { count: 300, window_start: Math.floor(Date.now() / 1000) });
     expect((await proxied("203.0.113.9")).status).toBe(429);
     expect((await proxied("198.51.100.4")).status).toBe(200);
   });
 
   test("a direct caller cannot pick its own bucket with the proxy header", async () => {
-    kvStore.set("rl:region_share_read:203.0.113.9", "300");
+    attempts.set("rl:region_share_read:203.0.113.9", { count: 300, window_start: Math.floor(Date.now() / 1000) });
     const res = await from({ "CF-Connecting-IP": "203.0.113.9", "X-Houzs-Client-IP": "198.51.100.4" });
     expect(res.status).toBe(429);
   });
@@ -277,7 +281,7 @@ describe("region calendar schedule reference", () => {
     expect((await get(`/${TOKEN}/events/1/schedule/s901`)).status).toBe(404);
     expect((await get(`/${TOKEN}/events/1/schedule/s950`)).status).toBe(404);
     expect((await get(`/${TOKEN}/events/1/schedule/t100`)).status).toBe(404);
-    expect(bucketGets).toEqual(["projects/1/schedule.png"]);
+    expect(bucketGets).toEqual(["project-phase-photos/1/schedule/a.png"]);
   });
 
   test("an event outside the region is 404 and its schedule is never read", async () => {

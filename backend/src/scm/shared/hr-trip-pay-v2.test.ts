@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   DEFAULT_TRIP_RATES,
+  applyTripAmounts,
   computeLegacyTripPay,
   computeTripMonth,
   eventTypeOf,
@@ -27,6 +28,7 @@ const row = (o: Partial<TripRow>): TripRow => ({
   eventType: "EXHIBITION",
   localTotalSen: 0,
   allowanceOverrideSen: null,
+  overnightOverrideSen: null,
   state: "Selangor",
   postcode: "",
   lorryPlate: "VPC 9058",
@@ -276,5 +278,49 @@ describe("rates", () => {
   test("states and event types", () => {
     expect(["PENANG", "N.S.", "KL", "malacca", "Singapore", ""].map(tripStateOf)).toEqual(["Pulau Pinang", "Negeri Sembilan", "Kuala Lumpur", "Melaka", "", ""]);
     expect([eventTypeOf("solo", null), eventTypeOf("exhibition", "Exhibition"), eventTypeOf(null, null)]).toEqual(["ROADSHOW", "EXHIBITION", null]);
+  });
+});
+
+describe("hand-set overnight on a row (owner 2026-12-25)", () => {
+  const night = (outAt: string): TripPunch[] => [{ workDate: "2026-11-03", inAt: "2026-11-03T09:00:00+08:00", outAt }];
+  const late = new Map([[1, night("2026-11-04T01:30:00+08:00")]]);
+
+  test("each person on the row gets the amount, instead of what the punches say", () => {
+    const r = run([row({ overnightOverrideSen: 8000 })], DEFAULT_TRIP_RATES, late);
+    expect(r.pay.get(1)!.overnightSen).toBe(8000);
+    expect(r.pay.get(2)!.overnightSen).toBe(8000);
+    expect(r.rows[0].overnightSen).toBe(16000);
+  });
+  test("0 pays none; blank keeps the punches", () => {
+    expect(run([row({ overnightOverrideSen: 0 })], DEFAULT_TRIP_RATES, late).pay.get(1)!.overnightSen).toBe(0);
+    expect(run([row({ overnightOverrideSen: null })], DEFAULT_TRIP_RATES, late).pay.get(1)!.overnightSen).toBe(5000);
+  });
+  test("still once per night: the highest of the day's set rows, and another night keeps its punches", () => {
+    const punches = new Map([[1, [...night("2026-11-04T01:30:00+08:00"), { workDate: "2026-11-04", inAt: "2026-11-04T09:00:00+08:00", outAt: "2026-11-05T01:00:00+08:00" }]]]);
+    const r = run([row({ overnightOverrideSen: 3000 }), row({ venueKey: "P2", overnightOverrideSen: 8000 }), row({ tripDate: "2026-11-04" })], DEFAULT_TRIP_RATES, punches);
+    expect(r.pay.get(1)!.overnightSen).toBe(13000);
+    expect(r.rows.map((x) => x.overnightSen)).toEqual([0, 16000, 5000]);
+  });
+});
+
+describe("month amounts set by HR (owner 2026-12-25)", () => {
+  const none = { commissionSen: null, jobAllowanceSen: null, outstationSen: null, overnightSen: null };
+  const pay = () => run([row({ state: "Johor" }), row({ jobType: "DELIVERY_ORDER", eventType: null, localTotalSen: 1000000 })]).pay.get(1)!;
+
+  test("nothing set changes nothing", () => {
+    expect(applyTripAmounts(pay(), none)).toEqual(pay());
+  });
+  test("a set amount replaces its category only, and the payslip lines add up to the total", () => {
+    const p = applyTripAmounts(pay(), { ...none, commissionSen: 9900, outstationSen: 12345 });
+    expect([p.commission.amountSen, p.jobAllowanceSen, p.outstationSen, p.overnightSen]).toEqual([9900, 10000, 12345, 0]);
+    expect(p.commission.setByHr).toBe(true);
+    expect(p.lines.filter((l) => l.category === "OUTSTATION").map((l) => l.amountSen)).toEqual([12345]);
+    expect(p.lines.reduce((s, l) => s + l.amountSen, 0)).toBe(p.allowanceSen);
+    expect(p.totalSen).toBe(9900 + 10000 + 12345);
+  });
+  test("0 removes the category", () => {
+    const p = applyTripAmounts(pay(), { ...none, jobAllowanceSen: 0 });
+    expect(p.jobAllowanceSen).toBe(0);
+    expect(p.lines.some((l) => l.category === "JOB")).toBe(false);
   });
 });

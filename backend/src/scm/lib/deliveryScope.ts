@@ -166,14 +166,16 @@ export async function resolveDeliveryScope(
   const lorryPlates = new Set<string>();
   try {
     const [d, h] = await Promise.all([
-      sb.from("drivers").select("id, vehicle, name").eq("user_id", Number(uid)),
+      sb.from("drivers").select("id, vehicle, name, full_name").eq("user_id", Number(uid)),
       sb.from("helpers").select("id").eq("user_id", Number(uid)),
     ]);
     if (d?.error || h?.error) return SCOPE_ALL;
-    for (const r of (d?.data ?? []) as Array<{ id?: string; vehicle?: string | null; name?: string | null }>) {
+    for (const r of (d?.data ?? []) as Array<{ id?: string; vehicle?: string | null; name?: string | null; full_name?: string | null }>) {
       if (r.id) driverIds.add(String(r.id));
-      const plate = normalizePlate(r.vehicle || r.name);
-      if (plate) lorryPlates.add(plate);
+      for (const raw of r.vehicle ? [r.vehicle] : [r.name, r.full_name]) {
+        const plate = normalizePlate(raw);
+        if (plate) lorryPlates.add(plate);
+      }
     }
     for (const r of (h?.data ?? []) as Array<{ id?: string }>) if (r.id) helperIds.add(String(r.id));
   } catch (e) {

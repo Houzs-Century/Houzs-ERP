@@ -15,11 +15,11 @@ const eyebrowStyle: CSSProperties = {
 };
 const solidChip: CSSProperties = {
   fontFamily: "monospace", fontSize: 11, fontWeight: 700, color: "var(--hz-c-primary-ink)",
-  background: "var(--hz-dk-surface-2, #eef3f1)", border: "1px solid #d7e2de", borderRadius: 5, padding: "1px 6px",
+  background: "var(--hz-dk-surface-2, #eef3f1)", border: "1px solid var(--hz-dk-border, #d7e2de)", borderRadius: 5, padding: "1px 6px",
 };
 const mutedChip: CSSProperties = {
-  fontFamily: "monospace", fontSize: 11, fontWeight: 700, color: "#5c6357",
-  background: "var(--hz-c-surface-2)", border: "1px solid #d9ded4", borderRadius: 5, padding: "1px 6px",
+  fontFamily: "monospace", fontSize: 11, fontWeight: 700, color: "var(--hz-dk-ink-muted, #5c6357)",
+  background: "var(--hz-c-surface-2)", border: "1px solid var(--hz-dk-border, #d9ded4)", borderRadius: 5, padding: "1px 6px",
 };
 /* Floating identity (Decision, docs/modules/purchase-order.md 2026-08-06: soft
    until DO): a live, recomputed-on-every-view allocation wears a dashed border.
@@ -43,17 +43,17 @@ export function soStockPillMobile(l: {
   remaining_qty?: number | null;
 }): { label: string; fg: string; bg: string; bd: string } | null {
   if ((l.item_group ?? "").toUpperCase().includes("SERVICE"))
-    return { label: "READY", fg: "#16695f", bg: "#e1efed", bd: "#b9d8d2" };
+    return { label: "READY", fg: "var(--hz-dk-primary, #16695f)", bg: "var(--hz-dk-primary-soft, #e1efed)", bd: "var(--hz-dk-primary-line, #b9d8d2)" };
   const shipped = (l.delivered_qty ?? 0) > 0 && (l.remaining_qty ?? null) === 0;
-  if (shipped) return { label: "DELIVERED", fg: "#5c6357", bg: "#f4f6f3", bd: "#d9ded4" };
+  if (shipped) return { label: "DELIVERED", fg: "var(--hz-dk-ink-muted, #5c6357)", bg: "var(--hz-dk-surface-2, #f4f6f3)", bd: "var(--hz-dk-border, #d9ded4)" };
   const effective = (l.stock_status_effective ?? "").toUpperCase()
     || (l.stock_state === "stock" || (l.stock_status ?? "").toUpperCase() === "READY" ? "READY"
       : (l.stock_status ?? "").toUpperCase() === "PARTIAL" ? "PARTIAL" : "PENDING");
   if (effective === "READY")
-    return { label: "READY", fg: "#16695f", bg: "#e1efed", bd: "#b9d8d2" };
+    return { label: "READY", fg: "var(--hz-dk-primary, #16695f)", bg: "var(--hz-dk-primary-soft, #e1efed)", bd: "var(--hz-dk-primary-line, #b9d8d2)" };
   if (effective === "PARTIAL")
-    return { label: "PARTIAL", fg: "#8a6116", bg: "rgba(212,151,40,0.12)", bd: "rgba(212,151,40,0.45)" };
-  return { label: "PENDING", fg: "#5c6357", bg: "#f4f6f3", bd: "#d9ded4" };
+    return { label: "PARTIAL", fg: "var(--hz-dk-accent, #8a6116)", bg: "rgba(212,151,40,0.12)", bd: "rgba(212,151,40,0.45)" };
+  return { label: "PENDING", fg: "var(--hz-dk-ink-muted, #5c6357)", bg: "var(--hz-dk-surface-2, #f4f6f3)", bd: "var(--hz-dk-border, #d9ded4)" };
 }
 
 /* Phone twin of components/BindingChip.tsx (owner 2026-12-02): dark "PO" =
@@ -85,7 +85,7 @@ export function TransferPendingNoteMobile({ transferNo }: { transferNo: string |
       style={{
         marginTop: 4, padding: "4px 7px", borderRadius: 6,
         background: "rgba(212,151,40,0.10)", border: "1px solid rgba(212,151,40,0.35)",
-        color: "#8a6116", fontSize: 10.5, lineHeight: 1.35, overflowWrap: "anywhere",
+        color: "var(--hz-dk-accent, #8a6116)", fontSize: 10.5, lineHeight: 1.35, overflowWrap: "anywhere",
       }}
     >
       <span style={{ fontWeight: 800, letterSpacing: ".3px", textTransform: "uppercase" }}>Transfer not received</span>
@@ -106,7 +106,7 @@ export function NonSellingWarehouseNoteMobile({
       style={{
         marginTop: 4, padding: "4px 7px", borderRadius: 6,
         background: "rgba(212,151,40,0.10)", border: "1px solid rgba(212,151,40,0.35)",
-        color: "#8a6116", fontSize: 10.5, lineHeight: 1.35, overflowWrap: "anywhere",
+        color: "var(--hz-dk-accent, #8a6116)", fontSize: 10.5, lineHeight: 1.35, overflowWrap: "anywhere",
       }}
     >
       <span style={{ fontWeight: 800, letterSpacing: ".3px", textTransform: "uppercase" }}>
@@ -121,7 +121,7 @@ export function NonSellingWarehouseNoteMobile({
 /* HC-0159, phone twin of the "No Processing Date" note under SoStockPill. */
 export function NoProcessingDateNoteMobile({ show }: { show?: boolean }) {
   if (!show) return null;
-  return <div style={{ marginTop: 4, color: "#8a6116", fontSize: 10.5, fontWeight: 800, textTransform: "uppercase" }}>No Processing Date — stock is set aside once the order has one</div>;
+  return <div style={{ marginTop: 4, color: "var(--hz-dk-accent, #8a6116)", fontSize: 10.5, fontWeight: 800, textTransform: "uppercase" }}>No Processing Date — stock is set aside once the order has one</div>;
 }
 
 export function StockAdjChipMobile() {
@@ -294,7 +294,7 @@ export function CommittedBatchRowMobile({ poNo }: { poNo?: string | null }) {
       <span style={eyebrowStyle}>Committed PO</span>
       <span
         style={solidChip}
-        title={`Committed batch — this line committed to incoming purchase order ${poNo} when the Delivery Order was created (hard from DO). The commitment is stored on the line; a PO cancelled or raised later cannot move it.`}
+        title={`This line was tied to incoming purchase order ${poNo} when the Delivery Order was made. A purchase order cancelled or made later does not change it.`}
       >
         {poNo}
       </span>
@@ -310,8 +310,8 @@ export function CommittedBatchRowMobile({ poNo }: { poNo?: string | null }) {
    Badge on DeliveryOrderDetailV2's Item cell — one rule, two surfaces.
    docs/modules/delivery-order.md, docs/bugs/0674-*. */
 const substitutedChip: CSSProperties = {
-  fontSize: 10, fontWeight: 700, color: "#8a5a00",
-  background: "var(--hz-dk-warning-bg, #fff4d6)", border: "1px solid #f0d79a", borderRadius: 5, padding: "1px 6px",
+  fontSize: 10, fontWeight: 700, color: "var(--hz-dk-warning-text, #8a5a00)",
+  background: "var(--hz-dk-warning-bg, #fff4d6)", border: "1px solid var(--hz-dk-warning-line, #f0d79a)", borderRadius: 5, padding: "1px 6px",
 };
 export function SubstitutedRowMobile({ on }: { on?: boolean }) {
   if (!on) return null;
@@ -351,7 +351,7 @@ export function DeliveredRowMobile({ dos }: { dos: Array<{ doNo: string; qty: nu
 export function StockTagMobile() {
   return (
     <span
-      style={{ ...mutedChip, border: "1px dashed #d9ded4", textTransform: "uppercase", letterSpacing: ".4px", fontSize: 10 }}
+      style={{ ...mutedChip, border: "1px dashed var(--hz-dk-border, #d9ded4)", textTransform: "uppercase", letterSpacing: ".4px", fontSize: 10 }}
       title="Stock replenishment — no open Sales Order demand is assigned to this line. MRP will float-assign it automatically when matching demand appears."
     >
       STOCK
@@ -451,7 +451,7 @@ export function PairedSoRowsMobile({
             <span
               style={{
                 fontSize: 9, fontWeight: 800, letterSpacing: ".4px", padding: "2px 8px", borderRadius: 20,
-                color: shipped ? "var(--hz-c-primary)" : "#5c6357",
+                color: shipped ? "var(--hz-c-primary)" : "var(--hz-dk-ink-muted, #5c6357)",
                 background: shipped ? "var(--hz-c-primary-soft)" : "var(--hz-c-surface-2)",
               }}
               title={shipped

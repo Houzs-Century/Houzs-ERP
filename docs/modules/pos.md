@@ -80,7 +80,13 @@ page, and the POS Admin menu. This guide carries only what is built.
   (captive-portal WiFi), every sale, Sync now, a retry with backoff, the
   heartbeat timer. The heartbeat carries pending count / RM, last sync,
   receipt counter, storage and catalog version; a newer catalog version
-  refreshes the bundle on the spot. The sync panel (tap Last sync) shows
+  refreshes the bundle on the spot. It also answers `cashiers_stamp`, a stamp
+  of the till's cashier list; a till holding another stamp fetches
+  `GET /api/pos-device/cashiers` alone (`pos/src/cashierRefresh.ts`), so an
+  added, renamed, PIN-reset or switched-off cashier reaches it at its next
+  connection with no catalogue push. An offline till keeps the list it has.
+  A cashier taken off the list while signed in is signed out once no bill is
+  open. The sync panel (tap Last sync) shows
   connection, pending, last sync / attempt / error, catalog version and the
   backup; Logout with pending sales asks Cancel / Sync now / Logout anyway,
   and the browser prompts on close.
@@ -118,12 +124,12 @@ page, and the POS Admin menu. This guide carries only what is built.
   terminal, event, company block (branding), items in scope with event
   prices and every barcode, cashiers assigned with their PIN hashes, and
   the settings.
-- Sync Status (POS Admin > Sync Status, layout E7; `GET /api/pos-admin/status`):
+- Sales Sent (POS Admin > Sales Sent, layout E7; `GET /api/pos-admin/status`):
   KPI tiles (terminals active / sales pending / pending RM / open alerts),
   one row per terminal with last seen and last sync coloured by age and a
   status word (`SYNCED`, `PENDING`, `PENDING > 3D`, `DATA LOST`, `INACTIVE`,
   `NOT PREPARED`, `routes/lib/pos-alerts.ts terminalStatusWord`), Details,
-  Import backup, and the alert log with its email state; a red banner while
+  Import backup, and the alert log with whether people were told in the app; a red banner while
   a DATA_LOST alert is open, amber for the others.
 - Alerts (`pos_alerts`, mig `20261014T1445`; rules in
   `routes/lib/pos-alerts.ts`, tested; runner `services/posAlerts.ts` on the
@@ -132,22 +138,20 @@ page, and the POS Admin menu. This guide carries only what is built.
   `alert_event_end_days` passed with pending, or never synced since the
   event started), `DATA_LOST` (critical: `pos_terminals.db_empty_at` set
   by a heartbeat from an empty device that last reported pending). Each
-  opens once, posts a WARNING personal notice to every active user whose
-  role holds `pos.manage` or `*`, emails General `alert_email`
-  (`[POS ALERT] <title> · <terminal> · <event>`) once and then once a day
-  while open, and resolves on its own when no longer wanted (pending back
-  to zero, device back). `POST /alerts/:id/acknowledge` closes one by hand
-  AND zeroes the terminal's pending figures and `db_empty_at` (for "bills
-  recovered from backup" or "device written off").
+  is an in-app WARNING notice, when it opens and once a day while open
+  (`email_sent_at` / `last_resent_at` = told / told again), to the company's
+  `pos.manage` desk (`usersOnDeskFor`) plus the event's person in charge
+  (`projects.pic_id`); no mail. It resolves on its own when no longer wanted
+  (pending back to zero, device back). `POST /alerts/:id/acknowledge` closes
+  one by hand AND zeroes the terminal's pending figures and `db_empty_at`
+  (for "bills recovered from backup" or "device written off").
 - End-of-event summary: once per linked event, when the event's end date
   has passed (Malaysia day) and every active terminal of the event shows
-  zero pending, `[POS SUMMARY] <event>` goes to the alert address with
-  bills, net, discount, SST, void / return counts, FOC units, by method, by
-  salesman, per terminal and the top 10 items, plus a CSV attachment (opens
-  in Excel; the backend has no xlsx writer) carrying the same tables and the
-  by-day split. `pos_event_links.summary_sent_at` (mig `20261014T1530`) is
-  the once-marker. Aggregation in `scm/shared/pos-report.ts` (tested), rows
-  loaded by `routes/lib/pos-report-load.ts`; the email HTML in `routes/lib/pos-report.ts`.
+  zero pending, the same people get one notice with the number of bills, the
+  net sales and where the full report is (POS Admin > Sales Report, Download
+  CSV). `pos_event_links.summary_sent_at` (mig `20261014T1530`) is the
+  once-marker. Aggregation in `scm/shared/pos-report.ts` (tested), rows
+  loaded by `routes/lib/pos-report-load.ts`.
 - Import backup (POS Admin > Import backup, layout E8): drop
   `houzs_pos_T0x_backup.json`; `POST /api/pos-admin/backup/preview` opens
   it with that terminal's `token_hash` (`scm/shared/pos-backup-crypto.ts`,
@@ -162,7 +166,7 @@ page, and the POS Admin menu. This guide carries only what is built.
   gross, discount, SST, void / return counts and lists, FOC units, by
   payment method with sales / refunds / net received, by salesman, by day
   with the method split, by terminal, by item, top 10. The device report,
-  the ERP Sales Report and the summary email all read it, and the CSV, the
+  the ERP Sales Report and the summary notice all read it, and the CSV, the
   Excel sheets and the printable page all come from `reportRows`, so the
   four agree column for column.
 - Device Sales report (layout P13, Ctrl+T, `pos/src/sell/Report.tsx`, rules
@@ -178,7 +182,7 @@ page, and the POS Admin menu. This guide carries only what is built.
   payment method; by salesman (review only); by item with qty, FOC, gross,
   discount, net and stock left (`scm.inventory_balances` at the event's
   stock source, else the POS store, else the company total, flagged);
-  Export Excel (the shared rows plus the stock column) / PDF.
+  Export Excel (the shared rows plus the stock column) / Download CSV / PDF.
 - POS Items > Add by category (`POST /api/pos-admin/items/add-all`, `dry_run`
   for counts per `mfg_products.category`, else `categories[]`): tags the ticked
   categories' ACTIVE products with a selling price and turns their off items on;
@@ -189,7 +193,9 @@ page, and the POS Admin menu. This guide carries only what is built.
   `promptInstall`), hidden once the app runs in its own window.
 - The POS front is the login screen. A device not set up yet shows a manager
   sign-in (ERP email + password; the account must hold `pos.manage`,
-  `GET /api/pos-admin/device/context` answers who / company / settings); the
+  `GET /api/pos-admin/device/context` answers who / company / settings; an
+  account with two-step sign-in is asked for its code first; one that must
+  choose a new password is sent to the ERP and nothing is kept here); the
   manager gets in as a supervisor on a provisional in-memory state
   (`pos/src/manager.ts`, token "", never saved or synced) and sets the device
   up in Settings: terminal + fair from the POS Admin lists, one button
@@ -266,17 +272,17 @@ page, and the POS Admin menu. This guide carries only what is built.
   duplicate / conflict guarantee and the stock booking's idempotency.
 - Alert cadence is the rules file's, not the runner's: `wantedAlerts`
   decides what should be open, `reconcileAlerts` diffs it against
-  `pos_alerts`, `emailDue` says when a mail goes (first time, then every
+  `pos_alerts`, `tellDue` says when a notice goes (first time, then every
   24 h), `summaryDue` gates the once-per-event summary. Change thresholds in
-  General, not in code; an alert never emails more than once a day.
-- The summary email is sent with `outboxRetry: false`: a drained retry
-  would go out without the CSV. `summary_sent_at` is stamped on `sent` AND
-  on `skipped` (channel off / no key), so a disabled email channel does not
-  make the cron try forever; re-enable and clear the stamp to resend.
+  General, not in code; a warning is never told more than once a day.
+- A warning or summary with nobody to tell is not stamped, so it is tried
+  again on the next run.
 - A backup opens only with the terminal's CURRENT `token_hash`; after a
   re-prepare the old file is unreadable by design (the key rotated with the
   token). The import never trusts the file's terminal code over the stored
   terminal: a receipt whose `terminal_code` differs is `INVALID`.
+
+- A cashier PIN (`scm.pos_pins`) is cleared when an admin sets that person's password or a reset link is used; the screen says to set it again (`services/posPin.ts clearPosPinForUser`). Changing your own password while signed in keeps it.
 
 ## Gotchas
 
@@ -294,6 +300,9 @@ page, and the POS Admin menu. This guide carries only what is built.
   mattress) is created `pos_active false` (`scm/lib/new-sku-pos-active.ts`):
   off the 2990 tablet until its Modular "Show in POS" switch sends `posActive`.
   Model, SKU Master, SO and PO are unaffected.
+- The 2990's own AI Connector (their repo, `api.2990shome.com/mcp`) works as one member with a `pos_ai` session
+  (`POST /api/pos/connector-login`): it opens only the paths in `services/posAiSession.ts`, and its orders pass the
+  tablet's price check (`isPosTabletCaller`). A new route the 2990 tablet starts calling is added there too.
 - `project_event_types` has no company_id (shared master) — the Cash &
   Carry type shows in every company's picker on purpose.
 - The event drawer's terminal list shows only free terminals plus the

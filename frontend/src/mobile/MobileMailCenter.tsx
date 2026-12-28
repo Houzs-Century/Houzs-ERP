@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { api } from "../api/client";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { useQuery } from "../hooks/useQuery";
+import { usePeopleNames } from "../hooks/peopleReads";
+import { OutboxResend } from "../pages/MailCenter/OutboxResend";
 import { useToast } from "../hooks/useToast";
 import { MobileMailUnassigned } from "./MobileMailUnassigned";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useDebouncedValue } from "../vendor/scm/lib/hooks";
 import { formatDate } from "../lib/utils";
-import { SearchScopeHint } from "../components/SearchScopeHint";
 import { useAuth } from "../auth/AuthContext";
 import { pickDefaultFromAddress } from "../pages/MailCenter/mail-from-default";
 import { OVERVIEW_TAB, mailboxChipLabel, resolveDeptTab, tabMailboxAddresses } from "../pages/MailCenter/mail-dept-tabs";
 import { useDeptTabs } from "../pages/MailCenter/MailDeptTabs";
 import { MobileDeptChips, MobileDeptOverview } from "./MobileMailDeptTabs";
-import { deliveryLabel, deliveryTone, sentToast, type DeliveryStatus, type DeliveryTone } from "../pages/MailCenter/mail-delivery";
+import { deliveryLabel, deliveryTone, announceSent, type DeliveryStatus, type DeliveryTone } from "../pages/MailCenter/mail-delivery";
 
-const DELIVERY_TONE_COLORS: Record<DeliveryTone, string> = { bad: "#b42318", waiting: "#b54708", good: "#067647" };
+const DELIVERY_TONE_COLORS: Record<DeliveryTone, string> = { bad: "var(--hz-dk-err, #b42318)", waiting: "var(--hz-dk-accent, #b54708)", good: "var(--hz-dk-synced, #067647)" };
 import {
   fetchOutbox,
   fetchOutboxDetail,
@@ -51,6 +53,7 @@ import { MobileMessageAcks, MobileNeedsAck, MobilePendingAcks, MobileReadBy } fr
 import type { AckState, ThreadReaders } from "../pages/MailCenter/mail-acks";
 import { MobileVisibility } from "./MobileMailPersonal";
 import { reachTagOf, useMailVisibility } from "../pages/MailCenter/mail-sidebar";
+import { MailNoticeBar } from "../pages/MailCenter/mail-notices";
 import "./mobile.css";
 import { fmtDate, fmtDateTime, fmtTime as fmtClock } from "../../../shared/src/vendor/shared/format";
 import { mytDayOf, todayMyt } from "../vendor/scm/lib/dates";
@@ -58,6 +61,7 @@ import { openLoadedTab } from "../lib/openLoadedTab";
 import { Paperclip } from "lucide-react";
 import { isImageAttachment, useAttachmentPreviewUrl } from "../pages/MailCenter/mail-attach-preview";
 import type { ThreadFilePreview } from "../pages/MailCenter/ThreadFileChips";
+import { FullPageButton } from "./FullPageButton";
 
 
 type Thread = {
@@ -125,8 +129,6 @@ type Message = {
 };
 
 type ThreadDetail = { thread: Thread; readers?: ThreadReaders; messages: Message[]; replying?: ReplyingPerson[] };
-
-type UserOption = { id: string | number; name?: string; email?: string };
 
 type MailAddress = {
   id: string;
@@ -207,7 +209,7 @@ const fmtBytes = (n: number): string => {
 };
 
 /** Mail Center — folders, mailbox switcher, search, thread reader + compose. */
-export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
+export function MobileMailCenter({ onBack, initialOpenId }: { onBack?: () => void; initialOpenId: string | null }) {
   const { user } = useAuth();
   const [folder, setFolder] = useState<Folder>("inbox");
   const [mailbox, setMailbox] = useState<string>("all");
@@ -215,7 +217,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
   const myAddress = vis?.myAddress ?? null;
   const [q, setQ] = useState("");
   const [labelFilter, setLabelFilter] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialOpenId);
   const [compose, setCompose] = useState<{ mode: ComposeMode } | null>(null);
 
   const { data: addresses } = useQuery<MailAddress[]>("/api/mail-center/addresses", () => api.get("/api/mail-center/addresses"), []);
@@ -397,6 +399,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
         colorMap={colorMap}
         catalog={labelCatalog ?? []}
         onBack={() => {
+          if (initialOpenId && onBack) return onBack();
           setOpenId(null);
           reload();
         }}
@@ -434,20 +437,22 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 9 }}>
           {onBack ? (
             <span onClick={onBack} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-primary)", cursor: "pointer" }}>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
               Menu
             </span>
           ) : <span />}
+          <span style={{ marginLeft: "auto", marginRight: 8 }}><FullPageButton /></span>
           <button
             onClick={() => setCompose({ mode: "new" })}
             className="tinybtn"
-            style={{ background: "var(--hz-c-primary)", borderColor: "#16695f", color: "#fff", display: "flex", alignItems: "center", gap: 5 }}
+            style={{ background: "var(--hz-c-primary)", borderColor: "var(--hz-dk-primary, #16695f)", color: "#fff", display: "flex", alignItems: "center", gap: 5 }}
           >
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
             New
           </button>
         </div>
         <div className="scr-title" style={{ marginBottom: 9 }}>Mail Center</div>
+        <MailNoticeBar className="mb-2" />
 
         <select
           value={mailbox}
@@ -483,16 +488,6 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
             </span>
           )}
         </div>
-        {folder !== "autosent" && folder !== "unassigned" && (
-          <SearchScopeHint
-            scope="server"
-            searching={searching}
-            countPending={loading || Boolean(error) || threadsQuery !== listQuery}
-            resultCount={listTotal}
-            term={q}
-            className="-mt-1 mb-2 px-1"
-          />
-        )}
 
         <MobileDeptChips tabs={deptView.tabs} current={mailbox === "all" ? deptTab : ""} companyScope={deptView.companyScope} onSelect={pickDept} />
         <div className="chips" style={{ display: "flex", gap: 7, overflowX: "auto" }}>
@@ -597,7 +592,7 @@ function ThreadRow({ t, colorMap, onOpen }: { t: Thread; colorMap: Map<string, s
   return (
     <div
       onClick={onOpen}
-      style={{ display: "flex", gap: 11, background: "var(--hz-c-surface)", border: `1px solid ${t.unread ? "#bcdcd7" : "#e3e6e0"}`, borderRadius: 13, padding: "11px 12px", cursor: "pointer" }}
+      style={{ display: "flex", gap: 11, background: "var(--hz-c-surface)", border: `1px solid ${t.unread ? "var(--hz-dk-primary-line, #bcdcd7)" : "var(--hz-dk-border, #e3e6e0)"}`, borderRadius: 13, padding: "11px 12px", cursor: "pointer" }}
     >
       <div style={{ width: 38, height: 38, flex: "none", borderRadius: "50%", background: avColor(who), color: "#fff", fontSize: 13, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>
         {initials(who)}
@@ -606,7 +601,7 @@ function ThreadRow({ t, colorMap, onOpen }: { t: Thread; colorMap: Map<string, s
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: t.unread ? 800 : 600, color: "var(--hz-c-ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{who}</span>
           {t.starred && (
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="#d8a85a" stroke="#d8a85a" strokeWidth="1.5" style={{ flex: "none" }}>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="var(--hz-dk-accent, #d8a85a)" stroke="var(--hz-dk-accent, #d8a85a)" strokeWidth="1.5" style={{ flex: "none" }}>
               <path d="M12 2l3 6 6 .9-4.5 4.3 1 6-5.5-3-5.5 3 1-6L3 8.9 9 8Z" />
             </svg>
           )}
@@ -674,11 +669,7 @@ function MailThread({
     () => api.get(`/api/mail-center/threads/${threadId}`),
     [threadId],
   );
-  const { data: usersResp } = useQuery<{ users: UserOption[] }>("/api/users",
-    () => api.get("/api/users"),
-    [],
-  );
-  const users = usersResp?.users ?? [];
+  const { people: users } = usePeopleNames("mail");
 
   const thread = data?.thread;
   const messages = data?.messages ?? [];
@@ -751,7 +742,7 @@ function MailThread({
     if (!thread || busy) return;
     const picked = users.find((u) => String(u.id) === value);
     const assignedToUserId = value ? Number(value) : null;
-    const assignedToName = picked ? picked.name || picked.email || null : null;
+    const assignedToName = picked ? picked.name : null;
     setBusy(true);
     try {
       const ok = await patchThreadAssignment(thread.id, assignedToUserId, assignedToName);
@@ -829,7 +820,7 @@ function MailThread({
           </button>
           {thread && (
             <div style={{ display: "flex", gap: 7 }}>
-              <button onClick={toggleStar} disabled={busy} className="tinybtn" style={thread.starred ? { color: "#d8a85a" } : undefined}>
+              <button onClick={toggleStar} disabled={busy} className="tinybtn" style={thread.starred ? { color: "var(--hz-dk-accent, #d8a85a)" } : undefined}>
                 {thread.starred ? "★ Starred" : "☆ Star"}
               </button>
               <button onClick={archive} disabled={busy} className="tinybtn">
@@ -875,7 +866,7 @@ function MailThread({
               onClick={trash}
               disabled={busy}
               className="tinybtn"
-              style={{ height: 22, padding: "0 9px", background: "var(--hz-dk-err-bg, #fbf1f0)", borderColor: "#e3c4c1", color: "var(--hz-c-err)" }}
+              style={{ height: 22, padding: "0 9px", background: "var(--hz-dk-err-bg, #fbf1f0)", borderColor: "var(--hz-dk-err-line, #e3c4c1)", color: "var(--hz-c-err)" }}
             >
               {trashed ? "Restore" : "Trash"}
             </button>
@@ -896,7 +887,7 @@ function MailThread({
               <option value="">Unassigned</option>
               {users.map((u) => (
                 <option key={String(u.id)} value={String(u.id)}>
-                  {u.name || u.email}
+                  {u.name}
                 </option>
               ))}
             </select>
@@ -1033,7 +1024,7 @@ function MessageBubble({ m, onAcked }: { m: Message; onAcked: () => void }) {
             <span style={{ fontSize: 10, fontWeight: 700, flex: "none", color: DELIVERY_TONE_COLORS[deliveryTone(m.deliveryStatus)] }}>{deliveryLabel(m.deliveryStatus)}</span>
           )}
           {m.deliveryStatus === "failed" && m.deliveryReason && (
-            <span title={m.deliveryReason} style={{ fontSize: 10, color: "#b91c1c", overflowWrap: "anywhere" }}>Why: {m.deliveryReason}</span>
+            <span title={m.deliveryReason} style={{ fontSize: 10, color: "var(--hz-dk-err, #b91c1c)", overflowWrap: "anywhere" }}>Why: {m.deliveryReason}</span>
           )}
           <span style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", marginLeft: "auto", flex: "none" }}>{fmtMsgTime(m)}</span>
         </div>
@@ -1135,7 +1126,7 @@ function AttachmentChip({ a }: { a: Attachment }) {
       onClick={open}
       style={{ border: "1px solid var(--hz-c-border-subtle)", borderRadius: 11, padding: "10px 12px", display: "flex", alignItems: "center", gap: 9, cursor: "pointer" }}
     >
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#a16a2e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #a16a2e)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M21 8 12 17a4 4 0 0 1-6-6l9-9a3 3 0 0 1 4 4l-9 9" />
       </svg>
       <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600, color: "var(--hz-c-ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.filename}</span>
@@ -1166,6 +1157,7 @@ function MailReply({
   const [text, setText] = useState("");
   const [from, setFrom] = useState(thread?.mailboxAddress || "");
   const [files, setFiles] = useState<OutboundAttachment[]>([]);
+  useUnsavedWork(files.length > 0);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [needsAck, setNeedsAck] = useState(false);
@@ -1193,7 +1185,7 @@ function MailReply({
     }
     setSending(true);
     try {
-      const res = await api.post<{ queued?: boolean }>(`/api/mail-center/threads/${thread.id}/reply`, {
+      const res = await api.post<{ queued?: boolean; limitReached?: boolean }>(`/api/mail-center/threads/${thread.id}/reply`, {
         text: text.trim(),
         to: parseRecipients(to),
         cc: parseRecipients(cc),
@@ -1204,7 +1196,7 @@ function MailReply({
         fromAddress: from || undefined,
         ...(files.length > 0 ? { attachments: attachmentPayload(files) } : {}),
       });
-      toast.success(sentToast(res.queued, "Reply sent."));
+      announceSent(toast, res, "Reply sent.");
       onSent();
     } catch (e) {
       const hit = alreadyRepliedFrom(e);
@@ -1221,12 +1213,12 @@ function MailReply({
   return (
     <ComposeShell title={replyAll ? "Reply all" : "Reply"} onClose={onClose} onSend={() => void send(false)} sending={sending || clash != null}>
       {replying.length > 0 && (
-        <div role="status" style={{ background: "var(--warn-bg, #f8ecd9)", color: "var(--warn, #9a5a12)", borderRadius: 10, padding: "10px 12px", fontSize: 13 }}>
+        <div role="status" style={{ background: "var(--warn-bg, var(--hz-dk-warning-bg, #f8ecd9))", color: "var(--warn, var(--hz-dk-accent, #9a5a12))", borderRadius: 10, padding: "10px 12px", fontSize: 13 }}>
           <b>{replying.map((p) => p.name).join(", ")}</b> {replying.length === 1 ? "is" : "are"} writing a reply to this conversation now. Check with them before you reply too.
         </div>
       )}
       {clash && (
-        <div role="alert" style={{ border: "1px solid var(--err, #a3392b)", borderRadius: 10, padding: "10px 12px", fontSize: 13 }}>
+        <div role="alert" style={{ border: "1px solid var(--err, var(--hz-dk-err, #a3392b))", borderRadius: 10, padding: "10px 12px", fontSize: 13 }}>
           <b>{clash.by}</b> replied {agoLabel(clash.at, Date.now())}, while you were writing. <b>Yours has not been sent.</b>
           <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
             <button type="button" className="btn-ghost" style={{ flex: 1 }} disabled={sending} onClick={onClose}>Discard mine</button>
@@ -1398,6 +1390,7 @@ function MailCompose({
   const [cc, setCc] = useState("");
   const [bcc, setBcc] = useState("");
   const [files, setFiles] = useState<OutboundAttachment[]>([]);
+  useUnsavedWork(files.length > 0);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [fromOverride, setFromOverride] = useState("");
   const from =
@@ -1441,7 +1434,7 @@ function MailCompose({
     }
     setSending(true);
     try {
-      const res = await api.post<{ queued?: boolean }>("/api/mail-center/compose", {
+      const res = await api.post<{ queued?: boolean; limitReached?: boolean }>("/api/mail-center/compose", {
         fromAddress: from,
         to: toList,
         ...(ccList.length ? { cc: ccList } : {}),
@@ -1451,7 +1444,7 @@ function MailCompose({
         ...(files.length > 0 ? { attachments: attachmentPayload(files) } : {}),
         ...(needsAck ? { needsAck: true } : {}),
       });
-      toast.success(sentToast(res.queued, "Email sent."));
+      announceSent(toast, res, "Email sent.");
       onSent();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't send email.");
@@ -1583,11 +1576,11 @@ const OUTBOX_PAGE = 60;
 function outboxTone(status: string): [string, string] {
   switch (status.toUpperCase()) {
     case "SENT":
-      return ["#e2f0e9", "#15803D"];
+      return ["var(--hz-dk-synced-bg, #e2f0e9)", "var(--hz-dk-synced, #15803D)"];
     case "FAILED":
-      return ["#f8eaea", "#B91C1C"];
+      return ["var(--hz-dk-err-bg, #f8eaea)", "var(--hz-dk-err, #B91C1C)"];
     default:
-      return ["#f6efd9", "#B45309"];
+      return ["var(--hz-dk-warning-bg, #f6efd9)", "var(--hz-dk-accent, #B45309)"];
   }
 }
 
@@ -1661,7 +1654,7 @@ function OutboxList({ q }: { q: string }) {
     <>
       <div style={{ fontSize: 11, color: "var(--hz-c-ink-muted)", padding: "0 2px 9px" }}>
         {counts.sent} sent &middot;{" "}
-        <span style={{ color: counts.failed > 0 ? "#B91C1C" : "var(--hz-c-ink-muted)", fontWeight: counts.failed > 0 ? 800 : 400 }}>
+        <span style={{ color: counts.failed > 0 ? "var(--hz-dk-err, #B91C1C)" : "var(--hz-c-ink-muted)", fontWeight: counts.failed > 0 ? 800 : 400 }}>
           {counts.failed} failed
         </span>{" "}
         &middot; {counts.pending} pending
@@ -1679,7 +1672,7 @@ function OutboxList({ q }: { q: string }) {
               <div
                 key={it.id}
                 onClick={() => setOpenId(it.id)}
-                style={{ background: "var(--hz-c-surface)", border: `1px solid ${it.status === "FAILED" ? "#e3c4c1" : "#e3e6e0"}`, borderRadius: 13, padding: "11px 12px", cursor: "pointer" }}
+                style={{ background: "var(--hz-c-surface)", border: `1px solid ${it.status === "FAILED" ? "var(--hz-dk-err-line, #e3c4c1)" : "var(--hz-dk-border, #e3e6e0)"}`, borderRadius: 13, padding: "11px 12px", cursor: "pointer" }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: "var(--hz-c-ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -1779,8 +1772,13 @@ function OutboxSheet({ id, onClose }: { id: string; onClose: () => void }) {
               )}
             </div>
             {data.status === "FAILED" && data.lastError && (
-              <div style={{ background: "var(--hz-dk-err-bg, #fbf1f0)", border: "1px solid #e3c4c1", borderRadius: 11, padding: "9px 11px", fontSize: 11.5, color: "var(--hz-c-err)", marginBottom: 10, wordBreak: "break-word" }}>
+              <div style={{ background: "var(--hz-dk-err-bg, #fbf1f0)", border: "1px solid var(--hz-dk-err-line, #e3c4c1)", borderRadius: 11, padding: "9px 11px", fontSize: 11.5, color: "var(--hz-c-err)", marginBottom: 10, wordBreak: "break-word" }}>
                 Error: {data.lastError}
+              </div>
+            )}
+            {data.status === "FAILED" && (
+              <div style={{ marginBottom: 10 }}>
+                <OutboxResend id={id} buttonClass="tinybtn" noteClass="text-xs text-ink-muted" />
               </div>
             )}
             {data.bodyHtml ? (
@@ -1809,7 +1807,7 @@ function looksLikeHtml(s: string | undefined): boolean {
   );
 }
 
-const MOBILE_EMAIL_HEAD = `<meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;padding:10px;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.5;color:#11140f;word-break:break-word;overflow-x:hidden;background:transparent}img{max-width:100%;height:auto}table{max-width:100%}</style>`;
+const MOBILE_EMAIL_HEAD = `<meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;padding:10px;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.5;color:var(--hz-dk-ink, #11140f);word-break:break-word;overflow-x:hidden;background:transparent}img{max-width:100%;height:auto}table{max-width:100%}</style>`;
 
 function stripHtml(html: string): string {
   if (!html) return "";

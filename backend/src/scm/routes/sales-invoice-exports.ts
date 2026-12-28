@@ -17,6 +17,7 @@
 import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
+import { auditExport } from '../lib/export-audit';
 import { readSiListFilters } from '../lib/si-list-read';
 import { readSiExportRows } from '../lib/si-export-rows';
 import { stampSoDates, stampDoNumber, stampOrderDeposit } from '../lib/si-list-stamps';
@@ -57,4 +58,5 @@ export async function siExportRowsHandler(c: Ctx) {
 
 export const salesInvoiceExports = new Hono<{ Bindings: Env; Variables: Variables }>();
 salesInvoiceExports.use('*', supabaseAuth);
+salesInvoiceExports.use('/export/rows', auditExport('sales_invoice'));
 salesInvoiceExports.get('/export/rows', siExportRowsHandler);

@@ -1,5 +1,5 @@
 import { scopeToCompany } from './companyScope';
-import { canViewAllSales, isSalesCaller } from './houzs-perms';
+import { canViewAllSales, canViewAllSalesOrders, isSalesCaller } from './houzs-perms';
 import { resolveSalesScopeIds, soDocOutOfScope } from './salesScope';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM routers share one loosely-typed Hono context
@@ -12,7 +12,7 @@ export async function selfScopedSalesBlocked(c: any, docNo: string): Promise<boo
   ).maybeSingle();
   if (ownedErr || !owned) return true;
 
-  if (canViewAllSales(c)) return false;
+  if (canViewAllSalesOrders(c)) return false;
   const { data, error } = await sb
     .from('mfg_sales_orders')
     .select('salesperson_id, access_staff_ids, open_to_all')

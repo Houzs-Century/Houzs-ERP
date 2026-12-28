@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
+import { AuthProvider } from "../src/auth/AuthContext";
 import { DeliveryPlanningBoard } from "../src/vendor/scm/components/DeliveryPlanningBoard";
 import { ConfirmProvider } from "../src/vendor/scm/components/ConfirmDialog";
 import { NotifyProvider } from "../src/vendor/scm/components/NotifyDialog";
@@ -107,28 +108,30 @@ export function DpBoardLab() {
     <main data-scenario="dp-board">
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <ConfirmProvider>
-            <NotifyProvider>
-                <DeliveryPlanningBoard
-                  orders={orders}
-                  counts={counts}
-                  regionTabs={regionTabs}
-                  activeRegion="ALL"
-                  onRegionChange={noop}
-                  stateTabs={{ activeState: "ALL", postageCount: null, onStateChange: noop }}
-                  selectedKeys={sel}
-                  onToggle={(k) => setSel((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; })}
-                  onToggleAll={(keys, all) => setSel((p) => { const n = new Set(p); for (const k of keys) { if (all) n.delete(k); else n.add(k); } return n; })}
-                  onClearSelection={() => setSel(new Set())}
-                  onRowsSaved={null}
-                  sched={sched}
-                  drivers={[]}
-                  lorries={[]}
-                  initialRowLimit={LIMIT}
-                  storageKey="perf-dp-board"
-                />
-            </NotifyProvider>
-          </ConfirmProvider>
+          <AuthProvider>
+            <ConfirmProvider>
+              <NotifyProvider>
+                  <DeliveryPlanningBoard
+                    orders={orders}
+                    counts={counts}
+                    regionTabs={regionTabs}
+                    activeRegion="ALL"
+                    onRegionChange={noop}
+                    stateTabs={{ activeState: "ALL", postageCount: null, onStateChange: noop }}
+                    selectedKeys={sel}
+                    onToggle={(k) => setSel((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; })}
+                    onToggleAll={(keys, all) => setSel((p) => { const n = new Set(p); for (const k of keys) { if (all) n.delete(k); else n.add(k); } return n; })}
+                    onClearSelection={() => setSel(new Set())}
+                    onRowsSaved={null}
+                    sched={sched}
+                    drivers={[]}
+                    lorries={[]}
+                    initialRowLimit={LIMIT}
+                    storageKey="perf-dp-board"
+                  />
+              </NotifyProvider>
+            </ConfirmProvider>
+          </AuthProvider>
         </MemoryRouter>
       </QueryClientProvider>
     </main>

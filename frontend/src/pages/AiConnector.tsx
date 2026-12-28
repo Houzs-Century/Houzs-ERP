@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useRowInView } from "../lib/rowInView";
 import { Bot, Copy, RefreshCw } from "lucide-react";
 import { api } from "../api/client";
 import { Button } from "../components/Button";
@@ -19,7 +20,7 @@ type Overview = {
   actionsEnabled: boolean;
   actionSwitches?: { mailReply: boolean; note: boolean };
   moduleSwitches?: unknown;
-  limits?: { perMinute: number; perDay: number };
+  limits?: { perMinute: number };
   stats: { connectedPeople: number; callsToday: number; refusedToday: number; waiting: number };
   requests: (Person & { id: string; reason: string; createdAt: string | null })[];
   connected: (Person & { tokenId: string; app: string; connectedAt: string | null; lastUsedAt: string | null })[];
@@ -191,7 +192,7 @@ function LeakCheck({ people }: { people: Person[] }) {
               {sub && <div className="text-[11px] text-ink-muted">{sub}</div>}
             </div>
           ))}
-          {errors > 0 && <div className="col-span-full text-xs text-ink-muted">{errors} endpoint(s) answered with an error (usually a required filter is missing). Not a leak.</div>}
+          {errors > 0 && <div className="col-span-full text-xs text-ink-muted">{errors} screen(s) answered with an error, usually because a filter was not chosen. No data got out.</div>}
         </div>
       )}
       {opened.length > 0 && (
@@ -247,6 +248,9 @@ function ErrorBox({ err }: { err: string | null }) {
 
 function AdminAccess({ ov, reload }: { ov: Overview; reload: () => void }) {
   const [pick, setPick] = useState("");
+  const [params] = useSearchParams();
+  const focusId = params.get("request");
+  useRowInView(focusId, true);
   const { busy, err, act } = useAct(reload);
   return (
     <>
@@ -271,7 +275,7 @@ function AdminAccess({ ov, reload }: { ov: Overview; reload: () => void }) {
         ) : (
           <ul className="divide-y divide-border">
             {ov.requests.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+              <li key={r.id} data-request-id={r.id} className={cn("flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5", r.id === focusId && "bg-primary-soft")}>
                 <div>
                   <div className="font-medium text-ink">{r.name}</div>
                   <div className="text-xs text-ink-muted">
@@ -562,7 +566,7 @@ function AdminActivity({ ov }: { ov: Overview }) {
       {ov.limits && (
         <Section title="Limits" sub="Fixed for every person; the admin leak check is not counted.">
           <Empty>
-            Each person may make up to {ov.limits.perMinute} AI lookups a minute and {ov.limits.perDay} a day. Over the limit the AI is told to wait a minute (or that the daily limit is reached); nothing breaks.
+            Each person may make up to {ov.limits.perMinute} AI lookups a minute. There is no limit per day, and no limit on how many changes a person approves. Over the per-minute limit the AI is told to wait a minute; nothing breaks.
           </Empty>
         </Section>
       )}

@@ -11,7 +11,7 @@ import { DO_STOCK_OUT_STATES } from '../shared/do-shipped-states';
 
 type App = { Bindings: Env; Variables: Variables };
 
-const linkSchema = z.object({ soItemId: z.string().uuid().nullable() });
+const linkSchema = z.object({ soItemId: z.guid().nullable() });
 
 async function setLink(c: Context<App>, kind: 'cn' | 'co', docId: string, itemId: string) {
   const co = requireActiveCompanyId(c);

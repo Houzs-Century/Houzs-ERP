@@ -47,7 +47,7 @@ function humaniseAmendmentStatus(status: string): string {
 }
 
 
-const PENDING_LINE = "#cbd5e1";
+const PENDING_LINE = "var(--hz-dk-border-strong, #cbd5e1)";
 
 /** The flow node a compact-window slot shows: the anchor for the current slot, else the one node of the slot's type whose number the slot names. */
 export function chainSlotNode(n: ChainNode, flowNodes: readonly FlowNode[]): FlowNode | null {
@@ -400,7 +400,7 @@ export function DocumentRelationshipMapModal({
           backgroundImage:
             "radial-gradient(rgba(180, 185, 175, .45) 1px, transparent 1px)",
           backgroundSize: "16px 16px",
-          backgroundColor: "var(--surface, #fbfcfa)",
+          backgroundColor: "var(--hz-dk-bg, #fbfcfa)",
         }}
       >
         <span className="absolute left-3 top-2 font-mono text-[9px] font-semibold uppercase tracking-brand text-ink-muted">

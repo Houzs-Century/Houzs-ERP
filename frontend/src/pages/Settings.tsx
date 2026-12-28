@@ -78,11 +78,11 @@ export function Settings() {
     },
     sync: {
       title: "Sync",
-      description: "Cron status, error retry, and manual full refresh.",
+      description: "Automatic jobs, trying failed ones again, and a full refresh by hand.",
     },
     email: {
       title: "Email Notifications",
-      description: "Resend integration and per-channel toggles.",
+      description: "Email sending (Resend) and a switch for each kind of message.",
     },
     branding: {
       title: "Company Branding",
@@ -100,7 +100,7 @@ export function Settings() {
     },
     logs: {
       title: "Activity Log",
-      description: "Execution history across every sync and scheduled job.",
+      description: "What ran, and when: every transfer and automatic job.",
     },
   };
 
@@ -115,7 +115,7 @@ export function Settings() {
       <PageHeader
         eyebrow="System · Configuration"
         title={TAB_HEADER[active].title}
-        description={TAB_HEADER[active].description}
+        info={TAB_HEADER[active].description}
       />
 
       {active === "connection" && <ConnectionTab />}
@@ -177,7 +177,7 @@ function ConnectionTab() {
     <section className="relative overflow-hidden rounded-md border border-border bg-surface p-6 shadow-stone">
       <div className="space-y-3 text-sm">
         <div className="flex items-center justify-between">
-          <span className="text-ink-muted">API URL</span>
+          <span className="text-ink-muted">Server address</span>
           <span className="font-mono text-xs">{api.baseUrl || "(not set)"}</span>
         </div>
         <div className="flex items-center justify-between">
@@ -216,7 +216,7 @@ function SyncTab({
     setRetrying(true);
     try {
       const res: any = await api.post("/api/sync/retry-errors");
-      toast.success(`Retried ${res?.attempted ?? 0}, synced ${res?.synced ?? 0}`);
+      toast.success(`Retried ${res?.attempted ?? 0}, sent ${res?.synced ?? 0}`);
       onReload();
     } catch (e: any) {
       toast.error(`Retry failed: ${e?.message || e}`);
@@ -229,7 +229,7 @@ function SyncTab({
     setSyncingAll(true);
     try {
       await api.post("/api/sync/pull?mode=all");
-      toast.success("Full sync complete");
+      toast.success("Everything was brought in again");
       onReload();
     } catch (e: any) {
       toast.error(`Sync failed: ${e?.message || e}`);
@@ -242,7 +242,7 @@ function SyncTab({
     <div className="space-y-6">
       <section className="relative overflow-hidden rounded-md border border-border bg-surface p-6 shadow-stone">
         <h2 className="mb-5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-brand text-accent">
-          Filtered (cron)
+          Filtered (the automatic run)
         </h2>
         <div className="space-y-3 text-sm">
           <div className="flex items-center justify-between">
@@ -274,10 +274,9 @@ function SyncTab({
       <section className="relative overflow-hidden rounded-md border border-border bg-surface p-6 shadow-stone">
         <h2 className="mb-1 font-display text-[15px] font-bold leading-tight tracking-tight text-ink">Full Refresh</h2>
         <p className="mb-4 text-xs text-ink-muted">
-          Calls <span className="font-mono">/SalesOrder/getAll</span> and upserts
-          everything — ignores server-side Remark2/Attention/Remark4/
-          SalesExemptionExpiryDate filters. No checkpoint; the entire list is
-          re-fetched each run. Manual only — not on the cron.
+          Brings in every sales order from AutoCount again and adds or updates them all.
+          The AutoCount filters are ignored and the whole list is fetched every
+          time. It runs only when you press it.
         </p>
         <div className="space-y-3 text-sm">
           <div className="flex items-center justify-between">
@@ -307,24 +306,11 @@ function SyncTab({
 
 interface EmailSettingsResponse {
   settings: Record<string, { value: boolean }>;
+  channels: { key: string; label: string; description: string; defaultOn: boolean }[];
   has_api_key: boolean;
   from: string | null;
   public_url: string | null;
 }
-
-const EMAIL_TOGGLES: { key: string; label: string; description: string }[] = [
-  { key: "email.enabled", label: "Master switch", description: "When off, every channel is muted regardless of individual toggles." },
-  { key: "email.assr_survey", label: "ASSR satisfaction survey", description: "Auto-send the tokenized survey link to the customer when a case closes (requires customer_email)." },
-  { key: "email.assr_sla_escalation", label: "ASSR SLA breach alerts", description: "Email the assignee + managers when a case is escalated for missing its deadline >24h." },
-  { key: "email.member_invite", label: "Team member invitations", description: "Email the invite / accept link when you add a staff account in User Management." },
-  { key: "email.supplier_invite", label: "Supplier portal invites", description: "Email the invite / password-reset link to a supplier account." },
-  { key: "email.threepl_invite", label: "3PL company logins", description: "Email the invite / password link to a person of a 3PL company (3PL Companies > Login for this 3PL, and Forgot password)." },
-  { key: "email.project_due_reminder", label: "Project due reminders", description: "Daily cron emails checklist items due within 3 days or overdue." },
-  { key: "email.password_reset", label: "Password reset emails", description: "Send a reset link when an admin clicks 'Send reset' on a team member." },
-  { key: "email.delivery_order", label: "Delivery Order (to customer)", description: "Auto-email the customer their D.O. when an order is dispatched. Sends to real customers — keep OFF until verified and customer emails are set on orders." },
-  { key: "email.invoice", label: "Invoice (to customer)", description: "Auto-email invoices to customers (trigger not built yet — leave OFF)." },
-  { key: "email.document_report", label: "Report (to customer)", description: "Auto-email reports to customers (trigger not built yet — leave OFF)." },
-];
 
 function EmailTab() {
   const toast = useToast();
@@ -392,11 +378,11 @@ function EmailTab() {
           <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-border bg-bg/60 p-3 text-[12px]">
             <StatusDot
               variant={s.has_api_key ? "synced" : "error"}
-              label={s.has_api_key ? "Resend key configured" : "RESEND_API_KEY not set"}
+              label={s.has_api_key ? "Email sending is set up" : "Email sending is not set up (ask IT)"}
             />
             {!s.has_api_key && (
               <span className="text-[11px] text-ink-muted">
-                Set via: <span className="font-mono">wrangler secret put RESEND_API_KEY</span>
+                IT sets it with: <span className="font-mono">wrangler secret put RESEND_API_KEY</span>
               </span>
             )}
             {s.from && (
@@ -407,8 +393,8 @@ function EmailTab() {
           </div>
 
           <div className="space-y-2">
-            {EMAIL_TOGGLES.map((t) => {
-              const enabled = s.settings[t.key]?.value ?? true;
+            {s.channels.map((t) => {
+              const enabled = s.settings[t.key]?.value ?? t.defaultOn;
               const isMaster = t.key === "email.enabled";
               const masterOff = !(s.settings["email.enabled"]?.value ?? true);
               return (
@@ -459,7 +445,7 @@ function EmailTab() {
             </Button>
           </div>
           <div className="mt-1 text-[10px] text-ink-muted">
-            Test email ignores channel toggles but still requires RESEND_API_KEY.
+            A test email is sent even when the switches are off, but email sending must be set up.
           </div>
         </>
       )}

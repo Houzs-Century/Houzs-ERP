@@ -137,7 +137,7 @@ export async function classifyTests(backendRoot) {
   const workers = [];
   const light = [];
   const declared = [];
-  for (const root of ["tests", "src"]) {
+  for (const root of ["tests", "src", "scripts/lib"]) {
     for await (const file of walk(path.join(backendRoot, root))) {
       const rel = path.relative(backendRoot, file).split(path.sep).join("/");
       if (OWNED_ELSEWHERE.some((p) => rel.startsWith(p))) continue;

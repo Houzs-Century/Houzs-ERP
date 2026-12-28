@@ -40,6 +40,9 @@ split export-ac-live.py + check-stock-vs-autocount.mjs already use.
 """
 import json, gzip, os, sys, datetime, decimal
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+from ac_customer_columns import for_folder
+
 try:
     import pyodbc
 except ImportError:
@@ -86,7 +89,7 @@ def rows(sql):
 def dump(name, obj):
     p = os.path.join(OUT, name)
     with gzip.open(p, "wt", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False)
+        json.dump(for_folder(OUT, obj), f, ensure_ascii=False)
     print("  wrote {:40s} {:7d} rows {:>9d} bytes".format(name, len(obj), os.path.getsize(p)))
 
 

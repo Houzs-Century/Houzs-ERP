@@ -1,5 +1,6 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useBlurDismiss } from '../../hooks/useBlurDismiss';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronDown, Save, X } from 'lucide-react';
 import { AddLineButton } from '../../vendor/scm/components/AddLineButton';
@@ -83,6 +84,7 @@ export const ConsignmentOrderNew = () => {
   const buildingTypeOpts = optionsOrFallback('building_type', buildingTypeOptsQ.data);
   const relationshipOpts = optionsOrFallback('relationship',  relationshipOptsQ.data);
 
+  const afterBlur = useBlurDismiss();
   const [debtorCode,    setDebtorCode]    = useState('');
   const [debtorName,    setDebtorName]    = useState('');
   const [phone,         setPhone]         = useState('');
@@ -525,7 +527,7 @@ export const ConsignmentOrderNew = () => {
                 value={debtorName}
                 onChange={(e) => { setDebtorName(e.target.value); setShowDebtorSuggest(true); }}
                 onFocus={() => setShowDebtorSuggest(true)}
-                onBlur={() => setTimeout(() => setShowDebtorSuggest(false), 150)}
+                onBlur={() => afterBlur(() => setShowDebtorSuggest(false))}
                 placeholder="e.g. Lim Mei Hua"
                 required
               />

@@ -111,15 +111,17 @@ export function PublicDoScanBasket() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ tokens: [token] }),
       });
-      const body = (await res.json()) as { lines?: Line[] };
-      const found = body.lines?.[0];
-      if (!found) return;
-
+      const body = (await res.json()) as { lines?: Line[]; error?: string; message?: string };
       const reject = (why: string) => {
         seen.current.delete(token);
         setLines((prev) => prev.filter((l) => l.token !== token));
         setRejected(why);
       };
+      const found = body.lines?.[0];
+      if (!found) {
+        reject(body.message ?? body.error ?? "That delivery order was not added. Scan it again in a moment.");
+        return;
+      }
 
       if (!found.step) {
         reject(

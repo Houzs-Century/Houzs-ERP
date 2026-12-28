@@ -209,7 +209,7 @@ export function CreateProjectPanel({
             </select>
             {brands.length === 0 && (
               <div className="mt-1 text-[10px] text-warning-text">
-                No brands configured yet. Add one under Project Maintenance → Brands.
+                No brands set up yet. Add one under Project Maintenance → Brands.
               </div>
             )}
           </div>

@@ -73,7 +73,7 @@ const { Amendments } = await import('./Amendments');
 const { MobileAmendments } = await import('../../mobile/MobileAmendments');
 
 const desktop = () => render(<MemoryRouter initialEntries={['/scm/amendments']}><Amendments /></MemoryRouter>);
-const phone = () => render(<MobileAmendments onBack={() => {}} onOpen={() => {}} />);
+const phone = () => render(<MobileAmendments focusId={null} onBack={() => {}} onOpen={() => {}} />);
 
 const rowFor = (container: HTMLElement, text: string): HTMLElement => {
   const tr = [...container.querySelectorAll('tr[data-vrow]')].find((r) => r.textContent.includes(text));

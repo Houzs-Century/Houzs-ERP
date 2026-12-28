@@ -76,16 +76,17 @@ test("env.DB and env.DB_PARITY also force the workers pool", async () => {
   }
 });
 
-test("both roots are walked, and suites with their own runner are skipped", async () => {
+test("each root is walked, and suites with their own runner are skipped", async () => {
   const root = await fixture({
     "tests/a.test.ts": `import { describe } from "vitest";\n`,
     "src/scm/lib/b.test.ts": `import { describe } from "vitest";\n`,
+    "scripts/lib/e.test.mjs": `import { test } from "vitest";\n`,
     "tests-pg/c.test.ts": `import { env } from "cloudflare:test";\n`,
     "tests-node/d.test.ts": `import { env } from "cloudflare:test";\n`,
   });
   const { workers, light } = await classifyTests(root);
   assert.deepEqual(workers, [], "tests-pg/ and tests-node/ own their own config");
-  assert.deepEqual(light, ["src/scm/lib/b.test.ts", "tests/a.test.ts"]);
+  assert.deepEqual(light, ["scripts/lib/e.test.mjs", "src/scm/lib/b.test.ts", "tests/a.test.ts"]);
 });
 
 test("output is sorted and uses forward slashes, so vitest include lists are stable", async () => {
@@ -239,7 +240,11 @@ const MUST_GATE_MERGE = [
   "src/scm/lib/sofa-accessory-order.test.ts",
   "src/scm/lib/sofa-saved-layout.test.ts",
   "tests/sofaComboAccessories.test.ts",
+  "tests/sofaLengthPieces.test.ts",
   "tests/migrationNumbers.test.ts",
+  /* The app-store review account's password is handed to strangers: a route that slips past its allow-list must stop the merge. */
+  "tests/storeReviewLock.test.ts",
+  "tests/storeReviewSetup.test.mjs",
   /* A bucket holding a label that is not in the enum makes the tab 500 AND its
      count fall silently to 0 — 37 delivery orders were unreachable in
      production on 2026-08-17 with every number on screen looking settled. It is

@@ -26,7 +26,7 @@ function MoreSheet({ docNo, rows, note, onClose }: { docNo: string; rows: readon
         <div style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 14px)" }}>
           {rows.map((r, i) => (
             <button key={r.key} type="button" disabled={r.disabled} onClick={() => { close(); r.run(); }}
-              style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 54, padding: "7px 16px", background: "#fff", border: 0, borderTop: r.danger ? "6px solid #f2f4f0" : i ? "1px solid #eef0ec" : 0, textAlign: "left", fontFamily: "inherit", cursor: "pointer", opacity: r.disabled ? 0.4 : 1 }}>
+              style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 54, padding: "7px 16px", background: "var(--hz-dk-surface, #fff)", border: 0, borderTop: r.danger ? "6px solid var(--hz-dk-border-subtle, #f2f4f0)" : i ? "1px solid var(--hz-dk-border-subtle, #eef0ec)" : 0, textAlign: "left", fontFamily: "inherit", cursor: "pointer", opacity: r.disabled ? 0.4 : 1 }}>
               <span aria-hidden style={{ flex: "none", width: 36, height: 36, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", background: r.danger ? "var(--red-bg)" : "var(--brand-bg)", color: r.danger ? "var(--red)" : "var(--brand)" }}>{r.icon}</span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: "block", fontSize: 15, lineHeight: "20px", fontWeight: 700, color: r.danger ? "var(--red)" : "var(--ink)" }}>{r.label}</span>
@@ -77,7 +77,7 @@ export function MobileSoActionBar({ docNo, busy, editLocked, addLineLocked, onEd
 }) {
   const [open, setOpen] = useState(false);
   const phone = useSmallViewport();
-  const doDraft = useSoDoDraftAction(doDraftSo, onDoDraftCreated);
+  const doDraft = useSoDoDraftAction(doDraftSo, onDoDraftCreated, editLocked ? null : onEdit);
   const editOff = busy || editLocked || !onEdit;
 
   const rows: MoreRow[] = [];

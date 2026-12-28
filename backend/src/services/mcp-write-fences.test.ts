@@ -22,15 +22,19 @@ describe("bank fence (owner 2026-12-17, as Hookka)", () => {
     let checked = 0;
     for (const r of open) {
       const allow = COMPANY_ACCOUNT_KEYS[`${r.method} ${r.path}`];
+      const openedHere = r.opened ? (r.opensKeys ?? []).filter(isBankKey) : [];
       for (const k of (r.body ?? []).filter(isBankKey)) {
         checked += 1;
         const out = bankRefusal(r, { [k]: "ZZTEST-1" });
-        if (k === allow) expect(out, `${r.method} ${r.path} ${k}`).toBeNull();
+        if (k === allow || openedHere.includes(k)) expect(out, `${r.method} ${r.path} ${k}`).toBeNull();
         else expect(out, `${r.method} ${r.path} ${k}`).toMatch(/cannot be sent through the AI/);
       }
     }
     expect(checked).toBeGreaterThan(10);
     expect(bankRefusal(route("POST", "/api/scm/receipts"), { lines: [{ payToBankName: "ZZTEST" }] })).toMatch(/lines\[0\]\.payToBankName/);
+    const refund = route("POST", "/api/scm/mfg-sales-orders/:docNo/money/refund");
+    expect(bankRefusal(refund, { bankName: "Maybank", bankAccountNo: "1122334455", bankAccountName: "LIM AH KAU" }), "the customer's own refund details").toBeNull();
+    expect(bankRefusal(refund, { bankName: "Maybank", iban: "MY12 3456" }), "a key the owner did not open").toMatch(/cannot be sent through the AI/);
   });
 
   it("the company-account code is a ledger code, never a bank account number, and only on its own routes", () => {
@@ -64,12 +68,12 @@ describe("settings allowlist (owner 2026-12-17, as Hookka's kv allowlist)", () =
   });
 
   it("refuses the attendance anti-fraud switches and the bank file; a keyed setting only for its listed keys", () => {
-    expect(settingsRefusal(route("PUT", "/api/hr/punch-settings"), {})).toMatch(/outside the AI allowlist/);
-    expect(settingsRefusal(route("POST", "/api/scm/accounting/bank/config"), {})).toMatch(/outside the AI allowlist/);
+    expect(settingsRefusal(route("PUT", "/api/hr/punch-settings"), {})).toMatch(/a setting the AI may not change/);
+    expect(settingsRefusal(route("POST", "/api/scm/accounting/bank/config"), {})).toMatch(/a setting the AI may not change/);
     const so = route("PATCH", "/api/scm/so-settings/:key");
     expect(settingsRefusal(so, { key: "pos_product_remark" })).toBeNull();
     expect(settingsRefusal(so, { key: "zztest_unknown" })).toMatch(/zztest_unknown/);
-    expect(settingsRefusal(so, { key: "mcp_actions_enabled" })).toMatch(/outside the AI allowlist/);
+    expect(settingsRefusal(so, { key: "mcp_actions_enabled" })).toMatch(/a setting the AI may not change/);
     expect(settingsRefusal(route("PATCH", "/api/scm/so-settings/:key"), matchRoute("PATCH", "/api/scm/so-settings/pos_product_remark")?.params ?? {})).toBeNull();
   });
 });
@@ -81,7 +85,7 @@ describe("both fences run in the real propose path; nothing is filed", () => {
     user,
     read: async () => ({ ok: true, status: 200, value: { id: 101 } }),
     switches: async () => ({ master: true, modules: ALL_ON }),
-    createPending: async (payload, summary) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload, summary) => {
       rows.push({ id: "mcpx_1", kind: "route", payload, summary });
       return "mcpx_1";
     },
@@ -142,7 +146,7 @@ describe("a wrong company account is refused again at the ERP Approve, before th
       user,
       read: async () => ({ ok: true, status: 200, value: { accounts: [{ account_code: "310-0001", acc_money: true, is_active: false }] } }),
       switches: async () => ({ master: true, modules: ALL_ON }),
-      createPending: async () => "mcpx_1",
+      twin: async () => ({ state: "none" }), createPending: async () => "mcpx_1",
       finish: async () => undefined,
       write: async (_id, _m, path) => {
         writes.push(path);
@@ -166,7 +170,7 @@ describe("settings without \"settings\" in the path: the account roles and numbe
       const [method, path] = k.split(" ");
       const hit = matchRoute(method!, path!);
       expect(hit, k).not.toBeNull();
-      expect(settingsRefusal(hit!.route, hit!.params), k).toMatch(/outside the AI allowlist/);
+      expect(settingsRefusal(hit!.route, hit!.params), k).toMatch(/a setting the AI may not change/);
     }
     expect(Object.keys(SETTINGS_ALLOWLIST).filter((k) => /accounting\/roles\/BANK/.test(k))).toEqual([]);
   });

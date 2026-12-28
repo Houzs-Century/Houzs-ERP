@@ -1,9 +1,8 @@
 /**
- * node --test backend/scripts/lib/sofa-desc2-match.test.mjs
+ * npx vitest run --config vitest.light.config.mts scripts/lib/sofa-desc2-match.test.mjs
  *
  * Zero dependencies, so it runs on a bare checkout — which is how
- * .github/workflows/working-agreement.yml runs it (`node --test
- * scripts/lib/*.test.mjs`, no `npm ci` in that job).
+ * Runs in the light suite (`npm run test:light`).
  *
  * WHAT THIS PINS. Every string below is REAL: the needles are copied out of
  * backend/scripts/data/sofa-compartment-corrections-2026-08.json, and every
@@ -23,7 +22,7 @@
  *     file, and they are the ones worth breaking this on.
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 
 import { desc2Contains, normaliseDesc2, selectBuildRows } from "./sofa-desc2-match.mjs";
 

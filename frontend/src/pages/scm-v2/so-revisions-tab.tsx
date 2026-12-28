@@ -27,7 +27,7 @@ export const RevisionsTab = ({ docNo, currency }: { docNo: string; currency: str
         ) : revisions.length === 0 ? (
           <p className={styles.muted}>
             No prior revisions — this Sales Order hasn't been amended yet. Approved
-            amendments snapshot the previous version here.
+            amendments keep a copy of the earlier version here.
           </p>
         ) : (
           <table className={styles.table}>
@@ -53,7 +53,7 @@ export const RevisionsTab = ({ docNo, currency }: { docNo: string; currency: str
                           color: 'var(--c-burnt)', fontWeight: 600, fontSize: 'var(--fs-13)',
                           textDecoration: 'underline',
                         }}>
-                        {isOpen ? 'Hide snapshot' : 'View snapshot'}
+                        {isOpen ? 'Hide earlier version' : 'View earlier version'}
                       </button>
                       {isOpen && (
                         <RevisionSnapshot snapshot={r.snapshot} currency={currency} />

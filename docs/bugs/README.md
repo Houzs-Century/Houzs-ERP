@@ -196,5 +196,6 @@ The pitfalls that recurred most, one line each.
 - Voided or cancelled records kept escalating, emailing and counting as pending; every list, count and job applies the same status filter.
 - Slow side work (translation, email) runs after the response; a slow POST gets pressed again and duplicated without an idempotency key.
 - Banners and bells re-read whole tables every minute from every session; cache for longer than the poll interval.
+- A door that refuses a path also refuses our own tool behind it, and the tool then blames the person's role; a test lists the paths the tools ask for and runs each through the door → `backend/src/services/mcp-access.test.ts`.
 - Venue, showroom, trip and service-case reads need the company predicate; a null company id in `.eq()` matches nothing and mints duplicates.
 - A `timestamptz` read in `mode: "string"` comes back as `2026-11-09 02:14:45+00`; compared as text with an ISO `now` it is always "expired". Compare moments (`Date.parse`), never strings.

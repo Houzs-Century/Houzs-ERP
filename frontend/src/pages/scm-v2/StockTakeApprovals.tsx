@@ -139,11 +139,8 @@ export const StockTakeApprovals = () => {
       <PageHeader
         eyebrow="Approval inbox"
         title="Stock Take Approvals"
-        description={
-          q.isLoading
-            ? 'Loading…'
-            : `${pendingCount} waiting — over-limit counts a supervisor must approve before they post`
-        }
+        description={q.isLoading ? 'Loading…' : `${pendingCount} waiting`}
+        info="Over-limit counts a supervisor must approve before they post."
       />
 
       <div className="space-y-4">

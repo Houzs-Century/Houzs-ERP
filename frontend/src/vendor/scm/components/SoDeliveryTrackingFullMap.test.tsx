@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { DARK_MAP_STYLES } from "../lib/fleet-map-view";
 import type { SoLiveLorries } from "../lib/so-live-lorries";
 
 const oneLorry: SoLiveLorries = {
@@ -29,6 +30,8 @@ const twoLorries: SoLiveLorries = {
 let data = oneLorry;
 
 const trackAsks: boolean[] = [];
+let baseMap: { styles?: unknown; backgroundColor?: string } = {};
+let liveMap: object | null = null;
 vi.stubEnv("VITE_GOOGLE_MAPS_API_KEY", "test-key");
 vi.mock("../lib/so-live-lorries", async (orig) => ({
   ...(await orig<typeof import("../lib/so-live-lorries")>()),
@@ -36,8 +39,11 @@ vi.mock("../lib/so-live-lorries", async (orig) => ({
 }));
 vi.mock("@vis.gl/react-google-maps", () => ({
   APIProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
-  Map: () => <div data-testid="google-map" />,
-  useMap: () => null,
+  Map: ({ children, ...props }: { children?: ReactNode; styles?: unknown; backgroundColor?: string }) => {
+    baseMap = props;
+    return <div data-testid="google-map">{liveMap ? children : null}</div>;
+  },
+  useMap: () => liveMap,
   useMapsLibrary: () => null,
 }));
 
@@ -152,5 +158,56 @@ describe("Delivery tracking: Show map opens a full-screen map (Penpot v3)", () =
     fireEvent.click(screen.getByRole("button", { name: "Close map" }));
     expect(screen.getByTestId("path").textContent).toBe("/scm/sales-orders");
     expect(screen.getByTestId("search").textContent).toBe("");
+  });
+});
+
+type Drawn = { title?: string; strokeColor?: string; label?: { text: string; color: string; className?: string }; icon?: { fillColor?: string } };
+
+function fakeGoogle(drawn: Set<Drawn>) {
+  class Shape {
+    constructor(private readonly o: Drawn) { drawn.add(o); }
+    setMap(m: object | null) { if (!m) drawn.delete(this.o); }
+    addListener() { return { remove: () => undefined }; }
+  }
+  class Bounds { extend() { return this; } isEmpty() { return true; } }
+  return { maps: { Marker: Shape, Polyline: Shape, Size: class {}, Point: class {}, LatLngBounds: Bounds, SymbolPath: { CIRCLE: 0, FORWARD_CLOSED_ARROW: 1 } } };
+}
+
+describe("Delivery tracking: the map follows the light or dark theme", () => {
+  afterEach(() => {
+    liveMap = null;
+    vi.unstubAllGlobals();
+    delete document.documentElement.dataset.theme;
+  });
+
+  const openMap = () => {
+    localStorage.clear();
+    data = twoLorries;
+    renderAt("/scm/sales-orders/HC-SO-7");
+    fireEvent.click(screen.getByRole("button", { name: "Show map" }));
+  };
+
+  test("the base map is Google's own look in light mode and the night look in dark mode, also when switched while open", async () => {
+    openMap();
+    expect(baseMap.styles).toEqual([]);
+    expect(baseMap.backgroundColor).toBeUndefined();
+    act(() => { document.documentElement.dataset.theme = "dark"; });
+    await waitFor(() => expect(baseMap.styles).toEqual(DARK_MAP_STYLES));
+    act(() => { document.documentElement.dataset.theme = "light"; });
+    await waitFor(() => expect(baseMap.styles).toEqual([]));
+  });
+
+  test("lorry names and the stop before yours stay readable on the night map", () => {
+    const drawn = new Set<Drawn>();
+    vi.stubGlobal("google", fakeGoogle(drawn));
+    liveMap = {};
+    document.documentElement.dataset.theme = "dark";
+    openMap();
+    const names = [...drawn].filter((o) => o.label?.text.startsWith("V"));
+    expect(names).toHaveLength(2);
+    for (const o of names) expect(o.label).toMatchObject({ color: "#ffffff", className: "map-halo-label-night" });
+    const stops = [...drawn].filter((o) => o.title === "Stop before yours");
+    expect(stops).toHaveLength(2);
+    for (const o of stops) expect([o.icon?.fillColor, o.label?.color]).toEqual(["#0d1613", "#ffffff"]);
   });
 });

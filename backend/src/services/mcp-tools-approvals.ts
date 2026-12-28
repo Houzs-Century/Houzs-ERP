@@ -50,7 +50,7 @@ export function registerApprovalTools(server: ToolServer, _ctx: ToolRegisterCtx)
       name: SYSTEM_CHANGES_TOOL,
       title: "What changed in the ERP",
       description:
-        "Who changed what across the ERP (sales orders, POs, DOs, GRNs, stock, accounting, HR, projects, announcements), newest first, with field before -> after. Only the modules this person may read are included; sign-in, users, roles and connector events are Super Admin only; bank, IC, PIN and secret fields are never shown. Default: last 24 hours, people only.",
+        "Who changed what across the ERP (sales orders, POs, DOs, GRNs, stock, accounting, HR, projects, announcements), newest first, with field before -> after. A Super Admin sees everybody's changes; anyone else sees only the changes they made themselves. Only the modules this person may read are included; sign-in, users, roles and connector events are Super Admin only; bank, IC, PIN and secret fields are never shown. Default: last 24 hours, people only.",
       inputSchema: {
         type: "object",
         properties: {

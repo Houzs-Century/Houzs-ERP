@@ -29,7 +29,7 @@ import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
 import { canViewScmFinance } from '../lib/houzs-perms';
 import { SO_ITEM_FINANCE_KEYS } from '../lib/finance-keys';
 import { sourceUnitCostByItemId } from '../lib/source-cost';
-import { assertSourceLinesInCompany } from '../lib/ref-in-company';
+import { assertSourceLinesInCompany, assertWarehouseInCompany } from '../lib/ref-in-company';
 import { unlinkedEditRefusal } from '../lib/unlinked-line-edit-guard';
 import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-bucket-key';
 
@@ -716,6 +716,8 @@ export const createConsignmentReturnHandler = async (c: any) => {
   }
 
   const sb = c.get('supabase'); const user = c.get('user');
+  const whCheck = await assertWarehouseInCompany(sb, body.warehouseId, activeCompanyId(c) ?? null);
+  if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
 
   {
     const codeCheck = await validateItemCodes(sb, items.map((it) => it.itemCode as string | null | undefined), activeCompanyId(c));

@@ -18,6 +18,8 @@ import {
   pos_terminals,
 } from "../db/schema";
 import { requireActiveCompanyId } from "../scm/lib/companyScope";
+import { assertWarehouseInCompany } from "../scm/lib/ref-in-company";
+import { getSupabaseService } from "../db/supabase";
 import { hashPassword } from "../services/auth";
 import { internalEan13 } from "../scm/shared/ean13";
 import { POS_SETTINGS_GROUPS, normalizePosSettings, normalizePosSettingsGroup, receiptNoFormatProblem, type PosSettingsGroup } from "../scm/shared/pos-settings";
@@ -46,6 +48,7 @@ import {
   pickedCategories,
   type CategoryProductRow,
   type ImportRowInput,
+  catalogScopeSent,
 } from "./lib/pos-admin-rules";
 
 type Vars = { user?: { id: number; name?: string | null; email?: string }; companyId?: number };
@@ -79,6 +82,13 @@ async function audit(db: Db, companyId: number, c: Ctx, entity: string, entityId
   });
 }
 
+
+async function warehouseRefusal(c: Ctx, companyId: number, sent: unknown) {
+  const id = str(sent);
+  if (!id) return null;
+  const check = await assertWarehouseInCompany(getSupabaseService(c.env), id, companyId);
+  return check.ok ? null : c.json(check.body, check.status);
+}
 
 type LabelRow = { product_id: string; code: string; name: string; category: string | null; factory_barcode: string | null; sell_price_sen: number | null; total: number };
 
@@ -129,6 +139,8 @@ posAdmin.put("/settings/:group", async (c) => {
   const fmtProblem = typeof fmt === "string" ? receiptNoFormatProblem(fmt) : null;
   if (fmtProblem) return c.json({ error: "receipt_no_format_invalid", message: fmtProblem }, 400);
   const value = normalizePosSettingsGroup(group, body.value);
+  const whRefused = await warehouseRefusal(c, co.companyId, (value as { pos_store_warehouse_id?: unknown }).pos_store_warehouse_id);
+  if (whRefused) return whRefused;
   const db = getDb(c.env);
   await db
     .insert(pos_settings)
@@ -232,6 +244,8 @@ posAdmin.post("/items", async (c) => {
   const body = await c.req.json<ItemBody>().catch(() => ({} as ItemBody));
   const productId = str(body.product_id);
   if (!productId) return c.json({ error: "product_required" }, 400);
+  const whRefused = await warehouseRefusal(c, co.companyId, body.stock_source_warehouse_id);
+  if (whRefused) return whRefused;
   const db = getDb(c.env);
   const fact = (await skuFactsByIds(db, co.companyId, [productId])).get(productId);
   if (!fact) return c.json({ error: "Not found" }, 404);
@@ -255,6 +269,8 @@ posAdmin.patch("/items/:id", async (c) => {
   const id = intParam(c, "id");
   if (!id) return c.json({ error: "invalid_id" }, 400);
   const body = await c.req.json<ItemBody>().catch(() => ({} as ItemBody));
+  const whRefused = await warehouseRefusal(c, co.companyId, body.stock_source_warehouse_id);
+  if (whRefused) return whRefused;
   const db = getDb(c.env);
   const res = await db.update(pos_items).set({ ...itemPatchFrom(body), updated_at: nowIso() }).where(and(eq(pos_items.id, id), eq(pos_items.company_id, co.companyId))).returning({ id: pos_items.id });
   if (res.length === 0) return c.json({ error: "Not found" }, 404);
@@ -480,7 +496,7 @@ posAdmin.post("/cashiers/:id/pin", async (c) => {
 
 type EventProjectRow = { id: number; code: string | null; name: string; start_date: string | null; end_date: string | null; event_type_slug: string | null; event_type_name: string | null; venue: string | null };
 
-async function eventProjects(db: Db, companyId: number, opts: { linkedProjectIds: number[]; search: string | null; limit: number; brands: string[] }): Promise<EventProjectRow[]> {
+async function eventProjects(db: Db, companyId: number, opts: { linkedProjectIds: number[]; search: string | null; limit: number; brands: string[]; onlyId: number | null }): Promise<EventProjectRow[]> {
   const like = opts.search ? `%${opts.search.replace(/[%_]/g, "")}%` : null;
   return db.execute<EventProjectRow>(sql`
     SELECT p.id, p.code, p.name, p.start_date, p.end_date, et.slug AS event_type_slug, et.name AS event_type_name, p.venue
@@ -488,6 +504,7 @@ async function eventProjects(db: Db, companyId: number, opts: { linkedProjectIds
       LEFT JOIN project_event_types et ON et.id = p.event_type_id
      WHERE p.company_id = ${companyId} AND p.archived_at IS NULL
        AND (et.slug = ${CASH_CARRY_SLUG} ${opts.brands.length ? sql`OR p.brand IN ${opts.brands}` : sql``} ${opts.linkedProjectIds.length ? sql`OR p.id IN ${opts.linkedProjectIds}` : sql``} ${like ? sql`OR p.name ILIKE ${like} OR p.code ILIKE ${like}` : sql``})
+       ${opts.onlyId === null ? sql`` : sql`AND p.id = ${opts.onlyId}`}
      ORDER BY p.start_date DESC NULLS LAST, p.id DESC
      LIMIT ${opts.limit}`);
 }
@@ -531,7 +548,7 @@ posAdmin.get("/events", async (c) => {
   if (!co.ok) return c.json(co.refusal, 409);
   const db = getDb(c.env);
   const linked = (await db.select({ project_id: pos_event_links.project_id }).from(pos_event_links).where(eq(pos_event_links.company_id, co.companyId))).map((l) => l.project_id);
-  const projects = await eventProjects(db, co.companyId, { linkedProjectIds: linked, search: null, limit: 300, brands: (await generalSettings(db, co.companyId)).booth_brands });
+  const projects = await eventProjects(db, co.companyId, { linkedProjectIds: linked, search: null, limit: 300, brands: (await generalSettings(db, co.companyId)).booth_brands, onlyId: null });
   return c.json({ data: await eventPayload(db, co.companyId, projects) });
 });
 
@@ -541,11 +558,24 @@ posAdmin.get("/events/candidates", async (c) => {
   const q = (c.req.query("q") ?? "").trim();
   if (q.length < 2) return c.json({ data: [] });
   const db = getDb(c.env);
-  const rows = await eventProjects(db, co.companyId, { linkedProjectIds: [], search: q, limit: 20, brands: [] });
+  const rows = await eventProjects(db, co.companyId, { linkedProjectIds: [], search: q, limit: 20, brands: [], onlyId: null });
   return c.json({ data: rows.map((p) => ({ project_id: Number(p.id), code: p.code, name: p.name, start_date: p.start_date, end_date: p.end_date, event_type_name: p.event_type_name })) });
 });
 
 type EventBody = { catalog_scope?: string; stock_source_warehouse_id?: string | null; sst_default?: boolean; receipt_header?: string | null; cashier_ids?: number[]; terminal_ids?: number[]; item_ids?: number[]; price_overrides?: { pos_item_id: number; price_sen: number }[] };
+
+posAdmin.get("/events/:projectId", async (c) => {
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const projectId = intParam(c, "projectId");
+  if (!projectId) return c.json({ error: "invalid_project_id" }, 400);
+  const db = getDb(c.env);
+  const event = (await eventPayload(db, co.companyId, await eventProjects(db, co.companyId, { linkedProjectIds: [projectId], search: null, limit: 1, brands: [], onlyId: projectId }))).at(0);
+  if (!event?.link) return c.json({ error: "This event is not set up for the POS yet" }, 404);
+  const { catalog_scope, stock_source_warehouse_id, sst_default, receipt_header, item_ids, price_overrides } = event.link;
+  const items = (await listItems(db, co.companyId)).map((i) => ({ id: i.id, item_code: i.item_code, name: i.name, price_sen: i.price_sen, active: i.active }));
+  return c.json({ project_id: projectId, event_code: event.code, event_name: event.name, catalog_scope, stock_source_warehouse_id, sst_default, receipt_header, item_ids, price_overrides, items });
+});
 
 posAdmin.put("/events/:projectId", async (c) => {
   const co = requireActiveCompanyId(c);
@@ -556,8 +586,10 @@ posAdmin.put("/events/:projectId", async (c) => {
   const db = getDb(c.env);
   const proj = await db.execute<{ id: number }>(sql`SELECT id FROM projects WHERE id = ${projectId} AND company_id = ${co.companyId} AND archived_at IS NULL`);
   if (proj.length === 0) return c.json({ error: "Not found" }, 404);
+  const whRefused = await warehouseRefusal(c, co.companyId, body.stock_source_warehouse_id);
+  if (whRefused) return whRefused;
   const values = {
-    catalog_scope: body.catalog_scope === "PICK" ? "PICK" : "ALL",
+    catalog_scope: catalogScopeSent(body.catalog_scope),
     stock_source_warehouse_id: body.stock_source_warehouse_id === undefined ? undefined : str(body.stock_source_warehouse_id),
     sst_default: body.sst_default === undefined ? undefined : bool(body.sst_default, false),
     receipt_header: body.receipt_header === undefined ? undefined : str(body.receipt_header),
@@ -565,7 +597,7 @@ posAdmin.put("/events/:projectId", async (c) => {
   };
   const [link] = await db
     .insert(pos_event_links)
-    .values({ company_id: co.companyId, project_id: projectId, catalog_scope: values.catalog_scope, stock_source_warehouse_id: values.stock_source_warehouse_id ?? null, sst_default: values.sst_default ?? false, receipt_header: values.receipt_header ?? null })
+    .values({ company_id: co.companyId, project_id: projectId, catalog_scope: values.catalog_scope ?? "ALL", stock_source_warehouse_id: values.stock_source_warehouse_id ?? null, sst_default: values.sst_default ?? false, receipt_header: values.receipt_header ?? null })
     .onConflictDoUpdate({ target: [pos_event_links.company_id, pos_event_links.project_id], set: values })
     .returning({ id: pos_event_links.id });
   const ownCashiers = (await db.select({ id: pos_cashiers.id }).from(pos_cashiers).where(eq(pos_cashiers.company_id, co.companyId))).map((r) => r.id);
@@ -719,7 +751,7 @@ posAdmin.get("/status", async (c) => {
   const active = facts.filter((t) => t.active);
   const open = alerts.filter((a) => !a.resolved_at);
   return c.json({
-    thresholds: { pending_days: general.alert_pending_days, event_end_days: general.alert_event_end_days, alert_email: general.alert_email, heartbeat_minutes: general.heartbeat_minutes },
+    thresholds: { pending_days: general.alert_pending_days, event_end_days: general.alert_event_end_days, heartbeat_minutes: general.heartbeat_minutes },
     kpis: {
       terminals_active: active.filter((t) => t.prepared_at).length,
       terminals_total: active.length,

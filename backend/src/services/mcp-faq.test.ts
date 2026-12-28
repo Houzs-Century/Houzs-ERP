@@ -7,13 +7,15 @@ const origin = "https://erp.example.test";
 const ok = (value: unknown): R3Read => ({ ok: true, status: 200, value, removed: [], target: "" });
 const denied: R3Read = { ok: false, status: 403, message: "Not available to your role", note: "no permission", target: "" };
 
-function fakeCtx(routes: Partial<Record<string, (q: Record<string, unknown> | undefined) => R3Read>>, delayMs = 0) {
+function fakeCtx(routes: Partial<Record<string, (q: Record<string, unknown> | undefined) => R3Read>>, together = 0) {
+  let release = (): void => undefined;
+  const allStarted = new Promise<void>((r) => (release = r));
   const calls: { path: string; q: Record<string, unknown> | undefined }[] = [];
   const ctx: R3Ctx = {
     read: async (path, q) => {
       calls.push({ path, q });
-      // eslint-disable-next-line houzs/no-imperative-timers -- a fake slow read: the test times it to prove the reads run in parallel
-      if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+      if (calls.length >= together) release();
+      if (together) await allStarted;
       const h = routes[path];
       return h ? h(q) : { ok: false, status: 404, message: "not found", note: "", target: path };
     },
@@ -54,6 +56,7 @@ describe("FAQ quick answers (pure)", () => {
       ],
       [{ expected_at: "2026-11-01", supplier: { name: "Fast" } }],
       "2026-08-29",
+      today,
       today,
     );
     expect(s.receivedPosInWindow).toBe(3);
@@ -127,11 +130,9 @@ describe("FAQ tools through a fake ERP", () => {
     expect(reads).toBe(5);
   });
 
-  it("so_overdue reads the three open tabs at once", async () => {
-    const { ctx, calls } = fakeCtx({ "/api/scm/mfg-sales-orders": (q) => ok({ total: 1, salesOrders: [{ doc_no: `X-${String(q?.status)}`, status: q?.status, customer_delivery_date: "2026-11-01" }] }) }, 30);
-    const t0 = performance.now();
+  it("so_overdue reads the three open tabs at once: no read is answered until all three have started, so one after another would never finish", async () => {
+    const { ctx, calls } = fakeCtx({ "/api/scm/mfg-sales-orders": (q) => ok({ total: 1, salesOrders: [{ doc_no: `X-${String(q?.status)}`, status: q?.status, customer_delivery_date: "2026-11-01" }] }) }, 3);
     const b = body(await runRound3Tool(ctx, "so_overdue", {}));
-    expect(performance.now() - t0).toBeLessThan(90);
     expect(calls.map((c) => c.q?.status)).toEqual(["CONFIRMED", "IN_PRODUCTION", "READY_TO_SHIP"]);
     expect(b.overdue).toBe(3);
   });

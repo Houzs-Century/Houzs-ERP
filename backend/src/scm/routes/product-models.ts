@@ -19,6 +19,7 @@ import { moveModelCategory } from '../lib/model-category-move';
 import { activeProductCategories, isMfgProductCategory, isSingleSkuCategory } from '../shared/product-categories';
 import { loadProductCategories } from '../lib/product-category-registry';
 import { newSkuPosActive } from '../lib/new-sku-pos-active';
+import { NOT_A_PICTURE, pictureTypeOf } from '../../lib/file-content';
 
 export const productModels = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -108,7 +109,7 @@ const CreateBody = z.object({
   category:       CATEGORY,
   description:    z.string().trim().max(500).optional().nullable(),
   photoUrl:       z.string().trim().url().optional().nullable(),
-  allowedOptions: z.record(z.unknown()).optional(),
+  allowedOptions: z.record(z.string(), z.unknown()).optional(),
   active:         z.boolean().optional(),
 });
 
@@ -127,8 +128,8 @@ const PatchBody = z.object({
   category:       CATEGORY.optional(),
   description:    z.string().trim().max(500).nullable().optional(),
   photoUrl:       z.string().trim().url().nullable().optional(),
-  allowedOptions: z.record(z.unknown()).optional(),
-  defaultVariants: z.record(z.string().trim().min(1)).optional(),
+  allowedOptions: z.record(z.string(), z.unknown()).optional(),
+  defaultVariants: z.record(z.string(), z.string().trim().min(1)).optional(),
   active:         z.boolean().optional(),
 });
 
@@ -922,6 +923,9 @@ productModels.post('/:id/photo', async (c) => {
     return c.json({ error: 'file_too_large', maxBytes: PHOTO_MAX_BYTES, got: file.size }, 400);
   }
 
+  const pictureType = await pictureTypeOf(file);
+  if (!pictureType) return c.json({ error: 'unsupported_type', reason: NOT_A_PICTURE }, 400);
+
   const u = c.get('user');
   if (!u?.id) return c.json({ error: 'auth_required' }, 401);
 
@@ -930,7 +934,7 @@ productModels.post('/:id/photo', async (c) => {
 
   try {
     await c.env.SO_ITEM_PHOTOS.put(photoKey, file.stream(), {
-      httpMetadata: { contentType: file.type },
+      httpMetadata: { contentType: pictureType },
       customMetadata: { modelId: id, uploadedBy: u.id },
     });
   } catch (e) {
@@ -1092,8 +1096,10 @@ productModels.post('/:id/photos', async (c) => {
             : 'jpg';
   const r2Key = `product-model-photos/${id}/${crypto.randomUUID()}.${ext}`;
   const buf = await file.arrayBuffer();
+  const pictureType = await pictureTypeOf(buf);
+  if (!pictureType) return c.json({ error: 'unsupported_type', reason: NOT_A_PICTURE }, 400);
   await c.env.SO_ITEM_PHOTOS.put(r2Key, buf, {
-    httpMetadata: { contentType: file.type },
+    httpMetadata: { contentType: pictureType },
   });
 
   const thumbKey = await putOptionalThumb(c.env.SO_ITEM_PHOTOS, body.thumb, r2Key);

@@ -52,7 +52,7 @@ import { monthFigures, sortedMonths, type ForecastAccount } from '../shared/fore
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import {
-  buildBalanceSheet, buildPnl, dbSources, estimatesOn, LAST_DAY, loadTeamSums, monthSumsFor, sectionResolver,
+  buildBalanceSheet, buildPnl, dbSources, estimatesOn, LAST_DAY, loadTeamSums, monthSumsFor, once, sectionResolver,
   type AccountRow, type PnlReport, type ReportLine, type ReportSources, type SumRow,
 } from './accounting-reports';
 import type { CardPayoutFacts } from '../../acc/card-in-bank';
@@ -61,7 +61,7 @@ import { buildReceiptsPayments, clearingCodesOf, rpDbSources, supplierVouchersOf
 import { buildPerformance, perfDbSources, type PerfSources, type PerformancePayload, type WindowOrder } from './accounting-performance';
 import type { CommissionFacts } from '../../acc/performance-commission';
 import { loadCountedForecast, type CountedForecast } from './accounting-forecast';
-import { loadKeptTotals, withKept } from '../lib/forecast-kept';
+import { loadPastStored, withPast } from '../lib/forecast-kept';
 import { buildBalanceSheetForecast } from './accounting-cashflow-forecast';
 import {
   COMPARE_GROUPS, COST_GROUPS, MONTH_RE, STAFF_COST_CATEGORY_ID, addFigures, compareAccountsOf, compareGroupOfPerformance, compareGroupOfPurchaseAccount, compareGroupOfSalesAccount,
@@ -153,19 +153,6 @@ type Preload = {
 
 const staffCodesOf = (layout: Layout): Set<string> => new Set(codesUnder(layout.blocks.expenses ?? [], STAFF_COST_CATEGORY_ID));
 
-const once = <T>(read: () => Promise<T>): (() => Promise<T>) => {
-  let got: Promise<T> | null = null;
-  return () => (got ??= read());
-};
-const oncePer = <K, T>(read: (key: K) => Promise<T>): ((key: K) => Promise<T>) => {
-  const got = new Map<K, Promise<T>>();
-  return (key) => {
-    const hit = got.get(key) ?? read(key);
-    got.set(key, hit);
-    return hit;
-  };
-};
-
 async function readClosings(sb: Sb, companyId: number): Promise<{ ok: true; months: Set<string> } | Fail> {
   const { data, error } = await sb.from('journal_entries').select('source_doc_no, reversed').eq('company_id', companyId).eq('source_type', 'STOCKADJ');
   if (error) return { ok: false, reason: `closing entries: ${failed(error)}` };
@@ -202,12 +189,12 @@ type Reads = {
 function onceReads(sb: Sb, companyId: number, layoutIds: number[], release: ReleaseSource | null): Reads {
   const db = dbSources(sb, companyId, layoutIds, release);
   const months = once(() => ledgerMonthSums(sb, companyId, null, null));
-  const moves = once(() => loadOwnedMovementsUpTo(sb, companyId, LAST_DAY, true));
+  const moves = once(() => loadOwnedMovementsUpTo(sb, companyId, LAST_DAY));
   const warehouses = once(() => bucketByWarehouse(sb, companyId));
   const closings = once(() => readClosings(sb, companyId));
   const teams = new Map<string, ReturnType<typeof loadTeamSums>>();
   const report: ReportSources = {
-    accounts: once(db.accounts), roles: once(db.roles), booksOpening: once(db.booksOpening), layout: oncePer(db.layout), release: db.release,
+    accounts: db.accounts, roles: db.roles, booksOpening: db.booksOpening, layout: db.layout, release: db.release,
     sums: async (from, to) => {
       const m = await months();
       return m.ok ? sumsOfWholeMonths(m.sums, from, to) : { ok: false, reason: `ledger: ${m.reason}` };
@@ -483,17 +470,18 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
   const reaches = (periodsOf([], null).at(-1)?.months.at(-1) ?? '') >= today.slice(0, 7);
   const reads = onceReads(sb, companyId, layoutIds, release);
   const forecastRead = loadCountedForecast(env, sb, companyId, today, { at: today, need: 'parts' });
-  const [now, kept, loaded, fbs] = await Promise.all([
+  const [now, past, loaded, fbs] = await Promise.all([
     forecastRead,
-    loadKeptTotals(sb, companyId, today.slice(0, 7)),
+    loadPastStored(sb, companyId, today.slice(0, 7)),
     preload(sb, companyId, layoutIds, today, reads, actualWindow),
     reaches ? buildBalanceSheetForecast(env, sb, companyId, layoutIds, today, { counted: forecastRead, report: reads.report }) : null,
   ]);
   if (!now.ok) return { ok: false, reason: now.reason };
-  if (!kept.ok) return { ok: false, reason: kept.reason };
+  if (!past.ok) return { ok: false, reason: past.reason };
   if (!loaded.ok) return loaded;
-  /* A month gone by at its forecast as kept (owner 2026-12-22); the forecast balance sheet reads from today on. */
-  const counted = withKept(now, kept.months, today.slice(0, 7));
+  /* A month gone by at its forecast as kept, typed over since or not (owner 2026-12-22, 2026-12-23); the forecast balance sheet reads from today on. */
+  const counted = await withPast(sb, companyId, today, now, past);
+  if (!counted.ok) return { ok: false, reason: counted.reason };
   const { pre } = loaded;
   const src = { report: reads.report, ...sourcesOf(pre, reads.report) };
   const forecastMonths = sortedMonths(counted.grid);

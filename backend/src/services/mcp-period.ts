@@ -1,4 +1,4 @@
-import { resolveWindow, shiftMonths } from "./mcp-quick";
+import { resolveWindow, shiftMonths, type Window } from "./mcp-quick";
 
 export type Range = { from: string; to: string };
 /** A question's window, the same length just before it, and the same days one month earlier. */
@@ -40,6 +40,7 @@ export function resolvePeriod(args: { period?: unknown; from?: unknown; to?: unk
     const r = { from: f, to: t };
     return make("custom", `${f}..${t}`, r, sameLengthBefore(r));
   }
+  if (f || t) return null;
   switch (p || "month") {
     case "today":
       return make("today", today, { from: today, to: today }, { from: plus(today, -1), to: plus(today, -1) });
@@ -87,4 +88,12 @@ export const PERIOD_SCHEMA = {
 export function change(cur: number, prev: number): number | null {
   if (!prev) return null;
   return Math.round(((cur - prev) / prev) * 1000) / 10;
+}
+
+/** The window of sales_summary / delivery_summary: the same words as every other period tool, or their older forms. A from / to range keeps its own comparison (the same dates one month earlier). */
+export function resolveSummaryWindow(args: { period?: unknown; from?: unknown; to?: unknown }, today: string): Window | null {
+  if (args.period && (args.from || args.to)) return null;
+  const w = resolveWindow(args, today);
+  const p = w || args.from || args.to ? null : resolvePeriod({ period: args.period }, today);
+  return p ? { from: p.from, to: p.to, label: p.label, months: 1, prev: p.prev } : w;
 }

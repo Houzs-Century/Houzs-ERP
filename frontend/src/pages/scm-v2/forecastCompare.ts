@@ -4,8 +4,9 @@
 // month-by-month，第二点就是因为我看你需要看actual pnl 来做forecast actual pnl的
 // reference / 还有就是我希望可以by supplier 去填purchase，就像hookka 这样」, then 「做」
 // to the picture he was shown). Each month gone by as its Actual, its forecast as kept
-// (rebuilt afterwards as at its 1st where it was never kept) and Actual less the
-// forecast; this month's Actual so far beside its forecast; the months ahead as they are.
+// (rebuilt afterwards as at its 1st where it was never kept) with what is typed on it
+// since (owner 2026-12-23), and Actual less the forecast; this month's Actual so far
+// beside its forecast; the months ahead as they are.
 // Actual is the P&L's, or on a department its page on the Department P&L; a purchase line
 // goes by supplier as billed. Each figure is a column of its own, `A:<month>` and
 // `D:<month>` beside the forecast's `<month>`, so the table adds them up as any month.
@@ -28,6 +29,8 @@ import type { GridColumn } from './reports/FinanceGrid';
 import { accountEstimateText, boothText, deptEstimateText, releaseText, standInText } from './reports/pnlEstimates';
 import { monthName } from './reports/statementColumns';
 
+/** The address's word for the switch: `fbeside=0` is off. */
+export const BESIDE = 'fbeside';
 const ACTUAL = 'A:';
 const DIFFERENCE = 'D:';
 /** The column of a month's Actual, and of Actual less its forecast. */
@@ -58,12 +61,16 @@ export function pastMonths(current: string, from: string, to: string): string[] 
   return out;
 }
 
-/** A month gone by: its forecast as kept, or as typed for it where none was kept, or none. */
+/** A month gone by: its forecast as kept, or none; `typed`, whether anything is typed on it since — or, with none kept, was
+    while it ran. */
 export type PastMonth = { month: string; kept: Pick<ForecastKeptMonth, 'keptOn' | 'rebuilt'> | null; typed: boolean };
-const pastWords = (p: PastMonth): string => (p.kept ? (p.kept.rebuilt ? 'rebuilt' : `kept ${fmtDate(p.kept.keptOn)}`) : 'as typed');
-/** What a month gone by's forecast says on hover. */
+const pastWords = (p: PastMonth): string => {
+  if (!p.kept) return p.typed ? 'as typed' : 'none kept';
+  return p.typed ? 'typed over' : p.kept.rebuilt ? 'rebuilt' : `kept ${fmtDate(p.kept.keptOn)}`;
+};
+/** How a month gone by's forecast came to be, on hover. */
 export function keptTitle(p: PastMonth): string {
-  if (!p.kept) return 'The forecast as typed for this month: none was kept on its 1st.';
+  if (!p.kept) return p.typed ? 'The forecast as typed for this month: none was kept on its 1st.' : 'No forecast was kept for this month.';
   if (p.kept.rebuilt) return `Rebuilt as at ${fmtDate(`${p.month}-01`)}: worked out from the books and the orders as they stood that day, nothing typed.`;
   return `The forecast as it stood on ${fmtDate(p.kept.keptOn)}, kept that day.`;
 }
@@ -73,13 +80,14 @@ export const DIFFERENCE_TITLE = 'Actual less the forecast.';
     purple as the Cash Flow's P&L forecast. */
 export const COMPARE_LEGEND: readonly LegendItem[] = [
   { tint: null, label: 'Actual', says: 'the books' },
-  { tint: 'forecast', label: 'Forecast', says: 'the forecast (a month gone by: as it stood then)' },
+  { tint: 'forecast', label: 'Forecast', says: 'the forecast (a month gone by: as it stood then, unless typed over since)' },
   { tint: 'difference', label: 'Difference', says: 'Actual less the forecast' },
 ];
 
 /** The columns: the forecast's Total of the months from this one on, each month gone by as Actual | Forecast | Difference
-    (Actual alone where it has no forecast), this month's Actual so far | Forecast | Difference, the months ahead; every
-    forecast column purple, every difference grey, Actual plain. */
+    (Actual alone where it has no forecast and none may be typed), this month's Actual so far | Forecast | Difference, the
+    months ahead; every forecast column purple and as wide as the others where it is typed in, every difference grey, Actual
+    plain. */
 export function compareColumns(at: {
   past: readonly PastMonth[]; ahead: readonly string[]; current: string; today: string; showPct: boolean; typing: boolean; tools: (month: string) => ReactNode;
 }): { columns: GridColumn[]; scopes: Scopes } {
@@ -96,10 +104,13 @@ export function compareColumns(at: {
     put({ key: actualKey(m), label: 'Actual', ...(sub ? { sub } : {}), group: monthName(m), kind: 'money', width: plain, ...(alone ? { edge: true } : { softEdge: true }), widthKey: 'actual' });
   const difference = (m: string) => put({ key: differenceKey(m), label: 'Difference', group: monthName(m), kind: 'money', width: plain, edge: true, widthKey: 'difference', tint: 'difference' });
   for (const p of at.past) {
-    const alone = !p.kept && !p.typed;
+    const alone = !p.kept && !p.typed && !at.typing;
     actual(p.month, null, alone);
     if (alone) continue;
-    put({ key: p.month, label: 'Forecast', sub: pastWords(p), group: monthName(p.month), kind: 'money', width: plain, softEdge: true, widthKey: 'kept', tint: 'forecast' });
+    put({
+      key: p.month, label: 'Forecast', sub: pastWords(p), group: monthName(p.month), kind: 'money', width: typingWidth, softEdge: true, widthKey: at.typing ? 'month' : 'kept',
+      tools: at.tools(p.month), tint: 'forecast',
+    });
     difference(p.month);
   }
   for (const m of at.ahead) {

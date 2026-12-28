@@ -164,7 +164,7 @@ function CountChip(
         style={{
           marginLeft: 6, fontSize: 10, fontWeight: 800, fontVariantNumeric: "tabular-nums",
           borderRadius: 999, padding: "1px 5px",
-          background: on ? "rgba(255,255,255,.35)" : "var(--bg)",
+          background: on ? "var(--hz-dk-scrim, rgba(255,255,255,.35))" : "var(--bg)",
           color: "inherit",
         }}
       >
@@ -296,7 +296,7 @@ function OutboxCard(
       data-ac-row=""
       className="card"
       style={{
-        border: `1px solid ${row.needs_attention ? "#e6cccc" : "var(--line-card)"}`,
+        border: `1px solid ${row.needs_attention ? "var(--hz-dk-err-line, #e6cccc)" : "var(--line-card)"}`,
         borderLeft: `3px solid ${c.fg}`,
       }}
     >
@@ -622,7 +622,7 @@ export function MobileAutoCountSync({ onBack }: { onBack: () => void }) {
         </div>
 
         {q.error && (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--red-bg)", border: "1px solid #e6cccc", borderRadius: 12, padding: "11px 13px", marginBottom: 11 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--red-bg)", border: "1px solid var(--hz-dk-err-line, #e6cccc)", borderRadius: 12, padding: "11px 13px", marginBottom: 11 }}>
             <span style={{ fontSize: 12, color: "var(--red)", fontWeight: 600 }}>
               {AC_LOAD_FAILED_LINE}
               <span style={{ display: "block", marginTop: 3, fontWeight: 400, fontSize: 10.5, fontFamily: "ui-monospace, monospace", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>

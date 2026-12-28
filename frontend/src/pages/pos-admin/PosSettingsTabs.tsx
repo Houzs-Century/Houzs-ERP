@@ -20,7 +20,7 @@ function useGroup<G extends PosSettingsGroup, T>(group: G, pick: (s: NonNullable
     setSaving(true);
     try {
       await api.put(`${POS_ADMIN}/settings/${group}`, { value: draft });
-      toast.success("Settings saved. Devices read them on their next sync.");
+      toast.success("Settings saved. Tills get them the next time they connect.");
       q.reload();
     } catch (e) {
       toast.error(errText(e, "Could not save the settings."));
@@ -123,7 +123,7 @@ export function PosPrinterScannerTab() {
         <Field label="Tested printer models (one per line)" className="mt-3"><textarea className={cn(inputCls, "h-20 py-1")} value={d.tested_models.join("\n")} onChange={(e) => set("tested_models", e.target.value.split("\n").map((s) => s.trim()).filter(Boolean))} placeholder="e.g. Xprinter XP-P323B" /></Field>
       </section>
       <section>
-        <h3 className="mb-2 text-[10.5px] font-bold uppercase tracking-wide text-ink-secondary">Scanner (HID keyboard mode, no configuration on the device)</h3>
+        <h3 className="mb-2 text-[10.5px] font-bold uppercase tracking-wide text-ink-secondary">Scanner (works like a keyboard; nothing to set on the device)</h3>
         <Toggle checked={d.scanner_enter_suffix} onChange={(v) => set("scanner_enter_suffix", v)} label="Scanner sends Enter after the barcode" hint="Set the scanner to add a CR/Enter suffix; the POS adds the item on Enter." />
         <Toggle checked={d.beep} onChange={(v) => set("beep", v)} label="Beep on a successful scan" />
         <Toggle checked={d.same_barcode_adds_qty} onChange={(v) => set("same_barcode_adds_qty", v)} label="Scanning the same barcode again adds +1 qty" hint="Off: a second scan adds a new line." />
@@ -182,10 +182,8 @@ export function PosGeneralTab() {
         <div className="grid grid-cols-2 gap-3">
           <Field label="Alert when pending for more than (days)"><input className={inputCls} type="number" min={1} value={d.alert_pending_days} onChange={(e) => set("alert_pending_days", Math.max(1, Number(e.target.value) || 3))} /></Field>
           <Field label="Alert after event end + (days)"><input className={inputCls} type="number" min={0} value={d.alert_event_end_days} onChange={(e) => set("alert_event_end_days", Math.max(0, Number(e.target.value) || 0))} /></Field>
-          <Field label="Alert email"><input className={inputCls} type="email" value={d.alert_email} onChange={(e) => set("alert_email", e.target.value)} /></Field>
           <Field label="Heartbeat every (minutes)"><input className={inputCls} type="number" min={1} max={60} value={d.heartbeat_minutes} onChange={(e) => set("heartbeat_minutes", Math.max(1, Number(e.target.value) || 5))} /></Field>
         </div>
-        <Toggle checked={d.daily_summary_email} onChange={(v) => set("daily_summary_email", v)} label="Daily summary email" hint="Off: only the one end-of-event summary is sent." />
       </section>
       <SaveBar saving={g.saving} onSave={() => void g.save()} onReset={g.reset} updated={g.updated} blocked={fmtProblem} />
     </div>

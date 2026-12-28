@@ -51,7 +51,7 @@ const onOpenSo = vi.fn();
 const onOpenCase = vi.fn();
 function Shell() {
   const [view, setView] = useState<"open" | "done">("open");
-  return <MobileDriverProblems view={view} onView={setView} onBack={onBack} onOpenSo={onOpenSo} onOpenCase={onOpenCase} />;
+  return <MobileDriverProblems view={view} focusId={null} onView={setView} onBack={onBack} onOpenSo={onOpenSo} onOpenCase={onOpenCase} />;
 }
 const renderIt = () => {
   const client = new QueryClient();

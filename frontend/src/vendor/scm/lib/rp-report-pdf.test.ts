@@ -31,11 +31,11 @@ describe('cashFlowSheet', () => {
   it('names the report, its period and its rows; Total alone when nothing is ticked, the ticked column before Total otherwise', () => {
     const s = cashFlowSheet(r, { codes: true });
     expect(s.title).toBe('Cash Flow');
-    expect(s.subtitle).toBe("2026/07/01 – 2026/07/31 · every bank and cash account · by the owner's accounts · % of the side's total");
+    expect(s.subtitle).toBe("2026/07/01 – 2026/07/31 · every bank and cash account · by account · % of the side's total");
     expect(s.meta).toEqual([
       { label: 'Period', value: '2026/07/01 – 2026/07/31' },
       { label: 'Accounts', value: '310-0010' },
-      { label: 'Rows', value: "By the owner's accounts" },
+      { label: 'Rows', value: "By account" },
     ]);
     expect(s.tables[0]!.columns.map((c) => c.label)).toEqual(['Total', '%']);
     expect(s.tables[0]!.rows.map((x) => [x.kind, x.label])).toEqual([

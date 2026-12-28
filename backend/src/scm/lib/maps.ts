@@ -3,7 +3,7 @@ import { COMPUTE_ROUTE_MATRIX, COMPUTE_ROUTES, DRIVE_NO_TRAFFIC, MAX_INTERMEDIAT
 
 const ROUTE_FIELDS = 'routes.optimizedIntermediateWaypointIndex,routes.legs.distanceMeters,routes.legs.duration';
 const MATRIX_FIELDS = 'originIndex,destinationIndex,status,condition,distanceMeters,duration';
-const MAX_MATRIX_POINTS = 10;
+export const MAX_MATRIX_POINTS = 10;
 
 export interface RouteStop {
   ref: string;

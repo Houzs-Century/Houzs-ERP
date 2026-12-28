@@ -15,8 +15,8 @@ const header = { takeNo: 'HC-STK-2610-005', subtitle: 'SBH · 24/10/2026' };
 
 const grid = async (lines: StockTakeLine[]) => {
   const cols = stockTakeColumns(lines, names);
-  const writeXlsxFile = (await import('write-excel-file')).default;
-  const blob = await writeXlsxFile(stockTakeMatrix(header, lines, cols), { columns: cols.map((c) => ({ width: c.width })) });
+  const writeXlsxFile = (await import('write-excel-file/browser')).default;
+  const blob = await writeXlsxFile(stockTakeMatrix(header, lines, cols), { columns: cols.map((c) => ({ width: c.width })) }).toBlob();
   const wb = read(new Uint8Array(await blob.arrayBuffer()), { type: 'array', cellNF: true });
   const ws = wb.Sheets[wb.SheetNames[0]!]!;
   return { ws, rows: utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true }) };

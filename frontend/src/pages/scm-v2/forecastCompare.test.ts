@@ -36,13 +36,15 @@ describe('the columns', () => {
     expect(pastMonths('2026-12', '2027-01-01', '2027-06-30')).toEqual([]);
   });
 
+  const past: PastMonth[] = [
+    { month: '2026-09', kept: null, typed: false },
+    { month: '2026-10', kept: { keptOn: '2026-12-23', rebuilt: true }, typed: false },
+    { month: '2026-11', kept: { keptOn: '2026-11-01', rebuilt: false }, typed: false },
+  ];
+  const at = { past, ahead: ['2026-12', '2027-01'], current: '2026-12', today: '2026-12-22', showPct: false, typing: false, tools: () => null };
+
   test('each month gone by as Actual | Forecast | Difference, Actual alone where nothing was kept or typed; this month to today; the Total the months ahead; a line closes each month, a soft one parts its columns', () => {
-    const past: PastMonth[] = [
-      { month: '2026-09', kept: null, typed: false },
-      { month: '2026-10', kept: { keptOn: '2026-12-23', rebuilt: true }, typed: false },
-      { month: '2026-11', kept: { keptOn: '2026-11-01', rebuilt: false }, typed: true },
-    ];
-    const { columns, scopes } = compareColumns({ past, ahead: ['2026-12', '2027-01'], current: '2026-12', today: '2026-12-22', showPct: false, typing: true, tools: () => null });
+    const { columns, scopes } = compareColumns(at);
     expect(columns.map((c) => [c.key, c.group ?? '', c.label, c.sub ?? ''])).toEqual([
       ['T', '', 'Total', 'Dec 2026 – Jan 2027'],
       ['A:2026-09', 'Sep 2026', 'Actual', ''],
@@ -61,9 +63,23 @@ describe('the columns', () => {
     ]);
     expect(COMPARE_LEGEND.map((it) => [it.label, it.tint])).toEqual([['Actual', null], ['Forecast', 'forecast'], ['Difference', 'difference']]);
 
-    const alone = compareColumns({ past: past.slice(0, 1), ahead: ['2026-12'], current: '2026-12', today: '2026-12-22', showPct: false, typing: false, tools: () => null });
+    const alone = compareColumns({ ...at, past: past.slice(0, 1), ahead: ['2026-12'] });
     expect(alone.columns.map((c) => c.key)).toEqual(['A:2026-09', 'A:2026-12', '2026-12', 'D:2026-12']);
     expect(alone.columns.filter((c) => c.edge).map((c) => c.key)).toEqual(['A:2026-09', 'D:2026-12']);
+  });
+
+  /* Owner 2026-12-23: 「为什么9月到11月不能改吗」, then 「要」. */
+  test('to someone who may type, each month gone by has its Forecast, one with none kept too, as wide as the others and with its own tools; its heading says it was typed over', () => {
+    const forecasts = (columns: ReturnType<typeof compareColumns>['columns']) => columns.filter((c) => c.tint === 'forecast').map((c) => [c.key, c.sub ?? '', c.width, c.widthKey, c.tools ?? null]);
+    const typing = compareColumns({ ...at, typing: true, tools: (m) => `tools of ${m}` });
+    expect(typing.columns.slice(1, 4).map((c) => c.key)).toEqual(['A:2026-09', '2026-09', 'D:2026-09']);
+    expect(forecasts(typing.columns)).toEqual([
+      ['2026-09', 'none kept', 140, 'month', 'tools of 2026-09'], ['2026-10', 'rebuilt', 140, 'month', 'tools of 2026-10'], ['2026-11', 'kept 2026/11/01', 140, 'month', 'tools of 2026-11'],
+      ['2026-12', '', 140, 'month', 'tools of 2026-12'], ['2027-01', '', 140, 'month', 'tools of 2027-01'],
+    ]);
+    expect(forecasts(compareColumns({ ...at, showPct: true }).columns).slice(0, 2)).toEqual([['2026-10', 'rebuilt', 172, 'kept', null], ['2026-11', 'kept 2026/11/01', 172, 'kept', null]]);
+    const over = compareColumns({ ...at, past: past.map((p) => ({ ...p, typed: true })) });
+    expect(forecasts(over.columns).slice(0, 3).map(([key, sub]) => [key, sub])).toEqual([['2026-09', 'as typed'], ['2026-10', 'typed over'], ['2026-11', 'typed over']]);
   });
 
   test('a month gone by says how its forecast came to be', () => {
@@ -71,6 +87,7 @@ describe('the columns', () => {
       .toBe('Rebuilt as at 2026/10/01: worked out from the books and the orders as they stood that day, nothing typed.');
     expect(keptTitle({ month: '2026-12', kept: { keptOn: '2026-12-01', rebuilt: false }, typed: false })).toBe('The forecast as it stood on 2026/12/01, kept that day.');
     expect(keptTitle({ month: '2026-11', kept: null, typed: true })).toBe('The forecast as typed for this month: none was kept on its 1st.');
+    expect(keptTitle({ month: '2026-09', kept: null, typed: false })).toBe('No forecast was kept for this month.');
   });
 });
 
