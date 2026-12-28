@@ -11,8 +11,7 @@ const READ_TIMEOUT_MS = 30_000;
 const WRITE_TIMEOUT_MS = 45_000;
 const SLOW_MS = 800;
 
-/** The TMS's own codes after which a write may still have gone through. */
-const OUTCOME_UNKNOWN: ReadonlySet<string> = new Set(["erp_unavailable", "server_error"]);
+const CODES_WHERE_A_WRITE_MAY_HAVE_GONE_THROUGH: ReadonlySet<string> = new Set(["erp_unavailable", "server_error"]);
 
 const SESSION_EXPIRED = "Your session has expired. Please sign in again.";
 const NOT_RENEWED = "We could not renew your sign-in, so nothing was sent. Please check your connection and try again.";
@@ -148,7 +147,7 @@ async function failure(request: TmsRequest, response: Response): Promise<TmsErro
   throwIfCancelled(request.signal);
   const refusal = refusalIn(body);
   if (refusal) {
-    const transient = request.method !== "GET" && OUTCOME_UNKNOWN.has(refusal.code);
+    const transient = request.method !== "GET" && CODES_WHERE_A_WRITE_MAY_HAVE_GONE_THROUGH.has(refusal.code);
     return new TmsError(refusal.message, { status, code: refusal.code, transient });
   }
   if (status >= 500 && request.method !== "GET") return lostAnswer(request, status);
