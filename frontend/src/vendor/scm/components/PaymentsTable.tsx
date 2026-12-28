@@ -590,7 +590,7 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
        It seeds an INPUT, and the amount a cashier is about to collect is never
        negative — an already-over-collected order defaults the next row to 0,
        not to minus the credit. `amountSen` is `.nonnegative()` server-side. */
-    const outstanding = Math.max(0, grandTotal - paidNow);
+    const outstanding = savedUnknown ? 0 : Math.max(0, grandTotal - paidNow);
     const d = { ...newPaymentDraft(defaultStaffId), amountSen: outstanding };
     if (isSaved) {
       setSavedDrafts((prev) => [...prev, d]);
@@ -1629,6 +1629,11 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
               </div>
               );
             })}
+            {savedFailed && drafts.some((d) => d.amountSen <= 0) && (
+              <p className="px-2 pt-2 text-[12px] text-ink-muted" style={{ gridColumn: '1 / -1' }}>
+                The amount is blank because the earlier payments did not load. Type what you are collecting now.
+              </p>
+            )}
           </div>
           </div>
 

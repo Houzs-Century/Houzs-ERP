@@ -31,7 +31,7 @@ vi.mock('./NotifyDialog', () => ({ useNotify: () => vi.fn() }));
 vi.mock('./ConfirmDialog', () => ({ useConfirm: () => vi.fn(), usePrompt: () => vi.fn() }));
 vi.mock('../../../lib/unsavedWork', () => ({ useUnsavedWork: () => undefined }));
 
-import { PaymentsTable } from './PaymentsTable';
+import { PaymentsTable, type PaymentDraft } from './PaymentsTable';
 
 const wrap = (ui: ReactNode) => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>
@@ -71,4 +71,46 @@ describe.each([['a saved sales order', order], ['a sales invoice', invoice]])('t
     expect(screen.queryByRole('alert')).toBeNull();
     expect(container.textContent).toContain('5,000');
   });
+});
+
+describe('Add Payment on a saved sales order', () => {
+  const HINT = /The amount is blank because the earlier payments did not load/;
+  const editable = () => render(wrap(<PaymentsTable docNo="2990-SO-2609-164" grandTotalSen={500_000} />));
+  const add = () => fireEvent.click(screen.getByRole('button', { name: 'Add Payment' }));
+  const amount = () => screen.getByTitle<HTMLInputElement>(/^Click to edit/);
+
+  it('leaves the amount blank and says why when the earlier payments did not load', () => {
+    read.current = { data: undefined, isLoading: false, isError: true, refetch: vi.fn() };
+    editable();
+    expect(screen.queryByText(HINT)).toBeNull();
+    add();
+    expect(amount().value).toBe('');
+    expect(screen.getByText(HINT)).toBeTruthy();
+    fireEvent.change(amount(), { target: { value: '1200' } });
+    fireEvent.blur(amount());
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
+  it('leaves the amount blank while they are still loading', () => {
+    read.current = { data: undefined, isLoading: true, isError: false, refetch: vi.fn() };
+    editable();
+    add();
+    expect(amount().value).toBe('');
+  });
+
+  it('still fills in what is left to pay when they loaded', () => {
+    read.current = { data: [{ id: 'p1', amount_sen: 200_000, paid_at: '2026-12-01', method: 'cash' }], isLoading: false, isError: false, refetch: vi.fn() };
+    editable();
+    add();
+    expect(amount().value).toBe('3,000.00');
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+});
+
+it('Add Payment on a sales invoice hands over a blank amount when the earlier payments did not load', () => {
+  read.current = { data: undefined, isLoading: false, isError: true, refetch: vi.fn() };
+  const onChange = vi.fn<(next: PaymentDraft[]) => void>();
+  render(wrap(<PaymentsTable docNo={null} payments={[]} onChange={onChange} grandTotalSen={500_000} savedPaymentsRead={read.current} />));
+  fireEvent.click(screen.getByRole('button', { name: 'Add Payment' }));
+  expect(onChange.mock.calls[0]?.[0].map((d) => d.amountSen)).toEqual([0]);
 });
