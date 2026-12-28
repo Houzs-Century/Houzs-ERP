@@ -100,6 +100,14 @@ describe('POST /delivery-zones/sequence-assign with dayPlan', () => {
     expect(r.trips.map((t) => t.lorryId)).toEqual(['L1']);
   });
 
+  it('starts the run from the record the lorries are linked to, not a vaguer record of the same building', async () => {
+    const twin = '22222222-2222-4222-8222-222222222222';
+    const warehouses = [{ ...BASE.warehouses![0], id: twin, location: 'Some Town' }, ...BASE.warehouses!];
+    const geocode_cache = [...BASE.geocode_cache!, point('some town 50000', 3.5)];
+    const r = await (await plan({ warehouses, geocode_cache }, { body: { depotWarehouseId: twin } })).json() as Reply;
+    expect(r.trips[0]!.sequence!.sequence.map((s) => s.ref)).toEqual(['SO-NEAR', 'SO-FAR']);
+  });
+
   it('leaves out a lorry that already has a run that day, and says so', async () => {
     const r = await (await plan({ trips: [{ trip_date: DATE, lorry_id: 'L1', driver_id: 'D1', helper_1_id: 'H1', helper_2_id: null }] }, {})).json() as Reply;
     expect(r.trips.map((t) => [t.lorryId, t.driverName])).toEqual([['L2', 'Driver Two']]);

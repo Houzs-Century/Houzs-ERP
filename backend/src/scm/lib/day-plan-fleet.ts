@@ -8,11 +8,13 @@ type LorryLink = { id: string; warehouse_ids: string[] | null; usual_driver_id: 
 type BusyTrip = { lorry_id: string | null; driver_id: string | null; helper_1_id: string | null; helper_2_id: string | null };
 
 /** `lorries` = the warehouse's own lorries; one that cannot take a new run that day is not dispatchable and its
- *  `status` says why. `noDriver` = why a lorry has no driver suggested. */
+ *  `status` says why. `noDriver` = why a lorry has no driver suggested. `depotId` = the record of the depot's
+ *  building that its lorries are linked to, so the run starts where they are kept. */
 export type DayFleet = {
   lorries: AssignLorry[];
   helperOf: Map<string, Named>;
   noDriver: Map<string, string>;
+  depotId: string | null;
 };
 
 const plateKey = (p: string | null): string => (p ?? '').replace(/\s+/g, '').toUpperCase();
@@ -39,6 +41,7 @@ export async function loadDayFleet(
   if (failed) return { ok: false, reason: failed };
 
   const depotRecords = depotWarehouseId ? sameBuilding(buildingsR.data ?? [])(depotWarehouseId) : [];
+  const depotId = depotRecords.find((id) => links.some((l) => l.warehouse_ids?.includes(id))) ?? depotWarehouseId;
   const trips = (tripsR.data ?? []) as BusyTrip[];
   const busyLorries = new Set(trips.map((t) => t.lorry_id));
   const busyDrivers = new Set(trips.map((t) => t.driver_id));
@@ -72,5 +75,5 @@ export async function loadDayFleet(
       driverName: away || !driver ? null : driver.name,
     });
   }
-  return { ok: true, fleet: { lorries, helperOf, noDriver } };
+  return { ok: true, fleet: { lorries, helperOf, noDriver, depotId } };
 }

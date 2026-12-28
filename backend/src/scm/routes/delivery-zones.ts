@@ -563,7 +563,8 @@ deliveryZones.post('/sequence-assign', async (c) => {
 
   const configured = !!c.env.GOOGLE_MAPS_API_KEY;
   const canRoute = configured || !!dayPlan;
-  const depotOut = canRoute && depotWarehouseId ? await geocodeDepot(sb, c.env, depotWarehouseId) : null;
+  const startWarehouseId = dayFleet?.depotId ?? depotWarehouseId;
+  const depotOut = canRoute && startWarehouseId ? await geocodeDepot(sb, c.env, startWarehouseId) : null;
 
   const stopInfo = (docNo: string) => {
     const row = ctx.soByDoc.get(docNo);
