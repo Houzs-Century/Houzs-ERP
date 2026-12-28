@@ -79,6 +79,7 @@ const MobileAutoCountSync = lazy(() => import("./MobileAutoCountSync").then((m) 
 const MobileVenturePortalFeed = lazy(() => import("./MobileVenturePortalFeed").then((m) => ({ default: m.MobileVenturePortalFeed })));
 const MobileChangeLog = lazy(() => import("./MobileChangeLog").then((m) => ({ default: m.MobileChangeLog })));
 const MobileDriverProblems = lazy(() => import("./MobileDriverProblems").then((m) => ({ default: m.MobileDriverProblems })));
+const MobilePostagePlanning = lazy(() => import("./MobilePostagePlanning").then((m) => ({ default: m.MobilePostagePlanning })));
 const MobileCourierShipment = lazy(() => import("./MobileCourierShipment").then((m) => ({ default: m.MobileCourierShipment })));
 const MobileItSupport = lazy(() => import("./MobileItSupport").then((m) => ({ default: m.MobileItSupport })));
 const MobileMeetings = lazy(() => import("./MobileMeetings").then((m) => ({ default: m.MobileMeetings })));
@@ -135,6 +136,7 @@ type Screen =
   | { t: "product-requests" }
   | { t: "service"; startNew?: boolean; opened?: { id: number; backLabel: string; returnTo: Screen } }
   | { t: "delivery-planning"; completedDoNumber?: string | null }
+  | { t: "postage-planning" }
   | { t: "delivery-planning-driver"; completedDoNumber: string | null }
   | { t: "overview"; kind: "logistic" | "procurement" }
   | { t: "last-mile-board" }
@@ -838,8 +840,9 @@ function MobileAppInner() {
     const { opened } = screen;
     overlay = <MobileServiceCase onBack={opened ? () => setScreen(opened.returnTo) : back} startNew={screen.startNew} opened={opened} onRaiseExchangePo={raiseExchangePo} />;
   }
-  else if (screen.t === "delivery-planning") overlay = <MobileDeliveryPlanning showSoNote onBack={back} completedDoNumber={screen.completedDoNumber ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning" })} />;
-  else if (screen.t === "delivery-planning-driver") overlay = <MobileDeliveryPlanning showSoNote={false} onBack={back} completedDoNumber={screen.completedDoNumber} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning-driver" })} />;
+  else if (screen.t === "postage-planning") overlay = <MobilePostagePlanning onBack={() => setScreen({ t: "delivery-planning" })} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
+  else if (screen.t === "delivery-planning") overlay = <MobileDeliveryPlanning showSoNote onPostage={() => setScreen({ t: "postage-planning" })} onBack={back} completedDoNumber={screen.completedDoNumber ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning" })} />;
+  else if (screen.t === "delivery-planning-driver") overlay = <MobileDeliveryPlanning showSoNote={false} onPostage={null} onBack={back} completedDoNumber={screen.completedDoNumber} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning-driver" })} />;
   else if (screen.t === "pms") overlay = (
     <MobilePMS
       onBack={back}

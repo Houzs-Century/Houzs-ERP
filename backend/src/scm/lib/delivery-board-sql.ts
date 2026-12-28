@@ -12,6 +12,7 @@ import {
 import { attributeUnlinkedDoLines, type UnlinkedDoLine } from './do-unlinked-coverage';
 import { acExemptionExpiryByDoc, linkedAcDocByDoc } from './ac-exemption-expiry';
 import { lorryDoSql } from './delivery-type';
+import { accessoriesLeftDocs, type LeftLine } from './postage-planning';
 import { lessDraftPostage } from './so-gone-by-post';
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import type { DeliveryOrderExecRow } from '../routes/delivery-planning-fields';
@@ -235,7 +236,7 @@ const byRank = <T>(rows: T[], rank: Map<string, number>, key: (r: T) => string |
     .sort((a, b) => a.k - b.k || a.i - b.i).map((x) => x.r);
 
 export type DeliverableRows = {
-  items: Array<{ id: string; doc_no: string; item_code: string | null; qty: number | null }>;
+  items: Array<{ id: string; doc_no: string; item_group: string | null; item_code: string | null; qty: number | null }>;
   dos: Array<{ id: string; so_doc_no: string | null; status: string | null }>;
   linked: DataRow['linked'];
   unlinked: DataRow['unlinked'];
@@ -244,8 +245,9 @@ export type DeliverableRows = {
 export function foldDeliverable(d: DeliverableRows) {
   const deliveredByDoc = new Map<string, number>();
   const remainingByDoc = new Map<string, number>();
-  const lines = d.items.map((l) => ({ id: l.id, docNo: l.doc_no, itemCode: l.item_code, qty: Number(l.qty ?? 0) }));
-  if (lines.length === 0) return { deliveredByDoc, remainingByDoc };
+  const leftLines: LeftLine[] = [];
+  const lines = d.items.map((l) => ({ id: l.id, docNo: l.doc_no, itemGroup: l.item_group, itemCode: l.item_code, qty: Number(l.qty ?? 0) }));
+  if (lines.length === 0) return { deliveredByDoc, remainingByDoc, leftLines };
   const doLineToSoItem = new Map<string, string>();
   const deliveredBySoItem = new Map<string, number>();
   for (const l of d.linked) {
@@ -281,9 +283,11 @@ export function foldDeliverable(d: DeliverableRows) {
     const delivered = deliveredBySoItem.get(l.id) ?? 0;
     const returned = returnedBySoItem.get(l.id) ?? 0;
     deliveredByDoc.set(l.docNo, (deliveredByDoc.get(l.docNo) ?? 0) + delivered);
-    remainingByDoc.set(l.docNo, (remainingByDoc.get(l.docNo) ?? 0) + (l.qty - delivered + returned));
+    const left = l.qty - delivered + returned;
+    remainingByDoc.set(l.docNo, (remainingByDoc.get(l.docNo) ?? 0) + left);
+    leftLines.push({ docNo: l.docNo, itemGroup: l.itemGroup, itemCode: l.itemCode, left });
   }
-  return { deliveredByDoc, remainingByDoc };
+  return { deliveredByDoc, remainingByDoc, leftLines };
 }
 
 /** soConvertedPoNumbers per company (planningPoNosByDoc), from the walked rows. */
@@ -346,7 +350,7 @@ export async function loadSoBoardMapsSql(
     if (b.doc_no != null && b.balance_sen_live != null) liveBalanceByDoc.set(String(b.doc_no), Number(b.balance_sen_live));
   }
   const items = foldItems(row.items, row.products);
-  const { deliveredByDoc, remainingByDoc: notShipped } = foldDeliverable({ ...row, dos: [...row.dos, ...row.postage_dos] });
+  const { deliveredByDoc, remainingByDoc: notShipped, leftLines } = foldDeliverable({ ...row, dos: [...row.dos, ...row.postage_dos] });
   const draftQty = (kind: 'postage' | 'lorry') => new Map(row.postage_drafted.map((d) => [d.doc_no, Number(d[kind])]));
   const remainingByDoc = lessDraftPostage(notShipped, draftQty('postage'), draftQty('lorry'));
   const dos = foldDos(byRank(row.dos, chunkRank(docNos), (d) => d.so_doc_no));
@@ -359,6 +363,6 @@ export async function loadSoBoardMapsSql(
   for (const p of row.po_lock) if (p.doc_no && (p.status ?? '').toUpperCase() !== 'CANCELLED') poLockedDocs.add(p.doc_no);
   return {
     liveBalanceByDoc, ...items, deliveredByDoc, remainingByDoc, draftedByDoc, ...dos, ...stops, ...crew,
-    poLockedDocs, poNosByDoc: foldPoNos(row.po_nos, companyOrder), acExpiryByDoc: acExemptionExpiryByDoc(linkedAc, row.ac),
+    accessoriesLeftDocs: accessoriesLeftDocs(leftLines, draftQty('postage')), poLockedDocs, poNosByDoc: foldPoNos(row.po_nos, companyOrder), acExpiryByDoc: acExemptionExpiryByDoc(linkedAc, row.ac),
   };
 }

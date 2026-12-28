@@ -49,7 +49,7 @@ describe('foldDeliverable = soDeliverableRemaining summed per order', () => {
     const str = (v: unknown): string => String(v);
     const live = items.filter((i) => !i.cancelled);
     const folded = foldDeliverable({
-      items: live.map((i) => ({ id: str(i.id), doc_no: str(i.doc_no), item_code: str(i.item_code), qty: Number(i.qty) })),
+      items: live.map((i) => ({ id: str(i.id), doc_no: str(i.doc_no), item_group: str(i.item_group), item_code: str(i.item_code), qty: Number(i.qty) })),
       dos: dos.map((d) => ({ id: str(d.id), so_doc_no: str(d.so_doc_no), status: str(d.status) })),
       linked: doItems.filter((l) => live.some((i) => i.id === l.so_item_id))
         .map((l) => ({ id: str(l.id), so_item_id: str(l.so_item_id), qty: Number(l.qty), parent_status: str(doStatus.get(l.delivery_order_id)), has_parent: true })),
@@ -59,13 +59,14 @@ describe('foldDeliverable = soDeliverableRemaining summed per order', () => {
     });
     expect(Object.fromEntries(folded.deliveredByDoc)).toEqual(Object.fromEntries(engine.deliveredByDoc));
     expect(Object.fromEntries(folded.remainingByDoc)).toEqual(Object.fromEntries(engine.remainingByDoc));
+    expect(folded.leftLines).toEqual(engine.leftLines);
     expect(Object.fromEntries(folded.deliveredByDoc)).toEqual({ A: 3, B: 1 });
     expect(Object.fromEntries(folded.remainingByDoc)).toEqual({ A: 4, B: 0 });
   });
 
   it('an orphan DO line (no parent) and an orphan return count nothing', () => {
     const r = foldDeliverable({
-      items: [{ id: 'x1', doc_no: 'X', item_code: 'S', qty: 2 }],
+      items: [{ id: 'x1', doc_no: 'X', item_group: 'SOFA', item_code: 'S', qty: 2 }],
       dos: [],
       linked: [{ id: 'o1', so_item_id: 'x1', qty: 2, parent_status: null, has_parent: false }],
       unlinked: [],

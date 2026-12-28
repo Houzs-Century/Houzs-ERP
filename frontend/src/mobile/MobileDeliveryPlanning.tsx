@@ -43,6 +43,7 @@ import { isSetupDismantleJob } from "./setupDismantleJob";
 import { runSheetTieBreak, timeSlotEndMin } from "./runSheetOrder";
 import { instantToMytLocal, mytDayOfValue, todayMyt } from "../vendor/scm/lib/dates";
 import { navLinks } from "../vendor/scm/lib/nav-links";
+import { POSTAGE_TAB_LABEL } from "../vendor/scm/lib/postage-planning";
 
 /* ------------------------------------------------------------------ *
  * Mobile Delivery Planning — driver run-sheet screen (v2 job card).
@@ -248,6 +249,7 @@ export function MobileDeliveryPlanning({
   onPod,
   completedDoNumber,
   showSoNote,
+  onPostage,
 }: {
   onBack: () => void;
   onOpen?: (docNo: string) => void;
@@ -255,6 +257,7 @@ export function MobileDeliveryPlanning({
   completedDoNumber: string | null;
   /** The office entry shows the SO's own note; the driver entry never does (owner 2026-12-22). */
   showSoNote: boolean;
+  onPostage: (() => void) | null;
 }) {
   const [day, setDay] = useState<Day>("today");
   const [openStop, setOpenStop] = useState<string | null>(null);
@@ -571,6 +574,7 @@ export function MobileDeliveryPlanning({
               {t.label}
             </button>
           ))}
+          {onPostage && <button type="button" className="chip" onClick={onPostage}>{POSTAGE_TAB_LABEL}</button>}
         </div>
         {driverNames.length > 1 && (
           <select

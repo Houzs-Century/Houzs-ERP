@@ -133,7 +133,7 @@ export type DeliverableLine = {
   lineSeq: number;
 };
 
-export type DeliverableCount = Pick<DeliverableLine, 'soItemId' | 'docNo' | 'itemCode' | 'qty' | 'delivered' | 'returned' | 'remaining'>;
+export type DeliverableCount = Pick<DeliverableLine, 'soItemId' | 'docNo' | 'itemCode' | 'itemGroup' | 'qty' | 'delivered' | 'returned' | 'remaining'>;
 
 const isEmbeddedDoLine = (d: unknown): boolean =>
   typeof d === 'object' && d !== null && typeof (d as { id?: unknown }).id === 'string' && 'parent' in d;
@@ -211,7 +211,7 @@ export function deliverableCounts(
     const qty = Number(l.qty ?? 0);
     const delivered = deliveredBySoItem.get(l.id) ?? 0;
     const returned = returnedBySoItem.get(l.id) ?? 0;
-    counts.set(l.id, { soItemId: l.id, docNo: l.doc_no, itemCode: l.item_code, qty, delivered, returned, remaining: qty - delivered + returned });
+    counts.set(l.id, { soItemId: l.id, docNo: l.doc_no, itemCode: l.item_code, itemGroup: (l.item_group as string | null) ?? null, qty, delivered, returned, remaining: qty - delivered + returned });
   }
   return counts;
 }
