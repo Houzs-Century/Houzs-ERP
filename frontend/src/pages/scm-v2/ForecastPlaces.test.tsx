@@ -9,6 +9,7 @@
      • any other line typed on All departments is the company's, kept as typed and given out; over a place's own it asks first;
      • a month with Auto off on Actual counts only what is typed, and the page says which;
      • a figure opens the places it adds up, and the booked lines of the months averaged under the department they are in;
+     • the files hold the places as the page does, a place's named after it;
      • no Showroom project yet: said, no table; someone who may not write sees no box.
    The arithmetic is backend/tests/forecastPlaces.test.ts, the words forecastPlacesView.test.ts. */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -17,6 +18,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { DialogProvider } from '../../hooks/useDialog';
 import { withTyping, type ForecastDepartmentsResponse, type ForecastResponse, type ForecastTyping } from '../../vendor/scm/lib/forecast-queries';
+import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { typedOn, type TypedGrid } from '../../vendor/shared/forecast-pnl';
 
 const fetched = vi.fn();
@@ -24,6 +26,9 @@ vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (...a: unknow
 vi.mock('../../lib/activeCompany', async (importOriginal) => ({ ...(await importOriginal<object>()), getActiveCompanyId: () => 2 }));
 const auth = { write: true };
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
+
+const xlsx = vi.fn();
+vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
 
 import { ForecastPnl } from './ForecastPnl';
 import { PLACE_ACCOUNTS, PLACE_DEPTS } from './forecastPlaces.testutil';
@@ -44,6 +49,7 @@ beforeEach(() => {
   stored = {};
   sent = [];
   asked = [];
+  xlsx.mockReset();
   fetched.mockReset();
   fetched.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
     asked.push(path);
@@ -171,6 +177,27 @@ describe("a place's own page", () => {
     expect(screen.getByText("What names no place. Typed for it only. Every % is of the company's sales.")).toBeTruthy();
     expect(rowIds().some((id) => id.startsWith('acc:50'))).toBe(false);
     expect(pair(`2026-12 ${ADS}`)).toEqual(['6,000.00', '2.9%']);
+  });
+});
+
+describe('the files', () => {
+  const file = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
+    await waitFor(() => { expect(xlsx).toHaveBeenCalledTimes(1); });
+    const [sheet, name] = xlsx.mock.calls[0] as [ReportSheet, string];
+    return { name, title: sheet.title, rows: sheet.tables[0]!.rows.map((r) => r.label) };
+  };
+
+  test("All departments: every place under each product, as on the page", async () => {
+    await draw();
+    const { name, rows } = await file();
+    expect(name).toBe('forecast-pnl-performance-2026-12-to-2027-11.xlsx');
+    expect(rows.slice(rows.indexOf('SOFA'), rows.indexOf('SOFA') + 4)).toEqual(['SOFA', 'Exhibition', 'North', 'South']);
+  });
+
+  test("a place's: by its name, not its project's number", async () => {
+    await draw('&fdept=11');
+    expect(await file()).toMatchObject({ name: 'forecast-pnl-performance-2026-12-to-2027-11-north.xlsx', title: 'Forecast P&L · Performance · North' });
   });
 });
 

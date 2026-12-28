@@ -69,6 +69,10 @@ function Chart({ months, views, tools }: { months: readonly string[]; views: Mon
   );
 }
 
+const PROJECT_NUMBER = /^\d+$/;
+const fileNameOf = (dept: string, label: string | null): string =>
+  (label && PROJECT_NUMBER.test(dept) ? label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : dept);
+
 type SheetProps = {
   title: string;
   view: string | null;
@@ -119,7 +123,7 @@ export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, d
   return (
     <>
       <ReportHeaderActions>
-        <ReportExports sheet={sheet} fileBase={`${fileBase}${span ? `-${months[0]}-to-${months.at(-1)}` : ''}${all ? '' : `-${dept}`}`} onLayout={canArrange && all ? () => setArranging((on) => !on) : undefined} layoutOn={arranging} />
+        <ReportExports sheet={sheet} fileBase={`${fileBase}${span ? `-${months[0]}-to-${months.at(-1)}` : ''}${all ? '' : `-${fileNameOf(dept, label)}`}`} onLayout={canArrange && all ? () => setArranging((on) => !on) : undefined} layoutOn={arranging} />
       </ReportHeaderActions>
       {every.length > 0 && (
         <ForecastToolbar tools={tools} depth={depth} dept={dept} choices={department.choices} onDept={department.choose} hint={department.hint}>{extra}</ForecastToolbar>
