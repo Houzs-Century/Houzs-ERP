@@ -27,11 +27,11 @@
 //   before. The stored plan, Actual and a company selling at fairs are as they were. Pure.
 // ----------------------------------------------------------------------------
 
-import { layOutBlock, type LaidLine, type LaidNode, type LayoutItem } from '../../acc/report-layout';
+import type { LaidLine, LaidNode, LayoutItem } from '../../acc/report-layout';
 import { isRelease } from '../../acc/commission-bills';
 import { copiedLineOf } from '../../acc/expense-estimates';
 import { chargesOf, type MonthCharges } from './department-charges';
-import { PNL_BLOCKS, viewMonths, type DeptLines, type DeptMonthSplit, type DeptViewMonth, type Estimated, type Place, type Placer, type PnlBlock, type SplitPnlLine } from './department-pnl';
+import { PNL_BLOCKS, laidBlock, viewMonths, type DeptLines, type DeptMonthSplit, type DeptViewMonth, type Estimated, type Place, type Placer, type PnlBlock, type SplitPnlLine } from './department-pnl';
 import type { DepartmentPlan } from './department-rows';
 import { projectOfOrder, type ShowroomProject } from './showroom-project';
 import { venueKey } from './venue-renames';
@@ -230,10 +230,8 @@ export function buildShowroomsView(input: {
       }
     }
     const lines = [...by.values()].map((l) => ({ ...l, amountSen: sumOf(l.cells) })).sort((a, b) => a.code.localeCompare(b.code));
-    tree[block] = [
-      ...layOutBlock([...(input.layout[block] ?? [])] as LayoutItem[], lines, input.companyId, null),
-      ...mergeNodes(of.map((x) => ({ unit: x.unit, nodes: x.dl.blocks[block].figures })), input.whole.blocks[block].figures),
-    ];
+    const figures = mergeNodes(of.map((x) => ({ unit: x.unit, nodes: x.dl.blocks[block].figures })), input.whole.blocks[block].figures);
+    tree[block] = laidBlock(input.layout[block], lines, figures, input.companyId);
   }
   const estimated: Estimated = {};
   for (const { unit, dl } of of) {

@@ -660,6 +660,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     teams: { ...sources.teams, detail: (team, label) => forLive(sources.teams.detail(team, label)), parts: teamPartsAt },
     shows: (code) => !grid.hideEmpty || leftOn.has(code) || cols.some((m) => lineOf(m, code) !== undefined),
     line: lineRow,
+    figure: () => null,
     apart,
   });
 

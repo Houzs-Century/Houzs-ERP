@@ -1,9 +1,13 @@
 import { FORECAST_BLOCKS, blockOfSection, type ForecastAccount, type ForecastBlockKey, type ForecastTotals } from '../../vendor/shared/forecast-pnl';
 import type { LayoutItem } from '../../vendor/scm/lib/report-layout';
 
+/** A line that is no account's (a supplier's rebate, estimated): the layout places it by its id, as an account by its code. */
+export type ForecastFigure = { id: string; label: string; block: ForecastBlockKey };
+/** `codes`: what a group or a block holds, its accounts by their code and its figures by their id. */
 export type ForecastRow =
   | { kind: 'category'; id: string; depth: number; label: string; codes: string[] }
-  | { kind: 'account'; id: string; depth: number; account: ForecastAccount };
+  | { kind: 'account'; id: string; depth: number; account: ForecastAccount }
+  | { kind: 'figure'; id: string; depth: number; label: string };
 export type ForecastBlock = { key: ForecastBlockKey; title: string; rows: ForecastRow[]; codes: string[] };
 
 /** The company P&L's blocks as it names them, each with the total it comes to. */
@@ -15,18 +19,24 @@ export const COMPANY_BLOCKS: Readonly<Record<ForecastBlockKey, { key: ForecastBl
   taxation: { key: 'taxation', title: 'Taxation', total: 'Total taxation', sum: 'taxationSen' },
 };
 
-/** The Forecast P&L's rows: its accounts laid on the P&L's layout tree as the statement
-    prints them, each category with its accounts; an account the layout does not place
-    goes under Unassigned. The grid and its Performance view lay the same rows. */
-export function layBlock(items: LayoutItem[], accounts: ForecastAccount[], companyId: number | null): { rows: ForecastRow[]; codes: string[] } {
+/** The Forecast P&L's rows: its accounts and figures laid on the P&L's layout tree as the statement
+    prints them, each category with what it holds; what the layout does not place goes under
+    Unassigned. The grid and its Performance view lay the same rows. */
+export function layBlock(
+  items: LayoutItem[], accounts: readonly ForecastAccount[], figures: readonly ForecastFigure[], companyId: number | null,
+): { rows: ForecastRow[]; codes: string[] } {
   const byCode = new Map(accounts.map((a) => [a.code, a]));
+  const byId = new Map(figures.map((x) => [x.id, x]));
   const placed = new Set<string>();
   const take = (code: string | undefined, depth: number): ForecastRow[] => {
-    const a = code ? byCode.get(code) : undefined;
-    if (!a || placed.has(a.code)) return [];
-    placed.add(a.code);
-    return [{ kind: 'account', id: `acc:${a.code}`, depth, account: a }];
+    if (!code || placed.has(code)) return [];
+    const account = byCode.get(code);
+    const figure = byId.get(code);
+    if (!account && !figure) return [];
+    placed.add(code);
+    return [account ? { kind: 'account', id: `acc:${code}`, depth, account } : { kind: 'figure', id: code, depth, label: figure!.label }];
   };
+  const codeOf = (r: ForecastRow): string[] => (r.kind === 'account' ? [r.account.code] : r.kind === 'figure' ? [r.id] : []);
   const walk = (list: LayoutItem[], depth: number): ForecastRow[] => {
     const out: ForecastRow[] = [];
     for (const it of list) {
@@ -35,24 +45,23 @@ export function layBlock(items: LayoutItem[], accounts: ForecastAccount[], compa
       if (companyId != null && it.hiddenFor?.includes(companyId)) continue;
       const kids: ForecastRow[] = [...take(it.code, depth + 1), ...walk(it.children, depth + 1)];
       if (kids.length === 0) continue;
-      const codes = kids.flatMap((r) => (r.kind === 'account' ? [r.account.code] : []));
-      out.push({ kind: 'category', id: it.id, depth, label: it.label, codes }, ...kids);
+      out.push({ kind: 'category', id: it.id, depth, label: it.label, codes: kids.flatMap(codeOf) }, ...kids);
     }
     return out;
   };
   const rows = walk(items, 1);
-  const rest = accounts.filter((a) => !placed.has(a.code)).sort((a, b) => a.code.localeCompare(b.code));
-  if (rest.length > 0) {
-    rows.push({ kind: 'category', id: 'unassigned', depth: 1, label: 'Unassigned', codes: rest.map((a) => a.code) });
-    for (const a of rest) rows.push({ kind: 'account', id: `acc:${a.code}`, depth: 2, account: a });
-  }
-  return { rows, codes: accounts.map((a) => a.code) };
+  const codes = [...[...byCode.keys()].sort((a, b) => a.localeCompare(b)), ...byId.keys()];
+  const rest = codes.filter((c) => !placed.has(c));
+  if (rest.length > 0) rows.push({ kind: 'category', id: 'unassigned', depth: 1, label: 'Unassigned', codes: rest }, ...rest.flatMap((c) => take(c, 2)));
+  return { rows, codes };
 }
 
-/** Each block of the P&L with the forecast's accounts laid on it: the grid's, its Performance
+/** Each block of the P&L with the forecast's accounts, and a view's figures, laid on it: the grid's, its Performance
     view's and the side-by-side table's rows. */
-export const forecastBlocks = (accounts: ForecastAccount[], layout: Readonly<Record<string, LayoutItem[]>>, companyId: number | null): ForecastBlock[] =>
+export const forecastBlocks = (
+  accounts: readonly ForecastAccount[], figures: readonly ForecastFigure[], layout: Readonly<Record<string, LayoutItem[]>>, companyId: number | null,
+): ForecastBlock[] =>
   FORECAST_BLOCKS.map((b) => {
-    const laid = layBlock(layout[b.key] ?? [], accounts.filter((a) => blockOfSection(a.section) === b.key), companyId);
+    const laid = layBlock(layout[b.key] ?? [], accounts.filter((a) => blockOfSection(a.section) === b.key), figures.filter((x) => x.block === b.key), companyId);
     return { key: b.key, title: b.title, rows: laid.rows, codes: laid.codes };
   });

@@ -13,11 +13,12 @@
      • a refused save puts the figure back and says which and why; two saves go one after the other;
      • a line with no figure is typed from Show empty lines; a month only typed in is shown;
      • a supplier's rebate follows the month's mattress & sofa cost, typed or the fairs' (owner 2026-12-28); a figure typed wins;
+     • it stands in the group the P&L's layout puts it in (owner 2026-12-28), typed there too; the group's figure opens it;
      • the page is not left without asking while a box is being typed in or stands in red; a figure saved asks nothing;
      • someone who may not write sees the typed figures and no box.
    What each box's text means is forecastPerformanceView.test.ts; the arithmetic backend/tests/forecastTyped.test.ts. */
 
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -223,6 +224,26 @@ describe('typing over the Performance view', () => {
     type(`${REBATE} amount`, '');
     expect([pair(REBATE), coloured(REBATE)]).toEqual([['500.00', '0.5%'], [false, false]]);
     await waitFor(() => expect(sent.map((x) => x.line)).toEqual(['fair:cogs_matt_sofa', 'fair:cogs_matt_sofa', 'fair:sales', 'fig:rebate:400-R001:sponsor', 'fig:rebate:400-R001:sponsor']));
+  });
+
+  test("a rebate the layout places in a group: typed there, in the group's total, listed where the group is opened; not placed, under Unassigned; the totals the same", async () => {
+    const REBATE = '2026-12 Supplier rebate (estimate)';
+    const [ID, GROUP] = ['fig:rebate:400-R001:sponsor', 'otherIncome:cat:reb'];
+    const layout = { stored: true, blocks: { otherIncome: [{ kind: 'category' as const, id: 'cat:reb', label: 'Rebates', children: [{ kind: 'account' as const, code: 'rebate:400-R001:sponsor' }] }] } };
+    const usual = fetched.getMockImplementation()!;
+    await draw();
+    expect([row(GROUP), row('otherIncome:unassigned').textContent, decOf(ID)]).toEqual([null, expect.stringMatching(/^Unassigned/), '1,000.00']);
+    const net = decOf('net');
+    cleanup();
+    fetched.mockImplementation((path: string, init?: object) => (path === '/accounting/forecast' ? Promise.resolve({ ...FORECAST, layout }) : usual(path, init)));
+    await draw();
+    expect([row('otherIncome:unassigned'), row(GROUP).textContent, pair(REBATE), decOf('net')]).toEqual([null, expect.stringMatching(/^Rebates/), ['1,000.00', '0.5%'], net]);
+    type(`${REBATE} amount`, '750');
+    expect([pair(REBATE), decOf('total:otherIncome')]).toEqual([['750.00', '0.4%'], '750.00']);
+    fireEvent.click(screen.getByRole('button', { name: 'Close Rebates' }));
+    expect([row(ID), decOf(GROUP)]).toEqual([null, '750.00']);
+    fireEvent.click(within(cellAt(GROUP, '2026-12')).getByRole('button'));
+    expect(screen.getByRole('region', { name: /^Lines of Rebates/ }).textContent).toContain('Supplier rebate (estimate)');
   });
 
   test('emptied on All departments: every department’s typed figure goes, whoever it was typed for', async () => {

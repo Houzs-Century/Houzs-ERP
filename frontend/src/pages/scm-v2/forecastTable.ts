@@ -71,9 +71,9 @@ const tiersOf = (rows: readonly GridRow[]): number => rows.reduce((n, r) => Math
 export const levelsOf = (rows: readonly GridRow[]): number => Math.max(0, ...rows.map((r) => tiersOf(r.kids ?? [])));
 
 type Detail = GridRow['detail'];
-/** What a view gives the table: the department shown (null: All departments), its months over the columns, its accounts laid
-    on the P&L's layout, which of them show and how each reads (`line`), the rows of a block that are no account's (`apart`,
-    before and after them), G&A's teams with a payroll account's average there (`usual`, what they are part of) and their part
+/** What a view gives the table: the department shown (null: All departments), its months over the columns, its accounts and
+    figures laid on the P&L's layout, which accounts show and how each reads (`line`), a figure's row (`figure`; null where it
+    does not show), the rows of a block that are on no layout (`apart`, before and after them), G&A's teams with a payroll account's average there (`usual`, what they are part of) and their part
     of a column's month (`parts`), the block the sales come from (`source`: over the page of whoever sells, under the profit of
     the others), what a 3-month average says on hover, and what a group's or a charge's figure opens. A column's month need not
     be the forecast's: Actual beside it (forecastCompare.ts) is a month of its own to the table. */
@@ -85,6 +85,7 @@ export type ForecastTablePart = {
   showCodes: boolean;
   shows: (code: string) => boolean;
   line: (a: ForecastAccount) => Omit<GridRow, 'id' | 'label'>;
+  figure: (id: string) => GridRow | null;
   apart: (block: ForecastBlockKey) => { first: GridRow[]; last: GridRow[] };
   teams: { list: readonly ForecastTeam[]; usual: (code: string) => number; detail: (team: string, label: string) => Detail; parts: (month: string) => Record<string, number> };
   source: GridRow | null;
@@ -93,7 +94,8 @@ export type ForecastTablePart = {
   chargeDetail: (id: string, title: string) => Detail;
 };
 
-const lineSen = (v: MonthView | undefined, code: string): number => v?.lines.find((l) => l.code === code)?.amountSen ?? 0;
+const lineSen = (v: MonthView | undefined, code: string): number =>
+  (v?.lines.find((l) => l.code === code) ?? v?.figures.find((x) => x.id === code))?.amountSen ?? 0;
 
 /** Whether a department sells: it has a figure in its sales or its cost of sales in some month. */
 export const sellsIn = (views: ReadonlyArray<MonthView | undefined>): boolean =>
@@ -134,9 +136,16 @@ export function forecastTableRows(p: ForecastTablePart): GridRow[] {
     const top: GridRow[] = [];
     const open = [{ depth: 0, kids: top }];
     let payroll: GridRow[] | null = null;
+    const figureRow = new Map(b.rows.filter((r) => r.kind === 'figure').map((r) => [r.id, p.figure(r.id)] as const));
+    const shows = (code: string): boolean => (figureRow.has(code) ? figureRow.get(code) !== null : p.shows(code));
     for (const r of b.rows) {
       while (open.at(-1)!.depth >= r.depth) open.pop();
       const { kids } = open.at(-1)!;
+      if (r.kind === 'figure') {
+        const row = figureRow.get(r.id);
+        if (row) kids.push(row);
+        continue;
+      }
       if (r.kind === 'account') {
         const { code, name } = r.account;
         if (!p.shows(code)) continue;
@@ -144,7 +153,7 @@ export function forecastTableRows(p: ForecastTablePart): GridRow[] {
         if (!payroll && p.teams.list.some((t) => t.code === code)) payroll = kids;
         continue;
       }
-      if (!r.codes.some(p.shows)) continue;
+      if (!r.codes.some(shows)) continue;
       const kidsOfGroup: GridRow[] = [];
       kids.push({
         id: `${b.key}:${r.id}`, label: r.label, kids: kidsOfGroup, ...figures((m) => r.codes.reduce((s, c) => s + lineSen(p.views[m], c), 0)), detail: p.groupDetail(b.key, r.label, r.codes),

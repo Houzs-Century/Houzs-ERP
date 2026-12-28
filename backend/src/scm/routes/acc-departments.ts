@@ -89,10 +89,11 @@ import {
   type ChargeAccounts, type ChargeRates, type DeptBasis, type MonthCharges, type Payees,
 } from '../lib/department-charges';
 import {
-  REBATE_KINDS, displayPoLines, displayPoWorking, parseSupplierRebates, readSupplierRebateRules, rebateFigures, rebateKey, rebateMonths, rebateWorking,
+  REBATE_KINDS, displayPoLines, displayPoWorking, parseSupplierRebates, readSupplierRebateRules, rebateFigures, rebateMonths, rebateName, rebateWorking,
   type RebateFigure, type RebateMonth, type RebatePoLine, type SupplierRebateRule,
 } from '../lib/supplier-rebates';
 import { loadRebateCreditJes, loadRebateInputs } from '../lib/supplier-rebates-load';
+import { isRebateKey, rebateKey } from '../shared/forecast-rebates';
 import { FAIR_SOURCE, deptBoothSetup, type BoothSetupRead, type DeptBoothSetup } from '../lib/department-booth-setup';
 import { boothSetups } from '../../services/fairForecastMonths';
 
@@ -1129,10 +1130,10 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
   const merch = (selling || onOrders) && block === 'expenses' ? [...(merchandiseOf(setup, b.basis, [])?.codes ?? [])].sort() : [];
   const teamsApart = view === 'ga' && block === 'expenses';
   const teamKeys = new Set(teamsApart ? keys.filter((k) => k.startsWith('team:')) : []);
-  const accountKeys = keys.filter((k) => !k.startsWith('team:') && (dept === 'all' || block !== 'expenses' || !moved.has(k)) && !merch.includes(k) && !k.startsWith('rebate:'));
+  const accountKeys = keys.filter((k) => !k.startsWith('team:') && (dept === 'all' || block !== 'expenses' || !moved.has(k)) && !merch.includes(k) && !isRebateKey(k));
   const asked = [...new Set([...accountKeys, ...(teamKeys.size > 0 ? [...payroll] : [])])];
   const rateLines: DeptEntry[] = [];
-  if (onOrders && common && block === 'otherIncome' && wantsRebates(setup, setup.plan.selling, b.basis) && keys.some((k) => k.startsWith('rebate:'))) {
+  if (onOrders && common && block === 'otherIncome' && wantsRebates(setup, setup.plan.selling, b.basis) && keys.some(isRebateKey)) {
     const reb = await rebatesOf(sb, companyId, setup, r);
     if (!reb.ok) return fail(c, reb.what, reb.reason);
     for (const { rule, months, displayLines } of reb.reads) {
@@ -1143,7 +1144,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
           const sen = kind === 'sponsor' ? m.sponsorSen : m.salesSen;
           if (sen === 0) continue;
           rateLines.push({
-            id: `${key}:${m.month}`, month: m.month, day: null, accountCode: rule.supplierCode, accountName: `${rule.label} ${kind} rebate (estimate)`,
+            id: `${key}:${m.month}`, month: m.month, day: null, accountCode: rule.supplierCode, accountName: rebateName(rule, kind),
             ref: null, text: rebateWorking(rule, m, kind), dept, team: null, sen, source: 'rate',
           });
         }
@@ -1152,7 +1153,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
       if (!keys.includes(displayKey)) continue;
       for (const l of displayLines) {
         rateLines.push({
-          id: `${displayKey}:${l.id}`, month: l.month, day: l.day, accountCode: rule.supplierCode, accountName: `${rule.label} display discount (estimate)`,
+          id: `${displayKey}:${l.id}`, month: l.month, day: l.day, accountCode: rule.supplierCode, accountName: rebateName(rule, 'display'),
           ref: l.poNo, text: displayPoWorking(rule, l), dept, team: null, sen: l.discountSen, source: 'rate',
         });
       }

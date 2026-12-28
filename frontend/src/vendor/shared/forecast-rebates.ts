@@ -4,6 +4,11 @@ export type RebateTier = { fromSen: number; bp: number };
 /** The kinds of line a supplier's rebates add: the sponsor rebate, the sales rebate, the display discount on the POs. */
 export type RebateKind = 'sponsor' | 'sales' | 'display';
 
+const REBATE_KEY = 'rebate:';
+/** What a supplier's rebate line goes by where an account has its code: on the P&L's layout, and when its figure is opened. */
+export const rebateKey = (supplierCode: string, kind: RebateKind): string => `${REBATE_KEY}${supplierCode}:${kind}`;
+export const isRebateKey = (key: string): boolean => key.startsWith(REBATE_KEY);
+
 /** A rate of an amount, to the sen. */
 export const ofBp = (sen: number, bp: number): number => Math.round((sen * bp) / 10_000);
 

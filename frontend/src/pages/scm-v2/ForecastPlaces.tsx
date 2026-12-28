@@ -48,7 +48,7 @@ const noteOf = (over: string): string =>
 const NONE: ReadonlySet<string> = new Set();
 const reason = (e: unknown, otherwise: string): string => (e instanceof Error && e.message ? e.message : otherwise);
 
-export function ForecastPlaces({ actual, accounts, purchases, blocks, tools, unread, say }: PerformanceProps) {
+export function ForecastPlaces({ actual, accounts, purchases, blocksWith, tools, unread, say }: PerformanceProps) {
   const today = todayMyt().slice(0, 7);
   const dq = useForecastDepartments(true);
   const tq = useForecastTyped(true);
@@ -58,6 +58,7 @@ export function ForecastPlaces({ actual, accounts, purchases, blocks, tools, unr
   const [closed, setClosed] = useState<ReadonlySet<string>>(NONE);
   const depts = dq.data?.departments ?? null;
   const places = depts?.places ?? null;
+  const blocks = useMemo(() => blocksWith([]), [blocksWith]);
   const onType = useTypeOver(depts, typed, type, say);
   const months = useMemo(() => {
     const keyed = [...new Set([...Object.keys(actual.grid), ...Object.keys(actual.departments)])].sort();
@@ -152,7 +153,7 @@ export function ForecastPlaces({ actual, accounts, purchases, blocks, tools, unr
   const rows = shown.length === 0 ? [] : forecastTableRows({
     dept: all ? null : { name: deptLabel ?? dept, selling },
     scopes, views, blocks, showCodes: tools.showCodes, source: null, ...sources,
-    shows: (code) => shows.has(code), line: lineRow, apart: () => ({ first: [], last: [] }),
+    shows: (code) => shows.has(code), line: lineRow, figure: () => null, apart: () => ({ first: [], last: [] }),
   });
   return (
     <ForecastSheet
