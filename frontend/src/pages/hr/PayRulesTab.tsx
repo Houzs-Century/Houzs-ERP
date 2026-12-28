@@ -31,6 +31,8 @@ const draftOf = (c: PayRulesConfig): Draft => ({
   sundayOtMultiplier: String(c.sundayOtMultiplier),
   holidayOtTier1Hours: String(c.holidayOtTier1Hours),
   holidayOtTier1Multiplier: String(c.holidayOtTier1Multiplier),
+  holidayOtTier2Hours: String(c.holidayOtTier2Hours),
+  holidayOtTier2Multiplier: String(c.holidayOtTier2Multiplier),
   holidayOtMultiplier: String(c.holidayOtMultiplier),
   restDayOtNeedsApproval: c.restDayOtNeedsApproval ? "true" : "false",
   absenceGraceWorkingDays: String(c.absenceGraceWorkingDays),
@@ -63,6 +65,8 @@ const rulesOf = (d: Draft): PayRulesConfig =>
     sundayOtMultiplier: d.sundayOtMultiplier,
     holidayOtTier1Hours: d.holidayOtTier1Hours,
     holidayOtTier1Multiplier: d.holidayOtTier1Multiplier,
+    holidayOtTier2Hours: d.holidayOtTier2Hours,
+    holidayOtTier2Multiplier: d.holidayOtTier2Multiplier,
     holidayOtMultiplier: d.holidayOtMultiplier,
     restDayOtNeedsApproval: d.restDayOtNeedsApproval === "true",
     absenceGraceWorkingDays: d.absenceGraceWorkingDays,
@@ -82,7 +86,7 @@ const hourLabel = (r: PayRulesConfig) =>
 const rm = (v: number) => formatCurrency(v);
 
 function restDayBandsText(r: PayRulesConfig, kind: "SUNDAY" | "HOLIDAY"): string {
-  const bands = kind === "SUNDAY" ? [[r.sundayOtTier1Hours, r.sundayOtTier1Multiplier], [r.sundayOtTier2Hours, r.sundayOtTier2Multiplier]] : [[r.holidayOtTier1Hours, r.holidayOtTier1Multiplier]];
+  const bands = kind === "SUNDAY" ? [[r.sundayOtTier1Hours, r.sundayOtTier1Multiplier], [r.sundayOtTier2Hours, r.sundayOtTier2Multiplier]] : [[r.holidayOtTier1Hours, r.holidayOtTier1Multiplier], [r.holidayOtTier2Hours, r.holidayOtTier2Multiplier]];
   const top = kind === "SUNDAY" ? r.sundayOtMultiplier : r.holidayOtMultiplier;
   const parts: string[] = [];
   let from = 0;
@@ -341,6 +345,8 @@ export function PayRulesTab() {
                 <div className="mt-2 grid grid-cols-5 gap-2 max-md:grid-cols-2 max-sm:grid-cols-1">
                   {num("holidayOtTier1Hours", "Public holiday: first ... hours")}
                   {num("holidayOtTier1Multiplier", "at x")}
+                  {num("holidayOtTier2Hours", "then up to ... hours")}
+                  {num("holidayOtTier2Multiplier", "at x")}
                   {num("holidayOtMultiplier", "past that x")}
                 </div>
                 <Toggle
