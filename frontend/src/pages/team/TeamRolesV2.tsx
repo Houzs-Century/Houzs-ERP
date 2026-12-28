@@ -181,7 +181,7 @@ export function TeamRolesV2() {
       ) : (
         <>
       <div className="overflow-x-auto">
-        <div className="min-w-[760px] overflow-hidden rounded-lg border border-border bg-surface shadow-stone">
+        <div className="min-w-min overflow-hidden rounded-lg border border-border bg-surface shadow-stone">
           <div
             className="grid items-end gap-2 border-b border-border bg-surface-2 px-5 py-2"
             style={{ gridTemplateColumns: gridTemplate }}

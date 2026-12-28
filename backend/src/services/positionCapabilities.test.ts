@@ -18,6 +18,14 @@ describe("positionCapabilities", () => {
     }
   });
 
+  it("offers the two courier ticks under the exact keys the TMS checks", () => {
+    const courier = POSITION_CAPABILITY_DEFS.filter((d) => d.key.includes("courier"));
+    expect(courier.map(({ key, label, group }) => ({ key, label, group }))).toEqual([
+      { key: "scm.do.courier_view", label: "Courier view", group: "Delivery" },
+      { key: "scm.do.courier_manage", label: "Courier manage", group: "Delivery" },
+    ]);
+  });
+
   it("fails closed on a null / empty / positionless caller", () => {
     expect(hasPositionCapability(null, "scm.do.dispatch")).toBe(false);
     expect(hasPositionCapability(undefined, "scm.do.dispatch")).toBe(false);
