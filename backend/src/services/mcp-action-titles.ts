@@ -489,6 +489,7 @@ export const ACTION_TITLES: Record<string, ActionTitle> = {
   "POST /api/scm/accounting/post/si/:invoiceNumber": "Post sales invoice to the accounts {x}",
   "POST /api/scm/accounting/previous-payments": "Mark salesperson payments as previous records",
   "POST /api/scm/accounting/previous-payments/undo": "Undo payments marked as previous records",
+  "PATCH /api/scm/accounting/receipts/:id/customer": "Change the customer details of official receipt {x}",
   "POST /api/scm/accounting/receipts/:id/formalise": "Confirm the money of official receipt {x}",
   "POST /api/scm/accounting/receipts/backfill": "IT job: create the official receipts missing for past payments",
   "POST /api/scm/accounting/receipts/ensure": "Create the official receipt for a payment",

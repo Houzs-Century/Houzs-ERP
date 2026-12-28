@@ -59,7 +59,7 @@ const world = (over: Record<string, Row[]> = {}) => fakeSb(
 
 const CARD = {
   source: 'SOPAY' as const, paymentId: 'p1', companyId: CO, companyCode: '2990',
-  docNo: '2990-SO-2609-001', method: 'merchant', amountSen: 100000, paidAt: '2026-07-05', createdBy: 'Sales',
+  docNo: '2990-SO-2609-001', method: 'merchant', amountSen: 100000, paidAt: '2026-07-05', createdBy: 'Sales', customerCarriedOver: null,
 };
 
 describe('birth', () => {
@@ -260,6 +260,16 @@ describe('the receipt follows its payment (owner 2026-10-29)', () => {
     });
     /* The payment's receipt is now the new one — ensure (the print button) finds it. */
     expect(await ensureReceiptForPayment(sb, 'SOPAY', 'p1', CO)).toMatchObject({ ok: true, orNumber: `2990-MOR-${yymm}-002` });
+  });
+
+  test('the customer details typed on the cancelled receipt carry over to the one that replaces it (owner 2026-12-28)', async () => {
+    const sb = await formalCard();
+    const typed = { customer_name: 'TAN AH SENG', customer_phone: '', customer_address: 'LOT 9\nSHAH ALAM', customer_email: 'a@example.com' };
+    Object.assign(sb.tables.acc_official_receipts[0]!, typed);
+    expect(await edit(sb, { amountSen: 55_800, paidAt: '2026-07-05', method: 'merchant' })).toMatchObject({ ok: true });
+    const [old, now] = sb.tables.acc_official_receipts;
+    expect(old).toMatchObject({ status: 'CANCELLED', ...typed });
+    expect(now).toMatchObject({ status: 'FORMAL', amount_sen: 55_800, ...typed });
   });
 
   test('re-dated into another month: the replacement takes that month\'s number', async () => {

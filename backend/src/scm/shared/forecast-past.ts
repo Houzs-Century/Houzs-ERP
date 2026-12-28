@@ -40,8 +40,9 @@ const monthKept = (m: DepartmentMonth): DepartmentMonth => ({
 });
 
 /** A kept month as what a month is worked out from: its sales lines, its other lines at their share of those sales (the ones
-    that move with them) or at their amount, each line's parts by department and by supplier, the charges between departments
-    at the rate they were of its sales. An account the forecast has since dropped keeps its line. */
+    that move with them) or at their amount, a supplier's rebates in it as kept, each line's parts by department and by
+    supplier, the charges between departments at the rate they were of its sales. An account the forecast has since dropped
+    keeps its line. */
 export type KeptInputs = { accounts: ForecastAccount[]; sales: ForecastLines; salesSen: number; profile: LineProfile; shares: DepartmentShares; purchases: SupplierPurchases };
 export function keptInputs(kept: DepartmentMonth, at: Pick<PastAt, 'accounts' | 'follows' | 'shares'>): KeptInputs {
   const { lines } = kept.total;
@@ -77,6 +78,7 @@ export function keptInputs(kept: DepartmentMonth, at: Pick<PastAt, 'accounts' | 
       salesWeights: {},
       bp: Object.fromEntries(others.filter(moves).map((l) => [l.code, (l.amountSen / salesSen) * BP])),
       averageSen: Object.fromEntries(others.filter((l) => !moves(l)).map((l) => [l.code, l.amountSen])),
+      rebates: [],
     },
     shares: {
       ...at.shares, lines: parts,
@@ -103,9 +105,10 @@ export function pastMonth(kept: DepartmentMonth | null, typed: PastTyped, at: Pa
   const from = kept && keptInputs(monthKept(kept), at);
   const accounts = from?.accounts ?? at.accounts;
   const shares = from?.shares ?? at.shares;
+  const purchases = from?.purchases ?? at.purchases;
   const { lines, usual } = monthWithDepartments({
     typed: { ...from?.sales, ...typed.lines }, cells: typed.departments, suppliers: typed.suppliers,
-    worked: from && { salesSen: from.salesSen, profile: from.profile }, accounts, d: shares,
+    worked: from && { salesSen: from.salesSen, profile: from.profile }, accounts, purchases, d: shares,
   });
-  return actualDepartmentMonth(lines, typed.suppliers, typed.departments, usual, accounts, from?.purchases ?? at.purchases, shares);
+  return actualDepartmentMonth(lines, typed.suppliers, typed.departments, usual, accounts, purchases, shares);
 }

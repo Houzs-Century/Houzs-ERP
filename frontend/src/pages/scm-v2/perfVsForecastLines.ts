@@ -12,10 +12,11 @@
 // the lines not keyed, what Finance typed over it), added up over the period's months.
 //
 // Each block: the fairs' lines, then the forecast's own rows (forecastRows layBlock),
-// then the estimates that are no account's (a supplier's rebate: Performance's estimate,
-// the forecast's 3-month average), then what only Performance has. On a fairs' line Performance puts what that line
-// stands in for: the product groups' sales (service apart) or cost, and the accounts
-// the line replaces in the forecast (fairStandIns) where they sit in the same block.
+// then the estimates that are no account's (a supplier's rebate: Performance's from what
+// was bought from it, the forecast's from the month's mattress and sofa cost), then what
+// only Performance has. On a fairs' line Performance puts what that line stands in for:
+// the product groups' sales (service apart) or cost, and the accounts the line replaces
+// in the forecast (fairStandIns) where they sit in the same block.
 // Every Performance figure lands on one row, so a block's rows add up to its total.
 // Each % is of that side's own sales; the difference is Performance less Forecast
 // Performance, on a period with a forecast.
@@ -234,7 +235,7 @@ export function perfVsForecastLines(reads: readonly PerfForecastRead[], blocks: 
       lines.push({
         id: `est:${b.key}`, label: ESTIMATES, kind: 'category', depth: 1,
         cells: cellsOf((i) => keys.reduce((s, at) => s + perfAt(i, at), 0), (i) => keys.reduce((s, at) => s + fcAt(i, at), 0)),
-        hint: "Figures that are no account's, such as a supplier's rebate: Performance's estimate, the forecast's 3-month average.",
+        hint: "Figures that are no account's, such as a supplier's rebate: Performance's from what was bought from it, the forecast's from the month's mattress & sofa cost.",
       });
       for (const [at, label] of estimates) {
         lines.push({ id: `${b.key}|est:${at}`, label, kind: 'row', depth: 2, cells: cellsOf((i) => perfAt(i, at), (i) => fcAt(i, at)) });

@@ -9,7 +9,7 @@
 // ----------------------------------------------------------------------------
 
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
-import { autoLines, salesHome, splitSales, type AutoInputs, type EffectiveForecast, type LineProfile } from '../../vendor/shared/forecast-auto';
+import { autoLines, salesHome, splitSales, type AutoInputs, type EffectiveForecast, type LineProfile, type MonthRebate } from '../../vendor/shared/forecast-auto';
 import { actualDepartmentMonth, withDepartments, type DepartmentShares } from '../../vendor/shared/forecast-departments';
 import { keptInputs, type PastAt } from '../../vendor/shared/forecast-past';
 import {
@@ -26,16 +26,16 @@ type Typed = Pick<ForecastDraft, 'grid' | 'sup' | 'departments'>;
 export type ActualLine = MonthView['lines'][number];
 
 /** The months of Actual, the company's and each department's, with what is typed for single departments in them;
-    `timedSales`: the months whose sales are still the worked-out ones. */
+    `timedSales`: the months whose sales are still the worked-out ones; `rebates`: the suppliers' in the worked-out months. */
 export function actualByDepartment(
   months: readonly string[], base: EffectiveForecast, typed: Typed, inputs: AutoInputs | null, accounts: ForecastAccount[], purchases: SupplierPurchases, shares: DepartmentShares,
-): { months: Record<string, DepartmentMonth>; timedSales: EffectiveForecast['timedSales'] } {
-  const counted = withDepartments(base, typed.grid, typed.departments, typed.sup, inputs, accounts, shares);
+): { months: Record<string, DepartmentMonth> } & Pick<EffectiveForecast, 'timedSales' | 'rebates'> {
+  const counted = withDepartments(base, typed.grid, typed.departments, typed.sup, inputs, accounts, purchases, shares);
   return {
     months: Object.fromEntries(months.map((m) => [m, actualDepartmentMonth(
       ownOf(counted.grid, m) ?? {}, ownOf(typed.sup, m) ?? {}, ownOf(typed.departments, m) ?? {}, ownOf(counted.usual, m) ?? {}, accounts, purchases, shares,
     )] as const)),
-    timedSales: counted.timedSales,
+    timedSales: counted.timedSales, rebates: counted.rebates,
   };
 }
 
@@ -67,15 +67,31 @@ export function lineBoxes(line: ActualLine | undefined, cell: ForecastCell | nul
   return { typed, amountSen: holds('amount') ? line.amountSen : null, bp: holds('percent') ? line.bp : null, shownSen: line.amountSen, shownBp: line.bp };
 }
 
+const rebatePart = (name: string, bp: number, baseSen: number, sen: number): string =>
+  (sen === 0 ? `no ${name} rebate on ${fmtSenPlain(baseSen)}` : `${name} rebate ${fmtBp(bp)}% of ${fmtSenPlain(baseSen)}, ${fmtSenPlain(sen)}`);
+const rebateSays = (r: MonthRebate, over: string): string => (r.goodsSen === 0
+  ? `${r.label}: nothing is bought from it this month, so no rebate.`
+  : `${r.label}, on the ${fmtSenPlain(r.goodsSen)} of goods bought from it this month, accessories apart: `
+    + `${[...(r.sponsorBp > 0 ? [rebatePart('sponsor', r.sponsorBp, r.sponsorBaseSen, r.sponsorSen)] : []), ...(r.salesTiers.length > 0 ? [rebatePart('sales', r.salesBp, r.salesBaseSen, r.salesSen)] : [])].join('; ')}. `
+    + `What each is given on is its share of those goods over ${over}.`);
+
 /** What a worked-out month has for a line with nothing typed on it: `sen`, and how it was got. */
 export type WorkedOut = { sen: number; how: string };
-/** The same for any line of a month whose sales work out at `revenueSen` and count at `salesSen`. */
-export function workedOut(revenueSen: number, salesSen: number, profile: LineProfile, window: readonly string[], accounts: readonly ForecastAccount[]): (a: ForecastAccount) => WorkedOut {
+/** The same for any line of a month whose sales work out at `revenueSen` and count at `salesSen`, with its suppliers' `rebates`. */
+export function workedOut(
+  revenueSen: number, salesSen: number, profile: LineProfile, rebates: readonly MonthRebate[], window: readonly string[], accounts: readonly ForecastAccount[],
+): (a: ForecastAccount) => WorkedOut {
   const sales = splitSales(revenueSen, profile.salesWeights, salesHome(accounts));
   const lines = autoLines(salesSen, profile, false, null);
   const over = windowName(window);
   return (a) => {
     if (isSalesAccount(a)) return { sen: ownOf(sales, a.code) ?? 0, how: `Its part of the sales worked out above, as the books split them over ${over}.` };
+    const on = rebates.filter((r) => r.account === a.code);
+    if (on.length > 0) {
+      const rest = ownOf(profile.averageSen, a.code) ?? 0;
+      const beside = rest === 0 ? [] : [`The line's other bookings add ${fmtSenPlain(rest)}, their monthly average over ${over}.`];
+      return { sen: on[0]!.lineSen, how: [...on.map((r) => rebateSays(r, over)), ...beside].join(' ') };
+    }
     const c = ownOf(lines, a.code);
     const bp = ownOf(profile.bp, a.code);
     return {

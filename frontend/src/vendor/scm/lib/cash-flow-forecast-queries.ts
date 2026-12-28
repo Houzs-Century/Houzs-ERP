@@ -10,6 +10,8 @@ export type CashFlowForecast = {
   receiptMix: Array<{ kind: 'DEP' | 'BAL'; months: number; pct: number }>;
   flagged: Array<{ id: string; code: string; name: string }>;
   nonCash: Array<{ code: string; name: string }>;
+  /** The suppliers whose rebates, other income of the Forecast P&L, come off what they are paid (owner 2026-12-28). */
+  rebated: string[];
   docs: {
     months: Array<{ month: string; future: boolean; report: RpReport }>;
     asAt: string;

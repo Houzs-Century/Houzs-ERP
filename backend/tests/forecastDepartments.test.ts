@@ -2,7 +2,11 @@
    算回forecast performance 的每个department的pnl？」, his A — what the fairs do not carry at
    its last 3 months' average, a typed line wins — then 「做」). Pinned, with made-up figures:
      • the company's view: a line not keyed takes its 3-month average, a keyed line wins, a
-       figure that is no account's (a rebate) counts at its average;
+       figure that is no account's counts at its average;
+     • a supplier's rebates follow the month's own mattress & sofa cost, by its terms (owner
+       2026-12-28): the goods bought from it as they were of that cost, a typed cost moving them,
+       a typed figure in their place; a month with no fair has none; from the books' months, the
+       shares they stand on;
      • by department: the fairs' lines are the selling department's, their setup and dismantle
        transport Setup & dismantle's; an average line is each department's own average; a
        keyed line is split by that account's averages, else goes to its own department; the
@@ -19,11 +23,12 @@
 import { describe, expect, test } from 'vitest';
 import {
   FAIR_LINES, NO_PURCHASES, departmentMonthFigures, performanceMonthFigures, splitByWeights,
-  type FairMonth, type ForecastAccount, type ForecastDepartments, type ForecastLines,
+  type CostRebate, type FairMonth, type ForecastAccount, type ForecastDepartments, type ForecastLines, type TypedMonth,
 } from '../src/scm/shared/forecast-pnl';
-import { averageWindow, forecastAverages, forecastBetween, salesShares, teamAverages } from '../src/scm/lib/forecast-averages';
+import { averageWindow, forecastAverages, forecastBetween, rebatesOnCost, salesShares, teamAverages } from '../src/scm/lib/forecast-averages';
 import type { DeptLines } from '../src/scm/lib/department-pnl';
 import type { BetweenRow } from '../src/scm/lib/department-columns';
+import type { RebateMonth, SupplierRebateRule } from '../src/scm/lib/supplier-rebates';
 
 const ACCS: ForecastAccount[] = [
   { code: '500-0001', name: 'SALES', section: 'SALES', type: 'INCOME' },
@@ -55,7 +60,7 @@ const DEPTS: ForecastDepartments = {
     '900-W001': { operation: 400_000 },
   },
   homes: { '590-0000': 'ga', '900-S001': 'none', '900-A001': 'exhibition', '900-W001': 'operation', '900-N001': 'logistics', '950-0000': 'ga' },
-  figures: [{ id: 'rebate:S1:sponsor', label: 'S1 sponsor rebate (estimate)', block: 'otherIncome', column: 'exhibition', averageSen: 25_000 }],
+  figures: [{ id: 'estimate:S1', label: 'S1 estimate', block: 'otherIncome', column: 'exhibition', averageSen: 25_000 }],
   between: [
     { id: 'charge:ga', label: 'G&A', payer: 'exhibition', payee: 'ga', bp: 800, averageSen: 0 },
     { id: 'charge:operation', label: 'Operation', payer: 'exhibition', payee: 'operation', bp: 700, averageSen: 0 },
@@ -64,6 +69,7 @@ const DEPTS: ForecastDepartments = {
     { id: 'charge:trips', label: 'Trips', payer: 'setupDismantle', payee: 'logistics', bp: null, averageSen: 40_000 },
   ],
   salesShares: {},
+  rebates: [],
 };
 /* Salary keyed: it wins over its average and is split by it (3:5:2); a new line keyed with no
    average goes to its own department; tax keyed as a % of the month's sales. */
@@ -71,14 +77,14 @@ const LINES: ForecastLines = { '900-S001': { amtSen: 1_100_000 }, '900-N001': { 
 const TOTAL_KEYS = ['tradingIncomeSen', 'costOfSalesSen', 'grossProfitSen', 'otherIncomeSen', 'expensesSen', 'profitBeforeTaxSen', 'taxationSen', 'netProfitSen'] as const;
 
 describe('the company\'s Performance view takes the 3-month averages', () => {
-  test('a line not keyed is at its average, a keyed one as keyed; a rebate counts at its average', () => {
+  test("a line not keyed is at its average, a keyed one as keyed; a figure that is no account's at its average", () => {
     const p = performanceMonthFigures(LINES, {}, ACCS, NO_PURCHASES, FAIR, REPLACED, DEPTS);
     expect(p.salesSen).toBe(10_200_000);
     expect(p.lines.map((l) => [l.code, l.keyed, l.amountSen])).toEqual([
       ['590-0000', 'average', 30_000], ['900-S001', 'amount', 1_100_000], ['900-A001', 'average', 120_000],
       ['900-W001', 'average', 400_000], ['900-N001', 'amount', 50_000], ['950-0000', 'percent', 204_000],
     ]);
-    expect(p.figures).toEqual([{ id: 'rebate:S1:sponsor', label: 'S1 sponsor rebate (estimate)', block: 'otherIncome', amountSen: 25_000 }]);
+    expect(p.figures).toEqual([{ id: 'estimate:S1', label: 'S1 estimate', block: 'otherIncome', amountSen: 25_000 }]);
     expect(p.totals).toEqual({
       tradingIncomeSen: 10_200_000, costOfSalesSen: 4_000_000, grossProfitSen: 6_200_000, otherIncomeSen: 55_000,
       expensesSen: 4_120_000, profitBeforeTaxSen: 2_135_000, taxationSen: 204_000, netProfitSen: 1_931_000,
@@ -110,13 +116,13 @@ describe('by department', () => {
     for (const k of ['operation', 'logistics', 'ga', 'none']) expect(fairsOf(k), k).toEqual({});
   });
 
-  test('an average is each department\'s own; a keyed line is split by the averages, else goes home; a rebate to its department', () => {
+  test('an average is each department\'s own; a keyed line is split by the averages, else goes home; a figure that is no account\'s to its department', () => {
     expect(linesOf('exhibition')).toEqual([['900-S001', 'amount', 330_000], ['900-A001', 'average', 120_000]]);
     expect(linesOf('operation')).toEqual([['590-0000', 'average', 30_000], ['900-S001', 'amount', 550_000], ['900-W001', 'average', 400_000]]);
     expect(linesOf('logistics')).toEqual([['900-N001', 'amount', 50_000]]);
     expect(linesOf('ga')).toEqual([['900-S001', 'amount', 220_000], ['950-0000', 'percent', 204_000]]);
     expect(linesOf('none')).toEqual([]);
-    expect(dept('exhibition').figures.map((f) => [f.id, f.amountSen])).toEqual([['rebate:S1:sponsor', 25_000]]);
+    expect(dept('exhibition').figures.map((f) => [f.id, f.amountSen])).toEqual([['estimate:S1', 25_000]]);
   });
 
   test('the charges: each rate of the fairs\' sales excluding service, the trips at their average, paid and received', () => {
@@ -147,6 +153,44 @@ describe('by department', () => {
     const lone = departmentMonthFigures({ '900-N001': { amtSen: 9_000 } }, {}, {}, ACCS, NO_PURCHASES, null, REPLACED, { ...DEPTS, lines: {}, figures: [], homes: { '900-N001': 'hire' } }, {});
     expect(lone.departments.find((d) => d.key === 'hire')?.lines.map((l) => [l.code, l.amountSen])).toEqual([['900-N001', 9_000]]);
     expect(lone.departments.find((d) => d.key === 'hire')?.totals.netProfitSen).toBe(-9_000);
+  });
+});
+
+/* The fairs' mattress & sofa cost is 4,000,000; half of it was bought from the supplier, the sponsor rebate given on 90% of
+   that and the sales rebate on 80%, 5% of display discount beside them. */
+describe("a supplier's rebates follow the month's mattress & sofa cost", () => {
+  const REBATE: CostRebate = {
+    supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1200, salesTiers: [{ fromSen: 1_000_000, bp: 200 }, { fromSen: 3_000_000, bp: 400 }], sponsorOnBp: 9000, salesOnBp: 8000, costBp: 5000, displayBp: 500,
+    lines: (['sponsor', 'sales', 'display'] as const).map((kind) => ({ id: `rebate:400-R001:${kind}`, label: `REBATE CO ${kind}`, kind })),
+  };
+  const WITH: ForecastDepartments = { ...DEPTS, rebates: [REBATE] };
+  const month = (typed: TypedMonth, fair: FairMonth | null = FAIR, d = WITH) => departmentMonthFigures(LINES, {}, {}, ACCS, NO_PURCHASES, fair, REPLACED, d, typed);
+  const rebates = (got: ReturnType<typeof month>, key?: string) =>
+    Object.fromEntries((key ? got.departments.find((x) => x.key === key)! : got.total).figures.filter((f) => f.id.startsWith('rebate:')).map((f) => [f.id.split(':')[2], f.amountSen]));
+
+  test("each on its own line of the selling department's other income, beside the averages; the departments still add up to the company", () => {
+    const got = month({});
+    expect(rebates(got, 'exhibition')).toEqual({ sponsor: 216_000, sales: 32_000, display: 100_000 });
+    expect(rebates(got)).toEqual(rebates(got, 'exhibition'));
+    for (const d of got.departments) if (d.key !== 'exhibition') expect(rebates(got, d.key), d.key).toEqual({});
+    const without = month({}, FAIR, DEPTS);
+    expect(got.total.totals.otherIncomeSen - without.total.totals.otherIncomeSen).toBe(348_000);
+    expect(got.total.totals.netProfitSen - without.total.totals.netProfitSen).toBe(348_000);
+    for (const k of TOTAL_KEYS) expect(got.departments.reduce((s, d) => s + d.totals[k], 0), k).toBe(got.total.totals[k]);
+  });
+
+  test("a cost typed for the month moves them, by amount or as a % of its sales, past a tier too; the sales alone do not", () => {
+    expect(rebates(month({ 'fair:cogs_matt_sofa': { exhibition: { amtSen: 8_000_000 } } }))).toEqual({ sponsor: 432_000, sales: 128_000, display: 200_000 });
+    expect(rebates(month({ 'fair:cogs_matt_sofa': { exhibition: { bp: 1_000 } } }))).toEqual({ sponsor: 55_080, display: 25_500 });
+    const typedSales = month({ 'fair:sales': { exhibition: { amtSen: 20_000_000 } }, 'fair:cogs_matt_sofa': { exhibition: { amtSen: 4_000_000 } } });
+    expect([typedSales.total.salesSen, rebates(typedSales)]).toEqual([20_200_000, { sponsor: 216_000, sales: 32_000, display: 100_000 }]);
+  });
+
+  test('a rebate typed stands in place of the one worked out, which it goes back to; a month with no fair has none', () => {
+    const got = month({ 'fig:rebate:400-R001:sponsor': { exhibition: { amtSen: 7 } } });
+    expect(got.total.figures.find((f) => f.id === 'rebate:400-R001:sponsor')).toMatchObject({ amountSen: 7, typed: 'amount', systemSen: 216_000 });
+    expect(rebates(got)).toMatchObject({ sales: 32_000, display: 100_000 });
+    expect(rebates(month({}, null))).toEqual({});
   });
 });
 
@@ -195,7 +239,7 @@ describe('the averages, from All\'s columns over the window', () => {
           lines: deptLines({
             tradingIncome: block([], [figure('order:bedframe', { '2026-09': 9_000_000 })]),
             costOfSales: block([], [figure('order:bedframe', { '2026-09': 4_000_000 })]),
-            otherIncome: block([], [figure('rebate:S1:sponsor', { '2026-09': 300, '2026-10': 0, '2026-11': 0 })]),
+            otherIncome: block([], [figure('estimate:S1', { '2026-09': 300, '2026-10': 0, '2026-11': 0 })]),
             expenses: block([
               line('900-R032', { '2026-09': 600 }), line('900-C003', { '2026-09': 900 }), line('900-T009', { '2026-09': 90 }),
               line('900-A001', { '2026-08': 999, '2026-09': 100, '2026-10': 200, '2026-11': 1 }), line('900-X999', { '2026-09': 300 }),
@@ -213,7 +257,7 @@ describe('the averages, from All\'s columns over the window', () => {
       ],
     });
     expect(got.lines).toEqual({ '900-A001': { exhibition: 100 }, '900-S001': { operation: 150 }, '590-0000': { operation: -2 } });
-    expect(got.figures).toEqual([{ id: 'rebate:S1:sponsor', label: 'rebate:S1:sponsor', block: 'otherIncome', column: 'exhibition', averageSen: 100 }]);
+    expect(got.figures).toEqual([{ id: 'estimate:S1', label: 'estimate:S1', block: 'otherIncome', column: 'exhibition', averageSen: 100 }]);
   });
 
   test('the charges: every rated row as charged, the trips at their average over the window', () => {
@@ -257,6 +301,29 @@ describe('the averages, from All\'s columns over the window', () => {
     expect(salesShares(WINDOW, selling(5_000))).toEqual({ cogs_matt_sofa: 3000, cogs_bedframe: 1200, commission: 1333, merchandise: 200 });
     expect(salesShares(WINDOW, selling(3_000)).commission).toBe(2221.6667);
     expect(salesShares(WINDOW, selling(0))).toEqual({});
+  });
+
+  test("a supplier's rebates against the mattress & sofa cost of the window: what was bought from it, and what each rebate was given on", () => {
+    const rule: SupplierRebateRule = { supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1200, namedWords: ['ALPHA'], accessoryWords: [], salesTiers: [{ fromSen: 100, bp: 200 }], displayDiscountBp: 4000 };
+    const bought = (month: string, over: Partial<RebateMonth>): RebateMonth => ({
+      month, purchasesSen: 0, namedSen: 0, accessorySen: 0, sponsorBaseSen: 0, sponsorSen: 0, displayNotesSen: 0, displaySetSen: 0, salesBaseSen: 0, salesBp: 0, salesSen: 0, poDisplayLines: 0, poDisplaySen: 0, ...over,
+    });
+    const months = [
+      bought('2026-09', { purchasesSen: 4_400, accessorySen: 400, sponsorBaseSen: 3_500, salesBaseSen: 4_000, poDisplaySen: 150 }),
+      bought('2026-10', { purchasesSen: 1_100, accessorySen: 100, sponsorBaseSen: 1_000, salesBaseSen: 1_000, poDisplaySen: 100 }), bought('2026-11', {}),
+    ];
+    const selling = (cost: number) => ({
+      lines: deptLines({ costOfSales: block([], [
+        figure('order:mattress', { '2026-08': 99_999, '2026-09': cost }), figure('order:sofa', { '2026-10': cost }), figure('order:bedframe', { '2026-09': 77_777 }),
+      ]) }),
+    });
+    const [got] = rebatesOnCost(WINDOW, selling(5_000), [{ rule, months }]);
+    expect(got).toMatchObject({ supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1200, salesTiers: rule.salesTiers, sponsorOnBp: 9000, salesOnBp: 10_000, costBp: 5000, displayBp: 500 });
+    expect(got!.lines.map((l) => [l.id, l.kind, l.label.slice(0, 32)])).toEqual([
+      ['rebate:400-R001:sponsor', 'sponsor', 'REBATE CO sponsor rebate (estima'], ['rebate:400-R001:sales', 'sales', 'REBATE CO sales rebate (estimate'], ['rebate:400-R001:display', 'display', 'REBATE CO display discount (esti'],
+    ]);
+    expect(rebatesOnCost(WINDOW, selling(0), [{ rule, months }])[0]).toMatchObject({ costBp: 0 });
+    expect(rebatesOnCost(WINDOW, selling(5_000), [{ rule, months: months.slice(2) }])[0]).toMatchObject({ sponsorOnBp: 0, salesOnBp: 0, costBp: 0, displayBp: 0 });
   });
 
   test('the window: the 3 whole months before this one, across a year end', () => {

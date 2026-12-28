@@ -68,7 +68,7 @@ import {
 } from './reports/reportParts';
 import { StatementSkeleton, StatementTable } from './reports/StatementTable';
 import { CodesSwitch, linesWithCodes, useShowCodes } from './reports/statementTools';
-import { MONTH_COUNTS, columnsSpan, monthColumns, monthName, type StatementColumn, type StatementLine } from './reports/statementColumns';
+import { MONTH_COUNTS, columnsSpan, headingWords, monthColumns, monthName, type StatementColumn, type StatementLine } from './reports/statementColumns';
 import { docTotalsLine, splitColumns, splitLines, splitPctBase } from './reports/cashFlowSplit';
 import { forecastColumns, forecastLegend, forecastNote, isForecastKey, isMonthTotalKey, partiesInOrder, rollForecast } from './reports/cashFlowForecast';
 import { ColumnLegend } from './reports/ColumnLegend';
@@ -296,9 +296,10 @@ export const ReceiptsPaymentsTab = () => {
     const whole = view === 'split' || !fromForecast;
     const at = whole ? (col?.group ?? col) : col;
     const src = view === 'total' ? report : allByKey[at?.key ?? 'total'];
-    if (l.id === AUTOCOUNT_LINE_ID) return { entries: (src?.autoCount?.entries ?? []).map((e, idx) => ({ ...e, idx })), label: at?.label ?? 'Total' };
+    const heading = col ? headingWords(col) : '';
+    const label = whole ? heading || (at?.label ?? 'Total') : `${heading} ${col.label}`.trim();
+    if (l.id === AUTOCOUNT_LINE_ID) return { entries: (src?.autoCount?.entries ?? []).map((e, idx) => ({ ...e, idx })), label };
     const node = nodesById(src).get(l.id);
-    const label = whole ? (at?.label ?? 'Total') : `${col.group?.label ?? ''} ${col.label}`.trim();
     if (!src || !node) return { entries: [], label };
     const sides = sidesOf(node);
     const keys = leafKeys(node);
@@ -321,7 +322,7 @@ export const ReceiptsPaymentsTab = () => {
         : `By month${forecastOn ? ' with the forecasts' : ''} · ${periodText} · every bank and cash account · ${rowsWord} · ${showPct ? "% of the side's total beside" : 'amounts'}`,
       meta: [{ label: 'Months', value: `${monthName(span.from)} – ${monthName(span.to)}` }, { label: 'Rows', value: rowsWord }],
       tables: [statementColumnsTable(sheetCols.map((c) => ({
-        key: c.key, label: c.label, pct: showPct && c.pct, edge: c.kind === 'total', ...(c.group ? { group: c.group.label } : {}), ...(c.printTogether ? { printTogether: c.printTogether } : {}),
+        key: c.key, label: c.label, pct: showPct && c.pct, edge: c.kind === 'total', ...(c.group ? { group: c.group.label } : {}), ...(c.over ? { over: c.over.label } : {}),
       })), linesWithCodes(shown, showCodes))],
       fmt: fmtRp,
     };

@@ -3,10 +3,13 @@
 // every read the company's own: the supplier's bills dated in the range, line by
 // line — purchase invoices and AP invoices, neither cancelled nor draft — its
 // display-discount credit notes posted in the range (owner 2026-11-27: 「这个减的就是
-// display set」), and, when the rule has a display discount, its discounted PO lines
-// on POs dated in the range, neither cancelled nor draft (owner 2026-11-28).
+// display set」), and, when the rule has a display discount and its caller wants them,
+// its discounted PO lines on POs dated in the range, neither cancelled nor draft (owner
+// 2026-11-28); and where the suppliers' own rebate notes are booked.
 // ----------------------------------------------------------------------------
 
+import { wholeRead } from '../../acc/ledger-reads';
+import { withoutReversalPairs } from '../../acc/reversal-pairs';
 import { chunkIn, paginateAll } from './paginate-all';
 import { rebateLineKind, type RebateDisplayNote, type RebatePoLine, type RebatePurchaseLine, type SupplierRebateRule } from './supplier-rebates';
 
@@ -48,8 +51,8 @@ async function loadPoLines(sb: Db, companyId: number, ids: string[], from: strin
   return { ok: true, poLines };
 }
 
-/** The rule's supplier's bills, display notes and (with a display discount) discounted PO lines in [from, to]. */
-export async function loadRebateInputs(sb: Db, companyId: number, rule: SupplierRebateRule, from: string, to: string): Promise<Loaded> {
+/** The rule's supplier's bills, display notes and (`withPoLines`, with a display discount) discounted PO lines in [from, to]. */
+export async function loadRebateInputs(sb: Db, companyId: number, rule: SupplierRebateRule, from: string, to: string, withPoLines: boolean): Promise<Loaded> {
   const sup = await paginateAll<Row>((lo, hi) => sb.from('suppliers').select('id')
     .eq('company_id', companyId).eq('code', rule.supplierCode).order('id').range(lo, hi));
   const supFail = failed('suppliers', { error: sup.error, truncated: sup.truncated });
@@ -65,7 +68,7 @@ export async function loadRebateInputs(sb: Db, companyId: number, rule: Supplier
     chunkIn<Row>(ids, (b, lo, hi) => sb.from('acc_credit_notes').select('id, note_number, note_date, total_sen')
       .eq('company_id', companyId).eq('kind', 'SCN').eq('status', 'POSTED').in('supplier_id', b)
       .gte('note_date', from).lte('note_date', to).ilike('reason', '%display%').order('id').range(lo, hi)),
-    rule.displayDiscountBp > 0 ? loadPoLines(sb, companyId, ids, from, to) : Promise.resolve({ ok: true as const, poLines: [] }),
+    withPoLines && rule.displayDiscountBp > 0 ? loadPoLines(sb, companyId, ids, from, to) : Promise.resolve({ ok: true as const, poLines: [] }),
   ]);
   for (const [what, r] of [['purchase invoices', pis], ['AP invoices', aps], ['credit notes', notes]] as const) {
     const f = failed(what, r);
@@ -142,4 +145,30 @@ export async function loadRebateCreditJes(sb: Db, companyId: number, rules: read
   const f = failed('credit notes', notes);
   if (f) return { ok: false, reason: f };
   return { ok: true, jes: new Set(notes.data.filter((n) => n.je_no != null && String(n.je_no) !== '').map((n) => String(n.je_no))) };
+}
+
+/** What the suppliers' credit notes book on the lines `codes`: each line's debit less credit in [from, to] as the books count
+    it, and the line each supplier's latest such note is on, one still a draft included. */
+export async function loadRebateIncome(
+  sb: Db, companyId: number, supplierIds: string[], codes: string[], from: string, to: string,
+): Promise<{ ok: true; drByAccount: Record<string, number>; accountOf: Map<string, string> } | { ok: false; reason: string }> {
+  const notes = await chunkIn<Row>(supplierIds, (b, lo, hi) => sb.from('acc_credit_notes').select('id, supplier_id, note_date, je_no')
+    .eq('company_id', companyId).eq('kind', 'SCN').neq('status', 'CANCELLED').in('supplier_id', b).order('id').range(lo, hi));
+  const notesFail = failed('credit notes', notes);
+  if (notesFail) return { ok: false, reason: notesFail };
+  const lines = await chunkIn<Row>(notes.data.map((n) => String(n.id)), (b, lo, hi) => sb.from('acc_credit_note_lines').select('id, note_id, account_code')
+    .eq('company_id', companyId).in('note_id', b).in('account_code', codes).order('id').range(lo, hi));
+  const linesFail = failed('credit note lines', lines);
+  if (linesFail) return { ok: false, reason: linesFail };
+  const lineOf = new Map(lines.data.map((l) => [String(l.note_id), String(l.account_code)] as const));
+  const booked = notes.data.filter((n) => lineOf.has(String(n.id))).sort((a, b) => dayOf(a.note_date).localeCompare(dayOf(b.note_date)));
+  const accountOf = new Map(booked.map((n) => [String(n.supplier_id), lineOf.get(String(n.id))!] as const));
+  const jes = [...new Set(booked.map((n) => String(n.je_no ?? '')).filter(Boolean))];
+  const legs = await wholeRead(chunkIn<Row>(jes, (b, lo, hi) => withoutReversalPairs(sb.from('v_gl_entries').select('line_id, account_code, debit_sen, credit_sen')
+    .eq('company_id', companyId).eq('posted', true).in('je_no', b).in('account_code', codes).gte('entry_date', from).lte('entry_date', to))
+    .order('line_id').range(lo, hi)));
+  if (legs.error) return { ok: false, reason: `ledger: ${legs.error.message}` };
+  const drByAccount: Record<string, number> = {};
+  for (const l of legs.data) drByAccount[l.account_code] = (drByAccount[l.account_code] ?? 0) + Number(l.debit_sen ?? 0) - Number(l.credit_sen ?? 0);
+  return { ok: true, drByAccount, accountOf };
 }

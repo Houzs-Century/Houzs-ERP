@@ -31,7 +31,7 @@ export type DocAction = {
   busy?: boolean;
 };
 
-export type TrailStep = { key: string; act: string; who?: string | null; when?: string | null; note?: string | null; undo?: boolean };
+export type TrailStep = { key: string; act: string; who?: string | null; when?: string | null; note?: ReactNode; undo?: boolean };
 
 const ID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const personOf = (v: string | null | undefined): string | null => {
