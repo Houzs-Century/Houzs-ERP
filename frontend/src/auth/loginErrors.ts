@@ -1,3 +1,6 @@
+import { NoAnswerError } from "../api/client";
+import { NotOpenedError } from "./notOpened";
+
 /* The ONE place the sign-in failure wording lives. Desktop (AuthScreens) and
    mobile (MobileLogin) both read from here — the two screens previously carried
    their own copy of the string and had already drifted in wording.
@@ -30,6 +33,26 @@ export const SIGN_IN_FAILED = "Email or password is incorrect.";
 export function signInErrorMessage(e: unknown): string {
   const status = (e as { status?: number } | null | undefined)?.status;
   if (status === 401) return SIGN_IN_FAILED;
-  const msg = e instanceof Error ? e.message : "";
-  return msg || "We couldn't sign you in. Please check your connection and try again.";
+  return signInStepMessage(e, "We couldn't sign you in. Please check your connection and try again.");
+}
+
+export const CANT_REACH_ERP = "Can't reach the ERP. Check your internet, then sign in again.";
+export const SIGN_IN_NOT_KEPT = "We couldn't sign you in. Please sign in again.";
+
+export function canOpenAgain(e: unknown): boolean {
+  return e instanceof NotOpenedError && !e.ended;
+}
+
+export function signInStepMessage(e: unknown, fallback: string): string {
+  if (e instanceof NoAnswerError) return CANT_REACH_ERP;
+  if (e instanceof NotOpenedError) {
+    return e.ended ? SIGN_IN_NOT_KEPT : `Your ${e.proof} is correct, but the ERP did not open. Please try again.`;
+  }
+  return e instanceof Error && e.message ? e.message : fallback;
+}
+
+export function resetLinkErrorMessage(e: unknown): string {
+  return e instanceof NoAnswerError
+    ? "The link was not sent. Check your internet, then try again."
+    : "The link was not sent. Please try again in a few minutes.";
 }
