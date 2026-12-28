@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { artifactNameForTree, decideQueueReuse, decideReleaseReuse, prNumberFromQueueRef } from "./lib/ci-queue-reuse.mjs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { artifactNameForTree, decideQueueReuse, decideQueueRun, decideReleaseReuse, filesNotOnMain, isDocsOnly, prNumberFromQueueRef } from "./lib/ci-queue-reuse.mjs";
 
 const HEAD = "a".repeat(40);
 const job = (name, conclusion = "success") => ({ name, conclusion });
@@ -50,6 +53,46 @@ test("a half the PR run skipped by path is run by the queue", () => {
 test("a bad run does not hide a good one for the same tree", () => {
   const d = decideQueueReuse({ prHeadSha: HEAD, runs: [green({ id: 7, conclusion: "cancelled" }), green({ id: 8 })] });
   assert.deepEqual([d.reuse, d.runId], [true, 8]);
+});
+
+test("only markdown outside the code folders counts as docs only", () => {
+  assert.equal(isDocsOnly(["docs/LESSONS.md", "CLAUDE.md", "tasks/TODO.md"]), true);
+  assert.equal(isDocsOnly([]), false, "an empty diff");
+  for (const f of ["docs/generated/route-capability-matrix.csv", "docs/TESTING-RATCHET.md", "backend/README.md", "frontend/src/a.md",
+    "shared/a.md", "scripts/a.md", "backend/src/index.ts", ".github/workflows/ci.yml", '"docs/caf\\303\\251.md"']) {
+    assert.equal(isDocsOnly(["docs/LESSONS.md", f]), false, f);
+  }
+});
+
+test("a docs-only queue group skips both halves and keeps the always-on jobs unless they are reused", () => {
+  const nothing = decideQueueReuse({ prHeadSha: HEAD, runs: [] });
+  const pick = (d) => [d.reuse, d.backend, d.frontend];
+  assert.deepEqual(pick(decideQueueRun({ files: ["docs/LESSONS.md"], reuse: nothing })), [false, false, false]);
+  assert.deepEqual(pick(decideQueueRun({ files: ["docs/LESSONS.md", "backend/src/a.ts"], reuse: nothing })), [false, true, true]);
+  assert.deepEqual(pick(decideQueueRun({ files: [], reuse: nothing })), [false, true, true]);
+  const docsPr = decideQueueReuse({ prHeadSha: HEAD, runs: [green({ jobs: [...SHARED, job("backend-tests", "skipped"), job("frontend-tests", "skipped")] })] });
+  assert.deepEqual(pick(docsPr), [true, true, true], "the PR run skipped both halves");
+  assert.deepEqual(pick(decideQueueRun({ files: ["docs/LESSONS.md"], reuse: docsPr })), [true, false, false]);
+});
+
+test("a docs PR stacked on a code PR in the queue answers for the code below it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "queue-stack-"));
+  try {
+    const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: dir, stdio: "pipe" });
+    const commit = (file) => { writeFileSync(join(dir, file), file); git("add", "."); git("commit", "-qm", file); };
+    git("init", "-q");
+    commit("base.txt");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    commit("code.ts");
+    commit("note.md");
+    assert.deepEqual(filesNotOnMain(dir), ["code.ts", "note.md"]);
+    assert.equal(isDocsOnly(filesNotOnMain(dir)), false);
+    git("update-ref", "refs/remotes/origin/main", "HEAD~1");
+    assert.deepEqual(filesNotOnMain(dir), ["note.md"]);
+    assert.equal(isDocsOnly(filesNotOnMain(dir)), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("queue ref and artifact name parsing", () => {
