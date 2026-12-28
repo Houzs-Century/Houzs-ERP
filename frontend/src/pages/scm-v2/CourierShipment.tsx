@@ -5,13 +5,17 @@ import { fmtDateTime } from '@2990s/shared';
 import { PageHeader } from '../../components/Layout';
 import { TabStrip } from '../../components/TabStrip';
 import { useDebouncedSearchTerm } from '../../hooks/useServerSearch';
+import { useAuth } from '../../auth/AuthContext';
+import { canOperateDeliveryOrders } from '../../auth/salesAccess';
 import { cn } from '../../lib/utils';
 import {
   COURIER_EMPTY, COURIER_TABS, PICKUP_FAILED_HELP, SO_NUMBERS_INCOMPLETE, courierTabOf, fetchAllParcels, groupedParcelName, otherSos, pageCount, parcelFee,
   parcelIsRed, parcelPill, parcelsWord, parcelWeight, shipTo, slotText, statusSummary, useCourierParcels,
   type CourierTab, type Parcel, type ParcelTone, type SalesOrderParcels,
 } from '../../vendor/scm/lib/courier-parcels';
+import { canFinishNow, readyRows, useBooking, useReadyTab, type Booking, type ReadyRow } from '../../vendor/scm/lib/courier-booking';
 import { serviceNotify } from '../../vendor/scm/lib/dialog-service';
+import { BookingResultBox, SpxReadyTab } from './SpxReadyTab';
 import { exportCsv, secondaryBtn } from './fleet/ui';
 
 const PILL: Record<ParcelTone, string> = {
@@ -42,7 +46,7 @@ const PICKUP_FAILED_COLUMNS = ['SO No.', 'Customer', 'Postage DO', 'Tracking No.
 const PARCEL_COLUMNS = ['SO No.', 'Customer', 'Postage DO', 'Tracking No.', 'Weight', 'Status', 'Fee est. / charged'];
 const columnsOf = (tab: CourierTab) => (tab === 'pickup-failed' ? PICKUP_FAILED_COLUMNS : PARCEL_COLUMNS);
 
-function ParcelRow({ p, tab, soNumber, inGroup }: { p: Parcel; tab: CourierTab; soNumber: string | null; inGroup: boolean }) {
+function ParcelRow({ p, tab, soNumber, inGroup, booking }: { p: Parcel; tab: CourierTab; soNumber: string | null; inGroup: boolean; booking: Booking | null }) {
   const pill = parcelPill(p);
   const fee = parcelFee(p);
   const weight = parcelWeight(p);
@@ -63,6 +67,7 @@ function ParcelRow({ p, tab, soNumber, inGroup }: { p: Parcel; tab: CourierTab; 
         <span className={cn('inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider', PILL[pill.tone])}>{pill.text}</span>
         {p.statusAt && <Note red={false}>{fmtDateTime(p.statusAt)}</Note>}
         {p.lastError && <div className="w-[230px] whitespace-normal"><Note red>{p.lastError.message}</Note></div>}
+        {booking && canFinishNow(p) && <button type="button" className="mt-1 text-[12px] font-semibold text-primary underline disabled:opacity-50" disabled={booking.busy} onClick={() => booking.tryAgainNow([p.doId])}>Try again now</button>}
       </td>
       {tab === 'pickup-failed'
         ? <td className={TD}>{slotText(p.pickupSlot)}</td>
@@ -71,9 +76,9 @@ function ParcelRow({ p, tab, soNumber, inGroup }: { p: Parcel; tab: CourierTab; 
   );
 }
 
-function SoRows({ so, tab, folded, onFold }: { so: SalesOrderParcels; tab: CourierTab; folded: boolean; onFold: () => void }) {
+function SoRows({ so, tab, folded, onFold, booking }: { so: SalesOrderParcels; tab: CourierTab; folded: boolean; onFold: () => void; booking: Booking | null }) {
   const [first] = so.parcels;
-  if (so.parcels.length === 1) return <ParcelRow p={first!} tab={tab} soNumber={so.soNumber} inGroup={false} />;
+  if (so.parcels.length === 1) return <ParcelRow p={first!} tab={tab} soNumber={so.soNumber} inGroup={false} booking={booking} />;
   const Chevron = folded ? ChevronRight : ChevronDown;
   return (
     <>
@@ -91,7 +96,7 @@ function SoRows({ so, tab, folded, onFold }: { so: SalesOrderParcels; tab: Couri
           </div>
         </td>
       </tr>
-      {!folded && so.parcels.map((p) => <ParcelRow key={p.doId} p={p} tab={tab} soNumber={so.soNumber} inGroup />)}
+      {!folded && so.parcels.map((p) => <ParcelRow key={p.doId} p={p} tab={tab} soNumber={so.soNumber} inGroup booking={booking} />)}
     </>
   );
 }
@@ -111,6 +116,18 @@ const EXPORT_COLUMNS = [
   { key: 'reason', label: 'Reason', getValue: (p: Parcel) => p.lastError?.message ?? null },
 ];
 
+const READY_EXPORT_COLUMNS = [
+  { key: 'status', label: 'Address Status', getValue: (r: ReadyRow) => r.status },
+  { key: 'so', label: 'SO No.', getValue: (r: ReadyRow) => r.so },
+  { key: 'customer', label: 'Customer', getValue: (r: ReadyRow) => r.customer },
+  { key: 'phone', label: 'Phone', getValue: (r: ReadyRow) => r.phone },
+  { key: 'state', label: 'State', getValue: (r: ReadyRow) => r.state },
+  { key: 'postcode', label: 'Postcode', getValue: (r: ReadyRow) => r.postcode },
+  { key: 'items', label: 'Items', getValue: (r: ReadyRow) => r.items },
+  { key: 'value', label: 'Value (RM)', getValue: (r: ReadyRow) => (r.valueSen === null ? null : r.valueSen / 100) },
+  { key: 'result', label: 'SPX Result', getValue: (r: ReadyRow) => r.result },
+];
+
 /** Parcels sent by courier, by SO. The list and its rules come from the TMS (`GET /api/tms/parcels`). */
 export function CourierShipment() {
   const [params, setParams] = useSearchParams();
@@ -120,6 +137,9 @@ export function CourierShipment() {
   const { requestTerm } = useDebouncedSearchTerm(search);
   const { list, counts, pageGone } = useCourierParcels({ tab, search: requestTerm, page });
   const { data } = list;
+  const ready = useReadyTab(requestTerm);
+  const { user, can, pageAccess } = useAuth();
+  const canBook = canOperateDeliveryOrders(user, can, pageAccess);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [exporting, setExporting] = useState(false);
 
@@ -127,6 +147,9 @@ export function CourierShipment() {
     for (const [k, v] of Object.entries(next)) if (v) p.set(k, v); else p.delete(k);
     return p;
   }, { replace: true });
+
+  const booking = useBooking(params.get('job'), (job) => update({ job }), () => { if (tab === 'ready') update({ tab: 'created', page: null }); });
+  const count = (t: CourierTab) => (t === 'ready' ? ready.count : counts[t]);
 
   const pages = data ? pageCount(data) : null;
   useEffect(() => {
@@ -140,9 +163,10 @@ export function CourierShipment() {
   });
 
   const exportAll = async () => {
+    if (tab === 'ready') return exportCsv('courier-shipment-ready.csv', readyRows(ready), READY_EXPORT_COLUMNS);
     setExporting(true);
     try {
-      exportCsv(`courier-shipment-${tab}.csv`, await fetchAllParcels(tab, search), EXPORT_COLUMNS);
+      exportCsv(`courier-shipment-${tab}.csv`, await fetchAllParcels(tab, search, null), EXPORT_COLUMNS);
     } catch (e) {
       void serviceNotify({ title: 'Export failed', body: reasonOf(e), tone: 'error' });
     } finally {
@@ -150,12 +174,15 @@ export function CourierShipment() {
     }
   };
 
+  const rows = tab === 'ready' ? ready.count : data?.totalSalesOrders ?? null;
+  const rowsText = rows === null ? '' : `${rows.toLocaleString('en-MY')} ${tab === 'ready' ? 'row' : 'SO'}${rows === 1 ? '' : 's'}`;
   const red = data?.salesOrders.flatMap((s) => s.parcels).filter(parcelIsRed).length ?? 0;
   return (
     <div className="space-y-4">
-      <PageHeader eyebrow="Delivery" title="Courier Shipment" description="Accessories sales orders sent by courier." />
+      <PageHeader eyebrow="Delivery" title="Courier Shipment" description="Accessories sales orders sent by courier. Tick the SOs that are ready, then create the SPX orders." />
       <TabStrip<CourierTab> value={tab} onChange={(t) => update({ tab: t, page: null })}
-        options={COURIER_TABS.map((t) => ({ value: t.value, label: t.label, ...(counts[t.value] === null ? {} : { count: counts[t.value]! }) }))} />
+        options={COURIER_TABS.map((t) => ({ value: t.value, label: t.label, ...(count(t.value) === null ? {} : { count: count(t.value)! }) }))} />
+      <BookingResultBox booking={booking} />
       {tab === 'pickup-failed' && <Box tone="red"><b>SPX could not collect these parcels.</b> {PICKUP_FAILED_HELP}</Box>}
       {tab !== 'pickup-failed' && red > 0 && (
         <Box tone="red"><b>{parcelsWord(red)} on this page need{red === 1 ? 's' : ''} action.</b> A problem from SPX is shown in red, and so is a fee charged more than 20% above the estimate.</Box>
@@ -170,18 +197,18 @@ export function CourierShipment() {
         <div className="mb-2.5 flex flex-wrap items-center gap-2">
           <input type="search" value={search} maxLength={100} onChange={(e) => update({ q: e.target.value, page: null })} aria-label="Search parcels"
             placeholder="Search SO / DO / tracking / customer" className="h-9 w-full rounded-md border border-border bg-surface px-3 text-[13px] text-ink outline-none focus:border-primary sm:w-72" />
-          <span className="text-[12px] text-ink-muted">{data ? `${data.totalSalesOrders.toLocaleString('en-MY')} SO${data.totalSalesOrders === 1 ? '' : 's'}` : ''}</span>
-          <button type="button" disabled={exporting || !data || data.totalSalesOrders === 0} onClick={() => void exportAll()} className={cn(secondaryBtn, 'ml-auto inline-flex items-center gap-1.5')}>
+          <span className="text-[12px] text-ink-muted">{rowsText}</span>
+          <button type="button" disabled={exporting || !rows} onClick={() => void exportAll()} className={cn(secondaryBtn, 'ml-auto inline-flex items-center gap-1.5')}>
             <Download size={13} />{exporting ? 'Exporting...' : 'Export'}
           </button>
         </div>
-        <div className={cn('overflow-x-auto rounded-lg border border-border bg-surface shadow-stone', list.isPlaceholderData && 'opacity-60')}>
+        {tab === 'ready' ? <div className="space-y-3"><SpxReadyTab tab={ready} search={requestTerm} booking={booking} canBook={canBook} /></div> : <div className={cn('overflow-x-auto rounded-lg border border-border bg-surface shadow-stone', list.isPlaceholderData && 'opacity-60')}>
           <table className="w-full border-separate border-spacing-0">
             <thead><tr>{columnsOf(tab).map((c) => <th key={c} className={TH}>{c}</th>)}</tr></thead>
             <tbody>
               {data?.salesOrders.map((so) => {
                 const key = so.soNumber ?? so.parcels[0]!.doId;
-                return <Fragment key={key}><SoRows so={so} tab={tab} folded={folded.has(key)} onFold={() => fold(key)} /></Fragment>;
+                return <Fragment key={key}><SoRows so={so} tab={tab} folded={folded.has(key)} onFold={() => fold(key)} booking={canBook ? booking : null} /></Fragment>;
               })}
               {(!data || data.salesOrders.length === 0) && (
                 <tr><td colSpan={columnsOf(tab).length} className="px-3 py-10 text-center text-[13px] text-ink-muted">
@@ -190,7 +217,7 @@ export function CourierShipment() {
               )}
             </tbody>
           </table>
-        </div>
+        </div>}
         {pages !== null && pages > 1 && (
           <div className="mt-3 flex items-center justify-end gap-3 text-[12.5px] text-ink-secondary">
             <button type="button" className={secondaryBtn} disabled={page <= 1} onClick={() => update({ page: String(page - 1) })}>Previous</button>

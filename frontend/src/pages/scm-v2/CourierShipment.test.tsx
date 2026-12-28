@@ -8,6 +8,8 @@ import { parcel } from '../../vendor/scm/lib/courier-parcels.fixture';
 
 const h = vi.hoisted(() => ({ get: vi.fn(), csv: vi.fn(), notify: vi.fn() }));
 vi.mock('../../lib/tmsClient', () => ({ tms: { get: h.get } }));
+vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: async () => ({ salesOrders: [] }) }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: () => true, pageAccess: () => 'full' }) }));
 vi.mock('../../components/Layout', () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
 vi.mock('../../lib/csv', async (orig) => ({ ...(await orig<typeof import('../../lib/csv')>()), downloadCSV: h.csv }));
 vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: h.notify }));
@@ -35,7 +37,7 @@ const openDo = vi.fn();
 const openSo = vi.fn();
 function Phone() {
   const [tab, setTab] = useState<CourierTab>('created');
-  return <MobileCourierShipment tab={tab} onTab={setTab} onBack={() => {}} onOpenSo={openSo} onOpenDo={openDo} />;
+  return <MobileCourierShipment tab={tab} job={null} canBook onView={setTab} onBack={() => {}} onOpenSo={openSo} onOpenDo={openDo} />;
 }
 const phone = () => render(<QueryClientProvider client={client()}><Phone /></QueryClientProvider>);
 
@@ -48,7 +50,7 @@ afterEach(cleanup);
 
 describe('Courier Shipment on the desktop', () => {
   it('groups the parcels of one SO, and closes the group to a count of each status', async () => {
-    desktop('/scm/courier-shipment');
+    desktop('/scm/courier-shipment?tab=created');
     expect(await screen.findByText('HC-DO-A')).toBeTruthy();
     expect(screen.getAllByTestId('parcel-row')).toHaveLength(3);
     expect(screen.getByText('Parcel 2 of 2')).toBeTruthy();
@@ -58,27 +60,27 @@ describe('Courier Shipment on the desktop', () => {
     expect(within(screen.getByTestId('so-row')).getByText('1 Pending Pickup, 1 Not booked')).toBeTruthy();
   });
   it('shows why a parcel is red, and how many need action', async () => {
-    desktop('/scm/courier-shipment');
+    desktop('/scm/courier-shipment?tab=created');
     expect(await screen.findByText('The phone number is not valid.')).toBeTruthy();
     expect(screen.getByText('1 parcel on this page needs action.')).toBeTruthy();
   });
   it('keeps the tab in the address and starts at its first page', async () => {
     answer = () => listOf({ totalSalesOrders: 120 });
-    desktop('/scm/courier-shipment?page=2&q=ravi');
+    desktop('/scm/courier-shipment?tab=created&page=2&q=ravi');
     await screen.findByText('Page 2 of 3');
     fireEvent.click(screen.getByRole('button', { name: /^Pickup failed/ }));
-    expect(screen.getByTestId('where').textContent).toBe('?q=ravi&tab=pickup-failed');
+    expect(screen.getByTestId('where').textContent).toBe('?tab=pickup-failed&q=ravi');
     await waitFor(() => expect(asked().some((q) => q.get('status') === 'PICKUP_FAILED' && q.get('page') === '1' && q.get('search') === 'ravi')).toBe(true));
   });
   it('goes back to the first page when the page asked for no longer exists', async () => {
     answer = (q) => (q.get('page') === '9' ? listOf({ salesOrders: [], page: 9 }) : listOf({}));
-    desktop('/scm/courier-shipment?page=9');
+    desktop('/scm/courier-shipment?tab=created&page=9');
     expect(await screen.findByText('HC-DO-A')).toBeTruthy();
-    expect(screen.getByTestId('where').textContent).toBe('');
+    expect(screen.getByTestId('where').textContent).toBe('?tab=created');
   });
   it('keeps the rows on screen while the next page loads', async () => {
     answer = () => listOf({ totalSalesOrders: 120 });
-    desktop('/scm/courier-shipment');
+    desktop('/scm/courier-shipment?tab=created');
     await screen.findByText('Page 1 of 3');
     let arrive: (list: ParcelList) => void = () => {};
     h.get.mockReturnValue(new Promise<ParcelList>((resolve) => { arrive = resolve; }));
@@ -92,7 +94,7 @@ describe('Courier Shipment on the desktop', () => {
   });
   it('does not show the rows of one tab under another while that one loads', async () => {
     h.get.mockImplementation((path: string) => (path.includes('PICKUP_FAILED') ? new Promise(() => {}) : Promise.resolve(listOf({}))));
-    desktop('/scm/courier-shipment');
+    desktop('/scm/courier-shipment?tab=created');
     await screen.findByText('HC-DO-A');
     fireEvent.click(screen.getByRole('button', { name: /^Pickup failed/ }));
     expect(await screen.findByText('Loading parcels...')).toBeTruthy();
@@ -109,7 +111,7 @@ describe('Courier Shipment on the desktop', () => {
   });
   it('shows the reason of the TMS when the list fails, and tries again', async () => {
     h.get.mockRejectedValue(refused('You do not have access to courier shipments.'));
-    desktop('/scm/courier-shipment');
+    desktop('/scm/courier-shipment?tab=created');
     expect(await screen.findByText(/You do not have access to courier shipments\./)).toBeTruthy();
     h.get.mockReset().mockResolvedValue(listOf({}));
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -117,19 +119,19 @@ describe('Courier Shipment on the desktop', () => {
   });
   it('says so when the ERP did not give every SO number', async () => {
     answer = () => listOf({ soNumbersComplete: false });
-    desktop('/scm/courier-shipment');
+    desktop('/scm/courier-shipment?tab=created');
     expect(await screen.findByRole('button', { name: 'Load again' })).toBeTruthy();
   });
   it('exports every page', async () => {
     answer = (q) => (q.get('page') === '2' ? listOf({ salesOrders: [ONE], page: 2, pageSize: 1 }) : listOf({ salesOrders: [TWO], pageSize: 1 }));
-    desktop('/scm/courier-shipment');
+    desktop('/scm/courier-shipment?tab=created');
     await screen.findByText('HC-DO-A');
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     await waitFor(() => expect(h.csv).toHaveBeenCalled());
     expect(String(h.csv.mock.calls[0]![1])).toMatch(/HC-DO-A[\s\S]*HC-DO-B[\s\S]*HC-DO-C/);
   });
   it('tells staff why an export failed', async () => {
-    desktop('/scm/courier-shipment');
+    desktop('/scm/courier-shipment?tab=created');
     await screen.findByText('HC-DO-A');
     h.get.mockRejectedValue(new Error('Network error.'));
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
