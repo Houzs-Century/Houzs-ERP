@@ -1,6 +1,7 @@
 import type { Sql } from 'postgres';
 import type { Context } from 'hono';
 import { activeCompanyId, allowedCompanyIds } from './companyScope';
+import { isPackingOn, packedRows } from '../../db/packed';
 import { fromArrays } from './list-sql';
 import { chunkSizeForUrl } from './paginate-all';
 import { bandDateRanges, type BandParams } from './delivery-board-window';
@@ -159,7 +160,7 @@ export async function loadBoardHeadSql(
   input: { onlyDocs: string[] | null; band: BandParams; today: string; countDeliveredOnly: boolean; countsOnly: boolean },
 ): Promise<BoardHead> {
   const band = input.band && input.band !== 'invalid' ? bandDateRanges(input.band.band, input.today) : null;
-  const rows = await sql.unsafe(BOARD_HEAD_SQL, [
+  const rows = await packedRows<{ regions: RegionRow[]; state_map: StateRegionRow[]; warehouses: BoardHead['warehouses']; so: unknown[][]; delivered_dos: Array<{ so_doc_no: string; dates: Array<string | null> }> }>(sql, BOARD_HEAD_SQL, [
     jsonOrNull(allowedCompanyIds(c) ?? null),
     jsonOrNull(input.onlyDocs),
     jsonOrNull(band?.inside ?? null),
@@ -167,7 +168,7 @@ export async function loadBoardHeadSql(
     band?.outside?.[1] ?? null,
     input.countDeliveredOnly,
     input.countsOnly,
-  ] as never[]) as unknown as Array<{ regions: RegionRow[]; state_map: StateRegionRow[]; warehouses: BoardHead['warehouses']; so: unknown[][]; delivered_dos: Array<{ so_doc_no: string; dates: Array<string | null> }> }>;
+  ], isPackingOn(c.env));
   const row = rows.at(0);
   if (!row) throw new Error('board head query returned no row');
   return { regionCfg: regionConfigFromRows(row.regions, row.state_map), warehouses: row.warehouses, soRows: fromArrays<SoHeaderRow>(input.countsOnly ? SO_COUNT_LIST : SO_LIST, row.so), deliveredDoDates: new Map(row.delivered_dos.map((d) => [d.so_doc_no, d.dates])) };
@@ -297,9 +298,9 @@ export async function loadSoBoardMapsSql(
   const docsJson = JSON.stringify(docNos);
   const pairsJson = JSON.stringify(pairs);
   const acDocsJson = JSON.stringify([...new Set(linkedAc.values())]);
-  const rows = await sql.unsafe(BOARD_DATA_SQL, [
+  const rows = await packedRows<Omit<DataRow, ArrayKeys> & Record<ArrayKeys, unknown[][]>>(sql, BOARD_DATA_SQL, [
     docsJson, display, catalogScope, active ?? null, pairsJson, acDocsJson, jsonOrNull(allowed ?? null),
-  ] as never[]) as unknown as Array<Omit<DataRow, ArrayKeys> & Record<ArrayKeys, unknown[][]>>;
+  ], isPackingOn(c.env));
   const wire = rows.at(0);
   if (!wire) throw new Error('board data query returned no row');
   const row: DataRow = {

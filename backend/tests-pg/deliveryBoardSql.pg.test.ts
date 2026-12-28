@@ -345,6 +345,43 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(total, `${Math.round(total / 1000)} kB: ${perTable.join(', ')}`).toBeLessThanOrEqual(BAND_BYTES);
   }, 300_000);
 
+  test('packed reads: a production-size board is unchanged, from under half the query bytes', async () => {
+    await client.unsafe('CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions');
+    await seed(client, {});
+    await client.unsafe(WORLD_DB_DDL);
+    await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, deliveryBoardWorld());
+    const counted = countPoolerBytes(client);
+    const db = d1Compat(() => counted);
+    let bytes = 0;
+    const log = vi.spyOn(console, 'log').mockImplementation((m: unknown) => {
+      const line = m as { msg?: string; table?: string; bytes?: number };
+      if (line?.msg === 'pooler-bytes') { bytes += line.bytes!; tables.add(line.table!); }
+    });
+    const tables = new Set<string>();
+    const read = async (qs: string, packed: 'on' | 'off') => {
+      bytes = 0;
+      const r = await runBoard(deliveryPlanningBoardHandler, 'office', qs, 'sql', deliveryBoardWorld(), undefined, db, { DB_PACKED: packed });
+      expect([qs, packed, r.status]).toEqual([qs, packed, 200]);
+      return { body: instants(r.body), bytes };
+    };
+    warnings.length = 0;
+    h.client = counted;
+    const sizes: Array<[string, number, number]> = [];
+    try {
+      for (const qs of ['?band=1&page=0', '?band=3&page=0', '?counts_only=1', '?state=OPEN']) {
+        const plain = await read(qs, 'off');
+        const packed = await read(qs, 'on');
+        expect(packed.body, qs).toEqual(plain.body);
+        sizes.push([qs, plain.bytes, packed.bytes]);
+      }
+    } finally {
+      log.mockRestore();
+      h.client = client;
+    }
+    expect(warnings).toEqual([]);
+    for (const [qs, plain, packed] of sizes) expect(packed, qs).toBeLessThan(plain / 2);
+  }, 300_000);
+
   test('counts_only on a production-size board: the same counts as the board, from at most 831 kB of query results', async () => {
     await seed(client, {});
     await client.unsafe(WORLD_DB_DDL);
