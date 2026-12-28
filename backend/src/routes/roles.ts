@@ -11,7 +11,7 @@ import {
 } from "../services/pageAccess";
 import { requirePermission, requirePermissionOrSalesDirector } from "../middleware/auth";
 import { audit } from "../services/audit";
-import { bustMembersOf, bustUserSessions } from "../services/sessionCache";
+import { bustMembersOf } from "../services/sessionCache";
 import { getDb } from "../db/client";
 import { roles, users, role_page_access } from "../db/schema";
 import { eq, sql } from "drizzle-orm";
@@ -287,21 +287,17 @@ app.patch("/:id/page-access", requirePermission("roles.manage"), async (c) => {
     );
   });
 
-  const members = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.role_id, id));
-  for (const m of members) await bustUserSessions(c.env, m.id);
+  const memberCount = await bustMembersOf(c.env, "role_id", id);
 
   await audit(c, {
     action: "role.page_access.update",
     entityType: "role",
     entityId: id,
     summary: `Updated page access for role #${id} (${wanted.size} pages)`,
-    meta: { pages: wanted.size, members: members.length },
+    meta: { pages: wanted.size, members: memberCount },
   });
 
-  return c.json({ ok: true, pages: wanted.size, members: members.length });
+  return c.json({ ok: true, pages: wanted.size, members: memberCount });
 });
 
 export default app;

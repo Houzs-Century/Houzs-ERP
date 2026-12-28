@@ -2,6 +2,7 @@ import type { Env } from "../types";
 import type { AuthUser } from "./auth";
 import { revokeUser } from "./session-revocation";
 import { isStoredTokenKey, storedTokenKey } from "./storedToken";
+import { FRESH_READ_ANY_DB } from "../scm/lib/pgrest-sql";
 
 
 const TTL_SECONDS = 60;
@@ -67,7 +68,7 @@ export async function bustMembersOf(
   column: "role_id" | "position_id" | "department_id",
   id: number,
 ): Promise<number> {
-  const rows = await env.DB.prepare(`SELECT id FROM users WHERE ${column} = ?`)
+  const rows = await env.DB.prepare(`SELECT id FROM users WHERE ${FRESH_READ_ANY_DB} AND ${column} = ?`)
     .bind(id)
     .all<{ id: number }>();
   const ids = (rows.results ?? []).map((r) => Number(r.id));

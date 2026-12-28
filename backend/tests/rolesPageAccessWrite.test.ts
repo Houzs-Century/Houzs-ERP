@@ -68,7 +68,7 @@ describe("PATCH /api/roles/:id/page-access — write contract", () => {
   });
 
   test("busts every member session so the change lands on the next request", () => {
-    expect(h).toContain("bustUserSessions");
+    expect(h).toContain('bustMembersOf(c.env, "role_id", id)');
   });
 });
 

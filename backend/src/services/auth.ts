@@ -20,6 +20,7 @@ import { sidFor, revokeSession } from "./session-revocation";
 import { positionGrantsWildcard } from "./positionPolicy";
 import { policyRowFromDb, type PositionPolicyRow } from "./positionPolicyRows";
 import { addStoreReviewReads } from "./storeReviewRole";
+import { FRESH_READ_ANY_DB } from "../scm/lib/pgrest-sql";
 
 
 const PBKDF2_ITERATIONS = 100_000;
@@ -433,7 +434,7 @@ async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
   let roleRows: Array<{ page_key: string; level: string }> = [];
   if (!permissionsSet.has("*")) {
     const pageRows = await env.DB.prepare(
-      `SELECT page_key, level FROM role_page_access WHERE role_id = ? ORDER BY page_key`,
+      `SELECT page_key, level FROM role_page_access WHERE ${FRESH_READ_ANY_DB} AND role_id = ? ORDER BY page_key`,
     )
       .bind(row.role_id)
       .all<{ page_key: string; level: string }>();
@@ -458,7 +459,7 @@ async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
   let positionCapabilities: string[] = [];
   if (row.position_id != null && !permissionsSet.has("*")) {
     const capRows = await env.DB.prepare(
-      `SELECT capability FROM position_capabilities WHERE position_id = ? ORDER BY capability`,
+      `SELECT capability FROM position_capabilities WHERE ${FRESH_READ_ANY_DB} AND position_id = ? ORDER BY capability`,
     )
       .bind(row.position_id)
       .all<{ capability: string }>();
@@ -549,7 +550,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
        LEFT JOIN position_policy pp ON pp.position_id = u.position_id
        LEFT JOIN departments d ON d.id = u.department_id
        LEFT JOIN users iu ON iu.id = s.impersonator_user_id
-       WHERE s.token IN (?, ?)`
+       WHERE ${FRESH_READ_ANY_DB} AND s.token IN (?, ?)`
     )
       .bind(...tokenPair)
       .first<SessionAuthority>(),
@@ -558,7 +559,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
          SELECT u.id AS user_id, u.role_id, u.manager_id, u.position_id
          FROM sessions s
          JOIN users u ON u.id = s.user_id
-         WHERE s.token IN (?, ?)
+         WHERE ${FRESH_READ_ANY_DB} AND s.token IN (?, ?)
        )
        SELECT 'brand' AS kind, 'self' AS owner_key,
               ub.brand AS item_key, '' AS item_value
@@ -656,7 +657,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
        LEFT JOIN positions p ON p.id = u.position_id
        LEFT JOIN position_policy pp ON pp.position_id = u.position_id
        LEFT JOIN departments d ON d.id = u.department_id
-       WHERE s.token IN (?, ?)`
+       WHERE ${FRESH_READ_ANY_DB} AND s.token IN (?, ?)`
     )
       .bind(...tokenPair)
       .first<any>();

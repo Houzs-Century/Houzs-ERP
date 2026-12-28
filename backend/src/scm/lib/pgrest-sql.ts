@@ -177,6 +177,11 @@ export class SqlFilterRecorder {
  *  the page it sits above after a save. now() is evaluated once per statement. */
 export const FRESH_READ = 'now() IS NOT NULL';
 
+/** FRESH_READ for statements that also run on the D1 test database, which has no
+ *  now(). Every read that decides who is signed in, or with which rights, needs
+ *  it: a cached row would be signed into a new 8-hour pass after a revocation. */
+export const FRESH_READ_ANY_DB = 'CURRENT_TIMESTAMP IS NOT NULL';
+
 /** Run a PostgREST filter closure and return its WHERE (without the keyword). */
 export function whereOf(apply: (q: SqlFilterRecorder) => unknown, p: SqlParams): string {
   const rec = new SqlFilterRecorder(p);
