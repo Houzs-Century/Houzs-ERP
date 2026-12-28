@@ -1,7 +1,7 @@
 /* HC-0197: a 64-customer blast in one request ran past the 30 s deadline. The
    modal now sends SEND_CHUNK customers per request, a failed request fails only
    its own customers, and only the rows that went out are handed back. */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, test, vi } from 'vitest';
 import type { PlanningOrder } from '../lib/delivery-planning-queries';
@@ -45,5 +45,17 @@ describe('SendDeliveryMessageModal sends in chunks', () => {
     const sent = (onSent.mock.calls[0]![0] as PlanningOrder[]).map((o) => o.so_doc_no);
     expect(sent).toEqual([...bodies[0]!, ...bodies[2]!]);
     expect(await screen.findByText(/Failed 10: .*\(That took too long\.\)/)).toBeTruthy();
+  });
+
+  test('Postage Confirm goes to an SO whose accessories have no lorry date; a dated message does not', () => {
+    const left = { ...row(1), split_part: 'balance', customer_delivery_date: null, effective_delivery_date: null } as PlanningOrder;
+    const show = (kind: 'postage' | 'delivery') => render(
+      <QueryClientProvider client={new QueryClient()}><NotifyProvider><SendDeliveryMessageModal rows={[left]} kind={kind} onClose={vi.fn()} /></NotifyProvider></QueryClientProvider>,
+    );
+    show('postage');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send 1 message' }).disabled).toBe(false);
+    cleanup();
+    show('delivery');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send 0 messages' }).disabled).toBe(true);
   });
 });

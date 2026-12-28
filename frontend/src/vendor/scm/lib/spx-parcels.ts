@@ -52,7 +52,7 @@ export function measured({ kg, size }: Measures): Measured | { problem: string }
 
 export const linesOf = (so: ReadySo, p: Pick<ParcelPlan, 'lineIds'>): ReadyLine[] => so.lines.filter((l) => p.lineIds.includes(l.soItemId));
 export const itemName = (l: Pick<ReadyLine, 'description' | 'itemCode'>): string => l.description?.trim() || l.itemCode;
-export const itemsText = (lines: readonly ReadyLine[]): string => lines.map((l) => `${itemName(l)} x${l.qty}`).join(', ');
+export const itemsText = (lines: readonly Pick<ReadyLine, 'description' | 'itemCode' | 'qty'>[]): string => lines.map((l) => `${itemName(l)} x${l.qty}`).join(', ');
 export const valueOf = (lines: readonly ReadyLine[]): number => lines.reduce((sum, l) => sum + l.valueSen, 0);
 export const warehousesOf = (lines: readonly ReadyLine[]): string[] => [...new Set(lines.map((l) => l.warehouseName ?? '-'))];
 export const shipToReady = (so: Pick<ReadySo, 'state' | 'postcode'>): string => [so.state, so.postcode].filter(Boolean).join(' ') || '-';

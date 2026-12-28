@@ -30,7 +30,7 @@ import { ToastProvider } from "../hooks/useToast";
 const mount = (showSoNote: boolean) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <ToastProvider><MemoryRouter><NotifyProvider><ConfirmProvider>
-      <MobileDeliveryPlanning showSoNote={showSoNote} onBack={() => {}} completedDoNumber={null} />
+      <MobileDeliveryPlanning onPostage={null} showSoNote={showSoNote} onBack={() => {}} completedDoNumber={null} />
     </ConfirmProvider></NotifyProvider></MemoryRouter></ToastProvider>
   </QueryClientProvider>,
 );
@@ -57,5 +57,26 @@ describe("SO Note in the phone order detail (owner 2026-12-22: office only)", ()
     await openDetail(false, "Use the service lift");
     expect(screen.queryByText("SO Note")).toBeNull();
     expect(screen.queryByText("Use the service lift")).toBeNull();
+  });
+});
+
+describe("the way into Postage Planning", () => {
+  it("is on the office entry only", async () => {
+    orders = [];
+    const onPostage = vi.fn();
+    const at = (open: (() => void) | null) => render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ToastProvider><MemoryRouter><NotifyProvider><ConfirmProvider>
+          <MobileDeliveryPlanning onPostage={open} showSoNote={open !== null} onBack={() => {}} completedDoNumber={null} />
+        </ConfirmProvider></NotifyProvider></MemoryRouter></ToastProvider>
+      </QueryClientProvider>,
+    );
+    at(onPostage);
+    fireEvent.click(await screen.findByRole("button", { name: "Postage Planning" }));
+    expect(onPostage).toHaveBeenCalledOnce();
+    cleanup();
+    at(null);
+    await screen.findByText("No stops on today's run.");
+    expect(screen.queryByText("Postage Planning")).toBeNull();
   });
 });

@@ -115,7 +115,7 @@ export function DpBoardLab() {
                   regionTabs={regionTabs}
                   activeRegion="ALL"
                   onRegionChange={noop}
-                  stateTabs={{ activeState: "ALL", onStateChange: noop }}
+                  stateTabs={{ activeState: "ALL", postageCount: null, onStateChange: noop }}
                   selectedKeys={sel}
                   onToggle={(k) => setSel((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; })}
                   onToggleAll={(keys, all) => setSel((p) => { const n = new Set(p); for (const k of keys) { if (all) n.delete(k); else n.add(k); } return n; })}

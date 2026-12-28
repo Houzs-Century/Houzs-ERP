@@ -54,7 +54,7 @@ function Harness({ initialState, orders }: { initialState: string; orders: Plann
     regionTabs: [{ key: "ALL", label: "All" }] as unknown as DeliveryPlanningBoardProps["regionTabs"],
     activeRegion: "ALL",
     onRegionChange: () => {},
-    stateTabs: { activeState, onStateChange: setActiveState },
+    stateTabs: { activeState, postageCount: null, onStateChange: setActiveState },
     selectedKeys,
     onToggle: () => {},
     onToggleAll: () => {},
