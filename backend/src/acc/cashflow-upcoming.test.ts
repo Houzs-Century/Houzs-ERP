@@ -164,6 +164,15 @@ describe('suppliers and trade finance', () => {
     expect(allBilled).toEqual([]);
   });
 
+  test("a supplier's rebate off the month's purchases stays as planned, before or after the figure its bills come off", () => {
+    const rebate = purchase('2027-02', -6_000);
+    const planned = { ...purchase('2027-02', 60_000), fromYm: C };
+    const left = (legs: CashLeg[]) => purchasesStillPlanned(legs, { currentYm: C, purchaseCodes: new Set(['601-0001']), now: [], billed: () => 38_000 }).map((l) => [l.sen, l.note]);
+    const kept = [-6_000, 'Dec 2026 Forecast P&L'];
+    const less = [22_000, 'Dec 2026 Forecast P&L · less RM 380.00 of its bills of the month, paid or due in it'];
+    expect([left([planned, rebate]), left([rebate, planned])]).toEqual([[less, kept], [kept, less]]);
+  });
+
   test("the month's trade finance plan as it is; nothing of another month", () => {
     const tf = [leg('460-0009', 30_000, { source: 'tf', flow: 'in', key: '460-0009:PLAN' }), leg('460-0009', 10_000, { source: 'tf' }), leg('460-0009', 30_000, { source: 'tf', ym: '2027-02' })];
     expect(run({ tf, pnl: [leg(RENT, 5_000, { ym: '2027-01' })] }).legs.map((l) => [l.flow, l.key, l.sen])).toEqual([['in', '460-0009:PLAN', 30_000], ['out', '460-0009', 10_000]]);

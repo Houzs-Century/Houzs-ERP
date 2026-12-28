@@ -39,6 +39,8 @@
 // own REPORT_BLOCKS, so the two can never file a section apart.
 // ----------------------------------------------------------------------------
 
+import { ofBp, workRebates, type RebateKind, type RebateTerms, type WorkedRebates } from './forecast-rebates';
+
 export type ForecastCell = { bp: number } | { amtSen: number };
 /** One month's keyed lines: account code → the cell. A line not keyed is not a line. */
 export type ForecastLines = Record<string, ForecastCell>;
@@ -352,7 +354,8 @@ function totalsOf(sum: (key: ForecastBlockKey) => number): ForecastTotals {
 // keyed as a % is of the month's Performance sales. The fairs' transport fee —
 // a rate of their sales for delivery — is no line: delivery is Operation's and
 // Logistics' own cost, in their averages, which the 7% the selling department
-// pays them covers.
+// pays them covers. A supplier's rebates, no account's, follow the month's
+// mattress and sofa cost (owner 2026-12-28, costRebates).
 //
 // By department (departmentMonthFigures), as the Department P&L splits
 // Performance: the fairs' lines are the selling department's, their setup and
@@ -409,7 +412,8 @@ export type FairForecast = {
 /** The accounts each kind of fairs' line stands in for. */
 export type FairStandIns = Partial<Record<FairStandIn, string[]>>;
 export type FairFigure = { key: FairLineKey; label: string; block: ForecastBlockKey; amountSen: number };
-/** A figure that is no account's (a supplier's rebate, estimated), at its 3-month average. */
+/** A figure that is no account's (a supplier's rebate, estimated): worked out for the month (costRebates), else at its
+    3-month average. */
 export type AverageFigure = { id: string; label: string; block: ForecastBlockKey; amountSen: number };
 export type PerformanceFigures = ForecastFigures & { fairs: FairFigure[]; figures: AverageFigure[]; events: number; estimated: number };
 
@@ -423,7 +427,8 @@ export const NO_DEPARTMENT = 'none';
     average goes to; the figures that are no account's, by column; the charges between departments,
     each a rate of the month's sales excluding service (`bp`) or, with no rate, its average;
     `salesShares`: the fairs' lines that move with the sales, each as a share in basis points of
-    the selling department's sales excluding service over those months. */
+    the selling department's sales excluding service over those months; `rebates`: the suppliers'
+    rebates, the selling department's, in none of the averages. */
 export type ForecastDepartments = {
   months: string[];
   columns: Array<{ key: string; label: string }>;
@@ -434,7 +439,18 @@ export type ForecastDepartments = {
   figures: Array<{ id: string; label: string; block: ForecastBlockKey; column: string; averageSen: number }>;
   between: Array<{ id: string; label: string; payer: string; payee: string; bp: number | null; averageSen: number }>;
   salesShares: Partial<Record<FairLineKey, number>>;
+  rebates: CostRebate[];
 };
+/** A supplier's rebates in the Performance view (owner 2026-12-28: by the month's own mattress cost), each kind on its line:
+    its terms, the goods bought from it in basis points of the fairs' mattress & sofa cost, and its display discount in basis
+    points of those goods, both as over the months averaged. */
+export type CostRebate = RebateTerms & { costBp: number; displayBp: number; lines: Array<{ id: string; label: string; kind: RebateKind }> };
+/** A month's rebates on its mattress & sofa cost; `sen`: what each kind comes to. */
+export const costRebates = (rebates: readonly CostRebate[], costSen: number): Array<CostRebate & WorkedRebates & { sen: Record<RebateKind, number> }> =>
+  rebates.map((r) => {
+    const worked = workRebates(r, ofBp(costSen, r.costBp));
+    return { ...r, ...worked, sen: { sponsor: worked.sponsorSen, sales: worked.salesSen, display: ofBp(worked.goodsSen, r.displayBp) } };
+  });
 /** An HQ team's part of a payroll account's 3-month average in G&A, under the key its row goes by on the Department P&L. */
 export type ForecastTeam = { key: string; label: string; code: string; averageSen: number };
 /** The averages the company's view takes. */
@@ -738,13 +754,16 @@ export function departmentMonthFigures(
     return [{ ...line, keyed: keyed ? 'amount' : line.keyed, amountSen: whole.sen, bp: whole.bp, typed: whole.typed, systemSen: whole.systemSen }];
   });
 
-  const averages = new Map<string, { label: string; block: ForecastBlockKey; by: Record<string, number> }>();
+  const usual = new Map<string, { label: string; block: ForecastBlockKey; by: Record<string, number> }>();
   for (const f of d.figures) {
-    const cur = averages.get(f.id) ?? { label: f.label, block: f.block, by: {} };
+    const cur = usual.get(f.id) ?? { label: f.label, block: f.block, by: {} };
     cur.by[f.column] = (cur.by[f.column] ?? 0) + f.averageSen;
-    averages.set(f.id, cur);
+    usual.set(f.id, cur);
   }
-  const figures = [...averages].flatMap(([id, f]): Array<AverageFigure & TypedMark> => {
+  for (const r of costRebates(d.rebates, fairs.find((x) => x.key === 'cogs_matt_sofa')?.amountSen ?? 0)) {
+    for (const l of r.lines) usual.set(l.id, { label: l.label, block: 'otherIncome', by: { [d.selling]: r.sen[l.kind] } });
+  }
+  const figures = [...usual].flatMap(([id, f]): Array<AverageFigure & TypedMark> => {
     const parts = partsOf(f.by, ownOf(typed, LINE_ID.figure(id)), salesSen);
     const figure = (p: DepartmentPart) => ({ id, label: f.label, block: f.block, amountSen: p.sen, typed: p.typed, systemSen: p.systemSen, bp: p.bp });
     for (const [key, p] of parts) at(key).figures.push(figure(p));

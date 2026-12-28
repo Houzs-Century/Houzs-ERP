@@ -11,7 +11,9 @@
 //     row (accounts.pms_row, the same mapping that fills the event page) but the
 //     transport fee's, which the fairs carry no line for (owner 2026-12-11); the
 //     accounts the Department P&L's merchandise rate replaces
-//     (acc_department_settings.charges).
+//     (acc_department_settings.charges);
+//   · the suppliers' rebate terms (acc_department_settings.supplier_rebates) and
+//     the purchase lines the accessories are on, no part of what they follow.
 //
 // Every read names the company.
 // ----------------------------------------------------------------------------
@@ -19,6 +21,7 @@
 import { parsePlan } from './department-rows';
 import { parseChargeAccounts } from './department-charges';
 import { isPmsRow } from './event-accounts';
+import { isAccessoryGroup, parseSupplierRebates, type SupplierRebateRule } from './supplier-rebates';
 import { blockOfSection, type FairStandIn, type FairStandIns, type ForecastAccount } from '../shared/forecast-pnl';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the PostgREST client is untyped here, as in the accounting routes that pass it
@@ -30,6 +33,8 @@ export type FairSetup = {
   pmsRows: Array<{ account_code: string; pms_row: string | null }>;
   goods: string[];
   merchandise: string[];
+  rebateRules: SupplierRebateRule[];
+  accessories: string[];
 };
 
 /** Whether the company sells at fairs: its Department P&L plan sells through Exhibition
@@ -40,23 +45,27 @@ export async function loadSellsAtFairs(sb: Sb, companyId: number): Promise<{ ok:
   return { ok: true, sellsAtFairs: parsePlan((data as { plan?: unknown } | null)?.plan).selling === 'exhibition' };
 }
 
-/** The setup the stand-ins are worked out from. A failed read says which. */
+/** The setup the stand-ins and the suppliers' rebates are worked out from. A failed read says which. */
 export async function loadFairSetup(sb: Sb, companyId: number): Promise<({ ok: true } & FairSetup) | { ok: false; reason: string }> {
   const [set, chart, bound] = await Promise.all([
-    sb.from('acc_department_settings').select('plan, charges').eq('company_id', companyId).maybeSingle(),
+    sb.from('acc_department_settings').select('plan, charges, supplier_rebates').eq('company_id', companyId).maybeSingle(),
     sb.from('accounts').select('account_code, pms_row').eq('company_id', companyId),
-    sb.from('acc_item_group_accounts').select('purchase_account').eq('company_id', companyId),
+    sb.from('acc_item_group_accounts').select('group_code, purchase_account').eq('company_id', companyId),
   ]);
   if (set.error) return { ok: false, reason: `Department P&L settings: ${failed(set.error)}` };
   if (chart.error) return { ok: false, reason: `chart of accounts: ${failed(chart.error)}` };
   if (bound.error) return { ok: false, reason: `item groups: ${failed(bound.error)}` };
-  const s = set.data as { plan?: unknown; charges?: unknown } | null;
+  const s = set.data as { plan?: unknown; charges?: unknown; supplier_rebates?: unknown } | null;
+  const groups = ((bound.data ?? []) as Array<{ group_code: string | null; purchase_account: string | null }>)
+    .map((b) => ({ group: String(b.group_code ?? ''), account: String(b.purchase_account ?? '').trim() })).filter((b) => b.account !== '');
   return {
     ok: true,
     sellsAtFairs: parsePlan(s?.plan).selling === 'exhibition',
     pmsRows: ((chart.data ?? []) as Array<{ account_code: string; pms_row: string | null }>).filter((r) => r.pms_row != null && r.pms_row !== ''),
-    goods: [...new Set(((bound.data ?? []) as Array<{ purchase_account: string | null }>).map((b) => String(b.purchase_account ?? '').trim()).filter((c) => c !== ''))],
+    goods: [...new Set(groups.map((b) => b.account))],
     merchandise: parseChargeAccounts(s?.charges).merchandise,
+    rebateRules: parseSupplierRebates(s?.supplier_rebates),
+    accessories: [...new Set(groups.filter((b) => isAccessoryGroup(b.group)).map((b) => b.account))],
   };
 }
 

@@ -20,7 +20,7 @@ const forecast = (o: Partial<CashFlowForecast> = {}): CashFlowForecast => ({
   ],
   measured: { from: '2026-08-01', to: '2026-10-31' },
   receiptMix: [{ kind: 'DEP', months: 0, pct: 100 }],
-  flagged: [], nonCash: [], docs: null, tf: null, books: null,
+  flagged: [], nonCash: [], rebated: [], docs: null, tf: null, books: null,
   collection: { from: '2026-11', measured: null, months: [], fairs: false, reason: null }, current: null,
   ...o,
 });
@@ -89,6 +89,13 @@ describe('the P&L forecast beside the months', () => {
     expect(note).not.toContain('Supplier 12');
     expect(forecastNote(forecast())).not.toContain('No payment term');
     expect(forecastNote(forecast())).not.toContain('Orders & bills');
+  });
+
+  /* Owner 2026-12-28. */
+  it("a supplier's rebates in the Forecast P&L are said to come off what it is paid; without any, nothing is said", () => {
+    expect(forecastNote(forecast({ rebated: ['REBATE CO'] })))
+      .toContain("The rebates of REBATE CO, other income in the Forecast P&L, are not received as money: they come off what the supplier is paid for the month's purchases.");
+    expect(forecastNote(forecast())).not.toContain('rebates');
   });
 
   const measured = { from: '2026-08-01', to: '2026-10-31', depositSen: 636, ordersSen: 1000, settlementSen: 340, salesSen: 1000, depositBp: 6360, settlementBp: 3400 };

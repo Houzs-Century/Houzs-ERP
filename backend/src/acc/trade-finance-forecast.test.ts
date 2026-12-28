@@ -91,6 +91,16 @@ describe('the plan', () => {
     })).toEqual({ A: { '2026-11': { billSen: 10, forecastSen: 0 }, '2026-12': { billSen: 20, forecastSen: 30 } } });
   });
 
+  test("a supplier's rebate comes off its dues of the month, so less is drawn for it", () => {
+    const dues = supplierDues({
+      currentYm: '2026-11', lastYm: '2027-10', chosen: new Set(['A']), bills: [{ supplierId: 'A', ym: '2026-12', sen: 20_000 }, { supplierId: 'A', ym: '2027-01', sen: -500 }],
+      forecast: [{ supplierId: 'A', ym: '2026-12', sen: 30_000 }, { supplierId: 'A', ym: '2026-12', sen: -4_000 }, { supplierId: 'B', ym: '2026-12', sen: -9_000 }],
+    });
+    expect(dues).toEqual({ A: { '2026-12': { billSen: 20_000, forecastSen: 26_000 } } });
+    const { schedule } = tfPlan({ ...base, open: [], dues, off: {} }, months);
+    expect(schedule.map((m) => [m.drawSen, m.repaySen])).toEqual([[0, 0], [46_000, 0], [0, 0], [0, 46_000], [0, 0]]);
+  });
+
   const brief = (legs: CashLeg[]) => legs.map((l) => `${l.ym} ${l.flow} ${l.key} ${l.sen}`).sort();
   const base = {
     currentYm: '2026-11', facility: { code: '460-0009', name: 'TRADE FINANCE - SAMPLE BANK', lender: 'SAMPLE BANK' },

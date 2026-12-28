@@ -257,6 +257,7 @@ export function forecastNote(forecast: CashFlowForecast, byParty: boolean): stri
     ...(forecast.docs ? docsNote(forecast.docs) : []),
     ...salesNote(forecast),
     'Each supplier’s part of a purchase line is paid after its payment term; Other, a supplier without a term and a line no supplier billed lately, a month later.',
+    ...(forecast.rebated.length > 0 ? [`The rebates of ${named(forecast.rebated)}, other income in the Forecast P&L, are not received as money: they come off what the supplier is paid for the month's purchases.`] : []),
     'Salaries are paid the month after; every other line in its month. Capex & financing keyed on this page is in its month, on its own account.',
     ...(forecast.books ? booksNote(forecast.books, forecast.measured, byParty) : []),
     'A month after this one shows the forecasts alone; its Balance b/f runs on from the month before.',

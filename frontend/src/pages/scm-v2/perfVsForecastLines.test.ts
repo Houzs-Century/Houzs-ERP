@@ -59,7 +59,7 @@ const FAIRS: FairMonth[] = [{
 const REPLACED = standInCodes(STAND_INS);
 const DEPTS: ForecastDepartments = {
   months: ['2026-06', '2026-07', '2026-08'], columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'operation', label: 'Operation' }, { key: 'ga', label: 'G&A' }],
-  selling: 'exhibition', setupDismantle: null, lines: {}, homes: {}, figures: [], between: [], salesShares: {},
+  selling: 'exhibition', setupDismantle: null, lines: {}, homes: {}, figures: [], between: [], salesShares: {}, rebates: [],
 };
 const side = (months: string[]) => forecastSideOf(months, GRID, {}, {}, ACCOUNTS, NO_PURCHASES, FAIRS, REPLACED, DEPTS, {});
 const read = (period: string | null, months: string[]): PerfForecastRead => ({ period, perf, forecast: side(months) });

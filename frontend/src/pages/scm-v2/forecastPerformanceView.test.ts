@@ -25,6 +25,7 @@ const DEPTS: ForecastDepartments = {
   figures: [],
   between: [],
   salesShares: {},
+  rebates: [],
 };
 const FAIRS: FairMonth[] = [{ month: '2026-12', events: 1, estimated: 0, amounts: { sales: 1_000_000 } }];
 

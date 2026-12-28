@@ -5,7 +5,8 @@
    fairs' costs come from the Performance view on their own delays, in place of the Forecast P&L lines they stand for;
    a month before the current one keeps the receipts mix; a company without the Performance view stands a month's
    deposits on its typed sales (「有的话就跟着手打这些」); without the worked-out figures nothing changes and the answer
-   says why; the rates table takes the vouchers' write key, the next 12 months, and refuses a bad cell by name.
+   says why; the rates table takes the vouchers' write key, the next 12 months, and refuses a bad cell by name; a
+   supplier's rebates of the Forecast P&L (owner 2026-12-28) come off what it is paid, never in as money.
    Real handlers, fake PostgREST; the books' long reads (the worked-out forecast, the whole Cash Flow, the fairs) stood
    in. Made-up figures. */
 import { Hono } from 'hono';
@@ -32,13 +33,14 @@ vi.mock('../src/scm/routes/accounting-rp', async (importOriginal) => ({
   loadDocTotals: (...a: unknown[]) => docsRead(...a),
 }));
 const {
-  buildBalanceSheetForecast, cashFlowForecastHandler, clearCashFlowForecastCache, collectionRatesGetHandler, collectionRatesPutHandler,
+  buildBalanceSheetForecast, cashFlowForecastHandler, clearCashFlowForecastCache, collectionRatesGetHandler, collectionRatesPutHandler, tfGetHandler,
 } = await import('../src/scm/routes/accounting-cashflow-forecast');
 const { loadCountedForecast } = await import('../src/scm/routes/accounting-forecast');
 const { clearAutoCache } = await import('../src/scm/lib/forecast-auto');
 const { clearCollectionBooks } = await import('../src/scm/routes/accounting-cashflow-rates');
 type Payload = import('../src/scm/routes/accounting-cashflow-forecast').CashFlowForecastPayload;
 type RatesPayload = import('../src/scm/routes/accounting-cashflow-forecast').CollectionRatesPayload;
+type TfPayload = import('../src/scm/routes/accounting-cashflow-forecast').TfPayload;
 
 const CO = 1;
 const acc = (code: string, name: string, type: string, section: string, over: Row = {}): Row =>
@@ -71,7 +73,7 @@ const INPUTS: AutoInputs = {
   },
   newOrders: { '2026-11': 3_000_000, '2026-12': 2_000_000 },
   newOrdersFrom: 'performance',
-  profile: { salesWeights: {}, bp: {}, averageSen: {} },
+  profile: { salesWeights: {}, bp: {}, averageSen: {}, rebates: [] },
 };
 const row = (key: string, totalSen: number, group?: string): Row => ({ key, code: '300-0000', name: key, cells: {}, totalSen, ...(group ? { group: { id: group, label: group } } : {}) });
 /* The Cash Flow over the window: Deposit 1,908,000 (cash and card), Settlement 1,700,000; a refund and other money are neither. */
@@ -87,7 +89,7 @@ const FAIRS: FairMonth[] = [
   { month: '2026-12', events: 1, estimated: 1, amounts: { sales: 2_000_000, rental: 200_000 } },
 ];
 
-function harness(perms: string[] = ['scm.payment_voucher.post'], rates: Row[] = [], forecast: Row[] = FORECAST) {
+function harness(perms: string[] = ['scm.payment_voucher.post'], rates: Row[] = [], forecast: Row[] = FORECAST, more: Record<string, Row[]> = {}) {
   const sb = fakeSb({
     accounts: ACCOUNTS.map((r) => ({ ...r })),
     acc_item_group_accounts: [],
@@ -100,6 +102,7 @@ function harness(perms: string[] = ['scm.payment_voucher.post'], rates: Row[] = 
     mfg_sales_orders: [],
     mfg_sales_order_payments: [],
     acc_cashflow_rates: rates.map((r) => ({ ...r })),
+    ...more,
   });
   const app = new Hono();
   app.use('*', async (c, next) => {
@@ -113,6 +116,7 @@ function harness(perms: string[] = ['scm.payment_voucher.post'], rates: Row[] = 
   app.get('/accounting/reports/cash-flow-forecast', cashFlowForecastHandler as never);
   app.get('/accounting/reports/cash-flow-forecast/rates', collectionRatesGetHandler as never);
   app.put('/accounting/reports/cash-flow-forecast/rates', collectionRatesPutHandler as never);
+  app.get('/accounting/reports/cash-flow-forecast/tf', tfGetHandler as never);
   return { app, sb };
 }
 /** An env the worked-out forecast is read with (its reads are stood in). */
@@ -251,6 +255,67 @@ describe("a company without the Performance view (owner 2026-12-22: 「我现在
     const { app } = harness();
     const p = await get(app, 'from=2026-11&to=2026-11');
     expect(p.collection.months.map((m) => [m.month, m.newOrdersSen, m.onTypedSales])).toEqual([['2026-11', 3_000_000, false], ['2026-12', 2_000_000, false]]);
+  });
+});
+
+/* Owner 2026-12-28. December buys 200,000.00 of bedding from a NET 60 supplier; at 12% of nine tenths and 4% of eight
+   tenths of it, its rebates are 28,000.00, beside 1,000.00 a month of other sponsorship on the same line. */
+describe("a supplier's rebates in the Forecast P&L's other income", () => {
+  const REBATE = {
+    supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1200, salesTiers: [{ fromSen: 16_000_000, bp: 400 }], sponsorOnBp: 9000, salesOnBp: 8000,
+    supplierId: 'sup-r', account: '591-0000', goods: ['601-0001'],
+  };
+  const TF = '460-0009';
+  const world = () => harness(undefined, [], [
+    { company_id: CO, month: '2026-12', lines: { '500-0001': { amtSen: 80_000_000 } }, suppliers: { '601-0001': { 'sup-r': { bp: 2500 } } }, auto_fill: true },
+  ], {
+    accounts: [
+      ...ACCOUNTS, acc('500-0001', 'SALES OF BEDDING', 'INCOME', 'SALES'), acc('601-0001', 'PURCHASES OF BEDDING', 'EXPENSE', 'COST OF GOODS SOLD'),
+      acc('591-0000', 'SPONSORSHIP', 'INCOME', 'OTHER INCOMES'),
+      acc('400-0000', 'TRADE CREDITORS', 'LIABILITY', 'CURRENT LIABILITIES'), acc(TF, 'TRADE FINANCE - SAMPLE BANK', 'LIABILITY', 'CURRENT LIABILITIES'),
+    ],
+    acc_item_group_accounts: [{ company_id: CO, group_code: 'MATTRESS', sales_account: '500-0001', purchase_account: '601-0001' }],
+    suppliers: [{ id: 'sup-r', company_id: CO, code: '400-R001', name: 'Rebate Bedding', status: 'ACTIVE', payment_terms: 'NET 60' }],
+    acc_tf_plans: [{ company_id: CO, account_code: TF, tenor_days: null, rate_bp: 0, suppliers: ['sup-r'], off: {} }],
+  });
+  const profile = (rebates: unknown[], sponsorSen: number) => ({ ok: true, inputs: { ...INPUTS, newOrdersFrom: 'average', profile: { salesWeights: {}, bp: {}, averageSen: { '591-0000': sponsorSen }, rebates } } });
+  const total = (p: Payload, month: string, side: 'receipts' | 'payments', key: string) =>
+    (p.months.find((m) => m.month === month)?.report[side] ?? []).filter((r) => r.key === key).reduce((s, r) => s + r.totalSen, 0);
+
+  test('never come in as money: the supplier is paid that much less two months on, trade finance draws and is repaid that much less, and the answer names it', async () => {
+    autoRead.mockResolvedValue(profile([REBATE], 100_000));
+    const p = await get(world().app, 'from=2026-11&to=2026-12');
+    expect(p.rebated).toEqual(['REBATE CO']);
+    expect(total(p, '2026-12', 'receipts', '591-0000')).toBe(100_000);
+    expect(total(p, '2027-02', 'payments', '601-0001')).toBe(20_000_000 - 2_800_000);
+    expect(p.months.find((m) => m.month === '2027-02')!.report.entries.filter((e) => e.rowKey === '601-0001').map((e) => [e.party, e.sen, e.narration])).toEqual([
+      ['Rebate Bedding', 20_000_000, 'Dec 2026 Forecast P&L · paid 2 months later'],
+      ['Rebate Bedding', -2_800_000, "Dec 2026 Forecast P&L · REBATE CO's rebates, off what it is paid 2 months later"],
+    ]);
+    expect([total(p, '2027-02', 'receipts', `${TF}:PLAN`), total(p, '2027-04', 'payments', TF)]).toEqual([17_200_000, 17_200_000]);
+    const tf = (await (await world().app.request('/accounting/reports/cash-flow-forecast/tf', {}, ENV)).json()) as TfPayload;
+    expect(tf.facilities[0]!.dues).toMatchObject({ 'sup-r': { '2027-02': { billSen: 0, forecastSen: 17_200_000 } } });
+  });
+
+  test('on the Forecast Balance Sheet they are the month\'s profit and less owed for its purchases, no cash; without them nothing is said', async () => {
+    const sheets = async () => {
+      clearCashFlowForecastCache(); clearAutoCache();
+      const got = await buildBalanceSheetForecast(ENV, world().sb as never, CO, [CO], '2026-11-24', null);
+      if (!got.ok) throw new Error(got.reason);
+      return got.payload.months.map((m) => m.report);
+    };
+    autoRead.mockResolvedValue(profile([REBATE], 100_000));
+    const withThem = await sheets();
+    autoRead.mockResolvedValue(profile([], 100_000));
+    const without = await sheets();
+    const dec = (r: typeof withThem) => r.at(-1)!;
+    expect(dec(withThem).totals.earningsSen - dec(without).totals.earningsSen).toBe(2_800_000);
+    expect(dec(withThem).totals.checkSen).toBe(dec(without).totals.checkSen);
+    expect(dec(withThem).assets).toEqual(dec(without).assets);
+    const owed = (r: typeof withThem) => dec(r).liabilities.find((l) => l.code === '400-0000')?.amountSen;
+    expect([owed(withThem), owed(without)]).toEqual([17_200_000, 20_000_000]);
+    clearCashFlowForecastCache(); clearAutoCache();
+    expect((await get(world().app, 'from=2026-11&to=2026-12')).rebated).toEqual([]);
   });
 });
 

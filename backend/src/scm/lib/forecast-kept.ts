@@ -88,8 +88,8 @@ const NOTHING_TYPED: Typed = { grid: {}, suppliers: {}, drivers: {}, autoFill: {
 export function monthAsShown(
   month: string, accounts: ForecastAccount[], typed: Typed, inputs: AutoInputs | null, shares: DepartmentShares, purchases: SupplierPurchases,
 ): Pick<KeptMonth, 'figures' | 'revenue'> {
-  const base = effectiveForecast(typed.grid, typed.autoFill, typed.drivers, inputs, accounts);
-  const counted = withDepartments(base, typed.grid, typed.departments, typed.suppliers, inputs, accounts, shares);
+  const base = effectiveForecast(typed.grid, typed.autoFill, typed.drivers, inputs, accounts, typed.suppliers, purchases);
+  const counted = withDepartments(base, typed.grid, typed.departments, typed.suppliers, inputs, accounts, purchases, shares);
   const figures = actualDepartmentMonth(
     counted.grid[month] ?? {}, typed.suppliers[month] ?? {}, typed.departments[month] ?? {}, counted.usual[month] ?? {}, accounts, purchases, shares,
   );

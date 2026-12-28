@@ -6,7 +6,7 @@ import { APIProvider, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-m
 import { ChevronDown, Map as MapIcon, RefreshCw, X } from "lucide-react";
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import { useIsDarkTheme } from "../../../lib/theme";
-import { DARK_MAP_STYLES } from "../lib/fleet-map-view";
+import { DARK_MAP_STYLES, NIGHT_LAND } from "../lib/fleet-map-view";
 import { LORRY_BOX_PX, lorryBoxUrl, lorryBoxView, lorryTagText } from "../lib/lorry-icon";
 import { FLEET_LINE, dashOf, type FleetTheme, type LineStyle } from "../lib/last-mile-map-model";
 import { fmtTime, todayMY } from "../../../../../shared/src/vendor/shared/format";
@@ -22,7 +22,6 @@ const MUTED_TEXT = "var(--hz-dk-ink-secondary, rgb(65,69,57))";
 const AMBER = "rgb(161,106,46)";
 const BLUE = "#2563eb";
 const MAX_FIT_ZOOM = 16;
-const NIGHT_LAND = "#13211c";
 const NIGHT_STOP = "#0d1613";
 const DAY_STYLES: google.maps.MapTypeStyle[] = [];
 const NIGHT_STYLES: google.maps.MapTypeStyle[] = DARK_MAP_STYLES;

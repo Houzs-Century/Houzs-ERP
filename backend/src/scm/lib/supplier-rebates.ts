@@ -21,8 +21,7 @@
 // ----------------------------------------------------------------------------
 
 import { fmtMoneySen } from '../shared/format';
-
-export type RebateTier = { fromSen: number; bp: number };
+import { ofBp, tierBp, type RebateKind, type RebateTerms, type RebateTier } from '../shared/forecast-rebates';
 
 /** One supplier's terms as Finance typed them. `namedWords`: the products the sponsor rebate
     leaves out, by a word of their name. `accessoryWords`: an accessory on a bill line that
@@ -99,12 +98,15 @@ export function isDisplayDiscountLine(displayDiscountBp: number, grossSen: numbe
 export const displayPoLines = (rule: Pick<SupplierRebateRule, 'displayDiscountBp'>, poLines: readonly RebatePoLine[]): RebatePoLine[] =>
   poLines.filter((l) => isDisplayDiscountLine(rule.displayDiscountBp, l.grossSen, l.discountSen));
 
+/** True for the accessories' item group, a product's category or an account binding's. */
+export const isAccessoryGroup = (group: string): boolean => group.toUpperCase() === 'ACCESSORY';
+
 /** What the sponsor rebate makes of a bill line: a named product, an accessory (its
     product's category, or — with no product — a word of its description), or counted. */
 export function rebateLineKind(rule: Pick<SupplierRebateRule, 'namedWords' | 'accessoryWords'>, text: string, category: string | null): RebateLineKind {
   const t = text.toUpperCase();
   if (rule.namedWords.some((w) => t.includes(w))) return 'named';
-  if (category != null) return category.toUpperCase() === 'ACCESSORY' ? 'accessory' : 'counted';
+  if (category != null) return isAccessoryGroup(category) ? 'accessory' : 'counted';
   return rule.accessoryWords.some((w) => t.includes(w)) ? 'accessory' : 'counted';
 }
 
@@ -123,15 +125,6 @@ export type RebateMonth = {
   poDisplayLines: number;
   poDisplaySen: number;
 };
-
-const ofBp = (sen: number, bp: number): number => Math.round((sen * bp) / 10_000);
-
-/** The tier a month's base reaches: the highest whose threshold it meets, else none. */
-export function tierBp(tiers: readonly RebateTier[], baseSen: number): number {
-  let bp = 0;
-  for (const t of tiers) if (baseSen >= t.fromSen) bp = t.bp;
-  return bp;
-}
 
 /** Each month's estimates and the figures they stand on. */
 export function rebateMonths(
@@ -159,46 +152,49 @@ export function rebateMonths(
   });
 }
 
+/** The goods bought from the supplier over `months`, what the forecast's rebates follow: its bills less the accessories. */
+export const goodsBought = (months: readonly RebateMonth[]): number => months.reduce((s, m) => s + m.purchasesSen - m.accessorySen, 0);
+
+/** A rule as the forecast works a month out by it (shared/forecast-rebates.ts): its terms, and what each rebate was given on
+    over `months` as a share of the goods bought in them; nothing bought, none. */
+export function rebateTerms(rule: SupplierRebateRule, months: readonly RebateMonth[]): RebateTerms {
+  const goodsSen = goodsBought(months);
+  const shareBp = (pick: (m: RebateMonth) => number): number => (goodsSen > 0 ? (months.reduce((s, m) => s + pick(m), 0) / goodsSen) * 10_000 : 0);
+  return {
+    supplierCode: rule.supplierCode, label: rule.label, sponsorBp: rule.sponsorBp, salesTiers: rule.salesTiers,
+    sponsorOnBp: shareBp((m) => m.sponsorBaseSen), salesOnBp: shareBp((m) => m.salesBaseSen),
+  };
+}
+
 /** A rate in basis points, in words: 1500 → "15%", 250 → "2.5%". */
 export const bpWords = (bp: number): string => `${(bp / 100).toFixed(2).replace(/\.?0+$/, '')}%`;
 
 /** The lines a rule adds to the selling department's other income, by month. */
 export type RebateFigure = { id: string; label: string; cells: Record<string, number> };
 
-/** The kinds of line a rule adds: the sponsor rebate, the sales rebate, the display discount on the POs. */
-export const REBATE_KINDS = ['sponsor', 'sales', 'display'] as const;
-export type RebateKind = (typeof REBATE_KINDS)[number];
+/** Every kind of line a rule can add. */
+export const REBATE_KINDS: readonly RebateKind[] = ['sponsor', 'sales', 'display'];
 
 /** The keys the lines go by — what a figure opened sends back. */
 export const rebateKey = (supplierCode: string, kind: RebateKind): string => `rebate:${supplierCode}:${kind}`;
 
-export function rebateFigures(rule: SupplierRebateRule, months: readonly RebateMonth[]): RebateFigure[] {
-  const cells = (pick: (m: RebateMonth) => number) =>
-    Object.fromEntries(months.map((m) => [m.month, pick(m)] as const).filter(([, v]) => v !== 0));
+/** The lines a rule's terms add, each under its key and name. */
+export function rebateLines(rule: SupplierRebateRule): Array<{ id: string; kind: RebateKind; label: string }> {
   const tiers = rule.salesTiers.map((t) => `${bpWords(t.bp)} from ${(t.fromSen / 100).toLocaleString('en-US')}`).join(', ');
-  const out: RebateFigure[] = [];
-  if (rule.sponsorBp > 0) {
-    out.push({
-      id: rebateKey(rule.supplierCode, 'sponsor'),
-      label: `${rule.label} sponsor rebate (estimate) — ${bpWords(rule.sponsorBp)} of purchases, less ${rule.namedWords.length > 0 ? `${rule.namedWords.join(', ')} and ` : ''}accessories`,
-      cells: cells((m) => m.sponsorSen),
-    });
-  }
-  if (rule.salesTiers.length > 0) {
-    out.push({
-      id: rebateKey(rule.supplierCode, 'sales'),
-      label: `${rule.label} sales rebate (estimate) — ${tiers} of purchases less display sets`,
-      cells: cells((m) => m.salesSen),
-    });
-  }
-  if (rule.displayDiscountBp > 0) {
-    out.push({
-      id: rebateKey(rule.supplierCode, 'display'),
-      label: `${rule.label} display discount (estimate) — ${bpWords(rule.displayDiscountBp)} off the display sets on the month's POs`,
-      cells: cells((m) => m.poDisplaySen),
-    });
-  }
-  return out.filter((f) => Object.keys(f.cells).length > 0);
+  const line = (kind: RebateKind, label: string) => ({ id: rebateKey(rule.supplierCode, kind), kind, label: `${rule.label} ${label}` });
+  return [
+    ...(rule.sponsorBp > 0 ? [line('sponsor', `sponsor rebate (estimate) — ${bpWords(rule.sponsorBp)} of purchases, less ${rule.namedWords.length > 0 ? `${rule.namedWords.join(', ')} and ` : ''}accessories`)] : []),
+    ...(rule.salesTiers.length > 0 ? [line('sales', `sales rebate (estimate) — ${tiers} of purchases less display sets`)] : []),
+    ...(rule.displayDiscountBp > 0 ? [line('display', `display discount (estimate) — ${bpWords(rule.displayDiscountBp)} off the display sets on the month's POs`)] : []),
+  ];
+}
+
+const FIGURE_OF: Record<RebateKind, (m: RebateMonth) => number> = { sponsor: (m) => m.sponsorSen, sales: (m) => m.salesSen, display: (m) => m.poDisplaySen };
+/** The rule's lines with each month's estimate; one with none is left out. */
+export function rebateFigures(rule: SupplierRebateRule, months: readonly RebateMonth[]): RebateFigure[] {
+  return rebateLines(rule)
+    .map(({ id, kind, label }) => ({ id, label, cells: Object.fromEntries(months.map((m) => [m.month, FIGURE_OF[kind](m)] as const).filter(([, v]) => v !== 0)) }))
+    .filter((f) => Object.keys(f.cells).length > 0);
 }
 
 /** A display-set PO line behind the display discount, in words — what the figure opened shows. */
