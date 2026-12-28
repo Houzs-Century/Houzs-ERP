@@ -479,9 +479,6 @@ async function loadRuleFor(c: Context<{ Bindings: Env; Variables: Variables }>) 
     ruleByType.get((buildingType ?? '').trim().toLowerCase()) ?? { service: DEFAULT_SERVICE_MIN, earliest: null, latest: null };
 }
 
-/** `dayPlan` plans one day only: orders the free own lorries cannot carry that day are left over instead of
- *  rolling to a later day, runs and crew already planned that day are kept out, and roads are estimated
- *  without a paid map call. Nothing is written in either mode. */
 deliveryZones.post('/sequence-assign', async (c) => {
   const sb = c.get('supabase');
   let body: unknown;

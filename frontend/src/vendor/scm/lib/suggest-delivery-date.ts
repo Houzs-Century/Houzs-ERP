@@ -31,7 +31,8 @@ const LATER_DAYS = 30;
 const MAX_AHEAD = 210;
 
 const day = (iso: string | null | undefined): string | null => (iso ? iso.slice(0, 10) : null);
-const addDays = (iso: string, n: number): string =>
+/** An ISO day moved by `n` days. */
+export const addDays = (iso: string, n: number): string =>
   new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const daysBetween = (from: string, to: string): number =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);

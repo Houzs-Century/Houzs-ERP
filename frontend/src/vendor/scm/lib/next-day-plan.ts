@@ -1,0 +1,51 @@
+import { latestLiveDoId } from '../../../../../shared/src/lib/fleet-day/lorry-cards';
+import type { AssignedTrip } from './delivery-zones-queries';
+import type { PlanningOrder } from './delivery-planning-queries';
+import { warehouseLabel } from './warehouse-label';
+
+export type PlanWarehouse = { id: string; label: string; docNos: string[] };
+
+/** `rows` can go on a lorry now: dated for the day, on no trip yet, with a live delivery order; `warehouses` are
+ *  their orders by warehouse, the busiest first. `noDeliveryOrder` cannot be planned yet because a run's stop is
+ *  a delivery order. `onLorry` counts the day's orders already on a run. */
+export type DayPlanRows = {
+  rows: PlanningOrder[];
+  warehouses: PlanWarehouse[];
+  noDeliveryOrder: string[];
+  noWarehouse: string[];
+  onLorry: number;
+};
+
+const uniq = (docs: readonly string[]): string[] => [...new Set(docs)].sort();
+
+/** The sales-order deliveries a planner has dated for `date`, split by what can be planned now. */
+export function dayPlanRows(orders: readonly PlanningOrder[], date: string): DayPlanRows {
+  const day = orders.filter((o) => o.row_type === 'so' && o.delivery_state !== 'DELIVERED' && o.amended_delivery_date?.slice(0, 10) === date);
+  const open = day.filter((o) => !o.trip_id && o.arrangement_stage !== 'TIME_ARRANGED');
+  const hasDo = (o: PlanningOrder) => (o.split_part ? o.split_part === 'do' && !!o.row_do_id : latestLiveDoId(o) !== null);
+  const rows = open.filter((o) => hasDo(o) && o.warehouse_id);
+  const byWarehouse = new Map<string, PlanWarehouse>();
+  for (const o of rows) {
+    const id = o.warehouse_id ?? '';
+    const w = byWarehouse.get(id) ?? { id, label: warehouseLabel({ code: o.warehouse_code, name: o.warehouse_name }) ?? id, docNos: [] };
+    byWarehouse.set(id, { ...w, docNos: uniq([...w.docNos, o.so_doc_no]) });
+  }
+  return {
+    rows,
+    warehouses: [...byWarehouse.values()].sort((a, b) => b.docNos.length - a.docNos.length || a.label.localeCompare(b.label)),
+    noDeliveryOrder: uniq(open.filter((o) => !hasDo(o)).map((o) => o.so_doc_no)),
+    noWarehouse: uniq(open.filter((o) => hasDo(o) && !o.warehouse_id).map((o) => o.so_doc_no)),
+    onLorry: uniq(day.filter((o) => !open.includes(o)).map((o) => o.so_doc_no)).length,
+  };
+}
+
+/** Why this lorry, driver and stop order, in plain words. */
+export function runReasons(t: AssignedTrip): string[] {
+  const room = t.ceilingSets == null ? '' : ` of the ${t.ceilingSets} it can carry`;
+  return [
+    `${t.plate} has no run that day and can go out. These orders fill ${t.sets} set${t.sets === 1 ? '' : 's'}${room}.`,
+    t.driverName ? `${t.driverName} is this lorry's usual driver and is not on leave.` : `No driver suggested: ${t.driverNote ?? 'none is free'}. Pick one before you apply.`,
+    ...(t.sequence ? ['Stops with an earlier time limit come first, then the nearest one. Distances and times are estimates.'] : []),
+    ...(t.ungeocoded.length > 0 ? [`Address not found on the map, so place these stops yourself: ${t.ungeocoded.join(', ')}.`] : []),
+  ];
+}

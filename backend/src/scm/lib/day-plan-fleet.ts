@@ -6,11 +6,11 @@ type Named = { id: string; name: string };
 type LorryLink = { id: string; warehouse_ids: string[] | null; usual_driver_id: string | null; usual_helper_id: string | null };
 type BusyTrip = { lorry_id: string | null; driver_id: string | null; helper_1_id: string | null; helper_2_id: string | null };
 
+/** `lorries` = the warehouse's own lorries; one that cannot take a new run that day is not dispatchable and its
+ *  `status` says why. `noDriver` = why a lorry has no driver suggested. */
 export type DayFleet = {
-  /** Own lorries of the warehouse; one that cannot take a new run that day is not dispatchable and `status` says why. */
   lorries: AssignLorry[];
   helperOf: Map<string, Named>;
-  /** Why a lorry has no driver suggested. */
   noDriver: Map<string, string>;
 };
 
