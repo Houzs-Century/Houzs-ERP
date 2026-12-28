@@ -8,7 +8,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, tokenStore, passStore, onUnauthorized } from "../api/client";
+import { api, NoAnswerError, tokenStore, passStore, onUnauthorized } from "../api/client";
+import { NotOpenedError, type SignInProof } from "./notOpened";
 import { clearAll as clearApiCache } from "../api/cache";
 import { queryClient } from "../lib/queryClient";
 import { clearQuerySnapshots } from "../lib/query-persist";
@@ -46,7 +47,10 @@ interface AuthState {
   user: AuthUser | null;
   loading: boolean;
   hasUsers: boolean | null;
+  openFailed: boolean;
 }
+
+export type SessionOpen = "open" | "ended" | "failed";
 
 /** Login either completes, or stops at a 2FA challenge that needs a code. */
 export type LoginResult = { kind: "ok" } | { kind: "totp"; challenge: string };
@@ -63,6 +67,8 @@ interface AuthContextValue extends AuthState {
   canAll: (perms: readonly string[]) => boolean;
   pageAccess: (page: string) => AccessLevel;
   reload: () => Promise<void>;
+  retryOpen: () => Promise<SessionOpen>;
+  signInAsSomeoneElse: () => void;
   completePasswordChange: (current: string, next: string) => Promise<void>;
 }
 
@@ -89,28 +95,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user: null,
     loading: true,
     hasUsers: null,
+    openFailed: false,
   });
 
-  const fetchMe = useCallback(async () => {
+  const fetchMe = useCallback(async (starting = false): Promise<SessionOpen> => {
     for (let attempt = 0; ; attempt++) {
       try {
         const res = await ((attempt === 0 ? takePrimedMe() : null) ?? api.get<{ user: AuthUser }>("/api/auth/me"));
         bindBrowserStorageIdentity(res.user.id);
-        setState((prev) => ({ ...prev, user: res.user, loading: false }));
-        return;
+        setState((prev) => ({ ...prev, user: res.user, loading: false, openFailed: false }));
+        return "open";
       } catch (e) {
-        if ((e as { status?: number })?.status === 401) {
+        const status = (e as { status?: number })?.status;
+        if (status === 401) {
           tokenStore.clear();
           resetSessionCaches();
-          setState((prev) => ({ ...prev, user: null, loading: false }));
-          return;
+          setState((prev) => ({ ...prev, user: null, loading: false, openFailed: false }));
+          return "ended";
         }
-        if (attempt < 2) {
+        if (attempt < 2 && (starting || !(e instanceof NoAnswerError))) {
           await new Promise((r) => setTimeout(r, 1500));
           continue;
         }
-        setState((prev) => ({ ...prev, loading: false }));
-        return;
+        const down = status === undefined || status >= 500;
+        setState((prev) => ({ ...prev, loading: false, openFailed: down && (starting || prev.openFailed) }));
+        return "failed";
       }
     }
   }, []);
@@ -124,6 +133,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const openAfterSignIn = useCallback(
+    async (proof: SignInProof) => {
+      const opened = await fetchMe();
+      if (opened !== "open") throw new NotOpenedError(proof, opened === "ended");
+      await fetchStatus();
+    },
+    [fetchMe, fetchStatus],
+  );
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -134,7 +152,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setState((prev) => ({ ...prev, loading: false }));
         return;
       }
-      await Promise.all([fetchStatus(), fetchMe()]);
+      await Promise.all([fetchStatus(), fetchMe(true)]);
     })();
     return () => {
       cancelled = true;
@@ -150,7 +168,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return onUnauthorized(() => {
       tokenStore.clear();
       resetSessionCaches();
-      setState((prev) => ({ ...prev, user: null }));
+      setState((prev) => ({ ...prev, user: null, openFailed: false }));
     });
   }, []);
 
@@ -199,11 +217,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       storeSessionPass(res, remember);
       if (!res.password_change_required) rememberNativeSession(res.token!);
       void registerNativePush();
-      await fetchMe();
-      await fetchStatus();
+      await openAfterSignIn("password");
       return { kind: "ok" };
     },
-    [fetchMe, fetchStatus]
+    [openAfterSignIn]
   );
 
   const pinLogin = useCallback(
@@ -217,11 +234,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       tokenStore.set(res.token!, remember);
       storeSessionPass(res, remember);
       void registerNativePush();
-      await fetchMe();
-      await fetchStatus();
+      await openAfterSignIn("PIN");
       return { kind: "ok" };
     },
-    [fetchMe, fetchStatus]
+    [openAfterSignIn]
   );
 
   const verifyTotpLogin = useCallback(
@@ -236,10 +252,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       storeSessionPass(res, remember);
       rememberNativeSession(res.token);
       void registerNativePush();
-      await fetchMe();
-      await fetchStatus();
+      await openAfterSignIn("code");
     },
-    [fetchMe, fetchStatus]
+    [openAfterSignIn]
   );
 
   const bootstrap = useCallback(
@@ -337,6 +352,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await fetchMe();
   }, [fetchMe]);
 
+  const retryOpen = useCallback(() => fetchMe(), [fetchMe]);
+
+  const signInAsSomeoneElse = useCallback(() => {
+    setState((prev) => ({ ...prev, openFailed: false }));
+  }, []);
+
   const completePasswordChange = useCallback(
     async (current: string, next: string) => {
       const persistent = authTokenIsPersistent();
@@ -370,6 +391,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       canAll,
       pageAccess,
       reload,
+      retryOpen,
+      signInAsSomeoneElse,
       completePasswordChange,
     }),
     [
@@ -385,6 +408,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       canAll,
       pageAccess,
       reload,
+      retryOpen,
+      signInAsSomeoneElse,
       completePasswordChange,
     ],
   );

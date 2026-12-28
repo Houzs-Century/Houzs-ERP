@@ -561,6 +561,7 @@ const CashFlowCard = ({ periods }: { periods: DashboardPeriod[] }) => {
         </>
       )}
       {fq.isLoading && <div style={soft}>Loading the forecast…</div>}
+      {fq.isError && !fq.data && <ReportMessage tone="error">The forecast was not read, so its two lines are missing. Press Refresh to read it again. Reason: {errText(fq.error)}</ReportMessage>}
     </CardShell>
   );
 };

@@ -2,9 +2,10 @@
 // cashflow-opening-forecast — what the Cash Flow's P&L forecast column takes
 // from the books (owner 2026-12-18 「两个都修」), so that its Balance c/f is
 // the bank balance to expect:
-//   · the supplier bills owed when the current month began, each paid on its
-//     planned day, else its due date, else its month and the supplier's term
-//     (owner 2026-11-24); one already past that in the current month;
+//   · the supplier bills owed, each paid on its planned day, else its due date,
+//     else its month and the supplier's term (owner 2026-11-24): in the current
+//     month those owed when it began, past due included; in a later month those
+//     still owed today (owner 2026-12-28);
 //   · last month's payroll: what its journals credited to the accruals, paid
 //     in the current month on those accounts, where the actual payment lands;
 //   · loans, hire purchase and the tax instalments: a third of what the bank
@@ -18,23 +19,23 @@ import { billCashLegs, billMonth, type DueBill } from './cashflow-docs-forecast'
 import { monthTitle, type CashLeg } from './cashflow-pnl-forecast';
 import type { KeyedInputs } from './forecast-inputs';
 
-/** The bills the books owed when the current month began, as the P&L forecast column pays them: each in its month,
-    up to `lastYm`; one already past it in the current month on the creditor control's own row. The suppliers whose
-    bills wait a month for want of a payment term are named by code. */
+/** The bills the books owe, as the P&L forecast column pays them, each in its month up to `lastYm`: in the current month
+    those owed when it began (`then`), one already past its time on the creditor control's own row; in a later month those
+    still owed today (`now`; owner 2026-12-28: it opens from the running month as paid so far, so a bill paid early is gone).
+    One dated in the current month is left to the month's purchases and costs. The suppliers whose bills wait a month for
+    want of a payment term are named by code. */
 export function openingBillLegs(a: {
-  currentYm: string; lastYm: string; ap: { code: string; name: string }; bills: readonly DueBill[];
+  currentYm: string; lastYm: string; ap: { code: string; name: string }; then: readonly DueBill[]; now: readonly DueBill[];
 }): { legs: CashLeg[]; flaggedSuppliers: string[] } {
   const legs: CashLeg[] = [];
   const flagged = new Set<string>();
-  for (const b of a.bills) {
-    if (!(b.sen > 0)) continue;
-    const when = billMonth(b);
-    const late = when.ym < a.currentYm;
-    const ym = late ? a.currentYm : when.ym;
-    if (ym > a.lastYm) continue;
-    if (when.byTerm && b.term.flagged && b.supplierCode) flagged.add(b.supplierCode);
+  const pay = (b: DueBill, ym: string, late: boolean): void => {
+    if (!(b.sen > 0) || ym > a.lastYm) return;
+    if (billMonth(b).byTerm && b.term.flagged && b.supplierCode) flagged.add(b.supplierCode);
     legs.push(...billCashLegs(ym, b, late, a.ap));
-  }
+  };
+  for (const b of a.then) if (billMonth(b).ym <= a.currentYm) pay(b, a.currentYm, billMonth(b).ym < a.currentYm);
+  for (const b of a.now) if (billMonth(b).ym > a.currentYm && b.date.slice(0, 7) < a.currentYm) pay(b, billMonth(b).ym, false);
   return { legs, flaggedSuppliers: [...flagged].sort() };
 }
 

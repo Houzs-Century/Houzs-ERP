@@ -7,10 +7,11 @@ import { mergeColumns } from '../../../vendor/scm/lib/report-monthly';
 export type StatementView = 'single' | 'month';
 
 /** What a column holds where actual and forecast figures stand side by side, washed in its own colour down
-    the whole column (owner 2026-12-22, 「帮我用颜色区分吧，pnl 那边也是，不然看了很乱」): the orders and bills in
-    hand blue, a forecast purple, a difference grey; Actual stays plain. The same colours on the Cash Flow and
-    the Forecast P&L, and a legend above each table names them. */
-export type ColumnTint = 'orders' | 'forecast' | 'difference';
+    the whole column (owner 2026-12-22, 「帮我用颜色区分吧，pnl 那边也是，不然看了很乱」): what a month has still to
+    come amber, a month whole green and bold, the orders and bills in hand blue, a forecast purple, a difference
+    grey; Actual stays plain. The same colours on the Cash Flow and the Forecast P&L, and a legend above each
+    table names them. */
+export type ColumnTint = 'upcoming' | 'total' | 'orders' | 'forecast' | 'difference';
 
 export type StatementColumn = {
   key: string;
@@ -23,8 +24,8 @@ export type StatementColumn = {
   group?: { key: string; label: string; sub?: string };
   /** A small coloured mark before the column's name, so two columns of one heading tell
       apart at a glance (the Cash Flow's Settlement petrol, Deposit gold — owner 2026-11-10;
-      the forecast's Actual petrol, Orders & bills blue, P&L forecast purple, as their tints). */
-  mark?: 'petrol' | 'gold' | 'blue' | 'violet';
+      the forecast's Actual petrol, Upcoming gold, Month total dark, Orders & bills blue, P&L forecast purple). */
+  mark?: 'petrol' | 'gold' | 'ink' | 'blue' | 'violet';
   tint?: ColumnTint;
   printTogether?: string;
   noDrill?: boolean;

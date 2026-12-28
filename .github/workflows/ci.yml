@@ -96,7 +96,8 @@ jobs:
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             # merge_group has no PR base to diff against, and it is the last gate
             # before main. Run everything — unless the `reuse` step below proves
-            # this exact tree already passed on the PR.
+            # this exact tree already passed on the PR, or that nothing but
+            # markdown differs from main (isDocsOnly in the same lib).
             echo "event=${{ github.event_name }}: running both halves"
             echo "backend=true"  >> "$GITHUB_OUTPUT"
             echo "frontend=true" >> "$GITHUB_OUTPUT"

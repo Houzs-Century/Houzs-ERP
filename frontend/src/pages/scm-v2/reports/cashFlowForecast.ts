@@ -2,90 +2,125 @@
 // cashFlowForecast — the Cash Flow's By month view with the forecasts (steps 2
 // and 4 of the forecast port, owner 2026-11-24 「开始做第 2 步」「开始做第 4 步」;
 // Hookka's three columns). Total leftmost as it is; every month after the
-// current one, newest first, as its forecasts alone; then each month of the
-// range as Actual | Orders & bills | P&L forecast under the month's name — the
-// Orders & bills column from the current month on. A forecast column IS the
-// server's report for that month on the same tree, so its lines merge with the
-// actual by id. Balance b/f and c/f run through each forecast on its own: a
-// month of the range starts from its own actual b/f; a later month from the
-// same forecast's c/f the month before. Each column has its own % of the side's
-// total, and the same columns stand in the Settlement / Deposit view and by
-// debtor / creditor (owner 2026-12-21 「做」: whatever the Actual has).
+// current one, newest first, as its forecasts alone (Orders & bills | P&L
+// forecast); then each month of the range as Actual | P&L forecast under the
+// month's name. The running month (owner 2026-12-28 「做」) stands as Actual |
+// Upcoming | Month total | P&L forecast: what was received and paid, what is
+// still to come before it ends, the two added up (./cashFlowMonthTotal), and
+// the forecast as it stood on its 1st. A forecast column IS the server's report
+// for that month on the same tree, so its lines merge with the actual by id.
+// Balance b/f and c/f: a month of the range starts from its own actual b/f;
+// Upcoming from the bank as it stands; the month after the running one from
+// Month total's c/f, in both forecasts; each later one from the same forecast's
+// c/f the month before. Each column has its own % of the side's total, and the
+// same columns stand in the Settlement / Deposit view and by debtor / creditor
+// (owner 2026-12-21 「做」: whatever the Actual has).
 // From the current month on the P&L forecast brings the customers' money in by
 // the collection rates and pays the fairs' costs by the Forecast Performance
 // (owner 2026-12-22, his model); the note says so, with the rates it used.
 // ----------------------------------------------------------------------------
 
 import { monthEnd } from '../../../lib/dateRangePresets';
-import { fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
+import { fmtDate, fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
 import type { CashFlowForecast } from '../../../vendor/scm/lib/cash-flow-forecast-queries';
 import type { RpReport } from '../../../vendor/scm/lib/rp-report-queries';
 import type { LegendItem } from './ColumnLegend';
+import { monthTotal } from './cashFlowMonthTotal';
 import { monthName, type StatementColumn, type StatementLine } from './statementColumns';
 
 export const ACTUAL_LABEL = 'Actual';
+export const UPCOMING_LABEL = 'Upcoming';
+export const MONTH_TOTAL_LABEL = 'Month total';
 export const DOCS_LABEL = 'Orders & bills';
 export const FORECAST_LABEL = 'P&L forecast';
 /** A month's P&L forecast column. */
 export const fpKey = (ym: string): string => `fp:${ym}`;
 /** A month's Orders & bills column. */
 export const fcKey = (ym: string): string => `fc:${ym}`;
-export const isForecastKey = (key: string): boolean => key.startsWith('fp:') || key.startsWith('fc:');
+/** What the running month has still to come. */
+export const upKey = (ym: string): string => `up:${ym}`;
+/** The running month's Actual and Upcoming added up. */
+export const mtKey = (ym: string): string => `mt:${ym}`;
+export const isMonthTotalKey = (key: string): boolean => key.startsWith('mt:');
+/** A column the Forecast switch adds: its report stands under its own key, not its month's. */
+export const isForecastKey = (key: string): boolean => /^(fp|fc|up|mt):/.test(key);
 
-const DOCS_LOOK = { mark: 'blue', tint: 'orders' } as const satisfies Pick<StatementColumn, 'mark' | 'tint'>;
-const FORECAST_LOOK = { mark: 'violet', tint: 'forecast' } as const satisfies Pick<StatementColumn, 'mark' | 'tint'>;
+type Look = Pick<StatementColumn, 'mark' | 'tint'>;
+const UPCOMING_LOOK: Look = { mark: 'gold', tint: 'upcoming' };
+const MONTH_TOTAL_LOOK: Look = { mark: 'ink', tint: 'total' };
+const DOCS_LOOK: Look = { mark: 'blue', tint: 'orders' };
+const FORECAST_LOOK: Look = { mark: 'violet', tint: 'forecast' };
 
-/** The legend above the table while the forecasts show (owner 2026-12-22 「帮我用颜色区分吧」): each column's colour and,
-    in a few words, where its money comes from. */
-export const FORECAST_LEGEND: readonly LegendItem[] = [
+const LEGEND: readonly LegendItem[] = [
   { tint: null, label: ACTUAL_LABEL, says: 'money really received and paid' },
+  { tint: 'upcoming', label: UPCOMING_LABEL, says: 'still to come in and go out before the month ends' },
+  { tint: 'total', label: MONTH_TOTAL_LABEL, says: 'Actual + Upcoming; the next month starts from it' },
   { tint: 'orders', label: DOCS_LABEL, says: 'orders already taken and bills already in' },
   { tint: 'forecast', label: FORECAST_LABEL, says: 'by the Forecast P&L' },
 ];
+/** The legend above the table while the forecasts show (owner 2026-12-22 「帮我用颜色区分吧」): the colour of each kind of
+    column on it and, in a few words, where its money comes from. */
+export const forecastLegend = (columns: readonly StatementColumn[]): LegendItem[] =>
+  LEGEND.filter((it) => it.tint === null || columns.some((c) => c.tint === it.tint));
 
-/** The By month columns with the forecasts beside each month, each forecast in its colour. */
+/** The By month columns with the forecasts beside each month, each kind of column in its colour. */
 export function forecastColumns(months: StatementColumn[], forecast: CashFlowForecast): StatementColumn[] {
   const out: StatementColumn[] = months.filter((c) => c.kind !== 'period');
   const inRange = new Set(months.filter((c) => c.kind === 'period').map((c) => c.key));
   const docs = new Set((forecast.docs?.months ?? []).map((m) => m.month));
   const pnl = new Set(forecast.months.map((m) => m.month));
+  const put = (key: string, label: string, at: Pick<StatementColumn, 'from' | 'to' | 'group'>, look: Look): void => {
+    out.push({ key, label, kind: 'period', from: at.from, to: at.to, pct: true, group: at.group, ...look });
+  };
   const later = [...new Set([...forecast.months, ...(forecast.docs?.months ?? [])].filter((m) => m.future && !inRange.has(m.month)).map((m) => m.month))].sort().reverse();
   for (const ym of later) {
-    const at = { kind: 'period' as const, from: `${ym}-01`, to: monthEnd(`${ym}-01`), pct: true, group: { key: ym, label: monthName(`${ym}-01`), sub: 'Forecast only' } };
-    if (docs.has(ym)) out.push({ key: fcKey(ym), label: DOCS_LABEL, ...at, ...DOCS_LOOK });
-    if (pnl.has(ym)) out.push({ key: fpKey(ym), label: FORECAST_LABEL, ...at, ...FORECAST_LOOK });
+    const at = { from: `${ym}-01`, to: monthEnd(`${ym}-01`), group: { key: ym, label: monthName(`${ym}-01`), sub: 'Forecast only' } };
+    if (docs.has(ym)) put(fcKey(ym), DOCS_LABEL, at, DOCS_LOOK);
+    if (pnl.has(ym)) put(fpKey(ym), FORECAST_LABEL, at, FORECAST_LOOK);
   }
   for (const c of months) {
     if (c.kind !== 'period') continue;
-    const group = { key: c.key, label: c.label, ...(c.sub ? { sub: c.sub } : {}) };
-    out.push({ ...c, label: ACTUAL_LABEL, group, mark: 'petrol' });
-    if (docs.has(c.key)) out.push({ key: fcKey(c.key), label: DOCS_LABEL, kind: 'period', from: c.from, to: c.to, pct: true, group, ...DOCS_LOOK });
-    out.push({ key: fpKey(c.key), label: FORECAST_LABEL, kind: 'period', from: c.from, to: c.to, pct: true, group, ...FORECAST_LOOK });
+    const at = { from: c.from, to: c.to, group: { key: c.key, label: c.label, ...(c.sub ? { sub: c.sub } : {}) } };
+    out.push({ ...c, label: ACTUAL_LABEL, group: at.group, mark: 'petrol' });
+    if (forecast.current?.month === c.key) {
+      put(upKey(c.key), UPCOMING_LABEL, at, UPCOMING_LOOK);
+      put(mtKey(c.key), MONTH_TOTAL_LABEL, at, MONTH_TOTAL_LOOK);
+    } else if (docs.has(c.key)) put(fcKey(c.key), DOCS_LABEL, at, DOCS_LOOK);
+    put(fpKey(c.key), FORECAST_LABEL, at, FORECAST_LOOK);
   }
   return out;
 }
 
+function openedAt(r: RpReport, opening: number): RpReport {
+  const closing = opening + r.totals.receiptsTotalSen - r.totals.paymentsTotalSen;
+  const col = r.columns[0]?.code ?? 'FORECAST';
+  return { ...r, opening: { [col]: opening }, totals: { ...r.totals, openingTotalSen: opening, closingTotalSen: closing, closing: { [col]: closing } } };
+}
+
 type ForecastMonth = { month: string; future: boolean; report: RpReport };
 
-/** Each forecast month's report keyed by its column, its balances run through:
-    a month of the range from its actual b/f (when that month's actual is read),
-    a later month from the same forecast's c/f the month before. */
+/** Each forecast column's report under its key, its balances run through: a month of the range from its actual b/f
+    (when that month's actual is read); Upcoming from the bank as it stands; the month after the running one from Month
+    total's c/f; any other later month from the same forecast's c/f the month before. */
 export function rollForecast(forecast: CashFlowForecast, actual: Partial<Record<string, RpReport>>): Record<string, RpReport> {
   const out: Record<string, RpReport> = {};
+  const now = forecast.current ?? null;
+  let monthEnds: number | null = null;
+  if (now) {
+    const own = actual[now.month];
+    const upcoming = openedAt(now.upcoming, own ? own.totals.closingTotalSen : now.balanceSen);
+    monthEnds = upcoming.totals.closingTotalSen;
+    out[upKey(now.month)] = upcoming;
+    if (own) out[mtKey(now.month)] = monthTotal(own, upcoming);
+  }
   const roll = (list: readonly ForecastMonth[], keyOf: (ym: string) => string): void => {
-    let carry = 0;
-    for (const m of [...list].sort((a, b) => a.month.localeCompare(b.month))) {
+    const inOrder = [...list].sort((a, b) => a.month.localeCompare(b.month));
+    let carry = now && monthEnds !== null && inOrder.every((m) => m.month > now.month) ? monthEnds : 0;
+    for (const m of inOrder) {
       const own = m.future ? undefined : actual[m.month];
-      const opening = own ? own.totals.openingTotalSen : carry;
-      const t = m.report.totals;
-      const closing = opening + t.receiptsTotalSen - t.paymentsTotalSen;
-      const col = m.report.columns[0]?.code ?? 'FORECAST';
-      out[keyOf(m.month)] = {
-        ...m.report,
-        opening: { [col]: opening },
-        totals: { ...t, openingTotalSen: opening, closingTotalSen: closing, closing: { [col]: closing } },
-      };
-      carry = closing;
+      const report = openedAt(m.report, own ? own.totals.openingTotalSen : carry);
+      out[keyOf(m.month)] = report;
+      carry = m.month === now?.month && monthEnds !== null ? monthEnds : report.totals.closingTotalSen;
     }
   };
   roll(forecast.months, fpKey);
@@ -115,21 +150,32 @@ const named = (names: string[]): string => `${names.slice(0, NAMES_SHOWN).join('
 const rm = (sen: number): string => `RM ${fmtSenPlain(sen)}`;
 
 const onItsOwnRow = (byParty: boolean): string => (byParty ? '' : ' on its own row');
+const howMany = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`;
 
-function docsNote(d: NonNullable<CashFlowForecast['docs']>, byParty: boolean): string[] {
-  const month = monthName(d.asAt);
+function currentNote(c: NonNullable<CashFlowForecast['current']>, byParty: boolean): string[] {
+  const month = ymName(c.month);
   const parts = [
-    `Orders & bills: the money already in hand. An open order's unpaid balance comes in its delivery month; one whose delivery date had passed is in ${month}${onItsOwnRow(byParty)}.`,
-    `A supplier is paid what the books say it is owed — its newest bills — each on its planned day, else its due date, else its payment term; a bill already past that is in ${month}${onItsOwnRow(byParty)}.`,
-    `Last month's payroll as the books hold it; later salaries and the other Forecast P&L costs as in the P&L forecast, less the bills already counted. Capex & financing as keyed, and each loan, hire-purchase and tax instalment where nothing is keyed. ${month} is as it stood on its 1st; a later month is from today's orders and bills.`,
+    `Upcoming: what ${month} has still to bring in and pay out, as at ${fmtDate(c.asAt)}. Every supplier bill still owed and due by its end is counted as paid in it, one already past due${onItsOwnRow(byParty)}; so are the trade finance draws and repayments still to make, and the balances of the open orders to deliver from today to its end.`,
+    `Where the month's forecast is more than what has been received or paid and what is in hand, the rest of it is still to come, and says so as an estimate; where more has moved than forecast, nothing is added.`,
+    `Month total is Actual + Upcoming, and the next month opens from it. The month's own P&L forecast stays as it stood on its 1st, to compare with.`,
+  ];
+  if (c.passed.orders > 0) parts.push(`Not counted: ${howMany(c.passed.orders, 'open order')} whose delivery date has passed, ${rm(c.passed.sen)}.`);
+  return parts;
+}
+
+function docsNote(d: NonNullable<CashFlowForecast['docs']>): string[] {
+  const parts = [
+    "Orders & bills: the money already in hand for the months after this one. An open order's unpaid balance comes in its delivery month.",
+    'A supplier is paid what the books say it is owed — its newest bills — each on its planned day, else its due date, else its payment term.',
+    'Salaries and the other Forecast P&L costs as in the P&L forecast, less the bills already counted. Capex & financing as keyed, and each loan, hire-purchase and tax instalment where nothing is keyed.',
   ];
   if (d.undated.length > 0) {
     const n = d.undated.reduce((s, u) => s + u.orders, 0);
     parts.push(`Open orders with no delivery date, in no month (${n}): ${d.undated.map((u) => `${u.orders} ordered in ${u.year}, ${rm(u.sen)}`).join('; ')}.`);
   }
   const { orders, orderSen, bills, billSen } = d.beyond;
-  if (orders > 0) parts.push(`Delivery after the last month shown: ${orders} open order${orders === 1 ? '' : 's'}, ${rm(orderSen)}.`);
-  if (bills > 0) parts.push(`Due after the last month shown: ${bills} bill${bills === 1 ? '' : 's'}, ${rm(billSen)}.`);
+  if (orders > 0) parts.push(`Delivery after the last month shown: ${howMany(orders, 'open order')}, ${rm(orderSen)}.`);
+  if (bills > 0) parts.push(`Due after the last month shown: ${howMany(bills, 'bill')}, ${rm(billSen)}.`);
   if (d.flagged.length > 0) parts.push(`Bills timed a month later for want of a payment term (${d.flagged.length}): ${named(d.flagged)}.`);
   return parts;
 }
@@ -137,10 +183,10 @@ function docsNote(d: NonNullable<CashFlowForecast['docs']>, byParty: boolean): s
 function booksNote(b: NonNullable<CashFlowForecast['books']>, measured: CashFlowForecast['measured'], byParty: boolean): string[] {
   const month = monthName(b.asAt);
   const parts = [
-    `From the books: the supplier bills owed when ${month} began (${b.bills}, ${rm(b.billSen)}), each on its planned day, else its due date, else its payment term, one already past that in ${month}${onItsOwnRow(byParty)}, a month's other costs less the bills already counted on the same account; ${monthName(`${b.payrollMonth}-01`)}'s payroll (${rm(b.payrollSen)}) in ${month}.`,
+    `From the books: the supplier bills owed, each on its planned day, else its due date, else its payment term — in ${month} those owed when it began (${b.bills}, ${rm(b.billSen)}), one already past that${onItsOwnRow(byParty)}; in a later month those still owed today. A month's other costs are less the bills already counted on the same account; ${ymName(b.payrollMonth)}'s payroll (${rm(b.payrollSen)}) is in ${month}.`,
   ];
   if (b.instalments > 0) {
-    parts.push(`Loan, hire-purchase and tax instalments (${b.instalments} account${b.instalments === 1 ? '' : 's'}, ${rm(b.instalmentSen)} a month): a third of what the bank paid from ${monthName(measured.from)} to ${monthName(measured.to)}, in every month Capex & financing keys nothing for them.`);
+    parts.push(`Loan, hire-purchase and tax instalments (${howMany(b.instalments, 'account')}, ${rm(b.instalmentSen)} a month): a third of what the bank paid from ${monthName(measured.from)} to ${monthName(measured.to)}, in every month Capex & financing keys nothing for them.`);
   }
   return parts;
 }
@@ -207,7 +253,8 @@ function salesNote(forecast: CashFlowForecast): string[] {
 export function forecastNote(forecast: CashFlowForecast, byParty: boolean): string {
   const parts = [
     ...(byParty ? ["By debtor / creditor: an order's balance is on its customer's row, a bill and a supplier's part of a purchase on the supplier's; the forecast sales are one row, and what names no supplier stays on its account."] : []),
-    ...(forecast.docs ? docsNote(forecast.docs, byParty) : []),
+    ...(forecast.current ? currentNote(forecast.current, byParty) : []),
+    ...(forecast.docs ? docsNote(forecast.docs) : []),
     ...salesNote(forecast),
     'Each supplier’s part of a purchase line is paid after its payment term; Other, a supplier without a term and a line no supplier billed lately, a month later.',
     'Salaries are paid the month after; every other line in its month. Capex & financing keyed on this page is in its month, on its own account.',
