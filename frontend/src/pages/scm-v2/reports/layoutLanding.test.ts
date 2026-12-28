@@ -23,8 +23,7 @@ type Figures = ReadonlyMap<string, string>;
 type Table = { report: ReportKey; layout: Layout; chart: Chart | null; read: (layout: Layout) => { rows: TableRow[]; totals: string[]; figures: Figures } };
 
 const COLUMNS: StatementColumn[] = ['2026-12', '2026-11'].map((key) => ({ key, label: key, kind: 'period', from: `${key}-01`, to: `${key}-30`, pct: true }));
-/** Two months side by side, the second with lines the first has not. */
-const twoMonths = (report: ReportKey, layout: Layout, lines: (month: number) => FlatLine[]): StatementLine[] =>
+const twoMonthsWithLinesOfTheirOwn = (report: ReportKey, layout: Layout, lines: (month: number) => FlatLine[]): StatementLine[] =>
   inLayoutOrder(report, statementLines(COLUMNS, { '2026-12': lines(0), '2026-11': lines(1) }), layout);
 const statement = (lines: StatementLine[]) => ({
   rows: statementRows(lines),
@@ -47,14 +46,14 @@ const PNL: Layout = {
     ],
   },
 };
-const pnlRead = (layout: Layout) => statement(twoMonths('pnl', layout, (m) => {
+const pnlRead = (layout: Layout) => statement(twoMonthsWithLinesOfTheirOwn('pnl', layout, (m) => {
   const block = (key: string, lines: LaidLine[]) => layOutBlock(layout.blocks[key] ?? [], lines, COMPANY, null);
   const totals = { tradingIncomeSen: 0, costOfSalesSen: 0, grossProfitSen: 0, otherIncomeSen: 0, expensesSen: 0, netProfitSen: 0 };
   return pnlLines({ layout: { baseSen: null, tradingIncome: block('tradingIncome', SOLD), costOfSales: [], otherIncome: block('otherIncome', [line('599-0001', 1), line('599-0002', 2)]), expenses: block('expenses', SPENT[m]!), taxation: [] }, totals });
 }));
 
 const BALANCES: Layout = { version: 1, blocks: { assets: [group('bank', [at('310-0010'), at('310-0020')]), at('320-0000')], liabilities: [], equity: [at('100-0000'), at('110-0000')] } };
-const balanceRead = (layout: Layout) => statement(twoMonths('balance_sheet', layout, () => {
+const balanceRead = (layout: Layout) => statement(twoMonthsWithLinesOfTheirOwn('balance_sheet', layout, () => {
   const block = (key: string, codes: string[]) => layOutBlock(layout.blocks[key] ?? [], codes.map((c, i) => line(c, i + 1)), COMPANY, null);
   return balanceSheetLines({
     layout: { baseSen: null, assets: block('assets', ['310-0010', '310-0020', '320-0000', '330-0000']), liabilities: block('liabilities', ['400-0000', '410-0000']), equity: block('equity', ['100-0000', '110-0000']) },
@@ -86,7 +85,7 @@ const BY_KIND = {
   payments: [...PAID, money('OPENING-BILLS:pay', 9, { code: null, category: 'pay' }), money('900-S003', 6)],
 };
 const BY_PARTY = { receipts: [customers('C1', 60), customers('C2', 90), ...BY_KIND.receipts.slice(4)], payments: [customers('C3', 4), ...PAID, money('900-S003', 6)] };
-const cashRead = (rows: { receipts: CashFlowRow[]; payments: CashFlowRow[] }) => (layout: Layout) => statement(twoMonths('rp', layout, (m) => {
+const cashRead = (rows: { receipts: CashFlowRow[]; payments: CashFlowRow[] }) => (layout: Layout) => statement(twoMonthsWithLinesOfTheirOwn('rp', layout, (m) => {
   const only = (list: CashFlowRow[]) => list.filter((r) => m === 0 ? r.key !== '900-S003' : r.key !== '900-S002');
   const { nodes, inSen, outSen } = layOutCashRows(layout.blocks.accounts!, { columns: [{ code: 'BANK' }], receipts: only(rows.receipts), payments: only(rows.payments) }, COMPANY);
   return rpLines({
@@ -108,7 +107,7 @@ const forecastRead = (layout: Layout) => {
 };
 const departmentRead = (layout: Layout) => {
   const flat = (block: string, nodes: LaidNode[]) => nodes.map((n): Parameters<typeof gridRows>[0][number] => ({ id: `${block}:${n.id}`, label: n.label, cells: {}, ...(n.kind === 'account' ? {} : { kids: flat(block, n.children) }) }));
-  const rows = [{ id: 'expenses', label: 'Expenses', cells: {}, kids: flat('expenses', layOutBlock(layout.blocks.expenses ?? [], SPENT[0]!, COMPANY, null)) }, { id: 'between', label: 'Charges', cells: {}, kids: [{ id: 'between:x', label: 'X', cells: {} }] }];
+  const rows = [{ id: 'expenses', label: 'Expenses', cells: {}, kids: flat('expenses', layOutBlock(layout.blocks.expenses!, SPENT[0]!, COMPANY, null)) }, { id: 'between', label: 'Charges', cells: {}, kids: [{ id: 'between:x', label: 'X', cells: {} }] }];
   const codes = new Map(SPENT[0]!.map((l) => [`expenses:acc:${l.key ?? l.code}`, l.code]));
   return { rows: gridRows(rows, (id) => codes.get(id) ?? null), totals: ['total:expenses'], figures: new Map<string, string>() };
 };
@@ -124,8 +123,7 @@ const TABLES: Record<string, Table> = {
 };
 
 type Unit = { key: string; depth: number; parent: string | null; known: boolean };
-/** The table as its layout has it: every item once, however many rows it is printed as, and what it stands in. */
-function unitsOf({ report, chart }: Table, rows: readonly TableRow[], layout: Layout): { units: Unit[]; keyOf: (id: string) => string } {
+function eachItemOnce({ report, chart }: Table, rows: readonly TableRow[], layout: Layout): { units: Unit[]; keyOf: (id: string) => string } {
   const laid = laidRows(report, rows, layout, chart);
   const keyOf = (id: string): string => { const r = laid.get(id); return r && 'item' in r ? itemKey(r.item) : id; };
   const units = new Map<string, Unit>();
@@ -145,7 +143,7 @@ describe.each(Object.entries(TABLES))('%s', (_name, table) => {
   const { report, layout, chart, read } = table;
   const now = read(layout);
   const laid = laidRows(report, now.rows, layout, chart);
-  const { units, keyOf } = unitsOf(table, now.rows, layout);
+  const { units, keyOf } = eachItemOnce(table, now.rows, layout);
   const held = [...new Map(now.rows.filter((r) => heldRow(laid, r.id)).map((r) => [keyOf(r.id), r.id])).values()];
   const overs = [...now.rows.map((r) => r.id), ...now.totals, ...now.rows.filter((r) => ['group', 'unassigned'].includes(laid.get(r.id)?.kind ?? '')).map((r) => `total:${r.id}`)];
 
@@ -156,7 +154,7 @@ describe.each(Object.entries(TABLES))('%s', (_name, table) => {
     const laidAt = new Map<string, { rows: TableRow[]; figures: Figures; after: Unit[] }>();
     const readAt = (to: string, moved: Layout) => {
       const then = laidAt.get(to) ?? { ...read(moved), after: [] };
-      if (!laidAt.has(to)) laidAt.set(to, { ...then, after: unitsOf(table, then.rows, moved).units });
+      if (!laidAt.has(to)) laidAt.set(to, { ...then, after: eachItemOnce(table, then.rows, moved).units });
       return laidAt.get(to)!;
     };
     for (const over of overs) for (const part of [0.05, 0.4, 0.6, 0.95]) for (const open of [true, false]) {

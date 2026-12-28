@@ -12,7 +12,7 @@
        may not arrange have no grip, and a phone, where nothing is dragged, does not speak of it;
      • near the top or the foot of the window, or of a list that scrolls by itself, it scrolls.
    Which place is which is reports/layoutDrop.test.ts; the layout's arithmetic vendor/scm/lib/report-layout.test.ts. */
-import { act, createEvent, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
@@ -39,6 +39,7 @@ vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p
 import { scrollWhileDragging } from './dragScroll';
 import { ForecastPnl } from './ForecastPnl';
 import { figures, row, rowIds } from './forecastTable.testutil';
+import { HEIGHT, TOP, bar, carried, drag, draggable, drop, inTheWindow, lift, mark, mouse, nameOf, settled, shape, undo } from './reports/dragRows.testutil';
 import { useForecastLayout } from './reports/useLayoutMoves';
 
 const REBATE = 'rebate:400-R001:sponsor';
@@ -119,12 +120,10 @@ beforeEach(() => {
     if (path.startsWith('/accounting/forecast/fairs?')) return FAIRS;
     throw new Error(`unexpected read ${path}`);
   });
-  const height = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, TOP, 900, HEIGHT));
-  return () => { height.mockRestore(); vi.useRealTimers(); };
+  const putBack = inTheWindow();
+  return () => { putBack(); vi.useRealTimers(); };
 });
 
-const TOP = 300;
-const HEIGHT = 40;
 const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
 const open = async (search = '') => {
   render(
@@ -135,30 +134,8 @@ const open = async (search = '') => {
   await screen.findByRole('table', { name: /^Forecast P&L/ });
   await waitFor(() => expect(row('acc:900-S001')).not.toBeNull());
 };
-const nameOf = (id: string) => row(id).querySelector<HTMLElement>('td')!;
-const carried = { setData: vi.fn(), effectAllowed: 'none' };
-const mouse = (kind: 'dragEnter' | 'dragOver' | 'drop', target: Element, partDown = 0.5): boolean => {
-  const e = createEvent[kind](target, { dataTransfer: carried });
-  Object.defineProperty(e, 'clientY', { value: TOP + partDown * HEIGHT });
-  const refused = fireEvent(target, e);
-  return !refused;
-};
-const lift = (id: string) => fireEvent.dragStart(nameOf(id), { dataTransfer: carried });
-const settled = () => waitFor(() => expect(screen.queryByText('Saving the move…')).toBeNull());
-const drop = async (over: string, part: number) => { await act(async () => { mouse('drop', nameOf(over), part); }); };
-const drag = async (id: string, over: string, part: number) => {
-  lift(id);
-  expect(mouse('dragOver', nameOf(over), part)).toBe(true);
-  await drop(over, part);
-  await settled();
-};
-const undo = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo' })); }); await settled(); };
-const bar = () => screen.queryByRole('status', { name: '' })?.textContent ?? null;
 const inExpenses = () => rowIds().filter((id) => id.includes('expenses') || id.startsWith('acc:9'));
-const shape = (items: readonly LayoutItem[]): unknown[] => items.map((it) => (it.kind === 'category' ? { [it.id]: shape(it.children) } : it.kind === 'account' ? it.code : it.id));
 const saved = () => server.puts.map((l) => shape(l.blocks.expenses!));
-const draggable = () => [...document.querySelectorAll<HTMLElement>('tr[data-row] > td')].filter((td) => td.draggable).map((td) => td.closest<HTMLElement>('tr')!.dataset.row);
-const mark = () => document.querySelector<HTMLElement>('[data-mark]:not([hidden])');
 const notified = () => notify.mock.calls.map(([o]) => o as { title: string; body: string });
 const BEFORE = [
   'expenses', 'expenses:pay', 'acc:900-S001', 'acc:900-S002', 'total:expenses:pay', 'expenses:office', 'acc:900-U001', 'acc:900-A001', 'total:expenses:office',
