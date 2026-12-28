@@ -6,7 +6,7 @@ import { recordSoAudit } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
 import { autoFinalInvoiceBestEffort } from './auto-final-invoice';
 import { loadUnlinkedDoCoverage } from './do-unlinked-coverage';
-import { soGoodsArrived } from './so-goods-arrived';
+import { goodsArrived, isParcel, soCarriers } from './so-goods-arrived';
 import { sosWithPostageOnTheWay } from './so-postage-on-the-way';
 
 export type SoLineQty = { id: string; qty: number };
@@ -143,8 +143,6 @@ export function isSoFullyCovered(
   return soLines.every((l) => (netByLine.get(l.id) ?? 0) >= l.qty);
 }
 
-type DoParent = { delivery_type: string | null };
-
 /** The SO lines that count when all its goods went by parcel. A charge line (transport, disposal) cannot go on a
  *  postage DO, so one on no DO does not hold the SO back (owner 2026-12-28). */
 export function linesAParcelCanBring<T extends SoLineQty & { item_code: string | null; item_group: string | null }>(soLines: readonly T[], doLines: readonly DoLineQty[]): T[] {
@@ -214,7 +212,7 @@ export async function syncSoDeliveredFromDo(
       // avoided by leaving this site status-only.
       const { data: doItemsRaw, error: doItemsErr } = await sb
         .from('delivery_order_items')
-        .select('id, delivery_order_id, so_item_id, qty, delivery_orders!inner(status, delivery_type)')
+        .select('id, delivery_order_id, so_item_id, qty, delivery_orders!inner(status)')
         .in('so_item_id', soLines.map((l) => l.id))
         .not('delivery_orders.status', 'in', DO_NOT_DELIVERED_IN_LIST);
       if (doItemsErr) throw new Error(doItemsErr.message);
@@ -255,8 +253,8 @@ export async function syncSoDeliveredFromDo(
         }
       }
 
-      const parents = ((doItemsRaw ?? []) as unknown as Array<{ delivery_orders: DoParent | DoParent[] | null }>).flatMap((l) => l.delivery_orders ?? []);
-      const allByParcel = attributed.length === 0 && parents.length > 0 && parents.every((d) => d.delivery_type === 'POSTAGE');
+      const { named, linked } = soCompanyId != null ? await soCarriers(sb, docNo, soCompanyId, carriers) : { named: [], linked: [] };
+      const allByParcel = named.length + linked.length > 0 && [...named, ...linked].every(isParcel);
       const fullyCovered = isSoFullyCovered(allByParcel ? linesAParcelCanBring(soLines, doLines) : soLines, doLines, returnLines);
 
       const netByLine = new Map<string, number>();
@@ -303,7 +301,7 @@ export async function syncSoDeliveredFromDo(
       // SO is DELIVERED now, and the delivered-message + invoice fire. Merely
       // LOADED / in-transit coverage is only SHIPPED; the daily local sweep (or
       // the EM sheet sync) delivers it later.
-      const anyDoDelivered = soCompanyId != null && await soGoodsArrived(sb, docNo, soCompanyId, carriers);
+      const anyDoDelivered = goodsArrived(named, linked);
 
       let target: string | null = null;
       if (fullyCovered && canAdvance) {
