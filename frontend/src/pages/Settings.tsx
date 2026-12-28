@@ -46,21 +46,8 @@ const SETTINGS_KEYS = ["tab"] as const;
 export function Settings() {
   const [params, setParams] = useStickyFilters("settings", SETTINGS_KEYS);
 
-  const raw = params.get("tab") as SettingsTab | null;
+  const raw = params.get("tab");
   const seesAllTabs = usePageAccess("settings") === "full";
-  const active: SettingsTab =
-    !seesAllTabs ? "courier" : raw && ["connection", "sync", "email", "branding", "documents", "courier", "logs"].includes(raw)
-      ? raw
-      : "connection";
-
-  function setTab(next: SettingsTab) {
-    const p = new URLSearchParams(params);
-    p.set("tab", next);
-    setParams(p, { replace: true });
-  }
-
-  const status = useQuery<SyncStatusResponse>("/api/sync/status", () => api.get("/api/sync/status"), [], { enabled: seesAllTabs });
-
   const tabs: TabOption<SettingsTab>[] = [
     { value: "connection", label: "Connection" },
     { value: "sync", label: "Sync" },
@@ -70,6 +57,16 @@ export function Settings() {
     { value: "courier", label: "Courier" },
     { value: "logs", label: "Activity Log" },
   ];
+  const openTabs = tabs.filter((t) => seesAllTabs || t.value === "courier");
+  const active: SettingsTab = openTabs.find((t) => t.value === raw)?.value ?? openTabs[0].value;
+
+  function setTab(next: SettingsTab) {
+    const p = new URLSearchParams(params);
+    p.set("tab", next);
+    setParams(p, { replace: true });
+  }
+
+  const status = useQuery<SyncStatusResponse>("/api/sync/status", () => api.get("/api/sync/status"), [], { enabled: seesAllTabs });
 
   const TAB_HEADER: Record<
     SettingsTab,
@@ -112,7 +109,7 @@ export function Settings() {
       <TabStrip<SettingsTab>
         value={active}
         onChange={setTab}
-        options={tabs.filter((t) => seesAllTabs || t.value === "courier")}
+        options={openTabs}
       />
 
       <PageHeader
