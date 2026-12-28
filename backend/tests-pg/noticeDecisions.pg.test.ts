@@ -218,4 +218,33 @@ describePg('what became of the document behind each approval notice (real Postgr
   test("another user's notices are not read, even when the id is part of a longer one", async () => {
     expect(await read(1, '')).toEqual([]);
   });
+
+  test('answers an approver who holds hundreds of notices', async () => {
+    const approver = 300;
+    await client`INSERT INTO scm.so_amendments (id, company_id, so_doc_no, amendment_no, status, lane)
+      SELECT ('00000000-0000-4000-9000-' || lpad(n::text, 12, '0'))::uuid, 1, 'ZZ-BIG-' || n, 'ZZ-BIG-' || n || '/A1', 'REQUESTED', 'LINES'
+        FROM generate_series(1, 3000) n`;
+    await client`INSERT INTO public.announcements (id, title, body, source, target_user_ids, created_at, expires_at)
+      SELECT 'big-' || n, 'SO amendment ZZ-BIG-' || n || '/A1 needs approval', 'and is waiting for product lines approval.', 'so_amendment',
+             ${`[${approver}]`}, '2026-12-20T00:00:10.000Z', ${GONE} FROM generate_series(1, 500) n`;
+    await client`ANALYZE`;
+    const found = await read(approver, ' AND f.co IN (1)');
+    expect(found).toHaveLength(300);
+    expect(new Set(found.map((f) => f.state))).toEqual(new Set(['waiting']));
+  });
+
+  test('gives up after its time limit, once, instead of holding the database', async () => {
+    const blocker = postgres(url, { max: 1, onnotice: () => {} });
+    try {
+      await blocker.begin(async (tx) => {
+        await tx`LOCK TABLE public.announcements IN ACCESS EXCLUSIVE MODE`;
+        const started = Date.now();
+        await expect(read(ME, '')).rejects.toMatchObject({ code: '57014' });
+        expect(Date.now() - started).toBeLessThan(9_000);
+      });
+    } finally {
+      await blocker.end();
+    }
+    expect((await read(ME, ' AND f.co IN (1)')).length).toBeGreaterThan(0);
+  });
 });
