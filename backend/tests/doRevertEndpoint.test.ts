@@ -398,14 +398,13 @@ describe('DO revert — undo a wrong Delivered', () => {
     expect(tables.mfg_sales_orders[0].status).toBe('SHIPPED');
   });
 
-  test('a parcel with goods of two sales orders: both step back, also when another parcel arrived', async () => {
-    const otherDo = { id: 'do-2', do_number: 'DO-2', company_id: 1, status: 'DELIVERED', so_doc_no: 'SO-1', customer_delivered_date: null, delivery_type: 'POSTAGE' };
-    const { app, tables } = revertApp({ doStatus: 'DELIVERED', soStatus: 'DELIVERED', otherDo });
+  test.each([['LOADED', 'DRAFT'], ['DISPATCHED', 'LOADED'], ['DISPATCHED', 'DRAFT'], ['DELIVERED', 'DISPATCHED']])('a postage DO cannot go from %s back to %s, by an Operations lead either: the courier moves it (Houzs-TMS D17)', async (from, to) => {
+    const { app, tables } = revertApp({ doStatus: from, soStatus: 'DELIVERED' });
     tables.delivery_orders[0].delivery_type = 'POSTAGE';
-    tables.mfg_sales_orders.push({ doc_no: 'SO-2', company_id: 1, status: 'DELIVERED', version: 1 });
-    tables.mfg_sales_order_items = [{ id: 'l-1', company_id: 1, doc_no: 'SO-1' }, { id: 'l-2', company_id: 1, doc_no: 'SO-2' }];
-    tables.delivery_order_items = [{ id: 'd-1', company_id: 1, delivery_order_id: 'do-1', so_item_id: 'l-1' }, { id: 'd-2', company_id: 1, delivery_order_id: 'do-1', so_item_id: 'l-2' }];
-    expect((await bodyOf(await revert(app, 'DISPATCHED'))).salesOrder).toBe('stepped_back');
-    expect(tables.mfg_sales_orders.map((s) => s.status)).toEqual(['SHIPPED', 'SHIPPED']);
+    const before = structuredClone(tables);
+    const res = await revert(app, to);
+    expect(res.status).toBe(409);
+    expect(await bodyOf(res)).toMatchObject({ error: 'postage_waits_for_courier', reason: expect.stringContaining('follows the courier') });
+    expect(tables).toEqual(before);
   });
 });

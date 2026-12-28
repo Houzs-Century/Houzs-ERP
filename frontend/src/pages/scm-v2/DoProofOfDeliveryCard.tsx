@@ -6,6 +6,7 @@ export type DoPodFields = {
   id: string;
   do_number?: string | null;
   status?: string | null;
+  delivery_type?: string | null;
   departure_at?: string | null;
   arrival_at?: string | null;
   delivered_at?: string | null;

@@ -125,10 +125,11 @@ export type ResolvedDoScan = {
   state: string | null;
   status: string | null;
   onHold: boolean | null;
+  deliveryType: string | null;
 };
 
 const RESOLVE_COLS =
-  'id, company_id, do_number, debtor_name, city, state, status, on_hold, qr_revoked_at';
+  'id, company_id, do_number, debtor_name, city, state, status, on_hold, delivery_type, qr_revoked_at';
 
 /**
  * Resolve a token to exactly one delivery order, or `null`.
@@ -173,7 +174,7 @@ export async function resolveDoScanToken(
   const row = data as {
     id?: string; company_id?: number | string | null; do_number?: string | null;
     debtor_name?: string | null; city?: string | null; state?: string | null;
-    status?: string | null; on_hold?: boolean | null; qr_revoked_at?: string | null;
+    status?: string | null; on_hold?: boolean | null; delivery_type?: string | null; qr_revoked_at?: string | null;
   };
   if (row.qr_revoked_at) return { status: 'unknown' };
   const companyId = Number(row.company_id);
@@ -190,6 +191,7 @@ export async function resolveDoScanToken(
       state: row.state ?? null,
       status: row.status ?? null,
       onHold: row.on_hold ?? null,
+      deliveryType: row.delivery_type ?? null,
     },
   };
 }

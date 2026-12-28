@@ -48,7 +48,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const at = (status: string, opts: { onHold?: boolean | null } = {}) => {
+const at = (status: string, opts: { onHold?: boolean | null; deliveryType?: string } = {}) => {
   detail.mockReturnValue({
     data: {
       deliveryOrder: {
@@ -59,6 +59,7 @@ const at = (status: string, opts: { onHold?: boolean | null } = {}) => {
         city: "Klang",
         state: "Selangor",
         on_hold: opts.onHold ?? null,
+        delivery_type: opts.deliveryType ?? null,
       },
       items: [{ id: "i1" }],
     },
@@ -136,6 +137,12 @@ describe("the scan refuses, out loud, where there is no step", () => {
     at("CANCELLED");
     expect(buttons()).toHaveLength(0);
     expect(screen.getByText(/cancelled/i).textContent).toMatch(/call the office/i);
+  });
+
+  it.each(DO_STATUSES.filter((s) => s !== "CANCELLED"))("a %s postage delivery order offers nothing: the courier moves it", (status) => {
+    at(status, { deliveryType: "POSTAGE" });
+    expect(buttons()).toHaveLength(0);
+    expect(screen.getByText(/This is a postage Delivery Order/)).toBeTruthy();
   });
 
   it("a held delivery order offers nothing, on any rung", () => {

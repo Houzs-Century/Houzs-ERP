@@ -120,7 +120,7 @@ import { loadDoLineSoFacts } from '../lib/do-line-so-facts';
 import { isMigratedNoStock } from '../lib/migrated-no-stock';
 import { doConfirmPreflight } from '../lib/do-confirm-preflight';
 import { postageLockRefusal, savedDoLockRefusal, shippedDoLockRefusal } from '../lib/postage-goods-lock';
-import { changesParcelLine, changesRecipient, courierGuard, courierLockNotice, courierLockRefusal, writeDoGoodsLine, type ParcelLine, type Db as CourierDb } from '../lib/postage-courier-lock';
+import { changesParcelLine, changesRecipient, courierGuard, courierLockNotice, courierLockRefusal, courierMovesStatus, writeDoGoodsLine, type ParcelLine, type Db as CourierDb } from '../lib/postage-courier-lock';
 import { currentDocNoByKey, type CurrentEvent } from '../lib/current-doc';
 import { doLifecycleFrom, type DoLifecycle, type DoLifecycleSi, type DoLifecycleDr } from '../lib/do-lifecycle';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
@@ -252,7 +252,7 @@ async function prepareSoAmendMirrorAudit(
 
 
 const HEADER =
-  'id, do_number, so_doc_no, debtor_code, debtor_name, do_date, expected_delivery_at, ' +
+  'id, do_number, delivery_type, so_doc_no, debtor_code, debtor_name, do_date, expected_delivery_at, ' +
   'customer_delivery_date, signed_at, delivered_at, dispatched_at, ' +
   'driver_id, driver_name, vehicle, time_range, m3_total_milli, ' +
   'address1, address2, city, state, postcode, phone, ' +
@@ -3622,6 +3622,8 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
       reason: 'A cancelled Delivery Order cannot be reactivated — its stock was already returned. Create a new DO to deliver again.',
     }, 409);
   }
+  const byCourier = toStatus === 'CANCELLED' ? null : courierMovesStatus(cur);
+  if (byCourier) return c.json(byCourier.body, byCourier.status);
 
   {
     const prevUpper = (prevStatus ?? '').toUpperCase();
@@ -3637,10 +3639,6 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
         reason: 'This Delivery Order is marked Delivered. To take it back to Loaded, use "Undo delivered" on the Delivery Order and give the reason.',
       }, 409);
     }
-  }
-
-  if ((cur as { delivery_type?: string | null }).delivery_type === 'POSTAGE' && DO_PRESHIP_STATUSES.has(prevUp) && SHIPPED_STATES.includes(toStatus)) {
-    return c.json({ error: 'postage_waits_for_courier', reason: 'This is a postage Delivery Order. It is confirmed by itself once the courier has the order and gives a tracking number.' }, 409);
   }
 
   const courier = toStatus === 'CANCELLED' && isPostageDo(cur) ? await courierGuard(sb, scopeCompanyId, id, 'cancel') : null;

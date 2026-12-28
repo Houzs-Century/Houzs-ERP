@@ -331,6 +331,17 @@ describe('the ladder, decided by the server', () => {
     expect(tables.delivery_orders[0].status).toBe('LOADED');
   });
 
+  test.each(['DRAFT', 'LOADED', 'IN_TRANSIT'])('a %s postage delivery order gets a sentence and no rung: the courier moves it', async (status) => {
+    seed({ delivery_type: 'POSTAGE', status });
+    const body = await (await get(TOKEN)).json() as { step: unknown; blockReason: string };
+    expect(body.step).toBeNull();
+    expect(body.blockReason).toContain('postage Delivery Order');
+    const wanted = { DRAFT: 'LOADED', LOADED: 'DISPATCHED', IN_TRANSIT: 'DELIVERED' }[status];
+    expect(await (await advance(TOKEN, wanted)).json()).toMatchObject({ outcome: 'BLOCKED', message: body.blockReason });
+    expect(await (await batchAdvance([TOKEN], wanted)).json()).toMatchObject({ outcome: 'PARTIAL', lines: [{ outcome: 'BLOCKED', message: body.blockReason }] });
+    expect(tables.delivery_orders![0]!.status).toBe(status);
+  });
+
   test('a cancelled delivery order cannot be moved by a scan', async () => {
     seed({ status: 'CANCELLED' });
     const body = await (await get(TOKEN)).json() as { step: unknown; blockReason: string };
