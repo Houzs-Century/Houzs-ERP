@@ -15,3 +15,13 @@ export function idOrNull(v: unknown): { ok: true; value: string | null } | { ok:
   if (v === null || v === '') return { ok: true, value: null };
   return typeof v === 'string' && UUID.test(v.trim()) ? { ok: true, value: v.trim() } : { ok: false };
 }
+
+/** Each warehouse id with every record of the same building. Two companies keep their own record of one
+ *  building under one name, and a lorry is linked to only one of them while carrying both companies' orders. */
+export function sameBuilding(rows: ReadonlyArray<{ id: string; name: string | null }>): (id: string) => string[] {
+  const keyOf = (r: { id: string; name: string | null }) => r.name?.trim().toUpperCase() || r.id;
+  const byName = new Map<string, string[]>();
+  for (const r of rows) byName.set(keyOf(r), [...(byName.get(keyOf(r)) ?? []), r.id]);
+  const all = new Map(rows.map((r) => [r.id, byName.get(keyOf(r)) ?? [r.id]]));
+  return (id) => all.get(id) ?? [id];
+}

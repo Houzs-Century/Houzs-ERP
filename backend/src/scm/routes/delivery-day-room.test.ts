@@ -92,6 +92,15 @@ describe('POST /delivery-zones/day-room', () => {
     expect(eqs).toContainEqual(['delivery_day_locks', 'company_id', 1]);
   });
 
+  it('a lorry linked to one company\'s record of a building serves the other company\'s record too', async () => {
+    const twin = '22222222-2222-4222-8222-222222222222';
+    const reply = await ask(ASK, {
+      lorries: [LORRY],
+      warehouses: [{ id: BALAKONG, name: 'BALAKONG WAREHOUSE' }, { id: twin, name: 'Balakong Warehouse ' }, { id: 'p', name: 'PENANG WAREHOUSE' }],
+    }, { allowed: [1, 2], failing: null }).res;
+    expect((await reply.json() as { lorries: Array<{ warehouseIds: string[] }> }).lorries[0]?.warehouseIds).toEqual([BALAKONG, twin]);
+  });
+
   it('reads no order when the caller may see no company', async () => {
     const reply = await ask(ASK, { lorries: [LORRY] }, { allowed: [], failing: null }).res;
     expect((await reply.json() as { sets: unknown }).sets).toEqual({});
