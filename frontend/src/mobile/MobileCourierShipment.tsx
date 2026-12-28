@@ -6,9 +6,9 @@ import {
   parcelsWord, parcelWeight, shipTo, slotText, useCourierParcels, type CourierTab, type Parcel, type ParcelTone, type SalesOrderParcels,
 } from '../vendor/scm/lib/courier-parcels';
 import { canFinishNow, useBooking, useReadyTab, type Booking } from '../vendor/scm/lib/courier-booking';
-import { canCancelParcel } from '../vendor/scm/lib/courier-cancel';
+import { canTickParcel, usePrintLabels } from '../vendor/scm/lib/courier-labels';
 import { useParcelTicks, type ParcelTicks } from '../vendor/scm/lib/courier-ticks';
-import { MobileParcelActionBar } from './MobileParcelActions';
+import { MobileLabelResult, MobileParcelActionBar } from './MobileParcelActions';
 import { MobileBookingResult, MobileSpxReady } from './MobileSpxOrders';
 import './mobile.css';
 
@@ -85,7 +85,8 @@ export function MobileCourierShipment({ tab, job, canBook, onView, onBack, onOpe
   const { requestTerm } = useDebouncedSearchTerm(search);
   const { list, counts, pageGone } = useCourierParcels({ tab, search: requestTerm, page });
   const { data } = list;
-  const ticks = useParcelTicks(tab, data?.salesOrders.flatMap((s) => s.parcels) ?? [], canCancelParcel);
+  const ticks = useParcelTicks(tab, data?.salesOrders.flatMap((s) => s.parcels) ?? [], canTickParcel);
+  const printing = usePrintLabels(ticks.clear);
   const ready = useReadyTab(requestTerm);
   const booking = useBooking(job, (id) => onView(tab, id), () => { if (tab === 'ready') onView('created', job); });
   const count = (t: CourierTab) => (t === 'ready' ? ready.count : counts[t]);
@@ -115,6 +116,7 @@ export function MobileCourierShipment({ tab, job, canBook, onView, onBack, onOpe
       </header>
       <div className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 40 }}>
         <MobileBookingResult booking={booking} />
+        <MobileLabelResult printing={printing} />
         {tab === 'ready' && <MobileSpxReady tab={ready} search={requestTerm} booking={booking} canBook={canBook} onOpenSo={onOpenSo} onOpenDo={onOpenDo} />}
         {tab === 'pickup-failed' && <div style={{ ...PANEL, color: RED }}><b>SPX could not collect these parcels.</b> {PICKUP_FAILED_HELP}</div>}
         {data && !data.soNumbersComplete && (
@@ -136,7 +138,7 @@ export function MobileCourierShipment({ tab, job, canBook, onView, onBack, onOpe
           </div>
         )}
       </div>
-      {canBook && tab !== 'ready' && <MobileParcelActionBar ticks={ticks} />}
+      {canBook && tab !== 'ready' && <MobileParcelActionBar ticks={ticks} printing={printing} />}
     </div>
   );
 }

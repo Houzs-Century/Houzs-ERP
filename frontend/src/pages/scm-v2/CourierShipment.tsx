@@ -14,10 +14,10 @@ import {
   type CourierTab, type Parcel, type ParcelTone, type SalesOrderParcels,
 } from '../../vendor/scm/lib/courier-parcels';
 import { canFinishNow, readyRows, useBooking, useReadyTab, type Booking, type ReadyRow } from '../../vendor/scm/lib/courier-booking';
-import { canCancelParcel } from '../../vendor/scm/lib/courier-cancel';
+import { canTickParcel, usePrintLabels } from '../../vendor/scm/lib/courier-labels';
 import { useParcelTicks, type ParcelTicks } from '../../vendor/scm/lib/courier-ticks';
 import { serviceNotify } from '../../vendor/scm/lib/dialog-service';
-import { ParcelActionBar } from './ParcelActions';
+import { LabelResultBox, ParcelActionBar } from './ParcelActions';
 import { BookingResultBox, SpxReadyTab } from './SpxReadyTab';
 import { exportCsv, secondaryBtn } from './fleet/ui';
 
@@ -150,7 +150,8 @@ export function CourierShipment() {
   const { user } = useAuth();
   const canBook = canManageCourier(user);
   const onScreen = data?.salesOrders.flatMap((s) => s.parcels) ?? [];
-  const allTicks = useParcelTicks(tab, onScreen, canCancelParcel);
+  const allTicks = useParcelTicks(tab, onScreen, canTickParcel);
+  const printing = usePrintLabels(allTicks.clear);
   const ticks = canBook ? allTicks : null;
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [exporting, setExporting] = useState(false);
@@ -195,6 +196,7 @@ export function CourierShipment() {
       <TabStrip<CourierTab> value={tab} onChange={(t) => update({ tab: t, page: null })}
         options={COURIER_TABS.map((t) => ({ value: t.value, label: t.label, ...(count(t.value) === null ? {} : { count: count(t.value)! }) }))} />
       <BookingResultBox booking={booking} />
+      <LabelResultBox printing={printing} />
       {tab === 'pickup-failed' && <Box tone="red"><b>SPX could not collect these parcels.</b> {PICKUP_FAILED_HELP}</Box>}
       {tab !== 'pickup-failed' && red > 0 && (
         <Box tone="red"><b>{parcelsWord(red)} on this page need{red === 1 ? 's' : ''} action.</b> A problem from SPX is shown in red, and so is a fee charged more than 20% above the estimate.</Box>
@@ -230,7 +232,7 @@ export function CourierShipment() {
             </tbody>
           </table>
         </div>}
-        {ticks && tab !== 'ready' && <ParcelActionBar ticks={ticks} />}
+        {ticks && tab !== 'ready' && <ParcelActionBar ticks={ticks} printing={printing} />}
         {pages !== null && pages > 1 && (
           <div className="mt-3 flex items-center justify-end gap-3 text-[12.5px] text-ink-secondary">
             <button type="button" className={secondaryBtn} disabled={page <= 1} onClick={() => update({ page: String(page - 1) })}>Previous</button>

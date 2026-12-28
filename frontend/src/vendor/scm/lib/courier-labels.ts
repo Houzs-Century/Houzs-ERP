@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { tms } from '../../../lib/tmsClient';
 import { useStillOpen } from './courier-booking';
+import { canCancelParcel } from './courier-cancel';
 import type { Parcel } from './courier-parcels';
 import { serviceConfirm, serviceNotify } from './dialog-service';
 import { writeFailedAs } from './mutation-error';
@@ -17,6 +18,10 @@ export const LABELS_MAX = 100;
 /** Whether a parcel has a label: SPX gave it a tracking number and it is not cancelled. */
 export const canPrintLabel = (p: Pick<Parcel, 'doStatus' | 'status' | 'trackingNo'>): boolean =>
   p.trackingNo !== null && p.status !== 'CANCELLED' && p.doStatus !== 'CANCELLED';
+
+/** Whether staff can tick a parcel: there is something to do with it. */
+export const canTickParcel = (p: Parcel): boolean => canPrintLabel(p) || canCancelParcel(p);
+export const TOO_MANY_LABELS = `At most ${LABELS_MAX} labels at a time. Untick some parcels.`;
 
 const askLabels = (doIds: readonly string[], printAnyway: boolean) => tms.post<Labels>('/parcels/labels', { doIds, printAnyway }, { idempotencyKey: null });
 export const nameOf = (p: Pick<NotPrinted, 'doNumber'>): string => p.doNumber ?? 'A postage DO';
@@ -105,5 +110,15 @@ export function usePrintLabels(onReady: () => void) {
     printFile: (index: number) => { if (labels) printLabelFile(labels, index); },
     clear: () => setLabels(null),
   };
+}
+
+/** Shows the result box when labels come: the button is under a long list, and the box is above it. */
+export function useShowResult(labels: Labels | null) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (labels && el && 'scrollIntoView' in el) el.scrollIntoView({ block: 'center' });
+  }, [labels]);
+  return box;
 }
 export type LabelPrinting = ReturnType<typeof usePrintLabels>;
