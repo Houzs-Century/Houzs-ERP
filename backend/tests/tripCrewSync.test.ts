@@ -82,9 +82,17 @@ describe('trip crew sync', () => {
 
   test('a schedule naming a driver sets it on an existing run too, then the run reaches its DOs', async () => {
     const f = db();
-    await applyScheduleCrew(f, 't1', { driverId: 'd2' }, 'stf-1');
+    await applyScheduleCrew(f, 't1', { driverId: 'd2' }, 'stf-1', { id: 'do-a', companyId: 1 });
     expect(f.tables.trips![0]!.driver_id).toBe('d2');
     expect(crewOf(f, 'do-a')).toMatchObject({ driver_1_id: 'd2', helper_1_id: 'h1' });
+    expect(crewOf(f, 'do-x')).toBeUndefined();
+  });
+
+  test("the order just scheduled takes the run's lorry and crew even when the run is the other company's", async () => {
+    const f = db();
+    await applyScheduleCrew(f, 't1', {}, 'stf-1', { id: 'do-x', companyId: 2 });
+    expect(crewOf(f, 'do-x')).toMatchObject({ company_id: 2, driver_1_id: 'd1', helper_1_id: 'h1', lorry_plate: 'VAA1234' });
+    expect(crewOf(f, 'do-a')).toMatchObject({ company_id: 1, driver_1_id: 'd1' });
   });
 
   test('a Service Case driver edit changes only the run carrying that leg', async () => {

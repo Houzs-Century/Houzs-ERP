@@ -107,9 +107,16 @@ async function writeDoCrewRow(sb: Sb, companyId: number, doId: string, s: CrewSe
   if (hErr) throw new Error(hErr.message);
 }
 
+/** A delivery order the caller was allowed to schedule, with its own company. */
+export type ScheduledDo = { id: string; companyId: number };
+
 /** Copy a trip's crew onto every DO it carries (except `exceptDoId`, already
  *  written by the caller). A DO keeps its own second driver — a trip has one. */
 export async function syncTripCrewToDos(sb: Sb, tripId: string, exceptDoId: string | null, assignedBy: string | null): Promise<number> {
+  return copyTripCrew(sb, tripId, exceptDoId, assignedBy, null);
+}
+
+async function copyTripCrew(sb: Sb, tripId: string, exceptDoId: string | null, assignedBy: string | null, scheduled: ScheduledDo | null): Promise<number> {
   const [{ data: trip, error: tErr }, { data: stops, error: sErr }] = await Promise.all([
     sb.from('trips').select('company_id, driver_id, helper_1_id, helper_2_id, lorry_id').eq('id', tripId).maybeSingle(),
     sb.from('trip_stops').select('do_id').eq('trip_id', tripId),
@@ -126,15 +133,17 @@ export async function syncTripCrewToDos(sb: Sb, tripId: string, exceptDoId: stri
     sb.from('delivery_orders').select('id, status').in('id', doIds).not('status', 'in', '("CANCELLED")'), companyId,
   );
   if (oErr) throw new Error(oErr.message);
-  const live = ((own ?? []) as Array<{ id: string }>).map((d) => d.id);
+  const targets: ScheduledDo[] = ((own ?? []) as Array<{ id: string }>).map((d) => ({ id: d.id, companyId }));
+  if (scheduled && scheduled.companyId !== companyId && doIds.includes(scheduled.id)) targets.push(scheduled);
+  const live = targets.map((d) => d.id);
   const { data: crews, error: cErr } = live.length
     ? await sb.from('delivery_order_crew').select('do_id, driver_2_id').in('do_id', live)
     : { data: [], error: null };
   if (cErr) throw new Error(cErr.message);
   const d2 = new Map(((crews ?? []) as Array<{ do_id: string; driver_2_id: string | null }>).map((x) => [x.do_id, x.driver_2_id]));
-  for (const doId of live) {
-    await writeDoCrewRow(sb, companyId, doId, {
-      driver1Id: t.driver_id ?? null, driver2Id: d2.get(doId) ?? null,
+  for (const d of targets) {
+    await writeDoCrewRow(sb, d.companyId, d.id, {
+      driver1Id: t.driver_id ?? null, driver2Id: d2.get(d.id) ?? null,
       helper1Id: t.helper_1_id ?? null, helper2Id: t.helper_2_id ?? null, lorryId: t.lorry_id ?? null,
     }, assignedBy);
   }
@@ -175,10 +184,11 @@ export const hasSeatPatch = (p: SeatPatch): boolean =>
 
 /** A schedule placed an order on a run: crew named in the request goes onto the
  *  run (an existing run included), then the run's crew lands on every DO it
- *  carries, which is what the driver's phone is scoped by. */
-export async function applyScheduleCrew(sb: Sb, tripId: string, p: SeatPatch, assignedBy: string | null): Promise<void> {
+ *  carries, which is what the driver's phone is scoped by. The scheduled order
+ *  gets it even when the run belongs to the other company. */
+export async function applyScheduleCrew(sb: Sb, tripId: string, p: SeatPatch, assignedBy: string | null, scheduled: ScheduledDo | null): Promise<void> {
   if (hasSeatPatch(p)) await setTripCrew(sb, tripId, { driverId: p.driverId, helper1Id: p.helper1Id, helper2Id: p.helper2Id });
-  await syncTripCrewToDos(sb, tripId, null, assignedBy);
+  await copyTripCrew(sb, tripId, null, assignedBy, scheduled);
 }
 
 /** Driver / helper picked for an order with no lorry in the request (the bulk

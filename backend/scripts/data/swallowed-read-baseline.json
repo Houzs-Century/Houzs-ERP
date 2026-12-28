@@ -246,7 +246,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/delivery-zones.ts": {
-      "reads": 7,
+      "reads": 5,
       "catches": 0
     },
     "backend/src/scm/routes/document-flow.ts": {

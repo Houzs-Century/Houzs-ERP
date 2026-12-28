@@ -129,7 +129,7 @@ export function useProposeDelivery() {
 
 
 export type SequenceAssignBody = {
-  soDocNos: string[];
+  soDocNos: readonly string[];
   depotWarehouseId?: string | null;
   startDate?: string;
   departTime?: string;
@@ -137,6 +137,9 @@ export type SequenceAssignBody = {
   defaultMaxRevenueSen?: number;
   maxTripsPerLorryPerDay?: number;
 };
+
+/** `dayPlan` = plan `startDate` only, with the own lorries and crew still free that day and estimated roads. */
+export type SequenceAssignRequest = SequenceAssignBody & { dayPlan: boolean };
 
 export type AssignedSequenceStop = {
   ref: string;
@@ -166,6 +169,7 @@ export type AssignedTripStop = {
   latestTime: string | null;
 };
 
+/** `driverNote` = why no driver is suggested, on a day plan only. */
 export type AssignedTrip = {
   key: string;
   date: string;
@@ -174,6 +178,7 @@ export type AssignedTrip = {
   plate: string;
   driverId: string | null;
   driverName: string | null;
+  driverNote?: string | null;
   helperId: string | null;
   helperName: string | null;
   sets: number;
@@ -229,12 +234,28 @@ export type SequenceAssignResponse = {
   unassigned: { key: string | null; date: string | null; group: string | null; orders: string[]; reason: string }[];
 };
 
+/** The suggested lorries, crew and stop order for one day; writes nothing. While `paused` the plan on screen
+ *  stays as it is, so saving a run does not re-plan between two stops. */
+export function useDayPlan(date: string, depotWarehouseId: string | null, soDocNos: readonly string[], paused: boolean) {
+  return useQuery({
+    queryKey: ['delivery-day-locks', 'day-plan', date, depotWarehouseId, soDocNos.join(',')],
+    enabled: soDocNos.length > 0 && depotWarehouseId != null && !paused,
+    queryFn: () => authedFetch<SequenceAssignResponse>('/delivery-zones/sequence-assign', {
+      method: 'POST', body: JSON.stringify({ soDocNos, depotWarehouseId, startDate: date, dayPlan: true } satisfies SequenceAssignRequest),
+    }),
+    placeholderData: (prev) => (paused ? prev : undefined),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
 /** Fire A2 sequence + assign for the picked orders. A mutation (it reads the
  *  fleet + Module-B status + geocodes + one Distance Matrix call per trip), so
  *  the dispatcher triggers it explicitly per locked day. */
 export function useSequenceAssign() {
   return useMutation({
-    mutationFn: (body: SequenceAssignBody) =>
+    mutationFn: (body: SequenceAssignRequest) =>
       authedFetch<SequenceAssignResponse>('/delivery-zones/sequence-assign', { method: 'POST', body: JSON.stringify(body) }),
   });
 }

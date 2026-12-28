@@ -31,7 +31,10 @@ import {
 } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { DELIVERY_PLANNING_LAYOUT_PRESETS, LAYOUT_PRESET_REGION } from '../../vendor/scm/lib/deliveryPlanningLayouts';
 import { RowColorModal } from './RowColorModal';
+import { NextDayPlan } from './NextDayPlan';
 import { AcceptDatesItem } from '../../vendor/scm/components/AcceptDatesItem';
+import { addDays } from '../../lib/dateRangePresets';
+import { todayIso } from '../../lib/tableHighlight';
 import { useAcceptSuggestedDates } from '../../vendor/scm/lib/use-accept-suggested-dates';
 import { useDateSuggestions } from '../../vendor/scm/lib/use-date-suggestions';
 import { ViewsBar, type ViewsPageFilters } from '../../components/ViewsBar';
@@ -106,6 +109,12 @@ export const DeliveryPlanning = () => {
   const [params, setParams] = useStickyFilters('delivery-planning', ['state', 'region']);
   const activeState = (params.get('state') ?? 'ALL').toUpperCase();
   const activeRegion = (params.get('region') ?? 'ALL').toUpperCase();
+  const planDate = params.get('plan');
+  const setPlanDate = (date: string | null) => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (date) next.set('plan', date); else next.delete('plan');
+    return next;
+  }, { replace: true });
   const [linkedFilters] = useState(() => linkedPageFilters(params));
 
   const [editing, setEditing] = useState<PlanningOrder | null>(null);
@@ -583,6 +592,10 @@ export const DeliveryPlanning = () => {
               <Plus size={16} strokeWidth={1.75} />
               New DP Order
             </Button>
+            <Button variant="secondary" onClick={() => setPlanDate(addDays(todayIso(), 1))}>
+              <Truck size={16} strokeWidth={1.75} />
+              Next-day plan
+            </Button>
             <Button variant="secondary" onClick={() => navigate('/scm/delivery-planning-regions')}>
               <MapPinned size={16} strokeWidth={1.75} />
               Manage regions
@@ -593,6 +606,10 @@ export const DeliveryPlanning = () => {
 
       <BoardLoadStatus updatedAt={bands.updatedAt} bands={bands} onRefresh={boardRefresh.refreshNow} />
       <JobDetailPanel target={jobPanel} onClose={() => setJobPanel(null)} />
+      {planDate && (
+        <NextDayPlan date={planDate} onDate={setPlanDate} onClose={() => setPlanDate(null)}
+          orders={fetchedOrders} loaded={bands.complete} failed={bands.failed != null} sched={sched} drivers={drivers} lorries={lorries} />
+      )}
       <DeliveryPlanningBoard
         orders={allOrders}
         dateSuggestions={dateSuggestions}

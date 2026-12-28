@@ -73,7 +73,7 @@ export function addDays(iso: string, n: number): string {
   return new Date(base + n * 86_400_000).toISOString().slice(0, 10);
 }
 
-interface Ceilings {
+export interface Ceilings {
   sets: number | null;
   revenueSen: number | null;
 }
