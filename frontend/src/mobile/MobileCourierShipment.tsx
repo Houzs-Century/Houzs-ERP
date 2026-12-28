@@ -9,6 +9,8 @@ import { canFinishNow, useBooking, useReadyTab, type Booking } from '../vendor/s
 import { canCancelParcel } from '../vendor/scm/lib/courier-cancel';
 import { useParcelTicks, type ParcelTicks } from '../vendor/scm/lib/courier-ticks';
 import { MobileParcelActionBar } from './MobileParcelActions';
+import { isTestSite } from '../vendor/scm/lib/courier-test';
+import { MobileCourierTestBar } from './MobileCourierTestBar';
 import { MobileBookingResult, MobileSpxReady } from './MobileSpxOrders';
 import './mobile.css';
 
@@ -115,6 +117,7 @@ export function MobileCourierShipment({ tab, job, canBook, onView, onBack, onOpe
       </header>
       <div className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 40 }}>
         <MobileBookingResult booking={booking} />
+        {canBook && tab !== 'ready' && isTestSite(window.location.hostname) && <MobileCourierTestBar list={data} />}
         {tab === 'ready' && <MobileSpxReady tab={ready} search={requestTerm} booking={booking} canBook={canBook} onOpenSo={onOpenSo} onOpenDo={onOpenDo} />}
         {tab === 'pickup-failed' && <div style={{ ...PANEL, color: RED }}><b>SPX could not collect these parcels.</b> {PICKUP_FAILED_HELP}</div>}
         {data && !data.soNumbersComplete && (
