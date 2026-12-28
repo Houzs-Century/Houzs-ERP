@@ -1252,6 +1252,20 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     detail: "basic",
   },
   {
+    path: "/scm/courier-shipment",
+    title: "Courier Shipment",
+    purpose: "Accessories parcels sent by courier (SPX), grouped by sales order: tracking number, courier status, pickup slot, weight, and the fee estimated and charged. Red rows need action.",
+    sidebar: `${SB_TR} > Courier Shipment`,
+    gate: { kind: "scm", area: "scm.sales.delivery" },
+    keywords: ["courier", "SPX", "parcel", "postage", "tracking number", "pickup failed", "快递", "包裹", "bungkusan", "kurier"],
+    sections: [],
+    tabs: ["SPX order created", "Pickup failed", "All"],
+    actions: [
+      act("Export", "button", "Downloads every parcel of the open tab and search as a CSV file.", "Delivery Orders view access (scm.sales.delivery)"),
+    ],
+    detail: "basic",
+  },
+  {
     path: "/scm/driver-problems",
     title: "Delivery Problems",
     purpose: "Deliveries a driver pressed Problem on, and complaints reported after delivery. With the delivery to invoice switch on, a Problem holds the order's sales invoice until Operation decides here.",
