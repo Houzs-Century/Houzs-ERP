@@ -145,7 +145,7 @@ import { autoReadBills } from "./scm/lib/threepl-bill-import";
 import { relinkHeldBackSweep } from "./scm/lib/autocount-relink-sweep";
 import { deliveryDateSweep } from "./scm/lib/autocount-delivery-date-sweep";
 import { refreshAllMrpSnapshots } from "./scm/lib/mrp-snapshot";
-import { planningRefreshDue } from "./scm/lib/cron-cadence";
+import { hourlyRefreshDue, planningRefreshDue } from "./scm/lib/cron-cadence";
 import { deliverDueShippedOrders } from "./scm/lib/deliver-due-shipped";
 import { sweepDeliveredInvoices } from "./scm/lib/auto-final-invoice";
 import { runTfDueReminders } from "./scm/lib/tf-due-reminder";
@@ -804,6 +804,8 @@ export default {
           track("mrp-snapshot", () => refreshAllMrpSnapshots(env, new Date().toISOString(), todayMyt()))
             .catch((e) => console.error("[cron mrp-snapshot]", e))
         );
+      }
+      if (hourlyRefreshDue(event.scheduledTime)) {
         // HC-0145: the Procurement Overview's default views, served from KV between runs.
         ctx.waitUntil(
           track("procurement-overview", () => refreshProcurementOverviewSnapshots(env, todayMyt()))

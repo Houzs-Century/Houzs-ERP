@@ -23,6 +23,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
+import { GOOGLE_CACHE_DAYS } from '../lib/google-cache-expiry';
 import { computeDayRoutes } from '../lib/lorry-day-runs';
 import { loadDayStats, loadDayStops } from '../lib/lorry-day-stats';
 import { MAX_MATRIX_POINTS } from '../lib/maps';
@@ -70,7 +71,6 @@ lorryRoutes.get('/', async (c) => { // company-scope: the shared fleet's runs, s
   return c.json({ routes: (data as Array<Record<string, unknown>>).map(out) });
 });
 
-const PATH_CACHE_DAYS = 30;
 const LatLng = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
 
 lorryRoutes.post('/path', async (c) => { // company-scope: no company data, only the given points by road
@@ -89,7 +89,7 @@ lorryRoutes.post('/path', async (c) => { // company-scope: no company data, only
   if (road.ok) {
     try {
       await caches.default.put(cacheUrl, new Response(JSON.stringify(outBody), {
-        headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${PATH_CACHE_DAYS * 86_400}` },
+        headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${GOOGLE_CACHE_DAYS * 86_400}` },
       }));
     } catch { }
   }

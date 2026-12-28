@@ -1,5 +1,5 @@
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 
 
@@ -315,6 +315,7 @@ export type DriverLeaveRow = {
 };
 
 const DRIVER_LEAVE_KEY = ['driver-leave'] as const;
+const refreshLeave = (qc: QueryClient) => Promise.all([qc.invalidateQueries({ queryKey: DRIVER_LEAVE_KEY }), qc.invalidateQueries({ queryKey: ['delivery-day-locks'] })]);
 
 export function useDriverLeave() {
   return useQuery({
@@ -329,7 +330,7 @@ export function useCreateDriverLeave() {
   return useMutation({
     mutationFn: (body: { driverId?: string; helperId?: string; startDate: string; endDate: string; reason?: string | null }) =>
       authedFetch<{ leave: DriverLeaveRow }>('/driver-leave', { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: DRIVER_LEAVE_KEY }),
+    onSuccess: () => refreshLeave(qc),
   });
 }
 
@@ -337,6 +338,6 @@ export function useDeleteDriverLeave() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => authedFetch<{ ok: true }>(`/driver-leave/${id}`, { method: 'DELETE' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: DRIVER_LEAVE_KEY }),
+    onSuccess: () => refreshLeave(qc),
   });
 }
