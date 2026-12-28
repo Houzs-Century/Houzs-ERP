@@ -27,7 +27,7 @@ export type LorryOpt = { id: string; plate: string };
 export const fmtRm = (centi: number): string => fmtSen(centi);
 
 export const selStyle: CSSProperties = {
-  padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border, rgba(0,0,0,0.2))',
+  padding: 'var(--pick-opt-pad, 6px 10px)', borderRadius: 8, border: '1px solid var(--border, rgba(0,0,0,0.2))',
   background: 'var(--bg, var(--hz-c-surface))', color: 'var(--fg, inherit)', fontSize: 'var(--fs-13)',
 };
 
@@ -68,7 +68,7 @@ export const AssignSelect = ({ label, value, onChange, options, placeholder }: {
   );
 };
 
-export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows, onOverride, onApply, applyBusy }: {
+export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows, onOverride, onApply, applying, applyBlocked }: {
   trip: AssignedTrip;
   eff: { lorryId: string | null; driverId: string | null; helperId: string | null };
   lorries: LorryOpt[];
@@ -77,7 +77,8 @@ export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows
   leaveRows: CrewLeaveRow[] | undefined;
   onOverride: (patch: { lorryId?: string | null; driverId?: string | null; helperId?: string | null }) => void;
   onApply: () => void;
-  applyBusy: boolean;
+  applying: 'this' | 'other' | null;
+  applyBlocked: string | null;
 }) => {
   const seq = trip.sequence;
 
@@ -115,10 +116,11 @@ export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows
         </span>
         {trip.overCeiling && <MiniBadge tone="danger">Over ceiling</MiniBadge>}
         {seq && seq.windowViolations > 0 && <MiniBadge tone="warn">{seq.windowViolations} window issue(s)</MiniBadge>}
+        {seq?.endsNextDay && <MiniBadge tone="danger">Too long for one day</MiniBadge>}
         <div style={{ flex: 1 }} />
         {seq && (
           <span style={{ fontSize: 'var(--fs-11)', color: 'var(--fg-muted)' }}>
-            back {seq.returnTime ?? '—'} · {Math.round(seq.totalDistanceMetres / 100) / 10} km
+            back {seq.endsNextDay ? 'after midnight' : seq.returnTime ?? '—'} · {Math.round(seq.totalDistanceMetres / 100) / 10} km
           </span>
         )}
       </div>
@@ -132,12 +134,17 @@ export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows
           options={helperOpts} placeholder="— none —" />
         <div style={{ flex: 1 }} />
         <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-          <Button variant="primary" icon={<CalendarCheck {...ICON} />} onClick={onApply} disabled={applyBusy || !eff.lorryId}>
-            {applyBusy ? 'Applying…' : 'Apply this run'}
+          <Button variant="primary" icon={<CalendarCheck {...ICON} />} onClick={onApply} disabled={applying !== null || applyBlocked !== null || !eff.lorryId}>
+            {applying === 'this' ? 'Applying…' : 'Apply this run'}
           </Button>
         </div>
       </div>
 
+      {applyBlocked && (
+        <div role="note" style={{ padding: '6px 14px', fontSize: 'var(--fs-12)', color: 'var(--c-warning, #b45309)', borderTop: '1px solid var(--border, rgba(0,0,0,0.06))', overflowWrap: 'anywhere' }}>
+          {applyBlocked}
+        </div>
+      )}
       {trip.routeReason && (
         <div style={{ padding: '6px 14px', fontSize: 'var(--fs-11)', color: 'var(--fg-muted)', borderTop: '1px solid var(--border, rgba(0,0,0,0.06))' }}>
           {trip.routeReason}
@@ -162,7 +169,7 @@ export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows
                 <Td>{r.finishTime ?? '—'}</Td>
                 <Td>
                   {r.earliestTime || r.latestTime ? `${r.earliestTime ?? ''}–${r.latestTime ?? ''}` : 'any'}
-                  {r.windowViolated && <span style={{ color: 'var(--c-warning, #b45309)' }}> !</span>}
+                  {r.windowViolated && <span style={{ color: 'var(--c-warning, #b45309)' }}> late</span>}
                 </Td>
               </tr>
             ))}

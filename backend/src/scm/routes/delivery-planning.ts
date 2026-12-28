@@ -94,6 +94,7 @@ import { coverageMrp } from '../lib/list-mrp-source';
    Both statements live in ONE module, with the reasoning, so the predicate is
    assertable and cannot be re-derived by hand here. */
 import { assrBoardLocation, assrLegGuardSql, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, type AssrBoardUnionRow } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
+import { overlayDpChatState } from '../lib/dp-delivery-message';
 import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraLegSql, assrNextLegSeqSql, isExtraLegType, EXTRA_LEG_TYPES } from '../lib/assr-extra-legs';
 import { logActivity, attachDeliveryOrders } from '../../services/assr';
 import { orderDoNumbers } from '../../services/assrOrderDos';
@@ -596,7 +597,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   } catch (e) {
     if (e !== SUB_BOARD_SKIPPED) console.warn(`[delivery-planning] DP-order union skipped: ${String((e as Error).message).slice(0, 120)}`);
   }
-  await Promise.all([countsOnly ? null : echoTripCrew(sb, bandRows(dpBoardRows, band, today)).catch((e: Error) => console.warn(`[delivery-planning] DP crew echo skipped: ${e.message.slice(0, 120)}`)), assrEchoP]); lap('dp-crew-echo');
+  await Promise.all([countsOnly ? null : echoTripCrew(sb, bandRows(dpBoardRows, band, today)).catch((e: Error) => console.warn(`[delivery-planning] DP crew echo skipped: ${e.message.slice(0, 120)}`)), countsOnly ? null : overlayDpChatState(sb, bandRows(dpBoardRows, band, today)), assrEchoP]); lap('dp-crew-echo');
 
   const projectOrders: BoardRow[] = [];
   const projectCrewById = new Map<number, ProjectCrewRow>();
@@ -1289,6 +1290,7 @@ const scheduleSchema = z.object({
   scheduleDate: z.string().nullable().optional(),
   balanceOnly: z.boolean().optional(),
   onlyIfUndated: z.boolean().optional(),
+  newRun: z.boolean().optional(),
   deliveryState: z.enum(['PENDING_DELIVERY', 'PENDING_SCHEDULE', 'OVERDUE', 'DELIVERED']).nullable().optional(),
   jobKind: z.enum(ASSR_BOARD_LEGS).nullable().optional(),
   assrSeq: z.number().int().min(1).max(99).optional(),
@@ -1518,6 +1520,13 @@ export const scheduleDeliveryHandler = async (c: Context<{ Bindings: Env; Variab
     if (dated) return c.json({ error: 'already_dated', reason: `This order already has a delivery date (${String(dated).slice(0, 10)}). Refresh the board to see it.` }, 409);
   }
 
+  if (p.newRun && p.lorryId) {
+    const { data: runs, error } = await sb.from('trips').select('trip_no').eq('lorry_id', p.lorryId).eq('trip_date', dateOrNull(p.tripDate)).neq('status', 'CANCELLED').limit(1);
+    if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
+    const [run] = (runs ?? []) as Array<{ trip_no: string }>;
+    if (run) return c.json({ error: 'lorry_has_run', reason: `This lorry already has a run that day (${run.trip_no}), so nothing was saved. Pick another lorry, or add the orders to that run on the board.` }, 409);
+  }
+
   const following = type === 'so' && p.scheduleDate !== undefined ? await settleDosBeforeSoDate(c, sb, id, balanceOnly) : [];
   let data: Record<string, unknown> | null = null;
   if (Object.keys(updates).length > 1) {
@@ -1668,17 +1677,19 @@ async function scheduleOntoTrip(
     let address: string | null = null;
     let tripWarehouseId: string | null = p.warehouseId ?? null;
     let orderDate: string | null = null;
+    let doCompanyId: number | null = null;
 
     if (type === 'do') {
       doId = id;
       const { data: doRow } = await sb.from('delivery_orders')
-        .select('so_doc_no, amended_delivery_date, local_total_sen, debtor_name, address1, address2, warehouse_id').eq('id', id).maybeSingle();
+        .select('so_doc_no, amended_delivery_date, local_total_sen, debtor_name, address1, address2, warehouse_id, company_id').eq('id', id).maybeSingle();
       if (doRow) {
         const r = doRow as Record<string, unknown>;
         revenueSen = Number((r.localTotalSen ?? r.local_total_sen) ?? 0);
         customerName = (r.debtorName ?? r.debtor_name ?? null) as string | null;
         address = [r.address1, r.address2].filter(Boolean).join(', ') || null;
         if (!tripWarehouseId) tripWarehouseId = (r.warehouseId ?? r.warehouse_id ?? null) as string | null;
+        doCompanyId = Number(r.companyId ?? r.company_id) || null;
         orderDate = dateOrNull(r.amended_delivery_date as string | null) ?? (r.so_doc_no ? await soDateOf(c, sb, String(r.so_doc_no)) : null);
       }
     } else {
@@ -1688,7 +1699,8 @@ async function scheduleOntoTrip(
       if (soRow) {
         const r = soRow as Record<string, unknown>;
         soId = null;
-        doId = await latestLiveDoIdForSo(sb, (await soCompanyWithinGrants(c, id)) ?? activeCompanyId(c) ?? null, id);
+        doCompanyId = (await soCompanyWithinGrants(c, id)) ?? activeCompanyId(c) ?? null;
+        doId = await latestLiveDoIdForSo(sb, doCompanyId, id);
         orderDate = dateOrNull((r.amended_delivery_date ?? r.customer_delivery_date ?? null) as string | null);
         revenueSen = Number((r.localTotalSen ?? r.local_total_sen) ?? 0);
         customerName = (r.debtorName ?? r.debtor_name ?? null) as string | null;
@@ -1798,7 +1810,7 @@ async function scheduleOntoTrip(
       }
     }
 
-    await applyScheduleCrew(sb, tripIdStr, p, user?.id ?? null);
+    await applyScheduleCrew(sb, tripIdStr, p, user?.id ?? null, doId && doCompanyId ? { id: doId, companyId: doCompanyId } : null);
 
     const { data: tNo } = await sb.from('trips').select('id, trip_no').eq('id', tripIdStr).maybeSingle();
     const tr = tNo as { id?: string; trip_no?: string; tripNo?: string } | null;

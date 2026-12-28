@@ -67,6 +67,7 @@ import { blastPhone } from "../scm/routes/delivery-messages";
 import { ChatTapLogFailed, recordChatTap, type ChatTapResult } from "../lib/chat-callback-record";
 import { AssrTapFailed, isAssrLeg, recordAssrChatTap } from "../scm/lib/assr-arrangement-message";
 import { parseLegKey } from "../scm/lib/assr-extra-legs";
+import { findDpTapTargets, recordDpChatTap } from "../scm/lib/dp-delivery-message";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -233,24 +234,32 @@ app.post("/", async (c) => {
   const hits = (soRows ?? []) as SoHit[];
   const resolve = (r: string): SoHit | null =>
     hits.find((h) => h.doc_no === r) ?? hits.find((h) => h.linked_ac_docno === r) ?? null;
-  const primaryDoc = resolve(ref)?.doc_no;
+  const dp = await findDpTapTargets(sb, refs.filter((r) => !resolve(r)), orderCompanyIds);
+  if (dp.error) return c.json({ error: "load_failed", reason: dp.error }, 500);
+  const resolveDp = (r: string) => dp.targets.find((t) => t.dpNo === r) ?? null;
+  const primaryDoc = resolve(ref)?.doc_no ?? resolveDp(ref)?.docNo;
   if (!primaryDoc) {
     return c.json({ error: "unknown_ref", reason: `no order ${ref}` }, 404);
   }
-  const targets: Array<{ customerRef: string; docNo: string; companyId: number | null }> = [];
+  const targets: Array<{ customerRef: string; docNo: string; companyId: number | null; record: typeof recordChatTap }> = [];
   const unknown: string[] = [];
   for (const r of refs) {
     const hit = resolve(r);
-    if (!hit) { unknown.push(r); continue; }
+    if (!hit) {
+      const job = resolveDp(r);
+      if (job) targets.push({ customerRef: r, docNo: job.docNo, companyId: job.companyId, record: recordDpChatTap });
+      else unknown.push(r);
+      continue;
+    }
     if (!targets.some((t) => t.docNo === hit.doc_no)) {
-      targets.push({ customerRef: r, docNo: hit.doc_no, companyId: hit.company_id != null ? Number(hit.company_id) : null });
+      targets.push({ customerRef: r, docNo: hit.doc_no, companyId: hit.company_id != null ? Number(hit.company_id) : null, record: recordChatTap });
     }
   }
 
   const results: ChatTapResult[] = [];
   for (const t of targets) {
     try {
-      results.push(await recordChatTap(sb, {
+      results.push(await t.record(sb, {
         companyId: t.companyId,
         docNo: t.docNo,
         customerRef: t.customerRef,

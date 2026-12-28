@@ -70,7 +70,7 @@ describe('foldToAnonymousRuns — no lorry identity on the Time page', () => {
           { ref: 'SO-2', order: 1, travelMinutes: 10, distanceMetres: 5000, arrivalTime: '09:10', waitMinutes: 0, startServiceTime: '09:10', finishTime: '10:40', serviceMinutes: 90, earliestTime: null, latestTime: null, windowViolated: false, etaOffsetS: 600, legDistanceM: 5000, legDurationS: 600 },
           { ref: 'SO-1', order: 2, travelMinutes: 12, distanceMetres: 6000, arrivalTime: '10:52', waitMinutes: 0, startServiceTime: '10:52', finishTime: '12:22', serviceMinutes: 90, earliestTime: null, latestTime: '12:00', windowViolated: true, etaOffsetS: 6720, legDistanceM: 6000, legDurationS: 720 },
         ],
-        totalTravelMinutes: 22, totalDistanceMetres: 11000, returnTime: '13:00', windowViolations: 1,
+        totalTravelMinutes: 22, totalDistanceMetres: 11000, returnTime: '13:00', endsNextDay: false, windowViolations: 1,
       },
     })])[0];
     expect(sequenced.stops.map((s) => s.ref)).toEqual(['SO-2', 'SO-1']);

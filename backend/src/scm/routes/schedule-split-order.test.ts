@@ -5,6 +5,7 @@ import { fakeSb, type Row } from '../lib/fake-postgrest';
 import { scheduleDeliveryHandler } from './delivery-planning';
 
 const NEW_DAY = '2027-01-09';
+const LORRY = '11111111-1111-4111-8111-111111111111';
 const dO = (id: string, day: number, over: Row = {}): Row => ({
   id, do_number: `ZZTEST-${id}`, so_doc_no: 'ZZTEST-SO-1', company_id: 1, status: 'LOADED', amended_delivery_date: null, delivered_at: null, do_date: '2026-12-01', created_at: `2026-11-0${day}T00:00:00Z`, ...over,
 });
@@ -15,9 +16,9 @@ function world(dos: Row[], stops: Row[], order: Row = {}) {
   const sb = fakeSb({
     mfg_sales_orders: [{ doc_no: 'ZZTEST-SO-1', company_id: 1, status: 'CONFIRMED', version: 1, debtor_name: 'ZZTEST', amended_delivery_date: '2026-12-20', customer_delivery_date: '2026-12-10', delivery_state: null, edit_lease_token: null, edit_lease_expires_at: null, ...order }],
     delivery_orders: dos,
-    trips: [trip('t20', '2026-12-20', 'lorA'), trip('t28', '2026-12-28', 'lorB'), trip('new', NEW_DAY, 'lorA'), trip('newB', NEW_DAY, 'lorB')],
+    trips: [trip('t20', '2026-12-20', LORRY), trip('t28', '2026-12-28', 'lorB'), trip('new', NEW_DAY, LORRY), trip('newB', NEW_DAY, 'lorB')],
     trip_stops: stops,
-    lorries: [{ id: 'lorA', plate: 'ZZT1', is_internal: true, company_id: 1 }, { id: 'lorB', plate: 'ZZT2', is_internal: true, company_id: 1 }],
+    lorries: [{ id: LORRY, plate: 'ZZT1', is_internal: true, company_id: 1 }, { id: 'lorB', plate: 'ZZT2', is_internal: true, company_id: 1 }],
     delivery_order_crew: [],
     entity_audit_log: [],
   });
@@ -159,5 +160,21 @@ describe('accepting a suggested date never replaces a date someone already set',
     const w = world([], []);
     expect((await w.move()).status).toBe(200);
     expect(w.sb.tables.mfg_sales_orders?.[0]).toMatchObject({ amended_delivery_date: NEW_DAY });
+  });
+});
+
+describe('a next-day run never joins a run the lorry already has', () => {
+  it('refuses, naming that run, and writes nothing', async () => {
+    const w = world([dO('a', 1)], []);
+    const r = await w.move({ newRun: true, lorryId: LORRY, tripDate: NEW_DAY });
+    expect(r).toMatchObject({ status: 409, body: { error: 'lorry_has_run' } });
+    expect(String(r.body.reason)).toContain('ZZTEST-new');
+    expect(w.sb.tables.mfg_sales_orders?.[0]).toMatchObject({ amended_delivery_date: '2026-12-20', version: 1 });
+    expect(w.runOf('a')).toEqual([]);
+  });
+  it('without the flag the order joins that run, as on the board', async () => {
+    const w = world([dO('a', 1)], []);
+    expect((await w.move({ lorryId: LORRY, tripDate: NEW_DAY })).status).toBe(200);
+    expect(w.runOf('a')).toEqual(['new']);
   });
 });
