@@ -869,7 +869,8 @@
   "/settings": {
     "kind": "page",
     "page": "settings",
-    "minLevel": "full"
+    "minLevel": "full",
+    "allowCapability": "scm.courierSettings.open"
   },
   "/setup-invoice": {
     "kind": "page",

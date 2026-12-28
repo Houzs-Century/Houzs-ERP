@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useAuth } from "./AuthContext";
 import { Forbidden } from "../pages/Forbidden";
 import { ACCESS_RANK, type AccessLevel } from "../types";
-import { capability } from "./capabilities";
+import { capability, type CapabilityKey } from "./capabilities";
 
 /**
  * Read the current user's access level for a page (mig 073).
@@ -37,12 +37,14 @@ export function PageGuard({
   minLevel = "partial",
   allowSales = false,
   allowSalesDirector = false,
+  allowCapability,
   children,
 }: {
   page: string;
   minLevel?: AccessLevel;
   allowSales?: boolean;
   allowSalesDirector?: boolean;
+  allowCapability?: CapabilityKey;
   children: ReactNode;
 }) {
   const { user } = useAuth();
@@ -50,6 +52,7 @@ export function PageGuard({
   if (ACCESS_RANK[level] < ACCESS_RANK[minLevel]) {
     if (allowSales && capability(user, "org.sales.staff")) return <>{children}</>;
     if (allowSalesDirector && capability(user, "org.salesDirector")) return <>{children}</>;
+    if (allowCapability && capability(user, allowCapability)) return <>{children}</>;
     return <Forbidden page={page} />;
   }
   return <>{children}</>;

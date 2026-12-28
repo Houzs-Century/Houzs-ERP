@@ -136,6 +136,7 @@ export interface NavTab {
    *  also what a non-approver and a failed poll both produce. */
   badge?: ApprovalBadgeSource;
   requireCapability?: CapabilityKey;
+  showForCapability?: CapabilityKey;
   salesRepOnly?: boolean;
   salesOnly?: boolean;
   salesRepTo?: string;
@@ -873,6 +874,7 @@ export const NAV_TABS: NavTab[] = [
     label: "Settings",
     icon: SettingsIcon,
     perm: "settings.manage",
+    showForCapability: "scm.courierSettings.open",
   },
   {
     section: "system",

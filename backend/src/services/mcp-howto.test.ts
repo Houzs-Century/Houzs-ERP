@@ -84,10 +84,15 @@ describe("route guards come from App.tsx", () => {
     expect(readRepoFile(ROUTE_GUARDS_JSON)).toBe(routeGuardsJson());
   });
 
+  it("lets a person who may change SCM settings open Settings without the settings page", () => {
+    expect(canOpenPage("/settings", user(["scm.config.write"]))).toBe(true);
+    expect(canOpenPage("/settings", nobody)).toBe(false);
+  });
+
   it("reads the guards the way App.tsx writes them", () => {
     expect(gateForPage("/scm/purchase-orders/new")).toEqual({ kind: "scm", area: "scm.procurement.po" });
     expect(gateForPage("/scm/sales-orders/HC-SO-1")).toEqual({ kind: "scm", area: "scm.sales.orders", allowSales: true });
-    expect(gateForPage("/settings")).toEqual({ kind: "page", page: "settings", minLevel: "full" });
+    expect(gateForPage("/settings")).toEqual({ kind: "page", page: "settings", minLevel: "full", allowCapability: "scm.courierSettings.open" });
     expect(gateForPage("/mail-center?x=1")).toEqual({ kind: "perm", any: ["mail_center.read"] });
     expect(gateForPage("/no/such/page")).toEqual({ kind: "perm", any: ["*"] });
   });

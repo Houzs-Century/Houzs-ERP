@@ -10,6 +10,7 @@ interface Props {
   onClose: () => void;
   title: ReactNode;
   subtitle?: ReactNode;
+  eyebrow?: string;
   children: ReactNode;
   footer?: ReactNode;
   width?: number;
@@ -37,6 +38,7 @@ export function Panel({
   onClose,
   title,
   subtitle,
+  eyebrow = "Document",
   children,
   footer,
   width = 420,
@@ -145,7 +147,7 @@ export function Panel({
         <div className="flex items-start justify-between border-b border-border px-4 py-4 sm:px-6 sm:py-5">
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-brand text-accent">
-              Document
+              {eyebrow}
             </div>
             <h2 className="mt-1 font-display text-[15px] font-bold leading-tight tracking-tight text-ink">
               {title}
