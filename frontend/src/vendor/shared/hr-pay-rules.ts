@@ -38,6 +38,8 @@ export type PayRulesConfig = {
   sundayOtMultiplier: number;
   holidayOtTier1Hours: number;
   holidayOtTier1Multiplier: number;
+  holidayOtTier2Hours: number;
+  holidayOtTier2Multiplier: number;
   holidayOtMultiplier: number;
   restDayOtNeedsApproval: boolean;
   absenceGraceWorkingDays: number;
@@ -77,6 +79,8 @@ export const DEFAULT_PAY_RULES: PayRulesConfig = {
   sundayOtMultiplier: 2,
   holidayOtTier1Hours: 8,
   holidayOtTier1Multiplier: 2,
+  holidayOtTier2Hours: 0,
+  holidayOtTier2Multiplier: 3,
   holidayOtMultiplier: 3,
   restDayOtNeedsApproval: true,
   absenceGraceWorkingDays: 2,
@@ -122,6 +126,8 @@ export function normalizePayRules(raw: unknown): PayRulesConfig {
     sundayOtMultiplier: num("sundayOtMultiplier"),
     holidayOtTier1Hours: band("holidayOtTier1Hours"),
     holidayOtTier1Multiplier: num("holidayOtTier1Multiplier"),
+    holidayOtTier2Hours: band("holidayOtTier2Hours"),
+    holidayOtTier2Multiplier: num("holidayOtTier2Multiplier"),
     holidayOtMultiplier: num("holidayOtMultiplier"),
     restDayOtNeedsApproval: r.restDayOtNeedsApproval === true,
     absenceGraceWorkingDays: num("absenceGraceWorkingDays"),
@@ -155,6 +161,8 @@ export type RestDayOtRules = Pick<
   | "sundayOtMultiplier"
   | "holidayOtTier1Hours"
   | "holidayOtTier1Multiplier"
+  | "holidayOtTier2Hours"
+  | "holidayOtTier2Multiplier"
   | "holidayOtMultiplier"
 >;
 
@@ -169,7 +177,10 @@ export function restDayOtUnits(hours: number, kind: "SUNDAY" | "HOLIDAY", cfg: R
           { upTo: cfg.sundayOtTier1Hours, x: cfg.sundayOtTier1Multiplier },
           { upTo: cfg.sundayOtTier2Hours, x: cfg.sundayOtTier2Multiplier },
         ]
-      : [{ upTo: cfg.holidayOtTier1Hours, x: cfg.holidayOtTier1Multiplier }];
+      : [
+          { upTo: cfg.holidayOtTier1Hours, x: cfg.holidayOtTier1Multiplier },
+          { upTo: cfg.holidayOtTier2Hours, x: cfg.holidayOtTier2Multiplier },
+        ];
   const top = kind === "SUNDAY" ? cfg.sundayOtMultiplier : cfg.holidayOtMultiplier;
   let units = 0;
   let from = 0;

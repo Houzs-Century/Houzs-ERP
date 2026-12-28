@@ -10,7 +10,7 @@ vi.mock("./hrApi", async (original) => ({
 }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("../../hooks/useDialog", () => ({ useDialog: () => ({ confirm: vi.fn() }) }));
-import { PayRulesTab } from "./PayRulesTab";
+import { Explainer, PayRulesTab } from "./PayRulesTab";
 
 beforeEach(() => { h.rules = {}; h.reload.mockReset(); });
 afterEach(cleanup);
@@ -34,4 +34,15 @@ it("a change starts from the rules in force", () => {
   render(<PayRulesTab />);
   fireEvent.click(screen.getByRole("button", { name: "Schedule a change" }));
   expect(screen.getByDisplayValue("7")).toBeTruthy();
+});
+
+it("a public holiday has three bands to fill in, and the rules in force read back all three", () => {
+  h.rules = { data: { today: "2026-12-25", effectiveToday: DEFAULT_PAY_RULES, versions: [] } };
+  render(<PayRulesTab />);
+  fireEvent.click(screen.getByRole("button", { name: "Schedule a change" }));
+  expect(screen.getAllByText("then up to ... hours")).toHaveLength(2);
+  cleanup();
+  const { container } = render(<Explainer r={{ ...DEFAULT_PAY_RULES, sundayOtTier1Multiplier: 0.5, sundayOtTier2Multiplier: 1, holidayOtTier1Hours: 4, holidayOtTier1Multiplier: 1, holidayOtTier2Hours: 8, holidayOtTier2Multiplier: 1.5, holidayOtMultiplier: 2 }} />);
+  expect(container.textContent).toContain("first 4h x0.5, 4 to 8h x1, past 8h x2");
+  expect(container.textContent).toContain("first 4h x1, 4 to 8h x1.5, past 8h x2");
 });
