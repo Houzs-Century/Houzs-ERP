@@ -142,7 +142,7 @@ describe('GET /delivery-planning — a failed read says which one', () => {
     spy.mockRestore();
 
     expect(status).toBe(500);
-    expect(body.stage).toBe('delivered_sum');
+    expect(body.stage).toBe('postage_orders');
     expect(logged).toContain('message=<empty>');
     expect(logged).toMatch(/in_list_size=\d+/);
   });

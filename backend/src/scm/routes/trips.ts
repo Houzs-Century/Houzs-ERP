@@ -1,4 +1,6 @@
 
+import { isPostageDo, lorryDosOnly, postageRefusal } from '../lib/delivery-type';
+import { sosGoneByPost } from '../lib/so-gone-by-post';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono, type Context } from 'hono';
 import { syncTripCrewToDos } from '../lib/trip-crew-sync';
@@ -530,6 +532,9 @@ type PackingDay = {
   dayDos: PackingDayDo[];
 };
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a query of the untyped scm service client below
+type PackingQuery = any;
+
 export async function loadPackingDay(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm service client, as everywhere in this file
   sb: any, c: CompanyScopeCtx, date: string, warehouseId: string | null, packScope: PackingScope,
@@ -585,7 +590,7 @@ export async function loadPackingDay(
   const keep = (rows: readonly Record<string, unknown>[]) => { for (const r of rows) doRows.set(String(dual<string>(r, 'id')), r); };
   const { data: onTrip, error: onTripErr } = await chunkIn<Record<string, unknown>>(stopDoIds, (batch, lo, hi) =>
     scopeToAllowedCompanies(
-      sb.from('delivery_orders').select(DAY_DO_COLS).in('id', batch).neq('status', 'CANCELLED').range(lo, hi),
+      lorryDosOnly(sb.from('delivery_orders').select(DAY_DO_COLS).in('id', batch).neq('status', 'CANCELLED')).range(lo, hi),
       c,
     ));
   if (onTripErr) return { error: onTripErr.message };
@@ -595,8 +600,8 @@ export async function loadPackingDay(
   keep(onTrip.filter((r) => !foreignDoIds.has(String(dual<string>(r, 'id')))));
   const { stops: packStops, touchedTripIds } = dropForeignStops(allStops, foreignDoIds);
   const { data: dated, error: datedErr } = await paginateAll<Record<string, unknown>>((lo, hi) => {
-    let q = sb.from('delivery_orders').select(DAY_DO_COLS)
-      .eq('customer_delivery_date', date).neq('status', 'CANCELLED')
+    let q = lorryDosOnly<PackingQuery>(sb.from('delivery_orders').select(DAY_DO_COLS)
+      .eq('customer_delivery_date', date).neq('status', 'CANCELLED'))
       .order('id', { ascending: true }).range(lo, hi);
     if (warehouseId) q = q.eq('warehouse_id', warehouseId);
     return scopeDayRead(q);
@@ -607,8 +612,8 @@ export async function loadPackingDay(
   const notElsewhere = (r: Record<string, unknown>) => !ownDay(r) || ownDay(r) === date;
   keep((dated ?? []).filter(notElsewhere));
   const { data: ownDated, error: ownErr } = await paginateAll<Record<string, unknown>>((lo, hi) => {
-    let q = sb.from('delivery_orders').select(DAY_DO_COLS)
-      .eq('amended_delivery_date', date).neq('status', 'CANCELLED')
+    let q = lorryDosOnly<PackingQuery>(sb.from('delivery_orders').select(DAY_DO_COLS)
+      .eq('amended_delivery_date', date).neq('status', 'CANCELLED'))
       .order('id', { ascending: true }).range(lo, hi);
     if (warehouseId) q = q.eq('warehouse_id', warehouseId);
     return scopeDayRead(q);
@@ -630,8 +635,8 @@ export async function loadPackingDay(
   if (soDayErr) return { error: soDayErr.message };
   const soDocs = [...new Set((soDay ?? []).map((r) => String(dual<string>(r, 'doc_no'))).filter(Boolean))];
   const { data: bySo, error: bySoErr } = await chunkIn<Record<string, unknown>>(soDocs, (batch, lo, hi) => {
-    let q = sb.from('delivery_orders').select(DAY_DO_COLS)
-      .in('so_doc_no', batch).neq('status', 'CANCELLED').range(lo, hi);
+    let q = lorryDosOnly<PackingQuery>(sb.from('delivery_orders').select(DAY_DO_COLS)
+      .in('so_doc_no', batch).neq('status', 'CANCELLED')).range(lo, hi);
     if (warehouseId) q = q.eq('warehouse_id', warehouseId);
     return scopeDayRead(q);
   });
@@ -809,9 +814,9 @@ trips.get('/history', async (c) => {
   }
   const sb = c.get('supabase');
   const { data: doData, error } = await scopeToAllowedCompanies(
-    sb.from('delivery_orders')
+    lorryDosOnly(sb.from('delivery_orders')
       .select('id, do_number, so_doc_no, debtor_name, do_date, delivered_at, local_total_sen, time_range, pod_r2_key, pod_photo_keys')
-      .gte('do_date', from).lte('do_date', to).in('status', DO_DELIVERED),
+      .gte('do_date', from).lte('do_date', to).in('status', DO_DELIVERED)),
     c,
   );
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
@@ -1059,9 +1064,10 @@ export const moveTripStopHandler = async (c: any) => {
   const sb = c.get('supabase');
   if ((await resolveDeliveryScope(sb, c.get('houzsUser'))).mode !== 'all') return c.json({ error: 'forbidden', reason: 'Only the office can move a stop to another lorry.' }, 403);
 
-  const { data: doRow, error: dErr } = await scopeToAllowedCompanies(sb.from('delivery_orders').select('id, status').eq('id', p.doId), c).maybeSingle();
+  const { data: doRow, error: dErr } = await scopeToAllowedCompanies(sb.from('delivery_orders').select('id, do_number, status, delivery_type').eq('id', p.doId), c).maybeSingle();
   if (dErr) return c.json({ error: 'load_failed', reason: dErr.message }, 500);
   if (!doRow) return c.json({ error: 'do_not_found', reason: 'That delivery order is not in a company you can plan for.' }, 404);
+  if (isPostageDo(doRow)) return c.json(postageRefusal([doRow.do_number], 'be put on a trip'), 409);
   const doStatus = String((doRow as { status?: string | null }).status ?? '').toUpperCase();
   if (DO_STAYS_ON_ITS_LORRY.has(doStatus)) return c.json({ error: 'do_not_movable', reason: `This delivery order is ${doStatus.toLowerCase().replace('_', ' ')}, so it stays on its lorry.` }, 409);
 
@@ -1150,12 +1156,13 @@ trips.post('/:id/stops', async (c) => {
     const co = requireActiveCompanyId(c);
     if (!co.ok) return c.json(co.refusal, 409);
     const { data: doRow, error: doErr } = await scopeToGrantedCompanies(sb.from('delivery_orders')
-      .select('status, local_total_sen, debtor_name, address1, address2').eq('id', p.doId), c, co.companyId).maybeSingle();
+      .select('do_number, status, delivery_type, local_total_sen, debtor_name, address1, address2').eq('id', p.doId), c, co.companyId).maybeSingle();
     if (doErr) return c.json({ error: 'load_failed', reason: doErr.message }, 500);
     if (!doRow) return c.json({ error: 'do_not_found', message: 'That Delivery Order is not in a company you can plan trips for.' }, 404);
     if (String((doRow as { status?: string | null }).status ?? '').toUpperCase() === 'CANCELLED') {
       return c.json({ error: 'do_cancelled', message: 'That Delivery Order is cancelled, so it cannot be put on a trip.' }, 409);
     }
+    if (isPostageDo(doRow)) return c.json(postageRefusal([doRow.do_number], 'be put on a trip'), 409);
     {
       const r = doRow as Record<string, unknown>;
       if (revenue == null) revenue = Number(dual(r, 'local_total_sen') ?? 0);
@@ -1163,6 +1170,9 @@ trips.post('/:id/stops', async (c) => {
       if (address == null) address = [dual<string>(r, 'address1'), dual<string>(r, 'address2')].filter(Boolean).join(', ') || null;
     }
   } else if (p.soDocNo) {
+    const byPost = await sosGoneByPost(c, sb, [p.soDocNo]).catch((e: Error) => e);
+    if (byPost instanceof Error) return c.json({ error: 'load_failed', reason: byPost.message }, 500);
+    if (byPost.has(p.soDocNo)) return c.json(postageRefusal([p.soDocNo], 'be put on a trip'), 409);
     const { data: soRow } = await scopeToAllowedCompanies(sb.from('mfg_sales_orders')
       .select('id, local_total_sen, debtor_name, address1, address2').eq('doc_no', p.soDocNo), c).maybeSingle();
     if (soRow) {

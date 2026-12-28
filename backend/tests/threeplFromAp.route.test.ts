@@ -218,6 +218,33 @@ describe('confirming what the person kept', () => {
   });
 });
 
+describe('a postage DO goes by courier: no 3PL fee', () => {
+  const dos = (type: string | null): Row[] => [
+    { id: 'do-1', company_id: HOUZS, do_number: 'HC-DO-2610-004', do_date: '2026-10-06', so_doc_no: 'HC-SO-013216', debtor_name: 'Tan', status: 'DELIVERED', delivery_type: type },
+  ];
+  const line = { lineNo: 1, text: 'x', kind: 'delivery', amountSen: 1_000, status: 'matched', assign: 'do', doIds: ['do-1'] };
+  const rows = [{ doId: 'do-1', billedSen: 1_000, note: null }];
+
+  test('refused when keyed by hand and when a bill is brought in; the bill does not match it', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => anthropicAnswer({ lines: [{ text: 'SO-013216', kind: 'delivery', amountRm: 10, orders: [{ soNo: 'SO-013216' }, { doNo: 'HC-DO-2610-004' }] }] })));
+    const { req, sb } = harness(undefined, { delivery_orders: dos('POSTAGE') });
+    const said = 'HC-DO-2610-004 goes by courier, so it cannot have a 3PL fee.';
+    const byHand = await req('/threepl-do-charges', 'PUT', { doNumber: 'HC-DO-2610-004', threeplCompanyId: 'car-msj', billedSen: 1_000 });
+    expect([byHand.status, (await byHand.json() as Row).message]).toEqual([409, said]);
+    const brought = await req('/threepl-do-charges/from-ap/api-9/confirm', 'POST', { carrierId: 'car-msj', rows, lines: [line] });
+    expect([brought.status, (await brought.json() as Row).message]).toEqual([409, said]);
+    expect((await (await req('/threepl-do-charges/from-ap/api-9/read', 'POST', {})).json() as { dos: Row[] }).dos).toEqual([]);
+    expect(tables(sb).threepl_do_charges).toEqual([]);
+  });
+
+  test.each(['LORRY', null])('a DO of type %s is charged and matched as before', async (type) => {
+    vi.stubGlobal('fetch', vi.fn(async () => anthropicAnswer({ lines: [{ text: 'SO-013216', kind: 'delivery', amountRm: 10, orders: [{ soNo: 'SO-013216' }] }] })));
+    const { req } = harness(undefined, { delivery_orders: dos(type) });
+    expect((await (await req('/threepl-do-charges/from-ap/api-9/read', 'POST', {})).json() as { dos: Row[] }).dos).toHaveLength(1);
+    expect((await req('/threepl-do-charges/from-ap/api-9/confirm', 'POST', { carrierId: 'car-msj', rows })).status).toBe(200);
+  });
+});
+
 describe('every line kept, and where it goes', () => {
   /* The preview's lines as the panel sends them back: do-3 left unticked. */
   const LINES = [

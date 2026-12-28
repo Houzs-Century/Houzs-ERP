@@ -25,6 +25,7 @@ class FakeQuery {
   in(col: string, vals: unknown[]) { this.preds.push((r) => vals.includes(r[col])); return this; }
   gte(col: string, val: unknown) { this.preds.push((r) => r[col] != null && r[col] >= (val as any)); return this; }
   lte(col: string, val: unknown) { this.preds.push((r) => r[col] != null && r[col] <= (val as any)); return this; }
+  or() { return this; }
   order() { return this; }
   limit() { return this; }
   range() { return this; }

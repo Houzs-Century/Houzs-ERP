@@ -25,6 +25,7 @@
 // is raised here, at the real delivery, instead of at ship-out.
 // ----------------------------------------------------------------------------
 
+import { lorryDosOnly } from './delivery-type';
 import { DO_NOT_DELIVERED_IN_LIST } from '../shared/do-shipped-states';
 import { recordSoAudit } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
@@ -49,10 +50,10 @@ async function dueInCompany(
   orders: readonly ShippedOrder[],
   today: string,
 ): Promise<DueOrder[]> {
-  const dos = await chunkIn<Delivery>(orders.map((o) => o.doc_no), (part, from, to) => sb
+  const dos = await chunkIn<Delivery>(orders.map((o) => o.doc_no), (part, from, to) => lorryDosOnly(sb
     .from('delivery_orders')
     .select('id, so_doc_no, do_date, customer_delivery_date, driver_id')
-    .eq('company_id', companyId)
+    .eq('company_id', companyId))
     .filter('so_doc_no', 'in', inList(part))
     .not('status', 'in', DO_NOT_DELIVERED_IN_LIST)
     .order('id')

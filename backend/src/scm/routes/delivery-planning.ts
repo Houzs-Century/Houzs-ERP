@@ -118,6 +118,8 @@ import { loadLorryDepots } from '../lib/lorry-depots';
 import { dateOrNull } from '../lib/date-coerce';
 import { echoTripCrew, echoAssrCrew } from '../lib/trip-crew-echo';
 import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, takeAssrLegOffRun, assrLegHasDriver, staleRunOfDo, assignDoCrew, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
+import { isPostageDo, lorryDosOnly, postageRefusal } from '../lib/delivery-type';
+import { linesNotPosted, sosGoneByPost } from '../lib/so-gone-by-post';
 import { grantedDo, orDocs, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate } from '../lib/do-own-date';
 import { countDeliveredPerDo } from '../lib/delivery-board-split';
 import { linesOfRow } from '../lib/delivery-row-lines';
@@ -834,6 +836,9 @@ deliveryPlanning.get('/geo', async (c) => {
     return matchesRegion({ regions }, regionParam, regionCfg.validCodes);
   });
   let docNos = dayRows.map((r) => String(r.docNo ?? r.doc_no ?? '')).filter(Boolean);
+  const byPost = await sosGoneByPost(c, sb, docNos).catch((e: Error) => e);
+  if (byPost instanceof Error) return c.json({ error: 'load_failed', reason: byPost.message }, 500);
+  docNos = docNos.filter((dn) => !byPost.has(dn));
 
   const scope = await resolveDeliveryScope(sb, c.get('houzsUser'));
   if (scope.mode !== 'all' && docNos.length > 0) {
@@ -841,9 +846,9 @@ deliveryPlanning.get('/geo', async (c) => {
       id: string; so_doc_no: string | null; status: string | null;
       driver_id: string | null; driverId?: string | null;
     }>(docNos, (batch, from, to) =>
-      sb.from('delivery_orders')
+      lorryDosOnly(sb.from('delivery_orders')
         .select('id, so_doc_no, status, driver_id')
-        .in('so_doc_no', batch).order('id').range(from, to),
+        .in('so_doc_no', batch)).order('id').range(from, to),
     );
     const latestDoByDoc = new Map<string, { id: string; driverId: string | null }>();
     const scopeDoIds: string[] = [];
@@ -1061,8 +1066,7 @@ deliveryPlanning.get('/:docNo/lines', async (c) => {
     .order('created_at', { ascending: true });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const part = (c.req.query('part') ?? '').trim();
-  if (!part) return c.json({ items: items ?? [] });
-  const own = await linesOfRow(c, sb, docNo, part, items ?? []).catch((e: Error) => e.message);
+  const own = await (part ? linesOfRow(c, sb, docNo, part, items) : linesNotPosted(c, sb, items)).catch((e: Error) => e.message);
   if (typeof own === 'string') return c.json({ error: 'load_failed', reason: own }, 500);
   return c.json({ items: own });
 });
@@ -1152,17 +1156,18 @@ deliveryPlanning.patch('/:type/:id/fields', async (c) => {
     if (!own) return c.json({ error: 'not_found' }, 404);
   } else {
     const { data: own, error: ownErr } = await scopeToAllowedCompanies(
-      sb.from('delivery_orders').select('id').eq('id', id), c,
+      sb.from('delivery_orders').select('id, do_number, delivery_type').eq('id', id), c,
     ).maybeSingle();
     if (ownErr) return c.json({ error: 'lookup_failed', reason: ownErr.message }, 500);
     if (!own) return c.json({ error: 'not_found' }, 404);
+    if (isPostageDo(own)) return c.json(postageRefusal([own.do_number], 'be planned for a lorry'), 409);
   }
 
   if (type === 'so') {
     soDocNo = id;
     if (Object.keys(doUpdates).length > 0 && p.balanceOnly !== true) {
-      const { data: doRows, error: doRowsErr } = await scopeToAllowedCompanies(sb.from('delivery_orders')
-        .select('id, status').eq('so_doc_no', id), c);
+      const { data: doRows, error: doRowsErr } = await lorryDosOnly(scopeToAllowedCompanies(sb.from('delivery_orders')
+        .select('id, status').eq('so_doc_no', id), c));
       if (doRowsErr) return c.json({ error: 'lookup_failed', reason: doRowsErr.message }, 500);
       const live = ((doRows ?? []) as Array<{ id: string; status: string | null }>)
         .filter((d) => { const s = (d.status ?? '').toUpperCase(); return s !== 'CANCELLED'; });
@@ -1183,8 +1188,8 @@ deliveryPlanning.patch('/:type/:id/fields', async (c) => {
     if (scope.mode === 'self') {
       let ownDoId = doId;
       if (type === 'so' && !ownDoId) {
-        const { data: doRows } = await sb.from('delivery_orders')
-          .select('id, status').eq('so_doc_no', id);
+        const { data: doRows } = await lorryDosOnly(sb.from('delivery_orders')
+          .select('id, status').eq('so_doc_no', id));
         const live = ((doRows ?? []) as Array<{ id: string; status: string | null }>)
           .filter((d) => { const s = (d.status ?? '').toUpperCase(); return s !== 'CANCELLED'; });
         ownDoId = live.length > 0 ? live[live.length - 1]!.id : null;
@@ -1487,6 +1492,12 @@ export const scheduleDeliveryHandler = async (c: Context<{ Bindings: Env; Variab
   if (balanceOnly && (wantsTrip || hasSeatPatch(p))) return c.json({ error: 'no_delivery_order', reason: 'Create a delivery order first, then assign the crew.' }, 409);
   const ownDo = type === 'do' ? await grantedDo(c, c.get('supabase'), id) : null;
   if (type === 'do' && !ownDo) return c.json({ error: 'not_found' }, 404);
+  if (ownDo && isPostageDo(ownDo)) return c.json(postageRefusal([ownDo.do_number], 'be planned for a lorry'), 409);
+  if (type === 'so' && (wantsTrip || hasSeatPatch(p))) {
+    const byPost = await sosGoneByPost(c, c.get('supabase'), [id]).catch((e: Error) => e);
+    if (byPost instanceof Error) return c.json({ error: 'load_failed', reason: byPost.message }, 500);
+    if (byPost.has(id)) return c.json(postageRefusal([id], 'be put on a lorry'), 409);
+  }
 
   const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (p.scheduleDate !== undefined) updates.amended_delivery_date = dateOrNull(p.scheduleDate);

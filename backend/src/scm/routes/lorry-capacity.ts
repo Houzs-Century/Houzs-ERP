@@ -53,6 +53,7 @@
 // Mounted at '/lorry-capacity'.
 // ----------------------------------------------------------------------------
 
+import { lorryDosOnly } from '../lib/delivery-type';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { supabaseAuth } from '../middleware/auth';
@@ -127,11 +128,11 @@ type Loaded<T> = { data: T; error: string | null };
 async function loadDoJobs(c: Ctx, from: string, to: string): Promise<Loaded<LorryJob[]>> {
   const sb = c.get('supabase');
   const { data: dos, error: doErr } = await paginateAll<Record<string, unknown>>((lo, hi) =>
-    scopeToCompany(sb.from('delivery_orders')
+    scopeToCompany(lorryDosOnly(sb.from('delivery_orders')
       .select('id, customer_delivery_date, local_total_sen')
       .gte('customer_delivery_date', from)
       .lte('customer_delivery_date', to)
-      .not('status', 'in', '(DRAFT,CANCELLED)'), c)
+      .not('status', 'in', '(DRAFT,CANCELLED)')), c)
       .order('id')
       .range(lo, hi),
   );

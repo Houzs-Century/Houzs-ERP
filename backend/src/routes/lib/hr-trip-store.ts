@@ -4,6 +4,7 @@
  * on the Attendance tab, or HR's own count when the punches cannot say). Used by the Trip Pay tab, by payroll
  * (the trip month of the same name lands on that payslip) and by My pay.
  * Also reads Delivery Planning's lorry runs and the delivery orders our lorries ran into rows. */
+import { lorryDoSql } from "../../scm/lib/delivery-type";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { APPROVED_LEAVE_STATUSES } from "../../scm/shared/hr-attendance";
 import { asDate } from "./hr-attendance-view";
@@ -550,7 +551,7 @@ const doRunCandidates = (companyId: number) => sql`
     live AS (
       SELECT l.id, ROW_NUMBER() OVER (PARTITION BY l.so_doc_no ORDER BY l.created_at DESC, l.id DESC) AS rn
         FROM scm.delivery_orders l
-       WHERE l.company_id = ${companyId} AND l.status::text <> 'CANCELLED' AND l.so_doc_no IS NOT NULL),
+       WHERE l.company_id = ${companyId} AND l.status::text <> 'CANCELLED' AND l.so_doc_no IS NOT NULL AND ${sql.raw(lorryDoSql("l"))}),
     runs AS (
       SELECT d.id,
              LEFT(COALESCE(d.amended_delivery_date::text, so.amended_delivery_date::text, NULLIF(so.customer_delivery_date::text, '')), 10) AS so_due_date,
@@ -560,7 +561,7 @@ const doRunCandidates = (companyId: number) => sql`
         FROM scm.delivery_orders d
         LEFT JOIN live lv ON lv.id = d.id
         LEFT JOIN scm.mfg_sales_orders so ON so.doc_no = d.so_doc_no AND so.company_id = d.company_id
-       WHERE d.company_id = ${companyId} AND d.status::text NOT IN ('DRAFT', 'CANCELLED'))`;
+       WHERE d.company_id = ${companyId} AND d.status::text NOT IN ('DRAFT', 'CANCELLED') AND ${sql.raw(lorryDoSql("d"))})`;
 
 /* HOUZS (company 1) pays its crew for 2990 (company 2) trips too: the same people
    run both and are employed by HOUZS, so 2990's work was earning nothing anywhere

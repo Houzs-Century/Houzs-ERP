@@ -22,7 +22,7 @@ export function rowLines<T extends SoLine>(lines: readonly T[], doLines: readonl
 /** `rowLines` for one order, reading its live delivery orders' lines. Throws on a failed read. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client, untyped like every route helper
 export async function linesOfRow<T extends SoLine>(c: CompanyScopeCtx, sb: any, docNo: string, part: string, lines: readonly T[]): Promise<T[]> {
-  const live = await liveDosOfSo(c, sb, docNo);
+  const live = await liveDosOfSo(c, sb, docNo, 'both');
   const { data, error } = await chunkIn<DoLine>(live.map((d) => d.id), (ids, from, to) =>
     scopeToAllowedCompanies(sb.from('delivery_order_items').select('delivery_order_id, so_item_id, qty').in('delivery_order_id', ids), c).order('id').range(from, to));
   if (error) throw new Error(error.message);

@@ -21,6 +21,7 @@
 // the caller is allowed (HOUZS pays a 3PL for 2990 deliveries), which is also
 // how the related-company split shows: each row carries the DO's company code.
 // ----------------------------------------------------------------------------
+import { isPostageDo, postageRefusal } from '../lib/delivery-type';
 import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
@@ -140,10 +141,11 @@ threeplDoCharges.put('/', async (c) => {
   const { data: carrier, error: cErr } = await scopeToCompanyId(db(sb).from('threepl_companies').select('id'), co.companyId).eq('id', carrierId).maybeSingle();
   if (cErr) return c.json({ error: 'load_failed', reason: cErr.message }, 500);
   if (!carrier) return c.json({ error: 'carrier_not_found' }, 404);
-  const { data: dos, error: doErr } = await scopeToAllowedCompanies(sb.from('delivery_orders').select('id, status'), c).eq('do_number', doNumber);
+  const { data: dos, error: doErr } = await scopeToAllowedCompanies(sb.from('delivery_orders').select('id, do_number, status, delivery_type'), c).eq('do_number', doNumber);
   if (doErr) return c.json({ error: 'load_failed', reason: doErr.message }, 500);
   const live = ((dos ?? []) as Row[]).filter((d) => d.status !== 'CANCELLED');
   if (live.length !== 1) return c.json({ error: live.length ? 'do_ambiguous' : 'do_not_found' }, 404);
+  if (isPostageDo(live[0]!)) return c.json(postageRefusal([doNumber], 'have a 3PL fee'), 409);
 
   if (body.replace !== true) {
     const { data: prior, error: pErr } = await scopeToCompanyId(db(sb).from('threepl_do_charges')
