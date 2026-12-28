@@ -7,11 +7,13 @@
 // A facility is a liability account named TRADE FINANCE (Houzs: one, at
 // Maybank). Its draws are the credits on it — manual journals, the opening
 // balance among them — and its repayments the debits, payment vouchers whose
-// other debit line is the interest. Repayments pay the oldest draws first;
-// what is left is owed, each draw repaid a tenor after it (60 days unless
-// Finance sets another; one already past due in the current month) with its
-// interest — Finance's rate per draw, else the last six repayments' interest
-// over their principal — on the interest account, as the vouchers book it.
+// other debit line is the interest. A draw still owed is repaid on the due date
+// Finance typed on the voucher it paid, with the interest typed there (owner
+// 2026-12-21; acc/tf-due); one with no date a tenor after it (60 days unless
+// Finance sets another), and with no interest at Finance's rate per draw, else
+// the last six repayments' interest over their principal. One already past due
+// is repaid in the current month. The interest is on the interest account, as
+// the vouchers book it.
 //
 // Planned draws: Finance names the suppliers the facility pays. Each of their
 // dues — a bill the books still owe (step 4's: on its plan, due date or term,
@@ -25,6 +27,7 @@
 // ----------------------------------------------------------------------------
 
 import { addMonthsYm, type CashLeg } from './cashflow-pnl-forecast';
+import { daysBetween, type TfDue } from './tf-due';
 
 /** The facility's tenor when Finance has set none (D3: two months). */
 export const DEFAULT_TENOR_DAYS = 60;
@@ -41,19 +44,42 @@ export function lenderOf(name: string): string {
 }
 
 export type FacilityLine = { date: string; debitSen: number; creditSen: number };
-export type OpenDraw = { date: string; sen: number };
+/** What Finance typed on the voucher a draw paid: the day the bank takes it back and its interest, null = not typed. */
+export type DrawDue = { date: string; interestSen: number | null; pvNumber: string };
+/** A draw still owed; `due` null = no date typed for it, so the tenor says when. */
+export type OpenDraw = { date: string; sen: number; due: DrawDue | null };
 
-/** The draws still owed: the repayments pay the oldest draws first. */
-export function openDraws(lines: readonly FacilityLine[]): OpenDraw[] {
-  const draws = lines.filter((l) => l.creditSen > 0).map((l) => ({ date: l.date, sen: l.creditSen })).sort((a, b) => a.date.localeCompare(b.date));
-  let repaid = lines.reduce((s, l) => s + Math.max(0, l.debitSen), 0);
-  const out: OpenDraw[] = [];
-  for (const d of draws) {
-    const take = Math.min(repaid, d.sen);
-    repaid -= take;
-    if (d.sen - take > 0) out.push({ date: d.date, sen: d.sen - take });
+const EPOCH = '1970-01-01';
+const daysApart = (a: string, b: string): number => Math.abs(daysBetween(a, b));
+const byDate = (a: { date: string }, b: { date: string }): number => a.date.localeCompare(b.date);
+
+/** The draws still owed, together the facility's balance. `owed`: the vouchers with a due date still to be repaid
+    (acc/tf-due openTfDues), each the draw of its own amount nearest its date. Any other draw is gone once a
+    repayment of the same amount follows it. A repayment that matches no draw pays the soonest due of those made by
+    then; what they do not take, the soonest due of all. */
+export function openDraws(lines: readonly FacilityLine[], owed: readonly TfDue[], tenorDays: number): OpenDraw[] {
+  const draws: OpenDraw[] = lines.filter((l) => l.creditSen > 0).map((l) => ({ date: l.date, sen: l.creditSen, due: null })).sort(byDate);
+  for (const v of owed) {
+    const own = draws.filter((d) => d.due === null && d.sen === v.amountSen)
+      .sort((a, b) => daysApart(a.date, v.voucherDate) - daysApart(b.date, v.voucherDate)).at(0);
+    if (own) own.due = { date: v.dueDate, interestSen: v.interestSen, pvNumber: v.pvNumber };
   }
-  return out;
+  const repaid = new Set<OpenDraw>();
+  const unmatched: FacilityLine[] = [];
+  for (const l of lines.filter((x) => x.debitSen > 0).sort(byDate)) {
+    const own = draws.find((d) => d.due === null && !repaid.has(d) && d.sen === l.debitSen && d.date <= l.date);
+    if (own) repaid.add(own);
+    else unmatched.push(l);
+  }
+  const dueDay = (d: OpenDraw): number => (d.due ? daysBetween(EPOCH, d.due.date) : daysBetween(EPOCH, d.date) + tenorDays);
+  const left = draws.filter((d) => !repaid.has(d)).sort((a, b) => dueDay(a) - dueDay(b));
+  const payOff = (sen: number, madeBy: string | null): number => left.reduce((rest, d) => {
+    const take = madeBy === null || d.date <= madeBy ? Math.min(rest, d.sen) : 0;
+    d.sen -= take;
+    return rest - take;
+  }, sen);
+  payOff(unmatched.reduce((ahead, l) => ahead + payOff(l.debitSen, l.date), 0), null);
+  return left.filter((d) => d.sen > 0).sort(byDate);
 }
 
 /** Interest per draw, in basis points: the last six repayments' interest over their principal, averaged. */
@@ -122,10 +148,10 @@ export function tfPlan(input: TfPlanInput, months: readonly string[]): { legs: C
   const repaid = new Map<string, number>();
   const charged = new Map<string, number>();
   const base = { source: 'tf' as const, ref: null, party: facility.lender, who: null };
-  const repay = (ym: string, fromYm: string, sen: number, note: string): void => {
+  const repay = (ym: string, fromYm: string, sen: number, typedInterestSen: number | null, note: string): void => {
     legs.push({ ...base, ym, fromYm, flow: 'out', code: facility.code, key: facility.code, name: facility.name, sen, note });
     repaid.set(ym, (repaid.get(ym) ?? 0) + sen);
-    const i = interestOf(sen, rateBp);
+    const i = typedInterestSen ?? interestOf(sen, rateBp);
     if (interest && i > 0) {
       legs.push({ ...base, ym, fromYm, flow: 'out', code: interest.code, key: interest.code, name: interest.name, sen: i, note: `interest on it · ${note}` });
       charged.set(ym, (charged.get(ym) ?? 0) + i);
@@ -133,8 +159,9 @@ export function tfPlan(input: TfPlanInput, months: readonly string[]): { legs: C
   };
   const tenorWords = `${Math.round(tenorDays / 30)} months after`;
   for (const d of input.open) {
-    const due = repayYm(d.date.slice(0, 7), tenorDays);
-    repay(due < currentYm ? currentYm : due, d.date.slice(0, 7), d.sen, `drawn ${d.date}, repaid ${tenorWords}${due < currentYm ? ' (past due)' : ''}`);
+    const due = d.due ? d.due.date.slice(0, 7) : repayYm(d.date.slice(0, 7), tenorDays);
+    const when = d.due ? `due ${d.due.date} as typed on ${d.due.pvNumber}` : `repaid ${tenorWords}`;
+    repay(due < currentYm ? currentYm : due, d.date.slice(0, 7), d.sen, d.due?.interestSen ?? null, `drawn ${d.date}, ${when}${due < currentYm ? ' (past due)' : ''}`);
   }
   const drawn = new Map<string, number>();
   for (const ym of [...new Set(Object.values(input.dues).flatMap((m) => Object.keys(m)))].sort()) {
@@ -146,7 +173,7 @@ export function tfPlan(input: TfPlanInput, months: readonly string[]): { legs: C
     if (sen <= 0) continue;
     drawn.set(ym, sen);
     legs.push({ ...base, ym, fromYm: ym, flow: 'in', code: facility.code, key: `${facility.code}:PLAN`, name: 'Drawdown — planned', sen, note: `pays ${ids.map(input.supplierName).join(', ')} · forecast only` });
-    repay(repayYm(ym, tenorDays), ym, sen, `the ${monthTitle(ym)} drawdown, repaid ${tenorWords}`);
+    repay(repayYm(ym, tenorDays), ym, sen, null, `the ${monthTitle(ym)} drawdown, repaid ${tenorWords}`);
   }
   let owed = input.open.reduce((s, d) => s + d.sen, 0);
   const schedule = months.map((ym) => {
