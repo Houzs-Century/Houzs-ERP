@@ -8,8 +8,8 @@
      • what somebody else changed meanwhile is kept; two quick moves are both saved, in order; a layout read with the
        forecast later than this browser's own is the one shown;
      • the mark says where it lands, goes when the row leaves the table, and a mouse let go as it reaches a row still drops;
-     • what is held is no text for a box; what cannot be moved, a sorted table, and someone who may not arrange have no grip,
-       and a phone, where nothing is dragged, does not speak of it;
+     • what is held is no text for a box; what cannot be moved, a sorted table, one with Layout open over it, and someone who
+       may not arrange have no grip, and a phone, where nothing is dragged, does not speak of it;
      • near the top or the foot of the window, or of a list that scrolls by itself, it scrolls.
    Which place is which is forecastDrop.test.ts; the layout's arithmetic vendor/scm/lib/report-layout.test.ts. */
 import { act, createEvent, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
@@ -18,6 +18,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { DialogProvider } from '../../hooks/useDialog';
+import { ConfirmProvider } from '../../vendor/scm/components/ConfirmDialog';
 import type { ForecastActualDepartmentsResponse, ForecastDepartmentsResponse, ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
 import type { Layout, LayoutItem } from '../../vendor/scm/lib/report-layout';
 
@@ -128,7 +129,7 @@ const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: fa
 const open = async (search = '') => {
   render(
     <MemoryRouter initialEntries={[`/scm/forecast${search}`]}>
-      <QueryClientProvider client={newClient()}><DialogProvider><ForecastPnl /></DialogProvider></QueryClientProvider>
+      <QueryClientProvider client={newClient()}><DialogProvider><ConfirmProvider><ForecastPnl /></ConfirmProvider></DialogProvider></QueryClientProvider>
     </MemoryRouter>,
   );
   await screen.findByRole('table', { name: /^Forecast P&L/ });
@@ -407,6 +408,20 @@ describe('what can be dragged', () => {
     expect(draggable()).toEqual([]);
     sort('Clear sort');
     expect(draggable()).toEqual(MOVE);
+  });
+
+  test('while Layout is open, nothing: its Save would put back what was dragged behind it; closed, all of them again', async () => {
+    await open();
+    const table = screen.getByRole('table', { name: /^Forecast P&L/ });
+    const layout = () => fireEvent.click(screen.getAllByRole('button', { name: 'Layout' })[0]!);
+    layout();
+    expect(draggable()).toEqual([]);
+    expect(screen.queryByText(HINT)).toBeNull();
+    lift('acc:900-S002');
+    expect(mouse('dragOver', nameOf('acc:900-U001'), 0.2)).toBe(false);
+    layout();
+    expect(draggable()).toEqual(MOVE);
+    expect(screen.getByRole('table', { name: /^Forecast P&L/ })).toBe(table);
   });
 
   test('on a phone, where nothing is dragged, it is not told of', async () => {

@@ -22,7 +22,7 @@ import { ReportExports, ReportHeaderActions, ReportMessage, ReportTiles, useRepo
 import { levelWord } from './reports/statementTools';
 import { ForecastToolbar, type ForecastTools } from './ForecastTools';
 import { datesOf, departmentTiles, rateText, spanText } from './departmentPnlParts';
-import { laidRows, withGrips } from './forecastDrop';
+import { laidRows, withGrips, type LaidRow } from './forecastDrop';
 import { ALL_DEPARTMENTS, type MonthView } from './forecastPerformanceView';
 import { levelsOf, sellsIn, type MonthViews } from './forecastTable';
 import { gridSheet } from './logisticsColumns';
@@ -30,6 +30,7 @@ import type { ForecastLayout } from './useForecastLayout';
 import s from './Logistics.module.css';
 
 const NAME_WIDTH = 380;
+const NOT_LAID: ReadonlyMap<string, LaidRow> = new Map();
 const DRAG_HINT = 'Drag a line or a group by its name to move it within its block: it saves at once, for every company and the Department P&L. New groups, names and what each company shows are under Layout.';
 
 function Rates({ dept, split }: { dept: string; split: Pick<ForecastDepartments, 'columns' | 'between'> }) {
@@ -129,11 +130,12 @@ export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, a
     expensesSen: sum((v) => v.totals.expensesSen), betweenSen: sum((v) => v.totals.betweenSen), netSen: sum((v) => v.totals.netProfitSen),
   }) : null;
 
-  const laid = canArrange && !phone ? laidRows(rows, arrange.layout) : null;
+  const drags = canArrange && !phone && !arranging;
+  const laid = drags ? laidRows(rows, arrange.layout) : NOT_LAID;
   const table = ready && (
     <FinanceGrid layoutKey={`${fileBase}|${tools.mode}|${tools.showPct ? 1 : 0}`} nameColumn={{ label: 'Account', width: Math.min(NAME_WIDTH, Math.round(window.innerWidth * 0.45)) }}
-      columns={columns} rows={laid ? withGrips(rows, laid) : rows} fold={tools.fold} showPct={tools.showPct} title={named} subtitle={`${span} · ${words}${level}`}
-      ariaLabel={`Forecast P&L, ${view ?? 'Actual'}${label ? `, ${label}` : ''}`} drillKey={`${dept}|${months.join()}|${tools.mode}`} foot={<>{laid && <span>{DRAG_HINT}</span>}<span>{note}</span></>} />
+      columns={columns} rows={withGrips(rows, laid)} fold={tools.fold} showPct={tools.showPct} title={named} subtitle={`${span} · ${words}${level}`}
+      ariaLabel={`Forecast P&L, ${view ?? 'Actual'}${label ? `, ${label}` : ''}`} drillKey={`${dept}|${months.join()}|${tools.mode}`} foot={<>{drags && <span>{DRAG_HINT}</span>}<span>{note}</span></>} />
   );
 
   return (
@@ -151,9 +153,7 @@ export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, a
       {ready && all && every.length > 1 && <Chart months={every} views={views} tools={tools} />}
       {ready && tiles && <ReportTiles tiles={tiles} label={`${label} totals`} />}
       {ready && !all && split && <Rates dept={dept} split={split} />}
-      {laid ? (
-        <DragRows laid={laid} layout={arrange.layout} open={(id, depth) => folderOpen({ id, depth }, tools.fold.level, tools.fold.open)} onMove={arrange.move}>{table}</DragRows>
-      ) : table}
+      <DragRows laid={laid} layout={arrange.layout} open={(id, depth) => folderOpen({ id, depth }, tools.fold.level, tools.fold.open)} onMove={arrange.move}>{table}</DragRows>
     </>
   );
 }
