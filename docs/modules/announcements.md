@@ -29,7 +29,9 @@ pop-up, bell and inbox on desktop and mobile.
   to acknowledge, team acknowledgement). `source` = `<tag>:<company>:<id>`;
   `lib/noticeDecisions.ts` reads the record on every bell read. Undecided = To do, even past `expires_at`; the ack only
   means "opened". Decided, withdrawn or passed on = Updates for 7 days with who
-  decided. A new To do notice needs its record in that query, and a route
+  decided. A document number is read from the title once, in the query's `mine`
+  step, never inside a join; the read stops after 5 seconds and the bell then
+  shows the notices without their state. A new To do notice needs its record in that query, and a route
   that finishes one belongs in `middleware/noticeDecided.ts`. Not followed:
   failed email (opened = done), sales report (own Mark read) and the
   supervisor's email chase (the supervisor cannot open that email).

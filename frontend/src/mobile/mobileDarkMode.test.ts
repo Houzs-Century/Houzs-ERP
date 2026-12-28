@@ -17,6 +17,7 @@ const files = readdirSync(dir).filter(
 const theme = readFileSync(resolve(process.cwd(), "src/theme.css"), "utf8");
 
 const LIGHT_FILL = /background(?:-color|Color)?: ?["']?#(?:fff|[ef][0-9a-f]{5})\b/i;
+const LIGHT_LINE = /^(?!.*hzSpin).*\bborder[\w-]*: ?(?:[^,;}]*["'`])?(?:[\d.]+px \w+ )?#(?:fff|[c-f][0-9a-f]{5})\b/i;
 const DARK_TEXT = /(?<![-\w])color: ?["']?#(?:11140f|0c3f39|414539|767b6e)\b/i;
 
 const offenders = (pattern: RegExp) =>
@@ -34,6 +35,10 @@ describe("phone screens follow dark mode", () => {
 
   it("has no light fill that stays light in dark mode", () => {
     expect(offenders(LIGHT_FILL)).toEqual([]);
+  });
+
+  it("has no light line, like the one above Privacy policy, that stays light in dark mode", () => {
+    expect(offenders(LIGHT_LINE)).toEqual([]);
   });
 
   it("has no dark text that stays dark in dark mode", () => {
@@ -339,6 +344,11 @@ describe("shared parts that the phone screens draw follow dark mode", () => {
     expect(linesMatching(map, /(?:fixed inset-0|rounded-t-2xl|border-border)\b.* bg-white/)).toEqual([]);
     expect(linesMatching(map, /text-ink[^>]*background: (?:picked \? )?"rgb\(/)).toEqual([]);
     expect(linesMatching(map, /^(?!.*bg-white).*text-\[\d+px\] font-(?:semi)?bold[^>]*color: (?:TEAL\b|[^}]*"rgb\()/)).toEqual([]);
+  });
+
+  it("keeps the line samples under a map with several lorries visible on the dark panel", () => {
+    const map = [shared("vendor/scm/components/SoDeliveryTracking.tsx")];
+    expect(linesMatching(map, /<Legend\b.*: "#/)).toEqual([]);
   });
 
   it("keeps the wrong-approver button, the calendar status and the inbox count readable", () => {
