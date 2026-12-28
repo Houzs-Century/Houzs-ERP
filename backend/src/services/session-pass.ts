@@ -9,7 +9,7 @@ import type { PassCompany } from './userCompanies';
 /** The claims shape this build mints and honours. Bump it whenever a field that
  *  decides authorization joins the pass: an older pass is then refused on the
  *  fast path and re-issued by the DB path, instead of authorizing with a hole.
- *  The TMS reads the pass too and accepts 7 or newer (Houzs-TMS decision D9). */
+ *  The TMS reads the pass too and accepts 6 or newer (Houzs-TMS decision D9). */
 export const SESSION_PASS_CLAIMS_VERSION = 7;
 
 /** 8 hours — one working day. A pass self-expires at the end of the day; the
