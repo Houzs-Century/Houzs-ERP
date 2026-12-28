@@ -95,6 +95,7 @@ import { coverageMrp } from '../lib/list-mrp-source';
    assertable and cannot be re-derived by hand here. */
 import { assrBoardLocation, assrLegGuardSql, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, type AssrBoardUnionRow } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
 import { overlayDpChatState } from '../lib/dp-delivery-message';
+import { dpContact } from '../lib/dp-contact';
 import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraLegSql, assrNextLegSeqSql, isExtraLegType, EXTRA_LEG_TYPES } from '../lib/assr-extra-legs';
 import { logActivity, attachDeliveryOrders } from '../../services/assr';
 import { orderDoNumbers } from '../../services/assrOrderDos';
@@ -522,7 +523,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
         so_doc_no: `DP:${String(d.id)}`,
         debtor_code: null,
         debtor_name: (d.party_name as string | null) ?? null,
-        phone: (d.contact_phone as string | null) ?? null, agent: null, salesperson_id: null, venue: null,
+        phone: dpContact(d).contact_phone, agent: null, salesperson_id: null, venue: null,
         branding: null,
         status: String(d.status ?? ''),
         delivery_state: boardState,
