@@ -33,9 +33,11 @@
 // the table of money planned outside the trading cycle (reports/CapexFinancingDialog);
 // its amounts sit in the forecast column on their own account in their month.
 // Orders & bills (step 4): the switch, now Forecast, also puts the money already in
-// hand beside the current month and after it — open orders' balances by delivery
-// date, the bills the books owe by their due dates — Actual | Orders & bills | P&L
-// forecast; a figure opens the order or the bill behind it.
+// hand beside the later months' P&L forecast — open orders' balances by delivery
+// date, the bills the books owe by their due dates; a figure opens the order or the
+// bill behind it. The running month (owner 2026-12-28 「做」) stands as Actual | Upcoming |
+// Month total | P&L forecast, and the next month opens from its Month total; a forecast
+// that could not be read says so and leaves the Actual alone on the page.
 // Trade finance (step 5): a button beside Capex & financing opens the facility's plan
 // (reports/TradeFinanceDialog) — the draws owed repaid with their interest, the chosen
 // suppliers' dues drawn and repaid a tenor later — in both forecast columns.
@@ -68,7 +70,7 @@ import { StatementSkeleton, StatementTable } from './reports/StatementTable';
 import { CodesSwitch, linesWithCodes, useShowCodes } from './reports/statementTools';
 import { MONTH_COUNTS, columnsSpan, monthColumns, monthName, type StatementColumn, type StatementLine } from './reports/statementColumns';
 import { docTotalsLine, splitColumns, splitLines, splitPctBase } from './reports/cashFlowSplit';
-import { FORECAST_LEGEND, forecastColumns, forecastNote, isForecastKey, partiesInOrder, rollForecast } from './reports/cashFlowForecast';
+import { forecastColumns, forecastLegend, forecastNote, isForecastKey, isMonthTotalKey, partiesInOrder, rollForecast } from './reports/cashFlowForecast';
 import { ColumnLegend } from './reports/ColumnLegend';
 import { useCashFlowForecast } from '../../vendor/scm/lib/cash-flow-forecast-queries';
 import { CapexFinancingDialog } from './reports/CapexFinancingDialog';
@@ -149,6 +151,20 @@ const FORECAST_DRILL_COLUMNS: Column<DrillEntry>[] = [
     getValue: (e) => e.sen, exportValue: (e) => e.sen / 100, exportFormat: 'money',
   },
 ];
+const STILL_TO_COME = 'Still to come';
+const moved = (e: DrillEntry): boolean => !String(e.sourceType ?? '').startsWith('FORECAST');
+const MONTH_TOTAL_DRILL_COLUMNS: Column<DrillEntry>[] = [
+  { key: 'date', label: 'Date', render: (e) => (moved(e) ? fmtDateOrDash(e.entryDate) : STILL_TO_COME), getValue: (e) => (moved(e) ? e.entryDate : STILL_TO_COME) },
+  {
+    key: 'from', label: 'From', render: (e) => (moved(e) ? docText(e) : forecastFrom(e, (ym) => monthName(`${ym}-01`))),
+    getValue: (e) => (moved(e) ? docText(e) : forecastFrom(e, (ym) => ym)),
+  },
+  ...FORECAST_DRILL_COLUMNS.slice(1),
+];
+const drillColumnsOf = (col: StatementColumn | null): Column<DrillEntry>[] => {
+  if (col == null || !isForecastKey(col.key)) return DRILL_COLUMNS;
+  return isMonthTotalKey(col.key) ? MONTH_TOTAL_DRILL_COLUMNS : FORECAST_DRILL_COLUMNS;
+};
 
 
 const EMPTY_IN = 'No money came in on these accounts in the period.';
@@ -265,14 +281,14 @@ export const ReceiptsPaymentsTab = () => {
   const shown = linesVisible(lines, level, tree.open);
   const depth = lines.reduce((d, l) => Math.max(d, l.depth), 0);
   const loading = view === 'total' ? q.isLoading : monthReads.some((x) => x.isLoading) || (forecastOn && fq.isLoading);
-  const failures = (view === 'total' ? [q] : [...monthReads, ...(forecastOn ? [fq] : [])]).flatMap((x) => (x.isError ? [x.error.message] : []));
+  const failures = (view === 'total' ? [q] : monthReads).flatMap((x) => (x.isError ? [x.error.message] : []));
   const head = view === 'total' ? report : byKey.total;
   const span = columnsSpan(monthly ? columns : shownColumns);
   const rowsWord = byParty ? 'by debtor / creditor' : 'by account';
   const periodText = monthly ? `${monthName(span.from)} – ${monthName(span.to)} · ${months} months` : `${fmtDate(r.from)} – ${fmtDate(r.to)}`;
   const layoutWord = head?.layout.stored ? ' · on the saved layout' : '';
   const splitWord = view === 'split' ? ' · each month Settlement | Deposit as the layout splits each group or line' : '';
-  const forecastWord = forecastOn ? (fq.data?.docs ? ' · each month Actual | Orders & bills | P&L forecast' : ' · each month Actual | P&L forecast') : '';
+  const forecastWord = forecastOn && fq.data ? ' · with the forecasts' : '';
   useReportSubtitle(r.usable ? `${periodText} · every bank and cash account · ${rowsWord} · % of the side's total${splitWord}${forecastWord}${layoutWord}` : 'Pick dates.');
 
   const entriesFor = (l: StatementLine, col: StatementColumn | null): { entries: DrillEntry[]; label: string } => {
@@ -367,12 +383,17 @@ export const ReceiptsPaymentsTab = () => {
           {view === 'total' ? 'The report did not load.' : `${failures.length} column(s) did not load.`} {failures[0]}
         </ReportMessage>
       )}
+      {r.usable && forecastOn && fq.isError && (
+        <ReportMessage tone="error">
+          {fq.data ? 'The forecast was not read again, so it shows as last read.' : 'The forecast was not read, so only Actual shows.'} Press Refresh to read it again. Reason: {fq.error.message}
+        </ReportMessage>
+      )}
       {r.usable && loading && <StatementSkeleton label="Working the period out" />}
       {r.usable && view === 'total' && report && report.columns.length === 0 && (
         <ReportMessage>This company has no active bank or cash account.</ReportMessage>
       )}
       {r.usable && !loading && lines.length > 0 && forecastOn && fq.data && (
-        <ColumnLegend items={fq.data.docs ? FORECAST_LEGEND : FORECAST_LEGEND.filter((it) => it.tint !== 'orders')} />
+        <ColumnLegend items={forecastLegend(monthCols)} />
       )}
       {r.usable && !loading && lines.length > 0 && (monthly || (report && report.columns.length > 0)) && (
         <StatementTable
@@ -392,7 +413,7 @@ export const ReceiptsPaymentsTab = () => {
           figureOpens={view === 'split' ? (_l, col, across) => !col.group || across : undefined}
           renderLines={(l, col, close, colSpan) => {
             const { entries, label } = entriesFor(l, col);
-            return <EntriesRow key={`e:${l.id}`} title={l.label} sub={label} entries={entries} columns={col != null && isForecastKey(col.key) ? FORECAST_DRILL_COLUMNS : DRILL_COLUMNS} colSpan={colSpan} onClose={close} />;
+            return <EntriesRow key={`e:${l.id}`} title={l.label} sub={label} entries={entries} columns={drillColumnsOf(col)} colSpan={colSpan} onClose={close} />;
           }}
           note={[
             view === 'split' ? SPLIT_NOTE : '',

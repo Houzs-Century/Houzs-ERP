@@ -6,8 +6,9 @@
    Balance b/f and Balance c/f, each split into Bank and Card; rows in the owner's
    accounts or by debtor / creditor; By month one read per column; a figure
    opens the entries behind it under its row; By month with the P&L forecast
-   beside each month. The server half is backend/tests/rpReport.test.ts and
-   backend/tests/cashFlowForecast.test.ts. */
+   beside each month, the running month as Actual | Upcoming | Month total |
+   P&L forecast (owner 2026-12-28 「做」). The server half is
+   backend/tests/rpReport.test.ts and backend/tests/cashFlowForecast.test.ts. */
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -82,6 +83,7 @@ vi.mock('../../vendor/scm/lib/rp-report-queries', async (importOriginal) => ({
 const columnPaths = vi.hoisted(() => [] as string[]);
 const chartSeries = vi.hoisted(() => [] as string[]);
 const forecastAnswer = vi.hoisted(() => ({ value: null as unknown }));
+const forecastRefused = vi.hoisted(() => ({ value: null as Error | null }));
 const docTotalsByFrom = vi.hoisted(() => ({ value: null as Record<string, { siSen: number; siCount: number; soSen: number; soCount: number }> | null }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
   authedFetch: async (path: string) => {
@@ -100,7 +102,10 @@ vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
     if (path.includes('/cash-flow-forecast/inputs')) {
       return { currentMonth: '2026-07', shown: ['2026-07'], months: {}, notOffered: [], accounts: [{ code: '202-1000', name: 'EQUIPMENT (OFFICE)', group: { id: 'cf:funding:capex', label: 'CAPITAL EXPENDITURE (CAPEX)' } }] };
     }
-    if (path.includes('/cash-flow-forecast')) return forecastAnswer.value;
+    if (path.includes('/cash-flow-forecast')) {
+      if (forecastRefused.value) throw forecastRefused.value;
+      return forecastAnswer.value;
+    }
     const answer = shownReport.value ?? report;
     const docTotals = path.includes('&refs=1') ? docTotalsByFrom.value?.[/[?&]from=([\d-]+)/.exec(path)?.[1] ?? ''] : undefined;
     return docTotals ? { ...answer, docTotals } : answer;
@@ -145,6 +150,7 @@ type Sheet = { title: string; tables: Array<{ columns: Array<{ label: string }>;
 
 beforeEach(() => {
   refused.value = null;
+  forecastRefused.value = null;
   window.localStorage.removeItem('fin-statement-codes');
   columnPaths.length = 0;
   xlsx.mockClear();
@@ -558,6 +564,7 @@ describe('the P&L forecast', () => {
     docs: null,
     tf: null,
     collection: { from: '2026-07', measured: null, months: [], fairs: false, reason: null },
+    current: null,
   };
   beforeEach(() => { forecastAnswer.value = ANSWER; });
   afterEach(() => { forecastAnswer.value = null; });
@@ -632,8 +639,20 @@ describe('the P&L forecast', () => {
       ] },
     ] },
   ];
+  const upcoming = (): RpReport => fc('2026-07', [
+    { kind: 'category', id: 'side:in', label: 'RECEIPTS', flow: 'in', totalLabel: 'Total receipts', amountSen: 20000, pct: 100, cells: { FORECAST: 20000 }, sd: { settlementSen: 20000, depositSen: 0 }, children: [
+      { kind: 'category', id: 'in:sec:CURRENT ASSETS', label: 'CURRENT ASSETS', amountSen: 20000, pct: 100, cells: { FORECAST: 20000 }, sd: { settlementSen: 20000, depositSen: 0 }, children: [
+        { ...line('300-0000:BAL:ORD', '300-0000', 'Open orders (balance on delivery)', { FORECAST: 20000 }, 100, 'in'), sd: { settlementSen: 20000, depositSen: 0 } },
+      ] },
+    ] },
+    tree(0, 15000)[1]!,
+  ], 20000, 15000, [
+    { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST_ORDER', sourceDocNo: 'SO-0001', narration: 'delivery 2026-07-28 · balance on delivery', party: 'Customer One', side: 'R', rowKey: '300-0000:BAL:ORD', column: 'FORECAST', sen: 20000 },
+    { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST_BILL', sourceDocNo: 'API-0009', narration: 'due 2026-07-30', party: 'Sample Sofa Works', side: 'P', rowKey: '601-0003', column: 'FORECAST', sen: 15000 },
+  ]).report;
   const withDocs = () => ({
     ...ANSWER,
+    current: { month: '2026-07', asAt: '2026-07-24', balanceSen: -16000, upcoming: upcoming(), passed: { orders: 1, sen: 5000 } },
     docs: {
       months: [
         fc('2026-07', docsTree(20000), 20000, 0, [
@@ -648,23 +667,70 @@ describe('the P&L forecast', () => {
     },
   });
 
-  test('Orders & bills from the current month on: Actual | Orders & bills | P&L forecast; an order opens behind its figure; the orders in no month are said', async () => {
+  const RUNNING_HEADS = [
+    ...MONTH_HEADS,
+    'Orders & bills%', 'P&L forecast%', 'Actual%', 'Upcoming%', 'Month total%', 'P&L forecast%', 'Actual%', 'P&L forecast%', 'Actual%', 'P&L forecast%',
+  ];
+  const openRunning = async () => {
     forecastAnswer.value = withDocs();
     at();
-    fireEvent.click(within(screen.getByRole('group', { name: 'Columns' })).getByRole('button', { name: 'By month' }));
-    fireEvent.click(within(screen.getByRole('group', { name: 'Months' })).getByRole('button', { name: '3' }));
+    pick('Columns', 'By month');
+    pick('Months', '3');
     fireEvent.click(screen.getByRole('switch', { name: 'Forecast' }));
-    await waitFor(() => expect(heads()).toEqual([
-      ...MONTH_HEADS,
-      'Orders & bills%', 'P&L forecast%', 'Actual%', 'Orders & bills%', 'P&L forecast%', 'Actual%', 'P&L forecast%', 'Actual%', 'P&L forecast%',
-    ]));
-    expect(cells('Open orders (balance on delivery)').slice(1)).toEqual(['50.00', '', '', '200.00', '', '', '', '', '']);
-    fireEvent.click(screen.getByRole('button', { name: 'Open orders (balance on delivery) · Jul 2026 Orders & bills' }));
-    const region = screen.getByRole('region', { name: 'Entries of Open orders (balance on delivery)' });
-    expect(region.textContent).toContain('Order SO-0001');
-    expect(region.textContent).toContain('Customer One');
-    expect(region.textContent).toContain('delivery 2026-07-20');
+    await waitFor(() => expect(heads()).toEqual(RUNNING_HEADS));
+  };
+
+  test('the running month Actual | Upcoming | Month total | P&L forecast: the first two add up to the third on every row; a later month Orders & bills | P&L forecast', async () => {
+    await openRunning();
+    expect(cells('PURCHASE OF SOFA').slice(1, 7)).toEqual(['', '50.00', '400.00', '150.00', '550.00', '250.00']);
+    expect(cells('Open orders (balance on delivery)').slice(1, 7)).toEqual(['50.00', '', '', '200.00', '200.00', '']);
+    expect(cells('UTILITIES').slice(1, 7)).toEqual(['', '', '60.00', '', '60.00', '']);
+    expect(cells('Total receipts').slice(1, 7)).toEqual(['50.00', '100.00', '700.00', '200.00', '900.00', '300.00']);
+    expect(pcts('PURCHASE OF SOFA').slice(3, 7)).toEqual(['52.6%', '100.0%', '60.4%', '100.0%']);
     expect(document.body.textContent).toContain('Open orders with no delivery date, in no month (2): 2 ordered in 2026, RM 1,500.00.');
+    expect(document.body.textContent).toContain('Not counted: 1 open order whose delivery date has passed, RM 50.00.');
+  });
+
+  test("Upcoming opens at Actual's c/f and closes at Month total's, where both forecasts' next month opens; the month's own forecast stays as at its 1st", async () => {
+    await openRunning();
+    expect(cells('Balance b/f').slice(1, 7)).toEqual(['(110.00)', '(110.00)', '(100.00)', '(160.00)', '(100.00)', '(100.00)']);
+    expect(cells('Balance c/f').slice(1, 7)).toEqual(['(60.00)', '(60.00)', '(160.00)', '(110.00)', '(110.00)', '(50.00)']);
+  });
+
+  test('an Upcoming figure opens the order or the bill behind it; a Month total one what moved and what is still to come', async () => {
+    await openRunning();
+    fireEvent.click(screen.getByRole('button', { name: 'Open orders (balance on delivery) · Jul 2026 Upcoming' }));
+    const order = screen.getByRole('region', { name: 'Entries of Open orders (balance on delivery)' });
+    expect(order.textContent).toContain('Order SO-0001');
+    expect(order.textContent).toContain('Customer One');
+    expect(order.textContent).toContain('delivery 2026-07-28');
+    fireEvent.click(screen.getByRole('button', { name: '601-0003 · PURCHASE OF SOFA · Jul 2026 Month total' }));
+    const both = screen.getByRole('region', { name: 'Entries of 601-0003 · PURCHASE OF SOFA' });
+    expect(both.textContent).toContain('Jul 2026 Month total · 2 entries');
+    const rows = within(both).getAllByRole('row').map((tr) => tr.textContent);
+    expect(rows.some((t) => t.includes('2026/07/15') && t.includes('PV-3') && t.includes('FOSHAN CHAIRS') && t.includes('400.00'))).toBe(true);
+    expect(rows.some((t) => t.includes('Still to come') && t.includes('API-0009') && t.includes('Sample Sofa Works') && t.includes('due 2026-07-30') && t.includes('150.00'))).toBe(true);
+  });
+
+  /* Owner 2026-12-28 「我记得我原本这里有数额的，为什么不见了」: the column came out blank and nothing said why. */
+  test('a forecast that was not read is asked for once more by itself, then says so and why, with Actual alone on the page; read again, it stands there', async () => {
+    forecastRefused.value = Object.assign(new Error("the Forecast P&L's worked-out figures were not read (statement timeout)"), { status: 500 });
+    at();
+    pick('Columns', 'By month');
+    pick('Months', '3');
+    fireEvent.click(screen.getByRole('switch', { name: 'Forecast' }));
+    const said = await screen.findByText(/The forecast was not read, so only Actual shows\. Press Refresh to read it again\./, {}, { timeout: 5_000 });
+    expect(columnPaths.filter((p) => p.includes('/cash-flow-forecast'))).toHaveLength(2);
+    expect(said.textContent).toContain("Reason: the Forecast P&L's worked-out figures were not read (statement timeout)");
+    expect(document.body.textContent).not.toContain('column(s) did not load');
+    expect(heads()).toEqual(['Account', 'Total3 months%', 'Jul 2026%', 'Jun 2026%', 'May 2026%']);
+    expect(cells('PURCHASE OF SOFA').slice(1)).toEqual(['400.00', '400.00', '400.00']);
+    expect(screen.queryByRole('list', { name: 'What the column colours mean' })).toBeNull();
+    forecastRefused.value = null;
+    fireEvent.click(screen.getByRole('switch', { name: 'Forecast' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Forecast' }));
+    await waitFor(() => expect(heads()).toContain('P&L forecast%'));
+    expect(screen.queryByText(/The forecast was not read/)).toBeNull();
   });
 
   test('Trade finance opens its plan from By month', async () => {
@@ -717,19 +783,22 @@ describe('the P&L forecast', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Forecast' }));
     const parts = ['Settlement', 'Deposit'];
     const months = [
-      'Aug 2026 · Orders & bills', 'Aug 2026 · P&L forecast', 'Jul 2026 · Actual', 'Jul 2026 · Orders & bills', 'Jul 2026 · P&L forecast',
+      'Aug 2026 · Orders & bills', 'Aug 2026 · P&L forecast', 'Jul 2026 · Actual', 'Jul 2026 · Upcoming', 'Jul 2026 · Month total', 'Jul 2026 · P&L forecast',
       'Jun 2026 · Actual', 'Jun 2026 · P&L forecast', 'May 2026 · Actual', 'May 2026 · P&L forecast',
     ];
     await waitFor(() => expect(heads()).toEqual(['Account', 'Total3 months%', ...months, ...months.flatMap(() => parts.map((p) => `${p}%`))]));
     const sales = rowCells('Forecast sales').slice(1).map((td) => [td.textContent, td.getAttribute('colspan')]).filter(([text]) => text !== '');
     expect(sales).toEqual([['100.00100.0%', '2'], ['100.0033.3%', null], ['200.0066.7%', null]]);
-    expect(rowCells('Balance c/f').slice(1, 6).map((td) => [td.textContent, td.getAttribute('colspan')])).toEqual([
-      ['150.00—', '2'], ['0.00—', '2'], ['(160.00)—', '2'], ['100.00—', '2'], ['(50.00)—', '2'],
+    const open = rowCells('Open orders (balance on delivery)').slice(1).map((td) => [td.textContent, td.getAttribute('colspan')]).filter(([text]) => text !== '');
+    expect(open).toEqual([['50.00100.0%', '2'], ['200.00100.0%', null], ['200.0022.2%', null]]);
+    expect(rowCells('Balance c/f').slice(1, 7).map((td) => [td.textContent, td.getAttribute('colspan')])).toEqual([
+      ['(60.00)—', '2'], ['(60.00)—', '2'], ['(160.00)—', '2'], ['(110.00)—', '2'], ['(110.00)—', '2'], ['(50.00)—', '2'],
     ]);
     /* Owner 2026-12-22 「帮我用颜色区分吧」: each forecast's two columns in its colour, Actual's plain; the legend above. */
-    expect(rowCells('Balance c/f').slice(0, 6).map((td) => td.getAttribute('data-tint'))).toEqual([null, 'orders', 'forecast', null, 'orders', 'forecast']);
+    expect(rowCells('Balance c/f').slice(0, 7).map((td) => td.getAttribute('data-tint'))).toEqual([null, 'orders', 'forecast', null, 'upcoming', 'total', 'forecast']);
     expect(within(screen.getByRole('list', { name: 'What the column colours mean' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Actualmoney really received and paid', 'Orders & billsorders already taken and bills already in', 'P&L forecastby the Forecast P&L',
+      'Actualmoney really received and paid', 'Upcomingstill to come in and go out before the month ends', 'Month totalActual + Upcoming; the next month starts from it',
+      'Orders & billsorders already taken and bills already in', 'P&L forecastby the Forecast P&L',
     ]);
     fireEvent.click(screen.getByRole('button', { name: '601-0003 · PURCHASE OF SOFA · Jul 2026 · P&L forecast' }));
     const region = screen.getByRole('region', { name: 'Entries of 601-0003 · PURCHASE OF SOFA' });
@@ -742,10 +811,12 @@ describe('the P&L forecast', () => {
     const [xs, name] = xlsx.mock.calls[0]! as [ReportSheet, string];
     expect(name).toBe('cash-flow-settlement-deposit-forecast-2026-05-2026-07.xlsx');
     expect(xs.subtitle).toContain('Settlement / Deposit with the forecasts');
-    expect(xs.tables[0]!.columns.slice(2, 14).filter((c) => c.label !== '%').map((c) => [c.group, c.label, c.printTogether])).toEqual([
+    expect(xs.tables[0]!.columns.slice(2, 22).filter((c) => c.label !== '%').map((c) => [c.group, c.label, c.printTogether])).toEqual([
       ['Aug 2026 · Orders & bills', 'Settlement', '2026-08'], ['Aug 2026 · Orders & bills', 'Deposit', '2026-08'],
       ['Aug 2026 · P&L forecast', 'Settlement', '2026-08'], ['Aug 2026 · P&L forecast', 'Deposit', '2026-08'],
       ['Jul 2026 · Actual', 'Settlement', '2026-07'], ['Jul 2026 · Actual', 'Deposit', '2026-07'],
+      ['Jul 2026 · Upcoming', 'Settlement', '2026-07'], ['Jul 2026 · Upcoming', 'Deposit', '2026-07'],
+      ['Jul 2026 · Month total', 'Settlement', '2026-07'], ['Jul 2026 · Month total', 'Deposit', '2026-07'],
     ]);
   });
 

@@ -91,17 +91,23 @@
 .tableGrouped .headGroup::after {
   content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 1px; background: var(--fin-petrol);
 }
-/* Which column is which, before its name: Settlement petrol, Deposit gold; Actual petrol, Orders & bills blue, a forecast purple. */
+/* Which column is which, before its name: Settlement petrol, Deposit gold; Actual petrol, Upcoming gold, Month total dark,
+   Orders & bills blue, a forecast purple. */
 .mark { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; vertical-align: 1px; }
 .mark[data-mark='petrol'] { background: var(--fin-petrol); }
 .mark[data-mark='gold'] { background: var(--fin-gold); }
+.mark[data-mark='ink'] { background: var(--fin-ink); }
 .mark[data-mark='blue'] { background: var(--fin-blue); }
 .mark[data-mark='violet'] { background: var(--fin-violet); }
 /* What a column holds, where actual and forecast stand side by side (owner 2026-12-22): its wash down the whole
    column, over the row, the band and an estimate's colour; the heading a shade deeper. */
+.cell[data-tint='upcoming'] { --tint: var(--fin-wash-upcoming); }
+.cell[data-tint='total'] { --tint: var(--fin-wash-total); font-weight: 600; }
 .cell[data-tint='orders'] { --tint: var(--fin-wash-orders); }
 .cell[data-tint='forecast'] { --tint: var(--fin-wash-forecast); }
 .cell[data-tint='difference'] { --tint: var(--fin-wash-difference); }
+.headCell[data-tint='upcoming'] { --tint: var(--fin-wash-upcoming-head); }
+.headCell[data-tint='total'] { --tint: var(--fin-wash-total-head); }
 .headCell[data-tint='orders'] { --tint: var(--fin-wash-orders-head); }
 .headCell[data-tint='forecast'] { --tint: var(--fin-wash-forecast-head); }
 .headCell[data-tint='difference'] { --tint: var(--fin-wash-difference-head); }
