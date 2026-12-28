@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeSb, type Row } from '../lib/fake-postgrest';
 import { raiseJobs, type TodoViewer } from '../../acc/finance-todo';
-import { readFinanceTodoFacts } from './accounting-todo';
+import { financeTodoCountHandler, readFinanceTodoFacts } from './accounting-todo';
 
 const CO = 2;
 const TODAY = '2026-12-16';
@@ -128,5 +128,90 @@ describe('the To do badge count', () => {
       acc_official_receipts: 1,
     });
     expect(rows).not.toHaveProperty('ap_invoices');
+  });
+});
+
+describe('GET /accounting/todo/count', () => {
+  const stored = new Map<string, string>();
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(`${TODAY}T04:00:00Z`), toFake: ['Date'] });
+    stored.clear();
+    vi.stubGlobal('caches', {
+      default: {
+        match: async (k: string) => (stored.has(k) ? new Response(stored.get(k)) : undefined),
+        put: async (k: string, r: Response) => { stored.set(k, await r.text()); },
+      },
+    });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+  const FINANCE = ['scm.payment_voucher.create', 'scm.payment_voucher.check'];
+
+  async function ask(sb: unknown, query: string, who: { id: number; companyId?: number; permissions?: string[] }): Promise<number> {
+    const vars: Record<string, unknown> = {
+      supabase: sb,
+      companyId: who.companyId ?? CO,
+      houzsUser: { id: who.id, name: `User ${who.id}`, permissions: who.permissions ?? FINANCE },
+    };
+    const res = await financeTodoCountHandler({
+      env: { DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }), all: async () => ({ results: [] }) }) } },
+      req: { url: `https://erp.test/api/scm/accounting/todo/count${query}`, query: (k: string) => new URL(`https://erp.test/${query}`).searchParams.get(k) ?? undefined },
+      get: (k: string) => vars[k],
+      json: (body: unknown, status = 200) => new Response(JSON.stringify(body), { status }),
+    });
+    return ((await res.json()) as { count: number }).count;
+  }
+
+  it('reads the books once for two viewers polling in the same minute, and still counts each desk', async () => {
+    const { sb, rows } = metered(books());
+    const first = await ask(sb, '?shared=1', { id: 7 });
+    const read = { ...rows };
+    const second = await ask(sb, '?shared=1', { id: 8, permissions: [] });
+    expect(first).toBe(10);
+    expect(second).toBeLessThan(first);
+    expect(rows).toEqual(read);
+  });
+
+  it('reads live after a save, and the next poll shows that number', async () => {
+    const tables = books();
+    expect(await ask(metered(tables).sb, '?shared=1', { id: 7 })).toBe(10);
+    tables.acc_payment_requests = tables.acc_payment_requests!.filter((r) => r.id !== 'r1');
+    expect(await ask(metered(tables).sb, '?shared=1', { id: 7 })).toBe(10);
+    expect(await ask(metered(tables).sb, '', { id: 7 })).toBe(9);
+    expect(await ask(metered(tables).sb, '?shared=1', { id: 7 })).toBe(9);
+  });
+
+  it('a slow poll that began before a save does not bring the old number back', async () => {
+    const after = books();
+    after.acc_payment_requests = after.acc_payment_requests!.filter((r) => r.id !== 'r1');
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { sb } = metered(books());
+    const from = sb.from;
+    sb.from = (t: string) => {
+      const q = from(t);
+      if (t !== 'acc_payment_requests') return q;
+      const then = q.then.bind(q);
+      q.then = (ok: never, no: never) => gate.then(() => then(ok, no));
+      return q;
+    };
+    const slow = ask(sb, '?shared=1', { id: 8 });
+    expect(await ask(metered(after).sb, '', { id: 7 })).toBe(9);
+    release();
+    expect(await slow).toBe(10);
+    expect(await ask(metered(after).sb, '?shared=1', { id: 7 })).toBe(9);
+  });
+
+  it('never gives one company another company\'s jobs', async () => {
+    expect(await ask(metered(books()).sb, '?shared=1', { id: 7 })).toBe(10);
+    expect(await ask(metered({}).sb, '?shared=1', { id: 7, companyId: 9 })).toBe(0);
+  });
+
+  it('does not keep a read that partly failed', async () => {
+    const { sb } = metered(books());
+    const from = sb.from;
+    sb.from = (t: string) => { if (t === 'acc_payment_requests') throw new Error('timeout'); return from(t); };
+    expect(await ask(sb, '?shared=1', { id: 7 })).toBe(9);
+    expect(await ask(metered(books()).sb, '?shared=1', { id: 7 })).toBe(10);
   });
 });

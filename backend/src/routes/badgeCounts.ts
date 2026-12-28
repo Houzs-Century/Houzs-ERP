@@ -12,7 +12,7 @@ export const BADGE_COUNT_PATHS = {
   "product-request-approvals": "/api/scm/product-requests/pending-count",
   "stock-take-approvals": "/api/scm/stock-takes/pending-count",
   "transfer-acknowledgements": "/api/scm/stock-transfers/awaiting-ack/count",
-  "finance-todo": "/api/scm/accounting/todo/count",
+  "finance-todo": "/api/scm/accounting/todo/count?shared=1",
   "mail-waiting": "/api/mail-center/waiting-count",
   "meetings-unread": "/api/meetings/unread-count",
 } as const;
