@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyEmployeeInput } from "../../vendor/shared/hr-employee";
-import type { Employee, KpiReviewRow } from "./hrApi";
+import type { Employee, KpiPerson, KpiReviewRow } from "./hrApi";
 
 const { saveKpiReview, reload, seed } = vi.hoisted(() => ({ saveKpiReview: vi.fn(), reload: vi.fn(), seed: { reviews: [] as unknown[], byEmployee: new Map<number, unknown>() } }));
 const q = <T,>(data: T) => ({ data, loading: false, fetching: false, placeholder: false, error: null, reload });
@@ -15,7 +15,10 @@ const EMPLOYEES = [
   person(2, "Crew Two", "Warehouse Crew"),
   person(3, "Crew Three", "Warehouse Crew"),
   person(4, "Driver Four", "Lorry Driver"),
+  { ...person(5, "Leaver Five", "Lorry Driver"), status: "RESIGNED" as const, resignedOn: "2026-12-16" },
+  person(6, "Joiner Six", "Lorry Driver"),
 ];
+const PEOPLE: KpiPerson[] = [1, 2, 3, 4, 5].map((employeeId) => ({ employeeId, share: employeeId === 5 ? { days: 24, of: 30 } : null }));
 const CONFIG = {
   metrics: [{ id: 1, name: "Accuracy", target: "", weightBp: 10000, sortOrder: 0, active: true }],
   tiers: [
@@ -35,7 +38,7 @@ vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success: vi.fn(), er
 vi.mock("./hrApi", () => ({
   useEmployees: () => q({ employees: EMPLOYEES, canManage: true }),
   useKpiConfig: () => q(CONFIG),
-  useKpiReviews: () => q({ period: "2026-12", reviews: seed.reviews, locked: false, canManage: true }),
+  useKpiReviews: () => q({ period: "2026-12", people: PEOPLE, reviews: seed.reviews, locked: false, canManage: true }),
   useKpiReview: (id: number) => q(seed.byEmployee.get(id) ?? NO_REVIEW),
   saveKpiReview,
   confirmKpiReview: vi.fn(),
@@ -66,6 +69,21 @@ describe("KpiTab", () => {
   it("shows what each person is paid, and keeps confirmed apart from draft", () => {
     show([LEAD, review(2, {})]);
     expect(screen.getByText(/in draft/).textContent).toMatch(/500\.00 confirmed, .*75\.00 in draft/);
+  });
+
+  it("lists the month's payroll: a leaver is on it, someone who joined after the cycle is not", () => {
+    show([LEAD]);
+    expect(screen.getByText("Leaver Five")).toBeTruthy();
+    expect(screen.queryByText("Joiner Six")).toBeNull();
+  });
+
+  it("shows a leaver the part of the amount the payslip pays", () => {
+    show([LEAD, review(5, {})]);
+    expect(screen.getByText(/in draft/).textContent).toContain("60.00 in draft");
+    openCopy();
+    fireEvent.click(screen.getByLabelText("Leaver Five"));
+    expect(screen.getByText(/1 selected/).textContent).toContain("60.00");
+    expect(screen.getAllByText("Left 2026/12/16, paid 24 of 30 days")).toHaveLength(2);
   });
 
   it("starts a person who is not a supervisor on the storekeeper amounts", () => {

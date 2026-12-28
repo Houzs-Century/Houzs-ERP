@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { ResizableDrawer } from "../../components/ResizableDrawer";
 import { useToast } from "../../hooks/useToast";
-import { fmtSen } from "../../../../shared/src/vendor/shared/format";
+import { fmtDate, fmtSen } from "../../../../shared/src/vendor/shared/format";
 import type { KpiRole } from "../../vendor/shared/hr-kpi";
 import { errText } from "../pos-admin/posAdminUi";
 import { Segmented } from "../scm-v2/fleet/ui";
 import { hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { Tag } from "./HrTablePage";
+import type { KpiPerson } from "./hrApi";
 
 const ROLES: readonly KpiRole[] = ["SUPERVISOR", "STAFF"];
 const ROLE_LABEL: Record<KpiRole, string> = { SUPERVISOR: "Supervisor", STAFF: "Storekeeper" };
@@ -14,7 +15,13 @@ const ROLE_LABEL: Record<KpiRole, string> = { SUPERVISOR: "Supervisor", STAFF: "
 /** The pay scale a person starts on: a supervisor's position takes the supervisor amounts, everyone else the storekeeper ones. */
 export const defaultPayScale = (position: string | null | undefined): KpiRole => (/supervisor/i.test(position ?? "") ? "SUPERVISOR" : "STAFF");
 
-export type KpiCopyPerson = { id: number; name: string; empNo: string; position: string; role: KpiRole; status: "DRAFT" | "CONFIRMED" | null };
+/** What the payslip pays of a KPI amount: a leaver only gets the share for the days they were employed. */
+export const paidSen = (amountSen: number, share: KpiPerson["share"]): number => (share ? Math.round((amountSen * share.days) / share.of) : amountSen);
+
+/** Why a leaver gets less than the full amount. */
+export const leaverNote = (resignedOn: string | null, share: KpiPerson["share"]): string | null => (share ? `Left ${fmtDate(resignedOn)}, paid ${share.days} of ${share.of} days` : null);
+
+export type KpiCopyPerson = { id: number; name: string; empNo: string; position: string; role: KpiRole; status: "DRAFT" | "CONFIRMED" | null; share: KpiPerson["share"]; note: string | null };
 
 /** Copies one person's KPI scores to other people as drafts, showing what each would be paid. */
 export function KpiCopyPanel({ from, people, amountFor, save, onSaved, onClose }: {
@@ -44,7 +51,7 @@ export function KpiCopyPanel({ from, people, amountFor, save, onSaved, onClose }
   }, [shown]);
   const scales = ROLES.map((role): readonly [KpiRole, string] => [role, `${ROLE_LABEL[role]} ${fmtSen(amountFor(role))}`]);
   const chosen = people.filter((p) => ticked.has(p.id) && p.status !== "CONFIRMED");
-  const total = chosen.reduce((sum, p) => sum + amountFor(roleOf(p)), 0);
+  const total = chosen.reduce((sum, p) => sum + paidSen(amountFor(roleOf(p)), p.share), 0);
 
   const tick = (ids: number[], on: boolean) =>
     setTicked((prev) => {
@@ -128,6 +135,7 @@ export function KpiCopyPanel({ from, people, amountFor, save, onSaved, onClose }
                         <span className="min-w-0">
                           <span className="block truncate text-[12.5px] font-semibold text-ink">{p.name}</span>
                           <span className="block font-mono text-[10.5px] text-accent">{p.empNo}</span>
+                          {p.note && <span className="block text-[11px] text-ink-muted">{p.note}</span>}
                         </span>
                       </label>
                       {paid ? (
@@ -138,7 +146,7 @@ export function KpiCopyPanel({ from, people, amountFor, save, onSaved, onClose }
                           <select value={roleOf(p)} disabled={busy} onChange={(e) => pay([p.id], e.target.value === "SUPERVISOR" ? "SUPERVISOR" : "STAFF")} aria-label={`Pay scale for ${p.name}`} className="h-9 rounded-md border border-border bg-surface px-2 text-[12px] text-ink focus:border-primary focus:outline-none">
                             {ROLES.map((role) => <option key={role} value={role}>{ROLE_LABEL[role]}</option>)}
                           </select>
-                          <span className="w-20 text-right font-money text-[12.5px] font-semibold text-ink">{fmtSen(amountFor(roleOf(p)))}</span>
+                          <span className="w-20 text-right font-money text-[12.5px] font-semibold text-ink">{fmtSen(paidSen(amountFor(roleOf(p)), p.share))}</span>
                         </>
                       )}
                     </li>
