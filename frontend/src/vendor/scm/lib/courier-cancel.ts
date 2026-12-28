@@ -8,6 +8,7 @@ import { writeFailedAs } from './mutation-error';
 export type CancelResult = { doId: string; doNumber: string; result: 'CANCELLED' | 'NOT_CANCELLED' | 'PENDING'; message: string | null };
 
 export const REASON_MAX = 500;
+export const CANCEL_ONE_ONLY = 'To cancel, tick one parcel that SPX has not collected.';
 export const CANCEL_STEPS = [
   'SPX is asked to cancel first.',
   'When SPX confirms, the postage DO is cancelled and its stock goes back.',

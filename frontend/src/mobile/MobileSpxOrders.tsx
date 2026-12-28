@@ -20,7 +20,7 @@ const HINT: CSSProperties = { ...CARD, marginBottom: 0, fontSize: 12.5, lineHeig
 
 const Alert = ({ children }: { children: ReactNode }) => <div role="alert" style={{ ...HINT, color: RED }}>{children}</div>;
 
-const Sheet = ({ title, onClose, footer, children }: { title: string; onClose: () => void; footer: ReactNode; children: ReactNode }) => createPortal(
+export const Sheet = ({ title, onClose, footer, children }: { title: string; onClose: () => void; footer: ReactNode; children: ReactNode }) => createPortal(
   <div className="hz-m">
     <div className="sheet-bd" role="dialog" aria-modal="true" aria-label={title}>
       <div className="sheet" style={{ height: '92%', maxHeight: '92%' }}>
