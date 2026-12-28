@@ -31,6 +31,8 @@ import { addressKey, mergePackOrders, expandPack, mergeStops, expandSequence, ex
 import { loadAvailableLorries } from '../lib/fleet-availability';
 import { assignFleet, type AssignGroup } from '../lib/fleet-assign';
 import { loadDriverLeave } from '../lib/driver-availability';
+import { loadDayFleet } from '../lib/day-plan-fleet';
+import { estimateMatrix } from '../lib/estimate-matrix';
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { dayRoomHandler } from './delivery-day-room';
 
@@ -255,10 +257,10 @@ const soAddressParts = (row: Record<string, unknown>) => ({
 async function loadAndPack(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   c: any,
-  params: { soDocNos: string[]; depotWarehouseId: string | null; startDate: string; defaultMaxSets: number; defaultMaxRevenueSen: number },
+  params: { soDocNos: string[]; depotWarehouseId: string | null; startDate: string; defaultMaxSets: number; defaultMaxRevenueSen: number; onlyLorryIds: ReadonlySet<string> | null },
 ): Promise<{ ok: true; ctx: PackContext } | { ok: false; status: 500; error: string; reason: string }> {
   const sb = c.get('supabase');
-  const { soDocNos, depotWarehouseId, startDate, defaultMaxSets, defaultMaxRevenueSen } = params;
+  const { soDocNos, depotWarehouseId, startDate, defaultMaxSets, defaultMaxRevenueSen, onlyLorryIds } = params;
 
   const { data: mapRows } = await paginateAll<MapRow>((from, to) =>
     scopeToCompany(sb.from('delivery_zone_postcodes').select(MAP_COLS), c).order('id').range(from, to),
@@ -322,7 +324,7 @@ async function loadAndPack(
   if (depotWarehouseId) lq = lq.or(`warehouse_ids.eq.{},warehouse_ids.cs.{${depotWarehouseId}}`);
   const { data: lorryRows, error: lorryErr } = await lq;
   if (lorryErr) return { ok: false, status: 500, error: 'load_failed', reason: lorryErr.message };
-  const lorries: PackLorry[] = ((lorryRows ?? []) as Array<Record<string, unknown>>).map((l) => {
+  const lorries: PackLorry[] = ((lorryRows ?? []) as Array<Record<string, unknown>>).filter((l) => !onlyLorryIds || onlyLorryIds.has(String(l.id))).map((l) => {
     const row = l;
     const layerRaw = String((row.capacityLayer ?? row.capacity_layer ?? 'SETS')).toUpperCase();
     const layer: CapacityLayer = (CAP_LAYERS.has(layerRaw) ? layerRaw : 'SETS') as CapacityLayer;
@@ -388,7 +390,7 @@ deliveryZones.post('/propose', async (c) => {
   const defaultMaxSets = parsed.data.defaultMaxSets ?? 10;
   const defaultMaxRevenueSen = parsed.data.defaultMaxRevenueSen ?? 3_000_000;
 
-  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets, defaultMaxRevenueSen });
+  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets, defaultMaxRevenueSen, onlyLorryIds: null });
   if (!packed.ok) return c.json({ error: packed.error, reason: packed.reason }, packed.status);
   const { ctx } = packed;
 
@@ -422,6 +424,7 @@ const sequenceAssignSchema = z.object({
   defaultMaxSets: z.number().int().min(1).max(1000).optional(),
   defaultMaxRevenueSen: z.number().int().min(1).optional(),
   maxTripsPerLorryPerDay: z.number().int().min(1).max(20).optional(),
+  dayPlan: z.boolean().default(false),
 });
 
 const DEFAULT_SERVICE_MIN = 90;
@@ -476,20 +479,28 @@ async function loadRuleFor(c: Context<{ Bindings: Env; Variables: Variables }>) 
     ruleByType.get((buildingType ?? '').trim().toLowerCase()) ?? { service: DEFAULT_SERVICE_MIN, earliest: null, latest: null };
 }
 
+/** `dayPlan` plans one day only: orders the free own lorries cannot carry that day are left over instead of
+ *  rolling to a later day, runs and crew already planned that day are kept out, and roads are estimated
+ *  without a paid map call. Nothing is written in either mode. */
 deliveryZones.post('/sequence-assign', async (c) => {
   const sb = c.get('supabase');
   let body: unknown;
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
   const parsed = sequenceAssignSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: 'invalid_body', issues: parsed.error.issues }, 400);
-  const { soDocNos, depotWarehouseId } = parsed.data;
+  const { soDocNos, depotWarehouseId, dayPlan } = parsed.data;
   const startDate = parsed.data.startDate ?? todayMY();
   const departTime = parsed.data.departTime ?? '09:00';
   const departMin = timeToMinutes(departTime) ?? 9 * 60;
   const defaultMaxSets = parsed.data.defaultMaxSets ?? 10;
   const defaultMaxRevenueSen = parsed.data.defaultMaxRevenueSen ?? 3_000_000;
 
-  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets, defaultMaxRevenueSen });
+  const dayFleetRead = dayPlan ? await loadDayFleet(sb, { date: startDate, depotWarehouseId: depotWarehouseId ?? null }) : null;
+  if (dayFleetRead && !dayFleetRead.ok) return c.json({ error: 'load_failed', reason: dayFleetRead.reason }, 500);
+  const dayFleet = dayFleetRead?.fleet ?? null;
+  const onlyLorryIds = dayFleet ? new Set(dayFleet.lorries.filter((l) => l.dispatchable).map((l) => l.id)) : null;
+
+  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets, defaultMaxRevenueSen, onlyLorryIds });
   if (!packed.ok) return c.json({ error: packed.error, reason: packed.reason }, packed.status);
   const { ctx } = packed;
 
@@ -508,9 +519,14 @@ deliveryZones.post('/sequence-assign', async (c) => {
     });
   }
   groups.sort((a, b) => (b.sets - a.sets) || (b.revenueSen - a.revenueSen) || a.key.localeCompare(b.key));
+  const pastDay = dayPlan ? groups.filter((g) => g.date !== startDate) : [];
 
   const today = todayMY();
-  const availLorries = await loadAvailableLorries(sb, { depotWarehouseId: depotWarehouseId ?? null, today });
+  const fleetLorries = dayFleet?.lorries ?? (await loadAvailableLorries(sb, { depotWarehouseId: depotWarehouseId ?? null, today })).map((l) => ({
+    id: l.id, plate: l.plate, dispatchable: l.dispatchable, status: l.statusLabel,
+    maxSets: l.maxSets, maxRevenueSen: l.maxRevenueSen, layer: l.layer,
+    driverId: l.driverId, driverName: l.driverName,
+  }));
   const { data: driverRows } = await sb.from('drivers').select('id, name, vehicle').eq('active', true);
   const { data: helperRows } = await sb.from('helpers').select('id, name').eq('active', true);
   const drivers = ((driverRows ?? []) as Array<Record<string, unknown>>).map((d) => ({
@@ -537,14 +553,10 @@ deliveryZones.post('/sequence-assign', async (c) => {
     .filter((l) => !depotWarehouseId || l.warehouseId == null || l.warehouseId === depotWarehouseId);
 
   const assigned = assignFleet({
-    groups,
-    lorries: availLorries.map((l) => ({
-      id: l.id, plate: l.plate, dispatchable: l.dispatchable, status: l.statusLabel,
-      maxSets: l.maxSets, maxRevenueSen: l.maxRevenueSen, layer: l.layer,
-      driverId: l.driverId, driverName: l.driverName,
-    })),
-    drivers,
-    helpers,
+    groups: groups.filter((g) => !pastDay.includes(g)),
+    lorries: fleetLorries,
+    drivers: dayPlan ? [] : drivers,
+    helpers: dayPlan ? [] : helpers,
     config: { defaultMaxSets, defaultMaxRevenueSen, maxTripsPerLorryPerDay: parsed.data.maxTripsPerLorryPerDay },
     driverLeave,
     helperLeave,
@@ -599,7 +611,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
       } else {
         const merged = mergeStops(geocoded, (g) => addressKey(ctx.enrich.get(g.ref)!.zone, soAddressParts(ctx.soByDoc.get(g.ref)!)));
         const points: LatLngPoint[] = [{ lat: depotOut.lat, lng: depotOut.lng }, ...merged.stops.map((g) => ({ lat: g.lat, lng: g.lng }))];
-        const matrix = await travelTimeMatrix(c.env, points, sb);
+        const matrix = dayPlan ? estimateMatrix(points) : await travelTimeMatrix(c.env, points, sb);
         if (!matrix.ok) {
           routeReason = matrix.reason ?? 'travel matrix unavailable';
         } else {
@@ -617,8 +629,9 @@ deliveryZones.post('/sequence-assign', async (c) => {
       plate: a.plate,
       driverId: a.driverId,
       driverName: a.driverName,
-      helperId: a.helperId,
-      helperName: a.helperName,
+      driverNote: dayFleet?.noDriver.get(a.lorryId) ?? null,
+      helperId: dayFleet?.helperOf.get(a.lorryId)?.id ?? a.helperId,
+      helperName: dayFleet?.helperOf.get(a.lorryId)?.name ?? a.helperName,
       sets: a.sets,
       revenueSen: a.revenueSen,
       ceilingSets: a.ceilingSets,
@@ -639,13 +652,16 @@ deliveryZones.post('/sequence-assign', async (c) => {
     usingDefaultZoneMap: ctx.usingDefault,
     depotWarehouseId: depotWarehouseId ?? null,
     depot: depotOut,
-    lorryCount: availLorries.length,
-    dispatchableCount: availLorries.filter((l) => l.dispatchable).length,
+    lorryCount: fleetLorries.length,
+    dispatchableCount: fleetLorries.filter((l) => l.dispatchable).length,
     trips,
     excludedLorries: assigned.excludedLorries,
     excludedDrivers,
     excludedHelpers,
-    overflow: assigned.overflow,
+    overflow: [
+      ...assigned.overflow,
+      ...pastDay.map((g) => ({ key: g.key, date: startDate, group: g.group, orders: g.orders, sets: g.sets, revenueSen: g.revenueSen, reason: 'own lorries are full on this day' })),
+    ],
     carriers,
     unassigned: [
       ...ctx.unzoned.map((u) => ({ key: null as string | null, date: null as string | null, group: null as string | null, orders: [u.ref], reason: u.reason })),
@@ -667,7 +683,7 @@ deliveryZones.post('/geoapify-plan', async (c) => {
   const startDate = parsed.data.startDate ?? todayMY();
   const refuse = (reason: string) => c.json({ configured: true, ok: false, reason });
 
-  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets: parsed.data.defaultMaxSets ?? 10, defaultMaxRevenueSen: parsed.data.defaultMaxRevenueSen ?? 3_000_000 });
+  const packed = await loadAndPack(c, { soDocNos, depotWarehouseId: depotWarehouseId ?? null, startDate, defaultMaxSets: parsed.data.defaultMaxSets ?? 10, defaultMaxRevenueSen: parsed.data.defaultMaxRevenueSen ?? 3_000_000, onlyLorryIds: null });
   if (!packed.ok) return c.json({ error: packed.error, reason: packed.reason }, packed.status);
   const { ctx } = packed;
   if (!depotWarehouseId) return refuse('pick a depot warehouse to plan from');
