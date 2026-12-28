@@ -47,7 +47,7 @@ export function PosEventsTab() {
     }
   }
   async function unlink(e: PosEvent) {
-    if (!(await dialog.confirm({ title: `Unlink ${e.name} from POS?`, message: "Its terminals are released and its cashier tiles disappear on the next sync. Synced bills stay on the project.", confirmLabel: "Unlink", danger: true }))) return;
+    if (!(await dialog.confirm({ title: `Unlink ${e.name} from POS?`, message: "Its terminals are released and its cashier tiles disappear the next time they connect. Bills already sent stay on the project.", confirmLabel: "Unlink", danger: true }))) return;
     try {
       await api.del(`${POS_ADMIN}/events/${e.project_id}`);
       toast.success("Unlinked");
@@ -181,7 +181,7 @@ function EventDrawer({ event, onClose, onSaved }: { event: PosEvent; onClose: ()
           )}
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Catalog scope">
+          <Field label="Which items it sells">
             <select className={inputCls} value={d.catalog_scope} onChange={(e) => set("catalog_scope", e.target.value as Draft["catalog_scope"])}>
               <option value="ALL">All active POS items</option><option value="PICK">Pick list</option>
             </select>

@@ -1,11 +1,11 @@
-type Row = { id: string; state: string; blocked?: string; module?: string };
+type Row = { id: string; state: string; blocked?: string; module?: string; typed?: unknown };
 
 /** How many changes the list shows before "Show more". */
 export const PAGE_SIZE = 50;
 
-/** Ids that may be ticked, in list order: the person's own waiting changes they may approve. */
+/** Ids that may be ticked, in list order: the person's own waiting changes they may approve. One where they type a password or PIN is left out - it is approved on its own, with the box filled in (owner 2026-12-22). */
 export function selectableIds(rows: readonly Row[]): string[] {
-  return rows.filter((r) => r.state === "waiting" && !r.blocked).map((r) => r.id);
+  return rows.filter((r) => r.state === "waiting" && !r.blocked && !r.typed).map((r) => r.id);
 }
 
 /** Tick or untick one id. */

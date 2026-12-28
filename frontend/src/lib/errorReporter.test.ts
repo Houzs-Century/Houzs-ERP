@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { formatReportedStack, normalizeApiPath } from "./errorReporter";
+import { formatReportedStack, isExtensionOnly, normalizeApiPath } from "./errorReporter";
 
 describe("request telemetry signature stability", () => {
   test("collapses numeric ids so one endpoint is one signature", () => {
@@ -56,5 +56,26 @@ describe("error reporter request correlation", () => {
 
     expect(reported).toHaveLength(4_000);
     expect(reported).not.toContain("Request-Id:");
+  });
+});
+
+describe("a browser extension's own failures", () => {
+  const ext = [
+    "TypeError: Cannot read properties of undefined (reading 'M_ID')",
+    "    at h (chrome-extension://abc/executors/200.js:1:761)",
+    "    at C (chrome-extension://abc/executors/200.js:1:1442)",
+  ].join("\n");
+
+  test("a stack wholly inside an extension is not reported as ours", () => {
+    expect(isExtensionOnly(ext)).toBe(true);
+  });
+
+  test("one frame of this app keeps the report", () => {
+    expect(isExtensionOnly(`${ext}\n    at z (https://erp.example.com/assets3/app.js:2:30)`)).toBe(false);
+  });
+
+  test("no stack is reported", () => {
+    expect(isExtensionOnly(undefined)).toBe(false);
+    expect(isExtensionOnly("Error: x")).toBe(false);
   });
 });

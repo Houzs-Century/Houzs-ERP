@@ -42,14 +42,32 @@ describe("classifyJob", () => {
     expect(stuck.reason).toMatch(/never finished/);
   });
 
+  it("calls a daily run unfinished once it is older than a cron run can last", () => {
+    const daily = { ...base, cadenceMin: 1440, lastStatus: "running" as const };
+    expect(classifyJob({ ...daily, lastStartMs: minAgo(14) }).verdict).toBe("ok");
+    const cutOff = classifyJob({ ...daily, lastStartMs: minAgo(16) });
+    expect(cutOff.verdict).toBe("critical");
+    expect(cutOff.reason).toBe("Last run never finished (started 16 min ago)");
+  });
+
   it("never applies the missed rule to a job outside the catalogue", () => {
     expect(classifyJob({ ...base, cadenceMin: null, lastStartMs: minAgo(10_000) }).verdict).toBe("ok");
   });
 
-  it("warns on a slow run only with at least 20 samples and over 3x the median", () => {
-    expect(classifyJob({ ...base, lastDurationMs: 3001 }).verdict).toBe("warning");
-    expect(classifyJob({ ...base, lastDurationMs: 3000 }).verdict).toBe("ok");
-    expect(classifyJob({ ...base, lastDurationMs: 9000, samples7d: 19 }).verdict).toBe("ok");
+  it("warns on a slow run only with at least 20 samples, over 3x the median and over 30 s longer", () => {
+    const long = { ...base, median7dMs: 20_000 };
+    expect(classifyJob({ ...long, lastDurationMs: 60_001 })).toEqual({
+      verdict: "warning",
+      reason: "Slow: last run took over 3x its 7-day median and over 30 s longer",
+    });
+    expect(classifyJob({ ...long, lastDurationMs: 60_000 }).verdict).toBe("ok");
+    expect(classifyJob({ ...long, lastDurationMs: 180_000, samples7d: 19 }).verdict).toBe("ok");
+  });
+
+  it("does not call a sub-second job slow on a blip", () => {
+    expect(classifyJob({ ...base, lastDurationMs: 9000 }).verdict).toBe("ok");
+    expect(classifyJob({ ...base, lastDurationMs: 31_000 }).verdict).toBe("ok");
+    expect(classifyJob({ ...base, lastDurationMs: 31_001 }).verdict).toBe("warning");
   });
 
   it("warns when a run failed in 24h but the last one was ok", () => {
@@ -57,6 +75,12 @@ describe("classifyJob", () => {
       verdict: "warning",
       reason: "2 failed run(s) in 24h; last run ok",
     });
+  });
+
+  it("does not say the last run was ok while it is still running", () => {
+    expect(classifyJob({ ...base, lastStatus: "running", lastDurationMs: null, failures24h: 1 }).reason).toBe(
+      "1 failed run(s) in 24h; last run not finished yet",
+    );
   });
 
   it("warns when a catalogued job has no run recorded", () => {

@@ -25,6 +25,10 @@ vi.mock("../hooks/useQuery", () => ({
   }),
 }));
 
+vi.mock("../hooks/peopleReads", () => ({
+  usePeopleNames: () => ({ people: [{ id: 3, name: "Kris Tan", department_name: null }], loading: false, error: null }),
+}));
+
 vi.mock("../hooks/useToast", () => ({
   useToast: () => ({ success: vi.fn(), error: toastError, info: vi.fn() }),
 }));
@@ -99,7 +103,7 @@ describe("MobileMailCenter paginated search", () => {
   });
 
   it("searches on the server, hides stale rows immediately, and loads later pages", async () => {
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
 
     expect(apiGet.mock.calls[0][0]).toContain("status=open");
@@ -185,7 +189,7 @@ describe("MobileMailCenter reply-all", () => {
   afterEach(cleanup);
 
   async function openThreadAndReply(buttonName: "Reply" | "Reply all") {
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
     fireEvent.click(screen.getByText("Quotation for 3 sofas"));
     await flush();
@@ -233,7 +237,7 @@ describe("MobileMailCenter compose From default", () => {
     authUser.current = { id: 7, email: "zoe@houzs.test" };
     queryData.set("/api/mail-center/addresses", ALPHABETICAL_ADDRESSES);
 
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "New" }));
     await flush();
@@ -246,7 +250,7 @@ describe("MobileMailCenter compose From default", () => {
     queryData.set("/api/mail-center/addresses", ALPHABETICAL_ADDRESSES);
     queryData.set(THREAD_DETAIL_KEY, threadDetail());
 
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
     fireEvent.click(screen.getByText("Quotation for 3 sofas"));
     await flush();
@@ -260,7 +264,7 @@ describe("MobileMailCenter compose From default", () => {
     authUser.current = { id: 7, email: "zoe@houzs.test" };
     queryData.set("/api/mail-center/addresses", ALPHABETICAL_ADDRESSES);
 
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "New" }));
     await flush();
@@ -286,7 +290,7 @@ describe("MobileMailCenter compose From default", () => {
     authUser.current = { id: 9, email: "kris@login.test", email_alias: "kris@houzscentury.com" };
     queryData.set("/api/mail-center/addresses", []);
 
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "New" }));
     await flush();
@@ -331,7 +335,7 @@ describe("MobileMailCenter Auto-sent folder", () => {
   afterEach(cleanup);
 
   it("shows a FAILED auto-sent email with its failure reason", async () => {
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
 
     fireEvent.click(screen.getByRole("button", { name: "Auto-sent" }));
@@ -373,7 +377,7 @@ describe("MobileMailCenter outbound attachments", () => {
   afterEach(cleanup);
 
   it("sends a photo attached to a NEW email", async () => {
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "New" }));
     await flush();
@@ -401,7 +405,7 @@ describe("MobileMailCenter outbound attachments", () => {
   });
 
   it("sends a photo attached to a REPLY", async () => {
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
     fireEvent.click(screen.getByText("Quotation for 3 sofas"));
     await flush();
@@ -424,7 +428,7 @@ describe("MobileMailCenter outbound attachments", () => {
   });
 
   it("rejects a disallowed file in the SHARED rule's own words, and sends nothing", async () => {
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "New" }));
     await flush();
@@ -458,7 +462,7 @@ describe("MobileMailCenter Cc / Bcc", () => {
   afterEach(cleanup);
 
   it("sends the copied recipients the operator typed", async () => {
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "New" }));
     await flush();
@@ -492,7 +496,7 @@ describe("MobileMailCenter Cc / Bcc", () => {
   });
 
   it("names the bad copied address instead of sending it", async () => {
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "New" }));
     await flush();
@@ -527,12 +531,6 @@ describe("MobileMailCenter assign to a colleague", () => {
     authUser.current = { id: 7, email: "zoe@houzs.test" };
     queryData.set("/api/mail-center/addresses", ALPHABETICAL_ADDRESSES);
     queryData.set(THREAD_DETAIL_KEY, threadDetail());
-    queryData.set("/api/users", {
-      users: [
-        { id: 3, name: "Kris Tan", email: "kris@houzs.test" },
-        { id: 4, name: "", email: "ops@houzs.test" },
-      ],
-    });
     apiGet.mockReset();
     apiGet.mockImplementation(async () => threadsPage());
     apiPatch.mockReset();
@@ -543,7 +541,7 @@ describe("MobileMailCenter assign to a colleague", () => {
   afterEach(cleanup);
 
   async function openThreadAndAssign(value: string) {
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
     fireEvent.click(screen.getByText("Quotation for 3 sofas"));
     await flush();
@@ -597,7 +595,7 @@ describe("MobileMailCenter label filter", () => {
   afterEach(cleanup);
 
   it("lists only the threads carrying the label the operator tapped", async () => {
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
 
     fireEvent.click(screen.getByRole("button", { name: "Urgent" }));
@@ -607,7 +605,7 @@ describe("MobileMailCenter label filter", () => {
   });
 
   it("tapping the same label again drops the filter", async () => {
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
 
     fireEvent.click(screen.getByRole("button", { name: "Urgent" }));
@@ -621,7 +619,7 @@ describe("MobileMailCenter label filter", () => {
   });
 
   it("creates a new label in a colour the backend will actually keep", async () => {
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
     fireEvent.click(screen.getByText("Quotation for 3 sofas"));
     await flush();
@@ -663,7 +661,7 @@ describe("MobileMailCenter queued send", () => {
   afterEach(cleanup);
 
   it("marks an outbound message the outbox is still retrying", async () => {
-    render(<MobileMailCenter />);
+    render(<MobileMailCenter initialOpenId={null} />);
     await flush();
     fireEvent.click(screen.getByText("Quotation for 3 sofas"));
     await flush();

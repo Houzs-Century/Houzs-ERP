@@ -53,3 +53,8 @@ export function normalizeIc(raw: unknown): string | null | typeof INVALID_IC {
   }
   return s.toUpperCase();
 }
+
+export const nameTooLong = (label: 'short name' | 'full name') =>
+  ({ error: 'name_too_long', reason: `Keep the ${label} under ${NAME_MAX} characters.` });
+
+export const fullNameOf = (v: unknown): string | null => String(v ?? '').trim() || null;

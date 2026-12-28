@@ -21,7 +21,8 @@
 
 /** A variant key that never moves the cost: colour and fabric picks, the
  *  labels and summaries written beside a value, the remark, the POS layout,
- *  the gift markers. Everything else is part of the product. */
+ *  the gift markers, the price level it was sold at. Everything else is part of
+ *  the product. */
 export function isCostNeutralVariantKey(key: string): boolean {
   if (/^(fabric|colou?r)/i.test(key)) return true;
   if (/Label$/.test(key) || key === 'specialLabels') return true;
@@ -31,7 +32,7 @@ export function isCostNeutralVariantKey(key: string): boolean {
 const COST_NEUTRAL_KEYS = new Set([
   'remark', 'summary', 'totalHeight', 'extraAddonNote', 'specialsRecorded',
   'cellIndex', 'rot', 'x', 'y', 'buildKey',
-  'freeGift', 'freeItem', 'pwp', 'pwpCode',
+  'freeGift', 'freeItem', 'pwp', 'pwpCode', 'sofaPriceTier', 'bedframePriceTier',
 ]);
 
 const HEIGHT_KEYS = new Set(['seatHeight']);

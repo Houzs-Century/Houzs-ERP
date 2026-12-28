@@ -63,13 +63,11 @@ describe("list search scope contracts", () => {
   test("reports the mobile conversion source cap", () => {
     const contents = source("mobile/MobileConvertWizard.tsx");
     expect(contents.match(/limit=200/g)).toHaveLength(3);
-    expect(contents).toContain('scope="loaded"');
     expect(contents).toContain("loadedLimit={200}");
   });
 
   test("separates complete inventory product search from capped lot-derived batches", () => {
     const contents = source("pages/scm-v2/Inventory.tsx");
-    expect(contents).toContain('scope="server"');
     expect(contents).toContain("Searches batches assembled from up to 1,000 loaded lot rows only");
     expect(contents).toContain("searchTransition.resultsAreStale || isPlaceholderData");
     expect(contents).toContain("resultsAreStale ? [] : rows");

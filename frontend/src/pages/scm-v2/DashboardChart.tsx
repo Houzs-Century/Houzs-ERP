@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useSmallViewport } from '../../hooks/useSmallViewport';
 
 export type ChartSeries = {
   key: string;
@@ -27,6 +28,7 @@ export type DashboardChartProps = {
   notes?: Array<{ text: string; loss?: boolean } | null>;
   pickLabel?: (i: number) => string;
   legend?: boolean;
+  phone: 'fit' | 'scroll';
 };
 
 /** An axis tick as short as it can be: 1.2m, 120k, 1,234; a % as 40%. */
@@ -67,9 +69,28 @@ export const scaleOf = (values: Array<number | null>): Scale => {
 const DEFAULT_W = 760;
 const MIN_W = 700;
 const PAD = { top: 14, right: 16, bottom: 34, left: 60 };
+const LETTER = 6.4;
+const SHORT_NAME = 22;
+
+/** The names under the axis. A column too narrow for "Sep 2026 *" gets "Sep*", its year once under the first of that year;
+ *  where even that is too tight, every second or third is named, counted from the newest. */
+export const axisNames = (labels: string[], slot: number): Array<{ text: string; year: string | null } | null> => {
+  const longest = Math.max(0, ...labels.map((l) => l.length)) * LETTER + 8;
+  if (slot >= longest) return labels.map((text) => ({ text, year: null }));
+  const every = Math.max(1, Math.ceil(SHORT_NAME / slot));
+  let named = '';
+  return labels.map((label, i) => {
+    if ((labels.length - 1 - i) % every !== 0) return null;
+    const [, first, year, mark] = /^(\S+) (\d{2,4})( \*)?/.exec(label) ?? [];
+    if (!first || !year) return { text: label, year: null };
+    const fresh = year !== named;
+    named = year;
+    return { text: mark ? `${first}*` : first, year: fresh ? year : null };
+  });
+};
 
 export const DashboardChart = ({
-  labels, bars, stacked = false, lines = [], unit = 'sen', height = 260, ariaLabel, shaded, onPick, hoverCard, notes, pickLabel, legend = true,
+  labels, bars, stacked = false, lines = [], unit = 'sen', height = 260, ariaLabel, shaded, onPick, hoverCard, notes, pickLabel, legend = true, phone,
 }: DashboardChartProps) => {
   const n = labels.length;
   const [hover, setHover] = useState<number | null>(null);
@@ -80,22 +101,30 @@ export const DashboardChart = ({
      and its 11px labels with it while the table beneath stayed 13px (owner
      2026-09-22: 图很大，字很小). */
   const holder = useRef<HTMLElement>(null);
+  const small = useSmallViewport();
+  const fit = small && phone === 'fit';
   const [W, setW] = useState(DEFAULT_W);
   useEffect(() => {
     const el = holder.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect.width ?? 0;
-      if (width > 0) setW(Math.max(MIN_W, Math.round(width)));
+      if (width > 0) setW(fit ? Math.round(width) : Math.max(MIN_W, Math.round(width)));
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [fit]);
+  useEffect(() => {
+    if (small && !fit && holder.current) holder.current.scrollLeft = holder.current.scrollWidth;
+  }, [small, fit, W, n]);
   const rightLines = lines.filter((l) => l.axis === 'right');
   const leftLines = lines.filter((l) => l.axis !== 'right');
-  const padRight = rightLines.length > 0 ? 48 : PAD.right;
-  const padBottom = hasNotes ? PAD.bottom + 16 : PAD.bottom;
-  const plotW = W - PAD.left - padRight;
+  const padLeft = fit ? 42 : PAD.left;
+  const padRight = rightLines.length > 0 ? (fit ? 36 : 48) : fit ? 8 : PAD.right;
+  const plotW = Math.max(W - padLeft - padRight, 1);
+  const names = axisNames(labels, plotW / Math.max(n, 1));
+  const yearLine = names.some((x) => x?.year) ? 14 : 0;
+  const padBottom = PAD.bottom + (hasNotes ? 16 : 0) + yearLine;
   const plotH = height - PAD.top - padBottom;
   const columns: ChartSeries[][] = stacked ? [bars] : (() => {
     const piles = new Map<string, ChartSeries[]>();
@@ -111,7 +140,7 @@ export const DashboardChart = ({
   const right = scaleOf(rightLines.flatMap((l) => l.values));
   const yOf = (v: number, s: Scale): number => PAD.top + plotH - ((v - s.lo) / (s.hi - s.lo)) * plotH;
   const slot = n > 0 ? plotW / n : plotW;
-  const xCenter = (i: number): number => PAD.left + slot * i + slot / 2;
+  const xCenter = (i: number): number => padLeft + slot * i + slot / 2;
 
   const barRects: Array<{ key: string; x: number; y: number; w: number; h: number; color: string; tip: string; group: string; period: number; faded: boolean }> = [];
   const groupW = Math.min(slot * 0.72, 64);
@@ -145,9 +174,9 @@ export const DashboardChart = ({
   };
 
   const axisColor = 'var(--c-line, rgba(34,31,32,0.25))';
-  const textStyle = { fontSize: 12, fill: 'currentColor', opacity: 0.75 } as const;
+  const textStyle = { fontSize: fit ? 11 : 12, fill: 'currentColor', opacity: 0.75 } as const;
   const labelStyle = (i: number) => (shaded?.[i] ? { ...textStyle, fill: 'var(--fin-petrol, #16695f)', opacity: 1, fontWeight: 700 } : textStyle);
-  const colX = (i: number): number => PAD.left + slot * i;
+  const colX = (i: number): number => padLeft + slot * i;
   const cardPos = (i: number) => (i < n / 2 ? { left: colX(i) + slot + 6 } : { right: W - colX(i) + 6 });
   return (
     <figure ref={holder} style={{ margin: 0, overflowX: 'auto', position: 'relative' }}>
@@ -163,18 +192,21 @@ export const DashboardChart = ({
         )}
         {left.ticks.map((t) => (
           <Fragment key={`l${t}`}>
-            <line x1={PAD.left} x2={W - padRight} y1={yOf(t, left)} y2={yOf(t, left)} stroke={axisColor} strokeWidth={t === 0 ? 1.2 : 0.6} strokeDasharray={t === 0 ? undefined : '2 3'} />
-            <text x={PAD.left - 6} y={yOf(t, left) + 4} textAnchor="end" style={textStyle}>{fmtAxis(t, unit)}</text>
+            <line x1={padLeft} x2={W - padRight} y1={yOf(t, left)} y2={yOf(t, left)} stroke={axisColor} strokeWidth={t === 0 ? 1.2 : 0.6} strokeDasharray={t === 0 ? undefined : '2 3'} />
+            <text x={padLeft - 6} y={yOf(t, left) + 4} textAnchor="end" style={textStyle}>{fmtAxis(t, unit)}</text>
           </Fragment>
         ))}
         {rightLines.length > 0 && right.ticks.map((t) => (
           <text key={`r${t}`} x={W - padRight + 6} y={yOf(t, right) + 4} textAnchor="start" style={textStyle}>{fmtAxis(t, 'pct')}</text>
         ))}
-        {labels.map((label, i) => (
-          <text key={`x${i}`} x={xCenter(i)} y={height - padBottom + 16} textAnchor="middle" style={labelStyle(i)}>{label}</text>
-        ))}
+        {names.map((name, i) => (name ? (
+          <text key={`x${i}`} x={xCenter(i)} y={height - padBottom + 16} textAnchor="middle" style={labelStyle(i)}>
+            {name.text}
+            {name.year && <tspan x={xCenter(i)} dy={14}>{name.year}</tspan>}
+          </text>
+        ) : null))}
         {notes?.map((note, i) => (note ? (
-          <text key={`n${i}`} x={xCenter(i)} y={height - padBottom + 31} textAnchor="middle" data-note={i}
+          <text key={`n${i}`} x={xCenter(i)} y={height - padBottom + 31 + yearLine} textAnchor="middle" data-note={i}
             style={{ fontSize: 10.5, fill: note.loss ? 'var(--fin-late-fg, var(--hz-dk-err, #a83434))' : 'var(--fin-petrol-ink, #0c3f39)', fontVariantNumeric: 'tabular-nums' }}>
             {note.text}
           </text>

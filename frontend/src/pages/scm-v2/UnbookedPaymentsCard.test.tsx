@@ -42,7 +42,7 @@ describe('the never-booked state', () => {
     expect(screen.getByText('171 payments were recorded and none ever reached the books')).toBeTruthy();
     expect(screen.getByText(/171 were recorded between 2026\/06\/11 and 2026\/09\/06/)).toBeTruthy();
 
-    fireEvent.click(screen.getByText('Why? (dry run)'));
+    fireEvent.click(screen.getByText('Why? (test run)'));
     await waitFor(() => expect(mockedFetch).toHaveBeenCalledWith('/accounting/backfill/customer-payments', {
       method: 'POST', body: JSON.stringify({ dryRun: true, limit: 500 }),
     }));
@@ -56,7 +56,7 @@ describe('the never-booked state', () => {
   test('a company with nothing booked AND nothing recorded reads clean and offers no dry run', () => {
     draw({ since: null, rows: [], totalSen: 0, ok: true, neverBooked: { count: 0, totalSen: 0, firstPaidOn: null, lastPaidOn: null } });
     expect(screen.getByText('Clean')).toBeTruthy();
-    expect(screen.queryByText('Why? (dry run)')).toBeNull();
+    expect(screen.queryByText('Why? (test run)')).toBeNull();
   });
 
   test('the after-boundary list reads "N not in the books", counts from the first booked day, and offers Why?', () => {
@@ -66,7 +66,7 @@ describe('the never-booked state', () => {
     expect(screen.getByText('1 not in the books')).toBeTruthy();
     expect(screen.getByText('1 payment since 2026/08/01 did not')).toBeTruthy();
     expect(screen.getByText(/Counting from 2026\/08\/01, the first day this company booked a payment/)).toBeTruthy();
-    expect(screen.getByText('Why? (dry run)')).toBeTruthy();
+    expect(screen.getByText('Why? (test run)')).toBeTruthy();
   });
 
   test('a check that could not run says so instead of reading clean', () => {
@@ -90,7 +90,7 @@ describe('Book N payments (docs/bugs/0655)', () => {
     mockedFetch.mockResolvedValueOnce({ ...clean, dryRun: false, posted: 2, wouldPost: 0 });
     draw({ since: null, rows: [], totalSen: 0, ok: false, neverBooked: { count: 2, totalSen: 205800, firstPaidOn: '2026-06-11', lastPaidOn: '2026-06-12' } });
     expect(screen.queryByText('Book 2 payments')).toBeNull();
-    fireEvent.click(screen.getByText('Why? (dry run)'));
+    fireEvent.click(screen.getByText('Why? (test run)'));
     await waitFor(() => expect(screen.getByText('Book 2 payments')).toBeTruthy());
     fireEvent.click(screen.getByText('Book 2 payments'));
     expect(screen.getByText('Book 2 payments into the ledger?')).toBeTruthy();
@@ -112,7 +112,7 @@ describe('Book N payments (docs/bugs/0655)', () => {
       rows: [{ id: 'p1', docNo: '2990-SO-2606-001', paidOn: '2026-06-11', method: 'transfer', amountSen: 12500, status: 'would_post' }],
     });
     draw({ since: '2026-06-01', rows: [{ source: 'SOPAY', id: 'p1', docNo: '2990-SO-2606-001', paidOn: '2026-06-11', amountSen: 12500, method: 'transfer' }], totalSen: 12500, ok: false });
-    fireEvent.click(screen.getByText('Why? (dry run)'));
+    fireEvent.click(screen.getByText('Why? (test run)'));
     await waitFor(() => expect(screen.getByText('Book 1 payment')).toBeTruthy());
     fireEvent.click(screen.getByText('Book 1 payment'));
     fireEvent.click(screen.getByText('Cancel'));

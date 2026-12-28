@@ -2,6 +2,7 @@
 import { DO_SPEC_LOCKED_MESSAGE, doSpecLocked } from '../../vendor/shared/do-spec-lock';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useBlurDismiss } from "../../hooks/useBlurDismiss";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -40,6 +41,7 @@ import { useSetBreadcrumbs } from "../../hooks/useBreadcrumbs";
 import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";
 import { useNotify } from "../../vendor/scm/components/NotifyDialog";
 import { notifyAcNotSent } from "../../vendor/scm/lib/ac-not-sent";
+import { AddressNotConfirmedError } from "../../vendor/scm/lib/address-check";
 import { cn } from "../../lib/utils";
 import { usePickableStaff } from "../../vendor/scm/lib/admin-queries";
 import { useDebtorSearch, type DebtorSuggestion } from "../../vendor/scm/lib/sales-order-queries";
@@ -62,6 +64,7 @@ import { splitE164, combineE164 } from "../../../../shared/src/vendor/shared/pho
 import { DateField } from "../../vendor/scm/components/DateField";
 import { fmtDate } from "../../../../shared/src/vendor/shared/format";
 import { warehouseLabel } from "../../vendor/scm/lib/warehouse-label";
+import { doAddressLineError, doAddressRefusal } from "../../vendor/shared/do-address-limit";
 import { buildDoHeaderBody, seedDoHeaderForm, DO_HEADER_LOCKED_NOTICE, type DoHeaderForm } from "../../vendor/scm/lib/do-header-form";
 import { lockedDoLineBody } from "../../vendor/scm/lib/do-line-body";
 import { isServiceLine } from "../../vendor/shared/service-sku";
@@ -133,6 +136,10 @@ function Label({
       {required && <span className="ml-1 text-err">*</span>}
     </div>
   );
+}
+
+function FieldError({ text }: { text: string | null }) {
+  return text ? <div role="alert" className="mt-1.5 text-[12px] text-err">{text}</div> : null;
 }
 
 function TextInput({
@@ -521,6 +528,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
   const updateItem = useUpdateMfgDeliveryOrderItem();
   const deleteItem = useDeleteMfgDeliveryOrderItem();
 
+  const afterBlur = useBlurDismiss();
   const [customerName, setCustomerName] = useState("");
   const [debtorCode, setDebtorCode] = useState("");
   const [customerSoRef, setCustomerSoRef] = useState("");
@@ -859,6 +867,16 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
     expectedDate, customerDelDate, note,
   }, salesStaff, { locked: headerLocked, courierSeed: courierLock !== null ? headerSeedRef.current : null });
 
+  const addressLines = { address1: addr1, address2: addr2 };
+  const storedAddress = editId
+    ? (doDetail.data as { deliveryOrder?: Record<string, unknown> } | undefined)?.deliveryOrder ?? null
+    : null;
+  const addressFits = () => {
+    const refusal = doAddressRefusal(addressLines, storedAddress);
+    if (refusal) void notify({ title: "The delivery address is too long.", body: `${refusal.message} Nothing was saved.`, tone: "error" });
+    return !refusal;
+  };
+
   const validLines = () => lines.filter((l) => l.itemCode.trim() || l.description.trim());
 
   const buildBody = () => ({
@@ -889,6 +907,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
       void notify({ title: 'Add at least one line item before saving.', tone: "error" });
       return;
     }
+    if (!addressFits()) return;
     setAsDraft(draft);
     createDo.mutate(
       { ...buildBody(), idempotencyKey: idemKey, asDraft: draft || undefined, status: draft ? "DRAFT" : "LOADED" },
@@ -904,6 +923,11 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
           }
         },
         onError: (err) => {
+          if (err instanceof AddressNotConfirmedError) {
+            void notify({ title: "Correct the address on this form", body: "Change the address or the postcode on this Delivery Order form, then save again. Your entries are still on this screen.", tone: "info" });
+            setAsDraft(false);
+            return;
+          }
           void notify({
             title: "Couldn't create this delivery order",
             body: `${err instanceof Error ? err.message : "Something went wrong."} Nothing was saved and your entries are still on this screen — please try again.`,
@@ -926,6 +950,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
       void notify({ title: 'Add at least one line item before saving.', tone: "error" });
       return;
     }
+    if (!addressFits()) return;
     setSavingEdit(true);
     try {
       const currentIds = new Set(
@@ -1056,7 +1081,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
               {courierLock}
             </div>
           )}
-          <div className="flex flex-shrink-0 flex-nowrap items-center gap-2">
+          <div className="flex flex-shrink-0 flex-nowrap items-center gap-2 max-sm:flex-wrap max-sm:flex-shrink">
             <Button
               variant="ghost"
               icon={<RefreshCw size={14} />}
@@ -1123,7 +1148,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
                 value={customerName}
                 onChange={(e) => { setCustomerName(e.target.value); setDebtorCode(""); setShowDebtorSuggest(true); }}
                 onFocus={() => setShowDebtorSuggest(true)}
-                onBlur={() => setTimeout(() => setShowDebtorSuggest(false), 150)}
+                onBlur={() => afterBlur(() => setShowDebtorSuggest(false))}
                 placeholder="e.g. Lim Mei Hua"
                 className={cn(
                   "h-10 w-full rounded-lg border border-border bg-surface px-3 text-[13.5px] text-ink outline-none transition-colors placeholder:text-ink-muted",
@@ -1198,6 +1223,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
                 disabled={lk("address1")}
                 placeholder="Unit, street, area"
               />
+              <FieldError text={doAddressLineError("address1", addressLines, storedAddress)} />
             </div>
             <div>
               <Label text="Address line 2" />
@@ -1207,6 +1233,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
                 disabled={lk("address2")}
                 placeholder="Apt, floor, building (optional)"
               />
+              <FieldError text={doAddressLineError("address2", addressLines, storedAddress)} />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
               <div>

@@ -18,6 +18,7 @@
 // a superseding prompt all resolve false, so a dismissed prompt never acts.
 // ----------------------------------------------------------------------------
 
+import { leaveAloneLabel } from '../../../lib/dialogWords';
 import {
   createContext, useCallback, useContext, useState,
   type CSSProperties, type ReactNode,
@@ -61,6 +62,7 @@ export type ConfirmOpts = {
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  preferCancel?: boolean;
   /** Ask for a line of text with the confirm (owner 2026-09-10: a payment
       correction made on the amend right owes a reason). When `required`,
       Confirm stays disabled until something is typed — the dialog does not
@@ -87,7 +89,7 @@ const labelStyle: CSSProperties = {
 };
 
 export const ConfirmDialog = ({
-  title, body, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger, input,
+  title, body, confirmLabel = 'Confirm', cancelLabel = leaveAloneLabel(title), danger, preferCancel = false, input,
   value = '', onValueChange, onConfirm, onCancel,
 }: ConfirmDialogProps) => {
   const blocked = Boolean(input?.required) && value.trim() === '';
@@ -110,14 +112,14 @@ export const ConfirmDialog = ({
             />
           </label>
         )}
-        <div style={actions}>
-          <button type="button" style={ghostBtn} onClick={onCancel}>{cancelLabel}</button>
+        <div style={preferCancel ? { ...actions, flexDirection: 'row-reverse', flexWrap: 'wrap' } : actions}>
+          <button type="button" style={preferCancel ? { ...primaryBtn, flex: '1 1 auto', minHeight: 44 } : ghostBtn} onClick={onCancel} autoFocus={preferCancel}>{cancelLabel}</button>
           <button
             type="button"
-            style={{ ...(danger ? dangerBtn : primaryBtn), ...(blocked ? { opacity: 0.5, cursor: 'not-allowed' } : {}) }}
+            style={preferCancel ? { ...ghostBtn, flex: '1 1 auto', minHeight: 44 } : { ...(danger ? dangerBtn : primaryBtn), ...(blocked ? { opacity: 0.5, cursor: 'not-allowed' } : {}) }}
             onClick={onConfirm}
             disabled={blocked}
-            autoFocus={!input}
+            autoFocus={!input && !preferCancel}
           >
             {confirmLabel}
           </button>
@@ -153,6 +155,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           confirmLabel={state.confirmLabel}
           cancelLabel={state.cancelLabel}
           danger={state.danger}
+          preferCancel={state.preferCancel}
           input={state.input}
           value={state.text}
           onValueChange={(text) => setState((s) => (s ? { ...s, text } : s))}

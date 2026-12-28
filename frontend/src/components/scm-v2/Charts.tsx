@@ -258,14 +258,14 @@ export function HBars({ rows, format, empty }: { rows: HBarRow[]; format: Fmt; e
   );
 }
 
-/** One 100% bar split into parts, with the legend underneath. */
-export function SplitBar({ parts, format }: { parts: Slice[]; format: Fmt }) {
+/** One 100% bar split into parts; `legend`: name each part underneath (false when a table below already does). */
+export function SplitBar({ parts, format, legend }: { parts: Slice[]; format: Fmt; legend: boolean }) {
   const total = parts.reduce((a, p) => a + Math.max(0, p.value), 0);
   const shown = parts.filter((p) => p.value > 0);
   /* Bar and labels share one flex model, so each label sits under its own
      colour (owner 2026-10-18); a small part keeps a minimum width so its label
      still reads. */
-  const cell = (p: Slice) => ({ flexGrow: p.value, flexBasis: 0, minWidth: "84px" });
+  const cell = (p: Slice) => ({ flexGrow: p.value, flexBasis: 0, minWidth: legend ? "84px" : "6px" });
   const colorOf = (p: Slice) => p.color ?? PALETTE[parts.indexOf(p) % PALETTE.length];
   return (
     <div className="overflow-x-auto">
@@ -274,15 +274,15 @@ export function SplitBar({ parts, format }: { parts: Slice[]; format: Fmt }) {
           <div key={p.label} style={{ ...cell(p), background: colorOf(p) }} title={`${p.label}: ${format(p.value)} (${pctOf(p.value, total)})`} />
         ))}
       </div>
-      <div className="mt-2 flex min-w-fit gap-px">
+      {legend && <div className="mt-2 flex min-w-fit gap-px">
         {shown.map((p) => (
           <div key={p.label} style={{ ...cell(p), borderColor: colorOf(p) }} className="min-w-0 border-l-[3px] pl-2 pr-1">
             <div className="truncate text-[11.5px] text-ink-secondary">{p.label}</div>
             <div className="text-[13px] font-semibold tabular-nums text-ink">{format(p.value)} <span className="text-[11px] font-normal text-ink-muted">{pctOf(p.value, total)}</span></div>
           </div>
         ))}
-      </div>
-      {parts.some((p) => p.value <= 0) && (
+      </div>}
+      {legend && parts.some((p) => p.value <= 0) && (
         <div className="mt-1 text-[11px] text-ink-muted">{parts.filter((p) => p.value <= 0).map((p) => p.label).join(", ")}: none</div>
       )}
     </div>
@@ -325,12 +325,12 @@ export function Tile({ label, value, note, tone, trend, onClick }: { label: stri
   const body = (
     <>
       <span className="absolute inset-y-0 left-0 w-1" style={{ background: TONE[tone] }} />
-      <div className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">{label}</div>
-      <div className="mt-1 text-[22px] font-bold leading-tight tabular-nums text-ink">{value}</div>
-      <div className="mt-0.5 text-[11.5px] text-ink-muted">{note}</div>
+      <div className="text-[12px] font-semibold leading-snug text-ink-secondary">{label}</div>
+      <div className="mt-1 break-words text-[18px] font-bold leading-tight tabular-nums text-ink sm:text-[22px]">{value}</div>
+      <div className="mt-0.5 text-[12px] leading-snug text-ink-secondary sm:text-[11.5px]">{note}</div>
       {trend && <div className="mt-1"><Sparkline values={trend} color={TONE[tone]} /></div>}
     </>
   );
-  const cls = "relative block w-full overflow-hidden rounded-lg border border-border bg-surface py-3 pl-4 pr-3 text-left";
-  return onClick ? <button type="button" onClick={onClick} className={cn(cls, "hover:border-primary/40")}>{body}</button> : <div className={cls}>{body}</div>;
+  const cls = "relative block h-full w-full overflow-hidden rounded-lg border border-border bg-surface py-3 pl-3.5 pr-2.5 text-left align-top sm:pl-4 sm:pr-3";
+  return onClick ? <button type="button" onClick={onClick} className={cn(cls, "flex flex-col hover:border-primary/40")}>{body}</button> : <div className={cls}>{body}</div>;
 }

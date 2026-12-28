@@ -1,7 +1,7 @@
 import type { getSupabaseService } from '../../db/supabase';
 import { wholeRead } from '../../acc/ledger-reads';
 import { withoutReversalPairs } from '../../acc/reversal-pairs';
-import { openTfDues, type OpenTfDue, type TfDue, type TfRepayment } from '../../acc/tf-due';
+import { openTfDues, tfDuesToRepayNow, type OpenTfDue, type TfDue, type TfRepayment } from '../../acc/tf-due';
 import { isFacilityAccount } from '../../acc/trade-finance-forecast';
 import { scopeToCompanyId } from './companyScope';
 import { chunkIn, paginateAll } from './paginate-all';
@@ -32,7 +32,8 @@ export async function readFacilityCodes(sb: TfDueClient, companyId: number): Pro
   return { ok: true, codes };
 }
 
-async function readDues(sb: TfDueClient, companyId: number, asOf: string): Promise<{ ok: true; dues: TfDue[] } | { ok: false; reason: string }> {
+/** Every voucher with a trade finance due date, dated on or before `asOf`, not cancelled: repaid or not. */
+export async function readTfDues(sb: TfDueClient, companyId: number, asOf: string): Promise<{ ok: true; dues: TfDue[] } | { ok: false; reason: string }> {
   const r = await paginateAll<Row>((from, to) => scopeToCompanyId(
     sb.from('payment_vouchers')
       .select<string, Row>('id, pv_number, payee_name, credit_account_code, voucher_date, tf_due_date, tf_interest_sen, total_sen, exchange_rate'),
@@ -92,7 +93,7 @@ async function readRepayments(sb: TfDueClient, companyId: number, codes: string[
  * the repayment voucher is made.
  */
 export async function loadOpenTfDues(sb: TfDueClient, companyId: number, asOf: string): Promise<{ ok: true; dues: OpenTfDue[] } | { ok: false; reason: string }> {
-  const dues = await readDues(sb, companyId, asOf);
+  const dues = await readTfDues(sb, companyId, asOf);
   if (!dues.ok) return dues;
   if (dues.dues.length === 0) return { ok: true, dues: [] };
   const facility = await readFacilityCodes(sb, companyId);
@@ -101,4 +102,11 @@ export async function loadOpenTfDues(sb: TfDueClient, companyId: number, asOf: s
   const paid = await readRepayments(sb, companyId, facility.codes, asOf);
   if (!paid.ok) return paid;
   return { ok: true, dues: openTfDues(dues.dues, paid.repayments, asOf) };
+}
+
+/** Is a repayment due today or overdue still without its voucher? Throws when it cannot be read. */
+export async function tfRepaymentOwed(sb: TfDueClient, companyId: number, today: string): Promise<boolean> {
+  const open = await loadOpenTfDues(sb, companyId, today);
+  if (!open.ok) throw new Error(open.reason);
+  return tfDuesToRepayNow(open.dues).length > 0;
 }

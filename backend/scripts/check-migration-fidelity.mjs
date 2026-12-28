@@ -37,6 +37,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { SOFA_MODEL_ALIAS } from "./lib/parse-sofa.mjs";
+import { cutHasCustomers } from "./lib/ac-customer-columns.mjs";
 
 const DST = process.env.DATABASE_URL;
 if (!DST) { console.error("need DATABASE_URL"); process.exit(2); }
@@ -470,23 +471,27 @@ async function main() {
   for (const r of acSoL) push(acLinesBySoDoc, r.DocNo, r);
   const erpLinesBySoDoc = new Map();
   for (const r of erpSoL) push(erpLinesBySoDoc, r.ac, r);
+  const customersInCut = cutHasCustomers([...acSoH.values()]);
+  if (!customersInCut) console.log("NOT COMPARED: customer name, phone and address. The tracked cut holds those columns empty.");
   for (const h of erpSoH) {
     const a = acSoH.get(h.linked_ac_docno);
     if (!a) { F.add("SO header", "(no AutoCount document)", h.doc_no, h.linked_ac_docno, "(absent from snapshot)"); continue; }
     const k = h.doc_no;
     cmpDate("SO header", "so_date", k, h.so_date, a.DocDate);
-    if (txt(a.DebtorName) !== "" || norm(h.debtor_name) !== "CUSTOMER") cmpText("SO header", "debtor_name", k, h.debtor_name, a.DebtorName);
+    if (customersInCut && (txt(a.DebtorName) !== "" || norm(h.debtor_name) !== "CUSTOMER")) cmpText("SO header", "debtor_name", k, h.debtor_name, a.DebtorName);
     cmpText("SO header", "debtor_code", k, h.debtor_code, a.DebtorCode);
     cmpText("SO header", "agent", k, h.agent, a.SalesAgent);
     cmpText("SO header", "sales_location", k, h.sales_location, salesLoc(a.SalesLocation));
     cmpText("SO header", "ref", k, h.ref, a.Ref);
     cmpText("SO header", "customer_so_no", k, h.customer_so_no, a.Ref);
     cmpText("SO header", "branding", k, h.branding, a.UDF_BRANDING);
-    cmpText("SO header", "address1", k, h.address1, a.InvAddr1);
-    cmpText("SO header", "address2", k, h.address2, a.InvAddr2);
-    cmpText("SO header", "address3", k, h.address3, a.InvAddr3);
-    cmpText("SO header", "address4", k, h.address4, a.InvAddr4);
-    cmpText("SO header", "phone", k, h.phone, a.Phone1);
+    if (customersInCut) {
+      cmpText("SO header", "address1", k, h.address1, a.InvAddr1);
+      cmpText("SO header", "address2", k, h.address2, a.InvAddr2);
+      cmpText("SO header", "address3", k, h.address3, a.InvAddr3);
+      cmpText("SO header", "address4", k, h.address4, a.InvAddr4);
+      cmpText("SO header", "phone", k, h.phone, a.Phone1);
+    }
     cmpNum("SO header", "balance_sen", k, h.balance_sen, centi(a.UDF_BALANCE));
     cmpDate("SO header", "proceeded_at", k, h.proceeded_at, a.UDF_PDate);
     // venue: separate a canonicalised LABEL from a different PLACE

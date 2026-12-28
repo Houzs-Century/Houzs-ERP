@@ -230,7 +230,7 @@ export function Agents() {
       <PageHeader
         eyebrow="System"
         title="Agent console"
-        description="Owner only. The agents propose; you decide."
+        info="Owner only. The agents propose; you decide."
         primaryAction={
           <Button
             variant={killAll ? "primary" : "danger"}
@@ -278,7 +278,7 @@ export function Agents() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <StatCard label="Families live" value={`${liveCount} / ${FAMILIES.length}`} />
             <StatCard
-              label="LLM spend this month"
+              label="AI cost this month"
               value={formatCurrency(monthSpend)}
               subtitle={
                 data.llm ? `Budget ${formatCurrency(data.llm.budgetMyrPerAgent)} per agent` : undefined
@@ -465,7 +465,7 @@ function FamilyTile({
                     : s === 1
                       ? "Propose only — a human approves"
                       : s === 2
-                        ? "Auto-tune config + self-approve reversible actions within policy"
+                        ? "Adjusts its own settings and approves changes that can be undone, inside the rules"
                         : "Full auto (closed-loop)"
                 }
                 className={cn(

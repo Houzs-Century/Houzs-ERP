@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { KeyRound, Plus } from "lucide-react";
 import { api } from "../../api/client";
 import { useDialog } from "../../hooks/useDialog";
@@ -28,6 +29,14 @@ export function PosCashiersTab() {
   const events = useAdminEvents();
   const [editing, setEditing] = useState<PosCashier | "new" | null>(null);
   const [showInactive, setShowInactive] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const asked = Number(params.get("cashier"));
+  useEffect(() => {
+    const found = cashiers.data?.find((c) => c.id === asked);
+    if (!found) return;
+    setEditing(found);
+    setParams((p) => { const n = new URLSearchParams(p); n.delete("cashier"); return n; }, { replace: true });
+  }, [asked, cashiers.data, setParams]);
   const rows = (cashiers.data ?? []).filter((c) => showInactive || c.active);
 
   async function resetPin(c: PosCashier) {
@@ -37,7 +46,7 @@ export function PosCashiersTab() {
     if (problem) { toast.error(problem); return; }
     try {
       await api.post(`${POS_ADMIN}/cashiers/${c.id}/pin`, { pin });
-      toast.success(`PIN reset for ${c.name}. It reaches devices on their next sync.`);
+      toast.success(`PIN reset for ${c.name}. The tills get it the next time they connect.`);
     } catch (e) {
       toast.error(errText(e, "Could not reset the PIN."));
     }
@@ -46,7 +55,7 @@ export function PosCashiersTab() {
   async function setActive(c: PosCashier, active: boolean) {
     try {
       await api.patch(`${POS_ADMIN}/cashiers/${c.id}`, { active });
-      toast.success(active ? `${c.name} is active` : `${c.name} deactivated; the tile disappears on the next sync`);
+      toast.success(active ? `${c.name} is active` : `${c.name} deactivated; the tile disappears the next time the tills connect`);
       cashiers.reload();
     } catch (e) {
       toast.error(errText(e, "Could not update the cashier."));

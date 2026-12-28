@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { headStartFailed } from "../lib/lazyPage";
 
 /** True on phone / tablet-portrait — on TOUCH DEVICES only. A desktop/laptop
  *  (fine primary pointer, non-mobile UA) stays on the PC version at ANY window
@@ -27,6 +28,45 @@ export function useIsMobile(breakpoint = 1024): boolean {
     return () => window.removeEventListener("resize", onResize);
   }, [breakpoint, forced, touchDevice]);
   return mobile;
+}
+
+/** Which SHELL the page shows. It follows the width like useIsMobile, except that
+ *  on a touch device the current shell is kept while swapping it would lose work
+ *  (./workInProgress); it follows as soon as that work is finished. A mouse
+ *  browser and the `?mobile=` override answer exactly as useIsMobile does. */
+export function useShellIsMobile(): boolean {
+  const live = useIsMobile();
+  const holdable = isTouchDevice() && readForcedOverride() == null;
+  const [shell, setShell] = useState(live);
+  const [work, setWork] = useState<typeof import("./workInProgress") | null>(null);
+  useEffect(() => {
+    if (!holdable) return;
+    let stop: (() => void) | null = null;
+    let gone = false;
+    void import("./workInProgress").then((loaded) => {
+      if (gone) return;
+      stop = loaded.watchFields();
+      setWork(loaded);
+    }).catch(headStartFailed);
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [holdable]);
+  useEffect(() => {
+    if (shell === live) return;
+    if (!holdable) {
+      setShell(live);
+      return;
+    }
+    if (!work) return;
+    const follow = () => {
+      if (!work.hasWorkInProgress()) setShell(live);
+    };
+    follow();
+    return work.watchForWorkFinished(follow);
+  }, [live, shell, holdable, work]);
+  return holdable ? shell : live;
 }
 
 function isTouchDevice(): boolean {

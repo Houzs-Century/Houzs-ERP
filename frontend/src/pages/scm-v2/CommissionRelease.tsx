@@ -242,7 +242,7 @@ export const CommissionReleaseTab = () => {
       {(run.isError || toggle.isError) && (
         <div className={b.problem}>{String(((run.error ?? toggle.error) as { message?: string } | null)?.message ?? 'The run failed.')}</div>
       )}
-      {q.isError && <div className={b.problem}>The commission release did not load — refresh to retry.</div>}
+      {q.isError && <div className={b.problem}>The commission release did not load — refresh the page to try again.</div>}
       {q.isLoading && (
         <div className={`${s.card} ${b.skeleton}`} aria-label="Loading the commission release">
           {[0, 1, 2].map((i) => <div key={i} className={b.skeletonBar} style={{ width: `${88 - i * 14}%` }} />)}
@@ -305,7 +305,7 @@ export const CommissionReleaseTab = () => {
                 <button type="button" className={b.btn} onClick={() => setLayer(null)} aria-label="Close the orders"><X size={14} aria-hidden />Close</button>
               </div>
               <div className={s.cardBody}>
-                {orders.isError && <div className={b.problem}>The orders did not load — refresh to retry.</div>}
+                {orders.isError && <div className={b.problem}>The orders did not load — refresh the page to try again.</div>}
                 <DataTable<LayerOrder>
                   tableId="commission-release-orders" exportName={`commission-release-${picked.key.replace(':', '-')}`} exportXlsx freezeHeight="off"
                   columns={orderCols} rows={orders.data?.orders ?? []} getRowKey={(o) => o.docNo}

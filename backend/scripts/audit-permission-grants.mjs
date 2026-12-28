@@ -15,6 +15,7 @@
 //
 // STRICTLY READ-ONLY -- SELECTs only, no writes, no DDL, no transaction.
 // Exits 0 for every legitimate answer: it is a QUESTION, not a gate.
+import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { classifyPosition } from "./lib/position-classification.mjs";

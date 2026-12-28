@@ -21,7 +21,7 @@ export async function stockLocationFor(db: Db, companyId: number, projectId: num
 /** The inventory movements of one receipt (or its void), logged against the
  *  receipt number. The FIFO trigger consumes lots on OUT and records a short
  *  when there are none (over-sell allowed offline); the balance that goes
- *  negative is the warning the Sync Status page shows. Idempotent per
+ *  negative is the warning the Sales Sent page shows. Idempotent per
  *  (doc type, receipt no): a second run writes nothing, and says so in the
  *  warning, because the sale and its movements commit together, so a NEW sale
  *  that finds movements under its number is a receipt-number clash, never a

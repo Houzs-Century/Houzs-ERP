@@ -87,37 +87,12 @@ async function measure(
   return row;
 }
 
-const app = new Hono<{ Bindings: Env }>();
-
-app.get("/services", async (c) => {
-  const db = getDb(c.env);
+/** One verdict row per outside service, as GET /services returns them. */
+export async function readServices(db: DB): Promise<ServiceRow[]> {
   const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const pushCutoffDay = todayMyt(-1);
 
   const services = await Promise.all([
-    measure(db, "autocount_pull", "AutoCount pulls",
-      // company-scope: system-wide IT health aggregates plus one scrubbed error string
-      sql`SELECT
-            max(started_at) FILTER (WHERE status = 'SYNCED') AS last_success_at,
-            max(started_at) FILTER (WHERE status = 'FAILED') AS last_failure_at,
-            (SELECT message FROM execution_logs WHERE status = 'FAILED'
-              ORDER BY started_at DESC LIMIT 1) AS last_error,
-            count(*) FILTER (WHERE status IN ('SYNCED', 'FAILED') AND started_at >= ${cutoff})::int AS attempts_24h,
-            count(*) FILTER (WHERE status = 'FAILED' AND started_at >= ${cutoff})::int AS failures_24h
-          FROM execution_logs`),
-
-    measure(db, "autocount_writeback", "AutoCount write-back",
-      // company-scope: system-wide IT health aggregates plus one scrubbed error string
-      sql`SELECT
-            max(sent_at) FILTER (WHERE status = 'sent') AS last_success_at,
-            max(updated_at) FILTER (WHERE status = 'failed') AS last_failure_at,
-            (SELECT last_error FROM scm.autocount_outbox WHERE status = 'failed'
-              ORDER BY updated_at DESC LIMIT 1) AS last_error,
-            count(*) FILTER (WHERE (status = 'sent' AND sent_at >= ${cutoff})
-                               OR (status = 'failed' AND updated_at >= ${cutoff}))::int AS attempts_24h,
-            count(*) FILTER (WHERE status = 'failed' AND updated_at >= ${cutoff})::int AS failures_24h
-          FROM scm.autocount_outbox`),
-
     measure(db, "email", "Email (Resend)",
       // company-scope: system-wide IT health aggregates plus one scrubbed error string
       sql`SELECT
@@ -180,6 +155,13 @@ app.get("/services", async (c) => {
     note: "Runs as a GitHub Action; its results are not stored in the ERP.",
   });
 
+  return services;
+}
+
+const app = new Hono<{ Bindings: Env }>();
+
+app.get("/services", async (c) => {
+  const services = await readServices(getDb(c.env));
   return c.json({ ok: true, time: new Date().toISOString(), services });
 });
 

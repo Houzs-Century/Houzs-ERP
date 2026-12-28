@@ -206,13 +206,13 @@ describe("what Test connection says it found", () => {
 
   it("says which field is empty rather than blaming the portal", () => {
     expect(vpProbeNote({ ok: false, status: 0, body: "", reason: "not_configured" }).text)
-      .toMatch(/receiver address or the API key/i);
+      .toMatch(/receiver address or the access key/i);
   });
 
   it("names an HTTP failure it has no specific advice for", () => {
     const n = vpProbeNote({ ok: false, status: 500, body: "" });
     expect(n.tone).toBe("bad");
-    expect(n.text).toMatch(/HTTP 500/);
+    expect(n.text).toMatch(/the number 500/);
   });
 
   it("tells somebody with a key mismatch to generate and paste, not to ask anybody", () => {

@@ -1,6 +1,7 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { Env } from "../../types";
-import { buildHrisRecords, hrisWindowStart, runHrisAttendancePush, type HrisSourceRow } from "./hr-hris-push";
+import { HRIS_LEAVE_TYPES_URL, fetchHrisLeaveSettings } from "./hr-leave-settings";
+import { HRIS_ATTENDANCE_URL, buildHrisRecords, hrisWindowStart, runHrisAttendancePush, type HrisSourceRow } from "./hr-hris-push";
 
 const mark = (at: string) => ({ at, source: "PHONE", lat: null, lng: null, accuracyM: null, geo: null, siteId: null, distanceM: null, photoKey: null });
 const row = (over: Partial<HrisSourceRow>): HrisSourceRow => ({ company_id: 1, emp_no: "ZZ0001", clock_in_at: null, clock_out_at: null, segments: null, ...over });
@@ -62,5 +63,21 @@ describe("runHrisAttendancePush", () => {
       expect(r.state).toBe("off");
     }
     expect(calls).toBe(0);
+  });
+});
+
+describe("where the HR system is called", () => {
+  test("both built-in addresses are the renamed HR system, not the old one that is being taken down", () => {
+    expect([HRIS_ATTENDANCE_URL, HRIS_LEAVE_TYPES_URL].map((u) => new URL(u).host)).toEqual(["api.hrms.houzscentury.com", "api.hrms.houzscentury.com"]);
+  });
+
+  test("an address set on the Worker wins over the built-in one", async () => {
+    const asked = async (over: Partial<Env>) => {
+      const f = vi.fn((_url: string) => Promise.resolve(new Response("{}", { status: 503 })));
+      await fetchHrisLeaveSettings({ HRIS_SETTINGS_KEY: "k".repeat(32), ...over } as Env, f as unknown as typeof fetch).catch(() => undefined);
+      return f.mock.calls.map((c) => c[0]);
+    };
+    expect(await asked({})).toEqual([HRIS_LEAVE_TYPES_URL]);
+    expect(await asked({ HRIS_SETTINGS_URL: " https://zztest.invalid/leave " })).toEqual(["https://zztest.invalid/leave"]);
   });
 });

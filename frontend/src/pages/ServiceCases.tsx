@@ -58,6 +58,7 @@ import { Button } from "../components/Button";
 import { DataTable, type Column } from "../components/DataTable";
 import { STAGE_COLUMNS } from "./serviceCaseStageColumns";
 import { UserMultiSelect, type UserOptionItem } from "../components/UserMultiSelect";
+import { usePeopleNames } from "../hooks/peopleReads";
 import {
   StatusDot,
   stageVariant,
@@ -69,6 +70,7 @@ import { EmptyState } from "../components/EmptyState";
 import { Badge } from "../components/Badge";
 import { Panel, PanelSection, FieldRow } from "../components/Panel";
 import { CaseAccessSection } from "../components/CaseAccessSection";
+import { StopPortalLink } from "../components/assr/StopPortalLink";
 import { SupplierReturnsList } from "../components/assr/SupplierReturnsList";
 import { ReopenCaseControl } from "../components/assr/ReopenCaseControl";
 import { CaseTimeline } from "../components/assr/CaseTimeline";
@@ -238,7 +240,7 @@ function caseUrgency(c: AssrCase): Urgency {
 function formatCountdown(h: number | null | undefined): string | null {
   if (h == null) return null;
   const abs = Math.abs(h);
-  const txt = abs >= 48 ? `${Math.round(abs / 24)}d` : `${Math.max(1, Math.round(abs))}h`;
+  const txt = abs >= 48 ? `${Math.floor(abs / 24)}d` : `${Math.max(1, Math.round(abs))}h`;
   return h < 0 ? `${txt} overdue` : `${txt} left`;
 }
 
@@ -278,23 +280,23 @@ const SERVICE_ADMIN_VIEWS: ServiceView[] = ["settings", "lead_time"];
 
 const VIEW_HEADER: Record<
   Exclude<ServiceView, "settings">,
-  { title: string; description: string }
+  { title: string; about: string | null }
 > = {
   hub: {
     title: "Service",
-    description: "Cases, quality metrics and service maintenance — pick a section.",
+    about: null,
   },
   cases: {
     title: "Service Cases",
-    description: "Service & Warranty Requests — Managed end-to-end.",
+    about: null,
   },
   metrics: {
     title: "Quality Overview",
-    description: "Performance breakdown — SLA, supplier ratings, resolution times.",
+    about: null,
   },
   lead_time: {
     title: "Lead Time Portal",
-    description: "Per-stage SLA targets. Switch profile (Normal / Peak / Custom) and amend with reason.",
+    about: "How long a case may stay at each stage. Switch between Normal, Peak and Custom, and say why when you change it.",
   },
 };
 
@@ -340,7 +342,7 @@ export function ServiceCases() {
         <PageHeader
           eyebrow="Operations · Service"
           title={VIEW_HEADER[view].title}
-          description={VIEW_HEADER[view].description}
+          info={VIEW_HEADER[view].about ?? undefined}
           primaryAction={
             view === "cases" ? (
               <Button
@@ -358,10 +360,10 @@ export function ServiceCases() {
       {view === "hub" && (
         <HubGrid
           cards={[
-            { key: "cases", label: "Service Cases", description: VIEW_HEADER.cases.description, icon: ClipboardList, onClick: () => navigate("/assr?view=cases") },
-            { key: "metrics", label: "Quality Overview", description: VIEW_HEADER.metrics.description, icon: ShieldCheck, onClick: () => navigate("/assr?view=metrics") },
+            { key: "cases", label: "Service Cases", description: "Every complaint, from the first report to the customer's goods put right.", icon: ClipboardList, onClick: () => navigate("/assr?view=cases") },
+            { key: "metrics", label: "Quality Overview", description: "How many cases are open, how long they take, and whose goods come back.", icon: ShieldCheck, onClick: () => navigate("/assr?view=metrics") },
             ...(canManageService
-              ? [{ key: "settings", label: "Service Maintenance", description: "Picker lists, SLA lead-time targets and module defaults.", icon: Wrench, onClick: () => navigate("/assr?view=settings") }]
+              ? [{ key: "settings", label: "Service Maintenance", description: "The lists people choose from, and how long each stage may take.", icon: Wrench, onClick: () => navigate("/assr?view=settings") }]
               : []),
           ]}
         />
@@ -940,10 +942,10 @@ function CasesView({
                 "/api/assr/sync-delivery-orders",
                 {}
               );
-              toast.success(`Delivery orders refreshed — ${r.upserted} of ${r.fetched} synced`);
+              toast.success(`Delivery orders refreshed — ${r.upserted} of ${r.fetched} brought in`);
               list.reload();
             } catch (e: any) {
-              toast.error(e?.message || "DO sync failed");
+              toast.error(e?.message || "Could not get the delivery orders. Try again.");
             } finally {
               setSyncingDo(false);
             }
@@ -1061,6 +1063,7 @@ function CasesView({
           },
         }}
         columns={columns}
+        mobileCard={{ primary: "customer_name", sub: "assr_no", state: "stage", cells: ["complaint_issue", "priority_dwell", "assigned_to_name", "doc_no"], lead: "_select" }}
         rows={list.data?.data ?? null}
         loading={list.loading || searchTransition.isSearching}
         error={list.error}
@@ -1180,7 +1183,6 @@ function StageStatStrip({
       <div className="rounded-xl border border-border bg-surface p-4 shadow-stone">
         <div className="mb-3 flex items-center justify-between">
           <div className="text-[13px] font-bold text-ink">Stage funnel</div>
-          <span className="font-mono text-[10px] text-ink-muted">click to filter</span>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
           {[
@@ -2022,7 +2024,7 @@ function PullFromAutoCount({
           : status === 422
             ? `${doc} isn't a West/East-Malaysia/SG sales order.`
             : status === 503
-              ? "AutoCount sync is currently off — try again later."
+              ? "Getting data from AutoCount is switched off. Try again later."
               : "Couldn't reach AutoCount — try again."
       );
       setState("error");
@@ -3008,10 +3010,7 @@ function DetailContent({
       }
     })();
   }, [detail.data]);
-  const users = useQuery<{ id: number; name: string; department_name?: string }[]>("/api/users#unwrapped",
-    () => api.get<any>("/api/users").then((r: any) => r.users ?? r.data ?? r ?? []),
-    []
-  );
+  const { people, names: peopleNames } = usePeopleNames("assr");
   type LookupOpt = { slug: string; name: string };
   const issueCategoriesQ = useQuery<{ data: LookupOpt[] }>("/api/assr/lookups/issue-categories",
     () => api.get("/api/assr/lookups/issue-categories"),
@@ -3226,18 +3225,17 @@ function DetailContent({
     setShowClosePrompt(true);
   }
 
-  const userOptions = Array.isArray(users.data)
-    ? users.data.map((u) => ({ id: u.id, name: u.name }))
-    : [];
-  const assignedItems: UserOptionItem[] = Array.isArray(users.data)
-    ? users.data
-        .filter((u: any) => u.id === c?.assigned_to || u.id === c?.assigned_to_2)
-        .map((u: any) => ({
-          id: u.id,
-          name: u.name,
-          department_name: u.department_name,
-        }))
-    : [];
+  const userOptions = people.map((u) => ({ id: u.id, name: u.name }));
+  const assignedItems: UserOptionItem[] = (
+    [
+      [c?.assigned_to, c?.assigned_to_name],
+      [c?.assigned_to_2, c?.assigned_to_2_name],
+    ] as const
+  ).flatMap(([userId, stored]) => {
+    if (userId == null) return [];
+    const person = people.find((u) => u.id === userId);
+    return [{ id: userId, name: person?.name ?? stored ?? null, department_name: person?.department_name }];
+  });
 
   return (
     <DetailLayout
@@ -3342,7 +3340,7 @@ function DetailContent({
           <div className="font-semibold text-err">Failed to load case</div>
           <div className="mt-1 text-[12px] text-ink-secondary break-words">{detail.error}</div>
           <div className="mt-2 text-[11px] text-ink-muted">
-            If you just added QMS features, make sure migrations 011–013 have been applied.
+            If this part was added recently, ask IT to finish setting it up.
           </div>
         </div>
       )}
@@ -4424,7 +4422,7 @@ function DetailContent({
           <CaseTimeline
             activity={activity}
             salesAgent={c.sales_agent || null}
-            userNames={new Map(userOptions.map((option) => [String(option.id), option.name]))}
+            userNames={peopleNames}
             canEdit={!c.archived_at}
             onAddUpdate={() => setNoteFormOpen((isOpen) => !isOpen)}
             onArchive={async (activityId) => {
@@ -5873,6 +5871,8 @@ function PortalLinksMenu({
   toast: ReturnType<typeof useToast>;
 }) {
   const [open, setOpen] = useState(false);
+  const [stopped, setStopped] = useState(0);
+  const linkStopped = () => { setStopped((n) => n + 1); onGenerated(); };
   useEffect(() => {
     if (!open) return;
     function onDown(ev: MouseEvent) {
@@ -5906,8 +5906,11 @@ function PortalLinksMenu({
             toast={toast}
             onGenerated={onGenerated}
           />
-          <SupplierPortalLinkRow id={id} toast={toast} />
-          <SalesPortalLinkRow id={id} assrNo={assrNo} toast={toast} />
+          {existingToken && <StopPortalLink caseId={id} kind="customer" onStopped={linkStopped} />}
+          <SupplierPortalLinkRow key={`supplier-${stopped}`} id={id} toast={toast} />
+          <StopPortalLink caseId={id} kind="supplier" onStopped={linkStopped} />
+          <SalesPortalLinkRow key={`sales-${stopped}`} id={id} assrNo={assrNo} toast={toast} />
+          <StopPortalLink caseId={id} kind="customer" onStopped={linkStopped} />
         </div>
       )}
     </div>
@@ -5963,8 +5966,7 @@ function LeadTimePill({
       : "bg-synced/10 text-synced";
 
   const priorityName =
-    priorityMap[c.priority] ||
-    c.priority.charAt(0).toUpperCase() + c.priority.slice(1);
+    priorityMap[c.priority] || (c.priority ? c.priority.charAt(0).toUpperCase() + c.priority.slice(1) : "No priority");
   const snapshotIso = c.stage_entered_at
     ? formatDateTime(c.stage_entered_at)
     : null;
@@ -6453,14 +6455,14 @@ function SupplierPortalLinkRow({
             </button>
           </div>
           <div className="mt-1.5 text-[10px] text-ink-muted">
-            30-day link. Supplier can mark pickup / ready / returned.
+            30-day link. Supplier can accept the job, send a quote, write remarks and add photos. Only Houzs moves the stage.
           </div>
         </>
       ) : (
         <>
           <div className="mb-1.5 text-[11px] text-ink-secondary">
-            Share with the supplier — Picked Up → Repair → Ready →
-            Returned status updates, plus QC photo uploads.
+            Share with the supplier — they can accept the job, send a quote,
+            write remarks and add photos.
           </div>
           <button
             onClick={generate}

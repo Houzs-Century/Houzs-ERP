@@ -577,10 +577,10 @@ async function planConsumptions(codeById) {
   // half of the reference: the plan must know, per group, every id the rows
   // assert, so a row claiming a DIFFERENT real document refuses the group.
   const consRows = await pg`
-    SELECT company_id, source_doc_type, source_doc_no, source_doc_id::text AS doc_id, count(*)::int AS n
-      FROM scm.inventory_lot_consumptions
-     WHERE source_doc_no IS NOT NULL AND source_doc_type IN ('DO','GRN')
-     GROUP BY company_id, source_doc_type, source_doc_no, source_doc_id`;
+    SELECT l.company_id, c.source_doc_type, c.source_doc_no, c.source_doc_id::text AS doc_id, count(*)::int AS n
+      FROM scm.inventory_lot_consumptions c JOIN scm.inventory_lots l ON l.id = c.lot_id
+     WHERE c.source_doc_no IS NOT NULL AND c.source_doc_type IN ('DO','GRN')
+     GROUP BY l.company_id, c.source_doc_type, c.source_doc_no, c.source_doc_id`;
   const movRows = await pg`
     SELECT company_id, source_doc_type, source_doc_no, source_doc_id::text AS doc_id, count(*)::int AS n
       FROM scm.inventory_movements
@@ -746,7 +746,7 @@ async function planConsumptions(codeById) {
     const cons = await pg`
       SELECT id, source_doc_id::text AS doc_id, qty_consumed
         FROM scm.inventory_lot_consumptions
-       WHERE company_id = ${p.companyId} AND source_doc_type = ${p.docType} AND source_doc_no = ${p.docNo}
+       WHERE lot_id IN (SELECT id FROM scm.inventory_lots WHERE company_id = ${p.companyId}) AND source_doc_type = ${p.docType} AND source_doc_no = ${p.docNo}
        ORDER BY id LIMIT ${MAX_ROWS}`;
     for (const r of cons) log(`        consumption ${r.id}  qty=${r.qty_consumed}  doc_id=${r.doc_id ?? "NULL"}`);
     if (p.consumptions > cons.length) log(`        … and ${p.consumptions - cons.length} more consumptions`);
@@ -840,7 +840,7 @@ async function applyConsumptions(plan) {
         UPDATE scm.inventory_lot_consumptions
            SET source_doc_no = ${p.newNo},
                source_doc_id = ${p.resolvedDocId}::uuid
-         WHERE company_id = ${p.companyId}
+         WHERE lot_id IN (SELECT id FROM scm.inventory_lots WHERE company_id = ${p.companyId})
            AND source_doc_type = ${p.docType}
            AND source_doc_no = ${p.docNo}`;
       const m = await tx`
@@ -865,10 +865,10 @@ async function applyConsumptions(plan) {
 // apply. The rule lives in classifyIdRestamp (lib/doc-ref-repair-core.mjs).
 async function planIdRestamp(codeById) {
   const consRows = await pg`
-    SELECT company_id, source_doc_type, source_doc_no, source_doc_id::text AS doc_id, count(*)::int AS n
-      FROM scm.inventory_lot_consumptions
-     WHERE source_doc_no IS NOT NULL AND source_doc_type IN ('DO','GRN')
-     GROUP BY company_id, source_doc_type, source_doc_no, source_doc_id`;
+    SELECT l.company_id, c.source_doc_type, c.source_doc_no, c.source_doc_id::text AS doc_id, count(*)::int AS n
+      FROM scm.inventory_lot_consumptions c JOIN scm.inventory_lots l ON l.id = c.lot_id
+     WHERE c.source_doc_no IS NOT NULL AND c.source_doc_type IN ('DO','GRN')
+     GROUP BY l.company_id, c.source_doc_type, c.source_doc_no, c.source_doc_id`;
   const movRows = await pg`
     SELECT company_id, source_doc_type, source_doc_no, source_doc_id::text AS doc_id, count(*)::int AS n
       FROM scm.inventory_movements
@@ -995,7 +995,7 @@ async function planIdRestamp(codeById) {
     const cons = await pg`
       SELECT id, source_doc_id::text AS doc_id, qty_consumed
         FROM scm.inventory_lot_consumptions
-       WHERE company_id = ${p.companyId} AND source_doc_type = ${p.docType} AND source_doc_no = ${p.docNo}
+       WHERE lot_id IN (SELECT id FROM scm.inventory_lots WHERE company_id = ${p.companyId}) AND source_doc_type = ${p.docType} AND source_doc_no = ${p.docNo}
          AND source_doc_id::text = ANY(${danglingIds})
        ORDER BY id LIMIT ${MAX_ROWS}`;
     for (const r of cons) log(`        consumption ${r.id}  qty=${r.qty_consumed}  doc_id ${r.doc_id} -> ${p.resolvedDocId}`);

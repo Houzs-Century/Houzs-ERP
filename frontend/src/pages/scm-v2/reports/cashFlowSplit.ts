@@ -4,14 +4,15 @@
 // deposit」). The By month reads, laid out his way: Total leftmost and whole (its % of
 // the side beside it), then each month, newest first, as two columns under the
 // month's name — Settlement, Deposit; with the forecast on, each of the month's columns
-// (Actual, Orders & bills, P&L forecast) as those two under the month and its own name,
-// a month's kept together on paper. The server says how each line splits (LaidNode
-// sd: a group's parts in the layout, a customer's payment by its own kind); a line it
-// did not split prints one figure across its month's two columns, as his workbook
-// merges them. A running subtotal that splits gets its two figures added up on a quiet
-// line under it (his "Net operation surplus"). Each figure carries its % of its month's
-// side as By month reckons it (owner 2026-12-22 「cash flow 好像没有百分比」), so a line's
-// Settlement % and Deposit % add up to its By month %; a forecast column keeps its colour.
+// (Actual, Orders & bills, P&L forecast) as those two under its own name, all of them
+// under the month's (owner 2026-12-28), a month kept together on paper. The server says
+// how each line splits (LaidNode sd: a group's parts in the layout, a customer's payment
+// by its own kind); a line it did not split prints one figure across its month's two
+// columns, as his workbook merges them. A running subtotal that splits gets its two
+// figures added up on a quiet line under it (his "Net operation surplus"). Each figure
+// carries its % of its month's side as By month reckons it (owner 2026-12-22 「cash flow
+// 好像没有百分比」), so a line's Settlement % and Deposit % add up to its By month %; a
+// forecast column keeps its colour.
 // ----------------------------------------------------------------------------
 
 import type { LaidNode } from '../../../vendor/scm/lib/report-layout';
@@ -29,16 +30,19 @@ export const SPLIT_SUM_LABEL = 'Settlement + Deposit';
 export const splitKey = (month: string, part: SplitPart): string => `${month}:${part}`;
 
 /** Total as it is; each month as Settlement then Deposit under the month's name (the
-    month's own small line — "to 09/11/2026 *" on the month still running — on the heading),
-    Settlement marked petrol and Deposit gold (owner 2026-11-10: 做好看一点), each with its %
-    and a forecast's two in the forecast's colour. */
+    month's own small line — "to 09/11/2026 *" on the month still running — on the heading);
+    with the forecast, under the column's own name with the month's over it. Settlement is
+    marked petrol and Deposit gold (owner 2026-11-10: 做好看一点), each with its % and a
+    forecast's two in the forecast's colour. */
 export function splitColumns(months: StatementColumn[]): StatementColumn[] {
   return months.flatMap((c): StatementColumn[] => {
     if (c.kind !== 'period') return [c];
-    const group = { key: c.key, label: c.group ? `${c.group.label} · ${c.label}` : c.label, ...(c.sub ? { sub: c.sub } : {}) };
+    const heads: Pick<StatementColumn, 'group' | 'over'> = c.group
+      ? { group: { key: c.key, label: c.label }, over: c.group }
+      : { group: { key: c.key, label: c.label, ...(c.sub ? { sub: c.sub } : {}) } };
     return (['S', 'D'] as const).map((part) => ({
-      key: splitKey(c.key, part), label: part === 'S' ? SETTLEMENT_LABEL : DEPOSIT_LABEL, kind: 'period', from: c.from, to: c.to, pct: true, group,
-      mark: part === 'S' ? 'petrol' : 'gold', ...(c.tint ? { tint: c.tint } : {}), ...(c.group ? { printTogether: c.group.key } : {}),
+      key: splitKey(c.key, part), label: part === 'S' ? SETTLEMENT_LABEL : DEPOSIT_LABEL, kind: 'period', from: c.from, to: c.to, pct: true, ...heads,
+      mark: part === 'S' ? 'petrol' : 'gold', ...(c.tint ? { tint: c.tint } : {}),
     }));
   });
 }

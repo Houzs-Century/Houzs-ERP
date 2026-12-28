@@ -6,9 +6,9 @@ export type FlowCardTone = { background: string; border: string; accent: string 
 
 export const FLOW_ANCHOR_BG = 'var(--hz-dk-warning-bg, #fff7d6)';
 export const FLOW_ANCHOR_BORDER = '2px solid #d4a017';
-export const FLOW_PENDING_BG = '#f8fafc';
-export const FLOW_PENDING_BORDER = '1px dashed #cbd5e1';
-export const FLOW_NEUTRAL_ACCENT = '#64748b';
+export const FLOW_PENDING_BG = 'var(--hz-dk-surface-2, #f8fafc)';
+export const FLOW_PENDING_BORDER = '1px dashed var(--hz-dk-border-strong, #cbd5e1)';
+export const FLOW_NEUTRAL_ACCENT = 'var(--hz-dk-ink-muted, #64748b)';
 export const FLOW_LINKED_BORDER = '1px solid var(--c-line)';
 
 /** The colours of one document card, shared by the compact relationship window, the full map and the phone map so a document type looks the same everywhere. */

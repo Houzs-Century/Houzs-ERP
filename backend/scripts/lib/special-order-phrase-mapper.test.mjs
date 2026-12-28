@@ -1,5 +1,5 @@
 /**
- * node --test backend/scripts/lib/special-order-phrase-mapper.test.mjs
+ * npx vitest run --config vitest.light.config.mts scripts/lib/special-order-phrase-mapper.test.mjs
  *
  * Zero dependencies, so it runs on a bare checkout.
  *
@@ -12,7 +12,7 @@
  * These cases are taken from that run's own output.
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 
 import {
   K, asArray, buildLiveIndex, classifyLine, loadPhraseMap, phrasesOf, variantsShape,

@@ -76,8 +76,8 @@ describe("AnnouncementBannerStack", () => {
     expect(screen.getByRole("button", { name: "Acknowledge" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Read SOP" })).toBeTruthy();
     expect(screen.queryByText("Title g")).toBeNull();
-    expect(screen.getByText("1 more notice collapsed")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+    expect(screen.getByText("1 more notice to read")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show them" }));
     expect(screen.getByText("Title g")).toBeTruthy();
   });
 
@@ -123,8 +123,8 @@ describe("TeamPendingCard", () => {
     apiPost.mockResolvedValue({ success: true, pendingCount: 2 });
     render(<TeamPendingCard />);
     await waitFor(() => expect(screen.getByText("2 of 6")).toBeTruthy());
-    expect(screen.getAllByText("overdue").length).toBe(2);
-    expect(screen.getByText("reminded")).toBeTruthy();
+    expect(screen.getAllByText("Late").length).toBe(2);
+    expect(screen.getByText("Reminded")).toBeTruthy();
     expect(screen.getByText("HR Admin · Shipping marks")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remind all 2" }));
     await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(2));
@@ -174,10 +174,10 @@ describe("AckTrendCard", () => {
     apiGet.mockResolvedValue(trend);
     render(<AckTrendCard />);
     const card = await screen.findByTestId("ack-trend");
-    expect(card.textContent).toContain("Ack rate · last 30 days");
+    expect(card.textContent).toContain("Notices confirmed as read · last 30 days");
     expect(card.textContent).toContain("66%");
-    expect(card.textContent).toContain("2026/08/07");
-    expect(card.textContent).toContain("5 notices posted · 33 of 50 acknowledgements received (66%)");
+    expect(card.textContent).toContain("08/07");
+    expect(card.textContent).toContain("5 notices posted · 33 of 50 confirmed");
     const bars = card.querySelectorAll("[title]");
     expect(bars).toHaveLength(6);
     expect(bars[1].className).toContain("bg-synced");
@@ -185,7 +185,7 @@ describe("AckTrendCard", () => {
     expect(bars[3].className).toContain("bg-warning-text");
     expect((bars[0] as HTMLElement).style.height).toBe("0px");
     expect(bars[0].getAttribute("title")).toBe("No notice posted in these five days");
-    expect(bars[5].getAttribute("title")).toBe("1 notice · 6 of 12 acknowledged");
+    expect(bars[5].getAttribute("title")).toBe("1 notice · 6 of 12 confirmed");
   });
 
   it("renders nothing for a user without announcements.write, and never calls the endpoint", async () => {

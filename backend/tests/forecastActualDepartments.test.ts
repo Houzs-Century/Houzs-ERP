@@ -10,6 +10,8 @@
      • a month with nothing typed for a department counts exactly as it did;
      • a purchase line's suppliers, by what was bought from each lately (his 「要，自动填」), add up
        to the line on every department's page;
+     • a supplier's rebates follow the month's purchases with what is typed for a department in them; a
+       department's own figure on their line stands in place of its part;
      • what may be typed: a department of the company, an account on the P&L, a month on the grid.
    The shares over the Department P&L's own harness and the doors are in departmentPnl.test.ts; the
    reports that read the forecast in cashFlowForecast.test.ts and accountingDashboard.test.ts. */
@@ -18,7 +20,7 @@ import {
   NO_PURCHASES, departmentMonthFigures, inheritUnderLines, monthFigures, validateDepartments,
   type DepartmentGrid, type DepartmentLines, type ForecastAccount, type ForecastDepartments, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierPurchases,
 } from '../src/scm/shared/forecast-pnl';
-import { effectiveForecast, type AutoInputs, type EffectiveForecast } from '../src/scm/shared/forecast-auto';
+import { effectiveForecast, type AutoInputs, type EffectiveForecast, type LineRebate } from '../src/scm/shared/forecast-auto';
 import { actualDepartmentMonth, departmentParts, withDepartments, type DepartmentShares } from '../src/scm/shared/forecast-departments';
 
 const ACCS: ForecastAccount[] = [
@@ -27,6 +29,7 @@ const ACCS: ForecastAccount[] = [
   { code: '511-0000', name: 'ADJUSTMENTS', section: 'SALES ADJUSTMENTS', type: 'INCOME' },
   { code: '601-0001', name: 'PURCHASES OF BEDDING', section: 'COST OF GOODS SOLD', type: 'EXPENSE', purchase: true, basis: ['500-0001'] },
   { code: '590-0000', name: 'RENT RECEIVED', section: 'OTHER INCOMES', type: 'INCOME' },
+  { code: '591-0000', name: 'SPONSORSHIP', section: 'OTHER INCOMES', type: 'INCOME' },
   { code: '900-C001', name: 'COMMISSION', section: 'EXPENSES', type: 'EXPENSE' },
   { code: '900-N001', name: 'NEW LINE', section: 'EXPENSES', type: 'EXPENSE' },
   { code: '900-S001', name: 'SALARY', section: 'EXPENSES', type: 'EXPENSE' },
@@ -46,7 +49,7 @@ const SHARES: DepartmentShares = {
     '900-C001': { exhibition: 700, ga: 300 }, '900-S001': { exhibition: 300, operation: 500, ga: 200 },
   },
   homes: {
-    '500-0001': 'exhibition', '503-0000': 'exhibition', '511-0000': 'exhibition', '601-0001': 'exhibition', '590-0000': 'ga',
+    '500-0001': 'exhibition', '503-0000': 'exhibition', '511-0000': 'exhibition', '601-0001': 'exhibition', '590-0000': 'ga', '591-0000': 'exhibition',
     '900-C001': 'exhibition', '900-N001': 'logistics', '900-S001': 'none', '950-0000': 'ga',
   },
   between: [
@@ -63,7 +66,7 @@ const AUTO: AutoInputs = {
     openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 },
   },
   newOrders: { '2027-01': 20_000, '2027-02': 0 }, newOrdersFrom: 'average',
-  profile: { salesWeights: { '500-0001': 100, '503-0000': 5, '511-0000': -5 }, bp: { '601-0001': 4000, '900-C001': 1000 }, averageSen: { '590-0000': 200, '900-S001': 1_000 } },
+  profile: { salesWeights: { '500-0001': 100, '503-0000': 5, '511-0000': -5 }, bp: { '601-0001': 4000, '900-C001': 1000 }, averageSen: { '590-0000': 200, '900-S001': 1_000 }, rebates: [] },
 };
 const TOTAL_KEYS = ['tradingIncomeSen', 'costOfSalesSen', 'grossProfitSen', 'otherIncomeSen', 'expensesSen', 'profitBeforeTaxSen', 'taxationSen', 'netProfitSen'] as const;
 const HAND = '2026-12';
@@ -71,8 +74,8 @@ const HAND = '2026-12';
 type World = { typed: ForecastGrid; departments: DepartmentGrid; suppliers: SupplierGrid; purchases: SupplierPurchases; autoFill: Record<string, boolean>; inputs: AutoInputs | null };
 const world = (over: Partial<World>) => {
   const w: World = { typed: {}, departments: {}, suppliers: {}, purchases: NO_PURCHASES, autoFill: {}, inputs: null, ...over };
-  const base = effectiveForecast(w.typed, w.autoFill, {}, w.inputs, ACCS);
-  const counted = withDepartments(base, w.typed, w.departments, w.suppliers, w.inputs, ACCS, SHARES);
+  const base = effectiveForecast(w.typed, w.autoFill, {}, w.inputs, ACCS, w.suppliers, w.purchases);
+  const counted = withDepartments(base, w.typed, w.departments, w.suppliers, w.inputs, ACCS, w.purchases, SHARES);
   return {
     base, counted,
     month: (m: string) => actualDepartmentMonth(counted.grid[m] ?? {}, w.suppliers[m] ?? {}, w.departments[m] ?? {}, counted.usual[m] ?? {}, ACCS, w.purchases, SHARES),
@@ -311,6 +314,43 @@ describe('a worked-out month', () => {
   });
 });
 
+/* The month's bedding purchases are worked out at 4,000, three quarters of them from the supplier, whose rebate is 10%. */
+describe("a supplier's rebates in a worked-out month", () => {
+  const REBATE: LineRebate = {
+    supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1000, salesTiers: [], sponsorOnBp: 10_000, salesOnBp: 0, supplierId: 'sup-r', account: '591-0000', goods: ['601-0001'],
+  };
+  const on = {
+    inputs: { ...AUTO, profile: { ...AUTO.profile, rebates: [REBATE] } },
+    purchases: { months: ['2026-09', '2026-10', '2026-11'], lines: { '601-0001': { 'sup-r': { '2026-09': 300 }, 'sup-x': { '2026-10': 100 } } } } satisfies SupplierPurchases,
+  };
+  const given = (w: ReturnType<typeof world>, m = '2027-01') => w.counted.rebates[m]?.map((r) => [r.goodsSen, r.sponsorSen, r.lineSen]);
+
+  test('are their line\'s own department\'s; a purchase typed for any department moves them, the other months as they were', () => {
+    const plain = world(on);
+    addsUp(plain.month('2027-01'), plain.reports('2027-01'));
+    expect([byLine(plain.month('2027-01'), '591-0000'), given(plain)]).toEqual([{ exhibition: 300 }, [[3_000, 300, 300]]]);
+    const w = world({ ...on, departments: { '2027-01': { '601-0001': { ga: { amtSen: 4_000 } } } } });
+    const got = w.month('2027-01');
+    addsUp(got, w.reports('2027-01'));
+    expect([byLine(got, '601-0001'), byLine(got, '591-0000'), given(w)]).toEqual([{ exhibition: 4_000, ga: 4_000 }, { exhibition: 600 }, [[6_000, 600, 600]]]);
+    expect(w.counted.rebates['2027-02']).toEqual(plain.counted.rebates['2027-02']);
+    expect(w.counted.grid['2027-02']).toEqual(plain.counted.grid['2027-02']);
+  });
+
+  test("a department's own figure on their line is in place of its part, the rest following the purchases; typed on All departments, it stays", () => {
+    const w = world({ ...on, departments: { '2027-01': { '591-0000': { exhibition: { amtSen: 7 } } } } });
+    const got = w.month('2027-01');
+    addsUp(got, w.reports('2027-01'));
+    expect([lineOf(got, '591-0000'), given(w)]).toEqual([[7, 'amount', 300], [[3_000, 300, 300]]]);
+    const beside = world({ ...on, departments: { '2027-01': { '601-0001': { ga: { amtSen: 4_000 } }, '591-0000': { operation: { amtSen: 50 } } } } });
+    addsUp(beside.month('2027-01'), beside.reports('2027-01'));
+    expect(byLine(beside.month('2027-01'), '591-0000')).toEqual({ exhibition: 600, operation: 50 });
+    const typed = world({ ...on, typed: { '2027-01': { '591-0000': { amtSen: 90 } } }, departments: { '2027-01': { '601-0001': { ga: { amtSen: 4_000 } } } } });
+    addsUp(typed.month('2027-01'), typed.reports('2027-01'));
+    expect([byLine(typed.month('2027-01'), '591-0000'), given(typed)]).toEqual([{ exhibition: 90 }, [[6_000, 600, 600]]]);
+  });
+});
+
 describe('what may be typed for one department', () => {
   const GRID: ForecastGrid = { [HAND]: {} };
   const DEPTS = new Set(['exhibition', 'ga']);
@@ -347,7 +387,7 @@ describe('what may be typed for one department', () => {
 /* A line Finance typed for one department on Actual is Finance's figure for that department on Performance too, as a line
    typed for the company already is. */
 describe("Performance's departments", () => {
-  const PERF: ForecastDepartments = { ...SHARES, setupDismantle: null, figures: [], salesShares: {} };
+  const PERF: ForecastDepartments = { ...SHARES, setupDismantle: null, figures: [], salesShares: {}, rebates: [] };
   const fairs = { month: HAND, events: 1, estimated: 0, amounts: { sales: 50_000 } };
   const month = (lines: ForecastLines, own: DepartmentLines, suppliers = {}) => departmentMonthFigures(lines, suppliers, own, ACCS, NO_PURCHASES, fairs, new Set(['500-0001']), PERF, {});
   const of = (got: ReturnType<typeof month>, code: string) => Object.fromEntries(got.departments.flatMap((d) => d.lines.filter((l) => l.code === code).map((l) => [d.key, [l.amountSen, l.keyed]])));

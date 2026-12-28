@@ -21,7 +21,7 @@ const ALL_ON: ModuleSwitches = Object.fromEntries(WRITE_MODULES.map((m) => [m, {
 
 type Calls = { writes: Array<{ method: string; path: string; body: unknown }>; reads: string[]; rows: PendingAction[]; audits: AuditInput[] };
 
-function deps(user: AuthUser, calls: Calls, read: (path: string) => DocRead = () => ({ ok: true, status: 200, value: { id: 1, updated_at: "2026-12-16T00:00:00Z" } })): RouteWriteDeps {
+function deps(user: AuthUser, calls: Calls, read: (path: string) => DocRead = () => ({ ok: true, status: 200, value: { id: 1, remark: "ZZTEST", updated_at: "2026-12-16T00:00:00Z", base_model: "ZZTEST", line_key: "rental", ticked_by: "ZZTEST", code: "ZZTEST", pv_number: "ZZTEST" } })): RouteWriteDeps {
   return {
     user,
     read: async (path) => {
@@ -29,7 +29,7 @@ function deps(user: AuthUser, calls: Calls, read: (path: string) => DocRead = ()
       return read(path);
     },
     switches: async () => ({ master: true, modules: ALL_ON }),
-    createPending: async (payload, summary) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload, summary) => {
       calls.rows.push({ id: `mcpx_${calls.rows.length + 1}`, kind: "route", payload, summary });
       return `mcpx_${calls.rows.length}`;
     },
@@ -118,12 +118,15 @@ describe("closed gaps: body types, full-replace keys and input lists (owner 2026
     expect(bodyRefusal(route, { a: 1 })).toMatch(/missing b/);
     expect(bodyRefusal(route, { a: 1, b: "x", ids: [1, 2] })).toBeNull();
     expect(droppedRows(route, {}, { ids: [1, 2] })).toBeNull();
-    expect(droppedRows({ ...route, inputLists: [] }, {}, { ids: [1, 2] })).toMatch(/may send a list only/);
+    expect(droppedRows({ ...route, inputLists: [] }, {}, { ids: [1, 2] })).toMatch(/cannot send a list for this action/);
   });
 
   it("the gaps file lists only what is left, each with why", () => {
     const left = Object.keys((GAPS as { routes: Record<string, string> }).routes);
-    expect(left.length).toBeLessThanOrEqual(10);
+    /* Rose from 8 to 30 on 2026-12-22: the owner opened the account, PIN and message actions, and 22 of them have
+       no single-record page the AI can read first, so each is listed here with that reason. 35 since #6834: five that were counted as working had the ERP's reply
+       listed as their fields, so they never worked; they are now listed instead of hidden. 28 since the owner's field rules of 2026-12-25 gave seven of them a page to read first. */
+    expect(left.length).toBeLessThanOrEqual(28);
     for (const k of left) expect(((GAPS as { routes: Record<string, string> }).routes[k] ?? "").length, k).toBeGreaterThan(20);
   });
 });
@@ -135,7 +138,7 @@ describe("every opened route: propose writes nothing, a missing permission and a
     const calls = newCalls();
     const out = await proposeRouteChange(deps(staff(["*"]), calls), { method: r.method, path, body, company: "HOUZS", beforePath: null, title: null });
     if (out.isError) {
-      expect(out.note, `${r.method} ${r.path}: ${out.text}`).toMatch(/^(body refused|review refused|would drop rows|recipient unread|setting not allowlisted|company account refused)$/);
+      expect(out.note, `${r.method} ${r.path}: ${out.text}`).toMatch(/^(body refused|review refused|would drop rows|recipient unread|setting not allowlisted|company account refused|dead end)$/);
       return;
     }
     expect(calls.writes).toEqual([]);
@@ -233,7 +236,7 @@ describe("a record read is no wider than the screens (review 2026-12-16)", () =>
 });
 
 type FakeRow = Record<string, unknown>;
-function readApp(user: AuthUser, rows: FakeRow[]) {
+function readApp(user: AuthUser, rows: FakeRow[], vars: Record<string, string> = {}) {
   const app = new Hono<{ Bindings: Env }>();
   app.use("*", async (c, next) => {
     c.set("user", user);
@@ -243,6 +246,7 @@ function readApp(user: AuthUser, rows: FakeRow[]) {
   app.route("/api/record-reads", recordReads);
   const sql: string[] = [];
   const env = {
+    ...vars,
     DB: {
       prepare: (q: string) => {
         sql.push(q);
@@ -265,19 +269,21 @@ describe("GET /api/record-reads itself (review 2026-12-16)", () => {
     expect((await readApp(staff([]), [LINE]).get("/api/record-reads/project-finance-lines/7")).status).toBe(403);
     const hidden = staff(["projects.write"], "HOUZS", { position_id: 4, position_name: "ZZTEST Clerk" });
     expect((await readApp(hidden, [LINE]).get("/api/record-reads/project-finance-lines/7")).status).toBe(403);
+    expect((await readApp(staff(["projects.write"]), [LINE]).get("/api/record-reads/project-finance-lines/7")).status).toBe(403);
   });
 
-  it("reads in the active company and strips cost and margin for someone who is not finance", async () => {
-    const a = readApp(staff(["projects.write"]), [LINE]);
-    const res = await a.get("/api/record-reads/project-finance-lines/7");
+  it("reads in the active company, and strips cost and margin while cost display is off", async () => {
+    const finance = staff(["projects.write", "projects.finance.view"]);
+    const off = readApp(finance, [LINE], { COSTING_DISPLAY_ENABLED: "false" });
+    const res = await off.get("/api/record-reads/project-finance-lines/7");
     expect(res.status).toBe(200);
     const row = (await res.json()) as FakeRow;
     expect(row.description).toBe("ZZTEST line");
     expect(row.unit_cost_sen).toBe("hidden (no access)");
     expect(row.margin_sen).toBe("hidden (no access)");
-    expect(a.sql[0]).toMatch(/company_id = 1/);
-    const fin = await readApp(staff(["projects.write", "projects.finance.view"]), [LINE]).get("/api/record-reads/project-finance-lines/7");
-    expect(((await fin.json()) as FakeRow).margin_sen).toBe(400);
+    expect(off.sql[0]).toMatch(/company_id = 1/);
+    const on = await readApp(finance, [LINE]).get("/api/record-reads/project-finance-lines/7");
+    expect(((await on.json()) as FakeRow).margin_sen).toBe(400);
   });
 
   it("a memo opens only to its author or a memo manager", async () => {

@@ -25,10 +25,13 @@ export type ReadTarget = {
   companyCol?: string;
   ownerCol?: string;
   parent?: { table: string; fk: string };
+  live?: string[];
+  ownerIn?: "active";
   perm?: string[];
   check?: ReadCheck;
   selfOr?: { col: string; perm: string[] };
   rowScope?: RowScope;
+  show?: string[];
 };
 
 /** A row filter the screen's own list applies: an approver pinned to some employees, a salesperson's team, a crew member's events. */
@@ -45,6 +48,7 @@ export type ReadSpec = ReadTarget | { variantParam: number; variants: Record<str
 
 /** The checks some write handlers make in their own code, beyond a permission key, that the reader makes too. */
 export const READ_CHECKS = {
+  mailAdmin: (u: AuthUser) => hasPermission(u.permissions_set, "mail_center.manage"),
   financeViewer: (u: AuthUser) => !financeHiddenForUser(u),
   scmConfigWrite: (u: AuthUser) => userCanWriteScmConfig(u),
   deliveryProblemsSettle: (u: AuthUser) => hasPositionCapability(u, PROBLEMS_CAPABILITY),
@@ -136,6 +140,11 @@ export function readSight(user: AuthUser, costingShown: boolean): MoneySight {
   return { finance: costingShown && isFinanceViewer(user), productCost: isProductCostViewer(user), pay: has(PAY_PERMISSIONS), priceRules: has(PRICE_RULE_PERMISSIONS) };
 }
 
+/** Only the columns a reader names, when it names any: a mailbox gives its settings, a cashier never their PIN. */
+export function shownColumns(t: ReadTarget, row: Record<string, unknown>): Record<string, unknown> {
+  return t.show ? Object.fromEntries(t.show.map((k) => [k, row[k] ?? null])) : row;
+}
+
 /** The record with the money fields this person may not see taken out. */
 export function stripForSight(row: Record<string, unknown>, sight: MoneySight): Record<string, unknown> {
   return redactMoney(row, sight).value as Record<string, unknown>;
@@ -145,7 +154,7 @@ export function stripForSight(row: Record<string, unknown>, sight: MoneySight): 
 export function specProblems(): string[] {
   const out: string[] = [];
   const check = (slug: string, t: ReadTarget) => {
-    for (const n of [t.table, ...t.cols, t.companyCol, t.ownerCol, t.parent?.table, t.parent?.fk, t.selfOr?.col, t.rowScope?.col, t.rowScope?.via?.table, t.rowScope?.via?.fk]) if (n !== undefined && !IDENT.test(n)) out.push(`${slug}: ${n}`);
+    for (const n of [t.table, ...t.cols, ...(t.live ?? []), t.companyCol, t.ownerCol, t.parent?.table, t.parent?.fk, t.selfOr?.col, t.rowScope?.col, t.rowScope?.via?.table, t.rowScope?.via?.fk, ...(t.show ?? [])]) if (n !== undefined && !IDENT.test(n)) out.push(`${slug}: ${n}`);
     if (t.scope === "owner" && !t.ownerCol) out.push(`${slug}: owner scope without ownerCol`);
     if (t.parent && t.db !== "sql") out.push(`${slug}: a parent check is only for sql readers`);
     if (t.check && !Object.prototype.hasOwnProperty.call(READ_CHECKS, t.check)) out.push(`${slug}: unknown check ${t.check}`);

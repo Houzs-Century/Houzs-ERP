@@ -17,7 +17,7 @@ export const DpRowActions = ({
   onCancel: () => void;
 }) => (
   <div
-    style={{ display: 'inline-flex', gap: 4 }}
+    className="inline-flex flex-wrap justify-end gap-1"
     onClick={(e) => e.stopPropagation()}
     onDoubleClick={(e) => e.stopPropagation()}
   >

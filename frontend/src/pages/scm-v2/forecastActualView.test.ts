@@ -1,13 +1,15 @@
 /* What Actual shows for one choice of department (owner 2026-12-21), with made-up figures. Pinned: before how the lines
    are split is read, All departments shows the company's very figures it shows after; which of a line's two boxes holds
    what is typed; what a line's figure says on hover, typed or not, for a department or the company, to someone who may
-   type and to someone who may not; the same for a supplier's figure under a purchase line, and in the panel it opens. */
+   type and to someone who may not; the same for a supplier's figure under a purchase line, and in the panel it opens;
+   the same again in a month gone by (owner 2026-12-23), where an emptied box goes back to the forecast kept; how a
+   supplier's rebates come to the line they are on (owner 2026-12-28). */
 import { describe, expect, test } from 'vitest';
-import { effectiveForecast, type AutoInputs } from '../../vendor/shared/forecast-auto';
+import { effectiveForecast, type AutoInputs, type MonthRebate } from '../../vendor/shared/forecast-auto';
 import type { DepartmentShares } from '../../vendor/shared/forecast-departments';
 import type { ForecastAccount, SupplierFigure, SupplierPurchases } from '../../vendor/shared/forecast-pnl';
 import {
-  actualByDepartment, companyAlone, fmtBp, lineBoxes, lineTitle, supplierHow, supplierTitle, windowName, workedOut, type ActualLine,
+  actualByDepartment, companyAlone, fmtBp, keptAt, lineBoxes, lineTitle, pastSupplierTitle, pastTitle, supplierHow, supplierTitle, windowName, workedOut, type ActualLine,
 } from './forecastActualView';
 import { viewOf } from './forecastPerformanceView';
 
@@ -24,11 +26,11 @@ const SHARES: DepartmentShares = {
 const INPUTS: AutoInputs = {
   current: '2026-12', remainingFraction: 1, window: WINDOW, horizon: ['2026-12'],
   history: { revenueByOrderMonth: [{ month: '2026-09', orderMonth: '2026-09', sen: 1 }], ordersByMonth: { '2026-09': 1 }, poolOwedAtStart: {}, lagSen: {}, openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 } },
-  newOrders: { '2026-12': 10_000 }, newOrdersFrom: 'average', profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 5250 }, averageSen: { '900-S001': 400 } },
+  newOrders: { '2026-12': 10_000 }, newOrdersFrom: 'average', profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 5250 }, averageSen: { '900-S001': 400 }, rebates: [] },
 };
 const PURCHASES: SupplierPurchases = { months: WINDOW, lines: { '601-0003': { 'sup-a': { '2026-09': 100_000, '2026-11': 200_000 }, 'sup-b': { '2026-10': 100_000 } } } };
 const TYPED = { grid: { '2027-01': { '500-0003': { amtSen: 9_000 }, '601-0003': { bp: 5000 } } }, sup: { '2026-12': { '601-0003': { other: { amtSen: 100 } } } }, departments: {} };
-const base = effectiveForecast(TYPED.grid, {}, {}, INPUTS, ACCOUNTS);
+const base = effectiveForecast(TYPED.grid, {}, {}, INPUTS, ACCOUNTS, TYPED.sup, PURCHASES);
 
 test('All departments is the same before and after how the lines are split is read', () => {
   const months = ['2026-12', '2027-01'];
@@ -61,7 +63,7 @@ describe('a line’s two boxes', () => {
     expect([windowName(WINDOW), windowName([])]).toEqual(['Sep 2026 – Nov 2026', 'the 3 whole months before this one']);
   });
 
-  const workedAt = workedOut(10_000, 10_000, INPUTS.profile, WINDOW, ACCOUNTS);
+  const workedAt = workedOut(10_000, 10_000, INPUTS.profile, [], WINDOW, ACCOUNTS);
   test('worked out: a sales line’s part of the sales, a share of them, an average, or nothing', () => {
     expect(ACCOUNTS.map(workedAt)).toEqual([
       { sen: 10_000, how: 'Its part of the sales worked out above, as the books split them over Sep 2026 – Nov 2026.' },
@@ -69,6 +71,23 @@ describe('a line’s two boxes', () => {
       { sen: 400, how: 'Its monthly average over Sep 2026 – Nov 2026.' },
     ]);
     expect(workedAt({ ...SALARY, code: '900-X001' })).toEqual({ sen: 0, how: 'Its monthly average over Sep 2026 – Nov 2026.' });
+  });
+
+  /* Owner 2026-12-28. */
+  test('a supplier’s rebates: what each is given on this month, the line’s other bookings beside them; nothing bought, a tier not reached', () => {
+    const SPONSOR: ForecastAccount = { code: '591-0000', name: 'SPONSORSHIP', section: 'OTHER INCOMES', type: 'INCOME' };
+    const rebate: MonthRebate = {
+      supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1200, salesTiers: [{ fromSen: 300_000, bp: 200 }], sponsorOnBp: 9000, salesOnBp: 8000, supplierId: 'sup-r', account: SPONSOR.code, goods: [GOODS.code],
+      goodsSen: 500_000, sponsorBaseSen: 450_000, sponsorSen: 54_000, salesBaseSen: 400_000, salesBp: 200, salesSen: 8_000, on: GOODS.code, lineSen: 62_000,
+    };
+    const at = (over: Partial<MonthRebate>, averageSen = 0) =>
+      workedOut(10_000, 10_000, { ...INPUTS.profile, averageSen: { [SPONSOR.code]: averageSen } }, [{ ...rebate, ...over }], WINDOW, ACCOUNTS)(SPONSOR);
+    const goods = 'REBATE CO, on the 5,000.00 of goods bought from it this month, accessories apart: sponsor rebate 12% of 4,500.00, 540.00; ';
+    const given = ' What each is given on is its share of those goods over Sep 2026 – Nov 2026.';
+    expect(at({})).toEqual({ sen: 62_000, how: `${goods}sales rebate 2% of 4,000.00, 80.00.${given}` });
+    expect(at({ lineSen: 72_000 }, 10_000).how).toBe(`${goods}sales rebate 2% of 4,000.00, 80.00.${given} The line's other bookings add 100.00, their monthly average over Sep 2026 – Nov 2026.`);
+    expect(at({ salesBp: 0, salesSen: 0 }).how).toBe(`${goods}no sales rebate on 4,000.00.${given}`);
+    expect(at({ goodsSen: 0, lineSen: 0 })).toEqual({ sen: 0, how: 'REBATE CO: nothing is bought from it this month, so no rebate.' });
   });
 
   const says = (over: Partial<Parameters<typeof lineTitle>[0]>) =>
@@ -120,5 +139,45 @@ describe('a supplier’s figure under a purchase line', () => {
     const how = (over: Partial<SupplierFigure>, all = true) => supplierHow({ figure: figure(over), code: '601-0003', purchases: PURCHASES, all });
     expect(how({})).toBe(`${PART} Sep 2026 1,000.00, Oct 2026 0.00, Nov 2026 2,000.00.`);
     expect([how({ keyed: 'percent', bp: 1250 }), how({ keyed: 'amount' }), how({ keyed: 'amount' }, false)]).toEqual(['Typed as 12.5%.', 'Typed.', 'Typed on All departments.']);
+  });
+});
+
+/* Owner 2026-12-23: 「为什么9月到11月不能改吗」, then 「要」 to typing them. */
+describe('a month gone by', () => {
+  const kept = actualByDepartment(['2026-12'], base, { ...TYPED, sup: {} }, INPUTS, ACCOUNTS, PURCHASES, SHARES).months['2026-12']!;
+  const at = { accounts: ACCOUNTS, follows: new Set(['601-0003']), shares: SHARES, purchases: PURCHASES };
+
+  test('what a line goes back to: as kept, one that follows the sales at its share of the ones the month counts now', () => {
+    const back = (salesSen: number) => ['500-0003', '601-0003', '900-S001', '900-X001'].map(keptAt(kept, salesSen, at));
+    expect(back(10_000)).toEqual([10_000, 5_250, 400, 0]);
+    expect(back(20_000)).toEqual([10_000, 10_500, 400, 0]);
+  });
+
+  const line = (over: Partial<ActualLine>): ActualLine => ({
+    code: '900-S001', name: 'SALARY', section: 'EXPENSES', block: 'expenses', amountSen: 400, bp: 40, basisSen: 100_000, keyed: 'amount', bySupplier: [], typed: null, systemSen: 400, ...over,
+  });
+  const says = (over: Partial<Parameters<typeof pastTitle>[0]>) =>
+    pastTitle({ line: line({}), dept: 'all', cell: null, cells: {}, companySen: 533, shares: SHARES, keptSen: 400, backSen: 400, how: 'Kept that day.', canType: true, ...over });
+
+  test('a line says how it came to be, that it follows the sales typed, or that it is typed and what it goes back to', () => {
+    const own = { typed: 'amount' as const, systemSen: 500 };
+    expect(says({})).toBe('Kept that day.');
+    expect(says({ line: line({ amountSen: 800 }) })).toBe('It follows the sales typed on this month, at the share of them it had. The forecast kept had 4.00.');
+    expect([says({ cell: { amtSen: 400 } }), says({ cell: { amtSen: 400 }, canType: false })]).toEqual(['Typed. Empty the box to go back to 4.00.', 'Typed, over 4.00.']);
+    expect([says({ cell: { bp: 1 }, backSen: 0 }), says({ cell: { bp: 1 }, backSen: 0, canType: false })]).toEqual(['Typed. Empty the box to take it off.', 'Typed.']);
+    expect(says({ line: line(own), cells: { ga: { amtSen: 1 }, showroom: { bp: 2 } } })).toBe('Typed for Showroom, G&A. Empty the box to go back to 5.00.');
+    expect(says({ line: line(own), cells: { ga: { amtSen: 1 } }, cell: { amtSen: 500 } })).toBe('Typed for G&A, over the 5.00 typed for the company. Empty the box to take both off.');
+    expect(says({ dept: 'ga' })).toBe("Its part of the company's 5.33, split as in the forecast kept.");
+    expect(says({ dept: 'ga', line: line(own) })).toBe('Typed. Empty the box to go back to 5.00.');
+    expect(says({ line: undefined })).toBeNull();
+  });
+
+  test('a supplier’s figure under a purchase line', () => {
+    const figure = (over: Partial<SupplierFigure>): SupplierFigure => ({ supplierId: 'sup-a', amountSen: 300, bp: 30, keyed: 'share', shareSen: 300, ...over });
+    const supplier = (over: Partial<SupplierFigure>, all = true, canType = true) => pastSupplierTitle({ figure: figure(over), all, canType });
+    expect([supplier({}), supplier({}, true, false)]).toEqual(['Its part of the line, shared out as in the forecast kept. Type RM or % to replace it.', 'Its part of the line, shared out as in the forecast kept.']);
+    expect([supplier({ keyed: 'amount' }), supplier({ keyed: 'amount', shareSen: 0 })]).toEqual(['Typed. Empty the box to go back to 3.00.', 'Typed. Empty the box to take it off.']);
+    expect(supplier({ keyed: 'amount' }, false, false)).toBe('Its part of what is typed for the supplier on All departments.');
+    expect(pastSupplierTitle({ figure: undefined, all: true, canType: true })).toBeNull();
   });
 });

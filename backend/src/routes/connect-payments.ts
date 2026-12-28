@@ -1,11 +1,13 @@
 
+import { fmtDate, fmtSen } from '../scm/shared/format';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Env } from '../types';
 import { getSupabaseService, isSupabaseConfigured } from '../db/supabase';
 import { requirePermission } from '../middleware/auth';
 import { loadPaymentOptions, snapPaymentOption } from '../scm/lib/payment-vocab';
-import { mapConnectMethod, rmToSen, isSupportedCurrency, classifySoMatch, type SoMatchRow } from '../scm/lib/connect-payment-map';
+import { mapConnectMethod, rmToSen, isSupportedCurrency, classifySoMatch, connectOnlineType, type SoMatchRow } from '../scm/lib/connect-payment-map';
+import { findKeyedPayment } from '../scm/lib/connect-payment-keyed';
 import { recordSoPaymentRow } from '../scm/lib/so-payment-row';
 import { checkPaymentSlipDate } from '../scm/shared/payment-slip-date';
 import { todayMyt } from '../scm/lib/my-time';
@@ -18,6 +20,7 @@ const app = new Hono<{ Bindings: Env }>();
 app.use('*', requirePermission('*'));
 
 const MAX_SLIP_BYTES = 20 * 1024 * 1024;
+const ABANDONED_AFTER_MS = 10 * 60_000;
 
 const pushSchema = z.object({
   connect_payment_id: z.string().trim().min(1).max(200),
@@ -99,12 +102,14 @@ app.post('/', async (c) => {
 
   const { data: existing, error: exErr } = await sb
     .from('connect_payment_pushes')
-    .select('status, so_doc_no, erp_payment_id, error')
+    .select('status, so_doc_no, erp_payment_id, error, updated_at')
     .eq('connect_payment_id', p.connect_payment_id)
     .maybeSingle();
   if (exErr) return c.json({ ok: false, error: 'lookup_failed', reason: exErr.message }, 502);
 
-  if (existing && (existing as PushRow).status !== 'failed') {
+  const abandonedBefore = new Date(Date.now() - ABANDONED_AFTER_MS).toISOString();
+  const abandoned = existing?.status === 'processing' && Date.parse(existing.updated_at) < Date.parse(abandonedBefore);
+  if (existing && existing.status !== 'failed' && !abandoned) {
     return replay(existing as PushRow);
   }
 
@@ -139,9 +144,12 @@ app.post('/', async (c) => {
       return c.json({ ok: false, error: 'insert_failed', reason: insErr.message }, 502);
     }
   } else {
-    await sb.from('connect_payment_pushes')
+    const claim = sb.from('connect_payment_pushes')
       .update({ status: 'processing', error: null, updated_at: new Date().toISOString() })
-      .eq('connect_payment_id', p.connect_payment_id);
+      .eq('connect_payment_id', p.connect_payment_id).eq('status', existing.status);
+    const { data: claimed, error: claimErr } = await (abandoned ? claim.lt('updated_at', abandonedBefore) : claim).select('connect_payment_id');
+    if (claimErr) return c.json({ ok: false, error: 'claim_failed', reason: claimErr.message }, 502);
+    if (claimed.length === 0) return replay({ status: 'processing', so_doc_no: null, erp_payment_id: null, error: null });
   }
 
   const settle = async (
@@ -161,7 +169,7 @@ app.post('/', async (c) => {
       console.error('[connect-payments] push-ledger update failed:', p.connect_payment_id, status, upErr.message);
     }
     if (status === 'recorded') {
-      return c.json({ ok: true, status, erp_payment_ref: extra.erpPaymentId ?? null, so_no: extra.soNo ?? null }, 200);
+      return c.json({ ok: true, status, erp_payment_ref: extra.erpPaymentId ?? null, so_no: extra.soNo ?? null, ...(extra.reason ? { reason: extra.reason } : {}) }, 200);
     }
     if (status === 'needs_manual') {
       return c.json({ ok: true, status, erp_payment_ref: null, so_no: null, reason: extra.reason ?? null }, 202);
@@ -194,20 +202,40 @@ app.post('/', async (c) => {
   const match = classifySoMatch(hits, p.order_ref);
   if (!match.ok) return settle('needs_manual', { slipKey, reason: match.reason });
 
+  const keyedRead = await findKeyedPayment(sb, {
+    connectPaymentId: p.connect_payment_id, companyId: p.erp_company_id, docNo: match.docNo, amountSen,
+    paidAt: p.paid_at, codes: [p.reference, p.approval_code],
+  });
+  if (!keyedRead.ok) return settle('failed', { slipKey, reason: `payment lookup failed: ${keyedRead.error}` });
+  const keyed = keyedRead.verdict;
+  if (keyed.kind === 'same') {
+    return settle('recorded', { soNo: match.docNo, erpPaymentId: keyed.id, slipKey, reason: 'This payment is already on the order, so it was not added again.' });
+  }
+  if (keyed.kind === 'maybe') {
+    const { so_doc_no: onOrder, amount_sen: sen, paid_at: on } = keyed.row;
+    return settle('needs_manual', {
+      slipKey,
+      reason: `${onOrder} already has a payment of ${fmtSen(sen)} dated ${fmtDate(on)} that looks like this one. If this is another payment, key it in by hand.`,
+    });
+  }
+
   let merchantProvider: string | null = null;
   let onlineType: string | null = null;
+  let paidAs: string | null = null;
   if (methodCode === 'merchant' || methodCode === 'transfer') {
     const { options, error: vocabErr } = await loadPaymentOptions(sb, p.erp_company_id);
     if (vocabErr) return settle('failed', { slipKey, reason: `payment vocabulary read failed: ${vocabErr.message}` });
     if (methodCode === 'merchant') {
       merchantProvider = snapPaymentOption(options.payment_merchant, p.bank);
       if (!merchantProvider) {
-        return settle('needs_manual', { slipKey, reason: `bank "${p.bank ?? ''}" is not in the live merchant list for this company` });
+        return settle('needs_manual', { slipKey, reason: `The bank ${p.bank ? `"${p.bank}" ` : ''}is not in this company's list of card banks.` });
       }
     } else {
-      onlineType = snapPaymentOption(options.online_type, p.online_type);
+      const online = connectOnlineType((v) => snapPaymentOption(options.online_type, v), p.online_type);
+      onlineType = online.value;
+      paidAs = online.paidAs;
       if (!onlineType) {
-        return settle('needs_manual', { slipKey, reason: `online_type "${p.online_type ?? ''}" is not in the live online sub-type list for this company` });
+        return settle('needs_manual', { slipKey, reason: `The online payment type ${p.online_type ? `"${p.online_type}" ` : ''}is not in this company's list.` });
       }
     }
   }
@@ -227,7 +255,7 @@ app.post('/', async (c) => {
     amountSen,
     slipKey,
     collectedBy:       null,
-    note:              `Recorded from Houzs Connect (connect_payment_id=${p.connect_payment_id}${p.reference ? `; ref ${p.reference}` : ''})`,
+    note:              `Recorded from Houzs Connect (connect_payment_id=${p.connect_payment_id}${p.reference ? `; ref ${p.reference}` : ''}${paidAs ? `; paid by ${paidAs}` : ''})`,
     createdBy:         null,
     actorName:         'Houzs Connect',
     auditSource:       'connect',

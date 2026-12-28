@@ -21,6 +21,7 @@ import {
 } from "../vendor/scm/lib/amendment-approver";
 import { formatDate } from "../lib/utils";
 import { useStaffLookup } from "../hooks/useStaffLookup";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 
@@ -82,7 +83,7 @@ export function MobilePoAmendments({
           <button className="back" onClick={onBack}>
             <span className="chev">‹</span> Menu
           </button>
-          <span className="eyebrow">PO Revision Inbox</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="eyebrow">PO Revision Inbox</span><FullPageButton /></span>
         </div>
         <div className="hdr-row" style={{ marginTop: 2 }}>
           <div className="scr-title">PO Amendments</div>
@@ -104,7 +105,7 @@ export function MobilePoAmendments({
         )}
         {error && !isLoading && (
           <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>
-            Couldn't load amendments. Pull to retry.
+            Couldn't load amendments. Pull down to try again.
           </div>
         )}
 
@@ -146,7 +147,7 @@ export function MobilePoAmendments({
                 <div className="empty-t">
                   {chip === "all" ? "No amendments yet." : `No ${amendmentBucketLabel(chip).toLowerCase()} amendments.`}
                 </div>
-                <div className="empty-s">Raise one from a Purchase Order on desktop, or revise a Sales Order with a bound PO.</div>
+                <div className="empty-s">Raise one from a Purchase Order, or revise a Sales Order with a bound PO.</div>
               </div>
             )}
           </div>

@@ -1,13 +1,13 @@
 import type { Context } from "hono";
 import type { Env } from "../types";
 import {
-  createSession,
+  createFieldSession,
   generateToken,
   mintSessionPass,
   SESSION_ORIGIN_FIELD,
   verifyPassword,
 } from "../services/auth";
-import { checkRateLimit, clearRateLimit, clientIp } from "../middleware/rateLimit";
+import { checkRateLimit, clearRateLimit, visitorIp } from "../middleware/rateLimit";
 import { recordFailedLogin, recordRateLimitedOnce } from "../services/failedLogins";
 import { writeAudit } from "../services/audit";
 import {
@@ -62,7 +62,7 @@ const lockedResponse = (c: Context<{ Bindings: Env }>) =>
  * The session is stamped origin 'field', which is what confines it.
  */
 export async function fieldPinLogin(c: Context<{ Bindings: Env }>): Promise<Response> {
-  let body: { login?: unknown; pin?: unknown };
+  let body: { login?: unknown; pin?: unknown; remember?: unknown };
   try {
     body = await c.req.json();
   } catch {
@@ -73,7 +73,8 @@ export async function fieldPinLogin(c: Context<{ Bindings: Env }>): Promise<Resp
     return c.json({ error: "Enter your staff code and your 6-digit PIN." }, 400);
   }
   const pin = body.pin;
-  const ip = clientIp(c);
+  const remember = body.remember === true;
+  const ip = visitorIp(c);
 
   const ipLimited = await checkRateLimit(c, "pin-ip", ip, FIELD_PIN_IP_MAX, FIELD_PIN_WINDOW_SECONDS);
   if (ipLimited) {
@@ -135,7 +136,7 @@ export async function fieldPinLogin(c: Context<{ Bindings: Env }>): Promise<Resp
     if (!kv) return c.json({ error: "Two-factor is temporarily unavailable. Try again shortly." }, 503);
     const challenge = generateToken();
     try {
-      await kv.put(`2fa:${challenge}`, `${row.id}:0:field`, { expirationTtl: TOTP_CHALLENGE_TTL_SECONDS });
+      await kv.put(`2fa:${challenge}`, `${row.id}:${remember ? 1 : 0}:field`, { expirationTtl: TOTP_CHALLENGE_TTL_SECONDS });
     } catch (e) {
       console.error("[2fa] challenge store failed", e);
       return c.json({ error: "Two-factor is temporarily unavailable. Try again shortly." }, 503);
@@ -144,7 +145,7 @@ export async function fieldPinLogin(c: Context<{ Bindings: Env }>): Promise<Resp
   }
 
   await c.env.DB.prepare(`UPDATE users SET last_login_at = datetime('now') WHERE id = ?`).bind(row.id).run();
-  const token = await createSession(c.env, row.id, SESSION_ORIGIN_FIELD);
+  const token = await createFieldSession(c.env, row.id, remember);
   const sessionPass = await mintSessionPass(c.env, token, Date.now());
   await writeAudit(c.env, {
     action: "auth.field_pin.login",

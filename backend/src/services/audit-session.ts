@@ -81,7 +81,21 @@ export function auditSessionFor(sb: unknown): AuditSession | null {
   return sb && typeof sb === "object" ? bySupabase.get(sb) ?? null : null;
 }
 
+const userBySupabase = new WeakMap<object, number>();
+
+/** Tie the login behind this request to its SCM client: the person who logged in, never the one they "log in as". */
+export function bindAuditUser(sb: unknown, user: (AuditSessionSource & { id?: unknown }) | null | undefined): void {
+  const id = Number(user?.impersonator?.id ?? user?.id);
+  if (sb && typeof sb === "object" && Number.isInteger(id) && id > 0) userBySupabase.set(sb, id);
+}
+
+/** The login id a history row is written under, or null when no person is behind the client. */
+export function auditUserFor(sb: unknown): number | null {
+  return sb && typeof sb === "object" ? userBySupabase.get(sb) ?? null : null;
+}
+
 /** A transaction client inherits the request client's facts (scm/lib/pg-supabase-transaction.ts). */
 export function inheritAuditSession(from: unknown, to: unknown): void {
   bindAuditSession(to, auditSessionFor(from));
+  bindAuditUser(to, { id: auditUserFor(from) });
 }

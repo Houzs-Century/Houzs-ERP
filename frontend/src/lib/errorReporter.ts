@@ -31,7 +31,7 @@ const queue: ErrorEventPayload[] = [];
 const signatureCounts = new Map<string, number>();
 let sessionCount = 0;
 let flushTimer: number | null = null;
-const slowCounts = new Map<string, number>();
+const slowCounts = new Map<string, { message: string; route: string; n: number }>();
 let slowTimer: number | null = null;
 let installed = false;
 let inReporter = false;
@@ -59,9 +59,18 @@ export function formatReportedStack(err: unknown): string | undefined {
   return `${stack.slice(0, Math.max(0, MAX_STACK - suffix.length))}${suffix}`.trim();
 }
 
+const EXTENSION_FRAME = /(chrome|moz|safari-web)-extension:\/\//;
+
+/** A stack whose every frame is a browser extension is not this app failing. */
+export function isExtensionOnly(stack: string | undefined): boolean {
+  const frames = (stack ?? "").split("\n").filter((l) => /:\d+:\d+\)?\s*$/.test(l));
+  return frames.length > 0 && frames.every((l) => EXTENSION_FRAME.test(l));
+}
+
 function enqueue(message: string, stack: string | undefined): void {
   const msg = (message || "").trim().slice(0, MAX_MESSAGE);
   if (!msg) return;
+  if (isExtensionOnly(stack)) return;
   if (IGNORED.some((re) => re.test(msg))) return;
   if (sessionCount >= SESSION_CAP) return;
 
@@ -105,12 +114,12 @@ function takeSlowSummary(): ErrorEventPayload[] {
   }
   if (slowCounts.size === 0) return [];
   const now = new Date().toISOString();
-  const events = [...slowCounts.entries()]
-    .sort((a, b) => b[1] - a[1])
+  const events = [...slowCounts.values()]
+    .sort((a, b) => b.n - a.n)
     .slice(0, SLOW_SUMMARY_CAP)
-    .map(([message, n]) => ({
+    .map(({ message, route, n }) => ({
       message,
-      route: "",
+      route,
       buildId: BUILD_ID,
       userAgent: navigator.userAgent.slice(0, 400),
       occurredAt: now,
@@ -183,6 +192,13 @@ export function normalizeApiPath(path: string): string {
     .join("/");
 }
 
+function slowPage(pathname: string): string {
+  return pathname
+    .split("/")
+    .map((seg) => (/\d/.test(seg) ? ":id" : seg))
+    .join("/");
+}
+
 function slowBucket(ms: number): string {
   if (ms >= 5000) return "5s+";
   if (ms >= 2000) return "2s+";
@@ -207,8 +223,12 @@ export function reportSlowRequest(method: string, path: string, ms: number): voi
   inReporter = true;
   try {
     const msg = `[slow ${slowBucket(ms)}] ${method} ${normalizeApiPath(path)}`.slice(0, MAX_MESSAGE);
-    if (!slowCounts.has(msg) && slowCounts.size >= SLOW_DISTINCT_CAP) return;
-    slowCounts.set(msg, (slowCounts.get(msg) ?? 0) + 1);
+    const route = slowPage(window.location.pathname);
+    const key = `${route} ${msg}`;
+    const seen = slowCounts.get(key);
+    if (seen) seen.n++;
+    else if (slowCounts.size < SLOW_DISTINCT_CAP) slowCounts.set(key, { message: msg, route, n: 1 });
+    else return;
     if (slowTimer === null) {
       slowTimer = window.setTimeout(() => {
         slowTimer = null;

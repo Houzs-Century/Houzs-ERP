@@ -4,7 +4,7 @@ import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
 import { scopeToCompany } from '../lib/companyScope';
 import { soDocOutOfScope } from '../lib/salesScope';
-import { canViewAllSales } from '../lib/houzs-perms';
+import { canViewAllSalesOrders } from '../lib/houzs-perms';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { myDayWindow, oneTracker, type Fix } from '../lib/lorry-km';
 import { roadTrack } from '../lib/gps-road-track';
@@ -63,7 +63,7 @@ async function visibleSo(c: Context<{ Bindings: Env; Variables: Variables }>, do
   if (so.error) return { refused: c.json({ error: 'load_failed', reason: so.error.message }, 500) };
   if (!so.data) return { refused: c.json({ error: 'not_found' }, 404) };
   const head = so.data as { company_id: number; salesperson_id: number | string | null; access_staff_ids: string[] | null; open_to_all: boolean | null };
-  const hidden = await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), { salespersonId: head.salesperson_id, accessStaffIds: head.access_staff_ids, openToAll: head.open_to_all });
+  const hidden = await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c), { salespersonId: head.salesperson_id, accessStaffIds: head.access_staff_ids, openToAll: head.open_to_all });
   return hidden ? { refused: c.json({ error: 'not_found' }, 404) } : { companyId: head.company_id };
 }
 

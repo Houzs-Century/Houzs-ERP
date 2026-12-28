@@ -1,5 +1,5 @@
 /**
- * node --test backend/scripts/lib/spec-chain-guard.test.mjs
+ * npx vitest run --config vitest.light.config.mts scripts/lib/spec-chain-guard.test.mjs
  *
  * Zero dependencies, so it runs on a bare checkout.
  *
@@ -13,7 +13,7 @@
  * right.
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 
 import { classifyPlans, idsOfPlan, ledgerRowsOf, untouchableOf } from "./spec-chain-guard.mjs";
 

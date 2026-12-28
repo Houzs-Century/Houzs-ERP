@@ -42,7 +42,7 @@ export function MobileDeptOverview({
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-      {error && <div style={{ fontSize: 12, color: "var(--err, #b42318)" }}>Couldn&apos;t load the department figures. {error}</div>}
+      {error && <div style={{ fontSize: 12, color: "var(--err, var(--hz-dk-err, #b42318))" }}>Couldn&apos;t load the department figures. {error}</div>}
       {tabs.map((t) => {
         const age = waitingAge(t.oldestUnansweredAt, now);
         return (
@@ -50,7 +50,7 @@ export function MobileDeptOverview({
             key={t.id}
             type="button"
             onClick={() => onOpen(t.id)}
-            style={{ textAlign: "left", background: "#fff", border: "1px solid var(--line)", borderRadius: 12, padding: "11px 13px", fontFamily: "inherit", cursor: "pointer" }}
+            style={{ textAlign: "left", background: "var(--hz-dk-surface, #fff)", border: "1px solid var(--line)", borderRadius: 12, padding: "11px 13px", fontFamily: "inherit", cursor: "pointer" }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 7 }}>
               <span style={{ fontWeight: 700, fontSize: 13.5, color: "var(--ink, #111)" }}>{t.name}</span>

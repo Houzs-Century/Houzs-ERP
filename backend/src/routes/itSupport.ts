@@ -2,6 +2,8 @@
 import { Hono, type Context } from "hono";
 import type { Env } from "../types";
 import type { AuthUser } from "../services/auth";
+import { fileTypeOf } from "../lib/file-content";
+import { isStoreReviewAccount } from "../services/storeReviewGate";
 
 const app = new Hono<{ Bindings: Env }>();
 type Ctx = Context<{ Bindings: Env }>;
@@ -14,12 +16,13 @@ const PRIORITIES = new Set(["urgent", "high", "medium", "low"]);
 const REQUEST_FIELDS = ["title", "description", "type", "priority", "page_url", "module", "occurred_at"] as const;
 const MAX_FILES = 5;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const FILE_KINDS = /^(image\/|video\/mp4$|video\/quicktime$|application\/pdf$)/;
-const isZip = (f: File) => f.name.toLowerCase().endsWith(".zip");
 
 const NOT_CONNECTED = "IT Support is not connected on this system yet. Please tell IT directly for now.";
 const UNREACHABLE = "IT Support could not be reached. Please try again in a moment.";
 const NOT_FOUND = "That IT request could not be found.";
+const REMOVAL_TITLE = "Account removal request";
+const REMOVAL_OPEN = "open,in_progress,on_hold,testing,waiting_reporter";
+const REMOVAL_FAILED = "IT Support did not answer. Your request was not sent.";
 
 type Hub = { base: string; key: string; reporterId: string };
 
@@ -90,13 +93,69 @@ async function readForm(c: Ctx): Promise<{ fields: Record<string, string | undef
   return { fields, files };
 }
 
-function filesRefusal(files: File[]): string | null {
-  if (files.length > MAX_FILES) return `Attach at most ${MAX_FILES} files.`;
+async function checkedFiles(files: File[]): Promise<{ files: File[] } | { refusal: string }> {
+  if (files.length > MAX_FILES) return { refusal: `Attach at most ${MAX_FILES} files.` };
   const big = files.find((f) => f.size > MAX_FILE_BYTES);
-  if (big) return `${big.name} is larger than 10 MB.`;
-  const odd = files.find((f) => !isZip(f) && !FILE_KINDS.test(f.type));
-  return odd ? `${odd.name} is not a picture, an MP4 or MOV video, a PDF or a ZIP.` : null;
+  if (big) return { refusal: `${big.name} is larger than 10 MB.` };
+  const checked: File[] = [];
+  for (const f of files) {
+    const type = fileTypeOf(await f.slice(0, 1024).arrayBuffer());
+    if (!type || (type === "application/zip" && !f.name.toLowerCase().endsWith(".zip"))) {
+      return { refusal: `${f.name} is not a picture, an MP4 or MOV video, a PDF or a ZIP. Choose another file.` };
+    }
+    checked.push(new File([f], f.name, { type }));
+  }
+  return { files: checked };
 }
+
+async function openRemovalSince(hub: Hub): Promise<string | null> {
+  const res = await hubFetch(hub, `/tickets?status=${REMOVAL_OPEN}`);
+  const body = (await res.json()) as { tickets?: { title?: string; created_at?: string }[] };
+  if (!res.ok || !Array.isArray(body.tickets)) throw new Error(`hub answered ${res.status}`);
+  return body.tickets.find((t) => t.title === REMOVAL_TITLE)?.created_at ?? null;
+}
+
+function removalFailed(c: Ctx, err: unknown) {
+  console.warn("[it-support] account removal:", err instanceof Error ? err.message : String(err));
+  return c.json({ error: REMOVAL_FAILED }, 502);
+}
+
+app.get("/account-removal", async (c) => {
+  if (isStoreReviewAccount(c.env, c.get("user") as AuthUser)) return c.json({ sentAt: null });
+  const hub = hubFor(c);
+  if (hub instanceof Response) return hub;
+  try {
+    return c.json({ sentAt: await openRemovalSince(hub) });
+  } catch (err) {
+    return removalFailed(c, err);
+  }
+});
+
+app.post("/account-removal", async (c) => {
+  if (isStoreReviewAccount(c.env, c.get("user") as AuthUser)) return c.json({ sentAt: new Date().toISOString() }, 201);
+  const hub = hubFor(c);
+  if (hub instanceof Response) return hub;
+  const user = c.get("user") as AuthUser;
+  if (user.impersonator) return c.json({ error: "Stop signing in as this member first. Only they can ask for their account to be removed." }, 403);
+  try {
+    const open = await openRemovalSince(hub);
+    if (open) return c.json({ sentAt: open });
+    const name = user.name?.trim() || user.email;
+    const out = new FormData();
+    out.set("title", REMOVAL_TITLE);
+    out.set("description", `${name} (${user.email}) asks for their Houzs ERP account to be removed. Please contact them. Nothing has been deleted or switched off.`);
+    out.set("type", "development");
+    out.set("priority", "medium");
+    out.set("reporter_name", name);
+    out.set("reporter_email", user.email);
+    if (user.department_name) out.set("reporter_department", user.department_name);
+    const res = await hubFetch(hub, "/tickets", { method: "POST", body: out });
+    if (!res.ok) throw new Error(`hub answered ${res.status}`);
+    return c.json({ sentAt: new Date().toISOString() }, 201);
+  } catch (err) {
+    return removalFailed(c, err);
+  }
+});
 
 app.get("/status", (c) => {
   const hub = hubFor(c);
@@ -134,10 +193,10 @@ app.post("/tickets", async (c) => {
   const input = await readForm(c);
   if (!input) return c.json({ error: "That could not be read. Please fill in the form and send it again." }, 400);
   if (!input.fields.title?.trim()) return c.json({ error: "Say in a few words what the problem is." }, 400);
-  if (input.fields.type && !TYPES.has(input.fields.type)) return c.json({ error: "Choose what kind of request this is." }, 400);
-  if (input.fields.priority && !PRIORITIES.has(input.fields.priority)) return c.json({ error: "Choose how urgent this is." }, 400);
-  const badFiles = filesRefusal(input.files);
-  if (badFiles) return c.json({ error: badFiles }, 400);
+  if (input.fields.type && !TYPES.has(input.fields.type)) return c.json({ error: "Choose what kind of request this is: bug or development." }, 400);
+  if (input.fields.priority && !PRIORITIES.has(input.fields.priority)) return c.json({ error: "Choose how urgent this is: urgent, high, medium or low." }, 400);
+  const attached = await checkedFiles(input.files);
+  if ("refusal" in attached) return c.json({ error: attached.refusal }, 400);
 
   const user = c.get("user");
   const out = new FormData();
@@ -150,7 +209,7 @@ app.post("/tickets", async (c) => {
   if (user.department_name) out.set("reporter_department", user.department_name);
   const agent = c.req.header("User-Agent");
   if (agent) out.set("user_agent", agent.slice(0, 500));
-  for (const f of input.files) out.append("files", f, f.name);
+  for (const f of attached.files) out.append("files", f, f.name);
 
   return relay(c, hubFetch(hub, "/tickets", { method: "POST", body: out }), null);
 });
@@ -164,12 +223,12 @@ app.post("/tickets/:code/replies", async (c) => {
   if (!input) return c.json({ error: "That could not be read. Please write your reply and send it again." }, 400);
   const body = (input.fields.body ?? "").trim();
   if (!body && input.files.length === 0) return c.json({ error: "Write a reply or attach a file." }, 400);
-  const badFiles = filesRefusal(input.files);
-  if (badFiles) return c.json({ error: badFiles }, 400);
+  const attached = await checkedFiles(input.files);
+  if ("refusal" in attached) return c.json({ error: attached.refusal }, 400);
 
   const out = new FormData();
   if (body) out.set("body", body);
-  for (const f of input.files) out.append("files", f, f.name);
+  for (const f of attached.files) out.append("files", f, f.name);
   return relay(
     c,
     hubFetch(hub, `/tickets/${code}/replies`, { method: "POST", body: out }),

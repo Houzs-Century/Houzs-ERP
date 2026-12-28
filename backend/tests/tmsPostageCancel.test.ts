@@ -20,6 +20,13 @@ function balances(): Row[] {
 }
 function client() {
   const sb = fakeSb(tables, {}, [], [], null);
+  sb.rpcHandlers.fn_return_do_units_at_cost = (a) => {
+    tables.inventory_movements!.push({
+      company_id: 1, movement_type: 'IN', warehouse_id: a.p_warehouse_id, item_code: a.p_product_code, variant_key: a.p_variant_key, batch_no: a.p_batch_no,
+      qty: a.p_qty, correction_seq: a.p_correction_seq, source_doc_type: 'DO', source_doc_id: a.p_do_id, notes: a.p_notes,
+    });
+    return null;
+  };
   const from = sb.from;
   sb.from = (t: string) => {
     if (t === 'inventory_balances') tables.inventory_balances = balances();

@@ -1,5 +1,9 @@
 # AutoCount → ERP 重同步手册(RUNBOOK)
 
+> **2026-12-26: the one-time buttons and scripts named below were removed** after their last run in
+> September. If a round is ever needed again, take them back from the commit before
+> `chore/remove-spent-one-time-tools` (`git log --diff-filter=D -- .github/workflows`), and re-check each one first.
+
 > 目的:账本安静后,把 AutoCount 期间的全部变化**更新式**同步进 ERP,并验证到
 > 三个 0(库存 0 差、字段 0 差、状态真嫌疑 0)。首次全程见
 > 2026-08-28 重导流水账(§4j–4l,已删除,见 git 历史);本手册是它的可执行蒸馏。

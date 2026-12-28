@@ -78,7 +78,7 @@ export const LoadingList = () => {
       <PageHeader
         eyebrow="Warehouse"
         title="Loading List"
-        description="Delivery orders waiting to load — what is on each, where it goes, and which lorry takes it. Scan the printed delivery order to confirm loading."
+        info="Delivery orders waiting to load — what is on each, where it goes, and which lorry takes it. Scan the printed delivery order to confirm loading."
       />
 
       <div className="flex flex-wrap items-center gap-3">
@@ -109,13 +109,13 @@ export const LoadingList = () => {
 
       {listQ.isLoading && (
         <div className="flex items-center gap-2 rounded-md border border-line bg-surface px-4 py-6 text-sm">
-          <Loader2 size={16} className="animate-spin" /> Loading the queue…
+          <Loader2 size={16} className="animate-spin" /> Loading the list…
         </div>
       )}
 
       {listQ.isError && (
         <div className="rounded-md border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-900 dark:text-red-300">
-          Could not load the queue. Refresh, or tell the dispatcher if it keeps failing.
+          Could not load the list. Refresh, or tell the dispatcher if it keeps failing.
         </div>
       )}
 

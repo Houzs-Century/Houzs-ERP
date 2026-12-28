@@ -5,7 +5,7 @@ import type { User } from '@supabase/supabase-js';
 import { fakeSb, type Row } from '../lib/fake-postgrest';
 import type { Env, Variables } from '../env';
 
-const sb = fakeSb({
+const sb = fakeSb({ warehouses: [{ id: 'loc-1', company_id: 1 }],
   purchase_orders: [],
   purchase_order_items: [],
   grns: [],

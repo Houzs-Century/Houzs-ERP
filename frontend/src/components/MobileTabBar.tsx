@@ -11,7 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
-import { useNotifications } from "../hooks/useNotifications";
+import { useTodoCount } from "../hooks/useTodoCount";
 import { NAV_TABS, type NavTab } from "./Sidebar";
 import { collapsedEntryTo, makeNavFilter } from "./navFilter";
 import { readLastReport } from "../pages/scm-v2/reports/lastReport";
@@ -40,7 +40,7 @@ export function MobileTabBar() {
     { to: "/scm/sales-orders", label: "SO", icon: Receipt },
   ];
   const rightTabs: Tab[] = [
-    { to: "/notifications", label: "Inbox", icon: Bell },
+    { to: "/notifications", label: "Notifications", icon: Bell },
     { to: "/profile", label: "Profile", icon: LayoutDashboard },
   ];
 
@@ -172,7 +172,7 @@ function BottomTab({ tab }: { tab: Tab }) {
 function MenuModal({ onClose }: { onClose: () => void }) {
   const { can, pageAccess, user } = useAuth();
   const navigate = useNavigate();
-  const notifs = useNotifications();
+  const todoCount = useTodoCount().total;
 
   const filterTab = makeNavFilter({ user, can, pageAccess });
 
@@ -278,10 +278,10 @@ function MenuModal({ onClose }: { onClose: () => void }) {
             renderCard(
               {
                 to: "/notifications",
-                label: "Inbox",
+                label: "Notifications",
                 icon: Bell,
               },
-              notifs.totalUnread,
+              todoCount,
             )}
 
           {visibleTabs.map((t) => {

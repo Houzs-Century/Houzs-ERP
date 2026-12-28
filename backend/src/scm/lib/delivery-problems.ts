@@ -20,6 +20,7 @@
 
 import type { Env } from '../env';
 import { postPersonalNotice } from '../../services/personalNotice';
+import { demoCompanyCheck } from '../../services/demoCompany';
 import { rosterCompaniesSql } from '../../lib/announcementAudience';
 import { ASSR_TERMINAL_STAGES, assrOpenStageSql } from '../../services/assrStages';
 import { loadProblemReasons, problemReasonLabel, type ProblemReason } from './delivery-problem-reasons';
@@ -136,12 +137,13 @@ export function problemNotice(p: {
 export async function notifyDeliveryProblem(
   env: Env,
   p: {
-    companyId: number | null; doNumber: string | null; soDocNo: string | null; customer: string | null;
+    issueId: string; companyId: number | null; doNumber: string | null; soDocNo: string | null; customer: string | null;
     kinds: readonly string[]; reasons: readonly ProblemReason[]; note: string | null;
     reporterId: number | null; holds: boolean;
   },
 ): Promise<void> {
   try {
+    if ((await demoCompanyCheck(env, p.companyId)) !== 'real') return;
     const userIds = (await problemRecipients(env, p.companyId)).filter((id) => id !== p.reporterId);
     if (userIds.length === 0) return;
     let reporter: string | null = null;
@@ -154,7 +156,7 @@ export async function notifyDeliveryProblem(
       doNumber: p.doNumber, soDocNo: p.soDocNo, customer: p.customer, note: p.note, reporter, holds: p.holds,
       labels: p.kinds.map((k) => problemReasonLabel(k, p.reasons)),
     });
-    await postPersonalNotice(env, { userIds, category: 'WARNING', source: PROBLEM_NOTICE_SOURCE, expiresDays: 7, ...notice });
+    await postPersonalNotice(env, { userIds, category: 'WARNING', source: `${PROBLEM_NOTICE_SOURCE}:${p.companyId ?? ""}:${p.issueId}`, expiresDays: 7, ...notice });
   } catch (e) {
     // eslint-disable-next-line no-console -- best-effort notice: the log is the trail
     console.error('[delivery-problem] notice not sent:', (e as Error).message);

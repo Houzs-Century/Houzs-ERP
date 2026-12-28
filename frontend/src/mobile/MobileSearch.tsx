@@ -29,9 +29,8 @@ import "./mobile.css";
  *   - product     → products module list
  *   - user        → members module list
  *
- * The five SCM documents (purchase order, GRN, delivery order, sales invoice,
- * purchase invoice) have no mobile screen, so they are listed READ-ONLY rather
- * than dropped — see the TYPE_LABEL block for what dropping them cost.
+ * Documents and masters with no phone screen open their computer page inside
+ * the phone frame.
  */
 
 /** Typed navigation intent emitted when a hit is tapped. The shell decides
@@ -44,7 +43,8 @@ export type SearchNav =
   | { kind: "assr_case"; id: string }
   | { kind: "product"; id: string }
   | { kind: "user"; id: string }
-  | { kind: "ds_number"; dsNo: string };
+  | { kind: "ds_number"; dsNo: string }
+  | { kind: "page"; to: string };
 
 const dm = (d: string | null | undefined): string => {
   if (!d) return "";
@@ -79,32 +79,32 @@ const TYPE_LABEL: Record<SearchHitType, string> = {
 };
 const TYPE_ORDER = Object.keys(TYPE_LABEL) as SearchHitType[];
 const TYPE_COLOR: Record<SearchHitType, string> = {
-  sales_order: "#16695f",
-  purchase_order: "#b76b00",
-  grn: "#2f5d4f",
-  delivery_order: "#16695f",
-  sales_invoice: "#16695f",
-  purchase_invoice: "#b76b00",
-  credit_note: "#16695f",
-  receipt: "#2f5d4f",
-  payment_voucher: "#b76b00",
-  delivery_return: "#16695f",
-  pc_order: "#b76b00",
-  pc_receive: "#2f5d4f",
-  pc_return: "#b76b00",
-  consignment_order: "#16695f",
-  consignment_note: "#16695f",
-  consignment_return: "#16695f",
-  ds_number: "#4b6b86",
-  supplier: "#b76b00",
-  customer: "#16695f",
-  project: "#2f8a5b",
-  assr_case: "#a16a2e",
-  product: "#4b6b86",
-  user: "#7a5c86",
+  sales_order: "var(--hz-dk-primary, #16695f)",
+  purchase_order: "var(--hz-dk-accent, #b76b00)",
+  grn: "var(--hz-dk-primary, #2f5d4f)",
+  delivery_order: "var(--hz-dk-primary, #16695f)",
+  sales_invoice: "var(--hz-dk-primary, #16695f)",
+  purchase_invoice: "var(--hz-dk-accent, #b76b00)",
+  credit_note: "var(--hz-dk-primary, #16695f)",
+  receipt: "var(--hz-dk-primary, #2f5d4f)",
+  payment_voucher: "var(--hz-dk-accent, #b76b00)",
+  delivery_return: "var(--hz-dk-primary, #16695f)",
+  pc_order: "var(--hz-dk-accent, #b76b00)",
+  pc_receive: "var(--hz-dk-primary, #2f5d4f)",
+  pc_return: "var(--hz-dk-accent, #b76b00)",
+  consignment_order: "var(--hz-dk-primary, #16695f)",
+  consignment_note: "var(--hz-dk-primary, #16695f)",
+  consignment_return: "var(--hz-dk-primary, #16695f)",
+  ds_number: "var(--hz-dk-learning, #4b6b86)",
+  supplier: "var(--hz-dk-accent, #b76b00)",
+  customer: "var(--hz-dk-primary, #16695f)",
+  project: "var(--hz-dk-synced, #2f8a5b)",
+  assr_case: "var(--hz-dk-accent, #a16a2e)",
+  product: "var(--hz-dk-learning, #4b6b86)",
+  user: "var(--hz-dk-learning, #7a5c86)",
 };
 
-function navFor(hit: SearchHit): SearchNav | null {
+function navFor(hit: SearchHit): SearchNav {
   switch (hit.type) {
     case "sales_order":
       return { kind: "sales_order", docNo: String(hit.id) };
@@ -135,7 +135,7 @@ function navFor(hit: SearchHit): SearchNav | null {
     case "consignment_return":
     case "supplier":
     case "customer":
-      return null;
+      return { kind: "page", to: hit.link };
   }
 }
 
@@ -211,12 +211,12 @@ export function MobileSearch({
           <div role="status" aria-live="polite" style={{ padding: "30px 0", textAlign: "center", color: "var(--mut2)", fontSize: 12.5 }}>Searching for “{term}”…</div>
         )}
         {error && (
-          <div role="alert" style={{ margin: "8px 0", borderRadius: 10, border: "1px solid #e6c3c3", background: "var(--hz-dk-err-bg, #fbeded)", padding: "10px 12px", fontSize: 12, color: "var(--red)" }}>
+          <div role="alert" style={{ margin: "8px 0", borderRadius: 10, border: "1px solid var(--hz-dk-err-line, #e6c3c3)", background: "var(--hz-dk-err-bg, #fbeded)", padding: "10px 12px", fontSize: 12, color: "var(--red)" }}>
             Couldn't search right now. Please try again.
           </div>
         )}
         {degradedNotice && !error && (
-          <div role="alert" style={{ margin: "8px 0", borderRadius: 10, border: "1px solid #e0cba8", background: "var(--hz-dk-warning-bg, #fdf6e9)", padding: "10px 12px", fontSize: 12, color: "var(--ink, #2b2b2b)" }}>
+          <div role="alert" style={{ margin: "8px 0", borderRadius: 10, border: "1px solid var(--hz-dk-warning-line, #e0cba8)", background: "var(--hz-dk-warning-bg, #fdf6e9)", padding: "10px 12px", fontSize: 12, color: "var(--ink, #2b2b2b)" }}>
             {degradedNotice}
           </div>
         )}
@@ -260,7 +260,7 @@ export function MobileSearch({
                   </>
                 );
                 const cardStyle = { textAlign: "left" as const, padding: "11px 13px", borderLeft: `4px solid ${TYPE_COLOR[hit.type]}`, fontFamily: "inherit" };
-                return nav ? (
+                return (
                   <button
                     key={`${hit.type}-${hit.id}`}
                     className="card"
@@ -269,13 +269,6 @@ export function MobileSearch({
                   >
                     {body}
                   </button>
-                ) : (
-                  <div key={`${hit.type}-${hit.id}`} className="card" style={{ ...cardStyle, opacity: 0.82 }}>
-                    {body}
-                    <div style={{ marginTop: 5, fontSize: 10, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--mut2)" }}>
-                      Open on desktop
-                    </div>
-                  </div>
                 );
               })}
             </div>

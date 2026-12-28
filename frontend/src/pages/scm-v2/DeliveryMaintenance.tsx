@@ -64,7 +64,6 @@ export const DeliveryMaintenance = () => {
       <PageHeader
         eyebrow="Reference data"
         title="Coverage & Fleet"
-        description="Lorries, crews, where each lorry is now, building rules, regions and places."
       />
       <div role="tablist" aria-label="Coverage and fleet" className="flex gap-1 overflow-x-auto border-b border-border">
         {TABS.map((t) => (

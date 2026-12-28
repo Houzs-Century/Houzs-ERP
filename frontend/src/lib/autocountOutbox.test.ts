@@ -185,7 +185,7 @@ describe("acHeadline — the owner's question, answered in one line", () => {
   });
 
   it("distinguishes an empty queue from a healthy one", () => {
-    expect(acHeadline(payload()).text).toContain("nothing has ever been queued");
+    expect(acHeadline(payload()).text).toContain("nothing has ever been waiting");
   });
 
   it("counts the not-accepted and held-back together as one plain line", () => {
@@ -252,7 +252,7 @@ describe("acHeadline — the owner's question, answered in one line", () => {
 
   it("does not report an unfinished count as an empty queue", () => {
     const h = acHeadline(payload({ counts_complete: false }));
-    expect(h.text).not.toContain("nothing has ever been queued");
+    expect(h.text).not.toContain("nothing has ever been waiting");
   });
 });
 
@@ -293,7 +293,7 @@ describe("acWritebackLine — the switch, without the setting it lives in", () =
     expect(line).not.toContain("switched off");
     const h = acHeadline(payload({ writeback: { value: "1", on: null, scope: "1" } }));
     expect(h.text).toContain("could not be established");
-    expect(h.text).not.toContain("queues nothing");
+    expect(h.text).not.toContain("sends nothing");
   });
 });
 
@@ -543,7 +543,7 @@ describe("the page opens on what is stuck", () => {
     });
     expect(acEmptyLine(healthy, "attention")).toMatch(/Nothing needs your attention/);
     expect(acEmptyLine(healthy, "sent")).toMatch(/Try another status/);
-    expect(acEmptyLine(payload(), "attention")).toMatch(/Nothing has ever been queued/);
+    expect(acEmptyLine(payload(), "attention")).toMatch(/Nothing has been sent to AutoCount/);
   });
 });
 

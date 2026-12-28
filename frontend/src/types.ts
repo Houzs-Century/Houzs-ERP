@@ -479,7 +479,7 @@ export interface AuthUser {
   department_id?: number | null;
   department_name?: string | null;
   position_capabilities?: string[];
-  position_policy?: { cohort?: string | null; can_move_money?: number | boolean | null } | null;
+  position_policy?: { cohort?: string | null; can_move_money?: number | boolean | null; is_fleet?: number | boolean | null } | null;
   /** The member page's "Can open projects" tick (owner 2026-12-10). Absent
    *  reads as no: auth/salesAccess canCreateEvent. */
   can_create_projects?: boolean;
@@ -490,6 +490,7 @@ export interface TeamMember {
   email: string;
   name: string | null;
   status: "invited" | "active" | "disabled";
+  invite_expired?: boolean;
   status_reason?: string | null;
   role_id: number;
   role_name: string;
@@ -517,6 +518,7 @@ export interface TeamMember {
   email_alias?: string | null;
   /** "Can open projects" (owner 2026-12-10); absent reads as no. */
   can_create_projects?: boolean;
+  can_view_other_sales?: boolean;
 }
 
 export interface Department {
@@ -550,12 +552,10 @@ export interface Invitation {
   email: string;
   role_id: number;
   role_name: string;
-  token: string;
   expires_at: string;
   created_at: string;
   accepted_at: string | null;
   invited_by_email: string | null;
-  invite_url?: string;
   email_status?: string | null;
   emailed_at?: string | null;
 }

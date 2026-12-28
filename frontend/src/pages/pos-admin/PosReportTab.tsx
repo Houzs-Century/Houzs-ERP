@@ -3,11 +3,12 @@ import { Download, Printer } from "lucide-react";
 import { useToast } from "../../hooks/useToast";
 import { cn } from "../../lib/utils";
 import { fmtSen } from "../../../../shared/src/vendor/shared/format";
-import { reportHtml, reportRows, rmCell, type ReportTotals } from "../../vendor/shared/pos-report";
+import { reportHtml, reportRows, rmCell, summaryCsv, type ReportTotals } from "../../vendor/shared/pos-report";
 import { POS_PAYMENT_METHODS, posMethodLabel } from "../../vendor/shared/pos-vocabulary";
 import { DateField } from "../../vendor/scm/components/DateField";
 import { useAdminEvents, useSalesReport, type ReportFilter, type ReportResponse } from "./posAdminApi";
 import { Empty, Field, Table, errText, ghostBtn, inputCls, td, th } from "./posAdminUi";
+import { XLSX_FONT } from "../../vendor/scm/lib/xlsx-font";
 
 const EMPTY: ReportFilter = { project_id: null, from: "", to: "", terminal: "", salesman: "", status: "" };
 
@@ -22,9 +23,18 @@ export function reportXlsxRows(title: string, t: ReportTotals, stockLeft: Partia
 }
 
 async function exportXlsx(res: ReportResponse, title: string): Promise<void> {
-  const writeXlsxFile = (await import("write-excel-file")).default;
+  const writeXlsxFile = (await import("write-excel-file/browser")).default;
   const rows = reportXlsxRows(title, res.totals, res.stock_left).map((r) => r.map((c) => (typeof c === "number" ? { value: c, type: Number } : { value: c, type: String })));
-  await writeXlsxFile(rows, { fileName: `POS_Sales_Report_${title.replace(/[^A-Za-z0-9]+/g, "_").slice(0, 40)}.xlsx`, columns: [{ width: 26 }, { width: 28 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 12 }] });
+  await writeXlsxFile(rows, { columns: [{ width: 26 }, { width: 28 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 12 }] }, XLSX_FONT).toFile(`POS_Sales_Report_${title.replace(/[^A-Za-z0-9]+/g, "_").slice(0, 40)}.xlsx`);
+}
+
+function downloadCsv(title: string, t: ReportTotals): void {
+  const url = URL.createObjectURL(new Blob(["\uFEFF", summaryCsv(title, t)], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `POS_Sales_Report_${title.replace(/[^A-Za-z0-9]+/g, "_").slice(0, 40)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 function Kpi({ label, value, sub }: { label: string; value: string; sub?: string }) {
@@ -91,11 +101,12 @@ export function PosReportTab() {
         </Field>
         <span className="ml-auto flex gap-1">
           <button type="button" className={ghostBtn} disabled={!d || busy} onClick={() => void doExcel()}><Download size={11} /> Export Excel</button>
+          <button type="button" className={ghostBtn} disabled={!d} onClick={() => { if (d && t) downloadCsv(title, t); }}><Download size={11} /> Download CSV</button>
           <button type="button" className={ghostBtn} disabled={!d} onClick={doPdf}><Printer size={11} /> Export PDF</button>
         </span>
       </div>
       {report.error && <div className="mb-2 rounded-md border border-err/40 bg-err/5 p-2 text-[11px] text-err">{report.error}</div>}
-      {linked.length === 0 && events.data && <Empty>Link an event to POS first (Events tab); the report reads that event's synced bills.</Empty>}
+      {linked.length === 0 && events.data && <Empty>Link an event to POS first (Events tab); the report reads the bills the tills have sent for that event.</Empty>}
       {report.loading && !d && linked.length > 0 && <div className="text-[11px] text-ink-muted">Loading report…</div>}
       {d && t && (
         <>

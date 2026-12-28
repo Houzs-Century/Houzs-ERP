@@ -2,7 +2,7 @@ import { useMailVisibility } from "../pages/MailCenter/mail-sidebar";
 import { LEVEL_LABEL, REACH_LABEL } from "../pages/MailCenter/mail-personal";
 import { useMailClaim } from "../pages/MailCenter/mail-claim";
 
-const field = { width: "100%", boxSizing: "border-box", padding: "8px 10px", borderRadius: 10, border: "1px solid #d9ddd5", fontSize: 13, background: "var(--hz-c-surface)" } as const;
+const field = { width: "100%", boxSizing: "border-box", padding: "8px 10px", borderRadius: 10, border: "1px solid var(--hz-dk-border, #d9ddd5)", fontSize: 13, background: "var(--hz-c-surface)" } as const;
 
 /** HC-0157 A, phone side of ClaimMyAddress in pages/MailCenter/mail-sidebar.tsx. */
 function MobileClaimAddress() {
@@ -23,7 +23,7 @@ function MobileClaimAddress() {
     <div style={box}>
       <div style={{ fontSize: 11, fontWeight: 700, color: "var(--mut)", marginBottom: 4 }}>Claim my address</div>
       {claim.rejected && (
-        <div style={{ marginBottom: 6, color: "#b42318" }}>
+        <div style={{ marginBottom: 6, color: "var(--hz-dk-err, #b42318)" }}>
           {claim.rejected.address} was not approved: {claim.rejected.reason}. Pick another.
         </div>
       )}
@@ -55,7 +55,7 @@ function MobileClaimAddress() {
           ))}
         </select>
       )}
-      {(claim.problem ?? claim.error) && <div style={{ marginTop: 6, color: "#b42318" }}>{claim.problem ?? claim.error}</div>}
+      {(claim.problem ?? claim.error) && <div style={{ marginTop: 6, color: "var(--hz-dk-err, #b42318)" }}>{claim.problem ?? claim.error}</div>}
       <button
         type="button"
         className="btn"

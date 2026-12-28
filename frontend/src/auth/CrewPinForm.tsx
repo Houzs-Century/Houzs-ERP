@@ -1,5 +1,9 @@
 import { useState } from "react";
 import { useAuth } from "./AuthContext";
+import { inPhoneApp } from "../lib/nativeSession";
+import { canOpenAgain, signInStepMessage } from "./loginErrors";
+import { SignInError } from "./SignInError";
+import { useSignInStep } from "./useSignInStep";
 
 
 export const CREW_LOGIN_PREFIX = "EMP-";
@@ -16,34 +20,33 @@ export function CrewPinForm({
   onTotp,
   onBack,
 }: {
-  onTotp: (challenge: string) => void;
+  onTotp: (challenge: string, remember: boolean) => void;
   onBack: () => void;
 }) {
   const { pinLogin } = useAuth();
   const [code, setCode] = useState("");
   const [pin, setPin] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const ready = /^\d/.test(code) && pin.length === CREW_PIN_LENGTH && !busy;
+  const [remember, setRemember] = useState(() => inPhoneApp());
+  const { busy, err, accepted, run, edited } = useSignInStep();
+  const ready = (accepted || (/^\d/.test(code) && pin.length === CREW_PIN_LENGTH)) && !busy;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!ready) return;
-    setErr(null);
-    setBusy(true);
-    try {
-      const res = await pinLogin(`${CREW_LOGIN_PREFIX}${code}`, pin);
-      if (res.kind === "totp") onTotp(res.challenge);
-    } catch (e) {
-      setPin("");
-      setErr(e instanceof Error && e.message ? e.message : "Could not sign in. Try again.");
-    } finally {
-      setBusy(false);
-    }
+    await run(
+      async () => {
+        const res = await pinLogin(`${CREW_LOGIN_PREFIX}${code}`, pin, remember);
+        if (res.kind === "totp") onTotp(res.challenge, remember);
+      },
+      (e) => {
+        if (!canOpenAgain(e)) setPin("");
+        return signInStepMessage(e, "Could not sign in. Try again.");
+      },
+    );
   }
 
   const box =
-    "h-11 w-full rounded-md border border-border bg-surface px-3 text-[15px] text-ink outline-none focus:border-accent";
+    "h-11 w-full rounded-md border border-border bg-surface px-3 text-[16px] text-ink outline-none focus:border-accent";
 
   return (
     <form onSubmit={submit} className="space-y-4" aria-label="Crew sign-in">
@@ -52,7 +55,7 @@ export function CrewPinForm({
           Staff code
         </label>
         <div className="flex items-stretch">
-          <span className="flex items-center rounded-l-md border border-r-0 border-border bg-surface-2 px-3 font-mono text-[15px] text-ink-secondary">
+          <span className="flex items-center rounded-l-md border border-r-0 border-border bg-surface-2 px-3 font-mono text-[16px] text-ink-secondary">
             {CREW_LOGIN_PREFIX}
           </span>
           <input
@@ -63,7 +66,10 @@ export function CrewPinForm({
             autoComplete="username"
             placeholder="0042"
             value={code}
-            onChange={(e) => setCode(crewCodeInput(e.target.value))}
+            onChange={(e) => {
+              setCode(crewCodeInput(e.target.value));
+              edited();
+            }}
             autoFocus
             required
           />
@@ -82,24 +88,32 @@ export function CrewPinForm({
           autoComplete="current-password"
           placeholder="••••••"
           value={pin}
-          onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, CREW_PIN_LENGTH))}
+          onChange={(e) => {
+            setPin(e.target.value.replace(/\D/g, "").slice(0, CREW_PIN_LENGTH));
+            edited();
+          }}
           required
         />
         <div className="mt-1 text-[11px] text-ink-muted">
           Forgot your PIN? Ask the office to set a new one.
         </div>
       </div>
-      {err && (
-        <div role="alert" className="text-[11px] text-err">
-          {err}
-        </div>
-      )}
+      <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] text-ink-muted">
+        <input
+          type="checkbox"
+          checked={remember}
+          onChange={(e) => setRemember(e.target.checked)}
+          className="h-4 w-4 accent-accent"
+        />
+        Remember me
+      </label>
+      {err && <SignInError>{err}</SignInError>}
       <button
         type="submit"
         disabled={!ready}
         className="h-11 w-full rounded-md bg-accent text-[14px] font-medium text-white disabled:opacity-50"
       >
-        {busy ? "Signing in…" : "Sign in"}
+        {busy ? "Signing in…" : accepted ? "Try again" : "Sign in"}
       </button>
       <div className="text-center">
         <button

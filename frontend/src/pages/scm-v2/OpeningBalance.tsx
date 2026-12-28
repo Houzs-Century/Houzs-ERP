@@ -233,7 +233,7 @@ const PartiesTab = ({ side, parties, locked, openingDate }: { side: 'creditors' 
   return (
     <div className={css.view}>
       <div className={css.viewHead}>
-        <span className={sp.hint}>{side === 'creditors' ? 'Each supplier by its opening bills and credits — AutoCount\'s creditor aging at the opening day.' : 'Each other debtor by its opening bills and credits.'} Click a row for its papers.</span>
+        <span className={sp.hint}>{side === 'creditors' ? 'Each supplier by its opening bills and credits — AutoCount\'s creditor aging at the opening day.' : 'Each other debtor by its opening bills and credits.'}</span>
         {!locked && <button type="button" className={sp.btn} onClick={() => setAdding(true)}><Plus size={14} /> Add a paper</button>}
       </div>
       <DataTable<OpeningParty>
@@ -392,7 +392,7 @@ const StockTab = ({ stock, locked }: { stock: { buckets: Partial<Record<OpeningB
   return (
     <div className={css.view}>
       <div className={css.viewHead}>
-        <span className={sp.hint}>The stock the books opened with, per bucket — the first month&apos;s P&amp;L opens on it; from then on the closing stock is the stock engine&apos;s.</span>
+        <span className={sp.hint}>The stock the books opened with, for each stock group — the first month&apos;s P&amp;L opens on it; from then on the closing stock is the stock engine&apos;s.</span>
         {!locked && (draft
           ? (
             <span className={css.viewActs}>
@@ -404,7 +404,7 @@ const StockTab = ({ stock, locked }: { stock: { buckets: Partial<Record<OpeningB
       </div>
       <div className={`${sp.scroll} ${css.stockTable}`}>
         <table className={sp.table}>
-          <thead><tr><th>Bucket</th><th>Account</th><th className={sp.num}>Opening stock</th></tr></thead>
+          <thead><tr><th>Stock group</th><th>Account</th><th className={sp.num}>Opening stock</th></tr></thead>
           <tbody>
             {OPENING_BUCKETS.map(([b, label]) => (
               <tr key={b}>

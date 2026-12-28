@@ -902,7 +902,7 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
               </Button>
               {!existing && (
                 <Button variant="ghost" size="md" onClick={addRekey}
-                  title="Take a piece out of its old bucket and bring it back in with its full variant, at the same cost">
+                  title="Take a piece out of its old variant and bring it back in with its full variant, at the same cost">
                   Re-key variant
                 </Button>
               )}

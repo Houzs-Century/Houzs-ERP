@@ -15,7 +15,8 @@
    company's lines are split is a read of its own, the Department P&L's Actual
    over 3 months. Actual beside the forecast (owner 2026-12-22): each month's
    forecast as kept, what each supplier billed and the P&L month by month, read
-   only while it shows. */
+   only while it shows; what is typed on a month gone by (owner 2026-12-23) is in
+   the grid's read and write, the kept one stays as it was. */
 import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
@@ -26,6 +27,7 @@ import {
   type DepartmentMonth, type ForecastTeam, type SupplierGrid, type SupplierPurchases, type TypedGrid, type TypedLine,
 } from '../../shared/forecast-pnl';
 import type { DepartmentShares } from '../../shared/forecast-departments';
+import type { PastForecast } from '../../shared/forecast-past';
 import type { LayoutItem } from './report-layout';
 import type { AutoInputs, AutoRevenueMonth, DriverGrid } from '../../shared/forecast-auto';
 
@@ -39,6 +41,7 @@ export type ForecastResponse = {
   months: ForecastGrid;
   suppliers?: SupplierGrid;
   departments?: DepartmentGrid;
+  past?: PastForecast;
   drivers?: DriverGrid;
   autoFill?: Record<string, boolean>;
   auto?: ForecastAuto;
@@ -59,8 +62,11 @@ export type ForecastDepartmentsResponse = { departments: ForecastDepartments | n
 /** How Actual is split by department: the Department P&L's Actual over the last 3 whole months, and G&A's HQ teams' part of its payroll. */
 export type ForecastActualDepartmentsResponse = { departments: DepartmentShares; teams?: ForecastTeam[] };
 
-/** What Save sends: the whole grid, its supplier figures, what is typed for one department, its typed drivers and each month's switch. */
-export type ForecastSave = { months: ForecastGrid; suppliers: SupplierGrid; departments: DepartmentGrid; drivers: DriverGrid; autoFill: Record<string, boolean> };
+/** What Save sends: the whole grid from this month on, its supplier figures, what is typed for one department, its typed drivers
+    and each month's switch; `past`, the months gone by that changed, each whole — left out where none did. */
+export type ForecastSave = {
+  months: ForecastGrid; suppliers: SupplierGrid; departments: DepartmentGrid; drivers: DriverGrid; autoFill: Record<string, boolean>; past?: PastForecast;
+};
 
 const KEY = 'forecast-pnl';
 
@@ -72,7 +78,8 @@ export const useForecast = (enabled: boolean) => useQuery({
   enabled,
 });
 
-/** PUT the whole grid: every month sent is kept as sent, with its supplier and department figures; every month absent is removed. */
+/** PUT the whole grid: every month sent is kept as sent, with its supplier and department figures; every month ahead that is
+    absent is removed, one gone by stays. */
 export const useSaveForecast = () => {
   const qc = useQueryClient();
   return useMutation({
@@ -81,6 +88,7 @@ export const useSaveForecast = () => {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: [KEY] });
       void qc.invalidateQueries({ queryKey: ['finance-dashboard'] });
+      void qc.invalidateQueries({ queryKey: ['report-pnl-views'] });
       void qc.invalidateQueries({ queryKey: ['report-rp-forecast'] });
     },
   });

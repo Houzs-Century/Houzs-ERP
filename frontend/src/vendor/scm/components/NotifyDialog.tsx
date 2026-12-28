@@ -36,7 +36,7 @@ const titleStyle: CSSProperties = {
   fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 'var(--fs-18, 18px)',
   color: 'var(--c-ink)', margin: '0 0 var(--space-2)',
 };
-const titleErrStyle: CSSProperties = { ...titleStyle, color: 'var(--c-danger, #c0392b)' };
+const titleErrStyle: CSSProperties = { ...titleStyle, color: 'var(--c-danger, var(--hz-dk-err, #c0392b))' };
 const bodyStyle: CSSProperties = {
   fontFamily: 'var(--font-sans)', fontSize: 'var(--fs-13)', color: 'var(--c-ink)',
   margin: '0 0 var(--space-4)', whiteSpace: 'pre-wrap', lineHeight: 1.5,

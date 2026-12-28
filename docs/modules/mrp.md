@@ -54,6 +54,10 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   (BUG-65: 2990-PO-2607-018, raised for the cancelled 2990-SO-2607-024,
   blocked Proceed PO on 2990-SO-2610-005);
   else every module is `shortage` and the whole set is ordered on one PO.
+  When no one received batch covers a set, a pooled 2990 line stands on what
+  its own PO received and has not shipped, any lot variant, as the allocator
+  holds it: it reads `stock` only for units still in that PO's lots, and the
+  rest of the set comes from the set's own POs or reads `shortage`.
   Sets the allocator locked (`allocated_batch_no` on every line, batch
   still covering) keep their batch first. Unbatched on-hand never covers a
   sofa set — the same rule the stored allocator applies. Company-1 sofa sets
@@ -186,8 +190,12 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   opens to MRP `view`). The page resolves saved pick, then NB rule supplier,
   then the SKU main supplier, and refuses Proceed PO until the picks loaded. A
   pick stays after the PO is raised.
-- Mobile MRP is a read-only card list (`MobileModuleList`) with no write
-  surface and no export, by owner decision.
+- On a phone MRP is the same page and the same actions as the computer, drawn
+  as cards (`frontend/src/pages/scm-v2/MrpPhone.tsx`, card wording in
+  `mrp-phone.ts`): a row per card, everything else behind Show all details,
+  filters in one sheet, Proceed PO and Transfers in a bottom bar. A phone opens
+  on "To order" when something is short. "Table view" in More draws the
+  computer layout.
 
 ## Rules that must not break
 

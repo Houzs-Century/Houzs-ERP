@@ -35,11 +35,11 @@ interface Props {
 const DAY_MS = 86_400_000;
 const UNCAT_LANE_ID = -1;
 
-const COL_PENDING = "#8a6a2e";
-const COL_OVERDUE = "#b23a3a";
-const COL_DONE = "#2f8a5b";
-const COL_NA = "#9aa093";
-const COL_BLOCKED = "#11140f";
+const COL_PENDING = "var(--hz-dk-accent, #8a6a2e)";
+const COL_OVERDUE = "var(--hz-dk-err, #b23a3a)";
+const COL_DONE = "var(--hz-dk-synced, #2f8a5b)";
+const COL_NA = "var(--hz-dk-ink-soft, #9aa093)";
+const COL_BLOCKED = "var(--hz-dk-ink, #11140f)";
 
 function isoOnly(d: Date): string {
   return d.toISOString().slice(0, 10);

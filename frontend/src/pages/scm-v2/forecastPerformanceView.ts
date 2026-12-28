@@ -14,9 +14,9 @@ import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import type { ForecastTyping } from '../../vendor/scm/lib/forecast-queries';
 import { pctOf } from '../../vendor/scm/lib/report-layout';
 import {
-  departmentMonthFigures, isAmountCell, shareOut, typedOn,
+  departmentMonthFigures, isAmountCell, ownOf, shareOut, typedOn,
   type CompanyMonth, type DepartmentFigures, type DepartmentGrid, type DepartmentMonth, type DepartmentTotals, type FairMonth, type ForecastAccount, type ForecastCell,
-  type ForecastDepartments, type ForecastGrid, type SupplierGrid, type SupplierPurchases, type TypedGrid, type TypedMark,
+  type ForecastDepartments, type ForecastGrid, type SupplierGrid, type SupplierPurchases, type TypedGrid, type TypedLine, type TypedMark,
 } from '../../vendor/shared/forecast-pnl';
 import { fmtPctBeside } from './reports/FinanceGrid';
 
@@ -139,6 +139,26 @@ export function typedCell(
   if (cell === 'bad' || (income && (!isAmountCell(cell) || cell.amtSen < 0))) return 'bad';
   const same = isAmountCell(cell) ? x.typed === 'amount' && cell.amtSen === x.amountSen : x.typed === 'percent' && cell.bp === x.bp;
   return same ? undefined : cell;
+}
+
+const addedUp = (cells: readonly ForecastCell[]): ForecastCell | null => {
+  if (cells.length === 0) return null;
+  if (cells.every(isAmountCell)) return { amtSen: cells.reduce((s, c) => s + c.amtSen, 0) };
+  return cells.some(isAmountCell) ? null : { bp: cells.reduce((s, c) => s + (isAmountCell(c) ? 0 : c.bp), 0) };
+};
+const SAME_BP = 0.00005;
+const sameCell = (a: ForecastCell, b: ForecastCell | undefined): boolean =>
+  b !== undefined && (isAmountCell(a) ? isAmountCell(b) && a.amtSen === b.amtSen : !isAmountCell(b) && Math.abs(a.bp - b.bp) < SAME_BP);
+
+/** What single departments have typed on a line themselves. Every typed figure is stored by department, so one typed on All
+    departments is known by its parts: they are what All departments shares their sum out to. Those are nobody's own. */
+export function typedByDepartments(depts: ForecastDepartments, typed: TypedGrid, month: string, line: string): TypedLine {
+  const cells = typedOn(typed, month, line);
+  const whole = addedUp(Object.values(cells));
+  if (!whole) return cells;
+  const parts = shareOut(depts, line, whole);
+  const shared = Object.keys(parts).length === Object.keys(cells).length && Object.entries(cells).every(([k, c]) => sameCell(c, ownOf(parts, k)));
+  return shared ? {} : cells;
 }
 
 /** The change a typed cell is: the department's own, or — on All departments — each department's by the line's

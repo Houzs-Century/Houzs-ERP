@@ -181,17 +181,17 @@ export const StockAdjustmentDetail = () => {
               {doc.lines.map((l, i) => (
                 <tr key={l.id}>
                   <td>{i + 1}</td>
-                  <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+                  <td data-label="SKU" style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
                     <Link to={`/scm/inventory/stock-card/${encodeURIComponent(l.item_code)}?warehouseId=${doc.warehouse_id}`}>{l.item_code}</Link>
                   </td>
-                  <td>{l.product_name || '—'}</td>
-                  <td className={styles.muted}>{l.description2 || (l.variant_key ? variantKeyLabel(l.variant_key, '') : '—')}</td>
-                  <td>{l.batch_no || '—'}</td>
-                  <td className={styles.tableRight} style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: qtyColor(l.qty) }}>
+                  <td data-label="Product Name">{l.product_name || '—'}</td>
+                  <td data-label="Description 2" className={styles.muted}>{l.description2 || (l.variant_key ? variantKeyLabel(l.variant_key, '') : '—')}</td>
+                  <td data-label="Batch">{l.batch_no || '—'}</td>
+                  <td data-label="Qty" className={styles.tableRight} style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: qtyColor(l.qty) }}>
                     {l.qty > 0 ? '+' : ''}{fmtQty(l.qty)}
                   </td>
-                  <td>{l.reason_code ? adjustmentReasonLabel(l.reason_code) : '—'}</td>
-                  <td>{l.notes || '—'}</td>
+                  <td data-label="Reason">{l.reason_code ? adjustmentReasonLabel(l.reason_code) : '—'}</td>
+                  <td data-label="Note">{l.notes || '—'}</td>
                 </tr>
               ))}
             </tbody>

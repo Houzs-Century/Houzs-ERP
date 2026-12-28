@@ -20,7 +20,6 @@ export const BRIEF_SETTINGS = {
   catchUpMinutes: 180,
   batchPerRun: 8,
   runBudgetMs: 120_000,
-  testCooldownMinutes: 5,
 } as const;
 
 export type AlertThresholds = {
@@ -30,7 +29,7 @@ export type AlertThresholds = {
   slaNewlyPastHours: number;
   stockNegative: boolean;
   repeatAfterDays: number;
-  maxLinesPerEmail: number;
+  maxLinesPerCheck: number;
   batchPerRun: number;
   runBudgetMs: number;
 };
@@ -42,7 +41,7 @@ export const ALERT_THRESHOLDS: Readonly<AlertThresholds> = {
   slaNewlyPastHours: 24,
   stockNegative: true,
   repeatAfterDays: 7,
-  maxLinesPerEmail: 15,
+  maxLinesPerCheck: 15,
   batchPerRun: 10,
   runBudgetMs: 120_000,
 };
@@ -104,85 +103,65 @@ export function briefDue(sub: { prefs: BriefPrefs; lastBriefDay: string | null }
 /** The Monday brief carries the data-gaps list. */
 export const isMondayMyt = (nowMs: number): boolean => mytClock(nowMs).weekday === 1;
 
-export function escapeHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-
-const safeUrl = (u: string, origin: string): string | null => (u.startsWith(origin + "/") ? u : null);
+const safePath = (u: string, origin: string): string | null => (u.startsWith(origin + "/") ? u.slice(origin.length) : null);
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const LABEL_KEYS = ["doc", "so", "po", "case", "item", "supplier", "customer", "employee", "title"];
 
-/** One brief / gap row as one line: the document (linked) and its other plain facts. */
-export function rowLine(row: Obj, origin: string): string {
+export type BriefLine = { label: string; path: string | null; text: string; overdue: boolean };
+export type BriefBlock = { title: string; count: number; extra: string; note: string; lines: BriefLine[]; listPath: string | null };
+export type BriefContent = { today: string; items: number; waiting: { title: string; count: number }[]; sections: BriefBlock[]; gaps: BriefBlock[] | null; notes: string[] };
+
+/** One brief / gap row: the document (with its ERP address) and its other plain facts. */
+export function briefLine(row: Obj, origin: string): BriefLine {
   const labelKey = LABEL_KEYS.find((k) => str(row[k]));
-  const label = labelKey ? str(row[labelKey]) : "";
-  const url = safeUrl(str(row.url), origin);
-  const facts = Object.entries(row)
+  const text = Object.entries(row)
     .filter(([k, v]) => k !== labelKey && k !== "url" && k !== "overdue" && v !== null && v !== "" && (typeof v === "string" || typeof v === "number"))
     .map(([k, v]) => (typeof v === "number" && /rm$/i.test(k) ? fmtSen(Math.round(v * 100)) : typeof v === "string" && ISO_DAY.test(v) ? fmtDate(v) : String(v)))
-    .map(escapeHtml);
-  const head = label ? (url ? `<a href="${escapeHtml(url)}" style="color:#1d4ed8;text-decoration:none;font-weight:600">${escapeHtml(label)}</a>` : `<strong>${escapeHtml(label)}</strong>`) : "";
-  const late = row.overdue === true ? ' <span style="color:#b91c1c;font-weight:600">overdue</span>' : "";
-  return [head, ...facts].filter(Boolean).join(" &middot; ") + late;
+    .join(", ");
+  return { label: labelKey ? str(row[labelKey]) : "", path: safePath(str(row.url), origin), text, overdue: row.overdue === true };
 }
 
-type Section = { title: string; count: number; overdue?: number; valueRm?: number; note?: string; top: Obj[]; link?: string; url?: string };
-
-function sectionHtml(s: Section, origin: string): string {
-  const extra = [s.overdue ? `${s.overdue} overdue` : "", s.valueRm ? fmtSen(Math.round(s.valueRm * 100)) : ""].filter(Boolean).join(", ");
-  const more = s.count > s.top.length ? `<div style="color:#6b7280;font-size:12px;margin-top:4px">and ${s.count - s.top.length} more${safeUrl(str(s.url), origin) ? ` &middot; <a href="${escapeHtml(str(s.url))}" style="color:#1d4ed8">open the list</a>` : ""}</div>` : "";
-  const lines = s.top.map((r) => `<li style="margin:2px 0">${rowLine(r, origin)}</li>`).join("");
-  return `<tr><td style="padding:12px 0;border-top:1px solid #e5e7eb">
-<div style="font-size:15px;font-weight:600;color:#111827">${escapeHtml(s.title)} <span style="background:#eef2ff;color:#3730a3;border-radius:10px;padding:1px 8px;font-size:12px">${s.count}</span>${extra ? ` <span style="color:#6b7280;font-size:12px">${escapeHtml(extra)}</span>` : ""}</div>
-${s.note ? `<div style="color:#6b7280;font-size:12px;margin-top:2px">${escapeHtml(s.note)}</div>` : ""}
-${lines ? `<ul style="margin:6px 0 0 18px;padding:0;font-size:13px;color:#374151">${lines}</ul>` : ""}${more}
-</td></tr>`;
-}
-
-function shell(p: { heading: string; intro: string; body: string; unsubscribeUrl: string; settingsUrl: string }): string {
-  return `<!doctype html><html><body style="margin:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:16px 0"><tr><td align="center">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:8px;padding:20px 24px">
-<tr><td><div style="font-size:20px;font-weight:700;color:#111827">${escapeHtml(p.heading)}</div><div style="color:#4b5563;font-size:13px;margin-top:4px">${escapeHtml(p.intro)}</div></td></tr>
-${p.body}
-<tr><td style="padding-top:16px;border-top:1px solid #e5e7eb;color:#9ca3af;font-size:11px">Only what your own ERP login can see. Change the time or switch this off on <a href="${escapeHtml(p.settingsUrl)}" style="color:#6b7280">System &gt; AI Connector</a>, or <a href="${escapeHtml(p.unsubscribeUrl)}" style="color:#6b7280">unsubscribe</a>.</td></tr>
-</table></td></tr></table></body></html>`;
-}
-
-const prettyDay = (day: string): string => fmtDate(day);
-
-export type BriefEmailInput = { name: string; today: string; brief: unknown; gaps: unknown | null; origin: string; unsubscribeUrl: string; settingsUrl: string };
-
-/** The morning brief as an email: waiting counts, each section's count and first 5 with links, the Monday data gaps, and what the person cannot see. */
-export function briefEmail(p: BriefEmailInput): { subject: string; html: string; items: number } {
-  const b = obj(p.brief);
-  const waiting = arr(b.waitingForYou).filter((w) => num(w.count) > 0);
-  const sections = arr(b.sections).map((s) => ({ ...s, title: str(s.title), count: num(s.count), overdue: num(s.overdue), top: arr(s.top) }) as Section);
-  const items = waiting.reduce((n, w) => n + num(w.count), 0) + sections.reduce((n, s) => n + s.count, 0);
-  const parts: string[] = [];
-  if (waiting.length) {
-    const rows = waiting.map((w) => `<li style="margin:2px 0">${escapeHtml(str(w.title))}: <strong>${num(w.count)}</strong></li>`).join("");
-    parts.push(`<tr><td style="padding:12px 0;border-top:1px solid #e5e7eb"><div style="font-size:15px;font-weight:600;color:#111827">Waiting for you</div><ul style="margin:6px 0 0 18px;padding:0;font-size:13px;color:#374151">${rows}</ul></td></tr>`);
-  }
-  for (const s of sections) parts.push(sectionHtml(s, p.origin));
-  if (!waiting.length && !sections.length) parts.push(`<tr><td style="padding:12px 0;border-top:1px solid #e5e7eb;font-size:14px;color:#065f46">Nothing due, overdue or waiting for you right now.</td></tr>`);
-  if (p.gaps !== null) {
-    const g = obj(p.gaps);
-    const gs = arr(g.gaps).map((s) => ({ ...s, title: str(s.title), count: num(s.count), valueRm: num(s.valueRm), note: str(s.note), top: arr(s.top), url: str(s.url) }) as Section);
-    parts.push(`<tr><td style="padding:16px 0 4px;border-top:2px solid #111827"><div style="font-size:17px;font-weight:700;color:#111827">Data gaps (every Monday)</div><div style="color:#6b7280;font-size:12px">Records missing something the ERP needs.</div></td></tr>`);
-    for (const s of gs) parts.push(sectionHtml(s, p.origin));
-    if (!gs.length) parts.push(`<tr><td style="padding:8px 0;font-size:13px;color:#065f46">No gaps found in what you can see.</td></tr>`);
-    const gapsHidden = Array.isArray(g.notAvailable) ? (g.notAvailable as unknown[]).map(str).filter(Boolean) : [];
-    if (gapsHidden.length) parts.push(`<tr><td style="padding:6px 0;font-size:12px;color:#6b7280">${gapsHidden.map(escapeHtml).join("<br>")}</td></tr>`);
-  }
-  const notAvailable = Array.isArray(b.notAvailable) ? (b.notAvailable as unknown[]).map(str).filter(Boolean) : [];
-  if (notAvailable.length) parts.push(`<tr><td style="padding:10px 0;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280">${notAvailable.map(escapeHtml).join("<br>")}</td></tr>`);
-  const who = p.name.trim() ? p.name.trim().split(/\s+/)[0] : "there";
+function briefBlock(s: Obj, origin: string): BriefBlock {
+  const overdue = num(s.overdue);
+  const valueRm = num(s.valueRm);
   return {
-    subject: `Your ERP brief, ${prettyDay(p.today)}: ${items ? `${items} to look at` : "all clear"}`,
-    html: shell({ heading: `Good morning, ${who}`, intro: `Your Houzs ERP brief for ${prettyDay(p.today)}. Each list shows its count and the first 5.`, body: parts.join("\n"), unsubscribeUrl: p.unsubscribeUrl, settingsUrl: p.settingsUrl }),
-    items,
+    title: str(s.title),
+    count: num(s.count),
+    extra: [overdue ? `${overdue} overdue` : "", valueRm ? fmtSen(Math.round(valueRm * 100)) : ""].filter(Boolean).join(", "),
+    note: str(s.note),
+    lines: arr(s.top).map((r) => briefLine(r, origin)),
+    listPath: safePath(str(s.url), origin),
+  };
+}
+
+const plainList = (v: unknown): string[] => (Array.isArray(v) ? (v as unknown[]).map(str).filter(Boolean) : []);
+
+/** The morning brief as the page shows it: waiting counts, each section's count and first rows, the data gaps, and what the person cannot see. */
+export function briefContent(p: { today: string; brief: unknown; gaps: unknown | null; origin: string }): BriefContent {
+  const b = obj(p.brief);
+  const waiting = arr(b.waitingForYou)
+    .map((w) => ({ title: str(w.title), count: num(w.count) }))
+    .filter((w) => w.count > 0);
+  const sections = arr(b.sections).map((s) => briefBlock(s, p.origin));
+  const g = p.gaps === null ? null : obj(p.gaps);
+  return {
+    today: p.today,
+    items: waiting.reduce((n, w) => n + w.count, 0) + sections.reduce((n, s) => n + s.count, 0),
+    waiting,
+    sections,
+    gaps: g ? arr(g.gaps).map((s) => briefBlock(s, p.origin)) : null,
+    notes: [...plainList(b.notAvailable), ...(g ? plainList(g.notAvailable) : [])],
+  };
+}
+
+export type Notice = { title: string; body: string };
+
+/** The in-app notice that says the brief is ready. */
+export function briefNotice(today: string, items: number): Notice {
+  return {
+    title: `Your morning brief is ready, ${fmtDate(today)}`,
+    body: `${items ? `${items} item(s) to look at.` : "Nothing due, overdue or waiting for you."} Open AI Connector in the menu to read it.`,
   };
 }
 
@@ -249,9 +228,9 @@ export function stockAlerts(products: unknown, origin: string): Alert[] {
 }
 
 /**
- * Debounce: drop alerts whose key was emailed to this person within
+ * Debounce: drop alerts whose key was already told to this person within
  * repeatAfterDays (so never twice in one day), drop duplicate keys, keep at most
- * maxLinesPerEmail. `recentlySent` = this person's keys sent in that window.
+ * maxLinesPerCheck. `recentlySent` = this person's keys sent in that window.
  */
 export function freshAlerts(candidates: readonly Alert[], recentlySent: ReadonlySet<string>, t: AlertThresholds): Alert[] {
   const seen = new Set<string>();
@@ -261,38 +240,21 @@ export function freshAlerts(candidates: readonly Alert[], recentlySent: Readonly
     seen.add(a.key);
     out.push(a);
   }
-  return out.slice(0, t.maxLinesPerEmail);
+  return out.slice(0, t.maxLinesPerCheck);
 }
 
 /** First day (MYT) of the debounce window that ends today. */
 export const debounceSince = (today: string, t: AlertThresholds): string => addDays(today, -(t.repeatAfterDays - 1));
 
-const ALERT_TITLES: Record<Alert["kind"], string> = {
-  so_overdue: "Sales orders that just became overdue",
-  po_overdue: "Purchase orders that just passed the supplier date",
-  sla: "Service cases that just passed their deadline",
-  stock_negative: "Items with stock below zero",
+const ALERT_WORDS: Record<Alert["kind"], { title: string; menu: string }> = {
+  so_overdue: { title: "Sales order just became overdue", menu: "Sales Orders" },
+  po_overdue: { title: "Purchase order passed the supplier date", menu: "Purchase Orders" },
+  sla: { title: "Service case passed its deadline", menu: "Service Cases" },
+  stock_negative: { title: "Stock below zero", menu: "Inventory" },
 };
 
-/** The urgent-alert email: one block per kind, each line linked to the ERP. */
-export function alertEmail(p: { name: string; alerts: readonly Alert[]; origin: string; unsubscribeUrl: string; settingsUrl: string }): { subject: string; html: string } {
-  const kinds = (Object.keys(ALERT_TITLES) as Alert["kind"][]).filter((k) => p.alerts.some((a) => a.kind === k));
-  const body = kinds
-    .map((k) => {
-      const lines = p.alerts
-        .filter((a) => a.kind === k)
-        .map((a) => {
-          const url = safeUrl(a.url, p.origin);
-          const head = url ? `<a href="${escapeHtml(url)}" style="color:#1d4ed8;text-decoration:none;font-weight:600">${escapeHtml(a.label)}</a>` : `<strong>${escapeHtml(a.label)}</strong>`;
-          return `<li style="margin:2px 0">${head} &middot; ${escapeHtml(a.detail)}</li>`;
-        })
-        .join("");
-      return `<tr><td style="padding:12px 0;border-top:1px solid #e5e7eb"><div style="font-size:15px;font-weight:600;color:#111827">${escapeHtml(ALERT_TITLES[k])}</div><ul style="margin:6px 0 0 18px;padding:0;font-size:13px;color:#374151">${lines}</ul></td></tr>`;
-    })
-    .join("\n");
-  const n = p.alerts.length;
-  return {
-    subject: `ERP alert: ${n} item${n === 1 ? "" : "s"} need${n === 1 ? "s" : ""} attention`,
-    html: shell({ heading: "Urgent ERP alerts", intro: "New since the last check. Each item is emailed once.", body, unsubscribeUrl: p.unsubscribeUrl, settingsUrl: p.settingsUrl }),
-  };
+/** One urgent alert as its own in-app notice; the title names the item. */
+export function alertNotice(a: Alert): Notice {
+  const w = ALERT_WORDS[a.kind];
+  return { title: `${w.title}: ${a.label}`, body: `${a.label}: ${a.detail}. Open ${w.menu} in the menu.` };
 }

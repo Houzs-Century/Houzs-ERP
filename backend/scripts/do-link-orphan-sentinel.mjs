@@ -49,6 +49,7 @@
 // not a reason to report health, so it exits 1.
 //
 // Usage: node backend/scripts/do-link-orphan-sentinel.mjs
+import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
 // The SAME set the app reads (src/scm/shared/do-shipped-states.ts), through the
 // .mjs mirror — hand-typing it here is how a sentinel and the code it watches

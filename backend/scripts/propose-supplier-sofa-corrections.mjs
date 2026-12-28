@@ -71,6 +71,7 @@ import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
 import { parseSofa, pieceSuffix } from './lib/parse-sofa.mjs';
 import { loadCorrections } from './lib/sofa-corrections-source.mjs';
+import { detail } from "./lib/public-log-rows.mjs";
 
 const CO = Number(process.env.COMPANY_ID || 1);
 const OUT = process.env.OUT || '';
@@ -341,28 +342,28 @@ try {
   log(`   supplier sofa documents            ${stats.docs}`);
   log(`   no purchase order here (IGNORED)   ${stats.noPo}   <- owner: already delivered, do not chase`);
   log(`   WE AMENDED IT AFTER THEIR CUT      ${stats.amended}   <- ours is newer; NOT corrected toward the file`);
-  for (const a of amendedList) log(`      ${String(a.po).padEnd(16)} supplier ${a.supplierDoc} cut ${a.cut}   ${a.amendments.join(' | ')}`);
+  for (const a of amendedList) detail(`      ${String(a.po).padEnd(16)} supplier ${a.supplierDoc} cut ${a.cut}   ${a.amendments.join(' | ')}`);
   log(`   purchase order has no sofa row     ${stats.noRows}`);
-  for (const a of noRowsList) log(`      ${String(a.po).padEnd(16)} supplier ${a.supplierDoc}`);
+  for (const a of noRowsList) detail(`      ${String(a.po).padEnd(16)} supplier ${a.supplierDoc}`);
   log(`   build not identified by one key    ${stats.ambiguousKey}   <- NOT corrected; every one named`);
   for (const a of ambiguousList) {
-    log(`      ${String(a.po).padEnd(16)} supplier ${a.supplierDoc}   ${a.why}`);
-    log(`         ours ${a.ours}   supplier ${a.supplier}`);
+    detail(`      ${String(a.po).padEnd(16)} supplier ${a.supplierDoc}   ${a.why}`);
+    detail(`         ours ${a.ours}   supplier ${a.supplier}`);
   }
   log(`   already correct, nothing to write  ${stats.already}`);
   log(`   PROPOSED                           ${stats.proposed}`);
   log(`      of those, no sales order found  ${stats.noSo}   <- purchase order corrected alone`);
-  for (const a of noSoList) log(`         ${String(a.po).padEnd(16)} supplier ${a.supplierDoc}`);
+  for (const a of noSoList) detail(`         ${String(a.po).padEnd(16)} supplier ${a.supplierDoc}`);
   log(`      sales order found but KEYLESS   ${stats.soNoKey}   <- PO entry only; a keyless line cannot be addressed`);
-  for (const a of soNoKeyList) log(`         ${String(a.po).padEnd(16)} sales order ${a.so}`);
+  for (const a of soNoKeyList) detail(`         ${String(a.po).padEnd(16)} sales order ${a.so}`);
   log(`   KEYLESS ROWS beside a keyed build  ${stats.keylessBeside ?? 0}   <- a key-addressed correction cannot reach these`);
-  for (const a of keylessBesideList) log(`      ${String(a.po).padEnd(16)} ${a.keyless} row(s): ${a.rows}`);
+  for (const a of keylessBesideList) detail(`      ${String(a.po).padEnd(16)} ${a.keyless} row(s): ${a.rows}`);
   log(`   entries emitted (PO + SO apart)    ${entries.length}`);
   log(`   an earlier round the supplier REFUTES ${stats.priorRefuted}   <- supersede that entry by hand`);
-  for (const r of refuted) log(`      ${String(r.po).padEnd(16)} supplier ${r.supplier}   earlier: ${r.priors.join(' | ')}`);
+  for (const r of refuted) detail(`      ${String(r.po).padEnd(16)} supplier ${r.supplier}   earlier: ${r.priors.join(' | ')}`);
   log(`   ORDER kept from an earlier DRAWING ${stats.orderKeptFromDrawing}   <- same pieces, the export has no line number`);
   for (const o of orderKept) {
-    log(`      ${String(o.po).padEnd(16)} drawing ${o.drawing}   supplier ${o.supplier}   (${o.source})`);
+    detail(`      ${String(o.po).padEnd(16)} drawing ${o.drawing}   supplier ${o.supplier}   (${o.source})`);
   }
   log(`      of those, stock already received ${stats.received}   <- the applier decides, by its own rule`);
 

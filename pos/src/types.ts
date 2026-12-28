@@ -45,6 +45,7 @@ export type PosBundle = {
   company: { id: number; name: string; registration_no: string; address: string; phone: string };
   items: BundleItem[];
   cashiers: BundleCashier[];
+  cashiers_stamp?: string;
   settings: PosSettings;
   prepared_at: string;
 };

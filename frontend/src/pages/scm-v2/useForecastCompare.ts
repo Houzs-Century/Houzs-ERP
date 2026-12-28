@@ -1,9 +1,9 @@
 // ----------------------------------------------------------------------------
 // useForecastCompare — what the Forecast P&L's Actual reads to set Actual beside the
-// forecast (owner 2026-12-22, forecastCompare.ts): each month's forecast as kept and the
-// orders each month took, the P&L month by month (on a department, its page on the
-// Department P&L), what each supplier billed; read only while it shows, By month. On
-// unless the address says `fbeside=0`.
+// forecast (owner 2026-12-22, forecastCompare.ts): each month's forecast as kept, what is
+// typed on it since in it (owner 2026-12-23), and the orders each month took, the P&L
+// month by month (on a department, its page on the Department P&L), what each supplier
+// billed; read only while it shows, By month. On unless the address says `fbeside=0`.
 // ----------------------------------------------------------------------------
 
 import { useMemo } from 'react';
@@ -11,32 +11,38 @@ import { useSearchParams } from 'react-router-dom';
 import { useDepartmentView } from '../../vendor/scm/lib/department-queries';
 import { useActualPnlMonths, useForecastBought, useForecastKept } from '../../vendor/scm/lib/forecast-queries';
 import type { AutoRevenueMonth } from '../../vendor/shared/forecast-auto';
-import { NO_DEPARTMENT, type ForecastAccount } from '../../vendor/shared/forecast-pnl';
+import { anyTyped, pastMonth, type PastAt } from '../../vendor/shared/forecast-past';
+import { NO_DEPARTMENT, type DepartmentMonth } from '../../vendor/shared/forecast-pnl';
 import { datesOf } from './departmentPnlParts';
 import {
-  actualKey, columnOf, companyActual, departmentActual, differenceKey, differenceView, keptTitle, pastMonths, DIFFERENCE_TITLE,
+  BESIDE, actualKey, columnOf, companyActual, departmentActual, differenceKey, differenceView, keptTitle, pastMonths, DIFFERENCE_TITLE,
   type ActualMonth, type PastMonth,
 } from './forecastCompare';
+import { figuresAt, type TypedFigures } from './forecastDraft';
 import { ALL_DEPARTMENTS, viewOf, type MonthView } from './forecastPerformanceView';
 
-const PARAM = 'fbeside';
+const NONE_TYPED: ReturnType<typeof figuresAt> = { lines: {}, suppliers: {}, departments: {} };
+/** A month gone by's forecast: as it counts, with what is typed on it since, and as kept; null where there is none. */
+export type PastForecastMonth = { now: DepartmentMonth | null; kept: DepartmentMonth | null };
 const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : 'could not be read');
 
 /** Actual beside the forecast: `offered` By month on All departments or a department (each has its page on the Department
     P&L; amounts on no department yet have none),
-    `shows` while it is on there too. `past`: the months gone by shown, `views`
+    `shows` while it is on there too. `past`: the months gone by shown, `forecasts` the forecast of each, `views`
     every column's month that is not the forecast's own (Actual, the difference, a month gone by's forecast), `says` what a
     figure there says on hover, `others` what the books hold on no line of the forecast, `teams` G&A's HQ teams' pay,
-    `newOrders` the orders a month took, `revenue` how a month gone by's sales were worked out. */
+    `newOrders` the orders a month took, `revenue` how a month gone by's sales were worked out.
+    Given: `ran`, the months typed while they ran, `live` their forecast as typed, which stands where none was kept; `since`,
+    what is typed on the months gone by; `split`, what a month gone by is counted with (vendor/shared/forecast-past.ts). */
 export function useForecastCompare(at: {
-  current: string; today: string; from: string; to: string; byMonth: boolean; ahead: readonly string[]; typed: ReadonlySet<string>;
-  dept: string; accounts: readonly ForecastAccount[]; live: Readonly<Record<string, MonthView | undefined>>;
+  current: string; today: string; from: string; to: string; byMonth: boolean; ahead: readonly string[]; ran: ReadonlySet<string>; since: TypedFigures;
+  dept: string; split: PastAt; live: Readonly<Record<string, MonthView | undefined>>;
 }) {
   const [params, setParams] = useSearchParams();
-  const on = params.get(PARAM) !== '0';
+  const on = params.get(BESIDE) !== '0';
   const setOn = (yes: boolean) => setParams((cur) => {
     const next = new URLSearchParams(cur);
-    if (yes) next.delete(PARAM); else next.set(PARAM, '0');
+    if (yes) next.delete(BESIDE); else next.set(BESIDE, '0');
     return next;
   }, { replace: true });
   const offered = at.byMonth && at.dept !== NO_DEPARTMENT;
@@ -54,26 +60,33 @@ export function useForecastCompare(at: {
   const span = datesOf([first, last]);
   const deptRead = useDepartmentView(at.dept, 'actual', span.from, span.to, enabled && onDept);
 
+  const { accounts } = at.split;
   const past = useMemo<PastMonth[]>(() => (kept.data ? gone.map((m) => {
     const k = kept.data.months.find((x) => x.month === m);
-    return { month: m, kept: k ? { keptOn: k.keptOn, rebuilt: k.rebuilt } : null, typed: at.typed.has(m) };
-  }) : []), [kept.data, gone, at.typed]);
+    return { month: m, kept: k ? { keptOn: k.keptOn, rebuilt: k.rebuilt } : null, typed: anyTyped(figuresAt(at.since, m)) || (!k && at.ran.has(m)) };
+  }) : []), [kept.data, gone, at.since, at.ran]);
+  const asKept = useMemo(() => new Map((kept.data?.months ?? []).map((k) => [k.month, pastMonth(k.figures, NONE_TYPED, at.split)] as const)), [kept.data, at.split]);
+  const forecasts = useMemo(() => new Map(past.map(({ month: m }): [string, PastForecastMonth] => {
+    const was = asKept.get(m) ?? null;
+    const since = figuresAt(at.since, m);
+    return [m, { kept: was, now: anyTyped(since) ? pastMonth(was, since, at.split) : was }];
+  })), [past, asKept, at.since, at.split]);
 
   const company = useMemo(() => Object.fromEntries(read.flatMap((m) => {
     const p = pnl.data[m];
-    return p ? [[m, companyActual(m, p, at.accounts, bought.data ?? null)] as const] : [];
-  })) as Readonly<Partial<Record<string, ActualMonth>>>, [read, pnl.data, at.accounts, bought.data]);
+    return p ? [[m, companyActual(m, p, accounts, bought.data ?? null)] as const] : [];
+  })) as Readonly<Partial<Record<string, ActualMonth>>>, [read, pnl.data, accounts, bought.data]);
   const actual = useMemo<Readonly<Partial<Record<string, ActualMonth>>>>(() => {
     if (at.dept === ALL_DEPARTMENTS) return company;
     if (!onDept || !deptRead.data) return {};
-    return departmentActual(deptRead.data, read.filter((m) => company[m]), at.accounts, (m) => company[m]);
-  }, [at.dept, onDept, deptRead.data, read, company, at.accounts]);
+    return departmentActual(deptRead.data, read.filter((m) => company[m]), accounts, (m) => company[m]);
+  }, [at.dept, onDept, deptRead.data, read, company, accounts]);
 
   const views = useMemo(() => {
     const out: Record<string, MonthView> = {};
     for (const p of past) {
-      const k = kept.data?.months.find((x) => x.month === p.month);
-      const forecast = k ? viewOf(k.figures, at.dept) : p.typed ? at.live[p.month] : undefined;
+      const now = forecasts.get(p.month)?.now;
+      const forecast = now ? viewOf(now, at.dept) : p.typed ? at.live[p.month] : undefined;
       if (forecast) out[p.month] = forecast;
     }
     for (const m of read) {
@@ -84,7 +97,7 @@ export function useForecastCompare(at: {
       if (f && (m === at.current || past.some((p) => p.month === m && (p.kept || p.typed)))) out[differenceKey(m)] = differenceView(a, f);
     }
     return out;
-  }, [past, kept.data, at.dept, at.live, read, actual, at.current]);
+  }, [past, forecasts, at.dept, at.live, read, actual, at.current]);
 
   const revenue = useMemo(() => new Map<string, AutoRevenueMonth>(past.flatMap((p) => {
     const r = kept.data?.months.find((x) => x.month === p.month)?.revenue;
@@ -101,7 +114,7 @@ export function useForecastCompare(at: {
   const problem = [kept.isError ? `the forecasts kept: ${errText(kept.error)}` : '', bought.isError ? `what was bought: ${errText(bought.error)}` : '',
     pnl.error ? `the P&L: ${errText(pnl.error)}` : '', deptRead.isError ? `the Department P&L: ${errText(deptRead.error)}` : ''].filter(Boolean);
   return {
-    on, setOn, offered, shows, past, views, says, revenue,
+    on, setOn, offered, shows, past, forecasts, views, says, revenue,
     current: withCurrent ? at.current : null,
     others: (key: string) => (columnOf(key).kind === 'actual' ? actual[columnOf(key).month]?.others ?? {} : {}),
     teams: (key: string): Readonly<Record<string, number>> | null => {

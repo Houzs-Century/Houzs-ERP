@@ -13,14 +13,18 @@
 //                                                  — and, since the owner's 2026-12-18 「我希望他是
 //                                                  自动算的」, each month's typed drivers, its switch,
 //                                                  and what the worked-out months are made from;
-//                                                  since 2026-12-21, what is typed for one department
-//   PUT /accounting/forecast  { months, suppliers, drivers, autoFill, departments }
-//                                                  the WHOLE grid: validated cell by cell (the
-//                                                  first bad cell is named, nothing is kept), months
-//                                                  absent from the body are removed; a body without
+//                                                  since 2026-12-21, what is typed for one department;
+//                                                  since 2026-12-23, `past`: what is typed on the
+//                                                  months gone by, over the forecast kept for each
+//   PUT /accounting/forecast  { months, suppliers, drivers, autoFill, departments, past }
+//                                                  the WHOLE grid from this month on: validated cell
+//                                                  by cell (the first bad cell is named, nothing is
+//                                                  kept), months absent from the body are removed (one
+//                                                  gone by stays as it was typed); a body without
 //                                                  `suppliers` / `drivers` / `autoFill` /
 //                                                  `departments` keeps each kept month's (a new
-//                                                  month is switched on)
+//                                                  month is switched on); `past` names the months gone
+//                                                  by that changed, each whole, the others stay
 //   GET /accounting/forecast/figures?from&to       each month's figures as they count (what is typed
 //                                                  over the worked-out figures) — the Dashboard's
 //                                                  forecast side, the same arithmetic the page shows
@@ -58,13 +62,14 @@ import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import { fairStandIns, loadFairSetup, loadSellsAtFairs } from '../lib/forecast-fairs';
 import { fairForecastByMonth } from '../../services/fairForecastMonths';
-import { averageWindow, forecastAverages, forecastBetween, salesShares, teamAverages } from '../lib/forecast-averages';
+import { averageWindow, forecastAverages, forecastBetween, rebatesOnCost, salesShares, teamAverages } from '../lib/forecast-averages';
 import { actualColumnsOver, forecastColumns, performanceColumnsOver, tripChargesOver, type ActualColumns } from './acc-departments';
 import { keptFor, loadAutoInputs } from '../lib/forecast-auto';
+import { loadPast, onListed, savePast, validatePast } from '../lib/forecast-past';
 import type { Env } from '../../types';
 import {
   driversOf, effectiveForecast, validateAutoFill, validateDrivers,
-  type AutoInputs, type DriverGrid, type EffectiveForecast, type ForecastDrivers, type TimedSales,
+  type AutoInputs, type DriverGrid, type ForecastDrivers, type MonthRebate, type TimedSales,
 } from '../shared/forecast-auto';
 import {
   FORECAST_MONTH_RE, NO_PURCHASES, blockOfSection, isPurchaseAccount, isPurchaseOfChart, isSalesAccount, monthFigures, sortedMonths, standInCodes, validateDepartments, validateGrid,
@@ -72,6 +77,7 @@ import {
   type DepartmentGrid, type DepartmentLines, type ForecastAccount, type ForecastDepartments, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierLines, type SupplierPurchases,
 } from '../shared/forecast-pnl';
 import { withDepartments, type DepartmentShares } from '../shared/forecast-departments';
+import type { PastForecast } from '../shared/forecast-past';
 
 type Ctx = any;
 type Sb = any;
@@ -172,17 +178,17 @@ export async function loadGrid(sb: Sb, companyId: number): Promise<StoredForecas
 /** The worked-out forecast's inputs as read, or why they could not be. */
 export type AutoRead = { ok: true; inputs: AutoInputs } | { ok: false; reason: string };
 
-type ForecastRead = { ok: true; accounts: ForecastAccount[]; stored: Extract<StoredForecast, { ok: true }>; auto: AutoRead; company: EffectiveForecast };
+type ForecastRead = { ok: true; accounts: ForecastAccount[]; stored: Extract<StoredForecast, { ok: true }>; auto: AutoRead };
 async function readForecast(env: Env | null, sb: Sb, companyId: number, today: string): Promise<ForecastRead | { ok: false; reason: string }> {
   const [accs, stored] = await Promise.all([loadForecastAccounts(sb, companyId), loadGrid(sb, companyId)]);
   if (!accs.ok) return { ok: false, reason: `forecast accounts: ${accs.reason}` };
   if (!stored.ok) return { ok: false, reason: `forecast: ${stored.reason}` };
   const auto: AutoRead = env ? await loadAutoInputs(env, sb, companyId, accs.accounts, today) : { ok: false, reason: 'not read here' };
-  const company = effectiveForecast(stored.grid, stored.autoFill, stored.drivers, auto.ok ? auto.inputs : null, accs.accounts);
-  return { ok: true, accounts: accs.accounts, stored, auto, company };
+  return { ok: true, accounts: accs.accounts, stored, auto };
 }
 
-const actualColumns = (sb: Sb, companyId: number, today: string): ReturnType<typeof actualColumnsOver> => {
+/** The Department P&L's Actual over the 3 whole months before `today`'s, read at most once a minute. */
+export const actualColumns = (sb: Sb, companyId: number, today: string): ReturnType<typeof actualColumnsOver> => {
   const window = averageWindow(today);
   return keptFor(`departments|${companyId}|${today}`, () => actualColumnsOver(sb, companyId, window.from, window.to));
 };
@@ -205,42 +211,47 @@ export function departmentSharesOf(p: ActualColumns, accounts: ForecastAccount[]
 }
 
 /** The forecast as every report counts it (owner 2026-12-18): what is typed, over the worked-out figures in the
-    months that take them; for a month whose sales are worked out, its deposits and the rest. With no `env` (or
-    when the worked-out figures cannot be read) it is what is typed, and `auto` says why. What is typed for one
-    department is in it (owner 2026-12-21), so every report follows a department's page; how a line is split is
-    read only when something is, and the forecast is not counted without it. */
+    months that take them; for a month whose sales are worked out, its deposits and the rest; and the suppliers'
+    rebates in each worked-out month. With no `env` (or when the worked-out figures cannot be read) it is what is
+    typed, and `auto` says why. What is typed for one department is in it (owner 2026-12-21), so every report
+    follows a department's page; how a line is split is read only when something is, and the forecast is not
+    counted without it. */
 export type CountedForecast = {
   ok: true; accounts: ForecastAccount[]; stored: Extract<StoredForecast, { ok: true }>; auto: AutoRead;
   grid: ForecastGrid; suppliers: SupplierGrid; purchases: SupplierPurchases; soFar: SupplierPurchases; timedSales: Record<string, TimedSales>;
+  rebates: Record<string, MonthRebate[]>;
 } | { ok: false; reason: string };
 
 /** What a reader wants of the purchase lines' suppliers: each one's part, or the lines' totals alone, which a part moves only
-    while a supplier is typed (with none typed, nothing is read). `at`: the parts are by what was bought over the 3 whole
-    months before this day's month (`purchases`); `soFar`: what was bought in that month up to the day. */
+    while a supplier is typed or gives a rebate (with neither, nothing is read). `at`: the parts are by what was bought over
+    the 3 whole months before this day's month (`purchases`); `soFar`: what was bought in that month up to the day. */
 export type SuppliersAsked = { at: string; need: 'parts' | 'totals' };
 
 export async function loadCountedForecast(env: Env | null, sb: Sb, companyId: number, today: string, asked: SuppliersAsked): Promise<CountedForecast> {
   const [read, early] = await Promise.all([readForecast(env, sb, companyId, today), asked.need === 'parts' ? loadBought(sb, companyId, asked.at) : null]);
   if (!read.ok) return read;
-  const { accounts, stored, auto, company } = read;
-  const bought = early ?? (Object.keys(stored.suppliers).length > 0 ? await loadBought(sb, companyId, asked.at) : null);
+  const { accounts, stored, auto } = read;
+  const inputs = auto.ok ? auto.inputs : null;
+  const byPart = Object.keys(stored.suppliers).length > 0 || (inputs?.profile.rebates.length ?? 0) > 0;
+  const bought = early ?? (byPart ? await loadBought(sb, companyId, asked.at) : null);
   if (bought && !bought.ok) return { ok: false, reason: `forecast by supplier: ${bought.reason}` };
   const boughtOver = (months: string[]): SupplierPurchases => (bought ? supplierPurchases(bought.master, bought.bills, accounts, months) : NO_PURCHASES);
-  let counted = company;
+  const purchases = boughtOver(averageWindow(asked.at).months);
+  let counted = effectiveForecast(stored.grid, stored.autoFill, stored.drivers, inputs, accounts, stored.suppliers, purchases);
   if (Object.keys(stored.departments).length > 0) {
     const cols = await actualColumns(sb, companyId, today);
     if (!cols.ok) return { ok: false, reason: `forecast by department: ${cols.reason}` };
-    counted = withDepartments(company, stored.grid, stored.departments, stored.suppliers, auto.ok ? auto.inputs : null, accounts, departmentSharesOf(cols.read, accounts, []));
+    counted = withDepartments(counted, stored.grid, stored.departments, stored.suppliers, inputs, accounts, purchases, departmentSharesOf(cols.read, accounts, []));
   }
   return {
-    ok: true, accounts, stored, auto, grid: counted.grid, suppliers: stored.suppliers, timedSales: counted.timedSales,
-    purchases: boughtOver(averageWindow(asked.at).months), soFar: boughtOver([asked.at.slice(0, 7)]),
+    ok: true, accounts, stored, auto, grid: counted.grid, suppliers: stored.suppliers, timedSales: counted.timedSales, rebates: counted.rebates,
+    purchases, soFar: boughtOver([asked.at.slice(0, 7)]),
   };
 }
 
 const driversRow = (d: ForecastDrivers | undefined): Record<string, number> =>
   Object.fromEntries(Object.entries(d ?? {}).filter((e): e is [string, number] => typeof e[1] === 'number'));
-
+const departmentsIn = (g: DepartmentGrid): string[] => Object.values(g).flatMap((lines) => Object.values(lines).flatMap((cells) => Object.keys(cells)));
 
 /** A supplier of the company as the page offers it: `recent` — the purchase
     accounts its bills (purchase invoices, AP invoices) landed on lately. */
@@ -328,7 +339,8 @@ export function supplierPurchases(master: SupplierMasterRow[], bills: SupplierBi
 }
 
 type Bought = { ok: true; master: SupplierMasterRow[]; bills: SupplierBillLine[] };
-async function loadBought(sb: Sb, companyId: number, day: string): Promise<Bought | { ok: false; reason: string }> {
+/** The suppliers and their bills over the 3 whole months before `day`'s and up to it. */
+export async function loadBought(sb: Sb, companyId: number, day: string): Promise<Bought | { ok: false; reason: string }> {
   const [master, bills] = await Promise.all([loadSupplierMaster(sb, companyId), loadSupplierBills(sb, companyId, averageWindow(day).from, day)]);
   if (!master.ok) return master;
   if (!bills.ok) return bills;
@@ -355,24 +367,27 @@ export const forecastGetHandler = async (c: Ctx): Promise<Response> => {
   if (!co.ok) return c.json(co.refusal, 409);
   const sb = c.get('supabase');
   const today = todayMyt();
-  const [read, laid, master, bills, fairs] = await Promise.all([
+  const [read, laid, master, bills, fairs, typedPast] = await Promise.all([
     readForecast(c.env, sb, co.companyId, today),
     resolveLayout(sb, allowedIds(c), 'pnl'),
     loadSupplierMaster(sb, co.companyId),
     loadSupplierBills(sb, co.companyId, recentFrom(today), null),
     loadSellsAtFairs(sb, co.companyId),
+    loadPast(sb, co.companyId),
   ]);
   if (!read.ok) return c.json({ error: 'load_failed', reason: read.reason }, 500);
   if (!laid.ok) return c.json({ error: 'load_failed', reason: laid.reason }, 500);
   if (!master.ok) return c.json({ error: 'load_failed', reason: master.reason }, 500);
   if (!bills.ok) return c.json({ error: 'load_failed', reason: bills.reason }, 500);
   if (!fairs.ok) return c.json({ error: 'load_failed', reason: fairs.reason }, 500);
+  if (!typedPast.ok) return c.json({ error: 'load_failed', reason: typedPast.reason }, 500);
   return c.json({
     months: read.stored.grid,
     suppliers: read.stored.suppliers,
     drivers: read.stored.drivers,
     autoFill: read.stored.autoFill,
     departments: read.stored.departments,
+    past: onListed(typedPast.past, read.accounts),
     auto: read.auto,
     accounts: read.accounts,
     layout: { stored: laid.stored, blocks: laid.layout.blocks },
@@ -388,18 +403,23 @@ export const forecastPutHandler = async (c: Ctx): Promise<Response> => {
   if (!co.ok) return c.json(co.refusal, 409);
   let raw: unknown;
   try { raw = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
-  const body = (raw !== null && typeof raw === 'object' ? raw : {}) as { months?: unknown; suppliers?: unknown; drivers?: unknown; autoFill?: unknown; departments?: unknown };
+  const body = (raw !== null && typeof raw === 'object' ? raw : {}) as {
+    months?: unknown; suppliers?: unknown; drivers?: unknown; autoFill?: unknown; departments?: unknown; past?: { departments?: unknown } | null;
+  };
   const sb = c.get('supabase');
   const accs = await loadForecastAccounts(sb, co.companyId);
   if (!accs.ok) return c.json({ error: 'load_failed', reason: accs.reason }, 500);
   const checked = validateGrid(body.months, accs.accounts);
   if (!checked.ok) return c.json({ error: 'bad_cell', cell: checked.cell, message: `${checked.cell}: ${checked.reason}` }, 400);
-  const sendsSuppliers = body.suppliers !== undefined;
-  let suppliers: SupplierGrid | null = null;
-  if (sendsSuppliers) {
+  const supplierIds = new Set<string>();
+  if (body.suppliers !== undefined || body.past !== undefined) {
     const master = await loadSupplierMaster(sb, co.companyId);
     if (!master.ok) return c.json({ error: 'load_failed', reason: master.reason }, 500);
-    const sup = validateSuppliers(body.suppliers, checked.grid, accs.accounts, new Set(master.rows.map((s) => String(s.id))));
+    for (const s of master.rows) supplierIds.add(String(s.id));
+  }
+  let suppliers: SupplierGrid | null = null;
+  if (body.suppliers !== undefined) {
+    const sup = validateSuppliers(body.suppliers, checked.grid, accs.accounts, supplierIds);
     if (!sup.ok) return c.json({ error: 'bad_cell', cell: sup.cell, message: `${sup.cell}: ${sup.reason}` }, 400);
     suppliers = sup.suppliers;
   }
@@ -415,22 +435,31 @@ export const forecastPutHandler = async (c: Ctx): Promise<Response> => {
     if (!a.ok) return c.json({ error: 'bad_cell', cell: a.cell, message: `${a.cell}: ${a.reason}` }, 400);
     autoFill = a.autoFill;
   }
-  const current = await loadGrid(sb, co.companyId);
+  const [current, storedPast] = await Promise.all([loadGrid(sb, co.companyId), body.past === undefined ? null : loadPast(sb, co.companyId)]);
   if (!current.ok) return c.json({ error: 'load_failed', reason: current.reason }, 500);
+  if (storedPast && !storedPast.ok) return c.json({ error: 'load_failed', reason: storedPast.reason }, 500);
+  const known = new Set([...departmentsIn(current.departments), ...departmentsIn(storedPast?.past.departments ?? {})]);
+  if ([body.departments, body.past?.departments].some((d) => Object.keys(d ?? {}).length > 0)) {
+    const cols = await forecastColumns(sb, co.companyId);
+    if (!cols.ok) return c.json({ error: 'load_failed', reason: cols.reason }, 500);
+    for (const key of cols.keys) known.add(key);
+  }
   let departments: DepartmentGrid | null = null;
   if (body.departments !== undefined) {
-    const known = new Set(Object.values(current.departments).flatMap((lines) => Object.values(lines).flatMap((cells) => Object.keys(cells))));
-    if (Object.keys(body.departments ?? {}).length > 0) {
-      const cols = await forecastColumns(sb, co.companyId);
-      if (!cols.ok) return c.json({ error: 'load_failed', reason: cols.reason }, 500);
-      for (const key of cols.keys) known.add(key);
-    }
     const d = validateDepartments(body.departments, checked.grid, accs.accounts, known);
     if (!d.ok) return c.json({ error: 'bad_cell', cell: d.cell, message: `${d.cell}: ${d.reason}` }, 400);
     departments = d.departments;
   }
+  const thisMonth = todayMyt().slice(0, 7);
+  let past: PastForecast | null = null;
+  if (body.past !== undefined) {
+    const p = validatePast(body.past, thisMonth, accs.accounts, supplierIds, known);
+    if (!p.ok) return c.json({ error: 'bad_cell', cell: p.cell, message: `${p.cell}: ${p.reason}` }, 400);
+    past = p.past;
+  }
   const months = sortedMonths(checked.grid);
-  const removed = Object.keys(current.grid).filter((m) => !(m in checked.grid)).sort();
+  const stillRuns = (m: string): boolean => m >= thisMonth;
+  const removed = Object.keys(current.grid).filter((m) => !(m in checked.grid) && stillRuns(m)).sort();
   if (removed.length > 0) {
     const { error } = await sb.from('acc_forecast_pnl').delete().eq('company_id', co.companyId).in('month', removed);
     if (error) return c.json({ error: 'save_failed', reason: error.message }, 500);
@@ -451,9 +480,13 @@ export const forecastPutHandler = async (c: Ctx): Promise<Response> => {
     const { error } = await sb.from('acc_forecast_pnl').upsert(rows, { onConflict: 'company_id,month' });
     if (error) return c.json({ error: 'save_failed', reason: error.message }, 500);
   }
+  if (past) {
+    const saved = await savePast(sb, co.companyId, past, who(c));
+    if (!saved.ok) return c.json({ error: 'save_failed', reason: saved.reason }, 500);
+  }
   return c.json({
     ok: true, months: checked.grid, suppliers: suppliers ?? onGrid(current.suppliers), drivers: keptDrivers,
-    autoFill: Object.fromEntries(months.map((m) => [m, switchOf(m)])), departments: departments ?? onGrid(current.departments), removed,
+    autoFill: Object.fromEntries(months.map((m) => [m, switchOf(m)])), departments: departments ?? onGrid(current.departments), ...(past ? { past } : {}), removed,
   });
 };
 
@@ -505,8 +538,9 @@ export const forecastFairsHandler = async (c: Ctx): Promise<Response> => {
 /** The Performance view's departments (owner 2026-12-11: 「是不是可以用这数据算回forecast performance
     的每个department的pnl？」, his A, then 「做」): the Department P&L's Performance over the 3 whole
     months before this one (MYT), each department's month-average of every line the fairs do not
-    carry, where a keyed line with no average goes, and the charges between departments
-    (lib/forecast-averages.ts), and G&A's HQ teams at theirs. A company that does not sell at fairs has no Performance
+    carry, where a keyed line with no average goes, the suppliers' rebates against the mattress and
+    sofa cost, and the charges between departments (lib/forecast-averages.ts), and G&A's HQ teams at
+    theirs. A company that does not sell at fairs has no Performance
     view: null. */
 export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
   if (!hasHouzsPerm(c, READ_PERM)) return c.json(NO_READ, 403);
@@ -525,6 +559,8 @@ export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
   const replaced = standInCodes(fairStandIns(accs.accounts, setup));
   const selling = p.columns.find((x) => x.key === p.selling);
   const avg = forecastAverages({ months: p.months, columns: p.columns, carried: new Set(accs.accounts.map((a) => a.code)), replaced });
+  const rebates = selling ? rebatesOnCost(p.months, selling, p.rebates) : [];
+  const rebated = new Set(rebates.flatMap((r) => r.lines.map((l) => l.id)));
   const departments: ForecastDepartments = {
     months: p.months,
     columns: p.labels,
@@ -532,9 +568,10 @@ export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
     setupDismantle: p.setupDismantle ? 'setupDismantle' : null,
     lines: avg.lines,
     homes: Object.fromEntries(accs.accounts.filter((a) => !replaced.has(a.code)).map((a) => [a.code, p.homeOf(a.code)] as const)),
-    figures: avg.figures,
+    figures: avg.figures.filter((x) => !rebated.has(x.id)),
     between: forecastBetween(p.rated, p.between, p.months),
     salesShares: selling ? salesShares(p.months, selling) : {},
+    rebates,
   };
   return c.json({ departments, teams: teamAverages(p.teams, p.months) });
 };

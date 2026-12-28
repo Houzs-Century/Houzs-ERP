@@ -58,6 +58,7 @@ import { planMigratedInvoices } from "../src/scm/lib/migrated-chain.ts";
 import { loadMigratedGrnSources } from "./lib/migrated-grn-source.mjs";
 import { assignBookInvoiceLines, discountForBookAmount } from "./lib/ac-pi-book-lines.mjs";
 import { currencyVerdict, decodeSnapshot } from "./lib/ac-scope.mjs";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const DST = process.env.DATABASE_URL;
 if (!DST) { console.error("need DATABASE_URL"); process.exit(2); }
@@ -506,7 +507,7 @@ function reportBookLines({ stats, noKeyExamples, unbilledExamples, splitExamples
   log(`  carrying the book's line key, so they can be read against it: ${stats.ourLines - stats.ourLinesNoKey} `
     + `(${stats.keys} distinct book receipt line(s); the gap is sofa compartments, which share one)`);
   log(`  carrying NO book line key — not readable, and NOT guessed: ${stats.ourLinesNoKey}`);
-  for (const e of noKeyExamples) log(`     ${e}`);
+  for (const e of noKeyExamples) detail(`     ${e}`);
   if (stats.ourLinesNoKey > noKeyExamples.length) log(`     ... and ${stats.ourLinesNoKey - noKeyExamples.length} more`);
   if (stats.ourLinesNoKey) {
     /* NOT "re-run the backfill". It has already been run to exhaustion —
@@ -520,14 +521,14 @@ function reportBookLines({ stats, noKeyExamples, unbilledExamples, splitExamples
       + "them is an owner decision, not a re-run.");
   }
   log(`  book receipt lines of ours the book's invoices bill: ${stats.keysBilled} of ${stats.keys}`);
-  for (const e of unbilledExamples) log(`     ${e}`);
+  for (const e of unbilledExamples) detail(`     ${e}`);
   log(`  INVOICE LINES this run would write, all copied from PIDTL: ${stats.invoiceLines}`);
   log(`  of those, ${stats.unlinkedInvoiceLines} stand for SEVERAL of our rows (a sofa build): the line points at `
     + `the lowest-id compartment and CONSUMES all of them, so the whole sofa leaves the outstanding picker. `
     + `${stats.foldedRows} extra row(s) fold that way.`);
   log(`  receipt lines the BOOK SPLIT into several invoice lines: ${stats.splitKeys}`
     + `, of which ${stats.splitAcrossInvoices} across MORE THAN ONE invoice`);
-  for (const e of splitExamples) log(`     ${e}`);
+  for (const e of splitExamples) detail(`     ${e}`);
   log(`  receipts refused because NONE of our rows carries a book line key: ${stats.receiptsWithNoKeyAtAll}`);
   log(`  receipts refused because the book's invoices bill none of our lines: ${stats.receiptsBookBillsNothingOf}`);
   if (stats.nonReconciling) {
@@ -571,13 +572,13 @@ function report(kind, sources, plans, blocked, already, lineIndex, extraAcDocs) 
          sentence. */
       folded.length ? `folds AutoCount receipts ${folded.join(" + ")} into one ERP receipt` : null,
     ].filter(Boolean);
-    log(`  ${APPLY ? "CREATE" : "WOULD CREATE"} ${p.invoiceNumber}  (AutoCount ${p.acInvoiceNo})  `
+    detail(`  ${APPLY ? "CREATE" : "WOULD CREATE"} ${p.invoiceNumber}  (AutoCount ${p.acInvoiceNo})  `
       + `${rm(p.valueSen)}  ${p.lineCount} line(s), ${p.qty} unit(s)  from ${[...new Set(p.sourceDocNos.map(showDoc))].join(" + ")}`
       + (notes.length ? `  [${notes.join("; ")}]` : ""));
   }
   if (done.length) {
     log(`already mirrored, skipped (idempotent): ${done.length}`);
-    for (const p of done.slice(0, 10)) log(`  SKIP ${p.invoiceNumber} — already exists`);
+    for (const p of done.slice(0, 10)) detail(`  SKIP ${p.invoiceNumber} — already exists`);
   }
 
   const byReason = new Map();
@@ -589,7 +590,7 @@ function report(kind, sources, plans, blocked, already, lineIndex, extraAcDocs) 
     for (const b of list.slice(0, reason === "total_disagrees_with_autocount" ? 25 : 8)) {
       const both = b.acValueSen === undefined ? ""
         : `  ours ${rm(b.valueSen)} vs AutoCount ${b.acValueSen < 0 ? "(no total)" : rm(b.acValueSen)}`;
-      log(`     ${showDoc(b.docNo)}${b.acDocNo ? ` (AutoCount ${b.acDocNo})` : ""}`
+      detail(`     ${showDoc(b.docNo)}${b.acDocNo ? ` (AutoCount ${b.acDocNo})` : ""}`
         + `${b.acInvoiceNos.length ? ` -> ${b.acInvoiceNos.join(", ")}` : ""}${both}`);
     }
     if (list.length > (reason === "total_disagrees_with_autocount" ? 25 : 8)) {
@@ -613,7 +614,7 @@ function report(kind, sources, plans, blocked, already, lineIndex, extraAcDocs) 
       + `(a price the cutover dropped — writable once the AutoCount invoice price is stamped on the source lines), `
       + `${genuinelyDiffer.length} have both sides priced and genuinely differ (needs a human):`);
     for (const b of genuinelyDiffer.slice(0, 25)) {
-      log(`     DIFFERS ${showDoc(b.docNo)} -> ${b.acInvoiceNos.join(", ")}  ours ${rm(b.valueSen)} vs AutoCount ${rm(b.acValueSen)}`);
+      detail(`     DIFFERS ${showDoc(b.docNo)} -> ${b.acInvoiceNos.join(", ")}  ours ${rm(b.valueSen)} vs AutoCount ${rm(b.acValueSen)}`);
     }
     if (genuinelyDiffer.length > 25) log(`     ... and ${genuinelyDiffer.length - 25} more`);
   }
@@ -628,7 +629,7 @@ function report(kind, sources, plans, blocked, already, lineIndex, extraAcDocs) 
   if (kind === "PI") return { writes, refusedPlans: refused };
   const never = sources.filter((s) => s.acDocNo && liveInvoices(REFS[kind === "PI" ? "grToPi" : "doToIv"][s.acDocNo]).length === 0);
   log(`AutoCount never invoiced these ${never.length} document(s) — they get no invoice here:`);
-  for (const s of never.slice(0, 60)) log(`     ${s.docNo} (AutoCount ${s.acDocNo})`);
+  for (const s of never.slice(0, 60)) detail(`     ${s.docNo} (AutoCount ${s.acDocNo})`);
   if (never.length > 60) log(`     ... and ${never.length - 60} more`);
 
   return { writes, refusedPlans: refused };

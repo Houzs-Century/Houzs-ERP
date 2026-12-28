@@ -1,10 +1,12 @@
 import { Hono, type Context } from "hono";
+import { clearRateLimit } from "../middleware/rateLimit";
 import type { Env } from "../types";
 import { requirePermission } from "../middleware/auth";
 import { hashPassword } from "../services/auth";
 import { bustUserSessions } from "../services/sessionCache";
 import { audit } from "../services/audit";
 import { targetWithinActorCompanies } from "./lib/actor-company-gate";
+import { accountDoorRefusal } from "./lib/owner-tier-gate";
 import {
   FIELD_PIN_DELETE_SQL,
   FIELD_PIN_UPSERT_SQL,
@@ -129,6 +131,8 @@ app.post("/:userId", requirePermission("users.manage"), async (c) => {
 
   const gate = await targetWithinActorCompanies(c, userId);
   if (!gate.ok) return c.json(gate.body, 403);
+  const closed = await accountDoorRefusal(c, userId);
+  if (closed) return c.json(closed, 403);
   const row = await readStatusRow(c.env, userId);
   if (!row) return c.json({ error: "Member not found." }, 404);
   const status = fieldPinStatusOf(row, Date.now());
@@ -141,6 +145,7 @@ app.post("/:userId", requirePermission("users.manage"), async (c) => {
     .bind(userId, await hashPassword(body.pin as string), actor.id)
     .run();
   await endFieldSessions(c.env, userId);
+  if (status.login) await clearRateLimit(c, "pin-code", status.login);
   await audit(c, {
     action: status.hasPin ? "user.field_pin.replace" : "user.field_pin.set",
     entityType: "user",
@@ -156,6 +161,8 @@ app.delete("/:userId", requirePermission("users.manage"), async (c) => {
   if (!userId) return c.json({ error: "Invalid member." }, 400);
   const gate = await targetWithinActorCompanies(c, userId);
   if (!gate.ok) return c.json(gate.body, 403);
+  const closed = await accountDoorRefusal(c, userId);
+  if (closed) return c.json(closed, 403);
   const row = await readStatusRow(c.env, userId);
   if (!row) return c.json({ error: "Member not found." }, 404);
   await c.env.DB.prepare(FIELD_PIN_DELETE_SQL).bind(userId).run();

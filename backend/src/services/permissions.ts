@@ -221,7 +221,7 @@ export const PERMISSIONS: PermissionDef[] = [
      colleagues are different grants) and rather than riding an SCM area key (a
      change log spans every area at once). Owner + IT Admin cover it via "*";
      settings.manage is the other key the route accepts. */
-  { key: "scm.changelog.read", resource: "Supply Chain", verb: "read", label: "View the change log", description: "See who changed which sales order, delivery order, purchase order or goods receipt, when, and from what to what — with the system's own automated changes counted separately" },
+  { key: "scm.changelog.read", resource: "Supply Chain", verb: "read", label: "View the change log", description: "Open the change log of sales orders, delivery orders, purchase orders and goods receipts. A Super Admin sees everybody's changes; anyone else sees only their own" },
   { key: "scm.autocount.requeue", resource: "Supply Chain", verb: "manage", label: "Re-send a refused AutoCount document", description: "Put one failed or skipped document back in the AutoCount queue once its cause is fixed — writes into the live account book, and is refused outright for a document AutoCount has already accepted" },
   { key: "scm.venture_portal.read", resource: "Supply Chain", verb: "read", label: "View Venture Portal feed", description: "See whether the live sales-order feed to the Venture Portal is on, what is queued, what was delivered and why anything failed" },
   { key: "scm.venture_portal.manage", resource: "Supply Chain", verb: "manage", label: "Manage Venture Portal feed", description: "Turn the live sales-order feed on or off, choose which companies it covers, set or rotate the shared secret, and re-send a delivery — sends sales orders, line costs and cancellations to an external portal" },

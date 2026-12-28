@@ -6,6 +6,7 @@ import { todayMyt } from '../lib/my-time';
 import { activeCompanyId, scopeToCompany,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { compartmentPricesFromRow } from '../lib/mfg-pricing-recompute';
+import { patchOf } from '../lib/patch-schema';
 import { normalizeCompartmentCode } from '../shared/sofa-build';
 import type { Env, Variables } from '../env';
 
@@ -52,7 +53,7 @@ const createSchema = z.object({
   active:            z.boolean().default(true),
   sortOrder:         z.number().int().default(0),
 });
-const patchSchema = createSchema.partial();
+const patchSchema = patchOf(createSchema);
 
 type OptionGroup = z.infer<typeof groupSchema>;
 

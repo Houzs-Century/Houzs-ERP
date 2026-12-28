@@ -55,7 +55,7 @@ export const STATUS_TONES: Record<StatusTone, { bg: string; fg: string }> = {
   progress: { bg: 'rgba(166, 71, 30, 0.18)',  fg: 'var(--c-burnt)' },
   success:  { bg: 'rgba(47, 93, 79, 0.28)',   fg: 'var(--c-secondary-a, #2F5D4F)' },
   danger:   { bg: 'rgba(184, 51, 31, 0.10)',  fg: 'var(--c-festive-b, #B8331F)' },
-  pending:  { bg: 'rgba(214, 158, 46, 0.18)', fg: '#8a5a00' },
+  pending:  { bg: 'rgba(214, 158, 46, 0.18)', fg: 'var(--hz-dk-warning-text, #8a5a00)' },
 };
 
 export type StatusDocType =

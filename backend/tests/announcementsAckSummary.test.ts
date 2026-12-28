@@ -270,7 +270,7 @@ describe("announcements — ack aggregation, team pending, escalation, require_a
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ success: true, supervisors: 1, people: 2, unsupervised: 0 });
     const notice = await env.DB.prepare(
-      `SELECT title, body, target_user_ids, source FROM announcements WHERE source = 'ack_escalation'`,
+      `SELECT title, body, target_user_ids, source FROM announcements WHERE source LIKE 'ack_escalation::%'`,
     ).first<{ title: string; body: string; target_user_ids: string; source: string }>();
     expect(notice?.target_user_ids).toBe("[10]");
     expect(notice?.title).toContain("2 of your team have not acknowledged");

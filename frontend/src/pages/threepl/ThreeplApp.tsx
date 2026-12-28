@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { threeplApi, threeplToken, ThreeplApiError, type Me } from "./api";
 import { DeliveriesPage } from "./DeliveriesPage";
+import { ThreeplPassword } from "./ThreeplPassword";
 
 const INPUT = "h-10 w-full rounded-md border border-border bg-surface px-3 text-[13px] text-ink outline-none placeholder:text-ink-muted focus:border-primary";
 const PRIMARY = "inline-flex h-10 w-full items-center justify-center rounded-md bg-primary text-[13px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60";
@@ -209,6 +210,7 @@ function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => void; chi
         </div>
         <div className="flex items-center gap-3">
           <span className="hidden text-[12px] text-ink-secondary sm:inline">{me.user.name}</span>
+          <Link to="/3pl/password" className="inline-flex h-8 items-center rounded-md border border-border px-3 text-[12px] font-semibold text-ink-secondary hover:bg-bg">Password</Link>
           <button type="button" onClick={onSignOut} className="h-8 rounded-md border border-border px-3 text-[12px] font-semibold text-ink-secondary hover:bg-bg">Sign out</button>
         </div>
       </header>
@@ -219,6 +221,7 @@ function Shell({ me, onSignOut, children }: { me: Me; onSignOut: () => void; chi
 
 export function ThreeplApp() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [me, setMe] = useState<Me | null>(null);
   const [state, setState] = useState<"checking" | "out" | "in" | "error">(() => (threeplToken.get() ? "checking" : "out"));
   const [nonce, setNonce] = useState(0);
@@ -244,7 +247,7 @@ export function ThreeplApp() {
     setState("out");
     navigate("/3pl/login", { replace: true });
   };
-  const expired = () => { threeplToken.clear(); setMe(null); setState("out"); navigate("/3pl/login", { replace: true, state: { notice: "Please sign in again." } }); };
+  const expired = (notice = "Please sign in again.") => { threeplToken.clear(); setMe(null); setState("out"); navigate("/3pl/login", { replace: true, state: { notice } }); };
 
   return (
     <Routes>
@@ -260,7 +263,11 @@ export function ThreeplApp() {
               <button type="button" className={PRIMARY} onClick={() => { setState("checking"); setNonce((n) => n + 1); }}>Try again</button>
             </AuthFrame>
           )
-          : state === "in" && me ? <Shell me={me} onSignOut={() => void signOut()}><DeliveriesPage onExpired={expired} /></Shell>
+          : state === "in" && me ? (
+            <Shell me={me} onSignOut={() => void signOut()}>
+              {location.pathname === "/3pl/password" ? <ThreeplPassword onExpired={expired} /> : <DeliveriesPage onExpired={expired} />}
+            </Shell>
+          )
           : <Navigate to="/3pl/login" replace />
         }
       />

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { computeTripMonth, DEFAULT_TRIP_RATES } from "../../scm/shared/hr-trip-pay";
-import { deliveryOrderRows, doRunDate, planningRowOf, projectCrewLorries, projectLegRows, rowHrEdited, tripPaySisterCompanies, tripRowOf, type PlanningDo, type PlanningStop, type ProjectLeg } from "./hr-trip-store";
+import { deliveryOrderRows, doRunDate, nameIndex, planningRowOf, projectCrewLorries, projectLegRows, rowHrEdited, tripPaySisterCompanies, tripRowOf, type Person, type PlanningDo, type PlanningStop, type ProjectLeg } from "./hr-trip-store";
 
 const base: PlanningStop = {
   stop_id: "s1",
@@ -285,5 +285,30 @@ describe("cross-company Trip Pay (owner 2026-11-27)", () => {
     expect(tripPaySisterCompanies(1)).toEqual([2]);
     expect(tripPaySisterCompanies(2)).toEqual([]);
     expect(tripPaySisterCompanies(99)).toEqual([]);
+  });
+});
+
+describe("nameIndex: which employee a name on a trip row is", () => {
+  const person = (id: number, name: string, tripNames: string | null = null): Person => ({ id, empNo: `ZZ${id}`, name, tripNames, userId: null, joinDate: null, resignedOn: null });
+
+  test("the same words in another order are the same person; another spelling is not", () => {
+    const find = nameIndex([person(1, "Zz Hossain Md", "MD ZY HOSSAIN")]);
+    expect(find("Md Zz  hossain")).toBe(1);
+    expect(find("Hossain Md Zy")).toBe(1);
+    expect(find("Md Zzz Hossain")).toBeNull();
+    expect(find("Md Hossain")).toBeNull();
+    expect(find("Md Md Zz Hossain")).toBeNull();
+  });
+
+  test("words that fit two people match nobody, unless one of them has the name as written", () => {
+    const find = nameIndex([person(1, "Zz Ali Omar"), person(2, "Omar Zz Ali")]);
+    expect(find("Ali Omar Zz")).toBeNull();
+    expect(find("Omar Zz Ali")).toBe(2);
+  });
+
+  test("a sheet name two people share stays unmatched", () => {
+    const find = nameIndex([person(1, "Zz One", "ZZ ALI"), person(2, "Zz Two", "ZZ ALI")]);
+    expect(find("ZZ ALI")).toBeNull();
+    expect(find("ALI ZZ")).toBeNull();
   });
 });

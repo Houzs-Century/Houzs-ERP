@@ -1,9 +1,11 @@
 
 import { useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useAccounts } from '../../../vendor/scm/lib/accounting-queries';
+import { useEntityAuditLog, type EntityAuditEntry } from '../../../vendor/scm/lib/entity-audit-queries';
 import { generateReceiptPdf } from '../../../vendor/scm/lib/receipt-pdf';
 import { fmtDate, fmtSen } from '../../../../../shared/src/vendor/shared/format';
+import { formatPhone } from '../../../../../shared/src/vendor/shared/phone';
 import { useToastOptional } from '../../../hooks/useToast';
 import {
   DocBooks, DocState, MoneyInDocPage, byTime, journalTrail, personOf,
@@ -12,6 +14,7 @@ import {
 import { useDocJournals, useFormaliseReceipt, useOfficialReceipt } from './moneyInDocQueries';
 import { methodWord, officialReceiptTag } from './moneyInStatus';
 import { moneyInDocHref } from './moneyInDocs';
+import { ReceiptCustomerForm, customerWords, sameCustomer } from './ReceiptCustomerForm';
 import s from './MoneyInDoc.module.css';
 
 const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : 'Something went wrong.');
@@ -20,13 +23,22 @@ const MONEY_SEEN = 'Confirmed';
 
 const isCard = (method: string | null): boolean => method === 'merchant' || method === 'installment';
 
+const CUSTOMER_FIELD: Record<string, string | undefined> = { customerName: 'Name', phone: 'Phone', address: 'Address', email: 'Email' };
+const said = (field: string, v: unknown): string => (typeof v === 'string' && v !== '' ? customerWords(field, v) : 'blank');
+const customerSteps = (entries: EntityAuditEntry[] | undefined): TrailStep[] => (entries ?? []).map((e) => ({
+  key: `customer-${e.id}`, act: 'Customer details changed', who: personOf(e.actor_name_snapshot), when: e.created_at,
+  note: e.field_changes.map((f) => <div key={f.field}>{CUSTOMER_FIELD[f.field] ?? f.field}: {said(f.field, f.from)} → {said(f.field, f.to)}</div>),
+}));
+
 export const OfficialReceiptDoc = () => {
   const { id = '' } = useParams();
+  const [params, setParams] = useSearchParams();
   const toast = useToastOptional();
   const q = useOfficialReceipt(id || null);
   const d = q.data;
   const r = d?.receipt;
   const journals = useDocJournals(r?.payment_source ?? 'SOPAY', r?.payment_id);
+  const customerLog = useEntityAuditLog('OFFICIAL_RECEIPT', r ? String(r.id) : null);
   const accountsQ = useAccounts();
   const formalise = useFormaliseReceipt();
   const [failure, setFailure] = useState<string | null>(null);
@@ -41,8 +53,16 @@ export const OfficialReceiptDoc = () => {
   const draft = status === 'DRAFT';
   const cancelled = status === 'CANCELLED';
   const cash = r.method === 'cash';
+  const setForm = (mode: 'customer' | null) =>
+    setParams((prev) => { const n = new URLSearchParams(prev); if (mode) n.set('form', mode); else n.delete('form'); return n; });
 
-  const actions: DocAction[] = draft ? [{
+  if (params.get('form') === 'customer' && !cancelled) {
+    return <ReceiptCustomerForm key={r.id} receipt={r} order={d.orderCustomer ?? null} onClose={() => setForm(null)} />;
+  }
+
+  const actions: DocAction[] = [];
+  if (!cancelled) actions.push({ label: 'Edit customer', hint: 'The name, phone, address and email on this receipt', onClick: () => setForm('customer') });
+  if (draft) actions.push({
     label: 'Confirm money', kind: 'primary', busy: formalise.isPending,
     hint: isCard(r.method) ? 'Card money usually turns formal when its merchant report is confirmed' : 'You have seen the money arrive',
     onClick: () => {
@@ -52,7 +72,7 @@ export const OfficialReceiptDoc = () => {
         onError: (e) => setFailure(errText(e)),
       });
     },
-  }] : [];
+  });
 
   const facts: DocFact[] = [
     d.salesInvoice
@@ -76,10 +96,15 @@ export const OfficialReceiptDoc = () => {
   if (d.replacedBy) facts.push({ label: 'Replaced by', value: d.replacedBy.orNumber, to: moneyInDocHref('official', d.replacedBy.id) });
   if (d.replaces) facts.push({ label: 'Replaces', value: d.replaces.orNumber, to: moneyInDocHref('official', d.replaces.id) });
 
+  const orderName = d.orderCustomer?.name ?? null;
+  const renamed = orderName !== null && !sameCustomer('name', orderName, r.customer_name ?? '');
+
   const trail: TrailStep[] = byTime([
     { key: 'drafted', act: cash && !draft ? 'Receipt issued' : 'Receipt drafted', who: personOf(r.created_by), when: r.created_at },
     ...(r.issued_at && !draft ? [{ key: 'formal', act: cash ? 'Formal at once · cash in hand' : 'Money confirmed', who: personOf(r.issued_by), when: r.issued_at }] : []),
     ...journalTrail(journals.data).map((t) => ({ ...t, act: t.undo ? 'Payment journal reversed' : `Payment ${t.act.toLowerCase()}` })),
+    ...customerSteps(customerLog.data),
+    ...(customerLog.isError ? [{ key: 'customer-unread', act: 'Changes to the customer details did not load', note: errText(customerLog.error), undo: true }] : []),
     ...(cancelled ? [{ key: 'cancelled', act: 'Cancelled', who: personOf(r.cancelled_by), when: r.cancelled_at, note: r.cancel_reason, undo: true }] : []),
   ]);
 
@@ -95,7 +120,14 @@ export const OfficialReceiptDoc = () => {
       }}
       actions={actions}
       notice={failure ? <div role="alert" className={`${s.note} ${s.toneLate}`}>{failure}</div> : null}
-      party={{ label: 'Received from', name: r.customer_name ?? '—' }}
+      party={{
+        label: 'Received from', name: r.customer_name ?? '—',
+        lines: [
+          ...(r.address_lines ?? []),
+          [formatPhone(r.phone), r.email].filter(Boolean).join(' · '),
+          renamed ? <span className={s.toneBrass}>Name on the {r.payment_source === 'SIPAY' ? 'invoice' : 'order'}: {orderName}</span> : null,
+        ],
+      }}
       amount={{ label: 'Amount received', value: fmtSen(r.amount_sen), sub: `${methodWord(r.method)} · ${fmtDate(r.paid_at)}` }}
       facts={facts}
       books={(

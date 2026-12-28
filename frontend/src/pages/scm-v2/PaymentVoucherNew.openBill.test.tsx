@@ -9,6 +9,7 @@ import { bindBrowserStorageIdentity } from '../../lib/storageIdentity';
 import { returnToWorkspaceOpener } from '../../lib/useWorkspaceOpener';
 import { recordWorkspaceVisit, resetWorkspaceTabsForTests } from '../../lib/workspaceTabs';
 
+const { bills } = vi.hoisted(() => ({ bills: { down: null as null | { data: undefined; isLoading: boolean; isError: boolean; refetch: () => void } } }));
 const idle = { mutateAsync: vi.fn(), isPending: false };
 vi.mock('../../vendor/scm/lib/payment-voucher-queries', () => ({
   useCreatePaymentVoucher: () => idle, useSubmitPaymentVoucher: () => idle, useExtractBills: () => idle,
@@ -22,7 +23,7 @@ vi.mock('../../vendor/scm/lib/payment-voucher-queries', () => ({
 vi.mock('../../lib/idempotency', () => ({ useIdempotencyKey: () => 'idem-1' }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ can: () => true }) }));
 vi.mock('../../vendor/scm/lib/ap-invoice-queries', () => ({
-  useApInvoices: () => ({ data: { rows: [
+  useApInvoices: () => bills.down ?? ({ data: { rows: [
     { kind: 'API', id: 'api-1', invoiceNumber: 'API-1', supplierId: 'sup-1', supplierInvoiceRef: null, invoiceDate: '2026-09-03', totalSen: 42000, paidSen: 0, outstandingSen: 42000, status: 'POSTED' },
   ] } }),
 }));
@@ -35,7 +36,7 @@ vi.mock('../../vendor/scm/lib/accounting-queries', async (orig) => ({
   useAccountRoles: () => ({ data: { roles: { BANK_DEFAULT: '310-0010', AP: '400-0000' } } }),
 }));
 vi.mock('../../vendor/scm/lib/purchase-invoice-queries', () => ({
-  useSupplierOpenPurchaseInvoices: (s: string | null) => ({ data: { purchaseInvoices: s ? [
+  useSupplierOpenPurchaseInvoices: (s: string | null) => bills.down ?? ({ data: { purchaseInvoices: s ? [
     { id: 'pi-1', invoice_number: 'PI-1', supplier_id: 'sup-1', status: 'POSTED', total_sen: 255000, paid_sen: 0, invoice_date: '2026-09-01' },
   ] : [] } }),
 }));
@@ -68,7 +69,7 @@ function Bill() {
     </>
   );
 }
-const start = () => {
+const open = () => {
   window.history.replaceState(null, '', '/scm/payment-vouchers/new?type=ap');
   render(
     <BrowserRouter><DialogProvider>
@@ -84,6 +85,9 @@ const start = () => {
   );
   fireEvent.focus(screen.getByLabelText(/Supplier \*/));
   fireEvent.mouseDown(screen.getByText('S001 · Chairs'));
+};
+const start = () => {
+  open();
   fireEvent.click(screen.getByLabelText('Pay PI-1 in full'));
   fireEvent.change(screen.getByLabelText('Voucher remark'), { target: { value: 'PAY BY FRIDAY' } });
 };
@@ -92,7 +96,7 @@ beforeEach(() => {
   sessionStorage.clear(); resetWorkspaceTabsForTests(); resetLeaveGuardForTests();
   bindBrowserStorageIdentity(1);
 });
-afterEach(() => { cleanup(); resetLeaveGuardForTests(); });
+afterEach(() => { cleanup(); resetLeaveGuardForTests(); bills.down = null; });
 
 const remark = () => (screen.getByLabelText('Voucher remark') as HTMLTextAreaElement).value;
 
@@ -127,4 +131,15 @@ test('a new AP payment started from the bill is empty', () => {
   expect(screen.getByText('New AP payment')).toBeTruthy();
   expect(remark()).toBe('');
   expect(screen.queryByText('PI-1')).toBeNull();
+});
+
+test("bills that did not load are not called \"no outstanding bill\": it says so, and Try again reads them again", () => {
+  const refetch = vi.fn();
+  bills.down = { data: undefined, isLoading: false, isError: true, refetch };
+  open();
+  expect(screen.getByRole('alert').textContent).toContain("Couldn't load this supplier's bills. There may be bills to pay.");
+  expect(screen.queryByText(/No outstanding bill from this supplier/)).toBeNull();
+  expect(screen.getByText(/Prepay \(advance\)/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(refetch).toHaveBeenCalledTimes(2);
 });

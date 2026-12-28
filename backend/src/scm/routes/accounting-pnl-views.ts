@@ -25,7 +25,7 @@ import { buildPnl, dbSources, type PnlEstimate } from './accounting-reports';
 import { releaseSourceOf } from './acc-commission-estimate';
 import { buildPerformance, perfDbSources } from './accounting-performance';
 import { loadCountedForecast } from './accounting-forecast';
-import { loadKeptTotals, withKept } from '../lib/forecast-kept';
+import { loadPastStored, withPast } from '../lib/forecast-kept';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono's context, typed as the neighbouring accounting routes type it
 type Ctx = any;
@@ -75,21 +75,22 @@ export const pnlViewsReport = async (c: Ctx): Promise<Response> => {
   const reportSrc = dbSources(sb, companyId, ids, releaseSourceOf(c, companyId));
 
   const today = todayMyt();
-  const [actual, perf, laid, now, kept, bindings] = await Promise.all([
+  const [actual, perf, laid, now, past, bindings] = await Promise.all([
     buildPnl(reportSrc, companyId, from, to, today),
     buildPerformance(companyId, from, to, perfDbSources(sb, companyId, ids)),
     reportSrc.layout('pnl'),
     loadCountedForecast(c.env, sb, companyId, today, { at: today, need: 'totals' }),
-    loadKeptTotals(sb, companyId, today.slice(0, 7)),
+    loadPastStored(sb, companyId, today.slice(0, 7)),
     sb.from('acc_item_group_accounts').select('group_code, sales_account').eq('company_id', companyId),
   ]);
   if (!actual.ok) return c.json({ error: 'load_failed', reason: actual.reason }, 500);
   if (!perf.ok) return c.json({ error: 'load_failed', reason: perf.reason }, 500);
   if (!laid.ok) return c.json({ error: 'load_failed', reason: laid.reason }, 500);
   if (!now.ok) return c.json({ error: 'load_failed', reason: now.reason }, 500);
-  if (!kept.ok) return c.json({ error: 'load_failed', reason: kept.reason }, 500);
+  if (!past.ok) return c.json({ error: 'load_failed', reason: past.reason }, 500);
   if (bindings.error) return c.json({ error: 'load_failed', reason: bindings.error.message }, 500);
-  const counted = withKept(now, kept.months, today.slice(0, 7));
+  const counted = await withPast(sb, companyId, today, now, past);
+  if (!counted.ok) return c.json({ error: 'load_failed', reason: counted.reason }, 500);
 
   const names = new Map(counted.accounts.map((a) => [a.code, a.name]));
   const nameOf = (code: string): string => names.get(code) ?? code;

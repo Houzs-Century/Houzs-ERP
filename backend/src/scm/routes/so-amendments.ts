@@ -7,7 +7,7 @@ import {
   canLaneTransition, LANE_APPROVE_KEY, LANE_LABEL, type AmendmentLane,
 } from '../shared';
 import { applySoAmendment, reviseBoundPo, ReceivedFloorError } from '../lib/so-revision';
-import { AmendmentChargeDoRefusal } from '../lib/so-amendment-charge-do';
+import { AmendmentRefusal } from '../lib/so-amendment-charge-do';
 import { soAmendmentRefusedForCancelledSo, SO_CANCELLED_AMENDMENT_REFUSAL } from '../lib/so-amendment-cancelled';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { raisePoFollowUps } from '../lib/amendment-po-followup';
@@ -16,7 +16,7 @@ import { countCancelRequestsAwaitingSigner } from '../lib/cancel-pending-count';
 import { approveKeysFor } from '../shared/document-cancel';
 import { CANCEL_REQUESTS_TABLE } from './document-cancel-routes';
 import { REFUND_APPROVE_KEY, refundApprovalsWaitingFor } from '../lib/payment-request';
-import { hasHouzsPerm, holdsHouzsPermLiterally, canViewAllSales, canWriteScmConfig } from '../lib/houzs-perms';
+import { hasHouzsPerm, holdsHouzsPermLiterally, canViewAllSalesOrders, canWriteScmConfig } from '../lib/houzs-perms';
 import { resolveSalesScopeIds, soOwnedInScope, readSoOwnership, resolveCallerStaffId, resolveUserIdByStaffId } from '../lib/salesScope';
 import {
   notifySoAmendmentResolved,
@@ -214,7 +214,7 @@ const AMENDMENT_LIST_CAP = 500;
 
 soAmendments.get('/', async (c) => {
   const sb = c.get('supabase');
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
   const { data, error } = scopeIds
     ? await paginateAll((from, to) => scopeToCompany(sb.from('so_amendments').select(AMENDMENT_LIST_COLS), c)
       .order('created_at', { ascending: false })
@@ -434,7 +434,7 @@ soAmendments.get('/:id', async (c) => {
   const salesOrder = (soRow ?? null) as
     { doc_no: string; status: string; revision: number; salesperson_id?: number | string | null; access_staff_ids?: string[] | null; customer_delivery_date?: string | null } | null;
 
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
   if (scopeIds
     && !(amendment.requested_by != null && scopeIds.includes(amendment.requested_by))
     && !soOwnedInScope(scopeIds, salesOrder)) {
@@ -870,7 +870,7 @@ export async function approveSoCommandHandler(c: any, sb: any, lap: (step: strin
       console.error('[so-amendment] approve-so apply failed:', e);
       /* HC-0004: the DB floor (mig 20261014T1420) refused a qty cut below what
          live delivery orders already ship — one raced in after the freeze read. */
-      if (e instanceof AmendmentChargeDoRefusal) return c.json(e.body, 409);
+      if (e instanceof AmendmentRefusal) return c.json(e.body, 409);
       if (e instanceof Error && e.message.includes('so_line_over_delivered')) {
         return c.json({
           error: 'qty_below_delivered',

@@ -13,6 +13,16 @@ export class ApiError extends Error {
 
 const TIMEOUT_MS = 15_000;
 
+/** The words shown for a refused call: the server's sentence, never its short code (that stays on ApiError.body). */
+export function refusalWords(body: unknown): string {
+  const b = (body && typeof body === "object" ? body : {}) as { error?: unknown; message?: unknown; reason?: unknown; detail?: unknown };
+  const sentence = (v: unknown): string => (typeof v === "string" && !/^([a-z][a-z0-9_]*|[A-Z][A-Z0-9]*(_[A-Z0-9]+)+)$/.test(v.trim()) ? v.trim() : "");
+  const error = sentence(b.error);
+  const reason = sentence(b.reason);
+  if (error) return reason ? `${error}: ${reason}` : error;
+  return sentence(b.message) || reason || sentence(b.detail) || "That did not work. Try again, and tell IT if it happens again.";
+}
+
 async function call<T>(path: string, init: RequestInit & { headers?: Record<string, string> }, timeoutMs = TIMEOUT_MS): Promise<T> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -26,10 +36,7 @@ async function call<T>(path: string, init: RequestInit & { headers?: Record<stri
       body = text;
     }
     if (!res.ok) {
-      const msg = body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string"
-        ? `${(body as { error: string }).error}${typeof (body as { reason?: unknown }).reason === "string" ? `: ${(body as { reason: string }).reason}` : ""}`
-        : `HTTP ${res.status}`;
-      throw new ApiError(res.status, msg, body);
+      throw new ApiError(res.status, refusalWords(body), body);
     }
     return body as T;
   } finally {
@@ -39,7 +46,9 @@ async function call<T>(path: string, init: RequestInit & { headers?: Record<stri
 
 export const adminApi = {
   login: (email: string, password: string) =>
-    call<{ token: string; user_id: number }>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+    call<{ token?: string; user_id?: number; totp_required?: boolean; challenge?: string; password_change_required?: boolean }>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  totp: (challenge: string, code: string) =>
+    call<{ token: string; password_change_required?: boolean }>("/api/auth/totp/login", { method: "POST", body: JSON.stringify({ challenge, code }) }),
   get: <T>(token: string, path: string) => call<T>(path, { method: "GET", headers: { Authorization: `Bearer ${token}` } }),
   post: <T>(token: string, path: string, body: unknown) => call<T>(path, { method: "POST", body: JSON.stringify(body), headers: { Authorization: `Bearer ${token}` } }),
   logout: (token: string) => call<unknown>("/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => null),
@@ -51,7 +60,8 @@ export type ReconnectRequest = { terminal_id: number; code: string; asking_devic
 export const deviceApi = {
   ping: () => call<{ ok: boolean; at: string }>("/api/pos-device/ping", { method: "GET" }, 5000),
   prepare: <T>(token: string) => call<{ bundle: T }>("/api/pos-device/prepare", { method: "GET", headers: { "X-POS-Device": token } }, 60_000),
-  heartbeat: (token: string, body: unknown) => call<{ ok: boolean; at: string; catalog_version: number | null; reconnect_requests?: number }>("/api/pos-device/heartbeat", { method: "POST", body: JSON.stringify(body), headers: { "X-POS-Device": token } }, 10_000),
+  cashiers: <T>(token: string) => call<{ cashiers: T; cashiers_stamp: string }>("/api/pos-device/cashiers", { method: "GET", headers: { "X-POS-Device": token } }, 10_000),
+  heartbeat: (token: string, body: unknown) => call<{ ok: boolean; at: string; catalog_version: number | null; cashiers_stamp?: string | null; reconnect_requests?: number }>("/api/pos-device/heartbeat", { method: "POST", body: JSON.stringify(body), headers: { "X-POS-Device": token } }, 10_000),
   salesBatch: (token: string, body: unknown) =>
     call<{ results: { uuid: string; status: "accepted" | "duplicate" | "updated" | "rejected"; reason?: string; stock_warning?: string | null }[]; at: string; accepted: number; duplicates: number; rejected: number }>(
       "/api/pos-device/sales/batch", { method: "POST", body: JSON.stringify(body), headers: { "X-POS-Device": token } }, 60_000),

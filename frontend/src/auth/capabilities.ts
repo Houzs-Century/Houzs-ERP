@@ -79,6 +79,7 @@ export const CAPABILITY_KEYS = [
   "scm.orderCosts.open",
   "scm.productCost.view",
   "scm.sales.viewAll",
+  "scm.so.viewAll",
 ] as const;
 
 export type CapabilityKey = (typeof CAPABILITY_KEYS)[number];

@@ -60,6 +60,7 @@ function harness(opts: { drivers?: Row[]; companyId?: number; bucket?: ReturnTyp
     c.set('supabase', sb as unknown as Variables['supabase']);
     c.set('companyId', (opts.companyId ?? 1) as Variables['companyId']);
     c.set('user', { id: 'u1' } as unknown as Variables['user']);
+    c.set('houzsUser', { id: 1, permissions: ['*'] });
     await next();
   });
   app.get('/drivers', listDriversHandler);
@@ -143,7 +144,7 @@ describe('PATCH edits the profile without disturbing the carrier link', () => {
 describe('driver photo endpoint', () => {
   it('stores the object + key on POST and streams it back on GET', async () => {
     const h = harness({ drivers: [driverRow()] });
-    const bytes = new Uint8Array([1, 2, 3, 4, 5]);
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]);
     const post = await h.app.request('/drivers/d1/photo?name=lic.png', {
       method: 'POST', headers: { 'content-type': 'image/png' }, body: bytes,
     }, h.env);
@@ -169,7 +170,7 @@ describe('driver photo endpoint', () => {
   it('404s on POST for an unknown driver', async () => {
     const h = harness({ drivers: [driverRow()] });
     const res = await h.app.request('/drivers/nope/photo', {
-      method: 'POST', headers: { 'content-type': 'image/png' }, body: new Uint8Array([9]),
+      method: 'POST', headers: { 'content-type': 'image/png' }, body: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
     }, h.env);
     expect(res.status).toBe(404);
     expect((await res.json() as { error: string }).error).toBe('driver_not_found');
@@ -191,5 +192,18 @@ describe('the list carries the profile columns', () => {
     const body = await res.json() as { drivers: Row[] };
     expect(body.drivers[0].photo_r2_key).toBe('driver/d1/x.png');
     expect(body.drivers[0].license_no).toBe('L1');
+  });
+});
+
+describe('driver full name and short name', () => {
+  it('creates with both, edits the full name alone, and refuses one past the limit', async () => {
+    const h = harness({ drivers: [driverRow()] });
+    const made = await h.app.request('/drivers', json({ name: 'Khalid', fullName: 'Abd Khalid Bin Ta Arif', phone: '+60127654321' }), h.env);
+    expect(made.status).toBe(201);
+    expect(((await made.json()) as { driver: Row }).driver).toMatchObject({ name: 'Khalid', full_name: 'Abd Khalid Bin Ta Arif' });
+    const saved = await h.app.request('/drivers/d1', patchJson({ fullName: ' Rahman Bin Ali ' }), h.env);
+    expect(((await saved.json()) as { driver: Row }).driver).toMatchObject({ name: 'Rahman', full_name: 'Rahman Bin Ali' });
+    const long = await h.app.request('/drivers/d1', patchJson({ fullName: 'x'.repeat(121) }), h.env);
+    expect(long.status).toBe(400);
   });
 });

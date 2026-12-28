@@ -249,7 +249,7 @@ describe('CommissionTab', () => {
 
   it('surfaces every warning the engine reported', () => {
     /* The engine says WHY a figure may be off rather than shading it — an
-       unresolved fabric add-on, a truncated range, a chain mode with no ladder. */
+       unresolved fabric add-on or a chain mode with no ladder. */
     mockReport(report({ warnings: ['The fabric add-on could not be resolved for 2 item(s)'] }));
     render(<CommissionTab canManage />);
     expect(screen.getByText(/could not be resolved for 2 item/)).toBeInTheDocument();
@@ -574,5 +574,34 @@ describe('CommissionTab — the revenue split', () => {
 
     expect(screen.getByText(/The revenue split could not be loaded/)).toBeInTheDocument();
     expect(screen.getByText('RM 5,650.00')).toBeInTheDocument();
+  });
+});
+
+/* Owner 2026-12-23: every listed order shows how much came off and why. */
+describe('delivery fees not collected', () => {
+  const withFee = () => {
+    const r = report();
+    r.showrooms[0]!.rows[0]!.orders = [{
+      docNo: '2990-SO-2612-074', soDate: '2026-12-13', productsCenti: 386_500, serviceCenti: 25_000, kpiItemCenti: 0,
+      totalCenti: 411_500, kpiUnits: 0, kpiEarnedCenti: 0, commissionCenti: 5_797, carried: null,
+      deliveryFee: { centi: 25_000, reason: 'Delivery fee not collected' },
+    }];
+    return r;
+  };
+
+  it('lists the order, its salesperson, the reason and the figures before and after', () => {
+    mockReport(withFee());
+    render(<CommissionTab canManage />);
+    const card = screen.getByText('Delivery fee deductions').closest('div')!.parentElement!;
+    const row = within(card).getByText('2990-SO-2612-074').closest('tr')!;
+    expect(row).toHaveTextContent('Seller A');
+    expect(row).toHaveTextContent('Delivery fee not collected');
+    expect(row).toHaveTextContent(/4,115\.00.*-RM\s?250\.00.*3,865\.00/);
+  });
+
+  it('shows nothing on a period without one', () => {
+    mockReport(report());
+    render(<CommissionTab canManage />);
+    expect(screen.queryByText('Delivery fee deductions')).toBeNull();
   });
 });

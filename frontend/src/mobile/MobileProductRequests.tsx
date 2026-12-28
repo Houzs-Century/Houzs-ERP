@@ -21,11 +21,13 @@
  * allowed() resolves, so phone and desktop are gated by one declaration.
  * ------------------------------------------------------------------------- */
 
+import { FullPageButton } from "./FullPageButton";
 import { useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { activeOptions, maintPickerValues } from "@2990s/shared";
 import {
   AMENDMENT_STATUS, APPLICATION_LABEL, REQUEST_STATUS, REQUEST_TYPE_LABEL, amendLinesText, useDecideProductRequestAmendment, useProductRequestAmendments, type ProductRequestAmendment, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
-  mayClose, mayRaisePco, needsModel, productText, requesterMayChange, specText, totalQty,
+  mayClose, mayRaisePco, needsModel, productText, requestMatchesSearch, requesterMayChange, specText, totalQty,
   fetchProductRequestFileBlobUrl, useApproveProductRequest, useCloseProductRequest, useCreateModelFromRequest, useCreateProductRequest, useDeleteProductRequestFile, useLinkSkuToRequestLine,
   useProductRequest, useProductRequestFiles, useProductRequests, useProductRequestSupplierOptions, useRejectProductRequest, useUpdateProductRequest, useUploadProductRequestFile, useWithdrawProductRequest,
   type ProductRequest, type ProductRequestApplication, type ProductRequestInput, type ProductRequestLine, type ProductRequestLineInput, type ProductRequestType,
@@ -48,12 +50,15 @@ import { openLoadedTab } from "../lib/openLoadedTab";
 type View = { t: "list" } | { t: "new" } | { t: "edit"; req: ProductRequest } | { t: "detail"; id: string };
 type Filter = "all" | "waiting" | "approved" | "closed";
 
-export function MobileProductRequests({ onBack }: { onBack: () => void }) {
-  const [view, setView] = useState<View>({ t: "list" });
+export function MobileProductRequests({ onBack, openId }: { onBack: () => void; openId: string | null }) {
+  const [view, setView] = useState<View>(openId ? { t: "detail", id: openId } : { t: "list" });
+  const [filter, setFilter] = useState<Filter>("all");
+  const [search, setSearch] = useState("");
   if (view.t === "new") return <RequestFormScreen initial={null} onBack={() => setView({ t: "list" })} onDone={(id) => setView({ t: "detail", id })} />;
   if (view.t === "edit") return <RequestFormScreen initial={view.req} onBack={() => setView({ t: "detail", id: view.req.id })} onDone={(id) => setView({ t: "detail", id })} />;
-  if (view.t === "detail") return <RequestDetailScreen id={view.id} onBack={() => setView({ t: "list" })} onEdit={(req) => setView({ t: "edit", req })} />;
-  return <RequestListScreen onBack={onBack} onNew={() => setView({ t: "new" })} onOpen={(id) => setView({ t: "detail", id })} />;
+  if (view.t === "detail") return <RequestDetailScreen id={view.id} onBack={openId ? onBack : () => setView({ t: "list" })} onEdit={(req) => setView({ t: "edit", req })} />;
+  return <RequestListScreen onBack={onBack} onNew={() => setView({ t: "new" })} onOpen={(id) => setView({ t: "detail", id })}
+    filter={filter} onFilter={setFilter} search={search} onSearch={setSearch} />;
 }
 
 function Shell({ eyebrow, title, onBack, footer, children }: { eyebrow: string; title: string; onBack: () => void; footer?: React.ReactNode; children: React.ReactNode }) {
@@ -83,24 +88,26 @@ const StatusText = ({ r }: { r: Pick<ProductRequest, "status"> }) => (
   <span style={{ fontSize: 11.5, fontWeight: 600, color: REQUEST_STATUS[r.status].tone }}>{REQUEST_STATUS[r.status].label}</span>
 );
 
-function RequestListScreen({ onBack, onNew, onOpen }: { onBack: () => void; onNew: () => void; onOpen: (id: string) => void }) {
+function RequestListScreen({ onBack, onNew, onOpen, filter, onFilter, search, onSearch }: {
+  onBack: () => void; onNew: () => void; onOpen: (id: string) => void;
+  filter: Filter; onFilter: (f: Filter) => void; search: string; onSearch: (term: string) => void;
+}) {
   const q = useProductRequests(false);
   const rows = useMemo(() => q.data?.requests ?? [], [q.data]);
   const approver = q.data?.approver ?? false;
   const mayRequest = q.data?.mayRequest ?? false;
-  const [filter, setFilter] = useState<Filter>("all");
-  const shown = rows.filter((r) =>
+  const shown = rows.filter((r) => requestMatchesSearch(r, search) && (
     filter === "all" ? true
       : filter === "waiting" ? r.status === "REQUESTED"
         : filter === "approved" ? r.status === "APPROVED" || r.status === "PCO_ISSUED" || r.status === "PO_ISSUED"
-          : r.status === "REJECTED" || r.status === "WITHDRAWN" || r.status === "CLOSED");
+          : r.status === "REJECTED" || r.status === "WITHDRAWN" || r.status === "CLOSED"));
   const chips: Array<[Filter, string]> = [["all", "All"], ["waiting", "Waiting"], ["approved", "Approved"], ["closed", "Closed"]];
 
   const body = () => {
     if (q.isLoading) return <Note>Loading requests…</Note>;
     if (q.isError) return <Note>Could not load the requests. Pull down or try again.</Note>;
     if (rows.length === 0) return <Note>{approver ? "No product request has been raised yet." : "You have not asked for a product yet — tap New request."}</Note>;
-    if (shown.length === 0) return <Note>No request in this view.</Note>;
+    if (shown.length === 0) return <Note>{search.trim() ? `No request matches "${search.trim()}" in this view.` : "No request in this view."}</Note>;
     return shown.map((r) => (
       <button key={r.id} type="button" className="so-row" onClick={() => onOpen(r.id)} style={{ textAlign: "left", width: "100%" }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
@@ -121,10 +128,14 @@ function RequestListScreen({ onBack, onNew, onOpen }: { onBack: () => void; onNe
       footer={mayRequest ? <button className="btn" style={{ flex: 1 }} onClick={onNew}>New request</button> : undefined}>
       <div className="chips" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {chips.map(([key, label]) => (
-          <button key={key} type="button" className={`chip${filter === key ? " on" : ""}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+          <button key={key} type="button" className={`chip${filter === key ? " on" : ""}`} aria-pressed={filter === key} onClick={() => onFilter(key)}>
             {label}{key === "waiting" ? ` (${rows.filter(awaitsPurchaser).length})` : ""}
           </button>
         ))}
+      </div>
+      <div className="searchbar" style={{ flex: "none" }}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+        <input type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search PDR no., status, PCO or PO no." aria-label="Search product requests" />
       </div>
       {body()}
     </Shell>
@@ -205,7 +216,7 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
     try {
       const res = await build.mutateAsync({ id: r.id, lineId: l.id, modelCode: code.trim() });
       const left = linesNeedingModel(res.request).length;
-      void notify({ title: `${res.sku.code} created`, body: `Model ${res.model.modelCode}. ${left === 0 ? "Every line has its SKU — raise the PC Order or Purchase Order on the computer." : `${left} line${left === 1 ? "" : "s"} still need${left === 1 ? "s" : ""} a Model.`}` });
+      void notify({ title: `${res.sku.code} created`, body: `Model ${res.model.modelCode}. ${left === 0 ? "Every line has its SKU — raise the PC Order or Purchase Order." : `${left} line${left === 1 ? "" : "s"} still need${left === 1 ? "s" : ""} a Model.`}` });
     } catch { }
   };
   const onLink = async (l: ProductRequestLine) => {
@@ -214,7 +225,7 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
     try {
       const res = await link.mutateAsync({ id: r.id, lineId: l.id, itemCode: code.trim().toUpperCase() });
       const left = linesNeedingModel(res.request).length;
-      void notify({ title: `Line ${l.line_no} is ${res.sku.code}`, body: left === 0 ? "Every line has its SKU — raise the PC Order or Purchase Order on the computer." : `${left} line${left === 1 ? "" : "s"} still need${left === 1 ? "s" : ""} a SKU.` });
+      void notify({ title: `Line ${l.line_no} is ${res.sku.code}`, body: left === 0 ? "Every line has its SKU — raise the PC Order or Purchase Order." : `${left} line${left === 1 ? "" : "s"} still need${left === 1 ? "s" : ""} a SKU.` });
     } catch { }
   };
   const onDecide = async (a: ProductRequestAmendment, action: "approve" | "reject" | "withdraw") => {
@@ -256,10 +267,10 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
           <div style={{ fontSize: 12.5, color: "var(--red)" }}>Rejected by {r.decided_by ?? "the Purchaser"}: {r.decision_note}</div>
         )}
         {approver && needsModel(r) && (
-          <div style={{ fontSize: 12, color: "var(--mut)" }}>{pending} line{pending === 1 ? "" : "s"} ask{pending === 1 ? "s" : ""} for a Model not in the catalogue yet — build the Model and SKU on each line below, then raise the PC Order or Purchase Order on the computer.</div>
+          <div style={{ fontSize: 12, color: "var(--mut)" }}>{pending} line{pending === 1 ? "" : "s"} ask{pending === 1 ? "s" : ""} for a Model not in the catalogue yet — build the Model and SKU on each line below, then raise the PC Order or Purchase Order. <FullPageButton to="/scm/product-requests" /></div>
         )}
         {approver && mayRaisePco(r) && (
-          <div style={{ fontSize: 12, color: "var(--mut)" }}>Approved. Raise the PC Order or Purchase Order from this request on the computer.</div>
+          <div style={{ fontSize: 12, color: "var(--mut)" }}>Approved. Raise the PC Order or Purchase Order from this request. <FullPageButton to="/scm/product-requests" /></div>
         )}
         {row("Type", REQUEST_TYPE_LABEL[r.request_type])}
         {row("Application", APPLICATION_LABEL[r.application])}
@@ -317,7 +328,7 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
           <button type="button" onClick={() => void viewFile(f.id, f.file_name)} style={{ flex: 1, textAlign: "left", border: "none", background: "none", color: "var(--brand-d)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.file_name}</button>
           {mayRemoveFile && (
             <button type="button" onClick={() => removeFile.mutate({ id: r.id, fileId: f.id })} disabled={removeFile.isPending}
-              style={{ border: "none", background: "none", color: "#a33", fontSize: 12 }}>Remove</button>
+              style={{ border: "none", background: "none", color: "var(--hz-dk-err, #a33)", fontSize: 12 }}>Remove</button>
           )}
         </div>
       ))}
@@ -349,6 +360,7 @@ function RequestFormScreen({ initial, onBack, onDone }: { initial: ProductReques
   const upload = useUploadProductRequestFile();
   const notify = useNotify();
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  useUnsavedWork(pendingFiles.length > 0);
   const pickRef = useRef<HTMLInputElement>(null);
   const [v, setV] = useState<Omit<ProductRequestInput, "lines">>(() => ({
     requestType: initial?.request_type ?? "NEW_PRODUCT",
@@ -493,7 +505,7 @@ function RequestFormScreen({ initial, onBack, onDone }: { initial: ProductReques
             <div key={`${f.name}-${i}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--hz-c-surface)", borderRadius: 10, fontSize: 12.5 }}>
               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
               <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setPendingFiles((prev) => prev.filter((_, j) => j !== i))}
-                style={{ border: "none", background: "none", color: "#a33", fontSize: 12 }}>Remove</button>
+                style={{ border: "none", background: "none", color: "var(--hz-dk-err, #a33)", fontSize: 12 }}>Remove</button>
             </div>
           ))}
           <input ref={pickRef} type="file" accept={PV_FILE_ACCEPT} multiple style={{ display: "none" }} aria-label="Pick files to attach"

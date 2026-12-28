@@ -118,7 +118,7 @@ const updateSchema = z.object({
   city: z.string().trim().min(1).optional(),
   postcode: z.string().trim().min(1).optional(),
   country: z.string().trim().min(1).optional(),
-  warehouseId: z.union([z.string().uuid(), z.literal(""), z.null()]).optional(),
+  warehouseId: z.union([z.guid(), z.literal(""), z.null()]).optional(),
 });
 
 localities.post("/", async (c) => {

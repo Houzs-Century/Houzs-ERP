@@ -10,7 +10,7 @@ import { describe, expect, test } from 'vitest';
 import type { LaidNode } from '../../../vendor/scm/lib/report-layout';
 import type { RpReport } from '../../../vendor/scm/lib/rp-report-queries';
 import { DOC_TOTALS_HINT, DOC_TOTALS_ID, DOC_TOTALS_LABEL, SPLIT_SUM_LABEL, docTotalsLine, splitColumns, splitKey, splitLines, splitPctBase } from './cashFlowSplit';
-import type { StatementColumn, StatementLine } from './statementColumns';
+import { headingWords, type StatementColumn, type StatementLine } from './statementColumns';
 
 const total: StatementColumn = { key: 'total', label: 'Total', sub: '2 months', kind: 'total', from: '2026-09-01', to: '2026-10-31', pct: true };
 const oct: StatementColumn = { key: '2026-10', label: 'Oct 2026', sub: 'to 09/11/2026 *', kind: 'period', from: '2026-10-01', to: '2026-10-31', pct: true };
@@ -31,21 +31,22 @@ describe('the columns', () => {
     expect(cols.some((c) => c.tint !== undefined)).toBe(false);
     expect(cols[4]!.group).not.toHaveProperty('sub');
     expect(splitKey('2026-10', 'D')).toBe('2026-10:D');
-    expect(cols.some((c) => c.printTogether !== undefined)).toBe(false);
+    expect(cols.some((c) => c.over !== undefined)).toBe(false);
   });
 
-  /* Owner 2026-12-21: the forecast in this view too. */
-  test("with the forecast each of a month's columns becomes the two under the month and its own name, kept together on paper, in the forecast's colour; the small line stays with the actual", () => {
+  /* Owner 2026-12-21: the forecast in this view too; 2026-12-28 「帮我把月份这样放，我比较容易看的出哪里一些是12月的」. */
+  test("with the forecast each of a month's columns becomes the two under its own name, the month over all of them with its small line, a forecast's two in its colour", () => {
     const group = { key: '2026-10', label: 'Oct 2026', sub: 'to 09/11/2026 *' };
     const cols = splitColumns([
       total, { ...oct, label: 'Actual', group, mark: 'petrol' }, { ...oct, sub: undefined, key: 'fp:2026-10', label: 'P&L forecast', group, mark: 'violet', tint: 'forecast' },
     ]);
-    expect(cols.slice(1).map((c) => [c.key, c.group, c.label, c.mark, c.tint ?? null, c.printTogether])).toEqual([
-      ['2026-10:S', { key: '2026-10', label: 'Oct 2026 · Actual', sub: 'to 09/11/2026 *' }, 'Settlement', 'petrol', null, '2026-10'],
-      ['2026-10:D', { key: '2026-10', label: 'Oct 2026 · Actual', sub: 'to 09/11/2026 *' }, 'Deposit', 'gold', null, '2026-10'],
-      ['fp:2026-10:S', { key: 'fp:2026-10', label: 'Oct 2026 · P&L forecast' }, 'Settlement', 'petrol', 'forecast', '2026-10'],
-      ['fp:2026-10:D', { key: 'fp:2026-10', label: 'Oct 2026 · P&L forecast' }, 'Deposit', 'gold', 'forecast', '2026-10'],
+    expect(cols.slice(1).map((c) => [c.key, c.over, c.group, c.label, c.mark, c.tint ?? null])).toEqual([
+      ['2026-10:S', group, { key: '2026-10', label: 'Actual' }, 'Settlement', 'petrol', null],
+      ['2026-10:D', group, { key: '2026-10', label: 'Actual' }, 'Deposit', 'gold', null],
+      ['fp:2026-10:S', group, { key: 'fp:2026-10', label: 'P&L forecast' }, 'Settlement', 'petrol', 'forecast'],
+      ['fp:2026-10:D', group, { key: 'fp:2026-10', label: 'P&L forecast' }, 'Deposit', 'gold', 'forecast'],
     ]);
+    expect(headingWords(cols[3]!)).toBe('Oct 2026 · P&L forecast');
   });
 });
 

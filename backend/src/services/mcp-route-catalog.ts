@@ -1,3 +1,4 @@
+import DEAD_ENDS from "./mcp-dead-ends.json";
 import type { CurrentValue } from "./mcp-current-value";
 import CATALOG_JSON from "./mcp-write-catalog.json";
 
@@ -17,7 +18,9 @@ export type CatalogRoute = {
   reason: string;
   reviewed?: boolean;
   replacesRows?: boolean;
+  soLease?: boolean;
   listKeys?: Record<string, string | { from: string; id?: string; match: Record<string, string>; atLeast?: boolean; every?: string[] }>;
+  readKeys?: Record<string, string>;
   current?: CurrentValue;
   sends?: RouteSend[];
   requireBody?: Record<string, unknown>;
@@ -31,7 +34,7 @@ export type CatalogRoute = {
   plainKeys?: Record<string, string>;
   review?: RouteReviewKind;
   opensKeys?: string[];
-  inList?: { key: string; id?: string; param?: string; show: string[] };
+  inList?: { key: string; id?: string; param?: string; show: string[]; text?: string[]; whole?: boolean; from?: Record<string, string> };
   newLists?: string[];
   requireAll?: Record<string, string[]>;
   types?: Record<string, string>;
@@ -39,10 +42,28 @@ export type CatalogRoute = {
   requireKeys?: string[];
   keepAsBefore?: Record<string, string>;
   keepMapKeys?: Record<string, number>;
+  opened?: boolean;
+  removes?: RouteRemoval;
+  warn?: string;
+  headline?: { label: string; key: string };
+  plainToo?: boolean;
+  typed?: RouteTypedSecret;
+  cardNotes?: string[];
+  mustHave?: string[];
+  reviewShows?: string[];
+  namedBy?: string[];
+  rowsNeed?: Record<string, Record<string, "id" | "quantity">>;
+  needsSlip?: "always" | "unless-converted";
 };
 
+/** Where the row an opened delete takes away is read, so the person sees it before it goes (owner 2026-12-22). `page` is the list page, `{parent}` filled from the tool's own parent argument; `list` the dot path to the rows inside it ("" = the page is the list); `key` the row field the last path parameter matches. With no `page` the record itself is what goes, read through the route's `before`. */
+export type RouteRemoval = { page?: string; list?: string; key?: string; what?: string; archived?: boolean; gone?: string; show?: string[]; only?: Record<string, string[]>; about?: { page: string; show: string[] } };
+
+/** A password or PIN the person types on the approval card in the ERP; the AI never sends or sees the value (owner 2026-12-22). */
+export type RouteTypedSecret = { key: string; label: string; rule: string };
+
 /** The reviewed checks in mcp-route-reviews.ts a route runs at propose and again at confirm (owner 2026-12-15). */
-export type RouteReviewKind = "amendment" | "user-invite" | "invite-resend" | "member-resend" | "user-role-status" | "user-brands" | "user-companies" | "role" | "role-page-access" | "in-list" | "sales-change" | "pos-settings";
+export type RouteReviewKind = "amendment" | "amendment-reject" | "user-invite" | "invite-resend" | "member-resend" | "user-role-status" | "user-brands" | "user-companies" | "role" | "role-page-access" | "in-list" | "sales-change" | "pos-settings" | "pos-event" | "lorry-back" | "notice-reminder" | "late-day" | "fabric-tier";
 
 type Compiled = { route: CatalogRoute; re: RegExp; names: string[]; literal: number };
 
@@ -88,14 +109,32 @@ export function matchRoute(method: string, path: string): { route: CatalogRoute;
   return null;
 }
 
-/** Owner rule 2026-12-15: no delete through MCP, in any system, ever. */
-export const DELETE_REASON = "delete is never offered through the AI connector";
+/**
+ * Routes that stay shut whatever the catalog says (owner 2026-12-22): anything whose answer is a credential or a
+ * public link, a machine or customer-facing route, another AI's proposals, and the AI Connector's own switches.
+ * Kept in step with MUST_NEVER_OPEN in backend/scripts/lib/mcp-write-catalog.mjs; a test compares the two.
+ */
+export const MUST_NEVER_OPEN: readonly RegExp[] = [
+  /^\/api\/(auth|totp|mcp|mcp-admin|public|portal|supplier-portal|track|survey|sync|connect|chat-callback|client-errors|page-speed|presence|push|pos-device|delivery-sheet|assr-form-intake|agents|venture-portal-feed)(\/|$)/,
+  /^\/api\/scm\/(autocount-outbox|venture-portal-feed)(\/|$)/,
+  /\/([a-z]+-)*(impersonate|totp|web-session|session-exchange|login|logout|webhook|webhooks|cron|internal|pair|pairing|register-device)(\/|$)/,
+  /\/(device|devices)\/(register|pair)(\/|$)|\/(terminals|devices)\/:[^/]+\/(pairing|reconnect-approve)(\/|$)/,
+];
+
+/** Is this path on the never-open list, whatever its catalog row says? */
+export const neverOpenable = (path: string): boolean => MUST_NEVER_OPEN.some((re) => re.test(path));
+
+/** Owner rule 2026-12-15, narrowed 2026-12-22: a delete reaches the AI only where the owner opened that one route by name. */
+export const DELETE_REASON = "the AI may remove something only where the company has opened that action, and this one is not opened";
 /** In step with DELETE_WORDS in backend/scripts/lib/mcp-write-catalog.mjs (a test compares them). */
 export const DELETE_WORDS: readonly string[] = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear", "archive", "archived", "hide", "hidden", "retire"];
 
 /** An HTTP DELETE, or a path whose words say delete or remove. Checked at run time as well, so an edited catalog row cannot turn a delete on. */
 /** Archiving part of a record (an attachment, an activity, a logistics line) is how the UI removes it. In step with ARCHIVE_AS_REMOVE in backend/scripts/lib/mcp-write-catalog.mjs. */
 export const ARCHIVE_AS_REMOVE = /\/(attachments|activity|activities|logistics|photos?|files?|notes?|comments?|lines?|items?)\/[^/]+\/archive$/;
+
+/** Why an opened route still cannot be used through the AI, or null: the list the coverage report counts as blocked. */
+export const deadEnd = (route: CatalogRoute): string | null => (Object.prototype.hasOwnProperty.call(DEAD_ENDS.routes, `${route.method} ${route.path}`) ? (DEAD_ENDS.routes as Record<string, string>)[`${route.method} ${route.path}`] : null);
 
 export function isDeleteAction(method: string, path: string): boolean {
   if (method.toUpperCase() === "DELETE") return true;
@@ -104,10 +143,14 @@ export function isDeleteAction(method: string, path: string): boolean {
   return words.some((w) => DELETE_WORDS.includes(w));
 }
 
-/** Is this catalogued route closed to the AI: never tier, or a delete whatever its tier says. */
+/** Is this catalogued route closed to the AI: never tier, on the never-open list, or a removal the owner did not open by name. */
 export function routeClosed(route: CatalogRoute): boolean {
-  return route.tier === "never" || isDeleteAction(route.method, route.path);
+  if (route.tier === "never" || neverOpenable(route.path)) return true;
+  return isDeleteAction(route.method, route.path) && !openedRemoval(route);
 }
+
+/** An opened removal: the owner named this one route, and it runs at high tier, so it waits for his Approve in the ERP. */
+export const openedRemoval = (route: CatalogRoute): boolean => route.opened === true && route.tier === "high";
 
 /** Do several of these routes fit this concrete call with different tiers (a literal and a parameter route both matching)? */
 export function ambiguousIn(routes: readonly CatalogRoute[], method: string, path: string): boolean {
@@ -127,10 +170,25 @@ export function ambiguousTier(method: string, path: string): boolean {
 
 /** May an armed AI write go to this method + path? Only a catalogued route that is not `never`, not a delete, and not matching routes of different tiers. */
 export function routeWritable(method: string, path: string): boolean {
-  if (isDeleteAction(method, path)) return false;
   const hit = matchRoute(method, path);
+  if (isDeleteAction(method, path) && (hit === null || !openedRemoval(hit.route))) return false;
   return hit !== null && !routeClosed(hit.route) && !ambiguousTier(method, path);
 }
+
+/**
+ * A step of a job that hangs on the record an earlier step opens writes that step in place of the id:
+ * `/api/assr/{step1}/notes`. It is a reference, not an id, so it is never percent-encoded into a read path.
+ */
+export const RELAY_RE = /^\{step([1-9][0-9]?)\}$/;
+
+/** The stand-in the catalogue is matched with at propose time: never a real id, and it fits a numeric :id too. */
+export const RELAY_STANDIN = "0";
+
+/** The token a step writes to lean on step `n`. */
+export const relayToken = (n: number): string => `{step${n}}`;
+
+/** The path with the step reference replaced by `id`. */
+export const fillRelay = (path: string, step: number, id: string): string => path.split("/").map((s) => (s === relayToken(step) ? id : s)).join("/");
 
 /** The before-read for a matched write: its `before` GET with the same parameter values, or null. */
 export function beforePathFor(route: CatalogRoute, params: Record<string, string>): string | null {
@@ -139,7 +197,23 @@ export function beforePathFor(route: CatalogRoute, params: Record<string, string
     .split("/")
     .map((seg) => {
       const m = /^:([A-Za-z_][A-Za-z0-9_]*)(?:\{.+\})?$/.exec(seg);
-      return m ? encodeURIComponent(params[m[1]] ?? "") : seg;
+      if (!m) return seg;
+      const v = params[m[1]] ?? "";
+      return RELAY_RE.test(v) ? v : encodeURIComponent(v);
     })
     .join("/");
 }
+
+/** The sends a route makes to a party on file for this body (owner 2026-12-15: allowed at high, to the record's own party only). */
+export function sendsFor(route: CatalogRoute, body: unknown): RouteSend[] {
+  const b = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  return (route.sends ?? []).filter((x) => !x.when || x.when.in.includes(String(b[x.when.key] ?? "").trim().toUpperCase()));
+}
+
+/**
+ * Does the route itself put an undo out of reach, whatever the fields are? `undoPlanFor` refuses these outright,
+ * so anything that tells a person whether a change can be put back must ask THIS, not re-list the flags
+ * (the job card did re-list them and left 40 of 323 editable routes wrongly unmarked).
+ */
+export const routeBlocksUndo = (route: CatalogRoute, body: unknown): boolean =>
+  Boolean(route.review || route.replacesRows || route.attachPdf || route.inList || route.keepAsBefore || route.keepMapKeys || sendsFor(route, body).length);

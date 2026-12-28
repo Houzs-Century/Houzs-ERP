@@ -70,7 +70,7 @@ export async function escalatePending(
       category: "GENERAL",
       title: `${names.length} of your team ${names.length === 1 ? "has" : "have"} not acknowledged "${ann.title}"`,
       body: `Still pending: ${names.join(", ")}. Please follow up — the notice requires acknowledgement.`,
-      source: "ack_escalation",
+      source: `ack_escalation::${ann.id}:${people.map((p) => p.id).join(",")}`,
     });
   }
   if (byManager.size > 0) await bumpConfigVersion(env, "banner");

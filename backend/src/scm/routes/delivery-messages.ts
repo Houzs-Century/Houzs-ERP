@@ -41,6 +41,7 @@ import {
 import { salesLocationRegion } from '../../lib/delivery-sheet-feed';
 import { markSentStatus } from '../lib/delivery-message-status';
 import { findDeliverySiblings, expandWithSiblings } from '../lib/co-delivery-siblings';
+import { todayMyt } from '../lib/my-time';
 import { pickedDoDates } from '../lib/do-own-date';
 import { parseAssrRowKey, sendAssrArrangement } from '../lib/assr-arrangement-message';
 import {
@@ -82,7 +83,8 @@ const sendSchema = z.object({
   // send folds in same-date siblings as a backstop; a doc listed here is left
   // out, so the operator's opt-out wins over the backstop.
   excludeDocNos: z.array(z.string().min(1)).max(200).optional(),
-  doIds: z.array(z.string().uuid()).max(400).optional(),
+  doIds: z.array(z.guid()).max(400).optional(),
+  routeChangeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   driverInfo: z.object({
     driverName: z.string().trim().min(1).max(80),
     driverContact: z.string().trim().min(1).max(40),
@@ -91,6 +93,8 @@ const sendSchema = z.object({
     deliveryTime: z.string().trim().min(1).max(60),
   }).optional(),
 });
+
+const routeChangeSendOn = (env: Env): boolean => env.ROUTE_CHANGE_SEND_ENABLED === 'true';
 
 export interface SendDeliveryMessagesResult {
   sent: Array<{ phone: string; docNos: string[]; httpCode: number }>;
@@ -208,7 +212,12 @@ export async function sendDeliveryMessageForDocs(
     const groupDocs = groupRows.map((r) => String(r.doc_no));
     const first = groupRows[0] as Record<string, unknown>;
     const owedSen = groupRows.reduce((sum, r) => sum + Math.max(0, balanceByDoc.get(String(r.doc_no)) ?? 0), 0);
-    const perKind = kindAttributes(kind, first, effectiveSoDelivery(first as SoDeliveryDateRow), owedSen, extras);
+    const delivery = effectiveSoDelivery(first as SoDeliveryDateRow);
+    if (extras.routeDate && delivery !== extras.routeDate) {
+      for (const docNo of groupDocs) skipped.push({ docNo, reason: 'date_differs' });
+      continue;
+    }
+    const perKind = kindAttributes(kind, first, delivery, owedSen, extras);
     if (perKind.skip) {
       for (const docNo of groupDocs) skipped.push({ docNo, reason: perKind.skip });
       continue;
@@ -243,7 +252,7 @@ export async function sendDeliveryMessageForDocs(
       phone, String(groupRows[0]?.debtor_name ?? ''), orders, companyProfile, sendCtx,
     );
 
-    const result = await postConnectContact(c.env, contact);
+    const result = await postConnectContact(c.env, contact, companyId);
 
     const batchId = crypto.randomUUID();
     try {
@@ -360,7 +369,7 @@ export async function syncContactsForDocs(
       companyCode: companyId != null ? codeByCompany.get(companyId)?.toUpperCase() ?? null : null,
       callbackUrl,
     });
-    const result = await postConnectContact(c.env, contact, { expectTrigger: false });
+    const result = await postConnectContact(c.env, contact, companyId, { expectTrigger: false });
 
     const batchId = crypto.randomUUID();
     try {
@@ -414,7 +423,7 @@ deliveryMessages.post('/sync', async (c) => {
 // it needs no Connect credentials — unlike /send it never posts to Connect.
 const cosiblingsSchema = z.object({
   docNos: z.array(z.string().min(1)).min(1).max(200),
-  doIds: z.array(z.string().uuid()).max(400).optional(),
+  doIds: z.array(z.guid()).max(400).optional(),
 });
 deliveryMessages.post('/cosiblings', async (c) => {
   let body: unknown;
@@ -429,6 +438,8 @@ deliveryMessages.post('/cosiblings', async (c) => {
   return c.json({ siblings: found.siblings });
 });
 
+deliveryMessages.get('/route-change', (c) => c.json({ on: routeChangeSendOn(c.env) && isConnectConfigured(c.env) }));
+
 deliveryMessages.post('/send', async (c) => {
   if (!isConnectConfigured(c.env)) {
     return c.json({
@@ -442,7 +453,13 @@ deliveryMessages.post('/send', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
   const docNos = [...new Set(parsed.data.docNos)];
   const kind = parsed.data.kind;
-  const extras: SendExtras = { driverInfo: parsed.data.driverInfo };
+  const { routeChangeDate } = parsed.data;
+  if (routeChangeDate) {
+    if (!routeChangeSendOn(c.env)) return c.json({ error: 'route_change_send_off', reason: 'Sending a new time after a route change is switched off.' }, 403);
+    if (kind !== 'driver_info' || docNos.length !== 1) return c.json({ error: 'invalid_body', reason: 'A route change is sent as Driver Info, one order at a time.' }, 400);
+    if (routeChangeDate < todayMyt()) return c.json({ error: 'invalid_body', reason: 'That delivery day has already passed.' }, 400);
+  }
+  const extras: SendExtras = { driverInfo: parsed.data.driverInfo, routeDate: routeChangeDate };
   if (kind === 'driver_info' && !extras.driverInfo) {
     return c.json({ error: 'invalid_body', reason: 'Driver Info needs the driver, contact, plate and time.' }, 400);
   }

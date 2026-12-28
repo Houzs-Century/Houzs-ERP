@@ -25,6 +25,8 @@ export type UploadTarget = {
   as: "json" | "json-b64" | "multipart" | "raw";
   field?: string;
   imagesOnly?: boolean;
+  sample?: string;
+  soLease?: boolean;
   query?(f: UploadSpec): Record<string, string>;
 };
 
@@ -33,15 +35,21 @@ const TARGETS = new Map<string, UploadTarget>();
 /**
  * Adds an attachment place (a work area does this while registering its tools). Throws on a key used twice, on a
  * `route` that is not the catalog route its own path matches, and on a route whose catalog tier is not never, so
- * propose_change can never reach an upload route (round-5 review 2026-12-17).
+ * propose_change can never reach an upload route (round-5 review 2026-12-17). `sample` is an id of the target's
+ * own shape for the probe below; `soLease` says the route refuses a writer without the record's edit lock
+ * (owner 2026-12-24).
  */
 export function registerUploadTarget(t: UploadTarget): void {
   if (TARGETS.has(t.key)) throw new Error(`upload target registered twice: ${t.key}`);
-  const hit = matchRoute(t.method, t.path("1"));
+  /* Probed with an id of this target's own shape: a place named by two things (an order and one of its lines)
+     cannot build a path from a bare "1", and building one anyway would check a path nobody asked for
+     (owner 2026-12-24). */
+  const probe = t.path(t.sample ?? "1");
+  const hit = matchRoute(t.method, probe);
   const key = hit ? `${hit.route.method} ${hit.route.path}` : "none";
   if (key !== t.route) throw new Error(`upload target ${t.key}: its path matches catalog route ${key}, not ${t.route}`);
   if (hit?.route.tier !== "never") throw new Error(`upload target ${t.key}: catalog route ${key} must be never, so only the upload target reaches it`);
-  if (!t.pattern.test(t.path("1"))) throw new Error(`upload target ${t.key}: its pattern does not match its own path`);
+  if (!t.pattern.test(probe)) throw new Error(`upload target ${t.key}: its pattern does not match its own path`);
   TARGETS.set(t.key, t);
 }
 

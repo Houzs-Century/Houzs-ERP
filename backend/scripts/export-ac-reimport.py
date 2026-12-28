@@ -47,6 +47,9 @@ Env:  AC_HOST (default 10.147.17.100,55500)   AC_DB (default AED_HOUZS)
       AC_USER (default sa2)                   AC_CRED_FILE (password file, required)
       OUT_DIR (default: this script's data/)  START_AT (default: so)
 
+Customer names, phones and addresses are left empty when OUT_DIR is the tracked
+data/ folder. An import that needs them sets OUT_DIR outside the repository.
+
 Usage:  AC_CRED_FILE=<path> python backend/scripts/export-ac-reimport.py
 """
 import datetime
@@ -58,6 +61,9 @@ import sys
 import time
 
 import pyodbc
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+from ac_customer_columns import for_folder
 
 HOST = os.environ.get("AC_HOST", "10.147.17.100,55500")
 DB = os.environ.get("AC_DB", "AED_HOUZS")
@@ -113,7 +119,7 @@ def rows_of(sql):
 def write_gz(name, obj):
     p = os.path.join(OUT, name)
     with gzip.open(p, "wt", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, default=str)
+        json.dump(for_folder(OUT, obj), f, ensure_ascii=False, default=str)
     n = len(obj) if isinstance(obj, list) else len(obj.get("rows", obj))
     print("wrote %-32s %s rows" % (name, n), flush=True)
     return n

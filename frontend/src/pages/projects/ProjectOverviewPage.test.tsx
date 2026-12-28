@@ -61,7 +61,7 @@ vi.mock("../../components/scm-v2/Charts", async (orig) => ({
   ...(await orig<typeof import("../../components/scm-v2/Charts")>()),
   Columns: () => null,
 }));
-vi.mock("./ProjectOverviewParts", () => ({ ProjectStuckPanel: () => null, ProjectDataGapsPanel: () => null }));
+vi.mock("./ProjectOverviewParts", () => ({ ProjectsToDo: () => null, ProjectStuckPanel: () => null, ProjectDataGapsPanel: () => null }));
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ProjectOverviewPage } from "./ProjectOverviewPage";
@@ -199,7 +199,7 @@ describe("Project Overview - the hero follows the part picked (owner 2026-11-19)
 
   it("Still to come narrows the big figures to the events after today", () => {
     show("?view=finances&af_from=2026-10-01&af_to=2027-01-31&af_part=coming");
-    expect(screen.getByText(/still to come · 1 projects/)).toBeTruthy();
+    expect(screen.getByText(/still to come · 1 project$/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Still to come/ }).getAttribute("aria-pressed")).toBe("true");
   });
 
@@ -222,6 +222,6 @@ describe("Project Overview - fits a phone (owner 2026-11-19)", () => {
 describe("Project Overview - the ringgit table scrolls on a phone (owner 2026-11-19)", () => {
   it("sits in its own sideways-scrolling box", () => {
     show("?view=finances&af_from=2027-01-01&af_to=2027-03-31");
-    expect(screen.getByTestId("ringgit-table").className).toContain("overflow-x-auto");
+    expect(screen.getByTestId("ringgit-table").closest(".overflow-x-auto")).toBeTruthy();
   });
 });

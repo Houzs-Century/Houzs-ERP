@@ -6,6 +6,10 @@ portals. Used by Service Admin, Logistic Admin, and Sales (their own/raised
 cases). Table `assr_cases` lives in the `public` schema, not `scm`; all
 endpoints are under `/api/assr` plus the token-gated portals.
 
+## Shared links
+
+The case screen makes customer, salesperson and supplier links, and "Stop this link" (desktop `components/assr/StopPortalLink.tsx`, phone `mobile/MobileCaseLinks.tsx`, words in `lib/assrPortalLinks.ts`) ends them: `DELETE /api/assr/:id/track-link` ends every customer and salesperson link of the case, `DELETE /api/assr/:id/supplier-link` every supplier link. Both need `service_cases.write`. On the supplier page a supplier can accept the job, send a quote, write remarks and add photos; the stage is moved by Houzs only.
+
 ## Statuses and flow
 
 Every case now runs the full **7-stage pipeline** (the old 5-stage
@@ -52,6 +56,12 @@ follows the new SLA at once.
 ## Permissions
 
 - `service_cases.read` / `.create` / `.write` / `.manage` / `.approve`.
+- **Assignee names** `GET /api/assr/people` (`requireServiceCaseAccess`): id,
+  name, department and `selectable` of people holding a grant for one of the
+  caller's companies; nothing else. Leavers and outsourced positions are not
+  selectable; their names stay on the case history. The pickers and
+  the assigned filter use it (`hooks/peopleReads`), so none of them needs
+  `users.read`.
 - **Read + create admission** (`requireServiceCaseAccess`): passes if the
   caller holds any listed permission, **or** holds any company grant
   (`holdsAnyCompanyGrant`), **or** is a director. Not job-title based.
@@ -100,6 +110,24 @@ follows the new SLA at once.
 - The attachment stream sends `X-Content-Type-Options: nosniff`.
 - The escalation cron's "open" predicate (`assrOpenStageSql`) must exclude
   both terminal stages and archived cases, or a closed case keeps escalating.
+- Who is copied on a case they do not own comes from ONE definition,
+  `loadAssrManagers`: active, unmuted `service_cases.manage` holders, except
+  roles named `IT Admin...`. An IT Admin who IS the assignee still gets that
+  case's alert.
+- **The three SLA alerts and the daily digest are IN-APP notices, not email**
+  (2026-12-25, `docs/bugs/0947-timer-reminders-spent-nine-tenths-of-the-email-quota.md`).
+  They go through `postPersonalNotice` with source `service_case_sla` /
+  `service_case_sla_digest`, and surface on the unread dot, the Profile badge
+  and the Announcements screen, same as `assrNotify.ts`. WHO is told is
+  unchanged: the assignee, and the managers above only when there is no active,
+  unmuted assignee. Grouped one notice per (recipient set, event), so one scan
+  is one banner item however many cases fired. A breach is category `WARNING`;
+  the half-time and approaching-breach timers are `GENERAL`.
+- The daily digest runs at 10:00 and 10:30 MYT, in the `*/30` cron slot; the
+  second run posts only if that day has no digest notice yet.
+- **Escalation is an in-app notice** (`assrEscalation.ts`, more than 24 h past
+  the deadline): the assignee AND the assignee's direct manager; no active,
+  unmuted assignee = `loadAssrManagers`. One notice per set of people per run.
 - `order_pos` (read-only, merged: the SO's raised purchase orders) must never
   be confused with `po_no` (the case's own service PO — hand-edited or
   `generate-po`, refuses once set).
@@ -151,7 +179,7 @@ follows the new SLA at once.
   supplier trips keep their own Supplier Returns rounds.
 - **Customer address** is in the SO's shape (owner 2026-11-17): lines `addr1..addr4` on `assr_cases` + Postcode / City / State in `assr_case_address` (1:1, same 100-column reason as the QC notes; `services/assrCaseAddress.ts`). Create and every SO No. change fill the whole block from the SO (`services/assrSoContext.ts`: ERP order = street lines + its postcode / city / state; AutoCount mirror = its four lines, postcode / state lifted out of them) unless the PATCH sent any part of it. Edited with the SO form's cascade (`components/assr/CaseAddressFields.tsx`, desktop and phone): two lines only, line 2 showing what `addr3` / `addr4` still hold (`shared/address-two-lines.ts`); `scripts/fold-address-lines.mjs` folds them into postcode / city / state / line 2. Every reader prints through `scm/shared/assr-case-address.ts` (frontend twin byte-identical), which never names a postcode / city / state the lines already hold. Delivery Planning / HR trips / the delivery sheet prefer the case's own postcode / state, then its lines, then the linked SO. `location` (the branch) is NOT derived from State.
 - **Customer phone** is edited with the country picker (`components/assr/CasePhoneEdit.tsx`, phone `EditableAcc` type `phone`, both on `PhoneInput`) and stored E.164. The WhatsApp sends run `normalizePhone`, which treats a number without `+` as Malaysian, so a foreign number must carry its country code.
-- **Pickup tracking** on Pickup / Return (HC-0129): `pickup_status` (pending / scheduled / completed), `actual_pickup_at`, `pickup_pic` and `item_location` (both typed text, max 120; old location codes customer / warehouse / supplier still display as labels). The Scheduled Pickup Date (ETA) is `customer_pickup_at`, not a new column. Rules live in `scm/shared/assr-pickup-tracking.ts` (frontend copy byte-identical). The step shows numbered sections: 1 Pickup Details, 2 Item Tracking (`components/assr/PickupTrackingFields.tsx`), 3 Supplier Service / Return (one tab per trip, current open; `expected_return_at` is the supplier's ETA, not mirrored to the case), 4 Handover Documents. Mobile mirrors it in `MobileServiceCase.tsx` + `MobileFactoryTrips.tsx`.
+- **Pickup tracking** on Pickup / Return (HC-0129): `pickup_status` (pending / scheduled / completed), `actual_pickup_at` (never later than today; the planned date goes in Scheduled Pickup), `pickup_pic` and `item_location` (both typed text, max 120; old location codes customer / warehouse / supplier still display as labels). The Scheduled Pickup Date (ETA) is `customer_pickup_at`, not a new column. Rules live in `scm/shared/assr-pickup-tracking.ts` (frontend copy byte-identical). The step shows numbered sections: 1 Pickup Details, 2 Item Tracking (`components/assr/PickupTrackingFields.tsx`), 3 Supplier Service / Return (one tab per trip, current open; `expected_return_at` is the supplier's ETA, not mirrored to the case), 4 Handover Documents. Mobile mirrors it in `MobileServiceCase.tsx` + `MobileFactoryTrips.tsx`.
 - **Pending Item Ready** shows 4 sections (`components/assr/ItemReadyFields.tsx`, phone `mobile/MobileItemReady.tsx`): 1 supplier DOs (`assr_return_dos`, several per case, `/api/assr/:id/return-dos`; a DO's received date fills the current trip's `returned_at` only while it is empty), 2 QC inspection (`qc_inspected_at`, `qc_by` typed text, `qc_findings`, stored 1:1 in `assr_case_qc_notes` via `services/assrQcNotes.ts`, not on `assr_cases`, same 100-column reason as the verification notes; QC Result is the current trip's `qc_result`; Action Required is `inspection_result`), 3 current trip read-only, 4 QC report attachments.
 - **Supplier (creditor) auto-fill** (HC-0130): resolved when the case is created (awaited, so it is set at Review) and when `item_code` changes: the PO raised from the case item's SO line (`creditor_source='po'`), else the SO item's main bound supplier in `supplier_material_bindings` (`'so'`; several suppliers and no main = left blank), else blank for a manual pick (Farra's rule; AutoCount MainSupplier is not used). A manual pick (`'manual'`) is never overwritten; "Resolve now" forces a re-resolve. A case whose SO line is not in the ERP (old AutoCount-only orders) keeps its current supplier and source ("SO not in the ERP; supplier kept"). `services/assrOrderPos.ts`, `services/stockItems.ts`.
 - **Verification findings** (HC-0133): `inspection_findings` and `next_action` (free text, logged on the timeline like other notes) and `pending_with` (free text, typed by staff; not logged) sit under the root cause, which now shows before an Outcome is picked. Stored 1:1 in `assr_case_verification_notes`, NOT on `assr_cases`: the list / detail read `c.*` plus joined columns and the D1 test mirror caps a result set at 100 columns, which those reads had reached. `services/assrVerificationNotes.ts` splits the keys off the PATCH and the detail route merges them onto `case`. The text check lives in `scm/shared/assr-verification-fields.ts` (frontend copy byte-identical). Desktop `components/assr/VerificationFindingsFields.tsx`, mobile rows in `MobileServiceCase.tsx`.

@@ -20,7 +20,7 @@
  *
  *   MOVEMENT-derived — read this document's own `inventory_movements` and write
  *     the opposite. SAFE BY CONSTRUCTION for a migrated document: zero rows in,
- *     zero rows out. `fn_reverse_do_out` (mig 0307) and `buildDoReversalRows`
+ *     zero rows out. `fn_reverse_do_out` (mig 0307) and `doCancelReturns`
  *     are both this shape, which is why the DO CANCEL path never needed a guard.
  *
  *   LINE-derived — read the document's LINES and write the opposite of what

@@ -5,10 +5,11 @@
  * manage POS) signs in with email + password: on a device not set up yet
  * that is the whole front, and Settings inside does the setup. Gear: Device
  * setup after a supervisor PIN. "Update available" shows only here. */
+import { failureWords } from "../failureWords";
 import { useEffect, useMemo, useState } from "react";
 import { PinPad } from "../PinPad";
 import { afterWrongPin, findCashierById, fmtDateRange, fmtMyt, freshLock, lockedFor, loginTiles, syncTone, type LockState } from "../loginRules";
-import { currentManager, forgetManager, lastEmail, managerLogin, resumeManager, type Manager, type ManagerContext } from "../manager";
+import { currentManager, forgetManager, lastEmail, managerLogin, managerVerifyCode, resumeManager, type Manager, type ManagerContext } from "../manager";
 import { verifyPin } from "../pin";
 import { APP_VERSION, applyUpdate, isStandalone, onInstallAvailable, promptInstall } from "../pwa";
 import { ReconnectBanner, SyncPanel } from "../sell/SyncPanel";
@@ -28,7 +29,8 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
   const b = state?.bundle ?? null;
   const cashiers = useMemo(() => b?.cashiers ?? [], [b]);
   const { tiles, overflow } = useMemo(() => loginTiles(cashiers), [cashiers]);
-  const [selected, setSelected] = useState<BundleCashier | null>(null);
+  const [picked, setSelected] = useState<BundleCashier | null>(null);
+  const selected = cashiers.find((c) => c.id === picked?.id) ?? null;
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
   const [lock, setLock] = useState<LockState>(freshLock);
@@ -48,6 +50,8 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
   const [password, setPassword] = useState("");
   const [managerBusy, setManagerBusy] = useState(false);
   const [managerError, setManagerError] = useState<string | null>(null);
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState("");
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -86,21 +90,25 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
       if (!r) { setKept(null); setManagerError("That sign-in has ended. Please sign in again."); return; }
       onManager(r.manager, r.context);
     } catch (e) {
-      setManagerError(e instanceof Error ? e.message : "Could not continue");
+      setManagerError(failureWords(e, "Could not continue"));
     } finally {
       setManagerBusy(false);
     }
   }
   async function signInManager() {
-    if (!email.trim() || !password) { setManagerError("Email and password, please."); return; }
+    if (!challenge && (!email.trim() || !password)) { setManagerError("Email and password, please."); return; }
+    if (challenge && !code.trim()) { setManagerError("Enter the code, please."); return; }
     setManagerBusy(true);
     setManagerError(null);
     try {
-      const r = await managerLogin(email, password, keep);
+      const r = challenge ? await managerVerifyCode(challenge, code, keep, email) : await managerLogin(email, password, keep);
       setPassword("");
+      setCode("");
+      if (r.kind === "code") { setChallenge(r.challenge); return; }
+      setChallenge(null);
       onManager(r.manager, r.context);
     } catch (e) {
-      setManagerError(e instanceof Error ? e.message : "Sign-in failed");
+      setManagerError(failureWords(e, "Sign-in failed"));
     } finally {
       setManagerBusy(false);
     }
@@ -130,7 +138,7 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
               <div>Terminal <span className="pill mono">{b.terminal.code}</span></div>
             </div>
             <div className="meta">
-              <button type="button" className={`btn link sync ${tone}`} style={{ padding: 0, minHeight: 0, fontSize: 12 }} onClick={() => setSyncOpen(true)} title="Sync panel">Last sync {state.last_sync_at ? fmtMyt(state.last_sync_at) : `-- (set up ${fmtMyt(state.prepared_at)})`}</button>
+              <button type="button" className={`btn link sync ${tone}`} style={{ padding: 0, minHeight: 0, fontSize: 12 }} onClick={() => setSyncOpen(true)} title="Sales sent to the ERP">Last sent {state.last_sync_at ? fmtMyt(state.last_sync_at) : `-- (set up ${fmtMyt(state.prepared_at)})`}</button>
               <div>{state.last_login ? `Previous login ${state.last_login.cashier} · ${fmtMyt(state.last_login.at)}` : "No login yet"}</div>
             </div>
             <button type="button" className="btn link" style={{ color: "#fff", fontSize: 20 }} title="Settings (supervisor PIN)" onClick={() => { if (!supervisorsExist) onOpenSetup(); else { setGear(true); setSelected(null); setError(null); } }}>&#9881;</button>
@@ -138,7 +146,7 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
         )}
         {!setUp && <div className="meta"><div>Not set up yet</div><div>Sign in, then Settings</div></div>}
       </header>
-      {state?.test_mode && <div className="banner test">TEST MODE is ON: bills print *** TEST ***, are numbered T-, never sync and never deduct stock. Turn it off in Settings before real sales.</div>}
+      {state?.test_mode && <div className="banner test">TEST MODE is ON: bills print *** TEST ***, are numbered T-, are never sent to the ERP and never take stock. Turn it off in Settings before real sales.</div>}
       {updateWaiting && !updateLater && (
         <div className="banner update"><span className="grow">Update available for Houzs POS.</span><button type="button" className="btn primary" onClick={applyUpdate}>Restart now</button><button type="button" className="btn" onClick={() => setUpdateLater(true)}>Later</button></div>
       )}
@@ -146,7 +154,7 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
         <div className="banner update"><span className="grow">Install Houzs POS on this device: it opens in its own window from the Start menu and works offline.</span><button type="button" className="btn primary" onClick={() => void promptInstall()}>Install</button><button type="button" className="btn" onClick={() => setInstallLater(true)}>Later</button></div>
       )}
       {setUp && b && <ReconnectBanner terminal={b.terminal.code} />}
-      {online === false && <div className="banner offline">{setUp ? "Offline. Login and selling work; sales will sync when the connection returns." : "Offline. The first sign-in on a new device needs internet."}</div>}
+      {online === false && <div className="banner offline">{setUp ? "Offline. Login and selling work; sales are sent when the internet comes back." : "Offline. The first sign-in on a new device needs internet."}</div>}
 
       <div className="screen">
         <div className="login">
@@ -171,6 +179,7 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
                     </div>
                   </div>
                 )}
+                <p className="muted small" style={{ marginTop: 14 }}>Forgot your PIN? Ask the POS admin for a new one.</p>
                 {cashiers.length === 0 && <div className="card" style={{ marginTop: 12 }}>No cashier is assigned to this fair yet. Assign cashiers in the ERP (POS Admin, Events), then Refresh catalog in Settings. You can still sign in below with your ERP account.</div>}
                 <p style={{ marginTop: 14 }}><button type="button" className="btn link" onClick={() => { setManagerOpen((v) => !v); setSelected(null); setGear(false); }}>{managerOpen ? "Hide manager sign-in" : "Manager sign-in with ERP account"}</button></p>
               </>
@@ -190,11 +199,19 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
               <form className="card" style={{ maxWidth: 440 }} onSubmit={(e) => { e.preventDefault(); void signInManager(); }}>
                 <h2 style={{ marginTop: 0 }}>{setUp ? "Manager sign-in" : "Sign in to Houzs POS"}</h2>
                 <p className="muted" style={{ marginTop: 0 }}>{setUp ? "Owner or admin: your ERP account opens the POS as a supervisor." : "Owner or admin: sign in with your ERP account. Cashiers get their name tiles once the device is set up in Settings."}</p>
-                <label className="field"><span>ERP email</span><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus={!setUp} /></label>
-                <label className="field"><span>Password</span><input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus={!setUp && !!email} /></label>
-                <label className="row small" style={{ marginBottom: 10 }}><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep me signed in on this device</label>
+                {challenge ? (
+                  <label className="field"><span>Code from your authenticator app, or a backup code</span><input type="text" autoComplete="one-time-code" autoCorrect="off" value={code} onChange={(e) => setCode(e.target.value)} autoFocus /></label>
+                ) : (
+                  <>
+                    <label className="field"><span>ERP email</span><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus={!setUp} /></label>
+                    <label className="field"><span>Password</span><input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus={!setUp && !!email} /></label>
+                    <label className="row small" style={{ marginBottom: 10 }}><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep me signed in on this device</label>
+                  </>
+                )}
                 {managerError && <div className="banner offline" style={{ marginBottom: 10 }}>{managerError}</div>}
-                <button type="submit" className="btn primary" disabled={managerBusy || online === false}>{managerBusy ? "Signing in…" : "Sign in"}</button>
+                {!challenge && <p className="muted small">Forgot your password? Reset it on the ERP sign-in page.</p>}
+                <button type="submit" className="btn primary" disabled={managerBusy || online === false}>{managerBusy ? "Signing in…" : challenge ? "Verify" : "Sign in"}</button>
+                {challenge && <button type="button" className="btn link" onClick={() => { setChallenge(null); setCode(""); setManagerError(null); }}>Back</button>}
               </form>
             )}
           </div>

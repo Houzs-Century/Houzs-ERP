@@ -44,7 +44,6 @@ export function ServiceSettingsView() {
       <PageHeader
         eyebrow="Operations · Service"
         title="Service Maintenance"
-        description="Module defaults, picker lists that drive the case form, and the Lead Time Portal — manager-editable per-stage SLA targets."
       />
 
       <TabStrip
@@ -76,7 +75,7 @@ function GeneralTab() {
         <LookupManager
           apiPath="/api/assr/lookups/resolution-methods"
           title="Resolution Methods"
-          description="How the case was resolved — replace, repair, on-site service, etc. Stored on each case as the slug; renaming is safe."
+          description="How the case was resolved — replace, repair, on-site service, etc. Renaming is safe."
         />
         <LookupManager
           apiPath="/api/assr/lookups/priorities"

@@ -41,7 +41,7 @@ import {
   loadFabricTierAddonConfig,
   loadModelFabricTierOverrides,
   loadCompartmentFabricTierOverrides,
-  loadModelSofaModulePrices,
+  loadSofaSellingBasis,
   loadModelSofaModuleCostRows,
   type MfgItemForRecompute,
   type RecomputedLine,
@@ -66,6 +66,7 @@ import type { Env, Variables } from '../env';
 import { skuCategoryResolver } from '../lib/sku-category';
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { cascadeCoHeaderDelivery } from '../lib/co-header-date-cascade';
+import { NOT_A_PICTURE, pictureTypeOf } from '../../lib/file-content';
 
 export const consignmentOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
 consignmentOrders.use('*', supabaseAuth);
@@ -475,6 +476,7 @@ consignmentOrders.get('/:docNo', async (c) => {
    verbatim (mfg-sales-orders gates it on scm.so.attribute_other), so a scoped
    rep can book a new consignment order under someone else's name. */
 consignmentOrders.post('/', async (c) => {
+  const co = requireActiveCompanyId(c); if (!co.ok) return c.json(co.refusal, 409);
   let body: Record<string, unknown>;
   try { body = (await c.req.json()) as Record<string, unknown>; } catch { return c.json({ error: 'invalid_json' }, 400); }
   const customerName = (body.debtorName ?? body.customerName) as string | undefined;
@@ -573,7 +575,7 @@ consignmentOrders.post('/', async (c) => {
       p_name:  customerName,
       p_phone: normPhone,
       p_email: typeof body.email === 'string' && body.email.trim() ? body.email.trim() : null,
-      p_company_id: activeCompanyId(c) ?? null,
+      p_company_id: co.companyId,
     });
     if (customerErr) {
       console.error('[consignment-order] customer resolve failed:', customerErr.message ?? customerErr);
@@ -590,13 +592,14 @@ consignmentOrders.post('/', async (c) => {
       loadFabricByCode(sb, (it.variants as { fabricCode?: string } | null)?.fabricCode ?? null, activeCompanyId(c)),
       loadFabricSellingTiers(sb, (it.variants as { fabricId?: string } | null)?.fabricId ?? null, activeCompanyId(c)),
     ]);
-    const [sofaModulePrices, sofaModuleCostRows] = product?.category === 'SOFA'
+    const [sofaSelling, sofaModuleCostRows] = product?.category === 'SOFA'
       ? await Promise.all([
-          loadModelSofaModulePrices(
+          loadSofaSellingBasis(
             sb,
+            c,
             product.base_model,
             String((it.variants as { depth?: unknown } | null)?.depth ?? '24'),
-            activeCompanyId(c),
+            it.variants,
           ),
           loadModelSofaModuleCostRows(sb, product.base_model, activeCompanyId(c)),
         ])
@@ -608,7 +611,7 @@ consignmentOrders.post('/', async (c) => {
       unitPriceSen: Number(it.unitPriceSen ?? 0),
       variants:       (it.variants as MfgItemForRecompute['variants']) ?? null,
     };
-    return recomputeFromSnapshot(draft, product, fabric, cachedConfig, cachedCombos, sofaModulePrices, sellingTiers, cachedFabricAddonConfig, null, null, cachedSpecialAddons, sofaModuleCostRows, cachedModelOverrides, cachedCompartmentOverrides);
+    return recomputeFromSnapshot(draft, product, fabric, cachedConfig, cachedCombos, sofaSelling, sellingTiers, cachedFabricAddonConfig, null, null, cachedSpecialAddons, sofaModuleCostRows, cachedModelOverrides, cachedCompartmentOverrides);
   }));
 
   const itemRows = await Promise.all(items.map(async (it, idx) => {
@@ -693,7 +696,7 @@ consignmentOrders.post('/', async (c) => {
   const { error: hErr } = await insertWithDocNoRetry<{ doc_no: string }>(
     () => nextDocNo(sb, c),
     (n) => { docNo = n; return sb.from('consignment_sales_orders').insert({
-    company_id: activeCompanyId(c),
+    company_id: co.companyId,
     doc_no: docNo,
     transfer_to: (body.transferTo as string) ?? null,
     so_date: dateOrNull(body.soDate) ?? todayMyt(),
@@ -1261,13 +1264,14 @@ consignmentOrders.post('/:docNo/items', async (c) => {
     loadModelFabricTierOverrides(sb),
     loadCompartmentFabricTierOverrides(sb),
   ]);
-  const [sofaModulePricesLite, sofaModuleCostRowsLite] = productLite?.category === 'SOFA'
+  const [sofaSellingLite, sofaModuleCostRowsLite] = productLite?.category === 'SOFA'
     ? await Promise.all([
-        loadModelSofaModulePrices(
+        loadSofaSellingBasis(
           sb,
+          c,
           productLite.base_model,
           String((variantsObj as { depth?: unknown } | null)?.depth ?? '24'),
-          activeCompanyId(c),
+          variantsObj,
         ),
         loadModelSofaModuleCostRows(sb, productLite.base_model, activeCompanyId(c)),
       ])
@@ -1284,7 +1288,7 @@ consignmentOrders.post('/:docNo/items', async (c) => {
     fabricLite,
     cachedConfig,
     sofaCombosLite,
-    sofaModulePricesLite,
+    sofaSellingLite,
     sellingTiersLite,
     fabricAddonConfigLite,
     null,
@@ -1417,13 +1421,14 @@ consignmentOrders.patch('/:docNo/items/:itemId', async (c) => {
       loadModelFabricTierOverrides(sb),
       loadCompartmentFabricTierOverrides(sb),
     ]);
-    const [sofaModulePricesPatch, sofaModuleCostRowsPatch] = prodLite?.category === 'SOFA'
+    const [sofaSellingPatch, sofaModuleCostRowsPatch] = prodLite?.category === 'SOFA'
       ? await Promise.all([
-          loadModelSofaModulePrices(
+          loadSofaSellingBasis(
             sb,
+            c,
             prodLite.base_model,
             String((variantsAfter as { depth?: unknown } | null)?.depth ?? '24'),
-            activeCompanyId(c),
+            variantsAfter,
           ),
           loadModelSofaModuleCostRows(sb, prodLite.base_model, activeCompanyId(c)),
         ])
@@ -1440,7 +1445,7 @@ consignmentOrders.patch('/:docNo/items/:itemId', async (c) => {
       fabLite,
       cfg,
       sofaCombosPatch,
-      sofaModulePricesPatch,
+      sofaSellingPatch,
       sellingTiersPatch,
       fabricAddonConfigPatch,
       null,
@@ -1630,13 +1635,16 @@ consignmentOrders.post('/:docNo/items/:itemId/photos', async (c) => {
     return c.json({ error: 'file_too_large', maxBytes: MAX_PHOTO_BYTES, got: file.size }, 400);
   }
 
+  const pictureType = await pictureTypeOf(file);
+  if (!pictureType) return c.json({ error: 'invalid_mime', reason: NOT_A_PICTURE }, 400);
+
   const photoId = crypto.randomUUID();
-  const ext = extFromMime(file.type) || 'bin';
+  const ext = extFromMime(pictureType) || 'bin';
   const photoKey = `co-items/${docNo}/${itemId}/${photoId}.${ext}`;
 
   try {
     await c.env.SO_ITEM_PHOTOS.put(photoKey, file.stream(), {
-      httpMetadata: { contentType: file.type },
+      httpMetadata: { contentType: pictureType },
       customMetadata: {
         docNo,
         itemId,
@@ -1862,7 +1870,7 @@ const paymentCreateSchema = z.object({
   approvalCode:       z.string().optional().nullable(),
   amountSen:        z.number().int().nonnegative(),
   accountSheet:       z.string().optional().nullable(),
-  collectedBy:        z.string().uuid().optional().nullable(),
+  collectedBy:        z.guid().optional().nullable(),
   note:               z.string().optional().nullable(),
 });
 

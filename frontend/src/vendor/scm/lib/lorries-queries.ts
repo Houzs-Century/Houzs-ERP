@@ -112,7 +112,7 @@ export type NewLorry = {
 
 export type FleetFilter = 'all' | 'internal' | 'outsourced';
 
-export function useLorries(opts?: { includeInactive?: boolean; fleet?: FleetFilter }) {
+export function useLorries(opts?: { includeInactive?: boolean; fleet?: FleetFilter; enabled?: boolean }) {
   const fleet = opts?.fleet ?? 'all';
   return useQuery({
     queryKey: ['lorries', opts?.includeInactive ?? false, fleet],
@@ -125,6 +125,7 @@ export function useLorries(opts?: { includeInactive?: boolean; fleet?: FleetFilt
         `/lorries${qs ? `?${qs}` : ''}`,
       ).then((r) => r.lorries);
     },
+    enabled: opts?.enabled ?? true,
     staleTime: 60_000,
   });
 }

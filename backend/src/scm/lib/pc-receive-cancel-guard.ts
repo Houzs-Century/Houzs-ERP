@@ -1,3 +1,4 @@
+import { readCompanyLotConsumptions } from './company-lot-consumptions';
 import { scopeToCompanyId } from './companyScope';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- supabase query builder chained loosely; rows are cast where read
@@ -54,10 +55,14 @@ export async function pcReceiveCancelBlocker(sb: Sb, receiveId: string, companyI
   if (lots.error) return checkFailed('whether its units were sold', lots.error.message);
   const lotIds = ((lots.data ?? []) as Array<{ id: string }>).map((l) => l.id);
   if (lotIds.length === 0) return null;
-  const cons = await scopeToCompanyId(sb.from('inventory_lot_consumptions').select('source_doc_id, qty_consumed'), companyId)
-    .eq('source_doc_type', 'DO').in('lot_id', lotIds);
-  if (cons.error) return checkFailed('whether its units were sold', cons.error.message);
-  const consRows = ((cons.data ?? []) as Array<{ source_doc_id: string | null; qty_consumed: number | null }>).filter((r) => r.source_doc_id && Number(r.qty_consumed ?? 0) > 0);
+  let drawn: Array<{ lot_id: string; source_doc_id: string | null; qty_consumed: number | null }>;
+  try {
+    drawn = await readCompanyLotConsumptions(sb, companyId, 'lot_id, source_doc_id, qty_consumed', 'lot_id', lotIds,
+      (q) => q.eq('source_doc_type', 'DO'));
+  } catch (e) {
+    return checkFailed('whether its units were sold', e instanceof Error ? e.message : String(e));
+  }
+  const consRows = drawn.filter((r) => r.source_doc_id && Number(r.qty_consumed ?? 0) > 0);
   if (consRows.length === 0) return null;
   const doIds = [...new Set(consRows.map((r) => r.source_doc_id as string))];
   const dos = await scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, status'), companyId).in('id', doIds);

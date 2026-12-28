@@ -1,3 +1,4 @@
+import { humanHttpMessage } from "../../api/client";
 import { correlatedFetch } from "../../lib/requestCorrelation";
 
 export interface Me {
@@ -63,7 +64,7 @@ const apiBase = (): string =>
   (import.meta.env.VITE_API_URL as string) ||
   (import.meta.env.PROD ? "" : "https://autocount-sync-api.houzs-erp.workers.dev");
 
-async function call<T>(method: "GET" | "POST", path: string, body: unknown): Promise<T> {
+async function send(method: "GET" | "POST", path: string, body: unknown): Promise<Response> {
   const token = threeplToken.get();
   const res = await correlatedFetch(`${apiBase()}/api/threepl${path}`, {
     method,
@@ -73,9 +74,13 @@ async function call<T>(method: "GET" | "POST", path: string, body: unknown): Pro
     },
     body: body === null ? undefined : JSON.stringify(body),
   });
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new ThreeplApiError(data.error || "That did not work. Try again.", res.status);
-  return data as T;
+  if (res.ok) return res;
+  throw new ThreeplApiError(humanHttpMessage(res.status, await res.text().catch(() => "")), res.status);
+}
+
+async function call<T>(method: "GET" | "POST", path: string, body: unknown): Promise<T> {
+  const res = await send(method, path, body);
+  return (await res.json().catch(() => ({}))) as T;
 }
 
 type Session = { token: string; expiresAt: string; me: Me };
@@ -88,6 +93,8 @@ export const threeplApi = {
     call<{ email: string; token?: string; expiresAt?: string; me?: Me }>("POST", "/auth/link/use", { token, password }),
   me: () => call<Me>("GET", "/auth/me", null),
   signOut: () => call<{ ok: true }>("POST", "/auth/logout", {}),
+  changePassword: (current: string, next: string) => call<{ token: string; expiresAt: string }>("POST", "/auth/password", { current, next }),
   deliveries: () => call<{ rows: DeliveryJob[] }>("GET", "/deliveries", null),
   setDate: (key: string, date: string) => call<{ ok: true; plannedDate: string }>("POST", "/deliveries/date", { key, date }),
+  doPdf: async (key: string) => (await send("GET", `/deliveries/${encodeURIComponent(key)}/pdf`, null)).blob(),
 };

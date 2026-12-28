@@ -73,11 +73,11 @@ export function PosSyncStatusTab() {
       {critical.length === 0 && open.length > 0 && (
         <div className="mb-2 flex items-start gap-2 rounded-md border border-amber-500 bg-amber-50 dark:bg-amber-950/40 p-2 text-[11.5px] text-amber-900 dark:text-amber-300">
           <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-          <div>{open.map((a) => `${a.terminal_code ?? "?"}: ${a.title.toLowerCase()}`).join("; ")}. Connect the device and open the POS app to sync; the alert closes on its own at zero pending.</div>
+          <div>{open.map((a) => `${a.terminal_code ?? "?"}: ${a.title.toLowerCase()}`).join("; ")}. Connect the device and open the POS app so it can send them; the alert closes on its own at zero pending.</div>
         </div>
       )}
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <span className="text-[10.5px] text-ink-muted">{d ? `As at ${formatDateTime(d.at)} · alerts go to ${d.thresholds.alert_email} · pending > ${d.thresholds.pending_days} days, event end + ${d.thresholds.event_end_days} days` : ""}</span>
+        <span className="text-[10.5px] text-ink-muted">{d ? `As at ${formatDateTime(d.at)} · pending > ${d.thresholds.pending_days} days, event end + ${d.thresholds.event_end_days} days` : ""}</span>
         <span className="ml-auto"><button type="button" className={ghostBtn} onClick={() => status.reload()} disabled={status.fetching}><RefreshCw size={11} className={cn(status.fetching && "animate-spin")} /> Refresh</button></span>
       </div>
       {status.error && <div className="rounded-md border border-err/40 bg-err/5 p-2 text-[11px] text-err">{status.error}</div>}
@@ -92,7 +92,7 @@ export function PosSyncStatusTab() {
       {d && d.terminals.length === 0 && <Empty>No terminal yet. Create one on the Terminals tab, then prepare the device.</Empty>}
       {d && d.terminals.length > 0 && (
         <Table minWidth={1040} head={<>
-          <th className={th}>Terminal</th><th className={th}>Device</th><th className={th}>Event</th><th className={th}>Last seen</th><th className={th}>Last sync</th><th className={cn(th, "text-right")}>Pending</th><th className={cn(th, "text-right")}>Pending RM</th><th className={th}>Status</th><th className={th} />
+          <th className={th}>Terminal</th><th className={th}>Device</th><th className={th}>Event</th><th className={th}>Last seen</th><th className={th}>Last sent</th><th className={cn(th, "text-right")}>Pending</th><th className={cn(th, "text-right")}>Pending RM</th><th className={th}>Status</th><th className={th} />
         </>}>
           {d.terminals.map((t) => {
             const hb = Math.max(1, d.thresholds.heartbeat_minutes) / 60;
@@ -137,7 +137,7 @@ export function PosSyncStatusTab() {
       {d && shown.length === 0 && <Empty>{showResolved ? "No alert has ever been raised." : "No open alert. Every terminal is accounted for."}</Empty>}
       {d && shown.length > 0 && (
         <Table minWidth={900} head={<>
-          <th className={th}>Raised</th><th className={th}>Level</th><th className={th}>Alert</th><th className={th}>Terminal</th><th className={th}>Event</th><th className={th}>Detail</th><th className={th}>Email</th><th className={th}>Resolved</th><th className={th} />
+          <th className={th}>Raised</th><th className={th}>Level</th><th className={th}>Alert</th><th className={th}>Terminal</th><th className={th}>Event</th><th className={th}>Detail</th><th className={th}>Told in app</th><th className={th}>Resolved</th><th className={th} />
         </>}>
           {shown.map((a) => (
             <tr key={a.id} className={cn("border-t border-border-subtle", a.resolved_at && "opacity-60")}>
@@ -147,7 +147,7 @@ export function PosSyncStatusTab() {
               <td className={cn(td, "font-mono")}>{a.terminal_code ?? "--"}</td>
               <td className={td}>{a.event_name ?? "--"}</td>
               <td className={cn(td, "text-[10.5px] text-ink-muted")}>{alertDetail(a)}</td>
-              <td className={cn(td, "text-[10.5px]")}>{a.email_sent_at ? <>sent {formatDateTime(a.email_sent_at)}{a.last_resent_at && <div>re-sent {formatDateTime(a.last_resent_at)}</div>}</> : <Pill tone="muted">NOT YET</Pill>}</td>
+              <td className={cn(td, "text-[10.5px]")}>{a.email_sent_at ? <>{formatDateTime(a.email_sent_at)}{a.last_resent_at && <div>again {formatDateTime(a.last_resent_at)}</div>}</> : <Pill tone="muted">NOT YET</Pill>}</td>
               <td className={cn(td, "text-[10.5px]")}>{a.resolved_at ? formatDateTime(a.resolved_at) : <Pill tone="warn">OPEN</Pill>}</td>
               <td className={td}>{!a.resolved_at && <button type="button" className={ghostBtn} onClick={() => void acknowledge(a)}>Acknowledge</button>}</td>
             </tr>

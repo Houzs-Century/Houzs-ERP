@@ -6,7 +6,7 @@ export { POSTCODE_REQUIRED_JOB_TYPES as DP_POSTCODE_REQUIRED_JOB_TYPES } from '.
 
 export const postcodeCandidates = (...texts: ReadonlyArray<string | null | undefined>): string[] => {
   const out = new Set<string>();
-  for (const t of texts) for (const m of (t ?? '').match(/(?<!\d)\d{5}(?!\d)/g) ?? []) out.add(m);
+  for (const t of texts) for (const digits of (t ?? '').match(/\d+/g) ?? []) if (digits.length === 5) out.add(digits);
   return [...out];
 };
 

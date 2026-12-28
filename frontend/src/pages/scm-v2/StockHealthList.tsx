@@ -6,8 +6,9 @@ import { setCodes, sofaSets, variantWords, type SetRow, type SofaSet } from "../
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
-import { fmtSen } from "../../../../shared/src/vendor/shared/format";
-import { SortTh, Td, useTableSort } from "../../components/scm-v2/OverviewKit";
+import { fmtDate, fmtSen } from "../../../../shared/src/vendor/shared/format";
+import { useTableSort } from "../../components/scm-v2/OverviewKit";
+import { FigureTable, type Figure, type FigurePlace } from "../../components/scm-v2/FigureTable";
 
 /** `noVariant`: blank variant on a bedframe / sofa / dining item - no order can take it until staff key the variant. */
 export type DeadRow = { warehouse: string; category: string; itemCode: string; variantKey: string; name: string | null; qty: number; valueSen: number; idleDays: number | null; batches?: string[]; noVariant?: boolean };
@@ -82,13 +83,25 @@ const BUFFER_COLS = (cat: (k: string) => string, sets: Map<SetRow, SofaSet>): Co
   setCol(sets),
   { k: "qty", label: "Buffer qty", value: (r) => r.bufferQty, show: (r) => String(r.bufferQty) },
   { k: "value", label: "Value", value: (r) => r.valueSen, show: (r) => fmtSen(r.valueSen) },
-  { k: "lastIn", label: "Last received", value: (r) => r.lastIn, show: (r) => r.lastIn ?? "—" },
+  { k: "lastIn", label: "Last received", value: (r) => r.lastIn, show: (r) => fmtDate(r.lastIn) },
   { k: "held", label: "Held (days)", value: (r) => r.heldDays, show: (r) => (r.heldDays == null ? "—" : String(r.heldDays)), tone: (r) => ((r.heldDays ?? 0) > 90 ? "text-err" : "") },
 ];
 
 /** The rows as an .xlsx sheet, the columns as shown, money in ringgit. */
 export function stockHealthSheet<R>(rows: readonly R[], cols: readonly Col<R>[]): Array<Record<string, string | number | null>> {
   return rows.map((r) => Object.fromEntries(cols.map((c) => [c.label, c.k === "value" ? Number(c.value(r)) / 100 : c.value(r)])));
+}
+
+function itemCell(r: DeadRow | BufferRow) {
+  return (
+    <>
+      <span title={r.name ?? ""}>{r.itemCode}</span>
+      {r.variantKey && <span className="block max-w-[320px] text-[10.5px] font-normal text-ink-muted sm:truncate">{variantWords(r.variantKey)}</span>}
+      {"noVariant" in r && r.noVariant && (
+        <span className="mt-0.5 block w-fit rounded border border-amber-500/40 bg-warning-bg px-1 text-[10.5px] font-semibold text-warning-text">{NO_VARIANT}: no order can take it until it is filled in</span>
+      )}
+    </>
+  );
 }
 
 /** `category` / `warehouse`: the row clicked in the tables above, or null for all. */
@@ -116,6 +129,12 @@ export function StockHealthList({ kind, query, catLabel, category, warehouse }: 
   const { sorted, sort, toggle } = useTableSort(rows, (r, k) => byKey.get(k)?.value(r) ?? null);
   const total = rows.reduce((a, r) => a + r.valueSen, 0);
 
+  const place: Partial<Record<string, FigurePlace>> = { item: "name", value: "main" };
+  const figures: Array<Figure<DeadRow | BufferRow>> = cols.filter((c) => c.k !== "variant").map((c) => ({
+    k: c.k, label: c.label, left: c.left, tone: c.tone, phone: place[c.k] ?? "line", cell: (r) => (c.k === "item" ? itemCell(r) : c.show(r)),
+    ...(c.left ? { say: (r: DeadRow | BufferRow) => (c.show(r) === "—" ? null : c.show(r)) } : {}),
+  }));
+
   const exportXlsx = async () => {
     setErr(null);
     try {
@@ -125,7 +144,7 @@ export function StockHealthList({ kind, query, catLabel, category, warehouse }: 
       XLSX.utils.book_append_sheet(wb, ws, kind === "dead" ? "Dead items" : "Buffer items");
       XLSX.writeFileXLSX(wb, `${kind === "dead" ? "dead" : "buffer"}-items${category ? `-${category}` : ""}${warehouse ? `-${warehouse}` : ""}.xlsx`);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not build the Excel file.");
+      setErr(e instanceof Error ? e.message : "Could not make the Excel file.");
     }
   };
 
@@ -133,25 +152,14 @@ export function StockHealthList({ kind, query, catLabel, category, warehouse }: 
     <div className="mt-1">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search item, warehouse, category" aria-label="Search these rows"
-          className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-[12px]" />
-        <span className="text-[11.5px] text-ink-muted tabular-nums">{q.isLoading ? "Loading…" : `${rows.length} rows · ${fmtSen(total)}`}</span>
+          className="h-11 min-w-0 flex-1 basis-full rounded-md border border-border bg-surface px-2 text-[12px] sm:h-8 sm:basis-0" />
+        <span className="flex-1 text-[12px] text-ink-secondary tabular-nums sm:flex-none">{q.isLoading ? "Loading…" : `${rows.length} rows · ${fmtSen(total)}`}</span>
         <button type="button" onClick={() => void exportXlsx()} disabled={!rows.length}
-          className="h-8 rounded-md border border-border bg-surface px-3 text-[12px] font-semibold text-ink hover:border-primary/40 disabled:opacity-50">Export Excel</button>
+          className="h-10 rounded-md border border-border bg-surface px-3 text-[12px] font-semibold text-ink hover:border-primary/40 disabled:opacity-50 sm:h-8">Export Excel</button>
       </div>
       {(q.error || err) && <div className="mb-2 rounded-md border border-err/40 bg-err/5 p-2 text-[12px] text-err">{err ?? (q.error instanceof Error ? q.error.message : "Could not load the list.")}</div>}
-      <div className="max-h-[480px] overflow-auto">
-        <table className="w-full border-collapse">
-          <thead className="sticky top-0 bg-surface"><tr>{cols.filter((c) => c.k !== "variant").map((c) => <SortTh key={c.k} left={c.left} k={c.k} sort={sort} onSort={toggle}>{c.label}</SortTh>)}</tr></thead>
-          <tbody>{sorted.map((r, i) => (
-            <tr key={`${r.itemCode}|${r.variantKey}|${r.warehouse}|${i}`}>
-              {cols.filter((c) => c.k !== "variant").map((c) => c.k === "item"
-                ? <Td key={c.k} left><span title={r.name ?? ""}>{r.itemCode}</span>{r.variantKey && <span className="block max-w-[320px] truncate text-[10.5px] text-ink-muted">{variantWords(r.variantKey)}</span>}
-                  {"noVariant" in r && r.noVariant && <span title="No variant keyed on this stock, so no order can take it. Key the variant." className="mt-0.5 inline-block rounded border border-amber-500/40 bg-warning-bg px-1 text-[10px] font-semibold text-warning-text">{NO_VARIANT}</span>}</Td>
-                : <Td key={c.k} left={c.left} className={c.tone?.(r) ?? ""}>{c.show(r)}</Td>)}
-            </tr>
-          ))}</tbody>
-        </table>
-      </div>
+      <FigureTable rows={sorted} figures={figures} rowKey={(r, i) => `${r.itemCode}|${r.variantKey}|${r.warehouse}|${i}`} onRow={null} rowAction={null} sort={{ state: sort, onSort: toggle }} height={480}
+        empty={q.isLoading ? "Loading…" : needle ? "No item fits." : kind === "dead" ? "No dead stock here." : "No buffer stock here."} />
     </div>
   );
 }

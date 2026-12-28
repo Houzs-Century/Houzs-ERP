@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Env } from '../env';
 import { getSupabaseService } from '../../db/supabase';
 import { isWritebackEnabled } from './autocount-writeback-flag';
+import { demoCompanyCheck } from '../../services/demoCompany';
 import { inAcLineOrder } from './ac-line-order'; import { poRaisedFromSo } from './so-po-raised';
 import { claimOutboxRow, releaseExpiredClaims } from './autocount-claim';
 import { splitSofaCode } from '../../services/autocount-sofa-collapse';
@@ -1127,6 +1128,13 @@ export async function dispatchOne(
   fetchImpl: typeof fetch = fetch,
   hostBuild: AcHostBuild | null = null,
 ): Promise<DispatchOutcome> {
+  const demo = await demoCompanyCheck(env, row.company_id);
+  if (demo !== 'real') {
+    await mark(sb, row.id, demo === 'demo'
+      ? { status: 'skipped', last_error: 'demo company: nothing is sent to AutoCount' }
+      : { last_error: 'waiting: the company could not be checked' });
+    return 'waiting';
+  }
   const payload = (row.payload ?? { body: {} }) as AcOutboxPayload;
   const body: Record<string, unknown> = { ...(payload.body ?? {}) };
   const stamp = hostBuild ?? {};

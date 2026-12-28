@@ -1,6 +1,7 @@
 import React, { lazy } from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate } from "react-router-dom";
+import { AppRouter } from "./routing/AppRouter";
 import App, { preloadRouteChunks } from "./App";
 import "./index.css";
 import "./vendor/design-system/tokens.css";
@@ -16,6 +17,7 @@ import { ChunkReloadBoundary } from "./components/RouteFallback";
 import { LazySlot } from "./components/LazySlot";
 import { registerPwa } from "./pwa";
 import { installGlobalErrorReporting } from "./lib/errorReporter";
+import { installPageSpeed } from "./lib/pageSpeedStart";
 import { installChunkFailureWatch } from "./lib/staleBuild";
 import { listenForBackFirst } from "./lib/leaveGuard";
 import { CJK_FONT_STYLESHEET, loadDeferredFontStylesheet } from "./lib/deferredFonts";
@@ -79,6 +81,7 @@ installGlobalErrorReporting();
 loadDeferredFontStylesheet(document, CJK_FONT_STYLESHEET);
 installChunkFailureWatch();
 listenForBackFirst();
+if (!canonicalTarget) void installPageSpeed({ phoneShell: () => mobileShellEnabled(isMobileViewportNow()) });
 void import("./lib/numberInputWheel").then((m) => m.installNumberInputWheelGuard());
 clearStaleTableSorts();
 
@@ -243,7 +246,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ChunkReloadBoundary>
     <QueryClientProvider client={queryClient}>
-    <BrowserRouter>
+    <AppRouter>
       <ToastProvider>
        <DialogProvider>
         <RootApp />
@@ -251,7 +254,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <PwaBanners />
        </DialogProvider>
       </ToastProvider>
-    </BrowserRouter>
+    </AppRouter>
     </QueryClientProvider>
     </ChunkReloadBoundary>
   </React.StrictMode>

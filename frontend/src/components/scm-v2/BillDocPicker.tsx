@@ -4,7 +4,6 @@ import { Button } from '@2990s/design-system';
 import { fmtMoneySen, fmtQty } from '../../../../shared/src/vendor/shared/format';
 import { VariantDescription } from '../../vendor/scm/components/VariantDescription';
 import { SearchInput } from '../Button';
-import { SearchScopeHint } from '../SearchScopeHint';
 import styles from '../../pages/scm-v2/SalesOrderDetail.module.css';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
@@ -90,7 +89,6 @@ export function BillDocPicker<L>(p: Props<L>) {
           leadingIcon={<Search size={14} strokeWidth={1.75} />}
           inputClassName="!pl-8"
         />
-        <SearchScopeHint scope="loaded" className="mt-1 px-1" />
         {p.search.hiddenPickCount > 0 && (
           <p style={{ margin: 'var(--space-1) 0 0', fontSize: 'var(--fs-12)', color: 'var(--c-burnt)' }}>
             {`${p.search.hiddenPickCount} ticked line${p.search.hiddenPickCount === 1 ? '' : 's'} hidden by this search will still go forward when you ${p.search.submitVerb}.`}

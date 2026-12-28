@@ -18,6 +18,10 @@ export interface Variables {
     permissions_set?: Set<string>;
     position_capabilities?: string[];
     can_create_projects?: boolean;
+    can_view_other_sales?: boolean;
+    page_access?: import("../services/auth").AuthUser["page_access"];
+    scm_l2_configured?: boolean;
+    scm_finance_configured?: boolean;
   } | undefined;
   scmWriteBypassed?: boolean;
   dsMayTransfer?: boolean;

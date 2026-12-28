@@ -18,6 +18,7 @@
 // answer, including "the value is broken": a red job would read as "the check
 // broke", and the ANSWER is the output. Only an unreachable database exits
 // non-zero.
+import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { readScmAreaKeys, validateFreezeValue, describeFreezeValue } from "./lib/scm-area-keys.mjs";

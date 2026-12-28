@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { api } from "../api/client";
 import { cn } from "../lib/utils";
 import { sanitizeAnnouncementHtml } from "../lib/announcementRichText";
-import { loadThumbFirst } from "../lib/imagePipeline";
+import { loadThumbFirst } from "../lib/thumbs";
 
 type Props = {
   html?: string | null;

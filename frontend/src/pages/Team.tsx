@@ -1,3 +1,4 @@
+import { pinNotice } from "../lib/cashierPin";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Plus, Copy, Trash2, UserX, UserCheck, X, KeyRound, Pencil, Check, RefreshCw, Search, ArrowUp, ArrowDown, ChevronsUpDown, ChevronRight, ChevronDown, Printer, LayoutGrid, List, Phone, Mail, AtSign, ArrowLeft, SlidersHorizontal, Eye, EyeOff, Users, ShieldCheck, Network, Building2, LogIn, type LucideIcon } from "lucide-react";
@@ -18,6 +19,7 @@ import { useQuery } from "../hooks/useQuery";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "../hooks/useToast";
 import { useDialog } from "../hooks/useDialog";
+import { useBoothCashierNotice } from "../hooks/useBoothCashierNotice";
 import { Skeleton, ListSkeleton } from "../components/Skeleton";
 import { DataTable, type Column } from "../components/DataTable";
 import { FilterPills } from "../components/FilterPills";
@@ -31,8 +33,9 @@ import { api, tokenStore } from "../api/client";
 import { prepareImageForUpload } from "../lib/imagePipeline";
 import { useAuth } from "../auth/AuthContext";
 import { isSalesDirectorUser } from "../auth/salesAccess";
+import { mayChangeMemberStatus } from "../mobile/member-invite-form";
 import { relativeTime, cn } from "../lib/utils";
-import { inviteExpiry, inviteLink } from "../lib/invitations";
+import { copyNewInviteLink, emailProblemText, inviteExpiry } from "../lib/invitations";
 import { formatPhone } from "../../../shared/src/vendor/shared/phone";
 import type { TeamMember, Invitation, Role, Department, Position } from "../types";
 import { MemberOrgPerformance } from "./team/MemberOrgPerformance";
@@ -365,7 +368,7 @@ export function Team() {
       eyebrow: "Workspace · Hierarchy",
       title: "Org Chart",
       description:
-        "Who reports to whom. Reporting lines drive project access — a user sees projects where they or their manager is the PIC (when their role is scoped).",
+        "Who reports to whom. Reporting lines drive project access — a user sees projects where they or their manager is the PIC (when their role only sees their own).",
     },
     departments: {
       eyebrow: "Workspace · Teams",
@@ -377,7 +380,7 @@ export function Team() {
       eyebrow: "Workspace · Access Control",
       title: "Roles & Permissions",
       description:
-        "Pick a role on the left, then toggle its grants module by module. Select several roles to edit them together.",
+        "Pick a role on the left, then switch its access on or off, module by module. Select several roles to edit them together.",
     },
     mail: {
       eyebrow: "Workspace · Mail Center",
@@ -433,7 +436,7 @@ export function Team() {
       <PageHeader
         eyebrow={TAB_HEADER[active].eyebrow}
         title={TAB_HEADER[active].title}
-        description={TAB_HEADER[active].description}
+        info={TAB_HEADER[active].description}
         actions={active === "hub" ? undefined : actions}
       />
 
@@ -632,6 +635,7 @@ function MembersTab({
   const { user: me, can } = useAuth();
   const toast = useToast();
   const dialog = useDialog();
+  const boothNotice = useBoothCashierNotice();
 
   const members = useQuery<{ users: TeamMember[] }>("/api/users", () => api.get("/api/users"));
   const invites = useQuery<{ invitations: Invitation[] }>("/api/users/invitations", () =>
@@ -761,13 +765,13 @@ function MembersTab({
         expires_at: string;
         email: string;
         email_sent?: boolean;
-        email_status?: string;
+        email_problem?: string | null;
       }>(`/api/users/${u.id}/reset-password`);
       if (res.email_sent) {
         toast.success(`Reset link emailed to ${u.email} — expires in 1 hour`);
       } else {
         toast.error(
-          `Email not sent (${res.email_status || "check Settings, Email"}) — nothing was changed on the account`
+          `${emailProblemText(res)} Nothing was changed on the account.`
         );
       }
     } catch (e: any) {
@@ -802,13 +806,13 @@ function MembersTab({
         ok: boolean;
         invite_url: string;
         email_sent?: boolean;
-        email_status?: string;
+        email_problem?: string | null;
       }>(`/api/users/${u.id}/resend-invite`);
       if (res.email_sent) {
         toast.success(`Invitation emailed to ${u.email}`);
       } else {
         toast.error(
-          `Email not sent (${res.email_status || "check Settings, Email"}) — use Copy Link on the pending invite instead`
+          `${emailProblemText(res)} Use Copy Link on the pending invite and send it to them yourself.`
         );
       }
     } catch (e: any) {
@@ -830,9 +834,10 @@ function MembersTab({
       body.status_reason = reason.trim() || null;
     }
     try {
-      await api.patch(`/api/users/${u.id}`, body);
+      const res = await api.patch(`/api/users/${u.id}`, body);
       toast.success(`${u.email} ${next === "active" ? "enabled" : "disabled"}`);
       members.reload();
+      await boothNotice(res);
     } catch (e: any) {
       toast.error(e?.message || "Something went wrong. Please try again.");
     }
@@ -847,19 +852,25 @@ function MembersTab({
     );
     if (!confirmed) return;
     try {
-      await api.del(`/api/users/${u.id}?hard=1`);
+      const res = await api.del(`/api/users/${u.id}?hard=1`);
       toast.success(`${u.email} permanently deleted`);
       reload();
+      await boothNotice(res);
     } catch (e: any) {
       toast.error(e?.message || "Something went wrong. Please try again.");
     }
   }
 
   async function revokeInvite(inv: Invitation) {
-    if (!(await dialog.confirm(`Revoke invitation for ${inv.email}?`))) return;
+    if (!(await dialog.confirm({
+      message: `Cancel the invitation for ${inv.email}?\n\nTheir link stops working. You can invite them again later.`,
+      confirmLabel: "Cancel invitation",
+      cancelLabel: "Keep it",
+      tone: "danger",
+    }))) return;
     try {
       await api.del(`/api/users/invitations/${inv.id}`);
-      toast.success("Invitation revoked");
+      toast.success("Invitation cancelled");
       reload();
     } catch (e: any) {
       toast.error(e?.message || "Something went wrong. Please try again.");
@@ -873,28 +884,29 @@ function MembersTab({
   async function revokeAllExpired() {
     if (expiredInvites.length === 0) return;
     if (
-      !(await dialog.confirm(
-        `Revoke ${expiredInvites.length} expired invitation${expiredInvites.length === 1 ? "" : "s"}? This can't be undone.`,
-      ))
+      !(await dialog.confirm({
+        message: `Remove ${expiredInvites.length} expired invitation${expiredInvites.length === 1 ? "" : "s"} from the list?\n\nYou can invite them again later.`,
+        confirmLabel: "Remove",
+        cancelLabel: "Keep",
+        tone: "danger",
+      }))
     )
       return;
     try {
       await Promise.all(
         expiredInvites.map((inv) => api.del(`/api/users/invitations/${inv.id}`)),
       );
-      toast.success(`Revoked ${expiredInvites.length} expired invitation(s)`);
+      toast.success(`Removed ${expiredInvites.length} expired invitation${expiredInvites.length === 1 ? "" : "s"}`);
       invites.reload();
     } catch (e: any) {
-      toast.error(e?.message || "Failed to revoke some invitations");
+      toast.error(e?.message || "Some invitations could not be removed. Try again.");
     }
   }
 
-  function copyInviteLink(inv: Invitation) {
-    const link = inviteLink(inv);
-    navigator.clipboard.writeText(link).then(
-      () => toast.success("Invite link copied to clipboard"),
-      () => toast.error("Couldn't access clipboard")
-    );
+  async function copyInviteLink(inv: Invitation) {
+    const copied = await copyNewInviteLink(inv);
+    if (copied.ok) toast.success(copied.text);
+    else toast.error(copied.text);
   }
 
   async function resendInvite(inv: Invitation) {
@@ -903,13 +915,13 @@ function MembersTab({
       const res = await api.post<{
         ok: boolean;
         email_sent: boolean;
-        email_status?: string;
+        email_problem?: string | null;
       }>(`/api/users/invitations/${inv.id}/resend`);
       if (res.email_sent) {
         toast.success(`Invitation emailed to ${inv.email}`);
       } else {
         toast.error(
-          `Email not sent (${res.email_status || "check Settings, Email"}) — use Copy Link instead`
+          `${emailProblemText(res)} Use Copy Link and send it to them yourself.`
         );
       }
       invites.reload();
@@ -1133,6 +1145,7 @@ function MembersTab({
       else toast.error(`${label}: ${ok} done, ${failed} failed`);
       clearSelect();
       members.reload();
+      await boothNotice(...results.map((r) => (r.status === "fulfilled" ? r.value : null)));
     } catch (e: any) {
       toast.error(e?.message || "Bulk action failed");
     } finally {
@@ -1741,7 +1754,7 @@ function MembersTab({
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    copyInviteLink(inv);
+                    void copyInviteLink(inv);
                   }}
                   className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary transition-colors hover:border-accent/40 hover:bg-accent-soft/50 hover:text-accent"
                 >
@@ -1754,8 +1767,8 @@ function MembersTab({
                     revokeInvite(inv);
                   }}
                   className="rounded p-1.5 text-ink-muted transition-colors hover:bg-err/10 hover:text-err"
-                  aria-label="Revoke invitation"
-                  title="Revoke invitation"
+                  aria-label="Cancel invitation"
+                  title="Cancel invitation"
                 >
                   <X size={14} />
                 </button>
@@ -2289,7 +2302,7 @@ function MembersTab({
               onClick={revokeAllExpired}
               className="ml-auto inline-flex items-center gap-1 rounded-md border border-err/30 bg-surface px-2.5 py-1 text-[10.5px] font-semibold text-err transition-colors hover:bg-err/10"
             >
-              <Trash2 size={12} /> Revoke {expiredInvites.length} expired
+              <Trash2 size={12} /> Remove {expiredInvites.length} expired
             </button>
           )}
         </div>
@@ -2393,7 +2406,7 @@ function DetailKV({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function MemberDetail({
+export function MemberDetail({
   user,
   members,
   departments,
@@ -2628,10 +2641,12 @@ function MemberDetail({
                   <Mail size={13} /> Resend invitation
                 </button>
               )}
-              <button type="button" onClick={onToggleStatus} className={actionCls}>
-                {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
-                {isActive ? "Disable account" : "Enable account"}
-              </button>
+              {mayChangeMemberStatus(!canManage, user.status) && (
+                <button type="button" onClick={onToggleStatus} className={actionCls}>
+                  {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
+                  {isActive ? "Disable account" : "Enable account"}
+                </button>
+              )}
               {canManage && (
                 <button
                   type="button"
@@ -3066,7 +3081,10 @@ export function EditMemberPanel({
     }
     setBusy(true);
     try {
-      if (Object.keys(body).length > 0) await api.patch(`/api/users/${user.id}`, body);
+      if (Object.keys(body).length > 0) {
+        const note = pinNotice(await api.patch(`/api/users/${user.id}`, body));
+        if (note) toast.success(note.trim());
+      }
       if (showroomDirty) {
         try {
           await api.patch(`/api/scm/staff/by-user/${user.id}/showroom`, {
@@ -3204,7 +3222,7 @@ export function EditMemberPanel({
             ]}
           />
           <div className="mt-1 text-[10px] text-ink-muted">
-            Drives the member's colour and position scope.
+            Drives the member's colour and which positions they can have.
           </div>
         </EditMemberField>
         <EditMemberField write="department_ids" scoped={salesDirScoped}>
@@ -3458,10 +3476,12 @@ export function EditMemberPanel({
             <Mail size={13} /> Resend invitation
           </button>
         )}
-        <button type="button" onClick={() => onToggleStatus(user)} className={actionCls}>
-          {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
-          {isActive ? "Disable account" : "Enable account"}
-        </button>
+        {mayChangeMemberStatus(salesDirScoped, user.status) && (
+          <button type="button" onClick={() => onToggleStatus(user)} className={actionCls}>
+            {isActive ? <UserX size={13} /> : <UserCheck size={13} />}
+            {isActive ? "Disable account" : "Enable account"}
+          </button>
+        )}
         {editMemberOffers("delete", salesDirScoped) && (
         <button
           type="button"
@@ -4810,7 +4830,7 @@ function DepartmentEditor({
             className="h-9 w-24 rounded-md border border-border bg-surface px-3 text-[13px]"
           />
           <div className="mt-1 text-[10px] text-ink-muted">
-            Lower numbers render first in the list.
+            Lower numbers come first in the list.
           </div>
         </div>
       </PanelSection>
@@ -4864,6 +4884,7 @@ export function InvitePanel({
     email: string;
     invite_url?: string;
     email_sent?: boolean;
+    email_problem?: string | null;
     pos_pin_set?: boolean;
   } | null>(null);
 
@@ -4930,6 +4951,7 @@ export function InvitePanel({
         email: string;
         invite_url?: string;
         email_sent?: boolean;
+        email_problem?: string | null;
         pos_pin_set?: boolean;
       }>("/api/users/invite", {
         email: email.toLowerCase().trim(),
@@ -4939,11 +4961,12 @@ export function InvitePanel({
         position_id: scoped ? undefined : positionId || undefined,
         manager_id: managerId || undefined,
         phone: phone.trim() || undefined,
-        company_ids: scoped ? undefined : companyIds,
+        company_ids: scoped || !multiCompany ? undefined : companyIds,
         password: pw || undefined,
         pos_pin: pin || undefined,
       });
       setIssued(res);
+      if (pinNotice(res)) toast.success(pinNotice(res).trim());
       toast.success(
         res.active
           ? `${res.email} can sign in now`
@@ -5283,8 +5306,7 @@ export function InvitePanel({
               </>
             ) : (
               <>
-                The invitation email could not be sent — copy this link and
-                share it with{" "}
+                {emailProblemText(issued)} Copy this link and share it with{" "}
                 <span className="font-semibold text-ink">{issued.email}</span>{" "}
                 yourself.
               </>
@@ -5303,7 +5325,7 @@ export function InvitePanel({
             Copy Link
           </Button>
           <div className="text-[10px] text-ink-muted">
-            The link expires in 14 days. You can also revoke it from the Pending Invitations
+            The link expires in 14 days. You can also cancel it from the Pending Invitations
             list at any time.
           </div>
         </PanelSection>

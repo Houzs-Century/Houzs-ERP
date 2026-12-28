@@ -104,7 +104,7 @@ const ENTITY_GROUPS: [AuditModule, EntityType[]][] = [
   [scm("consignment", "scm.consignment.po_receives"), ["PC_RECEIVE"]],
   [scm("consignment", "scm.consignment.po_returns"), ["PC_RETURN"]],
   [scm("fleet", "scm.transportation.drivers"), ["LORRY_OFF_ROAD"]],
-  [scm("accounting", "scm.finance.accounting"), ["PAYMENT_VOUCHER", "PAYMENT_REQUEST", "OPENING_BALANCE", "GL_ACCOUNT", "CREDIT_NOTE", "DAILY_BANK_START", "DAILY_BANK_RECEIPT", "DAILY_BANK_SKIP", "RECEIPT", "DEBTOR_RECEIPT"]],
+  [scm("accounting", "scm.finance.accounting"), ["PAYMENT_VOUCHER", "PAYMENT_REQUEST", "OPENING_BALANCE", "GL_ACCOUNT", "CREDIT_NOTE", "DAILY_BANK_START", "DAILY_BANK_RECEIPT", "DAILY_BANK_SKIP", "RECEIPT", "DEBTOR_RECEIPT", "OFFICIAL_RECEIPT"]],
   [scm("payroll", "scm.finance.accounting", true), ["COMMISSION_MONTH"]],
 ];
 

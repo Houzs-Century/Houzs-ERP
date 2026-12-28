@@ -348,6 +348,16 @@ const VERSION = "houzs-erp-v191-__SW_BUILD_ID__";
 const SHELL_CACHE = `${VERSION}-shell`;
 const API_CACHE = `${VERSION}-api`;
 
+/* The hashed program files (/assets3/<name>-<hash>.js). In a cache of their own
+   that OUTLIVES a release: a name is a fingerprint of the content, so a file can
+   never be stale under its name, and a release costs each person only the files
+   it changed. Until 28 Dec 2026 they sat in SHELL_CACHE, so every release made
+   everybody download every screen again. HTML under a code URL is still never
+   stored or served (see INVARIANT). Past the limit the oldest go. */
+const ASSET_CACHE = "houzs-assets";
+const ASSETS_MAX = 1000;
+const HASHED_ASSET = /^\/assets\d*\/[\w.-]+-[\w-]{8}\.\w+$/;
+
 /* Print preview (2026-08-07). "View full PDF" used to open a blob: URL, so the
    address bar read `blob:https://erp.houzscentury.com/8a7f3c2e-…`. A blob has no
    name — nothing in the browser can rename it — so the document had to be served
@@ -423,14 +433,21 @@ self.addEventListener("activate", (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          // PRINT_CACHE is version-independent on purpose — see its comment.
-          .filter((k) => !k.startsWith(VERSION) && k !== PRINT_CACHE)
+          // PRINT_CACHE and ASSET_CACHE are version-independent on purpose — see their comments.
+          .filter((k) => !k.startsWith(VERSION) && k !== PRINT_CACHE && k !== ASSET_CACHE)
           .map((k) => caches.delete(k))
       );
+      await pruneAssets().catch(() => {});
       await self.clients.claim();
     })()
   );
 });
+
+async function pruneAssets() {
+  const cache = await caches.open(ASSET_CACHE);
+  const files = await cache.keys(); // oldest first
+  await Promise.all(files.slice(0, Math.max(0, files.length - ASSETS_MAX)).map((file) => cache.delete(file)));
+}
 
 const IS_LOCAL_DEV =
   self.location.hostname === "localhost" ||
@@ -492,6 +509,10 @@ self.addEventListener("fetch", (event) => {
   // succeed. (Before the proxy the API was cross-origin, so the SW never
   // saw these requests — this keeps that exact behavior.)
   if (url.pathname.startsWith("/api/")) return;
+
+  // "Is a newer build live?" is only worth asking the server, and a kept copy
+  // of each answer would fill the shell cache by one entry a minute.
+  if (url.pathname === "/version.json") return;
 
   // Print preview: served from PRINT_CACHE, never from the network and never
   // from the app shell. This MUST sit above the navigation branch — opening the
@@ -630,7 +651,8 @@ function notAvailable() {
 }
 
 async function cacheFirst(req) {
-  const cache = await caches.open(SHELL_CACHE);
+  const hashed = HASHED_ASSET.test(new URL(req.url).pathname);
+  const cache = await caches.open(hashed ? ASSET_CACHE : SHELL_CACHE);
   const code = isCodeRequest(req);
   const cached = await cache.match(req);
   // Ignore (don't serve) a poisoned entry — HTML stored under a .js/.css key
@@ -638,6 +660,8 @@ async function cacheFirst(req) {
   // anyway; this makes the cache-hit path unable to return HTML for code even
   // if one survives.
   if (cached && !(code && isHtml(cached))) {
+    // A hashed file never changes under its name: asking again is one request a file a page for nothing.
+    if (hashed) return cached;
     // Background revalidate — keep the shell fresh for next time.
     fetch(req)
       .then((r) => {

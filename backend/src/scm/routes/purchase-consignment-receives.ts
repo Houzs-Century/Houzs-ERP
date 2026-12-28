@@ -18,7 +18,7 @@ import { withReversalRefs } from '../lib/reversal-pairing';
 import { loadKnownPurchaseCostSen, normalizeMaterialCode } from '../lib/zero-cost-receipt-guard';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
-import { assertSourceLinesInCompany } from '../lib/ref-in-company';
+import { assertSourceLinesInCompany, assertWarehouseInCompany } from '../lib/ref-in-company';
 import { mintMonthlyDocNo } from '../lib/doc-no';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY,
@@ -705,6 +705,11 @@ purchaseConsignmentReceives.post('/', async (c) => {
     }
   }
 
+  {
+    const whCheck = await assertWarehouseInCompany(sb, body.warehouseId, activeCompanyId(c) ?? null);
+    if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
+  }
+
   const receiveNumber = await nextNumber(sb, 'PCR', 'purchase_consignment_receives', 'receive_number', c);
 
   const pcOrderId = (body.purchaseConsignmentOrderId as string | undefined) ?? null;
@@ -791,6 +796,10 @@ export const createPcReceiveFromPcosHandler = async (c: Context<{ Bindings: Env;
   try { body = (await c.req.json()) as typeof body; } catch { return c.json({ error: 'invalid_json' }, 400); }
   const pcoIds = body.purchaseConsignmentOrderIds ?? [];
   if (pcoIds.length === 0) return c.json({ error: 'pco_ids_required' }, 400);
+  {
+    const whCheck = await assertWarehouseInCompany(sb, body.warehouseId, activeCompanyId(c) ?? null);
+    if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
+  }
 
   const { data: pcos, error: pcoErr } = await scopeToCompany(sb.from('purchase_consignment_orders')
     .select('id, pc_number, supplier_id, status, company_id')

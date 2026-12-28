@@ -16,13 +16,14 @@ import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { activeCompanyId, scopeToCompany } from '../lib/companyScope';
 import { canWriteScmConfig } from '../lib/houzs-perms';
+import { assertWarehouseInCompany } from '../lib/ref-in-company';
 
 export const stateWarehouseMappings = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 stateWarehouseMappings.use('*', supabaseAuth);
 
 const upsertSchema = z.object({
-  warehouseId: z.string().uuid().nullable().optional(),
+  warehouseId: z.guid().nullable().optional(),
   notes:       z.string().nullable().optional(),
 });
 
@@ -63,6 +64,8 @@ stateWarehouseMappings.put('/:state', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body', issues: parsed.error.issues }, 400);
 
   const sb = c.get('supabase');
+  const whCheck = await assertWarehouseInCompany(sb, parsed.data.warehouseId, activeCompanyId(c) ?? null);
+  if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
   const { data, error } = await sb
     .from('state_warehouse_mappings')
     .upsert(

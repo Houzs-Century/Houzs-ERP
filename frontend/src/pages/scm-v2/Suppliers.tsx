@@ -1,6 +1,6 @@
 
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate } from 'react-router-dom';
 import { useSearchParams } from 'react-router-dom';
 import { rememberScmListFocus, takeScmListFocus } from '../../lib/scmListReturn';
 import { Search, Plus, X } from 'lucide-react';
@@ -31,6 +31,7 @@ import {
 import { DataGridCompat, type GridColumn } from '../../components/DataGridCompat';
 import { SearchProgress } from '../../components/SearchProgress';
 import { ListPager } from '../../components/ListPager';
+import { LoadFailed } from '../../components/LoadFailed';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { useDebouncedSearchTerm, useSearchResultTransition } from '../../hooks/useServerSearch';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
@@ -62,6 +63,15 @@ const STATUS_CLASS: Record<SupplierStatus, string> = {
   INACTIVE: styles.statusInactive ?? '',
   BLOCKED: styles.statusBlocked ?? '',
 };
+
+function NoMatch({ text, action, onClear }: { text: string; action: string; onClear: () => void }) {
+  return (
+    <div className="flex flex-col items-center gap-2">
+      <span>{text}</span>
+      <Button variant="secondary" onClick={onClear}>{action}</Button>
+    </div>
+  );
+}
 
 export const Suppliers = () => {
   const navigate = useNavigate();
@@ -120,7 +130,7 @@ export const Suppliers = () => {
     setSelectedIds(new Set());
   }, [status, category, page, debouncedSearch]);
 
-  const { data, isLoading, isFetching, isPlaceholderData, error } = useSuppliersPaged({
+  const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = useSuppliersPaged({
     page,
     pageSize: pageSize,
     status: status === 'all' ? undefined : status,
@@ -302,7 +312,15 @@ export const Suppliers = () => {
           hideSearch
           groupBanner={false}
           isLoading={listLoading}
-          emptyMessage="No suppliers yet."
+          emptyMessage={
+            error ? (
+              <LoadFailed text="Couldn't load the suppliers." onRetry={() => void refetch()} />
+            ) : debouncedSearch.trim() ? (
+              <NoMatch text="No suppliers match your search." action="Clear search" onClear={() => setSearch('')} />
+            ) : status !== 'all' || category !== FILTER_ALL ? (
+              <NoMatch text="No suppliers match these filters." action="Clear filters" onClear={() => setParam({ status: null, category: null, page: null })} />
+            ) : 'No suppliers yet.'
+          }
           onRowClick={(r) => {
             rememberScmListFocus('/scm/suppliers', r.id);
             navigate(`/scm/suppliers/${r.id}`);

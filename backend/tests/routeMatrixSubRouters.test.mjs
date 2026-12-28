@@ -28,7 +28,8 @@ test("a sub-router keeps the gates its parent applied before mounting it", () =>
 test("the slot route and the newly inventoried merge routes are never-tier for the AI", () => {
   const tier = (p) => catalog.find((r) => r.method === "POST" && r.path === p)?.tier;
   assert.equal(tier("/api/mcp-admin/admin/switch-plan"), "never");
-  for (const p of ["/api/scm/mfg-products/merge/plan", "/api/scm/mfg-products/merge/apply", "/api/scm/mfg-products/merge/models/plan", "/api/scm/mfg-products/merge/models/apply"]) assert.equal(tier(p), "never", p);
+  // Owner 2026-12-22 opened the product merge by name: high, so each one waits for his own Approve in the ERP.
+  for (const p of ["/api/scm/mfg-products/merge/plan", "/api/scm/mfg-products/merge/apply", "/api/scm/mfg-products/merge/models/plan", "/api/scm/mfg-products/merge/models/apply"]) assert.equal(tier(p), "high", p);
 });
 
 test("only a parent gate covering the whole mount is inherited; a path-scoped one is not reported as protection", async () => {

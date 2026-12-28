@@ -66,6 +66,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
+import { companyClause } from './lib/consumption-company.mjs';
 import { computeVariantKey } from '../src/scm/shared/variant-key.ts';
 import {
   loadPhraseMap, buildLiveIndex, classifyLine, K,
@@ -333,7 +334,7 @@ try {
   /* ── classify against the stock ledger ─────────────────────────────────── */
   async function stockRows(itemCode, key) {
     const one = async (t) => Number((await sql.unsafe(
-      `SELECT count(*)::int AS n FROM scm.${t} WHERE company_id = $1 AND item_code = $2 AND coalesce(variant_key,'') = $3`,
+      `SELECT count(*)::int AS n FROM scm.${t} WHERE ${companyClause(t, '$1')} AND item_code = $2 AND coalesce(variant_key,'') = $3`,
       [CO, itemCode, key]))[0]?.n ?? 0);
     return {
       lots: await one('inventory_lots'),
@@ -473,7 +474,7 @@ try {
           for (const table of ['inventory_lots', 'inventory_movements', 'inventory_lot_consumptions']) {
             const res = await t.unsafe(
               `UPDATE scm.${table} SET variant_key = $1
-                WHERE company_id = $2 AND item_code = $3 AND coalesce(variant_key,'') = $4`,
+                WHERE ${companyClause(table, '$2')} AND item_code = $3 AND coalesce(variant_key,'') = $4`,
               [b.newKey, CO, b.itemCode, b.oldKey]);
             stockMoved += Number(res.count ?? 0);
           }

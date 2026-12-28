@@ -214,10 +214,8 @@ export interface CompanyCodePredicate {
  *  1. The CODE ('HOUZS' / '2990'). What sendEmail is documented to store, and
  *     what the security-critical rows carry: routes/auth.ts:374 (member_invite)
  *     and :448 (password_reset) both pass defaultCompanyCodeForHost(...).
- *  2. NULL. Most senders never pass companyCode at all (services/assrAlerts.ts,
- *     services/projectReminders.ts, services/clientErrors.ts,
- *     services/assrEscalation.ts, routes/settings.ts), so the column falls to
- *     NULL. Migration 0094 defines that state: "NULL = legacy row -> HOUZS
+ *  2. NULL. Most senders never pass companyCode at all (routes/settings.ts
+ *     among them), so the column falls to NULL. Migration 0094 defines that state: "NULL = legacy row -> HOUZS
  *     identity", and the cron drain (services/email.ts:458) resolves it exactly
  *     that way. So the BASE company owns the NULL rows — attributing them
  *     anywhere else would be inventing a fact the drain contradicts.

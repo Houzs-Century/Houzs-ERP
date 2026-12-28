@@ -9,8 +9,8 @@ import { POS2990_HOW_PAID, pos2990FileBase, pos2990Meta, pos2990Sections, pos299
 import { downloadEcXlsx, ecColumnWidths, ecSheetNames } from './eventCommissionXlsx';
 import { generateEcPdf } from './eventCommissionPdf';
 
-const handed = vi.hoisted(() => ({ xlsx: vi.fn(async (..._a: unknown[]) => undefined), pdfs: [] as Array<{ pages: number; wide: boolean; name: string }> }));
-vi.mock('write-excel-file', () => ({ default: (...a: unknown[]) => handed.xlsx(...a) }));
+const handed = vi.hoisted(() => ({ xlsx: vi.fn((..._a: unknown[]) => undefined), saved: vi.fn(async (_name: string) => undefined), pdfs: [] as Array<{ pages: number; wide: boolean; name: string }> }));
+vi.mock('write-excel-file/browser', () => ({ default: (...a: unknown[]) => { handed.xlsx(...a); return { toFile: handed.saved }; } }));
 vi.mock('../../vendor/scm/lib/pdf-common', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/pdf-common')>()),
   deliverPdf: (doc: { getNumberOfPages: () => number; internal: { pageSize: { getWidth: () => number; getHeight: () => number } } }, name: string) => {
@@ -253,6 +253,33 @@ describe("2990's Commission export: the details", () => {
   });
 });
 
+describe("2990's Commission export: delivery fees not collected", () => {
+  const charged = {
+    ...fabricSeller,
+    orders: [{ ...fabricSeller.orders[0]!, deliveryFee: { centi: 250_00, reason: 'Delivery fee not collected' } }, fabricSeller.orders[1]!],
+  };
+  const withFee = (part: Pos2990ExportInput['part']) => input(part, { report: { ...oneShowroom([charged, manager]), carry: null } });
+
+  test('Excel lists each order: product sales before, the fee taken off, after, and why; the orders sheet shows the same after', () => {
+    const sheets = pos2990Sheets(withFee('full'));
+    expect(sheets.map((s) => s.name)).toEqual(['Summary', 'Orders', 'KPI items', 'Delivery fee deductions']);
+    const fees = sheet(sheets, 'Delivery fee deductions').blocks[0]!;
+    expect(fees.columns.map((c) => c.label)).toEqual(['Order', 'SO date', 'Salesperson', 'Products before', 'Deduction', 'Products after', 'Why']);
+    expect(fees.rows.map((r) => r.cells)).toEqual([
+      ['SO-001', '2026-11-20', 'Staff A', 1_250, -250, 1_000, 'Delivery fee not collected'],
+      ['Total · 1 order', null, null, 1_250, -250, 1_000, null],
+    ]);
+    expect(rowOf(sheet(sheets, 'Orders').blocks[0]!, 'SO-001').cells[2]).toBe(1_000);
+  });
+
+  test('the summary says how much, also when it is the whole file; the PDF gives the list a page', () => {
+    const said = 'Products is RM 250.00 lower for the delivery fee not collected on 1 order, counted as Service instead';
+    expect(sheet(pos2990Sheets(withFee('full')), 'Summary').notes[1]).toBe(`${said} (listed under Delivery fee deductions).`);
+    expect(sheet(pos2990Sheets(withFee('summary')), 'Summary').notes[1]).toBe(`${said}.`);
+    expect(pos2990Sections(withFee('full')).at(-1)).toMatchObject({ heading: 'Delivery fee deductions', newPage: true });
+  });
+});
+
 describe("2990's Commission export: a closed period", () => {
   test('says it is closed and its revision, calls the changes what it paid, and marks a close without its order list', () => {
     const lean = { ...fabricSeller, orders: [], kpiDetail: [] };
@@ -286,7 +313,8 @@ describe("2990's Commission export: the file", () => {
   test('Excel writes a sheet each; the PDF is landscape, the summary then a page per salesperson', async () => {
     const sheets = pos2990Sheets(input('full'));
     await downloadEcXlsx(sheets, '2990.xlsx');
-    expect(handed.xlsx.mock.calls[0]![1]).toMatchObject({ fileName: '2990.xlsx', sheets: ecSheetNames(sheets) });
+    expect((handed.xlsx.mock.calls[0]![0] as Array<{ sheet: string }>).map((s) => s.sheet)).toEqual(ecSheetNames(sheets));
+    expect(handed.saved).toHaveBeenCalledWith('2990.xlsx');
     await generateEcPdf(pos2990Sections(input('full')), { title: 'COMMISSION', meta: pos2990Meta(input('full')), subtitle: POS2990_HOW_PAID, fileName: '2990.pdf', action: 'preview' });
     expect(handed.pdfs.at(-1)).toMatchObject({ wide: true, name: '2990.pdf' });
     expect(handed.pdfs.at(-1)!.pages).toBe(5);

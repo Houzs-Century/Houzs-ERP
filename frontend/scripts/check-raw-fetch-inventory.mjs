@@ -50,7 +50,7 @@ export const EXPECTED_RAW_FETCH_CALLS = [
     file: "hooks/useVersionCheck.ts",
     functionName: "check",
     callee: "fetch",
-    argument: "`/index.html?_=${Date.now()}`",
+    argument: "`/version.json?_=${Date.now()}`",
   },
   {
     // Reads back a blob: URL this tab itself created, to park the file under its
@@ -259,7 +259,7 @@ export function exemptionProblems(srcRoot = SRC) {
   const versionSource = readFileSync(join(srcRoot, "hooks/useVersionCheck.ts"), "utf8");
   want(
     versionSource,
-    'fetch(`/index.html?_=${Date.now()}`, { cache: "no-store" })',
+    'fetch(`/version.json?_=${Date.now()}`, { cache: "no-store" })',
     "hooks/useVersionCheck.ts",
   );
 

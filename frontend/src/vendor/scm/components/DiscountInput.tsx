@@ -191,7 +191,7 @@ export const DiscountInput = ({
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
-          color: live.kind === 'invalid' ? 'var(--c-danger, #b3321f)' : 'var(--c-muted, #6b7580)',
+          color: live.kind === 'invalid' ? 'var(--c-danger, var(--hz-dk-err, #b3321f))' : 'var(--c-muted, var(--hz-dk-ink-muted, #6b7580))',
           background: 'var(--c-surface, var(--hz-c-surface))',
           textAlign: align,
         }}

@@ -10,6 +10,8 @@ export type CashFlowForecast = {
   receiptMix: Array<{ kind: 'DEP' | 'BAL'; months: number; pct: number }>;
   flagged: Array<{ id: string; code: string; name: string }>;
   nonCash: Array<{ code: string; name: string }>;
+  /** The suppliers whose rebates, other income of the Forecast P&L, come off what they are paid (owner 2026-12-28). */
+  rebated: string[];
   docs: {
     months: Array<{ month: string; future: boolean; report: RpReport }>;
     asAt: string;
@@ -27,6 +29,10 @@ export type CashFlowForecast = {
     instalments: number; instalmentSen: number;
   } | null;
   collection: CashFlowCollection | null;
+  /** The running month (owner 2026-12-28 「做」): the bank as it stands on `asAt`, what is still to come before the month
+      ends, and the open orders left out for a delivery date gone by. Null when the range ends before the month (and from
+      a server without it, the minutes a release takes). */
+  current: { month: string; asAt: string; balanceSen: number; upcoming: RpReport; passed: { orders: number; sen: number } } | null;
 };
 
 /** From `from` (the current month) on: the customers' money by the collection rates, the fairs' costs by the Forecast
@@ -141,13 +147,15 @@ export type TfDue = { billSen: number; forecastSen: number };
 /** Month → supplier ids unticked by hand. */
 export type TfOff = Record<string, string[]>;
 export type TfMonth = { ym: string; drawSen: number; repaySen: number; interestSen: number; owedSen: number };
+/** A draw still owed; `due` = the due date and interest typed on the voucher it paid, null = no date typed. */
+export type TfDraw = { date: string; sen: number; due: { date: string; interestSen: number | null; pvNumber: string } | null };
 export type TfFacility = {
   code: string; name: string; lender: string;
   tenorSet: number | null; rateSet: number | null;
   tenorDays: number; rateBp: number; defaultRateBp: number;
   interest: { code: string; name: string } | null;
   owedNowSen: number;
-  open: Array<{ date: string; sen: number }>;
+  open: TfDraw[];
   suppliers: string[];
   off: TfOff;
   dues: Record<string, Record<string, TfDue>>;

@@ -222,11 +222,11 @@ async function commitmentsFromDb(sql: Sql): Promise<Map<string, number>> {
   const rows = await sql<Array<{
     bucket: string; batch_no: string; warehouse_id: string; item_code: string;
     variant_key: string; out_qty: number; consumed: number;
-    status: string; is_dropship: boolean; line_committed: boolean;
+    status: string; is_dropship: boolean; line_committed: boolean; do_id: string;
   }>>`
     select (m.warehouse_id::text || '|' || m.item_code || '|' || coalesce(m.variant_key,'')) as bucket,
            m.batch_no, m.warehouse_id, m.item_code, coalesce(m.variant_key,'') as variant_key,
-           abs(m.qty) as out_qty,
+           m.source_doc_id as do_id, abs(m.qty) as out_qty,
            coalesce((select sum(c.qty_consumed) from scm.inventory_lot_consumptions c
                       where c.movement_id = m.id), 0) as consumed,
            d.status, d.is_dropship,
@@ -239,6 +239,8 @@ async function commitmentsFromDb(sql: Sql): Promise<Map<string, number>> {
       join scm.delivery_orders d on d.id = m.source_doc_id
      where m.movement_type = 'OUT' and m.source_doc_type = 'DO' and m.batch_no is not null`;
   const model: CommittedShipmentRow[] = rows.map((r) => ({
+    doId: r.do_id,
+    returnedQty: 0,
     bucketKey: r.bucket,
     warehouseId: r.warehouse_id,
     itemCode: r.item_code,

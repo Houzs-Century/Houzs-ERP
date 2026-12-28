@@ -13,12 +13,12 @@ const ROWS: Array<[string, string]> = [
     "Running the company's operations. These are company business records, not personal profiles.",
   ],
   [
-    "Location of the phone during an assigned delivery trip, including while the app is in the background",
-    "Showing dispatch and the customer waiting for that delivery where the lorry is and when it will arrive. Tracking runs only during an assigned trip and stops when the trip is completed or cancelled.",
+    "Location of the phone when you clock in or out, when you arrive at a delivery stop, and about every 25 seconds during an assigned delivery trip while the app is open",
+    "Recording attendance, and showing the dispatch team where the lorry is. Trip tracking runs only during an assigned trip and stops when the trip ends. Location is not read when the app is closed or in the background.",
   ],
   [
-    "Photos you take in the app: proof of delivery, odometer readings, workshop and supplier documents",
-    "Delivery and maintenance records.",
+    "Photos you take in the app: your selfie when you clock in or out, proof of delivery, odometer readings, workshop and supplier documents",
+    "Attendance, delivery and maintenance records.",
   ],
   [
     "Technical logs: sign-in events, device type, and application errors",
@@ -44,14 +44,16 @@ export function PrivacyPolicy() {
       <main style={{ maxWidth: 720, margin: "0 auto", padding: "32px 20px 64px" }}>
         <h1 style={{ fontSize: 26, margin: "18px 0 4px" }}>Privacy Policy</h1>
         <p style={meta}>
-          Houzs ERP &middot; Houzs Century Sdn. Bhd. (202201031135 / 1476832-W) &middot; Last updated 6 August 2026
+          Houzs ERP &middot; Houzs Century Sdn. Bhd. (202201031135 / 1476832-W) &middot; Last updated 27 December 2026
         </p>
 
         <p style={p}>
           Houzs ERP is an internal business application for the staff of Houzs Century Sdn. Bhd. and its
           authorised partners (delivery carriers and dealers). It is not a consumer product. This page explains
           what personal data the application handles, why, and who can see it. It applies to the web application
-          at erp.houzscentury.com and to the Houzs ERP iOS application, which are the same system.
+          at erp.houzscentury.com and to the Houzs ERP phone application, which are the same system. The phone
+          application's page is also in{" "}
+          <a href="https://houzs-it.github.io/houzs-mobile/privacy/houzs-erp.html#ms" style={{ color: "#2f6f68" }}>Bahasa Malaysia</a>.
         </p>
 
         <h2 style={h2}>What we collect and why</h2>
@@ -83,8 +85,9 @@ export function PrivacyPolicy() {
         <h2 style={h2}>Where the data lives</h2>
         <p style={p}>
           Data is processed by service providers acting on our instructions: Cloudflare, Inc. (application
-          hosting and file storage) and Supabase (database hosting). If you use the iOS app, Apple processes
-          push notification delivery. We do not sell personal data, we do not use it for advertising, and the
+          hosting and file storage), Supabase (database hosting), email and map services, and Anthropic (United States),
+          an AI service that reads the documents staff choose to scan, translates announcements and answers the
+          questions authorised staff ask about company records. Some of them process data outside Malaysia. We do not sell personal data, we do not use it for advertising, and the
           app does not track you across other companies' apps or websites.
         </p>
 

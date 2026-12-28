@@ -7,15 +7,15 @@ import { currentRound, QC_RESULTS, tripTabLabel, type SupplierReturn } from "../
 import { get, type Any } from "./assr-case-fields";
 import { MobileSectionHead } from "./MobileFactoryTrips";
 
-const INK = "#11140f";
-const MUTED = "#767b6e";
-const LINE = "#d6d9d2";
+const INK = "var(--hz-dk-ink, #11140f)";
+const MUTED = "var(--hz-dk-ink-muted, #767b6e)";
+const LINE = "var(--hz-dk-border, #d6d9d2)";
 
 const lbl: CSSProperties = { fontSize: 11, color: MUTED, display: "block", margin: "8px 0 3px" };
-const inp: CSSProperties = { width: "100%", boxSizing: "border-box", padding: "10px", border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 16, fontFamily: "inherit", background: "#fff" };
+const inp: CSSProperties = { width: "100%", boxSizing: "border-box", padding: "10px", border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 16, fontFamily: "inherit", background: "var(--hz-dk-surface, #fff)" };
 const pair: CSSProperties = { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 };
 const card: CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 10, padding: "8px 10px 10px", marginTop: 8 };
-const readOnly: CSSProperties = { ...inp, background: "#f4f6f3", color: INK, minHeight: 42, whiteSpace: "pre-wrap" };
+const readOnly: CSSProperties = { ...inp, background: "var(--hz-dk-surface-2, #f4f6f3)", color: INK, minHeight: 42, whiteSpace: "pre-wrap" };
 
 export interface MobileItemReadyProps {
   c: Any;

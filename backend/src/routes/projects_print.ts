@@ -293,7 +293,7 @@ app.get("/:id", requirePageAccess("projects.list"), async (c) => {
   // sensitive stripping below is a separate axis and still applies.
   const user = (c as any).get("user");
   const pmsPrint = getPmsAccess(user, detail.project as any);
-  const hideMoney = !!user && user.position_id != null && !pmsPrint.canFinancial;
+  const hideMoney = !pmsPrint.canFinancial;
   const hideSensitive = !!user && user.position_id != null && !pmsPrint.canSensitive;
   // Setup & Dismantle (owner 2026-07-15) — the crew JSON + "SETUP & DISMANTLE
   // DOCUMENTS" checklist rows are hidden from non-director Sales (even the PIC)
@@ -1250,6 +1250,7 @@ app.get("/:id", requirePageAccess("projects.list"), async (c) => {
 </body>
 </html>`;
 
+  c.set("generatedPage", true);
   return new Response(html, {
     headers: { "Content-Type": "text/html; charset=utf-8" },
   });

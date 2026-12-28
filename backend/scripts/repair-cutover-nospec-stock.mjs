@@ -64,6 +64,8 @@ import {
 import { DEFAULT_CUTOVER, isNegativeAfterCutover } from './lib/variant-key-drift.mjs';
 import { projectSoLines } from './lib/flatten-spec-buckets.mjs';
 import { SO_TERMINAL_STATES } from './lib/so-terminal-states.mjs';
+import { doOutReturnedSql } from './lib/do-out-returned-sql.mjs';
+import { pgSslMode } from './lib/pg-ssl-mode.mjs';
 
 function resolveUrl() {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
@@ -124,9 +126,12 @@ const doOutsOf = (client, codes) => client`
                AND di.item_code = m.item_code AND COALESCE(di.committed_variant_key, '') = COALESCE(m.variant_key, '')
                AND di.committed_batch_strict = TRUE)) AS strict,
          COALESCE((SELECT SUM(c.qty_consumed) FROM scm.inventory_lot_consumptions c WHERE c.movement_id = m.id), 0)::int AS consumed,
+         m.batch_no, (SUM(COALESCE(r.returned_qty, 0)) OVER (
+            PARTITION BY m.source_doc_id, m.warehouse_id, m.item_code, COALESCE(m.variant_key, ''), m.batch_no))::int AS do_returned,
          COALESCE(m.total_cost_sen, 0)::bigint AS booked_cost_sen
     FROM scm.inventory_movements m
     JOIN scm.delivery_orders d ON d.id = m.source_doc_id AND d.company_id = ${CO}
+    LEFT JOIN (${client.unsafe(doOutReturnedSql())}) r ON r.movement_id = m.id
    WHERE m.company_id = ${CO} AND m.movement_type = 'OUT' AND m.source_doc_type = 'DO'
      AND COALESCE(m.variant_key, '') <> '' AND m.item_code = ANY(${codes})`;
 
@@ -175,6 +180,7 @@ async function gather(client, item) {
             outs: o.map((x) => ({
               movementId: x.id, doId: x.do_id, qty: Number(x.qty), createdAt: iso(x.created_at), isDropship: x.is_dropship,
               strictBatchCommitted: x.strict, doStatus: x.do_status, alreadyConsumedQty: Number(x.consumed),
+              batchNo: x.batch_no, returnedQty: Number(x.do_returned),
               alreadyCostedSen: Number(x.booked_cost_sen), docNo: x.doc_no, month: x.month,
             })),
           };
@@ -214,7 +220,7 @@ async function soLinesOf(client, codes) {
 }
 
 async function main() {
-  const sql = postgres(DSN, { ssl: 'require', prepare: false, max: 1 });
+  const sql = postgres(DSN, { ssl: pgSslMode(DSN), prepare: false, max: 1 });
   note(`mode=${APPLY ? 'APPLY' : 'PLAN (writes nothing)'} company=${CO} cutover=${CUTOVER}${ONLY_ITEM ? ` item=${ONLY_ITEM}` : ''}`);
   const whRows = await sql`SELECT id::text AS id, COALESCE(code, name) AS code FROM scm.warehouses WHERE company_id = ${CO}`;
   const whName = new Map(whRows.map((w) => [w.id, w.code]));
@@ -380,7 +386,7 @@ async function main() {
   await sql.end({ timeout: 5 });
 
   /* ---- fresh connection: the SHAPE the writes left ---- */
-  const check = postgres(DSN, { ssl: 'require', prepare: false, max: 1 });
+  const check = postgres(DSN, { ssl: pgSslMode(DSN), prepare: false, max: 1 });
   try {
     note('\n=== VERIFIED ON A FRESH CONNECTION ===');
     let wrong = 0;

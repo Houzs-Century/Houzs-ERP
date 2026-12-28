@@ -31,9 +31,11 @@
 // Always ::text BEFORE any string function — the same trap that had
 // check-foreign-rate-one.mjs silently dead until 2026-07-30.
 import postgres from "postgres";
+import { doOutReturnedSql, shortOf } from "./lib/do-out-returned-sql.mjs";
+import { pgSslMode } from "./lib/pg-ssl-mode.mjs";
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error("DATABASE_URL missing"); process.exit(1); }
-const sql = postgres(DSN, { ssl: "require", max: 1, idle_timeout: 20, connect_timeout: 30 });
+const sql = postgres(DSN, { ssl: pgSslMode(DSN), max: 1, idle_timeout: 20, connect_timeout: 30 });
 const notice = (m) => console.log(`::notice::${m}`);
 const pad = (s, n) => String(s ?? "").slice(0, n).padEnd(n);
 
@@ -44,7 +46,7 @@ async function main() {
   // line_committed mirrors fn_reconcile_dropship_batch's per-line EXISTS (0230).
   const outs = await sql`
     SELECT m.id, m.source_doc_no, m.item_code, m.variant_key, m.batch_no,
-           m.warehouse_id, ABS(m.qty) AS out_qty, m.created_at,
+           m.warehouse_id, m.qty, COALESCE(ret.returned_qty, 0) AS returned, m.created_at,
            d.is_dropship, UPPER(COALESCE(d.status::text,'')) AS do_status,
            EXISTS (SELECT 1 FROM scm.delivery_order_items di
                     WHERE di.delivery_order_id = d.id
@@ -61,17 +63,18 @@ async function main() {
                       WHERE c.movement_id = m.id), 0) AS consumed
       FROM scm.inventory_movements m
       JOIN scm.delivery_orders d ON d.id = m.source_doc_id
+      LEFT JOIN (${sql.unsafe(doOutReturnedSql())}) ret ON ret.movement_id = m.id
      WHERE m.movement_type = 'OUT' AND m.source_doc_type = 'DO'
        AND UPPER(COALESCE(d.status::text,'')) <> 'CANCELLED'
      ORDER BY m.created_at`;
-  const short = outs.filter((r) => Number(r.out_qty) - Number(r.consumed) > 0);
+  const short = outs.filter((r) => shortOf(r) > 0);
 
   notice("================ (A) SHORT OUTs — can the receipt reconcile ever claim them? ================");
   const bound = (r) => r.is_dropship === true || r.line_committed === true;
   const claimable = short.filter((r) => r.batch_no && bound(r));
   const strandedNoSignal = short.filter((r) => r.batch_no && !bound(r));
   const strandedNoBatch = short.filter((r) => !r.batch_no);
-  const units = (a) => a.reduce((s, r) => s + (Number(r.out_qty) - Number(r.consumed)), 0);
+  const units = (a) => a.reduce((s, r) => s + shortOf(r), 0);
   notice(`  short OUTs total                          : ${short.length}  (${units(short)} units)`);
   notice(`   - CLAIMABLE (batch + dropship|line-bound) : ${claimable.length}  (${units(claimable)} units)  -> nets on receipt`);
   notice(`   - STRANDED, batch but NO claim signal     : ${strandedNoSignal.length}  (${units(strandedNoSignal)} units)  -> reconcile skips; oversell retro-cost (0154) may still repair`);
@@ -86,7 +89,7 @@ async function main() {
   notice(`   - of the claimable, STRICT (dye lot)      : ${strictClaimable.length}  (${units(strictClaimable)} units)  -> batched reconcile ONLY; no 0154 fallback`);
   notice(`   - of the claimable, non-strict            : ${claimable.length - strictClaimable.length}  (${units(claimable) - units(strictClaimable)} units)  -> batched reconcile, AND 0154 repairs it if the PO never lands`);
   for (const r of [...strandedNoSignal, ...strandedNoBatch].slice(0, 25)) {
-    notice(`    ${pad(r.source_doc_no, 20)} ${pad(r.item_code, 22)} ${pad(r.variant_key, 12)} batch=${pad(r.batch_no ?? "(none)", 14)} dropship=${r.is_dropship === true ? "Y" : "N"} lineBound=${r.line_committed === true ? "Y" : "N"} short=${Number(r.out_qty) - Number(r.consumed)} ${String(r.created_at).slice(0, 10)}`);
+    notice(`    ${pad(r.source_doc_no, 20)} ${pad(r.item_code, 22)} ${pad(r.variant_key, 12)} batch=${pad(r.batch_no ?? "(none)", 14)} dropship=${r.is_dropship === true ? "Y" : "N"} lineBound=${r.line_committed === true ? "Y" : "N"} short=${shortOf(r)} ${String(r.created_at).slice(0, 10)}`);
   }
 
   // (B) what MRP still offers, AFTER the 0230 deduction has taken its share.
@@ -111,7 +114,7 @@ async function main() {
     const committedByPair = new Map();
     for (const r of claimable) {
       const k = `${r.item_code}::${r.batch_no}`;
-      committedByPair.set(k, (committedByPair.get(k) ?? 0) + (Number(r.out_qty) - Number(r.consumed)));
+      committedByPair.set(k, (committedByPair.get(k) ?? 0) + shortOf(r));
     }
     const openByPair = new Map();
     for (const r of rows) {

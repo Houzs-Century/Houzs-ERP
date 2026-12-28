@@ -10,6 +10,7 @@
 //
 // Env: DATABASE_URL (required), COMPANY_ID (default "1").
 // Output: out/century-so-lines.json  (array of { item, header })
+import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
 import { mkdirSync, writeFileSync } from "node:fs";
 

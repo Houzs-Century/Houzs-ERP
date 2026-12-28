@@ -1,10 +1,12 @@
 import type { Env } from "../types";
 import type { AuthUser } from "./auth";
+import { fieldText } from "../../../shared/src/lib/ai-approval-words";
 import { AI_CONNECTOR_VIA } from "./audit-session";
 import { readRecord } from "./mcp-current-value";
 import { matchRoute, routeClosed, type CatalogRoute } from "./mcp-route-catalog";
 import { AWAITING_APPROVAL, randomToken, type PendingAction } from "./mcp-store";
-import { fieldValue, proposeRouteChange, ROUTE_ACTION_KIND, sendsFor, show, switchRefusal, switchTierOf, type RouteWriteDeps } from "./mcp-route-writes";
+import { fieldValue, proposeRouteChange, ROUTE_ACTION_KIND, show, switchRefusal, switchTierOf, type RouteWriteDeps } from "./mcp-route-writes";
+import { routeBlocksUndo } from "./mcp-route-catalog";
 
 type Db = Env["DB"];
 type Obj = Record<string, unknown>;
@@ -61,7 +63,7 @@ export function undoPlanFor(row: PendingAction, done: DoneChange): { plan: UndoP
   const beforePath = typeof p.beforePath === "string" ? p.beforePath : "";
   if (!beforePath) return { reason: "The record cannot be read back, so it cannot be checked." };
   const r = done.route;
-  if (r.review || r.replacesRows || r.attachPdf || r.inList || r.keepAsBefore || r.keepMapKeys || sendsFor(r, done.body).length) return { reason: "It was a reviewed or several-part change: put it back in the ERP." };
+  if (routeBlocksUndo(r, done.body)) return { reason: "It was a reviewed or several-part change: put it back in the ERP." };
   const keys = Object.keys(done.body);
   if (!keys.length) return { reason: "Nothing to put back." };
   const fields: UndoPlan["fields"] = [];
@@ -218,10 +220,10 @@ export async function proposeUndo(db: Db, deps: RouteWriteDeps, id: string, now 
   const off = switchRefusal(hit.route, sw.master, sw.modules, call);
   if (off) return { ok: false, status: 403, text: `Cannot undo: ${off}` };
   const cur = await readRecord(deps.read, hit.route, plan.beforePath, body, plan.company);
-  if (!cur.ok) return { ok: false, status: cur.status === 404 ? 404 : 409, text: `Cannot undo: the record could not be read as you (HTTP ${cur.status}).` };
+  if (!cur.ok) return { ok: false, status: cur.status === 404 ? 404 : 409, text: `Cannot undo: the record could not be read as you.` };
   const moved = plan.fields.filter((f) => !sameValue(fieldValue(cur.value, f.key), f.after));
   if (moved.length) {
-    const what = moved.map((f) => `${f.key}: the AI left ${show(f.after)}, now ${show(fieldValue(cur.value, f.key))}`).join("; ");
+    const what = moved.map((f) => `${fieldText(f.key)}: the AI left ${show(f.after)}, now ${show(fieldValue(cur.value, f.key))}`).join("; ");
     return { ok: false, status: 409, text: `Cannot undo: the record was changed after the AI's change (${what}). Change it in the ERP.` };
   }
   let filed = "";

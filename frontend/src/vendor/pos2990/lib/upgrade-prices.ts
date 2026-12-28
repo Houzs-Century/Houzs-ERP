@@ -8,20 +8,10 @@
 // ----------------------------------------------------------------------------
 
 import { useQuery } from '@tanstack/react-query';
-import type { FabricTier, FabricTierAddonConfig, FabricTierModelOverride } from '@2990s/shared/fabric-tier-addon';
+import type { DatedUpgradePrices } from '@2990s/shared/pos/upgrade-price-days';
 import { authedFetch } from './apiClient';
-import type { SpecialAddonRow } from './queries';
 
-/** Every upgrade price from one day on, until the next entry. */
-export interface DatedUpgradePrices {
-  /** YYYY-MM-DD, Malaysia. */
-  from: string;
-  addonConfig: FabricTierAddonConfig | null;
-  fabrics: Array<{ id: string; sofaTier: FabricTier | null; bedframeTier: FabricTier | null }>;
-  modelOverrides: Array<{ modelId: string } & FabricTierModelOverride>;
-  compartmentOverrides: Array<{ compartmentId: string } & FabricTierModelOverride>;
-  specialAddons: Array<Pick<SpecialAddonRow, 'code' | 'sellingPriceSen' | 'optionGroups' | 'compartmentPrices'>>;
-}
+export { upgradePricesOn, type DatedUpgradePrices } from '@2990s/shared/pos/upgrade-price-days';
 
 export type UpgradePriceKind = 'amounts' | 'series' | 'model' | 'compartment' | 'special';
 
@@ -37,10 +27,6 @@ export interface UpgradePriceChange {
   was: Record<string, unknown>;
   now: Record<string, unknown>;
 }
-
-/** The entry in force on a day: the last one that starts on or before it. */
-export const upgradePricesOn = <T extends { from: string }>(dated: readonly T[], day: string): T | undefined =>
-  dated.filter((d) => d.from <= day.slice(0, 10)).at(-1);
 
 export const useUpgradePrices = () =>
   useQuery({

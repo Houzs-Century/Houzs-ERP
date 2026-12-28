@@ -155,7 +155,7 @@ export function docVariantLine(
 
 /* ── Shared fabric catalog cache (PERF, owner "Print PDF very slow" 2026-07-15) ─
    Every customer/supplier PDF resolves fabric codes through the two loaders
-   below. The /fabric-tracking endpoint takes only `category` / a single-term
+   below. The /fabric-tracking/lite endpoint takes only `category` / a single-term
    `search` ilike — it has NO code-list filter — so each loader has to pull the
    whole catalog and filter client-side. Previously EVERY loader call refetched
    the entire catalog: a single sofa DO print fired it TWICE (supplier + desc
@@ -180,7 +180,9 @@ export function makeSupplierDocLoaders(getJson: ScmJsonGetter) {
     if (fabricCatalogInflight) return fabricCatalogInflight;
     fabricCatalogInflight = (async () => {
       try {
-        const res = await getJson<{ fabrics: FabricCatalogRow[] }>('/fabric-tracking');
+        /* /lite: the same columns, open to every SCM reader. The full read needs
+           the Products area, and a refusal printed our fabric codes to the supplier. */
+        const res = await getJson<{ fabrics: FabricCatalogRow[] }>('/fabric-tracking/lite');
         const rows = res.fabrics ?? [];
         fabricCatalogCache = { at: Date.now(), rows };
         return rows;

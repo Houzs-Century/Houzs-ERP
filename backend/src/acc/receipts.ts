@@ -55,6 +55,7 @@ export type ReceiptPaymentInput = {
   amountSen: number;
   paidAt: string | null;
   createdBy?: string | null;
+  customerCarriedOver: ReceiptOwnDetails | null;
 };
 
 async function digitsOf(sb: any, companyId: number): Promise<number> {
@@ -83,23 +84,50 @@ export async function channelLetterFor(
 }
 
 /** Who a receipt is from — RECEIVED FROM on its print (owner 2026-11-09: 为甚没有name
-    这些): the order's customer name, phone and address; an invoice payment's, its
-    invoice's name with its order's phone and address. Keyed `${payment_source}:${doc_no}`.
-    Best-effort: a read that fails leaves the map short — a receipt prints without them
-    rather than not at all. */
-export type ReceiptParty = { name: string | null; phone: string | null; addressLines: string[] };
+    这些): the order's customer name, phone, address and Email; an invoice payment's, its
+    invoice's name with its order's phone, address and Email. */
+export type ReceiptParty = { name: string | null; phone: string | null; addressLines: string[]; email: string | null };
+
+/** What a receipt says of its customer by itself (owner 2026-12-28: 只改这张收据), as its
+    columns hold it: null = none of its own, the order's phone and address are shown and no
+    Email; '' = left out of this receipt on purpose. */
+export type ReceiptOwnDetails = { phone: string | null; address: string | null; email: string | null };
+
+type ReceiptKey = { payment_source?: unknown; doc_no?: unknown };
+type ReceiptParties = Map<string, ReceiptParty>;
 
 const textOf = (v: unknown): string | null => {
   const s = String(v ?? '').trim();
   return s === '' ? null : s;
 };
 
+/** An address as the paper prints it: one line per line of text, blanks dropped. */
+export const addressLinesOf = (v: unknown): string[] =>
+  String(v ?? '').split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+
+/** A receipt's own order (or invoice), when it was read. */
+export const receiptPartyOf = (r: ReceiptKey, parties: ReceiptParties): ReceiptParty | null =>
+  parties.get(`${String(r.payment_source ?? '')}:${String(r.doc_no ?? '')}`) ?? null;
+
+/** Best-effort: a read that fails leaves the map empty — a receipt prints without its
+    customer's details rather than not at all. */
 export async function loadReceiptParties(
   sb: any,
   companyId: number,
-  receipts: ReadonlyArray<{ payment_source?: unknown; doc_no?: unknown }>,
-): Promise<Map<string, ReceiptParty>> {
-  const out = new Map<string, ReceiptParty>();
+  receipts: ReadonlyArray<ReceiptKey>,
+): Promise<ReceiptParties> {
+  const got = await readReceiptParties(sb, companyId, receipts);
+  // eslint-disable-next-line no-console
+  if (!got.ok) console.error('[receipts] customer details not read:', got.reason);
+  return got.ok ? got.parties : new Map();
+}
+
+export async function readReceiptParties(
+  sb: any,
+  companyId: number,
+  receipts: ReadonlyArray<ReceiptKey>,
+): Promise<{ ok: true; parties: ReceiptParties } | { ok: false; reason: string }> {
+  const out: ReceiptParties = new Map();
   const soDocs = new Set<string>();
   const siIds = new Set<string>();
   for (const r of receipts) {
@@ -122,7 +150,7 @@ export async function loadReceiptParties(
     const orders = new Map<string, ReceiptParty>();
     if (soDocs.size > 0) {
       const so = await chunkIn<Record<string, unknown>>([...soDocs], (batch, lo, hi) => sb.from('mfg_sales_orders')
-        .select('doc_no, debtor_name, phone, address1, address2, city, postcode, customer_state') // debtor_name — docs/bugs/0655
+        .select('doc_no, debtor_name, phone, email, address1, address2, city, postcode, customer_state') // debtor_name — docs/bugs/0655
         .eq('company_id', companyId).in('doc_no', batch).order('doc_no').range(lo, hi));
       if (so.error) throw new Error(`orders: ${so.error.message}`);
       for (const r of so.data) {
@@ -131,6 +159,7 @@ export async function loadReceiptParties(
           name: textOf(r.debtor_name),
           phone: textOf(r.phone),
           addressLines: [textOf(r.address1), textOf(r.address2), textOf(town), textOf(r.customer_state)].filter((x): x is string => x !== null),
+          email: textOf(r.email),
         });
       }
     }
@@ -141,26 +170,32 @@ export async function loadReceiptParties(
         const inv = invoices.get(doc);
         if (!inv) continue;
         const o = inv.soDocNo ? orders.get(inv.soDocNo) : undefined;
-        out.set(`SIPAY:${doc}`, { name: inv.name ?? o?.name ?? null, phone: o?.phone ?? null, addressLines: o?.addressLines ?? [] });
+        out.set(`SIPAY:${doc}`, { name: inv.name ?? o?.name ?? null, phone: o?.phone ?? null, addressLines: o?.addressLines ?? [], email: o?.email ?? null });
       } else {
         const o = orders.get(doc);
         if (o) out.set(`SOPAY:${doc}`, o);
       }
     }
   } catch (e) {
-    // eslint-disable-next-line no-console
-    console.error('[receipts] customer details not read:', e);
+    return { ok: false, reason: e instanceof Error ? e.message : String(e) };
   }
-  return out;
+  return { ok: true, parties: out };
 }
 
-/** A receipt as its print reads it: its own name, else its party's; the party's phone and address lines. */
-export function withReceiptParty<T extends { payment_source?: unknown; doc_no?: unknown; customer_name?: unknown }>(
+/** A receipt as its page and its print read it: what it says itself, else its order's (its
+    name, phone and address; an order's Email is never printed by itself). */
+export function withReceiptParty<T extends ReceiptKey & { customer_name?: unknown; customer_phone?: unknown; customer_address?: unknown; customer_email?: unknown }>(
   r: T,
-  parties: Map<string, ReceiptParty>,
-): T & { customer_name: string | null; phone: string | null; address_lines: string[] } {
-  const p = parties.get(`${String(r.payment_source ?? '')}:${String(r.doc_no ?? '')}`);
-  return { ...r, customer_name: textOf(r.customer_name) ?? p?.name ?? null, phone: p?.phone ?? null, address_lines: p?.addressLines ?? [] };
+  parties: ReceiptParties,
+): T & { customer_name: string | null; phone: string | null; address_lines: string[]; email: string | null } {
+  const p = receiptPartyOf(r, parties);
+  return {
+    ...r,
+    customer_name: textOf(r.customer_name) ?? p?.name ?? null,
+    phone: r.customer_phone == null ? p?.phone ?? null : textOf(r.customer_phone),
+    address_lines: r.customer_address == null ? p?.addressLines ?? [] : addressLinesOf(r.customer_address),
+    email: textOf(r.customer_email),
+  };
 }
 
 /**
@@ -197,6 +232,9 @@ export async function createReceiptForPayment(
       payment_id: p.paymentId,
       doc_no: p.docNo,
       customer_name: customerName,
+      ...(p.customerCarriedOver ? {
+        customer_phone: p.customerCarriedOver.phone, customer_address: p.customerCarriedOver.address, customer_email: p.customerCarriedOver.email,
+      } : {}),
       method: p.method,
       amount_sen: p.amountSen,
       paid_at: p.paidAt,
@@ -357,6 +395,7 @@ export async function ensureReceiptForPayment(
     amountSen: Number(pay.amount_sen ?? 0),
     paidAt: String(pay.paid_at ?? '').slice(0, 10) || null,
     createdBy: (pay.created_by as string | null) ?? null,
+    customerCarriedOver: null,
   });
 }
 
@@ -381,6 +420,7 @@ export type ReceiptTouch = { from: string; to: string | null; draft: boolean };
 type LiveReceipt = {
   id: number; or_number: string; status: string; payment_source: string; payment_id: string; amount_sen: number;
   paid_at: string | null; method: string | null; channel_account_code: string | null; doc_no: string | null; customer_name: string | null;
+  customer_phone: string | null; customer_address: string | null; customer_email: string | null;
 };
 
 const dayOf = (v: unknown): string => String(v ?? '').slice(0, 10);
@@ -389,7 +429,7 @@ async function liveReceiptOf(
   sb: any, companyId: number | null, source: 'SOPAY' | 'SIPAY', paymentId: string,
 ): Promise<{ ok: true; row: LiveReceipt | null } | { ok: false; reason: string }> {
   let q = sb.from('acc_official_receipts')
-    .select('id, or_number, status, payment_source, payment_id, amount_sen, paid_at, method, channel_account_code, doc_no, customer_name')
+    .select('id, or_number, status, payment_source, payment_id, amount_sen, paid_at, method, channel_account_code, doc_no, customer_name, customer_phone, customer_address, customer_email')
     .eq('payment_source', source).eq('payment_id', paymentId).neq('status', CANCELLED);
   if (companyId !== null) q = q.eq('company_id', companyId);
   const { data, error } = await q.maybeSingle();
@@ -430,9 +470,10 @@ async function cancelFormal(
  * what moved as its reason, and the payment gets a new receipt — formal at once
  * on the cancelled one's channel when the method is unchanged (the money was
  * confirmed there already), otherwise born as any payment's receipt is: cash
- * formal, the rest a draft to confirm. A method re-filed alone leaves a formal
- * receipt standing. Nothing happens when the receipt already says what the
- * payment says, or when the payment has none (ensure heals that at the next print).
+ * formal, the rest a draft to confirm. The new one says of the customer what the
+ * cancelled one said. A method re-filed alone leaves a formal receipt standing.
+ * Nothing happens when the receipt already says what the payment says, or when the
+ * payment has none (ensure heals that at the next print).
  */
 export async function followPaymentEdit(
   sb: any,
@@ -468,6 +509,7 @@ export async function followPaymentEdit(
     source: p.source, paymentId: p.paymentId, companyId: p.companyId, companyCode,
     docNo: r.doc_no, customerName: r.customer_name, method: p.next.method,
     amountSen: p.next.amountSen, paidAt: p.next.paidAt, createdBy: p.actor,
+    customerCarriedOver: { phone: r.customer_phone, address: r.customer_address, email: r.customer_email },
   });
   if (!made.ok) return { ok: false, reason: `${r.or_number} cancelled, but its replacement was not issued: ${made.reason}` };
   let to = made.orNumber;

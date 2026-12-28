@@ -34,6 +34,10 @@
    and the columns' own names on the row under it, a size smaller. */
 .headGroup { padding-bottom: 5px; border-bottom-color: var(--fin-rule); }
 .headPart { padding-top: 5px; font-size: 11px; font-weight: 600; color: var(--fin-detail); }
+/* What a month's columns are (Actual | Upcoming | …), between its name and Settlement | Deposit. */
+.headKind { padding-top: 5px; padding-bottom: 5px; border-bottom-color: var(--fin-rule); }
+/* A month's name stays in sight while its columns go by, beside the frozen account column. */
+.headGroup .headLabel { flex: none; position: sticky; left: calc(var(--st-name, 0px) + 10px); right: 10px; }
 .handle {
   position: absolute; top: 0; bottom: 0; right: -5px; width: 10px; z-index: 3; cursor: col-resize;
 }
@@ -86,22 +90,29 @@
 .band { background-image: linear-gradient(var(--fin-band), var(--fin-band)); }
 /* A firm rule where a month ends, a faint dashed one between its two columns. */
 .groupRule { border-right-color: var(--fin-line); }
+.monthRule { border-right: 2px solid var(--fin-muted); }
 .partRule { border-right: 1px dashed var(--fin-rule); }
 /* The month's name underlined across its two columns. */
 .tableGrouped .headGroup::after {
   content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 1px; background: var(--fin-petrol);
 }
-/* Which column is which, before its name: Settlement petrol, Deposit gold; Actual petrol, Orders & bills blue, a forecast purple. */
+/* Which column is which, before its name: Settlement petrol, Deposit gold; Actual petrol, Upcoming gold, Month total dark,
+   Orders & bills blue, a forecast purple. */
 .mark { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; vertical-align: 1px; }
 .mark[data-mark='petrol'] { background: var(--fin-petrol); }
 .mark[data-mark='gold'] { background: var(--fin-gold); }
+.mark[data-mark='ink'] { background: var(--fin-ink); }
 .mark[data-mark='blue'] { background: var(--fin-blue); }
 .mark[data-mark='violet'] { background: var(--fin-violet); }
 /* What a column holds, where actual and forecast stand side by side (owner 2026-12-22): its wash down the whole
    column, over the row, the band and an estimate's colour; the heading a shade deeper. */
+.cell[data-tint='upcoming'] { --tint: var(--fin-wash-upcoming); }
+.cell[data-tint='total'] { --tint: var(--fin-wash-total); font-weight: 600; }
 .cell[data-tint='orders'] { --tint: var(--fin-wash-orders); }
 .cell[data-tint='forecast'] { --tint: var(--fin-wash-forecast); }
 .cell[data-tint='difference'] { --tint: var(--fin-wash-difference); }
+.headCell[data-tint='upcoming'] { --tint: var(--fin-wash-upcoming-head); }
+.headCell[data-tint='total'] { --tint: var(--fin-wash-total-head); }
 .headCell[data-tint='orders'] { --tint: var(--fin-wash-orders-head); }
 .headCell[data-tint='forecast'] { --tint: var(--fin-wash-forecast-head); }
 .headCell[data-tint='difference'] { --tint: var(--fin-wash-difference-head); }
@@ -166,7 +177,28 @@
   cursor: pointer; white-space: nowrap;
 }
 .resetLink:hover { text-decoration: underline; }
-.noteRow > td { padding: 4px 16px 8px 34px; font-size: 12px; font-style: italic; color: var(--fin-muted); white-space: normal; }
+/* The note takes the width in sight, never widens the table and never runs out of view. */
+.noteRow > td { max-width: 0; padding: 0; }
+.noteText { position: sticky; left: 0; box-sizing: border-box; width: var(--st-visible, 100%); max-width: 100%; padding: 4px 16px 8px 34px; font-size: 12.5px; color: var(--fin-muted); white-space: normal; }
+
+/* ── A phone: names wrap in the left half, a code under its name and a % under its figure, so the figures are in
+   sight without moving the table sideways. ── */
+@media (max-width: 639px) {
+  .table .headName, .table .name { box-sizing: border-box; width: 46vw; min-width: 46vw; max-width: 46vw; padding-right: 8px; }
+  .table .name, .table .nameText, .table .nameBtn { white-space: normal; text-wrap: pretty; }
+  .nameInner { flex-wrap: wrap; row-gap: 0; }
+  .nameText, .nameBtn { flex: 1; min-height: 28px; }
+  .nameText { display: flex; align-items: center; }
+  .code { order: 1; flex-basis: 100%; padding-left: 22px; font-size: 11px; line-height: 1.2; }
+  .caption { white-space: normal; }
+  .headCell { white-space: normal; }
+  .headPct { display: none; }
+  .cell { padding: 4px 8px; }
+  .cellInner { flex-direction: column; align-items: flex-end; gap: 0; }
+  .cellAcross .cellInner { align-items: center; }
+  .figure { min-height: 28px; }
+  .pct { width: auto; line-height: 1.1; }
+}
 
 /* ── While it loads ── */
 .skelHead { padding: 12px 16px; background: var(--fin-paper); border-bottom: 1px solid var(--fin-line); }

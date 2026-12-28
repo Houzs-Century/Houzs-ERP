@@ -1,5 +1,6 @@
 import type { Env } from "../types";
 import { generateToken } from "./auth";
+import { shareLinkInDate } from "./shareLinkLife";
 
 /**
  * The current live token for a contractor, or null. Used by the admin panel so
@@ -10,13 +11,13 @@ export async function getActiveShareToken(env: Env, contractor: string): Promise
   const name = contractor.trim();
   if (!name) return null;
   const row = await env.DB.prepare(
-    `SELECT token FROM contractor_share_tokens
+    `SELECT token, created_at FROM contractor_share_tokens
       WHERE contractor = ? AND revoked_at IS NULL
       ORDER BY created_at DESC LIMIT 1`
   )
     .bind(name)
-    .first<{ token: string }>();
-  return row?.token ?? null;
+    .first<{ token: string; created_at: string | null }>();
+  return row && shareLinkInDate(row.created_at, Date.now()) ? row.token : null;
 }
 
 /**
@@ -66,11 +67,11 @@ export async function revokeShareTokens(env: Env, contractor: string): Promise<v
 export async function resolveShareToken(env: Env, token: string): Promise<string | null> {
   if (!token) return null;
   const row = await env.DB.prepare(
-    `SELECT contractor, revoked_at FROM contractor_share_tokens WHERE token = ?`
+    `SELECT contractor, revoked_at, created_at FROM contractor_share_tokens WHERE token = ?`
   )
     .bind(token)
-    .first<{ contractor: string; revoked_at: string | null }>();
+    .first<{ contractor: string; revoked_at: string | null; created_at: string | null }>();
   if (!row) return null;
-  if (row.revoked_at) return null;
+  if (row.revoked_at || !shareLinkInDate(row.created_at, Date.now())) return null;
   return row.contractor;
 }

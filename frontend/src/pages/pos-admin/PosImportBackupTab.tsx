@@ -17,7 +17,7 @@ export async function readBackupFile(file: File): Promise<{ ok: true; json: unkn
   try {
     return { ok: true, json: JSON.parse(await file.text()) as unknown };
   } catch {
-    return { ok: false, reason: "The file is not JSON. Use the houzs_pos_T0x_backup.json the device wrote." };
+    return { ok: false, reason: "This is not a till backup file. Use the houzs_pos_T0x_backup.json file the device saved." };
   }
 }
 
@@ -53,7 +53,7 @@ export function PosImportBackupTab() {
     if (n === 0) { toast.info("Nothing to import: every receipt in the file is already in the ERP."); return; }
     const ok = await dialog.confirm({
       title: `Import ${preview.summary.new} new and ${preview.summary.update} updated receipt(s) from ${preview.terminal.code}?`,
-      message: `${fmtSen(preview.summary.new_sen)} of new PAID sales will be added to the POS Sales list and deducted from stock, exactly as a device sync would. ${preview.summary.conflict} conflict(s) and ${preview.summary.duplicate} duplicate(s) are left untouched.`,
+      message: `${fmtSen(preview.summary.new_sen)} of new PAID sales will be added to the POS Sales list and deducted from stock, the same as when the till sends them. ${preview.summary.conflict} conflict(s) and ${preview.summary.duplicate} duplicate(s) are left untouched.`,
       confirmLabel: "Import",
     });
     if (!ok) return;
@@ -82,7 +82,7 @@ export function PosImportBackupTab() {
       >
         <Upload size={18} className="mb-1 text-ink-muted" />
         <div><b>Drop houzs_pos_T0x_backup.json here</b> or click to choose it.</div>
-        <div className="text-ink-muted">The device writes it after every sale to the folder picked in Device setup, or download it from the sync panel. The file is encrypted; only this ERP can open it.</div>
+        <div className="text-ink-muted">The device writes it after every sale to the folder picked in Device setup, or download it on the till under Last sent. The file is encrypted; only this ERP can open it.</div>
         <input ref={input} type="file" accept=".json,application/json" className="hidden" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void take(f); }} />
       </div>
       {busy && !preview && <div className="text-[11px] text-ink-muted">Opening {fileName}…</div>}
@@ -95,11 +95,11 @@ export function PosImportBackupTab() {
             <div className="rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2"><div className="font-mono text-[9.5px] uppercase text-ink-muted">New</div><div className="text-[18px] font-semibold text-emerald-800 dark:text-emerald-300">{preview.summary.new}</div><div className="text-ink-muted">{fmtSen(preview.summary.new_sen)} PAID · {preview.summary.update} update(s)</div></div>
             <div className={cn("rounded-md border px-3 py-2", preview.summary.conflict + preview.summary.invalid > 0 ? "border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40" : "border-border bg-surface")}><div className="font-mono text-[9.5px] uppercase text-ink-muted">Left alone</div><div className="text-[18px] font-semibold">{preview.summary.duplicate + preview.summary.conflict + preview.summary.invalid}</div><div className="text-ink-muted">{preview.summary.duplicate} duplicate · {preview.summary.conflict} conflict · {preview.summary.invalid} invalid</div></div>
           </div>
-          {preview.terminal.db_empty_at && <div className="mb-2 rounded-md border border-rose-400 bg-rose-50 dark:bg-rose-950/40 p-2 text-[11px] text-rose-900 dark:text-rose-300">This terminal reported its local data lost on {formatDateTime(preview.terminal.db_empty_at)}. After importing, acknowledge the alert on Sync Status.</div>}
+          {preview.terminal.db_empty_at && <div className="mb-2 rounded-md border border-rose-400 bg-rose-50 dark:bg-rose-950/40 p-2 text-[11px] text-rose-900 dark:text-rose-300">This terminal reported its local data lost on {formatDateTime(preview.terminal.db_empty_at)}. After importing, acknowledge the alert on Sales Sent.</div>}
           <div className="mb-2 flex items-center gap-2">
             <button type="button" className={primaryBtn} disabled={busy || !!result || preview.summary.new + preview.summary.update === 0} onClick={() => void doImport()}>Import {preview.summary.new + preview.summary.update} receipt(s)</button>
             <button type="button" className={ghostBtn} onClick={() => { setPreview(null); setFileJson(null); setResult(null); }}>Clear</button>
-            {result && <button type="button" className={ghostBtn} onClick={() => nav("/pos-admin?tab=sync")}>Open Sync Status</button>}
+            {result && <button type="button" className={ghostBtn} onClick={() => nav("/pos-admin?tab=sync")}>Open Sales Sent</button>}
           </div>
           {result && (
             <div className="mb-2 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-2 text-[11px] text-emerald-900 dark:text-emerald-300">

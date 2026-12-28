@@ -31,6 +31,7 @@ import styles from './SalesOrderDetail.module.css';
 import { PageHeader } from '../../components/Layout';
 import { computeTotalHeight, isTotalHeightCategory, isTotalHeightPart } from '../../vendor/shared/total-height';
 import { DateField } from "../../vendor/scm/components/DateField";
+import { LoadFailed } from "../../components/LoadFailed";
 import { afterCreatePath, sourceDocPath } from '../../lib/returnToSource';
 import { supplierEmailList } from '../../vendor/shared/supplier-emails';
 
@@ -98,6 +99,7 @@ export const PurchaseConsignmentReceiveNew = () => {
   const maint  = maintQ.data?.data ?? null;
   const fabrics = useFabricTrackings().data ?? [];
 
+  const ordersFailed = poListQ.isError && !poListQ.data;
   const outstanding = useMemo(
     () => (poListQ.data ?? []).filter((po) => po.status === 'SUBMITTED' || po.status === 'PARTIALLY_RECEIVED'),
     [poListQ.data],
@@ -397,6 +399,7 @@ export const PurchaseConsignmentReceiveNew = () => {
         <div className={styles.cardHeader}><h2 className={styles.cardTitle}>Header</h2></div>
         <div className={styles.cardBody}>
           <div className={styles.formGrid2}>
+            <div>
             <label className={styles.field}>
               <span className={styles.fieldLabel}>Receive against Order</span>
               <select
@@ -407,6 +410,7 @@ export const PurchaseConsignmentReceiveNew = () => {
               >
                 <option value="">
                   {poListQ.isLoading ? 'Loading orders…'
+                    : ordersFailed ? "Couldn't load orders"
                     : outstanding.length === 0 ? 'No outstanding orders — receive manually below'
                     : '— Pick an outstanding order (or leave blank for a manual receipt) —'}
                 </option>
@@ -418,6 +422,10 @@ export const PurchaseConsignmentReceiveNew = () => {
                 ))}
               </select>
             </label>
+            {ordersFailed && (
+              <LoadFailed text="Couldn't load the orders. Load them before you receive by hand." onRetry={() => void poListQ.refetch()} className="mt-1.5" />
+            )}
+            </div>
             <label className={styles.field}>
               <span className={styles.fieldLabel}>Receive #</span>
               <input type="text" readOnly value="(assigned on Save)" className={styles.fieldInput} style={{ background: 'var(--c-cream)', color: 'var(--fg-muted)' }} />

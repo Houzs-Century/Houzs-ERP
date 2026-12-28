@@ -3,10 +3,11 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
 import { fmtPct, folderOpen, foldsChildren, nameWithoutCode, totalsBelow } from '../../../vendor/scm/lib/report-layout';
+import { headCells } from '../../../vendor/scm/lib/report-sheet';
 import { AccountLinesRow } from '../AccountLinesRow';
 import { AccountCell } from '../JournalEntryCards';
 import type { Level, ReportTree } from '../ReportLayoutTree';
-import { columnsSpan, type StatementColumn, type StatementLine } from './statementColumns';
+import { columnsSpan, headingWords, headingsOver, type StatementColumn, type StatementLine } from './statementColumns';
 import { useStatementWidths, type WidthGroup } from './statementWidths';
 import s from './Statement.module.css';
 
@@ -78,40 +79,45 @@ export function StatementTable({
   });
 
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState<number | null>(null);
+  const nameRef = useRef<HTMLTableCellElement>(null);
+  const [room, setRoom] = useState<{ visible: number; name: number } | null>(null);
   useEffect(() => {
     const el = wrapRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => setVisible(el.clientWidth));
+    const name = nameRef.current;
+    if (!el || !name || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => setRoom({ visible: el.clientWidth, name: name.offsetWidth }));
     ro.observe(el);
+    ro.observe(name);
     return () => ro.disconnect();
   }, []);
 
   const span = columnsSpan(columns);
   const groupOf = (c: StatementColumn): WidthGroup => (c.kind === 'total' ? 'total' : 'period');
   const widthOf = (g: WidthGroup) => (w.widths[g] ? { width: `${w.widths[g]}px` } : undefined);
-  const lastPeriod = columns.length - 1;
-  const grouped = columns.some((c) => c.group);
-  const sameGroup = (a: StatementColumn | undefined, b: StatementColumn | undefined): boolean =>
-    Boolean(a?.group && b?.group && a.group.key === b.group.key);
-  const ruleAfter = (ci: number): boolean => ci < lastPeriod && !sameGroup(columns[ci], columns[ci + 1]);
+  const headings = columns.map(headingsOver);
+  const heads = headCells(headings.map((hs) => hs.map((h) => h.key)));
+  const grouped = heads.length > 1;
   /* The Settlement / Deposit look (owner 2026-11-10: 做好看一点, on the mock): every other
-     heading on a faint band, the newest first, so a figure reads against its own month; a
-     faint dashed rule inside a heading, a firm one where it ends. */
+     month on a faint band, the newest first, so a figure reads against its own month; a
+     faint dashed rule inside a heading, a firm one where it ends. Under two headings (owner
+     2026-12-28, the month over its Actual, Upcoming …) the month's end is the firmest. */
+  const topOf = (c: StatementColumn): string => headingsOver(c).at(0)?.key ?? '';
   const bandOf = new Map<string, boolean>();
-  for (const c of columns) if (c.group && !bandOf.has(c.group.key)) bandOf.set(c.group.key, bandOf.size % 2 === 0);
-  const banded = (c: StatementColumn): boolean => Boolean(c.group && bandOf.get(c.group.key));
+  for (const top of columns.map(topOf)) if (top && !bandOf.has(top)) bandOf.set(top, bandOf.size % 2 === 0);
+  const banded = (c: StatementColumn): boolean => bandOf.get(topOf(c)) ?? false;
   const rules = (ci: number): string => {
-    if (ruleAfter(ci)) return columns[ci]?.group ? `${s.colRule} ${s.groupRule}` : s.colRule;
-    return sameGroup(columns[ci], columns[ci + 1]) ? s.partRule : '';
+    const own = headings[ci]!;
+    const next = headings.at(ci + 1);
+    if (!next) return '';
+    if (own.length === 0) return s.colRule;
+    const shared = own.filter((h, level) => next[level]?.key === h.key).length;
+    if (shared === own.length) return s.partRule;
+    return `${s.colRule} ${own.length > 1 && shared === 0 ? s.monthRule : s.groupRule}`;
   };
-  const runOf = (ci: number): number => {
-    let n = 1;
-    while (sameGroup(columns[ci], columns[ci + n])) n += 1;
-    return n;
+  const columnName = (c: StatementColumn, across: boolean): string => {
+    const heading = headingWords(c);
+    return heading ? (across ? heading : `${heading} ${c.label}`) : c.label;
   };
-  const columnName = (c: StatementColumn, across: boolean): string =>
-    (c.group ? (across ? c.group.label : `${c.group.label} ${c.label}`) : c.label);
 
   const rowClass = (l: StatementLine): string => {
     if (l.id === finalId) return s.rowFinal;
@@ -143,7 +149,7 @@ export function StatementTable({
       <div
         className={s.scroll}
         ref={wrapRef}
-        style={visible ? ({ '--st-visible': `${visible}px` } as React.CSSProperties) : undefined}
+        style={room ? ({ '--st-visible': `${room.visible}px`, '--st-name': `${room.name}px` } as React.CSSProperties) : undefined}
       >
         <table className={[s.table, grouped ? s.tableGrouped : '', w.widths.acc ? s.tableWrapNames : ''].join(' ')} aria-label={ariaLabel}>
           <colgroup>
@@ -151,64 +157,57 @@ export function StatementTable({
             {columns.map((c) => <col key={c.key} style={widthOf(groupOf(c))} />)}
           </colgroup>
           <thead>
-            <tr>
-              <th scope="col" className={s.headName} rowSpan={grouped ? 2 : undefined}>
-                <span className={s.headNameText}>{head}</span>
-                {handle('acc')}
-              </th>
-              {columns.map((c, i) => {
-                if (c.group) {
-                  if (sameGroup(columns[i - 1], c)) return null;
-                  const n = runOf(i);
+            {heads.map((cells, level) => (
+              <tr key={level}>
+                {level === 0 && (
+                  <th scope="col" ref={nameRef} className={s.headName} rowSpan={grouped ? heads.length : undefined}>
+                    <span className={s.headNameText}>{head}</span>
+                    {handle('acc')}
+                  </th>
+                )}
+                {cells.map((cell, i) => {
+                  if (!cell) return null;
+                  const c = columns[i]!;
+                  const band = banded(c) ? s.band : '';
+                  if (!cell.own) {
+                    const h = headings[i]![level]!;
+                    const outer = level === 0;
+                    return (
+                      <th key={`group:${h.key}`} scope="colgroup" colSpan={cell.across} data-group={h.key} data-tint={outer ? undefined : c.tint}
+                        className={[s.headCell, outer ? s.headGroup : s.headKind, rules(i + cell.across - 1), band].join(' ')}>
+                        <span className={s.headInner}>
+                          <span className={s.headLabel}>
+                            {h.label}
+                            {outer && <span className={s.headSub}>{h.sub ?? ''}</span>}
+                          </span>
+                        </span>
+                      </th>
+                    );
+                  }
+                  const under = level > 0;
                   return (
-                    <th key={`group:${c.group.key}`} scope="colgroup" colSpan={n} data-group={c.group.key}
-                      className={[s.headCell, s.headGroup, rules(i + n - 1), banded(c) ? s.band : ''].join(' ')}>
+                    <th
+                      key={c.key}
+                      scope="col"
+                      data-column={c.key}
+                      data-tint={c.tint}
+                      rowSpan={cell.down > 1 ? cell.down : undefined}
+                      className={[s.headCell, under ? s.headPart : c.kind === 'total' ? s.colTotal : '', rules(i), band].join(' ')}
+                    >
                       <span className={s.headInner}>
                         <span className={s.headLabel}>
-                          {c.group.label}
-                          <span className={s.headSub}>{c.group.sub ?? ''}</span>
+                          {under && c.mark && <span className={s.mark} data-mark={c.mark} aria-hidden />}
+                          {c.label}
+                          {!under && <span className={s.headSub}>{c.sub ?? ''}</span>}
                         </span>
+                        {c.pct && showPct && <span className={s.headPct}>%</span>}
                       </span>
+                      {handle(groupOf(c))}
                     </th>
                   );
-                }
-                return (
-                  <th
-                    key={c.key}
-                    scope="col"
-                    data-column={c.key}
-                    data-tint={c.tint}
-                    rowSpan={grouped ? 2 : undefined}
-                    className={[s.headCell, c.kind === 'total' ? s.colTotal : '', rules(i)].join(' ')}
-                  >
-                    <span className={s.headInner}>
-                      <span className={s.headLabel}>
-                        {c.label}
-                        <span className={s.headSub}>{c.sub ?? ''}</span>
-                      </span>
-                      {c.pct && showPct && <span className={s.headPct}>%</span>}
-                    </span>
-                    {handle(groupOf(c))}
-                  </th>
-                );
-              })}
-            </tr>
-            {grouped && (
-              <tr>
-                {columns.map((c, i) => c.group && (
-                  <th key={c.key} scope="col" data-column={c.key} data-tint={c.tint} className={[s.headCell, s.headPart, rules(i), banded(c) ? s.band : ''].join(' ')}>
-                    <span className={s.headInner}>
-                      <span className={s.headLabel}>
-                        {c.mark && <span className={s.mark} data-mark={c.mark} aria-hidden />}
-                        {c.label}
-                      </span>
-                      {c.pct && showPct && <span className={s.headPct}>%</span>}
-                    </span>
-                    {handle(groupOf(c))}
-                  </th>
-                ))}
+                })}
               </tr>
-            )}
+            ))}
           </thead>
           <tbody>
             {totalsBelow(shown, lines, level, tree.open).map((l) => {
@@ -315,6 +314,17 @@ export function StatementTable({
         </div>
       )}
     </div>
+  );
+}
+
+/** Under a cost of sales whose stock nobody has closed yet: what it was counted from, and that it can still move. */
+export function StockNotClosed({ colSpan, countedOn }: { colSpan: number; countedOn: string | null }) {
+  return (
+    <tr className={s.noteRow}>
+      <td colSpan={colSpan}>
+        <div className={s.noteText}>Stock is not closed for this period yet. It is counted from what the shelves hold {countedOn ? `on ${countedOn}` : 'now'}, so cost and profit can still change.</div>
+      </td>
+    </tr>
   );
 }
 

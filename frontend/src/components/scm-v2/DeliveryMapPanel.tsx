@@ -68,7 +68,7 @@ import {
 } from '../../vendor/scm/lib/delivery-map-model';
 import { ACTUAL_STYLE, FLEET_LINE, LORRY_COAST, LORRY_GLIDE, coastPath, coastShare, coasts, pathMetres, ghostFade, glideAt, glideMetres, glideRoute, parkedStacks, stackReachM, stopOrderChanged, type FleetTheme, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
 import { LorryMapCard, NearPoint } from './LastMileMapCards';
-import { fleetMapStyles } from '../../vendor/scm/lib/fleet-map-view';
+import { fleetMapStyles, NIGHT_LAND } from '../../vendor/scm/lib/fleet-map-view';
 import { useIsDarkTheme } from '../../lib/theme';
 import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../vendor/scm/lib/delivery-stop-status';
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
@@ -1080,8 +1080,8 @@ export function DeliveryMapPanel({
             style={{ height: shownMapHeight }}
           >
             {failed
-              ? 'The map could not load. Check that VITE_GOOGLE_MAPS_API_KEY is valid and its referrer restriction allows this site.'
-              : 'Set VITE_GOOGLE_MAPS_API_KEY to draw the map. The board and its lists still work without it.'}
+              ? 'The map could not load. Ask IT to check the Google Maps key.'
+              : 'The map is not set up yet. Ask IT to add the Google Maps key. The board and its lists still work.'}
           </div>
         ) : (
           <APIProvider apiKey={MAPS_KEY} onError={() => setFailed(true)}>
@@ -1095,7 +1095,7 @@ export function DeliveryMapPanel({
               cameraControl={false}
               mapTypeControl={!fleetLook}
               mapTypeControlOptions={{ style: 2 as google.maps.MapTypeControlStyle }}
-              {...(fleetLook ? { mapTypeId: satellite ? (roadLabels ? 'hybrid' : 'satellite') : 'roadmap' } : {})}
+              {...(fleetLook ? { mapTypeId: satellite ? (roadLabels ? 'hybrid' : 'satellite') : 'roadmap', ...(dark ? { backgroundColor: NIGHT_LAND } : {}) } : {})}
               styles={roadStyles}
               style={{ width: '100%', height: shownMapHeight }}
             >
@@ -1433,7 +1433,7 @@ export function DeliveryMapPanel({
         {isLoading && <p className="text-[11.5px] text-ink-muted">Loading the day&rsquo;s map…</p>}
         {!serverConfigured && (
           <p className="text-[11.5px] text-ink-muted">
-            The server&rsquo;s maps key is not configured — only previously located addresses can pin.
+            The map is not fully set up, so only addresses placed before show as pins. Ask IT to add the Google Maps key.
           </p>
         )}
         {depot == null && depotReason && (

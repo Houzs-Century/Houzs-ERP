@@ -55,6 +55,8 @@ export const ACTION_ALLOWLIST: readonly { kind: string; method: string; path: st
   { kind: "note", method: "POST", path: "/api/assr/:id/notes", pattern: /^\/api\/assr\/\d{1,12}\/notes$/ },
 ];
 
+import { SO_EDIT_LEASE_HEADER } from "../scm/lib/so-edit-lease";
+
 export const ARMED_TTL_MS = 30_000;
 /** The armed kind of a catalogued write route (services/mcp-route-catalog.ts); allowed when the route is catalogued and not `never`. */
 export const ROUTE_KIND = "route";
@@ -80,8 +82,8 @@ export function admitMcpWrite(a: { method: string; path: string; actionId: strin
   if (e.exp <= a.now || e.tokenId !== a.tokenId) return false;
   const p = a.path.replace(/\/+$/, "");
   if (p !== e.path || a.method.toUpperCase() !== e.method) return false;
-  if (isDeleteAction(a.method, p)) return false; // owner 2026-12-15: no delete through MCP, ever
   if (e.kind === ROUTE_KIND) return routeWritable(a.method, p);
+  if (isDeleteAction(a.method, p)) return false;
   if (e.kind === UPLOAD_KIND) return uploadTargetOf(a.method, p) !== null;
   return ACTION_ALLOWLIST.some((r) => r.kind === e.kind && r.method === a.method.toUpperCase() && r.pattern.test(p));
 }
@@ -92,4 +94,18 @@ export function actionRoute(kind: string, id: string | null): { method: string; 
   if (!r) return null;
   const path = r.path.includes(":id") ? (id === null ? "" : r.path.replace(":id", id)) : r.path;
   return path && r.pattern.test(path) ? { method: r.method, path } : null;
+}
+
+/**
+ * The headers one armed write carries beyond the caller's own: which approval it is, and, where the route demands
+ * it, the sales order's edit lock under the exact name requireSoLineWriteLease reads (owner 2026-12-24). The lock
+ * lives here rather than at the call site so a test can see whether a write would really hold it: a fake `write`
+ * is handed the token directly and would say yes to a request that never sent it.
+ */
+export function innerWriteHeaders(a: { actionId: string; lease: string | null; contentType: string | null }): Record<string, string> {
+  return {
+    [MCP_ACTION_HEADER]: a.actionId,
+    ...(a.lease ? { [SO_EDIT_LEASE_HEADER]: a.lease } : {}),
+    ...(a.contentType ? { "content-type": a.contentType } : {}),
+  };
 }

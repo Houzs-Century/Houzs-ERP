@@ -127,9 +127,11 @@ export interface SoItemPhotoEnv {
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
   R2_ENDPOINT?: string;
+  SENTRY_ENVIRONMENT?: string;
 }
 
 export function soItemPhotoBindings(env: SoItemPhotoEnv): SoItemPhotoBindings {
+  if (env.SENTRY_ENVIRONMENT === 'staging') throw new Error('staging reads photos through the Worker');
   if (!env.SO_ITEM_PHOTOS_BUCKET_NAME) {
     throw new Error('SO_ITEM_PHOTOS_BUCKET_NAME not configured');
   }

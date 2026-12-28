@@ -1,4 +1,8 @@
+import { rememberDevice } from "../auth/devicePass";
 import { useState, useEffect, useRef } from "react";
+import { SignOutEverywhereButton } from "./SignOutEverywhereButton";
+import { AccountRemovalSection } from "./AccountRemovalSection";
+import { PRIVACY_POLICY_URL } from "../lib/privacyPolicy";
 import { User as UserIcon, KeyRound, LogOut, Bell, Camera, Trash2, ShieldCheck } from "lucide-react";
 import { PageHeader } from "../components/Layout";
 import { Button } from "../components/Button";
@@ -82,7 +86,6 @@ export function Profile() {
       <PageHeader
         eyebrow="Account"
         title="Your Profile"
-        description="Display name, password, and account info."
       />
 
       <section className="mb-6 rounded-md border border-border bg-surface p-6 shadow-stone">
@@ -215,18 +218,27 @@ export function Profile() {
               Session
             </h2>
             <div className="mt-1 text-[12px] text-ink-secondary">
-              Sign out of this device. Other devices stay signed in.
+              Sign out of this device only, or of every device where you are signed in.
             </div>
           </div>
-          <Button
-            variant="secondary"
-            icon={<LogOut size={14} />}
-            onClick={() => logout()}
-          >
-            Sign out
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              variant="secondary"
+              icon={<LogOut size={14} />}
+              onClick={() => logout()}
+            >
+              Sign out
+            </Button>
+            <SignOutEverywhereButton />
+          </div>
         </div>
       </section>
+
+      <AccountRemovalSection />
+
+      <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="inline-block text-[12px] text-ink-muted underline underline-offset-2 hover:text-accent">
+        Privacy policy
+      </a>
     </div>
   );
 }
@@ -363,7 +375,7 @@ function PasswordSection() {
     }
     setSubmitting(true);
     try {
-      await api.post("/api/auth/me/password", { current, next });
+      rememberDevice(await api.post("/api/auth/me/password", { current, next }));
       setCurrent("");
       setNext("");
       setConfirm("");
@@ -611,7 +623,7 @@ function TwoFactorSection() {
           )}
           {error && <span className="text-[12px] text-err">{error}</span>}
           <Button variant="primary" onClick={totp.begin} disabled={busy || !status}>
-            {busy ? "Working…" : "Enable 2FA"}
+            {busy ? "Working…" : "Turn on two-step sign-in"}
           </Button>
         </div>
       )}

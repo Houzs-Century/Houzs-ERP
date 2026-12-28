@@ -1,5 +1,7 @@
 
 import { countsInTheBooks } from '../../acc/reversal-pairs';
+import { movementCountsAsOf, signedCost } from '../../acc/stock-close';
+import { isConsignmentLotSource } from './inventory-movements';
 import { parsePgrestInList } from './pgrest-in-list';
 
 export type Row = Record<string, any>;
@@ -47,9 +49,14 @@ export interface FakeRead {
    whatever the select list says — it would score a narrowed read as no cheaper.
    `project` applies the select list the way the server does, so `reads` is a
    faithful model of the response body: a plain name, `alias:col->key` /
-   `alias:col->>key` for a JSON member, `*` for the lot. An embed (`a:t(...)`)
-   is taken whole, which is all its own select list can be modelled as here. */
-const ARROW_SPEC = /^(?:(\w+):)?(\w+)->>?(\w+)$/;
+   `alias:col->>key` for a JSON member (`col->a->b` one further in), `*` for the
+   lot. An embed (`a:t(...)`) is taken whole, which is all its own select list
+   can be modelled as here. */
+const ARROW_SPEC = /^(?:(\w+):)?(\w+)((?:->>?\w+)+)$/;
+const arrowMember = (r: Row, [, alias, col, path]: RegExpMatchArray): [string, unknown] => {
+  const keys = path!.split(/->>?/).slice(1);
+  return [alias || keys.at(-1)!, keys.reduce<unknown>((v, key) => (v as Row | null | undefined)?.[key], r[col!])];
+};
 
 /** Answers a select naming a JSON member (`build_key:variants->buildKey`) with that
  *  member under its alias, the way PostgREST answers it, so code reading the alias
@@ -62,7 +69,7 @@ export const withArrowAliases = <T extends Row | null>(r: T, cols: string): T =>
   const out: Row = { ...r };
   for (const spec of cols.split(',').map((s) => s.trim())) {
     const m = spec.match(ARROW_SPEC);
-    if (m) out[m[1] ?? m[3]!] = (r[m[2]!] as Row | null | undefined)?.[m[3]!];
+    if (m) { const [name, value] = arrowMember(r, m); out[name] = value; }
   }
   return out as T;
 };
@@ -74,21 +81,19 @@ const project = (r: Row, cols: string): Row => {
   for (const spec of specs) {
     if (spec.includes('(')) { const a = spec.split(':')[0]!.split('(')[0]!.trim(); out[a] = r[a]; continue; }
     const arrow = spec.match(ARROW_SPEC);
-    if (arrow) {
-      const [, alias, col, key] = arrow;
-      out[alias ?? key!] = (r[col!] as Row | null | undefined)?.[key!];
-      continue;
-    }
+    if (arrow) { const [name, value] = arrowMember(r, arrow); out[name] = value; continue; }
     const name = spec.includes(':') ? spec.split(':')[0]!.trim() : spec;
     out[name] = r[spec.includes(':') ? spec.split(':')[1]!.trim() : spec];
   }
   return out;
 };
 
-/** The ledger's two read functions (owner 2026-12-21, migration 20261221T2000), answered off the fake's own
- *  v_gl_entries rows the way the SQL answers them, so a suite seeds one ledger however it is read. */
-const LEDGER_FUNCTIONS: Partial<Record<string, (ledger: Row[], args: Record<string, unknown>) => Row[]>> = {
-  acc_gl_sums: (ledger, a) => {
+/** The accounting read functions (owner 2026-12-21, migration 20261221T2000; the stock value, owner 2026-12-16),
+ *  answered off the fake's own rows (v_gl_entries, inventory_movements) the way the SQL answers them, so a suite
+ *  seeds one ledger and one stock however they are read. */
+type ReadFunction = { table: string; answer: (rows: Row[], args: Record<string, unknown>) => Row[] };
+const READ_FUNCTIONS: Partial<Record<string, ReadFunction>> = {
+  acc_gl_sums: { table: 'v_gl_entries', answer: (ledger, a) => {
     const at = new Map<string, Row>();
     for (const r of ledger) {
       if (String(r.company_id) !== String(a.p_company_id) || !countsInTheBooks(r)) continue;
@@ -102,14 +107,23 @@ const LEDGER_FUNCTIONS: Partial<Record<string, (ledger: Row[], args: Record<stri
       at.set(key, sum);
     }
     return [...at.values()].sort((x, y) => String(x.ym).localeCompare(String(y.ym)) || String(x.code).localeCompare(String(y.code)));
-  },
-  acc_gl_cash_lines: (ledger, a) => {
+  } },
+  acc_gl_cash_lines: { table: 'v_gl_entries', answer: (ledger, a) => {
     const codes = new Set(JSON.parse(`[${String(a.p_codes).slice(1, -1)}]`) as string[]);
     const inRange = ledger.filter((r) => String(r.company_id) === String(a.p_company_id) && String(r.entry_date) >= String(a.p_from) && String(r.entry_date) <= String(a.p_to));
     const journals = new Set(inRange.filter((r) => codes.has(String(r.account_code))).map((r) => r.je_no));
     return inRange.filter((r) => journals.has(r.je_no) && countsInTheBooks(r)).map((r) => ({ ...r }))
       .sort((x, y) => (typeof x.line_id === 'number' ? x.line_id - y.line_id : String(x.line_id).localeCompare(String(y.line_id))));
-  },
+  } },
+  acc_stock_value_as_of: { table: 'inventory_movements', answer: (moves, a) => {
+    const at = new Map<string | null, number>();
+    for (const r of moves) {
+      if (String(r.company_id) !== String(a.p_company_id) || !movementCountsAsOf(r, String(a.p_date)) || isConsignmentLotSource(r.source_doc_type, r.source_doc_no)) continue;
+      const wh = r.warehouse_id ?? null;
+      at.set(wh, (at.get(wh) ?? 0) + signedCost(r));
+    }
+    return [...at].map(([warehouse_id, value_sen]) => ({ warehouse_id, value_sen }));
+  } },
 };
 
 /** The bytes PostgREST would send for these rows under this select list. */
@@ -426,9 +440,9 @@ export function fakeSb(
     rpc: async (fn: string, args: Record<string, unknown> = {}) => {
       rpcCalls.push({ fn, args });
       const given = fn in api.rpcHandlers ? api.rpcHandlers[fn] : undefined;
-      const ledgerRead = given ? undefined : LEDGER_FUNCTIONS[fn];
-      if (ledgerRead && 'v_gl_entries' in missing) return { data: null, error: { code: '42703', message: `column g.${missing.v_gl_entries.join(', ')} does not exist` } };
-      const handler = given ?? (ledgerRead && ((a: Record<string, unknown>) => ledgerRead('v_gl_entries' in tables ? tables.v_gl_entries : [], a)));
+      const read = given ? undefined : READ_FUNCTIONS[fn];
+      if (read && read.table in missing) return { data: null, error: { code: '42703', message: `column g.${missing[read.table]!.join(', ')} does not exist` } };
+      const handler = given ?? (read && ((a: Record<string, unknown>) => read.answer(read.table in tables ? tables[read.table]! : [], a)));
       if (!handler) {
         return {
           data: null,

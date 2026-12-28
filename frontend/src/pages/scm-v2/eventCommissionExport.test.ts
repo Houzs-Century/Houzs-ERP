@@ -12,8 +12,8 @@ import { LEFT_OUT_NOTE, SUMMARY_NOTE, ecFileBase, ecSections, ecSheets, type EcI
 import { downloadEcXlsx, ecCell, ecColumnWidths, ecSheetData, ecSheetNames } from './eventCommissionXlsx';
 import { ecPrintedBlock, generateEcPdf } from './eventCommissionPdf';
 
-const handed = vi.hoisted(() => ({ xlsx: vi.fn(async (..._a: unknown[]) => undefined), pdfs: [] as Array<{ pages: number; wide: boolean; name: string; action: string }> }));
-vi.mock('write-excel-file', () => ({ default: (...a: unknown[]) => handed.xlsx(...a) }));
+const handed = vi.hoisted(() => ({ xlsx: vi.fn((..._a: unknown[]) => undefined), saved: vi.fn(async (_name: string) => undefined), pdfs: [] as Array<{ pages: number; wide: boolean; name: string; action: string }> }));
+vi.mock('write-excel-file/browser', () => ({ default: (...a: unknown[]) => { handed.xlsx(...a); return { toFile: handed.saved }; } }));
 vi.mock('../../vendor/scm/lib/pdf-common', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/pdf-common')>()),
   deliverPdf: (doc: { getNumberOfPages: () => number; internal: { pageSize: { getWidth: () => number; getHeight: () => number } } }, name: string, action: string) => {
@@ -382,10 +382,10 @@ describe('the writers', () => {
   test('the workbook: a sheet each, Excel\'s tab names, each sheet its own widths, its title, line and header frozen', async () => {
     const sheets = ecSheets(input({ kind: 'all' }));
     await downloadEcXlsx(sheets, 'ec.xlsx');
-    const [data, opts] = handed.xlsx.mock.calls[0] as [unknown[], { fileName: string; sheets: string[]; columns: unknown[]; stickyRowsCount: number }];
-    expect(data).toHaveLength(sheets.length);
-    expect(opts).toMatchObject({ fileName: 'ec.xlsx', sheets: ecSheetNames(sheets), stickyRowsCount: 3 });
-    expect(opts.columns).toEqual(sheets.map(ecColumnWidths));
+    const [written, opts] = handed.xlsx.mock.calls[0];
+    expect(written).toEqual(sheets.map((s, i) => ({ data: ecSheetData(s), sheet: ecSheetNames(sheets)[i], columns: ecColumnWidths(s), stickyRowsCount: 3 })));
+    expect(opts).toEqual({ fontFamily: 'Calibri', fontSize: 10 });
+    expect(handed.saved).toHaveBeenCalledWith('ec.xlsx');
   });
 
   test('the PDF: landscape A4, the summary, then each salesperson from a new page', async () => {

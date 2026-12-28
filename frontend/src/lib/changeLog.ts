@@ -66,6 +66,7 @@ export interface ChangeLogResponse {
     truncated: boolean;
   };
   documents: ChangeLogDocument[];
+  ownOnly?: boolean;
 }
 
 export interface ChangeLogFilters {
@@ -210,11 +211,24 @@ export function clVerdict(r: ChangeLogResponse | null): string {
   const t = r.totals;
   const days = Math.round(r.window.hours / 24);
   const span = days >= 1 ? `${days} day${days === 1 ? "" : "s"}` : `${r.window.hours} hours`;
+  if (r.ownOnly) {
+    return t.changesByPerson === 0
+      ? `You have no recorded changes in the last ${span}. Only your own changes are shown here.`
+      : `${t.changesByPerson} change(s) of yours across ${t.documents} document(s) in the last ${span}. Only your own changes are shown here.`;
+  }
   if (t.changesByPerson === 0) {
     return `Nobody changed anything in the last ${span}. The system itself made ${t.changesBySystem} automatic change(s) — those are not staff edits.`;
   }
   return `${t.changesByPerson} change(s) by ${t.people} person/people across ${t.documents} document(s) in the last ${span}.`
     + ` The system itself made another ${t.changesBySystem}, counted separately.`;
+}
+
+/** What an empty list says. */
+export function clEmptyText(r: ChangeLogResponse, author: ChangeLogAuthorFilter): string {
+  if (r.ownOnly) return "You have no recorded changes in this period.";
+  return author === "person"
+    ? "No person changed a document in this period. The system's own automatic changes are under The system."
+    : "Nothing was changed in this period.";
 }
 
 /** The warning that must never be silent: the read hit its ceiling, so the

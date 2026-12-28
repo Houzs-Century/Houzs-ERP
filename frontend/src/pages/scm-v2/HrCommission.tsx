@@ -281,7 +281,7 @@ const HouzsCommission = () => {
             <Badge tone="accent" variant="soft" caseless>
               {data.overrideLevels.length > 0
                 ? `Chain override · ${data.overrideLevels.map((l) => `L${l.level} ${fmtPct(l.rateBps)}`).join(' · ')}`
-                : 'Chain override · no levels configured'}
+                : 'Chain override · no levels set up'}
             </Badge>
           )}
         </div>
@@ -290,7 +290,7 @@ const HouzsCommission = () => {
 
       {data && data.showrooms.length === 0 && (
         <EmptyState
-          message="No salespeople configured"
+          message="No salespeople set up"
           description="Nobody has a commission profile in this company yet. Add them in HR Settings."
         />
       )}

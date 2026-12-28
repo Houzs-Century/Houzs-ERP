@@ -93,7 +93,7 @@ export function zReportLines(t: ReportTotals, ctx: { state: DeviceState; scope: 
 
 /** Excel: one sheet of the shared rows (lazy library, never in the shell). */
 export async function downloadReportXlsx(title: string, t: ReportTotals, fileName: string): Promise<void> {
-  const writeXlsxFile = (await import("write-excel-file")).default;
+  const writeXlsxFile = (await import("write-excel-file/browser")).default;
   const rows = reportRows(title, t).map((r) => r.map((c) => (typeof c === "number" ? { value: c, type: Number } : { value: c, type: String })));
-  await writeXlsxFile(rows, { fileName, columns: [{ width: 26 }, { width: 24 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }] });
+  await writeXlsxFile(rows, { columns: [{ width: 26 }, { width: 24 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }] }, { fontFamily: "Calibri", fontSize: 12 }).toFile(fileName);
 }

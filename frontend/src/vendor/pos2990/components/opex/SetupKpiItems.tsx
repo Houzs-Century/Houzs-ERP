@@ -48,34 +48,15 @@
 import { useCallback, useMemo, useState } from 'react';
 import { AlertTriangle, ChevronRight, Pencil, Plus, Tag } from 'lucide-react';
 import { fmtDate } from '@2990s/shared';
-import { sortedQtyTiers, type HrFlagType } from '@2990s/shared/hr-commission';
+import { sortedQtyTiers } from '@2990s/shared/hr-commission';
 import { useCommissionKpiItems, type CommissionKpiItem } from '../../lib/commission-api';
 import { hrErrorMessage } from '../../lib/hr-wire';
 import { fmtSen } from '../../lib/commission-format';
-import { describeKpiRule, type KpiRuleView } from '../../lib/kpi-rule-targets';
-import { useKpiTargets, type KpiTargets } from '../../lib/kpi-rule-targets-queries';
-import { KpiRuleDrawer, TYPE_LABEL, TYPE_ORDER } from './KpiRuleDrawer';
+import { MISSING_WHERE, TYPE_LABEL, TYPE_ORDER, viewOf, type KpiRuleView } from '../../lib/kpi-rule-targets';
+import { useKpiTargets } from '../../lib/kpi-rule-targets-queries';
+import { KpiRuleDrawer } from './KpiRuleDrawer';
 import opex from './Opex.module.css';
 import styles from './KpiItems.module.css';
-
-/** Where a missing ref was looked for, in the words of the screen it lives on. */
-const MISSING_WHERE: Record<HrFlagType, string> = {
-  fabric: 'Not in the fabric library',
-  special: 'Not an active add-on',
-  product: 'Not in the catalogue',
-  category: 'Not in the catalogue',
-};
-
-/** A rule's name and codes as they read TODAY — the stored label only while
- *  the sources load, or when they could not be read. */
-const viewOf = (
-  rule: CommissionKpiItem,
-  options: KpiTargets['options'],
-  ready: KpiTargets['ready'],
-): KpiRuleView =>
-  ready[rule.flagType]
-    ? describeKpiRule(rule, options)
-    : { name: rule.label || rule.ref, detail: null, missing: [], state: 'ok' };
 
 export const SetupKpiItems = ({ canManage }: { canManage: boolean }) => {
   const { data: items, isLoading, error } = useCommissionKpiItems();

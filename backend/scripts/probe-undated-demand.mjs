@@ -62,6 +62,7 @@
 import postgres from "postgres";
 import { SO_TERMINAL_STATES } from "./lib/so-terminal-states.mjs";
 import * as Q from "./lib/undated-demand-queries.mjs";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const sql = postgres(process.env.DATABASE_URL, { ssl: "require", prepare: false, max: 1 });
 const note = (m) => console.log(process.env.GITHUB_ACTIONS ? `::notice::${m}` : m);
@@ -123,7 +124,7 @@ async function perCompany(companyId, label) {
     const offenders = await Q.refusedPairRows(sql, companyId, hasAc);
     note(`\n=== C(a2). The refused-pair rows, NAMED (${offenders.length}) ===`);
     for (const r of offenders) {
-      note(`  ${String(r.doc_no).padEnd(20)} ${String(r.status).padEnd(12)} proc=${r.processing_date}  created=${r.created}  updated=${r.updated}  ac=${r.linked_ac_docno ?? "(none — ERP-born)"}`);
+      detail(`  ${String(r.doc_no).padEnd(20)} ${String(r.status).padEnd(12)} proc=${r.processing_date}  created=${r.created}  updated=${r.updated}  ac=${r.linked_ac_docno ?? "(none — ERP-born)"}`);
     }
   }
 
@@ -185,7 +186,7 @@ async function perCompany(companyId, label) {
     const byWho = await Q.byCreator(sql, companyId, named);
     note(`\n=== C(b)-3. Undated live headers by CREATOR ${named ? "" : "(raw ids — public.users.email not found)"} ===`);
     for (const r of byWho) {
-      note(`  ${String(r.who).padEnd(38)} ${String(r.undated).padStart(5)}   ${r.first_seen} .. ${r.last_seen}`);
+      detail(`  ${String(r.who).padEnd(38)} ${String(r.undated).padStart(5)}   ${r.first_seen} .. ${r.last_seen}`);
     }
     note(`  ((null) or one account dominating = written by a script, not typed)`);
   }
@@ -202,7 +203,7 @@ async function perCompany(companyId, label) {
   const eg = await Q.newestUndated(sql, companyId);
   note(`\n=== newest 10 undated live orders ===`);
   for (const r of eg) {
-    note(`  ${String(r.doc_no).padEnd(20)} ${String(r.status ?? "-").padEnd(12)} proc=${r.processing_date ?? "-"}  created=${r.created}`);
+    detail(`  ${String(r.doc_no).padEnd(20)} ${String(r.status ?? "-").padEnd(12)} proc=${r.processing_date ?? "-"}  created=${r.created}`);
   }
 }
 

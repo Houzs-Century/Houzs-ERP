@@ -193,8 +193,8 @@ describe('a postage DO with a courier order (Houzs-TMS D17)', () => {
 
   test('a line cannot be reached through another DO', async () => {
     tables.delivery_orders!.push({ id: 'do-2', company_id: 1, do_number: 'HC-DO-2', status: 'DRAFT', delivery_type: null });
-    expect((await call('PATCH', '/do-2/items/goods', { qty: 1 })).status).toBe(409);
-    expect((await call('DELETE', '/do-2/items/goods')).status).toBe(409);
+    expect((await call('PATCH', '/do-2/items/goods', { qty: 1 })).status).toBe(404);
+    expect((await call('DELETE', '/do-2/items/goods')).status).toBe(404);
     expect(line('goods')!.qty).toBe(2);
   });
 

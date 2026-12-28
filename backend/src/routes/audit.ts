@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
 import { requirePermission } from "../middleware/auth";
+import { hasPermission } from "../services/permissions";
+import { allowedCompanyIds } from "../scm/lib/companyScope";
+import { ownEventSql, seesAllHistory } from "../services/own-history";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -13,6 +16,13 @@ const SORT_MAP: Record<string, string> = {
 };
 
 app.get("/", requirePermission("settings.manage"), async (c) => {
+  if (!hasPermission(c.get("user").permissions_set, "*")) {
+    const mine = allowedCompanyIds(c) ?? [];
+    const active = await c.env.DB.prepare("SELECT id FROM companies WHERE is_active = 1").all<{ id: number }>();
+    if (!active.results.every((r) => mine.includes(Number(r.id)))) {
+      return c.json({ error: "The change history covers every company, so it opens only for someone who works in all of them.", code: "all_companies_only" }, 403);
+    }
+  }
   const action = c.req.query("action");
   const entityType = c.req.query("entity_type");
   const entityId = c.req.query("entity_id");
@@ -35,7 +45,15 @@ app.get("/", requirePermission("settings.manage"), async (c) => {
     where.push("entity_id = ?");
     binds.push(entityId);
   }
-  if (actorId) {
+  const user = c.get("user");
+  const all = seesAllHistory(user);
+  if (!all) {
+    if (actorId && parseInt(actorId, 10) !== user.id) {
+      return c.json({ error: "You can see only the changes you made yourself.", code: "own_changes_only" }, 403);
+    }
+    where.push(ownEventSql(""));
+    binds.push(user.id);
+  } else if (actorId) {
     where.push("actor_id = ?");
     binds.push(parseInt(actorId, 10));
   }
@@ -64,6 +82,7 @@ app.get("/", requirePermission("settings.manage"), async (c) => {
     page,
     per_page: perPage,
     total: total?.count || 0,
+    own_only: !all,
   });
 });
 

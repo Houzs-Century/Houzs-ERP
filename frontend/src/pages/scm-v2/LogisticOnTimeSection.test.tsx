@@ -30,7 +30,9 @@ describe("on-time delivery section", () => {
     renderIt();
     expect(screen.getAllByText("66.7%").length).toBe(3);
     expect(screen.getByText("2 of 3 delivered")).toBeTruthy();
-    expect(screen.getByText(/2 East Malaysia \/ Singapore · 1 closed with no delivery time/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: /How this is counted/ })[0]!);
+    expect(screen.getByText(/2 to East Malaysia or Singapore/)).toBeTruthy();
+    expect(screen.getByText(/1 closed without a delivery time/)).toBeTruthy();
     expect(screen.getByText("WXX 2")).toBeTruthy();
     expect(screen.getByText("0%")).toBeTruthy();
   });

@@ -1,89 +1,76 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
 import { api } from "../api/client";
-import { useQuery, buildQueryKey } from "../hooks/useQuery";
-import { CacheStamp } from "../components/CacheStamp";
-import { useCacheRefresh, withFresh, oldestCachedAt } from "../lib/cacheStamp";
 import { useAuth } from "../auth/AuthContext";
-import { Button } from "../components/Button";
-import { Badge } from "../components/Badge";
+import { capability } from "../auth/capabilities";
 import { AckTrendCard, AnnouncementBannerStack, TeamPendingCard } from "../components/AnnouncementDashboard";
-import { cn } from "../lib/utils";
+import { Badge } from "../components/Badge";
+import { CacheStamp } from "../components/CacheStamp";
+import { DashboardPeriodPicker, useDashboardPeriod } from "../components/scm-v2/DashboardPeriod";
+import { HeroFigure, HeroFigures, OverviewHero, type HeroTone } from "../components/scm-v2/OverviewHero";
+import { Panel } from "../components/scm-v2/OverviewKit";
+import { buildQueryKey, useQuery } from "../hooks/useQuery";
+import { useSmallViewport } from "../hooks/useSmallViewport";
+import { oldestCachedAt, useCacheRefresh, withFresh } from "../lib/cacheStamp";
+import { cn, formatCurrency } from "../lib/utils";
 import { fmtDate, fmtSen, todayMY } from "../../../shared/src/vendor/shared/format";
-import { formatCurrency } from "../lib/utils";
 import { totalsOf, type OvProject } from "./projects/projectOverviewModel";
 import { ManagementWatch, type WatchInputs } from "./overview/ManagementWatch";
-import { DashboardPeriodPicker, useDashboardPeriod } from "../components/scm-v2/DashboardPeriod";
-
-interface InboxItem {
-  type: string;
-  id: number;
-  title: string;
-  subtitle: string;
-  severity: "info" | "warning" | "error";
-  link: string;
-}
-interface InboxResp {
-  my_tasks: InboxItem[];
-  review_queue: InboxItem[];
-  blockers: InboxItem[];
-  this_week: InboxItem[];
-  counts: { my_tasks: number; review_queue: number; blockers: number; this_week: number };
-}
+import { needsYou, type HomeList, type Why } from "./overview/needsYou";
 
 function greeting(h: number): string {
   if (h < 12) return "Good morning";
   if (h < 18) return "Good afternoon";
   return "Good evening";
 }
-const SEV_DOT: Record<string, string> = {
-  task: "bg-primary",
-  review: "bg-warning-text",
-  blocker: "bg-err",
-  week: "bg-synced",
+
+const WHY: Record<Why, { dot: string; tone: "accent" | "warning" | "error" | "success"; label: string }> = {
+  late: { dot: "bg-err", tone: "error", label: "Late" },
+  approve: { dot: "bg-warning-text", tone: "warning", label: "Approve" },
+  fix: { dot: "bg-warning-text", tone: "warning", label: "To fix" },
+  standing: { dot: "bg-warning-text", tone: "warning", label: "Not moving" },
+  todo: { dot: "bg-primary", tone: "accent", label: "To do" },
+  soon: { dot: "bg-synced", tone: "success", label: "Soon" },
 };
-const SEV_BADGE: Record<string, { tone: "accent" | "warning" | "error" | "success"; label: string }> = {
-  task: { tone: "accent", label: "To-do" },
-  review: { tone: "warning", label: "Review" },
-  blocker: { tone: "error", label: "Urgent" },
-  week: { tone: "success", label: "Reminder" },
-};
+
+type Loaded<T> = { data?: T | null; error?: unknown };
+type Reading = { value: string; sub: string; tone: HeroTone };
+const reading = <T,>(q: Loaded<T>, read: (data: T) => Reading): Reading =>
+  q.data ? read(q.data) : q.error ? { value: "—", sub: "Could not load", tone: null } : { value: "…", sub: "", tone: null };
+const pct = (part: number, whole: number) => (whole > 0 ? `${((part / whole) * 100).toFixed(1)}%` : "—");
+const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 
 export function Overview() {
   const { user, can, pageAccess } = useAuth();
   const navigate = useNavigate();
+  const small = useSmallViewport();
+  const [allOfList, setAllOfList] = useState(false);
+  const seesCases = can("service_cases.read");
+  const seesEvents = can("projects.read");
+  const seesPurchasing = pageAccess("scm.procurement.po") !== "none";
+  const seesDeliveries = pageAccess("scm.transportation.drivers") !== "none";
+  const seesProfit = !!user?.project_finance_viewer && pageAccess("projects.finances") !== "none";
+  const cohort = user?.position_policy?.cohort ?? null;
+  const overseesTheBusiness = cohort ? cohort === "god" || cohort === "full" || capability(user, "org.salesDirector") : seesPurchasing || seesProfit;
 
-  const inbox = useQuery<InboxResp>("/api/inbox", () => api.get("/api/inbox"));
-  const assr = useQuery<{ active_count: number; breach_count: number }>("/api/assr/summary",
-    () => api.get("/api/assr/summary"),
-    [],
-    { enabled: can("service_cases.read") },
-  );
-  const projects = useQuery<{ live_count: number; upcoming_30d: number }>("/api/projects/summary",
-    () => api.get("/api/projects/summary"),
-    [],
-    { enabled: can("projects.read") },
-  );
+  const home = useQuery<HomeList>("/api/inbox", () => api.get("/api/inbox"));
+  const cases = useQuery<{ active_count: number; breach_count: number }>("/api/assr/summary",
+    () => api.get("/api/assr/summary"), [], { enabled: seesCases });
+  const events = useQuery<{ live_count: number; upcoming_30d: number }>("/api/projects/summary",
+    () => api.get("/api/projects/summary"), [], { enabled: seesEvents });
 
   const today = todayMY();
   const [period, setPeriod] = useDashboardPeriod(today, "from", "to", []);
   const pFrom = period.from; const pTo = period.to;
   const proc = useQuery<NonNullable<WatchInputs["procurement"]> & { total: { open: { sen: number } }; cachedAt?: string }>("/api/scm/procurement-overview#home",
-    () => api.get(`/api/scm/procurement-overview?from=${pFrom}&to=${pTo}`),
-    [pFrom, pTo],
-    { enabled: pageAccess("scm.procurement.po") !== "none" },
-  );
+    () => api.get(`/api/scm/procurement-overview?from=${pFrom}&to=${pTo}`), [pFrom, pTo], { enabled: seesPurchasing });
   const logi = useQuery<NonNullable<WatchInputs["logistic"]> & { runsToday: number | null; weeks: { doCount: number; current: boolean }[]; cachedAt?: string }>("/api/scm/logistic-overview",
-    () => api.get("/api/scm/logistic-overview"),
-    [],
-    { enabled: pageAccess("scm.transportation.drivers") !== "none" },
-  );
+    () => api.get("/api/scm/logistic-overview"), [], { enabled: seesDeliveries });
   const pnl = useQuery<{ projects: OvProject[]; cachedAt?: string }>("/api/projects/overview",
-    () => api.get("/api/projects/overview"),
-    [],
-    { enabled: !!user?.project_finance_viewer && pageAccess("projects.finances") !== "none" },
-  );
+    () => api.get("/api/projects/overview"), [], { enabled: seesProfit });
+  const gaps = useQuery<NonNullable<WatchInputs["projectGaps"]>>("/api/projects/data-gaps",
+    () => api.get("/api/projects/data-gaps"), [], { enabled: seesProfit });
+
   const { refresh, refreshing } = useCacheRefresh();
   const onRefresh = () => void refresh([
     ...(proc.data ? [{ queryKey: buildQueryKey("/api/scm/procurement-overview#home", [pFrom, pTo]), load: () => api.get(withFresh(`/api/scm/procurement-overview?from=${pFrom}&to=${pTo}`)) }] : []),
@@ -91,163 +78,107 @@ export function Overview() {
     ...(pnl.data ? [{ queryKey: buildQueryKey("/api/projects/overview"), load: () => api.get(withFresh("/api/projects/overview")) }] : []),
   ]);
   const overviewsAt = oldestCachedAt([proc.data?.cachedAt, logi.data?.cachedAt, pnl.data?.cachedAt]);
-  const gaps = useQuery<NonNullable<WatchInputs["projectGaps"]>>("/api/projects/data-gaps",
-    () => api.get("/api/projects/data-gaps"),
-    [],
-    { enabled: !!user?.project_finance_viewer && pageAccess("projects.finances") !== "none" },
-  );
-  const watchInputs: WatchInputs = { logistic: logi.data ?? null, procurement: proc.data ?? null, service: assr.data ?? null, projectGaps: gaps.data ?? null };
-  const pct = (part: number, whole: number) => (whole > 0 ? `${((part / whole) * 100).toFixed(1)}%` : "—");
-  const pt = pnl.data ? totalsOf(pnl.data.projects.filter((x) => !!x.startDate && x.startDate >= pFrom && x.startDate <= pTo)) : undefined;
-  const po = proc.data?.total.open;
-  const thisWeek = logi.data?.weeks.find((w) => w.current);
+
+  const checks = [
+    { name: "deliveries", on: seesDeliveries, q: logi }, { name: "purchasing", on: seesPurchasing, q: proc },
+    { name: "service cases", on: seesCases, q: cases }, { name: "event books", on: seesProfit, q: gaps },
+  ].filter((x) => x.on && overseesTheBusiness);
+  const watchInputs: WatchInputs = { logistic: logi.data ?? null, procurement: proc.data ?? null, service: cases.data ?? null, projectGaps: gaps.data ?? null };
+
+  const inPeriod = (d: { projects: OvProject[] }) => totalsOf(d.projects.filter((x) => !!x.startDate && x.startDate >= pFrom && x.startDate <= pTo));
+  const profitPage = `/projects?view=finances&af_from=${pFrom}&af_to=${pTo}`;
+  const figures: Array<Reading & { label: string; to: string }> = [
+    ...(seesProfit ? [
+      { label: "Project sales", to: profitPage, ...reading(pnl, (d) => { const t = inPeriod(d); return { value: formatCurrency(t.sales), sub: `${many(t.projects, "project", "projects")}${t.sales > 0 ? ` · gross profit ${pct(t.gp, t.sales)}` : ""}`, tone: null }; }) },
+      { label: "Project net profit", to: profitPage, ...reading(pnl, (d) => { const t = inPeriod(d); return { value: formatCurrency(t.np), sub: t.sales > 0 ? `${pct(t.np, t.sales)} of sales` : "no sales yet", tone: t.np < 0 ? "bad" : "good" }; }) },
+    ] : []),
+    ...(seesPurchasing ? [{ label: "Ordered, not received", to: "/scm/procurement-overview", ...reading(proc, (d) => ({ value: fmtSen(d.total.open.sen), sub: `${many(d.total.open.lines, "PO line", "PO lines")} · ${d.total.open.late} late`, tone: null })) }] : []),
+    ...(seesDeliveries ? [{ label: "Lorry trips today", to: "/scm/logistic-overview", ...reading(logi, (d) => ({ value: d.runsToday == null ? "—" : String(d.runsToday), sub: many(d.weeks.find((w) => w.current)?.doCount ?? 0, "delivery order this week", "delivery orders this week"), tone: null })) }] : []),
+    ...(seesCases ? [{ label: "Open service cases", to: "/assr?view=metrics", ...reading(cases, (d) => ({ value: String(d.active_count), sub: d.breach_count > 0 ? `${d.breach_count} too long at one stage` : "none too long at one stage", tone: d.breach_count > 0 ? "bad" : null })) }] : []),
+    ...(seesEvents ? [{ label: "Live events", to: "/projects?view=list", ...reading(events, (d) => ({ value: String(d.live_count), sub: `${d.upcoming_30d} start within 30 days`, tone: null })) }] : []),
+  ];
 
   const now = new Date();
-  const dateLabel = `${now.toLocaleDateString("en-GB", { weekday: "long" })} ${fmtDate(now)}`.toUpperCase();
   const name = user?.name || user?.email?.split("@")[0] || "";
-
-  const feed = useMemo(() => {
-    const d = inbox.data;
-    if (!d) return [] as (InboxItem & { kind: string })[];
-    return [
-      ...d.blockers.map((i) => ({ ...i, kind: "blocker" })),
-      ...d.my_tasks.map((i) => ({ ...i, kind: "task" })),
-      ...d.review_queue.map((i) => ({ ...i, kind: "review" })),
-      ...d.this_week.map((i) => ({ ...i, kind: "week" })),
-    ].slice(0, 8);
-  }, [inbox.data]);
-
-  const c = inbox.data?.counts;
-  const inboxUnknown = !!inbox.error || !c;
-  const assrUnknown = !!assr.error || !assr.data;
-  const projectsUnknown = !!projects.error || !projects.data;
-  const num = (unknown: boolean, v: number | undefined) =>
-    unknown || typeof v !== "number" ? "\u2014" : String(v);
-
-  const todoTotal = num(inboxUnknown, (c?.my_tasks ?? 0) + (c?.blockers ?? 0));
-  const slaRisk = num(assrUnknown, assr.data?.breach_count);
-  const review = num(inboxUnknown, c?.review_queue);
-
-  const kpis: { label: string; value: string; sub: string }[] = [
-    { label: "Project sales", value: pnl.loading ? "…" : pt ? formatCurrency(pt.sales) : "—", sub: pt ? `${pt.projects} projects · GP ${pct(pt.gp, pt.sales)}${pt.fromSalesOrders ? ` · ${pt.fromSalesOrders} from Sales Orders` : ""}` : pnl.error ? "Couldn't load" : "Project finance viewers only" },
-    { label: "PO not received", value: proc.loading ? "…" : po ? fmtSen(po.sen) : "—", sub: po ? `${po.lines} open lines · ${po.late} late` : proc.error ? "Couldn't load" : "Procurement only" },
-    { label: "Open Cases", value: assr.loading ? "…" : num(assrUnknown, assr.data?.active_count), sub: assrUnknown ? "Couldn't load" : `${slaRisk} SLA risks` },
-    { label: "Runs today", value: logi.loading ? "…" : logi.data?.runsToday != null ? String(logi.data.runsToday) : "—", sub: thisWeek ? `${thisWeek.doCount} DO issued this week` : logi.error ? "Couldn't load" : "Logistics only" },
-    { label: "Active Projects", value: projects.loading ? "…" : num(projectsUnknown, projects.data?.live_count), sub: projectsUnknown ? "Couldn't load" : `${projects.data?.upcoming_30d ?? 0} due this month` },
-  ];
+  const list = useMemo(() => (home.data ? needsYou(home.data) : []), [home.data]);
+  const pressing = list.filter((x) => x.why !== "soon").length;
+  const first = small ? 4 : 8;
+  const shown = allOfList ? list : list.slice(0, first);
+  const summary = home.data
+    ? pressing > 0 ? `${many(pressing, "thing needs", "things need")} you` : home.data.incomplete ? "Part of your list could not be loaded" : "Nothing needs you right now"
+    : home.error ? "Your list could not be loaded" : "";
 
   return (
     <div className="space-y-4">
-      <div className="relative overflow-hidden rounded-2xl bg-sidebar px-6 py-7 text-sidebar-ink shadow-slab sm:px-8">
-        <div
-          className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full opacity-60 blur-2xl"
-          style={{ background: "radial-gradient(circle, rgba(22,105,95,0.55), transparent 70%)" }}
-        />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div className="min-w-0">
-            <div className="font-mono text-[10px] font-bold uppercase tracking-brand text-accent-bright">
-              {dateLabel}
-            </div>
-            <h1 className="mt-1.5 font-display text-[26px] font-semibold leading-tight sm:text-[28px]">
-              {greeting(now.getHours())}, {name}
-            </h1>
-            <p className="mt-1.5 text-[14px] text-sidebar-ink/90">
-              <b className="font-semibold text-sidebar-ink">{todoTotal} items</b> need you today
-              {" · "}
-              <b className="font-semibold text-sidebar-ink">{slaRisk}</b> SLA risks
-              {" · "}
-              <b className="font-semibold text-sidebar-ink">{review}</b> pending review
-            </p>
+      <OverviewHero caption={`${now.toLocaleDateString("en-GB", { weekday: "long" })}, ${fmtDate(now)}`}>
+        <h1 className="mt-1 font-display text-[20px] font-semibold leading-tight sm:text-[26px]">{greeting(now.getHours())}, {name}</h1>
+        {summary && <p className="mt-1 text-[14px] font-semibold text-sidebar-ink/90">{summary}</p>}
+        {figures.length > 0 && (
+          <div className="mt-3 border-t border-white/10 pt-1">
+            <HeroFigures cols={figures.length > 5 ? 6 : figures.length === 5 ? 5 : figures.length === 4 ? 4 : 3}>
+              {figures.map((f) => <HeroFigure key={f.label} label={f.label} value={f.value} sub={f.sub} tone={f.tone} onClick={() => navigate(f.to)} />)}
+            </HeroFigures>
           </div>
-          {/* "Sync AutoCount" placeholder removed (owner 2026-07-23) — it sat
-              disabled/"coming soon" since launch; if a manual sync control
-              returns it belongs next to a real endpoint, not here. */}
-          <div className="flex shrink-0 items-center gap-2">
-            <Button variant="primary" icon={<ArrowRight size={14} />} onClick={() => navigate("/assr?view=cases")}>
-              View tasks
-            </Button>
-          </div>
-        </div>
-      </div>
+        )}
+      </OverviewHero>
+      {(seesProfit || seesPurchasing) && <div className="flex flex-wrap items-center gap-2"><DashboardPeriodPicker period={period} today={today} onChange={setPeriod} /></div>}
 
       <AnnouncementBannerStack />
+
+      <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-4", checks.length > 0 && "xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] xl:items-start")}>
+        <Panel phone="open" title="Needs you" note={home.data && list.length > 0 ? String(list.length) : null} how={null}>
+          {home.error ? <Notice tone="bad" text="Your list could not be loaded. There may be work waiting for you." onRetry={home.reload} />
+            : !home.data ? <Notice tone="quiet" text="Loading…" onRetry={null} />
+            : (
+              <>
+                {home.data.incomplete && <Notice tone="bad" text="Part of this list could not be loaded, so something may be missing." onRetry={home.reload} />}
+                {list.length === 0 && !home.data.incomplete && <Notice tone="quiet" text="Nothing needs you right now." onRetry={null} />}
+                <ul className="divide-y divide-border-subtle">
+                  {shown.map((item) => {
+                    const why = WHY[item.why];
+                    return (
+                      <li key={`${item.type}-${item.id}`}>
+                        <button type="button" onClick={() => navigate(item.link)} className="group flex min-h-[52px] w-full items-center gap-3 py-2 text-left">
+                          <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", why.dot)} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[14px] font-semibold text-ink group-hover:text-primary sm:text-[13.5px]">{item.title}</span>
+                            <span className="line-clamp-2 text-[12.5px] text-ink-secondary sm:text-[12px]">{item.subtitle}</span>
+                          </span>
+                          <Badge tone={why.tone} variant="soft">{why.label}</Badge>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {list.length > first && (
+                  <button type="button" onClick={() => setAllOfList((x) => !x)} className="mt-1 min-h-[40px] text-[13px] font-semibold text-primary hover:underline sm:text-[12.5px]">
+                    {allOfList ? "Show fewer" : `Show all ${list.length}`}
+                  </button>
+                )}
+              </>
+            )}
+        </Panel>
+
+        {checks.length > 0 && (
+          <ManagementWatch inputs={watchInputs} loading={checks.some((x) => x.q.loading && !x.q.data)}
+            failed={checks.filter((x) => x.q.error && !x.q.data).map((x) => x.name)}
+            onRetry={() => checks.forEach((x) => { if (x.q.error) x.q.reload(); })}
+            stamp={(proc.data || logi.data || pnl.data) ? <CacheStamp cachedAt={overviewsAt} onRefresh={onRefresh} refreshing={refreshing} /> : null} />
+        )}
+      </div>
+
       <div className="grid gap-3.5 lg:grid-cols-2">
         <TeamPendingCard />
         <AckTrendCard />
       </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <DashboardPeriodPicker period={period} today={today} onChange={setPeriod} />
-        <span className="text-[11.5px] text-ink-muted">Project sales, P&amp;L and PO figures follow this period; open cases, runs and projects are live.</span>
-      </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {kpis.map((k) => (
-          <div key={k.label} className="relative overflow-hidden rounded-xl border border-border bg-surface px-4 py-4 shadow-stone">
-            <span className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-primary/0 via-primary to-primary/0" />
-            <div className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-[2px] bg-primary" />
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-brand text-ink-muted">{k.label}</span>
-            </div>
-            <div className="mt-2.5 font-display text-[25px] font-extrabold leading-none tracking-tight text-ink">
-              {k.value}
-            </div>
-            <div className="mt-1.5 text-[11px] text-ink-muted">{k.sub}</div>
-          </div>
-        ))}
-      </div>
-
-      <ManagementWatch inputs={watchInputs} loading={logi.loading || proc.loading || gaps.loading || assr.loading}
-        stamp={(proc.data || logi.data || pnl.data) ? <CacheStamp cachedAt={overviewsAt} onRefresh={onRefresh} refreshing={refreshing} /> : null} />
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.3fr_1fr]">
-        <div className="rounded-xl border border-border bg-surface p-4 shadow-stone sm:p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-[15px] font-bold text-ink">Needs you</h2>
-            <span className="font-mono text-[11px] text-ink-muted">{inbox.error ? "\u2014" : `${feed.length} items`}</span>
-          </div>
-          {inbox.loading && !inbox.data ? (
-            <div className="py-8 text-center text-[12px] text-ink-muted">Loading…</div>
-          ) : inbox.error ? (
-            <div className="py-8 text-center text-[12px] text-err">
-              We couldn't load what needs you. This is not the same as having nothing to do — please refresh.
-            </div>
-          ) : feed.length === 0 ? (
-            <div className="py-8 text-center text-[12px] text-ink-muted">Inbox zero — nothing needs you.</div>
-          ) : (
-            <ul className="divide-y divide-border-subtle">
-              {feed.map((item) => {
-                const badge = SEV_BADGE[item.kind];
-                return (
-                  <li key={`${item.kind}-${item.type}-${item.id}`}>
-                    <button
-                      onClick={() => item.link && navigate(item.link)}
-                      className="group flex w-full items-center gap-3 py-2.5 text-left"
-                    >
-                      <span className={cn("mt-0.5 h-2 w-2 shrink-0 rounded-full", SEV_DOT[item.kind] ?? "bg-ink-muted")} />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[13.5px] font-semibold text-ink group-hover:text-primary">{item.title}</div>
-                        <div className="truncate text-[11.5px] text-ink-muted">{item.subtitle}</div>
-                      </div>
-                      <Badge tone={badge.tone} variant="soft">{badge.label}</Badge>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-
-        <div className="space-y-4">
-          <button onClick={() => navigate(`/projects?view=finances&af_from=${pFrom}&af_to=${pTo}`)}
-            className="block w-full rounded-xl border border-primary/30 bg-primary-soft p-4 text-left shadow-stone sm:p-5">
-            <div className="font-mono text-[10px] font-bold uppercase tracking-brand text-primary-ink">Project P&amp;L · {period.label}</div>
-            <div className="mt-1.5 font-display text-[30px] font-extrabold leading-none text-primary-ink">{pt ? formatCurrency(pt.np) : "—"}</div>
-            <div className="mt-1.5 text-[11px] text-primary-ink/70">
-              {pt ? `Net profit ${pct(pt.np, pt.sales)} on sales ${formatCurrency(pt.sales)} · COGS ${formatCurrency(pt.cogs)} · rental ${formatCurrency(pt.rental)}${pt.fromSalesOrders ? ` · ${pt.fromSalesOrders} projects from Sales Orders, not settled` : ""}` : pnl.error ? "Couldn't load" : "Project finance viewers only"}
-            </div>
-          </button>
-        </div>
-      </div>
     </div>
+  );
+}
+
+function Notice({ tone, text, onRetry }: { tone: "bad" | "quiet"; text: string; onRetry: (() => void) | null }) {
+  return (
+    <p role={tone === "bad" ? "alert" : undefined} className={cn("py-3 text-[13px]", tone === "bad" ? "text-err" : "text-ink-secondary")}>
+      {text}{onRetry && <button type="button" onClick={onRetry} className="ml-2 min-h-[40px] font-semibold text-primary underline sm:min-h-0">Try again</button>}
+    </p>
   );
 }

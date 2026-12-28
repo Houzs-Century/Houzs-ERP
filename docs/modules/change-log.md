@@ -13,6 +13,7 @@ Company-wide, read-only feed of what changed and who changed it, across Sales Or
 ## Permissions
 
 - `scm.changelog.read` **or** `settings.manage` (or `*`) — its own permission key, not tied to any single SCM area (the log spans every area at once, so there is no `scmAreaGuard` on the route).
+- Whose changes (owner 2026-12-26): only a Super Admin (`*`) lists everybody's. Everyone else is sent only their own, by the server, in every cross-document list: this log, `/api/audit-feed` (AI Connector "What changed" and `system_changes`), `GET /api/audit`, the System Health change list and a member's Activity Log (`services/own-history.ts`). An SCM trail row is own by staff id, or by name when only one user carries it; a row made under "log in as" is not. The history shown inside one document is not filtered.
 
 ## Rules that must not break
 

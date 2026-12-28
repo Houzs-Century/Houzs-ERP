@@ -182,6 +182,21 @@ describe("authoritative session revocation with a warm hydration cache", () => {
     expect((await getUserBySession(env as unknown as Env, token))?.can_create_projects).toBe(false);
   });
 
+  test("ticking or unticking the other-salespersons view reaches the next request (2990-0089)", async () => {
+    const before = await warmHydratedCache();
+    expect(before.can_view_other_sales).toBe(false);
+
+    await env.DB.prepare(`UPDATE users SET can_view_other_sales = 1 WHERE id = ?`)
+      .bind(userId)
+      .run();
+    expect((await getUserBySession(env as unknown as Env, token))?.can_view_other_sales).toBe(true);
+
+    await env.DB.prepare(`UPDATE users SET can_view_other_sales = 0 WHERE id = ?`)
+      .bind(userId)
+      .run();
+    expect((await getUserBySession(env as unknown as Env, token))?.can_view_other_sales).toBe(false);
+  });
+
   test("position and department renames replace cached organization authority next request", async () => {
     const department = await env.DB.prepare(
       `INSERT INTO departments (name) VALUES (?)`,

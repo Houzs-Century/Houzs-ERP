@@ -78,7 +78,7 @@ import { Hono } from 'hono';
 import type { Context, MiddlewareHandler, Next } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
-import { hasHouzsPerm, canViewAllSales } from '../lib/houzs-perms';
+import { hasHouzsPerm, canViewAllSalesOrders } from '../lib/houzs-perms';
 import { salesDocOutOfScope, resolveSalesScopeIds, readSoOwnership, soOwnedInScope } from '../lib/salesScope';
 import { subtreeUserIds } from '../../services/orgScope';
 import {
@@ -192,7 +192,7 @@ async function loadDoc(c: AnyCtx, docType: CancelDocType, key: string): Promise<
   ).maybeSingle();
   if (error) return { ok: false, res: c.json({ error: 'load_failed', reason: error.message }, 500) };
   if (!data) return { ok: false, res: c.json(NOT_THIS_COMPANY, 404) };
-  if (docType === 'SO' && !canViewAllSales(c)) {
+  if (docType === 'SO' && !canViewAllSalesOrders(c)) {
     const sp = (data as { salesperson_id?: number | string | null }).salesperson_id;
     if (await salesDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, false, sp)) {
       return { ok: false, res: c.json(NOT_THIS_COMPANY, 404) };
@@ -328,6 +328,7 @@ export function requestCancelHandler(docType: CancelDocType) {
 
     await audit(c, docType, doc, 'SUBMIT_FOR_APPROVAL', reason.reason, null);
     await notifyCancelRequest(c.env, 'raised', {
+      requestId: String((created as { id?: unknown }).id ?? '') || null,
       docType, docNumber: doc.number, reason: reason.reason, companyId,
       requesterUserId: actor.id, requesterName: actor.name, actorUserId: actor.id,
     });
@@ -381,6 +382,7 @@ export function approveCancelHandler(docType: CancelDocType) {
     const signed = `level ${level} of ${levelsFor(docType)} approved`;
     await audit(c, docType, doc, 'APPROVE', remark.remark ? `${signed} — ${remark.remark}` : signed, null);
     await notifyCancelRequest(c.env, final ? 'approved' : 'level1', {
+      requestId: open.id,
       docType, docNumber: doc.number, reason: String(open.reason ?? ''), remark: remark.remark, companyId,
       requesterUserId: Number(open.requested_by) || null, requesterName: (open.requested_by_name as string | null) ?? null,
       actorUserId: actor.id, actorName: actor.name,
@@ -420,6 +422,7 @@ export function rejectCancelHandler(docType: CancelDocType) {
 
     await audit(c, docType, doc, 'REJECT', reason.reason, null);
     await notifyCancelRequest(c.env, 'rejected', {
+      requestId: open.id,
       docType, docNumber: doc.number, reason: reason.reason, companyId,
       requesterUserId: Number(open.requested_by) || null, requesterName: (open.requested_by_name as string | null) ?? null,
       actorUserId: actor.id, actorName: actor.name,
@@ -465,7 +468,7 @@ export const listCancelRequestsHandler = async (c: AnyCtx) => {
   const { data, error } = await scopeToCompany(q, c).order('requested_at', { ascending: false }).limit(500);
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   let rows = (data ?? []) as Array<{ doc_type: string; doc_key: string; requested_by?: number | null }>;
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
   if (scopeIds && rows.some((r) => r.doc_type === 'SO')) {
     const hu = c.get('houzsUser')?.id;
     const userIds = new Set(hu == null ? [] : await subtreeUserIds(c.env, Number(hu)));

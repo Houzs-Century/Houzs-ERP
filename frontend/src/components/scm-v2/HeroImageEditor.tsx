@@ -227,7 +227,7 @@ export function HeroImageEditor({
             aria-expanded={showSetup}
             className="text-[12px] font-semibold text-primary underline underline-offset-[3px] decoration-primary/40 hover:text-primary-ink hover:decoration-primary"
           >
-            Setup notes
+            Notes for IT
           </button>
           {onClose && (
             <button
@@ -403,16 +403,14 @@ export function HeroImageEditor({
               <ImageUp size={18} />
             </div>
             <div className="mt-2 text-[13.5px] font-bold text-ink">
-              Category hero not yet wired
+              Category picture is not set up yet
             </div>
             <p className="mt-1 max-w-[360px] text-[11.5px] leading-relaxed text-ink-muted">
-              Needs <span className="font-money text-accent">PUBLIC_ASSETS</span> R2
-              binding and the focal+alt meta endpoint. See{" "}
-              <span className="font-money">BACKEND-CHECKLIST · A2</span>.
+              This part is not set up yet. Ask IT to finish it.
             </p>
             <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
               <Button variant="primary" onClick={() => setShowSetup(true)}>
-                Setup notes
+                Notes for IT
               </Button>
               <Button
                 variant="secondary"

@@ -88,7 +88,7 @@ describe("OCR page", () => {
     expect(within(drawer).getByText("Line 1 Product code")).toBeTruthy();
     expect(within(drawer).getByRole("link", { name: "Open sales order" }).getAttribute("href")).toBe("/scm/sales-orders/SO-2609-001");
 
-    fireEvent.click(within(drawer).getByRole("button", { name: "Close drawer" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

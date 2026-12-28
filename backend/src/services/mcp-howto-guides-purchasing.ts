@@ -6,7 +6,7 @@ export const PURCHASING_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Create and confirm a purchase order (PO)",
     module: "Procurement > Purchase Orders",
-    keywords: ["purchase order", "PO", "new PO", "create PO", "confirm PO", "order from supplier", "buy stock", "采购单", "采购", "下采购单", "开PO", "订货", "pesanan belian", "buat PO", "beli stok"],
+    keywords: ["purchase order", "PO", "new PO", "create PO", "confirm PO", "PO price", "price on a PO", "price on a purchase order", "harga PO", "PO 价钱", "order from supplier", "buy stock", "采购单", "采购", "下采购单", "开PO", "订货", "pesanan belian", "buat PO", "beli stok"],
     purpose:
       "A purchase order is the buy-side document you send to a supplier. Use it whenever you need to order goods from a supplier, either for stock or to cover a sales order. A PO moves no stock at any status; stock only comes in when the goods are received on a Goods Receipt (GRN).",
     prerequisites: [
@@ -94,7 +94,7 @@ export const PURCHASING_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Create purchase orders from sales orders",
     module: "Procurement > Purchase Orders",
-    keywords: ["PO from SO", "convert sales order to PO", "transfer from sales order", "order for customer", "back to back", "SO转PO", "转采购单", "按订单采购", "采购", "pesanan belian dari pesanan jualan", "tukar SO ke PO"],
+    keywords: ["PO from SO", "PO from a sales order", "create a PO from a sales order", "PO dari SO", "buat PO dari SO", "SO to PO", "SO 去 PO", "从订单开采购单", "convert sales order to PO", "transfer from sales order", "order for customer", "back to back", "SO转PO", "转采购单", "按订单采购", "采购", "pesanan belian dari pesanan jualan", "tukar SO ke PO"],
     purpose:
       "Turns outstanding sales-order lines into PO lines, so each PO line stays linked to the customer order it buys for. Use it when goods must be ordered from a supplier to fulfil confirmed sales orders.",
     prerequisites: [
@@ -221,7 +221,7 @@ export const PURCHASING_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Create a purchase invoice from a Goods Receipt",
     module: "Procurement > Purchase Invoices",
-    keywords: ["purchase invoice", "PI", "supplier invoice", "bill GRN", "invoice from GRN", "AP", "采购发票", "供应商发票", "发票", "入账", "invois pembekal", "invois belian"],
+    keywords: ["supplier price", "supplier price wrong", "price after GRN", "harga lepas GRN", "purchase invoice", "PI", "supplier invoice", "bill GRN", "invoice from GRN", "AP", "采购发票", "供应商发票", "发票", "入账", "invois pembekal", "invois belian"],
     purpose:
       "A purchase invoice (PI) records the supplier's bill for goods received, and posting it books what the company owes the supplier (accounts payable). Use it when the supplier's invoice arrives for goods already received on a posted GRN.",
     prerequisites: [
@@ -400,7 +400,7 @@ export const PURCHASING_GUIDES: HowtoGuide[] = [
       { label: "To Warehouse *", required: true, format: "Warehouse dropdown", validation: "Required; the source is disabled in this list.", example: "PJ-SR" },
       { label: "Transfer Date *", required: true, format: "Date picker", validation: "Required.", example: "28/11/2026" },
       { label: "SKU *", required: true, format: "Type code", validation: "At least one line with SKU and qty above 0.", example: "CODY-(Q)" },
-      { label: "Variant bucket *", required: true, format: "Dropdown of the variants held at the source", validation: "Must be picked on every line ('Pick the variant bucket for every line').", example: "COVE-09" },
+      { label: "Variant *", required: true, format: "Dropdown of the variants held at the source", validation: "Must be picked on every line ('Pick the variant bucket for every line').", example: "COVE-09" },
       { label: "Qty *", required: true, format: "Whole number", validation: "Above 0; cannot exceed the Available shown, or the post fails and nothing moves.", example: "2" },
       { label: "Remarks", required: false, format: "Free text", validation: "Shown as Description 2.", example: "For PJ showroom display" },
       { label: "Notes", required: false, format: "Free text", validation: "Editable later at any status.", example: "Lorry WXY 1234" },
@@ -408,7 +408,7 @@ export const PURCHASING_GUIDES: HowtoGuide[] = [
     steps: [
       { text: "In the sidebar open Supply Chain > Warehouse > Transfers and click \"New Transfer\".", page: "/scm/stock-transfers", highlight: "New Transfer" },
       { text: "Pick \"From Warehouse *\" and \"To Warehouse *\" (they must differ), and set \"Transfer Date *\". Add \"Notes\" if useful.", page: "/scm/stock-transfers/new", highlight: "From Warehouse *" },
-      { text: "On the first Items line type the \"SKU *\", pick the \"Variant bucket *\" (the exact stock to move), check \"Available\", and type \"Qty *\". Add \"Remarks\" if needed.", page: "/scm/stock-transfers/new", highlight: "Variant bucket *" },
+      { text: "On the first Items line type the \"SKU *\", pick the \"Variant *\" (the exact stock to move), check \"Available\", and type \"Qty *\". Add \"Remarks\" if needed.", page: "/scm/stock-transfers/new", highlight: "Variant *" },
       { text: "Click \"Add line\" for more items.", page: "/scm/stock-transfers/new", highlight: "Add line" },
       { text: "Click \"Post Transfer\". The stock moves at once; the form locks and offers an Open button for the new transfer number and \"New stock transfer\" for the next one.", page: "/scm/stock-transfers/new", highlight: "Post Transfer" },
     ],

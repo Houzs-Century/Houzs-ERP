@@ -31,10 +31,10 @@ name: AutoCount pull sentinel (read-only)
 #
 # NOTE: scheduled runs only fire from the repo's DEFAULT branch. To try it on a
 # feature branch, use "Run workflow" (workflow_dispatch) and pick the branch.
+#
+# AutoCount was retired on 27 Dec 2026, so this runs by hand only.
 
 on:
-  schedule:
-    - cron: "37 */6 * * *" # four times a day, off the hour so it does not pile onto :00 jobs
   workflow_dispatch:
 
 concurrency:
@@ -60,7 +60,7 @@ jobs:
       # checker nobody runs is not a checker, and these thresholds are the only
       # part of a sentinel that CAN be proved without a production database.
       - name: Test the sentinel's own rules
-        run: node --test scripts/lib/autocount-pull-rules.test.mjs
+        run: npx vitest run --config vitest.light.config.mts scripts/lib/autocount-pull-rules.test.mjs
       - run: node scripts/autocount-pull-sentinel.mjs
         env:
           # Same precedence as do-link-sentinel.yml: the dedicated secret wins if

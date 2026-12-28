@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { diffFields, type FieldChange } from './so-audit';
 import { resolveCallerStaffId } from './salesScope';
 import { isMissingRpc, isUnsupportedTransactionRpc } from './rpc-missing';
-import { auditActorLabel, auditSessionFor, scmAuditSessionColumns } from '../../services/audit-session';
+import { auditActorLabel, auditSessionFor, auditUserFor, scmAuditSessionColumns } from '../../services/audit-session';
 
 export { diffFields };
 export type { FieldChange };
@@ -54,13 +54,15 @@ export const ENTITY_TYPES = [
   'RECEIPT',
   'DEBTOR_RECEIPT',
   'DS_NUMBER',
+  /* The customer details of one official receipt (owner 2026-12-28), keyed by its row id. */
+  'OFFICIAL_RECEIPT',
 ] as const;
 export type EntityType = (typeof ENTITY_TYPES)[number];
 
 /** Trails of the books' own documents: read behind the accounting area, like the documents themselves (security audit ERP-22). */
 export const FINANCE_AUDIT_ENTITY_TYPES: readonly EntityType[] = [
   'PAYMENT_VOUCHER', 'CREDIT_NOTE', 'COMMISSION_MONTH', 'OPENING_BALANCE', 'GL_ACCOUNT',
-  'DAILY_BANK_START', 'DAILY_BANK_RECEIPT', 'DAILY_BANK_SKIP',
+  'DAILY_BANK_START', 'DAILY_BANK_RECEIPT', 'DAILY_BANK_SKIP', 'OFFICIAL_RECEIPT',
 ];
 
 export function isEntityType(v: unknown): v is EntityType {
@@ -163,6 +165,7 @@ export async function recordEntityAudit(
     }
 
     const session = auditSessionFor(sb);
+    const userId = auditUserFor(sb) ?? session?.impersonatorId ?? args.actor?.id ?? null;
     const actorName = auditActorLabel(args.actor?.name ?? args.actor?.email ?? null, session);
 
     const { error } = await sb.from('entity_audit_log').insert({
@@ -173,6 +176,7 @@ export async function recordEntityAudit(
       action:              args.action,
       actor_id:            actorId,
       actor_name_snapshot: actorName,
+      ...(userId != null ? { actor_user_id: userId } : {}),
       field_changes:       args.fieldChanges ?? [],
       status_snapshot:     args.statusSnapshot ?? null,
       source:              args.source ?? 'web',

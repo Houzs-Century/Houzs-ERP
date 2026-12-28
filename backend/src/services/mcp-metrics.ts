@@ -293,6 +293,13 @@ const stem = (w: string) => w.replace(/ies$/, "y").replace(/(x|z|ch|sh|ss)es$/, 
 
 /** Chinese phrasing read into the registry's English words, longest first. */
 export const ZH_TERMS: [RegExp, string][] = [
+  [/营业收入/g, " revenue "],
+  [/\bhasil jualan\b|\bpendapatan\b|\bhasil(?= (bulan|hari|minggu|tahun))/gi, " revenue "],
+  [/\bjualan\b/gi, " sales "],
+  [/\bbulan ini\b/gi, " this month "],
+  [/\bhari ini\b/gi, " today "],
+  [/\bminggu ini\b/gi, " this week "],
+  [/\btahun ini\b/gi, " this year "],
   [/逾期采购订?单|过期采购订?单|采购订?单(已经)?(逾期|过期)/g, " overdue purchase orders "],
   [/逾期销售订?单|逾期订单/g, " overdue sales orders "],
   [/采购订?单/g, " purchase orders "],
@@ -532,8 +539,24 @@ export const DOC_NUMBER = /\b(?=[A-Z0-9-]*[A-Z])[A-Z0-9]{2,}(?:-[A-Z0-9]+)*-\d{3
 /** metric_definition's answer for a question about one record. */
 export const DETAIL_ANSWER = "That asks about one record, not a company figure: look it up with search, then fetch or erp_get. It is not a metric.";
 
-/** metric_definition's answer, the log note (no-guide = unanswered) and the logged target. */
-export function metricDefinition(args: Record<string, unknown>): { body: Obj; note: string; target: string } {
+const REVENUE_WORD = /\b(revenues?|turnover|pendapatan|hasil)\b|营收|营业额|营业收入/i;
+const NET_REVENUE = /\bnet (revenues?|turnover)\b/i;
+const NOT_A_WHOLE_MONTH = /\b(today|todays|yesterday|week|weekly|day|daily|pos|booth|per|by|each|outlets?|showrooms?|stores?|branch(es)?|brands?|salesperson|salespeople|hari|minggu|semalam|cawangan|setiap)\b|今天|今日|昨天|昨日|每天|每日|周|星期|门店|分店|展厅|店|品牌|销售员|业务员|各|每个/i;
+const SAYS_WHICH = /\bsales?\b|\bbooks?\b|\bbooked\b|\borders?\b|\bposted\b|销售|订单|账上|入账/i;
+
+/** "Revenue" / "turnover" alone names two figures here: orders taken and sales posted in the books. The booked one is offered only to a person who may read it. */
+export function revenueReading(question: string, hits: readonly Metric[], booksReadable: boolean): { say: string; metrics: Metric[] } | null {
+  const taken = metricById("erp.sales.amount_rm");
+  const booked = metricById("erp.pnl.sales_rm");
+  if (!taken || !booked || !(hits[0]?.id === taken.id || (NET_REVENUE.test(question) && hits.includes(taken))) || !REVENUE_WORD.test(question) || SAYS_WHICH.test(question)) return null;
+  if (NOT_A_WHOLE_MONTH.test(question)) return { metrics: [taken], say: "Give sales orders taken (sales_summary, outlet_sales or pos_sales) and say that is what it is. Revenue posted in the books is only for whole months of the whole company, so it cannot answer this." };
+  return booksReadable
+    ? { metrics: [taken, booked], say: "Revenue can mean two figures here. Give sales orders taken (sales_summary) and say that is what it is. Then say that sales posted in the books (company_report, profitAndLoss.salesRm) is a different figure, provisional until finance has posted the month, and offer it." }
+    : { metrics: [taken], say: "Revenue can mean two figures here. Give sales orders taken (sales_summary) and say that is what it is. Revenue posted in the books needs finance access; say that, never estimate it." };
+}
+
+/** metric_definition's answer, the log note (no-guide = unanswered) and the logged target. A caller that does not say is treated as a person who may not read the books. */
+export function metricDefinition(args: Record<string, unknown>, booksReadable = false): { body: Obj; note: string; target: string } {
   const id = typeof args.id === "string" ? args.id.trim() : "";
   const question = typeof args.question === "string" ? args.question.trim().slice(0, 300) : "";
   if (id) {
@@ -561,6 +584,8 @@ export function metricDefinition(args: Record<string, unknown>): { body: Obj; no
   }
   const hits = question ? matchMetrics(question) : null;
   if (hits) {
+    const two = revenueReading(question, hits, booksReadable);
+    if (two) return { body: { system: SYSTEM_NAME, matched: true, ambiguous: two.say, metrics: two.metrics.map(full) }, note: "", target: `metric?${redactQuestion(question)}` };
     if (hits.length) return { body: { system: SYSTEM_NAME, matched: true, metrics: hits.slice(0, 5).map(full) }, note: "", target: `metric?${redactQuestion(question)}` };
     return notDefined();
   }

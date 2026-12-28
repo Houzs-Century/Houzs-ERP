@@ -49,7 +49,7 @@ const UNPICKED = '__UNPICKED__';
 
 const LINE_COLUMNS: ReadonlyArray<{ label: string; right?: boolean }> = [
   { label: 'SKU *' },
-  { label: 'Variant bucket *' },
+  { label: 'Variant *' },
   { label: 'Available', right: true },
   { label: 'Qty *', right: true },
   { label: 'Rack at destination' },
@@ -130,7 +130,7 @@ function TransferLineRow({
                 : !line.itemCode ? 'Pick SKU first'
                 : bucketsQ.isLoading ? 'Loading…'
                 : variantBuckets.length === 0 ? 'No stock at source'
-                : 'Pick variant / bucket…'}
+                : 'Pick variant…'}
             </option>
             {variantBuckets.map((v) => (
               <option key={v.variantKey || '__plain__'} value={v.variantKey}>
@@ -284,7 +284,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
     if (!canSave) {
       notify({
         title: needsBucket
-          ? 'Pick the variant bucket for every line — that is the exact stock the transfer moves.'
+          ? 'Pick the variant for every line — that is the exact stock the transfer moves.'
           : needsDelivery === null
             ? 'Choose whether this transfer needs a lorry.'
             : 'Pick From + To warehouses (they must differ unless every line gets a DS number), date, and at least one valid line.',
@@ -508,9 +508,9 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
             }}>
               <AlertTriangle size={16} strokeWidth={1.75} style={{ flexShrink: 0, marginTop: 2 }} />
               <span>
-                <strong>Pick the variant bucket on every line.</strong>
+                <strong>Pick the variant on every line.</strong>
                 {' '}That is the exact stock (fabric / height / special) the transfer moves —
-                a transfer with no bucket would desync stock and MRP.
+                a transfer without a variant would leave the stock and the purchase planning wrong.
               </span>
             </div>
           )}

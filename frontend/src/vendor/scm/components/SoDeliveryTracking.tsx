@@ -5,8 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { APIProvider, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { ChevronDown, Map as MapIcon, RefreshCw, Truck, X } from "lucide-react";
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
+import { useIsDarkTheme } from "../../../lib/theme";
+import { DARK_MAP_STYLES, NIGHT_LAND } from "../lib/fleet-map-view";
 import { LORRY_BOX_PX, lorryBoxUrl, lorryBoxView, lorryTagText } from "../lib/lorry-icon";
-import { FLEET_LINE, dashOf, type LineStyle } from "../lib/last-mile-map-model";
+import { FLEET_LINE, dashOf, type FleetTheme, type LineStyle } from "../lib/last-mile-map-model";
 import { fmtTime, todayMY } from "../../../../../shared/src/vendor/shared/format";
 import {
   DIRECTIONS_POLL_MS, STALE_AFTER_MIN, aboutDuration, arrivalMinutes, closedLine, minutesSince,
@@ -18,9 +20,14 @@ import { TrackProgress } from "./TrackProgress";
 
 const MAPS_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? "";
 const TEAL = "rgb(22,105,95)";
+const TEAL_TEXT = "var(--hz-dk-primary-ink, rgb(22,105,95))";
+const MUTED_TEXT = "var(--hz-dk-ink-secondary, rgb(65,69,57))";
 const AMBER = "rgb(161,106,46)";
 const BLUE = "#2563eb";
 const MAX_FIT_ZOOM = 16;
+const NIGHT_STOP = "#0d1613";
+const DAY_STYLES: google.maps.MapTypeStyle[] = [];
+const NIGHT_STYLES: google.maps.MapTypeStyle[] = DARK_MAP_STYLES;
 
 type Road = { legSeconds: number[]; meters: number; path: MapPoint[]; at: number };
 
@@ -97,10 +104,10 @@ const FADED_LINE = 0.1;
 const FADED_MARK = 0.35;
 const PAN_MIDDLE = 0.5;
 
-function fleetLine(map: google.maps.Map, path: MapPoint[], color: string, style: LineStyle, z: number, alpha: number): google.maps.Polyline[] {
+function fleetLine(map: google.maps.Map, path: MapPoint[], color: string, style: LineStyle, z: number, alpha: number, theme: FleetTheme): google.maps.Polyline[] {
   const under = style.dashed ? [] : [
-    new google.maps.Polyline({ path, map, clickable: false, strokeColor: color, strokeOpacity: FLEET_LINE.glowOpacity.day * alpha, strokeWeight: style.weight + FLEET_LINE.glowExtra, zIndex: z - 2 }),
-    new google.maps.Polyline({ path, map, clickable: false, strokeColor: FLEET_LINE.casing.day, strokeOpacity: FLEET_LINE.casingOpacity * alpha, strokeWeight: style.weight + FLEET_LINE.casingExtra, zIndex: z - 1 }),
+    new google.maps.Polyline({ path, map, clickable: false, strokeColor: color, strokeOpacity: FLEET_LINE.glowOpacity[theme] * alpha, strokeWeight: style.weight + FLEET_LINE.glowExtra, zIndex: z - 2 }),
+    new google.maps.Polyline({ path, map, clickable: false, strokeColor: FLEET_LINE.casing[theme], strokeOpacity: FLEET_LINE.casingOpacity * alpha, strokeWeight: style.weight + FLEET_LINE.casingExtra, zIndex: z - 1 }),
   ];
   const d = dashOf(style.weight);
   const dash = { icon: { path: d.path, strokeColor: color, strokeOpacity: style.opacity * alpha, scale: d.scale }, offset: "0", repeat: `${d.repeatPx}px` };
@@ -123,6 +130,7 @@ function LorryLayer({ l, faded, onPick }: { l: MapLorry; faded: boolean; onPick:
   const road = useRoad(l.d, l.live, l.stale);
   const route = l.stale ? null : road.data?.path ?? null;
   const { live, color, stale } = l;
+  const night = useIsDarkTheme();
   const plate = l.d.lorry?.plate ?? null;
   useEffect(() => {
     if (!map || typeof google === "undefined") return;
@@ -131,11 +139,12 @@ function LorryLayer({ l, faded, onPick }: { l: MapLorry; faded: boolean; onPick:
     const alpha = faded ? FADED_LINE : 1;
     const z = faded ? -50 : 0;
     const markOpacity = faded ? FADED_MARK : 1;
-    if (live.driven.length >= 2) objs.push(...fleetLine(map, live.driven, color, FLEET_LINE.driven, 110 + z, alpha));
-    if (route && route.length >= 2) objs.push(...fleetLine(map, route, color, FLEET_LINE.toGo, 100 + z, alpha));
+    const theme = night ? "night" : "day";
+    if (live.driven.length >= 2) objs.push(...fleetLine(map, live.driven, color, FLEET_LINE.driven, 110 + z, alpha, theme));
+    if (route && route.length >= 2) objs.push(...fleetLine(map, route, color, FLEET_LINE.toGo, 100 + z, alpha, theme));
     live.earlier.forEach((e, i) => {
       if (!e.point) return;
-      objs.push(new google.maps.Marker({ position: e.point, map, opacity: markOpacity, zIndex: 900 + z, title: "Stop before yours", icon: { path: google.maps.SymbolPath.CIRCLE, scale: 10, fillColor: "#ffffff", fillOpacity: 1, strokeColor: color, strokeWeight: 3 }, label: { text: String(i + 1), color, fontWeight: "bold", fontSize: "11px" } }));
+      objs.push(new google.maps.Marker({ position: e.point, map, opacity: markOpacity, zIndex: 900 + z, title: "Stop before yours", icon: { path: google.maps.SymbolPath.CIRCLE, scale: 10, fillColor: night ? NIGHT_STOP : "#ffffff", fillOpacity: 1, strokeColor: color, strokeWeight: 3 }, label: { text: String(i + 1), color: night ? "#ffffff" : color, fontWeight: "bold", fontSize: "11px" } }));
     });
     if (live.customer) objs.push(new google.maps.Marker({ position: live.customer, map, zIndex: 1000, title: "Customer", icon: circle(TEAL, 11) }));
     if (live.position) {
@@ -143,7 +152,9 @@ function LorryLayer({ l, faded, onPick }: { l: MapLorry; faded: boolean; onPick:
       const tag = lorryTagText(plate ?? "Lorry", live.position.recordedAt, off ? "off" : "live", Date.now());
       const lorry = new google.maps.Marker({
         position: { lat: live.position.lat, lng: live.position.lng }, map, opacity: markOpacity, zIndex: 2000 + z, title: tag, clickable: onPick != null,
-        label: { text: tag, color: off ? "#4b5563" : color, fontWeight: "600", fontSize: "11px", className: "map-halo-label" },
+        label: night
+          ? { text: tag, color: off ? "#9aa7a2" : "#ffffff", fontWeight: "600", fontSize: "11px", className: "map-halo-label-night" }
+          : { text: tag, color: off ? "#4b5563" : color, fontWeight: "600", fontSize: "11px", className: "map-halo-label" },
         icon: {
           url: lorryBoxUrl(color, live.position.heading, off ? "off" : "moving", lorryBoxView(live.position.heading), false),
           scaledSize: new google.maps.Size(LORRY_BOX_PX.w, LORRY_BOX_PX.h),
@@ -155,7 +166,7 @@ function LorryLayer({ l, faded, onPick }: { l: MapLorry; faded: boolean; onPick:
       objs.push(lorry);
     }
     return () => { for (const h of heard) h.remove(); for (const o of objs) o.setMap(null); };
-  }, [map, live, plate, color, stale, route, faded, onPick]);
+  }, [map, live, plate, color, stale, route, faded, onPick, night]);
   return null;
 }
 
@@ -198,14 +209,14 @@ function Legend({ earlier, color }: { earlier: boolean; color: string }) {
     <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-muted">
       {item(<span className="inline-block h-[4px] w-4 rounded" style={{ background: color }} />, "Driven today")}
       {item(<span className="inline-block h-[3px] w-4" style={{ backgroundImage: `repeating-linear-gradient(90deg, ${color} 0 5px, transparent 5px 8px)` }} />, "Planned route")}
-      {earlier ? item(<span className="inline-block h-2.5 w-2.5 rounded-full border-2 bg-white" style={{ borderColor: color }} />, "Stop before yours") : null}
+      {earlier ? item(<span className="inline-block h-2.5 w-2.5 rounded-full border-2 bg-surface" style={{ borderColor: color }} />, "Stop before yours") : null}
     </div>
   );
 }
 
 function Status({ live, stale, road, nowMs, short, head }: { live: LiveDo; stale: boolean; road: ReturnType<typeof useRoad>; nowMs: number; short: boolean; head: boolean }) {
   const label = !head ? null : <div className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.18em] text-ink-muted">Estimated arrival</div>;
-  const big = (t: string, muted = false) => !head ? null : <div className="mt-0.5 text-[24px] font-bold" style={{ color: muted ? "rgb(65,69,57)" : TEAL }}>{t}</div>;
+  const big = (t: string, muted = false) => !head ? null : <div className="mt-0.5 text-[24px] font-bold" style={{ color: muted ? MUTED_TEXT : TEAL_TEXT }}>{t}</div>;
   const posAge = live.position ? minutesSince(live.position.recordedAt, nowMs) : 0;
   if (stale) {
     return (
@@ -272,7 +283,7 @@ function SheetRow({ l, many, nowMs, faded, picked, onPick }: { l: MapLorry; many
           aria-pressed={picked}
           onClick={onPick ?? undefined}
           className="mb-1 flex min-h-[44px] w-full cursor-pointer items-center gap-2 rounded-md px-1.5 text-left text-[12px] font-semibold text-ink"
-          style={{ background: picked ? "rgb(241,245,249)" : undefined }}
+          style={{ background: picked ? "var(--hz-dk-surface-2, rgb(241,245,249))" : undefined }}
         >
           <span className="inline-block h-2.5 w-2.5 flex-none rounded-full" style={{ background: l.color }} />
           <span className="min-w-0 flex-1 truncate">{[l.d.doNumber ?? "DO", l.d.lorry?.plate ? `Lorry ${l.d.lorry.plate}` : null].filter(Boolean).join(" · ")}</span>
@@ -292,6 +303,7 @@ function FullMap({ docNo, dos, parcels, nowMs, onClose }: { docNo: string; dos: 
       const live = driven ? { ...d.live!, driven } : d.live!;
       return { d, live, stale: isStale(live, nowMs), color: LORRY_COLORS[i % LORRY_COLORS.length] };
     }), [dos, tracked.data, nowMs]);
+  const night = useIsDarkTheme();
   const many = lorries.length > 1;
   const one = lorries.length === 1 ? lorries[0] : null;
   const [picked, setPicked] = useState<string | null>(null);
@@ -306,33 +318,33 @@ function FullMap({ docNo, dos, parcels, nowMs, onClose }: { docNo: string; dos: 
   const center = first ? { lat: first.lat, lng: first.lng } : { lat: 3.139, lng: 101.6869 };
   const age = one?.live.position ? minutesSince(one.live.position.recordedAt, nowMs) : 0;
   return createPortal(
-    <div role="dialog" aria-label={`Map for ${docNo}`} className="fixed inset-0 z-[1000] flex flex-col bg-white">
+    <div role="dialog" aria-label={`Map for ${docNo}`} className="fixed inset-0 z-[1000] flex flex-col bg-surface text-ink">
       <div className="flex h-16 flex-none items-center gap-2.5 border-b border-border px-3">
-        <button type="button" aria-label="Close map" onClick={onClose} className="flex h-9 w-9 flex-none items-center justify-center rounded-full border border-border bg-white"><X size={18} /></button>
+        <button type="button" aria-label="Close map" onClick={onClose} className="flex h-9 w-9 flex-none items-center justify-center rounded-full border border-border bg-surface"><X size={18} /></button>
         <div className="min-w-0">
           <div className="flex items-center gap-2"><span className="text-[15px] font-bold text-ink">{docNo}</span>{one ? <Chip k={chipOf(one.d)} /> : null}</div>
           {sub ? <div className="truncate text-[12px] text-ink-muted">{sub}</div> : null}
         </div>
       </div>
       <div className="relative min-h-0 flex-1">
-        <Map defaultCenter={center} defaultZoom={12} gestureHandling="greedy" disableDefaultUI keyboardShortcuts={false} style={{ width: "100%", height: "100%" }}>
+        <Map defaultCenter={center} defaultZoom={12} gestureHandling="greedy" disableDefaultUI keyboardShortcuts={false} styles={night ? NIGHT_STYLES : DAY_STYLES} {...(night ? { backgroundColor: NIGHT_LAND } : {})} style={{ width: "100%", height: "100%" }}>
           {lorries.map((l) => <LorryLayer key={l.d.doId} l={l} faded={isFaded(l.d.doId)} onPick={many ? pickers.get(l.d.doId) ?? null : null} />)}
           <FitAll lorries={lorries} />
           <PanToPicked at={panTarget} />
         </Map>
         {one ? (
-          <span className="absolute left-3 top-3 rounded-full border bg-white px-2 py-0.5 text-[11px] font-semibold" style={{ color: one.stale ? "rgb(65,69,57)" : TEAL, borderColor: one.stale ? "rgb(208,212,204)" : "rgb(170,205,199)" }}>
+          <span className="absolute left-3 top-3 rounded-full border bg-surface px-2 py-0.5 text-[11px] font-semibold" style={{ color: one.stale ? MUTED_TEXT : TEAL_TEXT, borderColor: one.stale ? "var(--hz-dk-border, rgb(208,212,204))" : "var(--hz-dk-border, rgb(170,205,199))" }}>
             {one.stale ? `${age} min ago` : [one.d.lorry?.plate ?? null, `${age} min ago`].filter(Boolean).join(" · ")}
           </span>
         ) : null}
       </div>
-      <div className="relative -mt-4 flex max-h-[45%] flex-none flex-col rounded-t-2xl bg-white px-4 pb-4 pt-2.5" style={{ boxShadow: "0 -2px 12px rgba(0,0,0,0.12)", paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
+      <div className="relative -mt-4 flex max-h-[45%] flex-none flex-col rounded-t-2xl bg-surface px-4 pb-4 pt-2.5" style={{ boxShadow: "0 -2px 12px rgba(0,0,0,0.12)", paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
         <div className="mx-auto mb-2.5 h-1 w-9 flex-none rounded bg-border" />
         <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto overflow-x-hidden pr-2">
           {lorries.map((l) => <SheetRow key={l.d.doId} l={l} many={many} nowMs={nowMs} faded={isFaded(l.d.doId)} picked={picked === l.d.doId} onPick={pickers.get(l.d.doId) ?? null} />)}
           <ParcelsNotOnMap parcels={parcels} />
         </div>
-        <Legend earlier={lorries.some((l) => !l.stale && l.live.earlier.length > 0)} color={one ? one.color : "#4b5563"} />
+        <Legend earlier={lorries.some((l) => !l.stale && l.live.earlier.length > 0)} color={one ? one.color : "var(--hz-dk-ink-secondary, #4b5563)"} />
       </div>
     </div>,
     document.body,
@@ -366,7 +378,7 @@ function RowEta({ d, live, nowMs }: { d: TrackedDo; live: LiveDo; nowMs: number 
   } else if (live.customer && !road.isError) big = "…";
   return (
     <div className="flex-none text-right">
-      <div className="text-[17px] font-bold leading-tight" style={{ color: muted ? "rgb(65,69,57)" : TEAL }}>{big}</div>
+      <div className="text-[17px] font-bold leading-tight" style={{ color: muted ? MUTED_TEXT : TEAL_TEXT }}>{big}</div>
       {small ? <div className="text-[11px] text-ink-muted">{small}</div> : null}
     </div>
   );
@@ -384,7 +396,7 @@ function DoDetail({ d, nowMs, today, mapsOk }: { d: TrackedDo; nowMs: number; to
   if (!live) body = <div className="text-[13px] text-ink-secondary">{closedLine(d, today)}</div>;
   else if (!live.position) {
     body = (
-      <div className="rounded-md border px-3 py-2.5 text-[13px] text-ink-secondary" style={{ background: "rgb(246,241,233)", borderColor: "rgb(229,214,190)" }}>
+      <div className="rounded-md border px-3 py-2.5 text-[13px] text-ink-secondary" style={{ background: "var(--hz-dk-warning-bg, rgb(246,241,233))", borderColor: "var(--hz-dk-warning-line, rgb(229,214,190))" }}>
         <b className="font-semibold text-ink">Arriving soon.</b> The lorry’s live position is not available right now. This section updates by itself.
       </div>
     );
@@ -410,7 +422,7 @@ function DoRow({ d, color, icon, nowMs, today, mapsOk, first, expanded, onToggle
         {color ? <span className="inline-block h-2.5 w-2.5 flex-none rounded-full" style={{ background: color }} /> : null}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[14px] font-semibold" style={{ color: TEAL }}>{d.doNumber ?? "DO"}</span>
+            <span className="text-[14px] font-semibold" style={{ color: TEAL_TEXT }}>{d.doNumber ?? "DO"}</span>
             <Chip k={chipOf(d)} />
           </div>
           <div className="mt-1 truncate text-[12px] text-ink-muted">{rowLine(d, today)}</div>

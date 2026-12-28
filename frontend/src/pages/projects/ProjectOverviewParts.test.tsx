@@ -3,6 +3,7 @@
    P&L above shows it too — and says what is wrong; only none at all is
    "missing". */
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 const book = (id: number, name: string, rental: number, soSen: number) => ({
@@ -28,11 +29,16 @@ vi.mock("../../hooks/useQuery", () => ({
 }));
 
 vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ user: null }) }));
-import { ProjectDataGapsPanel } from "./ProjectOverviewParts";
+import { ProjectDataGapsPanel, type BooksTab } from "./ProjectOverviewParts";
+
+function Books() {
+  const [tab, setTab] = useState<BooksTab>("daily");
+  return <ProjectDataGapsPanel tab={tab} onTab={setTab} onOpen={() => {}} />;
+}
 
 describe("Books not complete — Rental missing or no sales", () => {
   it("a rental below zero shows its figure and says so; none at all is missing; keyed with no sales says that", () => {
-    render(<ProjectDataGapsPanel onOpen={() => {}} />);
+    render(<Books />);
     fireEvent.click(screen.getByRole("button", { name: /Rental missing or no sales/ }));
     expect(screen.queryByText("JOHOR [ERGOTEX] SOLO @ SUNWAY KLUANG MALL")).toBeNull();
     const row = (name: string) => (screen.getByText(name).closest("tr") as HTMLTableRowElement).textContent;
@@ -42,7 +48,7 @@ describe("Books not complete — Rental missing or no sales", () => {
     expect(negative).toContain("Rental below zero");
     fireEvent.click(screen.getByRole("button", { name: "Show removed (1)" }));
     expect(row("JOHOR [ERGOTEX] SOLO @ SUNWAY KLUANG MALL")).toContain("missing");
-    expect(row("JOHOR [ERGOTEX] SOLO @ SUNWAY KLUANG MALL")).toContain("No rental keyed");
-    expect(row("PULAU PINANG [ZANOTTI] BIGHOME @ SETIA SPICE CONVENTION CENTRE")).toContain("Rental keyed, no sales");
+    expect(row("JOHOR [ERGOTEX] SOLO @ SUNWAY KLUANG MALL")).toContain("No rental typed");
+    expect(row("PULAU PINANG [ZANOTTI] BIGHOME @ SETIA SPICE CONVENTION CENTRE")).toContain("Rental typed, no sales");
   });
 });

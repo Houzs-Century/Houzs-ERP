@@ -124,3 +124,6 @@ export function countByCategory(rows: readonly CategoryProductRow[]): CategoryCo
  *  a code no product carries simply matches nothing. */
 export const pickedCategories = (v: unknown): string[] =>
   Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && /^[A-Z][A-Z0-9_]{1,29}$/.test(x)))] : [];
+
+/** What a save makes of the pick-list setting: left out means "keep it", never "sell everything". */
+export const catalogScopeSent = (v: unknown): "ALL" | "PICK" | undefined => (v === undefined ? undefined : v === "PICK" ? "PICK" : "ALL");

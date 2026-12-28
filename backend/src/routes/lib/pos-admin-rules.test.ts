@@ -1,7 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { countByCategory, hasSellingPrice, isPosCashierPin, nextCode, parseImportRow, pickedCategories, posEventStatus } from "./pos-admin-rules";
+import { catalogScopeSent, countByCategory, hasSellingPrice, isPosCashierPin, nextCode, parseImportRow, pickedCategories, posEventStatus } from "./pos-admin-rules";
 
 describe("pos-admin-rules", () => {
+  test("a save that leaves the pick-list setting out keeps it", () => {
+    expect([undefined, "PICK", "ALL", null].map(catalogScopeSent)).toEqual([undefined, "PICK", "ALL", "ALL"]);
+  });
   test("a PIN is 4 to 6 digits", () => {
     expect(isPosCashierPin("1234")).toBe(true);
     expect(isPosCashierPin("123456")).toBe(true);

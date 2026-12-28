@@ -184,7 +184,7 @@ export function TeamMailboxesV2() {
         render: (r) => {
           if (r.orphaned)
             return (
-              <span className="truncate text-[12px] text-err">
+              <span className="truncate text-[12px] text-err max-sm:whitespace-normal">
                 {r.member
                   ? `${r.member.name || r.member.email} was disabled — mailbox is still receiving mail`
                   : "Assigned member no longer exists — mailbox is still receiving mail"}
@@ -194,10 +194,10 @@ export function TeamMailboxesV2() {
             const node = deptNode(r);
             return node ? (
               <span className="truncate text-[12px] text-ink-secondary">
-                {node.dept.name} · {node.counts.visible} people (synced with department)
+                {node.dept.name} · {node.counts.visible} people (follows the department)
               </span>
             ) : (
-              <span className="truncate text-[12px] text-err">
+              <span className="truncate text-[12px] text-err max-sm:whitespace-normal">
                 {r.assignedDept} · not linked to the Org Chart, pick its department
               </span>
             );
@@ -379,8 +379,8 @@ export function TeamMailboxesV2() {
               </div>
             ))}
             <p className="mb-0 mt-1 text-[11.5px] leading-relaxed text-ink-muted">
-              Mail arrives through the read-only sync — creating a mailbox here
-              registers it in the ERP; the address itself is provisioned in Google
+              Mail comes in by itself and is only read here — creating a mailbox here
+              registers it in the ERP; the address itself is made in Google
               Workspace.
             </p>
           </div>

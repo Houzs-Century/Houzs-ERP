@@ -335,7 +335,7 @@ export const MODULES: ModuleOverview[] = [
     sidebar: "Change Log",
     keywords: ["change log", "what changed", "release notes", "更新日志", "log perubahan"],
     purpose: "What changed in the ERP and when.",
-    keyPages: [{ path: "/change-log", label: "Change Log", what: "The list of ERP changes." }],
+    keyPages: [{ path: "/change-log", label: "Change Log", what: "The list of ERP changes: everybody's for a Super Admin, otherwise your own." }],
     users: "Admins and managers.",
     connects: ["Stands alone."],
   },

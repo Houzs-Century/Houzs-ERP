@@ -17,7 +17,7 @@
 //     rows about the order itself carry none, and older rows read NULL.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { auditActorLabel, auditSessionFor, scmAuditSessionColumns } from '../../services/audit-session';
+import { auditActorLabel, auditSessionFor, auditUserFor, scmAuditSessionColumns } from '../../services/audit-session';
 
 export type FieldChange = {
   field: string;
@@ -69,6 +69,7 @@ export async function recordSoAudit(
     } catch {
     }
 
+    const userId = auditUserFor(sb);
     actorName = auditActorLabel(actorName, session);
     const { error } = await sb.from('mfg_so_audit_log').insert({
       so_doc_no:           args.docNo,
@@ -76,6 +77,7 @@ export async function recordSoAudit(
       action:              args.action,
       actor_id:            args.actorId ?? null,
       actor_name_snapshot: actorName,
+      ...(userId != null ? { actor_user_id: userId } : {}),
       field_changes:       args.fieldChanges ?? [],
       status_snapshot:     args.statusSnapshot ?? null,
       source:              args.source ?? 'web',

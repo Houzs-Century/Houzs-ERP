@@ -1,15 +1,25 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 
 const { api } = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }));
 vi.mock("../api/client", () => ({ api }));
 
-import { BRIEF_TIMES, BriefEmails, type BriefView } from "./AiConnectorBrief";
+import { BRIEF_TIMES, BriefEmails, type BriefContent, type BriefView } from "./AiConnectorBrief";
 
-const THRESHOLDS = { soOverdueMinRm: 5000, poOverdueMinRm: 5000, newlyOverdueDays: 2, slaNewlyPastHours: 24, stockNegative: true, repeatAfterDays: 7, maxLinesPerEmail: 15, batchPerRun: 10, runBudgetMs: 120000 };
+const BRIEF: BriefContent = {
+  today: "2026-11-27",
+  items: 1,
+  waiting: [],
+  sections: [{ title: "Your sales orders due", count: 1, extra: "1 overdue", note: "", lines: [{ label: "SO-1", path: "/scm/sales-orders/SO-1", text: "Lim", overdue: true }], listPath: null }],
+  gaps: [],
+  notes: ["You don't have access to service cases."],
+};
+const mount = (url = "/ai-connector") => render(<MemoryRouter initialEntries={[url]}><BriefEmails /></MemoryRouter>);
+
+const THRESHOLDS = { soOverdueMinRm: 5000, poOverdueMinRm: 5000, newlyOverdueDays: 2, slaNewlyPastHours: 24, stockNegative: true, repeatAfterDays: 7, maxLinesPerCheck: 15, batchPerRun: 10, runBudgetMs: 120000 };
 const view = (over: Partial<BriefView> = {}): BriefView => ({
   allowed: true,
-  email: "owner@erp.test",
   prefs: { briefEnabled: false, time: "08:00", days: "weekdays", alertsEnabled: false },
   lastBriefDay: null,
   schedule: { brief: "Checked every 15 minutes.", alerts: "Checked every 30 minutes." },
@@ -17,16 +27,15 @@ const view = (over: Partial<BriefView> = {}): BriefView => ({
 });
 
 beforeEach(() => {
-  api.get.mockResolvedValue(view());
+  api.get.mockImplementation(async (p: string) => (p.endsWith("/now") ? BRIEF : view()));
   api.put.mockImplementation(async (_p: string, body: BriefView["prefs"]) => view({ prefs: body }));
-  api.post.mockResolvedValue({ ok: true, sentTo: "owner@erp.test", items: 3 });
 });
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
 
-describe("AI Connector: email me (brief + alerts)", () => {
+describe("AI Connector: brief and alerts in the app", () => {
   it("offers every quarter hour of the day", () => {
     expect(BRIEF_TIMES).toHaveLength(96);
     expect(BRIEF_TIMES[32]).toBe("08:00");
@@ -34,8 +43,8 @@ describe("AI Connector: email me (brief + alerts)", () => {
   });
 
   it("opts in with a time and days, and saves only what changed", async () => {
-    render(<BriefEmails />);
-    const brief = (await screen.findByRole("checkbox", { name: "Morning brief email" })) as HTMLInputElement;
+    mount();
+    const brief = (await screen.findByRole("checkbox", { name: "Morning brief" })) as HTMLInputElement;
     expect(brief.checked).toBe(false);
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(brief);
@@ -46,23 +55,33 @@ describe("AI Connector: email me (brief + alerts)", () => {
     expect(await screen.findByText("Saved.")).toBeTruthy();
   });
 
-  it("sends a test brief and shows a refusal in plain words", async () => {
-    render(<BriefEmails />);
-    fireEvent.click(await screen.findByRole("button", { name: "Send me a test brief now" }));
-    expect(await screen.findByText("Test brief sent to owner@erp.test.")).toBeTruthy();
-    api.post.mockRejectedValueOnce(new Error("A test brief was sent in the last 5 minutes. Check your inbox."));
-    fireEvent.click(screen.getByRole("button", { name: "Send me a test brief now" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("last 5 minutes");
+  it("shows the brief on the button, and by itself when opened from the notice", async () => {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Show my brief now" }));
+    expect((await screen.findByRole("link", { name: "SO-1" })).getAttribute("href")).toBe("/scm/sales-orders/SO-1");
+    expect(screen.getByText("You don't have access to service cases.")).toBeTruthy();
+    cleanup();
+    mount("/ai-connector?brief=1");
+    expect(await screen.findByRole("link", { name: "SO-1" })).toBeTruthy();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("shows a refusal in plain words", async () => {
+    mount();
+    const button = await screen.findByRole("button", { name: "Show my brief now" });
+    api.get.mockRejectedValueOnce(new Error("The brief could not be shown: no access"));
+    fireEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be shown");
   });
 
   it("shows admins the thresholds read-only, and staff without access no switches", async () => {
     api.get.mockResolvedValueOnce(view({ thresholds: THRESHOLDS }));
-    render(<BriefEmails />);
+    mount();
     expect(await screen.findByText("Alert thresholds (admin view, read-only)")).toBeTruthy();
     expect(screen.getAllByText("RM 5,000")).toHaveLength(2);
     cleanup();
     api.get.mockResolvedValueOnce(view({ allowed: false }));
-    render(<BriefEmails />);
+    mount();
     expect(await screen.findByText("Available once AI Connector is turned on for you.")).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
