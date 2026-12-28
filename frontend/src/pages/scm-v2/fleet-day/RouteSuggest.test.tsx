@@ -23,7 +23,7 @@ const points = new Map([['FAR', { lat: 3, lng: 101.8 }], ['NEAR', { lat: 3, lng:
 const home = () => ({ lat: 3, lng: 101.5 });
 const estimated = (runs: LorryRun[], pts: typeof points) => {
   const list = reorderableRuns(runs, pts, home);
-  return suggestionsByPlate(list, new Map(list.map((r) => [r.plateKey, null])));
+  return suggestionsByPlate(list, new Map(list.map((r) => [r.plateKey, 'no road data'])));
 };
 const zigzag = () => [run([doc('FAR', 1), doc('NEAR', 2), doc('MID', 3)])];
 
@@ -132,6 +132,7 @@ describe('useRouteSuggestions', () => {
     authedFetch.mockRejectedValue(new Error('500'));
     const { result } = render(zigzag());
     await waitFor(() => expect(result.current.get('VQE9058')?.byRoad).toBe(false));
+    expect(result.current.get('VQE9058')!.estimateWhy).toBe('the road distance could not be read');
   });
 
   test('a run that cannot change is never asked about, and a new stop order is not asked again', async () => {
@@ -148,6 +149,7 @@ describe('useRouteSuggestions', () => {
     const many = Array.from({ length: 10 }, (_, i) => [`S${i}`, { lat: 3, lng: 101.6 + ((i * 7) % 10) / 20 }] as const);
     const { result } = render([run(many.map(([ref], i) => doc(ref, i + 1)))], new Map(many));
     await waitFor(() => expect(result.current.get('VQE9058')?.byRoad).toBe(false));
+    expect(result.current.get('VQE9058')!.estimateWhy).toBe('more than 10 places on this run');
     expect(authedFetch).not.toHaveBeenCalled();
   });
 });
@@ -163,6 +165,7 @@ describe('a day already gone', () => {
       wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
     });
     await waitFor(() => expect(result.current.get('VQE9058')!.byRoad).toBe(false));
+    expect(result.current.get('VQE9058')!.estimateWhy).toBe('this day has passed');
     expect(authedFetch).not.toHaveBeenCalled();
   });
 });

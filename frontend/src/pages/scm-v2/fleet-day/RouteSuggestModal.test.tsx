@@ -19,7 +19,7 @@ const doc = (soDocNo: string, stopNo: number): FleetDocRow => ({
 } as FleetDocRow);
 const run = { trip: { id: 't1', planned_depart_at: null }, plate: 'VQE 9058', driverName: 'D', docs: [doc('FAR', 1), doc('NEAR', 2), doc('MID', 3)] } as unknown as LorryRun;
 const points = new Map([['FAR', { lat: 3, lng: 101.8 }], ['NEAR', { lat: 3, lng: 101.6 }], ['MID', { lat: 3, lng: 101.7 }]]);
-const suggestion = suggestionsByPlate(reorderableRuns([run], points, () => ({ lat: 3, lng: 101.5 })), new Map([['VQE9058', null]])).get('VQE9058')!;
+const suggestion = suggestionsByPlate(reorderableRuns([run], points, () => ({ lat: 3, lng: 101.5 })), new Map([['VQE9058', 'no road data']])).get('VQE9058')!;
 
 const render = (ui: ReactElement) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -175,7 +175,7 @@ describe('RouteSuggestModal', () => {
 
   test('says whether the km are road km or an estimate', () => {
     const { rerender } = render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
-    expect(screen.getByText('Estimate')).toBeTruthy();
+    expect(screen.getByText('Estimate: no road data')).toBeTruthy();
     expect(screen.getByText(/No road distance for this run, so km is an estimate/)).toBeTruthy();
     rerender(<RouteSuggestModal run={run} suggestion={{ ...suggestion, byRoad: true }} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
     expect(screen.getByText('Road distance')).toBeTruthy();
