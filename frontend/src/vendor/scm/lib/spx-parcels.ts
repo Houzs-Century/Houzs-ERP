@@ -23,6 +23,8 @@ export type Measures = { kg: string; size: readonly [string, string, string] };
 export type ParcelPlan = Measures & { key: number; lineIds: readonly string[] };
 export type SoPlan = { so: ReadySo; parcels: readonly ParcelPlan[] };
 
+/** The order of `Measures.size`. */
+export const SIDES = ['Length', 'Width', 'Height'] as const;
 export const MOST_PARCELS = 100;
 const OVER_G = 100;
 const MOST_G = 30_000;

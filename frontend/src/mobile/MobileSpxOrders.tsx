@@ -7,7 +7,7 @@ import {
   type Booking, type ReadyTab, type SlotChoice,
 } from '../vendor/scm/lib/courier-booking';
 import {
-  editPlans, itemName, itemsText, linesOf, measured, parcelProblem, plannedParcels, plansFor, plansProblem, shipToReady, slotDay, slotDays, slotHours, slotKey,
+  SIDES, editPlans, itemName, itemsText, linesOf, measured, parcelProblem, plannedParcels, plansFor, plansProblem, shipToReady, slotDay, slotDays, slotHours, slotKey,
   slotsOn, valueOf, warehousesOf, type Measures, type PlanEdit, type ReadySo, type SoPlan,
 } from '../vendor/scm/lib/spx-parcels';
 import { serviceConfirm } from '../vendor/scm/lib/dialog-service';
@@ -36,8 +36,6 @@ const Sheet = ({ title, onClose, footer, children }: { title: string; onClose: (
       </div>
     </div>
   </div>, document.body);
-
-const SIDES = ['Length', 'Width', 'Height'] as const;
 
 function MeasureFields({ name, value, onChange }: { name: string; value: Measures; onChange: (to: Partial<Measures>) => void }) {
   return (

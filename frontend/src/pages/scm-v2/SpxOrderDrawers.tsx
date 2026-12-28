@@ -6,7 +6,7 @@ import { fmtSen } from '@2990s/shared';
 import { otherSos, parcelWeight, shipTo, type Parcel } from '../../vendor/scm/lib/courier-parcels';
 import { useCreateDrafts, useRetryDrafts, useSlotChoice, type Booking, type SlotChoice } from '../../vendor/scm/lib/courier-booking';
 import {
-  editPlans, itemName, itemsText, linesOf, measured, parcelProblem, plannedParcels, plansFor, plansProblem, shipToReady, slotDay, slotDays, slotHours, slotKey,
+  SIDES, editPlans, itemName, itemsText, linesOf, measured, parcelProblem, plannedParcels, plansFor, plansProblem, shipToReady, slotDay, slotDays, slotHours, slotKey,
   slotsOn, valueOf, warehousesOf, type Measures, type PlanEdit, type ReadySo, type SoPlan,
 } from '../../vendor/scm/lib/spx-parcels';
 import { serviceConfirm } from '../../vendor/scm/lib/dialog-service';
@@ -25,8 +25,6 @@ const Drawer = ({ title, onClose, footer, children }: { title: string; onClose: 
 export const RedBox = ({ children }: { children: ReactNode }) => (
   <div role="alert" className="rounded-md border border-err/30 bg-err/5 px-3 py-2 text-[12.5px] leading-relaxed text-err">{children}</div>
 );
-
-const SIDES = ['Length', 'Width', 'Height'] as const;
 
 function MeasureInputs({ name, value, onChange, badWeight }: { name: string; value: Measures; onChange: (to: Partial<Measures>) => void; badWeight: boolean }) {
   return (
