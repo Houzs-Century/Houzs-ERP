@@ -53,6 +53,7 @@ import {
   type Slot,
   type SlotStatus,
 } from "../vendor/scm/lib/warehouse-floorplan";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import { FullPageButton } from "./FullPageButton";
 
 /** A slot plus the company + physical warehouse it sits in. The floor-plan slot
@@ -157,6 +158,7 @@ function RackCard({ slot }: { slot: MobileRackSlot }) {
 
 export function MobileRacks({ onBack }: { onBack: () => void }) {
   const query = useCrossCompanyRacks();
+  const racksRead = readStateOf(query);
   const resp = query.data;
 
   const [filters, setFilters] = useState<FloorFilters>(EMPTY_FILTERS);
@@ -177,8 +179,8 @@ export function MobileRacks({ onBack }: { onBack: () => void }) {
   const companyOptions = resp?.companies ?? [];
 
   const body = () => {
-    if (query.isLoading) return <Note>Loading racks…</Note>;
-    if (query.isError) return <Note>Could not load the racks. Pull down or try again.</Note>;
+    if (racksRead.loading) return <Note>Loading racks…</Note>;
+    if (racksRead.failed) return <Note><PhoneRetry text="Couldn't load the racks." retrying={racksRead.retrying} onRetry={racksRead.retry} /></Note>;
     if (slots.length === 0) return <Note>No racks in any warehouse you can see.</Note>;
     if (rows.length === 0) return <Note>No rack matches that search.</Note>;
     return (

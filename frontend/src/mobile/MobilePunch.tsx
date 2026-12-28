@@ -16,6 +16,7 @@ import { LeaveBody } from "./MobileLeave";
 import { PunchFixBody } from "./MobilePunchFix";
 import { requestParam } from "../lib/rowInView";
 import { inPhoneApp } from "../lib/nativeSession";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import "./mobile.css";
 
 type Side = { clock: string; geo: "IN" | "OUT" | "NONE" | null; siteName: string | null; distanceM: number | null; source: string | null } | null;
@@ -64,6 +65,7 @@ export function MobilePunch({ onBack, initialView, focusId }: { onBack: () => vo
   const asked = params.get("view");
   const focus = focusId ?? requestParam(params);
   const meQ = useQuery<Me>({ queryKey: ["attendance", "me"], queryFn: () => api.get<Me>("/api/attendance/me"), refetchInterval: 60_000 });
+  const meRead = readStateOf(meQ);
   const fileRef = useRef<HTMLInputElement>(null);
   const actionRef = useRef<"CLOCK_IN" | "CLOCK_OUT">("CLOCK_IN");
   const [busy, setBusy] = useState<string | null>(null);
@@ -160,8 +162,8 @@ export function MobilePunch({ onBack, initialView, focusId }: { onBack: () => vo
       </header>
       <div className="scroll hz-scroll" style={{ padding: "14px 16px" }}>
         {view === "pay" ? <MyPayBody /> : view === "ot" ? <OvertimeBody focusId={focus} /> : view === "fix" ? <PunchFixBody focusId={focus} /> : view === "leave" ? <LeaveBody focusId={focus} /> : <>
-        {meQ.isLoading && <div style={{ color: "var(--mut)", fontSize: 13 }}>Loading...</div>}
-        {meQ.isError && <div className="card" style={{ padding: 14, color: "var(--red)", fontSize: 13 }}>Could not load your attendance. Pull down, or close this and open it again.</div>}
+        {meRead.loading && <div style={{ color: "var(--mut)", fontSize: 13 }}>Loading...</div>}
+        {meRead.failed && <div className="card" style={{ padding: 14, fontSize: 13 }}><PhoneRetry text="Couldn't load your attendance." retrying={meRead.retrying} onRetry={meRead.retry} /></div>}
         {me && !me.linked && (
           <div className="card" style={{ padding: 16, fontSize: 13, color: "var(--ink)" }}>
             Your account is not linked to an employee yet, so you cannot punch in. Ask HR to link it in Employees &amp; Attendance.

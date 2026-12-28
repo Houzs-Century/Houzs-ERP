@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTotpEnrollment } from "../lib/totpEnrollment";
+import { PhoneRetry } from "./PhoneRetry";
 import { useToast } from "../hooks/useToast";
 
 
@@ -34,6 +35,14 @@ export function MobileTwoFactorCard() {
   const [code, setCode] = useState("");
   const [disarming, setDisarming] = useState(false);
   const [disableCode, setDisableCode] = useState("");
+  const [checking, setChecking] = useState(false);
+  const statusFailed = !totp.status && totp.statusError !== null;
+
+  const onRecheck = async () => {
+    setChecking(true);
+    await totp.reload();
+    setChecking(false);
+  };
 
   const onEnable = async () => {
     if (await totp.enable(code)) {
@@ -103,13 +112,15 @@ export function MobileTwoFactorCard() {
           1Password).
         </div>
 
-        {totp.statusError && !totp.status && (
+        {statusFailed ? (
           <div style={errText}>
-            {totp.statusError} Pull down to try again. Your setting is not changed.
+            <PhoneRetry
+              text={`${(totp.statusError ?? "").replace(/\s*Please try again\.?$/, "")} Your setting is not changed.`}
+              retrying={checking}
+              onRetry={() => void onRecheck()}
+            />
           </div>
-        )}
-
-        {totp.status?.enabled ? (
+        ) : totp.status?.enabled ? (
           <div style={{ marginTop: 12 }}>
             <div style={{ fontSize: 12.5, color: "var(--ink)" }}>
               <span style={{ fontWeight: 700, color: "var(--hz-c-primary)" }}>Enabled</span>
@@ -221,7 +232,7 @@ export function MobileTwoFactorCard() {
           </div>
         ) : (
           <div style={{ marginTop: 12 }}>
-            <div style={{ fontSize: 12.5, color: "var(--muted)" }}>Not enabled</div>
+            <div style={{ fontSize: 12.5, color: "var(--muted)" }}>{totp.status ? "Not enabled" : "Checking…"}</div>
             {totp.error && <div style={errText}>{totp.error}</div>}
             <button
               type="button"
