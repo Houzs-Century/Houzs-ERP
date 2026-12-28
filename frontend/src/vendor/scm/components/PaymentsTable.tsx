@@ -77,6 +77,7 @@ import { newIdempotencyKey } from '../../../lib/idempotency';
 import { settleMutation, useKeyedSubmitLock } from '../../../lib/submitLock';
 import detailStyles from '../../../pages/scm-v2/SalesOrderDetail.module.css';
 import paymentsStyles from '../../../pages/scm-v2/Payments.module.css';
+import { LoadFailed } from '../../../components/LoadFailed';
 import { useUnsavedWork } from '../../../lib/unsavedWork';
 
 import { fmtMoneySen } from '../../../../../shared/src/vendor/shared/format';
@@ -343,9 +344,12 @@ type SavedModeProps = {
   receiptFor?: ReceiptSource;
 };
 
+type SavedPaymentsRead = { data: unknown; isError: boolean; refetch: () => unknown };
+
 type DraftModeProps = {
   docNo: null;
   payments: PaymentDraft[];
+  savedPaymentsRead?: SavedPaymentsRead;
   onChange: (next: PaymentDraft[]) => void;
   grandTotalSen: number;
   currency?: string;
@@ -551,6 +555,9 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
   };
 
   const persistedPayments: SoPayment[] = isSaved ? (paymentsQ.data ?? []) : [];
+  const savedRead: SavedPaymentsRead | undefined = isSaved ? paymentsQ : (props as DraftModeProps).savedPaymentsRead;
+  const savedUnknown = savedRead != null && savedRead.data === undefined;
+  const savedFailed = savedUnknown && savedRead.isError;
   const drafts: PaymentDraft[] = isSaved ? savedDrafts : (props as DraftModeProps).payments;
 
   const draftsRef = useRef<PaymentDraft[]>(drafts);
@@ -1040,7 +1047,7 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
         <div className={paymentsStyles.section}>
           <div className={paymentsStyles.head}>
             <span className={paymentsStyles.headLabel}>
-              {totalRowCount} transaction{totalRowCount === 1 ? '' : 's'}
+              {savedUnknown ? '—' : totalRowCount} transaction{!savedUnknown && totalRowCount === 1 ? '' : 's'}
               {isSaved && hasUnsavedRows && (
                 <span style={{ color: 'var(--c-burnt)', fontWeight: 700 }}>
                   {' · '}{drafts.length} unsaved
@@ -1087,12 +1094,14 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
             </span>
             <span className={paymentsStyles.headerCell} />
 
-            {isSaved && paymentsQ.isLoading && (
-              <span className={paymentsStyles.emptyRow} style={{ gridColumn: '1 / -1' }}>
-                Loading…
-              </span>
+            {savedUnknown && (
+              <div className={paymentsStyles.emptyRow} style={{ gridColumn: '1 / -1' }}>
+                {savedFailed
+                  ? <LoadFailed text="Couldn't load the payments. Some may already be recorded." onRetry={() => void savedRead.refetch()} />
+                  : 'Loading…'}
+              </div>
             )}
-            {(!isSaved || !paymentsQ.isLoading) &&
+            {!savedUnknown &&
               persistedPayments.length === 0 &&
               drafts.length === 0 && (
               <span className={paymentsStyles.emptyRow} style={{ gridColumn: '1 / -1' }}>
@@ -1628,23 +1637,24 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
               Deposit Paid <DollarSign size={12} strokeWidth={1.75} />
             </span>
             <span className={paymentsStyles.summaryValueAccent}>
-              {fmtRm(paidSen, currency)}
+              {savedUnknown ? '—' : fmtRm(paidSen, currency)}
             </span>
             <span className={paymentsStyles.summaryLabel}>
               Balance <DollarSign size={12} strokeWidth={1.75} />
             </span>
             <span
               className={
-                balanceSen > 0 ? paymentsStyles.balanceOutstanding
+                savedUnknown ? paymentsStyles.balanceClear
+                  : balanceSen > 0 ? paymentsStyles.balanceOutstanding
                   : overCollected ? paymentsStyles.balanceCredit
                     : paymentsStyles.balanceClear
               }
             >
-              {fmtRm(balanceSen, currency)}
-              {overCollected && (
+              {savedUnknown ? '—' : fmtRm(balanceSen, currency)}
+              {!savedUnknown && overCollected && (
                 <span style={{ marginLeft: 8, fontSize: 'var(--fs-11)' }}>· OVER-COLLECTED</span>
               )}
-              {!overCollected && grandTotal > 0 && paidSen >= grandTotal && (
+              {!savedUnknown && !overCollected && grandTotal > 0 && paidSen >= grandTotal && (
                 <span style={{ marginLeft: 8, fontSize: 'var(--fs-11)' }}>· PAID</span>
               )}
             </span>

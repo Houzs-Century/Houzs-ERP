@@ -123,6 +123,7 @@ const RANGES: [Range, string][] = [
   ["next-month", "Next month"], ["this-year", "This year"],
 ];
 const PAGE_SIZE = 30;
+const CLEAR_BTN = { width: "auto", height: 44, margin: "12px auto 0", padding: "0 22px", fontSize: 13.5 };
 /* The same windows the desktop SO filter uses, counted from today in Malaysia —
    not the phone's own clock and zone (owner 2026-11-09). */
 function rangeToDates(range: Range): { from?: string; to?: string } {
@@ -561,8 +562,24 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
             {!rows.length && (
               <div className="empty">
                 <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #c2c6bd)" strokeWidth="1.6"><path d="M4 4h16v4H4zM4 10h16v10H4z" /></svg>
-                <div className="empty-t">No sales orders</div>
-                <div className="empty-s">No orders in this range. Tap + to create one.</div>
+                {debouncedQ.trim() ? (
+                  <>
+                    <div className="empty-t">No orders match your search</div>
+                    <div className="empty-s">Check the spelling, or clear the search.</div>
+                    <button type="button" className="btn-ghost" style={CLEAR_BTN} onClick={() => setQ("")}>Clear search</button>
+                  </>
+                ) : filterActive ? (
+                  <>
+                    <div className="empty-t">No orders match these filters</div>
+                    <div className="empty-s">Change the filters, or clear them.</div>
+                    <button type="button" className="btn-ghost" style={CLEAR_BTN} onClick={() => { soFilters.clear(); setRange("all"); }}>Clear filters</button>
+                  </>
+                ) : (
+                  <>
+                    <div className="empty-t">No sales orders</div>
+                    <div className="empty-s">Tap + to create one.</div>
+                  </>
+                )}
               </div>
             )}
           </>

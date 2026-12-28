@@ -6,6 +6,11 @@ import type { AttendanceResponse, PayrollResponse, WorkDay, WorkingHoursResponse
 const PERIOD = todayMY().slice(0, 7);
 const TODAY = todayMY().slice(0, 10);
 const q = <T,>(data: T) => ({ data, loading: false, fetching: false, placeholder: false, error: null, reload: vi.fn() });
+const { net } = vi.hoisted(() => ({ net: { state: "ok" as "ok" | "down" | "retrying" | "empty", reload: vi.fn() } }));
+const served = <T,>(data: T, empty: unknown = data) =>
+  net.state === "ok" ? q(data)
+    : net.state === "empty" ? q(empty as T)
+      : { ...q(null as T), loading: net.state === "retrying", error: net.state === "down" ? "Something went wrong on our end." : null, reload: net.reload };
 
 const plusDays = (ymd: string, n: number): string => {
   const d = new Date(`${ymd}T00:00:00Z`);
@@ -65,25 +70,25 @@ const PAY = {
 
 vi.mock("./hrApi", () => ({
   HR: "/api/hr",
-  useEmployees: () => q({ employees: EMP, canManage: true }),
-  useAttendance: () => q(ATT),
-  usePayroll: () => q(PAY),
-  useHolidays: () => q({ holidays: [{ date: "2099-12-25", name: "Christmas Day" }] }),
-  useWorkingHours: () => q(WH),
+  useEmployees: () => served({ employees: EMP, canManage: true }, { employees: [], canManage: true }),
+  useAttendance: () => served(ATT, { ...ATT, rows: [] }),
+  usePayroll: () => served(PAY, { ...PAY, status: "PAID", slips: [] }),
+  useHolidays: () => served({ holidays: [{ date: "2099-12-25", name: "Christmas Day" }] }, { holidays: [] }),
+  useWorkingHours: () => served(WH, { ...WH, employees: [], days: [] }),
 }));
 vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ can: () => true }) }));
 vi.mock("../../hooks/useQuery", () => ({
   useQuery: (key: unknown) => {
     const k = String(Array.isArray(key) ? key[0] : key);
-    if (k.includes("ot")) return q({ claims: [{ status: "PENDING" }, { status: "CONFIRMED" }] });
-    if (k.includes("penalt")) return q({ penalties: [{ status: "PENDING_APPROVAL" }, { status: "APPROVED" }] });
+    if (k.includes("ot")) return served({ claims: [{ status: "PENDING" }, { status: "CONFIRMED" }] }, { claims: [] });
+    if (k.includes("penalt")) return served({ penalties: [{ status: "PENDING_APPROVAL" }, { status: "APPROVED" }] }, { penalties: [] });
     return q(undefined);
   },
 }));
 
 import { OverviewPage } from "./OverviewPage";
 
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); net.state = "ok"; net.reload.mockReset(); });
 const show = () => render(<OverviewPage onNavigate={vi.fn()} onPickEmployee={vi.fn()} />);
 
 describe("HR Overview dashboard", () => {
@@ -129,5 +134,36 @@ describe("HR Overview dashboard", () => {
     expect(screen.getByText(/work permits? expiring/i)).toBeTruthy();
     expect(screen.getByText(/Abd Khalid.*work permit/)).toBeTruthy();
     expect(screen.getByText(/Abd Khalid.*confirmation/)).toBeTruthy();
+  });
+});
+
+describe("HR Overview when the office data does not load", () => {
+  const NOTHING = ["No employees yet.", "Nothing needs attention right now.", "Nothing coming up."];
+
+  it("says what could not be loaded, with a retry, and never that there is nothing", () => {
+    net.state = "down";
+    show();
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual([
+      "Couldn't load the headcount.Try again",
+      "Couldn't load what is coming up.Try again",
+      "Couldn't load this list. There may be work waiting for you.Try again",
+    ]);
+    for (const t of NOTHING) expect(screen.queryByText(t)).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: "Try again" })[0]!);
+    expect(net.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("says Loading while a retry is on its way", () => {
+    net.state = "retrying";
+    show();
+    expect(screen.queryByRole("alert")).toBeNull();
+    for (const t of NOTHING) expect(screen.queryByText(t)).toBeNull();
+  });
+
+  it("still says there is nothing when the answer came back empty", () => {
+    net.state = "empty";
+    show();
+    expect(screen.queryByRole("alert")).toBeNull();
+    for (const t of NOTHING) expect(screen.getByText(t)).toBeTruthy();
   });
 });

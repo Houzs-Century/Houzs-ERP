@@ -38,7 +38,7 @@ function mount(onAssigned = vi.fn()) {
   const ui = render(
     <QueryClientProvider client={qc}>
       <NotifyProvider>
-        <ToArrangeTab orders={[leg, dp, setup]} date="2026-12-11" drivers={DRIVERS} helpers={[]} lorries={[{ id: 'lorry-1', plate: 'VRH9058' }]} salespersonOf={() => '—'} onAssigned={onAssigned} />
+        <ToArrangeTab orders={[leg, dp, setup]} load="ready" onRetry={vi.fn()} date="2026-12-11" drivers={DRIVERS} helpers={[]} lorries={[{ id: 'lorry-1', plate: 'VRH9058' }]} salespersonOf={() => '—'} onAssigned={onAssigned} />
       </NotifyProvider>
     </QueryClientProvider>,
   );

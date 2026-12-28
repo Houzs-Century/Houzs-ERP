@@ -48,6 +48,7 @@ import { afterCreatePath, sourceDocPath } from '../../lib/returnToSource';
 import { useToastOptional } from '../../hooks/useToast';
 import { useAuth as useHouzsAuthNew } from '../../auth/AuthContext';
 import { FormTouchScope } from '../../components/FormTouchScope';
+import { LoadFailed } from '../../components/LoadFailed';
 import { useFormTouched, useLeaveGuard } from '../../hooks/useLeaveGuard';
 const ICON    = { size: 16, strokeWidth: 1.75 } as const;
 const SM_ICON = { size: 14, strokeWidth: 1.75 } as const;
@@ -540,6 +541,8 @@ export const PaymentVoucherNew = () => {
     setAllocAmounts((prev) => ({ ...prev, [piParam]: amountParam != null ? Math.min(amountParam, owed) : owed }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [piParam, outstandingApiRows, reserved]);
+
+  const billsNotRead = [piListQ, apListQ].filter((q) => q.isError && !q.data);
 
   const allocations: PiAlloc[] = useMemo(() => {
     const fromPis: PiAlloc[] = outstandingPiRows.map((r) => {
@@ -1163,7 +1166,7 @@ export const PaymentVoucherNew = () => {
               <p style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-13)' }}>
                 Pick the supplier above to list their outstanding bills.
               </p>
-            ) : piListQ.isLoading ? (
+            ) : piListQ.isLoading || (apListQ.isLoading && allocations.length === 0) ? (
               <p style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-13)' }}>Reading outstanding bills…</p>
             ) : (
               <>
@@ -1172,7 +1175,9 @@ export const PaymentVoucherNew = () => {
                     to hide behind this empty-list sentence — exactly when a
                     prepay is the whole point (owner 2026-09-06: AP payment 时
                     如何 advance pay). */}
-                {allocations.length === 0 ? (
+                {allocations.length === 0 && billsNotRead.length > 0 ? (
+                  <LoadFailed text="Couldn't load this supplier's bills. There may be bills to pay." onRetry={() => { for (const q of billsNotRead) void q.refetch(); }} className="text-[13px]" />
+                ) : allocations.length === 0 ? (
                   <p style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-13)' }}>No outstanding bill from this supplier. A prepay below still books as their advance.</p>
                 ) : (
                 <>

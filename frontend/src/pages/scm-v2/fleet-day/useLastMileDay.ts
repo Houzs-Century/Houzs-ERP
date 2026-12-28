@@ -17,12 +17,22 @@ import { useJobProgressMap } from '../../../vendor/scm/lib/job-progress-queries'
 import { buildLorryCards, buildLorryRoutes, noTripLorryColors, platekey, type LorryRun } from './board-data';
 import { gpsLeftAt, jobTitleOf } from './control-room';
 
+export type DayLoad = 'ready' | 'loading' | 'failed';
+
 /** The day's lorry runs, drops and counts for Last Mile, from the same feeds on the desktop board and on a phone. */
 export function useLastMileDay(date: string, warehouseId: string) {
   const query = useFleetDay({ date, warehouseId: warehouseId || null });
   const trips = useMemo(() => query.data?.trips ?? [], [query.data]);
   const board = useBandedBoard({ state: 'ALL', first: bandOfDay(date, todayMY()) });
   const boardOrders = useMemo<PlanningOrder[]>(() => lastMileBoardOrders(board.orders), [board.orders]);
+  const ordersLoad: DayLoad = board.parts.length > 0 ? 'ready' : board.failed ? 'failed' : 'loading';
+  const tripsLoad: DayLoad = query.data ? 'ready' : query.isError ? 'failed' : 'loading';
+  const load: DayLoad = ordersLoad === 'failed' || tripsLoad === 'failed' ? 'failed'
+    : ordersLoad === 'loading' || tripsLoad === 'loading' ? 'loading' : 'ready';
+  const reload = () => {
+    if (tripsLoad === 'failed') void query.refetch();
+    if (ordersLoad === 'failed') board.refetch();
+  };
   const { data: drivers = [] } = useDrivers();
   const { data: lorries = [] } = useLorries();
   const progressMap = useJobProgressMap(true);
@@ -53,7 +63,7 @@ export function useLastMileDay(date: string, warehouseId: string) {
     () => runs.map((r) => (r.lorryId && gpsLeftByLorry.has(r.lorryId) ? { ...r, status: 'ON_THE_WAY' as const } : r)),
     [runs, gpsLeftByLorry],
   );
-  return { query, trips, board, boardOrders, drivers, lorries, progressMap, clock, lorryRows, statusByRef, dayDocs, runs, stats, gpsLeftByLorry, runsByGps };
+  return { query, load, ordersLoad, reload, trips, board, boardOrders, drivers, lorries, progressMap, clock, lorryRows, statusByRef, dayDocs, runs, stats, gpsLeftByLorry, runsByGps };
 }
 
 /** Where the day's stops are and each lorry's numbered route through them; asks the server only while enabled. */

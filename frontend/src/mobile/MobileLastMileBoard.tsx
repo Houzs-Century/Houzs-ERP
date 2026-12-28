@@ -10,7 +10,7 @@ import type { AtRiskReason } from "../vendor/scm/lib/at-risk";
 import { DeliveryMapPanel } from "../components/scm-v2/DeliveryMapPanel";
 import { FleetDayStats } from "../pages/scm-v2/fleet-day/Stats";
 import { RunStatusPill } from "../pages/scm-v2/fleet-day/LorryCard";
-import { AttentionList, BoardPanel, FleetRing } from "../pages/scm-v2/fleet-day/Panels";
+import { AttentionList, BoardPanel, DayListMessage, FleetRing } from "../pages/scm-v2/fleet-day/Panels";
 import { RouteSuggestModal, savingOf, savingText, useRouteSuggestions, type PlateSuggestion } from "../pages/scm-v2/fleet-day/RouteSuggest";
 import { attentionRowsOf, departLineOf, fleetSplitOf } from "../pages/scm-v2/fleet-day/control-room";
 import { actualDepartOf, platekey, type FleetDocRow, type LorryRun } from "../pages/scm-v2/fleet-day/board-data";
@@ -140,19 +140,19 @@ export function MobileLastMileBoard({ onBack, onOpen }: { onBack: () => void; on
         {day.query.isError && <p className="rounded-md border border-err bg-err-bg p-3 text-[12.5px] text-err">The day did not load. Pull down or pick the date again.</p>}
 
         <BoardPanel title="Today" count={null} tone="default" right={null}>
-          <FleetDayStats stats={stats} live={null} atRisk={null} />
+          <FleetDayStats stats={day.load === "ready" ? stats : null} live={null} atRisk={null} />
         </BoardPanel>
 
         <BoardPanel title="Fleet status" count={null} tone="default" right={null}>
-          <FleetRing split={fleetSplitOf(runsByGps)} />
+          <FleetRing split={day.load === "ready" ? fleetSplitOf(runsByGps) : null} />
         </BoardPanel>
 
-        <BoardPanel title="Needs attention" count={attention.length} tone="err" right={null}>
-          <AttentionList rows={attention} onOpen={showOnMap} />
+        <BoardPanel title="Needs attention" count={day.load === "ready" ? attention.length : "—"} tone="err" right={null}>
+          <AttentionList rows={attention} load={day.load} onRetry={day.reload} onOpen={showOnMap} />
         </BoardPanel>
 
         <BoardPanel
-          title="Lorries" count={working.length} tone="default"
+          title="Lorries" count={day.load === "ready" ? working.length : "—"} tone="default"
           right={<button type="button" onClick={() => setMapOpen(!mapOpen)} aria-pressed={mapOpen} className="text-[12px] font-semibold text-accent">{mapOpen ? "Hide map" : "Show map"}</button>}
         >
           {mapOpen && (
@@ -178,10 +178,8 @@ export function MobileLastMileBoard({ onBack, onOpen }: { onBack: () => void; on
               vehicles={vehicles}
             />
           )}
-          {day.query.isLoading ? (
-            <p className="p-2 text-center text-[12.5px] text-ink-muted">Loading the day…</p>
-          ) : working.length === 0 ? (
-            <p className="p-2 text-center text-[12.5px] text-ink-muted">No lorry has a job on this day.</p>
+          {day.load === "loading" || working.length === 0 ? (
+            <DayListMessage load={day.load} empty="No lorry has a job on this day." failed="Couldn't load the lorries." onRetry={day.reload} />
           ) : (
             <ul className="divide-y divide-border-subtle">
               {working.map((r) => {

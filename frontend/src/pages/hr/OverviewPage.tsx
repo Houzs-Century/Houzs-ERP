@@ -4,7 +4,8 @@ import { fmtSen, todayMY } from "../../../../shared/src/vendor/shared/format";
 import { minutesFromWorkDate } from "../../vendor/shared/hr-attendance";
 import { useAuth } from "../../auth/AuthContext";
 import { api } from "../../api/client";
-import { useQuery } from "../../hooks/useQuery";
+import { useQuery, type QueryState } from "../../hooks/useQuery";
+import { LoadFailed } from "../../components/LoadFailed";
 import { avatarColor, initials } from "./hrAvatar";
 import { dayByEmployee, punchOf, type PunchState } from "./attendanceToday";
 import { HR, useAttendance, useEmployees, useHolidays, usePayroll, useWorkingHours, type Employee } from "./hrApi";
@@ -88,6 +89,15 @@ const comingTone: Record<string, string> = { Holiday: "bg-err-bg text-err", Perm
 const PERMIT_WINDOW_DAYS = 90;
 
 type Hover = { d: number; x: number; bottom: number };
+
+const unread = (sources: QueryState<unknown>[]) => {
+  const failed = sources.filter((s) => s.error != null && s.data == null);
+  return {
+    failed: failed.length > 0,
+    loading: sources.some((s) => s.loading && s.data == null),
+    retry: () => { for (const s of failed) s.reload(); },
+  };
+};
 
 export function OverviewPage({ onNavigate, onPickEmployee }: { onNavigate: (key: string) => void; onPickEmployee: (e: Employee) => void }) {
   const { can } = useAuth();
@@ -197,10 +207,15 @@ export function OverviewPage({ onNavigate, onPickEmployee }: { onNavigate: (key:
     [holidays.data, allEmps, today],
   );
 
+  const comingUpRead = unread([holidays, emp]);
+  const needsRead = unread([emp, att, payroll, ot, penalties]);
+
   const comingUp = (
     <Card title="Coming up">
-      {upcoming.length === 0 ? (
-        <div className="py-4 text-[12px] text-ink-muted">{holidays.loading ? "Loading…" : "Nothing coming up."}</div>
+      {upcoming.length === 0 && comingUpRead.failed ? (
+        <LoadFailed text="Couldn't load what is coming up." onRetry={comingUpRead.retry} className="py-4 text-[12px]" />
+      ) : upcoming.length === 0 ? (
+        <div className="py-4 text-[12px] text-ink-muted">{comingUpRead.loading ? "Loading…" : "Nothing coming up."}</div>
       ) : (
         <div className="flex flex-col gap-3">
           {upcoming.map((c, i) => (
@@ -294,7 +309,9 @@ export function OverviewPage({ onNavigate, onPickEmployee }: { onNavigate: (key:
                 </div>
               </div>
             ))}
-            {positions.length === 0 && <div className="text-[12px] text-ink-muted">{emp.loading ? "Loading…" : "No employees yet."}</div>}
+            {positions.length === 0 && (emp.error != null && emp.data == null
+              ? <LoadFailed text="Couldn't load the headcount." onRetry={emp.reload} className="text-[12px]" />
+              : <div className="text-[12px] text-ink-muted">{emp.loading ? "Loading…" : "No employees yet."}</div>)}
           </div>
         </Card>
 
@@ -374,8 +391,10 @@ export function OverviewPage({ onNavigate, onPickEmployee }: { onNavigate: (key:
         </div>
 
         <Card title="Needs attention" className="col-span-4" right={needs.length > 0 ? <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-err px-1 text-[11px] font-bold text-white">{needs.length}</span> : undefined}>
-          {needs.length === 0 ? (
-            <div className="py-4 text-[12px] text-ink-muted">{emp.loading ? "Loading…" : "Nothing needs attention right now."}</div>
+          {needs.length === 0 && needsRead.failed ? (
+            <LoadFailed text="Couldn't load this list. There may be work waiting for you." onRetry={needsRead.retry} className="py-4 text-[12px]" />
+          ) : needs.length === 0 ? (
+            <div className="py-4 text-[12px] text-ink-muted">{needsRead.loading ? "Loading…" : "Nothing needs attention right now."}</div>
           ) : (
             <div className="flex flex-col divide-y divide-border-subtle">
               {needs.map((n, i) => (
