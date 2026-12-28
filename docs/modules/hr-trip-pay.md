@@ -36,6 +36,10 @@ copy in `frontend/src/vendor/shared/hr-trip-pay.ts`), `backend/src/routes/lib/hr
   fills it (the page warns).
 - `trip_ref` (the DP trip id, or `project:<id>:<phase>:<lorry>`) and `venue_key`
   (`P<project id>`) drive the 2nd-trip rule.
+- Who a crew seat is (`seatResolver`): the stored employee id, else the name on the seat;
+  a name two people share is nobody. HR changing a name stores the employee it finds.
+  Attendance reads the same crew (`tripCrewDays`) for the delivery-day shift, for no auto
+  overtime on an outstation day, and for the late clock-out window.
 - `hr_edited`: set by any HR edit. A read never overwrites such a row. A Planning row from
   before the redesign whose `updated_at` is later than `created_at` counts as edited.
 - Removing a Planning row sets `removed_at` (kept, hidden, paid nothing) so no read adds

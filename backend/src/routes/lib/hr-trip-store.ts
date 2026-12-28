@@ -90,6 +90,53 @@ export function nameIndex(people: ReadonlyArray<Person>): (name: string) => numb
   };
 }
 
+type Seat = { name: string; employeeId: number | null };
+
+/** Which employee a crew seat is: the stored link while that employee is in the company,
+ *  else the name on the seat (`nameIndex`). A seat HR renamed, or whose Fleet crew record
+ *  has no user, carries a name and no link. */
+export function seatResolver(people: ReadonlyArray<Person>): (seat: Seat) => number | null {
+  const byName = nameIndex(people);
+  const ids = new Set(people.map((p) => p.id));
+  return (seat) => (seat.employeeId != null && ids.has(seat.employeeId) ? seat.employeeId : seat.name ? byName(seat.name) : null);
+}
+
+export type TripCrewDay = { tripDate: string; state: string | null; crew: number[] };
+
+/** The employees on each trip row of [fromYmd, toYmd], every seat resolved the way Trip
+ *  Pay pays it. The one reader of who was on a trip for Attendance and overtime. */
+export async function tripCrewDays(db: Db, companyId: number, fromYmd: string, toYmd: string): Promise<TripCrewDay[]> {
+  const [rows, people] = await Promise.all([
+    db
+      .select({
+        tripDate: hr_trip_rows.trip_date,
+        state: hr_trip_rows.state,
+        d1: hr_trip_rows.driver_1_name,
+        d1Id: hr_trip_rows.driver_1_employee_id,
+        d2: hr_trip_rows.driver_2_name,
+        d2Id: hr_trip_rows.driver_2_employee_id,
+        h1: hr_trip_rows.helper_1_name,
+        h1Id: hr_trip_rows.helper_1_employee_id,
+        h2: hr_trip_rows.helper_2_name,
+        h2Id: hr_trip_rows.helper_2_employee_id,
+      })
+      .from(hr_trip_rows)
+      .where(and(eq(hr_trip_rows.company_id, companyId), isNull(hr_trip_rows.removed_at), gte(hr_trip_rows.trip_date, fromYmd), lte(hr_trip_rows.trip_date, toYmd))),
+    companyPeople(db, companyId),
+  ]);
+  const employeeOf = seatResolver(people);
+  return rows.map((r) => ({
+    tripDate: r.tripDate,
+    state: r.state,
+    crew: [
+      { name: r.d1, employeeId: r.d1Id },
+      { name: r.d2, employeeId: r.d2Id },
+      { name: r.h1, employeeId: r.h1Id },
+      { name: r.h2, employeeId: r.h2Id },
+    ].flatMap((seat) => employeeOf(seat) ?? []),
+  }));
+}
+
 /** A row's job type: its own, else (a row stored before the redesign) read from its old kind. */
 export function jobTypeOfRow(r: Pick<RowRecord, "job_type" | "kind" | "doc_no" | "ref_no">): TripJobType {
   return TRIP_JOB_TYPES.includes(r.job_type as TripJobType) ? (r.job_type as TripJobType) : jobTypeOfKind(r.kind as TripKind, r.doc_no, r.ref_no);
@@ -187,9 +234,7 @@ export async function loadTripMonth(db: Db, companyId: number, month: string, to
       .where(and(eq(hr_attendance.company_id, companyId), gte(hr_attendance.work_date, first), lte(hr_attendance.work_date, last), isNotNull(hr_attendance.clock_out_at))),
   ]);
   const rates = ratesOn(last);
-  const byName = nameIndex(people);
-  const ids = new Set(people.map((p) => p.id));
-  const employeeOf = (p: { name: string; employeeId: number | null }) => (p.employeeId != null && ids.has(p.employeeId) ? p.employeeId : p.name ? byName(p.name) : null);
+  const employeeOf = seatResolver(people);
   const tripRows = rows.map(tripRowOf);
 
   const unmatchedCount = new Map<string, number>();
@@ -323,8 +368,6 @@ export type PlanningStop = {
   h1: string | null;
   h2: string | null;
 };
-
-type Seat = { name: string; employeeId: number | null };
 
 /** What a read from Delivery Planning writes into hr_trip_rows (the source columns only). */
 export type SourceRow = {

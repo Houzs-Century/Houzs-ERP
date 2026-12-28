@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { getDb } from "../../db/client";
 import { FORGOTTEN_OUT_ON_TRIP_HOURS, mytDate } from "../../scm/shared/hr-attendance";
-import { tripPaySisterCompanies } from "./hr-trip-store";
+import { tripCrewDays, tripPaySisterCompanies } from "./hr-trip-store";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -22,7 +22,7 @@ export async function tripCrewOnOpenDays(db: Db, companyId: number, now: Date): 
     companyIds.map((id) => sql`${id}`),
     sql`, `,
   );
-  const rows = await db.execute<{ d: string; employee_id: number }>(sql`
+  const planned = db.execute<{ d: string; employee_id: number }>(sql`
     WITH seats AS (
       SELECT t.company_id, t.trip_date::text AS d, x.id
         FROM scm.trips t
@@ -36,15 +36,11 @@ export async function tripCrewOnOpenDays(db: Db, companyId: number, now: Date): 
       SELECT company_id, id::text AS id, user_id FROM scm.drivers WHERE company_id IN (${inCompanies})
       UNION ALL
       SELECT company_id, id::text AS id, user_id FROM scm.helpers WHERE company_id IN (${inCompanies}))
-    SELECT se.d, e.id AS employee_id
+    SELECT DISTINCT se.d, e.id AS employee_id
       FROM seats se
       JOIN crew c ON c.id = se.id AND c.company_id = se.company_id
-      JOIN public.hr_employees e ON e.user_id = c.user_id AND e.company_id = ${companyId}
-    UNION
-    SELECT r.trip_date::text AS d, x.id AS employee_id
-      FROM public.hr_trip_rows r
-      CROSS JOIN LATERAL (VALUES (r.driver_1_employee_id), (r.driver_2_employee_id), (r.helper_1_employee_id), (r.helper_2_employee_id)) AS x(id)
-     WHERE r.company_id = ${companyId} AND r.trip_date::text BETWEEN ${first} AND ${last} AND r.removed_at IS NULL AND x.id IS NOT NULL`);
-  const keys = new Set(rows.map((r) => tripCrewKey(r.d, Number(r.employee_id))));
+      JOIN public.hr_employees e ON e.user_id = c.user_id AND e.company_id = ${companyId}`);
+  const [runs, stored] = await Promise.all([planned, tripCrewDays(db, companyId, first, last)]);
+  const keys = new Set([...runs.map((r) => tripCrewKey(r.d, Number(r.employee_id))), ...stored.flatMap((r) => r.crew.map((id) => tripCrewKey(r.tripDate, id)))]);
   return (workDate, employeeId) => keys.has(tripCrewKey(workDate, employeeId));
 }
