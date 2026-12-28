@@ -259,7 +259,7 @@ describe('Performance beside the Forecast’s Performance', () => {
   };
   const DEPARTMENTS = {
     months: ['2026-08', '2026-09', '2026-10'], columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'ga', label: 'G&A' }], selling: 'exhibition', setupDismantle: null,
-    lines: {}, homes: {}, figures: [], between: [], salesShares: {},
+    lines: {}, homes: {}, figures: [], between: [], salesShares: {}, rebates: [],
   };
   const answer = (forecast: ForecastResponse, averages: ForecastDepartmentsResponse = { departments: DEPARTMENTS }, typed: TypedGrid = {}) => async (path: string): Promise<unknown> => {
     if (path === '/accounting/forecast') return forecast;

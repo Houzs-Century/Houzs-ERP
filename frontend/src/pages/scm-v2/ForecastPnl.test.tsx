@@ -55,7 +55,7 @@ const fairs = { data: undefined as ForecastFairsResponse | undefined, asked: [] 
 const NO_AVERAGES: ForecastDepartmentsResponse = {
   departments: {
     months: ['2026-09', '2026-10', '2026-11'], columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'ga', label: 'G&A' }], selling: 'exhibition', setupDismantle: null,
-    lines: {}, homes: { '900-S001': 'ga', '900-A001': 'ga' }, figures: [], between: [], salesShares: {},
+    lines: {}, homes: { '900-S001': 'ga', '900-A001': 'ga' }, figures: [], between: [], salesShares: {}, rebates: [],
   },
 };
 const depts = { data: NO_AVERAGES as ForecastDepartmentsResponse | undefined, asked: [] as unknown[][] };
@@ -308,7 +308,7 @@ describe('a month worked out by itself', () => {
     },
     newOrders: { '2026-12': 10_000_000, '2027-01': 10_000_000 },
     newOrdersFrom: 'average',
-    profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 6000 }, averageSen: { '900-S001': 1_000_000 } },
+    profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 6000 }, averageSen: { '900-S001': 1_000_000 }, rebates: [] },
   };
   const AUTO: ForecastResponse = { ...DATA, months: {}, auto: { ok: true, inputs: INPUTS } };
   beforeEach(() => { state.data = AUTO; });
@@ -632,7 +632,7 @@ describe('Forecast Actual | Performance', () => {
   /* By department (owner 2026-12-11: 「是不是可以用这数据算回forecast performance 的每个department的
      pnl？」, his A: the lines not keyed take their 3-month average, a typed line wins). Made up:
      900-S001 is 3/4 Operation's and 1/4 G&A's, 900-W001 (not keyed) Operation's and Logistics',
-     900-A001 has no average and is G&A's; a supplier's rebate is Exhibition's figure; the
+     900-A001 has no average and is G&A's; a supplier's rebate is Exhibition's, by the month's mattress & sofa cost; the
      charges between departments are of the fairs' sales. */
   const WITH_AVERAGES: ForecastResponse = {
     ...PERF_DATA,
@@ -646,7 +646,7 @@ describe('Forecast Actual | Performance', () => {
       setupDismantle: null,
       lines: { '900-S001': { operation: 1_500_000, ga: 500_000 }, '900-W001': { operation: 600_000, logistics: 200_000 } },
       homes: { '900-S001': 'ga', '900-A001': 'ga', '900-W001': 'operation' },
-      figures: [{ id: 'rebate:s1:volume', label: 'Supplier rebate (estimate)', block: 'otherIncome', column: 'exhibition', averageSen: 100_000 }],
+      figures: [],
       between: [
         { id: 'charge:ga', label: 'G&A share', payer: 'exhibition', payee: 'ga', bp: 600, averageSen: 0 },
         { id: 'charge:operation', label: 'Operation charge', payer: 'exhibition', payee: 'operation', bp: 700, averageSen: 0 },
@@ -654,6 +654,10 @@ describe('Forecast Actual | Performance', () => {
         { id: 'charge:trips', label: 'Fair trips', payer: 'exhibition', payee: 'logistics', bp: null, averageSen: 50_000 },
       ],
       salesShares: {},
+      rebates: [{
+        supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1250, salesTiers: [], sponsorOnBp: 8000, salesOnBp: 0, costBp: 1250, displayBp: 0,
+        lines: [{ id: 'rebate:400-R001:sponsor', label: 'Supplier rebate (estimate)', kind: 'sponsor' }],
+      }],
     },
   };
   const AVG_TITLE = 'Its monthly average over Sep 2026 – Nov 2026, not keyed on Actual.';
@@ -672,9 +676,9 @@ describe('Forecast Actual | Performance', () => {
     expect(months('acc:900-S001')).toEqual(['20,000.00', '20,000.00']);
     expect(within(row('acc:900-S001')).getAllByTitle(AVG_TITLE)).toHaveLength(1);
     expect(months('acc:900-A001')).toEqual(['10,000.00', '']);
-    expect(months('fig:rebate:s1:volume')).toEqual(['1,000.00', '1,000.00']);
+    expect(months('fig:rebate:400-R001:sponsor')).toEqual(['1,000.00', '']);
     expect(months('total:expenses')).toEqual(['73,000.00', '28,000.00']);
-    expect(months('net')).toEqual(['48,000.00', '23,000.00']);
+    expect(months('net')).toEqual(['48,000.00', '22,000.00']);
     expect(row('between')).toBeNull();
     expect(screen.getByText(/else its monthly average over Sep 2026 – Nov 2026 in the Department P&L's Performance/)).toBeTruthy();
   });
@@ -699,7 +703,7 @@ describe('Forecast Actual | Performance', () => {
     expect(months('fair:sales')).toEqual(['200,000.00', '50,000.00']);
     expect(months('between:charge:trips')).toEqual(['(500.00)', '(500.00)']);
     expect(screen.getByText('Fair trips (3-month average)')).toBeTruthy();
-    expect(months('net')).toEqual(['59,500.00', '44,000.00']);
+    expect(months('net')).toEqual(['59,500.00', '43,000.00']);
   });
 
   test('the address names the department', () => {

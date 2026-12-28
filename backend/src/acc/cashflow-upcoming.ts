@@ -104,7 +104,8 @@ function byAccount(legs: readonly CashLeg[]): Map<string, CashLeg[]> {
 }
 
 /** The Forecast P&L's money with the current month's planned purchases less what each supplier billed in the month that is
-    paid already or due in it: the books carry that. A bill of the month due later stays covered by the planned figure.
+    paid already or due in it: the books carry that. A bill of the month due later stays covered by the planned figure, and a
+    supplier's rebate, money less to pay, as planned.
     `billed`: what a supplier billed on an account in the month, paid or not. */
 export function purchasesStillPlanned(legs: readonly CashLeg[], a: {
   currentYm: string; purchaseCodes: ReadonlySet<string>; now: readonly DueBill[]; billed: (code: string, supplierCode: string) => number;
@@ -117,7 +118,7 @@ export function purchasesStillPlanned(legs: readonly CashLeg[], a: {
   const settled = new Map<string, number>();
   return legs.flatMap((l) => {
     const supplier = l.who?.kind === 'supplier' ? l.who.code : null;
-    if (supplier === null || l.fromYm !== a.currentYm || l.flow !== 'out' || !a.purchaseCodes.has(l.code)) return [l];
+    if (supplier === null || l.fromYm !== a.currentYm || l.flow !== 'out' || l.sen <= 0 || !a.purchaseCodes.has(l.code)) return [l];
     const key = `${l.code}|${supplier}`;
     const left = settled.get(key) ?? Math.max(0, a.billed(l.code, supplier) - (dueLater.get(key) ?? 0));
     const take = Math.min(left, l.sen);
