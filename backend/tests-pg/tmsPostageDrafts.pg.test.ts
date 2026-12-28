@@ -56,7 +56,7 @@ describePg('createPostageDrafts on Postgres', () => {
       DROP TYPE IF EXISTS scm.delivery_type CASCADE;
       CREATE TYPE scm.delivery_type AS ENUM ('LORRY', 'POSTAGE');
       CREATE TABLE scm.warehouses (id uuid PRIMARY KEY, code text, name text, type text, company_id bigint, is_default boolean, is_loan boolean DEFAULT false);
-      CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, status text, on_hold boolean DEFAULT false, customer_delivery_date date, amended_delivery_date date, postage_converted_at timestamptz DEFAULT now(), ${cols(SO_TEXT, 'text')});
+      CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, status text, on_hold boolean DEFAULT false, customer_delivery_date date, amended_delivery_date date, postage_converted_at timestamptz DEFAULT now(), postage_address jsonb, ${cols(SO_TEXT, 'text')});
       CREATE TABLE scm.so_amendments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), so_doc_no text, company_id bigint, status text, header_changes jsonb);
       CREATE TABLE scm.mfg_sales_order_items (
         id uuid PRIMARY KEY, doc_no text, company_id bigint, warehouse_id uuid, cancelled boolean DEFAULT false, item_code text, item_group text, stock_status text DEFAULT 'READY', description text, description2 text, uom text,
@@ -110,6 +110,13 @@ describePg('createPostageDrafts on Postgres', () => {
     expect(await counts()).toEqual({ dos: 0, lines: 0, history: 0 });
     await sql`UPDATE scm.so_amendments SET status = 'SO_APPROVED'`;
     expect(await createPostageDrafts(deps(KEY), [parcel([1, 1])])).toMatchObject({ ok: true });
+  });
+
+  test('the parcel address staff typed is read from the column and written on the DO', async () => {
+    await sql`UPDATE scm.mfg_sales_orders SET postage_address = ${sql.json({ address1: '9 Jalan XYZ', address2: null, city: 'Kulai', postcode: '81000', state: 'Johor', country: 'Malaysia' })} WHERE doc_no = 'SO-1'`;
+    expect(await createPostageDrafts(deps(KEY), [parcel([1, 1])])).toMatchObject({ ok: true });
+    const [made] = await sql`SELECT address1, city, postcode, customer_state FROM scm.delivery_orders`;
+    expect({ ...made }).toEqual({ address1: '9 Jalan XYZ', city: 'Kulai', postcode: '81000', customer_state: 'Johor' });
   });
 
   test('the database refuses the second parcel\'s line: the first parcel\'s DO is gone too', async () => {

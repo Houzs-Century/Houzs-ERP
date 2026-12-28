@@ -143,11 +143,11 @@ it('the day map keeps an order a lorry delivers to', async () => {
 });
 
 describe('Convert to postage', () => {
-  type Check = { soNumber: string; address2: string | null; refusal: string | null; problem: string | null; addressLocked: string | null; byAmendment: boolean; foldedLines: boolean; items: Row[]; version: number };
+  type Check = { soNumber: string; address2: string | null; refusal: string | null; problem: string | null; addressLocked: string | null; parcelOnly: boolean; byAmendment: boolean; foldedLines: boolean; items: Row[]; version: number };
   type Answer = { status: number; done?: string[]; refused?: Array<{ soNumber: string; message: string }>; salesOrders?: Check[]; message?: string };
   const ADDRESS = { debtor_code: 'C-1', address1: '12 Jalan ABC', address2: 'Taman Satu', address3: 'Shah Alam', address4: '40000 Selangor', city: 'Shah Alam', version: 4, salesperson_id: 'rep-1', access_staff_ids: ['rep-1'] };
   const ready = (docNo: string, extra: Row = {}) => { so(docNo, { ...ADDRESS, ...extra }); item(`i-${docNo}`, docNo, 'accessory', 2, { warehouse_id: 'wh-a' }); };
-  async function ask(method: 'GET' | 'POST', path: string, soNumbers: unknown, set: Row = {}): Promise<Answer> {
+  async function ask(method: 'GET' | 'POST', path: string, soNumbers: unknown, set: Row = {}, addresses?: unknown): Promise<Answer> {
     const app = new Hono<{ Bindings: Env; Variables: Variables }>();
     app.use('*', async (c, next) => {
       const vars = { supabase: fakeSb(tables), companyId: 1, allowedCompanyIds: [1, 2], companies: COMPANIES, user: { id: 'u', user_metadata: { name: 'Siti' } }, houzsUser: { id: 9, permissions_set: new Set(['*']) }, ...set };
@@ -158,7 +158,7 @@ describe('Convert to postage', () => {
     app.post('/convert', postageConvertHandler);
     app.post('/convert/undo', postageConvertUndoHandler);
     app.get('/ready', postageReadyHandler);
-    const init = method === 'GET' ? undefined : { method, body: JSON.stringify({ soNumbers }), headers: { 'content-type': 'application/json' } };
+    const init = method === 'GET' ? undefined : { method, body: JSON.stringify({ soNumbers, addresses }), headers: { 'content-type': 'application/json' } };
     const res = await app.request(method === 'GET' && soNumbers ? `${path}?soNumbers=${(soNumbers as string[]).join(',')}` : path, init, { DB: fixtureD1 } as unknown as Env);
     return { status: res.status, ...((await res.json()) as Omit<Answer, 'status'>) };
   }
@@ -169,7 +169,7 @@ describe('Convert to postage', () => {
   beforeEach(() => {
     sweep.mockReset();
     tables.warehouses!.push({ id: 'wh-a', code: 'PG', name: 'PG Warehouse', is_active: true, company_id: 1, type: null });
-    Object.assign(tables, { mfg_so_audit_log: [], sales_invoices: [], staff: [], so_amendments: [] });
+    Object.assign(tables, { mfg_so_audit_log: [], sales_invoices: [], staff: [], so_amendments: [], my_localities: [{ state: 'Johor', country: 'Malaysia' }] });
   });
 
   it('moves the SO from Postage Planning to Address confirmed and back, on record both times', async () => {
@@ -228,9 +228,50 @@ describe('Convert to postage', () => {
     ready('SO-1');
     ready('SO-2'); item('b', 'SO-2', 'sofa'); ship('1', 'SO-2', 'DELIVERED', 'LORRY', [['b', 1]]);
     const list = (await ask('GET', '/convert', ['SO-1', 'SO-2'])).salesOrders!;
-    expect(list.find((s) => s.soNumber === 'SO-1')).toMatchObject({ address2: 'Taman Satu', version: 4, refusal: null, problem: null, addressLocked: null, items: [{ qty: 2 }] });
-    expect(list.find((s) => s.soNumber === 'SO-2')).toMatchObject({ refusal: null, addressLocked: expect.stringMatching(/already has a DO/) });
+    expect(list.find((s) => s.soNumber === 'SO-1')).toMatchObject({ address2: 'Taman Satu', version: 4, refusal: null, problem: null, addressLocked: null, parcelOnly: false, items: [{ qty: 2 }] });
+    expect(list.find((s) => s.soNumber === 'SO-2')).toMatchObject({ refusal: null, addressLocked: null, parcelOnly: true, byAmendment: false });
     expect((await ask('GET', '/convert', ['SO-1'], { companyId: 2 })).salesOrders![0]!.addressLocked).toMatch(/Switch to Houzs Century/);
+  });
+
+  describe('an SO that already has a DO', () => {
+    const NEW = { address1: ' 9 Jalan XYZ ', address2: '', city: 'Kulai', postcode: '81000', state: 'Johor' };
+    const withDo = (extra: Row = {}) => { ready('SO-1', extra); item('b', 'SO-1', 'sofa'); ship('1', 'SO-1', 'DELIVERED', 'LORRY', [['b', 1]]); };
+
+    it('keeps a corrected address for the parcel only: the SO and the old DO do not change, and the undo drops it', async () => {
+      withDo();
+      const before = { so: structuredClone(row('SO-1')), dos: structuredClone(tables.delivery_orders) };
+      expect(await ask('POST', '/convert', ['SO-1'], {}, { 'SO-1': NEW })).toMatchObject({ done: ['SO-1'], refused: [] });
+      expect(row('SO-1')).toMatchObject({ address1: before.so.address1, address3: before.so.address3, city: before.so.city, postcode: before.so.postcode, customer_state: 'Selangor',
+        postage_address: { address1: '9 Jalan XYZ', address2: null, city: 'Kulai', postcode: '81000', state: 'Johor', country: 'Malaysia' } });
+      expect(tables.delivery_orders).toEqual(before.dos);
+      expect((await ask('GET', '/ready', null)).salesOrders![0]).toMatchObject({ soNumber: 'SO-1', state: 'Johor', postcode: '81000', problem: null });
+      expect(tables.mfg_so_audit_log![0]!.field_changes).toContainEqual({ field: 'postageAddress', from: null, to: '9 Jalan XYZ, 81000, Kulai, Johor' });
+      await ask('POST', '/convert/undo', ['SO-1']);
+      expect(row('SO-1').postage_address).toBeNull();
+    });
+
+    it('converts one whose SO has no postcode once the parcel address has it', async () => {
+      withDo({ postcode: null });
+      expect((await convert('SO-1')).done).toEqual([]);
+      expect((await ask('POST', '/convert', ['SO-1'], {}, { 'SO-1': NEW })).done).toEqual(['SO-1']);
+    });
+
+    it('refuses only the SO whose parcel address is too long, by its number', async () => {
+      withDo();
+      ready('SO-2');
+      const r = await ask('POST', '/convert', ['SO-1', 'SO-2'], {}, { 'SO-1': { ...NEW, address2: 'x'.repeat(151) } });
+      expect(r).toMatchObject({ status: 200, done: ['SO-2'], refused: [{ soNumber: 'SO-1', message: 'Address line 2 of SO-1 is over 150 characters. Shorten it first.' }] });
+      expect(row('SO-1').postage_address).toBeUndefined();
+    });
+
+    it('refuses a parcel address for an SO without a DO, or one that is not complete', async () => {
+      ready('SO-1');
+      expect((await ask('POST', '/convert', ['SO-1'], {}, { 'SO-1': NEW })).refused![0]!.message).toMatch(/corrected on the SO/);
+      for (const bad of [{ 'SO-1': { ...NEW, city: ' ' } }, { 'SO-2': NEW }, { 'SO-1': null }, []]) {
+        expect((await ask('POST', '/convert', ['SO-1'], {}, bad)).status).toBe(400);
+      }
+      expect(row('SO-1').postage_converted_at).toBeUndefined();
+    });
   });
 
   it('says when an address change needs an amendment: the processing date has passed', async () => {

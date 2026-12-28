@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { serviceConfirm } from '../vendor/scm/lib/dialog-service';
-import { BY_AMENDMENT, CONVERT_GONE, CONVERT_HINT, convertButton, convertWords, useConvertPanel, type ConvertPanel, type ConvertSo } from '../vendor/scm/lib/postage-convert';
+import { ADDRESS_HINT, addressNote, CONVERT_GONE, CONVERT_HINT, convertButton, convertWords, useConvertPanel, type ConvertPanel, type ConvertSo } from '../vendor/scm/lib/postage-convert';
 import { itemsText } from '../vendor/scm/lib/spx-parcels';
 import { PostageAddressFields } from '../vendor/scm/components/PostageAddressFields';
 import { Alert, Sheet } from './MobileSpxOrders';
@@ -21,7 +21,7 @@ function AddressCard({ so, panel }: { so: ConvertSo; panel: ConvertPanel }) {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 10 }}>
           <PostageAddressFields at={at} disabled={panel.busy || so.addressLocked !== null} onChange={(to) => panel.edit(so, to)} classes={{ field: 'fld', label: 'fld-l', input: 'fld-i' }} />
           <span style={{ ...AMBER, gridColumn: '1 / -1', justifySelf: 'start', fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '2px 8px' }}>Address not confirmed by customer</span>
-          {(so.addressLocked ?? (so.byAmendment ? BY_AMENDMENT : null)) && <div style={{ ...MUTED, gridColumn: '1 / -1' }}>{so.addressLocked ?? BY_AMENDMENT}</div>}
+          {addressNote(so) && <div style={{ ...MUTED, gridColumn: '1 / -1' }}>{addressNote(so)}</div>}
         </div>
       )}
       {why && <div role="alert" style={{ fontSize: 12.5, color: 'var(--red, #b8331f)', marginTop: 8 }}><b>Not converted.</b> {why}</div>}
@@ -49,7 +49,7 @@ export function MobileConvertToPostage({ soNumbers, onClose, onDone }: { soNumbe
         {panel.error && <Alert><b>The SOs were not converted.</b> {panel.error}</Alert>}
         {panel.loadError && <Alert><b>The SOs could not be checked.</b> {panel.loadError} <button type="button" style={{ background: 'none', border: 0, padding: 0, color: 'var(--teal)', fontWeight: 700 }} onClick={panel.retry}>Try again</button></Alert>}
         {loading && list.length === 0 && <div style={MUTED}>Checking the SOs...</div>}
-        {list.length > 0 && <div style={{ ...CARD, ...AMBER, fontSize: 12.5, lineHeight: 1.5 }}><b>The customer has not confirmed these addresses.</b> The address is taken from the SO. Check it and correct it here if needed: the correction is saved on the SO. {convertWords(going, held)}</div>}
+        {list.length > 0 && <div style={{ ...CARD, ...AMBER, fontSize: 12.5, lineHeight: 1.5 }}><b>The customer has not confirmed these addresses.</b> {ADDRESS_HINT} {convertWords(going, held)}</div>}
         {[...list].sort((a, b) => Number(a.refusal !== null) - Number(b.refusal !== null)).map((s) => <AddressCard key={s.soNumber} so={s} panel={panel} />)}
         {gone.length > 0 && <Alert>{gone.join(', ')}: {CONVERT_GONE}</Alert>}
         {list.length > 0 && <div style={MUTED}>{CONVERT_HINT}</div>}

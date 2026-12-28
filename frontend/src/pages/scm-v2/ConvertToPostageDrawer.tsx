@@ -1,6 +1,6 @@
 import { PostageAddressFields } from '../../vendor/scm/components/PostageAddressFields';
 import { serviceConfirm } from '../../vendor/scm/lib/dialog-service';
-import { BY_AMENDMENT, CONVERT_GONE, CONVERT_HINT, convertButton, convertWords, useConvertPanel, type ConvertPanel, type ConvertSo } from '../../vendor/scm/lib/postage-convert';
+import { ADDRESS_HINT, addressNote, CONVERT_GONE, CONVERT_HINT, convertButton, convertWords, useConvertPanel, type ConvertPanel, type ConvertSo } from '../../vendor/scm/lib/postage-convert';
 import { itemsText } from '../../vendor/scm/lib/spx-parcels';
 import { cn } from '../../lib/utils';
 import { Drawer, RedBox } from './SpxOrderDrawers';
@@ -21,7 +21,7 @@ function AddressCard({ so, panel }: { so: ConvertSo; panel: ConvertPanel }) {
         <div className="mt-3 grid grid-cols-2 gap-3 border-t border-border-subtle pt-3">
           <PostageAddressFields at={at} disabled={panel.busy || so.addressLocked !== null} onChange={(to) => panel.edit(so, to)} classes={{ field: 'block', label: LABEL, input: INPUT }} />
           <div className="col-span-2"><span className={PILL}>Address not confirmed by customer</span></div>
-          {(so.addressLocked ?? (so.byAmendment ? BY_AMENDMENT : null)) && <div className="col-span-2 text-[12px] text-ink-muted">{so.addressLocked ?? BY_AMENDMENT}</div>}
+          {addressNote(so) && <div className="col-span-2 text-[12px] text-ink-muted">{addressNote(so)}</div>}
         </div>
       )}
       {why && <div role="alert" className="mt-3 border-t border-border-subtle pt-3 text-[12.5px] text-err"><b>Not converted.</b> {why}</div>}
@@ -50,7 +50,7 @@ export function ConvertToPostageDrawer({ soNumbers, onClose, onDone }: { soNumbe
       {loading && list.length === 0 && <p className="text-[12.5px] text-ink-muted">Checking the SOs...</p>}
       {list.length > 0 && (
         <div className="rounded-md border border-warning-text/30 bg-warning-bg px-3 py-2 text-[12.5px] leading-relaxed text-warning-text">
-          <b>The customer has not confirmed these addresses.</b> The address is taken from the SO. Check it and correct it here if needed: the correction is saved on the SO. {convertWords(going, held)}
+          <b>The customer has not confirmed these addresses.</b> {ADDRESS_HINT} {convertWords(going, held)}
         </div>
       )}
       {[...list].sort((a, b) => Number(a.refusal !== null) - Number(b.refusal !== null)).map((s) => <AddressCard key={s.soNumber} so={s} panel={panel} />)}

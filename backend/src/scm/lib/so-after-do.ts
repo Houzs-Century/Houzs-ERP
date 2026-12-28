@@ -8,7 +8,9 @@ import { enqueueEdit } from './autocount-outbox';
 import { recomputeTotals as recomputeSiTotals } from './si-from-do';
 import { recomputeSiPaid } from './si-order-deposit';
 import { resyncSiRevenue } from './post-si-revenue';
+import { isPostageDo } from './delivery-type';
 import { changesRecipient, courierGuard, courierLockRefusal, type CourierLockRefusal } from './postage-courier-lock';
+import { PARCEL_ADDRESS_PARTS } from './postage-parcel-address';
 import { recordEntityAudit, compactChanges, fieldChange, type AuditActor } from './entity-audit';
 import { normalizePhone } from '../shared/phone';
 import { isServiceCategory } from '../shared/service-sku';
@@ -97,6 +99,8 @@ export async function catalogSaysService(sb: Db, itemCode: string, companyId: nu
   return isServiceCategory((data as { category?: string | null } | null)?.category ?? null);
 }
 
+const PARCEL_ADDRESS_COLS: ReadonlySet<string> = new Set(PARCEL_ADDRESS_PARTS);
+
 type Who = { companyId: number; actor: AuditActor | null; soDocNo: string };
 
 const queueDoEdit = (sb: Db, who: Who, doId: string, newLineIds: string[] = []) =>
@@ -110,7 +114,8 @@ export async function recipientLockRefusal(sb: Db, companyId: number, changedCol
 
 /** Copy the SAVED order's customer details onto each target DO. Returns the DO
  *  numbers whose write failed, so the route can say so instead of claiming both
- *  documents agree. */
+ *  documents agree. An order with its own parcel address (`postage_address`, owner
+ *  2026-12-28) sends no address to its postage DOs: those keep the parcel's. */
 export async function copyCustomerDetailsToDos(
   sb: Db,
   who: Who,
@@ -123,18 +128,22 @@ export async function copyCustomerDetailsToDos(
     if (typeof patch[col] === 'string') patch[col] = normalizePhone(patch[col] as string) ?? patch[col];
   }
   coerceEmptyDates(patch);
-  const cols = Object.keys(patch);
-  if (cols.length === 0) return [];
+  const allCols = Object.keys(patch);
+  if (allCols.length === 0) return [];
   const failed: string[] = [];
   for (const t of targets) {
     const { data: before, error: beforeErr } = await scopeToCompanyId(
-      sb.from('delivery_orders').select(cols.join(', ')).eq('id', t.id), who.companyId,
+      sb.from('delivery_orders').select([...allCols, 'delivery_type'].join(', ')).eq('id', t.id), who.companyId,
     ).maybeSingle();
     if (beforeErr) { failed.push(t.do_number ?? t.id); continue; }
-    const courier = changesRecipient(patch, (before ?? {}) as Record<string, unknown>) ? await courierGuard(sb, who.companyId, t.id, 'edit') : null;
+    const ownAddress = soRow.postage_address != null && isPostageDo((before ?? {}) as { delivery_type?: string | null });
+    const cols = ownAddress ? allCols.filter((col) => !PARCEL_ADDRESS_COLS.has(col)) : allCols;
+    if (cols.length === 0) continue;
+    const mine = Object.fromEntries(cols.map((col) => [col, patch[col]]));
+    const courier = changesRecipient(mine, (before ?? {}) as Record<string, unknown>) ? await courierGuard(sb, who.companyId, t.id, 'edit') : null;
     if (courier?.refusal) { failed.push(t.do_number ?? t.id); continue; }
     const write = scopeToCompanyId(
-      sb.from('delivery_orders').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', t.id), who.companyId,
+      sb.from('delivery_orders').update({ ...mine, updated_at: new Date().toISOString() }).eq('id', t.id), who.companyId,
     );
     const { data: written, error } = await (courier ? courier.whileUnlocked(write as any) as typeof write : write).select('id');
     if (error || (written ?? []).length === 0) { failed.push(t.do_number ?? t.id); continue; }
@@ -143,7 +152,7 @@ export async function copyCustomerDetailsToDos(
       entityType: 'DELIVERY_ORDER', entityId: t.id, entityDocNo: t.do_number, action: 'UPDATE',
       actor: who.actor, companyId: who.companyId, statusSnapshot: t.status,
       note: `Customer details copied from ${who.soDocNo} (edit after DO)`,
-      fieldChanges: compactChanges(cols.map((col) => fieldChange(col, prev[col] ?? null, patch[col] ?? null))),
+      fieldChanges: compactChanges(cols.map((col) => fieldChange(col, prev[col] ?? null, mine[col] ?? null))),
     });
     await queueDoEdit(sb, who, t.id);
   }

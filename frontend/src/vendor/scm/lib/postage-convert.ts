@@ -14,7 +14,7 @@ import type { ReadyLine } from './spx-parcels';
 export type ConvertSo = {
   soNumber: string; customerName: string | null; phone: string | null; version: number; items: Array<Pick<ReadyLine, 'itemCode' | 'description' | 'qty'>>;
   address1: string | null; address2: string | null; city: string | null; state: string | null; postcode: string | null;
-  refusal: string | null; problem: string | null; addressLocked: string | null; byAmendment: boolean; foldedLines: boolean;
+  refusal: string | null; problem: string | null; addressLocked: string | null; parcelOnly: boolean; byAmendment: boolean; foldedLines: boolean;
 };
 export type ConvertAddress = { address1: string; address2: string; city: string; postcode: string; state: string };
 type Answer = { done: string[]; refused: Array<{ soNumber: string; message: string }> };
@@ -27,7 +27,8 @@ const PATH = '/delivery-orders-mfg/postage-convert';
 const sos = (n: number): string => `${n} SO${n === 1 ? '' : 's'}`;
 const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : 'Something went wrong. Please try again.');
 const storedOf = (s: ConvertSo): ConvertAddress => ({ address1: s.address1 ?? '', address2: s.address2 ?? '', city: s.city ?? '', postcode: s.postcode ?? '', state: s.state ?? '' });
-const post = (path: string, soNumbers: readonly string[]) => authedFetch<Answer>(path, { method: 'POST', body: JSON.stringify({ soNumbers }) });
+const post = (path: string, soNumbers: readonly string[], addresses: Record<string, ConvertAddress>) =>
+  authedFetch<Answer>(path, { method: 'POST', body: JSON.stringify({ soNumbers, ...(Object.keys(addresses).length > 0 ? { addresses } : {}) }) });
 
 /** PURE. The SO header fields a corrected address writes, or null when nothing changed. Lines 3 and 4 are inside line 2. */
 export function addressPatch(so: ConvertSo, typed: ConvertAddress): Record<string, unknown> | null {
@@ -50,14 +51,19 @@ export function addressAmendment(so: ConvertSo, typed: ConvertAddress): SoAmendm
 
 const MUST_HAVE: ReadonlyArray<[keyof ConvertAddress, string]> = [['address1', 'Address Line 1'], ['state', 'State'], ['city', 'City'], ['postcode', 'Postcode']];
 
-/** PURE. What is empty in an address staff changed, so it is not saved on the SO; null when it is complete or was not changed. */
+/** PURE. What is empty in an address staff changed, so it is not saved; null when it is complete or was not changed. */
 export function emptyParts(so: ConvertSo, typed: ConvertAddress): string | null {
   const empty = addressPatch(so, typed) === null ? [] : MUST_HAVE.filter(([key]) => typed[key].trim() === '').map(([, label]) => label);
   return empty.length === 0 ? null : `Fill in ${empty.join(', ')} first.`;
 }
 
 export const CONVERT_GONE = 'not in Postage Planning any more, or an SO of a salesperson you cannot see.';
-export const BY_AMENDMENT = 'This SO is locked, so a corrected address goes in as an SO amendment. It applies at once if you may approve Logistic amendments. If not, convert the SO after it is approved.';
+const BY_AMENDMENT = 'This SO is locked, so a corrected address goes in as an SO amendment. It applies at once if you may approve Logistic amendments. If not, convert the SO after it is approved.';
+const PARCEL_ONLY = 'This SO already has a DO or an invoice. A corrected address is used for the parcel only: the SO and its other DOs keep their address.';
+export const ADDRESS_HINT = 'The address is taken from the SO. Check it and correct it here if needed: the correction is saved on the SO, or for the parcel only when the SO already has a DO or an invoice.';
+
+/** PURE. Where a corrected address of this SO goes, or why it cannot be corrected; null when it is simply saved on the SO. */
+export const addressNote = (so: ConvertSo): string | null => so.addressLocked ?? (so.parcelOnly ? PARCEL_ONLY : so.byAmendment ? BY_AMENDMENT : null);
 const WAITING = 'The corrected address was sent to Logistic for approval (SO Amendments). Convert the SO after it is approved.';
 
 /** What the amber box of the panel says about how many SOs will go. */
@@ -68,7 +74,7 @@ export const convertButton = (going: number): string => `Convert ${sos(going)}`;
 
 /**
  * The Convert to postage panel. A corrected address is saved on the SO first, by the SO's own save, and an SO whose address
- * was refused is not converted. `onDone` runs when every SO went; the ones that stayed keep the panel open with the reason.
+ * was refused is not converted. An SO with a DO or invoice keeps its address: the correction goes with the conversion, for the parcel. `onDone` runs when every SO went; the ones that stayed keep the panel open with the reason.
  */
 export function useConvertPanel(asked: readonly string[], onDone: () => void) {
   const qc = useQueryClient();
@@ -100,9 +106,11 @@ export function useConvertPanel(asked: readonly string[], onDone: () => void) {
     setError(null);
     const refused = new Map<string, string>();
     const saved = new Set<string>();
+    const forParcel: Record<string, ConvertAddress> = {};
     for (const s of going) {
       const patch = patchOf(s);
       if (!patch) continue;
+      if (s.parcelOnly) { forParcel[s.soNumber] = addressOf(s); continue; }
       try {
         if (s.byAmendment) {
           const sent = await amend.mutateAsync({ docNo: s.soNumber, reason: 'Address corrected in Convert to postage', lines: [], headerChanges: addressAmendment(s, addressOf(s)) });
@@ -115,7 +123,7 @@ export function useConvertPanel(asked: readonly string[], onDone: () => void) {
     try {
       const toSend = going.map((s) => s.soNumber).filter((n) => !refused.has(n));
       if (toSend.length > 0) {
-        const answer = await post(PATH, toSend);
+        const answer = await post(PATH, toSend, forParcel);
         done = answer.done;
         for (const r of answer.refused) refused.set(r.soNumber, r.message);
       }
@@ -149,7 +157,7 @@ export function useMoveBack() {
     if (!await serviceConfirm({ title: `Move ${soNumber} back to Postage Planning?`, body: 'It leaves this list and can be converted again later.', confirmLabel: 'Move back' })) return;
     setMoving(soNumber);
     try {
-      const message = (await post(`${PATH}/undo`, [soNumber])).refused[0]?.message;
+      const message = (await post(`${PATH}/undo`, [soNumber], {})).refused[0]?.message;
       if (message) writeFailedAs('The SO was not moved back')(new Error(message));
     } catch (e) { writeFailedAs('The SO was not moved back')(e); }
     setMoving(null);
