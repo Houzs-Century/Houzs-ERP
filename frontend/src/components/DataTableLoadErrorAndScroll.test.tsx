@@ -103,4 +103,15 @@ describe("DataTable scroll to a row that is already drawn", () => {
     view.unmount();
     Reflect.deleteProperty(Element.prototype, "scrollIntoView");
   });
+
+  it("scrolls to it again once the table has fixed its height", async () => {
+    setViewport(1280);
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, writable: true, value: scrollIntoView });
+    render(<DataTable tableId="scroll-settled" columns={columns} rows={rows} getRowKey={(r) => r.id} scrollToRow={{ key: "3", nonce: 1 }} />);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));
+    cleanup();
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  });
 });
