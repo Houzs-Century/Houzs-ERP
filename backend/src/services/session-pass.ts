@@ -3,11 +3,14 @@ import type { Env } from '../types';
 import { signSessionToken, verifySessionToken, type SessionClaims } from './session-token';
 import { passIsRevoked, sidFor } from './session-revocation';
 import type { PositionPolicyRow } from './positionPolicyRows';
+import { userCanWriteScmConfig } from './positionPolicy';
+import type { PassCompany } from './userCompanies';
 
 /** The claims shape this build mints and honours. Bump it whenever a field that
  *  decides authorization joins the pass: an older pass is then refused on the
- *  fast path and re-issued by the DB path, instead of authorizing with a hole. */
-export const SESSION_PASS_CLAIMS_VERSION = 5;
+ *  fast path and re-issued by the DB path, instead of authorizing with a hole.
+ *  The TMS reads the pass too and accepts 6 or newer (Houzs-TMS decision D9). */
+export const SESSION_PASS_CLAIMS_VERSION = 6;
 
 /** 8 hours — one working day. A pass self-expires at the end of the day; the
  *  revocation list (stage 4) handles anything faster than that. Long enough
@@ -57,15 +60,20 @@ export interface SessionPassClaims extends SessionClaims {
   sid: string | null;
   imp: { id: number; email: string | null; name: string | null } | null;
   act: string | null;
+  companies: PassCompany[];
+  scm_config_writer: boolean;
 }
 
 /** Sign an AuthUser into a staff pass. Pure: no DB, no env — the caller has
- *  already loaded the user and resolved the secret. */
+ *  already loaded the user and `companies`, the companies they may act in, and
+ *  resolved the secret. `companies` and `scm_config_writer` are for the TMS: the
+ *  ERP still reads both for itself on every request. */
 export async function issueSessionPass(
   user: AuthUser,
   secret: string,
   nowMs: number,
   sid: string | null,
+  companies: PassCompany[],
 ): Promise<string> {
   const claims: SessionPassClaims = {
     exp: nowMs + SESSION_PASS_TTL_MS,
@@ -96,6 +104,8 @@ export async function issueSessionPass(
     fp: user.authz_fingerprint ?? null,
     imp: user.impersonator ?? null,
     act: user.acting_staff_name ?? null,
+    companies,
+    scm_config_writer: userCanWriteScmConfig(user),
   };
   return signSessionToken(claims, secret, nowMs);
 }

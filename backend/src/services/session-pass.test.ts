@@ -41,7 +41,7 @@ const USER: AuthUser = {
 
 describe('session-pass — issue and rebuild the authorization envelope', () => {
   test('a pass carries the whole authz envelope and verifies', async () => {
-    const pass = await issueSessionPass(USER, SECRET, NOW, 'sid-test-abc');
+    const pass = await issueSessionPass(USER, SECRET, NOW, 'sid-test-abc', [{ id: 1, code: 'HOUZS' }]);
     const r = await verifySessionToken(pass, SECRET, NOW);
     expect(r.ok).toBe(true);
     if (r.ok) {
@@ -57,7 +57,7 @@ describe('session-pass — issue and rebuild the authorization envelope', () => 
   });
 
   test('authUserFromPass rebuilds an equivalent AuthUser, permissions_set included', async () => {
-    const pass = await issueSessionPass(USER, SECRET, NOW, 'sid-test-abc');
+    const pass = await issueSessionPass(USER, SECRET, NOW, 'sid-test-abc', [{ id: 1, code: 'HOUZS' }]);
     const r = await verifySessionToken(pass, SECRET, NOW);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
@@ -79,7 +79,7 @@ describe('session-pass — issue and rebuild the authorization envelope', () => 
 
   test('the Can open projects tick survives the pass, and absent stays no', async () => {
     const rebuild = async (user: AuthUser) => {
-      const r = await verifySessionToken(await issueSessionPass(user, SECRET, NOW, 'sid-test-abc'), SECRET, NOW);
+      const r = await verifySessionToken(await issueSessionPass(user, SECRET, NOW, 'sid-test-abc', [{ id: 1, code: 'HOUZS' }]), SECRET, NOW);
       if (!r.ok) throw new Error('pass did not verify');
       return authUserFromPass(r.claims as SessionPassClaims);
     };
@@ -104,7 +104,7 @@ describe('session-pass — issue and rebuild the authorization envelope', () => 
       acting_staff_name: 'Mei',
     };
     const token = 'round-trip-token';
-    const pass = await issueSessionPass(full, SECRET, NOW, await sidFor(token));
+    const pass = await issueSessionPass(full, SECRET, NOW, await sidFor(token), [{ id: 1, code: 'HOUZS' }]);
     expect(await tryPassAuth({ SESSION_SIGNING_KEY: SECRET, SESSION_CACHE: fakeKV() }, pass, token, NOW)).toEqual(full);
   });
 
@@ -117,7 +117,7 @@ describe('session-pass — issue and rebuild the authorization envelope', () => 
   });
 
   test('a pass signed for one book of claims cannot be reused past expiry', async () => {
-    const pass = await issueSessionPass(USER, SECRET, NOW, 'sid-test-abc');
+    const pass = await issueSessionPass(USER, SECRET, NOW, 'sid-test-abc', [{ id: 1, code: 'HOUZS' }]);
     const past = await verifySessionToken(pass, SECRET, NOW + SESSION_PASS_TTL_MS + 1);
     expect(past.ok).toBe(false);
     if (!past.ok) expect(past.reason).toBe('expired');
@@ -133,7 +133,7 @@ function fakeKV() {
 describe('tryPassAuth — verify + bind-to-token + revocation on the request path', () => {
   test('a valid pass bound to its token yields the AuthUser, no DB read', async () => {
     const token = 'the-opaque-token';
-    const pass = await issueSessionPass(USER, SECRET, NOW, await sidFor(token));
+    const pass = await issueSessionPass(USER, SECRET, NOW, await sidFor(token), [{ id: 1, code: 'HOUZS' }]);
     const env = { SESSION_SIGNING_KEY: SECRET, SESSION_CACHE: fakeKV() };
     const u = await tryPassAuth(env, pass, token, NOW);
     expect(u?.id).toBe(42);
@@ -141,14 +141,14 @@ describe('tryPassAuth — verify + bind-to-token + revocation on the request pat
   });
 
   test('a pass presented with a DIFFERENT token is refused (binding)', async () => {
-    const pass = await issueSessionPass(USER, SECRET, NOW, await sidFor('token-A'));
+    const pass = await issueSessionPass(USER, SECRET, NOW, await sidFor('token-A'), [{ id: 1, code: 'HOUZS' }]);
     const env = { SESSION_SIGNING_KEY: SECRET, SESSION_CACHE: fakeKV() };
     expect(await tryPassAuth(env, pass, 'token-B', NOW)).toBeNull();
   });
 
   test('a revoked pass is refused so the caller falls back to the DB', async () => {
     const token = 'tok';
-    const pass = await issueSessionPass(USER, SECRET, NOW, await sidFor(token));
+    const pass = await issueSessionPass(USER, SECRET, NOW, await sidFor(token), [{ id: 1, code: 'HOUZS' }]);
     const env = { SESSION_SIGNING_KEY: SECRET, SESSION_CACHE: fakeKV() };
     await revokeUser(env as unknown as Env, USER.id, NOW + 100);
     expect(await tryPassAuth(env, pass, token, NOW + 200)).toBeNull();
@@ -156,13 +156,13 @@ describe('tryPassAuth — verify + bind-to-token + revocation on the request pat
 
   test('no signing secret set -> null (feature off)', async () => {
     const token = 't';
-    const pass = await issueSessionPass(USER, SECRET, NOW, await sidFor(token));
+    const pass = await issueSessionPass(USER, SECRET, NOW, await sidFor(token), [{ id: 1, code: 'HOUZS' }]);
     expect(await tryPassAuth({ SESSION_CACHE: fakeKV() }, pass, token, NOW)).toBeNull();
   });
 
   test('an expired pass -> null', async () => {
     const token = 't';
-    const pass = await issueSessionPass(USER, SECRET, NOW, await sidFor(token));
+    const pass = await issueSessionPass(USER, SECRET, NOW, await sidFor(token), [{ id: 1, code: 'HOUZS' }]);
     const env = { SESSION_SIGNING_KEY: SECRET, SESSION_CACHE: fakeKV() };
     expect(await tryPassAuth(env, pass, token, NOW + SESSION_PASS_TTL_MS + 1)).toBeNull();
   });

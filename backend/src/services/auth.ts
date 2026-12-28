@@ -16,6 +16,7 @@ import {
 } from "./sessionCache";
 import { applySalesJdOverride } from "./salesJdAccess";
 import { issueSessionPass, sessionSigningSecret } from "./session-pass";
+import { companiesOfUser } from "./userCompanies";
 import { sidFor, revokeSession } from "./session-revocation";
 import { positionGrantsWildcard } from "./positionPolicy";
 import { policyRowFromDb, type PositionPolicyRow } from "./positionPolicyRows";
@@ -250,6 +251,8 @@ export async function mintSessionPass(
  * The same pass for a user the caller has JUST read authoritatively for this
  * token — the auth middleware's DB path, which used to read the session a
  * second time here (KV + two joined reads per re-issue, HC-0002).
+ * Null when the person's companies cannot be read: they stay signed in without a
+ * pass, and their next request tries again.
  */
 export async function mintSessionPassFor(
   env: Env,
@@ -259,7 +262,13 @@ export async function mintSessionPassFor(
 ): Promise<string | null> {
   const secret = sessionSigningSecret(env);
   if (!secret) return null;
-  return issueSessionPass(user, secret, nowMs, await sidFor(token));
+  try {
+    const companies = await companiesOfUser(env, user.id);
+    return await issueSessionPass(user, secret, nowMs, await sidFor(token), companies);
+  } catch (e) {
+    console.warn("[auth] session pass not issued", e);
+    return null;
+  }
 }
 
 export async function deleteSession(env: Env, token: string): Promise<void> {
