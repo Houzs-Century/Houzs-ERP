@@ -113,7 +113,7 @@ describe('the session carries the real operator to the signed-in user', () => {
   test('the signed pass keeps both facts, so the no-DB path still knows who really acted', async () => {
     const secret = 'a-sufficiently-long-signing-secret';
     const now = 1_700_000_000_000;
-    const pass = await issueSessionPass({ ...base, impersonator: OWNER, acting_staff_name: 'Mei Ling' }, secret, now, 'sid-1');
+    const pass = await issueSessionPass({ ...base, impersonator: OWNER, acting_staff_name: 'Mei Ling' }, secret, now, 'sid-1', [{ id: 1, code: 'HOUZS' }]);
     const r = await verifySessionToken(pass, secret, now);
     if (!r.ok) throw new Error(`pass did not verify: ${r.reason}`);
     const back = authUserFromPass(r.claims as SessionPassClaims);

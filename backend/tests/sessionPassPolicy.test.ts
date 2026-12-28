@@ -48,7 +48,7 @@ const financeExecutive = (): AuthUser => ({
 } as unknown as AuthUser);
 
 async function roundTrip(user: AuthUser): Promise<AuthUser> {
-  const pass = await issueSessionPass(user, SECRET, NOW, 'sid-1');
+  const pass = await issueSessionPass(user, SECRET, NOW, 'sid-1', [{ id: 1, code: 'HOUZS' }]);
   const r = await verifySessionToken(pass, SECRET, NOW + 1000);
   if (!r.ok) throw new Error('pass did not verify');
   return authUserFromPass(r.claims as SessionPassClaims);
@@ -82,7 +82,7 @@ describe('a signed pass carries the Title policy and the capability grants', () 
 
 describe('the fast path honours only the current claims shape', () => {
   it('a current pass authorizes with the policy on board', async () => {
-    const pass = await issueSessionPass(financeExecutive(), SECRET, NOW, await sidFor(TOKEN));
+    const pass = await issueSessionPass(financeExecutive(), SECRET, NOW, await sidFor(TOKEN), [{ id: 1, code: 'HOUZS' }]);
     const u = await tryPassAuth(ENV, pass, TOKEN, NOW + 1000);
     expect(u?.id).toBe(155);
     expect(u?.position_policy?.can_move_money).toBe(true);
@@ -93,7 +93,7 @@ describe('the fast path honours only the current claims shape', () => {
     /* Exactly the shape the old build minted: the current claims minus the
        three v2 fields. Signed with the real secret and bound to the real
        token, so nothing but the version can be what refuses it. */
-    const fresh = await issueSessionPass(financeExecutive(), SECRET, NOW, await sidFor(TOKEN));
+    const fresh = await issueSessionPass(financeExecutive(), SECRET, NOW, await sidFor(TOKEN), [{ id: 1, code: 'HOUZS' }]);
     const r = await verifySessionToken(fresh, SECRET, NOW);
     if (!r.ok) throw new Error('fresh pass did not verify');
     const { v, position_policy, position_capabilities, iat: _iat, ...v1 } = r.claims as SessionPassClaims;
@@ -105,7 +105,7 @@ describe('the fast path honours only the current claims shape', () => {
   });
 
   it('a pass claiming a future version is refused too — the build decides the shape, not the pass', async () => {
-    const fresh = await issueSessionPass(financeExecutive(), SECRET, NOW, await sidFor(TOKEN));
+    const fresh = await issueSessionPass(financeExecutive(), SECRET, NOW, await sidFor(TOKEN), [{ id: 1, code: 'HOUZS' }]);
     const r = await verifySessionToken(fresh, SECRET, NOW);
     if (!r.ok) throw new Error('fresh pass did not verify');
     const { iat: _iat, ...claims } = r.claims as SessionPassClaims;

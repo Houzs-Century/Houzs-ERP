@@ -413,6 +413,7 @@ app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
     .all<{ company_id: number | string }>()
     .then((r) => (r.results ?? []).map((x) => Number(x.company_id)));
   const valid = await setUserCompanies(c, id, incoming as number[]);
+  await bustUserSessions(c.env, id);
   await bustBannerForUser(c.env, id);
   await audit(c, {
     action: "user.companies",
@@ -1282,7 +1283,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));
     await closePersonalMailOnDisable(c.env.DB, id);
-  } else if (set.role_id != null || "can_create_projects" in set || "position_id" in set || "department_id" in set) {
+  } else if (hasCompanyChange || set.role_id != null || "can_create_projects" in set || "position_id" in set || "department_id" in set) {
     await bustUserSessions(c.env, id);
   }
   if (body.status === "active" && current[0].status === "disabled") {
