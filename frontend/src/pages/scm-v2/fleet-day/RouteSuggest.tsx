@@ -17,8 +17,8 @@ import { SendNewTime } from './SendNewTime';
 import { fmtMinutes, platekey, type FleetDocRow, type LorryRun } from './board-data';
 
 /** A suggestion plus what the lorry has really done so far (null: no stop reached yet). `byRoad`: km are road km,
- *  not the straight-line estimate. */
-export type PlateSuggestion = RouteSuggestion & { driven: DrivenRun | null; byRoad: boolean };
+ *  not the straight-line estimate; `estimateWhy`: why there is no road km, null when there is. */
+export type PlateSuggestion = RouteSuggestion & { driven: DrivenRun | null; byRoad: boolean; estimateWhy: string | null };
 
 type ReorderableRun = { plateKey: string; day: string | null; home: MapLatLng; stops: Array<PlanStop & { at: string | null }>; departMin: number };
 
@@ -45,15 +45,16 @@ export function reorderableRuns(
   });
 }
 
-/** Each run's shorter order, by plate key. `legsByPlate`: its road distances, null = none to be had, so the
- *  straight-line estimate; no entry = still asking, so no suggestion yet. PURE. */
-export function suggestionsByPlate(runs: readonly ReorderableRun[], legsByPlate: ReadonlyMap<string, LegKm | null>): Map<string, PlateSuggestion> {
+/** Each run's shorter order, by plate key. `legsByPlate`: its road distances, a string = none to be had (it
+ *  says why), so the straight-line estimate; no entry = still asking, so no suggestion yet. PURE. */
+export function suggestionsByPlate(runs: readonly ReorderableRun[], legsByPlate: ReadonlyMap<string, LegKm | string>): Map<string, PlateSuggestion> {
   return new Map(runs.flatMap((r) => {
     const road = legsByPlate.get(r.plateKey);
     if (road === undefined) return [];
-    const legKm = road ?? straightLineKm;
+    const byRoad = typeof road === 'function';
+    const legKm = byRoad ? road : straightLineKm;
     const s = suggestRun(r.home, r.stops, r.departMin, legKm);
-    return s ? [[r.plateKey, { ...s, driven: drivenRun(r.home, r.stops, legKm), byRoad: road != null }] as const] : [];
+    return s ? [[r.plateKey, { ...s, driven: drivenRun(r.home, r.stops, legKm), byRoad, estimateWhy: typeof road === 'string' ? road : null }] as const] : [];
   }));
 }
 
@@ -68,7 +69,7 @@ export function useRouteSuggestions(
   const past = useMemo(() => candidates.filter((r) => r.day != null && r.day < today), [candidates, today]);
   const sets = useMemo(() => candidates.filter((r) => !past.includes(r)).map((r) => ({ key: r.plateKey, places: legPlaces([r.home, ...r.stops]) })), [candidates, past]);
   const road = useRoadLegs(sets);
-  const legs = useMemo(() => new Map([...past.map((r) => [r.plateKey, null] as const), ...road]), [past, road]);
+  const legs = useMemo(() => new Map<string, LegKm | string>([...past.map((r) => [r.plateKey, 'this day has passed'] as const), ...road]), [past, road]);
   return useMemo(() => suggestionsByPlate(candidates, legs), [candidates, legs]);
 }
 
@@ -221,7 +222,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-[12px]">
-            <span className="rounded-full bg-surface-dim px-2.5 py-0.5 font-semibold text-ink-secondary">{suggestion.byRoad ? 'Road distance' : 'Estimate'}</span>
+            <span className="rounded-full bg-surface-dim px-2.5 py-0.5 font-semibold text-ink-secondary">{suggestion.byRoad ? 'Road distance' : `Estimate: ${suggestion.estimateWhy}`}</span>
             <span className={`rounded-full px-2.5 py-0.5 font-semibold ${suggestion.suggested.late === 0 ? 'bg-surface-dim text-ink-secondary' : 'bg-err-bg text-err'}`}>
               {suggestion.suggested.late === 0 ? '0 stops after slot' : `${suggestion.suggested.late} after slot`}
               {suggestion.current.late === suggestion.suggested.late ? ' (same as now)' : ` (was ${suggestion.current.late})`}

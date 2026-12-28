@@ -26,7 +26,7 @@ import type { Env, Variables } from '../env';
 import { computeDayRoutes } from '../lib/lorry-day-runs';
 import { loadDayStats, loadDayStops } from '../lib/lorry-day-stats';
 import { MAX_MATRIX_POINTS } from '../lib/maps';
-import { roadLegs, type LegStore } from '../lib/road-legs';
+import { keptLegs, roadLegs } from '../lib/road-legs';
 import { MAX_STOPS, pathKey, roadPath } from '../lib/road-route';
 
 export const lorryRoutes = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -95,22 +95,6 @@ lorryRoutes.post('/path', async (c) => { // company-scope: no company data, only
   }
   return c.json(outBody);
 });
-
-const keptLegs = (kv: KVNamespace | undefined): LegStore => {
-  const keyOf = (key: string) => `road-leg:v1:${key}`;
-  return {
-    get: async (key) => {
-      try {
-        return (await kv?.get<{ metres: number | null }>(keyOf(key), 'json'))?.metres;
-      } catch { return undefined; }
-    },
-    put: async (key, metres) => {
-      try {
-        await kv?.put(keyOf(key), JSON.stringify({ metres }), { expirationTtl: PATH_CACHE_DAYS * 86_400 });
-      } catch { }
-    },
-  };
-};
 
 lorryRoutes.post('/legs', async (c) => { // company-scope: no company data, only the given points by road
   let body: unknown;

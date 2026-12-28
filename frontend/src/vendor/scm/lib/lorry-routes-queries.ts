@@ -151,29 +151,31 @@ const MAX_LEG_POINTS = 10;
 export const legPlaces = (points: readonly MapLatLng[]): MapLatLng[] =>
   [...new Map(points.map((p) => [placeOf(p), { lat: p.lat, lng: p.lng }] as const))].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, p]) => p);
 
+type RoadLegsReply = { metres: number[][] | null; reason: string | null };
+
 function legKmFrom(places: readonly MapLatLng[], metres: ReadonlyArray<readonly number[]>): LegKm {
   const at = new Map(places.map((p, i) => [placeOf(p), i] as const));
   return (a, b) => metres[at.get(placeOf(a))!]![at.get(placeOf(b))!]! / 1000;
 }
 
-/** Road km between the places of each set, by its key: null = no road figure (too many places, free Google limit
- *  reached, or an error);
+/** Road km between the places of each set, by its key: a string = why there is no road figure (too many places,
+ *  free Google limit reached, or an error);
  *  no entry = still asking. The server keeps every pair, so stops it has seen cost nothing. */
-export function useRoadLegs(sets: ReadonlyArray<{ key: string; places: readonly MapLatLng[] }>): ReadonlyMap<string, LegKm | null> {
+export function useRoadLegs(sets: ReadonlyArray<{ key: string; places: readonly MapLatLng[] }>): ReadonlyMap<string, LegKm | string> {
   const results = useQueries({
     queries: sets.map((s) => ({
       queryKey: ['lorry-route', 'legs', s.places.map(placeOf).join('|')],
       queryFn: () => (s.places.length > MAX_LEG_POINTS
-        ? Promise.resolve(null)
-        : authedFetch<{ metres: number[][] | null }>('/lorry-routes/legs', { method: 'POST', body: JSON.stringify({ points: s.places }) }).then((x) => x.metres)),
-      staleTime: (q: { state: { data?: number[][] | null } }) => (q.state.data ? Infinity : 5 * 60_000),
+        ? Promise.resolve({ metres: null, reason: `more than ${MAX_LEG_POINTS} places on this run` })
+        : authedFetch<RoadLegsReply>('/lorry-routes/legs', { method: 'POST', body: JSON.stringify({ points: s.places }) })),
+      staleTime: (q: { state: { data?: RoadLegsReply } }) => (q.state.data?.metres ? Infinity : 5 * 60_000),
       gcTime: 60 * 60_000,
       retry: 1,
     })),
   });
-  const sig = results.map((r) => (r.isPending ? 0 : r.data ? 1 : 2)).join('');
+  const sig = results.map((r) => (r.isPending ? 0 : r.data?.metres ? 1 : r.data?.reason ?? 2)).join('|');
   return useMemo(
-    () => new Map(sets.flatMap((s, i) => { const r = results[i]; return r.isPending ? [] : [[s.key, r.data ? legKmFrom(s.places, r.data) : null] as const]; })),
+    () => new Map(sets.flatMap((s, i) => { const r = results[i]; return r.isPending ? [] : [[s.key, r.data?.metres ? legKmFrom(s.places, r.data.metres) : r.data?.reason ?? 'the road distance could not be read'] as const]; })),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- results is a new array every render; sig changes when any table arrives
     [sets, sig],
   );

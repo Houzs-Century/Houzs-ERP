@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { roadLegs, type LegStore } from './road-legs';
+import { keptLegs, roadLegs, type LegStore } from './road-legs';
 
 const env = { GOOGLE_MAPS_API_KEY: 'KEY123' };
 const quotaDb = (answer: boolean) => ({ rpc: vi.fn(async (_fn: string, _args: Record<string, unknown>) => ({ data: answer, error: null })) });
@@ -114,9 +114,22 @@ describe('roadLegs', () => {
 
   it('a Google error or no key gives the reason', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })));
-    expect(await roadLegs(env, [A, B], quotaDb(true), memory())).toEqual({ ok: false, reason: 'Routes API HTTP 500' });
+    expect(await roadLegs(env, [A, B], quotaDb(true), memory())).toEqual({ ok: false, reason: 'Google Maps did not answer' });
     const sb = quotaDb(true);
     expect(await roadLegs({}, [A, B], sb, memory())).toMatchObject({ ok: false });
     expect(sb.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('keptLegs', () => {
+  it('keeps every pair for the Google window of 29 days, a pair with no road too', async () => {
+    const put = vi.fn(async (_key: string, _value: string, _opts?: { expirationTtl?: number }) => {});
+    const store = keptLegs({ get: async () => null, put } as unknown as KVNamespace);
+    await store.put('a|b', 1200);
+    await store.put('a|c', null);
+    expect(put.mock.calls.map(([key, value, opts]) => [key, value, opts?.expirationTtl])).toEqual([
+      ['road-leg:v1:a|b', '{"metres":1200}', 29 * 86_400],
+      ['road-leg:v1:a|c', '{"metres":null}', 29 * 86_400],
+    ]);
   });
 });
