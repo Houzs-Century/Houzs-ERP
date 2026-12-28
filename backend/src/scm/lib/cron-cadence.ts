@@ -1,7 +1,7 @@
 /** Office-hours refresh step in minutes. YH 14 Dec 2026: 30 (was 15 under Schedule A); set back to 15 to undo. */
 export const OFFICE_HOURS_REFRESH_MIN = 30;
 
-/** The Procurement Overview rebuilds once an hour, day and night (Supabase egress, 28 Dec 2026): the :00 tick of the 15-minute cron. */
+/** The :00 tick of the 15-minute cron. The Procurement Overview rebuilds on it day and night (Supabase egress, 28 Dec 2026), the MRP snapshot at night and on Sunday. */
 export const hourlyRefreshDue = (scheduledTime: number): boolean => new Date(scheduledTime).getUTCMinutes() < 15;
 
 /**

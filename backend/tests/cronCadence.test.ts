@@ -15,7 +15,6 @@ const worker = (await import('../src/index')).default;
 const at = (iso: string) => Date.parse(iso);
 const quarterHours = (from: string, n: number) => Array.from({ length: n }, (_, i) => at(from) + i * 15 * 60_000);
 
-/** The ticks on which the worker's own 15-minute cron starts `job`. */
 async function ticksStarting(job: string, ticks: number[]): Promise<number[]> {
   const due: number[] = [];
   for (const scheduledTime of ticks) {
@@ -49,13 +48,13 @@ describe('schedule A: MRP cadence', () => {
   });
 
   it('counts 24 + 12 runs on a weekday and 24 on Sunday', () => {
-    const runs = (day: string) => Array.from({ length: 96 }, (_, i) => at(`${day}T00:00:00Z`) + i * 15 * 60_000).filter(planningRefreshDue).length;
+    const runs = (day: string) => quarterHours(`${day}T00:00:00Z`, 96).filter(planningRefreshDue).length;
     expect(runs('2026-12-02')).toBe(36);
     expect(runs('2026-12-06')).toBe(24);
   });
 
   it('never leaves a gap longer than the cadence System Health expects', () => {
-    const due = Array.from({ length: 96 * 7 }, (_, i) => at('2026-11-30T00:00:00Z') + i * 15 * 60_000).filter(planningRefreshDue);
+    const due = quarterHours('2026-11-30T00:00:00Z', 96 * 7).filter(planningRefreshDue);
     const gapMin = Math.max(...due.slice(1).map((t, i) => (t - due[i]) / 60_000));
     expect(gapMin).toBe(60);
     expect(JOB_CADENCE_MIN['mrp-snapshot']).toBe(gapMin);
