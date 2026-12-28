@@ -33,7 +33,7 @@ const desktop = (canBook: boolean) => {
 };
 function Phone({ canBook }: { canBook: boolean }) {
   const [tab, setTab] = useState<CourierTab>('created');
-  return <MobileCourierShipment tab={tab} job={null} canBook={canBook} onView={setTab} onBack={() => {}} onOpenSo={() => {}} onOpenDo={() => {}} />;
+  return <MobileCourierShipment tab={tab} job={null} canMoveBack={false} canBook={canBook} onView={setTab} onBack={() => {}} onOpenSo={() => {}} onOpenDo={() => {}} />;
 }
 const phone = (canBook: boolean) => { wrap(<Phone canBook={canBook} />); };
 
