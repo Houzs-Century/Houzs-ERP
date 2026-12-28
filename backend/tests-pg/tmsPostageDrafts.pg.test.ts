@@ -56,7 +56,7 @@ describePg('createPostageDrafts on Postgres', () => {
       DROP TYPE IF EXISTS scm.delivery_type CASCADE;
       CREATE TYPE scm.delivery_type AS ENUM ('LORRY', 'POSTAGE');
       CREATE TABLE scm.warehouses (id uuid PRIMARY KEY, code text, name text, type text, company_id bigint, is_default boolean, is_loan boolean DEFAULT false);
-      CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, status text, on_hold boolean DEFAULT false, customer_delivery_date date, amended_delivery_date date, ${cols(SO_TEXT, 'text')});
+      CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, status text, on_hold boolean DEFAULT false, customer_delivery_date date, amended_delivery_date date, postage_converted_at timestamptz DEFAULT now(), ${cols(SO_TEXT, 'text')});
       CREATE TABLE scm.mfg_sales_order_items (
         id uuid PRIMARY KEY, doc_no text, company_id bigint, warehouse_id uuid, cancelled boolean DEFAULT false, item_code text, item_group text, stock_status text DEFAULT 'READY', description text, description2 text, uom text,
         variants jsonb, custom_specials jsonb, line_suffix text, photo_urls text[] DEFAULT '{}', allocated_batch_no text, created_at timestamptz DEFAULT now(), ${cols(LINE_NUMBERS, 'integer DEFAULT 0')});

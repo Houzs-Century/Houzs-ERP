@@ -7,6 +7,7 @@ import { deliverableDocNos } from './deliverable-docs-sql';
 import { deliverableSoLines, type PickerLine } from './deliverable-so-lines';
 import { isSmallGoods } from './delivery-invoice-flow';
 import { chunkIn, paginateAll } from './paginate-all';
+import { sosWithAddressChangeWaiting } from './postage-address-locks';
 import { applySoScope } from './salesScope';
 import { SO_CONVERT_HEADER } from './so-to-do-fields';
 import { addressHeadOf, soAddressOf } from './tms-postage-address';
@@ -70,7 +71,7 @@ export async function readPostageSos(
   const itemIds = [...candidates.values()].flat().map((l) => l.soItemId);
   if (docNos.length === 0) return { ok: true, sos: new Map() };
 
-  const [blocked, taken, heads, places, warehouses] = await Promise.all([
+  const [blocked, taken, heads, places, warehouses, changing] = await Promise.all([
     blockedSos(sb, companyId, docNos),
     takenByDos(sb, companyId, itemIds, []),
     chunkIn<SoHead>(docNos, (batch, from, to) =>
@@ -78,11 +79,13 @@ export async function readPostageSos(
     chunkIn<{ id: string; warehouse_id: string | null }>(itemIds, (batch, from, to) =>
       scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, warehouse_id'), companyId).in('id', batch).order('id').range(from, to)),
     readCompanyWarehouses(sb, companyId),
+    sosWithAddressChangeWaiting(sb, companyId, docNos),
   ]);
   if (!taken) return { ok: false, what: 'the DOs of these SOs' };
   if (heads.error || heads.truncated) return { ok: false, what: 'the SOs' };
   if (places.error || places.truncated) return { ok: false, what: 'the SO lines' };
   if (!warehouses.ok) return { ok: false, what: 'the warehouses' };
+  if (!changing) return { ok: false, what: 'the SO amendments' };
   const warehouseOf = new Map(places.data.map((r) => [r.id, r.warehouse_id]));
   const nameOf = new Map(warehouses.warehouses.map((w) => [w.id, w.name]));
 
@@ -100,7 +103,9 @@ export async function readPostageSos(
     });
     const why = blocked.get(soNumber);
     const short = left.find(({ l }) => l.notReady !== null)?.l;
-    const stop = why ? `${soNumber} is ${why}.` : short ? `${short.description?.trim() || short.itemCode} is not ready. ${short.notReady!.reason}` : null;
+    const stop = why ? `${soNumber} is ${why}.`
+      : changing.has(soNumber) ? `A new name, phone or address of ${soNumber} waits for approval in SO Amendments.`
+      : short ? `${short.description?.trim() || short.itemCode} is not ready. ${short.notReady!.reason}` : null;
     sos.set(soNumber, { head, lines, stop, closed: why !== undefined && why !== 'on hold', problem: problemOf(soNumber, head, lines) });
   }
   return { ok: true, sos };

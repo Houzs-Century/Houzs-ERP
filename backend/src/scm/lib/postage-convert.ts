@@ -5,14 +5,13 @@ import { soProcessingLocked } from '../routes/mfg-sales-orders';
 import { activeCompanyId, scopeToCompanyId } from './companyScope';
 import { mapBounded } from './concurrency';
 import { resolveDeliveryScope } from './deliveryScope';
-import { soHasDownstream } from './downstream-lock';
 import { chunkIn } from './paginate-all';
+import { addressLocks } from './postage-address-locks';
 import { asHouzs, docsInPostagePlanning } from './postage-planning-rows';
-import { readPostageSos, type ReadyLine } from './postage-ready-sos';
+import { readPostageSos, type PostageSo, type ReadyLine } from './postage-ready-sos';
 import { applySoScope } from './salesScope';
 import { recordSoAudit } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
-import { soPoLocked } from './so-po-lock';
 import { deferAllocationRecompute } from './stock-allocation-job';
 import { soAddressOf, type SoAddress } from './tms-postage-address';
 
@@ -36,36 +35,45 @@ const CALLS_AT_ONCE = 6;
 const CONFLICT_RETRIES = 2;
 const ADDRESS_LOCKED = 'This SO already has a DO or an invoice, so its address cannot be changed here.';
 const OTHER_COMPANY = 'Switch to Houzs Century to change the address.';
-const NOT_HERE = 'is not in Postage Planning any more. Close this panel and refresh the page.';
+const NOT_HERE = 'is not in Postage Planning any more, or it is an SO of a salesperson you cannot see. Close this panel and refresh the page.';
 const NOT_WRITTEN = {
   not_found: 'was not found.',
   lease: 'is being edited by someone else. Try again when they have finished.',
   conflict: 'was changed by someone else just now. Please try again.',
 } as const;
 
-/** Whether each of these SOs can be converted to postage now, with the address the parcel would use. */
-export async function checkConversion(c: Ctx, companyId: number, docNos: string[], salespeople: string[] | null): Promise<{ ok: true; salesOrders: ConvertCheck[] } | Unread> {
+type Readable = { ok: true; sos: ReadonlyArray<PostageSo & { docNo: string; refusal: string | null }> };
+
+async function readForConversion(c: Ctx, companyId: number, docNos: string[], salespeople: string[] | null): Promise<Readable | Unread> {
   const sb = c.get('supabase');
   const scope = await resolveDeliveryScope(sb, c.get('houzsUser'));
-  if (scope.mode !== 'all') return { ok: true, salesOrders: [] };
+  if (scope.mode !== 'all') return { ok: true, sos: [] };
   const [inTab, read] = await Promise.all([
     docsInPostagePlanning(c, docNos),
     readPostageSos(sb, asHouzs(c, companyId), () => getSql(resolveDatabaseUrl(c.env)), companyId, docNos, salespeople),
   ]);
   if ('err' in inTab) return { ok: false, what: 'Postage Planning' };
   if (!read.ok) return read;
+  return { ok: true, sos: [...read.sos].map(([docNo, so]) => ({ ...so, docNo, refusal: inTab.ok.has(docNo) ? so.stop : `${docNo} ${NOT_HERE}` })) };
+}
+
+/** Whether each of these SOs can be converted to postage now, with the address the parcel would use. */
+export async function checkConversion(c: Ctx, companyId: number, docNos: string[], salespeople: string[] | null): Promise<{ ok: true; salesOrders: ConvertCheck[] } | Unread> {
+  const read = await readForConversion(c, companyId, docNos, salespeople);
+  if (!read.ok) return read;
+  const locks = await addressLocks(c.get('supabase'), companyId, read.sos.map((so) => so.docNo));
+  if (!locks) return { ok: false, what: 'the DOs, invoices and POs of these SOs' };
   const elsewhere = activeCompanyId(c) !== companyId;
-  const salesOrders = await mapBounded([...read.sos], CALLS_AT_ONCE, async ([docNo, so]): Promise<ConvertCheck> => {
-    const locked = elsewhere ? OTHER_COMPANY : (await soHasDownstream(sb, docNo)) ? ADDRESS_LOCKED : null;
+  return { ok: true, salesOrders: read.sos.map((so): ConvertCheck => {
+    const locked = elsewhere ? OTHER_COMPANY : locks.delivered.has(so.docNo) ? ADDRESS_LOCKED : null;
     return {
       ...soAddressOf(so.head), version: Number(so.head.version ?? 1),
       items: so.lines.map(({ itemCode, description, qty }) => ({ itemCode, description, qty })),
-      refusal: inTab.ok.has(docNo) ? so.stop : `${docNo} ${NOT_HERE}`, problem: so.problem, addressLocked: locked,
-      byAmendment: locked === null && (soProcessingLocked(so.head as { processing_date?: string | null; status: string | null }) || await soPoLocked(sb, docNo)),
+      refusal: so.refusal, problem: so.problem, addressLocked: locked,
+      byAmendment: locked === null && (soProcessingLocked(so.head as { processing_date?: string | null; status: string | null }) || locks.ordered.has(so.docNo)),
       foldedLines: [so.head.address3, so.head.address4].some((v) => typeof v === 'string' && v.trim() !== ''),
     };
-  });
-  return { ok: true, salesOrders };
+  }) };
 }
 
 async function writeConversion(c: Ctx, docNo: string, before: string | null, after: string | null): Promise<string | null> {
@@ -104,9 +112,9 @@ async function writeAll(c: Ctx, wanted: ReadonlyArray<{ docNo: string; refusal: 
  * whose customer was messaged: inside the 5-day window only (owner 2026-12-28).
  */
 export async function convertToPostage(c: Ctx, companyId: number, docNos: string[], salespeople: string[] | null): Promise<ConvertAnswer | Unread> {
-  const check = await checkConversion(c, companyId, docNos, salespeople);
-  if (!check.ok) return check;
-  const byDoc = new Map(check.salesOrders.map((s) => [s.soNumber, s]));
+  const read = await readForConversion(c, companyId, docNos, salespeople);
+  if (!read.ok) return read;
+  const byDoc = new Map(read.sos.map((s) => [s.docNo, s]));
   return writeAll(c, docNos.map((docNo) => {
     const s = byDoc.get(docNo);
     return { docNo, refusal: s ? s.refusal ?? s.problem : `${docNo} ${NOT_HERE}`, before: null };

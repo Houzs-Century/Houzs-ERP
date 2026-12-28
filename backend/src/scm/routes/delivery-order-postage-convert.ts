@@ -33,14 +33,18 @@ async function run<T extends { ok: true }>(c: Ctx, raw: unknown, work: Work<T>) 
   return c.json(answer);
 }
 
-const bodyNumbers = async (c: Ctx): Promise<unknown> => ((await c.req.json().catch(() => null)) as { soNumbers?: unknown } | null)?.soNumbers;
+async function runBody<T extends { ok: true }>(c: Ctx, work: Work<T>) {
+  let body: { soNumbers?: unknown } | null;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json', message: 'The request could not be read. Please try again.' }, 400); }
+  return run(c, body?.soNumbers, work);
+}
 
 /** GET /delivery-orders-mfg/postage-convert?soNumbers=A,B: can they be converted, and to which address. */
 export const postageConvertCheckHandler = async (c: Ctx) => run(c, (c.req.query('soNumbers') ?? '').split(',').filter((n) => n.trim() !== ''), checkConversion);
 /** POST /delivery-orders-mfg/postage-convert { soNumbers }: SOs that cannot be converted come back in `refused`, the others are done. */
-export const postageConvertHandler = async (c: Ctx) => run(c, await bodyNumbers(c), convertToPostage);
+export const postageConvertHandler = (c: Ctx) => runBody(c, convertToPostage);
 /** POST /delivery-orders-mfg/postage-convert/undo { soNumbers }. */
-export const postageConvertUndoHandler = async (c: Ctx) => run(c, await bodyNumbers(c), moveBackToPlanning);
+export const postageConvertUndoHandler = (c: Ctx) => runBody(c, moveBackToPlanning);
 
 export const deliveryOrderPostageConvert = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryOrderPostageConvert.use('*', supabaseAuth);

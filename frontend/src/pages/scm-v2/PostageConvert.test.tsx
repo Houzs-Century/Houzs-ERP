@@ -21,7 +21,7 @@ const check = (soNumber: string, over: Partial<ConvertSo>): ConvertSo => ({
   soNumber, customerName: `Customer ${soNumber}`, phone: '0123456789', version: 4, items: [{ itemCode: 'PIL-1', description: 'Latex Pillow', qty: 2 }],
   address1: '12 Jalan ABC', address2: 'Taman Satu', city: 'Skudai', state: 'Johor', postcode: '81300', refusal: null, problem: null, addressLocked: null, byAmendment: false, foldedLines: false, ...over,
 });
-const LOCALITIES = [{ postcode: '81300', city: 'Skudai', state: 'Johor', country: 'Malaysia' }, { postcode: '40000', city: 'Shah Alam', state: 'Selangor', country: 'Malaysia' }];
+const LOCALITIES = [{ postcode: '81300', city: 'Skudai', state: 'Johor', country: 'Malaysia' }, { postcode: '81000', city: 'Kulai', state: 'Johor', country: 'Malaysia' }, { postcode: '40000', city: 'Shah Alam', state: 'Selangor', country: 'Malaysia' }];
 
 let checks: ConvertSo[];
 let refused: Array<{ soNumber: string; message: string }>;
@@ -49,6 +49,14 @@ async function openPanel(...soNumbers: string[]) {
   return (n: string) => within(screen.getByRole('region', { name: n }));
 }
 const convert = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+type Card = Awaited<ReturnType<typeof openPanel>> extends (n: string) => infer C ? C : never;
+async function pick(card: Card, label: string, value: string) {
+  await waitFor(() => expect(card.getByLabelText<HTMLInputElement>(label).disabled).toBe(false));
+  fireEvent.focus(card.getByLabelText(label));
+  fireEvent.change(card.getByLabelText(label), { target: { value } });
+  fireEvent.mouseDown(await screen.findByRole('option', { name: value }));
+}
+const placeOf = (card: Card) => ['State', 'City', 'Postcode'].map((label) => card.getByLabelText<HTMLInputElement>(label).value);
 
 beforeEach(() => {
   checks = [check('SO-1', {}), check('SO-2', {})];
@@ -59,6 +67,7 @@ beforeEach(() => {
   h.erp.mockReset().mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
     if (path === '/delivery-planning/postage') return { rows: checks.map((c) => row(c.soNumber)), regions: [] };
     if (path.startsWith('/localities')) return { localities: LOCALITIES };
+    if (path.endsWith('/amendments') && !mayApprove) checks = checks.map((c) => ({ ...c, refusal: 'A new name, phone or address of SO-1 waits for approval in SO Amendments.' }));
     if (path.endsWith('/amendments')) return { amendment: { id: 'am-1' }, amendments: [{ id: 'am-1' }], selfApprovable: mayApprove ? ['am-1'] : [] };
     if (init?.method === 'PATCH') { if (saveFails) throw new Error(saveFails); return { ok: true, version: 5 }; }
     if (init?.method === 'POST') {
@@ -95,9 +104,14 @@ describe.each(SCREENS)('Convert to postage on the %s', (name, open) => {
     open(true);
     const card = await openPanel('SO-1');
     await screen.findByRole('region', { name: 'SO-1' });
-    await waitFor(() => expect(card('SO-1').getAllByRole('option').length).toBe(2));
-    fireEvent.change(card('SO-1').getByLabelText('Postcode'), { target: { value: '40000' } });
-    expect(card('SO-1').getByLabelText<HTMLInputElement>('City').value).toBe('Shah Alam');
+    await pick(card('SO-1'), 'State', 'Selangor');
+    expect(placeOf(card('SO-1'))).toEqual(['Selangor', '', '']);
+    expect(card('SO-1').getByRole('alert').textContent).toContain('Fill in City, Postcode first.');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Convert 0 SOs' }).disabled).toBe(true);
+    await pick(card('SO-1'), 'Postcode', '40000');
+    expect(placeOf(card('SO-1'))).toEqual(['Selangor', 'Shah Alam', '40000']);
+    fireEvent.change(card('SO-1').getByLabelText('Address Line 1'), { target: { value: ' ' } });
+    expect(card('SO-1').getByRole('alert').textContent).toContain('Fill in Address Line 1 first.');
     fireEvent.change(card('SO-1').getByLabelText('Address Line 1'), { target: { value: '9 Jalan XYZ' } });
     convert('Convert 1 SO');
     await waitFor(() => expect(calls('POST')).toHaveLength(1));
@@ -111,11 +125,12 @@ describe.each(SCREENS)('Convert to postage on the %s', (name, open) => {
     open(true);
     const card = await openPanel('SO-1');
     await screen.findByRole('region', { name: 'SO-1' });
-    fireEvent.change(card('SO-1').getByLabelText('City'), { target: { value: 'Kulai' } });
+    await pick(card('SO-1'), 'City', 'Kulai');
+    await pick(card('SO-1'), 'Postcode', '81000');
     convert('Convert 1 SO');
     expect((await card('SO-1').findByRole('alert')).textContent).toContain('changed on another screen');
     expect(calls('POST')).toEqual([]);
-    expect(card('SO-1').getByLabelText<HTMLInputElement>('City').value).toBe('Kulai');
+    expect(placeOf(card('SO-1'))).toEqual(['Johor', 'Kulai', '81000']);
   });
 
   it('corrects a locked SO through an amendment, only the changed fields, and converts it when that applies at once', async () => {
@@ -123,10 +138,11 @@ describe.each(SCREENS)('Convert to postage on the %s', (name, open) => {
     open(true);
     const card = await openPanel('SO-1');
     await screen.findByRole('region', { name: 'SO-1' });
-    fireEvent.change(card('SO-1').getByLabelText('City'), { target: { value: 'Kulai' } });
+    await pick(card('SO-1'), 'City', 'Kulai');
+    await pick(card('SO-1'), 'Postcode', '81000');
     convert('Convert 1 SO');
     await waitFor(() => expect(calls('POST').map((c) => c.path)).toEqual(['/mfg-sales-orders/SO-1/amendments', '/delivery-orders-mfg/postage-convert']));
-    expect(calls('POST')[0]!.body.headerChanges).toEqual({ address2: 'Taman Satu', address3: null, address4: null, city: 'Kulai' });
+    expect(calls('POST')[0]!.body.headerChanges).toEqual({ address2: 'Taman Satu', address3: null, address4: null, city: 'Kulai', postcode: '81000' });
     expect(calls('PATCH').map((c) => c.path)).toEqual(['/so-amendments/am-1/approve-so']);
   });
 
@@ -136,9 +152,10 @@ describe.each(SCREENS)('Convert to postage on the %s', (name, open) => {
     open(true);
     const card = await openPanel('SO-1');
     await screen.findByRole('region', { name: 'SO-1' });
-    fireEvent.change(card('SO-1').getByLabelText('City'), { target: { value: 'Kulai' } });
+    await pick(card('SO-1'), 'City', 'Kulai');
+    await pick(card('SO-1'), 'Postcode', '81000');
     convert('Convert 1 SO');
-    expect((await card('SO-1').findByRole('alert')).textContent).toContain('sent to Logistic for approval');
+    await waitFor(() => expect(card('SO-1').getByRole('alert').textContent).toContain('waits for approval in SO Amendments'));
     expect(calls('POST').map((c) => c.path)).toEqual(['/mfg-sales-orders/SO-1/amendments']);
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Convert 0 SOs' }).disabled).toBe(true));
   });
@@ -165,7 +182,7 @@ describe.each(SCREENS)('Convert to postage on the %s', (name, open) => {
     expect(card('SO-1').getByLabelText<HTMLInputElement>('City').disabled).toBe(true);
     expect(card('SO-1').getByText(/already has a DO/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Convert 1 SO' })).toBeTruthy();
-    fireEvent.change(card('SO-2').getByLabelText('Postcode'), { target: { value: '81300' } });
+    await pick(card('SO-2'), 'Postcode', '81300');
     expect(screen.getByRole('button', { name: 'Convert 2 SOs' })).toBeTruthy();
   });
 });

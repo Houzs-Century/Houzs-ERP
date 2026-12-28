@@ -24,7 +24,7 @@ vi.mock('../src/db/pg', async (orig) => ({ ...(await orig<typeof import('../src/
 let client: Sql;
 
 import before from '../src/scm/routes/__fixtures__/dp-board-before.json';
-import { BOARD_HEAD_SQL, DELIVERED_KEEP, SO_LIST } from '../src/scm/lib/delivery-board-sql';
+import { BOARD_HEAD_SQL, DELIVERED_KEEP, SO_COUNT_LIST, SO_LIST } from '../src/scm/lib/delivery-board-sql';
 import { fromArrays } from '../src/scm/lib/list-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
 import { FIXED_NOW, POSTAGE_BOARD, fixtureTables, postageBoardOf, runBoard, withPostageOrders, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
@@ -69,7 +69,7 @@ const DDL = `
     amend_reason text, amend_reason_from_customer text, processing_date date, so_date date, address1 text, address2 text,
     postcode text, building_type text, local_total_sen integer, balance_sen integer, possession_date date, house_type text,
     replacement_disposal text, referral text, ref text, customer_so_no text, delivery_message_status text,
-    disposal_request text, dp_remark text, note text, linked_ac_docno text
+    disposal_request text, dp_remark text, note text, linked_ac_docno text, postage_converted_at timestamptz
   );
   CREATE TABLE scm.mfg_sales_order_items (
     id text PRIMARY KEY, doc_no text NOT NULL, company_id bigint, item_group text, item_code text, stock_status text,
@@ -259,6 +259,19 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     }
     expect(postageBoardOf((await board('', 'sql', 'office', withPostageOrders(richTables()))).orders)).toEqual(POSTAGE_BOARD);
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
+  });
+
+  test('the tab counts ($7) are told which open SOs were converted to postage, and nothing of the other SOs', async () => {
+    const tables = fixtureTables();
+    const [open, delivered] = ['CONFIRMED', 'DELIVERED'].map((status) => tables.mfg_sales_orders!.find((o) => o.status === status)!);
+    for (const o of [open!, delivered!]) o.postage_converted_at = '2026-11-10T00:00:00.000Z';
+    await seed(client, tables);
+    const wire = ((await client.unsafe(BOARD_HEAD_SQL, [null, null, null, null, null, false, true] as never[]))[0] as { so: unknown[][] }).so;
+    expect(wire.length).toBeGreaterThan(3);
+    expect(wire.filter((r) => r.length === SO_COUNT_LIST.length).map((r) => r[0])).toEqual([open!.doc_no]);
+    const [told] = fromArrays<Record<string, unknown>>(SO_COUNT_LIST, wire).filter((r) => r.postage_converted_at);
+    expect(told).toMatchObject({ doc_no: open!.doc_no, status: 'CONFIRMED', processing_date: open!.processing_date ?? null });
+    expect(wire.every((r) => r.length >= SO_COUNT_LIST.length - 1)).toBe(true);
   });
 
   test('countDeliveredOnly ($6): DELIVERED head rows carry only what the counts read; other rows and the flag-off read stay whole', async () => {

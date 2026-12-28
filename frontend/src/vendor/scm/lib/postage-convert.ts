@@ -4,7 +4,6 @@ import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import { authedFetch } from './authed-fetch';
 import { READY_KEY } from './courier-booking';
 import { serviceConfirm } from './dialog-service';
-import { resolvePostcode, distinctStates, useLocalities } from './localities-queries';
 import { writeFailedAs } from './mutation-error';
 import { useUpdateMfgSalesOrderHeader } from './sales-order-queries';
 import type { SoAmendmentHeaderChanges } from './so-amendment-header';
@@ -49,6 +48,15 @@ export function addressAmendment(so: ConvertSo, typed: ConvertAddress): SoAmendm
   return out;
 }
 
+const MUST_HAVE: ReadonlyArray<[keyof ConvertAddress, string]> = [['address1', 'Address Line 1'], ['state', 'State'], ['city', 'City'], ['postcode', 'Postcode']];
+
+/** PURE. What is empty in an address staff changed, so it is not saved on the SO; null when it is complete or was not changed. */
+export function emptyParts(so: ConvertSo, typed: ConvertAddress): string | null {
+  const empty = addressPatch(so, typed) === null ? [] : MUST_HAVE.filter(([key]) => typed[key].trim() === '').map(([, label]) => label);
+  return empty.length === 0 ? null : `Fill in ${empty.join(', ')} first.`;
+}
+
+export const CONVERT_GONE = 'not in Postage Planning any more, or an SO of a salesperson you cannot see.';
 export const BY_AMENDMENT = 'This SO is locked, so a corrected address goes in as an SO amendment. It applies at once if you may approve Logistic amendments. If not, convert the SO after it is approved.';
 const WAITING = 'The corrected address was sent to Logistic for approval (SO Amendments). Convert the SO after it is approved.';
 
@@ -66,11 +74,9 @@ export function useConvertPanel(asked: readonly string[], onDone: () => void) {
   const qc = useQueryClient();
   const saveHeader = useUpdateMfgSalesOrderHeader();
   const amend = useCreateAmendment();
-  const localities = useLocalities().data;
   const [numbers, setNumbers] = useState(asked);
   const [typed, setTyped] = useState<ReadonlyMap<string, ConvertAddress>>(new Map());
   const [failed, setFailed] = useState<ReadonlyMap<string, string>>(new Map());
-  const [waiting, setWaiting] = useState<ReadonlySet<string>>(new Set());
   const [converted, setConverted] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,26 +89,24 @@ export function useConvertPanel(asked: readonly string[], onDone: () => void) {
   const gone = check.data ? numbers.filter((n) => !list.some((s) => s.soNumber === n)) : [];
   const addressOf = (s: ConvertSo): ConvertAddress => typed.get(s.soNumber) ?? storedOf(s);
   const patchOf = (s: ConvertSo) => addressPatch(s, addressOf(s));
-  const going = list.filter((s) => s.refusal === null && !waiting.has(s.soNumber) && (s.problem === null || patchOf(s) !== null));
+  const going = list.filter((s) => s.refusal === null && emptyParts(s, addressOf(s)) === null && (s.problem === null || patchOf(s) !== null));
+  const whyNot = (s: ConvertSo): string | null => s.refusal ?? emptyParts(s, addressOf(s)) ?? failed.get(s.soNumber) ?? s.problem;
 
-  const edit = (s: ConvertSo, to: Partial<ConvertAddress>) => {
-    const place = to.postcode && localities ? resolvePostcode(localities, to.postcode) : null;
-    setTyped((was) => new Map(was).set(s.soNumber, { ...(was.get(s.soNumber) ?? storedOf(s)), ...(place ? { state: place.state, ...(place.city ? { city: place.city } : {}) } : {}), ...to }));
-  };
+  const edit = (s: ConvertSo, to: Partial<ConvertAddress>) =>
+    setTyped((was) => new Map(was).set(s.soNumber, { ...(was.get(s.soNumber) ?? storedOf(s)), ...to }));
 
   const convert = async () => {
     setBusy(true);
     setError(null);
     const refused = new Map<string, string>();
     const saved = new Set<string>();
-    const asked = new Set<string>();
     for (const s of going) {
       const patch = patchOf(s);
       if (!patch) continue;
       try {
         if (s.byAmendment) {
           const sent = await amend.mutateAsync({ docNo: s.soNumber, reason: 'Address corrected in Convert to postage', lines: [], headerChanges: addressAmendment(s, addressOf(s)) });
-          if (sent.autoApplied === 0) { asked.add(s.soNumber); refused.set(s.soNumber, WAITING); continue; }
+          if (sent.autoApplied === 0) refused.set(s.soNumber, WAITING);
         } else await saveHeader.mutateAsync({ docNo: s.soNumber, ...patch });
         saved.add(s.soNumber);
       } catch (e) { refused.set(s.soNumber, `The address was not saved, so the SO was not converted. ${reasonOf(e)}`); }
@@ -124,14 +128,13 @@ export function useConvertPanel(asked: readonly string[], onDone: () => void) {
     setConverted((n) => n + done.length);
     setTyped((was) => new Map([...was].filter(([n]) => left.includes(n) && !saved.has(n))));
     setFailed(refused);
-    setWaiting((was) => new Set([...was, ...asked]));
     if (done.length > 0) setNumbers(left); else await check.refetch();
   };
 
   return {
-    list, gone, going: going.length, held: numbers.length - going.length, converted, error, busy, failed, waiting,
+    list, gone, going: going.length, held: numbers.length - going.length, converted, error, busy, whyNot,
     loading: check.isPending || check.isFetching, loadError: check.isError ? check.error.message : null, retry: () => void check.refetch(),
-    states: localities ? distinctStates(localities) : [], addressOf, edit, convert, changed: [...typed.keys()].some((n) => !waiting.has(n)),
+    addressOf, edit, convert, changed: typed.size > 0,
   };
 }
 export type ConvertPanel = ReturnType<typeof useConvertPanel>;

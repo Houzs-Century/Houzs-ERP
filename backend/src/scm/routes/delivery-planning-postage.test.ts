@@ -169,7 +169,7 @@ describe('Convert to postage', () => {
   beforeEach(() => {
     sweep.mockReset();
     tables.warehouses!.push({ id: 'wh-a', code: 'PG', name: 'PG Warehouse', is_active: true, company_id: 1, type: null });
-    Object.assign(tables, { mfg_so_audit_log: [], sales_invoices: [], staff: [] });
+    Object.assign(tables, { mfg_so_audit_log: [], sales_invoices: [], staff: [], so_amendments: [] });
   });
 
   it('moves the SO from Postage Planning to Address confirmed and back, on record both times', async () => {
@@ -203,6 +203,27 @@ describe('Convert to postage', () => {
     expect(row('SO-7').postage_converted_at).toBe('2026-12-27T02:00:00Z');
   });
 
+  it('does not convert an SO with its old address while the new one waits for approval', async () => {
+    ready('SO-1');
+    tables.so_amendments!.push({ id: 'am-1', so_doc_no: 'SO-1', company_id: 1, lane: 'DELIVERY', status: 'REQUESTED', header_changes: { postcode: '81300' } });
+    expect((await ask('GET', '/convert', ['SO-1'])).salesOrders![0]!.refusal).toMatch(/waits for approval in SO Amendments/);
+    expect(await convert('SO-1')).toMatchObject({ done: [], refused: [{ soNumber: 'SO-1', message: expect.stringMatching(/waits for approval/) }] });
+    tables.so_amendments![0]!.status = 'SO_APPROVED';
+    expect((await convert('SO-1')).done).toEqual(['SO-1']);
+  });
+
+  it('reads the DOs, invoices and POs once for all the SOs of the panel, and not at all to convert them', async () => {
+    const numbers = Array.from({ length: 20 }, (_, i) => `SO-${i + 1}`);
+    numbers.forEach((n) => ready(n));
+    const reads: string[] = [];
+    const counting = () => { const sb = fakeSb(tables); return { ...sb, from: (t: string) => { reads.push(t); return sb.from(t); } }; };
+    expect((await ask('GET', '/convert', numbers, { supabase: counting() })).salesOrders).toHaveLength(20);
+    expect({ invoices: reads.filter((t) => t === 'sales_invoices').length, all: reads.length < 60 }).toEqual({ invoices: 1, all: true });
+    reads.length = 0;
+    expect((await ask('POST', '/convert', numbers, { supabase: counting() })).done).toHaveLength(20);
+    expect(reads.filter((t) => t === 'sales_invoices')).toEqual([]);
+  });
+
   it('shows the address the parcel would use, and when it cannot be changed here', async () => {
     ready('SO-1');
     ready('SO-2'); item('b', 'SO-2', 'sofa'); ship('1', 'SO-2', 'DELIVERED', 'LORRY', [['b', 1]]);
@@ -226,6 +247,7 @@ describe('Convert to postage', () => {
     expect((await ask('POST', '/convert', ['SO-1'], driver)).done).toEqual([]);
     expect((await ask('POST', '/convert', ['SO-1'], { allowedCompanyIds: [2] })).status).toBe(409);
     expect((await ask('POST', '/convert', [])).status).toBe(400);
+    expect((await ask('POST', '/convert', undefined)).status).toBe(400);
     expect((await ask('POST', '/convert/undo', ['SO-1'])).refused).toHaveLength(1);
     expect(row('SO-1').postage_converted_at).toBeUndefined();
     expect(sweep).not.toHaveBeenCalled();
