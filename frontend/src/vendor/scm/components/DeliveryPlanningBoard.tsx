@@ -50,7 +50,8 @@ import { useStaffLookup } from '../../../hooks/useStaffLookup';
 import styles from './DeliveryPlanningBoard.module.css';
 import { DateField } from "./DateField";
 import { SuggestionReasonCell } from './SuggestionReasonCell';
-import { suggestDeliveryDates, suggestionReason } from '../lib/suggest-delivery-date';
+import { needsSuggestion, suggestDeliveryDates, suggestionReason } from '../lib/suggest-delivery-date';
+import type { DateSuggestions } from '../lib/use-date-suggestions';
 import { todayIso } from '../../../lib/tableHighlight';
 import { deliveryDateChange, invalidDeliveryDate } from "../lib/delivery-date-edit";
 import { SearchCombo } from "./SearchCombo";
@@ -766,6 +767,7 @@ export type DeliveryBoardStateTabs = {
   onStateChange: (state: string) => void;
 };
 
+/** `dateSuggestions` null = the board works the dates out from `orders` alone, room not checked, as a hint that cannot be accepted. */
 export type DeliveryPlanningBoardProps = {
   orders: PlanningOrder[];
   counts: Record<string, number>;
@@ -789,6 +791,8 @@ export type DeliveryPlanningBoardProps = {
   msgStatuses?: Record<string, { success: boolean; http_code: number | null; created_at: string }>;
 
   bulkExtras?: ReactNode;
+
+  dateSuggestions: DateSuggestions | null;
 
   onRowDoubleClick?: (order: PlanningOrder) => void;
   contextMenu?: (order: PlanningOrder) => ContextMenuItems;
@@ -856,6 +860,7 @@ export function DeliveryPlanningBoard({
   lorries,
   msgStatuses,
   bulkExtras,
+  dateSuggestions,
   onRowDoubleClick,
   contextMenu,
   onRowClick,
@@ -1018,8 +1023,10 @@ export function DeliveryPlanningBoard({
     return split;
   }, [orders]);
 
-  const suggestions = useMemo(() => suggestDeliveryDates(orders, todayIso()), [orders]);
-  const sugOf = (o: PlanningOrder) => (o.row_type === 'so' ? suggestions.get(rowRefOf(o)) : undefined);
+  const ownSuggestions = useMemo(() => (dateSuggestions ? null : suggestDeliveryDates(orders, todayIso(), null)), [dateSuggestions, orders]);
+  const suggestions = dateSuggestions?.byRow ?? ownSuggestions;
+  const waitingFor = dateSuggestions?.waitingFor ?? null;
+  const sugOf = (o: PlanningOrder) => (o.row_type === 'so' ? suggestions?.get(rowRefOf(o)) : undefined);
 
   const columns = useMemo<GridColumn<PlanningOrder>[]>(() => {
     /* The DEFAULT header order (owner 2026-07-22 header tidy): identity →
@@ -1299,7 +1306,12 @@ export function DeliveryPlanningBoard({
     },
     {
       key: 'suggested_reason', label: 'Reason', width: 230,
-      accessor: (o) => { const s = sugOf(o); return s ? <span {...stopRow}><SuggestionReasonCell soDocNo={o.so_doc_no} suggestion={s} /></span> : null; },
+      accessor: (o) => {
+        const s = sugOf(o);
+        if (!s) return waitingFor && needsSuggestion(o) ? detail(waitingFor === 'orders' ? 'Some orders did not load. Retry above the table.' : 'Checking lorry room...') : null;
+        const accept = dateSuggestions ? (date: string) => sched.mutate({ ...soRowTarget(o), scheduleDate: date, onlyIfUndated: true }) : null;
+        return <span {...stopRow}><SuggestionReasonCell soDocNo={o.so_doc_no} suggestion={s} onAccept={accept} /></span>;
+      },
       searchValue: (o) => { const s = sugOf(o); return s ? suggestionReason(s) : ''; },
       exportValue: (o) => { const s = sugOf(o); return s ? suggestionReason(s) : ''; },
     },
@@ -1651,7 +1663,7 @@ export function DeliveryPlanningBoard({
     },
     ];
     return cols.sort((a, b) => (pos.get(a.key) ?? 999) - (pos.get(b.key) ?? 999));
-  }, [isEmSg, drivers, lorries, helpers, amendReasonOptions, msgStatuses, salespersonNameOf, pcIndex, suggestions]); // eslint-disable-line react-hooks/exhaustive-deps -- columns rebuild only on these inputs
+  }, [isEmSg, drivers, lorries, helpers, amendReasonOptions, msgStatuses, salespersonNameOf, pcIndex, suggestions, waitingFor]); // eslint-disable-line react-hooks/exhaustive-deps -- columns rebuild only on these inputs
 
   const overlayHidden = useMemo<string[] | undefined>(() => {
     if (!visibleColumnsOverride || visibleColumnsOverride.length === 0) return undefined;

@@ -31,6 +31,9 @@ import {
 } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { DELIVERY_PLANNING_LAYOUT_PRESETS, LAYOUT_PRESET_REGION } from '../../vendor/scm/lib/deliveryPlanningLayouts';
 import { RowColorModal } from './RowColorModal';
+import { AcceptDatesItem } from '../../vendor/scm/components/AcceptDatesItem';
+import { useAcceptSuggestedDates } from '../../vendor/scm/lib/use-accept-suggested-dates';
+import { useDateSuggestions } from '../../vendor/scm/lib/use-date-suggestions';
 import { ViewsBar, type ViewsPageFilters } from '../../components/ViewsBar';
 import { publishViewHandle } from '../../components/viewHandleStore';
 import { isUndatedBalance, DELIVERY_STATE_LABEL } from '../../vendor/scm/lib/delivery-planning-queries';
@@ -334,11 +337,13 @@ export const DeliveryPlanning = () => {
   }, [activeState, activeRegion, regionsLoaded, regionTabs, params, setParams, linkedFilters]);
 
   const fetchedOrders = bands.orders;
+  const dateSuggestions = useDateSuggestions(fetchedOrders, bands.complete && (activeState === 'ALL' || activeState === 'PENDING_SCHEDULE'), bands.failed != null);
   const regionKeys = useMemo(() => new Set(regionTabs.map((r) => r.key)), [regionTabs]);
   const allOrders = useMemo<PlanningOrder[]>(
     () => filterOrdersByRegion(fetchedOrders, activeRegion, regionKeys),
     [fetchedOrders, activeRegion, regionKeys],
   );
+  const acceptDates = useAcceptSuggestedDates(allOrders.filter((o) => sel.has(rowIdOf(o))), dateSuggestions.byRow, sched);
   const counts = useMemo<PlanningCounts>(() => {
     const server = serverCounts?.[regionKeys.has(activeRegion) ? activeRegion : 'ALL'];
     if (!bands.complete && server) return server;
@@ -590,6 +595,7 @@ export const DeliveryPlanning = () => {
       <JobDetailPanel target={jobPanel} onClose={() => setJobPanel(null)} />
       <DeliveryPlanningBoard
         orders={allOrders}
+        dateSuggestions={dateSuggestions}
         emptyMessage={stillLoadingMessage(bands, 'No orders need delivering in this view.')}
         resetFilters={{ active: activeState !== 'ALL' || activeRegion !== 'ALL', onReset: resetView }}
         layoutPresets={DELIVERY_PLANNING_LAYOUT_PRESETS}
@@ -682,6 +688,7 @@ export const DeliveryPlanning = () => {
                   >
                     <CalendarClock size={14} strokeWidth={1.75} /> Schedule ({selectedSoDocNos().length})
                   </button>
+                  <AcceptDatesItem accept={acceptDates} onPick={() => setBulkMenuOpen(false)} />
                   {canConvertToDo && (
                     <button
                       type="button"

@@ -469,6 +469,7 @@ export function Trips() {
       <JobDetailPanel target={jobPanel} onClose={() => setJobPanel(null)} />
       <DeliveryPlanningBoard
         orders={boardRows}
+        dateSuggestions={null}
         counts={pending.data?.counts ?? {}}
         regionTabs={pendingRegionTabs}
         activeRegion={pendingRegion}

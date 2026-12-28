@@ -267,6 +267,7 @@ export const AutoSchedule = () => {
       <JobDetailPanel target={jobPanel} onClose={() => setJobPanel(null)} />
       <DeliveryPlanningBoard
         orders={sideRows}
+        dateSuggestions={null}
         counts={queue.data?.counts ?? {}}
         regionTabs={queueRegionTabs}
         activeRegion={queueRegion}
