@@ -110,6 +110,7 @@ describe("Suggested Delivery Date + Reason columns (DP item 6, owner 2026-12-11)
     render(<Harness initialState="PENDING_SCHEDULE" orders={[PENDING]} dateSuggestions={{ byRow: suggestDeliveryDates([PENDING], today, facts), checking: false }} />);
     fireEvent.click(within(cell("SO-1", "suggested_reason")).getByRole("button"));
     const dialog = screen.getByRole("dialog");
+    expect(cell("SO-1", "suggested_reason").contains(dialog)).toBe(false);
     expect(within(dialog).getByText("0 of 10 sets booked before this order; 1 of 1 lorries can go out")).toBeTruthy();
     expect(within(dialog).getByText(`${fmtDate(tomorrow)} is locked`)).toBeTruthy();
     expect(schedule).not.toHaveBeenCalled();

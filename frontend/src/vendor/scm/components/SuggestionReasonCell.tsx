@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { fmtDate } from '@2990s/shared';
 import { Button } from '../../../components/Button';
 import type { DayRoomView } from '../lib/delivery-day-room';
@@ -12,8 +13,6 @@ const linkBtn: CSSProperties = {
 const grid: CSSProperties = { display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: 'var(--space-2) var(--space-4)', margin: 0 };
 const term: CSSProperties = { color: 'var(--fg-muted)', fontWeight: 600 };
 const note: CSSProperties = { margin: 0, color: 'var(--fg-muted)' };
-
-
 const dd: CSSProperties = { margin: 0 };
 const andMore = (list: readonly string[]) => (list.length > 0 ? ` (${list.join(', ')})` : '');
 
@@ -39,7 +38,7 @@ export function SuggestionReasonCell({ soDocNo, suggestion, onAccept }: { soDocN
   return (
     <>
       <button type="button" style={linkBtn} onClick={() => setOpen(true)} aria-haspopup="dialog">{suggestionReason(s)}</button>
-      {open && (
+      {open && createPortal(
         <Modal title={`Suggested delivery date: ${soDocNo}`} ariaLabel={`Why this date for ${soDocNo}`} width="min(600px, 100%)" onClose={() => setOpen(false)}>
           <dl style={grid}>
             <dt style={term}>Suggested date</dt><dd style={{ ...dd, fontWeight: 700 }}>{s.date ? fmtDate(s.date) : 'None yet'}</dd>
@@ -72,7 +71,8 @@ export function SuggestionReasonCell({ soDocNo, suggestion, onAccept }: { soDocN
             </ol>
           </div>
           <p style={note}>A hint only: nothing is saved until you accept it or type a date in the Delivery Date column.</p>
-        </Modal>
+        </Modal>,
+        document.body,
       )}
     </>
   );
