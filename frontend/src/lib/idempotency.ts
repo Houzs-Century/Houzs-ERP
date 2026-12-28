@@ -1,14 +1,17 @@
 import { useState } from "react";
 
 /** Mint a key for ONE payment intent. Opaque to the server, which binds it to
- *  the authenticated principal, company, route and exact request payload. */
+ *  the authenticated principal, company, route and exact request payload.
+ *  Always a UUID, also on a browser without randomUUID: the TMS refuses any other key. */
 export function newIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}-${Math.random()
-    .toString(36)
-    .slice(2, 12)}`;
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
 
 /** Merge the key into a fetch init. No key → the init is returned untouched and
