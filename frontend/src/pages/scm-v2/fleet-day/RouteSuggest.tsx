@@ -170,6 +170,25 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
       </li>
     );
   };
+  const drafts = customerDrafts(run, suggestion, date);
+  const messages = drafts.map((m) => (
+    <div key={m.ref} className="space-y-2 rounded-md border border-border bg-surface p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+        <span className="font-semibold text-ink">{m.customer}{m.phone ? ` · ${m.phone}` : ' · no phone'}</span>
+        {done && (
+          <button
+            type="button"
+            className="w-full rounded-md border border-border px-3 min-h-11 text-[12px] font-semibold text-primary hover:bg-surface-2 sm:min-h-0 sm:w-auto sm:py-1"
+            onClick={() => { navigator.clipboard.writeText(m.text).then(() => setCopied((c) => new Set(c).add(m.ref)), writeFailedAs('The message was not copied')); }}
+          >
+            {copied.has(m.ref) ? 'Copied' : 'Copy message'}
+          </button>
+        )}
+      </div>
+      <p className="select-all text-[12px] text-ink-secondary">{m.text}</p>
+      {done && sendOn && <SendNewTime order={m.order} customer={m.customer} date={date} time={m.time} atMin={m.atMin} />}
+    </div>
+  ));
   return createPortal(
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-ink/30 p-0 sm:items-center sm:p-4" onClick={() => { if (!done) close(); }}>
       <div
@@ -237,23 +256,18 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
                 <span className="font-bold text-primary-ink">Saved.</span> {run.driverName ?? 'The driver'}&apos;s run sheet now shows the new order ({suggestion.changes.length} stops renumbered) the next time the phone refreshes.
               </div>
               <div className="font-mono text-[10px] font-semibold uppercase tracking-brand text-ink-secondary">{sendOn ? 'Customer messages: each goes out only when you press Send' : 'Customer messages: drafted, not sent'}</div>
-              {customerDrafts(run, suggestion, date).map((m) => (
-                <div key={m.ref} className="space-y-2 rounded-md border border-border bg-surface p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                    <span className="font-semibold text-ink">{m.customer}{m.phone ? ` · ${m.phone}` : ' · no phone'}</span>
-                    <button
-                      type="button"
-                      className="w-full rounded-md border border-border px-3 min-h-11 text-[12px] font-semibold text-primary hover:bg-surface-2 sm:min-h-0 sm:w-auto sm:py-1"
-                      onClick={() => { navigator.clipboard.writeText(m.text).then(() => setCopied((c) => new Set(c).add(m.ref)), writeFailedAs('The message was not copied')); }}
-                    >
-                      {copied.has(m.ref) ? 'Copied' : 'Copy message'}
-                    </button>
-                  </div>
-                  <p className="select-all text-[12px] text-ink-secondary">{m.text}</p>
-                  {sendOn && <SendNewTime order={m.order} customer={m.customer} date={date} time={m.time} atMin={m.atMin} />}
-                </div>
-              ))}
+              {messages}
             </div>
+          )}
+
+          {!done && (
+            <details className="text-[12px] text-ink-secondary">
+              <summary className="cursor-pointer py-3 font-medium sm:py-1 hover:text-ink">Preview the customer messages ({drafts.length}): nothing is sent</summary>
+              <div className="mt-1 space-y-2.5">
+                <p>{sendOn ? 'After you approve, a customer is told only when you press Send, with the Driver Info WhatsApp and this new time.' : 'Sending to customers is switched off. After you approve, you can copy a message.'}</p>
+                {messages}
+              </div>
+            </details>
           )}
 
           <details className="text-[11.5px] text-ink-secondary">

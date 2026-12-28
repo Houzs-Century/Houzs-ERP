@@ -41,6 +41,17 @@ describe('sending a customer their new time', () => {
   beforeEach(() => { approve.mutate.mockReset(); authedFetch.mockReset(); vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-08T00:00:00Z') }); });
   afterEach(() => { vi.useRealTimers(); });
 
+  test.each([false, true])('before Approve the messages are a preview: no Copy, no Send, nothing sent (sending on: %s)', async (on) => {
+    server(on, () => { throw new Error('must not send'); });
+    render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
+    await waitFor(() => expect(authedFetch).toHaveBeenCalled());
+    expect(screen.getByText('Preview the customer messages (2): nothing is sent')).toBeTruthy();
+    expect(screen.getAllByText(/^Hi .+, this is Houzs delivery\. Your order/)).toHaveLength(suggestion.changes.length);
+    expect(screen.queryByText('Copy message')).toBeNull();
+    expect(screen.queryByText('Send WhatsApp')).toBeNull();
+    expect(sentTo()).toEqual([]);
+  });
+
   test('switched off: drafts to copy, no Send button', async () => {
     server(false, () => { throw new Error('must not send'); });
     await approved(crew);
