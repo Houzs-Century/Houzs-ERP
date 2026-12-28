@@ -3,7 +3,7 @@ import { useMemo, useRef, useState } from 'react';
 import { JobDetailPanel, panelTargetOf, rowDocumentPath, type JobPanelTarget } from '../../components/scm-v2/JobDetailPanel';
 import { useNavigate } from 'react-router-dom';
 import { useStickyFilters } from '../../hooks/useStickyFilters';
-import { MapPinned, Truck, Plus, MessageSquare, CalendarClock, ChevronDown, RefreshCw } from 'lucide-react';
+import { MapPinned, Truck, Plus, MessageSquare, CalendarCheck, CalendarClock, ChevronDown, RefreshCw } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/Layout';
 import { AnchoredMenu } from '../../components/AnchoredMenu';
@@ -31,6 +31,9 @@ import {
 } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { DELIVERY_PLANNING_LAYOUT_PRESETS, LAYOUT_PRESET_REGION } from '../../vendor/scm/lib/deliveryPlanningLayouts';
 import { RowColorModal } from './RowColorModal';
+import { fmtDate } from '@2990s/shared';
+import { planAcceptDates } from '../../vendor/scm/lib/suggest-delivery-date';
+import { useDateSuggestions } from '../../vendor/scm/lib/use-date-suggestions';
 import { ViewsBar, type ViewsPageFilters } from '../../components/ViewsBar';
 import { publishViewHandle } from '../../components/viewHandleStore';
 import { isUndatedBalance, DELIVERY_STATE_LABEL } from '../../vendor/scm/lib/delivery-planning-queries';
@@ -334,11 +337,36 @@ export const DeliveryPlanning = () => {
   }, [activeState, activeRegion, regionsLoaded, regionTabs, params, setParams, linkedFilters]);
 
   const fetchedOrders = bands.orders;
+  const dateSuggestions = useDateSuggestions(fetchedOrders, bands.complete && (activeState === 'ALL' || activeState === 'PENDING_SCHEDULE'));
   const regionKeys = useMemo(() => new Set(regionTabs.map((r) => r.key)), [regionTabs]);
   const allOrders = useMemo<PlanningOrder[]>(
     () => filterOrdersByRegion(fetchedOrders, activeRegion, regionKeys),
     [fetchedOrders, activeRegion, regionKeys],
   );
+  const acceptPlan = planAcceptDates(allOrders.filter((o) => sel.has(rowIdOf(o))), dateSuggestions.byRow);
+  const [acceptingDates, setAcceptingDates] = useState(false);
+  const acceptDisabled = acceptingDates || acceptPlan.saves.length === 0;
+  const acceptSuggestedDates = async () => {
+    const { saves, noDate } = acceptPlan;
+    const days = [...new Set(saves.map((s) => s.date))].sort();
+    if (!(await askConfirm({
+      title: `Accept ${saves.length} suggested date${saves.length === 1 ? '' : 's'}?`,
+      body: `Each order's suggested date is saved as its Delivery Date (${days.length === 1 ? fmtDate(days[0]!) : `${days.length} days, ${fmtDate(days[0]!)} to ${fmtDate(days.at(-1)!)}`}). No message is sent.${noDate > 0 ? ` ${noDate} ticked row${noDate === 1 ? ' has' : 's have'} no suggested date and stay${noDate === 1 ? 's' : ''} as is.` : ''}`,
+      confirmLabel: `Accept ${saves.length}`,
+    }))) return;
+    setAcceptingDates(true);
+    const failed: string[] = [];
+    for (const s of saves) {
+      try { await sched.mutateAsync({ ...s.target, scheduleDate: s.date, onlyIfUndated: true }); }
+      catch (e) { failed.push(`${s.docNo} (${e instanceof Error ? e.message : 'not saved'})`); }
+    }
+    setAcceptingDates(false);
+    void notify({
+      title: failed.length ? 'Some dates were not saved' : 'Suggested dates accepted',
+      body: `Saved ${saves.length - failed.length} of ${saves.length}.${failed.length ? ` Not saved: ${failed.join('; ')}.` : ''}`,
+      tone: failed.length ? 'error' : 'info',
+    });
+  };
   const counts = useMemo<PlanningCounts>(() => {
     const server = serverCounts?.[regionKeys.has(activeRegion) ? activeRegion : 'ALL'];
     if (!bands.complete && server) return server;
@@ -590,6 +618,7 @@ export const DeliveryPlanning = () => {
       <JobDetailPanel target={jobPanel} onClose={() => setJobPanel(null)} />
       <DeliveryPlanningBoard
         orders={allOrders}
+        dateSuggestions={dateSuggestions}
         emptyMessage={stillLoadingMessage(bands, 'No orders need delivering in this view.')}
         resetFilters={{ active: activeState !== 'ALL' || activeRegion !== 'ALL', onReset: resetView }}
         layoutPresets={DELIVERY_PLANNING_LAYOUT_PRESETS}
@@ -681,6 +710,18 @@ export const DeliveryPlanning = () => {
                     onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                   >
                     <CalendarClock size={14} strokeWidth={1.75} /> Schedule ({selectedSoDocNos().length})
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={acceptDisabled}
+                    onClick={() => { setBulkMenuOpen(false); void acceptSuggestedDates(); }}
+                    title="Save each ticked order's suggested date as its Delivery Date. No message is sent."
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 10px', background: 'transparent', border: 'none', borderRadius: 8, cursor: acceptDisabled ? 'default' : 'pointer', textAlign: 'left', fontSize: 'var(--fs-13, 13px)', fontWeight: 600, color: 'var(--ink, #221f20)', opacity: acceptDisabled ? 0.5 : 1 }}
+                    onMouseEnter={(e) => { if (!acceptDisabled) e.currentTarget.style.background = 'var(--bg, #f4f2ec)'; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+                  >
+                    <CalendarCheck size={14} strokeWidth={1.75} /> {acceptingDates ? 'Saving dates…' : `Accept suggested dates (${acceptPlan.saves.length})`}
                   </button>
                   {canConvertToDo && (
                     <button

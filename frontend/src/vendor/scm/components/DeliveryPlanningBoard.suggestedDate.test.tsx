@@ -5,6 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import { fmtDate } from "@2990s/shared";
 import { DeliveryPlanningBoard, type DeliveryPlanningBoardProps } from "./DeliveryPlanningBoard";
 import type { PlanningOrder } from "../lib/delivery-planning-queries";
+import { suggestDeliveryDates } from "../lib/suggest-delivery-date";
+import type { DayRoomResponse } from "../lib/delivery-day-room";
 import type { GridColumn } from "../../../components/DataGridCompat";
 
 vi.mock("../../../hooks/peopleReads", () => ({ useMayReadScmArea: () => true }));
@@ -50,11 +52,14 @@ const PENDING = order({ row_type: "so", so_doc_no: "SO-1", region: "KL", deliver
 const NO_STOCK = order({ ...PENDING, so_doc_no: "SO-2", is_main_ready: false });
 const MESSAGED = order({ ...PENDING, so_doc_no: "SO-3", delivery_message_status: "Pending customer reply" });
 
-function Harness({ initialState, orders }: { initialState: string; orders: PlanningOrder[] }) {
+const schedule = vi.fn();
+
+function Harness({ initialState, orders, dateSuggestions = null }: { initialState: string; orders: PlanningOrder[]; dateSuggestions?: DeliveryPlanningBoardProps["dateSuggestions"] }) {
   const [activeState, setActiveState] = useState(initialState);
   const [selectedKeys] = useState<Set<string>>(new Set());
   const props: DeliveryPlanningBoardProps = {
     orders,
+    dateSuggestions,
     counts: { ALL: orders.length, OVERDUE: 1, PENDING_DELIVERY: 0, PENDING_SCHEDULE: 1, DELIVERED: 0 },
     regionTabs: [{ key: "ALL", label: "All" }] as unknown as DeliveryPlanningBoardProps["regionTabs"],
     activeRegion: "ALL",
@@ -65,7 +70,7 @@ function Harness({ initialState, orders }: { initialState: string; orders: Plann
     onToggleAll: () => {},
     onClearSelection: () => {},
     onRowsSaved: null,
-    sched: { isPending: false } as unknown as DeliveryPlanningBoardProps["sched"],
+    sched: { isPending: false, mutate: schedule } as unknown as DeliveryPlanningBoardProps["sched"],
     drivers: [],
     lorries: [],
   };
@@ -94,5 +99,34 @@ describe("Suggested Delivery Date + Reason columns (DP item 6, owner 2026-12-11)
     expect(cell("SO-2", "suggested_delivery_date").textContent).toBe("—");
     expect(within(cell("SO-2", "suggested_reason")).getByRole("button").textContent).toBe("Stock not ready");
     expect(cell("SO-3", "suggested_reason").textContent).toBe("");
+  });
+
+  test("the dialog shows the room and the refused day; Accept saves the date and nothing else", () => {
+    schedule.mockClear();
+    const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+    const later = new Date(Date.parse(tomorrow) + 86_400_000).toISOString().slice(0, 10);
+    const facts: DayRoomResponse = { from: tomorrow, to: "2099-01-01", sets: { "SO-1": 2 }, drivers: 1, leave: [], locks: [{ warehouseId: null, date: tomorrow }],
+      lorries: [{ plate: "TST 1", warehouseIds: [], maxSets: 10, maxRevenueSen: null, layer: "SETS", off: [] }] };
+    render(<Harness initialState="PENDING_SCHEDULE" orders={[PENDING]} dateSuggestions={{ byRow: suggestDeliveryDates([PENDING], today, facts), checking: false }} />);
+    fireEvent.click(within(cell("SO-1", "suggested_reason")).getByRole("button"));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("0 of 10 sets booked before this order; 1 of 1 lorries can go out")).toBeTruthy();
+    expect(within(dialog).getByText(`${fmtDate(tomorrow)} is locked`)).toBeTruthy();
+    expect(schedule).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: `Accept ${fmtDate(later)}` }));
+    expect(schedule.mock.calls).toEqual([[{ type: "so", id: "SO-1", scheduleDate: later, onlyIfUndated: true }]]);
+  });
+
+  test("while the room is being read the row says so and shows no date", () => {
+    render(<Harness initialState="PENDING_SCHEDULE" orders={[PENDING, MESSAGED]} dateSuggestions={{ byRow: new Map(), checking: true }} />);
+    expect(cell("SO-1", "suggested_reason").textContent).toBe("Checking lorry room...");
+    expect(cell("SO-1", "suggested_delivery_date").textContent).toBe("—");
+    expect(cell("SO-3", "suggested_reason").textContent).toBe("");
+  });
+
+  test("without a room check there is no Accept button", () => {
+    render(<Harness initialState="PENDING_SCHEDULE" orders={[PENDING]} />);
+    fireEvent.click(within(cell("SO-1", "suggested_reason")).getByRole("button"));
+    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: /^Accept/ })).toBeNull();
   });
 });

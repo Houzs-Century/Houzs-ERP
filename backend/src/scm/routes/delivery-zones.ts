@@ -20,7 +20,7 @@ import {
   patchedPrefixRange,
   type ZonePrefixRule,
 } from '../lib/zone-classify';
-import { deriveSetCount, type SetLineCategory } from '../lib/set-count';
+import { deriveSetCount, normCategory, type SetLineCategory } from '../lib/set-count';
 import { packProposals, type PackOrder, type PackLorry, type CapacityLayer } from '../lib/capacity-pack';
 import { composeAddress, geocodeAddressCached } from '../lib/geocode';
 import { travelTimeMatrix, type LatLngPoint } from '../lib/maps';
@@ -32,6 +32,7 @@ import { loadAvailableLorries } from '../lib/fleet-availability';
 import { assignFleet, type AssignGroup } from '../lib/fleet-assign';
 import { loadDriverLeave } from '../lib/driver-availability';
 import { pgrestIn } from '../lib/pgrest-in-list';
+import { dayRoomHandler } from './delivery-day-room';
 
 export const deliveryZones = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryZones.use('*', supabaseAuth);
@@ -230,15 +231,6 @@ function todayMY(): string {
 }
 
 const CAP_LAYERS: ReadonlySet<string> = new Set(['SETS', 'REVENUE', 'BOTH']);
-function normCategory(raw: string): SetLineCategory {
-  const g = (raw ?? '').trim().toUpperCase();
-  if (g.includes('BEDFRAME')) return 'BEDFRAME';
-  if (g.includes('SOFA')) return 'SOFA';
-  if (g.includes('MATTRESS')) return 'MATTRESS';
-  if (g.includes('ACCESSOR')) return 'ACCESSORY';
-  if (g.includes('SERVICE')) return 'SERVICE';
-  return 'OTHERS';
-}
 
 const SO_PACK_COLS = 'doc_no, debtor_name, address1, address2, postcode, customer_state, customer_country, building_type, local_total_sen';
 
@@ -419,6 +411,8 @@ deliveryZones.post('/propose', async (c) => {
     ],
   });
 });
+
+deliveryZones.post('/day-room', dayRoomHandler);
 
 const sequenceAssignSchema = z.object({
   soDocNos: z.array(z.string().trim().min(1)).min(1).max(2000),

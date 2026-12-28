@@ -31,8 +31,8 @@ function world(dos: Row[], stops: Row[], order: Row = {}) {
   });
   a.onError((e, c) => c.json({ error: e.message }, 500));
   a.patch('/:type/:id/schedule', scheduleDeliveryHandler);
-  const move = async () => {
-    const res = await a.request('/so/ZZTEST-SO-1/schedule', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scheduleDate: NEW_DAY }) }, {} as Env);
+  const move = async (extra: Row = {}) => {
+    const res = await a.request('/so/ZZTEST-SO-1/schedule', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scheduleDate: NEW_DAY, ...extra }) }, {} as Env);
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
   const runOf = (doId: string) => (sb.tables.trip_stops ?? []).filter((s) => s.do_id === doId).map((s) => s.trip_id);
@@ -118,5 +118,24 @@ describe('moving a split order moves the delivery order that follows it, and no 
     expect(out.status).toBe(200);
     expect(out.body.tripWiring).toMatchObject({ failed: true });
     expect(w.sb.tables.mfg_sales_orders?.[0]?.amended_delivery_date).toBe(NEW_DAY);
+  });
+});
+
+describe('accepting a suggested date never replaces a date someone already set', () => {
+  it('refuses when the order has a date, and leaves that date', async () => {
+    const w = world([], []);
+    const r = await w.move({ onlyIfUndated: true });
+    expect(r).toMatchObject({ status: 409, body: { error: 'already_dated' } });
+    expect(w.sb.tables.mfg_sales_orders?.[0]).toMatchObject({ amended_delivery_date: '2026-12-20', version: 1 });
+  });
+  it('saves on an order with no date yet, with the usual history line', async () => {
+    const w = world([], [], { amended_delivery_date: null });
+    expect((await w.move({ onlyIfUndated: true })).status).toBe(200);
+    expect(w.sb.tables.mfg_sales_orders?.[0]).toMatchObject({ amended_delivery_date: NEW_DAY });
+  });
+  it('without the flag a dated order still moves, as typing in the Delivery Date cell does', async () => {
+    const w = world([], []);
+    expect((await w.move()).status).toBe(200);
+    expect(w.sb.tables.mfg_sales_orders?.[0]).toMatchObject({ amended_delivery_date: NEW_DAY });
   });
 });

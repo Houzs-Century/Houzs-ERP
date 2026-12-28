@@ -662,6 +662,7 @@ export const ACTION_TITLES: Record<string, ActionTitle> = {
   "PATCH /api/scm/delivery-zones/:id": onOff("delivery zone {x}"),
   "POST /api/scm/delivery-zones/locks": "Lock a delivery day",
   "DELETE /api/scm/delivery-zones/locks/:id": "Unlock a delivery day {x}",
+  "POST /api/scm/delivery-zones/day-room": "Look up lorry room, locked days and leave per day (nothing is changed)",
   "POST /api/scm/delivery-zones/propose": "Look up a suggested delivery plan (nothing is changed)",
   "POST /api/scm/delivery-zones/sequence-assign": "Look up a suggested stop order and lorries (nothing is changed)",
   "POST /api/scm/deposit-invoices/:id/cancel": "Cancel deposit invoice {x}",
