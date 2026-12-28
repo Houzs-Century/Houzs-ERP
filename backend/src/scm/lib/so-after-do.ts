@@ -8,10 +8,12 @@ import { enqueueEdit } from './autocount-outbox';
 import { recomputeTotals as recomputeSiTotals } from './si-from-do';
 import { recomputeSiPaid } from './si-order-deposit';
 import { resyncSiRevenue } from './post-si-revenue';
+import { changesRecipient, courierGuard, courierLockRefusal, type CourierLockRefusal } from './postage-courier-lock';
 import { recordEntityAudit, compactChanges, fieldChange, type AuditActor } from './entity-audit';
 import { normalizePhone } from '../shared/phone';
 import { isServiceCategory } from '../shared/service-sku';
-import { AFTER_DO_FORBIDDEN, AFTER_DO_NO_DO, doHeaderPatchFromSo, doLineDiscountShares, type AfterDoTarget } from '../shared/so-after-do-edit';
+import { DO_COURIER_LOCK_COLS } from '../shared/do-header-lock';
+import { AFTER_DO_FORBIDDEN, AFTER_DO_NO_DO, SO_AFTER_DO_CUSTOMER_COLS, doHeaderPatchFromSo, doLineDiscountShares, type AfterDoTarget } from '../shared/so-after-do-edit';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout the SCM libs */
 type Db = any;
@@ -100,6 +102,12 @@ type Who = { companyId: number; actor: AuditActor | null; soDocNo: string };
 const queueDoEdit = (sb: Db, who: Who, doId: string, newLineIds: string[] = []) =>
   enqueueEdit(sb, { companyId: who.companyId, docType: 'DO', docId: doId, newLineIds, createdBy: who.actor?.id ?? null });
 
+/** Why the courier's order of one of these DOs stops the save, null when these columns do not reach a parcel or no DO has one. */
+export async function recipientLockRefusal(sb: Db, companyId: number, changedCols: ReadonlyArray<string>, targets: ReadonlyArray<AfterDoTarget>): Promise<CourierLockRefusal | null> {
+  const reaches = changedCols.some((col) => DO_COURIER_LOCK_COLS.has(SO_AFTER_DO_CUSTOMER_COLS[col] ?? ''));
+  return reaches ? courierLockRefusal(sb, companyId, targets.map((t) => t.id), 'edit') : null;
+}
+
 /** Copy the SAVED order's customer details onto each target DO. Returns the DO
  *  numbers whose write failed, so the route can say so instead of claiming both
  *  documents agree. */
@@ -123,10 +131,13 @@ export async function copyCustomerDetailsToDos(
       sb.from('delivery_orders').select(cols.join(', ')).eq('id', t.id), who.companyId,
     ).maybeSingle();
     if (beforeErr) { failed.push(t.do_number ?? t.id); continue; }
-    const { error } = await scopeToCompanyId(
+    const courier = changesRecipient(patch, (before ?? {}) as Record<string, unknown>) ? await courierGuard(sb, who.companyId, t.id, 'edit') : null;
+    if (courier?.refusal) { failed.push(t.do_number ?? t.id); continue; }
+    const write = scopeToCompanyId(
       sb.from('delivery_orders').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', t.id), who.companyId,
     );
-    if (error) { failed.push(t.do_number ?? t.id); continue; }
+    const { data: written, error } = await (courier ? courier.whileUnlocked(write as any) as typeof write : write).select('id');
+    if (error || (written ?? []).length === 0) { failed.push(t.do_number ?? t.id); continue; }
     const prev = (before ?? {}) as Record<string, unknown>;
     await recordEntityAudit(sb, {
       entityType: 'DELIVERY_ORDER', entityId: t.id, entityDocNo: t.do_number, action: 'UPDATE',

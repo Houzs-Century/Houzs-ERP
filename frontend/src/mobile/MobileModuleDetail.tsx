@@ -36,6 +36,7 @@ import { FlowDocFilesCard } from "../vendor/scm/components/FlowDocFilesCard"; im
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { usePrompt } from "../vendor/scm/components/PromptDialog";
 import { actionDoneNotice, askActionReason, DO_CANCEL_PROMPT, PO_CANCEL_PROMPT, type ActVariant, type DocAction } from "./doc-actions";
+import { doCourierLockReason } from "../vendor/shared/do-header-lock";
 import { POSTAGE_HELD_TOLD } from "../vendor/scm/lib/postage-held";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { MemberAccountActions } from "./MemberAccountActions";
@@ -964,7 +965,7 @@ function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate
       };
       const step = next[st];
       if (step) out.push({ key: "next", label: step[1], variant: "solid", request: { path, method: "PATCH", body: { status: step[0] } } });
-      out.push({ key: "cancel", label: "Cancel", variant: "danger", request: { path, method: "PATCH", body: { status: "CANCELLED" } }, reasonPrompt: DO_CANCEL_PROMPT });
+      if (doCourierLockReason(header) === null) out.push({ key: "cancel", label: "Cancel", variant: "danger", request: { path, method: "PATCH", body: { status: "CANCELLED" } }, reasonPrompt: DO_CANCEL_PROMPT });
       return out;
     }
 
@@ -1243,7 +1244,8 @@ function DocActionFooter({ moduleKey, id, header, invalidate, onPOD, onDeleted }
     moduleKey === "delivery-orders-mfg" && mayOperate && s(header?.status)
       ? (siTransferBlockReason(header?.status) ?? SI_TRANSFER_MOBILE_ROUTE_HINT)
       : null;
-  const footNote = doNextStepNote ?? piPaymentHint(moduleKey, header);
+  const courierNote = moduleKey === "delivery-orders-mfg" && statusActions.length > 0 ? doCourierLockReason(header) : null;
+  const footNote = courierNote ?? doNextStepNote ?? piPaymentHint(moduleKey, header);
 
   const hasRow = statusActions.length > 0 || canPay;
   if (!hasRow && !podEnabled && !footNote) return null;

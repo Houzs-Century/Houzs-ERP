@@ -171,6 +171,7 @@ const SoLineCardInner = ({
   variantsRequired,
   lineDateLocked,
   specLockedReason,
+  qtyLocked,
   seedSofaLegDefault,
   searchHint,
   attachOptions,
@@ -217,6 +218,7 @@ const SoLineCardInner = ({
      computed Total Height re-bucketed 2990-DO-2611-016). Qty, price, remark
      and date are unaffected. Mandatory: every other document passes null. */
   specLockedReason: string | null;
+  qtyLocked: boolean;
   /* Whether this document may AUTO-FILL a blank sofa Leg Height with the
      maintenance "Default" option (owner 2026-07-13).
 
@@ -770,7 +772,7 @@ const SoLineCardInner = ({
           min={1}
           className={styles.numericInput}
           value={draft.qty === 0 ? null : draft.qty}
-          disabled={!isEditing}
+          disabled={!isEditing || qtyLocked}
           onValueChange={(n) => onChange({ qty: n ?? 0 })}
           onBlur={() => { if (draft.qty <= 0) onChange({ qty: 1 }); }}
         />

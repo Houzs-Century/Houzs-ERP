@@ -277,7 +277,7 @@ export const DeliveryReturnDetail = () => {
                 onRemove={cb.onRemove}
                 canRemove={true}
                 variantsRequired={false}
-                specLockedReason={null}
+                specLockedReason={null} qtyLocked={false}
                 lineDateLocked={false}
                 seedSofaLegDefault={false}
                 attachOptions={null}

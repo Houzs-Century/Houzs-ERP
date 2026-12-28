@@ -40,14 +40,17 @@ const DOO = {
   note: "old note", salesperson_id: "", has_children: true,
 };
 let detail: Record<string, unknown> = DOO;
+const MATTRESS = { id: "it-1", item_code: "MAT-1", item_group: "mattress", description: "Mattress", qty: 1 };
+let items: Array<Record<string, unknown>> = [MATTRESS];
 
 beforeEach(() => {
   detail = { ...DOO };
+  items = [MATTRESS];
   authedFetch.mockReset();
   authedFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     if (method === "GET" && url === "/delivery-orders-mfg/do-1") {
-      return { deliveryOrder: detail, items: [{ id: "it-1", item_code: "MAT-1", item_group: "mattress", description: "Mattress", qty: 1 }] };
+      return { deliveryOrder: detail, items };
     }
     if (url.startsWith("/staff/pickable")) return { staff: [] };
     if (url.startsWith("/localities")) return { localities: [] };
@@ -64,6 +67,7 @@ const mount = () => {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return qc;
 };
 const byValue = (v: string) => screen.getByDisplayValue(v) as HTMLInputElement;
 
@@ -93,5 +97,74 @@ describe("DeliveryOrderNewV2 edit — a DO with a live Sales Invoice (owner ruli
     await waitFor(() => expect(byValue("1 Jalan Lama")).toBeTruthy());
     expect(screen.queryByText(DO_HEADER_LOCKED_NOTICE)).toBeNull();
     for (const v of ["Alice", "1 Jalan Lama", "a@x.test", "old note", "Ali"]) expect(byValue(v).disabled, v).toBe(false);
+  });
+});
+
+describe("DeliveryOrderNewV2 edit — a postage DO with a courier order (Houzs-TMS D17)", () => {
+  const REASON = "DO-2609-001 has a courier order (MY123). Cancel the courier order first.";
+
+  it("says why, disables what is in the parcel, and saves the rest", async () => {
+    detail = { ...DOO, status: "DRAFT", has_children: false, courier_lock: REASON };
+    mount();
+    await waitFor(() => expect(byValue("1 Jalan Lama")).toBeTruthy());
+    expect(screen.getAllByText(REASON).length).toBeGreaterThan(0);
+    for (const v of ["Alice", "1 Jalan Lama"]) expect(byValue(v).disabled, `${v} should be locked`).toBe(true);
+    for (const v of ["a@x.test", "old note"]) expect(byValue(v).disabled, `${v} should stay open`).toBe(false);
+    expect((screen.getByRole("button", { name: "From Sales Order" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTitle("Remove this line") as HTMLButtonElement).disabled).toBe(true);
+
+    await userEvent.clear(byValue("old note"));
+    await userEvent.type(screen.getByPlaceholderText(/Internal notes/), "call first");
+    await userEvent.click(screen.getAllByRole("button", { name: "Save changes" })[0]);
+    const patched = () => authedFetch.mock.calls.find(([u, i]) => u === "/delivery-orders-mfg/do-1" && (i as RequestInit | undefined)?.method === "PATCH");
+    await waitFor(() => expect(patched()).toBeTruthy());
+    const body = JSON.parse(String((patched()![1] as RequestInit).body));
+    expect(body.note).toBe("call first");
+    for (const key of ["debtorName", "phone", "address1", "address2", "customerState", "city", "postcode"]) expect(body).not.toHaveProperty(key);
+  });
+
+  it("sends an address typed before the courier order came, so the server refuses it instead of the form dropping it", async () => {
+    detail = { ...DOO, status: "DRAFT", has_children: false };
+    const qc = mount();
+    await waitFor(() => expect(byValue("1 Jalan Lama")).toBeTruthy());
+    await userEvent.clear(byValue("1 Jalan Lama"));
+    await userEvent.type(screen.getByPlaceholderText("Unit, street, area"), "9 Jalan Baru");
+    detail = { ...detail, courier_lock: REASON };
+    await qc.invalidateQueries();
+    await waitFor(() => expect(byValue("9 Jalan Baru").disabled).toBe(true));
+    await userEvent.click(screen.getAllByRole("button", { name: "Save changes" })[0]);
+    const patched = () => authedFetch.mock.calls.find(([u, i]) => u === "/delivery-orders-mfg/do-1" && (i as RequestInit | undefined)?.method === "PATCH");
+    await waitFor(() => expect(patched()).toBeTruthy());
+    const body = JSON.parse(String((patched()![1] as RequestInit).body));
+    expect(body.address1).toBe("9 Jalan Baru");
+    expect(body).not.toHaveProperty("debtorName");
+  });
+
+  it.each([
+    ["the courier order came", { courier_lock: REASON }],
+    ["a colleague confirmed the DO", { status: "LOADED" }],
+  ])("a height the form filled in by itself is not sent as an edit after %s", async (_what, change) => {
+    detail = { ...DOO, status: "DRAFT", has_children: false };
+    items = [{ id: "it-1", item_code: "BED-1", item_group: "bedframe", description: "Bed", qty: 1, variants: { gap: '10"', divanHeight: '8"', legHeight: '2"' } }];
+    const qc = mount();
+    await waitFor(() => expect(byValue("old note")).toBeTruthy());
+    detail = { ...detail, ...change };
+    await qc.invalidateQueries();
+    await userEvent.type(byValue("old note"), " 2");
+    await userEvent.click(screen.getAllByRole("button", { name: "Save changes" })[0]);
+    const patched = () => authedFetch.mock.calls.find(([u, i]) => u === "/delivery-orders-mfg/do-1/items/it-1" && (i as RequestInit | undefined)?.method === "PATCH");
+    await waitFor(() => expect(patched()).toBeTruthy());
+    const body = JSON.parse(String((patched()![1] as RequestInit).body));
+    for (const key of ["itemCode", "itemGroup", "variants"]) expect(body).not.toHaveProperty(key);
+  });
+
+  it("keeps the product of a charge line, so it cannot turn into goods, while its quantity stays open", async () => {
+    detail = { ...DOO, status: "DRAFT", has_children: false, courier_lock: REASON };
+    items = [MATTRESS, { id: "it-2", item_code: "SVC-TRANSPORT", item_group: "service", description: "Transport", qty: 3 }];
+    mount();
+    const product = await screen.findByRole("button", { name: "Transport" });
+    expect((product as HTMLButtonElement).disabled).toBe(true);
+    expect(byValue("3").disabled).toBe(false);
+    expect(screen.getAllByTitle("Remove this line").map((b) => (b as HTMLButtonElement).disabled)).toEqual([true, false]);
   });
 });

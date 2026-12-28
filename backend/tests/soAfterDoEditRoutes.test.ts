@@ -282,3 +282,62 @@ describe('a product line after the DO, and goods set aside for a postage DO (own
     expect(tables.mfg_sales_order_items[0].warehouse_id).toBe('wh-a');
   });
 });
+
+describe('an order whose postage DO has a courier order (Houzs-TMS D17)', () => {
+  const booked = (extra: Row = {}) => Object.assign(tables.delivery_orders[0], { delivery_type: 'POSTAGE', courier_order_ref: 'R-1', courier_tracking_no: 'MY123', debtor_name: 'CHEW WEE LAU', address1: '1 Jalan Satu', ...extra });
+  const LOCK = { error: 'courier_order_exists', message: expect.stringContaining('HC-DO-2610-011') };
+
+  test('a new address or phone saves nothing, on the SO or the DO', async () => {
+    booked();
+    for (const body of [{ phone: '+60191112222' }, { address1: '9 Jalan Baru' }]) {
+      const res = await call('PATCH', '', { ...body, afterDo: true, version: 4 });
+      expect(await res.json()).toMatchObject(LOCK);
+      expect(res.status).toBe(409);
+    }
+    expect(tables.mfg_sales_orders[0]).toMatchObject({ phone: '+60162336952', address1: '1 Jalan Satu', version: 4 });
+    expect(tables.delivery_orders[0]).toMatchObject({ phone: '+60162336952', address1: '1 Jalan Satu' });
+  });
+
+  test('an email, which the courier never gets, still saves on both', async () => {
+    booked();
+    const res = await call('PATCH', '', { email: 'new@example.com', afterDo: true, version: 4 });
+    expect(await res.json()).toMatchObject({ ok: true, doCopyFailed: [] });
+    expect(tables.delivery_orders[0].email).toBe('new@example.com');
+  });
+
+  test('once the courier order is cancelled the address follows again', async () => {
+    booked({ courier_status: 'CANCELLED' });
+    const res = await call('PATCH', '', { address1: '9 Jalan Baru', afterDo: true, version: 4 });
+    expect(await res.json()).toMatchObject({ ok: true, doCopyFailed: [] });
+    expect(tables.delivery_orders[0].address1).toBe('9 Jalan Baru');
+  });
+
+  test.each([
+    ['quantity', { qty: 2 }],
+    ['warehouse', { warehouseId: 'wh-a' }],
+  ])('the %s of a line in the parcel cannot change', async (_what, change) => {
+    perms.add('scm.so.edit_lines_after_do');
+    booked();
+    const before = { ...tables.mfg_sales_order_items[0] };
+    const res = await call('PATCH', '/items/line-bed', { ...change, afterDo: true });
+    expect(await res.json()).toMatchObject(LOCK);
+    expect(res.status).toBe(409);
+    expect(tables.mfg_sales_order_items[0]).toEqual(before);
+  });
+
+  test('a line in the parcel cannot be removed', async () => {
+    perms.add('scm.so.edit_lines_after_do');
+    booked();
+    const res = await call('DELETE', '/items/line-bed');
+    expect(await res.json()).toMatchObject(LOCK);
+    expect(tables.mfg_sales_order_items.map((l) => l.id)).toContain('line-bed');
+    expect(tables.delivery_order_items.map((l) => l.id)).toContain('doi-1');
+  });
+
+  test('a charge line still changes on the SO and the DO', async () => {
+    booked();
+    const res = await call('PATCH', '/items/line-svc', { unitPriceSen: 7000, afterDo: true });
+    expect(await res.json()).toMatchObject({ ok: true });
+    expect(tables.delivery_order_items[1].unit_price_sen).toBe(7000);
+  });
+});
