@@ -107,7 +107,7 @@ export function isDocsOnly(files) {
  * stacked on a code PR has to answer for that code too.
  */
 export function filesNotOnMain(cwd = process.cwd()) {
-  return execFileSync("git", ["diff", "--name-only", "--no-renames", "origin/main...HEAD"], { cwd, encoding: "utf8" })
+  return execFileSync("git", ["diff", "--name-only", "--no-renames", "refs/remotes/origin/main...HEAD"], { cwd, encoding: "utf8" })
     .split("\n").filter(Boolean);
 }
 
