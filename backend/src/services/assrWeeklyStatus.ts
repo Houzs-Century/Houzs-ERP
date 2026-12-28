@@ -10,9 +10,10 @@
 // voided / archived), has a phone, AND the customer was NOT WhatsApp'd in the
 // last 7 days — so a customer we already contacted this week (delivery, service
 // arrangement, reminder …) is not pinged again. Contacted = CONTACT_SOURCES: a
-// message Connect accepted, or the customer's own answer. The log also holds rows
-// that never reached the customer (the half-hourly contact sync, a staff pick on
-// the board, a failed send) and this job's own sends; none of those count.
+// message sent from Delivery Planning that Connect accepted, or an answer Connect
+// reported back. The log also holds rows that never reached the customer (the
+// half-hourly contact sync, a staff pick on the board, a failed send) and this
+// job's own sends; none of those count.
 //
 // Ships DARK. scm.app_config 'scm.assr_weekly_status' gates it:
 //   · 'off' (default) — no-op.
