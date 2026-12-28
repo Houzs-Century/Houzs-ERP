@@ -57,7 +57,7 @@ import { AddressPostcodeField } from "../../vendor/scm/components/AddressPostcod
 import { sortByText } from "../../vendor/scm/lib/sort-options";
 
 const ADDRESS_SELECT_CLS =
-  "h-10 w-full rounded-lg border border-border bg-surface px-3 pr-8 text-[13.5px] text-ink outline-none focus:border-primary";
+  "h-10 w-full disabled:opacity-50 rounded-lg border border-border bg-surface px-3 pr-8 text-[13.5px] text-ink outline-none focus:border-primary";
 import { splitE164, combineE164 } from "../../../../shared/src/vendor/shared/phone";
 import { DateField } from "../../vendor/scm/components/DateField";
 import { fmtDate } from "../../../../shared/src/vendor/shared/format";
