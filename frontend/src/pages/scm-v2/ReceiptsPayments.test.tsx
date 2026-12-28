@@ -783,11 +783,10 @@ describe('the P&L forecast', () => {
     pick('Months', '3');
     fireEvent.click(screen.getByRole('switch', { name: 'Forecast' }));
     const parts = ['Settlement', 'Deposit'];
-    const months = [
-      'Aug 2026 · Orders & bills', 'Aug 2026 · P&L forecast', 'Jul 2026 · Actual', 'Jul 2026 · Upcoming', 'Jul 2026 · Month total', 'Jul 2026 · P&L forecast',
-      'Jun 2026 · Actual', 'Jun 2026 · P&L forecast', 'May 2026 · Actual', 'May 2026 · P&L forecast',
-    ];
-    await waitFor(() => expect(heads()).toEqual(['Account', 'Total3 months%', ...months, ...months.flatMap(() => parts.map((p) => `${p}%`))]));
+    const kinds = ['Orders & bills', 'P&L forecast', 'Actual', 'Upcoming', 'Month total', 'P&L forecast', 'Actual', 'P&L forecast', 'Actual', 'P&L forecast'];
+    /* Owner 2026-12-28 「帮我把月份这样放」: the month once, over everything of it. */
+    await waitFor(() => expect(heads()).toEqual([...MONTH_HEADS, ...kinds, ...kinds.flatMap(() => parts.map((p) => `${p}%`))]));
+    expect(screen.getAllByRole('columnheader').slice(2, 6).map((h) => h.getAttribute('colspan'))).toEqual(['4', '8', '4', '4']);
     const sales = rowCells('Forecast sales').slice(1).map((td) => [td.textContent, td.getAttribute('colspan')]).filter(([text]) => text !== '');
     expect(sales).toEqual([['100.00100.0%', '2'], ['100.0033.3%', null], ['200.0066.7%', null]]);
     const open = rowCells('Open orders (balance on delivery)').slice(1).map((td) => [td.textContent, td.getAttribute('colspan')]).filter(([text]) => text !== '');
@@ -812,12 +811,12 @@ describe('the P&L forecast', () => {
     const [xs, name] = xlsx.mock.calls[0]! as [ReportSheet, string];
     expect(name).toBe('cash-flow-settlement-deposit-forecast-2026-05-2026-07.xlsx');
     expect(xs.subtitle).toContain('Settlement / Deposit with the forecasts');
-    expect(xs.tables[0]!.columns.slice(2, 22).filter((c) => c.label !== '%').map((c) => [c.group, c.label, c.printTogether])).toEqual([
-      ['Aug 2026 · Orders & bills', 'Settlement', '2026-08'], ['Aug 2026 · Orders & bills', 'Deposit', '2026-08'],
-      ['Aug 2026 · P&L forecast', 'Settlement', '2026-08'], ['Aug 2026 · P&L forecast', 'Deposit', '2026-08'],
-      ['Jul 2026 · Actual', 'Settlement', '2026-07'], ['Jul 2026 · Actual', 'Deposit', '2026-07'],
-      ['Jul 2026 · Upcoming', 'Settlement', '2026-07'], ['Jul 2026 · Upcoming', 'Deposit', '2026-07'],
-      ['Jul 2026 · Month total', 'Settlement', '2026-07'], ['Jul 2026 · Month total', 'Deposit', '2026-07'],
+    expect(xs.tables[0]!.columns.slice(2, 22).filter((c) => c.label !== '%').map((c) => [c.over, c.group, c.label])).toEqual([
+      ['Aug 2026', 'Orders & bills', 'Settlement'], ['Aug 2026', 'Orders & bills', 'Deposit'],
+      ['Aug 2026', 'P&L forecast', 'Settlement'], ['Aug 2026', 'P&L forecast', 'Deposit'],
+      ['Jul 2026', 'Actual', 'Settlement'], ['Jul 2026', 'Actual', 'Deposit'],
+      ['Jul 2026', 'Upcoming', 'Settlement'], ['Jul 2026', 'Upcoming', 'Deposit'],
+      ['Jul 2026', 'Month total', 'Settlement'], ['Jul 2026', 'Month total', 'Deposit'],
     ]);
   });
 
