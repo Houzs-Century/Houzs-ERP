@@ -18,7 +18,7 @@ export type BookingResult = {
   note: string | null;
 };
 export type BookingJob = { jobId: string; finishedAt: string | null; parcels: BookingResult[] };
-export type Courier = { code: 'SPX'; name: string; pickupSlots: PickupSlot[]; problem: string | null };
+export type Courier = { code: string; name: string; pickupSlots: PickupSlot[]; problem: string | null };
 export type BookingRequest = { courier: 'SPX' | null; pickupSlot: PickupSlot | null; parcels: Array<{ doId: string; details: ParcelDetails | null }> };
 type CreatedDrafts = { parcels: Array<{ index: number; doId: string; doNumber: string; detailsSaved: boolean }> };
 
@@ -73,17 +73,17 @@ export function useSlotChoice() {
   const spx = useSpxSlots();
   const [picked, setPicked] = useState<string | null>(null);
   const slots = spx.data?.pickupSlots ?? [];
-  const slot = slots.find((s) => slotKey(s) === picked) ?? slots[0] ?? null;
+  const slot = slots.find((s) => slotKey(s) === picked) ?? slots.at(0) ?? null;
   const why = (): string | null => {
     if (spx.isPending || slot !== null) return null;
-    if (spx.data === undefined) return spx.error?.message ?? 'The pickup slots could not be loaded.';
+    if (spx.data === undefined) return spx.error.message;
     return spx.data === null ? 'SPX is not switched on for this company.' : spx.data.problem ?? 'SPX offers no pickup slot now.';
   };
   return {
     slots, slot, loading: spx.isPending, problem: why(),
     reload: () => void spx.refetch(),
     pick: (key: string) => setPicked(key),
-    pickDay: (day: string) => setPicked(slotsOn(slots, day).map(slotKey)[0] ?? null),
+    pickDay: (day: string) => setPicked(slotsOn(slots, day).map(slotKey).at(0) ?? null),
   };
 }
 export type SlotChoice = ReturnType<typeof useSlotChoice>;
