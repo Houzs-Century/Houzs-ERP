@@ -1,3 +1,4 @@
+import { lorryDosOnly } from '../lib/delivery-type';
 import { Hono } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
@@ -71,8 +72,8 @@ soLiveLorries.get('/:docNo/live-lorries', async (c) => {
     const today = todayMyt();
     const day = myDayWindow(today)!;
     const nowMs = Date.now();
-    const { data: doData, error: doErr } = await sb.from('delivery_orders').select(DO_COLS)
-      .eq('so_doc_no', docNo).eq('company_id', head.company_id).neq('status', 'CANCELLED').order('created_at');
+    const { data: doData, error: doErr } = await lorryDosOnly(sb.from('delivery_orders').select(DO_COLS)
+      .eq('so_doc_no', docNo).eq('company_id', head.company_id).neq('status', 'CANCELLED')).order('created_at');
     if (doErr) throw new Error(`dos: ${doErr.message}`);
     const dos = doData as DoRow[];
     const crewOf = await loadCrew(sb, dos.map((d) => d.id));
@@ -117,8 +118,8 @@ async function loadFleetToday(sb: Sb, lorryIds: readonly string[], today: string
   const rowById = new Map<string, DoRow>();
   const rulesByCompany = new Map<number, Map<string, number>>();
   if (!lorryIds.length) return { dosByLorry, rowById, rulesByCompany };
-  const r = await paginateAll<DoRow>((lo, hi) => sb.from('delivery_orders').select(DO_COLS)
-    .neq('status', 'CANCELLED')
+  const r = await paginateAll<DoRow>((lo, hi) => lorryDosOnly<Sb>(sb.from('delivery_orders').select(DO_COLS)
+    .neq('status', 'CANCELLED'))
     .or(`customer_delivery_date.eq.${today},do_date.eq.${today},departure_at.gte.${day.from},arrival_at.gte.${day.from}`)
     .order('id').range(lo, hi));
   if (r.error) throw new Error(`fleet dos: ${r.error.message}`);

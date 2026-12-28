@@ -11,6 +11,8 @@ import {
 } from './delivery-board-maps';
 import { attributeUnlinkedDoLines, type UnlinkedDoLine } from './do-unlinked-coverage';
 import { acExemptionExpiryByDoc, linkedAcDocByDoc } from './ac-exemption-expiry';
+import { lorryDoSql } from './delivery-type';
+import { lessDraftPostage } from './so-gone-by-post';
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import type { DeliveryOrderExecRow } from '../routes/delivery-planning-fields';
 import type { SoHeaderRow } from './delivery-board-so-rows';
@@ -33,14 +35,37 @@ export const SO_COUNT_LIST = ['doc_no', 'company_id', 'status', 'delivery_state'
 const asArray = (cols: readonly string[], alias: string) => `json_build_array(${cols.map((c) => `${alias}.${c}`).join(', ')})`;
 
 const SO_COLS = SO_LIST.join(', ');
-const DO_COLS = [...DO_LIST, 'created_at'].join(', ');
+const DO_COLS = [...DO_LIST, 'created_at', 'delivery_type'].join(', ');
+const SERVICE_LINE_SQL = `(upper(trim(coalesce(i.item_group, ''))) LIKE '%SERVICE%' OR (upper(trim(coalesce(i.item_code, ''))) LIKE 'SVC-%' AND length(trim(i.item_code)) > 4))`;
 const EFF = 'coalesce(amended_delivery_date, customer_delivery_date)';
 const DELIVERED_HEAD = `json_build_array(${SO_LIST.map((c) => (DELIVERED_KEEP.has(c) ? `so.${c}` : 'NULL')).join(', ')})`;
 const COUNT_HEAD = `CASE WHEN upper(so.status::text) = 'DELIVERED' THEN json_build_array(${SO_COUNT_LIST.map((c) => (DELIVERED_KEEP.has(c) ? `so.${c}` : 'NULL')).join(', ')}) ELSE ${asArray(SO_COUNT_LIST, 'so')} END`;
 export const BOARD_HEAD_SQL = `
 WITH own_dated AS (
-  SELECT so_doc_no, amended_delivery_date AS own FROM scm.delivery_orders
-   WHERE amended_delivery_date IS NOT NULL AND so_doc_no IS NOT NULL AND status::text <> 'CANCELLED'
+  SELECT o.so_doc_no, o.amended_delivery_date AS own FROM scm.delivery_orders o
+   WHERE o.amended_delivery_date IS NOT NULL AND o.so_doc_no IS NOT NULL AND o.status::text <> 'CANCELLED' AND ${lorryDoSql('o')}
+),
+-- sosGoneByPost: every piece of goods left by courier, so the lorries have nothing to bring.
+by_post AS (
+  SELECT p.doc_no FROM (
+    SELECT DISTINCT i.doc_no FROM scm.delivery_orders d
+      JOIN scm.delivery_order_items l ON l.delivery_order_id = d.id
+      JOIN scm.mfg_sales_order_items i ON i.id = l.so_item_id
+     WHERE NOT (${lorryDoSql('d')}) AND d.status::text <> 'CANCELLED') p
+   WHERE NOT EXISTS (SELECT 1 FROM scm.delivery_orders d WHERE d.so_doc_no = p.doc_no AND d.status::text <> 'CANCELLED' AND ${lorryDoSql('d')})
+     AND NOT EXISTS (SELECT 1 FROM scm.mfg_sales_order_items i
+                       JOIN scm.delivery_order_items l ON l.so_item_id = i.id
+                       JOIN scm.delivery_orders d ON d.id = l.delivery_order_id
+                      WHERE i.doc_no = p.doc_no AND i.cancelled = false AND d.status::text <> 'CANCELLED' AND ${lorryDoSql('d')})
+     AND NOT EXISTS (SELECT 1 FROM scm.mfg_sales_order_items i
+                      WHERE i.doc_no = p.doc_no AND i.cancelled = false
+                        AND NOT ${SERVICE_LINE_SQL}
+                        AND coalesce(i.qty, 0) > coalesce((
+                          SELECT sum(coalesce(l.qty, 0) - coalesce((SELECT sum(ri.qty_returned) FROM scm.delivery_return_items ri
+                                                                    JOIN scm.delivery_returns r ON r.id = ri.delivery_return_id
+                                                                   WHERE ri.do_item_id = l.id AND upper(coalesce(r.status::text, '')) <> 'CANCELLED'), 0))
+                            FROM scm.delivery_order_items l JOIN scm.delivery_orders d ON d.id = l.delivery_order_id
+                           WHERE l.so_item_id = i.id AND d.status::text <> 'CANCELLED'), 0))
 ),
 so AS (
   SELECT ${SO_COLS}
@@ -53,6 +78,7 @@ so AS (
      AND ($4::text::date IS NULL OR ${EFF} IS NULL OR ${EFF} < $4::text::date OR ${EFF} > $5::text::date
           OR doc_no IN (SELECT so_doc_no FROM own_dated d WHERE d.own < $4::text::date OR d.own > $5::text::date))
      AND (NOT $7::boolean OR customer_delivery_date IS NOT NULL OR processing_date IS NOT NULL)
+     AND NOT EXISTS (SELECT 1 FROM by_post p WHERE p.doc_no = mfg_sales_orders.doc_no)
 )
 SELECT
   (SELECT coalesce(json_agg(r ORDER BY r.sort_order, r.code), '[]'::json) FROM (SELECT id, code, name, sort_order, active FROM scm.delivery_planning_regions) r) AS regions,
@@ -61,8 +87,8 @@ SELECT
   (SELECT coalesce(json_agg(CASE WHEN $7::boolean THEN ${COUNT_HEAD} WHEN $6::boolean AND upper(so.status::text) = 'DELIVERED' THEN ${DELIVERED_HEAD} ELSE ${asArray(SO_LIST, 'so')} END
      ORDER BY so.customer_delivery_date ASC NULLS LAST, so.doc_no), '[]'::json) FROM so) AS so,
   (SELECT coalesce(json_agg(x), '[]'::json) FROM (
-     SELECT so_doc_no, json_agg(amended_delivery_date ORDER BY created_at, id) AS dates FROM scm.delivery_orders
-      WHERE $6::boolean AND status::text <> 'CANCELLED' AND so_doc_no IN (SELECT doc_no FROM so WHERE upper(status::text) = 'DELIVERED')
+     SELECT so_doc_no, json_agg(amended_delivery_date ORDER BY created_at, id) AS dates FROM scm.delivery_orders d
+      WHERE $6::boolean AND status::text <> 'CANCELLED' AND ${lorryDoSql('d')} AND so_doc_no IN (SELECT doc_no FROM so WHERE upper(status::text) = 'DELIVERED')
       GROUP BY so_doc_no HAVING count(*) > 1 OR bool_or(amended_delivery_date IS NOT NULL)) x) AS delivered_dos`;
 
 export const BOARD_DATA_SQL = `
@@ -77,7 +103,7 @@ items AS (
 ),
 -- kickOffBoardReads doRowsReadP; also loadUnlinkedDoCoverage's DO headers.
 dos AS (SELECT ${DO_COLS} FROM scm.delivery_orders WHERE so_doc_no IN (SELECT doc_no FROM docs)),
-live_dos AS (SELECT id FROM dos WHERE $2::boolean AND upper(coalesce(status::text, '')) <> 'CANCELLED' AND coalesce(so_doc_no, '') <> ''),
+live_dos AS (SELECT id FROM dos WHERE $2::boolean AND ${lorryDoSql('dos')} AND upper(coalesce(status::text, '')) <> 'CANCELLED' AND coalesce(so_doc_no, '') <> ''),
 -- netDeliveredBySoItem: DO lines linked by so_item_id, with the parent DO status.
 linked AS (
   SELECT l.id, CASE WHEN $2::boolean THEN l.so_item_id::text ELSE (SELECT i.id FROM items i WHERE i.line_id = l.so_item_id) END AS so_item_id,
@@ -122,10 +148,14 @@ SELECT
       WHERE code IN (SELECT item_code FROM items WHERE item_code IS NOT NULL)
         AND CASE $3::text WHEN 'company' THEN company_id = $4::bigint WHEN 'none' THEN false ELSE true END) t) AS products,
   (SELECT coalesce(json_agg(CASE WHEN $2::boolean THEN ${asArray(DO_LIST, 't')} ELSE ${asArray(DO_COUNT_LIST, 't')} END ORDER BY t.created_at, t.id), '[]'::json)
-     FROM dos t WHERE $2::boolean OR upper(coalesce(t.status::text, '')) <> 'CANCELLED') AS dos,
+     FROM dos t WHERE ${lorryDoSql('t')} AND ($2::boolean OR upper(coalesce(t.status::text, '')) <> 'CANCELLED')) AS dos,
+  (SELECT coalesce(json_agg(t), '[]'::json) FROM (SELECT id, so_doc_no, status FROM dos WHERE NOT (${lorryDoSql('dos')})) t) AS postage_dos,
+  (SELECT coalesce(json_agg(t), '[]'::json) FROM (
+     SELECT i.doc_no, sum(l.qty) AS qty FROM scm.delivery_order_items l JOIN scm.delivery_orders d ON d.id = l.delivery_order_id JOIN items i ON i.line_id = l.so_item_id
+      WHERE NOT (${lorryDoSql('d')}) AND upper(d.status::text) = 'DRAFT' GROUP BY i.doc_no) t) AS postage_drafted,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM (
      SELECT d.so_doc_no, sum(l.qty) AS qty FROM scm.delivery_order_items l JOIN dos d ON d.id = l.delivery_order_id
-      WHERE upper(d.status::text) = 'DRAFT' GROUP BY d.so_doc_no) t) AS drafted,
+      WHERE upper(d.status::text) = 'DRAFT' AND ${lorryDoSql('d')} GROUP BY d.so_doc_no) t) AS drafted,
   (SELECT coalesce(json_agg(${asArray(LINKED_LIST, 't')}), '[]'::json) FROM linked t) AS linked,
   (SELECT coalesce(json_agg(t ORDER BY t.id), '[]'::json) FROM unlinked t) AS unlinked,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM rets t) AS rets,
@@ -177,6 +207,8 @@ type DataRow = {
   items: Array<BoardItemRow & { id: string; qty: number | null }>;
   products: BoardProductRow[];
   dos: DeliveryOrderExecRow[];
+  postage_dos: Array<{ id: string; so_doc_no: string | null; status: string | null }>;
+  postage_drafted: Array<{ doc_no: string; qty: number | string | null }>;
   drafted: Array<{ so_doc_no: string | null; qty: number | string | null }>;
   linked: Array<{ id: string; so_item_id: string | null; qty: number | null; parent_status: string | null; has_parent: boolean }>;
   unlinked: Array<{ id: string; delivery_order_id: string; item_code: string | null; qty: number | null }>;
@@ -313,7 +345,8 @@ export async function loadSoBoardMapsSql(
     if (b.doc_no != null && b.balance_sen_live != null) liveBalanceByDoc.set(String(b.doc_no), Number(b.balance_sen_live));
   }
   const items = foldItems(row.items, row.products);
-  const { deliveredByDoc, remainingByDoc } = foldDeliverable(row);
+  const { deliveredByDoc, remainingByDoc: notShipped } = foldDeliverable({ ...row, dos: [...row.dos, ...row.postage_dos] });
+  const remainingByDoc = lessDraftPostage(notShipped, new Map(row.postage_drafted.map((d) => [d.doc_no, Number(d.qty ?? 0)])));
   const dos = foldDos(byRank(row.dos, chunkRank(docNos), (d) => d.so_doc_no));
   const draftedByDoc = new Map(row.drafted.map((d) => [String(d.so_doc_no ?? ''), Number(d.qty ?? 0)]));
   const live = new Set(dos.doIds);

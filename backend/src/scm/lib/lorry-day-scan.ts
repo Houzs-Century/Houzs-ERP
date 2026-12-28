@@ -11,6 +11,7 @@
 // row records those companies (company_ids) and the scan moves a DO only under its own
 // company and only when that company is listed. That keeps the rule from
 // loadTripScanMembers: a piece of paper never moves books its printer could not.
+import { lorryDosOnly } from './delivery-type';
 import { newDoScanToken, type TripScanMember } from './do-scan-token';
 import { scopeToCompanyId } from './companyScope';
 
@@ -139,8 +140,8 @@ export async function mintPackingScanToken(
   createdBy: string | null,
 ): Promise<MintedLorryDayToken> {
   const { companyId } = scope;
-  const { data: own, error: ownErr } = await sb.from('delivery_orders')
-    .select('id, company_id').in('id', doIds).in('company_id', [...scope.allowedCompanyIds]);
+  const { data: own, error: ownErr } = await lorryDosOnly(sb.from('delivery_orders')
+    .select('id, company_id').in('id', doIds).in('company_id', [...scope.allowedCompanyIds]));
   if (ownErr) return { status: 'read_failed' };
   const rows = own as Array<{ id: string; company_id: number | string }>;
   const mine = new Set(rows.map((r) => String(r.id).toLowerCase()));

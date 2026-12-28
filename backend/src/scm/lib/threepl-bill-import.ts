@@ -26,6 +26,7 @@
 // A DO another bill (or a hand entry) already charges on that 3PL is left as it
 // is. Nothing posts to the ledger: the AP invoice already booked the cost.
 // ----------------------------------------------------------------------------
+import { isPostageDo, lorryDosOnly, postageRefusal } from './delivery-type';
 import { BILL_MODEL, MAX_BILL_FILE_BYTES, MAX_FILES_PER_BILL, normalizeVendor, type BillFile } from '../../acc/bill-extract';
 import { getSupabaseService } from '../../db/supabase';
 import type { AiUsageTag } from '../../services/aiUsage';
@@ -161,8 +162,8 @@ async function resolveNumbers(deps: BillDeps, keys: readonly OrderKeys[]): Promi
   }
   const allSos = [...new Set([...soKnown, ...[...soBySlip.values()].flat()])];
   const [byNo, bySo] = await Promise.all([
-    chunkIn<Row>(doNos, (b, from, to) => scope(sb.from('delivery_orders').select(DO_COLS)).in('do_number', b).range(from, to)),
-    chunkIn<Row>(allSos, (b, from, to) => scope(sb.from('delivery_orders').select(DO_COLS)).in('so_doc_no', b).range(from, to)),
+    chunkIn<Row>(doNos, (b, from, to) => lorryDosOnly(scope(sb.from('delivery_orders').select(DO_COLS))).in('do_number', b).range(from, to)),
+    chunkIn<Row>(allSos, (b, from, to) => lorryDosOnly(scope(sb.from('delivery_orders').select(DO_COLS))).in('so_doc_no', b).range(from, to)),
   ]);
   const err = byNo.error ?? bySo.error;
   if (err) return { ok: false, reason: err.message };
@@ -327,7 +328,7 @@ export async function rederiveCharges(deps: BillDeps, bill: ApBill, carrierId: s
   if (lErr) return fail(500, 'load_failed', lErr.message);
   const doLines = ((lineRows ?? []) as Row[]).filter((l) => l.assign === 'do' && Array.isArray(l.do_ids) && l.do_ids.length > 0);
   const doIds = [...new Set(doLines.flatMap((l) => (l.do_ids as unknown[]).map(String)))];
-  const dos = await chunkIn<Row>(doIds, (b, from, to) => scopeOf(deps)(sb.from('delivery_orders').select(DO_COLS)).in('id', b).range(from, to));
+  const dos = await chunkIn<Row>(doIds, (b, from, to) => lorryDosOnly(scopeOf(deps)(sb.from('delivery_orders').select(DO_COLS))).in('id', b).range(from, to));
   if (dos.error) return fail(500, 'load_failed', dos.error.message);
   const live = new Map(dos.data.filter((d) => d.status !== 'CANCELLED').map((d) => [String(d.id), doOf(d)] as const));
   const priced = await pricer(deps, carrierId, [...live.values()]);
@@ -628,13 +629,14 @@ export async function assignmentOf(deps: BillDeps, input: AssignInput): Promise<
       const nos = [...new Set((str(input.doNumber) ?? '').split(/[\s,;]+/).filter(Boolean))];
       if (!nos.length) return fail(400, 'do_required', 'Enter the DO number.');
       if (nos.length > 20) return fail(400, 'too_many_dos', 'Up to 20 DOs on one line.');
-      const { data, error } = await scopeOf(deps)(deps.sb.from('delivery_orders').select('id, do_number, status')).in('do_number', nos);
+      const { data, error } = await scopeOf(deps)(deps.sb.from('delivery_orders').select('id, do_number, status, delivery_type')).in('do_number', nos);
       if (error) return fail(500, 'load_failed', error.message);
       const live = ((data ?? []) as Row[]).filter((d) => d.status !== 'CANCELLED');
       const doIds: string[] = [];
       for (const no of nos) {
         const hit = live.filter((d) => String(d.do_number) === no);
         if (hit.length !== 1) return fail(404, hit.length ? 'do_ambiguous' : 'do_not_found', hit.length ? `${no} is more than one DO.` : `${no} is not a DO in the system.`);
+        if (isPostageDo(hit[0]!)) return fail(409, 'postage_do', postageRefusal([no], 'have a 3PL fee').message);
         doIds.push(String(hit[0]!.id));
       }
       return { ok: true, assignment: { ...none, assign: 'do', doIds } };

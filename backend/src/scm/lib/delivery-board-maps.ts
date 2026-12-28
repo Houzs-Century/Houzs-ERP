@@ -5,6 +5,7 @@ import { scopeToCompany } from './companyScope';
 import { noteDegradedRead } from './read-failure';
 import { normCategory, type ReadinessLine } from './so-readiness';
 import { attachLineCategories } from './so-readiness-category';
+import { draftPostageQtyByDoc, lessDraftPostage } from './so-gone-by-post';
 import { soPoLockedMany } from './so-po-lock';
 import { loadAcExemptionExpiryByDoc } from './ac-exemption-expiry';
 import type { kickOffBoardReads } from './delivery-planning-board-reads';
@@ -273,7 +274,10 @@ export async function loadSoBoardMapsRest(
 
   const dRes = await reads.deliverableReadP; lap('dp-deliverable');
   if ('err' in dRes) return { stage: 'delivered_sum', err: dRes.err };
-  const { deliveredByDoc, remainingByDoc } = dRes.ok;
+  const { deliveredByDoc } = dRes.ok;
+  const postRes = await draftPostageQtyByDoc(c, sb, docNos).then((ok) => ({ ok } as const), (err: unknown) => ({ err } as const)); lap('dp-draft-postage');
+  if ('err' in postRes) return { stage: 'postage_drafts', err: postRes.err };
+  const remainingByDoc = lessDraftPostage(dRes.ok.remainingByDoc, postRes.ok);
 
   const { data: doRowsRaw, error: doErr } = await reads.doRowsReadP; lap('dp-dos');
   noteDegradedRead('do_headers', doErr);

@@ -1,4 +1,5 @@
 
+import { isPostageDo, postageRefusal } from '../lib/delivery-type';
 import { isDsBatch, dsRackLabels } from '../lib/dead-stock-tags';
 import { soLineBindingKindsByIds } from '../lib/so-line-binding-kind';
 import { deliverableSoLines } from '../lib/deliverable-so-lines';
@@ -2665,9 +2666,10 @@ deliveryOrdersMfg.put('/:id/crew', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const { data: doRow, error: doErr } = await scopeToGrantedCompanies(sb.from('delivery_orders')
-    .select('id, company_id, do_number, status').eq('id', id), c, co.companyId).maybeSingle();
+    .select('id, company_id, do_number, status, delivery_type').eq('id', id), c, co.companyId).maybeSingle();
   if (doErr) return c.json({ error: 'load_failed', reason: doErr.message }, 500);
   if (!doRow) return c.json(NOT_THIS_COMPANY, 404);
+  if (isPostageDo(doRow)) return c.json(postageRefusal([doRow.do_number], 'have a driver or a lorry'), 409);
   const { data: crewBeforeRow } = await sb.from('delivery_order_crew')
     .select('driver_1_id, driver_2_id, helper_1_id, helper_2_id, lorry_id, driver_1_name, driver_2_name, helper_1_name, helper_2_name, lorry_plate')
     .eq('do_id', id).maybeSingle();
@@ -2841,9 +2843,12 @@ deliveryOrdersMfg.patch('/:id', async (c) => {
   if (!co.ok) return c.json(co.refusal, 409);
 
   const { data: beforeRow } = await scopeToCompanyId(sb.from('delivery_orders')
-    .select(DO_AUDIT_SELECT).eq('id', id), co.companyId).maybeSingle();
+    .select(`${DO_AUDIT_SELECT}, delivery_type`).eq('id', id), co.companyId).maybeSingle();
   if (!beforeRow) return c.json(NOT_THIS_COMPANY, 404);
   const before = (beforeRow ?? {}) as unknown as Record<string, unknown>;
+  if (isPostageDo(before) && (updates.driver_id || updates.driver_name || updates.vehicle)) {
+    return c.json(postageRefusal([before.do_number as string | null], 'have a driver or a lorry'), 409);
+  }
 
   /* Header lock (owner ruling 2026-09-14, supersedes 2026-08-20): once a live SI/DR
      exists the customer / address / contact / commercial block freezes; only the

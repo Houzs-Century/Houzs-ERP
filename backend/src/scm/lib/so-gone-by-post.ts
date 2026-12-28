@@ -1,0 +1,91 @@
+import { isServiceLine } from '../shared/service-sku';
+import { scopeToAllowedCompanies, type CompanyScopeCtx } from './companyScope';
+import { isPostageDo, lorryDosOnly } from './delivery-type';
+import { chunkIn } from './paginate-all';
+import { readFailureError } from './read-failure';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client, untyped like every route helper
+type Sb = any;
+type One<T> = T | T[] | null;
+type Parent = One<{ status: string | null; delivery_type: string | null }>;
+type DoLine = { id: string; so_item_id: string; qty: number | null; parent: Parent };
+type SoLine = { id: string; doc_no: string; item_group: string | null; item_code: string | null; qty: number | null };
+type Return = { do_item_id: string | null; qty_returned: number | null; parent: One<{ status: string | null }> };
+
+const one = <T>(v: One<T>): T | null => (Array.isArray(v) ? v[0] ?? null : v);
+const live = (p: { status: string | null } | null): boolean => !!p && String(p.status ?? '').toUpperCase() !== 'CANCELLED';
+
+type Read = Parameters<typeof chunkIn>[1];
+async function rows<T>(values: readonly string[], read: Read): Promise<T[]> {
+  const r = await chunkIn<T>([...values], read as Parameters<typeof chunkIn<T>>[1]);
+  if (r.error) throw readFailureError('postage_orders', r.error, { in_list_size: values.length });
+  if (r.truncated) throw new Error('too many rows to read in full');
+  return r.data;
+}
+
+/**
+ * Which of these sales orders go wholly by courier, so the company's lorries have
+ * nothing to bring (spx-03): goods on a postage DO that is not cancelled, no lorry
+ * DO, and no goods left on no DO. Service lines are not goods. Goods that came back
+ * on a delivery return count as left. A postage DO can hold goods of several orders,
+ * so its lines decide, not its header. BOARD_HEAD_SQL's `by_post` is the same rule.
+ * Throws on a failed read.
+ */
+export async function sosGoneByPost(c: CompanyScopeCtx, sb: Sb, docNos: readonly string[]): Promise<Set<string>> {
+  const parcels = await rows<{ item: One<{ doc_no: string }> }>([...new Set(docNos)], (batch, from, to) =>
+    scopeToAllowedCompanies(sb.from('delivery_order_items')
+      .select('id, item:mfg_sales_order_items!inner(doc_no), parent:delivery_orders!inner(status, delivery_type)'), c)
+      .in('item.doc_no', batch).eq('parent.delivery_type', 'POSTAGE').neq('parent.status', 'CANCELLED').order('id').range(from, to));
+  const docs = [...new Set(parcels.map((p) => one(p.item)?.doc_no).filter((d): d is string => !!d))];
+  if (docs.length === 0) return new Set();
+
+  const [soLines, lorryDos] = await Promise.all([
+    rows<SoLine>(docs, (batch, from, to) => scopeToAllowedCompanies(sb.from('mfg_sales_order_items')
+      .select('id, doc_no, item_group, item_code, qty'), c).in('doc_no', batch).eq('cancelled', false).order('id').range(from, to)),
+    rows<{ so_doc_no: string }>(docs, (batch, from, to) => lorryDosOnly<Sb>(scopeToAllowedCompanies(sb.from('delivery_orders')
+      .select('id, so_doc_no'), c).in('so_doc_no', batch).neq('status', 'CANCELLED')).order('id').range(from, to)),
+  ]);
+  const doLines = (await rows<DoLine>(soLines.map((l) => l.id), (batch, from, to) => scopeToAllowedCompanies(sb.from('delivery_order_items')
+    .select('id, so_item_id, qty, parent:delivery_orders(status, delivery_type)'), c).in('so_item_id', batch).order('id').range(from, to)))
+    .filter((l) => live(one(l.parent)));
+  const back = await rows<Return>(doLines.map((l) => l.id), (batch, from, to) => scopeToAllowedCompanies(sb.from('delivery_return_items')
+    .select('do_item_id, qty_returned, parent:delivery_returns(status)'), c).in('do_item_id', batch).order('id').range(from, to));
+
+  const onDo = new Map<string, number>();
+  const add = (soItemId: string, qty: number) => onDo.set(soItemId, (onDo.get(soItemId) ?? 0) + qty);
+  const docOfLine = new Map(soLines.map((l) => [l.id, l.doc_no]));
+  const soItemOfDoLine = new Map(doLines.map((l) => [l.id, l.so_item_id]));
+  const byLorry = new Set(lorryDos.map((d) => d.so_doc_no));
+  for (const l of doLines) {
+    add(l.so_item_id, Number(l.qty ?? 0));
+    const doc = docOfLine.get(l.so_item_id);
+    if (doc && !isPostageDo(one(l.parent)!)) byLorry.add(doc);
+  }
+  for (const r of back) {
+    const soItemId = r.do_item_id ? soItemOfDoLine.get(r.do_item_id) : undefined;
+    if (soItemId && live(one(r.parent))) add(soItemId, -Number(r.qty_returned ?? 0));
+  }
+  const left = new Set(soLines
+    .filter((l) => !isServiceLine({ itemGroup: l.item_group, itemCode: l.item_code }) && Number(l.qty ?? 0) > (onDo.get(l.id) ?? 0))
+    .map((l) => l.doc_no));
+  return new Set(docs.filter((d) => !byLorry.has(d) && !left.has(d)));
+}
+
+/** Goods of these orders on postage DOs still in draft, per order: they wait for the courier, not for a lorry. Throws on a failed read. */
+export async function draftPostageQtyByDoc(c: CompanyScopeCtx, sb: Sb, docNos: readonly string[]): Promise<Map<string, number>> {
+  const lines = await rows<{ qty: number | null; item: One<{ doc_no: string; cancelled: boolean | null }> }>([...new Set(docNos)], (batch, from, to) =>
+    scopeToAllowedCompanies(sb.from('delivery_order_items')
+      .select('id, qty, item:mfg_sales_order_items!inner(doc_no, cancelled), parent:delivery_orders!inner(status, delivery_type)'), c)
+      .in('item.doc_no', batch).eq('item.cancelled', false).eq('parent.delivery_type', 'POSTAGE').eq('parent.status', 'DRAFT').order('id').range(from, to));
+  const out = new Map<string, number>();
+  for (const l of lines) {
+    const doc = one(l.item)?.doc_no;
+    if (doc) out.set(doc, (out.get(doc) ?? 0) + Number(l.qty ?? 0));
+  }
+  return out;
+}
+
+/** Take the goods waiting on draft postage DOs out of what is left to bring. */
+export function lessDraftPostage(remainingByDoc: ReadonlyMap<string, number>, drafted: ReadonlyMap<string, number>): Map<string, number> {
+  return new Map([...remainingByDoc].map(([doc, qty]) => [doc, qty - (drafted.get(doc) ?? 0)]));
+}

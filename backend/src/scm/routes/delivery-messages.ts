@@ -20,6 +20,7 @@
 // the same area as the board itself.
 // ---------------------------------------------------------------------------
 
+import { lorryDosOnly } from '../lib/delivery-type';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { Env, Variables } from '../env';
@@ -135,9 +136,9 @@ export async function sendDeliveryMessageForDocs(
 
   if (kind === 'eastmy_shipped') {
     const emDocs = rows.map((r) => String(r.doc_no));
-    const { data: doRaw, error: doErr } = await sb.from('delivery_orders')
+    const { data: doRaw, error: doErr } = await lorryDosOnly(sb.from('delivery_orders')
       .select('so_doc_no, status, consignment_no, eta_arriving_port')
-      .in('so_doc_no', emDocs).order('created_at').order('id');
+      .in('so_doc_no', emDocs)).order('created_at').order('id');
     if (doErr) return { sent: [], failed: [], skipped: [], notLogged: [], readError: { code: 'em_fields_load_failed', reason: doErr.message } };
     const emByDoc = new Map<string, { consignment_no: unknown; eta_arriving_port: unknown }>();
     for (const d of (doRaw as Array<Record<string, unknown>> | null) ?? []) {
