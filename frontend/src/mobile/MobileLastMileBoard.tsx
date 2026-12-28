@@ -14,6 +14,7 @@ import { AttentionList, BoardPanel, DayListMessage, FleetRing } from "../pages/s
 import { RouteSuggestModal, savingOf, savingText, useRouteSuggestions, type PlateSuggestion } from "../pages/scm-v2/fleet-day/RouteSuggest";
 import { attentionRowsOf, departLineOf, fleetSplitOf } from "../pages/scm-v2/fleet-day/control-room";
 import { actualDepartOf, platekey, type FleetDocRow, type LorryRun } from "../pages/scm-v2/fleet-day/board-data";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import { useLastMileDay, useLastMileGeo } from "../pages/scm-v2/fleet-day/useLastMileDay";
 
 const NO_AT_RISK: ReadonlyMap<string, AtRiskReason> = new Map<string, AtRiskReason>();
@@ -91,6 +92,7 @@ export function MobileLastMileBoard({ onBack, onOpen }: { onBack: () => void; on
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
   const [suggestOpen, setSuggestOpen] = useState<{ run: LorryRun; suggestion: PlateSuggestion } | null>(null);
   const day = useLastMileDay(date, "");
+  const dayRead = readStateOf(day.query);
   const { runs, runsByGps, stats, statusByRef, gpsLeftByLorry, trips } = day;
   const geo = useLastMileGeo({ date, region: "ALL", enabled: true, runs, tripCount: trips.length });
   const suggestions = useRouteSuggestions(runs, geo.pointByRef, geo.homeOfPlate);
@@ -137,7 +139,11 @@ export function MobileLastMileBoard({ onBack, onOpen }: { onBack: () => void; on
           <button type="button" onClick={() => setDate(today)} disabled={date === today} className="h-9 rounded-md border border-border bg-surface px-3 text-[13px] font-semibold text-accent disabled:text-ink-muted">Today</button>
         </div>
 
-        {day.query.isError && <p className="rounded-md border border-err bg-err-bg p-3 text-[12.5px] text-err">The day did not load. Pull down or pick the date again.</p>}
+        {dayRead.failed && (
+          <div className="rounded-md border border-err bg-err-bg p-3 text-[12.5px]">
+            <PhoneRetry text="Couldn't load this day." retrying={dayRead.retrying} onRetry={day.reload} />
+          </div>
+        )}
 
         <BoardPanel title="Today" count={null} tone="default" right={null}>
           <FleetDayStats stats={day.load === "ready" ? stats : null} live={null} atRisk={null} />

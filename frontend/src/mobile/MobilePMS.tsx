@@ -52,6 +52,7 @@ import type { EventPnl } from "../pages/projects/types";
 import type { DetailForecast, LastEventExpoMap } from "../pages/projects/forecastLayers";
 import { LastEventExpoMapBlock } from "../pages/projects/LastEventExpoMap";
 import { MobileForecastLines } from "./MobilePmsForecast";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import { FullPageButton } from "./FullPageButton";
 
 
@@ -404,10 +405,7 @@ function ProjectListView({
     if (myPendingOn) p.set("my_pending", "1");
     return p.toString();
   };
-  const {
-    data, isLoading, isFetching, isPlaceholderData, error,
-    fetchNextPage, hasNextPage, isFetchingNextPage,
-  } = useInfiniteQuery({
+  const listQ = useInfiniteQuery({
     queryKey: ["mobile-pms-list-paged", stageFilter, debouncedQ, showAssigned, myPendingOn],
     queryFn: ({ pageParam, signal }) => api.get<ListResponse>(`/api/projects?${buildParams(pageParam)}`, { signal }),
     initialPageParam: 1,
@@ -418,6 +416,10 @@ function ProjectListView({
     staleTime: 30_000,
     placeholderData: (prev) => prev,
   });
+  const {
+    data, isFetching, isPlaceholderData, fetchNextPage, hasNextPage, isFetchingNextPage,
+  } = listQ;
+  const listRead = readStateOf(listQ);
   const rows = useMemo(
     () => data?.pages.flatMap((p) => p.data ?? p.projects ?? p.rows ?? []) ?? [],
     [data],
@@ -436,7 +438,7 @@ function ProjectListView({
     isFetching,
     isPlaceholderData,
     hasData: data !== undefined,
-    hasError: Boolean(error),
+    hasError: listRead.failed,
   });
   const visibleRows = searchTransition.resultsAreStale ? [] : rows;
 
@@ -512,21 +514,21 @@ function ProjectListView({
 
       <div ref={scrollRef} className="scroll" style={{ padding: 14, paddingBottom: 120 }} onScroll={(e) => { if (scrollMemory) scrollMemory.current = e.currentTarget.scrollTop; }}>
 
-        {isLoading && <div style={{ textAlign: "center", color: "var(--hz-c-ink-soft)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
-        {error && <div style={{ textAlign: "center", color: "var(--hz-c-err)", fontSize: 12, padding: "26px 0" }}>Couldn't load projects. Pull down to try again.</div>}
-        {!isLoading && !error && myPendingOn && rows.length === 0 && (
+        {listRead.loading && <div style={{ textAlign: "center", color: "var(--hz-c-ink-soft)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
+        {listRead.failed && <div style={{ textAlign: "center", fontSize: 12, padding: "26px 0" }}><PhoneRetry text="Couldn't load projects." retrying={listRead.retrying} onRetry={listRead.retry} /></div>}
+        {!listRead.loading && !listRead.failed && myPendingOn && rows.length === 0 && (
           <div style={{ textAlign: "center", padding: "26px 0" }}>
             <div style={{ color: "var(--hz-c-ink-soft)", fontSize: 12 }}>Nothing pending on your side.</div>
             <button className="tinybtn" style={{ marginTop: 10 }} onClick={() => setMyPendingOn(false)}>Show all events</button>
           </div>
         )}
-        {!isLoading && !error && !myPendingOn && showAssigned && rows.length === 0 && (
+        {!listRead.loading && !listRead.failed && !myPendingOn && showAssigned && rows.length === 0 && (
           <div style={{ textAlign: "center", padding: "26px 0" }}>
             <div style={{ color: "var(--hz-c-ink-soft)", fontSize: 12 }}>No events assigned to you{stageFilter !== "all" || debouncedQ ? " match these filters" : " yet"}.</div>
             <button className="tinybtn" style={{ marginTop: 10 }} onClick={() => setAssignedOnly(false)}>Show all events</button>
           </div>
         )}
-        {!isLoading && !error && (
+        {!listRead.loading && !listRead.failed && (
           <>
             {visibleRows.length > 0 && (
               <MobileVirtualList

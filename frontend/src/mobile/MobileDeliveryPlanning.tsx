@@ -45,6 +45,7 @@ import { isSetupDismantleJob } from "./setupDismantleJob";
 import { runSheetTieBreak, timeSlotEndMin } from "./runSheetOrder";
 import { instantToMytLocal, mytDayOfValue, todayMyt } from "../vendor/scm/lib/dates";
 import { navLinks } from "../vendor/scm/lib/nav-links";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import { FullPageButton } from "./FullPageButton";
 
 /* ------------------------------------------------------------------ *
@@ -263,13 +264,15 @@ export function MobileDeliveryPlanning({
   const [day, setDay] = useState<Day>("today");
   const [openStop, setOpenStop] = useState<string | null>(null);
 
-  const { data, isLoading, error } = useQuery({
+  const boardQ = useQuery({
     queryKey: ["mobile-delivery-planning", "ALL"],
     queryFn: () =>
       authedFetch<BoardResponse>(`/delivery-planning?region=ALL&state=ALL`),
     select: (d: BoardResponse) => withSavedCrew(d),
     staleTime: 30_000,
   });
+  const { data } = boardQ;
+  const boardRead = readStateOf(boardQ);
 
   const progressMap = useJobProgressMap();
   // East Malaysia + Singapore ride their own freight channel, not the local
@@ -611,7 +614,7 @@ export function MobileDeliveryPlanning({
           delivered — the photo time becomes the completion time.
         </div>
 
-        {isLoading && (
+        {boardRead.loading && (
           <div
             style={{
               textAlign: "center",
@@ -623,20 +626,19 @@ export function MobileDeliveryPlanning({
             Loading…
           </div>
         )}
-        {error && (
+        {boardRead.failed && (
           <div
             style={{
               textAlign: "center",
-              color: "var(--red)",
               fontSize: 12,
               padding: "26px 0",
             }}
           >
-            Couldn't load delivery planning. Pull down to try again.
+            <PhoneRetry text="Couldn't load delivery planning." retrying={boardRead.retrying} onRetry={boardRead.retry} />
           </div>
         )}
 
-        {!isLoading && !error && (
+        {!boardRead.loading && !boardRead.failed && (
           <>
             {list.length > 0 && (
               <MobileVirtualList
