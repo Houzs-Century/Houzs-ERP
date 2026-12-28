@@ -147,8 +147,13 @@
     },
     {
       "check": "D1",
-      "key": "PRICE_1,PRICE_2,PRICE_3,PRICE_4|backend/src/scm/routes/fabric-tracking.ts backend/src/scm/routes/sofa-combos.ts frontend/src/pages/scm-v2/products/VariantsTab.tsx frontend/src/vendor/scm/components/SofaComboTab.tsx frontend/src/vendor/scm/lib/fabric-queries.ts",
-      "why": "THE FOUR SOFA PRICE TIERS (2990-0024: supplier lists price Fabric / Acacia / Half Leather / Full Leather). A closed vocabulary fixed by the supplier price sheet; the copies are the server validators (VALID_TIERS, TIERS) and the screens that offer them (TIER_LABELS, allTiers, FABRIC_TIER_OPTIONS). The validator must stay server-side and the labels renderable offline; divergence refuses a save, never a wrong price."
+      "key": "PRICE_1,PRICE_2,PRICE_3,PRICE_4|backend/src/scm/routes/fabric-tracking.ts backend/src/scm/routes/sofa-combos.ts frontend/src/pages/scm-v2/products/VariantsTab.tsx frontend/src/vendor/scm/lib/fabric-queries.ts",
+      "why": "THE FOUR SOFA PRICE TIERS (2990-0024: supplier lists price Fabric / Acacia / Half Leather / Full Leather). A closed vocabulary fixed by the supplier price sheet; the copies are the server validators (VALID_TIERS, TIERS) and the screens that offer them (TIER_LABELS, allTiers, FABRIC_TIER_OPTIONS). The validator must stay server-side and the labels renderable offline; divergence refuses a save, never a wrong price. The levels the 2990 POS sells at are another list, SOFA_PRICE_TIERS, six since 2026-12-27."
+    },
+    {
+      "check": "D1",
+      "key": "PRICE_1,PRICE_2,PRICE_3,PRICE_4,PRICE_FTL,PRICE_HTL|backend/src/scm/lib/sofa-fabric-tiers.ts backend/src/scm/shared/sofa-combo-pricing.ts shared/src/vendor/shared/sofa-combo-pricing.ts",
+      "why": "THE SIX LEVELS the 2990 POS sells sofas and bedframes at (2990 owner 2026-12-27). ONE definition: SOFA_PRICE_TIERS in shared/sofa-combo-pricing.ts, their order, and its vendored twin; backend/tests/sofaFabricTiers.test.ts runs both copies on the same cases. PRICE_LEVEL_NAME in lib/sofa-fabric-tiers.ts is what a person reads for each, typed Record<SofaPriceTier, string>, so a level without a name does not compile."
     },
     {
       "check": "D1",
@@ -272,8 +277,8 @@
     },
     {
       "check": "D1",
-      "key": "CUSTOMER CONFIRM SHIPMENT,DONE AMEND,DONE BALANCE COLLECTION,DONE DELIVERED,DONE DRIVER INFORMATION,DONE POSTAGE,DONE POSTPONE REASON,DONE REMIND (1),DONE REMIND (2),DONE REMIND (3),DONE SCHEDULING,DONE SEND,DONE SHIPOUT,INVALID DATA,NOT SENT (A),NOT SENT (D),PENDING CUSTOMER REPLY (D),PENDING DELIVERY (EM),PENDING RESCHEDULE (A),PENDING RESCHEDULE (D),TO REMIND CUSTOMER REPLY (1),TO REMIND CUSTOMER REPLY (2),TO REMIND CUSTOMER REPLY (3),TO SEND COLLECT BALANCE,TO SEND DELIVERY DATE,TO SEND DRIVER INFO,TO SEND POSTAGE,TO SEND POSTPONE REASON|backend/src/scm/routes/delivery-planning-fields.ts frontend/src/vendor/scm/lib/delivery-planning-queries.ts",
-      "why": "THE DELIVERY MESSAGE-STATUS VALUES (owner 2026-10-21, extended 2026-10-22) — the customer-communication workflow shown and edited in the 'Delivery Message Status' column. HC_MESSAGE_STATUS_VALUES (delivery-planning-fields.ts) is the server whitelist the /fields route validates against; MESSAGE_STATUSES (delivery-planning-queries.ts) is the frontend dropdown's option list. Front and back share no build graph, the set is closed to the code, and a drift costs a refused edit (400 invalid_message_status), never a wrong number; the backend list is pinned by delivery-planning.fields.test.ts. Every outbound send lands on a Done X; the inbound chat tap (chat-request-patch.ts) sets Done Scheduling / Pending Reschedule (D), so those inbound values stay in the set. Extended with the East Malaysia / Singapore shipping and (A)-round statuses the HC Delivery sheet uses (Done Shipout, Pending Delivery (EM), Customer Confirm Shipment, Pending Reschedule (A), Pending Customer Reply (D)) so the sheet backfill's statuses are first-class."
+      "key": "CUSTOMER CONFIRM SHIPMENT,DONE AMEND,DONE BALANCE COLLECTION,DONE DELIVERED,DONE DRIVER INFORMATION,DONE POSTAGE,DONE POSTPONE REASON,DONE REMIND (1),DONE REMIND (2),DONE REMIND (3),DONE SCHEDULING,DONE SEND,DONE SHIPOUT,INVALID DATA,NOT SENT (A),NOT SENT (D),PENDING CUSTOMER REPLY (D),PENDING DELIVERY (EM),PENDING RESCHEDULE (A),PENDING RESCHEDULE (D),TO REMIND CUSTOMER REPLY (1),TO REMIND CUSTOMER REPLY (2),TO REMIND CUSTOMER REPLY (3),TO SEND COLLECT BALANCE,TO SEND DELIVERY DATE,TO SEND DRIVER INFO,TO SEND POSTAGE,TO SEND POSTPONE REASON|backend/src/scm/lib/message-status-values.ts frontend/src/vendor/scm/lib/delivery-planning-queries.ts",
+      "why": "THE DELIVERY MESSAGE-STATUS VALUES (owner 2026-10-21, extended 2026-10-22) — the customer-communication workflow shown and edited in the 'Delivery Message Status' column. HC_MESSAGE_STATUS_VALUES (lib/message-status-values.ts) is the server whitelist the /fields route validates against; MESSAGE_STATUSES (delivery-planning-queries.ts) is the frontend dropdown's option list. Front and back share no build graph, the set is closed to the code, and a drift costs a refused edit (400 invalid_message_status), never a wrong number; the backend list is pinned by delivery-planning.fields.test.ts. Every outbound send lands on a Done X; the inbound chat tap (chat-request-patch.ts) sets Done Scheduling / Pending Reschedule (D), so those inbound values stay in the set. Extended with the East Malaysia / Singapore shipping and (A)-round statuses the HC Delivery sheet uses (Done Shipout, Pending Delivery (EM), Customer Confirm Shipment, Pending Reschedule (A), Pending Customer Reply (D)) so the sheet backfill's statuses are first-class."
     },
     {
       "check": "D1",
@@ -327,7 +332,7 @@
     },
     {
       "check": "D1",
-      "key": "FRI,MON,SAT,SUN,THU,TUE,WED|frontend/src/lib/meetings.ts frontend/src/mobile/MobileCalendar.tsx frontend/src/pages/ServiceCases.tsx frontend/src/pages/projects/ProjectsCalendarView.tsx",
+      "key": "FRI,MON,SAT,SUN,THU,TUE,WED|frontend/src/lib/meetings.ts frontend/src/mobile/MobileCalendar.tsx frontend/src/pages/ServiceCases.tsx frontend/src/pages/projects/ProjectsCalendarView.tsx shared/src/lib/ai-approval-words.ts",
       "why": "A CALENDAR/LOCALE vocabulary (months, weekdays, languages) — fixed by the world, not by this business, and it cannot drift into a wrong answer. 3 homes: WEEKDAYS."
     },
     {
@@ -397,7 +402,7 @@
     },
     {
       "check": "D1",
-      "key": "1A(L)(LHF),1A(L)(RHF),1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1B(LHF),1B(RHF),1NA,1NA(L),1NA(P),1NA(R),1S,1S(L),1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,CNR,CONSOLE,L(LHF),L(RHF),STOOL|backend/src/scm/shared/sofa-build.ts shared/src/vendor/shared/sofa-build.ts",
+      "key": "1A(L)(LHF),1A(L)(RHF),1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1B(LHF),1B(RHF),1NA,1NA(L),1NA(P),1NA(R),1S,1S(L),1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,4FT,5FT,6FT,7FT,CNR,CONSOLE,CURVE,L(LHF),L(RHF),STOOL|backend/src/scm/shared/sofa-build.ts shared/src/vendor/shared/sofa-build.ts",
       "why": "A VENDORED TWIN, not a second decision: the same module authored in backend/src and copied into frontend/src/vendor so the browser can run it. check-shared-mirrors.mjs compares this pair function-by-function and fails on DIVERGED. Symbols: MODULE_EDGES_BASE."
     },
     {
@@ -882,8 +887,8 @@
     },
     {
       "check": "D2",
-      "key": "COLOURHEX,COLOURID,COLOURLABEL,FABRICCODE,FABRICID,FABRICLABEL ~ COLOURHEX,COLOURID,COLOURLABEL,FABRICCODE,FABRICID,FABRICLABEL,SOFALEGHEIGHT",
-      "why": "THE TBC BUILD KEYS VERSUS THE FABRIC SYNC KEYS, differing by SOFALEGHEIGHT. The server copies leg height when a TBC line is resolved; the form does not re-sync it. Two moments, not two rules."
+      "key": "COLOURHEX,COLOURID,COLOURLABEL,FABRICCODE,FABRICID,FABRICLABEL ~ COLOURHEX,COLOURID,COLOURLABEL,FABRICCODE,FABRICID,FABRICLABEL,LEGHEIGHT",
+      "why": "THE TBC BUILD KEYS VERSUS THE FABRIC SYNC KEYS, differing by LEGHEIGHT. The server copies leg height when a TBC line is resolved; the form does not re-sync it. Two moments, not two rules."
     },
     {
       "check": "D2",
@@ -1059,11 +1064,6 @@
       "check": "D2",
       "key": "JOHOR,KEDAH,KELANTAN,KL,LABUAN,MELAKA,NEGERI SEMBILAN,PAHANG,PENANG,PERAK,PERLIS,PUTRAJAYA,SABAH,SARAWAK,SELANGOR,TERENGGANU ~ JOHOR,KEDAH,KELANTAN,KUALA LUMPUR,LABUAN,MELAKA,NEGERI SEMBILAN,PAHANG,PERAK,PERLIS,PULAU PINANG,PUTRAJAYA,SABAH,SARAWAK,SELANGOR,TERENGGANU",
       "why": "TWO SPELLINGS OF THE MALAYSIAN STATE LIST, differing by KUALA LUMPUR/PULAU PINANG/KL/PENANG. This one IS a real disagreement — KL vs KUALA LUMPUR and PENANG vs PULAU PINANG are the same place under two names, and mig 0175 already picked Pulau Pinang as canonical. Left visible on purpose: canonicalising the stragglers rewrites stored addresses and is its own change."
-    },
-    {
-      "check": "D2",
-      "key": "1A(L)(LHF),1A(L)(RHF),1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1B(LHF),1B(RHF),1NA,1NA(L),1NA(P),1NA(R),1S,1S(L),1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,CNR,CONSOLE,L(LHF),L(RHF),STOOL ~ 1A(LHF),1A(P)(LHF),1A(P)(RHF),1A(R)(LHF),1A(R)(RHF),1A(RHF),1ABOX(LHF),1ABOX(RHF),1B(LHF),1B(RHF),1NA,1S,1S(P),1S(R),2A(LHF),2A(RHF),2B(LHF),2B(RHF),2NA,2S,3S,CNR,CONSOLE,L(LHF),L(RHF),STOOL",
-      "why": "THE SOFA MODULE EDGE TABLE VERSUS THE COMPARTMENT LIST, differing by the box variants and the positional suffixes. Two different tables about the same modules."
     },
     {
       "check": "D2",
@@ -2047,18 +2047,18 @@
     },
     {
       "check": "D1",
-      "key": "CANCELLED,DRAFT,ON_HOLD|backend/src/scm/shared/hr-commission.ts frontend/src/vendor/pos2990/lib/commission-revenue.ts frontend/src/vendor/pos2990/shared/hr-commission.ts",
+      "key": "CANCELLED,DRAFT,ON_HOLD|backend/src/scm/shared/hr-commission.ts frontend/src/vendor/pos2990/shared/hr-commission.ts frontend/src/vendor/pos2990/shared/pos/commission-revenue.ts",
       "why": "TWO SCHEMES by the owner's pick B (2026-12-09): Houzs's own commission engine (backend/src/scm/shared/hr-commission.ts) and 2990's, which is a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. The two 2990 homes are the POS's own pair. Which order statuses earn commission is decided per company; a divergence is a business choice, not a rule missed at one place."
     },
     {
       "check": "D1",
-      "key": "ACCESSORIES,BEDFRAME,MATTRESS_SOFA,OTHERS|frontend/src/vendor/pos2990/lib/commission-revenue-queries.ts frontend/src/vendor/pos2990/lib/commission-revenue.ts",
+      "key": "ACCESSORIES,BEDFRAME,MATTRESS_SOFA,OTHERS|frontend/src/vendor/pos2990/shared/pos/commission-orders.ts frontend/src/vendor/pos2990/shared/pos/commission-revenue.ts",
       "why": "The revenue split 2990's POS report shows; both homes are a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here."
     },
     {
       "check": "D1",
-      "key": "CATEGORY,FABRIC,PRODUCT,SPECIAL|backend/src/scm/routes/hr.ts frontend/src/vendor/pos2990/components/opex/KpiRuleDrawer.tsx",
-      "why": "The KPI rule kinds of two schemes (owner pick B, 2026-12-09): Houzs's HR route (backend/src/scm/routes/hr.ts) and 2990's rule drawer, a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. 2990's rules are saved by 2990's API, never by hr.ts, so the lists answer for different companies."
+      "key": "CATEGORY,FABRIC,PRODUCT,SPECIAL|backend/src/scm/routes/hr.ts frontend/src/vendor/pos2990/shared/pos/kpi-rule-targets.ts",
+      "why": "The KPI rule kinds of two schemes (owner pick B, 2026-12-09): Houzs's HR route (backend/src/scm/routes/hr.ts) and 2990's rule picker, a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. 2990's rules are saved by 2990's API, never by hr.ts, so the lists answer for different companies."
     },
     {
       "check": "D2",
@@ -2129,6 +2129,21 @@
       "check": "D2",
       "key": "CANCEL,CREATE,DELETE,POST,REOPEN,REVERSE,UPDATE ~ CANCEL,CREATE,DELETE,POST,REVERSE,SEND,UPDATE",
       "why": "ONE vocabulary, one PRESENTATION per document: each *_ACTIONS map labels the audit actions that document records. Stock transfers add REOPEN (HC-0294); PO adds SEND because only a PO is sent. A label missing from a map shows the raw action word in History, never a wrong number."
+    },
+    {
+      "check": "D1",
+      "key": "JALAN,JLN,LEBUH,LEBUHRAYA,LENGKOK,LORONG,LRG,MEDAN,OFF,PERSIARAN,SOLOK|backend/src/scm/shared/address-two-lines.ts frontend/src/vendor/shared/address-two-lines.ts",
+      "why": "The same shared file on both sides: the server joins SO lines 2 to 4 into the DO's line 2 and the forms show the same text. Pinned byte-identical by frontend/src/vendor/shared/address-two-lines.canonical.test.ts."
+    },
+    {
+      "check": "D2",
+      "key": "DOC_NO,DRIVER_1_EMPLOYEE_ID,DRIVER_1_NAME,DRIVER_2_EMPLOYEE_ID,DRIVER_2_NAME,EVENT_TYPE,HELPER_1_EMPLOYEE_ID,HELPER_1_NAME,HELPER_2_EMPLOYEE_ID,HELPER_2_NAME,JOB_TYPE,KIND,LOCAL_TOTAL_SEN,LORRY_PLATE,POSTCODE,REF_NO,STATE,TRANSFER_TO,TRIP_DATE,TRIP_REF,VENUE_KEY ~ DOC_NO,DRIVER_1_EMPLOYEE_ID,DRIVER_1_NAME,DRIVER_2_EMPLOYEE_ID,DRIVER_2_NAME,EVENT_TYPE,HELPER_1_EMPLOYEE_ID,HELPER_1_NAME,HELPER_2_EMPLOYEE_ID,HELPER_2_NAME,JOB_TYPE,LOCAL_TOTAL_SEN,LORRY_PLATE,POSTCODE,REF_NO,STATE,TRANSFER_TO,TRIP_DATE,TRIP_REF,VENUE_KEY",
+      "why": "hr-trip-sync CONTENT is every column a Planning read writes; tripPlanning FIELD is the page's label for each field a change can name, typed Record<TripChange['field']>. KIND is derived from JOB_TYPE and never named as a change, so it has no label."
+    },
+    {
+      "check": "D2",
+      "key": "DRIVER_1,DRIVER_2,HELPER_1,HELPER_2 ~ DRIVER_1,DRIVER_2,HELPER_1,HELPER_2,LORRY",
+      "why": "Trip Pay SEATS are the four people paid on a row, used to build its *_name and *_employee_id columns; CREW_SEAT_LABEL labels the Delivery Planning crew history, which also records a lorry change. The lorry is not a paid person."
     }
   ]
 }

@@ -18,6 +18,7 @@
    nothing. */
 import { parse, canonId } from "./fabric-code.mjs";
 import { nonFabricCodeWord } from "./non-fabric-code.mjs";
+import { companyClause } from "./consumption-company.mjs";
 import {
   ARMS, VKEY_ARMS, COLOUR_ALIASES, resolveArms, VARIANT_ARM_COLS, DESC2_ARM_COLS, VKEY_ARM_COLS,
 } from "./fabric-write.mjs";
@@ -329,7 +330,7 @@ export async function censusCodes(client, companyId, codes, carriers) {
     const scoped = list[0].hasCompany;
     const cols = list.map((c, i) => `COUNT(*) FILTER (WHERE (${c.col})::text ~* $1)::int AS n${i}`).join(", ");
     const [row] = await client.unsafe(
-      `SELECT ${cols} FROM ${table}${scoped ? " WHERE company_id = $2" : ""}`, scoped ? [re, companyId] : [re]);
+      `SELECT ${cols} FROM ${table}${scoped ? ` WHERE ${companyClause(table, "$2")}` : ""}`, scoped ? [re, companyId] : [re]);
     list.forEach((c, i) => out.push({ ...c, n: row[`n${i}`] }));
   }
   return out;
@@ -357,7 +358,7 @@ export async function scanEveryColumn(client, companyId, codes) {
   for (const c of cols) byTable.set(`${c.s}.${c.t}`, [...(byTable.get(`${c.s}.${c.t}`) ?? []), c]);
   const hits = [], failed = [];
   for (const [table, list] of byTable) {
-    const scope = list[0].scoped ? " AND company_id = $2" : "";
+    const scope = list[0].scoped ? ` AND ${companyClause(table, "$2")}` : "";
     const counts = list.map((c, i) => `COUNT(*) FILTER (WHERE "${c.col}"::text ~* $1${scope})::int AS n${i}`).join(", ");
     try {
       const [row] = await client.unsafe(
@@ -428,7 +429,7 @@ export async function readRenameState(client, companyId, pairs, carriers) {
   const re = anyCodeRegex(froms);
   const variantKeys = [], variantShapes = [];
   for (const c of census.filter((x) => x.kind === "variants" && x.live && x.n > 0)) {
-    const scope = c.hasCompany ? "company_id = $2 AND " : "";
+    const scope = c.hasCompany ? `${companyClause(c.table, "$2")} AND ` : "";
     const args = c.hasCompany ? [re, co] : [re];
     // The CASE keeps jsonb_each off a block that is not an object, whichever
     // order the planner evaluates the row filter in.
@@ -639,7 +640,7 @@ async function sweepVariantKeys(client, co, pairs) {
     const r = await client.unsafe(
       `UPDATE ${arm.t}
           SET ${arm.c} = ${nested(arm.c, lower.length, 3)}
-        WHERE company_id = $1 AND ${arm.c} ~ $2`,
+        WHERE ${companyClause(arm.t, "$1")} AND ${arm.c} ~ $2`,
       [co, any, ...lower.flatMap((p) => [`(^|\\|)fabriccode=${esc(p.from)}(\\||$)`, `\\1fabriccode=${replacement(p.to)}\\2`])]);
     if (r.count) done.push({ arm: arm.name, key: arm.c, n: r.count });
   }

@@ -48,7 +48,7 @@ export function ItemSearch({ items, initial, browse, onPick, onClose }: { items:
           </button>
         ))}
       </div>
-      <p className="muted small" style={{ marginBottom: 0 }}>Up / Down then Enter adds. A full barcode + Enter adds directly. OUT items still sell; the ERP flags them on sync.</p>
+      <p className="muted small" style={{ marginBottom: 0 }}>Up / Down then Enter adds. A full barcode + Enter adds directly. OUT items still sell; the ERP marks them when the bill is sent.</p>
     </Modal>
   );
 }

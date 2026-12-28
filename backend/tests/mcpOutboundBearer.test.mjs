@@ -13,6 +13,7 @@ const REVIEWED = {
   "middleware/auth.ts": "verifies here",
   "middleware/caseTrack.ts": "verifies here",
   "middleware/supplierTrack.ts": "verifies here",
+  "services/storeReviewGate.ts": "looks the session up in the database, sends nothing",
   "routes/auth.ts": "verifies here",
   "routes/threeplPortal.ts": "verifies here",
   "routes/mcp.ts": "verifies here",

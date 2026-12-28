@@ -1138,7 +1138,7 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
                   )}
                 </span>
                 <span className={paymentsStyles.cellRight} data-label="Amount"
-                      style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600, ...(isMirror(p) ? { color: 'var(--c-danger, #a33)' } : {}) }}>
+                      style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600, ...(isMirror(p) ? { color: 'var(--c-danger, var(--hz-dk-err, #a33))' } : {}) }}>
                   {fmtAmt(p.amount_sen)}
                 </span>
                 <span className={paymentsStyles.cell} data-label="Account Sheet">
@@ -1364,7 +1364,7 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
                         className={paymentsStyles.inlineSelect} style={{ fontSize: 'var(--fs-11)', minWidth: 200 }} />
                       <button type="button" disabled={morePicker.busy} onClick={() => void addSourceTo(d.uid, d.amountSen)}
                         style={{ fontSize: 'var(--fs-11)', padding: '2px 8px', border: '1px solid var(--c-line, rgba(34,31,32,0.2))', borderRadius: 6, background: 'transparent', cursor: 'pointer' }}>Add</button>
-                      {morePicker.note && <span style={{ fontSize: 'var(--fs-11)', color: 'var(--c-danger, #a33)' }}>{morePicker.note}</span>}
+                      {morePicker.note && <span style={{ fontSize: 'var(--fs-11)', color: 'var(--c-danger, var(--hz-dk-err, #a33))' }}>{morePicker.note}</span>}
                     </span>
                   )}
                   {d.methodLabel === 'Merchant' && (

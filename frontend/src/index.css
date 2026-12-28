@@ -100,6 +100,8 @@ select {
    `!important` is required because Tailwind's `text-[13px]` class
    selectors win over an element-selector rule in plain CSS. */
 @media (max-width: 639px) {
+  /* No `type` means text too. .fld-big: deliberately larger than 16px. */
+  input:not([type], .fld-big),
   input[type="text"],
   input[type="search"],
   input[type="email"],

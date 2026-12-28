@@ -20,7 +20,7 @@ vi.mock("../api/client", () => ({
 }));
 
 let me: { id: number; email: string; position_name: string; position_id: number | null; project_finance_viewer?: boolean } =
-  { id: 7, email: "ummuaimanlm@gmail.com", position_name: "Operation Executive", position_id: null };
+  { id: 7, email: "ummuaimanlm@gmail.com", position_name: "Operation Executive", position_id: 2, project_finance_viewer: true };
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: me, can: () => true }) }));
 vi.mock("../hooks/useDialog", () => ({ useDialog: () => ({ confirm: async () => true }) }));
 const invalidate = vi.fn();
@@ -62,7 +62,7 @@ const SUMMARY_OK = "Homedec@Zanotti 2-4/10\n2/10 - RM6288\n3/10 - RM8888\n4/10 -
 
 beforeEach(() => {
   post.mockClear(); patch.mockClear(); get.mockClear(); invalidate.mockClear(); toastError.mockClear(); toastSuccess.mockClear();
-  me = { id: 7, email: "ummuaimanlm@gmail.com", position_name: "Operation Executive", position_id: null };
+  me = { id: 7, email: "ummuaimanlm@gmail.com", position_name: "Operation Executive", position_id: 2, project_finance_viewer: true };
   totalSalesRm = null;
   canSaveHere = false;
   billsEnabled.mockClear();

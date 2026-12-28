@@ -152,11 +152,12 @@ export function attentionCounts(members: TeamMember[]) {
 }
 
 /** Status → Badge mapping, used identically on every redesigned screen. */
-export function statusBadgeProps(status: TeamMember["status"]): {
+export function statusBadgeProps(status: TeamMember["status"], inviteExpired: boolean | null): {
   tone: "success" | "warning" | "error";
   label: string;
 } {
   if (status === "active") return { tone: "success", label: "Active" };
+  if (status === "invited" && inviteExpired) return { tone: "error", label: "Expired" };
   if (status === "invited") return { tone: "warning", label: "Pending" };
   return { tone: "error", label: "Disabled" };
 }

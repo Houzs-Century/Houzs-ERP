@@ -79,7 +79,7 @@ describe("MobileConvertWizard — DO → SI drafts, never sends", () => {
   const createDraft = async () => {
     serveDoToSi();
     wrap(
-      <MobileConvertWizard
+      <MobileConvertWizard onOpenSo={() => undefined}
         target="si"
         initialSourceId="do-1"
         onBack={() => {}}

@@ -322,9 +322,9 @@ hr.get('/profiles', async (c) => {
 });
 
 const profileCreateSchema = z.object({
-  staffId: z.string().uuid(),
+  staffId: z.guid(),
   tier: z.enum(['sales', 'manager']),
-  showroomId: z.string().uuid(),
+  showroomId: z.guid(),
   active: z.boolean().default(true),
 });
 
@@ -360,7 +360,7 @@ hr.post('/profiles', async (c) => {
 
 const profilePatchSchema = z.object({
   tier: z.enum(['sales', 'manager']).optional(),
-  showroomId: z.string().uuid().optional(),
+  showroomId: z.guid().optional(),
   active: z.boolean().optional(),
 });
 

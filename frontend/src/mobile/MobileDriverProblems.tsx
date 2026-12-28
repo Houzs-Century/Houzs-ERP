@@ -11,24 +11,26 @@ import {
   type ProblemTone,
 } from "../vendor/scm/lib/delivery-problem-queries";
 import { useProblemDecisions } from "../pages/scm-v2/use-problem-decisions";
+import { focusCard, useRowInView } from "../lib/rowInView";
 import { CaseNumber } from "./DeliveryIssueForm";
 import { MobileReportCaseForm } from "./MobileReportCaseForm";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 const TONE: Record<ProblemTone, { bg: string; ink: string }> = {
-  green: { bg: "rgba(22,105,95,.08)", ink: "#11564e" },
-  blue: { bg: "rgba(37,99,235,.08)", ink: "#1d4ed8" },
-  orange: { bg: "rgba(194,65,12,.09)", ink: "#9a3412" },
-  amber: { bg: "rgba(161,106,46,.1)", ink: "#7a4f1f" },
+  green: { bg: "rgba(22,105,95,.08)", ink: "var(--hz-dk-primary, #11564e)" },
+  blue: { bg: "rgba(37,99,235,.08)", ink: "var(--hz-dk-learning, #1d4ed8)" },
+  orange: { bg: "rgba(194,65,12,.09)", ink: "var(--hz-dk-err, #9a3412)" },
+  amber: { bg: "rgba(161,106,46,.1)", ink: "var(--hz-dk-warning-text, #7a4f1f)" },
 };
 
-function ProblemCard({ p, canSettle, onOpenSo, onOpenCase, onNewCase }: {
-  p: DeliveryProblem; canSettle: boolean; onOpenSo: (docNo: string) => void; onOpenCase: ((id: number) => void) | null; onNewCase: () => void;
+function ProblemCard({ p, focused, canSettle, onOpenSo, onOpenCase, onNewCase }: {
+  p: DeliveryProblem; focused: boolean; canSettle: boolean; onOpenSo: (docNo: string) => void; onOpenCase: ((id: number) => void) | null; onNewCase: () => void;
 }) {
   const { can, busy, doLabel, countDelivered, reschedule } = useProblemDecisions(p, canSettle);
   const chip = problemChip(p);
   return (
-    <div data-testid="m-driver-problem" style={{ border: "1px solid var(--line)", borderRadius: 12, background: "var(--card)", padding: "11px 12px", marginBottom: 10 }}>
+    <div data-testid="m-driver-problem" data-request-id={p.id} style={{ ...focusCard(focused), border: "1px solid var(--line)", borderRadius: 12, background: "var(--card)", padding: "11px 12px", marginBottom: 10 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <span style={{ fontFamily: "ui-monospace, monospace", fontWeight: 700, fontSize: 13 }}>{doLabel}</span>
         <span style={{ fontSize: 11, fontWeight: 700, borderRadius: 999, padding: "2px 8px", background: TONE[chip.tone].bg, color: TONE[chip.tone].ink }}>{chip.text}</span>
@@ -89,13 +91,14 @@ function ProblemCard({ p, canSettle, onOpenSo, onOpenCase, onNewCase }: {
  *  pages/scm-v2/DriverProblems.tsx, with the same list, words and decisions
  *  (use-problem-decisions.ts) as cards. Photos for a delivery marked without
  *  one are added on the desktop. */
-export function MobileDriverProblems({ view, onView, onBack, onOpenSo, onOpenCase }: {
-  view: "open" | "done"; onView: (view: "open" | "done") => void;
+export function MobileDriverProblems({ view, focusId, onView, onBack, onOpenSo, onOpenCase }: {
+  view: "open" | "done"; focusId: string | null; onView: (view: "open" | "done") => void;
   onBack: () => void; onOpenSo: (docNo: string) => void; onOpenCase: ((id: number) => void) | null;
 }) {
   const [caseFor, setCaseFor] = useState<string | null>(null);
   const list = useDeliveryProblems(view);
   const data = list.data;
+  useRowInView(focusId, !!data);
   const reasons = useDeliveryProblemConfig(true).data?.reasons ?? null;
   return (
     <div className="hz-m" style={{ position: "relative", display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
@@ -108,6 +111,7 @@ export function MobileDriverProblems({ view, onView, onBack, onOpenSo, onOpenCas
             <div className="eyebrow">Logistics</div>
             <div className="scr-title">Delivery Problems</div>
           </div>
+          <FullPageButton />
         </div>
         <div className="chips" style={{ marginTop: 11 }}>
           {(["open", "done"] as const).map((v) => (
@@ -138,7 +142,7 @@ export function MobileDriverProblems({ view, onView, onBack, onOpenSo, onOpenCas
                 <div style={{ borderLeft: "2px solid var(--teal)", paddingLeft: 7, margin: "2px 0 8px", fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-ink-secondary, #4b5563)" }}>
                   {`${b.label} (${b.problems.length})`}
                 </div>
-                {b.problems.map((p) => <ProblemCard key={p.id} p={p} canSettle={data.canSettle} onOpenSo={onOpenSo} onOpenCase={onOpenCase} onNewCase={() => setCaseFor(p.id)} />)}
+                {b.problems.map((p) => <ProblemCard key={p.id} p={p} focused={p.id === focusId} canSettle={data.canSettle} onOpenSo={onOpenSo} onOpenCase={onOpenCase} onNewCase={() => setCaseFor(p.id)} />)}
               </div>
             ))}
           </section>

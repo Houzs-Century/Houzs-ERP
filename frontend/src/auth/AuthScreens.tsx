@@ -16,6 +16,7 @@ import { AmbientSnow } from "../components/AmbientSnow";
 import { consumeCorrelated, correlatedFetch } from "../lib/requestCorrelation";
 import { readRememberedEmail } from "../lib/rememberedEmail";
 import { todayMyt } from "../vendor/scm/lib/dates";
+import { PRIVACY_POLICY_URL } from "../lib/privacyPolicy";
 
 
 const LOGO_WORDMARK_SRC = "/logo-wordmark.png";
@@ -206,9 +207,15 @@ export function LoginScreen() {
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [crew, setCrew] = useState(false);
+  const [crewRemember, setCrewRemember] = useState<boolean | null>(null);
+  const onCrewTotp = (c: string, keep: boolean) => {
+    setCrewRemember(keep);
+    setChallenge(c);
+  };
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    setCrewRemember(null);
     setErr(null);
     setBusy(true);
     try {
@@ -226,7 +233,7 @@ export function LoginScreen() {
     setErr(null);
     setBusy(true);
     try {
-      await verifyTotpLogin(challenge!, code.trim());
+      await verifyTotpLogin(challenge!, code.trim(), crewRemember ?? remember);
     } catch (e: any) {
       setErr(e?.message || "That code didn't work — try the current code or a backup code.");
     } finally {
@@ -283,7 +290,7 @@ export function LoginScreen() {
         title="Staff code and PIN"
         subtitle="For drivers and helpers. Opens the delivery and project crew screens."
       >
-        <CrewPinForm onTotp={setChallenge} onBack={() => setCrew(false)} />
+        <CrewPinForm onTotp={onCrewTotp} onBack={() => setCrew(false)} />
       </AuthShell>
     );
   }
@@ -353,6 +360,11 @@ export function LoginScreen() {
             Driver or helper? Sign in with staff code and PIN
           </button>
         </div>
+        <div className="text-center">
+          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="text-[11px] text-ink-muted underline underline-offset-2 hover:text-accent">
+            Privacy policy
+          </a>
+        </div>
       </form>
     </AuthShell>
   );
@@ -362,14 +374,16 @@ export function ForgotPasswordScreen() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [mailOut, setMailOut] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      await api.post("/api/auth/forgot-password", {
+      const res = await api.post<{ notice?: string }>("/api/auth/forgot-password", {
         email: email.toLowerCase().trim(),
       });
+      setMailOut(res.notice ?? null);
     } catch {
       // silent-write-ok: anti-enumeration. The endpoint always answers ok and
       // the confirmation below is conditional ("If an account exists for …"),
@@ -385,8 +399,8 @@ export function ForgotPasswordScreen() {
     return (
       <AuthShell
         eyebrow="Password Reset"
-        title="Check your email"
-        subtitle={`If an account exists for ${email || "that address"}, we've sent a reset link. It expires in 1 hour.`}
+        title={mailOut ? "No email sent" : "Check your email"}
+        subtitle={mailOut ?? `If an account exists for ${email || "that address"}, we've sent a reset link. It expires in 1 hour.`}
       >
         <a
           href="#"
@@ -597,6 +611,12 @@ export function BootstrapScreen() {
   );
 }
 
+function deadInviteText(status: number): string {
+  if (status === 409) return "This invitation has already been used. Sign in with your email and password.";
+  if (status === 410) return "This invitation has expired. Ask for a new link with your email address.";
+  return "This link no longer works. A newer invitation may have been sent, so check your latest email, or ask for a new link.";
+}
+
 export function AcceptInviteScreen() {
   const { acceptInvite } = useAuth();
   const navigate = useNavigate();
@@ -612,6 +632,7 @@ export function AcceptInviteScreen() {
   const [meta, setMeta] = useState<{ email: string; role_name: string } | null>(
     null
   );
+  const [dead, setDead] = useState<string | null>(null);
 
   useEffect(() => {
     let t = routeToken ? decodeURIComponent(routeToken) : "";
@@ -623,7 +644,10 @@ export function AcceptInviteScreen() {
     setToken(t);
     correlatedFetch(`${baseUrl}/api/auth/invite/${encodeURIComponent(t)}`)
       .then(async (r) => {
-        if (!r.ok) return;
+        if (!r.ok) {
+          if (r.status === 404 || r.status === 409 || r.status === 410) setDead(deadInviteText(r.status));
+          return;
+        }
         const d = await consumeCorrelated(r, () => r.json() as Promise<{
           email: string;
           name: string | null;
@@ -655,6 +679,21 @@ export function AcceptInviteScreen() {
     }
   }
 
+  if (dead) {
+    return (
+      <AuthShell eyebrow="Join Workspace" title="Link unavailable" subtitle={dead}>
+        <div className="space-y-3">
+          <Button variant="brass" className="w-full" onClick={() => window.location.assign("/")}>
+            Go to sign in
+          </Button>
+          <Button variant="secondary" className="w-full" onClick={() => window.location.assign("/#forgot")}>
+            Send me a new link
+          </Button>
+        </div>
+      </AuthShell>
+    );
+  }
+
   return (
     <AuthShell
       eyebrow="Join Workspace"
@@ -662,7 +701,7 @@ export function AcceptInviteScreen() {
       subtitle={
         meta
           ? `You've been invited to join as ${meta.role_name}. Set your name and password to continue.`
-          : "Paste the invitation token you were given and set your password."
+          : "Open the link in your invitation email, then set your name and password."
       }
     >
       <form onSubmit={submit} className="space-y-4">
@@ -680,11 +719,11 @@ export function AcceptInviteScreen() {
           </div>
         ) : (
           <div>
-            <FieldLabel>Invitation Token</FieldLabel>
+            <FieldLabel>Invitation code</FieldLabel>
             <TextInput
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              placeholder="paste your token"
+              placeholder="the end of your invitation link"
               className="font-mono text-[11px]"
               required
               autoFocus

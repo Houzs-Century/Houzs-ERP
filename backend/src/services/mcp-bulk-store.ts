@@ -1,3 +1,4 @@
+import { isUnknownOutcome } from "./mcp-outcome";
 import type { Env } from "../types";
 
 type Db = Env["DB"];
@@ -5,7 +6,7 @@ type Obj = Record<string, unknown>;
 
 /** The most records one bulk change may hold (owner decision for the connector, Hookka #1835). */
 export const BULK_MAX = 500;
-/** Rows one counted action stands for in the daily limit (Hookka #1782). */
+/** Rows one counted action stands for in the recorded weight (Hookka #1782). */
 export const BULK_ROWS_PER_ACTION = 10;
 /** One request runs a bulk change for about this long, then the page asks for the next part (Hookka #1827). */
 export const BULK_SLICE_MS = 18_000;
@@ -14,13 +15,12 @@ export const BULK_STALL_MS = 5 * 60_000;
 /** How long after the Approve click the rest may still be run with Continue; after that it is sent again with Retry. */
 export const BULK_CONTINUE_MS = 24 * 3_600_000;
 
-/** What a bulk change of this many rows counts as against the daily limit. */
+/** The weight recorded for a bulk change of this many rows. */
 export const bulkWeight = (rows: number): number => Math.max(1, Math.ceil(rows / BULK_ROWS_PER_ACTION));
 
 /**
- * What a stored change counts as against the daily limit. A bulk change of one kind over many records counts
- * one per 10 rows; a JOB counts one per step, the same as doing those writes one at a time, so one card is
- * never a cheaper way to write than the tool it replaces (owner 2026-12-24).
+ * The size recorded with a stored change: one per 10 rows of a bulk change, one per step of a job, else one.
+ * A record only; nothing is refused by it (owner 2026-12-25).
  */
 export const actionWeight = (payload: Obj): number =>
   payload.bulk === true && Array.isArray(payload.rows) ? (payload.job === true ? Math.max(1, payload.rows.length) : bulkWeight(payload.rows.length)) : 1;
@@ -88,13 +88,16 @@ export function bulkRunStore(db: Db, userId: number, sliceMs = BULK_SLICE_MS): B
   };
 }
 
+/** True for a row whose write may have landed: no answer came back, or the ERP stopped with an error part way. */
+export const rowNotKnown = (r: BulkRowResult): boolean => r.state === "uncertain" || (!r.ok && isUnknownOutcome(r.text));
+
 /** Which rows (1-based) ran and were refused, are uncertain, or have not run. */
 export function bulkProgress(total: number, rows: readonly BulkRowResult[]): { done: number[]; failed: number[]; uncertain: number[]; notRun: number[] } {
   const by = new Map(rows.map((r) => [r.row, r]));
   const out = { done: [] as number[], failed: [] as number[], uncertain: [] as number[], notRun: [] as number[] };
   for (let i = 1; i <= total; i++) {
     const r = by.get(i);
-    (!r ? out.notRun : r.state === "uncertain" ? out.uncertain : r.ok ? out.done : out.failed).push(i);
+    (!r ? out.notRun : rowNotKnown(r) ? out.uncertain : r.ok ? out.done : out.failed).push(i);
   }
   return out;
 }

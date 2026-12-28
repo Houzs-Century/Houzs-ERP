@@ -39,7 +39,7 @@ describe('RevisionsTab', () => {
     });
     render(<RevisionsTab docNo="HC-SO-000001" currency="MYR" />);
     expect(screen.getByText(/Revisions \(2\)/)).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: /view snapshot/i })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /view earlier version/i })).toHaveLength(2);
   });
 
   it('reads a snapshot written in either snake or camel case', async () => {
@@ -60,7 +60,7 @@ describe('RevisionsTab', () => {
       },
     });
     render(<RevisionsTab docNo="HC-SO-000001" currency="MYR" />);
-    await userEvent.click(screen.getByRole('button', { name: /view snapshot/i }));
+    await userEvent.click(screen.getByRole('button', { name: /view earlier version/i }));
     expect(screen.getByText(/Test Debtor Sdn Bhd/)).toBeTruthy();
     expect(screen.getByText('SOFA-A')).toBeTruthy();
   });

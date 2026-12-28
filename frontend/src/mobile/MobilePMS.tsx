@@ -7,10 +7,11 @@ import { MobileVirtualList } from "./MobileVirtualList";
 import { MobileGantt } from "./MobileGantt";
 import { MediaLightbox, type MediaItem } from "../components/MediaLightbox";
 import { SearchProgress } from "../components/SearchProgress";
-import { SearchScopeHint } from "../components/SearchScopeHint";
 import { useSearchResultTransition } from "../hooks/useServerSearch";
 import { booleanPreference, useIdentityPreference } from "../hooks/useIdentityPreference";
 import { useAuth } from "../auth/AuthContext";
+import { useMayReadScmArea, usePeopleNames } from "../hooks/peopleReads";
+import { useNotifications } from "../hooks/useNotifications";
 import { isSalesNonDirector, isSalesDirectorUser, canLogSalesEntry, canCreateEvent, quickActionAccess } from "../auth/salesAccess";
 import { NewProjectSheet } from "./MobileNewProject";
 import { capability } from "../auth/capabilities";
@@ -51,6 +52,7 @@ import type { EventPnl } from "../pages/projects/types";
 import type { DetailForecast, LastEventExpoMap } from "../pages/projects/forecastLayers";
 import { LastEventExpoMapBlock } from "../pages/projects/LastEventExpoMap";
 import { MobileForecastLines } from "./MobilePmsForecast";
+import { FullPageButton } from "./FullPageButton";
 
 
 type ProjectListRow = {
@@ -236,7 +238,6 @@ type ProjectAttachment = {
 
 type Lorry = { id: number; plate: string | null; type?: string | null; is_internal?: boolean | null };
 
-type PicUser = { id: number; name: string | null; email: string };
 type SalesRepOption = { id: number; code: string | null; name: string | null };
 type StaffOption = { user_id: number; name: string | null; email: string };
 type FleetStaff = { id: number; name: string | null; role_name: string | null; phone?: string | null; company_phone?: string | null; companyPhone?: string | null };
@@ -308,11 +309,11 @@ const stageLabel = pmsStageLabel;
 const stageVariant = pmsStageVariant;
 
 const STAGE_TINT: Record<StageVariant, { bg: string; fg: string }> = {
-  neutral: { bg: "#eef0ec", fg: "#767b6e" },
-  open: { bg: "#f6efd9", fg: "#6e4d12" },
-  "in-progress": { bg: "#e2f0e9", fg: "#2f8a5b" },
-  closed: { bg: "#eef0ec", fg: "#767b6e" },
-  error: { bg: "#f7e7e5", fg: "#a13a34" },
+  neutral: { bg: "var(--hz-dk-surface-2, #eef0ec)", fg: "var(--hz-dk-ink-muted, #767b6e)" },
+  open: { bg: "var(--hz-dk-warning-bg, #f6efd9)", fg: "var(--hz-dk-warning-text, #6e4d12)" },
+  "in-progress": { bg: "var(--hz-dk-synced-bg, #e2f0e9)", fg: "var(--hz-dk-synced, #2f8a5b)" },
+  closed: { bg: "var(--hz-dk-surface-2, #eef0ec)", fg: "var(--hz-dk-ink-muted, #767b6e)" },
+  error: { bg: "var(--hz-dk-err-bg, #f7e7e5)", fg: "var(--hz-dk-err, #a13a34)" },
 };
 
 const STAGE_FILTERS: [string, string][] = [
@@ -467,6 +468,7 @@ function ProjectListView({
               <div className="scr-title">Projects</div>
             </div>
           </div>
+          <span style={{ marginLeft: "auto" }}><FullPageButton to="/projects?view=list" /></span>
           {/* New event (owner 2026-07-31) — same gate as the desktop button:
               the "Can open projects" tick, which the backend re-checks. */}
           {canCreateEvent(user) && (
@@ -481,12 +483,11 @@ function ProjectListView({
         </div>
         <div className="hdr-row" style={{ marginTop: 11 }}>
           <div className="searchbar">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search project · venue" />
           </div>
           <SearchProgress active={searchTransition.isSearching} label="Searching…" />
         </div>
-        <SearchScopeHint scope="server" searching={searchTransition.isSearching} countPending={isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale} resultCount={totalCount} term={q} className="mt-1 px-1" />
         <div className="chips" style={{ marginTop: 11 }}>
           <button
             onClick={() => setMyPendingOn(!myPendingOn)}
@@ -498,7 +499,7 @@ function ProjectListView({
             <button
               onClick={() => { if (tickOnly) setAssignedOnly(!showAssigned); }}
               className={myEventsOn ? "chip on" : "chip"}
-              style={myEventsOn ? undefined : { borderColor: "#bcdcd7", color: "var(--hz-c-primary)" }}
+              style={myEventsOn ? undefined : { borderColor: "var(--hz-dk-primary-line, #bcdcd7)", color: "var(--hz-c-primary)" }}
             >
               My events
             </button>
@@ -512,7 +513,7 @@ function ProjectListView({
       <div ref={scrollRef} className="scroll" style={{ padding: 14, paddingBottom: 120 }} onScroll={(e) => { if (scrollMemory) scrollMemory.current = e.currentTarget.scrollTop; }}>
 
         {isLoading && <div style={{ textAlign: "center", color: "var(--hz-c-ink-soft)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
-        {error && <div style={{ textAlign: "center", color: "var(--hz-c-err)", fontSize: 12, padding: "26px 0" }}>Couldn't load projects. Pull to retry.</div>}
+        {error && <div style={{ textAlign: "center", color: "var(--hz-c-err)", fontSize: 12, padding: "26px 0" }}>Couldn't load projects. Pull down to try again.</div>}
         {!isLoading && !error && myPendingOn && rows.length === 0 && (
           <div style={{ textAlign: "center", padding: "26px 0" }}>
             <div style={{ color: "var(--hz-c-ink-soft)", fontSize: 12 }}>Nothing pending on your side.</div>
@@ -573,7 +574,7 @@ function ProjectListView({
                         ))}
                       </div>
                     )}
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, paddingTop: 8, borderTop: "1px solid #f0f1ed" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--hz-dk-border-subtle, #f0f1ed)" }}>
                       <span className="tnum" style={{ flex: 1, minWidth: 0, fontSize: 11, color: "var(--mut)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {dates}{r.pic_name ? <> · PIC <b style={{ color: "var(--hz-c-ink-secondary)" }}>{r.pic_name}</b></> : ""}
                       </span>
@@ -698,14 +699,8 @@ function ProjectDetailView({
   });
   const photos = photoData?.photos ?? [];
 
-  const picUsersQ = useQuery({
-    queryKey: ["mobile-pms-pic-users"],
-    queryFn: () => api.get<{ users: PicUser[] }>(`/api/users?department=${encodeURIComponent("Sales")}`),
-    staleTime: 5 * 60_000,
-    enabled: canWrite,
-    retry: false,
-  });
-  const picUsers = picUsersQ.data?.users ?? [];
+  const picNames = usePeopleNames("projects", canWrite);
+  const picUsers = picNames.people.filter((u) => /sales/i.test(u.department_name ?? ""));
 
   const salesRepsQ = useQuery({
     queryKey: ["mobile-pms-sales-reps"],
@@ -731,18 +726,20 @@ function ProjectDetailView({
     [fleetQ.data],
   );
 
+  const mayReadLorries = useMayReadScmArea("scm.transportation.drivers");
   const lorriesQ = useQuery({
     queryKey: ["mobile-pms-lorries"],
     queryFn: () => api.get<{ lorries: Lorry[] }>(`/api/scm/lorries`),
     staleTime: 5 * 60_000,
-    enabled: canWrite && canSetupDismantle,
+    enabled: canWrite && canSetupDismantle && mayReadLorries,
     retry: false,
   });
   const lorries = lorriesQ.data?.lorries ?? [];
 
+  const { reload: reloadNotifications } = useNotifications();
   useEffect(() => {
-    api.post(`/api/projects/${id}/read`).catch(() => {});
-  }, [id]);
+    api.post(`/api/projects/${id}/read`).then(() => reloadNotifications()).catch(() => {});
+  }, [id, reloadNotifications]);
 
   const reload = () => {
     void qc.invalidateQueries({ queryKey: ["mobile-pms-detail", id] });
@@ -962,6 +959,7 @@ function ProjectDetailView({
             <span className="chev">‹</span> Projects
           </button>
           <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            <FullPageButton to={`/projects/${id}`} />
             {p && canManage && (
               <button
                 className="tinybtn"
@@ -1133,15 +1131,15 @@ function ProjectDetailView({
                       >
                         <option value="">— unassigned —</option>
                         {p.pic_id != null && p.pic_name && !picUsers.some((u) => u.id === p.pic_id) && (
-                          <option value={p.pic_id}>{p.pic_name} (out of scope)</option>
+                          <option value={p.pic_id}>{p.pic_name} (not on your list)</option>
                         )}
                         {picUsers.map((u) => (
-                          <option key={u.id} value={u.id}>{u.name || u.email}</option>
+                          <option key={u.id} value={u.id}>{u.name}</option>
                         ))}
                       </select>
                     </label>
                     {picPhone && (
-                      <a href={`tel:${(p.pic_phone || "").replace(/[^\d+]/g, "")}`} style={{ display: "block", marginBottom: 10, fontSize: 13, fontWeight: 600, color: "#6b6f63", textDecoration: "none" }}>
+                      <a href={`tel:${(p.pic_phone || "").replace(/[^\d+]/g, "")}`} style={{ display: "block", marginBottom: 10, fontSize: 13, fontWeight: 600, color: "var(--hz-dk-ink-muted, #6b6f63)", textDecoration: "none" }}>
                         📞 {picPhone}
                       </a>
                     )}
@@ -1152,7 +1150,7 @@ function ProjectDetailView({
                       <div className="pkv-l">PIC</div>
                       <div className="pkv-v">
                         {p.pic_name || "—"}
-                        {picPhone && <span style={{ color: "#6b6f63", fontWeight: 600 }}> · {picPhone}</span>}
+                        {picPhone && <span style={{ color: "var(--hz-dk-ink-muted, #6b6f63)", fontWeight: 600 }}> · {picPhone}</span>}
                       </div>
                     </div>
                   </div>
@@ -1707,7 +1705,7 @@ function SalesAttending({
             {pickItems.map((it, i) => (
               <label
                 key={it.kind === "rep" ? `rep-${it.id}` : `staff-${it.id}`}
-                style={{ display: "flex", alignItems: "center", gap: 9, padding: "9px 11px", borderTop: i === 0 ? "none" : "1px solid #eceee9", cursor: busy ? "default" : "pointer" }}
+                style={{ display: "flex", alignItems: "center", gap: 9, padding: "9px 11px", borderTop: i === 0 ? "none" : "1px solid var(--hz-dk-border-subtle, #eceee9)", cursor: busy ? "default" : "pointer" }}
               >
                 <input
                   type="checkbox"
@@ -1718,13 +1716,13 @@ function SalesAttending({
                 {it.kind === "rep" && <span className="money" style={{ fontSize: 10, color: "var(--hz-c-ink-soft)" }}>{it.code || "—"}</span>}
                 <span style={{ fontSize: 13, flex: 1, minWidth: 0 }}>{it.name}</span>
                 {it.kind === "staff" && (
-                  <span style={{ fontSize: 8.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".05em", color: "#b4791a", background: "var(--hz-dk-warning-bg, #fdf1dc)", borderRadius: 10, padding: "1px 6px" }} title="Not in the Sales Team yet — adding puts them in it">+ team</span>
+                  <span style={{ fontSize: 8.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".05em", color: "var(--hz-dk-accent, #b4791a)", background: "var(--hz-dk-warning-bg, #fdf1dc)", borderRadius: 10, padding: "1px 6px" }} title="Not in the Sales Team yet — adding puts them in it">+ team</span>
                 )}
               </label>
             ))}
             {others.length > 0 && (
               <button type="button" onClick={() => setShowOthers(!showOthers)}
-                style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 11px", borderTop: "1px solid #eceee9", background: "none", border: 0, color: "var(--hz-c-primary)", fontSize: 12 }}>
+                style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 11px", borderTop: "1px solid var(--hz-dk-border-subtle, #eceee9)", background: "none", border: 0, color: "var(--hz-c-primary)", fontSize: 12 }}>
                 {showOthers ? "Hide staff outside the Sales Team" : `Show other staff (${others.length}) - not in the Sales Team`}
               </button>
             )}
@@ -1732,7 +1730,7 @@ function SalesAttending({
           <div style={{ display: "flex", gap: 7, marginTop: 7 }}>
             <button
               className="tinybtn"
-              style={{ background: "var(--hz-c-primary)", borderColor: "#16695f", color: "#fff" }}
+              style={{ background: "var(--hz-c-primary)", borderColor: "var(--hz-dk-primary, #16695f)", color: "#fff" }}
               disabled={busy || pickedCount === 0}
               onClick={addSelected}
             >
@@ -1746,14 +1744,14 @@ function SalesAttending({
       {attendees.length > 0 && (
         <div style={{ border: "1px solid var(--hz-c-border-subtle)", borderRadius: 10, overflow: "hidden" }}>
           {attendees.map((s, i) => (
-            <div key={s.sales_rep_id} style={{ display: "flex", alignItems: "center", gap: 9, padding: "9px 11px", borderTop: i === 0 ? "none" : "1px solid #eceee9" }}>
+            <div key={s.sales_rep_id} style={{ display: "flex", alignItems: "center", gap: 9, padding: "9px 11px", borderTop: i === 0 ? "none" : "1px solid var(--hz-dk-border-subtle, #eceee9)" }}>
               <span className="money" style={{ fontSize: 10, color: "var(--hz-c-ink-soft)" }}>{s.rep_code || "—"}</span>
               <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--hz-c-ink)", flex: 1, minWidth: 0 }}>{s.rep_name || s.user_name || "—"}</span>
               {(notOpenedByRep.get(s.sales_rep_id) ?? 0) > 0 && (
-                <span className="money" style={{ fontSize: 11, fontWeight: 700, color: "#b42318" }}>{fmtRmSen(notOpenedByRep.get(s.sales_rep_id))}</span>
+                <span className="money" style={{ fontSize: 11, fontWeight: 700, color: "var(--hz-dk-err, #b42318)" }}>{fmtRmSen(notOpenedByRep.get(s.sales_rep_id))}</span>
               )}
               {canWrite && (
-                <button aria-label="Remove" className="tinybtn" disabled={busy} style={{ padding: "3px 7px", color: "#a13a34", fontWeight: 700 }} onClick={() => remove(s)}>×</button>
+                <button aria-label="Remove" className="tinybtn" disabled={busy} style={{ padding: "3px 7px", color: "var(--hz-dk-err, #a13a34)", fontWeight: 700 }} onClick={() => remove(s)}>×</button>
               )}
             </div>
           ))}
@@ -1819,14 +1817,14 @@ function SalesPanel({
         {!posQ.data?.pos_enabled && <MobilePmsSalesOrders projectId={projectId} finalTotalRm={finalTotalRm} />}
         <div style={{ display: "flex", alignItems: "center", margin: "0 0 6px" }}>
           <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: ".1em", textTransform: "uppercase", color: "var(--hz-c-ink-soft)" }}>Sales entries</span>
-          {canLogSale && <button className="tinybtn" style={{ marginLeft: "auto", color: "var(--hz-c-primary)", borderColor: "#bcdcd7" }} disabled={busy} onClick={logSale}>+ Log sale</button>}
+          {canLogSale && <button className="tinybtn" style={{ marginLeft: "auto", color: "var(--hz-c-primary)", borderColor: "var(--hz-dk-primary-line, #bcdcd7)" }} disabled={busy} onClick={logSale}>+ Log sale</button>}
         </div>
         {income.length === 0 ? (
           <div style={{ fontSize: 12, color: "var(--hz-c-ink-soft)" }}>No sales recorded.</div>
         ) : (
           <div style={{ border: "1px solid var(--hz-dk-border-subtle, #eceee9)", borderRadius: 10, overflow: "hidden" }}>
             {income.map((line, i) => (
-              <div key={`${line.source ?? "l"}-${line.id}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 12px", borderTop: i === 0 ? "none" : "1px solid #eceee9", flexWrap: "wrap" }}>
+              <div key={`${line.source ?? "l"}-${line.id}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 12px", borderTop: i === 0 ? "none" : "1px solid var(--hz-dk-border-subtle, #eceee9)", flexWrap: "wrap" }}>
                 <span style={{ flex: 1, minWidth: 90, fontSize: 12, color: "var(--hz-c-ink-secondary)" }}>{line.description || ledgerCategoryLabel(line.category || "sales")}</span>
                 <span className="money" style={{ fontSize: 12, fontWeight: 700, color: "var(--hz-c-synced)" }}>{formatCurrency(line.amount)}</span>
               </div>
@@ -1866,7 +1864,7 @@ function StagePipeline({ startDate, checklist, setupCrew, setupStartAt }: {
     <div className="card"><div className="card-b">
       <div className="fld-l" style={{ marginBottom: 8 }}>Pipeline</div>
       <div style={{ display: "flex", alignItems: "center", gap: 14, margin: "0 2px 8px" }}>
-        {([["#2f8a5b", "Done"], ["#cf9a2e", "Pending"], ["#b23a3a", "Overdue"]] as const).map(([c, t]) => (
+        {([["var(--hz-dk-synced, #2f8a5b)", "Done"], ["var(--hz-dk-accent, #cf9a2e)", "Pending"], ["var(--hz-dk-err, #b23a3a)", "Overdue"]] as const).map(([c, t]) => (
           <div key={t} style={{ display: "flex", alignItems: "center", gap: 5 }}>
             <span style={{ width: 9, height: 9, borderRadius: "50%", background: c }} />
             <span style={{ fontSize: 10, color: "var(--hz-c-ink-secondary)" }}>{t}</span>
@@ -1887,7 +1885,7 @@ function StagePipeline({ startDate, checklist, setupCrew, setupStartAt }: {
               <span className="pdot" style={dotStyle(state)}>{i + 1}</span>
               <span style={{ fontSize: 9, fontWeight: state === "todo" ? 400 : 700, color: state === "todo" ? "var(--hz-c-ink-muted)" : "var(--hz-c-ink)", lineHeight: 1.1 }}>{st.label}</span>
               <span style={{ fontSize: 8, color: "var(--hz-c-ink-soft)" }}>{offLabel}</span>
-              {overdue && <span style={{ fontSize: 8, fontWeight: 700, color: "#b23a3a" }}>{lateDays}d late</span>}
+              {overdue && <span style={{ fontSize: 8, fontWeight: 700, color: "var(--hz-dk-err, #b23a3a)" }}>{lateDays}d late</span>}
             </div>
           );
         })}
@@ -2073,8 +2071,8 @@ export function AttachRemark({ att, canEdit }: { att: TaskAttachment; canEdit: b
   };
   if (!canEdit) {
     return cap.trim() ? (
-      <div style={{ fontSize: 11.5, color: "#6b6f63", paddingLeft: 2, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-        <b style={{ color: "#8c968a" }}>Remark:</b> {cap}
+      <div style={{ fontSize: 11.5, color: "var(--hz-dk-ink-muted, #6b6f63)", paddingLeft: 2, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+        <b style={{ color: "var(--hz-dk-ink-soft, #8c968a)" }}>Remark:</b> {cap}
       </div>
     ) : null;
   }
@@ -2120,8 +2118,8 @@ export function ItemRemark({ it, canEdit }: { it: ChecklistItem; canEdit: boolea
   };
   if (!canEdit) {
     return (it.notes ?? "").trim() ? (
-      <div style={{ padding: "0 0 8px 24px", fontSize: 11.5, color: "#6b6f63", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-        <b style={{ color: "#8c968a" }}>Remark:</b> {it.notes}
+      <div style={{ padding: "0 0 8px 24px", fontSize: 11.5, color: "var(--hz-dk-ink-muted, #6b6f63)", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+        <b style={{ color: "var(--hz-dk-ink-soft, #8c968a)" }}>Remark:</b> {it.notes}
       </div>
     ) : null;
   }
@@ -2307,7 +2305,7 @@ function TaskRow({
                 type="button"
                 className="tinybtn"
                 disabled={busy}
-                style={{ flex: "none", padding: "0 7px", borderTopLeftRadius: 0, borderBottomLeftRadius: 0, color: "#a13a34", display: "inline-flex", alignItems: "center" }}
+                style={{ flex: "none", padding: "0 7px", borderTopLeftRadius: 0, borderBottomLeftRadius: 0, color: "var(--hz-dk-err, #a13a34)", display: "inline-flex", alignItems: "center" }}
                 onClick={() => void removeAttachment(a.id, a.file_name)}
                 title="Remove file"
                 aria-label="Remove file"
@@ -2364,7 +2362,7 @@ function TaskRow({
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 12, fontWeight: 600, color: "var(--hz-c-ink)" }}>{it.title}</div>
           {it.role_label && c && roleLabelParts(it.role_label).map((part) => (
-            <span key={part} className="rbadge" style={{ background: `${roleColor(part)}1f`, color: roleColor(part), marginTop: 4, marginRight: 4, display: "inline-flex" }}>{formatRoleLabel(part)}</span>
+            <span key={part} className="rbadge" style={{ background: `color-mix(in srgb, ${roleColor(part)} 12%, transparent)`, color: roleColor(part), marginTop: 4, marginRight: 4, display: "inline-flex" }}>{formatRoleLabel(part)}</span>
           ))}
         </div>
         {opts.map(([v, label]) => {
@@ -2400,7 +2398,7 @@ function TaskRow({
   const reviewStatus = (it.review_status ?? "").toLowerCase();
   const awaitingReview = reviewStatus === "pending_review" || reviewStatus === "amended";
   return (
-    <div style={{ borderTop: "1px solid #eceee9" }}>
+    <div style={{ borderTop: "1px solid var(--hz-dk-border-subtle, #eceee9)" }}>
     <div className="docrow" style={{ flexWrap: "wrap", borderTop: "none", alignItems: "flex-start" }}>
       <span
         role={canRowTick ? "button" : undefined}
@@ -2415,13 +2413,13 @@ function TaskRow({
         ) : na ? (
           <span style={{ width: 15, height: 15, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", border: "2px solid var(--hz-c-border)", fontSize: 8, fontWeight: 800, color: "var(--hz-c-ink-soft)" }}>N</span>
         ) : (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /></svg>
         )}
       </span>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 12, fontWeight: 600, color: na ? "var(--hz-c-ink-soft)" : "var(--hz-c-ink)", textDecoration: na ? "line-through" : "none" }}>{it.title}</div>
         {it.role_label && c && roleLabelParts(it.role_label).map((part) => (
-          <span key={part} className="rbadge" style={{ background: `${roleColor(part)}1f`, color: roleColor(part), marginTop: 4, marginRight: 4, display: "inline-flex" }}>{formatRoleLabel(part)}</span>
+          <span key={part} className="rbadge" style={{ background: `color-mix(in srgb, ${roleColor(part)} 12%, transparent)`, color: roleColor(part), marginTop: 4, marginRight: 4, display: "inline-flex" }}>{formatRoleLabel(part)}</span>
         ))}
       </div>
       {it.due_date && <span style={{ fontSize: 9.5, color: "var(--hz-c-ink-soft)", whiteSpace: "nowrap" }}>{dm(it.due_date)}</span>}
@@ -2445,10 +2443,10 @@ function TaskRow({
           {/* Toggle (owner 2026-08-10): show only the reversing action — Approve
               hidden once approved, Reject hidden once rejected. */}
           {reviewStatus !== "approved" && (
-            <button className="tinybtn" style={{ background: "var(--hz-c-synced-bg)", borderColor: "#bcdcd7", color: "var(--hz-c-synced)" }} disabled={busy} onClick={() => review("approve")}>Approve</button>
+            <button className="tinybtn" style={{ background: "var(--hz-c-synced-bg)", borderColor: "var(--hz-dk-primary-line, #bcdcd7)", color: "var(--hz-c-synced)" }} disabled={busy} onClick={() => review("approve")}>Approve</button>
           )}
           {reviewStatus !== "rejected" && (
-            <button className="tinybtn" style={{ background: "var(--hz-dk-err-bg, #f7e7e5)", borderColor: "#e6c9c6", color: "#a13a34" }} disabled={busy} onClick={() => review("reject")}>Reject</button>
+            <button className="tinybtn" style={{ background: "var(--hz-dk-err-bg, #f7e7e5)", borderColor: "var(--hz-dk-err-line, #e6c9c6)", color: "var(--hz-dk-err, #a13a34)" }} disabled={busy} onClick={() => review("reject")}>Reject</button>
           )}
         </>
       )}
@@ -2459,7 +2457,7 @@ function TaskRow({
       <ItemRemark it={it} canEdit={canTick} />}
     {reviewStatus && reviewStatus !== "approved" && (
       <div style={{ padding: "0 0 6px 24px" }}>
-        <span className="rbadge" style={{ background: reviewStatus === "rejected" ? "#f7e7e5" : "var(--hz-c-warning-bg)", color: reviewStatus === "rejected" ? "#a13a34" : "var(--hz-c-warning-text)" }}>{humanize(reviewStatus).toUpperCase()}</span>
+        <span className="rbadge" style={{ background: reviewStatus === "rejected" ? "var(--hz-dk-err-bg, #f7e7e5)" : "var(--hz-c-warning-bg)", color: reviewStatus === "rejected" ? "var(--hz-dk-err, #a13a34)" : "var(--hz-c-warning-text)" }}>{humanize(reviewStatus).toUpperCase()}</span>
       </div>
     )}
     {fileViewer}
@@ -2521,7 +2519,7 @@ function CrewLine({ role, person }: { role: string; person: CrewPerson }) {
       <span style={{ flex: "none", width: 44, color: "var(--hz-c-ink-soft)", fontWeight: 600 }}>{role}</span>
       <span style={{ flex: 1, minWidth: 0, color: "var(--hz-c-ink-secondary)" }}>
         {person.name}
-        {person.phone ? <span style={{ color: "#8a8f82" }}> · {formatPhone(person.phone)}</span> : null}
+        {person.phone ? <span style={{ color: "var(--hz-dk-ink-soft, #8a8f82)" }}> · {formatPhone(person.phone)}</span> : null}
       </span>
     </div>
   );
@@ -2701,7 +2699,7 @@ function SetupDismantle({
                       aria-label="Remove schedule screenshot"
                       disabled={busy}
                       onClick={() => void removeSchedule(ph)}
-                      style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", border: "1px solid var(--hz-c-border)", background: "var(--hz-c-surface)", color: "#a13a34", fontSize: 12, lineHeight: 1, cursor: "pointer" }}
+                      style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", border: "1px solid var(--hz-c-border)", background: "var(--hz-c-surface)", color: "var(--hz-dk-err, #a13a34)", fontSize: 12, lineHeight: 1, cursor: "pointer" }}
                     >
                       ×
                     </button>
@@ -2713,8 +2711,8 @@ function SetupDismantle({
           {scheduleShots.some((s) => s.caption) && (
             <div style={{ marginBottom: canScheduleEdit ? 8 : 0, display: "flex", flexDirection: "column", gap: 2 }}>
               {scheduleShots.filter((s) => s.caption).map((s) => (
-                <div key={s.id} style={{ fontSize: 11.5, color: "#6b6f63", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-                  <b style={{ color: "#8c968a" }}>Remark:</b> {s.caption}
+                <div key={s.id} style={{ fontSize: 11.5, color: "var(--hz-dk-ink-muted, #6b6f63)", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                  <b style={{ color: "var(--hz-dk-ink-soft, #8c968a)" }}>Remark:</b> {s.caption}
                 </div>
               ))}
             </div>
@@ -2765,7 +2763,7 @@ function SetupDismantle({
                       aria-label="Remove service photo"
                       disabled={busy}
                       onClick={() => void removeService(ph)}
-                      style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", border: "1px solid var(--hz-c-border)", background: "var(--hz-c-surface)", color: "#a13a34", fontSize: 12, lineHeight: 1, cursor: "pointer" }}
+                      style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", border: "1px solid var(--hz-c-border)", background: "var(--hz-c-surface)", color: "var(--hz-dk-err, #a13a34)", fontSize: 12, lineHeight: 1, cursor: "pointer" }}
                     >
                       ×
                     </button>
@@ -2885,7 +2883,7 @@ function PhaseBlock({
   // schedule/crew fields stay canWrite-only.
   const canPhoto = canWrite || !!canPhotoProp;
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const accent = kind === "Setup" ? "#16695f" : "#a16a2e";
+  const accent = kind === "Setup" ? "var(--hz-dk-primary, #16695f)" : "var(--hz-dk-accent, #a16a2e)";
   const phase = kind.toLowerCase() as "setup" | "dismantle";
   const isSetup = kind === "Setup";
   const startAt = isSetup ? project.setup_start_at : project.dismantle_start_at;
@@ -2983,9 +2981,9 @@ function PhaseBlock({
             <div style={{ margin: "0 0 10px" }}>
               <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--hz-c-ink-soft)", marginBottom: 7 }}>Planned crew</div>
               {crew.lorryCrew.map((l, i) => (
-                <div key={i} style={{ marginBottom: 9, paddingLeft: 9, borderLeft: "2px solid #cfd4c9" }}>
-                  <div style={{ fontSize: 11, fontWeight: 800, color: "#2f3329", marginBottom: 4 }}>{l.plate || `Lorry ${i + 1}`}</div>
-                  {l.at ? <div style={{ fontSize: 10, color: "#8a8f82", marginBottom: 4 }}>{dOnly(l.at)} · {tOnly(l.at)}</div> : null}
+                <div key={i} style={{ marginBottom: 9, paddingLeft: 9, borderLeft: "2px solid var(--hz-dk-border, #cfd4c9)" }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: "var(--hz-dk-ink, #2f3329)", marginBottom: 4 }}>{l.plate || `Lorry ${i + 1}`}</div>
+                  {l.at ? <div style={{ fontSize: 10, color: "var(--hz-dk-ink-soft, #8a8f82)", marginBottom: 4 }}>{dOnly(l.at)} · {tOnly(l.at)}</div> : null}
                   {l.drivers.map((p, j) => <CrewLine key={`d${j}`} role="Driver" person={p} />)}
                   {l.helpers.map((p, j) => <CrewLine key={`h${j}`} role="Helper" person={p} />)}
                 </div>
@@ -3011,9 +3009,9 @@ function PhaseBlock({
             <div style={{ gridColumn: "1 / -1", marginTop: 2 }}>
               <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--hz-c-ink-soft)", marginBottom: 7 }}>Planned crew</div>
               {crew.lorryCrew.map((l, i) => (
-                <div key={i} style={{ marginBottom: 9, paddingLeft: 9, borderLeft: "2px solid #cfd4c9" }}>
-                  <div style={{ fontSize: 11, fontWeight: 800, color: "#2f3329", marginBottom: 4 }}>{l.plate || `Lorry ${i + 1}`}</div>
-                  {l.at ? <div style={{ fontSize: 10, color: "#8a8f82", marginBottom: 4 }}>{dOnly(l.at)} · {tOnly(l.at)}</div> : null}
+                <div key={i} style={{ marginBottom: 9, paddingLeft: 9, borderLeft: "2px solid var(--hz-dk-border, #cfd4c9)" }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: "var(--hz-dk-ink, #2f3329)", marginBottom: 4 }}>{l.plate || `Lorry ${i + 1}`}</div>
+                  {l.at ? <div style={{ fontSize: 10, color: "var(--hz-dk-ink-soft, #8a8f82)", marginBottom: 4 }}>{dOnly(l.at)} · {tOnly(l.at)}</div> : null}
                   {l.drivers.map((p, j) => <CrewLine key={`d${j}`} role="Driver" person={p} />)}
                   {l.helpers.map((p, j) => <CrewLine key={`h${j}`} role="Helper" person={p} />)}
                 </div>
@@ -3041,7 +3039,7 @@ function PhaseBlock({
             <R2Thumb r2Key={photoKey} style={{ width: 64, height: 54, flex: "none" }} />
           ) : (
             <div className="ph" style={{ width: 64, height: 54, flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7.5 6.5H4A2 2 0 0 0 2 8.5v9A2 2 0 0 0 4 19.5h16a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-3.5L14.5 4Z" /><circle cx="12" cy="13" r="3.2" /></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7.5 6.5H4A2 2 0 0 0 2 8.5v9A2 2 0 0 0 4 19.5h16a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-3.5L14.5 4Z" /><circle cx="12" cy="13" r="3.2" /></svg>
             </div>
           )}
           <div style={{ padding: "7px 0", minWidth: 0 }}>
@@ -3066,7 +3064,7 @@ function PhaseBlock({
                 setBusy(false);
               }
             }}
-            style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", border: "1px solid var(--hz-c-border)", background: "var(--hz-c-surface)", color: "#a13a34", fontSize: 12, lineHeight: 1, cursor: "pointer" }}
+            style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", border: "1px solid var(--hz-c-border)", background: "var(--hz-c-surface)", color: "var(--hz-dk-err, #a13a34)", fontSize: 12, lineHeight: 1, cursor: "pointer" }}
           >
             ×
           </button>
@@ -3277,11 +3275,11 @@ function FloorPlans({
             2026-07-23: sales/SD/mgt/BD only). */}
         <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
           {([
-            { key: "Display", label: "Display floor plan", files: displayPlanFiles, atts: displayPlanAtts, badge: "PLAN", bg: "#f3ece0", col: "#a16a2e", item: displayItem, task: displayItem },
-            { key: "3D Design", label: "3D Design", files: threeDFiles, atts: threeDAtts, badge: "3D", bg: "#e9e6f4", col: "#5b4b8a", item: threeDItem, task: threeDItem },
-            { key: "2D Design", label: "2D Design", files: twoDFiles, atts: twoDAtts, badge: "2D", bg: "#e2ecf5", col: "#2f5c8a", item: twoDItem, task: twoDItem },
-            { key: "Unfilled", label: "Unfilled plan", files: unfilledFiles, atts: unfilledAtts, badge: "DRAFT", bg: "#f6efd9", col: "#6e4d12", item: undefined, task: blankItem },
-            { key: "Filled", label: "Filled plan", files: filledFiles, atts: filledAtts, badge: "PLACED", bg: "#e2f0e9", col: "#2f8a5b", item: undefined, task: filledItem },
+            { key: "Display", label: "Display floor plan", files: displayPlanFiles, atts: displayPlanAtts, badge: "PLAN", bg: "var(--hz-dk-warning-bg, #f3ece0)", col: "var(--hz-dk-accent, #a16a2e)", item: displayItem, task: displayItem },
+            { key: "3D Design", label: "3D Design", files: threeDFiles, atts: threeDAtts, badge: "3D", bg: "var(--hz-dk-learning-soft, #e9e6f4)", col: "var(--hz-dk-learning, #5b4b8a)", item: threeDItem, task: threeDItem },
+            { key: "2D Design", label: "2D Design", files: twoDFiles, atts: twoDAtts, badge: "2D", bg: "var(--hz-dk-learning-soft, #e2ecf5)", col: "var(--hz-dk-learning, #2f5c8a)", item: twoDItem, task: twoDItem },
+            { key: "Unfilled", label: "Unfilled plan", files: unfilledFiles, atts: unfilledAtts, badge: "DRAFT", bg: "var(--hz-dk-warning-bg, #f6efd9)", col: "var(--hz-dk-warning-text, #6e4d12)", item: undefined, task: blankItem },
+            { key: "Filled", label: "Filled plan", files: filledFiles, atts: filledAtts, badge: "PLACED", bg: "var(--hz-dk-synced-bg, #e2f0e9)", col: "var(--hz-dk-synced, #2f8a5b)", item: undefined, task: filledItem },
           ] as const).filter((t) => floorPlanTileVisible(t.key, { crewPlanView, hidePlanTiles })).map((t) => {
             const files = t.files;
             // Display / 3D / 2D are reviewable (owner 2026-07-29); the
@@ -3348,7 +3346,7 @@ function FloorPlans({
         {stockOutAtts.length > 0 && (
           <div style={{ border: "1px solid var(--hz-c-border-subtle)", borderRadius: 10, overflow: "hidden", marginBottom: 8 }}>
             {stockOutAtts.map((a, i) => (
-              <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 11px", borderTop: i === 0 ? "none" : "1px solid #eceee9", flexWrap: "wrap" }}>
+              <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 11px", borderTop: i === 0 ? "none" : "1px solid var(--hz-dk-border-subtle, #eceee9)", flexWrap: "wrap" }}>
                 {/* Owner 2026-07-31: show the record itself, not just its file
                     name — a tappable thumbnail opens the same viewer as View.
                     Non-images (PDFs) keep the hatched placeholder. */}
@@ -3362,7 +3360,7 @@ function FloorPlans({
                     : <span className="ph" style={{ display: "block", width: 54, height: 44 }} />}
                 </span>
                 <span className="rbadge" style={a.dir === "IN"
-                  ? { background: "var(--hz-dk-surface-2, #e2ecf5)", color: "#2f5c8a" }
+                  ? { background: "var(--hz-dk-surface-2, #e2ecf5)", color: "var(--hz-dk-learning, #2f5c8a)" }
                   : { background: "var(--hz-c-synced-bg)", color: "var(--hz-c-synced)" }}>{a.dir}</span>
                 <span style={{ flex: 1, minWidth: 80, fontSize: 11, color: "var(--hz-c-ink-secondary)" }}>
                   {[a.file_name || "Record", a.uploader_name || null, a.uploaded_at ? dm(a.uploaded_at) : null].filter(Boolean).join(" · ")}
@@ -3378,7 +3376,7 @@ function FloorPlans({
                     className="tinybtn"
                     disabled={busy}
                     aria-label={`Remove ${a.file_name || "record"}`}
-                    style={{ color: "#a13a34" }}
+                    style={{ color: "var(--hz-dk-err, #a13a34)" }}
                     onClick={async () => {
                       if (confirm && !(await confirm({ title: `Remove ${a.file_name || "this record"}?`, confirmLabel: "Remove", danger: true }))) return;
                       setBusy(true);
@@ -3629,7 +3627,7 @@ function FinancialSnapshot({
     (finance.deposit_refund ?? 0);
   const net = sales - cost;
   const marginPct = sales > 0 ? (net / sales) * 100 : null;
-  const netColor = net >= 0 ? "#2f8a5b" : "#b23a3a";
+  const netColor = net >= 0 ? "var(--hz-dk-synced, #2f8a5b)" : "var(--hz-dk-err, #b23a3a)";
 
   return (
     <details className="pacc fin-only" open>
@@ -3639,7 +3637,7 @@ function FinancialSnapshot({
             (owner 2026-07-23): visibility is role-gated in code now
             (owner/BD/weisiang/finance edit, sales directors view), so the
             label was stale and read as noise to the people allowed in. */}
-        <span className="psec-t" style={{ color: "#8a4b12" }}>P&amp;L (finance)</span>
+        <span className="psec-t" style={{ color: "var(--hz-dk-warning-text, #8a4b12)" }}>P&amp;L (finance)</span>
         <span style={{ fontSize: 11, fontWeight: 700, color: netColor, marginLeft: "auto" }}>Net {formatCurrency(net)}</span>
         <svg className="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 6 6 6-6 6" /></svg>
       </summary>
@@ -3668,13 +3666,13 @@ function FinancialSnapshot({
             <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: ".1em", textTransform: "uppercase", color: "var(--hz-c-ink-soft)", margin: "12px 0 6px" }}>
               Snapshot by Total Sales{forecast.estimated ? " · includes estimates" : ""}
             </div>
-            {forecast.last_event_error && <div style={{ fontSize: 11, color: "#b23a3a", marginBottom: 6 }}>The last event&apos;s figures could not be read: {forecast.last_event_error}</div>}
+            {forecast.last_event_error && <div style={{ fontSize: 11, color: "var(--hz-dk-err, #b23a3a)", marginBottom: 6 }}>The last event&apos;s figures could not be read: {forecast.last_event_error}</div>}
             <MobileForecastLines projectId={projectId} layers={forecast} canWrite={canWrite} reload={reload} />
           </>
         )}
         {/* The second P&L (owner 2026-10-16): the Sales Orders opened at the fair. */}
         {pnl?.by_so && (
-          <div style={{ fontSize: 11, color: "#6b7064", marginTop: 8 }}>
+          <div style={{ fontSize: 11, color: "var(--hz-dk-ink-muted, #6b7064)", marginTop: 8 }}>
             By Sales Orders ({pnl.so_count}): sales {formatCurrency(pnl.by_so.sales)} · cost {formatCurrency(pnl.by_so.totalCost)} · net{" "}
             <span style={{ fontWeight: 700, color: pnl.by_so.netProfit >= 0 ? "var(--hz-c-synced)" : "var(--hz-c-err)" }}>{formatCurrency(pnl.by_so.netProfit)}</span>
           </div>
@@ -3699,18 +3697,18 @@ function FinancialSnapshot({
               const fromBooks = line.source === "books";
               const receiptKey = pick(line.r2_key, line.r2Key);
               return (
-                <div key={line.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 12px", borderTop: i === 0 ? "none" : "1px solid #eceee9", flexWrap: "wrap" }}>
+                <div key={line.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 12px", borderTop: i === 0 ? "none" : "1px solid var(--hz-dk-border-subtle, #eceee9)", flexWrap: "wrap" }}>
                   <span style={{ flex: 1, minWidth: 90, fontSize: 12, color: "var(--hz-c-ink-secondary)" }}>
                     {line.description || ledgerCategoryLabel(line.category)}
                     {auto && <span style={{ marginLeft: 5, fontSize: 9, color: "var(--hz-c-ink-soft)" }}>auto</span>}
-                    {fromBooks && <span style={{ marginLeft: 5, fontSize: 9, color: "#8a4b12" }}>Booked {line.doc_no}</span>}
+                    {fromBooks && <span style={{ marginLeft: 5, fontSize: 9, color: "var(--hz-dk-warning-text, #8a4b12)" }}>Booked {line.doc_no}</span>}
                   </span>
                   <span className="money" style={{ fontSize: 12, fontWeight: 700 }}>{formatCurrency(line.amount)}</span>
                   {receiptKey && <button className="tinybtn" disabled={busy} onClick={() => openReceipt(line)}>Receipt</button>}
                 </div>
               );
             })}
-            <div style={{ display: "flex", justifyContent: "space-between", padding: "9px 12px", borderTop: "1px solid #eceee9", fontSize: 12, fontWeight: 700, color: "var(--hz-c-ink)", background: "var(--hz-c-surface-2)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", padding: "9px 12px", borderTop: "1px solid var(--hz-dk-border-subtle, #eceee9)", fontSize: 12, fontWeight: 700, color: "var(--hz-c-ink)", background: "var(--hz-c-surface-2)" }}>
               <span>Net profit{marginPct != null ? ` (${marginPct.toFixed(1)}%)` : ""}</span>
               <span className="money" style={{ color: netColor }}>{formatCurrency(net)}</span>
             </div>
@@ -3734,7 +3732,7 @@ function FinancialSnapshot({
 
 function ListChip({ children }: { children: ReactNode }) {
   return (
-    <span style={{ fontSize: 10, fontWeight: 700, color: "#5c6156", background: "var(--hz-dk-surface-2, #f0f1ed)", border: "1px solid var(--line)", padding: "3px 8px", borderRadius: 7 }}>
+    <span style={{ fontSize: 10, fontWeight: 700, color: "var(--hz-dk-ink-secondary, #5c6156)", background: "var(--hz-dk-surface-2, #f0f1ed)", border: "1px solid var(--line)", padding: "3px 8px", borderRadius: 7 }}>
       {children}
     </span>
   );

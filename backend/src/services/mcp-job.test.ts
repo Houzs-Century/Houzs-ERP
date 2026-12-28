@@ -213,7 +213,7 @@ describe("what the card says about a step that does not go through", () => {
     const out = jobOutcome(2, [{ row: 1, record: "/api/assr/41", ok: false, status: 0, text: "", state: "uncertain", at: new Date(0).toISOString() }]);
     expect(out.text).not.toMatch(/Nothing was changed/);
     expect(out.text).toMatch(/No step is known to have gone through, of 2\./);
-    expect(out.text).toMatch(/Started but no result came back, so it may or may not have gone through: step 1/);
+    expect(out.text).toMatch(/Started but no clear result came back, so it may or may not have gone through: step 1/);
     expect(out.text).toMatch(/Check that record in the ERP/);
     expect(out.text).not.toMatch(/\(\)/);
     expect(out.status).toBe(207);

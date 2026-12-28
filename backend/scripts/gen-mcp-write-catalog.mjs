@@ -3,7 +3,7 @@
 // its module, permission gates, body keys, before-reader, audit and tier. Reads the mounted route list
 // from generate-route-capability-matrix.mjs, applies scripts/mcp-write-overrides.json.
 //   node scripts/gen-mcp-write-catalog.mjs           write src/services/mcp-write-catalog.json
-//   node scripts/gen-mcp-write-catalog.mjs --check   fail when a write route is missing or extra
+//   node scripts/gen-mcp-write-catalog.mjs --check   fail when a write route is missing, extra, or described differently
 //   node scripts/gen-mcp-write-catalog.mjs --rows    print every row (method, path, file:line, ...) as JSON
 import fs from "node:fs";
 import path from "node:path";
@@ -26,10 +26,11 @@ if (process.argv.includes("--rows")) {
 } else if (process.argv.includes("--check")) {
   const committed = fs.existsSync(outPath) ? JSON.parse(fs.readFileSync(outPath, "utf8")) : { routes: [] };
   const d = catalogDrift(committed, catalog);
-  if (d.missing.length || d.extra.length) {
+  if (d.missing.length || d.extra.length || d.changed.length) {
     console.error("The AI Connector write catalog is stale. Run: node backend/scripts/gen-mcp-write-catalog.mjs");
     for (const m of d.missing) console.error(`  missing: ${m}`);
     for (const m of d.extra) console.error(`  no longer a route: ${m}`);
+    for (const m of d.changed) console.error(`  changed: ${m}`);
     process.exit(1);
   }
   console.log(`AI Connector write catalog is current (${catalog.routes.length} write routes).`);

@@ -38,6 +38,6 @@ describe("mobile SO card status pieces", () => {
 
   it("keeps the SERVICE pill grey while a service line is still open", () => {
     expect(soCardServicePillStyle(true)).not.toEqual(soCardServicePillStyle(false));
-    expect(soCardServicePillStyle(true).color).toBe("#236b46");
+    expect(soCardServicePillStyle(true).color).toContain("#236b46");
   });
 });

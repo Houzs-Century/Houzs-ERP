@@ -18,6 +18,7 @@ import itSupport from "../src/routes/itSupport";
 const ENV = { IT_HUB_URL: "https://hub.example/", IT_HUB_API_KEY_HOUZS: "hub_hc_test-key", IT_HUB_API_KEY_2990: "hub_2990_test-key" };
 const AINA = { id: 42, email: "aina@houzs.test", name: "Aina", department_name: "Sales" };
 const NO_NAME = { id: 43, email: "noname@houzs.test", name: null };
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const SERVICE = { id: 0, email: "service@local", name: "Service" };
 
 function appAs(user: unknown, env: Record<string, string> = ENV, companyCode: string | null = "HOUZS") {
@@ -209,9 +210,9 @@ describe("/api/it-support", () => {
     form.set("reporter_department", "Board");
     form.set("user_agent", "forged");
     form.set("legacy_code", "DEV-1");
-    form.append("files", new File(["png-bytes"], "shot.png", { type: "image/png" }));
+    form.append("files", new File([PNG], "shot.png", { type: "image/png" }));
     form.append("files", new File([], "empty.png", { type: "image/png" }));
-    form.append("files", new File(["zip-bytes"], "logs.zip", { type: "" }));
+    form.append("files", new File(["PK\u0003\u0004zip"], "logs.zip", { type: "" }));
 
     const res = await appAs(AINA).request("/api/it-support/tickets", {
       method: "POST", body: form, headers: { "User-Agent": "Mozilla/Test" },
@@ -235,7 +236,8 @@ describe("/api/it-support", () => {
     const files = sent.getAll("files") as File[];
     expect(files).toHaveLength(2);
     expect(files[0].name).toBe("shot.png");
-    expect(await files[0].text()).toBe("png-bytes");
+    expect(new Uint8Array(await files[0].arrayBuffer())).toEqual(PNG);
+    expect(files[0].type).toBe("image/png");
     expect(files[1].name).toBe("logs.zip");
   });
 
@@ -257,7 +259,7 @@ describe("/api/it-support", () => {
 
     const many = new FormData();
     many.set("title", "x");
-    for (let i = 0; i < 6; i++) many.append("files", new File(["a"], `s${i}.png`, { type: "image/png" }));
+    for (let i = 0; i < 6; i++) many.append("files", new File([PNG], `s${i}.png`, { type: "image/png" }));
     expect((await appAs(AINA).request("/api/it-support/tickets", { method: "POST", body: many })).status).toBe(400);
     expect(calls).toHaveLength(0);
 
@@ -266,6 +268,23 @@ describe("/api/it-support", () => {
     expect(sent.get("title")).toBe("Printer");
     expect(sent.get("reporter_name")).toBe("noname@houzs.test");
     expect(sent.get("reporter_department")).toBeNull();
+  });
+
+  test("attachments are judged by what they contain, not by their name", async () => {
+    const calls = fakeHub(() => json({ code: "HC-0009", status: "open" }, 201));
+    const send = (file: File) => {
+      const form = new FormData();
+      form.set("title", "x");
+      form.append("files", file);
+      return appAs(AINA).request("/api/it-support/tickets", { method: "POST", body: form });
+    };
+    const res = await send(new File(["<svg/>"], "shot.png", { type: "image/png" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "shot.png is not a picture, an MP4 or MOV video, a PDF or a ZIP. Choose another file." });
+    expect((await send(new File(["PK\u0003\u0004"], "list.xlsx", { type: "" }))).status).toBe(400);
+    expect(calls).toHaveLength(0);
+    expect((await send(new File(["\u0000\u0000\u0000\u0018ftypheic"], "IMG_1.HEIC", { type: "" }))).status).toBe(201);
+    expect(((calls[0].body as FormData).getAll("files") as File[])[0].type).toBe("image/heic");
   });
 
   test("reply: needs text or a file; forwards both", async () => {
@@ -279,7 +298,7 @@ describe("/api/it-support", () => {
 
     const form = new FormData();
     form.set("body", "Still broken");
-    form.append("files", new File(["x"], "again.png", { type: "image/png" }));
+    form.append("files", new File([PNG], "again.png", { type: "image/png" }));
     const res = await app.request("/api/it-support/tickets/HC-0001/replies", { method: "POST", body: form });
     expect(res.status).toBe(201);
     expect(calls[0].url).toBe("https://hub.example/api/v1/sys/tickets/HC-0001/replies");
@@ -329,5 +348,45 @@ describe("/api/it-support", () => {
     expect((await app.request("/api/it-support/attachments/12")).status).toBe(404);
     mode = "badkey";
     expect((await app.request("/api/it-support/attachments/12")).status).toBe(502);
+  });
+});
+
+describe("/api/it-support/account-removal", () => {
+  function removalHub(): { reporter: string | null; title: unknown; name: unknown; created_at: string }[] {
+    const filed: { reporter: string | null; title: unknown; name: unknown; created_at: string }[] = [];
+    vi.stubGlobal("fetch", async (_url: unknown, init: RequestInit = {}) => {
+      const reporter = new Headers(init.headers).get("X-Reporter-Id");
+      if (init.method === "POST") {
+        const form = init.body as FormData;
+        filed.push({ reporter, title: form.get("title"), name: form.get("reporter_name"), created_at: "2026-12-27T01:00:00.000Z" });
+        return json({ code: "HC-0001" }, 201);
+      }
+      return json({ tickets: filed.filter((f) => f.reporter === reporter) });
+    });
+    return filed;
+  }
+  const send = (user: unknown) =>
+    appAs(user).request("/api/it-support/account-removal?user=99", { method: "POST", body: JSON.stringify({ reporter_name: "Boss" }) });
+
+  test("filed as the session's person, one open at a time", async () => {
+    const filed = removalHub();
+    expect((await send(AINA)).status).toBe(201);
+    const again = await send(AINA);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ sentAt: "2026-12-27T01:00:00.000Z" });
+    expect(filed).toEqual([{ reporter: "42", title: "Account removal request", name: "Aina", created_at: "2026-12-27T01:00:00.000Z" }]);
+  });
+
+  test("refused while signed in as someone else", async () => {
+    const filed = removalHub();
+    expect((await send({ ...AINA, impersonator: { id: 1 } })).status).toBe(403);
+    expect(filed).toEqual([]);
+  });
+
+  test("a hub that does not answer is a failure, not a sent request", async () => {
+    fakeHub(() => Promise.reject(new Error("network")));
+    const res = await send(AINA);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "IT Support did not answer. Your request was not sent." });
   });
 });

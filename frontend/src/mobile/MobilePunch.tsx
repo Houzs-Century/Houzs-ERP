@@ -14,6 +14,8 @@ import { MyPayBody } from "./MobileMyPay";
 import { OvertimeBody } from "./MobileOvertime";
 import { LeaveBody } from "./MobileLeave";
 import { PunchFixBody } from "./MobilePunchFix";
+import { requestParam } from "../lib/rowInView";
+import { inPhoneApp } from "../lib/nativeSession";
 import "./mobile.css";
 
 type Side = { clock: string; geo: "IN" | "OUT" | "NONE" | null; siteName: string | null; distanceM: number | null; source: string | null } | null;
@@ -55,13 +57,18 @@ function getLocation(): Promise<{ lat: number; lng: number; accuracy: number } |
   });
 }
 
-export function MobilePunch({ onBack }: { onBack: () => void }) {
+type PunchView = "punch" | "pay" | "ot" | "fix" | "leave";
+
+export function MobilePunch({ onBack, initialView, focusId }: { onBack: () => void; initialView?: PunchView; focusId?: number }) {
+  const [params] = useState(() => new URLSearchParams(window.location.search));
+  const asked = params.get("view");
+  const focus = focusId ?? requestParam(params);
   const meQ = useQuery<Me>({ queryKey: ["attendance", "me"], queryFn: () => api.get<Me>("/api/attendance/me"), refetchInterval: 60_000 });
   const fileRef = useRef<HTMLInputElement>(null);
   const actionRef = useRef<"CLOCK_IN" | "CLOCK_OUT">("CLOCK_IN");
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<{ tone: "ok" | "warn" | "err"; text: string } | null>(null);
-  const [view, setView] = useState<"punch" | "pay" | "ot" | "fix" | "leave">("punch");
+  const [view, setView] = useState<PunchView>(initialView ?? (asked === "ot" || asked === "fix" || asked === "leave" ? asked : "punch"));
   const [pos, setPos] = useState<{ lat: number; lng: number } | null>(null);
   const [geoDenied, setGeoDenied] = useState(false);
 
@@ -118,7 +125,7 @@ export function MobilePunch({ onBack }: { onBack: () => void }) {
       if (r.already) setResult({ tone: "ok", text: "You are already clocked in." });
       else if (r.location.geo === "OUT" && r.location.distanceM != null) {
         setResult({ tone: "warn", text: `${verb} as outstation: you are ${distanceLabel(r.location.distanceM)} from ${r.location.siteName ?? "the site"}. HR will see this.` });
-      } else if (!loc) setResult({ tone: "warn", text: `${verb} as outstation, without your location. Turn on location for this browser next time.` });
+      } else if (!loc) setResult({ tone: "warn", text: `${verb} as outstation, without your location. Turn on location for this ${inPhoneApp() ? "app" : "browser"} next time.` });
       else setResult({ tone: "ok", text: `${verb}${place}.` });
       void meQ.refetch();
     } catch (e) {
@@ -152,9 +159,9 @@ export function MobilePunch({ onBack }: { onBack: () => void }) {
         </div>
       </header>
       <div className="scroll hz-scroll" style={{ padding: "14px 16px" }}>
-        {view === "pay" ? <MyPayBody /> : view === "ot" ? <OvertimeBody /> : view === "fix" ? <PunchFixBody /> : view === "leave" ? <LeaveBody /> : <>
+        {view === "pay" ? <MyPayBody /> : view === "ot" ? <OvertimeBody focusId={focus} /> : view === "fix" ? <PunchFixBody focusId={focus} /> : view === "leave" ? <LeaveBody focusId={focus} /> : <>
         {meQ.isLoading && <div style={{ color: "var(--mut)", fontSize: 13 }}>Loading...</div>}
-        {meQ.isError && <div className="card" style={{ padding: 14, color: "var(--red)", fontSize: 13 }}>Could not load your attendance. Pull down or reopen to retry.</div>}
+        {meQ.isError && <div className="card" style={{ padding: 14, color: "var(--red)", fontSize: 13 }}>Could not load your attendance. Pull down, or close this and open it again.</div>}
         {me && !me.linked && (
           <div className="card" style={{ padding: 16, fontSize: 13, color: "var(--ink)" }}>
             Your account is not linked to an employee yet, so you cannot punch in. Ask HR to link it in Employees &amp; Attendance.
@@ -184,9 +191,9 @@ export function MobilePunch({ onBack }: { onBack: () => void }) {
             {mySites.length > 0 && (
               <div className="card" style={{ padding: 12, marginTop: 10, fontSize: 12.5 }}>
                 {liveLoc && liveLoc.distanceM != null ? (
-                  <div style={{ color: liveLoc.geo === "IN" ? "var(--green)" : "var(--warn, #9a6b00)" }}>
+                  <div style={{ color: liveLoc.geo === "IN" ? "var(--green)" : "var(--warn, var(--hz-dk-warning-text, #9a6b00))" }}>
                     You are {distanceLabel(liveLoc.distanceM)} from {liveLoc.siteName ?? "the site"}
-                    {liveLoc.geo === "IN" ? " - in range." : " - too far to clock in, move closer."}
+                    {liveLoc.geo === "IN" ? " - in range." : " - outside the site. Your punch may be marked outstation."}
                   </div>
                 ) : (
                   <div style={{ color: "var(--mut)" }}>
@@ -199,7 +206,7 @@ export function MobilePunch({ onBack }: { onBack: () => void }) {
             {result && (
               <div
                 className="card"
-                style={{ padding: 12, marginTop: 10, fontSize: 13, color: result.tone === "err" ? "var(--red)" : result.tone === "warn" ? "var(--warn, #9a6b00)" : "var(--green)" }}
+                style={{ padding: 12, marginTop: 10, fontSize: 13, color: result.tone === "err" ? "var(--red)" : result.tone === "warn" ? "var(--warn, var(--hz-dk-warning-text, #9a6b00))" : "var(--green)" }}
               >
                 {result.text}
               </div>

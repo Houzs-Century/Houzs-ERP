@@ -52,7 +52,7 @@ export function LorriesBoard({ onNew }: { onNew: () => void }) {
       <div className="flex flex-wrap items-center gap-2">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search plate, model or driver" aria-label="Search lorries"
           className="min-h-[40px] min-w-[200px] flex-1 rounded-md border border-border bg-surface px-3 text-[13px]" />
-        <div className="flex rounded-lg bg-surface-2 p-0.5">
+        <div className="flex rounded-lg bg-surface-2 p-0.5 max-sm:w-full max-sm:overflow-x-auto max-sm:[&>*]:shrink-0 max-sm:[&>*]:whitespace-nowrap">
           <button type="button" className={pill(home === "all")} onClick={() => setHome("all")}>All homes</button>
           {homes.map((h) => <button key={h.homeId ?? "none"} type="button" className={pill(home === (h.homeId ?? "none"))} onClick={() => setHome(h.homeId ?? "none")}>{h.homeId ? h.label.replace(/ WAREHOUSE$/i, "") : "Not set"}</button>)}
         </div>

@@ -17,7 +17,7 @@ export const FROZEN_LINE_LABEL_STYLE: CSSProperties = {
   fontWeight: 700,
   letterSpacing: '.04em',
   textTransform: 'uppercase',
-  color: '#6b6f66',
+  color: 'var(--hz-dk-ink-muted, #6b6f66)',
   marginRight: 'auto',
 };
 

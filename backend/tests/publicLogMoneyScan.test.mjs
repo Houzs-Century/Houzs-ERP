@@ -49,6 +49,28 @@ test("a key ending in a money unit is money even after a count word", () => {
   );
 });
 
+test("a public log names no document, address or phone number, and keeps codes and dates", () => {
+  for (const [input, want] of [
+    ["  SO HC-SO-004773 (create, 3 attempts)", "  SO HC-SO-[hidden] (create, 3 attempts)"],
+    ["2990-PO-2610-007 / SO-010183 / HC-I-000745", "2990-PO-[hidden] / SO-[hidden] / HC-I-[hidden]"],
+    ["user #12 someone.else@mail.example.test (active)", "user #12 [hidden] (active)"],
+    ["+60 +60123456789, 0123456789, 012-345 6789", "+60 [hidden], [hidden], [hidden]"],
+    ["HC-BED-1020 qty 3 2026-12-26T06:36:41.973Z run 51908699903 vitest@4.1.10", "HC-BED-1020 qty 3 2026-12-26T06:36:41.973Z run 51908699903 vitest@4.1.10"],
+  ]) assert.equal(redactMoney(input), want);
+});
+
+test("the shared runner's preload hides what a script without the import prints", () => {
+  const r = spawnSync(process.execPath, ["--import", "./scripts/lib/public-log-guard.mjs", "--input-type=module", "-e", 'console.log("HC-SO-004773 RM5.00 qty 3")'], { cwd: BACKEND, env: { PATH: process.env.PATH, GITHUB_ACTIONS: "true" }, encoding: "utf8" });
+  assert.equal(r.stdout, "HC-SO-[hidden] RM[hidden] qty 3\n");
+});
+
+test("a delete refuses in a public log when its complete record has nowhere to go", () => {
+  for (const [script, doc] of [["delete-test-so.mjs", "ZZ-SO-1"], ["delete-test-po.mjs", "ZZ-PO-1"]]) {
+    const r = spawnSync(process.execPath, [`scripts/${script}`], { cwd: BACKEND, env: { PATH: process.env.PATH, GITHUB_ACTIONS: "true", DATABASE_URL: "postgres://nobody@127.0.0.1:1/none", DOC_NO: doc, CONFIRM_DOC: doc, MODE: "apply" }, encoding: "utf8", timeout: 20000 });
+    assert.match(r.stdout + r.stderr, /recipient_pubkey/, script);
+  }
+});
+
 test("console.table rows lose money values, keep the rest", () => {
   assert.deepEqual(redactRow([{ item_code: "A", unit_cost_sen: 10, qty: 2 }]), [{ item_code: "A", unit_cost_sen: "[hidden]", qty: 2 }]);
 });

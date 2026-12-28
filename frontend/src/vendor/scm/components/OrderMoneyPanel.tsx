@@ -48,7 +48,7 @@ const btn: React.CSSProperties = {
 const primary: React.CSSProperties = { ...btn, background: 'var(--c-ink, #221f20)', color: 'var(--c-paper, #fff)', borderColor: 'var(--c-ink, #221f20)' };
 const muted: React.CSSProperties = { color: 'var(--fg-muted)' };
 const field: React.CSSProperties = { padding: '4px 8px', border: '1px solid var(--c-line, rgba(34,31,32,0.2))', borderRadius: 6 };
-const danger: React.CSSProperties = { color: 'var(--c-danger, #a33)' };
+const danger: React.CSSProperties = { color: 'var(--c-danger, var(--hz-dk-err, #a33))' };
 
 /** The figures line — pure, so a test reads it without the buttons. */
 export function moneySummary(m: OrderMoney): string {
@@ -177,7 +177,7 @@ export function ConvertPicker({ rows: given, copyFrom, ticked: tickedAtFirst, on
           Open a new order with {fmtRm(total)}
         </button>
         <button type="button" style={btn} onClick={onDone}>Cancel</button>
-        {bad && <span style={{ color: 'var(--c-danger, #a33)' }}>{bad.docNo}: between RM 0.01 and {fmtRm(bad.movableSen)}.</span>}
+        {bad && <span style={{ color: 'var(--c-danger, var(--hz-dk-err, #a33))' }}>{bad.docNo}: between RM 0.01 and {fmtRm(bad.movableSen)}.</span>}
         <span style={muted}>The new order opens with {copyFrom}'s customer and lines; one payment row per ticked order, dated the day the money was first paid.</span>
       </div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -185,7 +185,7 @@ export function ConvertPicker({ rows: given, copyFrom, ticked: tickedAtFirst, on
           ariaLabel="Another cancelled order" placeholder="Another order: number, customer or phone"
           style={{ minWidth: 260, padding: '4px 8px', border: '1px solid var(--c-line, rgba(34,31,32,0.2))', borderRadius: 6 }} />
         <button type="button" style={btn} disabled={picker.busy} onClick={() => void addAnother()}>Add</button>
-        {picker.note && <span style={{ color: 'var(--c-danger, #a33)' }}>{picker.note}</span>}
+        {picker.note && <span style={{ color: 'var(--c-danger, var(--hz-dk-err, #a33))' }}>{picker.note}</span>}
       </div>
       <span hidden data-testid="convert-param">{convertParamOf(picks)}</span>
     </div>
@@ -266,7 +266,7 @@ export function OrderMoneyPanel({ docNo, onOpenNewOrder }: { docNo: string; onOp
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }} aria-label="Refund requests">
           {asked.map((r) => (
             <a key={r.id} href={`/scm/payment-requests?open=${encodeURIComponent(r.id)}`}
-              style={{ color: r.state === 'RETURNED' ? 'var(--c-danger, #a33)' : 'var(--c-orange)', fontFamily: 'var(--font-mono)' }}>
+              style={{ color: r.state === 'RETURNED' ? 'var(--c-danger, var(--hz-dk-err, #a33))' : 'var(--c-orange)', fontFamily: 'var(--font-mono)' }}>
               {refundRequestText(r)}
             </a>
           ))}

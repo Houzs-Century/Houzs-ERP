@@ -99,7 +99,7 @@ export const FINANCE_SCREENS: ScreenPage[] = [
       act("AR aging", "tab", "?tab=ar: what customers and other debtors owe, by age.", "Finance Reports access", "none"),
       act("AP aging", "tab", "?tab=ap: what we owe suppliers and other creditors, by age.", "Finance Reports access", "none"),
       act("Maintain the chart (all companies) →", "link", "On ?tab=coa (this company's chart): opens Chart of accounts, where the chart is maintained.", PAGE, "none"),
-      act("Show deactivated (legacy codes)", "toggle", "On ?tab=coa: also lists deactivated accounts.", PAGE, "none"),
+      act("Show switched-off (old) codes", "toggle", "On ?tab=coa: also lists deactivated accounts.", PAGE, "none"),
     ],
     detail: "full",
   },

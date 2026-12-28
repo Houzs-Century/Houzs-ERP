@@ -588,7 +588,6 @@ export const ChartOfAccounts = () => {
       <PageHeader
         eyebrow="Finance · Setup"
         title="Chart of accounts"
-        description="Every account any company carries · tick per company"
         actions={
           <span className={css.headActs}>
             {canManage && (

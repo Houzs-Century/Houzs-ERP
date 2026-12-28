@@ -72,7 +72,7 @@ export function MobileFieldPin({ userId, memberName }: { userId: number; memberN
   };
 
   const reason = status ? fieldPinReasonText(status) : null;
-  const line = { fontSize: 12.5, color: "#5f6358", margin: "0 2px 8px" } as const;
+  const line = { fontSize: 12.5, color: "var(--hz-dk-ink-muted, #5f6358)", margin: "0 2px 8px" } as const;
   return (
     <div style={{ marginBottom: 13 }}>
       <div className="ey" style={{ color: "var(--hz-c-ink-muted)", margin: "4px 2px 6px" }}>Crew PIN sign-in</div>

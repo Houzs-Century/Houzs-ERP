@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
 import { LifeBuoy, Paperclip } from "lucide-react";
 import { api } from "../api/client";
 import { formatDateTime, relativeTime } from "../lib/utils";
@@ -43,7 +44,7 @@ function FileTile({ file, onRemove }: { file: File; onRemove: () => void }) {
         </div>
       )}
       <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove}
-        style={{ position: "absolute", top: -7, right: -7, width: 24, height: 24, borderRadius: 12, border: "none", background: "var(--ink)", color: "#fff", fontSize: 15, lineHeight: 1, padding: 0 }}>
+        style={{ position: "absolute", top: -7, right: -7, width: 24, height: 24, borderRadius: 12, border: "none", background: "var(--ink)", color: "var(--card)", fontSize: 15, lineHeight: 1, padding: 0 }}>
         ×
       </button>
     </div>
@@ -90,6 +91,7 @@ function NewRequest({ onSent }: { onSent: (code: string) => void }) {
   const [kind, setKind] = useState("bug");
   const [urgency, setUrgency] = useState("medium");
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -164,6 +166,7 @@ function OneRequest({ code }: { code: string }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [busy, setBusy] = useState<"" | "reply" | "confirm" | "file">("");
   const [error, setError] = useState<string | null>(null);
   const path = `/api/it-support/tickets/${encodeURIComponent(code)}`;
@@ -371,7 +374,7 @@ function RequestList({ tab, onTab, search, onSearch, onOpen }: {
         ))}
       </div>
       <div className="searchbar">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
         <input type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search my requests" aria-label="Search my requests" />
       </div>
       {shown.length === 0 && <div className="empty"><div className="empty-s">{TAB_EMPTY[tab]}</div></div>}

@@ -152,7 +152,25 @@ const PAST_INSPECTION = new Set(['pending_supplier_pickup', ...PAST_PICKUP_STAGE
  *  compared lexically to todayMyt(); an empty `today` disables the check (a caller
  *  without board time keeps the legacy stage-only behaviour). */
 function legUpcoming(effectiveDate: string | null | undefined, actualAt: string | null | undefined, today: string): boolean {
-  return !actualAt && today !== '' && effectiveDate != null && effectiveDate.slice(0, 10) >= today;
+  return !stampDone(actualAt, today) && today !== '' && effectiveDate != null && effectiveDate.slice(0, 10) >= today;
+}
+
+/** A leg's actual (done) date counts only once it is today or earlier. Service typed
+ *  the planned date into "Actual Pickup Date" ahead of the trip (owner 2026-12-08), and the leg showed Delivered on the board before anyone went.
+ *  An empty `today` keeps the legacy any-stamp-counts behaviour. */
+export function stampDone(actualAt: string | null | undefined, today: string): boolean {
+  if (!actualAt) return false;
+  return today === '' || actualAt.slice(0, 10) <= today;
+}
+
+/** Pickup / Return sub-steps after the customer pickup: the item is already with us (owner 2026-12-08). */
+const PAST_CUSTOMER_PICKUP_SUBS = new Set(['pending_supplier_pickup', 'pending_supplier_return']);
+
+/** The customer pickup is done: a real actual date, or the case moved on past it,
+ *  by stage or by the Pickup / Return sub-step, with or without an actual date. */
+export function pickupLegDone(a: { stage: string | null; sub_status: string | null; actual_pickup_at: string | null }, today: string): boolean {
+  return stampDone(a.actual_pickup_at, today) || PAST_PICKUP.has(a.stage ?? '')
+    || (a.stage === 'pending_supplier_pickup' && PAST_CUSTOMER_PICKUP_SUBS.has(a.sub_status ?? ''));
 }
 
 /** A case is done when it is archived, at a terminal stage, or (cases from before
@@ -172,7 +190,7 @@ export function assrCaseClosed(a: { closed_at: string | null; archived_at: strin
  *  in delivery-planning.ts. `company_code` / `do_numbers` are filled by the row
  *  builder (codeMap + attachDeliveryOrders), not the SQL. */
 export type AssrBoardUnionRow = {
-  id: number | null; assr_no: string | null; company_id: number | null; doc_no: string | null; status: string | null; stage: string | null;
+  id: number | null; assr_no: string | null; company_id: number | null; doc_no: string | null; status: string | null; stage: string | null; sub_status: string | null;
   customer_name: string | null; phone: string | null; location: string | null;
   customer_pickup_at: string | null; inspection_visit_at: string | null;
   inspection_by: string | null; do_date: string | null;
@@ -194,7 +212,7 @@ export type AssrBoardUnionRow = {
 };
 
 export type AssrBoardCase = {
-  stage: string | null;
+  stage: string | null; sub_status: string | null;
   pickup_by: string | null; pickup_pic: string | null; customer_pickup_at: string | null; actual_pickup_at: string | null; sched_pickup_date: string | null; pickup_cancelled_at: string | null;
   inspection_by: string | null; inspection_visit_at: string | null; sched_inspection_date: string | null; actual_inspection_at: string | null; inspection_cancelled_at: string | null;
   delivery_by: string | null; do_date: string | null; sched_delivery_date: string | null; actual_delivery_at: string | null; delivery_cancelled_at: string | null;
@@ -229,16 +247,16 @@ export function assrBoardLegs(a: AssrBoardCase, caseClosed: boolean, today = '')
     legs.push({ jobKind, requested, confirmed, state: confirmedLive ? 'PENDING_DELIVERY' : 'PENDING_SCHEDULE' });
   };
   const pickupDated = Boolean(a.customer_pickup_at || a.sched_pickup_date);
-  const pickupOwn = a.pickup_by === 'customer' || (a.pickup_by == null && (pickupDated || a.pickup_pic === 'Logistic'));
+  const pickupOwn = a.pickup_by === 'customer' || (a.pickup_by == null && (pickupDated || (a.pickup_pic ?? '').trim().toLowerCase() === 'logistic'));
   if (pickupOwn && (pickupDated || a.stage === 'pending_supplier_pickup')) {
-    add('customer_pickup', a.customer_pickup_at, a.sched_pickup_date, caseClosed || Boolean(a.actual_pickup_at) || PAST_PICKUP.has(a.stage ?? ''), Boolean(a.pickup_cancelled_at));
+    add('customer_pickup', a.customer_pickup_at, a.sched_pickup_date, caseClosed || pickupLegDone(a, today), Boolean(a.pickup_cancelled_at));
   }
   if (a.inspection_by === 'own' && (a.inspection_visit_at || a.sched_inspection_date)) {
     // An inspection still scheduled for today or later (no actual visit yet) stays a
     // live PENDING leg even past the inspection stage — else a re-inspection booked
     // after the case moved to Pending Delivery/Service shows Delivered (owner 2026-11-10).
     const inspUpcoming = legUpcoming(a.sched_inspection_date ?? a.inspection_visit_at, a.actual_inspection_at, today);
-    add('inspection', a.inspection_visit_at, a.sched_inspection_date, caseClosed || Boolean(a.actual_inspection_at) || (PAST_INSPECTION.has(a.stage ?? '') && !inspUpcoming), Boolean(a.inspection_cancelled_at));
+    add('inspection', a.inspection_visit_at, a.sched_inspection_date, caseClosed || stampDone(a.actual_inspection_at, today) || (PAST_INSPECTION.has(a.stage ?? '') && !inspUpcoming), Boolean(a.inspection_cancelled_at));
   }
   const deliveryDated = Boolean(a.do_date || a.sched_delivery_date);
   // A case AT the delivery stage with no method chosen yet (delivery_by null) is
@@ -249,7 +267,7 @@ export function assrBoardLegs(a: AssrBoardCase, caseClosed: boolean, today = '')
   if (deliveryOwn && (deliveryDated || a.stage === 'pending_delivery_service')) {
     // Delivered once the case closes OR Logistics marked it Delivered on the board
     // (actual_delivery_at); a board mark does NOT close the case (owner 2026-11-05).
-    add('delivery', a.do_date, a.sched_delivery_date, caseClosed || Boolean(a.actual_delivery_at), Boolean(a.delivery_cancelled_at));
+    add('delivery', a.do_date, a.sched_delivery_date, caseClosed || stampDone(a.actual_delivery_at, today), Boolean(a.delivery_cancelled_at));
   }
   return legs;
 }
@@ -261,6 +279,7 @@ export function assrBoardUnionSql(c: CompanyScopeCtx, recentClosedSince: string)
               assr_cases.doc_no        AS doc_no,
               assr_cases.status        AS status,
               assr_cases.stage         AS stage,
+              assr_cases.sub_status    AS sub_status,
               assr_cases.customer_name AS customer_name,
               assr_cases.phone         AS phone,
               assr_cases.location      AS location,
@@ -399,7 +418,7 @@ export function assrLegOpen(
   today = '',
 ): boolean {
   const stage = a.stage ?? '';
-  if (jobKind === 'customer_pickup') return !a.actual_pickup_at;
+  if (jobKind === 'customer_pickup') return !stampDone(a.actual_pickup_at, today);
   if (jobKind === 'inspection') {
     // An inspection still scheduled for today or later stays writable even past its
     // stage, so a re-inspection can still be given a date / driver (owner 2026-11-10).

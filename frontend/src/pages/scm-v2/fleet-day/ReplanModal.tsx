@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useIsFetching } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Button } from '../../../components/Button';
@@ -28,6 +29,7 @@ export function ReplanModal({ run, atRisk, etaByRef, runs, ctx, lorries, date, h
   run: LorryRun; atRisk: FleetDocRow[]; etaByRef: ReadonlyMap<string, StopEta>; runs: readonly LorryRun[]; ctx: Ctx;
   lorries: readonly LorryRow[]; date: string; hasShorter: boolean; onShorter: () => void; onClose: () => void; onApplied: () => void;
 }) {
+  const asking = useIsFetching({ queryKey: ['lorry-route', 'legs'] }) > 0;
   const [ref, setRef] = useState(atRisk.at(0)?.soDocNo ?? '');
   const [done, setDone] = useState<string | null>(null);
   const [threePlId, setThreePlId] = useState('');
@@ -98,7 +100,7 @@ export function ReplanModal({ run, atRisk, etaByRef, runs, ctx, lorries, date, h
               <div className="mb-1 font-mono text-[10px] font-semibold uppercase tracking-brand text-ink-muted">1. Shorter route, same lorry</div>
               {hasShorter
                 ? <Button variant="secondary" onClick={onShorter} disabled={busy}>Open the shorter route</Button>
-                : <p className="text-ink-muted">No shorter order for this lorry: swapping its open stops inside their slots saves under 1 km or makes another stop late.</p>}
+                : <p className="text-ink-muted">{asking ? 'Checking road distances…' : 'No shorter order for this lorry: swapping its open stops inside their slots saves under 1 km or makes another stop late.'}</p>}
             </section>
 
             <section>

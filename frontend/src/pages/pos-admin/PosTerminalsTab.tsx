@@ -97,7 +97,7 @@ export function PosTerminalsTab() {
             <div className="text-[11.5px] text-ink-secondary">
               Send this link to the device (WhatsApp works) and open it there: one click sets the device up, nothing to type. Or type the code in the POS app, Settings.<br />
               <a className="break-all text-accent underline" href={pairing.url} target="_blank" rel="noreferrer">{pairing.url}</a>
-              <div className="mt-1 text-ink-muted">Valid until {formatDateTime(pairing.expires_at)}, one use. Pairing again later replaces the device token.</div>
+              <div className="mt-1 text-ink-muted">Valid until {formatDateTime(pairing.expires_at)}, one use. Pairing again later replaces the old link to the device.</div>
             </div>
             <span className="ml-auto flex gap-1">
               <button type="button" className={ghostBtn} onClick={() => { void navigator.clipboard.writeText(pairing.url).then(() => toast.success("Link copied. Paste it to the person at the device.")); }}>Copy link</button>
@@ -114,7 +114,7 @@ export function PosTerminalsTab() {
       ))}
       {rows.length > 0 && (
         <Table minWidth={1040} head={<>
-          <th className={th}>ID</th><th className={th}>Device</th><th className={th}>Platform</th><th className={th}>Event</th><th className={th}>Printer</th><th className={th}>Prepared</th><th className={th}>Last seen</th><th className={th}>Last sync</th><th className={cn(th, "text-right")}>Pending</th><th className={th}>App</th><th className={th}>Status</th><th className={th} />
+          <th className={th}>ID</th><th className={th}>Device</th><th className={th}>Platform</th><th className={th}>Event</th><th className={th}>Printer</th><th className={th}>Prepared</th><th className={th}>Last seen</th><th className={th}>Last sent</th><th className={cn(th, "text-right")}>Pending</th><th className={th}>App</th><th className={th}>Status</th><th className={th} />
         </>}>
           {rows.map((t) => (
             <tr key={t.id} className="border-t border-border-subtle">

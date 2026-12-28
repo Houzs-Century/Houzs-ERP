@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ALL_PAGES_MAX_PAGES, ALL_PAGES_MAX_ROWS, joinedReply, pageShape, readAllPages, type PageRead } from "./mcp-all-pages";
-import { DAILY_LIMIT_REACHED, RATE_PER_DAY, RATE_PER_MINUTE } from "./mcp-ratelimit";
+import * as ratelimit from "./mcp-ratelimit";
+import { RATE_PER_MINUTE } from "./mcp-ratelimit";
 
 const rowsOf = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: from + i }));
 
@@ -15,11 +16,11 @@ function pagedList(totalRows: number, size: number, withTotal = true) {
   return { read, asked };
 }
 
-describe("MCP limits (Lim 2026-12-12)", () => {
-  it("allows 3,000 lookups a day and 60 a minute, and says so", () => {
-    expect(RATE_PER_DAY).toBe(3000);
+describe("MCP limits (Lim 2026-12-12; the day ceiling removed, owner 2026-12-25)", () => {
+  it("allows 60 lookups a minute and nothing caps the day", () => {
     expect(RATE_PER_MINUTE).toBe(60);
-    expect(DAILY_LIMIT_REACHED).toContain("3,000");
+    expect(Object.keys(ratelimit)).not.toContain("RATE_PER_DAY");
+    expect(Object.keys(ratelimit)).not.toContain("DAILY_LIMIT_REACHED");
   });
 });
 

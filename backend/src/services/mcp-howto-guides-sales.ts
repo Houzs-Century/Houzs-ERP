@@ -13,8 +13,8 @@ export const SALES_GUIDES: HowtoGuide[] = [
     module: "Sales Order",
     keywords: [
       "sales order", "new sales order", "create SO", "new SO", "key in order", "customer order", "draft order",
-      "开单", "下单", "开SO", "新订单", "销售订单", "草稿",
-      "pesanan jualan", "buat pesanan", "pesanan baru",
+      "开单", "开订单", "下单", "开SO", "开 SO", "新订单", "销售订单", "草稿",
+      "pesanan jualan", "buat pesanan", "pesanan baru", "buat SO",
     ],
     purpose:
       "Records a customer's order in the ERP. The sales order is the start of the chain (SO, then Delivery Order, then Sales Invoice): it creates stock demand, commission, and the AutoCount sales record. Use it every time a customer buys, at a fair, in a showroom or by phone.",
@@ -161,9 +161,9 @@ export const SALES_GUIDES: HowtoGuide[] = [
     title: "Edit a sales order (and when an amendment is needed)",
     module: "Sales Order",
     keywords: [
-      "edit SO", "change order", "amend order", "amendment", "change fabric", "change delivery date", "change address", "SO amendment",
-      "改单", "修改订单", "改SO", "订单修改", "改日期", "改地址",
-      "ubah pesanan", "pinda pesanan", "pindaan",
+      "edit SO", "change order", "amend order", "amendment", "change fabric", "change delivery date", "change address", "SO amendment", "change price", "change the price", "wrong price on order",
+      "改单", "修改订单", "改SO", "订单修改", "改日期", "改地址", "改订单价格", "订单价钱", "改价钱",
+      "tukar harga", "ubah harga", "ubah pesanan", "pinda pesanan", "pindaan",
     ],
     purpose:
       "Changes an existing sales order. Whether you edit directly or must submit a Sales Order Amendment depends on how far the order has gone: drafts and early orders edit directly; processing-locked or PO-covered orders change through an amendment that an approver signs; lines already on a Delivery Order or invoice are frozen.",
@@ -220,14 +220,62 @@ export const SALES_GUIDES: HowtoGuide[] = [
     contact: "Purchaser for product changes, Logistic admin for delivery changes, Sales Director for price changes.",
   },
   {
+    id: "so-price-after-do",
+    kind: "task",
+    title: "Change the price on an order that already has a delivery order or invoice",
+    module: "Sales Order",
+    keywords: [
+      "change price after DO", "price after delivery", "price after invoice", "price already invoiced", "already have DO", "change price on invoice", "edit price DO invoice",
+      "送货后改价", "发票已经开了", "已经开发票", "已经送货", "改发票价钱",
+      "tukar harga lepas DO", "harga salah lepas DO", "harga SO DO invois",
+    ],
+    purpose:
+      "Corrects the unit price or discount of one line after its delivery order was made. The delivery order line, and the invoice raised from it, change with it. Quantity and product stay as delivered. There is no need to cancel the invoice for a price.",
+    prerequisites: [
+      "The line is on an open delivery order.",
+      "That delivery order has no delivery return.",
+      "The order was not invoiced without a delivery order.",
+    ],
+    who: "Staff given this permission, usually sales admin.",
+    permission: SO_PERMISSION + " Plus scm.so.edit_price_after_do (Edit SO line price after DO).",
+    page: "/scm/sales-orders",
+    sidebar: SO_SIDEBAR,
+    fields: [
+      { label: "Unit Price (RM)", required: true, format: "Amount in RM", validation: "Zero or more.", example: "2,890.00" },
+      { label: "Discount (RM)", required: false, format: "Amount in RM for the whole line", validation: "Zero or more, not more than quantity x unit price.", example: "100.00" },
+      { label: "Reason (shown in History)", required: false, format: "Text", validation: "Optional, but write it: it is kept with the change.", example: "Promo price was not keyed in" },
+    ],
+    steps: [
+      { text: `On a computer, open Supply Chain > Sales Order > Sales Orders and double-click the order.`, page: "/scm/sales-orders", highlight: null },
+      { text: `Click "Edit" at the top of the order. The price button only shows while you are editing.`, page: "/scm/sales-orders", highlight: "Edit" },
+      { text: `On the line with the wrong price click the dollar button, "Change price after DO". If it is grey, or says "Override price", you do not have the permission or this line cannot be changed this way: ask sales admin.`, page: "/scm/sales-orders", highlight: "Change price after DO" },
+      { text: `Type the new "Unit Price (RM)" and "Discount (RM)". Check "New amount:" below them.`, page: "/scm/sales-orders", highlight: "Unit Price (RM)" },
+      { text: `Write why in "Reason (shown in History)" and click "Save price".`, page: "/scm/sales-orders", highlight: "Save price" },
+      { text: `If a message says "Delivery Order not updated" or "Invoice not updated", the sales order did save. Open the document it names and check its amount.`, page: "/scm/sales-orders", highlight: null },
+    ],
+    checkBefore: ["The customer agreed to the new price.", "What the customer has paid: a lower price can leave the invoice overpaid, a higher one leaves a balance."],
+    result: ["The sales order line, the delivery order line and the invoice line show the new price, and the invoice total and balance are worked out again.", "The change, the old price and the reason are in the order's History."],
+    warnings: ["Do one line at a time.", "The customer's printed or emailed invoice still has the old amount. Send the new one."],
+    undo: "Do the same again with the old price.",
+    approvals: [],
+    deadlines: [],
+    commonMistakes: [
+      { mistake: "Cancelling the invoice to change a price.", fix: "Not needed when the line is on a delivery order. Use the dollar button on the sales order." },
+      { mistake: "The delivery order has a delivery return.", fix: "The ERP refuses it. Its message says what to do: cancel the return first, then change the price." },
+    ],
+    workedExample: "A sofa line was keyed at RM 2,990.00, the agreed price is RM 2,890.00. Open the order, click Edit, click the dollar button on that line, type 2,890.00, write the reason, Save price. The delivery order and the invoice now show RM 2,890.00.",
+    related: ["so-edit", "si-create", "credit-note"],
+    nextStep: "pdf-print",
+    contact: "Sales admin; accounts for the invoice.",
+  },
+  {
     id: "so-cancel",
     kind: "task",
     title: "Cancel a sales order (cancellation request and approval)",
     module: "Sales Order",
-    keywords: [
-      "cancel SO", "cancel order", "cancellation request", "void order", "discard draft", "customer cancelled",
+    keywords: ["cancel sales order", "cancel a sales order", "cancel SO", "cancel order", "cancellation request", "void order", "discard draft", "customer cancelled",
       "取消订单", "取消SO", "退单", "作废", "删除草稿",
-      "batal pesanan", "pembatalan",
+      "batal pesanan", "pembatalan", "batal SO",
     ],
     purpose:
       "Stops an order the customer no longer wants. A draft is simply discarded. A live order needs a written reason and two approvals from two different people (level 1 Sales Director, level 2 Purchaser) before it is cancelled.",
@@ -283,8 +331,8 @@ export const SALES_GUIDES: HowtoGuide[] = [
     title: "Plan deliveries on the Delivery Planning board",
     module: "Delivery / Transportation",
     keywords: [
-      "delivery planning", "plan delivery", "schedule delivery", "trip", "lorry", "driver", "delivery board", "pending schedule",
-      "送货安排", "排车", "安排送货", "送货计划", "司机", "罗厘",
+      "delivery planning", "deliveries due", "due today", "plan delivery", "schedule delivery", "trip", "lorry", "driver", "delivery board", "pending schedule",
+      "送货安排", "排送货", "排车", "安排送货", "送货计划", "司机", "罗厘",
       "jadual penghantaran", "rancang penghantaran", "lori", "pemandu",
     ],
     purpose:
@@ -340,6 +388,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
     module: "Delivery Order",
     keywords: [
       "delivery order", "DO", "create DO", "transfer to delivery order", "from SO", "deliver goods", "stock out",
+      "SO to DO", "convert SO to DO", "buat DO dari SO", "tukar SO ke DO", "SO 去 DO",
       "送货单", "开DO", "出货", "转DO", "送货",
       "pesanan penghantaran", "nota hantar", "DO baru",
     ],
@@ -402,6 +451,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
     module: "Sales Invoice",
     keywords: [
       "sales invoice", "invoice", "SI", "bill customer", "transfer to sales invoice", "from DO", "e-invoice",
+      "SO to invoice", "convert SO to invoice", "SO 的发票",
       "发票", "开发票", "开单据", "账单", "转发票",
       "invois", "invois jualan", "bil pelanggan",
     ],
@@ -436,7 +486,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
       "Its paid status (Sent, Partially Paid, Paid) follows the payments on it and on the source order automatically.",
     ],
     warnings: [
-      "An issued invoice is frozen: no line changes and no change to invoice date or customer. The correction is Cancel SI, fix, Reopen.",
+      "An issued invoice is frozen: no line changes and no change to invoice date or customer. The correction is Cancel SI, fix, Reopen. A wrong price is the exception: correct it on the sales order (see the guide so-price-after-do).",
       "Issuing posts revenue to the books.",
     ],
     undo: "\"Cancel SI\" on the invoice page reverses the revenue and creates a customer credit; \"Reopen\" brings a cancelled invoice back. Only Finance / invoice editors can do this.",

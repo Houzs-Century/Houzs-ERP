@@ -19,7 +19,7 @@ function reader(): PdfReader {
     "/api/branding": BRANDING,
     "/api/scm/mfg-sales-orders/HC-SO-099001": { ...SO, items: SO.items.map((l) => ({ ...l, photo_urls: null })) },
     "/api/scm/mfg-sales-orders/HC-SO-099001/payments": PAYMENTS,
-    "/api/scm/fabric-tracking": FABRICS,
+    "/api/scm/fabric-tracking/lite": FABRICS,
     [`/api/scm/mfg-purchase-orders/${PO_ID}`]: PO,
     "/api/scm/inventory/warehouses?includeInactive=true": { warehouses: [{ id: "wh-1", code: "WH-KL", location: "Puchong" }] },
     "/api/scm/suppliers/sup-1": { supplier: { id: "sup-1", payment_terms: "NET 30" }, bindings: [] },

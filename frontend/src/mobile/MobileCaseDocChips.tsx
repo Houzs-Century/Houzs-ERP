@@ -5,10 +5,10 @@ import { formatDate } from "../lib/utils";
 import { orderDeliveryOf } from "../vendor/scm/lib/assr/order-delivery";
 import { cellEllipsis } from "./assr-case-fields";
 
-const INK = "#11140f";
-const TEAL_DK = "#0c3f39";
-const GREY = "#9aa093";
-const DIM = "#e3e6e0";
+const INK = "var(--hz-dk-ink, #11140f)";
+const TEAL_DK = "var(--hz-dk-primary-ink, #0c3f39)";
+const GREY = "var(--hz-dk-ink-soft, #9aa093)";
+const DIM = "var(--hz-dk-border, #e3e6e0)";
 const FIELD_BG = "var(--hz-dk-surface-2, #f4f6f3)";
 
 function Chip({ label, value, accent }: { label: string; value: string | null; accent?: boolean }) {

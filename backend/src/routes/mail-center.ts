@@ -1,3 +1,4 @@
+import { noteMailSent } from "../services/mailSendAlarm";
 import { afterReplySent, replyConflict, replyingOn } from "./mail-reply-guard";
 import { afterGrantChange, departmentIdsOf, extraScopeDepartments, departmentMailboxes, isInManagement, LEVEL_NAME, recordAccessChange } from "../lib/mail-access";
 import { Hono } from "hono";
@@ -5,7 +6,7 @@ import type { Context } from "hono";
 import type { Env } from "../types";
 import type { AuthUser } from "../services/auth";
 import { hasPermission } from "../services/permissions";
-import { recipientList, sendEmail } from "../services/email";
+import { isQuotaRefusal, recipientList, sendEmail } from "../services/email";
 import { senderFrom } from "../lib/mail-sender";
 import { getBranding, getBrandingForCompany } from "../services/branding";
 import { toStoredMailAttachments, validateMailAttachments } from "../lib/mail-attachments";
@@ -482,7 +483,7 @@ function rowToMessage(r: MessageRow) {
     sentByUserId: r.sent_by_user_id ?? undefined,
     sentByName: r.sent_by_name ?? undefined,
     createdAt: r.created_at ?? "",
-    deliveryStatus: deliveryStatus(r.outbox_status ?? null, r.delivery_status ?? null),
+    deliveryStatus: deliveryStatus(r.outbox_status ?? null, r.delivery_status ?? null, r.outbox_error ?? null),
     deliveryReason: failureReason(r.outbox_status ?? null, r.outbox_error ?? null),
     skippedAttachments: parseSkippedAttachments(r.skipped_attachments),
   };
@@ -678,7 +679,7 @@ export async function ownAliasFor(
   }
 }
 
-async function canSendFrom(
+export async function canSendFrom(
   c: Context<{ Bindings: Env }>,
   scope: { isAdmin: boolean; addresses: string[] },
   fromAddress: string,
@@ -1047,7 +1048,6 @@ app.get("/outbox", async (c) => {
       .bind(...binds, limit, offset)
       .all<OutboxRow>();
 
-    const admin = isMailAdmin(c.get("user"));
     const rows = (res.results ?? []).map((r) => ({
       id: r.id,
       toAddress: r.to_address ?? "",
@@ -1057,7 +1057,7 @@ app.get("/outbox", async (c) => {
       lastError: r.last_error ?? null,
       sentAt: r.sent_at ?? null,
       createdAt: r.created_at ?? "",
-      snippet: admin ? outboxSnippet(r.body_text, r.body_html) : maskLoginLinks(outboxSnippet(r.body_text, r.body_html)),
+      snippet: maskLoginLinks(outboxSnippet(r.body_text, r.body_html)),
       attachmentNames: [] as string[],
     }));
 
@@ -1103,8 +1103,8 @@ app.get("/outbox/:id", async (c) => {
       lastError: r.last_error ?? null,
       sentAt: r.sent_at ?? null,
       createdAt: r.created_at ?? "",
-      bodyText: isMailAdmin(c.get("user")) ? r.body_text ?? "" : maskLoginLinks(r.body_text),
-      bodyHtml: isMailAdmin(c.get("user")) ? r.body_html ?? "" : maskLoginLinks(r.body_html),
+      bodyText: maskLoginLinks(r.body_text),
+      bodyHtml: maskLoginLinks(r.body_html),
       attachmentNames: [] as string[],
     });
   } catch (e) {
@@ -1852,6 +1852,7 @@ app.post("/threads/:id/reply", async (c) => {
     companyId: activeCompanyId(c) ?? null,
   });
   await storeAttachments(c.env.DB, c.env, messageId, toStoredMailAttachments(attachments));
+  await noteMailSent(c.env, c.get("user"));
 
   await c.env.DB.prepare(
     `UPDATE email_threads
@@ -1865,7 +1866,7 @@ app.post("/threads/:id/reply", async (c) => {
   if (scope.userId != null) await setThreadRead(c.env.DB, id, scope.userId, true);
   await afterReplySent(c, id, thread.assigned_to_user_id ?? null, userId, fromName);
   if (ackPeople.length) await requestAcks(c.env, messageId, ackPeople, { subject, senderName: fromName });
-  return c.json({ ok: true, messageId, queued: result.status !== "sent" });
+  return c.json({ ok: true, messageId, queued: result.status !== "sent", limitReached: isQuotaRefusal(result.reason ?? null) });
 });
 
 app.post("/compose", async (c) => {
@@ -1992,9 +1993,10 @@ app.post("/compose", async (c) => {
     companyId: companyId ?? null,
   });
   await storeAttachments(c.env.DB, c.env, messageId, toStoredMailAttachments(attachments));
+  await noteMailSent(c.env, c.get("user"));
 
   if (ackPeople.length) await requestAcks(c.env, messageId, ackPeople, { subject, senderName: fromName });
-  return c.json({ ok: true, threadId, messageId, queued: result.status !== "sent" }, 201);
+  return c.json({ ok: true, threadId, messageId, queued: result.status !== "sent", limitReached: isQuotaRefusal(result.reason ?? null) }, 201);
 });
 
 app.patch("/threads/:id", async (c) => {

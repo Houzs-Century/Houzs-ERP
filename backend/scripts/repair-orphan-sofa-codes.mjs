@@ -52,6 +52,7 @@ import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
 import { SOFA_MODEL_ALIAS } from './lib/parse-sofa.mjs';
 import { aliasedCode } from './lib/catalog-code-guard.mjs';
+import { detail } from "./lib/public-log-rows.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DSN = process.env.DATABASE_URL;
@@ -193,7 +194,7 @@ async function main() {
   note(`\n=== autocount-erp-mapping-1561.csv vs the catalog ===`);
   note(`  ${csv.length} mapping row(s); ${csvBad.length} point at an ERP code company ${CO} does not carry`);
   for (const r of csvBad.slice(0, 60)) {
-    note(`    ${r.acCode.padEnd(34)} -> ${r.erpCode.padEnd(24)} [${r.cat || '-'}]${r.alias ? `  (alias says ${r.alias})` : ''}`);
+    detail(`    ${r.acCode.padEnd(34)} -> ${r.erpCode.padEnd(24)} [${r.cat || '-'}]${r.alias ? `  (alias says ${r.alias})` : ''}`);
   }
   if (csvBad.length > 60) note(`    ... and ${csvBad.length - 60} more`);
 
@@ -230,9 +231,9 @@ async function main() {
 
   note('\n=== EXACTLY WHICH ROWS, AND WHAT THEY BECOME ===');
   for (const r of fix) {
-    note(`  ${r.arm.padEnd(3)} ${r.id}  ${String(r.item_code).padEnd(16)} -> ${String(r.target).padEnd(16)} (${r.targetName ?? '-'} / ${r.targetStatus ?? '-'})`);
+    detail(`  ${r.arm.padEnd(3)} ${r.id}  ${String(r.item_code).padEnd(16)} -> ${String(r.target).padEnd(16)} (${r.targetName ?? '-'} / ${r.targetStatus ?? '-'})`);
     const stays = (guarded.get(r.arm) ?? []).map((c) => `${c}=${JSON.stringify(r[c] ?? null)}`).join(' ');
-    note(`        STAYS: ${stays || '(this table carries none of the guarded columns)'}`);
+    detail(`        STAYS: ${stays || '(this table carries none of the guarded columns)'}`);
   }
   for (const r of refuse) bad(`  ${r.arm.padEnd(3)} ${r.id}  ${String(r.item_code).padEnd(16)} REFUSED — ${r.why}`);
   note(`\n  repairable: ${fix.length}   refused: ${refuse.length}`);
@@ -269,7 +270,7 @@ async function main() {
       `UPDATE ${r.t} SET item_code = $2 WHERE id = $1 AND upper(item_code) = upper($3) RETURNING id::text AS id`,
       [r.id, r.target, r.item_code]);
     wrote += back.length;
-    note(`  ${back.length ? 'OK  ' : 'SKIP'} ${r.arm} ${r.id} ${r.item_code} -> ${r.target}`);
+    detail(`  ${back.length ? 'OK  ' : 'SKIP'} ${r.arm} ${r.id} ${r.item_code} -> ${r.target}`);
   }
   note(`  written: ${wrote} of ${fix.length}`);
 
@@ -299,7 +300,7 @@ async function main() {
         wrong++;
         bad(`  ${r.arm} ${r.id}: item_code="${row?.item_code}" product=${JSON.stringify(row?.product ?? null)}${moved.length ? ` CHANGED ${moved.map((c) => `${c}: ${JSON.stringify(r[c])} -> ${JSON.stringify(row[c])}`).join(', ')}` : ''}`);
       } else {
-        note(`  ${r.arm} ${r.id}: item_code "${row.item_code}" resolves to "${row.product}"; unchanged — ${cols.map((c) => `${c}=${JSON.stringify(row[c] ?? null)}`).join(' ') || '(no guarded column on this table)'}`);
+        detail(`  ${r.arm} ${r.id}: item_code "${row.item_code}" resolves to "${row.product}"; unchanged — ${cols.map((c) => `${c}=${JSON.stringify(row[c] ?? null)}`).join(' ') || '(no guarded column on this table)'}`);
       }
     }
     /* (3) And the schema-wide sweep again: what is left must be exactly the

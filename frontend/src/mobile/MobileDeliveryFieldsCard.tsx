@@ -230,8 +230,8 @@ export function DeliveryFieldsCard({
   };
   const hintStyle: CSSProperties = {
     background: "rgba(232, 107, 58, 0.06)",
-    border: "1px solid #e86b3a",
-    color: "#8a3d15",
+    border: "1px solid var(--hz-dk-err, #e86b3a)",
+    color: "var(--hz-dk-accent, #8a3d15)",
     padding: "8px 10px",
     borderRadius: 9,
     fontSize: 11.5,
@@ -305,7 +305,7 @@ export function DeliveryFieldsCard({
                   marginTop: 4,
                   fontSize: 11,
                   lineHeight: 1.45,
-                  color: "#8a3d15",
+                  color: "var(--hz-dk-accent, #8a3d15)",
                 }}
               >
                 Order is locked — saving a change here raises an SO Amendment for
@@ -333,7 +333,7 @@ export function DeliveryFieldsCard({
                   type="checkbox"
                   checked={form.timeConfirmed}
                   onChange={(e) => set("timeConfirmed", e.target.checked)}
-                  style={{ width: 18, height: 18, accentColor: "#16695f" }}
+                  style={{ width: 18, height: 18, accentColor: "var(--hz-dk-primary, #16695f)" }}
                 />
                 <span style={{ fontSize: 12.5, color: "var(--ink2)" }}>Time confirmed with customer</span>
               </label>

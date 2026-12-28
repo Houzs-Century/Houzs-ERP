@@ -1,3 +1,4 @@
+import { devicePassFor, rememberDevice } from "./devicePass";
 import {
   createContext,
   useCallback,
@@ -20,7 +21,7 @@ import { clearAllScmHandoffs } from "../lib/scmHandoffStorage";
 import { writeRememberedEmail } from "../lib/rememberedEmail";
 import { hydrateTableLayouts } from "../lib/tableLayouts";
 import { headStartFailed } from "../lib/lazyPage";
-import { forgetNativeSession, rememberNativeSession } from "../lib/nativeSession";
+import { forgetNativeSession, inPhoneApp, rememberNativeSession } from "../lib/nativeSession";
 
 function storeSessionPass(res: unknown, persistent?: boolean): void {
   const sp = (res as { session_pass?: string } | null)?.session_pass;
@@ -52,7 +53,7 @@ export type LoginResult = { kind: "ok" } | { kind: "totp"; challenge: string };
 
 interface AuthContextValue extends AuthState {
   login: (email: string, password: string, remember?: boolean) => Promise<LoginResult>;
-  pinLogin: (login: string, pin: string) => Promise<LoginResult>;
+  pinLogin: (login: string, pin: string, remember: boolean) => Promise<LoginResult>;
   verifyTotpLogin: (challenge: string, code: string, remember?: boolean) => Promise<void>;
   logout: () => Promise<void>;
   bootstrap: (email: string, name: string, password: string) => Promise<void>;
@@ -184,8 +185,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // the device stays signed in; unticked keeps the fixed 7-day session.
         // It used to be a client-only choice between localStorage and
         // sessionStorage, which is why everyone was signed out weekly.
-        { email, password, remember },
+        { email, password, remember, app: inPhoneApp(), device: devicePassFor(email) },
       );
+      rememberDevice(res);
       try {
         writeRememberedEmail(remember ? email : null);
       } catch { }
@@ -205,15 +207,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const pinLogin = useCallback(
-    async (login: string, pin: string): Promise<LoginResult> => {
+    async (login: string, pin: string, remember: boolean): Promise<LoginResult> => {
       const res = await api.post<{ token?: string; totp_required?: boolean; challenge?: string }>(
         "/api/auth/pin-login",
-        { login, pin },
+        { login, pin, remember },
       );
       if (res.totp_required && res.challenge) return { kind: "totp", challenge: res.challenge };
       resetSessionCaches();
-      tokenStore.set(res.token!, true);
-      storeSessionPass(res, true);
+      tokenStore.set(res.token!, remember);
+      storeSessionPass(res, remember);
       void registerNativePush();
       await fetchMe();
       await fetchStatus();
@@ -228,6 +230,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         challenge,
         code,
       });
+      rememberDevice(res);
       resetSessionCaches();
       tokenStore.set(res.token, remember);
       storeSessionPass(res, remember);
@@ -261,6 +264,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         name,
         password,
       });
+      rememberDevice(res);
       resetSessionCaches();
       tokenStore.set(res.token);
       storeSessionPass(res);
@@ -338,8 +342,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const persistent = authTokenIsPersistent();
       const res = await api.post<{ ok: boolean; token?: string; session_pass?: string }>(
         "/api/auth/me/password",
-        { current, next, remember: persistent },
+        { current, next, remember: persistent, app: inPhoneApp() },
       );
+      rememberDevice(res);
       if (res.token) {
         resetSessionCaches();
         tokenStore.set(res.token, persistent);

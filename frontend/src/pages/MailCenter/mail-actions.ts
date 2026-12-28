@@ -317,6 +317,14 @@ export function fetchOutboxDetail(id: string): Promise<OutboxDetail> {
   );
 }
 
+export function fetchResendCheck(id: string): Promise<{ canResend: boolean; reason: string | null }> {
+  return api.get(`/api/mail-center/outbox/${encodeURIComponent(id)}/resend`);
+}
+
+export function resendOutbox(id: string): Promise<unknown> {
+  return api.post(`/api/mail-center/outbox/${encodeURIComponent(id)}/resend`, {});
+}
+
 export function setScopeLevel(
   userId: number,
   level: MailScopeLevel,

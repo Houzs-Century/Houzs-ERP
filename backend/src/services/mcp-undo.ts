@@ -1,5 +1,6 @@
 import type { Env } from "../types";
 import type { AuthUser } from "./auth";
+import { fieldText } from "../../../shared/src/lib/ai-approval-words";
 import { AI_CONNECTOR_VIA } from "./audit-session";
 import { readRecord } from "./mcp-current-value";
 import { matchRoute, routeClosed, type CatalogRoute } from "./mcp-route-catalog";
@@ -219,10 +220,10 @@ export async function proposeUndo(db: Db, deps: RouteWriteDeps, id: string, now 
   const off = switchRefusal(hit.route, sw.master, sw.modules, call);
   if (off) return { ok: false, status: 403, text: `Cannot undo: ${off}` };
   const cur = await readRecord(deps.read, hit.route, plan.beforePath, body, plan.company);
-  if (!cur.ok) return { ok: false, status: cur.status === 404 ? 404 : 409, text: `Cannot undo: the record could not be read as you (HTTP ${cur.status}).` };
+  if (!cur.ok) return { ok: false, status: cur.status === 404 ? 404 : 409, text: `Cannot undo: the record could not be read as you.` };
   const moved = plan.fields.filter((f) => !sameValue(fieldValue(cur.value, f.key), f.after));
   if (moved.length) {
-    const what = moved.map((f) => `${f.key}: the AI left ${show(f.after)}, now ${show(fieldValue(cur.value, f.key))}`).join("; ");
+    const what = moved.map((f) => `${fieldText(f.key)}: the AI left ${show(f.after)}, now ${show(fieldValue(cur.value, f.key))}`).join("; ");
     return { ok: false, status: 409, text: `Cannot undo: the record was changed after the AI's change (${what}). Change it in the ERP.` };
   }
   let filed = "";

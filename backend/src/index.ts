@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
+import { servedFiles } from "./middleware/servedFiles";
+import { withStagingFiles } from "./middleware/stagingFiles";
 import { pollEtag, POLLED_LIST_PATHS } from "./middleware/pollEtag";
 import type { Env, ScanQueueMessage } from "./types";
 import { GIT_SHA, resolveBuildSha } from "./build-info";
@@ -12,6 +14,7 @@ import scmApp from "./scm";
 import { publicScmImages } from "./scm/routes/public-images";
 import { idempotency } from "./middleware/idempotency";
 import { requestLog } from "./middleware/requestLog";
+import { watchOutsideCalls } from "./lib/outside-calls";
 import { captureError, describeErrorForLog } from "./services/errorTracking";
 import assr from "./routes/assr";
 import logs from "./routes/logs";
@@ -21,9 +24,12 @@ import systemHealthRoutes from "./routes/systemHealth";
 import aiUsageRoutes from "./routes/aiUsage";
 import ocrDashboardRoutes from "./routes/ocrDashboard";
 import clientErrors from "./routes/clientErrors";
+import pageSpeed from "./routes/pageSpeed";
 import udf from "./routes/udf";
 import authRoutes from "./routes/auth";
 import totpRoutes from "./routes/totp";
+import fullAccessGranter from "./routes/fullAccessGranter";
+import userInviteLinks from "./routes/userInviteLinks";
 import users from "./routes/users";
 import fieldPinAdmin from "./routes/fieldPinAdmin";
 import roles from "./routes/roles";
@@ -61,6 +67,8 @@ import { posAdmin } from "./routes/pos-admin";
 import { hr as hrEmployees } from "./routes/hr";
 import { hrAttendance } from "./routes/hr-attendance";
 import { hrLabor } from "./routes/hr-labor";
+import { hrLateDays } from "./routes/hr-late-days";
+import { hrOvertime } from "./routes/hr-overtime";
 import { hrPayroll } from "./routes/hr-payroll";
 import { hrTripPay } from "./routes/hr-trip-pay";
 import { hrKpi } from "./routes/hr-kpi";
@@ -105,6 +113,7 @@ import portal from "./routes/portal";
 import supplierPortal from "./routes/supplierPortal";
 import threeplPortal from "./routes/threeplPortal";
 import mailCenter from "./routes/mail-center";
+import mailResend from "./routes/mail-resend";
 import mailUnassigned from "./routes/mail-unassigned";
 import mailAliases from "./routes/mail-aliases";
 import mailInbound from "./routes/mail-inbound";
@@ -127,6 +136,8 @@ import { runScheduledConnectSync } from "./scm/lib/connect-contact-sync";
 import { pushVenturePortalCatalogue } from "./scm/lib/venture-portal-catalogue";
 import { applyDueUpgradePrices } from "./scm/lib/upgrade-prices";
 import { pushVenturePortalAttendance } from "./scm/lib/venture-portal-attendance";
+import { pushVenturePortalCommission } from "./scm/lib/venture-portal-commission";
+import { pushVenturePortalRetail } from "./scm/lib/venture-portal-retail";
 import { venturePortalKick } from "./scm/lib/venture-portal-kick";
 import { reconcilePendingFairs } from "./scm/lib/fair-reconcile";
 import { claimReportedOrders } from "./scm/lib/fair-claim";
@@ -155,6 +166,8 @@ import assistant from "./routes/assistant";
 import { caseTrack } from "./middleware/caseTrack";
 import { supplierTrack } from "./middleware/supplierTrack";
 import { dbInject, withPgDb } from "./middleware/db";
+import { noticeDecided } from "./middleware/noticeDecided";
+import { storeReviewDemoOnly, storeReviewGate } from "./services/storeReviewGate";
 import { companyContext } from "./middleware/companyContext";
 import { publicDoScan } from "./routes/publicDoScan";
 import { printPreviewUpload, publicPrintPreview, sweepExpiredPrintPreviews } from "./routes/printPreview";
@@ -179,7 +192,6 @@ import { runAssrAlerts, runAssrDailyDigest } from "./services/assrAlerts";
 import { runWeeklyServiceCaseStatus } from "./services/assrWeeklyStatus";
 import { runOverdueEscalation } from "./services/announcementEscalation";
 import { runScheduledLeadTimeActivations } from "./services/assrLeadTime";
-import { runProjectDueReminders } from "./services/projectReminders";
 import { runPosAlerts } from "./services/posAlerts";
 import { distillAllSalespersonRules, warmCatalogCacheForCron, processScanQueueMessage, processDistillQueueMessage } from "./scm/routes/scan-so";
 import { processAiReadQueueMessage } from "./scm/lib/ai-read-runners";
@@ -204,9 +216,10 @@ import { runDoMirrorSync } from "./services/doMirror";
 import { runPOPull, runPODocsPull } from "./services/po";
 import { runSOSnapshot, runPOSnapshot } from "./services/acSnapshot";
 import { isAutoCountSyncDisabled } from "./services/autocount";
-import { jobTracker, purgeOldJobRuns } from "./services/jobRuns";
+import { jobTracker, markStaleJobRuns, purgeOldJobRuns } from "./services/jobRuns";
 import { pruneFailedLogins } from "./services/failedLogins";
 import { bustProjectOverviewOnWrite } from "./routes/lib/project-overview-bust";
+import { healthDb } from "./services/healthDb";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -268,7 +281,9 @@ app.use(
   }),
 );
 
+app.use("*", servedFiles);
 app.use("*", dbInject);
+app.use("*", storeReviewGate);
 
 app.get("/", (c) => c.json({ ok: true, service: "autocount-sync-api" }));
 // `sha` is the commit this Worker was built from — the deploy-watchdog compares
@@ -294,6 +309,7 @@ app.get("/health", (c) => {
     rest_key_ref: claims.ref,
   });
 });
+app.get("/health/db", healthDb);
 
 app.route("/api/auth", authRoutes);
 app.route("/api/mcp/brief", mcpBriefPublic);
@@ -352,6 +368,7 @@ app.route("/api/public/print-preview", publicPrintPreview);
 app.use("/api/*", auth);
 
 app.use("/api/*", companyContext);
+app.use("/api/*", storeReviewDemoOnly);
 
 app.use("/api/*", idempotency);
 
@@ -360,6 +377,7 @@ for (const path of POLLED_LIST_PATHS) app.use(path, pollEtag);
 app.route("/api/connect/payments", connectPayments);
 app.route("/api/print-preview", printPreviewUpload);
 
+app.use("/api/assr/*", noticeDecided);
 app.use("/api/assr/*", inboxBustAfterWrite);
 app.use("/api/projects/*", inboxBustAfterWrite);
 app.use("/api/projects/*", venturePortalKick());
@@ -374,8 +392,11 @@ app.route("/api/admin/health", systemHealthRoutes);
 app.route("/api/admin/ai-usage", aiUsageRoutes);
 app.route("/api/admin/ocr", ocrDashboardRoutes);
 app.route("/api/client-errors", clientErrors);
+app.route("/api/page-speed", pageSpeed);
 app.route("/api/udf", udf);
 app.route("/api/totp", totpRoutes);
+app.route("/api/users", fullAccessGranter);
+app.route("/api/users", userInviteLinks);
 app.route("/api/users", users);
 app.route("/api/field-pin", fieldPinAdmin);
 app.route("/api/roles", roles);
@@ -409,6 +430,7 @@ setFleetDayDispatch((c, req) => {
 
 app.route("/api/push", pushDevices);
 app.route("/api/it-support", itSupport);
+app.use("/api/mcp-admin/*", noticeDecided);
 app.route("/api/mcp-admin/wrong-answers", mcpWrongAnswers);
 app.route("/api/mcp-admin", mcpAdminRoutes);
 app.route("/api/record-reads", mcpRecordReads);
@@ -445,21 +467,26 @@ app.route("/api/pos-admin", posAdmin);
 // everything; a narrow hr.attendance.read reaches only the Attendance reads
 // (default-deny, see requireHrRead). Every write checks hr.employees.manage
 // inside. Salaries, so not under the SCM umbrella.
+app.use("/api/hr/*", noticeDecided);
 app.use("/api/hr/*", requireHrRead);
 app.route("/api/hr", hrEmployees);
 app.route("/api/hr", hrAttendance);
 app.route("/api/hr", hrLabor);
+app.route("/api/hr", hrLateDays);
+app.route("/api/hr", hrOvertime);
 app.route("/api/hr", hrPayroll);
 app.route("/api/hr", hrTripPay);
 app.route("/api/hr", hrKpi);
 app.route("/api/hr", hrShifts);
 // The phone punch clock (HC-0125): any signed-in account, answered only for
 // the employee linked to it, so NOT behind the hr.employees.* gate above.
+app.use("/api/attendance/*", noticeDecided);
 app.route("/api/attendance", attendance);
 app.route("/api/sales", sales);
 app.route("/api/finance", finance);
 app.route("/api/stockitems", stockItems);
 app.route("/api/fleet", fleet);
+app.use("/api/fleet-maintenance/*", noticeDecided);
 app.route("/api/fleet-maintenance", fleetWorkOrderPhotos);
 app.route("/api/fleet-maintenance", fleetPlanService);
 app.route("/api/fleet-maintenance", fleetOffRoad);
@@ -470,6 +497,7 @@ app.route("/api/settings", settings);
 app.route("/api/branding", branding);
 app.route("/api/inbox", inbox);
 app.route("/api/mail-center", mailAcks);
+app.route("/api/mail-center", mailResend);
 app.route("/api/mail-center", mailAccessLog);
 app.route("/api/mail-center", mailDeptSummary);
 app.route("/api/mail-center", mailReplyGuard);
@@ -479,6 +507,7 @@ app.route("/api/mail-center", mailSenders);
 app.route("/api/mail-center", mailUnassigned);
 app.route("/api/mail-center", mailAliases);
 app.route("/api/mail-center", mailCenter);
+app.use("/api/announcements/*", noticeDecided);
 app.route("/api/announcements", announcements);
 app.route("/api/announcements", announcementReceipts);
 app.route("/api/announcements", announcementApproval);
@@ -489,6 +518,7 @@ app.route("/api/projects-print", projectsPrint);
 app.route("/api/search", search);
 app.route("/api/assr-print", assrPrint);
 
+app.use("/api/scm/*", noticeDecided);
 app.use("/api/scm/*", requireScmAccess);
 app.route("/api/scm", scmApp);
 
@@ -546,9 +576,13 @@ setMcpApp(app as unknown as Parameters<typeof setMcpApp>[0]);
 export { app };
 
 export default {
-  fetch: app.fetch,
+  fetch: (request: Request, env: Env, ctx: ExecutionContext) => {
+    watchOutsideCalls(env);
+    return app.fetch(request, withStagingFiles(env), ctx);
+  },
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    env = withPgDb(env);
+    watchOutsideCalls(env);
+    env = withPgDb(withStagingFiles(env));
     const track = jobTracker(env);
     if (event.cron === "* * * * *") {
       ctx.waitUntil(
@@ -663,20 +697,48 @@ export default {
         })
         .catch((e) => console.error("[cron vp-catalogue]", e));
       ctx.waitUntil(vpCatalogue);
+      const vpAttendance = vpCatalogue
+        .then(() => pushVenturePortalAttendance(env, { force: false }))
+        .then((r) => {
+          if (
+            r.skipped === "attendance_url_unknown"
+            || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
+          ) {
+            console.error(`[cron vp-attendance] FAILED ${JSON.stringify(r)}`);
+          } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
+            console.log(`[cron vp-attendance] ${JSON.stringify(r)}`);
+          }
+        })
+        .catch((e) => console.error("[cron vp-attendance]", e));
+      ctx.waitUntil(vpAttendance);
+      const vpCommission = vpAttendance
+        .then(() => pushVenturePortalCommission(env, { force: false }))
+        .then((r) => {
+          if (
+            r.skipped === "commission_url_unknown"
+            || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
+          ) {
+            console.error(`[cron vp-commission] FAILED ${JSON.stringify(r)}`);
+          } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
+            console.log(`[cron vp-commission] ${JSON.stringify(r)}`);
+          }
+        })
+        .catch((e) => console.error("[cron vp-commission]", e));
+      ctx.waitUntil(vpCommission);
       ctx.waitUntil(
-        vpCatalogue
-          .then(() => pushVenturePortalAttendance(env, { force: false }))
+        vpCommission
+          .then(() => pushVenturePortalRetail(env))
           .then((r) => {
             if (
-              r.skipped === "attendance_url_unknown"
+              r.skipped === "retail_url_unknown"
               || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
             ) {
-              console.error(`[cron vp-attendance] FAILED ${JSON.stringify(r)}`);
+              console.error(`[cron vp-retail] FAILED ${JSON.stringify(r)}`);
             } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
-              console.log(`[cron vp-attendance] ${JSON.stringify(r)}`);
+              console.log(`[cron vp-retail] ${JSON.stringify(r)}`);
             }
           })
-          .catch((e) => console.error("[cron vp-attendance]", e))
+          .catch((e) => console.error("[cron vp-retail]", e))
       );
       ctx.waitUntil(
         track("ac-relink-sweep", () => relinkHeldBackSweep(env))
@@ -808,8 +870,8 @@ export default {
       ctx.waitUntil(
         runPosAlerts(env)
           .then((r) => {
-            if (r.opened || r.resolved || r.emailed || r.summaries || r.errors)
-              console.log(`[cron pos-alerts] opened=${r.opened} resolved=${r.resolved} emailed=${r.emailed} summaries=${r.summaries} errors=${r.errors}`);
+            if (r.opened || r.resolved || r.told || r.summaries || r.errors)
+              console.log(`[cron pos-alerts] opened=${r.opened} resolved=${r.resolved} told=${r.told} summaries=${r.summaries} errors=${r.errors}`);
           })
           .catch((e) => console.error("[cron pos-alerts]", e))
       );
@@ -822,6 +884,16 @@ export default {
           )
           .catch((e) => console.error("[cron assr-alerts]", e))
       );
+      {
+        const h = new Date(event.scheduledTime).getUTCHours();
+        if (h === 2) {
+          ctx.waitUntil(
+            track("assr-digest", () => runAssrDailyDigest(env))
+              .then((r) => console.log(`[cron assr-digest] sent=${r.recipients} cases=${r.cases}`))
+              .catch((e) => console.error("[cron assr-digest]", e))
+          );
+        }
+      }
       ctx.waitUntil(
         track("ann-escalation", () => runOverdueEscalation(env))
           .then((r) => {
@@ -948,27 +1020,6 @@ export default {
           .then((r) => console.log(r ? `[cron ai-usage-hub] sent ${r.days} day(s), ${r.rows} row(s)` : "[cron ai-usage-hub] not set up"))
           .catch((e) => console.error("[cron ai-usage-hub]", e))
       );
-      if (!isAutoCountSyncDisabled(env)) {
-        ctx.waitUntil(
-          track("do-mirror", () => runDoMirrorSync(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron do-mirror] ${r.message}`))
-            .catch((e) => console.error("[cron do-mirror]", e))
-        );
-        ctx.waitUntil(
-          track("po-docs-pull", () => runPODocsPull(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron po-docs-pull] ${r.message}`))
-            .then(() => track("po-pull", () => runPOPull(env, "SCHEDULED")))
-            .then((r) => console.log(`[cron po-pull] ${r.message}`))
-            .catch((e) => console.error("[cron po-pull]", e))
-        );
-        ctx.waitUntil(
-          track("ac-snapshot-so", () => runSOSnapshot(env, "SCHEDULED"))
-            .then((r) => console.log(`[cron ac-snapshot-so] ${r.message}`))
-            .then(() => track("ac-snapshot-po", () => runPOSnapshot(env, "SCHEDULED")))
-            .then((r) => console.log(`[cron ac-snapshot-po] ${r.message}`))
-            .catch((e) => console.error("[cron ac-snapshot]", e))
-        );
-      }
       // Trade finance repayments due today or overdue (owner 2026-12-17: 日期到的时候会跳提醒，
       // 要去做 PV): one bell note per company to whoever makes payment vouchers.
       ctx.waitUntil(
@@ -982,11 +1033,6 @@ export default {
           const failed = outcomes.filter((o) => o.error !== null);
           if (failed.length > 0) throw new Error(failed.map((o) => `company ${o.companyId}: ${o.error}`).join("; "));
         }).catch((e) => console.error("[cron tf-due-reminders]", e)),
-      );
-      ctx.waitUntil(
-        track("assr-digest", () => runAssrDailyDigest(env))
-          .then((r) => console.log(`[cron assr-digest] sent=${r.recipients} cases=${r.cases}`))
-          .catch((e) => console.error("[cron assr-digest]", e))
       );
       // Weekly Service Case status update to customers (owner 2026-11-02; moved
       // Friday -> Monday 2026-11-03). This 02:00 UTC slot is 10:00 MYT; gate to
@@ -1003,21 +1049,10 @@ export default {
         );
       }
       ctx.waitUntil(
-        track("proj-reminders", () => runProjectDueReminders(env))
-          .then((r) =>
-            console.log(
-              `[cron proj-reminders] ${r.items} item(s) across ${r.recipients} recipient(s), ${r.sent} email(s) sent`
-            )
-          )
-          .catch((e) => console.error("[cron proj-reminders]", e))
-      );
-      ctx.waitUntil(
         track("client-errors", () => runClientErrorDigest(env))
           .then((r) => {
-            if (r.errors || r.purged)
-              console.log(
-                `[cron client-errors] sent=${r.sent} errors=${r.errors} occurrences=${r.occurrences} purged=${r.purged}`
-              );
+            if (r.occurrences || r.purged)
+              console.log(`[cron client-errors] told=${r.told} occurrences=${r.occurrences} purged=${r.purged}`);
           })
           .catch((e) => console.error("[cron client-errors]", e))
       );
@@ -1042,6 +1077,13 @@ export default {
           ).run();
           console.log("[cron ar-aging-refresh] refreshed scm.mv_ar_aging");
         }).catch((e) => console.error("[cron ar-aging-refresh]", e)),
+      );
+      ctx.waitUntil(
+        track("job-runs-sweep", () => markStaleJobRuns(env))
+          .then((n) => {
+            if (n) console.log(`[cron job-runs-sweep] marked ${n} unfinished run(s) as failed`);
+          })
+          .catch((e) => console.error("[cron job-runs-sweep]", e)),
       );
       ctx.waitUntil(
         track("job-runs-retention", () => purgeOldJobRuns(env))
@@ -1206,7 +1248,8 @@ export default {
     }
   },
   async queue(batch: MessageBatch<ScanQueueMessage>, env: Env, _ctx: ExecutionContext) {
-    env = withPgDb(env);
+    watchOutsideCalls(env);
+    env = withPgDb(withStagingFiles(env));
     for (const msg of batch.messages) {
       const body = msg.body;
       if (body && "distill" in body) {

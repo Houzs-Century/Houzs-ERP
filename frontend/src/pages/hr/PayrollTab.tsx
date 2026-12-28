@@ -20,6 +20,7 @@ import { errText, ghostBtn, primaryBtn } from "../pos-admin/posAdminUi";
 import { hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { HrTablePage, Person, Tag, mask, type HrCol, type HrStat } from "./HrTablePage";
 import { HR, usePayroll, type Payslip } from "./hrApi";
+import { LateDaysSection } from "./LateDaysSection";
 import { generatePayslipPdf } from "./payslipPdf";
 
 const h2 = (n: number) => String(Math.round(n * 100) / 100);
@@ -117,12 +118,12 @@ export function PayrollTab() {
         toolbarExtra={<input type="month" value={period} max={today.slice(0, 7)} onChange={(e) => e.target.value && setPeriod(e.target.value)} className="h-8 rounded-md border border-border bg-surface-2 px-2 text-[12px] text-ink focus:border-primary focus:outline-none" aria-label="Month" />}
         footer={(show) => <>Net payable <span className="font-money font-semibold text-ink">{m(net, show)}</span>{review > 0 ? ` · ${review} need review` : ""}</>}
       />
-      {open && <SlipDrawer slip={open} projected={!!d?.projected} onClose={() => setOpen(null)} />}
+      {open && <SlipDrawer slip={slips.find((s) => s.employeeId === open.employeeId) ?? open} projected={!!d?.projected} onClose={() => setOpen(null)} onAdjusted={q.reload} />}
     </>
   );
 }
 
-function SlipDrawer({ slip: s, projected, onClose }: { slip: Payslip; projected: boolean; onClose: () => void }) {
+function SlipDrawer({ slip: s, projected, onClose, onAdjusted }: { slip: Payslip; projected: boolean; onClose: () => void; onAdjusted: () => void }) {
   const line = (label: string, value: string, tone?: "neg" | "bold") => (
     <div className={`flex justify-between py-0.5 text-[12px] ${tone === "bold" ? "font-semibold" : ""}`}>
       <span className="text-ink-secondary">{label}</span>
@@ -152,7 +153,9 @@ function SlipDrawer({ slip: s, projected, onClose }: { slip: Payslip; projected:
           {s.otWeekdayPaySen > 0 && line(`OT weekday ${h2(s.otWeekdayHours)} h`, fmtSen(s.otWeekdayPaySen))}
           {s.otSundayPaySen > 0 && line(`OT Sunday ${h2(s.otSundayHours)} h`, fmtSen(s.otSundayPaySen))}
           {s.otHolidayPaySen > 0 && line(`OT public holiday ${h2(s.otHolidayHours)} h`, fmtSen(s.otHolidayPaySen))}
-          {s.detail.trip?.commission.lines.map((l) => line(`Commission ${fmtSen(l.baseSen)} x ${(l.rateBps / 100).toFixed(2)}%`, fmtSen(l.amountSen)))}
+          {s.detail.trip?.commission.setByHr
+            ? line("Commission (set by HR)", fmtSen(s.detail.trip.commission.amountSen))
+            : s.detail.trip?.commission.lines.map((l) => line(`Commission ${fmtSen(l.baseSen)} x ${(l.rateBps / 100).toFixed(2)}%`, fmtSen(l.amountSen)))}
           {s.detail.trip?.lines.map((l) => line(`${l.label} x ${l.count}`, fmtSen(l.amountSen)))}
           {(s.detail.allowances ?? []).filter((a) => a.kind !== "BACKPAY").map((a, i) => (
             <div key={`al-${i}`}>{line(a.label, fmtSen(a.amountSen))}</div>
@@ -170,12 +173,13 @@ function SlipDrawer({ slip: s, projected, onClose }: { slip: Payslip; projected:
           {s.penaltySen > 0 && line("Penalty", fmtSen(s.penaltySen))}
           {line("Net pay", fmtSen(s.netSen), "bold")}
         </section>
+        <LateDaysSection period={s.period} employeeId={s.employeeId} onAdjusted={onAdjusted} />
         <section className="text-[11px] text-ink-muted">
           <div>Employer: EPF {fmtSen(s.epfEmployerSen)}, SOCSO {fmtSen(s.socsoEmployerSen)}, EIS {fmtSen(s.eisEmployerSen)}</div>
           <div>Day rate {fmtSen(s.dayRateSen)}, hour rate {fmtSen(s.hourRateSen)}</div>
           {s.detail.absentDates.length > 0 && <div>Absent: {s.detail.absentDates.map(formatDate).join(", ")}</div>}
           {(s.detail.paidLeaveDates?.length ?? 0) > 0 && <div>Paid leave: {s.detail.paidLeaveDates?.map(formatDate).join(", ")}</div>}
-          {s.detail.trip && s.detail.trip.commission.cutBps > 0 && (
+          {s.detail.trip && s.detail.trip.commission.cutBps > 0 && !s.detail.trip.commission.setByHr && (
             <div>Commission rate cut {(s.detail.trip.commission.cutBps / 100).toFixed(2)}% for {s.detail.trip.commission.missedDays} missed day(s)</div>
           )}
           {s.detail.otDays.length > 0 && <div>OT: {s.detail.otDays.map((o) => `${formatDate(o.date)} ${o.hours}h${o.kind === "WEEKDAY" ? "" : o.kind === "SUNDAY" ? " Sun" : " PH"}`).join(", ")}</div>}

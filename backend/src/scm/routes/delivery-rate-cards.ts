@@ -36,6 +36,7 @@ import { loadDoGoods } from '../lib/do-goods';
 import { DO_CHARGE, doChargeOf, doChargeProblem, withDoCharge } from '../lib/do-charge';
 import { buildOwnRuns, ownFleetCardChoice, ownFleetMonths, ownFleetWindow, priceOwnRuns, type ThreePlDo } from '../lib/own-fleet-runs';
 import { loadOwnFleet, type OwnFleetRead } from '../lib/own-fleet-load';
+import { patchOf } from '../lib/patch-schema';
 
 export const deliveryRateCards = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryRateCards.use('*', supabaseAuth);
@@ -224,8 +225,8 @@ deliveryRateCards.get('/', async (c) => {
    with no carrier company (own-fleet / cost-structure) still needs one typed. */
 const cardCreateSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
-  carrierLorryId: z.string().uuid().nullable().optional(),
-  carrierCompanyId: z.string().uuid().nullable().optional(),
+  carrierLorryId: z.guid().nullable().optional(),
+  carrierCompanyId: z.guid().nullable().optional(),
   carrierLabel: z.string().trim().max(120).nullable().optional(),
   basis: z.enum(['ITEM', 'SET']).optional(),
   aggregation: z.enum(['UNIT', 'DROP', 'CUSTOMER', 'TRIP']).optional(),
@@ -287,7 +288,7 @@ deliveryRateCards.post('/', async (c) => {
   return c.json({ card: cardOut(data as Row) }, 201);
 });
 
-const cardPatchSchema = cardCreateSchema.partial();
+const cardPatchSchema = patchOf(cardCreateSchema);
 
 deliveryRateCards.patch('/:id', async (c) => {
   const id = c.req.param('id');
@@ -450,7 +451,7 @@ deliveryRateCards.post('/:id/rules', async (c) => {
   return c.json({ rule: ruleOut(data as Row) }, 201);
 });
 
-const rulePatchSchema = ruleCreateSchema.partial();
+const rulePatchSchema = patchOf(ruleCreateSchema);
 
 deliveryRateCards.patch('/:id/rules/:ruleId', async (c) => {
   const id = c.req.param('id');
@@ -562,7 +563,7 @@ const areaSchema = z.object({
   towns: z.array(z.string().trim().max(40)).max(80),
   sortOrder: z.number().int().optional(),
 });
-const areaPatchSchema = areaSchema.partial();
+const areaPatchSchema = patchOf(areaSchema);
 
 const areaWriteFailed = (error: { code?: string; message?: string }) => (error.code === '23505'
   ? { status: 409 as const, body: { error: 'duplicate_area', reason: 'This card already has an area with that name.' } }

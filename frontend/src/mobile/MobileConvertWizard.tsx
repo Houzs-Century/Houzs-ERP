@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateConvertShared } from "./sharedInvalidate";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
+import { AddressNotConfirmedError } from "../vendor/scm/lib/address-check";
 import { buildVariantSummary } from "../../../shared/src/vendor/shared/variant-summary";
 import { idempotentInit, useIdempotencyKey } from "../lib/idempotency";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
@@ -147,6 +148,7 @@ export function MobileConvertWizard({
   target,
   onBack,
   onCreated,
+  onOpenSo,
   initialSourceId,
 }: {
   target: ConvertTarget;
@@ -154,6 +156,7 @@ export function MobileConvertWizard({
   /* docId is set only where the next step happens ON the new document — a GRN
      draft, whose racks the storekeeper scans next (owner 2026-10-02). */
   onCreated: (docNo: string, docId?: string) => void;
+  onOpenSo: (docNo: string) => void;
   initialSourceId?: string | null;
 }) {
   const { touched: formTouched, markTouched } = useFormTouched();
@@ -471,6 +474,11 @@ export function MobileConvertWizard({
       allowLeave();
       onCreated(newDocNo, newDocId || undefined);
     } catch (e) {
+      if (e instanceof AddressNotConfirmedError && e.check.docNo) {
+        allowLeave();
+        onOpenSo(e.check.docNo);
+        return;
+      }
       const msg = e instanceof Error ? e.message : "Couldn't create the document.";
       if (!/^declined_/.test(msg)) {
         await notify({ title: `Couldn't create ${meta.docTitle}`, body: humanize(msg), tone: "error" });
@@ -527,17 +535,10 @@ export function MobileConvertWizard({
         {step === 1 && (
           <div style={{ marginTop: 10 }}>
             <div className="searchbar">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${meta.sourceNoun.toLowerCase()}`} />
             </div>
-            <SearchScopeHint
-              scope="loaded"
-              loadedLimit={200}
-              countPending={sourceQuery.isLoading || sourceQuery.isError}
-              resultCount={sourceQuery.isSuccess ? sources.length : undefined}
-              term={q}
-              className="mt-1 px-1"
-            />
+            <SearchScopeHint loadedCount={sources.length} loadedLimit={200} className="mt-1 px-1" />
           </div>
         )}
         {step === 1 && meta.source === "po" && suppliers.length > 0 && (
@@ -767,7 +768,7 @@ function LinesStep({
                   type="checkbox"
                   checked={l.checked}
                   onChange={(e) => onSetLine(l.lineId, { checked: e.target.checked })}
-                  style={{ marginTop: 2, width: 16, height: 16, flex: "none", accentColor: "#16695f" }}
+                  style={{ marginTop: 2, width: 16, height: 16, flex: "none", accentColor: "var(--hz-dk-primary, #16695f)" }}
                 />
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: "var(--hz-c-ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.label}</span>
@@ -787,14 +788,14 @@ function LinesStep({
                 </span>
               </label>
               {l.checked && (
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 9, paddingTop: 9, borderTop: "1px solid #eceee9" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 9, paddingTop: 9, borderTop: "1px solid var(--hz-dk-border-subtle, #eceee9)" }}>
                   <div style={{ display: "inline-flex", alignItems: "center", border: "1px solid var(--hz-c-border)", borderRadius: 8 }}>
                     <button
                       type="button"
                       aria-label="Decrease quantity"
                       onClick={dec}
                       disabled={qtyNum <= 1}
-                      style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", color: qtyNum <= 1 ? "#c2c6bd" : "var(--hz-c-primary)", background: "none", border: "none", fontFamily: "inherit", fontSize: 17, cursor: qtyNum <= 1 ? "default" : "pointer" }}
+                      style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", color: qtyNum <= 1 ? "var(--hz-dk-ink-soft, #c2c6bd)" : "var(--hz-c-primary)", background: "none", border: "none", fontFamily: "inherit", fontSize: 17, cursor: qtyNum <= 1 ? "default" : "pointer" }}
                     >
                       −
                     </button>
@@ -805,14 +806,14 @@ function LinesStep({
                       onChange={(e) => onSetLine(l.lineId, { qty: e.target.value })}
                       onBlur={() => onSetLine(l.lineId, { qty: String(clampQty(l.qty, l.remaining)) })}
                       aria-label="Quantity to convert"
-                      style={{ width: 40, height: 30, textAlign: "center", border: "none", borderLeft: "1px solid #eceee9", borderRight: "1px solid #eceee9", background: "none", outline: "none", fontFamily: "inherit", fontSize: 13, fontWeight: 700, color: "var(--hz-c-ink)" }}
+                      style={{ width: 40, height: 30, textAlign: "center", border: "none", borderLeft: "1px solid var(--hz-dk-border-subtle, #eceee9)", borderRight: "1px solid var(--hz-dk-border-subtle, #eceee9)", background: "none", outline: "none", fontFamily: "inherit", fontSize: 13, fontWeight: 700, color: "var(--hz-c-ink)" }}
                     />
                     <button
                       type="button"
                       aria-label="Increase quantity"
                       onClick={inc}
                       disabled={qtyNum >= l.remaining}
-                      style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", color: qtyNum >= l.remaining ? "#c2c6bd" : "var(--hz-c-primary)", background: "none", border: "none", fontFamily: "inherit", fontSize: 17, cursor: qtyNum >= l.remaining ? "default" : "pointer" }}
+                      style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", color: qtyNum >= l.remaining ? "var(--hz-dk-ink-soft, #c2c6bd)" : "var(--hz-c-primary)", background: "none", border: "none", fontFamily: "inherit", fontSize: 17, cursor: qtyNum >= l.remaining ? "default" : "pointer" }}
                     >
                       +
                     </button>
@@ -873,7 +874,7 @@ function GrnLinesStep({
                   type="checkbox"
                   checked={l.checked}
                   onChange={(e) => onSetLine(l.poItemId, { checked: e.target.checked })}
-                  style={{ marginTop: 2, width: 16, height: 16, flex: "none", accentColor: "#16695f" }}
+                  style={{ marginTop: 2, width: 16, height: 16, flex: "none", accentColor: "var(--hz-dk-primary, #16695f)" }}
                 />
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: "var(--hz-c-ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.description || l.itemCode}</span>
@@ -896,14 +897,14 @@ function GrnLinesStep({
                 </span>
               </label>
               {l.checked && (
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 9, paddingTop: 9, borderTop: "1px solid #eceee9" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 9, paddingTop: 9, borderTop: "1px solid var(--hz-dk-border-subtle, #eceee9)" }}>
                   <div style={{ display: "inline-flex", alignItems: "center", border: "1px solid var(--hz-c-border)", borderRadius: 8 }}>
                     <button
                       type="button"
                       aria-label="Decrease quantity"
                       onClick={dec}
                       disabled={qtyNum <= 1}
-                      style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", color: qtyNum <= 1 ? "#c2c6bd" : "var(--hz-c-primary)", background: "none", border: "none", fontFamily: "inherit", fontSize: 17, cursor: qtyNum <= 1 ? "default" : "pointer" }}
+                      style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", color: qtyNum <= 1 ? "var(--hz-dk-ink-soft, #c2c6bd)" : "var(--hz-c-primary)", background: "none", border: "none", fontFamily: "inherit", fontSize: 17, cursor: qtyNum <= 1 ? "default" : "pointer" }}
                     >
                       −
                     </button>
@@ -914,14 +915,14 @@ function GrnLinesStep({
                       onChange={(e) => onSetLine(l.poItemId, { qty: e.target.value })}
                       onBlur={() => onSetLine(l.poItemId, { qty: String(clampQty(l.qty, l.remaining)) })}
                       aria-label="Quantity received"
-                      style={{ width: 40, height: 30, textAlign: "center", border: "none", borderLeft: "1px solid #eceee9", borderRight: "1px solid #eceee9", background: "none", outline: "none", fontFamily: "inherit", fontSize: 13, fontWeight: 700, color: "var(--hz-c-ink)" }}
+                      style={{ width: 40, height: 30, textAlign: "center", border: "none", borderLeft: "1px solid var(--hz-dk-border-subtle, #eceee9)", borderRight: "1px solid var(--hz-dk-border-subtle, #eceee9)", background: "none", outline: "none", fontFamily: "inherit", fontSize: 13, fontWeight: 700, color: "var(--hz-c-ink)" }}
                     />
                     <button
                       type="button"
                       aria-label="Increase quantity"
                       onClick={inc}
                       disabled={qtyNum >= l.remaining}
-                      style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", color: qtyNum >= l.remaining ? "#c2c6bd" : "var(--hz-c-primary)", background: "none", border: "none", fontFamily: "inherit", fontSize: 17, cursor: qtyNum >= l.remaining ? "default" : "pointer" }}
+                      style={{ width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", color: qtyNum >= l.remaining ? "var(--hz-dk-ink-soft, #c2c6bd)" : "var(--hz-c-primary)", background: "none", border: "none", fontFamily: "inherit", fontSize: 17, cursor: qtyNum >= l.remaining ? "default" : "pointer" }}
                     >
                       +
                     </button>

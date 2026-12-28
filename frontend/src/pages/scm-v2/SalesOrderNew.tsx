@@ -26,6 +26,7 @@
 //   • flow-queries hooks → the vendored sales-order-queries slice.
 //   • The dead `supabase` import is dropped; flushPendingPhotos reads the
 import { cascadeLineDeliveryDate } from '../../vendor/scm/lib/line-delivery-date-cascade';
+import { useMayReadMembers } from '../../hooks/peopleReads';
 import { useBlurDismiss } from '../../hooks/useBlurDismiss';
 import { postScanLearningSample, reportScanLearningSkipped } from '../../vendor/scm/lib/scan-learning';
 import {
@@ -676,10 +677,11 @@ export const SalesOrderNew = () => {
      re-pick. Any failure (403 for a user without users.read, offline, etc.)
      falls back to the unfiltered staff list — better to show too many than
      block SO creation. */
+  const mayReadMembers = useMayReadMembers();
   const houzsUsersQ = useTanstackQuery<{ users: TeamMember[] }>({
     queryKey: ['salesperson-dept-filter', 'users'],
     queryFn: () => api.get<{ users: TeamMember[] }>('/api/users'),
-    enabled: canChangeSalesperson,
+    enabled: canChangeSalesperson && mayReadMembers,
     staleTime: 10 * 60_000,
     retry: false,
   });
@@ -1127,7 +1129,7 @@ export const SalesOrderNew = () => {
       if (!writePaymentRetryHandoff('so', createdDocNo, intents)) {
         void notify({
           title: `Sales order ${createdDocNo} already exists; payments were not sent.`,
-          body: 'Browser storage is still unavailable. This page is keeping the payment rows; retry Save after storage is available.',
+          body: 'This browser still cannot store data. This page is keeping the payment rows; press Save again when the browser can store data.',
           tone: 'error',
         });
         return;
@@ -1289,8 +1291,8 @@ export const SalesOrderNew = () => {
               title: `Sales order ${res.docNo} was created, but ${failed} ` +
                 `payment row${failed === 1 ? '' : 's'} ${staged ? 'failed to save' : 'was not sent'}.`,
               body: staged
-                ? 'The failed rows will be available to retry on the Detail page.'
-                : 'Browser storage was unavailable, so no payment request was attempted. The rows are carried to the Detail page for a safe retry.',
+                ? 'You can save the failed rows again on the Detail page.'
+                : 'This browser could not store data, so no payment was sent. The rows are carried to the Detail page to save again.',
               tone: 'error',
             });
           }
@@ -1327,10 +1329,11 @@ export const SalesOrderNew = () => {
         title={createdDocNo ? `Complete Sales Order ${createdDocNo}` : 'New Sales Order'}
         description={createdDocNo
           ? 'The order already exists. Finish or remove the retained payment rows, then continue to its Detail page.'
-          : 'Customer, order info, delivery address, line items and payments — saved as one order.'}
+          : undefined}
         actions={
           <>
             <Link
+              data-phone-title=""
               to="/scm/sales-orders"
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary transition-colors hover:border-primary/40 hover:bg-primary-soft hover:text-primary"
             >
@@ -1353,7 +1356,7 @@ export const SalesOrderNew = () => {
               {create.isPending || saveLock.locked
                 ? 'Saving…'
                 : createdDocNo
-                  ? (paymentIntents().length > 0 ? 'Continue payment retry' : 'Open created order')
+                  ? (paymentIntents().length > 0 ? 'Continue saving payments' : 'Open created order')
                   : 'Create Sales Order'}
             </Button>
             <Button

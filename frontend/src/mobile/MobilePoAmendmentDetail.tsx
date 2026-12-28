@@ -33,6 +33,7 @@ import { PrintPreviewModal, usePrintPreview } from "../components/scm-v2/PrintPr
 import type { PdfAction } from "../vendor/scm/lib/pdf-common";
 import { amendmentPrintedStatus, poAmendmentToPdfInput } from "../vendor/scm/lib/amendment-pdf-map";
 import { amendmentVariantSummaries } from "../vendor/scm/lib/so-amendment-line-diff";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 
@@ -302,7 +303,7 @@ export function MobilePoAmendmentDetail({
           <button className="back" onClick={onBack}>
             <span className="chev">‹</span> PO Amendments
           </button>
-          <span className="eyebrow">PO Amendment</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="eyebrow">PO Amendment</span><FullPageButton /></span>
         </div>
         <div className="hdr-row" style={{ marginTop: 2 }}>
           <div className="scr-title">{amendmentNo ?? "Amendment"}</div>
@@ -324,7 +325,7 @@ export function MobilePoAmendmentDetail({
         {!isPending && !error && amendment && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {status === "REJECTED" && (
-              <div className="card" style={{ padding: 12, borderColor: "#e6cccc" }}>
+              <div className="card" style={{ padding: 12, borderColor: "var(--hz-dk-err-line, #e6cccc)" }}>
                 <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--red)" }}>
                   {amendment.resolution === "WITHDRAWN" ? "Withdrawn by the requester." : "Rejected — the PO keeps its prior revision."}
                 </div>

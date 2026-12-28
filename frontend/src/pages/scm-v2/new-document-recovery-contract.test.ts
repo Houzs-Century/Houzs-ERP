@@ -15,14 +15,14 @@ const contracts: RecoveryContract[] = [
     file: 'SalesOrderNew.tsx',
     state: 'createdDocNo',
     detailPath: /if \(intents\.length === 0\) \{\s*(?:allowLeave\(\);\s*)?navigate\(`\/scm\/sales-orders\/\$\{createdDocNo\}`\);/,
-    retryLabel: 'Continue payment retry',
+    retryLabel: 'Continue saving payments',
     openLabel: 'Open created order',
   },
   {
     file: 'SalesInvoiceNew.tsx',
     state: 'createdInvoice',
     detailPath: /if \(intents\.length === 0\) \{\s*navigate\(`\/scm\/sales-invoices\/\$\{createdInvoice\.id\}`\);/,
-    retryLabel: 'Continue payment retry',
+    retryLabel: 'Continue saving payments',
     openLabel: 'Open created invoice',
   },
 ];

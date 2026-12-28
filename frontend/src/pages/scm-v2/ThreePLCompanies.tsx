@@ -115,7 +115,7 @@ export const ThreePLCompanies = ({ embedded = false }: { embedded?: boolean } = 
         <PageHeader
           eyebrow="Delivery"
           title="3PL Companies"
-          description="Register each outsourced carrier with its company particulars and its fleet. A carrier's lorries, drivers and helpers join the Fleet module automatically, marked Outsource — and its rate card is set per company, on Rate Cards."
+          info="Register each outsourced carrier with its company particulars and its fleet. A carrier's lorries, drivers and helpers join the Fleet module automatically, marked Outsource — and its rate card is set per company, on Rate Cards."
         />
       )}
 

@@ -504,7 +504,8 @@ export function classifyPoBatches(input: {
 /** The DB half, shared by the allocator and MRP. `itemCodes` are the bound
  *  lines' codes (only their lots can matter); `sellingOnly` drops lots in a
  *  non-selling warehouse (lib/non-selling-warehouse.ts); `lineVariantBySoItem`
- *  names the bound lines (id -> their current variant key). Throws on a failed
+ *  names the bound lines (id -> their current variant key); `knownOwners` are
+ *  sales lines the caller already read, so they are not read again. Throws on a failed
  *  read: an empty answer would read as "nothing on hand" and un-READY every
  *  bound line. */
 export async function loadHardBoundBatchInputs(
@@ -514,8 +515,9 @@ export async function loadHardBoundBatchInputs(
   itemCodes: readonly string[],
   sellingOnly: (warehouseId: string) => boolean,
   lineVariantBySoItem: ReadonlyMap<string, string>,
+  knownOwners: ReadonlyMap<string, BatchOwner>,
 ): Promise<HardBoundBatchInputs> {
-  const inputs = await loadHardBoundBatchInputsCore(sb, companyId, itemCodes, sellingOnly, lineVariantBySoItem);
+  const inputs = await loadHardBoundBatchInputsCore(sb, companyId, itemCodes, sellingOnly, lineVariantBySoItem, knownOwners);
   const { hand, damaged } = await loadHandDsAllocations(sb, companyId);
   applyHandDsAllocations(inputs, hand, lineVariantBySoItem);
   for (const d of damaged) inputs.freeCap.set(freeBatchKey(d.dsNo, d.itemCode), 0);
@@ -562,6 +564,7 @@ async function loadHardBoundBatchInputsCore(
   itemCodes: readonly string[],
   sellingOnly: (warehouseId: string) => boolean,
   lineVariantBySoItem: ReadonlyMap<string, string>,
+  knownOwners: ReadonlyMap<string, BatchOwner>,
 ): Promise<HardBoundBatchInputs> {
   const lotsRead = chunkIn<{
     warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number; received_at: string | null;
@@ -633,14 +636,7 @@ async function loadHardBoundBatchInputsCore(
   }
 
   const soIds = [...new Set([...received.filter((r) => r.so_item_id).map((r) => String(r.so_item_id)), ...[...sliceSoByPoLine.values()].flat()])];
-  const { data: soRows, error: soErr } = await chunkIn<LinkedLine>(soIds, (batch, from, to) => sb
-    .from('mfg_sales_order_items').select('id, cancelled, qty, item_group, variants, so:mfg_sales_orders!inner(status), dos:delivery_order_items(qty, do:delivery_orders(status))')
-    .eq('company_id', companyId)
-    .in('id', batch).order('id').range(from, to));
-  if (soErr) throw new Error(`hard-bound SO line load failed: ${soErr.message}`);
-  const owners = new Map<string, BatchOwner>(soRows.map((l) => [String(l.id), {
-    dead: isDead(l), ordered: Math.max(0, Number(l.qty ?? 0)), stillOwed: stillOwedOf(l), variantKey: computeVariantKey(l.item_group ?? null, (l.variants ?? null) as VariantAttrs | null),
-  }]));
+  const owners = new Map([...knownOwners, ...await loadSupplyHolders(sb, companyId, soIds.filter((id) => !knownOwners.has(id)))]);
   const { freeCap, ownBatchesBySoItem } = classifyPoBatches({
     received: received.map((r) => ({
       poItemId: String(r.id), poNumber: poNoById.get(String(r.purchase_order_id))!, itemCode: r.item_code,
@@ -713,8 +709,8 @@ const PO_FINISHED = new Set(['RECEIVED', 'CLOSED']);
  *  coming), nothing on a CANCELLED or DRAFT one, the live set of
  *  lib/bound-line-ordered.ts and MRP's PO_DEAD. A consolidated PO line's
  *  allocation slices are the authoritative answer for it (0235), so a line
- *  with slices counts by slice and not by its own so_item_id. Two whole-company
- *  reads, so the cost does not grow with the number of lines asked about. */
+ *  with slices counts by slice and not by its own so_item_id. The direct lines
+ *  are read by the ids asked about, the slices company-wide. */
 export async function loadLinkedPoQty(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any,
@@ -779,24 +775,26 @@ async function loadLinkedPoRows(
   const want = new Set(soItemIds.filter(Boolean).map(String));
   if (want.size === 0) return { supply: { qty: new Map(), toArrive: new Map(), poNos: new Map() }, receivedDirect: [] };
   type PoRef = { qty: number | null; received_qty: number | null; item_group?: string | null; variants?: unknown; po: { status: string | null; po_number?: string | null } | null };
-  const { data: direct, error } = await paginateAll<PoRef & { id: string; so_item_id: string }>((from, to) => sb
-    .from('purchase_order_items').select('id, so_item_id, qty, received_qty, item_group, variants, po:purchase_orders!inner(status, po_number)')
-    .eq('company_id', companyId)
-    .not('so_item_id', 'is', null)
-    .order('id').range(from, to));
+  const [{ data: direct, error }, { data: slices, error: sliceErr }] = await Promise.all([
+    chunkIn<PoRef & { id: string; so_item_id: string }>([...want], (batch, from, to) => sb
+      .from('purchase_order_items').select('id, so_item_id, qty, received_qty, item_group, variants, po:purchase_orders!inner(status, po_number)')
+      .eq('company_id', companyId)
+      .in('so_item_id', batch)
+      .order('id').range(from, to)),
+    paginateAll<{ qty: number; so_item_id: string | null; purchase_order_item_id: string; poi: PoRef | null }>((from, to) => sb
+      .from('purchase_order_item_allocations')
+      .select('qty, so_item_id, purchase_order_item_id, poi:purchase_order_items!inner(qty, received_qty, item_group, variants, po:purchase_orders!inner(status, po_number))')
+      .eq('company_id', companyId)
+      .order('id').range(from, to)),
+  ]);
   if (error) throw new Error(`hard-bound linked PO load failed: ${error.message}`);
-  const { data: slices, error: sliceErr } = await paginateAll<{ qty: number; so_item_id: string | null; purchase_order_item_id: string; poi: PoRef | null }>((from, to) => sb
-    .from('purchase_order_item_allocations')
-    .select('qty, so_item_id, purchase_order_item_id, poi:purchase_order_items!inner(qty, received_qty, item_group, variants, po:purchase_orders!inner(status, po_number))')
-    .eq('company_id', companyId)
-    .order('id').range(from, to));
   if (sliceErr) throw new Error(`hard-bound PO slice load failed: ${sliceErr.message}`);
   const sliced = new Set((slices ?? []).map((r) => String(r.purchase_order_item_id)));
   const vkOf = (p: PoRef | null): string => computeVariantKey(p?.item_group ?? null, (p?.variants ?? null) as VariantAttrs | null);
   const rows: LinkedPoRow[] = [];
   const receivedDirect: ReceivedDirectPoLine[] = [];
-  for (const r of direct ?? []) {
-    if (sliced.has(String(r.id)) || !want.has(String(r.so_item_id))) continue;
+  for (const r of direct.sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    if (sliced.has(String(r.id))) continue;
     rows.push({ soItemId: String(r.so_item_id), poNumber: r.po?.po_number ?? null, status: r.po?.status ?? null, qty: r.qty, receivedQty: Number(r.received_qty ?? 0) + (adjustmentReceived.get(String(r.id)) ?? 0), poVariantKey: vkOf(r), sliceQty: null });
     if (Number(r.received_qty ?? 0) > 0) {
       receivedDirect.push({ poItemId: String(r.id), soItemId: String(r.so_item_id), poNumber: r.po?.po_number ?? null, poStatus: r.po?.status ?? null, poVariantKey: vkOf(r) });

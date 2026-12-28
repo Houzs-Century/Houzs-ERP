@@ -17,6 +17,8 @@
 // Used by the Logistics cost views, the Department P&L's pages and the Forecast P&L.
 // ----------------------------------------------------------------------------
 
+import { useIsMobile } from '../../../mobile/useIsMobile';
+import { FinanceGridPhone } from './FinanceGridPhone';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, Info } from 'lucide-react';
 import { folderOpen } from '../../../vendor/scm/lib/report-layout';
@@ -163,6 +165,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
     return l;
   }), [layoutKey]);
 
+  const phone = useIsMobile(700);
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -480,6 +483,15 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
   const custom = Object.keys(layout.w).length > 0 || layout.order.length > 0 || layout.hidden.length > 0 || layout.freeze > 0;
   const menuCol = menu ? (menu.key === NAME ? null : columns.find((c) => c.key === menu.key) ?? null) : null;
   const menuIndex = menuCol ? shown.findIndex((c) => c.key === menuCol.key) : -1;
+
+  if (phone) {
+    return (
+      <section className={s.card} aria-label={ariaLabel}>
+        <FinanceGridPhone columns={shown} rows={tree} isOpen={isOpen} toggle={toggle} showPct={showPct} />
+        {foot && <div className={s.foot}>{foot}</div>}
+      </section>
+    );
+  }
 
   return (
     <section className={s.card} aria-label={ariaLabel}>

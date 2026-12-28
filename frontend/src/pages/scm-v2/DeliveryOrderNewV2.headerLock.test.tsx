@@ -95,3 +95,25 @@ describe("DeliveryOrderNewV2 edit — a DO with a live Sales Invoice (owner ruli
     for (const v of ["Alice", "1 Jalan Lama", "a@x.test", "old note", "Ali"]) expect(byValue(v).disabled, v).toBe(false);
   });
 });
+
+describe("DeliveryOrderNewV2 edit — an address line over 150 characters", () => {
+  it("keeps the whole pasted text, says it is too long, and sends nothing until it fits", async () => {
+    detail = { ...DOO, has_children: false };
+    mount();
+    await waitFor(() => expect(byValue("1 Jalan Lama")).toBeTruthy());
+    const line1 = byValue("1 Jalan Lama");
+    await userEvent.clear(line1);
+    await userEvent.click(line1);
+    await userEvent.paste("a".repeat(153));
+    expect(line1.value).toHaveLength(153);
+    expect(screen.getByRole("alert").textContent).toContain("Address line 1 has 153 characters. The limit is 150.");
+    const save = screen.getAllByRole("button", { name: /save/i })[0]!;
+    await userEvent.click(save);
+    const writes = () => authedFetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "PATCH");
+    expect(writes()).toHaveLength(0);
+    await userEvent.type(line1, "{Backspace}{Backspace}{Backspace}");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.click(save);
+    await waitFor(() => expect(writes().filter(([url]) => url === "/delivery-orders-mfg/do-1")).toHaveLength(1));
+  });
+});

@@ -1213,3 +1213,56 @@ describe('a basket of papers, scanned in a row, moved with one press', () => {
     expect((await res.json() as any).message).toContain('60');
   });
 });
+
+describe('codes that name nothing are capped, known papers are not', () => {
+  const counting = () => {
+    const counts = new Map<string, number>();
+    return {
+      DB: {
+        prepare: () => ({
+          bind: (key: string) => ({
+            first: async () => {
+              counts.set(key, (counts.get(key) ?? 0) + 1);
+              return { count: counts.get(key), window_start: Math.floor(Date.now() / 1000) };
+            },
+          }),
+        }),
+      },
+    } as never;
+  };
+  const send = (e: never, path: string, body: unknown) =>
+    publicDoScan.request(path, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }, e);
+  const wrong = (i: number) => String(i).padStart(64, 'e');
+
+  test('after 30 wrong codes the next one is refused, while a real paper still reads', async () => {
+    const e = counting();
+    for (let i = 0; i < 30; i++) expect((await send(e, '/batch/lookup', { tokens: [wrong(i)] })).status).toBe(200);
+    const refused = await send(e, '/batch/lookup', { tokens: [wrong(30)] });
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toEqual({ error: 'Too many unknown QR codes. Please wait a few minutes and scan again.' });
+    expect((await send(e, '/batch/lookup', { tokens: [TOKEN] })).status).toBe(200);
+  });
+
+  test('past the cap a wrong code is refused, and a real paper in the same pile still moves', async () => {
+    const e = counting();
+    const tokens = Array.from({ length: 40 }, (_, i) => wrong(i));
+    const body = await (await send(e, '/batch/advance', { tokens, to: 'DISPATCHED' })).json() as any;
+    expect(body.lines).toHaveLength(40);
+    expect(body.lines.filter((l: any) => l.outcome === 'BLOCKED')).toHaveLength(10);
+  });
+
+  test('past the cap a pile with a real paper in it is still read, and only the wrong code is held back', async () => {
+    seed();
+    const e = counting();
+    for (let i = 0; i < 30; i++) await send(e, '/batch/lookup', { tokens: [wrong(i)] });
+    const read = await send(e, '/batch/lookup', { tokens: [wrong(31), TOKEN] });
+    expect(read.status).toBe(200);
+    const lines = (await read.json() as any).lines;
+    expect(lines[0].blockReason).toContain('Too many unknown QR codes');
+    expect(lines[1].doNumber).toBeTruthy();
+    const moved = await (await send(e, '/batch/advance', { tokens: [wrong(32), TOKEN], to: 'DISPATCHED' })).json() as any;
+    expect(moved.lines.map((l: any) => l.outcome)).toEqual(['BLOCKED', 'DONE']);
+  });
+});

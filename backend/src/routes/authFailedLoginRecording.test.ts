@@ -13,12 +13,12 @@ const { hashPassword } = await import("../services/auth");
 
 type UserRow = { id: number; password_hash: string | null; status: string; totp_enabled: number };
 
-function fakeEnv(user: UserRow | null, rateCount: string | null) {
+function fakeEnv(user: UserRow | null, tried: number | null) {
   const stmt = { bind: () => stmt, first: async () => user, run: async () => ({}) };
-  const attempt = { bind: () => attempt, first: async () => ({ count: 1, window_start: 0 }), run: async () => ({}) };
+  const attempt = { bind: () => attempt, first: async () => ({ count: (tried ?? 0) + 1, window_start: Math.floor(Date.now() / 1000) }), run: async () => ({}) };
   return {
     DB: { prepare: (sql: string) => (sql.includes("auth_attempts") ? attempt : stmt) },
-    SESSION_CACHE: { get: async () => rateCount, put: async () => {}, delete: async () => {} },
+    SESSION_CACHE: { get: async () => null, put: async () => {}, delete: async () => {} },
   };
 }
 
@@ -70,7 +70,7 @@ describe("failed login recording cannot change the response", () => {
 
   it("rate limited: the limiter's 429 body passes through untouched", async () => {
     silence();
-    expect(await login(fakeEnv(null, "10"))).toEqual({
+    expect(await login(fakeEnv(null, 10))).toEqual({
       status: 429,
       body: { error: "Too many attempts. Please wait a few minutes and try again.", retryAfterSec: 900 },
     });
@@ -81,9 +81,9 @@ describe("failed login recording cannot change the response", () => {
     getDb.mockClear();
     const marks = new Map<string, string>();
     const env = {
-      ...fakeEnv(null, null),
+      ...fakeEnv(null, 10),
       SESSION_CACHE: {
-        get: async (k: string) => (k.startsWith("failed-login-rl:") ? (marks.get(k) ?? null) : "10"),
+        get: async (k: string) => marks.get(k) ?? null,
         put: async (k: string, v: string) => { marks.set(k, v); },
         delete: async () => {},
       },

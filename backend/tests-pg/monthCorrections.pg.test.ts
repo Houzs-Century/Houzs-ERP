@@ -164,7 +164,7 @@ let sql: Sql;
 
 type Ran = { code: number; out: string };
 const script = (name: string, env: Record<string, string>): Promise<Ran> => new Promise((done) => {
-  execFile(`${backend}node_modules/.bin/tsx`, [`scripts/${name}`], { cwd: backend, env: { ...process.env, DATABASE_URL: url, MODE: 'plan', APPLY: '', CONFIRM: '', PLAN_ID: '', ...env } },
+  execFile(`${backend}node_modules/.bin/tsx`, [`scripts/${name}`], { cwd: backend, env: { ...process.env, GITHUB_ACTIONS: '', DATABASE_URL: url, MODE: 'plan', APPLY: '', CONFIRM: '', PLAN_ID: '', ...env } },
     (error, stdout, stderr) => done({ code: error ? Number(error.code ?? 1) : 0, out: `${stdout}${stderr}` }));
 });
 const correct = (step: string, env: Record<string, string> = {}) => script('correct-sales-and-purchase-months.mjs', { STEP: step, COMPANY_ID: '1', ...env });

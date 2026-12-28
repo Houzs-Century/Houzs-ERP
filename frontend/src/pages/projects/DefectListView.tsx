@@ -273,7 +273,6 @@ export function DefectListView() {
       <PageHeader
         eyebrow="Operations · Projects"
         title="Defect List"
-        description="Open defect photos across every project — review and action without opening each one."
       />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -381,7 +380,7 @@ export function DefectListView() {
               ? "No defects match your search or date range. Try Clear to see all."
               : showAll
                 ? "No defect photos uploaded yet."
-                : "Switch the toggle above to include defects that are already closed."
+                : "Use the switch above to include defects that are already closed."
           }
         />
       ) : (

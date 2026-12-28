@@ -65,6 +65,7 @@ import { downDays, loadDownWindows } from '../lib/lorry-down-days';
 import { costSen } from '../lib/lorry-km';
 import { kmByLorryForRange } from '../lib/lorry-km-range';
 import { todayMyt } from '../lib/my-time';
+import { seesOwnMoneyOnly, stripMoney } from '../lib/own-money';
 
 export const lorryCapacity = new Hono<{ Bindings: Env; Variables: Variables }>();
 lorryCapacity.use('*', supabaseAuth);
@@ -429,13 +430,14 @@ lorryCapacity.get('/', async (c) => {
     })(),
   };
 
-  return c.json({
+  const body = {
     lorries,
     totals,
     workingDays,
     range: { from, to, fleet },
     km_incomplete: km.incomplete,
-  });
+  };
+  return c.json(seesOwnMoneyOnly(c.get('houzsUser')) ? { ...stripMoney(body), moneyScope: 'own' } : body);
 });
 
 const inHouseSchema = z.object({ isInternal: z.boolean() });

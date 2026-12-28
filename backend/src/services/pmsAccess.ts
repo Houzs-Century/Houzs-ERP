@@ -365,13 +365,10 @@ export function isFinanceViewer(user: AuthUser | null | undefined): boolean {
 
 /**
  * True when finance / payment must be WITHHELD from this user on the wire.
- * Mirrors the detail-GET rule: enforced only once the user has a position
- * assigned (un-migrated users keep legacy access so the rollout doesn't
- * suddenly lock out current finance/director users before positions are
- * seeded), and true for everyone whose role isn't DIRECTOR.
+ * True for everyone who is not a finance viewer, a member with no position
+ * included.
  */
 export function financeHiddenForUser(user: AuthUser | null | undefined): boolean {
-  if (!user || user.position_id == null) return false;
   return !isFinanceViewer(user);
 }
 

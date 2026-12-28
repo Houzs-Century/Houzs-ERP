@@ -11,6 +11,7 @@ import { vi } from "vitest";
 import { DeliveryPlanningBoard, type DeliveryPlanningBoardProps } from "./DeliveryPlanningBoard";
 import type { PlanningOrder } from "../lib/delivery-planning-queries";
 
+vi.mock("../../../hooks/peopleReads", () => ({ useMayReadScmArea: () => true }));
 vi.mock("../../../components/DataGridCompat", () => ({
   DataGridCompat: () => <div data-testid="grid" />,
 }));

@@ -23,14 +23,14 @@ function world(companyId = 2): Record<string, Row[]> {
       { id: 'l3', delivery_order_id: 'do-1', company_id: companyId, line_no: 3, item_code: 'DELIVERY FEE', item_group: 'service', variants: null, qty: 1, rack_id: null, so_item_id: null, committed_po_batch_no: null, shipped_from: null },
     ],
     inventory_lot_consumptions: [
-      { company_id: companyId, source_doc_type: 'DO', source_doc_id: 'do-1', lot_id: 'lot-a', item_code: 'CODY-(K)', variant_key: VK, qty_consumed: 1 },
-      { company_id: companyId, source_doc_type: 'DO', source_doc_id: 'do-1', lot_id: 'lot-b', item_code: 'JAGER-(Q)', variant_key: VK, qty_consumed: 2 },
-      { company_id: companyId, source_doc_type: 'DO', source_doc_id: 'do-1', lot_id: 'lot-c', item_code: 'JAGER-(Q)', variant_key: VK, qty_consumed: 1 },
+      { id: 'c1', company_id: companyId, source_doc_type: 'DO', source_doc_id: 'do-1', lot_id: 'lot-a', item_code: 'CODY-(K)', variant_key: VK, qty_consumed: 1 },
+      { id: 'c2', company_id: companyId, source_doc_type: 'DO', source_doc_id: 'do-1', lot_id: 'lot-b', item_code: 'JAGER-(Q)', variant_key: VK, qty_consumed: 2 },
+      { id: 'c3', company_id: companyId, source_doc_type: 'DO', source_doc_id: 'do-1', lot_id: 'lot-c', item_code: 'JAGER-(Q)', variant_key: VK, qty_consumed: 1 },
     ],
     inventory_lots: [
-      { id: 'lot-a', batch_no: '2990-PO-2610-044', source_doc_type: 'GRN', source_doc_id: 'grn-1' },
-      { id: 'lot-b', batch_no: '2990-PO-2610-050', source_doc_type: 'GRN', source_doc_id: 'grn-2' },
-      { id: 'lot-c', batch_no: null, source_doc_type: 'GRN', source_doc_id: 'grn-3' },
+      { id: 'lot-a', company_id: companyId, batch_no: '2990-PO-2610-044', source_doc_type: 'GRN', source_doc_id: 'grn-1' },
+      { id: 'lot-b', company_id: companyId, batch_no: '2990-PO-2610-050', source_doc_type: 'GRN', source_doc_id: 'grn-2' },
+      { id: 'lot-c', company_id: companyId, batch_no: null, source_doc_type: 'GRN', source_doc_id: 'grn-3' },
     ],
     grns: [{ id: 'grn-3', purchase_order_id: 'po-3' }],
     purchase_orders: [{ id: 'po-3', po_number: '2990-PO-2610-061', status: 'RECEIVED' }],
@@ -173,7 +173,7 @@ describe('no dispatch rack: the rack comes from PO -> GRN -> GRN line rack (owne
   test('the GRN fallback adds a fixed set of reads, still one per table per DO', async () => {
     const db = makeFakePostgrest(oldDo(), []);
     await stampDoShippedFrom(db, 'do-1', 2);
-    expect(db.totalReads()).toBe(21);
+    expect(db.totalReads()).toBe(22);
   });
 
   test('the nightly pass picks only confirmed, live, recent DOs of the company with an open goods line', async () => {
@@ -252,7 +252,7 @@ describe('the request path never waits for the stamp', () => {
     const big = world();
     for (let i = 4; i < 24; i += 1) big.delivery_order_items.push({ ...big.delivery_order_items[1], id: `x${i}`, line_no: i, shipped_from: null });
     expect((await reads(big)).total).toBe(small.total);
-    expect(small.total).toBe(14);
+    expect(small.total).toBe(15);
   });
 });
 

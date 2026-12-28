@@ -11,7 +11,7 @@ vi.mock('./personalNotice', () => ({ postPersonalNotice: (env: unknown, n: { use
 
 const { notifyBackdateRequest } = await import('./backdateRequestNotify');
 const ENV = {} as Env;
-const base = { docNo: 'SO-1', amount: 'RM 500.00', slipDate: '2026-09-10', companyId: 1 };
+const base = { requestId: null, docNo: 'SO-1', amount: 'RM 500.00', slipDate: '2026-09-10', companyId: 1 };
 
 beforeEach(() => {
   holders['scm.payment.backdate'] = [30, 31];

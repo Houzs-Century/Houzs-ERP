@@ -66,7 +66,7 @@ export const DeliveryResidenceRules = ({ embedded = false }: { embedded?: boolea
         <PageHeader
           eyebrow="Delivery"
           title="Residence Rules"
-          description="Per residence type, how long a delivery takes (service duration, in hours) and any access rules — no-delivery time windows, service-lift booking, gated-community registration. The scheduler will use these; set the values to match your operation."
+          info="Per residence type, how long a delivery takes (service duration, in hours) and any access rules — no-delivery time windows, service-lift booking, gated-community registration. The scheduler will use these; set the values to match your operation."
         />
       )}
       <ListToolbar search={q} onSearch={setQ} placeholder="Search residence types" shown={shown.length} total={all.length}

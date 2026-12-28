@@ -215,7 +215,7 @@ describe('several vouchers from the batch bar', () => {
       'HCPV-2610-002 · Tenaga Nasional · RM 123.45',
       'Open the checked vouchers to approve & post.',
     ]);
-    expect(notices[0]!.source).toBe('pv_approval:1');
+    expect(notices[0]!.source).toMatch(/^pv_approval:1::[^:]+,[^:]+$/);
     expect(reminders().map((r) => r.entity_id)).toEqual(['pv-1', 'pv-2']);
   });
 

@@ -9,13 +9,48 @@ export type MobileRoute =
   | { t: "menu"; to: string; label: string }
   | { t: "so-detail"; docNo: string }
   | { t: "ds-detail"; dsNo: string }
+  | { t: "document"; listTo: string; label: string; id: string }
+  | { t: "record"; list: "/assr" | "/projects"; id: number }
   | { t: "locked"; label: string }
-  | { t: "desktop-only"; path: string }
+  | { t: "staff-page"; to: string }
   | { t: "not-found"; path: string };
 
-export type MobileDestination = { to: string; label: string };
+/** Two addresses of the same kind of page: the same path but for the record it names. */
+export function samePageOfAnother(a: string, b: string): boolean {
+  const kind = (path: string) => normalisePath(path).replace(/\/(\d+|[0-9a-f-]{36})$/i, "/*");
+  return kind(a) === kind(b);
+}
+
+/** `fullPage`: open the computer page there, where the phone has its own screen at the same address. */
+export type MobileDestination = { to: string; label: string; fullPage?: true };
 
 const SO_RESERVED_SEGMENTS = new Set(["new", "generate", "maintenance"]);
+
+export const PHONE_DOCUMENT_LISTS = [
+  "/scm/purchase-orders",
+  "/scm/grns",
+  "/scm/purchase-invoices",
+  "/scm/purchase-returns",
+  "/scm/delivery-orders",
+  "/scm/sales-invoices",
+  "/scm/delivery-returns",
+] as const;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const PHONE_VIEWS: Partial<Record<string, { param: string; views: readonly string[] }>> = {
+  "/scm/accounting": { param: "tab", views: ["coa"] },
+  "/assr": { param: "view", views: ["hub", "cases"] },
+  "/projects": { param: "view", views: ["hub", "list", "calendar", "defects"] },
+};
+
+export function phoneScreenShows(location: string): boolean {
+  const { path, query } = splitLocation(location);
+  const rule = PHONE_VIEWS[path];
+  if (!rule) return true;
+  const asked = new URLSearchParams(query).get(rule.param);
+  return !asked || rule.views.includes(asked);
+}
 
 function normalisePath(pathname: string): string {
   const path = (pathname || "/").split("?")[0].split("#")[0];
@@ -72,7 +107,8 @@ function canonicalLocation(location: string): string {
  *                    permission-filtered menu + profile rows.
  * @param allKnown    Every destination the mobile app implements, gate ignored.
  *                    A path in here but not in `visible` is `locked`; a path in
- *                    neither is `desktop-only`.
+ *                    neither is a `staff-page`: the same page the computer
+ *                    shows, with the same guards, inside the phone's frame.
  */
 export function resolveMobileRoute(
   location: string,
@@ -88,6 +124,8 @@ export function resolveMobileRoute(
 
   const match = (list: readonly MobileDestination[]) =>
     list.find((d) => mobileDestinationMatches(canonical, d.to));
+
+  if (!phoneScreenShows(canonical)) return { t: "staff-page", to: canonical };
 
   const visibleHit = match(visible);
   if (visibleHit) return { t: "menu", to: visibleHit.to, label: visibleHit.label };
@@ -117,7 +155,23 @@ export function resolveMobileRoute(
     }
   }
 
+  const listTo = PHONE_DOCUMENT_LISTS.find((list) => path.startsWith(`${list}/`));
+  const id = listTo ? path.slice(listTo.length + 1) : "";
+  if (listTo && UUID.test(id)) {
+    const list = allKnown.find((d) => mobileDestinationMatches(listTo, d.to));
+    if (list) {
+      return visible.some((d) => mobileDestinationMatches(listTo, d.to))
+        ? { t: "document", listTo, label: list.label, id }
+        : { t: "locked", label: list.label };
+    }
+  }
+
+  const record = /^(\/assr|\/projects)\/(\d+)$/.exec(path);
+  if (record && visible.some((d) => d.to === record[1])) {
+    return { t: "record", list: record[1] === "/assr" ? "/assr" : "/projects", id: Number(record[2]) };
+  }
+
   return isKnownStaffLocation(path)
-    ? { t: "desktop-only", path }
+    ? { t: "staff-page", to: canonical }
     : { t: "not-found", path };
 }

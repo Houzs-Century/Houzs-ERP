@@ -88,7 +88,7 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
           dense
           eyebrow="Delivery · TMS"
           title="Lorry Live Map"
-          description="GPS trackers (Velocity and iTrack), updated every 5 min. Pins: where each lorry is now. Line: where it drove on the chosen date, along the roads, in the lorry's colour. Pick a lorry to show its route and fade the others. The number on a pin is the # in the table below; click a pin to see the lorry. Lorries with no tracker, or no position in 24 h, are not shown."
+          info="GPS trackers (Velocity and iTrack), updated every 5 min. Pins: where each lorry is now. Line: where it drove on the chosen date, along the roads, in the lorry's colour. Pick a lorry to show its route and fade the others. The number on a pin is the # in the table below; click a pin to see the lorry. Lorries with no tracker, or no position in 24 h, are not shown."
         />
       )}
       <div className={embedded ? 'space-y-4 pt-3' : 'space-y-4 p-4'}>
@@ -124,7 +124,7 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
                 <LiveTripMap apiKey={mapsKey} markers={markers} trails={trails} height={420} view={view} />
               </>
             ) : (
-              <p className="text-[12px] text-ink-muted">Map key not configured; the table below still lists every position.</p>
+              <p className="text-[12px] text-ink-muted">The map is not set up yet. Ask IT. The table below still lists every lorry.</p>
             )}
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-[13px]">

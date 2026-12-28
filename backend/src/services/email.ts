@@ -4,30 +4,30 @@ import {
   shortCompanyName,
   HOUZS_COMPANY_CODE,
 } from "./branding";
+import { demoCompanyCheck } from "./demoCompany";
 
 
-export type EmailPurpose =
-  | "assr_survey"
-  | "assr_sla_escalation"
-  | "assr_alert_stage_entered"
-  | "assr_alert_half_time"
-  | "assr_alert_approaching_breach"
-  | "assr_alert_breach"
-  | "assr_daily_digest"
-  | "supplier_invite"
-  | "threepl_invite"
-  | "member_invite"
-  | "project_due_reminder"
-  | "password_reset"
-  | "delivery_order"
-  | "invoice"
-  | "document_report"
-  | "purchase_order"
-  | "client_error_digest"
-  | "meeting"
-  | "ai_brief"
-  | "ai_alert"
-  | "generic";
+/**
+ * Every kind of mail the ERP sends that has its own switch. The Settings, Email
+ * rows, the switches the server accepts and the switch each purpose reads all
+ * come from this list. `defaultOn: false` = sends only once somebody turns it on.
+ */
+export const EMAIL_CHANNELS = [
+  { purpose: "member_invite", label: "Team member invitations", description: "The invite link when you add a staff account in User Management.", defaultOn: true },
+  { purpose: "password_reset", label: "Password reset emails", description: "The reset link for a team member, and sign-in notices.", defaultOn: true },
+  { purpose: "threepl_invite", label: "3PL company logins", description: "The invite or password link to a person of a 3PL company.", defaultOn: true },
+  { purpose: "meeting", label: "Meetings", description: "Meeting invitations and updates.", defaultOn: true },
+  { purpose: "delivery_order", label: "Delivery Order (to customer)", description: "Email the customer their D.O. when an order is dispatched. Keep off until customer emails are checked.", defaultOn: false },
+  { purpose: "purchase_order", label: "Purchase Order (to supplier)", description: "Email the purchase order to the supplier.", defaultOn: false },
+] as const;
+
+export const EMAIL_SETTING_ROWS: ReadonlyArray<{ key: string; label: string; description: string; defaultOn: boolean }> = [
+  { key: "email.enabled", label: "Master switch", description: "When off, no email is sent at all.", defaultOn: true },
+  ...EMAIL_CHANNELS.map((c) => ({ key: `email.${c.purpose}`, label: c.label, description: c.description, defaultOn: c.defaultOn })),
+];
+
+/** "generic" has no switch of its own: only the master switch holds it. */
+export type EmailPurpose = (typeof EMAIL_CHANNELS)[number]["purpose"] | "generic";
 
 export interface SendOptions {
   to: string | string[] | null | undefined;
@@ -55,45 +55,14 @@ export interface SendResult {
   retrying?: boolean;
 }
 
-const PURPOSE_TOGGLE_KEYS: Record<EmailPurpose, string> = {
-  assr_survey: "email.assr_survey",
-  assr_sla_escalation: "email.assr_sla_escalation",
-  assr_alert_stage_entered: "email.assr_alert_stage_entered",
-  assr_alert_half_time: "email.assr_alert_half_time",
-  assr_alert_approaching_breach: "email.assr_alert_approaching_breach",
-  assr_alert_breach: "email.assr_alert_breach",
-  assr_daily_digest: "email.assr_daily_digest",
-  supplier_invite: "email.supplier_invite",
-  threepl_invite: "email.threepl_invite",
-  member_invite: "email.member_invite",
-  project_due_reminder: "email.project_due_reminder",
-  password_reset: "email.password_reset",
-  delivery_order: "email.delivery_order",
-  invoice: "email.invoice",
-  document_report: "email.document_report",
-  purchase_order: "email.purchase_order",
-  client_error_digest: "email.client_error_digest",
-  meeting: "email.meeting",
-  ai_brief: "email.ai_brief",
-  ai_alert: "email.ai_alert",
-  generic: "email.enabled",
-};
-
-const FAIL_CLOSED_PURPOSES: ReadonlySet<EmailPurpose> = new Set([
-  "delivery_order",
-  "invoice",
-  "document_report",
-  "purchase_order",
-]);
-
 export async function isChannelEnabled(env: Env, purpose: EmailPurpose): Promise<boolean> {
   const master = await readSetting<{ value: boolean }>(env, "email.enabled");
   if (master && master.value === false) return false;
-  const k = PURPOSE_TOGGLE_KEYS[purpose];
-  if (k === "email.enabled") return true;
-  const s = await readSetting<{ value: boolean }>(env, k);
-  if (FAIL_CLOSED_PURPOSES.has(purpose)) return s?.value === true;
-  return s?.value !== false;
+  if (purpose === "generic") return true;
+  const channel = EMAIL_CHANNELS.find((c) => c.purpose === purpose);
+  if (!channel) return false;
+  const s = await readSetting<{ value: boolean }>(env, `email.${channel.purpose}`);
+  return channel.defaultOn ? s?.value !== false : s?.value === true;
 }
 
 async function readSetting<T>(env: Env, key: string): Promise<T | null> {
@@ -149,7 +118,7 @@ function stripHtml(html: string): string {
 
 async function deliverViaResend(
   env: Env,
-  m: { to: string; cc?: string | null; bcc?: string | null; subject: string; html: string; text?: string | null; replyTo?: string | null; from?: string | null; attachments?: Array<{ filename: string; content: string }> | null; headers?: Record<string, string> | null; companyCode?: string | null },
+  m: { outboxId: string; to: string; cc?: string | null; bcc?: string | null; subject: string; html: string; text?: string | null; replyTo?: string | null; from?: string | null; attachments?: Array<{ filename: string; content: string }> | null; headers?: Record<string, string> | null; companyCode?: string | null },
 ): Promise<SendResult> {
   let from: string | undefined;
   const explicitFrom = (m.from ?? "").trim();
@@ -181,6 +150,7 @@ async function deliverViaResend(
       headers: {
         Authorization: `Bearer ${env.RESEND_API_KEY}`,
         "Content-Type": "application/json",
+        "Idempotency-Key": m.outboxId,
       },
       body: JSON.stringify({
         from,
@@ -197,6 +167,8 @@ async function deliverViaResend(
     });
     if (!resp.ok) {
       const body = await resp.text().catch(() => "");
+      // docs/modules/mail-center.md: Resend stores a key only for a mail it accepted.
+      if (resp.status === 409 && body.includes("invalid_idempotent_request")) return { status: "sent" };
       return { status: "error", reason: `resend ${resp.status}: ${body.slice(0, 300)}` };
     }
     const data = (await resp.json().catch(() => ({}))) as { id?: string };
@@ -228,9 +200,42 @@ export function recipientList(v: string | string[] | null | undefined): string[]
   return out;
 }
 
-function isQuotaRefusal(reason: string | null): boolean {
+export function isQuotaRefusal(reason: string | null): boolean {
   return /daily_quota_exceeded|monthly_quota_exceeded/.test(reason ?? "");
 }
+
+const logTime = (s: string) => Date.parse(s.includes("T") ? s : `${s.replace(" ", "T")}Z`);
+
+/** A mail was refused for the email limit within `windowMs` and none has been sent since. */
+export async function mailHeldByLimit(env: Env, windowMs: number, nowMs: number): Promise<boolean> {
+  const since = nowMs - windowMs;
+  const refused = await env.DB.prepare(
+    `SELECT id, created_at FROM email_log
+      WHERE created_at >= ? AND (error LIKE '%daily_quota_exceeded%' OR error LIKE '%monthly_quota_exceeded%')
+      ORDER BY id DESC LIMIT 1`,
+  )
+    .bind(new Date(since).toISOString().slice(0, 10))
+    .first<{ id: number; created_at: string }>();
+  if (!refused || !(logTime(refused.created_at) >= since)) return false;
+  const sentSince = await env.DB.prepare(`SELECT id FROM email_log WHERE id > ? AND status = 'sent' LIMIT 1`)
+    .bind(refused.id)
+    .first<{ id: number }>();
+  return !sentSince;
+}
+
+/** Why a mail did not go, in words for the person who pressed the button. Null when it went. */
+export function emailProblem(result: SendResult): string | null {
+  if (result.status === "sent") return null;
+  if (isQuotaRefusal(result.reason ?? null)) return "The company's email limit is used up for now.";
+  if (result.reason === "channel disabled") return "This kind of email is switched off in Settings, Email.";
+  if (result.reason === "missing or invalid recipient") return "That is not a complete email address.";
+  if (result.reason === "demo company") return "Nothing is sent for the demo company.";
+  if (result.reason === "company not checked") return "The company could not be checked, so nothing was sent.";
+  if (result.status === "skipped") return "Email is not set up in this ERP.";
+  return "The email service did not accept it.";
+}
+
+const ACCOUNT_MAIL: ReadonlySet<EmailPurpose> = new Set<EmailPurpose>(["member_invite", "password_reset"]);
 
 export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult> {
   const toList = recipientList(opts.to);
@@ -249,6 +254,15 @@ export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult
     const result: SendResult = { status: "skipped", reason: "channel disabled" };
     await logEmail(env, opts, result);
     return result;
+  }
+
+  if (!ACCOUNT_MAIL.has(opts.purpose)) {
+    const demo = await demoCompanyCheck(env, opts.companyCode ?? null);
+    if (demo !== "real") {
+      const result: SendResult = { status: "skipped", reason: demo === "demo" ? "demo company" : "company not checked" };
+      await logEmail(env, opts, result);
+      return result;
+    }
   }
 
   if (!env.RESEND_API_KEY) {
@@ -273,6 +287,7 @@ export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult
   }
 
   const result = await deliverViaResend(env, {
+    outboxId: id,
     to,
     cc: ccList.join(", ") || null,
     bcc: bccList.join(", ") || null,
@@ -289,10 +304,6 @@ export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult
   try {
     if (result.status === "sent") {
       await env.DB.prepare(`UPDATE email_outbox SET status='sent', sent_at=datetime('now'), provider_id=?, claimed_at=NULL WHERE id=?`).bind(result.providerId ?? null, id).run();
-    } else if (isQuotaRefusal(result.reason ?? null)) {
-      await env.DB.prepare(`UPDATE email_outbox SET status='failed', last_error=?, claimed_at=NULL WHERE id=?`)
-        .bind(`${result.reason} [not retried: provider quota reached]`, id)
-        .run();
     } else if (opts.outboxRetry === false) {
       await env.DB.prepare(`UPDATE email_outbox SET status='failed', last_error=?, claimed_at=NULL WHERE id=?`)
         .bind(`${result.reason ?? "send failed"} [not retried: the caller reports the failure instead]`, id)
@@ -384,6 +395,8 @@ export async function claimOutboxRow(env: Env, id: string, nowMs: number): Promi
   return row ? { attempts: Number(row.attempts ?? 0) } : null;
 }
 
+const REFUSAL_LOG_EVERY_MS = 30 * 60_000;
+
 export async function drainEmailOutbox(
   env: Env,
   limit = 25,
@@ -453,6 +466,7 @@ export async function drainEmailOutbox(
       continue;
     }
     const result = await deliverViaResend(env, {
+      outboxId: r.id,
       to: r.to_address,
       cc: r.cc_address,
       bcc: r.bcc_address,
@@ -465,12 +479,19 @@ export async function drainEmailOutbox(
       attachments,
       companyCode: r.company_code,
     });
+    if (isQuotaRefusal(result.reason ?? null)) {
+      await env.DB.prepare(`UPDATE email_outbox SET last_error=?, claimed_at=NULL WHERE id=?`).bind(result.reason ?? null, r.id).run();
+      if (!(await mailHeldByLimit(env, REFUSAL_LOG_EVERY_MS, Date.now()))) {
+        await logEmail(env, { to: r.to_address, subject: r.subject, html: "", purpose: r.purpose, refType: r.ref_type ?? undefined, refId: r.ref_id ?? undefined }, result);
+      }
+      break;
+    }
     const attempts = claim.attempts + 1;
     if (result.status === "sent") {
       await env.DB.prepare(`UPDATE email_outbox SET status='sent', sent_at=datetime('now'), attempts=?, provider_id=?, claimed_at=NULL WHERE id=?`).bind(attempts, result.providerId ?? null, r.id).run();
       sent++;
     } else {
-      const status = attempts >= 3 || isQuotaRefusal(result.reason ?? null) ? "failed" : "pending";
+      const status = attempts >= 3 ? "failed" : "pending";
       await env.DB.prepare(`UPDATE email_outbox SET status=?, attempts=?, last_error=?, claimed_at=NULL WHERE id=?`).bind(status, attempts, result.reason ?? null, r.id).run();
       if (status === "failed") failed++;
     }
@@ -542,7 +563,7 @@ export function inviteEmailHtml(p: {
     </div>`;
 }
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return String(s ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

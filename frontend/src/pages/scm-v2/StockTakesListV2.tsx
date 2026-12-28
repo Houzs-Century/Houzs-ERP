@@ -415,7 +415,7 @@ export function StockTakesListV2() {
     <PullToRefresh onRefresh={onPullToRefresh}>
       <div className="mb-3 flex items-start justify-between gap-3 md:hidden">
         <div className="min-w-0">
-          <h1 className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">Stock Takes</h1>
+          <h1 data-phone-title="" className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">Stock Takes</h1>
           <div className="mt-0.5 text-[12.5px] text-ink-muted">
             {stats.total} take{stats.total === 1 ? "" : "s"} · {stats.open} open
           </div>
@@ -426,7 +426,7 @@ export function StockTakesListV2() {
         <PageHeader
           eyebrow="Warehouse"
           title="Stock Takes"
-          description="Physical-count reconciliation — OPEN (counting) → POSTED (variance booked as ADJUSTMENT movements) → CANCELLED."
+          info="Physical-count reconciliation — OPEN (counting) → POSTED (variance booked as ADJUSTMENT movements) → CANCELLED."
           primaryAction={
             <Button variant="primary" icon={<Plus size={14} />} onClick={goNew}>
               New Take
@@ -485,7 +485,7 @@ export function StockTakesListV2() {
             contextMenu={takeContextMenu}
             exportName="stock-takes"
             emptyLabel={filtersActive ? "No takes match — try Reset layout." : "No stock takes yet."}
-            search={{ value: search, onChange: setSearch, placeholder: "Search take, warehouse, scope, notes…", scope: "server", totalRecords: filtered.length }}
+            search={{ value: search, onChange: setSearch, placeholder: "Search take, warehouse, what was counted, notes…", scope: "server", totalRecords: filtered.length }}
             resetFilters={{ active: filtersActive, onReset: resetLayout, label: "Reset layout" }}
           />
         ) : (

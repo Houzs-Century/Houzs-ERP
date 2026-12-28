@@ -23,12 +23,14 @@ import {
   approveIsFinal,
   useCancelRequestActions,
 } from "../vendor/scm/lib/use-cancel-request-actions";
+import { focusCard, useRowInView } from "../lib/rowInView";
 import { useRefreshApprovalBadges } from "../hooks/useAmendmentApprovals";
 import { MobileRefundApprovals } from "./MobileRefundApprovals";
 import { useAuth as useHouzsAuth } from "../auth/AuthContext";
 import { salesOrderRefOf } from "../../../shared/src/lib/customer-ref";
 import { formatDate } from "../lib/utils";
 import { useStaffLookup } from "../hooks/useStaffLookup";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 /* ------------------------------------------------------------------ *
@@ -89,9 +91,11 @@ const cardDangerBtn: React.CSSProperties = { ...cardBtn, borderColor: "var(--red
 
 export function MobileAmendments({
   onBack,
+  focusId,
   onOpen,
 }: {
   onBack: () => void;
+  focusId: string | null;
   onOpen: (docNo: string) => void;
 }) {
   const [chip, setChip] = useState<string>("all");
@@ -112,6 +116,7 @@ export function MobileAmendments({
     () => (chip === "all" ? allRows : allRows.filter((r) => r.bucket === chip)),
     [allRows, chip],
   );
+  useRowInView(focusId, !isLoading && !!cancels.data);
   const openCount = useMemo(() => allRows.filter((r) => r.bucket === "REQUESTED").length, [allRows]);
 
   const body = (r: AmendmentQueueRow) => {
@@ -156,7 +161,7 @@ export function MobileAmendments({
   };
 
   const cancelCard = (r: AmendmentQueueRow, row: CancelRequestRow) => (
-    <div key={r.key} className="amd" style={{ textAlign: "left" }}>
+    <div key={r.key} data-request-id={row.id} className="amd" style={{ textAlign: "left", ...focusCard(row.id === focusId) }}>
       <div onClick={() => onOpen(row.doc_key)}>{body(r)}</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
         {viewerCanApprove(row, viewer) && (
@@ -190,7 +195,7 @@ export function MobileAmendments({
           <button className="back" onClick={onBack}>
             <span className="chev">‹</span> Menu
           </button>
-          <span className="eyebrow">SO Revision Inbox</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="eyebrow">SO Revision Inbox</span><FullPageButton /></span>
         </div>
         <div className="hdr-row" style={{ marginTop: 2 }}>
           <div className="scr-title">Amendments</div>
@@ -213,7 +218,7 @@ export function MobileAmendments({
         )}
         {error && !isLoading && (
           <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>
-            Couldn't load amendments. Pull to retry.
+            Couldn't load amendments. Pull down to try again.
           </div>
         )}
 

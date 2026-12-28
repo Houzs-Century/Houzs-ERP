@@ -51,8 +51,8 @@ export const AMENDMENT_APPROVER_LABEL: Record<AmendmentApprover, string> = {
 };
 
 export const AMENDMENT_APPROVER_TONE: Record<AmendmentApprover, { bg: string; fg: string }> = {
-  PURCHASER: { bg: 'rgba(53, 82, 163, 0.14)', fg: '#3552a3' },
-  LOGISTIC: { bg: 'rgba(123, 63, 120, 0.14)', fg: '#7b3f78' },
-  FINANCE: { bg: 'rgba(15, 118, 110, 0.14)', fg: '#0f766e' },
-  LEGACY: { bg: 'rgba(34, 31, 32, 0.08)', fg: '#6b6f66' },
+  PURCHASER: { bg: 'rgba(53, 82, 163, 0.14)', fg: 'var(--hz-dk-learning, #3552a3)' },
+  LOGISTIC: { bg: 'rgba(123, 63, 120, 0.14)', fg: 'var(--hz-dk-mark-purple-ink, #7b3f78)' },
+  FINANCE: { bg: 'rgba(15, 118, 110, 0.14)', fg: 'var(--hz-dk-primary-ink, #0f766e)' },
+  LEGACY: { bg: 'rgba(34, 31, 32, 0.08)', fg: 'var(--hz-dk-ink-muted, #6b6f66)' },
 };

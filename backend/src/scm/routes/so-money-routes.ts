@@ -32,7 +32,7 @@
 
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { applySoScope, resolveSalesScopeIds } from '../lib/salesScope';
-import { canViewAllSales } from '../lib/houzs-perms';
+import { canViewAllSalesOrders } from '../lib/houzs-perms';
 import { convertSources, orderMoney, ordersWithMoney, searchConvertSources } from '../lib/so-money';
 import { raiseRefundRequest, readRefundAsk } from '../lib/refund-request';
 import { fmtSen } from '../shared/format';
@@ -111,7 +111,7 @@ export const convertSearchHandler = async (c: Ctx): Promise<Response> => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const sb = c.get('supabase');
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
   const r = await searchConvertSources(sb, co.companyId, {
     text: String(c.req.query('q') ?? ''), limit: CONVERT_SEARCH_SHOWN, scope: (q) => applySoScope(q, scopeIds),
   });

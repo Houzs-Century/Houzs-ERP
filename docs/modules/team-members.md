@@ -8,10 +8,29 @@ Sales-Director carve-out for their own department.
 
 ## Statuses and flow
 
-- `users.status`: only invite sets `invited`; `PATCH /:id` may only move it to
-  `active` or `disabled` — never back to `invited`, and an edit never
-  re-sends the invite.
-- Invitation rows: `pending` → `accepted` (`accepted_at` set) or **revoked**
+- `users.status`: `PATCH /:id` accepts `active` or `disabled`. Switching on a
+  member who never accepted their invitation (no password, no crew PIN) stores
+  `invited` again and emails a new invitation; changing the email of a member
+  still waiting moves the invitation to the new address and sends it again.
+  Both answer `invitation: {email, email_sent}`.
+- Inviting someone already on the list (`POST /invite`) keeps their department,
+  Title, reports-to, phone and companies when the form leaves them out or empty;
+  clearing one is done on their profile. A kept Title that belongs to another
+  department is dropped.
+- Invite, both Resend routes and reset-password also answer `email_problem`:
+  null when the email went, else why not, in words (`emailProblem`,
+  `services/email.ts`). Desktop and phone show it beside the link to copy.
+- `GET /api/users` carries `invite_expired`; the list shows "Expired". Both
+  Resend routes renew an expired invitation for 14 days; Copy Link still refuses it.
+- Changing the sign-in email of a member who has joined emails a notice to the
+  old and the new address (`services/signInEmailNotice.ts`). The desktop profile
+  edits email and phone; the phone offers Add and Edit member only with
+  `users.manage` or the Sales Director position.
+- A pending member's desktop profile has the Invitation card (send, copy link,
+  cancel); the phone has the Pending Invitations card. Both ask first, with
+  "Cancel invitation" and "Keep it"; a question that starts with "Cancel" shows
+  "Go back", not a second "Cancel" (`frontend/src/lib/dialogWords.ts`).
+- Invitation rows: `pending` → `accepted` (`accepted_at` set) or **cancelled**
   (row deleted, and its placeholder user deleted with it). "Expiring soon
   (<2d)" / "Expired" are computed client-side from `expires_at`
   (`frontend/src/lib/invitations.ts`, shared desktop/mobile).
@@ -19,6 +38,8 @@ Sales-Director carve-out for their own department.
   `invitations` row. The stat card counts the former; the Pending
   Invitations table lists the latter (expired rows included) — counts can
   legitimately differ.
+
+Switching an account off (`PATCH` `status: disabled`, or `DELETE`) leaves booth cashier entries as they are: they are a separate list. The answer names, in `booth_cashiers`, each entry still on in the admin's companies with the same phone number or name (`services/boothCashiers.ts`; `booth_cashiers_unchecked` when the list could not be read), and the Team screens say so with a way to open it (`hooks/useBoothCashierNotice.ts`).
 
 ## Permissions
 
@@ -31,6 +52,10 @@ Sales-Director carve-out for their own department.
   (`projectCreatorTickRefusal`); sending the value it already has is no change;
   a scoped Sales Director's PATCH strips it. Desktop profile and phone edit offer
   it from `canChangeProjectCreators` (the phone form drops the field otherwise).
+- **See and edit every salesperson's orders** (`can_view_other_sales`, ticket 2990-0089):
+  `PATCH /:id` changes it for a caller with `users.manage`; a scoped Sales
+  Director's PATCH strips it. Off for everyone by default. It opens Sales Orders
+  only (`canViewAllSalesOrders`), see `docs/modules/sales-order.md`.
 - `roles.manage` — `PUT /api/position-capabilities` (the Actions matrix) and
   `PUT /api/position-policy` (the Titles tab), a separate key from `users.manage`.
 - **Invite carries a Role** (`POST /api/users/invite` `role_id`, required): the
@@ -56,6 +81,25 @@ Sales-Director carve-out for their own department.
   and follows its name (an unknown name is full) until it is set there.
   Renaming a Title no longer changes anyone's access once its row exists.
 
+## Passwords and the cashier PIN
+
+`PATCH /api/users/:id` with a `password`, and `POST /invite` with a password on an account already on the list, clear that member's cashier PIN and answer `pos_pin_cleared: true`; the screens say to set it again. Sending an invitation again writes `user.invite_resend`.
+
+## Two-step sign-in reset
+
+`POST /api/users/:id/totp/disable` (`users.manage` + the account-takeover company
+rule) switches a member's two-step sign-in off. "Reset two-step sign-in" on the
+desktop profile's Account access card and in the phone's member actions; both
+read `lib/resetTwoStep.ts`.
+
+## Shop (POS) PIN
+
+- `POST /api/pos/set-pin` (your own) takes `current_pin` or
+  `confirm_password`. Setting (own or admin) and removing a
+  PIN write `user.pos_pin.self_set` / `.set` / `.clear`, never the PIN.
+
+On a phone the same card is under the member's actions (`frontend/src/mobile/MobilePosPin.tsx` in `MemberAccountActions.tsx`), for the same people and the same members.
+
 ## Crew PIN sign-in (staff code + PIN)
 
 For drivers and helpers with no usable email (issue #5459 R3).
@@ -79,7 +123,7 @@ For drivers and helpers with no usable email (issue #5459 R3).
   PBKDF2 via `hashPassword`, compared with `verifyPassword` (constant-time).
   The PIN is never returned or logged. Obvious PINs (one digit repeated, a run)
   are refused at set time.
-- **Sign-in:** `POST /api/auth/pin-login {login, pin}` (`routes/fieldPinLogin.ts`).
+- **Sign-in:** `POST /api/auth/pin-login {login, pin, remember}` (`routes/fieldPinLogin.ts`).
   5 wrong PINs lock the account for 15 minutes on the `field_pins` row (holds
   when KV is down; a new PIN lifts it; audited `auth.field_pin.locked`). KV
   speed bumps: 5 per staff code and 30 per IP per 15 minutes. Failures go to
@@ -112,7 +156,7 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   `/api/*` path behind the gate, on both the signed-pass and DB paths. `/api/auth/*`
   is outside the gate, so `GET /me` (returns `password_change_required: true`),
   `POST /logout` and `POST /me/password` work; `PATCH /me` refuses it.
-- **The change:** `POST /api/auth/me/password {current, next, remember}`. With the
+- **The change:** `POST /api/auth/me/password {current, next, remember, app}`. With the
   flag set, `next` must differ from `current`. Success clears the flag; from a
   restricted session it ends EVERY session the member holds and returns a fresh
   ordinary `token` (+ `session_pass`). A redeemed reset link (`POST /api/auth/reset/:token`)
@@ -136,7 +180,17 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
 
 - Invite links (`token` / `invite_url`) are live credentials — never give
   them a `getValue` (CSV export), never render them on screen; Copy Link
-  goes straight to the clipboard.
+  goes straight to the clipboard. Only a hash is stored: Copy Link and Resend
+  each make a new link and the earlier one stops working.
+- A new password (changed, reset or required), disabling and removing a member
+  end their AI connections too: they connect again.
+- A shop tablet PIN: 10 wrong tries lock the member for 15 minutes, 100 a day;
+  one address gives one member at most 20 a day and everyone 60 an hour. A
+  refused try counts against nobody. The right PIN clears the short lock and
+  that address's count; a new PIN clears all of the member's counts.
+- A system's key (`services/serviceKeyScope.ts`) is not a person: Houzs
+  Connect's does its staff sync and payment push only; the shared one reads
+  the two smoke-check paths only (allow-list since 26 Dec 2026).
 - Reset-password does **not** touch the account (hash, status, live
   sessions all unchanged) until the link is actually redeemed — do not
   reintroduce deleting the target's sessions on send, and never return the
@@ -147,10 +201,15 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   in prod) actually runs — the second (staging-flag door, 7-day session) is
   dead code and must stay dead until the owner explicitly picks a door.
   Deleting either registration is a security decision, not a cleanup.
+- A member's company list is changed only for the companies the editor holds; a grant for another company stays as it was. While the editor's own companies cannot be read, the request is refused with 503 before it reaches the route (`middleware/companyContext.ts`). A company list that cannot be saved is answered 503 with what was and was not saved, never as an empty list. Anything on a full-access member needs full access (roles-permissions.md).
+- Every write on `/api/users/:id` checks companies (`lib/actor-company-gate.ts`). Password, sign-in email, role, Title, company email, the two access ticks and deletion need ALL the member's companies; other details need ONE in common. A member keeps at least one company (disable instead of emptying the list). `tests/userInviteLinks.test.ts` walks every such route, so a new one needs the check too.
+- A new password (own change, reset link, admin, re-invite) or a new sign-in email ends every reset link already sent (`services/passwordResetLinks.ts`). A new password (reset link, admin, invite with password) also lifts the wrong-password block for that email (`clearSignInBlocks`); a new crew PIN lifts both PIN locks.
+- An invitation must name a company the inviter holds (400 otherwise); with none named it uses theirs. A scoped Sales Director's invite always joins the company they are working in. The phone invite and edit forms offer the company choice.
+- `GET /invitations` never returns a link, and lists only accounts whose companies the reader holds. A Sales Director may re-invite only an account still `invited` in their own department; only an admin (`users.manage`) brings back a disabled one, by invitation or by PATCH `status`.
 - Account-takeover actions (`impersonate`, `reset-password`,
   `totp/disable`) must require the target's companies to be a **subset** of
-  the actor's `allowedCompanyIds`. An unresolved actor scope (`undefined`)
-  falls through as allowed (cold start); a target holding **no** grants is
+  the actor's `allowedCompanyIds`. An actor scope that could not be read
+  (`undefined`) is refused; a target holding **no** grants is
   refused (a grant-less user's implicit "every active company" makes them
   the widest reach available, not the safest).
 - Writing `users.name` or `users.status` fires an `AFTER` trigger into
@@ -221,3 +280,7 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   `backend/src/routes/position-policy.ts` — the Titles tab.
 - `frontend/src/pages/Positions.tsx` — Titles tab.
 - `frontend/src/pages/Roles.tsx` — Roles editor.
+
+## New positions
+
+`POST /api/positions` writes the position's `position_policy` row from its name and department (`services/newPositionPolicy.ts`), so a later rename of either changes nobody's access; change it on the position policy screen. A position that has no row, and a member with no position, are still read from the name and department name.

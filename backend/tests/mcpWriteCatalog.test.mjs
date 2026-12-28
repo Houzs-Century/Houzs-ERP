@@ -49,7 +49,20 @@ describe("AI Connector write catalog (owner 2026-12-13)", () => {
 
   it("reports a missing and a removed route by name", () => {
     const d = catalogDrift({ routes: [{ method: "POST", path: "/api/old" }] }, { routes: [{ method: "PATCH", path: "/api/new/:id" }] });
-    expect(d).toEqual({ missing: ["PATCH /api/new/:id"], extra: ["POST /api/old"] });
+    expect(d).toEqual({ missing: ["PATCH /api/new/:id"], extra: ["POST /api/old"], changed: [] });
+  });
+
+  it("reports a route whose fields moved, so the AI's list of fields cannot fall behind the handler", () => {
+    const was = { method: "PATCH", path: "/api/a/:id", body: ["name", "notes"], tier: "normal" };
+    expect(catalogDrift({ routes: [was] }, { routes: [{ ...was, body: null }] }).changed).toEqual(["PATCH /api/a/:id (body)"]);
+    expect(catalogDrift({ routes: [was] }, { routes: [{ ...was }] }).changed).toEqual([]);
+  });
+
+  it("reads the fields of an edit form made from a create form with patchOf", () => {
+    const committed = JSON.parse(fs.readFileSync(path.join(backendRoot, "src", "services", "mcp-write-catalog.json"), "utf8"));
+    const body = (p) => committed.routes.find((r) => r.method === "PATCH" && r.path === p)?.body;
+    expect(body("/api/scm/delivery-rate-cards/areas/:areaId")).toEqual(["name", "sortOrder", "towns"]);
+    expect(body("/api/scm/special-addons/:id")).toContain("sellingPriceSen");
   });
 
   it("tiers: sign-in, uploads and an unopened delete never; cancel and money high; an ordinary edit normal", () => {
@@ -71,6 +84,9 @@ describe("AI Connector write catalog (owner 2026-12-13)", () => {
     expect([opened.tier, opened.opened]).toEqual(["high", true]);
     const lowered = applyOverride({ method: "DELETE", path: "/api/scm/suppliers/:id/bindings/:bindingId", tier: "never", reason: DELETE_REASON }, { open: true, tier: "normal" });
     expect(lowered.tier, "an opened removal may not be lowered below high").not.toBe("normal");
+    const noted = applyOverride({ method: "PATCH", path: "/api/zz/:id", tier: "never", reason: "x" }, { open: true, reason: "a note for the next reviewer" });
+    expect(noted.reason, "why it was once shut never reaches the card").toBeUndefined();
+    expect(applyOverride({ method: "PATCH", path: "/api/zz/:id", tier: "never", reason: "x" }, { open: true, reason: "a note", cardReason: "it changes a cashier's record" }).reason).toBe("it changes a cashier's record");
     expect(RUNTIME_DELETE_WORDS).toEqual(DELETE_WORDS);
     expect(RUNTIME_DELETE_REASON).toBe(DELETE_REASON);
     expect(RUNTIME_ARCHIVE_AS_REMOVE.source).toBe(ARCHIVE_AS_REMOVE.source);

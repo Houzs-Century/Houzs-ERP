@@ -31,12 +31,12 @@ const sheet: ReportSheet = {
 describe('sheetMatrix', () => {
   it('lays the title, the subtitle, a blank, the header, then every row in the screen\'s dress', () => {
     const m = sheetMatrix(sheet);
-    expect(m[0]).toEqual([{ value: 'P&L', type: String, fontWeight: 'bold', fontSize: 14, span: 3 }]);
-    expect(m[1]![0]).toMatchObject({ value: sheet.subtitle, span: 3 });
+    expect(m[0]).toEqual([{ value: 'P&L', type: String, fontWeight: 'bold', fontSize: 14, columnSpan: 3 }]);
+    expect(m[1]![0]).toMatchObject({ value: sheet.subtitle, columnSpan: 3 });
     expect(m[2]).toEqual([]);
     expect(m[3]!.map((c) => c?.value)).toEqual(['', 'Amount', '% of sales']);
     expect(m[3]![1]).toMatchObject({ fontWeight: 'bold', align: 'right', bottomBorderStyle: 'thin' });
-    expect(m[4]).toEqual([{ value: 'Expenses', type: String, indent: 0, fontWeight: 'bold', fontSize: 11, span: 3 }]);
+    expect(m[4]).toEqual([{ value: 'Expenses', type: String, indent: 0, fontWeight: 'bold', fontSize: 11, columnSpan: 3 }]);
     /* A category is bold and indented one, its figures on its Total row below its rows
        (owner 2026-11-05: the file as the screen); an account row two. */
     expect(m[5]![0]).toMatchObject({ value: 'General expense', indent: 1, fontWeight: 'bold' });
@@ -54,7 +54,7 @@ describe('sheetMatrix', () => {
     expect(m[11]![0]).toMatchObject({ value: 'NET PROFIT', fontWeight: 'bold', backgroundColor: '#e3e6e0', topBorderStyle: 'medium' });
     expect(m[11]![1]).toMatchObject({ value: -415 });
     expect(m[12]).toEqual([]);
-    expect(m[13]![0]).toMatchObject({ value: 'Expenses as booked.', span: 3 });
+    expect(m[13]![0]).toMatchObject({ value: 'Expenses as booked.', columnSpan: 3 });
   });
 
   it('sizes the columns — the name wide, an amount, a % narrow — and names the sheet within Excel\'s rules', () => {
@@ -65,8 +65,8 @@ describe('sheetMatrix', () => {
   });
 
   it('writes a workbook Excel reads back — the values in their cells, the amounts as numbers', async () => {
-    const writeXlsxFile = (await import('write-excel-file')).default;
-    const blob = await writeXlsxFile(sheetMatrix(sheet), { sheet: sheetName(sheet.title), columns: columnWidths(sheet), stickyRowsCount: 4, stickyColumnsCount: 1 });
+    const writeXlsxFile = (await import('write-excel-file/browser')).default;
+    const blob = await writeXlsxFile(sheetMatrix(sheet), { sheet: sheetName(sheet.title), columns: columnWidths(sheet), stickyRowsCount: 4, stickyColumnsCount: 1 }).toBlob();
     const wb = read(new Uint8Array(await blob.arrayBuffer()), { type: 'array', cellNF: true });
     expect(wb.SheetNames).toEqual(['P&L']);
     const ws = wb.Sheets['P&L']!;
@@ -101,18 +101,18 @@ describe('columns under a heading — the Cash Flow\'s Settlement | Deposit (own
 
   it('heads with two rows — the month over its two columns, the rest standing two rows tall — and merges a cell across', () => {
     const m = sheetMatrix(split);
-    expect(m[3]!.map((c) => c && [c.value, c.span, c.rowSpan])).toEqual([['', undefined, 2], ['Total', undefined, 2], ['%', undefined, 2], ['Oct 2026', 2, undefined], null]);
+    expect(m[3]!.map((c) => c && [c.value, c.columnSpan, c.rowSpan])).toEqual([['', undefined, 2], ['Total', undefined, 2], ['%', undefined, 2], ['Oct 2026', 2, undefined], null]);
     expect(m[3]![3]).toMatchObject({ align: 'center' });
     expect(m[4]!.map((c) => c?.value ?? null)).toEqual([null, null, null, 'Settlement', 'Deposit']);
-    expect(m[6]![3]).toMatchObject({ value: 50, span: 2, align: 'center' });
+    expect(m[6]![3]).toMatchObject({ value: 50, columnSpan: 2, align: 'center' });
     expect(m[6]![4]).toBeNull();
     expect(headRowsOf(split)).toBe(2);
     expect(headRowsOf(sheet)).toBe(1);
   });
 
   it('writes a workbook Excel reads back with the heading merged over its columns', async () => {
-    const writeXlsxFile = (await import('write-excel-file')).default;
-    const blob = await writeXlsxFile(sheetMatrix(split), { sheet: sheetName(split.title), columns: columnWidths(split), stickyRowsCount: 5, stickyColumnsCount: 1 });
+    const writeXlsxFile = (await import('write-excel-file/browser')).default;
+    const blob = await writeXlsxFile(sheetMatrix(split), { sheet: sheetName(split.title), columns: columnWidths(split), stickyRowsCount: 5, stickyColumnsCount: 1 }).toBlob();
     const wb = read(new Uint8Array(await blob.arrayBuffer()), { type: 'array' });
     const ws = wb.Sheets['Cash Flow']!;
     const merges = (ws['!merges'] ?? []).map((r) => utils.encode_range(r));
@@ -141,7 +141,7 @@ describe('sections — a title, a headed name column, text read left to right', 
 
   it('puts each title on its own row over its header, heads the name column, and keeps a left column left', () => {
     const m = sheetMatrix(sections);
-    expect(m[3]).toEqual([{ value: 'Summary', type: String, fontWeight: 'bold', fontSize: 12, span: 3 }]);
+    expect(m[3]).toEqual([{ value: 'Summary', type: String, fontWeight: 'bold', fontSize: 12, columnSpan: 3 }]);
     expect(m[4]!.map((c) => c?.value)).toEqual(['', 'Orders', 'Commission']);
     expect(m[7]![0]).toMatchObject({ value: 'Orders opened in the range', fontWeight: 'bold' });
     expect(m[8]!.map((c) => c?.value)).toEqual(['Order', 'Fair', 'Commission']);

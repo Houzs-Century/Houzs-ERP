@@ -61,12 +61,14 @@ import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
 import { loadRequestForPco, markRequestPcoIssued, releaseRequestFromCancelledPco } from '../lib/product-request-link';
 import { poInactivePickRefusal } from './po-gates';
 import { pcoHasDownstream, liveReceivesForPcos, LIVE } from '../lib/pco-downstream';
+import { chunkIn } from '../lib/paginate-all';
 import { buildSupplierDocumentEmail, poEmailDocNo, poReplyTo, validatePoAttachment, poSendRefusalForStatus, PO_RESEND_WINDOW_MS, type PoEmailRow } from '../lib/po-email';
 import { resolvePoRecipients } from '../shared/supplier-emails';
 import { sendEmail, isChannelEnabled } from '../../services/email';
 import { getBrandingForCompany } from '../../services/branding';
 import { recordEntityAudit, compactChanges, fieldChange } from '../lib/entity-audit';
 import type { Env, Variables } from '../env';
+import { assertWarehouseInCompany } from '../lib/ref-in-company';
 
 export const purchaseConsignmentOrders = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -120,7 +122,16 @@ purchaseConsignmentOrders.get('/', async (c) => {
   const recv = await liveReceivesForPcos(supabase, (q) => scopeToCompany(q, c), rows.map((r) => r.id));
   if (recv.error) return c.json({ error: 'load_failed', reason: recv.error.message }, 500);
   const childIds = new Set(recv.data.filter((r) => LIVE(r.status)).flatMap((r) => r.pcoIds));
-  const purchaseConsignmentOrdersList = rows.map((r) => ({ ...r, has_children: childIds.has(r.id) }));
+  const requestIds = [...new Set(rows.map((r) => r.source_product_request_id as string | null).filter((x): x is string => !!x))];
+  const requests = await chunkIn<{ id: string; request_no: string; status: string }>(requestIds, (batch, from, to) =>
+    scopeToCompany(supabase.from('product_requests').select('id, request_no, status').in('id', batch), c).order('id').range(from, to));
+  if (requests.error) return c.json({ error: 'load_failed', reason: requests.error.message }, 500);
+  const requestById = new Map(requests.data.map((r) => [r.id, { id: r.id, requestNo: r.request_no, status: r.status }]));
+  const purchaseConsignmentOrdersList = rows.map((r) => ({
+    ...r,
+    has_children: childIds.has(r.id),
+    productRequest: requestById.get(r.source_product_request_id as string) ?? null,
+  }));
   return c.json({ purchaseOrders: purchaseConsignmentOrdersList });
 });
 
@@ -262,6 +273,11 @@ purchaseConsignmentOrders.post('/', async (c) => {
   const expectedAt = dateOrNull(body.expectedAt) ?? todayMyt();
   const purchaseLocationId = body.purchaseLocationId as string | undefined;
   if (!purchaseLocationId) return c.json({ error: 'purchase_location_id_required' }, 400);
+  {
+    const named = [purchaseLocationId, ...((body.items as Array<Record<string, unknown>> | undefined) ?? []).map((it) => it.warehouseId)];
+    const whCheck = await assertWarehouseInCompany(c.get('supabase'), named, activeCompanyId(c) ?? null);
+    if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
+  }
 
   /* Raised from a product request (owner 2026-10-06, 然后这个会连接 purchase
      consignment order): the request must be APPROVED and must already name a
@@ -419,6 +435,14 @@ purchaseConsignmentOrders.patch('/:id', async (c) => {
       }), 409);
     }
   }
+  if (updates.purchase_location_id !== undefined) {
+    const { data: cur, error: curErr } = await scopeToCompanyId(sb.from('purchase_consignment_orders').select('purchase_location_id').eq('id', id), co.companyId).maybeSingle();
+    if (curErr) return c.json({ error: 'update_failed', reason: curErr.message }, 500);
+    if (updates.purchase_location_id !== (cur as { purchase_location_id?: string | null } | null)?.purchase_location_id) {
+      const whCheck = await assertWarehouseInCompany(sb, updates.purchase_location_id, co.companyId);
+      if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
+    }
+  }
   const { data, error } = await scopeToCompanyId(sb.from('purchase_consignment_orders').update(updates).eq('id', id), co.companyId).select('*').maybeSingle();
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   if (!data) return c.json(NOT_THIS_COMPANY, 404);
@@ -462,6 +486,10 @@ purchaseConsignmentOrders.post('/:id/items', async (c) => {
   if (childLock) return c.json(childLock, 409);
 
   { const inactive = await poInactivePickRefusal(sb, co.companyId ?? null, [{ materialKind: it.materialKind, itemCode: it.itemCode }]); if (inactive) return c.json(inactive, 409); }
+  {
+    const whCheck = await assertWarehouseInCompany(sb, it.warehouseId, co.companyId);
+    if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
+  }
 
   const qty = Number(it.qty ?? 1);
   const unitPriceSen = Number(it.unitPriceSen ?? 0);
@@ -518,9 +546,13 @@ purchaseConsignmentOrders.patch('/:id/items/:itemId', async (c) => {
   if (childLock) return c.json(childLock, 409);
 
   const { data: prev } = await scopeToCompanyId(sb.from('purchase_consignment_order_items')
-    .select('qty, unit_price_sen, discount_sen, unit_cost_sen, item_group, variants, item_code, material_kind')
+    .select('qty, unit_price_sen, discount_sen, unit_cost_sen, item_group, variants, item_code, material_kind, warehouse_id')
     .eq('id', itemId).eq('purchase_consignment_order_id', pcoId), co.companyId).maybeSingle();
   if (!prev) return c.json(NOT_THIS_COMPANY, 404);
+  if (it.warehouseId !== prev.warehouse_id) {
+    const whCheck = await assertWarehouseInCompany(sb, it.warehouseId, co.companyId);
+    if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
+  }
   /* HC-0153: only a MOVED code is a new pick; an unchanged code keeps a legacy line editable. */
   if (typeof it.itemCode === 'string' && it.itemCode !== String(prev.item_code ?? '')) {
     const inactive = await poInactivePickRefusal(sb, co.companyId ?? null, [{ materialKind: it.materialKind ?? prev.material_kind, itemCode: it.itemCode }]);

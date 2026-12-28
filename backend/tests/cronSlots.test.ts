@@ -23,4 +23,10 @@ describe('the cron slots', () => {
     expect(slot('10 2 * * *').match(/ctx\.waitUntil\(/g)).toHaveLength(1);
     expect(tracked('0 2 * * *')).not.toContain('deliver-due');
   });
+
+  test('the service case digest runs in the half-hourly slot, away from the 10:00 batch that runs out of memory', () => {
+    expect(tracked('*/30 * * * *')).toContain('assr-digest');
+    expect(tracked('0 2 * * *')).not.toContain('assr-digest');
+    expect(slot('*/30 * * * *')).toMatch(/if \(h === 2\) \{\s*ctx\.waitUntil\(\s*track\("assr-digest"/);
+  });
 });

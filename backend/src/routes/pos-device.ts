@@ -8,7 +8,7 @@ import { verifyPassword } from "../services/auth";
 import { getBrandingForCompany } from "../services/branding";
 import { deviceTokenHash, isDeviceToken, mintDeviceToken } from "./lib/pos-bundle";
 import { isPairingCode, pairingCodeHash, pairingCodeLive } from "../scm/shared/pos-pairing";
-import { loadPosBundle, type BundleCompany } from "./lib/pos-bundle-load";
+import { cashierStamp, loadBundleCashiers, loadPosBundle, type BundleCashier, type BundleCompany } from "./lib/pos-bundle-load";
 import { parseIncomingSale, type BatchResult } from "./lib/pos-sync";
 import { ingestSale, stockLocationFor } from "./lib/pos-ingest";
 import { loadReportSales } from "./lib/pos-report-load";
@@ -49,6 +49,19 @@ posDevice.get("/prepare", async (c: Ctx) => {
   return c.json({ bundle });
 });
 
+async function terminalCashiers(db: ReturnType<typeof getDb>, t: Terminal): Promise<{ catalog_version: number; cashiers: BundleCashier[] } | null> {
+  const link = await db.execute<{ id: number; catalog_version: number }>(
+    sql`SELECT id, catalog_version FROM pos_event_links WHERE company_id = ${t.company_id} AND project_id = ${t.project_id ?? -1}`,
+  );
+  return link.length ? { catalog_version: link[0].catalog_version, cashiers: await loadBundleCashiers(db, t.company_id, link[0].id) } : null;
+}
+
+posDevice.get("/cashiers", async (c: Ctx) => {
+  const event = await terminalCashiers(getDb(c.env), c.get("terminal"));
+  if (!event) return c.json({ error: "terminal_has_no_event", reason: "Assign this terminal to an event in POS Admin > Events, then refresh." }, 409);
+  return c.json({ cashiers: event.cashiers, cashiers_stamp: await cashierStamp(event.cashiers) });
+});
+
 type HeartbeatBody = {
   device_name?: string; app_version?: string; cashier?: string | null; last_sale_at?: string | null; db_empty?: boolean;
   pending_count?: number; pending_amount_sen?: number; last_sync_at?: string | null; receipt_counter?: number;
@@ -76,12 +89,10 @@ posDevice.post("/heartbeat", async (c: Ctx) => {
   else if (patch.status === "SYNCED") { patch.last_known_pending_count = 0; patch.last_known_pending_sen = 0; }
   await db.update(pos_terminals).set(patch).where(eq(pos_terminals.id, t.id));
   await db.insert(pos_heartbeats).values({ company_id: t.company_id, terminal_id: t.id, payload: { ...body, received_at: now } });
-  const link = await db.execute<{ catalog_version: number }>(
-    sql`SELECT catalog_version FROM pos_event_links WHERE company_id = ${t.company_id} AND project_id = ${t.project_id ?? -1}`,
-  );
+  const event = await terminalCashiers(db, t);
   const asking = await db.select({ reconnect_requested_at: pos_terminals.reconnect_requested_at, reconnect_approved_at: pos_terminals.reconnect_approved_at }).from(pos_terminals).where(and(eq(pos_terminals.company_id, t.company_id), eq(pos_terminals.active, true), isNotNull(pos_terminals.reconnect_requested_at)));
   const reconnectRequests = asking.filter((r) => reconnectPhase(r, Date.now()) === "waiting").length;
-  return c.json({ ok: true, at: now, catalog_version: link.length ? link[0].catalog_version : null, event_project_id: t.project_id, reconnect_requests: reconnectRequests });
+  return c.json({ ok: true, at: now, catalog_version: event ? event.catalog_version : null, cashiers_stamp: event ? await cashierStamp(event.cashiers) : null, event_project_id: t.project_id, reconnect_requests: reconnectRequests });
 });
 
 

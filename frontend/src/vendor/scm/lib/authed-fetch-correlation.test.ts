@@ -49,7 +49,7 @@ describe("SCM request correlation", () => {
     }));
 
     const pending = authedFetch<{ ok: boolean }>("/correlation-retry");
-    await vi.advanceTimersByTimeAsync(600);
+    await vi.advanceTimersByTimeAsync(900);
     await expect(pending).resolves.toEqual({ ok: true });
 
     expect(ids).toHaveLength(2);

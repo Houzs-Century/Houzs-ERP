@@ -5,6 +5,9 @@ import { timingSafeEqualStr } from '../../services/auth';
 /** The 2990 company. Mirrored rows are stamped with it on every table. */
 export const C2990 = 2;
 
+/** A 2990 mirror upsert updates only rows of company 2. */
+export const only2990Rows = (table: string) => ({ where: `"${table}".company_id = ${C2990}` });
+
 /** `2990-` + value, idempotent (a re-delivered row must not double-prefix). */
 export function prefixDoc(v: unknown): unknown {
   return v == null || String(v).startsWith('2990-') ? v : `2990-${v}`;
@@ -145,5 +148,6 @@ export async function upsert(
   const sql = `INSERT INTO scm."${table}" (${cols.map((c) => `"${c}"`).join(',')})
     VALUES (${cols.map(() => '?').join(',')})
     ON CONFLICT (${conflict}) DO UPDATE SET ${set}${opts?.where ? ` WHERE ${opts.where}` : ''}`;
-  await DB.prepare(sql).bind(...cols.map((k) => row[k])).run();
+  const done = await DB.prepare(sql).bind(...cols.map((k) => row[k])).run();
+  if (opts?.where && done.meta?.changes === 0) console.warn(`[mirror] ${table}: the row already here was left as it is`);
 }

@@ -1,3 +1,4 @@
+import { runAttemptSql, type AttemptStore } from "./lib/fakeAuthAttempts";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import app from "../src/routes/deliverySheetSync";
 import { FEED_EPOCH, FEED_MAX_LIMIT, isSheetReady, normSheetDate, parseFromDate, parseLimit, parseSince, salesLocationRegion, sheetRegion, sheetReadinessWording, toSheetRecord, type FeedHeadRow } from "../src/lib/delivery-sheet-feed";
@@ -36,6 +37,7 @@ const CO_2990 = 2;
 type Recorded = { sql: string; binds: unknown[] };
 function fakeDb(answer: (sql: string, binds: unknown[]) => unknown) {
   const seen: Recorded[] = [];
+  const attempts: AttemptStore = new Map();
   const db = {
     prepare(sql: string) {
       let binds: unknown[] = [];
@@ -50,6 +52,8 @@ function fakeDb(answer: (sql: string, binds: unknown[]) => unknown) {
           return { results: (Array.isArray(r) ? r : []) as T[] };
         },
         async first<T>() {
+          const counted = runAttemptSql(attempts, sql, binds);
+          if (counted !== undefined) return counted as T | null;
           seen.push({ sql, binds });
           const r = answer(sql, binds);
           return (Array.isArray(r) ? r[0] ?? null : r ?? null) as T | null;

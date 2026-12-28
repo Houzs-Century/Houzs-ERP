@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatDate } from "../../lib/utils";
 import { DateField } from "../../vendor/scm/components/DateField";
+import { deliverPdfBlob } from "../../vendor/scm/lib/pdf-common";
 import { threeplApi, ThreeplApiError, type DeliveryItem, type DeliveryJob } from "./api";
 
 export type Tone = "success" | "warning" | "error" | "neutral" | "accent";
@@ -101,6 +102,24 @@ function DateCell({ job, onSave }: { job: DeliveryJob; onSave: (date: string) =>
   );
 }
 
+function DownloadDo({ doNo, onDownload }: { doNo: string; onDownload: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button" disabled={busy} aria-label={`${busy ? "Preparing" : "Download"} ${doNo}`}
+      onKeyDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        setBusy(true);
+        void onDownload().finally(() => setBusy(false));
+      }}
+      className="ml-2 h-11 rounded-md border border-border bg-surface px-2.5 text-[12px] font-semibold text-primary hover:bg-bg disabled:opacity-60 md:h-8"
+    >
+      {busy ? "Preparing" : "Download"}
+    </button>
+  );
+}
+
 function Facts({ rows }: { rows: Array<[string, string]> }) {
   return (
     <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[12.5px]">
@@ -114,12 +133,12 @@ function Facts({ rows }: { rows: Array<[string, string]> }) {
   );
 }
 
-function Expansion({ job }: { job: DeliveryJob }) {
+function Expansion({ job, onDownload }: { job: DeliveryJob; onDownload: () => Promise<void> }) {
   const cats = [...new Set(job.items.map((i) => i.category || "Other"))];
   return (
     <div className="grid gap-5 p-4 md:grid-cols-2">
       <div className="min-w-0">
-        <div className="mb-2 text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">Delivery</div>
+        <div className="mb-2 flex items-center text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">Delivery <DownloadDo doNo={job.doNo} onDownload={onDownload} /></div>
         <Facts rows={[
           ["Customer", job.customer],
           ["Address", job.address || "Not given"],
@@ -229,6 +248,16 @@ export function DeliveriesPage({ onExpired }: { onExpired: () => void }) {
     }
   };
 
+  const downloadDo = async (job: DeliveryJob) => {
+    setToast(null);
+    try {
+      deliverPdfBlob(await threeplApi.doPdf(job.key), `${job.doNo}.pdf`);
+    } catch (e) {
+      if (e instanceof ThreeplApiError && e.status === 401) { onExpired(); return; }
+      setToast({ text: `${job.doNo}: ${e instanceof Error ? e.message : "The Delivery Order could not be downloaded."}`, bad: true });
+    }
+  };
+
   const tabs: Array<{ key: View; label: string }> = [
     { key: "open", label: "To deliver" },
     { key: "pending", label: "Pending delivery" },
@@ -282,7 +311,7 @@ export function DeliveriesPage({ onExpired }: { onExpired: () => void }) {
                     <td className={`${TD} whitespace-nowrap font-semibold`}>{fmtDay(j.exemptionDate)}</td>
                     <td className={TD}><Badge b={stockBadge(j)} /></td>
                     <td className={`${TD} max-w-[220px] truncate text-ink-secondary`} title={incomingOf(j)}>{incomingOf(j)}</td>
-                    <td className={`${TD} whitespace-nowrap font-semibold`}>{j.doNo}</td>
+                    <td className={`${TD} whitespace-nowrap font-semibold`}>{j.doNo}<DownloadDo doNo={j.doNo} onDownload={() => downloadDo(j)} /></td>
                     <td className={`${TD} max-w-[180px] truncate`}>{j.customer}</td>
                     <td className={`${TD} max-w-[300px] truncate`} title={goodsOf(j)}>{goodsOf(j)}</td>
                     <td className={`${TD} text-right`}>{units(j)}</td>
@@ -293,7 +322,7 @@ export function DeliveriesPage({ onExpired }: { onExpired: () => void }) {
                     <td className={`${TD} whitespace-nowrap`}>{j.driver ?? ""}</td>
                     <td className={TD}><Badge b={lastMileBadge(j)} /></td>
                   </tr>
-                  {open === j.key && <tr><td colSpan={COLS.length} className="border-b border-border bg-bg/40 p-0"><div className="sticky left-0" style={viewWidth ? { width: viewWidth } : undefined}><Expansion job={j} /></div></td></tr>}
+                  {open === j.key && <tr><td colSpan={COLS.length} className="border-b border-border bg-bg/40 p-0"><div className="sticky left-0" style={viewWidth ? { width: viewWidth } : undefined}><Expansion job={j} onDownload={() => downloadDo(j)} /></div></td></tr>}
                 </Fragment>
               ))}
             </tbody>

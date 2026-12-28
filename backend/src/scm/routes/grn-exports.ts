@@ -19,6 +19,7 @@
 import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
+import { auditExport } from '../lib/export-audit';
 import { readGrnListFilters } from '../lib/grn-list-read';
 import { readGrnExportRows } from '../lib/grn-export-rows';
 
@@ -33,4 +34,5 @@ export async function grnExportRowsHandler(c: Ctx) {
 
 export const grnExports = new Hono<{ Bindings: Env; Variables: Variables }>();
 grnExports.use('*', supabaseAuth);
+grnExports.use('/export/rows', auditExport('grn'));
 grnExports.get('/export/rows', grnExportRowsHandler);

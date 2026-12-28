@@ -16,6 +16,7 @@ import { fakeSb, type Row } from '../lib/fake-postgrest';
 import type { Env, Variables } from '../env';
 
 const sb = fakeSb({
+  warehouses: [{ id: 'loc-1', company_id: 1 }],
   purchase_orders: [
     { id: 'po-1', po_number: 'HC-PO-1', status: 'SUBMITTED', company_id: 1, supplier_id: 'sup-1', purchase_location_id: 'loc-1' },
   ],

@@ -76,7 +76,7 @@ export function MyPayBody() {
   };
 
   if (q.isLoading) return <div style={{ color: "var(--mut)", fontSize: 13 }}>Loading...</div>;
-  if (q.isError || !d) return <div className="card" style={{ padding: 14, color: "var(--red)", fontSize: 13 }}>Could not load your pay. Reopen to retry.</div>;
+  if (q.isError || !d) return <div className="card" style={{ padding: 14, color: "var(--red)", fontSize: 13 }}>Could not load your pay. Close this and open it again.</div>;
   if (!d.linked) return <div className="card" style={{ padding: 16, fontSize: 13 }}>Your account is not linked to an employee yet. Ask HR to link it.</div>;
   const e = d.estimate;
   return (
@@ -103,7 +103,7 @@ export function MyPayBody() {
           {e.penaltySen > 0 && <Row label="Penalty" value={`-${fmtSen(e.penaltySen)}`} />}
           <Row label="Net so far" value={fmtSen(e.netSen)} tone="bold" />
           {e.absentDates.length > 0 && <div style={{ fontSize: 11.5, color: "var(--mut)", marginTop: 6 }}>Absent: {e.absentDates.map(formatDate).join(", ")}</div>}
-          {!e.pcbKnown && <div style={{ fontSize: 11.5, color: "var(--warn, #9a6b00)", marginTop: 6 }}>Income tax is not worked out yet; HR is completing your tax details.</div>}
+          {!e.pcbKnown && <div style={{ fontSize: 11.5, color: "var(--warn, var(--hz-dk-warning-text, #9a6b00))", marginTop: 6 }}>Income tax is not worked out yet; HR is completing your tax details.</div>}
           <div style={{ fontSize: 11, color: "var(--mut)", marginTop: 8 }}>
             Changes until HR approves the month. A missed day counts as absent only after two working days. Trip pay counts jobs from the 23rd of last month to the 22nd.
           </div>

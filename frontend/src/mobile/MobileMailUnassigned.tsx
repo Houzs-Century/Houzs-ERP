@@ -10,7 +10,7 @@ import {
   type UnassignedMailbox,
 } from "../pages/MailCenter/mail-unassigned";
 
-const card = { background: "var(--hz-c-surface)", border: "1px solid #e3e6e0", borderRadius: 13, padding: "11px 12px" } as const;
+const card = { background: "var(--hz-c-surface)", border: "1px solid var(--hz-dk-border, #e3e6e0)", borderRadius: 13, padding: "11px 12px" } as const;
 const clip = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const;
 
 /** The admin-only Unassigned folder on the phone: the same mailboxes, mail and two fixes as the desktop panel. */
@@ -66,7 +66,7 @@ export function MobileMailUnassigned({ q, onOpen }: { q: string; onOpen: (thread
         const picked = mail.mailbox === m.address;
         const busy = mail.busy === m.address;
         return (
-          <div key={m.address} style={{ ...card, borderColor: picked ? "var(--hz-c-primary)" : "#e3e6e0" }}>
+          <div key={m.address} style={{ ...card, borderColor: picked ? "var(--hz-c-primary)" : "var(--hz-dk-border, #e3e6e0)" }}>
             <div onClick={() => mail.pick(picked ? null : m.address)} style={{ cursor: "pointer" }}>
               <div style={{ ...clip, fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-ink)" }}>{m.address || "(no address)"}</div>
               <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-muted)", marginTop: 2 }}>
@@ -99,7 +99,7 @@ export function MobileMailUnassigned({ q, onOpen }: { q: string; onOpen: (thread
                   onChange={(e) => setAssignee(e.target.value)}
                   aria-label={`Assign ${m.address} to`}
                   disabled={busy}
-                  style={{ flex: 1, minWidth: 0, height: 34, borderRadius: 9, border: "1px solid #e3e6e0", background: "var(--hz-c-surface)", fontSize: 12.5, padding: "0 8px" }}
+                  style={{ flex: 1, minWidth: 0, height: 34, borderRadius: 9, border: "1px solid var(--hz-dk-border, #e3e6e0)", background: "var(--hz-c-surface)", fontSize: 12.5, padding: "0 8px" }}
                 >
                   <option value="">Assign to…</option>
                   <optgroup label="Department (shared mailbox)">
@@ -133,7 +133,7 @@ export function MobileMailUnassigned({ q, onOpen }: { q: string; onOpen: (thread
         </div>
       )}
       {mail.threads.map((t) => (
-        <div key={t.id} onClick={() => onOpen(t.id)} style={{ ...card, cursor: "pointer", borderColor: t.unread ? "#bcdcd7" : "#e3e6e0" }}>
+        <div key={t.id} onClick={() => onOpen(t.id)} style={{ ...card, cursor: "pointer", borderColor: t.unread ? "var(--hz-dk-primary-line, #bcdcd7)" : "var(--hz-dk-border, #e3e6e0)" }}>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <span style={{ ...clip, flex: 1, minWidth: 0, fontSize: 13, fontWeight: t.unread ? 800 : 600, color: "var(--hz-c-ink)" }}>
               {t.counterpartyName || t.counterpartyEmail || "(unknown)"}

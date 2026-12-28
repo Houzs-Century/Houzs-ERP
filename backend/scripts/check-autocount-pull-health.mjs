@@ -32,6 +32,7 @@
 // EXITS 0 for every legitimate answer — the ANSWER is the output. A red job
 // reads as "the check broke".
 // RE-RUN: idempotent. It reads and prints.
+import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 

@@ -38,10 +38,10 @@ const CAT_LABEL: Record<string, string> = {
   LEARNING: "Learning",
 };
 const CAT_COLOR: Record<string, string> = {
-  GENERAL: "#475569",
-  WARNING: "#b45309",
-  SOP: "#0e7490",
-  LEARNING: "#7a5c86",
+  GENERAL: "var(--hz-dk-learning, #475569)",
+  WARNING: "var(--hz-dk-accent, #b45309)",
+  SOP: "var(--hz-dk-primary, #0e7490)",
+  LEARNING: "var(--hz-dk-learning, #7a5c86)",
 };
 
 export function MobileAnnouncementPopup({ onOpenList }: {

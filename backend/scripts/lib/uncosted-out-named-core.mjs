@@ -9,6 +9,7 @@
 // here, so it can be tested without a database.
 
 import { createHash } from "node:crypto";
+import { shortOf } from "./do-out-returned-sql.mjs";
 
 /** A movement that draws stock: OUT, or a negative ADJUSTMENT (the FIFO trigger
  *  consumes lots for both). OUT qty is stored positive (inventory_balances
@@ -18,9 +19,9 @@ export function isConsumingMovement(movementType, qty) {
   return t === "OUT" || (t === "ADJUSTMENT" && Number(qty ?? 0) < 0);
 }
 
-/** Units of a consuming movement that no consumption row covers yet. */
+/** Units of a consuming movement that no consumption row covers and its delivery order did not give back. */
 export function outstandingQty(m) {
-  return Math.max(0, Math.abs(Number(m.qty ?? 0)) - Number(m.consumed ?? 0));
+  return Math.max(0, shortOf(m));
 }
 
 /** Why a short movement must NOT be costed by this repair, or null. Mirrors the
@@ -49,7 +50,7 @@ const byTimeThenId = (ta, tb) => (a, b) => {
  *
  * @param {object} p
  * @param {Array}  p.consumers  consuming movements of the bucket:
- *                 {id, movement_type, qty, consumed, created_at, source_doc_type,
+ *                 {id, movement_type, qty, consumed, returned, created_at, source_doc_type,
  *                  source_doc_no, total_cost_sen, do_status, do_dropship, strict_batch}
  * @param {Array}  p.openLots   lots with qty_remaining > 0: {id, qty_remaining, unit_cost_sen, received_at}
  * @param {number} p.onHandQty  the bucket's qty as inventory_balances shows it

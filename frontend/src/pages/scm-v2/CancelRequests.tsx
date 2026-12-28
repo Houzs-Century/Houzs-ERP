@@ -21,6 +21,7 @@ import { useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fmtDateTime } from '../../../../shared/src/vendor/shared/format';
 import { DataGridCompat, type GridColumn } from '../../components/DataGridCompat';
+import { focusFirst } from '../../lib/rowInView';
 import { STATUS_TONES } from '../../../../shared/src/vendor/scm/lib/status-pill';
 import { cancelRequestReferenceOf } from '../../vendor/scm/lib/amendment-queue-rows';
 import {
@@ -193,7 +194,8 @@ export const CancelRequests = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the action closures read the latest hooks on click; the column set itself is static
   ], [viewer, actions]);
 
-  const rows = q.data?.requests ?? [];
+  const focusId = searchParams.get('request');
+  const rows = focusFirst(q.data?.requests ?? [], focusId, (r) => r.id);
   const openCount = rows.filter((r) => isOpenCancelStatus(r.status)).length;
 
   return (
@@ -201,11 +203,8 @@ export const CancelRequests = () => {
       <PageHeader
         eyebrow="Approval inbox"
         title="Cancellation Requests"
-        description={
-          q.isLoading
-            ? 'Loading requests…'
-            : `${openCount} open request${openCount === 1 ? '' : 's'} — a Sales Order is cancelled after two approvals; a Purchase Order or Delivery Order on its reason alone`
-        }
+        description={q.isLoading ? 'Loading requests…' : `${openCount} open request${openCount === 1 ? '' : 's'}`}
+        info="A Sales Order is cancelled after two approvals; a Purchase Order or Delivery Order on its reason alone."
       />
 
       <div className="space-y-4">
@@ -232,7 +231,10 @@ export const CancelRequests = () => {
           loadedSearchLimit={500}
           groupBanner={false}
           onRowDoubleClick={(r) => openRow(r)}
-          rowStyle={(r) => (isOpenCancelStatus(r.status) ? undefined : { opacity: 0.6, filter: 'grayscale(0.4)' })}
+          rowStyle={(r) => ({
+            ...(isOpenCancelStatus(r.status) ? {} : { opacity: 0.6, filter: 'grayscale(0.4)' }),
+            ...(r.id === focusId ? { outline: '2px solid var(--c-burnt)', outlineOffset: '-2px' } : {}),
+          })}
           isLoading={q.isLoading}
           emptyMessage={scope === 'open' ? 'Nothing is waiting for approval.' : 'No cancellation requests yet — raise one from a Sales Order or a Purchase Order.'}
         />

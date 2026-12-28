@@ -17,7 +17,7 @@ import type { DepartmentsAll } from '../../vendor/scm/lib/department-queries';
 import { useReportTree, type Level } from './ReportLayoutTree';
 import { DeptLinesPanel } from './DepartmentPnlLines';
 import { ReportExports, ReportHeaderActions, ReportMessage, ReportTiles, type ReportTile } from './reports/reportParts';
-import { StatementTable } from './reports/StatementTable';
+import { StatementTable, StockNotClosed } from './reports/StatementTable';
 import { ESTIMATE_NOTE, boothText, deptEstimateText, releaseText, standInText } from './reports/pnlEstimates';
 import type { StatementColumn, StatementLine } from './reports/statementColumns';
 import { linesWithCodes } from './reports/statementTools';
@@ -87,7 +87,7 @@ export function AllView({ p, months, laid, level, showPct, showCodes, period }: 
     return release && release.code === at.keys[0] ? releaseText(parts, release.standIn) : deptEstimateText(parts);
   };
   const noteAfter = (l: StatementLine) => (l.id === 'tot:costOfSales' && p.basis === 'actual' && p.stock.closingProvisional ? (
-    <tr className={st.noteRow}><td colSpan={columns.length + 1}>Closing stock is what the shelves hold now — provisional until the month-end close books it.</td></tr>
+    <StockNotClosed colSpan={columns.length + 1} countedOn={null} />
   ) : null);
 
   const t = p.totals[ALL_TOTAL];

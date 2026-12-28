@@ -7,7 +7,7 @@ import { fmtVsPlan, kmVsPlan } from '../../vendor/scm/lib/fleet-map-view';
 
 function Sub({ odoKm, googleM, costSen, vsPlan }: { odoKm: number | null; googleM: number | null; costSen: number | null; vsPlan: ReturnType<typeof kmVsPlan> }) {
   const parts = [
-    odoKm != null && <span key="o" title="Odometer km, from the iTrack device">O {odoKm.toFixed(1)}</span>,
+    odoKm != null && <span key="o" title="Odometer km, from the lorry's iTrack tracker">O {odoKm.toFixed(1)}</span>,
     googleM != null && <span key="g" title="Google km, from its warehouse and back">G {fmtKm(googleM)}</span>,
     costSen != null && <span key="c">{fmtSen(costSen)}</span>,
   ].filter(Boolean);

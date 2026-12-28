@@ -43,7 +43,7 @@ export const itemConfigSchema = z.union([
 ]);
 
 export const cartItemSchema = z.object({
-  productId: z.string().uuid(),
+  productId: z.guid(),
   qty: z.number().int().positive(),
   config: itemConfigSchema.optional(),
 });

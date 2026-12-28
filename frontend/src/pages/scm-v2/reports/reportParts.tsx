@@ -1,7 +1,8 @@
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileDown, FileSpreadsheet, Layers, MoreHorizontal, Printer } from 'lucide-react';
+import { useSmallViewport } from '../../../hooks/useSmallViewport';
 import type { ReportSheet } from '../../../vendor/scm/lib/report-sheet';
 import s from './ReportShell.module.css';
 
@@ -53,7 +54,17 @@ export function InPlaceOfReport({ children }: { children: ReactNode }) {
 
 /** The white card under the header: the date range first, then the report's own tools. */
 export function ReportToolbar({ children, label = 'Report tools' }: { children: ReactNode; label?: string }) {
-  return <div className={s.toolbar} role="toolbar" aria-label={label}>{children}</div>;
+  const small = useSmallViewport();
+  const [open, setOpen] = useState(false);
+  const [period, ...options] = Children.toArray(children);
+  if (!small || options.length === 0) return <div className={s.toolbar} role="toolbar" aria-label={label}>{children}</div>;
+  return (
+    <div className={s.toolbar} role="toolbar" aria-label={label}>
+      <div className={s.toolbarPeriod}>{period}</div>
+      <button type="button" className={s.btn} aria-expanded={open} onClick={() => setOpen((x) => !x)}>{open ? 'Hide options' : 'Options'}</button>
+      <div className={s.toolbarOptions} hidden={!open}>{options}</div>
+    </div>
+  );
 }
 
 /** Layout (where the report has one) · Excel · PDF · Print, made from the

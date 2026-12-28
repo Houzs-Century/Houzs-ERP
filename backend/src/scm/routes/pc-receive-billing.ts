@@ -57,7 +57,7 @@ export async function outstandingPcReceiveItemsHandler(c: Ctx) {
 }
 
 const fromPcrSchema = z.object({
-  picks: z.array(z.object({ receiveItemId: z.string().uuid(), qty: z.number() })).min(1).max(500),
+  picks: z.array(z.object({ receiveItemId: z.guid(), qty: z.number() })).min(1).max(500),
   supplierInvoiceRef: z.string().trim().max(80).nullish(),
   invoiceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
 });

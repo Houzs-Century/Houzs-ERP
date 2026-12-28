@@ -61,7 +61,7 @@ function harness(opts: { answers?: Record<string, Answer>; docs?: Record<string,
       return Object.prototype.hasOwnProperty.call(docs, path) ? { ok: true, status: 200, value: docs[path] } : { ok: false, status: 404, message: "Not found", note: "not found" };
     },
     switches: async () => ({ master: true, modules: ALL_ON }),
-    createPending: async (payload: Obj, summary: string) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload: Obj, summary: string) => {
       const id = `mcpx_${++n}`;
       rows.set(id, { id, kind: "route", payload, summary });
       return id;
@@ -345,5 +345,24 @@ describe("what the card may and may not say about a step that hangs on another",
   it("refuses two steps that hang on the same step but name its record differently", () => {
     expect(relayKeyClash([{ method: "POST", path: "/api/assr" }, { method: "POST", path: "/api/assr/{step1}/transition", relay: { step: 1 } }, { method: "POST", path: "/api/scm/mfg-sales-orders/{step1}/items", relay: { step: 1 } }])).toMatch(/both hang on step 1 but name its record differently \(id, docNo\)/);
     expect(relayKeyClash([{ method: "POST", path: "/api/assr" }, { method: "POST", path: "/api/assr/{step1}/transition", relay: { step: 1 } }, { method: "POST", path: "/api/assr/{step1}/items", relay: { step: 1 } }])).toBe("");
+  });
+});
+
+describe("several steps on the one record step 1 opens", () => {
+  const SO = "/api/scm/mfg-sales-orders";
+  const order = { method: "POST", path: SO, body: { asDraft: true, customerName: "ZZTEST", phone: "0120000000", items: [{ itemCode: "ZZ", itemGroup: "others", qty: 1 }] } };
+  const fair = { method: "POST", path: `${SO}/{step1}/fair`, body: { projectId: 7 } };
+  const field = { method: "PATCH", path: `${SO}/{step1}`, body: { note: "ZZTEST" } };
+  it("a draft order, its fair and one more field go on one card, and run in order", async () => {
+    const h = harness({ scm: true, answers: { [`POST ${SO}`]: { status: 201, body: { docNo: "ZZ-SO-1" } }, [`POST ${SO}/ZZ-SO-1/fair`]: { status: 200, body: { ok: true } }, [`PATCH ${SO}/ZZ-SO-1`]: { status: 200, body: { ok: true } } }, docs: { [`${SO}/ZZ-SO-1`]: { salesOrder: { doc_no: "ZZ-SO-1", version: 1 }, items: [] } } });
+    const out = await propose(h, [order, fair, field]);
+    expect(out.isError, out.text).toBe(false);
+    const ran = await approve(h);
+    expect(h.writes.map((w) => `${w.method} ${w.path}`), ran.text).toEqual([`POST ${SO}`, `POST ${SO}/ZZ-SO-1/fair`, `PATCH ${SO}/ZZ-SO-1`]);
+  });
+  it("the same step twice is still refused", async () => {
+    const out = await propose(harness({ scm: true }), [order, fair, fair]);
+    expect(out.isError).toBe(true);
+    expect(out.text).toMatch(/^Step 3: /);
   });
 });

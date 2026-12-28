@@ -23,6 +23,7 @@
 //       runs in a public repository's Actions log (docs/bugs/0895).
 //
 // STRICTLY READ-ONLY — SELECTs only, no writes, no DDL, no transaction.
+import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 

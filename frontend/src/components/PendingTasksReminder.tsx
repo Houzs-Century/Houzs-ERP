@@ -21,7 +21,7 @@ import type { DigestTier } from "../hooks/pendingDigest";
 
 const TIER_COPY: Record<DigestTier, { lead: string; tone: string }> = {
   past_event: {
-    lead: "already finished — work still not done",
+    lead: "already over, tasks still open",
     tone: "text-err font-bold",
   },
   this_week: {
@@ -56,7 +56,7 @@ export function PendingTasksReminder() {
       <div className="w-full max-w-md overflow-hidden rounded-lg border border-err/40 bg-surface shadow-slab">
         <div className="flex items-center gap-2 bg-err-bg px-4 py-3 text-err">
           <AlertTriangle size={16} className="shrink-0" />
-          <span className="text-[11px] font-bold uppercase tracking-wider">Pending work</span>
+          <span className="text-[13px] font-bold">Work waiting for you</span>
         </div>
 
         <button
@@ -64,15 +64,15 @@ export function PendingTasksReminder() {
           onClick={openList}
           className="block w-full px-4 py-3 text-left hover:bg-primary-soft/30"
         >
-          <div className="text-[13px] font-semibold text-ink">
+          <div className="text-[15px] font-semibold text-ink">
             You have {digest.total} event{digest.total === 1 ? "" : "s"} with work waiting
           </div>
           <ul className="mt-2 space-y-1">
             {digest.groups.map((g) => (
-              <li key={g.tier} className={cn("text-[12px]", TIER_COPY[g.tier].tone)}>
+              <li key={g.tier} className={cn("text-[14px] sm:text-[13px]", TIER_COPY[g.tier].tone)}>
                 {g.events.length} {TIER_COPY[g.tier].lead}
                 {g.titles.length > 0 && (
-                  <span className="block text-[10.5px] text-ink-muted">
+                  <span className="block text-[13px] font-normal text-ink-secondary sm:text-[12px]">
                     {g.titles.slice(0, 3).join(" · ")}
                     {g.titles.length > 3 ? ` +${g.titles.length - 3} more` : ""}
                   </span>
@@ -80,21 +80,19 @@ export function PendingTasksReminder() {
               </li>
             ))}
           </ul>
-          <div className="mt-2 text-[10.5px] font-semibold text-accent">Tap to view the list</div>
+          <div className="mt-3 text-[14px] font-semibold text-primary sm:text-[13px]">Open the list</div>
         </button>
 
         <div className="flex items-center justify-between gap-2 border-t border-border-subtle px-4 py-2.5">
-          <span className="text-[10px] text-ink-muted">
-            {digest.mustAcknowledge
-              ? "This reminder requires acknowledgement"
-              : "You can postpone once"}
+          <span className="text-[12px] text-ink-secondary">
+            {digest.mustAcknowledge ? "Press Got it to go on" : "You can put it off once"}
           </span>
-          <div className="flex gap-1.5">
+          <div className="flex gap-2">
             {!digest.mustAcknowledge && (
               <button
                 type="button"
                 onClick={postpone}
-                className="rounded-md border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink-secondary hover:border-accent/40 hover:text-accent"
+                className="min-h-[44px] rounded-md border border-border bg-surface px-3 text-[13px] font-semibold text-ink-secondary hover:border-accent/40 hover:text-accent sm:min-h-[34px]"
               >
                 Remind later
               </button>
@@ -102,7 +100,7 @@ export function PendingTasksReminder() {
             <button
               type="button"
               onClick={acknowledge}
-              className="rounded-md bg-err px-3 py-1 text-[11px] font-semibold text-white hover:opacity-90"
+              className="min-h-[44px] rounded-md bg-err px-4 text-[13px] font-semibold text-white hover:opacity-90 sm:min-h-[34px]"
             >
               Got it
             </button>

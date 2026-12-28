@@ -74,7 +74,7 @@ function MobileTransferLine({
           {!fromWarehouseId ? "Pick source first"
             : bucketsQ.isLoading ? "Loading…"
             : variantBuckets.length === 0 ? "No stock at source"
-            : "Pick variant / bucket…"}
+            : "Pick variant…"}
         </option>
         {variantBuckets.map((v) => (
           <option key={v.variantKey || "__plain__"} value={v.variantKey}>
@@ -97,7 +97,7 @@ function MobileTransferLine({
         </div>
         <span className={`avail${over ? " over" : ""} tnum`}>
           {!fromWarehouseId ? "pick source"
-            : line.variantKey === undefined ? "pick bucket"
+            : line.variantKey === undefined ? "pick variant"
             : avail == null ? "avail —"
             : `avail ${avail}`}
         </span>
@@ -279,7 +279,7 @@ function MobileStockTransferForm({
 
         {needsBucket && (
           <div className="st-warn">
-            Pick the variant bucket on every line — that is the exact stock (fabric / height / special) the transfer moves.
+            Pick the variant on every line — that is the exact stock (fabric / height / special) the transfer moves.
           </div>
         )}
 

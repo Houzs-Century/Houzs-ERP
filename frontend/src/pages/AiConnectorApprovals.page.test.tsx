@@ -51,6 +51,14 @@ afterEach(() => {
   DELEGATED = [];
 });
 
+it.each([["desktop", () => <AiApprovals focus={false} />], ["phone", () => <MobileAiApprovals onBack={() => undefined} />]] as const)("%s: an error after sending is badged not known, never refused", async (_n, page) => {
+  const items = [item({ id: "mcpx_5", state: "failed", decidedAt: "2026-12-17T02:00:00Z", result: "HTTP 500" })];
+  api.get.mockImplementation(async (path: string) => ({ items: path.includes("state=") ? items : [], counts: { waiting: 1, done: 0, rejected: 0, expired: 0 } }));
+  render(wrap(page()));
+  expect(await screen.findByText("Not known, check it")).toBeTruthy();
+  expect(screen.queryByText(/refused/i)).toBeNull();
+});
+
 describe("Approvals page (desktop)", () => {
   it("Waiting: before -> after per field, risk, module, company, time left, Approve / Reject", async () => {
     render(wrap(<AiApprovals focus={false} />));
@@ -69,7 +77,7 @@ describe("Approvals page (desktop)", () => {
     render(wrap(<AiApprovals focus />));
     fireEvent.click(await screen.findByRole("tab", { name: "Done (1)" }));
     await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/list?state=done", expect.anything()));
-    expect(await screen.findByText("Approved, the ERP refused it")).toBeTruthy();
+    expect(await screen.findByText("Approved, but not done")).toBeTruthy();
     expect(screen.getByText(/The record had changed or is locked\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
@@ -145,13 +153,13 @@ describe("bulk Approve / Reject", () => {
     expect(api.post.mock.calls).toEqual([["/api/mcp-admin/me/approvals/bulk", { ids: ["mcpx_3"], decision: "approve" }]]);
   });
 
-  it("the daily limit stops the run: what is left stays waiting", async () => {
-    api.post.mockResolvedValue({ results: [{ id: "mcpx_1", ok: false, done: false, message: "Not done: you have reached the limit of 500 AI actions in 24 hours." }], done: 0, total: 1 });
+  it("a refused row no longer stops the run: every selected row is tried (owner 2026-12-25)", async () => {
+    api.post.mockResolvedValue({ results: [{ id: "mcpx_1", ok: false, done: false, message: "Not done: this lorry has reached the limit of its load." }], done: 0, total: 1 });
     render(wrap(<AiApprovals focus />));
     fireEvent.click(await screen.findByRole("button", { name: "Approve all (2)" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, approve 2" }));
-    expect(await screen.findByText("Approved and done: 0 of 2. Stopped at the daily limit: 1 left waiting.")).toBeTruthy();
-    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Approved and done: 0 of 2.")).toBeTruthy();
+    expect(api.post).toHaveBeenCalledTimes(2);
   });
 
   it("module filter narrows what Approve all covers; a long list shows closed rows, 50 at a time", async () => {

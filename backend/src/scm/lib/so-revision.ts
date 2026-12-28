@@ -82,9 +82,12 @@ import { soStatusAfterProcessingDateChange } from './so-proceed-status-change';
 import { syncSoDeliveredFromDo } from './so-delivery-sync';
 import { restampHeaderBranding } from './derive-line-branding';
 import { readSoLineFreeze, soLineWriteRefusal } from './downstream-lock';
-import { AmendmentChargeDoRefusal, placeAmendmentChargeLines, planAmendmentChargeAdds, type AmendmentChargePlan } from './so-amendment-charge-do';
+import { AMENDMENT_LINE_AFTER_DO, AMENDMENT_PRICE_AFTER_DO, AmendmentRefusal, placeAmendmentChargeLines, planAmendmentChargeAdds, type AmendmentChargePlan } from './so-amendment-charge-do';
 import { isPoLineOverReceived } from './qty-cap';
 import { SO_IDENTITY_LOCK_COLS } from '../shared/so-identity-lock';
+import { clearOldTownLines } from './so-address-on-save';
+import { lineNotPriced } from './not-priced';
+import { sameGoods, soldTier, withSoldTier } from './sofa-fabric-change';
 
 function soAmendmentFieldKinds(
   lines: Array<{ change_type: string; new_item_code: string | null; new_variants: Record<string, unknown> | null; new_qty: number | null; new_unit_price_sen: number | null; old_snapshot: Record<string, unknown> | null }>,
@@ -120,6 +123,7 @@ function realActorName(c?: Context<any>): string | null {
 }
 
 type AmendmentRow = {
+  lane?: string | null;
   id: string;
   so_doc_no: string;
   status: string;
@@ -247,7 +251,7 @@ export async function applySoAmendment(
 ): Promise<{ soDocNo: string; revision: number; addedLineIds: string[] }> {
   const { data: amdRow, error: amdErr } = await sb
     .from('so_amendments')
-    .select('id, so_doc_no, status, header_changes, amendment_no, requested_by, reason, created_at')
+    .select('id, so_doc_no, status, lane, header_changes, amendment_no, requested_by, reason, created_at')
     .eq('id', amendmentId)
     .maybeSingle();
   if (amdErr) throw new Error(`applySoAmendment: amendment load failed: ${amdErr.message}`);
@@ -273,12 +277,19 @@ export async function applySoAmendment(
   const frozenRefusal = soLineWriteRefusal(freezeRead, amendmentLines
     .filter((l) => String(l.change_type).trim().toUpperCase() !== 'ADD' && l.sales_order_item_id)
     .map((l) => String(l.sales_order_item_id)));
-  if (frozenRefusal) throw new Error(frozenRefusal.message);
+  if (frozenRefusal) {
+    if (!freezeRead.ok) throw new AmendmentRefusal({ ...frozenRefusal });
+    throw new AmendmentRefusal({ ...frozenRefusal, message: amendment.lane === 'PRICE' ? AMENDMENT_PRICE_AFTER_DO : AMENDMENT_LINE_AFTER_DO });
+  }
   if (freezeRead.ok && freezeRead.freeze.hasLiveDownstream) {
     const lockedCols = Object.keys(canonicaliseSoHeaderChanges(amendment.header_changes ?? null) ?? {})
       .map((k) => AMENDABLE_HEADER_FIELDS[k]).filter((col) => col && SO_IDENTITY_LOCK_COLS.has(col));
     if (lockedCols.length > 0) {
-      throw new Error(`This Sales Order now has a Delivery Order / Sales Invoice, so customer, address and contact changes can no longer be applied (${lockedCols.join(', ')}).`);
+      throw new AmendmentRefusal({
+        error: 'so_identity_locked',
+        message: 'The order now has a Delivery Order, so its customer and address cannot change through a request. Reject it, then use "Edit after DO" on the Sales Order.',
+        lockedFields: lockedCols,
+      });
     }
   }
   const frozenLineFilter: string | null = !freezeRead.ok || freezeRead.freeze.unlinked
@@ -290,7 +301,7 @@ export async function applySoAmendment(
   const nextRevision = await snapshotSo(sb, docNo, amendmentId, userId, c);
 
   const { data: soHdrCo, error: soHdrCoErr } = await sb.from('mfg_sales_orders')
-    .select('company_id, linked_ac_docno, so_date, created_at, status, processing_date, customer_delivery_date, sales_exemption_expiry').eq('doc_no', docNo).maybeSingle();
+    .select('company_id, linked_ac_docno, so_date, created_at, status, processing_date, customer_delivery_date, sales_exemption_expiry, address2, address3, address4, postcode, city, customer_state').eq('doc_no', docNo).maybeSingle();
   if (soHdrCoErr) throw new Error(`applySoAmendment: SO company load failed: ${soHdrCoErr.message}`);
   const soCompanyId = (soHdrCo as { company_id?: number | null } | null)?.company_id ?? null;
   const soAsOf = (soHdrCo as { so_date?: string | null } | null)?.so_date ?? null;
@@ -303,7 +314,7 @@ export async function applySoAmendment(
     sb, docNo, soCompanyId,
     amendmentLines.filter((l) => String(l.change_type).trim().toUpperCase() === 'ADD').map((l) => String(l.new_item_code ?? '')),
   );
-  if (chargePlan && !chargePlan.ok) throw new AmendmentChargeDoRefusal(chargePlan.body);
+  if (chargePlan && !chargePlan.ok) throw new AmendmentRefusal(chargePlan.body);
   /* Rule 2 (owner 2026-11-23): approved after the order's opening day, a PRODUCT
      change is costed on the day it is approved (the change day), unchanged lines
      keep the order-date cost, and the change goes on Finance's record. On the
@@ -496,6 +507,8 @@ export async function applySoAmendment(
         unitPriceSen: Number(diff.new_unit_price_sen ?? 0),
         variants: (variants as MfgItemForRecompute['variants']) ?? null,
       }, cachedConfig, soCompanyId, { trustOperatorSelling: addLineTrust, asOf: ruleTwo ? changeDay : soAsOf });
+      const notPriced = lineNotPriced(rec);
+      if (notPriced) throw new AmendmentRefusal({ ...notPriced, message: notPriced.reason });
 
       const unit = rec.unit_price_sen;
       const lineTotal = qty * unit;
@@ -545,7 +558,7 @@ export async function applySoAmendment(
         total_sen:            lineTotal,
         total_inc_sen:        lineTotal,
         balance_sen:          lineTotal,
-        variants,
+        variants: itemGroup === 'bedframe' && variants ? withSoldTier(itemGroup, variants, rec.price_tier) : variants,
         unit_cost_sen:        unitCost,
         line_cost_sen:        lineCost,
         line_margin_sen:      lineTotal - lineCost,
@@ -712,11 +725,18 @@ export async function applySoAmendment(
       if (prod) specDescription = (prod.name ?? '').trim() || null;
     }
 
+    /* 2990 owner 2026-12-27: a bedframe's price level moves with its fabric or SKU, and
+       is the server's to say, as on a direct edit. */
+    const before = { item_code: String(row.item_code ?? ''), variants: (row.variants as Record<string, unknown> | null) ?? null };
+    const soldVariants = itemGroup === 'bedframe' && variants
+      ? withSoldTier(itemGroup, variants, sameGoods(before, { item_code: itemCode, variants }) ? soldTier(itemGroup, before.variants) : rec.price_tier)
+      : variants;
+
     const { error: updErr } = await sb.from('mfg_sales_order_items').update({
       item_code:               itemCode,
       ...(codeMoved ? { item_group: itemGroup } : {}),
       qty,
-      variants,
+      variants: soldVariants,
       unit_price_sen:        unit,
       total_sen:             lineTotal,
       total_inc_sen:         lineTotal,
@@ -790,6 +810,10 @@ export async function applySoAmendment(
       if (key === 'customerDeliveryDate') headerUpdates['amended_delivery_date'] = value === '' ? null : value;
       if (key === 'customerDeliveryDate' && dateOrNull(value)) headerUpdates['sales_exemption_expiry'] = dateOrNull(value);
       headerApplied.push(`${col}=${value ?? 'cleared'}`);
+    }
+
+    for (const col of await clearOldTownLines(sb, (soHdrCo ?? {}) as Record<string, unknown>, headerUpdates)) {
+      headerApplied.push(`${col}=cleared (old town)`);
     }
 
     if ('customerState' in headerChanges) {

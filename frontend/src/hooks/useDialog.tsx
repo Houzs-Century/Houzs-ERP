@@ -11,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { AlertTriangle, Info, X } from "lucide-react";
 import { cn } from "../lib/utils";
+import { leaveAloneLabel } from "../lib/dialogWords";
 import { useEscapeLayer } from "../lib/escapeStack";
 
 /**
@@ -180,7 +181,7 @@ function DialogShell({
   const confirmLabel =
     item.opts.confirmLabel ??
     (item.kind === "prompt" ? "OK" : tone === "danger" ? "Confirm" : "OK");
-  const cancelLabel = item.opts.cancelLabel ?? "Cancel";
+  const cancelLabel = item.opts.cancelLabel ?? leaveAloneLabel(item.opts.title || item.opts.message);
 
   const confirmBtnCls =
     tone === "danger"

@@ -55,7 +55,7 @@ describe("a slot tool cannot change anything outside propose -> confirm / Approv
       user,
       read: async () => ({ ok: true, status: 200, value: {} }),
       switches: async () => ({ master: true, modules: ALL_ON }),
-      createPending: async (payload, summary) => {
+      twin: async () => ({ state: "none" }), createPending: async (payload, summary) => {
         seen.rows.push({ id: `mcpx_${seen.rows.length + 1}`, kind: "route", payload, summary });
         return `mcpx_${seen.rows.length}`;
       },

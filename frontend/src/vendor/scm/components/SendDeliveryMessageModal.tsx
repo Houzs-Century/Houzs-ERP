@@ -146,6 +146,7 @@ export const SKIP_LABEL: Record<string, string> = {
   two_dates: 'ticked on two delivery dates, tick one row at a time',
   balance_no_date: 'Balance has no delivery date yet',
   no_phone: 'no usable phone',
+  date_differs: 'the order\'s delivery date is not the day of this run',
   no_balance: 'nothing owed',
   no_address: 'no address on the order',
   driver_info_required: 'driver details missing',
@@ -158,7 +159,7 @@ export const SKIP_LABEL: Record<string, string> = {
   eastmy_shipment_fields_required: 'set Consignment No. + ETA on the row first',
 };
 
-const DRIVER_BLOCK_HINT: Record<NonNullable<DriverGroupPlan['block']>, string> = {
+export const DRIVER_BLOCK_HINT: Record<NonNullable<DriverGroupPlan['block']>, string> = {
   no_driver: 'No driver on these orders — set the Driver column on the row first.',
   not_linked: 'This driver was typed on the delivery order, not picked from Fleet, so there is no IC or phone. Pick the driver in the Driver column first.',
   no_contact: 'This driver has no contact on file — add it in Fleet first.',
@@ -167,7 +168,7 @@ const DRIVER_BLOCK_HINT: Record<NonNullable<DriverGroupPlan['block']>, string> =
 
 const fieldStyle = { display: 'grid', gap: 4, fontSize: 'var(--fs-12)' } as const;
 const inputStyle = { padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 8, fontSize: 'var(--fs-13)', background: 'var(--hz-c-surface)' } as const;
-const noteStyle = { marginBottom: 'var(--space-3)', padding: 'var(--space-3)', border: '1px solid var(--line)', borderRadius: 'var(--radius-md)', fontSize: 'var(--fs-12)', color: 'var(--c-muted, #767b6e)' } as const;
+const noteStyle = { marginBottom: 'var(--space-3)', padding: 'var(--space-3)', border: '1px solid var(--line)', borderRadius: 'var(--radius-md)', fontSize: 'var(--fs-12)', color: 'var(--c-muted, var(--hz-dk-ink-muted, #767b6e))' } as const;
 
 export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delivery' }: {
   rows: PlanningOrder[];

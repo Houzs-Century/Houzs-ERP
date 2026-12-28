@@ -50,6 +50,9 @@ describe('lineEditCostKind', () => {
   it('a line with no cost takes one', () => {
     expect(lineEditCostKind({ ...was, unitCostSen: 0 }, { itemCode: was.itemCode, variants: v })).toBe('product');
   });
+  it('the level a sofa or bedframe was sold at is not one either (2990 owner 2026-12-27)', () => {
+    expect(lineEditCostKind(was, { itemCode: was.itemCode, variants: { ...v, fabricCode: 'EZ-012', sofaPriceTier: 'PRICE_4', bedframePriceTier: 'PRICE_4' } })).toBe('keep');
+  });
   it('names the cost-neutral keys and the changed spec keys', () => {
     expect(['fabricCode', 'colourId', 'legHeightLabel', 'remark', 'cellIndex', 'freeItem'].every(isCostNeutralVariantKey)).toBe(true);
     expect(['seatHeight', 'legHeight', 'specials', 'divanHeight'].some(isCostNeutralVariantKey)).toBe(false);

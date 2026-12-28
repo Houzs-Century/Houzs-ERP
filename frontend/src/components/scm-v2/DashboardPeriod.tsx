@@ -115,10 +115,10 @@ export function DashboardPeriodPicker({ period, today, onChange }: { period: Per
       {custom && (
         <span className="flex items-center gap-1.5 text-[12px] text-ink-muted">
           <DateField value={period.from} max={period.to} onChange={(v) => v && onChange(v, period.to)} aria-label="From"
-            className="h-8 w-[118px] rounded-md border border-border bg-surface px-2 text-[12px]" />
+            className="h-10 w-[118px] rounded-md border border-border bg-surface px-2 text-[12px] sm:h-8" />
           to
           <DateField value={period.to} min={period.from} onChange={(v) => v && onChange(period.from, v)} aria-label="To"
-            className="h-8 w-[118px] rounded-md border border-border bg-surface px-2 text-[12px]" />
+            className="h-10 w-[118px] rounded-md border border-border bg-surface px-2 text-[12px] sm:h-8" />
         </span>
       )}
     </div>

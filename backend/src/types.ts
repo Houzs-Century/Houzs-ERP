@@ -28,6 +28,7 @@ export type Env = {
    *  (Replaced the retired Seampify gateway, owner 2026-09-28.) */
   CONNECT_WEBHOOK_URL?: string;
   CONNECT_WEBHOOK_KEY?: string;
+  ROUTE_CHANGE_SEND_ENABLED?: string;
   POD_BUCKET: R2Bucket;
   SO_ITEM_PHOTOS: R2Bucket;
   PUBLIC_ASSETS: R2Bucket;
@@ -51,6 +52,10 @@ export type Env = {
   PURCHASE_RETURN_MODE?: string;
   AC_SYNC_URL?: string;
   AC_SYNC_KEY?: string;
+  /** App-store review account and its demo company (docs/modules/store-review-lock.md).
+   *  Absent matches nobody and nothing. */
+  STORE_REVIEW_EMAIL?: string;
+  STORE_REVIEW_COMPANY_CODE?: string;
   DASHBOARD_API_KEY: string;
   CONNECT_SERVICE_TOKEN: string;
   HRIS_ATTENDANCE_KEY?: string;

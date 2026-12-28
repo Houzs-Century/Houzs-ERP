@@ -434,7 +434,7 @@ export function TeamOrgChartV2() {
                                             {u.name || u.email}
                                           </span>
                                           {u.status === "invited" && (
-                                            <Badge tone={statusBadgeProps("invited").tone}>
+                                            <Badge tone={statusBadgeProps("invited", null).tone}>
                                               Invited
                                             </Badge>
                                           )}

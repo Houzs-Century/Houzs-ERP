@@ -47,7 +47,6 @@ import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { PullToRefresh } from "../../components/PullToRefresh";
 import { ListErrorPanel, SearchPendingPanel, SearchProgress } from "../../components/SearchProgress";
-import { SearchScopeHint } from "../../components/SearchScopeHint";
 import { useDebouncedSearchTerm, useSearchResultTransition } from "../../hooks/useServerSearch";
 import { useSuppliers } from "../../vendor/scm/lib/suppliers-queries";
 import { useServerColumnFunnels, funnelTicked } from "../../hooks/useServerColumnFunnels";
@@ -296,7 +295,7 @@ function DetailDrawer({
                 <div className="mt-0.5 text-[11px] text-sidebar-ink-muted">Goods Received Note</div>
               </div>
               <button type="button" onClick={onOpenFull} className="inline-flex items-center gap-1.5 rounded-md border border-accent-bright/40 px-2.5 py-1.5 text-[11.5px] font-semibold text-accent-bright hover:bg-accent-bright/10">
-                Open full page <ExternalLink size={12} />
+                <span className="max-sm:sr-only">Open full page</span> <ExternalLink size={12} />
               </button>
               <Badge tone={st.tone} variant="solid" size="xs">{st.label}</Badge>
             </div>
@@ -945,7 +944,7 @@ export function GoodsReceivedListV2() {
       <div className={cn("transition-[padding] duration-200", selected ? "md:pr-[540px]" : "")}>
         <div className="mb-3 flex items-start justify-between gap-3 md:hidden">
           <div className="min-w-0">
-            <h1 className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">Goods Received</h1>
+            <h1 data-phone-title="" className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">Goods Received</h1>
             <div className="mt-0.5 text-[12.5px] text-ink-muted">
               {total} GRN{total === 1 ? "" : "s"} · {fmtRm(money.received)}
             </div>
@@ -956,7 +955,6 @@ export function GoodsReceivedListV2() {
           <PageHeader
             eyebrow="Procurement"
             title="Goods Received"
-            description="Every GRN raised on incoming supplier shipments — Draft through Posted. Click any row for the quick view."
             primaryAction={
               <div className="flex items-stretch gap-2">
                 <Button variant="secondary" icon={<ArrowRightLeft size={14} />} onClick={goFromPo}>
@@ -996,7 +994,6 @@ export function GoodsReceivedListV2() {
             className="h-10 w-full rounded-lg border border-border bg-surface px-3.5 text-[14px] text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
           />
           <SearchProgress active={searchTransition.isSearching} label={searchTransition.statusText} className="mt-1.5" />
-          <SearchScopeHint scope="server" searching={searchTransition.isSearching} countPending={isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale} resultCount={total} term={search} className="mt-1" />
         </div>
 
         <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -1106,7 +1103,6 @@ export function GoodsReceivedListV2() {
                     className="h-9 max-w-[320px] flex-1 rounded-md border border-border bg-surface px-3.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
                   />
                   <SearchProgress active={searchTransition.isSearching} />
-                  <SearchScopeHint scope="server" searching={searchTransition.isSearching} countPending={isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale} resultCount={total} term={search} />
                   {filtersActive && (
                     <button type="button" onClick={resetLayout} className="text-[12px] font-semibold text-primary hover:underline">Reset layout</button>
                   )}

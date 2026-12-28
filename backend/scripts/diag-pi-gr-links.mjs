@@ -45,6 +45,7 @@ import postgres from "postgres";
 import { chainEdges, loadChainBook } from "./lib/ac-transfer-chain-run.mjs";
 import { fromVerdictFor, IS_DIFFERENCE } from "./lib/transfer-chain-verdict.mjs";
 import { soProcessingDateFragment } from "./lib/so-processing-date.mjs";
+import { detail } from "./lib/public-log-rows.mjs";
 
 const DSN = process.env.DATABASE_URL;
 const CO = Number(process.env.COMPANY_ID || 1);
@@ -220,7 +221,7 @@ async function main() {
       for (const { g, f, verdict } of classified.slice(0, SHOW)) {
         const erpNo = f?.grn_number ?? "(no receipt row)";
         const wants = [...g.wants].join(",");
-        say(`   ${String(erpNo).padEnd(22)} ${String(g.invoice).padEnd(16)} ${wants.slice(0, 21).padEnd(22)} ${String(f?.po_doc ?? "?").padEnd(12)} ` +
+        detail(`   ${String(erpNo).padEnd(22)} ${String(g.invoice).padEnd(16)} ${wants.slice(0, 21).padEnd(22)} ${String(f?.po_doc ?? "?").padEnd(12)} ` +
             `${verdict.padEnd(12)} ${String(f?.migrated_no_stock ?? "?").padEnd(8)} ${String(f?.movements ?? "?").padEnd(5)} ` +
             `${f?.created_at ? new Date(f.created_at).toISOString().slice(0, 10) : "?"}`);
       }

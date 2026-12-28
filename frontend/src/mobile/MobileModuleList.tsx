@@ -1,4 +1,5 @@
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore, poHeaderDeliverBeforeLate, type PoHeaderDates } from "../vendor/scm/lib/deliver-before";
+import { memberSaveOutcome } from "./member-form-outcome";
 import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { siCreditNotesSen, siDepositAppliedSen, siOutstandingSen, siIsCancelled } from "../vendor/scm/lib/si-outstanding";
@@ -22,6 +23,7 @@ import {
   type StatusDocType,
   type StatusTone,
 } from "../../../shared/src/vendor/scm/lib/status-pill";
+import { LORRY_TYPE_LABEL } from "../vendor/scm/lib/lorries-queries";
 import type { FormSchema } from "./MobileModuleForm";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { warehouseLabel } from "../vendor/scm/lib/warehouse-label";
@@ -29,6 +31,7 @@ import { mfgCategoryLabel } from "../vendor/scm/lib/product-categories-store";
 import { fmtCostPct } from "../vendor/scm/lib/cost-pct";
 import { supplierEmailList } from "../vendor/shared/supplier-emails";
 import { byStr } from "./mobile-list-compare";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 
@@ -79,7 +82,7 @@ export type ModuleConfig = {
   chips2?: ChipDef[];
   sorts?: SortDef[];
 
-  variant?: "doc" | "product" | "inventory" | "warehouse" | "mrp" | "person";
+  variant?: "doc" | "product" | "inventory" | "warehouse" | "person";
   subline?: (row: any) => string;
   brand?: (row: any) => string;
   note?: (row: any) => string;
@@ -186,14 +189,6 @@ const stockLevel = (qty: unknown): string => {
   const q = Number(qty ?? 0);
   if (!Number.isFinite(q) || q === 0) return "Zero";
   if (q < 0) return "Negative";
-  return "In stock";
-};
-
-const mrpState = (r: any): string => {
-  const shortage = Number(pick(r, "shortage") ?? 0);
-  const incoming = Number(pick(r, "poOutstanding", "po_outstanding") ?? 0);
-  if (shortage > 0) return "Shortage";
-  if (incoming > 0) return "On PO";
   return "In stock";
 };
 
@@ -376,10 +371,11 @@ export function MobileModuleList({
     <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
       <header className="hdr">
         {onBack && (
-          <div style={{ marginBottom: 8 }}>
+          <div className="hdr-row" style={{ marginBottom: 8 }}>
             <button className="back" onClick={onBack}>
               <span className="chev">{"‹"}</span> Menu
             </button>
+            <FullPageButton />
           </div>
         )}
         <div className="hdr-row">
@@ -389,14 +385,14 @@ export function MobileModuleList({
           </div>
           {onNew && (
             <button onClick={onNew} className="iconbtn" aria-label={`New ${config.title}`}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
             </button>
           )}
         </div>
 
         <div className="hdr-row" style={{ marginTop: 11 }}>
           <div className="searchbar">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={config.placeholder ?? `Search ${config.title.toLowerCase()}`} />
           </div>
           <SearchProgress active={searchTransition.isSearching} label="Searching…" />
@@ -414,15 +410,7 @@ export function MobileModuleList({
             </select>
           )}
         </div>
-        <SearchScopeHint
-          scope={serverPaginated ? "server" : "loaded"}
-          loadedLimit={loadedSearchLimit}
-          searching={searchTransition.isSearching}
-          countPending={isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale}
-          resultCount={serverPaginated ? serverTotal : undefined}
-          term={q}
-          className="mt-1 px-1"
-        />
+        <SearchScopeHint loadedCount={all.length} loadedLimit={loadedSearchLimit} className="mt-1 px-1" />
         {serverPaginated && (
           (config.chips?.length ?? 0) > 0 ||
           (config.chips2?.length ?? 0) > 0 ||
@@ -562,9 +550,8 @@ function ListCard({ config, row, onOpen }: { config: ModuleConfig; row: any; onO
     );
   }
 
-  if (config.variant === "inventory" || config.variant === "mrp" || config.variant === "warehouse") {
+  if (config.variant === "inventory" || config.variant === "warehouse") {
     const kpis = config.kpis ? config.kpis(row) : [];
-    const isGrid = config.variant === "mrp";
     return (
       <div className="card" onClick={open} style={cardStyle}>
         <div className="card-b" style={{ padding: "12px 13px" }}>
@@ -575,23 +562,10 @@ function ListCard({ config, row, onOpen }: { config: ModuleConfig; row: any; onO
           {sub && <div className="tnum" style={{ fontSize: 11, color: "var(--mut)", marginTop: 3 }}>{sub}</div>}
           {noteLine && <div style={{ fontSize: 11.5, color: "var(--ink2)", marginTop: 6, lineHeight: 1.4 }}>{noteLine}</div>}
           {kpis.length > 0 && (
-            <div
-              style={
-                isGrid
-                  ? { display: "grid", gridTemplateColumns: `repeat(${kpis.length},1fr)`, gap: 6, marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--line2)", textAlign: "center" }
-                  : { display: "flex", gap: 14, marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--line2)", fontSize: 11 }
-              }
-            >
-              {kpis.map(([label, value], k) =>
-                isGrid ? (
-                  <div key={label}>
-                    <div style={{ color: "var(--mut2)", fontSize: 10.5 }}>{label}</div>
-                    <div className="tnum" style={{ fontWeight: 700, fontSize: 10.5, color: label === "Shortage" ? "var(--red)" : "var(--ink)" }}>{value}</div>
-                  </div>
-                ) : (
-                  <span key={label} style={{ color: "var(--mut)" }}>{label} <b className="tnum" style={{ color: k === kpis.length - 1 && config.variant === "inventory" ? "var(--brand-d)" : "var(--ink)" }}>{value}</b></span>
-                ),
-              )}
+            <div style={{ display: "flex", gap: 14, marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--line2)", fontSize: 11 }}>
+              {kpis.map(([label, value], k) => (
+                <span key={label} style={{ color: "var(--mut)" }}>{label} <b className="tnum" style={{ color: k === kpis.length - 1 && config.variant === "inventory" ? "var(--brand-d)" : "var(--ink)" }}>{value}</b></span>
+              ))}
             </div>
           )}
         </div>
@@ -719,7 +693,8 @@ export const FORM_DRIVERS: FormSchema = {
   updatePath: (id) => `/drivers/${encodeURIComponent(id)}`,
   idKey: "id",
   fields: [
-    { key: "name", label: "Name", type: "text", required: true },
+    { key: "fullName", label: "Full name", type: "text", placeholder: "As on the IC or passport" },
+    { key: "name", label: "Short name (shown on the boards)", type: "text", required: true },
     { key: "phone", label: "Phone", type: "tel", required: true, placeholder: "01X-XXX XXXX" },
     { key: "icNumber", label: "IC Number", type: "text" },
     { key: "vehicle", label: "Vehicle", type: "text", placeholder: "e.g. Lorry 3-tonne" },
@@ -812,6 +787,7 @@ export const FORM_MEMBERS: FormSchema = {
   updatePath: (id) => `/api/users/${encodeURIComponent(id)}`,
   idKey: "id",
   responseIdKeys: ["id"],
+  outcome: memberSaveOutcome,
   fields: [
     { key: "email", label: "Email", type: "email", required: true, placeholder: "member@example.com" },
     { key: "name", label: "Name", type: "text" },
@@ -822,6 +798,7 @@ export const FORM_MEMBERS: FormSchema = {
     { key: "position_id", label: "Position", type: "select", placeholder: "Unassigned",
       optionsSource: { base: "core", path: "/api/positions", listKey: "positions", value: (r) => r.id, label: (r) => `${r.name}${r.department_name ? ` (${r.department_name})` : ""}` } },
     { key: "phone", label: "Phone", type: "tel" },
+    { key: "company_ids", label: "Company", type: "companies" },
   ],
 };
 
@@ -837,12 +814,16 @@ export const FORM_MEMBERS_EDIT: FormSchema = {
     { key: "position_id", label: "Position", type: "select", placeholder: "Unassigned",
       optionsSource: { base: "core", path: "/api/positions", listKey: "positions", value: (r) => r.id, label: (r) => `${r.name}${r.department_name ? ` (${r.department_name})` : ""}` } },
     { key: "phone", label: "Phone", type: "tel" },
+    { key: "company_ids", label: "Company", type: "companies" },
     { key: "status", label: "Status", type: "select", options: [
       { value: "active", label: "Active" }, { value: "disabled", label: "Disabled" },
     ], placeholder: "No change" },
     // Owner 2026-12-10; member-invite-form memberEditFormFor offers it only to
     // whoever may change it.
     { key: "can_create_projects", label: "Can open projects", type: "select", options: [
+      { value: "true", label: "Yes" }, { value: "false", label: "No" },
+    ] },
+    { key: "can_view_other_sales", label: "See and edit every salesperson's orders", type: "select", options: [
       { value: "true", label: "Yes" }, { value: "false", label: "No" },
     ] },
   ],
@@ -1101,7 +1082,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     primary: (r) => r.name,
     secondary: (r) => join(r.driver_code, formatPhone(r.phone), r.vehicle),
     right: (r) => (r.in_house ? "In-house" : "Outsource"),
-    search: (r) => join(r.name, r.driver_code, r.phone, r.vehicle),
+    search: (r) => join(r.name, r.full_name, r.driver_code, r.phone, r.vehicle),
     pill: (r) => (pick(r, "inHouse", "in_house") ? "In-house" : "Outsource"),
     variant: "person",
     avatar: (r) => r.name ?? "",
@@ -1110,6 +1091,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
       [(r) => formatPhone(pick(r, "phone")) || "—", "Phone"],
       [(r) => pick(r, "driverCode", "driver_code") ?? "—", "Code"],
       [(r) => pick(r, "vehicle") ?? "—", "Vehicle"],
+      [(r) => pick(r, "fullName", "full_name") ?? "—", "Full name"],
     ],
     sorts: [{ key: "name", label: "Name", cmp: (a, b) => byStr(a.name, b.name) }],
     form: FORM_DRIVERS,
@@ -1124,11 +1106,12 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     primary: (r) => r.name,
     secondary: (r) => join(r.helper_code, r.contact),
     right: (r) => (r.in_house ? "In-house" : "Outsource"),
-    search: (r) => join(r.name, r.helper_code, r.contact),
+    search: (r) => join(r.name, r.full_name, r.helper_code, r.contact),
     pill: (r) => (pick(r, "inHouse", "in_house") ? "In-house" : "Outsource"),
     fields: [
       [(r) => pick(r, "contact") ?? "—", "Contact"],
       [(r) => pick(r, "helperCode", "helper_code") ?? "—", "Code"],
+      [(r) => pick(r, "fullName", "full_name") ?? "—", "Full name"],
     ],
     sorts: [{ key: "name", label: "Name", cmp: (a, b) => byStr(a.name, b.name) }],
   },
@@ -1144,7 +1127,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     secondary: (r) => join(r.position_name, r.department_name, r.email),
     right: (r) => r.status ?? "",
     search: (r) => join(r.name, r.email, r.phone, r.position_name, r.department_name, r.role_name),
-    pill: (r) => humanize(pick(r, "status")),
+    pill: (r) => (r.invite_expired ? "Expired" : humanize(pick(r, "status"))),
     variant: "person",
     avatar: (r) => r.name || r.email || "",
     subline: (r) => join(pick(r, "positionName", "position_name"), pick(r, "departmentName", "department_name")),
@@ -1529,45 +1512,6 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     ],
   },
 
-  mrp: {
-    title: "MRP · Stock Status",
-    eyebrow: "Planning",
-    placeholder: "Search product · SKU",
-    endpoint: "/mrp",
-    listKey: "skus",
-    primary: (r) =>
-      lineIdentity({
-        code: pick(r, "itemCode", "item_code"),
-        description: pick(r, "description"),
-      }).primary || "—",
-    secondary: (r) => join(pick(r, "itemCode", "item_code"), mfgCategoryLabel(pick(r, "category")), pick(r, "warehouseCode", "warehouse_code", "warehouseName", "warehouse_name")),
-    search: (r) => join(pick(r, "description"), pick(r, "itemCode", "item_code"), pick(r, "category")),
-    pill: (r) => mrpState(r),
-    variant: "mrp",
-    subline: () => "",
-    kpis: (r) => {
-      const g = (...k: string[]) => { const n = pick(r, ...k); return n == null ? "—" : String(n); };
-      return [["Demand", g("qtyNeeded", "qty_needed")], ["On hand", g("stock")], ["Incoming", g("poOutstanding", "po_outstanding")], ["Shortage", g("shortage")]];
-    },
-    fields: [
-      [(r) => pick(r, "itemCode", "item_code") ?? "—", "SKU"],
-      [(r) => { const n = pick(r, "qtyNeeded", "qty_needed"); return n == null ? "—" : String(n); }, "Required"],
-      [(r) => { const n = pick(r, "stock"); return n == null ? "—" : String(n); }, "On hand"],
-      [(r) => { const n = pick(r, "shortage"); return n == null ? "—" : String(n); }, "Shortage"],
-      [(r) => { const n = pick(r, "poOutstanding", "po_outstanding"); return n == null ? "—" : String(n); }, "Incoming"],
-    ],
-    chips: [
-      { key: "all", label: "All", match: () => true },
-      { key: "in", label: "In stock", match: (r) => mrpState(r) === "In stock" },
-      { key: "short", label: "Shortage", match: (r) => mrpState(r) === "Shortage" },
-      { key: "po", label: "On PO", match: (r) => mrpState(r) === "On PO" },
-    ],
-    sorts: [
-      { key: "short", label: "Shortage", cmp: (a, b) => byNum(pick(a, "shortage"), pick(b, "shortage")) },
-      { key: "name", label: "Name", cmp: (a, b) => byStr(pick(a, "description", "itemCode"), pick(b, "description", "itemCode")) },
-    ],
-  },
-
   fleet: {
     title: "Lorries",
     eyebrow: "Fleet",
@@ -1575,7 +1519,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     endpoint: "/lorries",
     listKey: "lorries",
     primary: (r) => r.plate,
-    secondary: (r) => join(r.type, r.capacity_kg ? `${r.capacity_kg} kg` : r.capacity_m3 ? `${r.capacity_m3} m3` : null),
+    secondary: (r) => join((LORRY_TYPE_LABEL as Partial<Record<string, string>>)[r.type ?? ""] ?? r.type, r.capacity_kg ? `${r.capacity_kg} kg` : r.capacity_m3 ? `${r.capacity_m3} m3` : null),
     right: (r) => (r.active === false ? "Off" : r.is_internal ? "In-house" : "Outsource"),
     search: (r) => join(r.plate, r.type),
     pill: (r) => (pick(r, "active") === false ? "Off" : pick(r, "isInternal", "is_internal") ? "In-house" : "Outsource"),

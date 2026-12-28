@@ -16,7 +16,7 @@ export interface ThreeplPerson {
   lastLoginAt: string | null;
 }
 
-type LinkOut = { person: ThreeplPerson; expiresAt: string; setupUrl: string; mailed: boolean; mailReason: string | null };
+type LinkOut = { person: ThreeplPerson; expiresAt: string; setupUrl?: string; mailed: boolean; mailReason: string | null };
 
 const INPUT = 'h-9 w-full rounded-md border border-border bg-surface px-3 text-[12.5px] text-ink outline-none placeholder:text-ink-muted focus:border-primary';
 const ICON = { size: 13, strokeWidth: 2 } as const;
@@ -61,9 +61,9 @@ export function ThreeplLoginPanel({ threeplId, threeplName, defaultName, default
 
   const askLink = async (p: ThreeplPerson) => {
     if (p.hasPassword && !(await confirm({
-      title: `New password link for ${p.name}?`,
-      body: 'Their current password keeps working until they use the link. Using it signs them out everywhere.',
-      confirmLabel: 'Send link',
+      title: `Send a reset email to ${p.name}?`,
+      body: 'Their current password keeps working until they use the link in the email. Using it signs them out everywhere.',
+      confirmLabel: 'Send a reset email',
     }))) return;
     newLink.mutate(p);
   };
@@ -78,7 +78,7 @@ export function ThreeplLoginPanel({ threeplId, threeplName, defaultName, default
     status.mutate({ p, status: disabling ? 'disabled' : 'active' });
   };
   const copy = async () => {
-    if (!link) return;
+    if (!link?.setupUrl) return;
     try { await navigator.clipboard.writeText(link.setupUrl); setCopied(true); } catch { setCopied(false); }
   };
 
@@ -103,11 +103,11 @@ export function ThreeplLoginPanel({ threeplId, threeplName, defaultName, default
         {link && (
           <div role="status" className="rounded-md border border-border bg-bg px-3 py-2 text-[12.5px]">
             <div className="font-semibold text-ink">
-              {link.mailed ? `Link emailed to ${link.person.email}.` : `The email did not go out: ${link.mailReason ?? 'unknown reason'}. Copy the link and send it yourself.`}
+              {link.mailed ? `Link emailed to ${link.person.email}.` : `The email did not go out: ${link.mailReason ?? 'unknown reason'}. ${link.setupUrl ? 'Copy the link and send it yourself.' : 'Please send the reset email again in a moment.'}`}
             </div>
             <div className="mt-1 text-ink-secondary">It works once, until {when(link.expiresAt)}.</div>
             <div className="mt-2 flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" onClick={() => void copy()}><Copy {...ICON} /><span>{copied ? 'Copied' : 'Copy link'}</span></Button>
+              {link.setupUrl && <Button variant="secondary" size="sm" onClick={() => void copy()}><Copy {...ICON} /><span>{copied ? 'Copied' : 'Copy link'}</span></Button>}
               <Button variant="ghost" size="sm" onClick={() => setLink(null)}><span>Done</span></Button>
             </div>
           </div>
@@ -137,7 +137,7 @@ export function ThreeplLoginPanel({ threeplId, threeplName, defaultName, default
                 </span>
                 <span className="flex-1" />
                 {p.status === 'active' && (
-                  <Button variant="secondary" size="sm" disabled={busy} onClick={() => void askLink(p)}><KeyRound {...ICON} /><span>{p.hasPassword ? 'New password link' : 'New link'}</span></Button>
+                  <Button variant="secondary" size="sm" disabled={busy} onClick={() => void askLink(p)}><KeyRound {...ICON} /><span>{p.hasPassword ? 'Send a reset email' : 'New link'}</span></Button>
                 )}
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => void toggle(p)}>
                   <span className={p.status === 'active' ? 'text-err' : ''}>{p.status === 'active' ? 'Disable' : 'Enable'}</span>

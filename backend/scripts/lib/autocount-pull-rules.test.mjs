@@ -1,5 +1,5 @@
 /**
- * node --test backend/scripts/lib/autocount-pull-rules.test.mjs
+ * npx vitest run --config vitest.light.config.mts scripts/lib/autocount-pull-rules.test.mjs
  *
  * Zero dependencies, so it runs on a bare checkout — and the sentinel's own
  * workflow runs it before the sentinel, because a checker nobody runs is not a
@@ -8,7 +8,7 @@
  * NO SHEBANG — see the header of autocount-pull-rules.mjs.
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 
 import {
   ALARM,

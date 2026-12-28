@@ -182,6 +182,44 @@ export const ONBOARDING: OnboardingPath[] = [
     contact: "The Warehouse Supervisor.",
   },
   {
+    role: "logistics",
+    title: "Delivery planner and logistics staff: first week",
+    keywords: ["logistics", "delivery planner", "dispatcher", "lorry", "新物流", "物流", "排车", "送货", "入职", "logistik", "perancang penghantaran", "lori"],
+    days: [
+      {
+        day: "Day 1",
+        goals: ["Open Delivery Planning and read one day's deliveries: customer, address, date, lorry and crew.", "Open three Delivery Orders and learn their statuses."],
+        guides: ["flow-sales"],
+        pages: ["/scm/delivery-planning", "/scm/delivery-orders"],
+      },
+      {
+        day: "Day 2",
+        goals: ["Watch a supervisor place orders on a lorry and assign the driver and helpers."],
+        guides: ["delivery-planning"],
+        pages: ["/scm/delivery-planning", "/scm/trips"],
+      },
+      {
+        day: "Day 3",
+        goals: ["Follow an order from the Sales Order to its Delivery Order and learn that confirming a DO moves stock out."],
+        guides: ["do-create"],
+        pages: ["/scm/delivery-orders"],
+      },
+      {
+        day: "Day 4",
+        goals: ["Check which lorries are off the road and which drivers are on leave before planning."],
+        guides: ["delivery-planning"],
+        pages: ["/scm/lorry-capacity", "/scm/driver-leave"],
+      },
+      {
+        day: "Day 5",
+        goals: ["Follow a customer return and see what happens to the stock."],
+        guides: ["delivery-return"],
+        pages: ["/scm/delivery-returns"],
+      },
+    ],
+    contact: "The Logistics Supervisor.",
+  },
+  {
     role: "finance",
     title: "Finance and accounts staff: first week",
     keywords: ["finance onboarding", "accounts", "accountant", "财务", "会计", "入职", "kewangan", "akaun", "akauntan"],

@@ -1,14 +1,16 @@
-import { lazy, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { lazyPage } from "../lib/lazyPage";
 import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { canOperateDeliveryOrders, canDriverCompleteDelivery, canOperateSalesInvoices, canOperateGoodsReceipts, canOperatePurchaseOrders, canViewFairReport, isSalesDirectorUser, canChangeProjectCreators } from "../auth/salesAccess";
-import { memberEditFormFor, memberInviteFormFor } from "./member-invite-form";
+import { mayManageMembers, memberEditFormFor, memberInviteFormFor } from "./member-invite-form";
 import { supplierFormFor } from "./supplier-form";
 import { capability, type CapabilityKey } from "../auth/capabilities";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
-import { makeNavVisible } from "../components/navFilter";
+import { UnloadedNotice } from "../components/UnloadedNotice";
+import { makeNavFilter, makeNavVisible } from "../components/navFilter";
 import { NotifyProvider, useNotify } from "../vendor/scm/components/NotifyDialog";
 import { ConfirmProvider, useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { PromptProvider } from "../vendor/scm/components/PromptDialog";
@@ -17,15 +19,28 @@ import { VpBrandPromptBridge } from "../vendor/scm/components/VpBrandPromptBridg
 import { registerDialogService } from "../vendor/scm/lib/dialog-service";
 import { invalidateSoShared } from "./sharedInvalidate";
 import { useApplyHtmlLang } from "./mobileI18n";
+import { openPhoneScreen } from "../lib/pageSpeedStart";
+import { phoneScreenName } from "../lib/phoneScreenName";
 import { useAnnouncementUnread } from "./useAnnouncementUnread";
 import { MobileCrashBoundary } from "./MobileCrashBoundary";
 import { IosInstallGuide } from "../components/IosInstallGuide";
 import { AndroidInstallGuide } from "../components/AndroidInstallGuide";
 import { MobileModuleList, MODULE_CONFIGS, FORM_MEMBERS_EDIT } from "./MobileModuleList";
 import { MobileInvitations } from "./MobileInvitations";
-import { mobileDestinationMatches, resolveMobileRoute, type MobileRoute } from "./mobileRoute";
+import { mobileDestinationMatches, resolveMobileRoute, type MobileDestination, type MobileRoute } from "./mobileRoute";
+import { CLOSED_PAGE } from "../lib/closedPage";
+import { menuOpenToRole, openToRole } from "./reviewAccount";
+import { menuForJob, staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
+import { computerAddress } from "./computerAddress";
+import { FullPageContext } from "./FullPageButton";
+import { useAddressScreens } from "./useAddressScreens";
+import { MobileMenuSheet } from "./MobileMenuSheet";
 import { useItSupportConnected, withoutUnconnectedItSupport } from "../hooks/useItSupportConnected";
 import { useItSupportUnread } from "../hooks/useAmendmentApprovals";
+import { useTodoCount } from "../hooks/useTodoCount";
+import { inItsCompany, opensElsewhere, type HrRequestNotice, type SystemNoticeLink } from "../components/systemNoticeLink";
+import type { NoticeApproval } from "../components/useAnnouncementBanner";
+import { getActiveCompanyId } from "../lib/activeCompany";
 import type { FlowDocNav, FlowNav } from "./relationship-map-model";
 import type { SearchNav } from "./MobileSearch";
 import type { MobileScanPrefill } from "./MobileScan";
@@ -34,77 +49,78 @@ import type { ConvertTarget } from "./MobileConvertWizard";
 import { MODULE_TO_PURCHASE_DOC, convertInsteadFor, mayCreatePurchaseDoc, type PurchaseDocKind } from "./mobile-purchase-doc";
 import { ScanInvoiceLauncher } from "./MobileScanInvoiceLauncher";
 import { MobilePackingLists } from "./MobilePackingLists";
-const MobileSalesOrders = lazy(() => import("./MobileSalesOrders").then((m) => ({ default: m.MobileSalesOrders })));
-const MobileAmendments = lazy(() => import("./MobileAmendments").then((m) => ({ default: m.MobileAmendments })));
-const MobilePoAmendments = lazy(() => import("./MobilePoAmendments").then((m) => ({ default: m.MobilePoAmendments })));
-const MobilePoAmendmentDetail = lazy(() => import("./MobilePoAmendmentDetail").then((m) => ({ default: m.MobilePoAmendmentDetail })));
-const MobileSODetail = lazy(() => import("./MobileSODetail").then((m) => ({ default: m.MobileSODetail })));
-const MobileDoHeaderEdit = lazy(() => import("./MobileDoHeaderEdit").then((m) => ({ default: m.MobileDoHeaderEdit })));
-const MobileNewSO = lazy(() => import("./MobileNewSO").then((m) => ({ default: m.MobileNewSO })));
-const MobileCalendar = lazy(() => import("./MobileCalendar").then((m) => ({ default: m.MobileCalendar })));
-const MobileSearch = lazy(() => import("./MobileSearch").then((m) => ({ default: m.MobileSearch })));
-const MobileInbox = lazy(() => import("./MobileInbox").then((m) => ({ default: m.MobileInbox })));
-const MobileServiceCase = lazy(() => import("./MobileServiceCase").then((m) => ({ default: m.MobileServiceCase })));
-const MobilePMS = lazy(() => import("./MobilePMS").then((m) => ({ default: m.MobilePMS })));
-const MobilePmsDefectList = lazy(() => import("./MobilePmsDefectList").then((m) => ({ default: m.MobilePmsDefectList })));
-const MobileMailCenter = lazy(() => import("./MobileMailCenter").then((m) => ({ default: m.MobileMailCenter })));
-const MobileRoles = lazy(() => import("./MobileRoles").then((m) => ({ default: m.MobileRoles })));
-const MobileTitles = lazy(() => import("./MobileTitles").then((m) => ({ default: m.MobileTitles })));
-const MobileAnnouncements = lazy(() => import("./MobileAnnouncements").then((m) => ({ default: m.MobileAnnouncements })));
-const MobileAnnouncementPopup = lazy(() => import("./MobileAnnouncementPopup").then((m) => ({ default: m.MobileAnnouncementPopup })));
-const MobileModuleDetail = lazy(() => import("./MobileModuleDetail").then((m) => ({ default: m.MobileModuleDetail })));
-const MobileModuleForm = lazy(() => import("./MobileModuleForm").then((m) => ({ default: m.MobileModuleForm })));
-const MobileDeliveryPlanning = lazy(() => import("./MobileDeliveryPlanning").then((m) => ({ default: m.MobileDeliveryPlanning })));
-const MobileScan = lazy(() => import("./MobileScan").then((m) => ({ default: m.MobileScan })));
-const MobileScanInvoice = lazy(() => import("./MobileScanInvoice").then((m) => ({ default: m.MobileScanInvoice })));
-const MobileGrnScan = lazy(() => import("./MobileGrnScan").then((m) => ({ default: m.MobileGrnScan })));
-const MobileConvertWizard = lazy(() => import("./MobileConvertWizard").then((m) => ({ default: m.MobileConvertWizard })));
-const MobilePOD = lazy(() => import("./MobilePOD").then((m) => ({ default: m.MobilePOD })));
-const MobileLastMileBoard = lazy(() => import("./MobileLastMileBoard").then((m) => ({ default: m.MobileLastMileBoard })));
-const MobileOverview = lazy(() => import("./MobileOverview").then((m) => ({ default: m.MobileOverview })));
-const MobileMileageCapture = lazy(() => import("./MobileMileageCapture").then((m) => ({ default: m.MobileMileageCapture })));
-const MobilePunch = lazy(() => import("./MobilePunch").then((m) => ({ default: m.MobilePunch })));
-const MobileProfile = lazy(() => import("./MobileProfile").then((m) => ({ default: m.MobileProfile })));
-const MobileStockCard = lazy(() => import("./MobileStockCard").then((m) => ({ default: m.MobileStockCard })));
-const MobileStockTransferNew = lazy(() => import("./MobileStockTransferNew").then((m) => ({ default: m.MobileStockTransferNew })));
-const MobilePurchaseDocNew = lazy(() => import("./MobilePurchaseDocNew").then((m) => ({ default: m.MobilePurchaseDocNew })));
-const MobileRacks = lazy(() => import("./MobileRacks").then((m) => ({ default: m.MobileRacks })));
-const MobileDeadStock = lazy(() => import("./MobileDeadStock").then((m) => ({ default: m.MobileDeadStock })));
-const MobileDsDetail = lazy(() => import("./MobileDeadStock").then((m) => ({ default: m.MobileDsDetail })));
-const MobilePaymentRequests = lazy(() => import("./MobilePaymentRequests").then((m) => ({ default: m.MobilePaymentRequests })));
-const MobileProductRequests = lazy(() => import("./MobileProductRequests").then((m) => ({ default: m.MobileProductRequests })));
-const MobileFairReport = lazy(() => import("./MobileFairReport").then((m) => ({ default: m.MobileFairReport })));
-const MobileAutoCountSync = lazy(() => import("./MobileAutoCountSync").then((m) => ({ default: m.MobileAutoCountSync })));
-const MobileVenturePortalFeed = lazy(() => import("./MobileVenturePortalFeed").then((m) => ({ default: m.MobileVenturePortalFeed })));
-const MobileChangeLog = lazy(() => import("./MobileChangeLog").then((m) => ({ default: m.MobileChangeLog })));
-const MobileDriverProblems = lazy(() => import("./MobileDriverProblems").then((m) => ({ default: m.MobileDriverProblems })));
-const MobileItSupport = lazy(() => import("./MobileItSupport").then((m) => ({ default: m.MobileItSupport })));
-const MobileMeetings = lazy(() => import("./MobileMeetings").then((m) => ({ default: m.MobileMeetings })));
-const MobileAiApprovals = lazy(() => import("./MobileAiApprovals").then((m) => ({ default: m.MobileAiApprovals })));
-const ScmSalesOrderMaintenance = lazy(() => import("../pages/scm-v2/SalesOrderMaintenance").then((m) => ({ default: m.SalesOrderMaintenance })));
-const Scm2990Shell = lazy(() => import("../pages/scm-v2/Scm2990Shell"));
+const MobileSalesOrders = lazyPage(() => import("./MobileSalesOrders").then((m) => ({ default: m.MobileSalesOrders })));
+const MobileAmendments = lazyPage(() => import("./MobileAmendments").then((m) => ({ default: m.MobileAmendments })));
+const MobilePoAmendments = lazyPage(() => import("./MobilePoAmendments").then((m) => ({ default: m.MobilePoAmendments })));
+const MobilePoAmendmentDetail = lazyPage(() => import("./MobilePoAmendmentDetail").then((m) => ({ default: m.MobilePoAmendmentDetail })));
+const MobileSODetail = lazyPage(() => import("./MobileSODetail").then((m) => ({ default: m.MobileSODetail })));
+const MobileDoHeaderEdit = lazyPage(() => import("./MobileDoHeaderEdit").then((m) => ({ default: m.MobileDoHeaderEdit })));
+const MobileNewSO = lazyPage(() => import("./MobileNewSO").then((m) => ({ default: m.MobileNewSO })));
+const MobileCalendar = lazyPage(() => import("./MobileCalendar").then((m) => ({ default: m.MobileCalendar })));
+const MobileSearch = lazyPage(() => import("./MobileSearch").then((m) => ({ default: m.MobileSearch })));
+const MobileInbox = lazyPage(() => import("./MobileInbox").then((m) => ({ default: m.MobileInbox })));
+const MobileServiceCase = lazyPage(() => import("./MobileServiceCase").then((m) => ({ default: m.MobileServiceCase })));
+const MobilePMS = lazyPage(() => import("./MobilePMS").then((m) => ({ default: m.MobilePMS })));
+const MobilePmsDefectList = lazyPage(() => import("./MobilePmsDefectList").then((m) => ({ default: m.MobilePmsDefectList })));
+const MobileMailCenter = lazyPage(() => import("./MobileMailCenter").then((m) => ({ default: m.MobileMailCenter })));
+const MobileRoles = lazyPage(() => import("./MobileRoles").then((m) => ({ default: m.MobileRoles })));
+const MobileTitles = lazyPage(() => import("./MobileTitles").then((m) => ({ default: m.MobileTitles })));
+const MobileAnnouncements = lazyPage(() => import("./MobileAnnouncements").then((m) => ({ default: m.MobileAnnouncements })));
+const MobileAnnouncementPopup = lazyPage(() => import("./MobileAnnouncementPopup").then((m) => ({ default: m.MobileAnnouncementPopup })));
+const MobileModuleDetail = lazyPage(() => import("./MobileModuleDetail").then((m) => ({ default: m.MobileModuleDetail })));
+const MobileModuleForm = lazyPage(() => import("./MobileModuleForm").then((m) => ({ default: m.MobileModuleForm })));
+const MobileDeliveryPlanning = lazyPage(() => import("./MobileDeliveryPlanning").then((m) => ({ default: m.MobileDeliveryPlanning })));
+const MobileScan = lazyPage(() => import("./MobileScan").then((m) => ({ default: m.MobileScan })));
+const MobileScanInvoice = lazyPage(() => import("./MobileScanInvoice").then((m) => ({ default: m.MobileScanInvoice })));
+const MobileGrnScan = lazyPage(() => import("./MobileGrnScan").then((m) => ({ default: m.MobileGrnScan })));
+const MobileConvertWizard = lazyPage(() => import("./MobileConvertWizard").then((m) => ({ default: m.MobileConvertWizard })));
+const MobilePOD = lazyPage(() => import("./MobilePOD").then((m) => ({ default: m.MobilePOD })));
+const MobileLastMileBoard = lazyPage(() => import("./MobileLastMileBoard").then((m) => ({ default: m.MobileLastMileBoard })));
+const MobileOverview = lazyPage(() => import("./MobileOverview").then((m) => ({ default: m.MobileOverview })));
+const MobileMileageCapture = lazyPage(() => import("./MobileMileageCapture").then((m) => ({ default: m.MobileMileageCapture })));
+const MobilePunch = lazyPage(() => import("./MobilePunch").then((m) => ({ default: m.MobilePunch })));
+const MobileProfile = lazyPage(() => import("./MobileProfile").then((m) => ({ default: m.MobileProfile })));
+const MobileStockCard = lazyPage(() => import("./MobileStockCard").then((m) => ({ default: m.MobileStockCard })));
+const MobileStockTransferNew = lazyPage(() => import("./MobileStockTransferNew").then((m) => ({ default: m.MobileStockTransferNew })));
+const MobilePurchaseDocNew = lazyPage(() => import("./MobilePurchaseDocNew").then((m) => ({ default: m.MobilePurchaseDocNew })));
+const MobileRacks = lazyPage(() => import("./MobileRacks").then((m) => ({ default: m.MobileRacks })));
+const MobileDeadStock = lazyPage(() => import("./MobileDeadStock").then((m) => ({ default: m.MobileDeadStock })));
+const MobileDsDetail = lazyPage(() => import("./MobileDeadStock").then((m) => ({ default: m.MobileDsDetail })));
+const MobilePaymentRequests = lazyPage(() => import("./MobilePaymentRequests").then((m) => ({ default: m.MobilePaymentRequests })));
+const MobileProductRequests = lazyPage(() => import("./MobileProductRequests").then((m) => ({ default: m.MobileProductRequests })));
+const MobileFairReport = lazyPage(() => import("./MobileFairReport").then((m) => ({ default: m.MobileFairReport })));
+const MobileAutoCountSync = lazyPage(() => import("./MobileAutoCountSync").then((m) => ({ default: m.MobileAutoCountSync })));
+const MobileVenturePortalFeed = lazyPage(() => import("./MobileVenturePortalFeed").then((m) => ({ default: m.MobileVenturePortalFeed })));
+const MobileChangeLog = lazyPage(() => import("./MobileChangeLog").then((m) => ({ default: m.MobileChangeLog })));
+const MobileDriverProblems = lazyPage(() => import("./MobileDriverProblems").then((m) => ({ default: m.MobileDriverProblems })));
+const MobileItSupport = lazyPage(() => import("./MobileItSupport").then((m) => ({ default: m.MobileItSupport })));
+const MobileMeetings = lazyPage(() => import("./MobileMeetings").then((m) => ({ default: m.MobileMeetings })));
+const MobileAiApprovals = lazyPage(() => import("./MobileAiApprovals").then((m) => ({ default: m.MobileAiApprovals })));
+const ScmSalesOrderMaintenance = lazyPage(() => import("../pages/scm-v2/SalesOrderMaintenance").then((m) => ({ default: m.SalesOrderMaintenance })));
+const Scm2990Shell = lazyPage(() => import("../pages/scm-v2/Scm2990Shell"));
+const MobileStaffPage = lazyPage(() => import("./MobileStaffPage").then((m) => ({ default: m.MobileStaffPage })));
 import "./mobile.css";
 import { LazySlot } from "../components/LazySlot";
 
-const PendingTasksReminder = lazy(() =>
+const PendingTasksReminder = lazyPage(() =>
   import("../components/PendingTasksReminder").then((m) => ({ default: m.PendingTasksReminder })));
-const TransferDeliveryNotice = lazy(() =>
+const TransferDeliveryNotice = lazyPage(() =>
   import("../components/TransferDeliveryNotice").then((m) => ({ default: m.TransferDeliveryNotice })));
 
 type Tab = "orders" | "service" | "calendar" | "profile";
 type Screen =
   | { t: "tab" }
   | { t: "search" }
-  | { t: "so-detail"; docNo: string }
-  | { t: "amendments" }
+  | { t: "so-detail"; docNo: string; fromInbox?: true }
+  | { t: "amendments"; focusId?: string; fromInbox?: true }
   | { t: "po-amendments" }
-  | { t: "po-amendment-detail"; id: string }
+  | { t: "po-amendment-detail"; id: string; fromInbox?: true }
   | { t: "so-maintenance" }
   | { t: "fair-report" }
   | { t: "autocount-sync" }
   | { t: "venture-portal-feed" }
   | { t: "change-log" }
-  | { t: "driver-problems"; view?: "open" | "done" }
+  | { t: "driver-problems"; view?: "open" | "done"; focusId?: string; fromInbox?: true }
   | { t: "new-so"; mode: "new" | "edit" | "edit-draft"; docNo?: string; scanPrefill?: MobileScanPrefill; addLine?: boolean; convertFrom?: MobileConvertPrefill; loaner?: { kind: "cn" | "co"; key: string } }
   | { t: "scan" }
   | { t: "scan-pi" }
@@ -123,13 +139,13 @@ type Screen =
   | { t: "pod"; docNo: string; companyCode?: string | null; from?: "delivery-planning" | "delivery-planning-driver" }
   | { t: "mileage-capture" }
   /* Punch In / Out (HC-0125) — the employee's own clock; phone-only path. */
-  | { t: "punch" }
+  | { t: "punch"; view?: "leave" | "fix" | "ot"; focusId?: number; fromInbox?: true }
   | { t: "racks" }
   | { t: "dead-stock" }
   | { t: "ds-detail"; dsNo: string }
   /* 申请付款 (owner 2026-09-30) — a PIC asks Finance to pay a bill, photo and all. */
   | { t: "payment-requests" }
-  | { t: "product-requests" }
+  | { t: "product-requests"; openId?: string; fromInbox?: true }
   | { t: "service"; startNew?: boolean; opened?: { id: number; backLabel: string; returnTo: Screen } }
   | { t: "delivery-planning"; completedDoNumber?: string | null }
   | { t: "delivery-planning-driver"; completedDoNumber: string | null }
@@ -137,16 +153,17 @@ type Screen =
   | { t: "last-mile-board" }
   | { t: "pms"; projectId?: number }
   | { t: "pms-defects" }
-  | { t: "mail" }
+  | { t: "mail"; openId?: string; fromInbox?: true }
   | { t: "roles" }
   | { t: "titles" }
   | { t: "announcements" }
+  | { t: "announcement"; id: string }
   | { t: "inbox" }
   | { t: "it-support" }
   | { t: "meetings" }
   | { t: "ai-approvals" }
   | { t: "locked"; label: string }
-  | { t: "desktop-only"; path: string }
+  | { t: "staff-page" }
   | { t: "not-found"; path: string }
   | { t: "stub"; title: string };
 
@@ -196,11 +213,11 @@ export function destinationScreen(to: string, label: string): DestinationTarget 
           ? "departments"
           : null;
     if (teamKey && MODULE_CONFIGS[teamKey]) return { t: "module", key: teamKey, title: label };
-    return { t: "stub", title: label };
+    return { t: "staff-page" };
   }
   const key = ROUTE_TO_CONFIG[path];
   if (key && MODULE_CONFIGS[key]) return { t: "module", key, title: label };
-  return { t: "stub", title: label };
+  return { t: "staff-page" };
 }
 
 function initialScreenFor(route: MobileRoute): Screen {
@@ -214,8 +231,14 @@ function initialScreenFor(route: MobileRoute): Screen {
       return { t: "ds-detail", dsNo: route.dsNo };
     case "locked":
       return { t: "locked", label: route.label };
-    case "desktop-only":
-      return { t: "desktop-only", path: route.path };
+    case "document":
+      return { t: "module-detail", key: ROUTE_TO_CONFIG[route.listTo], row: { id: route.id }, title: route.label };
+    case "record":
+      return route.list === "/projects"
+        ? { t: "pms", projectId: route.id }
+        : { t: "service", opened: { id: route.id, backLabel: "Back", returnTo: { t: "tab" } } };
+    case "staff-page":
+      return { t: "staff-page" };
     case "not-found":
       return { t: "not-found", path: route.path };
     case "menu": {
@@ -234,7 +257,6 @@ const ROUTE_TO_CONFIG: Record<string, string> = {
   "/scm/sales-invoices": "sales-invoices",
   "/scm/delivery-orders": "delivery-orders-mfg",
   "/scm/delivery-returns": "delivery-returns",
-  "/scm/mrp": "mrp",
   "/scm/purchase-orders": "mfg-purchase-orders",
   "/scm/grns": "grns",
   "/scm/purchase-invoices": "purchase-invoices",
@@ -427,7 +449,7 @@ export const MOBILE_MENU_GROUPS: { group: string; items: MobileMenuItem[] }[] = 
  *  applied when they lived there; an item hidden from the old menu stays
  *  hidden in Profile. */
 export const PROFILE_ORG_ITEMS: MobileMenuItem[] = [
-  { to: "/activity-inbox", label: "Inbox", alwaysShow: true },
+  { to: "/activity-inbox", label: "Notifications", alwaysShow: true },
   { to: "/mail-center", label: "Mail Center" },
   { to: "/announcements", label: "Announcements", alwaysShow: true },
   { to: "/it-support", label: "IT Support" },
@@ -462,7 +484,7 @@ function MobileScreenFallback() {
     >
       <div
         className="animate-pulse"
-        style={{ width: 120, height: 12, borderRadius: 6, background: "var(--border, #d8d5c8)" }}
+        style={{ width: 120, height: 12, borderRadius: 6, background: "var(--border, var(--hz-dk-border-strong, #d8d5c8))" }}
       />
     </div>
   );
@@ -495,7 +517,7 @@ function MobileAppInner() {
   useEffect(() => { void import("../vendor/scm/lib/product-categories-store").then((m) => m.ensureProductCategories()).catch((e: unknown) => console.warn("product categories not loaded; labels read the code", e)); }, []);
   const annUnread = useAnnouncementUnread();
   const itConnected = useItSupportConnected();
-  const profileUnread = annUnread + useItSupportUnread();
+  const profileUnread = annUnread + useItSupportUnread() + useTodoCount().system;
 
   const navVisible = makeNavVisible({ user, can, pageAccess });
   const flatNav: NavTab[] = [];
@@ -512,32 +534,67 @@ function MobileAppInner() {
   const firstTab: Tab = canOrders ? "orders" : canService ? "service" : canCalendar ? "calendar" : "profile";
 
   const menuGroups = MOBILE_MENU_GROUPS
-    .map((g) => ({ group: g.group, items: g.items.filter((it) => (it.capability ? capability(user, it.capability) : (it.alwaysShow || allowed(it.gateVia ?? it.to)))) }))
+    .map((g) => ({ group: g.group, items: g.items.filter((it) => openToRole(user?.role_name, it.to) && (it.capability ? capability(user, it.capability) : (it.alwaysShow || allowed(it.gateVia ?? it.to)))) }))
     .filter((g) => g.items.length > 0);
 
   const profileOrgItems = PROFILE_ORG_ITEMS.filter((it) =>
-    it.capability ? capability(user, it.capability) : (it.alwaysShow || allowed(it.gateVia ?? it.to)),
+    openToRole(user?.role_name, it.to) && (it.capability ? capability(user, it.capability) : (it.alwaysShow || allowed(it.gateVia ?? it.to))),
   );
 
   const visibleDestinations = [...menuGroups.flatMap((g) => g.items), ...profileOrgItems];
   const allKnownDestinations = [...MOBILE_MENU_GROUPS.flatMap((g) => g.items), ...PROFILE_ORG_ITEMS];
+  const computerMenu = NAV_TABS.map(makeNavFilter({ user, can, pageAccess })).filter((t): t is NavTab => t !== null);
+  const fullMenu = menuOpenToRole(user?.role_name, menuForJob(withStaffPages<MobileDestination>(menuGroups, staffPageGroups(computerMenu, allKnownDestinations)), {
+    onTheRoad: user?.position_policy?.cohort === "restricted",
+  }));
 
-  const initialRoute = resolveMobileRoute(
-    typeof window === "undefined"
-      ? "/"
-      : `${window.location.pathname}${window.location.search}${window.location.hash}`,
-    visibleDestinations,
-    allKnownDestinations,
-  );
+  const address = useLocation();
+  const here = `${address.pathname}${address.search}${address.hash}`;
+  const routeHere = resolveMobileRoute(here, visibleDestinations, allKnownDestinations);
 
-  const [tab, setTab] = useState<Tab>(initialRoute.t === "tab" ? initialRoute.tab : firstTab);
+  const [tab, setTab] = useState<Tab>(routeHere.t === "tab" ? routeHere.tab : firstTab);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [screen, setScreen] = useState<Screen>(() => initialScreenFor(initialRoute));
+  const { screen, setScreen, leave, leaveStaffPage, openFullPage } = useAddressScreens<Screen>({
+    screenHere: () => initialScreenFor(routeHere),
+    home: { t: "tab" },
+    onArrive: () => {
+      if (routeHere.t === "tab") setTab(routeHere.tab);
+      else if (routeHere.t === "menu" && routeHere.to === "/scm/sales-orders") setTab("orders");
+    },
+  });
   const screenKey = JSON.stringify(screen);
-  const back = () => setScreen({ t: "tab" });
+  const speedName = phoneScreenName(screen, tab, address.pathname);
+  useLayoutEffect(() => openPhoneScreen(speedName), [screenKey, speedName]);
+  const back = () => ("fromInbox" in screen && screen.fromInbox ? setScreen({ t: "inbox" }) : leave({ t: "tab" }));
   const leaveUrlDeadEnd = () => {
     navigate("/", { replace: true });
     setScreen({ t: "tab" });
+  };
+
+  const openNotifications = () => setScreen({ t: "inbox" });
+
+  const openHrRequest = (n: HrRequestNotice) => {
+    const view = n.kind === "punch" ? "fix" : n.kind;
+    const link = { to: `/hr/punch?view=${view}&request=${n.id}`, companyId: n.companyId };
+    if (opensElsewhere(link, getActiveCompanyId())) return window.location.assign(inItsCompany(link));
+    setScreen({ t: "punch", view, focusId: n.id, fromInbox: true });
+  };
+
+  const openApproval = (a: NoticeApproval | null, link: SystemNoticeLink) => {
+    if (opensElsewhere(link, getActiveCompanyId())) return window.location.assign(inItsCompany(link));
+    const project = /^\/projects\/(\d+)$/.exec(link.to);
+    if (project) return setScreen({ t: "pms", projectId: Number(project[1]) });
+    const thread = /^\/mail-center(?:\/(.+))?$/.exec(link.to);
+    if (thread) return setScreen({ t: "mail", openId: thread[1], fromInbox: true });
+    if (!a) return openFullPage(link.to);
+    if ((a.kind === "post" || a.kind === "team") && a.docId) return setScreen({ t: "announcement", id: a.docId });
+    if (a.kind === "case") return setScreen(a.docId ? { t: "service", opened: { id: Number(a.docId), backLabel: "Notifications", returnTo: { t: "inbox" } } } : { t: "service" });
+    if (a.kind === "problem" && a.docId) return setScreen({ t: "driver-problems", view: a.at ? "done" : "open", focusId: a.docId, fromInbox: true });
+    if (a.kind === "so" && a.docNo) return setScreen({ t: "so-detail", docNo: a.docNo, fromInbox: true });
+    if (a.kind === "po" && a.docId) return setScreen({ t: "po-amendment-detail", id: a.docId, fromInbox: true });
+    if (a.kind === "cancel" && a.docId) return setScreen({ t: "amendments", focusId: a.docId, fromInbox: true });
+    if (a.kind === "product" && a.docId) return setScreen({ t: "product-requests", openId: a.docId, fromInbox: true });
+    openFullPage(link.to);
   };
 
   const openCaseFrom = (backLabel: string) => (id: number) =>
@@ -575,6 +632,8 @@ function MobileAppInner() {
         }
         return setScreen({ t: "pms", projectId: nav.projectId });
       }
+      case "page":
+        return openFullPage(nav.to);
       case "assr_case":
         return setScreen({ t: "service" });
       case "product":
@@ -612,14 +671,16 @@ function MobileAppInner() {
     });
   };
 
-  const openRoute = (to: string, label: string) => {
+  const openRoute = (to: string, label: string, fullPage?: true) => {
     setMenuOpen(false);
+    if (fullPage) { openFullPage(to); return; }
     const target = destinationScreen(to, label);
     if (target.t === "orders-tab") { setTab("orders"); setScreen({ t: "tab" }); return; }
+    if (target.t === "staff-page") { navigate(to); return; }
     setScreen(target);
   };
 
-  const annPopup = screen.t === "announcements" || annUnread === 0 ? null : (
+  const annPopup = screen.t === "announcements" || screen.t === "announcement" || annUnread === 0 ? null : (
     <MobileCrashBoundary resetKey={`ann:${screenKey}`} fallback={null}>
       <MobileAnnouncementPopup onOpenList={() => setScreen({ t: "announcements" })} />
     </MobileCrashBoundary>
@@ -632,9 +693,9 @@ function MobileAppInner() {
   let overlay: ReactNode = null;
   if (screen.t === "search") overlay = <MobileSearch onBack={back} onNavigate={onSearchNavigate} />;
   else if (screen.t === "so-detail") overlay = <MobileSODetail docNo={screen.docNo} onBack={back} onEdit={(d) => setScreen({ t: "new-so", mode: "edit", docNo: d })} onAddLine={(d) => setScreen({ t: "new-so", mode: "edit", docNo: d, addLine: true })} flowNav={flowNav} onConvert={(convertFrom) => setScreen({ t: "new-so", mode: "new", convertFrom })} />;
-  else if (screen.t === "amendments") overlay = <MobileAmendments onBack={back} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} />;
+  else if (screen.t === "amendments") overlay = <MobileAmendments onBack={back} focusId={screen.focusId ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} />;
   else if (screen.t === "po-amendments") overlay = <MobilePoAmendments onBack={back} onOpen={(id) => setScreen({ t: "po-amendment-detail", id })} onOpenSo={(doc) => setScreen({ t: "so-detail", docNo: doc })} />;
-  else if (screen.t === "po-amendment-detail") overlay = <MobilePoAmendmentDetail amendmentId={screen.id} onBack={() => setScreen({ t: "po-amendments" })} />;
+  else if (screen.t === "po-amendment-detail") overlay = <MobilePoAmendmentDetail amendmentId={screen.id} onBack={screen.fromInbox ? openNotifications : () => setScreen({ t: "po-amendments" })} />;
   else if (screen.t === "so-maintenance") {
     overlay = !capability(user, "scm.maintenance.open") ? (
       <TabLocked title="SO Maintenance" />
@@ -665,7 +726,7 @@ function MobileAppInner() {
     const mayRead = can("*") || can("scm.venture_portal.read") || can("settings.manage");
     overlay = !mayRead ? <TabLocked title="Venture Portal Feed" /> : <MobileVenturePortalFeed onBack={back} />;
   }
-  else if (screen.t === "driver-problems") overlay = <MobileDriverProblems view={screen.view ?? "open"} onView={(view) => setScreen({ t: "driver-problems", view })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenCase={canService ? openCaseFrom("Delivery Problems") : null} />;
+  else if (screen.t === "driver-problems") overlay = <MobileDriverProblems view={screen.view ?? "open"} focusId={screen.focusId ?? null} onView={(view) => setScreen({ ...screen, view })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenCase={canService ? openCaseFrom("Delivery Problems") : null} />;
   else if (screen.t === "new-so") overlay = <MobileNewSO mode={screen.mode} docNo={screen.docNo} scanPrefill={screen.scanPrefill} convertFrom={screen.convertFrom} loaner={screen.loaner} openAddLine={screen.addLine === true} onBack={back} onSaved={(d) => setScreen({ t: "so-detail", docNo: d })} />;
   else if (screen.t === "scan") overlay = <MobileScan onBack={back} onDrafted={onScanDrafted} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
   else if (screen.t === "scan-pi") overlay = <MobileScanInvoice onBack={back} onOpenPi={() => setScreen({ t: "module", key: "purchase-invoices", title: "Purchase Invoices" })} />;
@@ -691,7 +752,10 @@ function MobileAppInner() {
               ? canOperatePurchaseOrders(can, pageAccess)
               : true;
     const purchaseKind = MODULE_TO_PURCHASE_DOC[k] as PurchaseDocKind | undefined;
-    const onNew = purchaseKind
+    const mayNotAddMember = k === "members" && !mayManageMembers(user, can);
+    const onNew = mayNotAddMember
+      ? undefined
+      : purchaseKind
       ? mayCreatePurchaseDoc(purchaseKind, can, pageAccess)
         ? () => setScreen({ t: "purchase-doc-new", key: k, title: screen.title, kind: purchaseKind })
         : undefined
@@ -707,7 +771,7 @@ function MobileAppInner() {
         onClick={() => setScreen({ t: "grn-scan", key: k, title: screen.title })}
         style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", justifyContent: "center", height: 44, borderRadius: 12, border: "1px solid var(--hz-c-primary)", background: "var(--hz-c-surface)", color: "var(--hz-c-primary)", fontFamily: "inherit", fontSize: 13.5, fontWeight: 700, cursor: "pointer", marginBottom: 12 }}
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M3 12h18" /></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M3 12h18" /></svg>
         Scan delivery order
       </button>
     ) : undefined;
@@ -747,7 +811,7 @@ function MobileAppInner() {
     const onConverted = (_docNo: string, docId?: string) => (screen.target === "grn" && docId
       ? setScreen({ t: "module-detail", key: convertKey, row: { id: docId }, title: convertTitle })
       : backToConvertHome());
-    overlay = <MobileConvertWizard target={screen.target} initialSourceId={screen.initialSourceId} onBack={backToConvertHome} onCreated={onConverted} />;
+    overlay = <MobileConvertWizard target={screen.target} initialSourceId={screen.initialSourceId} onBack={backToConvertHome} onCreated={onConverted} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
   }
   else if (screen.t === "module-detail" && screen.key === "inventory") {
     overlay = <MobileStockCard
@@ -761,7 +825,7 @@ function MobileAppInner() {
   else if (screen.t === "dead-stock") overlay = <MobileDeadStock onBack={back} onOpen={(dsNo) => setScreen({ t: "ds-detail", dsNo })} />;
   else if (screen.t === "ds-detail") overlay = <MobileDsDetail dsNo={screen.dsNo} onBack={back} />;
   else if (screen.t === "payment-requests") overlay = <MobilePaymentRequests onBack={back} />;
-  else if (screen.t === "product-requests") overlay = <MobileProductRequests onBack={back} />;
+  else if (screen.t === "product-requests") overlay = <MobileProductRequests onBack={back} openId={screen.openId ?? null} />;
   else if (screen.t === "stock-transfer-new") {
     const backToCard = () => setScreen({ t: "module-detail", key: screen.key, row: screen.row, title: screen.title });
     overlay = <MobileStockTransferNew onBack={backToCard} onCreated={backToCard} />;
@@ -772,8 +836,10 @@ function MobileAppInner() {
       !!doNo &&
       (canOperateDeliveryOrders(user, can, pageAccess) || canDriverCompleteDelivery(user));
     overlay = <MobileModuleDetail moduleKey={screen.key} row={screen.row} title={screen.title}
-      onBack={() => setScreen({ t: "module", key: screen.key, title: screen.title })}
-      onEdit={screen.key !== "delivery-orders-mfg"
+      onBack={() => leave({ t: "module", key: screen.key, title: screen.title })}
+      onEdit={screen.key === "members" && !mayManageMembers(user, can)
+        ? undefined
+        : screen.key !== "delivery-orders-mfg"
         ? (fresh?: Record<string, unknown>) => setScreen({ t: "module-form", key: screen.key, mode: "edit", row: fresh ?? screen.row })
         : canOperateDeliveryOrders(user, can, pageAccess) && screen.row?.id
           ? () => setScreen({ t: "do-edit", key: screen.key, row: screen.row, title: screen.title })
@@ -793,7 +859,8 @@ function MobileAppInner() {
     const editedUserId = screen.row?.id != null ? Number(screen.row.id) : null;
     const schema = screen.mode === "edit" && screen.key === "members"
       ? memberEditFormFor(FORM_MEMBERS_EDIT, scopedSalesDirector,
-          canChangeProjectCreators(user, can("users.manage"), editedUserId))
+          canChangeProjectCreators(user, can("users.manage"), editedUserId),
+          typeof screen.row?.status === "string" ? screen.row.status : null)
       : screen.key === "members" && baseForm
         ? memberInviteFormFor(baseForm, scopedSalesDirector)
         : screen.key === "suppliers" && baseForm
@@ -823,12 +890,12 @@ function MobileAppInner() {
     overlay = <MobilePOD docNo={screen.docNo} companyCode={screen.companyCode ?? null} onBack={leavePod} onDone={donePod} />;
   }
   else if (screen.t === "mileage-capture") overlay = <MobileMileageCapture onBack={back} />;
-  else if (screen.t === "punch") overlay = <MobilePunch onBack={back} />;
+  else if (screen.t === "punch") overlay = <MobilePunch onBack={back} initialView={screen.view} focusId={screen.focusId} />;
   else if (screen.t === "last-mile-board") overlay = <MobileLastMileBoard onBack={back} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} />;
   else if (screen.t === "overview") overlay = <MobileOverview kind={screen.kind} onBack={back} />;
   else if (screen.t === "service") {
     const { opened } = screen;
-    overlay = <MobileServiceCase onBack={opened ? () => setScreen(opened.returnTo) : back} startNew={screen.startNew} opened={opened} onRaiseExchangePo={raiseExchangePo} />;
+    overlay = <MobileServiceCase onBack={opened ? () => leave(opened.returnTo) : back} startNew={screen.startNew} opened={opened} onRaiseExchangePo={raiseExchangePo} />;
   }
   else if (screen.t === "delivery-planning") overlay = <MobileDeliveryPlanning showSoNote onBack={back} completedDoNumber={screen.completedDoNumber ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning" })} />;
   else if (screen.t === "delivery-planning-driver") overlay = <MobileDeliveryPlanning showSoNote={false} onBack={back} completedDoNumber={screen.completedDoNumber} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning-driver" })} />;
@@ -849,33 +916,85 @@ function MobileAppInner() {
       onOpenProject={(id) => setScreen({ t: "pms", projectId: id })}
     />
   );
-  else if (screen.t === "mail") overlay = <MobileMailCenter onBack={back} />;
+  else if (screen.t === "mail") overlay = <MobileMailCenter key={screen.openId} onBack={back} initialOpenId={screen.openId ?? null} />;
   else if (screen.t === "roles") overlay = can("roles.read") ? <MobileRoles onBack={back} /> : <TabLocked title="Roles" />;
   else if (screen.t === "titles") overlay = can("users.read") ? <MobileTitles onBack={back} /> : <TabLocked title="Titles" />;
-  else if (screen.t === "announcements") overlay = <MobileAnnouncements onBack={back} />;
+  else if (screen.t === "announcements") overlay = <MobileAnnouncements onBack={back} initialOpenId={null} onOpenNotifications={openNotifications} />;
+  else if (screen.t === "announcement") overlay = <MobileAnnouncements key={screen.id} onBack={openNotifications} initialOpenId={screen.id} onOpenNotifications={openNotifications} />;
   else if (screen.t === "it-support") overlay = <MobileItSupport onBack={back} />;
   else if (screen.t === "meetings") overlay = <MobileMeetings onBack={back} />;
   else if (screen.t === "ai-approvals") overlay = <MobileAiApprovals onBack={back} />;
-  else if (screen.t === "inbox") overlay = <MobileInbox onBack={back} onOpen={(n) => { const doc = (n as { doc_no?: string }).doc_no; if (doc) setScreen({ t: "so-detail", docNo: doc }); }} />;
+  else if (screen.t === "inbox") overlay = (
+    <MobileInbox
+      onBack={back}
+      onOpenProject={(id) => setScreen({ t: "pms", projectId: id })}
+      onOpenAnnouncement={(id) => setScreen({ t: "announcement", id })}
+      onOpenHrRequest={openHrRequest}
+      onOpenApproval={openApproval}
+    />
+  );
   else if (screen.t === "locked") overlay = <UrlLocked label={screen.label} onHome={leaveUrlDeadEnd} />;
-  else if (screen.t === "desktop-only") overlay = <DesktopOnly path={screen.path} onHome={leaveUrlDeadEnd} />;
+  else if (screen.t === "staff-page") overlay = <MobileStaffPage title={staffPageTitle(NAV_TABS, here)} onBack={leaveStaffPage} />;
   else if (screen.t === "not-found") overlay = <MobileNotFound path={screen.path} onHome={leaveUrlDeadEnd} />;
   else if (screen.t === "stub") overlay = <Stub title={screen.title} onBack={back} />;
   if (overlay !== null) return (
     <>
       <MobileCrashBoundary resetKey={`overlay:${screenKey}`} fallback={<MobileScreenFallback />}>
-        {overlay}
+        <FullPageContext.Provider value={{ to: computerAddress(screen, CONFIG_TO_ROUTE), open: openFullPage }}>
+          {overlay}
+        </FullPageContext.Provider>
       </MobileCrashBoundary>
+      <UnloadedNotice placement="phone" />
       {annPopup}
       <LazySlot resetKey="pending-reminder" fallback={null}><PendingTasksReminder /></LazySlot>
       <LazySlot resetKey="transfer-delivery-notice" fallback={null}><TransferDeliveryNotice shell="mobile" /></LazySlot>
     </>
   );
 
+  const tabs = [
+    canOrders && (
+      <button key="orders" className={`tab${tab === "orders" ? " on" : ""}`} onClick={() => setTab("orders")}>
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h7l4 4v14H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" /><path d="M14 3v4h4" /><path d="M9.5 12.5h5M9.5 16h3" /></svg>
+        <span className="tl">Orders</span>
+      </button>
+    ),
+    canService && (
+      <button key="service" className={`tab${tab === "service" ? " on" : ""}`} onClick={() => setTab("service")}>
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M15.3 7.3a3.8 3.8 0 0 1-4.9 4.9l-5.1 5.1a1.8 1.8 0 0 1-2.6-2.6l5.1-5.1a3.8 3.8 0 0 1 4.9-4.9l-2.3 2.3a1 1 0 0 0 0 1.4l1.2 1.2a1 1 0 0 0 1.4 0Z" /></svg>
+        <span className="tl">Service</span>
+      </button>
+    ),
+    canCalendar && (
+      <button key="calendar" className={`tab${tab === "calendar" ? " on" : ""}`} onClick={() => setTab("calendar")}>
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M8 3v4M16 3v4M3.5 10h17" /></svg>
+        <span className="tl">Calendar</span>
+      </button>
+    ),
+    (
+      <button
+        key="profile"
+        className={`tab${tab === "profile" ? " on" : ""}`}
+        onClick={() => setTab("profile")}
+        aria-label={profileUnread > 0 ? `Profile, ${profileUnread} unread` : "Profile"}
+      >
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.7" /><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0" /></svg>
+        {profileUnread > 0 && (
+          <span aria-hidden style={{ position: "absolute", top: 4, left: "calc(50% + 5px)", minWidth: 16, height: 16, padding: "0 4px", borderRadius: 8, background: "#c0392b", color: "#fff", fontSize: 10, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1, boxSizing: "border-box" }}>
+            {profileUnread > 9 ? "9+" : profileUnread}
+          </span>
+        )}
+        <span className="tl">Profile</span>
+      </button>
+    ),
+  ].filter(Boolean);
+  const leftTabs = Math.floor(tabs.length / 2);
+
   return (
     <div className="hz-m" style={{ position: "fixed", inset: 0, background: "var(--app-bg)", display: "flex", flexDirection: "column" }}>
+      <UnloadedNotice placement="phone" />
       <div style={{ flex: 1, position: "relative", overflow: "hidden" }}>
         <MobileCrashBoundary resetKey={`tab:${tab}`} fallback={<MobileScreenFallback />}>
+        <FullPageContext.Provider value={{ to: null, open: openFullPage }}>
           {tab === "orders" && (canOrders ? (
             <MobileSalesOrders
               onScan={() => setScreen({ t: "scan" })}
@@ -898,75 +1017,23 @@ function MobileAppInner() {
             />
           ) : <TabLocked title="Calendar" />)}
           {tab === "profile" && <MobileProfile onLogout={logout} orgItems={withoutUnconnectedItSupport(profileOrgItems, itConnected)} onOpenOrg={openRoute} />}
+        </FullPageContext.Provider>
         </MobileCrashBoundary>
       </div>
 
       <div className="navwrap">
         <nav className="tabbar">
-          <button className={`tab${tab === "orders" ? " on" : ""}`} onClick={() => setTab("orders")}>
-            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h7l4 4v14H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" /><path d="M14 3v4h4" /><path d="M9.5 12.5h5M9.5 16h3" /></svg>
-            <span className="tl">Orders</span>
-          </button>
-          <button className={`tab${tab === "service" ? " on" : ""}`} onClick={() => setTab("service")}>
-            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M15.3 7.3a3.8 3.8 0 0 1-4.9 4.9l-5.1 5.1a1.8 1.8 0 0 1-2.6-2.6l5.1-5.1a3.8 3.8 0 0 1 4.9-4.9l-2.3 2.3a1 1 0 0 0 0 1.4l1.2 1.2a1 1 0 0 0 1.4 0Z" /></svg>
-            <span className="tl">Service</span>
-          </button>
+          <div className="tab-side">{tabs.slice(0, leftTabs)}</div>
           <div className="tab-center">
             <button className="disc" onClick={() => setMenuOpen((s) => !s)} aria-label="Menu">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="2" /><rect x="13.5" y="3" width="7.5" height="7.5" rx="2" /><rect x="3" y="13.5" width="7.5" height="7.5" rx="2" /><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" /></svg>
             </button>
           </div>
-          <button className={`tab${tab === "calendar" ? " on" : ""}`} onClick={() => setTab("calendar")}>
-            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M8 3v4M16 3v4M3.5 10h17" /></svg>
-            <span className="tl">Calendar</span>
-          </button>
-          <button
-            className={`tab${tab === "profile" ? " on" : ""}`}
-            onClick={() => setTab("profile")}
-            aria-label={profileUnread > 0 ? `Profile, ${profileUnread} unread` : "Profile"}
-          >
-            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.7" /><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0" /></svg>
-            {profileUnread > 0 && (
-              <span aria-hidden style={{ position: "absolute", top: 4, left: "calc(50% + 5px)", minWidth: 16, height: 16, padding: "0 4px", borderRadius: 8, background: "#c0392b", color: "#fff", fontSize: 10, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1, boxSizing: "border-box" }}>
-                {profileUnread > 9 ? "9+" : profileUnread}
-              </span>
-            )}
-            <span className="tl">Profile</span>
-          </button>
+          <div className="tab-side">{tabs.slice(leftTabs)}</div>
         </nav>
       </div>
 
-      {menuOpen && (
-        <div className="sheet-bd" onClick={(e) => { if (e.target === e.currentTarget) setMenuOpen(false); }}>
-          <div className="sheet">
-            <div className="grab" />
-            <div className="sheet-head">
-              <div>
-                <div className="ey" style={{ color: "var(--hz-c-accent)" }}>Menu</div>
-                <div style={{ fontSize: 16, fontWeight: 800, color: "var(--hz-c-ink)", marginTop: 2 }}>Where to next?</div>
-              </div>
-              <button className="sheet-x" onClick={() => setMenuOpen(false)}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
-              </button>
-            </div>
-            <div className="sheet-scroll">
-              {menuGroups.map(({ group, items }) => (
-                <div className="mgroup" key={group}>
-                  <div className="mgh"><span className="gl">{group}</span></div>
-                  <div className="mgrid">
-                    {items.map((it) => (
-                      <button className="mcard" key={it.to} onClick={() => openRoute(it.to, it.label)}>
-                        <span className="ml">{it.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              {menuGroups.length === 0 && <div style={{ textAlign: "center", color: "var(--hz-c-ink-soft)", fontSize: 12, padding: "24px 0" }}>No modules available for your position.</div>}
-            </div>
-          </div>
-        </div>
-      )}
+      {menuOpen && <MobileMenuSheet groups={fullMenu} onOpen={openRoute} onClose={() => setMenuOpen(false)} />}
 
       {annPopup}
       <LazySlot resetKey="pending-reminder" fallback={null}><PendingTasksReminder /></LazySlot>
@@ -986,7 +1053,7 @@ function TabLocked({ title }: { title: string }) {
         <div style={{ fontSize: 19, fontWeight: 800, color: "var(--ink)" }}>{title}</div>
       </header>
       <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--hz-c-ink-soft)", fontSize: 12.5, padding: 24, textAlign: "center" }}>
-        Your position doesn't have access to this section.
+        {CLOSED_PAGE.body}
       </div>
     </div>
   );
@@ -1015,17 +1082,7 @@ function UrlLocked({ label, onHome }: { label: string; onHome: () => void }) {
   return (
     <UrlDeadEnd
       title={label}
-      body="Your position doesn't have access to this section."
-      onHome={onHome}
-    />
-  );
-}
-
-function DesktopOnly({ path, onHome }: { path: string; onHome: () => void }) {
-  return (
-    <UrlDeadEnd
-      title="Not available on mobile"
-      body={`${path} hasn't been built for phones yet. Open it on a computer to use this page.`}
+      body={CLOSED_PAGE.body}
       onHome={onHome}
     />
   );
@@ -1035,7 +1092,7 @@ function MobileNotFound({ path, onHome }: { path: string; onHome: () => void }) 
   return (
     <UrlDeadEnd
       title="Page not found"
-      body={`${path} isn't a page in Houzs ERP. Check the link or return to the app.`}
+      body="There is no page at this link. Check the link, or go back to the app."
       onHome={onHome}
     />
   );

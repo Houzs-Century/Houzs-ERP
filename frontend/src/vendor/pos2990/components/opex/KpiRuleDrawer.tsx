@@ -20,7 +20,7 @@ import {
 } from '../../lib/commission-api';
 import { hrErrorMessage } from '../../lib/hr-wire';
 import { fmtSen } from '../../lib/commission-format';
-import { ruleCovering, type KpiRuleView, type KpiTargetOption } from '../../lib/kpi-rule-targets';
+import { TYPE_LABEL, TYPE_ORDER, ruleCovering, type KpiRuleView, type KpiTargetOption } from '../../lib/kpi-rule-targets';
 import type { KpiTargets } from '../../lib/kpi-rule-targets-queries';
 import {
   MAX_KPI_QTY_TIERS, draftFromRule, draftProblems, emptyDraft, firstOfMonthMY, hasProblems,
@@ -28,14 +28,6 @@ import {
 } from './kpi-rule-form';
 import opex from './Opex.module.css';
 import styles from './KpiItems.module.css';
-
-export const TYPE_LABEL: Record<HrFlagType, string> = {
-  fabric: 'Fabric series',
-  special: 'Special add-on',
-  product: 'Product',
-  category: 'Category',
-};
-export const TYPE_ORDER: HrFlagType[] = ['fabric', 'special', 'product', 'category'];
 
 const SEARCH_HINT: Record<HrFlagType, string> = {
   fabric: 'Search fabric series or code',

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { resolvePoRecipients, type SupplierEmails } from '../../vendor/shared/supplier-emails';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
+import type { warehouseDeliverTo } from '../../vendor/scm/lib/warehouse-deliver-to';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 
 export { SENDABLE_PO_STATUSES as PCO_SENDABLE_STATUSES } from '../../../../shared/src/vendor/scm/lib/po-status';
@@ -20,7 +21,7 @@ export function usePcoSendToSupplier(
   po: PcoForEmail | null,
   pcNo: string,
   items: readonly PdfItem[],
-  purchaseLocation: string | null,
+  deliverTo: ReturnType<typeof warehouseDeliverTo>,
 ): { send: () => Promise<void>; sending: boolean } {
   const confirm = useConfirm();
   const notify = useNotify();
@@ -46,7 +47,7 @@ export function usePcoSendToSupplier(
     try {
       const { purchaseOrderPdfBase64 } = await import('../../vendor/scm/lib/purchase-order-pdf');
       const pdfBase64 = await purchaseOrderPdfBase64(
-        { ...po, po_number: pcNo, purchase_location_name: purchaseLocation },
+        { ...po, po_number: pcNo, ...deliverTo },
         items.map((it) => ({ ...it, photo_urls: [] })),
         { docTitle: 'PURCHASE CONSIGNMENT ORDER' },
       );

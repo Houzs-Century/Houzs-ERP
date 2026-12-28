@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
 import { requirePermission } from "../middleware/auth";
-import { getAllEmailSettings, setSetting } from "../services/email";
+import { EMAIL_SETTING_ROWS, getAllEmailSettings, setSetting } from "../services/email";
 import { audit } from "../services/audit";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -12,6 +12,7 @@ app.get("/email", requirePermission("settings.manage"), async (c) => {
   const hasKey = !!c.env.RESEND_API_KEY;
   return c.json({
     settings,
+    channels: EMAIL_SETTING_ROWS,
     has_api_key: hasKey,
     from: c.env.EMAIL_FROM || null,
     public_url: c.env.PUBLIC_APP_URL || null,
@@ -21,18 +22,7 @@ app.get("/email", requirePermission("settings.manage"), async (c) => {
 app.patch("/email", requirePermission("settings.manage"), async (c) => {
   const user = c.get("user");
   const body = await c.req.json<Record<string, boolean>>();
-  const ALLOWED = new Set([
-    "email.enabled",
-    "email.assr_survey",
-    "email.assr_sla_escalation",
-    "email.member_invite",
-    "email.supplier_invite",
-    "email.project_due_reminder",
-    "email.password_reset",
-    "email.delivery_order",
-    "email.invoice",
-    "email.document_report",
-  ]);
+  const ALLOWED = new Set(EMAIL_SETTING_ROWS.map((r) => r.key));
   for (const [k, v] of Object.entries(body)) {
     if (!ALLOWED.has(k)) continue;
     if (typeof v !== "boolean") continue;

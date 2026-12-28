@@ -1,5 +1,36 @@
 
-export type SofaPriceTier = 'PRICE_1' | 'PRICE_2' | 'PRICE_3' | 'PRICE_4';
+/** The levels a fabric sells a 2990 sofa or bedframe at (2990 owner 2026-12-27). Staff
+ *  see them as Price 1-6, in the order of SOFA_PRICE_TIERS. The code is what is
+ *  stored, and what one means never changes: PRICE_4 has been full leather since
+ *  2026-12-25, so it still is, on every price, fabric and old order, now that the
+ *  POS calls it Price 5. Half thick and full thick leather have codes of their own.
+ *  Costing knows PRICE_1-4 only. */
+export type SofaPriceTier = 'PRICE_1' | 'PRICE_2' | 'PRICE_3' | 'PRICE_HTL' | 'PRICE_4' | 'PRICE_FTL';
+
+/** Every level, Price 1 first. */
+export const SOFA_PRICE_TIERS: readonly SofaPriceTier[] = ['PRICE_1', 'PRICE_2', 'PRICE_3', 'PRICE_HTL', 'PRICE_4', 'PRICE_FTL'];
+
+/** The level 2990's ordinary fabrics sell at, where a usual price is kept (2990
+ *  owner 2026-12-25). Nothing chosen yet sells at it too. */
+export const ORDINARY_SOFA_TIER = 'PRICE_2' as const;
+
+/** A bedframe's prices at the levels besides Price 2, whose prices are the
+ *  product's own `sell_price_sen` and `pwp_price_sen`. */
+export type PosTierPrices = Partial<Record<SofaPriceTier, { sellingPriceSen?: number | null; pwpPriceSen?: number | null }>>;
+
+/** What a bedframe sells at in a fabric of one level, SEN (2990 owner 2026-12-27). Each
+ *  level has only its own prices: no selling price (0) = not sold in that fabric,
+ *  no PWP price (0) = no voucher on it there. */
+export const bedframePriceAt = (
+  product: { sell_price_sen?: number | null; pwp_price_sen?: number | null; pos_tier_prices?: PosTierPrices | null } | null | undefined,
+  tier: SofaPriceTier,
+): { sellSen: number; pwpSen: number } => {
+  const at = tier === ORDINARY_SOFA_TIER
+    ? { sellingPriceSen: product?.sell_price_sen, pwpPriceSen: product?.pwp_price_sen }
+    : product?.pos_tier_prices?.[tier];
+  const sen = (v: number | null | undefined): number => Math.max(0, Math.round(Number(v ?? 0)) || 0);
+  return { sellSen: sen(at?.sellingPriceSen), pwpSen: sen(at?.pwpPriceSen) };
+};
 
 /** A combo's ordered slots. Each slot is an OR-set of module codes. */
 export type ComboSlots = string[][];
@@ -24,6 +55,15 @@ export interface ComboBuildArgs {
   accessories?: Array<Pick<SofaPricedAccessory, 'id' | 'modelId' | 'cellId'>>;
 }
 
+/** One tier's prices on a combo, per seat height. */
+export interface SofaComboTierPrice {
+  pricesByHeight: Record<string, number | null>;
+  pwpPricesByHeight?: Record<string, number | null>;
+}
+
+/** A combo's prices for fabrics of other tiers than its own `tier`. */
+export type SofaComboTierPrices = Partial<Record<SofaPriceTier, SofaComboTierPrice>>;
+
 export interface SofaComboRow {
   id: string;
   baseModel: string;
@@ -36,6 +76,10 @@ export interface SofaComboRow {
    *  combo AND the line redeems a valid PWP code, the engine charges this
    *  instead of `pricesByHeight`. Optional: only the selling path carries it. */
   pwpPricesByHeight?: Record<string, number | null>;
+  /** The same combo's prices at other fabric tiers (2990 owner 2026-12-25): one
+   *  row, one id, whatever the fabric — vouchers, free gifts and delivery rules
+   *  name a combo by its id. Absent = `tier` is the only tier it is priced at. */
+  tierPrices?: SofaComboTierPrices;
   label?: string | null;
   effectiveFrom: string;
   createdAt?: string;
@@ -69,6 +113,32 @@ export const comboChargedPrices = (
     if (v !== null && v !== undefined) out[height] = v;
   }
   return out;
+};
+
+/** The combos sold at one level, each carrying that level's prices as its own. One
+ *  not priced at the level does not exist there (2990 owner 2026-12-27): no other
+ *  level's price stands in for it. `tier` null = combos not priced by fabric, which
+ *  are kept at Price 1. */
+export const combosAtTier = (
+  rows: readonly SofaComboRow[],
+  tier: SofaPriceTier | null,
+): SofaComboRow[] => rows.flatMap((r) => {
+  if (r.tier === null || r.tier === (tier ?? 'PRICE_1')) return [r];
+  const own = tier && r.tierPrices?.[tier];
+  return own ? [{ ...r, tier, pricesByHeight: own.pricesByHeight, pwpPricesByHeight: own.pwpPricesByHeight }] : [];
+});
+
+/** The combo as a redeemed PWP voucher sells it: at every tier and height, the
+ *  PWP price where one is set, else the normal price. */
+export const comboAtPwpPrices = (row: SofaComboRow): SofaComboRow => {
+  const redeemed = <T extends SofaComboTierPrice>(at: T): T =>
+    ({ ...at, pricesByHeight: comboChargedPrices(at.pwpPricesByHeight, at.pricesByHeight) });
+  const tierPrices: SofaComboTierPrices = {};
+  for (const tier of SOFA_PRICE_TIERS) {
+    const at = row.tierPrices?.[tier];
+    if (at) tierPrices[tier] = redeemed(at);
+  }
+  return { ...redeemed(row), ...(row.tierPrices ? { tierPrices } : {}) };
 };
 
 /**
@@ -367,6 +437,42 @@ export interface ComboMatch {
   matchedAccessoryIds: string[];
 }
 
+/** Every way the built modules cover the slots with the one at `index` among them, for a
+ *  second combo that covers what the first leaves with no price (2990 owner 2026-12-27).
+ *  `alike`: modules of one code are the same choice (nothing is attached to them). */
+function comboSubsetsWith(built: string[], slots: ComboSlots, index: number, alike: boolean): number[][] {
+  const found = new Map<string, number[]>();
+  const take = (used: number[]): void => {
+    const slot = slots.at(used.length);
+    if (!slot) {
+      const subset = [...used].sort((a, b) => a - b);
+      if (used.includes(index)) found.set(subset.join(), subset);
+      return;
+    }
+    const free = built.flatMap((code, i) => (code !== '' && slot.includes(code) && !used.includes(i) ? [i] : []));
+    const picks = alike ? [...new Set(free.map((i) => built[i]!))].map((code) => (code === built[index] && free.includes(index) ? index : free.find((i) => built[i] === code)!)) : free;
+    for (const i of picks) take([...used, i]);
+  };
+  take([]);
+  return [...found.values()];
+}
+
+function comboPiecesOn(subset: number[], requirements: SofaComboAccessory[], args: ComboBuildArgs): string[] | null {
+  const cells = new Set(subset.map((i) => args.cellIds?.[i]).filter(Boolean));
+  const remaining = new Map(requirements.map((a) => [a.modelId, a.qty]));
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const p of args.accessories ?? []) {
+    if (!p.id || seen.has(p.id)) continue;
+    seen.add(p.id);
+    const needed = remaining.get(p.modelId) ?? 0;
+    if (!cells.has(p.cellId) || needed === 0) continue;
+    remaining.set(p.modelId, needed - 1);
+    ids.push(p.id);
+  }
+  return [...remaining.values()].every((qty) => qty === 0) ? ids : null;
+}
+
 function matchComboComposition(
   built: string[],
   slots: ComboSlots,
@@ -378,21 +484,7 @@ function matchComboComposition(
   if (requirements.length === 0) return { subset: first, accessoryIds: [] };
   if (!args.cellIds || args.cellIds.length !== built.length) return null;
 
-  const piecesFor = (subset: number[]): string[] | null => {
-    const cells = new Set(subset.map((i) => args.cellIds![i]).filter(Boolean));
-    const remaining = new Map(requirements.map((a) => [a.modelId, a.qty]));
-    const seen = new Set<string>();
-    const ids: string[] = [];
-    for (const p of args.accessories ?? []) {
-      if (!p.id || seen.has(p.id)) continue;
-      seen.add(p.id);
-      const needed = remaining.get(p.modelId) ?? 0;
-      if (!cells.has(p.cellId) || needed === 0) continue;
-      remaining.set(p.modelId, needed - 1);
-      ids.push(p.id);
-    }
-    return [...remaining.values()].every((qty) => qty === 0) ? ids : null;
-  };
+  const piecesFor = (subset: number[]): string[] | null => comboPiecesOn(subset, requirements, args);
   const firstPieces = piecesFor(first);
   if (firstPieces) return { subset: first, accessoryIds: firstPieces };
 
@@ -454,11 +546,22 @@ export function pickComboMatch(
   args: PickComboArgs,
   rows: readonly SofaComboRow[],
 ): ComboMatch | null {
+  return rankComboMatches(args, rows)[0] ?? null;
+}
+
+/** Every combo the built modules can complete, the one pickComboMatch takes first.
+ *  `mustCover`: the index of a built module to include. Each way of including it is
+ *  then a match of its own. */
+export function rankComboMatches(
+  args: PickComboArgs,
+  rows: readonly SofaComboRow[],
+  mustCover?: number,
+): ComboMatch[] {
   const asOf = args.asOf ?? todayIso();
   const built = args.modules.map((m) => m.trim());
 
   const wildcardBaseModel = !args.baseModel;
-  const candidates: Array<{ row: SofaComboRow; subset: number[]; accessoryIds: string[] }> = [];
+  const candidates: Array<{ row: SofaComboRow; subset: number[]; accessoryIds: string[]; centi: number }> = [];
   for (const r of rows) {
     if (r.deletedAt) continue;
     if (!wildcardBaseModel && r.baseModel !== args.baseModel) continue;
@@ -466,13 +569,19 @@ export function pickComboMatch(
     if (r.effectiveFrom > asOf) continue;
     const requirements = normalizeComboAccessories(r.accessories);
     if (!requirements) continue;
-    const composition = matchComboComposition(built, normalizeComboModules(r.modules), requirements, args);
-    if (!composition) continue;
     const centi = r.pricesByHeight?.[args.height];
     if (typeof centi !== 'number') continue;
-    candidates.push({ row: r, ...composition });
+    const slots = normalizeComboModules(r.modules);
+    if (mustCover == null) {
+      const composition = matchComboComposition(built, slots, requirements, args);
+      if (composition) candidates.push({ row: r, centi, ...composition });
+      continue;
+    }
+    for (const subset of slots.length > 0 ? comboSubsetsWith(built, slots, mustCover, requirements.length === 0) : []) {
+      const accessoryIds = comboPiecesOn(subset, requirements, args);
+      if (accessoryIds) candidates.push({ row: r, centi, subset, accessoryIds });
+    }
   }
-  if (candidates.length === 0) return null;
 
   const priorityOf = (r: SofaComboRow): number => {
     const isCustomer = !!args.customerId && r.customerId === args.customerId;
@@ -484,7 +593,7 @@ export function pickComboMatch(
     return 0;
   };
   const desc = (a: string, b: string): number => (a < b ? 1 : a > b ? -1 : 0);
-  const ranked = candidates
+  return candidates
     .map((c) => ({ ...c, p: priorityOf(c.row) }))
     .filter((c) => c.p > 0)
     .sort((a, b) =>
@@ -493,13 +602,8 @@ export function pickComboMatch(
       desc(a.row.effectiveFrom, b.row.effectiveFrom) ||
       desc(a.row.createdAt ?? '', b.row.createdAt ?? '') ||
       desc(a.row.id, b.row.id),
-    );
-  const winner = ranked[0];
-  if (!winner) return null;
-
-  const comboPriceSen = winner.row.pricesByHeight[args.height];
-  if (typeof comboPriceSen !== 'number') return null;
-  return { row: winner.row, comboPriceSen, matchedIndices: winner.subset, matchedAccessoryIds: winner.accessoryIds };
+    )
+    .map((c) => ({ row: c.row, comboPriceSen: c.centi, matchedIndices: c.subset, matchedAccessoryIds: c.accessoryIds }));
 }
 
 /**

@@ -2,6 +2,8 @@ import type { Env } from "../types";
 import { AI_CONNECTOR_VIA } from "./audit-session";
 import { bulkPayload, bulkRowsOf, isJobPayload, JOB_TOOL, jobPayload, prepareRows, type ProposeOne } from "./mcp-bulk";
 import { actionWeight, BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
+import { sittingPayload } from "./mcp-reschedule";
+import { isSittingPayload, sittingOrders, sittingOutcome } from "./mcp-sitting";
 import { sameStored } from "./mcp-list-diff";
 import { fillRelay, matchRoute, relayToken, type CatalogRoute } from "./mcp-route-catalog";
 import { relayFillRefusal, relayStepOf } from "./mcp-relay";
@@ -55,6 +57,9 @@ function movedList(route: CatalogRoute | undefined, was: Obj, now: Obj): string 
   const body = obj(now.body);
   return Object.keys(body).find((k) => holdsList(body[k]) && !route?.newLists?.includes(k) && !route?.inputLists?.includes(k) && before[k] !== after[k]) ?? null;
 }
+
+/** The schedule route saves the date and only then moves the lorry run, so a date already there does not prove the write finished (review of #6827). */
+const movesRun = (p: Obj): boolean => s(p.path).endsWith("/schedule");
 
 function alreadyHolds(p: Obj): boolean {
   const body = obj(p.body);
@@ -152,14 +157,14 @@ async function rebuiltBulk(deps: RouteWriteDeps, old: Obj, saved: readonly BulkR
   });
   const want = sendable.map((x) => x.no);
   const list = sendable.map(({ no: _no, ...x }) => x);
-  const { rows, refused } = await prepareRows(deps, list, s(old.company) || null, proposeOne, true, part);
+  const { rows, refused } = await prepareRows(deps, list, s(old.company) || null, proposeOne, true, isSittingPayload(old) ? "order" : part);
   const keep: typeof rows = [];
   let held = 0;
   let moved = 0;
   for (const r of rows) {
     const no = want[r.at];
     const was = stored[no - 1];
-    if (left.uncertain.includes(no) && alreadyHolds(r.payload)) {
+    if (left.uncertain.includes(no) && alreadyHolds(r.payload) && !movesRun(was)) {
       await deps.bulk?.save(id, { row: no, record: s(was.path), ok: true, status: 200, text: "Checked again: the record already holds the new values.", state: "ran", at: "" });
       held += 1;
     } else if (movedList(matchRoute(s(was.method), s(was.path))?.route, was, r.payload)) moved += 1;
@@ -182,6 +187,10 @@ async function rebuiltBulk(deps: RouteWriteDeps, old: Obj, saved: readonly BulkR
   const whole = [note, dangling.length ? `Step${dangling.length === 1 ? "" : "s"} ${[...dangling].sort((a, b) => a - b).join(", ")} left out: ${dangling.length === 1 ? "it hangs" : "they hang"} on a step that is not in this card, so there is no record to hang ${dangling.length === 1 ? "it" : "them"} on. Ask the AI for that part again from the start.` : ""].filter(Boolean).join(" ");
   if (!final.length) return held && !moved && !refused.length && !opensAgain.length && !dangling.length ? { nothing: `Checked again: ${whole} Nothing is left to do.` } : refuse(`Cannot send it again. ${whole}`);
   const name = s(old.title).replace(/ \(sent again\)$/, "") || "records";
+  if (isSittingPayload(old)) {
+    const payload = sittingPayload(final.map((r) => ({ ...r, payload: { ...r.payload, about: stored[want[r.at] - 1].about } })), `${name} (sent again)`, s(old.company) || null);
+    return { payload, summary: `propose_reschedule ${sittingOrders(payload, []).length} orders, sent again`, note: whole };
+  }
   return job
     ? { payload: jobPayload(final, `${name} (sent again)`, s(old.company) || null), summary: `${JOB_TOOL} ${final.length} steps, sent again`, note: whole }
     : { payload: bulkPayload(final, `${name} (sent again)`, s(old.company) || null), summary: `propose_bulk_change ${final.length} rows, sent again`, note: whole };
@@ -213,7 +222,12 @@ export async function retryChange(db: Db, deps: RouteWriteDeps, id: string, prop
   const total = bulkRowsOf(old).length;
   const close = async (): Promise<void> => {
     if (old.bulk !== true || s(r.outcome) === AWAITING_APPROVAL) return;
-    const done = bulkProgress(total, (await bulkRowsFor(db, [id])).get(id) ?? []).done.length;
+    const now = (await bulkRowsFor(db, [id])).get(id) ?? [];
+    const done = bulkProgress(total, now).done.length;
+    if (isSittingPayload(old)) {
+      const all = sittingOutcome(old, now);
+      return deps.finish(id, done ? "done" : "failed", `${all.done} of ${all.total} orders changed in full`);
+    }
     await deps.finish(id, done ? "done" : "failed", `${done} of ${total} ${isJobPayload(old) ? "steps" : "rows"} changed`);
   };
   if ("nothing" in made) {
@@ -239,7 +253,8 @@ export async function retryChange(db: Db, deps: RouteWriteDeps, id: string, prop
   }
   await close();
   const rows = bulkRowsOf(made.payload).length;
-  const part = isJobPayload(made.payload) ? "step" : "row";
+  const sent = isSittingPayload(made.payload) ? sittingOrders(made.payload, []).length : rows;
+  const part = isJobPayload(made.payload) ? "step" : isSittingPayload(made.payload) ? "order" : "row";
   await deps.audit({
     action: "ai_connector.retry_prepared",
     entityType: s(made.payload.module) || "ai_connector",
@@ -249,5 +264,5 @@ export async function retryChange(db: Db, deps: RouteWriteDeps, id: string, prop
     actorId: deps.user.id,
     actorEmail: deps.user.email,
   });
-  return { ok: true, status: 202, approvalId: freshId, text: `${rows ? `${count(rows, part)} ${rows === 1 ? "is" : "are"} ready again.` : "It is ready again."} Look under Waiting and press Approve.${made.note ? ` ${made.note}` : ""}` };
+  return { ok: true, status: 202, approvalId: freshId, text: `${rows ? `${count(sent, part)} ${sent === 1 ? "is" : "are"} ready again.` : "It is ready again."} Look under Waiting and press Approve.${made.note ? ` ${made.note}` : ""}` };
 }

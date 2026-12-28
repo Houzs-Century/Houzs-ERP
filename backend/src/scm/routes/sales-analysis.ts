@@ -84,13 +84,16 @@ type VariantOut = Omit<VariantRank, 'demographics'>;
 type ModelOut = Omit<ModelRank, 'demographics' | 'variants' | 'marginSen'>
   & { variants: VariantOut[]; marginSen?: number };
 
-async function loadCompanyActiveSofaCombos(
+export async function loadCompanyActiveSofaCombos(
   sb: any,
   c: any,
 ): Promise<{ combos: SofaComboRow[]; error: { message?: string } | null }> {
   // 2990's selling combos live in its POS-owned table (owner ruling 2026-09-26).
+  // Tier null: a sofa sold as a combo is one whatever fabric tier it is priced at.
   try {
-    if (await posOwnsSellingCombos(sb, c)) return { combos: await loadSellingSofaCombos(sb, c), error: null };
+    if (await posOwnsSellingCombos(sb, c)) {
+      return { combos: (await loadSellingSofaCombos(sb, c)).map((r) => ({ ...r, tier: null })), error: null };
+    }
   } catch (e) {
     return { combos: [], error: { message: e instanceof Error ? e.message : String(e) } };
   }

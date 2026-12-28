@@ -6,12 +6,14 @@
 //   cases, their age and the overdue list are as of today.
 // Data: GET /api/assr/quality-overview (backend routes/lib/assr-quality.ts).
 import { useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { DrillDrawer, col, type Drill } from "../components/scm-v2/DrillDrawer";
 import { useQuery } from "../hooks/useQuery";
 import { api } from "../api/client";
-import { cn } from "../lib/utils";
-import { Panel, Th, Td, Toggle, StepTabs, SortTh, useTableSort } from "../components/scm-v2/OverviewKit";
+import { fmtDate } from "../../../shared/src/vendor/shared/format";
+import { Panel, Toggle, StepTabs, showPanel, useTableSort } from "../components/scm-v2/OverviewKit";
+import { FigureTable, type Figure } from "../components/scm-v2/FigureTable";
+import { HeroFigure, HeroFigures, OverviewHero } from "../components/scm-v2/OverviewHero";
 import { Columns, HBars, TONE, PALETTE } from "../components/scm-v2/Charts";
 
 type StageDays = Partial<Record<string, { avgDays: number | null; cases: number }>>;
@@ -47,17 +49,20 @@ const STAGES: Array<[string, string]> = [
   ["pending_supplier_pickup", "Pickup / Return"], ["pending_item_ready", "Item ready"], ["pending_delivery_service", "Delivery / Service"],
 ];
 const stageLabel = (k: string) => STAGES.find(([s]) => s === k)?.[1] ?? k.replace(/_/g, " ");
-const dayTxt = (x: number | null | undefined) => (x == null ? "—" : `${x} days`);
+const dayTxt = (x: number | null | undefined) => (x == null ? "—" : `${x} ${x === 1 ? "day" : "days"}`);
+const monthTxt = (m: string) => m.replace("-", "/");
+const rateTxt = (x: number | null) => (x == null ? "—" : x > 100 ? "Check code" : `${x}%`);
+const rateTone = (x: number | null) => (x == null ? "text-ink-muted" : x > 100 ? "text-warning-text" : x >= 5 ? "font-semibold text-err" : x >= 2 ? "text-warning-text" : "text-synced");
 /* A rate on fewer items than this says nothing (owner 2026-10-20: "数据太少的都不需要说出来"). */
 const MIN_RECEIVED = 30;
 const AGE_COLOR = ["#4f8a5b", "#7fa86a", "#c9a77c", "#d9b25c", TONE.warn, TONE.bad, "#8f2d2d"];
 
 /** `breakdowns` (issue categories, resolution mix) sit under the trend;
  *  `repeats` (items / customers coming back) under the suppliers; the long
- *  overdue list is last (owner 2026-10-17). */
+ *  overdue list is last (owner 2026-10-17), and Overdue now, first in the band, opens it. */
 /** `fq`: the page's filters as `&fSupplier=…`; `filters` draws them from the choices this read returns. */
 export function QualitySummary({ from, to, fq, filters, periodLabel, breachNow, funnel, breakdowns, repeats, onDrill }: {
-  from: string; to: string; fq: string; filters: (options: QualityOptions | null) => ReactNode; periodLabel: string; breachNow: number | null; funnel: ReactNode; breakdowns: ReactNode; repeats: ReactNode; onDrill: (metric: string) => void;
+  from: string; to: string; fq: string; filters: (options: QualityOptions | null) => ReactNode; periodLabel: string; breachNow: number | null; funnel: (onStage: (stage: string) => void) => ReactNode; breakdowns: ReactNode; repeats: ReactNode; onDrill: (metric: string) => void;
 }) {
   const q = useQuery<Quality>("/api/assr/quality-overview?from=:&to=:", () => api.get(`/api/assr/quality-overview?from=${from}&to=${to}${fq}`), [from, to, fq]);
   const d = q.data;
@@ -77,14 +82,14 @@ export function QualitySummary({ from, to, fq, filters, periodLabel, breachNow, 
     title, subtitle: periodLabel, rows: (d?.caseList ?? []).filter(keep).sort((a, b) => b.ageDays - a.ageDays), rowKey: (c) => String(c.id),
     onRow: (c) => navigate(`/assr/${c.id}`), groupBy: null,
     columns: [
-      col<CaseRow>("Case", true, (c) => <span className="text-primary">{c.assrNo ?? `#${c.id}`}</span>, (c) => c.assrNo ?? "", null, null),
-      col<CaseRow>("Customer", true, (c) => c.customer ?? "—", (c) => c.customer ?? "", null, null),
-      col<CaseRow>("Complaint", true, (c) => <span title={c.complaint ?? ""}>{c.complaint ?? "—"}</span>, (c) => `${c.complaint ?? ""} ${c.issueCategory ?? ""}`, null, null),
-      col<CaseRow>("Supplier", true, (c) => c.supplier ?? "—", (c) => c.supplier ?? "", null, null),
-      col<CaseRow>("Stage", true, (c) => (c.stage === "completed" ? "Completed" : stageLabel(c.stage)), (c) => c.stage, null, null),
-      col<CaseRow>("Opened", false, (c) => c.openedAt, null, null, null),
-      col<CaseRow>("Closed", false, (c) => c.closedAt ?? "—", null, null, null),
-      col<CaseRow>("Days", false, (c) => c.ageDays, null, null, null),
+      col<CaseRow>("Case", true, (c) => <span className="text-primary">{c.assrNo ?? `#${c.id}`}</span>, (c) => c.assrNo ?? "", null, null, "line"),
+      col<CaseRow>("Customer", true, (c) => c.customer ?? "—", (c) => c.customer ?? "", null, null, "name"),
+      col<CaseRow>("Complaint", true, (c) => <span title={c.complaint ?? ""}>{c.complaint ?? "—"}</span>, (c) => `${c.complaint ?? ""} ${c.issueCategory ?? ""}`, null, null, "line"),
+      col<CaseRow>("Supplier", true, (c) => c.supplier ?? "—", (c) => c.supplier ?? "", null, null, "line"),
+      col<CaseRow>("Stage", true, (c) => (c.stage === "completed" ? "Completed" : stageLabel(c.stage)), (c) => c.stage, null, null, "line"),
+      col<CaseRow>("Opened", false, (c) => fmtDate(c.openedAt), null, null, null, "line"),
+      col<CaseRow>("Closed", false, (c) => fmtDate(c.closedAt), null, null, null, "line"),
+      col<CaseRow>("Days", false, (c) => dayTxt(c.ageDays), null, null, null, "main"),
     ],
   });
   const ageRange = (label: string): [number, number] => {
@@ -94,183 +99,127 @@ export function QualitySummary({ from, to, fq, filters, periodLabel, breachNow, 
   const v = (x: number | undefined) => (d && x != null ? x.toLocaleString() : "…");
   const openTotal = d ? d.ages.reduce((a, x) => a + x.count, 0) : 0;
   const overdue = d ? d.overdue.filter((o) => stageTab === "all" || o.stage === stageTab) : [];
+  const faster = d && d.avgDaysToClosePrev30 != null && d.avgDaysToClose != null ? d.avgDaysToClose <= d.avgDaysToClosePrev30 : null;
+  const overAMonth = d ? d.ages.slice(4).reduce((a, x) => a + x.count, 0) : 0;
+  const worst = enough.filter((x) => x.ratePct != null && x.ratePct <= 100).sort((a, b) => (b.ratePct ?? 0) - (a.ratePct ?? 0)).shift();
+  const slowest = STAGES.map(([k, label]) => ({ label, days: stageDays[k]?.avgDays ?? null })).filter((x): x is { label: string; days: number } => x.days != null).sort((a, b) => b.days - a.days).shift();
+  const suppliers: Array<Figure<Supplier>> = [
+    { k: "name", label: "Supplier", left: true, phone: "name", tone: () => "max-w-[260px] truncate text-primary", cell: (x) => x.name },
+    { k: "rate", label: "Service case rate", phone: "main", tone: (x) => rateTone(x.ratePct), cell: (x) => rateTxt(x.ratePct) },
+    { k: "received", label: "Items in cases / received", phone: "line", tone: () => "text-ink-secondary", cell: (x) => `${x.items} / ${x.receivedQty.toLocaleString()}`, say: (x) => `${x.items} of ${x.receivedQty.toLocaleString()} items received` },
+    { k: "cases", label: "Cases", phone: "line", cell: (x) => x.cases, say: (x) => `${x.cases} ${x.cases === 1 ? "case" : "cases"}` },
+    { k: "open", label: "Still open", phone: "more", cell: (x) => x.open },
+    { k: "overdue", label: "Overdue", phone: "line", tone: (x) => (x.overdue ? "text-err" : ""), cell: (x) => x.overdue, say: (x) => (x.overdue ? `${x.overdue} overdue` : null) },
+    { k: "close", label: "Average to close", phone: "more", cell: (x) => dayTxt(x.avgDaysToClose) },
+  ];
+  const months = enough[0]?.months ?? [];
+  const byMonth: Array<Figure<Supplier>> = [
+    { k: "name", label: "Supplier", left: true, phone: "name", cell: (x) => x.name },
+    ...months.map((m, i): Figure<Supplier> => ({
+      k: m.month, label: monthTxt(m.month), phone: i === months.length - 1 ? "main" : "line", tone: (x) => rateTone(x.months[i]?.ratePct ?? null),
+      cell: (x) => <span title={`${x.months[i]?.items ?? 0} items in cases / ${(x.months[i]?.receivedQty ?? 0).toLocaleString()} received`}>{rateTxt(x.months[i]?.ratePct ?? null)}</span>,
+      say: (x) => (x.months[i]?.ratePct == null ? null : `${monthTxt(m.month)} ${rateTxt(x.months[i]?.ratePct ?? null)}`),
+    })),
+  ];
+  type Month = Quality["trend"][number];
+  const trend: Array<Figure<Month>> = [
+    { k: "month", label: "Month", left: true, phone: "name", cell: (t) => monthTxt(t.month) },
+    { k: "opened", label: "Opened", phone: "line", cell: (t) => t.opened, say: (t) => `${t.opened} opened` },
+    { k: "closed", label: "Closed", phone: "line", cell: (t) => t.closed, say: (t) => `${t.closed} closed` },
+    { k: "backlog", label: "Open at month end", phone: "main", cell: (t) => t.backlog },
+    { k: "close", label: "Average to close", phone: "line", cell: (t) => dayTxt(t.avgDaysToClose), say: (t) => (t.avgDaysToClose == null ? null : `closed in ${dayTxt(t.avgDaysToClose)}`) },
+  ];
+  const overdueFigures: Array<Figure<Overdue>> = [
+    { k: "case", label: "Case", left: true, phone: "line", tone: () => "text-primary", cell: (o) => o.assrNo ?? `#${o.id}`, say: (o) => o.assrNo ?? `#${o.id}` },
+    { k: "customer", label: "Customer", left: true, phone: "name", tone: () => "max-w-[160px] truncate", cell: (o) => o.customer ?? "—" },
+    { k: "complaint", label: "Complaint", left: true, phone: "line", tone: () => "max-w-[280px] truncate",
+      cell: (o) => <><span title={[o.issueCategory, o.complaint].filter(Boolean).join(" · ")}>{o.complaint ?? "—"}</span>{o.issueCategory && <span className="block truncate text-[10.5px] text-ink-muted">{o.issueCategory}</span>}</>,
+      say: (o) => <span className="block w-full whitespace-normal">{o.complaint ?? o.issueCategory}</span> },
+    { k: "supplier", label: "Supplier", left: true, phone: "line", tone: () => "max-w-[160px] truncate text-ink-secondary", cell: (o) => o.supplier ?? "—", say: (o) => o.supplier },
+    { k: "stage", label: "Stage", left: true, phone: "line", cell: (o) => stageLabel(o.stage), say: (o) => stageLabel(o.stage) },
+    { k: "since", label: "In stage since", phone: "off", cell: (o) => fmtDate(o.enteredAt) },
+    { k: "target", label: "Target", phone: "off", cell: (o) => dayTxt(o.targetDays) },
+    { k: "days", label: "Days in stage", phone: "off", cell: (o) => o.daysInStage },
+    { k: "over", label: "Days overdue", phone: "main", tone: (o) => (o.daysOver >= 7 ? "font-semibold text-err" : "text-warning-text"), cell: (o) => o.daysOver, plain: (o) => `${dayTxt(o.daysOver)} over` },
+    { k: "age", label: "Case age", phone: "off", tone: () => "text-ink-secondary", cell: (o) => dayTxt(o.caseAgeDays) },
+  ];
   return (
     <div className="mb-4 space-y-4">
       {filters(d?.options ?? null)}
       {q.error && <div className="rounded-md border border-err/40 bg-err/5 px-3 py-2 text-[12.5px] text-err">Could not load the quality summary: {q.error}</div>}
-      <section className="relative overflow-hidden rounded-2xl bg-sidebar px-5 py-5 text-sidebar-ink shadow-slab sm:px-7">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full opacity-50 blur-2xl" style={{ background: "radial-gradient(circle, rgba(22,105,95,0.6), transparent 70%)" }} />
-        <div className="relative">
-          <div className="font-mono text-[10px] font-bold uppercase tracking-brand text-accent-bright">Service cases · {periodLabel}</div>
-          <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-5">
-            <HeroStat label="Opened" value={v(d?.opened)} sub={d ? `${d.openedStillOpen} of them still open` : ""} onClick={() => onDrill("total_period")} tone={null} />
-            <HeroStat label="Closed" value={v(d?.closed)} sub="completed in the period" onClick={() => onDrill("closed_period")} tone="good" />
-            <HeroStat label="Ongoing now" value={v(d?.ongoingNow)} sub="every open case today" onClick={() => onDrill("open_now")} tone={null} />
-            <HeroStat label="Overdue now" value={d ? String(d.overdue.length) : breachNow != null ? String(breachNow) : "…"} sub="past the stage's target days"
-              onClick={() => document.getElementById("quality-overdue")?.scrollIntoView({ behavior: "smooth" })} tone={d?.overdue.length ? "bad" : "good"} />
-            <HeroStat label="Average to close · 30 days" value={dayTxt(d?.avgDaysToClose)}
-              sub={d ? (d.avgDaysToClosePrev30 != null && d.avgDaysToClose != null
-                ? `${d.avgDaysToClose <= d.avgDaysToClosePrev30 ? "faster" : "slower"} than the 30 days before (${d.avgDaysToClosePrev30} days) · ${d.avgDaysToCloseCases} cases`
-                : `${d.avgDaysToCloseCases} cases closed`) : ""}
-              onClick={() => openCases("Closed in the last 30 days", (c) => !c.open && !!c.closedAt)}
-              tone={d && d.avgDaysToClosePrev30 != null && d.avgDaysToClose != null ? (d.avgDaysToClose <= d.avgDaysToClosePrev30 ? "good" : "bad") : null} />
-          </div>
-        </div>
-      </section>
+      <OverviewHero caption={`Service cases · ${periodLabel}`}>
+        <HeroFigures cols={5}>
+          <HeroFigure label="Overdue now" value={d ? String(d.overdue.length) : breachNow != null ? String(breachNow) : "…"} sub="too long at their stage" onClick={() => showPanel("quality-overdue")} tone={d?.overdue.length ? "bad" : "good"} />
+          <HeroFigure label="Open now" value={v(d?.ongoingNow)} sub={overAMonth ? `${overAMonth} over a month old` : ""} onClick={() => onDrill("open_now")} tone={null} />
+          <HeroFigure label="Opened" value={v(d?.opened)} sub={d ? `${d.openedStillOpen} still open` : ""} onClick={() => onDrill("total_period")} tone={null} />
+          <HeroFigure label="Closed" value={v(d?.closed)} sub="" onClick={() => onDrill("closed_period")} tone="good" />
+          <HeroFigure label="Average to close" value={dayTxt(d?.avgDaysToClose)} sub={faster == null || !d ? "last 30 days" : `last 30 days · was ${dayTxt(d.avgDaysToClosePrev30)}`}
+            onClick={() => openCases("Closed in the last 30 days", (c) => !c.open && !!c.closedAt)} tone={faster == null ? null : faster ? "good" : "bad"} />
+        </HeroFigures>
+      </OverviewHero>
 
-      <SectionTitle eyebrow="Now" title="Where the open cases are" />
-      <Panel title="Where the cases are" hint="open cases by stage, with those completed in the period · red = past the stage's target days">{funnel}</Panel>
+      <Panel phone="open" title="Where the open cases are" how={["Open cases by stage, with those completed in the period. Red: past the number of days set for the stage. Press a stage for its cases."]}>{funnel((stage) => openCases(`At ${stageLabel(stage)} now`, (c) => c.open && c.stage === stage))}</Panel>
 
-      <SectionTitle eyebrow="Speed" title="How fast cases move" />
-
-      <div className="grid gap-4 xl:grid-cols-2">
-        <Panel title="Time spent in each stage" hint={`average days, stages finished in the last ${win} days · average to close over them: ${d ? dayTxt(win === "30" ? d.avgDaysToClose : d.avgDaysToClose90) : "…"} · the slow leg shows red`}
-          right={<Toggle value={win} options={[["30", "Last 30 days"], ["90", "Last 90 days"]]} onChange={setWin} />}>
-          {d && <HBars format={(x) => `${x} days`} empty="No stage finished in this period."
-            rows={STAGES.filter(([k]) => stageDays[k]?.avgDays != null).map(([k, label]) => {
-              const s = stageDays[k] as { avgDays: number; cases: number };
-              return { key: k, label: `${label} · ${s.cases} cases`, value: s.avgDays, color: s.avgDays > 10 ? TONE.bad : s.avgDays > 5 ? TONE.warn : TONE.good, right: dayTxt(s.avgDays), onClick: () => openCases(`At ${label} now`, (c) => c.open && c.stage === k) };
-            })} />}
-          <p className="mt-2 text-[11px] text-ink-muted">The last 30 or 90 days, whatever period is picked, so an older, slower pace does not hide today&apos;s. The monthly trend shows each month&apos;s average.</p>
-        </Panel>
-        <Panel title="How old the open cases are" hint={`${openTotal} open cases today · days since the complaint`}>
+      <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
+        <Panel phone="closed" title="How old the open cases are" note={overAMonth ? `${overAMonth} of ${openTotal} are over a month old` : `${openTotal} open cases`} how={["Days since the customer complained. Press a bar for its cases."]}>
           {d && <HBars format={(x) => `${x} cases`} empty="No open cases."
             rows={d.ages.map((a, i) => ({ key: a.label, label: a.label, value: a.count, color: AGE_COLOR[i] ?? PALETTE[0]!, right: `${a.count} ${a.count === 1 ? "case" : "cases"}`, onClick: () => { const [lo, hi] = ageRange(a.label); openCases(`Open, ${a.label} old`, (c) => c.open && c.ageDays >= lo && c.ageDays <= hi); } }))} />}
-          {d && <p className="mt-2 text-[11.5px] text-err">{d.ages.slice(4).reduce((a, x) => a + x.count, 0)} open cases are over a month old (click any bar to list its cases).</p>}
+        </Panel>
+        <Panel phone="closed" title="How long each stage takes" note={slowest ? `Slowest: ${slowest.label}, ${dayTxt(slowest.days)}` : null} how={[
+          `Average days, over stages finished in the last ${win} days, whatever period is picked, so that an older pace does not hide today's.`,
+          `From opened to closed: ${d ? dayTxt(win === "30" ? d.avgDaysToClose : d.avgDaysToClose90) : "…"} on average. Press a bar for the cases at that stage now.`,
+        ]}
+          right={<Toggle value={win} options={[["30", "Last 30 days"], ["90", "Last 90 days"]]} onChange={setWin} />}>
+          {d && <HBars format={(x) => dayTxt(x)} empty="No stage finished in this period."
+            rows={STAGES.filter(([k]) => stageDays[k]?.avgDays != null).map(([k, label]) => {
+              const st = stageDays[k] as { avgDays: number; cases: number };
+              return { key: k, label: `${label} · ${st.cases} ${st.cases === 1 ? "case" : "cases"}`, value: st.avgDays, color: st.avgDays > 10 ? TONE.bad : st.avgDays > 5 ? TONE.warn : TONE.good, right: dayTxt(st.avgDays), onClick: () => openCases(`At ${label} now`, (c) => c.open && c.stage === k) };
+            })} />}
         </Panel>
       </div>
 
-      <SectionTitle eyebrow="Volume" title="Cases coming in and going out" />
-      <div>
-        <Panel title="Monthly trend" hint="cases opened and closed each month · line = that month's average days to close (cases closed in it)">
-          {d && <Columns forecast={null} axes={false} valueLabels height={230} stacked={false} format={(x) => `${x} cases`} highlight={d.trend.length - 1}
-            labels={d.trend.map((t) => `${t.month.slice(2, 4)}/${t.month.slice(5)}`)}
-            series={[{ name: "Opened", color: "#c9a77c" }, { name: "Closed", color: TONE.good }]}
-            values={[d.trend.map((t) => t.opened), d.trend.map((t) => t.closed)]}
-            line={{ name: "Average days to close", color: TONE.bad, values: d.trend.map((t) => t.avgDaysToClose), format: (x) => `${x} days` }} />}
-          {d && (
-            <div className="mt-2 overflow-x-auto">
-              <table className="w-full border-collapse">
-                <thead><tr><Th left>Month</Th>{d.trend.map((t) => <Th key={t.month}>{`${t.month.slice(2, 4)}/${t.month.slice(5)}`}</Th>)}</tr></thead>
-                <tbody>
-                  <tr><Td left>Opened</Td>{d.trend.map((t) => <Td key={t.month}>{t.opened}</Td>)}</tr>
-                  <tr><Td left>Closed</Td>{d.trend.map((t) => <Td key={t.month}>{t.closed}</Td>)}</tr>
-                  <tr className="font-semibold"><Td left>Average to close</Td>{d.trend.map((t) => <Td key={t.month}>{t.avgDaysToClose ?? "—"}</Td>)}</tr>
-                  <tr className="text-ink-secondary"><Td left>Open at month end</Td>{d.trend.map((t) => <Td key={t.month}>{t.backlog}</Td>)}</tr>
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Panel>
-      </div>
+      <Panel phone="closed" title="Month by month" note={d?.trend.length ? `${d.trend[d.trend.length - 1]!.backlog} open at the end of ${monthTxt(d.trend[d.trend.length - 1]!.month)}` : null} how={["Cases opened and closed in each month. Average to close is over the cases closed in that month."]}>
+        {d && <Columns forecast={null} axes={false} valueLabels height={230} stacked={false} format={(x) => `${x} cases`} highlight={d.trend.length - 1}
+          labels={d.trend.map((t) => `${t.month.slice(2, 4)}/${t.month.slice(5)}`)}
+          series={[{ name: "Opened", color: "#c9a77c" }, { name: "Closed", color: TONE.good }]}
+          values={[d.trend.map((t) => t.opened), d.trend.map((t) => t.closed)]}
+          line={{ name: "Average days to close", color: TONE.bad, values: d.trend.map((t) => t.avgDaysToClose), format: (x) => dayTxt(x) }} />}
+        {d && <div className="mt-2"><FigureTable rows={d.trend.slice().reverse()} figures={trend} rowKey={(t) => t.month} onRow={null} rowAction={null} sort={null} first={6} empty="No case yet." /></div>}
+      </Panel>
 
-      <SectionTitle eyebrow="Why" title="What the cases are about" />
       {breakdowns}
 
-      <SectionTitle eyebrow="Suppliers" title="Whose goods come back" />
       {d && (
-        <Panel title="Suppliers" hint={`cases opened ${d.rateFrom} – ${to} against goods received from the same supplier over the same dates · at least 3 months, since a defect shows up weeks after delivery`}>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse">
-              <thead><tr>
-                <SortTh left k="name" sort={supSort.sort} onSort={supSort.toggle}>Supplier</SortTh><SortTh k="rate" sort={supSort.sort} onSort={supSort.toggle}>Service case rate</SortTh>
-                <SortTh k="received" sort={supSort.sort} onSort={supSort.toggle}>Items in cases / received</SortTh><SortTh k="cases" sort={supSort.sort} onSort={supSort.toggle}>Cases</SortTh>
-                <SortTh k="open" sort={supSort.sort} onSort={supSort.toggle}>Still open</SortTh><SortTh k="overdue" sort={supSort.sort} onSort={supSort.toggle}>Overdue</SortTh>
-                <SortTh k="close" sort={supSort.sort} onSort={supSort.toggle}>Average to close</SortTh>
-              </tr></thead>
-              <tbody>{supSort.sorted.map((s) => (
-                <tr key={s.creditor} className="cursor-pointer hover:bg-surface-2/50" onClick={() => openCases(`${s.name} · cases opened`, (c) => c.openedInPeriod && !!c.creditor && s.codes.includes(c.creditor))}>
-                  <Td left className="max-w-[260px] truncate text-primary">{s.name}</Td>
-                  <Td className={s.ratePct == null ? "text-ink-muted" : s.ratePct > 100 ? "text-warning-text" : s.ratePct >= 5 ? "font-semibold text-err" : s.ratePct >= 2 ? "text-warning-text" : "text-synced"}>{s.ratePct == null ? "—" : s.ratePct > 100 ? "check code" : `${s.ratePct}%`}</Td>
-                  <Td className="text-ink-secondary">{s.items} / {s.receivedQty.toLocaleString()}</Td>
-                  <Td>{s.cases}</Td><Td>{s.open}</Td><Td className={s.overdue ? "text-err" : ""}>{s.overdue}</Td><Td>{dayTxt(s.avgDaysToClose)}</Td>
-                </tr>
-              ))}
-                {enough.length === 0 && <tr><Td left className="text-ink-muted">No supplier with enough goods received in this period.</Td></tr>}
-              </tbody>
-            </table>
-          </div>
-          {thin > 0 && <p className="mt-1 text-[11px] text-ink-muted">{thin} more supplier{thin === 1 ? "" : "s"} with fewer than {MIN_RECEIVED} items received not shown - too little to read a rate from.</p>}
-          {enough.length > 0 && (enough[0]?.months.length ?? 0) > 1 && (
-            <div className="mt-4 overflow-x-auto">
-              <div className="mb-1 text-[12px] font-semibold text-ink">Month by month · service case rate <span className="font-normal text-ink-muted">(hover a rate for items in cases / received)</span></div>
-              <table className="w-full min-w-[560px] border-collapse">
-                <thead><tr><Th left>Supplier</Th>{(enough[0]?.months ?? []).map((m) => <Th key={m.month}>{m.month}</Th>)}</tr></thead>
-                <tbody>{enough.map((s) => (
-                  <tr key={s.creditor}>
-                    <Td left>{s.name}</Td>
-                    {s.months.map((m) => (
-                      <Td key={m.month} className={cn("w-[14%]", m.ratePct == null ? "text-ink-muted" : m.ratePct > 100 ? "text-warning-text" : m.ratePct >= 5 ? "font-semibold text-err" : "")}>
-                        <span title={`${m.items} items in cases / ${m.receivedQty.toLocaleString()} received`}>{m.ratePct == null ? "—" : m.ratePct > 100 ? "check code" : `${m.ratePct}%`}</span>
-                      </Td>
-                    ))}
-                  </tr>
-                ))}</tbody>
-              </table>
+        <Panel phone="closed" title="Whose goods come back" note={worst ? `Highest: ${worst.name}, ${rateTxt(worst.ratePct)}` : null} how={[
+          `Service case rate: items in that supplier's cases ÷ items received from them, ${fmtDate(d.rateFrom)} – ${fmtDate(to)} (at least 3 months, because a defect shows up weeks after delivery). Red from 5%.`,
+          `"Check code": more items in cases than received, so the goods are booked under another supplier code.`,
+          `Average to close: the supplier's cases opened in the period and already closed.`,
+          ...(d.unattributed ? [`${d.unattributed} cases opened in the period have no supplier and are not counted.`] : []),
+          ...(thin > 0 ? [`${thin} more ${thin === 1 ? "supplier" : "suppliers"} with fewer than ${MIN_RECEIVED} items received ${thin === 1 ? "is" : "are"} left out: too few to read a rate from.`] : []),
+        ]}>
+          <FigureTable rows={supSort.sorted} figures={suppliers} rowKey={(x) => x.creditor} rowAction="Show its cases" sort={{ state: supSort.sort, onSort: supSort.toggle }} empty="No supplier with enough goods received in this period."
+            onRow={(x) => openCases(`${x.name} · cases opened`, (c) => c.openedInPeriod && !!c.creditor && x.codes.includes(c.creditor))} />
+          {enough.length > 0 && months.length > 1 && (
+            <div className="mt-4">
+              <div className="mb-1 text-[12.5px] font-semibold text-ink">Service case rate, month by month</div>
+              <FigureTable rows={enough} figures={byMonth} rowKey={(x) => x.creditor} onRow={null} rowAction={null} sort={null} empty="" />
             </div>
           )}
-          <ul className="mt-2 list-disc space-y-0.5 pl-5 text-[11.5px] text-ink-muted">
-            <li>Service case rate = items in that supplier&apos;s cases ÷ items received from them over the same dates (1,000 received, 50 in cases = 5%). Red from 5%. At least the last 3 months, so a month with no delivery does not read as 100%.</li>
-            <li>Average to close = the supplier&apos;s cases opened in the period and already closed, opened to closed. &quot;—&quot; rate = nothing received from them in the period.</li>
-            <li>&quot;check code&quot; = more items in cases than received under this supplier code: the goods are booked under another code (a renamed or new company). {d.unattributed} cases opened in the period have no supplier set and are not counted.</li>
-          </ul>
         </Panel>
       )}
 
-      {d && (
-        <section id="quality-overdue">
-          <Panel title="Overdue cases" hint="open cases whose current stage has run past its target days · tab = open cases at the stage, red = how many are overdue · most overdue first">
-            <StepTabs value={stageTab} onChange={setStageTab}
-              tabs={[["all", "All", d.caseList.filter((c) => c.open).length, d.overdue.length] as [string, string, number, number],
-                ...STAGES.map(([k, label]) => [k, label, d.caseList.filter((c) => c.open && c.stage === k).length, d.overdue.filter((o) => o.stage === k).length] as [string, string, number, number])]} />
-            {overdue.length === 0 ? <p className="text-[12.5px] text-ink-muted">Nothing is overdue.</p> : (
-              <div className="max-h-[440px] overflow-y-auto">
-                <table className="w-full border-collapse">
-                  <thead className="sticky top-0 bg-surface"><tr>
-                    <Th left>Case</Th><Th left>Customer</Th><Th left>Complaint</Th><Th left>Supplier</Th><Th left>Stage</Th><Th>In stage since</Th><Th>Target</Th><Th>Days in stage</Th><Th>Days overdue</Th><Th>Case age</Th>
-                  </tr></thead>
-                  <tbody>{overdue.map((o) => (
-                    <tr key={`${o.id}-${o.stage}`}>
-                      <Td left><Link to={`/assr/${o.id}`} className="text-primary hover:underline">{o.assrNo ?? `#${o.id}`}</Link></Td>
-                      <Td left className="max-w-[160px] truncate">{o.customer ?? "—"}</Td>
-                      <Td left className="max-w-[280px] truncate"><span title={`${o.issueCategory ?? ""}${o.issueCategory && o.complaint ? " · " : ""}${o.complaint ?? ""}`}>{o.complaint ?? "—"}</span>{o.issueCategory && <span className="block truncate text-[10.5px] text-ink-muted">{o.issueCategory}</span>}</Td>
-                      <Td left className="max-w-[160px] truncate text-ink-secondary">{o.supplier ?? "—"}</Td>
-                      <Td left>{stageLabel(o.stage)}</Td>
-                      <Td>{o.enteredAt}</Td><Td>{o.targetDays} days</Td><Td>{o.daysInStage}</Td>
-                      <Td className={o.daysOver >= 7 ? "font-semibold text-err" : "text-warning-text"}>{o.daysOver}</Td>
-                      <Td className="text-ink-secondary">{o.caseAgeDays} days</Td>
-                    </tr>
-                  ))}</tbody>
-                </table>
-              </div>
-            )}
-          </Panel>
-        </section>
-      )}
-
-      <SectionTitle eyebrow="Chase" title="Who and what to chase" />
       {repeats}
 
+      {d && (
+        <Panel id="quality-overdue" phone="closed" title="Overdue cases" note={`${d.overdue.length} of ${d.caseList.filter((c) => c.open).length} open cases, the longest first`} how={["Open cases that have stayed at their stage longer than the days set for it. On a tab, the red number is how many of its cases are overdue."]}>
+          <StepTabs value={stageTab} onChange={setStageTab}
+            tabs={[["all", "All", d.caseList.filter((c) => c.open).length, d.overdue.length] as [string, string, number, number],
+              ...STAGES.map(([k, label]) => [k, label, d.caseList.filter((c) => c.open && c.stage === k).length, d.overdue.filter((o) => o.stage === k).length] as [string, string, number, number])]} />
+          <FigureTable rows={overdue} figures={overdueFigures} rowKey={(o) => `${o.id}-${o.stage}`} onRow={(o) => navigate(`/assr/${o.id}`)} rowAction="Open the case" sort={null} height={440} empty="Nothing is overdue." />
+        </Panel>
+      )}
+
       <DrillDrawer drill={drill} onClose={() => setDrill(null)} />
-    </div>
-  );
-}
-
-function HeroStat({ label, value, sub, onClick, tone }: { label: string; value: string; sub: string; onClick: () => void; tone: "good" | "bad" | null }) {
-  return (
-    <button type="button" onClick={onClick} className="min-w-0 rounded-lg p-1 text-left transition-colors hover:bg-white/5">
-      <div className="text-[10.5px] font-semibold uppercase tracking-wider text-sidebar-ink/70">{label}</div>
-      <div className={cn("mt-1 whitespace-nowrap font-display text-[24px] font-bold leading-tight tabular-nums", tone === "bad" ? "text-[#f0a39b]" : tone === "good" ? "text-[#8fe0b5]" : "text-sidebar-ink")}>{value}</div>
-      <div className="mt-0.5 text-[11.5px] text-sidebar-ink/70">{sub}</div>
-    </button>
-  );
-}
-
-function SectionTitle({ eyebrow, title }: { eyebrow: string; title: string }) {
-  return (
-    <div className="flex items-baseline gap-2 pt-2">
-      <span className="font-mono text-[10px] font-bold uppercase tracking-brand text-accent">{eyebrow}</span>
-      <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
     </div>
   );
 }

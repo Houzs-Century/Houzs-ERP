@@ -7,8 +7,8 @@
      C. on time, the share of lines received by the date on the PO. */
 import { useMemo } from "react";
 import { fmtSen } from "../../../../shared/src/vendor/shared/format";
-import { cn } from "../../lib/utils";
-import { SortTh, Td, useTableSort } from "../../components/scm-v2/OverviewKit";
+import { useTableSort } from "../../components/scm-v2/OverviewKit";
+import { FigureTable, type Figure } from "../../components/scm-v2/FigureTable";
 
 export type ScoreGroup = {
   key: string;
@@ -68,42 +68,20 @@ export function SupplierScorecard({ groups, lines, quality, onPick }: {
   const shown = sort ? sorted : [...rows].sort((a, b) => (a.score ?? 101) - (b.score ?? 101));
   const tone = (s: number | null) => (s == null ? "text-ink-muted" : s < 60 ? "text-err" : s < 80 ? "text-warning-text" : "text-synced");
 
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse">
-        <thead><tr>
-          <SortTh left k="key" sort={sort} onSort={toggle}>Supplier</SortTh>
-          <SortTh k="score" sort={sort} onSort={toggle}>Score</SortTh>
-          <SortTh k="onTimePct" sort={sort} onSort={toggle}>On time</SortTh>
-          <SortTh k="avgDaysLate" sort={sort} onSort={toggle}>Late by (avg)</SortTh>
-          <SortTh k="lateSen" sort={sort} onSort={toggle}>Overdue now</SortTh>
-          <SortTh k="overdueSharePct" sort={sort} onSort={toggle}>Overdue share</SortTh>
-          <SortTh k="senDays" sort={sort} onSort={toggle}>Overdue RM × days</SortTh>
-          <SortTh k="qualityPct" sort={sort} onSort={toggle}>Quality cases</SortTh>
-          <SortTh k="receipts" sort={sort} onSort={toggle}>Lines received</SortTh>
-        </tr></thead>
-        <tbody>{shown.map((r) => {
-          const few = r.receipts < MIN_SCORE_RECEIPTS;
-          return (
-            <tr key={r.key} onClick={() => onPick(r.key)} className="cursor-pointer hover:bg-surface-2/50">
-              <Td left className="max-w-[240px] truncate">{r.key}</Td>
-              <Td className={cn("font-semibold", few ? "text-ink-muted" : tone(r.score))}>{r.score ?? "—"}{few && <span className="block text-[10.5px] font-normal">few receipts</span>}</Td>
-              <Td>{r.onTimePct == null ? "—" : `${r.onTimePct}%`}</Td>
-              <Td>{r.avgDaysLate == null ? "—" : `${r.avgDaysLate} days`}</Td>
-              <Td className={r.lateSen ? "text-err" : ""}>{fmtSen(r.lateSen)}{r.lateLines > 0 && <span className="block text-[10.5px] text-ink-muted">{r.lateLines} lines</span>}</Td>
-              <Td>{r.overdueSharePct == null ? "—" : `${r.overdueSharePct}%`}</Td>
-              <Td>{r.senDays ? fmtSen(r.senDays) : "—"}</Td>
-              <Td>{r.qualityPct == null ? "—" : `${r.qualityPct}%`}</Td>
-              <Td>{r.receipts}</Td>
-            </tr>
-          );
-        })}</tbody>
-      </table>
-      <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-ink-muted">
-        <li>Score 0–100, higher is better: on time 40% · how late when late 20% (10 days late scores 0) · overdue share 30% · quality cases 10% (20 cases per 100 received scores 0). A part with no data is left out and the others re-weighted. Under 60 red, under 80 amber; fewer than {MIN_SCORE_RECEIPTS} lines received in the 90 days is greyed.</li>
-        <li>On time and late by: lines received in the last 90 days, against the date first put on the PO. Overdue now, share and RM × days: every PO line not yet received, as of today. RM × days = each late line&apos;s amount × its days late, added up: big and long-late weighs most.</li>
-        <li>Quality cases: service cases per 100 items received, from Quality Overview for the same 90 days. Click a supplier for its overdue PO lines.</li>
-      </ul>
-    </div>
-  );
+  const few = (r: Score) => r.receipts < MIN_SCORE_RECEIPTS;
+  const figures: Array<Figure<Score>> = [
+    { k: "key", label: "Supplier", left: true, phone: "name", tone: () => "max-w-[240px] truncate", cell: (r) => r.key },
+    { k: "score", label: "Score", phone: "main", tone: (r) => `font-semibold ${few(r) ? "text-ink-muted" : tone(r.score)}`,
+      cell: (r) => <>{r.score ?? "—"}{few(r) && <span className="block text-[10.5px] font-normal">few receipts</span>}</> },
+    { k: "lateSen", label: "Overdue now", phone: "line", tone: (r) => (r.lateSen ? "text-err" : ""),
+      cell: (r) => <>{fmtSen(r.lateSen)}{r.lateLines > 0 && <span className="block text-[10.5px] text-ink-muted">{r.lateLines} line{r.lateLines === 1 ? "" : "s"}</span>}</>,
+      say: (r) => (r.lateSen ? `${fmtSen(r.lateSen)} overdue, ${r.lateLines} line${r.lateLines === 1 ? "" : "s"}` : "Nothing overdue") },
+    { k: "onTimePct", label: "On time", phone: "line", cell: (r) => (r.onTimePct == null ? "—" : `${r.onTimePct}%`), say: (r) => (r.onTimePct == null ? null : `${r.onTimePct}% on time`) },
+    { k: "avgDaysLate", label: "Late by (average)", phone: "line", cell: (r) => (r.avgDaysLate == null ? "—" : `${r.avgDaysLate} days`), say: (r) => (r.avgDaysLate == null ? null : `${r.avgDaysLate} days late when late`) },
+    { k: "overdueSharePct", label: "Overdue share", phone: "more", cell: (r) => (r.overdueSharePct == null ? "—" : `${r.overdueSharePct}%`) },
+    { k: "senDays", label: "Overdue RM × days", phone: "more", cell: (r) => (r.senDays ? fmtSen(r.senDays) : "—") },
+    { k: "qualityPct", label: "Quality cases", phone: "more", cell: (r) => (r.qualityPct == null ? "—" : `${r.qualityPct}%`) },
+    { k: "receipts", label: "Lines received", phone: "more", cell: (r) => r.receipts },
+  ];
+  return <FigureTable rows={shown} figures={figures} rowKey={(r) => r.key} onRow={(r) => onPick(r.key)} rowAction="Show its overdue lines" sort={{ state: sort, onSort: toggle }} empty="No supplier has open or received lines in these 90 days." />;
 }

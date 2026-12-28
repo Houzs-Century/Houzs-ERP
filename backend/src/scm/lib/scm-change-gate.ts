@@ -5,12 +5,13 @@ import type { Env } from '../../types';
 /** A scheduled refresh runs at least this often even when nothing changed. */
 export const CHANGE_GATE_MAX_SKIP_SECONDS = 60 * 60;
 
-async function readScmChangeCounter(env: Env, tables: readonly string[]): Promise<string | null> {
+/** Inserts + updates + deletes so far over `tables` in `schema`, or null when unreadable (the caller then reads afresh). */
+export async function readChangeCounter(env: Env, schema: string, tables: readonly string[]): Promise<string | null> {
   try {
     const row = await getDb(env).get<{ changes: string | null }>(sql`
       SELECT sum(n_tup_ins + n_tup_upd + n_tup_del)::text AS changes
       FROM pg_stat_user_tables
-      WHERE schemaname = 'scm'
+      WHERE schemaname = ${schema}
         AND relname IN (${sql.join(tables.map((t) => sql`${t}`), sql`, `)})`);
     return row.changes;
   } catch (e) {
@@ -60,7 +61,7 @@ export async function refreshUnlessUnchanged(
   refresh: (unchanged: boolean) => Promise<boolean>,
 ): Promise<void> {
   const kv = env.SESSION_CACHE;
-  const counter = await readScmChangeCounter(env, tables);
+  const counter = await readChangeCounter(env, 'scm', tables);
   const fingerprint = counter === null ? null : `${counter}|${extra}`;
   const unchanged = await inputsUnchanged(kv, key, fingerprint);
   if (await refresh(unchanged) && !unchanged) await rememberInputs(kv, key, fingerprint);

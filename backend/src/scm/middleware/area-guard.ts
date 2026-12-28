@@ -5,6 +5,7 @@ import { meetsLevel, type AccessLevel } from "../../services/pageAccess";
 import { salesJdDenial, salesJdWriteDenial } from "../../services/salesJdAccess";
 import { moneyWriteDenial } from "../../services/positionPolicy";
 import { hasScmUmbrella } from "../../services/scmUmbrella";
+import { isSalesUser } from "../../services/pmsAccess";
 import { scmAreaEnforced } from "../../services/scmAreaEnforced";
 
 // ── L2 per-area WRITE authorization for /api/scm/* ──────────────────────────
@@ -217,6 +218,26 @@ export function scmAreaGuard(area: string, opts?: ScmAreaGuardOpts): MiddlewareH
 }
 
 /**
+ * Whether a plain `scmAreaGuard(area)` would admit this person's WRITE, asked by
+ * a read handler that shows more to the people who maintain the records. No
+ * page-access map on the caller means no.
+ */
+export function scmAreaWritable(
+  user: (Parameters<typeof salesJdDenial>[0] & Partial<Pick<AuthUser, "page_access" | "scm_l2_configured" | "scm_finance_configured">>) | null | undefined,
+  area: string,
+): boolean {
+  if (!user) return false;
+  if (user.permissions_set?.has("*") || (user.permissions && [...user.permissions].includes("*"))) return true;
+  if (!user.page_access) return false;
+  if (salesJdDenial(user, area) || salesJdWriteDenial(user, area, "PATCH")) return false;
+  const enforced = scmAreaEnforced({
+    scm_l2_configured: user.scm_l2_configured === true,
+    scm_finance_configured: user.scm_finance_configured === true,
+  }, area);
+  return !enforced || meetsLevel((user.page_access[area] ?? "none") as AccessLevel, "edit");
+}
+
+/**
  * Whether this user can READ an area guarded by a plain `scmAreaGuard(area)`
  * (no opts) — asked by a caller outside `/api/scm` that must offer only what the
  * person could open (global search). The same steps the guard runs for a GET:
@@ -225,10 +246,21 @@ export function scmAreaGuard(area: string, opts?: ScmAreaGuardOpts): MiddlewareH
  * tests/scmAreaReadable.test.ts, so the two cannot drift apart silently.
  */
 export function scmAreaReadable(user: AuthUser | null, area: string): boolean {
+  return scmDoorReadable(user, { area, inheritsFrom: null, salesPass: false, openRead: false });
+}
+
+/** One `/api/scm` router's read door: its area, the area whose `view` also opens
+ *  its reads, whether requireScmAccess lets Sales in without the umbrella, and
+ *  whether its reads skip the area. */
+export type ScmDoor = { area: string; inheritsFrom: string | null; salesPass: boolean; openRead: boolean };
+
+/** scmAreaReadable for a router mounted with options. */
+export function scmDoorReadable(user: AuthUser | null, door: ScmDoor): boolean {
   if (user === null) return false;
   if (user.permissions_set.has("*")) return true;
-  if (!hasScmUmbrella(user)) return false;
-  if (salesJdDenial(user, area)) return false;
-  if (!scmAreaEnforced(user, area)) return true;
-  return area in user.page_access && meetsLevel(user.page_access[area], "view");
+  if (!hasScmUmbrella(user) && !(door.salesPass && isSalesUser(user))) return false;
+  if (salesJdDenial(user, door.area)) return false;
+  if (door.openRead || !scmAreaEnforced(user, door.area)) return true;
+  const views = (area: string) => area in user.page_access && meetsLevel(user.page_access[area], "view");
+  return views(door.area) || (door.inheritsFrom !== null && views(door.inheritsFrom));
 }

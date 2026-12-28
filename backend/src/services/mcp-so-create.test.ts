@@ -12,7 +12,7 @@ function harness() {
     user,
     read: async () => ({ ok: true, status: 200, value: {} }),
     switches: async () => ({ master: true, modules: ALL_ON }),
-    createPending: async (payload) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload) => {
       filed.push(payload);
       return `mcpx_${filed.length}`;
     },

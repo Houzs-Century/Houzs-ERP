@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ABOVE_PHONE_MENU } from "./installCardPosition";
 import { MoreVertical, Plus, X } from "lucide-react";
 import { isAndroidInstallable, onInstallAvailability } from "../pwa";
 import { shouldShowPwaPrompt } from "./pwaDismissal";
@@ -39,7 +40,7 @@ export function AndroidInstallGuide({
   if (!show || canInstall) return null;
 
   return (
-    <div className="fixed inset-x-3 bottom-3 z-[100] mx-auto max-w-md rounded-2xl border border-border bg-surface px-[18px] py-4 shadow-slab">
+    <div className={`fixed inset-x-3 bottom-3 z-[100] mx-auto max-w-md rounded-2xl border border-border bg-surface px-[18px] py-4 shadow-slab ${ABOVE_PHONE_MENU}`}>
       <div className="flex items-start gap-3">
         <div className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl bg-ink">
           <span className="flex h-5 w-5 items-center justify-center rounded bg-primary font-display text-[12px] font-semibold text-white">

@@ -68,11 +68,12 @@ export function buildCatalog(backendRoot, locationsCsv) {
       audit: facts.audit,
       tier: t.tier,
       reason: t.reason,
+      ...(facts.soLease ? { soLease: true } : {}),
     };
     const entry = withoutBinaryKeys(applyOverride(base, overrides[key]));
     if (entry.opened) {
       if (g.auth !== "AUTHENTICATED_MIDDLEWARE") badNewLists.push(`${key} (opened, but it has no staff login: ${g.auth || "none"})`);
-      if (facts.binary) badNewLists.push(`${key} (opened, but its body is a binary upload)`);
+      if (facts.binary && !entry.plainToo) badNewLists.push(`${key} (opened, but its body is a binary upload)`);
       if (r.path.includes("*")) badNewLists.push(`${key} (opened, but its path is a wildcard: the AI cannot be told which call it hits)`);
     }
     if (entry.inputLists?.length && entry.tier !== "never" && !entry.opened && facts.prunes) badNewLists.push(`${key} (inputLists on a handler that prunes rows${facts.pruneHit ? `: ${facts.pruneHit.trim()}` : ""})`);
@@ -89,10 +90,17 @@ export function buildCatalog(backendRoot, locationsCsv) {
   return { catalog: { generatedBy: "backend/scripts/gen-mcp-write-catalog.mjs", routes }, rows };
 }
 
-/** Route keys in the fresh scan missing from the committed catalog, and committed ones that are gone. */
+/** Route keys the committed catalog misses, ones that are gone, and ones whose facts (fields, tier, ...) moved. */
 export function catalogDrift(committed, fresh) {
   const k = (r) => `${r.method} ${r.path}`;
-  const have = new Set((committed.routes ?? []).map(k));
-  const now = new Set(fresh.routes.map(k));
-  return { missing: [...now].filter((x) => !have.has(x)), extra: [...have].filter((x) => !now.has(x)) };
+  const have = new Map((committed.routes ?? []).map((r) => [k(r), r]));
+  const now = new Map(fresh.routes.map((r) => [k(r), JSON.parse(JSON.stringify(r))]));
+  const changed = [];
+  for (const [key, r] of now) {
+    const old = have.get(key);
+    if (!old) continue;
+    const facts = [...new Set([...Object.keys(old), ...Object.keys(r)])].filter((f) => JSON.stringify(old[f]) !== JSON.stringify(r[f]));
+    if (facts.length) changed.push(`${key} (${facts.join(", ")})`);
+  }
+  return { missing: [...now.keys()].filter((x) => !have.has(x)), extra: [...have.keys()].filter((x) => !now.has(x)), changed };
 }

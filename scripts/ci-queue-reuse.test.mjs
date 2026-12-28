@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { artifactNameForTree, decideQueueReuse, prNumberFromQueueRef } from "./lib/ci-queue-reuse.mjs";
+import { artifactNameForTree, decideQueueReuse, decideReleaseReuse, prNumberFromQueueRef } from "./lib/ci-queue-reuse.mjs";
 
 const HEAD = "a".repeat(40);
 const job = (name, conclusion = "success") => ({ name, conclusion });
-const SHARED = [job("changes"), job("backend-typecheck"), job("file-size"), job("e2e-contract"), job("lint (backend)"), job("lint (frontend)")];
+const SHARED = [job("changes"), job("backend-typecheck"), job("file-size"), job("e2e-contract"), job("lint (backend)"), job("lint (frontend)"), job("backend-light-tests (1)"), job("backend-light-tests (2)")];
 const BACKEND = [job("backend-tests (1)"), job("backend-tests (2)"), job("backend-tests (3)"), job("backend-postgres")];
 const FRONTEND = [job("frontend-tests (1)"), job("frontend-tests (2)"), job("frontend-tests (3)"), job("frontend-checks"), job("frontend-typecheck"), job("frontend-build"), job("frontend-perf")];
 const green = (over = {}) => ({
@@ -28,6 +28,7 @@ test("each proof condition, dropped on its own, stops the reuse", () => {
     "a different head": { head_sha: "b".repeat(40) },
     "typecheck skipped": { jobs: [...SHARED.filter((j) => j.name !== "backend-typecheck"), job("backend-typecheck", "skipped"), ...BACKEND, ...FRONTEND] },
     "a lint leg missing": { jobs: [...SHARED.filter((j) => j.name !== "lint (frontend)"), ...BACKEND, ...FRONTEND] },
+    "a light shard failed": { jobs: [...SHARED.filter((j) => j.name !== "backend-light-tests (2)"), job("backend-light-tests (2)", "failure"), ...BACKEND, ...FRONTEND] },
     "file-size absent": { jobs: [...SHARED.filter((j) => j.name !== "file-size"), ...BACKEND, ...FRONTEND] },
   };
   for (const [label, over] of Object.entries(cases)) {
@@ -66,9 +67,37 @@ test("ci.yml gates exactly the always-on jobs the lib checks, and fails closed i
   heads.forEach((m, i) => { jobs[m[1]] = ci.slice(m.index, heads[i + 1]?.index ?? ci.length); });
   const GATE = "    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.reuse != 'true') }}\n";
   const gated = Object.keys(jobs).filter((n) => jobs[n].includes(GATE)).sort();
-  assert.deepEqual(gated, ["backend-typecheck", "e2e-contract", "file-size", "lint"]);
+  assert.deepEqual(gated, ["backend-light-tests", "backend-typecheck", "e2e-contract", "file-size", "lint"]);
+  // `frontend` is the required roll-up: a failed light test must stop a merge there.
+  assert.match(jobs.frontend, /needs: \[[^\]]*\bbackend-light-tests\b/);
+  assert.match(jobs.frontend, /ok backend-light-tests "\$\{\{ needs\.backend-light-tests\.result \}\}"/);
   for (const rollup of ["backend", "frontend"]) {
     assert.match(jobs[rollup], /needs: \[changes, /, `${rollup} roll-up needs changes`);
     assert.match(jobs[rollup], /must_succeed changes "\$\{\{ needs\.changes\.result \}\}"/, `${rollup} roll-up requires changes to succeed`);
   }
+});
+
+const SHA = "e".repeat(40);
+const queued = (over = {}) => green({ id: 50, event: "merge_group", head_sha: SHA, ...over });
+const release = (over = {}) => {
+  const d = decideReleaseReuse({ sha: SHA, queueRuns: [queued()], prHeadSha: HEAD, prRuns: [], ...over });
+  return [d.backend, d.frontend];
+};
+
+test("a release skips only the tests that passed on this very commit", () => {
+  assert.deepEqual(release(), [true, true]);
+  assert.deepEqual(release({ queueRuns: [] }), [false, false], "no queue run");
+  for (const over of [{ head_sha: HEAD }, { event: "pull_request" }, { status: "in_progress", conclusion: null }, { conclusion: "failure" }, { path: ".github/workflows/deploy.yml" }]) {
+    assert.deepEqual(release({ queueRuns: [queued(over)] }), [false, false], JSON.stringify(over));
+  }
+  const oneRed = [...SHARED, ...BACKEND.filter((j) => j.name !== "backend-tests (2)"), job("backend-tests (2)", "failure"), ...FRONTEND];
+  assert.deepEqual(release({ queueRuns: [queued({ jobs: oneRed })] }), [false, true]);
+});
+
+test("a queue run that reused the PR run needs that PR run as the proof", () => {
+  const skipped = queued({ jobs: [job("changes"), job("backend-light-tests", "skipped"), job("backend-tests", "skipped"), job("frontend-tests", "skipped")] });
+  assert.deepEqual(release({ queueRuns: [skipped] }), [false, false]);
+  assert.deepEqual(release({ queueRuns: [skipped], prRuns: [green()] }), [true, true]);
+  assert.deepEqual(release({ queueRuns: [skipped], prRuns: [green({ head_sha: "b".repeat(40) })] }), [false, false], "another PR's run");
+  assert.deepEqual(release({ queueRuns: [skipped], prRuns: [green({ jobs: [...SHARED, ...FRONTEND] })] }), [false, true]);
 });

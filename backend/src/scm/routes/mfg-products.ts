@@ -9,7 +9,7 @@ import { productToBindingPatch, type ProductSeatCost } from '../lib/cost-anchor-
 import { autoDeriveEnabled, mergeRetailOntoDerivedSeatGrid } from '../lib/auto-derive-cost';
 import { resolveProductCostAnchor, comparableCostSen, type SupplierBindingCost } from '../lib/derive-product-cost-from-suppliers';
 import { readMfgProductBindings } from '../lib/supplier-bindings';
-import { moduleCodeFromSku, normalizeSofaTier, parseDefaultFreeGifts } from '../shared';
+import { moduleCodeFromSku, normalizeSofaTier, parseDefaultFreeGifts, type SofaPriceTier } from '../shared';
 import { canWriteScmConfig, canViewScmProductCost } from '../lib/houzs-perms';
 import { PRODUCT_FINANCE_KEYS, stripProductPriceHistory } from '../lib/finance-keys';
 import { scopeToCompany, activeCompanyId,
@@ -20,6 +20,7 @@ import { resolveSellPriceSenAsOf, resolvePendingSellPriceAfter } from '../lib/pr
 import type { Env, Variables } from '../env';
 import { categorySwapAllowed } from '../shared/category-swap';
 import { PRODUCT_CODE_CASCADE } from '../lib/product-code-rename';
+import { renameCompanyLotConsumptions } from '../lib/company-lot-consumptions';
 import { findRenameBindingConflicts, renameConflictReason, renameTakenReason } from '../lib/product-code-rename-conflicts';
 import { moveModelCategory, planModelCategoryMoves, type ImportModelMove } from '../lib/model-category-move';
 import { ensureModelForSku, modelCodeForSku } from '../lib/ensure-model-for-sku';
@@ -28,6 +29,7 @@ import { activeProductCategories, isMfgProductCategory, mfgCategoryLabel, parseM
 import { loadProductCategories } from '../lib/product-category-registry';
 import { hasFixedCost, isCostPctBp } from '../lib/so-line-cost-pct';
 import { mfgProductMerge } from './mfg-product-merge';
+import { mergePosTierPrices } from '../lib/pos-tier-prices';
 
 export const mfgProducts = new Hono<{ Bindings: Env; Variables: Variables }>();
 mfgProducts.use('*', supabaseAuth);
@@ -143,7 +145,7 @@ export const listMfgProductsHandler = async (c: AppContext) => {
     let q = supabase
       .from('mfg_products')
       .select(
-        'id, code, name, category, description, base_model, size_code, size_label, base_price_sen, price1_sen, cost_pct_bp, sell_price_sen, pwp_price_sen, ' +
+        'id, code, name, category, description, base_model, size_code, size_label, base_price_sen, price1_sen, cost_pct_bp, sell_price_sen, pwp_price_sen, pos_tier_prices, ' +
           'unit_m3_milli, status, pos_active, one_shot, source_doc_no, model_id, ' +
           'branding, barcode, seat_height_prices, default_variants, updated_at, ' +
           'model:product_models(name, allowed_options, default_variants, active)',
@@ -606,12 +608,15 @@ export const patchMfgProductHandler = async (c: AppContext) => {
     sellPriceSen?: number | null;
     /** PWP (换购) SELLING base price (migration 0128). Selling-side, like sellPriceSen. */
     pwpPriceSen?: number | null;
+    /** A bedframe's prices at levels other than Price 2 (2990 owner 2026-12-27).
+     *  EXTERNAL CLIENT: 2990s apps/pos SKU Master. */
+    posTierPrices?: unknown;
     costPctBp?: number | null;
     notes?: string;
     defaultVariants?: unknown;
     subAssemblies?: unknown;
     pieces?: unknown;
-    seatHeightPrices?: Array<{ height: string; priceSen: number; tier?: 'PRICE_1' | 'PRICE_2' | 'PRICE_3' | 'PRICE_4'; sellingPriceSen?: number }>;
+    seatHeightPrices?: Array<{ height: string; priceSen: number; tier?: SofaPriceTier; sellingPriceSen?: number }>;
     branding?: string | null;
     status?: 'ACTIVE' | 'INACTIVE';
     posActive?: boolean;
@@ -635,7 +640,7 @@ export const patchMfgProductHandler = async (c: AppContext) => {
 
   const { data: current, error: loadErr } = await scopeToCompanyId(supabase
     .from('mfg_products')
-    .select('code, category, model_id, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, sell_price_sen, pwp_price_sen, default_variants, seat_height_prices')
+    .select('code, category, model_id, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, sell_price_sen, pwp_price_sen, pos_tier_prices, default_variants, seat_height_prices')
     .eq('id', id), co.companyId)
     .maybeSingle();
   if (loadErr) return c.json({ error: 'load_failed', reason: loadErr.message }, 500);
@@ -660,6 +665,17 @@ export const patchMfgProductHandler = async (c: AppContext) => {
   if (body.pwpPriceSen !== undefined && body.pwpPriceSen !== current.pwp_price_sen) {
     updates.pwp_price_sen = body.pwpPriceSen;
     priceChanges.push({ field: 'pwp_price_sen', oldValueSen: current.pwp_price_sen, newValueSen: body.pwpPriceSen });
+  }
+  if (body.posTierPrices !== undefined) {
+    if (String(current.category ?? '').toUpperCase() !== 'BEDFRAME') {
+      return c.json({ error: 'pos_tier_prices_bedframe_only', reason: 'Only a bedframe keeps its prices for other fabrics here. A sofa keeps them by seat size.' }, 409);
+    }
+    const merged = mergePosTierPrices(current.pos_tier_prices as Parameters<typeof mergePosTierPrices>[0], body.posTierPrices);
+    if (!merged) return c.json({ error: 'invalid_pos_tier_prices', reason: 'Each price must be a whole number of sen at a level other than Price 2, or blank.' }, 400);
+    if (merged.changes.length > 0) {
+      updates.pos_tier_prices = merged.prices;
+      priceChanges.push(...merged.changes);
+    }
   }
   if (body.costPriceSen !== undefined && body.costPriceSen !== current.cost_price_sen) {
     updates.cost_price_sen = body.costPriceSen;
@@ -720,7 +736,7 @@ export const patchMfgProductHandler = async (c: AppContext) => {
         return c.json({ error: 'invalid_selling_price' }, 400);
       }
     }
-    type Slot = { height: string; priceSen: number; tier?: 'PRICE_1' | 'PRICE_2' | 'PRICE_3' | 'PRICE_4'; sellingPriceSen?: number };
+    type Slot = { height: string; priceSen: number; tier?: SofaPriceTier; sellingPriceSen?: number };
     const oldArr = (Array.isArray(current.seat_height_prices)
       ? (current.seat_height_prices as Slot[])
       : []);
@@ -859,7 +875,9 @@ export const patchMfgProductHandler = async (c: AppContext) => {
           co.companyId,
         );
         if (t.kind) q = q.eq('material_kind', 'mfg_product');
-        const { error: cErr, count } = await q;
+        const { error: cErr, count } = t.table === 'inventory_lot_consumptions'
+          ? await renameCompanyLotConsumptions(supabase, co.companyId, oldCode, newCode)
+          : await q;
         if (cErr) {
           if (/does not exist/i.test(cErr.message)) continue;
           if (cErr.code === '23505') {
@@ -908,7 +926,7 @@ export const patchMfgProductHandler = async (c: AppContext) => {
   }
 
   for (const ch of priceChanges) {
-    if (!PRICE_FIELDS.has(ch.field) && !ch.field.startsWith('seat_height')) continue;
+    if (!PRICE_FIELDS.has(ch.field) && !ch.field.startsWith('seat_height') && !ch.field.startsWith('pos_tier_')) continue;
     await supabase.from('master_price_history').insert({
       company_id: activeCompanyId(c),
       item_code: finalCode,

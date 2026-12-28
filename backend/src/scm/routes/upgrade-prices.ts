@@ -37,7 +37,7 @@ const scheduleSchema = z.discriminatedUnion('kind', [
     changes: z.object({ sofaTier2Delta: delta, sofaTier3Delta: delta, bedframeTier2Delta: delta, bedframeTier3Delta: delta }).partial(),
   }),
   z.object({ kind: z.literal('series'), ref: z.string().min(1), startsOn, changes: z.object({ sofaTier: tier, bedframeTier: tier }).partial() }),
-  z.object({ kind: z.literal('model'), ref: z.string().uuid(), startsOn, changes: ownPrice }),
+  z.object({ kind: z.literal('model'), ref: z.guid(), startsOn, changes: ownPrice }),
   z.object({ kind: z.literal('compartment'), ref: z.string().min(1), startsOn, changes: ownPrice }),
   z.object({
     kind: z.literal('special'), ref: z.string().min(1), startsOn,

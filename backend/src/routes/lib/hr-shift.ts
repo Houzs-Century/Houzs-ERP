@@ -7,6 +7,7 @@
  * days from the trip rows) is in hr-shift-store.ts. Backend-only, not a shared
  * mirror: the frontend never recomputes lateness, it only edits the groups. */
 import type { AttendanceRules } from "../../scm/shared/hr-attendance";
+import { isWorkingDay } from "../../scm/shared/hr-labor";
 
 export type ShiftGroupShift = {
   startMin: number;
@@ -33,6 +34,11 @@ export function shiftRulesFor(base: AttendanceRules, group: ShiftGroupShift | nu
   const startMin = useDelivery ? (group.deliveryStartMin as number) : group.startMin;
   const endMin = useDelivery ? (group.deliveryEndMin as number) : group.endMin;
   return { ...base, startMin, endMin, standardWorkMin: Math.max(0, endMin - startMin - base.lunchMin) };
+}
+
+/** The day's rules with lateness switched off on a Sunday or public holiday. */
+export function rulesOnDate(base: AttendanceRules, workDate: string, holidays: ReadonlySet<string>): AttendanceRules {
+  return { ...base, lateCounts: isWorkingDay(workDate, holidays) };
 }
 
 /** The delivery-day set key: one employee on one calendar date. */

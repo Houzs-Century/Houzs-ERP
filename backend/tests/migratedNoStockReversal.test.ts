@@ -22,7 +22,7 @@
  * reversal in full and `inventory_movements` is empty.
  *
  * The DO cancel path is deliberately NOT tested here: it is movement-derived
- * (fn_reverse_do_out and buildDoReversalRows both read
+ * (fn_reverse_do_out and doCancelReturns both read
  * inventory_movements WHERE source_doc_type='DO'), so zero movements already
  * produce zero reversal rows. That asymmetry is the finding, and pinning it
  * would pin the harness, not the code.

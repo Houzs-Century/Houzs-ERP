@@ -33,8 +33,8 @@ export function prNumberFromQueueRef(ref) {
 // Jobs that must have SUCCEEDED (not skipped) for each reusable unit. A matrix
 // job appears once per leg as "name (leg)"; every leg must be present and green.
 const UNITS = {
-  // Always-on jobs. One flag: the queue skips all four or none.
-  shared: { exact: ["backend-typecheck", "file-size", "e2e-contract"], legs: { lint: ["backend", "frontend"] } },
+  // Always-on jobs. One flag: the queue skips all of them or none.
+  shared: { exact: ["backend-typecheck", "file-size", "e2e-contract"], legs: { lint: ["backend", "frontend"] }, matrix: ["backend-light-tests"] },
   backend: { exact: ["backend-postgres"], matrix: ["backend-tests"] },
   frontend: { exact: ["frontend-checks", "frontend-typecheck", "frontend-build", "frontend-perf"], matrix: ["frontend-tests"] },
 };
@@ -86,4 +86,24 @@ export function decideQueueReuse({ prHeadSha, runs }) {
     };
   }
   return none(reasons.length ? reasons : ["no PR run recorded this tree"]);
+}
+
+const RELEASE_TESTS = {
+  backend: { matrix: ["backend-light-tests", "backend-tests"] },
+  frontend: { matrix: ["frontend-tests"] },
+};
+
+/**
+ * May the release skip the tests? Only for a half that PASSED on this commit: in the
+ * queue run that produced it, or in the PR run that queue run itself reused.
+ * @returns {{ backend: boolean, frontend: boolean, reasons: string[] }} true = proved, need not run again.
+ */
+export function decideReleaseReuse({ sha, queueRuns, prHeadSha, prRuns }) {
+  const queue = queueRuns.find((run) =>
+    (run.path === CI_WORKFLOW_PATH || run.path?.startsWith(`${CI_WORKFLOW_PATH}@`)) &&
+    run.event === "merge_group" && run.status === "completed" && run.conclusion === "success" && run.head_sha === sha);
+  if (!queue) return { backend: false, frontend: false, reasons: [`no successful merge-queue run of ${sha}`] };
+  const pr = decideQueueReuse({ prHeadSha, runs: prRuns });
+  const proved = (half) => unitPassed(RELEASE_TESTS[half], queue.jobs) || (pr.reuse && !pr[half]);
+  return { backend: proved("backend"), frontend: proved("frontend"), reasons: [`queue run ${queue.id}`, ...pr.reasons] };
 }

@@ -50,6 +50,9 @@ describe('sales-stats — targeting another salesperson', () => {
     expect(canTargetSalesperson(undefined, 'some-uuid')).toBe(false);  // no session shape
     expect(canTargetSalesperson(director, '')).toBe(false);
     expect(canTargetSalesperson(director, 'all')).toBe(false);
+    // 2990-0089: the member tick opens orders, not a colleague's figures (2990-0045)
+    const ticked = { ...plainSales, can_view_other_sales: true };
+    expect(canTargetSalesperson(ticked, 'some-uuid')).toBe(false);
     // v2's crash shape: a Set-carrying user must not throw, ever
     expect(() => canTargetSalesperson(director, 'x')).not.toThrow();
   });

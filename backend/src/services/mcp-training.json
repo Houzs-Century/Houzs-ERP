@@ -1,0 +1,268 @@
+{
+ "basics": [
+  {
+   "id": "lookUp",
+   "zh": "查资料：直接问，写上单号或客户名。AI 只看得到你在 {system} 里看得到的。",
+   "en": "Look up: just ask, with the document number or customer name. The AI sees only what you may see in {system}.",
+   "ms": "Semak: terus tanya, beri nombor dokumen atau nama pelanggan. AI hanya nampak apa yang anda boleh lihat dalam {system}."
+  },
+  {
+   "id": "change",
+   "zh": "改资料：说清楚哪张单、哪一项、改成什么。AI 先给你一张卡，这时什么都还没改。",
+   "en": "Change: say which document, which field and the new value. The AI first shows you a card. Nothing has changed yet.",
+   "ms": "Tukar: sebut dokumen mana, bahagian mana dan nilai baru. AI tunjuk satu kad dulu. Belum ada apa-apa berubah."
+  },
+  {
+   "id": "card",
+   "zh": "看卡：核对单号、公司、改之前和改之后。对了才说“好”；不对就说“不要”，什么都不会改。",
+   "en": "Read the card: check the number, the company, before and after. Say yes only when it is right. Say no and nothing changes.",
+   "ms": "Baca kad: semak nombor, syarikat, sebelum dan selepas. Kata ya hanya bila betul. Kata tidak, tiada apa berubah."
+  },
+  {
+   "id": "approve",
+   "zh": "重要的改动，说“好”之后还要你自己在 {system} 按 Approve：打开 AI Connector，选 Approvals。没按之前不会改，24 小时没按就作废。",
+   "en": "Important changes also need your own Approve in {system}: open AI Connector, then Approvals. Nothing changes before that, and it expires after 24 hours.",
+   "ms": "Perubahan penting perlu Approve anda sendiri dalam {system}: buka AI Connector, kemudian Approvals. Sebelum itu tiada apa berubah, dan ia tamat selepas 24 jam."
+  },
+  {
+   "id": "refused",
+   "zh": "被拒绝：那一项没有改到。看它写的原因。没有权限就找主管，单被锁或刚被别人改过就重新问一次。一次改很多张时，可能有些成功、有些没有：看它列出的哪几张，只重做没成功的。",
+   "en": "Refused: that item was not changed. Read the reason. No permission: ask your supervisor. Locked or just changed by someone else: ask again. When you change many at once, some may go through and some not: read which ones, and redo only those that did not.",
+   "ms": "Ditolak: perkara itu tidak berubah. Baca sebabnya. Tiada kebenaran: tanya penyelia. Dikunci atau baru ditukar orang lain: minta sekali lagi. Jika tukar banyak sekali gus, ada yang berjaya dan ada yang tidak: baca yang mana, dan buat semula yang tidak berjaya sahaja."
+  },
+  {
+   "id": "notKnown",
+   "zh": "如果说“不知道有没有成功”：先去 {system} 看那张单，再决定要不要重做，不要马上再做一次。",
+   "en": "If it says it is not known whether it went through: look at the record in {system} first. Do not send it again straight away.",
+   "ms": "Jika ia kata tidak pasti berjaya atau tidak: semak rekod dalam {system} dulu. Jangan terus hantar sekali lagi."
+  },
+  {
+   "id": "undo",
+   "zh": "改错了：AI Connector 的 Approvals 里有 AI changes (last 30 days)，7 天内有些改动可以按 Undo。按了还没改回，要在同一页再按 Approve（24 小时内）才会改回。没有 Undo 的要在 {system} 自己改回。",
+   "en": "Made a mistake: in AI Connector, Approvals, look under AI changes (last 30 days). Some changes have Undo for 7 days. Undo alone changes nothing: press Approve on the same page within 24 hours and it is put back. The others you put back in {system} yourself.",
+   "ms": "Tersilap: dalam AI Connector, Approvals, lihat AI changes (last 30 days). Sesetengah perubahan ada Undo selama 7 hari. Undo sahaja belum menukar apa-apa: tekan Approve di halaman yang sama dalam 24 jam, barulah ia kembali. Yang lain tukar balik sendiri dalam {system}."
+  },
+  {
+   "id": "wrongAnswer",
+   "zh": "答案不对：跟 AI 说“这个数目不对”，再告诉它你在 {system} 看到的数目。它会帮你报给 IT。",
+   "en": "Wrong answer: tell the AI the number is wrong and what you see in {system}. It reports it to IT for you.",
+   "ms": "Jawapan salah: beritahu AI nombor itu salah dan apa yang anda nampak dalam {system}. Ia akan lapor kepada IT."
+  },
+  {
+   "id": "practice",
+   "zh": "练习：只练查资料和问“怎么做”。想看卡长什么样，看到之后说“不要”。不要拿真的单来练改动。",
+   "en": "Practise with looking up and how-to questions only. To see what a card looks like, say no when it comes. Never practise a real change on a real record.",
+   "ms": "Berlatih dengan semakan dan soalan cara buat sahaja. Kalau mahu tengok rupa kad, kata tidak bila ia keluar. Jangan berlatih menukar rekod sebenar."
+  }
+ ],
+ "examples": {
+  "outlet-sales": [
+   {
+    "id": "sales-order",
+    "zh": "给我看订单 HC-SO-000000",
+    "en": "Show me sales order HC-SO-000000",
+    "ms": "Tunjuk order HC-SO-000000"
+   },
+   {
+    "id": "sales-stock",
+    "zh": "ZZTEST-SOFA 还有货吗",
+    "en": "Do we have stock of product ZZTEST-SOFA",
+    "ms": "ZZTEST-SOFA ada stok lagi tak"
+   },
+   {
+    "id": "sales-late",
+    "zh": "哪些订单过了送货日期还没送",
+    "en": "Which sales orders are past their delivery date and not delivered",
+    "ms": "Order mana dah lepas tarikh hantar tapi belum hantar"
+   },
+   {
+    "id": "sales-date",
+    "zh": "HC-SO-000000 送货日期改去 1 月 5 号",
+    "en": "Change the delivery date of sales order HC-SO-000000 to 5 January",
+    "ms": "Tukar tarikh hantar HC-SO-000000 ke 5 Januari"
+   },
+   {
+    "id": "sales-cancel-how",
+    "zh": "客户要取消订单怎么做",
+    "en": "How do I cancel a sales order",
+    "ms": "Macam mana nak batal pesanan"
+   }
+  ],
+  "2990s": [
+   {
+    "id": "sales-showroom",
+    "zh": "今天每个展厅卖多少",
+    "en": "Sales by showroom today",
+    "ms": "Hari ni setiap showroom jual berapa"
+   },
+   {
+    "id": "sales-stock",
+    "zh": "ZZTEST-SOFA 还有货吗",
+    "en": "Do we have stock of product ZZTEST-SOFA",
+    "ms": "ZZTEST-SOFA ada stok lagi tak"
+   },
+   {
+    "id": "sales-new-how",
+    "zh": "怎么开订单",
+    "en": "How do I create a sales order",
+    "ms": "Macam mana nak buat order baru"
+   }
+  ],
+  "purchasing": [
+   {
+    "id": "pur-late",
+    "zh": "哪些采购单迟了还没到",
+    "en": "Which purchase orders are overdue from the supplier",
+    "ms": "PO mana dah lewat"
+   },
+   {
+    "id": "pur-wait",
+    "zh": "还有哪些采购单没收齐货",
+    "en": "Which purchase orders are partly received or still waiting for goods",
+    "ms": "PO mana belum terima habis barang"
+   },
+   {
+    "id": "pur-date",
+    "zh": "HC-PO-000000 供应商说 1 月 10 号到",
+    "en": "Record the supplier delivery date of HC-PO-000000 as 10 January",
+    "ms": "HC-PO-000000 pembekal kata sampai 10 Januari"
+   },
+   {
+    "id": "pur-po-how",
+    "zh": "怎么从订单开采购单",
+    "en": "How do I create a PO from a sales order",
+    "ms": "Macam mana buat PO dari SO"
+   }
+  ],
+  "warehouse": [
+   {
+    "id": "wh-stock",
+    "zh": "ZZTEST-SOFA 每个仓库各有多少",
+    "en": "How many ZZTEST-SOFA on hand by warehouse",
+    "ms": "ZZTEST-SOFA ada berapa di setiap gudang"
+   },
+   {
+    "id": "wh-grn-how",
+    "zh": "怎么收货",
+    "en": "How do I receive goods",
+    "ms": "Macam mana nak terima barang"
+   },
+   {
+    "id": "wh-take-how",
+    "zh": "怎么盘点",
+    "en": "How do I do a stock take",
+    "ms": "Macam mana buat kira stok"
+   },
+   {
+    "id": "wh-where",
+    "zh": "收货单在哪里",
+    "en": "Where is the goods received page",
+    "ms": "GRN kat mana"
+   }
+  ],
+  "logistics": [
+   {
+    "id": "log-due",
+    "zh": "今天要送哪些单",
+    "en": "What deliveries are due today",
+    "ms": "Hari ni kena hantar apa"
+   },
+   {
+    "id": "log-lorry",
+    "zh": "今天哪辆罗里出车",
+    "en": "Which lorries have trips today",
+    "ms": "Lori mana jalan hari ni"
+   },
+   {
+    "id": "log-helpers",
+    "zh": "HC-DO-000001 和 HC-DO-000002 都放跟车员 ZZ Helper One 和 ZZ Helper Two",
+    "en": "Put helpers ZZ Helper One and ZZ Helper Two on delivery orders HC-DO-000001 and HC-DO-000002",
+    "ms": "Letak kelindan ZZ Helper One dan ZZ Helper Two untuk HC-DO-000001 dan HC-DO-000002"
+   },
+   {
+    "id": "log-time",
+    "zh": "HC-DO-000000 改早上 9 点到 12 点送",
+    "en": "Set the time range of HC-DO-000000 on delivery planning to 9am-12pm",
+    "ms": "HC-DO-000000 hantar pagi 9 sampai 12"
+   },
+   {
+    "id": "log-plan-how",
+    "zh": "怎么排送货",
+    "en": "How do I use delivery planning",
+    "ms": "Macam mana guna delivery planning"
+   }
+  ],
+  "finance": [
+   {
+    "id": "acc-owe",
+    "zh": "我们欠供应商多少",
+    "en": "How much do we owe suppliers",
+    "ms": "Kita hutang pembekal berapa"
+   },
+   {
+    "id": "acc-noinv",
+    "zh": "哪些送了还没开发票",
+    "en": "Which delivery orders were never invoiced",
+    "ms": "DO mana dah hantar belum invois"
+   },
+   {
+    "id": "acc-excel",
+    "zh": "付款单给我一个 Excel",
+    "en": "Export the payment vouchers to Excel",
+    "ms": "Bagi saya Excel semua payment voucher"
+   },
+   {
+    "id": "acc-bank-how",
+    "zh": "今天银行收到的钱怎么填",
+    "en": "How do I key in the daily bank receipts",
+    "ms": "Macam mana key in wang masuk bank"
+   }
+  ],
+  "after-sales": [
+   {
+    "id": "svc-open",
+    "zh": "还有多少售后没处理完",
+    "en": "How many after-sales service cases are open by stage",
+    "ms": "Berapa kes servis masih buka"
+   },
+   {
+    "id": "svc-late",
+    "zh": "哪些售后超过期限了",
+    "en": "Which service cases are past their SLA deadline",
+    "ms": "Kes mana dah lepas SLA"
+   },
+   {
+    "id": "svc-note",
+    "zh": "售后 ASSR/0000-000 加备注：ZZTEST called",
+    "en": "Add a note to service case ASSR/0000-000: ZZTEST called",
+    "ms": "Tambah nota pada kes ASSR/0000-000: ZZTEST called"
+   },
+   {
+    "id": "svc-open-how",
+    "zh": "怎么开售后单",
+    "en": "How do I open a service case",
+    "ms": "Macam mana buka kes servis"
+   }
+  ],
+  "admin": [
+   {
+    "id": "any-approve",
+    "zh": "有什么等我批",
+    "en": "What is waiting for my approval decision",
+    "ms": "Apa yang tunggu saya luluskan"
+   },
+   {
+    "id": "sales-month",
+    "zh": "这个月卖了多少",
+    "en": "How much did we sell this month",
+    "ms": "Bulan ni jualan berapa"
+   },
+   {
+    "id": "sales-who",
+    "zh": "谁改了 HC-SO-000000 原本是什么",
+    "en": "Who changed HC-SO-000000 and what was it before",
+    "ms": "Siapa tukar HC-SO-000000, asalnya apa"
+   }
+  ]
+ }
+}

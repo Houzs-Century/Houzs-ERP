@@ -74,10 +74,10 @@ describe("who gets the newer sources", () => {
     for (const t of NEWER_TABLES.filter((x) => x !== "suppliers")) expect(queried(t).length, t).toBe(0);
   });
 
-  test("no user on the context (a headless caller): none of the six", async () => {
+  test("no user on the context (a headless caller): nothing at all", async () => {
     await runGlobalSearch(ctx(undefined), fakeEnv, "tan");
     for (const t of NEWER_TABLES) expect(queried(t).length, t).toBe(0);
-    expect(queried("mfg_sales_orders").length).toBeGreaterThan(0);
+    expect(calls).toEqual([]);
   });
 });
 

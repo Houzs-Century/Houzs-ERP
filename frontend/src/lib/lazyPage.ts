@@ -1,4 +1,5 @@
 import { lazy, isValidElement, type ComponentType, type LazyExoticComponent, type ReactNode } from "react";
+import { countAsRequest } from "./requestCorrelation";
 
 /**
  * `React.lazy` that can be told to start downloading BEFORE it renders.
@@ -33,6 +34,16 @@ function settle(): void {
   }, 0);
 }
 
+/**
+ * Counts a download somebody waits for in the page's time; a head start is not
+ * counted. React asks for the code while it draws, before the phone shell has
+ * named the new screen (a layout effect), hence one step later.
+ */
+export function countedDownload<T>(download: Promise<T>): Promise<T> {
+  const ended = Promise.resolve().then(countAsRequest);
+  return download.finally(() => ended.then((end) => end()));
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same constraint React.lazy itself uses
 export function lazyPage<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
@@ -49,7 +60,8 @@ export function lazyPage<T extends ComponentType<any>>(
     });
     return p;
   };
-  return Object.assign(lazy(load), { preload: load });
+  const render = (): Promise<{ default: T }> => countedDownload(load());
+  return Object.assign(lazy(render), { preload: load });
 }
 
 /** Resolves once no page chunk is loading (next macrotask when none is), or

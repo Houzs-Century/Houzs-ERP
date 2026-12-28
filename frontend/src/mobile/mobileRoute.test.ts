@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   mobileDestinationMatches,
   resolveMobileRoute,
+  samePageOfAnother,
   type MobileDestination,
 } from "./mobileRoute";
 import { ROUTE_ALIASES } from "../lib/routeAliases";
@@ -38,15 +39,15 @@ describe("resolveMobileRoute", () => {
       .toEqual({ t: "menu", to: "/scm/delivery-orders", label: "Delivery Orders" });
   });
 
-  it("says so plainly when there is no mobile screen at all", () => {
+  it("shows the computer page when there is no phone screen of its own", () => {
     expect(resolveMobileRoute("/scm/lorry-capacity", ALL, ALL))
-      .toEqual({ t: "desktop-only", path: "/scm/lorry-capacity" });
+      .toEqual({ t: "staff-page", to: "/scm/lorry-capacity" });
     expect(resolveMobileRoute("/scm/hr/settings", ALL, ALL))
-      .toEqual({ t: "desktop-only", path: "/scm/hr/settings" });
+      .toEqual({ t: "staff-page", to: "/scm/hr/settings" });
     expect(resolveMobileRoute("/nonsense", ALL, ALL))
       .toEqual({ t: "not-found", path: "/nonsense" });
     expect(resolveMobileRoute("/scm/purchase-orders/PO-2607-001", ALL, ALL))
-      .toEqual({ t: "desktop-only", path: "/scm/purchase-orders/PO-2607-001" });
+      .toEqual({ t: "staff-page", to: "/scm/purchase-orders/PO-2607-001" });
   });
 
   it("locks a real destination the user's position may not open", () => {
@@ -59,19 +60,34 @@ describe("resolveMobileRoute", () => {
     expect(resolveMobileRoute("/scm/sales-orders/SO-2607-001", ALL, ALL))
       .toEqual({ t: "so-detail", docNo: "SO-2607-001" });
     expect(resolveMobileRoute("/scm/sales-orders/new", ALL, ALL))
-      .toEqual({ t: "desktop-only", path: "/scm/sales-orders/new" });
+      .toEqual({ t: "staff-page", to: "/scm/sales-orders/new" });
     expect(resolveMobileRoute("/scm/sales-orders/generate", ALL, ALL))
-      .toEqual({ t: "desktop-only", path: "/scm/sales-orders/generate" });
+      .toEqual({ t: "staff-page", to: "/scm/sales-orders/generate" });
     expect(resolveMobileRoute("/scm/sales-orders/maintenance", ALL, ALL))
       .toEqual({ t: "menu", to: "/scm/sales-orders/maintenance", label: "SO Maintenance" });
     expect(resolveMobileRoute("/scm/sales-orders/new/guided", ALL, ALL))
-      .toEqual({ t: "desktop-only", path: "/scm/sales-orders/new/guided" });
+      .toEqual({ t: "staff-page", to: "/scm/sales-orders/new/guided" });
   });
 
   it("gates the SO deep link on the SO list being visible", () => {
     const visible = ALL.filter((d) => d.to !== "/scm/sales-orders");
     expect(resolveMobileRoute("/scm/sales-orders/SO-2607-001", visible, ALL))
       .toEqual({ t: "locked", label: "Sales Orders" });
+  });
+
+  it("opens one case or one project on the phone's own screen for whoever has that list, the computer page for others", () => {
+    const withLists = [...ALL.filter((d) => d.to !== "/assr" && d.to !== "/projects"), { to: "/assr", label: "Service Case" }, { to: "/projects", label: "Projects" }];
+    expect(resolveMobileRoute("/assr/42", withLists, withLists)).toEqual({ t: "record", list: "/assr", id: 42 });
+    expect(resolveMobileRoute("/projects/7", withLists, withLists)).toEqual({ t: "record", list: "/projects", id: 7 });
+    const without = withLists.filter((d) => d.to !== "/assr");
+    expect(resolveMobileRoute("/assr/42", without, withLists)).toEqual({ t: "staff-page", to: "/assr/42" });
+  });
+
+  it("knows two records of one page from two different pages", () => {
+    expect(samePageOfAnother("/assr/2", "/assr/3")).toBe(true);
+    expect(samePageOfAnother("/scm/purchase-orders/0b6c1f0e-0000-4000-8000-000000000001", "/scm/purchase-orders/0b6c1f0e-0000-4000-8000-000000000002")).toBe(true);
+    expect(samePageOfAnother("/assr/2", "/projects/2")).toBe(false);
+    expect(samePageOfAnother("/assr", "/assr/2")).toBe(false);
   });
 
   it("uses Members as the default for a bare /team URL", () => {
@@ -92,7 +108,7 @@ describe("resolveMobileRoute", () => {
       .toEqual({ t: "locked", label: "Departments" });
 
     expect(resolveMobileRoute("/team?tab=positions", membersOnly, ALL))
-      .toEqual({ t: "desktop-only", path: "/team" });
+      .toEqual({ t: "staff-page", to: "/team?tab=positions" });
   });
 
   it("treats query-bearing Team destinations as separate identities", () => {

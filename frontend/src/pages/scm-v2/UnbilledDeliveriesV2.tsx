@@ -313,7 +313,7 @@ export function UnbilledDeliveriesV2() {
       <div className={s.page}>
         <div className="flex items-start justify-between gap-3 md:hidden">
           <div className="min-w-0">
-            <h1 className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">Not yet billed</h1>
+            <h1 data-phone-title="" className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">Not yet billed</h1>
             <div className="mt-0.5 text-[12.5px] text-ink-muted">
               {statsPending ? pendingSub : `${deliveriesWord(stats.count)} · ${fmtSen(stats.unbilled)}`}
             </div>

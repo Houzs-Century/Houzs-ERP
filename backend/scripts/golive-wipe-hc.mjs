@@ -107,6 +107,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import postgres from 'postgres';
+import { companyFragment } from './lib/consumption-company.mjs';
 
 // ── Config / gates ──────────────────────────────────────────────────────────
 const DSN = process.env.DATABASE_URL;
@@ -432,7 +433,7 @@ async function main() {
     if (!liveSet.has(key)) { missing.push(key); continue; }
     const has = colsByTable.get(key);
     if (!has || !has.has('company_id')) { unscopable.push(key); continue; }
-    const [{ n }] = await sql`SELECT count(*)::int AS n FROM ${sql(qi(schema))}.${sql(qi(table))} WHERE company_id = ${HC_ID}`;
+    const [{ n }] = await sql`SELECT count(*)::int AS n FROM ${sql(qi(schema))}.${sql(qi(table))} WHERE ${companyFragment(sql, table, HC_ID)}`;
     resolved.push({ schema, table, family, count: n });
     total += n;
     byFamily.set(family, (byFamily.get(family) || 0) + n);
@@ -515,7 +516,7 @@ async function main() {
     if (!has.has('company_id')) { note(`  ${label.padEnd(4)} ${key.padEnd(30)} (no company_id — skipped)`); continue; }
     const rows = await sql`
       SELECT count(*)::int AS n, max(${sql(qi(col))}) AS max_no
-        FROM ${sql(qi(schema))}.${sql(qi(table))} WHERE company_id = ${HC_ID}`;
+        FROM ${sql(qi(schema))}.${sql(qi(table))} WHERE ${companyFragment(sql, table, HC_ID)}`;
     const { n, max_no } = rows[0];
     note(`  ${label.padEnd(4)} ${key.padEnd(30)} HC rows=${String(n).padStart(7)}  highest=${max_no ?? '(none)'}`);
   }
@@ -568,7 +569,7 @@ async function main() {
     if (!liveSet.has(key)) { note(`  ${key} (absent)`); continue; }
     const scoped = (colsByTable.get(key) || new Set()).has('company_id');
     const [{ n }] = scoped
-      ? await sql`SELECT count(*)::int AS n FROM ${sql(qi(schema))}.${sql(qi(table))} WHERE company_id = ${HC_ID}`
+      ? await sql`SELECT count(*)::int AS n FROM ${sql(qi(schema))}.${sql(qi(table))} WHERE ${companyFragment(sql, table, HC_ID)}`
       : await sql`SELECT count(*)::int AS n FROM ${sql(qi(schema))}.${sql(qi(table))}`;
     keepBefore.set(key, n);
     note(`  ${String(n).padStart(8)}  ${key}${scoped ? ` (HC)` : ` (all)`}`);
@@ -579,7 +580,7 @@ async function main() {
   if (OTHER_ID !== null) {
     note(`\n=== 2990 BASELINE — these counts must be UNCHANGED after any apply ===`);
     for (const r of resolved) {
-      const [{ n }] = await sql`SELECT count(*)::int AS n FROM ${sql(qi(r.schema))}.${sql(qi(r.table))} WHERE company_id = ${OTHER_ID}`;
+      const [{ n }] = await sql`SELECT count(*)::int AS n FROM ${sql(qi(r.schema))}.${sql(qi(r.table))} WHERE ${companyFragment(sql, r.table, OTHER_ID)}`;
       otherBefore.set(`${r.schema}.${r.table}`, n);
     }
     const tot2990 = [...otherBefore.values()].reduce((a, b) => a + b, 0);
@@ -658,7 +659,7 @@ async function main() {
   note(`\n=== BACKUP — dumping HC CLEAR rows to ${BACKUP_DIR} before deleting ===`);
   const manifest = { company: { id: HC_ID, code: hc[0].code, name: hc[0].name }, when: new Date().toISOString(), tables: {} };
   for (const r of resolved) {
-    const rows = await sql`SELECT * FROM ${sql(qi(r.schema))}.${sql(qi(r.table))} WHERE company_id = ${HC_ID}`;
+    const rows = await sql`SELECT * FROM ${sql(qi(r.schema))}.${sql(qi(r.table))} WHERE ${companyFragment(sql, r.table, HC_ID)}`;
     const file = path.join(BACKUP_DIR, `${r.schema}.${r.table}.json`);
     fs.writeFileSync(file, JSON.stringify(rows, null, 0));
     manifest.tables[`${r.schema}.${r.table}`] = rows.length;
@@ -674,7 +675,7 @@ async function main() {
     // FK-correct order: children before the parents they reference (section 3b).
     for (const r of deleteOrder) {
       // company_id predicate is the ONLY isolation (service-role bypasses RLS).
-      const del = await tx`DELETE FROM ${tx(qi(r.schema))}.${tx(qi(r.table))} WHERE company_id = ${HC_ID}`;
+      const del = await tx`DELETE FROM ${tx(qi(r.schema))}.${tx(qi(r.table))} WHERE ${companyFragment(tx, r.table, HC_ID)}`;
       deletedByTable.set(`${r.schema}.${r.table}`, del.count);
       deletedTotal += del.count;
     }
@@ -712,7 +713,7 @@ async function main() {
     for (; sweeps < 3; sweeps += 1) {
       let swept = 0;
       for (const r of deleteOrder) {
-        const del = await tx`DELETE FROM ${tx(qi(r.schema))}.${tx(qi(r.table))} WHERE company_id = ${HC_ID}`;
+        const del = await tx`DELETE FROM ${tx(qi(r.schema))}.${tx(qi(r.table))} WHERE ${companyFragment(tx, r.table, HC_ID)}`;
         if (del.count) {
           swept += del.count;
           deletedByTable.set(`${r.schema}.${r.table}`, (deletedByTable.get(`${r.schema}.${r.table}`) ?? 0) + del.count);
@@ -779,7 +780,7 @@ async function main() {
     if (OTHER_ID !== null) {
       for (const r of resolved) {
         const key = `${r.schema}.${r.table}`;
-        const [{ n }] = await tx`SELECT count(*)::int AS n FROM ${tx(qi(r.schema))}.${tx(qi(r.table))} WHERE company_id = ${OTHER_ID}`;
+        const [{ n }] = await tx`SELECT count(*)::int AS n FROM ${tx(qi(r.schema))}.${tx(qi(r.table))} WHERE ${companyFragment(tx, r.table, OTHER_ID)}`;
         const was = otherBefore.get(key) ?? 0;
         if (n !== was) {
           throw new Error(`2990 row count MOVED on ${key} (was ${was}, now ${n}) — a cross-company cascade would delete 2990 data; rolling back the entire wipe`);
@@ -799,7 +800,7 @@ async function main() {
     // (a) every CLEAR table now has 0 HC rows — assert the SHAPE of the result.
     const hcAfter = [];
     for (const r of resolved) {
-      const [{ n }] = await check`SELECT count(*)::int AS n FROM ${check(qi(r.schema))}.${check(qi(r.table))} WHERE company_id = ${HC_ID}`;
+      const [{ n }] = await check`SELECT count(*)::int AS n FROM ${check(qi(r.schema))}.${check(qi(r.table))} WHERE ${companyFragment(check, r.table, HC_ID)}`;
       hcAfter.push({ table: `${r.schema}.${r.table}`, n });
       if (n !== 0) problems.push(`${r.schema}.${r.table} still has ${n} HC rows`);
     }
@@ -811,7 +812,7 @@ async function main() {
       let drift = 0;
       for (const r of resolved) {
         const key = `${r.schema}.${r.table}`;
-        const [{ n }] = await check`SELECT count(*)::int AS n FROM ${check(qi(r.schema))}.${check(qi(r.table))} WHERE company_id = ${OTHER_ID}`;
+        const [{ n }] = await check`SELECT count(*)::int AS n FROM ${check(qi(r.schema))}.${check(qi(r.table))} WHERE ${companyFragment(check, r.table, OTHER_ID)}`;
         const was = otherBefore.get(key) ?? 0;
         if (n !== was) { problems.push(`2990 CHANGED on ${key}: was ${was}, now ${n}`); drift++; }
       }
@@ -825,7 +826,7 @@ async function main() {
       if (!keepBefore.has(key)) continue;
       const scoped = (colsByTable.get(key) || new Set()).has('company_id');
       const [{ n }] = scoped
-        ? await check`SELECT count(*)::int AS n FROM ${check(qi(schema))}.${check(qi(table))} WHERE company_id = ${HC_ID}`
+        ? await check`SELECT count(*)::int AS n FROM ${check(qi(schema))}.${check(qi(table))} WHERE ${companyFragment(check, table, HC_ID)}`
         : await check`SELECT count(*)::int AS n FROM ${check(qi(schema))}.${check(qi(table))}`;
       const was = keepBefore.get(key);
       if (n !== was) { problems.push(`KEEP table ${key} CHANGED: was ${was}, now ${n}`); keepDrift++; }

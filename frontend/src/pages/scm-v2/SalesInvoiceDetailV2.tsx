@@ -1478,7 +1478,7 @@ export function SalesInvoiceDetailV2() {
               {paymentRetryDrafts.length > 0 && (
                 <div className="mb-3 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-[12px] text-ink" role="status">
                   This invoice exists, but {paymentRetryDrafts.length} payment row{paymentRetryDrafts.length === 1 ? "" : "s"} were not confirmed saved.
-                  The editor includes a temporary retry copy; Save payments to confirm it on the server.
+                  A copy is kept here for now; Save payments to confirm it on the server.
                 </div>
               )}
               <Section

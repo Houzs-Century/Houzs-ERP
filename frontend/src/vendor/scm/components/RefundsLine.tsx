@@ -6,11 +6,16 @@
    read as nothing too: the payments above are the money truth, a failed
    side-read must not stain them. */
 import { useRefundSource } from '../lib/payment-voucher-queries';
+import { useMayReadScmArea } from '../../../hooks/peopleReads';
 
 const fmtRm = (sen: number): string =>
   `RM ${(sen / 100).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function RefundsLine({ docNo }: { docNo: string }) {
+  return useMayReadScmArea('scm.finance.accounting') ? <RefundsRead docNo={docNo} /> : null;
+}
+
+function RefundsRead({ docNo }: { docNo: string }) {
   const q = useRefundSource('SO', docNo);
   const refunds = q.data?.source.refunds ?? [];
   if (q.isError || refunds.length === 0) return null;

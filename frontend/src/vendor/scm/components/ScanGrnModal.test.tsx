@@ -1,7 +1,7 @@
 /* Owner 2026-11-03: scan many delivery orders, check each, then create the drafts; a repeat of a receipt already made starts unticked. */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 const review = (doNo: string, poItemId: string | null) => ({ v: 2, supplierId: 's1', supplierRead: 'DIGLANT', doNo, deliveryDate: '2026-11-03', notes: null, lines: [{ key: `k-${doNo}`, poItemId, poNumber: null, gift: null, qty: 1, rack: null, suggested: false, read: null }] });

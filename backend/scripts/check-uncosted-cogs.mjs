@@ -49,6 +49,8 @@
 import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
+import { pgSslMode } from "./lib/pg-ssl-mode.mjs";
+import { doOutReturnedSql } from "./lib/do-out-returned-sql.mjs";
 
 // Same resolution order as pg-migrate.mjs / check-soak-gate.mjs: env wins so CI
 // needs no .dev.vars.
@@ -78,7 +80,7 @@ const ident = (s) => {
   return s;
 };
 
-const pg = postgres(url, { ssl: "require", prepare: false, max: 1 });
+const pg = postgres(url, { ssl: pgSslMode(url), prepare: false, max: 1 });
 
 const pad = (s, n) => String(s).padEnd(n);
 const rm = (sen) => (sen == null ? "-" : `RM${(Number(sen) / 100).toFixed(2)}`);
@@ -134,7 +136,7 @@ async function main() {
   // ============================================================
   // QUERY (a) — uncosted / RM0 OUT movements on non-cancelled DOs
   // ============================================================
-  // uncosted_qty = shipped qty - qty that actually consumed a lot. > 0 means
+  // uncosted_qty = shipped qty - units the DO gave back - qty that actually consumed a lot. > 0 means
   // units shipped with NO lot behind them (the oversell short). total_cost_sen=0
   // with full consumption is the separate "received at 0 / Pending price" case.
   const rowsA = await pg.unsafe(`
@@ -149,7 +151,7 @@ async function main() {
            ${companySel},
            m.qty                 AS shipped_qty,
            COALESCE(c.costed_qty, 0)          AS costed_qty,
-           m.qty - COALESCE(c.costed_qty, 0)  AS uncosted_qty,
+           m.qty - COALESCE(r.returned_qty, 0) - COALESCE(c.costed_qty, 0) AS uncosted_qty,
            COALESCE(m.total_cost_sen, 0)      AS total_cost_sen,
            m.created_at::text    AS created_at
       FROM ${M} m
@@ -159,11 +161,12 @@ async function main() {
           FROM ${C}
          GROUP BY movement_id
       ) c ON c.movement_id = m.id
+      LEFT JOIN (${doOutReturnedSql(M, C)}) r ON r.movement_id = m.id
      WHERE m.movement_type = 'OUT'
        AND m.source_doc_type = 'DO'
        AND UPPER(COALESCE(d.status::text,'')) <> 'CANCELLED'
-       AND ( m.qty - COALESCE(c.costed_qty,0) > 0
-             OR COALESCE(m.total_cost_sen,0) = 0 )
+       AND ( m.qty - COALESCE(r.returned_qty,0) - COALESCE(c.costed_qty,0) > 0
+             OR (COALESCE(m.total_cost_sen,0) = 0 AND m.qty > COALESCE(r.returned_qty,0)) )
      ORDER BY m.created_at ASC, m.id ASC`);
 
   // Split the two mechanisms apart.

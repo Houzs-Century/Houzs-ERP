@@ -4,7 +4,7 @@
 // paid, DO RM 8,600), HC-SO-013276 (RM 350), HC-SO-2610-256 (RM 50).
 import { describe, expect, it } from 'vitest';
 import { fakeSb, type Row } from './fake-postgrest';
-import { AMENDMENT_CHARGE_PICK_DO, placeAmendmentChargeLines, planAmendmentChargeAdds } from './so-amendment-charge-do';
+import { AMENDMENT_CHARGE_PICK_DO, AMENDMENT_LINE_AFTER_DO, AMENDMENT_PRICE_AFTER_DO, placeAmendmentChargeLines, planAmendmentChargeAdds } from './so-amendment-charge-do';
 import { applySoAmendment } from './so-revision';
 
 const DOC = 'HC-SO-9970';
@@ -123,7 +123,36 @@ describe('applySoAmendment — approving a charge added after the DO', () => {
 
   it('an invoice issued since the request: the approval refuses, the DO untouched', async () => {
     const s = amendmentStore({ sales_invoices: [{ id: 'si-1', company_id: 1, so_doc_no: DOC, delivery_order_id: 'do-1', status: 'SENT' }] });
-    await expect(approve(s)).rejects.toMatchObject({ name: 'AmendmentChargeDoRefusal', body: { error: 'after_do_target_locked' } });
+    await expect(approve(s)).rejects.toMatchObject({ name: 'AmendmentRefusal', body: { error: 'after_do_target_locked' } });
     expect(s.delivery_order_items).toHaveLength(1);
+  });
+
+  const frozen = (over: Row, header: Row = {}) => {
+    const s = amendmentStore();
+    Object.assign(s.so_amendments[0], header);
+    Object.assign(s.so_amendment_lines[0], { sales_order_item_id: 'L1', change_type: 'SPEC', new_item_code: 'MATT-Q', new_unit_price_sen: 800000, ...over });
+    return s;
+  };
+
+  it('a price request on a delivered line is refused in words that say what to do instead', async () => {
+    await expect(approve(frozen({}, { lane: 'PRICE' }))).rejects.toMatchObject({
+      name: 'AmendmentRefusal', body: { error: 'so_line_frozen', message: AMENDMENT_PRICE_AFTER_DO },
+    });
+  });
+
+  it('any other change to a delivered line is refused the same way', async () => {
+    await expect(approve(frozen({ new_qty: 2 }, { lane: 'LINES' }))).rejects.toMatchObject({
+      name: 'AmendmentRefusal', body: { error: 'so_line_frozen', message: AMENDMENT_LINE_AFTER_DO },
+    });
+  });
+
+  it('a customer or address change after the Delivery Order is refused in words', async () => {
+    const s = amendmentStore();
+    s.so_amendments[0]!.header_changes = { phone: '0123456789', address1: '1 Jalan Contoh' };
+    await expect(approve(s)).rejects.toMatchObject({ name: 'AmendmentRefusal', body: { error: 'so_identity_locked' } });
+  });
+
+  it('each sentence is short enough for the screen to show it', () => {
+    for (const m of [AMENDMENT_PRICE_AFTER_DO, AMENDMENT_LINE_AFTER_DO]) expect(m.length).toBeLessThan(200);
   });
 });

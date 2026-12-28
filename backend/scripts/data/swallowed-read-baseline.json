@@ -31,7 +31,7 @@
     },
     "backend/src/routes/auth.ts": {
       "reads": 0,
-      "catches": 3
+      "catches": 2
     },
     "backend/src/routes/projects.ts": {
       "reads": 0,
@@ -40,10 +40,6 @@
     "backend/src/routes/sales.ts": {
       "reads": 0,
       "catches": 2
-    },
-    "backend/src/routes/systemHealth.ts": {
-      "reads": 1,
-      "catches": 0
     },
     "backend/src/scm/lib/amendment-command.ts": {
       "reads": 2,
@@ -290,7 +286,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/inventory.ts": {
-      "reads": 9,
+      "reads": 8,
       "catches": 0
     },
     "backend/src/scm/routes/lorry-service-records.ts": {
@@ -510,6 +506,10 @@
       "catches": 1
     },
     "frontend/src/pages/Projects.tsx": {
+      "reads": 0,
+      "catches": 1
+    },
+    "frontend/src/pages/ResetPassword.tsx": {
       "reads": 0,
       "catches": 1
     },

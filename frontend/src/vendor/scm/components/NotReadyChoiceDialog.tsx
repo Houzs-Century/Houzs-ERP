@@ -13,14 +13,14 @@ const card: CSSProperties = {
 const title: CSSProperties = { fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 'var(--fs-18, 18px)', color: 'var(--c-ink)', margin: '0 0 var(--space-2)' };
 const text: CSSProperties = { fontFamily: 'var(--font-sans)', fontSize: 'var(--fs-13)', color: 'var(--c-ink)', lineHeight: 1.5, margin: '0 0 var(--space-3)' };
 const list: CSSProperties = { ...text, maxHeight: 260, overflowY: 'auto', border: '1px solid var(--line)', borderRadius: 'var(--radius-md)', padding: 'var(--space-2) var(--space-3)' };
-const muted: CSSProperties = { color: 'var(--c-ink-2, #666)' };
+const muted: CSSProperties = { color: 'var(--c-ink-2, var(--hz-dk-ink-muted, #666))' };
 const actions: CSSProperties = { display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', flexWrap: 'wrap', marginTop: 'var(--space-4)' };
 const btn: CSSProperties = {
   fontFamily: 'var(--font-button)', fontSize: 'var(--fs-13)', fontWeight: 700,
   padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-md)', cursor: 'pointer',
 };
 const ghost: CSSProperties = { ...btn, border: '1px solid var(--line)', background: 'var(--c-paper)', color: 'var(--c-ink)' };
-const danger: CSSProperties = { ...btn, border: '1px solid var(--c-danger, #c0392b)', background: 'var(--c-paper)', color: 'var(--c-danger, #c0392b)' };
+const danger: CSSProperties = { ...btn, border: '1px solid var(--c-danger, #c0392b)', background: 'var(--c-paper)', color: 'var(--c-danger, var(--hz-dk-err, #c0392b))' };
 const primary: CSSProperties = { ...btn, border: '1px solid var(--c-orange)', background: 'var(--c-orange)', color: '#fff' };
 
 export type NotReadyChoiceDialogProps = {

@@ -96,7 +96,7 @@ const newLine = (): EditLine => ({
 
 function InfoCell({ label, value }: { label: string; value: string | null | undefined }) {
   return (
-    <div>
+    <div className={value ? undefined : "max-md:!hidden"}>
       <div style={{ fontSize: 'var(--fs-11)', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--fg-muted)', marginBottom: 2 }}>{label}</div>
       <div style={{ color: value ? 'var(--fg)' : 'var(--fg-muted)' }}>{value || '—'}</div>
     </div>
@@ -762,7 +762,7 @@ export const PaymentVoucherDetail = () => {
             lines.length === 0 ? (
               <p style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-13)' }}>No lines.</p>
             ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-13)' }}>
+              <table className="max-sm:block max-sm:[&_thead]:hidden max-sm:[&_tbody]:block max-sm:[&_tr]:block max-sm:[&_tr]:py-1.5 max-sm:[&_td]:block max-sm:[&_td]:!py-0.5 max-sm:[&_td]:!text-left max-sm:[&_td[data-label]]:before:mr-2 max-sm:[&_td[data-label]]:before:text-ink-muted max-sm:[&_td[data-label]]:before:content-[attr(data-label)]" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-13)' }}>
                 <thead>
                   <tr style={{ textAlign: 'left', color: 'var(--fg-muted)', fontSize: 'var(--fs-11)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                     <th style={{ padding: '6px 8px' }}>#</th>
@@ -775,19 +775,19 @@ export const PaymentVoucherDetail = () => {
                 <tbody>
                   {lines.map((l, idx) => (
                     <tr key={l.id} style={{ borderTop: '1px solid var(--line)' }}>
-                      <td style={{ padding: '6px 8px', color: 'var(--fg-muted)' }}>{idx + 1}</td>
+                      <td data-label="Line" style={{ padding: '6px 8px', color: 'var(--fg-muted)' }}>{idx + 1}</td>
                       {/* A refund's one line debits the AR control; the customer it
                           is for rides beside the account, as the party does in the
                           journal (owner 2026-09-08: 看不到是谁 → 可以). */}
-                      <td style={{ padding: '6px 8px' }}>{accountLabel(l.debit_account_code)}{isRefundPv && pv.payee_name ? ` · ${pv.payee_name}` : ''}</td>
-                      <td style={{ padding: '6px 8px' }}>{l.description || '—'}</td>
+                      <td data-label="Account" style={{ padding: '6px 8px' }}>{accountLabel(l.debit_account_code)}{isRefundPv && pv.payee_name ? ` · ${pv.payee_name}` : ''}</td>
+                      <td data-label="For" style={{ padding: '6px 8px' }}>{l.description || '—'}</td>
                       {eventsAllowed && (
-                        <td style={{ padding: '6px 8px' }}>
+                        <td data-label="Event" style={{ padding: '6px 8px' }}>
                           <PvLineEventCell lineId={String(l.id)} projectId={l.project_id == null ? null : Number(l.project_id)}
                             labels={eventLabelsQ.data} around={pv.voucher_date ?? null} canChange={canWrite && pv.status !== 'CANCELLED'} />
                         </td>
                       )}
-                      <td style={{ padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--font-mono)' }}>{fmtRm(Number(l.amount_sen ?? 0), currency)}</td>
+                      <td data-label="Amount" style={{ padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--font-mono)' }}>{fmtRm(Number(l.amount_sen ?? 0), currency)}</td>
                     </tr>
                   ))}
                 </tbody>

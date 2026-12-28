@@ -106,6 +106,7 @@ import { deferMrpSnapshotRefresh } from '../lib/mrp-snapshot';
 import { grnLineNetReceived } from '../lib/po-net-received';
 import { yymmFor } from '../../services/documentRefs';
 import { mrpPlanStaleRefusal, settleFromSosForMrp } from '../lib/mrp-plan-freshness';
+import { assertWarehouseInCompany } from '../lib/ref-in-company';
 
 
 async function loadSupplierSofaCombos(
@@ -863,6 +864,11 @@ export const createMfgPurchaseOrderHandler = async (c: any) => {
   const expectedAt = dateOrNull(body.expectedAt) ?? todayMyt();
   const purchaseLocationId = body.purchaseLocationId as string | undefined;
   if (!purchaseLocationId) return c.json({ error: 'purchase_location_id_required' }, 400);
+  {
+    const named = [purchaseLocationId, ...((body.items as Array<Record<string, unknown>> | undefined) ?? []).map((it) => it.warehouseId)];
+    const whCheck = await assertWarehouseInCompany(c.get('supabase'), named, activeCompanyId(c) ?? null);
+    if (!whCheck.ok) { markIdempotencyNoWrite(c); return c.json(whCheck.body, whCheck.status); }
+  }
 
   const headerD2 = dateOrNull(body.supplierDeliveryDate2);
   const headerD3 = dateOrNull(body.supplierDeliveryDate3);
@@ -1143,6 +1149,10 @@ export async function convertSosToPosCore(c: PoConvertContext): Promise<PoConver
 
   const expectedAtOverride = body.expectedAt;
   const purchaseLocationOverride = body.purchaseLocationId;
+  {
+    const whCheck = await assertWarehouseInCompany(supabase, purchaseLocationOverride, activeCompanyId(c) ?? null);
+    if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
+  }
 
   const { data: whRows } = await scopeToCompany(
     supabase.from('warehouses').select('id, code, name'),
@@ -1818,6 +1828,10 @@ mfgPurchaseOrders.patch('/:id', async (c) => {
   for (const [from, to] of PO_AUDIT_FIELDS) {
     if (body[from] !== undefined) updates[to] = body[from];
   }
+  if (updates.purchase_location_id !== before.purchase_location_id) {
+    const whCheck = await assertWarehouseInCompany(sb, updates.purchase_location_id, co.companyId);
+    if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
+  }
 
   /* Tier-2 lock — FIELD-LEVEL (owner 2026-08-20, §8 GAP-1; po-identity-lock.ts):
      only GRN-inherited columns freeze once a GRN exists; dates + notes stay
@@ -2189,6 +2203,11 @@ mfgPurchaseOrders.post('/:id/items', async (c) => {
   const childLock = await poHasDownstream(sb, poId);
   if (childLock) return c.json(childLock, 409);
 
+  {
+    const whCheck = await assertWarehouseInCompany(sb, it.warehouseId, co.companyId);
+    if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
+  }
+
   const addGroupOf = await skuCategoryResolver(sb, [{ materialKind: it.materialKind ?? 'mfg_product', itemCode: it.itemCode }], co.companyId ?? null);
   const parsedLine = parseLineNumbers({
     qty: { value: it.qty, fallback: 1 },
@@ -2327,6 +2346,10 @@ mfgPurchaseOrders.patch('/:id/items/:itemId', async (c) => {
     } catch { }
   }
 
+  if (it.warehouseId !== prev.warehouse_id) {
+    const whCheck = await assertWarehouseInCompany(sb, it.warehouseId, co.companyId);
+    if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
+  }
   const editedGroup = await editedLineGroup(sb, co.companyId ?? null, prev, it);
   if (editedGroup !== undefined) it.itemGroup = editedGroup;
   const updates: Record<string, unknown> = {

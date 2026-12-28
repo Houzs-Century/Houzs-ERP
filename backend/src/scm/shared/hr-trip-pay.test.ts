@@ -155,6 +155,7 @@ describe("computeTripPay", () => {
       eventType: null,
       localTotalSen: sen,
       allowanceOverrideSen: null,
+      overnightOverrideSen: null,
       state: "Selangor",
       postcode: "",
       lorryPlate: "",

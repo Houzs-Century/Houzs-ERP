@@ -48,16 +48,16 @@ import "./mobile.css";
 
 const chipBase: React.CSSProperties = {
   fontFamily: "monospace", fontSize: 11, fontWeight: 700, color: "var(--hz-c-primary-ink)",
-  background: "var(--hz-dk-surface-2, #eef3f1)", border: "1px solid #d7e2de", borderRadius: 5, padding: "1px 6px",
+  background: "var(--hz-dk-surface-2, #eef3f1)", border: "1px solid var(--hz-dk-border, #d7e2de)", borderRadius: 5, padding: "1px 6px",
 };
 const mutedChip: React.CSSProperties = {
-  ...chipBase, color: "#5c6357", background: "var(--hz-c-surface-2)", border: "1px solid #d9ded4",
+  ...chipBase, color: "var(--hz-dk-ink-muted, #5c6357)", background: "var(--hz-c-surface-2)", border: "1px solid var(--hz-dk-border, #d9ded4)",
 };
 const floatingChip: React.CSSProperties = {
-  ...mutedChip, background: "transparent", border: "1px dashed #b6c6c0",
+  ...mutedChip, background: "transparent", border: "1px dashed var(--hz-dk-primary-line, #b6c6c0)",
 };
 const goodsChip: React.CSSProperties = {
-  ...mutedChip, color: "var(--hz-c-ink)", border: "1px solid #0d9488",
+  ...mutedChip, color: "var(--hz-c-ink)", border: "1px solid var(--hz-dk-primary, #0d9488)",
 };
 
 const eyebrowStyle: React.CSSProperties = {
@@ -96,9 +96,9 @@ function MapCard({ card, nav, onClose }: { card: MobileMapCard; nav?: FlowNav; o
         {card.label}{card.floating ? " ~" : ""}
         {open && <span style={{ color: "var(--hz-c-primary)", fontWeight: 600, marginLeft: 6 }}>{"›"}</span>}
       </div>
-      {facts && <div data-testid="map-card-facts" style={{ fontSize: 11, color: "var(--hz-c-ink-soft)", marginTop: 2 }}>{facts}</div>}
+      {facts && <div data-testid="map-card-facts" style={{ fontSize: 11, color: "var(--hz-dk-ink-muted, var(--hz-c-ink-soft))", marginTop: 2 }}>{facts}</div>}
       {card.fromLabels.length > 0 && (
-        <div className="money" style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", marginTop: 2 }}>
+        <div className="money" style={{ fontSize: 10, color: "var(--hz-dk-ink-muted, var(--hz-c-ink-soft))", marginTop: 2 }}>
           From {card.fromLabels.join(", ")}{card.partial ? " · partial" : ""}
         </div>
       )}
@@ -141,7 +141,7 @@ function StockPathList({ rows, nav, onClose }: { rows: StockPathRow[]; nav?: Flo
       <div style={eyebrowStyle}>Stock path</div>
       <div style={{ background: "var(--hz-c-surface)", border: "1px solid var(--hz-c-border-subtle)", borderRadius: 12, padding: "4px 12px" }}>
         {rows.map((r) => (
-          <div key={r.key} style={{ padding: "8px 0", borderBottom: "1px solid #f0f2ee" }}>
+          <div key={r.key} style={{ padding: "8px 0", borderBottom: "1px solid var(--hz-dk-border-subtle, #f0f2ee)" }}>
             <div style={{ fontSize: 10.5, color: "var(--hz-c-ink-soft)", marginBottom: 4, wordBreak: "break-word" }}>{r.itemCode} x {r.qty}</div>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
               {r.steps.map((st, i) => {
@@ -149,7 +149,7 @@ function StockPathList({ rows, nav, onClose }: { rows: StockPathRow[]; nav?: Flo
                 const open = target && nav && nav.can(target) ? () => { onClose(); nav.open(target); } : undefined;
                 return (
                   <span key={`${st.type}-${st.label}-${i}`} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    {i > 0 && <span style={{ color: "#b3b8ac", fontSize: 10 }}>{"▸"}</span>}
+                    {i > 0 && <span style={{ color: "var(--hz-dk-ink-soft, #b3b8ac)", fontSize: 10 }}>{"▸"}</span>}
                     <span
                       onClick={open}
                       role={open ? "button" : undefined}
@@ -161,7 +161,7 @@ function StockPathList({ rows, nav, onClose }: { rows: StockPathRow[]; nav?: Flo
                   </span>
                 );
               })}
-              <span style={{ color: "#b3b8ac", fontSize: 10 }}>{"▸"}</span>
+              <span style={{ color: "var(--hz-dk-ink-soft, #b3b8ac)", fontSize: 10 }}>{"▸"}</span>
               <span style={goodsChip}>{r.doLabel}</span>
             </div>
           </div>
@@ -227,7 +227,7 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
           <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-soft)", textAlign: "center", padding: "26px 0" }}>Loading map{"…"}</div>
         )}
         {!!flowQ.isError && !flowQ.isLoading && (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--red-bg, var(--hz-c-err-bg))", border: "1px solid #e6cccc", borderRadius: 12, padding: "11px 13px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "var(--red-bg, var(--hz-c-err-bg))", border: "1px solid var(--hz-dk-err-line, #e6cccc)", borderRadius: 12, padding: "11px 13px" }}>
             <span style={{ fontSize: 12, color: "var(--red, var(--hz-c-err))", fontWeight: 600 }}>Couldn't load the relationship map</span>
             <button onClick={() => flowQ.refetch()} style={{ border: "none", background: "transparent", color: "var(--red, var(--hz-c-err))", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Retry</button>
           </div>
@@ -275,7 +275,7 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
                       ? () => { onClose(); nav.open(p.soNav!); }
                       : undefined;
                     return (
-                      <div key={`${p.identity}-${p.soDocNo}-${p.poLabel}-${p.via ?? ""}`} style={{ padding: "8px 0", borderBottom: "1px solid #f0f2ee" }}>
+                      <div key={`${p.identity}-${p.soDocNo}-${p.poLabel}-${p.via ?? ""}`} style={{ padding: "8px 0", borderBottom: "1px solid var(--hz-dk-border-subtle, #f0f2ee)" }}>
                         <div className={floating ? "animate-pulse" : undefined} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
                           <span
                             onClick={soOpen}
@@ -285,7 +285,7 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
                           >
                             {p.soDocNo}{floating ? " ~" : ""}
                           </span>
-                          <span style={{ color: "#b3b8ac", fontSize: 10 }}>{"▸"}</span>
+                          <span style={{ color: "var(--hz-dk-ink-soft, #b3b8ac)", fontSize: 10 }}>{"▸"}</span>
                           <span style={chip} title={title}>{p.poLabel}</span>
                         </div>
                         <div style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", marginTop: 3, lineHeight: 1.4 }}>{title}</div>
@@ -321,16 +321,16 @@ export function MobileRelationshipMap({ type, id, label, onClose, nav }: {
             )}
 
             <div style={{ display: "flex", flexDirection: "column", gap: 5, padding: "2px 2px 0" }}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 10.5, color: "#5c6357" }}>
-                <span style={{ width: 18, height: 0, borderTop: "3px solid #b3b8ac", flex: "none" }} />
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 10.5, color: "var(--hz-dk-ink-muted, #5c6357)" }}>
+                <span style={{ width: 18, height: 0, borderTop: "3px solid var(--hz-dk-border, #b3b8ac)", flex: "none" }} />
                 {CHAIN_LEGEND}
               </span>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 10.5, color: "#5c6357" }}>
-                <span style={{ width: 18, height: 0, borderTop: "3px solid #d9ded4", flex: "none" }} />
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 10.5, color: "var(--hz-dk-ink-muted, #5c6357)" }}>
+                <span style={{ width: 18, height: 0, borderTop: "3px solid var(--hz-dk-border, #d9ded4)", flex: "none" }} />
                 {PROVENANCE_LEGEND}
               </span>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 10.5, color: "#5c6357" }}>
-                <span style={{ width: 18, height: 0, borderTop: "3px dashed #b6c6c0", flex: "none" }} />
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 10.5, color: "var(--hz-dk-ink-muted, #5c6357)" }}>
+                <span style={{ width: 18, height: 0, borderTop: "3px dashed var(--hz-dk-primary-line, #b6c6c0)", flex: "none" }} />
                 {FLOATING_LEGEND}
               </span>
             </div>

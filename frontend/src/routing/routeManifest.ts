@@ -9,6 +9,7 @@
 
 export const STAFF_ROUTE_PATTERNS = [
   "/",
+  "/overview",
   "/assr",
   "/assr/:id",
   "/sales",
@@ -122,6 +123,7 @@ export const STAFF_ROUTE_PATTERNS = [
   "/scm/hr/commission",
   "/scm/hr/settings",
   "/hr/employees",
+  "/my-requests",
   "/scm/purchase-returns",
   "/scm/purchase-returns/new",
   "/scm/purchase-returns/:id",

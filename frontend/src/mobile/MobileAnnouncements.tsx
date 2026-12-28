@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "../lib/unsavedWork";
+import { useMayReadMembers } from "../hooks/peopleReads";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { uploadAnnouncementAttachment } from "../lib/announcementAttachmentUpload";
@@ -17,6 +19,7 @@ import {
 import { MobileVirtualList } from "./MobileVirtualList";
 import { AnnouncementRichBody } from "../components/AnnouncementRichBody";
 import { CATEGORY_META, docTypeForCategory, readCategory, requiresAcknowledgement } from "../components/announcementCategory";
+import { useTodoCount } from "../hooks/useTodoCount";
 import { AnnouncementRichEditor } from "../components/AnnouncementRichEditor";
 import { richTextToPlain } from "../lib/announcementRichText";
 import { useIdempotencyKey } from "../lib/idempotency";
@@ -37,6 +40,7 @@ import {
   useMobileLang,
   useT,
 } from "./mobileI18n";
+import { FullPageButton } from "./FullPageButton";
 import "./mobile.css";
 
 
@@ -72,9 +76,9 @@ type Announcement = {
 };
 
 const APPROVAL_CHIP: Record<"DRAFT" | "PENDING_APPROVAL" | "REJECTED", { label: string; bg: string; fg: string }> = {
-  DRAFT: { label: "Draft", bg: "#eceee9", fg: "#767b6e" },
-  PENDING_APPROVAL: { label: "Pending approval", bg: "#fff1d6", fg: "#8a5a00" },
-  REJECTED: { label: "Rejected", bg: "#fbe4e1", fg: "#a3271b" },
+  DRAFT: { label: "Draft", bg: "var(--hz-dk-surface-dim, #eceee9)", fg: "var(--hz-dk-ink-muted, #767b6e)" },
+  PENDING_APPROVAL: { label: "Pending approval", bg: "var(--hz-dk-warning-bg, #fff1d6)", fg: "var(--hz-dk-warning-text, #8a5a00)" },
+  REJECTED: { label: "Rejected", bg: "var(--hz-dk-err-bg, #fbe4e1)", fg: "var(--hz-dk-err, #a3271b)" },
 };
 function ApprovalChip({ ann }: { ann: Announcement }) {
   if (ann.voidedAt) return <span className="spill" style={{ background: "var(--hz-dk-surface-2, #eceee9)", color: "var(--hz-c-ink-muted)", textDecoration: "line-through" }}>Voided</span>;
@@ -114,19 +118,19 @@ const CATEGORY_LABEL: Record<string, string> = {
 };
 
 const CAT_COLOR: Record<string, string> = {
-  General: "#475569",
-  HR: "#7a5c86",
-  Operations: "#0e7490",
-  Sales: "#15803d",
-  Policy: "#b45309",
-  Management: "#a16a2e",
-  Warning: "#b45309",
-  SOP: "#0e7490",
-  Learning: "#7a5c86",
+  General: "var(--hz-dk-learning, #475569)",
+  HR: "var(--hz-dk-learning, #7a5c86)",
+  Operations: "var(--hz-dk-primary, #0e7490)",
+  Sales: "var(--hz-dk-synced, #15803d)",
+  Policy: "var(--hz-dk-accent, #b45309)",
+  Management: "var(--hz-dk-accent, #a16a2e)",
+  Warning: "var(--hz-dk-accent, #b45309)",
+  SOP: "var(--hz-dk-primary, #0e7490)",
+  Learning: "var(--hz-dk-learning, #7a5c86)",
 };
 
 const catLabel = (a: Announcement) => CATEGORY_LABEL[a.category] ?? a.category ?? "General";
-const catColor = (a: Announcement) => CAT_COLOR[catLabel(a)] ?? "#475569";
+const catColor = (a: Announcement) => CAT_COLOR[catLabel(a)] ?? "var(--hz-dk-learning, #475569)";
 
 const dm = (d: string | null | undefined) => formatDate(d);
 
@@ -135,7 +139,7 @@ const byLine = (a: Announcement) => a.createdByName?.trim() || "Management";
 function CatChip({ ann }: { ann: Announcement }) {
   const col = catColor(ann);
   return (
-    <span className="spill" style={{ background: `${col}1f`, color: col }}>
+    <span className="spill" style={{ background: `color-mix(in srgb, ${col} 12%, transparent)`, color: col }}>
       {catLabel(ann)}
     </span>
   );
@@ -163,7 +167,7 @@ function companyScopeLabel(ids: number[] | undefined, companies: Company[]): str
 function CompanyChip({ ann, companies }: { ann: Announcement; companies: Company[] }) {
   if (companies.length <= 1) return null;
   return (
-    <span className="spill" style={{ background: "var(--hz-dk-surface-2, #eef1ec)", color: "#556052" }}>
+    <span className="spill" style={{ background: "var(--hz-dk-surface-2, #eef1ec)", color: "var(--hz-dk-ink-secondary, #556052)" }}>
       {companyScopeLabel(ann.targetCompanyIds, companies)}
     </span>
   );
@@ -243,11 +247,11 @@ function Receipts({ ann }: { ann: Announcement }) {
           <div style={{ width: `${pct}%`, height: "100%", background: "#2f8a5b", borderRadius: 6 }} />
         </div>
         {rows.map((p) => (
-          <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 0", borderTop: "1px solid #eceee9" }}>
+          <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 0", borderTop: "1px solid var(--hz-dk-border-subtle, #eceee9)" }}>
             <span style={{ flex: 1, fontSize: 12.5, color: "var(--hz-c-ink)" }}>{p.name}</span>
             {p.read ? (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 600, color: "var(--hz-c-synced)" }}>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2f8a5b" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-synced, #2f8a5b)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
                 Read
               </span>
             ) : (
@@ -295,7 +299,11 @@ const BUCKETS: Array<{ value: Bucket; label: string }> = [
   { value: "USER", label: "People" },
 ];
 
-export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
+export function MobileAnnouncements({ onBack, initialOpenId, onOpenNotifications }: {
+  onBack: () => void;
+  initialOpenId: string | null;
+  onOpenNotifications: () => void;
+}) {
   const { can, user } = useAuth();
   const lang = useMobileLang();
   // A Sales Director may compose (owner rule 2026-07-15) even without the
@@ -310,11 +318,11 @@ export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
   const seesLedger = canCreate || canApprove;
   const qc = useQueryClient();
 
-  const [view, setView] = useState<"list" | "detail" | "compose" | "notifications">("list");
+  const [view, setView] = useState<"list" | "detail" | "compose">(initialOpenId ? "detail" : "list");
   const [filter, setFilter] = useState<"pending" | "all" | "sop">("all");
   const [ackingId, setAckingId] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [openFrom, setOpenFrom] = useState<"list" | "notifications">("list");
+  const [openId, setOpenId] = useState<string | null>(initialOpenId);
+  const todoCount = useTodoCount().total;
 
   const { data, isLoading, error } = useQuery({
     // Human-authored posts only — the persistent list mirrors the desktop
@@ -330,15 +338,6 @@ export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
     enabled: seesLedger,
     staleTime: 30_000,
   });
-  // System notices (scan / service-case) — the ACTIONABLE per-user notices the
-  // list above excludes. Surfaced via the header bell so they still reach phone
-  // users (owner 2026-07-20 B2). Same /banner shape + ack model as the list.
-  const systemQ = useQuery({
-    queryKey: announcementFeedKey("system"),
-    queryFn: () => api.get<BannerResponse>("/api/announcements/banner?scope=system"),
-    staleTime: 30_000,
-  });
-
   const deptsQ = useQuery({
     queryKey: ["mobile-ann-depts"],
     queryFn: () => api.get<{ departments: Dept[] }>("/api/departments"),
@@ -353,10 +352,11 @@ export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
     staleTime: 5 * 60_000,
     retry: false,
   });
+  const mayReadMembers = useMayReadMembers();
   const usersQ = useQuery({
     queryKey: ["mobile-ann-users"],
     queryFn: () => api.get<{ users: UserRow[] }>("/api/users"),
-    enabled: canCreate,
+    enabled: canCreate && mayReadMembers,
     staleTime: 60_000,
     retry: false,
   });
@@ -371,7 +371,7 @@ export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
     depts: deptsQ.data?.departments ?? [],
     positions: positionsQ.data?.positions ?? [],
     users: (usersQ.data?.users ?? []).filter((u) => (u.status ?? "active") === "active"),
-    usersDenied: !!usersQ.error,
+    usersDenied: !mayReadMembers || !!usersQ.error,
     companies,
   };
 
@@ -379,20 +379,18 @@ export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
   const list = seesLedger ? (ledgerQ.data?.data ?? []) : readerList;
   const listLoading = seesLedger ? ledgerQ.isLoading : isLoading;
   const listError = seesLedger ? ledgerQ.error : error;
-  const systemList = systemQ.data?.data ?? [];
   const readerIds = useMemo(
     () => new Set(readerList.map((a) => a.id)),
     [readerList],
   );
   const [localAcked, setLocalAcked] = useState<Set<string>>(new Set());
   const ackedIds = useMemo(() => {
-    const s = new Set<string>([...(data?.ackedIds ?? []), ...(systemQ.data?.ackedIds ?? [])]);
+    const s = new Set<string>(data?.ackedIds ?? []);
     for (const id of localAcked) s.add(id);
     return s;
-  }, [data?.ackedIds, systemQ.data?.ackedIds, localAcked]);
-  const systemUnread = systemList.reduce((n, a) => (ackedIds.has(a.id) ? n : n + 1), 0);
+  }, [data?.ackedIds, localAcked]);
 
-  const open = [...list, ...systemList].find((a) => a.id === openId) ?? null;
+  const open = [...list, ...readerList].find((a) => a.id === openId) ?? null;
 
   const isPendingForMe = (a: Announcement) =>
     readerIds.has(a.id) && !ackedIds.has(a.id) && requiresAcknowledgement({ category: readCategory(a.category), requireAck: a.requireAck ?? null });
@@ -427,6 +425,8 @@ export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
     qc.invalidateQueries({ queryKey: ["announcement-acks", id] });
   };
 
+  const leaveDetail = () => (initialOpenId ? onBack() : setView("list"));
+
   if (view === "compose" && canCreate) {
     return (
       <Compose
@@ -452,59 +452,9 @@ export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
         acked={ackedIds.has(open.id)}
         onAcked={() => markAcked(open.id)}
         onChanged={refreshFeeds}
-        onRemoved={() => { refreshFeeds(); setOpenId(null); setView(openFrom); }}
-        onBack={() => setView(openFrom)}
+        onRemoved={() => { refreshFeeds(); setOpenId(null); leaveDetail(); }}
+        onBack={leaveDetail}
       />
-    );
-  }
-
-  if (view === "notifications") {
-    return (
-      <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
-        <header className="hdr">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 9 }}>
-            <span onClick={() => setView("list")} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-primary)", cursor: "pointer" }}>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
-              Announcements
-            </span>
-            <span />
-          </div>
-          <div className="scr-title">Notifications</div>
-        </header>
-        <div className="scroll hz-scroll" style={{ padding: 12, paddingBottom: 120 }}>
-          {systemQ.isLoading && <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
-          {systemQ.error && <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>Couldn't load notifications. Pull to retry.</div>}
-          {!systemQ.isLoading && !systemQ.error && (
-            systemList.length > 0 ? (
-              <MobileVirtualList
-                items={systemList}
-                getKey={(a) => a.id}
-                estimateHeight={72}
-                gap={9}
-                renderItem={(a) => (
-                  <NoticeCard
-                    a={a}
-                    unread={!ackedIds.has(a.id)}
-                    showStatus={false}
-                    lang={lang}
-                    companies={companies}
-                    onOpen={() => {
-                      setOpenId(a.id);
-                      setOpenFrom("notifications");
-                      setView("detail");
-                    }}
-                  />
-                )}
-              />
-            ) : (
-              <div className="empty">
-                <div className="empty-t">You're all caught up</div>
-                <div className="empty-s">New service cases and scan results appear here.</div>
-              </div>
-            )
-          )}
-        </div>
-      </div>
     );
   }
 
@@ -512,23 +462,22 @@ export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
     <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
       <header className="hdr">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 9 }}>
-          {onBack ? (
-            <span onClick={onBack} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-primary)", cursor: "pointer" }}>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
-              Menu
-            </span>
-          ) : <span />}
+          <span onClick={onBack} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-primary)", cursor: "pointer" }}>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h18M3 18h18" /></svg>
+            Menu
+          </span>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <FullPageButton />
             <button
-              onClick={() => setView("notifications")}
-              aria-label={systemUnread > 0 ? `Notifications, ${systemUnread} unread` : "Notifications"}
+              onClick={onOpenNotifications}
+              aria-label={todoCount > 0 ? `Notifications, ${todoCount} to do` : "Notifications"}
               className="tinybtn"
               style={{ position: "relative", background: "var(--hz-c-surface)", display: "flex", alignItems: "center", justifyContent: "center", padding: "6px 9px" }}
             >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#16695f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></svg>
-              {systemUnread > 0 && (
-                <span style={{ position: "absolute", top: -5, right: -5, minWidth: 16, height: 16, padding: "0 4px", borderRadius: 9, background: "var(--red)", color: "#fff", fontSize: 10, fontWeight: 800, lineHeight: "16px", textAlign: "center", boxSizing: "border-box" }}>
-                  {systemUnread > 9 ? "9+" : systemUnread}
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-primary, #16695f)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></svg>
+              {todoCount > 0 && (
+                <span style={{ position: "absolute", top: -5, right: -5, minWidth: 16, height: 16, padding: "0 4px", borderRadius: 9, background: "#b23a3a", color: "#fff", fontSize: 10, fontWeight: 800, lineHeight: "16px", textAlign: "center", boxSizing: "border-box" }}>
+                  {todoCount > 9 ? "9+" : todoCount}
                 </span>
               )}
             </button>
@@ -543,7 +492,7 @@ export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div className="scr-title">Announcements</div>
           {pendingCount > 0 && (
-            <span aria-label={`${pendingCount} pending`} style={{ borderRadius: 999, background: "var(--red)", color: "#fff", padding: "2px 9px", fontSize: 11, fontWeight: 700 }}>
+            <span aria-label={`${pendingCount} pending`} style={{ borderRadius: 999, background: "#b23a3a", color: "#fff", padding: "2px 9px", fontSize: 11, fontWeight: 700 }}>
               {pendingCount}
             </span>
           )}
@@ -585,7 +534,7 @@ export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
 
       <div className="scroll hz-scroll" style={{ padding: 12, paddingBottom: 120 }}>
         {listLoading && <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
-        {listError && <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>Couldn't load announcements. Pull to retry.</div>}
+        {listError && <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>Couldn't load announcements. Pull down to try again.</div>}
         {!listLoading && !listError && (
           <>
             {shownList.length > 0 && (
@@ -603,7 +552,6 @@ export function MobileAnnouncements({ onBack }: { onBack?: () => void }) {
                     companies={companies}
                     onOpen={() => {
                       setOpenId(a.id);
-                      setOpenFrom("list");
                       setView("detail");
                     }}
                     inlineAck={
@@ -652,13 +600,13 @@ function NoticeCard({
   const col = catColor(a);
   return (
     <div
-      style={{ display: "flex", flexDirection: "column", gap: 10, background: "var(--hz-c-surface)", border: `1px solid ${unread ? "#bcdcd7" : "#e3e6e0"}`, borderLeft: inlineAck ? `3px solid ${col}` : undefined, borderRadius: 13, padding: "12px 13px", fontFamily: "inherit" }}
+      style={{ display: "flex", flexDirection: "column", gap: 10, background: "var(--hz-c-surface)", border: `1px solid ${unread ? "var(--hz-dk-primary-line, #bcdcd7)" : "var(--hz-dk-border, #e3e6e0)"}`, borderLeft: inlineAck ? `3px solid ${col}` : undefined, borderRadius: 13, padding: "12px 13px", fontFamily: "inherit" }}
     >
     <button
       onClick={onOpen}
       style={{ display: "flex", alignItems: "flex-start", gap: 11, width: "100%", textAlign: "left", background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit" }}
     >
-      <span style={{ width: 36, height: 36, flex: "none", borderRadius: 10, background: `${col}1f`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <span style={{ width: 36, height: 36, flex: "none", borderRadius: 10, background: `color-mix(in srgb, ${col} 12%, transparent)`, display: "flex", alignItems: "center", justifyContent: "center" }}>
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={col} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1Z" /><path d="M16 8a4 4 0 0 1 0 8" /></svg>
       </span>
       <span style={{ flex: 1, minWidth: 0 }}>
@@ -675,7 +623,7 @@ function NoticeCard({
         </span>
         {na > 0 && (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 6, fontSize: 10.5, color: "var(--hz-c-ink-soft)" }}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8 12 17a4 4 0 0 1-6-6l9-9a3 3 0 0 1 4 4l-9 9" /></svg>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-soft, #9aa093)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8 12 17a4 4 0 0 1-6-6l9-9a3 3 0 0 1 4 4l-9 9" /></svg>
             {na} attachment{na > 1 ? "s" : ""}
           </span>
         )}
@@ -687,7 +635,7 @@ function NoticeCard({
           type="button"
           onClick={inlineAck.onAck}
           disabled={inlineAck.acking}
-          style={{ flex: 1, height: 44, borderRadius: 10, border: "none", background: col, color: "#fff", fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: inlineAck.acking ? "default" : "pointer", opacity: inlineAck.acking ? 0.6 : 1 }}
+          style={{ flex: 1, height: 44, borderRadius: 10, border: "none", background: col, color: "var(--hz-dk-bg, #fff)", fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: inlineAck.acking ? "default" : "pointer", opacity: inlineAck.acking ? 0.6 : 1 }}
         >
           {inlineAck.acking ? "Marking…" : inlineAck.label}
         </button>
@@ -892,7 +840,7 @@ function Detail({
       <div className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 40 }}>
         <div id="ann-d-meta" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10, alignItems: "center" }}>
           <CatChip ann={ann} />
-          {ann.docType && ann.docType !== "ANN" && <span className="spill" style={{ background: "var(--hz-dk-surface-2, #eceee9)", color: "#4b5046" }}>{ann.docType}</span>}
+          {ann.docType && ann.docType !== "ANN" && <span className="spill" style={{ background: "var(--hz-dk-surface-2, #eceee9)", color: "var(--hz-dk-ink-secondary, #4b5046)" }}>{ann.docType}</span>}
           {(canManage || canApprove) && <ApprovalChip ann={ann} />}
           {canManage && approval === "APPROVED" && <StatusChip ann={ann} />}
           <CompanyChip ann={ann} companies={companies} />
@@ -903,7 +851,7 @@ function Detail({
           {ann.refNo ? `${ann.refNo} · ` : ""}Posted by {byLine(ann)}
         </div>
         {approval === "REJECTED" && ann.rejectReason && (canManage || canApprove) && (
-          <div style={{ fontSize: 12, color: "#a3271b", marginTop: 6 }}>Sent back: {ann.rejectReason}</div>
+          <div style={{ fontSize: 12, color: "var(--hz-dk-err, #a3271b)", marginTop: 6 }}>Sent back: {ann.rejectReason}</div>
         )}
         {ann.voidedAt && (canManage || canApprove) && (
           <div style={{ fontSize: 12, color: "var(--hz-c-ink-muted)", marginTop: 6 }}>Voided: {ann.voidReason ?? "no reason recorded"}</div>
@@ -918,7 +866,7 @@ function Detail({
         {loc.isTranslated && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 10.5, fontWeight: 700, color: "var(--hz-c-ink-muted)", background: "var(--hz-c-surface-2)", border: "1px solid var(--hz-c-border-subtle)", borderRadius: 999, padding: "4px 9px", lineHeight: 1.5 }}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#767b6e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 8 6 6" /><path d="m4 14 6-6 2-3" /><path d="M2 5h12" /><path d="M7 2h1" /><path d="m22 22-5-10-5 10" /><path d="M14 18h6" /></svg>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-ink-muted, #767b6e)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 8 6 6" /><path d="m4 14 6-6 2-3" /><path d="M2 5h12" /><path d="M7 2h1" /><path d="m22 22-5-10-5 10" /><path d="M14 18h6" /></svg>
               {t("ann.autoTranslated")}
             </span>
             <button
@@ -937,6 +885,9 @@ function Detail({
         )}
 
         <AnnouncementRichBody id="ann-d-body" html={shown.bodyHtml} text={shown.body} annId={ann.id} style={{ fontSize: 13.5, lineHeight: 1.7, color: "var(--hz-c-ink-secondary)", marginTop: 14 }} />
+        {ann.source === "ai_brief" && (
+          <a href="/ai-connector?brief=1" style={{ display: "inline-block", marginTop: 14, fontSize: 13.5, fontWeight: 700 }}>Show my brief</a>
+        )}
         <div id="ann-d-atts" style={{ marginTop: 16 }}>
           <Attachments ann={ann} />
         </div>
@@ -1067,6 +1018,7 @@ function Compose({
   const [body, setBody] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  useUnsavedWork(files.length > 0);
   const [photoLayout, setPhotoLayout] = useState<PhotoLayout | "">("");
   const [videoLayout, setVideoLayout] = useState<VideoLayout>("1x1");
   const [saving, setSaving] = useState(false);
@@ -1213,8 +1165,8 @@ function Compose({
       </header>
 
       <div className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 40 }}>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 9, background: "var(--hz-c-accent-soft)", border: "1px solid #e8dcc5", borderRadius: 11, padding: "10px 11px", marginBottom: 14 }}>
-          <svg width="15" height="15" style={{ flex: "none", marginTop: 1 }} viewBox="0 0 24 24" fill="none" stroke="#a16a2e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6Z" /></svg>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 9, background: "var(--hz-c-accent-soft)", border: "1px solid var(--hz-dk-warning-line, #e8dcc5)", borderRadius: 11, padding: "10px 11px", marginBottom: 14 }}>
+          <svg width="15" height="15" style={{ flex: "none", marginTop: 1 }} viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-accent, #a16a2e)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6Z" /></svg>
           <div style={{ fontSize: 11, color: "var(--hz-c-accent-ink)", lineHeight: 1.5 }}>
             <b>Publishing rights:</b> Management, HR &amp; department leads. You're posting as <b>{poster}</b>. Every notice goes live only once an approver signs it off.
           </div>
@@ -1261,7 +1213,7 @@ function Compose({
           </label>
         </div>
         {(nextRefNo || nextReason) && (
-          <div style={{ fontSize: 11.5, color: "#5b6159", margin: "0 2px 12px", lineHeight: 1.45 }} data-testid="ref-no-preview">
+          <div style={{ fontSize: 11.5, color: "var(--hz-dk-ink-muted, #5b6159)", margin: "0 2px 12px", lineHeight: 1.45 }} data-testid="ref-no-preview">
             {nextRefNo ? (
               <>Number on approval: <b style={{ fontFamily: "ui-monospace, SFMono-Regular, monospace", color: "var(--ink)" }}>{nextRefNo}</b></>
             ) : (
@@ -1472,7 +1424,7 @@ function PickerBox({ empty, children }: { empty: string | null; children: React.
 
 function CheckRow({ label, sub, checked, onToggle }: { label: string; sub?: string; checked: boolean; onToggle: () => void }) {
   return (
-    <label style={{ display: "flex", alignItems: "center", gap: 11, padding: "10px 12px", cursor: "pointer", borderTop: "1px solid #eceee9" }}>
+    <label style={{ display: "flex", alignItems: "center", gap: 11, padding: "10px 12px", cursor: "pointer", borderTop: "1px solid var(--hz-dk-border-subtle, #eceee9)" }}>
       <input type="checkbox" checked={checked} onChange={onToggle} style={{ width: 18, height: 18, accentColor: "var(--brand)", flex: "none" }} />
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>

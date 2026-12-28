@@ -40,6 +40,7 @@
 // writes nothing. Every UPDATE re-asserts the Model it moves a code from, so a row
 // changed in between rolls that Model's transaction back.
 
+import "./lib/public-log-guard.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

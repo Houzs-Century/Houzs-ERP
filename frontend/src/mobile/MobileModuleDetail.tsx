@@ -108,11 +108,11 @@ function CancelledRibbon({ header }: { header: any }) {
     <div
       style={{
         display: "flex", alignItems: "center", gap: 7, marginBottom: 13, padding: "9px 12px",
-        background: "var(--hz-c-err-bg)", border: "1px solid #f0d4d4", borderRadius: 11,
+        background: "var(--hz-c-err-bg)", border: "1px solid var(--hz-dk-err-line, #f0d4d4)", borderRadius: 11,
         fontSize: 12, fontWeight: 700, color: "var(--hz-c-err)",
       }}
     >
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#b23a3a" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M15 9l-6 6M9 9l6 6" /></svg>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--hz-dk-err, #b23a3a)" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M15 9l-6 6M9 9l6 6" /></svg>
       <span>Cancelled{when !== "—" ? ` ${when}` : ""}</span>
     </div>
   );
@@ -123,9 +123,9 @@ function StatusPill({ status, statusDoc }: { status: unknown; statusDoc: StatusD
   if (!raw) return null;
   const p = phase(status);
   const map: Record<string, [string, string, string]> = {
-    live: ["#e1efed", "#0c3f39", "none"],
-    draft: ["#f4f6f3", "#767b6e", "1px solid #e3e6e0"],
-    cancelled: ["#f8eaea", "#b23a3a", "none"],
+    live: ["var(--hz-dk-primary-soft, #e1efed)", "var(--hz-dk-primary-ink, #0c3f39)", "none"],
+    draft: ["var(--hz-dk-surface-2, #f4f6f3)", "var(--hz-dk-ink-muted, #767b6e)", "1px solid var(--hz-dk-border, #e3e6e0)"],
+    cancelled: ["var(--hz-dk-err-bg, #f8eaea)", "var(--hz-dk-err, #b23a3a)", "none"],
   };
   const [bg, fg, border] = map[p];
   /* Word from status-pill.ts; title-casing the stored value made a LOADED delivery order read "Loaded"
@@ -217,7 +217,7 @@ function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, source
         <SourcePosRowMobile pos={sourcePos} adj={sourceAdj} chains={sourceChains} nav={nav} label="Source" showEmpty />
       )}
       {sourceState != null && ((racks?.length ?? 0) > 0 || sourceState === "worked_out") && (
-        <div style={{ flexBasis: "100%", fontSize: 10.5, color: "#7d8476", marginTop: 3 }}>
+        <div style={{ flexBasis: "100%", fontSize: 10.5, color: "var(--hz-dk-ink-muted, #7d8476)", marginTop: 3 }}>
           {(racks?.length ?? 0) > 0 ? `${rackHeading("Rack", Boolean(rackSuggested))}: ${shortRackLabels(racks).join(", ")}` : "Rack: —"}
           {sourceState === "locked" ? " · locked at dispatch" : <i> · worked out</i>}
         </div>
@@ -240,7 +240,7 @@ function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, source
                 title={stock
                   ? `${subNo} — ${a.qty} of this line bought for stock (no customer)`
                   : `${subNo} — ${a.qty} of this line bought for ${a.so_doc_no}. Procurement provenance, not the live assignment.`}
-                style={{ fontFamily: "monospace", fontSize: 10.5, fontWeight: 700, color: "#5c6357", background: stock ? "transparent" : "var(--hz-c-surface-2)", border: stock ? "1px dashed #b6c6c0" : "1px solid #d9ded4", borderRadius: 5, padding: "1px 6px" }}
+                style={{ fontFamily: "monospace", fontSize: 10.5, fontWeight: 700, color: "var(--hz-dk-ink-muted, #5c6357)", background: stock ? "transparent" : "var(--hz-c-surface-2)", border: stock ? "1px dashed var(--hz-dk-primary-line, #b6c6c0)" : "1px solid var(--hz-dk-border, #d9ded4)", borderRadius: 5, padding: "1px 6px" }}
               >
                 {subNo}{" -> "}{a.so_doc_no ?? "STOCK"} (qty {a.qty})
               </span>
@@ -264,6 +264,7 @@ function DetailHeader({ eyebrow, title, subtitle, status, statusDoc, onBack, onE
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <StatusPill status={status} statusDoc={statusDoc} />
+          <FullPageButton />
           {onMap && (
             <button className="tinybtn" onClick={onMap} style={{ background: "var(--hz-c-surface-2)", border: "1px solid var(--line2)", color: "var(--ink)" }}>
               Map
@@ -367,10 +368,10 @@ const DOC_MODULES: Record<string, DocMap> = {
       const bal = siOutstandingSen(Number(h.total_sen ?? h.local_total_sen ?? 0), Number(h.paid_sen ?? 0), depositSen, creditSen);
       return [
         ["Total", money(h.total_sen ?? h.local_total_sen), "var(--ink)"],
-        ["Paid", money(h.paid_sen), "#2f8a5b"],
-        ...(depositSen > 0 ? [["SO deposit", money(depositSen), "#2f8a5b"] as [string, string, string]] : []),
-        ...(creditSen > 0 ? [["Credit notes", money(creditSen), "#2f8a5b"] as [string, string, string]] : []),
-        ["Balance", money(bal), bal > 0 ? "#a16a2e" : "var(--ink)"],
+        ["Paid", money(h.paid_sen), "var(--hz-dk-synced, #2f8a5b)"],
+        ...(depositSen > 0 ? [["SO deposit", money(depositSen), "var(--hz-dk-synced, #2f8a5b)"] as [string, string, string]] : []),
+        ...(creditSen > 0 ? [["Credit notes", money(creditSen), "var(--hz-dk-synced, #2f8a5b)"] as [string, string, string]] : []),
+        ["Balance", money(bal), bal > 0 ? "var(--hz-dk-accent, #a16a2e)" : "var(--ink)"],
       ];
     },
     /* Item CODE first, then the variant subtitle; description dropped (owner 2026-07-24) — the shared order-line rule
@@ -417,7 +418,7 @@ const DOC_MODULES: Record<string, DocMap> = {
     ],
     stats: (h) => [
       ["Subtotal", money(h.subtotal_sen), "var(--ink)"],
-      ["Tax", money(h.tax_sen), "#767b6e"],
+      ["Tax", money(h.tax_sen), "var(--hz-dk-ink-muted, #767b6e)"],
       ["Total", money(h.total_sen), "var(--ink)"],
     ],
     notice: (h) => (h.status === "DRAFT" && s(h.notes).trim() ? s(h.notes).trim() : null),
@@ -448,7 +449,7 @@ const DOC_MODULES: Record<string, DocMap> = {
     ],
     stats: (h) => [
       ["Subtotal", money(h.subtotal_sen), "var(--ink)"],
-      ["Tax", money(h.tax_sen), "#767b6e"],
+      ["Tax", money(h.tax_sen), "var(--hz-dk-ink-muted, #767b6e)"],
       ["Total", money(h.total_sen), "var(--ink)"],
     ],
     line: (it) => ({
@@ -501,8 +502,8 @@ const DOC_MODULES: Record<string, DocMap> = {
       const bal = Math.max(0, (Number.isFinite(totalSen) ? totalSen : 0) - (Number.isFinite(paidSen) ? paidSen : 0));
       return [
         ["Total", money(h.total_sen), "var(--ink)"],
-        ["Paid", money(h.paid_sen), "#2f8a5b"],
-        ["Balance", money(bal), bal > 0 ? "#a16a2e" : "var(--ink)"],
+        ["Paid", money(h.paid_sen), "var(--hz-dk-synced, #2f8a5b)"],
+        ["Balance", money(bal), bal > 0 ? "var(--hz-dk-accent, #a16a2e)" : "var(--ink)"],
       ];
     },
     line: (it) => {
@@ -627,7 +628,7 @@ const DOC_MODULES: Record<string, DocMap> = {
     ],
     stats: (h) => [
       ["Total", money(h.local_total_sen), "var(--ink)"],
-      ["Refund", money(h.refund_sen), "#a16a2e"],
+      ["Refund", money(h.refund_sen), "var(--hz-dk-accent, #a16a2e)"],
     ],
     line: (it) => {
       const { primary } = lineIdentity({
@@ -739,7 +740,7 @@ const DOC_MODULES: Record<string, DocMap> = {
     ],
     stats: (h) => [
       ["Total", money(h.local_total_sen), "var(--ink)"],
-      ["Refund", money(h.refund_sen), "#a16a2e"],
+      ["Refund", money(h.refund_sen), "var(--hz-dk-accent, #a16a2e)"],
     ],
     line: (it) => {
       const { primary } = lineIdentity({
@@ -776,7 +777,7 @@ const DOC_MODULES: Record<string, DocMap> = {
     ],
     stats: (h) => [
       ["Subtotal", money(h.subtotal_sen), "var(--ink)"],
-      ["Tax", money(h.tax_sen), "#767b6e"],
+      ["Tax", money(h.tax_sen), "var(--hz-dk-ink-muted, #767b6e)"],
       ["Total", money(h.total_sen), "var(--ink)"],
     ],
     line: (it) => {
@@ -819,7 +820,7 @@ const DOC_MODULES: Record<string, DocMap> = {
     ],
     stats: (h) => [
       ["Subtotal", money(h.subtotal_sen), "var(--ink)"],
-      ["Tax", money(h.tax_sen), "#767b6e"],
+      ["Tax", money(h.tax_sen), "var(--hz-dk-ink-muted, #767b6e)"],
       ["Total", money(h.total_sen), "var(--ink)"],
     ],
     line: (it) => {
@@ -1065,7 +1066,7 @@ function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate
 function actSkin(variant: ActVariant, disabled: boolean): React.CSSProperties {
   const skin: React.CSSProperties =
     variant === "solid" ? { background: "var(--hz-c-primary)", color: "#fff", border: "none" }
-    : variant === "danger" ? { background: "var(--hz-c-surface)", color: "var(--hz-c-err)", border: "1.5px solid #f0d4d4" }
+    : variant === "danger" ? { background: "var(--hz-c-surface)", color: "var(--hz-c-err)", border: "1.5px solid var(--hz-dk-err-line, #f0d4d4)" }
     : { background: "var(--hz-c-surface)", color: "var(--hz-c-primary)", border: "1.5px solid var(--hz-c-primary)" };
   return { flex: 1, padding: 12, borderRadius: 11, fontSize: 13.5, whiteSpace: "nowrap", ...skin, opacity: disabled ? 0.55 : 1 };
 }
@@ -1115,8 +1116,8 @@ function PaymentSheet({ id, header, onClose, onDone }: {
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 14 }}>
           <Stat label="Total" value={money(total)} color="var(--ink)" />
-          <Stat label="Paid" value={money(paid)} color="#2f8a5b" />
-          <Stat label="Balance" value={money(balance)} color={balance > 0 ? "#a16a2e" : "var(--ink)"} />
+          <Stat label="Paid" value={money(paid)} color="var(--hz-dk-synced, #2f8a5b)" />
+          <Stat label="Balance" value={money(balance)} color={balance > 0 ? "var(--hz-dk-accent, #a16a2e)" : "var(--ink)"} />
         </div>
 
         <div style={{ marginBottom: 12 }}>
@@ -1255,7 +1256,7 @@ function DocActionFooter({ moduleKey, id, header, invalidate, onPOD, onDeleted }
       )}
       <footer className="actbar" style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
         {footNote && (
-          <p style={{ margin: "0 0 8px", fontSize: 11.5, lineHeight: 1.35, color: "#6b7280" }}>
+          <p style={{ margin: "0 0 8px", fontSize: 11.5, lineHeight: 1.35, color: "var(--hz-dk-ink-muted, #6b7280)" }}>
             {footNote}
           </p>
         )}
@@ -1417,7 +1418,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
                 <div style={{
                   background: "rgba(212,151,40,0.12)",
                   border: "1px solid rgba(212,151,40,0.45)",
-                  color: "#8a6116",
+                  color: "var(--hz-dk-accent, #8a6116)",
                   borderRadius: 10,
                   padding: "9px 11px",
                   fontSize: 11.5,
@@ -1717,3 +1718,4 @@ import { DoEarlierPodAttempts } from "../components/scm-v2/DoEarlierPodAttempts"
 import { poDriftMode } from "../vendor/scm/lib/po-drift";
 import { returnCreditLabel, returnCreditLeftText } from "../vendor/scm/lib/return-credit-state";
 import { rackHeading, shortRackLabels } from "../vendor/scm/lib/rack-label";
+import { FullPageButton } from "./FullPageButton";

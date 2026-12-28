@@ -2,10 +2,11 @@ import { and, eq, gte, isNotNull } from "drizzle-orm";
 import type { Env } from "../../types";
 import { getDb } from "../../db/client";
 import { hr_attendance, hr_employees } from "../../db/schema";
+import { demoCompanyId } from "../../services/demoCompany";
 import { asDate } from "./hr-attendance-view";
 import { normalizeSegments } from "./hr-attendance-segments";
 
-export const HRIS_ATTENDANCE_URL = "https://api.hris.houzscentury.com/integrations/erp/attendance";
+export const HRIS_ATTENDANCE_URL = "https://api.hrms.houzscentury.com/integrations/erp/attendance";
 export const HRIS_MIN_KEY_LENGTH = 32;
 export const HRIS_BATCH = 100;
 export const HRIS_WINDOW_DAYS = 2;
@@ -73,6 +74,8 @@ export async function runHrisAttendancePush(env: Env, now: Date, fetchFn: typeof
   const key = (env.HRIS_ATTENDANCE_KEY ?? "").trim();
   if (key.length < HRIS_MIN_KEY_LENGTH) return result;
   const url = (env.HRIS_ATTENDANCE_URL ?? "").trim() || HRIS_ATTENDANCE_URL;
+  const demo = await demoCompanyId(env);
+  if (demo === "unknown") throw new Error("the demo company could not be read, so nothing was sent to HRIS");
 
   const rows = await getDb(env)
     .select({
@@ -86,7 +89,7 @@ export async function runHrisAttendancePush(env: Env, now: Date, fetchFn: typeof
     .innerJoin(hr_employees, and(eq(hr_employees.id, hr_attendance.employee_id), eq(hr_employees.company_id, hr_attendance.company_id)))
     .where(and(gte(hr_attendance.work_date, hrisWindowStart(now)), isNotNull(hr_attendance.clock_in_at)));
 
-  const { records, ambiguous } = buildHrisRecords(rows);
+  const { records, ambiguous } = buildHrisRecords(rows.filter((r) => r.company_id !== demo));
   result.state = "sent";
   result.records = records.length;
   result.ambiguous = ambiguous.length;

@@ -53,6 +53,7 @@ import {
   type Slot,
   type SlotStatus,
 } from "../vendor/scm/lib/warehouse-floorplan";
+import { FullPageButton } from "./FullPageButton";
 
 /** A slot plus the company + physical warehouse it sits in. The floor-plan slot
  *  model carries neither (that view is pinned to one company + one warehouse),
@@ -76,7 +77,7 @@ const STATUS_LABEL: Record<SlotStatus, string> = {
 
 function pillStyle(st: SlotStatus): { background: string; color: string } {
   if (st === "occupied") return { background: "var(--brand-bg)", color: "var(--brand-d)" };
-  if (st === "reserved") return { background: "var(--hz-dk-warning-bg, #fdf2df)", color: "#8a5a12" };
+  if (st === "reserved") return { background: "var(--hz-dk-warning-bg, #fdf2df)", color: "var(--hz-dk-warning-text, #8a5a12)" };
   return { background: "var(--bg)", color: "var(--mut)" };
 }
 
@@ -194,7 +195,7 @@ export function MobileRacks({ onBack }: { onBack: () => void }) {
       <header className="hdr">
         <div className="hdr-row">
           <button className="back" onClick={onBack}><span className="chev">‹</span> Back</button>
-          <span className="eyebrow">Warehouse · Find a rack</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="eyebrow">Warehouse · Find a rack</span><FullPageButton /></span>
         </div>
         <div className="hdr-row" style={{ marginTop: 2 }}>
           <div className="scr-title">Racks</div>

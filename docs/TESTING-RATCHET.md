@@ -67,12 +67,13 @@ is measured and printed by the gate but carries no floor.
 
 ## 3. What runs where, and what it costs
 
-Three suites produce coverage; all six areas are checked on every PR.
+Three suites produce coverage. `frontend/src` is held on each PR; the backend areas are
+measured on `main` at night by `coverage.yml`, in parts with a time limit (2026-12-26).
 
 | suite | files | provider | bare | with coverage | job |
 |---|---:|---|---:|---:|---|
-| backend light (plain node) | 240 | istanbul | 7s | **41s** | `backend-typecheck` |
-| backend workers (workerd) | 44 | istanbul | 106s | **265s** | `backend-tests`, 4 shards |
+| backend light (plain node) | 240 | istanbul | 7s | **41s** | `backend-light-tests`, 4 shards |
+| backend workers (workerd) | 44 | istanbul | 106s | **265s** | `backend-tests`, 5 shards |
 | frontend (jsdom) | 137 | v8 | 18s | **20s** | `frontend-checks` |
 
 **Why istanbul on the backend at all.** The workers project runs inside workerd,

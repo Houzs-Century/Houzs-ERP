@@ -28,13 +28,13 @@ export type AmendmentChargePlan =
   | { ok: true; target: AfterDoTarget | null }
   | { ok: false; body: AfterDoRefusal };
 
-/** Thrown by the approval when the added charge cannot go onto a DO; the approve
- *  route answers it with a 409 carrying `body`. */
-export class AmendmentChargeDoRefusal extends Error {
+/** Thrown when the order's own rules stop an approval; the approve route answers
+ *  it with a 409 carrying `body`, never as a system error. */
+export class AmendmentRefusal extends Error {
   readonly body: AfterDoRefusal;
   constructor(body: AfterDoRefusal) {
     super(body.message);
-    this.name = 'AmendmentChargeDoRefusal';
+    this.name = 'AmendmentRefusal';
     this.body = body;
   }
 }
@@ -43,6 +43,11 @@ const readFailed = (what: string): AfterDoRefusal => ({
   error: 'downstream_check_failed',
   message: `Could not read ${what}, so nothing was changed. Try again.`,
 });
+
+export const AMENDMENT_PRICE_AFTER_DO =
+  'This line is already on a Delivery Order, so this request cannot change its price. Reject it, then use "Change price after DO" on the Sales Order.';
+export const AMENDMENT_LINE_AFTER_DO =
+  'This line is already on a Delivery Order or Sales Invoice, so this request cannot be applied. Reject it, or cancel that document first.';
 
 export const AMENDMENT_CHARGE_PICK_DO: AfterDoRefusal = {
   error: 'amendment_charge_pick_do',

@@ -19,6 +19,7 @@
  *
  * SELECTs only, no transaction, no writes. Exit 0 for every answer; non-zero
  * only when the database cannot be reached. */
+import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
 
 const sql = postgres(process.env.DATABASE_URL, { ssl: "require", prepare: false, max: 1 });

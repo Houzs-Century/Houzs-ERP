@@ -23,10 +23,11 @@ describe("VenueRentPanel", () => {
       project({ id: 2, organizer: "BIGHOME", pnl: pnl(10764) }),
       project({ id: 3, venue: "SETIA SPICE", sizeSqm: null }),
     ]} />);
-    const row = screen.getByText(/MID VALLEY/).closest("tr") as HTMLElement;
+    const row = screen.getByText("MID VALLEY").closest("tr") as HTMLElement;
     expect(row.textContent).toContain("RM 161.46");
     expect(screen.queryByText(/SETIA SPICE/)).toBeNull();
-    expect(screen.getByText(/with a rental but no booth size are left out/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /How this is counted/ }));
+    expect(screen.getByText(/no booth size/)).toBeTruthy();
     fireEvent.click(row);
     expect((screen.getByText("MYHOME").closest("tr") as HTMLElement).textContent).toContain("RM 215.28");
     expect((screen.getByText("BIGHOME").closest("tr") as HTMLElement).textContent).toContain("RM 107.64");
@@ -35,10 +36,10 @@ describe("VenueRentPanel", () => {
     const pnl = (rental: number) => ({ ...project({}).pnl!, rental });
     render(<VenueRentPanel periodLabel="Oct" projects={[project({ id: 1, pnl: pnl(1000) }), project({ id: 2, venue: "IOI", pnl: pnl(1000) })]} />);
     fireEvent.click(screen.getByRole("button", { name: "Organizer" }));
-    const row = screen.getByText(/MYHOME/);
+    const row = screen.getByText("MYHOME");
     fireEvent.click(row);
     expect(screen.getByText("IOI")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "State" }));
-    expect(screen.getByText(/KL/)).toBeTruthy();
+    expect(screen.getByText("KL")).toBeTruthy();
   });
 });

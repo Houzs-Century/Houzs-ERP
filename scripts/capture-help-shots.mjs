@@ -50,7 +50,7 @@ const demoUser = { id: 1, email: "demo@example.test", name: "Demo User", role_id
 const FIXED = {
   "/api/auth/me": { user: demoUser },
   "/api/auth/status": { has_users: true },
-  "/api/notifications": { feed: [], unread_by_project: {}, total_unread: 0, points_balance: 0, gifting_balance: 0, current_streak: 0 },
+  "/api/notifications": { feed: [{ id: 1, project_id: 1, project_code: "DEMO-1", project_name: "Demo Fair", brand: null, action: "created", from_value: null, to_value: null, note: null, user_id: 1, user_name: "Demo User", user_email: null, user_profile_pic_r2_key: null, created_at: "2026-12-01T02:00:00Z" }], unread_by_project: { 1: 1 }, total_unread: 1, points_balance: 0, gifting_balance: 0, current_streak: 0 },
   "/api/presence": { active: [], away: [], count: 0, window_seconds: 300 },
   "/api/companies": { companies: [{ id: 1, code: "HOUZS", name: "Demo Company" }], activeCompanyId: 1, activeCompanyCode: "HOUZS" },
   "/api/table-layouts": { companies: [], activeCompanyId: 1, canManageDefaults: false },

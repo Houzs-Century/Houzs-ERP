@@ -68,6 +68,14 @@ declare module "hono" {
   }
 }
 
+/** Sent by the AI Connector: a company the caller may not use is refused, never swapped for their usual one. */
+export const STRICT_COMPANY_HEADER = "X-Company-Strict";
+/** What a strict caller reads when the company they named is not theirs. */
+export const COMPANY_UNREAD = "Your companies could not be read just now, so nothing was looked up or changed. Try again in a minute";
+/** A failed read of a person's companies is never answered as every company, and never as an ended sign-in. */
+export const GRANTS_UNREAD = "Your companies could not be read just now. Please try again in a moment.";
+export const NO_SUCH_COMPANY = "You have no access to that company in the ERP";
+
 export function defaultCompanyCodeForHost(host: string): string {
   const h = host.toLowerCase();
   if (h.includes("2990")) return "2990";
@@ -122,7 +130,10 @@ export function __resetCompanyContextCacheForTest(): void {
   lastGood = null;
 }
 
+const noGrantsTable = (e: unknown): boolean => /no such table: (main\.)?user_companies|relation "user_companies" does not exist/.test(String(e));
+
 export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next) => {
+  const strict = c.req.header(STRICT_COMPANY_HEADER) === "1";
   let companies: CompanyRow[] = [];
   try {
     companies = await loadCompanies(c.env);
@@ -148,7 +159,11 @@ export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next
             allowed = [];
           }
         }
-      } catch {
+      } catch (e) {
+        if (!noGrantsTable(e)) {
+          console.error("[company] grants not read", e);
+          return strict ? c.json({ error: COMPANY_UNREAD }, 409) : c.json({ error: GRANTS_UNREAD }, 503);
+        }
       }
     }
 
@@ -162,6 +177,7 @@ export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next
           (co.id === pickId || co.code.toLowerCase() === rawPick.toLowerCase()),
       );
     }
+    if (strict && rawPick && !active) return c.json({ error: NO_SUCH_COMPANY }, 403);
     if (!active) {
       const code = defaultCompanyCodeForHost(c.req.header("host") ?? "");
       const pool = companies.filter((co) => allowed.includes(co.id));
@@ -175,6 +191,7 @@ export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next
       c.set("companyCode", active.code);
     }
   } else {
+    if (strict && c.req.header("X-Company-Id")) return c.json({ error: COMPANY_UNREAD }, 409);
     const uid = Number(
       (c.get("user") as { id?: number | string } | undefined)?.id,
     );
@@ -192,7 +209,11 @@ export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next
           else if (granted.length === 1) active = granted[0];
           if (active != null) c.set("companyId", active);
         }
-      } catch {
+      } catch (e) {
+        if (!noGrantsTable(e)) {
+          console.error("[company] grants not read", e);
+          return strict ? c.json({ error: COMPANY_UNREAD }, 409) : c.json({ error: GRANTS_UNREAD }, 503);
+        }
       }
     }
   }

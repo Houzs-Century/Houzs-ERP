@@ -85,7 +85,8 @@ const candidates = (client) => client`
 const oldConsumptions = (client, r, lock) => (lock
   ? client`
   SELECT c.id, c.lot_id, c.qty_consumed, c.unit_cost_sen, c.warehouse_id, c.item_code, c.source_doc_type,
-         c.source_doc_id, c.source_doc_no, c.created_by, c.company_id
+         c.source_doc_id, c.source_doc_no, c.created_by,
+         (SELECT l.company_id FROM scm.inventory_lots l WHERE l.id = c.lot_id) AS company_id
     FROM scm.inventory_lot_consumptions c
     JOIN scm.inventory_movements mo ON mo.id = c.movement_id
    WHERE mo.source_doc_type = 'DO' AND mo.source_doc_id = ${r.source_doc_id} AND mo.movement_type = 'OUT'
@@ -96,7 +97,8 @@ const oldConsumptions = (client, r, lock) => (lock
    FOR UPDATE OF c`
   : client`
   SELECT c.id, c.lot_id, c.qty_consumed, c.unit_cost_sen, c.warehouse_id, c.item_code, c.source_doc_type,
-         c.source_doc_id, c.source_doc_no, c.created_by, c.company_id
+         c.source_doc_id, c.source_doc_no, c.created_by,
+         (SELECT l.company_id FROM scm.inventory_lots l WHERE l.id = c.lot_id) AS company_id
     FROM scm.inventory_lot_consumptions c
     JOIN scm.inventory_movements mo ON mo.id = c.movement_id
    WHERE mo.source_doc_type = 'DO' AND mo.source_doc_id = ${r.source_doc_id} AND mo.movement_type = 'OUT'

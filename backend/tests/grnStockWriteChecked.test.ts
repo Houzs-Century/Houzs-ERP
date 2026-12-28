@@ -144,6 +144,13 @@ describe('DELETE /grns/:id/items/:itemId on a POSTED GRN (H1)', () => {
 });
 
 describe('PATCH /grns/:id warehouse change on a POSTED GRN (H2)', () => {
+  const withReceipt = (tables: Record<string, Row[]>) => {
+    tables.inventory_movements = [{ id: 'm-in', company_id: CO, movement_type: 'IN', warehouse_id: 'wh-a', item_code: 'MATT-A', variant_key: '',
+      batch_no: null, qty: 3, unit_cost_sen: 10_000, source_doc_type: 'GRN', source_doc_id: 'grn-1', created_at: '2026-11-01T00:00:00Z' }];
+    tables.inventory_lots = [{ id: 'lot-in', company_id: CO, movement_id: 'm-in', warehouse_id: 'wh-a', item_code: 'MATT-A', variant_key: '',
+      batch_no: null, qty_received: 3, qty_remaining: 3, unit_cost_sen: 10_000 }];
+    return tables;
+  };
   const patch = (tables: Record<string, Row[]>, fail: string[]) => harness(tables, fail).request('/grns/grn-1', {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
@@ -151,22 +158,22 @@ describe('PATCH /grns/:id warehouse change on a POSTED GRN (H2)', () => {
   });
 
   test('a refused relocation fails the request and the header keeps the old warehouse', async () => {
-    const tables = fixture();
+    const tables = withReceipt(fixture());
     const res = await patch(tables, ['inventory_movements']);
 
     expect(res.status).toBe(500);
     expect(await res.json()).toMatchObject({ error: 'relocate_failed' });
     expect(tables.grns![0]!.warehouse_id).toBe('wh-a');
-    expect(tables.inventory_movements).toEqual([]);
+    expect(tables.inventory_movements).toHaveLength(1);
   });
 
   test('when the relocation is written the header moves with it', async () => {
-    const tables = fixture();
+    const tables = withReceipt(fixture());
     const res = await patch(tables, []);
 
     expect(res.status).toBe(200);
     expect(tables.grns![0]!.warehouse_id).toBe('wh-b');
-    expect(tables.inventory_movements!.map((m) => [m.movement_type, m.warehouse_id, m.qty])).toEqual([
+    expect(tables.inventory_movements!.slice(1).map((m) => [m.movement_type, m.warehouse_id, m.qty])).toEqual([
       ['OUT', 'wh-a', 3],
       ['IN', 'wh-b', 3],
     ]);

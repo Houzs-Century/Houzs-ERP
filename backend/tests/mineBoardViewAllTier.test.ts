@@ -9,7 +9,8 @@
 
    The handler is registered inline (not exported), so this is a structural
    test in the consignmentOrderSalesScope.test.ts layer-3 idiom: assert the
-   /mine block gates on canViewAllSales, so a revert to the bare key cannot
+   /mine block gates on canViewAllSalesOrders (canViewAllSales or the member
+   tick, 2990-0089), so a revert to the bare key cannot
    land silently. */
 import { describe, expect, test } from 'vitest';
 import { soRouterSource } from './lib/so-router-source';
@@ -25,8 +26,8 @@ const mineBlock = (): string => {
 };
 
 describe('/mine view-all tier', () => {
-  test('gates ?salesperson on canViewAllSales, the same tier as the rest of the file', () => {
-    expect(mineBlock()).toContain('canViewAllSales(c)');
+  test('gates ?salesperson on canViewAllSalesOrders, the same tier as the rest of the file', () => {
+    expect(mineBlock()).toContain('canViewAllSalesOrders(c)');
   });
 
   test('never regresses to the bare flat-key check that self-scoped directors', () => {
