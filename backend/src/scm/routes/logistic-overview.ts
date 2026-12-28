@@ -112,8 +112,8 @@ async function buildLogisticOverview(c: Context<{ Bindings: Env; Variables: Vari
     if (m) { const row = months.get(m) ?? { month: m, doCount: 0, doAmountSen: 0 }; row.doCount += 1; row.doAmountSen += num(d.local_total_sen); months.set(m, row); }
   }
 
-  const owing = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('mfg_sales_orders')
-    .select('doc_no, balance_sen').gt('balance_sen', 0).not('status', 'in', SO_NOT_LIVE), c).order('doc_no').range(f, t));
+  const owing = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('mfg_sales_orders_with_payment_totals')
+    .select('doc_no, balance_sen_live').gt('balance_sen_live', 0).not('status', 'in', SO_NOT_LIVE), c).order('doc_no').range(f, t));
   if (owing.error) return fail('order balances', owing.error);
   const owingDocs = (owing.data ?? []).map((r) => String(r.doc_no));
   const delivered = await chunkIn<Row>(owingDocs, (b, f, t) => scopeToCompany(sb.from('delivery_orders')
@@ -130,7 +130,7 @@ async function buildLogisticOverview(c: Context<{ Bindings: Env; Variables: Vari
     const at = lastDelivered.get(String(r.doc_no));
     if (!at || (gapsSince && at < gapsSince)) continue;
     const age = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${at}T00:00:00Z`)) / DAY);
-    const bal = num(r.balance_sen);
+    const bal = num(r.balance_sen_live);
     outstanding = { count: outstanding.count + 1, balanceSen: outstanding.balanceSen + bal, oldestDays: Math.max(outstanding.oldestDays, age) };
     if (age > 30) overdue30 = { count: overdue30.count + 1, balanceSen: overdue30.balanceSen + bal, oldestDays: Math.max(overdue30.oldestDays, age) };
   }

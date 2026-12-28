@@ -51,6 +51,13 @@ export function signedBalanceSen(
   return n(totalSen) - n(paidSen);
 }
 
+/** How far the payments cover the order; null when it has no total and nothing received. */
+export function soPaymentStatus(totalSen: number, paidSen: number): 'paid' | 'partial' | 'unpaid' | null {
+  if (totalSen <= 0 && paidSen <= 0) return null;
+  if (paidSen >= totalSen) return 'paid';
+  return paidSen > 0 ? 'partial' : 'unpaid';
+}
+
 /**
  * Everything received on this order, in sen: the payment rows, and nothing else.
  *

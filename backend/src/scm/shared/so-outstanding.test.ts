@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  soPaidSen, soOutstandingSen, soPaidInputsOf, soBalanceSen, soDisplayTotalSen,
+  soPaidSen, soOutstandingSen, soPaidInputsOf, soBalanceSen, soDisplayTotalSen, soPaymentStatus,
 } from './so-outstanding';
 
 describe('the columns the rule reads off a mfg_sales_orders row', () => {
@@ -119,5 +119,18 @@ describe('what a sales order still owes', () => {
 
   test('a zero-total order owes nothing', () => {
     expect(soOutstandingSen({ ...base, totalRevenueSen: 0 })).toBe(0);
+  });
+});
+
+describe('how far the payments cover the order', () => {
+  test.each([
+    [1000, 0, 'unpaid'],
+    [1000, 999, 'partial'],
+    [1000, 1000, 'paid'],
+    [1000, 1500, 'paid'],
+    [0, 100, 'paid'],
+    [0, 0, null],
+  ] as const)('total %i, received %i: %s', (total, paid, expected) => {
+    expect(soPaymentStatus(total, paid)).toBe(expected);
   });
 });
