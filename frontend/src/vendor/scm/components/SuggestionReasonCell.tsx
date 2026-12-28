@@ -7,7 +7,7 @@ import { Modal } from './Modal';
 import { blockedText, suggestionReason, type DeliverySuggestion } from '../lib/suggest-delivery-date';
 
 const linkBtn: CSSProperties = {
-  border: 'none', background: 'none', padding: '4px 0', cursor: 'pointer', textAlign: 'left',
+  border: 'none', background: 'none', padding: 'var(--pick-opt-pad, 4px 0)', cursor: 'pointer', textAlign: 'left',
   color: 'var(--c-ink)', textDecoration: 'underline dotted', textUnderlineOffset: 3, font: 'inherit',
 };
 const grid: CSSProperties = { display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: 'var(--space-2) var(--space-4)', margin: 0 };

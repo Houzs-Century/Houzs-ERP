@@ -41,13 +41,17 @@ export function dayPlanRows(orders: readonly PlanningOrder[], date: string): Day
   };
 }
 
-/** Why this lorry, driver and stop order, in plain words. */
-export function runReasons(t: AssignedTrip): string[] {
+/** Why this lorry, driver and stop order, in plain words. `lorryId` = the lorry now picked for the run. */
+export function runReasons(t: AssignedTrip, lorryId: string | null): string[] {
+  const route = [
+    ...(t.sequence ? ['Stops with an earlier time limit come first, then the nearest one. Distances and times are estimates.'] : []),
+    ...(t.ungeocoded.length > 0 ? [`Address not found on the map, so these stops go last: ${t.ungeocoded.join(', ')}.`] : []),
+  ];
+  if (lorryId !== t.lorryId) return [`You changed the lorry. The suggestion was ${t.plate}. Check that yours can carry ${t.sets} set${t.sets === 1 ? '' : 's'}, and pick its driver.`, ...route];
   const room = t.ceilingSets == null ? '' : ` of the ${t.ceilingSets} it can carry`;
   return [
     `${t.plate} has no run that day and can go out. These orders fill ${t.sets} set${t.sets === 1 ? '' : 's'}${room}.`,
     t.driverName ? `${t.driverName} is this lorry's usual driver and is not on leave.` : `No driver suggested: ${t.driverNote ?? 'none is free'}. Pick one before you apply.`,
-    ...(t.sequence ? ['Stops with an earlier time limit come first, then the nearest one. Distances and times are estimates.'] : []),
-    ...(t.ungeocoded.length > 0 ? [`Address not found on the map, so these stops go last: ${t.ungeocoded.join(', ')}.`] : []),
+    ...route,
   ];
 }

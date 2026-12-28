@@ -117,7 +117,7 @@ import { loadLorryDepots } from '../lib/lorry-depots';
 import { dateOrNull } from '../lib/date-coerce';
 import { echoTripCrew, echoAssrCrew } from '../lib/trip-crew-echo';
 import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, takeAssrLegOffRun, assrLegHasDriver, staleRunOfDo, assignDoCrew, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
-import { grantedDo, orDocs, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate, writeSoOrRestoreDo } from '../lib/do-own-date';
+import { grantedDo, orDocs, plannedDateOf, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate, writeSoOrRestoreDo } from '../lib/do-own-date';
 import { countDeliveredPerDo } from '../lib/delivery-board-split';
 import { linesOfRow } from '../lib/delivery-row-lines';
 import { pgrestIn } from '../lib/pgrest-in-list';
@@ -1289,6 +1289,7 @@ const scheduleSchema = z.object({
   scheduleDate: z.string().nullable().optional(),
   balanceOnly: z.boolean().optional(),
   onlyIfUndated: z.boolean().optional(),
+  newRun: z.boolean().optional(),
   deliveryState: z.enum(['PENDING_DELIVERY', 'PENDING_SCHEDULE', 'OVERDUE', 'DELIVERED']).nullable().optional(),
   jobKind: z.enum(ASSR_BOARD_LEGS).nullable().optional(),
   assrSeq: z.number().int().min(1).max(99).optional(),
@@ -1510,12 +1511,19 @@ export const scheduleDeliveryHandler = async (c: Context<{ Bindings: Env; Variab
     ? 'doc_no, customer_delivery_date, amended_delivery_date, amend_date_from_customer, delivery_state, status'
     : 'id, do_number, customer_delivery_date, amended_delivery_date, delivery_state, status';
 
-  if (p.onlyIfUndated && !balanceOnly) {
-    const now = ownDo ? { data: ownDo, error: null }
-      : await scopeToAllowedCompanies(sb.from('mfg_sales_orders').select('amended_delivery_date').eq('doc_no', id), c).maybeSingle();
-    if (now.error) return c.json({ error: 'load_failed', reason: now.error.message }, 500);
-    const dated = (now.data as { amended_delivery_date?: string | null } | null)?.amended_delivery_date;
+  if (p.onlyIfUndated) {
+    const soDocNo = ownDo ? ownDo.so_doc_no : id;
+    const ofOrder = soDocNo ? await plannedDateOf(c, sb, soDocNo, balanceOnly) : null;
+    if (type === 'so' && ofOrder === undefined) return c.json({ error: 'not_found' }, 404);
+    const dated = ownDo?.amended_delivery_date ?? ofOrder;
     if (dated) return c.json({ error: 'already_dated', reason: `This order already has a delivery date (${String(dated).slice(0, 10)}). Refresh the board to see it.` }, 409);
+  }
+
+  if (p.newRun && p.lorryId) {
+    const { data: runs, error } = await sb.from('trips').select('trip_no').eq('lorry_id', p.lorryId).eq('trip_date', dateOrNull(p.tripDate)).neq('status', 'CANCELLED').limit(1);
+    if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
+    const [run] = (runs ?? []) as Array<{ trip_no: string }>;
+    if (run) return c.json({ error: 'lorry_has_run', reason: `This lorry already has a run that day (${run.trip_no}), so nothing was saved. Pick another lorry, or add the orders to that run on the board.` }, 409);
   }
 
   const following = type === 'so' && p.scheduleDate !== undefined ? await settleDosBeforeSoDate(c, sb, id, balanceOnly) : [];

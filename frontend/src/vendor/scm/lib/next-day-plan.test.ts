@@ -47,16 +47,16 @@ describe('dayPlanRows', () => {
 });
 
 describe('runReasons', () => {
-  const trip = { plate: 'TST 1', sets: 4, ceilingSets: 10, driverName: 'Driver One', driverNote: null, sequence: {}, ungeocoded: [] } as unknown as AssignedTrip;
+  const trip = { lorryId: 'L1', plate: 'TST 1', sets: 4, ceilingSets: 10, driverName: 'Driver One', driverNote: null, sequence: {}, ungeocoded: [] } as unknown as AssignedTrip;
   it('says why the lorry, driver and order were picked', () => {
-    expect(runReasons(trip)).toEqual([
+    expect(runReasons(trip, 'L1')).toEqual([
       'TST 1 has no run that day and can go out. These orders fill 4 sets of the 10 it can carry.',
       "Driver One is this lorry's usual driver and is not on leave.",
       'Stops with an earlier time limit come first, then the nearest one. Distances and times are estimates.',
     ]);
   });
   it('says why there is no driver and which address was not found', () => {
-    const r = runReasons({ ...trip, driverName: null, driverNote: 'Driver One is on leave', sequence: null, ungeocoded: ['SO-9'] });
+    const r = runReasons({ ...trip, driverName: null, driverNote: 'Driver One is on leave', sequence: null, ungeocoded: ['SO-9'] }, 'L1');
     expect(r[1]).toBe('No driver suggested: Driver One is on leave. Pick one before you apply.');
     expect(r[2]).toBe('Address not found on the map, so these stops go last: SO-9.');
   });

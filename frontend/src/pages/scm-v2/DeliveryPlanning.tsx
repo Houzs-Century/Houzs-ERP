@@ -33,7 +33,7 @@ import { DELIVERY_PLANNING_LAYOUT_PRESETS, LAYOUT_PRESET_REGION } from '../../ve
 import { RowColorModal } from './RowColorModal';
 import { NextDayPlan } from './NextDayPlan';
 import { AcceptDatesItem } from '../../vendor/scm/components/AcceptDatesItem';
-import { addDays } from '../../vendor/scm/lib/suggest-delivery-date';
+import { addDays } from '../../lib/dateRangePresets';
 import { todayIso } from '../../lib/tableHighlight';
 import { useAcceptSuggestedDates } from '../../vendor/scm/lib/use-accept-suggested-dates';
 import { useDateSuggestions } from '../../vendor/scm/lib/use-date-suggestions';
@@ -346,7 +346,7 @@ export const DeliveryPlanning = () => {
   }, [activeState, activeRegion, regionsLoaded, regionTabs, params, setParams, linkedFilters]);
 
   const fetchedOrders = bands.orders;
-  const dateSuggestions = useDateSuggestions(fetchedOrders, bands.complete && (activeState === 'ALL' || activeState === 'PENDING_SCHEDULE'));
+  const dateSuggestions = useDateSuggestions(fetchedOrders, bands.complete && (activeState === 'ALL' || activeState === 'PENDING_SCHEDULE'), bands.failed != null);
   const regionKeys = useMemo(() => new Set(regionTabs.map((r) => r.key)), [regionTabs]);
   const allOrders = useMemo<PlanningOrder[]>(
     () => filterOrdersByRegion(fetchedOrders, activeRegion, regionKeys),
@@ -608,7 +608,7 @@ export const DeliveryPlanning = () => {
       <JobDetailPanel target={jobPanel} onClose={() => setJobPanel(null)} />
       {planDate && (
         <NextDayPlan date={planDate} onDate={setPlanDate} onClose={() => setPlanDate(null)}
-          orders={fetchedOrders} loaded={bands.complete} sched={sched} drivers={drivers} lorries={lorries} />
+          orders={fetchedOrders} loaded={bands.complete} failed={bands.failed != null} sched={sched} drivers={drivers} lorries={lorries} />
       )}
       <DeliveryPlanningBoard
         orders={allOrders}

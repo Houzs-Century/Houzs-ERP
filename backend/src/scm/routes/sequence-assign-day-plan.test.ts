@@ -49,7 +49,7 @@ const BASE: Record<string, Row[]> = {
 };
 
 type Reply = {
-  trips: Array<{ lorryId: string; driverName: string | null; driverNote: string | null; helperName: string | null; date: string; sequence: { sequence: Array<{ ref: string; order: number }> } | null }>;
+  trips: Array<{ sets: number; lorryId: string; driverName: string | null; driverNote: string | null; helperName: string | null; date: string; sequence: { sequence: Array<{ ref: string; order: number }> } | null }>;
   overflow: Array<{ orders: string[]; reason: string }>;
   excludedLorries: Array<{ plate: string; status: string }>;
   unassigned: Array<{ orders: string[]; reason: string }>;
@@ -138,6 +138,22 @@ describe('POST /delivery-zones/sequence-assign with dayPlan', () => {
     expect(r.trips.map((t) => t.date)).toEqual([DATE]);
     expect(r.overflow).toHaveLength(1);
     expect(r.overflow[0]).toMatchObject({ date: DATE, reason: 'own lorries are full on this day' });
+  });
+
+  it('leaves a run over when the only lorry big enough is out, instead of overfilling a small one', async () => {
+    const lorries = [lorry('BIG', { max_sets: 4 }), lorry('SMALL', { max_sets: 1 })];
+    const r = await (await plan({ lorries, mfg_sales_order_items: [twoSets('SO-FAR'), twoSets('SO-FAR'), twoSets('SO-NEAR')], trips: [{ trip_date: DATE, lorry_id: 'BIG', driver_id: null, helper_1_id: null, helper_2_id: null }] }, {})).json() as Reply;
+    expect(r.trips.every((t) => t.lorryId === 'SMALL')).toBe(true);
+  });
+
+  it('counts sets by each order\'s own company, when both companies use one product code', async () => {
+    const line = (doc: string): Row => ({ ...twoSets(doc), item_group: null, item_code: 'X1' });
+    const r = await (await plan({
+      mfg_sales_orders: [{ ...order('SO-FAR', 'Far Street'), company_id: 1 }, { ...order('SO-NEAR', 'Near Street'), company_id: 2 }],
+      mfg_sales_order_items: [line('SO-FAR'), line('SO-NEAR')],
+      mfg_products: [{ company_id: 1, code: 'X1', category: 'MATTRESS' }, { company_id: 2, code: 'X1', category: 'ACCESSORY' }],
+    }, {})).json() as Reply;
+    expect(r.trips.map((t) => t.sets)).toEqual([1]);
   });
 
   it('names every order when the warehouse has no own lorry', async () => {

@@ -1025,7 +1025,7 @@ export function DeliveryPlanningBoard({
 
   const ownSuggestions = useMemo(() => (dateSuggestions ? null : suggestDeliveryDates(orders, todayIso(), null)), [dateSuggestions, orders]);
   const suggestions = dateSuggestions?.byRow ?? ownSuggestions;
-  const checkingDates = dateSuggestions?.checking ?? false;
+  const waitingFor = dateSuggestions?.waitingFor ?? null;
   const sugOf = (o: PlanningOrder) => (o.row_type === 'so' ? suggestions?.get(rowRefOf(o)) : undefined);
 
   const columns = useMemo<GridColumn<PlanningOrder>[]>(() => {
@@ -1308,7 +1308,7 @@ export function DeliveryPlanningBoard({
       key: 'suggested_reason', label: 'Reason', width: 230,
       accessor: (o) => {
         const s = sugOf(o);
-        if (!s) return checkingDates && needsSuggestion(o) ? detail('Checking lorry room...') : null;
+        if (!s) return waitingFor && needsSuggestion(o) ? detail(waitingFor === 'orders' ? 'Some orders did not load. Retry above the table.' : 'Checking lorry room...') : null;
         const accept = dateSuggestions ? (date: string) => sched.mutate({ ...soRowTarget(o), scheduleDate: date, onlyIfUndated: true }) : null;
         return <span {...stopRow}><SuggestionReasonCell soDocNo={o.so_doc_no} suggestion={s} onAccept={accept} /></span>;
       },
@@ -1663,7 +1663,7 @@ export function DeliveryPlanningBoard({
     },
     ];
     return cols.sort((a, b) => (pos.get(a.key) ?? 999) - (pos.get(b.key) ?? 999));
-  }, [isEmSg, drivers, lorries, helpers, amendReasonOptions, msgStatuses, salespersonNameOf, pcIndex, suggestions, checkingDates]); // eslint-disable-line react-hooks/exhaustive-deps -- columns rebuild only on these inputs
+  }, [isEmSg, drivers, lorries, helpers, amendReasonOptions, msgStatuses, salespersonNameOf, pcIndex, suggestions, waitingFor]); // eslint-disable-line react-hooks/exhaustive-deps -- columns rebuild only on these inputs
 
   const overlayHidden = useMemo<string[] | undefined>(() => {
     if (!visibleColumnsOverride || visibleColumnsOverride.length === 0) return undefined;

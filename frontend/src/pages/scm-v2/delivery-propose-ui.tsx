@@ -27,7 +27,7 @@ export type LorryOpt = { id: string; plate: string };
 export const fmtRm = (centi: number): string => fmtSen(centi);
 
 export const selStyle: CSSProperties = {
-  padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border, rgba(0,0,0,0.2))',
+  padding: 'var(--pick-opt-pad, 6px 10px)', borderRadius: 8, border: '1px solid var(--border, rgba(0,0,0,0.2))',
   background: 'var(--bg, var(--hz-c-surface))', color: 'var(--fg, inherit)', fontSize: 'var(--fs-13)',
 };
 
@@ -68,7 +68,7 @@ export const AssignSelect = ({ label, value, onChange, options, placeholder }: {
   );
 };
 
-export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows, onOverride, onApply, applyBusy, applyBlocked }: {
+export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows, onOverride, onApply, applying, applyBlocked }: {
   trip: AssignedTrip;
   eff: { lorryId: string | null; driverId: string | null; helperId: string | null };
   lorries: LorryOpt[];
@@ -77,7 +77,7 @@ export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows
   leaveRows: CrewLeaveRow[] | undefined;
   onOverride: (patch: { lorryId?: string | null; driverId?: string | null; helperId?: string | null }) => void;
   onApply: () => void;
-  applyBusy: boolean;
+  applying: 'this' | 'other' | null;
   applyBlocked: string | null;
 }) => {
   const seq = trip.sequence;
@@ -133,8 +133,8 @@ export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows
           options={helperOpts} placeholder="— none —" />
         <div style={{ flex: 1 }} />
         <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-          <Button variant="primary" icon={<CalendarCheck {...ICON} />} onClick={onApply} disabled={applyBusy || applyBlocked !== null || !eff.lorryId}>
-            {applyBusy ? 'Applying…' : 'Apply this run'}
+          <Button variant="primary" icon={<CalendarCheck {...ICON} />} onClick={onApply} disabled={applying !== null || applyBlocked !== null || !eff.lorryId}>
+            {applying === 'this' ? 'Applying…' : 'Apply this run'}
           </Button>
         </div>
       </div>
@@ -168,7 +168,7 @@ export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows
                 <Td>{r.finishTime ?? '—'}</Td>
                 <Td>
                   {r.earliestTime || r.latestTime ? `${r.earliestTime ?? ''}–${r.latestTime ?? ''}` : 'any'}
-                  {r.windowViolated && <span style={{ color: 'var(--c-warning, #b45309)' }}> !</span>}
+                  {r.windowViolated && <span style={{ color: 'var(--c-warning, #b45309)' }}> late</span>}
                 </Td>
               </tr>
             ))}

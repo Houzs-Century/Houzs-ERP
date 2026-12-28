@@ -33,15 +33,19 @@ export function soRowParts(docNo: string, status: string, m: SoBoardMaps): SoRow
   return parts;
 }
 
-/** Is the order's date still the date of a delivery order, so its Balance has none yet (owner 2026-12-22, "先留空")? A
- *  delivery order follows the order's date unless it has its own, or it arrived before that date. */
+/** Does a delivery order still go by its order's date? Not when it has its own, or it arrived before that date. */
+export function doOnSoDate(d: { ownDate: string | null; status: string | null; deliveredAt: string | null; doDate: string | null }, soDate: string): boolean {
+  if (d.ownDate) return false;
+  const day = ARRIVED.has(String(d.status ?? '').toUpperCase()) ? myDayOf(d.deliveredAt) ?? d.doDate : null;
+  return !day || day.slice(0, 10) >= soDate.slice(0, 10);
+}
+
+/** Is the order's date still the date of a delivery order, so its Balance has none yet (owner 2026-12-22, "先留空")? */
 export function balanceUndated(part: SoRowPart, soDate: string | null, dos: readonly BoardDo[], execById: SoBoardMaps['doExecById']): boolean {
   if (part.split !== 'balance') return false;
   return !soDate || dos.some((d) => {
-    if (d.ownDate) return false;
-    const exec = ARRIVED.has(d.status) ? execById.get(d.id) : undefined;
-    const day = myDayOf(exec?.delivered_at ?? null) ?? exec?.do_date ?? null;
-    return !day || day.slice(0, 10) >= soDate.slice(0, 10);
+    const exec = execById.get(d.id);
+    return doOnSoDate({ ownDate: d.ownDate, status: d.status, deliveredAt: exec?.delivered_at ?? null, doDate: exec?.do_date ?? null }, soDate);
   });
 }
 

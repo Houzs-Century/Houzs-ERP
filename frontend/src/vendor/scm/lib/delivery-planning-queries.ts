@@ -807,12 +807,14 @@ export function useDeliveryMessageStatuses(docNos: string[]) {
   });
 }
 
-/** `onlyIfUndated` = refuse (409) when the order already has a delivery date: the board on screen may be older than the save. */
+/** `onlyIfUndated` = refuse (409) when the order already has a delivery date: the board on screen may be older than the save.
+ *  `newRun` = refuse (409) when the lorry already has a run that day, instead of joining it. */
 export type ScheduleDeliveryVars = {
   type: 'so' | 'do' | 'assr' | 'dp';
   id: string;
   balanceOnly?: boolean;
   onlyIfUndated?: boolean;
+  newRun?: boolean;
   scheduleDate?: string | null;
   deliveryState?: DeliveryState | null;
   driverId?: string | null;
@@ -843,10 +845,11 @@ export type ScheduleDeliveryResult = {
 export function useScheduleDelivery() {
   const qc = useQueryClient();
   return useMutation<ScheduleDeliveryResult, Error, ScheduleDeliveryVars, { snapshots: Array<[readonly unknown[], PlanningResponse]> }>({
-    mutationFn: ({ type, id, balanceOnly, onlyIfUndated, scheduleDate, deliveryState, assrLegStatus, driverId, lorryId, helper1Id, helper2Id, jobKind, assrSeq, warehouseId, tripId, tripDate, stopNo, etaOffsetS, legDistanceM, legDurationS, threePlCostSen }) => {
+    mutationFn: ({ type, id, balanceOnly, onlyIfUndated, newRun, scheduleDate, deliveryState, assrLegStatus, driverId, lorryId, helper1Id, helper2Id, jobKind, assrSeq, warehouseId, tripId, tripDate, stopNo, etaOffsetS, legDistanceM, legDurationS, threePlCostSen }) => {
       const body: Record<string, unknown> = {};
       if (balanceOnly) body.balanceOnly = true;
       if (onlyIfUndated) body.onlyIfUndated = true;
+      if (newRun) body.newRun = true;
       if (scheduleDate !== undefined) body.scheduleDate = scheduleDate;
       if (deliveryState !== undefined) body.deliveryState = deliveryState;
       if (assrLegStatus !== undefined) body.assrLegStatus = assrLegStatus;

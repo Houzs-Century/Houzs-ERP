@@ -28,12 +28,12 @@ const PLAN = {
 };
 const ORDERS = [order('SO-1', {}), order('SO-2', {}), order('SO-3', {}), order('SO-4', { warehouse_id: null })];
 
-function show(over: { orders?: PlanningOrder[]; date?: string; save?: ReturnType<typeof vi.fn>; loaded?: boolean }) {
-  const save = over.save ?? vi.fn().mockResolvedValue({ ok: true });
+function show(over: { orders?: PlanningOrder[]; date?: string; save?: ReturnType<typeof vi.fn>; loaded?: boolean; failed?: boolean }) {
+  const save = over.save ?? vi.fn().mockResolvedValue({ ok: true, trip: { id: 'T1', trip_no: 'TRIP-1' } });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <NextDayPlan date={over.date ?? DAY} onDate={() => {}} onClose={() => {}} orders={over.orders ?? ORDERS} loaded={over.loaded ?? true}
-        sched={{ mutateAsync: save } as unknown as ReturnType<typeof useScheduleDelivery>} drivers={[]} lorries={[{ id: 'L1', plate: 'TST 1' }]} />
+      <NextDayPlan date={over.date ?? DAY} onDate={() => {}} onClose={() => {}} orders={over.orders ?? ORDERS} loaded={over.loaded ?? true} failed={over.failed ?? false}
+        sched={{ mutateAsync: save } as unknown as ReturnType<typeof useScheduleDelivery>} drivers={[]} lorries={[{ id: 'L1', plate: 'TST 1' }, { id: 'L2', plate: 'TST 2' }, { id: 'L3', plate: 'TST 3' }]} />
     </QueryClientProvider>,
   );
   return save;
@@ -64,8 +64,8 @@ describe('NextDayPlan', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Apply this run' }));
     await waitFor(() => expect(notify).toHaveBeenCalled());
     expect(save.mock.calls.map(([v]) => v)).toEqual([
-      { type: 'so', id: 'SO-2', tripDate: DAY, lorryId: 'L1', driverId: 'D1', helper1Id: 'H1', stopNo: 1, etaOffsetS: 600, legDistanceM: 1000, legDurationS: 300 },
-      { type: 'so', id: 'SO-1', tripDate: DAY, lorryId: 'L1', driverId: 'D1', helper1Id: 'H1', stopNo: 2, etaOffsetS: 1200, legDistanceM: 2000, legDurationS: 600 },
+      { type: 'so', id: 'SO-2', tripDate: DAY, lorryId: 'L1', driverId: 'D1', helper1Id: 'H1', stopNo: 1, etaOffsetS: 600, legDistanceM: 1000, legDurationS: 300, newRun: true },
+      { type: 'so', id: 'SO-1', tripDate: DAY, lorryId: 'L1', driverId: 'D1', helper1Id: 'H1', stopNo: 2, etaOffsetS: 1200, legDistanceM: 2000, legDurationS: 600, tripId: 'T1' },
     ]);
     expect(notify.mock.calls[0]![0]).toMatchObject({ title: 'Run saved', tone: 'info' });
   });
@@ -99,6 +99,35 @@ describe('NextDayPlan', () => {
     expect(notify.mock.calls[0]![0]).toMatchObject({ title: 'Some stops were not saved', tone: 'error' });
     expect(notify.mock.calls[0]![0].body).toContain('1 of 2 stops');
     expect(notify.mock.calls[0]![0].body).toContain('SO-2: trip locked');
+  });
+
+  it('puts a stop that failed on the run already saved, in its own place', async () => {
+    const ok = { ok: true, trip: { id: 'T1', trip_no: 'TRIP-1' } };
+    const save = vi.fn().mockResolvedValueOnce(ok).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(ok);
+    show({ save });
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply this run' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Try these again' }));
+    await waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[2]![0]).toMatchObject({ id: 'SO-1', stopNo: 2, tripId: 'T1' });
+    expect(save.mock.calls[2]![0]).not.toHaveProperty('newRun');
+    expect(screen.queryByRole('button', { name: 'Try these again' })).toBeNull();
+  });
+
+  it('another lorry does not keep the first one\'s crew or reasons, and a busy lorry is not offered', async () => {
+    const save = show({});
+    const pick = await screen.findByLabelText('Lorry');
+    expect([...pick.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['— pick a lorry —', 'TST 1', 'TST 3']);
+    fireEvent.change(pick, { target: { value: 'L3' } });
+    expect(screen.queryByText(/has no run that day and can go out/)).toBeNull();
+    expect(screen.getByText(/You changed the lorry/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply this run' }));
+    await waitFor(() => expect(notify).toHaveBeenCalled());
+    expect(save.mock.calls[0]![0]).toMatchObject({ lorryId: 'L3', driverId: undefined, helper1Id: undefined });
+  });
+
+  it('says so when part of the board could not be loaded', () => {
+    show({ loaded: false, failed: true });
+    expect(screen.getByRole('alert').textContent).toContain('could not be loaded');
   });
 
   it('asks for no plan on a past day, before the board has loaded, or with nothing to plan', () => {

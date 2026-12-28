@@ -3,13 +3,13 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../../db/client';
 import type { Env, Variables } from '../env';
-import { allowedCompanyIds, isRestrictedToNoCompany, scopeToCompany } from '../lib/companyScope';
+import { allowedCompanyIds, isRestrictedToNoCompany, scopeToAllowedCompanies } from '../lib/companyScope';
+import { addDays, ceilingsFor, DEFAULT_CAPACITY } from '../lib/capacity-pack';
 import { deriveSetCount, normCategory, type SetLine } from '../lib/set-count';
 import { loadAvailableLorries, type AvailableLorry } from '../lib/fleet-availability';
 import { loadDownWindows, type DownWindow } from '../lib/lorry-down-days';
 import { sameBuilding } from '../lib/lorry-warehouses';
 import { loadDriverLeave } from '../lib/driver-availability';
-import { todayMyt } from '../lib/my-time';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_RANGE_DAYS = 240;
@@ -29,7 +29,6 @@ export type RoomLorry = {
   warehouseIds: string[];
   maxSets: number | null;
   maxRevenueSen: number | null;
-  layer: AvailableLorry['layer'];
   off: DayOff[];
 };
 
@@ -40,13 +39,12 @@ export function setsByDoc(rows: ReadonlyArray<{ doc_no: string; category: string
   return Object.fromEntries([...lines].map(([doc, l]) => [doc, deriveSetCount(l).sets] as const).filter(([, n]) => n > 0));
 }
 
-/** The days in [from, to] each own lorry cannot go out. A lorry grounded today for a reason with no
- *  end date (expired papers, a breakdown) is off for the whole range; a workshop booking only for its own days. */
-export function lorryDaysOff(lorry: Pick<AvailableLorry, 'id' | 'dispatchable'>, windows: readonly DownWindow[], from: string, to: string, today: string): DayOff[] {
-  const own = windows.filter((w) => w.lorryId === lorry.id);
-  const bookedToday = own.some((w) => w.from <= today && today <= w.to && w.to > today);
-  if (!lorry.dispatchable && !bookedToday) return [{ from, to }];
-  return own.filter((w) => w.from <= to && w.to >= from).map((w) => ({ from: w.from, to: w.to }));
+/** The days in [from, to] an own lorry cannot go out: its workshop bookings and breakdowns, and every day after its
+ *  papers run out. `lorry` is its state on `from`: grounded then with none of those days to explain it, it is off throughout. */
+export function lorryDaysOff(lorry: Pick<AvailableLorry, 'id' | 'dispatchable' | 'papersExpire'>, windows: readonly DownWindow[], from: string, to: string): DayOff[] {
+  const off = windows.filter((w) => w.lorryId === lorry.id && w.from <= to && w.to >= from).map((w) => ({ from: w.from, to: w.to }));
+  if (lorry.papersExpire && lorry.papersExpire < to) off.push({ from: addDays(lorry.papersExpire, 1), to });
+  return lorry.dispatchable || off.some((d) => d.from <= from) ? off : [{ from, to }];
 }
 
 /** POST /delivery-zones/day-room: what limits a delivery day (own lorries, drivers on leave, locked
@@ -59,7 +57,6 @@ export async function dayRoomHandler(c: Context<{ Bindings: Env; Variables: Vari
   if (!parsed.success) return c.json({ error: 'invalid_body', issues: parsed.error.issues }, 400);
   const { soDocNos, from, to } = parsed.data;
   const sb = c.get('supabase');
-  const today = todayMyt();
   const companies = allowedCompanyIds(c);
 
   const readSets = async (): Promise<Record<string, number>> => {
@@ -82,29 +79,31 @@ export async function dayRoomHandler(c: Context<{ Bindings: Env; Variables: Vari
   try {
     const [sets, fleet, serves, buildings, down, leave, drivers, locks] = await Promise.all([
       readSets(),
-      loadAvailableLorries(sb, { depotWarehouseId: null, today }),
+      loadAvailableLorries(sb, { depotWarehouseId: null, today: from }),
       sb.from('lorries').select('id, warehouse_ids').eq('active', true).eq('is_internal', true),
-      sb.from('warehouses').select('id, name'),
-      loadDownWindows(sb, from, to, today),
+      sb.from('warehouses').select('id, name, company_id'),
+      loadDownWindows(sb, from, to, to),
       loadDriverLeave(sb, { from, to }),
       sb.from('drivers').select('id').eq('active', true).eq('in_house', true),
-      scopeToCompany(sb.from('delivery_day_locks').select('warehouse_id, delivery_date'), c).gte('delivery_date', from).lte('delivery_date', to),
+      scopeToAllowedCompanies(sb.from('delivery_day_locks').select('company_id, warehouse_id, delivery_date'), c).gte('delivery_date', from).lte('delivery_date', to),
     ]);
-    const failed = serves.error?.message ?? buildings.error?.message ?? down.error ?? drivers.error?.message ?? locks.error?.message
-      ?? (fleet.length === 0 && (serves.data ?? []).length > 0 ? 'the lorries could not be read' : null);
+    const failed = fleet.error ?? leave.error ?? serves.error?.message ?? buildings.error?.message ?? down.error ?? drivers.error?.message ?? locks.error?.message;
     if (failed) return c.json({ error: 'load_failed', reason: failed }, 500);
 
     const recordsOf = sameBuilding(buildings.data ?? []);
+    const recordsOfCompany = (company: number) => (buildings.data ?? []).filter((w: { company_id: number | null }) => Number(w.company_id) === Number(company)).map((w: { id: string }) => w.id);
     const servesOf = new Map((serves.data ?? []).map((l: { id: string; warehouse_ids: string[] | null }) => [l.id, [...new Set((l.warehouse_ids ?? []).flatMap(recordsOf))]]));
     const inHouse = new Set((drivers.data ?? []).map((d: { id: string }) => d.id));
-    const lorries: RoomLorry[] = fleet.map((l) => ({
-      plate: l.plate,
-      warehouseIds: servesOf.get(l.id) ?? [],
-      maxSets: l.maxSets,
-      maxRevenueSen: l.maxRevenueSen,
-      layer: l.layer,
-      off: lorryDaysOff(l, down.windows, from, to, today),
-    }));
+    const lorries: RoomLorry[] = fleet.lorries.map((l) => {
+      const limit = ceilingsFor(l, DEFAULT_CAPACITY);
+      return {
+        plate: l.plate,
+        warehouseIds: servesOf.get(l.id) ?? [],
+        maxSets: limit.sets,
+        maxRevenueSen: limit.revenueSen,
+        off: lorryDaysOff(l, down.windows, from, to),
+      };
+    });
     return c.json({
       from,
       to,
@@ -112,7 +111,10 @@ export async function dayRoomHandler(c: Context<{ Bindings: Env; Variables: Vari
       lorries,
       drivers: inHouse.size,
       leave: leave.excludedDrivers.filter((d) => inHouse.has(d.id)).map((d) => ({ driverId: d.id, name: d.name, from: d.from, to: d.to })),
-      locks: (locks.data ?? []).map((l: { warehouse_id: string | null; delivery_date: string }) => ({ warehouseId: l.warehouse_id, date: l.delivery_date.slice(0, 10) })),
+      locks: (locks.data ?? []).map((l: { company_id: number; warehouse_id: string | null; delivery_date: string }) => ({
+        warehouseIds: l.warehouse_id ? recordsOf(l.warehouse_id) : [null, ...recordsOfCompany(l.company_id)],
+        date: l.delivery_date.slice(0, 10),
+      })),
     });
   } catch (e) {
     return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500);

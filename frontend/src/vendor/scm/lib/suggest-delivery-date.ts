@@ -1,4 +1,5 @@
 import { fmtDate } from '@2990s/shared';
+import { addDays } from '../../../lib/dateRangePresets';
 import { rowRefOf, soRowTarget, sxeDateOf, type PlanningOrder, type SoRowTarget } from './delivery-planning-queries';
 import { openDayRoom, type DayCheck, type DayRoomAsk, type DayRoomResponse, type DayRoomView, type Load } from './delivery-day-room';
 
@@ -31,9 +32,6 @@ const LATER_DAYS = 30;
 const MAX_AHEAD = 210;
 
 const day = (iso: string | null | undefined): string | null => (iso ? iso.slice(0, 10) : null);
-/** An ISO day moved by `n` days. */
-export const addDays = (iso: string, n: number): string =>
-  new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const daysBetween = (from: string, to: string): number =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 const span = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -84,11 +82,11 @@ export function suggestDeliveryDates(rows: readonly PlanningOrder[], today: stri
   const key = (region: string, d: string) => `${region}|${d}`;
   const loadOf = (o: PlanningOrder): Load => ({ sets: room?.setsOf(o.so_doc_no) ?? 0, revenueSen: o.local_total_sen });
   const counted = new Set<string>();
+  const inTally = (o: PlanningOrder, d: string) => counted.has(`${o.so_doc_no}|${d}`);
   const book = (o: PlanningOrder, d: string) => {
     jobs.set(key(o.region, d), (jobs.get(key(o.region, d)) ?? 0) + 1);
-    const once = `${o.so_doc_no}|${d}`;
-    if (o.row_type !== 'so' || counted.has(once)) return;
-    counted.add(once);
+    if (o.row_type !== 'so' || inTally(o, d)) return;
+    counted.add(`${o.so_doc_no}|${d}`);
     room?.add(o.warehouse_id, d, loadOf(o));
   };
   for (const o of rows) if (isBooked(o, tomorrow)) book(o, day(o.amended_delivery_date)!);
@@ -110,13 +108,14 @@ export function suggestDeliveryDates(rows: readonly PlanningOrder[], today: stri
     const onAim = aim != null && aim >= tomorrow;
     const anchor = onAim ? aim : tomorrow;
     const jobsOn = (d: string) => jobs.get(key(o.region, d)) ?? 0;
-    const need = loadOf(o);
-    const check = (d: string): DayCheck => (room && d <= room.to ? room.check(o.warehouse_id, d, need) : { ok: true, view: null });
-    const usable = (d: string) => d >= tomorrow && check(d).ok;
+    const needOn = (d: string): Load => (inTally(o, d) ? { sets: 0, revenueSen: 0 } : loadOf(o));
+    const check = (d: string): DayCheck => (room && d <= room.to ? room.check(o.warehouse_id, d, needOn(d)) : { ok: true, view: null });
+    const usable = (d: string) => check(d).ok;
+    const daysFrom = (steps: number[]) => steps.map((i) => addDays(anchor, i)).filter((d) => d >= tomorrow);
 
-    const near = span(0, RUN_WINDOW).map((i) => addDays(anchor, onAim ? -i : i));
+    const near = daysFrom(span(0, RUN_WINDOW).map((i) => (onAim ? -i : i)));
     const run = near.find((d) => jobsOn(d) > 0 && usable(d));
-    const spread = [...(onAim ? span(0, EARLIER_DAYS).map((i) => -i) : []), ...span(onAim ? 1 : 0, LATER_DAYS)].map((i) => addDays(anchor, i));
+    const spread = daysFrom([...(onAim ? span(0, EARLIER_DAYS).map((i) => -i) : []), ...span(onAim ? 1 : 0, LATER_DAYS)]);
     const date = run ?? spread.find(usable) ?? null;
 
     const atAnchor = check(anchor);
@@ -157,13 +156,13 @@ export function suggestionReason(s: DeliverySuggestion): string {
   }
 }
 
-export type AcceptPlan = { saves: Array<{ ref: string; docNo: string; date: string; target: SoRowTarget }>; noDate: number };
+export type AcceptPlan = { saves: Array<{ docNo: string; date: string; target: SoRowTarget }>; noDate: number };
 
 /** What accepting the suggested dates of the ticked rows saves; ticked rows with no suggested date are counted, not saved. */
 export function planAcceptDates(ticked: readonly PlanningOrder[], byRow: ReadonlyMap<string, DeliverySuggestion>): AcceptPlan {
   const saves = ticked.flatMap((o) => {
     const date = o.row_type === 'so' ? byRow.get(rowRefOf(o))?.date : null;
-    return date ? [{ ref: rowRefOf(o), docNo: o.so_doc_no, date, target: soRowTarget(o) }] : [];
+    return date ? [{ docNo: o.so_doc_no, date, target: soRowTarget(o) }] : [];
   });
   return { saves, noDate: ticked.length - saves.length };
 }

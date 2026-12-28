@@ -1,5 +1,5 @@
 
-import type { CapacityLayer } from './capacity-pack';
+import { ceilingsFor, type CapacityLayer, type Ceilings } from './capacity-pack';
 import { isDriverOnLeave, isHelperOnLeave, type DriverLeaveRange, type HelperLeaveRange } from './driver-availability';
 
 /** A locked-day trip group to be crewed — one packed lorry-trip from A1. */
@@ -38,7 +38,10 @@ export interface AssignHelper {
   name: string;
 }
 
+/** `leaveOver` = a run that no free lorry can carry is left over, not put on a smaller one; a run too big for every
+ *  lorry is still assigned and flagged. */
 export interface AssignConfig {
+  leaveOver: boolean;
   defaultMaxSets: number;
   defaultMaxRevenueSen: number;
   maxTripsPerLorryPerDay?: number;
@@ -84,25 +87,6 @@ export interface AssignResult {
   unassigned: { key: string; date: string; group: string; orders: string[]; reason: string }[];
   overflow: OverflowGroup[];
   excludedLorries: AssignExcludedLorry[];
-}
-
-interface Ceilings {
-  sets: number | null;
-  revenueSen: number | null;
-}
-
-function ceilingsFor(lorry: AssignLorry, cfg: AssignConfig): Ceilings {
-  const sets = lorry.maxSets ?? cfg.defaultMaxSets;
-  const rev = lorry.maxRevenueSen ?? cfg.defaultMaxRevenueSen;
-  switch (lorry.layer) {
-    case 'SETS':
-      return { sets, revenueSen: null };
-    case 'REVENUE':
-      return { sets: null, revenueSen: rev };
-    case 'BOTH':
-    default:
-      return { sets, revenueSen: rev };
-  }
 }
 
 function exceeds(group: AssignGroup, ceil: Ceilings): boolean {
@@ -179,7 +163,14 @@ export function assignFleet(input: {
       continue;
     }
 
-    const ranked = [...withSlot].sort((a, b) => {
+    const fits = (l: AssignLorry) => !exceeds(g, ceilingsFor(l, config));
+    const roomy = withSlot.filter(fits);
+    if (config.leaveOver && roomy.length === 0 && eligible.some(fits)) {
+      overflow.push({ key: g.key, date: g.date, group: g.group, orders: g.orders, sets: g.sets, revenueSen: g.revenueSen, reason: 'the own lorries still free that day are too small' });
+      continue;
+    }
+
+    const ranked = [...(config.leaveOver && roomy.length > 0 ? roomy : withSlot)].sort((a, b) => {
       if (preferred) {
         if (a.id === preferred.id && b.id !== preferred.id) return -1;
         if (b.id === preferred.id && a.id !== preferred.id) return 1;

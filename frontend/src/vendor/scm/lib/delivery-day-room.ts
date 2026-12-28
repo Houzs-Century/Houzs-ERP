@@ -10,12 +10,11 @@ export type DayRoomResponse = {
     warehouseIds: string[];
     maxSets: number | null;
     maxRevenueSen: number | null;
-    layer: 'SETS' | 'REVENUE' | 'BOTH';
     off: DayOff[];
   }>;
   drivers: number;
   leave: Array<{ driverId: string; name: string | null; from: string; to: string }>;
-  locks: Array<{ warehouseId: string | null; date: string }>;
+  locks: Array<{ warehouseIds: Array<string | null>; date: string }>;
 };
 
 export type Load = { sets: number; revenueSen: number };
@@ -41,13 +40,13 @@ export type DayRoom = {
   add: (warehouseId: string | null, date: string, load: Load) => void;
 };
 
-const DEFAULT_MAX_SETS = 10;
-const DEFAULT_MAX_REVENUE_SEN = 3_000_000;
 const covers = (d: DayOff, date: string) => d.from <= date && date <= d.to;
 const sumOfLargest = (caps: number[], n: number) => [...caps].sort((a, b) => b - a).slice(0, n).reduce((x, y) => x + y, 0);
 
 /** A tally of what each day already carries against the own lorries that serve a warehouse. A lorry
- *  goes out once a day with one in-house driver. A warehouse no own lorry serves has no room figure. */
+ *  goes out once a day with one in-house driver. A warehouse no own lorry serves has no room figure.
+ *  shortcut: a lorry two warehouses share counts both loads against it, and drivers are counted together; when own
+ *  lorries run from more than one building, fill each building's lorries and drivers apart. */
 export function openDayRoom(res: DayRoomResponse): DayRoom {
   const used = new Map<string, Map<string | null, Load>>();
   const serving = (wh: string | null) => res.lorries.filter((l) => l.warehouseIds.length === 0 || (wh != null && l.warehouseIds.includes(wh)));
@@ -71,14 +70,14 @@ export function openDayRoom(res: DayRoomResponse): DayRoom {
       onDay.set(wh, { sets: had.sets + load.sets, revenueSen: had.revenueSen + load.revenueSen });
     },
     check: (wh, date, need) => {
-      if (res.locks.some((l) => l.date === date && (l.warehouseId == null || l.warehouseId === wh))) return { ok: false, why: 'locked', view: null };
+      if (res.locks.some((l) => l.date === date && l.warehouseIds.includes(wh))) return { ok: false, why: 'locked', view: null };
       const pool = serving(wh);
       if (pool.length === 0) return { ok: true, view: null };
       const up = pool.filter((l) => !l.off.some((o) => covers(o, date)));
       const away = new Map(res.leave.filter((l) => covers(l, date)).map((l) => [l.driverId, l.name ?? 'A driver']));
       const out = res.drivers > 0 ? Math.min(up.length, Math.max(0, res.drivers - away.size)) : up.length;
-      const setsCap = sumOfLargest(up.map((l) => (l.layer === 'REVENUE' ? Infinity : l.maxSets ?? DEFAULT_MAX_SETS)), out);
-      const valueCap = sumOfLargest(up.map((l) => (l.layer === 'SETS' ? Infinity : l.maxRevenueSen ?? DEFAULT_MAX_REVENUE_SEN)), out);
+      const setsCap = sumOfLargest(up.map((l) => l.maxSets ?? Infinity), out);
+      const valueCap = sumOfLargest(up.map((l) => l.maxRevenueSen ?? Infinity), out);
       const now = usedOn(pool, date);
       const view: DayRoomView = {
         setsUsed: now.sets,
