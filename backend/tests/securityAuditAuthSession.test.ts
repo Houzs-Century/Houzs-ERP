@@ -219,6 +219,20 @@ describe("ERP-18: grant changes revoke the holders' signed passes", () => {
     expect(await revokedAt(member.id)).not.toBeNull();
   });
 
+  test.each(["scm.do.courier_view", "scm.do.courier_manage"])("ticking and unticking %s", async (key) => {
+    const { adminToken, member, posId } = await adminAndMember();
+    const save = async (capabilities: string[]) => {
+      await env.SESSION_CACHE.delete(`sess:revoked-uid:${member.id}`);
+      const r = await call(`/api/position-capabilities/${posId}`, { method: "PUT", token: adminToken, body: { capabilities } });
+      expect(r.status).toBe(200);
+      expect(await revokedAt(member.id)).not.toBeNull();
+      const rows = await env.DB.prepare(`SELECT capability FROM position_capabilities WHERE position_id = ?`).bind(posId).all<{ capability: string }>();
+      return rows.results.map((x) => x.capability);
+    };
+    expect(await save([key])).toEqual([key]);
+    expect(await save([])).toEqual([]);
+  });
+
   test("bustMembersOf revokes every holder of the Title and no one else", async () => {
     const { member, posId } = await adminAndMember();
     const bystander = await seedUser({ perms: ["users.read"] });
