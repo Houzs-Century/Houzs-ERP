@@ -1,5 +1,3 @@
-import { DO_ADDRESS_LINE_MAX } from './tms-postage-address';
-
 type SoHead = Record<string, unknown>;
 
 /** The address staff typed in Convert to postage for an SO that already has a DO or invoice. */
@@ -20,7 +18,6 @@ export function parseParcelAddresses(raw: unknown, docNos: readonly string[]): M
     if (PARTS.some((k) => typeof given[k] !== 'string' && !(k === 'address2' && (given[k] === null || given[k] === undefined)))) return null;
     const part = (k: (typeof PARTS)[number]) => ((given[k] as string | null | undefined) ?? '').trim();
     if (PARTS.some((k) => k !== 'address2' && part(k) === '')) return null;
-    if (part('address1').length > DO_ADDRESS_LINE_MAX || part('address2').length > DO_ADDRESS_LINE_MAX) return null;
     out.set(docNo, { address1: part('address1'), address2: part('address2') || null, city: part('city'), postcode: part('postcode'), state: part('state') });
   }
   return out;

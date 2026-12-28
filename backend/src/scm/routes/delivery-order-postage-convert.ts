@@ -38,7 +38,7 @@ async function runBody<T extends { ok: true }>(c: Ctx, workOf: (addresses: unkno
   let body: { soNumbers?: unknown; addresses?: unknown } | null;
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json', message: 'The request could not be read. Please try again.' }, 400); }
   const chosen = workOf(body?.addresses, numbersOf(body?.soNumbers) ?? []);
-  return chosen ? run(c, body?.soNumbers, chosen) : c.json({ error: 'invalid_body', message: 'A corrected address needs line 1, city, postcode and state, and at most 150 characters a line.' }, 400);
+  return chosen ? run(c, body?.soNumbers, chosen) : c.json({ error: 'invalid_body', message: 'A corrected address needs line 1, city, postcode and state.' }, 400);
 }
 
 /** GET /delivery-orders-mfg/postage-convert?soNumbers=A,B: can they be converted, and to which address. */

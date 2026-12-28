@@ -257,6 +257,25 @@ describe('changing the customer details after the DO', () => {
   });
 });
 
+describe('an order whose parcel has its own address (owner 2026-12-28)', () => {
+  const PARCEL = { address1: '9 Jalan Baru', address2: null, city: 'Kulai', postcode: '81000' };
+  const draftParcel = () => tables.delivery_orders.push({ id: 'do-post', do_number: 'HC-DO-2612-100', so_doc_no: DOC, status: 'DRAFT', company_id: 1, delivery_type: 'POSTAGE', phone: '+60162336952', ...PARCEL });
+  const change = { postcode: '62050', phone: '+60123456789', version: 4, afterDo: true };
+
+  test('a later address change reaches the lorry DO, and only the phone reaches the postage DO', async () => {
+    draftParcel();
+    tables.mfg_sales_orders[0].postage_address = { ...PARCEL, state: 'Johor', country: 'Malaysia' };
+    expect(await (await call('PATCH', '', change)).json()).toMatchObject({ ok: true, doCopyFailed: [] });
+    expect(tables.delivery_orders).toMatchObject([{ id: 'do-1', postcode: '62050', phone: '+60123456789' }, { id: 'do-post', ...PARCEL, phone: '+60123456789' }]);
+  });
+
+  test('without a parcel address the postage DO follows the SO', async () => {
+    draftParcel();
+    expect(await (await call('PATCH', '', change)).json()).toMatchObject({ ok: true, doCopyFailed: [] });
+    expect(tables.delivery_orders[1]).toMatchObject({ postcode: '62050', phone: '+60123456789' });
+  });
+});
+
 describe('a product line after the DO, and goods set aside for a postage DO (owner 2026-12-24)', () => {
   const waitingInA = () => {
     perms.add('scm.so.edit_lines_after_do');

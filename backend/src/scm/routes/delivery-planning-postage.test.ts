@@ -256,10 +256,18 @@ describe('Convert to postage', () => {
       expect((await ask('POST', '/convert', ['SO-1'], {}, { 'SO-1': NEW })).done).toEqual(['SO-1']);
     });
 
+    it('refuses only the SO whose parcel address is too long, by its number', async () => {
+      withDo();
+      ready('SO-2');
+      const r = await ask('POST', '/convert', ['SO-1', 'SO-2'], {}, { 'SO-1': { ...NEW, address2: 'x'.repeat(151) } });
+      expect(r).toMatchObject({ status: 200, done: ['SO-2'], refused: [{ soNumber: 'SO-1', message: 'Address line 2 of SO-1 is over 150 characters. Shorten it first.' }] });
+      expect(row('SO-1').postage_address).toBeUndefined();
+    });
+
     it('refuses a parcel address for an SO without a DO, or one that is not complete', async () => {
       ready('SO-1');
       expect((await ask('POST', '/convert', ['SO-1'], {}, { 'SO-1': NEW })).refused![0]!.message).toMatch(/corrected on the SO/);
-      for (const bad of [{ 'SO-1': { ...NEW, city: ' ' } }, { 'SO-1': { ...NEW, address1: 'x'.repeat(151) } }, { 'SO-2': NEW }, { 'SO-1': null }, []]) {
+      for (const bad of [{ 'SO-1': { ...NEW, city: ' ' } }, { 'SO-2': NEW }, { 'SO-1': null }, []]) {
         expect((await ask('POST', '/convert', ['SO-1'], {}, bad)).status).toBe(400);
       }
       expect(row('SO-1').postage_converted_at).toBeUndefined();
