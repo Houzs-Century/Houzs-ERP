@@ -473,7 +473,7 @@ async function loadRuleFor(c: Context<{ Bindings: Env; Variables: Variables }>) 
   const sb = c.get('supabase');
   const { data: ruleRows } = await scopeToAllowedCompanies(
     sb.from('delivery_residence_rules')
-      .select('building_type, service_duration_minutes, earliest_delivery_time, latest_delivery_time, is_active'),
+      .select('company_id, building_type, service_duration_minutes, earliest_delivery_time, latest_delivery_time, is_active'),
     c,
   );
   const ruleByType = new Map<string, { service: number; earliest: number | null; latest: number | null }>();
@@ -481,14 +481,14 @@ async function loadRuleFor(c: Context<{ Bindings: Env; Variables: Variables }>) 
     const type = String((r.buildingType ?? r.building_type ?? '') as string).trim().toLowerCase();
     if (type === '') continue;
     if (((r.isActive ?? r.is_active) as boolean | null) === false) continue;
-    ruleByType.set(type, {
+    ruleByType.set(`${String(r.companyId ?? r.company_id ?? '')}|${type}`, {
       service: Number((r.serviceDurationMinutes ?? r.service_duration_minutes) ?? DEFAULT_SERVICE_MIN),
       earliest: timeToMinutes((r.earliestDeliveryTime ?? r.earliest_delivery_time) as string | null),
       latest: timeToMinutes((r.latestDeliveryTime ?? r.latest_delivery_time) as string | null),
     });
   }
-  return (buildingType: string | null) =>
-    ruleByType.get((buildingType ?? '').trim().toLowerCase()) ?? { service: DEFAULT_SERVICE_MIN, earliest: null, latest: null };
+  return (companyId: string, buildingType: string | null) =>
+    ruleByType.get(`${companyId}|${(buildingType ?? '').trim().toLowerCase()}`) ?? { service: DEFAULT_SERVICE_MIN, earliest: null, latest: null };
 }
 
 deliveryZones.post('/sequence-assign', async (c) => {
@@ -565,7 +565,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
     const row = ctx.soByDoc.get(docNo);
     const debtorName = ((row?.debtorName ?? row?.debtor_name) ?? null) as string | null;
     const buildingType = ((row?.buildingType ?? row?.building_type) ?? null) as string | null;
-    const rule = ruleFor(buildingType);
+    const rule = ruleFor(String(row?.companyId ?? row?.company_id ?? ''), buildingType);
     const address = row ? composeAddress(soAddressParts(row)) : '';
     return { debtorName, buildingType, address, rule };
   };
@@ -689,7 +689,7 @@ deliveryZones.post('/geoapify-plan', async (c) => {
   const ruleFor = await loadRuleFor(c);
   const stops = dayLorries.flatMap((l) => l.orders).map((ref) => {
     const row = ctx.soByDoc.get(ref)!;
-    return { ref, address: composeAddress(soAddressParts(row)), serviceMinutes: ruleFor((row.buildingType ?? row.building_type ?? null) as string | null).service };
+    return { ref, address: composeAddress(soAddressParts(row)), serviceMinutes: ruleFor(String(row.companyId ?? row.company_id ?? ''), (row.buildingType ?? row.building_type ?? null) as string | null).service };
   });
   const hits = await geocodeStops(sb, c.env, stops);
   const located = stops.flatMap((s) => {

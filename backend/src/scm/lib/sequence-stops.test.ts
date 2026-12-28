@@ -69,5 +69,17 @@ describe('buildSequenceProposal', () => {
     expect(a.arrivalTime).toBe('09:10');
     expect(a.waitMinutes).toBe(50);
     expect(a.startServiceTime).toBe('10:00');
+    expect(p.endsNextDay).toBe(false);
+  });
+
+  it('says when the lorry is back after midnight, because the clock times stop at 23:59', () => {
+    const p = buildSequenceProposal({
+      departMin: 540,
+      stops: [stop('A', { earliestMin: 1430 })],
+      travelSeconds: [[0, 600], [600, 0]],
+      distanceMetres: [[0, 5000], [5000, 0]],
+    });
+    expect(p.returnTime).toBe('23:59');
+    expect(p.endsNextDay).toBe(true);
   });
 });
