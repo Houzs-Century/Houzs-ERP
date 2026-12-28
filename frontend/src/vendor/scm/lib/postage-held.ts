@@ -5,7 +5,7 @@ export type PostageHeld = { companyId: number | null; item: string; qty: number;
 
 export const POSTAGE_HELD_ERROR = 'held_for_postage';
 
-export { POSTAGE_HELD_TOLD } from './dialog-service';
+export { POSTAGE_HELD_TOLD } from './postage-held-told';
 
 const isWaitingDo = (d: unknown): d is WaitingDo =>
   typeof (d as WaitingDo | null)?.id === 'string' && typeof (d as WaitingDo).doNumber === 'string';

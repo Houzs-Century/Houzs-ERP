@@ -19,7 +19,7 @@ import {
   createContext, useCallback, useContext, useState,
   type CSSProperties, type ReactNode,
 } from 'react';
-import { POSTAGE_HELD_TOLD } from '../lib/dialog-service';
+import { POSTAGE_HELD_TOLD } from '../lib/postage-held-told';
 
 const backdrop: CSSProperties = {
   position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.28)',

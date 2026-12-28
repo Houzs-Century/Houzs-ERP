@@ -1,6 +1,6 @@
 
 import { serviceConfirm } from './dialog-service';
-import { POSTAGE_HELD_NO_DIALOG, POSTAGE_HELD_TOLD } from './dialog-service';
+import { POSTAGE_HELD_NO_DIALOG, POSTAGE_HELD_TOLD } from './postage-held-told';
 import { AddressNotConfirmedError, confirmAddress, parseAddressCheck } from './address-check';
 import { describeRefusal } from './refusal-detail';
 import { crewLockedText } from './crew-lock-message';
