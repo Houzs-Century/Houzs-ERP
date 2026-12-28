@@ -20,7 +20,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { DialogProvider } from '../../hooks/useDialog';
 import { withTyping, type ForecastDepartmentsResponse, type ForecastResponse, type ForecastTyping } from '../../vendor/scm/lib/forecast-queries';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
-import { typedOn, type TypedGrid } from '../../vendor/shared/forecast-pnl';
+import { FORECAST_BLOCKS, typedOn, type TypedGrid } from '../../vendor/shared/forecast-pnl';
 
 const fetched = vi.fn();
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (...a: unknown[]) => fetched(...a) }));
@@ -37,6 +37,7 @@ import { cellAt, figures, months, row, rowIds, shares } from './forecastTable.te
 import f from './reports/Forecast.module.css';
 
 const MONTHS: ForecastResponse['months'] = {};
+const LAYOUT: ForecastResponse['layout'] = { stored: true, blocks: Object.fromEntries(FORECAST_BLOCKS.map((block) => [block.key, []])) };
 let forecast: ForecastResponse;
 let departments: ForecastDepartmentsResponse;
 let stored: TypedGrid;
@@ -45,7 +46,7 @@ let asked: string[];
 
 beforeEach(() => {
   auth.write = true;
-  forecast = { months: MONTHS, accounts: PLACE_ACCOUNTS, layout: { stored: true, blocks: {} }, sellsAtFairs: false, sellsInShowrooms: true };
+  forecast = { months: MONTHS, accounts: PLACE_ACCOUNTS, layout: LAYOUT, sellsAtFairs: false, sellsInShowrooms: true };
   departments = { departments: PLACE_DEPTS };
   stored = {};
   sent = [];
