@@ -21,7 +21,7 @@ type Written = PostedMovementRow[] | null | undefined;
 export type PostageCancelRules = {
   reverseStock: (tx: StockTxClient, doId: string, performedBy: string) => Promise<{ errors: string[]; written: Written }>;
   settleReturnedCost: (sb: Sb, written: Written, performedBy: string) => Promise<unknown>;
-  returnRacks: (sb: Sb, doId: string, doNumber: string, performedBy: string, companyId: number) => Promise<void>;
+  returnRacks: (tx: StockTxClient, doId: string, doNumber: string, performedBy: string, companyId: number) => Promise<void>;
 };
 
 export type PostageCancelDeps = { sb: Sb; runTx: StockTx; companyId: number; actor: string; rules: PostageCancelRules };
@@ -74,14 +74,15 @@ function move(deps: PostageCancelDeps, d: DoRow, reason: string): Promise<Moved>
     if (!flipped.ok) return flipped;
     if (d.status === 'DRAFT') return { ok: true, written: [] };
     const back = await deps.rules.reverseStock(tx, d.id, SCM_SYSTEM_STAFF_ID);
-    return back.errors.length > 0 ? { ok: false, reason: STOCK_TX_ROLLED_BACK, detail: back.errors.join('; ') } : { ok: true, written: back.written };
+    if (back.errors.length > 0) return { ok: false, reason: STOCK_TX_ROLLED_BACK, detail: back.errors.join('; ') };
+    await deps.rules.returnRacks(tx, d.id, d.do_number, SCM_SYSTEM_STAFF_ID, deps.companyId);
+    return { ok: true, written: back.written };
   });
 }
 
 async function afterCancel({ sb, companyId, rules }: PostageCancelDeps, d: DoRow, written: Written): Promise<void> {
   const steps: Array<[string, () => Promise<unknown>]> = [
     ['cost', async () => (written?.length ? rules.settleReturnedCost(sb, written, SCM_SYSTEM_STAFF_ID) : null)],
-    ['racks', () => rules.returnRacks(sb, d.id, d.do_number, SCM_SYSTEM_STAFF_ID, companyId)],
     ['SO status', async () => {
       const lines = await paginateAll<{ delivery_order_id: string; so_item_id: string | null }>((from, to) =>
         scopeToCompanyId(sb.from('delivery_order_items').select('delivery_order_id, so_item_id'), companyId).eq('delivery_order_id', d.id).order('id').range(from, to));
@@ -104,8 +105,8 @@ async function afterCancel({ sb, companyId, rules }: PostageCancelDeps, d: DoRow
 /**
  * Contract endpoint 7 (Houzs-TMS D3, D15): the courier order is cancelled, or there
  * never was one. A DRAFT or Confirmed (LOADED) postage DO becomes CANCELLED; the
- * stock a Confirmed one took goes back in the same transaction, on the lorry DO's
- * own reversal. Once the parcel is picked up it is refused.
+ * stock a Confirmed one took goes back, in the count and on its racks, in the same
+ * transaction, on the lorry DO's own reversal. Once the parcel is picked up it is refused.
  *
  * A DO with a live Sales Invoice or Delivery Return is refused, as in the office.
  * A cancel that could not be written changed nothing and is a 503. A repeat changes

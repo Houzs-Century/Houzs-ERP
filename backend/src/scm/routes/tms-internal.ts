@@ -190,7 +190,7 @@ tmsInternal.post('/delivery-orders/:doId/cancel', async (c) => {
     rules: {
       reverseStock: reverseInventoryCore,
       settleReturnedCost: reconcileUncostedAfterIn,
-      returnRacks: (sb, id, doNumber, by, companyId) => returnDoRacksOnCancel(sb, id, doNumber, by, companyId, 'cancel'),
+      returnRacks: (tx, id, doNumber, by, companyId) => returnDoRacksOnCancel(tx, id, doNumber, by, companyId, 'cancel'),
     },
   }, doId, parsed.reason);
   return done.ok ? c.json(done.result) : tmsError(c, done.status, done.error, done.message);

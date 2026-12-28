@@ -89,6 +89,8 @@ beforeEach(() => {
     mfg_sales_orders: [{ ...so('SO-1'), status: 'SHIPPED' }, so('SO-2')],
     mfg_sales_order_items: [soLine(1, 'SO-1', 2), soLine(2, 'SO-2', 1)],
     delivery_orders: [deliveryOrder(10, { status: 'LOADED' })], delivery_order_items: [line(1, 10, 1, 2)],
+    warehouse_racks: [{ id: id(801), rack: 'A-01', warehouse_id: WH, company_id: 1, reserved: false }], warehouse_rack_items: [],
+    warehouse_rack_movements: [{ id: id(802), company_id: 1, movement_type: 'STOCK_OUT', rack_id: id(801), rack_label: 'A-01', warehouse_id: WH, item_code: 'PILLOW', variant_key: '', product_name: 'Pillow', source_doc_no: 'DO-10', quantity: 2, reason: 'Delivery order dispatch' }],
     delivery_returns: [], delivery_return_items: [], sales_invoices: [], sales_invoice_items: [], inventory_movements: [out(10, 2)], entity_audit_log: [], autocount_outbox: [], mfg_so_status_changes: [], mfg_so_audit_log: [],
   });
 });
@@ -113,6 +115,7 @@ describe('POST /internal/tms/delivery-orders/:doId/cancel', () => {
     await cancel(id(10));
     expect(await cancel(id(10), { reason: 'Again' })).toEqual({ status: 200, json: { ...cancelled, alreadyDone: true } });
     expect([inStock(), history().length, state.transactions]).toEqual([10, 1, 1]);
+    expect(tables.warehouse_rack_items!.map((r) => [r.rack_id, r.qty])).toEqual([[id(801), 2]]);
   });
 
   test('a draft: Cancelled, no stock moves', async () => {

@@ -83,7 +83,7 @@ const JSON_COLUMNS = new Set([
   'before_lines', 'included_addons', 'lines', 'meta', 'modules', 'new_variants', 'old_snapshot',
   'option_groups', 'payload', 'pieces', 'price_matrix', 'prices_by_height',
   'pwp_prices_by_height', 'reward_combo_ids', 'seat_height_prices', 'selling_prices_by_height',
-  'snapshot', 'sub_assemblies', 'trigger_combo_ids', 'variants',
+  'shipped_from', 'snapshot', 'sub_assemblies', 'trigger_combo_ids', 'variants',
 ]);
 
 const NATIVE_TEXT_ARRAY_COLUMNS = new Set(['photo_urls']);
