@@ -141,6 +141,7 @@ describe("a confirmed AUTO claim pays exactly like a reported claim of the same 
         month: 10,
         days: [{ date: "2026-10-22", hours: 9 }],
         holidays: new Set(),
+        cycle: { from: "2026-10-01", to: "2026-10-31" },
         window: { from: "2026-10-01", to: "2026-10-31" },
         absenceThrough: "",
         shortHours: 0,

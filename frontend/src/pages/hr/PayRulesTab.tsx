@@ -329,7 +329,7 @@ export function PayRulesTab() {
                 <div className="grid grid-cols-4 gap-2 max-md:grid-cols-2 max-sm:grid-cols-1">
                   {num("otBlockMin", "OT block (min)")}
                   {num("absenceGraceWorkingDays", "Absence grace (working days)")}
-                  {num("variablePayCutoffDay", "OT / allowance cycle ends on day (0 = month end)")}
+                  {num("variablePayCutoffDay", "Pay cycle ends on day (0 = month end)")}
                 </div>
                 <div className="mt-2 grid grid-cols-5 gap-2 max-md:grid-cols-2 max-sm:grid-cols-1">
                   {num("sundayOtTier1Hours", "Sunday: first ... hours")}
