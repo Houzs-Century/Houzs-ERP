@@ -1048,9 +1048,12 @@ export async function returnDoRacksOnCancel(sb: any, deliveryOrderId: string, do
   const companyCol = companyId != null ? { company_id: companyId } : {};
   const today = todayMyt();
   const touchedRacks = new Set<string>();
+  const rackIds = [...new Set(outRows.flatMap((o) => (o.rack_id ? [o.rack_id] : [])))];
+  const { data: racksLeft, error: racksErr } = await scopeToCompanyIdOrOpen(sb.from('warehouse_racks').select('id').in('id', rackIds), companyId);
+  const canHold = new Set<string>(racksErr ? rackIds : ((racksLeft ?? []) as Array<{ id: string }>).map((r) => r.id));
 
   for (const o of outRows) {
-    if (o.rack_id) {
+    if (o.rack_id && canHold.has(o.rack_id)) {
       await sb.from('warehouse_rack_items').insert({
         ...companyCol,
         rack_id: o.rack_id,

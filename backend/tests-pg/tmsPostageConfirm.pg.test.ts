@@ -69,7 +69,7 @@ describePg('confirmPostageDos on Postgres', () => {
       CREATE TABLE scm.sales_invoice_items (id uuid PRIMARY KEY, sales_invoice_id uuid, do_item_id uuid);
       CREATE TABLE scm.warehouses (id uuid PRIMARY KEY, code text, company_id bigint, is_default boolean, is_loan boolean DEFAULT false);
       CREATE TABLE scm.warehouse_racks (id uuid PRIMARY KEY, rack text, warehouse_id uuid, company_id bigint, reserved boolean, status text, updated_at timestamptz);
-      CREATE TABLE scm.warehouse_rack_items (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), rack_id uuid, item_code text, variant_key text, product_name text, source_doc_no text, qty integer CHECK (qty < 100), stocked_in_date date, notes text, company_id bigint);
+      CREATE TABLE scm.warehouse_rack_items (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), rack_id uuid NOT NULL REFERENCES scm.warehouse_racks (id) ON DELETE CASCADE, item_code text, variant_key text, product_name text, source_doc_no text, qty integer CHECK (qty < 100), stocked_in_date date, notes text, company_id bigint);
       CREATE TABLE scm.warehouse_rack_movements (id bigserial PRIMARY KEY, company_id bigint, movement_type text, rack_id uuid, rack_label text, warehouse_id uuid, item_code text, variant_key text, product_name text, source_doc_no text, quantity integer, reason text, performed_by text);
       CREATE TABLE scm.mfg_products (code text, category text, company_id bigint);
       CREATE TABLE scm.purchase_order_items (id uuid PRIMARY KEY, so_item_id uuid, item_code text, purchase_order_id uuid, received_qty integer);
@@ -232,6 +232,17 @@ describePg('confirmPostageDos on Postgres', () => {
       await cancel(10);
       expect([await statuses(), await units(), await onRack()]).toEqual([['CANCELLED'], 5, 5]);
       expect((await sql`SELECT jsonb_typeof(shipped_from) AS kind, shipped_from::text LIKE '%cancel%' AS noted FROM scm.delivery_order_items`)[0]).toEqual({ kind: 'object', noted: true });
+    });
+
+    test('the rack was deleted after the parcel emptied it: Cancelled, stock back, the return on file', async () => {
+      await stock(2);
+      await rack(2);
+      await addDo(10, 1, 2);
+      await confirmPostageDos(deps(), [id(10)]);
+      await sql`DELETE FROM scm.warehouse_racks`;
+      expect(await cancel(10)).toMatchObject({ ok: true, result: { status: 'CANCELLED' } });
+      expect([await statuses(), await units(), await onRack()]).toEqual([['CANCELLED'], 2, 0]);
+      expect((await sql`SELECT quantity, rack_label FROM scm.warehouse_rack_movements WHERE movement_type = 'STOCK_IN'`).map((r) => ({ ...r }))).toEqual([{ quantity: 2, rack_label: 'A-01' }]);
     });
 
     test('the rack cannot take the goods back: still Confirmed, no stock moved, the TMS asks again', async () => {
