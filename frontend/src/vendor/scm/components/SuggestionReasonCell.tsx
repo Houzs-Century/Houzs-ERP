@@ -53,7 +53,7 @@ export function SuggestionReasonCell({ soDocNo, suggestion, onAccept }: { soDocN
             <dt style={term}>Region</dt><dd style={dd}>{s.region}{s.date ? `: ${s.regionLoad} other job${s.regionLoad === 1 ? '' : 's'} on ${fmtDate(s.date)}` : ''}</dd>
             {s.sets != null && <><dt style={term}>This order</dt><dd style={dd}>{s.sets} set{s.sets === 1 ? '' : 's'}</dd></>}
             {s.date && <><dt style={term}>Lorry room</dt><dd style={dd}>{s.roomChecked === 'yes' && s.room ? roomLine(s.room) : ROOM_NOT_CHECKED[s.roomChecked === 'transporter' ? 'transporter' : 'no']}</dd></>}
-            {s.blocked && <><dt style={term}>Day not used</dt><dd style={dd}>{blockedText(s.blocked)}{s.blocked.view ? `: ${roomLine(s.blocked.view)}` : ''}</dd></>}
+            {s.blocked && <><dt style={term}>Day not used</dt><dd style={dd}>{blockedText(s.blocked)}{s.blocked.view ? `: ${roomLine(s.blocked.view)}` : ''}{s.passedOver > 0 && <><br />{s.passedOver} other nearer day{s.passedOver === 1 ? '' : 's'} could not be used either (full, locked or no lorry).</>}</dd></>}
           </dl>
           {onAccept && s.date && (
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-3)' }}>

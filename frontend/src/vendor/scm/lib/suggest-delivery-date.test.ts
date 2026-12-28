@@ -89,7 +89,7 @@ describe('suggestDeliveryDates: region runs', () => {
 describe('suggestionReason (the Reason column text)', () => {
   const base: Omit<DeliverySuggestion, 'kind'> = {
     date: '2026-12-12', expiry: null, deliverBy: null, aimFrom: 'expiry', daysLate: null, region: 'KL', regionLoad: 0,
-    sets: null, blocked: null, room: null, roomChecked: 'no',
+    sets: null, blocked: null, room: null, passedOver: 0, roomChecked: 'no',
   };
   it('says why in a few words', () => {
     expect(suggestionReason({ ...base, date: null, kind: 'stock_not_ready' })).toBe('Stock not ready');
@@ -133,6 +133,7 @@ describe('suggestDeliveryDates: lorry room, locked days and leave', () => {
     const rows = ['A', 'B', 'C'].map((d, i) => inMain(d, { sales_exemption_expiry: `2026-12-0${i + 1}` }));
     const s = suggestDeliveryDates(rows, TODAY, facts({ sets: { A: 6, B: 6, C: 6 } }));
     expect(['A', 'B', 'C'].map((d) => s.get(d)?.date)).toEqual(['2026-12-12', '2026-12-13', '2026-12-14']);
+    expect(['A', 'B', 'C'].map((d) => s.get(d)?.passedOver)).toEqual([0, 0, 1]);
   });
 
   it('skips a locked day, for all warehouses or for its own, not for another warehouse', () => {

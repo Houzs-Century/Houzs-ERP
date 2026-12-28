@@ -8,7 +8,7 @@ export type SuggestionKind = 'stock_not_ready' | 'on_expiry' | 'expiry_passed' |
 type Refusal = Extract<DayCheck, { ok: false }>['why'];
 
 /** `aimFrom` = the date the rule aimed at came from the exemption expiry, an earlier Deliver Before, or neither.
- *  `blocked` = the aim day, when it could not be used. */
+ *  `blocked` = the aim day, when it could not be used. `passedOver` = the other days tried before the date found. */
 export type DeliverySuggestion = {
   date: string | null;
   kind: SuggestionKind;
@@ -20,6 +20,7 @@ export type DeliverySuggestion = {
   regionLoad: number;
   sets: number | null;
   blocked: { date: string; why: Refusal; view: DayRoomView | null } | null;
+  passedOver: number;
   room: DayRoomView | null;
   roomChecked: 'yes' | 'transporter' | 'no';
 };
@@ -99,7 +100,7 @@ export function suggestDeliveryDates(rows: readonly PlanningOrder[], today: stri
   for (const { o, expiry, deliverBy, aim, aimFrom } of queue) {
     const base = {
       expiry, deliverBy, aimFrom, region: o.region, daysLate: aim && aim <= today ? daysBetween(aim, today) : null,
-      sets: room ? room.setsOf(o.so_doc_no) : null, blocked: null, room: null, roomChecked: 'no' as const,
+      sets: room ? room.setsOf(o.so_doc_no) : null, blocked: null, passedOver: 0, room: null, roomChecked: 'no' as const,
     };
     if (!o.is_main_ready) {
       out.set(rowRefOf(o), { ...base, date: null, kind: 'stock_not_ready', regionLoad: 0 });
@@ -115,14 +116,15 @@ export function suggestDeliveryDates(rows: readonly PlanningOrder[], today: stri
     const near = span(0, RUN_WINDOW).map((i) => addDays(anchor, onAim ? -i : i));
     const run = near.find((d) => jobsOn(d) > 0 && usable(d));
     const spread = [...(onAim ? span(0, EARLIER_DAYS).map((i) => -i) : []), ...span(onAim ? 1 : 0, LATER_DAYS)].map((i) => addDays(anchor, i));
-    const date = run ?? spread.find(usable) ?? null;
+    const free = run ? -1 : spread.findIndex(usable);
+    const date = run ?? spread[free] ?? null;
 
     const atAnchor = check(anchor);
     const blocked = atAnchor.ok ? null : { date: anchor, why: atAnchor.why, view: atAnchor.view };
     const chosen = date ? check(date) : null;
     const kind: SuggestionKind = date == null ? 'no_room' : run ? 'joins_run' : date !== anchor ? 'moved' : onAim ? 'on_expiry' : aim ? 'expiry_passed' : 'no_expiry';
     out.set(rowRefOf(o), {
-      ...base, date, kind, blocked, regionLoad: date ? jobsOn(date) : 0, room: chosen?.view ?? null,
+      ...base, date, kind, blocked, passedOver: Math.max(0, free - 1), regionLoad: date ? jobsOn(date) : 0, room: chosen?.view ?? null,
       roomChecked: room == null || (date != null && date > room.to) ? 'no' : chosen != null && chosen.view == null ? 'transporter' : 'yes',
     });
     if (date) book(o, date);
