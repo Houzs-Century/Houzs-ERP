@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { fmtDateTime } from '@2990s/shared';
 import { useDebouncedSearchTerm } from '../hooks/useServerSearch';
 import {
@@ -76,9 +76,10 @@ export function MobileCourierShipment({ tab, onTab, onBack, onOpenSo, onOpenDo }
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const { requestTerm } = useDebouncedSearchTerm(search);
-  const { list, counts } = useCourierParcels({ tab, search: requestTerm, page });
+  const { list, counts, pageGone } = useCourierParcels({ tab, search: requestTerm, page });
   const { data } = list;
   const pages = data ? pageCount(data) : 1;
+  useEffect(() => { if (pageGone) setPage(1); }, [pageGone]);
   return (
     <div className="hz-m" style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--app-bg)' }}>
       <header className="hdr">

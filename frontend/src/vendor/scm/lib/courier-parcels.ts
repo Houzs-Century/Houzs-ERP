@@ -1,4 +1,4 @@
-import { keepPreviousData, useQueries } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { fmtDate, fmtDateTime, fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import { tms } from '../../../lib/tmsClient';
@@ -74,24 +74,27 @@ const fetchParcels = (query: ParcelQuery, signal: AbortSignal | null) => tms.get
 
 export const COURIER_PARCELS_KEY = ['courier-parcels'] as const;
 
-/** The open tab's page, with the number of SOs in every tab for the same search. */
+const listOptions = (query: ParcelQuery) => ({
+  queryKey: [...COURIER_PARCELS_KEY, query.tab, parcelsPath(query)],
+  queryFn: ({ signal }: { signal: AbortSignal }) => fetchParcels(query, signal),
+  staleTime: 30_000,
+  retry: retryUnlessClientError,
+});
+
+/**
+ * The open tab's page, with the number of SOs in every tab for the same search. While another page or search of the
+ * same tab loads, the rows before it stay. `pageGone`: the list got shorter, and the page asked for is past its end.
+ */
 export function useCourierParcels(open: ParcelQuery) {
-  const lists = useQueries({
-    queries: COURIER_TABS.map(({ value }) => {
-      const query: ParcelQuery = { tab: value, search: open.search, page: value === open.tab ? open.page : 1 };
-      return {
-        queryKey: [...COURIER_PARCELS_KEY, parcelsPath(query)],
-        queryFn: ({ signal }: { signal: AbortSignal }) => fetchParcels(query, signal),
-        placeholderData: value === open.tab ? keepPreviousData : undefined,
-        staleTime: 30_000,
-        refetchInterval: value === open.tab ? 60_000 : false as const,
-        retry: retryUnlessClientError,
-      };
-    }),
+  const list = useQuery<ParcelList>({
+    ...listOptions(open),
+    placeholderData: (before, query) => (query?.queryKey[1] === open.tab ? before : undefined),
+    refetchInterval: 60_000,
   });
-  const at = COURIER_TABS.findIndex((t) => t.value === open.tab);
-  const counts = Object.fromEntries(COURIER_TABS.map((t, i) => [t.value, lists[i]!.data?.totalSalesOrders ?? null])) as Record<CourierTab, number | null>;
-  return { list: lists[at]!, counts };
+  const firstPages = useQueries({ queries: COURIER_TABS.map((t) => listOptions({ tab: t.value, search: open.search, page: 1 })) });
+  const counts = Object.fromEntries(COURIER_TABS.map((t, i) => [t.value, firstPages[i]!.data?.totalSalesOrders ?? null])) as Record<CourierTab, number | null>;
+  const pageGone = list.data !== undefined && !list.isPlaceholderData && open.page > pageCount(list.data);
+  return { list, counts, pageGone };
 }
 
 /** Every parcel of a tab and search, page by page, for the export. */
@@ -143,6 +146,10 @@ export const parcelWeight = (p: Pick<Parcel, 'weightG' | 'billedWeightG'>): { te
 /** "Parcel 1 of 2", or null when the SO has one parcel or the DO is cancelled. */
 export const parcelPlace = (p: Pick<Parcel, 'parcelNo' | 'parcelCount'>): string | null =>
   (p.parcelNo !== null && p.parcelCount > 1 ? `Parcel ${p.parcelNo} of ${p.parcelCount}` : null);
+
+/** The name of a row in an SO's group. The TMS counts no cancelled DO, so a live parcel beside one is "Parcel 1 of 1". */
+export const groupedParcelName = (p: Pick<Parcel, 'parcelNo' | 'parcelCount'>): string =>
+  (p.parcelNo === null ? 'Cancelled parcel' : `Parcel ${p.parcelNo} of ${p.parcelCount}`);
 
 export const shipTo = (p: Pick<Parcel, 'state' | 'postcode'>): string => [p.state, p.postcode].filter(Boolean).join(' ') || '-';
 

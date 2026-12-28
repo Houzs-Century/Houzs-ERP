@@ -76,6 +76,37 @@ describe('Courier Shipment on the desktop', () => {
     expect(await screen.findByText('HC-DO-A')).toBeTruthy();
     expect(screen.getByTestId('where').textContent).toBe('');
   });
+  it('keeps the rows on screen while the next page loads', async () => {
+    answer = () => listOf({ totalSalesOrders: 120 });
+    desktop('/scm/courier-shipment');
+    await screen.findByText('Page 1 of 3');
+    let arrive: (list: ParcelList) => void = () => {};
+    h.get.mockReturnValue(new Promise<ParcelList>((resolve) => { arrive = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(asked().some((q) => q.get('page') === '2')).toBe(true));
+    expect(screen.getByText('HC-DO-A')).toBeTruthy();
+    expect(screen.queryByText('Loading parcels...')).toBeNull();
+    arrive(listOf({ salesOrders: [ONE], page: 2, totalSalesOrders: 120 }));
+    await waitFor(() => expect(screen.queryByText('HC-DO-A')).toBeNull());
+    expect(screen.getByText('HC-DO-C')).toBeTruthy();
+  });
+  it('does not show the rows of one tab under another while that one loads', async () => {
+    h.get.mockImplementation((path: string) => (path.includes('PICKUP_FAILED') ? new Promise(() => {}) : Promise.resolve(listOf({}))));
+    desktop('/scm/courier-shipment');
+    await screen.findByText('HC-DO-A');
+    fireEvent.click(screen.getByRole('button', { name: /^Pickup failed/ }));
+    expect(await screen.findByText('Loading parcels...')).toBeTruthy();
+    expect(screen.queryByText('HC-DO-A')).toBeNull();
+  });
+  it('names only the cancelled parcel of an SO as cancelled', async () => {
+    answer = () => listOf({ salesOrders: [{ soNumber: 'HC-SO-2612-061', parcels: [
+      parcel({ doId: 'x', doNumber: 'HC-DO-X', doStatus: 'CANCELLED', parcelNo: null, parcelCount: 1, status: null, statusLabel: 'Cancelled' }),
+      parcel({ doId: 'y', doNumber: 'HC-DO-Y', parcelNo: 1, parcelCount: 1 }),
+    ] }] });
+    desktop('/scm/courier-shipment?tab=all');
+    expect(await screen.findByText('Parcel 1 of 1')).toBeTruthy();
+    expect(screen.getAllByText('Cancelled parcel')).toHaveLength(1);
+  });
   it('shows the reason of the TMS when the list fails, and tries again', async () => {
     h.get.mockRejectedValue(refused('You do not have access to courier shipments.'));
     desktop('/scm/courier-shipment');
@@ -116,6 +147,16 @@ describe('Courier Shipment on the phone', () => {
     expect(openSo).toHaveBeenCalledWith('HC-SO-2612-061');
     expect(screen.getAllByTestId('m-parcel')).toHaveLength(3);
     expect(screen.getByText('The phone number is not valid.')).toBeTruthy();
+  });
+  it('goes back to the first page when its page is gone', async () => {
+    answer = () => listOf({ totalSalesOrders: 60 });
+    phone();
+    await screen.findByText('1 of 2');
+    answer = (q) => (q.get('page') === '2' ? listOf({ salesOrders: [], page: 2 }) : listOf({}));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(asked().some((q) => q.get('page') === '2')).toBe(true));
+    await waitFor(() => expect(screen.queryByText('No parcels with an SPX order yet.')).toBeNull());
+    expect(await screen.findByRole('button', { name: 'HC-DO-A' })).toBeTruthy();
   });
   it('asks for the statuses of the chip', async () => {
     phone();

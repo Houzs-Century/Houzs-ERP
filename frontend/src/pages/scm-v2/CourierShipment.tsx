@@ -7,8 +7,8 @@ import { TabStrip } from '../../components/TabStrip';
 import { useDebouncedSearchTerm } from '../../hooks/useServerSearch';
 import { cn } from '../../lib/utils';
 import {
-  COURIER_EMPTY, COURIER_TABS, PICKUP_FAILED_HELP, SO_NUMBERS_INCOMPLETE, courierTabOf, fetchAllParcels, otherSos, pageCount, parcelFee,
-  parcelIsRed, parcelPill, parcelPlace, parcelsWord, parcelWeight, shipTo, slotText, statusSummary, useCourierParcels,
+  COURIER_EMPTY, COURIER_TABS, PICKUP_FAILED_HELP, SO_NUMBERS_INCOMPLETE, courierTabOf, fetchAllParcels, groupedParcelName, otherSos, pageCount, parcelFee,
+  parcelIsRed, parcelPill, parcelsWord, parcelWeight, shipTo, slotText, statusSummary, useCourierParcels,
   type CourierTab, type Parcel, type ParcelTone, type SalesOrderParcels,
 } from '../../vendor/scm/lib/courier-parcels';
 import { serviceNotify } from '../../vendor/scm/lib/dialog-service';
@@ -50,7 +50,7 @@ function ParcelRow({ p, tab, soNumber, inGroup }: { p: Parcel; tab: CourierTab; 
   return (
     <tr data-testid="parcel-row" className={parcelIsRed(p) ? 'bg-err/5' : 'bg-surface hover:bg-surface-dim'}>
       <td className={cn(TD, inGroup && 'pl-9')}>
-        {inGroup ? <span className="text-ink-secondary">{parcelPlace(p) ?? 'Cancelled parcel'}</span> : <SoLink soNumber={soNumber} />}
+        {inGroup ? <span className="text-ink-secondary">{groupedParcelName(p)}</span> : <SoLink soNumber={soNumber} />}
         {others.length > 0 && <Note red={false}>With {others.join(', ')}</Note>}
       </td>
       <td className={TD}>
@@ -118,7 +118,7 @@ export function CourierShipment() {
   const search = params.get('q') ?? '';
   const page = Math.max(1, Math.trunc(Number(params.get('page'))) || 1);
   const { requestTerm } = useDebouncedSearchTerm(search);
-  const { list, counts } = useCourierParcels({ tab, search: requestTerm, page });
+  const { list, counts, pageGone } = useCourierParcels({ tab, search: requestTerm, page });
   const { data } = list;
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [exporting, setExporting] = useState(false);
@@ -129,10 +129,9 @@ export function CourierShipment() {
   }, { replace: true });
 
   const pages = data ? pageCount(data) : null;
-  const tooFar = pages !== null && !list.isPlaceholderData && page > pages;
   useEffect(() => {
-    if (tooFar) setParams((p) => { p.delete('page'); return p; }, { replace: true });
-  }, [tooFar, setParams]);
+    if (pageGone) setParams((p) => { p.delete('page'); return p; }, { replace: true });
+  }, [pageGone, setParams]);
 
   const fold = (key: string) => setFolded((was) => {
     const now = new Set(was);
