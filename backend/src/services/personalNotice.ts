@@ -24,6 +24,69 @@ import { bustBannerForUser } from "./configCache";
 
 export type PersonalNoticeCategory = "GENERAL" | "WARNING" | "SOP" | "LEARNING";
 
+export type PersonalNotice = {
+  userIds: Array<number | null | undefined>;
+  category: PersonalNoticeCategory;
+  title: string;
+  body: string;
+  source: string;
+  expiresDays?: number;
+};
+
+const targetIds = (userIds: PersonalNotice["userIds"]): number[] =>
+  Array.from(new Set((userIds ?? []).map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0))).sort((a, b) => a - b);
+
+async function insertNotice(env: Env, id: string, ids: number[], opts: PersonalNotice): Promise<boolean> {
+  const days = opts.expiresDays && opts.expiresDays > 0 ? opts.expiresDays : 14;
+  const done = await env.DB.prepare(
+    `INSERT INTO announcements
+       (id, title, body, is_active, expires_at, created_by, created_at,
+        translations, attachments, target_type,
+        target_dept_ids, target_position_ids, target_user_ids, category, source)
+     VALUES (?, ?, ?, 1, ?, NULL, ?, NULL, NULL, 'USER_IDS', NULL, NULL, ?, ?, ?)
+     ON CONFLICT (id) DO NOTHING`,
+  )
+    .bind(
+      id,
+      opts.title,
+      opts.body,
+      new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
+      new Date().toISOString(),
+      JSON.stringify(ids),
+      opts.category,
+      opts.source,
+    )
+    .run();
+  if (done.meta.changes === 0) return false;
+  for (const uid of ids) {
+    await bustBannerForUser(env, uid);
+  }
+  return true;
+}
+
+/**
+ * Insert one private notice at most once per `id`, whatever its words or
+ * readers. The caller derives `id` from the event, so the row itself is the
+ * proof it was sent: two calls at the same moment insert one, and a failed call
+ * leaves nothing behind. `alreadySent` = an earlier call inserted it. With
+ * nobody to tell, nothing is written and the id stays free. Throws on a
+ * database error, unlike postPersonalNotice.
+ */
+export async function postPersonalNoticeOnce(
+  env: Env,
+  id: string,
+  opts: PersonalNotice,
+): Promise<{ sent: boolean; alreadySent: boolean }> {
+  const ids = targetIds(opts.userIds);
+  if (ids.length > 0) {
+    const sent = await insertNotice(env, id, ids, opts);
+    return { sent, alreadySent: !sent };
+  }
+  // company-scope: one notice by its primary key, which the caller derives per company.
+  const earlier = await env.DB.prepare("SELECT id FROM announcements WHERE id = ?").bind(id).first<{ id: string }>();
+  return { sent: false, alreadySent: earlier != null };
+}
+
 /**
  * Insert ONE private per-user announcement targeting `userIds`.
  *
@@ -35,23 +98,10 @@ export type PersonalNoticeCategory = "GENERAL" | "WARNING" | "SOP" | "LEARNING";
  */
 export async function postPersonalNotice(
   env: Env,
-  opts: {
-    userIds: Array<number | null | undefined>;
-    category: PersonalNoticeCategory;
-    title: string;
-    body: string;
-    source: string;
-    expiresDays?: number;
-  },
+  opts: PersonalNotice,
 ): Promise<void> {
   try {
-    const ids = Array.from(
-      new Set(
-        (opts.userIds ?? [])
-          .map((v) => Number(v))
-          .filter((n) => Number.isFinite(n) && n > 0),
-      ),
-    ).sort((a, b) => a - b);
+    const ids = targetIds(opts.userIds);
     if (ids.length === 0) return;
     const targetJson = JSON.stringify(ids);
 
@@ -86,31 +136,7 @@ export async function postPersonalNotice(
     }
 
     const id = `ann-${crypto.randomUUID().slice(0, 12).replace(/-/g, "")}`;
-    const nowIso = new Date().toISOString();
-    const days = opts.expiresDays && opts.expiresDays > 0 ? opts.expiresDays : 14;
-    const expiresIso = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-
-    await env.DB.prepare(
-      `INSERT INTO announcements
-         (id, title, body, is_active, expires_at, created_by, created_at,
-          translations, attachments, target_type,
-          target_dept_ids, target_position_ids, target_user_ids, category, source)
-       VALUES (?, ?, ?, 1, ?, NULL, ?, NULL, NULL, 'USER_IDS', NULL, NULL, ?, ?, ?)`,
-    )
-      .bind(
-        id,
-        opts.title,
-        opts.body,
-        expiresIso,
-        nowIso,
-        targetJson,
-        opts.category,
-        opts.source,
-      )
-      .run();
-    for (const uid of ids) {
-      await bustBannerForUser(env, uid);
-    }
+    await insertNotice(env, id, ids, opts);
   } catch (e) {
     console.error(
       `[personal-notice] insert failed (source=${opts.source}):`,
