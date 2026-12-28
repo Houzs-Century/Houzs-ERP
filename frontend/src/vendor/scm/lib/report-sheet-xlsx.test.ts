@@ -110,6 +110,18 @@ describe('columns under a heading — the Cash Flow\'s Settlement | Deposit (own
     expect(headRowsOf(sheet)).toBe(1);
   });
 
+  it('a heading over that one (the month over its Actual, Upcoming …, owner 2026-12-28) stands on a row above, merged over them all', () => {
+    const halves = (over: string, group: string) => ['Settlement', 'Deposit'].map((label) => ({ label, kind: 'amount' as const, group, over }));
+    const months: ReportSheet = { ...split, tables: [{ columns: [{ label: 'Total', kind: 'amount' }, ...halves('Dec 2026', 'Actual'), ...halves('Dec 2026', 'Upcoming')], rows: [] }] };
+    const head = sheetMatrix(months).slice(3, 6).map((row) => row.map((c) => c && [c.value, c.columnSpan, c.rowSpan]));
+    expect(head).toEqual([
+      [['', undefined, 3], ['Total', undefined, 3], ['Dec 2026', 4, undefined], null, null, null],
+      [null, null, ['Actual', 2, undefined], null, ['Upcoming', 2, undefined], null],
+      [null, null, ...Array.from({ length: 2 }, () => [['Settlement', undefined, undefined], ['Deposit', undefined, undefined]]).flat()],
+    ]);
+    expect(headRowsOf(months)).toBe(3);
+  });
+
   it('writes a workbook Excel reads back with the heading merged over its columns', async () => {
     const writeXlsxFile = (await import('write-excel-file/browser')).default;
     const blob = await writeXlsxFile(sheetMatrix(split), { sheet: sheetName(split.title), columns: columnWidths(split), stickyRowsCount: 5, stickyColumnsCount: 1 }).toBlob();

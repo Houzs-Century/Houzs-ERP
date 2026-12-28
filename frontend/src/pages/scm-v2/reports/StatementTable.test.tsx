@@ -255,6 +255,54 @@ describe('the statement table', () => {
   });
 });
 
+/* Owner 2026-12-28 「帮我把月份这样放，我比较容易看的出哪里一些是12月的」: the month alone on the top row over
+   everything of it, Actual | Upcoming | … under it, Settlement | Deposit under each of those. */
+describe('a month over its Actual, Upcoming …, each over Settlement | Deposit', () => {
+  const dec = { key: '2026-12', label: 'Dec 2026', sub: 'to 2026/12/28 *' };
+  const nov = { key: '2026-11', label: 'Nov 2026' };
+  const halves = (month: typeof nov, key: string, label: string, tint?: StatementColumn['tint']): StatementColumn[] => (['S', 'D'] as const).map((p) => ({
+    key: `${key}:${p}`, label: p === 'S' ? 'Settlement' : 'Deposit', kind: 'period', from: `${month.key}-01`, to: `${month.key}-30`, pct: false,
+    over: month, group: { key, label }, mark: p === 'S' ? 'petrol' : 'gold', ...(tint ? { tint } : {}),
+  }));
+  const cols: StatementColumn[] = [
+    COLS[0]!, ...halves(dec, '2026-12', 'Actual'), ...halves(dec, 'up:2026-12', 'Upcoming', 'upcoming'), ...halves(dec, 'fp:2026-12', 'P&L forecast', 'forecast'),
+    ...halves(nov, '2026-11', 'Actual'), ...halves(nov, 'fp:2026-11', 'P&L forecast', 'forecast'),
+  ];
+  const lines: StatementLine[] = [
+    { id: 'dep', label: 'Deposit received', code: '300-0000', kind: 'row', depth: 1, cells: { 'up:2026-12:D': { amountSen: 4_000, pct: null } } },
+    { id: 'adv', label: 'Supplier advances', code: '330-0000', kind: 'row', depth: 1, cells: { 'fp:2026-12:S': { amountSen: 300, pct: null } }, spans: Object.fromEntries(cols.slice(1).filter((_, i) => i % 2 === 0).map((c) => [c.key, 2])) },
+  ];
+  const ruleOf = (el: Element): string => (/monthRule/.test(el.className) ? 'month' : /groupRule/.test(el.className) ? 'kind' : /partRule/.test(el.className) ? 'part' : '');
+
+  test('three rows of headings: the month once over all its columns, its kinds in their colours, then the two parts', () => {
+    render(<Grid columns={cols} lines={lines} />);
+    const rows = [...screen.getAllByRole('rowgroup')[0]!.querySelectorAll('tr')].map((tr) => [...tr.querySelectorAll('th')]);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]!.map((h) => [h.textContent, h.getAttribute('colspan'), h.getAttribute('rowspan')])).toEqual([
+      ['Account', null, '3'], ['Total2 months%', null, '3'], ['Dec 2026to 2026/12/28 *', '6', null], ['Nov 2026', '4', null],
+    ]);
+    expect(rows[1]!.map((h) => [h.textContent, h.getAttribute('colspan'), h.getAttribute('data-tint')])).toEqual([
+      ['Actual', '2', null], ['Upcoming', '2', 'upcoming'], ['P&L forecast', '2', 'forecast'], ['Actual', '2', null], ['P&L forecast', '2', 'forecast'],
+    ]);
+    expect(rows[2]!.map((h) => h.textContent)).toEqual(Array.from({ length: 5 }, () => ['Settlement', 'Deposit']).flat());
+  });
+
+  test('the firmest line and the band go by the month, all the way down; a figure names its month and its kind', () => {
+    render(<Grid columns={cols} lines={lines} />);
+    const rows = [...screen.getAllByRole('rowgroup')[0]!.querySelectorAll('tr')].map((tr) => [...tr.querySelectorAll('th')]);
+    expect(rows[0]!.slice(2).map(ruleOf)).toEqual(['month', '']);
+    expect(rows[1]!.map(ruleOf)).toEqual(['kind', 'kind', 'month', 'kind', '']);
+    const tds = (name: string) => [...screen.getByText(name).closest('tr')!.querySelectorAll('td')].slice(1);
+    const inDec = [true, true, true, true, true, true, false, false, false, false];
+    expect(tds('Deposit received').map(ruleOf)).toEqual(['part', 'kind', 'part', 'kind', 'part', 'month', 'part', 'kind', 'part', '']);
+    expect(tds('Deposit received').map((td) => /band/.test(td.className))).toEqual(inDec);
+    expect(rows[2]!.map((h) => /band/.test(h.className))).toEqual(inDec);
+    expect(tds('Supplier advances').map(ruleOf)).toEqual(['kind', 'kind', 'month', 'kind', '']);
+    expect(screen.getByRole('button', { name: 'Deposit received · Dec 2026 · Upcoming Deposit' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Supplier advances · Dec 2026 · P&L forecast' })).toBeTruthy();
+  });
+});
+
 function Grid({ columns, lines }: { columns: StatementColumn[]; lines: StatementLine[] }) {
   const tree = useReportTree('all');
   return (

@@ -24,7 +24,7 @@ export type SheetColumn = {
   /** The 累计 column — a rule after it, as on the screen. */
   edge?: boolean;
   group?: string;
-  printTogether?: string;
+  over?: string;
   /** Read left to right — a name, a date, a note: heading and cells flush left (the
       Event Commission's order lists, owner 2026-11-13: 「export 出来…做好看一点」).
       Right when absent, as every figure. */
@@ -44,6 +44,28 @@ export type SheetTable = {
   title?: string;
   labelHeader?: string;
 };
+
+/** The headings over a column, outermost first: the one over `group`'s (the Cash Flow's month over its Actual | Upcoming | …), then `group`. */
+export const headingsOf = (c: Pick<SheetColumn, 'group' | 'over'>): string[] => [c.over, c.group].filter((h): h is string => Boolean(h));
+
+/** One cell of a table's header: the columns and rows it covers, and whether it is a column's `own` name or a heading over several. */
+export type HeadCell = { across: number; down: number; own: boolean };
+/** A header row by row, from each column's headings (outermost first): the headings over the columns they are shared by,
+    then the columns' own names, one with fewer headings standing the rows left tall; null where another cell covers it.
+    The screen, the PDF and Excel all draw from it. */
+export function headCells(headings: ReadonlyArray<readonly string[]>): Array<Array<HeadCell | null>> {
+  const rows = 1 + Math.max(0, ...headings.map((h) => h.length));
+  const shared = (own: readonly string[], other: readonly string[] | undefined, level: number): boolean =>
+    other !== undefined && other.length > level && own.slice(0, level + 1).every((h, at) => other[at] === h);
+  return Array.from({ length: rows }, (_, level) => headings.map((own, i): HeadCell | null => {
+    if (level > own.length) return null;
+    if (level === own.length) return { across: 1, down: rows - level, own: true };
+    if (shared(own, headings[i - 1], level)) return null;
+    let across = 1;
+    while (shared(own, headings[i + across], level)) across += 1;
+    return { across, down: 1, own: false };
+  }));
+}
 
 /** The screen's totals-below rule on a file (owner 2026-11-05: Excel and PDF the same
     way): a group below the top level whose rows follow it is open — its figures move to
@@ -179,14 +201,14 @@ export function monthlyTable(columns: MonthColumn[], shown: MonthlyLine[], showP
     By month, or one period without its %): each column an amount, its % beside
     it where the screen prints one; a Total column ruled after, as on screen. A
     column under a shared heading keeps it (the Cash Flow's month over Settlement |
-    Deposit), and a line's figure running across columns on the screen runs across
-    the same cells here. */
+    Deposit), and the heading over that one; a line's figure running across columns
+    on the screen runs across the same cells here. */
 export function statementColumnsTable(
-  columns: ReadonlyArray<{ key: string; label: string; pct: boolean; edge?: boolean; group?: string; printTogether?: string }>,
+  columns: ReadonlyArray<{ key: string; label: string; pct: boolean; edge?: boolean; group?: string; over?: string }>,
   shown: MonthlyLine[],
 ): SheetTable {
   const cols: SheetColumn[] = columns.flatMap((c): SheetColumn[] => {
-    const group = { ...(c.group ? { group: c.group } : {}), ...(c.printTogether ? { printTogether: c.printTogether } : {}) };
+    const group = { ...(c.group ? { group: c.group } : {}), ...(c.over ? { over: c.over } : {}) };
     return c.pct
       ? [{ label: c.label, kind: 'amount', ...group }, { label: '%', kind: 'pct', beside: true, edge: c.edge, ...group }]
       : [{ label: c.label, kind: 'amount', edge: c.edge, ...group }];
