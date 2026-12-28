@@ -1,5 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, test, vi } from 'vitest';
 
@@ -7,8 +8,10 @@ const authedFetch = vi.fn();
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (...a: unknown[]) => authedFetch(...a) }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 type Col = { key: string; accessor: (r: unknown) => React.ReactNode; exportValue: (r: unknown) => string | number };
-vi.mock('../../components/DataGridCompat', () => ({
-  DataGridCompat: ({ rows, columns }: { rows: { id: string }[]; columns: Col[] }) => (
+type GridProps = { rows: { id: string }[]; columns: Col[]; onFilteredRowsChange: (rows: { id: string }[]) => void };
+function Grid({ rows, columns, onFilteredRowsChange }: GridProps) {
+  useEffect(() => onFilteredRowsChange(rows), [rows, onFilteredRowsChange]);
+  return (
     <>
       {rows.map((r) => (
         <div key={r.id} data-testid={r.id}>
@@ -17,8 +20,9 @@ vi.mock('../../components/DataGridCompat', () => ({
         </div>
       ))}
     </>
-  ),
-}));
+  );
+}
+vi.mock('../../components/DataGridCompat', () => ({ DataGridCompat: (p: GridProps) => <Grid {...p} /> }));
 
 import { SalesOrderDetailListing } from './SalesOrderDetailListing';
 
@@ -34,7 +38,7 @@ const cells = async (id: string) => {
 afterEach(cleanup);
 
 test('the balance prints and exports on the first line only, the payment state on every line', async () => {
-  authedFetch.mockResolvedValue({ rows: [row('A1', 750, 'CONFIRMED', 250), row('A2', null, 'CONFIRMED', 250), row('B1', 0, 'DELIVERED', 1000), row('C1', 1000, 'CONFIRMED', 0), row('D1', 1000, 'CANCELLED', 0)] });
+  authedFetch.mockResolvedValue({ rows: [row('A1', 750, 'CONFIRMED', 250), row('A2', null, 'CONFIRMED', 250), row('B1', 0, 'DELIVERED', 1000), row('C1', 1000, 'CONFIRMED', 0), row('D1', 0, 'CANCELLED', 0)] });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter><SalesOrderDetailListing /></MemoryRouter>
@@ -47,4 +51,5 @@ test('the balance prints and exports on the first line only, the payment state o
   expect((await cells('B1')).slice(1)).toEqual(['Paid', '0']);
   expect((await cells('C1'))[1]).toBe('Unpaid');
   expect((await cells('D1'))[1]).toBe('—');
+  expect(await screen.findByText(/17\.50/)).toBeTruthy();
 });

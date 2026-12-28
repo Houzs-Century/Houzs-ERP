@@ -38,6 +38,8 @@ const payBadge = (r: SoDetailListingRow) => {
   const payment = soCardPayment(r.status, r.local_total_sen, r.paid_total_sen);
   return payment ? PAY_BADGE[payment.kind] : null;
 };
+const owedSen = (r: SoDetailListingRow): number =>
+  soCardPayment(r.status, r.local_total_sen, r.paid_total_sen) ? Math.max(r.local_total_sen - r.paid_total_sen, 0) : 0;
 const payLabel = (r: SoDetailListingRow): string => payBadge(r)?.label ?? '';
 const PaymentPill = ({ row }: { row: SoDetailListingRow }) => {
   const spec = payBadge(row);
@@ -473,7 +475,7 @@ export const SalesOrderDetailListing = () => {
 
   const baseRows = useMemo<SoDetailListingRow[]>(() => {
     if (!outstandingOnly) return rawRows;
-    return rawRows.filter((r) => (r.local_total_sen ?? 0) - (r.paid_total_sen ?? 0) > 0);
+    return rawRows.filter((r) => owedSen(r) > 0);
   }, [rawRows, outstandingOnly]);
 
   const [visibleRows, setVisibleRows] = useState<SoDetailListingRow[]>(baseRows);
@@ -488,11 +490,7 @@ export const SalesOrderDetailListing = () => {
       uniqueDocs.add(r.doc_no);
       revenue += r.total_sen ?? 0;
       if (canFinance) cost += r.line_cost_sen ?? 0;
-      if (!outstandingByDoc.has(r.doc_no)) {
-        const ltc = r.local_total_sen ?? 0;
-        const ptc = r.paid_total_sen ?? 0;
-        outstandingByDoc.set(r.doc_no, Math.max(ltc - ptc, 0));
-      }
+      if (!outstandingByDoc.has(r.doc_no)) outstandingByDoc.set(r.doc_no, owedSen(r));
     }
     const outstanding = [...outstandingByDoc.values()].reduce((s, v) => s + v, 0);
     const margin = revenue - cost;

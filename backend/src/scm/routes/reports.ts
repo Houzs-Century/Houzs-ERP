@@ -128,7 +128,7 @@ reports.get('/sales-order-detail-listing', async (c) => {
       .from('mfg_sales_order_payments')
       .select('so_doc_no, amount_sen, paid_at, account_sheet, approval_code, collected_by')
       .in('so_doc_no', batch), c)
-      .range(pFrom, pTo));
+      .order('id').range(pFrom, pTo));
     if (payErr) return c.json({ error: 'load_failed', reason: payErr.message }, 500);
     for (const p of paymentTotals ?? []) {
       const row = p as {
@@ -195,7 +195,8 @@ reports.get('/sales-order-detail-listing', async (c) => {
       const paidSen = paidByDoc.get(r.doc_no) ?? 0;
       const totalSen = Number(h.local_total_sen ?? 0);
       flat.paid_total_sen = paidSen;
-      flat.balance_sen = totalSen > 0 ? signedBalanceSen(totalSen, paidSen) : 0;
+      const live = !['DRAFT', 'CANCELLED'].includes(String(h.status ?? '').toUpperCase());
+      flat.balance_sen = live && totalSen > 0 ? signedBalanceSen(totalSen, paidSen) : 0;
       const variantsObj = (r.variants ?? null) as Record<string, unknown> | null;
       const vStr = (k: string): string | null => {
         const v = variantsObj?.[k];
