@@ -62,14 +62,14 @@ export const POSITION_CAPABILITY_DEFS: readonly PositionCapabilityDef[] = [
     label: "Courier view",
     group: "Delivery",
     description:
-      "See the courier parcels, and print or reprint their AWBs. Sales staff stay refused even when ticked.",
+      "See the courier parcels, and print or reprint their AWBs. Also needs SCM access; Sales staff stay refused even when ticked.",
   },
   {
     key: "scm.do.courier_manage",
     label: "Courier manage",
     group: "Delivery",
     description:
-      "Everything in Courier view, plus pickup slots, fee estimate, create, cancel, mark picked up, AWB scan and reading the courier settings. Sales staff stay refused even when ticked.",
+      "Everything in Courier view, plus pickup slots, fee estimate, create, cancel, mark picked up, AWB scan (Load alone also allows the scan) and reading the courier settings. Also needs SCM access; Sales staff stay refused even when ticked.",
   },
   {
     key: "scm.invoice.issue",
