@@ -6,8 +6,7 @@ import { soPoLinks } from './so-converted-po';
 
 type Sb = ReturnType<typeof getSupabaseService>;
 
-/** The header fields of an SO that say who gets a parcel and where, by their name in an amendment. */
-const WHO_AND_WHERE = ['debtorName', 'phone', 'address1', 'address2', 'address3', 'address4', 'city', 'postcode', 'customerState'];
+const AMENDMENT_KEYS_ON_THE_PARCEL = ['debtorName', 'phone', 'address1', 'address2', 'address3', 'address4', 'city', 'postcode', 'customerState'];
 
 /**
  * What stops an address change on these SOs, in one read per table: `delivered` have a DO or an invoice (the rule of
@@ -27,5 +26,5 @@ export async function sosWithAddressChangeWaiting(sb: Sb, companyId: number, doc
   const open = await chunkIn<{ so_doc_no: string; header_changes: Record<string, unknown> | null }>(docNos, (batch, from, to) =>
     scopeToCompanyId(sb.from('so_amendments').select('id, so_doc_no, header_changes'), companyId).in('so_doc_no', batch).in('status', ['REQUESTED', 'SUPPLIER_PENDING']).order('id').range(from, to));
   if (open.error || open.truncated) return null;
-  return new Set(open.data.filter((a) => WHO_AND_WHERE.some((key) => key in (canonicaliseSoHeaderChanges(a.header_changes) ?? {}))).map((a) => a.so_doc_no));
+  return new Set(open.data.filter((a) => AMENDMENT_KEYS_ON_THE_PARCEL.some((key) => key in (canonicaliseSoHeaderChanges(a.header_changes) ?? {}))).map((a) => a.so_doc_no));
 }
