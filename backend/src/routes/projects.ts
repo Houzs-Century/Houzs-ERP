@@ -1062,7 +1062,7 @@ app.get("/", requirePageAccess("projects.list"), async (c) => {
     // crew-caged: skip the forced assigned-to-me filter so Shukor sees every
     // event with a fresh defect, not only the ones he is crewed on.
     assigned_user_id: assignedToMe ? user?.id : undefined,
-    assigned_crew_names: assignedToMe ? await crewNamesOfUser(c.env, user?.id ?? null, user?.name ?? null) : undefined,
+    assigned_crew_names: assignedToMe ? await crewNamesOfUser(c.env, user.id, user.name) : undefined,
     // Crew list cards show the caller's own due pending tasks (owner
     // 2026-07-21): drivers/helpers/storekeepers all work the DRIVER-badged
     // items, so every crew caller gets the DRIVER titles attached per row.
