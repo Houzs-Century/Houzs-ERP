@@ -31,6 +31,7 @@ import {
 import { type PlanningOrder } from '../../vendor/scm/lib/delivery-planning-queries';
 import { useBandedBoard, bandOfDay } from '../../vendor/scm/lib/delivery-board-bands';
 import { useBoardRefresh } from '../../vendor/scm/lib/board-change-poll';
+import { LoadFailed } from '../../components/LoadFailed';
 import { BoardLoadStatus } from '../../vendor/scm/components/BoardLoadStatus';
 import { isEastMalaysiaOrSingaporeStop } from '../../vendor/scm/lib/last-mile';
 import {
@@ -128,7 +129,7 @@ export function FleetDay() {
   const [mapZone, setMapZone] = useState<{ key: string | null; n: number }>({ key: null, n: 0 });
 
   const day = useLastMileDay(date, warehouseId);
-  const { query, trips, board, boardOrders, drivers, lorries, progressMap, clock, lorryRows, statusByRef, dayDocs, runs, stats, gpsLeftByLorry, runsByGps } = day;
+  const { query, load, ordersLoad, reload, trips, board, boardOrders, drivers, lorries, progressMap, clock, lorryRows, statusByRef, dayDocs, runs, stats, gpsLeftByLorry, runsByGps } = day;
   const boardRefresh = useBoardRefresh({ changeFeed: false, countsState: null });
   const { data: helpers = [] } = useHelpers();
   const leave = useDriverLeave();
@@ -383,11 +384,14 @@ export function FleetDay() {
 
   const fleetSplit = fleetSplitOf(runsByGps);
   const attention = attentionRowsOf(runs, atRisk);
+  const countOf = (n: number): number | '—' => (load === 'ready' ? n : '—');
   const progressRows = progressRowsOf(runsByGps, platekey, colorForPlate);
   const availability = availabilityOf({ runs, trips, drivers, helpers, leave: leave.data, date });
 
   const lorryCards = query.isLoading ? (
           <p className="p-4 text-[13px] text-ink-muted">Loading the day…</p>
+        ) : load === 'failed' && !runs.some((r) => r.trip || r.rollup.drops > 0) ? (
+          <LoadFailed text="Couldn't load the lorries." onRetry={reload} className="p-4" />
         ) : (
           <div className="space-y-5">
             <section className="space-y-2.5">
@@ -522,23 +526,23 @@ export function FleetDay() {
                 tone="default"
                 right={mapOpen ? null : <Button variant="ghost" icon={<MapIcon size={14} strokeWidth={1.75} />} onClick={() => setMapOpen(true)}>Show map</Button>}
               >
-                <FleetDayStats stats={stats} live={live} atRisk={isToday ? atRisk.size : null} />
+                <FleetDayStats stats={load === 'ready' ? stats : null} live={live} atRisk={isToday ? atRisk.size : null} />
               </BoardPanel>
               <BoardPanel title="Fleet status" count={null} tone="default" right={null}>
-                <FleetRing split={fleetSplit} />
+                <FleetRing split={load === 'ready' ? fleetSplit : null} />
               </BoardPanel>
-              <BoardPanel title="Needs attention" count={attention.length} tone="err" right={null}>
+              <BoardPanel title="Needs attention" count={countOf(attention.length)} tone="err" right={null}>
                 <div className="max-h-[240px] overflow-y-auto">
-                  <AttentionList rows={attention} onOpen={(d) => { setSelected(d); mapBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />
+                  <AttentionList rows={attention} load={load} onRetry={reload} onOpen={(d) => { setSelected(d); mapBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />
                 </div>
               </BoardPanel>
-              <BoardPanel title="Lorry progress" count={progressRows.length} tone="default" right={null}>
-                <LorryProgressList rows={progressRows} focusedKey={focusedPlate} onPick={toggleFocus} />
+              <BoardPanel title="Lorry progress" count={countOf(progressRows.length)} tone="default" right={null}>
+                <LorryProgressList rows={progressRows} load={load} onRetry={reload} focusedKey={focusedPlate} onPick={toggleFocus} />
               </BoardPanel>
             </div>
           </div>
 
-          <BoardPanel title="Lorries" count={visibleRuns.filter((r) => r.rollup.drops > 0).length} tone="default" right={null}>
+          <BoardPanel title="Lorries" count={countOf(visibleRuns.filter((r) => r.rollup.drops > 0).length)} tone="default" right={null}>
             <div className="space-y-4">
               <FleetDayFilterRow filters={filters} onChange={setFilters} regionTabs={regionTabs} salespeople={salespeople} lateCount={lateCount} />
               {suggestionSummary && (
@@ -557,9 +561,11 @@ export function FleetDay() {
           </BoardPanel>
 
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] xl:items-start">
-            <BoardPanel title="To arrange" count={toArrangeOrders.length} tone="warn" right={null} className="min-w-0">
+            <BoardPanel title="To arrange" count={ordersLoad === 'ready' ? toArrangeOrders.length : '—'} tone="warn" right={null} className="min-w-0">
               <ToArrangeTab
                 orders={toArrangeOrders}
+                load={ordersLoad}
+                onRetry={reload}
                 date={date}
                 drivers={drivers}
                 helpers={helpers}

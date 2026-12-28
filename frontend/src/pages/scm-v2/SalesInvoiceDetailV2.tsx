@@ -1524,6 +1524,7 @@ export function SalesInvoiceDetailV2() {
                   <PaymentsTable
                     docNo={null}
                     payments={editingPayments ? paymentDrafts : persistedDrafts}
+                    savedPaymentsRead={paymentsQ}
                     onChange={setPaymentDrafts}
                     grandTotalSen={total}
                     currency={salesInvoice.currency}

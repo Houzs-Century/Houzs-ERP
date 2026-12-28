@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -89,5 +89,28 @@ describe("MobileSalesOrders date chips count Malaysian days (owner 2026-11-09)",
     await waitFor(() => expect(listCalls().some((u) => new URLSearchParams(u.split("?")[1]).get("from") === "2026-12-01")).toBe(true));
     const p = new URLSearchParams(listCalls().find((u) => u.includes("from="))!.split("?")[1]);
     expect(p.get("to")).toBe("2026-12-31");
+  });
+});
+
+describe("MobileSalesOrders with nothing to show", () => {
+  it("a search with no match says so and clears, instead of asking for a new order", async () => {
+    renderList("/");
+    await screen.findByText("No sales orders");
+    const box = screen.getByPlaceholderText(/^Search customer/) as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "zz sofa" } });
+    await screen.findByText("No orders match your search");
+    expect(screen.queryByText(/Tap \+ to create one/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(box.value).toBe("");
+    await screen.findByText("No sales orders");
+    expect(screen.getByText("Tap + to create one.")).toBeTruthy();
+  });
+
+  it("filters with no match say so, and Clear filters takes them off the address", async () => {
+    renderList("/?status=confirmed&f=createdBy:me");
+    await screen.findByText("No orders match these filters");
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await screen.findByText("No sales orders");
+    expect(search).toBe("");
   });
 });

@@ -72,7 +72,7 @@ export type DataGridCompatProps<T> = {
   toolbar?: ReactNode;
   focusSearchNonce?: number;
   groupBanner?: boolean;
-  emptyMessage?: string;
+  emptyMessage?: ReactNode;
   isLoading?: boolean;
   contextMenu?: (row: T) => GridContextMenuItem[];
   expandable?: {
