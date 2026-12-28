@@ -118,6 +118,16 @@ describe('useRouteSuggestions', () => {
     expect(savingText({ km: 4.24, byRoad: false })).toBe('4.2 km less (estimate)');
   });
 
+  test('an estimate carries why there is no road figure, and road km carries none', async () => {
+    authedFetch.mockResolvedValue({ metres: null, reason: 'road data paused: free Google limit reached' });
+    const capped = render(zigzag());
+    await waitFor(() => expect(capped.result.current.get('VQE9058')?.estimateWhy).toBe('road data paused: free Google limit reached'));
+    authedFetch.mockImplementation(async (_url: string, init: { body: string }) => road(JSON.parse(init.body).points));
+    const byRoad = render(zigzag());
+    await waitFor(() => expect(byRoad.result.current.size).toBe(1));
+    expect(byRoad.result.current.get('VQE9058')!.estimateWhy).toBeNull();
+  });
+
   test('a failed request falls back to the estimate', async () => {
     authedFetch.mockRejectedValue(new Error('500'));
     const { result } = render(zigzag());

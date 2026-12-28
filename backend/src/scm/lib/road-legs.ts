@@ -1,4 +1,5 @@
 import { routeLegsReserve, type RpcClient } from './api-quota';
+import { GOOGLE_CACHE_DAYS } from './google-cache-expiry';
 import { callRoutes, COMPUTE_ROUTE_MATRIX, DRIVE_NO_TRAFFIC, latLng } from './google-routes';
 import { pathKey } from './road-route';
 
@@ -6,6 +7,24 @@ type Point = { lat: number; lng: number };
 
 /** Kept legs by pair key: metres, null = no road between them, undefined = not kept. */
 export type LegStore = { get: (key: string) => Promise<number | null | undefined>; put: (key: string, metres: number | null) => Promise<void> };
+
+/** The pairs kept in KV for as long as Google's terms allow, so a pair is not billed twice in that window.
+ *  A failed read or write is a miss, never an error. */
+export const keptLegs = (kv: KVNamespace | undefined): LegStore => {
+  const keyOf = (key: string) => `road-leg:v1:${key}`;
+  return {
+    get: async (key) => {
+      try {
+        return (await kv?.get<{ metres: number | null }>(keyOf(key), 'json'))?.metres;
+      } catch { return undefined; }
+    },
+    put: async (key, metres) => {
+      try {
+        await kv?.put(keyOf(key), JSON.stringify({ metres }), { expirationTtl: GOOGLE_CACHE_DAYS * 86_400 });
+      } catch { }
+    },
+  };
+};
 
 type RoadLegs = { ok: true; metres: number[][] } | { ok: false; reason: string };
 

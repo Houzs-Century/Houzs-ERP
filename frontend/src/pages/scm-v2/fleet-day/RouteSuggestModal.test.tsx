@@ -181,4 +181,9 @@ describe('RouteSuggestModal', () => {
     expect(screen.getByText('Road distance')).toBeTruthy();
     expect(screen.getByText(/Road km from Google Maps/)).toBeTruthy();
   });
+
+  test('an estimate says why there is no road distance', () => {
+    render(<RouteSuggestModal run={run} suggestion={{ ...suggestion, estimateWhy: 'road data paused: free Google limit reached' }} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByText('Estimate: road data paused: free Google limit reached')).toBeTruthy();
+  });
 });
