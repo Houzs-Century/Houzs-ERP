@@ -45,9 +45,9 @@ import { useForecastDepartment, type ForecastTools, type useUnread } from './For
 import { hasFigure, typedRow, useTypeOver, type TypedTableLine } from './ForecastTypedRow';
 import { fmtBp, windowName, type ActualLine } from './forecastActualView';
 import {
-  ALL_DEPARTMENTS, departmentChoices, departmentHint, departmentMonths, performanceMonths, performanceRange, viewOf, type MonthView, type OnActual, type ShownFigure,
+  ALL_DEPARTMENTS, departmentChoices, departmentHint, departmentMonths, figureLines, performanceMonths, performanceRange, viewOf, type MonthView, type OnActual, type ShownFigure,
 } from './forecastPerformanceView';
-import type { ForecastBlock } from './forecastRows';
+import type { ForecastBlock, ForecastFigure } from './forecastRows';
 import { figuresOver, forecastColumns, forecastTableRows, monthsWithin } from './forecastTable';
 import type { GridRow } from './reports/FinanceGrid';
 import { ReportMessage } from './reports/reportParts';
@@ -97,13 +97,13 @@ export type PerformanceProps = {
   actual: OnActual;
   accounts: ForecastAccount[];
   purchases: SupplierPurchases;
-  blocks: ForecastBlock[];
+  blocksWith: (figures: readonly ForecastFigure[]) => ForecastBlock[];
   tools: ForecastTools;
   unread: ReturnType<typeof useUnread>;
   say: (text: string) => void;
 };
 
-export function ForecastPerformance({ actual, accounts, purchases, blocks, tools, unread, say }: PerformanceProps) {
+export function ForecastPerformance({ actual, accounts, purchases, blocksWith, tools, unread, say }: PerformanceProps) {
   const today = todayMyt().slice(0, 7);
   const gridMonths = useMemo(() => [...new Set([...Object.keys(actual.grid), ...Object.keys(actual.departments)])].sort(), [actual]);
   const range = useMemo(() => performanceRange(gridMonths, today), [gridMonths, today]);
@@ -115,6 +115,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocks, tools
   const canType = useAuth().can('scm.payment_voucher.write');
   const [showEmpty, setShowEmpty] = useState(false);
   const depts = dq.data?.departments ?? null;
+  const blocks = useMemo(() => blocksWith(depts ? figureLines(depts) : []), [blocksWith, depts]);
   const standIns = useMemo<FairStandIns>(() => q.data?.standIns ?? {}, [q.data]);
   const replaced = useMemo(() => standInCodes(standIns), [standIns]);
   const months = useMemo(() => performanceMonths([...gridMonths, ...Object.keys(typed ?? {})], q.data?.months ?? [], range), [gridMonths, typed, q.data, range]);
@@ -228,21 +229,21 @@ export function ForecastPerformance({ actual, accounts, purchases, blocks, tools
     const kind = depts.rebates[i]?.lines.find((l) => l.id === own)?.kind;
     return kind ? (m) => rebateSays(costRebates(depts.rebates, costOf(m))[i]!, kind, costOf(m), windowName(depts.months)) : null;
   };
-  const figureRows = (key: ForecastBlockKey): GridRow[] => {
-    const empty = [...depts.figures, ...depts.rebates.flatMap((r) => r.lines.map((l) => ({ ...l, block: 'otherIncome' as const })))];
-    const every = [...shown.flatMap((m) => views[m]?.figures ?? []), ...(showEmpty ? empty : [])].filter((x) => x.block === key);
-    return [...new Map(every.map((x) => [x.id, x.label] as const))].map(([own, label]): GridRow => {
-      const id = LINE_ID.figure(own);
-      const rebate = rebateAt(own);
-      return {
-        id, label,
-        ...figureRow({
-          id, name: label, at: (m) => figureAt(m, own), averaged: () => rebate === null, income: false, from: (m) => rebate?.(m) ?? null,
-          detail: panel(label, partsRows(id, label, (m) => rebate?.(m) ?? averaged, (d) => d.figures.find((x) => x.id === own)), (m) => hasFigure(figureAt(m, own)),
-            linesBehind({ basis: 'performance', dept, block: key, key: own, months: depts.months, places: null })),
-        }),
-      };
-    });
+  const figureOf = new Map(figureLines(depts).map((x) => [x.id, x] as const));
+  const figureLine = (own: string): GridRow | null => {
+    const line = figureOf.get(own);
+    if (!line || (!showEmpty && !shown.some((m) => figureAt(m, own)))) return null;
+    const { label, block } = line;
+    const id = LINE_ID.figure(own);
+    const rebate = rebateAt(own);
+    return {
+      id, label,
+      ...figureRow({
+        id, name: label, at: (m) => figureAt(m, own), averaged: () => rebate === null, income: false, from: (m) => rebate?.(m) ?? null,
+        detail: panel(label, partsRows(id, label, (m) => rebate?.(m) ?? averaged, (d) => d.figures.find((x) => x.id === own)), (m) => hasFigure(figureAt(m, own)),
+          linesBehind({ basis: 'performance', dept, block, key: own, months: depts.months, places: null })),
+      }),
+    };
   };
 
   const eventsOf = (key: string): number => monthsOf(key).reduce((s, m) => s + (views[m]?.events ?? 0), 0);
@@ -263,7 +264,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocks, tools
   const rows = shown.length === 0 ? [] : forecastTableRows({
     dept: all ? null : { name: deptLabel ?? dept, selling },
     scopes, views, blocks, showCodes: tools.showCodes, source: fairsStarting, ...sources,
-    shows: (code) => codes.has(code), line: accountRow, apart: (key) => ({ first: fairGroup(key), last: figureRows(key) }),
+    shows: (code) => codes.has(code), line: accountRow, figure: figureLine, apart: (key) => ({ first: fairGroup(key), last: [] }),
   });
   return (
     <ForecastSheet

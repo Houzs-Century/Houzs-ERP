@@ -12,8 +12,8 @@
        where a period has no forecast; by month every cell under its period;
      • profit before tax and Taxation only when something is taxed;
      • a line not keyed takes its 3-month average (owner 2026-12-11), a keyed one keeps its figure;
-       a figure that is no account's (a supplier's rebate) sits on one Estimates row with
-       Performance's own estimate of it;
+       a figure that is no account's (a supplier's rebate) stands where the layout puts it, one row
+       with Performance's own estimate of it;
      • what Finance typed over the view counts as the view shows it (owner 2026-12-15), a month
        with nothing but a typed figure too;
      • a company told apart by place (owner 2026-12-28): a forecast every month from this one on, no
@@ -46,7 +46,7 @@ const ACCOUNTS: ForecastAccount[] = [
   acc('900-T009', 'MERCHANT CHARGES', 'EXPENSES'),
   acc('900-T031', 'TRANSPORT FAIR', 'EXPENSES'),
 ];
-const BLOCKS = forecastBlocks(ACCOUNTS, {
+const BLOCKS = forecastBlocks(ACCOUNTS, [], {
   expenses: [
     { kind: 'category', id: 'pl:staff', label: 'STAFF COSTS', children: [{ kind: 'account', code: '900-D100' }, { kind: 'account', code: '900-S100' }] },
     { kind: 'account', code: '900-R005' },
@@ -218,25 +218,46 @@ describe('the 3-month averages', () => {
     expect(f.totals).toMatchObject({ otherIncomeSen: 60_000, expensesSen: 2_160_000, profitBeforeTaxSen: 0, netProfitSen: 0 });
   });
 
-  test("the forecast's average beside Performance's own estimate on one Estimates row; each side's rows still add up", () => {
-    const rebate: DeptNode = { kind: 'account', id: 'rebate:s1:volume', key: 'rebate:s1:volume', label: 'Supplier rebate (estimate)', amountSen: 25_000, pct: null, cells: { total: 25_000 }, children: [] };
+  describe("a supplier's rebate beside Performance's own estimate of it", () => {
+    const REBATE = { id: 'rebate:s1:volume', label: 'Supplier rebate (estimate)', block: 'otherIncome' as const };
+    const node: DeptNode = { kind: 'account', id: REBATE.id, key: REBATE.id, label: REBATE.label, amountSen: 25_000, pct: null, cells: { total: 25_000 }, children: [] };
     const t = perf.totals.total!;
-    const withRebate: DepartmentsAll = {
+    const withRebate = (otherIncome: DeptNode[]): DepartmentsAll => ({
       ...perf,
-      blocks: { ...perf.blocks, otherIncome: [...perf.blocks.otherIncome, rebate] },
+      blocks: { ...perf.blocks, otherIncome },
       totals: { ...perf.totals, total: { ...t, otherIncomeSen: t.otherIncomeSen + 25_000, profitBeforeTaxSen: t.profitBeforeTaxSen + 25_000, netProfitSen: t.netProfitSen + 25_000 } },
-    };
-    const lines = perfVsForecastLines([{ period: null, perf: withRebate, forecast: averaged(['2026-09', '2026-10']) }], BLOCKS, STAND_INS, null);
-    const other = lines.slice(lines.findIndex((l) => l.id === 'blk:otherIncome') + 1, lines.findIndex((l) => l.id === 'tot:otherIncome'));
-    expect(other.map((l) => `${l.depth} ${l.label}`)).toEqual(['1 Unassigned', '2 599-0000 · ADDITIONAL INCOME', '1 Estimates', '2 Supplier rebate (estimate)']);
-    expect(amounts(line(lines, 'est:otherIncome'))).toEqual({ performance: 25_000, forecast: 60_000, 'performance-forecast': -35_000 });
-    expect(amounts(line(lines, 'expenses|acc:900-D100'))).toEqual({ performance: 410_000, forecast: 400_000, 'performance-forecast': 10_000 });
-    for (const block of ['otherIncome', 'expenses']) {
-      const top = lines.slice(lines.findIndex((l) => l.id === `blk:${block}`) + 1, lines.findIndex((l) => l.id === `tot:${block}`)).filter((l) => l.depth === 1);
-      for (const key of ['performance', 'forecast']) {
-        expect(top.reduce((s, l) => s + (l.cells[key]?.amountSen ?? 0), 0), `${block} ${key}`).toBe(line(lines, `tot:${block}`).cells[key]?.amountSen ?? 0);
+    });
+    const group: DeptNode = { ...node, kind: 'category', id: 'pl:rebates', key: 'pl:rebates', label: 'SUPPLIER REBATES', children: [node] };
+    const placed = { otherIncome: [{ kind: 'category' as const, id: 'pl:rebates', label: 'SUPPLIER REBATES', children: [{ kind: 'account' as const, code: REBATE.id }] }] };
+    const laid = (otherIncome: DeptNode[], layout: Parameters<typeof forecastBlocks>[2]) =>
+      perfVsForecastLines([{ period: null, perf: withRebate(otherIncome), forecast: averaged(['2026-09', '2026-10']) }], forecastBlocks(ACCOUNTS, [REBATE], layout, 1), STAND_INS, null);
+    const others = (l: MonthlyLine[]) => l.slice(l.findIndex((x) => x.id === 'blk:otherIncome') + 1, l.findIndex((x) => x.id === 'tot:otherIncome'));
+    const unplaced = laid([...perf.blocks.otherIncome, node], {});
+
+    test('placed on the layout: in its group, one row for both sides', () => {
+      const l = laid([...perf.blocks.otherIncome, group], placed);
+      expect(others(l).map((x) => `${x.depth} ${x.label}`)).toEqual(['1 SUPPLIER REBATES', '2 Supplier rebate (estimate)', '1 Unassigned', '2 599-0000 · ADDITIONAL INCOME']);
+      for (const id of ['otherIncome|pl:rebates', `otherIncome|${REBATE.id}`]) expect(amounts(line(l, id)), id).toEqual({ performance: 25_000, forecast: 60_000, 'performance-forecast': -35_000 });
+    });
+
+    test('not placed: under Unassigned with the accounts', () => {
+      expect(others(unplaced).map((x) => `${x.depth} ${x.label}`)).toEqual(['1 Unassigned', '2 599-0000 · ADDITIONAL INCOME', '2 Supplier rebate (estimate)']);
+    });
+
+    test("one the forecast has no line for is Performance's alone", () => {
+      const l = perfVsForecastLines([{ period: null, perf: withRebate([...perf.blocks.otherIncome, node]), forecast: side(['2026-09']) }], BLOCKS, STAND_INS, null);
+      expect(others(l).map((x) => x.label)).toEqual(['Unassigned', '599-0000 · ADDITIONAL INCOME', 'Only in Performance', 'Supplier rebate (estimate)']);
+    });
+
+    test("each side's rows still add up", () => {
+      expect(amounts(line(unplaced, 'expenses|acc:900-D100'))).toEqual({ performance: 410_000, forecast: 400_000, 'performance-forecast': 10_000 });
+      for (const block of ['otherIncome', 'expenses']) {
+        const top = unplaced.slice(unplaced.findIndex((l) => l.id === `blk:${block}`) + 1, unplaced.findIndex((l) => l.id === `tot:${block}`)).filter((l) => l.depth === 1);
+        for (const key of ['performance', 'forecast']) {
+          expect(top.reduce((s, l) => s + (l.cells[key]?.amountSen ?? 0), 0), `${block} ${key}`).toBe(line(unplaced, `tot:${block}`).cells[key]?.amountSen ?? 0);
+        }
       }
-    }
+    });
   });
 });
 
@@ -268,7 +289,7 @@ describe('a company told apart by place', () => {
     expect([...side.rest].map(([at, x]) => [at, x.sen])).toEqual([
       ['tradingIncome|500-0001', 4_000_000], ['tradingIncome|500-0003', 16_000_000], ['costOfSales|601-0001', 1_800_000], ['costOfSales|601-0003', 8_000_000], ['expenses|900-A014', 700_000],
     ]);
-    const lines = perfVsForecastLines([{ period: null, perf: orders, forecast: over(['2027-01']) }], forecastBlocks(PLACE_ACCOUNTS, {}, 2), {}, PLACES);
+    const lines = perfVsForecastLines([{ period: null, perf: orders, forecast: over(['2027-01']) }], forecastBlocks(PLACE_ACCOUNTS, [], {}, 2), {}, PLACES);
     expect(lines.some((l) => l.id.startsWith('fair:'))).toBe(false);
     expect(amounts(line(lines, 'tradingIncome|acc:500-0003'))).toEqual({ performance: 16_000_000, forecast: 24_000_000, 'performance-forecast': -8_000_000 });
     expect(amounts(line(lines, 'tradingIncome|acc:500-0001'))).toEqual({ performance: 4_000_000, 'performance-forecast': 4_000_000 });

@@ -8,14 +8,17 @@
      · nothing is sent until Save;
      · the Cash Flow (owner 2026-09-18): a side per top category, a direction
        per line, a category's own subtotal name, subtotal rows, spares per side;
+     · a line of Performance that is no account's (a supplier's rebate, owner
+       2026-12-28) is placed as an account is, "Estimate" for its number and
+       its own name on every button;
      · the redesign (batch 6 §5.12): an "Unsaved changes" tag after an edit,
        a side renamed in place with its subtotal line beside it, and Close
        asks before it drops unsaved changes.
    The operations themselves: vendor/scm/lib/report-layout.test.ts; the
    server: tests/reportLayouts.test.ts. */
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Layout, LayoutCategory, LayoutItem, ReportLayoutResponse } from '../../vendor/scm/lib/report-layout';
 
 const RESPONSE: ReportLayoutResponse = {
@@ -80,11 +83,21 @@ const RP: ReportLayoutResponse = {
   ],
 };
 
+const [SPONSOR, SALES_REBATE] = ['rebate:400-R001:sponsor', 'rebate:400-R001:sales'] as const;
+const estimate = (code: string, name: string) => ({ code, name, type: 'INCOME', parentCode: null, section: 'OTHER INCOMES', perCompany: { 1: { active: true } } });
+const WITH_ESTIMATES: ReportLayoutResponse = {
+  ...RESPONSE,
+  blocks: [...RESPONSE.blocks, { key: 'otherIncome', title: 'Other income', sections: ['OTHER INCOMES'] }],
+  layout: { version: 1, blocks: { ...RESPONSE.layout.blocks, otherIncome: [{ kind: 'category', id: 'cat:reb', label: 'Rebates', children: [{ kind: 'account', code: SPONSOR }] }] } },
+  accounts: [...RESPONSE.accounts, estimate(SPONSOR, 'REBATE CO sponsor rebate (estimate)'), estimate(SALES_REBATE, 'REBATE CO sales rebate (estimate)')],
+};
+const pnl = { now: RESPONSE };
+
 const saveAsync = vi.fn(async (_l: Layout) => ({ ok: true, stored: true, layout: RESPONSE.layout, updatedAt: null, updatedBy: 'T' }));
 const resetAsync = vi.fn(async () => ({ ok: true, stored: false, layout: RESPONSE.layout, updatedAt: null, updatedBy: null }));
 vi.mock('../../vendor/scm/lib/report-layout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/report-layout')>()),
-  useReportLayout: (report: string) => ({ data: report === 'rp' ? RP : RESPONSE, isLoading: false, isError: false }),
+  useReportLayout: (report: string) => ({ data: report === 'rp' ? RP : pnl.now, isLoading: false, isError: false }),
   useSaveReportLayout: () => ({ mutateAsync: saveAsync, isPending: false }),
   useResetReportLayout: () => ({ mutateAsync: resetAsync, isPending: false }),
 }));
@@ -235,6 +248,41 @@ describe('the layout editor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Unfold all' }));
     expect(screen.getByText('ACCOUNTING FEE')).toBeTruthy();
     expect(screen.getByText('ADVERTISEMENT')).toBeTruthy();
+  });
+
+  describe("a supplier's rebate, estimated in Performance (owner 2026-12-28)", () => {
+    beforeEach(() => { pnl.now = WITH_ESTIMATES; saveAsync.mockClear(); });
+    afterEach(() => { pnl.now = RESPONSE; });
+    const SALES_NAME = 'REBATE CO sales rebate (estimate)';
+    const numberAndName = (name: string) => within(rowOf(name)).getAllByRole('cell').slice(0, 2).map((c) => c.textContent);
+
+    test('placed or not, "Estimate" for its number and its own name on its buttons; the note says what it is, only where there is one', () => {
+      const { unmount } = draw();
+      expect(numberAndName('REBATE CO sponsor rebate (estimate)')).toEqual(['Estimate', 'REBATE CO sponsor rebate (estimate)']);
+      expect(numberAndName(SALES_NAME)).toEqual(['Estimate', SALES_NAME]);
+      expect(within(screen.getByRole('region', { name: 'Unassigned accounts' })).getByRole('button', { name: `Place ${SALES_NAME}` })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Unplace REBATE CO sponsor rebate (estimate)' })).toBeTruthy();
+      for (const key of [SPONSOR, SALES_REBATE]) expect(document.body.textContent).not.toContain(key);
+      expect(screen.getByText(/An Estimate is a line of Performance/)).toBeTruthy();
+      unmount();
+      pnl.now = RESPONSE;
+      draw();
+      expect(screen.queryByText(/An Estimate is a line of Performance/)).toBeNull();
+    });
+
+    test('picked up and placed inside a group, Save sends it there; one no company here estimates says so', async () => {
+      draw();
+      fireEvent.click(screen.getByRole('button', { name: `Pick up ${SALES_NAME}` }));
+      expect(screen.getByRole('status').textContent).toContain(`Moving ${SALES_NAME}: `);
+      fireEvent.click(screen.getByRole('button', { name: 'Place inside Rebates' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(saveAsync).toHaveBeenCalledTimes(1));
+      expect(shape(saved().blocks.otherIncome!)).toEqual([{ 'cat:reb': [SPONSOR, SALES_REBATE] }]);
+      cleanup();
+      pnl.now = { ...WITH_ESTIMATES, accounts: RESPONSE.accounts };
+      draw();
+      expect(numberAndName('(not estimated here)')).toEqual(['Estimate', '(not estimated here)']);
+    });
   });
 
   test('Reset asks first, then calls the reset; a refusal calls nothing', async () => {

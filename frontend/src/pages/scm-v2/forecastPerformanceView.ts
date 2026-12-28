@@ -21,6 +21,7 @@ import {
   type ForecastDepartments, type SupplierPurchases, type TypedGrid, type TypedLine, type TypedMark,
 } from '../../vendor/shared/forecast-pnl';
 import type { ForecastDraft } from './forecastDraft';
+import type { ForecastFigure } from './forecastRows';
 import { fmtPctBeside } from './reports/FinanceGrid';
 
 export const ALL_DEPARTMENTS = WHOLE_COMPANY;
@@ -65,6 +66,11 @@ export const placeMonths = (keyed: readonly string[], today: string, range: { fr
     those excluding service, what the charges between departments are of. */
 export type MonthView = Pick<CompanyMonth, 'salesSen' | 'events' | 'estimated'> & Pick<DepartmentMonth, 'baseSen'>
   & Pick<DepartmentFigures, 'fairs' | 'lines' | 'figures' | 'between' | 'totals'>;
+
+/** The view's lines that are no account's, each once: a figure averaged, and every line of the suppliers' rebates. */
+export const figureLines = (d: Pick<ForecastDepartments, 'figures' | 'rebates'>): ForecastFigure[] => [...new Map(
+  [...d.figures, ...d.rebates.flatMap((r) => r.lines.map((l) => ({ ...l, block: 'otherIncome' as const })))].map(({ id, label, block }) => [id, { id, label, block }] as const),
+).values()];
 
 /** What the view takes from Actual: what is typed there for the company, its purchase lines' suppliers and single departments,
     and the months switched off (which only a company told apart by place heeds). */

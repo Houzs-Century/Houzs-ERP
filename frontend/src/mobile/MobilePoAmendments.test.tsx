@@ -6,7 +6,7 @@
    Both surfaces are rendered with only the data hooks faked; the assertions read
    what the operator sees and where a tap goes. */
 
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
@@ -27,11 +27,12 @@ const bound = (poNumber: string) => [{ id: `id-${poNumber}`, po_number: poNumber
 let soRows: Row[] = [];
 let poRows: Row[] = [];
 let soError: Error | null = null;
+const { readSoAgain, readPoAgain } = vi.hoisted(() => ({ readSoAgain: vi.fn(), readPoAgain: vi.fn() }));
 vi.mock('../vendor/scm/lib/so-amendment-queries', () => ({
-  useAmendments: () => ({ data: soError ? undefined : { amendments: soRows }, isLoading: false, error: soError }),
+  useAmendments: () => ({ data: soError ? undefined : { amendments: soRows }, isLoading: false, isError: soError !== null, isFetching: false, errorUpdateCount: 0, error: soError, refetch: readSoAgain }),
 }));
 vi.mock('../vendor/scm/lib/po-amendment-queries', () => ({
-  usePoAmendments: () => ({ data: { amendments: poRows }, isLoading: false, error: null }),
+  usePoAmendments: () => ({ data: { amendments: poRows }, isLoading: false, isError: false, isFetching: false, errorUpdateCount: 0, error: null, refetch: readPoAgain }),
 }));
 vi.mock('../hooks/useStaffLookup', () => ({
   useStaffLookup: () => ({ actorNameOf: () => '—' }),
@@ -109,6 +110,9 @@ describe('phone PO Amendments queue', () => {
     expect(document.body.textContent).toContain("Couldn't load amendments.");
     expect(cards().map((c) => c.querySelector('.sono')?.textContent)).toEqual(['PO-p']);
     expect(document.body.textContent).not.toContain('No amendments yet.');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(readSoAgain).toHaveBeenCalledTimes(1);
+    expect(readPoAgain).not.toHaveBeenCalled();
   });
 
   test('shows the same rows as the desktop queue for the same data', () => {

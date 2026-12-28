@@ -41,6 +41,7 @@ import {
   useT,
 } from "./mobileI18n";
 import { FullPageButton } from "./FullPageButton";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import "./mobile.css";
 
 
@@ -324,7 +325,7 @@ export function MobileAnnouncements({ onBack, initialOpenId, onOpenNotifications
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
   const todoCount = useTodoCount().total;
 
-  const { data, isLoading, error } = useQuery({
+  const feedQ = useQuery({
     // Human-authored posts only — the persistent list mirrors the desktop
     // Announcements page (source IS NULL). System scan / service-case notices
     // are excluded here (owner 2026-07-20).
@@ -332,6 +333,7 @@ export function MobileAnnouncements({ onBack, initialOpenId, onOpenNotifications
     queryFn: () => api.get<BannerResponse>("/api/announcements/banner?scope=human"),
     staleTime: 30_000,
   });
+  const { data } = feedQ;
   const ledgerQ = useQuery({
     queryKey: ["mobile-ann-ledger"],
     queryFn: () => api.get<BannerResponse>("/api/announcements"),
@@ -377,8 +379,7 @@ export function MobileAnnouncements({ onBack, initialOpenId, onOpenNotifications
 
   const readerList = data?.data ?? [];
   const list = seesLedger ? (ledgerQ.data?.data ?? []) : readerList;
-  const listLoading = seesLedger ? ledgerQ.isLoading : isLoading;
-  const listError = seesLedger ? ledgerQ.error : error;
+  const listRead = readStateOf(seesLedger ? ledgerQ : feedQ);
   const readerIds = useMemo(
     () => new Set(readerList.map((a) => a.id)),
     [readerList],
@@ -533,9 +534,9 @@ export function MobileAnnouncements({ onBack, initialOpenId, onOpenNotifications
       </header>
 
       <div className="scroll hz-scroll" style={{ padding: 12, paddingBottom: 120 }}>
-        {listLoading && <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
-        {listError && <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>Couldn't load announcements. Pull down to try again.</div>}
-        {!listLoading && !listError && (
+        {listRead.loading && <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
+        {listRead.failed && <div style={{ textAlign: "center", fontSize: 12, padding: "26px 0" }}><PhoneRetry text="Couldn't load announcements." retrying={listRead.retrying} onRetry={listRead.retry} /></div>}
+        {!listRead.loading && !listRead.failed && (
           <>
             {shownList.length > 0 && (
               <MobileVirtualList

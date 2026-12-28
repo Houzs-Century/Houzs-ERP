@@ -10,9 +10,9 @@
 // line. Pure: the route reads, this lays out.
 // ----------------------------------------------------------------------------
 
-import { layOutBlock, type LaidLine, type LaidNode, type LayoutItem } from '../../acc/report-layout';
+import type { LaidLine, LaidNode, LayoutItem } from '../../acc/report-layout';
 import { columnPart, type BetweenRow, type DeptColumn } from './department-columns';
-import { PNL_BLOCKS, type DeptCells, type DeptLines, type Estimated, type PnlBlock } from './department-pnl';
+import { PNL_BLOCKS, laidBlock, type DeptCells, type DeptLines, type Estimated, type PnlBlock } from './department-pnl';
 
 /** The Total's key among the columns' figures. */
 export const ALL_TOTAL = 'total';
@@ -98,7 +98,7 @@ export function buildAllView(input: {
     const figs: LaidNode[] = [...figures.values()].filter((f) => Object.keys(f.cells).length > 0)
       .sort((a, b) => (figureRank.get(a.node.id) ?? figureRank.size) - (figureRank.get(b.node.id) ?? figureRank.size))
       .map(({ node, cells }) => ({ ...node, cells: withTotal(cells), amountSen: sumOf(cells), pct: null, children: [] }));
-    blocks[block] = [...layOutBlock([...(input.layout[block] ?? [])] as LayoutItem[], laid, input.companyId, null), ...figs];
+    blocks[block] = laidBlock(input.layout[block], laid, figs, input.companyId);
     blockSum[block] = sumNodes(blocks[block]);
   }
 

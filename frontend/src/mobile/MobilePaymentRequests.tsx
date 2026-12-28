@@ -49,6 +49,7 @@ import { useConfirm, usePrompt } from "../vendor/scm/components/ConfirmDialog";
 import { useAuth } from "../auth/AuthContext";
 import { classifyLoadFailure } from "../lib/loadFailure";
 import { fmtDateOrDash, fmtSen } from "../../../shared/src/vendor/shared/format";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import { openLoadedTab } from "../lib/openLoadedTab";
 
 const EVENTS_PATH = "/payment-requests/event-options" as const;
@@ -93,6 +94,7 @@ const StageText = ({ r }: { r: PaymentRequest }) => (
 
 function RequestListScreen({ onBack, onNew, onOpen }: { onBack: () => void; onNew: () => void; onOpen: (id: string) => void }) {
   const q = usePaymentRequests(false);
+  const list = readStateOf(q);
   const rows = useMemo(() => q.data?.requests ?? [], [q.data]);
   const finance = q.data?.finance ?? false;
   /* Option A (owner 2026-10-14): a salesperson reads their refund requests here, raises nothing else. */
@@ -109,8 +111,8 @@ function RequestListScreen({ onBack, onNew, onOpen }: { onBack: () => void; onNe
   const chips: Array<[Filter, string]> = [["all", "All"], ["waiting", "Waiting"], ["paid", "Paid"], ["returned", "Returned"], ["official", "Invoice owed"]];
 
   const body = () => {
-    if (q.isLoading) return <Note>Loading requests…</Note>;
-    if (q.isError) return <Note>Could not load the requests. Pull down or try again.</Note>;
+    if (list.loading) return <Note>Loading requests…</Note>;
+    if (list.failed) return <Note><PhoneRetry text="Couldn't load the requests." retrying={list.retrying} onRetry={list.retry} /></Note>;
     if (rows.length === 0) {
       return <Note>{finance ? "No payment request has been raised yet." : mayRaise ? "You have not asked Finance to pay anything yet — tap New request." : "Your refund requests show here — send one with Refund on a Sales Order."}</Note>;
     }

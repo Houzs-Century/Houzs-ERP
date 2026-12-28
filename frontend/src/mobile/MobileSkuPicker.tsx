@@ -4,6 +4,7 @@ import { useProductCategories } from "../vendor/scm/lib/product-categories-store
 import { dropOneMultiPick, isSofaGroup, multiPickCount, tapMultiPick } from "../vendor/scm/lib/sofa-piece-lines";
 import { pickDefaultVariants } from "../vendor/shared/model-default-variants";
 import { isServiceCategory } from "../../../shared/src/vendor/shared/service-sku";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import "./mobile.css";
 
 const RENDER_CAP = 60;
@@ -83,6 +84,7 @@ export function MobileSkuPicker({
   const trimmedSearch = search.trim();
   const gateOpen = serviceOnly || trimmedSearch.length >= 2 || cat !== "";
   const productsQ = useMfgProducts({ enabled: true });
+  const catalog = readStateOf(productsQ);
 
   const rows = useMemo<MfgProductRow[]>(() => {
     if (!gateOpen) return [];
@@ -137,10 +139,10 @@ export function MobileSkuPicker({
         <div className="sheet-scroll" style={{ gap: 7 }}>
           {!gateOpen ? (
             <div style={{ textAlign: "center", color: "var(--hz-c-ink-soft)", fontSize: 12, padding: "28px 0" }}>Type at least 2 characters, or pick a category, to browse the catalog.</div>
-          ) : productsQ.isLoading ? (
+          ) : catalog.loading ? (
             <div style={{ textAlign: "center", color: "var(--hz-c-ink-soft)", fontSize: 12, padding: "28px 0" }}>Loading catalog{"…"}</div>
-          ) : productsQ.isError ? (
-            <div style={{ textAlign: "center", color: "var(--hz-c-err)", fontSize: 12, padding: "28px 0" }}>Couldn{"’"}t load the catalog. Pull down and try again.</div>
+          ) : catalog.failed ? (
+            <div style={{ textAlign: "center", fontSize: 12, padding: "28px 0" }}><PhoneRetry text="Couldn't load the catalog." retrying={catalog.retrying} onRetry={catalog.retry} /></div>
           ) : rows.length === 0 ? (
             <div style={{ textAlign: "center", color: "var(--hz-c-ink-soft)", fontSize: 12, padding: "28px 0" }}>No products match{search.trim() ? ` "${search.trim()}"` : ""}.</div>
           ) : (

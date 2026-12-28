@@ -31,6 +31,7 @@ import { salesOrderRefOf } from "../../../shared/src/lib/customer-ref";
 import { formatDate } from "../lib/utils";
 import { useStaffLookup } from "../hooks/useStaffLookup";
 import { FullPageButton } from "./FullPageButton";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import "./mobile.css";
 
 /* ------------------------------------------------------------------ *
@@ -99,7 +100,9 @@ export function MobileAmendments({
   onOpen: (docNo: string) => void;
 }) {
   const [chip, setChip] = useState<string>("all");
-  const { data, isLoading, error } = useAmendments();
+  const listQ = useAmendments();
+  const { data } = listQ;
+  const list = readStateOf(listQ);
   const cancels = useCancelRequests("all");
   const { actorNameOf } = useStaffLookup();
   const { user, can } = useHouzsAuth();
@@ -116,7 +119,7 @@ export function MobileAmendments({
     () => (chip === "all" ? allRows : allRows.filter((r) => r.bucket === chip)),
     [allRows, chip],
   );
-  useRowInView(focusId, !isLoading && !!cancels.data);
+  useRowInView(focusId, !list.loading && !!cancels.data);
   const openCount = useMemo(() => allRows.filter((r) => r.bucket === "REQUESTED").length, [allRows]);
 
   const body = (r: AmendmentQueueRow) => {
@@ -213,16 +216,16 @@ export function MobileAmendments({
 
       <div className="hz-scroll" style={{ flex: 1, overflowY: "auto", padding: 14, paddingBottom: 40 }}>
         <MobileRefundApprovals onOpen={onOpen} onChanged={refreshBadges} />
-        {isLoading && (
+        {list.loading && (
           <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "26px 0" }}>Loading…</div>
         )}
-        {error && !isLoading && (
+        {list.failed && (
           <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>
-            Couldn't load amendments. Pull down to try again.
+            <PhoneRetry text="Couldn't load amendments." retrying={list.retrying} onRetry={list.retry} />
           </div>
         )}
 
-        {!isLoading && !error && (
+        {!list.loading && !list.failed && (
           <div style={{ display: "flex", flexDirection: "column", gap: 11 }}>
             {rows.map((r) => (
               r.cancel

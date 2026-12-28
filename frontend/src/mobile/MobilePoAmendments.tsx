@@ -22,6 +22,7 @@ import {
 import { formatDate } from "../lib/utils";
 import { useStaffLookup } from "../hooks/useStaffLookup";
 import { FullPageButton } from "./FullPageButton";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import "./mobile.css";
 
 
@@ -62,8 +63,7 @@ export function MobilePoAmendments({
   const [chip, setChip] = useState<string>("all");
   const poQ = usePoAmendments();
   const soQ = useAmendments();
-  const isLoading = poQ.isLoading || soQ.isLoading;
-  const error = poQ.error ?? soQ.error;
+  const list = readStateOf(poQ, soQ);
   const { actorNameOf } = useStaffLookup();
 
   const allRows = useMemo<PoAmendmentInboxRow[]>(
@@ -100,16 +100,16 @@ export function MobilePoAmendments({
       </header>
 
       <div className="hz-scroll" style={{ flex: 1, overflowY: "auto", padding: 14, paddingBottom: 40 }}>
-        {isLoading && (
+        {list.loading && (
           <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "26px 0" }}>Loading…</div>
         )}
-        {error && !isLoading && (
+        {list.failed && (
           <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>
-            Couldn't load amendments. Pull down to try again.
+            <PhoneRetry text="Couldn't load amendments." retrying={list.retrying} onRetry={list.retry} />
           </div>
         )}
 
-        {!isLoading && (
+        {!list.loading && (
           <div style={{ display: "flex", flexDirection: "column", gap: 11 }}>
             {rows.map((a) => {
               const amdNo = a.amendmentNo.trim() !== "" ? a.amendmentNo : null;
@@ -142,7 +142,7 @@ export function MobilePoAmendments({
                 </button>
               );
             })}
-            {rows.length === 0 && !error && (
+            {rows.length === 0 && !list.failed && (
               <div className="empty">
                 <div className="empty-t">
                   {chip === "all" ? "No amendments yet." : `No ${amendmentBucketLabel(chip).toLowerCase()} amendments.`}
