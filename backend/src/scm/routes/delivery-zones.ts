@@ -562,7 +562,8 @@ deliveryZones.post('/sequence-assign', async (c) => {
   const ruleFor = await loadRuleFor(c);
 
   const configured = !!c.env.GOOGLE_MAPS_API_KEY;
-  const depotOut = configured && depotWarehouseId ? await geocodeDepot(sb, c.env, depotWarehouseId) : null;
+  const canRoute = configured || !!dayPlan;
+  const depotOut = canRoute && depotWarehouseId ? await geocodeDepot(sb, c.env, depotWarehouseId) : null;
 
   const stopInfo = (docNo: string) => {
     const row = ctx.soByDoc.get(docNo);
@@ -592,7 +593,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
     let routeReason: string | null = null;
     const ungeocoded: string[] = [];
 
-    if (!configured) {
+    if (!canRoute) {
       routeReason = 'GOOGLE_MAPS_API_KEY not set — trip is crewed and grouped, no computed route';
     } else if (!depotOut) {
       routeReason = 'depot could not be geocoded — set the warehouse address to sequence the route';

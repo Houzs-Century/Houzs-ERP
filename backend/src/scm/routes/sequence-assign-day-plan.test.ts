@@ -55,7 +55,7 @@ type Reply = {
   unassigned: Array<{ orders: string[] }>;
 };
 
-async function plan(tables: Record<string, Row[]>, over: { body?: Row; failing?: string }) {
+async function plan(tables: Record<string, Row[]>, over: { body?: Row; failing?: string; mapsKey?: string }) {
   const app = new Hono<{ Bindings: Env; Variables: Variables }>();
   app.use('*', async (c, next) => {
     const set = c.set as unknown as (k: string, v: unknown) => void;
@@ -66,7 +66,7 @@ async function plan(tables: Record<string, Row[]>, over: { body?: Row; failing?:
   });
   app.route('/', deliveryZones);
   const body = { soDocNos: ['SO-FAR', 'SO-NEAR'], depotWarehouseId: DEPOT, startDate: DATE, dayPlan: true, ...over.body };
-  return app.request('/sequence-assign', { method: 'POST', body: JSON.stringify(body) }, { GOOGLE_MAPS_API_KEY: 'test' } as unknown as Env);
+  return app.request('/sequence-assign', { method: 'POST', body: JSON.stringify(body) }, { GOOGLE_MAPS_API_KEY: over.mapsKey ?? 'test' } as unknown as Env);
 }
 
 beforeEach(() => {
@@ -86,6 +86,11 @@ describe('POST /delivery-zones/sequence-assign with dayPlan', () => {
     expect(r.trips[0]!.sequence!.sequence.map((s) => [s.ref, s.order])).toEqual([['SO-NEAR', 1], ['SO-FAR', 2]]);
     expect(travelTimeMatrix).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('orders the stops from saved map points when no maps key is set', async () => {
+    const r = await (await plan({}, { mapsKey: '' })).json() as Reply;
+    expect(r.trips[0]!.sequence!.sequence.map((s) => s.ref)).toEqual(['SO-NEAR', 'SO-FAR']);
   });
 
   it('uses a lorry linked to the other company\'s record of the same building', async () => {
