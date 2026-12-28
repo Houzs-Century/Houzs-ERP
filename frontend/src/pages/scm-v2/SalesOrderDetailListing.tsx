@@ -20,6 +20,7 @@ import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 import { soExemptionExpiryOf } from '../../lib/so-exemption-expiry';
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from '../../vendor/scm/lib/deliver-before';
 import { DeliverBeforeText } from '../../vendor/scm/components/DeliverBeforeText';
+import { soCardPayment, type SoCardPayment } from '../../vendor/scm/lib/so-card-status';
 import { soListStatusWord } from '../../vendor/scm/lib/so-line-export-columns';
 import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
@@ -28,15 +29,19 @@ const STORAGE_KEY = 'so-detail-listing-grid.v2.houzs';
 const rowMoney = (centi: number | null | undefined, currency: string | null | undefined): string =>
   !currency || currency === 'MYR' ? fmtSen(centi) : fmtMoneySen(centi, currency);
 
-const PAY_BADGE: Record<NonNullable<SoDetailListingRow['payment_status']>, { label: string; bg: string; fg: string }> = {
+const PAY_BADGE: Record<SoCardPayment['kind'], { label: string; bg: string; fg: string }> = {
   paid:    { label: 'Paid',        bg: 'rgba(47, 93, 79, 0.12)',  fg: 'var(--c-secondary-a, #2F5D4F)' },
   partial: { label: 'Partly paid', bg: 'rgba(199, 127, 62, 0.16)', fg: 'var(--c-festive-a, #C77F3E)' },
   unpaid:  { label: 'Unpaid',      bg: 'rgba(34, 31, 32, 0.08)',  fg: 'var(--fg-muted)' },
 };
-const payLabel = (r: SoDetailListingRow): string => (r.payment_status ? PAY_BADGE[r.payment_status].label : '');
-const PaymentPill = ({ status }: { status: SoDetailListingRow['payment_status'] }) => {
-  if (!status) return <span className={styles.muted}>—</span>;
-  const spec = PAY_BADGE[status];
+const payBadge = (r: SoDetailListingRow) => {
+  const payment = soCardPayment(r.status, r.local_total_sen, r.paid_total_sen);
+  return payment ? PAY_BADGE[payment.kind] : null;
+};
+const payLabel = (r: SoDetailListingRow): string => payBadge(r)?.label ?? '';
+const PaymentPill = ({ row }: { row: SoDetailListingRow }) => {
+  const spec = payBadge(row);
+  if (!spec) return <span className={styles.muted}>—</span>;
   return (
     <span style={{
       display: 'inline-flex', padding: '1px 8px',
@@ -226,15 +231,16 @@ const buildColumns = (canFinance: boolean): GridColumn<SoDetailListingRow>[] => 
     ] as GridColumn<SoDetailListingRow>[]) : []),
  {
       key: 'balance', label: 'Balance', width: 110, align: 'right', sortable: true,
-      accessor: (r) => (r.balance_sen == null ? <span className={styles.muted}>—</span> : rowMoney(r.balance_sen, r.currency)),
+      accessor: (r) => (r.balance_sen == null ? <span className={styles.muted} title="Shown on the order's first line">—</span> : rowMoney(r.balance_sen, r.currency)),
       exportValue: (r) => (r.balance_sen == null ? '' : r.balance_sen / 100),
       exportFormat: 'money',
       searchValue: (r) => (r.balance_sen == null ? '' : rowMoney(r.balance_sen, r.currency)),
       sortFn: (a, b) => (a.balance_sen ?? 0) - (b.balance_sen ?? 0),
     },
  {
-      key: 'payment', label: 'Payment', width: 100, sortable: true, groupable: true,
-      accessor: (r) => <PaymentPill status={r.payment_status} />,
+      key: 'payment', label: 'Payment', width: 120, sortable: true, groupable: true,
+      accessor: (r) => <PaymentPill row={r} />,
+      exportValue: payLabel,
       searchValue: payLabel,
       groupValue: (r) => payLabel(r) || '(none)',
     },

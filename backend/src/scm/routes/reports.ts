@@ -18,7 +18,7 @@ import { LOCATION_MAP } from '../../services/autocount-master-maps';
 import { salesJdDenial } from '../../services/salesJdAccess';
 import { resolveSalesScopeIds } from '../lib/salesScope';
 import { SO_FINANCE_KEYS, SO_ITEM_FINANCE_KEYS } from '../lib/finance-keys';
-import { signedBalanceSen, soPaidSen, soPaidInputsOf, soPaymentStatus } from '../shared/so-outstanding';
+import { signedBalanceSen, soPaidSen, soPaidInputsOf } from '../shared/so-outstanding';
 import {
   parseStage, parseDateBasis, dayInWindow, fairReportAccess, fairSoMoney, depositByTender, paymentMethodsUsed,
   belowDeposit, fairBalanceSen, doCostTotal, siCostTotal, siGoodsTotals, marginPct, resolveDateWindow,
@@ -97,6 +97,7 @@ reports.get('/sales-order-detail-listing', async (c) => {
     } else {
       q = q.order('line_date', { ascending: false });
     }
+    q = q.order('doc_no', { ascending: false }).order('line_no', { ascending: true, nullsFirst: false }).order('id');
     return q.range(pFrom, pTo);
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
@@ -194,8 +195,7 @@ reports.get('/sales-order-detail-listing', async (c) => {
       const paidSen = paidByDoc.get(r.doc_no) ?? 0;
       const totalSen = Number(h.local_total_sen ?? 0);
       flat.paid_total_sen = paidSen;
-      flat.payment_status = soPaymentStatus(totalSen, paidSen);
-      flat.balance_sen = signedBalanceSen(totalSen, paidSen);
+      flat.balance_sen = totalSen > 0 ? signedBalanceSen(totalSen, paidSen) : 0;
       const variantsObj = (r.variants ?? null) as Record<string, unknown> | null;
       const vStr = (k: string): string | null => {
         const v = variantsObj?.[k];

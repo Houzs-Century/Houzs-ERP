@@ -37,7 +37,6 @@ export type SoDetailListingRow = Record<string, unknown> & {
   tax_sen: number;
   total_inc_sen: number;
   balance_sen: number | null;
-  payment_status: 'paid' | 'partial' | 'unpaid' | null;
   cancelled: boolean;
   currency: string;
   status: string | null;
