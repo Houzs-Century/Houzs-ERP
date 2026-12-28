@@ -19,6 +19,9 @@ import { gpsLeftAt, jobTitleOf } from './control-room';
 
 export type DayLoad = 'ready' | 'loading' | 'failed';
 
+export const loadOf = (read: { data: unknown; isError: boolean }): DayLoad =>
+  read.data !== undefined ? 'ready' : read.isError ? 'failed' : 'loading';
+
 /** The day's lorry runs, drops and counts for Last Mile, from the same feeds on the desktop board and on a phone. */
 export function useLastMileDay(date: string, warehouseId: string) {
   const query = useFleetDay({ date, warehouseId: warehouseId || null });
@@ -26,7 +29,7 @@ export function useLastMileDay(date: string, warehouseId: string) {
   const board = useBandedBoard({ state: 'ALL', first: bandOfDay(date, todayMY()) });
   const boardOrders = useMemo<PlanningOrder[]>(() => lastMileBoardOrders(board.orders), [board.orders]);
   const ordersLoad: DayLoad = board.parts.length > 0 ? 'ready' : board.failed ? 'failed' : 'loading';
-  const tripsLoad: DayLoad = query.data ? 'ready' : query.isError ? 'failed' : 'loading';
+  const tripsLoad = loadOf(query);
   const load: DayLoad = ordersLoad === 'failed' || tripsLoad === 'failed' ? 'failed'
     : ordersLoad === 'loading' || tripsLoad === 'loading' ? 'loading' : 'ready';
   const reload = () => {
