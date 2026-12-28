@@ -460,13 +460,6 @@ max_batch_size = 1
 max_retries = 3
 dead_letter_queue = "houzs-scan-ocr-staging-dlq"
 
-# The TMS answers the ERP only through its named entrypoint (Houzs-TMS D10). Needs the secret ERP_SERVICE_TOKEN
-# in both Workers. A deploy fails while the bound Worker or its entrypoint does not exist, so prod gets this with its TMS.
-[[env.staging.services]]
-binding = "TMS"
-service = "houzs-tms-staging"
-entrypoint = "ErpInternalEntrypoint"
-
 [[env.staging.kv_namespaces]]
 binding = "SESSION_CACHE"
 # Isolated namespace — must NOT share id with prod (sessions would cross-write).

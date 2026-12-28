@@ -73,6 +73,11 @@ describe('the SPX parcels of a sales order', () => {
     expect(r.parcels.map((p) => [p.status, p.statusAt])).toEqual([['BOOKED', null], ['DELIVERED', '2026-12-27T03:00:00Z']]);
   });
 
+  test('without the TMS a problem that SPX reported is still a problem', async () => {
+    tables.delivery_orders = [doRow(1, { status: 'LOADED', courier_status: 'PROBLEM', courier_status_at: '2026-12-26T01:00:00Z' })];
+    expect((await get()).parcels[0]).toMatchObject({ fromCourier: false, status: 'PROBLEM', statusLabel: 'Problem', statusAt: '2026-12-26T01:00:00Z' });
+  });
+
   test('only postage DOs that SPX accepted: no draft, no cancelled DO, no lorry DO', async () => {
     tables.delivery_orders = [doRow(1, { status: 'DRAFT' }), doRow(2, { status: 'CANCELLED' }), doRow(3, { delivery_type: 'LORRY' }), doRow(4, { delivery_type: null })];
     tables.delivery_order_items = [1, 2, 3, 4].map((n) => line(n, 'SO-1'));
