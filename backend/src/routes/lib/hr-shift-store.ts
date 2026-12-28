@@ -3,12 +3,13 @@
  * returns an employee-aware shift resolver: the global rules with the
  * employee's group shift, or its delivery-day shift on a day a trip row shows
  * them on a delivery. Pure maths is in hr-shift.ts. */
-import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { getDb } from "../../db/client";
-import { hr_employees, hr_late_adjustments, hr_public_holidays, hr_shift_groups, hr_trip_rows } from "../../db/schema";
+import { hr_employees, hr_late_adjustments, hr_public_holidays, hr_shift_groups } from "../../db/schema";
 import type { AttendanceRules } from "../../scm/shared/hr-attendance";
 import { rulesResolver } from "./hr-attendance-store";
 import { deliveryKey, rulesOnDate, shiftRulesFor, type ShiftGroupShift } from "./hr-shift";
+import { tripCrewDays } from "./hr-trip-store";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -44,10 +45,7 @@ export async function shiftRulesResolver(db: Db, companyId: number, fromYmd: str
     rulesResolver(db, companyId),
     db.select().from(hr_shift_groups).where(eq(hr_shift_groups.company_id, companyId)),
     db.select({ id: hr_employees.id, shift_group_id: hr_employees.shift_group_id }).from(hr_employees).where(eq(hr_employees.company_id, companyId)),
-    db
-      .select({ trip_date: hr_trip_rows.trip_date, d1: hr_trip_rows.driver_1_employee_id, d2: hr_trip_rows.driver_2_employee_id, h1: hr_trip_rows.helper_1_employee_id, h2: hr_trip_rows.helper_2_employee_id })
-      .from(hr_trip_rows)
-      .where(and(eq(hr_trip_rows.company_id, companyId), isNull(hr_trip_rows.removed_at), gte(hr_trip_rows.trip_date, fromYmd), lte(hr_trip_rows.trip_date, toYmd))),
+    tripCrewDays(db, companyId, fromYmd, toYmd),
     db
       .select({ date: hr_public_holidays.holiday_date })
       .from(hr_public_holidays)
@@ -61,10 +59,7 @@ export async function shiftRulesResolver(db: Db, companyId: number, fromYmd: str
   const holidaySet = new Set(holidays.map((h) => h.date));
   const groupById = new Map<number, ShiftGroupShift>(groups.map((g) => [g.id, { startMin: g.start_min, endMin: g.end_min, deliveryStartMin: g.delivery_start_min, deliveryEndMin: g.delivery_end_min }]));
   const groupOfEmp = new Map<number, number | null>(emps.map((e) => [e.id, e.shift_group_id]));
-  const deliverySet = new Set<string>();
-  for (const r of deliveries) {
-    for (const id of [r.d1, r.d2, r.h1, r.h2]) if (id != null) deliverySet.add(deliveryKey(id, r.trip_date));
-  }
+  const deliverySet = new Set(deliveries.flatMap((r) => r.crew.map((id) => deliveryKey(id, r.tripDate))));
   return {
     rulesFor: (workDate, employeeId) => {
       const base = rulesOnDate(baseFor(workDate), workDate, holidaySet);
