@@ -8,7 +8,9 @@ import { enqueueEdit } from './autocount-outbox';
 import { recomputeTotals as recomputeSiTotals } from './si-from-do';
 import { recomputeSiPaid } from './si-order-deposit';
 import { resyncSiRevenue } from './post-si-revenue';
+import { isPostageDo } from './delivery-type';
 import { changesRecipient, courierGuard, courierLockRefusal, type CourierLockRefusal } from './postage-courier-lock';
+import { PARCEL_ADDRESS_PARTS } from './postage-parcel-address';
 import { recordEntityAudit, compactChanges, fieldChange, type AuditActor } from './entity-audit';
 import { normalizePhone } from '../shared/phone';
 import { isServiceCategory } from '../shared/service-sku';
@@ -97,6 +99,8 @@ export async function catalogSaysService(sb: Db, itemCode: string, companyId: nu
   return isServiceCategory((data as { category?: string | null } | null)?.category ?? null);
 }
 
+const PARCEL_ADDRESS_COLS: ReadonlySet<string> = new Set(PARCEL_ADDRESS_PARTS);
+
 type Who = { companyId: number; actor: AuditActor | null; soDocNo: string };
 
 const queueDoEdit = (sb: Db, who: Who, doId: string, newLineIds: string[] = []) =>
@@ -112,7 +116,9 @@ export async function recipientLockRefusal(sb: Db, companyId: number, changedCol
  *  numbers whose write failed, so the route can say so instead of claiming both
  *  documents agree. `oldTownCleared` names the SO lines this save blanked itself
  *  (`clearOldTownLines`): that alone never replaces a line 2 typed on the DO, only
- *  one that is still a copy of the order. */
+ *  one that is still a copy of the order. An order with its own parcel address
+ *  (`postage_address`, owner 2026-12-28) sends no address to its postage DOs:
+ *  those keep the parcel's. */
 export async function copyCustomerDetailsToDos(
   sb: Db,
   who: Who,
@@ -131,7 +137,7 @@ export async function copyCustomerDetailsToDos(
   coerceEmptyDates(patch);
   const addressEdited = changedCols.some(isSoAddressCol);
   if (Object.keys(patch).length === 0 && !addressEdited) return [];
-  const readCols = [...new Set([...Object.keys(patch), 'address2'])];
+  const readCols = [...new Set([...Object.keys(patch), 'address2', 'delivery_type'])];
   const failed: string[] = [];
   for (const t of targets) {
     const { data: before, error: beforeErr } = await scopeToCompanyId(
@@ -140,8 +146,10 @@ export async function copyCustomerDetailsToDos(
     if (beforeErr) { failed.push(t.do_number ?? t.id); continue; }
     const prev = (before ?? {}) as Record<string, unknown>;
     const stillCopy = oldTownCleared.length > 0 && (prev.address2 ?? null) === soDoAddress2(soBefore);
-    const write = stillCopy || doKeepsOldAddress2(prev.address2, soRow, changedCols, soBefore)
+    const copied: Record<string, unknown> = stillCopy || doKeepsOldAddress2(prev.address2, soRow, changedCols, soBefore)
       ? { ...patch, address2: soDoAddress2(soRow) } : patch;
+    const ownAddress = soRow.postage_address != null && isPostageDo(prev as { delivery_type?: string | null });
+    const write = ownAddress ? Object.fromEntries(Object.entries(copied).filter(([col]) => !PARCEL_ADDRESS_COLS.has(col))) : copied;
     const cols = Object.keys(write);
     if (cols.length === 0) continue;
     const courier = changesRecipient(write, prev) ? await courierGuard(sb, who.companyId, t.id, 'edit') : null;
@@ -155,7 +163,7 @@ export async function copyCustomerDetailsToDos(
       entityType: 'DELIVERY_ORDER', entityId: t.id, entityDocNo: t.do_number, action: 'UPDATE',
       actor: who.actor, companyId: who.companyId, statusSnapshot: t.status,
       note: `Customer details copied from ${who.soDocNo} (edit after DO)`,
-      fieldChanges: compactChanges(cols.map((col) => fieldChange(col, prev[col] ?? null, (write as Record<string, unknown>)[col] ?? null))),
+      fieldChanges: compactChanges(cols.map((col) => fieldChange(col, prev[col] ?? null, write[col] ?? null))),
     });
     await queueDoEdit(sb, who, t.id);
   }

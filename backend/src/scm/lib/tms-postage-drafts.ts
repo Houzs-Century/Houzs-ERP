@@ -15,6 +15,7 @@ import { loadNonSellingWarehouses } from './non-selling-warehouse';
 import { chunkIn } from './paginate-all';
 import { addressChangeWaits, sosWithAddressChangeWaiting } from './postage-address-locks';
 import { convertedSos } from './postage-converted';
+import { withParcelAddress } from './postage-parcel-address';
 import { soDeliverableRemaining, type DeliverableLine } from './so-deliverable-remaining';
 import { firstUndeliverableSo, soNotDeliverableResponse } from './source-document-gates';
 import type { StockTx } from './stock-post-tx';
@@ -203,7 +204,7 @@ export async function createPostageDrafts(deps: PostageDraftDeps, parcels: reado
 
   const loaded = await mapBounded(docNos, CALLS_AT_ONCE, (docNo) => deps.rules.loadSoHeader(sb, docNo, companyId));
   if (loaded.some((l) => l.error || !l.head)) return unread('the SO');
-  const heads = new Map(docNos.map((docNo, i) => [docNo, loaded[i]!.head!]));
+  const heads = new Map(docNos.map((docNo, i) => [docNo, withParcelAddress(loaded[i]!.head!, converted.get(docNo) ?? null)]));
 
   const sorted = parcels.map((p) => p.lines.map((l) => lineOf(l.soItemId))
     .sort((a, b) => a.docNo.localeCompare(b.docNo) || a.lineSeq - b.lineSeq || a.soItemId.localeCompare(b.soItemId)));

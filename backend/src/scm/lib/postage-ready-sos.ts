@@ -8,6 +8,7 @@ import { deliverableSoLines, type PickerLine } from './deliverable-so-lines';
 import { isSmallGoods } from './delivery-invoice-flow';
 import { chunkIn, paginateAll } from './paginate-all';
 import { addressChangeWaits, sosWithAddressChangeWaiting } from './postage-address-locks';
+import { withParcelAddress, type ParcelAddress } from './postage-parcel-address';
 import { applySoScope } from './salesScope';
 import { SO_CONVERT_HEADER } from './so-to-do-fields';
 import { addressHeadOf, soAddressOf } from './tms-postage-address';
@@ -51,7 +52,8 @@ export function accessoryOnlySos(lines: readonly PickerLine[]): Map<string, Pick
 export const valueOf = (l: PickerLine, qty: number): number =>
   Math.max(0, qty * l.unitPriceSen - lineDiscountShare(l.discountSen, l.qty, l.qty - l.remaining, qty));
 
-function problemOf(soNumber: string, head: SoHead, lines: readonly ReadyLine[]): string | null {
+/** What to correct before a postage DO can be made from this header, or null. */
+export function problemOf(soNumber: string, head: SoHead, lines: readonly ReadyLine[]): string | null {
   const address = addressHeadOf({ warehouseId: '', addressSoNumber: null, lines: [] }, 0, [soNumber], new Map([[soNumber, head]]));
   if (!address.ok) return address.body.message;
   const nowhere = lines.find((l) => l.warehouseId === null);
@@ -75,7 +77,7 @@ export async function readPostageSos(
     blockedSos(sb, companyId, docNos),
     takenByDos(sb, companyId, itemIds, []),
     chunkIn<SoHead>(docNos, (batch, from, to) =>
-      applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select<string, SoHead>(`${SO_CONVERT_HEADER}, version, status, processing_date`), companyId), salespeople).in('doc_no', batch).order('doc_no').range(from, to)),
+      applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select<string, SoHead>(`${SO_CONVERT_HEADER}, version, status, processing_date, postage_address`), companyId), salespeople).in('doc_no', batch).order('doc_no').range(from, to)),
     chunkIn<{ id: string; warehouse_id: string | null }>(itemIds, (batch, from, to) =>
       scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, warehouse_id'), companyId).in('id', batch).order('id').range(from, to)),
     readCompanyWarehouses(sb, companyId),
@@ -90,7 +92,8 @@ export async function readPostageSos(
   const nameOf = new Map(warehouses.warehouses.map((w) => [w.id, w.name]));
 
   const sos = new Map<string, PostageSo>();
-  for (const head of heads.data) {
+  for (const row of heads.data) {
+    const head = withParcelAddress(row, (row.postage_address as ParcelAddress | null | undefined) ?? null);
     const soNumber = String(head.doc_no);
     const left = candidates.get(soNumber)!.map((l) => ({ l, qty: leftToDeliver(l.soItemId, l.remaining, taken, taken).left })).filter((x) => x.qty > 0);
     if (left.length === 0) continue;

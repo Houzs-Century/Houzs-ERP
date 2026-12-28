@@ -19,7 +19,7 @@ const row = (soNo: string): PostageRow => ({
 } as unknown as PostageRow);
 const check = (soNumber: string, over: Partial<ConvertSo>): ConvertSo => ({
   soNumber, customerName: `Customer ${soNumber}`, phone: '0123456789', version: 4, items: [{ itemCode: 'PIL-1', description: 'Latex Pillow', qty: 2 }],
-  address1: '12 Jalan ABC', address2: 'Taman Satu', city: 'Skudai', state: 'Johor', postcode: '81300', refusal: null, problem: null, addressLocked: null, byAmendment: false, foldedLines: false, ...over,
+  address1: '12 Jalan ABC', address2: 'Taman Satu', city: 'Skudai', state: 'Johor', postcode: '81300', refusal: null, problem: null, addressLocked: null, parcelOnly: false, byAmendment: false, foldedLines: false, ...over,
 });
 const LOCALITIES = [{ postcode: '81300', city: 'Skudai', state: 'Johor', country: 'Malaysia' }, { postcode: '81000', city: 'Kulai', state: 'Johor', country: 'Malaysia' }, { postcode: '40000', city: 'Shah Alam', state: 'Selangor', country: 'Malaysia' }];
 
@@ -174,13 +174,28 @@ describe.each(SCREENS)('Convert to postage on the %s', (name, open) => {
     expect(screen.queryByRole('region', { name: 'SO-1' })).toBeNull();
   });
 
-  it('locks the address of an SO with a DO, and converts it only when nothing is missing', async () => {
-    checks = [check('SO-1', { addressLocked: 'This SO already has a DO or an invoice, so its address cannot be changed here.' }), check('SO-2', { problem: 'SO-2 has no postcode. Add it on the SO first.', postcode: null })];
+  it('sends a corrected address of an SO with a DO for the parcel only, and does not touch the SO', async () => {
+    checks = [check('SO-1', { parcelOnly: true, problem: 'SO-1 has no postcode. Add it on the SO first.', postcode: null }), check('SO-2', { parcelOnly: true })];
+    open(true);
+    const card = await openPanel('SO-1', 'SO-2');
+    await screen.findByRole('region', { name: 'SO-1' });
+    expect(card('SO-1').getByText(/used for the parcel only/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Convert 1 SO' })).toBeTruthy();
+    await pick(card('SO-1'), 'City', 'Kulai');
+    await pick(card('SO-1'), 'Postcode', '81000');
+    convert('Convert 2 SOs');
+    await waitFor(() => expect(calls('POST')).toHaveLength(1));
+    expect(calls('POST')[0]!.body).toEqual({ soNumbers: ['SO-1', 'SO-2'], addresses: { 'SO-1': { address1: '12 Jalan ABC', address2: 'Taman Satu', city: 'Kulai', postcode: '81000', state: 'Johor' } } });
+    expect(calls('PATCH')).toEqual([]);
+  });
+
+  it('locks the address seen from another company, and converts it only when nothing is missing', async () => {
+    checks = [check('SO-1', { addressLocked: 'Switch to Houzs Century to change the address.' }), check('SO-2', { problem: 'SO-2 has no postcode. Add it on the SO first.', postcode: null })];
     open(true);
     const card = await openPanel('SO-1', 'SO-2');
     await screen.findByRole('region', { name: 'SO-1' });
     expect(card('SO-1').getByLabelText<HTMLInputElement>('City').disabled).toBe(true);
-    expect(card('SO-1').getByText(/already has a DO/)).toBeTruthy();
+    expect(card('SO-1').getByText(/Switch to Houzs Century/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Convert 1 SO' })).toBeTruthy();
     await pick(card('SO-2'), 'Postcode', '81300');
     expect(screen.getByRole('button', { name: 'Convert 2 SOs' })).toBeTruthy();

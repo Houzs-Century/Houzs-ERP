@@ -18,7 +18,8 @@ export type SoAddress = {
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v : null);
 
-const DO_ADDRESS_LINE_MAX = 150;
+/** The longest address line a DO takes. */
+export const DO_ADDRESS_LINE_MAX = 150;
 
 const namesOnlyAnotherPostcode = (head: SoHead): boolean => {
   const own = text(head.postcode)?.trim();

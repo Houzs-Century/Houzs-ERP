@@ -3,6 +3,7 @@ import type { Env, Variables } from '../env';
 import { houzsCompanyId } from '../lib/companyScope';
 import { canViewAllSales } from '../lib/houzs-perms';
 import { checkConversion, convertToPostage, moveBackToPlanning } from '../lib/postage-convert';
+import { parseParcelAddresses } from '../lib/postage-parcel-address';
 import { resolveSalesScopeIds } from '../lib/salesScope';
 import { supabaseAuth } from '../middleware/auth';
 
@@ -33,18 +34,23 @@ async function run<T extends { ok: true }>(c: Ctx, raw: unknown, work: Work<T>) 
   return c.json(answer);
 }
 
-async function runBody<T extends { ok: true }>(c: Ctx, work: Work<T>) {
-  let body: { soNumbers?: unknown } | null;
+async function runBody<T extends { ok: true }>(c: Ctx, workOf: (addresses: unknown, docNos: string[]) => Work<T> | null) {
+  let body: { soNumbers?: unknown; addresses?: unknown } | null;
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json', message: 'The request could not be read. Please try again.' }, 400); }
-  return run(c, body?.soNumbers, work);
+  const chosen = workOf(body?.addresses, numbersOf(body?.soNumbers) ?? []);
+  return chosen ? run(c, body?.soNumbers, chosen) : c.json({ error: 'invalid_body', message: 'A corrected address needs line 1, city, postcode and state.' }, 400);
 }
 
 /** GET /delivery-orders-mfg/postage-convert?soNumbers=A,B: can they be converted, and to which address. */
 export const postageConvertCheckHandler = async (c: Ctx) => run(c, (c.req.query('soNumbers') ?? '').split(',').filter((n) => n.trim() !== ''), checkConversion);
-/** POST /delivery-orders-mfg/postage-convert { soNumbers }: SOs that cannot be converted come back in `refused`, the others are done. */
-export const postageConvertHandler = (c: Ctx) => runBody(c, convertToPostage);
+/** POST /delivery-orders-mfg/postage-convert { soNumbers, addresses? }: SOs that cannot be converted come back in `refused`, the others are done.
+ *  `addresses`: by SO number, a corrected address for the parcel only. */
+export const postageConvertHandler = (c: Ctx) => runBody(c, (addresses, named) => {
+  const typed = parseParcelAddresses(addresses, named);
+  return typed && ((ctx, companyId, docNos, salespeople) => convertToPostage(ctx, companyId, docNos, salespeople, typed));
+});
 /** POST /delivery-orders-mfg/postage-convert/undo { soNumbers }. */
-export const postageConvertUndoHandler = (c: Ctx) => runBody(c, moveBackToPlanning);
+export const postageConvertUndoHandler = (c: Ctx) => runBody(c, () => moveBackToPlanning);
 
 export const deliveryOrderPostageConvert = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryOrderPostageConvert.use('*', supabaseAuth);
