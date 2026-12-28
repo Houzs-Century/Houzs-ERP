@@ -68,7 +68,7 @@ import {
 } from '../../vendor/scm/lib/delivery-map-model';
 import { ACTUAL_STYLE, FLEET_LINE, LORRY_COAST, LORRY_GLIDE, coastPath, coastShare, coasts, pathMetres, ghostFade, glideAt, glideMetres, glideRoute, parkedStacks, stackReachM, stopOrderChanged, type FleetTheme, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
 import { LorryMapCard, NearPoint } from './LastMileMapCards';
-import { fleetMapStyles } from '../../vendor/scm/lib/fleet-map-view';
+import { fleetMapStyles, NIGHT_LAND } from '../../vendor/scm/lib/fleet-map-view';
 import { useIsDarkTheme } from '../../lib/theme';
 import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../vendor/scm/lib/delivery-stop-status';
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
@@ -1095,7 +1095,7 @@ export function DeliveryMapPanel({
               cameraControl={false}
               mapTypeControl={!fleetLook}
               mapTypeControlOptions={{ style: 2 as google.maps.MapTypeControlStyle }}
-              {...(fleetLook ? { mapTypeId: satellite ? (roadLabels ? 'hybrid' : 'satellite') : 'roadmap' } : {})}
+              {...(fleetLook ? { mapTypeId: satellite ? (roadLabels ? 'hybrid' : 'satellite') : 'roadmap', ...(dark ? { backgroundColor: NIGHT_LAND } : {}) } : {})}
               styles={roadStyles}
               style={{ width: '100%', height: shownMapHeight }}
             >

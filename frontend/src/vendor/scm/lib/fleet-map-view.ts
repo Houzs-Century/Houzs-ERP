@@ -34,11 +34,12 @@ export const FLEET_DAY_MAP_STYLES = [
 ];
 
 /** Night map for the dark theme: deep forest land, near-black water, bronze highways, pale labels, POI and transit hidden. */
+export const NIGHT_LAND = '#13211c';
 export const DARK_MAP_STYLES = [
   ...roadmapDeclutterStyles(true),
-  { elementType: 'geometry', stylers: [{ color: '#13211c' }] },
+  { elementType: 'geometry', stylers: [{ color: NIGHT_LAND }] },
   { elementType: 'labels.text.fill', stylers: [{ color: '#b7c2bb' }] },
-  { elementType: 'labels.text.stroke', stylers: [{ color: '#13211c' }, { weight: 3 }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: NIGHT_LAND }, { weight: 3 }] },
   { featureType: 'landscape.natural', elementType: 'geometry', stylers: [{ color: '#162720' }] },
   { featureType: 'administrative', elementType: 'geometry.stroke', stylers: [{ color: '#35483f' }] },
   { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] },
