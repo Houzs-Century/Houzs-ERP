@@ -26,7 +26,7 @@ const PLAN = {
   overflow: [{ key: 'o', date: DAY, group: 'PENANG', orders: ['SO-3'], sets: 9, revenueSen: 0, reason: 'own lorries are full on this day' }],
   unassigned: [], excludedLorries: [{ id: 'L2', plate: 'TST 2', status: 'Already has a run that day' }], carriers: [], excludedDrivers: [],
 };
-const ORDERS = [order('SO-1', {}), order('SO-2', {}), order('SO-3', {}), order('SO-4', { delivery_orders: [] })];
+const ORDERS = [order('SO-1', {}), order('SO-2', {}), order('SO-3', {}), order('SO-4', { warehouse_id: null })];
 
 function show(over: { orders?: PlanningOrder[]; date?: string; save?: ReturnType<typeof vi.fn>; loaded?: boolean }) {
   const save = over.save ?? vi.fn().mockResolvedValue({ ok: true });
@@ -49,11 +49,11 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('NextDayPlan', () => {
-  it('asks for a one-day plan of the orders that have a delivery order, and explains it', async () => {
+  it('asks for a one-day plan of the orders dated for it, and explains it', async () => {
     const save = show({});
     await screen.findByText(/has no run that day and can go out/);
     expect(JSON.parse(planCalls()[0]![1].body)).toEqual({ soDocNos: ['SO-1', 'SO-2', 'SO-3'], depotWarehouseId: 'W1', startDate: DAY, dayPlan: true });
-    expect(screen.getByText('Create a delivery order first (1)')).toBeTruthy();
+    expect(screen.getByText('No warehouse on the order (1)')).toBeTruthy();
     expect(screen.getByText('Left over: own lorries are full on this day (1)')).toBeTruthy();
     expect(screen.getByText('TST 2 (Already has a run that day)')).toBeTruthy();
     expect(save).not.toHaveBeenCalled();
@@ -68,6 +68,15 @@ describe('NextDayPlan', () => {
       { type: 'so', id: 'SO-1', tripDate: DAY, lorryId: 'L1', driverId: 'D1', helper1Id: 'H1', stopNo: 2, etaOffsetS: 1200, legDistanceM: 2000, legDurationS: 600 },
     ]);
     expect(notify.mock.calls[0]![0]).toMatchObject({ title: 'Run saved', tone: 'info' });
+  });
+
+  it('plans an order with no delivery order, but its run cannot be applied yet', async () => {
+    const save = show({ orders: [order('SO-1', { delivery_orders: [] }), order('SO-2', {})] });
+    const button = await screen.findByRole('button', { name: 'Apply this run' });
+    expect(JSON.parse(planCalls()[0]![1].body).soDocNos).toEqual(['SO-1', 'SO-2']);
+    expect(screen.getByText(/once these have a delivery order: SO-1\./)).toBeTruthy();
+    fireEvent.click(button);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('names a stop that did not save, and still saves the rest', async () => {

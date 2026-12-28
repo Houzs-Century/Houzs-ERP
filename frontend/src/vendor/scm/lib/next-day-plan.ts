@@ -5,25 +5,25 @@ import { warehouseLabel } from './warehouse-label';
 
 export type PlanWarehouse = { id: string; label: string; docNos: string[] };
 
-/** `rows` can go on a lorry now: dated for the day, on no trip yet, with a live delivery order; `warehouses` are
- *  their orders by warehouse, the busiest first. `noDeliveryOrder` cannot be planned yet because a run's stop is
- *  a delivery order. `onLorry` counts the day's orders already on a run. */
+/** `rows` are dated for the day and on no trip yet; `warehouses` are their orders by warehouse, the busiest first.
+ *  `noDeliveryOrder` are planned too, but their run cannot be saved until each has a live delivery order, because
+ *  a run's stop is a delivery order. `onLorry` counts the day's orders already on a run. */
 export type DayPlanRows = {
   rows: PlanningOrder[];
   warehouses: PlanWarehouse[];
-  noDeliveryOrder: string[];
+  noDeliveryOrder: ReadonlySet<string>;
   noWarehouse: string[];
   onLorry: number;
 };
 
 const uniq = (docs: readonly string[]): string[] => [...new Set(docs)].sort();
 
-/** The sales-order deliveries a planner has dated for `date`, split by what can be planned now. */
+/** The sales-order deliveries a planner has dated for `date`, with what still stands in the way. */
 export function dayPlanRows(orders: readonly PlanningOrder[], date: string): DayPlanRows {
   const day = orders.filter((o) => o.row_type === 'so' && o.delivery_state !== 'DELIVERED' && o.amended_delivery_date?.slice(0, 10) === date);
   const open = day.filter((o) => !o.trip_id && o.arrangement_stage !== 'TIME_ARRANGED');
   const hasDo = (o: PlanningOrder) => (o.split_part ? o.split_part === 'do' && !!o.row_do_id : latestLiveDoId(o) !== null);
-  const rows = open.filter((o) => hasDo(o) && o.warehouse_id);
+  const rows = open.filter((o) => o.warehouse_id);
   const byWarehouse = new Map<string, PlanWarehouse>();
   for (const o of rows) {
     const id = o.warehouse_id ?? '';
@@ -33,8 +33,8 @@ export function dayPlanRows(orders: readonly PlanningOrder[], date: string): Day
   return {
     rows,
     warehouses: [...byWarehouse.values()].sort((a, b) => b.docNos.length - a.docNos.length || a.label.localeCompare(b.label)),
-    noDeliveryOrder: uniq(open.filter((o) => !hasDo(o)).map((o) => o.so_doc_no)),
-    noWarehouse: uniq(open.filter((o) => hasDo(o) && !o.warehouse_id).map((o) => o.so_doc_no)),
+    noDeliveryOrder: new Set(rows.filter((o) => !hasDo(o)).map((o) => o.so_doc_no)),
+    noWarehouse: uniq(open.filter((o) => !o.warehouse_id).map((o) => o.so_doc_no)),
     onLorry: uniq(day.filter((o) => !open.includes(o)).map((o) => o.so_doc_no)).length,
   };
 }

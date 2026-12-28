@@ -53,6 +53,12 @@ export function NextDayPlan({ date, onDate, onClose, orders, loaded, sched, driv
 
   const crewOf = (t: AssignedTrip): Crew => ({ lorryId: t.lorryId, driverId: t.driverId, helperId: t.helperId, ...picked[t.key] });
 
+  const blockedBy = (t: AssignedTrip): string | null => {
+    const docs = t.stops.map((s) => s.ref).filter((ref) => day.noDeliveryOrder.has(ref));
+    return docs.length === 0 ? null
+      : `This run can be applied once these have a delivery order: ${docs.join(', ')}. To leave one out, change its Delivery Date.`;
+  };
+
   const apply = async (t: AssignedTrip) => {
     const crew = crewOf(t);
     setApplying(t.key);
@@ -112,7 +118,7 @@ export function NextDayPlan({ date, onDate, onClose, orders, loaded, sched, driv
               <section key={t.key} aria-label={`Run for ${t.plate}`} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                 <AssignTripCard trip={t} eff={crewOf(t)} lorries={lorries} drivers={drivers} helpers={helpers} leaveRows={leave.data}
                   onOverride={(patch) => setPicked((p) => ({ ...p, [t.key]: { ...p[t.key], ...patch } }))}
-                  onApply={() => void apply(t)} applyBusy={applying !== null} />
+                  onApply={() => void apply(t)} applyBusy={applying !== null} applyBlocked={blockedBy(t)} />
                 <ul style={{ ...muted, margin: 0, paddingLeft: 18, listStyle: 'disc' }}>
                   {runReasons(t).map((line) => <li key={line}>{line}</li>)}
                 </ul>
@@ -123,7 +129,6 @@ export function NextDayPlan({ date, onDate, onClose, orders, loaded, sched, driv
             <Left title="Lorries not used" docs={r.excludedLorries.map((l) => `${l.plate} (${l.status})`)} />
           </>
         )}
-      {loaded && !past && <Left title="Create a delivery order first" docs={day.noDeliveryOrder} />}
       {loaded && !past && <Left title="No warehouse on the order" docs={day.noWarehouse} />}
     </Modal>,
     document.body,

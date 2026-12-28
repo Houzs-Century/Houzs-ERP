@@ -24,11 +24,11 @@ describe('dayPlanRows', () => {
     expect([r.rows.length, r.onLorry]).toEqual([1, 1]);
   });
 
-  it('names the orders with no usable delivery order', () => {
+  it('plans an order with no usable delivery order, and names it', () => {
     const draft = [{ id: 'd', do_number: 'D', status: 'DRAFT' }];
-    const r = dayPlanRows([row('SO-NONE', { delivery_orders: [] }), row('SO-DRAFT', { delivery_orders: draft }), row('SO-BAL', { split_part: 'balance' })], DAY);
-    expect(r.rows).toEqual([]);
-    expect(r.noDeliveryOrder).toEqual(['SO-BAL', 'SO-DRAFT', 'SO-NONE']);
+    const r = dayPlanRows([row('SO-1'), row('SO-NONE', { delivery_orders: [] }), row('SO-DRAFT', { delivery_orders: draft }), row('SO-BAL', { split_part: 'balance' })], DAY);
+    expect(r.warehouses[0]?.docNos).toEqual(['SO-1', 'SO-BAL', 'SO-DRAFT', 'SO-NONE']);
+    expect([...r.noDeliveryOrder].sort()).toEqual(['SO-BAL', 'SO-DRAFT', 'SO-NONE']);
   });
 
   it('keeps warehouses apart, busiest first, a split order once', () => {

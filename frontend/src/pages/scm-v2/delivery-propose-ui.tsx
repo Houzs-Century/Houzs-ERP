@@ -68,7 +68,7 @@ export const AssignSelect = ({ label, value, onChange, options, placeholder }: {
   );
 };
 
-export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows, onOverride, onApply, applyBusy }: {
+export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows, onOverride, onApply, applyBusy, applyBlocked }: {
   trip: AssignedTrip;
   eff: { lorryId: string | null; driverId: string | null; helperId: string | null };
   lorries: LorryOpt[];
@@ -78,6 +78,7 @@ export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows
   onOverride: (patch: { lorryId?: string | null; driverId?: string | null; helperId?: string | null }) => void;
   onApply: () => void;
   applyBusy: boolean;
+  applyBlocked: string | null;
 }) => {
   const seq = trip.sequence;
 
@@ -132,12 +133,17 @@ export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows
           options={helperOpts} placeholder="— none —" />
         <div style={{ flex: 1 }} />
         <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-          <Button variant="primary" icon={<CalendarCheck {...ICON} />} onClick={onApply} disabled={applyBusy || !eff.lorryId}>
+          <Button variant="primary" icon={<CalendarCheck {...ICON} />} onClick={onApply} disabled={applyBusy || applyBlocked !== null || !eff.lorryId}>
             {applyBusy ? 'Applying…' : 'Apply this run'}
           </Button>
         </div>
       </div>
 
+      {applyBlocked && (
+        <div role="note" style={{ padding: '6px 14px', fontSize: 'var(--fs-12)', color: 'var(--c-warning, #b45309)', borderTop: '1px solid var(--border, rgba(0,0,0,0.06))', overflowWrap: 'anywhere' }}>
+          {applyBlocked}
+        </div>
+      )}
       {trip.routeReason && (
         <div style={{ padding: '6px 14px', fontSize: 'var(--fs-11)', color: 'var(--fg-muted)', borderTop: '1px solid var(--border, rgba(0,0,0,0.06))' }}>
           {trip.routeReason}
