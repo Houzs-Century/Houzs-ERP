@@ -38,5 +38,5 @@ export const PLACE_DEPTS: ForecastDepartments = {
     '900-A014': { exhibition: 200_000, others: 600_000 }, '900-R032': { exhibition: 900_000 }, '900-R044': { ga: 120_000 }, '900-R048': { 11: 800_000 },
   },
   homes: { '900-N001': 'others', '900-R032': 'others', '900-R044': 'ga', '900-R048': '11' },
-  figures: [], between: ['exhibition', '11', '12', 'others'].map(paid), salesShares: {}, rebates: [], places: PLACES,
+  figures: [], between: [...PLACES.sell, PLACES.others].map(paid), salesShares: {}, rebates: [], places: PLACES,
 };
