@@ -62,7 +62,8 @@ import { splitE164, combineE164 } from "../../../../shared/src/vendor/shared/pho
 import { DateField } from "../../vendor/scm/components/DateField";
 import { fmtDate } from "../../../../shared/src/vendor/shared/format";
 import { warehouseLabel } from "../../vendor/scm/lib/warehouse-label";
-import { buildDoHeaderBody, seedDoHeaderForm, DO_HEADER_LOCKED_NOTICE } from "../../vendor/scm/lib/do-header-form";
+import { buildDoHeaderBody, seedDoHeaderForm, DO_HEADER_LOCKED_NOTICE, type DoHeaderForm } from "../../vendor/scm/lib/do-header-form";
+import { lockedDoLineBody } from "../../vendor/scm/lib/do-line-body";
 import { isServiceLine } from "../../vendor/shared/service-sku";
 import { doCourierLockReason, doHeaderLocked, isDoCourierKeyLocked, isDoHeaderKeyLocked } from "../../vendor/shared/do-header-lock";
 import { lineDiscountShare } from "../../vendor/shared/line-discount-share";
@@ -510,7 +511,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
   const goodsLocked = (l: DoDraftLine) => courierLock !== null && Boolean(l.itemId) && !isServiceLine({ itemCode: l.itemCode, itemGroup: l.itemGroup });
   /* Owner 2026-11-10 (shared/do-spec-lock.ts): once shipped, a saved line keeps
      its product and spec. The card disables those fields and says why; the save
-     never sends them, so a qty edit cannot re-bucket the line. */
+     sends them only when edited before the lock, so a qty edit cannot re-bucket the line. */
   const specLockedReason = editId && doSpecLocked((doDetail.data as { deliveryOrder?: { status?: string | null } } | undefined)?.deliveryOrder?.status ?? null)
     ? DO_SPEC_LOCKED_MESSAGE : null;
   const createDo = useCreateMfgDeliveryOrder();
@@ -585,6 +586,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
   const [stashSeeded, setStashSeeded] = useState(false);
   const [editSeeded, setEditSeeded] = useState(false);
   const originalLinesRef = useRef<Map<string, string>>(new Map());
+  const headerSeedRef = useRef<DoHeaderForm | null>(null);
 
   useEffect(() => {
     if (!flash) return;
@@ -757,6 +759,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
     if (!doo) return;
     setEditSeeded(true);
     const f = seedDoHeaderForm(doo, todayMyt());
+    headerSeedRef.current = f;
     setCustomerName(f.customerName); setDebtorCode(f.debtorCode); setCustomerSoRef(f.customerSoRef);
     setPhone(f.phone); setEmail(f.email); setCustomerType(f.customerType); setSalespersonId(f.salespersonId);
     setAddr1(f.address1); setAddr2(f.address2); setState(f.state); setCity(f.city); setPostcode(f.postcode);
@@ -854,7 +857,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
     address1: addr1, address2: addr2, state, city, postcode, salesLocation,
     ecName, ecRelationship, ecPhone, doDate, driver, vehicle, buildingType, venue, branding,
     expectedDate, customerDelDate, note,
-  }, salesStaff, { locked: headerLocked, courierLocked: courierLock !== null });
+  }, salesStaff, { locked: headerLocked, courierSeed: courierLock !== null ? headerSeedRef.current : null });
 
   const validLines = () => lines.filter((l) => l.itemCode.trim() || l.description.trim());
 
@@ -942,8 +945,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
         if (l.itemId) {
           const orig = originalLinesRef.current.get(l.itemId);
           if (orig !== JSON.stringify(body)) {
-            const send: Record<string, unknown> = { ...body };
-            if (specLockedReason) { delete send.itemCode; delete send.itemGroup; delete send.variants; }
+            const send: Record<string, unknown> = specLockedReason && orig ? lockedDoLineBody(body, orig) : body;
             ops.push(updateItem.mutateAsync({ id: editId, itemId: l.itemId, ...send }));
           }
         } else {

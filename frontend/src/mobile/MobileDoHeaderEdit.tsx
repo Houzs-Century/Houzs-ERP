@@ -164,7 +164,7 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
           .filter((l, i) => l !== rows[i] && l.id)
           .map((l) => updateItem.mutateAsync({ id, itemId: l.id, lineDeliveryDate: l.lineDeliveryDate ?? "", lineDeliveryDateOverridden: false })));
       }
-      await updateHeader.mutateAsync({ id, ...buildDoHeaderBody(form, salesStaff, { locked, courierLocked: courierLock !== null }) });
+      await updateHeader.mutateAsync({ id, ...buildDoHeaderBody(form, salesStaff, { locked, courierSeed: courierLock !== null ? seed : null }) });
       invalidateMobileLists(qc);
       void notify({ title: "Delivery order updated" });
       allowLeave();

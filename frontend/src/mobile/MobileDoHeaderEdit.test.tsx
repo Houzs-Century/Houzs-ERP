@@ -84,7 +84,7 @@ const mount = () => {
       </NotifyProvider>
     </QueryClientProvider>,
   );
-  return { onSaved };
+  return { onSaved, qc };
 };
 
 const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
@@ -105,7 +105,7 @@ describe("MobileDoHeaderEdit — an open delivery order", () => {
     const expected = buildDoHeaderBody(
       { ...seedDoHeaderForm(DOO, "2026-09-14"), address1: "9 Jalan Baru", driver: "Abu" },
       [{ id: "sp-1", name: "Sam" }, { id: "sp-2", name: "Tina" }],
-      { locked: false, courierLocked: false },
+      { locked: false, courierSeed: null },
     );
     expect(bodyOf(header[0])).toEqual(JSON.parse(JSON.stringify(expected)));
   });
@@ -180,5 +180,20 @@ describe("MobileDoHeaderEdit — a postage DO with a courier order (Houzs-TMS D1
     const body = bodyOf(patches().find((c) => c.url === "/delivery-orders-mfg/do-1")!);
     expect(body).not.toHaveProperty("address1");
     expect(body).toHaveProperty("note");
+  });
+
+  it("sends an address typed before the courier order came, and shows the server's refusal", async () => {
+    const { onSaved, qc } = mount();
+    await waitFor(() => expect(input("Address line 1").value).toBe("1 Jalan Lama"));
+    await userEvent.clear(input("Address line 1"));
+    await userEvent.type(input("Address line 1"), "9 Jalan Baru");
+    detail = { ...DOO, courier_lock: "DO-2609-001 has a courier order (MY123). Cancel the courier order first." };
+    await qc.invalidateQueries();
+    await waitFor(() => expect(input("Address line 1").disabled).toBe(true));
+    refusal = new Error("The courier has this address already.");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText(/The courier has this address already/)).toBeTruthy();
+    expect(bodyOf(patches().find((c) => c.url === "/delivery-orders-mfg/do-1")!)).toMatchObject({ address1: "9 Jalan Baru" });
+    expect(onSaved).not.toHaveBeenCalled();
   });
 });

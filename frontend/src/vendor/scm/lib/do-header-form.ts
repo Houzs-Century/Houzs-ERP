@@ -81,14 +81,8 @@ export function seedDoHeaderForm(doo: Record<string, unknown>, today: string): D
   };
 }
 
-/** The header PATCH body (and the header half of the create body). `salesStaff`
-    derives the legacy `agent` name from the picked salesperson — never typed. */
-export function buildDoHeaderBody(
-  f: DoHeaderForm,
-  salesStaff: ReadonlyArray<{ id: string; name: string }>,
-  opts: { locked: boolean; courierLocked: boolean },
-): Record<string, unknown> {
-  const body = {
+function headerBody(f: DoHeaderForm, salesStaff: ReadonlyArray<{ id: string; name: string }>): Record<string, unknown> {
+  return {
     debtorName: f.customerName,
     debtorCode: f.debtorCode || undefined,
     phone: f.phone,
@@ -116,7 +110,22 @@ export function buildDoHeaderBody(
     note: f.note,
     customerSoNo: f.customerSoRef,
   };
-  return Object.fromEntries(Object.entries(stripLockedDoHeaderKeys(body, opts.locked)).filter(([key]) => !isDoCourierKeyLocked(key, opts.courierLocked)));
+}
+
+/** The header PATCH body (and the header half of the create body). `salesStaff`
+    derives the legacy `agent` name from the picked salesperson — never typed.
+    `courierSeed` is the form as it was opened, for a postage DO with a courier
+    order (null without one): the recipient is left out only where it was not
+    edited, so an edit typed before the order came is refused, never dropped. */
+export function buildDoHeaderBody(
+  f: DoHeaderForm,
+  salesStaff: ReadonlyArray<{ id: string; name: string }>,
+  opts: { locked: boolean; courierSeed: DoHeaderForm | null },
+): Record<string, unknown> {
+  const body = stripLockedDoHeaderKeys(headerBody(f, salesStaff), opts.locked);
+  if (!opts.courierSeed) return body;
+  const opened = headerBody(opts.courierSeed, salesStaff);
+  return Object.fromEntries(Object.entries(body).filter(([key, value]) => !isDoCourierKeyLocked(key, true) || value !== opened[key]));
 }
 
 /** The explanation a locked DO shows above its form. */

@@ -1,4 +1,4 @@
-import { VARIANT_SPEC_FIELDS, computeVariantKey, isServiceLine, normaliseTypographicQuotes, type VariantAttrs } from '../shared';
+import { VARIANT_SPEC_FIELDS, canonicalizeVariants, computeVariantKey, isServiceLine, normaliseTypographicQuotes, type VariantAttrs } from '../shared';
 import { courierLockedHeaderChanges } from '../shared/do-header-lock';
 import { chunkIn } from './paginate-all';
 import { scopeToCompanyId } from './companyScope';
@@ -161,7 +161,7 @@ export type ParcelLine = {
 const text = (v: string | null): string => (v ?? '').trim();
 const isGoods = (l: ParcelLine): boolean => !isServiceLine({ itemGroup: l.itemGroup, itemCode: l.itemCode });
 const specOf = (l: ParcelLine): string => {
-  const variants = (l.variants ?? {}) as Record<string, unknown>;
+  const variants = canonicalizeVariants(l.itemGroup, (l.variants ?? {}) as Record<string, unknown>);
   const fields = VARIANT_SPEC_FIELDS.filter((f) => f !== 'specials').map((f) => normaliseTypographicQuotes(String(variants[f] ?? '')).trim().toLowerCase());
   return [computeVariantKey(l.itemGroup, variants as VariantAttrs), ...fields].join('|');
 };

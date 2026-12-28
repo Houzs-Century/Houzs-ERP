@@ -153,6 +153,14 @@ describe('a postage DO with a courier order (Houzs-TMS D17)', () => {
     expect(line('goods')!.variants).toEqual({ fabricCode: 'PC151-01', colourLabel: 'Sand' });
   });
 
+  test('the same colour under its old field name is not a change to the parcel', async () => {
+    Object.assign(line('goods')!, { item_group: 'fabric_accessory', variants: { colourCode: 'PC151-01' } });
+    tables.mfg_products![0]!.category = 'FABRIC_ACCESSORY';
+    expect((await call('PATCH', '/do-1/items/goods', { variants: { fabricCode: 'PC151-01' }, unitPriceSen: 90 })).status).toBe(200);
+    expect(line('goods')!.unit_price_sen).toBe(90);
+    expect(await call('PATCH', '/do-1/items/goods', { variants: { fabricCode: 'PC151-02' } })).toMatchObject({ status: 409, json: LOCKED });
+  });
+
   test('a free draft stores what it is sent, even when the parcel stays the same', async () => {
     free();
     line('goods')!.variants = { fabricCode: 'PC151-01', colourLabel: 'Sand' };

@@ -27,7 +27,7 @@ describe('seedDoHeaderForm', () => {
 describe('buildDoHeaderBody', () => {
   it('an open DO sends every header field, with agent derived from the salesperson', () => {
     const f = { ...seedDoHeaderForm(DOO, '2026-09-14'), salespersonId: 'sp-2' };
-    const b = buildDoHeaderBody(f, STAFF, { locked: false, courierLocked: false });
+    const b = buildDoHeaderBody(f, STAFF, { locked: false, courierSeed: null });
     expect(b).toMatchObject({
       debtorName: 'Alice', phone: '+60123456789', address1: '1 Jalan', customerState: 'Selangor',
       driverName: 'Ali', salespersonId: 'sp-2', agent: 'Tina', note: 'n', customerDeliveryDate: '2026-09-02',
@@ -35,7 +35,14 @@ describe('buildDoHeaderBody', () => {
   });
 
   it('a LOCKED DO sends only the fields that stay open (owner ruling 2026-09-14)', () => {
-    const b = buildDoHeaderBody(seedDoHeaderForm(DOO, '2026-09-14'), STAFF, { locked: true, courierLocked: false });
+    const b = buildDoHeaderBody(seedDoHeaderForm(DOO, '2026-09-14'), STAFF, { locked: true, courierSeed: null });
     expect(Object.keys(b).sort()).toEqual(['driverName', 'expectedDeliveryAt', 'vehicle']);
+  });
+
+  it('with a courier order it leaves out the recipient as opened, and sends the part that was edited (Houzs-TMS D17)', () => {
+    const opened = seedDoHeaderForm(DOO, '2026-09-14');
+    const b = buildDoHeaderBody({ ...opened, address1: '9 Jalan Baru', note: 'call first' }, STAFF, { locked: false, courierSeed: opened });
+    expect(b).toMatchObject({ address1: '9 Jalan Baru', note: 'call first', email: 'a@x.test' });
+    for (const key of ['debtorName', 'phone', 'address2', 'customerState', 'city', 'postcode']) expect(b).not.toHaveProperty(key);
   });
 });

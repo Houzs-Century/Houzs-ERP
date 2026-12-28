@@ -67,6 +67,7 @@ const mount = () => {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return qc;
 };
 const byValue = (v: string) => screen.getByDisplayValue(v) as HTMLInputElement;
 
@@ -120,6 +121,23 @@ describe("DeliveryOrderNewV2 edit — a postage DO with a courier order (Houzs-T
     const body = JSON.parse(String((patched()![1] as RequestInit).body));
     expect(body.note).toBe("call first");
     for (const key of ["debtorName", "phone", "address1", "address2", "customerState", "city", "postcode"]) expect(body).not.toHaveProperty(key);
+  });
+
+  it("sends an address typed before the courier order came, so the server refuses it instead of the form dropping it", async () => {
+    detail = { ...DOO, status: "DRAFT", has_children: false };
+    const qc = mount();
+    await waitFor(() => expect(byValue("1 Jalan Lama")).toBeTruthy());
+    await userEvent.clear(byValue("1 Jalan Lama"));
+    await userEvent.type(screen.getByPlaceholderText("Unit, street, area"), "9 Jalan Baru");
+    detail = { ...detail, courier_lock: REASON };
+    await qc.invalidateQueries();
+    await waitFor(() => expect(byValue("9 Jalan Baru").disabled).toBe(true));
+    await userEvent.click(screen.getAllByRole("button", { name: "Save changes" })[0]);
+    const patched = () => authedFetch.mock.calls.find(([u, i]) => u === "/delivery-orders-mfg/do-1" && (i as RequestInit | undefined)?.method === "PATCH");
+    await waitFor(() => expect(patched()).toBeTruthy());
+    const body = JSON.parse(String((patched()![1] as RequestInit).body));
+    expect(body.address1).toBe("9 Jalan Baru");
+    expect(body).not.toHaveProperty("debtorName");
   });
 
   it("keeps the product of a charge line, so it cannot turn into goods, while its quantity stays open", async () => {
