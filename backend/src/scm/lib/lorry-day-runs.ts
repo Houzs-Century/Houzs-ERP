@@ -18,7 +18,7 @@
 import type { SupabaseClient as SupabaseClientGeneric } from '@supabase/supabase-js';
 import { chunkIn } from './paginate-all';
 import { googleCacheCutoff, isPastGoogleWindow } from './google-cache-expiry';
-import { composeAddress, geocodeAddressCached, normalizeAddress } from './geocode';
+import { cachedHit, composeAddress, geocodeAddressCached, needsPostcodeCheck, normalizeAddress } from './geocode';
 import { loadLorryDepots } from './lorry-depots';
 import { normalizePlate } from './plate-normalize';
 import { MAX_STOPS, roadRoute, stopKey, type Point, type RoadLeg } from './road-route';
@@ -253,14 +253,17 @@ export async function loadDayRuns(sb: SupabaseClient, env: Env, date: string): P
 
 async function locate(sb: SupabaseClient, env: Env, addrByDoc: Map<string, string>): Promise<Map<string, Point>> {
   const keys = [...new Set([...addrByDoc.values()].map(normalizeAddress).filter(Boolean))];
+  const rawByKey = new Map([...addrByDoc.values()].map((a) => [normalizeAddress(a), a]));
   const cached = new Map<string, Point>();
   const cutoff = googleCacheCutoff(new Date());
   for (let i = 0; i < keys.length; i += 200) {
-    const { data, error } = await sb.from('geocode_cache').select('normalized_address, lat, lng').in('normalized_address', keys.slice(i, i + 200)).gte('geocoded_at', cutoff);
+    const { data, error } = await sb.from('geocode_cache').select('normalized_address, lat, lng, formatted_address, location_type').in('normalized_address', keys.slice(i, i + 200)).gte('geocoded_at', cutoff);
     if (error) throw new Error(`geocode cache: ${error.message}`);
     for (const h of data as Array<Record<string, unknown>>) {
-      const lat = Number(h.lat); const lng = Number(h.lng);
-      if (Number.isFinite(lat) && Number.isFinite(lng)) cached.set(String(h.normalized_address), { lat, lng });
+      const key = String(h.normalized_address);
+      const hit = cachedHit(h);
+      if (!hit || (env.GOOGLE_MAPS_API_KEY && needsPostcodeCheck(rawByKey.get(key) ?? '', hit))) continue;
+      cached.set(key, { lat: hit.lat, lng: hit.lng });
     }
   }
   const out = new Map<string, Point>();

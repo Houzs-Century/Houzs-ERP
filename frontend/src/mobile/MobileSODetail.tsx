@@ -978,7 +978,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                 <div style={{ flex: 1, minWidth: 0 }}><RoField label="State" value={val(h.customer_state)} /></div>
                 <div style={{ flex: 1, minWidth: 0 }}><RoField label="Country" value={val(h.customer_country)} /></div>
               </div>
-              <SoMapLink address={[h.address1, h.address2, h.city ?? h.address3, h.customer_state].filter(Boolean).join(", ") || null} postcode={h.postcode ?? h.address4} />
+              <SoMapLink place={{ address: [h.address1, h.address2].filter(Boolean).join(", ") || null, postcode: h.postcode ?? h.address4 ?? null, city: h.city ?? h.address3 ?? null, state: h.customer_state ?? null }} />
             </div></div>
 
             <MobileSoDeliveryIssues docNo={docNo} nav={flowNav} />

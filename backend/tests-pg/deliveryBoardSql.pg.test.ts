@@ -66,7 +66,7 @@ const DDL = `
     doc_no text PRIMARY KEY, company_id bigint NOT NULL, debtor_code text, debtor_name text, phone text, branding text,
     status text NOT NULL, delivery_state text, agent text, salesperson_id text, venue text, customer_state text, customer_country text,
     customer_delivery_date date, customer_deliver_by_date date, sales_exemption_expiry date, amend_date_from_customer date, amended_delivery_date date,
-    amend_reason text, amend_reason_from_customer text, processing_date date, so_date date, address1 text, address2 text,
+    amend_reason text, amend_reason_from_customer text, processing_date date, so_date date, address1 text, address2 text, city text,
     postcode text, building_type text, local_total_sen integer, balance_sen integer, possession_date date, house_type text,
     replacement_disposal text, referral text, ref text, customer_so_no text, delivery_message_status text,
     disposal_request text, dp_remark text, note text, linked_ac_docno text
@@ -143,7 +143,7 @@ function richTables(): Record<string, Row[]> {
   t.mfg_sales_orders = t.mfg_sales_orders!.map((s) => ({
     ...s,
     ...(s.status === 'CONFIRMED' && ready(String(s.doc_no)) ? { delivery_state: 'PENDING_SCHEDULE' } : {}),
-    ...(s.doc_no === 'SO-OPEN-1' ? { note: 'Call the guard house first' } : {}),
+    ...(s.doc_no === 'SO-OPEN-1' ? { note: 'Call the guard house first', city: 'Ampang' } : {}),
     ...(s.doc_no === 'SO-OPEN-2' ? { linked_ac_docno: ' AC-7 ', customer_state: 'Pulau Pinang' } : {}),
   }));
   t.sales_orders = [{ doc_no: 'AC-7', company_id: 1, expiry_date: '2026-12-31' }];
@@ -176,8 +176,8 @@ function richTables(): Record<string, Row[]> {
   return t;
 }
 
-/* The band hashes predate so_note (null on every row of that world). */
-const withoutSoNote = (b: Body) => ({ ...b, orders: b.orders.map((o) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'so_note'))) });
+/* The band hashes predate so_note (null on every row of that world) and city (PR #6982). */
+const withoutLaterFields = (b: Body) => ({ ...b, orders: b.orders.map((o) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'so_note' && k !== 'city'))) });
 
 const warnings: string[] = [];
 async function board(qs: string, source: string | null, caller: Caller = 'office', tables: Record<string, Row[]> = fixtureTables()): Promise<Body> {
@@ -242,7 +242,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
     // The rich data really reached the rows (a parity of empties would prove nothing).
     const open1 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-1')!;
-    expect(open1).toMatchObject({ so_note: 'Call the guard house first', delivered_qty: 2, remaining_qty: 2, po_locked: true, po_nos: ['PO-9', 'PO-10'], warehouse_code: 'KL1', branding: expect.any(String) });
+    expect(open1).toMatchObject({ so_note: 'Call the guard house first', city: 'Ampang', delivered_qty: 2, remaining_qty: 2, po_locked: true, po_nos: ['PO-9', 'PO-10'], warehouse_code: 'KL1', branding: expect.any(String) });
     const open1Rows = (await board('', 'sql', 'office', tables)).orders.filter((o) => o.so_doc_no === 'SO-OPEN-1');
     expect(open1Rows.map((o) => [o.row_key, o.amended_delivery_date])).toEqual([['SO-OPEN-1', open1.amended_delivery_date], ['SO-OPEN-1#d-open1-second', '2026-11-20'], ['SO-OPEN-1#d-open1-draft', open1.amended_delivery_date], ['SO-OPEN-1#BALANCE', null]]);
     const open2 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-2')!;
@@ -337,7 +337,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     const perTable = [...byTable.entries()].sort((a, b) => b[1] - a[1]).map(([t, b]) => `${t} ${Math.round(b / 1000)} kB`);
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
     const got = Object.fromEntries(Object.entries(bodies).map(([band, body]) =>
-      [band, createHash('sha256').update(JSON.stringify(instants(withoutSoNote(body)))).digest('hex')]));
+      [band, createHash('sha256').update(JSON.stringify(instants(withoutLaterFields(body)))).digest('hex')]));
     const fairRefs = Object.values(bodies).flatMap((body) => body.orders.filter((o) => o.row_type === 'project').map((o) => String(o.ref)));
     expect(fairRefs.length).toBeGreaterThan(0);
     expect(fairRefs.filter((ref) => ref.endsWith('0'))).toEqual([]);

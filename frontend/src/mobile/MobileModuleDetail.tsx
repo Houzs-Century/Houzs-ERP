@@ -40,6 +40,7 @@ import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { MemberAccountActions } from "./MemberAccountActions";
 import { MODULE_CONFIGS } from "./MobileModuleList";
 import { invalidateModuleShared } from "./sharedInvalidate";
+import { TRANSFER_ACK_CONFIRM } from "./MobileTransferCardFooter";
 import { todayMyt } from "../vendor/scm/lib/dates";
 import {
   SI_TRANSFER_MOBILE_ROUTE_HINT,
@@ -1052,7 +1053,7 @@ function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate
         out.push({
           key: "acknowledge", label: "Acknowledge receipt", variant: "solid",
           request: { path: `/stock-transfers/${enc}/acknowledge`, method: "POST" },
-          confirm: { title: "Acknowledge this transfer?", body: "This records that the goods arrived at the receiving warehouse.", confirmLabel: "Acknowledge" },
+          confirm: TRANSFER_ACK_CONFIRM,
         });
       }
       return out;

@@ -45,7 +45,7 @@ export function MobileJobStop({ jobRef, seq, showSoNote, onBack, onDone }: {
   const people = q.data?.people ?? {};
   const who = (id: unknown) => (id == null ? null : people[String(id)] || null);
   const ctx = q.data?.context;
-  const nav = navLinks(str(ctx?.address), null);
+  const nav = navLinks({ address: str(ctx?.address), postcode: null, city: null, state: jobRef.sourceType === "assr" ? null : str(ctx?.state) });
   const done = !!progress?.completed_at;
   const photoContext = fieldPhotoContext({ kind: "job", key: jobKey(jobRef) });
   const photos = useFieldPhotos({

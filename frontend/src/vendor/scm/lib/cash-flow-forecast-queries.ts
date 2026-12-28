@@ -27,6 +27,10 @@ export type CashFlowForecast = {
     instalments: number; instalmentSen: number;
   } | null;
   collection: CashFlowCollection | null;
+  /** The running month (owner 2026-12-28 「做」): the bank as it stands on `asAt`, what is still to come before the month
+      ends, and the open orders left out for a delivery date gone by. Null when the range ends before the month (and from
+      a server without it, the minutes a release takes). */
+  current: { month: string; asAt: string; balanceSen: number; upcoming: RpReport; passed: { orders: number; sen: number } } | null;
 };
 
 /** From `from` (the current month) on: the customers' money by the collection rates, the fairs' costs by the Forecast

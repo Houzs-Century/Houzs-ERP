@@ -115,9 +115,11 @@ const CASH_FORECAST = {
   docs: { months: [fm('2026-10', 6_500_000, 2_500_000)] },
 };
 const forecastAsked: { value: string[] | null } = { value: null };
+const forecastRefused: { value: Error | null } = { value: null };
 vi.mock('../../vendor/scm/lib/cash-flow-forecast-queries', async (importOriginal) => ({
   ...(await importOriginal() as object),
-  useCashFlowForecast: (from: string, to: string, byParty: boolean) => { forecastAsked.value = [from, to, byParty ? 'by party' : 'by account']; return { data: CASH_FORECAST, isLoading: false }; },
+  useCashFlowForecast: (from: string, to: string, byParty: boolean) => { forecastAsked.value = [from, to, byParty ? 'by party' : 'by account'];
+    return forecastRefused.value ? { data: undefined, isLoading: false, isError: true, error: forecastRefused.value } : { data: CASH_FORECAST, isLoading: false, isError: false }; },
 }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: () => true, pageAccess: () => 'full' }) }));
 const { FinanceDashboard } = await import('./FinanceDashboard');
@@ -128,7 +130,7 @@ const cells = (id: string): string[] => [...(document.querySelector(`[data-row="
 const side = (id: string): string[] => [...(document.querySelector(`[data-row="${id}"]`) as HTMLElement).querySelectorAll('td[data-cell]')]
   .map((c) => [c.querySelector('[data-v]')?.textContent, c.querySelector('[data-pct]')?.textContent].filter((t): t is string => !!t).join(' '));
 
-beforeEach(() => { lastParams.value = null; });
+beforeEach(() => { lastParams.value = null; forecastRefused.value = null; });
 
 describe('the Financial Dashboard page', () => {
   test('reads the periods as labelled, marks the unfinished ones, and names the provisional stock', () => {
@@ -368,6 +370,15 @@ describe('the Financial Dashboard page', () => {
     expect(screen.queryByText(/The two dashed lines are forecasts/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /How this is counted: Cash Flow/ }));
     expect(screen.getByText(/The two dashed lines are forecasts/)).toBeTruthy();
+  });
+
+  test('a cash forecast that was not read is said on its card, with why; the actual figures stay', () => {
+    forecastRefused.value = new Error("the Forecast P&L's worked-out figures were not read (statement timeout)");
+    render(<MemoryRouter><FinanceDashboard /></MemoryRouter>);
+    const said = within(screen.getByLabelText('Cash Flow')).getByRole('alert');
+    expect(said.textContent).toBe("The forecast was not read, so its two lines are missing. Press Refresh to read it again. Reason: the Forecast P&L's worked-out figures were not read (statement timeout)");
+    expect(cells('closing')).toContain('127,000.00');
+    expect(cells('fc-pnl').every((c) => c === '—')).toBe(true);
   });
 
   describe('on a phone', () => {
