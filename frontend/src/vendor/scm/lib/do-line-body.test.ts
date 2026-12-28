@@ -11,6 +11,12 @@ describe('lockedDoLineBody', () => {
 
   it('sends a colour picked before the lock came, so the server can refuse it', () => {
     expect(lockedDoLineBody({ ...LINE, variants: { fabricCode: 'PC151-02' } }, OPENED))
-      .toEqual({ variants: { fabricCode: 'PC151-02' }, qty: 2, unitPriceSen: 100 });
+      .toMatchObject({ variants: { fabricCode: 'PC151-02' } });
+    expect(lockedDoLineBody({ ...LINE, itemCode: 'CUSHION' }, OPENED)).toMatchObject({ itemCode: 'CUSHION' });
+  });
+
+  it('leaves out the group and the total height the card fills in by itself: nobody edited them', () => {
+    const bed = { itemCode: 'BED-1', itemGroup: 'others', variants: { gap: '10', divanHeight: '8' }, qty: 1 };
+    expect(lockedDoLineBody({ ...bed, itemGroup: 'bedframe', variants: { ...bed.variants, totalHeight: '18' } }, JSON.stringify(bed))).toEqual({ qty: 1 });
   });
 });

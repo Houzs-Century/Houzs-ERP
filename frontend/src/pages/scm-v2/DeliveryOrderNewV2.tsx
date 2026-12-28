@@ -945,7 +945,7 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
         if (l.itemId) {
           const orig = originalLinesRef.current.get(l.itemId);
           if (orig !== JSON.stringify(body)) {
-            const send: Record<string, unknown> = specLockedReason && orig ? lockedDoLineBody(body, orig) : body;
+            const send: Record<string, unknown> = (specLockedReason || courierLock) && orig ? lockedDoLineBody(body, orig) : body;
             ops.push(updateItem.mutateAsync({ id: editId, itemId: l.itemId, ...send }));
           }
         } else {

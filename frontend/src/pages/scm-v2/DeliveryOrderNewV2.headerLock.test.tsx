@@ -140,6 +140,24 @@ describe("DeliveryOrderNewV2 edit — a postage DO with a courier order (Houzs-T
     expect(body).not.toHaveProperty("debtorName");
   });
 
+  it.each([
+    ["the courier order came", { courier_lock: REASON }],
+    ["a colleague confirmed the DO", { status: "LOADED" }],
+  ])("a height the form filled in by itself is not sent as an edit after %s", async (_what, change) => {
+    detail = { ...DOO, status: "DRAFT", has_children: false };
+    items = [{ id: "it-1", item_code: "BED-1", item_group: "bedframe", description: "Bed", qty: 1, variants: { gap: '10"', divanHeight: '8"', legHeight: '2"' } }];
+    const qc = mount();
+    await waitFor(() => expect(byValue("old note")).toBeTruthy());
+    detail = { ...detail, ...change };
+    await qc.invalidateQueries();
+    await userEvent.type(byValue("old note"), " 2");
+    await userEvent.click(screen.getAllByRole("button", { name: "Save changes" })[0]);
+    const patched = () => authedFetch.mock.calls.find(([u, i]) => u === "/delivery-orders-mfg/do-1/items/it-1" && (i as RequestInit | undefined)?.method === "PATCH");
+    await waitFor(() => expect(patched()).toBeTruthy());
+    const body = JSON.parse(String((patched()![1] as RequestInit).body));
+    for (const key of ["itemCode", "itemGroup", "variants"]) expect(body).not.toHaveProperty(key);
+  });
+
   it("keeps the product of a charge line, so it cannot turn into goods, while its quantity stays open", async () => {
     detail = { ...DOO, status: "DRAFT", has_children: false, courier_lock: REASON };
     items = [MATTRESS, { id: "it-2", item_code: "SVC-TRANSPORT", item_group: "service", description: "Transport", qty: 3 }];

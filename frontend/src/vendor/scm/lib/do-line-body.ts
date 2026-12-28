@@ -1,11 +1,18 @@
-const SPEC_KEYS = ['itemCode', 'itemGroup', 'variants'] as const;
+const asPicked = (line: Record<string, unknown>): string => {
+  const variants: Record<string, unknown> = { ...((line.variants ?? {}) as Record<string, unknown>) };
+  delete variants.totalHeight;
+  return JSON.stringify([line.itemCode, variants]);
+};
 
-/** The PATCH body of a saved DO line whose product and spec are locked. A value
-    that is still as the form was opened is left out; one edited before the lock
-    came is sent, so the server refuses it with the reason instead of it being
-    dropped. `opened` is the line's body as JSON when the form was opened. */
+/** The PATCH body of a saved DO line whose product and spec are locked. They are
+    left out while they are as the form was opened; a product or option picked
+    before the lock came is sent, so the server refuses it with the reason instead
+    of it being dropped. The line card fills in `itemGroup` and `totalHeight` by
+    itself, so those two alone are no edit. `opened` is the line's body as JSON
+    when the form was opened. */
 export function lockedDoLineBody(body: Record<string, unknown>, opened: string): Record<string, unknown> {
-  const was = JSON.parse(opened) as Record<string, unknown>;
-  return Object.fromEntries(Object.entries(body).filter(([key, value]) =>
-    !(SPEC_KEYS as readonly string[]).includes(key) || JSON.stringify(value) !== JSON.stringify(was[key])));
+  if (asPicked(body) !== asPicked(JSON.parse(opened) as Record<string, unknown>)) return body;
+  const rest = { ...body };
+  for (const key of ['itemCode', 'itemGroup', 'variants']) delete rest[key];
+  return rest;
 }
