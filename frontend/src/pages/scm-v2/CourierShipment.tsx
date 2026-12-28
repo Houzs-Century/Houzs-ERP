@@ -1,0 +1,204 @@
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ChevronDown, ChevronRight, Download } from 'lucide-react';
+import { fmtDateTime } from '@2990s/shared';
+import { PageHeader } from '../../components/Layout';
+import { TabStrip } from '../../components/TabStrip';
+import { useDebouncedSearchTerm } from '../../hooks/useServerSearch';
+import { cn } from '../../lib/utils';
+import {
+  COURIER_EMPTY, COURIER_TABS, PICKUP_FAILED_HELP, SO_NUMBERS_INCOMPLETE, courierTabOf, fetchAllParcels, otherSos, pageCount, parcelFee,
+  parcelIsRed, parcelPill, parcelPlace, parcelsWord, parcelWeight, shipTo, slotText, statusSummary, useCourierParcels,
+  type CourierTab, type Parcel, type ParcelTone, type SalesOrderParcels,
+} from '../../vendor/scm/lib/courier-parcels';
+import { serviceNotify } from '../../vendor/scm/lib/dialog-service';
+import { exportCsv, secondaryBtn } from './fleet/ui';
+
+const PILL: Record<ParcelTone, string> = {
+  green: 'bg-synced/10 text-synced', amber: 'bg-warning-bg text-warning-text', red: 'bg-err/10 text-err',
+  blue: 'bg-primary-soft text-primary-ink', grey: 'bg-surface-dim text-ink-secondary',
+};
+const TH = 'whitespace-nowrap border-b-2 border-border bg-surface-dim px-3 py-2 text-left text-[11.5px] font-semibold leading-tight text-ink';
+const TD = 'whitespace-nowrap border-b border-border-subtle px-3 py-1.5 align-middle text-[13px] leading-tight text-ink';
+const LINK = 'font-mono font-semibold text-primary hover:underline';
+
+const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : 'The parcels could not be loaded.');
+
+const Box = ({ tone, children }: { tone: 'red' | 'amber'; children: ReactNode }) => (
+  <div role="status" className={cn('rounded-md border px-3 py-2 text-[12.5px] leading-relaxed', tone === 'red' ? 'border-err/30 bg-err/5 text-err' : 'border-warning-text/30 bg-warning-bg text-warning-text')}>
+    {children}
+  </div>
+);
+
+const Note = ({ red, children }: { red: boolean; children: ReactNode }) => (
+  <div className={cn('mt-0.5 text-[11.5px]', red ? 'text-err' : 'text-ink-muted')}>{children}</div>
+);
+
+const SoLink = ({ soNumber }: { soNumber: string | null }) => (
+  soNumber ? <Link to={`/scm/sales-orders/${encodeURIComponent(soNumber)}`} className={LINK}>{soNumber}</Link> : <span className="text-ink-muted">No SO</span>
+);
+
+const COLUMNS = ['SO No.', 'Customer', 'Postage DO', 'Tracking No.', 'Weight', 'Status', 'Pickup slot', 'Fee est. / charged'];
+
+function ParcelRow({ p, soNumber, inGroup }: { p: Parcel; soNumber: string | null; inGroup: boolean }) {
+  const pill = parcelPill(p);
+  const fee = parcelFee(p);
+  const weight = parcelWeight(p);
+  const others = otherSos(p, soNumber);
+  return (
+    <tr data-testid="parcel-row" className={parcelIsRed(p) ? 'bg-err/5' : 'bg-surface hover:bg-surface-dim'}>
+      <td className={cn(TD, inGroup && 'pl-9')}>
+        {inGroup ? <span className="text-ink-secondary">{parcelPlace(p) ?? 'Cancelled parcel'}</span> : <SoLink soNumber={soNumber} />}
+        {others.length > 0 && <Note red={false}>With {others.join(', ')}</Note>}
+      </td>
+      <td className={TD}>
+        {!inGroup && <><div className="font-medium">{p.customerName}</div><Note red={false}>{shipTo(p)}</Note></>}
+      </td>
+      <td className={TD}><Link to={`/scm/delivery-orders/${p.doId}`} className={LINK}>{p.doNumber}</Link></td>
+      <td className={cn(TD, 'font-mono')}>{p.trackingNo ?? '-'}</td>
+      <td className={TD}>{weight.text}{weight.note && <Note red={false}>{weight.note}</Note>}</td>
+      <td className={cn(TD, 'whitespace-normal')}>
+        <span className={cn('inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold', PILL[pill.tone])}>{pill.text}</span>
+        {p.statusAt && <Note red={false}>{fmtDateTime(p.statusAt)}</Note>}
+        {p.lastError && <div className="min-w-[180px] max-w-[320px]"><Note red>{p.lastError.message}</Note></div>}
+      </td>
+      <td className={TD}>{slotText(p.pickupSlot)}</td>
+      <td className={TD}><span className={fee.over ? 'text-err' : undefined}>{fee.text}</span>{fee.note && <Note red={fee.over}>{fee.note}</Note>}</td>
+    </tr>
+  );
+}
+
+function SoRows({ so, folded, onFold }: { so: SalesOrderParcels; folded: boolean; onFold: () => void }) {
+  const [first] = so.parcels;
+  if (so.parcels.length === 1) return <ParcelRow p={first!} soNumber={so.soNumber} inGroup={false} />;
+  const Chevron = folded ? ChevronRight : ChevronDown;
+  return (
+    <>
+      <tr data-testid="so-row" className={folded && so.parcels.some(parcelIsRed) ? 'bg-err/10' : 'bg-surface-dim'}>
+        <td colSpan={COLUMNS.length} className={TD}>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <button type="button" aria-expanded={!folded} aria-label={`${folded ? 'Show' : 'Hide'} the parcels of ${so.soNumber ?? 'this group'}`} onClick={onFold} className="-ml-1 rounded p-0.5 text-primary">
+              <Chevron size={16} />
+            </button>
+            <SoLink soNumber={so.soNumber} />
+            <span className="font-semibold">{first!.customerName}</span>
+            <span className="text-ink-secondary">{shipTo(first!)}</span>
+            <span className="rounded-full border border-border bg-surface px-3 py-0.5 text-[12px] font-semibold text-ink-secondary">{parcelsWord(so.parcels.length)}</span>
+            {folded && <span className="text-ink-secondary">{statusSummary(so.parcels)}</span>}
+          </div>
+        </td>
+      </tr>
+      {!folded && so.parcels.map((p) => <ParcelRow key={p.doId} p={p} soNumber={so.soNumber} inGroup />)}
+    </>
+  );
+}
+
+const EXPORT_COLUMNS = [
+  { key: 'so', label: 'SO No.', getValue: (p: Parcel) => p.soNumbers.join(', ') },
+  { key: 'customer', label: 'Customer', getValue: (p: Parcel) => p.customerName },
+  { key: 'state', label: 'State', getValue: (p: Parcel) => p.state },
+  { key: 'postcode', label: 'Postcode', getValue: (p: Parcel) => p.postcode },
+  { key: 'do', label: 'Postage DO', getValue: (p: Parcel) => p.doNumber },
+  { key: 'tracking', label: 'Tracking No.', getValue: (p: Parcel) => p.trackingNo },
+  { key: 'weight', label: 'Weight (kg)', getValue: (p: Parcel) => (p.weightG === null ? null : p.weightG / 1000) },
+  { key: 'status', label: 'Status', getValue: (p: Parcel) => parcelPill(p).text },
+  { key: 'slot', label: 'Pickup slot', getValue: (p: Parcel) => slotText(p.pickupSlot) },
+  { key: 'estimate', label: 'Fee estimate (RM)', getValue: (p: Parcel) => (p.feeEstimateSen === null ? null : p.feeEstimateSen / 100) },
+  { key: 'charged', label: 'Fee charged (RM)', getValue: (p: Parcel) => (p.feeActualSen === null ? null : p.feeActualSen / 100) },
+  { key: 'reason', label: 'Reason', getValue: (p: Parcel) => p.lastError?.message ?? null },
+];
+
+/** Parcels sent by courier, by SO. The list and its rules come from the TMS (`GET /api/tms/parcels`). */
+export function CourierShipment() {
+  const [params, setParams] = useSearchParams();
+  const tab = courierTabOf(params.get('tab'));
+  const search = params.get('q') ?? '';
+  const page = Math.max(1, Math.trunc(Number(params.get('page'))) || 1);
+  const { requestTerm } = useDebouncedSearchTerm(search);
+  const { list, counts } = useCourierParcels({ tab, search: requestTerm, page });
+  const { data } = list;
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  const [exporting, setExporting] = useState(false);
+
+  const update = (next: Record<string, string | null>) => setParams((p) => {
+    for (const [k, v] of Object.entries(next)) if (v) p.set(k, v); else p.delete(k);
+    return p;
+  }, { replace: true });
+
+  const pages = data ? pageCount(data) : null;
+  const tooFar = pages !== null && !list.isPlaceholderData && page > pages;
+  useEffect(() => {
+    if (tooFar) setParams((p) => { p.delete('page'); return p; }, { replace: true });
+  }, [tooFar, setParams]);
+
+  const fold = (key: string) => setFolded((was) => {
+    const now = new Set(was);
+    if (!now.delete(key)) now.add(key);
+    return now;
+  });
+
+  const exportAll = async () => {
+    setExporting(true);
+    try {
+      exportCsv(`courier-shipment-${tab}.csv`, await fetchAllParcels(tab, search), EXPORT_COLUMNS);
+    } catch (e) {
+      void serviceNotify({ title: 'Export failed', body: reasonOf(e), tone: 'error' });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const red = data?.salesOrders.flatMap((s) => s.parcels).filter(parcelIsRed).length ?? 0;
+  return (
+    <div className="space-y-4">
+      <PageHeader eyebrow="Delivery" title="Courier Shipment" description="Accessories sales orders sent by courier." />
+      <TabStrip<CourierTab> value={tab} onChange={(t) => update({ tab: t, page: null })}
+        options={COURIER_TABS.map((t) => ({ value: t.value, label: t.label, ...(counts[t.value] === null ? {} : { count: counts[t.value]! }) }))} />
+      {tab === 'pickup-failed' && <Box tone="red"><b>SPX could not collect these parcels.</b> {PICKUP_FAILED_HELP}</Box>}
+      {tab !== 'pickup-failed' && red > 0 && (
+        <Box tone="red"><b>{parcelsWord(red)} on this page need{red === 1 ? 's' : ''} action.</b> A problem from SPX is shown in red, and so is a fee charged more than 20% above the estimate.</Box>
+      )}
+      {data && !data.soNumbersComplete && (
+        <Box tone="amber">{SO_NUMBERS_INCOMPLETE} <button type="button" className="font-semibold underline" onClick={() => void list.refetch()}>Load again</button></Box>
+      )}
+      {list.isError && (
+        <Box tone="red"><b>The parcels could not be loaded.</b> {reasonOf(list.error)} <button type="button" className="font-semibold underline" onClick={() => void list.refetch()}>Try again</button></Box>
+      )}
+      <div>
+        <div className="mb-2.5 flex flex-wrap items-center gap-2">
+          <input type="search" value={search} maxLength={100} onChange={(e) => update({ q: e.target.value, page: null })} aria-label="Search parcels"
+            placeholder="Search SO / DO / tracking / customer" className="h-9 w-full rounded-md border border-border bg-surface px-3 text-[13px] text-ink outline-none focus:border-primary sm:w-72" />
+          <span className="text-[12px] text-ink-muted">{data ? `${data.totalSalesOrders.toLocaleString('en-MY')} SO${data.totalSalesOrders === 1 ? '' : 's'}` : ''}</span>
+          <button type="button" disabled={exporting || !data || data.totalSalesOrders === 0} onClick={() => void exportAll()} className={cn(secondaryBtn, 'ml-auto inline-flex items-center gap-1.5')}>
+            <Download size={13} />{exporting ? 'Exporting...' : 'Export'}
+          </button>
+        </div>
+        <div className={cn('overflow-x-auto rounded-lg border border-border bg-surface shadow-stone', list.isPlaceholderData && 'opacity-60')}>
+          <table className="w-full border-separate border-spacing-0">
+            <thead><tr>{COLUMNS.map((c) => <th key={c} className={TH}>{c}</th>)}</tr></thead>
+            <tbody>
+              {data?.salesOrders.map((so) => {
+                const key = so.soNumber ?? so.parcels[0]!.doId;
+                return <Fragment key={key}><SoRows so={so} folded={folded.has(key)} onFold={() => fold(key)} /></Fragment>;
+              })}
+              {(!data || data.salesOrders.length === 0) && (
+                <tr><td colSpan={COLUMNS.length} className="px-3 py-10 text-center text-[13px] text-ink-muted">
+                  {list.isPending ? 'Loading parcels...' : !data ? 'No parcels to show.' : search ? 'No parcel matches this search.' : COURIER_EMPTY[tab]}
+                </td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {pages !== null && pages > 1 && (
+          <div className="mt-3 flex items-center justify-end gap-3 text-[12.5px] text-ink-secondary">
+            <button type="button" className={secondaryBtn} disabled={page <= 1} onClick={() => update({ page: String(page - 1) })}>Previous</button>
+            <span>Page {page} of {pages}</span>
+            <button type="button" className={secondaryBtn} disabled={page >= pages} onClick={() => update({ page: String(page + 1) })}>Next</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default CourierShipment;

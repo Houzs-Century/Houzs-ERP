@@ -469,6 +469,7 @@ export const NAV_TABS: NavTab[] = [
           // which schedules onto trips directly. The /scm/auto-schedule and
           // /scm/trips routes still resolve by direct URL (auto-propose optimiser).
           { to: "/scm/fleet-day", label: "Last Mile Delivery", icon: MapPinned, anyPerm: ["*", "scm.access"], anyAccess: ["scm.transportation.last_mile"], hideForSalesRep: true },
+          { to: "/scm/courier-shipment", label: "Courier Shipment", icon: Package, anyPerm: ["*", "scm.access"], anyAccess: ["scm.sales.delivery"], hideForSalesRep: true },
           { to: "/scm/driver-problems", label: "Delivery Problems", icon: AlertTriangle, anyPerm: ["*", "scm.access"], anyAccess: ["scm.sales.delivery"], hideForSalesRep: true },
           { to: "/scm/driver-leave", label: "Crew Leave", icon: CalendarOff, anyPerm: ["*", "scm.access"], anyAccess: ["scm.transportation.crew_leave"], hideForSalesRep: true },
           /* SIX rows become THREE, and each one goes to a real page. Owner

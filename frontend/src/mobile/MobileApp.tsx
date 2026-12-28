@@ -31,6 +31,7 @@ import type { SearchNav } from "./MobileSearch";
 import type { MobileScanPrefill } from "./MobileScan";
 import type { MobileConvertPrefill } from "./MobileOrderMoney";
 import type { ConvertTarget } from "./MobileConvertWizard";
+import type { CourierTab } from "../vendor/scm/lib/courier-parcels";
 import { MODULE_TO_PURCHASE_DOC, convertInsteadFor, mayCreatePurchaseDoc, type PurchaseDocKind } from "./mobile-purchase-doc";
 import { ScanInvoiceLauncher } from "./MobileScanInvoiceLauncher";
 import { MobilePackingLists } from "./MobilePackingLists";
@@ -78,6 +79,7 @@ const MobileAutoCountSync = lazy(() => import("./MobileAutoCountSync").then((m) 
 const MobileVenturePortalFeed = lazy(() => import("./MobileVenturePortalFeed").then((m) => ({ default: m.MobileVenturePortalFeed })));
 const MobileChangeLog = lazy(() => import("./MobileChangeLog").then((m) => ({ default: m.MobileChangeLog })));
 const MobileDriverProblems = lazy(() => import("./MobileDriverProblems").then((m) => ({ default: m.MobileDriverProblems })));
+const MobileCourierShipment = lazy(() => import("./MobileCourierShipment").then((m) => ({ default: m.MobileCourierShipment })));
 const MobileItSupport = lazy(() => import("./MobileItSupport").then((m) => ({ default: m.MobileItSupport })));
 const MobileMeetings = lazy(() => import("./MobileMeetings").then((m) => ({ default: m.MobileMeetings })));
 const MobileAiApprovals = lazy(() => import("./MobileAiApprovals").then((m) => ({ default: m.MobileAiApprovals })));
@@ -105,12 +107,13 @@ type Screen =
   | { t: "venture-portal-feed" }
   | { t: "change-log" }
   | { t: "driver-problems"; view?: "open" | "done" }
+  | { t: "courier-shipment"; tab: CourierTab }
   | { t: "new-so"; mode: "new" | "edit" | "edit-draft"; docNo?: string; scanPrefill?: MobileScanPrefill; addLine?: boolean; convertFrom?: MobileConvertPrefill; loaner?: { kind: "cn" | "co"; key: string } }
   | { t: "scan" }
   | { t: "scan-pi" }
   | { t: "grn-scan"; key: string; title: string }
   | { t: "module"; key: string; title: string }
-  | { t: "module-detail"; key: string; row: any; title: string }
+  | { t: "module-detail"; key: string; row: any; title: string; returnTo?: Screen }
   | { t: "stock-transfer-new"; key: string; row: any; title: string }
   | { t: "module-form"; key: string; mode: "new" | "edit"; row?: any }
   /* Delivery Order header edit (owner 2026-09-12 parity). Its own screen, not the
@@ -161,6 +164,7 @@ export function destinationScreen(to: string, label: string): DestinationTarget 
   if (path === "/venture-portal-feed") return { t: "venture-portal-feed" };
   if (path === "/change-log") return { t: "change-log" };
   if (path === "/scm/driver-problems") return { t: "driver-problems" };
+  if (path === "/scm/courier-shipment") return { t: "courier-shipment", tab: "created" };
   if (path === "/scm/amendments") return { t: "amendments" };
   if (path === "/scm/po-amendments") return { t: "po-amendments" };
   if (path === "/assr") return { t: "service" };
@@ -380,6 +384,7 @@ export const MOBILE_MENU_GROUPS: { group: string; items: MobileMenuItem[] }[] = 
        row. Borrowing /scm/delivery-planning hid it from the Driver role, which has
        last_mile but not planning (owner 2026-10-26). */
     { to: "/scm/delivery-planning-driver", label: "Last Mile Delivery (Driver)" },
+    { to: "/scm/courier-shipment", label: "Courier Shipment" },
     { to: "/scm/driver-problems", label: "Delivery Problems" },
     { to: "/scm/fleet", label: "Fleet", gateVia: "/scm/delivery-maintenance" },
     /* KEPT, unlike the retired DESKTOP /scm/drivers page — mobile is NOT the
@@ -668,6 +673,7 @@ function MobileAppInner() {
     overlay = !mayRead ? <TabLocked title="Venture Portal Feed" /> : <MobileVenturePortalFeed onBack={back} />;
   }
   else if (screen.t === "driver-problems") overlay = <MobileDriverProblems view={screen.view ?? "open"} onView={(view) => setScreen({ t: "driver-problems", view })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenCase={canService ? openCaseFrom("Delivery Problems") : null} />;
+  else if (screen.t === "courier-shipment") overlay = <MobileCourierShipment tab={screen.tab} onTab={(tab) => setScreen({ t: "courier-shipment", tab })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenDo={(id) => setScreen({ t: "module-detail", key: "delivery-orders-mfg", row: { id }, title: MODULE_CONFIGS["delivery-orders-mfg"].title, returnTo: screen })} />;
   else if (screen.t === "new-so") overlay = <MobileNewSO mode={screen.mode} docNo={screen.docNo} scanPrefill={screen.scanPrefill} convertFrom={screen.convertFrom} loaner={screen.loaner} openAddLine={screen.addLine === true} onBack={back} onSaved={(d) => setScreen({ t: "so-detail", docNo: d })} />;
   else if (screen.t === "scan") overlay = <MobileScan onBack={back} onDrafted={onScanDrafted} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
   else if (screen.t === "scan-pi") overlay = <MobileScanInvoice onBack={back} onOpenPi={() => setScreen({ t: "module", key: "purchase-invoices", title: "Purchase Invoices" })} />;
@@ -774,7 +780,7 @@ function MobileAppInner() {
       !!doNo &&
       (canOperateDeliveryOrders(user, can, pageAccess) || canDriverCompleteDelivery(user));
     overlay = <MobileModuleDetail moduleKey={screen.key} row={screen.row} title={screen.title}
-      onBack={() => setScreen({ t: "module", key: screen.key, title: screen.title })}
+      onBack={() => setScreen(screen.returnTo ?? { t: "module", key: screen.key, title: screen.title })}
       onEdit={screen.key !== "delivery-orders-mfg"
         ? (fresh?: Record<string, unknown>) => setScreen({ t: "module-form", key: screen.key, mode: "edit", row: fresh ?? screen.row })
         : canOperateDeliveryOrders(user, can, pageAccess) && screen.row?.id

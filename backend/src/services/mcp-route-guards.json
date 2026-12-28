@@ -258,6 +258,10 @@
     "kind": "scm",
     "area": "scm.consignment.returns"
   },
+  "/scm/courier-shipment": {
+    "kind": "scm",
+    "area": "scm.sales.delivery"
+  },
   "/scm/credit-notes": {
     "kind": "scm",
     "area": "scm.finance.accounting"

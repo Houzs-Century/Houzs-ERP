@@ -1,0 +1,173 @@
+import { keepPreviousData, useQueries } from '@tanstack/react-query';
+import { fmtDate, fmtDateTime, fmtSen } from '../../../../../shared/src/vendor/shared/format';
+import { retryUnlessClientError } from '../../../lib/retryPolicy';
+import { tms } from '../../../lib/tmsClient';
+
+/** The words of `contracts/tms.openapi.json` in the TMS repository, `GET /parcels`. */
+export type CourierStatus = 'BOOKED' | 'PACKED' | 'IN_TRANSIT' | 'DELIVERING' | 'DELIVERED' | 'PROBLEM' | 'CANCELLED';
+export type ParcelStatusFilter = CourierStatus | 'NOT_BOOKED' | 'PICKUP_FAILED';
+export type PickupSlot = { start: string; end: string };
+export type CourierError = { kind: 'DATA' | 'SYSTEM'; message: string };
+
+export type Parcel = {
+  doId: string;
+  doNumber: string;
+  doStatus: 'DRAFT' | 'LOADED' | 'DISPATCHED' | 'IN_TRANSIT' | 'SIGNED' | 'DELIVERED' | 'INVOICED' | 'CANCELLED';
+  soNumbers: string[];
+  parcelNo: number | null;
+  parcelCount: number;
+  customerName: string;
+  state: string | null;
+  postcode: string | null;
+  courier: 'SPX' | null;
+  trackingNo: string | null;
+  status: CourierStatus | null;
+  statusLabel: string | null;
+  statusAt: string | null;
+  needsAttention: boolean;
+  bookedAt: string | null;
+  pickupSlot: PickupSlot | null;
+  weightG: number | null;
+  billedWeightG: number | null;
+  feeEstimateSen: number | null;
+  feeActualSen: number | null;
+  lastError: CourierError | null;
+};
+
+export type SalesOrderParcels = { soNumber: string | null; parcels: Parcel[] };
+
+export type ParcelList = {
+  salesOrders: SalesOrderParcels[];
+  page: number;
+  pageSize: number;
+  totalSalesOrders: number;
+  soNumbersComplete: boolean;
+};
+
+export type CourierTab = 'created' | 'pickup-failed' | 'all';
+
+export const COURIER_TABS: ReadonlyArray<{ value: CourierTab; label: string; statuses: readonly ParcelStatusFilter[] }> = [
+  // eslint-disable-next-line houzs/no-restricted-syntax -- the courier's statuses in the TMS contract, not DO statuses
+  { value: 'created', label: 'SPX order created', statuses: ['BOOKED', 'PACKED', 'IN_TRANSIT', 'DELIVERING', 'DELIVERED', 'PROBLEM'] },
+  { value: 'pickup-failed', label: 'Pickup failed', statuses: ['PICKUP_FAILED'] },
+  { value: 'all', label: 'All', statuses: [] },
+];
+
+export const courierTabOf = (value: string | null): CourierTab =>
+  COURIER_TABS.find((t) => t.value === value)?.value ?? 'created';
+
+export type ParcelQuery = { tab: CourierTab; search: string; page: number };
+
+const SEARCH_MAX = 100;
+
+/** The path and query of one page of the list. */
+export function parcelsPath({ tab, search, page }: ParcelQuery): string {
+  const q = new URLSearchParams({ page: String(page) });
+  const statuses = COURIER_TABS.find((t) => t.value === tab)!.statuses;
+  if (statuses.length > 0) q.set('status', statuses.join(','));
+  const term = search.trim().slice(0, SEARCH_MAX);
+  if (term) q.set('search', term);
+  return `/parcels?${q}`;
+}
+
+const fetchParcels = (query: ParcelQuery, signal: AbortSignal | null) => tms.get<ParcelList>(parcelsPath(query), { signal });
+
+export const COURIER_PARCELS_KEY = ['courier-parcels'] as const;
+
+/** The open tab's page, with the number of SOs in every tab for the same search. */
+export function useCourierParcels(open: ParcelQuery) {
+  const lists = useQueries({
+    queries: COURIER_TABS.map(({ value }) => {
+      const query: ParcelQuery = { tab: value, search: open.search, page: value === open.tab ? open.page : 1 };
+      return {
+        queryKey: [...COURIER_PARCELS_KEY, parcelsPath(query)],
+        queryFn: ({ signal }: { signal: AbortSignal }) => fetchParcels(query, signal),
+        placeholderData: value === open.tab ? keepPreviousData : undefined,
+        staleTime: 30_000,
+        refetchInterval: value === open.tab ? 60_000 : false as const,
+        retry: retryUnlessClientError,
+      };
+    }),
+  });
+  const at = COURIER_TABS.findIndex((t) => t.value === open.tab);
+  const counts = Object.fromEntries(COURIER_TABS.map((t, i) => [t.value, lists[i]!.data?.totalSalesOrders ?? null])) as Record<CourierTab, number | null>;
+  return { list: lists[at]!, counts };
+}
+
+/** Every parcel of a tab and search, page by page, for the export. */
+export async function fetchAllParcels(tab: CourierTab, search: string): Promise<Parcel[]> {
+  const parcels = new Map<string, Parcel>();
+  for (let page = 1; ; page += 1) {
+    const list = await fetchParcels({ tab, search, page }, null);
+    for (const p of list.salesOrders.flatMap((s) => s.parcels)) parcels.set(p.doId, p);
+    if (list.salesOrders.length === 0 || page * list.pageSize >= list.totalSalesOrders) return [...parcels.values()];
+  }
+}
+
+export type ParcelTone = 'green' | 'amber' | 'red' | 'blue' | 'grey';
+
+const TONES: Record<CourierStatus, ParcelTone> = {
+  BOOKED: 'amber', PACKED: 'blue', IN_TRANSIT: 'blue', DELIVERING: 'blue', DELIVERED: 'green', PROBLEM: 'red', CANCELLED: 'grey',
+};
+
+/** The pill of a parcel: the courier's words, or that there is no courier order yet. */
+export function parcelPill(p: Pick<Parcel, 'status' | 'statusLabel'>): { text: string; tone: ParcelTone } {
+  if (p.status === null) return { text: p.statusLabel ?? 'Not booked', tone: 'grey' };
+  return { text: p.statusLabel ?? p.status, tone: TONES[p.status] };
+}
+
+const OVER_ESTIMATE = 1.2;
+
+export type ParcelFee = { text: string; note: string | null; over: boolean };
+
+/** Estimate and charge, and whether the courier charged over 20% more than it estimated. */
+export function parcelFee(p: Pick<Parcel, 'feeEstimateSen' | 'feeActualSen'>): ParcelFee {
+  const { feeEstimateSen: est, feeActualSen: charged } = p;
+  const text = `${est === null ? '-' : fmtSen(est)} / ${charged === null ? '-' : fmtSen(charged)}`;
+  if (charged === null) return { text, note: est === null ? null : 'Not billed yet', over: false };
+  if (est === null || est === 0) return { text, note: null, over: false };
+  const over = charged > est * OVER_ESTIMATE;
+  return { text, note: over ? `Over 20% - check (+${Math.round((charged / est - 1) * 100)}%)` : 'Within 20%', over };
+}
+
+/** A parcel staff must look at: the TMS marked it, or its fee is far above the estimate. */
+export const parcelIsRed = (p: Parcel): boolean => p.needsAttention || parcelFee(p).over;
+
+const kg = (grams: number): string => `${(grams / 1000).toFixed(2)} kg`;
+
+export const parcelWeight = (p: Pick<Parcel, 'weightG' | 'billedWeightG'>): { text: string; note: string | null } => ({
+  text: p.weightG === null ? '-' : kg(p.weightG),
+  note: p.billedWeightG !== null && p.billedWeightG !== p.weightG ? `Billed ${kg(p.billedWeightG)}` : null,
+});
+
+/** "Parcel 1 of 2", or null when the SO has one parcel or the DO is cancelled. */
+export const parcelPlace = (p: Pick<Parcel, 'parcelNo' | 'parcelCount'>): string | null =>
+  (p.parcelNo !== null && p.parcelCount > 1 ? `Parcel ${p.parcelNo} of ${p.parcelCount}` : null);
+
+export const shipTo = (p: Pick<Parcel, 'state' | 'postcode'>): string => [p.state, p.postcode].filter(Boolean).join(' ') || '-';
+
+/** The other SOs with goods in this parcel. */
+export const otherSos = (p: Pick<Parcel, 'soNumbers'>, soNumber: string | null): string[] => p.soNumbers.filter((n) => n !== soNumber);
+
+/** "2026/12/29 10:00 - 19:00", with the end's date when it is another day. */
+export function slotText(slot: PickupSlot | null): string {
+  if (!slot) return '-';
+  const end = fmtDateTime(slot.end);
+  return `${fmtDateTime(slot.start)} - ${fmtDate(slot.start) === fmtDate(slot.end) ? end.split(' ')[1] : end}`;
+}
+
+/** How many parcels of each status an SO has, for a closed group: "1 Delivered, 1 In Transit". */
+export function statusSummary(parcels: readonly Parcel[]): string {
+  const n = new Map<string, number>();
+  for (const p of parcels) n.set(parcelPill(p).text, (n.get(parcelPill(p).text) ?? 0) + 1);
+  return [...n].map(([text, count]) => `${count} ${text}`).join(', ');
+}
+
+export const parcelsWord = (n: number): string => `${n.toLocaleString('en-MY')} parcel${n === 1 ? '' : 's'}`;
+export const pageCount = (list: Pick<ParcelList, 'totalSalesOrders' | 'pageSize'>): number => Math.max(1, Math.ceil(list.totalSalesOrders / list.pageSize));
+
+export const PICKUP_FAILED_HELP = 'When SPX tries again and picks a parcel up, it moves to In Transit by itself. After 2 failed pickups, contact the SPX account manager.';
+export const SO_NUMBERS_INCOMPLETE = 'The ERP did not answer in time, so a parcel with goods of several SOs may show only one of them.';
+export const COURIER_EMPTY: Record<CourierTab, string> = {
+  created: 'No parcels with an SPX order yet.', 'pickup-failed': 'No failed pickups.', all: 'No parcels yet.',
+};
