@@ -2129,6 +2129,11 @@
       "check": "D2",
       "key": "CANCEL,CREATE,DELETE,POST,REOPEN,REVERSE,UPDATE ~ CANCEL,CREATE,DELETE,POST,REVERSE,SEND,UPDATE",
       "why": "ONE vocabulary, one PRESENTATION per document: each *_ACTIONS map labels the audit actions that document records. Stock transfers add REOPEN (HC-0294); PO adds SEND because only a PO is sent. A label missing from a map shows the raw action word in History, never a wrong number."
+    },
+    {
+      "check": "D2",
+      "key": "ADDRESS STATUS,CUSTOMER,DELIVERY BY,ITEMS,SHIP TO,SO NO.,VALUE ~ ADDRESS STATUS,CUSTOMER,ITEMS,SHIP TO,SO NO.,SPX RESULT,VALUE",
+      "why": "TWO SCREENS' COLUMN HEADS: Postage Planning (PostagePlanningTab.tsx) says how each SO goes out, the Address confirmed tab of Courier Shipment (SpxReadyTab.tsx) says what SPX answered for it. Headings only; a divergence changes a table title, never which SO is listed."
     }
   ]
 }

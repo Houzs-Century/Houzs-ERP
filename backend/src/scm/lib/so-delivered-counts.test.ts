@@ -73,7 +73,7 @@ describe('soDeliveredCounts', () => {
     const counts = await soDeliveredCounts(fakeSb(world()), DOCS);
     expect([...counts.keys()]).toEqual([...full.keys()]);
     for (const [id, f] of full) {
-      expect(counts.get(id)).toEqual({ soItemId: id, docNo: f.docNo, itemCode: f.itemCode, qty: f.qty, delivered: f.delivered, returned: f.returned, remaining: f.remaining });
+      expect(counts.get(id)).toEqual({ soItemId: id, docNo: f.docNo, itemCode: f.itemCode, itemGroup: f.itemGroup, qty: f.qty, delivered: f.delivered, returned: f.returned, remaining: f.remaining });
     }
     expect([...full.values()].some((l) => l.returned > 0)).toBe(true);
   });
