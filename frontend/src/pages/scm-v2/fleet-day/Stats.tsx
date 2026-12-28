@@ -15,23 +15,25 @@ const toneCls = (tone: Tone | undefined) => cn(
 
 /** The day's numbers: four headline tiles (Drops / Drops on the way / Delivered / Late), then the smaller live and
  *  money figures (the lorry count is on the fleet ring). A live count is a dash off today or with the map closed; At risk is a dash off today. */
-export function FleetDayStats({ stats, live, atRisk }: { stats: DayStats; live: LiveCounts | null; atRisk: number | null }) {
+export function FleetDayStats({ stats, live: liveNow, atRisk: atRiskNow }: { stats: DayStats | null; live: LiveCounts | null; atRisk: number | null }) {
+  const live = stats ? liveNow : null;
+  const atRisk = stats ? atRiskNow : null;
   const liveHint = live ? undefined : 'Live counts need today and the map open';
   const atRiskHint = atRisk == null ? 'At risk is counted for today only'
     : live ? 'Open drops whose live ETA is after the slot, or still open when the next slot on the lorry starts'
       : 'Open drops still open when the next slot on the lorry starts. Open the map to add the live ETA check';
   const headline: Item[] = [
-    { label: 'Drops', value: stats.drops },
-    { label: 'Drops on the way', value: stats.onTheWay, hint: 'Stops the driver has started and not finished. The fleet ring counts lorries instead' },
-    { label: 'Delivered', value: stats.delivered, tone: 'ok' },
-    { label: 'Late', value: stats.late, tone: stats.late > 0 ? 'err' : 'default' },
+    { label: 'Drops', value: stats?.drops ?? '—' },
+    { label: 'Drops on the way', value: stats?.onTheWay ?? '—', hint: 'Stops the driver has started and not finished. The fleet ring counts lorries instead' },
+    { label: 'Delivered', value: stats?.delivered ?? '—', tone: 'ok' },
+    { label: 'Late', value: stats?.late ?? '—', tone: stats && stats.late > 0 ? 'err' : 'default' },
   ];
   const detail: Item[] = [
     { label: 'Moving', value: live?.moving ?? '—', hint: liveHint ?? 'Lorries with a fresh GPS fix at 5 km/h or more' },
     { label: 'On time', value: live?.onTime ?? '—', tone: live ? 'ok' : 'default', hint: liveHint ?? 'Open drops whose live ETA is inside the promised slot' },
     { label: 'At risk', value: atRisk ?? '—', tone: atRisk ? 'err' : 'default', hint: atRiskHint },
-    { label: 'POD rate', value: stats.podRatePct == null ? '—' : `${stats.podRatePct}%`, tone: stats.podRatePct === 100 ? 'ok' : 'default' },
-    { label: 'Total value', value: fmtSen(stats.totalSen), wide: true },
+    { label: 'POD rate', value: stats?.podRatePct == null ? '—' : `${stats.podRatePct}%`, tone: stats?.podRatePct === 100 ? 'ok' : 'default' },
+    { label: 'Total value', value: stats ? fmtSen(stats.totalSen) : '—', wide: true },
   ];
   return (
     <div className="space-y-3">

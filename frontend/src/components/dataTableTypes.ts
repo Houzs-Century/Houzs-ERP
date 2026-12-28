@@ -108,7 +108,7 @@ export interface DataTableProps<T, L = never> {
   rows: T[] | null;
   loading?: boolean;
   error?: string | null;
-  emptyLabel?: string;
+  emptyLabel?: ReactNode;
   onRowClick?: (row: T) => void;
   onRowDoubleClick?: (row: T) => void;
   getRowKey: (row: T) => string | number;

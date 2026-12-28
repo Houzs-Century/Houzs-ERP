@@ -14,8 +14,9 @@ import { OrderDrawer } from './OrderDrawer';
 import { CrewModal } from './CrewModal';
 import { EMPTY_FILTERS } from './board-data';
 import type { DayStats } from '../../../vendor/scm/lib/fleet-day-cards';
-import { AttentionList, AvailableList, BoardPanel, FleetRing } from './Panels';
+import { AttentionList, AvailableList, BoardPanel, FleetRing, LorryProgressList } from './Panels';
 import type { FleetDocRow } from './board-data';
+import type { DayLoad } from './useLastMileDay';
 
 vi.mock('../../../auth/AuthContext', async (orig) => ({
   ...(await orig<typeof import('../../../auth/AuthContext')>()),
@@ -57,11 +58,48 @@ describe('Last Mile board — render smoke', () => {
   test('needs-attention opens the drop that was clicked, and says so when nothing is late', () => {
     const doc = { key: 'so:A', soDocNo: 'SO-0001', doNumber: null, customer: 'Customer A', slotLabel: 'AM' } as unknown as FleetDocRow;
     const onOpen = vi.fn();
-    const { getByText, rerender } = wrap(<AttentionList rows={[{ doc, plate: 'ABC 1', kind: 'late', why: 'Past its slot' }]} onOpen={onOpen} />);
+    const { getByText, rerender } = wrap(<AttentionList rows={[{ doc, plate: 'ABC 1', kind: 'late', why: 'Past its slot' }]} load="ready" onRetry={vi.fn()} onOpen={onOpen} />);
     fireEvent.click(getByText('SO-0001'));
     expect(onOpen).toHaveBeenCalledWith(doc);
-    rerender(<AttentionList rows={[]} onOpen={onOpen} />);
+    rerender(<AttentionList rows={[]} load="ready" onRetry={vi.fn()} onOpen={onOpen} />);
     expect(getByText('Nothing is late or at risk.')).toBeTruthy();
+  });
+
+  test('a day that did not load shows a dash for each figure, never a zero', () => {
+    const { container, getByRole, getAllByText } = wrap(
+      <BoardPanel title="Today" count="—" tone="err" right={null}>
+        <FleetDayStats stats={null} live={{ moving: 0, onTime: 0 }} atRisk={0} />
+        <FleetRing split={null} />
+      </BoardPanel>,
+    );
+    expect(container.textContent).not.toMatch(/\d/);
+    expect(getAllByText('—')).toHaveLength(15);
+    expect(getByRole('img', { name: 'Lorries with jobs: not known' })).toBeTruthy();
+  });
+
+  test.each([
+    ['needs attention', (load: DayLoad, onRetry: () => void) => <AttentionList rows={[]} load={load} onRetry={onRetry} onOpen={vi.fn()} />, "Couldn't load this list.", 'Nothing is late or at risk.'],
+    ['lorry progress', (load: DayLoad, onRetry: () => void) => <LorryProgressList rows={[]} load={load} onRetry={onRetry} focusedKey={null} onPick={vi.fn()} />, "Couldn't load the lorries.", 'No lorry has a job on this day.'],
+    ['to arrange', (load: DayLoad, onRetry: () => void) => (
+      <ToArrangeTab orders={[]} load={load} onRetry={onRetry} date="2026-11-01" drivers={[]} helpers={[]} lorries={[]} salespersonOf={() => '—'} onAssigned={vi.fn()} />
+    ), "Couldn't load this day's orders. Some may still need a lorry.", 'Every order due this day is on a lorry.'],
+  ])('%s says it could not load and offers a retry; only a loaded day may say there is nothing', (_name, list, failed, nothing) => {
+    const onRetry = vi.fn();
+    const first = wrap(list('failed', onRetry));
+    expect(first.getByRole('alert').textContent).toContain(failed);
+    expect(first.queryByText(nothing)).toBeNull();
+    fireEvent.click(first.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    const waiting = wrap(list('loading', onRetry));
+    expect(waiting.getByText('Loading the day…')).toBeTruthy();
+    expect(waiting.queryByText(nothing)).toBeNull();
+    waiting.unmount();
+
+    const ready = wrap(list('ready', onRetry));
+    expect(ready.getByText(nothing)).toBeTruthy();
+    expect(ready.queryByRole('alert')).toBeNull();
   });
 
   test('free lorries and crew panel lists idle plates, free drivers and leave', () => {
@@ -108,7 +146,7 @@ describe('Last Mile board — render smoke', () => {
 
   test('to-arrange empty state mounts', () => {
     const { getByText } = wrap(
-      <ToArrangeTab orders={[]} date="2026-11-01" drivers={[]} helpers={[]} lorries={[]} salespersonOf={() => '—'} onAssigned={vi.fn()} />,
+      <ToArrangeTab orders={[]} load="ready" onRetry={vi.fn()} date="2026-11-01" drivers={[]} helpers={[]} lorries={[]} salespersonOf={() => '—'} onAssigned={vi.fn()} />,
     );
     expect(getByText(/Every order due this day is on a lorry/)).toBeTruthy();
   });
@@ -122,7 +160,7 @@ describe('Last Mile board — render smoke', () => {
     const setup = { ...base, row_type: 'project', so_doc_no: 'PRJ:10#SETUP', ref: 'PRJ-1', dp_job_type: 'SETUP' } as unknown as PlanningOrder;
     const so = { ...base, row_type: 'so', so_doc_no: 'SO-0001', ref: null, debtor_name: 'Customer A' } as unknown as PlanningOrder;
     const { getByText, getByLabelText } = wrap(
-      <ToArrangeTab orders={[so, setup]} date="2026-11-01" drivers={[]} helpers={[]} lorries={[]} salespersonOf={() => 'Sales A'} onAssigned={vi.fn()} />,
+      <ToArrangeTab orders={[so, setup]} load="ready" onRetry={vi.fn()} date="2026-11-01" drivers={[]} helpers={[]} lorries={[]} salespersonOf={() => 'Sales A'} onAssigned={vi.fn()} />,
     );
     expect(getByText('PRJ-1')).toBeTruthy();
     expect(getByText('Setup')).toBeTruthy();
@@ -139,7 +177,7 @@ describe('Last Mile board — render smoke', () => {
     const leg = { ...base, row_type: 'assr', so_doc_no: 'ASSR-9#customer_pickup', ref: 'ASSR-9', assr_id: 9, job_kind: 'customer_pickup' } as unknown as PlanningOrder;
     const dp = { ...base, row_type: 'dp', so_doc_no: 'DP:7', ref: 'DP-0007', dp_no: 'DP-0007', dp_job_type: 'TRANSFER' } as unknown as PlanningOrder;
     const { getByLabelText } = wrap(
-      <ToArrangeTab orders={[leg, dp]} date="2026-11-01" drivers={[]} helpers={[]} lorries={[]} salespersonOf={() => '—'} onAssigned={vi.fn()} />,
+      <ToArrangeTab orders={[leg, dp]} load="ready" onRetry={vi.fn()} date="2026-11-01" drivers={[]} helpers={[]} lorries={[]} salespersonOf={() => '—'} onAssigned={vi.fn()} />,
     );
     expect((getByLabelText('Select ASSR-9') as HTMLInputElement).disabled).toBe(false);
     expect((getByLabelText('Select DP-0007') as HTMLInputElement).disabled).toBe(false);

@@ -1,16 +1,24 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import { LoadFailed } from '../../../components/LoadFailed';
 import type { AttentionRow, Availability, FleetSplit, ProgressRow } from './control-room';
 import { RunStatusPill } from './LorryCard';
 import type { FleetDocRow } from './board-data';
+import type { DayLoad } from './useLastMileDay';
 
-/** One titled block of the Last Mile board: heading, optional count and right-side controls, then the body. */
+/** The one line a panel shows in place of its rows: still loading, could not load, or nothing there. */
+export function DayListMessage({ load, empty, failed, onRetry }: { load: DayLoad; empty: string; failed: string; onRetry: () => void }) {
+  if (load === 'failed') return <LoadFailed text={failed} onRetry={onRetry} className="p-2 text-center" />;
+  return <p className="p-2 text-center text-[12.5px] text-ink-muted">{load === 'loading' ? 'Loading the day…' : empty}</p>;
+}
+
+/** One titled block of the Last Mile board: heading, optional count ("—" while it is not known) and right-side controls, then the body. */
 export function BoardPanel({
   title, count, tone, right, children, className,
 }: {
   title: string;
-  count: number | null;
+  count: number | '—' | null;
   tone: 'default' | 'warn' | 'err';
   right: ReactNode | null;
   children: ReactNode;
@@ -26,8 +34,8 @@ export function BoardPanel({
             <span
               className={cn(
                 'rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums',
-                tone === 'err' && count > 0 ? 'bg-err-bg text-err'
-                  : tone === 'warn' && count > 0 ? 'bg-warning-bg text-warning-text'
+                tone === 'err' && count !== '—' && count > 0 ? 'bg-err-bg text-err'
+                  : tone === 'warn' && count !== '—' && count > 0 ? 'bg-warning-bg text-warning-text'
                     : 'bg-surface-2 text-ink-secondary',
               )}
             >
@@ -49,15 +57,15 @@ const SPLIT: Array<{ key: keyof Omit<FleetSplit, 'total'>; label: string; stroke
   { key: 'noJobs', label: 'No jobs', stroke: 'stroke-border', dot: 'bg-border' },
 ];
 
-/** The fleet ring: how many of the day's lorries are out, done, waiting to leave, or carry no job. */
-export function FleetRing({ split }: { split: FleetSplit }) {
-  const working = split.total - split.noJobs;
+/** The fleet ring: how many of the day's lorries are out, done, waiting to leave, or carry no job; "—" while the day is not known. */
+export function FleetRing({ split }: { split: FleetSplit | null }) {
+  const working = split ? split.total - split.noJobs : null;
   let offset = 0;
   return (
     <div className="flex items-center gap-4">
-      <svg viewBox="0 0 42 42" className="h-[84px] w-[84px] shrink-0" role="img" aria-label={`${working} of ${split.total} lorries have jobs`}>
+      <svg viewBox="0 0 42 42" className="h-[84px] w-[84px] shrink-0" role="img" aria-label={split ? `${working} of ${split.total} lorries have jobs` : 'Lorries with jobs: not known'}>
         <circle cx="21" cy="21" r="15.9" fill="none" strokeWidth="5" className="stroke-surface-2" />
-        {split.total > 0 && SPLIT.map((s) => {
+        {split != null && split.total > 0 && SPLIT.map((s) => {
           const pct = (split[s.key] / split.total) * 100;
           const el = pct > 0 ? (
             <circle
@@ -68,14 +76,14 @@ export function FleetRing({ split }: { split: FleetSplit }) {
           offset += pct;
           return el;
         })}
-        <text x="21" y="20.5" textAnchor="middle" className="fill-ink text-[8px] font-bold">{working}/{split.total}</text>
+        <text x="21" y="20.5" textAnchor="middle" className="fill-ink text-[8px] font-bold">{split ? `${working}/${split.total}` : '—'}</text>
         <text x="21" y="26.5" textAnchor="middle" className="fill-ink-muted text-[4px]">with jobs</text>
       </svg>
       <ul className="min-w-0 flex-1 space-y-1 text-[12px]">
         {SPLIT.map((s) => (
           <li key={s.key} className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-ink-secondary"><span className={cn('h-2 w-2 rounded-sm', s.dot)} />{s.label}</span>
-            <span className="font-bold tabular-nums text-ink">{split[s.key]}</span>
+            <span className="font-bold tabular-nums text-ink">{split ? split[s.key] : '—'}</span>
           </li>
         ))}
       </ul>
@@ -84,9 +92,11 @@ export function FleetRing({ split }: { split: FleetSplit }) {
 }
 
 /** Late and at-risk drops as one short list; a row opens the order drawer. */
-export function AttentionList({ rows, onOpen }: { rows: AttentionRow[]; onOpen: (doc: FleetDocRow) => void }) {
+export function AttentionList({ rows, load, onRetry, onOpen }: {
+  rows: AttentionRow[]; load: DayLoad; onRetry: () => void; onOpen: (doc: FleetDocRow) => void;
+}) {
   if (rows.length === 0) {
-    return <p className="p-2 text-center text-[12.5px] text-ink-muted">Nothing is late or at risk.</p>;
+    return <DayListMessage load={load} empty="Nothing is late or at risk." failed="Couldn't load this list." onRetry={onRetry} />;
   }
   return (
     <ul className="divide-y divide-border-subtle">
@@ -148,9 +158,11 @@ export function AvailableList({ data }: { data: Availability }) {
 }
 
 /** Each working lorry as one line: plate, state, how many drops are done and how many are late; a line shows that lorry alone on the map. */
-export function LorryProgressList({ rows, focusedKey, onPick }: { rows: ProgressRow[]; focusedKey: string | null; onPick: (plateKey: string) => void }) {
+export function LorryProgressList({ rows, load, onRetry, focusedKey, onPick }: {
+  rows: ProgressRow[]; load: DayLoad; onRetry: () => void; focusedKey: string | null; onPick: (plateKey: string) => void;
+}) {
   if (rows.length === 0) {
-    return <p className="p-2 text-center text-[12.5px] text-ink-muted">No lorry has a job on this day.</p>;
+    return <DayListMessage load={load} empty="No lorry has a job on this day." failed="Couldn't load the lorries." onRetry={onRetry} />;
   }
   return (
     <ul className="space-y-0.5">

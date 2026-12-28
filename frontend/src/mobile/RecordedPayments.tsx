@@ -64,6 +64,7 @@ import { ConvertSourceField, rmInput, useMobileConvertSources, withConvertOption
 import { CONVERT_LABEL, CONVERTED_METHOD } from "../vendor/scm/lib/so-money-queries";
 import { DateField } from "../vendor/scm/components/DateField";
 import { openLoadedTab } from "../lib/openLoadedTab";
+import { LoadFailed } from "../components/LoadFailed";
 
 export type RecordedPayment = RecordedPaymentLike & {
   id: string;
@@ -568,6 +569,7 @@ export function RecordedPaymentsList({
   busy = false,
   inset = false,
   emptyText = "No payments recorded.",
+  onReload = null,
   onChanged,
 }: {
   docNo: string;
@@ -579,6 +581,7 @@ export function RecordedPaymentsList({
   busy?: boolean;
   inset?: boolean;
   emptyText?: string;
+  onReload?: (() => void) | null;
   onChanged: () => void | Promise<void>;
 }) {
   const confirm = useConfirm();
@@ -770,7 +773,9 @@ export function RecordedPaymentsList({
           </div>
         </div>
       )) : (
-        <div style={{ padding: inset ? "9px 0" : "11px 13px", borderTop: inset ? "none" : "1px solid var(--line2)", fontSize: 11.5, color: "var(--mut2)" }}>{emptyText}</div>
+        <div style={{ padding: inset ? "9px 0" : "11px 13px", borderTop: inset ? "none" : "1px solid var(--line2)", fontSize: 11.5, color: "var(--mut2)" }}>
+          {onReload ? <LoadFailed text="Couldn't load the payments. Some may already be recorded." onRetry={onReload} /> : emptyText}
+        </div>
       )}
       {error && <div style={{ padding: inset ? "4px 0" : "0 13px 9px", fontSize: 11.5, color: "var(--red)" }}>{error}</div>}
       <BackdateRequestsPanel docNo={docNo} style={{ margin: inset ? "8px 0" : "8px 13px" }} />

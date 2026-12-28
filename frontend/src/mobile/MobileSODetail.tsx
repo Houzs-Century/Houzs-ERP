@@ -960,6 +960,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                   canEdit={canEditPayments}
                   draftUnlocked={isDraftSo}
                   busy={busy}
+                  onReload={paymentsKnown ? null : () => void paymentsQ.refetch()}
                   onChanged={refreshAfterPayment}
                 />
               )}
