@@ -6,6 +6,7 @@ import { recordSoAudit } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
 import { autoFinalInvoiceBestEffort } from './auto-final-invoice';
 import { loadUnlinkedDoCoverage } from './do-unlinked-coverage';
+import { goodsArrived, isParcel, soCarriers } from './so-goods-arrived';
 import { sosWithPostageOnTheWay } from './so-postage-on-the-way';
 
 export type SoLineQty = { id: string; qty: number };
@@ -142,9 +143,19 @@ export function isSoFullyCovered(
   return soLines.every((l) => (netByLine.get(l.id) ?? 0) >= l.qty);
 }
 
+/** The SO lines that count when all its goods went by parcel. A charge line (transport, disposal) cannot go on a
+ *  postage DO, so one on no DO does not hold the SO back (owner 2026-12-28). */
+export function linesAParcelCanBring<T extends SoLineQty & { item_code: string | null; item_group: string | null }>(soLines: readonly T[], doLines: readonly DoLineQty[]): T[] {
+  const onDo = new Set(doLines.map((d) => d.soItemId));
+  return soLines.filter((l) => onDo.has(l.id) || !isServiceLine({ itemGroup: l.item_group, itemCode: l.item_code }));
+}
+
 const DELIVERABLE_FROM = ['CONFIRMED', 'IN_PRODUCTION', 'READY_TO_SHIP', 'SHIPPED'];
 
 const RELEASE_TO = 'READY_TO_SHIP';
+
+/** `delivered`: SOs this run moved to DELIVERED. `unsure`: SOs a failed read or a change at the same moment left unchecked. */
+export type SoDeliverySync = { delivered: string[]; unsure: string[] };
 
 /** For each SO doc no, recompute its delivery status from CURRENT live delivered
  *  quantities and reconcile the stored status — BIDIRECTIONAL + IDEMPOTENT:
@@ -155,17 +166,19 @@ const RELEASE_TO = 'READY_TO_SHIP';
  *  Partially), instead of leaving it latched at DELIVERED. Records the transition
  *  in BOTH audit tables (status-changes + unified audit log, source='automation')
  *  so the SO History panel matches manual moves. Best-effort: every SO is wrapped
- *  so one failure can't block the DO or the other SOs. */
+ *  so one failure can't block the DO or the other SOs; it is named in `unsure`. */
 export async function syncSoDeliveredFromDo(
   sb: SupabaseClient,
   soDocNos: Array<string | null | undefined>,
   actorId: string | null | undefined,
-): Promise<void> {
+): Promise<SoDeliverySync> {
   const docs = [...new Set(soDocNos.filter((d): d is string => !!d))];
+  const result: SoDeliverySync = { delivered: [], unsure: [] };
   for (const docNo of docs) {
     try {
-      const { data: so } = await sb
+      const { data: so, error: soErr } = await sb
         .from('mfg_sales_orders').select('status, company_id').eq('doc_no', docNo).maybeSingle();
+      if (soErr) throw new Error(soErr.message);
       const status = (so as { status?: string } | null)?.status;
       const soCompanyId = (so as { company_id?: number | null } | null)?.company_id ?? null;
       if (!status) continue;
@@ -173,9 +186,10 @@ export async function syncSoDeliveredFromDo(
       const canRelease = status === 'DELIVERED' || status === 'SHIPPED';
       if (!canAdvance && !canRelease) continue;
 
-      const { data: soItemsRaw } = await sb
+      const { data: soItemsRaw, error: soItemsErr } = await sb
         .from('mfg_sales_order_items').select('id, qty, item_code, item_group')
         .eq('doc_no', docNo).eq('cancelled', false);
+      if (soItemsErr) throw new Error(soItemsErr.message);
       const soLines = ((soItemsRaw ?? []) as Array<{ id: string; qty: number; item_code: string | null; item_group: string | null }>)
         .map((l) => ({ id: l.id, qty: Number(l.qty), item_code: l.item_code, item_group: l.item_group }));
       if (soLines.length === 0) continue;
@@ -196,11 +210,13 @@ export async function syncSoDeliveredFromDo(
       // The HOLD is deliberately not read here (mig 0324): a held delivery's
       // goods have still left, and freezing its counts is exactly what #2661
       // avoided by leaving this site status-only.
-      const { data: doItemsRaw } = await sb
+      const { data: doItemsRaw, error: doItemsErr } = await sb
         .from('delivery_order_items')
-        .select('id, so_item_id, qty, delivery_orders!inner(status)')
+        .select('id, delivery_order_id, so_item_id, qty, delivery_orders!inner(status)')
         .in('so_item_id', soLines.map((l) => l.id))
         .not('delivery_orders.status', 'in', DO_NOT_DELIVERED_IN_LIST);
+      if (doItemsErr) throw new Error(doItemsErr.message);
+      const carriers = ((doItemsRaw ?? []) as Array<{ delivery_order_id?: string }>).flatMap((l) => l.delivery_order_id ?? []);
       const doItemRows = (doItemsRaw ?? []) as Array<{ id: string; so_item_id: string | null; qty: number }>;
       const doLines = doItemRows.map((d) => ({ soItemId: d.so_item_id, qty: Number(d.qty) }));
 
@@ -237,7 +253,9 @@ export async function syncSoDeliveredFromDo(
         }
       }
 
-      const fullyCovered = isSoFullyCovered(soLines, doLines, returnLines);
+      const { named, linked } = soCompanyId != null ? await soCarriers(sb, docNo, soCompanyId, carriers) : { named: [], linked: [] };
+      const allByParcel = named.length + linked.length > 0 && [...named, ...linked].every(isParcel);
+      const fullyCovered = isSoFullyCovered(allByParcel ? linesAParcelCanBring(soLines, doLines) : soLines, doLines, returnLines);
 
       const netByLine = new Map<string, number>();
       for (const d of doLines) {
@@ -283,18 +301,12 @@ export async function syncSoDeliveredFromDo(
       // SO is DELIVERED now, and the delivered-message + invoice fire. Merely
       // LOADED / in-transit coverage is only SHIPPED; the daily local sweep (or
       // the EM sheet sync) delivers it later.
-      const { data: doStatesRaw, error: doStatesErr } = await sb
-        .from('delivery_orders')
-        .select('status, customer_delivered_date')
-        .eq('so_doc_no', docNo)
-        .not('status', 'in', DO_NOT_DELIVERED_IN_LIST);
-      const anyDoDelivered = !doStatesErr
-        && ((doStatesRaw ?? []) as Array<{ status: string | null; customer_delivered_date: string | null }>)
-          .some((d) => d.status === 'SIGNED' || d.status === 'DELIVERED' || !!d.customer_delivered_date);
+      const anyDoDelivered = goodsArrived(named, linked);
 
       let target: string | null = null;
       if (fullyCovered && canAdvance) {
         const parcels = anyDoDelivered && soCompanyId != null ? await sosWithPostageOnTheWay(sb as unknown as Parameters<typeof sosWithPostageOnTheWay>[0], soCompanyId) : new Set<string>();
+        if (parcels === null) result.unsure.push(docNo);
         target = anyDoDelivered && parcels !== null && !parcels.has(docNo) ? 'DELIVERED' : 'SHIPPED';
       }
       else if (!fullyCovered && canRelease) {
@@ -321,7 +333,11 @@ export async function syncSoDeliveredFromDo(
           ? 'Auto: Delivery Order fully covers this SO — goods shipped out (delivered follows on the actual-delivery sweep)'
           : 'Auto: SO no longer fully shipped (DO cancelled / reduced, or goods returned) — released to re-ship';
       const generation = await advanceSoGeneration(sb, docNo, { status: target }, { status });
-      if (!generation.applied) continue;
+      if (!generation.applied) {
+        result.unsure.push(docNo);
+        continue;
+      }
+      if (target === 'DELIVERED') result.delivered.push(docNo);
       await sb.from('mfg_so_status_changes').insert({
         ...(soCompanyId != null ? { company_id: soCompanyId } : {}),
         doc_no: docNo, from_status: status, to_status: target,
@@ -339,7 +355,10 @@ export async function syncSoDeliveredFromDo(
          later, when the daily local sweep (deliverDueShippedOrders) or, for East
          Malaysia, the sheet sync flips SHIPPED -> DELIVERED. */
       if (target === 'DELIVERED' || partDelivered) await invoiceIfDue();
-    } catch {
+    } catch (e) {
+      console.error(`[so-delivery-sync] ${docNo} was not checked:`, e instanceof Error ? e.message : e);
+      result.unsure.push(docNo);
     }
   }
+  return result;
 }

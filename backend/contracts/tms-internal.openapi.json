@@ -471,7 +471,7 @@
       "post": {
         "operationId": "markPostageDelivered",
         "summary": "6. Postage delivered",
-        "description": "IN_TRANSIT to DELIVERED, delivered_at = deliveredAt, then the SO check. From LOADED (Confirmed) or DRAFT: does endpoint 5's work first, customer email included, with dispatched_at = deliveredAt. From DELIVERED: alreadyDone true. From CANCELLED: 409 wrong_status.",
+        "description": "IN_TRANSIT to DELIVERED, delivered_at = deliveredAt, then the SO check. From LOADED (Confirmed) or DRAFT: does endpoint 5's work first, customer email included, with dispatched_at = deliveredAt; without courier_tracking_no a DRAFT is 409 wrong_status. soDelivered is true when this call made an SO with goods in the parcel Delivered; an SO with a lorry DO or another parcel still out stays Shipped. From DELIVERED: alreadyDone true, and the SO check runs again. From CANCELLED: 409 wrong_status. 503 not_moved: nothing changed. 503 so_not_checked: the DO is Delivered but the SO check failed. The TMS asks again after both.",
         "tags": [
           "Delivery orders"
         ],

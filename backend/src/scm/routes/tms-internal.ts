@@ -12,6 +12,7 @@ import { repeatedPostageDrafts } from '../lib/tms-postage-repeat';
 import { checkDoStockAvailability, finishDoShips, loadSoHeaderForConversion, resolveShipCommitments, returnDoRacksOnCancel, reverseInventoryCore, shipDoInTx } from './delivery-orders-mfg';
 import { confirmPostageDos, parseConfirmPostage } from '../lib/tms-postage-confirm';
 import { markPostagePickedUp, parsePickedUp } from '../lib/tms-postage-picked-up';
+import { markPostageDelivered, parseDelivered } from '../lib/tms-postage-delivered';
 import { cancelPostageDo, parseCancel } from '../lib/tms-postage-cancel';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { maybeSendDeliveryOrderEmail } from '../lib/do-email';
@@ -173,6 +174,24 @@ tmsInternal.post('/delivery-orders/:doId/picked-up', async (c) => {
     rules: { shipInTx: shipDoInTx, finishShips: finishDoShips },
     emailCustomer: (sb, id) => maybeSendDeliveryOrderEmail(sb, c.env, id),
   }, doId, parsed.pickedUpAt);
+  return done.ok ? c.json(done.result) : tmsError(c, done.status, done.error, done.message);
+});
+
+tmsInternal.post('/delivery-orders/:doId/delivered', async (c) => {
+  const doId = c.req.param('doId').toLowerCase();
+  if (!isUuid(doId)) return tmsError(c, 400, 'invalid_body', 'The DO id is not a UUID');
+  const parsed = parseDelivered(jsonOf(await c.req.text()));
+  if (!parsed.ok) return tmsError(c, 400, 'invalid_body', parsed.message);
+  const url = resolveDatabaseUrl(c.env);
+  if (!url) return tmsError(c, 503, 'database_unavailable', 'The database is not available. Nothing was changed');
+  const done = await markPostageDelivered({
+    sb: getSupabaseService(c.env),
+    runTx: stockTxOver(getSql(url)),
+    companyId: c.get('companyId'),
+    actor: c.get('actor'),
+    rules: { shipInTx: shipDoInTx, finishShips: finishDoShips },
+    emailCustomer: (sb, id) => maybeSendDeliveryOrderEmail(sb, c.env, id),
+  }, doId, parsed.deliveredAt);
   return done.ok ? c.json(done.result) : tmsError(c, done.status, done.error, done.message);
 });
 

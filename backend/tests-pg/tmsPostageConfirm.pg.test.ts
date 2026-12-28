@@ -9,6 +9,7 @@ import { stockTxOver } from '../src/scm/lib/stock-post-tx';
 import { savedDoLockRefusal } from '../src/scm/lib/postage-goods-lock';
 import { confirmPostageDos, type ConfirmPostageDeps } from '../src/scm/lib/tms-postage-confirm';
 import { cancelPostageDo } from '../src/scm/lib/tms-postage-cancel';
+import { markPostageDelivered } from '../src/scm/lib/tms-postage-delivered';
 import { markPostagePickedUp } from '../src/scm/lib/tms-postage-picked-up';
 import { returnDoRacksOnCancel, reverseInventoryCore, shipDoInTx } from '../src/scm/routes/delivery-orders-mfg';
 import { autocommitClient } from './lib/autocommit-client';
@@ -60,7 +61,7 @@ describePg('confirmPostageDos on Postgres', () => {
       CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, status text, on_hold boolean NOT NULL DEFAULT false);
       CREATE TABLE scm.mfg_sales_order_items (id uuid PRIMARY KEY, company_id bigint, doc_no text, item_code text, item_group text, qty integer NOT NULL, cancelled boolean DEFAULT false, warehouse_id uuid, allocated_batch_no text);
       CREATE TABLE scm.delivery_orders (id uuid PRIMARY KEY, do_number text, company_id bigint, status text NOT NULL, on_hold boolean NOT NULL DEFAULT false, delivery_type text, so_doc_no text, warehouse_id uuid, courier_tracking_no text, courier_order_ref text, courier_status text,
-        is_dropship boolean DEFAULT false, migrated_no_stock boolean DEFAULT false, updated_at timestamptz, dispatched_at timestamptz, delivered_at timestamptz);
+        is_dropship boolean DEFAULT false, migrated_no_stock boolean DEFAULT false, updated_at timestamptz, dispatched_at timestamptz, delivered_at timestamptz, customer_delivered_date date);
       CREATE TABLE scm.delivery_order_items (id uuid PRIMARY KEY, delivery_order_id uuid, company_id bigint, so_item_id uuid, item_code text, item_group text, description text, qty integer, variants jsonb, rack_id uuid, committed_po_batch_no text, shipped_from jsonb);
       CREATE TABLE scm.delivery_returns (id uuid PRIMARY KEY, status text, delivery_order_id uuid);
       CREATE TABLE scm.delivery_return_items (id uuid PRIMARY KEY, delivery_return_id uuid, do_item_id uuid, qty_returned integer);
@@ -208,6 +209,42 @@ describePg('confirmPostageDos on Postgres', () => {
       await confirmPostageDos(deps(), [id(10)]);
       expect(await pickedUp(11)).toMatchObject({ ok: false, status: 503, error: 'not_moved' });
       expect([await statuses(), await units(), await outs()]).toEqual([['LOADED', 'DRAFT'], 7, 1]);
+    });
+  });
+
+  describe('endpoint 6, the parcel reached the customer', () => {
+    const AT = '2026-12-24T16:40:00.000Z';
+    const PICKED = '2026-12-22T03:15:00.000Z';
+    const tms = () => ({ ...deps(), emailCustomer: async () => null });
+    const delivered = (n: number) => markPostageDelivered(tms(), id(n), AT);
+    const row = async () => (await sql`SELECT status, dispatched_at::text, delivered_at::text, customer_delivered_date::text AS day FROM scm.delivery_orders WHERE id = ${id(10)}`)[0]!;
+
+    test('collected, then delivered twice: both times and the Malaysian day on file, one history row', async () => {
+      await stock(5);
+      await addDo(10, 1, 1);
+      await confirmPostageDos(deps(), [id(10)]);
+      await markPostagePickedUp(tms(), id(10), PICKED);
+      await delivered(10);
+      await delivered(10);
+      expect(await row()).toMatchObject({ status: 'DELIVERED', day: '2026-12-25' });
+      expect(await outs()).toBe(1);
+      expect(Number((await sql`SELECT count(*) AS n FROM scm.entity_audit_log WHERE status_snapshot = 'DELIVERED'`)[0]!.n)).toBe(1);
+    });
+
+    test('still a draft: Delivered and stock out in one step', async () => {
+      await stock(5);
+      await addDo(10, 1, 1);
+      await delivered(10);
+      expect(await row()).toMatchObject({ status: 'DELIVERED' });
+      expect([await outs(), await units()]).toEqual([1, 4]);
+    });
+
+    test('collected and delivered at the same moment, still a draft: Delivered in the end, stock out once', async () => {
+      await stock(5);
+      await addDo(10, 1, 1);
+      await Promise.all([delivered(10), markPostagePickedUp(tms(), id(10), PICKED)]);
+      expect(await row()).toMatchObject({ status: 'DELIVERED' });
+      expect([await outs(), await units()]).toEqual([1, 4]);
     });
   });
 
