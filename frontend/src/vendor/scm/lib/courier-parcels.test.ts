@@ -32,7 +32,7 @@ describe('parcelsPath', () => {
 
 describe('courierTabOf', () => {
   it('opens the first tab for an unknown name', () => {
-    expect(courierTabOf('nope')).toBe('created');
+    expect(courierTabOf('nope')).toBe('ready');
     expect(courierTabOf('pickup-failed')).toBe('pickup-failed');
   });
 });
@@ -94,11 +94,11 @@ describe('statusSummary', () => {
 describe('fetchAllParcels', () => {
   it('reads every page, and a parcel that moved between pages counts once', async () => {
     send.mockResolvedValueOnce(page(1, 3, ['a', 'b'])).mockResolvedValueOnce(page(2, 3, ['b', 'c']));
-    expect((await fetchAllParcels('all', '')).map((p) => p.doId)).toEqual(['a', 'b', 'c']);
+    expect((await fetchAllParcels('all', '', null)).map((p) => p.doId)).toEqual(['a', 'b', 'c']);
     expect(send).toHaveBeenCalledTimes(2);
   });
   it('stops at an empty page even when the total says there is more', async () => {
     send.mockResolvedValueOnce(page(1, 9, ['a', 'b'])).mockResolvedValueOnce(page(2, 9, []));
-    expect(await fetchAllParcels('all', '')).toHaveLength(2);
+    expect(await fetchAllParcels('all', '', null)).toHaveLength(2);
   });
 });

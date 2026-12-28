@@ -5,6 +5,8 @@ import {
   COURIER_EMPTY, COURIER_TABS, PICKUP_FAILED_HELP, SO_NUMBERS_INCOMPLETE, otherSos, pageCount, parcelFee, parcelIsRed, parcelPill, parcelPlace,
   parcelsWord, parcelWeight, shipTo, slotText, useCourierParcels, type CourierTab, type Parcel, type ParcelTone, type SalesOrderParcels,
 } from '../vendor/scm/lib/courier-parcels';
+import { canFinishNow, useBooking, useReadyTab, type Booking } from '../vendor/scm/lib/courier-booking';
+import { MobileBookingResult, MobileSpxReady } from './MobileSpxOrders';
 import './mobile.css';
 
 const TONE: Record<ParcelTone, { background: string; color: string }> = {
@@ -20,7 +22,7 @@ const PANEL = { border: '1px solid var(--line)', borderRadius: 10, padding: 11, 
 
 const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : 'The parcels could not be loaded.');
 
-function ParcelCard({ p, soNumber, onOpenDo }: { p: Parcel; soNumber: string | null; onOpenDo: (id: string) => void }) {
+function ParcelCard({ p, soNumber, onOpenDo, booking }: { p: Parcel; soNumber: string | null; onOpenDo: (id: string) => void; booking: Booking | null }) {
   const pill = parcelPill(p);
   const fee = parcelFee(p);
   const weight = parcelWeight(p);
@@ -41,6 +43,7 @@ function ParcelCard({ p, soNumber, onOpenDo }: { p: Parcel; soNumber: string | n
       </div>
       {p.statusAt && <div style={{ fontSize: 11.5, color: 'var(--mut)' }}>{fmtDateTime(p.statusAt)}</div>}
       {p.lastError && <div style={{ fontSize: 12.5, color: RED, margin: '4px 0' }}>{p.lastError.message}</div>}
+      {booking && canFinishNow(p) && <button type="button" style={{ ...LINK, minHeight: 32 }} disabled={booking.busy} onClick={() => booking.tryAgainNow([p.doId])}>Try again now</button>}
       {others.length > 0 && <div style={{ fontSize: 12, color: 'var(--mut)' }}>With {others.join(', ')}</div>}
       <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '3px 12px', margin: '6px 0 0', fontSize: 12.5 }}>
         {facts.map(([label, value, red]) => (
@@ -54,7 +57,7 @@ function ParcelCard({ p, soNumber, onOpenDo }: { p: Parcel; soNumber: string | n
   );
 }
 
-function SoCard({ so, onOpenSo, onOpenDo }: { so: SalesOrderParcels; onOpenSo: (docNo: string) => void; onOpenDo: (id: string) => void }) {
+function SoCard({ so, onOpenSo, onOpenDo, booking }: { so: SalesOrderParcels; booking: Booking | null; onOpenSo: (docNo: string) => void; onOpenDo: (id: string) => void }) {
   const first = so.parcels[0]!;
   return (
     <section style={{ border: '1px solid var(--line)', borderRadius: 12, background: 'var(--card)', padding: '11px 12px 2px', marginBottom: 10 }}>
@@ -64,20 +67,23 @@ function SoCard({ so, onOpenSo, onOpenDo }: { so: SalesOrderParcels; onOpenSo: (
       </div>
       <div style={{ fontSize: 14, fontWeight: 700 }}>{first.customerName}</div>
       <div style={{ fontSize: 12, color: 'var(--mut)', marginBottom: 8 }}>{shipTo(first)}</div>
-      {so.parcels.map((p) => <ParcelCard key={p.doId} p={p} soNumber={so.soNumber} onOpenDo={onOpenDo} />)}
+      {so.parcels.map((p) => <ParcelCard key={p.doId} p={p} soNumber={so.soNumber} onOpenDo={onOpenDo} booking={booking} />)}
     </section>
   );
 }
 
 /** Courier Shipment on a phone: the twin of pages/scm-v2/CourierShipment.tsx, with the same list and words as cards. */
-export function MobileCourierShipment({ tab, onTab, onBack, onOpenSo, onOpenDo }: {
-  tab: CourierTab; onTab: (tab: CourierTab) => void; onBack: () => void; onOpenSo: (docNo: string) => void; onOpenDo: (id: string) => void;
+export function MobileCourierShipment({ tab, job, canBook, onView, onBack, onOpenSo, onOpenDo }: {
+  tab: CourierTab; job: string | null; canBook: boolean; onView: (tab: CourierTab, job: string | null) => void; onBack: () => void; onOpenSo: (docNo: string) => void; onOpenDo: (id: string) => void;
 }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const { requestTerm } = useDebouncedSearchTerm(search);
   const { list, counts, pageGone } = useCourierParcels({ tab, search: requestTerm, page });
   const { data } = list;
+  const ready = useReadyTab(requestTerm);
+  const booking = useBooking(job, (id) => onView(tab, id), () => { if (tab === 'ready') onView('created', job); });
+  const count = (t: CourierTab) => (t === 'ready' ? ready.count : counts[t]);
   const pages = data ? pageCount(data) : 1;
   useEffect(() => { if (pageGone) setPage(1); }, [pageGone]);
   return (
@@ -96,13 +102,15 @@ export function MobileCourierShipment({ tab, onTab, onBack, onOpenSo, onOpenDo }
         </div>
         <div className="chips" style={{ marginTop: 10 }}>
           {COURIER_TABS.map((t) => (
-            <button key={t.value} type="button" aria-pressed={t.value === tab} className={t.value === tab ? 'chip on' : 'chip'} onClick={() => { onTab(t.value); setPage(1); }}>
-              {counts[t.value] ? `${t.label} (${counts[t.value]})` : t.label}
+            <button key={t.value} type="button" aria-pressed={t.value === tab} className={t.value === tab ? 'chip on' : 'chip'} onClick={() => { onView(t.value, job); setPage(1); }}>
+              {count(t.value) ? `${t.label} (${count(t.value)})` : t.label}
             </button>
           ))}
         </div>
       </header>
       <div className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 40 }}>
+        <MobileBookingResult booking={booking} />
+        {tab === 'ready' && <MobileSpxReady tab={ready} search={requestTerm} booking={booking} canBook={canBook} onOpenSo={onOpenSo} onOpenDo={onOpenDo} />}
         {tab === 'pickup-failed' && <div style={{ ...PANEL, color: RED }}><b>SPX could not collect these parcels.</b> {PICKUP_FAILED_HELP}</div>}
         {data && !data.soNumbersComplete && (
           <div style={PANEL}>{SO_NUMBERS_INCOMPLETE} <button type="button" style={LINK} onClick={() => void list.refetch()}>Load again</button></div>
@@ -110,12 +118,12 @@ export function MobileCourierShipment({ tab, onTab, onBack, onOpenSo, onOpenDo }
         {list.isError && (
           <div role="alert" style={{ ...PANEL, color: RED }}><b>The parcels could not be loaded.</b> {reasonOf(list.error)} <button type="button" style={LINK} onClick={() => void list.refetch()}>Try again</button></div>
         )}
-        {list.isPending && <div style={{ fontSize: 12, color: 'var(--mut)' }}>Loading parcels...</div>}
+        {tab !== 'ready' && list.isPending && <div style={{ fontSize: 12, color: 'var(--mut)' }}>Loading parcels...</div>}
         {data && data.salesOrders.length === 0 && <div style={{ fontSize: 12, color: 'var(--mut)' }}>{search ? 'No parcel matches this search.' : COURIER_EMPTY[tab]}</div>}
         <div style={{ opacity: list.isPlaceholderData ? 0.6 : 1 }}>
-          {data?.salesOrders.map((so) => <SoCard key={so.soNumber ?? so.parcels[0]!.doId} so={so} onOpenSo={onOpenSo} onOpenDo={onOpenDo} />)}
+          {data?.salesOrders.map((so) => <SoCard key={so.soNumber ?? so.parcels[0]!.doId} so={so} onOpenSo={onOpenSo} onOpenDo={onOpenDo} booking={canBook ? booking : null} />)}
         </div>
-        {(pages > 1 || page > 1) && (
+        {tab !== 'ready' && (pages > 1 || page > 1) && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 10, fontSize: 12 }}>
             <button type="button" className="btn-ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
             <span>{page} of {pages}</span>

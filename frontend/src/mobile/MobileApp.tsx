@@ -3,7 +3,7 @@ import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { canOperateDeliveryOrders, canDriverCompleteDelivery, canOperateSalesInvoices, canOperateGoodsReceipts, canOperatePurchaseOrders, canViewFairReport, isSalesDirectorUser, canChangeProjectCreators } from "../auth/salesAccess";
+import { canOperateDeliveryOrders, canDriverCompleteDelivery, canOperateSalesInvoices, canOperateGoodsReceipts, canOperatePurchaseOrders, canViewFairReport, isSalesDirectorUser, canChangeProjectCreators, canManageCourier } from "../auth/salesAccess";
 import { memberEditFormFor, memberInviteFormFor } from "./member-invite-form";
 import { supplierFormFor } from "./supplier-form";
 import { capability, type CapabilityKey } from "../auth/capabilities";
@@ -107,7 +107,7 @@ type Screen =
   | { t: "venture-portal-feed" }
   | { t: "change-log" }
   | { t: "driver-problems"; view?: "open" | "done" }
-  | { t: "courier-shipment"; tab: CourierTab }
+  | { t: "courier-shipment"; tab: CourierTab; job: string | null }
   | { t: "new-so"; mode: "new" | "edit" | "edit-draft"; docNo?: string; scanPrefill?: MobileScanPrefill; addLine?: boolean; convertFrom?: MobileConvertPrefill; loaner?: { kind: "cn" | "co"; key: string } }
   | { t: "scan" }
   | { t: "scan-pi" }
@@ -164,7 +164,7 @@ export function destinationScreen(to: string, label: string): DestinationTarget 
   if (path === "/venture-portal-feed") return { t: "venture-portal-feed" };
   if (path === "/change-log") return { t: "change-log" };
   if (path === "/scm/driver-problems") return { t: "driver-problems" };
-  if (path === "/scm/courier-shipment") return { t: "courier-shipment", tab: "created" };
+  if (path === "/scm/courier-shipment") return { t: "courier-shipment", tab: "ready", job: null };
   if (path === "/scm/amendments") return { t: "amendments" };
   if (path === "/scm/po-amendments") return { t: "po-amendments" };
   if (path === "/assr") return { t: "service" };
@@ -673,7 +673,7 @@ function MobileAppInner() {
     overlay = !mayRead ? <TabLocked title="Venture Portal Feed" /> : <MobileVenturePortalFeed onBack={back} />;
   }
   else if (screen.t === "driver-problems") overlay = <MobileDriverProblems view={screen.view ?? "open"} onView={(view) => setScreen({ t: "driver-problems", view })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenCase={canService ? openCaseFrom("Delivery Problems") : null} />;
-  else if (screen.t === "courier-shipment") overlay = <MobileCourierShipment tab={screen.tab} onTab={(tab) => setScreen({ t: "courier-shipment", tab })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenDo={(id) => setScreen({ t: "module-detail", key: "delivery-orders-mfg", row: { id }, title: MODULE_CONFIGS["delivery-orders-mfg"].title, returnTo: screen })} />;
+  else if (screen.t === "courier-shipment") overlay = <MobileCourierShipment tab={screen.tab} job={screen.job} canBook={canManageCourier(user)} onView={(tab, job) => setScreen({ t: "courier-shipment", tab, job })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenDo={(id) => setScreen({ t: "module-detail", key: "delivery-orders-mfg", row: { id }, title: MODULE_CONFIGS["delivery-orders-mfg"].title, returnTo: screen })} />;
   else if (screen.t === "new-so") overlay = <MobileNewSO mode={screen.mode} docNo={screen.docNo} scanPrefill={screen.scanPrefill} convertFrom={screen.convertFrom} loaner={screen.loaner} openAddLine={screen.addLine === true} onBack={back} onSaved={(d) => setScreen({ t: "so-detail", docNo: d })} />;
   else if (screen.t === "scan") overlay = <MobileScan onBack={back} onDrafted={onScanDrafted} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
   else if (screen.t === "scan-pi") overlay = <MobileScanInvoice onBack={back} onOpenPi={() => setScreen({ t: "module", key: "purchase-invoices", title: "Purchase Invoices" })} />;

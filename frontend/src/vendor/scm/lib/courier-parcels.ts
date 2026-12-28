@@ -50,16 +50,17 @@ const TONES: Record<CourierStatus, ParcelTone> = {
   BOOKED: 'amber', PACKED: 'blue', IN_TRANSIT: 'blue', DELIVERING: 'blue', DELIVERED: 'green', PROBLEM: 'red', CANCELLED: 'grey',
 };
 
-export type CourierTab = 'created' | 'pickup-failed' | 'all';
+export type CourierTab = 'ready' | 'created' | 'pickup-failed' | 'all';
 
 export const COURIER_TABS: ReadonlyArray<{ value: CourierTab; label: string; statuses: readonly ParcelStatusFilter[] }> = [
+  { value: 'ready', label: 'Address confirmed', statuses: ['NOT_BOOKED'] },
   { value: 'created', label: 'SPX order created', statuses: (Object.keys(TONES) as CourierStatus[]).filter((s) => s !== 'CANCELLED') },
   { value: 'pickup-failed', label: 'Pickup failed', statuses: ['PICKUP_FAILED'] },
   { value: 'all', label: 'All', statuses: [] },
 ];
 
 export const courierTabOf = (value: string | null): CourierTab =>
-  COURIER_TABS.find((t) => t.value === value)?.value ?? 'created';
+  COURIER_TABS.find((t) => t.value === value)?.value ?? 'ready';
 
 export type ParcelQuery = { tab: CourierTab; search: string; page: number };
 
@@ -86,27 +87,31 @@ const listOptions = (query: ParcelQuery) => ({
   retry: retryUnlessClientError,
 });
 
+const PAGED_TABS = COURIER_TABS.filter((t) => t.value !== 'ready');
+
 /**
- * The open tab's page, with the number of SOs in every tab for the same search. While another page or search of the
+ * The open tab's page, with the number of SOs in every tab for the same search. "Address confirmed" has no pages and is
+ * counted by `useReadyTab`. While another page or search of the
  * same tab loads, the rows before it stay. `pageGone`: the list got shorter, and the page asked for is past its end.
  */
 export function useCourierParcels(open: ParcelQuery) {
   const list = useQuery<ParcelList>({
     ...listOptions(open),
+    enabled: open.tab !== 'ready',
     placeholderData: (before, query) => (query?.queryKey[1] === open.tab ? before : undefined),
     refetchInterval: 60_000,
   });
-  const firstPages = useQueries({ queries: COURIER_TABS.map((t) => listOptions({ tab: t.value, search: open.search, page: 1 })) });
-  const counts = Object.fromEntries(COURIER_TABS.map((t, i) => [t.value, firstPages[i]!.data?.totalSalesOrders ?? null])) as Record<CourierTab, number | null>;
+  const firstPages = useQueries({ queries: PAGED_TABS.map((t) => listOptions({ tab: t.value, search: open.search, page: 1 })) });
+  const counts = Object.fromEntries(PAGED_TABS.map((t, i) => [t.value, firstPages[i]!.data?.totalSalesOrders ?? null])) as Record<Exclude<CourierTab, 'ready'>, number | null>;
   const pageGone = list.data !== undefined && !list.isPlaceholderData && open.page > pageCount(list.data);
   return { list, counts, pageGone };
 }
 
-/** Every parcel of a tab and search, page by page, for the export. */
-export async function fetchAllParcels(tab: CourierTab, search: string): Promise<Parcel[]> {
+/** Every parcel of a tab and search, page by page. */
+export async function fetchAllParcels(tab: CourierTab, search: string, signal: AbortSignal | null): Promise<Parcel[]> {
   const parcels = new Map<string, Parcel>();
   for (let page = 1; ; page += 1) {
-    const list = await fetchParcels({ tab, search, page }, null);
+    const list = await fetchParcels({ tab, search, page }, signal);
     for (const p of list.salesOrders.flatMap((s) => s.parcels)) parcels.set(p.doId, p);
     if (list.salesOrders.length === 0 || page * list.pageSize >= list.totalSalesOrders) return [...parcels.values()];
   }
@@ -175,5 +180,6 @@ export const pageCount = (list: Pick<ParcelList, 'totalSalesOrders' | 'pageSize'
 export const PICKUP_FAILED_HELP = 'When SPX tries again and picks a parcel up, it moves to In Transit by itself. After 2 failed pickups, contact the SPX account manager.';
 export const SO_NUMBERS_INCOMPLETE = 'The ERP did not answer in time, so a parcel with goods of several SOs may show only one of them.';
 export const COURIER_EMPTY: Record<CourierTab, string> = {
+  ready: 'No SO can go by courier now. An SO is listed here when only accessories are left to deliver and all of them are in stock.',
   created: 'No parcels with an SPX order yet.', 'pickup-failed': 'No failed pickups.', all: 'No parcels yet.',
 };

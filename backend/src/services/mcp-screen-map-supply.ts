@@ -1254,13 +1254,15 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
   {
     path: "/scm/courier-shipment",
     title: "Courier Shipment",
-    purpose: "Accessories parcels sent by courier (SPX), grouped by sales order: tracking number, courier status, pickup slot, weight, and the fee estimated and charged. Red rows need action.",
+    purpose: "Send accessories by courier (SPX): tick SOs, make parcels, pick the pickup slot and book. Then the parcels by sales order: tracking number, courier status, pickup slot, weight, and the fee estimated and charged. Red rows need action.",
     sidebar: `${SB_TR} > Courier Shipment`,
     gate: { kind: "scm", area: "scm.sales.delivery" },
     keywords: ["courier", "SPX", "parcel", "postage", "tracking number", "pickup failed", "快递", "包裹", "bungkusan", "kurier"],
     sections: [],
-    tabs: ["SPX order created", "Pickup failed", "All"],
+    tabs: ["Address confirmed", "SPX order created", "Pickup failed", "All"],
     actions: [
+      act("Create SPX Orders", "button", "For the ticked SOs: check the parcels, weight and pickup slot, make one draft postage DO per parcel and book SPX.", "Delivery Orders edit access (scm.sales.delivery)"),
+      act("Retry", "button", "Books SPX again for a draft postage DO that has no SPX order.", "Delivery Orders edit access (scm.sales.delivery)"),
       act("Export", "button", "Downloads every parcel of the open tab and search as a CSV file.", "Delivery Orders view access (scm.sales.delivery)"),
     ],
     detail: "basic",
