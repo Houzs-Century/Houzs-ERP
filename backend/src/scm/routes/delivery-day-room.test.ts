@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 const execute = vi.fn();
 vi.mock('../../db/client', () => ({ getDb: () => ({ execute }) }));
 
+import type { Env, Variables } from '../env';
 import { dayRoomHandler, lorryDaysOff, setsByDoc } from './delivery-day-room';
 
 const BALAKONG = '11111111-1111-4111-8111-111111111111';
@@ -25,7 +26,7 @@ function fakeDb(tables: Record<string, Row[]>, failing: string | null) {
 
 function ask(body: unknown, tables: Record<string, Row[]>, opts: { allowed: number[]; failing: string | null }) {
   const db = fakeDb(tables, opts.failing);
-  const app = new Hono();
+  const app = new Hono<{ Bindings: Env; Variables: Variables }>();
   app.use('*', async (c, next) => {
     const set = c.set as unknown as (k: string, v: unknown) => void;
     set.call(c, 'supabase', db.sb);
