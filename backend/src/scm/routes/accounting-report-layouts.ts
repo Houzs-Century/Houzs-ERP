@@ -95,9 +95,12 @@ async function loadEstimateLines(sb: Sb, ids: number[]): Promise<{ ok: true; lin
   return { ok: true, lines: [...byKey.values()] };
 }
 
+/** `asOf`: when the layout was saved; for the chart's own, which nobody saved, when it was read. A report carries it with its
+    laid tree, so a page holding a later layout (a line dragged since) lays the report again itself. */
 export type ResolvedLayout = {
   stored: boolean;
   layout: Layout;
+  asOf: string;
   updatedAt: string | null;
   updatedBy: string | null;
 };
@@ -115,12 +118,12 @@ export async function resolveLayout(sb: Sb, ids: number[], report: ReportKey): P
     const row = data as { tree: unknown; updated_at?: string | null; updated_by?: string | null };
     const checked = validateLayout(report, row.tree);
     if (checked.ok) {
-      return { ok: true, stored: true, layout: checked.layout, updatedAt: row.updated_at ?? null, updatedBy: row.updated_by ?? null };
+      return { ok: true, stored: true, layout: checked.layout, asOf: row.updated_at ?? new Date().toISOString(), updatedAt: row.updated_at ?? null, updatedBy: row.updated_by ?? null };
     }
   }
   const union = await loadChartUnion(sb, ids);
   if (!union.ok) return union;
-  return { ok: true, stored: false, layout: defaultLayout(report, union.accounts), updatedAt: null, updatedBy: null };
+  return { ok: true, stored: false, layout: defaultLayout(report, union.accounts), asOf: new Date().toISOString(), updatedAt: null, updatedBy: null };
 }
 
 const reportOf = (c: Ctx): ReportKey | null => {

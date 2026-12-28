@@ -241,6 +241,15 @@ describe('Receipts & Payments — columns per money account, rows in the owner\'
     expect(res.status).toBe(400);
   });
 
+  test('it says when the layout it is laid on was saved (owner 2026-12-28)', async () => {
+    const sb = world();
+    sb.tables.acc_report_layouts!.push({ report: 'rp', updated_at: '2026-09-14T10:00:00Z', updated_by: 'T', tree: { version: 1, blocks: { accounts: [
+      { kind: 'category', id: 'cf:in', label: 'Cash in', flow: 'in', children: [{ kind: 'account', code: '300-0000', flow: 'in' }] },
+    ] } } });
+    const r = await fetchReport(harness(sb), 'from=2026-07-01&to=2026-07-31') as Report & { layout: { stored: boolean; asOf: string } };
+    expect(r.layout).toMatchObject({ stored: true, asOf: '2026-09-14T10:00:00Z' });
+  });
+
   /* The rows on the report's tree (docs/bugs/0912): the chart's own — one
      section layer over the codes. What is pinned: a coded row sits where
      its code sits with its figure per column, a category sums per column; a

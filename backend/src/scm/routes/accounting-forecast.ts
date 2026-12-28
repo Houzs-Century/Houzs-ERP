@@ -393,7 +393,7 @@ export const forecastGetHandler = async (c: Ctx): Promise<Response> => {
     past: onListed(typedPast.past, read.accounts),
     auto: read.auto,
     accounts: read.accounts,
-    layout: { stored: laid.stored, asOf: laid.updatedAt ?? new Date().toISOString(), blocks: laid.layout.blocks },
+    layout: { stored: laid.stored, asOf: laid.asOf, blocks: laid.layout.blocks },
     supplierList: forecastSuppliersOf(master.rows, bills.rows, read.accounts),
     purchases: supplierPurchases(master.rows, bills.rows, read.accounts, averageWindow(today).months),
     sellsAtFairs: sells.sellsAtFairs,

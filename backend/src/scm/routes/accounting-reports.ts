@@ -328,7 +328,7 @@ export type PnlReport = {
   from: string; to: string;
   tradingIncome: ReportLine[]; costOfSales: ReportLine[]; otherIncome: ReportLine[]; expenses: ReportLine[]; taxation: ReportLine[];
   stock: { closingProvisional: boolean; asOf: string };
-  layout: { stored: boolean; baseSen: number | null; tradingIncome: LaidNode[]; costOfSales: LaidNode[]; otherIncome: LaidNode[]; expenses: LaidNode[]; taxation: LaidNode[] };
+  layout: { stored: boolean; asOf: string; baseSen: number | null; tradingIncome: LaidNode[]; costOfSales: LaidNode[]; otherIncome: LaidNode[]; expenses: LaidNode[]; taxation: LaidNode[] };
   totals: PnlTotals;
   estimates: PnlEstimate[];
 };
@@ -434,6 +434,7 @@ export async function buildPnl(src: ReportSources, companyId: number, from: stri
       stock: { closingProvisional: stock.closingProvisional, asOf: to },
       layout: {
         stored: laid.stored,
+        asOf: laid.asOf,
         baseSen,
         tradingIncome: onTree('tradingIncome', tradingIncome),
         costOfSales: onTree('costOfSales', costOfSales),
@@ -476,7 +477,7 @@ export type BalanceSheetReport = {
   asOf: string;
   assets: ReportLine[]; liabilities: ReportLine[]; equity: ReportLine[];
   stock: { closingProvisional: boolean; asOf: string };
-  layout: { stored: boolean; baseSen: number | null; assets: LaidNode[]; liabilities: LaidNode[]; equity: LaidNode[] };
+  layout: { stored: boolean; asOf: string; baseSen: number | null; assets: LaidNode[]; liabilities: LaidNode[]; equity: LaidNode[] };
   totals: { assetsSen: number; liabilitiesSen: number; equitySen: number; earningsSen: number; checkSen: number };
 };
 
@@ -525,6 +526,7 @@ export async function buildBalanceSheet(src: ReportSources, companyId: number, a
       stock: { closingProvisional: stock.closingProvisional, asOf },
       layout: {
         stored: laid.stored,
+        asOf: laid.asOf,
         baseSen,
         assets: onTree('assets', assets),
         liabilities: onTree('liabilities', liabilities),
