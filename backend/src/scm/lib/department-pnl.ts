@@ -44,7 +44,7 @@
 
 import type { RegionCode } from './logistics-cost';
 import { incomeRowOf, monthNamed, type BillLine, type IncomeRow, type Leg } from './logistics-pnl';
-import { layOutBlock, type LaidLine, type LaidNode, type LayoutItem } from '../../acc/report-layout';
+import { layOutWithFigures, type LaidLine, type LaidNode, type LayoutItem } from '../../acc/report-layout';
 import type { DeptBasis, MonthCharges } from './department-charges';
 import { betweenCells, columnPart, type BetweenRow, type DeptColumn } from './department-columns';
 import { fmtMoneySen } from '../shared/format';
@@ -732,6 +732,13 @@ export const byMonthOf = (xs: ReadonlyArray<{ cells?: Record<string, number> }>)
   return out;
 };
 
+const fromOrders = (f: LaidNode): boolean => f.id.startsWith('order:');
+/** A block on the P&L's tree (`items`): its accounts and its supplier rebates where the tree places them, then the orders'
+    product groups, which it has no place for. */
+export const laidBlock = (items: readonly LayoutItem[] | undefined, lines: LaidLine[], figures: readonly LaidNode[], companyId: number): LaidNode[] => [
+  ...layOutWithFigures([...(items ?? [])], lines, figures.filter((f) => !fromOrders(f)), companyId), ...figures.filter(fromOrders),
+];
+
 /** One column's own P&L laid on the P&L's tree, month by month: its blocks, the charges
     between departments, its profit — the same figures All adds up for its column. */
 export function buildDeptView(input: DeptLinesInput & {
@@ -741,7 +748,7 @@ export function buildDeptView(input: DeptLinesInput & {
   const tree = {} as Record<PnlBlock, LaidNode[]>;
   for (const { block } of PNL_BLOCKS) {
     const b = dl.blocks[block];
-    tree[block] = [...layOutBlock([...(input.layout[block] ?? [])] as LayoutItem[], b.lines, input.companyId, null), ...b.figures];
+    tree[block] = laidBlock(input.layout[block], b.lines, b.figures, input.companyId);
   }
   const perMonth = viewMonths(dl, input.months, input.base);
   return { dept: input.dept, basis: input.basis, months: [...input.months], perMonth, tree, between: dl.between, orders: dl.orders, estimated: dl.estimated };

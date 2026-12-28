@@ -385,26 +385,18 @@ export const splitOf = (amountSen: number, to: SplitTo | undefined, split: CashS
   return { settlementSen, depositSen: amountSen - settlementSen };
 };
 
-/**
- * Lay one block's lines (the flat, sectioned figures the report computed)
- * onto that block's tree for ONE company. A category prints only when
- * something under it did (a category with no figures never appears, as on
- * AutoCount's statements); a category this company unticked is skipped
- * with its subtree; every line the tree did not place — new code, moved
- * section, unticked category — goes under "Unassigned" at the foot, so the
- * block's total is always the sum of what is printed. A code that carries
- * several rows (a control account by party, a transfer) prints them all
- * where the code sits.
- */
-export function layOutBlock(items: LayoutItem[], lines: LaidLine[], companyId: number, baseSen: number | null): LaidNode[] {
-  const byCode = new Map<string, LaidLine[]>();
-  for (const l of lines) byCode.set(l.code, [...(byCode.get(l.code) ?? []), l]);
+type Leaf = { at: string; key: string; node: LaidNode };
+const leafOf = (l: LaidLine, baseSen: number | null): Leaf => ({ at: l.code, key: keyOf(l), node: laidLineNode(l, baseSen) });
+
+function layOutLeaves(items: LayoutItem[], leaves: readonly Leaf[], companyId: number, baseSen: number | null): LaidNode[] {
+  const byCode = new Map<string, Leaf[]>();
+  for (const l of leaves) byCode.set(l.at, [...(byCode.get(l.at) ?? []), l]);
   const placed = new Set<string>();
   const take = (code: string | undefined): LaidNode[] => {
     if (!code) return [];
-    const ls = (byCode.get(code) ?? []).filter((l) => !placed.has(keyOf(l)));
-    for (const l of ls) placed.add(keyOf(l));
-    return ls.map((l) => laidLineNode(l, baseSen));
+    const ls = (byCode.get(code) ?? []).filter((l) => !placed.has(l.key));
+    for (const l of ls) placed.add(l.key);
+    return ls.map((l) => l.node);
   };
   const walk = (list: LayoutItem[]): LaidNode[] => {
     const out: LaidNode[] = [];
@@ -427,10 +419,29 @@ export function layOutBlock(items: LayoutItem[], lines: LaidLine[], companyId: n
     return out;
   };
   const nodes = walk(items);
-  const rest = lines.filter((l) => !placed.has(keyOf(l))).map((l) => laidLineNode(l, baseSen));
+  const rest = leaves.filter((l) => !placed.has(l.key)).map((l) => l.node);
   if (rest.length > 0) nodes.push(groupNode('unassigned', 'unassigned', 'Unassigned', rest, baseSen));
   return nodes;
 }
+
+/**
+ * Lay one block's lines (the flat, sectioned figures the report computed)
+ * onto that block's tree for ONE company. A category prints only when
+ * something under it did (a category with no figures never appears, as on
+ * AutoCount's statements); a category this company unticked is skipped
+ * with its subtree; every line the tree did not place — new code, moved
+ * section, unticked category — goes under "Unassigned" at the foot, so the
+ * block's total is always the sum of what is printed. A code that carries
+ * several rows (a control account by party, a transfer) prints them all
+ * where the code sits.
+ */
+export const layOutBlock = (items: LayoutItem[], lines: LaidLine[], companyId: number, baseSen: number | null): LaidNode[] =>
+  layOutLeaves(items, lines.map((l) => leafOf(l, baseSen)), companyId, baseSen);
+
+/** The same with the block's figures that are no account's (a supplier's rebates, estimated): the tree places each by its id,
+    as an account by its code (owner 2026-12-28), an unplaced one under Unassigned like an account. */
+export const layOutWithFigures = (items: LayoutItem[], lines: LaidLine[], figures: readonly LaidNode[], companyId: number): LaidNode[] =>
+  layOutLeaves(items, [...lines.map((l) => leafOf(l, null)), ...figures.map((f): Leaf => ({ at: f.id, key: f.id, node: f }))], companyId, null);
 
 /** How deep a laid-out tree goes (1 = only top-level rows) — the L1..Ln buttons. */
 export const laidDepth = (nodes: LaidNode[]): number =>

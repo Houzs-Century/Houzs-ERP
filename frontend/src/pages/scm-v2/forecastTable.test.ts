@@ -1,7 +1,8 @@
 /* How the Forecast P&L's table is laid, for both its views (owner 2026-12-21), with made-up figures. Pinned: the months
    the dates keep, and the columns they make; a department the others pay has what they pay it on top and one that sells
    under its expenses, as its page on the Department P&L; All departments as the company P&L; a group of one line says its
-   total once; G&A's teams are under the payroll they are part of, not added to it again, and add up to it exactly. */
+   total once; G&A's teams are under the payroll they are part of, not added to it again, and add up to it exactly; a figure
+   that is no account's stands where the layout puts it, in its group's total (owner 2026-12-28). */
 import { describe, expect, test } from 'vitest';
 import type { ForecastAccount, ForecastTeam } from '../../vendor/shared/forecast-pnl';
 import type { MonthView } from './forecastPerformanceView';
@@ -20,7 +21,7 @@ const ACCOUNTS: ForecastAccount[] = [
   { code: '950-0000', name: 'TAXATION', section: 'TAXATION', type: 'EXPENSE' },
 ];
 const placed = (...codes: string[]) => codes.map((code) => ({ kind: 'account' as const, code }));
-const BLOCKS = forecastBlocks(ACCOUNTS, {
+const BLOCKS = forecastBlocks(ACCOUNTS, [], {
   tradingIncome: placed('500-0003'), costOfSales: placed('601-0003'), otherIncome: placed('599-0001'), taxation: placed('950-0000'),
   expenses: [{ kind: 'category', id: 'pay', label: 'Pay', children: placed('900-S001', '900-E001') }, { kind: 'category', id: 'office', label: 'Office', children: placed('900-W001') }],
 }, 1);
@@ -48,7 +49,7 @@ const rowsOf = (at: Partial<ForecastTablePart> & Pick<ForecastTablePart, 'views'
   const has = (code: string) => Object.values(at.views).some((v) => v?.lines.some((l) => l.code === code));
   const sen = (code: string) => (m: string) => at.views[m]?.lines.find((l) => l.code === code)?.amountSen ?? 0;
   return forecastTableRows({
-    dept: null, scopes, blocks: BLOCKS, showCodes: false, shows: has, line: (a) => figuresOver(scopes, sen(a.code), () => 100_000), apart: () => ({ first: [], last: [] }),
+    dept: null, scopes, blocks: BLOCKS, showCodes: false, shows: has, line: (a) => figuresOver(scopes, sen(a.code), () => 100_000), figure: () => null, apart: () => ({ first: [], last: [] }),
     teams: { list: [], usual: () => 0, detail: () => () => null, parts: () => ({}) }, source: { id: 'source', label: 'Where the sales come from', cells: {} }, averaged: 'an average',
     groupDetail: () => () => null, chargeDetail: () => () => null, ...at,
   });
@@ -108,6 +109,48 @@ describe('the rows', () => {
 
   test('what stands open for a line to show', () => {
     expect([groupsOver(BLOCKS, '900-E001'), groupsOver(BLOCKS, '500-0003'), groupsOver(BLOCKS, '999-9999')]).toEqual([['expenses', 'expenses:pay'], ['tradingIncome'], []]);
+  });
+});
+
+describe("a view's figure that is no account's", () => {
+  const [SPONSOR, SALES] = ['rebate:400-R001:sponsor', 'rebate:400-R001:sales'] as const;
+  const FIGURES = [{ id: SPONSOR, label: 'Sponsor rebate', block: 'otherIncome' as const }, { id: SALES, label: 'Sales rebate', block: 'otherIncome' as const }];
+  const onLayout = forecastBlocks(ACCOUNTS, FIGURES, { otherIncome: [{ kind: 'category', id: 'reb', label: 'Rebates', children: placed(SPONSOR, '599-0001') }] }, 1);
+  const view = (amounts: Record<string, number>, own: Record<string, number>): MonthView => {
+    const v = viewWith(amounts, 0);
+    const figures = FIGURES.filter((x) => x.id in own).map((x) => ({ ...x, amountSen: own[x.id]!, typed: null, systemSen: own[x.id]!, bp: null }));
+    return { ...v, figures, totals: { ...v.totals, otherIncomeSen: v.totals.otherIncomeSen + figures.reduce((s, x) => s + x.amountSen, 0) } };
+  };
+  const otherIncome = (blocks: ReturnType<typeof forecastBlocks>, v: MonthView): GridRow | undefined => {
+    const row = (id: string): GridRow | null => {
+      const x = v.figures.find((y) => y.id === id);
+      return x ? { id: `fig:${id}`, label: x.label, cells: { '2026-12': x.amountSen } } : null;
+    };
+    return rowsOf({ views: { '2026-12': v }, blocks, figure: row }).find((r) => r.id === 'otherIncome');
+  };
+
+  test('placed, it stands in its group and is in the group’s total; not placed, under Unassigned after the accounts', () => {
+    const v = view({ '599-0001': 1_000 }, { [SPONSOR]: 300, [SALES]: 40 });
+    const laid = otherIncome(onLayout, v)!;
+    expect(flat([laid])).toEqual(['Other income', '  Rebates', '    Sponsor rebate', '    RENT RECEIVED', '  = Total Rebates', '  Unassigned', '    Sales rebate', '= Total other income']);
+    expect([laid.kids![0]!.cells, laid.kids![1]!.cells, laid.cells]).toEqual([{ '2026-12': 1_300 }, { '2026-12': 40 }, { '2026-12': 1_340 }]);
+    const loose = otherIncome(forecastBlocks(ACCOUNTS, FIGURES, {}, 1), v)!;
+    expect(flat([loose])).toEqual(['Other income', '  Unassigned', '    RENT RECEIVED', '    Sponsor rebate', '    Sales rebate', '  = Total Unassigned', '= Total other income']);
+    expect(loose.cells).toEqual(laid.cells);
+  });
+
+  test('a group with a figure alone shows; with neither it does not; a group this company does not show gives it back to Unassigned', () => {
+    expect(flat([otherIncome(onLayout, view({}, { [SPONSOR]: 300 }))!])).toEqual(['Other income', '  Rebates', '    Sponsor rebate', '= Total other income']);
+    expect(otherIncome(onLayout, view({}, {}))).toBeUndefined();
+    const hidden = forecastBlocks(ACCOUNTS, FIGURES, { otherIncome: [{ kind: 'category', id: 'reb', label: 'Rebates', hiddenFor: [1], children: placed(SPONSOR) }] }, 1);
+    expect(flat([otherIncome(hidden, view({}, { [SPONSOR]: 300 }))!])).toEqual(['Other income', '  Unassigned', '    Sponsor rebate', '= Total other income']);
+  });
+
+  test('what stands open for it to show; the layout says it twice, it stands once; a figure of another block stays there', () => {
+    expect([groupsOver(onLayout, SPONSOR), groupsOver(onLayout, SALES)]).toEqual([['otherIncome', 'otherIncome:reb'], ['otherIncome', 'otherIncome:unassigned']]);
+    const [twice, elsewhere] = [placed(SPONSOR, SPONSOR), placed(SPONSOR)];
+    const blocks = forecastBlocks(ACCOUNTS, FIGURES, { otherIncome: twice, expenses: elsewhere }, 1);
+    expect(blocks.flatMap((b) => b.rows.filter((r) => r.kind === 'figure').map((r) => [b.key, r.id]))).toEqual([['otherIncome', SPONSOR], ['otherIncome', SALES]]);
   });
 });
 

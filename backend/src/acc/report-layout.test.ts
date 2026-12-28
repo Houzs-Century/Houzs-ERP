@@ -14,7 +14,7 @@
 
 import { describe, expect, test } from 'vitest';
 import {
-  REPORT_BLOCKS, cashFlowHomes, defaultLayout, isCashFlowTyped, laidDepth, laidLineNode, layOutBlock, layOutCashFlow, pctOf, upgradeCashFlowLayout, validateLayout,
+  REPORT_BLOCKS, cashFlowHomes, defaultLayout, isCashFlowTyped, laidDepth, laidLineNode, layOutBlock, layOutCashFlow, layOutWithFigures, pctOf, upgradeCashFlowLayout, validateLayout,
   type ChartAccount, type LaidLine, type LaidNode, type Layout, type LayoutCategory, type LayoutItem,
 } from './report-layout';
 
@@ -294,6 +294,35 @@ describe('layOutBlock — the period on the tree', () => {
     const n = laidLineNode({ code: 'ADV', key: 'ADV', name: 'Supplier advances (预付)', label: 'Supplier advances (预付)', amountSen: 30_000, cells: { '310-0010': 30_000 } }, 120_000);
     expect(n).toEqual({ kind: 'account', id: 'acc:ADV', label: 'Supplier advances (预付)', code: 'ADV', key: 'ADV', amountSen: 30_000, pct: 25, cells: { '310-0010': 30_000 }, children: [] });
     expect(laidLineNode({ code: '900-A001', name: 'ACCOUNTING FEE', amountSen: 1 }, null)).toMatchObject({ id: 'acc:900-A001', key: '900-A001', label: '900-A001 · ACCOUNTING FEE', pct: null });
+  });
+});
+
+describe("layOutWithFigures — a block's figures that are no account's beside its accounts (owner 2026-12-28)", () => {
+  const REBATE = 'rebate:400-R001:sales';
+  const figure = (id: string, amountSen: number): LaidNode => ({ kind: 'account', id, key: id, label: `Figure ${id}`, amountSen, pct: null, cells: { '2026-09': amountSen }, children: [] });
+  const line = (code: string, name: string, amountSen: number): LaidLine => ({ code, name, amountSen, cells: { '2026-09': amountSen } });
+  const lines = [line('590-0000', 'RENT RECEIVED', 500), line('591-0000', 'NOT PLACED', 40)];
+  const figures = [figure(REBATE, 900), figure('rebate:400-R001:display', 60)];
+  const rebates: LayoutItem[] = [{ kind: 'category', id: 'cat:reb', label: 'Rebates', children: [{ kind: 'account', code: REBATE }, { kind: 'account', code: '590-0000' }] }];
+
+  test('the tree places a figure by its id as an account by its code, its row as it was; its group counts it', () => {
+    const [group] = layOutWithFigures(rebates, lines, figures, 1);
+    expect(group).toMatchObject({ kind: 'category', label: 'Rebates', amountSen: 1_400, cells: { '2026-09': 1_400 } });
+    expect(group!.children[0]).toEqual(figures[0]);
+    expect(group!.children[1]).toMatchObject({ code: '590-0000', amountSen: 500 });
+  });
+
+  test('what the tree does not place is under Unassigned, the accounts then the figures, and nothing is lost', () => {
+    const laid = layOutWithFigures(rebates, lines, figures, 1);
+    expect(laid.map((n) => [n.label, n.children.map((x) => x.key)])).toEqual([['Rebates', [REBATE, '590-0000']], ['Unassigned', ['591-0000', 'rebate:400-R001:display']]]);
+    expect(laid.reduce((s, n) => s + n.amountSen, 0)).toBe(1_500);
+    expect(layOutWithFigures([], [], figures, 1)[0]!.children).toEqual(figures);
+  });
+
+  test('a group a company unticked keeps neither; with no figures it is the block as before', () => {
+    const unticked = [{ ...rebates[0]!, hiddenFor: [2] }] as LayoutItem[];
+    expect(layOutWithFigures(unticked, lines, figures, 2).map((n) => n.label)).toEqual(['Unassigned']);
+    expect(layOutWithFigures(rebates, lines, [], 1)).toEqual(layOutBlock(rebates, lines, 1, null));
   });
 });
 

@@ -12,7 +12,7 @@ import { describe, expect, test } from 'vitest';
 import { withTyping } from '../../vendor/scm/lib/forecast-queries';
 import { NO_PURCHASES, typedOn, type FairMonth, type ForecastAccount, type ForecastCell, type ForecastDepartments, type TypedLine } from '../../vendor/shared/forecast-pnl';
 import {
-  ALL_DEPARTMENTS, boxText, departmentChoices, departmentMonths, performanceOn, performanceRange, placeMonths, typedByDepartments, typedCell, typingOf, viewOf, type OnActual, type ShownFigure,
+  ALL_DEPARTMENTS, boxText, departmentChoices, departmentMonths, figureLines, performanceOn, performanceRange, placeMonths, typedByDepartments, typedCell, typingOf, viewOf, type OnActual, type ShownFigure,
 } from './forecastPerformanceView';
 import { PLACES, PLACE_ACCOUNTS, PLACE_DEPTS } from './forecastPlaces.testutil';
 
@@ -75,6 +75,20 @@ describe('the departments of the Performance view', () => {
     expect(departmentChoices(Object.values(typed), []).map((c) => c.value)).toEqual([ALL_DEPARTMENTS, 'operation', 'ga']);
     expect(viewOf(typed['2027-01']!, 'ga').lines.map((l) => [l.code, l.amountSen, l.typed])).toEqual([['900-S001', 0, 'amount']]);
   });
+});
+
+test("the lines that are no account's, for the layout to place: what is averaged and every rebate the terms give, a rebate in both once", () => {
+  const line = (kind: 'sponsor' | 'sales') => ({ id: `rebate:400-R001:${kind}`, label: `REBATE CO ${kind} rebate (estimate)`, kind });
+  const rebate = { supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1200, salesTiers: [], sponsorOnBp: 9000, salesOnBp: 8000, costBp: 5000, displayBp: 0, lines: [line('sponsor'), line('sales')] };
+  const averaged = [
+    { id: 'income:hire', label: 'Hire', block: 'otherIncome' as const, column: 'operation', averageSen: 500 }, { id: 'income:hire', label: 'Hire', block: 'otherIncome' as const, column: 'ga', averageSen: 200 },
+    { ...line('sponsor'), block: 'otherIncome' as const, column: 'exhibition', averageSen: 900 },
+  ];
+  expect(figureLines({ figures: averaged, rebates: [rebate] })).toEqual([
+    { id: 'income:hire', label: 'Hire', block: 'otherIncome' }, { id: 'rebate:400-R001:sponsor', label: 'REBATE CO sponsor rebate (estimate)', block: 'otherIncome' },
+    { id: 'rebate:400-R001:sales', label: 'REBATE CO sales rebate (estimate)', block: 'otherIncome' },
+  ]);
+  expect(figureLines(DEPTS)).toEqual([]);
 });
 
 describe('a box', () => {

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ReportShell } from './reports/ReportShell';
 import { useLeaveGuard } from '../../hooks/useLeaveGuard';
@@ -11,7 +11,7 @@ import { ForecastActual } from './ForecastActual';
 import { ForecastPerformance } from './ForecastPerformance';
 import { ForecastPlaces } from './ForecastPlaces';
 import { performanceOn, type PerformanceOn } from './forecastPerformanceView';
-import { forecastBlocks, type ForecastBlock } from './forecastRows';
+import { forecastBlocks, type ForecastBlock, type ForecastFigure } from './forecastRows';
 import { useForecastTools, useUnread } from './ForecastTools';
 import { useForecastGrid } from './useForecastGrid';
 import f from './reports/Forecast.module.css';
@@ -55,7 +55,10 @@ function ForecastViews() {
   }, { replace: true });
   const companyId = getActiveCompanyId();
   const accounts = useMemo(() => q.data?.accounts ?? [], [q.data]);
-  const blocks = useMemo<ForecastBlock[]>(() => forecastBlocks(accounts, q.data?.layout.blocks ?? {}, companyId), [accounts, q.data, companyId]);
+  const blocksWith = useCallback(
+    (figures: readonly ForecastFigure[]): ForecastBlock[] => forecastBlocks(accounts, figures, q.data?.layout.blocks ?? {}, companyId), [accounts, q.data, companyId],
+  );
+  const blocks = useMemo(() => blocksWith([]), [blocksWith]);
 
   if (q.isError) return <ReportMessage tone="error">{q.error instanceof Error && q.error.message ? q.error.message : 'The forecast could not be read.'}</ReportMessage>;
   const typed = grid.draft;
@@ -72,7 +75,7 @@ function ForecastViews() {
       )}
       {toast.node}
       {basis === 'performance'
-        ? <Performance actual={typed} accounts={accounts} purchases={q.data.purchases ?? NO_PURCHASES} blocks={blocks} tools={tools} unread={unread} say={toast.say} />
+        ? <Performance actual={typed} accounts={accounts} purchases={q.data.purchases ?? NO_PURCHASES} blocksWith={blocksWith} tools={tools} unread={unread} say={toast.say} />
         : <ForecastActual read={q.data} typed={typed} grid={grid} blocks={blocks} split={split} tools={tools} unread={unread} say={toast.say} />}
     </>
   );

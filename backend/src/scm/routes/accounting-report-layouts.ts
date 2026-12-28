@@ -21,6 +21,7 @@ import {
   type ChartAccount, type Layout, type LayoutItem, type ReportKey,
 } from '../../acc/report-layout';
 import { defaultSectionFor } from '../lib/account-sections';
+import { parseSupplierRebates, rebateLines, rebateName } from '../lib/supplier-rebates';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 type Sb = Variables['supabase'];
@@ -76,6 +77,24 @@ export async function loadChartUnion(sb: Sb, ids: number[]): Promise<{ ok: true;
   };
 }
 
+/** The P&L's lines that are no account's, for its tree to place by their key (owner 2026-12-28): the supplier rebates each
+    company estimates, under other income. */
+async function loadEstimateLines(sb: Sb, ids: number[]): Promise<{ ok: true; lines: UnionAccount[] } | { ok: false; reason: string }> {
+  const { data, error } = await sb.from('acc_department_settings').select('company_id, supplier_rebates').in('company_id', ids).order('company_id');
+  if (error) return { ok: false, reason: `supplier rebates: ${failed(error)}` };
+  const byKey = new Map<string, UnionAccount>();
+  for (const row of (Array.isArray(data) ? data : []) as Array<{ company_id: number; supplier_rebates: unknown }>) {
+    for (const rule of parseSupplierRebates(row.supplier_rebates)) {
+      for (const { id, kind } of rebateLines(rule)) {
+        const cur = byKey.get(id) ?? { code: id, name: rebateName(rule, kind), type: 'INCOME', parentCode: null, section: 'OTHER INCOMES', perCompany: {} };
+        cur.perCompany[Number(row.company_id)] = { active: true };
+        byKey.set(id, cur);
+      }
+    }
+  }
+  return { ok: true, lines: [...byKey.values()] };
+}
+
 export type ResolvedLayout = {
   stored: boolean;
   layout: Layout;
@@ -120,9 +139,12 @@ export const reportLayoutGet = async (c: Ctx): Promise<Response> => {
   const ids = allowedIds(c);
   if (ids.length === 0) return c.json({ error: 'no_companies', message: 'No company grants resolve for this session.' }, 409);
   const sb = c.get('supabase');
-  const [resolved, union] = await Promise.all([resolveLayout(sb, ids, report), loadChartUnion(sb, ids)]);
+  const [resolved, union, estimates] = await Promise.all([
+    resolveLayout(sb, ids, report), loadChartUnion(sb, ids), report === 'pnl' ? loadEstimateLines(sb, ids) : { ok: true as const, lines: [] },
+  ]);
   if (!resolved.ok) return c.json({ error: 'load_failed', reason: resolved.reason }, 500);
   if (!union.ok) return c.json({ error: 'load_failed', reason: union.reason }, 500);
+  if (!estimates.ok) return c.json({ error: 'load_failed', reason: estimates.reason }, 500);
   return c.json({
     report,
     blocks: REPORT_BLOCKS[report],
@@ -131,7 +153,7 @@ export const reportLayoutGet = async (c: Ctx): Promise<Response> => {
     updatedBy: resolved.updatedBy,
     layout: resolved.layout,
     companies: companiesOf(c, ids),
-    accounts: union.accounts,
+    accounts: [...union.accounts, ...estimates.lines],
   });
 };
 

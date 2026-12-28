@@ -11,10 +11,10 @@
 // ForecastPerformance.tsx shows it (forecastPerformanceView.ts: the 3-month averages of
 // the lines not keyed, what Finance typed over it), added up over the period's months.
 //
-// Each block: the fairs' lines, then the forecast's own rows (forecastRows layBlock),
-// then the estimates that are no account's (a supplier's rebate: Performance's from what
-// was bought from it, the forecast's from the month's mattress and sofa cost), then what
-// only Performance has. On a fairs' line Performance puts what that line stands in for:
+// Each block: the fairs' lines, then the forecast's own rows (forecastRows layBlock: the
+// accounts and a supplier's rebates, Performance's from what was bought from it, the
+// forecast's from the month's mattress and sofa cost), then what only Performance has.
+// On a fairs' line Performance puts what that line stands in for:
 // the product groups' sales (service apart) or cost, and the accounts the line replaces
 // in the forecast (fairStandIns) where they sit in the same block.
 // A company that sells in its showrooms (owner 2026-12-28) has no fairs' lines: its forecast's
@@ -141,7 +141,7 @@ export type PerfForecastRead = { period: string | null; perf: DepartmentsAll; fo
 
 const FAIRS_LABEL: Partial<Record<ForecastBlockKey, string>> = { tradingIncome: 'Sales and service', costOfSales: 'Cost of goods', expenses: 'Fair costs' };
 const ONLY_PERF = 'Only in Performance';
-const ESTIMATES = 'Estimates';
+const REBATE_HINT = "No account's: Performance's from what was bought from the supplier, the forecast's from the month's mattress & sofa cost.";
 const FROM_ORDERS: Partial<Record<FairLineKey, string>> = {
   sales: "the sales orders' sales by product group, service apart",
   service: "the sales orders' service and transport income",
@@ -200,7 +200,7 @@ export function perfVsForecastLines(reads: readonly PerfForecastRead[], blocks: 
     const own = blocks.find((x) => x.key === b.key);
     const ownCodes = new Set(own?.codes ?? []);
     const perfOf = (i: number, code: string): number => sides[i]!.perf.rest.get(restKey(b.key, code))?.sen ?? 0;
-    const fcOf = (i: number, code: string): number => sides[i]!.r.forecast?.lines[code] ?? 0;
+    const fcOf = (i: number, code: string): number => sides[i]!.r.forecast?.lines[code] ?? sides[i]!.r.forecast?.figures[code]?.sen ?? 0;
     const shown = new Set((own?.codes ?? []).filter((c) => sides.some((_, i) => perfOf(i, c) !== 0 || fcOf(i, c) !== 0)));
     for (const row of own?.rows ?? []) {
       if (row.kind === 'account') {
@@ -212,6 +212,10 @@ export function perfVsForecastLines(reads: readonly PerfForecastRead[], blocks: 
         });
         continue;
       }
+      if (row.kind === 'figure') {
+        if (shown.has(row.id)) lines.push({ id: `${b.key}|${row.id}`, label: row.label, kind: 'row', depth: row.depth, cells: cellsOf((i) => perfOf(i, row.id), (i) => fcOf(i, row.id)), hint: REBATE_HINT });
+        continue;
+      }
       const codes = row.codes.filter((c) => shown.has(c));
       if (codes.length === 0) continue;
       lines.push({
@@ -220,36 +224,10 @@ export function perfVsForecastLines(reads: readonly PerfForecastRead[], blocks: 
       });
     }
 
-    const estimates = new Map<string, string>();
     const only = new Map<string, Omit<PerfLine, 'sen'>>();
     for (const { perf } of sides) {
       for (const [at, l] of perf.rest) {
-        if (!at.startsWith(`${b.key}|`)) continue;
-        if (l.code == null) {
-          if (!estimates.has(at)) estimates.set(at, l.label);
-          continue;
-        }
-        if (ownCodes.has(l.code) || only.has(at)) continue;
-        only.set(at, { label: l.label, code: l.code });
-      }
-    }
-    for (const { r } of sides) {
-      for (const [id, x] of Object.entries(r.forecast?.figures ?? {})) {
-        const at = restKey(b.key, id);
-        if (x && x.block === b.key && !estimates.has(at)) estimates.set(at, x.label);
-      }
-    }
-    if (estimates.size > 0) {
-      const perfAt = (i: number, at: string): number => sides[i]!.perf.rest.get(at)?.sen ?? 0;
-      const fcAt = (i: number, at: string): number => sides[i]!.r.forecast?.figures[at.slice(b.key.length + 1)]?.sen ?? 0;
-      const keys = [...estimates.keys()];
-      lines.push({
-        id: `est:${b.key}`, label: ESTIMATES, kind: 'category', depth: 1,
-        cells: cellsOf((i) => keys.reduce((s, at) => s + perfAt(i, at), 0), (i) => keys.reduce((s, at) => s + fcAt(i, at), 0)),
-        hint: "Figures that are no account's, such as a supplier's rebate: Performance's from what was bought from it, the forecast's from the month's mattress & sofa cost.",
-      });
-      for (const [at, label] of estimates) {
-        lines.push({ id: `${b.key}|est:${at}`, label, kind: 'row', depth: 2, cells: cellsOf((i) => perfAt(i, at), (i) => fcAt(i, at)) });
+        if (at.startsWith(`${b.key}|`) && !ownCodes.has(at.slice(b.key.length + 1)) && !only.has(at)) only.set(at, { label: l.label, code: l.code });
       }
     }
     if (only.size > 0) {

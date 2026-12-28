@@ -16,7 +16,7 @@ import { useForecast, useForecastDepartments, useForecastFairsOver, useForecastT
 import type { MonthlyLine } from '../../vendor/scm/lib/report-monthly';
 import { NO_PURCHASES, standInCodes } from '../../vendor/shared/forecast-pnl';
 import { draftOf } from './forecastDraft';
-import { performanceOn, type PerformanceOn } from './forecastPerformanceView';
+import { figureLines, performanceOn, type PerformanceOn } from './forecastPerformanceView';
 import { forecastBlocks } from './forecastRows';
 import { forecastSideOf, monthsIn, perfVsForecastLines, type PerfForecastRead } from './perfVsForecastLines';
 
@@ -60,8 +60,9 @@ export function usePerfVsForecast(periods: ReadonlyArray<{ key: string | null; f
     }));
   }, [reading, atFairs, fc.data, fairs.data, standIns, depts.data, typed.data, all.complete, all.data, periods, today]);
   const lines = useMemo(() => {
-    if (!reads || !fc.data) return [];
-    return perfVsForecastLines(reads, forecastBlocks(fc.data.accounts, fc.data.layout.blocks, companyId), standIns, depts.data?.departments?.places ?? null);
+    const d = depts.data?.departments;
+    if (!reads || !fc.data || !d) return [];
+    return perfVsForecastLines(reads, forecastBlocks(fc.data.accounts, figureLines(d), fc.data.layout.blocks, companyId), standIns, d.places);
   }, [reads, fc.data, standIns, depts.data, companyId]);
 
   return { on, reads, lines, error: fc.error ?? fairs.error ?? depts.error ?? typed.error ?? all.error ?? null };

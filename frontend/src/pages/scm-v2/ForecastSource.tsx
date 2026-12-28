@@ -63,9 +63,10 @@ export function tableSources(at: {
       const parts = (m: string) => {
         const v = views[m];
         if (!v) return [];
-        const accounts = v.lines.filter((l) => l.block === block && (!codes || codes.includes(l.code))).map((l) => ({ id: l.code, name: `${l.code} · ${l.name}`, sen: l.amountSen }));
-        const others = codes ? [] : [...v.fairs.map((x) => ({ ...x, id: x.key })), ...v.figures].filter((x) => x.block === block).map((x) => ({ id: x.id, name: x.label, sen: x.amountSen }));
-        return [...others, ...accounts].filter((x) => x.sen !== 0);
+        const fairs = codes ? [] : v.fairs.map((x) => ({ ...x, id: x.key, name: x.label }));
+        const figures = v.figures.filter((x) => !codes || codes.includes(x.id)).map((x) => ({ ...x, name: x.label }));
+        const accounts = v.lines.filter((l) => !codes || codes.includes(l.code)).map((l) => ({ ...l, id: l.code, name: `${l.code} · ${l.name}` }));
+        return [...fairs, ...figures, ...accounts].filter((x) => x.block === block && x.amountSen !== 0).map((x) => ({ id: x.id, name: x.name, sen: x.amountSen }));
       };
       if (!monthsOf(key).some((m) => parts(m).length > 0)) return null;
       return (

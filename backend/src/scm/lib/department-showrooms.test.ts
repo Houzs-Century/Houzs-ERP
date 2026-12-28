@@ -225,6 +225,22 @@ describe('the Showroom split into its showrooms', () => {
     expect(view.orders['10']).toEqual({ counted: 2, notDelivered: 1 });
   });
 
+  test("a supplier rebate stands where the P&L's tree places it, one figure by showroom and month", () => {
+    const id = 'rebate:S1:sponsor';
+    const having = (input: DeptLinesInput, cells: Record<string, number>): DeptLinesInput => ({ ...input, rebates: [{ id, label: 'S1 sponsor rebate', cells }] });
+    const placed = buildShowroomsView({
+      units, months, bases, companyId: 2, whole: deptLines(having(inputOf(null, ordersOf(14_000, 20_000), addCharges([...charges.values()])), { '2026-10': 90, '2026-11': 40 })),
+      lines: new Map([
+        ['10', deptLines(having(inputOf('10', ordersOf(10_000, 20_000), charges.get('10')!), { '2026-10': 50, '2026-11': 40 }))],
+        ['11', deptLines(having(inputOf('11', ordersOf(4_000, 0), charges.get('11')!), { '2026-10': 40 }))],
+      ]),
+      layout: { otherIncome: [{ kind: 'category', id: 'cat:r', label: 'Rebates', children: [{ kind: 'account', code: id }] }] },
+    });
+    expect(placed.tree.otherIncome.map((n) => [n.label, n.amountSen, n.children.map((c) => [c.id, c.label, c.cells])])).toEqual([
+      ['Rebates', 130, [[id, 'S1 sponsor rebate', { '10|2026-10': 50, '10|2026-11': 40, '11|2026-10': 40 }]]],
+    ]);
+  });
+
   test('the showrooms add up to the Showroom, month by month', () => {
     for (const m of viewMonths(whole, months, null)) {
       const own = view.perMonth.filter((x) => x.month === m.month);
