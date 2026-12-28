@@ -25,15 +25,16 @@
 //
 // Owner 2026-09-08. Viewers navigate month by month (the owner removed the
 // month/week toggle on 2026-09-09); there is no filter, no search, nothing
-// editable. The list is re-read every 5 minutes and on Refresh, and the page
-// says when it was read. A killed link gets the same "not valid" screen an
-// unknown one does.
+// editable. Opening a killed link gets the same "not valid" screen an unknown
+// one does.
 //
 // Deliberately self-contained: its own tiny grid, no import from the giant
 // Projects.tsx calendar, so the public bundle stays small.
 // ----------------------------------------------------------------------------
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { combineAbortSignals } from "../lib/abort";
 import { correlatedFetch } from "../lib/requestCorrelation";
 import { fmtDate, fmtDateTime } from "../../../shared/src/vendor/shared/format";
 import { formatCurrency } from "../lib/utils";
@@ -87,6 +88,8 @@ type PlanPage = { ev: PlanEvent; format: "JPEG" | "PNG" | "WEBP"; buf: ArrayBuff
 
 const LINK_INVALID = "This link is not valid. Please ask Houzs for a current link.";
 const LOAD_FAIL = "Could not load the schedule just now. Please try again in a moment.";
+class LinkInvalidError extends Error {}
+const readFailText = (error: Error | null) => (error instanceof LinkInvalidError ? LINK_INVALID : LOAD_FAIL);
 const EXPORT_FAIL = "Could not prepare the export just now. Please try again in a moment.";
 
 const apiBase = (): string =>
@@ -118,7 +121,16 @@ const SUBTITLE: Record<ShareMode, string> = {
   region: "All confirmed events in this region",
 };
 const POLL_MS = 5 * 60_000;
+const READ_TIMEOUT_MS = 27_000;
 const DAY = 86400000;
+
+function readDeadline(): AbortSignal | undefined {
+  try {
+    return AbortSignal.timeout(READ_TIMEOUT_MS);
+  } catch {
+    return undefined;
+  }
+}
 
 function parseDay(s: string | null): Date | null {
   if (!s) return null;
@@ -253,13 +265,23 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
     () => `${apiBase()}/api/public/${API_SEGMENT[mode]}/${encodeURIComponent(token)}`,
     [mode, token],
   );
-  const [data, setData] = useState<ShareData | null>(null);
-  const [readAt, setReadAt] = useState<Date | null>(null);
-  const reads = useRef({ started: 0, shown: 0 });
+  const { data, dataUpdatedAt, error, isPending, refetch } = useQuery({
+    queryKey: ["share-calendar", base],
+    queryFn: async ({ signal }) => {
+      const res = await correlatedFetch(base, { signal: combineAbortSignals(signal, readDeadline()) });
+      if (res.status === 404) throw new LinkInvalidError();
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()) as ShareData;
+    },
+    enabled: token !== "",
+    staleTime: POLL_MS,
+    refetchInterval: POLL_MS,
+    refetchOnWindowFocus: true,
+    networkMode: "always",
+    retry: false,
+  });
   const [refreshing, setRefreshing] = useState(false);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [failedRefresh, setFailedRefresh] = useState<{ listReadAt: number; text: string } | null>(null);
   const today = useMemo(() => parseDay(todayMyt()) ?? new Date(), []);
   const [cursor, setCursor] = useState<{ y: number; m: number }>({ y: today.getFullYear(), m: today.getMonth() });
   const [open, setOpen] = useState<ShareEvent | null>(null);
@@ -279,46 +301,14 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
     return () => document.removeEventListener("mousedown", onDown);
   }, [menuOpen]);
 
-  const load = useCallback(async (): Promise<string | null> => {
-    const readNo = ++reads.current.started;
-    const startedAt = new Date();
-    try {
-      const res = await correlatedFetch(base);
-      if (!res.ok) return res.status === 404 ? LINK_INVALID : LOAD_FAIL;
-      const body = (await res.json()) as ShareData;
-      if (readNo > reads.current.shown) {
-        reads.current.shown = readNo;
-        setData(body);
-        setReadAt(startedAt);
-        setRefreshError(null);
-      }
-      return null;
-    } catch {
-      return LOAD_FAIL;
-    }
-  }, [base]);
-
   async function refresh() {
     if (refreshing) return;
     setRefreshing(true);
-    setRefreshError(await load());
+    setFailedRefresh(null);
+    const read = await refetch();
+    if (read.isError) setFailedRefresh({ listReadAt: read.dataUpdatedAt, text: readFailText(read.error) });
     setRefreshing(false);
   }
-
-  useEffect(() => {
-    if (!token) {
-      setLoading(false);
-      setError("This link is missing its code.");
-      return;
-    }
-    void (async () => {
-      setLoading(true);
-      setError(await load());
-      setLoading(false);
-    })();
-    const id = window.setInterval(() => void load(), POLL_MS);
-    return () => window.clearInterval(id);
-  }, [token, load]);
 
   useEffect(() => {
     if (!open) return;
@@ -489,26 +479,26 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
     }
   }
 
-  if (loading) {
+  if (token && isPending) {
     return (
       <div className="flex min-h-screen items-center justify-center text-sm text-gray-500 dark:text-gray-400">
         Loading schedule…
       </div>
     );
   }
-  if (error) {
+  if (!data) {
     return (
       <div className="flex min-h-screen items-center justify-center px-6">
         <div className="max-w-sm text-center">
           <div className="text-lg font-semibold text-gray-800 dark:text-gray-200">Houzs Event Schedule</div>
-          <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">{error}</p>
+          <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">{token ? readFailText(error) : "This link is missing its code."}</p>
         </div>
       </div>
     );
   }
 
-  const party = data ? (data.contractor ?? data.brand ?? data.region ?? "") : "";
-  const eventCount = data ? data.events.length : 0;
+  const party = data.contractor ?? data.brand ?? data.region ?? "";
+  const eventCount = data.events.length;
   const navBtn = "h-9 rounded-md border border-gray-200 dark:border-white/10 bg-surface text-gray-600 dark:text-gray-400 hover:border-[#0F766E]";
   // Owner 2026-09-09: "export button color change to white" — same family as
   // the navigation buttons, not the teal of the event bars.
@@ -524,13 +514,13 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
           <p className="mt-0.5 text-[12px] text-gray-500 dark:text-gray-400">
             {SUBTITLE[mode]} · {eventCount} total · view-only
           </p>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-gray-500 dark:text-gray-400">
-            <span>Last read {fmtDateTime(readAt)}</span>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-ink-secondary">
+            <span role="status"><span key={dataUpdatedAt}>Last read {fmtDateTime(new Date(dataUpdatedAt))}</span></span>
             <button type="button" onClick={() => void refresh()} aria-disabled={refreshing} className={`${navBtn} px-3 font-semibold aria-disabled:opacity-60`}>
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
           </div>
-          {refreshError ? <p role="alert" className="mt-1 text-[12px] text-red-700 dark:text-red-300">Not refreshed, this is still the earlier list. {refreshError}</p> : null}
+          {failedRefresh?.listReadAt === dataUpdatedAt ? <p role="alert" className="mt-1 text-[12px] text-red-700 dark:text-red-300">Not refreshed, this is still the earlier list. {failedRefresh.text}</p> : null}
         </div>
 
         {/* Owner 2026-09-09: the export sits on the navigation row, at the right
