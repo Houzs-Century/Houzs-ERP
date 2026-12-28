@@ -61,7 +61,7 @@ export async function loadDpMessageRows(
     c,
   );
   if (error) return { ...out, error: error.message };
-  for (const row of (data ?? []) as DpMessageRow[]) {
+  for (const row of data as DpMessageRow[]) {
     const key = dpRowKey(row.id);
     const skip = dpSkipReason(row, kind);
     if (skip) { out.skipReasons.set(key, skip); continue; }
@@ -123,7 +123,7 @@ export async function findDpTapTargets(
   const { data, error } = await query;
   if (error) return { targets: [], error: error.message };
   return {
-    targets: ((data ?? []) as Array<{ id: string; dp_no: string; company_id: number | string | null }>)
+    targets: (data as Array<{ id: string; dp_no: string; company_id: number | string | null }>)
       .map((r) => ({ dpNo: r.dp_no, docNo: dpRowKey(r.id), companyId: r.company_id == null ? null : Number(r.company_id) })),
     error: null,
   };
