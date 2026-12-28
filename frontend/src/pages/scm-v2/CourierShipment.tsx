@@ -38,9 +38,11 @@ const SoLink = ({ soNumber }: { soNumber: string | null }) => (
   soNumber ? <Link to={`/scm/sales-orders/${encodeURIComponent(soNumber)}`} className={LINK}>{soNumber}</Link> : <span className="text-ink-muted">No SO</span>
 );
 
-const COLUMNS = ['SO No.', 'Customer', 'Postage DO', 'Tracking No.', 'Weight', 'Status', 'Pickup slot', 'Fee est. / charged'];
+const PICKUP_FAILED_COLUMNS = ['SO No.', 'Customer', 'Postage DO', 'Tracking No.', 'Status', 'Pickup slot booked'];
+const PARCEL_COLUMNS = ['SO No.', 'Customer', 'Postage DO', 'Tracking No.', 'Weight', 'Status', 'Fee est. / charged'];
+const columnsOf = (tab: CourierTab) => (tab === 'pickup-failed' ? PICKUP_FAILED_COLUMNS : PARCEL_COLUMNS);
 
-function ParcelRow({ p, soNumber, inGroup }: { p: Parcel; soNumber: string | null; inGroup: boolean }) {
+function ParcelRow({ p, tab, soNumber, inGroup }: { p: Parcel; tab: CourierTab; soNumber: string | null; inGroup: boolean }) {
   const pill = parcelPill(p);
   const fee = parcelFee(p);
   const weight = parcelWeight(p);
@@ -55,27 +57,28 @@ function ParcelRow({ p, soNumber, inGroup }: { p: Parcel; soNumber: string | nul
         {!inGroup && <><div className="font-medium">{p.customerName}</div><Note red={false}>{shipTo(p)}</Note></>}
       </td>
       <td className={TD}><Link to={`/scm/delivery-orders/${p.doId}`} className={LINK}>{p.doNumber}</Link></td>
-      <td className={cn(TD, 'font-mono')}>{p.trackingNo ?? '-'}</td>
-      <td className={TD}>{weight.text}{weight.note && <Note red={false}>{weight.note}</Note>}</td>
+      <td className={cn(TD, 'font-mono text-[#d23c1d]')}>{p.trackingNo ?? '-'}</td>
+      {tab !== 'pickup-failed' && <td className={TD}>{weight.text}{weight.note && <Note red={false}>{weight.note}</Note>}</td>}
       <td className={cn(TD, 'whitespace-normal')}>
-        <span className={cn('inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold', PILL[pill.tone])}>{pill.text}</span>
+        <span className={cn('inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider', PILL[pill.tone])}>{pill.text}</span>
         {p.statusAt && <Note red={false}>{fmtDateTime(p.statusAt)}</Note>}
-        {p.lastError && <div className="min-w-[180px] max-w-[320px]"><Note red>{p.lastError.message}</Note></div>}
+        {p.lastError && <div className="w-[230px]"><Note red>{p.lastError.message}</Note></div>}
       </td>
-      <td className={TD}>{slotText(p.pickupSlot)}</td>
-      <td className={TD}><span className={fee.over ? 'text-err' : undefined}>{fee.text}</span>{fee.note && <Note red={fee.over}>{fee.note}</Note>}</td>
+      {tab === 'pickup-failed'
+        ? <td className={TD}>{slotText(p.pickupSlot)}</td>
+        : <td className={TD}><span className={fee.over ? 'text-err' : undefined}>{fee.text}</span>{fee.note && <Note red={fee.over}>{fee.note}</Note>}</td>}
     </tr>
   );
 }
 
-function SoRows({ so, folded, onFold }: { so: SalesOrderParcels; folded: boolean; onFold: () => void }) {
+function SoRows({ so, tab, folded, onFold }: { so: SalesOrderParcels; tab: CourierTab; folded: boolean; onFold: () => void }) {
   const [first] = so.parcels;
-  if (so.parcels.length === 1) return <ParcelRow p={first!} soNumber={so.soNumber} inGroup={false} />;
+  if (so.parcels.length === 1) return <ParcelRow p={first!} tab={tab} soNumber={so.soNumber} inGroup={false} />;
   const Chevron = folded ? ChevronRight : ChevronDown;
   return (
     <>
       <tr data-testid="so-row" className={folded && so.parcels.some(parcelIsRed) ? 'bg-err/10' : 'bg-surface-dim'}>
-        <td colSpan={COLUMNS.length} className={TD}>
+        <td colSpan={columnsOf(tab).length} className={TD}>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <button type="button" aria-expanded={!folded} aria-label={`${folded ? 'Show' : 'Hide'} the parcels of ${so.soNumber ?? 'this group'}`} onClick={onFold} className="-ml-1 rounded p-0.5 text-primary">
               <Chevron size={16} />
@@ -88,7 +91,7 @@ function SoRows({ so, folded, onFold }: { so: SalesOrderParcels; folded: boolean
           </div>
         </td>
       </tr>
-      {!folded && so.parcels.map((p) => <ParcelRow key={p.doId} p={p} soNumber={so.soNumber} inGroup />)}
+      {!folded && so.parcels.map((p) => <ParcelRow key={p.doId} p={p} tab={tab} soNumber={so.soNumber} inGroup />)}
     </>
   );
 }
@@ -175,14 +178,14 @@ export function CourierShipment() {
         </div>
         <div className={cn('overflow-x-auto rounded-lg border border-border bg-surface shadow-stone', list.isPlaceholderData && 'opacity-60')}>
           <table className="w-full border-separate border-spacing-0">
-            <thead><tr>{COLUMNS.map((c) => <th key={c} className={TH}>{c}</th>)}</tr></thead>
+            <thead><tr>{columnsOf(tab).map((c) => <th key={c} className={TH}>{c}</th>)}</tr></thead>
             <tbody>
               {data?.salesOrders.map((so) => {
                 const key = so.soNumber ?? so.parcels[0]!.doId;
-                return <Fragment key={key}><SoRows so={so} folded={folded.has(key)} onFold={() => fold(key)} /></Fragment>;
+                return <Fragment key={key}><SoRows so={so} tab={tab} folded={folded.has(key)} onFold={() => fold(key)} /></Fragment>;
               })}
               {(!data || data.salesOrders.length === 0) && (
-                <tr><td colSpan={COLUMNS.length} className="px-3 py-10 text-center text-[13px] text-ink-muted">
+                <tr><td colSpan={columnsOf(tab).length} className="px-3 py-10 text-center text-[13px] text-ink-muted">
                   {list.isPending ? 'Loading parcels...' : !data ? 'No parcels to show.' : search ? 'No parcel matches this search.' : COURIER_EMPTY[tab]}
                 </td></tr>
               )}
