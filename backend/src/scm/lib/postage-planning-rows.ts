@@ -56,6 +56,15 @@ function itemsOf(lines: readonly PickerLine[], taken: NonNullable<Awaited<Return
   });
 }
 
+/** Which of these orders are in Postage Planning now, so they can be converted. */
+export async function docsInPostagePlanning(c: Ctx, docNos: string[]): Promise<{ ok: Set<string> } | Fail> {
+  const found = await boardPass(c, docNos, false);
+  return 'err' in found ? found : { ok: new Set(found.ok.orders.map((o) => o.so_doc_no)) };
+}
+
+/** The request seen as the Houzs company: Postage Planning shows its orders whichever company is active. */
+export const asHouzs = (c: Ctx, companyId: number): CompanyScopeCtx => ({ get: (key: string) => (key === 'companyId' ? companyId : c.get(key as keyof Variables)) });
+
 /**
  * The orders the Delivery Planning board leaves out because only accessories are left to deliver (lib/postage-planning.ts),
  * oldest delivery date first. The board's own reads decide it, so an order is on the board or here, never both or neither.
@@ -68,8 +77,7 @@ export async function postagePlanningRows(c: Ctx): Promise<{ ok: { rows: Postage
 
   const sb = c.get('supabase');
   const companyId = houzsCompanyId(c)!;
-  const asHouzs: CompanyScopeCtx = { get: (key: string) => (key === 'companyId' ? companyId : c.get(key as keyof Variables)) };
-  const [full, lines] = await Promise.all([boardPass(c, docNos, true), deliverableSoLines(sb, asHouzs, () => boardSql(c.env), docNos)]);
+  const [full, lines] = await Promise.all([boardPass(c, docNos, true), deliverableSoLines(sb, asHouzs(c, companyId), () => boardSql(c.env), docNos)]);
   if ('err' in full) return full;
   const goods = new Map<string, PickerLine[]>();
   for (const l of lines) if (l.remaining > 0 && !isServiceLine(l)) goods.set(l.docNo, [...(goods.get(l.docNo) ?? []), l]);

@@ -1,0 +1,120 @@
+import type { Context } from 'hono';
+import { getSql, resolveDatabaseUrl } from '../../db/pg';
+import type { Env, Variables } from '../env';
+import { activeCompanyId, scopeToCompanyId } from './companyScope';
+import { mapBounded } from './concurrency';
+import { resolveDeliveryScope } from './deliveryScope';
+import { soHasDownstream } from './downstream-lock';
+import { chunkIn } from './paginate-all';
+import { asHouzs, docsInPostagePlanning } from './postage-planning-rows';
+import { readPostageSos, type ReadyLine } from './postage-ready-sos';
+import { applySoScope } from './salesScope';
+import { recordSoAudit } from './so-audit';
+import { advanceSoGeneration } from './so-generation';
+import { deferAllocationRecompute } from './stock-allocation-job';
+import { soAddressOf, type SoAddress } from './tms-postage-address';
+
+type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
+type Unread = { ok: false; what: string };
+
+/** One SO in the Convert to postage panel. `refusal`: it cannot be converted. `problem`: what to correct first. `addressLocked`: why the address cannot be changed. */
+export type ConvertCheck = SoAddress & {
+  version: number;
+  items: Array<Pick<ReadyLine, 'itemCode' | 'description' | 'qty'>>;
+  refusal: string | null;
+  problem: string | null;
+  addressLocked: string | null;
+};
+export type ConvertAnswer = { ok: true; done: string[]; refused: Array<{ soNumber: string; message: string }> };
+
+const CALLS_AT_ONCE = 6;
+const CONFLICT_RETRIES = 2;
+const ADDRESS_LOCKED = 'This SO already has a DO or an invoice, so its address cannot be changed here.';
+const OTHER_COMPANY = 'Switch to Houzs Century to change the address.';
+const NOT_HERE = 'is not in Postage Planning any more. Close this panel and refresh the page.';
+const NOT_WRITTEN = {
+  not_found: 'was not found.',
+  lease: 'is being edited by someone else. Try again when they have finished.',
+  conflict: 'was changed by someone else just now. Please try again.',
+} as const;
+
+/** Whether each of these SOs can be converted to postage now, with the address the parcel would use. */
+export async function checkConversion(c: Ctx, companyId: number, docNos: string[], salespeople: string[] | null): Promise<{ ok: true; salesOrders: ConvertCheck[] } | Unread> {
+  const sb = c.get('supabase');
+  const scope = await resolveDeliveryScope(sb, c.get('houzsUser'));
+  if (scope.mode !== 'all') return { ok: true, salesOrders: [] };
+  const [inTab, read] = await Promise.all([
+    docsInPostagePlanning(c, docNos),
+    readPostageSos(sb, asHouzs(c, companyId), () => getSql(resolveDatabaseUrl(c.env)), companyId, docNos, salespeople),
+  ]);
+  if ('err' in inTab) return { ok: false, what: 'Postage Planning' };
+  if (!read.ok) return read;
+  const elsewhere = activeCompanyId(c) !== companyId;
+  const salesOrders = await mapBounded([...read.sos], CALLS_AT_ONCE, async ([docNo, so]): Promise<ConvertCheck> => {
+    const locked = elsewhere ? OTHER_COMPANY : (await soHasDownstream(sb, docNo)) ? ADDRESS_LOCKED : null;
+    return {
+      ...soAddressOf(so.head), version: Number(so.head.version ?? 1),
+      items: so.lines.map(({ itemCode, description, qty }) => ({ itemCode, description, qty })),
+      refusal: inTab.ok.has(docNo) ? so.stop : `${docNo} ${NOT_HERE}`, problem: so.problem, addressLocked: locked,
+    };
+  });
+  return { ok: true, salesOrders };
+}
+
+async function writeConversion(c: Ctx, docNo: string, before: string | null, after: string | null): Promise<string | null> {
+  const sb = c.get('supabase');
+  let reason: keyof typeof NOT_WRITTEN = 'conflict';
+  for (let attempt = 0; attempt <= CONFLICT_RETRIES && reason === 'conflict'; attempt++) {
+    const saved = await advanceSoGeneration(sb, docNo, { postage_converted_at: after }).catch((e: unknown) => {
+      console.error(`[postage-convert] ${docNo} not saved:`, e);
+      return null;
+    });
+    if (saved === null) return `${docNo} could not be saved. Please try again.`;
+    if (saved.applied) {
+      const user = c.get('user') as { id?: string; user_metadata?: { name?: string } } | null;
+      await recordSoAudit(sb, {
+        docNo, action: 'UPDATE_DETAILS', actorId: user?.id ?? null, actorName: user?.user_metadata?.name ?? null,
+        fieldChanges: [{ field: 'postageConvertedAt', from: before, to: after }], statusSnapshot: (saved.previous.status as string | null | undefined) ?? null, source: 'delivery-planning',
+        note: after ? 'Converted to postage, address not confirmed by the customer' : 'Moved back to Postage Planning',
+      });
+      return null;
+    }
+    reason = saved.reason;
+  }
+  return `${docNo} ${NOT_WRITTEN[reason]}`;
+}
+
+async function writeAll(c: Ctx, wanted: ReadonlyArray<{ docNo: string; refusal: string | null; before: string | null }>, after: string | null): Promise<ConvertAnswer> {
+  const results = await mapBounded([...wanted], CALLS_AT_ONCE, async (w) => ({ soNumber: w.docNo, message: w.refusal ?? await writeConversion(c, w.docNo, w.before, after) }));
+  const refused = results.flatMap((r) => (r.message === null ? [] : [{ soNumber: r.soNumber, message: r.message }]));
+  const done = results.filter((r) => r.message === null).map((r) => r.soNumber);
+  if (done.length > 0) deferAllocationRecompute(c, c.get('supabase'), 'postage-convert');
+  return { ok: true, done, refused };
+}
+
+/**
+ * Send these SOs to Courier Shipment without the customer's word on the address. A converted SO holds its stock like one
+ * whose customer was messaged: inside the 5-day window only (owner 2026-12-28).
+ */
+export async function convertToPostage(c: Ctx, companyId: number, docNos: string[], salespeople: string[] | null): Promise<ConvertAnswer | Unread> {
+  const check = await checkConversion(c, companyId, docNos, salespeople);
+  if (!check.ok) return check;
+  const byDoc = new Map(check.salesOrders.map((s) => [s.soNumber, s]));
+  return writeAll(c, docNos.map((docNo) => {
+    const s = byDoc.get(docNo);
+    return { docNo, refusal: s ? s.refusal ?? s.problem : `${docNo} ${NOT_HERE}`, before: null };
+  }), new Date().toISOString());
+}
+
+/** Undo a conversion: the SO goes back to Postage Planning. Parcels already made keep their goods. */
+export async function moveBackToPlanning(c: Ctx, companyId: number, docNos: string[], salespeople: string[] | null): Promise<ConvertAnswer | Unread> {
+  const sb = c.get('supabase');
+  const rows = await chunkIn<{ doc_no: string; postage_converted_at: string | null }>(docNos, (batch, from, to) =>
+    applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, postage_converted_at'), companyId), salespeople).in('doc_no', batch).order('doc_no').range(from, to));
+  if (rows.error || rows.truncated) return { ok: false, what: 'the SOs' };
+  const convertedAt = new Map(rows.data.map((r) => [r.doc_no, r.postage_converted_at]));
+  return writeAll(c, docNos.map((docNo) => {
+    const before = convertedAt.get(docNo) ?? null;
+    return { docNo, refusal: before ? null : `${docNo} is not in "Address confirmed" any more. Refresh the page.`, before };
+  }), null);
+}

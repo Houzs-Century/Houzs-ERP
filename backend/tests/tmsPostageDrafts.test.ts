@@ -87,7 +87,7 @@ async function send(payload: unknown, { key = KEY as string | null, company = '1
 const so = (docNo: string, extra: Row = {}): Row => ({
   doc_no: docNo, company_id: 1, status: 'CONFIRMED', on_hold: false, debtor_code: 'C-1', debtor_name: 'Tan Mei Ling', phone: '0123456789',
   address1: '12 Jalan ABC', address2: 'Taman Satu', city: 'Shah Alam', customer_state: 'Selangor', postcode: '40000', currency: 'MYR',
-  customer_delivery_date: '2026-12-30', ...extra,
+  customer_delivery_date: '2026-12-30', postage_converted_at: '2026-12-28T02:00:00Z', ...extra,
 });
 const item = (n: number, docNo: string, extra: Row = {}): Row => ({
   id: id(n), doc_no: docNo, company_id: 1, item_code: `CHAIR-${n}`, item_group: 'accessory', stock_status: 'READY', description: `Chair ${n}`, qty: 3, unit_price_sen: 1000, unit_cost_sen: 400,
@@ -306,6 +306,7 @@ describe('refusals write nothing and free the key', () => {
     ['no name and no address', () => { Object.assign(tables.mfg_sales_orders![0]!, { debtor_name: null, address1: '', address2: null }); return body({ lines: [[1, 1]] }); }, 409, { error: 'contact_missing', message: 'SO-1 has no customer name, address. Add it on the SO first.' }],
     ['an address line over 150 characters', () => { tables.mfg_sales_orders![0]!.address1 = 'x'.repeat(151); return body({ lines: [[1, 1]] }); }, 409, { error: 'address_too_long', parcelIndex: 0 }],
     ['an SO on hold', () => { tables.mfg_sales_orders![0]!.on_hold = true; return body({ lines: [[1, 1]] }); }, 409, { error: 'so_not_deliverable' }],
+    ['an SO nobody converted to postage', () => { tables.mfg_sales_orders![0]!.postage_converted_at = null; return body({ lines: [[1, 1]] }); }, 409, { error: 'so_not_deliverable', message: 'SO-1 is not converted to postage. Convert it in Postage Planning first.' }],
     ['a cancelled SO line', () => { tables.mfg_sales_order_items![0]!.cancelled = true; return body({ lines: [[1, 1]] }); }, 404, { error: 'not_found_in_company', soItemId: id(1) }],
     ['another company\'s SO line', () => body({ lines: [[9, 1]] }), 404, { error: 'not_found_in_company', soItemId: id(9) }],
     ['another company\'s warehouse', () => body({ warehouseId: WH_OTHER, lines: [[1, 1]] }), 404, { error: 'not_found_in_company', parcelIndex: 0 }],

@@ -16,7 +16,7 @@ let missing: Record<string, string[]> = {};
 const so = (docNo: string, extra: Row = {}): Row => ({
   doc_no: docNo, company_id: 1, status: 'CONFIRMED', on_hold: false, debtor_code: 'C-1', debtor_name: 'Tan Mei Ling', phone: '0123456789',
   address1: '12 Jalan ABC', address2: null, address3: null, address4: null, city: 'Shah Alam', customer_state: 'Selangor', postcode: '40000',
-  salesperson_id: 'rep-1', access_staff_ids: ['rep-1'], open_to_all: false, processing_date: '2026-12-20', ...extra,
+  salesperson_id: 'rep-1', access_staff_ids: ['rep-1'], open_to_all: false, processing_date: '2026-12-20', postage_converted_at: '2026-12-28T02:00:00Z', ...extra,
 });
 const item = (id: string, docNo: string, extra: Row = {}): Row => ({
   id, doc_no: docNo, company_id: 1, item_code: `PIL-${id}`, item_group: 'accessory', description: `Pillow ${id}`, qty: 3, unit_price_sen: 1000,
@@ -75,11 +75,19 @@ describe('GET /delivery-orders-mfg/postage-ready', () => {
     deliver('2', 'n', 'SO-3', 'DELIVERED', 1);
     expect(await numbers()).toEqual(['SO-3', 'SO-1']);
   });
-  it.each(['PENDING', 'PARTIAL'])('leaves out an SO with a %s line', async (stock_status) => {
-    tables.mfg_sales_order_items!.push(item('b', 'SO-1', { stock_status }));
+  it('leaves out an SO nobody converted to postage', async () => {
+    tables.mfg_sales_orders![0]!.postage_converted_at = null;
     expect(await numbers()).toEqual([]);
   });
-  it.each([{ on_hold: true }, { status: 'DRAFT' }, { status: 'CLOSED' }])('leaves out an SO that may not be delivered: %o', async (extra) => {
+  it.each([['PENDING', /^Pillow b is not ready\. No stock/], ['PARTIAL', /^Pillow b is not ready\. Only part/]])('keeps a converted SO with a %s line and says why it cannot go', async (stock_status, why) => {
+    tables.mfg_sales_order_items!.push(item('b', 'SO-1', { stock_status }));
+    expect((await ask()).json.salesOrders[0]!.problem).toMatch(why);
+  });
+  it('keeps a converted SO that went on hold', async () => {
+    tables.mfg_sales_orders![0]!.on_hold = true;
+    expect((await ask()).json.salesOrders[0]!.problem).toBe('SO-1 is on hold.');
+  });
+  it.each([{ status: 'CANCELLED' }, { status: 'DRAFT' }, { status: 'CLOSED' }])('leaves out an SO that may not be delivered: %o', async (extra) => {
     Object.assign(tables.mfg_sales_orders![0]!, extra);
     expect(await numbers()).toEqual([]);
   });

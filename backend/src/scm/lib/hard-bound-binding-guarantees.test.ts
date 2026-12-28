@@ -121,6 +121,7 @@ describe('2a. a contacted Houzs order keeps its goods (owner 2026-12-04)', () =>
     expect(contactedClaimKey(1, { ...held, amended_delivery_date: '2026-12-21' }, J, false)).toBe('1|2026-12-21|0|2026-11-03');
     expect(contactedClaimKey(1, { ...held, delivery_message_status: 'To Send Delivery Date' }, J, false)).toBe('2|2027-01-02|0|2026-11-03');
     expect(contactedClaimKey(2, held, J, false)).toBe('2|2026-12-28|0|0000-00-00');
+    expect(contactedClaimKey(1, { ...held, delivery_message_status: null, postage_converted_at: '2026-12-16T02:00:00Z' }, J, false)).toBe('2|2026-12-28|0|0000-00-00');
     expect(contactedClaimKey(null, held, J, false)).toBe('2|2027-01-02|0|2026-11-03');
     expect(contactedClaimKey(1, held, J, true)).toBe('0|2027-01-02|0|2026-11-03');
   });
@@ -330,10 +331,10 @@ describe('2c. MRP and the allocator rank pooled lines on the same date (HC-SO-00
     expect(planned('line-held').shortageQty).toBe(1);
   });
 
-  test('company 1: a messaged order inside the 5-day window keeps its unit in both engines', async () => {
+  test.each([['a messaged order', { delivery_message_status: 'Done Send' }], ['an order converted to postage', { postage_converted_at: '2026-12-16T02:00:00Z' }]])('company 1: %s inside the 5-day window keeps its unit in both engines', async (_name, contacted) => {
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-12-17T04:00:00Z'));
     try {
-      const held = { ...so('SO-HELD', '2026-12-20', 1), amended_delivery_date: '2026-12-20', delivery_message_status: 'Done Send' };
+      const held = { ...so('SO-HELD', '2026-12-20', 1), amended_delivery_date: '2026-12-20', ...contacted };
       const older = so('SO-OLDER', '2026-11-01', 1);
       const sb = softWorld([held, older], [soLine('line-held', held, {}, 'READY'), soLine('line-older', older, {})], 1);
       const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });

@@ -72,7 +72,7 @@ import { pgrestIn } from './pgrest-in-list';
 import { timed } from '../../lib/step-timing';
 import { isDocumentHeld } from './document-hold';
 import { resolveLineWarehouseId, type SoWarehouseMasters } from './so-warehouse';
-import { contactedClaimKey, contactedHoldsStock, queueDateOf } from './contacted-orders';
+import { contactedClaimKey, contactedHoldsStock, contactStatusOf, queueDateOf } from './contacted-orders';
 import { bindHardBoundBatches, batchColumnTarget, heldQtyOf, loadHardBoundBatchInputs, type BatchBind, type HardBoundBatchInputs } from './hard-bound-batch-binding';
 import { releaseSlicesOfDeadSoLines } from './release-so-po-allocations';
 import { loadDsAllocInfo } from './dead-stock-tags';
@@ -292,9 +292,9 @@ async function runSoStockAllocation(
     };
   }
   try {
-    const { data: orderRows, error: orderError } = await paginateAll<{ doc_no: string; status: string; on_hold: boolean | null; created_at: string; customer_delivery_date: string | null; amended_delivery_date: string | null; sales_exemption_expiry: string | null; company_id: number | null; processing_date: string | null; sales_location: string | null; customer_state: string | null; delivery_message_status: string | null }>((from, to) => sb
+    const { data: orderRows, error: orderError } = await paginateAll<{ doc_no: string; status: string; on_hold: boolean | null; created_at: string; customer_delivery_date: string | null; amended_delivery_date: string | null; sales_exemption_expiry: string | null; company_id: number | null; processing_date: string | null; sales_location: string | null; customer_state: string | null; delivery_message_status: string | null; postage_converted_at: string | null }>((from, to) => sb
       .from('mfg_sales_orders')
-      .select(`doc_no, status, created_at, customer_delivery_date, amended_delivery_date, sales_exemption_expiry, company_id, on_hold, sales_location, customer_state, delivery_message_status, ${SO_PROCESSING_DATE_COLUMN}`)
+      .select(`doc_no, status, created_at, customer_delivery_date, amended_delivery_date, sales_exemption_expiry, company_id, on_hold, sales_location, customer_state, delivery_message_status, postage_converted_at, ${SO_PROCESSING_DATE_COLUMN}`)
       .not('status', 'in', SO_TERMINAL_STATES_PGREST)
       .order('customer_delivery_date',  { ascending: true, nullsFirst: false })
       .order('created_at',              { ascending: true })
@@ -308,7 +308,7 @@ async function runSoStockAllocation(
       company_id: number | null;
       processing_date: string | null;
       sales_location?: string | null; customer_state?: string | null;
-      delivery_message_status?: string | null;
+      delivery_message_status?: string | null; postage_converted_at?: string | null;
     }>;
     if (orders.length === 0) return { ok: true, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0 };
     const orderByDoc = new Map(orders.map((o) => [o.doc_no, o]));
@@ -631,7 +631,7 @@ async function runSoStockAllocation(
     const hardBound = (n: { doc_no: string; group: string | null; item_code: string; c2Bound: boolean }): boolean =>
       isBoundLineForCompany(companyByDoc.get(n.doc_no) ?? null, n.group, n.item_code, n.c2Bound);
     const contactedDoc = (docNo: string): boolean =>
-      contactedHoldsStock(companyByDoc.get(docNo) ?? null, orderByDoc.get(docNo)?.delivery_message_status ?? null, queueDateOf(orderByDoc.get(docNo)), jumpUntil);
+      contactedHoldsStock(companyByDoc.get(docNo) ?? null, contactStatusOf(orderByDoc.get(docNo)), queueDateOf(orderByDoc.get(docNo)), jumpUntil);
     const boundNeeds = needs.filter((n) => isHardBoundLine(n.group, n.item_code));
     const c2BoundIds = new Set([
       ...boundNeeds.filter((n) => !hardBound(n)).map((n) => n.id),

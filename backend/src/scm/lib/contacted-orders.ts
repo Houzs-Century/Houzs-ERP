@@ -4,6 +4,11 @@ import { DELIVERY_DATE_JUMP_DAYS, stockClaimKey, type StockClaimOrder } from '..
 export const NOT_YET_CONTACTED_STATUSES = ['To Send Delivery Date', 'Not Sent (D)', 'Not Sent (A)', 'Invalid Data'] as const;
 const NOT_YET_CONTACTED = new Set<string>(NOT_YET_CONTACTED_STATUSES);
 
+/** The Delivery Status an order counts as for the stock hold: one converted to postage holds like a messaged one. */
+export function contactStatusOf(o: { delivery_message_status?: string | null; postage_converted_at?: string | null } | null | undefined): string | null {
+  return o?.postage_converted_at ? 'Converted to postage' : o?.delivery_message_status ?? null;
+}
+
 function statusSaysContacted(deliveryMessageStatus: string | null): boolean {
   const s = (deliveryMessageStatus ?? '').trim();
   return s !== '' && !NOT_YET_CONTACTED.has(s);
@@ -60,12 +65,12 @@ export function contactedHoldsStock(
  *  units; one due between D-5 and D may not, so the units never swing back. */
 export function contactedClaimKey(
   companyId: number | null,
-  o: StockClaimOrder & { delivery_message_status?: string | null },
+  o: StockClaimOrder & { delivery_message_status?: string | null; postage_converted_at?: string | null },
   jumpUntil: string,
   onDraftDo: boolean,
 ): string | null {
   const base = stockClaimKey(o, jumpUntil, onDraftDo);
-  if (onDraftDo || !customerMessaged(companyId, o.delivery_message_status ?? null)) return base;
+  if (onDraftDo || !customerMessaged(companyId, contactStatusOf(o))) return base;
   const d = queueDateOf(o);
   if (d === null || d <= jumpUntil) return base;
   const from = minusDays(d, DELIVERY_DATE_JUMP_DAYS);
