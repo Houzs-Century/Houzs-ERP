@@ -55,6 +55,7 @@ export type FeedHeadRow = {
   status: string;
   delivery_message_status: string | null;
   dp_remark: string | null;
+  /** Every live DO, each labelled with how it goes, `HC-DO-1 (Lorry), HC-DO-2 (SPX)` (owner, 2026-12-28). */
   do_numbers: string | null;
   shipout_date: string | null;
   ctn: string | null;
@@ -149,8 +150,8 @@ const FEED_BASE_SQL = `
     LEFT JOIN (SELECT so_doc_no, SUM(amount_sen) AS paid_sen, MAX(created_at) AS last_paid_at
                  FROM scm.mfg_sales_order_payments GROUP BY so_doc_no) pay ON pay.so_doc_no = so.doc_no
     LEFT JOIN (SELECT so_doc_no,
-                      string_agg(do_number, ', ' ORDER BY do_number) FILTER (WHERE status::text <> 'CANCELLED') AS do_numbers,
-                      MAX(do_date) FILTER (WHERE status::text <> 'CANCELLED') AS shipout_date,
+                      string_agg(do_number || CASE WHEN delivery_type = 'POSTAGE' THEN ' (SPX)' ELSE ' (Lorry)' END, ', ' ORDER BY do_number) FILTER (WHERE status::text <> 'CANCELLED') AS do_numbers,
+                      MAX(do_date) FILTER (WHERE status::text <> 'CANCELLED' AND delivery_type IS DISTINCT FROM 'POSTAGE') AS shipout_date,
                       MAX(updated_at) AS last_do_at
                  FROM scm.delivery_orders GROUP BY so_doc_no) dos ON dos.so_doc_no = so.doc_no
     LEFT JOIN LATERAL (SELECT d2.ctn, d2.em_delivery_status FROM scm.delivery_orders d2
