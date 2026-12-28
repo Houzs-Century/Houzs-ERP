@@ -54,13 +54,15 @@ export const ENTITY_TYPES = [
   'RECEIPT',
   'DEBTOR_RECEIPT',
   'DS_NUMBER',
+  /* The customer details of one official receipt (owner 2026-12-28), keyed by its row id. */
+  'OFFICIAL_RECEIPT',
 ] as const;
 export type EntityType = (typeof ENTITY_TYPES)[number];
 
 /** Trails of the books' own documents: read behind the accounting area, like the documents themselves (security audit ERP-22). */
 export const FINANCE_AUDIT_ENTITY_TYPES: readonly EntityType[] = [
   'PAYMENT_VOUCHER', 'CREDIT_NOTE', 'COMMISSION_MONTH', 'OPENING_BALANCE', 'GL_ACCOUNT',
-  'DAILY_BANK_START', 'DAILY_BANK_RECEIPT', 'DAILY_BANK_SKIP',
+  'DAILY_BANK_START', 'DAILY_BANK_RECEIPT', 'DAILY_BANK_SKIP', 'OFFICIAL_RECEIPT',
 ];
 
 export function isEntityType(v: unknown): v is EntityType {

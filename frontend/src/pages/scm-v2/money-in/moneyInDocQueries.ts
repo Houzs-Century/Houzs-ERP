@@ -60,9 +60,11 @@ export type OfficialReceiptRow = {
   customer_name: string | null; method: string | null; amount_sen: number; paid_at: string | null; channel_account_code: string | null;
   issued_at: string | null; issued_by: string | null; created_at: string; created_by: string | null;
   cancelled_at: string | null; cancelled_by: string | null; cancel_reason: string | null; replaced_by_id: number | null;
-  /** RECEIVED FROM on the print — the order's phone and address (owner 2026-11-09: 为甚没有name 这些). */
-  phone?: string | null; address_lines?: string[];
+  /** RECEIVED FROM on the print — the order's phone and address (owner 2026-11-09: 为甚没有name 这些) unless the receipt
+   *  has its own, and an Email only when one was typed on it (owner 2026-12-28). */
+  phone?: string | null; address_lines?: string[]; email?: string | null;
 };
+export type ReceiptCustomer = { name: string | null; phone: string | null; addressLines: string[]; email: string | null };
 type ReceiptRef = { id: number; orNumber: string; status: string };
 export type OfficialReceiptDetail = {
   receipt: OfficialReceiptRow;
@@ -73,6 +75,7 @@ export type OfficialReceiptDetail = {
   salesOrder: string | null;
   salesInvoice: { id: string; number: string } | null;
   salesperson: string | null;
+  orderCustomer?: ReceiptCustomer | null;
 };
 
 /** One official receipt with its replacement, its payment and that payment's
@@ -85,6 +88,22 @@ export const useOfficialReceipt = (id: string | null) => useQuery({
   staleTime: 0,
   retry: retryUnlessClientError,
 });
+
+export type ReceiptCustomerBody = { name?: string; phone?: string; address?: string; email?: string };
+
+/** The customer's details on this receipt alone; a field left out is not touched. Done once the page has read the
+ *  receipt and its trail again, so nothing on it is old when the form closes. */
+export const useSaveReceiptCustomer = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: ReceiptCustomerBody }) =>
+      authedFetch<{ ok: boolean; unchanged?: boolean }>(`/accounting/receipts/${id}/customer`, { method: 'PATCH', body: JSON.stringify(body) }),
+    onSuccess: (_res, { id }) => Promise.all([
+      qc.invalidateQueries({ queryKey: ['official-receipts'] }),
+      qc.invalidateQueries({ queryKey: ['scm-entity-audit-log', 'OFFICIAL_RECEIPT', String(id)] }),
+    ]),
+  });
+};
 
 /** Confirm money, one receipt: the draft turns formal and takes its official
  *  number (no journal; the payment posted). Receipts' batch calls it in

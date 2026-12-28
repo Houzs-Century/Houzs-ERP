@@ -1,7 +1,16 @@
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { pdfHost, setPdfHost } from '../../../../../shared/src/vendor/scm/lib/pdf-host';
 import { DEFAULT_BRANDING, clearBrandingLogoCache, setBrandingCache } from '../../../lib/branding';
 import type { ReceiptPdfData } from './receipt-pdf';
+
+const delivered: Array<{ doc: import('jspdf').jsPDF; name: string }> = [];
+vi.mock('./pdf-common', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./pdf-common')>()),
+  deliverPdf: (doc: import('jspdf').jsPDF, name: string) => { delivered.push({ doc, name }); },
+}));
 
 type JsPdf = import('jspdf').jsPDF;
 type TextDraw = { text: string; y: number };
@@ -22,8 +31,11 @@ afterEach(() => {
   setBrandingCache({ ...DEFAULT_BRANDING }, 'HOUZS');
   clearBrandingLogoCache();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  delivered.length = 0;
 });
 
+const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const OR: ReceiptPdfData = {
   or_number: '2990-HOR-2610-031', status: 'FORMAL', doc_no: '2990-SO-2610-011', customer_name: 'Larding Chen',
   method: 'transfer', amount_sen: 111_500, paid_at: '2026-10-13', issued_at: '2026-10-14T02:00:00Z', issued_by: 'Ivy',
@@ -84,5 +96,62 @@ describe('the official receipt — A5 landscape', () => {
     expect(has(si.draws, 'Payment received')).toBe(true);
     const siWithOrder = await render({ payment_source: 'SIPAY', doc_no: '6f1c0d52-0000-4000-8000-000000000001', sales_order: '2990-SO-2610-020' });
     expect(has(siWithOrder.draws, 'Payment for sales order 2990-SO-2610-020')).toBe(true);
+  });
+
+  test('an Email prints under the phone only when the receipt has one', async () => {
+    const without = await render({ phone: '+60123456789' });
+    expect(without.draws.some((d) => d.text === 'Email')).toBe(false);
+    const { draws } = await render({ phone: '+60123456789', email: 'ahkow@example.com' });
+    const at = (text: string) => draws.find((d) => d.text === text)!.y;
+    expect(at('Email')).toBeGreaterThan(at('Phone'));
+    expect(at('ahkow@example.com')).toBe(at('Email'));
+  });
+
+  test('under a full letterhead, seven to nine lines of customer details leave both signature boxes whole on the page', async () => {
+    await render();
+    const host = pdfHost();
+    setPdfHost({
+      ...host,
+      companyLogo: () => ({ key: 'logo', dataUrl: LOGO, format: 'PNG', width: 3000, height: 2000 }),
+      letterhead: () => ({
+        ...host.letterhead(), csPhone: '+60 3-1234 5678', csEmail: 'service@example.com',
+        addressLines: ['Lot 1-(A), Jalan Satu 2/3, Kawasan Perindustrian Contoh Dua,', '40000 Shah Alam, Selangor Darul Ehsan, Malaysia'],
+      }),
+    });
+    try {
+      const boxes = async (lines: number) => {
+        const { doc } = await render();
+        const rect = vi.spyOn(doc, 'rect');
+        const { renderReceiptInto } = await import('./receipt-pdf');
+        const autoTable = (await import('jspdf-autotable')).default;
+        doc.addPage('a5', 'landscape');
+        renderReceiptInto(doc, autoTable as unknown as Parameters<typeof renderReceiptInto>[1], {
+          ...OR, phone: '+60123456789', email: 'ahkow@example.com', address_lines: Array.from({ length: lines - 3 }, (_, i) => `LINE ${i + 1}`),
+        });
+        return rect.mock.calls.slice(-2).map(([, y, , h]) => ({ height: h, foot: y + h }));
+      };
+      const drawn: Record<number, Array<{ height: number; foot: number }>> = {};
+      for (const lines of [4, 5, 6, 7, 8, 9]) drawn[lines] = await boxes(lines);
+      for (const [lines, both] of Object.entries(drawn)) {
+        expect(both, `${lines} lines`).toHaveLength(2);
+        for (const box of both) {
+          expect(box.foot, `${lines} lines`).toBeLessThanOrEqual(146);
+          expect(box.height, `${lines} lines`).toBeGreaterThan(9);
+        }
+      }
+      expect(drawn[6]![0]!.foot).toBeCloseTo(145.6, 1);
+      expect(drawn[7]![0]!.foot).toBeCloseTo(140.6, 1);
+    } finally {
+      setPdfHost(host);
+    }
+  });
+
+  test('a name in Chinese prints in its own font, on one receipt and in a batch', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(readFileSync(join(process.cwd(), 'public', url)))));
+    const { generateReceiptPdf, generateReceiptsPdf } = await import('./receipt-pdf');
+    await generateReceiptPdf({ ...OR, customer_name: '陈小明' }, { action: 'preview' });
+    await generateReceiptsPdf([OR, { ...OR, or_number: '2990-HOR-2610-932', address_lines: ['12 Jalan Satu，'] }], { action: 'preview' });
+    await generateReceiptPdf(OR, { action: 'preview' });
+    expect(delivered.map((d) => Object.keys(d.doc.getFontList()).includes('NotoSansSC'))).toEqual([true, true, false]);
   });
 });

@@ -237,6 +237,7 @@ button.card:hover { border-color: var(--hz-dk-primary-line, #b9d6d1); }
   width: 100%; height: 34px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--hz-c-border-strong); border-radius: 6px; background: var(--hz-c-surface);
   font: 13px 'IBM Plex Sans', system-ui, sans-serif; color: var(--ink); font-variant-numeric: tabular-nums;
 }
+.formArea { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertical; }
 .formInput:focus { outline: none; border-color: var(--petrol); }
 .formInput:disabled { background: var(--hz-c-surface-2); color: var(--detail); }
 .formNote {
@@ -262,6 +263,7 @@ button.card:hover { border-color: var(--hz-dk-primary-line, #b9d6d1); }
 .sideTotalValue { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
 .sideBooks { font-size: 12px; line-height: 1.5; color: var(--detail); }
 .sideWhy { padding: 7px 9px; border-radius: 6px; background: var(--hz-dk-warning-bg, #f7f1e3); color: var(--hz-dk-accent-ink, #7a5a1e); font-size: 12px; line-height: 1.45; }
+.sideBad { background: var(--hz-dk-err-bg, #fbeeee); color: var(--hz-dk-err, #a83434); }
 .sideButtons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .formTypes { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--hz-c-bg); }
 
