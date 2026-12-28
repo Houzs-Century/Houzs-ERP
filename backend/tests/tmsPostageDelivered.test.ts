@@ -159,6 +159,27 @@ describe('POST /internal/tms/delivery-orders/:doId/delivered', () => {
       expect(soStatus('SO-1')).not.toBe('DELIVERED');
     });
 
+    const charge = () => soLine(3, 'SO-1', 1, { item_code: 'TRANSPORTATION CHARGES', item_group: 'service' });
+
+    test('only a charge line is on no DO: Delivered, and a repeat keeps it', async () => {
+      tables.mfg_sales_order_items!.push(charge());
+      expect((await delivered(id(10))).json.soDelivered).toBe(true);
+      await delivered(id(10));
+      expect(soStatus('SO-1')).toBe('DELIVERED');
+    });
+
+    test('a charge line on no DO, and goods still owed: not Delivered', async () => {
+      tables.mfg_sales_order_items!.push(charge(), soLine(4, 'SO-1', 1));
+      expect((await delivered(id(10))).json.soDelivered).toBe(false);
+      expect(soStatus('SO-1')).not.toBe('DELIVERED');
+    });
+
+    test('part went by lorry: the charge line still has to be on a DO', async () => {
+      split({ status: 'DELIVERED', delivery_type: 'LORRY' });
+      tables.mfg_sales_order_items!.push(charge());
+      expect((await delivered(id(10))).json.soDelivered).toBe(false);
+    });
+
     test('a parcel with goods of two SOs: both Delivered', async () => {
       tables.delivery_order_items!.push(line(2, 10, 2, 1));
       expect((await delivered(id(10))).json.soDelivered).toBe(true);
