@@ -195,6 +195,13 @@ describe("tms client: a write whose answer is lost", () => {
     expect(tmsCalls()).toHaveLength(1);
   });
 
+  test.each([[503, "erp_unavailable"], [500, "server_error"]])("%s %s from the TMS: the write may have gone through", async (status, code) => {
+    answers({ tmsAnswers: [() => json(status, { error: code, message: "Please try again." })], erpAnswer: erpRenews });
+    const error = await failureOf(tms.post("/parcels", {}, { idempotencyKey: "key-1" }));
+    expect(error).toMatchObject({ message: "Please try again.", code, transient: true });
+    expect(failedWriteTail(error, "Nothing was changed.")).not.toContain("Nothing was changed");
+  });
+
   test("with a key, staff may press again", async () => {
     answers({ tmsAnswers: [() => Promise.reject(new TypeError("Failed to fetch"))], erpAnswer: erpRenews });
     const error = await failureOf(tms.post("/parcels", {}, { idempotencyKey: "key-1" }));
