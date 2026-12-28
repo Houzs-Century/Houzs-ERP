@@ -4,6 +4,7 @@ import { sidFor } from './session-revocation';
 import { signSessionToken, verifySessionToken } from './session-token';
 import { companiesFor, companiesOfUser } from './userCompanies';
 import { mintSessionPassFor, type AuthUser } from './auth';
+import { FRESH_READ } from '../scm/lib/pgrest-sql';
 import type { Env } from '../types';
 
 const SECRET = 'a-sufficiently-long-signing-secret';
@@ -51,6 +52,14 @@ describe('the companies a person may act in', () => {
   it('have numeric ids, also when Postgres gives a bigint as text', async () => {
     const env = envWith(async () => ({ results: [{ ...HOUZS, id: '1', granted_id: '1' }, { ...C2990, id: '2', granted_id: null }] }));
     expect(await companiesOfUser(env, 42)).toEqual([HOUZS]);
+  });
+
+  it('are never read from the Hyperdrive cache, which keeps a plain SELECT for a minute after a save', async () => {
+    const statements: string[] = [];
+    const all: Read = async () => ({ results: [] });
+    const prepare = (sql: string) => { statements.push(sql); return { bind: () => ({ all }) }; };
+    await companiesOfUser({ DB: { prepare } } as unknown as Env, 42);
+    expect(statements).toEqual([expect.stringContaining(FRESH_READ)]);
   });
 });
 
