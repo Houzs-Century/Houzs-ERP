@@ -10,6 +10,7 @@ import { parseAddressCheck, type AddressCheck } from './address-check';
 import { idempotentInit, newIdempotencyKey } from '../../../lib/idempotency';
 import { soExemptionExpiryOf } from '../../../lib/so-exemption-expiry';
 import { assrSeqOf } from './delivery-job';
+import { isDpRowKey } from './dp-message';
 import { allNotReadyDocs, convertBody, notReadyLinesOf, picksByDoc, type ConvertPick, type ConvertPickLine, type NotReadyChoice } from './convert-not-ready';
 import { isTargetRow, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
 export { isUndatedBalance, rowPartOf, rowRefOf, soRowTarget, sumPerOrder, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
@@ -741,7 +742,7 @@ export function useSendDeliveryMessages() {
       const sent = res.sent.flatMap((s) => s.docNos);
       const assrStatus = body.kind === 'assr_arrangement' ? 'Done Send' : body.kind === 'driver_info' ? 'Done Driver Information' : null;
       const assrSent = sent.filter((d) => ASSR_ROW_KEY_RE.test(d));
-      if (body.kind !== 'assr_arrangement' && assrSent.length === 0) { scheduleRowRefresh(qc, sent); return; }
+      if (body.kind !== 'assr_arrangement' && assrSent.length === 0 && !sent.some(isDpRowKey)) { scheduleRowRefresh(qc, sent); return; }
       /* HC-0197: a Service Case leg's status after a send comes from the full
          board read (overlayAssrChatState), and the row refresh is SO-only. Show
          it now, then re-read the board (which re-reads any SO sent with it). */
