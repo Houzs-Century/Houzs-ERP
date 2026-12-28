@@ -131,6 +131,21 @@ describe('POST /internal/tms/delivery-orders/postage-drafts', () => {
     expect(doLines()[0]!.photo_urls).toEqual(['photo-1']);
   });
 
+  test('the parcel goes to the address staff typed for it, not the one on the SO', async () => {
+    tables.mfg_sales_orders![0] = so('SO-1', { address3: 'Old Town', postage_address: { address1: '9 Jalan XYZ', address2: null, city: 'Kulai', postcode: '81000', state: 'Johor', country: 'Malaysia' } });
+    expect((await send(body({ lines: [[1, 1], [3, 1]] }))).json.error).toBe('addresses_differ');
+    expect((await send(body({ lines: [[1, 1]] }), { key: id(5001) })).status).toBe(201);
+    expect(dos()[0]).toMatchObject({ debtor_name: 'Tan Mei Ling', phone: expect.any(String), address1: '9 Jalan XYZ', address2: null, city: 'Kulai', postcode: '81000', state: 'Johor', customer_state: 'Johor', customer_country: 'Malaysia' });
+  });
+
+  test('choosing the other SO\'s address on a repeat uses that SO\'s parcel address', async () => {
+    Object.assign(tables.mfg_sales_orders![1]!, { postage_address: { address1: '9 Jalan XYZ', address2: null, city: 'Kulai', postcode: '81000', state: 'Johor', country: 'Malaysia' } });
+    expect((await send(body({ addressSoNumber: 'SO-1', lines: [[1, 1], [3, 1]] }))).status).toBe(201);
+    expect(dos()[0]).toMatchObject({ address1: '12 Jalan ABC' });
+    expect((await send(body({ addressSoNumber: 'SO-2', lines: [[1, 1], [3, 1]] }))).status).toBeLessThan(300);
+    expect(dos()[0]).toMatchObject({ address1: '9 Jalan XYZ', postcode: '81000' });
+  });
+
   test('no stock movement and nothing for AutoCount; one history row per DO, signed by the TMS', async () => {
     await send(body({ lines: [[1, 1]] }, { lines: [[2, 1]] }));
     expect(tables.inventory_movements).toEqual([]);

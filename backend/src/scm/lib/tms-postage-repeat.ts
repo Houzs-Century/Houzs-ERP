@@ -2,6 +2,8 @@ import { scopeToCompanyId } from './companyScope';
 import { mapBounded } from './concurrency';
 import { compactChanges, fieldChange, recordEntityAudit } from './entity-audit';
 import { chunkIn } from './paginate-all';
+import { convertedSos } from './postage-converted';
+import { withParcelAddress } from './postage-parcel-address';
 import { addressHeadOf } from './tms-postage-address';
 import { draftAddressRow } from './tms-postage-draft-rows';
 import type { PostageDraftDeps, PostageDraftResult } from './tms-postage-drafts';
@@ -131,9 +133,11 @@ async function changeAddresses(deps: PostageDraftDeps, moved: ReadonlyArray<{ pa
   if (items.error || items.truncated || items.data.length < itemIds.length) return unread('the SO lines');
   const docOf = new Map(items.data.map((r) => [r.id, r.doc_no]));
   const docNos = [...new Set(docOf.values())].sort();
+  const converted = await convertedSos(sb, companyId, docNos);
+  if (!converted) return unread('the SO');
   const loaded = await mapBounded(docNos, READS_AT_ONCE, (docNo) => deps.rules.loadSoHeader(sb, docNo, companyId));
   if (loaded.some((l) => l.error || !l.head)) return unread('the SO');
-  const heads = new Map(docNos.map((docNo, i) => [docNo, loaded[i]!.head!]));
+  const heads = new Map(docNos.map((docNo, i) => [docNo, withParcelAddress(loaded[i]!.head!, converted.get(docNo) ?? null)]));
 
   const changes: AddressChange[] = [];
   for (const m of moved) {
