@@ -4,7 +4,7 @@
 //
 // One page, the shop-counter shape: the letterhead with OFFICIAL RECEIPT, the
 // OR number and date on the right; RECEIVED FROM (the name, and the address,
-// phone and e-mail when the caller has them) beside PAYMENT DETAILS (method,
+// phone and e-mail when the receipt has them) beside PAYMENT DETAILS (method,
 // paid on, the sales order, who confirmed the money and when — or that the
 // cash was received at the counter); one line `Payment for sales order <SO>`
 // with its amount; AMOUNT RECEIVED over a double rule; the amount in words
@@ -21,7 +21,7 @@
 
 import {
   DOC_TABLE_HEAD_STYLES, DOC_TABLE_STYLES, drawHeader, drawInfoColumns, deliverPdf,
-  amountInWordsMyr, fmtRm, fmtDocDate, safeName, type PdfAction,
+  amountInWordsMyr, ensurePdfCjkFont, fmtRm, fmtDocDate, safeName, type PdfAction,
 } from './pdf-common';
 import { PAYMENT_METHOD_DEFAULT_LABELS } from '@2990s/shared/payment-methods';
 import { PDF_COMPRESS } from '../../../../../shared/src/vendor/scm/lib/pdf-options';
@@ -51,6 +51,10 @@ const MONEY_SEEN = 'Confirmed';
 
 type JsPdf = import('jspdf').jsPDF;
 type AutoTable = (doc: JsPdf, options: Record<string, unknown>) => void;
+
+const ROOMY_MM = { toTable: 0, rowPadding: DOC_TABLE_STYLES.cellPadding, toTotal: 5, toWords: 10, toBoxes: 9 };
+const CLOSE_MM_FOR_LONG_CUSTOMER_DETAILS: typeof ROOMY_MM = { toTable: -3, rowPadding: 1, toTotal: 4, toWords: 8, toBoxes: 8 };
+const ROOMY_MM_DOWN_TO_THE_BOXES_FOOT = 55.3;
 
 const confirmedLine = (r: ReceiptPdfData): string | null => {
   const formal = r.status.toUpperCase() === 'FORMAL';
@@ -97,17 +101,18 @@ function renderReceiptInto(doc: JsPdf, autoTable: AutoTable, r: ReceiptPdfData):
     },
   );
 
+  const gap = y + ROOMY_MM_DOWN_TO_THE_BOXES_FOOT > pageH ? CLOSE_MM_FOR_LONG_CUSTOMER_DETAILS : ROOMY_MM;
   autoTable(doc, {
-    startY: y,
+    startY: y + gap.toTable,
     head: [['#', 'Description', 'Amount (RM)']],
     body: [['1', order ? `Payment for sales order ${order}` : 'Payment received', fmtRm(r.amount_sen)]],
     theme: 'plain',
-    styles: { ...DOC_TABLE_STYLES, fontSize: 9 },
+    styles: { ...DOC_TABLE_STYLES, cellPadding: { vertical: gap.rowPadding, horizontal: DOC_TABLE_STYLES.cellPadding }, fontSize: 9 },
     headStyles: DOC_TABLE_HEAD_STYLES,
     columnStyles: { 0: { cellWidth: 8, halign: 'right' }, 1: { cellWidth: 'auto' }, 2: { cellWidth: 40, halign: 'right' } },
     margin: { left: margin, right: margin },
   });
-  let ty = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 5;
+  let ty = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + gap.toTotal;
 
   const totalsX = pageW - margin - 86;
   doc.setDrawColor(0);
@@ -116,15 +121,16 @@ function renderReceiptInto(doc: JsPdf, autoTable: AutoTable, r: ReceiptPdfData):
   doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
   doc.text('AMOUNT RECEIVED', totalsX, ty + 4);
   doc.text(fmtRm(r.amount_sen), pageW - margin, ty + 4, { align: 'right' });
-  ty += 10;
+  ty += gap.toWords;
 
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
   doc.text('RINGGIT (IN WORDS)', margin, ty);
   doc.setFont('helvetica', 'normal');
   doc.text(amountInWordsMyr(r.amount_sen), margin, ty + 4, { maxWidth: pageW - margin * 2 });
-  ty += 9;
+  ty += gap.toBoxes;
 
-  const boxH = Math.max(12, Math.min(20, pageH - 8 - (ty + 2)));
+  const room = pageH - (ty + 2);
+  const boxH = gap === ROOMY_MM ? Math.max(12, Math.min(20, room - 8)) : Math.max(6, Math.min(14, room - 4));
   const boxW = (pageW - margin * 2) / 2 - 5;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5);
   doc.text('Received by', margin, ty);
@@ -153,8 +159,12 @@ const tools = async (): Promise<{ doc: JsPdf; autoTable: AutoTable }> => {
   return { doc: new jsPDF({ ...PDF_COMPRESS, unit: 'mm', format: 'a5', orientation: 'landscape' }), autoTable: autoTableModule.default as unknown as AutoTable };
 };
 
+const wordsThatMayNeedTheCjkFont = (r: ReceiptPdfData): unknown[] =>
+  [r.customer_name, r.address_lines, r.phone, r.email, r.sales_order, r.doc_no, r.issued_by, r.cancel_reason];
+
 export async function generateReceiptPdf(r: ReceiptPdfData, opts?: { action?: PdfAction }): Promise<void> {
   const { doc, autoTable } = await tools();
+  await ensurePdfCjkFont(doc, wordsThatMayNeedTheCjkFont(r));
   renderReceiptInto(doc, autoTable, r);
   deliverPdf(doc, `${r.or_number}-${safeName(r.customer_name ?? r.doc_no ?? 'receipt')}.pdf`, opts?.action);
 }
@@ -165,6 +175,7 @@ export async function generateReceiptsPdf(list: ReceiptPdfData[], opts?: { actio
   if (list.length === 0) return;
   if (list.length === 1) { await generateReceiptPdf(list[0]!, opts); return; }
   const { doc, autoTable } = await tools();
+  await ensurePdfCjkFont(doc, list.map(wordsThatMayNeedTheCjkFont));
   list.forEach((r, i) => {
     if (i > 0) doc.addPage('a5', 'landscape');
     renderReceiptInto(doc, autoTable, r);

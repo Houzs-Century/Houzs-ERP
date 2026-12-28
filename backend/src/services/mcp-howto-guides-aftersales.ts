@@ -295,7 +295,7 @@ export const AFTERSALES_GUIDES: HowtoGuide[] = [
       "The payment slip / card approval / transfer proof (a slip is required to save a payment).",
     ],
     who: "Sales rep or sales admin records the payment on the SO; Finance confirms money and raises sundry / other-debtor receipts.",
-    permission: `Payment on the SO: Sales Orders access (scm.sales.orders) or Sales staff. Receipts page: Finance area (scm.finance.accounting); Confirm money needs scm.payment_voucher.post or scm.sales_order.write; New receipt needs scm.payment_voucher.create.`,
+    permission: `Payment on the SO: Sales Orders access (scm.sales.orders) or Sales staff. Receipts page: Finance area (scm.finance.accounting); Confirm money and Edit customer need scm.payment_voucher.post or scm.sales_order.write; New receipt needs scm.payment_voucher.create.`,
     page: "/scm/receipts",
     sidebar: "Finance > Money in > Receipts (and Supply Chain > Sales Order > Sales Orders for the payment)",
     fields: [
@@ -327,6 +327,7 @@ export const AFTERSALES_GUIDES: HowtoGuide[] = [
     warnings: [
       "A saved SO payment can be edited or deleted only on the same day; after that Finance must handle it.",
       "Changing the amount or day of a payment cancels a formal receipt and issues a new one.",
+      "Edit customer on an official receipt changes the name, phone, address and Email on that receipt only; the Sales Order and its other receipts keep theirs.",
       "A posted sundry receipt can only be voided, not deleted.",
     ],
     undo: `Same day: edit or remove the payment row on the SO. Later: ask Finance. A posted sundry receipt is voided from its row menu (scm.payment_voucher.cancel).`,

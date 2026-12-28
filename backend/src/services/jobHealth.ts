@@ -6,8 +6,8 @@ const DAY = 24 * 60;
 /** How often each job named in scheduled() (index.ts) is expected to start, in
  *  minutes. Jobs gated to one hour of a sub-daily slot (scan-so-warm,
  *  push-reminders, fair-reconcile) count as daily, or they would read as missed
- *  every night. mrp-snapshot and procurement-overview run every 30 min only in
- *  office hours (scm/lib/cron-cadence.ts), so they count as hourly. AutoCount
+ *  every night. mrp-snapshot runs every 30 min only in office hours
+ *  (scm/lib/cron-cadence.ts), so it counts as hourly. AutoCount
  *  pulls only run while the sync kill switch is off. */
 export const JOB_CADENCE_MIN: Record<string, number> = {
   keepwarm: 5,
@@ -80,6 +80,10 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
 export const RETIRED_JOBS: ReadonlySet<string> = new Set([
   "do-mirror", "po-docs-pull", "po-pull", "ac-snapshot-so", "ac-snapshot-po", "proj-reminders",
 ]);
+
+/** Jobs scheduled() starts only while AutoCount sync is on. While AUTOCOUNT_SYNC_DISABLED is "true" they are off on
+ *  purpose, so their silence is not a missed run; System Health checks them again once the switch is back on. */
+export const AUTOCOUNT_SYNC_JOBS: ReadonlySet<string> = new Set(["so-pull"]);
 
 /** Jobs the database runs itself (pg_cron) that write their own job_runs row (owner 2026-12-17). */
 export const DB_CRON_JOBS = ["google-cache-expiry"] as const;
