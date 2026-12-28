@@ -550,7 +550,7 @@
       "post": {
         "operationId": "cancelPostageDo",
         "summary": "7. Cancel postage DO",
-        "description": "DRAFT or LOADED (Confirmed) to CANCELLED. From LOADED the stock is put back. From CANCELLED: alreadyDone true. From any other status: 409 wrong_status.",
+        "description": "DRAFT or LOADED (Confirmed) to CANCELLED. From LOADED the stock is put back. From CANCELLED: alreadyDone true. From any other status: 409 wrong_status. A live Sales Invoice or Delivery Return on the DO: 409 with the office's own refusal. When the cancel could not be written: 503 not_cancelled, nothing changed, and the TMS asks again.",
         "tags": [
           "Delivery orders"
         ],

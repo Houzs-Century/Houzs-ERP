@@ -1271,7 +1271,7 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
 
 type DoReverseCore = { errors: string[]; written: Parameters<typeof reconcileUncostedAfterIn>[1] };
 
-async function reverseInventoryCore(sb: any, deliveryOrderId: string, performedBy: string): Promise<DoReverseCore> {
+export async function reverseInventoryCore(sb: any, deliveryOrderId: string, performedBy: string): Promise<DoReverseCore> {
   const done = (errors: string[]): DoReverseCore => ({ errors, written: [] });
   const { count: existing, error: existingErr } = await sb
     .from('inventory_movements')
