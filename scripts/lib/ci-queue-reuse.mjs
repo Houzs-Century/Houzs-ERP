@@ -17,6 +17,8 @@
 // not do is let one PR vouch for ANOTHER: hence the run's head_sha has to be the
 // head of the PR this queue group was built from.
 
+import { execFileSync } from "node:child_process";
+
 export const CI_WORKFLOW_PATH = ".github/workflows/ci.yml";
 
 export function artifactNameForTree(tree) {
@@ -86,6 +88,33 @@ export function decideQueueReuse({ prHeadSha, runs }) {
     };
   }
   return none(reasons.length ? reasons : ["no PR run recorded this tree"]);
+}
+
+const CODE_FOLDERS = /^(backend|frontend|shared|scripts)\//;
+const CHECKED_BY_SKIPPED_JOBS = new Set(["docs/TESTING-RATCHET.md"]);
+
+/**
+ * Does this queue group change nothing but markdown the skipped jobs never read?
+ * The always-on jobs, whose light tests read docs, still run. An empty list is an unanswered question: false.
+ */
+export function isDocsOnly(files) {
+  return files.length > 0 && files.every((f) => f.endsWith(".md") && !CODE_FOLDERS.test(f) && !CHECKED_BY_SKIPPED_JOBS.has(f));
+}
+
+/**
+ * Every file this queue group would bring into main. Compared with main, never with the group's
+ * own base: the queue merges a stack on its last entry's checks alone (HEADGREEN), so a docs PR
+ * stacked on a code PR has to answer for that code too.
+ */
+export function filesNotOnMain(cwd = process.cwd()) {
+  return execFileSync("git", ["diff", "--name-only", "--no-renames", "origin/main...HEAD"], { cwd, encoding: "utf8" })
+    .split("\n").filter(Boolean);
+}
+
+/** `backend` / `frontend` = the queue must RUN that half. */
+export function decideQueueRun({ files, reuse }) {
+  const docsOnly = isDocsOnly(files);
+  return { reuse: reuse.reuse, backend: !docsOnly && reuse.backend, frontend: !docsOnly && reuse.frontend, docsOnly };
 }
 
 const RELEASE_TESTS = {
