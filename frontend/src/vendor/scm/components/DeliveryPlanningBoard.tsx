@@ -62,6 +62,7 @@ import { useDeliveryRowMarks, rowMarkTint, useBulkSetRowMark, useBulkClearRowMar
 import { useAmendReasonOptions } from "../lib/delivery-amend-reasons-queries";
 import { myStateLabel } from '../lib/canonical-state';
 import { messageStatusTargetOf } from '../lib/bulk-message-status';
+import { isDpDelivery } from '../lib/dp-message';
 import { confirmCrewChangeOnRoad, crewPasteChecks } from '../lib/crew-history-queries';
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from '../lib/deliver-before';
 import { DeliverBeforeText } from './DeliverBeforeText';
@@ -1117,7 +1118,7 @@ export function DeliveryPlanningBoard({
     {
       key: 'wa_message', label: 'Send Status', width: 130,
       accessor: (o) => {
-        if (o.row_type !== 'so' && o.row_type !== 'assr') return '—';
+        if (o.row_type !== 'so' && o.row_type !== 'assr' && !isDpDelivery(o)) return '—';
         const s = msgStatuses?.[o.so_doc_no];
         // Default "Done All" (owner 2026-09-22): no send needed, or the last send
         // was OK. Only a FAILED latest send shows a problem.
@@ -1129,12 +1130,12 @@ export function DeliveryPlanningBoard({
         );
       },
       searchValue: (o) => {
-        if (o.row_type !== 'so' && o.row_type !== 'assr') return '';
+        if (o.row_type !== 'so' && o.row_type !== 'assr' && !isDpDelivery(o)) return '';
         const s = msgStatuses?.[o.so_doc_no];
         return s && !s.success ? 'Failed' : 'Done All';
       },
       exportValue: (o) => {
-        if (o.row_type !== 'so' && o.row_type !== 'assr') return '';
+        if (o.row_type !== 'so' && o.row_type !== 'assr' && !isDpDelivery(o)) return '';
         const s = msgStatuses?.[o.so_doc_no];
         return s && !s.success ? 'Failed' : 'Done All';
       },

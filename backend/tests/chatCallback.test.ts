@@ -147,6 +147,11 @@ describe("one secret, the companies of its number", () => {
     expect(src).toMatch(/recordAssrChatTap\(c\.env,\s*sb,\s*\{\s*companyId:\s*company\.id/);
   });
 
+  test("a DP number is looked up in the key's companies too, and only when no order has that ref", () => {
+    expect(route()).toMatch(/findDpTapTargets\(sb,\s*refs\.filter\(\(r\) => !resolve\(r\)\),\s*orderCompanyIds\)/);
+    expect(route()).toMatch(/record:\s*recordDpChatTap/);
+  });
+
   test("an unknown ref and another company's ref answer identically", () => {
     const src = route();
     // Distinguishing them would let a Houzs credential probe which doc numbers
