@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Env, Variables } from '../env';
+import { isDpSendKind } from '../../../../shared/src/lib/dp-message-kinds';
 import { CHAT_MESSAGE_STATUS } from '../../lib/chat-request-patch';
 import { logChatTap, type ChatTapInput, type ChatTapResult } from '../../lib/chat-callback-record';
 import { loadAssrChatState } from './assr-arrangement-message';
@@ -12,13 +13,6 @@ import type { StatusNotMoved } from './delivery-message-status';
 type AnySchemaClient = SupabaseClient<any, any, any, any, any>;
 
 const DP_ROW_KEY_RE = /^DP:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-
-/** The kinds a DP delivery with no Sales Order can send. The others read facts only a Sales Order
- *  carries (balance, amend reason with its original date, East Malaysia shipment). Keep in step with
- *  the board's own list (frontend vendor/scm/lib/dp-message.ts). */
-export const DP_SEND_KINDS: ReadonlySet<MessageKind> = new Set<MessageKind>([
-  'delivery', 'amend', 'driver_info', 'reminder_1', 'reminder_2', 'reminder_3', 'delivery_completed',
-]);
 
 /** `DP:<uuid>` (the board row key) -> the dp_orders id; null for an SO or Service Case key. */
 export function parseDpRowKey(key: string): string | null {
@@ -36,7 +30,7 @@ type DpMessageRow = {
 const text = (v: string | null | undefined): string => String(v ?? '').trim();
 
 function dpSkipReason(row: DpMessageRow, kind: MessageKind): string | null {
-  if (!DP_SEND_KINDS.has(kind)) return 'so_only';
+  if (!isDpSendKind(kind)) return 'so_only';
   if (row.job_type !== 'DELIVERY') return 'dp_not_delivery';
   if (row.status === 'CANCELLED') return 'dp_cancelled';
   if (!text(row.dp_no)) return 'dp_no_number';

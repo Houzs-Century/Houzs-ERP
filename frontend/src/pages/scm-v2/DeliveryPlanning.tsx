@@ -18,7 +18,8 @@ import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
 import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
 import { SendDeliveryMessageModal, SKIP_LABEL, docsOnTwoDates, doIdsOfRows, failedNote, sendInChunks, statusNotMovedNote, type SendMessageKind } from '../../vendor/scm/components/SendDeliveryMessageModal';
 import { phoneKey } from '../../vendor/scm/lib/driver-info-send';
-import { dpCapableKind, isDpDelivery } from '../../vendor/scm/lib/dp-message';
+import { isDpDelivery } from '../../vendor/scm/lib/dp-message';
+import { isDpSendKind } from '../../../../shared/src/lib/dp-message-kinds';
 import { planBulkMessageStatus, TO_SEND_DRIVER_INFO } from '../../vendor/scm/lib/bulk-message-status';
 import {
   DeliveryPlanningBoard,
@@ -373,7 +374,7 @@ export const DeliveryPlanning = () => {
   const sendCount = selectedSoDocNos().length + selectedAssrRows.length + selectedDpRows.length;
   const openSendModal = (kind: SendMessageKind) => {
     const docs = new Set(selectedSoDocNos());
-    const dp = dpCapableKind(kind) ? selectedDpRows : [];
+    const dp = isDpSendKind(kind) ? selectedDpRows : [];
     if (kind === 'assr_arrangement' || (ASSR_DATE_KINDS.has(kind) && docs.size === 0 && dp.length === 0)) {
       setSendKind('assr_arrangement'); setSendingRows(selectedAssrRows); return;
     }
@@ -495,10 +496,10 @@ export const DeliveryPlanning = () => {
                     const idle = (k: SendMessageKind) =>
                       selectedSoDocNos().length === 0
                       && !(assrCapableKind(k) && selectedAssrRows.length > 0)
-                      && !(dpCapableKind(k) && selectedDpRows.length > 0);
+                      && !(isDpSendKind(k) && selectedDpRows.length > 0);
                     const leftOut = (k: SendMessageKind) => [
                       !assrCapableKind(k) && selectedAssrRows.length > 0 ? `${selectedAssrRows.length} ASSR` : '',
-                      k !== 'assr_arrangement' && !dpCapableKind(k) && selectedDpRows.length > 0 ? `${selectedDpRows.length} DP order${selectedDpRows.length === 1 ? '' : 's'}` : '',
+                      k !== 'assr_arrangement' && !isDpSendKind(k) && selectedDpRows.length > 0 ? `${selectedDpRows.length} DP order${selectedDpRows.length === 1 ? '' : 's'}` : '',
                     ].filter(Boolean).join(', ');
                     const renderKind = (
                       [k, label, hint]: readonly [SendMessageKind, string, string],
