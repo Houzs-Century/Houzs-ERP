@@ -1,6 +1,6 @@
 
 import { serviceConfirm } from './dialog-service';
-import { parsePostageHeld, postageHeldText, postageHeldTitle, POSTAGE_HELD_TOLD } from './postage-held';
+import { POSTAGE_HELD_NO_DIALOG, POSTAGE_HELD_TOLD } from './dialog-service';
 import { AddressNotConfirmedError, confirmAddress, parseAddressCheck } from './address-check';
 import { describeRefusal } from './refusal-detail';
 import { crewLockedText } from './crew-lock-message';
@@ -427,11 +427,14 @@ export async function authedFetch<T>(path: string, init?: RequestInit): Promise<
 
   if (res.status === 409) {
     const text = await consumeCorrelated(res, () => res.clone().text());
-    const held = parsePostageHeld(text);
-    if (held) {
-      const dialog = await import('./postage-held-dialog').catch(() => null);
-      await dialog?.tellPostageHeld(postageHeldTitle(String(init?.method ?? 'GET').toUpperCase(), path), held);
-      throw correlateError(Object.assign(new Error(dialog ? POSTAGE_HELD_TOLD : postageHeldText(held)), { status: res.status, body: text }), requestIdFromResponse(res));
+    if (text.includes('"held_for_postage"')) {
+      const told = await import('./postage-held-dialog').then(
+        (dialog) => dialog.tellIfPostageHeld(String(init?.method ?? 'GET').toUpperCase(), path, text),
+        (e: unknown) => { console.error('[postage-held] the dialog did not load', e); return null; },
+      );
+      if (told !== false) {
+        throw correlateError(Object.assign(new Error(told ? POSTAGE_HELD_TOLD : POSTAGE_HELD_NO_DIALOG), { status: res.status, body: text }), requestIdFromResponse(res));
+      }
     }
     if (text.includes('"sofa_no_batch"')) {
       let msg = "This sofa set can't ship yet — no single production batch on hand covers the whole set. Wait until one complete batch is received.";

@@ -5,8 +5,7 @@ export type PostageHeld = { companyId: number | null; item: string; qty: number;
 
 export const POSTAGE_HELD_ERROR = 'held_for_postage';
 
-/** What the caller gets once the dialog was read. A notify with only this text is not shown again. */
-export const POSTAGE_HELD_TOLD = 'The goods are set aside for postage.';
+export { POSTAGE_HELD_TOLD } from './dialog-service';
 
 const isWaitingDo = (d: unknown): d is WaitingDo =>
   typeof (d as WaitingDo | null)?.id === 'string' && typeof (d as WaitingDo).doNumber === 'string';

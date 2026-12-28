@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { PostageHeldNotice } from '../components/PostageHeldNotice';
 import { serviceNotify } from './dialog-service';
-import { POSTAGE_HELD_TOLD, type PostageHeld } from './postage-held';
+import { parsePostageHeld, postageHeldTitle, POSTAGE_HELD_TOLD, type PostageHeld } from './postage-held';
 
 let collected: PostageHeld[] | null = null;
 
@@ -17,6 +17,13 @@ export const isPostageHeldTold = (e: unknown): boolean => (e as { message?: unkn
 export async function tellPostageHeld(title: string, held: PostageHeld): Promise<void> {
   if (collected) { collected.push(held); return; }
   await show(title, [held], null);
+}
+
+/** Tells the refusal in this answer's body; false when it is not about goods set aside for postage. */
+export async function tellIfPostageHeld(method: string, path: string, body: string): Promise<boolean> {
+  const held = parsePostageHeld(body);
+  if (held) await tellPostageHeld(postageHeldTitle(method, path), held);
+  return held !== null;
 }
 
 /** Runs a save of several lines and tells everything it found set aside for postage in one
