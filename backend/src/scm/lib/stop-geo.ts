@@ -1,7 +1,7 @@
 
 import type { Context } from 'hono';
 import type { SupabaseClient as SupabaseClientGeneric } from '@supabase/supabase-js';
-import { geocodeAddressCached, normalizeAddress } from './geocode';
+import { POSTCODE_AREA, cachedHit, geocodeAddressCached, needsPostcodeCheck, normalizeAddress } from './geocode';
 import { chunkIn } from './paginate-all';
 import { googleCacheCutoff } from './google-cache-expiry';
 import { scopeToAllowedCompanies } from './companyScope';
@@ -269,7 +269,8 @@ export type Located =
  * over every candidate first; Google only for a candidate the cache has never
  * seen (geocodeAddressCached caches the hit, and remembers a miss per isolate),
  * each distinct address at most once per request. With no key, only cached
- * addresses resolve.
+ * addresses resolve. A pin Google put in another town than the address's
+ * postcode is the postcode area, approximate.
  */
 export async function locateStops(
   sb: SupabaseClient,
@@ -277,21 +278,23 @@ export async function locateStops(
   candidatesByRef: ReadonlyMap<string, GeoCandidate[]>,
 ): Promise<Map<string, Located>> {
   const configured = !!env.GOOGLE_MAPS_API_KEY;
-  const cached = new Map<string, { lat: number; lng: number }>();
+  type Pin = { lat: number; lng: number; area: boolean };
+  const cached = new Map<string, Pin>();
+  const rawByKey = new Map([...candidatesByRef.values()].flat().map((g) => [normalizeAddress(g.address), g.address]));
   const keys = [...new Set([...candidatesByRef.values()].flat().map((g) => normalizeAddress(g.address)).filter((k) => k !== ''))];
   const cutoff = googleCacheCutoff(new Date());
   for (let i = 0; i < keys.length; i += 200) {
-    const { data, error } = await sb.from('geocode_cache').select('normalized_address, lat, lng').in('normalized_address', keys.slice(i, i + 200)).gte('geocoded_at', cutoff);
+    const { data, error } = await sb.from('geocode_cache').select('normalized_address, lat, lng, formatted_address, location_type').in('normalized_address', keys.slice(i, i + 200)).gte('geocoded_at', cutoff);
     if (error) { console.warn(`[stop-geo] geocode cache read failed: ${error.message.slice(0, 120)}`); continue; }
     for (const h of (data as Array<Record<string, unknown>>)) {
       const key = String(h.normalizedAddress ?? h.normalized_address ?? '');
-      const lat = Number(h.lat);
-      const lng = Number(h.lng);
-      if (key && Number.isFinite(lat) && Number.isFinite(lng)) cached.set(key, { lat, lng });
+      const hit = cachedHit(h);
+      if (!key || !hit || (configured && needsPostcodeCheck(rawByKey.get(key) ?? '', hit))) continue;
+      cached.set(key, { lat: hit.lat, lng: hit.lng, area: hit.locationType === POSTCODE_AREA });
     }
   }
 
-  const resolved = new Map<string, { lat: number; lng: number } | null>();
+  const resolved = new Map<string, Pin | null>();
   const out = new Map<string, Located>();
   for (const [ref, candidates] of candidatesByRef) {
     let found: Located | null = null;
@@ -301,11 +304,11 @@ export async function locateStops(
       if (!hit && configured) {
         if (!resolved.has(key)) {
           const r = await geocodeAddressCached(sb, env, g.address);
-          resolved.set(key, r ? { lat: r.lat, lng: r.lng } : null);
+          resolved.set(key, r ? { lat: r.lat, lng: r.lng, area: r.locationType === POSTCODE_AREA } : null);
         }
         hit = resolved.get(key) ?? null;
       }
-      if (hit) { found = { ok: true, lat: hit.lat, lng: hit.lng, approximate: g.approximate, address: g.address }; break; }
+      if (hit) { found = { ok: true, lat: hit.lat, lng: hit.lng, approximate: g.approximate || hit.area, address: g.address }; break; }
     }
     out.set(ref, found ?? { ok: false, reason: unlocatedReason(candidates, configured) });
   }

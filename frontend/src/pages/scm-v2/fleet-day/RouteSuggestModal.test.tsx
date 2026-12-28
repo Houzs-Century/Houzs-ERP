@@ -19,7 +19,7 @@ const doc = (soDocNo: string, stopNo: number): FleetDocRow => ({
 } as FleetDocRow);
 const run = { trip: { id: 't1', planned_depart_at: null }, plate: 'VQE 9058', driverName: 'D', docs: [doc('FAR', 1), doc('NEAR', 2), doc('MID', 3)] } as unknown as LorryRun;
 const points = new Map([['FAR', { lat: 3, lng: 101.8 }], ['NEAR', { lat: 3, lng: 101.6 }], ['MID', { lat: 3, lng: 101.7 }]]);
-const suggestion = suggestionsByPlate(reorderableRuns([run], points, () => ({ lat: 3, lng: 101.5 })), new Map([['VQE9058', null]])).get('VQE9058')!;
+const suggestion = suggestionsByPlate(reorderableRuns([run], points, () => ({ lat: 3, lng: 101.5 })), new Map([['VQE9058', 'no road data']])).get('VQE9058')!;
 
 const render = (ui: ReactElement) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -120,22 +120,21 @@ describe('RouteSuggestModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  test('hides the Driven column before any stop is reached and shows savings cards', () => {
+  test('before any stop is reached there is no driven line, and the savings cards show', () => {
     render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
     expect(screen.getByText('Distance saved')).toBeTruthy();
     expect(screen.getByText('Driving saved')).toBeTruthy();
     expect(screen.getByText('Est. fuel saved')).toBeTruthy();
-    expect(screen.queryByRole('columnheader', { name: 'Driven' })).toBeNull();
-    expect(screen.getByText(/Not departed yet/)).toBeTruthy();
+    expect(screen.queryByText(/Reached/)).toBeNull();
   });
 
-  test('shows the Driven column once at least one stop has been reached', () => {
+  test('a stop the lorry has reached says when, and as which stop', () => {
     const withDriven = {
       ...suggestion,
       driven: { order: ['FAR'], km: 20, atMin: new Map([['FAR', 10 * 60 + 15]]), lateRefs: new Set<string>() },
     };
     render(<RouteSuggestModal run={run} suggestion={withDriven} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
-    expect(screen.getByRole('columnheader', { name: 'Driven' })).toBeTruthy();
+    expect(screen.getByText('Reached 10:15 AM as stop 1')).toBeTruthy();
     expect(screen.getByText(/Driven so far: 1 reached/)).toBeTruthy();
   });
 
@@ -175,10 +174,41 @@ describe('RouteSuggestModal', () => {
 
   test('says whether the km are road km or an estimate', () => {
     const { rerender } = render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
-    expect(screen.getByText('Estimate')).toBeTruthy();
+    expect(screen.getByText('Estimate: no road data')).toBeTruthy();
     expect(screen.getByText(/No road distance for this run, so km is an estimate/)).toBeTruthy();
     rerender(<RouteSuggestModal run={run} suggestion={{ ...suggestion, byRoad: true }} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
     expect(screen.getByText('Road distance')).toBeTruthy();
     expect(screen.getByText(/Road km from Google Maps/)).toBeTruthy();
+  });
+
+  test('each stop says its number, order, km to drive there and arrival, against now', () => {
+    const byKm = suggestionsByPlate(reorderableRuns([run], points, () => ({ lat: 3, lng: 101.5 })), new Map([['VQE9058', (a: { lng: number }, b: { lng: number }) => Math.abs(a.lng - b.lng) * 100]])).get('VQE9058')!;
+    render(<RouteSuggestModal run={{ ...run, docs: run.docs.map((d) => ({ ...d, customer: `Customer ${d.soDocNo}` })) }} suggestion={byKm} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
+    const stops = screen.getAllByRole('listitem').map((li) => li.textContent);
+    expect(stops).toEqual([
+      'Stop 1was stop 2NEARCustomer NEARSlot 9am-6pm10.0 km driveArrive 8:47 AMwas 10:26 AMSlot opens 9:00 AM',
+      'Stop 2was stop 1FARCustomer FARSlot 9am-6pm20.0 km driveArrive 10:04 AMwas 9:21 AM',
+      'Stop 3same as nowMIDCustomer MIDSlot 9am-6pm10.0 km driveArrive 10:51 AMwas 11:13 AM',
+    ]);
+  });
+
+  test('a DP job shows its own number, not the internal key', () => {
+    const dp = { ...doc('FAR', 1), rowType: 'dp', codeLine: 'DP-2612-001' } as FleetDocRow;
+    render(<RouteSuggestModal run={{ ...run, docs: [dp, ...run.docs.slice(1)] }} suggestion={suggestion} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByText('DP-2612-001')).toBeTruthy();
+  });
+
+  test.each([
+    [0, 0, 'No stop is late for its slot'],
+    [1, 1, '1 stop late for its slot (same as now)'],
+    [2, 1, '1 stop late for its slot (was 2)'],
+  ])('late now %i, late after %i: %s', (now, after, text) => {
+    render(<RouteSuggestModal run={run} suggestion={{ ...suggestion, current: { ...suggestion.current, late: now }, suggested: { ...suggestion.suggested, late: after } }} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByText(text)).toBeTruthy();
+  });
+
+  test('an estimate says why there is no road distance', () => {
+    render(<RouteSuggestModal run={run} suggestion={{ ...suggestion, estimateWhy: 'road data paused: free Google limit reached' }} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByText('Estimate: road data paused: free Google limit reached')).toBeTruthy();
   });
 });

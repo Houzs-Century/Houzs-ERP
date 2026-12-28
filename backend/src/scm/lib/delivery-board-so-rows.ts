@@ -18,7 +18,7 @@ export type SoHeaderRow = {
   agent: string | null; salesperson_id: string | null; salespersonId?: string | null; venue: string | null;
   customer_state: string | null; customer_country: string | null;
   customer_delivery_date: string | null; sales_exemption_expiry: string | null; salesExemptionExpiry?: string | null; processing_date: string | null;
-  so_date: string | null; address1: string | null; address2: string | null;
+  so_date: string | null; address1: string | null; address2: string | null; city: string | null;
   postcode: string | null; building_type: string | null;
   local_total_sen: number | null; balance_sen: number | null;
   amend_date_from_customer: string | null; amended_delivery_date: string | null;
@@ -161,6 +161,7 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       po_locked: m.poLockedDocs.has(docNo),
       days_left: x.daysLeft(x.today, effectiveDD),
       address: [r.address1, r.address2].filter(Boolean).join(', ') || null,
+      city: r.city ?? null,
       postcode: r.postcode ?? null,
       building_type: r.building_type ?? null,
       possession_date: r.possessionDate ?? r.possession_date ?? null,

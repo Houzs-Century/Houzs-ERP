@@ -1,4 +1,4 @@
-import { navLinks } from "../vendor/scm/lib/nav-links";
+import { navLinks, type NavPlace } from "../vendor/scm/lib/nav-links";
 
 /** A phone number as WhatsApp wants it: digits with the country code (Malaysia when it starts with 0). */
 export function whatsappNumber(phone: string): string | null {
@@ -48,8 +48,8 @@ export function SoTopCard({ delivery, late, total, paid, balance, phone, onAddPa
 }
 
 /** The address opens Google Maps on the phone. */
-export function SoMapLink({ address, postcode }: { address: string | null; postcode: string | null | undefined }) {
-  const links = navLinks(address, postcode ?? null);
+export function SoMapLink({ place }: { place: NavPlace }) {
+  const links = navLinks(place);
   if (!links) return null;
   return (
     <a className="btn-ghost" style={{ ...press, marginTop: 4 }} href={links.google} target="_blank" rel="noreferrer">Open in Maps</a>

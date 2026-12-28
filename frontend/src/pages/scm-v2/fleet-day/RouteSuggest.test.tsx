@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { compareRows, customerDrafts, reorderableRuns, savingText, suggestionsByPlate, useRouteSuggestions } from './RouteSuggest';
+import { customerDrafts, reorderableRuns, savingText, suggestionsByPlate, useRouteSuggestions } from './RouteSuggest';
 import type { FleetDocRow, LorryRun } from './board-data';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 
@@ -23,7 +23,7 @@ const points = new Map([['FAR', { lat: 3, lng: 101.8 }], ['NEAR', { lat: 3, lng:
 const home = () => ({ lat: 3, lng: 101.5 });
 const estimated = (runs: LorryRun[], pts: typeof points) => {
   const list = reorderableRuns(runs, pts, home);
-  return suggestionsByPlate(list, new Map(list.map((r) => [r.plateKey, null])));
+  return suggestionsByPlate(list, new Map(list.map((r) => [r.plateKey, 'no road data'])));
 };
 const zigzag = () => [run([doc('FAR', 1), doc('NEAR', 2), doc('MID', 3)])];
 
@@ -38,29 +38,6 @@ describe('suggestionsByPlate', () => {
     expect(estimated([run(fixed)], points).size).toBe(0);
     const noTrip = { ...run([doc('FAR', 1), doc('NEAR', 2), doc('MID', 3)]), trip: null };
     expect(estimated([noTrip], points).size).toBe(0);
-  });
-});
-
-describe('compareRows', () => {
-  test('distance, driving, back time, late stops and fuel, suggested marked better or worse', () => {
-    const plan = (km: number, late: number) => ({ order: [], km, driveMin: Math.round((km / 35) * 60), late, etaMin: new Map(), backMin: 17 * 60 + km, lateRefs: new Set<string>() });
-    const rows = compareRows(plan(100, 1), plan(80, 1), null);
-    expect(rows.map((r) => [r.label, r.now, r.next, r.better])).toEqual([
-      ['Distance', '100 km', '80.0 km', true],
-      ['Driving', '2 h 51 min', '2 h 17 min', true],
-      ['Back at warehouse', '6:40 PM', '6:20 PM', true],
-      ['Stops after their slot', '1', '1', null],
-      ['Fuel', '15.0 L · RM 50.25', '12.0 L · RM 40.20', true],
-    ]);
-    expect(rows.every((r) => r.driven === '–')).toBe(true);
-  });
-
-  test('driven so far: km, late stops and fuel from the real order; no driving time or trip home yet', () => {
-    const plan = (km: number) => ({ order: [], km, driveMin: 60, late: 0, etaMin: new Map(), backMin: 1000, lateRefs: new Set<string>() });
-    const driven = { order: ['B', 'A'], km: 40, atMin: new Map([['B', 615], ['A', 690]]), lateRefs: new Set(['B']) };
-    expect(compareRows(plan(100), plan(80), driven).map((r) => [r.label, r.driven])).toEqual([
-      ['Distance', '40.0 km'], ['Driving', '–'], ['Back at warehouse', '–'], ['Stops after their slot', '1'], ['Fuel', '6.0 L · RM 20.10'],
-    ]);
   });
 });
 
@@ -118,10 +95,21 @@ describe('useRouteSuggestions', () => {
     expect(savingText({ km: 4.24, byRoad: false })).toBe('4.2 km less (estimate)');
   });
 
+  test('an estimate carries why there is no road figure, and road km carries none', async () => {
+    authedFetch.mockResolvedValue({ metres: null, reason: 'road data paused: free Google limit reached' });
+    const capped = render(zigzag());
+    await waitFor(() => expect(capped.result.current.get('VQE9058')?.estimateWhy).toBe('road data paused: free Google limit reached'));
+    authedFetch.mockImplementation(async (_url: string, init: { body: string }) => road(JSON.parse(init.body).points));
+    const byRoad = render(zigzag());
+    await waitFor(() => expect(byRoad.result.current.size).toBe(1));
+    expect(byRoad.result.current.get('VQE9058')!.estimateWhy).toBeNull();
+  });
+
   test('a failed request falls back to the estimate', async () => {
     authedFetch.mockRejectedValue(new Error('500'));
     const { result } = render(zigzag());
     await waitFor(() => expect(result.current.get('VQE9058')?.byRoad).toBe(false));
+    expect(result.current.get('VQE9058')!.estimateWhy).toBe('the road distance could not be read');
   });
 
   test('a run that cannot change is never asked about, and a new stop order is not asked again', async () => {
@@ -138,6 +126,7 @@ describe('useRouteSuggestions', () => {
     const many = Array.from({ length: 10 }, (_, i) => [`S${i}`, { lat: 3, lng: 101.6 + ((i * 7) % 10) / 20 }] as const);
     const { result } = render([run(many.map(([ref], i) => doc(ref, i + 1)))], new Map(many));
     await waitFor(() => expect(result.current.get('VQE9058')?.byRoad).toBe(false));
+    expect(result.current.get('VQE9058')!.estimateWhy).toBe('more than 10 places on this run');
     expect(authedFetch).not.toHaveBeenCalled();
   });
 });
@@ -153,6 +142,7 @@ describe('a day already gone', () => {
       wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
     });
     await waitFor(() => expect(result.current.get('VQE9058')!.byRoad).toBe(false));
+    expect(result.current.get('VQE9058')!.estimateWhy).toBe('this day has passed');
     expect(authedFetch).not.toHaveBeenCalled();
   });
 });
