@@ -51,6 +51,16 @@ describe('rack ledger across revert and re-ship', () => {
     expect(db.tables.warehouse_rack_movements.filter((m) => m.source_doc_no === DO_NO)).toHaveLength(4);
   });
 
+  test('a rack deleted since the ship gets nothing back; the return stays on file', async () => {
+    const db = makeFakePostgrest(world(), []);
+    await ship(db);
+    db.tables.warehouse_racks = [];
+    db.tables.warehouse_rack_items = [];
+    await returnDoRacksOnCancel(db, 'do-1', DO_NO, 'u-1', CO, 'cancel');
+    expect(db.tables.warehouse_rack_items).toEqual([]);
+    expect(live(db, 'STOCK_IN').map((m) => [m.rack_label, m.quantity])).toEqual([['Rack A1', 2]]);
+  });
+
   test('a second ship call without a revert is still a no-op', async () => {
     const db = makeFakePostgrest(world(), []);
     await ship(db);
