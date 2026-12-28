@@ -5,8 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { APIProvider, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { ChevronDown, Map as MapIcon, RefreshCw, X } from "lucide-react";
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
+import { useIsDarkTheme } from "../../../lib/theme";
+import { DARK_MAP_STYLES } from "../lib/fleet-map-view";
 import { LORRY_BOX_PX, lorryBoxUrl, lorryBoxView, lorryTagText } from "../lib/lorry-icon";
-import { FLEET_LINE, dashOf, type LineStyle } from "../lib/last-mile-map-model";
+import { FLEET_LINE, dashOf, type FleetTheme, type LineStyle } from "../lib/last-mile-map-model";
 import { fmtTime, todayMY } from "../../../../../shared/src/vendor/shared/format";
 import {
   DIRECTIONS_POLL_MS, STALE_AFTER_MIN, aboutDuration, arrivalMinutes, closedLine, minutesSince,
@@ -20,6 +22,10 @@ const MUTED_TEXT = "var(--hz-dk-ink-secondary, rgb(65,69,57))";
 const AMBER = "rgb(161,106,46)";
 const BLUE = "#2563eb";
 const MAX_FIT_ZOOM = 16;
+const NIGHT_LAND = "#13211c";
+const NIGHT_STOP = "#0d1613";
+const DAY_STYLES: google.maps.MapTypeStyle[] = [];
+const NIGHT_STYLES: google.maps.MapTypeStyle[] = DARK_MAP_STYLES;
 
 type Road = { legSeconds: number[]; meters: number; path: MapPoint[]; at: number };
 
@@ -112,10 +118,10 @@ const FADED_LINE = 0.1;
 const FADED_MARK = 0.35;
 const PAN_MIDDLE = 0.5;
 
-function fleetLine(map: google.maps.Map, path: MapPoint[], color: string, style: LineStyle, z: number, alpha: number): google.maps.Polyline[] {
+function fleetLine(map: google.maps.Map, path: MapPoint[], color: string, style: LineStyle, z: number, alpha: number, theme: FleetTheme): google.maps.Polyline[] {
   const under = style.dashed ? [] : [
-    new google.maps.Polyline({ path, map, clickable: false, strokeColor: color, strokeOpacity: FLEET_LINE.glowOpacity.day * alpha, strokeWeight: style.weight + FLEET_LINE.glowExtra, zIndex: z - 2 }),
-    new google.maps.Polyline({ path, map, clickable: false, strokeColor: FLEET_LINE.casing.day, strokeOpacity: FLEET_LINE.casingOpacity * alpha, strokeWeight: style.weight + FLEET_LINE.casingExtra, zIndex: z - 1 }),
+    new google.maps.Polyline({ path, map, clickable: false, strokeColor: color, strokeOpacity: FLEET_LINE.glowOpacity[theme] * alpha, strokeWeight: style.weight + FLEET_LINE.glowExtra, zIndex: z - 2 }),
+    new google.maps.Polyline({ path, map, clickable: false, strokeColor: FLEET_LINE.casing[theme], strokeOpacity: FLEET_LINE.casingOpacity * alpha, strokeWeight: style.weight + FLEET_LINE.casingExtra, zIndex: z - 1 }),
   ];
   const d = dashOf(style.weight);
   const dash = { icon: { path: d.path, strokeColor: color, strokeOpacity: style.opacity * alpha, scale: d.scale }, offset: "0", repeat: `${d.repeatPx}px` };
@@ -138,6 +144,7 @@ function LorryLayer({ l, faded, onPick }: { l: MapLorry; faded: boolean; onPick:
   const road = useRoad(l.d, l.live, l.stale);
   const route = l.stale ? null : road.data?.path ?? null;
   const { live, color, stale } = l;
+  const night = useIsDarkTheme();
   const plate = l.d.lorry?.plate ?? null;
   useEffect(() => {
     if (!map || typeof google === "undefined") return;
@@ -146,11 +153,12 @@ function LorryLayer({ l, faded, onPick }: { l: MapLorry; faded: boolean; onPick:
     const alpha = faded ? FADED_LINE : 1;
     const z = faded ? -50 : 0;
     const markOpacity = faded ? FADED_MARK : 1;
-    if (live.driven.length >= 2) objs.push(...fleetLine(map, live.driven, color, FLEET_LINE.driven, 110 + z, alpha));
-    if (route && route.length >= 2) objs.push(...fleetLine(map, route, color, FLEET_LINE.toGo, 100 + z, alpha));
+    const theme = night ? "night" : "day";
+    if (live.driven.length >= 2) objs.push(...fleetLine(map, live.driven, color, FLEET_LINE.driven, 110 + z, alpha, theme));
+    if (route && route.length >= 2) objs.push(...fleetLine(map, route, color, FLEET_LINE.toGo, 100 + z, alpha, theme));
     live.earlier.forEach((e, i) => {
       if (!e.point) return;
-      objs.push(new google.maps.Marker({ position: e.point, map, opacity: markOpacity, zIndex: 900 + z, title: "Stop before yours", icon: { path: google.maps.SymbolPath.CIRCLE, scale: 10, fillColor: "#ffffff", fillOpacity: 1, strokeColor: color, strokeWeight: 3 }, label: { text: String(i + 1), color, fontWeight: "bold", fontSize: "11px" } }));
+      objs.push(new google.maps.Marker({ position: e.point, map, opacity: markOpacity, zIndex: 900 + z, title: "Stop before yours", icon: { path: google.maps.SymbolPath.CIRCLE, scale: 10, fillColor: night ? NIGHT_STOP : "#ffffff", fillOpacity: 1, strokeColor: color, strokeWeight: 3 }, label: { text: String(i + 1), color: night ? "#ffffff" : color, fontWeight: "bold", fontSize: "11px" } }));
     });
     if (live.customer) objs.push(new google.maps.Marker({ position: live.customer, map, zIndex: 1000, title: "Customer", icon: circle(TEAL, 11) }));
     if (live.position) {
@@ -158,7 +166,9 @@ function LorryLayer({ l, faded, onPick }: { l: MapLorry; faded: boolean; onPick:
       const tag = lorryTagText(plate ?? "Lorry", live.position.recordedAt, off ? "off" : "live", Date.now());
       const lorry = new google.maps.Marker({
         position: { lat: live.position.lat, lng: live.position.lng }, map, opacity: markOpacity, zIndex: 2000 + z, title: tag, clickable: onPick != null,
-        label: { text: tag, color: off ? "#4b5563" : color, fontWeight: "600", fontSize: "11px", className: "map-halo-label" },
+        label: night
+          ? { text: tag, color: off ? "#9aa7a2" : "#ffffff", fontWeight: "600", fontSize: "11px", className: "map-halo-label-night" }
+          : { text: tag, color: off ? "#4b5563" : color, fontWeight: "600", fontSize: "11px", className: "map-halo-label" },
         icon: {
           url: lorryBoxUrl(color, live.position.heading, off ? "off" : "moving", lorryBoxView(live.position.heading), false),
           scaledSize: new google.maps.Size(LORRY_BOX_PX.w, LORRY_BOX_PX.h),
@@ -170,7 +180,7 @@ function LorryLayer({ l, faded, onPick }: { l: MapLorry; faded: boolean; onPick:
       objs.push(lorry);
     }
     return () => { for (const h of heard) h.remove(); for (const o of objs) o.setMap(null); };
-  }, [map, live, plate, color, stale, route, faded, onPick]);
+  }, [map, live, plate, color, stale, route, faded, onPick, night]);
   return null;
 }
 
@@ -213,7 +223,7 @@ function Legend({ earlier, color }: { earlier: boolean; color: string }) {
     <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-muted">
       {item(<span className="inline-block h-[4px] w-4 rounded" style={{ background: color }} />, "Driven today")}
       {item(<span className="inline-block h-[3px] w-4" style={{ backgroundImage: `repeating-linear-gradient(90deg, ${color} 0 5px, transparent 5px 8px)` }} />, "Planned route")}
-      {earlier ? item(<span className="inline-block h-2.5 w-2.5 rounded-full border-2 bg-white" style={{ borderColor: color }} />, "Stop before yours") : null}
+      {earlier ? item(<span className="inline-block h-2.5 w-2.5 rounded-full border-2 bg-surface" style={{ borderColor: color }} />, "Stop before yours") : null}
     </div>
   );
 }
@@ -307,6 +317,7 @@ function FullMap({ docNo, dos, nowMs, onClose }: { docNo: string; dos: TrackedDo
       const live = driven ? { ...d.live!, driven } : d.live!;
       return { d, live, stale: isStale(live, nowMs), color: LORRY_COLORS[i % LORRY_COLORS.length] };
     }), [dos, tracked.data, nowMs]);
+  const night = useIsDarkTheme();
   const many = lorries.length > 1;
   const one = lorries.length === 1 ? lorries[0] : null;
   const [picked, setPicked] = useState<string | null>(null);
@@ -330,13 +341,13 @@ function FullMap({ docNo, dos, nowMs, onClose }: { docNo: string; dos: TrackedDo
         </div>
       </div>
       <div className="relative min-h-0 flex-1">
-        <Map defaultCenter={center} defaultZoom={12} gestureHandling="greedy" disableDefaultUI keyboardShortcuts={false} style={{ width: "100%", height: "100%" }}>
+        <Map defaultCenter={center} defaultZoom={12} gestureHandling="greedy" disableDefaultUI keyboardShortcuts={false} styles={night ? NIGHT_STYLES : DAY_STYLES} {...(night ? { backgroundColor: NIGHT_LAND } : {})} style={{ width: "100%", height: "100%" }}>
           {lorries.map((l) => <LorryLayer key={l.d.doId} l={l} faded={isFaded(l.d.doId)} onPick={many ? pickers.get(l.d.doId) ?? null : null} />)}
           <FitAll lorries={lorries} />
           <PanToPicked at={panTarget} />
         </Map>
         {one ? (
-          <span className="absolute left-3 top-3 rounded-full border bg-white px-2 py-0.5 text-[11px] font-semibold" style={{ color: one.stale ? "rgb(65,69,57)" : TEAL, borderColor: one.stale ? "rgb(208,212,204)" : "rgb(170,205,199)" }}>
+          <span className="absolute left-3 top-3 rounded-full border bg-surface px-2 py-0.5 text-[11px] font-semibold" style={{ color: one.stale ? MUTED_TEXT : TEAL_TEXT, borderColor: one.stale ? "var(--hz-dk-border, rgb(208,212,204))" : "var(--hz-dk-border, rgb(170,205,199))" }}>
             {one.stale ? `${age} min ago` : [one.d.lorry?.plate ?? null, `${age} min ago`].filter(Boolean).join(" · ")}
           </span>
         ) : null}
