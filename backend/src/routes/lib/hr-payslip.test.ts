@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_PAY_RULES } from "../../scm/shared/hr-pay-rules";
 import { advanceInstallmentForMonth } from "../../scm/shared/hr-advance-installment";
 import { variablePayWindow } from "../../scm/shared/hr-payroll";
-import { buildPayslip, onPayroll, penaltyPeriod, type PayslipEmployee } from "./hr-payslip";
+import { advancePayrollMonth, buildPayslip, firstPayrollPeriod, onPayroll, penaltyPeriod, type PayslipEmployee } from "./hr-payslip";
 
 const cal = (period: string) => variablePayWindow(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0, "");
 const CONFIRMED = "9999-12-31";
@@ -33,6 +33,7 @@ describe("buildPayslip for a leaver on the 23rd-to-22nd cycle", () => {
     salaryHistory: [],
     days,
     holidays: new Set<string>(),
+    cycle: variablePayWindow(2026, 12, 22, ""),
     window: variablePayWindow(2026, 12, 22, "2026-12-16"),
     absenceThrough: CONFIRMED,
     shortHours: 0,
@@ -60,9 +61,9 @@ describe("buildPayslip for a leaver on the 23rd-to-22nd cycle", () => {
   });
 
   test("EPF is charged on the basic actually paid, not the full month's salary", () => {
-    expect(slip.pay.basicEarnedSen).toBe(130000);
-    expect(slip.statutory.epfEmployeeSen).toBe(14300);
-    expect(slip.statutory.epfEmployerSen).toBe(16900);
+    expect(slip.pay.basicEarnedSen).toBe(210000);
+    expect(slip.statutory.epfEmployeeSen).toBe(23100);
+    expect(slip.statutory.epfEmployerSen).toBe(27300);
   });
 });
 
@@ -74,7 +75,7 @@ describe("buildPayslip", () => {
       salaryHistory: [{ effectiveFrom: "2025-01-01", basicSalarySen: 260000 }],
       days: fullMonth(),
       holidays: new Set(["2026-09-16"]),
-      window: cal("2026-09"),
+      cycle: cal("2026-09"), window: cal("2026-09"),
       absenceThrough: CONFIRMED,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
@@ -100,7 +101,7 @@ describe("buildPayslip", () => {
       salaryHistory: [],
       days: fullMonth(),
       holidays: new Set(),
-      window: cal("2026-09"),
+      cycle: cal("2026-09"), window: cal("2026-09"),
       absenceThrough: CONFIRMED,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
@@ -120,7 +121,7 @@ describe("buildPayslip", () => {
       salaryHistory: [],
       days,
       holidays: new Set<string>(),
-      window: cal("2026-09"),
+      cycle: cal("2026-09"), window: cal("2026-09"),
       absenceThrough: CONFIRMED,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
@@ -165,7 +166,7 @@ describe("buildPayslip", () => {
       salaryHistory: [],
       days: fullMonth(),
       holidays: new Set<string>(),
-      window: cal("2026-09"),
+      cycle: cal("2026-09"), window: cal("2026-09"),
       absenceThrough: CONFIRMED,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
@@ -196,7 +197,7 @@ describe("buildPayslip", () => {
         salaryHistory: [{ effectiveFrom: "2025-01-01", basicSalarySen: 260000 }],
         days: fullMonth(),
         holidays: new Set<string>(),
-        window: cal(period),
+        cycle: cal(period), window: cal(period),
         absenceThrough: CONFIRMED,
         shortHours: 0,
         rulesOn: () => DEFAULT_PAY_RULES,
@@ -221,7 +222,7 @@ describe("buildPayslip", () => {
       salaryHistory: [],
       days: fullMonth(),
       holidays: new Set<string>(),
-      window: cal("2026-09"),
+      cycle: cal("2026-09"), window: cal("2026-09"),
       absenceThrough: CONFIRMED,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
@@ -248,12 +249,64 @@ describe("buildPayslip", () => {
 });
 
 describe("onPayroll", () => {
+  const on = (joinDate: string, resignedOn: string, status: string, period: string) =>
+    onPayroll({ joinDate, resignedOn }, status, period, variablePayWindow(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 22, resignedOn));
+
   test("active, or resigned on or after the month starts; not before joining", () => {
-    expect(onPayroll({ joinDate: "2026-09-15", resignedOn: "" }, "ACTIVE", "2026-09")).toBe(true);
-    expect(onPayroll({ joinDate: "2026-10-01", resignedOn: "" }, "ACTIVE", "2026-09")).toBe(false);
-    expect(onPayroll({ joinDate: "", resignedOn: "2026-09-10" }, "RESIGNED", "2026-09")).toBe(true);
-    expect(onPayroll({ joinDate: "", resignedOn: "2026-08-31" }, "RESIGNED", "2026-09")).toBe(false);
-    expect(onPayroll({ joinDate: "", resignedOn: "" }, "INACTIVE", "2026-09")).toBe(false);
+    expect(on("2026-09-15", "", "ACTIVE", "2026-09")).toBe(true);
+    expect(on("2026-10-01", "", "ACTIVE", "2026-09")).toBe(false);
+    expect(on("", "2026-09-10", "RESIGNED", "2026-09")).toBe(true);
+    expect(on("", "2026-08-31", "RESIGNED", "2026-09")).toBe(false);
+    expect(on("", "", "INACTIVE", "2026-09")).toBe(false);
+  });
+
+  test("joining on the 22nd is that month's payroll; from the 23rd it is the next month's", () => {
+    expect(on("2026-12-22", "", "ACTIVE", "2026-12")).toBe(true);
+    expect(on("2026-12-23", "", "ACTIVE", "2026-12")).toBe(false);
+    expect(on("2026-12-23", "", "ACTIVE", "2027-01")).toBe(true);
+    expect(on("2026-12-23", "2026-12-28", "RESIGNED", "2026-12")).toBe(true);
+  });
+});
+
+describe("the first payroll month of a late joiner", () => {
+  const cutoff = () => 22;
+  const late = { joinDate: "2026-12-23", resignedOn: "" };
+
+  test("is the month after when they joined after the 22nd", () => {
+    expect(firstPayrollPeriod(late, cutoff)).toBe("2027-01");
+    expect(firstPayrollPeriod({ ...late, joinDate: "2026-12-22" }, cutoff)).toBe("2026-12");
+    expect(firstPayrollPeriod({ ...late, joinDate: "" }, cutoff)).toBeNull();
+    expect(firstPayrollPeriod(late, () => 0)).toBe("2026-12");
+  });
+
+  test("an advance taken before it comes off the first slip instead of being lost", () => {
+    expect(advancePayrollMonth("2026-12-28", late, cutoff)).toBe("2027-01");
+    expect(advancePayrollMonth("2027-02-10", late, cutoff)).toBe("2027-02");
+    expect(advancePayrollMonth("2026-12-28", { joinDate: "2025-01-01", resignedOn: "" }, cutoff)).toBe("2026-12");
+  });
+});
+
+describe("a raise in the month of joining", () => {
+  test("averages the days employed only, not the days before joining", () => {
+    const slip = buildPayslip({
+      employee: { ...emp, joinDate: "2026-12-14", basicSalarySen: 180000 },
+      period: "2026-12",
+      salaryHistory: [{ effectiveFrom: "2026-12-14", basicSalarySen: 180000 }, { effectiveFrom: "2026-12-18", basicSalarySen: 260000 }],
+      days: [],
+      holidays: new Set<string>(),
+      cycle: variablePayWindow(2026, 12, 22, ""),
+      window: variablePayWindow(2026, 12, 22, ""),
+      absenceThrough: "",
+      shortHours: 0,
+      rulesOn: () => DEFAULT_PAY_RULES,
+      advances: [],
+      penaltySen: 0,
+      ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
+      confirmedOtHoursByDate: null,
+      halfPaidLeave: null,
+      claims: [],
+    });
+    expect(slip.pay.fullSalarySen).toBe(220000);
   });
 });
 

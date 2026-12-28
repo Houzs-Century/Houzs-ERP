@@ -103,7 +103,7 @@ export function PayrollTab() {
     <>
       <HrTablePage<PRow>
         title="Payroll"
-        subtitle={`${d?.projected ? `${period} · estimate from the hours so far — nothing is stored until you Generate` : `${period} payroll run`}${d ? ` · overtime, allowances, absences and docks from ${d.cycle.from.replaceAll("-", "/")} to ${d.cycle.to.replaceAll("-", "/")}` : ""}`}
+        subtitle={`${d?.projected ? `${period} · estimate from the hours so far — nothing is stored until you Generate` : `${period} payroll run`}${d ? ` · pay period from ${d.cycle.from.replaceAll("-", "/")} to ${d.cycle.to.replaceAll("-", "/")}` : ""}`}
         actions={actions}
         stats={stats}
         rows={rows}
@@ -148,6 +148,7 @@ function SlipDrawer({ slip: s, projected, onClose, onAdjusted }: { slip: Payslip
         <section>
           <h3 className="mb-1 text-[10.5px] font-bold uppercase tracking-brand text-ink-muted">Earnings</h3>
           {s.payMode === "MONTHLY" ? line("Basic salary", fmtSen(s.fullSalarySen)) : line(`${s.daysWorked} days x ${fmtSen(s.dayRateSen)}`, fmtSen(s.basicEarnedSen + s.shortHourDeductionSen))}
+          {(s.detail.daysAfterCyclePaySen ?? 0) > 0 && line(`${s.detail.daysAfterCycle} day(s) after the monthly cycle x ${fmtSen(s.dayRateSen)}`, fmtSen(s.detail.daysAfterCyclePaySen ?? 0))}
           {s.absenceDeductionSen > 0 && line(`Absence ${s.absentDays} day(s) x ${fmtSen(s.dayRateSen)}`, `-${fmtSen(s.absenceDeductionSen)}`, "neg")}
           {s.shortHourDeductionSen > 0 && line(`Late / short ${h2(s.shortHours)} h x ${fmtSen(s.hourRateSen)}`, `-${fmtSen(s.shortHourDeductionSen)}`, "neg")}
           {s.otWeekdayPaySen > 0 && line(`OT weekday ${h2(s.otWeekdayHours)} h`, fmtSen(s.otWeekdayPaySen))}
@@ -175,6 +176,7 @@ function SlipDrawer({ slip: s, projected, onClose, onAdjusted }: { slip: Payslip
         </section>
         <LateDaysSection period={s.period} employeeId={s.employeeId} onAdjusted={onAdjusted} />
         <section className="text-[11px] text-ink-muted">
+          {s.detail.payPeriod && <div>Pay period {formatDate(s.detail.payPeriod.from)} to {formatDate(s.detail.payPeriod.to)}</div>}
           <div>Employer: EPF {fmtSen(s.epfEmployerSen)}, SOCSO {fmtSen(s.socsoEmployerSen)}, EIS {fmtSen(s.eisEmployerSen)}</div>
           <div>Day rate {fmtSen(s.dayRateSen)}, hour rate {fmtSen(s.hourRateSen)}</div>
           {s.detail.absentDates.length > 0 && <div>Absent: {s.detail.absentDates.map(formatDate).join(", ")}</div>}
