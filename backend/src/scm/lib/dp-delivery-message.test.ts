@@ -11,6 +11,7 @@ const DP_B = '22222222-2222-4222-8222-222222222222';
 const KEY_A = `DP:${DP_A}`;
 const KEY_B = `DP:${DP_B}`;
 const PHONE = '+60123456789';
+type Client = Parameters<typeof recordDpChatTap>[0];
 
 const dpRow = (over: Record<string, unknown> = {}) => ({
   id: DP_A, company_id: 1, dp_no: 'DP-261201-AAA01', job_type: 'DELIVERY', status: 'SCHEDULED',
@@ -132,14 +133,14 @@ describe('a customer\'s tap on a DP delivery', () => {
   }) as unknown as Parameters<typeof recordDpChatTap>[1];
 
   it('finds the job by its DP number, inside the key\'s companies only', async () => {
-    const sb = fakeSb(tables([dpRow(), dpRow({ id: DP_B, dp_no: 'DP-261201-BBB01', company_id: 9 })])) as never;
+    const sb = fakeSb(tables([dpRow(), dpRow({ id: DP_B, dp_no: 'DP-261201-BBB01', company_id: 9 })])) as unknown as Client;
     const found = await findDpTapTargets(sb, ['DP-261201-AAA01', 'DP-261201-BBB01'], [1, 2]);
     expect(found).toEqual({ targets: [{ dpNo: 'DP-261201-AAA01', docNo: KEY_A, companyId: 1 }], error: null });
   });
 
   it('Confirm moves the job to Done Scheduling, once per callback', async () => {
     const db = tables([dpRow({ delivery_message_status: 'Done Send' })]);
-    const sb = fakeSb(db) as never;
+    const sb = fakeSb(db) as unknown as Client;
     expect((await recordDpChatTap(sb, tap({}))).so_request).toEqual({ written: true });
     expect(db.dp_orders[0]!.delivery_message_status).toBe('Done Scheduling');
     expect((await recordDpChatTap(sb, tap({}))).duplicate).toBe(true);
@@ -148,7 +149,7 @@ describe('a customer\'s tap on a DP delivery', () => {
 
   it('Amend is kept as a request: the job\'s own date does not move, the board shows the asked date', async () => {
     const db = tables([dpRow({ delivery_message_status: 'Done Send' })]);
-    const sb = fakeSb(db) as never;
+    const sb = fakeSb(db) as unknown as Client;
     await recordDpChatTap(sb, tap({ event: 'amend', requestedDate: '2027-01-05', reason: 'Travelling' }));
     expect(db.dp_orders[0]).toMatchObject({ requested_date: '2026-12-30', delivery_message_status: 'Pending Reschedule (D)' });
 
