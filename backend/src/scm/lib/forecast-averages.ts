@@ -31,7 +31,7 @@
 // ----------------------------------------------------------------------------
 
 import { gaTeamRow, type DeptLines, type GaTeams } from './department-pnl';
-import type { BetweenRow, DeptColumn } from './department-columns';
+import type { BetweenRow } from './department-columns';
 import { goodsBought, rebateLines, rebateTerms, type RebateMonth, type SupplierRebateRule } from './supplier-rebates';
 import { fairLineOfGroup, type CostRebate, type FairLineKey, type ForecastDepartments, type ForecastTeam } from '../shared/forecast-pnl';
 
@@ -53,7 +53,7 @@ export function averageWindow(today: string): { from: string; to: string; months
 
 /** One column as read for the averages: its lines (All's) and the codes in it the fairs'
     lines stand in for besides the stand-in accounts (the commission bills, merchandise). */
-export type AveragedColumn = { key: DeptColumn; lines: DeptLines; skip: ReadonlySet<string> };
+export type AveragedColumn = { key: string; lines: DeptLines; skip: ReadonlySet<string> };
 
 /** Each column's month-average of what the fairs do not carry: per account and per figure. */
 export function forecastAverages(input: {

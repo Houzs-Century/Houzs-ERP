@@ -29,13 +29,16 @@ function Rates({ dept, split }: { dept: string; split: Pick<ForecastDepartments,
   const nameOf = (key: string): string => split.columns.find((c) => c.key === key)?.label ?? key;
   const rates = split.between.filter((b) => b.bp !== null && b.bp !== 0 && (b.payee === dept || b.payer === dept));
   if (rates.length === 0) return null;
+  const says = (id: string): string => {
+    const of = rates.filter((b) => b.id === id);
+    const { bp, payee } = of[0]!;
+    return payee === dept
+      ? `Paid ${rateText(bp ?? 0)}% of the sales excluding service by ${of.map((b) => nameOf(b.payer)).join(', ')}`
+      : `Pays ${nameOf(payee)} ${rateText(bp ?? 0)}% of the sales excluding service`;
+  };
   return (
     <div className={s.rates}>
-      {rates.map((b) => (
-        <span key={b.id} className={s.rate}>
-          {b.payee === dept ? `Paid ${rateText(b.bp ?? 0)}% of the sales excluding service by ${nameOf(b.payer)}` : `Pays ${nameOf(b.payee)} ${rateText(b.bp ?? 0)}% of the sales excluding service`}
-        </span>
-      ))}
+      {[...new Set(rates.map((b) => b.id))].map((id) => <span key={id} className={s.rate}>{says(id)}</span>)}
       <span className={s.rate}>The rates are Actual&rsquo;s too: change them on the Department P&amp;L, under G&amp;A or Operation, or in the Logistics cost report.</span>
     </div>
   );
@@ -73,13 +76,13 @@ type SheetProps = {
   fileBase: string;
   salesSub: string;
   tools: ForecastTools;
-  department: { dept: string; label: string | null; choices: ReadonlyArray<{ value: string; label: string }>; choose: (dept: string) => void; hint: string };
+  department: { dept: string; label: string | null; selling: boolean; choices: ReadonlyArray<{ value: string; label: string }>; choose: (dept: string) => void; hint: string };
   every: readonly string[];
   months: readonly string[];
   views: MonthViews;
   columns: GridColumn[];
   rows: GridRow[];
-  split: Pick<ForecastDepartments, 'columns' | 'between' | 'selling'> | null;
+  split: Pick<ForecastDepartments, 'columns' | 'between'> | null;
   note: string;
   extra: ReactNode;
   bar: ReactNode;
@@ -87,7 +90,8 @@ type SheetProps = {
 };
 
 /** The sheet: `every` month of the forecast is what the chart draws, `months` the ones in the dates picked; `words` say what
- *  the figures are, `instead` stands in place of the table while there is none, `extra` in the tools, `bar` under them. */
+ *  the figures are, `instead` stands in place of the table while there is none, `extra` in the tools, `bar` under them;
+ *  `selling`: the department shown pays the charges, none pays it. */
 export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, department, every, months, views, columns, rows, split, note, extra, bar, instead }: SheetProps) {
   const { dept, label } = department;
   const [arranging, setArranging] = useState(false);
@@ -107,7 +111,7 @@ export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, d
   };
   const sum = (sen: (v: MonthView) => number): number => months.reduce((x, m) => { const v = views[m]; return v ? x + sen(v) : x; }, 0);
   const tiles = !all && split && label ? departmentTiles({
-    name: label, hasSales: sellsIn(months.map((m) => views[m])), paidByOthers: dept !== split.selling, salesSub, baseSub: "forecast, the charges' base",
+    name: label, hasSales: sellsIn(months.map((m) => views[m])), paidByOthers: !department.selling, salesSub, baseSub: "forecast, the charges' base",
     salesSen: sum((v) => v.totals.tradingIncomeSen), grossSen: sum((v) => v.totals.grossProfitSen), baseSen: sum((v) => v.baseSen),
     expensesSen: sum((v) => v.totals.expensesSen), betweenSen: sum((v) => v.totals.betweenSen), netSen: sum((v) => v.totals.netProfitSen),
   }) : null;

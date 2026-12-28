@@ -63,7 +63,7 @@ const AUTO: AutoInputs = {
     revenueByOrderMonth: [{ month: '2026-08', orderMonth: '2026-08', sen: 50 }], ordersByMonth: { '2026-08': 100 }, poolOwedAtStart: {}, lagSen: {},
     openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 },
   },
-  newOrders: { [OCT]: 2_469_134 }, newOrdersFrom: 'average',
+  newOrders: { [OCT]: 2_469_134 }, newOrdersFrom: 'average', typedSales: {},
   profile: {
     salesWeights: { '500-0001': 1_000, '503-0000': 50, '511-0000': -30 }, bp: { '601-0001': 3921.5, '900-C001': 980.4 },
     averageSen: { '590-0000': 20_000, '900-S001': 100_000, '950-0000': 7_003 },

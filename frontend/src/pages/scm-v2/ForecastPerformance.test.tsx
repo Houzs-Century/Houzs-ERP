@@ -64,7 +64,7 @@ const DEPTS: ForecastDepartmentsResponse = {
     homes: { '900-S001': 'ga', '900-A001': 'ga' },
     figures: [],
     between: [{ id: 'charge:ga', label: 'G&A share', payer: 'exhibition', payee: 'ga', bp: 600, averageSen: 0 }],
-    salesShares: {},
+    salesShares: {}, places: null,
     rebates: [{
       supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1250, salesTiers: [], sponsorOnBp: 8000, salesOnBp: 0, costBp: 1250, displayBp: 0,
       lines: [{ id: 'rebate:400-R001:sponsor', label: 'Supplier rebate (estimate)', kind: 'sponsor' }],

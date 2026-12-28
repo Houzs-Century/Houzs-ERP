@@ -4,12 +4,17 @@
    empty); one department's month is its own part, a month it has nothing in is all zero.
    Typed over (owner 2026-12-15): what a box shows at rest, what leaving it saves, which
    departments the change is for, and which typed figures are departments' own rather than one
-   typed on All departments and shared out. The pages are ForecastPnl.test.tsx and
-   ForecastPerformance.test.tsx; the arithmetic is backend/tests/forecastTyped.test.ts. */
+   typed on All departments and shared out. A company told apart by place (owner 2026-12-28): which
+   companies are, the months shown, a place on its own sales and offered before it sells, and a figure
+   typed on All departments kept as typed. The pages are ForecastPnl.test.tsx, ForecastPerformance.test.tsx
+   and ForecastPlaces.test.tsx; the arithmetic is backend/tests/forecastTyped.test.ts and forecastPlaces.test.ts. */
 import { describe, expect, test } from 'vitest';
 import { withTyping } from '../../vendor/scm/lib/forecast-queries';
 import { NO_PURCHASES, typedOn, type FairMonth, type ForecastAccount, type ForecastCell, type ForecastDepartments, type TypedLine } from '../../vendor/shared/forecast-pnl';
-import { ALL_DEPARTMENTS, boxText, departmentChoices, departmentMonths, typedByDepartments, typedCell, typingOf, viewOf, type ShownFigure } from './forecastPerformanceView';
+import {
+  ALL_DEPARTMENTS, boxText, departmentChoices, departmentMonths, performanceOn, performanceRange, placeMonths, typedByDepartments, typedCell, typingOf, viewOf, type OnActual, type ShownFigure,
+} from './forecastPerformanceView';
+import { PLACES, PLACE_ACCOUNTS, PLACE_DEPTS } from './forecastPlaces.testutil';
 
 const ACCOUNTS: ForecastAccount[] = [
   { code: '900-S001', name: 'SALARY', section: 'EXPENSES', type: 'x' },
@@ -26,14 +31,16 @@ const DEPTS: ForecastDepartments = {
   between: [],
   salesShares: {},
   rebates: [],
+  places: null,
 };
+const onActual = (grid: OnActual['grid']): OnActual => ({ grid, sup: {}, departments: {}, autoFill: {} });
 const FAIRS: FairMonth[] = [{ month: '2026-12', events: 1, estimated: 0, amounts: { sales: 1_000_000 } }];
 
 describe('the departments of the Performance view', () => {
-  const months = departmentMonths(['2026-12', '2027-01'], { '2027-01': { '900-S001': { amtSen: 50_000 } } }, {}, {}, ACCOUNTS, NO_PURCHASES, FAIRS, new Set(), DEPTS, {});
+  const months = departmentMonths(['2026-12', '2027-01'], onActual({ '2027-01': { '900-S001': { amtSen: 50_000 } } }), ACCOUNTS, NO_PURCHASES, FAIRS, new Set(), DEPTS, {});
 
   test('All departments, then each department with anything in any month, in the columns’ order', () => {
-    expect(departmentChoices(Object.values(months))).toEqual([
+    expect(departmentChoices(Object.values(months), [])).toEqual([
       { value: ALL_DEPARTMENTS, label: 'All departments' },
       { value: 'exhibition', label: 'Exhibition' },
       { value: 'operation', label: 'Operation' },
@@ -64,8 +71,8 @@ describe('the departments of the Performance view', () => {
   });
 
   test('a department typed for is offered, at zero too', () => {
-    const typed = departmentMonths(['2027-01'], {}, {}, {}, ACCOUNTS, NO_PURCHASES, [], new Set(), DEPTS, { '2027-01': { 'acc:900-S001': { ga: { amtSen: 0 } } } });
-    expect(departmentChoices(Object.values(typed)).map((c) => c.value)).toEqual([ALL_DEPARTMENTS, 'operation', 'ga']);
+    const typed = departmentMonths(['2027-01'], onActual({}), ACCOUNTS, NO_PURCHASES, [], new Set(), DEPTS, { '2027-01': { 'acc:900-S001': { ga: { amtSen: 0 } } } });
+    expect(departmentChoices(Object.values(typed), []).map((c) => c.value)).toEqual([ALL_DEPARTMENTS, 'operation', 'ga']);
     expect(viewOf(typed['2027-01']!, 'ga').lines.map((l) => [l.code, l.amountSen, l.typed])).toEqual([['900-S001', 0, 'amount']]);
   });
 });
@@ -162,5 +169,48 @@ describe('what departments typed themselves', () => {
     const fair = typedByDepartments(three, { '2027-01': { 'fair:sales': { exhibition: { amtSen: 9 } } } }, '2027-01', 'fair:sales');
     expect([fair, own({ ga: { bp: 200 } }, { ...DEPTS, lines: {} })]).toEqual([{}, {}]);
     expect(own({ operation: { bp: 200 } }, { ...DEPTS, lines: {} })).toEqual({ operation: { bp: 200 } });
+  });
+});
+
+/* Owner 2026-12-28: 「performance 要by each showroom + exhibition， 每个地方的sales 不一样，each showroom 类似each event」. */
+describe('a company told apart by place', () => {
+  const on = (grid: OnActual['grid'], autoFill: OnActual['autoFill'] = {}) => ({ ...onActual(grid), autoFill });
+  const sofa = { '2026-12': { 'acc:500-0003': { 12: { amtSen: 4_000_000 } } } };
+  const monthsOf = (actual: OnActual, typed = {}) => departmentMonths(['2026-12'], actual, PLACE_ACCOUNTS, NO_PURCHASES, [], new Set(), PLACE_DEPTS, typed);
+
+  test('the showrooms before the fairs; a company that sells in neither way has no such view', () => {
+    expect([{ sellsInShowrooms: true, sellsAtFairs: true }, { sellsAtFairs: true }, { sellsAtFairs: false, sellsInShowrooms: false }, {}].map(performanceOn)).toEqual(['places', 'fairs', null, null]);
+  });
+
+  test('every month of the year from this one, and any other keyed or typed in, inside the range', () => {
+    const got = placeMonths(['2026-11', '2027-12'], '2026-12', performanceRange(['2026-11', '2027-12'], '2026-12'));
+    expect([got.length, got[0], got.at(-1)]).toEqual([14, '2026-11', '2027-12']);
+    expect(placeMonths([], '2026-12', performanceRange([], '2026-12'))).toHaveLength(12);
+  });
+
+  test('a place is a view on its own sales, one that never sold offered all the same; any other column on the company’s', () => {
+    const month = monthsOf(on({}), sofa)['2026-12']!;
+    expect([viewOf(month, '12'), viewOf(month, 'ga'), viewOf(month, ALL_DEPARTMENTS)].map((v) => [v.salesSen, v.baseSen])).toEqual([[4_000_000, 4_000_000], [24_400_000, 24_000_000], [24_400_000, 24_000_000]]);
+    const empty = Object.values(monthsOf(on({})));
+    expect([departmentChoices(empty, PLACES.sell), departmentChoices(empty, [])].map((c) => c.map((x) => x.label))).toEqual([
+      ['All departments', 'Exhibition', 'North', 'South', 'Others', 'G&A'], ['All departments', 'Exhibition', 'North', 'Others', 'G&A'],
+    ]);
+  });
+
+  test('a month switched off on Actual takes no average once a place’s sales are typed', () => {
+    const rent = { '2026-12': { '900-R048': { amtSen: 700_000 } } };
+    const at = (autoFill: OnActual['autoFill']) => monthsOf(on(rent, autoFill), sofa)['2026-12']!.total;
+    expect([at({}).salesSen, at({ '2026-12': true }).salesSen, at({ '2026-12': false }).salesSen]).toEqual([24_400_000, 24_400_000, 4_000_000]);
+    expect(at({ '2026-12': false }).lines.map((l) => l.code)).toEqual(['500-0003', '900-R048']);
+  });
+
+  test('typed on All departments a figure is kept as typed, the places’ own taken off; only those are their own', () => {
+    const typed = { '2026-12': { 'acc:900-A014': { all: { amtSen: 1_600_000 }, 11: { bp: 500 } } } };
+    const change = (dept: string, cell: ForecastCell | null) => typingOf(PLACE_DEPTS, typed, dept, '2026-12', 'acc:900-A014', cell).cells;
+    expect(change(ALL_DEPARTMENTS, { bp: 300 })).toEqual({ 11: null, all: { bp: 300 } });
+    expect(change(ALL_DEPARTMENTS, null)).toEqual({ 11: null, all: null });
+    expect(change('12', { amtSen: 5 })).toEqual({ 12: { amtSen: 5 } });
+    expect(typedByDepartments(PLACE_DEPTS, typed, '2026-12', 'acc:900-A014')).toEqual({ 11: { bp: 500 } });
+    expect(typedByDepartments(PLACE_DEPTS, {}, '2026-12', 'acc:900-A014')).toEqual({});
   });
 });

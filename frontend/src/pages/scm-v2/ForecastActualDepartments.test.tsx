@@ -71,7 +71,7 @@ const INPUTS: AutoInputs = {
     revenueByOrderMonth: [{ month: '2026-09', orderMonth: '2026-09', sen: 5_000_000 }], ordersByMonth: { '2026-09': 10_000_000 }, poolOwedAtStart: {}, lagSen: { '1': 1 },
     openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 },
   },
-  newOrders: { '2026-12': 10_000_000, '2027-01': 10_000_000 }, newOrdersFrom: 'average',
+  newOrders: { '2026-12': 10_000_000, '2027-01': 10_000_000 }, newOrdersFrom: 'average', typedSales: {},
   profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 6000 }, averageSen: { '900-S001': 1_000_000 }, rebates: [] },
 };
 const SUPPLIERS: ForecastResponse['supplierList'] = [
@@ -101,7 +101,7 @@ const SPLIT: ForecastActualDepartmentsResponse = {
 };
 const PERFORMANCE: ForecastDepartmentsResponse = {
   departments: {
-    months: SPLIT.departments.months, columns: SPLIT.departments.columns, selling: 'exhibition', setupDismantle: null, homes: SPLIT.departments.homes, figures: [], salesShares: {}, rebates: [],
+    months: SPLIT.departments.months, columns: SPLIT.departments.columns, selling: 'exhibition', setupDismantle: null, homes: SPLIT.departments.homes, figures: [], salesShares: {}, rebates: [], places: null,
     lines: { '900-S001': { operation: 600_000, ga: 400_000 } }, between: SPLIT.departments.between,
   },
 };
