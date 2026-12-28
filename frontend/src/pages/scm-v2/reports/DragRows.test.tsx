@@ -1,7 +1,7 @@
 /* One account printed as several rows, a kind of customer payment or a team each, is one place for what is dragged (owner
    2026-12-28: 「我希望houzs的报表特别是cash flow， pnl都要能拖」): the mark is above the first of them or below the last,
    whichever of them the mouse is over, and not at all where that edge is out of sight; held, all of them are. */
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Layout } from '../../../vendor/scm/lib/report-layout';
 import { DragRows } from './DragRows';
@@ -24,9 +24,11 @@ const move = vi.fn(async (_move: unknown, _label: string) => {});
 const draw = () => {
   const drag: TableDrag = { report: 'rp', moves: { layout: LAYOUT, saving: false, last: null, move, undo: vi.fn(), settle: vi.fn() }, chart: { names: new Map([['300-0000', 'CUSTOMERS']]), parties: false }, hint: '', shownBy: null };
   render(
-    <DragRows drag={drag} laid={laidRows('rp', ROWS, LAYOUT, drag.chart)} open={() => true} nameAt={(depth) => depth * 10}>
-      <table><tbody>{ROWS.map((r) => <tr key={r.id} data-row={r.id}><th draggable>{r.label}</th></tr>)}</tbody></table>
-    </DragRows>,
+    <main style={{ overflowY: 'auto' }}>
+      <DragRows drag={drag} laid={laidRows('rp', ROWS, LAYOUT, drag.chart)} open={() => true} nameAt={(depth) => depth * 10}>
+        <table><tbody>{ROWS.map((r) => <tr key={r.id} data-row={r.id}><th draggable>{r.label}</th></tr>)}</tbody></table>
+      </DragRows>
+    </main>,
   );
 };
 const over = (id: string, partDown: number): string | null => {
@@ -75,6 +77,17 @@ describe('an account printed as several rows', () => {
     await drop('other', 0.2);
     expect(move.mock.calls[0]![1]).toBe('CUSTOMERS');
     expect(document.querySelectorAll('[data-held]')).toHaveLength(0);
+  });
+
+  test('near the foot the page goes on first: the mark is at the row where that then is, and there the held one goes', async () => {
+    draw();
+    Object.defineProperties(screen.getByRole('main'), {
+      scrollHeight: { value: 900 }, clientHeight: { value: ROWS.length * HIGH }, scrollTop: { get: () => scrolled, set: (to: number) => { scrolled = to; } },
+    });
+    lift('other');
+    expect(over('last', 0.3)).toBe('below 222px');
+    await drop('last', 0.3);
+    expect(shapeOf(withMove(LAYOUT, move.mock.calls[0]![0] as Parameters<typeof withMove>[1])!, 'accounts')).toEqual([{ in: ['300-0000', '591-0000', '590-0000'] }]);
   });
 
   test('no mark where the edge it would be at is out of sight: the row would land where nobody sees', () => {

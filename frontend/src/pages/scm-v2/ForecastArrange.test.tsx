@@ -429,24 +429,61 @@ describe('what can be dragged', () => {
 });
 
 describe('scrolling while something is dragged', () => {
-  test('near the top or the foot of the window the page moves; a list that scrolls by itself moves too, one that does not is left', () => {
-    const by = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
-    const list = document.createElement('div');
-    const size = (scrollHeight: number) => { for (const [k, v] of Object.entries({ scrollHeight, clientHeight: HEIGHT })) Object.defineProperty(list, k, { value: v, configurable: true }); };
-    scrollWhileDragging({ clientY: 10 }, null);
-    scrollWhileDragging({ clientY: window.innerHeight - 10 }, null);
-    scrollWhileDragging({ clientY: window.innerHeight / 2 }, null);
-    expect(by.mock.calls).toEqual([[0, -18], [0, 18]]);
+  const sized = (el: HTMLElement, scrollHeight: number, clientHeight: number, box: DOMRect) => {
+    for (const [k, v] of Object.entries({ scrollHeight, clientHeight })) Object.defineProperty(el, k, { value: v, configurable: true });
+    el.getBoundingClientRect = () => box;
+  };
+  const page = () => {
+    document.body.innerHTML = '<main style="overflow-y: auto"><header id="title">Forecast</header><div id="list" style="overflow-x: auto; overflow-y: auto"><i id="line"></i></div></main>';
+    const [frame, list] = [document.querySelector('main')!, document.getElementById('list')!];
+    sized(frame, 3_000, 900, new DOMRect(200, 0, 1_000, 900));
+    sized(list, 2_400, 2_400, new DOMRect(300, -500, 800, 2_400));
+    frame.scrollTop = 1_000;
+    const at = (clientX: number, clientY: number, on = 'line') => {
+      const was = frame.scrollTop;
+      scrollWhileDragging({ clientX, clientY, target: document.getElementById(on) }, list);
+      return frame.scrollTop - was;
+    };
+    return { frame, list, at };
+  };
+
+  test("near the top or the foot of what the page scrolls in it goes with the mouse, and over the page's title, which covers the rows further up", () => {
+    const { at } = page();
+    expect([at(500, 10), at(500, 890), at(500, 450), at(500, 180)]).toEqual([-18, 18, 0, 0]);
+    expect([at(500, 180, 'title'), at(250, 180, 'title'), at(1_150, 180, 'title'), at(500, 600, 'title')]).toEqual([-18, 0, 0, 0]);
+  });
+
+  test("over the title with the list's first row in sight below it, it stays", () => {
+    const { list, at } = page();
+    sized(list, 2_400, 2_400, new DOMRect(300, 260, 800, 2_400));
+    expect(at(500, 180, 'title')).toBe(0);
+  });
+
+  test('a list that scrolls by itself goes, its page stays; with nothing that scrolls, nothing does', () => {
+    const { frame, list, at } = page();
+    sized(list, 2_400, 300, new DOMRect(300, 200, 800, 300));
     list.scrollTop = 100;
-    size(400);
-    scrollWhileDragging({ clientY: TOP + 5 }, list);
-    expect(list.scrollTop).toBe(82);
-    scrollWhileDragging({ clientY: TOP + HEIGHT + 60 }, list);
-    expect(list.scrollTop).toBe(100);
-    size(HEIGHT);
-    scrollWhileDragging({ clientY: TOP + 5 }, list);
-    expect(list.scrollTop).toBe(100);
-    expect(by).toHaveBeenCalledTimes(2);
-    by.mockRestore();
+    expect([at(500, 210), list.scrollTop]).toEqual([0, 82]);
+    expect([at(500, 490), list.scrollTop]).toEqual([0, 100]);
+    sized(list, 300, 300, new DOMRect(300, 200, 800, 300));
+    sized(frame, 900, 900, new DOMRect(200, 0, 1_000, 900));
+    expect([at(500, 10), at(500, 890), list.scrollTop]).toEqual([0, 0, 100]);
+    scrollWhileDragging({ clientX: 500, clientY: 10, target: null }, null);
+  });
+
+  test('a row held on the page scrolls it, let go it does not', async () => {
+    await open();
+    const table = row('acc:900-S002').closest<HTMLElement>('table')!;
+    const frame = document.body;
+    frame.style.overflowY = 'auto';
+    sized(frame, 3_000, 900, new DOMRect(0, 0, 1_440, 900));
+    frame.scrollTop = 500;
+    const overAt = (clientY: number) => { fireEvent(table, new MouseEvent('dragover', { bubbles: true, clientY })); return frame.scrollTop; };
+    expect(overAt(10)).toBe(500);
+    lift('acc:900-S002');
+    expect([overAt(10), overAt(890), overAt(890)]).toEqual([482, 500, 518]);
+    fireEvent.dragEnd(nameOf('acc:900-S002'));
+    expect(overAt(10)).toBe(518);
+    frame.style.overflowY = '';
   });
 });

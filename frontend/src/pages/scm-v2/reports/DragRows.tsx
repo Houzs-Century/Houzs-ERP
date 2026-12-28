@@ -84,9 +84,9 @@ export function DragRows({ drag, laid, open, nameAt, children }: {
     held.current = { row, trs: rowsShown(row.rows), stop };
     for (const x of held.current.trs) x.dataset.held = '';
     document.addEventListener('dragover', (over) => {
-      scrollWhileDragging(over, null);
+      scrollWhileDragging(over, table.current);
       if (!table.current?.contains(over.target as Node)) hide();
-    }, { signal: stop.signal });
+    }, { signal: stop.signal, capture: true });
   };
   const placeOver = (row: MovableRow, tr: HTMLElement, y: number): { at: DropSpot | null; on: Box } => {
     const on = boxOf(tr);
