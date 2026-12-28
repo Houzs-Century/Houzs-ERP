@@ -116,10 +116,11 @@ export const AssignTripCard = ({ trip, eff, lorries, drivers, helpers, leaveRows
         </span>
         {trip.overCeiling && <MiniBadge tone="danger">Over ceiling</MiniBadge>}
         {seq && seq.windowViolations > 0 && <MiniBadge tone="warn">{seq.windowViolations} window issue(s)</MiniBadge>}
+        {seq?.endsNextDay && <MiniBadge tone="danger">Too long for one day</MiniBadge>}
         <div style={{ flex: 1 }} />
         {seq && (
           <span style={{ fontSize: 'var(--fs-11)', color: 'var(--fg-muted)' }}>
-            back {seq.returnTime ?? '—'} · {Math.round(seq.totalDistanceMetres / 100) / 10} km
+            back {seq.endsNextDay ? 'after midnight' : seq.returnTime ?? '—'} · {Math.round(seq.totalDistanceMetres / 100) / 10} km
           </span>
         )}
       </div>

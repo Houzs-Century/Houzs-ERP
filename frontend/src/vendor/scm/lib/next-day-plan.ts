@@ -49,6 +49,7 @@ export function dayPlanRows(orders: readonly PlanningOrder[], date: string): Day
 /** Why this lorry, driver and stop order, in plain words. `lorryId` = the lorry now picked for the run. */
 export function runReasons(t: AssignedTrip, lorryId: string | null): string[] {
   const route = [
+    ...(t.sequence?.endsNextDay ? ['This run would end after midnight. Move some of its orders to another day. A time of 23:59 means that time or later.'] : []),
     ...(t.sequence ? ['Stops with an earlier time limit come first, then the nearest one. Distances and times are estimates.'] : []),
     ...(t.ungeocoded.length > 0 ? [`Address not found on the map, so these stops go last: ${t.ungeocoded.join(', ')}.`] : []),
   ];

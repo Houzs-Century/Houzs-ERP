@@ -21,7 +21,7 @@ const PLAN = {
     key: 'k1', date: DAY, group: 'KLANG_VALLEY', lorryId: 'L1', plate: 'TST 1', driverId: 'D1', driverName: 'Driver One', driverNote: null, helperId: 'H1', helperName: 'Helper One',
     sets: 4, revenueSen: 0, ceilingSets: 10, ceilingRevenueSen: null, overCeiling: false, departTime: '09:00', routeReason: null, ungeocoded: [],
     stops: [{ ref: 'SO-1', debtorName: 'Test A' }, { ref: 'SO-2', debtorName: 'Test B' }],
-    sequence: { sequence: [stop('SO-2', 1), stop('SO-1', 2)], returnTime: '12:00', totalDistanceMetres: 3000, totalTravelMinutes: 15, windowViolations: 0, departTime: '09:00' },
+    sequence: { sequence: [stop('SO-2', 1), stop('SO-1', 2)], returnTime: '12:00', endsNextDay: false, totalDistanceMetres: 3000, totalTravelMinutes: 15, windowViolations: 0, departTime: '09:00' },
   }],
   overflow: [{ key: 'o', date: DAY, group: 'PENANG', orders: ['SO-3'], sets: 9, revenueSen: 0, reason: 'own lorries are full on this day' }],
   unassigned: [], excludedLorries: [{ id: 'L2', plate: 'TST 2', status: 'Already has a run that day' }], carriers: [], excludedDrivers: [],

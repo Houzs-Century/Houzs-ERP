@@ -194,6 +194,7 @@ export type AssignedTrip = {
     totalTravelMinutes: number;
     totalDistanceMetres: number;
     returnTime: string | null;
+    endsNextDay: boolean;
     windowViolations: number;
   } | null;
   routeReason: string | null;
