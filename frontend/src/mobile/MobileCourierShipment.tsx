@@ -79,8 +79,8 @@ function SoCard({ so, onOpenSo, onOpenDo, booking, ticks }: { ticks: ParcelTicks
 }
 
 /** Courier Shipment on a phone: the twin of pages/scm-v2/CourierShipment.tsx, with the same list and words as cards. */
-export function MobileCourierShipment({ tab, job, canBook, onView, onBack, onOpenSo, onOpenDo }: {
-  tab: CourierTab; job: string | null; canBook: boolean; onView: (tab: CourierTab, job: string | null) => void; onBack: () => void; onOpenSo: (docNo: string) => void; onOpenDo: (id: string) => void;
+export function MobileCourierShipment({ tab, job, canBook, canMoveBack, onView, onBack, onOpenSo, onOpenDo }: {
+  tab: CourierTab; job: string | null; canBook: boolean; canMoveBack: boolean; onView: (tab: CourierTab, job: string | null) => void; onBack: () => void; onOpenSo: (docNo: string) => void; onOpenDo: (id: string) => void;
 }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -120,7 +120,7 @@ export function MobileCourierShipment({ tab, job, canBook, onView, onBack, onOpe
         <MobileBookingResult booking={booking} />
         <MobileLabelResult printing={printing} />
         {canBook && tab !== 'ready' && isTestSite(window.location.hostname) && <MobileCourierTestBar list={data} />}
-        {tab === 'ready' && <MobileSpxReady tab={ready} search={requestTerm} booking={booking} canBook={canBook} onOpenSo={onOpenSo} onOpenDo={onOpenDo} />}
+        {tab === 'ready' && <MobileSpxReady tab={ready} search={requestTerm} booking={booking} canBook={canBook} canMoveBack={canMoveBack} onOpenSo={onOpenSo} onOpenDo={onOpenDo} />}
         {tab === 'pickup-failed' && <div style={{ ...PANEL, color: RED }}><b>SPX could not collect these parcels.</b> {PICKUP_FAILED_HELP}</div>}
         {data && !data.soNumbersComplete && (
           <div style={PANEL}>{SO_NUMBERS_INCOMPLETE} <button type="button" style={LINK} onClick={() => void list.refetch()}>Load again</button></div>

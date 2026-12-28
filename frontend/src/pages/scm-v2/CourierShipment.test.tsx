@@ -37,7 +37,7 @@ const openDo = vi.fn();
 const openSo = vi.fn();
 function Phone() {
   const [tab, setTab] = useState<CourierTab>('created');
-  return <MobileCourierShipment tab={tab} job={null} canBook onView={setTab} onBack={() => {}} onOpenSo={openSo} onOpenDo={openDo} />;
+  return <MobileCourierShipment tab={tab} job={null} canBook canMoveBack onView={setTab} onBack={() => {}} onOpenSo={openSo} onOpenDo={openDo} />;
 }
 const phone = () => render(<QueryClientProvider client={client()}><Phone /></QueryClientProvider>);
 

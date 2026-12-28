@@ -1,6 +1,6 @@
 // Plain .mjs mirror of the MRP queue key for the audit scripts, which cannot
 // import TypeScript: stockClaimKey (src/scm/shared/effective-delivery.ts) and
-// contactedClaimKey / customerMessaged / queueDateOf (src/scm/lib/contacted-orders.ts).
+// contactedClaimKey / contactStatusOf / customerMessaged / queueDateOf (src/scm/lib/contacted-orders.ts).
 // tests/mrpClaimKeyMirror.test.ts pins it to the engine, case by case.
 //
 // Who claims stock first, both companies (owner 2026-12-04 .. 2026-12-17):
@@ -44,6 +44,10 @@ export function stockClaimKey(o, jumpUntil, onDraftDo) {
   return `${queueDate <= jumpUntil ? 1 : 2}|${queueDate}|${unconfirmed}|${processing}`;
 }
 
+export function contactStatusOf(o) {
+  return o?.postage_converted_at ? "Converted to postage" : o?.delivery_message_status ?? null;
+}
+
 export function customerMessaged(companyId, deliveryMessageStatus) {
   if (companyId == null) return false;
   const s = (deliveryMessageStatus ?? "").trim();
@@ -62,7 +66,7 @@ export function contactedHoldsStock(companyId, deliveryMessageStatus, queueDate,
 
 export function contactedClaimKey(companyId, o, jumpUntil, onDraftDo) {
   const base = stockClaimKey(o, jumpUntil, onDraftDo);
-  if (onDraftDo || !customerMessaged(companyId, o.delivery_message_status ?? null)) return base;
+  if (onDraftDo || !customerMessaged(companyId, contactStatusOf(o))) return base;
   const d = queueDateOf(o);
   if (d === null || d <= jumpUntil) return base;
   const from = minusDays(d, DELIVERY_DATE_JUMP_DAYS);

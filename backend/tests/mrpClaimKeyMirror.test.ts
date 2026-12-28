@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { DELIVERY_DATE_JUMP_DAYS as tsJump, stockClaimKey as tsStock } from '../src/scm/shared/effective-delivery';
-import { contactedClaimKey as tsContacted, contactedHoldsStock as tsHolds, queueDateOf as tsQueue } from '../src/scm/lib/contacted-orders';
+import { contactedClaimKey as tsContacted, contactedHoldsStock as tsHolds, contactStatusOf as tsStatus, queueDateOf as tsQueue } from '../src/scm/lib/contacted-orders';
 // @ts-expect-error - plain .mjs mirror for audit scripts
 import * as js from '../scripts/lib/mrp-claim-key.mjs';
 
@@ -21,6 +21,8 @@ const orders = [
   { amended_delivery_date: '2026-12-21', delivery_message_status: 'Sent' },
   { amended_delivery_date: '2027-01-15', delivery_message_status: 'To Send Delivery Date' },
   { sales_exemption_expiry: '2027-02-01', delivery_message_status: 'Sent' },
+  { amended_delivery_date: '2027-01-15', postage_converted_at: '2026-12-18T02:00:00Z' },
+  { amended_delivery_date: '2026-12-21', delivery_message_status: 'To Send Delivery Date', postage_converted_at: '2026-12-18T02:00:00Z' },
 ];
 
 describe('mrp-claim-key.mjs mirrors the engine queue key', () => {
@@ -32,8 +34,8 @@ describe('mrp-claim-key.mjs mirrors the engine queue key', () => {
       expect(js.stockClaimKey(o, JUMP, draft)).toBe(tsStock(o, JUMP, draft));
       expect(js.contactedClaimKey(co, o, JUMP, draft)).toBe(tsContacted(co, o, JUMP, draft));
       expect(js.queueDateOf(o)).toBe(tsQueue(o));
-      expect(js.contactedHoldsStock(co, o.delivery_message_status ?? null, js.queueDateOf(o), JUMP))
-        .toBe(tsHolds(co, o.delivery_message_status ?? null, tsQueue(o), JUMP));
+      expect(js.contactedHoldsStock(co, js.contactStatusOf(o), js.queueDateOf(o), JUMP))
+        .toBe(tsHolds(co, tsStatus(o), tsQueue(o), JUMP));
     },
   );
 });

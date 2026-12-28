@@ -109,7 +109,7 @@ import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../share
 import { freeStockNeedsDs, isBoundLineForCompany, isOwnPoOnlyLine, DINING_BOUND_COMPANY_ID, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
 import { takeBoundFromSofaStock, withholdPooledHolds } from '../lib/c2-order-bound';
 import { coverUnownedFromStockPos, loadSliceClaimedPoLines, type IncomingCover, type StockPoSupply } from '../lib/unowned-incoming-cover';
-import { contactedClaimKey, contactedHoldsStock, queueDateOf } from '../lib/contacted-orders';
+import { contactedClaimKey, contactedHoldsStock, contactStatusOf, queueDateOf } from '../lib/contacted-orders';
 import { isDsBatch, damagedDsLots, loadDsSetKeys } from '../lib/dead-stock-tags';
 import { concreteDsFor, isDsSetBatch, virtualizeDsLots } from '../lib/ds-sofa-sets';
 
@@ -161,7 +161,7 @@ type DemandRow = {
     customer_delivery_date: string | null;
     amended_delivery_date: string | null;
     sales_exemption_expiry?: string | null;
-    delivery_message_status?: string | null;
+    delivery_message_status?: string | null; postage_converted_at?: string | null;
     processing_date: string | null; /* Release-for-purchasing signal (owner 2026-08-18: "Processing Date
        就代表这张单可以安排订货了"). GATES entry: a line whose order has none is
        not demand (see isReleased). Once in, "when to order" is orderByDate below,
@@ -522,7 +522,7 @@ export async function computeMrp(
     .from('mfg_sales_order_items')
     .select(`
       id, doc_no, item_code, description, remark, item_group, variants, qty, warehouse_id, line_delivery_date, line_delivery_date_overridden, line_no, created_at, allocated_batch_no, c2_order_bound, stock_status, stock_qty_ready,
-      so:mfg_sales_orders!inner ( debtor_name, status, on_hold, so_date, customer_delivery_date, amended_delivery_date, sales_exemption_expiry, delivery_message_status, processing_date, customer_state, sales_location )${embedDelivered ? `, ${MRP_DELIVERED_EMBED}` : ''}
+      so:mfg_sales_orders!inner ( debtor_name, status, on_hold, so_date, customer_delivery_date, amended_delivery_date, sales_exemption_expiry, delivery_message_status, postage_converted_at, processing_date, customer_state, sales_location )${embedDelivered ? `, ${MRP_DELIVERED_EMBED}` : ''}
     `)
     .eq('cancelled', false)
     .not('so.status', 'in', SO_DONE_SQL)
@@ -594,7 +594,7 @@ export async function computeMrp(
      (soDeliverableRemaining's number), the same need the stored allocator
      uses, for both companies. */
   const returned = await returnedBySoItemForMrp(sb, scoped, new Set(demandActive.map((d) => String(d.id))));
-  const contactedLine = (r: DemandRow): boolean => contactedHoldsStock(companyId ?? null, r.so?.delivery_message_status ?? null, queueDateOf(r.so), jumpUntil);
+  const contactedLine = (r: DemandRow): boolean => contactedHoldsStock(companyId ?? null, contactStatusOf(r.so), queueDateOf(r.so), jumpUntil);
   const effQtyOf = (r: DemandRow): number => Math.max(0, r.qty - deliveredOf(r.id) + (returned.get(String(r.id)) ?? 0));
   const demand = demandActive.filter((r) => effQtyOf(r) > 0);
 

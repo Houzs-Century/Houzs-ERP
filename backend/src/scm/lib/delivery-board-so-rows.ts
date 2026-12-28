@@ -35,6 +35,7 @@ export type SoHeaderRow = {
   dp_remark: string | null; dpRemark?: string | null;
   customer_deliver_by_date?: string | null;
   note?: string | null;
+  postage_converted_at?: string | null;
 };
 
 type DeliveryState = 'PENDING_DELIVERY' | 'PENDING_SCHEDULE' | 'OVERDUE' | 'DELIVERED';
@@ -104,7 +105,10 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       companyCode: x.codeMap.get(Number(r.company_id)) ?? null, status,
       accessoriesLeft: m.accessoriesLeftDocs.has(docNo), lorryDos: m.doByDoc.get(docNo) ?? [],
     });
-    const wanted = soRowParts(docNo, status, m).filter((part) => (byPost && part.split !== 'do') === (x.want === 'postage'));
+    const wanted = soRowParts(docNo, status, m).filter((part) => {
+      const goesByPost = byPost && part.split !== 'do';
+      return x.want === 'postage' ? goesByPost && !r.postage_converted_at : !goesByPost;
+    });
 
     return wanted.map((part) => {
     const { exec, trip, dpNo } = partFacts(docNo, part, m);

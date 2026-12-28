@@ -40,7 +40,7 @@ try {
              s.stock_status, coalesce(s.stock_qty_ready, 0)::float8 AS held, s.allocated_batch_no AS batch,
              s.line_delivery_date::text AS line_date, coalesce(s.line_delivery_date_overridden, false) AS line_overridden,
              so.customer_delivery_date::text AS cust_date, so.amended_delivery_date::text AS amended_date,
-             coalesce(btrim(so.delivery_message_status), '') AS msg_status,
+             CASE WHEN so.postage_converted_at IS NOT NULL THEN 'Converted to postage' ELSE coalesce(btrim(so.delivery_message_status), '') END AS msg_status,
              coalesce((SELECT SUM(di.qty) FROM scm.delivery_order_items di JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
                         WHERE di.so_item_id = s.id AND upper(coalesce(d.status::text, '')) NOT IN ('DRAFT', 'CANCELLED')), 0)::float8 AS delivered
       FROM scm.mfg_sales_order_items s

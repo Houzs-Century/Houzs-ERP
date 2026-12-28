@@ -21,7 +21,7 @@ import type { Env, Variables } from '../env';
 
 type BoardCtx = Context<{ Bindings: Env; Variables: Variables }>;
 
-export const SO_LIST = ['doc_no', 'company_id', 'debtor_code', 'debtor_name', 'phone', 'status', 'delivery_state', 'agent', 'salesperson_id', 'venue', 'customer_state', 'customer_country', 'customer_delivery_date', 'sales_exemption_expiry', 'amend_date_from_customer', 'amended_delivery_date', 'amend_reason', 'amend_reason_from_customer', 'processing_date', 'so_date', 'address1', 'address2', 'postcode', 'building_type', 'local_total_sen', 'balance_sen', 'possession_date', 'house_type', 'replacement_disposal', 'referral', 'ref', 'customer_so_no', 'delivery_message_status', 'disposal_request', 'dp_remark', 'linked_ac_docno', 'customer_deliver_by_date', 'note'] as const;
+export const SO_LIST = ['doc_no', 'company_id', 'debtor_code', 'debtor_name', 'phone', 'status', 'delivery_state', 'agent', 'salesperson_id', 'venue', 'customer_state', 'customer_country', 'customer_delivery_date', 'sales_exemption_expiry', 'amend_date_from_customer', 'amended_delivery_date', 'amend_reason', 'amend_reason_from_customer', 'processing_date', 'so_date', 'address1', 'address2', 'postcode', 'building_type', 'local_total_sen', 'balance_sen', 'possession_date', 'house_type', 'replacement_disposal', 'referral', 'ref', 'customer_so_no', 'delivery_message_status', 'disposal_request', 'dp_remark', 'linked_ac_docno', 'customer_deliver_by_date', 'note', 'postage_converted_at'] as const;
 const DO_LIST = ['id', 'do_number', 'so_doc_no', 'status', 'driver_id', 'driver_name', 'vehicle', 'do_date', 'delivered_at', 'pod_r2_key', 'pod_lat', 'time_range', 'time_confirmed', 'arrival_at', 'departure_at', 'shipout_date', 'amended_delivery_date', 'customer_delivered_date', 'eta_arriving_port', 'delivery_substatus', 'arrives_em_warehouse_date', 'em_delivery_status', 'consignment_no', 'vessel_voyage', 'etd_port_klang', 'bs_delivery_date', 'esb_remarks', 'bs_remarks', 'ctn', 'em_delivered_date'] as const;
 const ITEM_LIST = ['id', 'doc_no', 'item_group', 'item_code', 'stock_status', 'warehouse_id', 'branding', 'qty'] as const;
 const ITEM_COUNT_LIST = ['id', 'doc_no', 'item_group', 'item_code', 'stock_status', 'qty'] as const;
@@ -30,8 +30,8 @@ const LINKED_LIST = ['id', 'so_item_id', 'qty', 'parent_status', 'has_parent'] a
 const PO_NOS_LIST = ['cid', 'doc_no', 'po_id', 'po_number', 'status'] as const;
 const CREW_LIST = ['do_id', 'driver_1_id', 'driver_2_id', 'helper_1_id', 'helper_2_id', 'driver_1_name', 'driver_1_ic', 'driver_1_contact', 'driver_2_name', 'helper_1_name', 'helper_2_name', 'lorry_plate'] as const;
 export const DELIVERED_KEEP = new Set(['doc_no', 'company_id', 'status', 'customer_state', 'customer_country', 'customer_delivery_date', 'amended_delivery_date', 'processing_date']);
-/** The header columns counts_only reads: company and doc (the dining lookup), state, region, dates and the AutoCount link. */
-export const SO_COUNT_LIST = ['doc_no', 'company_id', 'status', 'delivery_state', 'customer_state', 'customer_country', 'customer_delivery_date', 'amended_delivery_date', 'sales_exemption_expiry', 'processing_date', 'linked_ac_docno'] as const;
+/** The header columns counts_only reads: company and doc (the dining lookup), state, region, dates, the AutoCount link and Convert to postage. The last one is sent only for a converted SO that is not DELIVERED. */
+export const SO_COUNT_LIST = ['doc_no', 'company_id', 'status', 'delivery_state', 'customer_state', 'customer_country', 'customer_delivery_date', 'amended_delivery_date', 'sales_exemption_expiry', 'processing_date', 'linked_ac_docno', 'postage_converted_at'] as const;
 
 const asArray = (cols: readonly string[], alias: string) => `json_build_array(${cols.map((c) => `${alias}.${c}`).join(', ')})`;
 
@@ -40,7 +40,7 @@ const DO_COLS = [...DO_LIST, 'created_at', 'delivery_type'].join(', ');
 const SERVICE_LINE_SQL = `(upper(trim(coalesce(i.item_group, ''))) LIKE '%SERVICE%' OR (upper(trim(coalesce(i.item_code, ''))) LIKE 'SVC-%' AND length(trim(i.item_code)) > 4))`;
 const EFF = 'coalesce(amended_delivery_date, customer_delivery_date)';
 const DELIVERED_HEAD = `json_build_array(${SO_LIST.map((c) => (DELIVERED_KEEP.has(c) ? `so.${c}` : 'NULL')).join(', ')})`;
-const COUNT_HEAD = `CASE WHEN upper(so.status::text) = 'DELIVERED' THEN json_build_array(${SO_COUNT_LIST.map((c) => (DELIVERED_KEEP.has(c) ? `so.${c}` : 'NULL')).join(', ')}) ELSE ${asArray(SO_COUNT_LIST, 'so')} END`;
+const COUNT_HEAD = `CASE WHEN upper(so.status::text) = 'DELIVERED' THEN json_build_array(${SO_COUNT_LIST.slice(0, -1).map((c) => (DELIVERED_KEEP.has(c) ? `so.${c}` : 'NULL')).join(', ')}) WHEN so.postage_converted_at IS NULL THEN ${asArray(SO_COUNT_LIST.slice(0, -1), 'so')} ELSE ${asArray(SO_COUNT_LIST, 'so')} END`;
 export const BOARD_HEAD_SQL = `
 WITH own_dated AS (
   SELECT o.so_doc_no, o.amended_delivery_date AS own FROM scm.delivery_orders o

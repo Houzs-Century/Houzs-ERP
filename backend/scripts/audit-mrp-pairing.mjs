@@ -176,6 +176,7 @@ async function auditCompany(companyId, allWarehouses, allStateMaps, whById) {
            s.status::text AS so_status, s.customer_delivery_date,
            s.amended_delivery_date, s.sales_exemption_expiry, s.processing_date,
            s.delivery_message_status::text AS delivery_message_status,
+           s.postage_converted_at::text AS postage_converted_at,
            s.customer_state, s.sales_location
       FROM scm.mfg_sales_order_items i
       JOIN scm.mfg_sales_orders s ON s.doc_no = i.doc_no AND s.company_id = i.company_id

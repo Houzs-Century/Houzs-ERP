@@ -25,10 +25,10 @@ const ROWS = [
 const onRetry = vi.fn();
 function Desktop({ rows, error }: { rows: PostageRow[] | null; error: Error | null }) {
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
-  return <MemoryRouter><PostagePlanningTab rows={rows} error={error} onRetry={onRetry} ticked={ticked} onTick={setTicked} /></MemoryRouter>;
+  return <MemoryRouter><PostagePlanningTab rows={rows} error={error} onRetry={onRetry} ticked={ticked} onTick={setTicked} canConvert={false} /></MemoryRouter>;
 }
 const phone = (onOpenSo = vi.fn()) => {
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MobilePostagePlanning onBack={() => {}} onOpenSo={onOpenSo} /></QueryClientProvider>);
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MobilePostagePlanning canConvert={false} onBack={() => {}} onOpenSo={onOpenSo} /></QueryClientProvider>);
   return onOpenSo;
 };
 const search = (value: string) => fireEvent.change(screen.getByLabelText('Search Postage Planning'), { target: { value } });
@@ -91,7 +91,7 @@ describe('Postage Planning on the phone', () => {
     expect(card.textContent).toContain('SO-2');
     expect(card.textContent).toContain('Postage Confirm sent');
     expect(card.textContent).toContain('Accessories left');
-    fireEvent.click(card);
+    fireEvent.click(within(card).getByRole('button'));
     expect(open).toHaveBeenCalledWith('SO-2');
   });
 

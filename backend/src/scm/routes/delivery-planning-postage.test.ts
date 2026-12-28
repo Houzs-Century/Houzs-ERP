@@ -5,10 +5,14 @@ import { fakeSb, type Row } from '../lib/fake-postgrest';
 import { sosOnlyToPost } from '../lib/postage-planning';
 
 vi.mock('../middleware/auth', () => ({ supabaseAuth: async (_c: unknown, next: () => Promise<void>) => next(), SCM_SYSTEM_STAFF_ID: 'sys' }));
+const sweep = vi.hoisted(() => vi.fn());
+vi.mock('../lib/stock-allocation-job', async (orig) => ({ ...(await orig<Record<string, unknown>>()), deferAllocationRecompute: sweep }));
 vi.mock('../../db/pg', () => ({ resolveDatabaseUrl: () => '', getSql: () => ({ unsafe: () => Promise.reject(new Error('no pool')) }) }));
 
 const { deliveryPlanningBoardHandler } = await import('./delivery-planning');
 const { postagePlanningHandler } = await import('./delivery-planning-postage');
+const { postageConvertCheckHandler, postageConvertHandler, postageConvertUndoHandler } = await import('./delivery-order-postage-convert');
+const { postageReadyHandler } = await import('./delivery-order-postage-ready');
 const { FIXED_NOW, fixtureD1 } = await import('./delivery-planning.bands.fixture');
 
 let tables: Record<string, Row[]>;
@@ -74,6 +78,18 @@ describe('an order is on the lorry board or in Postage Planning, never both or n
     expect({ board: await onBoard(), tab: await onTab() }).toEqual({ board, tab });
   });
 
+  it.each<[string, () => void, string[]]>([
+    ['accessories only', () => {}, []],
+    ['a sofa added after it was converted', () => { item('b', 'SO-1', 'sofa'); }, ['SO-1']],
+    ['staff put the pillow on a lorry DO instead', () => { ship('1', 'SO-1', 'DRAFT', 'LORRY', [['a', 1]]); }, ['SO-1']],
+  ])('a converted order has left Postage Planning: %s', async (_name, build, board) => {
+    so('SO-1', { postage_converted_at: '2026-12-28T02:00:00Z' });
+    item('a', 'SO-1', 'accessory');
+    build();
+    expect({ board: await onBoard(), tab: await onTab() }).toEqual({ board, tab: [] });
+    expect((await call('/board?counts_only=1')).postage_by_region.ALL ?? 0).toBe(0);
+  });
+
   it('another company keeps its accessories on the board', async () => {
     so('SO-2', { company_id: 2 });
     item('z', 'SO-2', 'accessory', 1, { company_id: 2 });
@@ -124,4 +140,116 @@ it('the day map keeps an order a lorry delivers to', async () => {
   const vars: Record<string, unknown> = { companies: COMPANIES, allowedCompanyIds: [1] };
   const ask = ['SO-1', 'SO-3'].map((docNo) => ({ docNo, companyId: 1, status: 'CONFIRMED' }));
   expect([...await sosOnlyToPost({ get: (k: string) => vars[k] }, fakeSb(tables), ask)]).toEqual(['SO-1']);
+});
+
+describe('Convert to postage', () => {
+  type Check = { soNumber: string; address2: string | null; refusal: string | null; problem: string | null; addressLocked: string | null; byAmendment: boolean; foldedLines: boolean; items: Row[]; version: number };
+  type Answer = { status: number; done?: string[]; refused?: Array<{ soNumber: string; message: string }>; salesOrders?: Check[]; message?: string };
+  const ADDRESS = { debtor_code: 'C-1', address1: '12 Jalan ABC', address2: 'Taman Satu', address3: 'Shah Alam', address4: '40000 Selangor', city: 'Shah Alam', version: 4, salesperson_id: 'rep-1', access_staff_ids: ['rep-1'] };
+  const ready = (docNo: string, extra: Row = {}) => { so(docNo, { ...ADDRESS, ...extra }); item(`i-${docNo}`, docNo, 'accessory', 2, { warehouse_id: 'wh-a' }); };
+  async function ask(method: 'GET' | 'POST', path: string, soNumbers: unknown, set: Row = {}): Promise<Answer> {
+    const app = new Hono<{ Bindings: Env; Variables: Variables }>();
+    app.use('*', async (c, next) => {
+      const vars = { supabase: fakeSb(tables), companyId: 1, allowedCompanyIds: [1, 2], companies: COMPANIES, user: { id: 'u', user_metadata: { name: 'Siti' } }, houzsUser: { id: 9, permissions_set: new Set(['*']) }, ...set };
+      for (const [k, v] of Object.entries(vars)) c.set(k as keyof Variables, v as Variables[keyof Variables]);
+      await next();
+    });
+    app.get('/convert', postageConvertCheckHandler);
+    app.post('/convert', postageConvertHandler);
+    app.post('/convert/undo', postageConvertUndoHandler);
+    app.get('/ready', postageReadyHandler);
+    const init = method === 'GET' ? undefined : { method, body: JSON.stringify({ soNumbers }), headers: { 'content-type': 'application/json' } };
+    const res = await app.request(method === 'GET' && soNumbers ? `${path}?soNumbers=${(soNumbers as string[]).join(',')}` : path, init, { DB: fixtureD1 } as unknown as Env);
+    return { status: res.status, ...((await res.json()) as Omit<Answer, 'status'>) };
+  }
+  const convert = (...n: string[]) => ask('POST', '/convert', n);
+  const confirmed = async () => (await ask('GET', '/ready', null)).salesOrders!.map((s) => s.soNumber);
+  const row = (docNo: string) => tables.mfg_sales_orders!.find((r) => r.doc_no === docNo)!;
+
+  beforeEach(() => {
+    sweep.mockReset();
+    tables.warehouses!.push({ id: 'wh-a', code: 'PG', name: 'PG Warehouse', is_active: true, company_id: 1, type: null });
+    Object.assign(tables, { mfg_so_audit_log: [], sales_invoices: [], staff: [], so_amendments: [] });
+  });
+
+  it('moves the SO from Postage Planning to Address confirmed and back, on record both times', async () => {
+    ready('SO-1');
+    expect({ tab: await onTab(), confirmed: await confirmed() }).toEqual({ tab: ['SO-1'], confirmed: [] });
+    expect(await convert('SO-1')).toEqual({ status: 200, done: ['SO-1'], refused: [] });
+    expect({ tab: await onTab(), confirmed: await confirmed(), version: row('SO-1').version }).toEqual({ tab: [], confirmed: ['SO-1'], version: 5 });
+    expect(await ask('POST', '/convert/undo', ['SO-1'])).toEqual({ status: 200, done: ['SO-1'], refused: [] });
+    expect({ tab: await onTab(), confirmed: await confirmed() }).toEqual({ tab: ['SO-1'], confirmed: [] });
+    expect(tables.mfg_so_audit_log!.map((a) => [a.actor_name_snapshot, a.note])).toEqual([
+      ['Siti', 'Converted to postage, address not confirmed by the customer'], ['Siti', 'Moved back to Postage Planning'],
+    ]);
+    expect(sweep).toHaveBeenCalledTimes(2);
+  });
+
+  it('converts the SOs it can and names why the others stay', async () => {
+    ready('SO-1');
+    ready('SO-2', { on_hold: true });
+    ready('SO-3', { phone: '' });
+    ready('SO-4'); tables.mfg_sales_order_items!.at(-1)!.stock_status = 'PENDING';
+    ready('SO-5'); item('sofa', 'SO-5', 'sofa');
+    ready('SO-6', { edit_lease_token: 't', edit_lease_expires_at: '2099-01-01T00:00:00Z' });
+    ready('SO-7', { postage_converted_at: '2026-12-27T02:00:00Z' });
+    const r = await convert('SO-1', 'SO-2', 'SO-3', 'SO-4', 'SO-5', 'SO-6', 'SO-7', 'SO-8');
+    expect(r.done).toEqual(['SO-1']);
+    expect(Object.fromEntries(r.refused!.map((x) => [x.soNumber, x.message]))).toEqual({
+      'SO-2': 'SO-2 is on hold.', 'SO-3': 'SO-3 has no phone number. Add it on the SO first.', 'SO-4': expect.stringMatching(/is not ready\. No stock/),
+      'SO-5': expect.stringMatching(/not in Postage Planning any more/), 'SO-6': expect.stringMatching(/being edited by someone else/),
+      'SO-7': expect.stringMatching(/not in Postage Planning any more/), 'SO-8': expect.stringMatching(/not in Postage Planning any more/),
+    });
+    expect(row('SO-7').postage_converted_at).toBe('2026-12-27T02:00:00Z');
+  });
+
+  it('does not convert an SO with its old address while the new one waits for approval', async () => {
+    ready('SO-1');
+    tables.so_amendments!.push({ id: 'am-1', so_doc_no: 'SO-1', company_id: 1, lane: 'DELIVERY', status: 'REQUESTED', header_changes: { postcode: '81300' } });
+    expect((await ask('GET', '/convert', ['SO-1'])).salesOrders![0]!.refusal).toMatch(/waits for approval in SO Amendments/);
+    expect(await convert('SO-1')).toMatchObject({ done: [], refused: [{ soNumber: 'SO-1', message: expect.stringMatching(/waits for approval/) }] });
+    tables.so_amendments![0]!.status = 'SO_APPROVED';
+    expect((await convert('SO-1')).done).toEqual(['SO-1']);
+  });
+
+  it('reads the DOs, invoices and POs once for all the SOs of the panel, and not at all to convert them', async () => {
+    const numbers = Array.from({ length: 20 }, (_, i) => `SO-${i + 1}`);
+    numbers.forEach((n) => ready(n));
+    const reads: string[] = [];
+    const counting = () => { const sb = fakeSb(tables); return { ...sb, from: (t: string) => { reads.push(t); return sb.from(t); } }; };
+    expect((await ask('GET', '/convert', numbers, { supabase: counting() })).salesOrders).toHaveLength(20);
+    expect({ invoices: reads.filter((t) => t === 'sales_invoices').length, all: reads.length < 60 }).toEqual({ invoices: 1, all: true });
+    reads.length = 0;
+    expect((await ask('POST', '/convert', numbers, { supabase: counting() })).done).toHaveLength(20);
+    expect(reads.filter((t) => t === 'sales_invoices')).toEqual([]);
+  });
+
+  it('shows the address the parcel would use, and when it cannot be changed here', async () => {
+    ready('SO-1');
+    ready('SO-2'); item('b', 'SO-2', 'sofa'); ship('1', 'SO-2', 'DELIVERED', 'LORRY', [['b', 1]]);
+    const list = (await ask('GET', '/convert', ['SO-1', 'SO-2'])).salesOrders!;
+    expect(list.find((s) => s.soNumber === 'SO-1')).toMatchObject({ address2: 'Taman Satu', version: 4, refusal: null, problem: null, addressLocked: null, items: [{ qty: 2 }] });
+    expect(list.find((s) => s.soNumber === 'SO-2')).toMatchObject({ refusal: null, addressLocked: expect.stringMatching(/already has a DO/) });
+    expect((await ask('GET', '/convert', ['SO-1'], { companyId: 2 })).salesOrders![0]!.addressLocked).toMatch(/Switch to Houzs Century/);
+  });
+
+  it('says when an address change needs an amendment: the processing date has passed', async () => {
+    ready('SO-1', { processing_date: '2026-01-05' });
+    ready('SO-2', { address3: null, address4: null, processing_date: null });
+    const list = (await ask('GET', '/convert', ['SO-1', 'SO-2'])).salesOrders!;
+    expect(list.map((s) => [s.soNumber, s.byAmendment, s.foldedLines]).sort()).toEqual([['SO-1', true, true], ['SO-2', false, false]]);
+  });
+
+  it('refuses a driver, another company, an empty list, and an undo of an SO that is not converted', async () => {
+    ready('SO-1');
+    tables.drivers!.push({ id: 'drv', user_id: 77 });
+    const driver = { houzsUser: { id: 77, name: 'Ali', position_name: 'Driver', permissions_set: new Set(['scm.sales.delivery.view']) } };
+    expect((await ask('POST', '/convert', ['SO-1'], driver)).done).toEqual([]);
+    expect((await ask('POST', '/convert', ['SO-1'], { allowedCompanyIds: [2] })).status).toBe(409);
+    expect((await ask('POST', '/convert', [])).status).toBe(400);
+    expect((await ask('POST', '/convert', undefined)).status).toBe(400);
+    expect((await ask('POST', '/convert/undo', ['SO-1'])).refused).toHaveLength(1);
+    expect(row('SO-1').postage_converted_at).toBeUndefined();
+    expect(sweep).not.toHaveBeenCalled();
+  });
 });

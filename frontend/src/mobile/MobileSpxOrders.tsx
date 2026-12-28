@@ -11,6 +11,7 @@ import {
   slotsOn, valueOf, warehousesOf, type Measures, type PlanEdit, type ReadySo, type SoPlan,
 } from '../vendor/scm/lib/spx-parcels';
 import { serviceConfirm } from '../vendor/scm/lib/dialog-service';
+import { MOVE_BACK, useMoveBack } from '../vendor/scm/lib/postage-convert';
 
 const RED = 'var(--red, #b8331f)';
 const MUTED: CSSProperties = { fontSize: 12, color: 'var(--mut)' };
@@ -18,7 +19,7 @@ const LINK: CSSProperties = { background: 'none', border: 0, padding: 0, minHeig
 const CARD: CSSProperties = { border: '1px solid var(--line)', borderRadius: 12, background: 'var(--card)', padding: '11px 12px', marginBottom: 10 };
 const HINT: CSSProperties = { ...CARD, marginBottom: 0, fontSize: 12.5, lineHeight: 1.5 };
 
-const Alert = ({ children }: { children: ReactNode }) => <div role="alert" style={{ ...HINT, color: RED }}>{children}</div>;
+export const Alert = ({ children }: { children: ReactNode }) => <div role="alert" style={{ ...HINT, color: RED }}>{children}</div>;
 
 export const Sheet = ({ title, onClose, footer, children }: { title: string; onClose: () => void; footer: ReactNode; children: ReactNode }) => createPortal(
   <div className="hz-m">
@@ -206,9 +207,10 @@ export function MobileBookingResult({ booking }: { booking: Booking }) {
 }
 
 /** "Address confirmed" on a phone: the twin of pages/scm-v2/SpxReadyTab.tsx. */
-export function MobileSpxReady({ tab, search, booking, canBook, onOpenSo, onOpenDo }: {
-  tab: ReadyTab; search: string; booking: Booking; canBook: boolean; onOpenSo: (docNo: string) => void; onOpenDo: (id: string) => void;
+export function MobileSpxReady({ tab, search, booking, canBook, canMoveBack, onOpenSo, onOpenDo }: {
+  tab: ReadyTab; search: string; booking: Booking; canBook: boolean; canMoveBack: boolean; onOpenSo: (docNo: string) => void; onOpenDo: (id: string) => void;
 }) {
+  const { moveBack, moving } = useMoveBack();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [creating, setCreating] = useState<readonly ReadySo[] | null>(null);
   const [retrying, setRetrying] = useState<readonly Parcel[] | null>(null);
@@ -246,6 +248,7 @@ export function MobileSpxReady({ tab, search, booking, canBook, onOpenSo, onOpen
           <div style={{ fontSize: 12.5, marginTop: 4 }}>{itemsText(s.lines)}</div>
           <div style={{ fontSize: 12.5 }}>{fmtSen(valueOf(s.lines))}</div>
           {s.problem && <div style={{ fontSize: 12.5, color: RED, marginTop: 4 }}>{s.problem}</div>}
+          {canMoveBack && <button type="button" style={LINK} aria-label={`Move ${s.soNumber} back`} disabled={moving !== null || booking.busy} onClick={() => void moveBack(s.soNumber)}>{MOVE_BACK}</button>}
         </section>
       ))}
       {selected.length > 0 && (
