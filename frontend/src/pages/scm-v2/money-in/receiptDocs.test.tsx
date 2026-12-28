@@ -25,6 +25,18 @@ const OFFICIAL: Record<string, unknown> = {
     salesOrder: '2990-SO-2610-020', salesInvoice: null, salesperson: 'Ah Seng',
   },
 };
+const formalReceipt = (customer: Record<string, unknown>, orderCustomer: unknown, over: Record<string, unknown> = {}) => ({
+  receipt: {
+    id: 12, or_number: '2990-HOR-2610-950', status: 'FORMAL', payment_source: 'SOPAY', payment_id: 'p-1', doc_no: '2990-SO-2610-911', method: 'transfer', amount_sen: 123_400,
+    paid_at: '2026-10-13', channel_account_code: '310-0001', issued_at: '2026-10-14T03:00:00Z', issued_by: 'Finance Ana', created_at: '2026-10-13T03:00:00Z', created_by: 'Ivy',
+    cancelled_at: null, cancelled_by: null, cancel_reason: null, replaced_by_id: null, ...customer, ...over,
+  },
+  replacedBy: null, replaces: null, paymentJournal: { id: 'je-b', jeNo: '2990-JE-2610-9140', reversed: false },
+  payment: { amountSen: 123_400, paidAt: '2026-10-13', method: 'transfer', soDocNo: '2990-SO-2610-911', salesInvoiceId: null },
+  salesOrder: '2990-SO-2610-911', salesInvoice: null, salesperson: 'Mei Ling', orderCustomer,
+});
+const ORDER_SAYS = { name: 'Tan Ah Kow', phone: '+60123456789', addressLines: ['12 Jalan Satu', '46000 Petaling Jaya'], email: 'ahkow@example.com' };
+const AS_ORDERED = { customer_name: 'Tan Ah Kow', phone: '+60123456789', address_lines: ['12 Jalan Satu', '46000 Petaling Jaya'], email: null };
 const receiptRow = (over: Record<string, unknown>) => ({
   id: 'r1', receipt_number: '2990-ODR-2610-001', debtor_id: 'd1', receipt_date: '2026-10-03', bank_account_code: '310-0001', total_sen: 60_000,
   status: 'DRAFT', submitted_at: null, submitted_by: null, checked_at: null, checked_by: null, approved_at: null, approved_by: null, posted_at: null,
@@ -50,14 +62,20 @@ const JOURNALS: Record<string, unknown[]> = {
   'ODR|2990-ODR-2610-001': [],
 };
 const formaliseCalls: string[] = [];
+const customerSaves: Array<{ id: string; body: Record<string, unknown> }> = [];
+const onCustomerSave: { run: () => unknown } = { run: () => ({ ok: true }) };
+const customerLog: { read: () => unknown[] } = { read: () => [] };
 vi.mock('../../../vendor/scm/lib/authed-fetch', () => ({
-  authedFetch: vi.fn(async (path: string, init?: { method?: string }) => {
+  authedFetch: vi.fn(async (path: string, init?: { method?: string; body?: string }) => {
     if (path.startsWith('/accounting/journal-entries')) {
       const q = new URLSearchParams(path.split('?')[1] ?? '');
       return { journalEntries: JOURNALS[`${q.get('sourceType')}|${q.get('sourceDocNo')}`] ?? [] };
     }
     const formal = /^\/accounting\/receipts\/(\d+)\/formalise$/.exec(path);
     if (formal && init?.method === 'POST') { formaliseCalls.push(formal[1]!); return { ok: true, orNumber: '2990-HOR-2610-031' }; }
+    const customer = /^\/accounting\/receipts\/(\d+)\/customer$/.exec(path);
+    if (customer && init?.method === 'PATCH') { customerSaves.push({ id: customer[1]!, body: JSON.parse(init.body ?? '{}') as Record<string, unknown> }); return onCustomerSave.run(); }
+    if (/^\/entity-audit-log\/OFFICIAL_RECEIPT\/\d+$/.test(path)) return { entries: customerLog.read() };
     const official = /^\/accounting\/receipts\/(\d+)$/.exec(path);
     if (official) return OFFICIAL[official[1]!];
     if (path.startsWith('/other-debtors/receipts/')) return DEBTOR_RECEIPT.value;
@@ -102,7 +120,10 @@ vi.mock('../PvDocParts', async (importOriginal) => ({
   VoucherTaskDrawer: ({ link }: { link: { type: string; no: string; to: string } }) => <div role="dialog" aria-label="Add task">{`${link.type} ${link.no} → ${link.to}`}</div>,
 }));
 
-beforeEach(() => { vi.clearAllMocks(); formaliseCalls.length = 0; PERMS.value = new Set(['*']); });
+beforeEach(() => {
+  vi.clearAllMocks(); formaliseCalls.length = 0; customerSaves.length = 0; PERMS.value = new Set(['*']);
+  onCustomerSave.run = () => ({ ok: true }); customerLog.read = () => [];
+});
 
 const { OfficialReceiptDoc } = await import('./OfficialReceiptDoc');
 const { DebtorReceiptDoc } = await import('./DebtorReceiptDoc');
@@ -115,7 +136,7 @@ const open = (path: string, route: string, page: ReactNode) => render(
     </ToastProvider>
   </QueryClientProvider>,
 );
-const openOfficial = (id: number) => open(`/scm/receipts/official/${id}`, '/scm/receipts/official/:id', <OfficialReceiptDoc />);
+const openOfficial = (id: number, search = '') => open(`/scm/receipts/official/${id}${search}`, '/scm/receipts/official/:id', <OfficialReceiptDoc />);
 const openDebtorReceipt = (over: Record<string, unknown>) => {
   DEBTOR_RECEIPT.value = debtorReceipt(over);
   return open('/scm/receipts/debtor/r1', '/scm/receipts/debtor/:id', <DebtorReceiptDoc />);
@@ -168,6 +189,98 @@ describe('an official receipt, as a page', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Print preview' })).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: /Add task/ }));
     expect(screen.getByRole('dialog', { name: 'Add task' }).textContent).toBe('Official receipt 2990-COR-2610-002 → /scm/receipts/official/9');
+  });
+});
+
+describe('the customer on one official receipt', () => {
+  const trail = () => screen.getByRole('complementary', { name: 'Trail' });
+  const box = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+
+  test('Edit customer saves only what was changed, on that receipt; the page, its print and the trail then say the new details', async () => {
+    OFFICIAL[12] = formalReceipt(AS_ORDERED, ORDER_SAYS);
+    onCustomerSave.run = () => {
+      OFFICIAL[12] = formalReceipt({ customer_name: 'KOW TRADING', phone: '+60123456789', address_lines: ['12 Jalan Satu', '46000 Petaling Jaya'], email: 'accounts@example.com' }, ORDER_SAYS);
+      customerLog.read = () => [{ id: 'a1', action: 'UPDATE', actor_name_snapshot: 'Mei Ling', created_at: '2026-10-15T02:00:00Z', field_changes: [
+        { field: 'customerName', from: 'Tan Ah Kow', to: 'KOW TRADING' }, { field: 'email', from: null, to: 'accounts@example.com' },
+      ] }];
+      return { ok: true };
+    };
+    openOfficial(12);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit customer' }));
+    expect(screen.getByRole('heading', { name: 'Edit customer · 2990-HOR-2610-950' })).toBeTruthy();
+    expect(screen.getByText('Only this receipt changes. The order, its other receipts, the payment and the books stay as they are.')).toBeTruthy();
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(box('Name'), { target: { value: 'Kow Trading' } });
+    fireEvent.change(box('Email'), { target: { value: 'accounts@example.com' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: '2990-HOR-2610-950' })).toBeTruthy());
+    expect(customerSaves).toEqual([{ id: '12', body: { name: 'Kow Trading', email: 'accounts@example.com' } }]);
+
+    expect(screen.getByText('KOW TRADING')).toBeTruthy();
+    expect(screen.getByText('+60 12-345 6789 · accounts@example.com')).toBeTruthy();
+    expect(screen.getByText('12 Jalan Satu')).toBeTruthy();
+    expect(screen.getByText('Name on the order: Tan Ah Kow')).toBeTruthy();
+    expect(within(trail()).getByText('Customer details changed')).toBeTruthy();
+    expect(within(trail()).getByText('Mei Ling · 2026/10/15 10:00')).toBeTruthy();
+    expect(within(trail()).getByText('Name: Tan Ah Kow → KOW TRADING')).toBeTruthy();
+    expect(within(trail()).getByText('Email: blank → accounts@example.com')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Print/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Print preview' })).getByText('Print now'));
+    await waitFor(() => expect(receiptPdf).toHaveBeenCalled());
+    expect(receiptPdf.mock.calls[0]![0]).toMatchObject({ customer_name: 'KOW TRADING', phone: '+60123456789', address_lines: ['12 Jalan Satu', '46000 Petaling Jaya'], email: 'accounts@example.com' });
+  });
+
+  test('a refused save stays on the form with what was typed and says why', async () => {
+    OFFICIAL[12] = formalReceipt(AS_ORDERED, ORDER_SAYS);
+    onCustomerSave.run = () => { throw new Error('That phone number is not complete. Check it, or leave it blank.'); };
+    openOfficial(12, '?form=customer');
+    fireEvent.change(await screen.findByLabelText('Phone'), { target: { value: '123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('That phone number is not complete. Check it, or leave it blank.'));
+    expect(customerSaves).toEqual([{ id: '12', body: { phone: '+60123' } }]);
+    expect(box('Phone').value).toBe('123');
+    fireEvent.change(box('Name'), { target: { value: '  ' } });
+    expect(screen.getByText('Type the customer’s name.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test('a field that differs from the order says what the order has and takes it back; what is typed shows in capitals', async () => {
+    OFFICIAL[12] = formalReceipt({ customer_name: 'KOW TRADING', phone: null, address_lines: ['88 JALAN LIMA'], email: null }, ORDER_SAYS);
+    openOfficial(12, '?form=customer');
+    expect((await screen.findByLabelText('Name')).hasAttribute('data-upper')).toBe(false);
+    expect(screen.getByText(/On the order: Tan Ah Kow/)).toBeTruthy();
+    expect(screen.getByText(/On the order: \+60 12-345 6789/)).toBeTruthy();
+    expect(screen.getByText(/On the order: 12 Jalan Satu, 46000 Petaling Jaya/)).toBeTruthy();
+    expect(screen.getByText(/On the order: ahkow@example\.com/)).toBeTruthy();
+    fireEvent.change(box('Name'), { target: { value: 'Kow Trading Two' } });
+    expect(box('Name').hasAttribute('data-upper')).toBe(true);
+    fireEvent.change(box('Address'), { target: { value: '88 Jalan Lima' } });
+    expect(box('Address').hasAttribute('data-upper')).toBe(true);
+    fireEvent.change(box('Email'), { target: { value: 'kow@example.com' } });
+    expect(box('Email').hasAttribute('data-upper')).toBe(false);
+    for (const field of ['name', 'phone', 'address']) fireEvent.click(screen.getByRole('button', { name: `Use the order's ${field}` }));
+    expect(box('Name').value).toBe('Tan Ah Kow');
+    expect(box('Name').hasAttribute('data-upper')).toBe(false);
+    expect(box('Phone').value).toBe('123456789');
+    expect(box('Address').value).toBe('12 Jalan Satu\n46000 Petaling Jaya');
+    expect(screen.queryByText(/On the order: Tan Ah Kow/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(customerSaves).toEqual([{ id: '12', body: { name: 'Tan Ah Kow', phone: '+60123456789', address: '12 Jalan Satu\n46000 Petaling Jaya', email: 'kow@example.com' } }]));
+  });
+
+  test('a cancelled receipt cannot be edited; an invoice payment names the invoice; changes that did not load are said, not left out', async () => {
+    const { unmount } = openOfficial(5, '?form=customer');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: '2990-HOR-2610-004' })).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Edit customer' })).toBeNull();
+    unmount();
+    OFFICIAL[12] = formalReceipt({ ...AS_ORDERED, customer_name: 'KOW TRADING' }, ORDER_SAYS, { payment_source: 'SIPAY' });
+    customerLog.read = () => { throw Object.assign(new Error('No access to this history.'), { status: 403 }); };
+    openOfficial(12);
+    await waitFor(() => expect(within(trail()).getByText('Changes to the customer details did not load')).toBeTruthy());
+    expect(within(trail()).getByText('No access to this history.')).toBeTruthy();
+    expect(screen.getByText('Name on the invoice: Tan Ah Kow')).toBeTruthy();
   });
 });
 

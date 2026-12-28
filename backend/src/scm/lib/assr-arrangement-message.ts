@@ -282,7 +282,7 @@ export async function sendAssrArrangement(
 type AnySchemaClient = SupabaseClient<any, any, any, any, any>;
 
 export interface AssrTapInput {
-  companyId: number | null;
+  companyIds: number[] | null;
   assrNo: string;
   leg: AssrLeg;
   seq: number;
@@ -301,17 +301,21 @@ export class AssrTapFailed extends Error {
   }
 }
 
-/** Record one Confirm / Amend tap on a Service Case leg. null = no such case
- *  for this company (the route answers it like an unknown SO ref). */
+/** Record one Confirm / Amend tap on a Service Case leg. `companyIds` are the
+ *  companies the callback key speaks for; null = the company master could not
+ *  be read, so the lookup carries no company predicate. Returns null when none
+ *  of them has the case (the route answers it like an unknown SO ref). The tap
+ *  is logged under the case's own company. */
 export async function recordAssrChatTap(
   env: Env,
   sb: AnySchemaClient,
   input: AssrTapInput,
 ): Promise<{ docNo: string; id: string | null; duplicate: boolean } | null> {
-  const { companyId, assrNo, leg, seq, callbackId, event, phone, requestedDate, reason, note } = input;
+  const { companyIds, assrNo, leg, seq, callbackId, event, phone, requestedDate, reason, note } = input;
+  if (companyIds?.length === 0) return null;
   const row = await env.DB.prepare(
-    `SELECT ${CASE_COLS} FROM assr_cases WHERE assr_no = ?${companyId != null ? ' AND company_id = ?' : ''} LIMIT 1`,
-  ).bind(...(companyId != null ? [assrNo, companyId] : [assrNo])).first<CaseRow>();
+    `SELECT ${CASE_COLS} FROM assr_cases WHERE assr_no = ?${companyIds ? ` AND company_id IN (${companyIds.map(() => '?').join(', ')})` : ''} LIMIT 1`,
+  ).bind(assrNo, ...(companyIds ?? [])).first<CaseRow>();
   if (!row) return null;
   const docNo = `${assrNo}#${formatLegKey(leg, seq)}`;
 
@@ -319,7 +323,7 @@ export async function recordAssrChatTap(
     let dupeQuery = sb.from('wa_message_log').select('id')
       .eq('source', 'chat-callback').eq('doc_no', docNo)
       .like('payload', `%"callback_id":"${callbackId}"%`);
-    if (companyId != null) dupeQuery = dupeQuery.eq('company_id', companyId);
+    if (row.company_id != null) dupeQuery = dupeQuery.eq('company_id', row.company_id);
     const { data: dupe, error: dupeErr } = await dupeQuery.limit(1);
     if (dupeErr) throw new AssrTapFailed(dupeErr.message);
     if (dupe && dupe.length > 0) return { docNo, id: (dupe[0] as { id: string }).id, duplicate: true };
@@ -347,7 +351,7 @@ export async function recordAssrChatTap(
 
   const { data: inserted, error: insErr } = await sb.from('wa_message_log').insert({
     batch_id: crypto.randomUUID(),
-    company_id: row.company_id ?? companyId,
+    company_id: row.company_id ?? null,
     doc_no: docNo,
     phone: phone ?? '',
     payload: JSON.stringify({ callback_id: callbackId, event, ref: assrNo, leg: formatLegKey(leg, seq), phone, requested_delivery_date: requestedDate, reason, note }),

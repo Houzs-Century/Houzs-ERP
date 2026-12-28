@@ -34,8 +34,9 @@
 // WhatsApp number, and 2990's delivery messages are sent from that same number
 // (services/connect.ts), so a Sales Order tap resolves HOUZS or 2990 and
 // REFUSES any other company's doc_no. Until HC-0200 it resolved HOUZS only, so
-// every 2990 Confirm / Amend 404'd and the board never moved. Service Case taps
-// stay HOUZS-only. A future separate 2990 number gets its own key.
+// every 2990 Confirm / Amend 404'd and the board never moved. A Service Case
+// tap (HC-0171) resolves among the same companies and is recorded under the
+// company of the case. A future separate 2990 number gets its own key.
 //
 // PAYLOAD (chat's `Call REST API` body):
 //   What it WRITES on the SO: only the request columns the board shows
@@ -189,8 +190,9 @@ app.post("/", async (c) => {
   if (missing) {
     return c.json({ error: "misconfigured", reason: `no companies row for code ${missing}` }, 500);
   }
-  const company = keyCompanies[0];
-  const orderCompanyIds = keyCompanies.flatMap((k) => (k.id != null ? [k.id] : []));
+  const orderCompanyIds = keyCompanies.every((k) => k.master)
+    ? keyCompanies.flatMap((k) => (k.id != null ? [k.id] : []))
+    : [];
 
   if (!DOC_REF_RE.test(ref)) {
     return c.json({ error: "invalid_ref", reason: "ref has characters no document number carries" }, 400);
@@ -206,9 +208,9 @@ app.post("/", async (c) => {
     }
     try {
       const tap = await recordAssrChatTap(c.env, sb, {
-        companyId: company.id, assrNo: ref, leg: jobKind, seq, callbackId, event, phone, requestedDate, reason, note,
+        companyIds: orderCompanyIds.length ? orderCompanyIds : null, assrNo: ref, leg: jobKind, seq, callbackId, event, phone, requestedDate, reason, note,
       });
-      if (!tap) return c.json({ error: "unknown_ref", reason: `no ${CHAT_KEY_COMPANIES[0]} service case ${ref}` }, 404);
+      if (!tap) return c.json({ error: "unknown_ref", reason: `no service case ${ref}` }, 404);
       return c.json({ ok: true, ...(tap.duplicate ? { duplicate: true } : { event, recorded: true }), id: tap.id, ref: tap.docNo, applied: false });
     } catch (e) {
       if (e instanceof AssrTapFailed) return c.json({ error: "log_failed", reason: e.message }, 500);

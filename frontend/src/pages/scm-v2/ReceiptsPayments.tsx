@@ -3,15 +3,15 @@
 // receipt & Payment 版式 … 做; named Cash Flow on 2026-09-18 — 我认为 cash flow
 // 其实就等于我的 R&P), in the owner's Claude Design (batch 6, step 4).
 // AutoCount's shape: RECEIPTS above PAYMENTS, opening and closing per column.
-// The Total column covers EVERY bank and cash account and is what shows by
-// default (owner 2026-09-18: default 看 total); the Accounts picker adds an
-// account's own column beside it, on paper as on the screen. Rows in the
+// Columns: Total, By month (one read of the same endpoint per month, Total
+// leftmost) or Settlement / Deposit, which is what the page opens on (owner
+// 2026-12-28 「我希望cash flow 我打开都是settleement/deposit 先」). The Total column
+// covers EVERY bank and cash account; in the Total view the Accounts picker adds
+// an account's own column beside it, on paper as on the screen. Rows in the
 // owner's own accounts (a supplier payment read through what it settled, rule
-// A), or by debtor / creditor. Columns: Total, or By month (one read of the
-// same endpoint per month, Total leftmost). A figure opens the entries behind
-// it right under its row; Excel, PDF and Print carry the table AS SHOWN — the
-// columns, the lines at the level chosen (owner 2026-09-19: 我这页显示什么就要
-// export 什么).
+// A), or by debtor / creditor. A figure opens the entries behind it right under
+// its row; Excel, PDF and Print carry the table AS SHOWN — the columns, the
+// lines at the level chosen (owner 2026-09-19: 我这页显示什么就要 export 什么).
 // The rows sit on the report's LAYOUT (docs/bugs/0912; the Cash Flow tree since
 // 2026-09-18): every top category is In or Out and prints as a section with
 // its own subtotal name, a running subtotal is a bold line, the unassigned
@@ -219,7 +219,7 @@ export function cashFlowMonthLines(columns: StatementColumn[], byKey: Partial<Re
 
 export const ReceiptsPaymentsTab = () => {
   const r = useReportRange();
-  const [view, setView] = useState<CashView>('total');
+  const [view, setView] = useState<CashView>('split');
   const [byParty, setByParty] = useState(false);
   const [forecast, setForecast] = useState(false);
   const [inputsOpen, setInputsOpen] = useState(false);
@@ -283,6 +283,7 @@ export const ReceiptsPaymentsTab = () => {
   const loading = view === 'total' ? q.isLoading : monthReads.some((x) => x.isLoading) || (forecastOn && fq.isLoading);
   const failures = (view === 'total' ? [q] : monthReads).flatMap((x) => (x.isError ? [x.error.message] : []));
   const head = view === 'total' ? report : byKey.total;
+  const noAccounts = head?.columns.length === 0;
   const span = columnsSpan(monthly ? columns : shownColumns);
   const rowsWord = byParty ? 'by debtor / creditor' : 'by account';
   const periodText = monthly ? `${monthName(span.from)} – ${monthName(span.to)} · ${months} months` : `${fmtDate(r.from)} – ${fmtDate(r.to)}`;
@@ -390,13 +391,13 @@ export const ReceiptsPaymentsTab = () => {
         </ReportMessage>
       )}
       {r.usable && loading && <StatementSkeleton label="Working the period out" />}
-      {r.usable && view === 'total' && report && report.columns.length === 0 && (
+      {r.usable && !loading && noAccounts && (
         <ReportMessage>This company has no active bank or cash account.</ReportMessage>
       )}
       {r.usable && !loading && lines.length > 0 && forecastOn && fq.data && (
         <ColumnLegend items={forecastLegend(monthCols)} />
       )}
-      {r.usable && !loading && lines.length > 0 && (monthly || (report && report.columns.length > 0)) && (
+      {r.usable && !loading && lines.length > 0 && !noAccounts && (
         <StatementTable
           widthsKey={view === 'total' ? 'cf-total' : `cf-${view}${withForecast}`}
           head="Account"

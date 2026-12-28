@@ -35,7 +35,7 @@ describePg('System Health and a run that never finished', () => {
           return tx.unsafe(compiled.sql, compiled.params as never[]);
         },
       } as unknown as DB;
-      const jobs = await readJobs(db, Date.now());
+      const jobs = await readJobs(db, {}, Date.now());
       verdicts = Object.fromEntries(jobs.map((j) => [j.job, j.verdict]));
       throw UNDO;
     }).catch((e) => { if (e !== UNDO) throw e; });

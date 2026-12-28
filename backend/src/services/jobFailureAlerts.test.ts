@@ -68,7 +68,7 @@ describe("job classification reuse", () => {
         run("stock-close", 27 * 60, "running"),
         run("keepwarm", 1, "running"),
       ]);
-    const jobs = await readJobs(fakeDb(rows), NOW);
+    const jobs = await readJobs(fakeDb(rows), {}, NOW);
     const critical = jobs.filter((j) => j.verdict === "critical").map((j) => j.job).sort();
     expect(critical).toEqual(["mrp-snapshot", "so-pull", "stock-close"]);
     const alerted = pickJobAlerts(jobs, new Map(), new Map(), NOW).map((j) => j.job).sort();
@@ -80,9 +80,20 @@ describe("job classification reuse", () => {
       job: name, started_at: new Date(NOW - 12 * H).toISOString(), status: "error", error: "Last run failed",
       duration_ms: 1000, runs_24h: 1, failures_24h: 1, median_ms: 1000, samples_7d: 3,
     });
-    const jobs = await readJobs(fakeDb([...RETIRED_JOBS, "stock-close"].map(failed)), NOW);
+    const jobs = await readJobs(fakeDb([...RETIRED_JOBS, "stock-close"].map(failed)), {}, NOW);
     expect(jobs.filter((j) => RETIRED_JOBS.has(j.job))).toEqual([]);
     expect(jobs.filter((j) => j.verdict === "critical").map((j) => j.job)).toEqual(["stock-close"]);
     expect(Object.keys(JOB_CADENCE_MIN).filter((name) => RETIRED_JOBS.has(name))).toEqual([]);
+  });
+
+  it("so-pull is checked only while AutoCount sync is on", async () => {
+    const rows = Object.keys(JOB_CADENCE_MIN).map((j) => run(j, j === "so-pull" ? 24 * 60 : 1, "ok"));
+    const off = await readJobs(fakeDb(rows), { AUTOCOUNT_SYNC_DISABLED: "true" }, NOW);
+    expect(off.map((j) => j.job)).not.toContain("so-pull");
+    expect(off.filter((j) => j.verdict !== "ok")).toEqual([]);
+    expect(off).toHaveLength(rows.length - 1);
+
+    const on = await readJobs(fakeDb(rows), { AUTOCOUNT_SYNC_DISABLED: "false" }, NOW);
+    expect(on.filter((j) => j.verdict === "critical").map((j) => j.job)).toEqual(["so-pull"]);
   });
 });

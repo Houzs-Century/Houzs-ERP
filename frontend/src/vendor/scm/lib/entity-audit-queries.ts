@@ -54,6 +54,7 @@ export const AUDIT_ENTITY_TYPES = [
   'RECEIPT',
   'DEBTOR_RECEIPT',
   'DS_NUMBER',
+  'OFFICIAL_RECEIPT',
 ] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
