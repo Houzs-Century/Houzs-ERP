@@ -109,6 +109,7 @@ import { resolveDeliveryScope, scopeMatchesAssignment, type DeliveryScope, type 
 import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { normalizePlate } from '../lib/plate-normalize';
 import { fetchDoCrewAssignment, doPodContextHandler, ownServiceAndProjectRowKeys } from './delivery-pod-context';
+import { crewNamesOfUser } from '../../services/crewNames';
 import { deriveArrangementStage } from '../lib/arrangement-stage';
 import { MAP_COLS as ZONE_MAP_COLS, toPrefixMap, type MapRow as ZoneMapRow } from './delivery-zones';
 import { zoneForAddress } from '../lib/zone-classify';
@@ -731,7 +732,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
     doByDoc: maps.doByDoc, doDriverById: maps.doDriverById, crewIdsByDo: maps.crewIdsByDo, dpTripIdByKey,
   })); lap('dp-row-scope');
   const ownExtra = scope.mode === 'all' ? null
-    : await ownServiceAndProjectRowKeys(sb, projectCrewById, scope, Number(c.get('houzsUser')?.id), c.get('houzsUser')?.name ?? null, allOrders);
+    : await ownServiceAndProjectRowKeys(sb, projectCrewById, scope, Number(c.get('houzsUser')?.id), await crewNamesOfUser(c.env, Number(c.get('houzsUser')?.id), c.get('houzsUser')?.name ?? null), allOrders);
   const scopedOrders = allOrders.filter((o) => scopedBase.has(o) || !!ownExtra?.has(o.so_doc_no));
 
   if (scope.mode === 'all') {

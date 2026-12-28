@@ -13,6 +13,7 @@ import { pnlForProjects, withPnlColumns } from "./eventPnlBatch";
 import { earliestLorryDate } from "./earliest-lorry-date";
 import { applyProjectFleetDates } from "./project-fleet-dates";
 import { notShowroomSql } from "../scm/lib/showroom-project";
+import { crewJsonNames, crewNamesOfUser, crewNameSqlArms } from "./crewNames";
 
 /** LIKE patterns for a word typed as a name's initials: SCCC reads Setia City
  *  Convention Centre. Letters only, 3 to 6 of them. */
@@ -74,22 +75,20 @@ export async function getUserPhasesOnProject(
   userId: number,
   /** Owner 2026-07-21: the per-lorry crew editor stores people as
    *  {"name":"X","phone":…} JSON (setup_crew / dismantle_crew) with NO user
-   *  ids, so id-only matching missed everyone crewed that way. Names come
-   *  from the users master (fleet/staff picker), so a lowercase '"<name>"'
-   *  containment match is an exact-name match — same rule listProjects'
-   *  assigned_user_name arm uses. */
+   *  ids, so id-only matching missed everyone crewed that way. The name may be
+   *  the login's or either Fleet name: see crewNamesOfUser. */
   userName?: string | null
 ): Promise<Array<"setup" | "dismantle">> {
   if (!userId) return [];
-  const row = await env.DB.prepare(
+  const [row, crewNames] = await Promise.all([env.DB.prepare(
     `SELECT setup_driver_user_id, setup_helper_1_id, setup_helper_2_id,
             dismantle_driver_user_id, dismantle_helper_1_id, dismantle_helper_2_id,
             setup_crew, dismantle_crew
        FROM projects WHERE id = ?`
   )
     .bind(projectId)
-    .first<ProjectCrewRow>();
-  return row ? userPhasesOfProject(row, userId, userName ?? null) : [];
+    .first<ProjectCrewRow>(), crewNamesOfUser(env, userId, userName ?? null)]);
+  return row ? userPhasesOfProject(row, userId, crewNames) : [];
 }
 
 /** The crew columns getUserPhasesOnProject matches on. */
@@ -100,17 +99,14 @@ export type ProjectCrewRow = {
 };
 
 /** getUserPhasesOnProject's rule on a project row already read. PURE. */
-export function userPhasesOfProject(row: ProjectCrewRow, userId: number, userName: string | null): Array<"setup" | "dismantle"> {
+export function userPhasesOfProject(row: ProjectCrewRow, userId: number, crewNames: readonly string[]): Array<"setup" | "dismantle"> {
   if (!userId) return [];
-  const nm = (userName ?? "").trim().toLowerCase();
-  const inCrewJson = (json: string | null): boolean =>
-    !!nm && (json ?? "").toLowerCase().includes(`"${nm}"`);
   const phases: Array<"setup" | "dismantle"> = [];
   if (
     row.setup_driver_user_id === userId ||
     row.setup_helper_1_id === userId ||
     row.setup_helper_2_id === userId ||
-    inCrewJson(row.setup_crew)
+    crewJsonNames(row.setup_crew, crewNames)
   ) {
     phases.push("setup");
   }
@@ -118,7 +114,7 @@ export function userPhasesOfProject(row: ProjectCrewRow, userId: number, userNam
     row.dismantle_driver_user_id === userId ||
     row.dismantle_helper_1_id === userId ||
     row.dismantle_helper_2_id === userId ||
-    inCrewJson(row.dismantle_crew)
+    crewJsonNames(row.dismantle_crew, crewNames)
   ) {
     phases.push("dismantle");
   }
@@ -1091,10 +1087,10 @@ export interface ListProjectsFilters {
   /** "Assigned to me" (drivers/helpers, owner 2026-07-16): only projects
    *  where this user is on the setup/dismantle crew — matched via the FK
    *  driver/helper columns OR the crew-editor JSON (setup_crew /
-   *  dismantle_crew store {name} entries; crew names come from the users
-   *  master, so an exact quoted-name match is reliable). Pass BOTH fields. */
+   *  dismantle_crew store {name} entries). Pass BOTH fields; the names come
+   *  from crewNamesOfUser. */
   assigned_user_id?: number;
-  assigned_user_name?: string;
+  assigned_crew_names?: readonly string[];
   /** Owner 2026-07-21: attach each row's OPEN role-badged tasks (due-gated,
    *  '|'-joined titles) as `my_pending_titles`, so the crew "My events" cards
    *  can show what's pending on their side. Set by the route for crew callers
@@ -1216,13 +1212,9 @@ export async function listProjects(env: Env, f: ListProjectsFilters) {
       "p.dismantle_helper_2_id = ?",
     ];
     for (const _ of arms) binds.push(f.assigned_user_id);
-    const nm = (f.assigned_user_name || "").trim().toLowerCase();
-    if (nm) {
-      arms.push("lower(COALESCE(p.setup_crew,'')) LIKE ?");
-      arms.push("lower(COALESCE(p.dismantle_crew,'')) LIKE ?");
-      const pat = `%"${nm}"%`;
-      binds.push(pat, pat);
-    }
+    const byName = crewNameSqlArms(f.assigned_crew_names ?? []);
+    arms.push(...byName.arms);
+    binds.push(...byName.binds);
     where.push(`(${arms.join(" OR ")})`);
   }
   // "My pending tasks" — project has >=1 pending checklist item that

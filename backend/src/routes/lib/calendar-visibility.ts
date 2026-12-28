@@ -3,6 +3,7 @@ import type { Env } from "../../types";
 import { hasPermission } from "../../services/permissions";
 import { isCrewScopedUser } from "../../services/projectGates";
 import type { AuthUser } from "../../services/auth";
+import { crewNamesOfUser, crewNameSqlArms } from "../../services/crewNames";
 
 /**
  * Who sees which events on the Projects calendar — shared by the month feed
@@ -27,10 +28,10 @@ import type { AuthUser } from "../../services/auth";
  * `scopeWhere` uses positional `?` placeholders; append `scopeBinds` after any
  * binds that precede it in the statement. `p` must alias `projects`.
  */
-export function calendarCrewScope(c: Context<{ Bindings: Env }>): {
+export async function calendarCrewScope(c: Context<{ Bindings: Env }>): Promise<{
   scopeWhere: string;
   scopeBinds: unknown[];
-} {
+}> {
   const user = c.get("user") as AuthUser | undefined;
   if (!user) return { scopeWhere: " AND 1 = 0", scopeBinds: [] };
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- tests and scripts build AuthUser without permissions_set
@@ -51,14 +52,10 @@ export function calendarCrewScope(c: Context<{ Bindings: Env }>): {
       "p.setup_helper_1_id = ?", "p.setup_helper_2_id = ?",
       "p.dismantle_helper_1_id = ?", "p.dismantle_helper_2_id = ?",
     ];
-    let arm = idArms.join(" OR ");
     for (const _ of idArms) scopeBinds.push(user.id);
-    const nm = (user.name ?? "").trim().toLowerCase();
-    if (nm) {
-      arm += " OR lower(COALESCE(p.setup_crew,'')) LIKE ? OR lower(COALESCE(p.dismantle_crew,'')) LIKE ?";
-      scopeBinds.push(`%"${nm}"%`, `%"${nm}"%`);
-    }
-    assignArms.push(`(${arm})`);
+    const byName = crewNameSqlArms(await crewNamesOfUser(c.env, user.id, user.name));
+    scopeBinds.push(...byName.binds);
+    assignArms.push(`(${[...idArms, ...byName.arms].join(" OR ")})`);
     assignArms.push(
       `EXISTS (SELECT 1 FROM project_sales_attendees psa` +
       ` JOIN sales_reps sr ON sr.id = psa.sales_rep_id` +

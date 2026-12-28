@@ -128,6 +128,20 @@ describe('buildRuns — grouping + driver join + sort', () => {
     expect(r.driverName).toBe('Shamsul');
     expect(r.reliefDrivers).toEqual([{ name: 'Umar Farhan', drops: 2 }]);
   });
+  test('the short and full name of one driver are not a relief driver', () => {
+    const crewOf = (name: string) => ({ driver_1_name: name } as PlanningOrder['crew']);
+    const row = (id: string, name: string, fullName: string): DriverRow => ({ id, driver_code: id, name, full_name: fullName, phone: '', ic_number: null, vehicle: null, active: true, created_at: '' });
+    const docs = (second: string): FleetDocRow[] => [
+      toFleetDocRow(order({ so_doc_no: 'S1', trip_stop_no: 1, crew: crewOf('Zed') }), 'done', CLOCK, null),
+      toFleetDocRow(order({ so_doc_no: 'S2', trip_stop_no: 2, crew: crewOf(second) }), 'done', CLOCK, null),
+    ];
+    const reliefOf = (second: string, rows: DriverRow[]) =>
+      buildRuns([{ ...trip(), driver: { id: 'd9', name: 'Zed' } }], docs(second), new Map(rows.map((r) => [r.id, r])), () => '#2563eb')[0]!.reliefDrivers;
+    const zed = row('d9', 'Zed', 'Zedekiah Bin Example');
+    expect(reliefOf('ZEDEKIAH  BIN EXAMPLE', [zed])).toEqual([]);
+    expect(reliefOf('Yan', [zed, row('d8', 'Yan', 'Yan Example')])).toEqual([{ name: 'Yan', drops: 1 }]);
+    expect(reliefOf('Zedekiah Bin Example', [zed, row('d8', 'Zed', 'Zed Other')])).toEqual([{ name: 'Zedekiah Bin Example', drops: 1 }]);
+  });
   test('one driver all day means no relief driver', () => {
     const docs: FleetDocRow[] = [
       toFleetDocRow(order({ so_doc_no: 'S1', trip_stop_no: 1, crew: { driver_1_name: 'SHAMSUL' } as PlanningOrder['crew'] }), 'done', CLOCK, null),
