@@ -428,7 +428,7 @@ export function MobileProfile({ onLogout, orgItems, onOpenOrg }: {
         <div className="ey" style={{ color: "var(--hz-c-ink-muted)", margin: "18px 2px 9px" }}>App</div>
         <div className="card" style={{ overflow: "hidden" }}>
           <Item icon="shield" label="Help & Support" onClick={() => setScreen("help")} first />
-          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" style={{ display: "block", borderTop: "1px solid #e3e6e0", padding: "15px 13px", fontSize: 13.5, fontWeight: 600, color: "var(--hz-c-ink)", textDecoration: "none" }}>
+          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" style={{ display: "block", borderTop: "1px solid var(--hz-dk-border, #e3e6e0)", padding: "15px 13px", fontSize: 13.5, fontWeight: 600, color: "var(--hz-c-ink)", textDecoration: "none" }}>
             Privacy policy
           </a>
         </div>

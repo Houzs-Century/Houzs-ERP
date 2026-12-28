@@ -346,7 +346,7 @@ function FullMap({ docNo, dos, nowMs, onClose }: { docNo: string; dos: TrackedDo
         <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto overflow-x-hidden pr-2">
           {lorries.map((l) => <SheetRow key={l.d.doId} l={l} many={many} nowMs={nowMs} faded={isFaded(l.d.doId)} picked={picked === l.d.doId} onPick={pickers.get(l.d.doId) ?? null} />)}
         </div>
-        <Legend earlier={lorries.some((l) => !l.stale && l.live.earlier.length > 0)} color={one ? one.color : "#4b5563"} />
+        <Legend earlier={lorries.some((l) => !l.stale && l.live.earlier.length > 0)} color={one ? one.color : "var(--hz-dk-ink-secondary, #4b5563)"} />
       </div>
     </div>,
     document.body,
