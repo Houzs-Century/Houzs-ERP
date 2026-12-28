@@ -101,6 +101,7 @@ beforeEach(() => {
     sales_invoices: [],
     sales_invoice_items: [],
     delivery_returns: [],
+    warehouses: [{ id: 'wh-a', company_id: 1 }, { id: 'wh-b', company_id: 1 }],
     mfg_products: [
       { code: 'SVC-STORAGE', status: 'ACTIVE', company_id: 1, category: 'SERVICE' },
       { code: 'SVC-TRANSPORT', status: 'ACTIVE', company_id: 1, category: 'SERVICE' },

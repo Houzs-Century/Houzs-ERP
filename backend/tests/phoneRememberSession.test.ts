@@ -160,7 +160,9 @@ describe("a remembered phone session", () => {
 
   test("its signed pass does not outlast it", async () => {
     const secret = "a-sufficiently-long-signing-secret";
-    const signing = { ...env, SESSION_SIGNING_KEY: secret } as never;
+    const companies = { bind: () => ({ all: async () => ({ results: [{ id: 1, code: "HOUZS", granted_id: 1 }] }) }) };
+    const DB = { prepare: (sql: string) => (/FROM companies/.test(sql) ? companies : env.DB.prepare(sql)) };
+    const signing = { ...env, DB, SESSION_SIGNING_KEY: secret } as never;
     const u = await seedUser();
     const token = await createPasswordSession(env as never, u.id, true, true);
     await setExpiry(token, 60 * 60 * 1000);

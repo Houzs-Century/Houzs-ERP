@@ -20,7 +20,7 @@ const env = {
     prepare: (sql: string) => {
       const statement = {
         bind: () => statement,
-        all: async () => ({ results: /FROM companies/.test(sql) ? [{ id: 1 }, { id: 2 }] : [] }),
+        all: async () => ({ results: /FROM companies/.test(sql) ? [{ id: 1 }, { id: 2 }] : /FROM user_companies/.test(sql) ? [{ company_id: 1 }] : [] }),
         first: async () => null,
         run: async () => ({ meta: {} }),
       };
@@ -33,6 +33,8 @@ const env = {
 const app = new Hono();
 app.use('*', async (c, next) => {
   c.set('user' as never, { id: 1, email: 'admin@test.local', permissions: ['*'], permissions_set: new Set(['*']) } as never);
+  c.set('companies' as never, [{ id: 1 }, { id: 2 }] as never);
+  c.set('allowedCompanyIds' as never, [1, 2] as never);
   await next();
 });
 app.route('/users', users);

@@ -1,7 +1,6 @@
 
 import { serviceConfirm } from './dialog-service';
-import { tellPostageHeld } from './postage-held-dialog';
-import { parsePostageHeld, postageHeldTitle, POSTAGE_HELD_TOLD } from './postage-held';
+import { parsePostageHeld, postageHeldText, postageHeldTitle, POSTAGE_HELD_TOLD } from './postage-held';
 import { AddressNotConfirmedError, confirmAddress, parseAddressCheck } from './address-check';
 import { describeRefusal } from './refusal-detail';
 import { crewLockedText } from './crew-lock-message';
@@ -430,8 +429,9 @@ export async function authedFetch<T>(path: string, init?: RequestInit): Promise<
     const text = await consumeCorrelated(res, () => res.clone().text());
     const held = parsePostageHeld(text);
     if (held) {
-      await tellPostageHeld(postageHeldTitle(String(init?.method ?? 'GET').toUpperCase(), path), held);
-      throw correlateError(Object.assign(new Error(POSTAGE_HELD_TOLD), { status: res.status, body: text }), requestIdFromResponse(res));
+      const dialog = await import('./postage-held-dialog').catch(() => null);
+      await dialog?.tellPostageHeld(postageHeldTitle(String(init?.method ?? 'GET').toUpperCase(), path), held);
+      throw correlateError(Object.assign(new Error(dialog ? POSTAGE_HELD_TOLD : postageHeldText(held)), { status: res.status, body: text }), requestIdFromResponse(res));
     }
     if (text.includes('"sofa_no_batch"')) {
       let msg = "This sofa set can't ship yet — no single production batch on hand covers the whole set. Wait until one complete batch is received.";

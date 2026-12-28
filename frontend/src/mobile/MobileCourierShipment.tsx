@@ -17,7 +17,7 @@ import './mobile.css';
 const TONE: Record<ParcelTone, { background: string; color: string }> = {
   green: { background: 'rgba(22,105,95,.08)', color: '#11564e' },
   blue: { background: 'rgba(37,99,235,.08)', color: '#1d4ed8' },
-  amber: { background: 'rgba(161,106,46,.1)', color: '#7a4f1f' },
+  amber: { background: 'rgba(161,106,46,.1)', color: 'var(--hz-dk-warning-text, #7a4f1f)' },
   red: { background: 'rgba(184,51,31,.1)', color: '#b8331f' },
   grey: { background: 'rgba(34,31,32,.08)', color: '#5b6055' },
 };
