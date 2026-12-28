@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { ORDERS_WITH_PAID, cashFlowForecastHandler, clearCashFlowForecastCache, forecastInputsGetHandler, forecastInputsPutHandler, tfGetHandler, tfPutHandler, balanceSheetForecastHandler, type BsForecastPayload, type CashFlowForecastPayload, type ForecastInputsPayload, type TfPayload } from '../src/scm/routes/accounting-cashflow-forecast';
 import { clearAutoCache } from '../src/scm/lib/forecast-auto';
+import { receiptsPaymentsReport, type RpReport } from '../src/scm/routes/accounting-rp';
 import type { LaidNode } from '../src/acc/report-layout';
 
 const CO = 1;
@@ -137,6 +138,7 @@ function harness(perms: string[] = ['scm.payment_voucher.post'], inputs: Row[] =
   app.get('/accounting/reports/cash-flow-forecast/tf', tfGetHandler as never);
   app.put('/accounting/reports/cash-flow-forecast/tf', tfPutHandler as never);
   app.get('/accounting/reports/balance-sheet-forecast', balanceSheetForecastHandler as never);
+  app.get('/accounting/reports/receipts-payments', receiptsPaymentsReport as never);
   return { app, sb };
 }
 const get = async (app: Hono, q: string): Promise<CashFlowForecastPayload & { cached?: boolean }> => {
@@ -537,7 +539,7 @@ describe('the Orders & bills column', () => {
     const party = await get(app, 'from=2026-09&to=2026-11&party=1');
     expect(party.cached).toBeUndefined();
     expect((await get(app, 'from=2026-09&to=2026-11')).months[2]!.report.byParty).toBe(false);
-    const sides = (p: CashFlowForecastPayload) => [...p.months, ...p.docs!.months];
+    const sides = (p: CashFlowForecastPayload) => [...p.months, ...p.docs!.months, { month: 'upcoming', report: p.current!.upcoming }];
     expect(sides(party).map((m) => m.month)).toEqual(sides(account).map((m) => m.month));
     const entry = ({ rowKey: _row, ...e }: { rowKey: string } & Record<string, unknown>): string => JSON.stringify(e);
     let moved = 0;
@@ -550,11 +552,90 @@ describe('the Orders & bills column', () => {
       for (const e of m.report.entries) expect([...m.report.receipts, ...m.report.payments].some((r) => r.key === e.rowKey), e.rowKey).toBe(true);
     });
     expect(moved).toBeGreaterThan(10);
-    const { months: _a, docs: docsA, ...restA } = account;
-    const { months: _p, docs: docsP, ...restP } = party;
+    const { months: _a, docs: docsA, current: nowA, ...restA } = account;
+    const { months: _p, docs: docsP, current: nowP, ...restP } = party;
     expect(restP).toEqual(restA);
+    expect({ ...nowP, upcoming: null }).toEqual({ ...nowA, upcoming: null });
     expect({ ...docsP, months: [] }).toEqual({ ...docsA, months: [] });
   });
+
+  /* Owner 2026-12-28 「做」: the running month is what was received and paid plus what is still to come before its end, and
+     the next month opens from there. Four bills are paid in the second reading: Delta's rent due this month, Beta's bill
+     past its time, Alpha's due next month, and one Beta billed this month; the last voucher is dated four days ahead. */
+  const running = (paid: boolean): Record<string, Row[]> => {
+    const base = extra();
+    const pays: Array<[pv: string, date: string, supplier: string, bill: { pi?: string; api?: string }, sen: number]> = [
+      ['PV-11', '2026-11-20', '400-D001', { api: 'api-0' }, 200_000],
+      ['PV-12', '2026-11-21', '400-B001', { pi: 'pi-7' }, 90_000],
+      ['PV-13', '2026-11-23', '400-A001', { pi: 'pi-8' }, 700_000],
+      ['PV-14', '2026-11-28', '400-B001', { pi: 'pi-9' }, 400_000],
+    ];
+    const made = paid ? pays : [];
+    return {
+      ...base,
+      accounts: [...ACCOUNTS, acc('310-0001', 'CASH AT BANK - SAMPLE', 'ASSET', 'CURRENT ASSETS', { acc_money: true })].map((r) => ({ ...r })),
+      mfg_sales_orders: [...base.mfg_sales_orders!, order('SO-20', '2026-10-02', 60_000, '2026-11-28'), order('SO-Z', '2026-10-02', 5_000_000, '2026-11-29', { company_id: 2 })],
+      v_gl_entries: [
+        ...base.v_gl_entries!,
+        gl('OB-BANK', '2026-08-31', '310-0001', 9_000_000, 0, { source_type: 'OPENING', source_doc_no: 'OB-1' }),
+        gl('OB-BANK2', '2026-08-31', '310-0001', 77_000_000, 0, { source_type: 'OPENING', source_doc_no: 'OB-2', company_id: 2 }),
+        ...bill('PI-7', '2026-09-12', '601-0001', '400-B001', 90_000).map((r) => ({ ...r, source_doc_no: 'PI-7' })),
+        ...bill('PI-8', '2026-10-12', '601-0001', '400-A001', 700_000).map((r) => ({ ...r, source_doc_no: 'PI-8' })),
+        ...bill('PI-9', '2026-11-06', '601-0003', '400-B001', 400_000).map((r) => ({ ...r, source_doc_no: 'PI-9' })),
+        ...made.flatMap(([no, date, supplier, , sen]) => [
+          gl(no, date, '400-0000', sen, 0, { source_type: 'PV', source_doc_no: no, party_type: 'SUPPLIER', party_code: supplier }),
+          gl(no, date, '310-0001', 0, sen, { source_type: 'PV', source_doc_no: no }),
+        ]),
+      ],
+      purchase_invoices: [...base.purchase_invoices!, ...['PI-7', 'PI-8', 'PI-9'].map((no) => ({ ...base.purchase_invoices![0]!, id: no.toLowerCase(), invoice_number: no }))],
+      payment_vouchers: [...base.payment_vouchers!, ...made.map(([no, date]) => ({ id: no.toLowerCase(), company_id: CO, pv_number: no, voucher_date: date, status: 'POSTED' }))],
+      pv_allocations: made.map(([no, , , b, sen]) => ({ id: `al-${no}`, company_id: CO, pv_id: no.toLowerCase(), pi_id: b.pi ?? null, ap_invoice_id: b.api ?? null, amount_sen: sen, applied_sen: sen, from_advance: false })),
+    };
+  };
+  const reading = async (paid: boolean, q = '') => {
+    clearCashFlowForecastCache();
+    const { app } = harness(undefined, [], running(paid));
+    const forecast = await get(app, `from=2026-10&to=2026-11${q}`);
+    const actual = (await (await app.request(`/accounting/reports/receipts-payments?from=2026-11-01&to=2026-11-30${q}`)).json()) as RpReport;
+    return { forecast, actual, current: forecast.current! };
+  };
+  const byRow = (...reports: Array<Pick<RpReport, 'receipts' | 'payments'>>): Record<string, number> => {
+    const at: Record<string, number> = {};
+    for (const [side, r] of reports.flatMap((x) => [...x.receipts.map((r) => ['in', r] as const), ...x.payments.map((r) => ['out', r] as const)])) at[`${side} ${r.key}`] = (at[`${side} ${r.key}`] ?? 0) + r.totalSen;
+    return at;
+  };
+
+  test('the running month: what is still to come from today; the bank as the Actual leaves it', async () => {
+    const { current, actual } = await reading(false);
+    expect(current).toMatchObject({ month: '2026-11', asAt: '2026-11-24', balanceSen: actual.totals.closingTotalSen, passed: { orders: 2, sen: 500_000 } });
+    expect(current.balanceSen).toBe(9_000_000 - 300_000);
+    expect(rows(current.upcoming)).toEqual({
+      in: [['300-0000:DEP:FC', 'Forecast sales', 6_000_000], ['300-0000:BAL:ORD', 'Open orders (balance on delivery)', 60_000]],
+      out: [['400-0000:LATE', 'Supplier bills past due', 140_000], ['601-0001', 'PURCHASES OF BEDDING', 300_000], ['900-R001', 'RENTAL', 500_000]],
+    });
+    expect(current.upcoming.entries.filter((e) => e.rowKey === '900-R001').map((e) => [e.sourceType, e.sourceDocNo, e.sen, e.narration])).toEqual([
+      ['FORECAST_BILL', 'API-0', 200_000, 'due 2026-11-05'],
+      ['FORECAST', '2026-11', 300_000, 'Estimate: RM 5,000.00 for the month, less RM 2,000.00 of bills still to pay · Nov 2026 Forecast P&L'],
+    ]);
+  });
+
+  for (const [page, q] of [['by account', ''], ['by debtor / creditor', '&party=1']] as const) {
+    test(`paying bills moves them from Upcoming to Actual, ${page}: the month ends the same but for what was paid early, and the later months owe that much less`, async () => {
+      const [before, after] = [await reading(false, q), await reading(true, q)];
+      const monthEnd = (r: typeof before): number => r.current.balanceSen + r.current.upcoming.totals.receiptsTotalSen! - r.current.upcoming.totals.paymentsTotalSen!;
+      const early = 700_000 + 400_000;
+      expect(before.current.balanceSen - after.current.balanceSen).toBe(200_000 + 90_000 + early);
+      expect(monthEnd(before) - monthEnd(after)).toBe(early);
+      const [was, is] = [byRow(before.actual, before.current.upcoming), byRow(after.actual, after.current.upcoming)];
+      const outOf = (at: Record<string, number>): number => Object.entries(at).filter(([key]) => key.startsWith('out ')).reduce((n, [, sen]) => n + sen, 0);
+      expect(outOf(is) - outOf(was)).toBe(early);
+      for (const key of Object.keys(was).filter((k) => k.startsWith('in ') || k.endsWith('900-R001') || k.endsWith('400-D001'))) expect(is[key], key).toBe(was[key]);
+      const paidIn = (r: typeof before, ym: string): number => r.forecast.months.find((m) => m.month === ym)!.report.totals.paymentsTotalSen!;
+      expect(paidIn(before, '2026-11')).toBe(paidIn(after, '2026-11'));
+      expect(paidIn(before, '2026-12') - paidIn(after, '2026-12')).toBe(early);
+      expect(paidIn(before, '2027-01')).toBe(paidIn(after, '2027-01'));
+    });
+  }
 
   /* Step 5 (2026-11-24): the trade-finance plan. The facility drew 1,000.00 when the books began, 2,000.00 in
      September and 500.00 in November; October's repayment of 1,500.00 paid the oldest first, its interest

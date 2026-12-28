@@ -32,8 +32,9 @@ vi.mock('../src/scm/routes/accounting-rp', async (importOriginal) => ({
   loadDocTotals: (...a: unknown[]) => docsRead(...a),
 }));
 const {
-  cashFlowForecastHandler, clearCashFlowForecastCache, collectionRatesGetHandler, collectionRatesPutHandler,
+  buildBalanceSheetForecast, cashFlowForecastHandler, clearCashFlowForecastCache, collectionRatesGetHandler, collectionRatesPutHandler,
 } = await import('../src/scm/routes/accounting-cashflow-forecast');
+const { loadCountedForecast } = await import('../src/scm/routes/accounting-forecast');
 const { clearAutoCache } = await import('../src/scm/lib/forecast-auto');
 const { clearCollectionBooks } = await import('../src/scm/routes/accounting-cashflow-rates');
 type Payload = import('../src/scm/routes/accounting-cashflow-forecast').CashFlowForecastPayload;
@@ -74,7 +75,13 @@ const INPUTS: AutoInputs = {
 };
 const row = (key: string, totalSen: number, group?: string): Row => ({ key, code: '300-0000', name: key, cells: {}, totalSen, ...(group ? { group: { id: group, label: group } } : {}) });
 /* The Cash Flow over the window: Deposit 1,908,000 (cash and card), Settlement 1,700,000; a refund and other money are neither. */
-const RP = { ok: true, report: { receipts: [row('300-0000:DEP:CASH', 1_200_000, 'DEP'), row('300-0000:DEP:CARD-BANK', 708_000, 'DEP'), row('300-0000:BAL:CASH', 1_700_000, 'BAL'), row('300-0000:REFUND', -50_000), row('590-0000', 99_000)], payments: [] } };
+const RP = { ok: true, report: { receipts: [row('300-0000:DEP:CASH', 1_200_000, 'DEP'), row('300-0000:DEP:CARD-BANK', 708_000, 'DEP'), row('300-0000:BAL:CASH', 1_700_000, 'BAL'), row('300-0000:REFUND', -50_000), row('590-0000', 99_000)], payments: [], totals: {} } };
+/* November so far: 1,000,000 of deposits, more settlements than forecast, 450,000 of the exhibition rental; the bank at 7,000,000. */
+const NOVEMBER = { ok: true, report: {
+  receipts: [row('300-0000:DEP:CASH', 1_000_000, 'DEP'), row('300-0000:BAL:CASH', 1_750_000, 'BAL')],
+  payments: [{ ...row('900-R032', 450_000), code: '900-R032' }], totals: { closingTotalSen: 7_000_000 },
+} };
+const NOVEMBER_ASKED = { from: '2026-11-01', to: '2026-11-30', byParty: false, wanted: [] };
 const FAIRS: FairMonth[] = [
   { month: '2026-11', events: 2, estimated: 0, amounts: { sales: 3_000_000, rental: 600_000, commission: 150_000, setup: 90_000 } },
   { month: '2026-12', events: 1, estimated: 1, amounts: { sales: 2_000_000, rental: 200_000 } },
@@ -123,7 +130,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-11-24T04:00:00Z'));
   autoRead.mockReset().mockResolvedValue({ ok: true, inputs: INPUTS });
   fairsRead.mockReset().mockResolvedValue({ ok: true, months: FAIRS, fairs: [] });
-  rpRead.mockReset().mockResolvedValue(RP);
+  rpRead.mockReset().mockImplementation(async (_company: number, a: { from: string }) => (a.from === NOVEMBER_ASKED.from ? NOVEMBER : RP));
   docsRead.mockReset().mockResolvedValue({ ok: true, totals: { siSen: 0, siCount: 0, soSen: 3_000_000, soCount: 9 } });
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -165,8 +172,44 @@ describe('the Cash Flow forecast from the current month on', () => {
     const p = await get(app, 'from=2026-11&to=2026-11', 'no env');
     expect(p.collection).toMatchObject({ measured: null, months: [], fairs: false });
     expect(p.collection.reason).toContain('could not be read');
-    expect(rpRead).not.toHaveBeenCalled();
+    expect(rpRead.mock.calls.map((x) => x[1])).toEqual([NOVEMBER_ASKED]);
     expect(rowsOf(p, '2026-11', 'payments')).toEqual([['900-C003', 100_000], ['900-R001', 50_000], ['900-R032', 400_000]]);
+  });
+
+  test("worked-out figures that could not be read refuse the forecast by name; nothing is kept, so asking again answers it whole", async () => {
+    autoRead.mockResolvedValue({ ok: false, reason: 'the books: canceling statement due to statement timeout' });
+    const { app } = harness();
+    const res = await app.request('/accounting/reports/cash-flow-forecast?from=2026-11&to=2026-11', {}, ENV);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'load_failed', reason: "the Forecast P&L's worked-out figures were not read (the books: canceling statement due to statement timeout)" });
+    autoRead.mockResolvedValue({ ok: true, inputs: INPUTS });
+    const p = await get(app, 'from=2026-11&to=2026-11');
+    expect(rowsOf(p, '2026-11', 'receipts')).toEqual([['DEP', 1_908_000], ['BAL', 1_700_000]]);
+  });
+
+  test("the Forecast Balance Sheet is refused the same way on its own page; the Dashboard, which shares its reads, keeps its page", async () => {
+    autoRead.mockResolvedValue({ ok: false, reason: 'the books: canceling statement due to statement timeout' });
+    const { sb } = harness();
+    expect(await buildBalanceSheetForecast(ENV, sb as never, CO, [CO], '2026-11-24', null))
+      .toEqual({ ok: false, reason: "the Forecast P&L's worked-out figures were not read (the books: canceling statement due to statement timeout)" });
+    const counted = loadCountedForecast(ENV, sb as never, CO, '2026-11-24', { at: '2026-11-24', need: 'parts' });
+    expect(await buildBalanceSheetForecast(ENV, sb as never, CO, [CO], '2026-11-24', { counted, report: null })).toMatchObject({ ok: true });
+  });
+
+  test("the running month: the bank as it stands, and what its forecast has still to bring in and pay out", async () => {
+    const { app } = harness();
+    const p = await get(app, 'from=2026-10&to=2026-11');
+    expect(p.current).toMatchObject({ month: '2026-11', asAt: '2026-11-24', balanceSen: 7_000_000, passed: { orders: 0, sen: 0 } });
+    const { receipts, payments, entries, columns } = p.current!.upcoming;
+    expect(columns).toEqual([{ code: 'FORECAST', name: 'Upcoming' }]);
+    expect(receipts.map((r) => [r.key, r.totalSen])).toEqual([['300-0000:DEP:FC', 908_000]]);
+    expect(payments.map((r) => [r.key, r.totalSen])).toEqual([['900-R001', 50_000], ['900-R032', 150_000]]);
+    expect(entries.map((e) => [e.rowKey, e.narration])).toEqual([
+      ['300-0000:DEP:FC', "Estimate: RM 19,080.00 for the month, less RM 10,000.00 received so far · Nov 2026 Forecast P&L sales · deposit · 63.6% of the month's new orders"],
+      ['900-R001', 'Estimate: RM 500.00 for the month, nothing paid so far · Nov 2026 Forecast P&L'],
+      ['900-R032', 'Estimate: RM 6,000.00 for the month, less RM 4,500.00 paid so far · Nov 2026 fairs, Forecast Performance · Rental · paid the same month'],
+    ]);
+    expect((await get(app, 'from=2026-09&to=2026-10')).current).toBeNull();
   });
 
   test("a company that does not sell at fairs keeps the forecast's own costs", async () => {
