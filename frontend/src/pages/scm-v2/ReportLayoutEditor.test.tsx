@@ -189,6 +189,25 @@ describe('the layout editor', () => {
     expect(shape(saved().blocks.expenses!)).toEqual([{ 'acc:900-0000': [{ 'acc:900-A002': ['900-A014', '900-A001'] }] }]);
   });
 
+  test('held near the top or the foot of the screen, the page it stands on goes with it, till it is let go', () => {
+    const frame = document.body;
+    frame.style.overflowY = 'auto';
+    for (const [k, v] of Object.entries({ scrollHeight: 3_000, clientHeight: 900 })) Object.defineProperty(frame, k, { value: v, configurable: true });
+    const box = vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1_440, 900));
+    frame.scrollTop = 500;
+    draw();
+    const overAt = (clientY: number) => { fireEvent(rowOf('900-A014'), new MouseEvent('dragover', { bubbles: true, clientY })); return frame.scrollTop; };
+    expect(overAt(890)).toBe(500);
+    fireEvent.dragStart(rowOf('900-A001'));
+    expect([overAt(890), overAt(450), overAt(10)]).toEqual([518, 518, 500]);
+    fireEvent.dragEnd(rowOf('900-A001'));
+    expect(overAt(890)).toBe(500);
+    box.mockRestore();
+    frame.removeAttribute('style');
+    Reflect.deleteProperty(frame, 'scrollHeight');
+    Reflect.deleteProperty(frame, 'clientHeight');
+  });
+
   test('dragged and let go as the mouse reaches a row, before it moves on it, the row still drops there', async () => {
     saveAsync.mockClear();
     draw();
