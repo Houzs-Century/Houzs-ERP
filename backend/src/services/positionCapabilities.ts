@@ -58,6 +58,20 @@ export const POSITION_CAPABILITY_DEFS: readonly PositionCapabilityDef[] = [
       "Gets the notice when a driver presses Problem, and settles it: count as delivered, open a service case, or reschedule. Only works once the delivery to invoice flow is on.",
   },
   {
+    key: "scm.do.courier_view",
+    label: "Courier view",
+    group: "Delivery",
+    description:
+      "See the courier parcels, and print or reprint their AWBs. Also needs SCM access; Sales staff stay refused even when ticked.",
+  },
+  {
+    key: "scm.do.courier_manage",
+    label: "Courier manage",
+    group: "Delivery",
+    description:
+      "Everything in Courier view, plus pickup slots, fee estimate, create, cancel, mark picked up, AWB scan (Load alone also allows the scan) and reading the courier settings. Also needs SCM access; Sales staff stay refused even when ticked.",
+  },
+  {
     key: "scm.invoice.issue",
     label: "Issue invoices",
     group: "Finance",

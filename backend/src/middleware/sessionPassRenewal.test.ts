@@ -19,7 +19,7 @@ function appWithDbPath(env: Record<string, unknown>, nowMs: number) {
   const app = new Hono();
   app.use('*', async (c, next) => {
     const secret = sessionSigningSecret(env);
-    const reissued = secret ? await issueSessionPass(USER, secret, nowMs, 'sid-1') : null;
+    const reissued = secret ? await issueSessionPass(USER, secret, nowMs, 'sid-1', [{ id: 1, code: 'HOUZS' }]) : null;
     if (reissued) c.header('X-Session-Pass', reissued);
     await next();
   });
@@ -48,7 +48,7 @@ describe('the pass is re-issued on the authoritative path', () => {
 
   it('the re-issued pass has a NEWER iat, so revocation still bites', async () => {
     const t0 = 1_700_000_000_000;
-    const first = await issueSessionPass(USER, SECRET, t0, 'sid-1');
+    const first = await issueSessionPass(USER, SECRET, t0, 'sid-1', [{ id: 1, code: 'HOUZS' }]);
     const res = await appWithDbPath({ SESSION_SIGNING_KEY: SECRET }, t0 + 60_000).request('/x');
     const later = res.headers.get('X-Session-Pass')!;
     const a = await verifySessionToken(first, SECRET, t0);

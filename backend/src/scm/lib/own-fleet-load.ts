@@ -10,6 +10,7 @@
 // the paying (active) company's, as the 3PL invoices tab reads them. Pricing is
 // own-fleet-runs.ts.
 // ----------------------------------------------------------------------------
+import { lorryDosOnly } from './delivery-type';
 import { chunkIn, paginateAll } from './paginate-all';
 import { DO_NOT_DELIVERED_IN_LIST, doCountsAsDelivered } from '../shared/do-shipped-states';
 import { doRunDate, isOwnLorryDoRun } from './own-lorry-do-run';
@@ -96,14 +97,14 @@ export async function loadOwnFleet(input: {
       .or(`and(amended_delivery_date.gte.${from},amended_delivery_date.lte.${to}),and(amended_delivery_date.is.null,customer_delivery_date.gte.${from},customer_delivery_date.lte.${to})`)
       .order('doc_no').range(lo, hi)));
   const datedDos = await need<Row>('delivery orders dated', paginateAll<Row>((lo, hi) =>
-    scope(db(sb).from('delivery_orders').select(DO_COLS))
+    lorryDosOnly(scope(db(sb).from('delivery_orders').select(DO_COLS)))
       .not('status', 'in', DO_NOT_DELIVERED_IN_LIST)
       .or(`and(do_date.gte.${from},do_date.lte.${to}),and(amended_delivery_date.gte.${from},amended_delivery_date.lte.${to}),and(delivered_at.gte.${myDayStartIso(from)},delivered_at.lt.${myDayStartIso(nextDay(to))})`)
       .order('id').range(lo, hi)));
   const soDocs = [...new Set([...dueRows.map((r) => String(r.doc_no)), ...datedDos.map((d) => str(d.so_doc_no)).filter((x): x is string => !!x)])];
 
   const siblingDos = await need<Row>('delivery orders of the orders', chunkIn<Row>(soDocs, (b, lo, hi) =>
-    scope(db(sb).from('delivery_orders').select(DO_COLS)).in('so_doc_no', b).neq('status', 'CANCELLED').order('id').range(lo, hi)));
+    lorryDosOnly(scope(db(sb).from('delivery_orders').select(DO_COLS))).in('so_doc_no', b).neq('status', 'CANCELLED').order('id').range(lo, hi)));
   const soRows = await need<Row>('orders', chunkIn<Row>(soDocs, (b, lo, hi) =>
     scope(db(sb).from('mfg_sales_orders').select(SO_COLS)).in('doc_no', b).order('doc_no').range(lo, hi)));
   const soByKey = new Map(soRows.map((so) => [byCo(so.company_id, so.doc_no), so]));
@@ -152,7 +153,7 @@ export async function loadOwnFleet(input: {
   const missing = [...tripDoIds].filter((id) => !doById.has(id));
   if (missing.length) {
     for (const d of await need<Row>('delivery orders on trips', chunkIn<Row>(missing, (b, lo, hi) =>
-      scope(db(sb).from('delivery_orders').select(DO_COLS)).in('id', b).order('id').range(lo, hi)))) doById.set(String(d.id), d);
+      lorryDosOnly(scope(db(sb).from('delivery_orders').select(DO_COLS))).in('id', b).order('id').range(lo, hi)))) doById.set(String(d.id), d);
   }
 
   const lorryOf = (lorryId: string | null, plate: string | null) => {

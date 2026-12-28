@@ -27,7 +27,7 @@ import before from '../src/scm/routes/__fixtures__/dp-board-before.json';
 import { BOARD_HEAD_SQL, DELIVERED_KEEP, SO_LIST } from '../src/scm/lib/delivery-board-sql';
 import { fromArrays } from '../src/scm/lib/list-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
-import { FIXED_NOW, fixtureTables, runBoard, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
+import { FIXED_NOW, POSTAGE_BOARD, fixtureTables, postageBoardOf, runBoard, withPostageOrders, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
 import type { Row } from '../src/scm/lib/fake-postgrest';
 import { countPoolerBytes } from '@houzs-it/egress-tracking';
 import { d1Compat } from '../src/db/d1-compat';
@@ -82,11 +82,11 @@ const DDL = `
     pod_lat double precision, time_range text, time_confirmed boolean, arrival_at timestamptz, departure_at timestamptz,
     shipout_date date, customer_delivered_date date, eta_arriving_port date, delivery_substatus text,
     arrives_em_warehouse_date date, em_delivery_status text, consignment_no text, vessel_voyage text, etd_port_klang date,
-    bs_delivery_date date, esb_remarks text, bs_remarks text, ctn text, em_delivered_date date, created_at timestamptz
+    bs_delivery_date date, esb_remarks text, bs_remarks text, ctn text, em_delivered_date date, created_at timestamptz, delivery_type text
   );
-  CREATE TABLE scm.delivery_order_items (id text PRIMARY KEY, delivery_order_id text, so_item_id text, item_code text, qty integer);
+  CREATE TABLE scm.delivery_order_items (id text PRIMARY KEY, delivery_order_id text, so_item_id text, item_code text, qty integer, company_id bigint);
   CREATE TABLE scm.delivery_returns (id text PRIMARY KEY, status text);
-  CREATE TABLE scm.delivery_return_items (id text PRIMARY KEY, delivery_return_id text, do_item_id text, qty_returned integer);
+  CREATE TABLE scm.delivery_return_items (id text PRIMARY KEY, delivery_return_id text, do_item_id text, qty_returned integer, company_id bigint);
   CREATE TABLE scm.trip_stops (id serial PRIMARY KEY, dp_no text, do_id text, trip_id text, stop_no integer, eta_offset_s integer);
   CREATE TABLE scm.trips (id text PRIMARY KEY, trip_no text, trip_date date, status text);
   CREATE TABLE scm.delivery_order_crew (
@@ -247,6 +247,18 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(open1Rows.map((o) => [o.row_key, o.amended_delivery_date])).toEqual([['SO-OPEN-1', open1.amended_delivery_date], ['SO-OPEN-1#d-open1-second', '2026-11-20'], ['SO-OPEN-1#d-open1-draft', open1.amended_delivery_date], ['SO-OPEN-1#BALANCE', null]]);
     const open2 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-2')!;
     expect(open2).toMatchObject({ dp_no: 'DP-77', trip_no: 'TR-1', trip_stop_no: 2, ac_sales_exemption_expiry: '2026-12-31', region: 'NORTHERN' });
+  });
+
+  test('postage DOs: an order gone wholly by courier has no row, a mixed one keeps its lorry DO only, the same on both paths', async () => {
+    await seed(client, withPostageOrders(richTables()));
+    warnings.length = 0;
+    for (const [qs, caller] of [['', 'office'], ['?state=OPEN', 'office'], ['?band=1&page=0', 'office'], ['?band=2&page=0', 'office'], ['?region=ALL&state=ALL', 'driver'], ['?counts_only=1', 'office']] as Array<[string, Caller]>) {
+      const rest = await board(qs, null, caller, withPostageOrders(richTables()));
+      const sql = await board(qs, 'sql', caller, withPostageOrders(richTables()));
+      expect(instants(sql), `${caller} ${qs}`).toEqual(instants(rest));
+    }
+    expect(postageBoardOf((await board('', 'sql', 'office', withPostageOrders(richTables()))).orders)).toEqual(POSTAGE_BOARD);
+    expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
   });
 
   test('countDeliveredOnly ($6): DELIVERED head rows carry only what the counts read; other rows and the flag-off read stay whole', async () => {

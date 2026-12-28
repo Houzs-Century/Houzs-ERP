@@ -176,6 +176,9 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
 - A targeting PATCH (department/position/role/status/department_ids/
   company_ids/division) must bust the member's announcement banner cache
   (`bustBannerForUser`) — a session bust alone does not cover it.
+- A change of company access ends the member's session passes after it is saved
+  (`bustUserSessions`, in `PUT /:id/companies` and `PATCH /:id`): the TMS takes the
+  companies from the pass (`companies` and `scm_config_writer`, claims version 6).
 
 ## Gotchas
 

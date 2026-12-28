@@ -25,6 +25,15 @@ test('the days a state takes are learned from lorry DOs only', async () => {
   expect(await deliveryLearning(env)).toMatchObject([{ samples: 5, actualAvgDays: 0 }]);
 });
 
+test('goods that go by courier are not put in a load plan', async () => {
+  const kinds: Array<[doc: string, type: string | null]> = [['SO-L', 'LORRY'], ['SO-N', null], ['SO-P', 'POSTAGE']];
+  tables.mfg_sales_orders = kinds.map(([doc_no]) => ({ doc_no, status: 'CONFIRMED', customer_state: 'Selangor', customer_country: 'Malaysia', customer_delivery_date: daysAgo(-3).slice(0, 10), processing_date: null }));
+  tables.mfg_sales_order_items = kinds.map(([doc_no]) => ({ id: `i-${doc_no}`, doc_no, item_group: 'ACCESSORY', item_code: 'PILLOW', stock_status: 'READY', cancelled: false, qty: 1 }));
+  tables.delivery_orders = kinds.map(([doc, delivery_type]) => ({ id: `d-${doc}`, do_number: doc, so_doc_no: doc, status: 'DRAFT', delivery_type }));
+  tables.delivery_order_items = kinds.map(([doc, delivery_type]) => ({ id: `l-${doc}`, delivery_order_id: `d-${doc}`, so_item_id: `i-${doc}`, item_code: 'PILLOW', qty: 1, parent: { status: 'DRAFT', delivery_type } }));
+  expect((await collectDeliveryBrief(env)).pendingPool.total).toBe(2);
+});
+
 test('a parcel without a POD is not chased: no driver of ours delivered it', async () => {
   const { podGaps } = await collectDeliveryBrief(env);
   expect(podGaps.rows.map((r) => r.doNumber).sort()).toEqual(five('LORRY', 0).map((r) => r.do_number));

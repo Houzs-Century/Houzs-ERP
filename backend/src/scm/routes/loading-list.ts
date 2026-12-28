@@ -20,6 +20,7 @@
 // Mounted at '/loading-list' in scm/index.ts behind
 // scmAreaGuard('scm.warehouse.inventory').
 
+import { lorryDosOnly } from '../lib/delivery-type';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
@@ -75,10 +76,10 @@ export const loadingListHandler = async (c: Context<{ Bindings: Env; Variables: 
   const statusParam = (c.req.query('status') ?? 'to_load').toLowerCase();
   const wanted = STATUS_FILTERS[statusParam] ?? STATUS_FILTERS.to_load;
 
-  let q = sb
+  let q = lorryDosOnly(sb
     .from('delivery_orders')
     .select(HEADER)
-    .in('status', wanted)
+    .in('status', wanted))
     .order('customer_delivery_date', { ascending: true, nullsFirst: false })
     .order('do_number', { ascending: true })
     .limit(500);

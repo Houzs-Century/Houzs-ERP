@@ -1,5 +1,6 @@
 import { createMiddleware } from "hono/factory";
 import type { Env } from "../types";
+import { companiesFor } from "../services/userCompanies";
 
 /**
  * Company-context middleware — Phase 0b of the multi-company merge.
@@ -138,15 +139,7 @@ export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next
           (c.get("user") as { id?: number | string } | undefined)?.id,
         );
         if (Number.isFinite(uid) && uid > 0) {
-          const granted = await queryUserGrants(c.env, uid);
-          if (granted.length > 0) {
-            const grantSet = new Set(granted);
-            allowed = companies
-              .filter((co) => grantSet.has(co.id))
-              .map((co) => co.id);
-          } else {
-            allowed = [];
-          }
+          allowed = companiesFor(companies, await queryUserGrants(c.env, uid)).map((co) => co.id);
         }
       } catch {
       }

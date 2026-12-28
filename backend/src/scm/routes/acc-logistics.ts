@@ -13,6 +13,7 @@
 // with their books (the same reader Project Overview uses).
 // ----------------------------------------------------------------------------
 
+import { lorryDosOnly } from '../lib/delivery-type';
 import { activeCompanySql, requireActiveCompanyId } from '../lib/companyScope';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
@@ -78,9 +79,9 @@ export async function readMonthDos(sb: any, companyId: number, wholeFrom: string
 > {
   const DO_COLS = 'id, do_number, so_doc_no, status, state, city, postcode, address1, address2, do_date, customer_delivery_date';
   const [scheduled, unscheduled] = await Promise.all([
-    paginateAll<Row>((lo, hi) => sb.from('delivery_orders').select(DO_COLS).eq('company_id', companyId).neq('status', 'CANCELLED')
+    paginateAll<Row>((lo, hi) => lorryDosOnly(sb.from('delivery_orders').select(DO_COLS).eq('company_id', companyId).neq('status', 'CANCELLED'))
       .gte('customer_delivery_date', wholeFrom).lte('customer_delivery_date', wholeTo).order('id').range(lo, hi)),
-    paginateAll<Row>((lo, hi) => sb.from('delivery_orders').select(DO_COLS).eq('company_id', companyId).neq('status', 'CANCELLED')
+    paginateAll<Row>((lo, hi) => lorryDosOnly(sb.from('delivery_orders').select(DO_COLS).eq('company_id', companyId).neq('status', 'CANCELLED'))
       .is('customer_delivery_date', null).gte('do_date', wholeFrom).lte('do_date', wholeTo).order('id').range(lo, hi)),
   ]);
   if (scheduled.error) return { ok: false, what: 'delivery orders', reason: scheduled.error.message };

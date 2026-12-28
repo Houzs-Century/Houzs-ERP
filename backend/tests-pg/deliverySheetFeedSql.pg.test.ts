@@ -91,7 +91,7 @@ async function resetFixture(s: Sql): Promise<void> {
       do_date date, updated_at timestamptz NOT NULL DEFAULT now(),
       ctn text, em_delivery_status text, consignment_no text, vessel_voyage text,
       etd_port_klang date, eta_arriving_port text, arrives_em_warehouse_date date,
-      bs_delivery_date date, esb_remarks text, bs_remarks text
+      bs_delivery_date date, esb_remarks text, bs_remarks text, delivery_type text
     );
     CREATE TABLE scm.mfg_sales_order_items (
       id uuid PRIMARY KEY, doc_no text NOT NULL, item_group text, item_code text, stock_status text NOT NULL DEFAULT 'PENDING',
@@ -227,7 +227,7 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
     // header 09-01, payment 09-05, cancelled DO touched 09-06 → 09-06
     expect(so!.last_modified_text.startsWith('2026-09-06')).toBe(true);
     expect(so!.balance_sen_live).toBe(300000);
-    expect(so!.do_numbers).toBe('HC-DO-2609-001');
+    expect(so!.do_numbers).toBe('HC-DO-2609-001 (Lorry)');
     // SHIPOUT DATE = the latest NON-cancelled DO's date; the cancelled DO's
     // later 2099 date is excluded by the FILTER.
     expect(so!.shipout_date).toBe('2026-09-10');
@@ -235,6 +235,33 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
     expect(so!.po_numbers).toBe('PO-2609-001');
     expect(so!.salesperson_name).toBe('Lim Yau Wei');
     expect(so!.so_date).toBe('2026-08-20');
+  });
+
+  test('Transfer To labels every live DO SPX or Lorry; SHIPOUT DATE is the latest lorry DO only', async () => {
+    const cases = [
+      { doc: 'HC-SO-DT-1', dos: [['P1', 'POSTAGE', '2026-12-20', 'LOADED']], transferTo: 'P1 (SPX)', shipout: null },
+      { doc: 'HC-SO-DT-2', dos: [['L1', 'LORRY', '2026-12-21', 'LOADED']], transferTo: 'L1 (Lorry)', shipout: '2026-12-21' },
+      { doc: 'HC-SO-DT-3', dos: [['L1', 'LORRY', '2026-12-21', 'LOADED'], ['P1', 'POSTAGE', '2026-12-28', 'LOADED']], transferTo: 'L1 (Lorry), P1 (SPX)', shipout: '2026-12-21' },
+      { doc: 'HC-SO-DT-4', dos: [['L1', 'LORRY', '2026-12-21', 'LOADED'], ['L2', 'LORRY', '2026-12-24', 'LOADED'], ['P1', 'POSTAGE', '2026-12-28', 'LOADED'], ['P2', 'POSTAGE', '2026-12-29', 'CANCELLED'], ['L3', 'LORRY', '2026-12-30', 'CANCELLED']], transferTo: 'L1 (Lorry), L2 (Lorry), P1 (SPX)', shipout: '2026-12-24' },
+      { doc: 'HC-SO-DT-5', dos: [['OLD1', null, '2026-09-10', 'DELIVERED']], transferTo: 'OLD1 (Lorry)', shipout: '2026-09-10' },
+      { doc: 'HC-SO-DT-6', dos: [], transferTo: null, shipout: null },
+    ] as const;
+    try {
+      for (const c of cases) {
+        await sql`INSERT INTO scm.mfg_sales_orders (doc_no, company_id, debtor_name, status) VALUES (${c.doc}, 1, 'Delivery type', 'CONFIRMED')`;
+        for (const [no, type, date, status] of c.dos) {
+          await sql`INSERT INTO scm.delivery_orders (do_number, so_doc_no, status, do_date, delivery_type) VALUES (${no}, ${c.doc}, ${status}, ${date}, ${type})`;
+        }
+      }
+      const rows = (await sql.unsafe(toPgPlaceholders(feedFullByDocNosSql(cases.length)), [1, ...cases.map((c) => c.doc)] as never[])) as unknown as FeedHeadRow[];
+      expect(rows).toHaveLength(cases.length);
+      for (const c of cases) {
+        expect(toSheetRecord(byDoc(rows, c.doc), []), c.doc).toMatchObject({ TransferTo: c.transferTo, ShipoutDate: c.shipout });
+      }
+    } finally {
+      await sql`DELETE FROM scm.delivery_orders WHERE so_doc_no LIKE 'HC-SO-DT-%'`;
+      await sql`DELETE FROM scm.mfg_sales_orders WHERE doc_no LIKE 'HC-SO-DT-%'`;
+    }
   });
 
   test('the checkpoint is strict — a page never re-sends its own last row', async () => {
@@ -310,7 +337,7 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
     expect(rec).toMatchObject({
       DocNo: 'SO-013495',
       ErpDocNo: 'HC-SO-013495',
-      TransferTo: 'HC-DO-2609-001',
+      TransferTo: 'HC-DO-2609-001 (Lorry)',
       SalesLocation: 'KL',
       Total: 5000,
       SOUDF_BALANCE: 3000,
@@ -546,7 +573,12 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
         ('HC-DO-WB-1b', 'HC-SO-WB-1', 'CANCELLED', '2026-10-09', NULL, NULL),
         ('HC-DO-WB-2x', 'HC-SO-WB-2', 'CANCELLED', '2026-10-02', NULL, NULL),
         ('2990-DO-WB-3', '2990-SO-WB-3', 'LOADED', '2026-10-03', NULL, NULL);
+      INSERT INTO scm.delivery_orders (do_number, so_doc_no, status, do_date, ctn, delivery_type) VALUES
+        ('HC-DO-WB-1p', 'HC-SO-WB-1', 'LOADED', '2026-10-15', 'PARCEL', 'POSTAGE'),
+        ('HC-DO-WB-2p', 'HC-SO-WB-2', 'LOADED', '2026-10-15', 'PARCEL', 'POSTAGE');
+      UPDATE scm.delivery_orders SET ctn = '7' WHERE do_number = 'HC-DO-WB-1a';
     `);
+    const sheetCtn = async () => (await sql.unsafe(toPgPlaceholders(feedFullByDocNosSql(2)), [1, 'HC-SO-WB-1', 'HC-SO-WB-2'] as never[]) as unknown as Array<{ doc_no: string; ctn: string | null }>).map((r) => [r.doc_no, r.ctn]).sort();
     try {
       const sqlText = toPgPlaceholders(emTransporterUpdateSql(3));
       // One row each: WB-1 (has a live DO), WB-2 (only a cancelled DO -> skipped),
@@ -563,6 +595,8 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
       const hit = (await sql.unsafe(sqlText, binds as never[])) as unknown as Array<{ sheet_doc_no: string; so_doc_no: string }>;
       // Only WB-1 is written: WB-2 has no live DO, 2990 is another company.
       expect(hit.map((r) => r.sheet_doc_no)).toEqual(['SO-WB-1']);
+      expect(await sheetCtn()).toEqual([['HC-SO-WB-1', '7'], ['HC-SO-WB-2', null]]);
+      expect(await sql`SELECT consignment_no FROM scm.delivery_orders WHERE delivery_type = 'POSTAGE'`).toEqual([{ consignment_no: null }, { consignment_no: null }]);
       const [do1] = await sql`SELECT consignment_no, vessel_voyage, etd_port_klang::text AS etd, eta_arriving_port, arrives_em_warehouse_date::text AS arr, em_delivery_status, esb_remarks, bs_delivery_date::text AS bsd, bs_remarks FROM scm.delivery_orders WHERE do_number = 'HC-DO-WB-1a'`;
       expect(do1).toEqual({
         consignment_no: 'NEW-CONSIGN', vessel_voyage: 'DANUM 9', etd: '2026-10-20', eta_arriving_port: 'KK PORT',

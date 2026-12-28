@@ -1,3 +1,5 @@
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, test } from "vitest";
 import type { SourceRow } from "./hr-trip-store";
 import { nightlyMonths, planSync, selectSyncDays, type StoredRow } from "./hr-trip-sync";
@@ -141,5 +143,14 @@ describe("nightly change detection", () => {
     expect(seen[0]).toMatch(/JOIN scm\.delivery_orders d ON d\.id = r\.id\s+LEFT JOIN scm\.delivery_order_crew cr ON cr\.do_id = d\.id/);
     expect(seen[0]).toMatch(/d\.updated_at > /);
     expect(seen[0]).toMatch(/VALUES \(r\.so_due_date\), \(r\.delivered_day\), \(r\.do_date\)/);
+  });
+
+  test("a DO that goes by courier earns no trip pay and is never the order's newest DO", async () => {
+    const seen: string[] = [];
+    const db = { execute: async (q: SQL) => { seen.push(new PgDialect().sqlToQuery(q).sql); return []; } };
+    const { changedSourceDays } = await import("./hr-trip-store");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a stub standing in for the Drizzle client
+    await changedSourceDays(db as any, 1, "2026-10-23", "2026-11-22", "2026-11-17T16:05:00Z");
+    for (const alias of ["l", "d"]) expect(seen[0]).toContain(`AND ${alias}.delivery_type IS DISTINCT FROM 'POSTAGE'`);
   });
 });
