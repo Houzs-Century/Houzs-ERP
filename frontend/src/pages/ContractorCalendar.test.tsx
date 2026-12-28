@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +8,7 @@ import { todayMyt } from "../vendor/scm/lib/dates";
 const TOKEN = "abcdefghijklmnopqrstuvwx012345_-"; // gitleaks:allow — a fixed 32-char test token, not a credential
 
 const fetchMock = vi.fn();
+const renderPage = () => render(<QueryClientProvider client={new QueryClient()}><ContractorCalendar /></QueryClientProvider>);
 
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
@@ -48,7 +50,7 @@ describe("ContractorCalendar (public, no-login)", () => {
         ],
       }),
     );
-    render(<ContractorCalendar />);
+    renderPage();
     expect(await screen.findByText("DREAM ART (M) SDN BHD")).toBeTruthy();
     expect(await screen.findByText(/Booth 3053-3055/)).toBeTruthy();
   });
@@ -78,7 +80,7 @@ describe("ContractorCalendar (public, no-login)", () => {
         ],
       });
     });
-    render(<ContractorCalendar />);
+    renderPage();
     fireEvent.click(await screen.findByText(/Booth 3053-3055/));
     expect(await screen.findByText("MV blank.pdf")).toBeTruthy();
     const download = screen.getByText("Download").closest("a");
@@ -94,7 +96,7 @@ describe("ContractorCalendar (public, no-login)", () => {
 
   it("shows a friendly message for an invalid or revoked link", async () => {
     fetchMock.mockImplementation(() => json({ error: "unknown_link" }, 404));
-    render(<ContractorCalendar />);
+    renderPage();
     expect(await screen.findByText(/not valid/i)).toBeTruthy();
   });
 });
